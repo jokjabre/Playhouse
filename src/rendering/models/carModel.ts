@@ -103,7 +103,6 @@ export function buildDieCastCarMesh(
   disposables.push(baseGeo);
   const baseMesh = new THREE.Mesh(baseGeo, chromeMat);
   baseMesh.position.set(0, 0.125, 0);
-  baseMesh.castShadow = true;
   bodyPivot.add(baseMesh);
 
   // Front aerodynamic splitter & rear diffuser
@@ -193,7 +192,6 @@ export function buildDieCastCarMesh(
   for (const [fx, fy, fz] of fenderPositions) {
     const fender = new THREE.Mesh(fenderGeo, paintMat);
     fender.position.set(fx, fy, fz);
-    fender.castShadow = true;
     bodyPivot.add(fender);
   }
 
@@ -283,7 +281,6 @@ export function buildDieCastCarMesh(
 
   const roofCap = new THREE.Mesh(roofCapGeo, paintMat);
   roofCap.position.set(0, cabinSpec.roofY, cabinSpec.roofZ);
-  roofCap.castShadow = true;
   bodyPivot.add(roofCap);
 
   const pillarSideX = cabinSpec.cabinW * 0.5 + 0.015;
@@ -363,7 +360,6 @@ export function buildDieCastCarMesh(
     for (const side of [-1, 1]) {
       const blower = new THREE.Mesh(blowerGeo, chromeMat);
       blower.position.set(side * 0.145, 0.33, 0.34);
-      blower.castShadow = true;
       bodyPivot.add(blower);
 
       const scoop = new THREE.Mesh(scoopGeo, accentMat);
@@ -486,7 +482,6 @@ export function buildDieCastCarMesh(
     wheelGroup.scale.setScalar(sc);
 
     const tire = new THREE.Mesh(tireGeo, tireMat);
-    tire.castShadow = true;
     wheelGroup.add(tire);
 
     const rim = new THREE.Mesh(rimGeo, rimMat);

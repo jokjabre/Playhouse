@@ -63,11 +63,13 @@ export function buildTrackSectionGeometry(
   assets: SharedTrackAssets,
   railHeight: number,
   withOceanPiers: boolean,
+  transparentTrack: boolean,
   transparentLoops: boolean,
   transparentRails: boolean,
 ): {
   group: THREE.Group;
   boosterRollers: THREE.Object3D[];
+  regularFloorMeshes: THREE.Mesh[];
   loopFloorMeshes: THREE.Mesh[];
   regularRailMeshes: THREE.Mesh[];
   loopRailMeshes: THREE.Mesh[];
@@ -75,6 +77,7 @@ export function buildTrackSectionGeometry(
 } {
   const group = new THREE.Group();
   const boosterRollers: THREE.Object3D[] = [];
+  const regularFloorMeshes: THREE.Mesh[] = [];
   const loopFloorMeshes: THREE.Mesh[] = [];
   const regularRailMeshes: THREE.Mesh[] = [];
   const loopRailMeshes: THREE.Mesh[] = [];
@@ -85,6 +88,8 @@ export function buildTrackSectionGeometry(
   };
 
   const hw = course.trackHalfWidth;
+  const lanes = Math.max(1, Math.min(10, course.trackLanes ?? Math.round(hw / 0.7)));
+  const floorSteps = lanes <= 2 ? lanes * 2 : lanes;
   const wallH = Math.max(0.25, Math.min(1.0, railHeight));
   const wallT = 0.13;
   const floorT = 0.14;
@@ -126,28 +131,35 @@ export function buildTrackSectionGeometry(
   for (const sub of subRuns) {
     const isLoop = sub.isLoop;
 
-    // A) Track Floor Deck (solid glossy orange on regular track, toggleable clear polycarbonate on loops!)
+    // A) Track Floor Deck (subdivided across lanes so white lane dividers ride continuous spline edges!)
     const floorMesh = buildExtrudedStrip(
       sub.samples,
       wallH,
       (rg) => {
         const floorUnder = floorT / Math.max(0.6, Math.cos(rg.bankAngle));
-        return [
-          [rg.leftWallX - wallT, rg.leftFloorY - floorUnder, 0.0],
-          [rg.leftWallX, rg.leftFloorY, 0.2],
-          [rg.rightWallX, rg.rightFloorY, 0.8],
-          [rg.rightWallX + wallT, rg.rightFloorY - floorUnder, 1.0],
-          [rg.leftWallX - wallT, rg.leftFloorY - floorUnder, 0.0],
+        const profile: Array<[number, number, number]> = [
+          [rg.leftWallX - wallT, rg.leftFloorY - floorUnder, 0.02],
         ];
+        for (let k = 0; k <= floorSteps; k++) {
+          const frac = k / floorSteps;
+          profile.push([
+            rg.leftWallX + (rg.rightWallX - rg.leftWallX) * frac,
+            rg.leftFloorY + (rg.rightFloorY - rg.leftFloorY) * frac,
+            0.2 + 0.6 * frac,
+          ]);
+        }
+        profile.push([rg.rightWallX + wallT, rg.rightFloorY - floorUnder, 0.98]);
+        return profile;
       },
       isLoop ? assets.loopFloorMat : assets.trackMat,
       regLocal,
     );
-    floorMesh.castShadow = isLoop ? !transparentLoops : true;
+    floorMesh.castShadow = isLoop ? !transparentLoops : !transparentTrack;
     floorMesh.receiveShadow = true;
-    floorMesh.renderOrder = isLoop && transparentLoops ? 3 : 0;
+    floorMesh.renderOrder = isLoop ? (transparentLoops ? 3 : 0) : transparentTrack ? 2 : 0;
     group.add(floorMesh);
     if (isLoop) loopFloorMeshes.push(floorMesh);
+    else regularFloorMeshes.push(floorMesh);
 
     // B) Left & Right Side Fences / Guardrails (upright & level on banked turns, toggleable clear plastic!)
     const railIsClear = isLoop ? transparentLoops || transparentRails : transparentRails;
@@ -310,7 +322,7 @@ export function buildTrackSectionGeometry(
 
     const floorPad = new THREE.Mesh(assets.boosterPadGeo, assets.boosterPadMat);
     floorPad.position.set(0, 0.035, 0);
-    floorPad.renderOrder = 2;
+    floorPad.renderOrder = 3;
     bGroup.add(floorPad);
 
     for (const side of [-1, 1]) {
@@ -370,6 +382,7 @@ export function buildTrackSectionGeometry(
     });
     instLips.instanceMatrix.needsUpdate = true;
     instLips.computeBoundingSphere();
+    instLips.renderOrder = 3;
     instBeacons.instanceMatrix.needsUpdate = true;
     instBeacons.computeBoundingSphere();
     group.add(instLips, instBeacons);
@@ -425,40 +438,61 @@ export function buildTrackSectionGeometry(
     group.add(lGroup);
   }
 
-  // 5. Sleek sky-pier supports reaching into the nearby turquoise ocean (only in ocean race mode!)
+  // 5. Sleek sky-pier supports reaching into the nearby turquoise ocean (instanced in 3 draw calls!)
   if (withOceanPiers) {
     const firstPierS = Math.max(3, Math.ceil(sStart / 18.0) * 18.0);
     const pierEndLimit = Math.min(sEnd, course.totalLength - 12);
+    const pierSamples: Array<{ x: number; z: number; topY: number; totalH: number }> = [];
     for (let s = firstPierS; s < pierEndLimit; s += 18.0) {
       const smp = sampleTrackAt(course, s);
       if (smp.isGap || smp.isLoop) continue;
-
       const topY = smp.pos.y - floorT - 0.26;
-      const totalPierH = topY + 5.5;
       if (topY < 0.35) continue;
-
-      const col = new THREE.Mesh(
-        regLocal(new THREE.CylinderGeometry(0.24, 0.38, totalPierH, 10)),
-        assets.pierMat,
+      pierSamples.push({ x: smp.pos.x, z: smp.pos.z, topY, totalH: topY + 5.5 });
+    }
+    if (pierSamples.length > 0) {
+      const instCols = regLocal(
+        new THREE.InstancedMesh(assets.pierColGeo, assets.pierMat, pierSamples.length),
       );
-      col.position.set(smp.pos.x, topY - totalPierH * 0.5, smp.pos.z);
-      group.add(col);
+      const instFoams = regLocal(
+        new THREE.InstancedMesh(assets.foamRingGeo, assets.foamRingMat, pierSamples.length),
+      );
+      const instCaps = regLocal(
+        new THREE.InstancedMesh(assets.capGeo, assets.collarMat, pierSamples.length),
+      );
+      const dummy = new THREE.Object3D();
 
-      // Crisp white waterline foam ring where pier meets the sunlit ocean surface (Y = 0.06)
-      const foam = new THREE.Mesh(assets.foamRingGeo, assets.foamRingMat);
-      foam.position.set(smp.pos.x, 0.06, smp.pos.z);
-      foam.renderOrder = 2;
-      group.add(foam);
+      pierSamples.forEach((p, idx) => {
+        dummy.position.set(p.x, p.topY - p.totalH * 0.5, p.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, p.totalH, 1);
+        dummy.updateMatrix();
+        instCols.setMatrixAt(idx, dummy.matrix);
 
-      const cap = new THREE.Mesh(assets.capGeo, assets.collarMat);
-      cap.position.set(smp.pos.x, topY - 0.12, smp.pos.z);
-      group.add(cap);
+        dummy.position.set(p.x, 0.06, p.z);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        instFoams.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(p.x, p.topY - 0.12, p.z);
+        dummy.updateMatrix();
+        instCaps.setMatrixAt(idx, dummy.matrix);
+      });
+      instCols.instanceMatrix.needsUpdate = true;
+      instCols.computeBoundingSphere();
+      instFoams.instanceMatrix.needsUpdate = true;
+      instFoams.computeBoundingSphere();
+      instFoams.renderOrder = 2;
+      instCaps.instanceMatrix.needsUpdate = true;
+      instCaps.computeBoundingSphere();
+      group.add(instCols, instFoams, instCaps);
     }
   }
 
   return {
     group,
     boosterRollers,
+    regularFloorMeshes,
     loopFloorMeshes,
     regularRailMeshes,
     loopRailMeshes,

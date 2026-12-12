@@ -187,6 +187,7 @@ export function RaceViewport(props: RaceViewportProps) {
           );
     let trackHandle: TrackMeshHandle | null = null;
     let builtRailHeight = propsRef.current.physicsConfig.railHeight;
+    let builtTransparentTrack = propsRef.current.physicsConfig.transparentTrack;
     let builtTransparentLoops = propsRef.current.physicsConfig.transparentLoops;
     let builtTransparentRails = propsRef.current.physicsConfig.transparentRails;
     let racers: RacerState[] = [];
@@ -286,9 +287,11 @@ export function RaceViewport(props: RaceViewportProps) {
         trackHandle.dispose();
         trackHandle = null;
       }
+      builtTransparentTrack = propsRef.current.physicsConfig.transparentTrack;
       builtTransparentLoops = propsRef.current.physicsConfig.transparentLoops;
       builtTransparentRails = propsRef.current.physicsConfig.transparentRails;
       trackHandle = buildTrackMesh(course, maxAniso, railHeight, {
+        transparentTrack: builtTransparentTrack,
         transparentLoops: builtTransparentLoops,
         transparentRails: builtTransparentRails,
       });
@@ -403,6 +406,10 @@ export function RaceViewport(props: RaceViewportProps) {
     const camDirector = createCameraDirectorState();
     let lastPhase: GamePhase = propsRef.current.phase;
     let lastTimestamp = performance.now();
+    let lastPlayerCarRef = propsRef.current.playerCar;
+    let cachedCarSig = JSON.stringify(lastPlayerCarRef);
+    let lastCustomTrackRef = propsRef.current.customTrack;
+    let cachedCustomSig = JSON.stringify(lastCustomTrackRef);
 
     const resetRaceCounters = (fastEndlessStart = false) => {
       flow.countdown = autostartMode || previewWaterFinale ? 0.15 : fastEndlessStart ? 0.55 : 1.0;
@@ -468,9 +475,17 @@ export function RaceViewport(props: RaceViewportProps) {
       const p = propsRef.current;
       sound.setMuted(p.muted);
 
-      const carSig = JSON.stringify(p.playerCar);
+      if (p.playerCar !== lastPlayerCarRef) {
+        lastPlayerCarRef = p.playerCar;
+        cachedCarSig = JSON.stringify(p.playerCar);
+      }
+      if (p.customTrack !== lastCustomTrackRef) {
+        lastCustomTrackRef = p.customTrack;
+        cachedCustomSig = JSON.stringify(p.customTrack);
+      }
+      const carSig = cachedCarSig;
       const isDemo = p.simMode === 'demo';
-      const customSig = p.courseId === 'custom' && !isDemo ? JSON.stringify(p.customTrack) : '';
+      const customSig = p.courseId === 'custom' && !isDemo ? cachedCustomSig : '';
       const courseKey = `${p.simMode}|${p.startMode}|${isDemo ? 'demo' : p.courseId}|${customSig}|${p.loopCount}|${p.carCount}|${p.proceduralSeed}|${p.endlessStage}|${p.physicsConfig.trackLanes}`;
       const courseChanged = courseKey !== activeCourseKeyRef.current;
       const runChanged = p.raceRunId !== activeRunIdRef.current;
@@ -536,11 +551,13 @@ export function RaceViewport(props: RaceViewportProps) {
 
       if (Math.abs(p.physicsConfig.railHeight - builtRailHeight) > 0.035 && trackHandle) {
         builtRailHeight = p.physicsConfig.railHeight;
+        builtTransparentTrack = p.physicsConfig.transparentTrack;
         builtTransparentLoops = p.physicsConfig.transparentLoops;
         builtTransparentRails = p.physicsConfig.transparentRails;
         scene.remove(trackHandle.group);
         trackHandle.dispose();
         trackHandle = buildTrackMesh(course, maxAniso, builtRailHeight, {
+          transparentTrack: builtTransparentTrack,
           transparentLoops: builtTransparentLoops,
           transparentRails: builtTransparentRails,
         });
@@ -549,12 +566,14 @@ export function RaceViewport(props: RaceViewportProps) {
 
       if (
         trackHandle &&
-        (p.physicsConfig.transparentLoops !== builtTransparentLoops ||
+        (p.physicsConfig.transparentTrack !== builtTransparentTrack ||
+          p.physicsConfig.transparentLoops !== builtTransparentLoops ||
           p.physicsConfig.transparentRails !== builtTransparentRails)
       ) {
+        builtTransparentTrack = p.physicsConfig.transparentTrack;
         builtTransparentLoops = p.physicsConfig.transparentLoops;
         builtTransparentRails = p.physicsConfig.transparentRails;
-        trackHandle.setTransparency(builtTransparentLoops, builtTransparentRails);
+        trackHandle.setTransparency(builtTransparentTrack, builtTransparentLoops, builtTransparentRails);
       }
 
       if (p.demoNudgeSignal && p.demoNudgeSignal.id !== lastNudgeIdRef.current) {

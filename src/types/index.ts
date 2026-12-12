@@ -69,6 +69,8 @@ export interface PhysicsConfig {
   minCarSpeed: number;
   /** Track width in lanes (1..10), default 2 */
   trackLanes: number;
+  /** Render main track floor deck in clear translucent plastic so cars and ocean pop cleanly */
+  transparentTrack: boolean;
   /** Render loop-the-loop decks in clear translucent plastic so cars stay visible at the top */
   transparentLoops: boolean;
   /** Render side guardrails/fences in clear translucent plastic so cars stay visible behind rails */

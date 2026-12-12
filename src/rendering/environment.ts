@@ -7,8 +7,8 @@ function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  // Uniform sunlit Trackmania Lagoon turquoise-cerulean ocean base (100% seamless tiling!)
-  ctx.fillStyle = '#19a9df';
+  // Softened coastal turquoise-cerulean ocean base so cars stay the visual focus
+  ctx.fillStyle = '#2d9ec4';
   ctx.fillRect(0, 0, size, size);
 
   // Soft sunlit wave caustic bands (wrapped across all 9 tile neighbors for zero seam lines!)
@@ -207,15 +207,13 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   const seabedGeo = track(new THREE.PlaneGeometry(2400, 2400));
   seabedGeo.rotateX(-Math.PI / 2);
   const seabedMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0x0a6da0,
-      roughness: 0.92,
-      metalness: 0.02,
+    new THREE.MeshBasicMaterial({
+      color: 0x0b6fa0,
+      fog: true,
     }),
   );
   const seabedMesh = new THREE.Mesh(seabedGeo, seabedMat);
   seabedMesh.position.set(160, -5.5, 0);
-  seabedMesh.receiveShadow = true;
   oceanGroup.add(seabedMesh);
 
   // === 2. SUNLIT SHIMMERING OCEAN SURFACE (Y = 0) ===
@@ -224,24 +222,21 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   const oceanGeo = track(new THREE.PlaneGeometry(2400, 2400));
   oceanGeo.rotateX(-Math.PI / 2);
   const oceanMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: oceanTex,
       bumpMap: oceanBumpTex,
-      bumpScale: 0.22,
-      roughness: 0.12,
-      metalness: 0.08,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.1,
-      envMapIntensity: 1.45,
+      bumpScale: 0.2,
+      roughness: 0.18,
+      metalness: 0.12,
+      envMapIntensity: 1.05,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.82,
       depthWrite: false,
     }),
   );
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   oceanMesh.position.set(160, 0, 0);
-  oceanMesh.receiveShadow = true;
   oceanMesh.renderOrder = 1;
   oceanGroup.add(oceanMesh);
 
@@ -306,13 +301,13 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   const islandPeakGeo = track(new THREE.ConeGeometry(1, 1, 7));
   const islandShoreGeo = track(new THREE.CylinderGeometry(1.12, 1.24, 0.16, 8));
   const islandFoliageMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x3eb475, roughness: 0.82, metalness: 0.02 }),
+    new THREE.MeshStandardMaterial({ color: 0x4f9c74, roughness: 0.85, metalness: 0.02 }),
   );
   const islandRockMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x6f8b88, roughness: 0.88, metalness: 0.04 }),
+    new THREE.MeshStandardMaterial({ color: 0x768c89, roughness: 0.9, metalness: 0.03 }),
   );
   const islandSandMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xf4dca8, roughness: 0.86, metalness: 0.0 }),
+    new THREE.MeshStandardMaterial({ color: 0xe6d4ae, roughness: 0.88, metalness: 0.0 }),
   );
   const islandSpecs: Array<{ x: number; z: number; radius: number; height: number; yaw: number }> = [
     { x: 440, z: -360, radius: 58, height: 42, yaw: 0.4 },
@@ -321,28 +316,43 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
     { x: -410, z: 340, radius: 52, height: 34, yaw: 0.9 },
     { x: 90, z: -510, radius: 86, height: 64, yaw: 1.85 },
   ];
-  for (const spec of islandSpecs) {
-    const island = new THREE.Group();
-    island.position.set(spec.x, -0.35, spec.z);
-    island.rotation.y = spec.yaw;
+  const islandShoreInst = new THREE.InstancedMesh(islandShoreGeo, islandSandMat, islandSpecs.length);
+  const islandFoliageInst = new THREE.InstancedMesh(islandPeakGeo, islandFoliageMat, islandSpecs.length);
+  const islandRockInst = new THREE.InstancedMesh(islandPeakGeo, islandRockMat, islandSpecs.length);
+  islandShoreInst.frustumCulled = false;
+  islandFoliageInst.frustumCulled = false;
+  islandRockInst.frustumCulled = false;
 
-    const shore = new THREE.Mesh(islandShoreGeo, islandSandMat);
-    shore.scale.set(spec.radius, spec.radius * 0.24, spec.radius * 0.84);
-    shore.position.y = 0.6;
-    island.add(shore);
+  islandSpecs.forEach((spec, idx) => {
+    const cosY = Math.cos(spec.yaw);
+    const sinY = Math.sin(spec.yaw);
 
-    const mainPeak = new THREE.Mesh(islandPeakGeo, islandFoliageMat);
-    mainPeak.scale.set(spec.radius * 0.82, spec.height, spec.radius * 0.72);
-    mainPeak.position.y = spec.height * 0.5;
-    island.add(mainPeak);
+    _boatDummy.position.set(spec.x, 0.25, spec.z);
+    _boatDummy.rotation.set(0, spec.yaw, 0);
+    _boatDummy.scale.set(spec.radius, spec.radius * 0.24, spec.radius * 0.84);
+    _boatDummy.updateMatrix();
+    islandShoreInst.setMatrixAt(idx, _boatDummy.matrix);
 
-    const sidePeak = new THREE.Mesh(islandPeakGeo, islandRockMat);
-    sidePeak.scale.set(spec.radius * 0.46, spec.height * 0.62, spec.radius * 0.44);
-    sidePeak.position.set(spec.radius * 0.36, spec.height * 0.3, -spec.radius * 0.14);
-    island.add(sidePeak);
+    _boatDummy.position.set(spec.x, spec.height * 0.5 - 0.35, spec.z);
+    _boatDummy.scale.set(spec.radius * 0.82, spec.height, spec.radius * 0.72);
+    _boatDummy.updateMatrix();
+    islandFoliageInst.setMatrixAt(idx, _boatDummy.matrix);
 
-    oceanGroup.add(island);
-  }
+    const lx = spec.radius * 0.36;
+    const lz = -spec.radius * 0.14;
+    _boatDummy.position.set(
+      spec.x + lx * cosY + lz * sinY,
+      spec.height * 0.3 - 0.35,
+      spec.z - lx * sinY + lz * cosY,
+    );
+    _boatDummy.scale.set(spec.radius * 0.46, spec.height * 0.62, spec.radius * 0.44);
+    _boatDummy.updateMatrix();
+    islandRockInst.setMatrixAt(idx, _boatDummy.matrix);
+  });
+  islandShoreInst.instanceMatrix.needsUpdate = true;
+  islandFoliageInst.instanceMatrix.needsUpdate = true;
+  islandRockInst.instanceMatrix.needsUpdate = true;
+  oceanGroup.add(islandShoreInst, islandFoliageInst, islandRockInst);
 
   // === 4. POOLED EXPANDING WHITE OCEAN SPLASH RIPPLE RINGS (Y = 0.06) ===
   const rippleGeo = track(new THREE.RingGeometry(0.55, 1.05, 32));
@@ -376,8 +386,8 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   const colors = new Float32Array(posAttr.count * 3);
   const lowerSkyColor = new THREE.Color(0xdcf1ff);
   const horizonColor = new THREE.Color(0xffe9cc);
-  const midSkyColor = new THREE.Color(0x55b6f8);
-  const zenithColor = new THREE.Color(0x146cd6);
+  const midSkyColor = new THREE.Color(0x72bef2);
+  const zenithColor = new THREE.Color(0x2b76c9);
   const sunWarmTint = new THREE.Color(0xfff0c8);
   const sunDir = new THREE.Vector3(260, 440, -460).normalize();
   const vertDir = new THREE.Vector3();
@@ -421,7 +431,7 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
 
   // === 6. BRIGHT SUNLIGHT DISC + SOFT ADDITIVE HALO IN UPPER SKY ===
   const sunDisc = new THREE.Mesh(
-    track(new THREE.SphereGeometry(26, 18, 14)),
+    track(new THREE.SphereGeometry(26, 12, 8)),
     track(new THREE.MeshBasicMaterial({ color: 0xfffce8, fog: false })),
   );
   sunDisc.position.set(260, 440, -460);
@@ -443,14 +453,12 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   sunHalo.scale.set(220, 220, 1);
   skyGroup.add(sunHalo);
 
-  // === 7. INSTANCED FLUFFY DAYLIGHT CLOUDS (single draw call for all 90 puffs!) ===
+  // === 7. INSTANCED FLUFFY DAYLIGHT CLOUDS (single draw call, zero per-frame matrix uploads!) ===
   const cloudMat = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       color: 0xffffff,
-      emissive: 0xf2faff,
-      emissiveIntensity: 0.4,
-      roughness: 0.88,
-      metalness: 0.0,
+      emissive: 0xeaf6ff,
+      emissiveIntensity: 0.45,
       fog: true,
     }),
   );
@@ -539,7 +547,7 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
         updateCoastalWildlife(elapsed);
       }
 
-      updateCloudInstances(elapsed);
+      cloudInstanced.rotation.y = elapsed * 0.0045;
 
       for (const ring of oceanRipples) {
         if (!ring.active) continue;
@@ -559,6 +567,9 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
       boatHullInst.dispose();
       boatSailInst.dispose();
       birdInst.dispose();
+      islandShoreInst.dispose();
+      islandFoliageInst.dispose();
+      islandRockInst.dispose();
       for (const d of disposables) d.dispose();
     },
   };

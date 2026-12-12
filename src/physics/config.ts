@@ -21,6 +21,7 @@ export const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
   rubberBanding: 0.9,
   minCarSpeed: 12.5,
   trackLanes: 7,
+  transparentTrack: true,
   transparentLoops: true,
   transparentRails: true,
   demoTimeScale: 0.95,

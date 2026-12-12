@@ -12,6 +12,7 @@ export interface TrackChunkMeshHandle {
   sEnd: number;
   group: THREE.Group;
   boosterRollers: THREE.Object3D[];
+  regularFloorMeshes: THREE.Mesh[];
   loopFloorMeshes: THREE.Mesh[];
   regularRailMeshes: THREE.Mesh[];
   loopRailMeshes: THREE.Mesh[];
@@ -19,6 +20,7 @@ export interface TrackChunkMeshHandle {
 }
 
 export interface TrackMeshOptions {
+  transparentTrack?: boolean;
   transparentLoops?: boolean;
   transparentRails?: boolean;
 }
@@ -31,8 +33,8 @@ export interface TrackMeshHandle {
   appendChunk: (chunk: TrackChunkSlice, railHeight: number) => void;
   /** Dispose chunk meshes far behind trailing racers so endless mode runs forever at flat memory! */
   pruneBehind: (minS: number) => void;
-  /** Live-toggle crystal-clear translucent plastic for loop decks and side fences without rebuilding geometry. */
-  setTransparency: (transparentLoops: boolean, transparentRails: boolean) => void;
+  /** Live-toggle crystal-clear translucent plastic for track deck, loop decks, and side fences without rebuilding geometry. */
+  setTransparency: (transparentTrack: boolean, transparentLoops: boolean, transparentRails: boolean) => void;
   updateGlow: (elapsed: number) => void;
   dispose: () => void;
 }
@@ -47,6 +49,7 @@ export function buildTrackMesh(
   const group = new THREE.Group();
   const boosterRollers: THREE.Object3D[] = [];
   const startLights: THREE.MeshStandardMaterial[] = [];
+  const regularFloorMeshes: THREE.Mesh[] = [];
   const loopFloorMeshes: THREE.Mesh[] = [];
   const regularRailMeshes: THREE.Mesh[] = [];
   const loopRailMeshes: THREE.Mesh[] = [];
@@ -56,12 +59,20 @@ export function buildTrackMesh(
     return item;
   };
 
+  let curTransparentTrack = Boolean(options.transparentTrack ?? true);
   let curTransparentLoops = Boolean(options.transparentLoops ?? true);
   let curTransparentRails = Boolean(options.transparentRails ?? true);
 
   const hw = course.trackHalfWidth;
   const lanes = Math.max(1, Math.min(10, course.trackLanes ?? Math.round(hw / 0.7)));
-  const assets = createSharedTrackAssets(hw, lanes, maxAniso, curTransparentLoops, curTransparentRails);
+  const assets = createSharedTrackAssets(
+    hw,
+    lanes,
+    maxAniso,
+    curTransparentTrack,
+    curTransparentLoops,
+    curTransparentRails,
+  );
   disposables.push(assets);
 
   const chunkHandles: TrackChunkMeshHandle[] = [];
@@ -74,14 +85,24 @@ export function buildTrackMesh(
     }
   };
 
-  const setTransparency = (transparentLoops: boolean, transparentRails: boolean) => {
+  const setTransparency = (
+    transparentTrack: boolean,
+    transparentLoops: boolean,
+    transparentRails: boolean,
+  ) => {
+    curTransparentTrack = transparentTrack;
     curTransparentLoops = transparentLoops;
     curTransparentRails = transparentRails;
+    applyPlasticTransparency(assets.trackMat, transparentTrack, 0.44);
     applyPlasticTransparency(assets.loopFloorMat, transparentLoops, 0.34);
     applyPlasticTransparency(assets.railMat, transparentRails, 0.26);
     const loopRailsClear = transparentLoops || transparentRails;
     applyPlasticTransparency(assets.loopRailMat, loopRailsClear, 0.26);
 
+    for (const m of regularFloorMeshes) {
+      m.castShadow = !transparentTrack;
+      m.renderOrder = transparentTrack ? 2 : 0;
+    }
     for (const m of loopFloorMeshes) {
       m.castShadow = !transparentLoops;
       m.renderOrder = transparentLoops ? 3 : 0;
@@ -112,11 +133,13 @@ export function buildTrackMesh(
       assets,
       activeRailHeight,
       withOceanPiers,
+      curTransparentTrack,
       curTransparentLoops,
       curTransparentRails,
     );
     group.add(built.group);
     for (const r of built.boosterRollers) boosterRollers.push(r);
+    for (const m of built.regularFloorMeshes) regularFloorMeshes.push(m);
     for (const m of built.loopFloorMeshes) loopFloorMeshes.push(m);
     for (const m of built.regularRailMeshes) regularRailMeshes.push(m);
     for (const m of built.loopRailMeshes) loopRailMeshes.push(m);
@@ -126,6 +149,7 @@ export function buildTrackMesh(
       sEnd: chunk.sEnd,
       group: built.group,
       boosterRollers: built.boosterRollers,
+      regularFloorMeshes: built.regularFloorMeshes,
       loopFloorMeshes: built.loopFloorMeshes,
       regularRailMeshes: built.regularRailMeshes,
       loopRailMeshes: built.loopRailMeshes,
@@ -138,6 +162,7 @@ export function buildTrackMesh(
       const old = chunkHandles.shift()!;
       group.remove(old.group);
       removeFromList(boosterRollers, old.boosterRollers);
+      removeFromList(regularFloorMeshes, old.regularFloorMeshes);
       removeFromList(loopFloorMeshes, old.loopFloorMeshes);
       removeFromList(regularRailMeshes, old.regularRailMeshes);
       removeFromList(loopRailMeshes, old.loopRailMeshes);
@@ -160,11 +185,13 @@ export function buildTrackMesh(
       assets,
       railHeight,
       true,
+      curTransparentTrack,
       curTransparentLoops,
       curTransparentRails,
     );
     group.add(builtFull.group);
     for (const r of builtFull.boosterRollers) boosterRollers.push(r);
+    for (const m of builtFull.regularFloorMeshes) regularFloorMeshes.push(m);
     for (const m of builtFull.loopFloorMeshes) loopFloorMeshes.push(m);
     for (const m of builtFull.regularRailMeshes) regularRailMeshes.push(m);
     for (const m of builtFull.loopRailMeshes) loopRailMeshes.push(m);
@@ -229,7 +256,7 @@ export function buildTrackMesh(
     const sz = course.splashZone;
     const sideX = -sz.entryForward.z;
     const sideZ = sz.entryForward.x;
-    const buoyOrangeMat = reg(new THREE.MeshStandardMaterial({ color: 0xff5a0a, roughness: 0.28, metalness: 0.08 }));
+    const buoyOrangeMat = reg(new THREE.MeshStandardMaterial({ color: 0xd46732, roughness: 0.38, metalness: 0.06 }));
     const buoyWhiteMat = reg(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.06 }));
     const buoyBaseGeo = reg(new THREE.CylinderGeometry(0.85, 0.95, 0.65, 18));
     const buoyTopGeo = reg(new THREE.ConeGeometry(0.68, 1.25, 18));
@@ -266,9 +293,9 @@ export function buildTrackMesh(
     pruneBehind,
     setTransparency,
     updateGlow: (elapsed: number) => {
-      assets.boostGlowMat.emissiveIntensity = 1.05 + Math.sin(elapsed * 5.2) * 0.35;
+      assets.boostGlowMat.emissiveIntensity = 0.6 + Math.sin(elapsed * 4.0) * 0.18;
       assets.boosterPadTex.offset.y = -(elapsed * 0.24) % 1;
-      assets.jumpBeaconMat.emissiveIntensity = 0.95 + Math.sin(elapsed * 6.5) * 0.45;
+      assets.jumpBeaconMat.emissiveIntensity = 0.5 + Math.sin(elapsed * 4.5) * 0.2;
       assets.foamRingMat.opacity = 0.38 + Math.sin(elapsed * 2.2) * 0.12;
     },
     dispose: () => {

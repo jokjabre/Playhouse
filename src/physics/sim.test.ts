@@ -965,14 +965,21 @@ test('sanitizePhysicsConfig and physicsConfigsEqual handle transparent plastic t
   const sanitized = sanitizePhysicsConfig({
     flipPrevention: 2.5,
     rubberBanding: 1.8,
+    transparentTrack: false,
     transparentLoops: false,
     transparentRails: true,
   });
   assert.equal(sanitized.flipPrevention, 1.0);
   assert.equal(sanitized.rubberBanding, 1.0);
+  assert.equal(sanitized.transparentTrack, false);
   assert.equal(sanitized.transparentLoops, false);
   assert.equal(sanitized.transparentRails, true);
 
+  assert.equal(
+    physicsConfigsEqual(sanitized, { ...sanitized, transparentTrack: true }),
+    false,
+    'physicsConfigsEqual must detect transparentTrack toggle changes',
+  );
   assert.equal(
     physicsConfigsEqual(sanitized, { ...sanitized, transparentLoops: true }),
     false,

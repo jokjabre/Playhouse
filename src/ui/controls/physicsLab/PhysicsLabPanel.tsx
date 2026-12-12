@@ -171,7 +171,7 @@ export function PhysicsLabPanel({
     onChangeConfig({ ...config, [key]: value });
   };
 
-  const handleToggle = (key: 'transparentLoops' | 'transparentRails') => {
+  const handleToggle = (key: 'transparentTrack' | 'transparentLoops' | 'transparentRails') => {
     clearTabSaveFeedback(['track']);
     onChangeConfig({ ...config, [key]: !config[key] });
   };
@@ -561,6 +561,11 @@ export function PhysicsLabPanel({
                       </div>
                       {(
                         [
+                          {
+                            key: 'transparentTrack' as const,
+                            label: 'Clear Plastic Track',
+                            hint: 'Translucent orange track deck so cars and ocean pop cleanly',
+                          },
                           {
                             key: 'transparentLoops' as const,
                             label: 'Clear Plastic Loops',

@@ -128,59 +128,50 @@ export function createOrangeTrackTexture(maxAniso: number, lanes = 2): THREE.Can
   const h = 256;
   const [canvas, ctx] = makeCanvas(w, h);
 
-  // Iconic vibrant HotWheels molded orange polymer
-  ctx.fillStyle = '#FF5A0A';
+  // Sun-worn muted orange ABS track polymer so vibrant cars pop off the deck
+  ctx.fillStyle = '#CE6632';
   ctx.fillRect(0, 0, w, h);
 
-  // Molded side-rail shading gradients along U edges (outer walls are u = 0..0.2 and 0.8..1.0)
+  // Subtle organic worn-plastic scuffs/patches (seamless vertical wrap, no geometric lines)
+  for (let i = 0; i < 36; i++) {
+    const cx = (i * 149 + 37) % w;
+    const cy = (i * 83 + 19) % h;
+    const rx = 18 + (i % 5) * 10;
+    const ry = 14 + (i % 4) * 8;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(182, 82, 34, 0.07)' : 'rgba(226, 134, 82, 0.06)';
+    for (const oy of [-h, 0, h]) {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + oy, rx, ry, (i % 7) * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Soft outer rail margin shading (u = 0..0.2 and 0.8..1.0)
   const railPx = Math.round(w * 0.2);
   const gradL = ctx.createLinearGradient(0, 0, railPx, 0);
-  gradL.addColorStop(0, '#CC3B00');
-  gradL.addColorStop(0.65, '#E84A00');
-  gradL.addColorStop(1, 'rgba(255,90,10,0)');
+  gradL.addColorStop(0, '#B15022');
+  gradL.addColorStop(0.65, '#C35C2B');
+  gradL.addColorStop(1, 'rgba(206, 102, 50, 0)');
   ctx.fillStyle = gradL;
   ctx.fillRect(0, 0, railPx, h);
 
   const gradR = ctx.createLinearGradient(w, 0, w - railPx, 0);
-  gradR.addColorStop(0, '#CC3B00');
-  gradR.addColorStop(0.65, '#E84A00');
-  gradR.addColorStop(1, 'rgba(255,90,10,0)');
+  gradR.addColorStop(0, '#B15022');
+  gradR.addColorStop(0.65, '#C35C2B');
+  gradR.addColorStop(1, 'rgba(206, 102, 50, 0)');
   ctx.fillStyle = gradR;
   ctx.fillRect(w - railPx, 0, railPx, h);
 
-  // Subtle top-lip highlight along the raised rail crests (u ≈ 0.11 & 0.89)
-  ctx.fillStyle = 'rgba(255, 224, 178, 0.35)';
-  ctx.fillRect(Math.round(w * 0.095), 0, 12, h);
-  ctx.fillRect(Math.round(w * 0.88), 0, 12, h);
-
-  // Dynamic lane dividers & molded wheel grooves across the floor span u ∈ [0.2, 0.8]
+  // Clean white lane divider lines only (no grooves, no cross-ribs, no extra lines)
   const floorLeft = w * 0.2;
   const floorWidth = w * 0.6;
   const lanePx = floorWidth / safeLanes;
-  const dividerW = Math.max(2.5, Math.min(8, lanePx * 0.08));
-  const grooveW = Math.max(1.5, Math.min(4, lanePx * 0.04));
+  const dividerW = Math.max(2.5, Math.min(6, lanePx * 0.065));
 
-  for (let l = 0; l < safeLanes; l++) {
-    const laneStart = floorLeft + l * lanePx;
-    // Molded tire track grooves inside each lane
-    ctx.fillStyle = 'rgba(180, 42, 0, 0.22)';
-    ctx.fillRect(laneStart + lanePx * 0.22 - grooveW * 0.5, 0, grooveW, h);
-    ctx.fillRect(laneStart + lanePx * 0.78 - grooveW * 0.5, 0, grooveW, h);
-
-    // Subtle warm molded rib dividing adjacent lanes
-    if (l > 0) {
-      ctx.fillStyle = 'rgba(255, 206, 138, 0.58)';
-      ctx.fillRect(laneStart - dividerW * 0.5, 0, dividerW, h);
-      ctx.fillStyle = 'rgba(175, 45, 0, 0.26)';
-      ctx.fillRect(laneStart - dividerW * 0.5 - 1.5, 0, 1.5, h);
-      ctx.fillRect(laneStart + dividerW * 0.5, 0, 1.5, h);
-    }
-  }
-
-  // Subtle molded length rib lines every 64px for Trackmania speed-sense clarity!
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-  for (let y = 0; y < h; y += 64) {
-    ctx.fillRect(floorLeft, y, floorWidth, 3);
+  ctx.fillStyle = 'rgba(255, 252, 245, 0.64)';
+  for (let l = 1; l < safeLanes; l++) {
+    const laneX = floorLeft + l * lanePx;
+    ctx.fillRect(laneX - dividerW * 0.5, 0, dividerW, h);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -195,19 +186,20 @@ export function createTrackBumpTexture(maxAniso: number): THREE.CanvasTexture {
   const w = 256;
   const h = 128;
   const [canvas, ctx] = makeCanvas(w, h);
-  ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, w, h);
+  const img = ctx.createImageData(w, h);
+  const data = img.data;
 
-  // Longitudinal molded guide ribs along the floor
-  ctx.fillStyle = '#9a9a9a';
-  for (let x = 56; x <= 200; x += 24) {
-    ctx.fillRect(x, 0, 3, h);
+  // Isotropic worn-plastic micro-grain (no directional ribs or lines)
+  for (let i = 0; i < w * h; i++) {
+    const n = ((i * 1103515245 + 12345) >>> 16) & 255;
+    const lum = 122 + (n % 13);
+    const idx = i * 4;
+    data[idx] = lum;
+    data[idx + 1] = lum;
+    data[idx + 2] = lum;
+    data[idx + 3] = 255;
   }
-  // Subtle cross-ribs for speed sensation
-  ctx.fillStyle = '#a8a8a8';
-  for (let y = 0; y < h; y += 32) {
-    ctx.fillRect(50, y, 156, 2);
-  }
+  ctx.putImageData(img, 0, 0);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -418,11 +410,11 @@ export function createJumpLipTexture(maxAniso: number): THREE.CanvasTexture {
   const w = 256;
   const h = 64;
   const [canvas, ctx] = makeCanvas(w, h);
-  ctx.fillStyle = '#facc15';
+  ctx.fillStyle = '#DFB94A';
   ctx.fillRect(0, 0, w, h);
 
-  // High-contrast diagonal motorsport hazard stripes
-  ctx.fillStyle = '#0f172a';
+  // Muted diagonal motorsport hazard stripes
+  ctx.fillStyle = '#1E293B';
   for (let x = -64; x < w + 64; x += 36) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -433,8 +425,8 @@ export function createJumpLipTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // Crisp bright leading edge strip
-  ctx.fillStyle = '#ffffff';
+  // Soft off-white leading edge strip
+  ctx.fillStyle = '#F1F5F9';
   ctx.fillRect(0, 0, w, 6);
 
   const tex = new THREE.CanvasTexture(canvas);

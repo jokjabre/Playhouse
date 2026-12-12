@@ -65,6 +65,7 @@ export function sanitizePhysicsConfig(partial?: Partial<PhysicsConfig> | null): 
     rubberBanding: num(p.rubberBanding, d.rubberBanding, 0.0, 1.0),
     minCarSpeed: num(p.minCarSpeed, d.minCarSpeed, 0.0, 18.0),
     trackLanes: Math.round(num(p.trackLanes, d.trackLanes, 1, 10)),
+    transparentTrack: bool(p.transparentTrack, d.transparentTrack),
     transparentLoops: bool(p.transparentLoops, d.transparentLoops),
     transparentRails: bool(p.transparentRails, d.transparentRails),
     demoTimeScale: num(p.demoTimeScale, d.demoTimeScale, 0.35, 1.4),
