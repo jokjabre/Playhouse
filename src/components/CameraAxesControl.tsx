@@ -146,7 +146,7 @@ export function CameraAxesControl({
             step={s.step}
             value={s.value}
             onChange={(e) => onChange({ [s.key]: Number(e.target.value) })}
-            className="w-full h-1.5 rounded bg-slate-700 accent-[#FF5A0A] cursor-pointer"
+            className="sim-slider w-full cursor-pointer"
           />
         </div>
       ))}
@@ -168,7 +168,7 @@ export function CameraAxesControl({
                   cameraBack: defaultValues.cameraBack,
                 })
               }
-              className={`flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border transition-colors ${
+              className={`min-h-[36px] flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded border transition-colors ${
                 isDefault
                   ? 'border-slate-800 text-slate-600 cursor-default'
                   : 'border-slate-600 text-slate-200 hover:bg-slate-800 cursor-pointer'
@@ -179,7 +179,7 @@ export function CameraAxesControl({
               <span>Reset</span>
             </button>
           </div>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
             {CAMERA_ANGLE_PRESETS.map((preset) => {
               const active =
                 Math.abs(values.cameraSide - preset.axes.cameraSide) < 0.15 &&
@@ -190,7 +190,7 @@ export function CameraAxesControl({
                   key={preset.id}
                   type="button"
                   onClick={() => onChange({ ...preset.axes })}
-                  className={`px-2 py-1.5 rounded border text-[11px] font-display font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                  className={`min-h-[40px] px-2 py-1.5 rounded-md border text-[11px] font-display font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[#FF5A0A] border-[#FF7A38] text-white'
                       : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'

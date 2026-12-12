@@ -1,4 +1,5 @@
 import { ArrowLeft, Play } from 'lucide-react';
+import { useState } from 'react';
 import { computeCarPhysicsSpec, PAINT_PALETTE } from '../sim/carPhysics';
 import type { CarCustomization, ChassisId, LiveryId, WheelId } from '../sim/types';
 
@@ -29,61 +30,87 @@ const WHEEL_OPTIONS: Array<{ id: WheelId; label: string }> = [
   { id: 'gold-mesh', label: 'Gold Mesh' },
 ];
 
+type MobileGarageTab = 'style' | 'wheels' | 'tune';
+
 export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProps) {
+  const [mobileTab, setMobileTab] = useState<MobileGarageTab>('style');
   const spec = computeCarPhysicsSpec(car);
 
-  // Normalize physics specs into 0..100 visual performance indicators
   const topSpeedScore = Math.round(Math.min(100, Math.max(25, ((0.0068 - spec.dragCoeff) / 0.0034) * 85 + 15)));
   const loopForceScore = Math.round(Math.min(100, Math.max(25, ((spec.downforceCoeff - 0.006) / 0.022) * 85 + 15)));
   const boosterScore = Math.round(Math.min(100, Math.max(25, ((spec.boosterEfficiency - 0.92) / 0.16) * 85 + 15)));
   const cornerGripScore = Math.round(Math.min(100, Math.max(25, ((spec.lateralGrip - 0.75) / 0.72) * 85 + 15)));
 
   return (
-    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-4 sm:p-6">
-      {/* Top-Left Back Header */}
-      <div className="flex items-center justify-between">
+    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between safe-area-inset">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-2">
         <div
-          className="pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-lg border border-white/15"
+          className="pointer-events-auto flex items-center gap-2.5 px-3 py-1.5 rounded-xl border border-white/15"
           style={{ backgroundColor: 'rgba(15, 23, 42, 0.92)' }}
         >
           <button
             type="button"
             onClick={onBack}
-            className="flex items-center gap-1.5 text-sm font-medium text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] px-2 flex items-center gap-1.5 text-sm font-medium text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back</span>
           </button>
           <span className="text-slate-600" aria-hidden="true">|</span>
-          <h1 className="font-display font-bold text-base tracking-wide text-white whitespace-nowrap">
-            Die-Cast Garage
+          <h1 className="font-display font-bold text-base tracking-wide text-white whitespace-nowrap pr-1">
+            Garage
           </h1>
-          <span className="text-xs text-slate-400 hidden sm:inline whitespace-nowrap">
-            Drag viewport to inspect 360°
-          </span>
         </div>
 
-        {/* Top-Right Save & Launch Button */}
         <button
           type="button"
           data-start="true"
+          data-tv-autofocus="true"
           onClick={onRace}
-          className="pointer-events-auto flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#FF5A0A] hover:bg-[#EA4C00] text-white font-display font-bold text-sm tracking-wide shadow-lg cursor-pointer whitespace-nowrap"
+          className="pointer-events-auto min-h-[44px] flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FF5A0A] hover:bg-[#EA4C00] text-white font-display font-bold text-sm tracking-wide shadow-lg cursor-pointer whitespace-nowrap"
         >
           <Play className="w-4 h-4 fill-current" />
           <span>Save & Race</span>
         </button>
       </div>
 
-      {/* Bottom Consolidated Customization Dock — keeps center 3D car turntable 100% unobstructed! */}
+      {/* Bottom Consolidated Customization Dock */}
       <div className="w-full flex justify-center">
         <div
-          className="pointer-events-auto w-full max-w-[1040px] rounded-lg border border-white/15 p-4 sm:p-5 text-white shadow-2xl max-h-[46vh] overflow-y-auto"
+          className="pointer-events-auto w-full max-w-[1040px] rounded-xl border border-white/15 p-3.5 sm:p-5 text-white shadow-2xl max-h-[44dvh] overflow-y-auto"
           style={{ backgroundColor: 'rgba(15, 23, 42, 0.93)' }}
         >
+          {/* Mobile Tab Bar (< lg) */}
+          <div className="grid grid-cols-3 gap-1.5 mb-3.5 lg:hidden">
+            {(
+              [
+                { id: 'style', label: 'Style' },
+                { id: 'wheels', label: 'Wheels' },
+                { id: 'tune', label: 'Tune' },
+              ] as const
+            ).map((t) => {
+              const active = mobileTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setMobileTab(t.id)}
+                  className={`min-h-[44px] rounded-lg border text-xs font-display font-bold tracking-wide cursor-pointer ${
+                    active
+                      ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
+                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Column 1: Chassis & Paint */}
-            <div className="lg:col-span-4 space-y-3.5">
+            <div className={`lg:col-span-4 space-y-3.5 ${mobileTab === 'style' ? 'block' : 'hidden lg:block'}`}>
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                   Chassis Casting
@@ -96,7 +123,7 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                         key={opt.id}
                         type="button"
                         onClick={() => onChange({ ...car, chassis: opt.id })}
-                        className={`px-2 py-2 rounded border text-left transition-colors cursor-pointer ${
+                        className={`min-h-[44px] px-2 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
                           active
                             ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
                             : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
@@ -128,8 +155,8 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                         aria-label={`Paint ${sw.name}`}
                         title={sw.name}
                         onClick={() => onChange({ ...car, paintHex: sw.hex, accentHex: sw.accent })}
-                        className={`w-9 h-9 rounded-md border-2 transition-transform cursor-pointer ${
-                          active ? 'border-white scale-110' : 'border-slate-600 hover:border-slate-300'
+                        className={`w-11 h-11 rounded-lg border-2 transition-transform cursor-pointer ${
+                          active ? 'border-white scale-105' : 'border-slate-600 hover:border-slate-300'
                         }`}
                         style={{ backgroundColor: sw.hex }}
                       />
@@ -140,12 +167,12 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
             </div>
 
             {/* Column 2: Livery & Wheels */}
-            <div className="lg:col-span-4 space-y-3.5">
+            <div className={`lg:col-span-4 space-y-3.5 ${mobileTab === 'wheels' ? 'block' : 'hidden lg:block'}`}>
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                   Body Livery
                 </div>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {LIVERY_OPTIONS.map((opt) => {
                     const active = car.livery === opt.id;
                     return (
@@ -153,7 +180,7 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                         key={opt.id}
                         type="button"
                         onClick={() => onChange({ ...car, livery: opt.id })}
-                        className={`px-2 py-2 rounded text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[44px] px-2 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                           active
                             ? 'bg-white text-slate-900 border-white'
                             : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
@@ -178,7 +205,7 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                         key={opt.id}
                         type="button"
                         onClick={() => onChange({ ...car, wheels: opt.id })}
-                        className={`px-2 py-2 rounded text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[44px] px-2 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                           active
                             ? 'bg-white text-slate-900 border-white'
                             : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
@@ -193,13 +220,13 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
             </div>
 
             {/* Column 3: Simulation Physics Tune & Readouts */}
-            <div className="lg:col-span-4 space-y-2.5">
+            <div className={`lg:col-span-4 space-y-3 ${mobileTab === 'tune' ? 'block' : 'hidden lg:block'}`}>
               <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Physics Tuning
               </div>
 
               <label className="block">
-                <div className="flex justify-between text-xs text-slate-300 mb-1">
+                <div className="flex justify-between text-xs text-slate-300 mb-1.5">
                   <span>Die-Cast Mass</span>
                   <span className="font-telemetry text-slate-400">
                     {Math.round(spec.mass * 42)} g
@@ -217,7 +244,7 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
               </label>
 
               <label className="block">
-                <div className="flex justify-between text-xs text-slate-300 mb-1">
+                <div className="flex justify-between text-xs text-slate-300 mb-1.5">
                   <span>Axle Bearing vs Grip</span>
                   <span className="font-telemetry text-slate-400">
                     {car.gripBias < 0.4 ? 'Low Drag' : car.gripBias > 0.6 ? 'High Grip' : 'Balanced'}
@@ -235,7 +262,7 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
               </label>
 
               <label className="block">
-                <div className="flex justify-between text-xs text-slate-300 mb-1">
+                <div className="flex justify-between text-xs text-slate-300 mb-1.5">
                   <span>Aero Downforce</span>
                   <span className="font-telemetry text-slate-400">
                     {Math.round(car.downforceBias * 100)}%
@@ -252,7 +279,6 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                 />
               </label>
 
-              {/* Compact 4-bar live spec readout */}
               <div className="grid grid-cols-4 gap-2 pt-1.5 border-t border-slate-700/80">
                 {[
                   { label: 'Speed', val: topSpeedScore },

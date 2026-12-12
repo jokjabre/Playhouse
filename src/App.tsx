@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GarageDrawer } from './components/GarageDrawer';
 import { PhysicsLabPanel } from './components/PhysicsLabPanel';
-import { RaceHud } from './components/RaceHud';
+import { RaceHud, type TouchDriveInput } from './components/RaceHud';
 import { PauseModal, ResultsModal } from './components/StatusModals';
 import { TitleOverlay } from './components/TitleOverlay';
 import { RaceViewport } from './scene/RaceViewport';
@@ -47,6 +47,7 @@ import {
   saveDefaultRacePhysics,
   saveFactoryPhysics,
 } from './utils/storage';
+import { useTvSpatialNavigation } from './utils/tvNavigation';
 
 const CAMERA_ORDER: CameraMode[] = ['tv', 'chase', 'hood', 'broadcast', 'orbit'];
 const VALID_CAR_COUNTS: CarCountSetting[] = [1, 3, 6, 8, 12];
@@ -140,6 +141,51 @@ export default function App() {
   const [raceRunId, setRaceRunId] = useState<number>(1);
   const [telemetry, setTelemetry] = useState<HudTelemetry>(INITIAL_TELEMETRY);
   const [lastSnapshot, setLastSnapshot] = useState<RaceSnapshot | null>(null);
+  const [hudControlsVisible, setHudControlsVisible] = useState<boolean>(true);
+  const hudHideTimerRef = useRef<number | null>(null);
+  const touchInputRef = useRef<TouchDriveInput>({ steer: 0, tuck: false, brake: false });
+
+  const clearHudHideTimer = useCallback(() => {
+    if (hudHideTimerRef.current !== null) {
+      window.clearTimeout(hudHideTimerRef.current);
+      hudHideTimerRef.current = null;
+    }
+  }, []);
+
+  const wakeHudControls = useCallback(() => {
+    setHudControlsVisible(true);
+    clearHudHideTimer();
+    if (phase === 'playing' && simMode === 'race' && cleanTvView) {
+      hudHideTimerRef.current = window.setTimeout(() => {
+        setHudControlsVisible(false);
+        hudHideTimerRef.current = null;
+      }, 3500);
+    }
+  }, [phase, simMode, cleanTvView, clearHudHideTimer]);
+
+  useEffect(() => {
+    if (phase === 'playing' && simMode === 'race' && cleanTvView) {
+      wakeHudControls();
+    } else {
+      clearHudHideTimer();
+      setHudControlsVisible(true);
+    }
+    return clearHudHideTimer;
+  }, [phase, simMode, cleanTvView, wakeHudControls, clearHudHideTimer]);
+
+  const handleWakeHiddenHud = useCallback((): boolean => {
+    if (phase === 'playing' && simMode === 'race' && cleanTvView && !hudControlsVisible) {
+      wakeHudControls();
+      return true;
+    }
+    return false;
+  }, [phase, simMode, cleanTvView, hudControlsVisible, wakeHudControls]);
+
+  useTvSpatialNavigation({
+    focusScopeKey: phase,
+    disabled: phase === 'playing' && simMode === 'race' && !autoPilot,
+    onWakeHiddenHud: handleWakeHiddenHud,
+  });
 
   useEffect(() => {
     const mapped = phase === 'garage' ? 'title' : phase;
@@ -189,7 +235,13 @@ export default function App() {
   }, []);
 
   const startNewRace = useCallback(
-    (options?: { targetCourseId?: string; freshSeed?: boolean; keepEndless?: boolean }) => {
+    (options?: {
+      targetCourseId?: string;
+      freshSeed?: boolean;
+      keepEndless?: boolean;
+      autoPilot?: boolean;
+      cleanTvView?: boolean;
+    }) => {
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
@@ -201,6 +253,12 @@ export default function App() {
       }
       if (!options?.keepEndless) {
         setLoopCount('random');
+      }
+      if (options?.autoPilot !== undefined) {
+        setAutoPilot(options.autoPilot);
+      }
+      if (options?.cleanTvView !== undefined) {
+        setCleanTvView(options.cleanTvView);
       }
       setSimMode('race');
       setLastSnapshot(null);
@@ -431,6 +489,8 @@ export default function App() {
         onToggleCleanTv={handleToggleCleanTv}
         onRestartRequest={handleRestartCurrent}
         onShuffleTrack={handleShuffleSeed}
+        touchInputRef={touchInputRef}
+        onCanvasTap={wakeHudControls}
       />
 
       {phase === 'title' && (
@@ -440,11 +500,6 @@ export default function App() {
           carCount={carCount}
           trackLanes={defaultRacePhysics.trackLanes}
           simPace={simPace}
-          proceduralSeed={proceduralSeed}
-          activeCourseLength={activeCourse.totalLength}
-          activeCourseLoops={activeCourse.loopCount}
-          activeCourseJumps={activeCourse.jumpCount}
-          personalBests={personalBests}
           playerCar={playerCar}
           hasCustomRacePhysics={hasCustomRacePhysics}
           onSelectCourse={handleSelectCourse}
@@ -453,7 +508,9 @@ export default function App() {
           onSelectTrackLanes={handleSelectTrackLanes}
           onSelectPace={setSimPace}
           onShuffleSeed={handleShuffleSeed}
-          onStartRace={() => startNewRace({ freshSeed: false })}
+          onStartRace={() =>
+            startNewRace({ freshSeed: false, autoPilot: false, cleanTvView: false })
+          }
           onStartTvMode={startTvCartoonMode}
           onStartDemoLab={startDemoLabMode}
           onOpenGarage={() => setPhase('garage')}
@@ -472,25 +529,17 @@ export default function App() {
       {phase === 'playing' && (
         <RaceHud
           simMode={simMode}
-          courseName={simMode === 'demo' ? 'Endless Physics Lab' : activeCourse.name}
-          isInfiniteTrack={Boolean(activeCourse.isEndlessDemo)}
-          loopCount={loopCount}
-          simPace={simPace}
           telemetry={telemetry}
           cameraMode={cameraMode}
-          cameraAxes={activePhysics}
-          factoryCameraAxes={factoryPhysics}
           cleanTvView={cleanTvView}
+          controlsVisible={hudControlsVisible}
           muted={muted}
+          touchInputRef={touchInputRef}
           onSelectCamera={setCameraMode}
-          onChangeCameraAxes={handleChangeCameraAxes}
-          onSelectPace={setSimPace}
-          onToggleAutoPilot={() => setAutoPilot((v) => !v)}
-          onToggleCleanTv={handleToggleCleanTv}
           onShuffleTrack={handleShuffleSeed}
           onToggleMute={handleToggleMute}
-          onRestart={handleRestartCurrent}
           onPause={() => setPhase('paused')}
+          onUserInteract={wakeHudControls}
         />
       )}
 
@@ -506,8 +555,6 @@ export default function App() {
           carCount={carCount}
           courseStyleId={courseId}
           customTrack={customTrack}
-          distanceMeters={telemetry.distanceMeters}
-          speedKmh={telemetry.speedKmh}
           onChangeConfig={setDemoPhysics}
           onApplyAsRaceDefault={handleApplyAsRaceDefault}
           onRevertToRaceDefault={handleRevertToRaceDefault}
@@ -530,14 +577,24 @@ export default function App() {
       {phase === 'paused' && (
         <PauseModal
           courseId={courseId}
-          courseName={simMode === 'demo' ? 'Endless Physics Lab' : activeCourse.name}
           customTrack={customTrack}
           carCount={carCount}
           simPace={simPace}
+          autoPilot={autoPilot}
+          muted={muted}
+          cleanTvView={cleanTvView}
+          cameraMode={cameraMode}
+          cameraAxes={activePhysics}
+          factoryCameraAxes={factoryPhysics}
           onSelectCourse={handleSelectCourse}
           onChangeCustomTrack={handleCustomTrackChange}
           onSelectCarCount={setCarCount}
           onSelectPace={setSimPace}
+          onToggleAutoPilot={() => setAutoPilot((v) => !v)}
+          onToggleMute={handleToggleMute}
+          onToggleCleanTv={handleToggleCleanTv}
+          onCycleCamera={handleCameraCycle}
+          onChangeCameraAxes={handleChangeCameraAxes}
           onShuffleTrack={() => {
             handleShuffleSeed();
             setPhase('playing');

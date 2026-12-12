@@ -44,6 +44,7 @@ import type {
   TrackCourse,
 } from '../sim/types';
 import { recordPersonalBest } from '../utils/storage';
+import { isBackKey, isTextInputElement } from '../utils/tvNavigation';
 import { buildBedroomEnvironment } from './bedroomBuilder';
 import { buildDieCastCarMesh, type CarMeshHandle } from './carBuilder';
 import { buildTrackMesh, type TrackMeshHandle } from './trackBuilder';
@@ -74,6 +75,8 @@ interface RaceViewportProps {
   onToggleCleanTv: () => void;
   onRestartRequest: () => void;
   onShuffleTrack: () => void;
+  touchInputRef?: { current: { steer: number; tuck: boolean; brake: boolean } };
+  onCanvasTap?: () => void;
 }
 
 // Pre-allocated scratch math helpers (zero per-frame GC allocations!)
@@ -162,6 +165,7 @@ export function RaceViewport(props: RaceViewportProps) {
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -505,30 +509,28 @@ export function RaceViewport(props: RaceViewportProps) {
     let pointerOrbitAngle = 0;
     let isDraggingOrbit = false;
     let lastPointerX = 0;
+    let pointerDownX = 0;
+    let pointerDownY = 0;
+    let pointerDownTime = 0;
+    let pointerTravel = 0;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+      if (isTextInputElement(target) || target?.tagName === 'SELECT') {
         return;
       }
       sound.unlock();
       const code = e.code;
       const curPhase = propsRef.current.phase;
 
-      if (curPhase === 'title' && (code === 'Enter' || code === 'Space')) {
-        e.preventDefault();
-        propsRef.current.onPhaseRequest('playing');
-        return;
-      }
-
-      if (code === 'KeyP' || code === 'Escape') {
+      if (code === 'KeyP' || code === 'MediaPlayPause' || isBackKey(e)) {
         if (curPhase === 'playing') {
           e.preventDefault();
           propsRef.current.onPhaseRequest('paused');
         } else if (curPhase === 'paused') {
           e.preventDefault();
           propsRef.current.onPhaseRequest('playing');
-        } else if (curPhase === 'garage') {
+        } else if (curPhase === 'garage' || curPhase === 'gameover') {
           e.preventDefault();
           propsRef.current.onPhaseRequest('title');
         }
@@ -556,10 +558,25 @@ export function RaceViewport(props: RaceViewportProps) {
         return;
       }
 
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(code)) {
+      const isManualDriveActive =
+        curPhase === 'playing' && !propsRef.current.autoPilot && propsRef.current.simMode === 'race';
+      const insideUiControl = Boolean(
+        target?.closest('[role="dialog"], [data-hud-controls="true"], button, input, select'),
+      );
+
+      if (
+        isManualDriveActive &&
+        !insideUiControl &&
+        ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(code)
+      ) {
         e.preventDefault();
+        keysPressed.add(code);
+        return;
       }
-      keysPressed.add(code);
+
+      if (!insideUiControl && ['KeyA', 'KeyD', 'KeyW', 'KeyS'].includes(code)) {
+        keysPressed.add(code);
+      }
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
@@ -575,14 +592,25 @@ export function RaceViewport(props: RaceViewportProps) {
       sound.unlock();
       isDraggingOrbit = true;
       lastPointerX = e.clientX;
+      pointerDownX = e.clientX;
+      pointerDownY = e.clientY;
+      pointerDownTime = performance.now();
+      pointerTravel = 0;
     };
     const handlePointerMove = (e: PointerEvent) => {
       if (!isDraggingOrbit) return;
       const dx = e.clientX - lastPointerX;
       lastPointerX = e.clientX;
       pointerOrbitAngle -= dx * 0.0065;
+      pointerTravel = Math.max(
+        pointerTravel,
+        Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY),
+      );
     };
     const handlePointerUp = () => {
+      if (isDraggingOrbit && pointerTravel < 10 && performance.now() - pointerDownTime < 350) {
+        propsRef.current.onCanvasTap?.();
+      }
       isDraggingOrbit = false;
     };
 
@@ -842,11 +870,15 @@ export function RaceViewport(props: RaceViewportProps) {
           raceTime += simDt;
           tvDirectorClock += dt;
 
-          let manualSteer = 0;
+          const touchInput = p.touchInputRef?.current;
+          let manualSteer = touchInput?.steer ?? 0;
           if (keysPressed.has('KeyA') || keysPressed.has('ArrowLeft')) manualSteer -= 1;
           if (keysPressed.has('KeyD') || keysPressed.has('ArrowRight')) manualSteer += 1;
-          const manualTuck = keysPressed.has('KeyW') || keysPressed.has('ArrowUp');
-          const manualBrake = keysPressed.has('KeyS') || keysPressed.has('ArrowDown');
+          manualSteer = Math.max(-1, Math.min(1, manualSteer));
+          const manualTuck =
+            Boolean(touchInput?.tuck) || keysPressed.has('KeyW') || keysPressed.has('ArrowUp');
+          const manualBrake =
+            Boolean(touchInput?.brake) || keysPressed.has('KeyS') || keysPressed.has('ArrowDown');
 
           for (let sStep = 0; sStep < subSteps; sStep++) {
             for (const r of racers) {

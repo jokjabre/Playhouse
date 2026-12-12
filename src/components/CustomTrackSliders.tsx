@@ -69,14 +69,14 @@ export function CustomTrackSliders({
           <button
             type="button"
             onClick={handleZeroElements}
-            className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-slate-300 cursor-pointer"
+            className="min-h-[36px] px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-300 cursor-pointer"
           >
             All 0
           </button>
           <button
             type="button"
             onClick={handleResetDefaults}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-slate-300 cursor-pointer"
+            className="min-h-[36px] flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-300 cursor-pointer"
             title="Reset custom sliders to balanced defaults"
           >
             <RotateCcw className="w-2.5 h-2.5" />
@@ -85,7 +85,7 @@ export function CustomTrackSliders({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2">
         {ELEMENT_SLIDERS.map(({ key, label }) => {
           const val = config[key];
           return (
@@ -113,7 +113,7 @@ export function CustomTrackSliders({
                 step={1}
                 value={val}
                 onChange={(e) => updateField(key, Number(e.target.value))}
-                className="w-full h-1.5 accent-[#FF5A0A] cursor-pointer"
+                className="sim-slider w-full cursor-pointer"
               />
             </div>
           );
@@ -121,7 +121,7 @@ export function CustomTrackSliders({
       </div>
 
       {!hideFinishControls && (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-2 pt-2 border-t border-slate-700/80">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2 mt-2.5 pt-2.5 border-t border-slate-700/80">
           <div className="flex flex-col">
             <div className="flex items-center justify-between text-[10px] mb-0.5">
               <label htmlFor="custom-track-length" className="text-slate-200 font-semibold">
@@ -137,7 +137,7 @@ export function CustomTrackSliders({
               step={25}
               value={config.lengthMeters}
               onChange={(e) => updateField('lengthMeters', Number(e.target.value))}
-              className="w-full h-1.5 accent-[#0E72ED] cursor-pointer"
+              className="sim-slider w-full cursor-pointer"
             />
           </div>
 
@@ -162,7 +162,7 @@ export function CustomTrackSliders({
               step={1}
               value={config.oceanJump}
               onChange={(e) => updateField('oceanJump', Number(e.target.value))}
-              className="w-full h-1.5 accent-[#0E72ED] cursor-pointer"
+              className="sim-slider w-full cursor-pointer"
             />
           </div>
         </div>

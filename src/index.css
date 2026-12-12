@@ -5,6 +5,10 @@
     --font-display: 'Chakra Petch', system-ui, sans-serif;
     --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
   }
 
   html,
@@ -12,14 +16,42 @@
   #root {
     width: 100%;
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none;
     font-family: var(--font-body);
     background-color: #dce8f5;
     color: #0f172a;
     user-select: none;
+    -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  [role='button'],
+  [role='radio'],
+  [role='switch'],
+  input,
+  select {
+    touch-action: manipulation;
+  }
+}
+
+.safe-area-inset {
+  padding-top: max(12px, var(--safe-top));
+  padding-right: max(12px, var(--safe-right));
+  padding-bottom: max(12px, var(--safe-bottom));
+  padding-left: max(12px, var(--safe-left));
+}
+
+@media (min-width: 640px) {
+  .safe-area-inset {
+    padding-top: max(20px, var(--safe-top));
+    padding-right: max(20px, var(--safe-right));
+    padding-bottom: max(20px, var(--safe-bottom));
+    padding-left: max(20px, var(--safe-left));
   }
 }
 
@@ -38,11 +70,27 @@
   text-shadow: 0 2px 10px rgba(15, 23, 42, 0.35);
 }
 
+/* High-contrast TV remote focus ring (and keyboard focus-visible) */
+html[data-input-mode='remote'] :focus,
+:focus-visible {
+  outline: 3px solid #facc15;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px rgba(250, 204, 21, 0.34), 0 8px 20px rgba(0, 0, 0, 0.45);
+  position: relative;
+  z-index: 10;
+}
+
+/* Suppress lingering focus rings after touch or mouse taps */
+html[data-input-mode='pointer'] :focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+
 input[type='range'].sim-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 6px;
-  border-radius: 3px;
+  height: 10px;
+  border-radius: 5px;
   background: #334155;
   outline: none;
 }
@@ -50,10 +98,27 @@ input[type='range'].sim-slider {
 input[type='range'].sim-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
   background: #ff5a0a;
   border: 2px solid #ffffff;
   cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+input[type='range'].sim-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #ff5a0a;
+  border: 2px solid #ffffff;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+html[data-input-mode='remote'] input[type='range'].sim-slider:focus::-webkit-slider-thumb,
+input[type='range'].sim-slider:focus-visible::-webkit-slider-thumb {
+  background: #facc15;
+  border-color: #0f172a;
 }

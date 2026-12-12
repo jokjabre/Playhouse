@@ -49,8 +49,6 @@ interface PhysicsLabPanelProps {
   carCount: CarCountSetting;
   courseStyleId: string;
   customTrack: CustomTrackConfig;
-  distanceMeters: number;
-  speedKmh: number;
   onChangeConfig: (next: PhysicsConfig) => void;
   onApplyAsRaceDefault: (section?: PhysicsSectionId) => void;
   onRevertToRaceDefault: (section?: PhysicsSectionId) => void;
@@ -340,8 +338,6 @@ export function PhysicsLabPanel({
   carCount,
   courseStyleId,
   customTrack,
-  distanceMeters,
-  speedKmh,
   onChangeConfig,
   onApplyAsRaceDefault,
   onRevertToRaceDefault,
@@ -359,7 +355,9 @@ export function PhysicsLabPanel({
   onRestartDemo,
   onExitDemo,
 }: PhysicsLabPanelProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768,
+  );
   const [tab, setTab] = useState<LabTab>('speed');
   const [presetName, setPresetName] = useState('');
   const [sectionPresetName, setSectionPresetName] = useState('');
@@ -590,7 +588,7 @@ export function PhysicsLabPanel({
               step={row.step}
               value={val}
               onChange={(e) => handleSlider(row.key, Number(e.target.value))}
-              className="w-full h-1.5 accent-[#FF5A0A] cursor-pointer"
+              className="sim-slider w-full cursor-pointer"
             />
             <div className="text-[10px] text-slate-400 leading-tight mt-0.5">{row.hint}</div>
           </div>
@@ -705,13 +703,9 @@ export function PhysicsLabPanel({
         {/* Collapse/Expand Drawer Toggle */}
         <button
           type="button"
-          tabIndex={-1}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            setCollapsed((v) => !v);
-          }}
+          onClick={() => setCollapsed((v) => !v)}
           aria-label={collapsed ? 'Open Physics Lab Panel' : 'Hide Physics Lab Panel'}
-          className="h-10 px-2.5 rounded-md border border-white/15 text-white hover:bg-slate-800 flex items-center gap-1.5 text-xs font-display font-bold shadow-xl cursor-pointer"
+          className="min-h-[44px] px-3 rounded-lg border border-white/15 text-white hover:bg-slate-800 flex items-center gap-1.5 text-xs font-display font-bold shadow-xl cursor-pointer"
           style={{ backgroundColor: 'rgba(15, 23, 42, 0.92)' }}
         >
           {collapsed ? (
@@ -728,7 +722,7 @@ export function PhysicsLabPanel({
         {!collapsed && (
           <aside
             aria-label="Physics Lab Controls"
-            className="w-[335px] sm:w-[356px] max-h-[calc(100vh-28px)] flex flex-col rounded-lg border border-white/15 text-white shadow-2xl overflow-hidden"
+            className="w-[calc(100vw-24px)] sm:w-[360px] max-h-[calc(100dvh-28px)] flex flex-col rounded-xl border border-white/15 text-white shadow-2xl overflow-hidden"
             style={{ backgroundColor: 'rgba(15, 23, 42, 0.93)' }}
           >
             {/* Header */}
@@ -736,39 +730,26 @@ export function PhysicsLabPanel({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-sky-400">
                   <Sliders className="w-3 h-3" />
-                  <span>Endless Demo Track</span>
+                  <span>Physics Sandbox</span>
                 </div>
-                <div className="flex items-baseline gap-2.5 mt-0.5">
-                  <h2 className="font-display font-bold text-base tracking-wide">Physics Lab</h2>
-                  <span className="font-telemetry text-xs text-slate-400">
-                    {distanceMeters}m · {speedKmh} km/h
-                  </span>
-                </div>
+                <h2 className="font-display font-bold text-base tracking-wide mt-0.5">Physics Lab</h2>
               </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  tabIndex={-1}
                   title="Fresh Endless Track"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onRestartDemo();
-                  }}
-                  className="w-8 h-8 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-center cursor-pointer"
+                  onClick={onRestartDemo}
+                  className="w-9 h-9 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-center cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
-                  tabIndex={-1}
                   title="Back to Main Menu"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onExitDemo();
-                  }}
-                  className="w-8 h-8 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-center cursor-pointer"
+                  onClick={onExitDemo}
+                  className="w-9 h-9 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-center cursor-pointer"
                 >
-                  <Home className="w-3.5 h-3.5" />
+                  <Home className="w-4 h-4" />
                 </button>
               </div>
             </div>
@@ -778,34 +759,22 @@ export function PhysicsLabPanel({
               <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onNudgePack('drop');
-                  }}
-                  className="py-1.5 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-display font-semibold text-amber-300 cursor-pointer"
+                  onClick={() => onNudgePack('drop')}
+                  className="py-2 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-display font-semibold text-amber-300 cursor-pointer"
                 >
                   Hop Test
                 </button>
                 <button
                   type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onNudgePack('rail-kick');
-                  }}
-                  className="py-1.5 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-display font-semibold text-orange-300 cursor-pointer"
+                  onClick={() => onNudgePack('rail-kick')}
+                  className="py-2 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-display font-semibold text-orange-300 cursor-pointer"
                 >
                   Rail Bump
                 </button>
                 <button
                   type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onNudgePack('speed-pulse');
-                  }}
-                  className="py-1.5 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-display font-semibold text-sky-300 flex items-center justify-center gap-1 cursor-pointer"
+                  onClick={() => onNudgePack('speed-pulse')}
+                  className="py-2 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-display font-semibold text-sky-300 flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Zap className="w-3 h-3" />
                   <span>Pulse</span>
@@ -818,12 +787,8 @@ export function PhysicsLabPanel({
                     <button
                       key={cnt}
                       type="button"
-                      tabIndex={-1}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        onSelectCarCount(cnt);
-                      }}
-                      className={`w-7 h-6 rounded text-[11px] font-display font-bold border cursor-pointer ${
+                      onClick={() => onSelectCarCount(cnt)}
+                      className={`w-8 h-7 rounded text-[11px] font-display font-bold border cursor-pointer ${
                         carCount === cnt
                           ? 'bg-[#0E72ED] border-sky-400 text-white'
                           : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
@@ -875,9 +840,7 @@ export function PhysicsLabPanel({
                   <button
                     key={item.id}
                     type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
+                    onClick={() => {
                       setTab(item.id);
                       setSectionPresetName('');
                     }}
