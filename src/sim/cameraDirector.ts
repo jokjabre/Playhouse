@@ -164,6 +164,7 @@ export function stepCameraDirectorFocus(
   sortedRacers: RacerState[],
   dt: number,
   maxSlideSpeed = 42.0,
+  suppressStuntFraming = false,
 ): LeadGroupSample {
   const group = computeLeadGroupTarget(sortedRacers);
 
@@ -214,9 +215,9 @@ export function stepCameraDirectorFocus(
   const spreadAlpha = 1 - Math.exp(-2.2 * dt);
   state.smoothSpread = lerp(state.smoothSpread, group.spread, spreadAlpha);
 
-  const smp = sampleTrackAt(course, state.smoothS);
+  const smp = sampleTrackAt(course, suppressStuntFraming ? group.s : state.smoothS);
   const rawLen = Math.hypot(smp.tangent.x, smp.tangent.z);
-  if (rawLen > 0.25 && !smp.isLoop && !group.leadCar.inWater) {
+  if (rawLen > 0.25 && !smp.isLoop && (!group.leadCar.inWater || suppressStuntFraming)) {
     const tx = smp.tangent.x / rawLen;
     const tz = smp.tangent.z / rawLen;
     const fAlpha = 1 - Math.exp(-3.4 * dt);
@@ -230,12 +231,17 @@ export function stepCameraDirectorFocus(
   // Smooth continuous jump & loop blend factors (never toggle camera branches abruptly!)
   const aheadSmp = sampleTrackAt(course, Math.min(course.totalLength, state.smoothS + 12));
   const wantJump =
-    aheadSmp.isGap || smp.isGap || (group.leadCar.airborne && group.leadCar.airTime > 0.35) ? 1 : 0;
+    !suppressStuntFraming &&
+    (aheadSmp.isGap || smp.isGap || (group.leadCar.airborne && group.leadCar.airTime > 0.35))
+      ? 1
+      : 0;
   state.jumpBlend = lerp(state.jumpBlend, wantJump, 1 - Math.exp(-2.8 * dt));
 
-  const activeLoopIdx = course.loops.findIndex(
-    (lp) => state.smoothS >= lp.sStart - 13 && state.smoothS <= lp.sEnd + 6,
-  );
+  const activeLoopIdx = suppressStuntFraming
+    ? -1
+    : course.loops.findIndex(
+        (lp) => state.smoothS >= lp.sStart - 13 && state.smoothS <= lp.sEnd + 6,
+      );
   if (activeLoopIdx >= 0) {
     state.lastLoopIndex = activeLoopIdx;
   }

@@ -7,6 +7,7 @@ export type LoopCountSetting = 'random' | 0 | 1 | 2 | 3 | 5 | 'endless';
 export type CarCountSetting = 1 | 3 | 6 | 8 | 12;
 export type SimPace = 'chill' | 'gentle' | 'smooth';
 export type SimMode = 'race' | 'demo';
+export type StartMode = 'race' | 'show';
 
 export interface CustomTrackConfig {
   /** Steep downhill slopes / plunges (0..10) */
@@ -259,6 +260,7 @@ export interface RacerState {
   oceanTimer: number;
   justSplashedOcean: boolean;
   hiddenForRespawn: boolean;
+  waitingToStart?: boolean;
   spawnPopTimer: number;
   respawning: boolean;
   respawnProgress: number;

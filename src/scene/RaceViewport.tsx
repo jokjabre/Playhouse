@@ -3,11 +3,13 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SoundEngine } from '../audio/soundEngine';
 import {
+  activateShowCar,
   computeAutoPilotInput,
   createStartingGrid,
   DEFAULT_PHYSICS_CONFIG,
   nudgePackForTest,
   paceTimeScale,
+  prepareShowModeGrid,
   resolvePackCollisions,
   sortStandings,
   speedToScaleKmh,
@@ -41,6 +43,7 @@ import type {
   RaceSnapshot,
   SimMode,
   SimPace,
+  StartMode,
   TrackCourse,
 } from '../sim/types';
 import { recordPersonalBest } from '../utils/storage';
@@ -52,6 +55,7 @@ import { buildTrackMesh, type TrackMeshHandle } from './trackBuilder';
 interface RaceViewportProps {
   phase: GamePhase;
   simMode: SimMode;
+  startMode: StartMode;
   courseId: string;
   customTrack: CustomTrackConfig;
   loopCount: LoopCountSetting;
@@ -125,7 +129,7 @@ export function RaceViewport(props: RaceViewportProps) {
   propsRef.current = props;
 
   const activeCourseKeyRef = useRef(
-    `${props.simMode}|${props.simMode === 'demo' ? 'demo' : props.courseId}|${props.courseId === 'custom' && props.simMode !== 'demo' ? JSON.stringify(props.customTrack) : ''}|${props.loopCount}|${props.carCount}|${props.proceduralSeed}|${props.endlessStage}|${props.physicsConfig.trackLanes}`,
+    `${props.simMode}|${props.startMode}|${props.simMode === 'demo' ? 'demo' : props.courseId}|${props.courseId === 'custom' && props.simMode !== 'demo' ? JSON.stringify(props.customTrack) : ''}|${props.loopCount}|${props.carCount}|${props.proceduralSeed}|${props.endlessStage}|${props.physicsConfig.trackLanes}`,
   );
   const activeRunIdRef = useRef(props.raceRunId);
   const activeCarSigRef = useRef(JSON.stringify(props.playerCar));
@@ -417,6 +421,7 @@ export function RaceViewport(props: RaceViewportProps) {
 
     const rebuildCourseAndRacers = (
       simMode: SimMode,
+      startMode: StartMode,
       courseId: string,
       loopCount: LoopCountSetting,
       carCount: CarCountSetting,
@@ -458,10 +463,14 @@ export function RaceViewport(props: RaceViewportProps) {
       });
       carHandles.clear();
 
-      racers = createStartingGrid(course, custom, carCount);
+      racers = createStartingGrid(course, custom, carCount, { randomizeStats: true });
+      if (startMode === 'show' && simMode !== 'demo') {
+        racers = prepareShowModeGrid(racers);
+      }
 
       if (previewWaterFinale && !course.isEndlessDemo) {
-        racers.forEach((r, idx) => {
+        const finalePool = startMode === 'show' && simMode !== 'demo' ? racers.slice(0, 1) : racers;
+        finalePool.forEach((r, idx) => {
           const startS = Math.max(2, course.totalLength - 20 - idx * 2.1);
           const smp = sampleTrackAt(course, startS);
           r.s = startS;
@@ -487,6 +496,7 @@ export function RaceViewport(props: RaceViewportProps) {
 
     rebuildCourseAndRacers(
       propsRef.current.simMode,
+      propsRef.current.startMode,
       propsRef.current.courseId,
       propsRef.current.loopCount,
       propsRef.current.carCount,
@@ -636,6 +646,11 @@ export function RaceViewport(props: RaceViewportProps) {
     let countdown = autostartMode || previewWaterFinale ? 0.15 : 1.0;
     let lastBeepInt = 4;
     let raceTime = 0;
+    let showActiveIndex = 0;
+    let showCarElapsed = 0;
+    let showNextCarTimer = 0;
+    let showPanningToNext = false;
+    let showPanElapsed = 0;
     let elapsedVisual = 0;
     let finishReported = false;
     let finishHoldTimer = 0;
@@ -654,6 +669,11 @@ export function RaceViewport(props: RaceViewportProps) {
       countdown = autostartMode || previewWaterFinale ? 0.15 : fastEndlessStart ? 0.55 : 1.0;
       lastBeepInt = 4;
       raceTime = 0;
+      showActiveIndex = 0;
+      showCarElapsed = 0;
+      showNextCarTimer = 0;
+      showPanningToNext = false;
+      showPanElapsed = 0;
       finishReported = false;
       finishHoldTimer = 0;
       stageTransitionBanner = null;
@@ -708,7 +728,7 @@ export function RaceViewport(props: RaceViewportProps) {
       const carSig = JSON.stringify(p.playerCar);
       const isDemo = p.simMode === 'demo';
       const customSig = p.courseId === 'custom' && !isDemo ? JSON.stringify(p.customTrack) : '';
-      const courseKey = `${p.simMode}|${isDemo ? 'demo' : p.courseId}|${customSig}|${p.loopCount}|${p.carCount}|${p.proceduralSeed}|${p.endlessStage}|${p.physicsConfig.trackLanes}`;
+      const courseKey = `${p.simMode}|${p.startMode}|${isDemo ? 'demo' : p.courseId}|${customSig}|${p.loopCount}|${p.carCount}|${p.proceduralSeed}|${p.endlessStage}|${p.physicsConfig.trackLanes}`;
       const courseChanged = courseKey !== activeCourseKeyRef.current;
       const runChanged = p.raceRunId !== activeRunIdRef.current;
       const carChanged = carSig !== activeCarSigRef.current;
@@ -731,6 +751,7 @@ export function RaceViewport(props: RaceViewportProps) {
         activeRunIdRef.current = p.raceRunId;
         rebuildCourseAndRacers(
           p.simMode,
+          p.startMode,
           p.courseId,
           p.loopCount,
           p.carCount,
@@ -748,6 +769,7 @@ export function RaceViewport(props: RaceViewportProps) {
         if (p.phase === 'playing' && (lastPhase === 'title' || lastPhase === 'garage' || lastPhase === 'gameover')) {
           rebuildCourseAndRacers(
             p.simMode,
+            p.startMode,
             p.courseId,
             p.loopCount,
             p.carCount,
@@ -800,11 +822,13 @@ export function RaceViewport(props: RaceViewportProps) {
 
       const simScale = isDemo ? p.physicsConfig.demoTimeScale : paceTimeScale(p.simPace);
 
+      const isShowMode = p.startMode === 'show' && !isDemo;
+      const activeShowCar = isShowMode ? (racers[showActiveIndex] ?? racers[0]) : null;
       const player = racers.find((r) => r.isPlayer) ?? racers[0];
       const sortedNow = sortStandings(racers);
       const activeTvLead =
-        sortedNow.find((c) => !c.inOcean && !c.hiddenForRespawn) ?? sortedNow[0];
-      const focusCar = (p.autoPilot && p.cameraMode === 'tv') || isDemo ? activeTvLead : player;
+        sortedNow.find((c) => !c.inOcean && !c.hiddenForRespawn && !c.waitingToStart) ?? sortedNow[0];
+      const focusCar = activeShowCar ?? ((p.autoPilot && p.cameraMode === 'tv') || isDemo ? activeTvLead : player);
 
       // Animate surrounding ocean shimmer/ripples + keep sky dome centered on active cars forever!
       const envFocusX = p.phase === 'title' ? titleCenterX : focusCar.pos.x;
@@ -868,6 +892,9 @@ export function RaceViewport(props: RaceViewportProps) {
           const subSteps = Math.max(2, Math.min(18, Math.ceil(simDt / 0.018)));
           const subDt = simDt / subSteps;
           raceTime += simDt;
+          if (isShowMode && !showPanningToNext) {
+            showCarElapsed += simDt;
+          }
           tvDirectorClock += dt;
 
           const touchInput = p.touchInputRef?.current;
@@ -882,14 +909,25 @@ export function RaceViewport(props: RaceViewportProps) {
 
           for (let sStep = 0; sStep < subSteps; sStep++) {
             for (const r of racers) {
-              const input =
-                r.isPlayer && !p.autoPilot && !isDemo
-                  ? { steer: manualSteer, tuck: manualTuck, brake: manualBrake }
-                  : computeAutoPilotInput(r, course, racers, subDt);
+              if (r.waitingToStart) continue;
+              const isManuallyDriven =
+                !p.autoPilot && !isDemo && (isShowMode ? r === activeShowCar : r.isPlayer);
+              const input = isManuallyDriven
+                ? { steer: manualSteer, tuck: manualTuck, brake: manualBrake }
+                : computeAutoPilotInput(r, course, racers, subDt);
 
-              stepRacerPhysics(r, course, input, racers, subDt, raceTime, true, p.physicsConfig);
+              stepRacerPhysics(
+                r,
+                course,
+                input,
+                isShowMode && r === activeShowCar ? [r] : racers,
+                subDt,
+                isShowMode && r === activeShowCar ? showCarElapsed : raceTime,
+                true,
+                p.physicsConfig,
+              );
 
-              if (r.justBoosted && (r.isPlayer || p.cameraMode === 'tv')) {
+              if (r.justBoosted && (r === focusCar || r.isPlayer || p.cameraMode === 'tv')) {
                 if (r === focusCar) {
                   sound.playBoosterBlast();
                   trauma = Math.min(1, trauma + 0.14);
@@ -918,7 +956,7 @@ export function RaceViewport(props: RaceViewportProps) {
               }
               if (r.justSplashedOcean) {
                 skyStudio.triggerOceanRipple(r.pos.x, r.pos.z);
-                if (r.isPlayer || p.cameraMode === 'tv') {
+                if (r === focusCar || r.isPlayer || p.cameraMode === 'tv') {
                   sound.playWaterSplash();
                 }
                 spawnParticles(r.pos.x, 0.08, r.pos.z, 0, 1.4, 0, 22, 'splash');
@@ -956,62 +994,127 @@ export function RaceViewport(props: RaceViewportProps) {
 
           // === OPEN-OCEAN SPLASHDOWN FINISH FLOW (Disabled on Infinite No-Finish Tracks!) ===
           if (!course.isEndlessDemo) {
-            const carsInWaterNow = racers.filter((r) => r.inWater).length;
-            if (p.loopCount === 'endless') {
-              if (carsInWaterNow > 0 && !finishReported) {
+            if (isShowMode && activeShowCar) {
+              if (activeShowCar.inWater && !finishReported) {
+                const isLastCar = showActiveIndex >= racers.length - 1;
+                if (!isLastCar) {
+                  showNextCarTimer += dt;
+                  if (showNextCarTimer >= 1.6) {
+                    showActiveIndex += 1;
+                    showNextCarTimer = 0;
+                    showCarElapsed = 0;
+                    showPanningToNext = true;
+                    showPanElapsed = 0;
+                  }
+                } else if (p.loopCount === 'endless') {
+                  if (finishHoldTimer === 0) {
+                    sound.playFinishFanfare(true);
+                    spawnParticles(
+                      course.splashZone.center.x,
+                      4.2,
+                      course.splashZone.center.z,
+                      0,
+                      5.0,
+                      0,
+                      28,
+                      'confetti',
+                    );
+                  }
+                  finishHoldTimer += dt;
+                  if (finishHoldTimer >= 3.2) {
+                    finishReported = true;
+                    p.onEndlessStageAdvance();
+                  }
+                } else {
+                  finishHoldTimer += dt;
+                  if (finishHoldTimer >= 2.2) {
+                    finishReported = true;
+                    const sorted = sortStandings(racers);
+                    const rank = sorted.findIndex((r) => r.isPlayer) + 1;
+                    sound.playFinishFanfare(rank === 1);
+                    const pb = recordPersonalBest(course.id, player.finishTime);
+                    p.onRaceFinish({
+                      courseId: course.id,
+                      courseName: course.name,
+                      playerRank: rank,
+                      totalRacers: racers.length,
+                      playerFinishTime: player.finishTime,
+                      personalBestTime: pb.best,
+                      isNewBest: pb.isNewBest,
+                      topSpeedKmh: Math.round(speedToScaleKmh(player.topSpeed)),
+                      peakGForce: Number(player.peakGForce.toFixed(1)),
+                      standings: sorted.map((r) => ({
+                        id: r.id,
+                        name: r.name,
+                        isPlayer: r.isPlayer,
+                        paintHex: r.customization.paintHex,
+                        finished: r.finished,
+                        finishTime: r.finishTime,
+                        progress: Math.min(1, r.s / Math.max(1, course.totalLength)),
+                        topSpeedKmh: Math.round(speedToScaleKmh(r.topSpeed)),
+                      })),
+                    });
+                  }
+                }
+              }
+            } else {
+              const carsInWaterNow = racers.filter((r) => r.inWater).length;
+              if (p.loopCount === 'endless') {
+                if (carsInWaterNow > 0 && !finishReported) {
+                  if (finishHoldTimer === 0) {
+                    const leader = sortStandings(racers)[0];
+                    sound.playFinishFanfare(true);
+                    spawnParticles(
+                      course.splashZone.center.x,
+                      4.2,
+                      course.splashZone.center.z,
+                      0,
+                      5.0,
+                      0,
+                      28,
+                      'confetti',
+                    );
+                    stageTransitionBanner = `Ocean Splashdown! Stage ${p.endlessStage} · ${leader.name} Leads!`;
+                  }
+                  finishHoldTimer += dt;
+                  if (finishHoldTimer >= 4.2) {
+                    finishReported = true;
+                    p.onEndlessStageAdvance();
+                  }
+                }
+              } else if (player.inWater && !finishReported) {
                 if (finishHoldTimer === 0) {
-                  const leader = sortStandings(racers)[0];
-                  sound.playFinishFanfare(true);
-                  spawnParticles(
-                    course.splashZone.center.x,
-                    4.2,
-                    course.splashZone.center.z,
-                    0,
-                    5.0,
-                    0,
-                    28,
-                    'confetti',
-                  );
-                  stageTransitionBanner = `Ocean Splashdown! Stage ${p.endlessStage} · ${leader.name} Leads!`;
+                  stageTransitionBanner = 'Ocean Splashdown!';
                 }
                 finishHoldTimer += dt;
-                if (finishHoldTimer >= 4.2) {
+                if (finishHoldTimer >= 2.8) {
                   finishReported = true;
-                  p.onEndlessStageAdvance();
+                  const sorted = sortStandings(racers);
+                  const rank = sorted.findIndex((r) => r.isPlayer) + 1;
+                  sound.playFinishFanfare(rank === 1);
+                  const pb = recordPersonalBest(course.id, player.finishTime);
+                  p.onRaceFinish({
+                    courseId: course.id,
+                    courseName: course.name,
+                    playerRank: rank,
+                    totalRacers: racers.length,
+                    playerFinishTime: player.finishTime,
+                    personalBestTime: pb.best,
+                    isNewBest: pb.isNewBest,
+                    topSpeedKmh: Math.round(speedToScaleKmh(player.topSpeed)),
+                    peakGForce: Number(player.peakGForce.toFixed(1)),
+                    standings: sorted.map((r) => ({
+                      id: r.id,
+                      name: r.name,
+                      isPlayer: r.isPlayer,
+                      paintHex: r.customization.paintHex,
+                      finished: r.finished,
+                      finishTime: r.finishTime,
+                      progress: Math.min(1, r.s / Math.max(1, course.totalLength)),
+                      topSpeedKmh: Math.round(speedToScaleKmh(r.topSpeed)),
+                    })),
+                  });
                 }
-              }
-            } else if (player.inWater && !finishReported) {
-              if (finishHoldTimer === 0) {
-                stageTransitionBanner = 'Ocean Splashdown!';
-              }
-              finishHoldTimer += dt;
-              if (finishHoldTimer >= 2.8) {
-                finishReported = true;
-                const sorted = sortStandings(racers);
-                const rank = sorted.findIndex((r) => r.isPlayer) + 1;
-                sound.playFinishFanfare(rank === 1);
-                const pb = recordPersonalBest(course.id, player.finishTime);
-                p.onRaceFinish({
-                  courseId: course.id,
-                  courseName: course.name,
-                  playerRank: rank,
-                  totalRacers: racers.length,
-                  playerFinishTime: player.finishTime,
-                  personalBestTime: pb.best,
-                  isNewBest: pb.isNewBest,
-                  topSpeedKmh: Math.round(speedToScaleKmh(player.topSpeed)),
-                  peakGForce: Number(player.peakGForce.toFixed(1)),
-                  standings: sorted.map((r) => ({
-                    id: r.id,
-                    name: r.name,
-                    isPlayer: r.isPlayer,
-                    paintHex: r.customization.paintHex,
-                    finished: r.finished,
-                    finishTime: r.finishTime,
-                    progress: Math.min(1, r.s / Math.max(1, course.totalLength)),
-                    topSpeedKmh: Math.round(speedToScaleKmh(r.topSpeed)),
-                  })),
-                });
               }
             }
           }
@@ -1095,7 +1198,16 @@ export function RaceViewport(props: RaceViewportProps) {
       } else {
         // Advance smoothstep front-group tracking (always anchors cleanly on the active group closest to finish
         // with zero discrete membership snaps and silky glide if lead cars split or splash!)
-        const leadGroup = stepCameraDirectorFocus(camDirector, course, sortedNow, dt);
+        const cameraPool = activeShowCar ? [activeShowCar] : sortedNow;
+        const panSlideSpeed = showPanningToNext ? Math.max(145, course.totalLength * 0.9) : 42.0;
+        const leadGroup = stepCameraDirectorFocus(
+          camDirector,
+          course,
+          cameraPool,
+          dt,
+          panSlideSpeed,
+          showPanningToNext,
+        );
         const camFocus =
           p.cameraMode === 'tv' || p.cameraMode === 'broadcast' ? leadGroup.leadCar : focusCar;
         const smp = sampleTrackAt(course, camFocus.s);
@@ -1124,7 +1236,11 @@ export function RaceViewport(props: RaceViewportProps) {
         let lookDamp = 6.5;
         let useC1DirectorRig = false;
 
-        const anyInWaterOrDiving = !course.isEndlessDemo && racers.some((r) => r.inWater || r.divingToCanister);
+        const anyInWaterOrDiving =
+          !course.isEndlessDemo &&
+          (activeShowCar
+            ? activeShowCar.inWater || activeShowCar.divingToCanister
+            : racers.some((r) => r.inWater || r.divingToCanister));
 
         // Keep wide tracks up close and punchy (prevent wide lane counts from pushing the camera into orbit!)
         const widthLift = Math.min(1.6, Math.max(0, course.trackHalfWidth - 1.4) * 0.34);
@@ -1352,6 +1468,11 @@ export function RaceViewport(props: RaceViewportProps) {
           _vCamLook.set(_vPos.x, _vPos.y + 0.35, _vPos.z);
         }
 
+        if (showPanningToNext && !useC1DirectorRig) {
+          posDamp = 4.6;
+          lookDamp = 5.6;
+        }
+
         // Keep camera cleanly above the ocean surface when ocean is active!
         if (!course.isEndlessDemo) {
           _vCamTarget.y = Math.max(2.2, _vCamTarget.y);
@@ -1401,6 +1522,30 @@ export function RaceViewport(props: RaceViewportProps) {
         camera.lookAt(_vSmoothedLook);
         camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 3.6, dt);
         camera.updateProjectionMatrix();
+
+        if (p.phase === 'playing' && showPanningToNext && activeShowCar) {
+          showPanElapsed += dt;
+          const camDist = camera.position.distanceTo(_vCamTarget);
+          const lookDist = _vSmoothedLook.distanceTo(_vCamLook);
+          const focusDist = useC1DirectorRig
+            ? Math.hypot(
+                camDirector.smoothPos.x - activeShowCar.pos.x,
+                camDirector.smoothPos.y - activeShowCar.pos.y,
+                camDirector.smoothPos.z - activeShowCar.pos.z,
+              )
+            : 0;
+          if (
+            (camDist < 1.6 && lookDist < 1.4 && focusDist < 1.2 && showPanElapsed >= 0.45) ||
+            showPanElapsed >= 4.0
+          ) {
+            showPanningToNext = false;
+            showPanElapsed = 0;
+            showCarElapsed = 0;
+            activateShowCar(activeShowCar);
+            countdown = p.autoPilot ? 0.25 : 0.45;
+            lastBeepInt = 4;
+          }
+        }
       }
 
       // === THROTTLED HUD TELEMETRY PUSH (<= 10 Hz) ===

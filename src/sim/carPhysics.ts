@@ -15,12 +15,14 @@ import {
 import type {
   CarCustomization,
   CarPhysicsSpec,
+  ChassisId,
   ControlInput,
   PhysicsConfig,
   RacerState,
   SimPace,
   TrackCourse,
   Vec3,
+  WheelId,
 } from './types';
 
 /**
@@ -278,6 +280,27 @@ export function computeCarPhysicsSpec(custom: CarCustomization): CarPhysicsSpec 
   };
 }
 
+export const CHASSIS_IDS: readonly ChassisId[] = ['apex-proto', 'twin-mill', 'baja-gt'];
+export const WHEEL_IDS: readonly WheelId[] = ['chrome-5spoke', 'redline', 'aero-disc', 'gold-mesh'];
+
+export function randomizeCarStats(
+  custom: CarCustomization,
+  options?: { randomizeParts?: boolean; rng?: () => number },
+): CarCustomization {
+  const rng = options?.rng ?? Math.random;
+  const next: CarCustomization = {
+    ...custom,
+    weightBias: rng(),
+    gripBias: rng(),
+    downforceBias: rng(),
+  };
+  if (options?.randomizeParts) {
+    next.chassis = CHASSIS_IDS[Math.floor(rng() * CHASSIS_IDS.length) % CHASSIS_IDS.length];
+    next.wheels = WHEEL_IDS[Math.floor(rng() * WHEEL_IDS.length) % WHEEL_IDS.length];
+  }
+  return next;
+}
+
 /**
  * Create a variable-size starting grid (1..12 cars) positioned cleanly along the spacious sky launch pad!
  */
@@ -285,6 +308,7 @@ export function createStartingGrid(
   course: TrackCourse,
   playerCustomization: CarCustomization,
   carCount = 6,
+  options?: { randomizeStats?: boolean; rng?: () => number },
 ): RacerState[] {
   const count = Math.max(1, Math.min(12, Math.round(carCount)));
   const configs: Array<{ custom: CarCustomization; isPlayer: boolean; id: string }> = [
@@ -331,12 +355,17 @@ export function createStartingGrid(
       scale(sample.normal, 0.04),
     );
 
+    const rng = options?.rng ?? Math.random;
+    const finalCustom = options?.randomizeStats
+      ? randomizeCarStats(entry.custom, { randomizeParts: !entry.isPlayer, rng })
+      : { ...entry.custom };
+
     racers.push({
       id: entry.id,
-      name: entry.custom.name,
+      name: finalCustom.name,
       isPlayer: entry.isPlayer,
-      customization: { ...entry.custom },
-      spec: computeCarPhysicsSpec(entry.custom),
+      customization: finalCustom,
+      spec: computeCarPhysicsSpec(finalCustom),
       s: startS,
       lateral,
       lateralVel: 0,
@@ -348,6 +377,7 @@ export function createStartingGrid(
       oceanTimer: 0,
       justSplashedOcean: false,
       hiddenForRespawn: false,
+      waitingToStart: false,
       spawnPopTimer: 0,
       respawning: false,
       respawnProgress: 0,
@@ -388,12 +418,27 @@ export function createStartingGrid(
       finishTime: 0,
       checkpointIndex: 0,
       aiLaneTarget: lateral,
-      aiSkill: 0.93 + (slot % 3) * 0.035,
+      aiSkill: options?.randomizeStats ? 0.90 + (options?.rng ?? Math.random)() * 0.10 : 0.93 + (slot % 3) * 0.035,
       aiLaneTimer: 0.6 + slot * 0.25,
     });
   }
 
   return racers;
+}
+
+export function prepareShowModeGrid(racers: RacerState[]): RacerState[] {
+  for (let idx = 0; idx < racers.length; idx++) {
+    racers[idx].waitingToStart = idx > 0;
+  }
+  return racers;
+}
+
+export function activateShowCar(racer: RacerState): void {
+  racer.waitingToStart = false;
+  racer.speed = 0;
+  racer.lateralVel = 0;
+  racer.vel = v3(0, 0, 0);
+  racer.stallTimer = 0;
 }
 
 /**
@@ -690,7 +735,7 @@ export function stepRacerPhysics(
   let packCount = 0;
   if (allRacers.length > 1) {
     for (const other of allRacers) {
-      if (!other.inWater && !other.inOcean && !other.respawning) {
+      if (!other.waitingToStart && !other.inWater && !other.inOcean && !other.respawning) {
         if (other.s > leaderS) leaderS = other.s;
         packSumS += other.s;
         packCount++;
@@ -857,22 +902,27 @@ export function stepRacerPhysics(
     }
   }
 
-  // Minimum car speed burst: whenever an on-track car dips below minCarSpeed, kick in the catch-up speed burst!
+  // Always-on minimum car speed boost (including inside loops, on steep climbs, and when rubberBanding = 0)
   if (
     cfg.minCarSpeed > 0.1 &&
-    rb > 0.01 &&
     !racer.finished &&
-    !sample.isLoop &&
-    !racer.inBooster &&
     !input.brake &&
-    racer.s > launchPadS &&
-    racer.speed < cfg.minCarSpeed
+    racer.s > launchPadS
   ) {
-    const rbScale = lerp(0.45, 2.0, rb);
-    const deficit = cfg.minCarSpeed - racer.speed;
-    const minSpeedBurst = Math.min(11.0 * rbScale, (2.6 + deficit * 1.15) * rbScale);
-    rubberBandPush = Math.max(rubberBandPush, minSpeedBurst);
-    racer.rubberBandActive = true;
+    const loopMinSpeed =
+      sample.isLoop && sample.tangent.y > 0.1
+        ? Math.max(cfg.minCarSpeed, Math.sqrt(gravity * 7.5) + 1.5)
+        : cfg.minCarSpeed;
+
+    if (racer.speed < loopMinSpeed) {
+      const rbScale = lerp(0.85, 1.8, rb);
+      const deficit = loopMinSpeed - racer.speed;
+      const uphillComp = Math.max(0, -gravAlongTangent);
+      const baseBurst = Math.min(11.0 * rbScale, (2.6 + deficit * 1.15) * rbScale);
+      const minSpeedBurst = uphillComp + baseBurst + (racer.speed < 0 ? 16.0 : 0);
+      rubberBandPush = Math.max(rubberBandPush, minSpeedBurst);
+      racer.rubberBandActive = true;
+    }
   }
 
   let kineticPush = 0;
@@ -899,15 +949,28 @@ export function stepRacerPhysics(
 
   racer.speed += totalAccel * dt;
 
-  // Genuine dead-stall / valley-oscillation recovery if a car stalls or rolls backward for > 1.6s
-  if (!racer.finished && racer.speed < 1.6 && !input.brake && (!sample.isLoop || sample.normal.y > 0.25)) {
+  // Anti-reverse clamp when minCarSpeed is enabled so cars never roll backward before/in loops
+  if (
+    cfg.minCarSpeed > 0.1 &&
+    !racer.finished &&
+    !input.brake &&
+    racer.s > launchPadS &&
+    racer.speed < 0
+  ) {
+    racer.speed = Math.min(cfg.minCarSpeed, Math.max(2.5, cfg.minCarSpeed * 0.45));
+  }
+
+  // Genuine dead-stall / valley-oscillation recovery if a car stalls or rolls backward for > 1.5s
+  if (!racer.finished && racer.speed < 2.2 && !input.brake && (!sample.isLoop || sample.normal.y > -0.15)) {
     racer.stallTimer += dt;
-    if (racer.stallTimer > 1.6) {
+    if (racer.stallTimer > 1.5) {
       racer.speed = sample.isLoop ? 18.0 : 14.5;
       racer.stallTimer = 0;
     }
-  } else {
+  } else if (racer.speed > 5.0) {
     racer.stallTimer = 0;
+  } else {
+    racer.stallTimer = Math.max(0, racer.stallTimer - dt * 0.4);
   }
 
   // 6. REAL Free-Rolling Lateral, Configurable Angled-Track Sliding & Open-Lane Edge Avoidance!
@@ -945,7 +1008,7 @@ export function stepRacerPhysics(
     // Check if another car is directly in front in our current lateral corridor
     let blockedAhead = false;
     for (const other of allRacers) {
-      if (other.id === racer.id || other.airborne || other.inWater || other.inOcean || other.respawning) continue;
+      if (other.id === racer.id || other.waitingToStart || other.airborne || other.inWater || other.inOcean || other.respawning) continue;
       const ds = other.s - racer.s;
       if (ds > 0.8 && ds < 9.5 && Math.abs(other.lateral - racer.lateral) < 0.82) {
         blockedAhead = true;
@@ -969,7 +1032,7 @@ export function stepRacerPhysics(
 
           let occCost = 0;
           for (const other of allRacers) {
-            if (other.id === racer.id || other.airborne || other.inWater || other.inOcean || other.respawning) continue;
+            if (other.id === racer.id || other.waitingToStart || other.airborne || other.inWater || other.inOcean || other.respawning) continue;
             const ds = other.s - racer.s;
             if (ds > -1.0 && ds < 11.5) {
               const latGap = Math.abs(other.lateral - candLat);
@@ -1821,6 +1884,10 @@ export function resolvePackCollisions(
     const a = racers[i];
     for (let j = i + 1; j < racers.length; j++) {
       const b = racers[j];
+
+      if (a.waitingToStart || b.waitingToStart) {
+        continue;
+      }
 
       if (a.inWater && b.inWater) {
         const diff = sub(b.pos, a.pos);

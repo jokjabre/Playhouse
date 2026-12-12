@@ -11,13 +11,14 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { clampTrackLanes, COURSE_PRESETS } from '../sim/tracks';
-import type { CarCountSetting, CarCustomization, CustomTrackConfig, SimPace } from '../sim/types';
+import type { CarCountSetting, CarCustomization, CustomTrackConfig, SimPace, StartMode } from '../sim/types';
 import { CustomTrackSliders } from './CustomTrackSliders';
 
 interface TitleOverlayProps {
   selectedCourseId: string;
   customTrack: CustomTrackConfig;
   carCount: CarCountSetting;
+  startMode: StartMode;
   trackLanes: number;
   simPace: SimPace;
   playerCar: CarCustomization;
@@ -25,6 +26,7 @@ interface TitleOverlayProps {
   onSelectCourse: (id: string) => void;
   onChangeCustomTrack: (next: CustomTrackConfig) => void;
   onSelectCarCount: (count: CarCountSetting) => void;
+  onSelectStartMode: (mode: StartMode) => void;
   onSelectTrackLanes: (lanes: number) => void;
   onSelectPace: (pace: SimPace) => void;
   onShuffleSeed: () => void;
@@ -46,6 +48,7 @@ export function TitleOverlay({
   selectedCourseId,
   customTrack,
   carCount,
+  startMode,
   trackLanes,
   simPace,
   playerCar,
@@ -53,6 +56,7 @@ export function TitleOverlay({
   onSelectCourse,
   onChangeCustomTrack,
   onSelectCarCount,
+  onSelectStartMode,
   onSelectTrackLanes,
   onSelectPace,
   onShuffleSeed,
@@ -176,7 +180,7 @@ export function TitleOverlay({
         </div>
 
         {/* Cars on Track */}
-        <div className="mb-4">
+        <div className="mb-3.5">
           <div className="text-xs font-semibold tracking-wider text-slate-400 uppercase mb-1.5">
             Cars
           </div>
@@ -197,6 +201,44 @@ export function TitleOverlay({
                   }`}
                 >
                   {count}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Start Mode (Race vs Show) */}
+        <div className="mb-4">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-semibold tracking-wider text-slate-400 uppercase">
+              Start Mode
+            </span>
+            <span className="text-[11px] text-slate-400">
+              {startMode === 'show' ? 'One by one' : 'All at once'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Start Mode">
+            {(
+              [
+                { value: 'race' as const, label: 'Race', activeClass: 'bg-[#FF5A0A] border-[#FF8547] text-white' },
+                { value: 'show' as const, label: 'Show', activeClass: 'bg-[#0E72ED] border-sky-400 text-white' },
+              ]
+            ).map((opt) => {
+              const active = startMode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onSelectStartMode(opt.value)}
+                  className={`min-h-[44px] py-2 px-3 rounded-lg border text-xs sm:text-sm font-display font-bold transition-colors cursor-pointer ${
+                    active
+                      ? opt.activeClass
+                      : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  {opt.label}
                 </button>
               );
             })}

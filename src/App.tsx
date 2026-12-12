@@ -26,6 +26,7 @@ import type {
   SectionPreset,
   SimMode,
   SimPace,
+  StartMode,
 } from './sim/types';
 import {
   deleteCustomPhysicsPreset,
@@ -101,11 +102,13 @@ export default function App() {
     paramStyle && COURSE_PRESETS.some((p) => p.id === paramStyle) ? paramStyle : COURSE_PRESETS[0].id;
   const initialLoops: LoopCountSetting =
     startInTv || initialParams.get('loops') === 'endless' ? 'endless' : 'random';
+  const initialStartMode: StartMode = initialParams.get('start') === 'show' ? 'show' : 'race';
 
   const [phase, setPhase] = useState<GamePhase>(
     startDemo || startInTv || startAuto || startWater ? 'playing' : 'title',
   );
   const [simMode, setSimMode] = useState<SimMode>(startDemo ? 'demo' : 'race');
+  const [startMode, setStartMode] = useState<StartMode>(initialStartMode);
   const [courseId, setCourseId] = useState<string>(initialStyleId);
   const [customTrack, setCustomTrack] = useState<CustomTrackConfig>(() => loadCustomTrackConfig());
   const [loopCount, setLoopCount] = useState<LoopCountSetting>(initialLoops);
@@ -466,6 +469,7 @@ export default function App() {
       <RaceViewport
         phase={phase}
         simMode={simMode}
+        startMode={startMode}
         courseId={courseId}
         customTrack={customTrack}
         loopCount={loopCount}
@@ -498,6 +502,7 @@ export default function App() {
           selectedCourseId={courseId}
           customTrack={customTrack}
           carCount={carCount}
+          startMode={startMode}
           trackLanes={defaultRacePhysics.trackLanes}
           simPace={simPace}
           playerCar={playerCar}
@@ -505,6 +510,7 @@ export default function App() {
           onSelectCourse={handleSelectCourse}
           onChangeCustomTrack={handleCustomTrackChange}
           onSelectCarCount={setCarCount}
+          onSelectStartMode={setStartMode}
           onSelectTrackLanes={handleSelectTrackLanes}
           onSelectPace={setSimPace}
           onShuffleSeed={handleShuffleSeed}
@@ -579,6 +585,7 @@ export default function App() {
           courseId={courseId}
           customTrack={customTrack}
           carCount={carCount}
+          startMode={startMode}
           simPace={simPace}
           autoPilot={autoPilot}
           muted={muted}
@@ -589,6 +596,7 @@ export default function App() {
           onSelectCourse={handleSelectCourse}
           onChangeCustomTrack={handleCustomTrackChange}
           onSelectCarCount={setCarCount}
+          onSelectStartMode={setStartMode}
           onSelectPace={setSimPace}
           onToggleAutoPilot={() => setAutoPilot((v) => !v)}
           onToggleMute={handleToggleMute}
