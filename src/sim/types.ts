@@ -1,0 +1,339 @@
+export type ChassisId = 'twin-mill' | 'apex-proto' | 'baja-gt';
+export type LiveryId = 'clean' | 'rally-stripes' | 'flames' | 'checkered';
+export type WheelId = 'chrome-5spoke' | 'gold-mesh' | 'aero-disc' | 'redline';
+export type CameraMode = 'tv' | 'chase' | 'hood' | 'broadcast' | 'orbit';
+export type GamePhase = 'title' | 'garage' | 'playing' | 'paused' | 'gameover';
+export type LoopCountSetting = 'random' | 0 | 1 | 2 | 3 | 5 | 'endless';
+export type CarCountSetting = 1 | 3 | 6 | 8 | 12;
+export type SimPace = 'chill' | 'gentle' | 'smooth';
+export type SimMode = 'race' | 'demo';
+
+export interface PhysicsConfig {
+  /** World gravity (m/s^2), default 21.5 */
+  gravity: number;
+  /** Global car weight multiplier, default 1.0 */
+  carWeight: number;
+  /** Rolling friction multiplier, default 1.0 */
+  rollingResistance: number;
+  /** Aerodynamic drag / momentum damping multiplier, default 1.0 */
+  airDrag: number;
+  /** Aerodynamic downforce multiplier, default 1.0 */
+  downforce: number;
+  /** Extra crest/lip stickiness margin (0 = pure real-life), default 8.5 */
+  crestGrip: number;
+  /** Lateral slide damping coefficient, default 1.2 */
+  lateralDamping: number;
+  /** Sideways sliding intensity on angled/banked tracks and curves (0 = none, 1 = real-life), default 0.55 */
+  sideSlideScale: number;
+  /** Gentle self-steering away from track edges toward an open lane ahead (0 = off, 1.5 = strong), default 0.45 */
+  edgeAvoidance: number;
+  /** Deck & body bounce restitution (0.05..0.85), default 0.42 */
+  bounceRestitution: number;
+  /** Mid-air & landing rotational damping, default 0.55 */
+  angularDamping: number;
+  /** Flip prevention & self-leveling with track slope (0 = regular physics, 1 = 100% no flipping), default 0.0 */
+  flipPrevention: number;
+  /** Physical orange track side rail height (0.25..1.0), default 0.62 */
+  railHeight: number;
+  /** Lateral impact speed needed to vault over side rails, default 13.2 */
+  railVaultThreshold: number;
+  /** Booster target speed multiplier, default 1.0 */
+  boosterStrength: number;
+  /** Pack clustering rubber-banding (0 = none at all, 1 = 100% tightly clustered), default 0.55 */
+  rubberBanding: number;
+  /** Minimum car speed below which catch-up speed burst fires (0 = off), default 8.0 */
+  minCarSpeed: number;
+  /** Track width in lanes (1..10), default 2 */
+  trackLanes: number;
+  /** Render loop-the-loop decks in clear translucent plastic so cars stay visible at the top */
+  transparentLoops: boolean;
+  /** Render side guardrails/fences in clear translucent plastic so cars stay visible behind rails */
+  transparentRails: boolean;
+  /** Demo / custom simulation speed scale, default 0.85 */
+  demoTimeScale: number;
+  /** Camera X-axis offset relative to track (negative = left, 0 = centered, positive = right), default 6.5 */
+  cameraSide: number;
+  /** Camera Y-axis height above cars/track (1.5..24.0 m), default 7.0 */
+  cameraHeight: number;
+  /** Camera Z-axis depth along track (positive = behind, 0 = side-on, negative = in front), default 4.4 */
+  cameraBack: number;
+}
+
+export type PhysicsSectionId = 'speed' | 'physics' | 'grip' | 'track' | 'camera';
+
+export interface PhysicsPreset {
+  id: string;
+  name: string;
+  config: PhysicsConfig;
+  recommendedStyle?: string;
+  builtIn?: boolean;
+  savedAt?: number;
+}
+
+export interface SectionPreset {
+  id: string;
+  section: PhysicsSectionId;
+  name: string;
+  values: Partial<PhysicsConfig>;
+  recommendedStyle?: string;
+  builtIn?: boolean;
+  savedAt?: number;
+}
+
+export interface SectionedSaveFile {
+  app: 'apex-diecast-physics';
+  version: 2;
+  exportedAt: string;
+  sections: Partial<Record<PhysicsSectionId, Partial<PhysicsConfig>>>;
+}
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface CarCustomization {
+  name: string;
+  chassis: ChassisId;
+  paintHex: string;
+  accentHex: string;
+  livery: LiveryId;
+  wheels: WheelId;
+  /** 0..1: 0 = ultra-light, 1 = heavy die-cast */
+  weightBias: number;
+  /** 0..1: 0 = low-friction bearings, 1 = high-grip rubber */
+  gripBias: number;
+  /** 0..1: 0 = low-drag wedge, 1 = high-downforce wing */
+  downforceBias: number;
+}
+
+export interface CarPhysicsSpec {
+  mass: number;
+  rollingCoeff: number;
+  dragCoeff: number;
+  downforceCoeff: number;
+  lateralGrip: number;
+  boosterEfficiency: number;
+}
+
+export interface TrackSample {
+  s: number;
+  pos: Vec3;
+  tangent: Vec3;
+  normal: Vec3;
+  right: Vec3;
+  curvatureNormal: number;
+  curvatureLateral: number;
+  bankAngle: number;
+  halfWidth: number;
+  isGap: boolean;
+  isLoop: boolean;
+  isBooster: boolean;
+  boosterTargetSpeed: number;
+  segmentIndex: number;
+}
+
+export interface BoosterPlacement {
+  id: string;
+  sStart: number;
+  sEnd: number;
+  sMid: number;
+  targetSpeed: number;
+  power: number;
+}
+
+export interface LoopPlacement {
+  sStart: number;
+  sEnd: number;
+  center: Vec3;
+  radius: number;
+  normalAxis: Vec3;
+  tangentEntry: Vec3;
+  lateralShift: number;
+}
+
+export interface OceanSplashZone {
+  center: Vec3; // finish landing focus point on water y = 0
+  radius: number;
+  waterLevel: number;
+  entryForward: Vec3;
+}
+
+export interface TrackChunkSlice {
+  id: number;
+  sStart: number;
+  sEnd: number;
+  sampleStartIndex: number;
+  sampleEndIndex: number;
+  boosterStartIndex: number;
+  boosterEndIndex: number;
+  loopStartIndex: number;
+  loopEndIndex: number;
+}
+
+export interface TrackCourse {
+  id: string;
+  name: string;
+  subtitle: string;
+  difficulty: 'Beginner' | 'Intermediate' | 'Pro';
+  parTimeSec: number;
+  totalLength: number;
+  trackHalfWidth: number;
+  trackLanes: number;
+  startGateS: number;
+  samples: TrackSample[];
+  boosters: BoosterPlacement[];
+  loops: LoopPlacement[];
+  checkpoints: number[];
+  startElevation: number;
+  loopCount: number;
+  jumpCount: number;
+  /** Finish splashdown zone on the surrounding ocean (waterLevel = 0) */
+  splashZone: OceanSplashZone;
+  /** True for endless on-the-fly streaming Demo Track Mode (no water, no finish!) */
+  isEndlessDemo?: boolean;
+  /** Internal streaming cursor state for on-the-fly Demo Track generation */
+  streamCursor?: {
+    pos: Vec3;
+    yaw: number;
+    s: number;
+    segmentIndex: number;
+    rngState: number;
+    chunkId: number;
+    style: string;
+    lastFeature: string | null;
+  };
+  /** Track chunks created during endless Demo streaming */
+  chunks?: TrackChunkSlice[];
+  seed?: number;
+  isProcedural?: boolean;
+}
+
+export interface ControlInput {
+  steer: number;
+  tuck: boolean;
+  brake: boolean;
+}
+
+export interface RacerState {
+  id: string;
+  name: string;
+  isPlayer: boolean;
+  customization: CarCustomization;
+  spec: CarPhysicsSpec;
+  // Track-relative kinematics
+  s: number;
+  lateral: number;
+  lateralVel: number;
+  speed: number;
+  // 3D world kinematics (unclamped ballistic jumps, falls, pull-back respawn, water splashdown)
+  airborne: boolean;
+  airTime: number;
+  loopDetached: boolean;
+  inOcean: boolean;
+  oceanTimer: number;
+  justSplashedOcean: boolean;
+  hiddenForRespawn: boolean;
+  spawnPopTimer: number;
+  respawning: boolean;
+  respawnProgress: number;
+  respawnStartPos: Vec3;
+  respawnTargetS: number;
+  justRespawned: boolean;
+  divingToCanister: boolean;
+  inWater: boolean;
+  waterAge: number;
+  justSplashed: boolean;
+  pos: Vec3;
+  vel: Vec3;
+  forward: Vec3;
+  up: Vec3;
+  right: Vec3;
+  pitchOffset: number;
+  rollOffset: number;
+  yawOffset: number;
+  pitchVel: number;
+  rollVel: number;
+  yawVel: number;
+  normalOffset: number;
+  normalVel: number;
+  bounceCount: number;
+  wheelSpin: number;
+  // Telemetry & gameplay
+  gForce: number;
+  peakGForce: number;
+  topSpeed: number;
+  inBooster: boolean;
+  drafting: boolean;
+  rubberBandActive: boolean;
+  kineticCharge: number;
+  wallScrub: number;
+  justBoosted: boolean;
+  justLandedImpact: number;
+  stallTimer: number;
+  // Progress
+  finished: boolean;
+  finishTime: number;
+  checkpointIndex: number;
+  // AI personality
+  aiLaneTarget: number;
+  aiSkill: number;
+  aiLaneTimer: number;
+}
+
+export interface RaceSnapshot {
+  courseId: string;
+  courseName: string;
+  playerRank: number;
+  totalRacers: number;
+  playerFinishTime: number;
+  personalBestTime: number | null;
+  isNewBest: boolean;
+  topSpeedKmh: number;
+  peakGForce: number;
+  standings: Array<{
+    id: string;
+    name: string;
+    isPlayer: boolean;
+    paintHex: string;
+    finished: boolean;
+    finishTime: number;
+    progress: number;
+    topSpeedKmh: number;
+  }>;
+}
+
+export interface HudTelemetry {
+  phase: GamePhase;
+  countdown: number;
+  raceTime: number;
+  rank: number;
+  totalRacers: number;
+  progress: number;
+  distanceMeters: number;
+  speedKmh: number;
+  speedRealMs: number;
+  gForce: number;
+  airborne: boolean;
+  inLoop: boolean;
+  inBooster: boolean;
+  inWater: boolean;
+  respawning: boolean;
+  drafting: boolean;
+  kineticCharge: number;
+  autoPilot: boolean;
+  loopsCleared: number;
+  totalLoopsInTrack: number;
+  carsInWater: number;
+  endlessStage: number;
+  stageTransitionBanner: string | null;
+  standings: Array<{
+    id: string;
+    name: string;
+    isPlayer: boolean;
+    paintHex: string;
+    progress: number;
+    finished: boolean;
+  }>;
+}

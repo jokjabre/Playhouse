@@ -1,0 +1,41 @@
+{
+  "app": "apex-diecast-physics",
+  "version": 2,
+  "exportedAt": "2026-12-12T13:04:36.440Z",
+  "sections": {
+    "speed": {
+      "gravity": 19,
+      "boosterStrength": 1.35,
+      "minCarSpeed": 12.5,
+      "rubberBanding": 0.9,
+      "demoTimeScale": 0.95
+    },
+    "physics": {
+      "carWeight": 1.35,
+      "rollingResistance": 0.8,
+      "airDrag": 0.85,
+      "bounceRestitution": 0.09,
+      "angularDamping": 1.6
+    },
+    "grip": {
+      "flipPrevention": 0.5,
+      "sideSlideScale": 0,
+      "edgeAvoidance": 0.75,
+      "lateralDamping": 2,
+      "downforce": 0.5,
+      "crestGrip": 24
+    },
+    "track": {
+      "trackLanes": 7,
+      "railHeight": 0.87,
+      "railVaultThreshold": 12.5,
+      "transparentLoops": true,
+      "transparentRails": true
+    },
+    "camera": {
+      "cameraSide": 17.5,
+      "cameraHeight": 15,
+      "cameraBack": 12
+    }
+  }
+}

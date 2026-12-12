@@ -1,0 +1,6 @@
+{
+  "name": "Apex Die-Cast: Bedroom Grand Prix",
+  "description": "A realistic 3D die-cast car physics racing simulation featuring customizable cars, motorized boosters, and loop-de-loop tracks built across a sunlit bedroom.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
