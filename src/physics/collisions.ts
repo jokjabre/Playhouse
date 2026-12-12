@@ -72,8 +72,8 @@ export function resolvePackCollisions(
         b.respawning ||
         a.inWater ||
         b.inWater ||
-        a.divingToCanister ||
-        b.divingToCanister
+        a.divingToOcean ||
+        b.divingToOcean
       ) {
         continue;
       }

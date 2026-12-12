@@ -1,13 +1,11 @@
-import { mulberry32, nextRng, v3 } from "../math/vec3";
-import type { CustomTrackConfig, LoopCountSetting, TrackCourse, Vec3 } from "../types";
+import { mulberry32, v3 } from "../math/vec3";
+import type { CustomTrackConfig, LoopCountSetting, TrackCourse } from "../types";
 import { createEndlessDemoCourse } from "./endlessStream";
 import {
   buildCourseFromSegments,
   clampTrackLanes,
   injectMidSegmentBoosters,
   OCEAN_CHUTE_LIP_Y,
-  TRACK_MIN_ELEVATION,
-  trackHalfWidthForLanes,
   type SegmentDef,
 } from "./geometry";
 import {
@@ -44,7 +42,7 @@ export function generateProceduralCourse(options: {
   const loopMode = options.loopCount ?? 'random';
   const exactLoopTarget = typeof loopMode === 'number' ? Math.max(0, Math.min(8, Math.round(loopMode))) : null;
 
-  // === DEDICATED KID-FRIENDLY BASE JUMP GENERATOR ===
+  // === DEDICATED BASE JUMP GENERATOR ===
   // Simple, fast, hugely rewarding straight downhill plunge with occasional loop or mini-wave
   // and a soaring launch ramp directly into the sparkling turquoise ocean!
   if (style === 'base-jump') {
@@ -690,8 +688,4 @@ export function resolveCourse(
     customTrack,
     id: `seed-${proceduralSeed}-${preset.id}-${loopSetting}-${lanes}L`,
   });
-}
-
-export function getCourseById(id: string): TrackCourse {
-  return TRACK_COURSES.find((c) => c.id === id) ?? TRACK_COURSES[0];
 }

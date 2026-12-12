@@ -1,5 +1,4 @@
 import { DEFAULT_PHYSICS_CONFIG } from "../physics";
-import { clampTrackLanes } from "../track";
 import type {
   CustomTrackConfig,
   PhysicsConfig,

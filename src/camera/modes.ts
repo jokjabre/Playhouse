@@ -330,7 +330,7 @@ function applyChaseCamera(ctx: CameraFrameContext, pose: CameraTargetPose, share
   const leadX = _vPos.x + camFocus.vel.x * (0.9 / pose.posDamp);
   const leadY = _vPos.y + camFocus.vel.y * (0.6 / pose.posDamp);
   const leadZ = _vPos.z + camFocus.vel.z * (0.9 / pose.posDamp);
-  const chaseOverOcean = !ctx.course.isEndlessDemo && (camFocus.divingToCanister || camFocus.inWater);
+  const chaseOverOcean = !ctx.course.isEndlessDemo && (camFocus.divingToOcean || camFocus.inWater);
   const safeChaseY = chaseOverOcean
     ? Math.max(2.2, leadY + chaseHeight)
     : computeSafeCameraHeight(
@@ -466,8 +466,8 @@ export function updateCamera(ctx: CameraFrameContext): CameraUpdateResult {
     anyInWaterOrDiving:
       !ctx.course.isEndlessDemo &&
       (ctx.activeShowCar
-        ? ctx.activeShowCar.inWater || ctx.activeShowCar.divingToCanister
-        : ctx.racers.some((r) => r.inWater || r.divingToCanister)),
+        ? ctx.activeShowCar.inWater || ctx.activeShowCar.divingToOcean
+        : ctx.racers.some((r) => r.inWater || r.divingToOcean)),
     widthLift: Math.min(1.6, Math.max(0, ctx.course.trackHalfWidth - 1.4) * 0.34),
     spreadPull: Math.min(3.4, ctx.camDirector.smoothSpread * 0.28),
     fwdX: ctx.camDirector.smoothFwdX,

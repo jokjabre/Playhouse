@@ -1,4 +1,4 @@
-import { add, clamp, cross, dot, length, normalize, rotateAroundAxis, scale, sub, v3 } from "../math/vec3";
+import { add, clamp, cross, dot, length, normalize, rotateAroundAxis, scale, sub } from "../math/vec3";
 import { sampleTrackAt } from "../track";
 import type { RacerState, TrackCourse, Vec3 } from "../types";
 

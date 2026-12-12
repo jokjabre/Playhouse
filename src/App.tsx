@@ -12,7 +12,6 @@ import {
   loadCustomTrackConfig,
   loadDefaultRacePhysics,
   loadFactoryPhysics,
-  loadPersonalBests,
   loadSavedCar,
   loadSavedPhysicsPresets,
   loadSavedSectionPresets,
@@ -26,14 +25,13 @@ import {
   saveDefaultRacePhysics,
   saveFactoryPhysics,
 } from './storage';
-import { clampTrackLanes, COURSE_PRESETS, createFreshSeed, resolveCourse } from './track';
+import { clampTrackLanes, COURSE_PRESETS, createFreshSeed } from './track';
 import type {
   CameraMode,
   CarCountSetting,
   CarCustomization,
   CustomTrackConfig,
   GamePhase,
-  HudTelemetry,
   LoopCountSetting,
   PhysicsConfig,
   PhysicsPreset,
@@ -54,33 +52,6 @@ import { useTvSpatialNavigation } from './ui/navigation/tvNavigation';
 
 const CAMERA_ORDER: CameraMode[] = ['tv', 'chase', 'hood', 'broadcast', 'orbit'];
 const VALID_CAR_COUNTS: CarCountSetting[] = [1, 3, 6, 8, 12];
-
-const INITIAL_TELEMETRY: HudTelemetry = {
-  phase: 'title',
-  countdown: 1.0,
-  raceTime: 0,
-  rank: 3,
-  totalRacers: 6,
-  progress: 0,
-  distanceMeters: 0,
-  speedKmh: 0,
-  speedRealMs: 0,
-  gForce: 1.0,
-  airborne: false,
-  inLoop: false,
-  inBooster: false,
-  inWater: false,
-  respawning: false,
-  carsInWater: 0,
-  drafting: false,
-  kineticCharge: 0.35,
-  autoPilot: false,
-  loopsCleared: 0,
-  totalLoopsInTrack: 0,
-  endlessStage: 1,
-  stageTransitionBanner: null,
-  standings: [],
-};
 
 export default function App() {
   const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -121,7 +92,6 @@ export default function App() {
   );
   const [endlessStage, setEndlessStage] = useState<number>(1);
   const [playerCar, setPlayerCar] = useState<CarCustomization>(() => loadSavedCar());
-  const [personalBests, setPersonalBests] = useState<Record<string, number>>(() => loadPersonalBests());
   const [factoryPhysics, setFactoryPhysics] = useState<PhysicsConfig>(() => loadFactoryPhysics());
   const [defaultRacePhysics, setDefaultRacePhysics] = useState<PhysicsConfig>(() => {
     const loaded = loadDefaultRacePhysics();
@@ -144,12 +114,20 @@ export default function App() {
   const [cleanTvView, setCleanTvView] = useState<boolean>(!startDemo && (startInTv || startWater));
   const [muted, setMuted] = useState<boolean>(false);
   const [raceRunId, setRaceRunId] = useState<number>(1);
-  const [telemetry, setTelemetry] = useState<HudTelemetry>(INITIAL_TELEMETRY);
+  const [countdownNum, setCountdownNum] = useState<number>(0);
   const [lastSnapshot, setLastSnapshot] = useState<RaceSnapshot | null>(null);
   const [hudControlsVisible, setHudControlsVisible] = useState<boolean>(true);
-  const [fps, setFps] = useState<number>(60);
+  const fpsListenerRef = useRef<((fps: number) => void) | null>(null);
   const hudHideTimerRef = useRef<number | null>(null);
   const touchInputRef = useRef<TouchDriveInput>({ steer: 0, tuck: false, brake: false });
+
+  const registerFpsListener = useCallback((listener: ((fps: number) => void) | null) => {
+    fpsListenerRef.current = listener;
+  }, []);
+
+  const handleFpsUpdate = useCallback((nextFps: number) => {
+    fpsListenerRef.current?.(nextFps);
+  }, []);
 
   const clearHudHideTimer = useCallback(() => {
     if (hudHideTimerRef.current !== null) {
@@ -199,11 +177,6 @@ export default function App() {
   }, [phase]);
 
   const activePhysics = simMode === 'demo' ? demoPhysics : defaultRacePhysics;
-
-  const activeCourse = useMemo(
-    () => resolveCourse(courseId, loopCount, proceduralSeed, endlessStage, activePhysics.trackLanes, customTrack),
-    [courseId, loopCount, proceduralSeed, endlessStage, activePhysics.trackLanes, customTrack],
-  );
 
   const hasCustomRacePhysics = useMemo(
     () => !physicsConfigsEqual(defaultRacePhysics, factoryPhysics),
@@ -435,7 +408,6 @@ export default function App() {
 
   const handleRaceFinish = useCallback((snapshot: RaceSnapshot) => {
     setLastSnapshot(snapshot);
-    setPersonalBests(loadPersonalBests());
     document.body.dataset.state = 'gameover';
     setPhase('gameover');
   }, []);
@@ -487,7 +459,7 @@ export default function App() {
         autoPilot={autoPilot}
         muted={muted}
         raceRunId={raceRunId}
-        onTelemetry={setTelemetry}
+        onCountdownChange={setCountdownNum}
         onRaceFinish={handleRaceFinish}
         onEndlessStageAdvance={handleEndlessStageAdvance}
         onPhaseRequest={handlePhaseRequest}
@@ -498,10 +470,10 @@ export default function App() {
         onShuffleTrack={handleShuffleSeed}
         touchInputRef={touchInputRef}
         onCanvasTap={wakeHudControls}
-        onFpsUpdate={setFps}
+        onFpsUpdate={handleFpsUpdate}
       />
 
-      <FpsCounter fps={fps} />
+      <FpsCounter registerListener={registerFpsListener} />
 
       {phase === 'title' && (
         <TitleOverlay
@@ -541,7 +513,8 @@ export default function App() {
       {phase === 'playing' && (
         <RaceHud
           simMode={simMode}
-          telemetry={telemetry}
+          countdownNum={countdownNum}
+          autoPilot={autoPilot}
           cameraMode={cameraMode}
           cleanTvView={cleanTvView}
           controlsVisible={hudControlsVisible}

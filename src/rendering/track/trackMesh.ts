@@ -252,7 +252,7 @@ export function buildTrackMesh(
     diveGroup.add(diveBanner);
     group.add(diveGroup);
 
-    // Pair of crisp floating racing buoys framing the open-ocean splashdown zone (NO container/canister!)
+    // Pair of crisp floating racing buoys framing the open-ocean splashdown zone
     const sz = course.splashZone;
     const sideX = -sz.entryForward.z;
     const sideZ = sz.entryForward.x;

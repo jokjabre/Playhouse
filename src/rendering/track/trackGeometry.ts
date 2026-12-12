@@ -505,7 +505,7 @@ export function buildTrackSectionGeometry(
 /**
  * Generates the glossy orange HotWheels U-channel coaster mesh,
  * blue snap-connector clips, motorized dual-roller boosters, open-sky loop supports,
- * ocean piers, start gate, and open-ocean finish buoys (no canister!).
+ * ocean piers, start gate, and open-ocean finish buoys.
  * Also supports incremental on-the-fly chunk streaming & pruning for Endless Demo Track Mode,
  * and live crystal-clear plastic toggling for loop-the-loops and side guardrails!
  */

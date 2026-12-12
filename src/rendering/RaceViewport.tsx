@@ -12,7 +12,6 @@ import {
   paceTimeScale,
   prepareShowModeGrid,
   sortStandings,
-  speedToScaleKmh,
 } from '../entities';
 import {
   computeAutoPilotInput,
@@ -33,7 +32,6 @@ import type {
   CarCustomization,
   CustomTrackConfig,
   GamePhase,
-  HudTelemetry,
   LoopCountSetting,
   PhysicsConfig,
   RacerState,
@@ -70,7 +68,7 @@ interface RaceViewportProps {
   autoPilot: boolean;
   muted: boolean;
   raceRunId: number;
-  onTelemetry: (t: HudTelemetry) => void;
+  onCountdownChange: (count: number) => void;
   onRaceFinish: (snapshot: RaceSnapshot) => void;
   onEndlessStageAdvance: () => void;
   onPhaseRequest: (next: GamePhase) => void;
@@ -395,10 +393,10 @@ export function RaceViewport(props: RaceViewportProps) {
     let raceTime = 0;
     let elapsedVisual = 0;
     let trauma = 0;
-    let hudAccumulator = 0;
     let bubbleAccumulator = 0;
     let fpsFrames = 0;
     let fpsElapsed = 0;
+    let lastCountdownNum = -1;
     let wasFocusAirborne = false;
     let camInitialized = false;
     let titleOrbitTime = 0;
@@ -741,7 +739,7 @@ export function RaceViewport(props: RaceViewportProps) {
               focusCar.inWater ||
               focusCar.inOcean ||
               focusCar.hiddenForRespawn ||
-              focusCar.divingToCanister ||
+              focusCar.divingToOcean ||
               focusCar.respawning,
             focusCar.gForce,
             true,
@@ -813,48 +811,13 @@ export function RaceViewport(props: RaceViewportProps) {
         }
       }
 
-      hudAccumulator += dt;
-      if (hudAccumulator >= 0.085) {
-        hudAccumulator = 0;
-        const sorted = sortStandings(racers);
-        const rank = sorted.findIndex((r) => r.isPlayer) + 1;
-        const curSample = sampleTrackAt(course, focusCar.s);
-        const loopsCleared = course.loops.filter((lp) => focusCar.s >= lp.sEnd).length;
-        const carsInWater = racers.filter((r) => r.inWater).length;
-
-        p.onTelemetry({
-          phase: p.phase,
-          countdown: flow.countdown,
-          raceTime,
-          rank,
-          totalRacers: racers.length,
-          progress: course.isEndlessDemo ? 0 : Math.min(1, focusCar.s / Math.max(1, course.totalLength)),
-          distanceMeters: Math.round(focusCar.s),
-          speedKmh: Math.round(speedToScaleKmh(focusCar.speed)),
-          speedRealMs: Number((focusCar.speed * 0.1).toFixed(1)),
-          gForce: Number(focusCar.gForce.toFixed(1)),
-          airborne: focusCar.airborne || focusCar.divingToCanister,
-          inLoop: curSample.isLoop,
-          inBooster: focusCar.inBooster,
-          inWater: focusCar.inWater,
-          respawning: focusCar.respawning,
-          carsInWater,
-          drafting: focusCar.drafting,
-          kineticCharge: focusCar.kineticCharge,
-          autoPilot: p.autoPilot,
-          loopsCleared,
-          totalLoopsInTrack: course.loopCount,
-          endlessStage: p.endlessStage,
-          stageTransitionBanner: flow.stageTransitionBanner,
-          standings: sorted.map((r) => ({
-            id: r.id,
-            name: r.name,
-            isPlayer: r.isPlayer,
-            paintHex: r.customization.paintHex,
-            progress: Math.min(1, r.s / Math.max(1, course.totalLength)),
-            finished: r.finished,
-          })),
-        });
+      const nextCountdownNum =
+        p.phase === 'playing' && !isDemo && flow.countdown > 0.02
+          ? Math.ceil(flow.countdown * 2.8)
+          : 0;
+      if (nextCountdownNum !== lastCountdownNum) {
+        lastCountdownNum = nextCountdownNum;
+        p.onCountdownChange(nextCountdownNum);
       }
 
       renderer.render(scene, camera);

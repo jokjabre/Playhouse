@@ -1,12 +1,10 @@
-import { add, clamp, cross, dot, length, lerp, lerpV3, normalize, scale, smoothstepRange, sub, v3 } from "../math/vec3";
+import { add, cross, length, lerp, lerpV3, normalize, scale, v3 } from "../math/vec3";
 import { sampleTrackAt } from "../track";
 import type { PhysicsConfig, RacerState, TrackCourse } from "../types";
 import { OCEAN_WATER_Y } from "./config";
 import {
   applyAirborneRotation,
-  applyRigidBodyImpulse,
   CAR_BODY_POINTS,
-  getCarWorldPoint,
 } from "./rigidBody";
 
 export function findSafeRespawnS(course: TrackCourse, targetS: number): number {
@@ -43,7 +41,7 @@ export function enterOceanForRespawn(
   racer.airTime = 0;
   racer.bounceCount = 0;
   racer.loopDetached = false;
-  racer.divingToCanister = false;
+  racer.divingToOcean = false;
   racer.normalOffset = 0;
   racer.normalVel = 0;
   racer.vel = v3(racer.vel.x * 0.26, Math.max(-4.2, Math.min(-1.4, racer.vel.y * 0.3)), racer.vel.z * 0.26);
@@ -111,8 +109,7 @@ export function stepOceanRespawnPhysics(racer: RacerState, course: TrackCourse, 
 }
 
 /**
- * Pure ballistic plunge off the end of the track directly into the open turquoise ocean (Y = 0)!
- * Zero canister cylinder wall — cars splash cleanly into the surrounding open water!
+ * Pure ballistic plunge off the end of the track directly into the open turquoise ocean (Y = 0).
  */
 export function stepOceanFinishDivePhysics(
   racer: RacerState,
@@ -145,7 +142,7 @@ export function stepOceanFinishDivePhysics(
   // SPLASHDOWN! Hit the sparkling open ocean surface at the finish!
   if (minBodyY <= OCEAN_WATER_Y + 0.04) {
     racer.inWater = true;
-    racer.divingToCanister = false;
+    racer.divingToOcean = false;
     racer.airborne = false;
     racer.justSplashed = true;
     racer.waterAge = 0;

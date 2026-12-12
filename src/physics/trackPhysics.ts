@@ -379,7 +379,7 @@ function launchIntoOceanDive(racer: RacerState, course: TrackCourse): void {
     scale(lip.normal, 0.04 + racer.normalOffset),
   );
   launchIntoFreeFlight(racer, realPlungeVel, v3(0, 0, 0), 0.45, racer.lateralVel * 0.15, 0, false);
-  racer.divingToCanister = true;
+  racer.divingToOcean = true;
 }
 
 function stepOnTrackSuspensionAndPose(
@@ -488,7 +488,7 @@ export function stepRacerPhysics(
     stepOceanRespawnPhysics(racer, course, dt);
     return;
   }
-  if (racer.divingToCanister) {
+  if (racer.divingToOcean) {
     stepOceanFinishDivePhysics(racer, course, dt, raceTime, cfg);
     return;
   }

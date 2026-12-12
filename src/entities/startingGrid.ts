@@ -84,7 +84,7 @@ export function createStartingGrid(
       respawnStartPos: { ...pos },
       respawnTargetS: startS,
       justRespawned: false,
-      divingToCanister: false,
+      divingToOcean: false,
       inWater: false,
       waterAge: 0,
       justSplashed: false,

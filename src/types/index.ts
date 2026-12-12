@@ -271,7 +271,7 @@ export interface RacerState {
   respawnStartPos: Vec3;
   respawnTargetS: number;
   justRespawned: boolean;
-  divingToCanister: boolean;
+  divingToOcean: boolean;
   inWater: boolean;
   waterAge: number;
   justSplashed: boolean;
@@ -331,39 +331,5 @@ export interface RaceSnapshot {
     finishTime: number;
     progress: number;
     topSpeedKmh: number;
-  }>;
-}
-
-export interface HudTelemetry {
-  phase: GamePhase;
-  countdown: number;
-  raceTime: number;
-  rank: number;
-  totalRacers: number;
-  progress: number;
-  distanceMeters: number;
-  speedKmh: number;
-  speedRealMs: number;
-  gForce: number;
-  airborne: boolean;
-  inLoop: boolean;
-  inBooster: boolean;
-  inWater: boolean;
-  respawning: boolean;
-  drafting: boolean;
-  kineticCharge: number;
-  autoPilot: boolean;
-  loopsCleared: number;
-  totalLoopsInTrack: number;
-  carsInWater: number;
-  endlessStage: number;
-  stageTransitionBanner: string | null;
-  standings: Array<{
-    id: string;
-    name: string;
-    isPlayer: boolean;
-    paintHex: string;
-    progress: number;
-    finished: boolean;
   }>;
 }

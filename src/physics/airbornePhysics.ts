@@ -1,4 +1,4 @@
-import { add, clamp, cross, dot, length, lerp, lerpV3, normalize, rotateAroundAxis, scale, smoothstepRange, sub, v3 } from "../math/vec3";
+import { add, clamp, cross, dot, length, lerp, normalize, rotateAroundAxis, scale, smoothstepRange, sub, v3 } from "../math/vec3";
 import { computeTrackRailGeometry, sampleTrackAt } from "../track";
 import type { PhysicsConfig, RacerState, TrackCourse, Vec3 } from "../types";
 import { DEFAULT_PHYSICS_CONFIG, OCEAN_WATER_Y } from "./config";
@@ -177,7 +177,7 @@ export function stepAirbornePhysics(
 
   // If car flew all the way to the diving chute lip while airborne, hand off cleanly to ocean finish plunge!
   if (!course.isEndlessDemo && racer.s >= course.totalLength - 0.35) {
-    racer.divingToCanister = true;
+    racer.divingToOcean = true;
     return;
   }
 

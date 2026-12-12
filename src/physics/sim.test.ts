@@ -944,7 +944,7 @@ test('Show-Jumping preset & track style feature abundant calibrated jumps and sm
     for (const r of racers) {
       const input = computeAutoPilotInput(r, course, racers, dt);
       stepRacerPhysics(r, course, input, racers, dt, time, true, preset.config);
-      if (!r.inWater && !r.inOcean && !r.divingToCanister) {
+      if (!r.inWater && !r.inOcean && !r.divingToOcean) {
         const smp = sampleTrackAt(course, r.s);
         if (dot(r.up, smp.normal) < 0.25 || Math.abs(r.rollOffset) > 1.1 || Math.abs(r.pitchOffset) > 1.25) {
           flippedOnTrackCount++;
@@ -1434,7 +1434,7 @@ test('Base Jump style generates fast straight varied ocean plunges (with occasio
     for (const r of racers) {
       const inp = computeAutoPilotInput(r, simCourse, racers, dt);
       stepRacerPhysics(r, simCourse, inp, racers, dt, t, true, DEFAULT_PHYSICS_CONFIG);
-      if (r.divingToCanister && r.pos.y > maxAirHeight) {
+      if (r.divingToOcean && r.pos.y > maxAirHeight) {
         maxAirHeight = r.pos.y;
       }
     }

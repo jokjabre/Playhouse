@@ -9,7 +9,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { CameraMode, HudTelemetry, SimMode } from '../../types';
+import type { CameraMode, SimMode } from '../../types';
 
 export interface TouchDriveInput {
   steer: number;
@@ -19,7 +19,8 @@ export interface TouchDriveInput {
 
 interface RaceHudProps {
   simMode: SimMode;
-  telemetry: HudTelemetry;
+  countdownNum: number;
+  autoPilot: boolean;
   cameraMode: CameraMode;
   cleanTvView: boolean;
   controlsVisible: boolean;
@@ -42,7 +43,8 @@ const CAMERA_MODES: Array<{ id: CameraMode; shortLabel: string }> = [
 
 export function RaceHud({
   simMode,
-  telemetry,
+  countdownNum,
+  autoPilot,
   cameraMode,
   cleanTvView,
   controlsVisible,
@@ -71,9 +73,7 @@ export function RaceHud({
   };
 
   const activeCameraShort = CAMERA_MODES.find((m) => m.id === cameraMode)?.shortLabel ?? 'TV';
-  const countdownNum = Math.ceil(telemetry.countdown * 2.8);
-  const showCountdown =
-    simMode === 'race' && !telemetry.autoPilot && telemetry.countdown > 0.02;
+  const showCountdown = simMode === 'race' && !autoPilot && countdownNum > 0;
 
   const isDemo = simMode === 'demo';
   const hideBar = !isDemo && cleanTvView && !controlsVisible;
@@ -178,7 +178,7 @@ export function RaceHud({
       )}
 
       {/* Subtle Touch Driving Pads (Only in Manual Drive on touch devices) */}
-      {!isDemo && !telemetry.autoPilot && isCoarsePointer && (
+      {!isDemo && !autoPilot && isCoarsePointer && (
         <div className="flex items-end justify-between w-full pb-1">
           <button
             type="button"

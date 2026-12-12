@@ -1,5 +1,5 @@
-import { mulberry32, nextRng, v3 } from "../math/vec3";
-import type { BoosterPlacement, CustomTrackConfig, LoopPlacement, TrackChunkSlice, TrackCourse, TrackSample, Vec3 } from "../types";
+import { nextRng, v3 } from "../math/vec3";
+import type { BoosterPlacement, CustomTrackConfig, LoopPlacement, TrackChunkSlice, TrackCourse, TrackSample } from "../types";
 import {
   appendSegmentsToArrays,
   clampTrackLanes,

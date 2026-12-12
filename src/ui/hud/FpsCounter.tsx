@@ -1,12 +1,21 @@
+import { useEffect, useState } from 'react';
+
 interface FpsCounterProps {
-  fps: number;
+  registerListener: (listener: ((fps: number) => void) | null) => void;
 }
 
 /**
- * Compact, unobtrusive top-left FPS badge for monitoring rendering performance
- * across desktop, mobile, and Smart TV browsers.
+ * Compact, unobtrusive top-left FPS badge that owns its own React state
+ * so 500 ms FPS updates never re-render the parent App tree.
  */
-export function FpsCounter({ fps }: FpsCounterProps) {
+export function FpsCounter({ registerListener }: FpsCounterProps) {
+  const [fps, setFps] = useState(60);
+
+  useEffect(() => {
+    registerListener(setFps);
+    return () => registerListener(null);
+  }, [registerListener]);
+
   const toneClass =
     fps >= 50
       ? 'text-emerald-300 border-emerald-400/25'

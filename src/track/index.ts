@@ -2,7 +2,6 @@ export { createFreshSeed } from '../math/vec3';
 export { appendEndlessDemoChunk, createEndlessDemoCourse } from './endlessStream';
 export {
   generateProceduralCourse,
-  getCourseById,
   resolveCourse,
   TRACK_COURSES,
 } from './generator';
