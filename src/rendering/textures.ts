@@ -178,7 +178,7 @@ export function createOrangeTrackTexture(maxAniso: number, lanes = 2): THREE.Can
   }
 
   // Subtle molded length rib lines every 64px for Trackmania speed-sense clarity!
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
   for (let y = 0; y < h; y += 64) {
     ctx.fillRect(floorLeft, y, floorWidth, 3);
   }
@@ -188,6 +188,31 @@ export function createOrangeTrackTexture(maxAniso: number, lanes = 2): THREE.Can
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = maxAniso;
+  return tex;
+}
+
+export function createTrackBumpTexture(maxAniso: number): THREE.CanvasTexture {
+  const w = 256;
+  const h = 128;
+  const [canvas, ctx] = makeCanvas(w, h);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, w, h);
+
+  // Longitudinal molded guide ribs along the floor
+  ctx.fillStyle = '#9a9a9a';
+  for (let x = 56; x <= 200; x += 24) {
+    ctx.fillRect(x, 0, 3, h);
+  }
+  // Subtle cross-ribs for speed sensation
+  ctx.fillStyle = '#a8a8a8';
+  for (let y = 0; y < h; y += 32) {
+    ctx.fillRect(50, y, 156, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.min(4, maxAniso);
   return tex;
 }
 
@@ -224,11 +249,11 @@ export function createCarLiveryTexture(
   ctx.fillStyle = paintHex;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle metallic micro-flake sheen
-  ctx.fillStyle = 'rgba(255,255,255,0.06)';
-  for (let i = 0; i < 320; i++) {
-    const x = (i * 73) % 512;
-    const y = (i * 137) % 512;
+  // Spectraflame metallic micro-flake sheen
+  for (let i = 0; i < 640; i++) {
+    const x = (i * 73 + 19) % 512;
+    const y = (i * 137 + 41) % 512;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.11)' : 'rgba(255,255,255,0.05)';
     ctx.fillRect(x, y, 2, 2);
   }
 

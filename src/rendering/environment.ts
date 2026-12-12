@@ -8,7 +8,7 @@ function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   // Uniform sunlit Trackmania Lagoon turquoise-cerulean ocean base (100% seamless tiling!)
-  ctx.fillStyle = '#1daee3';
+  ctx.fillStyle = '#19a9df';
   ctx.fillRect(0, 0, size, size);
 
   // Soft sunlit wave caustic bands (wrapped across all 9 tile neighbors for zero seam lines!)
@@ -18,8 +18,8 @@ function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
     const rx = 26 + (i % 5) * 16;
     const ry = 10 + (i % 4) * 6;
     const isLight = i % 3 !== 0;
-    const alpha = isLight ? 0.07 + (i % 3) * 0.035 : 0.07;
-    ctx.fillStyle = isLight ? `rgba(224, 248, 255, ${alpha})` : `rgba(12, 126, 186, ${alpha})`;
+    const alpha = isLight ? 0.08 + (i % 3) * 0.035 : 0.075;
+    ctx.fillStyle = isLight ? `rgba(224, 248, 255, ${alpha})` : `rgba(10, 122, 182, ${alpha})`;
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
         ctx.beginPath();
@@ -30,7 +30,7 @@ function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
   }
 
   // Crisp subtle white sunlit wave crests (exact integer harmonics over 0..size so left/right match seamlessly!)
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
   ctx.lineWidth = 2.2;
   for (let row = 0; row < 10; row++) {
     const yBase = ((row + 0.5) / 10) * size;
@@ -52,6 +52,102 @@ function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
   return tex;
 }
 
+function createOceanBumpTexture(maxAniso: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+
+  // Periodic multi-harmonic wave heightmap for zero-seam tiling
+  for (let y = 0; y < size; y++) {
+    const v = (y / size) * Math.PI * 2;
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const h =
+        Math.sin(u * 2 + v * 1) * 0.32 +
+        Math.cos(u * 3 - v * 2) * 0.24 +
+        Math.sin(u * 5 + v * 4) * 0.14 +
+        Math.cos(u * 1 + v * 6) * 0.1;
+      const lum = Math.max(0, Math.min(255, Math.round((h * 0.5 + 0.5) * 255)));
+      const idx = (y * size + x) * 4;
+      data[idx] = lum;
+      data[idx + 1] = lum;
+      data[idx + 2] = lum;
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(95, 95);
+  tex.anisotropy = Math.min(4, maxAniso);
+  return tex;
+}
+
+function createSunHaloTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255, 252, 232, 0.95)');
+  grad.addColorStop(0.28, 'rgba(255, 238, 184, 0.48)');
+  grad.addColorStop(0.62, 'rgba(255, 214, 145, 0.14)');
+  grad.addColorStop(1, 'rgba(255, 214, 145, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+interface CloudCluster {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  yaw: number;
+  driftSpeed: number;
+}
+
+const CLOUD_PUFFS: ReadonlyArray<[number, number, number, number]> = [
+  [0, 0, 0, 1.0],
+  [-0.95, -0.18, 0.15, 0.72],
+  [0.95, -0.15, -0.1, 0.78],
+  [0.35, 0.35, 0.1, 0.68],
+  [-0.4, 0.28, -0.15, 0.62],
+];
+
+const CLOUD_CLUSTERS: ReadonlyArray<CloudCluster> = [
+  { x: -230, y: 92, z: -170, scale: 14, yaw: 0.0, driftSpeed: 1.6 },
+  { x: -95, y: 108, z: -195, scale: 17, yaw: 0.75, driftSpeed: 1.3 },
+  { x: 50, y: 88, z: -210, scale: 16, yaw: 1.5, driftSpeed: 1.8 },
+  { x: 210, y: 102, z: -185, scale: 19, yaw: 2.25, driftSpeed: 1.4 },
+  { x: 350, y: 96, z: -110, scale: 17, yaw: 3.0, driftSpeed: 1.5 },
+  { x: 375, y: 105, z: 55, scale: 18, yaw: 3.75, driftSpeed: 1.2 },
+  { x: 260, y: 90, z: 185, scale: 16, yaw: 4.5, driftSpeed: 1.7 },
+  { x: 100, y: 110, z: 215, scale: 18, yaw: 5.25, driftSpeed: 1.35 },
+  { x: -60, y: 95, z: 195, scale: 15, yaw: 0.4, driftSpeed: 1.65 },
+  { x: -215, y: 98, z: 170, scale: 16, yaw: 1.15, driftSpeed: 1.45 },
+  { x: -320, y: 94, z: 70, scale: 15, yaw: 1.9, driftSpeed: 1.55 },
+  { x: -335, y: 105, z: -75, scale: 15, yaw: 2.65, driftSpeed: 1.25 },
+  { x: -10, y: 142, z: -110, scale: 14, yaw: 3.4, driftSpeed: 1.9 },
+  { x: 160, y: 136, z: 95, scale: 15, yaw: 4.15, driftSpeed: 1.75 },
+  { x: -280, y: 128, z: -240, scale: 19, yaw: 4.9, driftSpeed: 1.2 },
+  { x: 295, y: 124, z: -235, scale: 17, yaw: 5.65, driftSpeed: 1.4 },
+  { x: 320, y: 132, z: 245, scale: 18, yaw: 0.85, driftSpeed: 1.5 },
+  { x: -255, y: 126, z: 260, scale: 16, yaw: 2.1, driftSpeed: 1.6 },
+];
+
+const _cloudDummy = new THREE.Object3D();
+const _puffOffset = new THREE.Vector3();
+
 export interface SkyOceanEnvironmentHandle {
   group: THREE.Group;
   setOceanVisible: (visible: boolean) => void;
@@ -62,8 +158,8 @@ export interface SkyOceanEnvironmentHandle {
 
 /**
  * Constructs a bright, open-sky sunlit Trackmania-inspired coastal ocean environment.
- * - In normal Race / TV Mode: sparkling turquoise ocean sits at Y = 0 just below the lowest track point!
- * - In Endless Demo Track Mode: ocean is hidden for a clean, infinite sky-studio sandbox that follows the cars forever!
+ * - In normal Race / TV Mode: sparkling turquoise ocean sits at Y = 0 with distant coastal islands.
+ * - In Endless Demo Track Mode: ocean & islands are hidden for a clean, infinite sky-studio sandbox.
  */
 export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentHandle {
   const group = new THREE.Group();
@@ -76,12 +172,12 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   const oceanGroup = new THREE.Group();
   group.add(oceanGroup);
 
-  // === 1. DEEP TURQUOISE SEABED PLANE (Y = -5.5) SO SPLASHING CARS VISIBLY SINK BELOW THE WAVES! ===
+  // === 1. DEEP TURQUOISE SEABED PLANE (Y = -5.5) ===
   const seabedGeo = track(new THREE.PlaneGeometry(2400, 2400));
   seabedGeo.rotateX(-Math.PI / 2);
   const seabedMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x0b6fa4,
+      color: 0x0a6da0,
       roughness: 0.92,
       metalness: 0.02,
     }),
@@ -91,20 +187,24 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   seabedMesh.receiveShadow = true;
   oceanGroup.add(seabedMesh);
 
-  // === 2. SUNLIT TRANSLUCENT TURQUOISE OCEAN SURFACE (Y = 0) ===
+  // === 2. SUNLIT SHIMMERING OCEAN SURFACE (Y = 0) ===
   const oceanTex = track(createOceanSurfaceTexture(maxAniso));
+  const oceanBumpTex = track(createOceanBumpTexture(maxAniso));
   const oceanGeo = track(new THREE.PlaneGeometry(2400, 2400));
   oceanGeo.rotateX(-Math.PI / 2);
   const oceanMat = track(
     new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: oceanTex,
-      roughness: 0.14,
-      metalness: 0.06,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
+      bumpMap: oceanBumpTex,
+      bumpScale: 0.22,
+      roughness: 0.12,
+      metalness: 0.08,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.1,
+      envMapIntensity: 1.45,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.8,
       depthWrite: false,
     }),
   );
@@ -114,7 +214,49 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   oceanMesh.renderOrder = 1;
   oceanGroup.add(oceanMesh);
 
-  // === 3. POOLED EXPANDING WHITE OCEAN SPLASH RIPPLE RINGS (Y = 0.06) ===
+  // === 3. DISTANT LOW-POLY COASTAL ISLANDS FOR HORIZON DEPTH ===
+  const islandPeakGeo = track(new THREE.ConeGeometry(1, 1, 7));
+  const islandShoreGeo = track(new THREE.CylinderGeometry(1.12, 1.24, 0.16, 8));
+  const islandFoliageMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x3eb475, roughness: 0.82, metalness: 0.02 }),
+  );
+  const islandRockMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x6f8b88, roughness: 0.88, metalness: 0.04 }),
+  );
+  const islandSandMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xf4dca8, roughness: 0.86, metalness: 0.0 }),
+  );
+  const islandSpecs: Array<{ x: number; z: number; radius: number; height: number; yaw: number }> = [
+    { x: 440, z: -360, radius: 58, height: 42, yaw: 0.4 },
+    { x: -340, z: -420, radius: 74, height: 56, yaw: 1.2 },
+    { x: 520, z: 290, radius: 64, height: 48, yaw: 2.3 },
+    { x: -410, z: 340, radius: 52, height: 34, yaw: 0.9 },
+    { x: 90, z: -510, radius: 86, height: 64, yaw: 1.85 },
+  ];
+  for (const spec of islandSpecs) {
+    const island = new THREE.Group();
+    island.position.set(spec.x, -0.35, spec.z);
+    island.rotation.y = spec.yaw;
+
+    const shore = new THREE.Mesh(islandShoreGeo, islandSandMat);
+    shore.scale.set(spec.radius, spec.radius * 0.24, spec.radius * 0.84);
+    shore.position.y = 0.6;
+    island.add(shore);
+
+    const mainPeak = new THREE.Mesh(islandPeakGeo, islandFoliageMat);
+    mainPeak.scale.set(spec.radius * 0.82, spec.height, spec.radius * 0.72);
+    mainPeak.position.y = spec.height * 0.5;
+    island.add(mainPeak);
+
+    const sidePeak = new THREE.Mesh(islandPeakGeo, islandRockMat);
+    sidePeak.scale.set(spec.radius * 0.46, spec.height * 0.62, spec.radius * 0.44);
+    sidePeak.position.set(spec.radius * 0.36, spec.height * 0.3, -spec.radius * 0.14);
+    island.add(sidePeak);
+
+    oceanGroup.add(island);
+  }
+
+  // === 4. POOLED EXPANDING WHITE OCEAN SPLASH RIPPLE RINGS (Y = 0.06) ===
   const rippleGeo = track(new THREE.RingGeometry(0.55, 1.05, 32));
   rippleGeo.rotateX(-Math.PI / 2);
   const oceanRipples: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; age: number; active: boolean }> = [];
@@ -137,7 +279,7 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   }
   let rippleCursor = 0;
 
-  // === 4. GRADIENT SUNNY SKY DOME & CLOUDS (follows focus XZ so Endless Demo Mode never leaves the sky!) ===
+  // === 5. GRADIENT SUNNY SKY DOME & CLOUDS (follows focus XZ so Endless Demo Mode never leaves the sky!) ===
   const skyGroup = new THREE.Group();
   group.add(skyGroup);
 
@@ -145,9 +287,9 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   const posAttr = skyGeo.attributes.position;
   const colors = new Float32Array(posAttr.count * 3);
   const lowerSkyColor = new THREE.Color(0xdcf1ff);
-  const horizonColor = new THREE.Color(0xcceeff);
-  const midSkyColor = new THREE.Color(0x5eb8f7);
-  const zenithColor = new THREE.Color(0x1e74dd);
+  const horizonColor = new THREE.Color(0xffe9cc);
+  const midSkyColor = new THREE.Color(0x55b6f8);
+  const zenithColor = new THREE.Color(0x146cd6);
   const tmpColor = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
@@ -157,10 +299,10 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
       tmpColor.lerpColors(horizonColor, lowerSkyColor, belowT);
     } else {
       const t = Math.max(0, Math.min(1, y / 1150));
-      if (t < 0.22) {
-        tmpColor.lerpColors(horizonColor, midSkyColor, t / 0.22);
+      if (t < 0.24) {
+        tmpColor.lerpColors(horizonColor, midSkyColor, t / 0.24);
       } else {
-        tmpColor.lerpColors(midSkyColor, zenithColor, (t - 0.22) / 0.78);
+        tmpColor.lerpColors(midSkyColor, zenithColor, (t - 0.24) / 0.76);
       }
     }
     colors[i * 3] = tmpColor.r;
@@ -179,63 +321,82 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
   skyGroup.add(skyDome);
 
-  // === 5. BRIGHT SUNLIGHT DISC IN UPPER SKY ===
+  // === 6. BRIGHT SUNLIGHT DISC + SOFT ADDITIVE HALO IN UPPER SKY ===
   const sunDisc = new THREE.Mesh(
-    track(new THREE.SphereGeometry(28, 18, 14)),
-    track(new THREE.MeshBasicMaterial({ color: 0xfffbe6, fog: false })),
+    track(new THREE.SphereGeometry(26, 18, 14)),
+    track(new THREE.MeshBasicMaterial({ color: 0xfffce8, fog: false })),
   );
   sunDisc.position.set(260, 440, -460);
   skyGroup.add(sunDisc);
 
-  // === 6. FLUFFY CARTOON DAYLIGHT CLOUDS FLOATING IN THE OPEN SKY ===
+  const sunHaloTex = track(createSunHaloTexture());
+  const sunHaloMat = track(
+    new THREE.SpriteMaterial({
+      map: sunHaloTex,
+      color: 0xfff5d6,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    }),
+  );
+  const sunHalo = new THREE.Sprite(sunHaloMat);
+  sunHalo.position.copy(sunDisc.position);
+  sunHalo.scale.set(220, 220, 1);
+  skyGroup.add(sunHalo);
+
+  // === 7. INSTANCED FLUFFY DAYLIGHT CLOUDS (single draw call for all 90 puffs!) ===
   const cloudMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      emissive: 0xf0f9ff,
-      emissiveIntensity: 0.35,
-      roughness: 0.9,
+      emissive: 0xf2faff,
+      emissiveIntensity: 0.4,
+      roughness: 0.88,
       metalness: 0.0,
       fog: true,
     }),
   );
   const puffGeo = track(new THREE.SphereGeometry(1, 14, 12));
+  const totalPuffs = CLOUD_CLUSTERS.length * CLOUD_PUFFS.length;
+  const cloudInstanced = new THREE.InstancedMesh(puffGeo, cloudMat, totalPuffs);
+  cloudInstanced.frustumCulled = false;
+  skyGroup.add(cloudInstanced);
 
-  const cloudPositions: Array<[number, number, number, number]> = [
-    [-230, 92, -170, 14],
-    [-95, 108, -195, 17],
-    [50, 88, -210, 16],
-    [210, 102, -185, 19],
-    [350, 96, -110, 17],
-    [375, 105, 55, 18],
-    [260, 90, 185, 16],
-    [100, 110, 215, 18],
-    [-60, 95, 195, 15],
-    [-215, 98, 170, 16],
-    [-320, 94, 70, 15],
-    [-335, 105, -75, 15],
-    [-10, 142, -110, 14],
-    [160, 136, 95, 15],
-  ];
+  const updateCloudInstances = (elapsed: number) => {
+    let instanceIdx = 0;
+    for (let c = 0; c < CLOUD_CLUSTERS.length; c++) {
+      const cluster = CLOUD_CLUSTERS[c];
+      // Gentle wrap-around drift in [-420, 420]
+      const rawX = cluster.x + elapsed * cluster.driftSpeed + 420;
+      const wrappedX = ((rawX % 840) + 840) % 840 - 420;
+      const cosYaw = Math.cos(cluster.yaw);
+      const sinYaw = Math.sin(cluster.yaw);
 
-  cloudPositions.forEach(([cx, cy, cz, scale], idx) => {
-    const cloud = new THREE.Group();
-    cloud.position.set(cx, cy, cz);
-    const puffs: Array<[number, number, number, number]> = [
-      [0, 0, 0, 1.0],
-      [-0.95, -0.18, 0.15, 0.72],
-      [0.95, -0.15, -0.1, 0.78],
-      [0.35, 0.35, 0.1, 0.68],
-      [-0.4, 0.28, -0.15, 0.62],
-    ];
-    for (const [px, py, pz, pr] of puffs) {
-      const puff = new THREE.Mesh(puffGeo, cloudMat);
-      puff.position.set(px * scale, py * scale * 0.65, pz * scale);
-      puff.scale.set(pr * scale, pr * scale * 0.62, pr * scale * 0.78);
-      cloud.add(puff);
+      for (let p = 0; p < CLOUD_PUFFS.length; p++) {
+        const [px, py, pz, pr] = CLOUD_PUFFS[p];
+        const lx = px * cluster.scale;
+        const ly = py * cluster.scale * 0.65;
+        const lz = pz * cluster.scale;
+
+        _puffOffset.set(lx * cosYaw + lz * sinYaw, ly, -lx * sinYaw + lz * cosYaw);
+        _cloudDummy.position.set(
+          wrappedX + _puffOffset.x,
+          cluster.y + _puffOffset.y,
+          cluster.z + _puffOffset.z,
+        );
+        _cloudDummy.rotation.set(0, cluster.yaw, 0);
+        _cloudDummy.scale.set(
+          pr * cluster.scale,
+          pr * cluster.scale * 0.62,
+          pr * cluster.scale * 0.78,
+        );
+        _cloudDummy.updateMatrix();
+        cloudInstanced.setMatrixAt(instanceIdx++, _cloudDummy.matrix);
+      }
     }
-    cloud.rotation.y = idx * 0.75;
-    skyGroup.add(cloud);
-  });
+    cloudInstanced.instanceMatrix.needsUpdate = true;
+  };
+  updateCloudInstances(0);
 
   skyGroup.position.set(160, 0, 0);
 
@@ -265,15 +426,21 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
           const tileWorldSize = 2400 / 95;
           oceanTex.offset.x = (focusX / tileWorldSize + elapsed * 0.025) % 1;
           oceanTex.offset.y = (-focusZ / tileWorldSize + elapsed * 0.014) % 1;
+          oceanBumpTex.offset.x = (focusX / tileWorldSize - elapsed * 0.018) % 1;
+          oceanBumpTex.offset.y = (-focusZ / tileWorldSize + elapsed * 0.022) % 1;
         }
       } else if (oceanGroup.visible) {
         oceanTex.offset.x = (elapsed * 0.025) % 1;
         oceanTex.offset.y = (elapsed * 0.014) % 1;
+        oceanBumpTex.offset.x = (-elapsed * 0.018) % 1;
+        oceanBumpTex.offset.y = (elapsed * 0.022) % 1;
       }
 
       if (oceanGroup.visible) {
         oceanMesh.position.y = Math.sin(elapsed * 1.1) * 0.04;
       }
+
+      updateCloudInstances(elapsed);
 
       for (const ring of oceanRipples) {
         if (!ring.active) continue;
@@ -289,6 +456,7 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
       }
     },
     dispose: () => {
+      cloudInstanced.dispose();
       for (const d of disposables) d.dispose();
     },
   };

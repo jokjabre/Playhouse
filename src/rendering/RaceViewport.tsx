@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SoundEngine } from '../audio/soundEngine';
 import {
   createCameraDirectorState,
@@ -46,6 +45,7 @@ import type {
 } from '../types';
 import { buildSkyOceanEnvironment } from './environment';
 import { createViewportInputController, type TouchDriveInput } from './inputController';
+import { createCoastalLightingRig } from './lighting';
 import { buildDieCastCarMesh, type CarMeshHandle } from './models/carModel';
 import { createGaragePedestal } from './models/garagePedestal';
 import { createParticleSystem } from './particles';
@@ -81,6 +81,7 @@ interface RaceViewportProps {
   onShuffleTrack: () => void;
   touchInputRef?: { current: TouchDriveInput };
   onCanvasTap?: () => void;
+  onFpsUpdate?: (fps: number) => void;
 }
 
 const _vFwd = new THREE.Vector3();
@@ -131,7 +132,7 @@ export function RaceViewport(props: RaceViewportProps) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.75));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
@@ -154,33 +155,7 @@ export function RaceViewport(props: RaceViewportProps) {
     scene.background = new THREE.Color(0xc5e6ff);
     scene.fog = new THREE.Fog(0xdaf0ff, 210, 760);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmrem.dispose();
-
-    const sunKey = new THREE.DirectionalLight(0xfff9ec, 2.35);
-    sunKey.position.set(45, 95, -55);
-    sunKey.castShadow = !isSoftwareGl;
-    sunKey.shadow.mapSize.set(1024, 1024);
-    sunKey.shadow.camera.near = 4;
-    sunKey.shadow.camera.far = 220;
-    const sd = 52;
-    sunKey.shadow.camera.left = -sd;
-    sunKey.shadow.camera.right = sd;
-    sunKey.shadow.camera.top = sd;
-    sunKey.shadow.camera.bottom = -sd;
-    sunKey.shadow.bias = -0.0005;
-    sunKey.shadow.normalBias = 0.03;
-    scene.add(sunKey, sunKey.target);
-
-    const hemiFill = new THREE.HemisphereLight(0xd9f0ff, 0xd4e4f2, 1.18);
-    hemiFill.position.set(0, 120, 0);
-    scene.add(hemiFill);
-
-    const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.72);
-    rimLight.position.set(-60, 45, 70);
-    scene.add(rimLight);
+    const lightingRig = createCoastalLightingRig(renderer, scene, isSoftwareGl);
 
     const camera = new THREE.PerspectiveCamera(
       48,
@@ -388,6 +363,9 @@ export function RaceViewport(props: RaceViewportProps) {
     let trauma = 0;
     let hudAccumulator = 0;
     let bubbleAccumulator = 0;
+    let fpsFrames = 0;
+    let fpsElapsed = 0;
+    let wasFocusAirborne = false;
     let camInitialized = false;
     let titleOrbitTime = 0;
     let tvDirectorClock = 0;
@@ -446,6 +424,15 @@ export function RaceViewport(props: RaceViewportProps) {
       lastTimestamp = now;
       const dt = Math.min(Math.max(rawDt, 0.001), isSoftwareGl ? 0.28 : 0.05);
       elapsedVisual += dt;
+
+      fpsFrames += 1;
+      fpsElapsed += Math.max(0.001, rawDt);
+      if (fpsElapsed >= 0.5) {
+        const measuredFps = Math.round(fpsFrames / fpsElapsed);
+        fpsFrames = 0;
+        fpsElapsed = 0;
+        propsRef.current.onFpsUpdate?.(measuredFps);
+      }
 
       const p = propsRef.current;
       sound.setMuted(p.muted);
@@ -669,9 +656,20 @@ export function RaceViewport(props: RaceViewportProps) {
               if (r.justRespawned) {
                 particles.spawn(r.pos.x, r.pos.y + 0.28, r.pos.z, 0, 1.8, 0, 10, 0x38bdf8);
               }
+              if (r.inBooster && r.speed > 8 && sStep === 0 && (r === focusCar || Math.random() < 0.45)) {
+                particles.spawnBoostTrail(r.pos, r.forward);
+              }
+              if (r.wallScrub > 0.25 && sStep === 0 && !r.airborne) {
+                particles.spawnWallSparks(r.pos, r.right, r.lateral >= 0 ? 1 : -1);
+              }
             }
             resolvePackCollisions(racers, p.physicsConfig);
           }
+
+          if (!wasFocusAirborne && focusCar.airborne && focusCar.speed > 18) {
+            sound.playJumpWhoosh();
+          }
+          wasFocusAirborne = focusCar.airborne;
 
           bubbleAccumulator += dt;
           if (bubbleAccumulator >= 0.12) {
@@ -694,6 +692,7 @@ export function RaceViewport(props: RaceViewportProps) {
               focusCar.respawning,
             focusCar.gForce,
             true,
+            focusCar.wallScrub,
           );
 
           stepRaceFinishFlow({
@@ -716,11 +715,10 @@ export function RaceViewport(props: RaceViewportProps) {
       }
 
       particles.update(dt);
+      trackHandle?.updateGlow(elapsedVisual);
 
       const sunTargetPos = p.phase === 'garage' ? garagePedestal.group.position : focusCar.pos;
-      sunKey.target.position.set(sunTargetPos.x, sunTargetPos.y, sunTargetPos.z);
-      sunKey.position.set(sunTargetPos.x + 42, sunTargetPos.y + 82, sunTargetPos.z - 52);
-      sunKey.target.updateMatrixWorld();
+      lightingRig.updateSunTarget(sunTargetPos.x, sunTargetPos.y, sunTargetPos.z);
 
       trauma = Math.max(0, trauma - dt * 2.2);
       if (p.phase === 'title') {
@@ -831,7 +829,7 @@ export function RaceViewport(props: RaceViewportProps) {
       carHandles.forEach((h) => h.dispose());
       garagePedestal.dispose();
       particles.dispose();
-      envTex.dispose();
+      lightingRig.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

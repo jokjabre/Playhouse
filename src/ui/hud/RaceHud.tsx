@@ -98,7 +98,7 @@ export function RaceHud({
         onPointerDown={onUserInteract}
         onFocusCapture={onUserInteract}
         className={`flex items-center gap-2 transition-opacity duration-300 ${
-          isDemo ? 'self-start' : 'self-end'
+          isDemo ? 'self-start mt-10' : 'self-end'
         } ${hideBar ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'}`}
       >
         {!isDemo && (

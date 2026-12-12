@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createOrangeTrackTexture } from '../textures';
+import { createOrangeTrackTexture, createTrackBumpTexture } from '../textures';
 
 export interface SharedTrackAssets {
   trackMat: THREE.MeshPhysicalMaterial;
@@ -58,14 +58,18 @@ export function createSharedTrackAssets(
   };
 
   const trackTex = reg(createOrangeTrackTexture(maxAniso, lanes));
+  const trackBumpTex = reg(createTrackBumpTexture(maxAniso));
   const trackMat = reg(
     new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: trackTex,
-      roughness: 0.25,
+      bumpMap: trackBumpTex,
+      bumpScale: 0.035,
+      roughness: 0.22,
       metalness: 0.04,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.2,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.16,
+      envMapIntensity: 1.15,
       side: THREE.DoubleSide,
     }),
   );
@@ -75,10 +79,11 @@ export function createSharedTrackAssets(
     new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: trackTex,
-      roughness: 0.1,
+      roughness: 0.09,
       metalness: 0.04,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 1.25,
       side: THREE.DoubleSide,
     }),
   );
@@ -88,10 +93,11 @@ export function createSharedTrackAssets(
   const railMat = reg(
     new THREE.MeshPhysicalMaterial({
       color: 0xff6e1f,
-      roughness: 0.12,
+      roughness: 0.11,
       metalness: 0.04,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 1.2,
       side: THREE.DoubleSide,
     }),
   );
@@ -100,10 +106,11 @@ export function createSharedTrackAssets(
   const loopRailMat = reg(
     new THREE.MeshPhysicalMaterial({
       color: 0xff7b2e,
-      roughness: 0.12,
+      roughness: 0.11,
       metalness: 0.04,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 1.2,
       side: THREE.DoubleSide,
     }),
   );
@@ -113,10 +120,11 @@ export function createSharedTrackAssets(
   const railRimMat = reg(
     new THREE.MeshPhysicalMaterial({
       color: 0xff5a0a,
-      roughness: 0.22,
+      roughness: 0.2,
       metalness: 0.06,
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.16,
+      clearcoat: 0.78,
+      clearcoatRoughness: 0.14,
+      envMapIntensity: 1.2,
       side: THREE.DoubleSide,
     }),
   );

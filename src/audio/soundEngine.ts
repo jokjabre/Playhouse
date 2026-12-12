@@ -1,77 +1,136 @@
 /**
- * Procedural Web Audio synthesizer for die-cast HotWheels track physics.
- * Zero external audio files / zero 404s. Gracefully no-ops if audio is muted or unavailable.
+ * Procedural Web Audio synthesizer for die-cast track racing.
+ * Uses a master compressor bus and a pre-allocated noise buffer for zero-allocation
+ * rolling, wind, wall-scrub, booster, jump, splash, and fanfare audio.
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+
   private rollOsc: OscillatorNode | null = null;
+  private rollSubOsc: OscillatorNode | null = null;
   private rollGain: GainNode | null = null;
-  private windNoise: AudioBufferSourceNode | null = null;
+  private rollFilter: BiquadFilterNode | null = null;
+
+  private windSource: AudioBufferSourceNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
+
+  private scrubSource: AudioBufferSourceNode | null = null;
+  private scrubFilter: BiquadFilterNode | null = null;
+  private scrubGain: GainNode | null = null;
+
   private muted = false;
-  private unlocked = false;
+  private initialized = false;
 
   public unlock(): void {
-    if (this.unlocked) {
+    if (this.initialized) {
       if (this.ctx && this.ctx.state === 'suspended') {
         void this.ctx.resume();
       }
       return;
     }
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
       this.ctx = new AudioCtx();
-      this.unlocked = true;
+      this.initialized = true;
 
-      // Continuous plastic wheel rolling hum
+      // Master bus with gentle glue compressor to prevent clipping on multi-event frames
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -14;
+      this.compressor.knee.value = 12;
+      this.compressor.ratio.value = 4;
+      this.compressor.attack.value = 0.004;
+      this.compressor.release.value = 0.14;
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : 0.85;
+      this.compressor.connect(this.masterGain);
+      this.masterGain.connect(this.ctx.destination);
+
+      // Pre-allocate reusable 1.5s white noise buffer once
+      const bufLen = Math.floor(this.ctx.sampleRate * 1.5);
+      this.noiseBuffer = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+      const data = this.noiseBuffer.getChannelData(0);
+      for (let i = 0; i < bufLen; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+
+      // Dual-harmonic plastic track rolling hum
       this.rollOsc = this.ctx.createOscillator();
-      this.rollOsc.type = 'triangle';
-      this.rollOsc.frequency.value = 90;
+      this.rollOsc.type = 'sawtooth';
+      this.rollOsc.frequency.value = 65;
 
-      const rollFilter = this.ctx.createBiquadFilter();
-      rollFilter.type = 'lowpass';
-      rollFilter.frequency.value = 420;
+      this.rollSubOsc = this.ctx.createOscillator();
+      this.rollSubOsc.type = 'triangle';
+      this.rollSubOsc.frequency.value = 130;
+
+      this.rollFilter = this.ctx.createBiquadFilter();
+      this.rollFilter.type = 'bandpass';
+      this.rollFilter.frequency.value = 240;
+      this.rollFilter.Q.value = 1.6;
 
       this.rollGain = this.ctx.createGain();
       this.rollGain.gain.value = 0;
 
-      this.rollOsc.connect(rollFilter);
-      rollFilter.connect(this.rollGain);
-      this.rollGain.connect(this.ctx.destination);
+      this.rollOsc.connect(this.rollFilter);
+      this.rollSubOsc.connect(this.rollFilter);
+      this.rollFilter.connect(this.rollGain);
+      this.rollGain.connect(this.compressor);
       this.rollOsc.start();
+      this.rollSubOsc.start();
 
-      // Filtered white noise for high-speed air rush & track rumble
-      const bufSize = this.ctx.sampleRate * 2;
-      const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-      const data = noiseBuf.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
-      this.windNoise = this.ctx.createBufferSource();
-      this.windNoise.buffer = noiseBuf;
-      this.windNoise.loop = true;
+      // Continuous aerodynamic wind rush
+      this.windSource = this.ctx.createBufferSource();
+      this.windSource.buffer = this.noiseBuffer;
+      this.windSource.loop = true;
 
       this.windFilter = this.ctx.createBiquadFilter();
       this.windFilter.type = 'bandpass';
-      this.windFilter.frequency.value = 600;
-      this.windFilter.Q.value = 1.4;
+      this.windFilter.frequency.value = 480;
+      this.windFilter.Q.value = 0.85;
 
       this.windGain = this.ctx.createGain();
       this.windGain.gain.value = 0;
 
-      this.windNoise.connect(this.windFilter);
+      this.windSource.connect(this.windFilter);
       this.windFilter.connect(this.windGain);
-      this.windGain.connect(this.ctx.destination);
-      this.windNoise.start();
+      this.windGain.connect(this.compressor);
+      this.windSource.start();
+
+      // Continuous ABS plastic guardrail scrub hiss
+      this.scrubSource = this.ctx.createBufferSource();
+      this.scrubSource.buffer = this.noiseBuffer;
+      this.scrubSource.loop = true;
+
+      this.scrubFilter = this.ctx.createBiquadFilter();
+      this.scrubFilter.type = 'bandpass';
+      this.scrubFilter.frequency.value = 2200;
+      this.scrubFilter.Q.value = 2.4;
+
+      this.scrubGain = this.ctx.createGain();
+      this.scrubGain.gain.value = 0;
+
+      this.scrubSource.connect(this.scrubFilter);
+      this.scrubFilter.connect(this.scrubGain);
+      this.scrubGain.connect(this.compressor);
+      this.scrubSource.start();
     } catch {
-      // Ignore Web Audio failures in headless environments
+      this.initialized = false;
     }
   }
 
   public setMuted(m: boolean): void {
     this.muted = m;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(m ? 0 : 0.85, this.ctx.currentTime, 0.03);
+    }
     if (m) {
       this.silenceContinuous();
     }
@@ -82,169 +141,270 @@ export class SoundEngine {
   }
 
   public silenceContinuous(): void {
-    if (!this.ctx || !this.rollGain || !this.windGain) return;
+    if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    this.rollGain.gain.setTargetAtTime(0, now, 0.04);
-    this.windGain.gain.setTargetAtTime(0, now, 0.04);
+    this.rollGain?.gain.setTargetAtTime(0, now, 0.04);
+    this.windGain?.gain.setTargetAtTime(0, now, 0.04);
+    this.scrubGain?.gain.setTargetAtTime(0, now, 0.04);
   }
 
-  public updateRolling(speed: number, airborne: boolean, gForce: number, active: boolean): void {
-    if (!this.ctx || !this.rollGain || !this.rollOsc || !this.windGain || !this.windFilter) return;
-    const now = this.ctx.currentTime;
-    if (this.muted || !active || speed < 0.8) {
-      this.rollGain.gain.setTargetAtTime(0, now, 0.05);
-      this.windGain.gain.setTargetAtTime(0, now, 0.05);
+  public updateRolling(
+    speed: number,
+    airborne: boolean,
+    gForce: number,
+    active: boolean,
+    wallScrub = 0,
+  ): void {
+    if (
+      !this.ctx ||
+      !this.rollOsc ||
+      !this.rollSubOsc ||
+      !this.rollGain ||
+      !this.rollFilter ||
+      !this.windFilter ||
+      !this.windGain ||
+      !this.scrubFilter ||
+      !this.scrubGain
+    ) {
       return;
     }
 
-    const normSpeed = Math.min(1, speed / 40);
-    // Rolling plastic wheel whine drops out when airborne!
-    const targetRollGain = airborne ? 0 : (0.025 + normSpeed * 0.055) * Math.min(1.5, 0.7 + gForce * 0.25);
-    const targetRollFreq = 75 + speed * 8.2 + Math.min(4, gForce) * 14;
-    this.rollOsc.frequency.setTargetAtTime(targetRollFreq, now, 0.04);
-    this.rollGain.gain.setTargetAtTime(targetRollGain, now, 0.04);
+    const now = this.ctx.currentTime;
+    if (this.muted || !active || speed < 1.5) {
+      this.rollGain.gain.setTargetAtTime(0, now, 0.05);
+      this.windGain.gain.setTargetAtTime(0, now, 0.05);
+      this.scrubGain.gain.setTargetAtTime(0, now, 0.04);
+      return;
+    }
 
-    // Subtle wind whoosh increases smoothly with speed
-    const targetWindGain = normSpeed * normSpeed * 0.045;
-    this.windFilter.frequency.setTargetAtTime(380 + speed * 32, now, 0.05);
-    this.windGain.gain.setTargetAtTime(targetWindGain, now, 0.05);
+    const speedRatio = Math.min(1.5, speed / 48);
+    const baseFreq = 52 + speedRatio * 105;
+    this.rollOsc.frequency.setTargetAtTime(baseFreq, now, 0.04);
+    this.rollSubOsc.frequency.setTargetAtTime(baseFreq * 1.98, now, 0.04);
+
+    const filterFreq = airborne
+      ? 140 + speedRatio * 140
+      : 190 + speedRatio * 680 + Math.min(280, gForce * 65);
+    this.rollFilter.frequency.setTargetAtTime(filterFreq, now, 0.05);
+
+    const rollAmp = airborne ? 0.01 : Math.min(0.11, 0.02 + speedRatio * 0.07);
+    this.rollGain.gain.setTargetAtTime(rollAmp, now, 0.04);
+
+    // Aerodynamic wind rush increases smoothly with speed & airborne height
+    const windAmp = Math.min(0.085, Math.max(0, speedRatio - 0.25) * (airborne ? 0.075 : 0.045));
+    this.windFilter.frequency.setTargetAtTime(360 + speedRatio * 1100, now, 0.06);
+    this.windGain.gain.setTargetAtTime(windAmp, now, 0.06);
+
+    // Plastic rail wall-scrub hiss
+    const clampedScrub = Math.max(0, Math.min(1, wallScrub));
+    const scrubAmp = clampedScrub > 0.05 && !airborne ? clampedScrub * 0.08 : 0;
+    this.scrubFilter.frequency.setTargetAtTime(1600 + speedRatio * 1400, now, 0.04);
+    this.scrubGain.gain.setTargetAtTime(scrubAmp, now, 0.03);
   }
 
   public playBoosterBlast(): void {
-    if (this.muted || !this.ctx) return;
+    if (this.muted || !this.ctx || !this.compressor) return;
     const now = this.ctx.currentTime;
+
+    // Electric turbine whine sweep
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(220, now);
-    osc.frequency.exponentialRampToValueAtTime(760, now + 0.16);
-    osc.frequency.exponentialRampToValueAtTime(340, now + 0.34);
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(860, now + 0.16);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.34);
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.1, now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 1800;
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.36);
-  }
-
-  public playLandingThump(intensity: number): void {
-    if (this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(145, now);
-    osc.frequency.exponentialRampToValueAtTime(48, now + 0.12);
-
-    const amp = Math.min(0.16, 0.04 + intensity * 0.12);
-    gain.gain.setValueAtTime(amp, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.compressor);
     osc.start(now);
-    osc.stop(now + 0.15);
+    osc.stop(now + 0.38);
+
+    // Sub-punch kick for booster impact
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(135, now);
+    sub.frequency.exponentialRampToValueAtTime(48, now + 0.18);
+    subGain.gain.setValueAtTime(0.18, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    sub.connect(subGain);
+    subGain.connect(this.compressor);
+    sub.start(now);
+    sub.stop(now + 0.22);
+
+    // Crisp air burst from pre-allocated noise buffer
+    if (this.noiseBuffer) {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1200, now);
+      filter.frequency.exponentialRampToValueAtTime(2800, now + 0.22);
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.12, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(this.compressor);
+      noise.start(now);
+      noise.stop(now + 0.28);
+    }
   }
 
-  public playCountdownBeep(isGo: boolean): void {
-    if (this.muted || !this.ctx) return;
+  public playJumpWhoosh(): void {
+    if (this.muted || !this.ctx || !this.compressor || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.8;
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.exponentialRampToValueAtTime(1950, now + 0.22);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.13, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.compressor);
+    src.start(now);
+    src.stop(now + 0.3);
+  }
+
+  public playLandingThump(intensity = 1): void {
+    if (this.muted || !this.ctx || !this.compressor) return;
+    const now = this.ctx.currentTime;
+    const clamped = Math.min(1.5, Math.max(0.3, intensity));
+
+    // Hollow ABS plastic track clack
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
-    gain.gain.setValueAtTime(0.09, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.32 : 0.14));
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.exponentialRampToValueAtTime(46, now + 0.14);
+
+    gain.gain.setValueAtTime(0.2 * clamped, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.compressor);
     osc.start(now);
-    osc.stop(now + (isGo ? 0.34 : 0.16));
+    osc.stop(now + 0.17);
+
+    // Subtle chassis rattle transient
+    if (this.noiseBuffer) {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = 950;
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.07 * clamped, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(this.compressor);
+      noise.start(now);
+      noise.stop(now + 0.09);
+    }
+  }
+
+  public playCountdownBeep(isGo: boolean): void {
+    if (this.muted || !this.ctx || !this.compressor) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = isGo ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
+
+    const dur = isGo ? 0.32 : 0.16;
+    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc.connect(gain);
+    gain.connect(this.compressor);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
   }
 
   public playFinishFanfare(won: boolean): void {
-    if (this.muted || !this.ctx) return;
-    const notes = won ? [523.25, 659.25, 783.99, 1046.5] : [440, 523.25, 659.25];
+    if (this.muted || !this.ctx || !this.compressor) return;
     const now = this.ctx.currentTime;
-    notes.forEach((freq, idx) => {
-      if (!this.ctx) return;
+    const notes = won ? [523.25, 659.25, 783.99, 1046.5] : [440, 523.25, 659.25];
+    notes.forEach((freq, i) => {
+      if (!this.ctx || !this.compressor) return;
+      const t = now + i * 0.085;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'triangle';
-      const t0 = now + idx * 0.09;
-      osc.frequency.setValueAtTime(freq, t0);
-      gain.gain.setValueAtTime(0.08, t0);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.38);
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.13, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.4);
+      gain.connect(this.compressor);
+      osc.start(t);
+      osc.stop(t + 0.36);
     });
   }
 
   public playWaterSplash(): void {
-    if (this.muted || !this.ctx) return;
+    if (this.muted || !this.ctx || !this.compressor) return;
     const now = this.ctx.currentTime;
 
-    // 1. Crisp filtered splash burst (white noise through sweeping bandpass)
-    const dur = 0.55;
-    const bufSize = Math.floor(this.ctx.sampleRate * dur);
-    const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-    const data = noiseBuf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.32));
-    }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = noiseBuf;
+    if (this.noiseBuffer) {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
 
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1450, now);
-    filter.frequency.exponentialRampToValueAtTime(340, now + dur);
-    filter.Q.value = 0.9;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1150, now);
+      filter.frequency.exponentialRampToValueAtTime(300, now + 0.55);
+      filter.Q.value = 1.05;
 
-    const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(0.18, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
-    noise.connect(filter);
-    filter.connect(nGain);
-    nGain.connect(this.ctx.destination);
-    noise.start(now);
-
-    // 2. Playful bubbly water plop tones!
-    [220, 340, 480].forEach((baseFreq, i) => {
-      if (!this.ctx) return;
-      const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      const t0 = now + i * 0.075;
-      osc.frequency.setValueAtTime(baseFreq, t0);
-      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.9, t0 + 0.12);
-      gain.gain.setValueAtTime(0.06, t0);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.15);
-    });
+      gain.gain.setValueAtTime(0.24, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.compressor);
+      noise.start(now);
+      noise.stop(now + 0.64);
+    }
+
+    // Low water plunge thud
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(150, now);
+    sub.frequency.exponentialRampToValueAtTime(52, now + 0.24);
+    subGain.gain.setValueAtTime(0.18, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    sub.connect(subGain);
+    subGain.connect(this.compressor);
+    sub.start(now);
+    sub.stop(now + 0.28);
   }
 
   public dispose(): void {
     try {
       this.rollOsc?.stop();
-      this.windNoise?.stop();
+      this.rollSubOsc?.stop();
+      this.windSource?.stop();
+      this.scrubSource?.stop();
       void this.ctx?.close();
     } catch {
-      // ignore
+      // ignore close errors
     }
     this.ctx = null;
+    this.initialized = false;
   }
 }

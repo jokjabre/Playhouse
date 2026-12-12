@@ -33,6 +33,7 @@ export interface TrackMeshHandle {
   pruneBehind: (minS: number) => void;
   /** Live-toggle crystal-clear translucent plastic for loop decks and side fences without rebuilding geometry. */
   setTransparency: (transparentLoops: boolean, transparentRails: boolean) => void;
+  updateGlow: (elapsed: number) => void;
   dispose: () => void;
 }
 
@@ -264,6 +265,9 @@ export function buildTrackMesh(
     appendChunk,
     pruneBehind,
     setTransparency,
+    updateGlow: (elapsed: number) => {
+      assets.boostGlowMat.emissiveIntensity = 1.05 + Math.sin(elapsed * 5.2) * 0.35;
+    },
     dispose: () => {
       for (const ch of chunkHandles) ch.dispose();
       for (const d of disposables) d.dispose();

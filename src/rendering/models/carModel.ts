@@ -44,17 +44,18 @@ export function buildDieCastCarMesh(
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: liveryTex,
-    metalness: 0.72,
-    roughness: 0.2,
+    metalness: 0.74,
+    roughness: 0.18,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
-    envMapIntensity: 1.35,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.55,
   });
 
   const chromeMat = new THREE.MeshStandardMaterial({
     color: 0xe2e8f0,
-    metalness: 0.94,
-    roughness: 0.14,
+    metalness: 0.95,
+    roughness: 0.12,
+    envMapIntensity: 1.45,
   });
 
   const darkTrimMat = new THREE.MeshStandardMaterial({
@@ -66,8 +67,9 @@ export function buildDieCastCarMesh(
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0x0f1b2e,
     metalness: 0.2,
-    roughness: 0.08,
+    roughness: 0.06,
     clearcoat: 1.0,
+    envMapIntensity: 1.35,
     transparent: true,
     opacity: 0.84,
   });

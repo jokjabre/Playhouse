@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Vec3 } from '../types';
 
 interface ParticleSlot {
   active: boolean;
@@ -15,9 +16,11 @@ interface ParticleSlot {
   hex: number;
 }
 
-const PARTICLE_COUNT = 160;
+const PARTICLE_COUNT = 240;
 const CONFETTI_COLORS = [0xff5a0a, 0xfacc15, 0x0ea5e9, 0x22c55e, 0xf43f5e, 0xa855f7];
 const SPLASH_COLORS = [0xffffff, 0xe0f2fe, 0x7dd3fc, 0x38bdf8];
+const BOOST_COLORS = [0x38bdf8, 0x7dd3fc, 0xfacc15, 0xfb923c];
+const SPARK_COLORS = [0xfef08a, 0xfacc15, 0xfb923c, 0xffffff];
 
 const _particleMat = new THREE.Matrix4();
 const _particleScale = new THREE.Vector3();
@@ -36,6 +39,8 @@ export interface ParticleSystemHandle {
     count: number,
     kind: number | 'confetti' | 'splash' | 'bubble',
   ) => void;
+  spawnBoostTrail: (pos: Vec3, fwd: Vec3) => void;
+  spawnWallSparks: (pos: Vec3, right: Vec3, sideSign: number) => void;
   update: (dt: number) => void;
   dispose: () => void;
 }
@@ -136,6 +141,44 @@ export function createParticleSystem(scene: THREE.Scene): ParticleSystemHandle {
     }
   };
 
+  const spawnBoostTrail = (pos: Vec3, fwd: Vec3) => {
+    for (let i = 0; i < 3; i++) {
+      const slot = particles[cursor];
+      cursor = (cursor + 1) % PARTICLE_COUNT;
+      slot.active = true;
+      slot.life = 0;
+      slot.maxLife = 0.22 + Math.random() * 0.14;
+      slot.x = pos.x - fwd.x * 1.15 + (Math.random() - 0.5) * 0.45;
+      slot.y = pos.y + 0.28 + Math.random() * 0.2;
+      slot.z = pos.z - fwd.z * 1.15 + (Math.random() - 0.5) * 0.45;
+      slot.vx = -fwd.x * (6 + Math.random() * 5) + (Math.random() - 0.5) * 1.8;
+      slot.vy = -fwd.y * 4 + 0.6 + Math.random() * 1.2;
+      slot.vz = -fwd.z * (6 + Math.random() * 5) + (Math.random() - 0.5) * 1.8;
+      slot.gravity = -1.2;
+      slot.size = 0.85 + Math.random() * 0.6;
+      slot.hex = BOOST_COLORS[Math.floor(Math.random() * BOOST_COLORS.length)];
+    }
+  };
+
+  const spawnWallSparks = (pos: Vec3, right: Vec3, sideSign: number) => {
+    for (let i = 0; i < 4; i++) {
+      const slot = particles[cursor];
+      cursor = (cursor + 1) % PARTICLE_COUNT;
+      slot.active = true;
+      slot.life = 0;
+      slot.maxLife = 0.2 + Math.random() * 0.18;
+      slot.x = pos.x + right.x * sideSign * 0.72;
+      slot.y = pos.y + 0.25 + Math.random() * 0.22;
+      slot.z = pos.z + right.z * sideSign * 0.72;
+      slot.vx = -right.x * sideSign * (2.5 + Math.random() * 4.0) + (Math.random() - 0.5) * 3.0;
+      slot.vy = 2.4 + Math.random() * 3.5;
+      slot.vz = -right.z * sideSign * (2.5 + Math.random() * 4.0) + (Math.random() - 0.5) * 3.0;
+      slot.gravity = 13.5;
+      slot.size = 0.55 + Math.random() * 0.45;
+      slot.hex = SPARK_COLORS[Math.floor(Math.random() * SPARK_COLORS.length)];
+    }
+  };
+
   const update = (dt: number) => {
     let anyChanged = false;
     for (let i = 0; i < PARTICLE_COUNT; i++) {
@@ -174,5 +217,5 @@ export function createParticleSystem(scene: THREE.Scene): ParticleSystemHandle {
     particleMaterial.dispose();
   };
 
-  return { spawn, update, dispose };
+  return { spawn, spawnBoostTrail, spawnWallSparks, update, dispose };
 }

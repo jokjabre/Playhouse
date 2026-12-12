@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RaceViewport } from './rendering/RaceViewport';
+import { FpsCounter } from './ui/hud/FpsCounter';
 import {
   deleteCustomPhysicsPreset,
   deleteCustomSectionPreset,
@@ -146,6 +147,7 @@ export default function App() {
   const [telemetry, setTelemetry] = useState<HudTelemetry>(INITIAL_TELEMETRY);
   const [lastSnapshot, setLastSnapshot] = useState<RaceSnapshot | null>(null);
   const [hudControlsVisible, setHudControlsVisible] = useState<boolean>(true);
+  const [fps, setFps] = useState<number>(60);
   const hudHideTimerRef = useRef<number | null>(null);
   const touchInputRef = useRef<TouchDriveInput>({ steer: 0, tuck: false, brake: false });
 
@@ -496,7 +498,10 @@ export default function App() {
         onShuffleTrack={handleShuffleSeed}
         touchInputRef={touchInputRef}
         onCanvasTap={wakeHudControls}
+        onFpsUpdate={setFps}
       />
+
+      <FpsCounter fps={fps} />
 
       {phase === 'title' && (
         <TitleOverlay
