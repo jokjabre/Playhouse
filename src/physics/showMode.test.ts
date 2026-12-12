@@ -7,7 +7,9 @@ import {
   createStartingGrid,
   DEFAULT_PLAYER_CAR,
   prepareShowModeGrid,
+  randomizeFullCar,
   sortStandings,
+  WINDOW_TINT_PALETTE,
 } from '../entities';
 import {
   computeAutoPilotInput,
@@ -191,4 +193,36 @@ test('createStartingGrid with randomizeStats randomizes garage biases for all ca
     assert.deepEqual(r.spec, computeCarPhysicsSpec(r.customization));
   }
   assert.ok(weightSet.size >= 4, 'Randomized cars should have diverse weightBias values');
+});
+
+test('createStartingGrid and randomizeFullCar randomize windowTintHex and hasSunroof', () => {
+  const course = resolveCourse('anything', 0, 777, 1, 4);
+  let seed = 98765;
+  const deterministicRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const validTints = new Set<string>(WINDOW_TINT_PALETTE.map((t) => t.hex));
+  const grid = createStartingGrid(course, DEFAULT_PLAYER_CAR, 8, {
+    randomizeStats: true,
+    rng: deterministicRng,
+  });
+
+  const seenTints = new Set<string>();
+  const seenSunroof = new Set<boolean>();
+  for (const r of grid) {
+    assert.ok(validTints.has(r.customization.windowTintHex));
+    assert.equal(typeof r.customization.hasSunroof, 'boolean');
+    if (!r.isPlayer) {
+      seenTints.add(r.customization.windowTintHex);
+      seenSunroof.add(r.customization.hasSunroof);
+    }
+  }
+  assert.ok(seenTints.size >= 2, 'Rival cars should have diverse windowTintHex values');
+  assert.equal(seenSunroof.size, 2, 'Rival cars should randomize both sunroof true and false');
+
+  const rolled = randomizeFullCar(DEFAULT_PLAYER_CAR, deterministicRng);
+  assert.ok(validTints.has(rolled.windowTintHex));
+  assert.equal(typeof rolled.hasSunroof, 'boolean');
 });

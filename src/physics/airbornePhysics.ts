@@ -281,31 +281,43 @@ export function stepAirbornePhysics(
         Math.abs(racer.rollVel) < lerp(4.8, 7.5, fp);
 
       if (canSettleOnWheels) {
-        const pitchDiff = -Math.asin(clamp(dot(racer.forward, deepestSample.normal), -0.62, 0.62));
-        const rollDiff = Math.asin(clamp(dot(racer.up, deepestSample.right), -0.62, 0.62));
-        const yawDiff = -Math.asin(clamp(dot(racer.forward, deepestSample.right), -0.72, 0.72));
-        const curDeckH = Math.max(0.02, dot(postCenterRel, deepestSample.normal));
+        const settleSample = trackBelow;
+        const settleRel = sub(racer.pos, settleSample.pos);
+        const settleLat = dot(settleRel, settleSample.right);
+        const settleBodyRail = computeTrackRailGeometry(settleSample, cfg.railHeight);
+        const minSettle = settleBodyRail.minLatForBody(0.36);
+        const maxSettle = settleBodyRail.maxLatForBody(0.36);
+
+        const pitchDiff = -Math.asin(clamp(dot(racer.forward, settleSample.normal), -0.62, 0.62));
+        const rollDiff = Math.asin(clamp(dot(racer.up, settleSample.right), -0.62, 0.62));
+        const yawDiff = -Math.asin(clamp(dot(racer.forward, settleSample.right), -0.72, 0.72));
+        const curDeckH = Math.max(0.02, dot(settleRel, settleSample.normal));
 
         racer.airborne = false;
         racer.airTime = 0;
         racer.bounceCount = 0;
-        racer.speed = dot(racer.vel, deepestSample.tangent);
-        racer.lateral = clamp(postLat, minLatSettle, maxLatSettle);
-        racer.lateralVel = dot(racer.vel, deepestSample.right);
+        racer.speed = dot(racer.vel, settleSample.tangent);
+        racer.lateral = clamp(settleLat, minSettle, maxSettle);
+        racer.lateralVel = dot(racer.vel, settleSample.right);
         racer.pitchOffset = pitchDiff;
         racer.rollOffset = rollDiff;
         racer.yawOffset = yawDiff;
-        racer.forward = deepestSample.tangent;
-        racer.up = deepestSample.normal;
-        racer.right = deepestSample.right;
-        const bodyTiltClearance =
-          Math.abs(Math.sin(racer.pitchOffset)) * 0.64 + Math.abs(Math.sin(racer.rollOffset)) * 0.34;
-        // Preserve continuous landing height so settling onto wheels NEVER pops upward!
-        racer.normalOffset = clamp(curDeckH - 0.02 - bodyTiltClearance, 0, 0.16);
+        racer.pitchVel *= 0.45;
+        racer.rollVel *= 0.45;
+        racer.yawVel *= 0.45;
+        racer.forward = settleSample.tangent;
+        racer.up = settleSample.normal;
+        racer.right = settleSample.right;
+        const bodyTiltClearance = Math.min(
+          0.18,
+          Math.abs(Math.sin(racer.pitchOffset)) * 0.42 + Math.abs(Math.sin(racer.rollOffset)) * 0.24,
+        );
+        // Preserve continuous landing height so settling onto wheels NEVER pops upward or snaps forward!
+        racer.normalOffset = clamp(curDeckH - 0.02 - bodyTiltClearance, 0, 0.24);
         racer.normalVel = Math.max(0, postNormalVel * lerp(0.5, 0.16, fp));
         racer.pos = add(
-          add(deepestSample.pos, scale(deepestSample.right, racer.lateral)),
-          scale(deepestSample.normal, 0.02 + racer.normalOffset + bodyTiltClearance),
+          add(settleSample.pos, scale(settleSample.right, racer.lateral)),
+          scale(settleSample.normal, 0.02 + racer.normalOffset + bodyTiltClearance),
         );
         return;
       }

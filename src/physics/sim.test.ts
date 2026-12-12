@@ -1531,4 +1531,119 @@ test('Custom Mix style honors element sliders, length, ocean jump ramp, and all-
   assert.equal(zeroCourse.jumpCount, 0);
 });
 
+test('jump ramp lip curvature is not contaminated by gap samples and launch has zero position snap', () => {
+  const course = generateProceduralCourse({ seed: 229183, style: 'jumps-slopes', loopCount: 0 });
+  const lipIndex = course.samples.findIndex((s, i) => i > 20 && !s.isGap && course.samples[i + 1]?.isGap);
+  assert.ok(lipIndex > 0, 'Course should contain a jump takeoff lip');
+
+  const lipSample = course.samples[lipIndex];
+  assert.ok(
+    lipSample.curvatureNormal >= -0.05,
+    `Jump lip curvatureNormal (${lipSample.curvatureNormal.toFixed(4)}) should not be contaminated by downward gap samples`,
+  );
+
+  const [car] = createStartingGrid(course, DEFAULT_PLAYER_CAR, 1);
+  car.s = Math.max(14, lipSample.s - 6.0);
+  const startSmp = sampleTrackAt(course, car.s);
+  car.speed = 22;
+  car.pos = {
+    x: startSmp.pos.x + startSmp.normal.x * 0.02,
+    y: startSmp.pos.y + startSmp.normal.y * 0.02,
+    z: startSmp.pos.z + startSmp.normal.z * 0.02,
+  };
+  car.forward = { ...startSmp.tangent };
+  car.up = { ...startSmp.normal };
+  car.right = { ...startSmp.right };
+
+  const dt = 1 / 60;
+  let maxStepJump = 0;
+  let launchedAirborne = false;
+  for (let i = 0; i < 45; i++) {
+    const prevPos = { ...car.pos };
+    const spdBefore = car.airborne
+      ? Math.hypot(car.vel.x, car.vel.y, car.vel.z)
+      : Math.abs(car.speed);
+    stepRacerPhysics(car, course, { steer: 0, tuck: false, brake: false }, [car], dt, 2.0 + i * dt, true);
+    if (car.airborne) launchedAirborne = true;
+    const delta = Math.hypot(car.pos.x - prevPos.x, car.pos.y - prevPos.y, car.pos.z - prevPos.z);
+    const allowed = spdBefore * dt * 1.85 + 0.12;
+    assert.ok(
+      delta <= allowed,
+      `Step ${i} moved ${delta.toFixed(4)}m > allowed ${allowed.toFixed(4)}m (speed=${spdBefore.toFixed(2)}, airborne=${car.airborne})`,
+    );
+    if (delta > maxStepJump) maxStepJump = delta;
+  }
+  assert.ok(launchedAirborne, 'Car should launch cleanly into airborne flight off the jump lip');
+  assert.ok(maxStepJump < 0.85);
+});
+
+test('landing settle onto wheels has zero forward/backward position teleport', () => {
+  const course = generateProceduralCourse({ seed: 229183, style: 'jumps-slopes', loopCount: 0 });
+  const landingSample = course.samples.find((s, i) => i > 30 && !s.isGap && course.samples[i - 1]?.isGap);
+  assert.ok(landingSample, 'Course should have a solid landing deck right after a jump gap');
+
+  const [car] = createStartingGrid(course, DEFAULT_PLAYER_CAR, 1);
+  car.s = landingSample.s + 2.5;
+  const target = sampleTrackAt(course, car.s);
+  car.airborne = true;
+  car.airTime = 0.45;
+  car.bounceCount = 0;
+  car.pitchOffset = 0;
+  car.rollOffset = 0;
+  car.yawOffset = 0;
+  car.pos = {
+    x: target.pos.x + target.normal.x * 0.72,
+    y: target.pos.y + target.normal.y * 0.72,
+    z: target.pos.z + target.normal.z * 0.72,
+  };
+  car.vel = {
+    x: target.tangent.x * 16 - target.normal.x * 5.8,
+    y: target.tangent.y * 16 - target.normal.y * 5.8,
+    z: target.tangent.z * 16 - target.normal.z * 5.8,
+  };
+  // Slight nose-down pitch
+  car.forward = {
+    x: target.tangent.x - target.normal.x * 0.18,
+    y: target.tangent.y - target.normal.y * 0.18,
+    z: target.tangent.z - target.normal.z * 0.18,
+  };
+  car.up = {
+    x: target.normal.x + target.tangent.x * 0.18,
+    y: target.normal.y + target.tangent.y * 0.18,
+    z: target.normal.z + target.tangent.z * 0.18,
+  };
+  car.right = { ...target.right };
+
+  const cfg = { ...DEFAULT_PHYSICS_CONFIG, flipPrevention: 0.85, bounceRestitution: 0.36 };
+  const dt = 1 / 60;
+  let settled = false;
+  let postSettleSteps = 0;
+
+  for (let i = 0; i < 160; i++) {
+    const prevPos = { ...car.pos };
+    const wasAirborne = car.airborne;
+    const spdBefore = wasAirborne
+      ? Math.hypot(car.vel.x, car.vel.y, car.vel.z)
+      : Math.abs(car.speed);
+    stepRacerPhysics(car, course, { steer: 0, tuck: false, brake: false }, [car], dt, 2.0 + i * dt, true, cfg);
+    const delta = Math.hypot(car.pos.x - prevPos.x, car.pos.y - prevPos.y, car.pos.z - prevPos.z);
+    const allowed = spdBefore * dt * 1.9 + 0.18;
+    assert.ok(
+      delta <= allowed,
+      `Step ${i} (wasAirborne=${wasAirborne}, nowAirborne=${car.airborne}) moved ${delta.toFixed(4)}m > allowed ${allowed.toFixed(4)}m`,
+    );
+    if (wasAirborne && !car.airborne) {
+      settled = true;
+    }
+    if (settled && !car.airborne) {
+      postSettleSteps++;
+      if (postSettleSteps >= 10) break;
+    }
+  }
+
+  assert.ok(settled, 'Car should settle onto its wheels');
+  assert.ok(postSettleSteps >= 10, 'Car should remain smoothly grounded after settling');
+});
+
+
 

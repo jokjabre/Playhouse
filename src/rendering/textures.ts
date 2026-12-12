@@ -374,3 +374,71 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   return tex;
 }
+
+export function createBoosterChevronTexture(maxAniso: number): THREE.CanvasTexture {
+  const w = 256;
+  const h = 512;
+  const [canvas, ctx] = makeCanvas(w, h);
+  ctx.clearRect(0, 0, w, h);
+
+  // 1 tall, sharply-angled pale-yellow forward-pointing chevron (canvas top y = 0 -> +Z forward)
+  const tipY = 44;
+  const outerWingY = 360;
+  const innerTipY = 140;
+  const innerWingY = 432;
+  const marginX = 24;
+
+  const grad = ctx.createLinearGradient(0, tipY, 0, innerWingY);
+  grad.addColorStop(0, 'rgba(255, 245, 200, 0.72)');
+  grad.addColorStop(0.55, 'rgba(255, 232, 168, 0.48)');
+  grad.addColorStop(1, 'rgba(255, 218, 138, 0.22)');
+
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5, tipY);
+  ctx.lineTo(w - marginX, outerWingY);
+  ctx.lineTo(w - marginX - 28, innerWingY);
+  ctx.lineTo(w * 0.5, innerTipY);
+  ctx.lineTo(marginX + 28, innerWingY);
+  ctx.lineTo(marginX, outerWingY);
+  ctx.closePath();
+
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 1.35);
+  tex.anisotropy = Math.min(8, maxAniso);
+  return tex;
+}
+
+export function createJumpLipTexture(maxAniso: number): THREE.CanvasTexture {
+  const w = 256;
+  const h = 64;
+  const [canvas, ctx] = makeCanvas(w, h);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 0, w, h);
+
+  // High-contrast diagonal motorsport hazard stripes
+  ctx.fillStyle = '#0f172a';
+  for (let x = -64; x < w + 64; x += 36) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 18, 0);
+    ctx.lineTo(x - 10, h);
+    ctx.lineTo(x - 28, h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Crisp bright leading edge strip
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, 6);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(4, maxAniso);
+  return tex;
+}

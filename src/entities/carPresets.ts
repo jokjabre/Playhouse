@@ -1,4 +1,4 @@
-import type { CarCustomization, ChassisId, WheelId } from "../types";
+import type { CarCustomization, ChassisId, LiveryId, WheelId } from "../types";
 
 export const PAINT_PALETTE = [
   { id: 'blaze-orange', name: 'Blaze Orange', hex: '#F95316', accent: '#FFF1D0' },
@@ -9,6 +9,16 @@ export const PAINT_PALETTE = [
   { id: 'pearl-silver', name: 'Pearl Silver', hex: '#CBD5E1', accent: '#E11D48' },
 ] as const;
 
+export const WINDOW_TINT_PALETTE = [
+  { id: 'midnight-smoke', name: 'Midnight Smoke', hex: '#0F1B2E' },
+  { id: 'cobalt-tint', name: 'Cobalt Tint', hex: '#0C3B78' },
+  { id: 'amber-gold', name: 'Amber Gold', hex: '#7C4A0B' },
+  { id: 'emerald-tint', name: 'Emerald Tint', hex: '#0D4F43' },
+  { id: 'violet-tint', name: 'Violet Tint', hex: '#3B1C6E' },
+  { id: 'crimson-tint', name: 'Crimson Tint', hex: '#5E1324' },
+  { id: 'ice-cyan', name: 'Ice Cyan', hex: '#0F4C5C' },
+] as const;
+
 export const DEFAULT_PLAYER_CAR: CarCustomization = {
   name: 'Spectra GT-1',
   chassis: 'apex-proto',
@@ -16,6 +26,8 @@ export const DEFAULT_PLAYER_CAR: CarCustomization = {
   accentHex: '#FACC15',
   livery: 'rally-stripes',
   wheels: 'chrome-5spoke',
+  windowTintHex: '#0C3B78',
+  hasSunroof: true,
   weightBias: 0.55,
   gripBias: 0.5,
   downforceBias: 0.5,
@@ -30,6 +42,8 @@ export const RIVAL_PRESETS: CarCustomization[] = [
     accentHex: '#FFFFFF',
     livery: 'flames',
     wheels: 'redline',
+    windowTintHex: '#7C4A0B',
+    hasSunroof: false,
     weightBias: 0.62,
     gripBias: 0.48,
     downforceBias: 0.45,
@@ -41,6 +55,8 @@ export const RIVAL_PRESETS: CarCustomization[] = [
     accentHex: '#111827',
     livery: 'rally-stripes',
     wheels: 'aero-disc',
+    windowTintHex: '#0D4F43',
+    hasSunroof: true,
     weightBias: 0.46,
     gripBias: 0.62,
     downforceBias: 0.6,
@@ -52,6 +68,8 @@ export const RIVAL_PRESETS: CarCustomization[] = [
     accentHex: '#1E293B',
     livery: 'checkered',
     wheels: 'gold-mesh',
+    windowTintHex: '#0F1B2E',
+    hasSunroof: true,
     weightBias: 0.58,
     gripBias: 0.55,
     downforceBias: 0.5,
@@ -63,6 +81,8 @@ export const RIVAL_PRESETS: CarCustomization[] = [
     accentHex: '#E11D48',
     livery: 'rally-stripes',
     wheels: 'chrome-5spoke',
+    windowTintHex: '#5E1324',
+    hasSunroof: false,
     weightBias: 0.42,
     gripBias: 0.45,
     downforceBias: 0.4,
@@ -74,6 +94,8 @@ export const RIVAL_PRESETS: CarCustomization[] = [
     accentHex: '#FFF7ED',
     livery: 'flames',
     wheels: 'redline',
+    windowTintHex: '#0F1B2E',
+    hasSunroof: true,
     weightBias: 0.56,
     gripBias: 0.65,
     downforceBias: 0.58,
@@ -85,6 +107,8 @@ export const RIVAL_PRESETS: CarCustomization[] = [
     accentHex: '#FDE047',
     livery: 'rally-stripes',
     wheels: 'gold-mesh',
+    windowTintHex: '#3B1C6E',
+    hasSunroof: false,
     weightBias: 0.5,
     gripBias: 0.55,
     downforceBias: 0.52,
@@ -96,6 +120,8 @@ export const RIVAL_PRESETS: CarCustomization[] = [
     accentHex: '#FFFFFF',
     livery: 'clean',
     wheels: 'aero-disc',
+    windowTintHex: '#0F4C5C',
+    hasSunroof: true,
     weightBias: 0.48,
     gripBias: 0.52,
     downforceBias: 0.48,
@@ -107,6 +133,8 @@ export const RIVAL_PRESETS: CarCustomization[] = [
     accentHex: '#FEF08A',
     livery: 'checkered',
     wheels: 'chrome-5spoke',
+    windowTintHex: '#3B1C6E',
+    hasSunroof: true,
     weightBias: 0.52,
     gripBias: 0.6,
     downforceBias: 0.55,
@@ -118,6 +146,8 @@ export const RIVAL_PRESETS: CarCustomization[] = [
     accentHex: '#FFFFFF',
     livery: 'flames',
     wheels: 'redline',
+    windowTintHex: '#0C3B78',
+    hasSunroof: false,
     weightBias: 0.45,
     gripBias: 0.58,
     downforceBias: 0.5,
@@ -129,6 +159,8 @@ export const RIVAL_PRESETS: CarCustomization[] = [
     accentHex: '#FACC15',
     livery: 'rally-stripes',
     wheels: 'gold-mesh',
+    windowTintHex: '#7C4A0B',
+    hasSunroof: false,
     weightBias: 0.64,
     gripBias: 0.5,
     downforceBias: 0.46,
@@ -140,6 +172,8 @@ export const RIVAL_PRESETS: CarCustomization[] = [
     accentHex: '#1E293B',
     livery: 'clean',
     wheels: 'aero-disc',
+    windowTintHex: '#5E1324',
+    hasSunroof: true,
     weightBias: 0.54,
     gripBias: 0.52,
     downforceBias: 0.54,
@@ -147,4 +181,5 @@ export const RIVAL_PRESETS: CarCustomization[] = [
 ];
 
 export const CHASSIS_IDS: readonly ChassisId[] = ['apex-proto', 'twin-mill', 'baja-gt'];
+export const LIVERY_IDS: readonly LiveryId[] = ['clean', 'rally-stripes', 'flames', 'checkered'];
 export const WHEEL_IDS: readonly WheelId[] = ['chrome-5spoke', 'redline', 'aero-disc', 'gold-mesh'];

@@ -192,7 +192,7 @@ export function RaceViewport(props: RaceViewportProps) {
     let racers: RacerState[] = [];
     const carHandles = new Map<string, CarMeshHandle>();
 
-    const syncCarMeshesToState = () => {
+    const syncCarMeshesToState = (dt = 0.016) => {
       for (const r of racers) {
         const h = carHandles.get(r.id);
         if (!h) continue;
@@ -219,6 +219,37 @@ export function RaceViewport(props: RaceViewportProps) {
         }
         h.shadowMesh.visible =
           !r.airborne && !r.inWater && !r.inOcean && !r.respawning && !r.hiddenForRespawn;
+
+        const targetSquat = -Math.min(
+          0.055,
+          Math.max(0, r.gForce - 1.0) * 0.011 +
+            (r.justLandedImpact > 0.08 ? r.justLandedImpact * 0.065 : 0),
+        );
+        h.suspensionOffset = THREE.MathUtils.damp(h.suspensionOffset, targetSquat, 14, dt);
+        h.bodyPivot.position.y = h.suspensionOffset;
+        h.bodyPivot.rotation.x = THREE.MathUtils.damp(
+          h.bodyPivot.rotation.x,
+          r.inBooster ? -0.048 : 0,
+          10,
+          dt,
+        );
+        h.taillightMat.emissiveIntensity =
+          r.justLandedImpact > 0.1 || r.gForce > 2.2 ? 2.4 : 1.15;
+
+        const showFlame =
+          !r.hiddenForRespawn &&
+          !r.inWater &&
+          !r.inOcean &&
+          (r.inBooster || r.speed > 26);
+        const flameLen = showFlame
+          ? (r.inBooster ? 1.45 : 0.72) * (0.8 + Math.sin(elapsedVisual * 42 + r.s) * 0.25)
+          : 0;
+        for (const flame of h.exhaustFlames) {
+          flame.visible = showFlame;
+          if (showFlame) {
+            flame.scale.set(1, flameLen, 1);
+          }
+        }
       }
     };
 
@@ -636,10 +667,13 @@ export function RaceViewport(props: RaceViewportProps) {
                   0x38bdf8,
                 );
               }
-              if (r === focusCar && r.justLandedImpact > 0.14) {
-                sound.playLandingThump(r.justLandedImpact * 0.7);
-                trauma = Math.min(1, trauma + r.justLandedImpact * 0.16);
-                particles.spawn(r.pos.x, r.pos.y + 0.12, r.pos.z, 0, 2.0, 0, 7, 0xfacc15);
+              if (r.justLandedImpact > 0.14) {
+                particles.spawnLandingDust(r.pos, r.up, r.right, r.justLandedImpact);
+                if (r === focusCar) {
+                  sound.playLandingThump(r.justLandedImpact * 0.7);
+                  trauma = Math.min(1, trauma + r.justLandedImpact * 0.16);
+                  particles.spawn(r.pos.x, r.pos.y + 0.12, r.pos.z, 0, 2.0, 0, 7, 0xfacc15);
+                }
               }
               if (r.justSplashed) {
                 sound.playWaterSplash();
@@ -681,7 +715,7 @@ export function RaceViewport(props: RaceViewportProps) {
             }
           }
 
-          syncCarMeshesToState();
+          syncCarMeshesToState(dt);
           sound.updateRolling(
             focusCar.speed,
             focusCar.airborne ||

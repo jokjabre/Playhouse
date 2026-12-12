@@ -267,6 +267,9 @@ export function buildTrackMesh(
     setTransparency,
     updateGlow: (elapsed: number) => {
       assets.boostGlowMat.emissiveIntensity = 1.05 + Math.sin(elapsed * 5.2) * 0.35;
+      assets.boosterPadTex.offset.y = -(elapsed * 0.24) % 1;
+      assets.jumpBeaconMat.emissiveIntensity = 0.95 + Math.sin(elapsed * 6.5) * 0.45;
+      assets.foamRingMat.opacity = 0.38 + Math.sin(elapsed * 2.2) * 0.12;
     },
     dispose: () => {
       for (const ch of chunkHandles) ch.dispose();

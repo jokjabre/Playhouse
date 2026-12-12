@@ -107,6 +107,24 @@ function createSunHaloTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createSeabirdGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  // Crisp low-poly V-wing chevron glider (2 triangles, 6 vertices)
+  const positions = new Float32Array([
+    // Left wing
+    0, 0, 0.35,
+    -1.15, 0.24, -0.35,
+    0, 0.04, -0.08,
+    // Right wing
+    0, 0, 0.35,
+    0, 0.04, -0.08,
+    1.15, 0.24, -0.35,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 interface CloudCluster {
   x: number;
   y: number;
@@ -147,6 +165,19 @@ const CLOUD_CLUSTERS: ReadonlyArray<CloudCluster> = [
 
 const _cloudDummy = new THREE.Object3D();
 const _puffOffset = new THREE.Vector3();
+const _boatDummy = new THREE.Object3D();
+const _birdDummy = new THREE.Object3D();
+
+const SAILBOAT_SPECS: ReadonlyArray<{ x: number; z: number; yaw: number; scale: number; phase: number }> = [
+  { x: 265, z: -220, yaw: 0.6, scale: 1.0, phase: 0.0 },
+  { x: -210, z: -270, yaw: 1.9, scale: 0.9, phase: 1.4 },
+  { x: 340, z: 185, yaw: 2.8, scale: 1.15, phase: 2.7 },
+  { x: -275, z: 215, yaw: 0.2, scale: 0.95, phase: 3.9 },
+  { x: 115, z: -340, yaw: 4.1, scale: 1.05, phase: 5.1 },
+  { x: -95, z: 310, yaw: 5.3, scale: 0.85, phase: 1.8 },
+];
+
+const SEABIRD_COUNT = 12;
 
 export interface SkyOceanEnvironmentHandle {
   group: THREE.Group;
@@ -213,6 +244,63 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   oceanMesh.receiveShadow = true;
   oceanMesh.renderOrder = 1;
   oceanGroup.add(oceanMesh);
+
+  // === 2c. INSTANCED COASTAL SAILBOATS & GLIDING SEABIRDS ===
+  const hullGeo = track(new THREE.BoxGeometry(1.8, 0.75, 4.6));
+  const sailGeo = track(new THREE.ConeGeometry(1.5, 4.8, 3));
+  const hullMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.08 }));
+  const sailMat = track(new THREE.MeshStandardMaterial({ color: 0xfff3d6, roughness: 0.65, side: THREE.DoubleSide }));
+  const boatHullInst = new THREE.InstancedMesh(hullGeo, hullMat, SAILBOAT_SPECS.length);
+  const boatSailInst = new THREE.InstancedMesh(sailGeo, sailMat, SAILBOAT_SPECS.length);
+  boatHullInst.frustumCulled = false;
+  boatSailInst.frustumCulled = false;
+  oceanGroup.add(boatHullInst, boatSailInst);
+
+  const birdGeo = track(createSeabirdGeometry());
+  const birdMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide, fog: true }),
+  );
+  const birdInst = new THREE.InstancedMesh(birdGeo, birdMat, SEABIRD_COUNT);
+  birdInst.frustumCulled = false;
+  oceanGroup.add(birdInst);
+
+  const updateCoastalWildlife = (elapsed: number) => {
+    for (let i = 0; i < SAILBOAT_SPECS.length; i++) {
+      const b = SAILBOAT_SPECS[i];
+      const bobY = Math.sin(elapsed * 1.4 + b.phase) * 0.14;
+      const roll = Math.sin(elapsed * 1.1 + b.phase) * 0.06;
+
+      _boatDummy.position.set(b.x, 0.32 + bobY, b.z);
+      _boatDummy.rotation.set(0, b.yaw, roll);
+      _boatDummy.scale.setScalar(b.scale);
+      _boatDummy.updateMatrix();
+      boatHullInst.setMatrixAt(i, _boatDummy.matrix);
+
+      _boatDummy.position.set(b.x, 3.05 + bobY, b.z);
+      _boatDummy.scale.set(b.scale * 0.42, b.scale, b.scale * 1.15);
+      _boatDummy.updateMatrix();
+      boatSailInst.setMatrixAt(i, _boatDummy.matrix);
+    }
+    boatHullInst.instanceMatrix.needsUpdate = true;
+    boatSailInst.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < SEABIRD_COUNT; i++) {
+      const orbitRadius = 115 + (i % 4) * 42;
+      const speed = 0.09 + (i % 3) * 0.03;
+      const angle = elapsed * speed + (i * Math.PI * 2) / SEABIRD_COUNT;
+      const cx = 120 + Math.cos(angle) * orbitRadius;
+      const cz = -40 + Math.sin(angle) * orbitRadius;
+      const cy = 44 + (i % 3) * 11 + Math.sin(elapsed * 1.6 + i) * 1.5;
+
+      _birdDummy.position.set(cx, cy, cz);
+      _birdDummy.rotation.set(0, -angle, Math.sin(elapsed * 3.5 + i) * 0.14);
+      _birdDummy.scale.setScalar(1.35 + (i % 2) * 0.35);
+      _birdDummy.updateMatrix();
+      birdInst.setMatrixAt(i, _birdDummy.matrix);
+    }
+    birdInst.instanceMatrix.needsUpdate = true;
+  };
+  updateCoastalWildlife(0);
 
   // === 3. DISTANT LOW-POLY COASTAL ISLANDS FOR HORIZON DEPTH ===
   const islandPeakGeo = track(new THREE.ConeGeometry(1, 1, 7));
@@ -290,19 +378,29 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   const horizonColor = new THREE.Color(0xffe9cc);
   const midSkyColor = new THREE.Color(0x55b6f8);
   const zenithColor = new THREE.Color(0x146cd6);
+  const sunWarmTint = new THREE.Color(0xfff0c8);
+  const sunDir = new THREE.Vector3(260, 440, -460).normalize();
+  const vertDir = new THREE.Vector3();
   const tmpColor = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
-    const y = posAttr.getY(i);
-    if (y < 0) {
-      const belowT = Math.min(1, -y / 450);
+    const vx = posAttr.getX(i);
+    const vy = posAttr.getY(i);
+    const vz = posAttr.getZ(i);
+    if (vy < 0) {
+      const belowT = Math.min(1, -vy / 450);
       tmpColor.lerpColors(horizonColor, lowerSkyColor, belowT);
     } else {
-      const t = Math.max(0, Math.min(1, y / 1150));
+      const t = Math.max(0, Math.min(1, vy / 1150));
       if (t < 0.24) {
         tmpColor.lerpColors(horizonColor, midSkyColor, t / 0.24);
       } else {
         tmpColor.lerpColors(midSkyColor, zenithColor, (t - 0.24) / 0.76);
+      }
+      vertDir.set(vx, vy, vz).normalize();
+      const sunAlign = Math.max(0, vertDir.dot(sunDir));
+      if (sunAlign > 0.15) {
+        tmpColor.lerp(sunWarmTint, Math.pow(sunAlign, 2.4) * 0.28);
       }
     }
     colors[i * 3] = tmpColor.r;
@@ -438,6 +536,7 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
 
       if (oceanGroup.visible) {
         oceanMesh.position.y = Math.sin(elapsed * 1.1) * 0.04;
+        updateCoastalWildlife(elapsed);
       }
 
       updateCloudInstances(elapsed);
@@ -457,6 +556,9 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
     },
     dispose: () => {
       cloudInstanced.dispose();
+      boatHullInst.dispose();
+      boatSailInst.dispose();
+      birdInst.dispose();
       for (const d of disposables) d.dispose();
     },
   };

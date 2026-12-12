@@ -316,7 +316,7 @@ function applyLateralAndRailPhysics(
       launchIntoFreeFlight(
         racer,
         vaultVel,
-        scale(railGeo.flatUp, railGeo.rightWallHeight * 0.7),
+        scale(railGeo.flatUp, 0.06),
         0.5 * railRotScale,
         4.0 * railRotScale,
         -1.6 * railRotScale,
@@ -344,7 +344,7 @@ function applyLateralAndRailPhysics(
       launchIntoFreeFlight(
         racer,
         vaultVel,
-        scale(railGeo.flatUp, railGeo.leftWallHeight * 0.7),
+        scale(railGeo.flatUp, 0.06),
         0.5 * railRotScale,
         -4.0 * railRotScale,
         1.6 * railRotScale,
@@ -401,7 +401,7 @@ function stepOnTrackSuspensionAndPose(
         add(scale(sample.tangent, racer.speed), scale(sample.right, racer.lateralVel)),
         scale(sample.normal, racer.normalVel),
       );
-      launchIntoFreeFlight(racer, hopVel, scale(sample.normal, racer.normalOffset), 0, 0, 0, false);
+      launchIntoFreeFlight(racer, hopVel, v3(0, 0, 0), 0, 0, 0, false);
       return;
     }
     if (racer.normalOffset <= 0) {
@@ -439,8 +439,10 @@ function stepOnTrackSuspensionAndPose(
   racer.yawOffset = clamp(racer.yawOffset + racer.yawVel * dt, -0.72, 0.72);
 
   const updated = sampleTrackAt(course, racer.s);
-  const bodyTiltClearance =
-    Math.abs(Math.sin(racer.pitchOffset)) * 0.64 + Math.abs(Math.sin(racer.rollOffset)) * 0.34;
+  const bodyTiltClearance = Math.min(
+    0.18,
+    Math.abs(Math.sin(racer.pitchOffset)) * 0.42 + Math.abs(Math.sin(racer.rollOffset)) * 0.24,
+  );
   racer.pos = add(
     add(updated.pos, scale(updated.right, racer.lateral)),
     scale(updated.normal, 0.02 + racer.normalOffset + bodyTiltClearance),
@@ -514,7 +516,7 @@ export function stepRacerPhysics(
     launchIntoFreeFlight(
       racer,
       launchVel,
-      scale(sample.normal, 0.08),
+      v3(0, 0, 0),
       lipPitchKick,
       lipRollKick,
       -racer.lateralVel * 0.04,
@@ -552,13 +554,13 @@ export function stepRacerPhysics(
   if (!sample.isLoop && racer.s > 13.0 && normalAccel < -crestHoldMargin) {
     const launchVel = add(
       add(scale(sample.tangent, racer.speed), scale(sample.right, racer.lateralVel)),
-      scale(sample.normal, Math.max(0.25, racer.normalVel + (-normalAccel - crestHoldMargin) * 0.04)),
+      scale(sample.normal, Math.max(0.12, racer.normalVel + (-normalAccel - crestHoldMargin) * 0.02)),
     );
     const crestPitchKick = clamp(-sample.curvatureNormal * racer.speed * 0.1, 0.08, 1.1);
     launchIntoFreeFlight(
       racer,
       launchVel,
-      scale(sample.normal, 0.18),
+      scale(sample.normal, 0.04),
       crestPitchKick,
       racer.lateralVel * 0.08,
       0,

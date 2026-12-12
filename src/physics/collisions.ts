@@ -82,19 +82,46 @@ export function resolvePackCollisions(
       if (a.airborne || b.airborne) {
         const diff = sub(b.pos, a.pos);
         const dist = length(diff);
-        const min3d = 1.1;
-        if (dist < min3d && dist > 1e-4) {
-          const dir = scale(diff, 1 / dist);
-          const push = (min3d - dist) * 0.5;
-          a.pos = sub(a.pos, scale(dir, push));
-          b.pos = add(b.pos, scale(dir, push));
-          const relVel = dot(sub(b.vel, a.vel), dir);
-          if (relVel < 0) {
-            const jImp = -0.8 * relVel;
-            a.vel = sub(a.vel, scale(dir, jImp));
-            b.vel = add(b.vel, scale(dir, jImp));
-            a.rollVel += (Math.random() - 0.5) * 2.5 * flipRotScale;
-            b.rollVel += (Math.random() - 0.5) * 2.5 * flipRotScale;
+        if (dist > 1e-4 && dist < 1.6) {
+          const ref = a.airborne ? b : a;
+          const rx = dot(diff, ref.right) / 0.72;
+          const ry = dot(diff, ref.up) / 0.46;
+          const rz = dot(diff, ref.forward) / 1.38;
+          const ellipSq = rx * rx + ry * ry + rz * rz;
+          if (ellipSq < 1.0 && ellipSq > 1e-6) {
+            const dir = scale(diff, 1 / dist);
+            const pen = Math.min(0.22, dist * (1 / Math.sqrt(ellipSq) - 1));
+            if (a.airborne && b.airborne) {
+              const push = pen * 0.5;
+              a.pos = sub(a.pos, scale(dir, push));
+              b.pos = add(b.pos, scale(dir, push));
+              const relVel = dot(sub(b.vel, a.vel), dir);
+              if (relVel < 0) {
+                const jImp = -0.8 * relVel;
+                a.vel = sub(a.vel, scale(dir, jImp));
+                b.vel = add(b.vel, scale(dir, jImp));
+                a.rollVel += (Math.random() - 0.5) * 2.5 * flipRotScale;
+                b.rollVel += (Math.random() - 0.5) * 2.5 * flipRotScale;
+              }
+            } else {
+              // Only one car is airborne: push the airborne car away cleanly without teleporting the grounded car
+              const airCar = a.airborne ? a : b;
+              const groundCar = a.airborne ? b : a;
+              const awayDir = a.airborne ? scale(dir, -1) : dir;
+              airCar.pos = add(airCar.pos, scale(awayDir, pen * 0.6));
+              const relVel = dot(sub(airCar.vel, groundCar.vel), awayDir);
+              if (relVel < 0) {
+                const jImp = -0.75 * relVel;
+                airCar.vel = add(airCar.vel, scale(awayDir, jImp));
+                airCar.rollVel += (Math.random() - 0.5) * 2.2 * flipRotScale;
+
+                const groundImp = jImp * 0.35;
+                const toGroundDir = scale(awayDir, -1);
+                groundCar.speed += dot(toGroundDir, groundCar.forward) * groundImp;
+                groundCar.lateralVel += dot(toGroundDir, groundCar.right) * groundImp;
+                groundCar.normalVel += Math.max(0, dot(toGroundDir, groundCar.up)) * groundImp;
+              }
+            }
           }
         }
         continue;

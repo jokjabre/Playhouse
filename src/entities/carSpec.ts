@@ -1,6 +1,6 @@
 import { lerp } from "../math/vec3";
 import type { CarCustomization, CarPhysicsSpec, SimPace } from "../types";
-import { CHASSIS_IDS, WHEEL_IDS } from "./carPresets";
+import { CHASSIS_IDS, LIVERY_IDS, PAINT_PALETTE, WHEEL_IDS, WINDOW_TINT_PALETTE } from "./carPresets";
 
 export function paceTimeScale(pace: SimPace): number {
   if (pace === 'chill') return 0.5;
@@ -86,6 +86,32 @@ export function randomizeCarStats(
   if (options?.randomizeParts) {
     next.chassis = CHASSIS_IDS[Math.floor(rng() * CHASSIS_IDS.length) % CHASSIS_IDS.length];
     next.wheels = WHEEL_IDS[Math.floor(rng() * WHEEL_IDS.length) % WHEEL_IDS.length];
+    const tint =
+      WINDOW_TINT_PALETTE[Math.floor(rng() * WINDOW_TINT_PALETTE.length) % WINDOW_TINT_PALETTE.length];
+    next.windowTintHex = tint.hex;
+    next.hasSunroof = rng() < 0.5;
   }
   return next;
+}
+
+export function randomizeFullCar(
+  custom: CarCustomization,
+  rng: () => number = Math.random,
+): CarCustomization {
+  const paint = PAINT_PALETTE[Math.floor(rng() * PAINT_PALETTE.length) % PAINT_PALETTE.length];
+  const tint =
+    WINDOW_TINT_PALETTE[Math.floor(rng() * WINDOW_TINT_PALETTE.length) % WINDOW_TINT_PALETTE.length];
+  return {
+    ...custom,
+    chassis: CHASSIS_IDS[Math.floor(rng() * CHASSIS_IDS.length) % CHASSIS_IDS.length],
+    paintHex: paint.hex,
+    accentHex: paint.accent,
+    livery: LIVERY_IDS[Math.floor(rng() * LIVERY_IDS.length) % LIVERY_IDS.length],
+    wheels: WHEEL_IDS[Math.floor(rng() * WHEEL_IDS.length) % WHEEL_IDS.length],
+    windowTintHex: tint.hex,
+    hasSunroof: rng() < 0.5,
+    weightBias: Math.round(rng() * 20) / 20,
+    gripBias: Math.round(rng() * 20) / 20,
+    downforceBias: Math.round(rng() * 20) / 20,
+  };
 }

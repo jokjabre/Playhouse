@@ -39,8 +39,25 @@ export function findNearestTrackS(course: TrackCourse, pos: Vec3, approxS: numbe
   let bestS = clamp(approxS, sMin, sMax);
   let bestDistSq = Infinity;
 
-  const step = 0.75;
-  for (let s = sMin; s <= sMax; s += step) {
+  const coarseStep = 0.75;
+  for (let s = sMin; s <= sMax; s += coarseStep) {
+    const smp = sampleTrackAt(course, s);
+    if (ignoreLoop && smp.isLoop) continue;
+    const dx = pos.x - smp.pos.x;
+    const dy = pos.y - smp.pos.y;
+    const dz = pos.z - smp.pos.z;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < bestDistSq) {
+      bestDistSq = d2;
+      bestS = s;
+    }
+  }
+
+  // Tight fine pass around coarse winner for sub-centimeter continuity across jump lips
+  const fineMin = Math.max(sMin, bestS - coarseStep);
+  const fineMax = Math.min(sMax, bestS + coarseStep);
+  const fineStep = 0.15;
+  for (let s = fineMin; s <= fineMax; s += fineStep) {
     const smp = sampleTrackAt(course, s);
     if (ignoreLoop && smp.isLoop) continue;
     const dx = pos.x - smp.pos.x;
@@ -56,7 +73,7 @@ export function findNearestTrackS(course: TrackCourse, pos: Vec3, approxS: numbe
   // Refine with tangent projection around bestS
   const base = sampleTrackAt(course, bestS);
   const proj = dot(sub(pos, base.pos), base.tangent);
-  const refined = clamp(bestS + clamp(proj, -step, step), 0, course.totalLength);
+  const refined = clamp(bestS + clamp(proj, -fineStep, fineStep), 0, course.totalLength);
   return refined;
 }
 

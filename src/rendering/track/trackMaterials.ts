@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { createOrangeTrackTexture, createTrackBumpTexture } from '../textures';
+import {
+  createBoosterChevronTexture,
+  createJumpLipTexture,
+  createOrangeTrackTexture,
+  createTrackBumpTexture,
+} from '../textures';
 
 export interface SharedTrackAssets {
   trackMat: THREE.MeshPhysicalMaterial;
@@ -27,6 +32,13 @@ export interface SharedTrackAssets {
   foamRingMat: THREE.MeshBasicMaterial;
   foamRingGeo: THREE.RingGeometry;
   capGeo: THREE.CylinderGeometry;
+  boosterPadTex: THREE.CanvasTexture;
+  boosterPadMat: THREE.MeshBasicMaterial;
+  boosterPadGeo: THREE.PlaneGeometry;
+  jumpLipMat: THREE.MeshStandardMaterial;
+  jumpLipGeo: THREE.PlaneGeometry;
+  jumpBeaconMat: THREE.MeshStandardMaterial;
+  jumpBeaconGeo: THREE.BoxGeometry;
   dispose: () => void;
 }
 
@@ -176,6 +188,47 @@ export function createSharedTrackAssets(
   foamRingGeo.rotateX(-Math.PI / 2);
   const capGeo = reg(new THREE.CylinderGeometry(0.48, 0.32, 0.36, 12));
 
+  const boosterPadTex = reg(createBoosterChevronTexture(maxAniso));
+  const boosterPadMat = reg(
+    new THREE.MeshBasicMaterial({
+      map: boosterPadTex,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const boosterPadGeo = reg(new THREE.PlaneGeometry(hw * 1.72, 4.2));
+  boosterPadGeo.rotateX(-Math.PI / 2);
+  boosterPadGeo.rotateY(Math.PI);
+
+  const jumpLipTex = reg(createJumpLipTexture(maxAniso));
+  const jumpLipMat = reg(
+    new THREE.MeshStandardMaterial({
+      map: jumpLipTex,
+      roughness: 0.35,
+      metalness: 0.08,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const jumpLipGeo = reg(new THREE.PlaneGeometry(hw * 1.85, 1.35));
+  jumpLipGeo.rotateX(-Math.PI / 2);
+  jumpLipGeo.rotateY(Math.PI);
+
+  const jumpBeaconMat = reg(
+    new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf97316,
+      emissiveIntensity: 0.95,
+      roughness: 0.25,
+    }),
+  );
+  const jumpBeaconGeo = reg(new THREE.BoxGeometry(0.16, 0.78, 0.2));
+
   return {
     trackMat,
     loopFloorMat,
@@ -202,6 +255,13 @@ export function createSharedTrackAssets(
     foamRingMat,
     foamRingGeo,
     capGeo,
+    boosterPadTex,
+    boosterPadMat,
+    boosterPadGeo,
+    jumpLipMat,
+    jumpLipGeo,
+    jumpBeaconMat,
+    jumpBeaconGeo,
     dispose: () => {
       for (const d of disposables) d.dispose();
     },

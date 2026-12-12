@@ -261,6 +261,12 @@ export function loadSavedCar(): CarCustomization {
     return {
       ...DEFAULT_PLAYER_CAR,
       ...parsed,
+      windowTintHex:
+        typeof parsed.windowTintHex === 'string' && parsed.windowTintHex.trim().length > 0
+          ? parsed.windowTintHex
+          : DEFAULT_PLAYER_CAR.windowTintHex,
+      hasSunroof:
+        typeof parsed.hasSunroof === 'boolean' ? parsed.hasSunroof : DEFAULT_PLAYER_CAR.hasSunroof,
     };
   } catch {
     return { ...DEFAULT_PLAYER_CAR };

@@ -110,14 +110,14 @@ export function createCoastalLightingRig(
     const shadowSize = isCoarsePointer ? 1024 : 2048;
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(shadowSize, shadowSize);
-    sunLight.shadow.camera.near = 10;
-    sunLight.shadow.camera.far = 340;
-    sunLight.shadow.camera.left = -95;
-    sunLight.shadow.camera.right = 95;
-    sunLight.shadow.camera.top = 95;
-    sunLight.shadow.camera.bottom = -95;
-    sunLight.shadow.bias = -0.0005;
-    sunLight.shadow.normalBias = 0.02;
+    sunLight.shadow.camera.near = 8;
+    sunLight.shadow.camera.far = 260;
+    sunLight.shadow.camera.left = -62;
+    sunLight.shadow.camera.right = 62;
+    sunLight.shadow.camera.top = 62;
+    sunLight.shadow.camera.bottom = -62;
+    sunLight.shadow.bias = -0.0004;
+    sunLight.shadow.normalBias = 0.018;
   }
 
   scene.add(sunLight);

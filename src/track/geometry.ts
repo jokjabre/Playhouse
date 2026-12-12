@@ -444,12 +444,24 @@ export function appendSegmentsToArrays(
 export function recomputeCurvatures(samples: TrackSample[], fromIndex = 0): void {
   const start = Math.max(0, fromIndex);
   for (let i = start; i < samples.length; i++) {
-    const prev = samples[Math.max(0, i - 1)];
-    const next = samples[Math.min(samples.length - 1, i + 1)];
+    const cur = samples[i];
+    let prevIdx = Math.max(0, i - 1);
+    let nextIdx = Math.min(samples.length - 1, i + 1);
+    if (!cur.isGap) {
+      if (i > 0 && samples[i - 1].isGap) prevIdx = i;
+      if (i < samples.length - 1 && samples[i + 1].isGap) nextIdx = i;
+    }
+    if (prevIdx === nextIdx) {
+      cur.curvatureNormal = 0;
+      cur.curvatureLateral = 0;
+      continue;
+    }
+    const prev = samples[prevIdx];
+    const next = samples[nextIdx];
     const ds = Math.max(1e-4, next.s - prev.s);
     const dT = scale(sub(next.tangent, prev.tangent), 1 / ds);
-    samples[i].curvatureNormal = dot(dT, samples[i].normal);
-    samples[i].curvatureLateral = dot(dT, samples[i].right);
+    cur.curvatureNormal = dot(dT, cur.normal);
+    cur.curvatureLateral = dot(dT, cur.right);
   }
 }
 

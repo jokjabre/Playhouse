@@ -124,6 +124,8 @@ export interface CarCustomization {
   accentHex: string;
   livery: LiveryId;
   wheels: WheelId;
+  windowTintHex: string;
+  hasSunroof: boolean;
   /** 0..1: 0 = ultra-light, 1 = heavy die-cast */
   weightBias: number;
   /** 0..1: 0 = low-friction bearings, 1 = high-grip rubber */

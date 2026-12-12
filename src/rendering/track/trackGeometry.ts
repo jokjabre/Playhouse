@@ -308,6 +308,11 @@ export function buildTrackSectionGeometry(
     glowStrip.position.set(0, 1.54, 0);
     bGroup.add(glowStrip);
 
+    const floorPad = new THREE.Mesh(assets.boosterPadGeo, assets.boosterPadMat);
+    floorPad.position.set(0, 0.035, 0);
+    floorPad.renderOrder = 2;
+    bGroup.add(floorPad);
+
     for (const side of [-1, 1]) {
       const post = new THREE.Mesh(assets.postGeo, assets.boosterTrimMat);
       post.position.set(side * (hw + 0.75), 1.15, 0);
@@ -315,6 +320,59 @@ export function buildTrackSectionGeometry(
     }
 
     group.add(bGroup);
+  }
+
+  // 3b. Jump takeoff lip hazard markers (single InstancedMesh per section)
+  const jumpLipSamples: TrackSample[] = [];
+  for (let i = 0; i < samplesSlice.length - 1; i++) {
+    if (!samplesSlice[i].isGap && samplesSlice[i + 1].isGap) {
+      jumpLipSamples.push(samplesSlice[i]);
+    }
+  }
+  if (jumpLipSamples.length > 0) {
+    const instLips = regLocal(
+      new THREE.InstancedMesh(assets.jumpLipGeo, assets.jumpLipMat, jumpLipSamples.length),
+    );
+    const instBeacons = regLocal(
+      new THREE.InstancedMesh(assets.jumpBeaconGeo, assets.jumpBeaconMat, jumpLipSamples.length * 2),
+    );
+    const m4 = new THREE.Matrix4();
+    const basis = new THREE.Matrix4();
+    const vX = new THREE.Vector3();
+    const vY = new THREE.Vector3();
+    const vZ = new THREE.Vector3();
+    const vPos = new THREE.Vector3();
+
+    jumpLipSamples.forEach((smp, idx) => {
+      vX.set(-smp.right.x, -smp.right.y, -smp.right.z);
+      vY.set(smp.normal.x, smp.normal.y, smp.normal.z);
+      vZ.set(smp.tangent.x, smp.tangent.y, smp.tangent.z);
+      basis.makeBasis(vX, vY, vZ);
+      vPos.set(
+        smp.pos.x + smp.normal.x * 0.035 - smp.tangent.x * 0.65,
+        smp.pos.y + smp.normal.y * 0.035 - smp.tangent.y * 0.65,
+        smp.pos.z + smp.normal.z * 0.035 - smp.tangent.z * 0.65,
+      );
+      m4.copy(basis).setPosition(vPos);
+      instLips.setMatrixAt(idx, m4);
+
+      // Twin edge beacon posts flanking the jump takeoff lip
+      for (let sIdx = 0; sIdx < 2; sIdx++) {
+        const side = sIdx === 0 ? -1 : 1;
+        vPos.set(
+          smp.pos.x + smp.right.x * side * (hw + 0.24) + smp.normal.x * 0.42 - smp.tangent.x * 0.35,
+          smp.pos.y + smp.right.y * side * (hw + 0.24) + smp.normal.y * 0.42 - smp.tangent.y * 0.35,
+          smp.pos.z + smp.right.z * side * (hw + 0.24) + smp.normal.z * 0.42 - smp.tangent.z * 0.35,
+        );
+        m4.copy(basis).setPosition(vPos);
+        instBeacons.setMatrixAt(idx * 2 + sIdx, m4);
+      }
+    });
+    instLips.instanceMatrix.needsUpdate = true;
+    instLips.computeBoundingSphere();
+    instBeacons.instanceMatrix.needsUpdate = true;
+    instBeacons.computeBoundingSphere();
+    group.add(instLips, instBeacons);
   }
 
   // 4. Loop-de-loop base clamps & supports

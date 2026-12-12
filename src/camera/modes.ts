@@ -482,7 +482,11 @@ export function updateCamera(ctx: CameraFrameContext): CameraUpdateResult {
   _pose.upX = 0;
   _pose.upY = 1;
   _pose.upZ = 0;
-  _pose.fov = 46 + mobilePortrait * 6 + Math.min(6, camFocus.speed * 0.16);
+  _pose.fov =
+    46 +
+    mobilePortrait * 6 +
+    Math.min(6, camFocus.speed * 0.16) +
+    (camFocus.inBooster ? 3.5 : 0);
   _pose.posDamp = 5.5;
   _pose.lookDamp = 6.5;
   _pose.useC1DirectorRig = false;

@@ -1,6 +1,6 @@
-import { ArrowLeft, Play } from 'lucide-react';
+import { ArrowLeft, Play, Shuffle } from 'lucide-react';
 import { useState } from 'react';
-import { computeCarPhysicsSpec, PAINT_PALETTE } from '../../entities';
+import { computeCarPhysicsSpec, PAINT_PALETTE, randomizeFullCar, WINDOW_TINT_PALETTE } from '../../entities';
 import type { CarCustomization, ChassisId, LiveryId, WheelId } from '../../types';
 
 interface GarageDrawerProps {
@@ -63,16 +63,27 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
           </h1>
         </div>
 
-        <button
-          type="button"
-          data-start="true"
-          data-tv-autofocus="true"
-          onClick={onRace}
-          className="pointer-events-auto min-h-[44px] flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FF5A0A] hover:bg-[#EA4C00] text-white font-display font-bold text-sm tracking-wide shadow-lg cursor-pointer whitespace-nowrap"
-        >
-          <Play className="w-4 h-4 fill-current" />
-          <span>Save & Race</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onChange(randomizeFullCar(car))}
+            className="pointer-events-auto min-h-[44px] flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-slate-100 font-display font-bold text-xs tracking-wide shadow-lg cursor-pointer whitespace-nowrap"
+          >
+            <Shuffle className="w-4 h-4 text-orange-400" />
+            <span>Randomize</span>
+          </button>
+
+          <button
+            type="button"
+            data-start="true"
+            data-tv-autofocus="true"
+            onClick={onRace}
+            className="pointer-events-auto min-h-[44px] flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FF5A0A] hover:bg-[#EA4C00] text-white font-display font-bold text-sm tracking-wide shadow-lg cursor-pointer whitespace-nowrap"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            <span>Save & Race</span>
+          </button>
+        </div>
       </div>
 
       {/* Bottom Consolidated Customization Dock */}
@@ -162,6 +173,42 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                       />
                     );
                   })}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Window Tint &amp; Sunroof
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {WINDOW_TINT_PALETTE.map((tint) => {
+                    const active = car.windowTintHex.toLowerCase() === tint.hex.toLowerCase();
+                    return (
+                      <button
+                        key={tint.id}
+                        type="button"
+                        aria-label={`Window tint ${tint.name}`}
+                        title={tint.name}
+                        onClick={() => onChange({ ...car, windowTintHex: tint.hex })}
+                        className={`w-9 h-9 rounded-lg border-2 transition-transform cursor-pointer ${
+                          active ? 'border-white scale-105' : 'border-slate-600 hover:border-slate-300'
+                        }`}
+                        style={{ backgroundColor: tint.hex }}
+                      />
+                    );
+                  })}
+                  <button
+                    type="button"
+                    aria-pressed={car.hasSunroof}
+                    onClick={() => onChange({ ...car, hasSunroof: !car.hasSunroof })}
+                    className={`min-h-[36px] px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      car.hasSunroof
+                        ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
+                        : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    Sunroof
+                  </button>
                 </div>
               </div>
             </div>
