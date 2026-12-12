@@ -1,9 +1,11 @@
 import { Play, Shuffle, Sliders, Tv, Wrench } from 'lucide-react';
 import { COURSE_PRESETS } from '../sim/tracks';
-import type { CarCountSetting, CarCustomization, SimPace } from '../sim/types';
+import type { CarCountSetting, CarCustomization, CustomTrackConfig, SimPace } from '../sim/types';
+import { CustomTrackSliders } from './CustomTrackSliders';
 
 interface TitleOverlayProps {
   selectedCourseId: string;
+  customTrack: CustomTrackConfig;
   carCount: CarCountSetting;
   trackLanes: number;
   simPace: SimPace;
@@ -15,6 +17,7 @@ interface TitleOverlayProps {
   playerCar: CarCustomization;
   hasCustomRacePhysics: boolean;
   onSelectCourse: (id: string) => void;
+  onChangeCustomTrack: (next: CustomTrackConfig) => void;
   onSelectCarCount: (count: CarCountSetting) => void;
   onSelectTrackLanes: (lanes: number) => void;
   onSelectPace: (pace: SimPace) => void;
@@ -35,6 +38,7 @@ const PACE_OPTIONS: Array<{ value: SimPace; label: string }> = [
 
 export function TitleOverlay({
   selectedCourseId,
+  customTrack,
   carCount,
   trackLanes,
   simPace,
@@ -45,6 +49,7 @@ export function TitleOverlay({
   playerCar,
   hasCustomRacePhysics,
   onSelectCourse,
+  onChangeCustomTrack,
   onSelectCarCount,
   onSelectTrackLanes,
   onSelectPace,
@@ -154,6 +159,9 @@ export function TitleOverlay({
                 );
               })}
             </div>
+            {selectedCourseId === 'custom' && (
+              <CustomTrackSliders config={customTrack} onChange={onChangeCustomTrack} />
+            )}
             <button
               type="button"
               onClick={onShuffleSeed}

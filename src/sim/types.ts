@@ -8,6 +8,29 @@ export type CarCountSetting = 1 | 3 | 6 | 8 | 12;
 export type SimPace = 'chill' | 'gentle' | 'smooth';
 export type SimMode = 'race' | 'demo';
 
+export interface CustomTrackConfig {
+  /** Steep downhill slopes / plunges (0..10) */
+  slopes: number;
+  /** Fast straightaways (0..10) */
+  straights: number;
+  /** Rolling camelback hills (0..10) */
+  hills: number;
+  /** Sky jumps & gap ramps (0..10) */
+  jumps: number;
+  /** Vertical 360° loops (0..10) */
+  loops: number;
+  /** Banked curves & S-chicanes (0..10) */
+  turns: number;
+  /** Descending spiral helixes (0..10) */
+  helixes: number;
+  /** Flywheel booster gates (0..10) */
+  boosters: number;
+  /** Target track length in meters (100..650) */
+  lengthMeters: number;
+  /** Ocean finish jump ramp height/angle (0 = chute dive, 1..10 = soaring ocean jump) */
+  oceanJump: number;
+}
+
 export interface PhysicsConfig {
   /** World gravity (m/s^2), default 21.5 */
   gravity: number;
@@ -203,6 +226,7 @@ export interface TrackCourse {
     chunkId: number;
     style: string;
     lastFeature: string | null;
+    customTrack?: CustomTrackConfig;
   };
   /** Track chunks created during endless Demo streaming */
   chunks?: TrackChunkSlice[];

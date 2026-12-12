@@ -1,5 +1,6 @@
 import type {
   BoosterPlacement,
+  CustomTrackConfig,
   LoopCountSetting,
   LoopPlacement,
   OceanSplashZone,
@@ -126,6 +127,12 @@ type SegmentDef =
       gapLength: number;
       landingLength: number;
       landingDrop: number;
+    }
+  | {
+      kind: 'kicker';
+      length: number;
+      rise: number;
+      booster?: { targetSpeed: number; power?: number };
     };
 
 interface BuilderCursor {
@@ -166,7 +173,9 @@ function injectMidSegmentBoosters(segments: SegmentDef[], skipLeadingCount = 1):
           ? Math.hypot((seg.radius * Math.abs(seg.angleDeg) * Math.PI) / 180, seg.deltaY ?? 0)
           : seg.kind === 'loop'
             ? Math.PI * 2 * seg.radius
-            : seg.rampLength + seg.gapLength + seg.landingLength;
+            : seg.kind === 'kicker'
+              ? Math.hypot(seg.length, seg.rise)
+              : seg.rampLength + seg.gapLength + seg.landingLength;
 
     if (seg.kind === 'straight' && seg.booster) {
       distSinceBooster = 0;
@@ -475,6 +484,41 @@ function appendSegmentsToArrays(
         endY,
         landStartPos.z + fwdZ * seg.landingLength,
       );
+    } else if (seg.kind === 'kicker') {
+      jumpsAdded++;
+      const len = Math.max(3.5, seg.length);
+      const rise = Math.max(0.2, seg.rise);
+      const steps = Math.max(10, Math.ceil(len / 0.45));
+      const right = v3(rightX, 0, rightZ);
+      const sStart = cursor.s;
+      const isBoost = Boolean(seg.booster);
+      const boostTarget = seg.booster?.targetSpeed ?? 0;
+
+      for (let i = 0; i <= steps; i++) {
+        if (i === 0 && samples.length > 0) continue;
+        const u = i / steps;
+        const h = u * len;
+        const y = startPos.y + rise * u * u;
+        const dydh = (2 * rise * u) / len;
+        const pos = v3(startPos.x + fwdX * h, y, startPos.z + fwdZ * h);
+        const tangent = normalize(v3(fwdX, dydh, fwdZ));
+        const normal = normalize(cross(right, tangent));
+        pushSample(pos, tangent, normal, 0, false, false, isBoost && u <= 0.65, boostTarget);
+      }
+
+      if (seg.booster) {
+        const sEnd = cursor.s;
+        boosters.push({
+          id: `booster-${boosters.length + 1}`,
+          sStart,
+          sEnd: lerp(sStart, sEnd, 0.65),
+          sMid: lerp(sStart, sEnd, 0.32),
+          targetSpeed: seg.booster.targetSpeed,
+          power: seg.booster.power ?? 88,
+        });
+      }
+
+      cursor.pos = v3(startPos.x + fwdX * len, startPos.y + rise, startPos.z + fwdZ * len);
     }
 
     cursor.segmentIndex++;
@@ -506,6 +550,7 @@ function buildCourseFromSegments(config: {
   segments: SegmentDef[];
   trackLanes?: number;
   startGateS?: number;
+  finishLipY?: number;
   seed?: number;
   isProcedural?: boolean;
 }): TrackCourse {
@@ -524,11 +569,12 @@ function buildCourseFromSegments(config: {
 
   const jumpCount = appendSegmentsToArrays(cursor, config.segments, samples, boosters, loops, halfWidth);
 
-  // Shift entire downhill track vertically so the lowest point sits just a small bit above the ocean (Y = 2.4..3.2),
-  // and the final diving chute lip launches directly above the open turquoise ocean at Y = 3.2!
+  // Shift entire downhill track vertically so the lowest point sits safely above the ocean,
+  // and the final lip sits at the requested elevation (standard 3.2m chute or high ocean base-jump ramp!).
   const endSample = samples[samples.length - 1];
   const minSampleY = samples.reduce((acc, s) => Math.min(acc, s.pos.y), Infinity);
-  const shiftY = Math.max(OCEAN_CHUTE_LIP_Y - endSample.pos.y, TRACK_MIN_ELEVATION - minSampleY);
+  const targetLipY = config.finishLipY ?? OCEAN_CHUTE_LIP_Y;
+  const shiftY = Math.max(targetLipY - endSample.pos.y, TRACK_MIN_ELEVATION - minSampleY);
 
   for (const s of samples) {
     s.pos.y += shiftY;
@@ -542,17 +588,27 @@ function buildCourseFromSegments(config: {
   const totalLength = samples[samples.length - 1]?.s ?? 1;
   const checkpoints = [totalLength * 0.25, totalLength * 0.5, totalLength * 0.75, totalLength];
 
-  // Open-ocean finish splashdown focus point right past the diving chute lip!
+  // Open-ocean finish splashdown focus point right where the cars actually splash down!
   const finalSample = samples[samples.length - 1];
   const entryFwd = normalize(v3(finalSample.tangent.x, 0, finalSample.tangent.z));
-  const splashDist = 7.4;
+  let splashDist = 7.4;
+  if (finalSample.tangent.y > 0.06 || finalSample.pos.y > OCEAN_CHUTE_LIP_Y + 0.8) {
+    const vEst = 22.0;
+    const gEst = 19.0;
+    const horizComp = Math.max(0.35, Math.hypot(finalSample.tangent.x, finalSample.tangent.z));
+    const vy = vEst * finalSample.tangent.y;
+    const vx = vEst * horizComp;
+    const h = Math.max(1.5, finalSample.pos.y);
+    const tFlight = (vy + Math.sqrt(vy * vy + 2 * gEst * h)) / gEst;
+    splashDist = Math.max(8.5, Math.min(34.0, vx * tFlight * 0.85));
+  }
   const splashZone: OceanSplashZone = {
     center: v3(
       finalSample.pos.x + entryFwd.x * splashDist,
       0,
       finalSample.pos.z + entryFwd.z * splashDist,
     ),
-    radius: Math.max(11.5, halfWidth + 8.5),
+    radius: Math.max(11.5, halfWidth + 8.5, splashDist * 0.42),
     waterLevel: 0,
     entryForward: entryFwd,
   };
@@ -656,11 +712,37 @@ const NAME_NOUNS = [
 
 export type TrackStyle =
   | 'anything'
-  | 'jumps-slopes'
   | 'show-jumping'
+  | 'jumps-slopes'
   | 'grand-flow'
   | 'stunt-park'
+  | 'base-jump'
+  | 'custom'
   | 'endless-no-finish';
+
+const BASE_JUMP_ADJECTIVES = [
+  'Splash Cliff',
+  'Turbo Wave',
+  'Sky Dive',
+  'Big Plunge',
+  'Ocean Rocket',
+  'Sunburst',
+  'Mega Chute',
+  'Cannonball',
+];
+
+const FALLBACK_CUSTOM_TRACK: CustomTrackConfig = {
+  slopes: 6,
+  straights: 5,
+  hills: 4,
+  jumps: 6,
+  loops: 3,
+  turns: 5,
+  helixes: 2,
+  boosters: 4,
+  lengthMeters: 340,
+  oceanJump: 4,
+};
 
 type FeatureKind =
   | 'steep-plunge'
@@ -699,33 +781,182 @@ export function generateProceduralCourse(options: {
   difficulty?: 'Beginner' | 'Intermediate' | 'Pro';
   style?: TrackStyle;
   trackLanes?: number;
+  customTrack?: CustomTrackConfig;
 }): TrackCourse {
   const rng = mulberry32(options.seed);
   const lanes = clampTrackLanes(options.trackLanes);
   const style: TrackStyle = options.style ?? 'anything';
+  const customCfg: CustomTrackConfig = options.customTrack ?? FALLBACK_CUSTOM_TRACK;
   const loopMode = options.loopCount ?? 'random';
   const exactLoopTarget = typeof loopMode === 'number' ? Math.max(0, Math.min(8, Math.round(loopMode))) : null;
 
-  const seedLoopAppetite =
-    style === 'show-jumping'
+  // === DEDICATED KID-FRIENDLY BASE JUMP GENERATOR ===
+  // Simple, fast, hugely rewarding straight downhill plunge with occasional loop or mini-wave
+  // and a soaring launch ramp directly into the sparkling turquoise ocean!
+  if (style === 'base-jump') {
+    const segs: SegmentDef[] = [];
+    const launchPadLength = lanes === 1 ? 20.0 : 12.0;
+    const startGateS = lanes === 1 ? 19.2 : 11.6;
+    let bjLoops = 0;
+
+    segs.push({ kind: 'straight', length: launchPadLength, deltaY: lanes === 1 ? -2.0 : -1.3 });
+
+    // Decide whether this run features a surprise vertical loop (~45% of seeds, never every single time)
+    const loopBudget =
+      exactLoopTarget !== null
+        ? Math.min(2, exactLoopTarget)
+        : rng() < 0.46
+          ? rng() < 0.16
+            ? 2
+            : 1
+          : 0;
+
+    // Pick one of 4 distinct straight downhill slope archetypes so consecutive runs stay exciting!
+    const slopeVariant = Math.floor(rng() * 4);
+    if (slopeVariant === 0) {
+      // Mega Sky Cliff Plunge: tall, dramatic uninterrupted drop
+      segs.push({ kind: 'straight', length: 30 + rng() * 14, deltaY: -(17 + rng() * 8) });
+    } else if (slopeVariant === 1) {
+      // Double-Step Waterfall: steep upper chute -> turbo shelf -> second steep drop
+      segs.push({ kind: 'straight', length: 16 + rng() * 8, deltaY: -(9.5 + rng() * 4.5) });
+      segs.push({
+        kind: 'straight',
+        length: 9 + rng() * 4,
+        deltaY: -1.6,
+        booster: { targetSpeed: 23.0 + rng() * 3.5, power: 92 },
+      });
+      segs.push({ kind: 'straight', length: 16 + rng() * 8, deltaY: -(8.5 + rng() * 4.5) });
+    } else if (slopeVariant === 2) {
+      // Playful Wave Slope: steep drop -> gentle roller crest for a fun little pop -> plunge
+      segs.push({ kind: 'straight', length: 17 + rng() * 7, deltaY: -(10.5 + rng() * 4.0) });
+      segs.push({ kind: 'straight', length: 8.5 + rng() * 2.5, deltaY: 1.5 + rng() * 1.0 });
+      segs.push({ kind: 'straight', length: 16 + rng() * 8, deltaY: -(9.5 + rng() * 4.0) });
+    } else {
+      // Rocket Launch Sprint: early turbo boost straight into a long fast downhill slope
+      segs.push({
+        kind: 'straight',
+        length: 8.0,
+        deltaY: -2.2,
+        booster: { targetSpeed: 24.0 + rng() * 3.5, power: 96 },
+      });
+      segs.push({ kind: 'straight', length: 26 + rng() * 12, deltaY: -(13.5 + rng() * 6.5) });
+    }
+
+    if (loopBudget > 0) {
+      const loopR = 4.3 + rng() * 0.7;
+      for (let l = 0; l < loopBudget; l++) {
+        segs.push({
+          kind: 'straight',
+          length: 7.5,
+          deltaY: 0,
+          booster: { targetSpeed: 27.5 + rng() * 2.0, power: 100 },
+        });
+        segs.push({ kind: 'loop', radius: Math.max(4.1, loopR - l * 0.2), lateralShift: 3.6 });
+        bjLoops++;
+      }
+      segs.push({ kind: 'straight', length: 13 + rng() * 7, deltaY: -(5.5 + rng() * 3.5) });
+    } else if (rng() < 0.34) {
+      // Occasional fast straight gap hop on non-loop runs for fresh visual variety
+      segs.push({
+        kind: 'straight',
+        length: 7.5,
+        deltaY: -0.8,
+        booster: { targetSpeed: 22.0 + rng() * 2.5, power: 88 },
+      });
+      segs.push({
+        kind: 'jump',
+        rampLength: 4.8 + rng() * 1.0,
+        rampRise: 0.75 + rng() * 0.45,
+        gapLength: 5.5 + rng() * 2.2,
+        landingLength: 10.5 + rng() * 2.5,
+        landingDrop: 3.8 + rng() * 1.6,
+      });
+    }
+
+    // Varied ocean launch kicker ramp (low fast skim, classic ski jump, or towering sky launch!)
+    const jumpStyleRoll = rng();
+    const kickerLength = jumpStyleRoll < 0.33 ? 6.5 : jumpStyleRoll < 0.7 ? 7.8 : 8.8;
+    const kickerRise =
+      jumpStyleRoll < 0.33
+        ? 1.1 + rng() * 0.4
+        : jumpStyleRoll < 0.7
+          ? 1.7 + rng() * 0.55
+          : 2.3 + rng() * 0.65;
+    const finishLipY =
+      jumpStyleRoll < 0.33
+        ? 4.6 + rng() * 1.2
+        : jumpStyleRoll < 0.7
+          ? 6.4 + rng() * 1.8
+          : 8.5 + rng() * 2.0;
+
+    segs.push({
+      kind: 'straight',
+      length: 10.0 + rng() * 4.0,
+      deltaY: -2.0,
+      booster: { targetSpeed: 22.5 + rng() * 4.0, power: 92 },
+    });
+    segs.push({
+      kind: 'kicker',
+      length: kickerLength,
+      rise: kickerRise,
+    });
+
+    const bjAdj = BASE_JUMP_ADJECTIVES[Math.abs(options.seed) % BASE_JUMP_ADJECTIVES.length];
+    const baseName =
+      options.name ?? (bjLoops > 0 ? `${bjAdj} Loop Jump` : `${bjAdj} Base Jump`);
+
+    return buildCourseFromSegments({
+      id: options.id ?? `seed-${options.seed}-base-jump-${lanes}L`,
+      name: baseName,
+      subtitle:
+        options.subtitle ??
+        `Fast straight ocean base jump · ${bjLoops > 0 ? `${bjLoops} ${bjLoops === 1 ? 'loop' : 'loops'} & ` : ''}big splashdown`,
+      difficulty: options.difficulty ?? (bjLoops > 0 ? 'Intermediate' : 'Beginner'),
+      parTimeSec: bjLoops > 0 ? 7.5 : 5.5,
+      startPos: v3(0, 0, 0),
+      startYawDeg: 0,
+      segments: segs,
+      trackLanes: lanes,
+      startGateS,
+      finishLipY,
+      seed: options.seed,
+      isProcedural: true,
+    });
+  }
+
+  const customLoopBudget =
+    customCfg.loops <= 0
       ? 0
-      : style === 'jumps-slopes'
-        ? rng() < 0.65
-          ? 0
-          : 1 + Math.floor(rng() * 2)
-        : style === 'grand-flow'
-          ? rng() < 0.55
+      : Math.max(
+          1,
+          Math.min(
+            8,
+            Math.round((customCfg.loops / 10) * Math.max(2, customCfg.lengthMeters / 85)),
+          ),
+        );
+
+  const seedLoopAppetite =
+    style === 'custom'
+      ? customLoopBudget
+      : style === 'show-jumping'
+        ? 0
+        : style === 'jumps-slopes'
+          ? rng() < 0.65
             ? 0
             : 1 + Math.floor(rng() * 2)
-          : style === 'stunt-park'
-            ? 2 + Math.floor(rng() * 3)
-            : rng() < 0.35
+          : style === 'grand-flow'
+            ? rng() < 0.55
               ? 0
-              : rng() < 0.6
-                ? 1
-                : rng() < 0.85
-                  ? 2 + Math.floor(rng() * 2)
-                  : 4;
+              : 1 + Math.floor(rng() * 2)
+            : style === 'stunt-park'
+              ? 2 + Math.floor(rng() * 3)
+              : rng() < 0.35
+                ? 0
+                : rng() < 0.6
+                  ? 1
+                  : rng() < 0.85
+                    ? 2 + Math.floor(rng() * 2)
+                    : 4;
 
   const targetLoopBudget = exactLoopTarget !== null ? exactLoopTarget : seedLoopAppetite;
   let loopsPlaced = 0;
@@ -745,6 +976,8 @@ export function generateProceduralCourse(options: {
       yawDeg += seg.angleDeg;
     } else if (seg.kind === 'loop') {
       estLength += Math.PI * 2 * seg.radius;
+    } else if (seg.kind === 'kicker') {
+      estLength += Math.hypot(seg.length, seg.rise);
     } else if (seg.kind === 'jump') {
       estLength += seg.rampLength + seg.gapLength + seg.landingLength;
     }
@@ -754,29 +987,63 @@ export function generateProceduralCourse(options: {
   const launchPadLength = lanes === 1 ? 22.0 : 13.0;
   const startGateS = lanes === 1 ? 21.2 : 12.6;
   pushSeg({ kind: 'straight', length: launchPadLength, deltaY: lanes === 1 ? -1.8 : -1.1 });
-  const openStyle = rng();
-  if (openStyle < 0.38) {
-    pushSeg({ kind: 'straight', length: 18 + rng() * 14, deltaY: -(7.5 + rng() * 5.0) });
-  } else if (openStyle < 0.72) {
-    const dir = rng() < 0.5 ? 1 : -1;
-    pushSeg({ kind: 'straight', length: 10 + rng() * 6, deltaY: -3.5 });
-    pushSeg({
-      kind: 'turn',
-      radius: 20 + rng() * 10,
-      angleDeg: dir * (40 + Math.round(rng() * 40)),
-      deltaY: -(5.5 + rng() * 3.5),
-      bankDeg: 26 + Math.round(rng() * 10),
-    });
+
+  if (style === 'custom') {
+    // Honor Custom sliders right from the opening drop (never inject turns/hills if user set them to 0!)
+    const canOpenTurn = customCfg.turns > 0 || customCfg.helixes > 0;
+    const canOpenHill = customCfg.hills > 0;
+    const openRoll = rng();
+    if (canOpenTurn && openRoll < 0.34) {
+      const dir = rng() < 0.5 ? 1 : -1;
+      pushSeg({ kind: 'straight', length: 9 + rng() * 5, deltaY: -3.4 });
+      pushSeg({
+        kind: 'turn',
+        radius: 20 + rng() * 10,
+        angleDeg: dir * (38 + Math.round(rng() * 38)),
+        deltaY: -(5.2 + rng() * 3.2),
+        bankDeg: 25 + Math.round(rng() * 10),
+      });
+    } else if (canOpenHill && openRoll < 0.6) {
+      pushSeg({ kind: 'straight', length: 12, deltaY: -5.2 });
+      pushSeg({ kind: 'straight', length: 10, deltaY: 1.4 });
+      pushSeg({ kind: 'straight', length: 15, deltaY: -6.2 });
+    } else {
+      const steepBoost = customCfg.slopes >= 6 ? 1.25 : 0.9;
+      pushSeg({
+        kind: 'straight',
+        length: 16 + rng() * 10,
+        deltaY: -(6.5 + rng() * 4.5) * steepBoost,
+      });
+    }
   } else {
-    pushSeg({ kind: 'straight', length: 12, deltaY: -5.2 });
-    pushSeg({ kind: 'straight', length: 10, deltaY: 1.4 });
-    pushSeg({ kind: 'straight', length: 16, deltaY: -6.8 });
+    const openStyle = rng();
+    if (openStyle < 0.38) {
+      pushSeg({ kind: 'straight', length: 18 + rng() * 14, deltaY: -(7.5 + rng() * 5.0) });
+    } else if (openStyle < 0.72) {
+      const dir = rng() < 0.5 ? 1 : -1;
+      pushSeg({ kind: 'straight', length: 10 + rng() * 6, deltaY: -3.5 });
+      pushSeg({
+        kind: 'turn',
+        radius: 20 + rng() * 10,
+        angleDeg: dir * (40 + Math.round(rng() * 40)),
+        deltaY: -(5.5 + rng() * 3.5),
+        bankDeg: 26 + Math.round(rng() * 10),
+      });
+    } else {
+      pushSeg({ kind: 'straight', length: 12, deltaY: -5.2 });
+      pushSeg({ kind: 'straight', length: 10, deltaY: 1.4 });
+      pushSeg({ kind: 'straight', length: 16, deltaY: -6.8 });
+    }
   }
 
-  const targetLength = Math.max(330 + rng() * 190, targetLoopBudget * 75 + 240);
+  const targetLength =
+    style === 'custom'
+      ? Math.max(75, customCfg.lengthMeters - 30)
+      : Math.max(330 + rng() * 190, targetLoopBudget * 75 + 240);
 
   let guardSteps = 0;
-  while (estLength < targetLength && guardSteps < 28) {
+  const maxSteps = style === 'custom' ? 36 : 28;
+  while (estLength < targetLength && guardSteps < maxSteps) {
     guardSteps++;
 
     const remainingLength = Math.max(1, targetLength - estLength);
@@ -793,7 +1060,25 @@ export function generateProceduralCourse(options: {
     let wBooster = 0.85;
     let wLoop = loopsRemaining > 0 ? 1.15 : 0;
 
-    if (style === 'show-jumping') {
+    if (style === 'custom') {
+      wPlunge = customCfg.slopes;
+      wStraight = customCfg.straights;
+      wHills = customCfg.hills;
+      wJump = customCfg.jumps * 0.65;
+      wShowJump = customCfg.jumps * 0.35;
+      wTurn = customCfg.turns * 0.72;
+      wChicane = customCfg.turns * 0.48;
+      wHelix = customCfg.helixes * 0.75;
+      wBooster = customCfg.boosters * 0.85;
+      wLoop = loopsRemaining > 0 && customCfg.loops > 0 ? customCfg.loops * 0.95 : 0;
+
+      // Graceful fallback when every element slider is 0 -> smooth straight slope
+      const totalCustomWeight =
+        wPlunge + wStraight + wHills + wJump + wShowJump + wTurn + wChicane + wHelix + wBooster + wLoop;
+      if (totalCustomWeight <= 0) {
+        wStraight = 1.0;
+      }
+    } else if (style === 'show-jumping') {
       wShowJump = 4.6;
       wHills = 1.8;
       wPlunge = 1.2;
@@ -822,8 +1107,12 @@ export function generateProceduralCourse(options: {
       wLoop = loopsRemaining > 0 ? 2.1 : 0;
     }
 
-    if (exactLoopTarget !== null && loopsRemaining > 0 && remainingLength < loopsRemaining * 70 + 60) {
-      wLoop = 8.0;
+    if (
+      (exactLoopTarget !== null || (style === 'custom' && customCfg.loops >= 4)) &&
+      loopsRemaining > 0 &&
+      remainingLength < loopsRemaining * 70 + 60
+    ) {
+      wLoop = Math.max(wLoop, 8.0);
     }
 
     if (lastFeature === 'descending-helix') wHelix *= 0.15;
@@ -1035,21 +1324,46 @@ export function generateProceduralCourse(options: {
     pushSeg({ kind: 'straight', length: 11.0, deltaY: -3.0 });
   }
 
-  // === 3. FINAL DOWNHILL APPROACH & OPEN-OCEAN DIVING CHUTE ===
-  pushSeg({
-    kind: 'straight',
-    length: 12.0,
-    deltaY: -3.2,
-    booster: { targetSpeed: 18.5, power: 72 },
-  });
-  pushSeg({ kind: 'straight', length: 10.0, deltaY: -2.4 });
+  // === 3. FINAL DOWNHILL APPROACH & OPEN-OCEAN CHUTE OR SKY KICKER ===
+  let finishLipY = OCEAN_CHUTE_LIP_Y;
+  if (style === 'custom' && customCfg.oceanJump > 0) {
+    const t = customCfg.oceanJump / 10;
+    pushSeg({
+      kind: 'straight',
+      length: 11.0,
+      deltaY: -2.4,
+      booster:
+        customCfg.boosters > 0 || customCfg.oceanJump >= 3
+          ? { targetSpeed: 20.5 + t * 5.0, power: 86 }
+          : undefined,
+    });
+    pushSeg({
+      kind: 'kicker',
+      length: 6.2 + t * 2.8,
+      rise: 0.75 + t * 2.1,
+    });
+    finishLipY = OCEAN_CHUTE_LIP_Y + 0.8 + t * 5.8;
+  } else {
+    pushSeg({
+      kind: 'straight',
+      length: 12.0,
+      deltaY: -3.2,
+      booster:
+        style === 'custom' && customCfg.boosters === 0
+          ? undefined
+          : { targetSpeed: 18.5, power: 72 },
+    });
+    pushSeg({ kind: 'straight', length: 10.0, deltaY: -2.4 });
+  }
 
-  // Place mid-straight & mid-hill speed burst gates so cars keep brisk flow through long runs and climbs!
-  injectMidSegmentBoosters(segments, 1);
+  // Place mid-straight & mid-hill speed burst gates (skip in Custom mode when user explicitly set Boosters to 0)
+  if (!(style === 'custom' && customCfg.boosters === 0)) {
+    injectMidSegmentBoosters(segments, 1);
+  }
 
   const adj = NAME_ADJECTIVES[Math.abs(options.seed) % NAME_ADJECTIVES.length];
   const noun = NAME_NOUNS[Math.abs(Math.floor(options.seed / 7)) % NAME_NOUNS.length];
-  const baseName = options.name ?? `${adj} ${noun}`;
+  const baseName = options.name ?? (style === 'custom' ? `Custom ${adj} ${noun}` : `${adj} ${noun}`);
   const estPar = Number((estLength / 15.5).toFixed(1));
 
   return buildCourseFromSegments({
@@ -1066,6 +1380,7 @@ export function generateProceduralCourse(options: {
     segments,
     trackLanes: lanes,
     startGateS,
+    finishLipY,
     seed: options.seed,
     isProcedural: true,
   });
@@ -1080,6 +1395,7 @@ export function createEndlessDemoCourse(
   seed: number,
   style: TrackStyle = 'anything',
   trackLanes = 2,
+  customTrack?: CustomTrackConfig,
 ): TrackCourse {
   const lanes = clampTrackLanes(trackLanes);
   const halfWidth = trackHalfWidthForLanes(lanes);
@@ -1146,6 +1462,7 @@ export function createEndlessDemoCourse(
       chunkId: 1,
       style: effectiveStyle,
       lastFeature: null,
+      customTrack: customTrack ? { ...customTrack } : undefined,
     },
     chunks: [initialChunk],
     seed,
@@ -1236,7 +1553,31 @@ export function appendEndlessDemoChunk(course: TrackCourse): TrackChunkSlice | n
     let wBooster = 0.95;
     let wLoop = 0.85;
 
-    if (style === 'show-jumping') {
+    if (style === 'custom') {
+      const cfg = sc.customTrack ?? FALLBACK_CUSTOM_TRACK;
+      wPlunge = simY > 22 ? cfg.slopes : cfg.slopes * 0.45;
+      wStraight = cfg.straights;
+      wHills = cfg.hills;
+      wJump = cfg.jumps * 0.65;
+      wShowJump = cfg.jumps * 0.35;
+      wTurn = cfg.turns * 0.72 + cfg.helixes * 0.4;
+      wChicane = cfg.turns * 0.48;
+      wBooster = cfg.boosters * 0.85;
+      wLoop = cfg.loops * 0.85;
+      if (wPlunge + wStraight + wHills + wJump + wShowJump + wTurn + wChicane + wBooster + wLoop <= 0) {
+        wStraight = 1.0;
+      }
+    } else if (style === 'base-jump') {
+      wPlunge = simY > 22 ? 3.2 : 1.0;
+      wStraight = 2.0;
+      wHills = 0.8;
+      wJump = 2.2;
+      wShowJump = 1.4;
+      wTurn = 0.0;
+      wChicane = 0.0;
+      wBooster = 1.6;
+      wLoop = 0.9;
+    } else if (style === 'show-jumping') {
       wShowJump = 4.8;
       wHills = 2.0;
       wJump = 0.0;
@@ -1482,6 +1823,18 @@ export const COURSE_PRESETS: CoursePresetMeta[] = [
     badge: 'Stunts',
   },
   {
+    id: 'base-jump',
+    name: 'Base Jump',
+    subtitle: 'Fast straight downhill plunge with occasional loop & soaring ocean splash',
+    badge: 'Ocean Plunge',
+  },
+  {
+    id: 'custom',
+    name: 'Custom Mix',
+    subtitle: 'Dial sliders for slopes, straights, hills, jumps, loops, curves & launch ramp',
+    badge: 'Sliders',
+  },
+  {
     id: 'endless-no-finish',
     name: 'Endless Track',
     subtitle: 'Infinite sky coaster generated on the fly with no water and no finish line',
@@ -1502,12 +1855,13 @@ export function resolveCourse(
   proceduralSeed: number,
   endlessStage = 1,
   trackLanes = 2,
+  customTrack?: CustomTrackConfig,
 ): TrackCourse {
   const preset = COURSE_PRESETS.find((p) => p.id === styleId) ?? COURSE_PRESETS[0];
   const lanes = clampTrackLanes(trackLanes);
 
   if (preset.id === 'endless-no-finish') {
-    return createEndlessDemoCourse(proceduralSeed, 'anything', lanes);
+    return createEndlessDemoCourse(proceduralSeed, 'anything', lanes, customTrack);
   }
 
   if (loopSetting === 'endless') {
@@ -1519,6 +1873,7 @@ export function resolveCourse(
       loopCount: 'random',
       style: stageStyle,
       trackLanes: lanes,
+      customTrack,
       id: `endless-${endlessStage}-${stageSeed}-${lanes}L`,
     });
   }
@@ -1528,6 +1883,7 @@ export function resolveCourse(
     loopCount: loopSetting,
     style: preset.id,
     trackLanes: lanes,
+    customTrack,
     id: `seed-${proceduralSeed}-${preset.id}-${loopSetting}-${lanes}L`,
   });
 }

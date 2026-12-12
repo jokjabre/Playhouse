@@ -44,6 +44,7 @@ import {
   PHYSICS_SECTION_IDS,
   physicsConfigsEqual,
   physicsSectionEquals,
+  sanitizeCustomTrackConfig,
   sanitizePhysicsConfig,
   saveDefaultRacePhysics,
   saveFactoryPhysics,
@@ -1383,4 +1384,150 @@ test('sectioned JSON save files export cleanly by section and allow selectively 
   assert.equal(legacyParsed.availableSections.length, 5);
   assert.equal(legacyParsed.sections.camera?.cameraBack, -7.5);
 });
+
+test('Base Jump style generates fast straight varied ocean plunges (with occasional loop) that launch cars into the water', () => {
+  const preset = COURSE_PRESETS.find((p) => p.id === 'base-jump');
+  assert.ok(preset, 'COURSE_PRESETS should include base-jump style');
+
+  const runs = Array.from({ length: 24 }, (_, i) =>
+    resolveCourse('base-jump', 'random', 41000 + i * 3571, 1, 6),
+  );
+
+  let zeroLoopCount = 0;
+  let withLoopCount = 0;
+  const distinctLengths = new Set<number>();
+
+  for (const c of runs) {
+    assert.ok(c.totalLength >= 65 && c.totalLength <= 230, `Base Jump should be fast & punchy, got ${c.totalLength}`);
+    const lip = c.samples[c.samples.length - 1];
+    assert.ok(lip.tangent.y > 0.12, `Base Jump should end with upward launch kicker, got tangent.y=${lip.tangent.y}`);
+    assert.ok(lip.pos.y >= 4.2, `Base Jump launch lip should sit high above ocean, got y=${lip.pos.y}`);
+    assert.ok(c.splashZone.center.x > lip.pos.x + 7.5, 'Ocean splash zone should sit ahead of kicker lip');
+
+    // Strictly straight heading (only optional loop lateral shifts along Z, never curved turns!)
+    assert.ok(lip.tangent.x > 0.75, `Base Jump should point straight ahead (+X), got tangent.x=${lip.tangent.x}`);
+
+    if (c.loopCount === 0) zeroLoopCount++;
+    else withLoopCount++;
+    distinctLengths.add(Math.round(c.totalLength / 5));
+  }
+
+  assert.ok(zeroLoopCount >= 4, `Base Jump should frequently have 0 loops, got ${zeroLoopCount}/24`);
+  assert.ok(withLoopCount >= 4, `Base Jump should occasionally include a loop, got ${withLoopCount}/24`);
+  assert.ok(distinctLengths.size >= 4, `Base Jump should vary across seeds, got ${distinctLengths.size} length buckets`);
+
+  // Simulate cars running a Base Jump course end-to-end and splashing into the ocean!
+  const simCourse = runs[0];
+  const racers = createStartingGrid(simCourse, DEFAULT_PLAYER_CAR, 3);
+  const dt = 1 / 60;
+  let maxAirHeight = 0;
+  for (let step = 0; step < 900; step++) {
+    const t = step * dt;
+    for (const r of racers) {
+      const inp = computeAutoPilotInput(r, simCourse, racers, dt);
+      stepRacerPhysics(r, simCourse, inp, racers, dt, t, true, DEFAULT_PHYSICS_CONFIG);
+      if (r.divingToCanister && r.pos.y > maxAirHeight) {
+        maxAirHeight = r.pos.y;
+      }
+    }
+    resolvePackCollisions(racers, DEFAULT_PHYSICS_CONFIG);
+    if (racers.every((r) => r.inWater)) break;
+  }
+
+  assert.ok(
+    racers.some((r) => r.inWater && r.finished),
+    'Cars on Base Jump should launch off the ramp and splash down into the ocean',
+  );
+  assert.ok(maxAirHeight >= 4.5, `Cars should soar high over the ocean off the Base Jump ramp, got peak y=${maxAirHeight}`);
+});
+
+test('Custom Mix style honors element sliders, length, ocean jump ramp, and all-zero fallback cleanly', () => {
+  const preset = COURSE_PRESETS.find((p) => p.id === 'custom');
+  assert.ok(preset, 'COURSE_PRESETS should include custom style');
+
+  const sanitized = sanitizeCustomTrackConfig({
+    slopes: 99,
+    loops: -5,
+    lengthMeters: 50,
+    oceanJump: 42,
+  });
+  assert.equal(sanitized.slopes, 10);
+  assert.equal(sanitized.loops, 0);
+  assert.equal(sanitized.lengthMeters, 100);
+  assert.equal(sanitized.oceanJump, 10);
+
+  // 1. Straight-only, zero-loop, zero-jump track with high ocean ramp
+  const straightRampCfg = sanitizeCustomTrackConfig({
+    slopes: 10,
+    straights: 5,
+    hills: 0,
+    jumps: 0,
+    loops: 0,
+    turns: 0,
+    helixes: 0,
+    boosters: 2,
+    lengthMeters: 175,
+    oceanJump: 9,
+  });
+  const straightCourse = resolveCourse('custom', 'random', 55101, 1, 6, straightRampCfg);
+  assert.equal(straightCourse.loopCount, 0, 'loops: 0 must produce zero loops');
+  const straightLip = straightCourse.samples[straightCourse.samples.length - 1];
+  assert.ok(Math.abs(straightLip.pos.z) < 0.5, `turns: 0 & helixes: 0 should stay straight, got z=${straightLip.pos.z}`);
+  assert.ok(straightLip.tangent.y > 0.15 && straightLip.pos.y > 6.0, 'oceanJump: 9 should end with high upward launch ramp');
+
+  // 2. High-loop, long, zero-oceanJump chute track
+  const loopyCfg = sanitizeCustomTrackConfig({
+    slopes: 2,
+    straights: 2,
+    hills: 0,
+    jumps: 0,
+    loops: 10,
+    turns: 0,
+    helixes: 0,
+    boosters: 5,
+    lengthMeters: 550,
+    oceanJump: 0,
+  });
+  const loopyCourse = resolveCourse('custom', 'random', 55102, 1, 6, loopyCfg);
+  assert.ok(loopyCourse.loopCount >= 3, `loops: 10 on long track should place multiple loops, got ${loopyCourse.loopCount}`);
+  assert.ok(loopyCourse.totalLength > straightCourse.totalLength + 180, 'lengthMeters slider should scale track length');
+  const chuteLip = loopyCourse.samples[loopyCourse.samples.length - 1];
+  assert.ok(chuteLip.tangent.y <= 0.02, `oceanJump: 0 should use flat/downhill chute, got tangent.y=${chuteLip.tangent.y}`);
+
+  // 3. Jumps-heavy custom track vs zero-jumps track
+  const jumpyCfg = sanitizeCustomTrackConfig({
+    slopes: 0,
+    straights: 0,
+    hills: 0,
+    jumps: 10,
+    loops: 0,
+    turns: 0,
+    helixes: 0,
+    boosters: 2,
+    lengthMeters: 300,
+    oceanJump: 0,
+  });
+  const jumpyCourse = resolveCourse('custom', 'random', 55103, 1, 6, jumpyCfg);
+  assert.ok(jumpyCourse.jumpCount >= 2, `jumps: 10 should generate multiple jumps, got ${jumpyCourse.jumpCount}`);
+  assert.equal(jumpyCourse.loopCount, 0);
+
+  // 4. All-zero elements fallback still builds a valid playable track without crashing
+  const allZeroCfg = sanitizeCustomTrackConfig({
+    slopes: 0,
+    straights: 0,
+    hills: 0,
+    jumps: 0,
+    loops: 0,
+    turns: 0,
+    helixes: 0,
+    boosters: 0,
+    lengthMeters: 150,
+    oceanJump: 0,
+  });
+  const zeroCourse = resolveCourse('custom', 'random', 55104, 1, 4, allZeroCfg);
+  assert.ok(zeroCourse.totalLength >= 100, 'All-zero fallback should still generate a valid downhill track');
+  assert.equal(zeroCourse.loopCount, 0);
+  assert.equal(zeroCourse.jumpCount, 0);
+});
+
 

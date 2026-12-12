@@ -17,6 +17,7 @@ import { speedToScaleKmh } from '../sim/carPhysics';
 import { COURSE_PRESETS } from '../sim/tracks';
 import type {
   CarCountSetting,
+  CustomTrackConfig,
   PhysicsConfig,
   PhysicsPreset,
   PhysicsSectionId,
@@ -35,6 +36,7 @@ import {
   pickPhysicsSection,
 } from '../utils/storage';
 import { CameraAxesControl } from './CameraAxesControl';
+import { CustomTrackSliders } from './CustomTrackSliders';
 
 interface PhysicsLabPanelProps {
   config: PhysicsConfig;
@@ -46,6 +48,7 @@ interface PhysicsLabPanelProps {
   savedSectionPresets: Record<PhysicsSectionId, SectionPreset[]>;
   carCount: CarCountSetting;
   courseStyleId: string;
+  customTrack: CustomTrackConfig;
   distanceMeters: number;
   speedKmh: number;
   onChangeConfig: (next: PhysicsConfig) => void;
@@ -64,6 +67,7 @@ interface PhysicsLabPanelProps {
   ) => void;
   onSelectCarCount: (count: CarCountSetting) => void;
   onSelectStyle: (styleId: string) => void;
+  onChangeCustomTrack: (next: CustomTrackConfig) => void;
   onNudgePack: (kind: 'drop' | 'rail-kick' | 'speed-pulse') => void;
   onRestartDemo: () => void;
   onExitDemo: () => void;
@@ -335,6 +339,7 @@ export function PhysicsLabPanel({
   savedSectionPresets,
   carCount,
   courseStyleId,
+  customTrack,
   distanceMeters,
   speedKmh,
   onChangeConfig,
@@ -349,6 +354,7 @@ export function PhysicsLabPanel({
   onApplyImportedSections,
   onSelectCarCount,
   onSelectStyle,
+  onChangeCustomTrack,
   onNudgePack,
   onRestartDemo,
   onExitDemo,
@@ -840,6 +846,14 @@ export function PhysicsLabPanel({
                   ))}
                 </select>
               </div>
+              {courseStyleId === 'custom' && (
+                <CustomTrackSliders
+                  config={customTrack}
+                  onChange={onChangeCustomTrack}
+                  hideFinishControls
+                  compact
+                />
+              )}
             </div>
 
             {/* Category Tabs (6 clean focused groups with unsaved dot indicators) */}

@@ -1,6 +1,7 @@
 import { DEFAULT_PHYSICS_CONFIG, DEFAULT_PLAYER_CAR } from '../sim/carPhysics';
 import type {
   CarCustomization,
+  CustomTrackConfig,
   PhysicsConfig,
   PhysicsPreset,
   PhysicsSectionId,
@@ -15,6 +16,67 @@ const PHYSICS_FACTORY_KEY = 'apex-diecast-physics-factory-v1';
 const PHYSICS_FACTORY_MIGRATED_KEY = 'apex-diecast-factory-migrated-v1';
 const PHYSICS_PRESETS_KEY = 'apex-diecast-physics-presets-v1';
 const SECTION_PRESETS_KEY = 'apex-diecast-section-presets-v1';
+const CUSTOM_TRACK_KEY = 'apex-diecast-custom-track-v1';
+
+export const DEFAULT_CUSTOM_TRACK_CONFIG: CustomTrackConfig = {
+  slopes: 6,
+  straights: 5,
+  hills: 4,
+  jumps: 6,
+  loops: 3,
+  turns: 5,
+  helixes: 2,
+  boosters: 4,
+  lengthMeters: 340,
+  oceanJump: 4,
+};
+
+export function sanitizeCustomTrackConfig(
+  partial?: Partial<CustomTrackConfig> | null,
+): CustomTrackConfig {
+  const clampInt = (v: unknown, fallback: number, lo: number, hi: number): number => {
+    const n = typeof v === 'number' ? v : Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.round(Math.max(lo, Math.min(hi, n)));
+  };
+  const d = DEFAULT_CUSTOM_TRACK_CONFIG;
+  const p = partial ?? {};
+  return {
+    slopes: clampInt(p.slopes, d.slopes, 0, 10),
+    straights: clampInt(p.straights, d.straights, 0, 10),
+    hills: clampInt(p.hills, d.hills, 0, 10),
+    jumps: clampInt(p.jumps, d.jumps, 0, 10),
+    loops: clampInt(p.loops, d.loops, 0, 10),
+    turns: clampInt(p.turns, d.turns, 0, 10),
+    helixes: clampInt(p.helixes, d.helixes, 0, 10),
+    boosters: clampInt(p.boosters, d.boosters, 0, 10),
+    lengthMeters: clampInt(p.lengthMeters, d.lengthMeters, 100, 650),
+    oceanJump: clampInt(p.oceanJump, d.oceanJump, 0, 10),
+  };
+}
+
+export function loadCustomTrackConfig(): CustomTrackConfig {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { ...DEFAULT_CUSTOM_TRACK_CONFIG };
+    }
+    const raw = window.localStorage.getItem(CUSTOM_TRACK_KEY);
+    if (!raw) return { ...DEFAULT_CUSTOM_TRACK_CONFIG };
+    return sanitizeCustomTrackConfig(JSON.parse(raw) as Partial<CustomTrackConfig>);
+  } catch {
+    return { ...DEFAULT_CUSTOM_TRACK_CONFIG };
+  }
+}
+
+export function saveCustomTrackConfig(config: CustomTrackConfig): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(CUSTOM_TRACK_KEY, JSON.stringify(sanitizeCustomTrackConfig(config)));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export const PHYSICS_SECTION_IDS: PhysicsSectionId[] = [
   'speed',

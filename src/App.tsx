@@ -15,6 +15,7 @@ import type {
   CameraMode,
   CarCountSetting,
   CarCustomization,
+  CustomTrackConfig,
   GamePhase,
   HudTelemetry,
   LoopCountSetting,
@@ -29,6 +30,7 @@ import type {
 import {
   deleteCustomPhysicsPreset,
   deleteCustomSectionPreset,
+  loadCustomTrackConfig,
   loadDefaultRacePhysics,
   loadFactoryPhysics,
   loadPersonalBests,
@@ -41,6 +43,7 @@ import {
   saveCarCustomization,
   saveCustomPhysicsPreset,
   saveCustomSectionPreset,
+  saveCustomTrackConfig,
   saveDefaultRacePhysics,
   saveFactoryPhysics,
 } from './utils/storage';
@@ -103,6 +106,7 @@ export default function App() {
   );
   const [simMode, setSimMode] = useState<SimMode>(startDemo ? 'demo' : 'race');
   const [courseId, setCourseId] = useState<string>(initialStyleId);
+  const [customTrack, setCustomTrack] = useState<CustomTrackConfig>(() => loadCustomTrackConfig());
   const [loopCount, setLoopCount] = useState<LoopCountSetting>(initialLoops);
   const [carCount, setCarCount] = useState<CarCountSetting>(initialCarCount);
   const [simPace, setSimPace] = useState<SimPace>(startInTv ? 'chill' : 'gentle');
@@ -145,8 +149,8 @@ export default function App() {
   const activePhysics = simMode === 'demo' ? demoPhysics : defaultRacePhysics;
 
   const activeCourse = useMemo(
-    () => resolveCourse(courseId, loopCount, proceduralSeed, endlessStage, activePhysics.trackLanes),
-    [courseId, loopCount, proceduralSeed, endlessStage, activePhysics.trackLanes],
+    () => resolveCourse(courseId, loopCount, proceduralSeed, endlessStage, activePhysics.trackLanes, customTrack),
+    [courseId, loopCount, proceduralSeed, endlessStage, activePhysics.trackLanes, customTrack],
   );
 
   const hasCustomRacePhysics = useMemo(
@@ -165,6 +169,11 @@ export default function App() {
   const handleCarChange = useCallback((next: CarCustomization) => {
     setPlayerCar(next);
     saveCarCustomization(next);
+  }, []);
+
+  const handleCustomTrackChange = useCallback((next: CustomTrackConfig) => {
+    setCustomTrack(next);
+    saveCustomTrackConfig(next);
   }, []);
 
   const handleSelectCourse = useCallback((nextId: string) => {
@@ -400,6 +409,7 @@ export default function App() {
         phase={phase}
         simMode={simMode}
         courseId={courseId}
+        customTrack={customTrack}
         loopCount={loopCount}
         carCount={carCount}
         simPace={simPace}
@@ -426,6 +436,7 @@ export default function App() {
       {phase === 'title' && (
         <TitleOverlay
           selectedCourseId={courseId}
+          customTrack={customTrack}
           carCount={carCount}
           trackLanes={defaultRacePhysics.trackLanes}
           simPace={simPace}
@@ -437,6 +448,7 @@ export default function App() {
           playerCar={playerCar}
           hasCustomRacePhysics={hasCustomRacePhysics}
           onSelectCourse={handleSelectCourse}
+          onChangeCustomTrack={handleCustomTrackChange}
           onSelectCarCount={setCarCount}
           onSelectTrackLanes={handleSelectTrackLanes}
           onSelectPace={setSimPace}
@@ -493,6 +505,7 @@ export default function App() {
           savedSectionPresets={savedSectionPresets}
           carCount={carCount}
           courseStyleId={courseId}
+          customTrack={customTrack}
           distanceMeters={telemetry.distanceMeters}
           speedKmh={telemetry.speedKmh}
           onChangeConfig={setDemoPhysics}
@@ -507,6 +520,7 @@ export default function App() {
           onApplyImportedSections={handleApplyImportedSections}
           onSelectCarCount={setCarCount}
           onSelectStyle={setCourseId}
+          onChangeCustomTrack={handleCustomTrackChange}
           onNudgePack={handleDemoNudge}
           onRestartDemo={handleRestartCurrent}
           onExitDemo={handleReturnToTitle}
@@ -517,9 +531,11 @@ export default function App() {
         <PauseModal
           courseId={courseId}
           courseName={simMode === 'demo' ? 'Endless Physics Lab' : activeCourse.name}
+          customTrack={customTrack}
           carCount={carCount}
           simPace={simPace}
           onSelectCourse={handleSelectCourse}
+          onChangeCustomTrack={handleCustomTrackChange}
           onSelectCarCount={setCarCount}
           onSelectPace={setSimPace}
           onShuffleTrack={() => {

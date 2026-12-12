@@ -8,14 +8,17 @@ import {
   Wrench,
 } from 'lucide-react';
 import { COURSE_PRESETS } from '../sim/tracks';
-import type { CarCountSetting, RaceSnapshot, SimPace } from '../sim/types';
+import type { CarCountSetting, CustomTrackConfig, RaceSnapshot, SimPace } from '../sim/types';
+import { CustomTrackSliders } from './CustomTrackSliders';
 
 interface PauseModalProps {
   courseId: string;
   courseName: string;
+  customTrack: CustomTrackConfig;
   carCount: CarCountSetting;
   simPace: SimPace;
   onSelectCourse: (id: string) => void;
+  onChangeCustomTrack: (next: CustomTrackConfig) => void;
   onSelectCarCount: (count: CarCountSetting) => void;
   onSelectPace: (pace: SimPace) => void;
   onShuffleTrack: () => void;
@@ -31,9 +34,11 @@ const PACE_CHOICES: SimPace[] = ['chill', 'gentle', 'smooth'];
 export function PauseModal({
   courseId,
   courseName,
+  customTrack,
   carCount,
   simPace,
   onSelectCourse,
+  onChangeCustomTrack,
   onSelectCarCount,
   onSelectPace,
   onShuffleTrack,
@@ -85,6 +90,9 @@ export function PauseModal({
               );
             })}
           </div>
+          {courseId === 'custom' && (
+            <CustomTrackSliders config={customTrack} onChange={onChangeCustomTrack} compact />
+          )}
         </div>
 
         {/* Quick Car Count adjustment */}

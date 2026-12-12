@@ -32,6 +32,7 @@ import type {
   CameraMode,
   CarCountSetting,
   CarCustomization,
+  CustomTrackConfig,
   GamePhase,
   HudTelemetry,
   LoopCountSetting,
@@ -51,6 +52,7 @@ interface RaceViewportProps {
   phase: GamePhase;
   simMode: SimMode;
   courseId: string;
+  customTrack: CustomTrackConfig;
   loopCount: LoopCountSetting;
   carCount: CarCountSetting;
   simPace: SimPace;
@@ -120,7 +122,7 @@ export function RaceViewport(props: RaceViewportProps) {
   propsRef.current = props;
 
   const activeCourseKeyRef = useRef(
-    `${props.simMode}|${props.simMode === 'demo' ? 'demo' : props.courseId}|${props.loopCount}|${props.carCount}|${props.proceduralSeed}|${props.endlessStage}`,
+    `${props.simMode}|${props.simMode === 'demo' ? 'demo' : props.courseId}|${props.courseId === 'custom' && props.simMode !== 'demo' ? JSON.stringify(props.customTrack) : ''}|${props.loopCount}|${props.carCount}|${props.proceduralSeed}|${props.endlessStage}|${props.physicsConfig.trackLanes}`,
   );
   const activeRunIdRef = useRef(props.raceRunId);
   const activeCarSigRef = useRef(JSON.stringify(props.playerCar));
@@ -319,6 +321,7 @@ export function RaceViewport(props: RaceViewportProps) {
             propsRef.current.proceduralSeed,
             propsRef.current.courseId as TrackStyle,
             propsRef.current.physicsConfig.trackLanes,
+            propsRef.current.customTrack,
           )
         : resolveCourse(
             propsRef.current.courseId,
@@ -326,6 +329,7 @@ export function RaceViewport(props: RaceViewportProps) {
             propsRef.current.proceduralSeed,
             propsRef.current.endlessStage,
             propsRef.current.physicsConfig.trackLanes,
+            propsRef.current.customTrack,
           );
     let trackHandle: TrackMeshHandle | null = null;
     let builtRailHeight = propsRef.current.physicsConfig.railHeight;
@@ -417,11 +421,12 @@ export function RaceViewport(props: RaceViewportProps) {
       custom: CarCustomization,
       railHeight: number,
       trackLanes: number,
+      customTrack: CustomTrackConfig,
     ) => {
       course =
         simMode === 'demo'
-          ? createEndlessDemoCourse(seed, courseId as TrackStyle, trackLanes)
-          : resolveCourse(courseId, loopCount, seed, stage, trackLanes);
+          ? createEndlessDemoCourse(seed, courseId as TrackStyle, trackLanes, customTrack)
+          : resolveCourse(courseId, loopCount, seed, stage, trackLanes, customTrack);
       skyStudio.setOceanVisible(!course.isEndlessDemo);
       builtRailHeight = railHeight;
 
@@ -486,6 +491,7 @@ export function RaceViewport(props: RaceViewportProps) {
       propsRef.current.playerCar,
       propsRef.current.physicsConfig.railHeight,
       propsRef.current.physicsConfig.trackLanes,
+      propsRef.current.customTrack,
     );
     rebuildGarageHero(propsRef.current.playerCar);
 
@@ -673,7 +679,8 @@ export function RaceViewport(props: RaceViewportProps) {
 
       const carSig = JSON.stringify(p.playerCar);
       const isDemo = p.simMode === 'demo';
-      const courseKey = `${p.simMode}|${isDemo ? 'demo' : p.courseId}|${p.loopCount}|${p.carCount}|${p.proceduralSeed}|${p.endlessStage}|${p.physicsConfig.trackLanes}`;
+      const customSig = p.courseId === 'custom' && !isDemo ? JSON.stringify(p.customTrack) : '';
+      const courseKey = `${p.simMode}|${isDemo ? 'demo' : p.courseId}|${customSig}|${p.loopCount}|${p.carCount}|${p.proceduralSeed}|${p.endlessStage}|${p.physicsConfig.trackLanes}`;
       const courseChanged = courseKey !== activeCourseKeyRef.current;
       const runChanged = p.raceRunId !== activeRunIdRef.current;
       const carChanged = carSig !== activeCarSigRef.current;
@@ -683,9 +690,10 @@ export function RaceViewport(props: RaceViewportProps) {
         rebuildGarageHero(p.playerCar);
       }
 
-      // Live update upcoming demo stream style without resetting the cars!
+      // Live update upcoming demo stream style & custom mix without resetting the cars!
       if (isDemo && course.streamCursor) {
         course.streamCursor.style = p.courseId;
+        course.streamCursor.customTrack = p.customTrack;
       }
 
       if (courseChanged || runChanged || (carChanged && p.phase !== 'playing')) {
@@ -703,6 +711,7 @@ export function RaceViewport(props: RaceViewportProps) {
           p.playerCar,
           p.physicsConfig.railHeight,
           p.physicsConfig.trackLanes,
+          p.customTrack,
         );
         resetRaceCounters(wasEndlessAdvance || isDemo);
       }
@@ -719,6 +728,7 @@ export function RaceViewport(props: RaceViewportProps) {
             p.playerCar,
             p.physicsConfig.railHeight,
             p.physicsConfig.trackLanes,
+            p.customTrack,
           );
           resetRaceCounters(isDemo);
         }
@@ -1083,8 +1093,6 @@ export function RaceViewport(props: RaceViewportProps) {
         let useC1DirectorRig = false;
 
         const anyInWaterOrDiving = !course.isEndlessDemo && racers.some((r) => r.inWater || r.divingToCanister);
-        const nearFinishOcean =
-          !course.isEndlessDemo && (anyInWaterOrDiving || camDirector.smoothS >= course.totalLength - 22);
 
         // Keep wide tracks up close and punchy (prevent wide lane counts from pushing the camera into orbit!)
         const widthLift = Math.min(1.6, Math.max(0, course.trackHalfWidth - 1.4) * 0.34);
@@ -1105,170 +1113,135 @@ export function RaceViewport(props: RaceViewportProps) {
           const camAnchor = computeLeadCompensatedPoint(camDirector, posDamp, 1.45, 0.04);
           const lookAnchor = computeLeadCompensatedPoint(camDirector, lookDamp, 1.55, 0.08);
           const px = camAnchor.x;
-          const py = THREE.MathUtils.lerp(camAnchor.y, smoothTrackSmp.pos.y + 0.35, 0.28);
+          const py = anyInWaterOrDiving
+            ? camAnchor.y
+            : THREE.MathUtils.lerp(camAnchor.y, smoothTrackSmp.pos.y + 0.35, 0.28);
           const pz = camAnchor.z;
 
-          if (nearFinishOcean) {
-            // CLOSE-UP HERO OPEN-OCEAN SPLASHDOWN SHOWCASE (honors user side/height preference!)
-            const sz = course.splashZone;
-            const cFwdX = sz.entryForward.x;
-            const cFwdZ = sz.entryForward.z;
-            const cSideX = -cFwdZ;
-            const cSideZ = cFwdX;
-            const orbitDrift = Math.sin(elapsedVisual * 0.28) * 1.8;
-            const oceanSideSign = camCfg.cameraSide < -0.25 ? -1 : 1;
-            const oceanSide =
-              (9.4 + widthLift * 0.75) *
-              oceanSideSign *
-              THREE.MathUtils.lerp(1.0, 0.72, mobilePortrait);
-            const oceanBack = 5.4 + widthLift * 0.55 - orbitDrift + dCamBack * 0.35;
-            const oceanY = Math.max(
-              2.6,
-              (anyInWaterOrDiving ? 5.6 : 7.0) + widthLift * 0.45 + dCamHeight * 0.55,
-            );
-            posDamp = 3.2;
-            lookDamp = 4.5;
-            targetFov = 42 + mobilePortrait * 6;
-            _vCamTarget.set(
-              sz.center.x + cSideX * oceanSide - cFwdX * oceanBack,
-              oceanY,
-              sz.center.z + cSideZ * oceanSide - cFwdZ * oceanBack,
-            );
-            _vCamLook.set(
-              sz.center.x - cFwdX * 1.5,
-              anyInWaterOrDiving ? 0.5 : 1.5,
-              sz.center.z - cFwdZ * 1.5,
-            );
-          } else {
-            // User-configurable 3-axis framing (X = Side Left/Right, Y = Height Up/Down, Z = Back/Front):
-            // Continuous gentle breathing drift around the user's chosen 3-axis coordinates — ZERO sudden snaps!
-            const breath = 0.5 + 0.5 * Math.sin(tvDirectorClock * 0.22);
-            const jb = camDirector.jumpBlend;
+          // User-configurable 3-axis framing (X = Side Left/Right, Y = Height Up/Down, Z = Back/Front):
+          // Continuous gentle breathing drift around the user's chosen 3-axis coordinates — ZERO sudden snaps!
+          const breath = 0.5 + 0.5 * Math.sin(tvDirectorClock * 0.22);
+          const jb = camDirector.jumpBlend;
 
-            const sideBreath =
-              Math.abs(camCfg.cameraSide) < 0.25
-                ? 0
-                : isBroadcast
-                  ? Math.sin(tvDirectorClock * 0.16) * 0.55
-                  : (breath - 0.5) * 0.85;
-            const backBreath =
-              Math.abs(camCfg.cameraBack) < 0.25
-                ? 0
-                : isBroadcast
-                  ? Math.cos(tvDirectorClock * 0.16) * 0.45
-                  : (breath - 0.5) * 0.7;
-            const heightBreath = isBroadcast
-              ? Math.sin(tvDirectorClock * 0.14) * 0.4
-              : (breath - 0.5) * 0.7;
+          const sideBreath =
+            Math.abs(camCfg.cameraSide) < 0.25
+              ? 0
+              : isBroadcast
+                ? Math.sin(tvDirectorClock * 0.16) * 0.55
+                : (breath - 0.5) * 0.85;
+          const backBreath =
+            Math.abs(camCfg.cameraBack) < 0.25
+              ? 0
+              : isBroadcast
+                ? Math.cos(tvDirectorClock * 0.16) * 0.45
+                : (breath - 0.5) * 0.7;
+          const heightBreath = isBroadcast
+            ? Math.sin(tvDirectorClock * 0.14) * 0.4
+            : (breath - 0.5) * 0.7;
 
-            // On portrait mobile, frame slightly tighter laterally so the pack stays dead-center!
-            const sideScale = THREE.MathUtils.lerp(1.0, isBroadcast ? 0.72 : 0.68, mobilePortrait);
-            const backScale = THREE.MathUtils.lerp(1.0, isBroadcast ? 1.24 : 1.16, mobilePortrait);
-            const heightScale = THREE.MathUtils.lerp(1.0, 1.06, mobilePortrait);
+          // On portrait mobile, frame slightly tighter laterally so the pack stays dead-center!
+          const sideScale = THREE.MathUtils.lerp(1.0, isBroadcast ? 0.72 : 0.68, mobilePortrait);
+          const backScale = THREE.MathUtils.lerp(1.0, isBroadcast ? 1.24 : 1.16, mobilePortrait);
+          const heightScale = THREE.MathUtils.lerp(1.0, 1.06, mobilePortrait);
 
-            const sideSign = camCfg.cameraSide < -0.05 ? -1 : camCfg.cameraSide > 0.05 ? 1 : 0;
-            const sideExtra = sideSign * (jb * 1.1 + widthLift * 0.48 + spreadPull * 0.28);
-            const sideDist = (camCfg.cameraSide + sideBreath + sideExtra) * sideScale;
+          const sideSign = camCfg.cameraSide < -0.05 ? -1 : camCfg.cameraSide > 0.05 ? 1 : 0;
+          const sideExtra = sideSign * (jb * 1.1 + widthLift * 0.48 + spreadPull * 0.28);
+          const sideDist = (camCfg.cameraSide + sideBreath + sideExtra) * sideScale;
 
-            const backSign = camCfg.cameraBack < -0.25 ? -1 : 1;
-            const backExtra =
-              Math.abs(camCfg.cameraBack) < 0.25
-                ? 0
-                : backSign * (-jb * 0.75 + widthLift * 0.44 + spreadPull * 0.36);
-            const backDist = (camCfg.cameraBack + backBreath + backExtra) * backScale;
+          const backSign = camCfg.cameraBack < -0.25 ? -1 : 1;
+          const backExtra =
+            Math.abs(camCfg.cameraBack) < 0.25
+              ? 0
+              : backSign * (-jb * 0.75 + widthLift * 0.44 + spreadPull * 0.36);
+          const backDist = (camCfg.cameraBack + backBreath + backExtra) * backScale;
 
-            const heightLift =
-              Math.max(
-                1.0,
-                camCfg.cameraHeight + heightBreath - jb * 0.25 + widthLift * 0.42 + spreadPull * 0.28,
-              ) * heightScale;
+          const heightLift =
+            Math.max(
+              1.0,
+              camCfg.cameraHeight + heightBreath - jb * 0.25 + widthLift * 0.42 + spreadPull * 0.28,
+            ) * heightScale;
 
-            // Scale minimum track-deck clearance with user cameraHeight so low-angle presets actually lower
-            // while still never letting the camera clip below the track deck!
-            const minDeckClearance = Math.max(0.85, Math.min(4.4, camCfg.cameraHeight * 0.62));
-            let txCam = px + sideX * sideDist - fwdX * backDist;
-            let tyCam = computeSafeCameraHeight(
-              course,
-              camDirector.smoothS,
-              py + heightLift,
-              minDeckClearance,
-            );
-            let tzCam = pz + sideZ * sideDist - fwdZ * backDist;
-
-            // Point right at the velocity-compensated front pack (flip lead slightly if viewing from the front!)
-            const baseLookShift = camCfg.cameraBack < -1.0 ? -0.9 : isBroadcast ? 2.1 : 1.7;
-            const lookFwdShift = THREE.MathUtils.lerp(baseLookShift, baseLookShift * 0.7, mobilePortrait);
-            let lxCam = lookAnchor.x + fwdX * lookFwdShift;
-            let lyCam = THREE.MathUtils.lerp(lookAnchor.y, smoothAheadSmp.pos.y, 0.18) + 0.15;
-            let lzCam = lookAnchor.z + fwdZ * lookFwdShift;
-
-            targetFov =
-              (isBroadcast ? 39 : 43) +
-              mobilePortrait * (isBroadcast ? 11 : 8) +
-              Math.min(4.5, camDirector.smoothSpread * 0.24);
-
-            // Smoothly blend into close rotating open-side stunt crane shot when traversing a loop-the-loop!
-            const lb = camDirector.loopBlend;
-            const loopObj =
-              camDirector.lastLoopIndex >= 0 ? course.loops[camDirector.lastLoopIndex] : undefined;
-            if (lb > 0.005 && loopObj) {
-              const uLoop = THREE.MathUtils.clamp(
-                (camDirector.smoothS - loopObj.sStart) / Math.max(1, loopObj.sEnd - loopObj.sStart),
-                0,
-                1,
+          // Scale minimum track-deck clearance with user cameraHeight so low-angle presets actually lower
+          // while still never letting the camera clip below the track deck!
+          const minDeckClearance = Math.max(0.85, Math.min(4.4, camCfg.cameraHeight * 0.62));
+          let txCam = px + sideX * sideDist - fwdX * backDist;
+          let tyCam = anyInWaterOrDiving
+            ? Math.max(2.2, py + heightLift)
+            : computeSafeCameraHeight(
+                course,
+                camDirector.smoothS,
+                py + heightLift,
+                minDeckClearance,
               );
-              const nx = loopObj.normalAxis.x;
-              const nz = loopObj.normalAxis.z;
-              const ltx = loopObj.tangentEntry.x;
-              const ltz = loopObj.tangentEntry.z;
-              const sweepAngle = (uLoop - 0.5) * 1.05;
-              const loopSideSign = camCfg.cameraSide < -0.25 ? -1 : 1;
-              const sideRadius =
-                (11.6 + widthLift * 0.9 + Math.min(2.4, spreadPull * 0.3)) *
-                THREE.MathUtils.lerp(1.0, 0.88, mobilePortrait);
-              const sideComp = Math.cos(sweepAngle) * sideRadius * loopSideSign;
-              const fwdComp = Math.sin(sweepAngle) * sideRadius * 0.68;
-              const loopH =
-                1.6 + Math.sin(uLoop * Math.PI) * 2.0 + widthLift * 0.45 + dCamHeight * 0.35;
+          let tzCam = pz + sideZ * sideDist - fwdZ * backDist;
 
-              const loopCamX = loopObj.center.x + nx * sideComp + ltx * fwdComp;
-              const loopCamY = loopObj.center.y + loopH;
-              const loopCamZ = loopObj.center.z + nz * sideComp + ltz * fwdComp;
-              const loopLookX = THREE.MathUtils.lerp(loopObj.center.x, lookAnchor.x, 0.44);
-              const loopLookY = THREE.MathUtils.lerp(loopObj.center.y + 0.3, lookAnchor.y, 0.44);
-              const loopLookZ = THREE.MathUtils.lerp(loopObj.center.z, lookAnchor.z, 0.44);
+          // Point right at the velocity-compensated front pack (flip lead slightly if viewing from the front!)
+          const baseLookShift = camCfg.cameraBack < -1.0 ? -0.9 : isBroadcast ? 2.1 : 1.7;
+          const lookFwdShift = anyInWaterOrDiving
+            ? 0.4
+            : THREE.MathUtils.lerp(baseLookShift, baseLookShift * 0.7, mobilePortrait);
+          let lxCam = lookAnchor.x + fwdX * lookFwdShift;
+          let lyCam = anyInWaterOrDiving
+            ? lookAnchor.y + 0.15
+            : THREE.MathUtils.lerp(lookAnchor.y, smoothAheadSmp.pos.y, 0.18) + 0.15;
+          let lzCam = lookAnchor.z + fwdZ * lookFwdShift;
 
-              txCam = THREE.MathUtils.lerp(txCam, loopCamX, lb);
-              tyCam = THREE.MathUtils.lerp(tyCam, loopCamY, lb);
-              tzCam = THREE.MathUtils.lerp(tzCam, loopCamZ, lb);
-              lxCam = THREE.MathUtils.lerp(lxCam, loopLookX, lb);
-              lyCam = THREE.MathUtils.lerp(lyCam, loopLookY, lb);
-              lzCam = THREE.MathUtils.lerp(lzCam, loopLookZ, lb);
-              targetFov = THREE.MathUtils.lerp(
-                targetFov,
-                46 + mobilePortrait * 6 + Math.min(4, camDirector.smoothSpread * 0.2),
-                lb,
-              );
-            }
+          targetFov =
+            (isBroadcast ? 39 : 43) +
+            mobilePortrait * (isBroadcast ? 11 : 8) +
+            Math.min(4.5, camDirector.smoothSpread * 0.24);
 
-            _vCamTarget.set(txCam, tyCam, tzCam);
-            _vCamLook.set(lxCam, lyCam, lzCam);
+          // Smoothly blend into close rotating open-side stunt crane shot when traversing a loop-the-loop!
+          const lb = camDirector.loopBlend;
+          const loopObj =
+            camDirector.lastLoopIndex >= 0 ? course.loops[camDirector.lastLoopIndex] : undefined;
+          if (lb > 0.005 && loopObj) {
+            const uLoop = THREE.MathUtils.clamp(
+              (camDirector.smoothS - loopObj.sStart) / Math.max(1, loopObj.sEnd - loopObj.sStart),
+              0,
+              1,
+            );
+            const nx = loopObj.normalAxis.x;
+            const nz = loopObj.normalAxis.z;
+            const ltx = loopObj.tangentEntry.x;
+            const ltz = loopObj.tangentEntry.z;
+            const sweepAngle = (uLoop - 0.5) * 1.05;
+            const loopSideSign = camCfg.cameraSide < -0.25 ? -1 : 1;
+            const sideRadius =
+              (11.6 + widthLift * 0.9 + Math.min(2.4, spreadPull * 0.3)) *
+              THREE.MathUtils.lerp(1.0, 0.88, mobilePortrait);
+            const sideComp = Math.cos(sweepAngle) * sideRadius * loopSideSign;
+            const fwdComp = Math.sin(sweepAngle) * sideRadius * 0.68;
+            const loopH =
+              1.6 + Math.sin(uLoop * Math.PI) * 2.0 + widthLift * 0.45 + dCamHeight * 0.35;
+
+            const loopCamX = loopObj.center.x + nx * sideComp + ltx * fwdComp;
+            const loopCamY = loopObj.center.y + loopH;
+            const loopCamZ = loopObj.center.z + nz * sideComp + ltz * fwdComp;
+            const loopLookX = THREE.MathUtils.lerp(loopObj.center.x, lookAnchor.x, 0.44);
+            const loopLookY = THREE.MathUtils.lerp(loopObj.center.y + 0.3, lookAnchor.y, 0.44);
+            const loopLookZ = THREE.MathUtils.lerp(loopObj.center.z, lookAnchor.z, 0.44);
+
+            txCam = THREE.MathUtils.lerp(txCam, loopCamX, lb);
+            tyCam = THREE.MathUtils.lerp(tyCam, loopCamY, lb);
+            tzCam = THREE.MathUtils.lerp(tzCam, loopCamZ, lb);
+            lxCam = THREE.MathUtils.lerp(lxCam, loopLookX, lb);
+            lyCam = THREE.MathUtils.lerp(lyCam, loopLookY, lb);
+            lzCam = THREE.MathUtils.lerp(lzCam, loopLookZ, lb);
+            targetFov = THREE.MathUtils.lerp(
+              targetFov,
+              46 + mobilePortrait * 6 + Math.min(4, camDirector.smoothSpread * 0.2),
+              lb,
+            );
           }
+
+          _vCamTarget.set(txCam, tyCam, tzCam);
+          _vCamLook.set(lxCam, lyCam, lzCam);
         } else if (p.cameraMode === 'chase') {
           posDamp = 7.5;
           lookDamp = 10.0;
           targetFov = 46 + mobilePortrait * 7 + Math.min(6, camFocus.speed * 0.16);
-          if (nearFinishOcean && anyInWaterOrDiving) {
-            const sz = course.splashZone;
-            const cSideX = -sz.entryForward.z;
-            const cSideZ = sz.entryForward.x;
-            _vCamTarget.set(
-              sz.center.x + cSideX * (8.2 + widthLift * 0.6) - sz.entryForward.x * (5.2 + widthLift * 0.5),
-              Math.max(2.6, 5.8 + widthLift * 0.45 + dCamHeight * 0.5),
-              sz.center.z + cSideZ * (8.2 + widthLift * 0.6) - sz.entryForward.z * (5.2 + widthLift * 0.5),
-            );
-            _vCamLook.set(sz.center.x, 0.4, sz.center.z);
-          } else if (smp.isLoop) {
+          if (smp.isLoop) {
             _vCamTarget.set(
               _vPos.x - _vFwd.x * 3.6 + _vUp.x * 2.2 + smp.right.x * (3.8 + widthLift * 0.5),
               _vPos.y - _vFwd.y * 3.6 + _vUp.y * 2.2 + smp.right.y * (3.8 + widthLift * 0.5),
@@ -1290,21 +1263,25 @@ export function RaceViewport(props: RaceViewportProps) {
             const leadX = _vPos.x + camFocus.vel.x * (0.9 / posDamp);
             const leadY = _vPos.y + camFocus.vel.y * (0.6 / posDamp);
             const leadZ = _vPos.z + camFocus.vel.z * (0.9 / posDamp);
-            const safeChaseY = computeSafeCameraHeight(
-              course,
-              camFocus.s,
-              leadY + chaseHeight,
-              Math.max(0.85, Math.min(2.5, chaseHeight * 0.65)),
-            );
+            const chaseOverOcean = !course.isEndlessDemo && (camFocus.divingToCanister || camFocus.inWater);
+            const safeChaseY = chaseOverOcean
+              ? Math.max(2.2, leadY + chaseHeight)
+              : computeSafeCameraHeight(
+                  course,
+                  camFocus.s,
+                  leadY + chaseHeight,
+                  Math.max(0.85, Math.min(2.5, chaseHeight * 0.65)),
+                );
+            const chaseAheadBlend = chaseOverOcean ? 0 : chaseBack < -1.0 ? 0.05 : 0.34;
             _vCamTarget.set(
               leadX + sideX * chaseSide - fwdX * chaseBack,
               safeChaseY,
               leadZ + sideZ * chaseSide - fwdZ * chaseBack,
             );
             _vCamLook.set(
-              THREE.MathUtils.lerp(leadX, aheadSmp.pos.x, chaseBack < -1.0 ? 0.05 : 0.34),
-              THREE.MathUtils.lerp(leadY + 0.35, aheadSmp.pos.y + 0.25, chaseBack < -1.0 ? 0.05 : 0.34),
-              THREE.MathUtils.lerp(leadZ, aheadSmp.pos.z, chaseBack < -1.0 ? 0.05 : 0.34),
+              THREE.MathUtils.lerp(leadX, aheadSmp.pos.x, chaseAheadBlend),
+              THREE.MathUtils.lerp(leadY + 0.35, aheadSmp.pos.y + 0.25, chaseAheadBlend),
+              THREE.MathUtils.lerp(leadZ, aheadSmp.pos.z, chaseAheadBlend),
             );
           }
         } else if (p.cameraMode === 'hood') {
