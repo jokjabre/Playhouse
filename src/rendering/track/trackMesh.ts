@@ -1,0 +1,272 @@
+import * as THREE from 'three';
+import { TRACK_WALL_HEIGHT } from '../../physics';
+import { sampleTrackAt } from '../../track';
+import type { TrackChunkSlice, TrackCourse } from '../../types';
+import { createCheckeredTexture } from '../textures';
+import { buildTrackSectionGeometry, orientGroupToSample } from './trackGeometry';
+import { applyPlasticTransparency, createSharedTrackAssets } from './trackMaterials';
+
+export interface TrackChunkMeshHandle {
+  chunkId: number;
+  sStart: number;
+  sEnd: number;
+  group: THREE.Group;
+  boosterRollers: THREE.Object3D[];
+  loopFloorMeshes: THREE.Mesh[];
+  regularRailMeshes: THREE.Mesh[];
+  loopRailMeshes: THREE.Mesh[];
+  dispose: () => void;
+}
+
+export interface TrackMeshOptions {
+  transparentLoops?: boolean;
+  transparentRails?: boolean;
+}
+
+export interface TrackMeshHandle {
+  group: THREE.Group;
+  boosterRollers: THREE.Object3D[];
+  startLights: THREE.MeshStandardMaterial[];
+  /** Append a newly generated endless demo chunk mesh onto the live scene! */
+  appendChunk: (chunk: TrackChunkSlice, railHeight: number) => void;
+  /** Dispose chunk meshes far behind trailing racers so endless mode runs forever at flat memory! */
+  pruneBehind: (minS: number) => void;
+  /** Live-toggle crystal-clear translucent plastic for loop decks and side fences without rebuilding geometry. */
+  setTransparency: (transparentLoops: boolean, transparentRails: boolean) => void;
+  dispose: () => void;
+}
+
+
+export function buildTrackMesh(
+  course: TrackCourse,
+  maxAniso: number,
+  railHeight = TRACK_WALL_HEIGHT,
+  options: TrackMeshOptions = {},
+): TrackMeshHandle {
+  const group = new THREE.Group();
+  const boosterRollers: THREE.Object3D[] = [];
+  const startLights: THREE.MeshStandardMaterial[] = [];
+  const loopFloorMeshes: THREE.Mesh[] = [];
+  const regularRailMeshes: THREE.Mesh[] = [];
+  const loopRailMeshes: THREE.Mesh[] = [];
+  const disposables: Array<{ dispose: () => void }> = [];
+  const reg = <T extends { dispose: () => void }>(item: T): T => {
+    disposables.push(item);
+    return item;
+  };
+
+  let curTransparentLoops = Boolean(options.transparentLoops ?? true);
+  let curTransparentRails = Boolean(options.transparentRails ?? true);
+
+  const hw = course.trackHalfWidth;
+  const lanes = Math.max(1, Math.min(10, course.trackLanes ?? Math.round(hw / 0.7)));
+  const assets = createSharedTrackAssets(hw, lanes, maxAniso, curTransparentLoops, curTransparentRails);
+  disposables.push(assets);
+
+  const chunkHandles: TrackChunkMeshHandle[] = [];
+  const withOceanPiers = !course.isEndlessDemo;
+
+  const removeFromList = <T,>(arr: T[], items: T[]) => {
+    for (const item of items) {
+      const idx = arr.indexOf(item);
+      if (idx >= 0) arr.splice(idx, 1);
+    }
+  };
+
+  const setTransparency = (transparentLoops: boolean, transparentRails: boolean) => {
+    curTransparentLoops = transparentLoops;
+    curTransparentRails = transparentRails;
+    applyPlasticTransparency(assets.loopFloorMat, transparentLoops, 0.34);
+    applyPlasticTransparency(assets.railMat, transparentRails, 0.26);
+    const loopRailsClear = transparentLoops || transparentRails;
+    applyPlasticTransparency(assets.loopRailMat, loopRailsClear, 0.26);
+
+    for (const m of loopFloorMeshes) {
+      m.castShadow = !transparentLoops;
+      m.renderOrder = transparentLoops ? 3 : 0;
+    }
+    for (const m of regularRailMeshes) {
+      m.castShadow = !transparentRails;
+      m.receiveShadow = !transparentRails;
+      m.renderOrder = transparentRails ? 4 : 0;
+    }
+    for (const m of loopRailMeshes) {
+      m.castShadow = !loopRailsClear;
+      m.receiveShadow = !loopRailsClear;
+      m.renderOrder = loopRailsClear ? 4 : 0;
+    }
+  };
+
+  const appendChunk = (chunk: TrackChunkSlice, activeRailHeight: number) => {
+    const sliceSamples = course.samples.slice(chunk.sampleStartIndex, chunk.sampleEndIndex + 1);
+    const sliceBoosters = course.boosters.slice(chunk.boosterStartIndex, chunk.boosterEndIndex);
+    const sliceLoops = course.loops.slice(chunk.loopStartIndex, chunk.loopEndIndex);
+    const built = buildTrackSectionGeometry(
+      course,
+      sliceSamples,
+      sliceBoosters,
+      sliceLoops,
+      chunk.sStart,
+      chunk.sEnd,
+      assets,
+      activeRailHeight,
+      withOceanPiers,
+      curTransparentLoops,
+      curTransparentRails,
+    );
+    group.add(built.group);
+    for (const r of built.boosterRollers) boosterRollers.push(r);
+    for (const m of built.loopFloorMeshes) loopFloorMeshes.push(m);
+    for (const m of built.regularRailMeshes) regularRailMeshes.push(m);
+    for (const m of built.loopRailMeshes) loopRailMeshes.push(m);
+    chunkHandles.push({
+      chunkId: chunk.id,
+      sStart: chunk.sStart,
+      sEnd: chunk.sEnd,
+      group: built.group,
+      boosterRollers: built.boosterRollers,
+      loopFloorMeshes: built.loopFloorMeshes,
+      regularRailMeshes: built.regularRailMeshes,
+      loopRailMeshes: built.loopRailMeshes,
+      dispose: built.dispose,
+    });
+  };
+
+  const pruneBehind = (minS: number) => {
+    while (chunkHandles.length > 3 && chunkHandles[0].sEnd < minS) {
+      const old = chunkHandles.shift()!;
+      group.remove(old.group);
+      removeFromList(boosterRollers, old.boosterRollers);
+      removeFromList(loopFloorMeshes, old.loopFloorMeshes);
+      removeFromList(regularRailMeshes, old.regularRailMeshes);
+      removeFromList(loopRailMeshes, old.loopRailMeshes);
+      old.dispose();
+    }
+  };
+
+  if (course.isEndlessDemo && course.chunks) {
+    for (const chunk of course.chunks) {
+      appendChunk(chunk, railHeight);
+    }
+  } else {
+    const builtFull = buildTrackSectionGeometry(
+      course,
+      course.samples,
+      course.boosters,
+      course.loops,
+      0,
+      course.totalLength,
+      assets,
+      railHeight,
+      true,
+      curTransparentLoops,
+      curTransparentRails,
+    );
+    group.add(builtFull.group);
+    for (const r of builtFull.boosterRollers) boosterRollers.push(r);
+    for (const m of builtFull.loopFloorMeshes) loopFloorMeshes.push(m);
+    for (const m of builtFull.regularRailMeshes) regularRailMeshes.push(m);
+    for (const m of builtFull.loopRailMeshes) loopRailMeshes.push(m);
+    disposables.push(builtFull);
+  }
+
+  // === START DROP GATE WITH 3 COUNTDOWN LIGHTS (Cleanly ahead of 1..12-car launch grid!) ===
+  const startSmp = sampleTrackAt(course, course.startGateS ?? 12.6);
+  const startGroup = new THREE.Group();
+  orientGroupToSample(startGroup, startSmp);
+
+  const gantryMat = reg(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.25 }));
+  for (const side of [-1, 1]) {
+    const pillar = new THREE.Mesh(reg(new THREE.BoxGeometry(0.32, 2.7, 0.4)), gantryMat);
+    pillar.position.set(side * (hw + 0.3), 1.25, 0);
+    pillar.castShadow = true;
+    startGroup.add(pillar);
+  }
+  const startHeader = new THREE.Mesh(reg(new THREE.BoxGeometry(hw * 2 + 0.9, 0.6, 0.46)), gantryMat);
+  startHeader.position.set(0, 2.55, 0);
+  startHeader.castShadow = true;
+  startGroup.add(startHeader);
+
+  const lampSpacing = Math.min(0.85, Math.max(0.45, hw * 0.45));
+  for (let l = 0; l < 3; l++) {
+    const lMat = reg(
+      new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xef4444,
+        emissiveIntensity: 0.2,
+        roughness: 0.2,
+      }),
+    );
+    startLights.push(lMat);
+    const lamp = new THREE.Mesh(reg(new THREE.SphereGeometry(0.16, 12, 12)), lMat);
+    lamp.position.set((l - 1) * lampSpacing, 2.55, -0.24);
+    startGroup.add(lamp);
+  }
+  group.add(startGroup);
+
+  // === FINISH DIVE ARCH & OPEN-OCEAN SPLASHDOWN BUOYS (Only in normal races — NO finish & NO water in Demo Mode!) ===
+  if (!course.isEndlessDemo) {
+    const diveArchSmp = sampleTrackAt(course, course.totalLength - 3.6);
+    const diveGroup = new THREE.Group();
+    orientGroupToSample(diveGroup, diveArchSmp);
+
+    const checkTex = reg(createCheckeredTexture(maxAniso));
+    const checkMat = reg(new THREE.MeshStandardMaterial({ color: 0xffffff, map: checkTex, roughness: 0.35 }));
+    for (const side of [-1, 1]) {
+      const pillar = new THREE.Mesh(reg(new THREE.BoxGeometry(0.36, 3.4, 0.44)), gantryMat);
+      pillar.position.set(side * (hw + 0.34), 1.6, 0);
+      pillar.castShadow = true;
+      diveGroup.add(pillar);
+    }
+    const diveBanner = new THREE.Mesh(reg(new THREE.BoxGeometry(hw * 2 + 1.05, 1.02, 0.48)), checkMat);
+    diveBanner.position.set(0, 3.0, 0);
+    diveBanner.castShadow = true;
+    diveGroup.add(diveBanner);
+    group.add(diveGroup);
+
+    // Pair of crisp floating racing buoys framing the open-ocean splashdown zone (NO container/canister!)
+    const sz = course.splashZone;
+    const sideX = -sz.entryForward.z;
+    const sideZ = sz.entryForward.x;
+    const buoyOrangeMat = reg(new THREE.MeshStandardMaterial({ color: 0xff5a0a, roughness: 0.28, metalness: 0.08 }));
+    const buoyWhiteMat = reg(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.06 }));
+    const buoyBaseGeo = reg(new THREE.CylinderGeometry(0.85, 0.95, 0.65, 18));
+    const buoyTopGeo = reg(new THREE.ConeGeometry(0.68, 1.25, 18));
+    const buoyFoamGeo = reg(new THREE.RingGeometry(0.95, 1.65, 24));
+    buoyFoamGeo.rotateX(-Math.PI / 2);
+
+    const buoySpan = Math.max(6.2, hw + 4.8);
+    for (const side of [-1, 1]) {
+      const bx = sz.center.x + sideX * side * buoySpan + sz.entryForward.x * 1.5;
+      const bz = sz.center.z + sideZ * side * buoySpan + sz.entryForward.z * 1.5;
+
+      const buoyBase = new THREE.Mesh(buoyBaseGeo, buoyWhiteMat);
+      buoyBase.position.set(bx, 0.18, bz);
+      buoyBase.castShadow = true;
+      group.add(buoyBase);
+
+      const buoyTop = new THREE.Mesh(buoyTopGeo, buoyOrangeMat);
+      buoyTop.position.set(bx, 1.1, bz);
+      buoyTop.castShadow = true;
+      group.add(buoyTop);
+
+      const buoyFoam = new THREE.Mesh(buoyFoamGeo, assets.foamRingMat);
+      buoyFoam.position.set(bx, 0.06, bz);
+      buoyFoam.renderOrder = 2;
+      group.add(buoyFoam);
+    }
+  }
+
+  return {
+    group,
+    boosterRollers,
+    startLights,
+    appendChunk,
+    pruneBehind,
+    setTransparency,
+    dispose: () => {
+      for (const ch of chunkHandles) ch.dispose();
+      for (const d of disposables) d.dispose();
+    },
+  };
+}

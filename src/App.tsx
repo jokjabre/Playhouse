@@ -4,30 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { GarageDrawer } from './components/GarageDrawer';
-import { PhysicsLabPanel } from './components/PhysicsLabPanel';
-import { RaceHud, type TouchDriveInput } from './components/RaceHud';
-import { PauseModal, ResultsModal } from './components/StatusModals';
-import { TitleOverlay } from './components/TitleOverlay';
-import { RaceViewport } from './scene/RaceViewport';
-import { clampTrackLanes, COURSE_PRESETS, createFreshSeed, resolveCourse } from './sim/tracks';
-import type {
-  CameraMode,
-  CarCountSetting,
-  CarCustomization,
-  CustomTrackConfig,
-  GamePhase,
-  HudTelemetry,
-  LoopCountSetting,
-  PhysicsConfig,
-  PhysicsPreset,
-  PhysicsSectionId,
-  RaceSnapshot,
-  SectionPreset,
-  SimMode,
-  SimPace,
-  StartMode,
-} from './sim/types';
+import { RaceViewport } from './rendering/RaceViewport';
 import {
   deleteCustomPhysicsPreset,
   deleteCustomSectionPreset,
@@ -47,8 +24,32 @@ import {
   saveCustomTrackConfig,
   saveDefaultRacePhysics,
   saveFactoryPhysics,
-} from './utils/storage';
-import { useTvSpatialNavigation } from './utils/tvNavigation';
+} from './storage';
+import { clampTrackLanes, COURSE_PRESETS, createFreshSeed, resolveCourse } from './track';
+import type {
+  CameraMode,
+  CarCountSetting,
+  CarCustomization,
+  CustomTrackConfig,
+  GamePhase,
+  HudTelemetry,
+  LoopCountSetting,
+  PhysicsConfig,
+  PhysicsPreset,
+  PhysicsSectionId,
+  RaceSnapshot,
+  SectionPreset,
+  SimMode,
+  SimPace,
+  StartMode,
+} from './types';
+import { PhysicsLabPanel } from './ui/controls/physicsLab/PhysicsLabPanel';
+import { GarageDrawer } from './ui/garage/GarageDrawer';
+import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
+import { PauseModal } from './ui/menus/PauseModal';
+import { ResultsModal } from './ui/menus/ResultsModal';
+import { TitleOverlay } from './ui/menus/TitleOverlay';
+import { useTvSpatialNavigation } from './ui/navigation/tvNavigation';
 
 const CAMERA_ORDER: CameraMode[] = ['tv', 'chase', 'hood', 'broadcast', 'orbit'];
 const VALID_CAR_COUNTS: CarCountSetting[] = [1, 3, 6, 8, 12];

@@ -1,0 +1,304 @@
+import { DEFAULT_PLAYER_CAR } from "../entities";
+import { DEFAULT_PHYSICS_CONFIG } from "../physics";
+import type {
+  CarCustomization,
+  CustomTrackConfig,
+  PhysicsConfig,
+  PhysicsPreset,
+  PhysicsSectionId,
+  SectionPreset,
+} from "../types";
+import { pickPhysicsSection, sanitizeCustomTrackConfig, sanitizePhysicsConfig } from "./physicsConfigIo";
+import { DEFAULT_CUSTOM_TRACK_CONFIG, PHYSICS_SECTION_IDS, PHYSICS_SECTION_META } from "./physicsPresets";
+
+const CAR_KEY = 'apex-diecast-car-v1';
+const BESTS_KEY = 'apex-diecast-bests-v1';
+const PHYSICS_DEFAULT_KEY = 'apex-diecast-physics-default-v1';
+const PHYSICS_FACTORY_KEY = 'apex-diecast-physics-factory-v1';
+const PHYSICS_FACTORY_MIGRATED_KEY = 'apex-diecast-factory-migrated-v1';
+const PHYSICS_PRESETS_KEY = 'apex-diecast-physics-presets-v1';
+const SECTION_PRESETS_KEY = 'apex-diecast-section-presets-v1';
+const CUSTOM_TRACK_KEY = 'apex-diecast-custom-track-v1';
+
+
+export function loadCustomTrackConfig(): CustomTrackConfig {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { ...DEFAULT_CUSTOM_TRACK_CONFIG };
+    }
+    const raw = window.localStorage.getItem(CUSTOM_TRACK_KEY);
+    if (!raw) return { ...DEFAULT_CUSTOM_TRACK_CONFIG };
+    return sanitizeCustomTrackConfig(JSON.parse(raw) as Partial<CustomTrackConfig>);
+  } catch {
+    return { ...DEFAULT_CUSTOM_TRACK_CONFIG };
+  }
+}
+
+export function saveCustomTrackConfig(config: CustomTrackConfig): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(CUSTOM_TRACK_KEY, JSON.stringify(sanitizeCustomTrackConfig(config)));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+
+export function loadFactoryPhysics(): PhysicsConfig {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { ...DEFAULT_PHYSICS_CONFIG };
+    }
+    const factoryRaw = window.localStorage.getItem(PHYSICS_FACTORY_KEY);
+    if (factoryRaw) {
+      return sanitizePhysicsConfig(JSON.parse(factoryRaw) as Partial<PhysicsConfig>);
+    }
+    const alreadyMigrated = window.localStorage.getItem(PHYSICS_FACTORY_MIGRATED_KEY);
+    if (!alreadyMigrated) {
+      const savedDefaultRaw = window.localStorage.getItem(PHYSICS_DEFAULT_KEY);
+      if (savedDefaultRaw) {
+        const promoted = sanitizePhysicsConfig(JSON.parse(savedDefaultRaw) as Partial<PhysicsConfig>);
+        window.localStorage.setItem(PHYSICS_FACTORY_KEY, JSON.stringify(promoted));
+        window.localStorage.setItem(PHYSICS_FACTORY_MIGRATED_KEY, '1');
+        return promoted;
+      }
+      window.localStorage.setItem(PHYSICS_FACTORY_MIGRATED_KEY, '1');
+    }
+    return { ...DEFAULT_PHYSICS_CONFIG };
+  } catch {
+    return { ...DEFAULT_PHYSICS_CONFIG };
+  }
+}
+
+export function saveFactoryPhysics(config: PhysicsConfig): PhysicsConfig {
+  const safe = sanitizePhysicsConfig(config);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(PHYSICS_FACTORY_KEY, JSON.stringify(safe));
+      window.localStorage.setItem(PHYSICS_FACTORY_MIGRATED_KEY, '1');
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return safe;
+}
+
+export function loadDefaultRacePhysics(): PhysicsConfig {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { ...DEFAULT_PHYSICS_CONFIG };
+    }
+    const factory = loadFactoryPhysics();
+    const raw = window.localStorage.getItem(PHYSICS_DEFAULT_KEY);
+    if (!raw) return factory;
+    return sanitizePhysicsConfig(JSON.parse(raw) as Partial<PhysicsConfig>);
+  } catch {
+    return { ...DEFAULT_PHYSICS_CONFIG };
+  }
+}
+
+export function saveDefaultRacePhysics(config: PhysicsConfig): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(PHYSICS_DEFAULT_KEY, JSON.stringify(sanitizePhysicsConfig(config)));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadSavedPhysicsPresets(): PhysicsPreset[] {
+  try {
+    const raw = window.localStorage.getItem(PHYSICS_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is PhysicsPreset => Boolean(item && typeof item.name === 'string'))
+      .map((item) => ({
+        id: String(item.id || `preset-${Date.now()}`),
+        name: item.name.trim().slice(0, 40) || 'Custom Setup',
+        config: sanitizePhysicsConfig(item.config),
+        builtIn: false,
+        savedAt: typeof item.savedAt === 'number' ? item.savedAt : Date.now(),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomPhysicsPreset(name: string, config: PhysicsConfig): PhysicsPreset[] {
+  const cleanName = name.trim().slice(0, 40) || 'My Physics Setup';
+  const existing = loadSavedPhysicsPresets();
+  const safeCfg = sanitizePhysicsConfig(config);
+  const idx = existing.findIndex((p) => p.name.toLowerCase() === cleanName.toLowerCase());
+  const nextEntry: PhysicsPreset = {
+    id: idx >= 0 ? existing[idx].id : `user-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    name: cleanName,
+    config: safeCfg,
+    builtIn: false,
+    savedAt: Date.now(),
+  };
+  const updated =
+    idx >= 0
+      ? existing.map((p, i) => (i === idx ? nextEntry : p))
+      : [nextEntry, ...existing].slice(0, 24);
+  try {
+    window.localStorage.setItem(PHYSICS_PRESETS_KEY, JSON.stringify(updated));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return updated;
+}
+
+export function deleteCustomPhysicsPreset(id: string): PhysicsPreset[] {
+  const updated = loadSavedPhysicsPresets().filter((p) => p.id !== id);
+  try {
+    window.localStorage.setItem(PHYSICS_PRESETS_KEY, JSON.stringify(updated));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return updated;
+}
+
+function emptySectionPresetMap(): Record<PhysicsSectionId, SectionPreset[]> {
+  return {
+    speed: [],
+    physics: [],
+    grip: [],
+    track: [],
+    camera: [],
+  };
+}
+
+export function loadSavedSectionPresets(): Record<PhysicsSectionId, SectionPreset[]> {
+  const empty = emptySectionPresetMap();
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return empty;
+    const raw = window.localStorage.getItem(SECTION_PRESETS_KEY);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<Record<PhysicsSectionId, unknown>>;
+    if (!parsed || typeof parsed !== 'object') return empty;
+    const result = emptySectionPresetMap();
+    for (const sec of PHYSICS_SECTION_IDS) {
+      const list = parsed[sec];
+      if (!Array.isArray(list)) continue;
+      result[sec] = list
+        .filter((item): item is SectionPreset => Boolean(item && typeof item.name === 'string'))
+        .map((item) => ({
+          id: String(item.id || `sec-${sec}-${Date.now()}`),
+          section: sec,
+          name: item.name.trim().slice(0, 40) || 'Custom Preset',
+          values: pickPhysicsSection(item.values ?? {}, sec),
+          builtIn: false,
+          savedAt: typeof item.savedAt === 'number' ? item.savedAt : Date.now(),
+        }));
+    }
+    return result;
+  } catch {
+    return empty;
+  }
+}
+
+export function saveCustomSectionPreset(
+  section: PhysicsSectionId,
+  name: string,
+  config: PhysicsConfig,
+): Record<PhysicsSectionId, SectionPreset[]> {
+  const cleanName = name.trim().slice(0, 40) || `My ${PHYSICS_SECTION_META[section].label}`;
+  const all = loadSavedSectionPresets();
+  const existing = all[section];
+  const values = pickPhysicsSection(config, section);
+  const idx = existing.findIndex((p) => p.name.toLowerCase() === cleanName.toLowerCase());
+  const nextEntry: SectionPreset = {
+    id: idx >= 0 ? existing[idx].id : `user-${section}-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    section,
+    name: cleanName,
+    values,
+    builtIn: false,
+    savedAt: Date.now(),
+  };
+  const updatedList =
+    idx >= 0
+      ? existing.map((p, i) => (i === idx ? nextEntry : p))
+      : [nextEntry, ...existing].slice(0, 24);
+  const updatedAll = { ...all, [section]: updatedList };
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(SECTION_PRESETS_KEY, JSON.stringify(updatedAll));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return updatedAll;
+}
+
+export function deleteCustomSectionPreset(
+  section: PhysicsSectionId,
+  id: string,
+): Record<PhysicsSectionId, SectionPreset[]> {
+  const all = loadSavedSectionPresets();
+  const updatedAll = {
+    ...all,
+    [section]: all[section].filter((p) => p.id !== id),
+  };
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(SECTION_PRESETS_KEY, JSON.stringify(updatedAll));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return updatedAll;
+}
+
+export function loadSavedCar(): CarCustomization {
+  try {
+    const raw = window.localStorage.getItem(CAR_KEY);
+    if (!raw) return { ...DEFAULT_PLAYER_CAR };
+    const parsed = JSON.parse(raw) as Partial<CarCustomization>;
+    return {
+      ...DEFAULT_PLAYER_CAR,
+      ...parsed,
+    };
+  } catch {
+    return { ...DEFAULT_PLAYER_CAR };
+  }
+}
+
+export function saveCarCustomization(custom: CarCustomization): void {
+  try {
+    window.localStorage.setItem(CAR_KEY, JSON.stringify(custom));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadPersonalBests(): Record<string, number> {
+  try {
+    const raw = window.localStorage.getItem(BESTS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+export function recordPersonalBest(courseId: string, timeSec: number): {
+  best: number;
+  isNewBest: boolean;
+} {
+  const bests = loadPersonalBests();
+  const prev = bests[courseId];
+  if (prev === undefined || timeSec < prev) {
+    bests[courseId] = timeSec;
+    try {
+      window.localStorage.setItem(BESTS_KEY, JSON.stringify(bests));
+    } catch {
+      // ignore
+    }
+    return { best: timeSec, isNewBest: true };
+  }
+  return { best: prev, isNewBest: false };
+}
