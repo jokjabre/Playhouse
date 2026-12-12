@@ -42,6 +42,11 @@ import type {
   TrackCourse,
 } from '../types';
 import { buildSkyOceanEnvironment } from './environment';
+import {
+  computeEffectivePixelRatio,
+  createAdaptiveQualityController,
+  detectGraphicsProfile,
+} from './graphicsProfile';
 import { createViewportInputController, type TouchDriveInput } from './inputController';
 import { createCoastalLightingRig } from './lighting';
 import { buildDieCastCarMesh, type CarMeshHandle } from './models/carModel';
@@ -90,20 +95,6 @@ const _quatBase = new THREE.Quaternion();
 const _quatLocal = new THREE.Quaternion();
 const _eulerLocal = new THREE.Euler();
 
-function detectSoftwareWebGl(): boolean {
-  try {
-    const probe = document.createElement('canvas').getContext('webgl2');
-    if (!probe) return true;
-    const ext = probe.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : probe.RENDERER;
-    const gpu = String(probe.getParameter(param));
-    probe.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
-
 export function RaceViewport(props: RaceViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -122,17 +113,27 @@ export function RaceViewport(props: RaceViewportProps) {
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareWebGl();
+    const profile = detectGraphicsProfile(window.location.search);
+    let dynamicScale = 1.0;
+
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: profile.antialias,
       powerPreference: 'high-performance',
+      precision: profile.precision,
+      stencil: false,
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.75));
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.setPixelRatio(
+      computeEffectivePixelRatio(
+        profile,
+        container.clientWidth || window.innerWidth,
+        dynamicScale,
+      ),
+    );
+    renderer.shadowMap.enabled = profile.shadowsEnabled;
+    renderer.shadowMap.type = profile.tier === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
@@ -140,7 +141,7 @@ export function RaceViewport(props: RaceViewportProps) {
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = Math.min(profile.maxAnisotropy, renderer.capabilities.getMaxAnisotropy());
     const handleContextLost = (e: Event) => {
       e.preventDefault();
       setContextLost(true);
@@ -153,7 +154,7 @@ export function RaceViewport(props: RaceViewportProps) {
     scene.background = new THREE.Color(0xc5e6ff);
     scene.fog = new THREE.Fog(0xdaf0ff, 210, 760);
 
-    const lightingRig = createCoastalLightingRig(renderer, scene, isSoftwareGl);
+    const lightingRig = createCoastalLightingRig(renderer, scene, profile);
 
     const camera = new THREE.PerspectiveCamera(
       48,
@@ -162,7 +163,7 @@ export function RaceViewport(props: RaceViewportProps) {
       1650,
     );
 
-    const skyStudio = buildSkyOceanEnvironment(maxAniso);
+    const skyStudio = buildSkyOceanEnvironment(maxAniso, { lowPower: profile.oceanLowPower });
     scene.add(skyStudio.group);
     const particles = createParticleSystem(scene);
     const garagePedestal = createGaragePedestal(scene, maxAniso);
@@ -246,7 +247,7 @@ export function RaceViewport(props: RaceViewportProps) {
         for (const flame of h.exhaustFlames) {
           flame.visible = showFlame;
           if (showFlame) {
-            flame.scale.set(1, flameLen, 1);
+            flame.scale.set(1, 1, flameLen);
           }
         }
       }
@@ -325,7 +326,10 @@ export function RaceViewport(props: RaceViewportProps) {
       }
 
       for (const r of racers) {
-        const handle = buildDieCastCarMesh(r.customization, maxAniso);
+        const handle = buildDieCastCarMesh(r.customization, maxAniso, {
+          usePhysicalPaint: profile.usePhysicalCarPaint,
+          liverySize: profile.carLiverySize,
+        });
         scene.add(handle.group);
         carHandles.set(r.id, handle);
       }
@@ -347,7 +351,7 @@ export function RaceViewport(props: RaceViewportProps) {
     );
     garagePedestal.setHeroCar(propsRef.current.playerCar);
 
-    if (!isSoftwareGl) {
+    if (!profile.isSoftwareGl) {
       renderer.compile(scene, camera);
     }
 
@@ -372,10 +376,20 @@ export function RaceViewport(props: RaceViewportProps) {
       const h = Math.max(1, container.clientHeight || window.innerHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(computeEffectivePixelRatio(profile, w, dynamicScale));
       renderer.setSize(w, h);
     };
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
+
+    const adaptiveQuality = createAdaptiveQualityController(profile, {
+      setShadowsEnabled: (enabled) => lightingRig.setShadowsEnabled(enabled),
+      setOceanLowPower: (lowPower) => skyStudio.setLowPowerMode(lowPower),
+      setDynamicScale: (scale) => {
+        dynamicScale = scale;
+        handleResize();
+      },
+    });
 
     const flow: RaceFlowState = {
       showActiveIndex: 0,
@@ -446,7 +460,7 @@ export function RaceViewport(props: RaceViewportProps) {
           frameId = window.setTimeout(poll, 5);
         } else {
           if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
+          frameId = window.setTimeout(cb, 16);
         }
       };
       frameId = window.setTimeout(poll, 5);
@@ -458,7 +472,7 @@ export function RaceViewport(props: RaceViewportProps) {
       const now = performance.now();
       const rawDt = (now - lastTimestamp) / 1000;
       lastTimestamp = now;
-      const dt = Math.min(Math.max(rawDt, 0.001), isSoftwareGl ? 0.28 : 0.05);
+      const dt = Math.min(Math.max(rawDt, 0.001), profile.isSoftwareGl ? 0.28 : 0.05);
       elapsedVisual += dt;
 
       fpsFrames += 1;
@@ -467,6 +481,7 @@ export function RaceViewport(props: RaceViewportProps) {
         const measuredFps = Math.round(fpsFrames / fpsElapsed);
         fpsFrames = 0;
         fpsElapsed = 0;
+        adaptiveQuality.recordFrameWindow(measuredFps);
         propsRef.current.onFpsUpdate?.(measuredFps);
       }
 
@@ -591,12 +606,7 @@ export function RaceViewport(props: RaceViewportProps) {
       const envFocusX = p.phase === 'title' ? titleCenter.x : focusCar.pos.x;
       const envFocusZ = p.phase === 'title' ? titleCenter.z : focusCar.pos.z;
       skyStudio.update(dt, elapsedVisual, envFocusX, envFocusZ);
-      if (trackHandle) {
-        for (const r of trackHandle.boosterRollers) {
-          const dir = (r.userData.spinDir as number) || 1;
-          r.rotation.y += dir * dt * 11 * simScale;
-        }
-      }
+      trackHandle?.updateVisuals(dt, elapsedVisual, simScale);
 
       garagePedestal.update(dt, p.phase === 'garage');
 
@@ -766,7 +776,6 @@ export function RaceViewport(props: RaceViewportProps) {
       }
 
       particles.update(dt);
-      trackHandle?.updateGlow(elapsedVisual);
 
       const sunTargetPos = p.phase === 'garage' ? garagePedestal.group.position : focusCar.pos;
       lightingRig.updateSunTarget(sunTargetPos.x, sunTargetPos.y, sunTargetPos.z);
@@ -821,7 +830,7 @@ export function RaceViewport(props: RaceViewportProps) {
       }
 
       renderer.render(scene, camera);
-      if (isSoftwareGl) {
+      if (profile.isSoftwareGl) {
         afterDraw(tick);
       } else {
         frameId = requestAnimationFrame(tick);

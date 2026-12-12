@@ -3,7 +3,11 @@ import { TRACK_WALL_HEIGHT } from '../../physics';
 import { sampleTrackAt } from '../../track';
 import type { TrackChunkSlice, TrackCourse } from '../../types';
 import { createCheckeredTexture } from '../textures';
-import { buildTrackSectionGeometry, orientGroupToSample } from './trackGeometry';
+import {
+  type BoosterRollerInstance,
+  buildTrackSectionGeometry,
+  orientGroupToSample,
+} from './trackGeometry';
 import { applyPlasticTransparency, createSharedTrackAssets } from './trackMaterials';
 
 export interface TrackChunkMeshHandle {
@@ -11,7 +15,7 @@ export interface TrackChunkMeshHandle {
   sStart: number;
   sEnd: number;
   group: THREE.Group;
-  boosterRollers: THREE.Object3D[];
+  rollerInstances: BoosterRollerInstance[];
   regularFloorMeshes: THREE.Mesh[];
   loopFloorMeshes: THREE.Mesh[];
   regularRailMeshes: THREE.Mesh[];
@@ -27,7 +31,6 @@ export interface TrackMeshOptions {
 
 export interface TrackMeshHandle {
   group: THREE.Group;
-  boosterRollers: THREE.Object3D[];
   startLights: THREE.MeshStandardMaterial[];
   /** Append a newly generated endless demo chunk mesh onto the live scene! */
   appendChunk: (chunk: TrackChunkSlice, railHeight: number) => void;
@@ -35,10 +38,13 @@ export interface TrackMeshHandle {
   pruneBehind: (minS: number) => void;
   /** Live-toggle crystal-clear translucent plastic for track deck, loop decks, and side fences without rebuilding geometry. */
   setTransparency: (transparentTrack: boolean, transparentLoops: boolean, transparentRails: boolean) => void;
-  updateGlow: (elapsed: number) => void;
+  updateVisuals: (dt: number, elapsed: number, simScale: number) => void;
   dispose: () => void;
 }
 
+const _rotPos = new THREE.Matrix4();
+const _rotNeg = new THREE.Matrix4();
+const _tmpRollerMat = new THREE.Matrix4();
 
 export function buildTrackMesh(
   course: TrackCourse,
@@ -47,7 +53,7 @@ export function buildTrackMesh(
   options: TrackMeshOptions = {},
 ): TrackMeshHandle {
   const group = new THREE.Group();
-  const boosterRollers: THREE.Object3D[] = [];
+  const rollerInstances: BoosterRollerInstance[] = [];
   const startLights: THREE.MeshStandardMaterial[] = [];
   const regularFloorMeshes: THREE.Mesh[] = [];
   const loopFloorMeshes: THREE.Mesh[] = [];
@@ -62,6 +68,7 @@ export function buildTrackMesh(
   let curTransparentTrack = Boolean(options.transparentTrack ?? true);
   let curTransparentLoops = Boolean(options.transparentLoops ?? true);
   let curTransparentRails = Boolean(options.transparentRails ?? true);
+  let rollerAngle = 0;
 
   const hw = course.trackHalfWidth;
   const lanes = Math.max(1, Math.min(10, course.trackLanes ?? Math.round(hw / 0.7)));
@@ -93,7 +100,7 @@ export function buildTrackMesh(
     curTransparentTrack = transparentTrack;
     curTransparentLoops = transparentLoops;
     curTransparentRails = transparentRails;
-    applyPlasticTransparency(assets.trackMat, transparentTrack, 0.44);
+    applyPlasticTransparency(assets.trackMat, transparentTrack, 0.44, assets.trackBumpTex);
     applyPlasticTransparency(assets.loopFloorMat, transparentLoops, 0.34);
     applyPlasticTransparency(assets.railMat, transparentRails, 0.26);
     const loopRailsClear = transparentLoops || transparentRails;
@@ -101,10 +108,12 @@ export function buildTrackMesh(
 
     for (const m of regularFloorMeshes) {
       m.castShadow = !transparentTrack;
+      m.receiveShadow = !transparentTrack;
       m.renderOrder = transparentTrack ? 2 : 0;
     }
     for (const m of loopFloorMeshes) {
       m.castShadow = !transparentLoops;
+      m.receiveShadow = !transparentLoops;
       m.renderOrder = transparentLoops ? 3 : 0;
     }
     for (const m of regularRailMeshes) {
@@ -138,7 +147,7 @@ export function buildTrackMesh(
       curTransparentRails,
     );
     group.add(built.group);
-    for (const r of built.boosterRollers) boosterRollers.push(r);
+    for (const r of built.rollerInstances) rollerInstances.push(r);
     for (const m of built.regularFloorMeshes) regularFloorMeshes.push(m);
     for (const m of built.loopFloorMeshes) loopFloorMeshes.push(m);
     for (const m of built.regularRailMeshes) regularRailMeshes.push(m);
@@ -148,7 +157,7 @@ export function buildTrackMesh(
       sStart: chunk.sStart,
       sEnd: chunk.sEnd,
       group: built.group,
-      boosterRollers: built.boosterRollers,
+      rollerInstances: built.rollerInstances,
       regularFloorMeshes: built.regularFloorMeshes,
       loopFloorMeshes: built.loopFloorMeshes,
       regularRailMeshes: built.regularRailMeshes,
@@ -161,7 +170,7 @@ export function buildTrackMesh(
     while (chunkHandles.length > 3 && chunkHandles[0].sEnd < minS) {
       const old = chunkHandles.shift()!;
       group.remove(old.group);
-      removeFromList(boosterRollers, old.boosterRollers);
+      removeFromList(rollerInstances, old.rollerInstances);
       removeFromList(regularFloorMeshes, old.regularFloorMeshes);
       removeFromList(loopFloorMeshes, old.loopFloorMeshes);
       removeFromList(regularRailMeshes, old.regularRailMeshes);
@@ -190,7 +199,7 @@ export function buildTrackMesh(
       curTransparentRails,
     );
     group.add(builtFull.group);
-    for (const r of builtFull.boosterRollers) boosterRollers.push(r);
+    for (const r of builtFull.rollerInstances) rollerInstances.push(r);
     for (const m of builtFull.regularFloorMeshes) regularFloorMeshes.push(m);
     for (const m of builtFull.loopFloorMeshes) loopFloorMeshes.push(m);
     for (const m of builtFull.regularRailMeshes) regularRailMeshes.push(m);
@@ -198,7 +207,7 @@ export function buildTrackMesh(
     disposables.push(builtFull);
   }
 
-  // === START DROP GATE WITH 3 COUNTDOWN LIGHTS (Cleanly ahead of 1..12-car launch grid!) ===
+  // === START DROP GATE WITH 3 COUNTDOWN LIGHTS ===
   const startSmp = sampleTrackAt(course, course.startGateS ?? 12.6);
   const startGroup = new THREE.Group();
   orientGroupToSample(startGroup, startSmp);
@@ -232,7 +241,7 @@ export function buildTrackMesh(
   }
   group.add(startGroup);
 
-  // === FINISH DIVE ARCH & OPEN-OCEAN SPLASHDOWN BUOYS (Only in normal races — NO finish & NO water in Demo Mode!) ===
+  // === FINISH DIVE ARCH & OPEN-OCEAN SPLASHDOWN BUOYS ===
   if (!course.isEndlessDemo) {
     const diveArchSmp = sampleTrackAt(course, course.totalLength - 3.6);
     const diveGroup = new THREE.Group();
@@ -252,7 +261,6 @@ export function buildTrackMesh(
     diveGroup.add(diveBanner);
     group.add(diveGroup);
 
-    // Pair of crisp floating racing buoys framing the open-ocean splashdown zone
     const sz = course.splashZone;
     const sideX = -sz.entryForward.z;
     const sideZ = sz.entryForward.x;
@@ -287,16 +295,30 @@ export function buildTrackMesh(
 
   return {
     group,
-    boosterRollers,
     startLights,
     appendChunk,
     pruneBehind,
     setTransparency,
-    updateGlow: (elapsed: number) => {
+    updateVisuals: (dt: number, elapsed: number, simScale: number) => {
       assets.boostGlowMat.emissiveIntensity = 0.6 + Math.sin(elapsed * 4.0) * 0.18;
       assets.boosterPadTex.offset.y = -(elapsed * 0.24) % 1;
       assets.jumpBeaconMat.emissiveIntensity = 0.5 + Math.sin(elapsed * 4.5) * 0.2;
       assets.foamRingMat.opacity = 0.38 + Math.sin(elapsed * 2.2) * 0.12;
+
+      if (rollerInstances.length === 0) return;
+      rollerAngle = (rollerAngle + dt * 11 * simScale) % (Math.PI * 2);
+      _rotPos.makeRotationY(rollerAngle);
+      _rotNeg.makeRotationY(-rollerAngle);
+
+      let prevMesh: THREE.InstancedMesh | null = null;
+      for (const r of rollerInstances) {
+        _tmpRollerMat.multiplyMatrices(r.baseMatrix, r.spinDir >= 0 ? _rotPos : _rotNeg);
+        r.mesh.setMatrixAt(r.index, _tmpRollerMat);
+        if (r.mesh !== prevMesh) {
+          r.mesh.instanceMatrix.needsUpdate = true;
+          prevMesh = r.mesh;
+        }
+      }
     },
     dispose: () => {
       for (const ch of chunkHandles) ch.dispose();

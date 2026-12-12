@@ -27,7 +27,7 @@ export function FpsCounter({ registerListener }: FpsCounterProps) {
     <div
       data-testid="fps-counter"
       aria-label={`Frames per second: ${fps}`}
-      className={`fixed top-3 left-3 z-40 pointer-events-none select-none px-2.5 py-1 rounded-full bg-slate-950/65 backdrop-blur-md border text-[11px] font-bold tracking-wider tabular-nums shadow-sm ${toneClass}`}
+      className={`fixed top-3 left-3 z-40 pointer-events-none select-none px-2.5 py-1 rounded-full bg-slate-950/80 border text-[11px] font-bold tracking-wider tabular-nums shadow-sm ${toneClass}`}
       style={{
         top: 'max(0.75rem, env(safe-area-inset-top))',
         left: 'max(0.75rem, env(safe-area-inset-left))',

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   createBoosterChevronTexture,
   createJumpLipTexture,
@@ -7,10 +8,11 @@ import {
 } from '../textures';
 
 export interface SharedTrackAssets {
-  trackMat: THREE.MeshPhysicalMaterial;
-  loopFloorMat: THREE.MeshPhysicalMaterial;
-  railMat: THREE.MeshPhysicalMaterial;
-  loopRailMat: THREE.MeshPhysicalMaterial;
+  trackBumpTex: THREE.CanvasTexture;
+  trackMat: THREE.MeshStandardMaterial;
+  loopFloorMat: THREE.MeshStandardMaterial;
+  railMat: THREE.MeshStandardMaterial;
+  loopRailMat: THREE.MeshStandardMaterial;
   railRimMat: THREE.MeshStandardMaterial;
   clipMat: THREE.MeshStandardMaterial;
   clipGeo: THREE.BoxGeometry;
@@ -19,11 +21,9 @@ export interface SharedTrackAssets {
   rollerMat: THREE.MeshStandardMaterial;
   boostGlowMat: THREE.MeshStandardMaterial;
   podGeo: THREE.BoxGeometry;
-  stripeGeo: THREE.BoxGeometry;
+  boosterFrameGeo: THREE.BufferGeometry;
   wheelGeo: THREE.CylinderGeometry;
-  archGeo: THREE.BoxGeometry;
   glowStripGeo: THREE.BoxGeometry;
-  postGeo: THREE.BoxGeometry;
   clampMat: THREE.MeshStandardMaterial;
   clampAccentMat: THREE.MeshStandardMaterial;
   footGeo: THREE.CylinderGeometry;
@@ -44,17 +44,50 @@ export interface SharedTrackAssets {
 }
 
 export function applyPlasticTransparency(
-  mat: THREE.MeshPhysicalMaterial,
+  mat: THREE.MeshStandardMaterial,
   transparent: boolean,
   clearOpacity: number,
+  opaqueBumpMap?: THREE.Texture,
 ): void {
   mat.transparent = transparent;
   mat.opacity = transparent ? clearOpacity : 1.0;
   mat.depthWrite = !transparent;
-  mat.roughness = transparent ? 0.16 : 0.42;
-  mat.clearcoat = transparent ? 0.72 : 0.24;
-  mat.clearcoatRoughness = transparent ? 0.1 : 0.34;
+  mat.roughness = transparent ? 0.16 : 0.44;
+  mat.envMapIntensity = transparent ? 0.82 : 0.58;
+  if (opaqueBumpMap !== undefined) {
+    mat.bumpMap = transparent ? null : opaqueBumpMap;
+  }
   mat.needsUpdate = true;
+}
+
+function buildBoosterFrameGeometry(hw: number): THREE.BufferGeometry {
+  const stripeGeo = new THREE.BoxGeometry(0.98, 0.2, 2.8);
+  const archGeo = new THREE.BoxGeometry(hw * 2 + 2.2, 0.24, 0.65);
+  const postGeo = new THREE.BoxGeometry(0.24, 1.15, 0.32);
+
+  const parts: THREE.BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    const s = stripeGeo.toNonIndexed();
+    s.translate(side * (hw + 0.6), 0.72, 0);
+    parts.push(s);
+
+    const p = postGeo.toNonIndexed();
+    p.translate(side * (hw + 0.75), 1.15, 0);
+    parts.push(p);
+  }
+  const a = archGeo.toNonIndexed();
+  a.translate(0, 1.68, 0);
+  parts.push(a);
+
+  const merged = mergeGeometries(parts, false);
+  stripeGeo.dispose();
+  archGeo.dispose();
+  postGeo.dispose();
+  for (const p of parts) p.dispose();
+  if (!merged) {
+    throw new Error('Failed to merge booster frame geometry');
+  }
+  return merged;
 }
 
 export function createSharedTrackAssets(
@@ -74,59 +107,50 @@ export function createSharedTrackAssets(
   const trackTex = reg(createOrangeTrackTexture(maxAniso, lanes));
   const trackBumpTex = reg(createTrackBumpTexture(maxAniso));
   const trackMat = reg(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: trackTex,
-      bumpMap: trackBumpTex,
+      bumpMap: transparentTrack ? null : trackBumpTex,
       bumpScale: 0.016,
       roughness: 0.44,
       metalness: 0.03,
-      clearcoat: 0.22,
-      clearcoatRoughness: 0.36,
-      envMapIntensity: 0.72,
+      envMapIntensity: 0.68,
       side: THREE.DoubleSide,
     }),
   );
-  applyPlasticTransparency(trackMat, transparentTrack, 0.44);
+  applyPlasticTransparency(trackMat, transparentTrack, 0.44, trackBumpTex);
 
-  // Clear polycarbonate orange plastic option for loop-the-loops (keeps subtle lane guide texture!)
   const loopFloorMat = reg(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: trackTex,
-      roughness: 0.14,
+      roughness: 0.16,
       metalness: 0.03,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: 0.9,
+      envMapIntensity: 0.82,
       side: THREE.DoubleSide,
     }),
   );
   applyPlasticTransparency(loopFloorMat, transparentLoops, 0.34);
 
-  // Side guardrails / fences (worn satin orange solid OR clear tinted plastic!)
+  // Side guardrails / fences (FrontSide halves overdraw because inner & outer faces have outward normals)
   const railMat = reg(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0xd66d38,
-      roughness: 0.14,
+      roughness: 0.16,
       metalness: 0.03,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: 0.85,
-      side: THREE.DoubleSide,
+      envMapIntensity: 0.82,
+      side: THREE.FrontSide,
     }),
   );
   applyPlasticTransparency(railMat, transparentRails, 0.26);
 
   const loopRailMat = reg(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0xdc7742,
-      roughness: 0.14,
+      roughness: 0.16,
       metalness: 0.03,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: 0.85,
-      side: THREE.DoubleSide,
+      envMapIntensity: 0.82,
+      side: THREE.FrontSide,
     }),
   );
   applyPlasticTransparency(loopRailMat, transparentLoops || transparentRails, 0.26);
@@ -137,7 +161,7 @@ export function createSharedTrackAssets(
       color: 0xc95e28,
       roughness: 0.38,
       metalness: 0.06,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     }),
   );
 
@@ -161,11 +185,9 @@ export function createSharedTrackAssets(
   );
 
   const podGeo = reg(new THREE.BoxGeometry(0.95, 1.05, 3.2));
-  const stripeGeo = reg(new THREE.BoxGeometry(0.98, 0.2, 2.8));
+  const boosterFrameGeo = reg(buildBoosterFrameGeometry(hw));
   const wheelGeo = reg(new THREE.CylinderGeometry(0.42, 0.42, 0.45, 14));
-  const archGeo = reg(new THREE.BoxGeometry(hw * 2 + 2.2, 0.24, 0.65));
   const glowStripGeo = reg(new THREE.BoxGeometry(hw * 1.8, 0.1, 0.28));
-  const postGeo = reg(new THREE.BoxGeometry(0.24, 1.15, 0.32));
 
   const clampMat = reg(new THREE.MeshStandardMaterial({ color: 0x3c689c, roughness: 0.46, metalness: 0.08 }));
   const clampAccentMat = reg(
@@ -231,6 +253,7 @@ export function createSharedTrackAssets(
   const jumpBeaconGeo = reg(new THREE.BoxGeometry(0.16, 0.78, 0.2));
 
   return {
+    trackBumpTex,
     trackMat,
     loopFloorMat,
     railMat,
@@ -243,11 +266,9 @@ export function createSharedTrackAssets(
     rollerMat,
     boostGlowMat,
     podGeo,
-    stripeGeo,
+    boosterFrameGeo,
     wheelGeo,
-    archGeo,
     glowStripGeo,
-    postGeo,
     clampMat,
     clampAccentMat,
     footGeo,

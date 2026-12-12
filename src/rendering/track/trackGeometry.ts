@@ -1,15 +1,21 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { computeTrackRailGeometry, sampleTrackAt } from '../../track';
 import type { BoosterPlacement, LoopPlacement, TrackCourse, TrackSample } from '../../types';
 import type { SharedTrackAssets } from './trackMaterials';
 
-export function buildExtrudedStrip(
+export interface BoosterRollerInstance {
+  mesh: THREE.InstancedMesh;
+  index: number;
+  baseMatrix: THREE.Matrix4;
+  spinDir: number;
+}
+
+export function buildExtrudedStripGeometry(
   samples: TrackSample[],
   wallH: number,
   buildProfile: (rg: ReturnType<typeof computeTrackRailGeometry>) => Array<[number, number, number]>,
-  material: THREE.Material,
-  regLocal: <T extends { dispose: () => void }>(item: T) => T,
-): THREE.Mesh {
+): THREE.BufferGeometry {
   const n = samples.length;
   const sample0Profile = buildProfile(computeTrackRailGeometry(samples[0], wallH));
   const pLen = sample0Profile.length;
@@ -44,13 +50,26 @@ export function buildExtrudedStrip(
     }
   }
 
-  const geo = regLocal(new THREE.BufferGeometry());
+  const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+  return geo;
+}
 
-  return new THREE.Mesh(geo, material);
+function mergeStripBucket(
+  geos: THREE.BufferGeometry[],
+  regLocal: <T extends { dispose: () => void }>(item: T) => T,
+): THREE.BufferGeometry | null {
+  if (geos.length === 0) return null;
+  if (geos.length === 1) return regLocal(geos[0]);
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  if (!merged) {
+    throw new Error('Failed to merge extruded track strips');
+  }
+  return regLocal(merged);
 }
 
 export function buildTrackSectionGeometry(
@@ -68,7 +87,7 @@ export function buildTrackSectionGeometry(
   transparentRails: boolean,
 ): {
   group: THREE.Group;
-  boosterRollers: THREE.Object3D[];
+  rollerInstances: BoosterRollerInstance[];
   regularFloorMeshes: THREE.Mesh[];
   loopFloorMeshes: THREE.Mesh[];
   regularRailMeshes: THREE.Mesh[];
@@ -76,7 +95,7 @@ export function buildTrackSectionGeometry(
   dispose: () => void;
 } {
   const group = new THREE.Group();
-  const boosterRollers: THREE.Object3D[] = [];
+  const rollerInstances: BoosterRollerInstance[] = [];
   const regularFloorMeshes: THREE.Mesh[] = [];
   const loopFloorMeshes: THREE.Mesh[] = [];
   const regularRailMeshes: THREE.Mesh[] = [];
@@ -95,8 +114,8 @@ export function buildTrackSectionGeometry(
   const floorT = 0.14;
   const rimH = 0.055;
 
-  // 1. Extruded orange U-channel track ribbon runs (split across jump gaps AND split into regular vs loop sub-runs)
-  // Separating floor, side guardrails, and crisp solid top rail rims allows live clear-plastic switching!
+  // 1. Extruded orange U-channel track ribbon runs (split across jump gaps AND regular vs loop sub-runs,
+  // then merged per material category into 1 draw call each!)
   const runs: TrackSample[][] = [];
   let currentRun: TrackSample[] = [];
   for (const s of samplesSlice) {
@@ -116,7 +135,6 @@ export function buildTrackSectionGeometry(
     for (let i = 1; i < run.length; i++) {
       const s = run[i];
       if (s.isLoop !== segIsLoop) {
-        // Overlap boundary sample by 1 for zero visual seam!
         seg.push(s);
         if (seg.length >= 2) subRuns.push({ isLoop: segIsLoop, samples: seg });
         segIsLoop = s.isLoop;
@@ -128,127 +146,123 @@ export function buildTrackSectionGeometry(
     if (seg.length >= 2) subRuns.push({ isLoop: segIsLoop, samples: seg });
   }
 
+  const regularFloorGeos: THREE.BufferGeometry[] = [];
+  const loopFloorGeos: THREE.BufferGeometry[] = [];
+  const regularRailGeos: THREE.BufferGeometry[] = [];
+  const loopRailGeos: THREE.BufferGeometry[] = [];
+  const rimGeos: THREE.BufferGeometry[] = [];
+
   for (const sub of subRuns) {
     const isLoop = sub.isLoop;
 
-    // A) Track Floor Deck (subdivided across lanes so white lane dividers ride continuous spline edges!)
-    const floorMesh = buildExtrudedStrip(
-      sub.samples,
-      wallH,
-      (rg) => {
-        const floorUnder = floorT / Math.max(0.6, Math.cos(rg.bankAngle));
-        const profile: Array<[number, number, number]> = [
-          [rg.leftWallX - wallT, rg.leftFloorY - floorUnder, 0.02],
-        ];
-        for (let k = 0; k <= floorSteps; k++) {
-          const frac = k / floorSteps;
-          profile.push([
-            rg.leftWallX + (rg.rightWallX - rg.leftWallX) * frac,
-            rg.leftFloorY + (rg.rightFloorY - rg.leftFloorY) * frac,
-            0.2 + 0.6 * frac,
-          ]);
-        }
-        profile.push([rg.rightWallX + wallT, rg.rightFloorY - floorUnder, 0.98]);
-        return profile;
-      },
-      isLoop ? assets.loopFloorMat : assets.trackMat,
-      regLocal,
-    );
-    floorMesh.castShadow = isLoop ? !transparentLoops : !transparentTrack;
-    floorMesh.receiveShadow = true;
-    floorMesh.renderOrder = isLoop ? (transparentLoops ? 3 : 0) : transparentTrack ? 2 : 0;
+    const floorGeo = buildExtrudedStripGeometry(sub.samples, wallH, (rg) => {
+      const floorUnder = floorT / Math.max(0.6, Math.cos(rg.bankAngle));
+      const profile: Array<[number, number, number]> = [
+        [rg.leftWallX - wallT, rg.leftFloorY - floorUnder, 0.02],
+      ];
+      for (let k = 0; k <= floorSteps; k++) {
+        const frac = k / floorSteps;
+        profile.push([
+          rg.leftWallX + (rg.rightWallX - rg.leftWallX) * frac,
+          rg.leftFloorY + (rg.rightFloorY - rg.leftFloorY) * frac,
+          0.2 + 0.6 * frac,
+        ]);
+      }
+      profile.push([rg.rightWallX + wallT, rg.rightFloorY - floorUnder, 0.98]);
+      return profile;
+    });
+    if (isLoop) loopFloorGeos.push(floorGeo);
+    else regularFloorGeos.push(floorGeo);
+
+    const leftWallGeo = buildExtrudedStripGeometry(sub.samples, wallH, (rg) => {
+      const topBase = Math.max(rg.leftFloorY + 0.04, rg.leftTopY - rimH);
+      return [
+        [rg.leftWallX - wallT, rg.leftFloorY, 0.0],
+        [rg.leftWallX - wallT, topBase, 0.45],
+        [rg.leftWallX, topBase, 0.55],
+        [rg.leftWallX, rg.leftFloorY, 1.0],
+      ];
+    });
+    const rightWallGeo = buildExtrudedStripGeometry(sub.samples, wallH, (rg) => {
+      const topBase = Math.max(rg.rightFloorY + 0.04, rg.rightTopY - rimH);
+      return [
+        [rg.rightWallX, rg.rightFloorY, 0.0],
+        [rg.rightWallX, topBase, 0.45],
+        [rg.rightWallX + wallT, topBase, 0.55],
+        [rg.rightWallX + wallT, rg.rightFloorY, 1.0],
+      ];
+    });
+    if (isLoop) loopRailGeos.push(leftWallGeo, rightWallGeo);
+    else regularRailGeos.push(leftWallGeo, rightWallGeo);
+
+    const leftRimGeo = buildExtrudedStripGeometry(sub.samples, wallH, (rg) => {
+      const topBase = Math.max(rg.leftFloorY + 0.04, rg.leftTopY - rimH);
+      return [
+        [rg.leftWallX - wallT, topBase, 0.0],
+        [rg.leftWallX - wallT, rg.leftTopY, 0.3],
+        [rg.leftWallX, rg.leftTopY, 0.7],
+        [rg.leftWallX, topBase, 1.0],
+      ];
+    });
+    const rightRimGeo = buildExtrudedStripGeometry(sub.samples, wallH, (rg) => {
+      const topBase = Math.max(rg.rightFloorY + 0.04, rg.rightTopY - rimH);
+      return [
+        [rg.rightWallX, topBase, 0.0],
+        [rg.rightWallX, rg.rightTopY, 0.3],
+        [rg.rightWallX + wallT, rg.rightTopY, 0.7],
+        [rg.rightWallX + wallT, topBase, 1.0],
+      ];
+    });
+    rimGeos.push(leftRimGeo, rightRimGeo);
+  }
+
+  const mergedRegFloor = mergeStripBucket(regularFloorGeos, regLocal);
+  if (mergedRegFloor) {
+    const floorMesh = new THREE.Mesh(mergedRegFloor, assets.trackMat);
+    floorMesh.castShadow = !transparentTrack;
+    floorMesh.receiveShadow = !transparentTrack;
+    floorMesh.renderOrder = transparentTrack ? 2 : 0;
     group.add(floorMesh);
-    if (isLoop) loopFloorMeshes.push(floorMesh);
-    else regularFloorMeshes.push(floorMesh);
+    regularFloorMeshes.push(floorMesh);
+  }
 
-    // B) Left & Right Side Fences / Guardrails (upright & level on banked turns, toggleable clear plastic!)
-    const railIsClear = isLoop ? transparentLoops || transparentRails : transparentRails;
-    const railMat = isLoop ? assets.loopRailMat : assets.railMat;
+  const mergedLoopFloor = mergeStripBucket(loopFloorGeos, regLocal);
+  if (mergedLoopFloor) {
+    const floorMesh = new THREE.Mesh(mergedLoopFloor, assets.loopFloorMat);
+    floorMesh.castShadow = !transparentLoops;
+    floorMesh.receiveShadow = !transparentLoops;
+    floorMesh.renderOrder = transparentLoops ? 3 : 0;
+    group.add(floorMesh);
+    loopFloorMeshes.push(floorMesh);
+  }
 
-    const leftWallMesh = buildExtrudedStrip(
-      sub.samples,
-      wallH,
-      (rg) => {
-        const topBase = Math.max(rg.leftFloorY + 0.04, rg.leftTopY - rimH);
-        return [
-          [rg.leftWallX - wallT, rg.leftFloorY, 0.0],
-          [rg.leftWallX - wallT, topBase, 0.45],
-          [rg.leftWallX, topBase, 0.55],
-          [rg.leftWallX, rg.leftFloorY, 1.0],
-        ];
-      },
-      railMat,
-      regLocal,
-    );
-    leftWallMesh.castShadow = !railIsClear;
-    leftWallMesh.receiveShadow = !railIsClear;
-    leftWallMesh.renderOrder = railIsClear ? 4 : 0;
-    group.add(leftWallMesh);
+  const mergedRegRails = mergeStripBucket(regularRailGeos, regLocal);
+  if (mergedRegRails) {
+    const railMesh = new THREE.Mesh(mergedRegRails, assets.railMat);
+    railMesh.castShadow = !transparentRails;
+    railMesh.receiveShadow = !transparentRails;
+    railMesh.renderOrder = transparentRails ? 4 : 0;
+    group.add(railMesh);
+    regularRailMeshes.push(railMesh);
+  }
 
-    const rightWallMesh = buildExtrudedStrip(
-      sub.samples,
-      wallH,
-      (rg) => {
-        const topBase = Math.max(rg.rightFloorY + 0.04, rg.rightTopY - rimH);
-        return [
-          [rg.rightWallX, rg.rightFloorY, 0.0],
-          [rg.rightWallX, topBase, 0.45],
-          [rg.rightWallX + wallT, topBase, 0.55],
-          [rg.rightWallX + wallT, rg.rightFloorY, 1.0],
-        ];
-      },
-      railMat,
-      regLocal,
-    );
-    rightWallMesh.castShadow = !railIsClear;
-    rightWallMesh.receiveShadow = !railIsClear;
-    rightWallMesh.renderOrder = railIsClear ? 4 : 0;
-    group.add(rightWallMesh);
+  const loopRailsClear = transparentLoops || transparentRails;
+  const mergedLoopRails = mergeStripBucket(loopRailGeos, regLocal);
+  if (mergedLoopRails) {
+    const railMesh = new THREE.Mesh(mergedLoopRails, assets.loopRailMat);
+    railMesh.castShadow = !loopRailsClear;
+    railMesh.receiveShadow = !loopRailsClear;
+    railMesh.renderOrder = loopRailsClear ? 4 : 0;
+    group.add(railMesh);
+    loopRailMeshes.push(railMesh);
+  }
 
-    if (isLoop) {
-      loopRailMeshes.push(leftWallMesh, rightWallMesh);
-    } else {
-      regularRailMeshes.push(leftWallMesh, rightWallMesh);
-    }
-
-    // C) Crisp Solid Top Rim Cap along both rail crests (keeps track boundaries super readable even with clear fences!)
-    const leftRimMesh = buildExtrudedStrip(
-      sub.samples,
-      wallH,
-      (rg) => {
-        const topBase = Math.max(rg.leftFloorY + 0.04, rg.leftTopY - rimH);
-        return [
-          [rg.leftWallX - wallT, topBase, 0.0],
-          [rg.leftWallX - wallT, rg.leftTopY, 0.3],
-          [rg.leftWallX, rg.leftTopY, 0.7],
-          [rg.leftWallX, topBase, 1.0],
-        ];
-      },
-      assets.railRimMat,
-      regLocal,
-    );
-    leftRimMesh.castShadow = false;
-    leftRimMesh.receiveShadow = true;
-    group.add(leftRimMesh);
-
-    const rightRimMesh = buildExtrudedStrip(
-      sub.samples,
-      wallH,
-      (rg) => {
-        const topBase = Math.max(rg.rightFloorY + 0.04, rg.rightTopY - rimH);
-        return [
-          [rg.rightWallX, topBase, 0.0],
-          [rg.rightWallX, rg.rightTopY, 0.3],
-          [rg.rightWallX + wallT, rg.rightTopY, 0.7],
-          [rg.rightWallX + wallT, topBase, 1.0],
-        ];
-      },
-      assets.railRimMat,
-      regLocal,
-    );
-    rightRimMesh.castShadow = false;
-    rightRimMesh.receiveShadow = true;
-    group.add(rightRimMesh);
+  const mergedRims = mergeStripBucket(rimGeos, regLocal);
+  if (mergedRims) {
+    const rimMesh = new THREE.Mesh(mergedRims, assets.railRimMat);
+    rimMesh.castShadow = false;
+    rimMesh.receiveShadow = true;
+    group.add(rimMesh);
   }
 
   // 2. Blue snap-connector clips
@@ -262,7 +276,9 @@ export function buildTrackSectionGeometry(
     }
   }
   if (clipSamples.length > 0) {
-    const instClips = new THREE.InstancedMesh(assets.clipGeo, assets.clipMat, clipSamples.length);
+    const instClips = regLocal(
+      new THREE.InstancedMesh(assets.clipGeo, assets.clipMat, clipSamples.length),
+    );
     const m4 = new THREE.Matrix4();
     const basis = new THREE.Matrix4();
     const vX = new THREE.Vector3();
@@ -289,49 +305,82 @@ export function buildTrackSectionGeometry(
     group.add(instClips);
   }
 
-  // 3. Motorized flywheel booster gates
-  for (const booster of boostersSlice) {
-    const smp = sampleTrackAt(course, booster.sMid);
-    const bGroup = new THREE.Group();
-    orientGroupToSample(bGroup, smp);
+  // 3. Motorized flywheel booster gates (instanced into 5 draw calls total!)
+  if (boostersSlice.length > 0) {
+    const bCount = boostersSlice.length;
+    const instPods = regLocal(new THREE.InstancedMesh(assets.podGeo, assets.boosterHousingMat, bCount * 2));
+    const instFrames = regLocal(
+      new THREE.InstancedMesh(assets.boosterFrameGeo, assets.boosterTrimMat, bCount),
+    );
+    const instGlows = regLocal(new THREE.InstancedMesh(assets.glowStripGeo, assets.boostGlowMat, bCount));
+    const instPads = regLocal(new THREE.InstancedMesh(assets.boosterPadGeo, assets.boosterPadMat, bCount));
+    const instRollers = regLocal(
+      new THREE.InstancedMesh(assets.wheelGeo, assets.rollerMat, bCount * 2),
+    );
 
-    for (const side of [-1, 1]) {
-      const pod = new THREE.Mesh(assets.podGeo, assets.boosterHousingMat);
-      pod.position.set(side * (hw + 0.6), 0.42, 0);
-      pod.castShadow = true;
-      bGroup.add(pod);
+    const basis = new THREE.Matrix4();
+    const localM = new THREE.Matrix4();
+    const worldM = new THREE.Matrix4();
+    const vX = new THREE.Vector3();
+    const vY = new THREE.Vector3();
+    const vZ = new THREE.Vector3();
 
-      const stripe = new THREE.Mesh(assets.stripeGeo, assets.boosterTrimMat);
-      stripe.position.set(side * (hw + 0.6), 0.72, 0);
-      bGroup.add(stripe);
+    boostersSlice.forEach((booster, bIdx) => {
+      const smp = sampleTrackAt(course, booster.sMid);
+      vX.set(-smp.right.x, -smp.right.y, -smp.right.z);
+      vY.set(smp.normal.x, smp.normal.y, smp.normal.z);
+      vZ.set(smp.tangent.x, smp.tangent.y, smp.tangent.z);
+      basis.makeBasis(vX, vY, vZ);
+      basis.setPosition(smp.pos.x, smp.pos.y, smp.pos.z);
 
-      const roller = new THREE.Mesh(assets.wheelGeo, assets.rollerMat);
-      roller.position.set(side * (hw + 0.1), 0.34, 0);
-      roller.userData.spinDir = side;
-      bGroup.add(roller);
-      boosterRollers.push(roller);
-    }
+      instFrames.setMatrixAt(bIdx, basis);
 
-    const arch = new THREE.Mesh(assets.archGeo, assets.boosterTrimMat);
-    arch.position.set(0, 1.68, 0);
-    bGroup.add(arch);
+      localM.makeTranslation(0, 1.54, 0);
+      worldM.multiplyMatrices(basis, localM);
+      instGlows.setMatrixAt(bIdx, worldM);
 
-    const glowStrip = new THREE.Mesh(assets.glowStripGeo, assets.boostGlowMat);
-    glowStrip.position.set(0, 1.54, 0);
-    bGroup.add(glowStrip);
+      localM.makeTranslation(0, 0.035, 0);
+      worldM.multiplyMatrices(basis, localM);
+      instPads.setMatrixAt(bIdx, worldM);
 
-    const floorPad = new THREE.Mesh(assets.boosterPadGeo, assets.boosterPadMat);
-    floorPad.position.set(0, 0.035, 0);
-    floorPad.renderOrder = 3;
-    bGroup.add(floorPad);
+      for (let sIdx = 0; sIdx < 2; sIdx++) {
+        const side = sIdx === 0 ? -1 : 1;
+        const flatIdx = bIdx * 2 + sIdx;
 
-    for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(assets.postGeo, assets.boosterTrimMat);
-      post.position.set(side * (hw + 0.75), 1.15, 0);
-      bGroup.add(post);
-    }
+        localM.makeTranslation(side * (hw + 0.6), 0.42, 0);
+        worldM.multiplyMatrices(basis, localM);
+        instPods.setMatrixAt(flatIdx, worldM);
 
-    group.add(bGroup);
+        localM.makeTranslation(side * (hw + 0.1), 0.34, 0);
+        worldM.multiplyMatrices(basis, localM);
+        instRollers.setMatrixAt(flatIdx, worldM);
+        rollerInstances.push({
+          mesh: instRollers,
+          index: flatIdx,
+          baseMatrix: worldM.clone(),
+          spinDir: side,
+        });
+      }
+    });
+
+    instPods.castShadow = true;
+    instPods.instanceMatrix.needsUpdate = true;
+    instPods.computeBoundingSphere();
+
+    instFrames.instanceMatrix.needsUpdate = true;
+    instFrames.computeBoundingSphere();
+
+    instGlows.instanceMatrix.needsUpdate = true;
+    instGlows.computeBoundingSphere();
+
+    instPads.instanceMatrix.needsUpdate = true;
+    instPads.computeBoundingSphere();
+    instPads.renderOrder = 3;
+
+    instRollers.instanceMatrix.needsUpdate = true;
+    instRollers.computeBoundingSphere();
+
+    group.add(instPods, instFrames, instGlows, instPads, instRollers);
   }
 
   // 3b. Jump takeoff lip hazard markers (single InstancedMesh per section)
@@ -401,7 +450,7 @@ export function buildTrackSectionGeometry(
       assets.clampMat,
     );
     basePlate.position.set(localShift * 0.5, -0.28, 0);
-    basePlate.castShadow = true;
+    basePlate.castShadow = false;
     basePlate.receiveShadow = true;
     lGroup.add(basePlate);
 
@@ -491,7 +540,7 @@ export function buildTrackSectionGeometry(
 
   return {
     group,
-    boosterRollers,
+    rollerInstances,
     regularFloorMeshes,
     loopFloorMeshes,
     regularRailMeshes,
@@ -501,14 +550,6 @@ export function buildTrackSectionGeometry(
     },
   };
 }
-
-/**
- * Generates the glossy orange HotWheels U-channel coaster mesh,
- * blue snap-connector clips, motorized dual-roller boosters, open-sky loop supports,
- * ocean piers, start gate, and open-ocean finish buoys.
- * Also supports incremental on-the-fly chunk streaming & pruning for Endless Demo Track Mode,
- * and live crystal-clear plastic toggling for loop-the-loops and side guardrails!
- */
 
 export function orientGroupToSample(obj: THREE.Object3D, smp: TrackSample): void {
   obj.position.set(smp.pos.x, smp.pos.y, smp.pos.z);

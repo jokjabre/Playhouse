@@ -42,7 +42,10 @@ export function createGaragePedestal(
       heroCar.dispose();
       heroCar = null;
     }
-    heroCar = buildDieCastCarMesh(custom, maxAniso);
+    heroCar = buildDieCastCarMesh(custom, maxAniso, {
+      usePhysicalPaint: true,
+      liverySize: 512,
+    });
     heroCar.group.position.set(0, 0.27, 0);
     heroCar.group.scale.setScalar(1.65);
     group.add(heroCar.group);

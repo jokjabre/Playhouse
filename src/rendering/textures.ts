@@ -123,8 +123,13 @@ export function createCarLiveryTexture(
   accentHex: string,
   livery: LiveryId,
   maxAniso: number,
+  size = 512,
 ): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(512, 512);
+  const safeSize = size === 256 ? 256 : 512;
+  const [canvas, ctx] = makeCanvas(safeSize, safeSize);
+  if (safeSize !== 512) {
+    ctx.scale(safeSize / 512, safeSize / 512);
+  }
   ctx.fillStyle = paintHex;
   ctx.fillRect(0, 0, 512, 512);
 

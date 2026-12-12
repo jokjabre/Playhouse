@@ -179,9 +179,14 @@ const SAILBOAT_SPECS: ReadonlyArray<{ x: number; z: number; yaw: number; scale: 
 
 const SEABIRD_COUNT = 12;
 
+export interface SkyOceanEnvironmentOptions {
+  lowPower?: boolean;
+}
+
 export interface SkyOceanEnvironmentHandle {
   group: THREE.Group;
   setOceanVisible: (visible: boolean) => void;
+  setLowPowerMode: (lowPower: boolean) => void;
   triggerOceanRipple: (worldX: number, worldZ: number) => void;
   update: (dt: number, elapsed: number, focusX?: number, focusZ?: number) => void;
   dispose: () => void;
@@ -192,7 +197,10 @@ export interface SkyOceanEnvironmentHandle {
  * - In normal Race / TV Mode: sparkling turquoise ocean sits at Y = 0 with distant coastal islands.
  * - In Endless Demo Track Mode: ocean & islands are hidden for a clean, infinite sky-studio sandbox.
  */
-export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentHandle {
+export function buildSkyOceanEnvironment(
+  maxAniso: number,
+  options: SkyOceanEnvironmentOptions = {},
+): SkyOceanEnvironmentHandle {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -240,7 +248,10 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   oceanMesh.renderOrder = 1;
   oceanGroup.add(oceanMesh);
 
-  // === 2c. INSTANCED COASTAL SAILBOATS & GLIDING SEABIRDS ===
+  // === 2c. INSTANCED COASTAL SAILBOATS & GLIDING SEABIRDS (GPU parent transforms, zero per-frame uploads) ===
+  const boatGroup = new THREE.Group();
+  oceanGroup.add(boatGroup);
+
   const hullGeo = track(new THREE.BoxGeometry(1.8, 0.75, 4.6));
   const sailGeo = track(new THREE.ConeGeometry(1.5, 4.8, 3));
   const hullMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.08 }));
@@ -249,7 +260,29 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   const boatSailInst = new THREE.InstancedMesh(sailGeo, sailMat, SAILBOAT_SPECS.length);
   boatHullInst.frustumCulled = false;
   boatSailInst.frustumCulled = false;
-  oceanGroup.add(boatHullInst, boatSailInst);
+  boatGroup.add(boatHullInst, boatSailInst);
+
+  for (let i = 0; i < SAILBOAT_SPECS.length; i++) {
+    const b = SAILBOAT_SPECS[i];
+    const roll = Math.sin(b.phase) * 0.05;
+
+    _boatDummy.position.set(b.x, 0.32, b.z);
+    _boatDummy.rotation.set(0, b.yaw, roll);
+    _boatDummy.scale.setScalar(b.scale);
+    _boatDummy.updateMatrix();
+    boatHullInst.setMatrixAt(i, _boatDummy.matrix);
+
+    _boatDummy.position.set(b.x, 3.05, b.z);
+    _boatDummy.scale.set(b.scale * 0.42, b.scale, b.scale * 1.15);
+    _boatDummy.updateMatrix();
+    boatSailInst.setMatrixAt(i, _boatDummy.matrix);
+  }
+  boatHullInst.instanceMatrix.needsUpdate = true;
+  boatSailInst.instanceMatrix.needsUpdate = true;
+
+  const birdOrbitGroup = new THREE.Group();
+  birdOrbitGroup.position.set(120, 0, -40);
+  oceanGroup.add(birdOrbitGroup);
 
   const birdGeo = track(createSeabirdGeometry());
   const birdMat = track(
@@ -257,45 +290,22 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
   );
   const birdInst = new THREE.InstancedMesh(birdGeo, birdMat, SEABIRD_COUNT);
   birdInst.frustumCulled = false;
-  oceanGroup.add(birdInst);
+  birdOrbitGroup.add(birdInst);
 
-  const updateCoastalWildlife = (elapsed: number) => {
-    for (let i = 0; i < SAILBOAT_SPECS.length; i++) {
-      const b = SAILBOAT_SPECS[i];
-      const bobY = Math.sin(elapsed * 1.4 + b.phase) * 0.14;
-      const roll = Math.sin(elapsed * 1.1 + b.phase) * 0.06;
+  for (let i = 0; i < SEABIRD_COUNT; i++) {
+    const orbitRadius = 115 + (i % 4) * 42;
+    const angle = (i * Math.PI * 2) / SEABIRD_COUNT;
+    const cx = Math.cos(angle) * orbitRadius;
+    const cz = Math.sin(angle) * orbitRadius;
+    const cy = 44 + (i % 3) * 11;
 
-      _boatDummy.position.set(b.x, 0.32 + bobY, b.z);
-      _boatDummy.rotation.set(0, b.yaw, roll);
-      _boatDummy.scale.setScalar(b.scale);
-      _boatDummy.updateMatrix();
-      boatHullInst.setMatrixAt(i, _boatDummy.matrix);
-
-      _boatDummy.position.set(b.x, 3.05 + bobY, b.z);
-      _boatDummy.scale.set(b.scale * 0.42, b.scale, b.scale * 1.15);
-      _boatDummy.updateMatrix();
-      boatSailInst.setMatrixAt(i, _boatDummy.matrix);
-    }
-    boatHullInst.instanceMatrix.needsUpdate = true;
-    boatSailInst.instanceMatrix.needsUpdate = true;
-
-    for (let i = 0; i < SEABIRD_COUNT; i++) {
-      const orbitRadius = 115 + (i % 4) * 42;
-      const speed = 0.09 + (i % 3) * 0.03;
-      const angle = elapsed * speed + (i * Math.PI * 2) / SEABIRD_COUNT;
-      const cx = 120 + Math.cos(angle) * orbitRadius;
-      const cz = -40 + Math.sin(angle) * orbitRadius;
-      const cy = 44 + (i % 3) * 11 + Math.sin(elapsed * 1.6 + i) * 1.5;
-
-      _birdDummy.position.set(cx, cy, cz);
-      _birdDummy.rotation.set(0, -angle, Math.sin(elapsed * 3.5 + i) * 0.14);
-      _birdDummy.scale.setScalar(1.35 + (i % 2) * 0.35);
-      _birdDummy.updateMatrix();
-      birdInst.setMatrixAt(i, _birdDummy.matrix);
-    }
-    birdInst.instanceMatrix.needsUpdate = true;
-  };
-  updateCoastalWildlife(0);
+    _birdDummy.position.set(cx, cy, cz);
+    _birdDummy.rotation.set(0, -angle, Math.sin(i) * 0.12);
+    _birdDummy.scale.setScalar(1.35 + (i % 2) * 0.35);
+    _birdDummy.updateMatrix();
+    birdInst.setMatrixAt(i, _birdDummy.matrix);
+  }
+  birdInst.instanceMatrix.needsUpdate = true;
 
   // === 3. DISTANT LOW-POLY COASTAL ISLANDS FOR HORIZON DEPTH ===
   const islandPeakGeo = track(new THREE.ConeGeometry(1, 1, 7));
@@ -506,10 +516,27 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
 
   skyGroup.position.set(160, 0, 0);
 
+  let isLowPower = Boolean(options.lowPower);
+  const applyOceanPowerMode = (lowPower: boolean) => {
+    isLowPower = lowPower;
+    seabedMesh.visible = !lowPower;
+    oceanMat.transparent = !lowPower;
+    oceanMat.opacity = lowPower ? 1.0 : 0.82;
+    oceanMat.depthWrite = lowPower;
+    oceanMat.bumpMap = lowPower ? null : oceanBumpTex;
+    oceanMat.color.setHex(lowPower ? 0xd6f1fb : 0xffffff);
+    oceanMat.needsUpdate = true;
+  };
+  applyOceanPowerMode(isLowPower);
+
   return {
     group,
     setOceanVisible: (visible: boolean) => {
       oceanGroup.visible = visible;
+    },
+    setLowPowerMode: (lowPower: boolean) => {
+      if (lowPower === isLowPower) return;
+      applyOceanPowerMode(lowPower);
     },
     triggerOceanRipple: (worldX: number, worldZ: number) => {
       if (!oceanGroup.visible) return;
@@ -544,7 +571,9 @@ export function buildSkyOceanEnvironment(maxAniso: number): SkyOceanEnvironmentH
 
       if (oceanGroup.visible) {
         oceanMesh.position.y = Math.sin(elapsed * 1.1) * 0.04;
-        updateCoastalWildlife(elapsed);
+        boatGroup.position.y = Math.sin(elapsed * 1.3) * 0.12;
+        birdOrbitGroup.rotation.y = elapsed * 0.1;
+        birdOrbitGroup.position.y = Math.sin(elapsed * 1.4) * 1.2;
       }
 
       cloudInstanced.rotation.y = elapsed * 0.0045;
