@@ -3,8 +3,11 @@ import * as THREE from 'three';
 import { SoundEngine } from '../audio/soundEngine';
 import {
   createCameraDirectorState,
+  createSlowMoState,
   initTitleCameraLook,
   resetCameraDirectorState,
+  resetSlowMoState,
+  stepSlowMo,
   updateCamera,
 } from '../camera';
 import {
@@ -438,6 +441,9 @@ export function RaceViewport(props: RaceViewportProps) {
     let titleOrbitTime = 0;
     let tvDirectorClock = 0;
     const camDirector = createCameraDirectorState();
+    const slowMo = createSlowMoState();
+    const isSpectatorFollowMode = (mode: CameraMode) =>
+      mode === 'tv' || mode === 'action' || mode === 'spin' || mode === 'flyby';
     let lastPhase: GamePhase = propsRef.current.phase;
     let lastTimestamp = performance.now();
     let lastPlayerCarRef = propsRef.current.playerCar;
@@ -460,6 +466,7 @@ export function RaceViewport(props: RaceViewportProps) {
       trauma = 0;
       camInitialized = false;
       resetCameraDirectorState(camDirector);
+      resetSlowMoState(slowMo);
       inputCtrl.clearKeys();
     };
 
@@ -691,9 +698,20 @@ export function RaceViewport(props: RaceViewportProps) {
       const sortedNow = sortStandings(racers);
       const activeTvLead =
         sortedNow.find((c) => !c.inOcean && !c.hiddenForRespawn && !c.waitingToStart) ?? sortedNow[0];
-      const focusCar = activeShowCar ?? ((p.autoPilot && p.cameraMode === 'tv') || isDemo ? activeTvLead : player);
+      const focusCar =
+        activeShowCar ??
+        ((p.autoPilot && isSpectatorFollowMode(p.cameraMode)) || isDemo ? activeTvLead : player);
 
-      trackHandle?.updateVisuals(dt, elapsedVisual, simScale, raceTime);
+      const slowMoScale = stepSlowMo(slowMo, {
+        dt,
+        enabled: p.phase === 'playing' && flow.countdown <= 0 && !flow.showPanningToNext,
+        cameraMode: p.cameraMode,
+        focusCar,
+        loopBlend: camDirector.loopBlend,
+      });
+      const effectiveSimScale = simScale * slowMoScale;
+
+      trackHandle?.updateVisuals(dt, elapsedVisual, effectiveSimScale, raceTime);
 
       garagePedestal.update(dt, p.phase === 'garage');
 
@@ -738,7 +756,7 @@ export function RaceViewport(props: RaceViewportProps) {
             trackHandle?.pruneBehind(trailingS - 95);
           }
 
-          const simDt = dt * simScale;
+          const simDt = dt * effectiveSimScale;
           const prevRaceTime = raceTime;
           const prevShowCarElapsed = flow.showCarElapsed;
           raceTime += simDt;
@@ -775,7 +793,7 @@ export function RaceViewport(props: RaceViewportProps) {
               const evWallScrub = evBuf[eo + 5];
               const evInBooster = evBuf[eo + 6] > 0.5;
 
-              if (evBoosted && (r === focusCar || r.isPlayer || p.cameraMode === 'tv')) {
+              if (evBoosted && (r === focusCar || r.isPlayer || isSpectatorFollowMode(p.cameraMode))) {
                 if (r === focusCar) {
                   sound.playBoosterBlast();
                   trauma = Math.min(1, trauma + 0.14);
@@ -810,7 +828,7 @@ export function RaceViewport(props: RaceViewportProps) {
               }
               if (evSplashedOcean) {
                 skyStudio.triggerOceanRipple(r.pos.x, r.pos.z);
-                if (r === focusCar || r.isPlayer || p.cameraMode === 'tv') {
+                if (r === focusCar || r.isPlayer || isSpectatorFollowMode(p.cameraMode)) {
                   sound.playWaterSplash();
                 }
                 particles.spawnOceanSpray(r.pos, Math.max(14, r.speed));
@@ -879,7 +897,7 @@ export function RaceViewport(props: RaceViewportProps) {
         }
       }
 
-      particles.update(dt);
+      particles.update(dt * (0.35 + 0.65 * slowMoScale));
 
       trauma = Math.max(0, trauma - dt * 2.2);
       if (p.phase === 'title') {
@@ -891,7 +909,8 @@ export function RaceViewport(props: RaceViewportProps) {
         postSortedNow.find((c) => !c.inOcean && !c.hiddenForRespawn && !c.waitingToStart) ??
         postSortedNow[0];
       const postFocusCar =
-        activeShowCar ?? ((p.autoPilot && p.cameraMode === 'tv') || isDemo ? postTvLead : player);
+        activeShowCar ??
+        ((p.autoPilot && isSpectatorFollowMode(p.cameraMode)) || isDemo ? postTvLead : player);
 
       const camResult = updateCamera({
         camera,

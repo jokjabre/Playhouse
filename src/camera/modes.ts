@@ -64,6 +64,7 @@ interface CameraTargetPose {
   posDamp: number;
   lookDamp: number;
   useC1DirectorRig: boolean;
+  snapCut: boolean;
 }
 
 // Module-level scratch state (zero per-frame GC allocations)
@@ -89,6 +90,7 @@ const _pose: CameraTargetPose = {
   posDamp: 5.5,
   lookDamp: 6.5,
   useC1DirectorRig: false,
+  snapCut: false,
 };
 
 export function initTitleCameraLook(camera: THREE.PerspectiveCamera, titleCenter: Vec3): void {
@@ -407,12 +409,209 @@ function applyOrbitCamera(ctx: CameraFrameContext, pose: CameraTargetPose, share
   pose.lookZ = _vPos.z;
 }
 
+function applySpinCamera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame): void {
+  if (ctx.cameraMode !== 'spin') return;
+
+  const t = ctx.tvDirectorClock;
+  // Calm ~14s full 360° orbit so a child can easily follow the cars
+  const ang = t * 0.45 + ctx.pointerOrbitAngle;
+  const zoomWave = Math.sin(t * 0.3);
+  const elevWave = Math.sin(t * 0.25);
+
+  const dist = THREE.MathUtils.clamp(
+    (8.6 - zoomWave * 1.8 + shared.widthLift * 0.6 + shared.dCamBack * 0.4) *
+      THREE.MathUtils.lerp(1.0, 0.88, shared.mobilePortrait),
+    4.5,
+    22,
+  );
+  // Gently rises above and dips beneath the see-through track deck
+  const height = elevWave * 3.4 + 2.0 + shared.dCamHeight * 0.5;
+
+  pose.useC1DirectorRig = true;
+  pose.posDamp = 7.5;
+  pose.lookDamp = 7.5;
+
+  // Use heavily smoothed director velocity (zero bounce/stabilization jitter) with modest lead
+  const baseX = _vPos.x + ctx.camDirector.smoothVel.x * 0.22;
+  const baseY = _vPos.y + ctx.camDirector.smoothVel.y * 0.12;
+  const baseZ = _vPos.z + ctx.camDirector.smoothVel.z * 0.22;
+
+  pose.fov = 44 + shared.mobilePortrait * 6 + zoomWave * 4.5 + Math.min(4, shared.camFocus.speed * 0.08);
+  pose.camX = baseX + Math.cos(ang) * dist;
+  pose.camY = baseY + height;
+  pose.camZ = baseZ + Math.sin(ang) * dist;
+  pose.lookX = baseX;
+  pose.lookY = baseY + 0.35;
+  pose.lookZ = baseZ;
+}
+
+function pickNextFlybyAnchor(ctx: CameraFrameContext, camFocus: RacerState): void {
+  const dir = ctx.camDirector;
+  const remaining = Math.max(0, ctx.course.totalLength - camFocus.s);
+  const lookAhead = remaining > 12 ? Math.min(remaining - 2, 30 + (dir.flybyCutIndex % 3) * 6) : 0;
+  const anchorS = THREE.MathUtils.clamp(camFocus.s + lookAhead, 0, ctx.course.totalLength);
+  const smp = sampleTrackAt(ctx.course, anchorS);
+  const pattern = dir.flybyCutIndex % 4;
+  const halfW = ctx.course.trackHalfWidth;
+
+  let sideOffset = (halfW + 3.4) * (pattern % 2 === 0 ? 1 : -1);
+  let heightOffset = 2.6;
+  if (pattern === 1 && smp.pos.y > 4.5) {
+    // Low under-track angle looking up through the see-through deck
+    sideOffset = -(halfW * 0.6 + 1.5);
+    heightOffset = -2.2;
+  } else if (pattern === 2) {
+    sideOffset = -(halfW + 4.0);
+    heightOffset = 6.2;
+  } else if (pattern === 3 && smp.pos.y > 4.8) {
+    sideOffset = 0.6;
+    heightOffset = -2.0;
+  }
+
+  dir.flybyAnchorS = anchorS;
+  dir.flybyAnchorPos.x = smp.pos.x + smp.right.x * sideOffset;
+  dir.flybyAnchorPos.y = Math.max(2.4, smp.pos.y + heightOffset);
+  dir.flybyAnchorPos.z = smp.pos.z + smp.right.z * sideOffset;
+  dir.flybyAnchorActive = true;
+  dir.flybyCutIndex += 1;
+}
+
+function applyFlybyCamera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame): void {
+  if (ctx.cameraMode !== 'flyby') return;
+
+  const dir = ctx.camDirector;
+  const camFocus = shared.camFocus;
+  const dx = _vPos.x - dir.flybyAnchorPos.x;
+  const dy = _vPos.y - dir.flybyAnchorPos.y;
+  const dz = _vPos.z - dir.flybyAnchorPos.z;
+  const distSq = dx * dx + dy * dy + dz * dz;
+
+  const needNewAnchor =
+    !dir.flybyAnchorActive ||
+    camFocus.s < dir.flybyAnchorS - 80 ||
+    camFocus.s > dir.flybyAnchorS + 16 ||
+    distSq > 68 * 68;
+
+  if (needNewAnchor) {
+    pickNextFlybyAnchor(ctx, camFocus);
+    pose.snapCut = true;
+  }
+
+  const dist = Math.hypot(
+    _vPos.x - dir.flybyAnchorPos.x,
+    _vPos.y - dir.flybyAnchorPos.y,
+    _vPos.z - dir.flybyAnchorPos.z,
+  );
+  // Gentle telephoto zoom-in at distance, widening smoothly as cars pass
+  const closeBlend = 1 - THREE.MathUtils.clamp((dist - 6) / 30, 0, 1);
+  pose.useC1DirectorRig = true;
+  pose.posDamp = 30;
+  pose.lookDamp = 7.5;
+  pose.fov = THREE.MathUtils.lerp(32, 50, closeBlend) + shared.mobilePortrait * 6;
+  pose.camX = dir.flybyAnchorPos.x;
+  pose.camY = dir.flybyAnchorPos.y;
+  pose.camZ = dir.flybyAnchorPos.z;
+  pose.lookX = _vPos.x;
+  pose.lookY = _vPos.y + 0.35;
+  pose.lookZ = _vPos.z;
+}
+
+function applyActionCamera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame): void {
+  if (ctx.cameraMode !== 'action') return;
+
+  const dir = ctx.camDirector;
+  const t = ctx.tvDirectorClock;
+  // Long, calm shot holds (~7.5s) so a child has plenty of time to watch and process each view
+  const shotDuration = 7.5;
+  dir.actionShotTimer += ctx.dt;
+  if (dir.actionShotTimer >= shotDuration) {
+    dir.actionShotTimer = 0;
+    dir.actionShotIndex = (dir.actionShotIndex + 1) % 4;
+  }
+
+  const shot = dir.actionShotIndex;
+  let targetYaw = 0.45; // 0 = directly behind, PI = directly in front
+  let targetDist = 7.2;
+  let targetHeight = 2.0;
+  let targetFov = 48 + shared.mobilePortrait * 6;
+
+  if (shot === 0) {
+    // Low-quarter chase with gentle speed zoom
+    targetYaw = 0.45;
+    targetDist = 6.6;
+    targetHeight = 1.9 + shared.dCamHeight * 0.3;
+    targetFov = 50 + shared.mobilePortrait * 6 + Math.min(4, shared.camFocus.speed * 0.08);
+  } else if (shot === 1) {
+    // Calm 360° under/over orbit through the see-through track
+    targetYaw = t * 0.5 + ctx.pointerOrbitAngle;
+    targetDist = 7.8;
+    targetHeight = 1.8 + Math.sin(t * 0.3) * 3.0;
+    targetFov = 45 + shared.mobilePortrait * 6 + Math.sin(t * 0.35) * 4;
+  } else if (shot === 2) {
+    // Front Hero Reverse Cam: smoothly arcs around to the front looking back at the car
+    targetYaw = Math.PI - 0.28;
+    targetDist = 7.8;
+    targetHeight = 2.1 + shared.dCamHeight * 0.3;
+    targetFov = 42 + shared.mobilePortrait * 6;
+  } else {
+    // Slow overhead crane sweep
+    const sweep = Math.sin(t * 0.38);
+    targetYaw = sweep * 0.95;
+    targetDist = 8.4;
+    targetHeight = 5.4 - sweep * 1.8;
+    targetFov = 44 + shared.mobilePortrait * 6 - sweep * 3;
+  }
+
+  // Smoothly blend into airborne hero angle on jumps
+  const jb = dir.jumpBlend;
+  if (jb > 0.005) {
+    targetYaw = THREE.MathUtils.lerp(targetYaw, t * 0.65 + 1.1, jb);
+    targetDist = THREE.MathUtils.lerp(targetDist, 7.4, jb);
+    targetHeight = THREE.MathUtils.lerp(targetHeight, 1.5 + Math.sin(t * 0.45) * 1.1, jb);
+    targetFov = THREE.MathUtils.lerp(targetFov, 42 + shared.mobilePortrait * 6, jb);
+  }
+
+  // Smoothly morph in spherical coordinates around the car so it NEVER cuts across empty space
+  const morphAlpha = 1 - Math.exp(-1.8 * ctx.dt);
+  const dYaw = Math.atan2(Math.sin(targetYaw - dir.actionYawOffset), Math.cos(targetYaw - dir.actionYawOffset));
+  dir.actionYawOffset += dYaw * morphAlpha;
+  dir.actionDist = THREE.MathUtils.lerp(dir.actionDist, targetDist, morphAlpha);
+  dir.actionHeight = THREE.MathUtils.lerp(dir.actionHeight, targetHeight, morphAlpha);
+  dir.actionFov = THREE.MathUtils.lerp(dir.actionFov, targetFov, morphAlpha);
+
+  const dist = dir.actionDist * THREE.MathUtils.lerp(1.0, 0.88, shared.mobilePortrait);
+  const backComp = Math.cos(dir.actionYawOffset) * dist;
+  const sideComp = Math.sin(dir.actionYawOffset) * dist;
+
+  pose.useC1DirectorRig = true;
+  pose.posDamp = 7.5;
+  pose.lookDamp = 7.5;
+
+  // Use heavily smoothed director velocity (zero bounce/stabilization jitter) with modest lead
+  const baseX = _vPos.x + ctx.camDirector.smoothVel.x * 0.22;
+  const baseY = _vPos.y + ctx.camDirector.smoothVel.y * 0.12;
+  const baseZ = _vPos.z + ctx.camDirector.smoothVel.z * 0.22;
+
+  pose.fov = dir.actionFov;
+  pose.camX = baseX - shared.fwdX * backComp + shared.sideX * sideComp;
+  pose.camY = baseY + dir.actionHeight;
+  pose.camZ = baseZ - shared.fwdZ * backComp + shared.sideZ * sideComp;
+  pose.lookX = baseX;
+  pose.lookY = baseY + 0.35;
+  pose.lookZ = baseZ;
+
+  applyLoopCraneBlend(ctx, pose, shared, _vPos);
+}
+
 function applyCameraRigSmoothing(ctx: CameraFrameContext, pose: CameraTargetPose): boolean {
   const { camera, camDirector, dt } = ctx;
   _vCamTarget.set(pose.camX, pose.camY, pose.camZ);
   _vCamLook.set(pose.lookX, pose.lookY, pose.lookZ);
 
   if (pose.useC1DirectorRig) {
+    if (pose.snapCut) {
+      camDirector.initialized = false;
+    }
     stepC1CameraRig(camDirector, _vCamTarget, _vCamLook, pose.posDamp, pose.lookDamp, dt);
     camera.position.set(camDirector.camPos.x, camDirector.camPos.y, camDirector.camPos.z);
     _vSmoothedLook.set(camDirector.lookPos.x, camDirector.lookPos.y, camDirector.lookPos.z);
@@ -421,7 +620,7 @@ function applyCameraRigSmoothing(ctx: CameraFrameContext, pose: CameraTargetPose
     return true;
   }
 
-  if (!ctx.camInitialized) {
+  if (!ctx.camInitialized || pose.snapCut) {
     camera.position.copy(_vCamTarget);
     _vSmoothedLook.copy(_vCamLook);
     camera.up.set(pose.upX, pose.upY, pose.upZ).normalize();
@@ -455,8 +654,13 @@ export function updateCamera(ctx: CameraFrameContext): CameraUpdateResult {
     };
   }
 
-  const cameraPool = ctx.activeShowCar ? [ctx.activeShowCar] : ctx.sortedNow;
-  const panSlideSpeed = ctx.showPanningToNext ? Math.max(145, ctx.course.totalLength * 0.9) : 42.0;
+  const isPackMode = ctx.cameraMode === 'tv' || ctx.cameraMode === 'broadcast';
+  const cameraPool = ctx.activeShowCar
+    ? [ctx.activeShowCar]
+    : !isPackMode && ctx.focusCar.isPlayer && ctx.focusCar.s < (ctx.sortedNow[0]?.s ?? 0) - 2
+      ? [ctx.focusCar]
+      : ctx.sortedNow;
+  const panSlideSpeed = ctx.showPanningToNext ? Math.max(145, ctx.course.totalLength * 0.9) : 85.0;
   const interpCtx: PoseInterpContext | undefined =
     ctx.prevPoses && ctx.racerIndexById
       ? {
@@ -549,8 +753,12 @@ export function updateCamera(ctx: CameraFrameContext): CameraUpdateResult {
   _pose.posDamp = 5.5;
   _pose.lookDamp = 6.5;
   _pose.useC1DirectorRig = false;
+  _pose.snapCut = false;
 
   applyTvCamera(ctx, _pose, shared);
+  applyActionCamera(ctx, _pose, shared);
+  applySpinCamera(ctx, _pose, shared);
+  applyFlybyCamera(ctx, _pose, shared);
   applyBroadcastCamera(ctx, _pose, shared);
   applyChaseCamera(ctx, _pose, shared);
   applyHoodCamera(ctx, _pose, shared);

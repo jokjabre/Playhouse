@@ -61,7 +61,16 @@ const ResultsModal = lazy(() =>
   import('./ui/menus/ResultsModal').then((m) => ({ default: m.ResultsModal })),
 );
 
-const CAMERA_ORDER: CameraMode[] = ['tv', 'chase', 'hood', 'broadcast', 'orbit'];
+const CAMERA_ORDER: CameraMode[] = [
+  'tv',
+  'action',
+  'spin',
+  'flyby',
+  'chase',
+  'hood',
+  'broadcast',
+  'orbit',
+];
 const clampCarCount = (n: number): CarCountSetting => Math.max(1, Math.min(16, Math.round(n)));
 
 export default function App() {

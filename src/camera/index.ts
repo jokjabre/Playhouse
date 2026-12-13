@@ -15,3 +15,10 @@ export {
   initTitleCameraLook,
   updateCamera,
 } from './modes';
+export {
+  createSlowMoState,
+  resetSlowMoState,
+  type SlowMoState,
+  type SlowMoStepInput,
+  stepSlowMo,
+} from './slowMo';

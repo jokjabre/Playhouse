@@ -1,7 +1,15 @@
 export type ChassisId = 'twin-mill' | 'apex-proto' | 'baja-gt';
 export type LiveryId = 'clean' | 'rally-stripes' | 'flames' | 'checkered';
 export type WheelId = 'chrome-5spoke' | 'gold-mesh' | 'aero-disc' | 'redline';
-export type CameraMode = 'tv' | 'chase' | 'hood' | 'broadcast' | 'orbit';
+export type CameraMode =
+  | 'tv'
+  | 'action'
+  | 'spin'
+  | 'flyby'
+  | 'chase'
+  | 'hood'
+  | 'broadcast'
+  | 'orbit';
 export type GamePhase = 'title' | 'garage' | 'playing' | 'paused' | 'gameover';
 export type LoopCountSetting = 'random' | 0 | 1 | 2 | 3 | 5 | 'endless';
 export type CarCountSetting = number;

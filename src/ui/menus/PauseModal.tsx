@@ -69,6 +69,9 @@ type PauseSection = 'camera' | 'visuals' | 'track' | null;
 
 const CAMERA_SHORT_LABEL: Record<CameraMode, string> = {
   tv: 'TV',
+  action: 'Action',
+  spin: 'Spin',
+  flyby: 'Flyby',
   chase: 'Chase',
   hood: 'Hood',
   broadcast: 'Wide',

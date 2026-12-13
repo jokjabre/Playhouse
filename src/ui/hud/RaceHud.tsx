@@ -35,6 +35,9 @@ interface RaceHudProps {
 
 const CAMERA_MODES: Array<{ id: CameraMode; shortLabel: string }> = [
   { id: 'tv', shortLabel: 'TV' },
+  { id: 'action', shortLabel: 'Action' },
+  { id: 'spin', shortLabel: 'Spin' },
+  { id: 'flyby', shortLabel: 'Flyby' },
   { id: 'chase', shortLabel: 'Chase' },
   { id: 'hood', shortLabel: 'Hood' },
   { id: 'broadcast', shortLabel: 'Wide' },

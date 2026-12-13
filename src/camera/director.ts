@@ -53,6 +53,18 @@ export interface CameraDirectorState {
   lookPos: Vec3;
   /** Last active loop index so loop fade-out stays smooth after exiting a loop. */
   lastLoopIndex: number;
+  /** Flyby camera stationary anchor arc-length and world position. */
+  flybyAnchorS: number;
+  flybyAnchorPos: Vec3;
+  flybyAnchorActive: boolean;
+  flybyCutIndex: number;
+  /** Action director choreographed shot state. */
+  actionShotIndex: number;
+  actionShotTimer: number;
+  actionYawOffset: number;
+  actionDist: number;
+  actionHeight: number;
+  actionFov: number;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -81,6 +93,16 @@ export function createCameraDirectorState(): CameraDirectorState {
     midLookPos: { x: 0, y: 0, z: 0 },
     lookPos: { x: 0, y: 0, z: 0 },
     lastLoopIndex: -1,
+    flybyAnchorS: 0,
+    flybyAnchorPos: { x: 0, y: 0, z: 0 },
+    flybyAnchorActive: false,
+    flybyCutIndex: 0,
+    actionShotIndex: 0,
+    actionShotTimer: 0,
+    actionYawOffset: 0.45,
+    actionDist: 7.5,
+    actionHeight: 2.2,
+    actionFov: 48,
   };
 }
 
@@ -96,6 +118,16 @@ export function resetCameraDirectorState(state: CameraDirectorState): void {
   state.loopBlend = 0;
   state.waterBlend = 0;
   state.lastLoopIndex = -1;
+  state.flybyAnchorS = 0;
+  state.flybyAnchorPos = { x: 0, y: 0, z: 0 };
+  state.flybyAnchorActive = false;
+  state.flybyCutIndex = 0;
+  state.actionShotIndex = 0;
+  state.actionShotTimer = 0;
+  state.actionYawOffset = 0.45;
+  state.actionDist = 7.5;
+  state.actionHeight = 2.2;
+  state.actionFov = 48;
 }
 
 /**
