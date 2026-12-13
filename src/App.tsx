@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RaceViewport } from './rendering/RaceViewport';
+import { OfflineIndicator } from './ui/controls/PWAInstallButton';
 import { FpsCounter } from './ui/hud/FpsCounter';
 import {
   deleteCustomPhysicsPreset,
@@ -37,18 +38,28 @@ import type {
   PhysicsPreset,
   PhysicsSectionId,
   RaceSnapshot,
+  RenderDiagnostics,
   SectionPreset,
   SimMode,
   SimPace,
   StartMode,
 } from './types';
-import { PhysicsLabPanel } from './ui/controls/physicsLab/PhysicsLabPanel';
-import { GarageDrawer } from './ui/garage/GarageDrawer';
 import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
-import { PauseModal } from './ui/menus/PauseModal';
-import { ResultsModal } from './ui/menus/ResultsModal';
 import { TitleOverlay } from './ui/menus/TitleOverlay';
 import { useTvSpatialNavigation } from './ui/navigation/tvNavigation';
+
+const PhysicsLabPanel = lazy(() =>
+  import('./ui/controls/physicsLab/PhysicsLabPanel').then((m) => ({ default: m.PhysicsLabPanel })),
+);
+const GarageDrawer = lazy(() =>
+  import('./ui/garage/GarageDrawer').then((m) => ({ default: m.GarageDrawer })),
+);
+const PauseModal = lazy(() =>
+  import('./ui/menus/PauseModal').then((m) => ({ default: m.PauseModal })),
+);
+const ResultsModal = lazy(() =>
+  import('./ui/menus/ResultsModal').then((m) => ({ default: m.ResultsModal })),
+);
 
 const CAMERA_ORDER: CameraMode[] = ['tv', 'chase', 'hood', 'broadcast', 'orbit'];
 const VALID_CAR_COUNTS: CarCountSetting[] = [1, 3, 6, 8, 12];
@@ -59,6 +70,7 @@ export default function App() {
   const startInTv = initialParams.get('tv') === '1';
   const startAuto = initialParams.get('autostart') === '1';
   const startWater = initialParams.get('water') === '1';
+  const debugMode = initialParams.get('debug') === '1';
   const paramCars = Number(initialParams.get('cars'));
   const initialCarCount: CarCountSetting = VALID_CAR_COUNTS.includes(paramCars as CarCountSetting)
     ? (paramCars as CarCountSetting)
@@ -117,16 +129,16 @@ export default function App() {
   const [countdownNum, setCountdownNum] = useState<number>(0);
   const [lastSnapshot, setLastSnapshot] = useState<RaceSnapshot | null>(null);
   const [hudControlsVisible, setHudControlsVisible] = useState<boolean>(true);
-  const fpsListenerRef = useRef<((fps: number) => void) | null>(null);
+  const diagListenerRef = useRef<((diag: RenderDiagnostics) => void) | null>(null);
   const hudHideTimerRef = useRef<number | null>(null);
   const touchInputRef = useRef<TouchDriveInput>({ steer: 0, tuck: false, brake: false });
 
-  const registerFpsListener = useCallback((listener: ((fps: number) => void) | null) => {
-    fpsListenerRef.current = listener;
+  const registerDiagListener = useCallback((listener: ((diag: RenderDiagnostics) => void) | null) => {
+    diagListenerRef.current = listener;
   }, []);
 
-  const handleFpsUpdate = useCallback((nextFps: number) => {
-    fpsListenerRef.current?.(nextFps);
+  const handleDiagnosticsUpdate = useCallback((nextDiag: RenderDiagnostics) => {
+    diagListenerRef.current?.(nextDiag);
   }, []);
 
   const clearHudHideTimer = useCallback(() => {
@@ -470,10 +482,11 @@ export default function App() {
         onShuffleTrack={handleShuffleSeed}
         touchInputRef={touchInputRef}
         onCanvasTap={wakeHudControls}
-        onFpsUpdate={handleFpsUpdate}
+        onDiagnosticsUpdate={handleDiagnosticsUpdate}
       />
 
-      <FpsCounter registerListener={registerFpsListener} />
+      <FpsCounter registerListener={registerDiagListener} debugMode={debugMode} />
+      <OfflineIndicator />
 
       {phase === 'title' && (
         <TitleOverlay
@@ -502,12 +515,14 @@ export default function App() {
       )}
 
       {phase === 'garage' && (
-        <GarageDrawer
-          car={playerCar}
-          onChange={handleCarChange}
-          onBack={() => setPhase('title')}
-          onRace={() => startNewRace({ freshSeed: true })}
-        />
+        <Suspense fallback={null}>
+          <GarageDrawer
+            car={playerCar}
+            onChange={handleCarChange}
+            onBack={() => setPhase('title')}
+            onRace={() => startNewRace({ freshSeed: true })}
+          />
+        </Suspense>
       )}
 
       {phase === 'playing' && (
@@ -529,79 +544,85 @@ export default function App() {
       )}
 
       {phase === 'playing' && simMode === 'demo' && (
-        <PhysicsLabPanel
-          config={demoPhysics}
-          defaultRaceConfig={defaultRacePhysics}
-          factoryConfig={factoryPhysics}
-          isAppliedAsRaceDefault={isDemoAppliedAsDefault}
-          isSavedDefaultFactory={isSavedDefaultFactory}
-          savedPresets={savedPresets}
-          savedSectionPresets={savedSectionPresets}
-          carCount={carCount}
-          courseStyleId={courseId}
-          customTrack={customTrack}
-          onChangeConfig={setDemoPhysics}
-          onApplyAsRaceDefault={handleApplyAsRaceDefault}
-          onRevertToRaceDefault={handleRevertToRaceDefault}
-          onSetSavedDefaultAsFactory={handleSetSavedDefaultAsFactory}
-          onResetFactory={handleResetFactory}
-          onSavePreset={handleSavePreset}
-          onDeletePreset={handleDeletePreset}
-          onSaveSectionPreset={handleSaveSectionPreset}
-          onDeleteSectionPreset={handleDeleteSectionPreset}
-          onApplyImportedSections={handleApplyImportedSections}
-          onSelectCarCount={setCarCount}
-          onSelectStyle={setCourseId}
-          onChangeCustomTrack={handleCustomTrackChange}
-          onNudgePack={handleDemoNudge}
-          onRestartDemo={handleRestartCurrent}
-          onExitDemo={handleReturnToTitle}
-        />
+        <Suspense fallback={null}>
+          <PhysicsLabPanel
+            config={demoPhysics}
+            defaultRaceConfig={defaultRacePhysics}
+            factoryConfig={factoryPhysics}
+            isAppliedAsRaceDefault={isDemoAppliedAsDefault}
+            isSavedDefaultFactory={isSavedDefaultFactory}
+            savedPresets={savedPresets}
+            savedSectionPresets={savedSectionPresets}
+            carCount={carCount}
+            courseStyleId={courseId}
+            customTrack={customTrack}
+            onChangeConfig={setDemoPhysics}
+            onApplyAsRaceDefault={handleApplyAsRaceDefault}
+            onRevertToRaceDefault={handleRevertToRaceDefault}
+            onSetSavedDefaultAsFactory={handleSetSavedDefaultAsFactory}
+            onResetFactory={handleResetFactory}
+            onSavePreset={handleSavePreset}
+            onDeletePreset={handleDeletePreset}
+            onSaveSectionPreset={handleSaveSectionPreset}
+            onDeleteSectionPreset={handleDeleteSectionPreset}
+            onApplyImportedSections={handleApplyImportedSections}
+            onSelectCarCount={setCarCount}
+            onSelectStyle={setCourseId}
+            onChangeCustomTrack={handleCustomTrackChange}
+            onNudgePack={handleDemoNudge}
+            onRestartDemo={handleRestartCurrent}
+            onExitDemo={handleReturnToTitle}
+          />
+        </Suspense>
       )}
 
       {phase === 'paused' && (
-        <PauseModal
-          courseId={courseId}
-          customTrack={customTrack}
-          carCount={carCount}
-          startMode={startMode}
-          simPace={simPace}
-          autoPilot={autoPilot}
-          muted={muted}
-          cleanTvView={cleanTvView}
-          cameraMode={cameraMode}
-          cameraAxes={activePhysics}
-          factoryCameraAxes={factoryPhysics}
-          onSelectCourse={handleSelectCourse}
-          onChangeCustomTrack={handleCustomTrackChange}
-          onSelectCarCount={setCarCount}
-          onSelectStartMode={setStartMode}
-          onSelectPace={setSimPace}
-          onToggleAutoPilot={() => setAutoPilot((v) => !v)}
-          onToggleMute={handleToggleMute}
-          onToggleCleanTv={handleToggleCleanTv}
-          onCycleCamera={handleCameraCycle}
-          onChangeCameraAxes={handleChangeCameraAxes}
-          onShuffleTrack={() => {
-            handleShuffleSeed();
-            setPhase('playing');
-          }}
-          onResume={() => setPhase('playing')}
-          onRestart={handleRestartCurrent}
-          onOpenGarage={() => setPhase('garage')}
-          onTitle={handleReturnToTitle}
-        />
+        <Suspense fallback={null}>
+          <PauseModal
+            courseId={courseId}
+            customTrack={customTrack}
+            carCount={carCount}
+            startMode={startMode}
+            simPace={simPace}
+            autoPilot={autoPilot}
+            muted={muted}
+            cleanTvView={cleanTvView}
+            cameraMode={cameraMode}
+            cameraAxes={activePhysics}
+            factoryCameraAxes={factoryPhysics}
+            onSelectCourse={handleSelectCourse}
+            onChangeCustomTrack={handleCustomTrackChange}
+            onSelectCarCount={setCarCount}
+            onSelectStartMode={setStartMode}
+            onSelectPace={setSimPace}
+            onToggleAutoPilot={() => setAutoPilot((v) => !v)}
+            onToggleMute={handleToggleMute}
+            onToggleCleanTv={handleToggleCleanTv}
+            onCycleCamera={handleCameraCycle}
+            onChangeCameraAxes={handleChangeCameraAxes}
+            onShuffleTrack={() => {
+              handleShuffleSeed();
+              setPhase('playing');
+            }}
+            onResume={() => setPhase('playing')}
+            onRestart={handleRestartCurrent}
+            onOpenGarage={() => setPhase('garage')}
+            onTitle={handleReturnToTitle}
+          />
+        </Suspense>
       )}
 
       {phase === 'gameover' && lastSnapshot && (
-        <ResultsModal
-          snapshot={lastSnapshot}
-          hasNextCourse={true}
-          onRaceAgain={() => startNewRace({ freshSeed: true })}
-          onNextCourse={handleNextCourseFromResults}
-          onOpenGarage={() => setPhase('garage')}
-          onTitle={handleReturnToTitle}
-        />
+        <Suspense fallback={null}>
+          <ResultsModal
+            snapshot={lastSnapshot}
+            hasNextCourse={true}
+            onRaceAgain={() => startNewRace({ freshSeed: true })}
+            onNextCourse={handleNextCourseFromResults}
+            onOpenGarage={() => setPhase('garage')}
+            onTitle={handleReturnToTitle}
+          />
+        </Suspense>
       )}
     </main>
   );

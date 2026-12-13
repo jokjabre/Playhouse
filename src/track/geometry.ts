@@ -4,6 +4,7 @@ import {
   length,
   lerp,
   lerpV3,
+  mulberry32,
   normalize,
   rotateAroundAxis,
   scale,
@@ -12,7 +13,15 @@ import {
   sub,
   v3,
 } from "../math/vec3";
-import type { BoosterPlacement, LoopPlacement, OceanSplashZone, TrackCourse, TrackSample, Vec3 } from "../types";
+import type {
+  BoosterPlacement,
+  LoopPlacement,
+  OceanSplashZone,
+  TrackCourse,
+  TrackObstaclePlacement,
+  TrackSample,
+  Vec3,
+} from "../types";
 
 export type SegmentDef =
   | {
@@ -538,6 +547,18 @@ export function buildCourseFromSegments(config: {
     entryForward: entryFwd,
   };
 
+  const obsSeed = ((config.seed ?? 1337) ^ 0x5f3759df) >>> 0;
+  const obstacles = generateTrackObstacles({
+    samples,
+    halfWidth,
+    lanes,
+    sFrom: (config.startGateS ?? (lanes === 1 ? 21.2 : 12.6)) + 32,
+    sTo: totalLength - 26,
+    rng: mulberry32(obsSeed),
+    idStart: 1,
+    allowGates: lanes >= 3,
+  });
+
   return {
     id: config.id,
     name: config.name,
@@ -551,6 +572,7 @@ export function buildCourseFromSegments(config: {
     samples,
     boosters,
     loops,
+    obstacles,
     checkpoints,
     startElevation: samples[0]?.pos.y ?? 40,
     loopCount: loops.length,
@@ -559,6 +581,133 @@ export function buildCourseFromSegments(config: {
     seed: config.seed,
     isProcedural: config.isProcedural,
   };
+}
+
+/**
+ * Deterministic lateral position of any track obstacle at simulation time `timeSec`.
+ * Shared between headless physics and Three.js instanced rendering so moving gates match 1:1.
+ */
+export function computeObstacleLateral(obs: TrackObstaclePlacement, timeSec: number): number {
+  if (obs.kind !== 'gate' || !obs.swingAmp) return obs.lateral;
+  return obs.lateral + Math.sin(timeSec * 1.45 + (obs.phase ?? 0)) * obs.swingAmp;
+}
+
+/**
+ * Procedurally places fair, varied track obstacles (speed rings, chicane pylons, lane splitters,
+ * and oscillating slalom gates) on solid non-loop, non-gap, non-booster sections.
+ */
+export function generateTrackObstacles(params: {
+  samples: TrackSample[];
+  halfWidth: number;
+  lanes: number;
+  sFrom: number;
+  sTo: number;
+  rng: () => number;
+  idStart: number;
+  allowGates?: boolean;
+}): TrackObstaclePlacement[] {
+  const { samples, halfWidth, lanes, sFrom, sTo, rng, allowGates = true } = params;
+  const out: TrackObstaclePlacement[] = [];
+  if (samples.length < 20 || lanes < 2 || sTo - sFrom < 16) return out;
+
+  const isZoneClear = (sCenter: number): boolean => {
+    // Binary search for sample near sCenter
+    let lo = 0;
+    let hi = samples.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (samples[mid].s <= sCenter) lo = mid;
+      else hi = mid;
+    }
+    const idx = lo;
+    // Check ±10 samples (~6m) for gaps, loops, boosters, or extreme banking
+    const iMin = Math.max(0, idx - 10);
+    const iMax = Math.min(samples.length - 1, idx + 10);
+    for (let i = iMin; i <= iMax; i++) {
+      const smp = samples[i];
+      if (smp.isGap || smp.isLoop || smp.isBooster) return false;
+      if (Math.abs(smp.bankAngle) > 0.36) return false;
+    }
+    return true;
+  };
+
+  let nextId = params.idStart;
+  let curS = sFrom + 8 + rng() * 14;
+  while (curS < sTo) {
+    if (!isZoneClear(curS)) {
+      curS += 14;
+      continue;
+    }
+
+    const roll = rng();
+    if (roll < 0.36) {
+      // Glowing cyan/gold overhead speed ring gate (always rewards cars driving through!)
+      const maxOffset = Math.max(0, halfWidth - 1.35);
+      const lat = maxOffset > 0.2 ? (rng() * 2 - 1) * maxOffset * 0.65 : 0;
+      out.push({
+        id: `obs-${nextId++}`,
+        kind: 'speed-ring',
+        s: curS,
+        lateral: lat,
+        radius: Math.min(1.15, Math.max(0.85, halfWidth * 0.48)),
+      });
+    } else if (roll < 0.62 && lanes >= 3) {
+      // Sleek low center/offset lane splitter wedge on wide tracks
+      const offset = lanes >= 5 ? (rng() < 0.5 ? 0 : (rng() < 0.5 ? -1 : 1) * 0.9) : 0;
+      out.push({
+        id: `obs-${nextId++}`,
+        kind: 'splitter',
+        s: curS,
+        lateral: offset,
+        radius: 0.36,
+      });
+    } else if (roll < 0.84) {
+      // Staggered chicane safety pylons along alternating sides
+      const sideSign = rng() < 0.5 ? -1 : 1;
+      const pylonLat = sideSign * Math.max(0.45, halfWidth * 0.52);
+      out.push({
+        id: `obs-${nextId++}`,
+        kind: 'pylon',
+        s: curS,
+        lateral: pylonLat,
+        radius: 0.24,
+      });
+      if (curS + 9.5 < sTo && isZoneClear(curS + 9.5)) {
+        out.push({
+          id: `obs-${nextId++}`,
+          kind: 'pylon',
+          s: curS + 9.5,
+          lateral: -pylonLat,
+          radius: 0.24,
+        });
+      }
+    } else if (allowGates && lanes >= 3) {
+      // Gently oscillating slalom gate post
+      const amp = Math.min(halfWidth - 0.85, Math.max(0.55, halfWidth * 0.45));
+      out.push({
+        id: `obs-${nextId++}`,
+        kind: 'gate',
+        s: curS,
+        lateral: 0,
+        radius: 0.26,
+        swingAmp: amp,
+        phase: rng() * Math.PI * 2,
+      });
+    } else {
+      // Speed ring fallback on 2-lane tracks
+      out.push({
+        id: `obs-${nextId++}`,
+        kind: 'speed-ring',
+        s: curS,
+        lateral: 0,
+        radius: Math.min(1.05, halfWidth * 0.62),
+      });
+    }
+
+    curS += 44 + rng() * 24;
+  }
+
+  return out;
 }
 
 export function sampleTrackAt(course: TrackCourse, sInput: number): TrackSample {

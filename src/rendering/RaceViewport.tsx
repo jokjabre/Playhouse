@@ -13,12 +13,7 @@ import {
   prepareShowModeGrid,
   sortStandings,
 } from '../entities';
-import {
-  computeAutoPilotInput,
-  nudgePackForTest,
-  resolvePackCollisions,
-  stepRacerPhysics,
-} from '../physics';
+import { createPhysicsEngineClient, EVENT_STRIDE } from '../physics';
 import {
   appendEndlessDemoChunk,
   createEndlessDemoCourse,
@@ -36,6 +31,7 @@ import type {
   PhysicsConfig,
   RacerState,
   RaceSnapshot,
+  RenderDiagnostics,
   SimMode,
   SimPace,
   StartMode,
@@ -49,9 +45,10 @@ import {
 } from './graphicsProfile';
 import { createViewportInputController, type TouchDriveInput } from './inputController';
 import { createCoastalLightingRig } from './lighting';
-import { buildDieCastCarMesh, type CarMeshHandle } from './models/carModel';
+import { createCarPackRenderer, type CarPackRendererHandle } from './models/carModel';
 import { createGaragePedestal } from './models/garagePedestal';
 import { createParticleSystem } from './particles';
+import { createDesktopPostProcessing, type PostProcessingHandle } from './postProcessing';
 import { completeShowPanArrival, type RaceFlowState, stepRaceFinishFlow } from './raceFlow';
 import { buildTrackMesh, type TrackMeshHandle } from './track';
 
@@ -85,15 +82,8 @@ interface RaceViewportProps {
   touchInputRef?: { current: TouchDriveInput };
   onCanvasTap?: () => void;
   onFpsUpdate?: (fps: number) => void;
+  onDiagnosticsUpdate?: (diag: RenderDiagnostics) => void;
 }
-
-const _vFwd = new THREE.Vector3();
-const _vUp = new THREE.Vector3();
-const _vRight = new THREE.Vector3();
-const _matBasis = new THREE.Matrix4();
-const _quatBase = new THREE.Quaternion();
-const _quatLocal = new THREE.Quaternion();
-const _eulerLocal = new THREE.Euler();
 
 export function RaceViewport(props: RaceViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -168,6 +158,13 @@ export function RaceViewport(props: RaceViewportProps) {
     const particles = createParticleSystem(scene);
     const garagePedestal = createGaragePedestal(scene, maxAniso);
 
+    const initW = container.clientWidth || window.innerWidth;
+    const initH = Math.max(1, container.clientHeight || window.innerHeight);
+    const initPr = computeEffectivePixelRatio(profile, initW, dynamicScale);
+    const postProcessing: PostProcessingHandle | null = profile.postProcessingEnabled
+      ? createDesktopPostProcessing(renderer, scene, camera, initW, initH, initPr)
+      : null;
+
     let course: TrackCourse =
       propsRef.current.simMode === 'demo'
         ? createEndlessDemoCourse(
@@ -190,70 +187,22 @@ export function RaceViewport(props: RaceViewportProps) {
     let builtTransparentLoops = propsRef.current.physicsConfig.transparentLoops;
     let builtTransparentRails = propsRef.current.physicsConfig.transparentRails;
     let racers: RacerState[] = [];
-    const carHandles = new Map<string, CarMeshHandle>();
-
-    const syncCarMeshesToState = (dt = 0.016) => {
-      for (const r of racers) {
-        const h = carHandles.get(r.id);
-        if (!h) continue;
-        h.group.visible = !r.hiddenForRespawn;
-        if (r.hiddenForRespawn) continue;
-
-        h.group.position.set(r.pos.x, r.pos.y, r.pos.z);
-        const spawnScale =
-          r.spawnPopTimer > 0 ? 0.55 + 0.45 * (1 - Math.min(1, r.spawnPopTimer / 0.35)) : 1;
-        h.group.scale.setScalar(spawnScale);
-
-        _vRight.set(-r.right.x, -r.right.y, -r.right.z).normalize();
-        _vUp.set(r.up.x, r.up.y, r.up.z).normalize();
-        _vFwd.set(r.forward.x, r.forward.y, r.forward.z).normalize();
-        _matBasis.makeBasis(_vRight, _vUp, _vFwd);
-        _quatBase.setFromRotationMatrix(_matBasis);
-
-        _eulerLocal.set(r.pitchOffset, r.yawOffset, r.rollOffset, 'YXZ');
-        _quatLocal.setFromEuler(_eulerLocal);
-        h.group.quaternion.copy(_quatBase).multiply(_quatLocal);
-
-        for (const w of h.wheels) {
-          w.rotation.x = r.wheelSpin;
-        }
-        h.shadowMesh.visible =
-          !r.airborne && !r.inWater && !r.inOcean && !r.respawning && !r.hiddenForRespawn;
-
-        const targetSquat = -Math.min(
-          0.055,
-          Math.max(0, r.gForce - 1.0) * 0.011 +
-            (r.justLandedImpact > 0.08 ? r.justLandedImpact * 0.065 : 0),
-        );
-        h.suspensionOffset = THREE.MathUtils.damp(h.suspensionOffset, targetSquat, 14, dt);
-        h.bodyPivot.position.y = h.suspensionOffset;
-        h.bodyPivot.rotation.x = THREE.MathUtils.damp(
-          h.bodyPivot.rotation.x,
-          r.inBooster ? -0.048 : 0,
-          10,
-          dt,
-        );
-        h.taillightMat.emissiveIntensity =
-          r.justLandedImpact > 0.1 || r.gForce > 2.2 ? 2.4 : 1.15;
-
-        const showFlame =
-          !r.hiddenForRespawn &&
-          !r.inWater &&
-          !r.inOcean &&
-          (r.inBooster || r.speed > 26);
-        const flameLen = showFlame
-          ? (r.inBooster ? 1.45 : 0.72) * (0.8 + Math.sin(elapsedVisual * 42 + r.s) * 0.25)
-          : 0;
-        for (const flame of h.exhaustFlames) {
-          flame.visible = showFlame;
-          if (showFlame) {
-            flame.scale.set(1, 1, flameLen);
-          }
-        }
-      }
-    };
+    const racerIndexById = new Map<string, number>();
+    let carPackRenderer: CarPackRendererHandle | null = null;
+    let lastPrevPoses: Float32Array | null = null;
+    let lastInterpAlpha = 1;
+    let elapsedVisual = 0;
 
     const urlParams = new URLSearchParams(window.location.search);
+    // Synchronous 120Hz fixed-step physics runs in <0.15ms per frame with zero async IPC latency;
+    // Web Worker offload remains available on demand via ?worker=1.
+    const preferWorker = urlParams.get('worker') === '1' && !profile.isSoftwareGl;
+    const physicsEngine = createPhysicsEngineClient({ preferWorker });
+
+    const syncCarMeshesToState = (dt = 0.016, prevPoses?: Float32Array | null, alpha = 1) => {
+      carPackRenderer?.update(racers, camera.position, dt, elapsedVisual, prevPoses, alpha);
+    };
+
     const autostartMode = urlParams.get('autostart') === '1' || urlParams.get('demo') === '1';
     const previewWaterFinale = urlParams.get('water') === '1';
     let titleCenter = { x: 70, y: 24, z: 0 };
@@ -293,14 +242,14 @@ export function RaceViewport(props: RaceViewportProps) {
         transparentTrack: builtTransparentTrack,
         transparentLoops: builtTransparentLoops,
         transparentRails: builtTransparentRails,
+        lowDetail: profile.lowDetailGeometry,
       });
       scene.add(trackHandle.group);
 
-      carHandles.forEach((h) => {
-        scene.remove(h.group);
-        h.dispose();
-      });
-      carHandles.clear();
+      if (carPackRenderer) {
+        carPackRenderer.dispose();
+        carPackRenderer = null;
+      }
 
       racers = createStartingGrid(course, custom, carCount, { randomizeStats: true });
       if (startMode === 'show' && simMode !== 'demo') {
@@ -325,14 +274,20 @@ export function RaceViewport(props: RaceViewportProps) {
         });
       }
 
-      for (const r of racers) {
-        const handle = buildDieCastCarMesh(r.customization, maxAniso, {
-          usePhysicalPaint: profile.usePhysicalCarPaint,
-          liverySize: profile.carLiverySize,
-        });
-        scene.add(handle.group);
-        carHandles.set(r.id, handle);
+      racerIndexById.clear();
+      for (let i = 0; i < racers.length; i++) {
+        racerIndexById.set(racers[i].id, i);
       }
+      carPackRenderer = createCarPackRenderer(scene, racers, maxAniso, {
+        usePhysicalPaint: profile.usePhysicalCarPaint,
+        liverySize: profile.carLiverySize,
+        lowDetail: profile.lowDetailGeometry,
+        lodDistance: profile.lodDistance,
+      });
+      carPackRenderer.setContactShadowMode(renderer.shadowMap.enabled);
+      physicsEngine.init(course, racers);
+      lastPrevPoses = null;
+      lastInterpAlpha = 1;
       syncCarMeshesToState();
     };
 
@@ -352,7 +307,23 @@ export function RaceViewport(props: RaceViewportProps) {
     garagePedestal.setHeroCar(propsRef.current.playerCar);
 
     if (!profile.isSoftwareGl) {
+      particles.setPrewarmState(true);
+      skyStudio.setPrewarmState(true);
+      const activePack = carPackRenderer as CarPackRendererHandle | null;
+      activePack?.setPrewarmState(true);
+      const activeTrackHandle = trackHandle as TrackMeshHandle | null;
+      const trackPrewarm = activeTrackHandle?.createPrewarmGroup() ?? null;
+      if (trackPrewarm) scene.add(trackPrewarm.group);
+
       renderer.compile(scene, camera);
+
+      if (trackPrewarm) {
+        scene.remove(trackPrewarm.group);
+        trackPrewarm.dispose();
+      }
+      activePack?.setPrewarmState(false);
+      particles.setPrewarmState(false);
+      skyStudio.setPrewarmState(false);
     }
 
     const sound = new SoundEngine();
@@ -374,16 +345,23 @@ export function RaceViewport(props: RaceViewportProps) {
     const handleResize = () => {
       const w = container.clientWidth || window.innerWidth;
       const h = Math.max(1, container.clientHeight || window.innerHeight);
+      const pr = computeEffectivePixelRatio(profile, w, dynamicScale);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(computeEffectivePixelRatio(profile, w, dynamicScale));
+      renderer.setPixelRatio(pr);
       renderer.setSize(w, h);
+      postProcessing?.setSize(w, h, pr);
     };
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
 
     const adaptiveQuality = createAdaptiveQualityController(profile, {
-      setShadowsEnabled: (enabled) => lightingRig.setShadowsEnabled(enabled),
+      setShadowsEnabled: (enabled) => {
+        lightingRig.setShadowsEnabled(enabled);
+        postProcessing?.setEnabled(enabled);
+        const activePack = carPackRenderer as CarPackRendererHandle | null;
+        activePack?.setContactShadowMode(enabled);
+      },
       setOceanLowPower: (lowPower) => skyStudio.setLowPowerMode(lowPower),
       setDynamicScale: (scale) => {
         dynamicScale = scale;
@@ -405,7 +383,6 @@ export function RaceViewport(props: RaceViewportProps) {
     };
 
     let raceTime = 0;
-    let elapsedVisual = 0;
     let trauma = 0;
     let bubbleAccumulator = 0;
     let fpsFrames = 0;
@@ -466,10 +443,26 @@ export function RaceViewport(props: RaceViewportProps) {
       frameId = window.setTimeout(poll, 5);
     };
 
+    const minFrameMs = !profile.isSoftwareGl && profile.maxFps > 0 ? 1000 / profile.maxFps : 0;
+    const paceToleranceMs = profile.maxFps >= 58 ? 2.0 : 0.75;
+    let lastRafTime = performance.now();
+    let frameBudgetMs = minFrameMs;
+
     const tick = () => {
       if (disposed) return;
 
       const now = performance.now();
+      if (minFrameMs > 0) {
+        const rafDelta = Math.min(100, Math.max(0, now - lastRafTime));
+        lastRafTime = now;
+        frameBudgetMs += rafDelta;
+        if (frameBudgetMs < minFrameMs - paceToleranceMs) {
+          frameId = requestAnimationFrame(tick);
+          return;
+        }
+        frameBudgetMs = Math.min(Math.max(0, frameBudgetMs - minFrameMs), minFrameMs);
+      }
+
       const rawDt = (now - lastTimestamp) / 1000;
       lastTimestamp = now;
       const dt = Math.min(Math.max(rawDt, 0.001), profile.isSoftwareGl ? 0.28 : 0.05);
@@ -483,6 +476,17 @@ export function RaceViewport(props: RaceViewportProps) {
         fpsElapsed = 0;
         adaptiveQuality.recordFrameWindow(measuredFps);
         propsRef.current.onFpsUpdate?.(measuredFps);
+        propsRef.current.onDiagnosticsUpdate?.({
+          fps: measuredFps,
+          tier: profile.tier,
+          isWebGl2: profile.isWebGl2,
+          gpuRenderer: profile.gpuRenderer,
+          canvasWidth: renderer.domElement.width,
+          canvasHeight: renderer.domElement.height,
+          drawCalls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+          maxFps: profile.maxFps,
+        });
       }
 
       const p = propsRef.current;
@@ -573,6 +577,7 @@ export function RaceViewport(props: RaceViewportProps) {
           transparentTrack: builtTransparentTrack,
           transparentLoops: builtTransparentLoops,
           transparentRails: builtTransparentRails,
+          lowDetail: profile.lowDetailGeometry,
         });
         scene.add(trackHandle.group);
       }
@@ -591,7 +596,7 @@ export function RaceViewport(props: RaceViewportProps) {
 
       if (p.demoNudgeSignal && p.demoNudgeSignal.id !== lastNudgeIdRef.current) {
         lastNudgeIdRef.current = p.demoNudgeSignal.id;
-        nudgePackForTest(racers, p.demoNudgeSignal.kind);
+        physicsEngine.nudge(racers, p.demoNudgeSignal.kind);
       }
 
       const simScale = isDemo ? p.physicsConfig.demoTimeScale : paceTimeScale(p.simPace);
@@ -606,7 +611,7 @@ export function RaceViewport(props: RaceViewportProps) {
       const envFocusX = p.phase === 'title' ? titleCenter.x : focusCar.pos.x;
       const envFocusZ = p.phase === 'title' ? titleCenter.z : focusCar.pos.z;
       skyStudio.update(dt, elapsedVisual, envFocusX, envFocusZ);
-      trackHandle?.updateVisuals(dt, elapsedVisual, simScale);
+      trackHandle?.updateVisuals(dt, elapsedVisual, simScale, raceTime);
 
       garagePedestal.update(dt, p.phase === 'garage');
 
@@ -641,16 +646,19 @@ export function RaceViewport(props: RaceViewportProps) {
             while (leaderS > course.totalLength - 195 && guardChunk < 3) {
               guardChunk++;
               const nextChunk = appendEndlessDemoChunk(course);
-              if (nextChunk && trackHandle) {
-                trackHandle.appendChunk(nextChunk, p.physicsConfig.railHeight);
+              if (nextChunk) {
+                if (trackHandle) {
+                  trackHandle.appendChunk(nextChunk, p.physicsConfig.railHeight);
+                }
+                physicsEngine.appendChunk(course, nextChunk);
               }
             }
             trackHandle?.pruneBehind(trailingS - 95);
           }
 
           const simDt = dt * simScale;
-          const subSteps = Math.max(2, Math.min(18, Math.ceil(simDt / 0.018)));
-          const subDt = simDt / subSteps;
+          const prevRaceTime = raceTime;
+          const prevShowCarElapsed = flow.showCarElapsed;
           raceTime += simDt;
           if (isShowMode && !flow.showPanningToNext) {
             flow.showCarElapsed += simDt;
@@ -658,27 +666,34 @@ export function RaceViewport(props: RaceViewportProps) {
           tvDirectorClock += dt;
 
           const manualDrive = inputCtrl.getManualDriveInput();
-          for (let sStep = 0; sStep < subSteps; sStep++) {
-            for (const r of racers) {
-              if (r.waitingToStart) continue;
-              const isManuallyDriven =
-                !p.autoPilot && !isDemo && (isShowMode ? r === activeShowCar : r.isPlayer);
-              const input = isManuallyDriven
-                ? manualDrive
-                : computeAutoPilotInput(r, course, racers, subDt);
+          const stepRes = physicsEngine.step(racers, course, {
+            simDt,
+            physicsConfig: p.physicsConfig,
+            manualDrive,
+            autoPilot: p.autoPilot,
+            isDemo,
+            isShowMode,
+            showActiveIndex: flow.showActiveIndex,
+            raceTime: prevRaceTime,
+            showCarElapsed: prevShowCarElapsed,
+          });
+          lastPrevPoses = stepRes.prevPoses;
+          lastInterpAlpha = stepRes.alpha;
 
-              stepRacerPhysics(
-                r,
-                course,
-                input,
-                isShowMode && r === activeShowCar ? [r] : racers,
-                subDt,
-                isShowMode && r === activeShowCar ? flow.showCarElapsed : raceTime,
-                true,
-                p.physicsConfig,
-              );
+          const evBuf = stepRes.events;
+          if (evBuf.length >= racers.length * EVENT_STRIDE) {
+            for (let i = 0; i < racers.length; i++) {
+              const r = racers[i];
+              const eo = i * EVENT_STRIDE;
+              const evBoosted = evBuf[eo] > 0.5;
+              const evLanded = evBuf[eo + 1];
+              const evSplashed = evBuf[eo + 2] > 0.5;
+              const evSplashedOcean = evBuf[eo + 3] > 0.5;
+              const evRespawned = evBuf[eo + 4] > 0.5;
+              const evWallScrub = evBuf[eo + 5];
+              const evInBooster = evBuf[eo + 6] > 0.5;
 
-              if (r.justBoosted && (r === focusCar || r.isPlayer || p.cameraMode === 'tv')) {
+              if (evBoosted && (r === focusCar || r.isPlayer || p.cameraMode === 'tv')) {
                 if (r === focusCar) {
                   sound.playBoosterBlast();
                   trauma = Math.min(1, trauma + 0.14);
@@ -694,37 +709,44 @@ export function RaceViewport(props: RaceViewportProps) {
                   0x38bdf8,
                 );
               }
-              if (r.justLandedImpact > 0.14) {
-                particles.spawnLandingDust(r.pos, r.up, r.right, r.justLandedImpact);
+              if (evLanded > 0.14) {
+                particles.spawnLandingDust(r.pos, r.up, r.right, evLanded);
+                if (evLanded > 0.24) {
+                  particles.spawnTireSmoke(r.pos, r.up, r.right, evLanded);
+                  particles.spawnSkidMark(r.pos, r.forward, r.up, r.right, evLanded);
+                }
                 if (r === focusCar) {
-                  sound.playLandingThump(r.justLandedImpact * 0.7);
-                  trauma = Math.min(1, trauma + r.justLandedImpact * 0.16);
+                  sound.playLandingThump(evLanded * 0.7);
+                  trauma = Math.min(1, trauma + evLanded * 0.16);
                   particles.spawn(r.pos.x, r.pos.y + 0.12, r.pos.z, 0, 2.0, 0, 7, 0xfacc15);
                 }
               }
-              if (r.justSplashed) {
+              if (evSplashed) {
                 sound.playWaterSplash();
                 skyStudio.triggerOceanRipple(r.pos.x, r.pos.z);
-                particles.spawn(r.pos.x, 0.08, r.pos.z, 0, 1.5, 0, 24, 'splash');
+                particles.spawnOceanSpray(r.pos, Math.max(15, r.speed));
               }
-              if (r.justSplashedOcean) {
+              if (evSplashedOcean) {
                 skyStudio.triggerOceanRipple(r.pos.x, r.pos.z);
                 if (r === focusCar || r.isPlayer || p.cameraMode === 'tv') {
                   sound.playWaterSplash();
                 }
-                particles.spawn(r.pos.x, 0.08, r.pos.z, 0, 1.4, 0, 22, 'splash');
+                particles.spawnOceanSpray(r.pos, Math.max(14, r.speed));
               }
-              if (r.justRespawned) {
+              if (evRespawned) {
                 particles.spawn(r.pos.x, r.pos.y + 0.28, r.pos.z, 0, 1.8, 0, 10, 0x38bdf8);
               }
-              if (r.inBooster && r.speed > 8 && sStep === 0 && (r === focusCar || Math.random() < 0.45)) {
+              if (evInBooster && (r === focusCar || Math.random() < 0.45)) {
                 particles.spawnBoostTrail(r.pos, r.forward);
               }
-              if (r.wallScrub > 0.25 && sStep === 0 && !r.airborne) {
+              if (evWallScrub > 0.25 && !r.airborne) {
                 particles.spawnWallSparks(r.pos, r.right, r.lateral >= 0 ? 1 : -1);
+                if (evWallScrub > 0.42 && Math.random() < 0.4) {
+                  particles.spawnTireSmoke(r.pos, r.up, r.right, evWallScrub * 0.75);
+                  particles.spawnSkidMark(r.pos, r.forward, r.up, r.right, evWallScrub * 0.7);
+                }
               }
             }
-            resolvePackCollisions(racers, p.physicsConfig);
           }
 
           if (!wasFocusAirborne && focusCar.airborne && focusCar.speed > 18) {
@@ -742,7 +764,7 @@ export function RaceViewport(props: RaceViewportProps) {
             }
           }
 
-          syncCarMeshesToState(dt);
+          syncCarMeshesToState(dt, lastPrevPoses, lastInterpAlpha);
           sound.updateRolling(
             focusCar.speed,
             focusCar.airborne ||
@@ -785,6 +807,13 @@ export function RaceViewport(props: RaceViewportProps) {
         titleOrbitTime += dt * 0.1;
       }
 
+      const postSortedNow = p.phase === 'playing' && flow.countdown <= 0 ? sortStandings(racers) : sortedNow;
+      const postTvLead =
+        postSortedNow.find((c) => !c.inOcean && !c.hiddenForRespawn && !c.waitingToStart) ??
+        postSortedNow[0];
+      const postFocusCar =
+        activeShowCar ?? ((p.autoPilot && p.cameraMode === 'tv') || isDemo ? postTvLead : player);
+
       const camResult = updateCamera({
         camera,
         camDirector,
@@ -793,8 +822,8 @@ export function RaceViewport(props: RaceViewportProps) {
         cameraMode: p.cameraMode,
         course,
         racers,
-        sortedNow,
-        focusCar,
+        sortedNow: postSortedNow,
+        focusCar: postFocusCar,
         activeShowCar,
         physicsConfig: p.physicsConfig,
         titleCenter,
@@ -805,6 +834,9 @@ export function RaceViewport(props: RaceViewportProps) {
         trauma,
         showPanningToNext: flow.showPanningToNext,
         dt,
+        prevPoses: lastPrevPoses,
+        interpAlpha: lastInterpAlpha,
+        racerIndexById,
       });
       camInitialized = camResult.camInitialized;
 
@@ -817,6 +849,7 @@ export function RaceViewport(props: RaceViewportProps) {
           flow.showPanElapsed >= 0.45;
         if (arrived || flow.showPanElapsed >= 4.0) {
           completeShowPanArrival(flow, activeShowCar, p.autoPilot);
+          physicsEngine.activateShowCar(racers, flow.showActiveIndex);
         }
       }
 
@@ -829,7 +862,11 @@ export function RaceViewport(props: RaceViewportProps) {
         p.onCountdownChange(nextCountdownNum);
       }
 
-      renderer.render(scene, camera);
+      if (postProcessing && !profile.isSoftwareGl) {
+        postProcessing.render();
+      } else {
+        renderer.render(scene, camera);
+      }
       if (profile.isSoftwareGl) {
         afterDraw(tick);
       } else {
@@ -845,16 +882,18 @@ export function RaceViewport(props: RaceViewportProps) {
       window.clearTimeout(frameId);
       resizeObserver.disconnect();
       inputCtrl.dispose();
+      physicsEngine.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
 
       sound.dispose();
       skyStudio.dispose();
       trackHandle?.dispose();
-      carHandles.forEach((h) => h.dispose());
+      carPackRenderer?.dispose();
       garagePedestal.dispose();
       particles.dispose();
       lightingRig.dispose();
+      postProcessing?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

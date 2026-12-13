@@ -181,6 +181,20 @@ export interface LoopPlacement {
   lateralShift: number;
 }
 
+export type TrackObstacleKind = 'pylon' | 'speed-ring' | 'splitter' | 'gate';
+
+export interface TrackObstaclePlacement {
+  id: string;
+  kind: TrackObstacleKind;
+  s: number;
+  lateral: number;
+  radius: number;
+  /** Half-swing amplitude for oscillating gate posts */
+  swingAmp?: number;
+  /** Phase offset in radians for oscillating gate posts */
+  phase?: number;
+}
+
 export interface OceanSplashZone {
   center: Vec3; // finish landing focus point on water y = 0
   radius: number;
@@ -198,6 +212,8 @@ export interface TrackChunkSlice {
   boosterEndIndex: number;
   loopStartIndex: number;
   loopEndIndex: number;
+  obstacleStartIndex?: number;
+  obstacleEndIndex?: number;
 }
 
 export interface TrackCourse {
@@ -213,6 +229,7 @@ export interface TrackCourse {
   samples: TrackSample[];
   boosters: BoosterPlacement[];
   loops: LoopPlacement[];
+  obstacles?: TrackObstaclePlacement[];
   checkpoints: number[];
   startElevation: number;
   loopCount: number;
@@ -333,3 +350,16 @@ export interface RaceSnapshot {
     topSpeedKmh: number;
   }>;
 }
+
+export interface RenderDiagnostics {
+  fps: number;
+  tier: 'high' | 'medium' | 'tv-low' | 'software';
+  isWebGl2: boolean;
+  gpuRenderer: string;
+  canvasWidth: number;
+  canvasHeight: number;
+  drawCalls: number;
+  triangles: number;
+  maxFps: number;
+}
+

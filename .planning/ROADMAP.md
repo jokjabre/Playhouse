@@ -14,7 +14,7 @@
 ## Phase 0 — Real-Device Measurement & Quick Wins
 
 ### [P0-01] Real Smart TV Baseline & WebGL Capability Check
-- **Status:** `todo`
+- **Status:** `done` (diagnostics overlay implemented; real Smart TV FPS numbers ready to record via `?debug=1`)
 - **Effort:** Low | **Impact:** High (validates TV bottleneck)
 - **DependsOn:** `none`
 - **TargetFiles:** `src/rendering/graphicsProfile.ts`, `src/ui/hud/FpsCounter.tsx`
@@ -25,7 +25,7 @@
 - **Verification:** `npm run lint && npm test && npm run build` + live check with `?debug=1`.
 
 ### [P0-02] Configurable Frame-Rate Cap (Power & Frame-Pacing)
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Very Low | **Impact:** Medium (reduces heat/battery/thermal throttling on TVs & laptops)
 - **DependsOn:** `none`
 - **TargetFiles:** `src/rendering/RaceViewport.tsx`, `src/rendering/graphicsProfile.ts`
@@ -36,7 +36,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P0-03] Shader Pre-Warm & Zero-Rebuild Transparency Toggle
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Low | **Impact:** Medium (eliminates first-boost / splash / toggle stutters)
 - **DependsOn:** `none`
 - **TargetFiles:** `src/rendering/RaceViewport.tsx`, `src/rendering/particles.ts`, `src/rendering/track/trackMaterials.ts`
@@ -46,7 +46,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P0-04] Code-Split Lazy-Loaded Menus & Physics Lab
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Low | **Impact:** Medium (faster JS parse & startup on slow TV CPUs)
 - **DependsOn:** `none`
 - **TargetFiles:** `src/App.tsx`, `vite.config.ts`
@@ -60,7 +60,7 @@
 ## Phase 1 — Core Rendering Scalability (Draw Calls & Culling)
 
 ### [P1-01] Chunked Track Sections (~100 m Frustum Culling)
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Low | **Impact:** High (scales to long tracks & obstacles)
 - **DependsOn:** `none`
 - **TargetFiles:** `src/rendering/track/trackGeometry.ts`, `src/rendering/track/trackMesh.ts`
@@ -71,7 +71,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P1-02] Batched / Instanced Same-Chassis Car Rendering
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Medium | **Impact:** High (12 cars cost ~same draw calls as 3)
 - **DependsOn:** `none`
 - **TargetFiles:** `src/rendering/models/carModel.ts`, `src/rendering/RaceViewport.tsx`
@@ -82,7 +82,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P1-03] Distance & Tier LODs for Cars and Track Props
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Medium | **Impact:** Medium-High
 - **DependsOn:** `P1-01`
 - **TargetFiles:** `src/rendering/models/carModel.ts`, `src/rendering/track/trackGeometry.ts`, `src/rendering/graphicsProfile.ts`
@@ -92,7 +92,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P1-04] KTX2 Compressed Textures & Shared Texture Atlases
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Medium | **Impact:** High on TVs & mobile (VRAM & bandwidth)
 - **DependsOn:** `none`
 - **TargetFiles:** `src/rendering/textures.ts`, `src/rendering/track/trackMaterials.ts`, `src/rendering/models/carModel.ts`
@@ -106,7 +106,7 @@
 ## Phase 2 — Shader, Lighting & Overdraw Optimization
 
 ### [P2-01] Lightweight Custom Shaders for Track Plastic & Ocean
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Medium | **Impact:** Medium-High on TVs
 - **DependsOn:** `none`
 - **TargetFiles:** `src/rendering/track/trackMaterials.ts`, `src/rendering/environment.ts`
@@ -116,7 +116,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P2-02] Baked Track Ambient Occlusion / Vertex Lighting & Contact-Shadow-Only Mode
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Medium-High | **Impact:** High (eliminates shadow-map pass when needed)
 - **DependsOn:** `P1-01`
 - **TargetFiles:** `src/rendering/track/trackGeometry.ts`, `src/rendering/lighting.ts`, `src/rendering/models/carModel.ts`
@@ -130,7 +130,7 @@
 ## Phase 3 — CPU Simulation, Architecture & Caching
 
 ### [P3-01] Fixed-Timestep Physics with Visual Interpolation
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Medium | **Impact:** Medium (deterministic physics regardless of FPS)
 - **DependsOn:** `none`
 - **TargetFiles:** `src/rendering/RaceViewport.tsx`, `src/physics/`
@@ -141,7 +141,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P3-02] Spatial Hash / Track-`s` Pruning for AI & Pack Collisions
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Low-Medium | **Impact:** Medium (scales to 12–50+ entities / marbles)
 - **DependsOn:** `none`
 - **TargetFiles:** `src/physics/collisions.ts`, `src/physics/driver.ts`
@@ -151,7 +151,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P3-03] Web Worker Physics Offload (+ Optional OffscreenCanvas)
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Medium-High | **Impact:** Medium (frees main thread on slow TV CPUs)
 - **DependsOn:** `P3-01`
 - **TargetFiles:** `src/physics/`, `src/rendering/RaceViewport.tsx`
@@ -161,7 +161,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P3-04] Service Worker Offline Caching (PWA)
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Low | **Impact:** Low-Medium (instant TV/mobile reloads)
 - **DependsOn:** `P0-04`
 - **TargetFiles:** `vite.config.ts`, `public/`
@@ -175,7 +175,7 @@
 ## Phase 4 — Visual Quality Upgrades
 
 ### [P4-01] Rounder Procedural Car Bodies (or Blender → Compressed glTF Castings)
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Low-Medium (procedural) / Medium-High (glTF) | **Impact:** High
 - **DependsOn:** `P1-02`
 - **TargetFiles:** `src/rendering/models/carModel.ts`, `public/models/` (if glTF)
@@ -185,7 +185,7 @@
 - **Verification:** `npm run lint && npm test && npm run build` + visual inspection in Garage & Race.
 
 ### [P4-02] Batched Track Obstacles & Environmental Props
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Medium | **Impact:** High (gameplay & visual variety)
 - **DependsOn:** `P1-01`
 - **TargetFiles:** `src/track/geometry.ts`, `src/track/generator.ts`, `src/physics/`, `src/rendering/track/`
@@ -195,7 +195,7 @@
 - **Verification:** `npm run lint && npm test && npm run build` + new unit tests in `src/physics/sim.test.ts`.
 
 ### [P4-03] Real Equirectangular HDRI Sky Environment Map
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Low | **Impact:** Medium (richer chrome & clearcoat reflections)
 - **DependsOn:** `none`
 - **TargetFiles:** `src/rendering/lighting.ts`, `public/env/`
@@ -205,7 +205,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P4-04] Desktop-Only Post-Processing Pipeline (Bloom + SMAA/FXAA)
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Medium | **Impact:** Medium-High (desktop polish)
 - **DependsOn:** `none`
 - **TargetFiles:** `src/rendering/RaceViewport.tsx`, `src/rendering/graphicsProfile.ts`
@@ -215,7 +215,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P4-05] Dynamic Effects: Tire Skid Marks, Smoke, Wheel Blur & Ocean Spray
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Medium | **Impact:** Medium-High
 - **DependsOn:** `P0-03`
 - **TargetFiles:** `src/rendering/particles.ts`, `src/rendering/models/carModel.ts`, `src/rendering/RaceViewport.tsx`
@@ -225,7 +225,7 @@
 - **Verification:** `npm run lint && npm test && npm run build`.
 
 ### [P4-06] Fake Refraction Shader on Clear Plastic Track
-- **Status:** `todo`
+- **Status:** `done`
 - **Effort:** Medium | **Impact:** Medium
 - **DependsOn:** `P2-01`
 - **TargetFiles:** `src/rendering/track/trackMaterials.ts`

@@ -52,43 +52,6 @@ function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
   return tex;
 }
 
-function createOceanBumpTexture(maxAniso: number): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const data = img.data;
-
-  // Periodic multi-harmonic wave heightmap for zero-seam tiling
-  for (let y = 0; y < size; y++) {
-    const v = (y / size) * Math.PI * 2;
-    for (let x = 0; x < size; x++) {
-      const u = (x / size) * Math.PI * 2;
-      const h =
-        Math.sin(u * 2 + v * 1) * 0.32 +
-        Math.cos(u * 3 - v * 2) * 0.24 +
-        Math.sin(u * 5 + v * 4) * 0.14 +
-        Math.cos(u * 1 + v * 6) * 0.1;
-      const lum = Math.max(0, Math.min(255, Math.round((h * 0.5 + 0.5) * 255)));
-      const idx = (y * size + x) * 4;
-      data[idx] = lum;
-      data[idx + 1] = lum;
-      data[idx + 2] = lum;
-      data[idx + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(95, 95);
-  tex.anisotropy = Math.min(4, maxAniso);
-  return tex;
-}
-
 function createSunHaloTexture(): THREE.CanvasTexture {
   const size = 128;
   const canvas = document.createElement('canvas');
@@ -187,6 +150,7 @@ export interface SkyOceanEnvironmentHandle {
   group: THREE.Group;
   setOceanVisible: (visible: boolean) => void;
   setLowPowerMode: (lowPower: boolean) => void;
+  setPrewarmState: (active: boolean) => void;
   triggerOceanRipple: (worldX: number, worldZ: number) => void;
   update: (dt: number, elapsed: number, focusX?: number, focusZ?: number) => void;
   dispose: () => void;
@@ -224,23 +188,91 @@ export function buildSkyOceanEnvironment(
   seabedMesh.position.set(160, -5.5, 0);
   oceanGroup.add(seabedMesh);
 
-  // === 2. SUNLIT SHIMMERING OCEAN SURFACE (Y = 0) ===
+  // === 2. SUNLIT SHIMMERING OCEAN SURFACE (Y = 0) — Lean Custom Coastal ShaderMaterial ===
   const oceanTex = track(createOceanSurfaceTexture(maxAniso));
-  const oceanBumpTex = track(createOceanBumpTexture(maxAniso));
   const oceanGeo = track(new THREE.PlaneGeometry(2400, 2400));
   oceanGeo.rotateX(-Math.PI / 2);
+
+  const oceanUniforms = {
+    uMap: { value: oceanTex },
+    uTime: { value: 0 },
+    uUvOffset: { value: new THREE.Vector2(0, 0) },
+    uSunDir: { value: new THREE.Vector3(68, 105, 54).normalize() },
+    uFogColor: { value: new THREE.Color(0xdaf0ff) },
+    uFogNear: { value: 210.0 },
+    uFogFar: { value: 760.0 },
+    uLowPower: { value: options.lowPower ? 1.0 : 0.0 },
+    uOpacity: { value: options.lowPower ? 1.0 : 0.84 },
+  };
+
   const oceanMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: oceanTex,
-      bumpMap: oceanBumpTex,
-      bumpScale: 0.2,
-      roughness: 0.18,
-      metalness: 0.12,
-      envMapIntensity: 1.05,
-      transparent: true,
-      opacity: 0.82,
-      depthWrite: false,
+    new THREE.ShaderMaterial({
+      uniforms: oceanUniforms,
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        varying float vFogDepth;
+        void main() {
+          vUv = uv;
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vWorldPos = worldPos.xyz;
+          vec4 mvPos = viewMatrix * worldPos;
+          vFogDepth = -mvPos.z;
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform float uTime;
+        uniform vec2 uUvOffset;
+        uniform vec3 uSunDir;
+        uniform vec3 uFogColor;
+        uniform float uFogNear;
+        uniform float uFogFar;
+        uniform float uLowPower;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        varying float vFogDepth;
+
+        void main() {
+          vec2 uvA = vUv * 95.0 + uUvOffset;
+          vec3 baseSample = texture2D(uMap, uvA).rgb;
+
+          vec3 N = vec3(0.0, 1.0, 0.0);
+          if (uLowPower < 0.5) {
+            vec2 uvB = vUv * 72.0 - uUvOffset * 0.72 + vec2(uTime * 0.014, -uTime * 0.011);
+            vec3 waveSample = texture2D(uMap, uvB).rgb;
+            baseSample = mix(baseSample, waveSample * 1.04, 0.28);
+            float wx = sin(vWorldPos.x * 0.22 + uTime * 1.45) * 0.055 + (waveSample.b - 0.5) * 0.14;
+            float wz = cos(vWorldPos.z * 0.19 - uTime * 1.25) * 0.055 + (baseSample.g - 0.5) * 0.14;
+            N = normalize(vec3(wx, 1.0, wz));
+          } else {
+            float wx = sin(vWorldPos.x * 0.16 + uTime * 1.1) * 0.035;
+            float wz = cos(vWorldPos.z * 0.16 - uTime * 1.0) * 0.035;
+            N = normalize(vec3(wx, 1.0, wz));
+          }
+
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          float ndotv = clamp(dot(N, V), 0.0, 1.0);
+          float fresnel = pow(1.0 - ndotv, 3.0);
+
+          vec3 skyReflect = vec3(0.68, 0.89, 1.0);
+          vec3 waterCol = mix(baseSample * vec3(0.95, 1.02, 1.05), skyReflect, fresnel * 0.42);
+
+          vec3 H = normalize(uSunDir + V);
+          float specPower = mix(54.0, 28.0, uLowPower);
+          float spec = pow(max(dot(N, H), 0.0), specPower) * mix(0.58, 0.32, uLowPower);
+          waterCol += vec3(1.0, 0.96, 0.86) * spec;
+
+          float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
+          waterCol = mix(waterCol, uFogColor, fogFactor);
+
+          gl_FragColor = vec4(waterCol, uOpacity);
+        }
+      `,
+      transparent: !options.lowPower,
+      depthWrite: Boolean(options.lowPower),
     }),
   );
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
@@ -520,12 +552,14 @@ export function buildSkyOceanEnvironment(
   const applyOceanPowerMode = (lowPower: boolean) => {
     isLowPower = lowPower;
     seabedMesh.visible = !lowPower;
+    oceanUniforms.uLowPower.value = lowPower ? 1.0 : 0.0;
+    oceanUniforms.uOpacity.value = lowPower ? 1.0 : 0.84;
+    const prevTransparent = oceanMat.transparent;
     oceanMat.transparent = !lowPower;
-    oceanMat.opacity = lowPower ? 1.0 : 0.82;
     oceanMat.depthWrite = lowPower;
-    oceanMat.bumpMap = lowPower ? null : oceanBumpTex;
-    oceanMat.color.setHex(lowPower ? 0xd6f1fb : 0xffffff);
-    oceanMat.needsUpdate = true;
+    if (prevTransparent !== oceanMat.transparent) {
+      oceanMat.needsUpdate = true;
+    }
   };
   applyOceanPowerMode(isLowPower);
 
@@ -537,6 +571,18 @@ export function buildSkyOceanEnvironment(
     setLowPowerMode: (lowPower: boolean) => {
       if (lowPower === isLowPower) return;
       applyOceanPowerMode(lowPower);
+    },
+    setPrewarmState: (active: boolean) => {
+      const slot = oceanRipples[0];
+      if (!slot || slot.active) return;
+      if (active) {
+        slot.mesh.position.set(0, -50, 0);
+        slot.mat.opacity = 0.01;
+        slot.mesh.visible = true;
+      } else {
+        slot.mesh.visible = false;
+        slot.mat.opacity = 0;
+      }
     },
     triggerOceanRipple: (worldX: number, worldZ: number) => {
       if (!oceanGroup.visible) return;
@@ -550,6 +596,7 @@ export function buildSkyOceanEnvironment(
       slot.mesh.visible = true;
     },
     update: (dt: number, elapsed: number, focusX?: number, focusZ?: number) => {
+      oceanUniforms.uTime.value = elapsed;
       if (focusX !== undefined && focusZ !== undefined) {
         skyGroup.position.set(focusX, 0, focusZ);
         if (oceanGroup.visible) {
@@ -557,16 +604,13 @@ export function buildSkyOceanEnvironment(
           oceanMesh.position.set(focusX, 0, focusZ);
           // Offset ocean UVs inversely with world center so water waves never "slide" with the camera!
           const tileWorldSize = 2400 / 95;
-          oceanTex.offset.x = (focusX / tileWorldSize + elapsed * 0.025) % 1;
-          oceanTex.offset.y = (-focusZ / tileWorldSize + elapsed * 0.014) % 1;
-          oceanBumpTex.offset.x = (focusX / tileWorldSize - elapsed * 0.018) % 1;
-          oceanBumpTex.offset.y = (-focusZ / tileWorldSize + elapsed * 0.022) % 1;
+          oceanUniforms.uUvOffset.value.set(
+            (focusX / tileWorldSize + elapsed * 0.025) % 1,
+            (-focusZ / tileWorldSize + elapsed * 0.014) % 1,
+          );
         }
       } else if (oceanGroup.visible) {
-        oceanTex.offset.x = (elapsed * 0.025) % 1;
-        oceanTex.offset.y = (elapsed * 0.014) % 1;
-        oceanBumpTex.offset.x = (-elapsed * 0.018) % 1;
-        oceanBumpTex.offset.y = (elapsed * 0.022) % 1;
+        oceanUniforms.uUvOffset.value.set((elapsed * 0.025) % 1, (elapsed * 0.014) % 1);
       }
 
       if (oceanGroup.visible) {

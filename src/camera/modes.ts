@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DEFAULT_PHYSICS_CONFIG } from '../physics';
+import { DEFAULT_PHYSICS_CONFIG, POSE_STRIDE } from '../physics';
 import { sampleTrackAt } from '../track';
 import type {
   CameraMode,
@@ -13,6 +13,7 @@ import {
   type CameraDirectorState,
   computeLeadCompensatedPoint,
   computeSafeCameraHeight,
+  type PoseInterpContext,
   stepC1CameraRig,
   stepCameraDirectorFocus,
 } from './director';
@@ -37,6 +38,9 @@ export interface CameraFrameContext {
   trauma: number;
   showPanningToNext: boolean;
   dt: number;
+  prevPoses?: Float32Array | null;
+  interpAlpha?: number;
+  racerIndexById?: ReadonlyMap<string, number>;
 }
 
 export interface CameraUpdateResult {
@@ -443,6 +447,14 @@ export function updateCamera(ctx: CameraFrameContext): CameraUpdateResult {
 
   const cameraPool = ctx.activeShowCar ? [ctx.activeShowCar] : ctx.sortedNow;
   const panSlideSpeed = ctx.showPanningToNext ? Math.max(145, ctx.course.totalLength * 0.9) : 42.0;
+  const interpCtx: PoseInterpContext | undefined =
+    ctx.prevPoses && ctx.racerIndexById
+      ? {
+          prevPoses: ctx.prevPoses,
+          interpAlpha: ctx.interpAlpha ?? 1,
+          racerIndexById: ctx.racerIndexById,
+        }
+      : undefined;
   const leadGroup = stepCameraDirectorFocus(
     ctx.camDirector,
     ctx.course,
@@ -450,13 +462,43 @@ export function updateCamera(ctx: CameraFrameContext): CameraUpdateResult {
     ctx.dt,
     panSlideSpeed,
     ctx.showPanningToNext,
+    interpCtx,
   );
 
   const camFocus =
     ctx.cameraMode === 'tv' || ctx.cameraMode === 'broadcast' ? leadGroup.leadCar : ctx.focusCar;
-  _vPos.set(camFocus.pos.x, camFocus.pos.y, camFocus.pos.z);
-  _vFwd.set(camFocus.forward.x, camFocus.forward.y, camFocus.forward.z).normalize();
-  _vUp.set(camFocus.up.x, camFocus.up.y, camFocus.up.z).normalize();
+  const alpha = ctx.interpAlpha ?? 1;
+  const focusIdx = ctx.racerIndexById?.get(camFocus.id);
+  const canInterpFocus =
+    Boolean(ctx.prevPoses && focusIdx !== undefined && alpha >= 0 && alpha < 0.999) &&
+    (focusIdx as number) * POSE_STRIDE + 8 < (ctx.prevPoses as Float32Array).length;
+  if (canInterpFocus && ctx.prevPoses && focusIdx !== undefined) {
+    const o = focusIdx * POSE_STRIDE;
+    const invA = 1 - alpha;
+    _vPos.set(
+      ctx.prevPoses[o] * invA + camFocus.pos.x * alpha,
+      ctx.prevPoses[o + 1] * invA + camFocus.pos.y * alpha,
+      ctx.prevPoses[o + 2] * invA + camFocus.pos.z * alpha,
+    );
+    _vFwd.set(
+      ctx.prevPoses[o + 3] * invA + camFocus.forward.x * alpha,
+      ctx.prevPoses[o + 4] * invA + camFocus.forward.y * alpha,
+      ctx.prevPoses[o + 5] * invA + camFocus.forward.z * alpha,
+    );
+    if (_vFwd.lengthSq() < 1e-6) _vFwd.set(camFocus.forward.x, camFocus.forward.y, camFocus.forward.z);
+    _vFwd.normalize();
+    _vUp.set(
+      ctx.prevPoses[o + 6] * invA + camFocus.up.x * alpha,
+      ctx.prevPoses[o + 7] * invA + camFocus.up.y * alpha,
+      ctx.prevPoses[o + 8] * invA + camFocus.up.z * alpha,
+    );
+    if (_vUp.lengthSq() < 1e-6) _vUp.set(camFocus.up.x, camFocus.up.y, camFocus.up.z);
+    _vUp.normalize();
+  } else {
+    _vPos.set(camFocus.pos.x, camFocus.pos.y, camFocus.pos.z);
+    _vFwd.set(camFocus.forward.x, camFocus.forward.y, camFocus.forward.z).normalize();
+    _vUp.set(camFocus.up.x, camFocus.up.y, camFocus.up.z).normalize();
+  }
 
   const aspect = ctx.camera.aspect || 1.6;
   const mobilePortrait = THREE.MathUtils.clamp((1.05 - aspect) / 0.58, 0, 1);

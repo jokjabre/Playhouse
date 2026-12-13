@@ -1,5 +1,30 @@
 import * as THREE from 'three';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import type { LiveryId } from '../types';
+
+export interface AtlasUvRect {
+  u0: number;
+  v0: number;
+  uScale: number;
+  vScale: number;
+}
+
+export interface CarLiveryAtlasEntry {
+  paintHex: string;
+  accentHex: string;
+  livery: LiveryId;
+}
+
+export interface CarLiveryAtlas {
+  texture: THREE.CanvasTexture;
+  rects: AtlasUvRect[];
+}
+
+export interface TrackDecalAtlas {
+  texture: THREE.CanvasTexture;
+  checkeredRect: AtlasUvRect;
+  jumpLipRect: AtlasUvRect;
+}
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
@@ -7,6 +32,27 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
   return [canvas, ctx];
+}
+
+export function applyAtlasRectToGeometry(geo: THREE.BufferGeometry, rect: AtlasUvRect): void {
+  const uv = geo.attributes.uv;
+  if (!uv) return;
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i);
+    const v = uv.getY(i);
+    uv.setXY(i, rect.u0 + u * rect.uScale, rect.v0 + v * rect.vScale);
+  }
+  uv.needsUpdate = true;
+}
+
+export function createKtx2TextureLoader(
+  renderer: THREE.WebGLRenderer,
+  transcoderPath = './basis/',
+): KTX2Loader {
+  const loader = new KTX2Loader();
+  loader.setTranscoderPath(transcoderPath);
+  loader.detectSupport(renderer);
+  return loader;
 }
 
 export function createOrangeTrackTexture(maxAniso: number, lanes = 2): THREE.CanvasTexture {
@@ -65,6 +111,7 @@ export function createOrangeTrackTexture(maxAniso: number, lanes = 2): THREE.Can
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.anisotropy = maxAniso;
   return tex;
 }
@@ -95,62 +142,125 @@ export function createTrackBumpTexture(maxAniso: number): THREE.CanvasTexture {
   return tex;
 }
 
-export function createCheckeredTexture(maxAniso: number): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(256, 128);
+function drawCheckeredRegion(ctx: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number): void {
+  ctx.save();
+  ctx.translate(x0, y0);
   const cols = 16;
   const rows = 4;
-  const cw = 256 / cols;
-  const ch = 128 / rows;
+  const cw = w / cols;
+  const ch = h / rows;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       ctx.fillStyle = (r + c) % 2 === 0 ? '#FFFFFF' : '#111827';
       ctx.fillRect(c * cw, r * ch, cw, ch);
     }
   }
-  // Crisp orange top/bottom trim bars
+  const barH = Math.max(4, Math.round(h * (10 / 128)));
   ctx.fillStyle = '#FF5A0A';
-  ctx.fillRect(0, 0, 256, 10);
-  ctx.fillRect(0, 118, 256, 10);
+  ctx.fillRect(0, 0, w, barH);
+  ctx.fillRect(0, h - barH, w, barH);
+  ctx.restore();
+}
 
+function drawJumpLipRegion(ctx: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y0, w, h);
+  ctx.clip();
+  ctx.translate(x0, y0);
+  ctx.fillStyle = '#DFB94A';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = '#1E293B';
+  for (let x = -64; x < w + 64; x += 36) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 18, 0);
+    ctx.lineTo(x - 10, h);
+    ctx.lineTo(x - 28, h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#F1F5F9';
+  ctx.fillRect(0, 0, w, Math.max(4, Math.round(h * (6 / 64))));
+  ctx.restore();
+}
+
+/**
+ * Packs static track decals (finish checkered banner + jump takeoff hazard lip)
+ * into a single power-of-2 GPU atlas to minimize bindTexture switches.
+ */
+export function createTrackDecalAtlas(maxAniso: number): TrackDecalAtlas {
+  const w = 256;
+  const h = 256;
+  const [canvas, ctx] = makeCanvas(w, h);
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(0, 0, w, h);
+
+  // Top half (canvas y 0..124 -> WebGL V ~0.51..0.99): checkered banner
+  drawCheckeredRegion(ctx, 0, 2, w, 122);
+  // Bottom half (canvas y 132..254 -> WebGL V ~0.01..0.48): jump lip hazard
+  drawJumpLipRegion(ctx, 0, 132, w, 122);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.anisotropy = Math.min(8, maxAniso);
+
+  const padV = 4 / h;
+  return {
+    texture,
+    // Remember CanvasTexture has flipY = true, so canvas top (y=0) maps to v=1.0
+    checkeredRect: { u0: 0, v0: 0.5 + padV, uScale: 1, vScale: 0.5 - padV * 2 },
+    jumpLipRect: { u0: 0, v0: padV, uScale: 1, vScale: 0.5 - padV * 2 },
+  };
+}
+
+export function createCheckeredTexture(maxAniso: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 128);
+  drawCheckeredRegion(ctx, 0, 0, 256, 128);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = maxAniso;
   return tex;
 }
 
-export function createCarLiveryTexture(
+function drawCarLiveryCell(
+  ctx: CanvasRenderingContext2D,
   paintHex: string,
   accentHex: string,
   livery: LiveryId,
-  maxAniso: number,
-  size = 512,
-): THREE.CanvasTexture {
-  const safeSize = size === 256 ? 256 : 512;
-  const [canvas, ctx] = makeCanvas(safeSize, safeSize);
-  if (safeSize !== 512) {
-    ctx.scale(safeSize / 512, safeSize / 512);
-  }
+  x: number,
+  y: number,
+  size: number,
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, size, size);
+  ctx.clip();
+  ctx.translate(x, y);
+  ctx.scale(size / 512, size / 512);
+
   ctx.fillStyle = paintHex;
   ctx.fillRect(0, 0, 512, 512);
 
   // Spectraflame metallic micro-flake sheen
   for (let i = 0; i < 640; i++) {
-    const x = (i * 73 + 19) % 512;
-    const y = (i * 137 + 41) % 512;
+    const fx = (i * 73 + 19) % 512;
+    const fy = (i * 137 + 41) % 512;
     ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.11)' : 'rgba(255,255,255,0.05)';
-    ctx.fillRect(x, y, 2, 2);
+    ctx.fillRect(fx, fy, 2, 2);
   }
 
   if (livery === 'rally-stripes') {
     ctx.fillStyle = accentHex;
     ctx.fillRect(216, 0, 30, 512);
     ctx.fillRect(266, 0, 30, 512);
-    // Crisp dark pinstripe borders
     ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
     ctx.fillRect(210, 0, 5, 512);
     ctx.fillRect(297, 0, 5, 512);
   } else if (livery === 'flames') {
-    // Classic HotWheels die-cast swept racing flame graphics
     const grad = ctx.createLinearGradient(0, 0, 0, 380);
     grad.addColorStop(0, '#FFF59D');
     grad.addColorStop(0.35, accentHex);
@@ -168,15 +278,14 @@ export function createCarLiveryTexture(
     ctx.closePath();
     ctx.fill();
   } else if (livery === 'checkered') {
-    // Motorsport checkered diagonal band & crisp side stripes
     ctx.fillStyle = accentHex;
     ctx.fillRect(0, 210, 512, 92);
     const sq = 24;
-    for (let y = 210; y < 302; y += sq) {
-      for (let x = 0; x < 512; x += sq) {
-        if (((x / sq + y / sq) | 0) % 2 === 0) {
+    for (let cy = 210; cy < 302; cy += sq) {
+      for (let cx = 0; cx < 512; cx += sq) {
+        if (((cx / sq + cy / sq) | 0) % 2 === 0) {
           ctx.fillStyle = '#0F172A';
-          ctx.fillRect(x, y, sq, sq);
+          ctx.fillRect(cx, cy, sq, sq);
         }
       }
     }
@@ -184,10 +293,81 @@ export function createCarLiveryTexture(
     ctx.fillRect(244, 0, 24, 512);
   }
 
+  ctx.restore();
+}
+
+export function createCarLiveryTexture(
+  paintHex: string,
+  accentHex: string,
+  livery: LiveryId,
+  maxAniso: number,
+  size = 512,
+): THREE.CanvasTexture {
+  const safeSize = size === 256 ? 256 : 512;
+  const [canvas, ctx] = makeCanvas(safeSize, safeSize);
+  drawCarLiveryCell(ctx, paintHex, accentHex, livery, 0, 0, safeSize);
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.anisotropy = maxAniso;
   return tex;
+}
+
+/**
+ * Packs up to 16 racer car liveries into ONE power-of-2 shared texture atlas
+ * with inset gutters so mipmapping stays clean and batched chassis cars bind 1 texture total.
+ */
+export function createCarLiveryAtlas(
+  entries: CarLiveryAtlasEntry[],
+  maxAniso: number,
+  targetCellSize = 256,
+): CarLiveryAtlas {
+  const count = Math.max(1, entries.length);
+  const gridDim = count <= 1 ? 1 : count <= 4 ? 2 : 4;
+  const cellSize = targetCellSize <= 128 ? 128 : targetCellSize <= 256 ? 256 : 256;
+  const atlasSize = gridDim * cellSize;
+  const gutter = gridDim > 1 ? 4 : 0;
+
+  const [canvas, ctx] = makeCanvas(atlasSize, atlasSize);
+  const rects: AtlasUvRect[] = [];
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const col = i % gridDim;
+    const row = Math.floor(i / gridDim);
+    const cellX = col * cellSize;
+    const cellY = row * cellSize;
+
+    // Fill outer gutter with base paint color so bilinear/mipmap taps at edges never bleed another car's paint
+    ctx.fillStyle = entry.paintHex;
+    ctx.fillRect(cellX, cellY, cellSize, cellSize);
+
+    const innerSize = cellSize - gutter * 2;
+    drawCarLiveryCell(
+      ctx,
+      entry.paintHex,
+      entry.accentHex,
+      entry.livery,
+      cellX + gutter,
+      cellY + gutter,
+      innerSize,
+    );
+
+    const u0 = (cellX + gutter) / atlasSize;
+    const uScale = innerSize / atlasSize;
+    // flipY = true on CanvasTexture -> row 0 (top of canvas) sits at V = [1 - 1/gridDim, 1]
+    const vTop = 1 - (cellY + gutter) / atlasSize;
+    const vScale = innerSize / atlasSize;
+    const v0 = vTop - vScale;
+    rects.push({ u0, v0, uScale, vScale });
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.anisotropy = maxAniso;
+  return { texture, rects };
 }
 
 export function createContactShadowTexture(): THREE.CanvasTexture {
@@ -245,27 +425,11 @@ export function createJumpLipTexture(maxAniso: number): THREE.CanvasTexture {
   const w = 256;
   const h = 64;
   const [canvas, ctx] = makeCanvas(w, h);
-  ctx.fillStyle = '#DFB94A';
-  ctx.fillRect(0, 0, w, h);
-
-  // Muted diagonal motorsport hazard stripes
-  ctx.fillStyle = '#1E293B';
-  for (let x = -64; x < w + 64; x += 36) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x + 18, 0);
-    ctx.lineTo(x - 10, h);
-    ctx.lineTo(x - 28, h);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Soft off-white leading edge strip
-  ctx.fillStyle = '#F1F5F9';
-  ctx.fillRect(0, 0, w, 6);
+  drawJumpLipRegion(ctx, 0, 0, w, h);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(4, maxAniso);
   return tex;
 }
+

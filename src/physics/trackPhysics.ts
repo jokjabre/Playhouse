@@ -1,9 +1,15 @@
 import { add, clamp, lerp, scale, v3 } from '../math/vec3';
-import { computeTrackRailGeometry, sampleTrackAt, type TrackRailGeometry } from '../track';
+import {
+  computeObstacleLateral,
+  computeTrackRailGeometry,
+  sampleTrackAt,
+  type TrackRailGeometry,
+} from '../track';
 import type { ControlInput, PhysicsConfig, RacerState, TrackCourse, TrackSample } from '../types';
 import { stepAirbornePhysics } from './airbornePhysics';
 import { DEFAULT_PHYSICS_CONFIG } from './config';
 import { launchIntoFreeFlight } from './rigidBody';
+import { forEachNearbyByS, type TrackSpatialIndex } from './spatialIndex';
 import {
   stepOceanFinishDivePhysics,
   stepOceanRespawnPhysics,
@@ -16,8 +22,39 @@ interface PackMetrics {
   gapBehindLeader: number;
 }
 
-function computePackMetrics(racer: RacerState, allRacers: RacerState[]): PackMetrics {
+function computePackMetrics(
+  racer: RacerState,
+  allRacers: RacerState[],
+  spatialIndex?: TrackSpatialIndex,
+  racerIdx?: number,
+): PackMetrics {
   racer.drafting = false;
+
+  if (spatialIndex && racerIdx !== undefined && spatialIndex.count === allRacers.length) {
+    if (!racer.airborne && !racer.finished && allRacers.length > 1) {
+      forEachNearbyByS(allRacers, spatialIndex, racerIdx, 0, 9.0, (other, _otherIdx, ds) => {
+        if (
+          ds > 1.5 &&
+          !other.airborne &&
+          !other.inWater &&
+          !other.inOcean &&
+          !other.respawning &&
+          !other.waitingToStart &&
+          Math.abs(other.lateral - racer.lateral) < 0.9
+        ) {
+          racer.drafting = true;
+          return true;
+        }
+      });
+    }
+    const leaderS = Math.max(racer.s, spatialIndex.leaderS);
+    return {
+      packMeanS: spatialIndex.packCount > 0 ? spatialIndex.packMeanS : racer.s,
+      packCount: spatialIndex.packCount,
+      gapBehindLeader: Math.max(0, leaderS - racer.s),
+    };
+  }
+
   let leaderS = racer.s;
   let packSumS = 0;
   let packCount = 0;
@@ -177,6 +214,8 @@ function computeEdgeAvoidanceForce(
   launchPadS: number,
   dt: number,
   cfg: PhysicsConfig,
+  spatialIndex?: TrackSpatialIndex,
+  racerIdx?: number,
 ): { edgeAvoidForce: number; edgeSteeringActive: boolean } {
   if (
     cfg.edgeAvoidance <= 0.01 ||
@@ -198,15 +237,36 @@ function computeEdgeAvoidanceForce(
   const minEdgeDist = Math.min(distLeft, distRight);
   const edgeUrgency = clamp(1 - minEdgeDist / Math.max(0.14, edgeMargin), 0, 1);
 
+  const useSpatial = Boolean(
+    spatialIndex && racerIdx !== undefined && spatialIndex.count === allRacers.length,
+  );
+
   let blockedAhead = false;
-  for (const other of allRacers) {
-    if (other.id === racer.id || other.waitingToStart || other.airborne || other.inWater || other.inOcean || other.respawning) {
-      continue;
-    }
-    const ds = other.s - racer.s;
-    if (ds > 0.8 && ds < 9.5 && Math.abs(other.lateral - racer.lateral) < 0.82) {
-      blockedAhead = true;
-      break;
+  if (useSpatial) {
+    forEachNearbyByS(allRacers, spatialIndex!, racerIdx!, 0, 9.5, (other, _oIdx, ds) => {
+      if (
+        ds > 0.8 &&
+        !other.waitingToStart &&
+        !other.airborne &&
+        !other.inWater &&
+        !other.inOcean &&
+        !other.respawning &&
+        Math.abs(other.lateral - racer.lateral) < 0.82
+      ) {
+        blockedAhead = true;
+        return true;
+      }
+    });
+  } else {
+    for (const other of allRacers) {
+      if (other.id === racer.id || other.waitingToStart || other.airborne || other.inWater || other.inOcean || other.respawning) {
+        continue;
+      }
+      const ds = other.s - racer.s;
+      if (ds > 0.8 && ds < 9.5 && Math.abs(other.lateral - racer.lateral) < 0.82) {
+        blockedAhead = true;
+        break;
+      }
     }
   }
 
@@ -226,16 +286,29 @@ function computeEdgeAvoidanceForce(
       const candLat = clamp(rawCenter, safeMin, safeMax);
 
       let occCost = 0;
-      for (const other of allRacers) {
-        if (other.id === racer.id || other.waitingToStart || other.airborne || other.inWater || other.inOcean || other.respawning) {
-          continue;
-        }
-        const ds = other.s - racer.s;
-        if (ds > -1.0 && ds < 11.5) {
+      if (useSpatial) {
+        forEachNearbyByS(allRacers, spatialIndex!, racerIdx!, 1.0, 11.5, (other, _oIdx, ds) => {
+          if (other.waitingToStart || other.airborne || other.inWater || other.inOcean || other.respawning) {
+            return;
+          }
           const latGap = Math.abs(other.lateral - candLat);
           if (latGap < 0.95) {
             const prox = 1 - Math.max(0, ds) / 11.5;
             occCost += (1 - latGap / 0.95) * (4.0 + prox * 7.5);
+          }
+        });
+      } else {
+        for (const other of allRacers) {
+          if (other.id === racer.id || other.waitingToStart || other.airborne || other.inWater || other.inOcean || other.respawning) {
+            continue;
+          }
+          const ds = other.s - racer.s;
+          if (ds > -1.0 && ds < 11.5) {
+            const latGap = Math.abs(other.lateral - candLat);
+            if (latGap < 0.95) {
+              const prox = 1 - Math.max(0, ds) / 11.5;
+              occCost += (1 - latGap / 0.95) * (4.0 + prox * 7.5);
+            }
           }
         }
       }
@@ -273,6 +346,8 @@ function applyLateralAndRailPhysics(
   packMeanS: number,
   dt: number,
   cfg: PhysicsConfig,
+  spatialIndex?: TrackSpatialIndex,
+  racerIdx?: number,
 ): { vaulted: boolean; centrifugalLat: number; bankGravLat: number } {
   const slideScale = clamp(cfg.sideSlideScale, 0, 1);
   const centrifugalLat = -racer.speed * racer.speed * sample.curvatureLateral * 0.56 * slideScale;
@@ -290,6 +365,8 @@ function applyLateralAndRailPhysics(
     launchPadS,
     dt,
     cfg,
+    spatialIndex,
+    racerIdx,
   );
 
   const extraNoSlideDamp = edgeSteeringActive ? 0 : (1 - slideScale) * 1.6;
@@ -365,6 +442,71 @@ function applyLateralAndRailPhysics(
   }
 
   return { vaulted: false, centrifugalLat, bankGravLat };
+}
+
+function applyTrackObstaclePhysics(
+  racer: RacerState,
+  course: TrackCourse,
+  prevS: number,
+  nextS: number,
+  raceTime: number,
+  minLatLeft: number,
+  maxLatRight: number,
+  cfg: PhysicsConfig,
+): void {
+  const obstacles = course.obstacles;
+  if (!obstacles || obstacles.length === 0 || racer.finished) return;
+
+  // Binary search first obstacle with s >= min(prevS, nextS) - 1.3
+  const searchMinS = Math.min(prevS, nextS) - 1.3;
+  const searchMaxS = Math.max(prevS, nextS) + 1.3;
+  let lo = 0;
+  let hi = obstacles.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (obstacles[mid].s < searchMinS) lo = mid + 1;
+    else hi = mid;
+  }
+
+  const fp = clamp(cfg.flipPrevention, 0, 1);
+  const rotScale = 1 - fp * 0.78;
+
+  for (let i = lo; i < obstacles.length; i++) {
+    const obs = obstacles[i];
+    if (obs.s > searchMaxS) break;
+
+    const obsLat = computeObstacleLateral(obs, raceTime);
+    const dLat = racer.lateral - obsLat;
+
+    if (obs.kind === 'speed-ring') {
+      if (prevS < obs.s && nextS >= obs.s && Math.abs(dLat) <= obs.radius + 0.32) {
+        const boostTarget = Math.min(30.0, (24.5 + racer.spec.boosterEfficiency * 2.2) * cfg.boosterStrength);
+        if (racer.speed < boostTarget) {
+          racer.speed = Math.min(boostTarget, racer.speed + 4.2 * cfg.boosterStrength);
+        }
+        racer.kineticCharge = Math.min(1, racer.kineticCharge + 0.35);
+        racer.justBoosted = true;
+        racer.pitchVel -= 1.1 * rotScale;
+      }
+      continue;
+    }
+
+    // Solid obstacle deflection (pylon, splitter wedge, oscillating slalom gate)
+    if (Math.abs(nextS - obs.s) <= 0.92) {
+      const hitRadius = obs.radius + 0.34;
+      if (Math.abs(dLat) < hitRadius) {
+        const pushSign = dLat >= 0 ? 1 : -1;
+        const targetLat = clamp(obsLat + pushSign * (hitRadius + 0.04), minLatLeft, maxLatRight);
+        racer.lateral = targetLat;
+        const bounceSpeed = Math.max(2.6, Math.abs(racer.lateralVel) * 0.65 + 2.2);
+        racer.lateralVel = pushSign * bounceSpeed;
+        racer.speed *= 0.93;
+        racer.wallScrub = Math.max(racer.wallScrub, 0.65);
+        racer.rollVel -= pushSign * 2.2 * rotScale;
+        racer.yawVel += pushSign * 1.8 * rotScale;
+      }
+    }
+  }
 }
 
 function launchIntoOceanDive(racer: RacerState, course: TrackCourse): void {
@@ -466,6 +608,8 @@ export function stepRacerPhysics(
   raceTime: number,
   allowLaunch: boolean,
   cfg: PhysicsConfig = DEFAULT_PHYSICS_CONFIG,
+  spatialIndex?: TrackSpatialIndex,
+  racerIdx?: number,
 ): void {
   racer.justBoosted = false;
   racer.justLandedImpact = 0;
@@ -498,7 +642,7 @@ export function stepRacerPhysics(
     racer.speed += 9.5 * dt;
   }
 
-  const pack = computePackMetrics(racer, allRacers);
+  const pack = computePackMetrics(racer, allRacers, spatialIndex, racerIdx);
 
   if (racer.airborne) {
     stepAirbornePhysics(racer, course, dt, cfg, pack.packMeanS);
@@ -630,15 +774,20 @@ export function stepRacerPhysics(
     pack.packMeanS,
     dt,
     cfg,
+    spatialIndex,
+    racerIdx,
   );
   if (latResult.vaulted) return;
 
+  const prevS = racer.s;
   const apexFactor = Math.max(0.84, 1 - racer.lateral * sample.curvatureLateral);
   racer.s += (racer.speed / apexFactor) * dt;
   if (racer.s < 0.2) {
     racer.s = 0.2;
     racer.speed = Math.max(0, racer.speed);
   }
+
+  applyTrackObstaclePhysics(racer, course, prevS, racer.s, raceTime, minLatLeft, maxLatRight, cfg);
 
   while (
     racer.checkpointIndex < course.checkpoints.length &&

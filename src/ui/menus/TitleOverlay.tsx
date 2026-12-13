@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { clampTrackLanes, COURSE_PRESETS } from '../../track';
 import type { CarCountSetting, CarCustomization, CustomTrackConfig, SimPace, StartMode } from '../../types';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
+import { PWAInstallButton } from '../controls/PWAInstallButton';
 
 interface TitleOverlayProps {
   selectedCourseId: string;
@@ -369,6 +370,9 @@ export function TitleOverlay({
             </button>
           </div>
         )}
+        <div className="mt-2.5">
+          <PWAInstallButton />
+        </div>
       </div>
     </div>
   );

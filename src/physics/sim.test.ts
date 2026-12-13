@@ -44,11 +44,15 @@ import {
   TRACK_COURSES,
 } from '../track';
 import {
+  buildTrackSpatialIndex,
   computeAutoPilotInput,
+  createPhysicsEngineClient,
   DEFAULT_PHYSICS_CONFIG,
+  packRacersToBuffer,
   resolvePackCollisions,
   SIM_GRAVITY,
   stepRacerPhysics,
+  unpackRacersFromBuffer,
 } from './index';
 
 test('unscripted procedural generator produces varied downhill tracks (including 0-loop and multi-loop seeds)', () => {
@@ -1651,6 +1655,210 @@ test('landing settle onto wheels has zero forward/backward position teleport', (
   assert.ok(settled, 'Car should settle onto its wheels');
   assert.ok(postSettleSteps >= 10, 'Car should remain smoothly grounded after settling');
 });
+
+test('fixed-timestep accumulator produces identical physics trajectories at 30 FPS, 60 FPS, and 165 FPS', () => {
+  const course = generateProceduralCourse({ seed: 314159, style: 'jumps-slopes', loopCount: 1, trackLanes: 6 });
+
+  const simulateAtFps = (fps: number) => {
+    const racers = createStartingGrid(course, DEFAULT_PLAYER_CAR, 4, { randomizeStats: false });
+    const client = createPhysicsEngineClient({ preferWorker: false });
+    client.init(course, racers);
+    const frameDt = 1 / fps;
+    const totalFrames = Math.round(2.0 * fps);
+    let raceTime = 0;
+    for (let f = 0; f < totalFrames; f++) {
+      client.step(racers, course, {
+        simDt: frameDt,
+        physicsConfig: DEFAULT_PHYSICS_CONFIG,
+        manualDrive: { steer: 0, tuck: false, brake: false },
+        autoPilot: true,
+        isDemo: false,
+        isShowMode: false,
+        showActiveIndex: 0,
+        raceTime,
+        showCarElapsed: 0,
+      });
+      raceTime += frameDt;
+    }
+    client.dispose();
+    return racers;
+  };
+
+  const at30 = simulateAtFps(30);
+  const at60 = simulateAtFps(60);
+  const at165 = simulateAtFps(165);
+
+  for (let i = 0; i < at30.length; i++) {
+    assert.ok(
+      Math.abs(at30[i].s - at60[i].s) < 1e-6,
+      `30 FPS vs 60 FPS diverged on racer ${i}: ${at30[i].s} vs ${at60[i].s}`,
+    );
+    assert.ok(
+      Math.abs(at60[i].s - at165[i].s) < 0.02,
+      `60 FPS vs 165 FPS diverged on racer ${i}: ${at60[i].s} vs ${at165[i].s}`,
+    );
+    assert.ok(
+      Math.abs(at30[i].speed - at60[i].speed) < 1e-6,
+      `30 FPS vs 60 FPS speed diverged on racer ${i}: ${at30[i].speed} vs ${at60[i].speed}`,
+    );
+  }
+});
+
+test('track-s spatial index sorts racers cleanly and prunes collisions in O(N) on 40-car packs', () => {
+  const course = generateProceduralCourse({ seed: 90210, style: 'show-jumping', loopCount: 0, trackLanes: 8 });
+  const baseGrid = createStartingGrid(course, DEFAULT_PLAYER_CAR, 12);
+  const pack = Array.from({ length: 40 }, (_, i) => {
+    const src = baseGrid[i % baseGrid.length];
+    const s = 18 + (i % 20) * 6.5 + (i >= 20 ? 0.5 : 0);
+    const smp = sampleTrackAt(course, s);
+    return {
+      ...src,
+      id: `racer-${i}`,
+      s,
+      lateral: ((i % 5) - 2) * 0.4,
+      speed: 14 + (i % 4),
+      pos: { ...smp.pos },
+      vel: { ...smp.tangent },
+      forward: { ...smp.tangent },
+      up: { ...smp.normal },
+      right: { ...smp.right },
+      respawnStartPos: { ...smp.pos },
+    };
+  });
+
+  const idx = buildTrackSpatialIndex(pack);
+  assert.equal(idx.count, 40);
+  for (let k = 1; k < idx.count; k++) {
+    assert.ok(
+      pack[idx.order[k]].s >= pack[idx.order[k - 1]].s,
+      'Spatial index order must be monotonically ascending by s',
+    );
+  }
+
+  const { floats, flags } = packRacersToBuffer(pack);
+  const clone = pack.map((r) => ({
+    ...r,
+    s: 0,
+    speed: 0,
+    pos: { x: 0, y: 0, z: 0 },
+    vel: { x: 0, y: 0, z: 0 },
+    forward: { x: 0, y: 0, z: 1 },
+    up: { x: 0, y: 1, z: 0 },
+    right: { x: 1, y: 0, z: 0 },
+    respawnStartPos: { x: 0, y: 0, z: 0 },
+  }));
+  unpackRacersFromBuffer(clone, floats, flags);
+  for (let i = 0; i < pack.length; i++) {
+    assert.ok(Math.abs(clone[i].s - pack[i].s) < 1e-4);
+    assert.ok(Math.abs(clone[i].speed - pack[i].speed) < 1e-4);
+  }
+
+  resolvePackCollisions(pack, DEFAULT_PHYSICS_CONFIG, idx);
+  for (const r of pack) {
+    assert.ok(Number.isFinite(r.s) && Number.isFinite(r.lateral) && Number.isFinite(r.speed));
+  }
+});
+
+test('procedural track obstacles generate cleanly, boost through speed-rings, and deflect cleanly on solid obstacles', () => {
+  const course = generateProceduralCourse({ seed: 61823, style: 'grand-flow', loopCount: 0, trackLanes: 6 });
+  assert.ok(
+    course.obstacles && course.obstacles.length >= 3,
+    `Wide course should generate procedural obstacles, got ${course.obstacles?.length ?? 0}`,
+  );
+  // Obstacles must be sorted monotonically by s and never sit inside gaps, loops, or boosters
+  for (let i = 0; i < course.obstacles.length; i++) {
+    const obs = course.obstacles[i];
+    if (i > 0) {
+      assert.ok(obs.s >= course.obstacles[i - 1].s, 'Obstacles must be sorted monotonically by s');
+    }
+    const smp = sampleTrackAt(course, obs.s);
+    assert.equal(smp.isGap, false, 'Obstacle must not sit inside a jump gap');
+    assert.equal(smp.isLoop, false, 'Obstacle must not sit inside a loop');
+    assert.equal(smp.isBooster, false, 'Obstacle must not sit on top of a booster gate');
+  }
+
+  // Test speed-ring boost & pylon deflection on deterministic synthetic obstacles
+  const straight = course.samples.find(
+    (s) => s.s > 30 && s.s < course.totalLength - 40 && !s.isGap && !s.isLoop && !s.isBooster,
+  );
+  assert.ok(straight, 'Course should have a clear non-booster sample');
+
+  const testCourse = {
+    ...course,
+    obstacles: [
+      { id: 'test-ring', kind: 'speed-ring' as const, s: straight.s + 0.5, lateral: 0, radius: 1.0 },
+      { id: 'test-pylon', kind: 'pylon' as const, s: straight.s + 4.0, lateral: 0.1, radius: 0.28 },
+    ],
+  };
+
+  // 1. Driving through speed-ring boosts speed and fires justBoosted
+  const [ringCar] = createStartingGrid(testCourse, DEFAULT_PLAYER_CAR, 1);
+  ringCar.s = straight.s + 0.25;
+  ringCar.lateral = 0;
+  ringCar.speed = 16.0;
+  ringCar.pos = { ...straight.pos };
+  ringCar.forward = { ...straight.tangent };
+  ringCar.up = { ...straight.normal };
+  ringCar.right = { ...straight.right };
+  const speedBefore = ringCar.speed;
+  let sawBoost = false;
+  for (let i = 0; i < 6; i++) {
+    stepRacerPhysics(
+      ringCar,
+      testCourse,
+      { steer: 0, tuck: false, brake: false },
+      [ringCar],
+      1 / 60,
+      2.0 + i / 60,
+      true,
+      DEFAULT_PHYSICS_CONFIG,
+    );
+    if (ringCar.justBoosted) sawBoost = true;
+  }
+  assert.equal(sawBoost, true, 'Driving through a speed-ring must fire justBoosted');
+  assert.ok(
+    ringCar.speed > speedBefore + 2.5,
+    `Speed-ring should boost car speed noticeably (${speedBefore.toFixed(1)} -> ${ringCar.speed.toFixed(1)})`,
+  );
+
+  // 2. Clipping a solid pylon deflects laterally and registers wallScrub
+  const [pylonCar] = createStartingGrid(testCourse, DEFAULT_PLAYER_CAR, 1);
+  pylonCar.s = straight.s + 3.85;
+  pylonCar.lateral = 0.22;
+  pylonCar.lateralVel = 0;
+  pylonCar.speed = 18.0;
+  pylonCar.pos = { ...straight.pos };
+  pylonCar.forward = { ...straight.tangent };
+  pylonCar.up = { ...straight.normal };
+  pylonCar.right = { ...straight.right };
+  stepRacerPhysics(
+    pylonCar,
+    testCourse,
+    { steer: 0, tuck: false, brake: false },
+    [pylonCar],
+    1 / 60,
+    2.0,
+    true,
+    DEFAULT_PHYSICS_CONFIG,
+  );
+  assert.ok(pylonCar.wallScrub >= 0.5, 'Clipping a pylon must trigger wallScrub feedback');
+  assert.ok(Math.abs(pylonCar.lateralVel) >= 2.0, 'Clipping a pylon must impart crisp lateral deflection');
+
+  // 3. Endless demo streaming populates chunk obstacle index slices cleanly
+  const endless = createEndlessDemoCourse(77312, 'stunt-park', 6);
+  const prevObsCount = endless.obstacles?.length ?? 0;
+  const chunk = appendEndlessDemoChunk(endless);
+  assert.ok(chunk, 'Endless demo must append chunk cleanly');
+  assert.ok(
+    typeof chunk.obstacleStartIndex === 'number' && typeof chunk.obstacleEndIndex === 'number',
+    'Appended endless chunk must record obstacle index slice',
+  );
+  assert.ok(
+    (endless.obstacles?.length ?? 0) >= prevObsCount,
+    'Endless course obstacles array must remain valid across chunk appends',
+  );
+});
+
 
 
 

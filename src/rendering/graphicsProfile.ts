@@ -17,6 +17,14 @@ export interface GraphicsProfile {
   oceanLowPower: boolean;
   carLiverySize: number;
   maxAnisotropy: number;
+  /** 0 = uncapped; otherwise paces requestAnimationFrame rendering to this target FPS. */
+  maxFps: number;
+  /** True on tv-low/software to use reduced-segment track props and simplified car castings. */
+  lowDetailGeometry: boolean;
+  /** Distance (meters) beyond which micro-details (door seams, mirrors, wheel spokes) hide; 0 = always hide. */
+  lodDistance: number;
+  /** Desktop-only subtle selective bloom + output pass (bypassed completely on medium/tv-low/software). */
+  postProcessingEnabled: boolean;
 }
 
 export interface AdaptiveQualityCallbacks {
@@ -35,11 +43,22 @@ const SMART_TV_UA_RE =
 const LOW_POWER_GPU_RE =
   /Mali-(400|450|T\d|G3\d|G5\d|G6\d|G7\d)|PowerVR|Adreno \(TM\) [3456]\d\d|Vivante|VideoCore|IMG |GC\d{4}/i;
 
+function parseMaxFpsOverride(params: URLSearchParams): number | null {
+  const raw = params.get('maxfps');
+  if (raw === null || raw.trim() === '') return null;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  if (parsed === 0) return 0;
+  return Math.max(15, Math.min(240, Math.round(parsed)));
+}
+
 function buildProfileForTier(
   tier: GraphicsTier,
   isSoftwareGl: boolean,
   isWebGl2: boolean,
   gpuRenderer: string,
+  maxFpsOverride: number | null = null,
+  bloomDisabled = false,
 ): GraphicsProfile {
   if (tier === 'high') {
     return {
@@ -58,6 +77,10 @@ function buildProfileForTier(
       oceanLowPower: false,
       carLiverySize: 512,
       maxAnisotropy: 16,
+      maxFps: maxFpsOverride ?? 0,
+      lowDetailGeometry: false,
+      lodDistance: 35,
+      postProcessingEnabled: !bloomDisabled && isWebGl2 && !isSoftwareGl,
     };
   }
 
@@ -78,6 +101,10 @@ function buildProfileForTier(
       oceanLowPower: true,
       carLiverySize: 256,
       maxAnisotropy: 4,
+      maxFps: maxFpsOverride ?? 60,
+      lowDetailGeometry: false,
+      lodDistance: 35,
+      postProcessingEnabled: false,
     };
   }
 
@@ -97,6 +124,10 @@ function buildProfileForTier(
     oceanLowPower: true,
     carLiverySize: 256,
     maxAnisotropy: 2,
+    maxFps: isSoftwareGl ? 0 : (maxFpsOverride ?? 60),
+    lowDetailGeometry: true,
+    lodDistance: 0,
+    postProcessingEnabled: false,
   };
 }
 
@@ -125,28 +156,31 @@ export function detectGraphicsProfile(search = ''): GraphicsProfile {
     hasContext = false;
   }
 
+  const params = new URLSearchParams(search);
+  const maxFpsOverride = parseMaxFpsOverride(params);
+  const bloomDisabled = params.get('bloom') === '0';
+
   const isSoftwareGl = !hasContext || SOFTWARE_GL_RE.test(gpuRenderer);
   if (isSoftwareGl) {
-    return buildProfileForTier('software', true, isWebGl2, gpuRenderer);
+    return buildProfileForTier('software', true, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
   }
 
-  const params = new URLSearchParams(search);
   const override = params.get('quality');
   if (override === 'high') {
-    return buildProfileForTier('high', false, isWebGl2, gpuRenderer);
+    return buildProfileForTier('high', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
   }
   if (override === 'medium') {
-    return buildProfileForTier('medium', false, isWebGl2, gpuRenderer);
+    return buildProfileForTier('medium', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
   }
   if (override === 'tv') {
-    return buildProfileForTier('tv-low', false, isWebGl2, gpuRenderer);
+    return buildProfileForTier('tv-low', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
   }
 
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
   const isSmartTv = SMART_TV_UA_RE.test(ua);
   const isWeakGpu = LOW_POWER_GPU_RE.test(gpuRenderer);
   if (isSmartTv || isWeakGpu || !isWebGl2) {
-    return buildProfileForTier('tv-low', false, isWebGl2, gpuRenderer);
+    return buildProfileForTier('tv-low', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
   }
 
   // CPU core count says nothing about GPU strength (a 4-thread desktop can have a fast GPU),
@@ -156,10 +190,10 @@ export function detectGraphicsProfile(search = ''): GraphicsProfile {
     window.matchMedia?.('(pointer: coarse)').matches === true;
 
   if (isCoarsePointer) {
-    return buildProfileForTier('medium', false, isWebGl2, gpuRenderer);
+    return buildProfileForTier('medium', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
   }
 
-  return buildProfileForTier('high', false, isWebGl2, gpuRenderer);
+  return buildProfileForTier('high', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
 }
 
 /**

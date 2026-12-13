@@ -1,6 +1,13 @@
 import { lerp } from '../math/vec3';
+import { POSE_STRIDE } from '../physics';
 import { sampleTrackAt } from '../track';
 import type { RacerState, TrackCourse, Vec3 } from '../types';
+
+export interface PoseInterpContext {
+  prevPoses: Float32Array | null;
+  interpAlpha: number;
+  racerIndexById: ReadonlyMap<string, number>;
+}
 
 export interface LeadGroupSample {
   /** Weighted centroid of the active front group (closest to finish). */
@@ -94,10 +101,19 @@ export function resetCameraDirectorState(state: CameraDirectorState): void {
  * - Distant trailing groups NEVER drag the camera into empty air.
  * - Cars gradually drifting out of or catching into the front group NEVER cause a discrete step jump.
  */
-export function computeLeadGroupTarget(sortedRacers: RacerState[]): LeadGroupSample {
+export function computeLeadGroupTarget(
+  sortedRacers: RacerState[],
+  interp?: PoseInterpContext,
+): LeadGroupSample {
   const active = sortedRacers.filter((c) => !c.inOcean && !c.hiddenForRespawn);
   const pool = active.length > 0 ? active : sortedRacers;
   const leadCar = pool[0];
+
+  const prevPoses = interp?.prevPoses ?? null;
+  const alpha = interp?.interpAlpha ?? 1;
+  const useInterp = Boolean(prevPoses && interp?.racerIndexById && alpha >= 0 && alpha < 0.999);
+  const invAlpha = 1 - alpha;
+  const indexMap = interp?.racerIndexById;
 
   let sx = 0;
   let sy = 0;
@@ -116,9 +132,23 @@ export function computeLeadGroupTarget(sortedRacers: RacerState[]): LeadGroupSam
     const membership = 1 - smoothstep(10.0, 28.0, gapBehind);
     if (membership <= 1e-4) continue;
     const w = i === 0 ? 1.35 : membership;
-    sx += c.pos.x * w;
-    sy += c.pos.y * w;
-    sz += c.pos.z * w;
+    let cx = c.pos.x;
+    let cy = c.pos.y;
+    let cz = c.pos.z;
+    if (useInterp && prevPoses && indexMap) {
+      const rIdx = indexMap.get(c.id);
+      if (rIdx !== undefined) {
+        const o = rIdx * POSE_STRIDE;
+        if (o + 2 < prevPoses.length) {
+          cx = prevPoses[o] * invAlpha + cx * alpha;
+          cy = prevPoses[o + 1] * invAlpha + cy * alpha;
+          cz = prevPoses[o + 2] * invAlpha + cz * alpha;
+        }
+      }
+    }
+    sx += cx * w;
+    sy += cy * w;
+    sz += cz * w;
     vx += c.vel.x * w;
     vy += c.vel.y * w;
     vz += c.vel.z * w;
@@ -138,7 +168,21 @@ export function computeLeadGroupTarget(sortedRacers: RacerState[]): LeadGroupSam
     const gapBehind = Math.max(0, leadCar.s - c.s);
     const membership = 1 - smoothstep(10.0, 28.0, gapBehind);
     if (membership <= 1e-4) continue;
-    const dist = Math.hypot(c.pos.x - px, c.pos.y - py, c.pos.z - pz) * membership;
+    let cx = c.pos.x;
+    let cy = c.pos.y;
+    let cz = c.pos.z;
+    if (useInterp && prevPoses && indexMap) {
+      const rIdx = indexMap.get(c.id);
+      if (rIdx !== undefined) {
+        const o = rIdx * POSE_STRIDE;
+        if (o + 2 < prevPoses.length) {
+          cx = prevPoses[o] * invAlpha + cx * alpha;
+          cy = prevPoses[o + 1] * invAlpha + cy * alpha;
+          cz = prevPoses[o + 2] * invAlpha + cz * alpha;
+        }
+      }
+    }
+    const dist = Math.hypot(cx - px, cy - py, cz - pz) * membership;
     if (dist > weightedSpread) weightedSpread = dist;
   }
 
@@ -166,8 +210,9 @@ export function stepCameraDirectorFocus(
   dt: number,
   maxSlideSpeed = 42.0,
   suppressStuntFraming = false,
+  interp?: PoseInterpContext,
 ): LeadGroupSample {
-  const group = computeLeadGroupTarget(sortedRacers);
+  const group = computeLeadGroupTarget(sortedRacers, interp);
 
   if (!state.initialized) {
     state.smoothS = group.s;

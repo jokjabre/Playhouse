@@ -7,7 +7,9 @@ export {
 } from './generator';
 export {
   clampTrackLanes,
+  computeObstacleLateral,
   computeTrackRailGeometry,
+  generateTrackObstacles,
   LANE_HALF_WIDTH,
   OCEAN_CHUTE_LIP_Y,
   sampleTrackAt,

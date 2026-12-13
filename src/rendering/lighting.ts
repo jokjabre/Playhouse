@@ -12,74 +12,123 @@ const SUN_OFFSET_Y = 105;
 const SUN_OFFSET_Z = 54;
 
 /**
- * Bakes a lightweight coastal sky-studio scene into an environment cubemap once
- * via PMREMGenerator so clearcoat paint, chrome, and ocean reflections pop
- * without per-frame shader or post-processing overhead.
+ * Synthesizes a high-dynamic-range equirectangular coastal sky, sunlit cloud band,
+ * warm solar disc, and turquoise ocean bounce map, baked once into a PMREM cubemap
+ * at startup so clearcoat die-cast paint and chrome reflections look crisp with zero per-frame cost.
  */
-function bakeCoastalEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+function bakeCoastalEnvironment(
+  renderer: THREE.WebGLRenderer,
+  isWebGl2: boolean,
+): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
 
-  const envScene = new THREE.Scene();
+  const width = 256;
+  const height = 128;
+  const useFloat =
+    isWebGl2 &&
+    (renderer.capabilities.isWebGL2 || Boolean(renderer.extensions.get('OES_texture_float')));
+  const data = useFloat ? new Float32Array(width * height * 4) : new Uint8Array(width * height * 4);
 
-  const skyGeo = new THREE.SphereGeometry(50, 24, 16);
-  const posAttr = skyGeo.attributes.position;
-  const colors = new Float32Array(posAttr.count * 3);
-  const topColor = new THREE.Color(0x1678df);
-  const midColor = new THREE.Color(0x69c6ff);
-  const horizonColor = new THREE.Color(0xfff1d6);
-  const seaBounceColor = new THREE.Color(0x127a96);
-  const tmpColor = new THREE.Color();
+  const sunDir = new THREE.Vector3(SUN_OFFSET_X, SUN_OFFSET_Y, SUN_OFFSET_Z).normalize();
 
-  for (let i = 0; i < posAttr.count; i++) {
-    const ny = posAttr.getY(i) / 50;
-    if (ny >= 0) {
-      const t = Math.pow(ny, 0.65);
-      tmpColor
-        .copy(horizonColor)
-        .lerp(midColor, Math.min(1, t * 1.4))
-        .lerp(topColor, Math.max(0, t * 1.25 - 0.25));
-    } else {
-      const b = Math.min(1, -ny * 2.2);
-      tmpColor.copy(horizonColor).lerp(seaBounceColor, b);
+  for (let y = 0; y < height; y++) {
+    // v = 0 at top (+Y zenith), v = 1 at bottom (-Y nadir)
+    const v = (y + 0.5) / height;
+    const theta = v * Math.PI;
+    const sinTheta = Math.sin(theta);
+    const dirY = Math.cos(theta);
+
+    for (let x = 0; x < width; x++) {
+      const u = (x + 0.5) / width;
+      const phi = u * Math.PI * 2;
+      const dirX = -Math.sin(phi) * sinTheta;
+      const dirZ = Math.cos(phi) * sinTheta;
+
+      let r = 0;
+      let g = 0;
+      let b = 0;
+
+      if (dirY >= 0) {
+        // Rayleigh coastal sky zenith -> azure -> sunlit warm horizon
+        const elev = Math.pow(dirY, 0.58);
+        const horizGlow = Math.pow(1 - dirY, 4.0);
+        r = 0.09 + (0.45 - 0.09) * (1 - elev) + horizGlow * 0.65;
+        g = 0.42 + (0.78 - 0.42) * (1 - elev) + horizGlow * 0.42;
+        b = 0.92 + (1.0 - 0.92) * (1 - elev) + horizGlow * 0.14;
+
+        // Multi-harmonic sunlit cumulus cloud band in mid-sky (dirY in 0.08..0.52)
+        const cloudBand =
+          Math.max(0, 1 - Math.abs(dirY - 0.24) / 0.22) *
+          Math.max(0, Math.min(1, (dirY - 0.04) * 5.0));
+        if (cloudBand > 0.01) {
+          const wave =
+            Math.sin(phi * 5.0 + dirY * 6.0) * 0.45 +
+            Math.cos(phi * 9.0 - dirY * 11.0) * 0.35 +
+            Math.sin(phi * 15.0 + dirY * 4.0) * 0.2;
+          const puff = Math.max(0, (wave - 0.12) / 0.88) * cloudBand;
+          const cloudLit = 1.35;
+          r = r * (1 - puff * 0.72) + cloudLit * 1.02 * puff * 0.72;
+          g = g * (1 - puff * 0.72) + cloudLit * 0.99 * puff * 0.72;
+          b = b * (1 - puff * 0.72) + cloudLit * 0.95 * puff * 0.72;
+        }
+      } else {
+        // Horizon haze transitioning into bright turquoise ocean bounce below equator
+        const depth = Math.min(1, -dirY * 2.4);
+        const shimmer = 0.92 + 0.08 * Math.sin(phi * 18.0 + dirY * 24.0);
+        r = (0.92 * (1 - depth) + 0.07 * depth) * shimmer;
+        g = (0.88 * (1 - depth) + 0.44 * depth) * shimmer;
+        b = (0.78 * (1 - depth) + 0.56 * depth) * shimmer;
+      }
+
+      // Crisp HDR solar disc + warm Mie aureole for clearcoat & chrome specular pop
+      const sunDot = Math.max(0, dirX * sunDir.x + dirY * sunDir.y + dirZ * sunDir.z);
+      const mieHalo = Math.pow(sunDot, 12.0) * 1.15;
+      const sunCorona = Math.pow(sunDot, 96.0) * 4.5;
+      const sunDisc = sunDot > 0.994 ? 11.0 : 0.0;
+      const sunBoost = mieHalo + sunCorona + sunDisc;
+      r += sunBoost * 1.05;
+      g += sunBoost * 0.94;
+      b += sunBoost * 0.74;
+
+      // Subtle cool coastal fill lobe opposite the sun for 3D chrome bevel definition
+      const oppDot = Math.max(0, -(dirX * sunDir.x + dirZ * sunDir.z) * 0.8 + dirY * 0.35);
+      const fillBoost = Math.pow(oppDot, 4.0) * 0.35;
+      r += fillBoost * 0.65;
+      g += fillBoost * 0.88;
+      b += fillBoost * 1.1;
+
+      const idx = (y * width + x) * 4;
+      if (useFloat) {
+        data[idx] = r;
+        data[idx + 1] = g;
+        data[idx + 2] = b;
+        data[idx + 3] = 1.0;
+      } else {
+        // Tone-compress gently for WebGL1 8-bit fallback
+        data[idx] = Math.min(255, Math.round((r / (1 + r * 0.25)) * 255));
+        data[idx + 1] = Math.min(255, Math.round((g / (1 + g * 0.25)) * 255));
+        data[idx + 2] = Math.min(255, Math.round((b / (1 + b * 0.25)) * 255));
+        data[idx + 3] = 255;
+      }
     }
-    colors[i * 3] = tmpColor.r;
-    colors[i * 3 + 1] = tmpColor.g;
-    colors[i * 3 + 2] = tmpColor.b;
   }
-  skyGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-  const skyMat = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    side: THREE.BackSide,
-    depthWrite: false,
-  });
-  envScene.add(new THREE.Mesh(skyGeo, skyMat));
+  const equirectTex = new THREE.DataTexture(
+    data,
+    width,
+    height,
+    THREE.RGBAFormat,
+    useFloat ? THREE.FloatType : THREE.UnsignedByteType,
+  );
+  equirectTex.mapping = THREE.EquirectangularReflectionMapping;
+  equirectTex.colorSpace = THREE.LinearSRGBColorSpace;
+  equirectTex.magFilter = THREE.LinearFilter;
+  equirectTex.minFilter = THREE.LinearFilter;
+  equirectTex.needsUpdate = true;
 
-  const sunLobeGeo = new THREE.SphereGeometry(4.2, 16, 12);
-  const sunLobeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(6.0, 5.4, 4.2) });
-  const sunLobe = new THREE.Mesh(sunLobeGeo, sunLobeMat);
-  sunLobe.position.set(28, 30, 18);
-  envScene.add(sunLobe);
-
-  const bounceGeo = new THREE.PlaneGeometry(36, 14);
-  const bounceMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(1.4, 1.25, 1.05),
-    side: THREE.DoubleSide,
-  });
-  const bounceCard = new THREE.Mesh(bounceGeo, bounceMat);
-  bounceCard.position.set(-24, 6, -24);
-  bounceCard.lookAt(0, 0, 0);
-  envScene.add(bounceCard);
-
-  const renderTarget = pmrem.fromScene(envScene, 0.035);
-
-  skyGeo.dispose();
-  skyMat.dispose();
-  sunLobeGeo.dispose();
-  sunLobeMat.dispose();
-  bounceGeo.dispose();
-  bounceMat.dispose();
+  const renderTarget = pmrem.fromEquirectangular(equirectTex);
+  equirectTex.dispose();
   pmrem.dispose();
 
   return renderTarget.texture;
@@ -95,7 +144,7 @@ export function createCoastalLightingRig(
   scene: THREE.Scene,
   profile: GraphicsProfile,
 ): CoastalLightingRig {
-  const envTex = bakeCoastalEnvironment(renderer);
+  const envTex = bakeCoastalEnvironment(renderer, profile.isWebGl2);
   scene.environment = envTex;
 
   const hemiLight = new THREE.HemisphereLight(0xbbe6ff, 0x26768c, 0.95);

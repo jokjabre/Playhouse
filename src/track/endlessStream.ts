@@ -1,8 +1,17 @@
 import { nextRng, v3 } from "../math/vec3";
-import type { BoosterPlacement, CustomTrackConfig, LoopPlacement, TrackChunkSlice, TrackCourse, TrackSample } from "../types";
+import type {
+  BoosterPlacement,
+  CustomTrackConfig,
+  LoopPlacement,
+  TrackChunkSlice,
+  TrackCourse,
+  TrackObstaclePlacement,
+  TrackSample,
+} from "../types";
 import {
   appendSegmentsToArrays,
   clampTrackLanes,
+  generateTrackObstacles,
   injectMidSegmentBoosters,
   recomputeCurvatures,
   trackHalfWidthForLanes,
@@ -41,6 +50,8 @@ export function createEndlessDemoCourse(
   const jumpCount = appendSegmentsToArrays(cursor, openingSegs, samples, boosters, loops, halfWidth);
   recomputeCurvatures(samples, 0);
 
+  const obstacles: TrackObstaclePlacement[] = [];
+
   const initialChunk: TrackChunkSlice = {
     id: 0,
     sStart: 0,
@@ -51,6 +62,8 @@ export function createEndlessDemoCourse(
     boosterEndIndex: boosters.length,
     loopStartIndex: 0,
     loopEndIndex: loops.length,
+    obstacleStartIndex: 0,
+    obstacleEndIndex: 0,
   };
 
   const effectiveStyle: TrackStyle = style === 'endless-no-finish' ? 'anything' : style;
@@ -67,6 +80,7 @@ export function createEndlessDemoCourse(
     samples,
     boosters,
     loops,
+    obstacles,
     checkpoints: [],
     startElevation: 26,
     loopCount: loops.length,
@@ -377,6 +391,22 @@ export function appendEndlessDemoChunk(course: TrackCourse): TrackChunkSlice | n
   );
   recomputeCurvatures(course.samples, Math.max(0, sampleStartIndex - 2));
 
+  const obstacleStartIndex = course.obstacles ? course.obstacles.length : 0;
+  if (!course.obstacles) course.obstacles = [];
+  const chunkObstacles = generateTrackObstacles({
+    samples: course.samples,
+    halfWidth: course.trackHalfWidth,
+    lanes: course.trackLanes,
+    sFrom: sStart + 10,
+    sTo: cursor.s - 10,
+    rng,
+    idStart: obstacleStartIndex + 1,
+    allowGates: course.trackLanes >= 3,
+  });
+  for (let i = 0; i < chunkObstacles.length; i++) {
+    course.obstacles.push(chunkObstacles[i]);
+  }
+
   sc.pos = { ...cursor.pos };
   sc.yaw = cursor.yaw;
   sc.s = cursor.s;
@@ -394,6 +424,8 @@ export function appendEndlessDemoChunk(course: TrackCourse): TrackChunkSlice | n
     boosterEndIndex: course.boosters.length,
     loopStartIndex,
     loopEndIndex: course.loops.length,
+    obstacleStartIndex,
+    obstacleEndIndex: course.obstacles.length,
   };
 
   course.chunks.push(chunk);
