@@ -153,10 +153,10 @@ export function createCoastalLightingRig(
   scene.environment = envTex;
   scene.environmentIntensity = 0.45;
 
-  const hemiLight = new THREE.HemisphereLight(0xe0f4ff, 0x8cc8de, 1.4);
+  const hemiLight = new THREE.HemisphereLight(0xeef7ff, 0xd8eef7, 2.1);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfff9ee, 1.65);
+  const sunLight = new THREE.DirectionalLight(0xfffaf0, 2.35);
   sunLight.position.set(SUN_OFFSET_X, SUN_OFFSET_Y, SUN_OFFSET_Z);
 
   if (profile.shadowsEnabled) {
@@ -229,11 +229,13 @@ export function createCoastalLightingRig(
       sunLight.target.updateMatrixWorld();
     },
     applyVisuals: (params: LightingVisualParams) => {
-      sunLight.intensity = params.sunIntensity;
-      hemiLight.intensity = params.ambientIntensity;
-      rimLight.intensity = params.ambientIntensity * 0.52;
+      // Three.js r187 uses physically-based (albedo / PI) diffuse normalization, so scale
+      // user intensities (~1.0-2.0) into physical irradiance (~PI total) for true-to-swatch colors.
+      sunLight.intensity = params.sunIntensity * 1.5;
+      hemiLight.intensity = params.ambientIntensity * 1.4;
+      rimLight.intensity = params.ambientIntensity * 0.72;
       scene.environmentIntensity = params.reflectionStrength;
-      _skyTmp.set(params.skyColorHex).lerp(_white, 0.45);
+      _skyTmp.set(params.skyColorHex).lerp(_white, 0.55);
       hemiLight.color.copy(_skyTmp);
       rimLight.color.copy(_skyTmp);
     },

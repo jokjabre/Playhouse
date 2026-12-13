@@ -293,7 +293,7 @@ export function buildTrackSectionGeometry(
   if (mergedRims) {
     const rimMesh = new THREE.Mesh(mergedRims, assets.railRimMat);
     rimMesh.castShadow = false;
-    rimMesh.receiveShadow = true;
+    rimMesh.receiveShadow = false;
     group.add(rimMesh);
   }
 

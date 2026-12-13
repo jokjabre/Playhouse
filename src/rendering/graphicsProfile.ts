@@ -235,7 +235,7 @@ export function createAdaptiveQualityController(
 
   return {
     recordFrameWindow: (fps: number) => {
-      if (profile.isSoftwareGl || !Number.isFinite(fps) || fps <= 0) return;
+      if (profile.isSoftwareGl || profile.tier === 'high' || !Number.isFinite(fps) || fps <= 0) return;
       sampleCount += 1;
       fpsAccum += fps;
       if (sampleCount < 3) return;

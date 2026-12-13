@@ -55,14 +55,20 @@ export function createKtx2TextureLoader(
   return loader;
 }
 
-export function createOrangeTrackTexture(maxAniso: number, lanes = 2): THREE.CanvasTexture {
+export function paintOrangeTrackTexture(
+  tex: THREE.CanvasTexture,
+  trackColorHex = '#E87A3E',
+  lanes = 2,
+): void {
   const safeLanes = Math.max(1, Math.min(10, Math.round(lanes)));
-  const w = 512;
-  const h = 256;
-  const [canvas, ctx] = makeCanvas(w, h);
+  const canvas = tex.image as HTMLCanvasElement;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
 
-  // Near-white neutral plastic base so material color tinting renders pure, bright track colors of any hue
-  ctx.fillStyle = '#F8F6F4';
+  // Paint the exact chosen track color directly as the plastic base so pure white lane lines stay luminous
+  ctx.fillStyle = trackColorHex;
   ctx.fillRect(0, 0, w, h);
 
   // Subtle organic worn-plastic scuffs/patches (seamless vertical wrap, no geometric lines)
@@ -71,7 +77,7 @@ export function createOrangeTrackTexture(maxAniso: number, lanes = 2): THREE.Can
     const cy = (i * 83 + 19) % h;
     const rx = 18 + (i % 5) * 10;
     const ry = 14 + (i % 4) * 8;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(185, 180, 175, 0.05)' : 'rgba(255, 255, 255, 0.07)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(0, 0, 0, 0.04)' : 'rgba(255, 255, 255, 0.07)';
     for (const oy of [-h, 0, h]) {
       ctx.beginPath();
       ctx.ellipse(cx, cy + oy, rx, ry, (i % 7) * 0.3, 0, Math.PI * 2);
@@ -82,37 +88,47 @@ export function createOrangeTrackTexture(maxAniso: number, lanes = 2): THREE.Can
   // Soft outer rail margin shading (u = 0..0.2 and 0.8..1.0)
   const railPx = Math.round(w * 0.2);
   const gradL = ctx.createLinearGradient(0, 0, railPx, 0);
-  gradL.addColorStop(0, '#E8E4E0');
-  gradL.addColorStop(0.65, '#F2EFEC');
-  gradL.addColorStop(1, 'rgba(248, 246, 244, 0)');
+  gradL.addColorStop(0, 'rgba(0, 0, 0, 0.09)');
+  gradL.addColorStop(0.65, 'rgba(0, 0, 0, 0.03)');
+  gradL.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = gradL;
   ctx.fillRect(0, 0, railPx, h);
 
   const gradR = ctx.createLinearGradient(w, 0, w - railPx, 0);
-  gradR.addColorStop(0, '#E8E4E0');
-  gradR.addColorStop(0.65, '#F2EFEC');
-  gradR.addColorStop(1, 'rgba(248, 246, 244, 0)');
+  gradR.addColorStop(0, 'rgba(0, 0, 0, 0.09)');
+  gradR.addColorStop(0.65, 'rgba(0, 0, 0, 0.03)');
+  gradR.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = gradR;
   ctx.fillRect(w - railPx, 0, railPx, h);
 
-  // Crisp luminous lane divider lines
+  // Crisp luminous pure-white lane divider lines (unaffected by track color tint!)
   const floorLeft = w * 0.2;
   const floorWidth = w * 0.6;
   const lanePx = floorWidth / safeLanes;
-  const dividerW = Math.max(3.0, Math.min(6.5, lanePx * 0.072));
+  const dividerW = Math.max(3.5, Math.min(7.5, lanePx * 0.085));
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
   for (let l = 1; l < safeLanes; l++) {
     const laneX = floorLeft + l * lanePx;
     ctx.fillRect(laneX - dividerW * 0.5, 0, dividerW, h);
   }
 
+  tex.needsUpdate = true;
+}
+
+export function createOrangeTrackTexture(
+  maxAniso: number,
+  lanes = 2,
+  trackColorHex = '#E87A3E',
+): THREE.CanvasTexture {
+  const [canvas] = makeCanvas(512, 256);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.anisotropy = maxAniso;
+  paintOrangeTrackTexture(tex, trackColorHex, lanes);
   return tex;
 }
 

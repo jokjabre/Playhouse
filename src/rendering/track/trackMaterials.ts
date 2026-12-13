@@ -7,6 +7,7 @@ import {
   createOrangeTrackTexture,
   createTrackBumpTexture,
   createTrackDecalAtlas,
+  paintOrangeTrackTexture,
 } from '../textures';
 
 export interface TrackVisualParams {
@@ -259,7 +260,7 @@ export function createSharedTrackAssets(
   const trackOpaqueMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xe87a3e,
+          colorHex: 0xffffff,
           map: trackTex,
           transparent: false,
           opacity: 1.0,
@@ -267,7 +268,7 @@ export function createSharedTrackAssets(
           fresnelBoost: 0.08,
         })
       : new THREE.MeshStandardMaterial({
-          color: 0xe87a3e,
+          color: 0xffffff,
           map: trackTex,
           bumpMap: trackBumpTex,
           bumpScale: 0.016,
@@ -284,7 +285,7 @@ export function createSharedTrackAssets(
   const trackClearMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xe87a3e,
+          colorHex: 0xffffff,
           map: trackTex,
           transparent: true,
           opacity: 0.42,
@@ -293,25 +294,27 @@ export function createSharedTrackAssets(
         })
       : enhanceClearPolycarbonate(
           new THREE.MeshStandardMaterial({
-            color: 0xe87a3e,
+            color: 0xffffff,
             map: trackTex,
-            roughness: 0.28,
+            emissive: 0xe87a3e,
+            emissiveIntensity: 0.22,
+            roughness: 0.3,
             metalness: 0.02,
-            envMapIntensity: 0.55,
+            envMapIntensity: 0.5,
             vertexColors: true,
             transparent: true,
             opacity: 0.42,
             depthWrite: false,
             side: THREE.DoubleSide,
           }),
-          0.3,
+          0.28,
         ),
   );
 
   const loopFloorOpaqueMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xe87a3e,
+          colorHex: 0xffffff,
           map: trackTex,
           transparent: false,
           opacity: 1.0,
@@ -319,7 +322,7 @@ export function createSharedTrackAssets(
           fresnelBoost: 0.06,
         })
       : new THREE.MeshStandardMaterial({
-          color: 0xe87a3e,
+          color: 0xffffff,
           map: trackTex,
           roughness: 0.5,
           metalness: 0.02,
@@ -334,7 +337,7 @@ export function createSharedTrackAssets(
   const loopFloorClearMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xe87a3e,
+          colorHex: 0xffffff,
           map: trackTex,
           transparent: true,
           opacity: 0.34,
@@ -343,18 +346,20 @@ export function createSharedTrackAssets(
         })
       : enhanceClearPolycarbonate(
           new THREE.MeshStandardMaterial({
-            color: 0xe87a3e,
+            color: 0xffffff,
             map: trackTex,
-            roughness: 0.28,
+            emissive: 0xe87a3e,
+            emissiveIntensity: 0.2,
+            roughness: 0.3,
             metalness: 0.02,
-            envMapIntensity: 0.55,
+            envMapIntensity: 0.5,
             vertexColors: true,
             transparent: true,
             opacity: 0.34,
             depthWrite: false,
             side: THREE.DoubleSide,
           }),
-          0.26,
+          0.24,
         ),
   );
 
@@ -581,10 +586,11 @@ export function createSharedTrackAssets(
   );
   const jumpBeaconGeo = reg(new THREE.BoxGeometry(0.16, 0.78, 0.2));
 
+  const _whiteCol = new THREE.Color(0xffffff);
   const _trackCol = new THREE.Color();
   const _railCol = new THREE.Color();
   const _rimCol = new THREE.Color();
-  const _hsl = { h: 0, s: 0, l: 0 };
+  let lastPaintedTrackHex = '#E87A3E';
 
   const setPlasticColorAndOpacity = (
     mat: THREE.Material,
@@ -592,6 +598,8 @@ export function createSharedTrackAssets(
     opacity?: number,
     envScale?: number,
     fogColor?: THREE.Color,
+    emissiveColor?: THREE.Color,
+    emissiveIntensity?: number,
   ) => {
     if (mat instanceof THREE.ShaderMaterial) {
       if (mat.uniforms.uColor) mat.uniforms.uColor.value.copy(color);
@@ -601,33 +609,42 @@ export function createSharedTrackAssets(
       mat.color.copy(color);
       if (opacity !== undefined) mat.opacity = opacity;
       if (envScale !== undefined) mat.envMapIntensity = envScale;
+      if (emissiveColor) {
+        mat.emissive.copy(emissiveColor);
+        mat.emissiveIntensity = emissiveIntensity ?? 0;
+      }
     }
   };
 
   const applyVisuals = (params: TrackVisualParams) => {
-    _trackCol.set(params.trackColorHex);
+    const normalizedHex = params.trackColorHex.toUpperCase();
+    if (normalizedHex !== lastPaintedTrackHex) {
+      lastPaintedTrackHex = normalizedHex;
+      paintOrangeTrackTexture(trackTex, normalizedHex, lanes);
+    }
+
+    _trackCol.set(normalizedHex);
     _railCol.copy(_trackCol);
-    _railCol.getHSL(_hsl);
-    _railCol.setHSL(_hsl.h, Math.min(1, _hsl.s * 1.06), Math.max(0.18, _hsl.l * 0.92));
     _rimCol.copy(_trackCol);
-    _rimCol.getHSL(_hsl);
-    _rimCol.setHSL(_hsl.h, Math.min(1, _hsl.s * 1.1), Math.max(0.16, _hsl.l * 0.84));
 
     const clearTrackOp = Math.max(0.15, Math.min(0.85, params.trackOpacity));
-    const clearLoopOp = Math.max(0.14, clearTrackOp * 0.8);
-    const clearRailOp = Math.max(0.12, clearTrackOp * 0.62);
-    const envOpaque = 0.35 + params.reflectionStrength * 0.45;
-    const envClear = 0.4 + params.reflectionStrength * 0.55;
+    const clearLoopOp = Math.max(0.14, clearTrackOp * 0.82);
+    const clearRailOp = Math.max(0.14, clearTrackOp * 0.68);
+    const envOpaque = 0.25 + params.reflectionStrength * 0.4;
+    const envClear = 0.3 + params.reflectionStrength * 0.45;
 
-    setPlasticColorAndOpacity(trackOpaqueMat, _trackCol, 1.0, envOpaque, params.fogColor);
-    setPlasticColorAndOpacity(trackClearMat, _trackCol, clearTrackOp, envClear, params.fogColor);
-    setPlasticColorAndOpacity(loopFloorOpaqueMat, _trackCol, 1.0, envOpaque, params.fogColor);
-    setPlasticColorAndOpacity(loopFloorClearMat, _trackCol, clearLoopOp, envClear, params.fogColor);
+    // Deck materials use white tint so painted pure-white lane dividers stay crisp on any track hue
+    setPlasticColorAndOpacity(trackOpaqueMat, _whiteCol, 1.0, envOpaque, params.fogColor);
+    setPlasticColorAndOpacity(trackClearMat, _whiteCol, clearTrackOp, envClear, params.fogColor, _trackCol, 0.22);
+    setPlasticColorAndOpacity(loopFloorOpaqueMat, _whiteCol, 1.0, envOpaque, params.fogColor);
+    setPlasticColorAndOpacity(loopFloorClearMat, _whiteCol, clearLoopOp, envClear, params.fogColor, _trackCol, 0.2);
     setPlasticColorAndOpacity(railOpaqueMat, _railCol, 1.0, envOpaque, params.fogColor);
-    setPlasticColorAndOpacity(railClearMat, _railCol, clearRailOp, envClear, params.fogColor);
+    setPlasticColorAndOpacity(railClearMat, _railCol, clearRailOp, envClear, params.fogColor, _railCol, 0.22);
     setPlasticColorAndOpacity(loopRailOpaqueMat, _railCol, 1.0, envOpaque, params.fogColor);
-    setPlasticColorAndOpacity(loopRailClearMat, _railCol, clearRailOp, envClear, params.fogColor);
+    setPlasticColorAndOpacity(loopRailClearMat, _railCol, clearRailOp, envClear, params.fogColor, _railCol, 0.2);
     railRimMat.color.copy(_rimCol);
+    railRimMat.emissive.copy(_rimCol);
+    railRimMat.emissiveIntensity = 0.12;
     railRimMat.envMapIntensity = envOpaque;
   };
 

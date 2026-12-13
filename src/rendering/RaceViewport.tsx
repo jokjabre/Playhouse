@@ -113,7 +113,7 @@ export function RaceViewport(props: RaceViewportProps) {
       stencil: false,
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMapping = THREE.LinearToneMapping;
     renderer.toneMappingExposure = propsRef.current.physicsConfig.visualExposure;
     renderer.setPixelRatio(
       computeEffectivePixelRatio(
@@ -548,8 +548,10 @@ export function RaceViewport(props: RaceViewportProps) {
       const dt = stabilizeFrameDt(clampedRawDt);
       elapsedVisual += dt;
 
-      fpsFrames += 1;
-      fpsElapsed += Math.max(0.001, rawDt);
+      if (rawDt <= 0.25) {
+        fpsFrames += 1;
+        fpsElapsed += Math.max(0.001, rawDt);
+      }
       if (fpsElapsed >= 0.5) {
         const measuredFps = Math.round(fpsFrames / fpsElapsed);
         fpsFrames = 0;

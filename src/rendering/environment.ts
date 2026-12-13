@@ -8,7 +8,7 @@ function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   // Luminance-neutral bright coastal caustic pattern tinted live via uWaterTint uniform
-  ctx.fillStyle = '#DCECF2';
+  ctx.fillStyle = '#EAEAEA';
   ctx.fillRect(0, 0, size, size);
 
   // Soft sunlit wave caustic bands (wrapped across all 9 tile neighbors for zero seam lines!)
@@ -18,8 +18,8 @@ function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
     const rx = 26 + (i % 5) * 16;
     const ry = 10 + (i % 4) * 6;
     const isLight = i % 3 !== 0;
-    const alpha = isLight ? 0.14 + (i % 3) * 0.045 : 0.1;
-    ctx.fillStyle = isLight ? `rgba(255, 255, 255, ${alpha})` : `rgba(130, 175, 198, ${alpha})`;
+    const alpha = isLight ? 0.16 + (i % 3) * 0.05 : 0.11;
+    ctx.fillStyle = isLight ? `rgba(255, 255, 255, ${alpha})` : `rgba(195, 208, 216, ${alpha})`;
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
         ctx.beginPath();
@@ -276,8 +276,8 @@ export function buildSkyOceanEnvironment(
           float ndotv = clamp(dot(N, V), 0.0, 1.0);
           float fresnel = pow(1.0 - ndotv, 2.8);
 
-          vec3 tintedWater = baseSample * uWaterTint * 1.18;
-          vec3 waterCol = mix(tintedWater, uSkyReflect, fresnel * clamp(0.22 + uReflectStrength * 0.32, 0.1, 0.65));
+          vec3 tintedWater = baseSample * uWaterTint * 1.16;
+          vec3 waterCol = mix(tintedWater, uSkyReflect, fresnel * clamp(0.2 + uReflectStrength * 0.3, 0.1, 0.6));
 
           vec3 H = normalize(uSunDir + V);
           float specPower = mix(36.0, 24.0, uLowPower);

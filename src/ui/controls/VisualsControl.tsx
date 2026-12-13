@@ -33,6 +33,7 @@ const COLOR_ROWS: ColorRowDef[] = [
     label: 'Track Color',
     swatches: [
       { hex: '#E87A3E', name: 'Tangerine' },
+      { hex: '#D67F54', name: 'Reference Coral' },
       { hex: '#FF5A0A', name: 'Hot Flame' },
       { hex: '#22C7E8', name: 'Crystal Cyan' },
       { hex: '#EC4899', name: 'Hot Pink' },
@@ -47,6 +48,7 @@ const COLOR_ROWS: ColorRowDef[] = [
     label: 'Ocean Color',
     swatches: [
       { hex: '#35AEE0', name: 'Coastal Blue' },
+      { hex: '#58B2D7', name: 'Reference Surf' },
       { hex: '#14B8A6', name: 'Tropical Teal' },
       { hex: '#2563EB', name: 'Deep Azure' },
       { hex: '#06B6D4', name: 'Lagoon' },
@@ -59,6 +61,7 @@ const COLOR_ROWS: ColorRowDef[] = [
     label: 'Sky Color',
     swatches: [
       { hex: '#9CD0F5', name: 'Bright Day' },
+      { hex: '#D0D6DB', name: 'Reference Mist' },
       { hex: '#BAE6FD', name: 'Crisp Pale' },
       { hex: '#60A5FA', name: 'Clear Blue' },
       { hex: '#F4BA8E', name: 'Golden Sunset' },
