@@ -65,6 +65,8 @@ interface PauseModalProps {
   onTitle: () => void;
 }
 
+type PauseSection = 'camera' | 'visuals' | 'track' | null;
+
 const CAMERA_SHORT_LABEL: Record<CameraMode, string> = {
   tv: 'TV',
   chase: 'Chase',
@@ -106,21 +108,26 @@ export function PauseModal({
   onOpenGarage,
   onTitle,
 }: PauseModalProps) {
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const [visualsOpen, setVisualsOpen] = useState(false);
-  const [trackOpen, setTrackOpen] = useState(false);
+  const [openSection, setOpenSection] = useState<PauseSection>(null);
+  const toggleSection = (section: Exclude<PauseSection, null>) =>
+    setOpenSection((prev) => (prev === section ? null : section));
+
+  const cameraOpen = openSection === 'camera';
+  const visualsOpen = openSection === 'visuals';
+  const trackOpen = openSection === 'track';
+  const previewCourse = cameraOpen || visualsOpen;
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center safe-area-inset"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.76)' }}
+      className="fixed inset-0 z-30 flex items-center justify-center safe-area-inset transition-colors duration-200"
+      style={{ backgroundColor: previewCourse ? 'transparent' : 'rgba(15, 23, 42, 0.76)' }}
       role="dialog"
       aria-modal="true"
       aria-label="Paused"
     >
       <div
-        className="w-full max-w-md rounded-xl border border-white/15 p-4 sm:p-5 text-white shadow-2xl max-h-[calc(100dvh-24px)] sm:max-h-[90dvh] overflow-y-auto space-y-3.5"
-        style={{ backgroundColor: '#0F172A' }}
+        className="w-full max-w-md rounded-xl border border-white/15 p-4 sm:p-5 text-white shadow-2xl max-h-[calc(100dvh-24px)] sm:max-h-[90dvh] overflow-y-auto space-y-3.5 transition-colors duration-200"
+        style={{ backgroundColor: previewCourse ? 'rgba(15, 23, 42, 0.42)' : '#0F172A' }}
       >
         <h2 className="font-display font-bold text-2xl tracking-wide">Paused</h2>
 
@@ -217,7 +224,7 @@ export function PauseModal({
           <button
             type="button"
             aria-expanded={cameraOpen}
-            onClick={() => setCameraOpen((v) => !v)}
+            onClick={() => toggleSection('camera')}
             className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 flex items-center justify-between text-xs sm:text-sm font-display font-semibold text-slate-100 cursor-pointer"
           >
             <span className="flex items-center gap-2">
@@ -231,7 +238,7 @@ export function PauseModal({
             )}
           </button>
           {cameraOpen && (
-            <div className="mt-2.5 p-3 rounded-lg bg-slate-900/80 border border-slate-800 space-y-3">
+            <div className="mt-2.5 p-3 rounded-lg bg-slate-900/55 border border-slate-800/80 space-y-3">
               <button
                 type="button"
                 onClick={onCycleCamera}
@@ -258,7 +265,7 @@ export function PauseModal({
           <button
             type="button"
             aria-expanded={visualsOpen}
-            onClick={() => setVisualsOpen((v) => !v)}
+            onClick={() => toggleSection('visuals')}
             className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 flex items-center justify-between text-xs sm:text-sm font-display font-semibold text-slate-100 cursor-pointer"
           >
             <span className="flex items-center gap-2">
@@ -272,7 +279,7 @@ export function PauseModal({
             )}
           </button>
           {visualsOpen && (
-            <div className="mt-2.5 p-3 rounded-lg bg-slate-900/80 border border-slate-800">
+            <div className="mt-2.5 p-3 rounded-lg bg-slate-900/55 border border-slate-800/80">
               <VisualsControl
                 compact
                 showQuickPresets
@@ -289,7 +296,7 @@ export function PauseModal({
           <button
             type="button"
             aria-expanded={trackOpen}
-            onClick={() => setTrackOpen((v) => !v)}
+            onClick={() => toggleSection('track')}
             className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 flex items-center justify-between text-xs sm:text-sm font-display font-semibold text-slate-100 cursor-pointer"
           >
             <span>Track Style</span>
