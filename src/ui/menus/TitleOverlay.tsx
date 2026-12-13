@@ -1,19 +1,18 @@
 import {
   ChevronDown,
   ChevronUp,
-  Minus,
   Play,
-  Plus,
   Shuffle,
   Sliders,
   Tv,
   Wrench,
 } from 'lucide-react';
 import { useState } from 'react';
-import { clampTrackLanes, COURSE_PRESETS } from '../../track';
+import { COURSE_PRESETS } from '../../track';
 import type { CarCountSetting, CarCustomization, CustomTrackConfig, SimPace, StartMode } from '../../types';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
 import { PWAInstallButton } from '../controls/PWAInstallButton';
+import { RaceSettingsRow } from '../controls/RaceSettingsRow';
 
 interface TitleOverlayProps {
   selectedCourseId: string;
@@ -36,14 +35,6 @@ interface TitleOverlayProps {
   onStartDemoLab: () => void;
   onOpenGarage: () => void;
 }
-
-const CAR_COUNT_OPTIONS: CarCountSetting[] = [1, 3, 6, 8, 12, 16];
-
-const PACE_OPTIONS: Array<{ value: SimPace; label: string }> = [
-  { value: 'chill', label: 'Chill' },
-  { value: 'gentle', label: 'Gentle' },
-  { value: 'smooth', label: 'Smooth' },
-];
 
 export function TitleOverlay({
   selectedCourseId,
@@ -180,70 +171,18 @@ export function TitleOverlay({
           )}
         </div>
 
-        {/* Cars on Track */}
-        <div className="mb-3.5">
-          <div className="text-xs font-semibold tracking-wider text-slate-400 uppercase mb-1.5">
-            Cars
-          </div>
-          <div className="grid grid-cols-6 gap-1.5" role="radiogroup" aria-label="Car Count">
-            {CAR_COUNT_OPTIONS.map((count) => {
-              const active = carCount === count;
-              return (
-                <button
-                  key={count}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => onSelectCarCount(count)}
-                  className={`min-h-[44px] py-2 px-1 rounded-lg border text-sm font-display font-bold transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#0E72ED] border-sky-400 text-white'
-                      : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-700'
-                  }`}
-                >
-                  {count}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Start Mode (Race vs Show) */}
+        {/* Pace, Start Mode, Car Count, Track Lanes */}
         <div className="mb-4">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold tracking-wider text-slate-400 uppercase">
-              Start Mode
-            </span>
-            <span className="text-[11px] text-slate-400">
-              {startMode === 'show' ? 'One by one' : 'All at once'}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Start Mode">
-            {(
-              [
-                { value: 'race' as const, label: 'Race', activeClass: 'bg-[#FF5A0A] border-[#FF8547] text-white' },
-                { value: 'show' as const, label: 'Show', activeClass: 'bg-[#0E72ED] border-sky-400 text-white' },
-              ]
-            ).map((opt) => {
-              const active = startMode === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => onSelectStartMode(opt.value)}
-                  className={`min-h-[44px] py-2 px-3 rounded-lg border text-xs sm:text-sm font-display font-bold transition-colors cursor-pointer ${
-                    active
-                      ? opt.activeClass
-                      : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-700'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
+          <RaceSettingsRow
+            simPace={simPace}
+            startMode={startMode}
+            carCount={carCount}
+            trackLanes={trackLanes}
+            onSelectPace={onSelectPace}
+            onSelectStartMode={onSelectStartMode}
+            onSelectCarCount={onSelectCarCount}
+            onSelectTrackLanes={onSelectTrackLanes}
+          />
         </div>
 
         {/* Bottom Utility Row: Garage + Collapsible Options */}
@@ -280,77 +219,6 @@ export function TitleOverlay({
         {/* Collapsible Options Drawer */}
         {optionsOpen && (
           <div className="mt-3 pt-3 border-t border-slate-700/80 space-y-3.5">
-            {/* Pace */}
-            <div>
-              <div className="text-xs font-semibold tracking-wider text-slate-400 uppercase mb-1.5">
-                Pace
-              </div>
-              <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Simulation Pace">
-                {PACE_OPTIONS.map((opt) => {
-                  const active = simPace === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => onSelectPace(opt.value)}
-                      className={`min-h-[44px] py-2 px-2 rounded-lg border text-xs sm:text-sm font-display font-semibold transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-slate-100 border-white text-slate-900'
-                          : 'bg-slate-800/90 border-slate-700 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Track Width */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  htmlFor="title-track-lanes"
-                  className="text-xs font-semibold tracking-wider text-slate-400 uppercase"
-                >
-                  Track Width
-                </label>
-                <span className="text-xs font-telemetry font-bold text-[#FACC15]">
-                  {trackLanes} {trackLanes === 1 ? 'Lane' : 'Lanes'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  aria-label="Decrease Track Lanes"
-                  onClick={() => onSelectTrackLanes(clampTrackLanes(trackLanes - 1))}
-                  className="min-w-[44px] min-h-[44px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <Minus className="w-4 h-4" />
-                </button>
-                <input
-                  id="title-track-lanes"
-                  type="range"
-                  min={1}
-                  max={10}
-                  step={1}
-                  value={trackLanes}
-                  onChange={(e) => onSelectTrackLanes(Number(e.target.value))}
-                  className="sim-slider flex-1 cursor-pointer"
-                />
-                <button
-                  type="button"
-                  aria-label="Increase Track Lanes"
-                  onClick={() => onSelectTrackLanes(clampTrackLanes(trackLanes + 1))}
-                  className="min-w-[44px] min-h-[44px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
             {/* Physics Lab */}
             <button
               type="button"

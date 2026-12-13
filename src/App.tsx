@@ -62,7 +62,7 @@ const ResultsModal = lazy(() =>
 );
 
 const CAMERA_ORDER: CameraMode[] = ['tv', 'chase', 'hood', 'broadcast', 'orbit'];
-const VALID_CAR_COUNTS: CarCountSetting[] = [1, 3, 6, 8, 12, 16];
+const clampCarCount = (n: number): CarCountSetting => Math.max(1, Math.min(16, Math.round(n)));
 
 export default function App() {
   const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -72,9 +72,8 @@ export default function App() {
   const startWater = initialParams.get('water') === '1';
   const debugMode = initialParams.get('debug') === '1';
   const paramCars = Number(initialParams.get('cars'));
-  const initialCarCount: CarCountSetting = VALID_CAR_COUNTS.includes(paramCars as CarCountSetting)
-    ? (paramCars as CarCountSetting)
-    : 6;
+  const initialCarCount: CarCountSetting =
+    Number.isFinite(paramCars) && paramCars >= 1 ? clampCarCount(paramCars) : 6;
   const paramSeed = initialParams.get('seed');
   const paramLanesRaw = initialParams.get('lanes');
   const paramLanes =
@@ -591,6 +590,7 @@ export default function App() {
             courseId={courseId}
             customTrack={customTrack}
             carCount={carCount}
+            trackLanes={activePhysics.trackLanes}
             startMode={startMode}
             simPace={simPace}
             autoPilot={autoPilot}
@@ -604,6 +604,7 @@ export default function App() {
             onSelectCourse={handleSelectCourse}
             onChangeCustomTrack={handleCustomTrackChange}
             onSelectCarCount={setCarCount}
+            onSelectTrackLanes={handleSelectTrackLanes}
             onSelectStartMode={setStartMode}
             onSelectPace={setSimPace}
             onToggleAutoPilot={() => setAutoPilot((v) => !v)}

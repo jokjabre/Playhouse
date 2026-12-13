@@ -26,12 +26,14 @@ import type {
 } from '../../types';
 import { CameraAxesControl, type CameraAxesValues } from '../controls/CameraAxesControl';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
+import { RaceSettingsRow } from '../controls/RaceSettingsRow';
 import { VisualsControl, type VisualsPatch } from '../controls/VisualsControl';
 
 interface PauseModalProps {
   courseId: string;
   customTrack: CustomTrackConfig;
   carCount: CarCountSetting;
+  trackLanes: number;
   startMode: StartMode;
   simPace: SimPace;
   autoPilot: boolean;
@@ -45,6 +47,7 @@ interface PauseModalProps {
   onSelectCourse: (id: string) => void;
   onChangeCustomTrack: (next: CustomTrackConfig) => void;
   onSelectCarCount: (count: CarCountSetting) => void;
+  onSelectTrackLanes: (lanes: number) => void;
   onSelectStartMode: (mode: StartMode) => void;
   onSelectPace: (pace: SimPace) => void;
   onToggleAutoPilot: () => void;
@@ -60,9 +63,6 @@ interface PauseModalProps {
   onTitle: () => void;
 }
 
-const CAR_CHOICES: CarCountSetting[] = [1, 3, 6, 8, 12, 16];
-const PACE_CHOICES: SimPace[] = ['chill', 'gentle', 'smooth'];
-
 const CAMERA_SHORT_LABEL: Record<CameraMode, string> = {
   tv: 'TV',
   chase: 'Chase',
@@ -75,6 +75,7 @@ export function PauseModal({
   courseId,
   customTrack,
   carCount,
+  trackLanes,
   startMode,
   simPace,
   autoPilot,
@@ -88,6 +89,7 @@ export function PauseModal({
   onSelectCourse,
   onChangeCustomTrack,
   onSelectCarCount,
+  onSelectTrackLanes,
   onSelectStartMode,
   onSelectPace,
   onToggleAutoPilot,
@@ -204,95 +206,17 @@ export function PauseModal({
           </button>
         </div>
 
-        {/* Pace */}
-        <div>
-          <div className="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-1.5">
-            Pace
-          </div>
-          <div className="grid grid-cols-3 gap-1.5">
-            {PACE_CHOICES.map((p) => {
-              const active = simPace === p;
-              return (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => onSelectPace(p)}
-                  className={`min-h-[44px] py-2 rounded-lg text-xs sm:text-sm font-display font-semibold border cursor-pointer capitalize ${
-                    active
-                      ? 'bg-slate-100 border-white text-slate-900'
-                      : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                  }`}
-                >
-                  {p}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Cars */}
-        <div>
-          <div className="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-1.5">
-            Cars
-          </div>
-          <div className="grid grid-cols-6 gap-1.5">
-            {CAR_CHOICES.map((val) => {
-              const active = carCount === val;
-              return (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => onSelectCarCount(val)}
-                  className={`min-h-[44px] py-2 rounded-lg text-xs sm:text-sm font-display font-bold border cursor-pointer ${
-                    active
-                      ? 'bg-[#0E72ED] border-sky-400 text-white'
-                      : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                  }`}
-                >
-                  {val}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Start Mode */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
-              Start Mode
-            </span>
-            <span className="text-[11px] text-slate-400">
-              {startMode === 'show' ? 'One by one' : 'All at once'}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Start Mode">
-            {(
-              [
-                { value: 'race' as const, label: 'Race', activeClass: 'bg-[#FF5A0A] border-[#FF8547] text-white' },
-                { value: 'show' as const, label: 'Show', activeClass: 'bg-[#0E72ED] border-sky-400 text-white' },
-              ]
-            ).map((opt) => {
-              const active = startMode === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => onSelectStartMode(opt.value)}
-                  className={`min-h-[44px] py-2 rounded-lg text-xs sm:text-sm font-display font-bold border cursor-pointer ${
-                    active
-                      ? opt.activeClass
-                      : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {/* Pace, Start Mode, Car Count, Track Lanes */}
+        <RaceSettingsRow
+          simPace={simPace}
+          startMode={startMode}
+          carCount={carCount}
+          trackLanes={trackLanes}
+          onSelectPace={onSelectPace}
+          onSelectStartMode={onSelectStartMode}
+          onSelectCarCount={onSelectCarCount}
+          onSelectTrackLanes={onSelectTrackLanes}
+        />
 
         {/* Collapsible Camera Position */}
         <div className="border-t border-slate-800 pt-2.5">
