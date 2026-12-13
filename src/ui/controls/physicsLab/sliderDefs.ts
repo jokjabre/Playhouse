@@ -48,6 +48,15 @@ export function summarizeSectionValues(
     }
     return parts.join(' · ') || 'Track settings';
   }
+  if (section === 'visuals') {
+    const parts: string[] = [];
+    if (values.visualExposure !== undefined)
+      parts.push(`Bright ${Math.round(values.visualExposure * 100)}%`);
+    if (values.visualReflection !== undefined)
+      parts.push(`Refl ${Math.round(values.visualReflection * 100)}%`);
+    if (values.visualTrackColor !== undefined) parts.push(`Track ${values.visualTrackColor}`);
+    return parts.join(' · ') || 'Visual settings';
+  }
   const x = values.cameraSide ?? 0;
   const y = values.cameraHeight ?? 7;
   const z = values.cameraBack ?? 4.4;

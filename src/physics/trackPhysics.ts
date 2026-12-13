@@ -1,6 +1,5 @@
 import { add, clamp, lerp, scale, v3 } from '../math/vec3';
 import {
-  computeObstacleLateral,
   computeTrackRailGeometry,
   sampleTrackAt,
   type TrackRailGeometry,
@@ -444,71 +443,6 @@ function applyLateralAndRailPhysics(
   return { vaulted: false, centrifugalLat, bankGravLat };
 }
 
-function applyTrackObstaclePhysics(
-  racer: RacerState,
-  course: TrackCourse,
-  prevS: number,
-  nextS: number,
-  raceTime: number,
-  minLatLeft: number,
-  maxLatRight: number,
-  cfg: PhysicsConfig,
-): void {
-  const obstacles = course.obstacles;
-  if (!obstacles || obstacles.length === 0 || racer.finished) return;
-
-  // Binary search first obstacle with s >= min(prevS, nextS) - 1.3
-  const searchMinS = Math.min(prevS, nextS) - 1.3;
-  const searchMaxS = Math.max(prevS, nextS) + 1.3;
-  let lo = 0;
-  let hi = obstacles.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (obstacles[mid].s < searchMinS) lo = mid + 1;
-    else hi = mid;
-  }
-
-  const fp = clamp(cfg.flipPrevention, 0, 1);
-  const rotScale = 1 - fp * 0.78;
-
-  for (let i = lo; i < obstacles.length; i++) {
-    const obs = obstacles[i];
-    if (obs.s > searchMaxS) break;
-
-    const obsLat = computeObstacleLateral(obs, raceTime);
-    const dLat = racer.lateral - obsLat;
-
-    if (obs.kind === 'speed-ring') {
-      if (prevS < obs.s && nextS >= obs.s && Math.abs(dLat) <= obs.radius + 0.32) {
-        const boostTarget = Math.min(30.0, (24.5 + racer.spec.boosterEfficiency * 2.2) * cfg.boosterStrength);
-        if (racer.speed < boostTarget) {
-          racer.speed = Math.min(boostTarget, racer.speed + 4.2 * cfg.boosterStrength);
-        }
-        racer.kineticCharge = Math.min(1, racer.kineticCharge + 0.35);
-        racer.justBoosted = true;
-        racer.pitchVel -= 1.1 * rotScale;
-      }
-      continue;
-    }
-
-    // Solid obstacle deflection (pylon, splitter wedge, oscillating slalom gate)
-    if (Math.abs(nextS - obs.s) <= 0.92) {
-      const hitRadius = obs.radius + 0.34;
-      if (Math.abs(dLat) < hitRadius) {
-        const pushSign = dLat >= 0 ? 1 : -1;
-        const targetLat = clamp(obsLat + pushSign * (hitRadius + 0.04), minLatLeft, maxLatRight);
-        racer.lateral = targetLat;
-        const bounceSpeed = Math.max(2.6, Math.abs(racer.lateralVel) * 0.65 + 2.2);
-        racer.lateralVel = pushSign * bounceSpeed;
-        racer.speed *= 0.93;
-        racer.wallScrub = Math.max(racer.wallScrub, 0.65);
-        racer.rollVel -= pushSign * 2.2 * rotScale;
-        racer.yawVel += pushSign * 1.8 * rotScale;
-      }
-    }
-  }
-}
-
 function launchIntoOceanDive(racer: RacerState, course: TrackCourse): void {
   const lip = sampleTrackAt(course, course.totalLength);
   racer.s = course.totalLength;
@@ -779,15 +713,12 @@ export function stepRacerPhysics(
   );
   if (latResult.vaulted) return;
 
-  const prevS = racer.s;
   const apexFactor = Math.max(0.84, 1 - racer.lateral * sample.curvatureLateral);
   racer.s += (racer.speed / apexFactor) * dt;
   if (racer.s < 0.2) {
     racer.s = 0.2;
     racer.speed = Math.max(0, racer.speed);
   }
-
-  applyTrackObstaclePhysics(racer, course, prevS, racer.s, raceTime, minLatLeft, maxLatRight, cfg);
 
   while (
     racer.checkpointIndex < course.checkpoints.length &&

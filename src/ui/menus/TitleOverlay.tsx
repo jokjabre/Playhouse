@@ -37,7 +37,7 @@ interface TitleOverlayProps {
   onOpenGarage: () => void;
 }
 
-const CAR_COUNT_OPTIONS: CarCountSetting[] = [1, 3, 6, 8, 12];
+const CAR_COUNT_OPTIONS: CarCountSetting[] = [1, 3, 6, 8, 12, 16];
 
 const PACE_OPTIONS: Array<{ value: SimPace; label: string }> = [
   { value: 'chill', label: 'Chill' },
@@ -185,7 +185,7 @@ export function TitleOverlay({
           <div className="text-xs font-semibold tracking-wider text-slate-400 uppercase mb-1.5">
             Cars
           </div>
-          <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label="Car Count">
+          <div className="grid grid-cols-6 gap-1.5" role="radiogroup" aria-label="Car Count">
             {CAR_COUNT_OPTIONS.map((count) => {
               const active = carCount === count;
               return (

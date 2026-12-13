@@ -1,9 +1,17 @@
 import * as THREE from 'three';
 import type { GraphicsProfile } from './graphicsProfile';
 
+export interface LightingVisualParams {
+  sunIntensity: number;
+  ambientIntensity: number;
+  reflectionStrength: number;
+  skyColorHex: string;
+}
+
 export interface CoastalLightingRig {
   setShadowsEnabled: (enabled: boolean) => void;
   updateSunTarget: (x: number, y: number, z: number) => void;
+  applyVisuals: (params: LightingVisualParams) => void;
   dispose: () => void;
 }
 
@@ -50,12 +58,12 @@ function bakeCoastalEnvironment(
       let b = 0;
 
       if (dirY >= 0) {
-        // Rayleigh coastal sky zenith -> azure -> sunlit warm horizon
-        const elev = Math.pow(dirY, 0.58);
-        const horizGlow = Math.pow(1 - dirY, 4.0);
-        r = 0.09 + (0.45 - 0.09) * (1 - elev) + horizGlow * 0.65;
-        g = 0.42 + (0.78 - 0.42) * (1 - elev) + horizGlow * 0.42;
-        b = 0.92 + (1.0 - 0.92) * (1 - elev) + horizGlow * 0.14;
+        // Bright airy coastal sky zenith -> luminous azure -> warm sunlit cream horizon
+        const elev = Math.pow(dirY, 0.55);
+        const horizGlow = Math.pow(1 - dirY, 3.6);
+        r = 0.28 + (0.64 - 0.28) * (1 - elev) + horizGlow * 0.34;
+        g = 0.64 + (0.86 - 0.64) * (1 - elev) + horizGlow * 0.22;
+        b = 0.96 + (1.0 - 0.96) * (1 - elev) + horizGlow * 0.06;
 
         // Multi-harmonic sunlit cumulus cloud band in mid-sky (dirY in 0.08..0.52)
         const cloudBand =
@@ -67,31 +75,28 @@ function bakeCoastalEnvironment(
             Math.cos(phi * 9.0 - dirY * 11.0) * 0.35 +
             Math.sin(phi * 15.0 + dirY * 4.0) * 0.2;
           const puff = Math.max(0, (wave - 0.12) / 0.88) * cloudBand;
-          const cloudLit = 1.35;
-          r = r * (1 - puff * 0.72) + cloudLit * 1.02 * puff * 0.72;
-          g = g * (1 - puff * 0.72) + cloudLit * 0.99 * puff * 0.72;
-          b = b * (1 - puff * 0.72) + cloudLit * 0.95 * puff * 0.72;
+          const cloudLit = 1.18;
+          r = r * (1 - puff * 0.65) + cloudLit * 1.01 * puff * 0.65;
+          g = g * (1 - puff * 0.65) + cloudLit * 0.99 * puff * 0.65;
+          b = b * (1 - puff * 0.65) + cloudLit * 0.96 * puff * 0.65;
         }
       } else {
-        // Horizon haze transitioning into bright turquoise ocean bounce below equator
-        const depth = Math.min(1, -dirY * 2.4);
-        const shimmer = 0.92 + 0.08 * Math.sin(phi * 18.0 + dirY * 24.0);
-        r = (0.92 * (1 - depth) + 0.07 * depth) * shimmer;
-        g = (0.88 * (1 - depth) + 0.44 * depth) * shimmer;
-        b = (0.78 * (1 - depth) + 0.56 * depth) * shimmer;
+        // Bright luminous coastal ocean bounce below equator (no dark nadir shadows on car flanks)
+        const depth = Math.min(1, -dirY * 2.2);
+        const shimmer = 0.94 + 0.06 * Math.sin(phi * 18.0 + dirY * 24.0);
+        r = (0.92 * (1 - depth) + 0.28 * depth) * shimmer;
+        g = (0.9 * (1 - depth) + 0.68 * depth) * shimmer;
+        b = (0.84 * (1 - depth) + 0.88 * depth) * shimmer;
       }
 
-      // Crisp HDR solar disc + warm Mie aureole for clearcoat & chrome specular pop
+      // Soft warm solar aureole without a blinding HDR mirror disc bouncing into the camera
       const sunDot = Math.max(0, dirX * sunDir.x + dirY * sunDir.y + dirZ * sunDir.z);
-      const mieHalo = Math.pow(sunDot, 12.0) * 1.15;
-      const sunCorona = Math.pow(sunDot, 96.0) * 4.5;
-      const sunDisc = sunDot > 0.994 ? 11.0 : 0.0;
-      const sunBoost = mieHalo + sunCorona + sunDisc;
-      r += sunBoost * 1.05;
-      g += sunBoost * 0.94;
-      b += sunBoost * 0.74;
+      const mieHalo = Math.pow(sunDot, 10.0) * 0.42;
+      r += mieHalo * 1.05;
+      g += mieHalo * 0.94;
+      b += mieHalo * 0.74;
 
-      // Subtle cool coastal fill lobe opposite the sun for 3D chrome bevel definition
+      // Subtle cool coastal fill lobe opposite the sun for 3D bevel definition
       const oppDot = Math.max(0, -(dirX * sunDir.x + dirZ * sunDir.z) * 0.8 + dirY * 0.35);
       const fillBoost = Math.pow(oppDot, 4.0) * 0.35;
       r += fillBoost * 0.65;
@@ -146,11 +151,12 @@ export function createCoastalLightingRig(
 ): CoastalLightingRig {
   const envTex = bakeCoastalEnvironment(renderer, profile.isWebGl2);
   scene.environment = envTex;
+  scene.environmentIntensity = 0.45;
 
-  const hemiLight = new THREE.HemisphereLight(0xbbe6ff, 0x26768c, 0.95);
+  const hemiLight = new THREE.HemisphereLight(0xe0f4ff, 0x8cc8de, 1.4);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfff4de, 2.25);
+  const sunLight = new THREE.DirectionalLight(0xfff9ee, 1.65);
   sunLight.position.set(SUN_OFFSET_X, SUN_OFFSET_Y, SUN_OFFSET_Z);
 
   if (profile.shadowsEnabled) {
@@ -169,14 +175,24 @@ export function createCoastalLightingRig(
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const rimLight = new THREE.DirectionalLight(0x7fd4ff, 0.65);
+  const rimLight = new THREE.DirectionalLight(0xb5e6ff, 0.75);
   rimLight.position.set(-55, 42, -70);
   scene.add(rimLight);
 
-  let lastX = 0;
-  let lastY = 0;
-  let lastZ = 0;
-  let hasTarget = false;
+  const _skyTmp = new THREE.Color();
+  const _white = new THREE.Color(0xffffff);
+
+  // Precompute light-space ortho basis for exact texel-grid snapping (eliminates shadow edge swimming!)
+  const sunDirVec = new THREE.Vector3(SUN_OFFSET_X, SUN_OFFSET_Y, SUN_OFFSET_Z).normalize();
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const lightRight = new THREE.Vector3().crossVectors(worldUp, sunDirVec).normalize();
+  const lightUp = new THREE.Vector3().crossVectors(sunDirVec, lightRight).normalize();
+  const frustumWidth = 96; // right (48) - left (-48)
+  const texelWorldSize = frustumWidth / Math.max(256, profile.shadowMapSize);
+
+  let lastU = Number.NaN;
+  let lastV = Number.NaN;
+  let lastW = Number.NaN;
 
   return {
     setShadowsEnabled: (enabled: boolean) => {
@@ -189,19 +205,37 @@ export function createCoastalLightingRig(
     },
     updateSunTarget: (x: number, y: number, z: number) => {
       if (!sunLight.castShadow) return;
-      if (hasTarget) {
-        const dx = x - lastX;
-        const dy = y - lastY;
-        const dz = z - lastZ;
-        if (dx * dx + dy * dy + dz * dz < 0.0625) return;
-      }
-      lastX = x;
-      lastY = y;
-      lastZ = z;
-      hasTarget = true;
-      sunLight.position.set(x + SUN_OFFSET_X, y + SUN_OFFSET_Y, z + SUN_OFFSET_Z);
-      sunLight.target.position.set(x, y, z);
+      // Project desired target into light-space and snap (u, v) to exact integer shadow texels!
+      const rawU = x * lightRight.x + y * lightRight.y + z * lightRight.z;
+      const rawV = x * lightUp.x + y * lightUp.y + z * lightUp.z;
+      const rawW = x * sunDirVec.x + y * sunDirVec.y + z * sunDirVec.z;
+
+      const snapU = Math.round(rawU / texelWorldSize) * texelWorldSize;
+      const snapV = Math.round(rawV / texelWorldSize) * texelWorldSize;
+      // Quantize depth axis gently (every 1m) so shadow near/far depth stays stable without texel crawl
+      const snapW = Math.round(rawW);
+
+      if (snapU === lastU && snapV === lastV && snapW === lastW) return;
+      lastU = snapU;
+      lastV = snapV;
+      lastW = snapW;
+
+      const tx = lightRight.x * snapU + lightUp.x * snapV + sunDirVec.x * snapW;
+      const ty = lightRight.y * snapU + lightUp.y * snapV + sunDirVec.y * snapW;
+      const tz = lightRight.z * snapU + lightUp.z * snapV + sunDirVec.z * snapW;
+
+      sunLight.position.set(tx + SUN_OFFSET_X, ty + SUN_OFFSET_Y, tz + SUN_OFFSET_Z);
+      sunLight.target.position.set(tx, ty, tz);
       sunLight.target.updateMatrixWorld();
+    },
+    applyVisuals: (params: LightingVisualParams) => {
+      sunLight.intensity = params.sunIntensity;
+      hemiLight.intensity = params.ambientIntensity;
+      rimLight.intensity = params.ambientIntensity * 0.52;
+      scene.environmentIntensity = params.reflectionStrength;
+      _skyTmp.set(params.skyColorHex).lerp(_white, 0.45);
+      hemiLight.color.copy(_skyTmp);
+      rimLight.color.copy(_skyTmp);
     },
     dispose: () => {
       scene.environment = null;

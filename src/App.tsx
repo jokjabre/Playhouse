@@ -62,7 +62,7 @@ const ResultsModal = lazy(() =>
 );
 
 const CAMERA_ORDER: CameraMode[] = ['tv', 'chase', 'hood', 'broadcast', 'orbit'];
-const VALID_CAR_COUNTS: CarCountSetting[] = [1, 3, 6, 8, 12];
+const VALID_CAR_COUNTS: CarCountSetting[] = [1, 3, 6, 8, 12, 16];
 
 export default function App() {
   const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -327,6 +327,15 @@ export default function App() {
     [],
   );
 
+  const handleChangeVisuals = useCallback((patch: Partial<PhysicsConfig>) => {
+    setDefaultRacePhysics((prev) => {
+      const next = { ...prev, ...patch };
+      saveDefaultRacePhysics(next);
+      return next;
+    });
+    setDemoPhysics((prev) => ({ ...prev, ...patch }));
+  }, []);
+
   const handleApplyAsRaceDefault = useCallback(
     (section?: PhysicsSectionId) => {
       const sections = section ? [section] : PHYSICS_SECTION_IDS;
@@ -590,6 +599,8 @@ export default function App() {
             cameraMode={cameraMode}
             cameraAxes={activePhysics}
             factoryCameraAxes={factoryPhysics}
+            visualConfig={activePhysics}
+            factoryVisualConfig={factoryPhysics}
             onSelectCourse={handleSelectCourse}
             onChangeCustomTrack={handleCustomTrackChange}
             onSelectCarCount={setCarCount}
@@ -600,6 +611,7 @@ export default function App() {
             onToggleCleanTv={handleToggleCleanTv}
             onCycleCamera={handleCameraCycle}
             onChangeCameraAxes={handleChangeCameraAxes}
+            onChangeVisuals={handleChangeVisuals}
             onShuffleTrack={() => {
               handleShuffleSeed();
               setPhase('playing');

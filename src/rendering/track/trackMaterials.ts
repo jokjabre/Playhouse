@@ -9,6 +9,13 @@ import {
   createTrackDecalAtlas,
 } from '../textures';
 
+export interface TrackVisualParams {
+  trackColorHex: string;
+  trackOpacity: number;
+  reflectionStrength: number;
+  fogColor?: THREE.Color;
+}
+
 export interface SharedTrackAssets {
   trackBumpTex: THREE.CanvasTexture;
   trackOpaqueMat: THREE.Material;
@@ -52,14 +59,7 @@ export interface SharedTrackAssets {
   checkeredUvRect: AtlasUvRect;
   jumpBeaconMat: THREE.MeshStandardMaterial;
   jumpBeaconGeo: THREE.BoxGeometry;
-  pylonMat: THREE.MeshStandardMaterial;
-  pylonGeo: THREE.BufferGeometry;
-  speedRingMat: THREE.MeshStandardMaterial;
-  speedRingGeo: THREE.TorusGeometry;
-  splitterMat: THREE.MeshStandardMaterial;
-  splitterGeo: THREE.BufferGeometry;
-  gateMat: THREE.MeshStandardMaterial;
-  gateGeo: THREE.BufferGeometry;
+  applyVisuals: (params: TrackVisualParams) => void;
   dispose: () => void;
 }
 
@@ -135,14 +135,16 @@ function createLightweightPlasticMaterial(params: {
         vec3 ambient = mix(vec3(0.32, 0.44, 0.50), vec3(0.76, 0.88, 0.96), hemi) * 0.62;
         vec3 diffuse = vec3(1.0, 0.96, 0.89) * ndotl * 0.78;
         vec3 H = normalize(uSunDir + V);
-        float spec = pow(max(dot(N, H), 0.0), 34.0) * 0.42;
+        float spec = pow(max(dot(N, H), 0.0), 18.0) * 0.14;
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.6);
 
-        vec3 lit = base * (ambient + diffuse) * vAoColor + vec3(1.0, 0.94, 0.84) * (spec + fresnel * uFresnelBoost);
+        vec3 lit = base * (ambient + diffuse) * vAoColor + vec3(1.0, 0.96, 0.88) * (spec + fresnel * uFresnelBoost);
         float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
         lit = mix(lit, uFogColor, fogFactor);
         float alpha = clamp(uOpacity + fresnel * uFresnelBoost * 0.55, 0.0, 1.0);
         gl_FragColor = vec4(lit, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
     vertexColors: true,
@@ -162,26 +164,21 @@ function enhanceClearPolycarbonate(
   mat: THREE.MeshStandardMaterial,
   edgeOpacityBoost = 0.28,
 ): THREE.MeshStandardMaterial {
-  mat.customProgramCacheKey = () => `clear-polycarb-refract-${edgeOpacityBoost.toFixed(2)}`;
+  mat.customProgramCacheKey = () => `clear-polycarb-v3-${edgeOpacityBoost.toFixed(2)}`;
   mat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
+      '#include <tonemapping_fragment>',
       `
-      vec3 polyN = normalize(vNormal);
+      vec3 polyN = normalize(vNormal) * (float(gl_FrontFacing) * 2.0 - 1.0);
       vec3 polyV = normalize(vViewPosition);
-      float ndotvPoly = abs(dot(polyN, polyV));
+      float ndotvPoly = clamp(dot(polyN, polyV), 0.0, 1.0);
       float polyFresnel = pow(1.0 - ndotvPoly, 2.35);
-      // Fake internal refraction tint: bends view ray slightly to sample coastal sky vs ocean bounce
-      vec3 refractDir = refract(-polyV, polyN, 0.64);
-      float skyMix = clamp(refractDir.y * 0.5 + 0.5, 0.0, 1.0);
-      vec3 refractedTint = mix(vec3(0.16, 0.68, 0.84), vec3(0.86, 0.95, 1.0), skyMix);
-      // Thick grazing edges absorb into richer molded tangerine-amber + catch crisp white sunlight rim
-      vec3 edgeAmber = vec3(1.0, 0.44, 0.14) * polyFresnel * 0.42;
-      vec3 rimSpec = vec3(1.0, 0.98, 0.94) * pow(polyFresnel, 1.8) * 0.28;
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.88 + refractedTint * 0.24, (1.0 - polyFresnel) * 0.34);
-      gl_FragColor.rgb += edgeAmber + rimSpec;
-      gl_FragColor.a = clamp(gl_FragColor.a + polyFresnel * ${edgeOpacityBoost.toFixed(2)}, 0.0, 0.94);
-      #include <dithering_fragment>
+      // Clean linear-space grazing rim & subtle edge thickening BEFORE tone mapping, sRGB, and fog
+      vec3 edgeTint = gl_FragColor.rgb * polyFresnel * 0.28;
+      vec3 rimSpec = vec3(0.95, 0.97, 1.0) * pow(polyFresnel, 2.1) * 0.09;
+      gl_FragColor.rgb += edgeTint + rimSpec;
+      gl_FragColor.a = clamp(gl_FragColor.a + polyFresnel * ${edgeOpacityBoost.toFixed(2)}, 0.0, 0.92);
+      #include <tonemapping_fragment>
       `,
     );
   };
@@ -199,8 +196,8 @@ export function applyPlasticTransparency(
   mat.transparent = transparent;
   mat.opacity = transparent ? clearOpacity : 1.0;
   mat.depthWrite = !transparent;
-  mat.roughness = transparent ? 0.16 : 0.44;
-  mat.envMapIntensity = transparent ? 0.82 : 0.58;
+  mat.roughness = transparent ? 0.28 : 0.52;
+  mat.envMapIntensity = transparent ? 0.55 : 0.45;
   if (opaqueBumpMap !== undefined) {
     mat.bumpMap = nextBump;
   }
@@ -262,7 +259,7 @@ export function createSharedTrackAssets(
   const trackOpaqueMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xffffff,
+          colorHex: 0xe87a3e,
           map: trackTex,
           transparent: false,
           opacity: 1.0,
@@ -270,13 +267,13 @@ export function createSharedTrackAssets(
           fresnelBoost: 0.08,
         })
       : new THREE.MeshStandardMaterial({
-          color: 0xffffff,
+          color: 0xe87a3e,
           map: trackTex,
           bumpMap: trackBumpTex,
           bumpScale: 0.016,
-          roughness: 0.44,
-          metalness: 0.03,
-          envMapIntensity: 0.58,
+          roughness: 0.5,
+          metalness: 0.02,
+          envMapIntensity: 0.45,
           vertexColors: true,
           transparent: false,
           opacity: 1.0,
@@ -287,46 +284,46 @@ export function createSharedTrackAssets(
   const trackClearMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xffffff,
+          colorHex: 0xe87a3e,
           map: trackTex,
           transparent: true,
-          opacity: 0.44,
+          opacity: 0.42,
           side: THREE.DoubleSide,
-          fresnelBoost: 0.34,
+          fresnelBoost: 0.24,
         })
       : enhanceClearPolycarbonate(
           new THREE.MeshStandardMaterial({
-            color: 0xffffff,
+            color: 0xe87a3e,
             map: trackTex,
-            roughness: 0.16,
-            metalness: 0.03,
-            envMapIntensity: 0.82,
+            roughness: 0.28,
+            metalness: 0.02,
+            envMapIntensity: 0.55,
             vertexColors: true,
             transparent: true,
-            opacity: 0.44,
+            opacity: 0.42,
             depthWrite: false,
             side: THREE.DoubleSide,
           }),
-          0.32,
+          0.3,
         ),
   );
 
   const loopFloorOpaqueMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xffffff,
+          colorHex: 0xe87a3e,
           map: trackTex,
           transparent: false,
           opacity: 1.0,
           side: THREE.DoubleSide,
-          fresnelBoost: 0.08,
+          fresnelBoost: 0.06,
         })
       : new THREE.MeshStandardMaterial({
-          color: 0xffffff,
+          color: 0xe87a3e,
           map: trackTex,
-          roughness: 0.44,
-          metalness: 0.03,
-          envMapIntensity: 0.58,
+          roughness: 0.5,
+          metalness: 0.02,
+          envMapIntensity: 0.45,
           vertexColors: true,
           transparent: false,
           opacity: 1.0,
@@ -337,27 +334,27 @@ export function createSharedTrackAssets(
   const loopFloorClearMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xffffff,
+          colorHex: 0xe87a3e,
           map: trackTex,
           transparent: true,
           opacity: 0.34,
           side: THREE.DoubleSide,
-          fresnelBoost: 0.32,
+          fresnelBoost: 0.22,
         })
       : enhanceClearPolycarbonate(
           new THREE.MeshStandardMaterial({
-            color: 0xffffff,
+            color: 0xe87a3e,
             map: trackTex,
-            roughness: 0.16,
-            metalness: 0.03,
-            envMapIntensity: 0.82,
+            roughness: 0.28,
+            metalness: 0.02,
+            envMapIntensity: 0.55,
             vertexColors: true,
             transparent: true,
             opacity: 0.34,
             depthWrite: false,
             side: THREE.DoubleSide,
           }),
-          0.28,
+          0.26,
         ),
   );
 
@@ -365,17 +362,17 @@ export function createSharedTrackAssets(
   const railOpaqueMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xd66d38,
+          colorHex: 0xe46a28,
           transparent: false,
           opacity: 1.0,
           side: THREE.FrontSide,
-          fresnelBoost: 0.06,
+          fresnelBoost: 0.05,
         })
       : new THREE.MeshStandardMaterial({
-          color: 0xd66d38,
-          roughness: 0.44,
-          metalness: 0.03,
-          envMapIntensity: 0.58,
+          color: 0xe46a28,
+          roughness: 0.5,
+          metalness: 0.02,
+          envMapIntensity: 0.45,
           vertexColors: true,
           transparent: false,
           opacity: 1.0,
@@ -386,42 +383,42 @@ export function createSharedTrackAssets(
   const railClearMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xd66d38,
+          colorHex: 0xe46a28,
           transparent: true,
           opacity: 0.26,
           side: THREE.FrontSide,
-          fresnelBoost: 0.28,
+          fresnelBoost: 0.2,
         })
       : enhanceClearPolycarbonate(
           new THREE.MeshStandardMaterial({
-            color: 0xd66d38,
-            roughness: 0.16,
-            metalness: 0.03,
-            envMapIntensity: 0.82,
+            color: 0xe46a28,
+            roughness: 0.28,
+            metalness: 0.02,
+            envMapIntensity: 0.55,
             vertexColors: true,
             transparent: true,
             opacity: 0.26,
             depthWrite: false,
             side: THREE.FrontSide,
           }),
-          0.24,
+          0.22,
         ),
   );
 
   const loopRailOpaqueMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xdc7742,
+          colorHex: 0xe87634,
           transparent: false,
           opacity: 1.0,
           side: THREE.FrontSide,
-          fresnelBoost: 0.06,
+          fresnelBoost: 0.05,
         })
       : new THREE.MeshStandardMaterial({
-          color: 0xdc7742,
-          roughness: 0.44,
-          metalness: 0.03,
-          envMapIntensity: 0.58,
+          color: 0xe87634,
+          roughness: 0.5,
+          metalness: 0.02,
+          envMapIntensity: 0.45,
           vertexColors: true,
           transparent: false,
           opacity: 1.0,
@@ -432,25 +429,25 @@ export function createSharedTrackAssets(
   const loopRailClearMat = reg(
     lowDetail
       ? createLightweightPlasticMaterial({
-          colorHex: 0xdc7742,
+          colorHex: 0xe87634,
           transparent: true,
           opacity: 0.26,
           side: THREE.FrontSide,
-          fresnelBoost: 0.28,
+          fresnelBoost: 0.2,
         })
       : enhanceClearPolycarbonate(
           new THREE.MeshStandardMaterial({
-            color: 0xdc7742,
-            roughness: 0.16,
-            metalness: 0.03,
-            envMapIntensity: 0.82,
+            color: 0xe87634,
+            roughness: 0.28,
+            metalness: 0.02,
+            envMapIntensity: 0.55,
             vertexColors: true,
             transparent: true,
             opacity: 0.26,
             depthWrite: false,
             side: THREE.FrontSide,
           }),
-          0.24,
+          0.22,
         ),
   );
 
@@ -459,33 +456,39 @@ export function createSharedTrackAssets(
   const railMat = transparentRails ? railClearMat : railOpaqueMat;
   const loopRailMat = transparentLoops || transparentRails ? loopRailClearMat : loopRailOpaqueMat;
 
-  // Crisp opaque muted-orange top lip along both rail crests so track silhouette stays clean
+  // Crisp opaque top lip along both rail crests so track silhouette stays clean
   const railRimMat = reg(
     new THREE.MeshStandardMaterial({
-      color: 0xc95e28,
-      roughness: 0.38,
-      metalness: 0.06,
+      color: 0xdc5f1f,
+      roughness: 0.48,
+      metalness: 0.04,
+      envMapIntensity: 0.45,
       vertexColors: true,
       side: THREE.FrontSide,
     }),
   );
 
-  const clipMat = reg(new THREE.MeshStandardMaterial({ color: 0x3d6da3, roughness: 0.48, metalness: 0.06 }));
+  const clipMat = reg(
+    new THREE.MeshStandardMaterial({ color: 0x5c85bc, roughness: 0.54, metalness: 0.05, envMapIntensity: 0.45 }),
+  );
   const clipGeo = reg(new THREE.BoxGeometry(hw * 2 + 0.36, 0.22, 0.56));
 
   const boosterHousingMat = reg(
-    new THREE.MeshStandardMaterial({ color: 0xd4a93d, roughness: 0.46, metalness: 0.08 }),
+    new THREE.MeshStandardMaterial({ color: 0xd4a93d, roughness: 0.54, metalness: 0.08, envMapIntensity: 0.45 }),
   );
   const boosterTrimMat = reg(
-    new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.58, metalness: 0.16 }),
+    new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.64, metalness: 0.14, envMapIntensity: 0.4 }),
   );
-  const rollerMat = reg(new THREE.MeshStandardMaterial({ color: 0x3c83a6, roughness: 0.48, metalness: 0.12 }));
+  const rollerMat = reg(
+    new THREE.MeshStandardMaterial({ color: 0x3c83a6, roughness: 0.54, metalness: 0.1, envMapIntensity: 0.45 }),
+  );
   const boostGlowMat = reg(
     new THREE.MeshStandardMaterial({
       color: 0x7dd3fc,
       emissive: 0x0369a1,
       emissiveIntensity: 0.6,
-      roughness: 0.28,
+      roughness: 0.36,
+      envMapIntensity: 0.45,
     }),
   );
 
@@ -494,14 +497,20 @@ export function createSharedTrackAssets(
   const wheelGeo = reg(new THREE.CylinderGeometry(0.42, 0.42, 0.45, lowDetail ? 10 : 14));
   const glowStripGeo = reg(new THREE.BoxGeometry(hw * 1.8, 0.1, 0.28));
 
-  const clampMat = reg(new THREE.MeshStandardMaterial({ color: 0x3c689c, roughness: 0.46, metalness: 0.08 }));
+  const clampMat = reg(
+    new THREE.MeshStandardMaterial({ color: 0x3c689c, roughness: 0.56, metalness: 0.06, envMapIntensity: 0.45 }),
+  );
   const clampAccentMat = reg(
-    new THREE.MeshStandardMaterial({ color: 0xd4a93d, roughness: 0.46, metalness: 0.1 }),
+    new THREE.MeshStandardMaterial({ color: 0xd4a93d, roughness: 0.54, metalness: 0.08, envMapIntensity: 0.45 }),
   );
   const footGeo = reg(new THREE.CylinderGeometry(1.15, 1.38, 0.28, lowDetail ? 10 : 16));
 
-  const pierMat = reg(new THREE.MeshStandardMaterial({ color: 0x4d7fb3, roughness: 0.48, metalness: 0.08 }));
-  const collarMat = reg(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.32, metalness: 0.22 }));
+  const pierMat = reg(
+    new THREE.MeshStandardMaterial({ color: 0x6b94c7, roughness: 0.54, metalness: 0.05, envMapIntensity: 0.45 }),
+  );
+  const collarMat = reg(
+    new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.48, metalness: 0.12, envMapIntensity: 0.48 }),
+  );
   const foamRingMat = reg(
     new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -539,8 +548,9 @@ export function createSharedTrackAssets(
   const jumpLipMat = reg(
     new THREE.MeshStandardMaterial({
       map: decalAtlas.texture,
-      roughness: 0.35,
-      metalness: 0.08,
+      roughness: 0.5,
+      metalness: 0.06,
+      envMapIntensity: 0.45,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       side: THREE.DoubleSide,
@@ -555,7 +565,8 @@ export function createSharedTrackAssets(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: decalAtlas.texture,
-      roughness: 0.35,
+      roughness: 0.52,
+      envMapIntensity: 0.45,
     }),
   );
 
@@ -564,83 +575,61 @@ export function createSharedTrackAssets(
       color: 0xdfb94a,
       emissive: 0xc26520,
       emissiveIntensity: 0.5,
-      roughness: 0.35,
+      roughness: 0.45,
+      envMapIntensity: 0.45,
     }),
   );
   const jumpBeaconGeo = reg(new THREE.BoxGeometry(0.16, 0.78, 0.2));
 
-  // Track obstacle shared geometries & materials (1 InstancedMesh draw call per kind per chunk)
-  const pylonMat = reg(
-    new THREE.MeshStandardMaterial({
-      color: 0xf97316,
-      emissive: 0x7c2d12,
-      emissiveIntensity: 0.25,
-      roughness: 0.36,
-      metalness: 0.08,
-    }),
-  );
-  const pylonBase = new THREE.CylinderGeometry(0.24, 0.28, 0.08, lowDetail ? 8 : 12);
-  pylonBase.translate(0, 0.04, 0);
-  const pylonCone = new THREE.ConeGeometry(0.19, 0.68, lowDetail ? 8 : 12);
-  pylonCone.translate(0, 0.42, 0);
-  const pylonGeo = reg(mergeGeometries([pylonBase.toNonIndexed(), pylonCone.toNonIndexed()], false)!);
-  pylonBase.dispose();
-  pylonCone.dispose();
+  const _trackCol = new THREE.Color();
+  const _railCol = new THREE.Color();
+  const _rimCol = new THREE.Color();
+  const _hsl = { h: 0, s: 0, l: 0 };
 
-  const speedRingMat = reg(
-    new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 1.35,
-      roughness: 0.18,
-      metalness: 0.32,
-    }),
-  );
-  const speedRingGeo = reg(new THREE.TorusGeometry(1.0, 0.085, lowDetail ? 6 : 10, lowDetail ? 16 : 26, Math.PI));
+  const setPlasticColorAndOpacity = (
+    mat: THREE.Material,
+    color: THREE.Color,
+    opacity?: number,
+    envScale?: number,
+    fogColor?: THREE.Color,
+  ) => {
+    if (mat instanceof THREE.ShaderMaterial) {
+      if (mat.uniforms.uColor) mat.uniforms.uColor.value.copy(color);
+      if (opacity !== undefined && mat.uniforms.uOpacity) mat.uniforms.uOpacity.value = opacity;
+      if (fogColor && mat.uniforms.uFogColor) mat.uniforms.uFogColor.value.copy(fogColor);
+    } else if (mat instanceof THREE.MeshStandardMaterial) {
+      mat.color.copy(color);
+      if (opacity !== undefined) mat.opacity = opacity;
+      if (envScale !== undefined) mat.envMapIntensity = envScale;
+    }
+  };
 
-  const splitterMat = reg(
-    new THREE.MeshStandardMaterial({
-      color: 0xfacc15,
-      emissive: 0x854d0e,
-      emissiveIntensity: 0.32,
-      roughness: 0.34,
-      metalness: 0.16,
-    }),
-  );
-  const splitterShape = new THREE.Shape();
-  splitterShape.moveTo(0, 0.92);
-  splitterShape.lineTo(0.32, -0.78);
-  splitterShape.lineTo(-0.32, -0.78);
-  splitterShape.closePath();
-  const splitterGeo = reg(
-    new THREE.ExtrudeGeometry(splitterShape, {
-      depth: 0.36,
-      bevelEnabled: true,
-      bevelThickness: 0.04,
-      bevelSize: 0.03,
-      bevelSegments: lowDetail ? 1 : 2,
-    }),
-  );
-  splitterGeo.rotateX(Math.PI / 2);
-  splitterGeo.translate(0, 0.4, 0);
-  splitterGeo.computeVertexNormals();
+  const applyVisuals = (params: TrackVisualParams) => {
+    _trackCol.set(params.trackColorHex);
+    _railCol.copy(_trackCol);
+    _railCol.getHSL(_hsl);
+    _railCol.setHSL(_hsl.h, Math.min(1, _hsl.s * 1.06), Math.max(0.18, _hsl.l * 0.92));
+    _rimCol.copy(_trackCol);
+    _rimCol.getHSL(_hsl);
+    _rimCol.setHSL(_hsl.h, Math.min(1, _hsl.s * 1.1), Math.max(0.16, _hsl.l * 0.84));
 
-  const gateMat = reg(
-    new THREE.MeshStandardMaterial({
-      color: 0xf43f5e,
-      emissive: 0xbe123c,
-      emissiveIntensity: 0.65,
-      roughness: 0.28,
-      metalness: 0.22,
-    }),
-  );
-  const gatePost = new THREE.CylinderGeometry(0.18, 0.22, 0.92, lowDetail ? 8 : 14);
-  gatePost.translate(0, 0.46, 0);
-  const gateCap = new THREE.SphereGeometry(0.2, lowDetail ? 8 : 12, lowDetail ? 6 : 10);
-  gateCap.translate(0, 0.94, 0);
-  const gateGeo = reg(mergeGeometries([gatePost.toNonIndexed(), gateCap.toNonIndexed()], false)!);
-  gatePost.dispose();
-  gateCap.dispose();
+    const clearTrackOp = Math.max(0.15, Math.min(0.85, params.trackOpacity));
+    const clearLoopOp = Math.max(0.14, clearTrackOp * 0.8);
+    const clearRailOp = Math.max(0.12, clearTrackOp * 0.62);
+    const envOpaque = 0.35 + params.reflectionStrength * 0.45;
+    const envClear = 0.4 + params.reflectionStrength * 0.55;
+
+    setPlasticColorAndOpacity(trackOpaqueMat, _trackCol, 1.0, envOpaque, params.fogColor);
+    setPlasticColorAndOpacity(trackClearMat, _trackCol, clearTrackOp, envClear, params.fogColor);
+    setPlasticColorAndOpacity(loopFloorOpaqueMat, _trackCol, 1.0, envOpaque, params.fogColor);
+    setPlasticColorAndOpacity(loopFloorClearMat, _trackCol, clearLoopOp, envClear, params.fogColor);
+    setPlasticColorAndOpacity(railOpaqueMat, _railCol, 1.0, envOpaque, params.fogColor);
+    setPlasticColorAndOpacity(railClearMat, _railCol, clearRailOp, envClear, params.fogColor);
+    setPlasticColorAndOpacity(loopRailOpaqueMat, _railCol, 1.0, envOpaque, params.fogColor);
+    setPlasticColorAndOpacity(loopRailClearMat, _railCol, clearRailOp, envClear, params.fogColor);
+    railRimMat.color.copy(_rimCol);
+    railRimMat.envMapIntensity = envOpaque;
+  };
 
   return {
     trackBumpTex,
@@ -685,14 +674,7 @@ export function createSharedTrackAssets(
     checkeredUvRect: decalAtlas.checkeredRect,
     jumpBeaconMat,
     jumpBeaconGeo,
-    pylonMat,
-    pylonGeo,
-    speedRingMat,
-    speedRingGeo,
-    splitterMat,
-    splitterGeo,
-    gateMat,
-    gateGeo,
+    applyVisuals,
     dispose: () => {
       for (const d of disposables) d.dispose();
     },

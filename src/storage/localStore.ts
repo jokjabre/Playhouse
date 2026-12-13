@@ -169,6 +169,7 @@ function emptySectionPresetMap(): Record<PhysicsSectionId, SectionPreset[]> {
     grip: [],
     track: [],
     camera: [],
+    visuals: [],
   };
 }
 

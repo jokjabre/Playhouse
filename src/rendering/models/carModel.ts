@@ -8,6 +8,13 @@ import {
   createContactShadowTexture,
 } from '../textures';
 
+export interface CarVisualParams {
+  metalness: number;
+  roughness: number;
+  clearcoat: number;
+  reflectionStrength: number;
+}
+
 export interface CarMeshHandle {
   group: THREE.Group;
   bodyPivot: THREE.Group;
@@ -16,6 +23,7 @@ export interface CarMeshHandle {
   exhaustFlames: THREE.Mesh[];
   taillightMat: THREE.MeshStandardMaterial;
   suspensionOffset: number;
+  applyVisuals: (params: CarVisualParams) => void;
   dispose: () => void;
 }
 
@@ -43,6 +51,7 @@ export interface CarPackRendererHandle {
   ) => void;
   setContactShadowMode: (shadowsEnabled: boolean) => void;
   setPrewarmState: (active: boolean) => void;
+  applyVisuals: (params: CarVisualParams) => void;
   dispose: () => void;
 }
 
@@ -170,7 +179,8 @@ function applyTopDownCarUvs(geo: THREE.BufferGeometry): void {
     const px = posAttr.getX(i);
     const pz = posAttr.getZ(i);
     uvArr[i * 2] = Math.max(0, Math.min(1, (px + 0.35) / 0.7));
-    uvArr[i * 2 + 1] = Math.max(0, Math.min(1, (0.7 - pz) / 1.4));
+    // +Z is the front nose of the car; map +Z -> v=1 (canvas y=0) so flames originate at the nose and lick rearward
+    uvArr[i * 2 + 1] = Math.max(0, Math.min(1, (pz + 0.7) / 1.4));
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
 }
@@ -239,9 +249,9 @@ function getSharedCarMaterials(): SharedCarAssets {
   sharedCarAssets = {
     chromeMat: new THREE.MeshStandardMaterial({
       color: 0xe2e8f0,
-      metalness: 0.95,
-      roughness: 0.12,
-      envMapIntensity: 1.45,
+      metalness: 0.88,
+      roughness: 0.28,
+      envMapIntensity: 0.85,
     }),
     darkTrimMat: new THREE.MeshStandardMaterial({
       color: 0x181c24,
@@ -252,7 +262,7 @@ function getSharedCarMaterials(): SharedCarAssets {
       color: 0xffffff,
       emissive: 0xfff8dc,
       emissiveIntensity: 1.2,
-      roughness: 0.1,
+      roughness: 0.25,
     }),
     tireMat: new THREE.MeshStandardMaterial({
       color: 0x161920,
@@ -722,27 +732,30 @@ function createInstancedAtlasPaintMaterial(
     ? new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         map: atlasTex,
-        metalness: 0.74,
-        roughness: 0.18,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.05,
-        envMapIntensity: 1.55,
+        metalness: 0.22,
+        roughness: 0.38,
+        clearcoat: 0.22,
+        clearcoatRoughness: 0.32,
+        envMapIntensity: 0.85,
       })
     : new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: atlasTex,
-        metalness: 0.72,
-        roughness: 0.18,
-        envMapIntensity: 1.45,
+        metalness: 0.22,
+        roughness: 0.4,
+        envMapIntensity: 0.8,
       });
 
-  mat.customProgramCacheKey = () => (usePhysicalPaint ? 'car-atlas-phys-v1' : 'car-atlas-std-v1');
+  mat.customProgramCacheKey = () => (usePhysicalPaint ? 'car-atlas-phys-v2' : 'car-atlas-std-v2');
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 instanceLiveryRect;')
       .replace(
-        'vMapUv = ( mapTransform * vec3( MAP_UV, 1 ) ).xy;',
-        'vMapUv = instanceLiveryRect.xy + clamp( ( mapTransform * vec3( MAP_UV, 1 ) ).xy, 0.0, 1.0 ) * instanceLiveryRect.zw;',
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+        #ifdef USE_MAP
+          vMapUv = instanceLiveryRect.xy + clamp( vMapUv, 0.0, 1.0 ) * instanceLiveryRect.zw;
+        #endif`,
       );
   };
   return mat;
@@ -783,65 +796,67 @@ export function buildDieCastCarMesh(
     ? new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         map: liveryTex,
-        metalness: 0.74,
-        roughness: 0.18,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.05,
-        envMapIntensity: 1.55,
+        metalness: 0.22,
+        roughness: 0.38,
+        clearcoat: 0.22,
+        clearcoatRoughness: 0.32,
+        envMapIntensity: 0.85,
       })
     : new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: liveryTex,
-        metalness: 0.72,
-        roughness: 0.18,
-        envMapIntensity: 1.45,
+        metalness: 0.22,
+        roughness: 0.4,
+        envMapIntensity: 0.8,
       });
 
   const glassMat = usePhysicalPaint
     ? new THREE.MeshPhysicalMaterial({
         color: new THREE.Color(custom.windowTintHex || '#0F1B2E'),
-        metalness: 0.34,
-        roughness: 0.05,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        envMapIntensity: 1.85,
+        metalness: 0.16,
+        roughness: 0.24,
+        clearcoat: 0.28,
+        clearcoatRoughness: 0.24,
+        envMapIntensity: 0.75,
       })
     : new THREE.MeshStandardMaterial({
         color: new THREE.Color(custom.windowTintHex || '#0F1B2E'),
-        metalness: 0.42,
-        roughness: 0.08,
-        envMapIntensity: 1.65,
+        metalness: 0.2,
+        roughness: 0.26,
+        envMapIntensity: 0.7,
       });
 
   const taillightMat = new THREE.MeshStandardMaterial({
     color: 0xff1e2d,
     emissive: 0xff1e2d,
     emissiveIntensity: 1.1,
-    roughness: 0.2,
+    roughness: 0.28,
   });
 
   const accentMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(custom.accentHex),
-    metalness: 0.45,
-    roughness: 0.28,
+    metalness: 0.2,
+    roughness: 0.38,
+    envMapIntensity: 0.7,
   });
 
   const rimMat = new THREE.MeshStandardMaterial({
     color: getRimHex(custom.wheels),
-    metalness: custom.wheels === 'aero-disc' ? 0.65 : 0.94,
-    roughness: custom.wheels === 'aero-disc' ? 0.22 : 0.15,
+    metalness: custom.wheels === 'aero-disc' ? 0.36 : 0.62,
+    roughness: custom.wheels === 'aero-disc' ? 0.36 : 0.32,
+    envMapIntensity: 0.8,
   });
 
   disposables.push(paintMat, glassMat, taillightMat, accentMat, rimMat);
 
   const paintMesh = new THREE.Mesh(chassisGeos.paintMain, paintMat);
   paintMesh.castShadow = true;
-  paintMesh.receiveShadow = true;
+  paintMesh.receiveShadow = false;
   bodyPivot.add(paintMesh);
 
   const glassMesh = new THREE.Mesh(chassisGeos.glassMain, glassMat);
   glassMesh.castShadow = true;
-  glassMesh.receiveShadow = true;
+  glassMesh.receiveShadow = false;
   bodyPivot.add(glassMesh);
 
   bodyPivot.add(new THREE.Mesh(chassisGeos.darkTrimMain, shared.darkTrimMat));
@@ -895,6 +910,24 @@ export function buildDieCastCarMesh(
   outerFlameMesh.add(new THREE.Mesh(shared.coreFlameGeo, shared.flameCoreMat));
   bodyPivot.add(outerFlameMesh);
 
+  const applyVisuals = (params: CarVisualParams) => {
+    paintMat.metalness = params.metalness;
+    paintMat.roughness = params.roughness;
+    paintMat.envMapIntensity = 0.65 + params.reflectionStrength * 0.6;
+    if (paintMat instanceof THREE.MeshPhysicalMaterial) {
+      paintMat.clearcoat = params.clearcoat;
+      paintMat.clearcoatRoughness = Math.max(0.14, params.roughness * 0.85);
+    }
+    if (glassMat instanceof THREE.MeshPhysicalMaterial) {
+      glassMat.clearcoat = Math.min(0.85, params.clearcoat * 1.1 + 0.1);
+    }
+    glassMat.envMapIntensity = 0.55 + params.reflectionStrength * 0.55;
+    accentMat.metalness = Math.min(0.65, params.metalness * 0.85);
+    accentMat.roughness = params.roughness;
+    rimMat.envMapIntensity = 0.6 + params.reflectionStrength * 0.55;
+    shared.chromeMat.envMapIntensity = 0.6 + params.reflectionStrength * 0.65;
+  };
+
   return {
     group: root,
     bodyPivot,
@@ -903,6 +936,7 @@ export function buildDieCastCarMesh(
     exhaustFlames: [outerFlameMesh],
     taillightMat,
     suspensionOffset: 0,
+    applyVisuals,
     dispose: () => {
       for (const d of disposables) d.dispose();
     },
@@ -972,31 +1006,33 @@ export function createCarPackRenderer(
     usePhysicalPaint
       ? new THREE.MeshPhysicalMaterial({
           color: 0xffffff,
-          metalness: 0.34,
-          roughness: 0.05,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.03,
-          envMapIntensity: 1.85,
+          metalness: 0.16,
+          roughness: 0.24,
+          clearcoat: 0.28,
+          clearcoatRoughness: 0.24,
+          envMapIntensity: 0.75,
         })
       : new THREE.MeshStandardMaterial({
           color: 0xffffff,
-          metalness: 0.42,
-          roughness: 0.08,
-          envMapIntensity: 1.65,
+          metalness: 0.2,
+          roughness: 0.26,
+          envMapIntensity: 0.7,
         }),
   );
   const accentBatchMat = reg(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      metalness: 0.45,
-      roughness: 0.28,
+      metalness: 0.2,
+      roughness: 0.38,
+      envMapIntensity: 0.7,
     }),
   );
   const rimBatchMat = reg(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      metalness: 0.9,
-      roughness: 0.17,
+      metalness: 0.62,
+      roughness: 0.32,
+      envMapIntensity: 0.8,
     }),
   );
   const taillightBatchMat = reg(
@@ -1025,7 +1061,7 @@ export function createCarPackRenderer(
     const mesh = new THREE.InstancedMesh(geo, mat, instCount);
     mesh.frustumCulled = false;
     mesh.castShadow = castShadow;
-    mesh.receiveShadow = castShadow;
+    mesh.receiveShadow = false;
     packGroup.add(mesh);
     disposables.push(mesh);
     return mesh;
@@ -1336,7 +1372,7 @@ export function createCarPackRenderer(
       const showFlame = !r.inWater && !r.inOcean && (r.inBooster || r.speed > 26);
       if (showFlame) {
         const flameLen =
-          (r.inBooster ? 1.45 : 0.72) * (0.8 + Math.sin(elapsedVisual * 42 + r.s) * 0.25);
+          (r.inBooster ? 1.45 : 0.72) * (0.8 + Math.sin(elapsedVisual * 34 + i * 1.7) * 0.22);
         _pos.set(0, 0.12, -0.66);
         _quat.identity();
         _scale.set(1, 1, flameLen);
@@ -1506,10 +1542,28 @@ export function createCarPackRenderer(
     wheelBlurAxleMesh.instanceMatrix.needsUpdate = true;
   };
 
+  const applyVisuals = (params: CarVisualParams) => {
+    paintAtlasMat.metalness = params.metalness;
+    paintAtlasMat.roughness = params.roughness;
+    paintAtlasMat.envMapIntensity = 0.65 + params.reflectionStrength * 0.6;
+    if (paintAtlasMat instanceof THREE.MeshPhysicalMaterial) {
+      paintAtlasMat.clearcoat = params.clearcoat;
+      paintAtlasMat.clearcoatRoughness = Math.max(0.14, params.roughness * 0.85);
+    }
+    if (glassBatchMat instanceof THREE.MeshPhysicalMaterial) {
+      glassBatchMat.clearcoat = Math.min(0.85, params.clearcoat * 1.1 + 0.1);
+    }
+    glassBatchMat.envMapIntensity = 0.55 + params.reflectionStrength * 0.55;
+    accentBatchMat.metalness = Math.min(0.65, params.metalness * 0.85);
+    accentBatchMat.roughness = params.roughness;
+    rimBatchMat.envMapIntensity = 0.6 + params.reflectionStrength * 0.55;
+    shared.chromeMat.envMapIntensity = 0.6 + params.reflectionStrength * 0.65;
+  };
+
   const dispose = () => {
     scene.remove(packGroup);
     for (const d of disposables) d.dispose();
   };
 
-  return { update, setContactShadowMode, setPrewarmState, dispose };
+  return { update, setContactShadowMode, setPrewarmState, applyVisuals, dispose };
 }

@@ -5,7 +5,6 @@ import type {
   BoosterPlacement,
   LoopPlacement,
   TrackCourse,
-  TrackObstaclePlacement,
   TrackSample,
 } from '../../types';
 import type { SharedTrackAssets } from './trackMaterials';
@@ -15,15 +14,6 @@ export interface BoosterRollerInstance {
   index: number;
   baseMatrix: THREE.Matrix4;
   spinDir: number;
-}
-
-export interface AnimatedGateInstance {
-  mesh: THREE.InstancedMesh;
-  index: number;
-  baseMatrix: THREE.Matrix4;
-  centerPos: THREE.Vector3;
-  rightVec: THREE.Vector3;
-  obs: TrackObstaclePlacement;
 }
 
 export function buildExtrudedStripGeometry(
@@ -48,8 +38,8 @@ export function buildExtrudedStripGeometry(
     const profile = buildProfile(rg, sample);
 
     // Subtle darkening under booster canopies and at the inverted top of loops so geometry stays 3D without shadow maps
-    const canopyAo = sample.isBooster ? 0.85 : 1.0;
-    const loopAo = sample.isLoop && sample.normal.y < 0.2 ? 0.9 + 0.08 * Math.max(0, sample.normal.y + 1) * 0.5 : 1.0;
+    const canopyAo = sample.isBooster ? 0.92 : 1.0;
+    const loopAo = sample.isLoop && sample.normal.y < 0.2 ? 0.94 + 0.05 * Math.max(0, sample.normal.y + 1) * 0.5 : 1.0;
     const sectionAo = canopyAo * loopAo;
 
     for (let j = 0; j < pLen; j++) {
@@ -110,7 +100,6 @@ export function buildTrackSectionGeometry(
   samplesSlice: TrackSample[],
   boostersSlice: BoosterPlacement[],
   loopsSlice: LoopPlacement[],
-  obstaclesSlice: TrackObstaclePlacement[],
   sStart: number,
   sEnd: number,
   assets: SharedTrackAssets,
@@ -123,7 +112,6 @@ export function buildTrackSectionGeometry(
 ): {
   group: THREE.Group;
   rollerInstances: BoosterRollerInstance[];
-  gateInstances: AnimatedGateInstance[];
   regularFloorMeshes: THREE.Mesh[];
   loopFloorMeshes: THREE.Mesh[];
   regularRailMeshes: THREE.Mesh[];
@@ -132,7 +120,6 @@ export function buildTrackSectionGeometry(
 } {
   const group = new THREE.Group();
   const rollerInstances: BoosterRollerInstance[] = [];
-  const gateInstances: AnimatedGateInstance[] = [];
   const regularFloorMeshes: THREE.Mesh[] = [];
   const loopFloorMeshes: THREE.Mesh[] = [];
   const regularRailMeshes: THREE.Mesh[] = [];
@@ -199,13 +186,13 @@ export function buildTrackSectionGeometry(
     const floorGeo = buildExtrudedStripGeometry(sub.samples, wallH, (rg) => {
       const floorUnder = floorT / Math.max(0.6, Math.cos(rg.bankAngle));
       const profile: Array<[number, number, number, number?]> = [
-        [rg.leftWallX - wallT, rg.leftFloorY - floorUnder, 0.02, 0.72],
+        [rg.leftWallX - wallT, rg.leftFloorY - floorUnder, 0.02, 0.86],
       ];
       for (let k = 0; k <= floorSteps; k++) {
         const frac = k / floorSteps;
         // Rail-corner ambient occlusion: subtly darker right where deck meets side walls
         const edgeDist = Math.min(frac, 1 - frac);
-        const cornerAo = edgeDist < 0.01 ? 0.78 : edgeDist < 0.26 ? 0.91 : 1.0;
+        const cornerAo = edgeDist < 0.01 ? 0.9 : edgeDist < 0.26 ? 0.96 : 1.0;
         profile.push([
           rg.leftWallX + (rg.rightWallX - rg.leftWallX) * frac,
           rg.leftFloorY + (rg.rightFloorY - rg.leftFloorY) * frac,
@@ -583,114 +570,9 @@ export function buildTrackSectionGeometry(
     }
   }
 
-  // 6. Batched track obstacles (at most 1 InstancedMesh draw call per obstacle kind per chunk!)
-  if (obstaclesSlice.length > 0) {
-    const pylons: TrackObstaclePlacement[] = [];
-    const speedRings: TrackObstaclePlacement[] = [];
-    const splitters: TrackObstaclePlacement[] = [];
-    const gates: TrackObstaclePlacement[] = [];
-
-    for (const obs of obstaclesSlice) {
-      if (obs.kind === 'pylon') pylons.push(obs);
-      else if (obs.kind === 'speed-ring') speedRings.push(obs);
-      else if (obs.kind === 'splitter') splitters.push(obs);
-      else if (obs.kind === 'gate') gates.push(obs);
-    }
-
-    const basis = new THREE.Matrix4();
-    const scaleM = new THREE.Matrix4();
-    const worldM = new THREE.Matrix4();
-    const vX = new THREE.Vector3();
-    const vY = new THREE.Vector3();
-    const vZ = new THREE.Vector3();
-
-    const buildObsBasis = (smp: TrackSample, lat: number) => {
-      vX.set(-smp.right.x, -smp.right.y, -smp.right.z);
-      vY.set(smp.normal.x, smp.normal.y, smp.normal.z);
-      vZ.set(smp.tangent.x, smp.tangent.y, smp.tangent.z);
-      basis.makeBasis(vX, vY, vZ);
-      basis.setPosition(
-        smp.pos.x + smp.right.x * lat + smp.normal.x * 0.02,
-        smp.pos.y + smp.right.y * lat + smp.normal.y * 0.02,
-        smp.pos.z + smp.right.z * lat + smp.normal.z * 0.02,
-      );
-    };
-
-    if (pylons.length > 0) {
-      const instPylons = regLocal(new THREE.InstancedMesh(assets.pylonGeo, assets.pylonMat, pylons.length));
-      pylons.forEach((obs, idx) => {
-        const smp = sampleTrackAt(course, obs.s);
-        buildObsBasis(smp, obs.lateral);
-        instPylons.setMatrixAt(idx, basis);
-      });
-      instPylons.instanceMatrix.needsUpdate = true;
-      instPylons.computeBoundingSphere();
-      group.add(instPylons);
-    }
-
-    if (speedRings.length > 0) {
-      const instRings = regLocal(
-        new THREE.InstancedMesh(assets.speedRingGeo, assets.speedRingMat, speedRings.length),
-      );
-      speedRings.forEach((obs, idx) => {
-        const smp = sampleTrackAt(course, obs.s);
-        buildObsBasis(smp, obs.lateral);
-        const rScale = Math.max(0.85, Math.min(1.45, obs.radius));
-        scaleM.makeScale(rScale, rScale * 1.08, 1.0);
-        worldM.multiplyMatrices(basis, scaleM);
-        instRings.setMatrixAt(idx, worldM);
-      });
-      instRings.instanceMatrix.needsUpdate = true;
-      instRings.computeBoundingSphere();
-      group.add(instRings);
-    }
-
-    if (splitters.length > 0) {
-      const instSplitters = regLocal(
-        new THREE.InstancedMesh(assets.splitterGeo, assets.splitterMat, splitters.length),
-      );
-      splitters.forEach((obs, idx) => {
-        const smp = sampleTrackAt(course, obs.s);
-        buildObsBasis(smp, obs.lateral);
-        instSplitters.setMatrixAt(idx, basis);
-      });
-      instSplitters.instanceMatrix.needsUpdate = true;
-      instSplitters.computeBoundingSphere();
-      group.add(instSplitters);
-    }
-
-    if (gates.length > 0) {
-      const instGates = regLocal(new THREE.InstancedMesh(assets.gateGeo, assets.gateMat, gates.length));
-      gates.forEach((obs, idx) => {
-        const smp = sampleTrackAt(course, obs.s);
-        buildObsBasis(smp, obs.lateral);
-        instGates.setMatrixAt(idx, basis);
-        gateInstances.push({
-          mesh: instGates,
-          index: idx,
-          baseMatrix: basis.clone(),
-          centerPos: new THREE.Vector3(
-            smp.pos.x + smp.normal.x * 0.02,
-            smp.pos.y + smp.normal.y * 0.02,
-            smp.pos.z + smp.normal.z * 0.02,
-          ),
-          rightVec: new THREE.Vector3(smp.right.x, smp.right.y, smp.right.z),
-          obs,
-        });
-      });
-      instGates.instanceMatrix.needsUpdate = true;
-      instGates.computeBoundingSphere();
-      if (instGates.boundingSphere) {
-        instGates.boundingSphere.radius += hw;
-      }
-      group.add(instGates);
-    }
-  }
-
   return {
     group,
     rollerInstances,
-    gateInstances,
     regularFloorMeshes,
     loopFloorMeshes,
     regularRailMeshes,

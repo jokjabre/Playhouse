@@ -1,15 +1,14 @@
 import * as THREE from 'three';
 import { TRACK_WALL_HEIGHT } from '../../physics';
-import { computeObstacleLateral, sampleTrackAt } from '../../track';
+import { sampleTrackAt } from '../../track';
 import type { TrackChunkSlice, TrackCourse } from '../../types';
 import { applyAtlasRectToGeometry } from '../textures';
 import {
-  type AnimatedGateInstance,
   type BoosterRollerInstance,
   buildTrackSectionGeometry,
   orientGroupToSample,
 } from './trackGeometry';
-import { createSharedTrackAssets } from './trackMaterials';
+import { createSharedTrackAssets, type TrackVisualParams } from './trackMaterials';
 
 const STATIC_CHUNK_LENGTH_M = 100;
 
@@ -19,7 +18,6 @@ export interface TrackChunkMeshHandle {
   sEnd: number;
   group: THREE.Group;
   rollerInstances: BoosterRollerInstance[];
-  gateInstances: AnimatedGateInstance[];
   regularFloorMeshes: THREE.Mesh[];
   loopFloorMeshes: THREE.Mesh[];
   regularRailMeshes: THREE.Mesh[];
@@ -43,6 +41,8 @@ export interface TrackMeshHandle {
   pruneBehind: (minS: number) => void;
   /** Live-toggle crystal-clear translucent plastic for track deck, loop decks, and side fences without rebuilding geometry or recompiling shaders. */
   setTransparency: (transparentTrack: boolean, transparentLoops: boolean, transparentRails: boolean) => void;
+  /** Live-update track color tint, clear opacity, reflections, and fog color without rebuilding geometry. */
+  applyVisuals: (params: TrackVisualParams) => void;
   /** Builds tiny off-screen dummy meshes referencing both opaque and clear track materials for startup renderer.compile(). */
   createPrewarmGroup: () => { group: THREE.Group; dispose: () => void };
   updateVisuals: (dt: number, elapsed: number, simScale: number, simTime?: number) => void;
@@ -52,7 +52,6 @@ export interface TrackMeshHandle {
 const _rotPos = new THREE.Matrix4();
 const _rotNeg = new THREE.Matrix4();
 const _tmpRollerMat = new THREE.Matrix4();
-const _tmpGateMat = new THREE.Matrix4();
 
 export function buildTrackMesh(
   course: TrackCourse,
@@ -62,7 +61,6 @@ export function buildTrackMesh(
 ): TrackMeshHandle {
   const group = new THREE.Group();
   const rollerInstances: BoosterRollerInstance[] = [];
-  const gateInstances: AnimatedGateInstance[] = [];
   const startLights: THREE.MeshStandardMaterial[] = [];
   const regularFloorMeshes: THREE.Mesh[] = [];
   const loopFloorMeshes: THREE.Mesh[] = [];
@@ -162,10 +160,6 @@ export function buildTrackMesh(
       assets.boosterPadMat,
       assets.boostGlowMat,
       assets.foamRingMat,
-      assets.speedRingMat,
-      assets.pylonMat,
-      assets.splitterMat,
-      assets.gateMat,
     ];
     for (const mat of materials) {
       const m = new THREE.Mesh(dummyGeo, mat);
@@ -185,16 +179,11 @@ export function buildTrackMesh(
     const sliceSamples = course.samples.slice(chunk.sampleStartIndex, chunk.sampleEndIndex + 1);
     const sliceBoosters = course.boosters.slice(chunk.boosterStartIndex, chunk.boosterEndIndex);
     const sliceLoops = course.loops.slice(chunk.loopStartIndex, chunk.loopEndIndex);
-    const obsStart = chunk.obstacleStartIndex ?? 0;
-    const obsEnd = chunk.obstacleEndIndex ?? 0;
-    const sliceObstacles =
-      course.obstacles && obsEnd > obsStart ? course.obstacles.slice(obsStart, obsEnd) : [];
     const built = buildTrackSectionGeometry(
       course,
       sliceSamples,
       sliceBoosters,
       sliceLoops,
-      sliceObstacles,
       chunk.sStart,
       chunk.sEnd,
       assets,
@@ -207,7 +196,6 @@ export function buildTrackMesh(
     );
     group.add(built.group);
     for (const r of built.rollerInstances) rollerInstances.push(r);
-    for (const g of built.gateInstances) gateInstances.push(g);
     for (const m of built.regularFloorMeshes) regularFloorMeshes.push(m);
     for (const m of built.loopFloorMeshes) loopFloorMeshes.push(m);
     for (const m of built.regularRailMeshes) regularRailMeshes.push(m);
@@ -218,7 +206,6 @@ export function buildTrackMesh(
       sEnd: chunk.sEnd,
       group: built.group,
       rollerInstances: built.rollerInstances,
-      gateInstances: built.gateInstances,
       regularFloorMeshes: built.regularFloorMeshes,
       loopFloorMeshes: built.loopFloorMeshes,
       regularRailMeshes: built.regularRailMeshes,
@@ -232,7 +219,6 @@ export function buildTrackMesh(
       const old = chunkHandles.shift()!;
       group.remove(old.group);
       removeFromList(rollerInstances, old.rollerInstances);
-      removeFromList(gateInstances, old.gateInstances);
       removeFromList(regularFloorMeshes, old.regularFloorMeshes);
       removeFromList(loopFloorMeshes, old.loopFloorMeshes);
       removeFromList(regularRailMeshes, old.regularRailMeshes);
@@ -248,7 +234,6 @@ export function buildTrackMesh(
   } else {
     // Split regular race tracks into ~100m spatial chunks so Three.js frustum-culls off-screen geometry
     const totalSamples = course.samples.length;
-    const allObstacles = course.obstacles ?? [];
     let startIdx = 0;
     let chunkId = 0;
     while (startIdx < totalSamples - 1) {
@@ -268,16 +253,12 @@ export function buildTrackMesh(
       const sliceLoops = course.loops.filter((l) =>
         isLastChunk ? l.sStart >= sStart && l.sStart <= sEnd : l.sStart >= sStart && l.sStart < sEnd,
       );
-      const sliceObstacles = allObstacles.filter((o) =>
-        isLastChunk ? o.s >= sStart && o.s <= sEnd : o.s >= sStart && o.s < sEnd,
-      );
 
       const built = buildTrackSectionGeometry(
         course,
         sliceSamples,
         sliceBoosters,
         sliceLoops,
-        sliceObstacles,
         sStart,
         sEnd,
         assets,
@@ -290,7 +271,6 @@ export function buildTrackMesh(
       );
       group.add(built.group);
       for (const r of built.rollerInstances) rollerInstances.push(r);
-      for (const g of built.gateInstances) gateInstances.push(g);
       for (const m of built.regularFloorMeshes) regularFloorMeshes.push(m);
       for (const m of built.loopFloorMeshes) loopFloorMeshes.push(m);
       for (const m of built.regularRailMeshes) regularRailMeshes.push(m);
@@ -301,7 +281,6 @@ export function buildTrackMesh(
         sEnd,
         group: built.group,
         rollerInstances: built.rollerInstances,
-        gateInstances: built.gateInstances,
         regularFloorMeshes: built.regularFloorMeshes,
         loopFloorMeshes: built.loopFloorMeshes,
         regularRailMeshes: built.regularRailMeshes,
@@ -320,7 +299,9 @@ export function buildTrackMesh(
   const startGroup = new THREE.Group();
   orientGroupToSample(startGroup, startSmp);
 
-  const gantryMat = reg(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.25 }));
+  const gantryMat = reg(
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.56, metalness: 0.16, envMapIntensity: 0.45 }),
+  );
   for (const side of [-1, 1]) {
     const pillar = new THREE.Mesh(reg(new THREE.BoxGeometry(0.32, 2.7, 0.4)), gantryMat);
     pillar.position.set(side * (hw + 0.3), 1.25, 0);
@@ -339,7 +320,8 @@ export function buildTrackMesh(
         color: 0xef4444,
         emissive: 0xef4444,
         emissiveIntensity: 0.2,
-        roughness: 0.2,
+        roughness: 0.35,
+        envMapIntensity: 0.45,
       }),
     );
     startLights.push(lMat);
@@ -372,8 +354,12 @@ export function buildTrackMesh(
     const sz = course.splashZone;
     const sideX = -sz.entryForward.z;
     const sideZ = sz.entryForward.x;
-    const buoyOrangeMat = reg(new THREE.MeshStandardMaterial({ color: 0xd46732, roughness: 0.38, metalness: 0.06 }));
-    const buoyWhiteMat = reg(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.06 }));
+    const buoyOrangeMat = reg(
+      new THREE.MeshStandardMaterial({ color: 0xd46732, roughness: 0.54, metalness: 0.05, envMapIntensity: 0.45 }),
+    );
+    const buoyWhiteMat = reg(
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.52, metalness: 0.05, envMapIntensity: 0.45 }),
+    );
     const buoyBaseGeo = reg(new THREE.CylinderGeometry(0.85, 0.95, 0.65, 18));
     const buoyTopGeo = reg(new THREE.ConeGeometry(0.68, 1.25, 18));
     const buoyFoamGeo = reg(new THREE.RingGeometry(0.95, 1.65, 24));
@@ -407,10 +393,12 @@ export function buildTrackMesh(
     appendChunk,
     pruneBehind,
     setTransparency,
+    applyVisuals: (params: TrackVisualParams) => {
+      assets.applyVisuals(params);
+    },
     createPrewarmGroup,
-    updateVisuals: (dt: number, elapsed: number, simScale: number, simTime = elapsed) => {
+    updateVisuals: (dt: number, elapsed: number, simScale: number) => {
       assets.boostGlowMat.emissiveIntensity = 0.6 + Math.sin(elapsed * 4.0) * 0.18;
-      assets.speedRingMat.emissiveIntensity = 1.2 + Math.sin(elapsed * 5.2) * 0.35;
       assets.boosterPadTex.offset.y = -(elapsed * 0.24) % 1;
       assets.jumpBeaconMat.emissiveIntensity = 0.5 + Math.sin(elapsed * 4.5) * 0.2;
       assets.foamRingMat.opacity = 0.38 + Math.sin(elapsed * 2.2) * 0.12;
@@ -427,24 +415,6 @@ export function buildTrackMesh(
           if (r.mesh !== prevMesh) {
             r.mesh.instanceMatrix.needsUpdate = true;
             prevMesh = r.mesh;
-          }
-        }
-      }
-
-      if (gateInstances.length > 0) {
-        let prevGateMesh: THREE.InstancedMesh | null = null;
-        for (const g of gateInstances) {
-          const lat = computeObstacleLateral(g.obs, simTime);
-          _tmpGateMat.copy(g.baseMatrix);
-          _tmpGateMat.setPosition(
-            g.centerPos.x + g.rightVec.x * lat,
-            g.centerPos.y + g.rightVec.y * lat,
-            g.centerPos.z + g.rightVec.z * lat,
-          );
-          g.mesh.setMatrixAt(g.index, _tmpGateMat);
-          if (g.mesh !== prevGateMesh) {
-            g.mesh.instanceMatrix.needsUpdate = true;
-            prevGateMesh = g.mesh;
           }
         }
       }

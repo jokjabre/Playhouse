@@ -28,6 +28,18 @@ export const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
   cameraSide: 17.5,
   cameraHeight: 15.0,
   cameraBack: 12.0,
+  visualExposure: 1.05,
+  visualSunIntensity: 1.65,
+  visualAmbientIntensity: 1.4,
+  visualReflection: 0.45,
+  visualCarMetalness: 0.16,
+  visualCarRoughness: 0.36,
+  visualCarClearcoat: 0.2,
+  visualTrackOpacity: 0.42,
+  visualBloom: 0.12,
+  visualTrackColor: '#E87A3E',
+  visualOceanColor: '#35AEE0',
+  visualSkyColor: '#9CD0F5',
 };
 
 export const TRACK_WALL_HEIGHT = 0.62;

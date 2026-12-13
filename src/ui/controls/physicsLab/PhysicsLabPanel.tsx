@@ -30,6 +30,7 @@ import type {
 } from '../../../types';
 import { CameraAxesControl } from '../CameraAxesControl';
 import { CustomTrackSliders } from '../CustomTrackSliders';
+import { VisualsControl } from '../VisualsControl';
 import { type PendingImportFile, PresetsTab } from './PresetsTab';
 import { SectionPresetsBlock } from './SectionPresetsBlock';
 import {
@@ -75,7 +76,7 @@ interface PhysicsLabPanelProps {
 }
 
 type LabTab = PhysicsSectionId | 'presets';
-const CAR_COUNTS: CarCountSetting[] = [1, 3, 6, 8, 12];
+const CAR_COUNTS: CarCountSetting[] = [1, 3, 6, 8, 12, 16];
 
 export function PhysicsLabPanel({
   config,
@@ -120,6 +121,7 @@ export function PhysicsLabPanel({
     grip: true,
     track: true,
     camera: false,
+    visuals: false,
   });
   const [exportSections, setExportSections] = useState<Record<PhysicsSectionId, boolean>>({
     speed: true,
@@ -127,6 +129,7 @@ export function PhysicsLabPanel({
     grip: true,
     track: true,
     camera: true,
+    visuals: true,
   });
   const [pendingImport, setPendingImport] = useState<PendingImportFile | null>(null);
   const [importSelection, setImportSelection] = useState<Record<PhysicsSectionId, boolean>>({
@@ -135,6 +138,7 @@ export function PhysicsLabPanel({
     grip: true,
     track: true,
     camera: false,
+    visuals: false,
   });
   const [importAlsoSaveDefault, setImportAlsoSaveDefault] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -273,6 +277,7 @@ export function PhysicsLabPanel({
           grip: parsed.availableSections.includes('grip'),
           track: parsed.availableSections.includes('track'),
           camera: parsed.availableSections.includes('camera'),
+          visuals: parsed.availableSections.includes('visuals'),
         });
         setImportAlsoSaveDefault(false);
         setPendingImport({
@@ -377,7 +382,7 @@ export function PhysicsLabPanel({
         {!collapsed && (
           <aside
             aria-label="Physics Lab Controls"
-            className="w-[calc(100vw-24px)] sm:w-[360px] max-h-[calc(100dvh-28px)] flex flex-col rounded-xl border border-white/15 text-white shadow-2xl overflow-hidden"
+            className="w-[calc(100vw-24px)] sm:w-[378px] max-h-[calc(100dvh-28px)] flex flex-col rounded-xl border border-white/15 text-white shadow-2xl overflow-hidden"
             style={{ backgroundColor: 'rgba(15, 23, 42, 0.93)' }}
           >
             {/* Header */}
@@ -443,7 +448,7 @@ export function PhysicsLabPanel({
                       key={cnt}
                       type="button"
                       onClick={() => onSelectCarCount(cnt)}
-                      className={`w-8 h-7 rounded text-[11px] font-display font-bold border cursor-pointer ${
+                      className={`w-7 h-7 rounded text-[11px] font-display font-bold border cursor-pointer ${
                         carCount === cnt
                           ? 'bg-[#0E72ED] border-sky-400 text-white'
                           : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
@@ -477,7 +482,7 @@ export function PhysicsLabPanel({
             </div>
 
             {/* Category Tabs */}
-            <div className="grid grid-cols-6 border-b border-slate-700/80 shrink-0 text-[11px] font-display font-bold">
+            <div className="grid grid-cols-7 border-b border-slate-700/80 shrink-0 text-[10px] font-display font-bold">
               {(
                 [
                   { id: 'speed', label: 'Speed' },
@@ -485,6 +490,7 @@ export function PhysicsLabPanel({
                   { id: 'grip', label: 'Grip' },
                   { id: 'track', label: 'Track' },
                   { id: 'camera', label: 'Cam' },
+                  { id: 'visuals', label: 'Visuals' },
                   { id: 'presets', label: 'Presets' },
                 ] as const
               ).map((item) => {
@@ -499,7 +505,7 @@ export function PhysicsLabPanel({
                       setTab(item.id);
                       setSectionPresetName('');
                     }}
-                    className={`relative py-2 px-0.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
+                    className={`relative py-2 px-0.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-0.5 ${
                       active
                         ? 'border-[#FF5A0A] text-white bg-white/5'
                         : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -549,6 +555,19 @@ export function PhysicsLabPanel({
                     }}
                   />
                   {renderSectionPresets('camera')}
+                </div>
+              )}
+              {tab === 'visuals' && (
+                <div>
+                  <VisualsControl
+                    values={config}
+                    defaultValues={factoryConfig}
+                    onChange={(patch) => {
+                      clearTabSaveFeedback(['visuals']);
+                      onChangeConfig({ ...config, ...patch });
+                    }}
+                  />
+                  {renderSectionPresets('visuals')}
                 </div>
               )}
               {tab === 'track' && (

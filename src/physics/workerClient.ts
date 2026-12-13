@@ -163,18 +163,12 @@ export function createPhysicsEngineClient(
 
   const appendChunk = (course: TrackCourse, chunk: TrackChunkSlice) => {
     if (!worker || workerFailed) return;
-    const obsStart = chunk.obstacleStartIndex ?? 0;
-    const obsEnd = chunk.obstacleEndIndex ?? 0;
     postToWorker({
       type: 'appendChunk',
       epoch,
       samples: course.samples.slice(chunk.sampleStartIndex, chunk.sampleEndIndex + 1),
       boosters: course.boosters.slice(chunk.boosterStartIndex, chunk.boosterEndIndex),
       loops: course.loops.slice(chunk.loopStartIndex, chunk.loopEndIndex),
-      obstacles:
-        course.obstacles && obsEnd > obsStart
-          ? course.obstacles.slice(obsStart, obsEnd)
-          : undefined,
       chunk,
       totalLength: course.totalLength,
     });

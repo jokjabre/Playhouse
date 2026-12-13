@@ -29,6 +29,7 @@ export interface GraphicsProfile {
 
 export interface AdaptiveQualityCallbacks {
   setShadowsEnabled: (enabled: boolean) => void;
+  setPostProcessingEnabled?: (enabled: boolean) => void;
   setOceanLowPower: (lowPower: boolean) => void;
   setDynamicScale: (scale: number) => void;
 }
@@ -68,7 +69,7 @@ function buildProfileForTier(
       gpuRenderer,
       antialias: true,
       precision: 'highp',
-      maxPixelRatio: 1.75,
+      maxPixelRatio: 1.5,
       minPixelRatio: 1,
       maxRenderWidth: 0,
       shadowsEnabled: true,
@@ -223,6 +224,7 @@ export function createAdaptiveQualityController(
   callbacks: AdaptiveQualityCallbacks,
 ): AdaptiveQualityController {
   const allowResolutionScaling = profile.tier === 'tv-low';
+  let postProcOn = profile.postProcessingEnabled;
   let shadowsOn = profile.shadowsEnabled;
   let oceanLowPower = profile.oceanLowPower;
   let scaleIndex = 0;
@@ -242,12 +244,17 @@ export function createAdaptiveQualityController(
       sampleCount = 0;
       fpsAccum = 0;
 
-      if (avgFps < 45) {
+      if (avgFps < 48) {
         lowWindows += 1;
         highWindows = 0;
         if (lowWindows < 2) return;
         lowWindows = 0;
 
+        if (postProcOn) {
+          postProcOn = false;
+          callbacks.setPostProcessingEnabled?.(false);
+          return;
+        }
         if (shadowsOn) {
           shadowsOn = false;
           callbacks.setShadowsEnabled(false);

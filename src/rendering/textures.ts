@@ -61,8 +61,8 @@ export function createOrangeTrackTexture(maxAniso: number, lanes = 2): THREE.Can
   const h = 256;
   const [canvas, ctx] = makeCanvas(w, h);
 
-  // Sun-worn muted orange ABS track polymer so vibrant cars pop off the deck
-  ctx.fillStyle = '#CE6632';
+  // Near-white neutral plastic base so material color tinting renders pure, bright track colors of any hue
+  ctx.fillStyle = '#F8F6F4';
   ctx.fillRect(0, 0, w, h);
 
   // Subtle organic worn-plastic scuffs/patches (seamless vertical wrap, no geometric lines)
@@ -71,7 +71,7 @@ export function createOrangeTrackTexture(maxAniso: number, lanes = 2): THREE.Can
     const cy = (i * 83 + 19) % h;
     const rx = 18 + (i % 5) * 10;
     const ry = 14 + (i % 4) * 8;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(182, 82, 34, 0.07)' : 'rgba(226, 134, 82, 0.06)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(185, 180, 175, 0.05)' : 'rgba(255, 255, 255, 0.07)';
     for (const oy of [-h, 0, h]) {
       ctx.beginPath();
       ctx.ellipse(cx, cy + oy, rx, ry, (i % 7) * 0.3, 0, Math.PI * 2);
@@ -82,26 +82,26 @@ export function createOrangeTrackTexture(maxAniso: number, lanes = 2): THREE.Can
   // Soft outer rail margin shading (u = 0..0.2 and 0.8..1.0)
   const railPx = Math.round(w * 0.2);
   const gradL = ctx.createLinearGradient(0, 0, railPx, 0);
-  gradL.addColorStop(0, '#B15022');
-  gradL.addColorStop(0.65, '#C35C2B');
-  gradL.addColorStop(1, 'rgba(206, 102, 50, 0)');
+  gradL.addColorStop(0, '#E8E4E0');
+  gradL.addColorStop(0.65, '#F2EFEC');
+  gradL.addColorStop(1, 'rgba(248, 246, 244, 0)');
   ctx.fillStyle = gradL;
   ctx.fillRect(0, 0, railPx, h);
 
   const gradR = ctx.createLinearGradient(w, 0, w - railPx, 0);
-  gradR.addColorStop(0, '#B15022');
-  gradR.addColorStop(0.65, '#C35C2B');
-  gradR.addColorStop(1, 'rgba(206, 102, 50, 0)');
+  gradR.addColorStop(0, '#E8E4E0');
+  gradR.addColorStop(0.65, '#F2EFEC');
+  gradR.addColorStop(1, 'rgba(248, 246, 244, 0)');
   ctx.fillStyle = gradR;
   ctx.fillRect(w - railPx, 0, railPx, h);
 
-  // Clean white lane divider lines only (no grooves, no cross-ribs, no extra lines)
+  // Crisp luminous lane divider lines
   const floorLeft = w * 0.2;
   const floorWidth = w * 0.6;
   const lanePx = floorWidth / safeLanes;
-  const dividerW = Math.max(2.5, Math.min(6, lanePx * 0.065));
+  const dividerW = Math.max(3.0, Math.min(6.5, lanePx * 0.072));
 
-  ctx.fillStyle = 'rgba(255, 252, 245, 0.64)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
   for (let l = 1; l < safeLanes; l++) {
     const laneX = floorLeft + l * lanePx;
     ctx.fillRect(laneX - dividerW * 0.5, 0, dividerW, h);
@@ -324,12 +324,15 @@ export function createCarLiveryAtlas(
   targetCellSize = 256,
 ): CarLiveryAtlas {
   const count = Math.max(1, entries.length);
-  const gridDim = count <= 1 ? 1 : count <= 4 ? 2 : 4;
-  const cellSize = targetCellSize <= 128 ? 128 : targetCellSize <= 256 ? 256 : 256;
+  const gridDim =
+    count <= 1 ? 1 : count <= 4 ? 2 : count <= 16 ? 4 : Math.ceil(Math.sqrt(count));
+  const cellSize = targetCellSize <= 128 ? 128 : 256;
   const atlasSize = gridDim * cellSize;
   const gutter = gridDim > 1 ? 4 : 0;
 
   const [canvas, ctx] = makeCanvas(atlasSize, atlasSize);
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(0, 0, atlasSize, atlasSize);
   const rects: AtlasUvRect[] = [];
 
   for (let i = 0; i < entries.length; i++) {

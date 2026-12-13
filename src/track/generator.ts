@@ -47,11 +47,15 @@ export function generateProceduralCourse(options: {
   // and a soaring launch ramp directly into the sparkling turquoise ocean!
   if (style === 'base-jump') {
     const segs: SegmentDef[] = [];
-    const launchPadLength = lanes === 1 ? 20.0 : 12.0;
-    const startGateS = lanes === 1 ? 19.2 : 11.6;
+    const launchPadLength = lanes === 1 ? 28.0 : lanes === 2 ? 15.5 : 12.0;
+    const startGateS = lanes === 1 ? 27.2 : lanes === 2 ? 15.0 : 11.6;
     let bjLoops = 0;
 
-    segs.push({ kind: 'straight', length: launchPadLength, deltaY: lanes === 1 ? -2.0 : -1.3 });
+    segs.push({
+      kind: 'straight',
+      length: launchPadLength,
+      deltaY: lanes === 1 ? -2.6 : lanes === 2 ? -1.6 : -1.3,
+    });
 
     // Decide whether this run features a surprise vertical loop (~45% of seeds, never every single time)
     const loopBudget =
@@ -235,10 +239,14 @@ export function generateProceduralCourse(options: {
     }
   };
 
-  // === 1. SPACIOUS LAUNCH PAD (fits 1..12 cars across 1..10 lanes) + RANDOMIZED OPENING DROP ===
-  const launchPadLength = lanes === 1 ? 22.0 : 13.0;
-  const startGateS = lanes === 1 ? 21.2 : 12.6;
-  pushSeg({ kind: 'straight', length: launchPadLength, deltaY: lanes === 1 ? -1.8 : -1.1 });
+  // === 1. SPACIOUS LAUNCH PAD (fits 1..16 cars across 1..10 lanes) + RANDOMIZED OPENING DROP ===
+  const launchPadLength = lanes === 1 ? 28.5 : lanes === 2 ? 15.8 : 13.0;
+  const startGateS = lanes === 1 ? 27.6 : lanes === 2 ? 15.4 : 12.6;
+  pushSeg({
+    kind: 'straight',
+    length: launchPadLength,
+    deltaY: lanes === 1 ? -2.4 : lanes === 2 ? -1.35 : -1.1,
+  });
 
   if (style === 'custom') {
     // Honor Custom sliders right from the opening drop (never inject turns/hills if user set them to 0!)

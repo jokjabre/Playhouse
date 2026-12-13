@@ -8,6 +8,7 @@ export interface PostProcessingHandle {
   render: () => void;
   setSize: (width: number, height: number, pixelRatio: number) => void;
   setEnabled: (enabled: boolean) => void;
+  setBloomStrength: (strength: number) => void;
   dispose: () => void;
 }
 
@@ -47,9 +48,9 @@ export function createDesktopPostProcessing(
 
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.max(1, Math.round(safeW * 0.5)), Math.max(1, Math.round(safeH * 0.5))),
-    0.32, // subtle crisp strength
-    0.36, // tight radius
-    0.98, // high threshold so bright daylight sky stays clean while emissives bloom
+    0.12, // subtle glow for flames/taillights/boosters
+    0.28, // tight radius
+    1.35, // high threshold so bright daylight sky, ocean, and track never wash out
   );
   composer.addPass(bloomPass);
 
@@ -57,10 +58,11 @@ export function createDesktopPostProcessing(
   composer.addPass(outputPass);
 
   let enabled = true;
+  let bloomStrength = 0.12;
 
   return {
     render: () => {
-      if (enabled) {
+      if (enabled && bloomStrength > 0.005) {
         composer.render();
       } else {
         renderer.render(scene, camera);
@@ -75,6 +77,10 @@ export function createDesktopPostProcessing(
     },
     setEnabled: (next: boolean) => {
       enabled = next;
+    },
+    setBloomStrength: (strength: number) => {
+      bloomStrength = Math.max(0, strength);
+      bloomPass.strength = bloomStrength;
     },
     dispose: () => {
       bloomPass.dispose();

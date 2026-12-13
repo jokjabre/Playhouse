@@ -595,27 +595,40 @@ test('minCarSpeed triggers catch-up speed burst scaled by rubberBanding when a c
 });
 
 test('variable track width supports 1 to 10 lanes cleanly with safe grid, loop clearance, and ocean clearance', () => {
-  // 1-lane narrow track: single-file 12-car grid and tight rail bounds
+  // 1-lane narrow track: single-file 16-car grid and tight rail bounds
   const narrow = generateProceduralCourse({ seed: 104729, style: 'anything', loopCount: 1, trackLanes: 1 });
   assert.equal(narrow.trackLanes, 1);
   assert.ok(Math.abs(narrow.trackHalfWidth - 0.7) < 1e-4);
-  const narrowGrid = createStartingGrid(narrow, DEFAULT_PLAYER_CAR, 12);
-  assert.equal(narrowGrid.length, 12);
-  for (const r of narrowGrid) {
+  const narrowGrid = createStartingGrid(narrow, DEFAULT_PLAYER_CAR, 16);
+  assert.equal(narrowGrid.length, 16);
+  assert.equal(new Set(narrowGrid.map((r) => r.name)).size, 16, 'All 16 cars should have distinct names');
+  for (let i = 0; i < narrowGrid.length; i++) {
+    const r = narrowGrid[i];
     assert.equal(r.lateral, 0, '1-lane track should line up cars single-file along centerline');
-    assert.ok(r.s < narrow.startGateS, 'All 12 single-file cars should fit behind the 1-lane start gate');
+    assert.ok(r.s > 0.7 && r.s < narrow.startGateS, 'All 16 single-file cars should fit behind the 1-lane start gate');
+    if (i > 0) {
+      assert.ok(narrowGrid[i - 1].s - r.s >= 1.5, 'Single-file 16-car rows must not overlap');
+    }
   }
   const narrowRail = computeTrackRailGeometry(narrow.samples[10], DEFAULT_PHYSICS_CONFIG.railHeight);
   assert.ok(narrowRail.maxLatForBody(0.36) <= 0.35 && narrowRail.maxLatForBody(0.36) >= 0.06);
   assert.ok(narrowRail.minLatForBody(0.36) >= -0.35 && narrowRail.minLatForBody(0.36) <= -0.06);
 
-  // 10-lane mega highway: 10+ cars side-by-side, loop clears itself, banked edges stay above ocean!
+  // 2-lane track: 16-car 2x8 grid fits behind startGateS without overlap
+  const twoLane = generateProceduralCourse({ seed: 204811, style: 'base-jump', trackLanes: 2 });
+  const twoLaneGrid = createStartingGrid(twoLane, DEFAULT_PLAYER_CAR, 16);
+  assert.equal(twoLaneGrid.length, 16);
+  for (const r of twoLaneGrid) {
+    assert.ok(r.s > 0.7 && r.s < twoLane.startGateS, 'All 16 cars should fit cleanly on 2-lane launch pad');
+  }
+
+  // 10-lane mega highway: 16 cars spread across all 10 lanes, loop clears itself, banked edges stay above ocean!
   const wide = generateProceduralCourse({ seed: 517331, style: 'stunt-park', loopCount: 2, trackLanes: 10 });
   assert.equal(wide.trackLanes, 10);
   assert.ok(Math.abs(wide.trackHalfWidth - 7.0) < 1e-4);
-  const wideGrid = createStartingGrid(wide, DEFAULT_PLAYER_CAR, 12);
+  const wideGrid = createStartingGrid(wide, DEFAULT_PLAYER_CAR, 16);
   const distinctCols = new Set(wideGrid.map((r) => Math.round(r.lateral * 100)));
-  assert.equal(distinctCols.size, 10, '10-lane track with 12 cars should spread across all 10 lanes');
+  assert.equal(distinctCols.size, 10, '10-lane track with 16 cars should spread across all 10 lanes');
   for (const lp of wide.loops) {
     assert.ok(lp.lateralShift >= wide.trackHalfWidth * 2 + 1.0, '10-lane loop must shift laterally past its own width');
   }
@@ -1361,7 +1374,7 @@ test('sectioned JSON save files export cleanly by section and allow selectively 
   // Parse v2 file and selectively load ONLY grip + track (leaving user's current camera & speed untouched!)
   const parsed = parseSectionedSaveFile(fullFile);
   assert.ok(parsed);
-  assert.equal(parsed.availableSections.length, 5);
+  assert.equal(parsed.availableSections.length, PHYSICS_SECTION_IDS.length);
 
   const currentUserCfg = {
     ...DEFAULT_PHYSICS_CONFIG,
@@ -1386,14 +1399,14 @@ test('sectioned JSON save files export cleanly by section and allow selectively 
   assert.ok(parsedPartial);
   assert.deepEqual(parsedPartial.availableSections, ['grip', 'camera']);
 
-  // Legacy v1 flat file still parses cleanly into all 5 sections for selective import
+  // Legacy v1 flat file still parses cleanly into all sections for selective import
   const legacyParsed = parseSectionedSaveFile({
     app: 'apex-diecast-physics',
     version: 1,
     config: exportedCfg,
   });
   assert.ok(legacyParsed);
-  assert.equal(legacyParsed.availableSections.length, 5);
+  assert.equal(legacyParsed.availableSections.length, PHYSICS_SECTION_IDS.length);
   assert.equal(legacyParsed.sections.camera?.cameraBack, -7.5);
 });
 
@@ -1759,106 +1772,33 @@ test('track-s spatial index sorts racers cleanly and prunes collisions in O(N) o
   }
 });
 
-test('procedural track obstacles generate cleanly, boost through speed-rings, and deflect cleanly on solid obstacles', () => {
-  const course = generateProceduralCourse({ seed: 61823, style: 'grand-flow', loopCount: 0, trackLanes: 6 });
-  assert.ok(
-    course.obstacles && course.obstacles.length >= 3,
-    `Wide course should generate procedural obstacles, got ${course.obstacles?.length ?? 0}`,
-  );
-  // Obstacles must be sorted monotonically by s and never sit inside gaps, loops, or boosters
-  for (let i = 0; i < course.obstacles.length; i++) {
-    const obs = course.obstacles[i];
-    if (i > 0) {
-      assert.ok(obs.s >= course.obstacles[i - 1].s, 'Obstacles must be sorted monotonically by s');
-    }
-    const smp = sampleTrackAt(course, obs.s);
-    assert.equal(smp.isGap, false, 'Obstacle must not sit inside a jump gap');
-    assert.equal(smp.isLoop, false, 'Obstacle must not sit inside a loop');
-    assert.equal(smp.isBooster, false, 'Obstacle must not sit on top of a booster gate');
-  }
+test('visuals section sanitizes hex colors and bounds, detects diffs, and round-trips through sectioned JSON', () => {
+  assert.ok(PHYSICS_SECTION_IDS.includes('visuals'), 'PHYSICS_SECTION_IDS must include visuals');
+  assert.ok(BUILTIN_SECTION_PRESETS.visuals.length >= 4, 'Should provide multiple built-in visual themes');
 
-  // Test speed-ring boost & pylon deflection on deterministic synthetic obstacles
-  const straight = course.samples.find(
-    (s) => s.s > 30 && s.s < course.totalLength - 40 && !s.isGap && !s.isLoop && !s.isBooster,
-  );
-  assert.ok(straight, 'Course should have a clear non-booster sample');
+  const cleaned = sanitizePhysicsConfig({
+    visualExposure: 9.0,
+    visualReflection: -2.0,
+    visualCarMetalness: 3.0,
+    visualTrackOpacity: 0.01,
+    visualTrackColor: 'not-a-hex',
+    visualOceanColor: '#14b8a6',
+    visualSkyColor: '#F4BA8E',
+  });
+  assert.equal(cleaned.visualExposure, 1.8);
+  assert.equal(cleaned.visualReflection, 0);
+  assert.equal(cleaned.visualCarMetalness, 0.85);
+  assert.equal(cleaned.visualTrackOpacity, 0.15);
+  assert.equal(cleaned.visualTrackColor, DEFAULT_PHYSICS_CONFIG.visualTrackColor);
+  assert.equal(cleaned.visualOceanColor, '#14B8A6');
+  assert.equal(cleaned.visualSkyColor, '#F4BA8E');
 
-  const testCourse = {
-    ...course,
-    obstacles: [
-      { id: 'test-ring', kind: 'speed-ring' as const, s: straight.s + 0.5, lateral: 0, radius: 1.0 },
-      { id: 'test-pylon', kind: 'pylon' as const, s: straight.s + 4.0, lateral: 0.1, radius: 0.28 },
-    ],
-  };
-
-  // 1. Driving through speed-ring boosts speed and fires justBoosted
-  const [ringCar] = createStartingGrid(testCourse, DEFAULT_PLAYER_CAR, 1);
-  ringCar.s = straight.s + 0.25;
-  ringCar.lateral = 0;
-  ringCar.speed = 16.0;
-  ringCar.pos = { ...straight.pos };
-  ringCar.forward = { ...straight.tangent };
-  ringCar.up = { ...straight.normal };
-  ringCar.right = { ...straight.right };
-  const speedBefore = ringCar.speed;
-  let sawBoost = false;
-  for (let i = 0; i < 6; i++) {
-    stepRacerPhysics(
-      ringCar,
-      testCourse,
-      { steer: 0, tuck: false, brake: false },
-      [ringCar],
-      1 / 60,
-      2.0 + i / 60,
-      true,
-      DEFAULT_PHYSICS_CONFIG,
-    );
-    if (ringCar.justBoosted) sawBoost = true;
-  }
-  assert.equal(sawBoost, true, 'Driving through a speed-ring must fire justBoosted');
-  assert.ok(
-    ringCar.speed > speedBefore + 2.5,
-    `Speed-ring should boost car speed noticeably (${speedBefore.toFixed(1)} -> ${ringCar.speed.toFixed(1)})`,
-  );
-
-  // 2. Clipping a solid pylon deflects laterally and registers wallScrub
-  const [pylonCar] = createStartingGrid(testCourse, DEFAULT_PLAYER_CAR, 1);
-  pylonCar.s = straight.s + 3.85;
-  pylonCar.lateral = 0.22;
-  pylonCar.lateralVel = 0;
-  pylonCar.speed = 18.0;
-  pylonCar.pos = { ...straight.pos };
-  pylonCar.forward = { ...straight.tangent };
-  pylonCar.up = { ...straight.normal };
-  pylonCar.right = { ...straight.right };
-  stepRacerPhysics(
-    pylonCar,
-    testCourse,
-    { steer: 0, tuck: false, brake: false },
-    [pylonCar],
-    1 / 60,
-    2.0,
-    true,
-    DEFAULT_PHYSICS_CONFIG,
-  );
-  assert.ok(pylonCar.wallScrub >= 0.5, 'Clipping a pylon must trigger wallScrub feedback');
-  assert.ok(Math.abs(pylonCar.lateralVel) >= 2.0, 'Clipping a pylon must impart crisp lateral deflection');
-
-  // 3. Endless demo streaming populates chunk obstacle index slices cleanly
-  const endless = createEndlessDemoCourse(77312, 'stunt-park', 6);
-  const prevObsCount = endless.obstacles?.length ?? 0;
-  const chunk = appendEndlessDemoChunk(endless);
-  assert.ok(chunk, 'Endless demo must append chunk cleanly');
-  assert.ok(
-    typeof chunk.obstacleStartIndex === 'number' && typeof chunk.obstacleEndIndex === 'number',
-    'Appended endless chunk must record obstacle index slice',
-  );
-  assert.ok(
-    (endless.obstacles?.length ?? 0) >= prevObsCount,
-    'Endless course obstacles array must remain valid across chunk appends',
-  );
+  assert.equal(physicsSectionEquals(DEFAULT_PHYSICS_CONFIG, cleaned, 'visuals'), false);
+  const savedFile = buildSectionedSaveFile(cleaned, ['visuals']);
+  const parsed = parseSectionedSaveFile(savedFile);
+  assert.ok(parsed && parsed.availableSections.includes('visuals'));
+  const restored = applyParsedFileSections(DEFAULT_PHYSICS_CONFIG, parsed.sections, ['visuals']);
+  assert.equal(physicsSectionEquals(cleaned, restored, 'visuals'), true);
+  assert.equal(physicsSectionEquals(DEFAULT_PHYSICS_CONFIG, restored, 'speed'), true);
 });
-
-
-
 

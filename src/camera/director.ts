@@ -41,6 +41,8 @@ export interface CameraDirectorState {
   jumpBlend: number;
   /** Smooth 0..1 blend when the front group traverses a vertical loop-the-loop. */
   loopBlend: number;
+  /** Smooth 0..1 blend when cars launch into or float in the open ocean finale. */
+  waterBlend: number;
   /** Stage-1 smoothed camera position (for C1 jitter-free cascaded damping). */
   midCamPos: Vec3;
   /** Stage-2 final smoothed camera position. */
@@ -73,6 +75,7 @@ export function createCameraDirectorState(): CameraDirectorState {
     smoothFwdZ: 0,
     jumpBlend: 0,
     loopBlend: 0,
+    waterBlend: 0,
     midCamPos: { x: 0, y: 0, z: 0 },
     camPos: { x: 0, y: 0, z: 0 },
     midLookPos: { x: 0, y: 0, z: 0 },
@@ -91,6 +94,7 @@ export function resetCameraDirectorState(state: CameraDirectorState): void {
   state.smoothFwdZ = 0;
   state.jumpBlend = 0;
   state.loopBlend = 0;
+  state.waterBlend = 0;
   state.lastLoopIndex = -1;
 }
 
@@ -124,14 +128,16 @@ export function computeLeadGroupTarget(
   let sAccum = 0;
   let wSum = 0;
 
-  // Continuous smoothstep weight: cars within 10m of leader get full weight,
+  // Continuous smoothstep weight: cars within 10m of leader get full weight (plus a smooth front-nose
+  // emphasis that fades continuously over 0..4m so neck-and-neck lead swaps NEVER cause a centroid step!),
   // tapering cleanly to 0 at 28m behind so there is ZERO discontinuity when gaps widen!
   for (let i = 0; i < pool.length; i++) {
     const c = pool[i];
     const gapBehind = Math.max(0, leadCar.s - c.s);
     const membership = 1 - smoothstep(10.0, 28.0, gapBehind);
     if (membership <= 1e-4) continue;
-    const w = i === 0 ? 1.35 : membership;
+    const leadBonus = 0.35 * (1 - smoothstep(0.0, 4.0, gapBehind));
+    const w = membership * (1.0 + leadBonus);
     let cx = c.pos.x;
     let cy = c.pos.y;
     let cz = c.pos.z;
@@ -243,12 +249,13 @@ export function stepCameraDirectorFocus(
   state.smoothPos.y += dy * moveScale;
   state.smoothPos.z += dz * moveScale;
 
-  // Damp velocity smoothly (suppress feedforward during huge cross-group glides so transitions never overshoot!)
-  const inGroupGlide = dist3d > 14.0;
-  const vAlpha = 1 - Math.exp(-(inGroupGlide ? 3.5 : 5.0) * dt);
-  const targetVx = inGroupGlide ? 0 : clamp(group.vel.x, -38, 38);
-  const targetVy = inGroupGlide ? 0 : clamp(group.vel.y, -24, 24);
-  const targetVz = inGroupGlide ? 0 : clamp(group.vel.z, -38, 38);
+  // Damp velocity smoothly (continuously taper feedforward during huge cross-group glides — zero toggle!)
+  const glideSuppress = 1 - smoothstep(10.0, 18.0, dist3d);
+  const vRate = lerp(3.5, 5.0, glideSuppress);
+  const vAlpha = 1 - Math.exp(-vRate * dt);
+  const targetVx = clamp(group.vel.x, -38, 38) * glideSuppress;
+  const targetVy = clamp(group.vel.y, -24, 24) * glideSuppress;
+  const targetVz = clamp(group.vel.z, -38, 38) * glideSuppress;
   state.smoothVel.x = lerp(state.smoothVel.x, targetVx, vAlpha);
   state.smoothVel.y = lerp(state.smoothVel.y, targetVy, vAlpha);
   state.smoothVel.z = lerp(state.smoothVel.z, targetVz, vAlpha);
@@ -332,7 +339,7 @@ export function computeSafeCameraHeight(
   desiredCamY: number,
   minDeckClearance: number,
 ): number {
-  const offsets = [-10, -5, 0, 5];
+  const offsets = [-10, -7.5, -5, -2.5, 0, 2.5, 5];
   let highestLocalDeckY = -Infinity;
   for (let i = 0; i < offsets.length; i++) {
     const probeS = clamp(centerS + offsets[i], 0, course.totalLength);

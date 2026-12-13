@@ -6,7 +6,6 @@ import type {
   RacerState,
   TrackChunkSlice,
   TrackCourse,
-  TrackObstaclePlacement,
   TrackSample,
 } from '../types';
 import { nudgePackForTest } from './collisions';
@@ -39,7 +38,6 @@ export type PhysicsWorkerRequest =
       samples: TrackSample[];
       boosters: BoosterPlacement[];
       loops: LoopPlacement[];
-      obstacles?: TrackObstaclePlacement[];
       chunk: TrackChunkSlice;
       totalLength: number;
     }
@@ -112,10 +110,6 @@ workerScope.onmessage = (ev: MessageEvent<PhysicsWorkerRequest>) => {
     for (let i = 0; i < msg.samples.length; i++) course.samples.push(msg.samples[i]);
     for (let i = 0; i < msg.boosters.length; i++) course.boosters.push(msg.boosters[i]);
     for (let i = 0; i < msg.loops.length; i++) course.loops.push(msg.loops[i]);
-    if (msg.obstacles && msg.obstacles.length > 0) {
-      if (!course.obstacles) course.obstacles = [];
-      for (let i = 0; i < msg.obstacles.length; i++) course.obstacles.push(msg.obstacles[i]);
-    }
     course.totalLength = msg.totalLength;
     if (course.chunks) course.chunks.push(msg.chunk);
     return;

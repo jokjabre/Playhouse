@@ -43,6 +43,8 @@ export function sanitizePhysicsConfig(partial?: Partial<PhysicsConfig> | null): 
     return Math.max(lo, Math.min(hi, n));
   };
   const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
+  const hex = (v: unknown, fallback: string): string =>
+    typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim().toUpperCase() : fallback;
   const d = DEFAULT_PHYSICS_CONFIG;
   const p = partial ?? {};
   return {
@@ -71,6 +73,18 @@ export function sanitizePhysicsConfig(partial?: Partial<PhysicsConfig> | null): 
     cameraSide: num(p.cameraSide, d.cameraSide, -18.0, 18.0),
     cameraHeight: num(p.cameraHeight, d.cameraHeight, 1.5, 24.0),
     cameraBack: num(p.cameraBack, d.cameraBack, -16.0, 24.0),
+    visualExposure: num(p.visualExposure, d.visualExposure, 0.7, 1.8),
+    visualSunIntensity: num(p.visualSunIntensity, d.visualSunIntensity, 0.6, 3.2),
+    visualAmbientIntensity: num(p.visualAmbientIntensity, d.visualAmbientIntensity, 0.5, 2.2),
+    visualReflection: num(p.visualReflection, d.visualReflection, 0.0, 1.5),
+    visualCarMetalness: num(p.visualCarMetalness, d.visualCarMetalness, 0.0, 0.85),
+    visualCarRoughness: num(p.visualCarRoughness, d.visualCarRoughness, 0.12, 0.85),
+    visualCarClearcoat: num(p.visualCarClearcoat, d.visualCarClearcoat, 0.0, 1.0),
+    visualTrackOpacity: num(p.visualTrackOpacity, d.visualTrackOpacity, 0.15, 0.85),
+    visualBloom: num(p.visualBloom, d.visualBloom, 0.0, 0.6),
+    visualTrackColor: hex(p.visualTrackColor, d.visualTrackColor),
+    visualOceanColor: hex(p.visualOceanColor, d.visualOceanColor),
+    visualSkyColor: hex(p.visualSkyColor, d.visualSkyColor),
   };
 }
 
@@ -82,7 +96,7 @@ export function physicsSectionEquals(
   for (const k of PHYSICS_SECTION_META[section].keys) {
     const va = a[k];
     const vb = b[k];
-    if (typeof va === 'boolean' || typeof vb === 'boolean') {
+    if (typeof va === 'boolean' || typeof vb === 'boolean' || typeof va === 'string' || typeof vb === 'string') {
       if (va !== vb) return false;
     } else if (Math.abs(va - vb) > 1e-3) {
       return false;
@@ -102,7 +116,7 @@ export function pickPhysicsSection(
   const safe = sanitizePhysicsConfig(config);
   const out: Partial<PhysicsConfig> = {};
   for (const k of PHYSICS_SECTION_META[section].keys) {
-    (out as Record<string, number | boolean>)[k] = safe[k];
+    (out as Record<string, number | boolean | string>)[k] = safe[k];
   }
   return out;
 }
@@ -113,7 +127,7 @@ export function mergePhysicsSections(
   sections: PhysicsSectionId[],
 ): PhysicsConfig {
   const safeBase = sanitizePhysicsConfig(base);
-  const next: Record<string, number | boolean> = { ...safeBase };
+  const next: Record<string, number | boolean | string> = { ...safeBase };
   const safeSource = sanitizePhysicsConfig({ ...safeBase, ...source });
   for (const sec of sections) {
     for (const k of PHYSICS_SECTION_META[sec].keys) {
@@ -165,7 +179,7 @@ export function parseSectionedSaveFile(raw: unknown): {
       const safeFull = sanitizePhysicsConfig(rec as Partial<PhysicsConfig>);
       const cleanSec: Partial<PhysicsConfig> = {};
       for (const k of validKeys) {
-        (cleanSec as Record<string, number | boolean>)[k] = safeFull[k];
+        (cleanSec as Record<string, number | boolean | string>)[k] = safeFull[k];
       }
       sections[sec] = cleanSec;
       availableSections.push(sec);
@@ -187,7 +201,7 @@ export function parseSectionedSaveFile(raw: unknown): {
     const safeFull = sanitizePhysicsConfig(flatSource as Partial<PhysicsConfig>);
     const cleanSec: Partial<PhysicsConfig> = {};
     for (const k of validKeys) {
-      (cleanSec as Record<string, number | boolean>)[k] = safeFull[k];
+      (cleanSec as Record<string, number | boolean | string>)[k] = safeFull[k];
     }
     sections[sec] = cleanSec;
     availableSections.push(sec);

@@ -5,6 +5,7 @@ import {
   ChevronUp,
   EyeOff,
   Home,
+  Palette,
   Play,
   RotateCcw,
   Shuffle,
@@ -19,11 +20,13 @@ import type {
   CameraMode,
   CarCountSetting,
   CustomTrackConfig,
+  PhysicsConfig,
   SimPace,
   StartMode,
 } from '../../types';
 import { CameraAxesControl, type CameraAxesValues } from '../controls/CameraAxesControl';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
+import { VisualsControl, type VisualsPatch } from '../controls/VisualsControl';
 
 interface PauseModalProps {
   courseId: string;
@@ -37,6 +40,8 @@ interface PauseModalProps {
   cameraMode: CameraMode;
   cameraAxes: CameraAxesValues;
   factoryCameraAxes: CameraAxesValues;
+  visualConfig: PhysicsConfig;
+  factoryVisualConfig: PhysicsConfig;
   onSelectCourse: (id: string) => void;
   onChangeCustomTrack: (next: CustomTrackConfig) => void;
   onSelectCarCount: (count: CarCountSetting) => void;
@@ -47,6 +52,7 @@ interface PauseModalProps {
   onToggleCleanTv: () => void;
   onCycleCamera: () => void;
   onChangeCameraAxes: (patch: Partial<CameraAxesValues>) => void;
+  onChangeVisuals: (patch: VisualsPatch) => void;
   onShuffleTrack: () => void;
   onResume: () => void;
   onRestart: () => void;
@@ -54,7 +60,7 @@ interface PauseModalProps {
   onTitle: () => void;
 }
 
-const CAR_CHOICES: CarCountSetting[] = [1, 3, 6, 8, 12];
+const CAR_CHOICES: CarCountSetting[] = [1, 3, 6, 8, 12, 16];
 const PACE_CHOICES: SimPace[] = ['chill', 'gentle', 'smooth'];
 
 const CAMERA_SHORT_LABEL: Record<CameraMode, string> = {
@@ -77,6 +83,8 @@ export function PauseModal({
   cameraMode,
   cameraAxes,
   factoryCameraAxes,
+  visualConfig,
+  factoryVisualConfig,
   onSelectCourse,
   onChangeCustomTrack,
   onSelectCarCount,
@@ -87,6 +95,7 @@ export function PauseModal({
   onToggleCleanTv,
   onCycleCamera,
   onChangeCameraAxes,
+  onChangeVisuals,
   onShuffleTrack,
   onResume,
   onRestart,
@@ -94,6 +103,7 @@ export function PauseModal({
   onTitle,
 }: PauseModalProps) {
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [visualsOpen, setVisualsOpen] = useState(false);
   const [trackOpen, setTrackOpen] = useState(false);
 
   return (
@@ -225,7 +235,7 @@ export function PauseModal({
           <div className="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-1.5">
             Cars
           </div>
-          <div className="grid grid-cols-5 gap-1.5">
+          <div className="grid grid-cols-6 gap-1.5">
             {CAR_CHOICES.map((val) => {
               const active = carCount === val;
               return (
@@ -309,6 +319,37 @@ export function PauseModal({
                 values={cameraAxes}
                 defaultValues={factoryCameraAxes}
                 onChange={onChangeCameraAxes}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Collapsible Colors & Visuals */}
+        <div>
+          <button
+            type="button"
+            aria-expanded={visualsOpen}
+            onClick={() => setVisualsOpen((v) => !v)}
+            className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 flex items-center justify-between text-xs sm:text-sm font-display font-semibold text-slate-100 cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Palette className="w-4 h-4 text-sky-300" />
+              <span>Colors & Visuals</span>
+            </span>
+            {visualsOpen ? (
+              <ChevronUp className="w-4 h-4 text-slate-400" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-400" />
+            )}
+          </button>
+          {visualsOpen && (
+            <div className="mt-2.5 p-3 rounded-lg bg-slate-900/80 border border-slate-800">
+              <VisualsControl
+                compact
+                showQuickPresets
+                values={visualConfig}
+                defaultValues={factoryVisualConfig}
+                onChange={onChangeVisuals}
               />
             </div>
           )}

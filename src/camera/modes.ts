@@ -143,7 +143,7 @@ function applyGarageCamera(ctx: CameraFrameContext): boolean {
 interface GameplaySharedFrame {
   camFocus: RacerState;
   mobilePortrait: number;
-  anyInWaterOrDiving: boolean;
+  waterBlend: number;
   widthLift: number;
   spreadPull: number;
   fwdX: number;
@@ -224,10 +224,10 @@ function computeDirectorFraming(
 
   const camAnchor = computeLeadCompensatedPoint(ctx.camDirector, pose.posDamp, 1.45, 0.04);
   const lookAnchor = computeLeadCompensatedPoint(ctx.camDirector, pose.lookDamp, 1.55, 0.08);
+  const wb = shared.waterBlend;
   const px = camAnchor.x;
-  const py = shared.anyInWaterOrDiving
-    ? camAnchor.y
-    : THREE.MathUtils.lerp(camAnchor.y, smoothTrackSmp.pos.y + 0.35, 0.28);
+  const trackBlendY = THREE.MathUtils.lerp(camAnchor.y, smoothTrackSmp.pos.y + 0.35, 0.28);
+  const py = THREE.MathUtils.lerp(trackBlendY, camAnchor.y, wb);
   const pz = camAnchor.z;
 
   const breath = 0.5 + 0.5 * Math.sin(ctx.tvDirectorClock * 0.22);
@@ -271,20 +271,23 @@ function computeDirectorFraming(
     ) * heightScale;
 
   const minDeckClearance = Math.max(0.85, Math.min(4.4, camCfg.cameraHeight * 0.62));
+  const safeTrackCamY = computeSafeCameraHeight(
+    ctx.course,
+    ctx.camDirector.smoothS,
+    py + heightLift,
+    minDeckClearance,
+  );
+  const oceanCamY = Math.max(2.2, py + heightLift);
   pose.camX = px + shared.sideX * sideDist - shared.fwdX * backDist;
-  pose.camY = shared.anyInWaterOrDiving
-    ? Math.max(2.2, py + heightLift)
-    : computeSafeCameraHeight(ctx.course, ctx.camDirector.smoothS, py + heightLift, minDeckClearance);
+  pose.camY = THREE.MathUtils.lerp(safeTrackCamY, oceanCamY, wb);
   pose.camZ = pz + shared.sideZ * sideDist - shared.fwdZ * backDist;
 
   const baseLookShift = camCfg.cameraBack < -1.0 ? -0.9 : isBroadcast ? 2.1 : 1.7;
-  const lookFwdShift = shared.anyInWaterOrDiving
-    ? 0.4
-    : THREE.MathUtils.lerp(baseLookShift, baseLookShift * 0.7, shared.mobilePortrait);
+  const trackLookFwd = THREE.MathUtils.lerp(baseLookShift, baseLookShift * 0.7, shared.mobilePortrait);
+  const lookFwdShift = THREE.MathUtils.lerp(trackLookFwd, 0.4, wb);
+  const trackLookY = THREE.MathUtils.lerp(lookAnchor.y, smoothAheadSmp.pos.y, 0.18) + 0.15;
   pose.lookX = lookAnchor.x + shared.fwdX * lookFwdShift;
-  pose.lookY = shared.anyInWaterOrDiving
-    ? lookAnchor.y + 0.15
-    : THREE.MathUtils.lerp(lookAnchor.y, smoothAheadSmp.pos.y, 0.18) + 0.15;
+  pose.lookY = THREE.MathUtils.lerp(trackLookY, lookAnchor.y + 0.15, wb);
   pose.lookZ = lookAnchor.z + shared.fwdZ * lookFwdShift;
   pose.fov =
     (isBroadcast ? 39 : 43) +
@@ -307,7 +310,7 @@ function applyBroadcastCamera(ctx: CameraFrameContext, pose: CameraTargetPose, s
 function applyChaseCamera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame): void {
   if (ctx.cameraMode !== 'chase') return;
 
-  const { camFocus, mobilePortrait, widthLift, fwdX, fwdZ, sideX, sideZ, dCamSide, dCamHeight, dCamBack } = shared;
+  const { camFocus, mobilePortrait, widthLift, fwdX, fwdZ, sideX, sideZ, dCamSide, dCamHeight, dCamBack, waterBlend } = shared;
   const smp = sampleTrackAt(ctx.course, camFocus.s);
   const aheadSmp = sampleTrackAt(ctx.course, Math.min(ctx.course.totalLength, camFocus.s + 14));
 
@@ -315,35 +318,22 @@ function applyChaseCamera(ctx: CameraFrameContext, pose: CameraTargetPose, share
   pose.lookDamp = 10.0;
   pose.fov = 46 + mobilePortrait * 7 + Math.min(6, camFocus.speed * 0.16);
 
-  if (smp.isLoop) {
-    pose.camX = _vPos.x - _vFwd.x * 3.6 + _vUp.x * 2.2 + smp.right.x * (3.8 + widthLift * 0.5);
-    pose.camY = _vPos.y - _vFwd.y * 3.6 + _vUp.y * 2.2 + smp.right.y * (3.8 + widthLift * 0.5);
-    pose.camZ = _vPos.z - _vFwd.z * 3.6 + _vUp.z * 2.2 + smp.right.z * (3.8 + widthLift * 0.5);
-    pose.lookX = _vPos.x + _vFwd.x * 2.6 + _vUp.x * 0.3;
-    pose.lookY = _vPos.y + _vFwd.y * 2.6 + _vUp.y * 0.3;
-    pose.lookZ = _vPos.z + _vFwd.z * 2.6 + _vUp.z * 0.3;
-    pose.upX = THREE.MathUtils.lerp(0, _vUp.x, 0.2);
-    pose.upY = THREE.MathUtils.lerp(1, _vUp.y, 0.2);
-    pose.upZ = THREE.MathUtils.lerp(0, _vUp.z, 0.2);
-    return;
-  }
-
   const chaseSide = dCamSide;
   const chaseBack = THREE.MathUtils.clamp(3.8 + widthLift * 0.42 + dCamBack, -14, 24);
   const chaseHeight = THREE.MathUtils.clamp(3.5 + widthLift * 0.38 + dCamHeight, 1.4, 24);
   const leadX = _vPos.x + camFocus.vel.x * (0.9 / pose.posDamp);
   const leadY = _vPos.y + camFocus.vel.y * (0.6 / pose.posDamp);
   const leadZ = _vPos.z + camFocus.vel.z * (0.9 / pose.posDamp);
-  const chaseOverOcean = !ctx.course.isEndlessDemo && (camFocus.divingToOcean || camFocus.inWater);
-  const safeChaseY = chaseOverOcean
-    ? Math.max(2.2, leadY + chaseHeight)
-    : computeSafeCameraHeight(
-        ctx.course,
-        camFocus.s,
-        leadY + chaseHeight,
-        Math.max(0.85, Math.min(2.5, chaseHeight * 0.65)),
-      );
-  const chaseAheadBlend = chaseOverOcean ? 0 : chaseBack < -1.0 ? 0.05 : 0.34;
+  const safeTrackChaseY = computeSafeCameraHeight(
+    ctx.course,
+    camFocus.s,
+    leadY + chaseHeight,
+    Math.max(0.85, Math.min(2.5, chaseHeight * 0.65)),
+  );
+  const oceanChaseY = Math.max(2.2, leadY + chaseHeight);
+  const safeChaseY = THREE.MathUtils.lerp(safeTrackChaseY, oceanChaseY, waterBlend);
+  const baseAheadBlend = chaseBack < -1.0 ? 0.05 : 0.34;
+  const chaseAheadBlend = THREE.MathUtils.lerp(baseAheadBlend, 0, waterBlend);
 
   pose.camX = leadX + sideX * chaseSide - fwdX * chaseBack;
   pose.camY = safeChaseY;
@@ -351,6 +341,26 @@ function applyChaseCamera(ctx: CameraFrameContext, pose: CameraTargetPose, share
   pose.lookX = THREE.MathUtils.lerp(leadX, aheadSmp.pos.x, chaseAheadBlend);
   pose.lookY = THREE.MathUtils.lerp(leadY + 0.35, aheadSmp.pos.y + 0.25, chaseAheadBlend);
   pose.lookZ = THREE.MathUtils.lerp(leadZ, aheadSmp.pos.z, chaseAheadBlend);
+
+  // Smoothly blend into side-view loop framing instead of snapping on a boolean isLoop toggle
+  const lb = ctx.camDirector.loopBlend;
+  if (lb > 0.005) {
+    const loopCamX = _vPos.x - _vFwd.x * 3.6 + _vUp.x * 2.2 + smp.right.x * (3.8 + widthLift * 0.5);
+    const loopCamY = _vPos.y - _vFwd.y * 3.6 + _vUp.y * 2.2 + smp.right.y * (3.8 + widthLift * 0.5);
+    const loopCamZ = _vPos.z - _vFwd.z * 3.6 + _vUp.z * 2.2 + smp.right.z * (3.8 + widthLift * 0.5);
+    const loopLookX = _vPos.x + _vFwd.x * 2.6 + _vUp.x * 0.3;
+    const loopLookY = _vPos.y + _vFwd.y * 2.6 + _vUp.y * 0.3;
+    const loopLookZ = _vPos.z + _vFwd.z * 2.6 + _vUp.z * 0.3;
+    pose.camX = THREE.MathUtils.lerp(pose.camX, loopCamX, lb);
+    pose.camY = THREE.MathUtils.lerp(pose.camY, loopCamY, lb);
+    pose.camZ = THREE.MathUtils.lerp(pose.camZ, loopCamZ, lb);
+    pose.lookX = THREE.MathUtils.lerp(pose.lookX, loopLookX, lb);
+    pose.lookY = THREE.MathUtils.lerp(pose.lookY, loopLookY, lb);
+    pose.lookZ = THREE.MathUtils.lerp(pose.lookZ, loopLookZ, lb);
+    pose.upX = THREE.MathUtils.lerp(0, _vUp.x, 0.2 * lb);
+    pose.upY = THREE.MathUtils.lerp(1, _vUp.y, 0.2 * lb);
+    pose.upZ = THREE.MathUtils.lerp(0, _vUp.z, 0.2 * lb);
+  }
 }
 
 function applyHoodCamera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame): void {
@@ -500,16 +510,23 @@ export function updateCamera(ctx: CameraFrameContext): CameraUpdateResult {
     _vUp.set(camFocus.up.x, camFocus.up.y, camFocus.up.z).normalize();
   }
 
+  const anyInWaterOrDiving =
+    !ctx.course.isEndlessDemo &&
+    (ctx.activeShowCar
+      ? ctx.activeShowCar.inWater || ctx.activeShowCar.divingToOcean
+      : ctx.racers.some((r) => r.inWater || r.divingToOcean));
+  ctx.camDirector.waterBlend = THREE.MathUtils.lerp(
+    ctx.camDirector.waterBlend,
+    anyInWaterOrDiving ? 1 : 0,
+    1 - Math.exp(-3.4 * ctx.dt),
+  );
+
   const aspect = ctx.camera.aspect || 1.6;
   const mobilePortrait = THREE.MathUtils.clamp((1.05 - aspect) / 0.58, 0, 1);
   const shared: GameplaySharedFrame = {
     camFocus,
     mobilePortrait,
-    anyInWaterOrDiving:
-      !ctx.course.isEndlessDemo &&
-      (ctx.activeShowCar
-        ? ctx.activeShowCar.inWater || ctx.activeShowCar.divingToOcean
-        : ctx.racers.some((r) => r.inWater || r.divingToOcean)),
+    waterBlend: ctx.camDirector.waterBlend,
     widthLift: Math.min(1.6, Math.max(0, ctx.course.trackHalfWidth - 1.4) * 0.34),
     spreadPull: Math.min(3.4, ctx.camDirector.smoothSpread * 0.28),
     fwdX: ctx.camDirector.smoothFwdX,
@@ -548,19 +565,13 @@ export function updateCamera(ctx: CameraFrameContext): CameraUpdateResult {
     _pose.camY = Math.max(2.2, _pose.camY);
   }
 
-  const shakeAmp =
-    ctx.cameraMode === 'tv' || ctx.cameraMode === 'broadcast'
-      ? 0
-      : ctx.trauma * ctx.trauma * 0.08;
-  if (shakeAmp > 0.002) {
-    _pose.camX += (Math.random() - 0.5) * shakeAmp;
-    _pose.camY += (Math.random() - 0.5) * shakeAmp;
-  }
-
   const nextInitialized = applyCameraRigSmoothing(ctx, _pose);
   ctx.camera.lookAt(_vSmoothedLook);
-  ctx.camera.fov = THREE.MathUtils.damp(ctx.camera.fov, _pose.fov, 3.6, ctx.dt);
-  ctx.camera.updateProjectionMatrix();
+  const nextFov = THREE.MathUtils.damp(ctx.camera.fov, _pose.fov, 3.6, ctx.dt);
+  if (Math.abs(nextFov - ctx.camera.fov) > 1e-4) {
+    ctx.camera.fov = nextFov;
+    ctx.camera.updateProjectionMatrix();
+  }
 
   const focusDistToActive =
     _pose.useC1DirectorRig && ctx.activeShowCar

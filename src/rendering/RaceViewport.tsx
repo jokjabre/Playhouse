@@ -13,7 +13,7 @@ import {
   prepareShowModeGrid,
   sortStandings,
 } from '../entities';
-import { createPhysicsEngineClient, EVENT_STRIDE } from '../physics';
+import { createPhysicsEngineClient, EVENT_STRIDE, POSE_STRIDE } from '../physics';
 import {
   appendEndlessDemoChunk,
   createEndlessDemoCourse,
@@ -113,8 +113,8 @@ export function RaceViewport(props: RaceViewportProps) {
       stencil: false,
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = propsRef.current.physicsConfig.visualExposure;
     renderer.setPixelRatio(
       computeEffectivePixelRatio(
         profile,
@@ -199,6 +199,49 @@ export function RaceViewport(props: RaceViewportProps) {
     const preferWorker = urlParams.get('worker') === '1' && !profile.isSoftwareGl;
     const physicsEngine = createPhysicsEngineClient({ preferWorker });
 
+    let lastVisualSig = '';
+    const applyAllVisuals = (cfg: PhysicsConfig, force = false) => {
+      const sig = `${cfg.visualExposure}|${cfg.visualSunIntensity}|${cfg.visualAmbientIntensity}|${cfg.visualReflection}|${cfg.visualCarMetalness}|${cfg.visualCarRoughness}|${cfg.visualCarClearcoat}|${cfg.visualTrackOpacity}|${cfg.visualBloom}|${cfg.visualTrackColor}|${cfg.visualOceanColor}|${cfg.visualSkyColor}`;
+      if (!force && sig === lastVisualSig) return;
+      lastVisualSig = sig;
+
+      renderer.toneMappingExposure = cfg.visualExposure;
+      lightingRig.applyVisuals({
+        sunIntensity: cfg.visualSunIntensity,
+        ambientIntensity: cfg.visualAmbientIntensity,
+        reflectionStrength: cfg.visualReflection,
+        skyColorHex: cfg.visualSkyColor,
+      });
+      const envColors = skyStudio.applyVisuals({
+        oceanColorHex: cfg.visualOceanColor,
+        skyColorHex: cfg.visualSkyColor,
+        reflectionStrength: cfg.visualReflection,
+      });
+      if (scene.background instanceof THREE.Color) {
+        scene.background.copy(envColors.bgColor);
+      } else {
+        scene.background = envColors.bgColor.clone();
+      }
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.color.copy(envColors.fogColor);
+      }
+      const carVisuals = {
+        metalness: cfg.visualCarMetalness,
+        roughness: cfg.visualCarRoughness,
+        clearcoat: cfg.visualCarClearcoat,
+        reflectionStrength: cfg.visualReflection,
+      };
+      carPackRenderer?.applyVisuals(carVisuals);
+      garagePedestal.applyVisuals(carVisuals);
+      trackHandle?.applyVisuals({
+        trackColorHex: cfg.visualTrackColor,
+        trackOpacity: cfg.visualTrackOpacity,
+        reflectionStrength: cfg.visualReflection,
+        fogColor: envColors.fogColor,
+      });
+      postProcessing?.setBloomStrength(cfg.visualBloom);
+    };
+
     const syncCarMeshesToState = (dt = 0.016, prevPoses?: Float32Array | null, alpha = 1) => {
       carPackRenderer?.update(racers, camera.position, dt, elapsedVisual, prevPoses, alpha);
     };
@@ -224,7 +267,8 @@ export function RaceViewport(props: RaceViewportProps) {
         simMode === 'demo'
           ? createEndlessDemoCourse(seed, courseId as TrackStyle, trackLanes, customTrack)
           : resolveCourse(courseId, loopCount, seed, stage, trackLanes, customTrack);
-      skyStudio.setOceanVisible(!course.isEndlessDemo);
+      skyStudio.setOceanVisible(true);
+      skyStudio.setCoastalDecorVisible(!course.isEndlessDemo);
       builtRailHeight = railHeight;
 
       const midSmp = sampleTrackAt(course, course.totalLength * 0.36);
@@ -285,6 +329,7 @@ export function RaceViewport(props: RaceViewportProps) {
         lodDistance: profile.lodDistance,
       });
       carPackRenderer.setContactShadowMode(renderer.shadowMap.enabled);
+      applyAllVisuals(propsRef.current.physicsConfig, true);
       physicsEngine.init(course, racers);
       lastPrevPoses = null;
       lastInterpAlpha = 1;
@@ -356,9 +401,9 @@ export function RaceViewport(props: RaceViewportProps) {
     resizeObserver.observe(container);
 
     const adaptiveQuality = createAdaptiveQualityController(profile, {
+      setPostProcessingEnabled: (enabled) => postProcessing?.setEnabled(enabled),
       setShadowsEnabled: (enabled) => {
         lightingRig.setShadowsEnabled(enabled);
-        postProcessing?.setEnabled(enabled);
         const activePack = carPackRenderer as CarPackRendererHandle | null;
         activePack?.setContactShadowMode(enabled);
       },
@@ -445,13 +490,47 @@ export function RaceViewport(props: RaceViewportProps) {
 
     const minFrameMs = !profile.isSoftwareGl && profile.maxFps > 0 ? 1000 / profile.maxFps : 0;
     const paceToleranceMs = profile.maxFps >= 58 ? 2.0 : 0.75;
+    const SNAP_INTERVALS = [1 / 240, 1 / 165, 1 / 144, 1 / 120, 1 / 90, 1 / 75, 1 / 60, 1 / 30];
     let lastRafTime = performance.now();
     let frameBudgetMs = minFrameMs;
+    let lockedInterval = 0;
+    let lockStreak = 0;
 
-    const tick = () => {
+    const stabilizeFrameDt = (rawSeconds: number): number => {
+      if (profile.isSoftwareGl || rawSeconds <= 0.002 || rawSeconds > 0.045) {
+        lockStreak = 0;
+        return rawSeconds;
+      }
+      if (lockedInterval > 0 && Math.abs(rawSeconds - lockedInterval) <= lockedInterval * 0.22) {
+        return lockedInterval;
+      }
+      let bestInterval = 0;
+      let bestRelErr = Infinity;
+      for (let i = 0; i < SNAP_INTERVALS.length; i++) {
+        const candidate = SNAP_INTERVALS[i];
+        const relErr = Math.abs(rawSeconds - candidate) / candidate;
+        if (relErr < bestRelErr) {
+          bestRelErr = relErr;
+          bestInterval = candidate;
+        }
+      }
+      if (bestRelErr <= 0.16) {
+        if (bestInterval === lockedInterval) {
+          lockStreak += 1;
+        } else {
+          lockedInterval = bestInterval;
+          lockStreak = 1;
+        }
+        return lockStreak >= 2 ? lockedInterval : rawSeconds;
+      }
+      lockStreak = 0;
+      return rawSeconds;
+    };
+
+    const tick = (rafTimestamp?: number) => {
       if (disposed) return;
 
-      const now = performance.now();
+      const now = typeof rafTimestamp === 'number' ? rafTimestamp : performance.now();
       if (minFrameMs > 0) {
         const rafDelta = Math.min(100, Math.max(0, now - lastRafTime));
         lastRafTime = now;
@@ -463,9 +542,10 @@ export function RaceViewport(props: RaceViewportProps) {
         frameBudgetMs = Math.min(Math.max(0, frameBudgetMs - minFrameMs), minFrameMs);
       }
 
-      const rawDt = (now - lastTimestamp) / 1000;
+      const rawDt = Math.max(0, (now - lastTimestamp) / 1000);
       lastTimestamp = now;
-      const dt = Math.min(Math.max(rawDt, 0.001), profile.isSoftwareGl ? 0.28 : 0.05);
+      const clampedRawDt = Math.min(Math.max(rawDt, 0.001), profile.isSoftwareGl ? 0.28 : 0.05);
+      const dt = stabilizeFrameDt(clampedRawDt);
       elapsedVisual += dt;
 
       fpsFrames += 1;
@@ -580,6 +660,7 @@ export function RaceViewport(props: RaceViewportProps) {
           lowDetail: profile.lowDetailGeometry,
         });
         scene.add(trackHandle.group);
+        applyAllVisuals(p.physicsConfig, true);
       }
 
       if (
@@ -593,6 +674,8 @@ export function RaceViewport(props: RaceViewportProps) {
         builtTransparentRails = p.physicsConfig.transparentRails;
         trackHandle.setTransparency(builtTransparentTrack, builtTransparentLoops, builtTransparentRails);
       }
+
+      applyAllVisuals(p.physicsConfig, false);
 
       if (p.demoNudgeSignal && p.demoNudgeSignal.id !== lastNudgeIdRef.current) {
         lastNudgeIdRef.current = p.demoNudgeSignal.id;
@@ -608,9 +691,6 @@ export function RaceViewport(props: RaceViewportProps) {
         sortedNow.find((c) => !c.inOcean && !c.hiddenForRespawn && !c.waitingToStart) ?? sortedNow[0];
       const focusCar = activeShowCar ?? ((p.autoPilot && p.cameraMode === 'tv') || isDemo ? activeTvLead : player);
 
-      const envFocusX = p.phase === 'title' ? titleCenter.x : focusCar.pos.x;
-      const envFocusZ = p.phase === 'title' ? titleCenter.z : focusCar.pos.z;
-      skyStudio.update(dt, elapsedVisual, envFocusX, envFocusZ);
       trackHandle?.updateVisuals(dt, elapsedVisual, simScale, raceTime);
 
       garagePedestal.update(dt, p.phase === 'garage');
@@ -799,9 +879,6 @@ export function RaceViewport(props: RaceViewportProps) {
 
       particles.update(dt);
 
-      const sunTargetPos = p.phase === 'garage' ? garagePedestal.group.position : focusCar.pos;
-      lightingRig.updateSunTarget(sunTargetPos.x, sunTargetPos.y, sunTargetPos.z);
-
       trauma = Math.max(0, trauma - dt * 2.2);
       if (p.phase === 'title') {
         titleOrbitTime += dt * 0.1;
@@ -840,6 +917,35 @@ export function RaceViewport(props: RaceViewportProps) {
       });
       camInitialized = camResult.camInitialized;
 
+      // Center sky/ocean on the smooth C1 camera position and snap shadows to smooth interpolated targets.
+      const envFocusX = p.phase === 'title' ? titleCenter.x : camera.position.x;
+      const envFocusZ = p.phase === 'title' ? titleCenter.z : camera.position.z;
+      skyStudio.update(dt, elapsedVisual, envFocusX, envFocusZ);
+
+      if (p.phase === 'garage') {
+        lightingRig.updateSunTarget(
+          garagePedestal.group.position.x,
+          garagePedestal.group.position.y,
+          garagePedestal.group.position.z,
+        );
+      } else if (p.phase === 'title') {
+        lightingRig.updateSunTarget(titleCenter.x, titleCenter.y, titleCenter.z);
+      } else if (p.cameraMode === 'tv') {
+        lightingRig.updateSunTarget(camDirector.lookPos.x, camDirector.lookPos.y, camDirector.lookPos.z);
+      } else {
+        const fIdx = racerIndexById.get(postFocusCar.id) ?? -1;
+        if (lastPrevPoses && fIdx >= 0 && (fIdx + 1) * POSE_STRIDE <= lastPrevPoses.length) {
+          const po = fIdx * POSE_STRIDE;
+          const a = Math.max(0, Math.min(1, lastInterpAlpha));
+          const sx = lastPrevPoses[po] + (postFocusCar.pos.x - lastPrevPoses[po]) * a;
+          const sy = lastPrevPoses[po + 1] + (postFocusCar.pos.y - lastPrevPoses[po + 1]) * a;
+          const sz = lastPrevPoses[po + 2] + (postFocusCar.pos.z - lastPrevPoses[po + 2]) * a;
+          lightingRig.updateSunTarget(sx, sy, sz);
+        } else {
+          lightingRig.updateSunTarget(postFocusCar.pos.x, postFocusCar.pos.y, postFocusCar.pos.z);
+        }
+      }
+
       if (p.phase === 'playing' && flow.showPanningToNext && activeShowCar) {
         flow.showPanElapsed += dt;
         const arrived =
@@ -868,7 +974,7 @@ export function RaceViewport(props: RaceViewportProps) {
         renderer.render(scene, camera);
       }
       if (profile.isSoftwareGl) {
-        afterDraw(tick);
+        afterDraw(() => tick());
       } else {
         frameId = requestAnimationFrame(tick);
       }

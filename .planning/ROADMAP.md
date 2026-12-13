@@ -185,7 +185,7 @@
 - **Verification:** `npm run lint && npm test && npm run build` + visual inspection in Garage & Race.
 
 ### [P4-02] Batched Track Obstacles & Environmental Props
-- **Status:** `done`
+- **Status:** `todo` (deferred — obstacle types, visuals, and mechanics need further design before adding)
 - **Effort:** Medium | **Impact:** High (gameplay & visual variety)
 - **DependsOn:** `P1-01`
 - **TargetFiles:** `src/track/geometry.ts`, `src/track/generator.ts`, `src/physics/`, `src/rendering/track/`

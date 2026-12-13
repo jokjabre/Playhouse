@@ -5,13 +5,11 @@ import type {
   LoopPlacement,
   TrackChunkSlice,
   TrackCourse,
-  TrackObstaclePlacement,
   TrackSample,
 } from "../types";
 import {
   appendSegmentsToArrays,
   clampTrackLanes,
-  generateTrackObstacles,
   injectMidSegmentBoosters,
   recomputeCurvatures,
   trackHalfWidthForLanes,
@@ -28,8 +26,8 @@ export function createEndlessDemoCourse(
 ): TrackCourse {
   const lanes = clampTrackLanes(trackLanes);
   const halfWidth = trackHalfWidthForLanes(lanes);
-  const launchPadLength = lanes === 1 ? 22.0 : 13.0;
-  const startGateS = lanes === 1 ? 21.2 : 12.6;
+  const launchPadLength = lanes === 1 ? 28.5 : lanes === 2 ? 15.8 : 13.0;
+  const startGateS = lanes === 1 ? 27.6 : lanes === 2 ? 15.4 : 12.6;
   const rngBox = { s: seed >>> 0 };
   const samples: TrackSample[] = [];
   const boosters: BoosterPlacement[] = [];
@@ -43,14 +41,12 @@ export function createEndlessDemoCourse(
 
   // Opening spacious launch pad + booster plunge so demo pack gets straight into action!
   const openingSegs: SegmentDef[] = [
-    { kind: 'straight', length: launchPadLength, deltaY: lanes === 1 ? -1.7 : -1.0 },
+    { kind: 'straight', length: launchPadLength, deltaY: lanes === 1 ? -2.3 : lanes === 2 ? -1.25 : -1.0 },
     { kind: 'straight', length: 18.0, deltaY: -6.5 },
     { kind: 'straight', length: 10.0, deltaY: -1.5, booster: { targetSpeed: 21.5, power: 84 } },
   ];
   const jumpCount = appendSegmentsToArrays(cursor, openingSegs, samples, boosters, loops, halfWidth);
   recomputeCurvatures(samples, 0);
-
-  const obstacles: TrackObstaclePlacement[] = [];
 
   const initialChunk: TrackChunkSlice = {
     id: 0,
@@ -62,8 +58,6 @@ export function createEndlessDemoCourse(
     boosterEndIndex: boosters.length,
     loopStartIndex: 0,
     loopEndIndex: loops.length,
-    obstacleStartIndex: 0,
-    obstacleEndIndex: 0,
   };
 
   const effectiveStyle: TrackStyle = style === 'endless-no-finish' ? 'anything' : style;
@@ -80,7 +74,6 @@ export function createEndlessDemoCourse(
     samples,
     boosters,
     loops,
-    obstacles,
     checkpoints: [],
     startElevation: 26,
     loopCount: loops.length,
@@ -176,6 +169,24 @@ export function appendEndlessDemoChunk(course: TrackCourse): TrackChunkSlice | n
 
   while (estLen < targetChunkLen && guard < 8) {
     guard++;
+
+    // Keep endless tracks safely above the sparkling Y = 0 ocean plane
+    if (simY < 13) {
+      pushSeg({
+        kind: 'straight',
+        length: 8.5,
+        deltaY: 0.4,
+        booster: { targetSpeed: 24.5, power: 95 },
+      });
+      pushSeg({
+        kind: 'straight',
+        length: 20.0,
+        deltaY: 11.0 + rng() * 4.5,
+      });
+      pushSeg({ kind: 'straight', length: 9.0, deltaY: -1.0 });
+      lastFeature = 'booster-straight';
+      continue;
+    }
 
     let wPlunge = simY > 24 ? 1.3 : 0.45;
     let wStraight = 1.25;
@@ -391,22 +402,6 @@ export function appendEndlessDemoChunk(course: TrackCourse): TrackChunkSlice | n
   );
   recomputeCurvatures(course.samples, Math.max(0, sampleStartIndex - 2));
 
-  const obstacleStartIndex = course.obstacles ? course.obstacles.length : 0;
-  if (!course.obstacles) course.obstacles = [];
-  const chunkObstacles = generateTrackObstacles({
-    samples: course.samples,
-    halfWidth: course.trackHalfWidth,
-    lanes: course.trackLanes,
-    sFrom: sStart + 10,
-    sTo: cursor.s - 10,
-    rng,
-    idStart: obstacleStartIndex + 1,
-    allowGates: course.trackLanes >= 3,
-  });
-  for (let i = 0; i < chunkObstacles.length; i++) {
-    course.obstacles.push(chunkObstacles[i]);
-  }
-
   sc.pos = { ...cursor.pos };
   sc.yaw = cursor.yaw;
   sc.s = cursor.s;
@@ -424,8 +419,6 @@ export function appendEndlessDemoChunk(course: TrackCourse): TrackChunkSlice | n
     boosterEndIndex: course.boosters.length,
     loopStartIndex,
     loopEndIndex: course.loops.length,
-    obstacleStartIndex,
-    obstacleEndIndex: course.obstacles.length,
   };
 
   course.chunks.push(chunk);

@@ -4,7 +4,7 @@ export type WheelId = 'chrome-5spoke' | 'gold-mesh' | 'aero-disc' | 'redline';
 export type CameraMode = 'tv' | 'chase' | 'hood' | 'broadcast' | 'orbit';
 export type GamePhase = 'title' | 'garage' | 'playing' | 'paused' | 'gameover';
 export type LoopCountSetting = 'random' | 0 | 1 | 2 | 3 | 5 | 'endless';
-export type CarCountSetting = 1 | 3 | 6 | 8 | 12;
+export type CarCountSetting = 1 | 3 | 6 | 8 | 12 | 16;
 export type SimPace = 'chill' | 'gentle' | 'smooth';
 export type SimMode = 'race' | 'demo';
 export type StartMode = 'race' | 'show';
@@ -83,9 +83,33 @@ export interface PhysicsConfig {
   cameraHeight: number;
   /** Camera Z-axis depth along track (positive = behind, 0 = side-on, negative = in front), default 4.4 */
   cameraBack: number;
+  /** Overall scene brightness / tone-mapping exposure (0.7..1.8) */
+  visualExposure: number;
+  /** Key sunlight intensity (0.6..3.2) */
+  visualSunIntensity: number;
+  /** Sky & bounce fill brightness (0.5..2.2) */
+  visualAmbientIntensity: number;
+  /** Environment reflection strength across cars, glass & ocean (0..1.5) */
+  visualReflection: number;
+  /** Die-cast car paint metalness (0 = bright enamel, 0.85 = chrome-metallic) */
+  visualCarMetalness: number;
+  /** Die-cast car paint roughness (0.12 = glossy, 0.85 = matte) */
+  visualCarRoughness: number;
+  /** Clearcoat glossy top layer on car paint (0..1) */
+  visualCarClearcoat: number;
+  /** Translucent clear-plastic track deck opacity (0.15..0.85) */
+  visualTrackOpacity: number;
+  /** Selective glow/bloom intensity on lights & flames (0..0.6) */
+  visualBloom: number;
+  /** Track deck & guardrail hex tint */
+  visualTrackColor: string;
+  /** Ocean water surface hex tint */
+  visualOceanColor: string;
+  /** Daylight sky & horizon hex tint */
+  visualSkyColor: string;
 }
 
-export type PhysicsSectionId = 'speed' | 'physics' | 'grip' | 'track' | 'camera';
+export type PhysicsSectionId = 'speed' | 'physics' | 'grip' | 'track' | 'camera' | 'visuals';
 
 export interface PhysicsPreset {
   id: string;
@@ -181,20 +205,6 @@ export interface LoopPlacement {
   lateralShift: number;
 }
 
-export type TrackObstacleKind = 'pylon' | 'speed-ring' | 'splitter' | 'gate';
-
-export interface TrackObstaclePlacement {
-  id: string;
-  kind: TrackObstacleKind;
-  s: number;
-  lateral: number;
-  radius: number;
-  /** Half-swing amplitude for oscillating gate posts */
-  swingAmp?: number;
-  /** Phase offset in radians for oscillating gate posts */
-  phase?: number;
-}
-
 export interface OceanSplashZone {
   center: Vec3; // finish landing focus point on water y = 0
   radius: number;
@@ -212,8 +222,6 @@ export interface TrackChunkSlice {
   boosterEndIndex: number;
   loopStartIndex: number;
   loopEndIndex: number;
-  obstacleStartIndex?: number;
-  obstacleEndIndex?: number;
 }
 
 export interface TrackCourse {
@@ -229,7 +237,6 @@ export interface TrackCourse {
   samples: TrackSample[];
   boosters: BoosterPlacement[];
   loops: LoopPlacement[];
-  obstacles?: TrackObstaclePlacement[];
   checkpoints: number[];
   startElevation: number;
   loopCount: number;

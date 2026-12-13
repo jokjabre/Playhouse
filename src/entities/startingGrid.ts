@@ -10,7 +10,7 @@ export function createStartingGrid(
   carCount = 6,
   options?: { randomizeStats?: boolean; rng?: () => number },
 ): RacerState[] {
-  const count = Math.max(1, Math.min(12, Math.round(carCount)));
+  const count = Math.max(1, Math.min(16, Math.round(carCount)));
   const configs: Array<{ custom: CarCustomization; isPlayer: boolean; id: string }> = [
     { id: 'player', custom: playerCustomization, isPlayer: true },
   ];

@@ -7,8 +7,8 @@ function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  // Softened coastal turquoise-cerulean ocean base so cars stay the visual focus
-  ctx.fillStyle = '#2d9ec4';
+  // Luminance-neutral bright coastal caustic pattern tinted live via uWaterTint uniform
+  ctx.fillStyle = '#DCECF2';
   ctx.fillRect(0, 0, size, size);
 
   // Soft sunlit wave caustic bands (wrapped across all 9 tile neighbors for zero seam lines!)
@@ -18,8 +18,8 @@ function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
     const rx = 26 + (i % 5) * 16;
     const ry = 10 + (i % 4) * 6;
     const isLight = i % 3 !== 0;
-    const alpha = isLight ? 0.08 + (i % 3) * 0.035 : 0.075;
-    ctx.fillStyle = isLight ? `rgba(224, 248, 255, ${alpha})` : `rgba(10, 122, 182, ${alpha})`;
+    const alpha = isLight ? 0.14 + (i % 3) * 0.045 : 0.1;
+    ctx.fillStyle = isLight ? `rgba(255, 255, 255, ${alpha})` : `rgba(130, 175, 198, ${alpha})`;
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
         ctx.beginPath();
@@ -30,7 +30,7 @@ function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
   }
 
   // Crisp subtle white sunlit wave crests (exact integer harmonics over 0..size so left/right match seamlessly!)
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
   ctx.lineWidth = 2.2;
   for (let row = 0; row < 10; row++) {
     const yBase = ((row + 0.5) / 10) * size;
@@ -146,11 +146,19 @@ export interface SkyOceanEnvironmentOptions {
   lowPower?: boolean;
 }
 
+export interface EnvironmentVisualParams {
+  oceanColorHex: string;
+  skyColorHex: string;
+  reflectionStrength: number;
+}
+
 export interface SkyOceanEnvironmentHandle {
   group: THREE.Group;
   setOceanVisible: (visible: boolean) => void;
+  setCoastalDecorVisible: (visible: boolean) => void;
   setLowPowerMode: (lowPower: boolean) => void;
   setPrewarmState: (active: boolean) => void;
+  applyVisuals: (params: EnvironmentVisualParams) => { fogColor: THREE.Color; bgColor: THREE.Color };
   triggerOceanRipple: (worldX: number, worldZ: number) => void;
   update: (dt: number, elapsed: number, focusX?: number, focusZ?: number) => void;
   dispose: () => void;
@@ -198,11 +206,14 @@ export function buildSkyOceanEnvironment(
     uTime: { value: 0 },
     uUvOffset: { value: new THREE.Vector2(0, 0) },
     uSunDir: { value: new THREE.Vector3(68, 105, 54).normalize() },
-    uFogColor: { value: new THREE.Color(0xdaf0ff) },
+    uWaterTint: { value: new THREE.Color('#35AEE0') },
+    uSkyReflect: { value: new THREE.Color('#CBEAF9') },
+    uReflectStrength: { value: 0.45 },
+    uFogColor: { value: new THREE.Color('#E3F1FA') },
     uFogNear: { value: 210.0 },
     uFogFar: { value: 760.0 },
     uLowPower: { value: options.lowPower ? 1.0 : 0.0 },
-    uOpacity: { value: options.lowPower ? 1.0 : 0.84 },
+    uOpacity: { value: options.lowPower ? 1.0 : 0.94 },
   };
 
   const oceanMat = track(
@@ -226,6 +237,9 @@ export function buildSkyOceanEnvironment(
         uniform float uTime;
         uniform vec2 uUvOffset;
         uniform vec3 uSunDir;
+        uniform vec3 uWaterTint;
+        uniform vec3 uSkyReflect;
+        uniform float uReflectStrength;
         uniform vec3 uFogColor;
         uniform float uFogNear;
         uniform float uFogFar;
@@ -236,14 +250,19 @@ export function buildSkyOceanEnvironment(
         varying float vFogDepth;
 
         void main() {
-          vec2 uvA = vUv * 95.0 + uUvOffset;
+          // Sample both wave layers directly in continuous world-space XZ so moving the ocean plane
+          // under the camera NEVER causes sliding or modulo UV wrap-around snaps!
+          const float TILE_A = 95.0 / 2400.0;
+          const float TILE_B = 72.0 / 2400.0;
+          vec2 worldXZ = vec2(vWorldPos.x, -vWorldPos.z);
+          vec2 uvA = worldXZ * TILE_A + vec2(uTime * 0.025, uTime * 0.014);
           vec3 baseSample = texture2D(uMap, uvA).rgb;
 
           vec3 N = vec3(0.0, 1.0, 0.0);
           if (uLowPower < 0.5) {
-            vec2 uvB = vUv * 72.0 - uUvOffset * 0.72 + vec2(uTime * 0.014, -uTime * 0.011);
+            vec2 uvB = worldXZ * TILE_B + vec2(-uTime * 0.014, uTime * 0.011);
             vec3 waveSample = texture2D(uMap, uvB).rgb;
-            baseSample = mix(baseSample, waveSample * 1.04, 0.28);
+            baseSample = mix(baseSample, waveSample * 1.05, 0.3);
             float wx = sin(vWorldPos.x * 0.22 + uTime * 1.45) * 0.055 + (waveSample.b - 0.5) * 0.14;
             float wz = cos(vWorldPos.z * 0.19 - uTime * 1.25) * 0.055 + (baseSample.g - 0.5) * 0.14;
             N = normalize(vec3(wx, 1.0, wz));
@@ -255,20 +274,22 @@ export function buildSkyOceanEnvironment(
 
           vec3 V = normalize(cameraPosition - vWorldPos);
           float ndotv = clamp(dot(N, V), 0.0, 1.0);
-          float fresnel = pow(1.0 - ndotv, 3.0);
+          float fresnel = pow(1.0 - ndotv, 2.8);
 
-          vec3 skyReflect = vec3(0.68, 0.89, 1.0);
-          vec3 waterCol = mix(baseSample * vec3(0.95, 1.02, 1.05), skyReflect, fresnel * 0.42);
+          vec3 tintedWater = baseSample * uWaterTint * 1.18;
+          vec3 waterCol = mix(tintedWater, uSkyReflect, fresnel * clamp(0.22 + uReflectStrength * 0.32, 0.1, 0.65));
 
           vec3 H = normalize(uSunDir + V);
-          float specPower = mix(54.0, 28.0, uLowPower);
-          float spec = pow(max(dot(N, H), 0.0), specPower) * mix(0.58, 0.32, uLowPower);
-          waterCol += vec3(1.0, 0.96, 0.86) * spec;
+          float specPower = mix(36.0, 24.0, uLowPower);
+          float spec = pow(max(dot(N, H), 0.0), specPower) * mix(0.18, 0.12, uLowPower) * (0.3 + uReflectStrength * 0.85);
+          waterCol += vec3(1.0, 0.98, 0.92) * spec;
 
           float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
           waterCol = mix(waterCol, uFogColor, fogFactor);
 
           gl_FragColor = vec4(waterCol, uOpacity);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `,
       transparent: !options.lowPower,
@@ -281,12 +302,17 @@ export function buildSkyOceanEnvironment(
   oceanGroup.add(oceanMesh);
 
   // === 2c. INSTANCED COASTAL SAILBOATS & GLIDING SEABIRDS (GPU parent transforms, zero per-frame uploads) ===
+  const coastalDecorGroup = new THREE.Group();
+  oceanGroup.add(coastalDecorGroup);
+
   const boatGroup = new THREE.Group();
-  oceanGroup.add(boatGroup);
+  coastalDecorGroup.add(boatGroup);
 
   const hullGeo = track(new THREE.BoxGeometry(1.8, 0.75, 4.6));
   const sailGeo = track(new THREE.ConeGeometry(1.5, 4.8, 3));
-  const hullMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.08 }));
+  const hullMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55, metalness: 0.06, envMapIntensity: 0.5 }),
+  );
   const sailMat = track(new THREE.MeshStandardMaterial({ color: 0xfff3d6, roughness: 0.65, side: THREE.DoubleSide }));
   const boatHullInst = new THREE.InstancedMesh(hullGeo, hullMat, SAILBOAT_SPECS.length);
   const boatSailInst = new THREE.InstancedMesh(sailGeo, sailMat, SAILBOAT_SPECS.length);
@@ -394,7 +420,7 @@ export function buildSkyOceanEnvironment(
   islandShoreInst.instanceMatrix.needsUpdate = true;
   islandFoliageInst.instanceMatrix.needsUpdate = true;
   islandRockInst.instanceMatrix.needsUpdate = true;
-  oceanGroup.add(islandShoreInst, islandFoliageInst, islandRockInst);
+  coastalDecorGroup.add(islandShoreInst, islandFoliageInst, islandRockInst);
 
   // === 4. POOLED EXPANDING WHITE OCEAN SPLASH RIPPLE RINGS (Y = 0.06) ===
   const rippleGeo = track(new THREE.RingGeometry(0.55, 1.05, 32));
@@ -425,41 +451,62 @@ export function buildSkyOceanEnvironment(
 
   const skyGeo = track(new THREE.SphereGeometry(1150, 32, 20));
   const posAttr = skyGeo.attributes.position;
-  const colors = new Float32Array(posAttr.count * 3);
-  const lowerSkyColor = new THREE.Color(0xdcf1ff);
-  const horizonColor = new THREE.Color(0xffe9cc);
-  const midSkyColor = new THREE.Color(0x72bef2);
-  const zenithColor = new THREE.Color(0x2b76c9);
-  const sunWarmTint = new THREE.Color(0xfff0c8);
+  const skyColorAttr = new THREE.BufferAttribute(new Float32Array(posAttr.count * 3), 3);
+  skyGeo.setAttribute('color', skyColorAttr);
+
+  const lowerSkyColor = new THREE.Color();
+  const horizonColor = new THREE.Color();
+  const midSkyColor = new THREE.Color();
+  const zenithColor = new THREE.Color();
+  const warmSandHorizon = new THREE.Color(0xf6eee2);
+  const paleMist = new THREE.Color(0xeef6fc);
+  const sunWarmTint = new THREE.Color(0xfff4d6);
   const sunDir = new THREE.Vector3(260, 440, -460).normalize();
   const vertDir = new THREE.Vector3();
   const tmpColor = new THREE.Color();
+  const outFogColor = new THREE.Color();
+  const outBgColor = new THREE.Color();
+  const _hsl = { h: 0, s: 0, l: 0 };
 
-  for (let i = 0; i < posAttr.count; i++) {
-    const vx = posAttr.getX(i);
-    const vy = posAttr.getY(i);
-    const vz = posAttr.getZ(i);
-    if (vy < 0) {
-      const belowT = Math.min(1, -vy / 450);
-      tmpColor.lerpColors(horizonColor, lowerSkyColor, belowT);
-    } else {
-      const t = Math.max(0, Math.min(1, vy / 1150));
-      if (t < 0.24) {
-        tmpColor.lerpColors(horizonColor, midSkyColor, t / 0.24);
+  const paintSkyDome = (skyColorHex: string) => {
+    midSkyColor.set(skyColorHex);
+    zenithColor.copy(midSkyColor);
+    zenithColor.getHSL(_hsl);
+    zenithColor.setHSL(_hsl.h, Math.min(1, _hsl.s * 1.06), Math.max(0.22, _hsl.l - 0.14));
+    horizonColor.copy(midSkyColor).lerp(warmSandHorizon, 0.42);
+    lowerSkyColor.copy(midSkyColor).lerp(paleMist, 0.52);
+
+    const arr = skyColorAttr.array as Float32Array;
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vy = posAttr.getY(i);
+      const vz = posAttr.getZ(i);
+      if (vy < 0) {
+        const belowT = Math.min(1, -vy / 450);
+        tmpColor.lerpColors(horizonColor, lowerSkyColor, belowT);
       } else {
-        tmpColor.lerpColors(midSkyColor, zenithColor, (t - 0.24) / 0.76);
+        const t = Math.max(0, Math.min(1, vy / 1150));
+        if (t < 0.24) {
+          tmpColor.lerpColors(horizonColor, midSkyColor, t / 0.24);
+        } else {
+          tmpColor.lerpColors(midSkyColor, zenithColor, (t - 0.24) / 0.76);
+        }
+        vertDir.set(vx, vy, vz).normalize();
+        const sunAlign = Math.max(0, vertDir.dot(sunDir));
+        if (sunAlign > 0.15) {
+          tmpColor.lerp(sunWarmTint, Math.pow(sunAlign, 2.4) * 0.24);
+        }
       }
-      vertDir.set(vx, vy, vz).normalize();
-      const sunAlign = Math.max(0, vertDir.dot(sunDir));
-      if (sunAlign > 0.15) {
-        tmpColor.lerp(sunWarmTint, Math.pow(sunAlign, 2.4) * 0.28);
-      }
+      arr[i * 3] = tmpColor.r;
+      arr[i * 3 + 1] = tmpColor.g;
+      arr[i * 3 + 2] = tmpColor.b;
     }
-    colors[i * 3] = tmpColor.r;
-    colors[i * 3 + 1] = tmpColor.g;
-    colors[i * 3 + 2] = tmpColor.b;
-  }
-  skyGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    skyColorAttr.needsUpdate = true;
+
+    outFogColor.copy(midSkyColor).lerp(paleMist, 0.62);
+    outBgColor.copy(midSkyColor).lerp(paleMist, 0.4);
+  };
+  paintSkyDome('#9CD0F5');
 
   const skyMat = track(
     new THREE.MeshBasicMaterial({
@@ -553,7 +600,7 @@ export function buildSkyOceanEnvironment(
     isLowPower = lowPower;
     seabedMesh.visible = !lowPower;
     oceanUniforms.uLowPower.value = lowPower ? 1.0 : 0.0;
-    oceanUniforms.uOpacity.value = lowPower ? 1.0 : 0.84;
+    oceanUniforms.uOpacity.value = lowPower ? 1.0 : 0.94;
     const prevTransparent = oceanMat.transparent;
     oceanMat.transparent = !lowPower;
     oceanMat.depthWrite = lowPower;
@@ -567,6 +614,9 @@ export function buildSkyOceanEnvironment(
     group,
     setOceanVisible: (visible: boolean) => {
       oceanGroup.visible = visible;
+    },
+    setCoastalDecorVisible: (visible: boolean) => {
+      coastalDecorGroup.visible = visible;
     },
     setLowPowerMode: (lowPower: boolean) => {
       if (lowPower === isLowPower) return;
@@ -583,6 +633,15 @@ export function buildSkyOceanEnvironment(
         slot.mesh.visible = false;
         slot.mat.opacity = 0;
       }
+    },
+    applyVisuals: (params: EnvironmentVisualParams) => {
+      paintSkyDome(params.skyColorHex);
+      oceanUniforms.uWaterTint.value.set(params.oceanColorHex);
+      oceanUniforms.uSkyReflect.value.copy(outFogColor);
+      oceanUniforms.uReflectStrength.value = params.reflectionStrength;
+      oceanUniforms.uFogColor.value.copy(outFogColor);
+      seabedMat.color.set(params.oceanColorHex).multiplyScalar(0.82);
+      return { fogColor: outFogColor, bgColor: outBgColor };
     },
     triggerOceanRipple: (worldX: number, worldZ: number) => {
       if (!oceanGroup.visible) return;
@@ -602,20 +661,18 @@ export function buildSkyOceanEnvironment(
         if (oceanGroup.visible) {
           seabedMesh.position.set(focusX, -5.5, focusZ);
           oceanMesh.position.set(focusX, 0, focusZ);
-          // Offset ocean UVs inversely with world center so water waves never "slide" with the camera!
-          const tileWorldSize = 2400 / 95;
-          oceanUniforms.uUvOffset.value.set(
-            (focusX / tileWorldSize + elapsed * 0.025) % 1,
-            (-focusZ / tileWorldSize + elapsed * 0.014) % 1,
-          );
+          if (!coastalDecorGroup.visible) {
+            birdOrbitGroup.position.x = focusX;
+            birdOrbitGroup.position.z = focusZ;
+          }
         }
-      } else if (oceanGroup.visible) {
-        oceanUniforms.uUvOffset.value.set((elapsed * 0.025) % 1, (elapsed * 0.014) % 1);
       }
 
       if (oceanGroup.visible) {
         oceanMesh.position.y = Math.sin(elapsed * 1.1) * 0.04;
-        boatGroup.position.y = Math.sin(elapsed * 1.3) * 0.12;
+        if (coastalDecorGroup.visible) {
+          boatGroup.position.y = Math.sin(elapsed * 1.3) * 0.12;
+        }
         birdOrbitGroup.rotation.y = elapsed * 0.1;
         birdOrbitGroup.position.y = Math.sin(elapsed * 1.4) * 1.2;
       }
