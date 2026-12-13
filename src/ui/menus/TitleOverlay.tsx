@@ -1,13 +1,10 @@
 import {
-  ChevronDown,
-  ChevronUp,
   Play,
   Shuffle,
   Sliders,
   Tv,
   Wrench,
 } from 'lucide-react';
-import { useState } from 'react';
 import { COURSE_PRESETS } from '../../track';
 import type { CarCountSetting, CarCustomization, CustomTrackConfig, SimPace, StartMode } from '../../types';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
@@ -57,8 +54,6 @@ export function TitleOverlay({
   onStartDemoLab,
   onOpenGarage,
 }: TitleOverlayProps) {
-  const [optionsOpen, setOptionsOpen] = useState(false);
-
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-center md:justify-start items-center md:items-start safe-area-inset">
       <div className="w-full max-w-[430px] pointer-events-auto max-h-[calc(100dvh-24px)] sm:max-h-[calc(100dvh-40px)] overflow-y-auto rounded-xl p-4 sm:p-5 border border-white/15 shadow-2xl" style={{ backgroundColor: 'rgba(15, 23, 42, 0.92)' }}>
@@ -185,7 +180,7 @@ export function TitleOverlay({
           />
         </div>
 
-        {/* Bottom Utility Row: Garage + Collapsible Options */}
+        {/* Bottom Utility Row: Garage + Physics Lab */}
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -203,41 +198,17 @@ export function TitleOverlay({
 
           <button
             type="button"
-            aria-expanded={optionsOpen}
-            onClick={() => setOptionsOpen((v) => !v)}
+            data-demo-lab="true"
+            onClick={onStartDemoLab}
             className="min-h-[44px] px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-display font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <span>Options</span>
-            {optionsOpen ? (
-              <ChevronUp className="w-4 h-4 text-slate-300" />
-            ) : (
-              <ChevronDown className="w-4 h-4 text-slate-300" />
+            <Sliders className="w-4 h-4 text-[#FACC15] shrink-0" />
+            <span className="truncate">Physics Lab</span>
+            {hasCustomRacePhysics && (
+              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" title="Custom physics active" />
             )}
           </button>
         </div>
-
-        {/* Collapsible Options Drawer */}
-        {optionsOpen && (
-          <div className="mt-3 pt-3 border-t border-slate-700/80 space-y-3.5">
-            {/* Physics Lab */}
-            <button
-              type="button"
-              data-demo-lab="true"
-              onClick={onStartDemoLab}
-              className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-display font-bold text-xs sm:text-sm tracking-wide transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-[#FACC15]" />
-                <span>Physics Lab</span>
-              </span>
-              {hasCustomRacePhysics && (
-                <span className="text-[11px] font-sans font-semibold text-emerald-300">
-                  Custom
-                </span>
-              )}
-            </button>
-          </div>
-        )}
         <div className="mt-2.5">
           <PWAInstallButton />
         </div>

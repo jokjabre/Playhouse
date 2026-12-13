@@ -3,6 +3,7 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  Eye,
   EyeOff,
   Home,
   Palette,
@@ -26,6 +27,7 @@ import type {
 } from '../../types';
 import { CameraAxesControl, type CameraAxesValues } from '../controls/CameraAxesControl';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
+import { DiagonalToggle2 } from '../controls/DiagonalToggle';
 import { RaceSettingsRow } from '../controls/RaceSettingsRow';
 import { VisualsControl, type VisualsPatch } from '../controls/VisualsControl';
 
@@ -122,88 +124,80 @@ export function PauseModal({
       >
         <h2 className="font-display font-bold text-2xl tracking-wide">Paused</h2>
 
-        {/* Primary Resume + New Track / Restart */}
-        <div className="space-y-2">
+        {/* Row 1: Resume (3/4) + Restart icon (1/4) */}
+        <div className="grid grid-cols-4 gap-2">
           <button
             type="button"
             data-tv-autofocus="true"
             onClick={onResume}
-            className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-[#FF5A0A] hover:bg-[#EA4C00] text-white font-display font-bold text-sm sm:text-base tracking-wide cursor-pointer shadow-lg"
+            className="col-span-3 min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-[#FF5A0A] hover:bg-[#EA4C00] text-white font-display font-bold text-sm sm:text-base tracking-wide cursor-pointer shadow-lg"
           >
             <Play className="w-5 h-5 fill-current" />
             <span>Resume</span>
           </button>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={onShuffleTrack}
-              className="min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-display font-semibold text-xs sm:text-sm cursor-pointer"
-            >
-              <Shuffle className="w-4 h-4" />
-              <span>New Track</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onRestart}
-              className="min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-display font-semibold text-xs sm:text-sm cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>Restart</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            aria-label="Restart"
+            title="Restart"
+            onClick={onRestart}
+            className="col-span-1 min-h-[48px] flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white cursor-pointer"
+          >
+            <RotateCcw className="w-5 h-5" />
+          </button>
         </div>
 
-        {/* Quick Toggles 2x2 */}
+        {/* Row 2: New Track + Sound On/Off */}
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
+            onClick={onShuffleTrack}
+            className="min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-display font-semibold text-xs sm:text-sm cursor-pointer"
+          >
+            <Shuffle className="w-4 h-4 shrink-0" />
+            <span>New Track</span>
+          </button>
+
+          <DiagonalToggle2
+            activeLeft={!muted}
+            onClick={onToggleMute}
+            ariaLabel={muted ? 'Sound Muted, click to unmute' : 'Sound On, click to mute'}
+            className="min-h-[44px] px-3 py-2 text-xs sm:text-sm"
+          >
+            {muted ? (
+              <VolumeX className="w-4 h-4 shrink-0" />
+            ) : (
+              <Volume2 className="w-4 h-4 shrink-0" />
+            )}
+            <span>{muted ? 'Muted' : 'Sound On'}</span>
+          </DiagonalToggle2>
+        </div>
+
+        {/* Row 3: Watch/Drive + Auto-Hide UI */}
+        <div className="grid grid-cols-2 gap-2">
+          <DiagonalToggle2
+            activeLeft={autoPilot}
             onClick={onToggleAutoPilot}
-            className={`min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border font-display font-semibold text-xs sm:text-sm cursor-pointer ${
-              autoPilot
-                ? 'bg-[#0E72ED] border-sky-400 text-white'
-                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
-            }`}
+            ariaLabel={autoPilot ? 'Watch Auto, click to switch to Drive' : 'Drive, click to switch to Watch Auto'}
+            className="min-h-[44px] px-3 py-2 text-xs sm:text-sm"
           >
             <Bot className="w-4 h-4 shrink-0" />
             <span>{autoPilot ? 'Watch Auto' : 'Drive'}</span>
-          </button>
+          </DiagonalToggle2>
 
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className="min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-display font-semibold text-xs sm:text-sm cursor-pointer"
-          >
-            {muted ? (
-              <VolumeX className="w-4 h-4 text-slate-400 shrink-0" />
-            ) : (
-              <Volume2 className="w-4 h-4 text-sky-300 shrink-0" />
-            )}
-            <span>{muted ? 'Muted' : 'Sound On'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onCycleCamera}
-            className="min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-display font-semibold text-xs sm:text-sm cursor-pointer"
-          >
-            <Camera className="w-4 h-4 text-sky-300 shrink-0" />
-            <span>Cam: {CAMERA_SHORT_LABEL[cameraMode]}</span>
-          </button>
-
-          <button
-            type="button"
+          <DiagonalToggle2
+            activeLeft={cleanTvView}
             onClick={onToggleCleanTv}
-            className={`min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border font-display font-semibold text-xs sm:text-sm cursor-pointer ${
-              cleanTvView
-                ? 'bg-[#0E72ED] border-sky-400 text-white'
-                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
-            }`}
+            ariaLabel={cleanTvView ? 'Auto-Hide UI active, click to always show UI' : 'Show UI active, click to auto-hide UI'}
+            className="min-h-[44px] px-3 py-2 text-xs sm:text-sm"
           >
-            <EyeOff className="w-4 h-4 shrink-0" />
-            <span>Auto-Hide UI</span>
-          </button>
+            {cleanTvView ? (
+              <EyeOff className="w-4 h-4 shrink-0" />
+            ) : (
+              <Eye className="w-4 h-4 shrink-0" />
+            )}
+            <span>{cleanTvView ? 'Auto-Hide UI' : 'Show UI'}</span>
+          </DiagonalToggle2>
         </div>
 
         {/* Pace, Start Mode, Car Count, Track Lanes */}
@@ -237,7 +231,18 @@ export function PauseModal({
             )}
           </button>
           {cameraOpen && (
-            <div className="mt-2.5 p-3 rounded-lg bg-slate-900/80 border border-slate-800">
+            <div className="mt-2.5 p-3 rounded-lg bg-slate-900/80 border border-slate-800 space-y-3">
+              <button
+                type="button"
+                onClick={onCycleCamera}
+                className="w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-display font-semibold text-xs sm:text-sm cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-sky-300 shrink-0" />
+                  <span>Camera Mode</span>
+                </span>
+                <span className="text-sky-300">{CAMERA_SHORT_LABEL[cameraMode]}</span>
+              </button>
               <CameraAxesControl
                 compact
                 values={cameraAxes}

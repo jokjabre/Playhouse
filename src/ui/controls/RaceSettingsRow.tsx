@@ -1,5 +1,6 @@
 import { Minus, Plus } from 'lucide-react';
 import type { CarCountSetting, SimPace, StartMode } from '../../types';
+import { DiagonalToggle2, DiagonalToggle3 } from './DiagonalToggle';
 
 const MIN_CARS = 1;
 const MAX_CARS = 16;
@@ -92,7 +93,7 @@ export function RaceSettingsRow({
   onSelectCarCount,
   onSelectTrackLanes,
 }: RaceSettingsRowProps) {
-  const paceIdx = PACE_ORDER.indexOf(simPace);
+  const paceIdx = Math.max(0, PACE_ORDER.indexOf(simPace)) as 0 | 1 | 2;
   const nextPace = PACE_ORDER[(paceIdx + 1) % PACE_ORDER.length];
 
   const cyclePace = () => onSelectPace(nextPace);
@@ -102,68 +103,40 @@ export function RaceSettingsRow({
     <div className="grid grid-cols-2 gap-2 items-end">
       {/* Left 50%: Pace + Start toggles */}
       <div className="grid grid-cols-2 gap-1.5 min-w-0">
-        {/* Pace (cycling toggle: Slow / Normal / Fast) */}
+        {/* Pace (3-state diagonal toggle: Slow / Normal / Fast) */}
         <div className="min-w-0">
           <div className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase mb-1">
             Pace
           </div>
-          <button
-            type="button"
+          <DiagonalToggle3
+            activeIndex={paceIdx}
             onClick={cyclePace}
-            aria-label={`Pace: ${PACE_LABEL[simPace]}. Click to switch to ${PACE_LABEL[nextPace]}`}
+            ariaLabel={`Pace: ${PACE_LABEL[simPace]}. Click to switch to ${PACE_LABEL[nextPace]}`}
             title={`Pace: ${PACE_LABEL[simPace]} (click for ${PACE_LABEL[nextPace]})`}
-            className="w-full min-h-[40px] px-2 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-100 flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors"
+            className="w-full min-h-[40px] px-2 flex items-center justify-center"
           >
-            <span className="text-xs font-display font-bold leading-none truncate">
+            <span className="text-xs font-bold leading-none truncate">
               {PACE_LABEL[simPace]}
             </span>
-            <span className="flex items-center gap-1" aria-hidden="true">
-              {PACE_ORDER.map((p) => (
-                <span
-                  key={p}
-                  className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                    p === simPace ? 'bg-slate-100' : 'bg-slate-600'
-                  }`}
-                />
-              ))}
-            </span>
-          </button>
+          </DiagonalToggle3>
         </div>
 
-        {/* Start Mode (toggle: Race / Show) */}
+        {/* Start Mode (2-state diagonal toggle: Race / Show) */}
         <div className="min-w-0">
           <div className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase mb-1">
             Start
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={startMode === 'show'}
-            aria-label={`Start mode: ${startMode === 'show' ? 'Show (one by one)' : 'Race (all at once)'}`}
-            title={startMode === 'show' ? 'One by one (click for Race)' : 'All at once (click for Show)'}
+          <DiagonalToggle2
+            activeLeft={startMode === 'race'}
             onClick={toggleStartMode}
-            className={`w-full min-h-[40px] px-2 rounded-lg border flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              startMode === 'race'
-                ? 'bg-[#FF5A0A] hover:bg-[#EA4C00] border-[#FF8547] text-white'
-                : 'bg-[#0E72ED] hover:bg-[#0B5EC7] border-sky-400 text-white'
-            }`}
+            ariaLabel={`Start mode: ${startMode === 'show' ? 'Show (one by one)' : 'Race (all at once)'}`}
+            title={startMode === 'show' ? 'One by one (click for Race)' : 'All at once (click for Show)'}
+            className="w-full min-h-[40px] px-2 flex items-center justify-center"
           >
-            <span className="text-xs font-display font-bold leading-none truncate">
+            <span className="text-xs font-bold leading-none truncate">
               {startMode === 'race' ? 'Race' : 'Show'}
             </span>
-            <span className="flex items-center gap-1" aria-hidden="true">
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  startMode === 'race' ? 'bg-white' : 'bg-white/40'
-                }`}
-              />
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  startMode === 'show' ? 'bg-white' : 'bg-white/40'
-                }`}
-              />
-            </span>
-          </button>
+          </DiagonalToggle2>
         </div>
       </div>
 
