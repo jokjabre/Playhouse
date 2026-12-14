@@ -18,20 +18,20 @@ interface FirebaseEnvConfig {
 let cachedServicesPromise: Promise<FirebaseServices | null> | null = null;
 let initFailedOffline = false;
 
-function readEnvString(key: string): string {
-  const metaEnv =
-    typeof import.meta !== 'undefined' && 'env' in import.meta
-      ? (import.meta as unknown as { env?: Record<string, unknown> }).env
-      : undefined;
-  const raw = metaEnv?.[key];
-  return typeof raw === 'string' ? raw.trim() : '';
+function readStaticEnv(getter: () => unknown): string {
+  try {
+    const raw = getter();
+    return typeof raw === 'string' ? raw.trim() : '';
+  } catch {
+    return '';
+  }
 }
 
 function getFirebaseEnvConfig(): FirebaseEnvConfig | null {
-  const apiKey = readEnvString('VITE_FIREBASE_API_KEY');
-  const authDomain = readEnvString('VITE_FIREBASE_AUTH_DOMAIN');
-  const projectId = readEnvString('VITE_FIREBASE_PROJECT_ID');
-  const appId = readEnvString('VITE_FIREBASE_APP_ID');
+  const apiKey = readStaticEnv(() => import.meta.env.VITE_FIREBASE_API_KEY);
+  const authDomain = readStaticEnv(() => import.meta.env.VITE_FIREBASE_AUTH_DOMAIN);
+  const projectId = readStaticEnv(() => import.meta.env.VITE_FIREBASE_PROJECT_ID);
+  const appId = readStaticEnv(() => import.meta.env.VITE_FIREBASE_APP_ID);
 
   if (!apiKey || !authDomain || !projectId || !appId) {
     return null;
@@ -80,7 +80,8 @@ async function initializeFirebaseServices(
 
     initFailedOffline = false;
     return { db, auth, uid };
-  } catch {
+  } catch (err) {
+    console.warn('[Playhouse Cloud] Firebase initialization failed:', err);
     initFailedOffline = true;
     cachedServicesPromise = null;
     return null;
