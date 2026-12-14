@@ -5,7 +5,8 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fleetHasEmergencyVehicles } from './entities';
-import { RaceViewport } from './rendering/RaceViewport';
+import { RaceViewport, type ViewportRecorderHandle } from './rendering/RaceViewport';
+import type { RecorderStatus } from './rendering/recorder';
 import { pickNextVarietyShow } from './rendering/varietyDirector';
 import {
   BUILTIN_SHOW_PRESETS,
@@ -35,6 +36,7 @@ import type {
   SirenMode,
   StartMode,
   UiTier,
+  ViewportFraming,
 } from './types';
 import { OfflineIndicator } from './ui/controls/PWAInstallButton';
 import { FpsCounter } from './ui/hud/FpsCounter';
@@ -56,14 +58,13 @@ const ResultsModal = lazy(() =>
 );
 
 const CAMERA_ORDER: CameraMode[] = [
+  'auto',
   'tv',
-  'action',
-  'spin',
-  'flyby',
   'chase',
+  'front',
+  'flyby',
   'hood',
-  'broadcast',
-  'orbit',
+  'custom',
 ];
 
 const SIREN_ORDER: SirenMode[] = ['off', 'smart', 'continuous'];
@@ -138,10 +139,22 @@ export default function App() {
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoritePresetIds());
   const [playerCar, setPlayerCar] = useState<CarCustomization>(() => loadSavedCar());
 
-  const [proceduralSeed, setProceduralSeed] = useState<number>(() =>
-    paramSeed && Number.isFinite(Number(paramSeed))
-      ? Math.abs(Math.floor(Number(paramSeed)))
-      : createFreshSeed(),
+  const [proceduralSeed, setProceduralSeed] = useState<number>(() => {
+    if (paramSeed && Number.isFinite(Number(paramSeed))) {
+      return Math.max(1, Math.abs(Math.floor(Number(paramSeed))));
+    }
+    return activeShow.lockedSeed ?? createFreshSeed();
+  });
+  const [viewportFraming, setViewportFraming] = useState<ViewportFraming>('fill');
+  const [cleanRecordingMode, setCleanRecordingMode] = useState<boolean>(false);
+  const [recorderStatus, setRecorderStatus] = useState<RecorderStatus>('idle');
+  const [recordedSeconds, setRecordedSeconds] = useState<number>(0);
+  const recorderSupported = useMemo(
+    () =>
+      typeof MediaRecorder !== 'undefined' &&
+      typeof HTMLCanvasElement !== 'undefined' &&
+      typeof HTMLCanvasElement.prototype.captureStream === 'function',
+    [],
   );
   const [endlessStage, setEndlessStage] = useState<number>(1);
   const [raceRunId, setRaceRunId] = useState<number>(1);
@@ -159,6 +172,7 @@ export default function App() {
   const diagListenerRef = useRef<((diag: RenderDiagnostics) => void) | null>(null);
   const hudHideTimerRef = useRef<number | null>(null);
   const touchInputRef = useRef<TouchDriveInput>({ steer: 0, tuck: false, brake: false });
+  const recorderRef = useRef<ViewportRecorderHandle | null>(null);
 
   useEffect(() => {
     saveActiveSession(activeShow);
@@ -327,6 +341,7 @@ export default function App() {
   }, []);
 
   const handleShuffleTrack = useCallback(() => {
+    setActiveShow((prev) => (prev.lockedSeed !== null ? { ...prev, lockedSeed: null } : prev));
     setProceduralSeed(createFreshSeed());
     setEndlessStage(1);
     setLastSnapshot(null);
@@ -335,15 +350,46 @@ export default function App() {
   }, []);
 
   const handleRestartShow = useCallback(() => {
+    if (activeShow.lockedSeed !== null) {
+      setProceduralSeed(activeShow.lockedSeed);
+    }
+    setLastSnapshot(null);
+    setIsPaused(false);
+    setRaceRunId((n) => n + 1);
+  }, [activeShow.lockedSeed]);
+
+  const handleToggleSeedLock = useCallback(() => {
+    setActiveShow((prev) => ({
+      ...prev,
+      lockedSeed: prev.lockedSeed !== null ? null : proceduralSeed,
+    }));
+  }, [proceduralSeed]);
+
+  const handleApplySeed = useCallback((seed: number) => {
+    setProceduralSeed(seed);
+    setActiveShow((prev) => ({ ...prev, lockedSeed: seed }));
+    setEndlessStage(1);
     setLastSnapshot(null);
     setIsPaused(false);
     setRaceRunId((n) => n + 1);
   }, []);
 
+  const handleReplaySeed = useCallback(() => {
+    const targetSeed = activeShow.lockedSeed ?? proceduralSeed;
+    setProceduralSeed(targetSeed);
+    setLastSnapshot(null);
+    setIsPaused(false);
+    setRaceRunId((n) => n + 1);
+  }, [activeShow.lockedSeed, proceduralSeed]);
+
   const handleEndlessStageAdvance = useCallback(() => {
     const nextStage = endlessStage + 1;
     setEndlessStage(nextStage);
-    setProceduralSeed(createFreshSeed());
+    if (activeShow.lockedSeed !== null) {
+      setProceduralSeed(activeShow.lockedSeed);
+    } else {
+      setProceduralSeed(createFreshSeed());
+    }
     if (activeShow.autoVariety) {
       const nextShow = pickNextVarietyShow(activeShow, allPresets, nextStage);
       setActiveShow(nextShow);
@@ -382,6 +428,45 @@ export default function App() {
     setCleanTvView((v) => !v);
   }, []);
 
+  const handleToggleCleanRecordingMode = useCallback(() => {
+    setCleanRecordingMode((v) => !v);
+  }, []);
+
+  const handleHotkeyCleanToggle = useCallback(() => {
+    if (cleanRecordingMode || uiTier === 'studio') {
+      setCleanRecordingMode((v) => !v);
+    } else {
+      setCleanTvView((v) => !v);
+    }
+  }, [cleanRecordingMode, uiTier]);
+
+  const handleTogglePause = useCallback(() => {
+    setIsPaused((p) => !p);
+  }, []);
+
+  const handleRecorderStateChange = useCallback((status: RecorderStatus, elapsedSec: number) => {
+    setRecorderStatus(status);
+    setRecordedSeconds(elapsedSec);
+  }, []);
+
+  const handleStartRecord = useCallback(() => {
+    const handle = recorderRef.current;
+    if (!handle || !handle.isSupported()) return;
+    void handle.startRecording(activeShow.name).catch(() => {
+      setRecorderStatus('idle');
+      setRecordedSeconds(0);
+    });
+  }, [activeShow.name]);
+
+  const handleStopRecord = useCallback(() => {
+    const handle = recorderRef.current;
+    if (!handle) return;
+    void handle.stopRecording().catch(() => {
+      setRecorderStatus('idle');
+      setRecordedSeconds(0);
+    });
+  }, []);
+
   const handleToggleAutoPilot = useCallback((nextAuto: boolean) => {
     setAutoPilot(nextAuto);
     setLastSnapshot(null);
@@ -409,7 +494,10 @@ export default function App() {
   }, []);
 
   return (
-    <main className="relative w-full h-full overflow-hidden">
+    <main
+      data-clean-recording={cleanRecordingMode ? 'true' : undefined}
+      className={`relative w-full h-full overflow-hidden ${cleanRecordingMode ? 'cursor-none' : ''}`}
+    >
       <RaceViewport
         phase={phase}
         uiTier={uiTier}
@@ -430,35 +518,47 @@ export default function App() {
         demoNudgeSignal={demoNudgeSignal}
         audioUnlockSignal={audioUnlockSignal}
         cameraMode={activeShow.cameraMode}
+        customCamera={activeShow.customCamera}
+        viewportFraming={viewportFraming}
         autoPilot={autoPilot}
         muted={muted}
         raceRunId={raceRunId}
+        recorderRef={recorderRef}
         onCountdownChange={setCountdownNum}
         onRaceFinish={handleRaceFinish}
         onEndlessStageAdvance={handleEndlessStageAdvance}
         onToggleDrawer={handleToggleDrawer}
         onCloseOverlay={handleCloseOverlay}
         onCameraCycle={handleCameraCycle}
+        onSelectCamera={handleSelectCamera}
         onToggleMute={handleToggleMute}
         onToggleCleanTv={handleToggleCleanTv}
+        onToggleCleanMode={handleHotkeyCleanToggle}
+        onTogglePause={handleTogglePause}
         onRestartRequest={handleRestartShow}
         onShuffleTrack={handleShuffleTrack}
         onAudioUnlocked={() => setAudioNeedsUnlock(false)}
+        onRecorderStateChange={handleRecorderStateChange}
         touchInputRef={touchInputRef}
         onCanvasTap={wakeHudControls}
         onDiagnosticsUpdate={handleDiagnosticsUpdate}
       />
 
-      <FpsCounter registerListener={registerDiagListener} debugMode={debugMode} />
-      <OfflineIndicator />
+      <FpsCounter
+        registerListener={registerDiagListener}
+        debugMode={debugMode}
+        hidden={cleanRecordingMode}
+      />
+      {!cleanRecordingMode && <OfflineIndicator />}
 
-      {uiTier === 'live' && !lastSnapshot && (
+      {!cleanRecordingMode && uiTier === 'live' && !lastSnapshot && (
         <RaceHud
           showName={activeShow.name}
           countdownNum={countdownNum}
           autoPilot={autoPilot}
           cameraMode={activeShow.cameraMode}
           cleanTvView={cleanTvView}
+          cleanRecordingMode={cleanRecordingMode}
           controlsVisible={hudControlsVisible}
           muted={muted}
           hasEmergencyVehicles={hasEmergencyVehicles}
@@ -475,7 +575,7 @@ export default function App() {
         />
       )}
 
-      {uiTier === 'drawer' && (
+      {!cleanRecordingMode && uiTier === 'drawer' && (
         <Suspense fallback={null}>
           <QuickDrawer
             activeShow={activeShow}
@@ -489,7 +589,7 @@ export default function App() {
             onSaveShowAs={handleSaveShowAs}
             onDeletePreset={handleDeleteShow}
             onToggleFavorite={handleToggleFavorite}
-            onTogglePause={() => setIsPaused((p) => !p)}
+            onTogglePause={handleTogglePause}
             onRestart={handleRestartShow}
             onShuffleTrack={handleShuffleTrack}
             onToggleAutoPilot={handleToggleAutoPilot}
@@ -501,12 +601,18 @@ export default function App() {
         </Suspense>
       )}
 
-      {uiTier === 'studio' && (
+      {!cleanRecordingMode && uiTier === 'studio' && (
         <Suspense fallback={null}>
           <StudioDrawer
             activeShow={activeShow}
             savedShows={userShows}
             initialTab={studioInitialTab}
+            currentSeed={proceduralSeed}
+            viewportFraming={viewportFraming}
+            cleanRecordingMode={cleanRecordingMode}
+            recorderSupported={recorderSupported}
+            recorderStatus={recorderStatus}
+            recordedSeconds={recordedSeconds}
             onChangeShow={handleChangeShow}
             onLoadShow={handleSelectPreset}
             onSaveShowAs={handleSaveShowAs}
@@ -515,13 +621,21 @@ export default function App() {
             onNudgePack={handleNudgePack}
             onRestartShow={handleRestartShow}
             onShuffleTrack={handleShuffleTrack}
+            onToggleSeedLock={handleToggleSeedLock}
+            onApplySeed={handleApplySeed}
+            onReplaySeed={handleReplaySeed}
+            onChangeFraming={setViewportFraming}
+            onToggleCleanMode={handleToggleCleanRecordingMode}
+            onStartRecord={handleStartRecord}
+            onStopRecord={handleStopRecord}
+            onTabChange={setStudioInitialTab}
             onCloseToQuickDrawer={() => setUiTier('drawer')}
             onCloseToLive={() => setUiTier('live')}
           />
         </Suspense>
       )}
 
-      {uiTier === 'garage' && (
+      {!cleanRecordingMode && uiTier === 'garage' && (
         <Suspense fallback={null}>
           <GarageDrawer
             car={playerCar}
@@ -538,7 +652,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {lastSnapshot && (
+      {!cleanRecordingMode && lastSnapshot && (
         <Suspense fallback={null}>
           <ResultsModal
             snapshot={lastSnapshot}

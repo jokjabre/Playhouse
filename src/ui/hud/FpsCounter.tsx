@@ -4,6 +4,7 @@ import type { RenderDiagnostics } from '../../types';
 interface FpsCounterProps {
   registerListener: (listener: ((diag: RenderDiagnostics) => void) | null) => void;
   debugMode?: boolean;
+  hidden?: boolean;
 }
 
 /**
@@ -11,7 +12,11 @@ interface FpsCounterProps {
  * so 500 ms FPS updates never re-render the parent App tree.
  * When `?debug=1` is present, displays tier, WebGL version, canvas size, and draw calls.
  */
-export function FpsCounter({ registerListener, debugMode = false }: FpsCounterProps) {
+export function FpsCounter({
+  registerListener,
+  debugMode = false,
+  hidden = false,
+}: FpsCounterProps) {
   const [diag, setDiag] = useState<RenderDiagnostics>({
     fps: 60,
     tier: 'high',
@@ -28,6 +33,10 @@ export function FpsCounter({ registerListener, debugMode = false }: FpsCounterPr
     registerListener(setDiag);
     return () => registerListener(null);
   }, [registerListener]);
+
+  if (hidden) {
+    return null;
+  }
 
   const { fps } = diag;
   const toneClass =

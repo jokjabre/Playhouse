@@ -34,7 +34,9 @@ export {
   PHYSICS_SECTION_META,
 } from './physicsPresets';
 export {
+  migrateLegacyCameraMode,
   parseShowPresetJson,
+  sanitizeCustomCameraRig,
   sanitizeCustomFleetSlot,
   sanitizeShowPreset,
   serializeShowPreset,
@@ -42,6 +44,7 @@ export {
 export {
   BUILTIN_SHOW_PRESETS,
   cloneShowPreset,
+  DEFAULT_CUSTOM_CAMERA_RIG,
   FACTORY_SHOW_PRESET,
   getFactoryShowPreset,
 } from './showPresets';

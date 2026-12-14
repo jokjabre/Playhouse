@@ -1,0 +1,26 @@
+export type RecorderStatus = 'idle' | 'recording' | 'finalizing';
+export type RecorderEngineKind = 'mediarecorder' | 'webcodecs';
+
+export interface RecorderStartOptions {
+  canvas: HTMLCanvasElement;
+  audioStream?: MediaStream | null;
+  targetFps?: number;
+  videoBitsPerSecond?: number;
+  fileNameBase?: string;
+}
+
+export interface RecorderStopResult {
+  blob: Blob;
+  mimeType: string;
+  suggestedFilename: string;
+}
+
+export interface VideoRecorderEngine {
+  readonly kind: RecorderEngineKind;
+  isSupported: () => boolean;
+  getStatus: () => RecorderStatus;
+  getElapsedSec: () => number;
+  start: (options: RecorderStartOptions) => Promise<void>;
+  stop: () => Promise<RecorderStopResult>;
+  dispose: () => void;
+}

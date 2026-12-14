@@ -25,6 +25,7 @@ interface RaceHudProps {
   autoPilot: boolean;
   cameraMode: CameraMode;
   cleanTvView: boolean;
+  cleanRecordingMode?: boolean;
   controlsVisible: boolean;
   muted: boolean;
   hasEmergencyVehicles?: boolean;
@@ -42,14 +43,13 @@ interface RaceHudProps {
 }
 
 const CAMERA_MODES: Array<{ id: CameraMode; shortLabel: string }> = [
-  { id: 'tv', shortLabel: 'TV' },
-  { id: 'action', shortLabel: 'Action' },
-  { id: 'spin', shortLabel: 'Spin' },
-  { id: 'flyby', shortLabel: 'Flyby' },
+  { id: 'auto', shortLabel: 'Auto' },
+  { id: 'tv', shortLabel: 'TV 3/4' },
   { id: 'chase', shortLabel: 'Chase' },
+  { id: 'front', shortLabel: 'Front' },
+  { id: 'flyby', shortLabel: 'Flyby' },
   { id: 'hood', shortLabel: 'Hood' },
-  { id: 'broadcast', shortLabel: 'Wide' },
-  { id: 'orbit', shortLabel: 'Orbit' },
+  { id: 'custom', shortLabel: 'Custom' },
 ];
 
 const SIREN_LABELS: Record<SirenMode, string> = {
@@ -64,6 +64,7 @@ export function RaceHud({
   autoPilot,
   cameraMode,
   cleanTvView,
+  cleanRecordingMode = false,
   controlsVisible,
   muted,
   hasEmergencyVehicles = false,
@@ -89,6 +90,10 @@ export function RaceHud({
     mq.addEventListener?.('change', update);
     return () => mq.removeEventListener?.('change', update);
   }, []);
+
+  if (cleanRecordingMode) {
+    return null;
+  }
 
   const cycleCamera = () => {
     const idx = CAMERA_MODES.findIndex((m) => m.id === cameraMode);

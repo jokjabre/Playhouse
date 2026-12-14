@@ -58,7 +58,11 @@ export interface CameraDirectorState {
   flybyAnchorPos: Vec3;
   flybyAnchorActive: boolean;
   flybyCutIndex: number;
-  /** Action director choreographed shot state. */
+  /** Custom rig stationary track-side anchor state. */
+  customTrackAnchorS: number;
+  customTrackAnchorPos: Vec3;
+  customTrackAnchorActive: boolean;
+  /** Auto director choreographed shot state. */
   actionShotIndex: number;
   actionShotTimer: number;
   actionYawOffset: number;
@@ -97,6 +101,9 @@ export function createCameraDirectorState(): CameraDirectorState {
     flybyAnchorPos: { x: 0, y: 0, z: 0 },
     flybyAnchorActive: false,
     flybyCutIndex: 0,
+    customTrackAnchorS: 0,
+    customTrackAnchorPos: { x: 0, y: 0, z: 0 },
+    customTrackAnchorActive: false,
     actionShotIndex: 0,
     actionShotTimer: 0,
     actionYawOffset: 0.45,
@@ -122,6 +129,9 @@ export function resetCameraDirectorState(state: CameraDirectorState): void {
   state.flybyAnchorPos = { x: 0, y: 0, z: 0 };
   state.flybyAnchorActive = false;
   state.flybyCutIndex = 0;
+  state.customTrackAnchorS = 0;
+  state.customTrackAnchorPos = { x: 0, y: 0, z: 0 };
+  state.customTrackAnchorActive = false;
   state.actionShotIndex = 0;
   state.actionShotTimer = 0;
   state.actionYawOffset = 0.45;

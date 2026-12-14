@@ -1,6 +1,17 @@
 import { DEFAULT_PHYSICS_CONFIG } from '../physics';
-import type { PhysicsConfig, ShowPreset } from '../types';
+import type { CustomCameraRig, PhysicsConfig, ShowPreset } from '../types';
 import { DEFAULT_CUSTOM_TRACK_CONFIG } from './physicsPresets';
+
+export const DEFAULT_CUSTOM_CAMERA_RIG: CustomCameraRig = {
+  anchor: 'pack',
+  motion: 'follow',
+  side: 8.5,
+  height: 7.5,
+  back: 6.5,
+  fov: 46,
+  orbitSpeed: 0.45,
+  lookAhead: 3.0,
+};
 
 const SUNSET_VISUAL_OVERRIDES: Partial<PhysicsConfig> = {
   lightingMode: 'sunset',
@@ -36,6 +47,7 @@ const NIGHT_VISUAL_OVERRIDES: Partial<PhysicsConfig> = {
 
 function freezePreset(preset: ShowPreset): Readonly<ShowPreset> {
   Object.freeze(preset.customTrack);
+  Object.freeze(preset.customCamera);
   Object.freeze(preset.physics);
   Object.freeze(preset.customFleetSlots);
   if (preset.tags) Object.freeze(preset.tags);
@@ -57,6 +69,7 @@ export const FACTORY_SHOW_PRESET: Readonly<ShowPreset> = freezePreset({
   sirenMode: 'smart',
   emergencyLightsEnabled: true,
   cameraMode: 'tv',
+  customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
   lightingMode: 'day',
   physics: { ...DEFAULT_PHYSICS_CONFIG },
   lockedSeed: null,
@@ -68,6 +81,7 @@ export function cloneShowPreset(preset: ShowPreset): ShowPreset {
   return {
     ...preset,
     customTrack: { ...preset.customTrack },
+    customCamera: { ...preset.customCamera },
     customFleetSlots: preset.customFleetSlots.map((slot) => ({ ...slot })),
     physics: { ...preset.physics },
     tags: preset.tags ? [...preset.tags] : undefined,
@@ -94,6 +108,7 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
     sirenMode: 'smart',
     emergencyLightsEnabled: true,
     cameraMode: 'tv',
+    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
     lightingMode: 'day',
     physics: {
       ...DEFAULT_PHYSICS_CONFIG,
@@ -119,7 +134,8 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
     simSpeed: 0.84,
     sirenMode: 'smart',
     emergencyLightsEnabled: true,
-    cameraMode: 'action',
+    cameraMode: 'auto',
+    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
     lightingMode: 'sunset',
     physics: {
       ...DEFAULT_PHYSICS_CONFIG,
@@ -147,6 +163,7 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
     sirenMode: 'smart',
     emergencyLightsEnabled: true,
     cameraMode: 'tv',
+    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
     lightingMode: 'day',
     physics: {
       ...DEFAULT_PHYSICS_CONFIG,
@@ -187,7 +204,8 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
     simSpeed: 0.8,
     sirenMode: 'continuous',
     emergencyLightsEnabled: true,
-    cameraMode: 'action',
+    cameraMode: 'auto',
+    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
     lightingMode: 'night',
     physics: {
       ...DEFAULT_PHYSICS_CONFIG,
@@ -216,6 +234,7 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
     sirenMode: 'off',
     emergencyLightsEnabled: true,
     cameraMode: 'tv',
+    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
     lightingMode: 'day',
     physics: {
       ...DEFAULT_PHYSICS_CONFIG,
@@ -242,6 +261,7 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
     sirenMode: 'smart',
     emergencyLightsEnabled: true,
     cameraMode: 'tv',
+    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
     lightingMode: 'sunset',
     physics: {
       ...DEFAULT_PHYSICS_CONFIG,

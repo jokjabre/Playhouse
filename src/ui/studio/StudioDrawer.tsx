@@ -24,12 +24,13 @@ import { useRef, useState } from 'react';
 import {
   BUILTIN_PHYSICS_PRESETS,
   BUILTIN_SECTION_PRESETS,
+  DEFAULT_CUSTOM_CAMERA_RIG,
   parseShowPresetJson,
   serializeShowPreset,
 } from '../../storage';
+import type { RecorderStatus } from '../../rendering/recorder/types';
 import { COURSE_PRESETS } from '../../track';
-import type { CameraMode, LightingMode, PhysicsConfig, ShowPreset } from '../../types';
-import { CameraAxesControl } from '../controls/CameraAxesControl';
+import type { LightingMode, PhysicsConfig, ShowPreset, ViewportFraming } from '../../types';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
 import { VisualsControl } from '../controls/VisualsControl';
 import {
@@ -40,12 +41,21 @@ import {
   type SliderRowDef,
 } from '../controls/physicsLab/sliderDefs';
 import type { StudioTabId } from '../menus/QuickDrawer';
+import { CameraDirectorTab } from './CameraDirectorTab';
 import { PackBuilder } from './PackBuilder';
+import { RecorderBar } from './RecorderBar';
+import { SeedLockControl } from './SeedLockControl';
 
 interface StudioDrawerProps {
   activeShow: ShowPreset;
   savedShows: ShowPreset[];
   initialTab?: StudioTabId;
+  currentSeed?: number;
+  viewportFraming?: ViewportFraming;
+  cleanRecordingMode?: boolean;
+  recorderSupported?: boolean;
+  recorderStatus?: RecorderStatus;
+  recordedSeconds?: number;
   onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
   onLoadShow: (preset: ShowPreset) => void;
   onSaveShowAs: (name: string) => void;
@@ -54,6 +64,14 @@ interface StudioDrawerProps {
   onNudgePack: (kind: 'drop' | 'rail-kick' | 'speed-pulse') => void;
   onRestartShow: () => void;
   onShuffleTrack: () => void;
+  onToggleSeedLock?: () => void;
+  onApplySeed?: (seed: number) => void;
+  onReplaySeed?: () => void;
+  onChangeFraming?: (framing: ViewportFraming) => void;
+  onToggleCleanMode?: () => void;
+  onStartRecord?: () => void;
+  onStopRecord?: () => void;
+  onTabChange?: (tab: StudioTabId) => void;
   onCloseToQuickDrawer: () => void;
   onCloseToLive: () => void;
 }
@@ -64,17 +82,6 @@ const STUDIO_TABS: Array<{ id: StudioTabId; label: string }> = [
   { id: 'physics', label: 'Physics' },
   { id: 'visuals', label: 'Visuals' },
   { id: 'camera', label: 'Camera' },
-];
-
-const CAMERA_MODES: Array<{ id: CameraMode; label: string }> = [
-  { id: 'tv', label: 'TV' },
-  { id: 'action', label: 'Action' },
-  { id: 'spin', label: 'Spin' },
-  { id: 'flyby', label: 'Flyby' },
-  { id: 'chase', label: 'Chase' },
-  { id: 'hood', label: 'Hood' },
-  { id: 'broadcast', label: 'Wide' },
-  { id: 'orbit', label: 'Orbit' },
 ];
 
 const LIGHTING_OPTIONS: Array<{ id: LightingMode; label: string }> = [
@@ -154,6 +161,10 @@ function SliderGroup({
 function ShowTab({
   activeShow,
   savedShows,
+  currentSeed,
+  onToggleSeedLock,
+  onApplySeed,
+  onReplaySeed,
   onLoadShow,
   onSaveShowAs,
   onDeleteShow,
@@ -161,6 +172,10 @@ function ShowTab({
 }: {
   activeShow: ShowPreset;
   savedShows: ShowPreset[];
+  currentSeed: number;
+  onToggleSeedLock: () => void;
+  onApplySeed: (seed: number) => void;
+  onReplaySeed: () => void;
   onLoadShow: (preset: ShowPreset) => void;
   onSaveShowAs: (name: string) => void;
   onDeleteShow: (id: string) => void;
@@ -210,6 +225,14 @@ function ShowTab({
 
   return (
     <div className="space-y-4">
+      <SeedLockControl
+        currentSeed={currentSeed}
+        lockedSeed={activeShow.lockedSeed}
+        onToggleLock={onToggleSeedLock}
+        onApplySeed={onApplySeed}
+        onReplaySeed={onReplaySeed}
+      />
+
       {/* Save Preset */}
       <div className="rounded-xl bg-slate-900/80 border border-slate-700/80 p-3 space-y-2.5">
         <div className="text-[11px] font-display font-bold uppercase tracking-wider text-slate-300">
@@ -606,60 +629,16 @@ function VisualsTab({
   );
 }
 
-function CameraTab({
-  activeShow,
-  onChangeShow,
-}: {
-  activeShow: ShowPreset;
-  onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
-}) {
-  return (
-    <div className="space-y-4">
-      <div className="space-y-2">
-        <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
-          Camera Mode
-        </div>
-        <div className="grid grid-cols-4 gap-1.5">
-          {CAMERA_MODES.map((m) => {
-            const active = activeShow.cameraMode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onChangeShow((prev) => ({ ...prev, cameraMode: m.id }))}
-                className={`min-h-[40px] rounded-lg border text-xs font-display font-bold cursor-pointer ${
-                  active
-                    ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
-                    : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
-                }`}
-              >
-                {m.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="pt-2 border-t border-slate-700/80">
-        <CameraAxesControl
-          values={activeShow.physics}
-          onChange={(patch) =>
-            onChangeShow((prev) => ({
-              ...prev,
-              physics: { ...prev.physics, ...patch },
-            }))
-          }
-        />
-      </div>
-    </div>
-  );
-}
-
 export function StudioDrawer({
   activeShow,
   savedShows,
   initialTab = 'show',
+  currentSeed = 1,
+  viewportFraming = 'fill',
+  cleanRecordingMode = false,
+  recorderSupported = false,
+  recorderStatus = 'idle',
+  recordedSeconds = 0,
   onChangeShow,
   onLoadShow,
   onSaveShowAs,
@@ -668,10 +647,23 @@ export function StudioDrawer({
   onNudgePack,
   onRestartShow,
   onShuffleTrack,
+  onToggleSeedLock = () => {},
+  onApplySeed = () => {},
+  onReplaySeed = () => {},
+  onChangeFraming = () => {},
+  onToggleCleanMode = () => {},
+  onStartRecord = () => {},
+  onStopRecord = () => {},
+  onTabChange,
   onCloseToQuickDrawer,
   onCloseToLive,
 }: StudioDrawerProps) {
   const [activeTab, setActiveTab] = useState<StudioTabId>(initialTab);
+
+  const handleSelectTab = (tab: StudioTabId) => {
+    setActiveTab(tab);
+    onTabChange?.(tab);
+  };
 
   return (
     <aside
@@ -764,6 +756,19 @@ export function StudioDrawer({
         </button>
       </div>
 
+      {/* Studio Framing & Recording Bar */}
+      <RecorderBar
+        framing={viewportFraming}
+        cleanRecordingMode={cleanRecordingMode}
+        recorderSupported={recorderSupported}
+        recorderStatus={recorderStatus}
+        recordedSeconds={recordedSeconds}
+        onChangeFraming={onChangeFraming}
+        onToggleCleanMode={onToggleCleanMode}
+        onStartRecord={onStartRecord}
+        onStopRecord={onStopRecord}
+      />
+
       {/* 5 Clean Tabs */}
       <div
         role="tablist"
@@ -779,7 +784,7 @@ export function StudioDrawer({
               role="tab"
               data-testid={`studio-tab-${tab.id}`}
               aria-selected={active}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => handleSelectTab(tab.id)}
               className={`min-h-[40px] rounded-lg px-1 py-1.5 text-[10px] font-display font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
                 active
                   ? 'bg-[#FF5A0A] text-white shadow'
@@ -803,6 +808,10 @@ export function StudioDrawer({
           <ShowTab
             activeShow={activeShow}
             savedShows={savedShows}
+            currentSeed={currentSeed}
+            onToggleSeedLock={onToggleSeedLock}
+            onApplySeed={onApplySeed}
+            onReplaySeed={onReplaySeed}
             onLoadShow={onLoadShow}
             onSaveShowAs={onSaveShowAs}
             onDeleteShow={onDeleteShow}
@@ -819,7 +828,22 @@ export function StudioDrawer({
           <VisualsTab activeShow={activeShow} onChangeShow={onChangeShow} />
         )}
         {activeTab === 'camera' && (
-          <CameraTab activeShow={activeShow} onChangeShow={onChangeShow} />
+          <CameraDirectorTab
+            cameraMode={activeShow.cameraMode}
+            customCamera={activeShow.customCamera}
+            onSelectCameraMode={(cameraMode) =>
+              onChangeShow((prev) => ({ ...prev, cameraMode }))
+            }
+            onChangeCustomCamera={(customCamera) =>
+              onChangeShow((prev) => ({ ...prev, cameraMode: 'custom', customCamera }))
+            }
+            onResetCustomCamera={() =>
+              onChangeShow((prev) => ({
+                ...prev,
+                customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
+              }))
+            }
+          />
         )}
       </div>
     </aside>

@@ -31,15 +31,22 @@ export type FleetPresetId =
 
 export type UiTier = 'live' | 'drawer' | 'studio' | 'garage';
 export type WheelId = 'chrome-5spoke' | 'gold-mesh' | 'aero-disc' | 'redline';
-export type CameraMode =
-  | 'tv'
-  | 'action'
-  | 'spin'
-  | 'flyby'
-  | 'chase'
-  | 'hood'
-  | 'broadcast'
-  | 'orbit';
+export type CameraMode = 'auto' | 'tv' | 'chase' | 'front' | 'flyby' | 'hood' | 'custom';
+export type CameraAnchor = 'pack' | 'lead-car' | 'player-car' | 'track-side';
+export type CameraMotion = 'follow' | 'orbit' | 'pass-by';
+export type ViewportFraming = 'fill' | '16:9' | '9:16';
+
+export interface CustomCameraRig {
+  anchor: CameraAnchor;
+  motion: CameraMotion;
+  side: number;       // -18..18 m
+  height: number;     // 1.5..24 m
+  back: number;       // -16..24 m
+  fov: number;        // 28..78 deg
+  orbitSpeed: number; // -2.0..2.0 rad/s
+  lookAhead: number;  // 0..18 m
+}
+
 export type GamePhase = 'title' | 'garage' | 'playing' | 'paused' | 'gameover';
 export type LoopCountSetting = 'random' | 0 | 1 | 2 | 3 | 5 | 'endless';
 export type CarCountSetting = number;
@@ -228,6 +235,7 @@ export interface ShowPreset {
   sirenMode: SirenMode;
   emergencyLightsEnabled: boolean;
   cameraMode: CameraMode;
+  customCamera: CustomCameraRig;
   lightingMode: LightingMode;
   physics: PhysicsConfig;
   lockedSeed: number | null;

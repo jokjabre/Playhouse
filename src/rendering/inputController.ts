@@ -1,4 +1,4 @@
-import type { GamePhase, UiTier } from '../types';
+import type { CameraMode, GamePhase, UiTier } from '../types';
 import { isBackKey, isTextInputElement } from '../ui/navigation/tvNavigation';
 
 export interface TouchDriveInput {
@@ -15,7 +15,10 @@ export interface ViewportInputState {
   onToggleDrawer: () => void;
   onCloseOverlay: () => void;
   onCameraCycle: () => void;
+  onSelectCamera?: (mode: CameraMode) => void;
   onToggleCleanTv: () => void;
+  onToggleCleanMode?: () => void;
+  onTogglePause?: () => void;
   onShuffleTrack: () => void;
   onToggleMute: () => void;
   onRestartRequest: () => void;
@@ -26,10 +29,21 @@ export interface ViewportInputState {
 
 export interface ViewportInputController {
   getPointerOrbitAngle: () => number;
+  getPointerZoomOffset: () => number;
   getManualDriveInput: () => { steer: number; tuck: boolean; brake: boolean };
   clearKeys: () => void;
   dispose: () => void;
 }
+
+const DIGIT_CAMERA_MAP: Record<string, CameraMode> = {
+  Digit1: 'auto',
+  Digit2: 'tv',
+  Digit3: 'chase',
+  Digit4: 'front',
+  Digit5: 'flyby',
+  Digit6: 'hood',
+  Digit7: 'custom',
+};
 
 export function createViewportInputController(
   domElement: HTMLElement,
@@ -37,6 +51,7 @@ export function createViewportInputController(
 ): ViewportInputController {
   const keysPressed = new Set<string>();
   let pointerOrbitAngle = 0;
+  let pointerZoomOffset = 0;
   let isDraggingOrbit = false;
   let lastPointerX = 0;
   let pointerDownX = 0;
@@ -64,15 +79,25 @@ export function createViewportInputController(
       return;
     }
 
+    const mappedCam = DIGIT_CAMERA_MAP[code];
+    if (mappedCam && (curPhase === 'playing' || curPhase === 'paused')) {
+      state.onSelectCamera?.(mappedCam);
+      return;
+    }
+
     if (code === 'KeyC' && curPhase === 'playing') {
       state.onCameraCycle();
       return;
     }
-    if (code === 'KeyH' && curPhase === 'playing') {
-      state.onToggleCleanTv();
+    if (code === 'KeyH' && (curPhase === 'playing' || curPhase === 'paused')) {
+      if (state.onToggleCleanMode) {
+        state.onToggleCleanMode();
+      } else {
+        state.onToggleCleanTv();
+      }
       return;
     }
-    if (code === 'KeyN' && curPhase === 'playing') {
+    if (code === 'KeyN' && (curPhase === 'playing' || curPhase === 'paused')) {
       state.onShuffleTrack();
       return;
     }
@@ -80,7 +105,10 @@ export function createViewportInputController(
       state.onToggleMute();
       return;
     }
-    if (code === 'KeyR' && (curPhase === 'playing' || curPhase === 'paused' || curPhase === 'gameover')) {
+    if (
+      code === 'KeyR' &&
+      (curPhase === 'playing' || curPhase === 'paused' || curPhase === 'gameover')
+    ) {
       state.onRestartRequest();
       return;
     }
@@ -89,6 +117,12 @@ export function createViewportInputController(
     const insideUiControl = Boolean(
       target?.closest('[role="dialog"], [data-hud-controls="true"], button, input, select'),
     );
+
+    if (code === 'Space' && state.autoPilot && (curPhase === 'playing' || curPhase === 'paused') && !insideUiControl) {
+      e.preventDefault();
+      state.onTogglePause?.();
+      return;
+    }
 
     if (code === 'KeyS' && !isManualDriveActive && !insideUiControl) {
       state.onPulseSiren?.();
@@ -147,16 +181,24 @@ export function createViewportInputController(
     isDraggingOrbit = false;
   };
 
+  const handleWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const step = Math.sign(e.deltaY) * 0.85;
+    pointerZoomOffset = Math.max(-10, Math.min(16, pointerZoomOffset + step));
+  };
+
   window.addEventListener('keydown', handleKeyDown);
   window.addEventListener('keyup', handleKeyUp);
   window.addEventListener('blur', handleWindowBlur);
   document.addEventListener('visibilitychange', handleWindowBlur);
   domElement.addEventListener('pointerdown', handlePointerDown);
+  domElement.addEventListener('wheel', handleWheel, { passive: false });
   window.addEventListener('pointermove', handlePointerMove);
   window.addEventListener('pointerup', handlePointerUp);
 
   return {
     getPointerOrbitAngle: () => pointerOrbitAngle,
+    getPointerZoomOffset: () => pointerZoomOffset,
     getManualDriveInput: () => {
       const touchInput = getState().touchInput;
       let steer = touchInput?.steer ?? 0;
@@ -174,6 +216,7 @@ export function createViewportInputController(
       window.removeEventListener('blur', handleWindowBlur);
       document.removeEventListener('visibilitychange', handleWindowBlur);
       domElement.removeEventListener('pointerdown', handlePointerDown);
+      domElement.removeEventListener('wheel', handleWheel);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     },

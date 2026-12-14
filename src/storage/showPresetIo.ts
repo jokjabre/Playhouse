@@ -1,6 +1,9 @@
 import type {
+  CameraAnchor,
   CameraMode,
+  CameraMotion,
   ChassisId,
+  CustomCameraRig,
   CustomFleetSlot,
   FleetPresetId,
   LightbarKind,
@@ -17,7 +20,11 @@ import {
   sanitizeCustomTrackConfig,
   sanitizePhysicsConfig,
 } from './physicsConfigIo';
-import { cloneShowPreset, getFactoryShowPreset } from './showPresets';
+import {
+  cloneShowPreset,
+  DEFAULT_CUSTOM_CAMERA_RIG,
+  getFactoryShowPreset,
+} from './showPresets';
 
 const VALID_CHASSIS: ReadonlySet<string> = new Set<ChassisId>([
   'twin-mill',
@@ -61,14 +68,24 @@ const VALID_FLEETS: ReadonlySet<string> = new Set<FleetPresetId>([
   'custom',
 ]);
 const VALID_CAMERAS: ReadonlySet<string> = new Set<CameraMode>([
+  'auto',
   'tv',
-  'action',
-  'spin',
-  'flyby',
   'chase',
+  'front',
+  'flyby',
   'hood',
-  'broadcast',
+  'custom',
+]);
+const VALID_CAMERA_ANCHORS: ReadonlySet<string> = new Set<CameraAnchor>([
+  'pack',
+  'lead-car',
+  'player-car',
+  'track-side',
+]);
+const VALID_CAMERA_MOTIONS: ReadonlySet<string> = new Set<CameraMotion>([
+  'follow',
   'orbit',
+  'pass-by',
 ]);
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
@@ -83,6 +100,43 @@ function clampNumber(value: unknown, fallback: number, min: number, max: number)
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
+}
+
+export function migrateLegacyCameraMode(
+  raw: unknown,
+): { mode: CameraMode; rigPatch?: Partial<CustomCameraRig> } {
+  if (raw === 'action') return { mode: 'auto' };
+  if (raw === 'broadcast') return { mode: 'tv' };
+  if (raw === 'spin') return { mode: 'custom', rigPatch: { motion: 'orbit', orbitSpeed: 0.45 } };
+  if (raw === 'orbit') return { mode: 'custom', rigPatch: { motion: 'orbit', orbitSpeed: 0 } };
+  if (typeof raw === 'string' && VALID_CAMERAS.has(raw)) {
+    return { mode: raw as CameraMode };
+  }
+  return { mode: 'auto' };
+}
+
+export function sanitizeCustomCameraRig(
+  raw?: Partial<CustomCameraRig> | null,
+): CustomCameraRig {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const anchor: CameraAnchor =
+    typeof src.anchor === 'string' && VALID_CAMERA_ANCHORS.has(src.anchor)
+      ? (src.anchor as CameraAnchor)
+      : DEFAULT_CUSTOM_CAMERA_RIG.anchor;
+  const motion: CameraMotion =
+    typeof src.motion === 'string' && VALID_CAMERA_MOTIONS.has(src.motion)
+      ? (src.motion as CameraMotion)
+      : DEFAULT_CUSTOM_CAMERA_RIG.motion;
+  return {
+    anchor,
+    motion,
+    side: clampNumber(src.side, DEFAULT_CUSTOM_CAMERA_RIG.side, -18, 18),
+    height: clampNumber(src.height, DEFAULT_CUSTOM_CAMERA_RIG.height, 1.5, 24),
+    back: clampNumber(src.back, DEFAULT_CUSTOM_CAMERA_RIG.back, -16, 24),
+    fov: clampNumber(src.fov, DEFAULT_CUSTOM_CAMERA_RIG.fov, 28, 78),
+    orbitSpeed: clampNumber(src.orbitSpeed, DEFAULT_CUSTOM_CAMERA_RIG.orbitSpeed, -2.0, 2.0),
+    lookAhead: clampNumber(src.lookAhead, DEFAULT_CUSTOM_CAMERA_RIG.lookAhead, 0, 18),
+  };
 }
 
 export function sanitizeCustomFleetSlot(raw: unknown): CustomFleetSlot | null {
@@ -153,10 +207,14 @@ export function sanitizeShowPreset(
     typeof raw.sirenMode === 'string' && VALID_SIREN_MODES.has(raw.sirenMode)
       ? (raw.sirenMode as SirenMode)
       : base.sirenMode;
-  const cameraMode: CameraMode =
-    typeof raw.cameraMode === 'string' && VALID_CAMERAS.has(raw.cameraMode)
-      ? (raw.cameraMode as CameraMode)
-      : base.cameraMode;
+  const migratedCamera =
+    raw.cameraMode !== undefined ? migrateLegacyCameraMode(raw.cameraMode) : null;
+  const cameraMode: CameraMode = migratedCamera ? migratedCamera.mode : base.cameraMode;
+  const customCamera: CustomCameraRig = sanitizeCustomCameraRig({
+    ...base.customCamera,
+    ...(migratedCamera?.rigPatch ?? {}),
+    ...(raw.customCamera ?? {}),
+  });
 
   const rawSlots = Array.isArray(raw.customFleetSlots) ? raw.customFleetSlots : base.customFleetSlots;
   const customFleetSlots: CustomFleetSlot[] = [];
@@ -216,6 +274,7 @@ export function sanitizeShowPreset(
         ? raw.emergencyLightsEnabled
         : base.emergencyLightsEnabled,
     cameraMode,
+    customCamera,
     lightingMode,
     physics: sanitizedPhysics,
     lockedSeed,

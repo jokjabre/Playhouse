@@ -23,6 +23,7 @@ import type {
   CameraMode,
   CarCountSetting,
   CarCustomization,
+  CustomCameraRig,
   CustomFleetSlot,
   CustomTrackConfig,
   FleetPresetId,
@@ -38,8 +39,10 @@ import type {
   StartMode,
   TrackCourse,
   UiTier,
+  ViewportFraming,
 } from '../types';
 import { buildSkyOceanEnvironment } from './environment';
+import { computeFramedViewport } from './framingController';
 import {
   computeEffectivePixelRatio,
   createAdaptiveQualityController,
@@ -52,7 +55,20 @@ import { createGaragePedestal } from './models/garagePedestal';
 import { createParticleSystem } from './particles';
 import { createDesktopPostProcessing, type PostProcessingHandle } from './postProcessing';
 import { completeShowPanArrival, type RaceFlowState, stepRaceFinishFlow } from './raceFlow';
+import {
+  createMediaRecorderEngine,
+  type RecorderStatus,
+  triggerVideoDownload,
+} from './recorder';
 import { buildTrackMesh, type TrackMeshHandle } from './track';
+
+export interface ViewportRecorderHandle {
+  isSupported: () => boolean;
+  startRecording: (fileNameBase?: string) => Promise<void>;
+  stopRecording: () => Promise<void>;
+  getStatus: () => RecorderStatus;
+  getElapsedSec: () => number;
+}
 
 interface RaceViewportProps {
   phase: GamePhase;
@@ -74,20 +90,27 @@ interface RaceViewportProps {
   demoNudgeSignal: { id: number; kind: 'drop' | 'rail-kick' | 'speed-pulse' } | null;
   audioUnlockSignal: number;
   cameraMode: CameraMode;
+  customCamera: CustomCameraRig;
+  viewportFraming: ViewportFraming;
   autoPilot: boolean;
   muted: boolean;
   raceRunId: number;
+  recorderRef?: { current: ViewportRecorderHandle | null };
   onCountdownChange: (count: number) => void;
   onRaceFinish: (snapshot: RaceSnapshot) => void;
   onEndlessStageAdvance: () => void;
   onToggleDrawer: () => void;
   onCloseOverlay: () => void;
   onCameraCycle: () => void;
+  onSelectCamera: (mode: CameraMode) => void;
   onToggleMute: () => void;
   onToggleCleanTv: () => void;
+  onToggleCleanMode: () => void;
+  onTogglePause: () => void;
   onRestartRequest: () => void;
   onShuffleTrack: () => void;
   onAudioUnlocked?: () => void;
+  onRecorderStateChange?: (status: RecorderStatus, elapsedSec: number) => void;
   touchInputRef?: { current: TouchDriveInput };
   onCanvasTap?: () => void;
   onFpsUpdate?: (fps: number) => void;
@@ -133,19 +156,24 @@ export function RaceViewport(props: RaceViewportProps) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.LinearToneMapping;
     renderer.toneMappingExposure = propsRef.current.physicsConfig.visualExposure;
-    renderer.setPixelRatio(
-      computeEffectivePixelRatio(
-        profile,
-        container.clientWidth || window.innerWidth,
-        dynamicScale,
-      ),
+    const initContainerW = container.clientWidth || window.innerWidth;
+    const initContainerH = Math.max(1, container.clientHeight || window.innerHeight);
+    const initRect = computeFramedViewport(
+      initContainerW,
+      initContainerH,
+      propsRef.current.viewportFraming,
     );
+    const initPr = computeEffectivePixelRatio(profile, initRect.width, dynamicScale);
+    renderer.setPixelRatio(initPr);
     renderer.shadowMap.enabled = profile.shadowsEnabled;
     renderer.shadowMap.type = profile.tier === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+    renderer.setSize(initRect.width, initRect.height, false);
     renderer.domElement.style.display = 'block';
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.position = 'absolute';
+    renderer.domElement.style.width = `${initRect.width}px`;
+    renderer.domElement.style.height = `${initRect.height}px`;
+    renderer.domElement.style.left = `${initRect.offsetX}px`;
+    renderer.domElement.style.top = `${initRect.offsetY}px`;
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
@@ -164,23 +192,15 @@ export function RaceViewport(props: RaceViewportProps) {
 
     const lightingRig = createCoastalLightingRig(renderer, scene, profile);
 
-    const camera = new THREE.PerspectiveCamera(
-      48,
-      (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight),
-      0.2,
-      1650,
-    );
+    const camera = new THREE.PerspectiveCamera(48, initRect.aspect, 0.2, 1650);
 
     const skyStudio = buildSkyOceanEnvironment(maxAniso, { lowPower: profile.oceanLowPower });
     scene.add(skyStudio.group);
     const particles = createParticleSystem(scene);
     const garagePedestal = createGaragePedestal(scene, maxAniso);
 
-    const initW = container.clientWidth || window.innerWidth;
-    const initH = Math.max(1, container.clientHeight || window.innerHeight);
-    const initPr = computeEffectivePixelRatio(profile, initW, dynamicScale);
     const postProcessing: PostProcessingHandle | null = profile.postProcessingEnabled
-      ? createDesktopPostProcessing(renderer, scene, camera, initW, initH, initPr)
+      ? createDesktopPostProcessing(renderer, scene, camera, initRect.width, initRect.height, initPr)
       : null;
 
     let course: TrackCourse = resolveCourse(
@@ -416,6 +436,45 @@ export function RaceViewport(props: RaceViewportProps) {
       }
     };
 
+    const recorderEngine = createMediaRecorderEngine();
+    let lastReportedRecSec = -1;
+
+    const bindRecorderHandle = () => {
+      if (!propsRef.current.recorderRef) return;
+      propsRef.current.recorderRef.current = {
+        isSupported: () => recorderEngine.isSupported(),
+        getStatus: () => recorderEngine.getStatus(),
+        getElapsedSec: () => recorderEngine.getElapsedSec(),
+        startRecording: async (fileNameBase?: string) => {
+          unlockAudio();
+          const audioStream = sound.getMasterAudioStream();
+          await recorderEngine.start({
+            canvas: renderer.domElement,
+            audioStream,
+            targetFps: 60,
+            fileNameBase,
+          });
+          lastReportedRecSec = 0;
+          propsRef.current.onRecorderStateChange?.('recording', 0);
+        },
+        stopRecording: async () => {
+          if (recorderEngine.getStatus() !== 'recording') return;
+          propsRef.current.onRecorderStateChange?.(
+            'finalizing',
+            Math.floor(recorderEngine.getElapsedSec()),
+          );
+          try {
+            const result = await recorderEngine.stop();
+            triggerVideoDownload(result.blob, result.suggestedFilename);
+          } finally {
+            lastReportedRecSec = -1;
+            propsRef.current.onRecorderStateChange?.('idle', 0);
+          }
+        },
+      };
+    };
+    bindRecorderHandle();
+
     let currentDominantSiren: SirenKind = 'none';
 
     const inputCtrl = createViewportInputController(renderer.domElement, () => ({
@@ -426,7 +485,10 @@ export function RaceViewport(props: RaceViewportProps) {
       onToggleDrawer: propsRef.current.onToggleDrawer,
       onCloseOverlay: propsRef.current.onCloseOverlay,
       onCameraCycle: propsRef.current.onCameraCycle,
+      onSelectCamera: propsRef.current.onSelectCamera,
       onToggleCleanTv: propsRef.current.onToggleCleanTv,
+      onToggleCleanMode: propsRef.current.onToggleCleanMode,
+      onTogglePause: propsRef.current.onTogglePause,
       onShuffleTrack: propsRef.current.onShuffleTrack,
       onToggleMute: propsRef.current.onToggleMute,
       onRestartRequest: propsRef.current.onRestartRequest,
@@ -439,15 +501,26 @@ export function RaceViewport(props: RaceViewportProps) {
       onUnlockAudio: unlockAudio,
     }));
 
+    let appliedFraming: ViewportFraming = propsRef.current.viewportFraming;
     const handleResize = () => {
-      const w = container.clientWidth || window.innerWidth;
-      const h = Math.max(1, container.clientHeight || window.innerHeight);
-      const pr = computeEffectivePixelRatio(profile, w, dynamicScale);
-      camera.aspect = w / h;
+      const containerW = container.clientWidth || window.innerWidth;
+      const containerH = Math.max(1, container.clientHeight || window.innerHeight);
+      const rect = computeFramedViewport(
+        containerW,
+        containerH,
+        propsRef.current.viewportFraming,
+      );
+      appliedFraming = propsRef.current.viewportFraming;
+      const pr = computeEffectivePixelRatio(profile, rect.width, dynamicScale);
+      camera.aspect = rect.aspect;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(pr);
-      renderer.setSize(w, h);
-      postProcessing?.setSize(w, h, pr);
+      renderer.setSize(rect.width, rect.height, false);
+      renderer.domElement.style.width = `${rect.width}px`;
+      renderer.domElement.style.height = `${rect.height}px`;
+      renderer.domElement.style.left = `${rect.offsetX}px`;
+      renderer.domElement.style.top = `${rect.offsetY}px`;
+      postProcessing?.setSize(rect.width, rect.height, pr);
     };
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
@@ -493,7 +566,7 @@ export function RaceViewport(props: RaceViewportProps) {
     let tvDirectorClock = 0;
     const camDirector = createCameraDirectorState();
     const isSpectatorFollowMode = (mode: CameraMode) =>
-      mode === 'tv' || mode === 'action' || mode === 'spin' || mode === 'flyby';
+      mode === 'auto' || mode === 'tv' || mode === 'front' || mode === 'flyby' || mode === 'custom';
     let lastPhase: GamePhase = propsRef.current.phase;
     let lastTimestamp = performance.now();
     let lastPlayerCarRef = propsRef.current.playerCar;
@@ -633,6 +706,16 @@ export function RaceViewport(props: RaceViewportProps) {
       }
 
       const p = propsRef.current;
+      if (p.viewportFraming !== appliedFraming) {
+        handleResize();
+      }
+      if (recorderEngine.getStatus() === 'recording') {
+        const recSec = Math.floor(recorderEngine.getElapsedSec());
+        if (recSec !== lastReportedRecSec) {
+          lastReportedRecSec = recSec;
+          p.onRecorderStateChange?.('recording', recSec);
+        }
+      }
       sound.setMuted(p.muted);
       sound.setSirenMode(p.sirenMode);
 
@@ -998,6 +1081,7 @@ export function RaceViewport(props: RaceViewportProps) {
         camInitialized,
         phase: p.phase,
         cameraMode: p.cameraMode,
+        customCamera: p.customCamera,
         course,
         racers,
         sortedNow: postSortedNow,
@@ -1008,6 +1092,7 @@ export function RaceViewport(props: RaceViewportProps) {
         titleOrbitTime,
         garagePosition: garagePedestal.group.position,
         pointerOrbitAngle: inputCtrl.getPointerOrbitAngle(),
+        pointerZoomOffset: inputCtrl.getPointerZoomOffset(),
         tvDirectorClock,
         trauma,
         showPanningToNext: flow.showPanningToNext,
@@ -1030,7 +1115,7 @@ export function RaceViewport(props: RaceViewportProps) {
         );
       } else if (p.phase === 'title') {
         lightingRig.updateSunTarget(titleCenter.x, titleCenter.y, titleCenter.z);
-      } else if (p.cameraMode === 'tv') {
+      } else if (p.cameraMode === 'tv' || p.cameraMode === 'auto' || p.cameraMode === 'front') {
         lightingRig.updateSunTarget(camDirector.lookPos.x, camDirector.lookPos.y, camDirector.lookPos.z);
       } else {
         const fIdx = racerIndexById.get(postFocusCar.id) ?? -1;
@@ -1088,6 +1173,10 @@ export function RaceViewport(props: RaceViewportProps) {
       window.clearTimeout(frameId);
       resizeObserver.disconnect();
       inputCtrl.dispose();
+      recorderEngine.dispose();
+      if (propsRef.current.recorderRef) {
+        propsRef.current.recorderRef.current = null;
+      }
       physicsEngine.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
@@ -1107,12 +1196,17 @@ export function RaceViewport(props: RaceViewportProps) {
     };
   }, []);
 
+  const isCroppedFrame = props.viewportFraming !== 'fill';
+
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#C5E6FF]">
+    <div
+      data-framing={props.viewportFraming}
+      className={`fixed inset-0 overflow-hidden ${isCroppedFrame ? 'bg-black' : 'bg-[#C5E6FF]'}`}
+    >
       <div
         ref={mountRef}
         data-testid="race-canvas-mount"
-        className="w-full h-full"
+        className="relative w-full h-full"
       />
       {contextLost && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/90 text-white p-6">

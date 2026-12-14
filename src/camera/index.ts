@@ -12,6 +12,8 @@ export {
 export {
   type CameraFrameContext,
   type CameraUpdateResult,
+  computeCustomRigOffset,
+  type CustomRigOffset,
   initTitleCameraLook,
   updateCamera,
 } from './modes';
