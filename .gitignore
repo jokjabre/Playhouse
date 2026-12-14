@@ -49,3 +49,10 @@ tmp/
 temp/
 *.tmp
 *.bak
+
+# Android TV wrapper build outputs & signing keys
+android-tv/.gradle/
+android-tv/app/build/
+android-tv/local.properties
+android-tv/*.jks
+

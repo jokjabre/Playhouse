@@ -33,6 +33,7 @@ import type {
   SirenMode,
 } from '../../types';
 import { CommunityBrowser } from '../community/CommunityBrowser';
+import { TvAppDownloadCard } from '../controls/TvAppDownloadCard';
 
 export interface RemoteControllerViewProps {
   initialRoomCode: string;
@@ -602,6 +603,8 @@ export function RemoteControllerView({
                   })}
                 </div>
               </section>
+
+              <TvAppDownloadCard />
             </>
           )}
         </div>

@@ -28,6 +28,7 @@ import { CommunityBrowser } from '../community/CommunityBrowser';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
 import { FleetPicker } from '../controls/FleetPicker';
 import { ShowPresetList } from '../controls/ShowPresetList';
+import { TvAppDownloadCard } from '../controls/TvAppDownloadCard';
 
 export type StudioTabId = 'show' | 'track' | 'physics' | 'visuals' | 'camera';
 
@@ -676,6 +677,8 @@ export function QuickDrawer({
             <SlidersHorizontal className="w-4 h-4" />
             <span>Open Director Studio</span>
           </button>
+
+          <TvAppDownloadCard />
         </section>
           </>
         )}
