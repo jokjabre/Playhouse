@@ -48,6 +48,7 @@
         <!-- P -->
         <path
             android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
             android:pathData="M0,0 H13 C17,0 19,2 19,7 C19,12 17,15 13,15 H5 V24 H0 Z M5,4 V11 H12 C13.5,11 14,10 14,7.5 C14,5 13.5,4 12,4 Z" />
         <!-- L -->
         <path
@@ -56,6 +57,7 @@
         <!-- A -->
         <path
             android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
             android:pathData="M48,0 H54 L63,24 H57.5 L55.8,19 H46.2 L44.5,24 H39 Z M47.6,14.8 H54.4 L51,5.2 Z" />
         <!-- Y -->
         <path
@@ -68,6 +70,7 @@
         <!-- O -->
         <path
             android:fillColor="#FF5A0A"
+            android:fillType="evenOdd"
             android:pathData="M113,5 C113,1.5 116,0 122,0 C128,0 131,1.5 131,5 V19 C131,22.5 128,24 122,24 C116,24 113,22.5 113,19 Z M118,5.5 V18.5 C118,19.4 119.3,19.8 122,19.8 C124.7,19.8 126,19.4 126,18.5 V5.5 C126,4.6 124.7,4.2 122,4.2 C119.3,4.2 118,4.6 118,5.5 Z" />
         <!-- U -->
         <path
