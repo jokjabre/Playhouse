@@ -95,7 +95,7 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
   };
 
   const shareUrl = publishedId
-    ? `${typeof window !== 'undefined' ? window.location.origin : ''}/?show=${encodeURIComponent(publishedId)}`
+    ? `${typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '/'}?show=${encodeURIComponent(publishedId)}`
     : '';
 
   const handleCopyShareUrl = async () => {

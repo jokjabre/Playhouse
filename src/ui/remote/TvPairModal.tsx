@@ -23,8 +23,11 @@ export function TvPairModal({
 
   const pairUrl = useMemo(() => {
     if (!roomCode) return '';
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    return `${origin}/?remote=${encodeURIComponent(roomCode)}`;
+    const base =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : '/';
+    return `${base}?remote=${encodeURIComponent(roomCode)}`;
   }, [roomCode]);
 
   const qrDataUrl = useMemo(() => (pairUrl ? buildQrSvgDataUrl(pairUrl) : ''), [pairUrl]);

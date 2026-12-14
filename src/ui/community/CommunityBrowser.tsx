@@ -145,8 +145,11 @@ export function CommunityBrowser({
   };
 
   const handleCopyLink = async (id: string) => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const url = `${origin}/?show=${encodeURIComponent(id)}`;
+    const base =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : '/';
+    const url = `${base}?show=${encodeURIComponent(id)}`;
     await copyToClipboard(url);
     setCopiedId(id);
     window.setTimeout(() => {
