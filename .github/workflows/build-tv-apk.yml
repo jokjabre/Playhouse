@@ -7,7 +7,7 @@ on:
         description: 'Hosted Playhouse URL loaded by the Android TV app'
         required: false
         type: string
-        default: 'https://jokjabre.github.io/Playhouse/?tv=1'
+        default: 'https://jokjabre.github.io/Playhouse/'
       publish_release:
         description: 'Publish playhouse-tv.apk to a GitHub Release'
         required: false
@@ -77,7 +77,7 @@ jobs:
 
       - name: Build signed release APK
         env:
-          PLAYHOUSE_URL: ${{ inputs.playhouse_url || 'https://jokjabre.github.io/Playhouse/?tv=1' }}
+          PLAYHOUSE_URL: ${{ inputs.playhouse_url || 'https://jokjabre.github.io/Playhouse/' }}
         run: |
           gradle -p android-tv assembleRelease -PPLAYHOUSE_URL="$PLAYHOUSE_URL"
 

@@ -1,8 +1,10 @@
 export {
+  clearGraphicsQuality,
   deleteUserShowPreset,
   loadActiveSession,
   loadFactoryPhysics,
   loadFavoritePresetIds,
+  loadGraphicsQuality,
   loadPersonalBests,
   loadSavedCar,
   loadUserShowPresets,
@@ -12,6 +14,7 @@ export {
   saveCarCustomization,
   saveDefaultRacePhysics,
   saveFactoryPhysics,
+  saveGraphicsQuality,
   saveUserShowPreset,
   toggleFavoritePresetId,
 } from './localStore';

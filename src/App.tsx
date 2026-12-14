@@ -17,15 +17,18 @@ import { pickNextVarietyShow } from './rendering/varietyDirector';
 import {
   BUILTIN_SECTION_PRESETS,
   BUILTIN_SHOW_PRESETS,
+  clearGraphicsQuality,
   cloneShowPreset,
   deleteUserShowPreset,
   loadActiveSession,
   loadFavoritePresetIds,
+  loadGraphicsQuality,
   loadSavedCar,
   loadUserShowPresets,
   resetToFactoryShowPreset,
   saveActiveSession,
   saveCarCustomization,
+  saveGraphicsQuality,
   saveUserShowPreset,
   toggleFavoritePresetId,
 } from './storage';
@@ -35,6 +38,9 @@ import type {
   CarCustomization,
   FleetPresetId,
   GamePhase,
+  GraphicsProfileSource,
+  GraphicsQuality,
+  GraphicsTier,
   LightingMode,
   LoopCountSetting,
   RaceSnapshot,
@@ -252,6 +258,16 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   );
   const [endlessStage, setEndlessStage] = useState<number>(1);
   const [raceRunId, setRaceRunId] = useState<number>(1);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality | null>(() =>
+    loadGraphicsQuality(),
+  );
+  const [resolvedGraphicsTier, setResolvedGraphicsTier] = useState<GraphicsTier>(
+    () => graphicsQuality ?? 'high',
+  );
+  const [graphicsProfileSource, setGraphicsProfileSource] = useState<GraphicsProfileSource>(() =>
+    graphicsQuality ? 'saved' : 'auto',
+  );
+  const [graphicsQualityRevision, setGraphicsQualityRevision] = useState<number>(0);
   const [countdownNum, setCountdownNum] = useState<number>(0);
   const [lastSnapshot, setLastSnapshot] = useState<RaceSnapshot | null>(null);
   const [muted, setMuted] = useState<boolean>(false);
@@ -739,6 +755,42 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setUiTier('studio');
   }, []);
 
+  const handleGraphicsProfileResolved = useCallback(
+    (tier: GraphicsTier, source: GraphicsProfileSource) => {
+      setResolvedGraphicsTier(tier);
+      setGraphicsProfileSource(source);
+      if (source === 'auto' && tier !== 'software') {
+        saveGraphicsQuality(tier);
+        setGraphicsQuality(tier);
+      }
+    },
+    [],
+  );
+
+  const handleSelectGraphicsQuality = useCallback(
+    (next: GraphicsQuality) => {
+      if (
+        resolvedGraphicsTier === next &&
+        graphicsQuality === next &&
+        graphicsProfileSource === 'saved'
+      ) {
+        return;
+      }
+      saveGraphicsQuality(next);
+      setGraphicsQuality(next);
+      setResolvedGraphicsTier(next);
+      setGraphicsProfileSource('saved');
+      setGraphicsQualityRevision((r) => r + 1);
+    },
+    [graphicsProfileSource, graphicsQuality, resolvedGraphicsTier],
+  );
+
+  const handleAutoDetectGraphicsQuality = useCallback(() => {
+    clearGraphicsQuality();
+    setGraphicsQuality(null);
+    setGraphicsQualityRevision((r) => r + 1);
+  }, []);
+
   const cloudReady = isFirebaseConfigured();
 
   return (
@@ -772,6 +824,9 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           autoPilot={autoPilot}
           muted={muted}
           raceRunId={raceRunId}
+          graphicsQuality={graphicsQuality}
+          graphicsQualityRevision={graphicsQualityRevision}
+          onGraphicsProfileResolved={handleGraphicsProfileResolved}
           recorderRef={recorderRef}
           onCountdownChange={setCountdownNum}
           onRaceFinish={handleRaceFinish}
@@ -850,6 +905,10 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
             onOpenGarage={() => setUiTier('garage')}
             onOpenStudio={handleOpenStudio}
             onClose={() => setUiTier('live')}
+            graphicsTier={resolvedGraphicsTier}
+            graphicsSource={graphicsProfileSource}
+            onSelectGraphicsQuality={handleSelectGraphicsQuality}
+            onAutoDetectGraphicsQuality={handleAutoDetectGraphicsQuality}
           />
         </Suspense>
       )}
@@ -885,6 +944,10 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
             onOpenPublishModal={() => setPublishModalOpen(true)}
             onCloseToQuickDrawer={() => setUiTier('drawer')}
             onCloseToLive={() => setUiTier('live')}
+            graphicsTier={resolvedGraphicsTier}
+            graphicsSource={graphicsProfileSource}
+            onSelectGraphicsQuality={handleSelectGraphicsQuality}
+            onAutoDetectGraphicsQuality={handleAutoDetectGraphicsQuality}
           />
         </Suspense>
       )}

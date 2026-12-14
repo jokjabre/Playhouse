@@ -8,7 +8,7 @@ fun resolveSetting(name: String): String? =
         ?: System.getenv(name)?.takeIf { it.isNotBlank() }
 
 val playhouseUrl = resolveSetting("PLAYHOUSE_URL")
-    ?: "https://jokjabre.github.io/Playhouse/?tv=1"
+    ?: "https://jokjabre.github.io/Playhouse/"
 val escapedPlayhouseUrl = playhouseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
 val keystorePath = resolveSetting("ANDROID_KEYSTORE_PATH")

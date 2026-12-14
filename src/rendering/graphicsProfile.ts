@@ -1,7 +1,10 @@
-export type GraphicsTier = 'high' | 'medium' | 'tv-low' | 'software';
+import type { GraphicsProfileSource, GraphicsQuality, GraphicsTier } from '../types';
+
+export type { GraphicsProfileSource, GraphicsQuality, GraphicsTier } from '../types';
 
 export interface GraphicsProfile {
   tier: GraphicsTier;
+  source: GraphicsProfileSource;
   isSoftwareGl: boolean;
   isWebGl2: boolean;
   gpuRenderer: string;
@@ -64,8 +67,81 @@ function parseMaxFpsOverride(params: URLSearchParams): number | null {
   return Math.max(15, Math.min(240, Math.round(parsed)));
 }
 
+export interface GraphicsProbeOverride {
+  hasContext: boolean;
+  isWebGl2: boolean;
+  gpuRenderer: string;
+  userAgent?: string;
+  isCoarsePointer?: boolean;
+}
+
+export interface DetectGraphicsProfileOptions {
+  savedQuality?: GraphicsQuality | null;
+  ignoreUrlOverride?: boolean;
+  probe?: GraphicsProbeOverride;
+}
+
+function parseQualityOverride(params: URLSearchParams): GraphicsQuality | 'auto' | null {
+  const raw = params.get('quality');
+  if (raw === 'high') return 'high';
+  if (raw === 'medium') return 'medium';
+  if (raw === 'tv' || raw === 'tv-low' || raw === 'low') return 'tv-low';
+  if (raw === 'auto') return 'auto';
+  return null;
+}
+
+function detectAutoGraphicsTier(
+  isWebGl2: boolean,
+  gpuRenderer: string,
+  userAgent: string,
+  isCoarsePointer: boolean,
+): GraphicsQuality {
+  if (SMART_TV_UA_RE.test(userAgent) || LOW_POWER_GPU_RE.test(gpuRenderer) || !isWebGl2) {
+    return 'tv-low';
+  }
+  // CPU core count says nothing about GPU strength (a 4-thread desktop can have a fast GPU),
+  // so only touch-first devices drop to the medium tier.
+  if (isCoarsePointer) {
+    return 'medium';
+  }
+  return 'high';
+}
+
+function probeWebGlCapabilities(): {
+  hasContext: boolean;
+  isWebGl2: boolean;
+  gpuRenderer: string;
+} {
+  let isWebGl2 = false;
+  let gpuRenderer = 'unknown';
+  let hasContext = false;
+
+  if (typeof document === 'undefined') {
+    return { hasContext, isWebGl2, gpuRenderer };
+  }
+
+  try {
+    const canvas = document.createElement('canvas');
+    const gl2 = canvas.getContext('webgl2');
+    const gl = gl2 ?? canvas.getContext('webgl');
+    if (gl) {
+      hasContext = true;
+      isWebGl2 = Boolean(gl2);
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+      gpuRenderer = String(gl.getParameter(param) || 'unknown');
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  } catch {
+    hasContext = false;
+  }
+
+  return { hasContext, isWebGl2, gpuRenderer };
+}
+
 function buildProfileForTier(
   tier: GraphicsTier,
+  source: GraphicsProfileSource,
   isSoftwareGl: boolean,
   isWebGl2: boolean,
   gpuRenderer: string,
@@ -75,6 +151,7 @@ function buildProfileForTier(
   if (tier === 'high') {
     return {
       tier,
+      source,
       isSoftwareGl,
       isWebGl2,
       gpuRenderer,
@@ -99,6 +176,7 @@ function buildProfileForTier(
   if (tier === 'medium') {
     return {
       tier,
+      source,
       isSoftwareGl,
       isWebGl2,
       gpuRenderer,
@@ -122,6 +200,7 @@ function buildProfileForTier(
 
   return {
     tier,
+    source,
     isSoftwareGl,
     isWebGl2,
     gpuRenderer,
@@ -147,26 +226,11 @@ function buildProfileForTier(
  * Probes WebGL2 (falling back to WebGL1 so hardware-accelerated Smart TVs are never
  * misclassified as software renderers) and selects an appropriate GPU tier.
  */
-export function detectGraphicsProfile(search = ''): GraphicsProfile {
-  let isWebGl2 = false;
-  let gpuRenderer = 'unknown';
-  let hasContext = false;
-
-  try {
-    const canvas = document.createElement('canvas');
-    const gl2 = canvas.getContext('webgl2');
-    const gl = gl2 ?? canvas.getContext('webgl');
-    if (gl) {
-      hasContext = true;
-      isWebGl2 = Boolean(gl2);
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      gpuRenderer = String(gl.getParameter(param) || 'unknown');
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-    }
-  } catch {
-    hasContext = false;
-  }
+export function detectGraphicsProfile(
+  search = '',
+  options: DetectGraphicsProfileOptions = {},
+): GraphicsProfile {
+  const { hasContext, isWebGl2, gpuRenderer } = options.probe ?? probeWebGlCapabilities();
 
   const params = new URLSearchParams(search);
   const maxFpsOverride = parseMaxFpsOverride(params);
@@ -174,38 +238,75 @@ export function detectGraphicsProfile(search = ''): GraphicsProfile {
 
   const isSoftwareGl = !hasContext || SOFTWARE_GL_RE.test(gpuRenderer);
   if (isSoftwareGl) {
-    return buildProfileForTier('software', true, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
+    return buildProfileForTier(
+      'software',
+      'software',
+      true,
+      isWebGl2,
+      gpuRenderer,
+      maxFpsOverride,
+      bloomDisabled,
+    );
   }
 
-  const override = params.get('quality');
-  if (override === 'high') {
-    return buildProfileForTier('high', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
-  }
-  if (override === 'medium') {
-    return buildProfileForTier('medium', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
-  }
-  if (override === 'tv') {
-    return buildProfileForTier('tv-low', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
+  const getAutoTier = (): GraphicsQuality => {
+    const ua =
+      options.probe?.userAgent ??
+      (typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
+    const isCoarsePointer =
+      options.probe?.isCoarsePointer ??
+      (typeof window !== 'undefined' &&
+        window.matchMedia?.('(pointer: coarse)').matches === true);
+    return detectAutoGraphicsTier(isWebGl2, gpuRenderer, ua, isCoarsePointer);
+  };
+
+  if (!options.ignoreUrlOverride) {
+    const urlOverride = parseQualityOverride(params);
+    if (urlOverride === 'auto') {
+      return buildProfileForTier(
+        getAutoTier(),
+        'url',
+        false,
+        isWebGl2,
+        gpuRenderer,
+        maxFpsOverride,
+        bloomDisabled,
+      );
+    }
+    if (urlOverride) {
+      return buildProfileForTier(
+        urlOverride,
+        'url',
+        false,
+        isWebGl2,
+        gpuRenderer,
+        maxFpsOverride,
+        bloomDisabled,
+      );
+    }
   }
 
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  const isSmartTv = SMART_TV_UA_RE.test(ua);
-  const isWeakGpu = LOW_POWER_GPU_RE.test(gpuRenderer);
-  if (isSmartTv || isWeakGpu || !isWebGl2) {
-    return buildProfileForTier('tv-low', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
+  if (options.savedQuality) {
+    return buildProfileForTier(
+      options.savedQuality,
+      'saved',
+      false,
+      isWebGl2,
+      gpuRenderer,
+      maxFpsOverride,
+      bloomDisabled,
+    );
   }
 
-  // CPU core count says nothing about GPU strength (a 4-thread desktop can have a fast GPU),
-  // so only touch-first devices drop to the medium tier.
-  const isCoarsePointer =
-    typeof window !== 'undefined' &&
-    window.matchMedia?.('(pointer: coarse)').matches === true;
-
-  if (isCoarsePointer) {
-    return buildProfileForTier('medium', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
-  }
-
-  return buildProfileForTier('high', false, isWebGl2, gpuRenderer, maxFpsOverride, bloomDisabled);
+  return buildProfileForTier(
+    getAutoTier(),
+    'auto',
+    false,
+    isWebGl2,
+    gpuRenderer,
+    maxFpsOverride,
+    bloomDisabled,
+  );
 }
 
 /**

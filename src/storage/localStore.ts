@@ -3,6 +3,7 @@ import { DEFAULT_PHYSICS_CONFIG } from "../physics";
 import type {
   CarCustomization,
   CustomTrackConfig,
+  GraphicsQuality,
   PhysicsConfig,
   PhysicsPreset,
   PhysicsSectionId,
@@ -25,6 +26,43 @@ const CUSTOM_TRACK_KEY = 'apex-diecast-custom-track-v1';
 const ACTIVE_SHOW_KEY = 'playhouse-active-show-v1';
 const USER_SHOW_PRESETS_KEY = 'playhouse-user-shows-v1';
 const FAVORITE_SHOW_IDS_KEY = 'playhouse-favorite-shows-v1';
+const GRAPHICS_QUALITY_KEY = 'playhouse-graphics-quality-v1';
+
+const VALID_GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['high', 'medium', 'tv-low'];
+
+export function loadGraphicsQuality(): GraphicsQuality | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(GRAPHICS_QUALITY_KEY);
+    if (!raw) return null;
+    return VALID_GRAPHICS_QUALITIES.includes(raw as GraphicsQuality)
+      ? (raw as GraphicsQuality)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveGraphicsQuality(quality: GraphicsQuality): void {
+  try {
+    if (!VALID_GRAPHICS_QUALITIES.includes(quality)) return;
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(GRAPHICS_QUALITY_KEY, quality);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearGraphicsQuality(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(GRAPHICS_QUALITY_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 
 export function loadCustomTrackConfig(): CustomTrackConfig {

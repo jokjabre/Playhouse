@@ -5,7 +5,7 @@ Playhouse ships with a lightweight native Android TV wrapper (`android-tv/`, ~2�
 - **Keep-screen-on** enabled so your TV never sleeps mid-show
 - **Instant unmuted Web Audio** (engines & sirens work immediately on boot)
 - **D-pad Back handling** (single press closes open menus; double press within 2 seconds exits the app)
-- **Automatic `tv-low` graphics mode** for smooth 60 FPS playback on Smart TV hardware
+- **First-launch auto-detection & saved quality** (auto-detects the best graphics tier on first boot, then saves any manual Graphics Quality change locally on the TV)
 
 ---
 
@@ -15,7 +15,7 @@ You do **not** need Android Studio, Java, or the Android SDK on your computer.
 
 1. Push this repository to GitHub (if you haven't already).
 2. Open your repo on GitHub and click **Actions** → **Build Android TV APK** → **Run workflow**.
-   - Keep the default **Hosted Playhouse URL** (or paste your custom GitHub Pages URL with `?tv=1`).
+   - Keep the default **Hosted Playhouse URL** (or paste your custom GitHub Pages URL). On first launch, Playhouse auto-detects the TV's graphics tier; you can switch **Graphics Quality** anytime in **Show Controls** or **Studio → Visuals** and it stays saved on the TV.
    - Leave **Publish `playhouse-tv.apk` to a GitHub Release** checked.
    - *(Alternative)* Push any tag starting with `tv-v` (for example `git tag tv-v1.0.0 && git push origin tv-v1.0.0`) to trigger a versioned release automatically.
 3. Wait ~2–3 minutes for the workflow to finish. Your signed `playhouse-tv.apk` will appear in **Releases** and as a workflow artifact.

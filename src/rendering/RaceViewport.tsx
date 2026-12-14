@@ -28,6 +28,9 @@ import type {
   CustomTrackConfig,
   FleetPresetId,
   GamePhase,
+  GraphicsProfileSource,
+  GraphicsQuality,
+  GraphicsTier,
   LightingMode,
   LoopCountSetting,
   PhysicsConfig,
@@ -95,6 +98,9 @@ interface RaceViewportProps {
   autoPilot: boolean;
   muted: boolean;
   raceRunId: number;
+  graphicsQuality: GraphicsQuality | null;
+  graphicsQualityRevision: number;
+  onGraphicsProfileResolved?: (tier: GraphicsTier, source: GraphicsProfileSource) => void;
   recorderRef?: { current: ViewportRecorderHandle | null };
   onCountdownChange: (count: number) => void;
   onRaceFinish: (snapshot: RaceSnapshot) => void;
@@ -144,7 +150,16 @@ export function RaceViewport(props: RaceViewportProps) {
     const container = mountRef.current;
     if (!container) return;
 
-    const profile = detectGraphicsProfile(window.location.search);
+    activeRunIdRef.current = propsRef.current.raceRunId;
+    activeCarSigRef.current = JSON.stringify(propsRef.current.playerCar);
+    lastNudgeIdRef.current = propsRef.current.demoNudgeSignal?.id ?? 0;
+    lastAudioUnlockSignalRef.current = propsRef.current.audioUnlockSignal;
+
+    const profile = detectGraphicsProfile(window.location.search, {
+      savedQuality: propsRef.current.graphicsQuality,
+      ignoreUrlOverride: propsRef.current.graphicsQualityRevision > 0,
+    });
+    propsRef.current.onGraphicsProfileResolved?.(profile.tier, profile.source);
     let dynamicScale = 1.0;
 
     const renderer = new THREE.WebGLRenderer({
@@ -435,6 +450,9 @@ export function RaceViewport(props: RaceViewportProps) {
         propsRef.current.onAudioUnlocked?.();
       }
     };
+    if (propsRef.current.graphicsQualityRevision > 0 && !propsRef.current.muted) {
+      unlockAudio();
+    }
 
     const recorderEngine = createMediaRecorderEngine();
     let lastReportedRecSec = -1;
@@ -1194,7 +1212,7 @@ export function RaceViewport(props: RaceViewportProps) {
         container.removeChild(renderer.domElement);
       }
     };
-  }, []);
+  }, [props.graphicsQualityRevision]);
 
   const isCroppedFrame = props.viewportFraming !== 'fill';
 

@@ -31,8 +31,17 @@ import {
 } from '../../storage';
 import type { RecorderStatus } from '../../rendering/recorder/types';
 import { COURSE_PRESETS } from '../../track';
-import type { LightingMode, PhysicsConfig, ShowPreset, ViewportFraming } from '../../types';
+import type {
+  GraphicsProfileSource,
+  GraphicsQuality,
+  GraphicsTier,
+  LightingMode,
+  PhysicsConfig,
+  ShowPreset,
+  ViewportFraming,
+} from '../../types';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
+import { GraphicsQualityControl } from '../controls/GraphicsQualityControl';
 import { VisualsControl } from '../controls/VisualsControl';
 import {
   GRIP_SLIDERS,
@@ -76,6 +85,10 @@ interface StudioDrawerProps {
   onOpenPublishModal?: () => void;
   onCloseToQuickDrawer: () => void;
   onCloseToLive: () => void;
+  graphicsTier: GraphicsTier;
+  graphicsSource: GraphicsProfileSource;
+  onSelectGraphicsQuality: (quality: GraphicsQuality) => void;
+  onAutoDetectGraphicsQuality: () => void;
 }
 
 const STUDIO_TABS: Array<{ id: StudioTabId; label: string }> = [
@@ -592,9 +605,17 @@ function PhysicsTab({
 function VisualsTab({
   activeShow,
   onChangeShow,
+  graphicsTier,
+  graphicsSource,
+  onSelectGraphicsQuality,
+  onAutoDetectGraphicsQuality,
 }: {
   activeShow: ShowPreset;
   onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
+  graphicsTier: GraphicsTier;
+  graphicsSource: GraphicsProfileSource;
+  onSelectGraphicsQuality: (quality: GraphicsQuality) => void;
+  onAutoDetectGraphicsQuality: () => void;
 }) {
   return (
     <div className="space-y-4">
@@ -626,6 +647,13 @@ function VisualsTab({
           })}
         </div>
       </div>
+
+      <GraphicsQualityControl
+        activeTier={graphicsTier}
+        source={graphicsSource}
+        onSelectQuality={onSelectGraphicsQuality}
+        onAutoDetect={onAutoDetectGraphicsQuality}
+      />
 
       <VisualsControl
         values={activeShow.physics}
@@ -674,6 +702,10 @@ export function StudioDrawer({
   onOpenPublishModal,
   onCloseToQuickDrawer,
   onCloseToLive,
+  graphicsTier,
+  graphicsSource,
+  onSelectGraphicsQuality,
+  onAutoDetectGraphicsQuality,
 }: StudioDrawerProps) {
   const [activeTab, setActiveTab] = useState<StudioTabId>(initialTab);
 
@@ -843,7 +875,14 @@ export function StudioDrawer({
           <PhysicsTab activeShow={activeShow} onChangeShow={onChangeShow} />
         )}
         {activeTab === 'visuals' && (
-          <VisualsTab activeShow={activeShow} onChangeShow={onChangeShow} />
+          <VisualsTab
+            activeShow={activeShow}
+            onChangeShow={onChangeShow}
+            graphicsTier={graphicsTier}
+            graphicsSource={graphicsSource}
+            onSelectGraphicsQuality={onSelectGraphicsQuality}
+            onAutoDetectGraphicsQuality={onAutoDetectGraphicsQuality}
+          />
         )}
         {activeTab === 'camera' && (
           <CameraDirectorTab

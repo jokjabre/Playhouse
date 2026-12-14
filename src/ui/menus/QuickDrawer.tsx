@@ -23,10 +23,19 @@ import {
 import { useState } from 'react';
 import { BUILTIN_SECTION_PRESETS } from '../../storage';
 import { clampTrackLanes, COURSE_PRESETS } from '../../track';
-import type { LightingMode, ShowPreset, SirenMode, StartMode } from '../../types';
+import type {
+  GraphicsProfileSource,
+  GraphicsQuality,
+  GraphicsTier,
+  LightingMode,
+  ShowPreset,
+  SirenMode,
+  StartMode,
+} from '../../types';
 import { CommunityBrowser } from '../community/CommunityBrowser';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
 import { FleetPicker } from '../controls/FleetPicker';
+import { GraphicsQualityControl } from '../controls/GraphicsQualityControl';
 import { ShowPresetList } from '../controls/ShowPresetList';
 import { TvAppDownloadCard } from '../controls/TvAppDownloadCard';
 
@@ -54,6 +63,10 @@ interface QuickDrawerProps {
   onOpenGarage: () => void;
   onOpenStudio: (initialTab?: StudioTabId) => void;
   onClose: () => void;
+  graphicsTier: GraphicsTier;
+  graphicsSource: GraphicsProfileSource;
+  onSelectGraphicsQuality: (quality: GraphicsQuality) => void;
+  onAutoDetectGraphicsQuality: () => void;
 }
 
 const SPEED_OPTIONS: Array<{ label: string; value: number }> = [
@@ -115,6 +128,10 @@ export function QuickDrawer({
   onOpenGarage,
   onOpenStudio,
   onClose,
+  graphicsTier,
+  graphicsSource,
+  onSelectGraphicsQuality,
+  onAutoDetectGraphicsQuality,
 }: QuickDrawerProps) {
   const [drawerTab, setDrawerTab] = useState<'controls' | 'community'>('controls');
   const [saveName, setSaveName] = useState('');
@@ -598,6 +615,13 @@ export function QuickDrawer({
               <span>Auto-Hide HUD</span>
             </button>
           </div>
+
+          <GraphicsQualityControl
+            activeTier={graphicsTier}
+            source={graphicsSource}
+            onSelectQuality={onSelectGraphicsQuality}
+            onAutoDetect={onAutoDetectGraphicsQuality}
+          />
         </section>
 
         {/* Section 5 — Mode & Studio Footer */}

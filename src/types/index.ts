@@ -35,6 +35,9 @@ export type CameraMode = 'auto' | 'tv' | 'chase' | 'front' | 'flyby' | 'hood' | 
 export type CameraAnchor = 'pack' | 'lead-car' | 'player-car' | 'track-side';
 export type CameraMotion = 'follow' | 'orbit' | 'pass-by';
 export type ViewportFraming = 'fill' | '16:9' | '9:16';
+export type GraphicsTier = 'high' | 'medium' | 'tv-low' | 'software';
+export type GraphicsQuality = 'high' | 'medium' | 'tv-low';
+export type GraphicsProfileSource = 'url' | 'saved' | 'auto' | 'software';
 
 export interface CustomCameraRig {
   anchor: CameraAnchor;
@@ -443,7 +446,7 @@ export interface RaceSnapshot {
 
 export interface RenderDiagnostics {
   fps: number;
-  tier: 'high' | 'medium' | 'tv-low' | 'software';
+  tier: GraphicsTier;
   isWebGl2: boolean;
   gpuRenderer: string;
   canvasWidth: number;
