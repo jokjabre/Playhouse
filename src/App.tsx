@@ -4,11 +4,18 @@
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createTvRemoteRoom,
+  getCommunityShowById,
+  isFirebaseConfigured,
+  type TvRemoteRoomHandle,
+} from './cloud';
 import { fleetHasEmergencyVehicles } from './entities';
-import { RaceViewport, type ViewportRecorderHandle } from './rendering/RaceViewport';
+import type { ViewportRecorderHandle } from './rendering/RaceViewport';
 import type { RecorderStatus } from './rendering/recorder';
 import { pickNextVarietyShow } from './rendering/varietyDirector';
 import {
+  BUILTIN_SECTION_PRESETS,
   BUILTIN_SHOW_PRESETS,
   cloneShowPreset,
   deleteUserShowPreset,
@@ -31,6 +38,8 @@ import type {
   LightingMode,
   LoopCountSetting,
   RaceSnapshot,
+  RemoteCommand,
+  RemoteRoomState,
   RenderDiagnostics,
   ShowPreset,
   SirenMode,
@@ -44,6 +53,9 @@ import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
 import type { StudioTabId } from './ui/menus/QuickDrawer';
 import { useTvSpatialNavigation } from './ui/navigation/tvNavigation';
 
+const RaceViewport = lazy(() =>
+  import('./rendering/RaceViewport').then((m) => ({ default: m.RaceViewport })),
+);
 const QuickDrawer = lazy(() =>
   import('./ui/menus/QuickDrawer').then((m) => ({ default: m.QuickDrawer })),
 );
@@ -55,6 +67,15 @@ const GarageDrawer = lazy(() =>
 );
 const ResultsModal = lazy(() =>
   import('./ui/menus/ResultsModal').then((m) => ({ default: m.ResultsModal })),
+);
+const PublishShowModal = lazy(() =>
+  import('./ui/community/PublishShowModal').then((m) => ({ default: m.PublishShowModal })),
+);
+const TvPairModal = lazy(() =>
+  import('./ui/remote/TvPairModal').then((m) => ({ default: m.TvPairModal })),
+);
+const RemoteControllerView = lazy(() =>
+  import('./ui/remote/RemoteControllerView').then((m) => ({ default: m.RemoteControllerView })),
 );
 
 const CAMERA_ORDER: CameraMode[] = [
@@ -80,6 +101,46 @@ const VALID_FLEETS: readonly FleetPresetId[] = [
 ];
 
 const VALID_LIGHTING: readonly LightingMode[] = ['day', 'sunset', 'night'];
+
+function applyLightingModeTheme(prev: ShowPreset, mode: LightingMode): ShowPreset {
+  const presetId =
+    mode === 'sunset'
+      ? 'sec-visuals-sunset-glow'
+      : mode === 'night'
+        ? 'sec-visuals-night-lights'
+        : 'sec-visuals-reference';
+  const themeValues = BUILTIN_SECTION_PRESETS.visuals.find((p) => p.id === presetId)?.values;
+  return {
+    ...prev,
+    lightingMode: mode,
+    physics: {
+      ...prev.physics,
+      ...(themeValues ?? {}),
+      lightingMode: mode,
+    },
+  };
+}
+
+function buildRemoteRoomState(
+  roomCode: string,
+  show: ShowPreset,
+  isPaused: boolean,
+): RemoteRoomState {
+  return {
+    roomCode,
+    activePresetName: show.name,
+    activePresetId: show.id,
+    fleetId: show.fleetId,
+    cameraMode: show.cameraMode,
+    sirenMode: show.sirenMode,
+    emergencyLightsEnabled: show.emergencyLightsEnabled,
+    lightingMode: show.lightingMode,
+    simSpeed: show.simSpeed,
+    autoVariety: Boolean(show.autoVariety),
+    isPaused,
+    updatedAt: Date.now(),
+  };
+}
 
 function loadInitialShow(params: URLSearchParams): ShowPreset {
   const loaded = loadActiveSession();
@@ -124,10 +185,38 @@ function loadInitialShow(params: URLSearchParams): ShowPreset {
   return next;
 }
 
-export default function App() {
-  const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
+function RemoteRouteApp({ initialRoomCode }: { initialRoomCode: string }) {
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoritePresetIds());
+
+  useEffect(() => {
+    document.body.dataset.state = 'remote';
+  }, []);
+
+  const handleToggleFavorite = useCallback((id: string) => {
+    setFavoriteIds(toggleFavoritePresetId(id));
+  }, []);
+
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[100dvh] bg-slate-950 text-slate-300 flex items-center justify-center text-sm font-display">
+          Loading Playhouse Remote...
+        </div>
+      }
+    >
+      <RemoteControllerView
+        initialRoomCode={initialRoomCode}
+        favoriteIds={favoriteIds}
+        onToggleFavorite={handleToggleFavorite}
+      />
+    </Suspense>
+  );
+}
+
+function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const debugMode = initialParams.get('debug') === '1';
   const paramSeed = initialParams.get('seed');
+  const paramShowId = initialParams.get('show');
 
   const [activeShow, setActiveShow] = useState<ShowPreset>(() => loadInitialShow(initialParams));
   const [uiTier, setUiTier] = useState<UiTier>('live');
@@ -138,6 +227,11 @@ export default function App() {
   const [userShows, setUserShows] = useState<ShowPreset[]>(() => loadUserShowPresets());
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoritePresetIds());
   const [playerCar, setPlayerCar] = useState<CarCustomization>(() => loadSavedCar());
+
+  const [remoteRoomCode, setRemoteRoomCode] = useState<string | null>(null);
+  const [remoteConnecting, setRemoteConnecting] = useState<boolean>(false);
+  const [pairModalOpen, setPairModalOpen] = useState<boolean>(false);
+  const [publishModalOpen, setPublishModalOpen] = useState<boolean>(false);
 
   const [proceduralSeed, setProceduralSeed] = useState<number>(() => {
     if (paramSeed && Number.isFinite(Number(paramSeed))) {
@@ -173,10 +267,22 @@ export default function App() {
   const hudHideTimerRef = useRef<number | null>(null);
   const touchInputRef = useRef<TouchDriveInput>({ steer: 0, tuck: false, brake: false });
   const recorderRef = useRef<ViewportRecorderHandle | null>(null);
+  const remoteRoomRef = useRef<TvRemoteRoomHandle | null>(null);
+  const activeShowRef = useRef<ShowPreset>(activeShow);
+  const isPausedRef = useRef<boolean>(isPaused);
+  const sirenPulseTimerRef = useRef<number | null>(null);
+  const sirenRestoreRef = useRef<{ sirenMode: SirenMode; emergencyLightsEnabled: boolean } | null>(
+    null,
+  );
 
   useEffect(() => {
+    activeShowRef.current = activeShow;
     saveActiveSession(activeShow);
   }, [activeShow]);
+
+  useEffect(() => {
+    isPausedRef.current = isPaused;
+  }, [isPaused]);
 
   const phase: GamePhase =
     uiTier === 'garage'
@@ -256,7 +362,7 @@ export default function App() {
   }, [phase, uiTier, cleanTvView, hudControlsVisible, wakeHudControls]);
 
   useTvSpatialNavigation({
-    focusScopeKey: `${uiTier}:${phase}`,
+    focusScopeKey: `${uiTier}:${phase}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}`,
     disabled: phase === 'playing' && uiTier === 'live' && !autoPilot,
     onWakeHiddenHud: handleWakeHiddenHud,
   });
@@ -298,6 +404,20 @@ export default function App() {
     setIsPaused(false);
     setRaceRunId((n) => n + 1);
   }, []);
+
+  // Route 2: Deep-link ?show=<ID> loads community show preset on mount
+  useEffect(() => {
+    if (!paramShowId) return;
+    let cancelled = false;
+    void getCommunityShowById(paramShowId).then((record) => {
+      if (!cancelled && record) {
+        handleSelectPreset(record.preset);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [paramShowId, handleSelectPreset]);
 
   const handleSaveShowAs = useCallback(
     (name: string) => {
@@ -478,71 +598,201 @@ export default function App() {
     setDemoNudgeSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind }));
   }, []);
 
+  const handlePulseSiren = useCallback(() => {
+    if (sirenPulseTimerRef.current !== null) {
+      window.clearTimeout(sirenPulseTimerRef.current);
+      sirenPulseTimerRef.current = null;
+    } else {
+      sirenRestoreRef.current = {
+        sirenMode: activeShowRef.current.sirenMode,
+        emergencyLightsEnabled: activeShowRef.current.emergencyLightsEnabled,
+      };
+    }
+
+    setActiveShow((prev) => ({
+      ...prev,
+      sirenMode: 'continuous',
+      emergencyLightsEnabled: true,
+    }));
+
+    sirenPulseTimerRef.current = window.setTimeout(() => {
+      const restore = sirenRestoreRef.current;
+      sirenPulseTimerRef.current = null;
+      sirenRestoreRef.current = null;
+      if (restore) {
+        setActiveShow((prev) => ({
+          ...prev,
+          sirenMode: restore.sirenMode,
+          emergencyLightsEnabled: restore.emergencyLightsEnabled,
+        }));
+      }
+    }, 4500);
+  }, []);
+
+  const handleRemoteCommand = useCallback(
+    (cmd: RemoteCommand) => {
+      switch (cmd.type) {
+        case 'load-preset':
+          handleSelectPreset(cmd.preset);
+          return;
+        case 'set-siren':
+          setActiveShow((prev) => ({
+            ...prev,
+            sirenMode: cmd.sirenMode,
+            emergencyLightsEnabled:
+              typeof cmd.emergencyLightsEnabled === 'boolean'
+                ? cmd.emergencyLightsEnabled
+                : prev.emergencyLightsEnabled,
+          }));
+          return;
+        case 'set-camera':
+          setActiveShow((prev) => ({ ...prev, cameraMode: cmd.cameraMode }));
+          return;
+        case 'set-speed': {
+          const clamped = Math.max(0.35, Math.min(1.4, cmd.simSpeed));
+          setActiveShow((prev) => ({
+            ...prev,
+            simSpeed: clamped,
+            physics: { ...prev.physics, simSpeed: clamped },
+          }));
+          return;
+        }
+        case 'set-lighting':
+          setActiveShow((prev) => applyLightingModeTheme(prev, cmd.lightingMode));
+          return;
+        case 'shuffle-track':
+          handleShuffleTrack();
+          return;
+        case 'toggle-play':
+          setIsPaused((p) => !p);
+          return;
+        case 'toggle-variety':
+          setActiveShow((prev) => ({ ...prev, autoVariety: cmd.enabled }));
+          return;
+        case 'pulse-siren':
+          handlePulseSiren();
+          return;
+      }
+    },
+    [handleSelectPreset, handleShuffleTrack, handlePulseSiren],
+  );
+
+  const handleStartRemotePairing = useCallback(async () => {
+    if (remoteRoomRef.current || remoteConnecting) return;
+    setRemoteConnecting(true);
+    try {
+      const initialState = buildRemoteRoomState('', activeShowRef.current, isPausedRef.current);
+      const handle = await createTvRemoteRoom(initialState, handleRemoteCommand);
+      if (handle) {
+        remoteRoomRef.current = handle;
+        setRemoteRoomCode(handle.roomCode);
+      }
+    } finally {
+      setRemoteConnecting(false);
+    }
+  }, [remoteConnecting, handleRemoteCommand]);
+
+  const handleDisconnectRemote = useCallback(() => {
+    remoteRoomRef.current?.disconnect();
+    remoteRoomRef.current = null;
+    setRemoteRoomCode(null);
+  }, []);
+
+  // Sync live TV state to Firestore room whenever activeShow or isPaused changes
+  useEffect(() => {
+    const room = remoteRoomRef.current;
+    if (!room || !remoteRoomCode) return;
+    void room.updateState(buildRemoteRoomState(remoteRoomCode, activeShow, isPaused)).catch(() => {});
+  }, [remoteRoomCode, activeShow, isPaused]);
+
+  // Clean up remote listener and siren pulse timer on unmount
+  useEffect(() => {
+    return () => {
+      remoteRoomRef.current?.disconnect();
+      remoteRoomRef.current = null;
+      if (sirenPulseTimerRef.current !== null) {
+        window.clearTimeout(sirenPulseTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleToggleDrawer = useCallback(() => {
     setUiTier((prev) => (prev === 'live' ? 'drawer' : 'live'));
   }, []);
 
   const handleCloseOverlay = useCallback(() => {
+    if (pairModalOpen) {
+      setPairModalOpen(false);
+      return;
+    }
+    if (publishModalOpen) {
+      setPublishModalOpen(false);
+      return;
+    }
     setLastSnapshot(null);
     setIsPaused(false);
     setUiTier('live');
-  }, []);
+  }, [pairModalOpen, publishModalOpen]);
 
   const handleOpenStudio = useCallback((tab: StudioTabId = 'show') => {
     setStudioInitialTab(tab);
     setUiTier('studio');
   }, []);
 
+  const cloudReady = isFirebaseConfigured();
+
   return (
     <main
       data-clean-recording={cleanRecordingMode ? 'true' : undefined}
       className={`relative w-full h-full overflow-hidden ${cleanRecordingMode ? 'cursor-none' : ''}`}
     >
-      <RaceViewport
-        phase={phase}
-        uiTier={uiTier}
-        startMode={activeShow.startMode}
-        courseId={activeShow.trackStyleId}
-        customTrack={activeShow.customTrack}
-        loopCount={loopCount}
-        carCount={activeShow.carCount}
-        fleetId={activeShow.fleetId}
-        customFleetSlots={activeShow.customFleetSlots}
-        sirenMode={activeShow.sirenMode}
-        emergencyLightsEnabled={activeShow.emergencyLightsEnabled}
-        lightingMode={activeShow.lightingMode}
-        proceduralSeed={proceduralSeed}
-        endlessStage={endlessStage}
-        playerCar={playerCar}
-        physicsConfig={activeShow.physics}
-        demoNudgeSignal={demoNudgeSignal}
-        audioUnlockSignal={audioUnlockSignal}
-        cameraMode={activeShow.cameraMode}
-        customCamera={activeShow.customCamera}
-        viewportFraming={viewportFraming}
-        autoPilot={autoPilot}
-        muted={muted}
-        raceRunId={raceRunId}
-        recorderRef={recorderRef}
-        onCountdownChange={setCountdownNum}
-        onRaceFinish={handleRaceFinish}
-        onEndlessStageAdvance={handleEndlessStageAdvance}
-        onToggleDrawer={handleToggleDrawer}
-        onCloseOverlay={handleCloseOverlay}
-        onCameraCycle={handleCameraCycle}
-        onSelectCamera={handleSelectCamera}
-        onToggleMute={handleToggleMute}
-        onToggleCleanTv={handleToggleCleanTv}
-        onToggleCleanMode={handleHotkeyCleanToggle}
-        onTogglePause={handleTogglePause}
-        onRestartRequest={handleRestartShow}
-        onShuffleTrack={handleShuffleTrack}
-        onAudioUnlocked={() => setAudioNeedsUnlock(false)}
-        onRecorderStateChange={handleRecorderStateChange}
-        touchInputRef={touchInputRef}
-        onCanvasTap={wakeHudControls}
-        onDiagnosticsUpdate={handleDiagnosticsUpdate}
-      />
+      <Suspense fallback={null}>
+        <RaceViewport
+          phase={phase}
+          uiTier={uiTier}
+          startMode={activeShow.startMode}
+          courseId={activeShow.trackStyleId}
+          customTrack={activeShow.customTrack}
+          loopCount={loopCount}
+          carCount={activeShow.carCount}
+          fleetId={activeShow.fleetId}
+          customFleetSlots={activeShow.customFleetSlots}
+          sirenMode={activeShow.sirenMode}
+          emergencyLightsEnabled={activeShow.emergencyLightsEnabled}
+          lightingMode={activeShow.lightingMode}
+          proceduralSeed={proceduralSeed}
+          endlessStage={endlessStage}
+          playerCar={playerCar}
+          physicsConfig={activeShow.physics}
+          demoNudgeSignal={demoNudgeSignal}
+          audioUnlockSignal={audioUnlockSignal}
+          cameraMode={activeShow.cameraMode}
+          customCamera={activeShow.customCamera}
+          viewportFraming={viewportFraming}
+          autoPilot={autoPilot}
+          muted={muted}
+          raceRunId={raceRunId}
+          recorderRef={recorderRef}
+          onCountdownChange={setCountdownNum}
+          onRaceFinish={handleRaceFinish}
+          onEndlessStageAdvance={handleEndlessStageAdvance}
+          onToggleDrawer={handleToggleDrawer}
+          onCloseOverlay={handleCloseOverlay}
+          onCameraCycle={handleCameraCycle}
+          onSelectCamera={handleSelectCamera}
+          onToggleMute={handleToggleMute}
+          onToggleCleanTv={handleToggleCleanTv}
+          onToggleCleanMode={handleHotkeyCleanToggle}
+          onTogglePause={handleTogglePause}
+          onRestartRequest={handleRestartShow}
+          onShuffleTrack={handleShuffleTrack}
+          onAudioUnlocked={() => setAudioNeedsUnlock(false)}
+          onRecorderStateChange={handleRecorderStateChange}
+          touchInputRef={touchInputRef}
+          onCanvasTap={wakeHudControls}
+          onDiagnosticsUpdate={handleDiagnosticsUpdate}
+        />
+      </Suspense>
 
       <FpsCounter
         registerListener={registerDiagListener}
@@ -564,6 +814,7 @@ export default function App() {
           hasEmergencyVehicles={hasEmergencyVehicles}
           sirenMode={activeShow.sirenMode}
           audioNeedsUnlock={audioNeedsUnlock}
+          isRemotePaired={remoteRoomCode !== null}
           touchInputRef={touchInputRef}
           onSelectCamera={handleSelectCamera}
           onShuffleTrack={handleShuffleTrack}
@@ -584,6 +835,7 @@ export default function App() {
             isPaused={isPaused}
             autoPilot={autoPilot}
             cleanTvView={cleanTvView}
+            remoteRoomCode={remoteRoomCode}
             onChangeShow={handleChangeShow}
             onSelectPreset={handleSelectPreset}
             onSaveShowAs={handleSaveShowAs}
@@ -594,6 +846,7 @@ export default function App() {
             onShuffleTrack={handleShuffleTrack}
             onToggleAutoPilot={handleToggleAutoPilot}
             onToggleCleanTv={handleToggleCleanTv}
+            onOpenPairModal={() => setPairModalOpen(true)}
             onOpenGarage={() => setUiTier('garage')}
             onOpenStudio={handleOpenStudio}
             onClose={() => setUiTier('live')}
@@ -629,6 +882,7 @@ export default function App() {
             onStartRecord={handleStartRecord}
             onStopRecord={handleStopRecord}
             onTabChange={setStudioInitialTab}
+            onOpenPublishModal={() => setPublishModalOpen(true)}
             onCloseToQuickDrawer={() => setUiTier('drawer')}
             onCloseToLive={() => setUiTier('live')}
           />
@@ -676,6 +930,38 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      {pairModalOpen && (
+        <Suspense fallback={null}>
+          <TvPairModal
+            roomCode={remoteRoomCode}
+            isConnecting={remoteConnecting}
+            cloudReady={cloudReady}
+            onStartPairing={() => void handleStartRemotePairing()}
+            onDisconnect={handleDisconnectRemote}
+            onClose={() => setPairModalOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {publishModalOpen && (
+        <Suspense fallback={null}>
+          <PublishShowModal
+            preset={activeShow}
+            onClose={() => setPublishModalOpen(false)}
+          />
+        </Suspense>
+      )}
     </main>
   );
+}
+
+export default function App() {
+  const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
+
+  if (initialParams.has('remote')) {
+    return <RemoteRouteApp initialRoomCode={initialParams.get('remote') ?? ''} />;
+  }
+
+  return <ShowHostApp initialParams={initialParams} />;
 }

@@ -1,15 +1,18 @@
 import {
   Car,
+  Globe,
   Minus,
   Moon,
   Pause,
   Play,
   Plus,
+  Radio,
   RotateCcw,
   Save,
   Shuffle,
   Siren,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Sun,
   Sunset,
@@ -21,6 +24,7 @@ import { useState } from 'react';
 import { BUILTIN_SECTION_PRESETS } from '../../storage';
 import { clampTrackLanes, COURSE_PRESETS } from '../../track';
 import type { LightingMode, ShowPreset, SirenMode, StartMode } from '../../types';
+import { CommunityBrowser } from '../community/CommunityBrowser';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
 import { FleetPicker } from '../controls/FleetPicker';
 import { ShowPresetList } from '../controls/ShowPresetList';
@@ -34,6 +38,7 @@ interface QuickDrawerProps {
   isPaused: boolean;
   autoPilot: boolean;
   cleanTvView: boolean;
+  remoteRoomCode?: string | null;
   onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
   onSelectPreset: (preset: ShowPreset) => void;
   onSaveShowAs: (name: string) => void;
@@ -44,6 +49,7 @@ interface QuickDrawerProps {
   onShuffleTrack: () => void;
   onToggleAutoPilot: (nextAuto: boolean) => void;
   onToggleCleanTv: () => void;
+  onOpenPairModal?: () => void;
   onOpenGarage: () => void;
   onOpenStudio: (initialTab?: StudioTabId) => void;
   onClose: () => void;
@@ -93,6 +99,7 @@ export function QuickDrawer({
   isPaused,
   autoPilot,
   cleanTvView,
+  remoteRoomCode = null,
   onChangeShow,
   onSelectPreset,
   onSaveShowAs,
@@ -103,10 +110,12 @@ export function QuickDrawer({
   onShuffleTrack,
   onToggleAutoPilot,
   onToggleCleanTv,
+  onOpenPairModal,
   onOpenGarage,
   onOpenStudio,
   onClose,
 }: QuickDrawerProps) {
+  const [drawerTab, setDrawerTab] = useState<'controls' | 'community'>('controls');
   const [saveName, setSaveName] = useState('');
   const [showSaveInput, setShowSaveInput] = useState(false);
 
@@ -209,8 +218,56 @@ export function QuickDrawer({
         </div>
       </div>
 
+      {/* Drawer Tabs (Controls | Community) */}
+      <div
+        role="tablist"
+        aria-label="Quick Drawer Sections"
+        className="px-4 py-2 border-b border-white/10 grid grid-cols-2 gap-1.5 shrink-0"
+      >
+        <button
+          type="button"
+          role="tab"
+          data-testid="quick-drawer-tab-controls"
+          aria-selected={drawerTab === 'controls'}
+          onClick={() => setDrawerTab('controls')}
+          className={`min-h-[40px] rounded-xl text-xs font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+            drawerTab === 'controls'
+              ? 'bg-[#FF5A0A] text-white'
+              : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+          }`}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span>Controls</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          data-testid="quick-drawer-tab-community"
+          aria-selected={drawerTab === 'community'}
+          onClick={() => setDrawerTab('community')}
+          className={`min-h-[40px] rounded-xl text-xs font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+            drawerTab === 'community'
+              ? 'bg-[#FF5A0A] text-white'
+              : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+          }`}
+        >
+          <Globe className="w-3.5 h-3.5" />
+          <span>Community</span>
+        </button>
+      </div>
+
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+        {drawerTab === 'community' ? (
+          <CommunityBrowser
+            compact
+            favoriteIds={favoriteIds}
+            onToggleFavorite={onToggleFavorite}
+            onPlayPreset={(preset) => onSelectPreset(preset)}
+          />
+        ) : (
+          <>
         {/* Section 1 — Show Presets */}
         <section className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -585,6 +642,31 @@ export function QuickDrawer({
             </button>
           )}
 
+          {onOpenPairModal && (
+            <button
+              type="button"
+              data-testid="pair-remote-button"
+              onClick={onOpenPairModal}
+              className={`w-full min-h-[44px] rounded-xl border px-3 py-2 text-xs font-display font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                remoteRoomCode
+                  ? 'bg-emerald-600/25 border-emerald-400/60 text-emerald-200 hover:bg-emerald-600/35'
+                  : 'bg-slate-800/85 border-slate-600 text-slate-100 hover:bg-slate-700'
+              }`}
+            >
+              {remoteRoomCode ? (
+                <>
+                  <Radio className="w-4 h-4 text-emerald-400" />
+                  <span>Remote Paired: {remoteRoomCode}</span>
+                </>
+              ) : (
+                <>
+                  <Smartphone className="w-4 h-4 text-emerald-400" />
+                  <span>Pair Phone / PC Remote</span>
+                </>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             data-testid="open-studio-button"
@@ -595,6 +677,8 @@ export function QuickDrawer({
             <span>Open Director Studio</span>
           </button>
         </section>
+          </>
+        )}
       </div>
     </aside>
   );

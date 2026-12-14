@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /community_shows/{showId} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 2
+        && request.resource.data.title.size() <= 48
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() >= 1
+        && request.resource.data.authorName.size() <= 24
+        && request.resource.data.authorUid == request.auth.uid;
+      allow update: if request.auth != null
+        && (
+          resource.data.authorUid == request.auth.uid
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
+        );
+      allow delete: if request.auth != null
+        && resource.data.authorUid == request.auth.uid;
+    }
+
+    match /remote_rooms/{roomCode} {
+      allow read, write: if request.auth != null
+        && roomCode.size() == 6;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

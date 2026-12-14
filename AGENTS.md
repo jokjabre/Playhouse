@@ -17,10 +17,11 @@ Code is organized into strict, single-responsibility layers under `src/`:
 | **Rendering** | `src/rendering/` | Three.js scene, environment, 3D models, track mesh, particles, input, race flow | `types`, `math`, `track`, `entities`, `physics`, `camera`, `storage`, `audio`, `ui/navigation`, `three` |
 | **Audio** | `src/audio/` | Web Audio synthesizer | None |
 | **Storage** | `src/storage/` | Built-in presets, config sanitization/JSON IO, `localStorage` persistence | `types`, `track`, `entities`, `physics` |
-| **UI** | `src/ui/` | React overlays (`hud/`, `menus/`, `garage/`, `controls/`, `navigation/`) | `types`, `track`, `entities`, `physics`, `storage`, `react` |
+| **Cloud** | `src/cloud/` | Firebase Firestore community presets & TV remote channel | `types`, `storage`, `firebase` |
+| **UI** | `src/ui/` | React overlays (`hud/`, `menus/`, `garage/`, `controls/`, `navigation/`, `community/`, `remote/`) | `types`, `track`, `entities`, `physics`, `storage`, `cloud`, `react` |
 
 ### Hard Rules
-- **`types/`, `math/`, `track/`, `entities/`, and `physics/` must NEVER import `three` or `react`.** Simulation and track generation must remain 100% headless and testable in Node (`npm test`).
+- **`types/`, `math/`, `track/`, `entities/`, `physics/`, and `cloud/` must NEVER import `three` or `react`.** Simulation, track generation, and cloud layers must remain 100% headless and testable in Node (`npm test`).
 - **UI components (`src/ui/`) must NEVER import `three` or contain simulation/physics math.**
 
 ## 2. Function & File Discipline

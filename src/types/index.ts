@@ -453,3 +453,51 @@ export interface RenderDiagnostics {
   maxFps: number;
 }
 
+export interface CommunityShowRecord {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  title: string;
+  description: string;
+  tags: string[];
+  featured: boolean;
+  likes: number;
+  createdAt: number;
+  preset: ShowPreset;
+}
+
+export interface CommunityQueryOptions {
+  search?: string;
+  tag?: string | null;
+  featuredOnly?: boolean;
+  sortBy?: 'newest' | 'likes';
+  limit?: number;
+}
+
+export type RemoteCommand =
+  | { id: string; type: 'load-preset'; preset: ShowPreset }
+  | { id: string; type: 'set-siren'; sirenMode: SirenMode; emergencyLightsEnabled?: boolean }
+  | { id: string; type: 'set-camera'; cameraMode: CameraMode }
+  | { id: string; type: 'set-speed'; simSpeed: number }
+  | { id: string; type: 'set-lighting'; lightingMode: LightingMode }
+  | { id: string; type: 'shuffle-track' }
+  | { id: string; type: 'toggle-play' }
+  | { id: string; type: 'toggle-variety'; enabled: boolean }
+  | { id: string; type: 'pulse-siren' };
+
+export interface RemoteRoomState {
+  roomCode: string;
+  activePresetName: string;
+  activePresetId: string;
+  fleetId: FleetPresetId;
+  cameraMode: CameraMode;
+  sirenMode: SirenMode;
+  emergencyLightsEnabled: boolean;
+  lightingMode: LightingMode;
+  simSpeed: number;
+  autoVariety: boolean;
+  isPaused: boolean;
+  updatedAt: number;
+}
+
+export type CloudAvailabilityState = 'unconfigured' | 'offline' | 'ready';

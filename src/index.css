@@ -29,6 +29,11 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  body[data-state='remote'] {
+    background-color: #020617;
+    color: #f1f5f9;
+  }
+
   button,
   [role='button'],
   [role='radio'],

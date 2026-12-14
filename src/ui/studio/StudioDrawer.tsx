@@ -5,6 +5,7 @@ import {
   Download,
   Flame,
   Gauge,
+  Globe,
   Moon,
   Palette,
   RotateCcw,
@@ -72,6 +73,7 @@ interface StudioDrawerProps {
   onStartRecord?: () => void;
   onStopRecord?: () => void;
   onTabChange?: (tab: StudioTabId) => void;
+  onOpenPublishModal?: () => void;
   onCloseToQuickDrawer: () => void;
   onCloseToLive: () => void;
 }
@@ -169,6 +171,7 @@ function ShowTab({
   onSaveShowAs,
   onDeleteShow,
   onResetFactory,
+  onOpenPublishModal,
 }: {
   activeShow: ShowPreset;
   savedShows: ShowPreset[];
@@ -180,6 +183,7 @@ function ShowTab({
   onSaveShowAs: (name: string) => void;
   onDeleteShow: (id: string) => void;
   onResetFactory: () => void;
+  onOpenPublishModal?: () => void;
 }) {
   const [nameInput, setNameInput] = useState(activeShow.builtIn ? '' : activeShow.name);
   const [confirmFactory, setConfirmFactory] = useState(false);
@@ -306,6 +310,18 @@ function ShowTab({
           }}
         />
       </div>
+
+      {onOpenPublishModal && (
+        <button
+          type="button"
+          data-testid="publish-to-community-button"
+          onClick={onOpenPublishModal}
+          className="w-full min-h-[44px] rounded-xl bg-sky-600/25 hover:bg-sky-600/35 border border-sky-400/50 text-xs font-display font-bold text-sky-100 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+        >
+          <Globe className="w-4 h-4 text-sky-300" />
+          <span>Publish to Community</span>
+        </button>
+      )}
 
       {importMessage && (
         <div className="rounded-lg bg-slate-800/90 border border-slate-600 px-3 py-2 text-[11px] text-sky-200">
@@ -655,6 +671,7 @@ export function StudioDrawer({
   onStartRecord = () => {},
   onStopRecord = () => {},
   onTabChange,
+  onOpenPublishModal,
   onCloseToQuickDrawer,
   onCloseToLive,
 }: StudioDrawerProps) {
@@ -816,6 +833,7 @@ export function StudioDrawer({
             onSaveShowAs={onSaveShowAs}
             onDeleteShow={onDeleteShow}
             onResetFactory={onResetFactory}
+            onOpenPublishModal={onOpenPublishModal}
           />
         )}
         {activeTab === 'track' && (

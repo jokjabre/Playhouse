@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Radio,
   Shuffle,
   Siren,
   SlidersHorizontal,
@@ -31,6 +32,7 @@ interface RaceHudProps {
   hasEmergencyVehicles?: boolean;
   sirenMode?: SirenMode;
   audioNeedsUnlock?: boolean;
+  isRemotePaired?: boolean;
   touchInputRef?: { current: TouchDriveInput };
   onSelectCamera: (mode: CameraMode) => void;
   onShuffleTrack: () => void;
@@ -70,6 +72,7 @@ export function RaceHud({
   hasEmergencyVehicles = false,
   sirenMode = 'smart',
   audioNeedsUnlock = false,
+  isRemotePaired = false,
   touchInputRef,
   onSelectCamera,
   onShuffleTrack,
@@ -125,6 +128,19 @@ export function RaceHud({
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between safe-area-inset">
+      {isRemotePaired && (
+        <div
+          data-testid="hud-remote-paired-indicator"
+          aria-label="Phone remote paired"
+          title="Live Remote Paired"
+          className="fixed top-3 left-3 z-20 pointer-events-none inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 px-2.5 py-1 text-emerald-300 shadow-lg"
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.72)' }}
+        >
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+          <Radio className="w-3.5 h-3.5" aria-hidden="true" />
+        </div>
+      )}
+
       {/* Top-Right Action Bar */}
       <div
         data-hud-controls="true"
