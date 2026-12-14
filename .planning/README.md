@@ -45,6 +45,9 @@
 | **Phase 2** | Camera Overhaul (6 Built-In Modes + Custom Rig), Seed Lock & Replay, 16:9 / 9:16 Framing, Clean Mode & Hotkeys, Decoupled `MediaRecorder` Baseline | [ORCHESTRATOR.md](./phase-2/ORCHESTRATOR.md) | `T2.1` – `T2.6` (4 Waves) |
 | **Phase 3** | Firebase Firestore Community Library (`?show=<id>`, Offline Cache), Phone/PC-to-TV Live Remote Control (Pairing Code + QR), Security Rules & Setup Guide | [ORCHESTRATOR.md](./phase-3/ORCHESTRATOR.md) | `T3.1` – `T3.6` (4 Waves) |
 | **Phase 4** | Mega Splash Plumes, Floating Splash Targets, Mid-Track Water Troughs, Deterministic 60fps `WebCodecs` Recorder Upgrade, `tv-low` GPU Performance Audit | [ORCHESTRATOR.md](./phase-4/ORCHESTRATOR.md) | `T4.1` – `T4.6` (3 Waves) |
+| **Phase 5** | Android TV App (`android-tv/` Sony Bravia `.apk` wrapper), GitHub Actions APK Builder & Pages Env Wiring, In-App Download Link & Bravia Guide | [ORCHESTRATOR.md](./phase-5/ORCHESTRATOR.md) | `T5.1` – `T5.5` (3 Waves) |
+
+> **Note:** **Phase 5** only depends on Phase 3 and can be executed **before Phase 4**. Because the Android TV APK loads your live GitHub Pages URL, all Phase 4 updates will appear on the TV automatically without reinstalling the APK.
 
 ---
 
