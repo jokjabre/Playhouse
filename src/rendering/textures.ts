@@ -307,6 +307,91 @@ function drawCarLiveryCell(
     }
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(244, 0, 24, 512);
+  } else if (livery === 'police') {
+    // Crisp white/accent doors, center hood/trunk stripe, and bold POLICE side badge bar
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 148, 512, 212);
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(0, 142, 512, 10);
+    ctx.fillRect(0, 356, 512, 10);
+
+    // Hood & trunk center stripe
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(236, 0, 40, 512);
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(228, 0, 6, 512);
+    ctx.fillRect(278, 0, 6, 512);
+
+    // Side door badge stripes & bold POLICE lettering on both flanks
+    ctx.fillStyle = '#1D4ED8';
+    ctx.fillRect(14, 178, 92, 152);
+    ctx.fillRect(406, 178, 92, 152);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.save();
+    ctx.translate(60, 254);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText('POLICE', 0, 0);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(452, 254);
+    ctx.rotate(Math.PI / 2);
+    ctx.fillText('POLICE', 0, 0);
+    ctx.restore();
+  } else if (livery === 'fire-rescue') {
+    // Bold white & yellow diagonal rescue stripes + FIRE shield badge
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 216, 512, 76);
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 200, 512, 16);
+    ctx.fillRect(0, 292, 512, 16);
+
+    // Diagonal hazard chevrons along rear body
+    ctx.fillStyle = accentHex;
+    for (let i = -2; i < 12; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * 52, 340);
+      ctx.lineTo(i * 52 + 24, 340);
+      ctx.lineTo(i * 52 - 18, 492);
+      ctx.lineTo(i * 52 - 42, 492);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Center shield + FIRE lettering
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.arc(256, 120, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#991B1B';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('FIRE', 256, 122);
+  } else if (livery === 'ambulance') {
+    // High-contrast red/orange EMS band + crisp medical cross emblem on sides & roof
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 198, 512, 104);
+    ctx.fillStyle = '#F97316';
+    ctx.fillRect(0, 184, 512, 14);
+    ctx.fillRect(0, 302, 512, 14);
+
+    // Roof white emblem plate & red medical cross
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(184, 176, 144, 148);
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(238, 194, 36, 112);
+    ctx.fillRect(200, 232, 112, 36);
+
+    // Side cross accents
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(46, 224, 20, 52);
+    ctx.fillRect(30, 240, 52, 20);
+    ctx.fillRect(446, 224, 20, 52);
+    ctx.fillRect(430, 240, 52, 20);
   }
 
   ctx.restore();

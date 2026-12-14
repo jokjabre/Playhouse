@@ -1,18 +1,29 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { POSE_STRIDE } from '../../physics';
-import type { CarCustomization, ChassisId, RacerState } from '../../types';
+import type { CarCustomization, ChassisId, LightingMode, RacerState } from '../../types';
 import {
   createCarLiveryAtlas,
   createCarLiveryTexture,
   createContactShadowTexture,
 } from '../textures';
+import {
+  attachStandaloneLightbar,
+  buildEmergencyChassisGeometry,
+  type ChassisGeometrySet,
+  createLightbarRig,
+  isEmergencyChassis,
+  updateLightbarFlashing,
+} from './emergencyParts';
 
 export interface CarVisualParams {
   metalness: number;
   roughness: number;
   clearcoat: number;
   reflectionStrength: number;
+  lightingMode?: LightingMode;
+  emergencyLightsEnabled?: boolean;
+  allowDynamicLights?: boolean;
 }
 
 export interface CarMeshHandle {
@@ -71,20 +82,6 @@ interface SharedCarAssets {
   coreFlameGeo: THREE.BufferGeometry;
 }
 
-interface ChassisGeometrySet {
-  paintMain: THREE.BufferGeometry;
-  glassMain: THREE.BufferGeometry;
-  darkTrimMain: THREE.BufferGeometry;
-  chromeMain: THREE.BufferGeometry;
-  headlightMain: THREE.BufferGeometry;
-  accentMain: THREE.BufferGeometry | null;
-  detailPaint: THREE.BufferGeometry;
-  detailDarkTrim: THREE.BufferGeometry;
-  detailChrome: THREE.BufferGeometry;
-  sunroofGlass: THREE.BufferGeometry;
-  sunroofBezel: THREE.BufferGeometry;
-}
-
 interface AxleGeometrySet {
   tireGeo: THREE.BufferGeometry;
   rimGeo: THREE.BufferGeometry;
@@ -121,6 +118,8 @@ const _subWorldMat = new THREE.Matrix4();
 const _tmpColor = new THREE.Color();
 const _normalTailColor = new THREE.Color(1.15, 0.14, 0.18);
 const _brakeTailColor = new THREE.Color(2.35, 0.28, 0.34);
+const _nightTailColor = new THREE.Color(1.95, 0.22, 0.28);
+const _nightBrakeTailColor = new THREE.Color(3.2, 0.38, 0.45);
 
 function composeTransform(
   px: number,
@@ -369,6 +368,12 @@ function getChassisGeometrySet(chassis: ChassisId, lowDetail: boolean): ChassisG
   const key = `${chassis}:${lowDetail ? 'low' : 'high'}`;
   const cached = chassisGeoCache.get(key);
   if (cached) return cached;
+
+  if (isEmergencyChassis(chassis)) {
+    const built = buildEmergencyChassisGeometry(chassis, lowDetail);
+    chassisGeoCache.set(key, built);
+    return built;
+  }
 
   const tempGeos: THREE.BufferGeometry[] = [];
   const regTemp = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -896,8 +901,12 @@ export function buildDieCastCarMesh(
     return axle;
   };
 
-  const frontAxle = buildAxle(0.165, 0.41, 1.0);
-  const rearAxle = buildAxle(0.18, -0.4, 1.08);
+  attachStandaloneLightbar(bodyPivot, custom, disposables);
+
+  const isMonster = custom.chassis === 'monster-truck';
+  const wheelMult = isMonster ? 1.38 : 1.0;
+  const frontAxle = buildAxle(isMonster ? 0.225 : 0.165, 0.41, 1.0 * wheelMult);
+  const rearAxle = buildAxle(isMonster ? 0.235 : 0.18, -0.4, 1.08 * wheelMult);
   root.add(frontAxle, rearAxle);
 
   const shadowMesh = new THREE.Mesh(shared.shadowGeo, shared.shadowMat);
@@ -926,6 +935,9 @@ export function buildDieCastCarMesh(
     accentMat.roughness = params.roughness;
     rimMat.envMapIntensity = 0.6 + params.reflectionStrength * 0.55;
     shared.chromeMat.envMapIntensity = 0.6 + params.reflectionStrength * 0.65;
+    const isDimMode = params.lightingMode === 'sunset' || params.lightingMode === 'night';
+    shared.headlightMat.emissiveIntensity = isDimMode ? 2.6 : 1.2;
+    taillightMat.emissiveIntensity = isDimMode ? 2.1 : 1.1;
   };
 
   return {
@@ -1215,6 +1227,11 @@ export function createCarPackRenderer(
   const boostPitchOffsets = new Float32Array(safeCount);
   const wheelSpins = new Float32Array(safeCount);
   let contactShadowScale = 1.0;
+  let currentLightingMode: LightingMode = 'day';
+  let currentEmergencyLightsEnabled = true;
+  let currentAllowDynamicLights = !lowDetail;
+  const lightbarRig = createLightbarRig(scene, racers, currentAllowDynamicLights);
+  disposables.push(lightbarRig);
 
   const setContactShadowMode = (shadowsEnabled: boolean) => {
     // Stronger, slightly wider contact shadow grounds die-cast cars cleanly when shadow maps are off (TV/mobile)
@@ -1349,11 +1366,26 @@ export function createCarPackRenderer(
       bodyMatrices[i].copy(_bodyWorldMat);
 
       // Taillight bar
-      _subLocalMat.makeTranslation(0, 0.23, -0.66);
+      const isMonster = r.customization.chassis === 'monster-truck';
+      const wheelMult = isMonster ? 1.38 : 1.0;
+      const frontY = isMonster ? 0.225 : 0.165;
+      const rearY = isMonster ? 0.235 : 0.18;
+
+      _subLocalMat.makeTranslation(0, isMonster ? 0.36 : 0.23, -0.66);
       _subWorldMat.multiplyMatrices(_bodyWorldMat, _subLocalMat);
       taillightMesh.setMatrixAt(i, _subWorldMat);
       const isBraking = r.justLandedImpact > 0.1 || r.gForce > 2.2;
-      taillightMesh.setColorAt(i, isBraking ? _brakeTailColor : _normalTailColor);
+      const isDimMode = currentLightingMode === 'sunset' || currentLightingMode === 'night';
+      taillightMesh.setColorAt(
+        i,
+        isDimMode
+          ? isBraking
+            ? _nightBrakeTailColor
+            : _nightTailColor
+          : isBraking
+            ? _brakeTailColor
+            : _normalTailColor,
+      );
 
       // Contact shadow
       const showShadow = !r.airborne && !r.inWater && !r.inOcean && !r.respawning;
@@ -1373,7 +1405,7 @@ export function createCarPackRenderer(
       if (showFlame) {
         const flameLen =
           (r.inBooster ? 1.45 : 0.72) * (0.8 + Math.sin(elapsedVisual * 34 + i * 1.7) * 0.22);
-        _pos.set(0, 0.12, -0.66);
+        _pos.set(0, isMonster ? 0.22 : 0.12, -0.66);
         _quat.identity();
         _scale.set(1, 1, flameLen);
         _subLocalMat.compose(_pos, _quat, _scale);
@@ -1392,15 +1424,15 @@ export function createCarPackRenderer(
       _euler.set(wSpin, 0, 0);
       _quat.setFromEuler(_euler);
 
-      _pos.set(0, 0.165, 0.41);
-      _scale.setScalar(1.0);
+      _pos.set(0, frontY, 0.41);
+      _scale.setScalar(1.0 * wheelMult);
       _subLocalMat.compose(_pos, _quat, _scale);
       _subWorldMat.multiplyMatrices(_carMat, _subLocalMat);
       tireAxleMesh.setMatrixAt(i * 2, _subWorldMat);
       rimAxleMesh.setMatrixAt(i * 2, _subWorldMat);
 
       if (showWheelBlur) {
-        _scale.set(1.0, blurScale, blurScale);
+        _scale.set(1.0 * wheelMult, wheelMult * blurScale, wheelMult * blurScale);
         _subLocalMat.compose(_pos, _quat, _scale);
         _subWorldMat.multiplyMatrices(_carMat, _subLocalMat);
         wheelBlurAxleMesh.setMatrixAt(i * 2, _subWorldMat);
@@ -1408,15 +1440,15 @@ export function createCarPackRenderer(
         wheelBlurAxleMesh.setMatrixAt(i * 2, _zeroMat);
       }
 
-      _pos.set(0, 0.18, -0.4);
-      _scale.setScalar(1.08);
+      _pos.set(0, rearY, -0.4);
+      _scale.setScalar(1.08 * wheelMult);
       _subLocalMat.compose(_pos, _quat, _scale);
       _subWorldMat.multiplyMatrices(_carMat, _subLocalMat);
       tireAxleMesh.setMatrixAt(i * 2 + 1, _subWorldMat);
       rimAxleMesh.setMatrixAt(i * 2 + 1, _subWorldMat);
 
       if (showWheelBlur) {
-        _scale.set(1.08, 1.08 * blurScale, 1.08 * blurScale);
+        _scale.set(1.08 * wheelMult, 1.08 * wheelMult * blurScale, 1.08 * wheelMult * blurScale);
         _subLocalMat.compose(_pos, _quat, _scale);
         _subWorldMat.multiplyMatrices(_carMat, _subLocalMat);
         wheelBlurAxleMesh.setMatrixAt(i * 2 + 1, _subWorldMat);
@@ -1477,17 +1509,19 @@ export function createCarPackRenderer(
           spokeAxleMesh.setMatrixAt(k * 2 + 1, _zeroMat);
           continue;
         }
+        const isM = activeRacers[rIdx]?.customization.chassis === 'monster-truck';
+        const wMult = isM ? 1.38 : 1.0;
         _euler.set(wheelSpins[rIdx], 0, 0);
         _quat.setFromEuler(_euler);
 
-        _pos.set(0, 0.165, 0.41);
-        _scale.setScalar(1.0);
+        _pos.set(0, isM ? 0.225 : 0.165, 0.41);
+        _scale.setScalar(1.0 * wMult);
         _subLocalMat.compose(_pos, _quat, _scale);
         _subWorldMat.multiplyMatrices(carMatrices[rIdx], _subLocalMat);
         spokeAxleMesh.setMatrixAt(k * 2, _subWorldMat);
 
-        _pos.set(0, 0.18, -0.4);
-        _scale.setScalar(1.08);
+        _pos.set(0, isM ? 0.235 : 0.18, -0.4);
+        _scale.setScalar(1.08 * wMult);
         _subLocalMat.compose(_pos, _quat, _scale);
         _subWorldMat.multiplyMatrices(carMatrices[rIdx], _subLocalMat);
         spokeAxleMesh.setMatrixAt(k * 2 + 1, _subWorldMat);
@@ -1504,23 +1538,37 @@ export function createCarPackRenderer(
           redlineAxleMesh.setMatrixAt(k * 2 + 1, _zeroMat);
           continue;
         }
+        const isM = activeRacers[rIdx]?.customization.chassis === 'monster-truck';
+        const wMult = isM ? 1.38 : 1.0;
         _euler.set(wheelSpins[rIdx], 0, 0);
         _quat.setFromEuler(_euler);
 
-        _pos.set(0, 0.165, 0.41);
-        _scale.setScalar(1.0);
+        _pos.set(0, isM ? 0.225 : 0.165, 0.41);
+        _scale.setScalar(1.0 * wMult);
         _subLocalMat.compose(_pos, _quat, _scale);
         _subWorldMat.multiplyMatrices(carMatrices[rIdx], _subLocalMat);
         redlineAxleMesh.setMatrixAt(k * 2, _subWorldMat);
 
-        _pos.set(0, 0.18, -0.4);
-        _scale.setScalar(1.08);
+        _pos.set(0, isM ? 0.235 : 0.18, -0.4);
+        _scale.setScalar(1.08 * wMult);
         _subLocalMat.compose(_pos, _quat, _scale);
         _subWorldMat.multiplyMatrices(carMatrices[rIdx], _subLocalMat);
         redlineAxleMesh.setMatrixAt(k * 2 + 1, _subWorldMat);
       }
       redlineAxleMesh.instanceMatrix.needsUpdate = true;
     }
+
+    updateLightbarFlashing(
+      lightbarRig,
+      elapsedVisual,
+      activeRacers,
+      bodyMatrices,
+      visibleFlags,
+      cameraPos,
+      currentLightingMode,
+      currentEmergencyLightsEnabled,
+      currentAllowDynamicLights,
+    );
 
     taillightMesh.instanceMatrix.needsUpdate = true;
     if (taillightMesh.instanceColor) taillightMesh.instanceColor.needsUpdate = true;
@@ -1558,6 +1606,15 @@ export function createCarPackRenderer(
     accentBatchMat.roughness = params.roughness;
     rimBatchMat.envMapIntensity = 0.6 + params.reflectionStrength * 0.55;
     shared.chromeMat.envMapIntensity = 0.6 + params.reflectionStrength * 0.65;
+    currentLightingMode = params.lightingMode ?? 'day';
+    if (params.emergencyLightsEnabled !== undefined) {
+      currentEmergencyLightsEnabled = params.emergencyLightsEnabled;
+    }
+    if (params.allowDynamicLights !== undefined) {
+      currentAllowDynamicLights = params.allowDynamicLights;
+    }
+    const isDimMode = currentLightingMode === 'sunset' || currentLightingMode === 'night';
+    shared.headlightMat.emissiveIntensity = isDimMode ? 2.6 : 1.2;
   };
 
   const dispose = () => {

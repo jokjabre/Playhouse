@@ -15,6 +15,16 @@ export {
   speedToScaleKmh,
 } from "./carSpec";
 export {
+  AMBULANCE_PRESETS,
+  FIRE_TRUCK_PRESETS,
+  FLEET_PRESETS,
+  fleetHasEmergencyVehicles,
+  type FleetPresetMeta,
+  MONSTER_MUSCLE_PRESETS,
+  POLICE_CRUISER_PRESETS,
+  resolveFleetRoster,
+} from "./fleetPresets";
+export {
   activateShowCar,
   createStartingGrid,
   prepareShowModeGrid,

@@ -1,4 +1,65 @@
 import * as THREE from 'three';
+import type { LightingMode } from '../types';
+
+interface EnvLightingPreset {
+  cloudColor: number;
+  cloudEmissive: number;
+  cloudEmissiveIntensity: number;
+  sunDiscColor: number;
+  sunHaloColor: number;
+  sunDiscPos: readonly [number, number, number];
+  sunHaloScale: number;
+  horizonBlendHex: number;
+  fogBlendHex: number;
+  fogBlendAmt: number;
+  oceanSpecBoost: number;
+  showStars: boolean;
+}
+
+const ENV_LIGHTING_PRESETS: Record<LightingMode, EnvLightingPreset> = {
+  day: {
+    cloudColor: 0xffffff,
+    cloudEmissive: 0xeaf6ff,
+    cloudEmissiveIntensity: 0.45,
+    sunDiscColor: 0xfffce8,
+    sunHaloColor: 0xfff5d6,
+    sunDiscPos: [260, 440, -460],
+    sunHaloScale: 220,
+    horizonBlendHex: 0xf6eee2,
+    fogBlendHex: 0xeef6fc,
+    fogBlendAmt: 0.62,
+    oceanSpecBoost: 1.0,
+    showStars: false,
+  },
+  sunset: {
+    cloudColor: 0xffd2b3,
+    cloudEmissive: 0xff9e68,
+    cloudEmissiveIntensity: 0.5,
+    sunDiscColor: 0xffb35c,
+    sunHaloColor: 0xff8c42,
+    sunDiscPos: [380, 150, -460],
+    sunHaloScale: 290,
+    horizonBlendHex: 0xffb27d,
+    fogBlendHex: 0xf6b994,
+    fogBlendAmt: 0.42,
+    oceanSpecBoost: 1.32,
+    showStars: false,
+  },
+  night: {
+    cloudColor: 0x475e8a,
+    cloudEmissive: 0x223558,
+    cloudEmissiveIntensity: 0.35,
+    sunDiscColor: 0xe2eeff,
+    sunHaloColor: 0xb8d4ff,
+    sunDiscPos: [-220, 390, -440],
+    sunHaloScale: 175,
+    horizonBlendHex: 0x1b2d52,
+    fogBlendHex: 0x122242,
+    fogBlendAmt: 0.55,
+    oceanSpecBoost: 0.9,
+    showStars: true,
+  },
+};
 
 function createOceanSurfaceTexture(maxAniso: number): THREE.CanvasTexture {
   const size = 512;
@@ -150,6 +211,7 @@ export interface EnvironmentVisualParams {
   oceanColorHex: string;
   skyColorHex: string;
   reflectionStrength: number;
+  lightingMode?: LightingMode;
 }
 
 export interface SkyOceanEnvironmentHandle {
@@ -468,12 +530,16 @@ export function buildSkyOceanEnvironment(
   const outBgColor = new THREE.Color();
   const _hsl = { h: 0, s: 0, l: 0 };
 
-  const paintSkyDome = (skyColorHex: string) => {
+  const paintSkyDome = (skyColorHex: string, mode: LightingMode = 'day') => {
+    const preset = ENV_LIGHTING_PRESETS[mode];
     midSkyColor.set(skyColorHex);
     zenithColor.copy(midSkyColor);
     zenithColor.getHSL(_hsl);
-    zenithColor.setHSL(_hsl.h, Math.min(1, _hsl.s * 1.06), Math.max(0.22, _hsl.l - 0.14));
-    horizonColor.copy(midSkyColor).lerp(warmSandHorizon, 0.42);
+    const zenithDrop = mode === 'night' ? 0.08 : 0.14;
+    zenithColor.setHSL(_hsl.h, Math.min(1, _hsl.s * 1.06), Math.max(0.06, _hsl.l - zenithDrop));
+    warmSandHorizon.setHex(preset.horizonBlendHex);
+    paleMist.setHex(preset.fogBlendHex);
+    horizonColor.copy(midSkyColor).lerp(warmSandHorizon, mode === 'sunset' ? 0.58 : 0.42);
     lowerSkyColor.copy(midSkyColor).lerp(paleMist, 0.52);
 
     const arr = skyColorAttr.array as Float32Array;
@@ -493,8 +559,8 @@ export function buildSkyOceanEnvironment(
         }
         vertDir.set(vx, vy, vz).normalize();
         const sunAlign = Math.max(0, vertDir.dot(sunDir));
-        if (sunAlign > 0.15) {
-          tmpColor.lerp(sunWarmTint, Math.pow(sunAlign, 2.4) * 0.24);
+        if (sunAlign > 0.15 && mode !== 'night') {
+          tmpColor.lerp(sunWarmTint, Math.pow(sunAlign, 2.4) * (mode === 'sunset' ? 0.36 : 0.24));
         }
       }
       arr[i * 3] = tmpColor.r;
@@ -503,10 +569,10 @@ export function buildSkyOceanEnvironment(
     }
     skyColorAttr.needsUpdate = true;
 
-    outFogColor.copy(midSkyColor).lerp(paleMist, 0.62);
-    outBgColor.copy(midSkyColor).lerp(paleMist, 0.4);
+    outFogColor.copy(midSkyColor).lerp(paleMist, preset.fogBlendAmt);
+    outBgColor.copy(midSkyColor).lerp(paleMist, preset.fogBlendAmt * 0.65);
   };
-  paintSkyDome('#9CD0F5');
+  paintSkyDome('#9CD0F5', 'day');
 
   const skyMat = track(
     new THREE.MeshBasicMaterial({
@@ -518,10 +584,46 @@ export function buildSkyOceanEnvironment(
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
   skyGroup.add(skyDome);
 
+  // === 5b. LIGHTWEIGHT NIGHT STARFIELD DOME (~280 stars, zero texture) ===
+  const starCount = 280;
+  const starPositions = new Float32Array(starCount * 3);
+  let starSeed = 1337;
+  const nextStarRand = () => {
+    starSeed = (starSeed * 1664525 + 1013904223) >>> 0;
+    return starSeed / 4294967296;
+  };
+  for (let i = 0; i < starCount; i++) {
+    const theta = nextStarRand() * Math.PI * 2;
+    const elev = 0.14 + nextStarRand() * 0.84;
+    const rHoriz = Math.sqrt(Math.max(0, 1 - elev * elev));
+    const radius = 420;
+    starPositions[i * 3] = Math.cos(theta) * rHoriz * radius;
+    starPositions[i * 3 + 1] = elev * radius;
+    starPositions[i * 3 + 2] = Math.sin(theta) * rHoriz * radius;
+  }
+  const starGeo = track(new THREE.BufferGeometry());
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+  const starMat = track(
+    new THREE.PointsMaterial({
+      color: 0xeef5ff,
+      size: 2.2,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      fog: false,
+    }),
+  );
+  const starField = new THREE.Points(starGeo, starMat);
+  starField.visible = false;
+  starField.frustumCulled = false;
+  skyGroup.add(starField);
+
   // === 6. BRIGHT SUNLIGHT DISC + SOFT ADDITIVE HALO IN UPPER SKY ===
+  const sunDiscMat = track(new THREE.MeshBasicMaterial({ color: 0xfffce8, fog: false }));
   const sunDisc = new THREE.Mesh(
     track(new THREE.SphereGeometry(26, 12, 8)),
-    track(new THREE.MeshBasicMaterial({ color: 0xfffce8, fog: false })),
+    sunDiscMat,
   );
   sunDisc.position.set(260, 440, -460);
   skyGroup.add(sunDisc);
@@ -635,12 +737,28 @@ export function buildSkyOceanEnvironment(
       }
     },
     applyVisuals: (params: EnvironmentVisualParams) => {
-      paintSkyDome(params.skyColorHex);
+      const mode: LightingMode = params.lightingMode ?? 'day';
+      const preset = ENV_LIGHTING_PRESETS[mode];
+
+      sunDisc.position.set(preset.sunDiscPos[0], preset.sunDiscPos[1], preset.sunDiscPos[2]);
+      sunHalo.position.copy(sunDisc.position);
+      sunHalo.scale.set(preset.sunHaloScale, preset.sunHaloScale, 1);
+      sunDiscMat.color.setHex(preset.sunDiscColor);
+      sunHaloMat.color.setHex(preset.sunHaloColor);
+      sunDir.copy(sunDisc.position).normalize();
+
+      cloudMat.color.setHex(preset.cloudColor);
+      cloudMat.emissive.setHex(preset.cloudEmissive);
+      cloudMat.emissiveIntensity = preset.cloudEmissiveIntensity;
+      starField.visible = preset.showStars;
+
+      paintSkyDome(params.skyColorHex, mode);
+      oceanUniforms.uSunDir.value.copy(sunDir);
       oceanUniforms.uWaterTint.value.set(params.oceanColorHex);
       oceanUniforms.uSkyReflect.value.copy(outFogColor);
-      oceanUniforms.uReflectStrength.value = params.reflectionStrength;
+      oceanUniforms.uReflectStrength.value = params.reflectionStrength * preset.oceanSpecBoost;
       oceanUniforms.uFogColor.value.copy(outFogColor);
-      seabedMat.color.set(params.oceanColorHex).multiplyScalar(0.82);
+      seabedMat.color.set(params.oceanColorHex).multiplyScalar(mode === 'night' ? 0.55 : 0.82);
       return { fogColor: outFogColor, bgColor: outBgColor };
     },
     triggerOceanRipple: (worldX: number, worldZ: number) => {

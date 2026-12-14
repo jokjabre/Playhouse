@@ -1,5 +1,35 @@
-export type ChassisId = 'twin-mill' | 'apex-proto' | 'baja-gt';
-export type LiveryId = 'clean' | 'rally-stripes' | 'flames' | 'checkered';
+export type ChassisId =
+  | 'twin-mill'
+  | 'apex-proto'
+  | 'baja-gt'
+  | 'police-cruiser'
+  | 'fire-truck'
+  | 'ambulance'
+  | 'monster-truck';
+
+export type LiveryId =
+  | 'clean'
+  | 'rally-stripes'
+  | 'flames'
+  | 'checkered'
+  | 'police'
+  | 'fire-rescue'
+  | 'ambulance';
+
+export type LightbarKind = 'none' | 'police-rb' | 'fire-red' | 'ambulance-rbw' | 'amber-hazard';
+export type SirenKind = 'none' | 'police' | 'fire' | 'ambulance';
+export type SirenMode = 'off' | 'smart' | 'continuous';
+export type LightingMode = 'day' | 'sunset' | 'night';
+export type FleetPresetId =
+  | 'rainbow'
+  | 'police-chase'
+  | 'fire-rescue'
+  | 'emergency-mix'
+  | 'muscle-monster'
+  | 'all-police'
+  | 'custom';
+
+export type UiTier = 'live' | 'drawer' | 'studio' | 'garage';
 export type WheelId = 'chrome-5spoke' | 'gold-mesh' | 'aero-disc' | 'redline';
 export type CameraMode =
   | 'tv'
@@ -83,8 +113,10 @@ export interface PhysicsConfig {
   transparentLoops: boolean;
   /** Render side guardrails/fences in clear translucent plastic so cars stay visible behind rails */
   transparentRails: boolean;
-  /** Demo / custom simulation speed scale, default 0.85 */
-  demoTimeScale: number;
+  /** Unified simulation speed scale (0.35..1.4), default 0.78 */
+  simSpeed: number;
+  /** Time-of-day lighting preset */
+  lightingMode: LightingMode;
   /** Camera X-axis offset relative to track (negative = left, 0 = centered, positive = right), default 6.5 */
   cameraSide: number;
   /** Camera Y-axis height above cars/track (1.5..24.0 m), default 7.0 */
@@ -166,6 +198,41 @@ export interface CarCustomization {
   gripBias: number;
   /** 0..1: 0 = low-drag wedge, 1 = high-downforce wing */
   downforceBias: number;
+  lightbar?: LightbarKind;
+  sirenKind?: SirenKind;
+}
+
+export interface CustomFleetSlot {
+  chassis: ChassisId;
+  paintHex: string;
+  accentHex: string;
+  livery: LiveryId;
+  lightbar: LightbarKind;
+  sirenKind: SirenKind;
+  name?: string;
+}
+
+export interface ShowPreset {
+  id: string;
+  name: string;
+  description?: string;
+  builtIn?: boolean;
+  createdAt?: number;
+  trackStyleId: string;
+  customTrack: CustomTrackConfig;
+  carCount: CarCountSetting;
+  startMode: StartMode;
+  fleetId: FleetPresetId;
+  customFleetSlots: CustomFleetSlot[];
+  simSpeed: number;
+  sirenMode: SirenMode;
+  emergencyLightsEnabled: boolean;
+  cameraMode: CameraMode;
+  lightingMode: LightingMode;
+  physics: PhysicsConfig;
+  lockedSeed: number | null;
+  autoVariety?: boolean;
+  tags?: string[];
 }
 
 export interface CarPhysicsSpec {

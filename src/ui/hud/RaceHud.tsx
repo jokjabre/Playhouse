@@ -3,13 +3,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Pause,
   Shuffle,
+  Siren,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { CameraMode, SimMode } from '../../types';
+import type { CameraMode, SimMode, SirenMode } from '../../types';
 
 export interface TouchDriveInput {
   steer: number;
@@ -18,18 +19,25 @@ export interface TouchDriveInput {
 }
 
 interface RaceHudProps {
-  simMode: SimMode;
+  showName?: string;
+  simMode?: SimMode;
   countdownNum: number;
   autoPilot: boolean;
   cameraMode: CameraMode;
   cleanTvView: boolean;
   controlsVisible: boolean;
   muted: boolean;
+  hasEmergencyVehicles?: boolean;
+  sirenMode?: SirenMode;
+  audioNeedsUnlock?: boolean;
   touchInputRef?: { current: TouchDriveInput };
   onSelectCamera: (mode: CameraMode) => void;
   onShuffleTrack: () => void;
+  onCycleSiren?: () => void;
   onToggleMute: () => void;
-  onPause: () => void;
+  onOpenDrawer?: () => void;
+  onPause?: () => void;
+  onUnlockAudio?: () => void;
   onUserInteract: () => void;
 }
 
@@ -44,19 +52,31 @@ const CAMERA_MODES: Array<{ id: CameraMode; shortLabel: string }> = [
   { id: 'orbit', shortLabel: 'Orbit' },
 ];
 
+const SIREN_LABELS: Record<SirenMode, string> = {
+  off: 'Off',
+  smart: 'Smart',
+  continuous: 'On',
+};
+
 export function RaceHud({
-  simMode,
+  showName = 'Playhouse',
   countdownNum,
   autoPilot,
   cameraMode,
   cleanTvView,
   controlsVisible,
   muted,
+  hasEmergencyVehicles = false,
+  sirenMode = 'smart',
+  audioNeedsUnlock = false,
   touchInputRef,
   onSelectCamera,
   onShuffleTrack,
+  onCycleSiren,
   onToggleMute,
+  onOpenDrawer,
   onPause,
+  onUnlockAudio,
   onUserInteract,
 }: RaceHudProps) {
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
@@ -75,11 +95,18 @@ export function RaceHud({
     onSelectCamera(CAMERA_MODES[(idx + 1) % CAMERA_MODES.length].id);
   };
 
-  const activeCameraShort = CAMERA_MODES.find((m) => m.id === cameraMode)?.shortLabel ?? 'TV';
-  const showCountdown = simMode === 'race' && !autoPilot && countdownNum > 0;
+  const handleOpenMenu = () => {
+    onUserInteract();
+    if (onOpenDrawer) {
+      onOpenDrawer();
+    } else if (onPause) {
+      onPause();
+    }
+  };
 
-  const isDemo = simMode === 'demo';
-  const hideBar = !isDemo && cleanTvView && !controlsVisible;
+  const activeCameraShort = CAMERA_MODES.find((m) => m.id === cameraMode)?.shortLabel ?? 'TV';
+  const showCountdown = !autoPilot && countdownNum > 0;
+  const hideBar = cleanTvView && !controlsVisible;
 
   const setSteer = (val: number) => {
     if (touchInputRef) touchInputRef.current.steer = val;
@@ -93,35 +120,48 @@ export function RaceHud({
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between safe-area-inset">
-      {/* Top Action Bar (Top-Left in Demo Lab so right side stays clear; Top-Right in Race/TV) */}
+      {/* Top-Right Action Bar */}
       <div
         data-hud-controls="true"
         data-hud-hidden={hideBar ? 'true' : undefined}
         aria-hidden={hideBar ? 'true' : undefined}
         onPointerDown={onUserInteract}
         onFocusCapture={onUserInteract}
-        className={`flex items-center gap-2 transition-opacity duration-300 ${
-          isDemo ? 'self-start mt-10' : 'self-end'
-        } ${hideBar ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'}`}
+        className={`flex items-center flex-wrap justify-end gap-2 self-end transition-opacity duration-300 ${
+          hideBar ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
+        }`}
       >
-        {!isDemo && (
-          <button
-            type="button"
-            aria-label="New Track"
-            title="New Track"
-            onClick={() => {
-              onUserInteract();
-              onShuffleTrack();
-            }}
-            className={`${btnBase} text-sky-300`}
-            style={{ backgroundColor: 'rgba(15, 23, 42, 0.82)' }}
-          >
-            <Shuffle className="w-5 h-5" />
-          </button>
-        )}
+        <button
+          type="button"
+          data-testid="hud-show-badge"
+          aria-label={`Active Show: ${showName}. Open Show Controls`}
+          title={`Show: ${showName}`}
+          onClick={handleOpenMenu}
+          className={`${btnBase} px-3 gap-2 max-w-[200px]`}
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.84)' }}
+        >
+          <span className="w-2 h-2 rounded-full bg-[#FF5A0A] shrink-0" aria-hidden="true" />
+          <span className="font-display font-bold text-xs tracking-wide truncate">{showName}</span>
+        </button>
 
         <button
           type="button"
+          data-testid="hud-new-track"
+          aria-label="New Track"
+          title="New Track"
+          onClick={() => {
+            onUserInteract();
+            onShuffleTrack();
+          }}
+          className={`${btnBase} text-sky-300`}
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.84)' }}
+        >
+          <Shuffle className="w-5 h-5" />
+        </button>
+
+        <button
+          type="button"
+          data-testid="hud-camera-cycle"
           aria-label={`Camera: ${activeCameraShort}`}
           title="Cycle Camera"
           onClick={() => {
@@ -129,7 +169,7 @@ export function RaceHud({
             cycleCamera();
           }}
           className={`${btnBase} px-3 gap-1.5`}
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.82)' }}
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.84)' }}
         >
           <Camera className="w-5 h-5 shrink-0" />
           <span className="hidden sm:inline font-display font-bold text-xs tracking-wide">
@@ -137,8 +177,35 @@ export function RaceHud({
           </span>
         </button>
 
+        {hasEmergencyVehicles && onCycleSiren && (
+          <button
+            type="button"
+            data-testid="hud-siren-cycle"
+            aria-label={`Sirens: ${SIREN_LABELS[sirenMode]}`}
+            title={`Cycle Sirens (${SIREN_LABELS[sirenMode]})`}
+            onClick={() => {
+              onUserInteract();
+              onCycleSiren();
+            }}
+            className={`${btnBase} px-3 gap-1.5 ${
+              sirenMode === 'off'
+                ? 'text-slate-400'
+                : sirenMode === 'continuous'
+                  ? 'border-red-400/60 text-red-200'
+                  : 'border-amber-400/50 text-amber-200'
+            }`}
+            style={{ backgroundColor: 'rgba(15, 23, 42, 0.84)' }}
+          >
+            <Siren className="w-5 h-5 shrink-0" />
+            <span className="hidden sm:inline font-display font-bold text-xs tracking-wide">
+              {SIREN_LABELS[sirenMode]}
+            </span>
+          </button>
+        )}
+
         <button
           type="button"
+          data-testid="hud-mute-toggle"
           aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
           title={muted ? 'Unmute' : 'Mute'}
           onClick={() => {
@@ -146,7 +213,7 @@ export function RaceHud({
             onToggleMute();
           }}
           className={btnBase}
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.82)' }}
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.84)' }}
         >
           {muted ? (
             <VolumeX className="w-5 h-5 text-slate-400" />
@@ -157,17 +224,14 @@ export function RaceHud({
 
         <button
           type="button"
+          data-testid="hud-menu-button"
           data-tv-autofocus="true"
-          aria-label="Pause Menu"
-          title="Pause"
-          onClick={() => {
-            onUserInteract();
-            onPause();
-          }}
-          className={btnBase}
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.82)' }}
+          aria-label="Open Show Controls"
+          title="Show Controls"
+          onClick={handleOpenMenu}
+          className={`${btnBase} bg-[#FF5A0A]/90 border-[#FF8547]/70 hover:bg-[#FF5A0A]`}
         >
-          <Pause className="w-5 h-5" />
+          <SlidersHorizontal className="w-5 h-5" />
         </button>
       </div>
 
@@ -180,8 +244,27 @@ export function RaceHud({
         </div>
       )}
 
+      {/* Subtle Tap-for-Sound Unlock Banner */}
+      {audioNeedsUnlock && !muted && (
+        <div className="self-center mb-2 pointer-events-auto">
+          <button
+            type="button"
+            data-testid="hud-unlock-sound"
+            onClick={() => {
+              onUserInteract();
+              onUnlockAudio?.();
+            }}
+            className="min-h-[40px] px-4 py-1.5 rounded-full border border-white/20 text-xs font-display font-bold tracking-wide text-slate-100 shadow-lg flex items-center gap-2 cursor-pointer hover:bg-slate-800/95 active:scale-95 transition-all"
+            style={{ backgroundColor: 'rgba(15, 23, 42, 0.82)' }}
+          >
+            <Volume2 className="w-4 h-4 text-[#FACC15]" />
+            <span>Tap anywhere for Sound</span>
+          </button>
+        </div>
+      )}
+
       {/* Subtle Touch Driving Pads (Only in Manual Drive on touch devices) */}
-      {!isDemo && !autoPilot && isCoarsePointer && (
+      {!autoPilot && isCoarsePointer && (
         <div className="flex items-end justify-between w-full pb-1">
           <button
             type="button"
@@ -226,7 +309,7 @@ export function RaceHud({
               onPointerUp={() => setSteer(0)}
               onPointerCancel={() => setSteer(0)}
               onPointerLeave={() => setSteer(0)}
-              className="w-16 h-16 rounded-full border border-white/25 text-white/90 active:scale-95 active:bg-white/20 flex items-center justify-center shadow-lg"
+              className="pointer-events-auto w-16 h-16 rounded-full border border-white/25 text-white/90 active:scale-95 active:bg-white/20 flex items-center justify-center shadow-lg"
               style={{ backgroundColor: 'rgba(15, 23, 42, 0.45)', touchAction: 'none' }}
             >
               <ChevronRight className="w-8 h-8" />

@@ -1,4 +1,4 @@
-import type { GamePhase, SimMode } from '../types';
+import type { GamePhase, UiTier } from '../types';
 import { isBackKey, isTextInputElement } from '../ui/navigation/tvNavigation';
 
 export interface TouchDriveInput {
@@ -9,15 +9,17 @@ export interface TouchDriveInput {
 
 export interface ViewportInputState {
   phase: GamePhase;
+  uiTier: UiTier;
   autoPilot: boolean;
-  simMode: SimMode;
   touchInput?: TouchDriveInput;
-  onPhaseRequest: (next: GamePhase) => void;
+  onToggleDrawer: () => void;
+  onCloseOverlay: () => void;
   onCameraCycle: () => void;
   onToggleCleanTv: () => void;
   onShuffleTrack: () => void;
   onToggleMute: () => void;
   onRestartRequest: () => void;
+  onPulseSiren?: () => void;
   onCanvasTap?: () => void;
   onUnlockAudio: () => void;
 }
@@ -53,15 +55,11 @@ export function createViewportInputController(
     const curPhase = state.phase;
 
     if (code === 'KeyP' || code === 'MediaPlayPause' || isBackKey(e)) {
-      if (curPhase === 'playing') {
-        e.preventDefault();
-        state.onPhaseRequest('paused');
-      } else if (curPhase === 'paused') {
-        e.preventDefault();
-        state.onPhaseRequest('playing');
-      } else if (curPhase === 'garage' || curPhase === 'gameover') {
-        e.preventDefault();
-        state.onPhaseRequest('title');
+      e.preventDefault();
+      if (state.uiTier === 'live' && curPhase !== 'gameover') {
+        state.onToggleDrawer();
+      } else {
+        state.onCloseOverlay();
       }
       return;
     }
@@ -87,11 +85,15 @@ export function createViewportInputController(
       return;
     }
 
-    const isManualDriveActive =
-      curPhase === 'playing' && !state.autoPilot && state.simMode === 'race';
+    const isManualDriveActive = curPhase === 'playing' && !state.autoPilot && state.uiTier === 'live';
     const insideUiControl = Boolean(
       target?.closest('[role="dialog"], [data-hud-controls="true"], button, input, select'),
     );
+
+    if (code === 'KeyS' && !isManualDriveActive && !insideUiControl) {
+      state.onPulseSiren?.();
+      return;
+    }
 
     if (
       isManualDriveActive &&
@@ -103,7 +105,7 @@ export function createViewportInputController(
       return;
     }
 
-    if (!insideUiControl && ['KeyA', 'KeyD', 'KeyW', 'KeyS'].includes(code)) {
+    if (isManualDriveActive && !insideUiControl && ['KeyA', 'KeyD', 'KeyW', 'KeyS'].includes(code)) {
       keysPressed.add(code);
     }
   };

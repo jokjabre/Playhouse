@@ -31,6 +31,8 @@ export const DEFAULT_PLAYER_CAR: CarCustomization = {
   weightBias: 0.55,
   gripBias: 0.5,
   downforceBias: 0.5,
+  lightbar: 'none',
+  sirenKind: 'none',
 };
 
 // 11 distinct vibrant toy cars so up to 12 cars look like a joyful rainbow HotWheels parade!
@@ -232,6 +234,22 @@ export const RIVAL_PRESETS: CarCustomization[] = [
   },
 ];
 
-export const CHASSIS_IDS: readonly ChassisId[] = ['apex-proto', 'twin-mill', 'baja-gt'];
-export const LIVERY_IDS: readonly LiveryId[] = ['clean', 'rally-stripes', 'flames', 'checkered'];
+export const CHASSIS_IDS: readonly ChassisId[] = [
+  'apex-proto',
+  'twin-mill',
+  'baja-gt',
+  'police-cruiser',
+  'fire-truck',
+  'ambulance',
+  'monster-truck',
+];
+export const LIVERY_IDS: readonly LiveryId[] = [
+  'clean',
+  'rally-stripes',
+  'flames',
+  'checkered',
+  'police',
+  'fire-rescue',
+  'ambulance',
+];
 export const WHEEL_IDS: readonly WheelId[] = ['chrome-5spoke', 'redline', 'aero-disc', 'gold-mesh'];

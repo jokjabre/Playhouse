@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { LightingMode } from '../types';
 import type { GraphicsProfile } from './graphicsProfile';
 
 export interface LightingVisualParams {
@@ -6,6 +7,7 @@ export interface LightingVisualParams {
   ambientIntensity: number;
   reflectionStrength: number;
   skyColorHex: string;
+  lightingMode?: LightingMode;
 }
 
 export interface CoastalLightingRig {
@@ -14,6 +16,42 @@ export interface CoastalLightingRig {
   applyVisuals: (params: LightingVisualParams) => void;
   dispose: () => void;
 }
+
+interface LightingModePreset {
+  sunHex: number;
+  sunOffset: readonly [number, number, number];
+  hemiSkyHex: number;
+  hemiGroundHex: number;
+  rimHex: number;
+  minHemiIntensity: number;
+}
+
+const LIGHTING_MODE_PRESETS: Record<LightingMode, LightingModePreset> = {
+  day: {
+    sunHex: 0xfff7e6,
+    sunOffset: [68, 105, 54],
+    hemiSkyHex: 0xbce3ff,
+    hemiGroundHex: 0x5fb8d9,
+    rimHex: 0xb5e6ff,
+    minHemiIntensity: 0.4,
+  },
+  sunset: {
+    sunHex: 0xffb36b,
+    sunOffset: [95, 34, 62],
+    hemiSkyHex: 0xf6a982,
+    hemiGroundHex: 0x3a5a8c,
+    rimHex: 0xffc694,
+    minHemiIntensity: 0.5,
+  },
+  night: {
+    sunHex: 0xa9c8ff,
+    sunOffset: [-45, 78, 52],
+    hemiSkyHex: 0x334e88,
+    hemiGroundHex: 0x163052,
+    rimHex: 0x6ea8ff,
+    minHemiIntensity: 0.72,
+  },
+};
 
 const SUN_OFFSET_X = 68;
 const SUN_OFFSET_Y = 105;
@@ -180,9 +218,13 @@ export function createCoastalLightingRig(
   scene.add(rimLight);
 
   const _skyTmp = new THREE.Color();
+  const _presetSky = new THREE.Color();
   const _white = new THREE.Color(0xffffff);
 
   // Precompute light-space ortho basis for exact texel-grid snapping (eliminates shadow edge swimming!)
+  let activeSunOffsetX = SUN_OFFSET_X;
+  let activeSunOffsetY = SUN_OFFSET_Y;
+  let activeSunOffsetZ = SUN_OFFSET_Z;
   const sunDirVec = new THREE.Vector3(SUN_OFFSET_X, SUN_OFFSET_Y, SUN_OFFSET_Z).normalize();
   const worldUp = new THREE.Vector3(0, 1, 0);
   const lightRight = new THREE.Vector3().crossVectors(worldUp, sunDirVec).normalize();
@@ -193,6 +235,24 @@ export function createCoastalLightingRig(
   let lastU = Number.NaN;
   let lastV = Number.NaN;
   let lastW = Number.NaN;
+
+  const updateSunOffsetBasis = (ox: number, oy: number, oz: number) => {
+    if (ox === activeSunOffsetX && oy === activeSunOffsetY && oz === activeSunOffsetZ) return;
+    activeSunOffsetX = ox;
+    activeSunOffsetY = oy;
+    activeSunOffsetZ = oz;
+    sunDirVec.set(ox, oy, oz).normalize();
+    lightRight.crossVectors(worldUp, sunDirVec).normalize();
+    lightUp.crossVectors(sunDirVec, lightRight).normalize();
+    lastU = Number.NaN;
+    lastV = Number.NaN;
+    lastW = Number.NaN;
+    sunLight.position.set(
+      sunLight.target.position.x + ox,
+      sunLight.target.position.y + oy,
+      sunLight.target.position.z + oz,
+    );
+  };
 
   return {
     setShadowsEnabled: (enabled: boolean) => {
@@ -224,20 +284,34 @@ export function createCoastalLightingRig(
       const ty = lightRight.y * snapU + lightUp.y * snapV + sunDirVec.y * snapW;
       const tz = lightRight.z * snapU + lightUp.z * snapV + sunDirVec.z * snapW;
 
-      sunLight.position.set(tx + SUN_OFFSET_X, ty + SUN_OFFSET_Y, tz + SUN_OFFSET_Z);
+      sunLight.position.set(tx + activeSunOffsetX, ty + activeSunOffsetY, tz + activeSunOffsetZ);
       sunLight.target.position.set(tx, ty, tz);
       sunLight.target.updateMatrixWorld();
     },
     applyVisuals: (params: LightingVisualParams) => {
-      // Three.js r187 uses physically-based (albedo / PI) diffuse normalization, so scale
-      // user intensities (~1.0-2.0) into physical irradiance (~PI total) for true-to-swatch colors.
+      const mode: LightingMode = params.lightingMode ?? 'day';
+      const preset = LIGHTING_MODE_PRESETS[mode];
+      updateSunOffsetBasis(preset.sunOffset[0], preset.sunOffset[1], preset.sunOffset[2]);
+
+      sunLight.color.setHex(preset.sunHex);
       sunLight.intensity = params.sunIntensity * 1.5;
-      hemiLight.intensity = params.ambientIntensity * 1.4;
-      rimLight.intensity = params.ambientIntensity * 0.72;
-      scene.environmentIntensity = params.reflectionStrength;
-      _skyTmp.set(params.skyColorHex).lerp(_white, 0.55);
+
+      const rawHemi = params.ambientIntensity * (mode === 'night' ? 0.95 : 1.4);
+      hemiLight.intensity = Math.max(preset.minHemiIntensity, rawHemi);
+      rimLight.intensity = params.ambientIntensity * (mode === 'night' ? 0.85 : 0.72);
+      scene.environmentIntensity = params.reflectionStrength * (mode === 'night' ? 0.52 : 1.0);
+
+      _presetSky.setHex(preset.hemiSkyHex);
+      if (mode === 'day') {
+        _skyTmp.set(params.skyColorHex).lerp(_white, 0.55);
+      } else if (mode === 'sunset') {
+        _skyTmp.set(params.skyColorHex).lerp(_presetSky, 0.55);
+      } else {
+        _skyTmp.copy(_presetSky);
+      }
       hemiLight.color.copy(_skyTmp);
-      rimLight.color.copy(_skyTmp);
+      hemiLight.groundColor.setHex(preset.hemiGroundHex);
+      rimLight.color.setHex(preset.rimHex);
     },
     dispose: () => {
       scene.environment = null;

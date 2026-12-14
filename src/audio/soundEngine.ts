@@ -1,7 +1,9 @@
+import type { SirenKind, SirenMode } from '../types';
+
 /**
  * Procedural Web Audio synthesizer for die-cast track racing.
  * Uses a master compressor bus and a pre-allocated noise buffer for zero-allocation
- * rolling, wind, wall-scrub, booster, jump, splash, and fanfare audio.
+ * rolling, wind, wall-scrub, siren, booster, jump, splash, and fanfare audio.
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -21,6 +23,18 @@ export class SoundEngine {
   private scrubSource: AudioBufferSourceNode | null = null;
   private scrubFilter: BiquadFilterNode | null = null;
   private scrubGain: GainNode | null = null;
+
+  private sirenOsc: OscillatorNode | null = null;
+  private sirenSubOsc: OscillatorNode | null = null;
+  private sirenFilter: BiquadFilterNode | null = null;
+  private sirenGain: GainNode | null = null;
+  private sirenMode: SirenMode = 'smart';
+  private sirenVolume = 0.75;
+  private smartSirenTimer = 0;
+  private smartSirenCooldown = 0;
+  private activeSmartKind: SirenKind = 'police';
+  private sirenPhase = 0;
+  private mediaDest: MediaStreamAudioDestinationNode | null = null;
 
   private muted = false;
   private initialized = false;
@@ -121,6 +135,30 @@ export class SoundEngine {
       this.scrubFilter.connect(this.scrubGain);
       this.scrubGain.connect(this.compressor);
       this.scrubSource.start();
+
+      // Pre-allocated warm emergency siren bus (zero per-frame allocations)
+      this.sirenOsc = this.ctx.createOscillator();
+      this.sirenOsc.type = 'triangle';
+      this.sirenOsc.frequency.value = 740;
+
+      this.sirenSubOsc = this.ctx.createOscillator();
+      this.sirenSubOsc.type = 'sine';
+      this.sirenSubOsc.frequency.value = 370;
+
+      this.sirenFilter = this.ctx.createBiquadFilter();
+      this.sirenFilter.type = 'bandpass';
+      this.sirenFilter.frequency.value = 880;
+      this.sirenFilter.Q.value = 1.4;
+
+      this.sirenGain = this.ctx.createGain();
+      this.sirenGain.gain.value = 0;
+
+      this.sirenOsc.connect(this.sirenFilter);
+      this.sirenSubOsc.connect(this.sirenFilter);
+      this.sirenFilter.connect(this.sirenGain);
+      this.sirenGain.connect(this.compressor);
+      this.sirenOsc.start();
+      this.sirenSubOsc.start();
     } catch {
       this.initialized = false;
     }
@@ -146,6 +184,97 @@ export class SoundEngine {
     this.rollGain?.gain.setTargetAtTime(0, now, 0.04);
     this.windGain?.gain.setTargetAtTime(0, now, 0.04);
     this.scrubGain?.gain.setTargetAtTime(0, now, 0.04);
+    this.sirenGain?.gain.setTargetAtTime(0, now, 0.05);
+    this.smartSirenTimer = 0;
+  }
+
+  public setSirenMode(mode: SirenMode): void {
+    this.sirenMode = mode;
+    if (mode === 'off') {
+      this.smartSirenTimer = 0;
+      if (this.ctx && this.sirenGain) {
+        this.sirenGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+      }
+    }
+  }
+
+  public setSirenVolume(vol: number): void {
+    this.sirenVolume = Math.max(0, Math.min(1, vol));
+  }
+
+  public triggerSmartSiren(kind: SirenKind, durationSec = 2.4, force = false): void {
+    if (kind === 'none' || this.sirenMode === 'off') return;
+    if (!force && (this.smartSirenCooldown > 0 || this.smartSirenTimer > 0)) return;
+    this.activeSmartKind = kind;
+    this.smartSirenTimer = Math.max(0.4, durationSec);
+    this.smartSirenCooldown = 4.5;
+  }
+
+  public updateSiren(
+    dt: number,
+    active: boolean,
+    dominantKind: SirenKind,
+    carSpeed = 20,
+  ): void {
+    this.smartSirenCooldown = Math.max(0, this.smartSirenCooldown - dt);
+    this.smartSirenTimer = Math.max(0, this.smartSirenTimer - dt);
+
+    if (!this.ctx || !this.sirenOsc || !this.sirenSubOsc || !this.sirenFilter || !this.sirenGain) {
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const shouldPlay =
+      !this.muted &&
+      active &&
+      this.sirenMode !== 'off' &&
+      ((this.sirenMode === 'continuous' && dominantKind !== 'none') ||
+        (this.sirenMode === 'smart' && this.smartSirenTimer > 0));
+
+    if (!shouldPlay) {
+      this.sirenGain.gain.setTargetAtTime(0, now, 0.06);
+      return;
+    }
+
+    const activeKind =
+      this.sirenMode === 'continuous'
+        ? dominantKind
+        : this.activeSmartKind !== 'none'
+          ? this.activeSmartKind
+          : dominantKind;
+    if (activeKind === 'none') {
+      this.sirenGain.gain.setTargetAtTime(0, now, 0.06);
+      return;
+    }
+
+    this.sirenPhase += dt;
+    const doppler = 0.96 + Math.min(0.09, Math.max(0, carSpeed / 320));
+    let freq = 870 + Math.sin(this.sirenPhase * 3.8) * 250;
+    if (activeKind === 'fire') {
+      freq = 565 + Math.sin(this.sirenPhase * 2.4) * 155;
+    } else if (activeKind === 'ambulance') {
+      freq = Math.sin(this.sirenPhase * 4.2) >= 0 ? 880 : 660;
+    }
+
+    const targetFreq = freq * doppler;
+    const smoothTime = activeKind === 'ambulance' ? 0.018 : 0.04;
+    this.sirenOsc.frequency.setTargetAtTime(targetFreq, now, smoothTime);
+    this.sirenSubOsc.frequency.setTargetAtTime(targetFreq * 0.5, now, smoothTime);
+    this.sirenFilter.frequency.setTargetAtTime(targetFreq * 1.12, now, 0.05);
+
+    const maxGain = 0.085 * this.sirenVolume;
+    const fadeTail =
+      this.sirenMode === 'smart' ? Math.min(1, this.smartSirenTimer / 0.35) : 1;
+    this.sirenGain.gain.setTargetAtTime(maxGain * fadeTail, now, 0.05);
+  }
+
+  public getMasterAudioStream(): MediaStream | null {
+    if (!this.ctx || !this.masterGain) return null;
+    if (!this.mediaDest) {
+      this.mediaDest = this.ctx.createMediaStreamDestination();
+      this.masterGain.connect(this.mediaDest);
+    }
+    return this.mediaDest.stream;
   }
 
   public updateRolling(
@@ -400,10 +529,13 @@ export class SoundEngine {
       this.rollSubOsc?.stop();
       this.windSource?.stop();
       this.scrubSource?.stop();
+      this.sirenOsc?.stop();
+      this.sirenSubOsc?.stop();
       void this.ctx?.close();
     } catch {
       // ignore close errors
     }
+    this.mediaDest = null;
     this.ctx = null;
     this.initialized = false;
   }

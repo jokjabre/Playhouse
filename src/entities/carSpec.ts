@@ -12,28 +12,25 @@ export function speedToScaleKmh(speedUnitsPerSec: number): number {
   return Math.max(0, speedUnitsPerSec * 13.5);
 }
 
-export function computeCarPhysicsSpec(custom: CarCustomization): CarPhysicsSpec {
-  let baseMass = 1.0;
-  let baseDrag = 0.0062;
-  let baseDownforce = 0.011;
-  let baseGrip = 1.0;
+const CHASSIS_SPEC_TABLE: Record<
+  CarCustomization['chassis'],
+  { mass: number; drag: number; downforce: number; grip: number }
+> = {
+  'twin-mill': { mass: 1.12, drag: 0.0068, downforce: 0.01, grip: 0.96 },
+  'apex-proto': { mass: 0.94, drag: 0.0056, downforce: 0.015, grip: 1.05 },
+  'baja-gt': { mass: 1.04, drag: 0.0064, downforce: 0.013, grip: 1.1 },
+  'police-cruiser': { mass: 1.06, drag: 0.0059, downforce: 0.014, grip: 1.08 },
+  'fire-truck': { mass: 1.24, drag: 0.0067, downforce: 0.013, grip: 1.02 },
+  ambulance: { mass: 1.14, drag: 0.0064, downforce: 0.013, grip: 1.04 },
+  'monster-truck': { mass: 1.18, drag: 0.0066, downforce: 0.012, grip: 1.12 },
+};
 
-  if (custom.chassis === 'twin-mill') {
-    baseMass = 1.12;
-    baseDrag = 0.0068;
-    baseDownforce = 0.01;
-    baseGrip = 0.96;
-  } else if (custom.chassis === 'apex-proto') {
-    baseMass = 0.94;
-    baseDrag = 0.0056;
-    baseDownforce = 0.015;
-    baseGrip = 1.05;
-  } else if (custom.chassis === 'baja-gt') {
-    baseMass = 1.04;
-    baseDrag = 0.0064;
-    baseDownforce = 0.013;
-    baseGrip = 1.1;
-  }
+export function computeCarPhysicsSpec(custom: CarCustomization): CarPhysicsSpec {
+  const chassisTuning = CHASSIS_SPEC_TABLE[custom.chassis] ?? CHASSIS_SPEC_TABLE['apex-proto'];
+  const baseMass = chassisTuning.mass;
+  let baseDrag = chassisTuning.drag;
+  const baseDownforce = chassisTuning.downforce;
+  const baseGrip = chassisTuning.grip;
 
   let wheelRoll = 0.0082;
   let wheelGrip = 1.0;

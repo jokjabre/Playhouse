@@ -117,7 +117,7 @@ export const SPEED_SLIDERS: SliderRowDef[] = [
     format: (v) => (v <= 0.01 ? 'Off (0%)' : v >= 0.99 ? 'Clustered (100%)' : `${Math.round(v * 100)}%`),
   },
   {
-    key: 'demoTimeScale',
+    key: 'simSpeed',
     label: 'Simulation Speed',
     hint: 'Slow-mo to real-time playback',
     min: 0.35,

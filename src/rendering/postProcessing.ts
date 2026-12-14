@@ -3,12 +3,20 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import type { LightingMode } from '../types';
+
+const BLOOM_MODE_PRESETS: Record<LightingMode, { threshold: number; radius: number }> = {
+  day: { threshold: 1.35, radius: 0.28 },
+  sunset: { threshold: 1.05, radius: 0.34 },
+  night: { threshold: 0.92, radius: 0.4 },
+};
 
 export interface PostProcessingHandle {
   render: () => void;
   setSize: (width: number, height: number, pixelRatio: number) => void;
   setEnabled: (enabled: boolean) => void;
   setBloomStrength: (strength: number) => void;
+  setLightingMode: (mode: LightingMode) => void;
   dispose: () => void;
 }
 
@@ -81,6 +89,11 @@ export function createDesktopPostProcessing(
     setBloomStrength: (strength: number) => {
       bloomStrength = Math.max(0, strength);
       bloomPass.strength = bloomStrength;
+    },
+    setLightingMode: (mode: LightingMode) => {
+      const preset = BLOOM_MODE_PRESETS[mode] ?? BLOOM_MODE_PRESETS.day;
+      bloomPass.threshold = preset.threshold;
+      bloomPass.radius = preset.radius;
     },
     dispose: () => {
       bloomPass.dispose();

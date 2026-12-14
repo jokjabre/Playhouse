@@ -7,9 +7,12 @@ import type {
   PhysicsPreset,
   PhysicsSectionId,
   SectionPreset,
+  ShowPreset,
 } from "../types";
 import { pickPhysicsSection, sanitizeCustomTrackConfig, sanitizePhysicsConfig } from "./physicsConfigIo";
 import { DEFAULT_CUSTOM_TRACK_CONFIG, PHYSICS_SECTION_IDS, PHYSICS_SECTION_META } from "./physicsPresets";
+import { sanitizeShowPreset } from "./showPresetIo";
+import { BUILTIN_SHOW_PRESETS, cloneShowPreset, getFactoryShowPreset } from "./showPresets";
 
 const CAR_KEY = 'apex-diecast-car-v1';
 const BESTS_KEY = 'apex-diecast-bests-v1';
@@ -19,6 +22,9 @@ const PHYSICS_FACTORY_MIGRATED_KEY = 'apex-diecast-factory-migrated-v1';
 const PHYSICS_PRESETS_KEY = 'apex-diecast-physics-presets-v1';
 const SECTION_PRESETS_KEY = 'apex-diecast-section-presets-v1';
 const CUSTOM_TRACK_KEY = 'apex-diecast-custom-track-v1';
+const ACTIVE_SHOW_KEY = 'playhouse-active-show-v1';
+const USER_SHOW_PRESETS_KEY = 'playhouse-user-shows-v1';
+const FAVORITE_SHOW_IDS_KEY = 'playhouse-favorite-shows-v1';
 
 
 export function loadCustomTrackConfig(): CustomTrackConfig {
@@ -309,3 +315,130 @@ export function recordPersonalBest(courseId: string, timeSec: number): {
   }
   return { best: prev, isNewBest: false };
 }
+
+export function loadActiveSession(): ShowPreset {
+  const defaultShow = cloneShowPreset(BUILTIN_SHOW_PRESETS[0]);
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return defaultShow;
+    }
+    const raw = window.localStorage.getItem(ACTIVE_SHOW_KEY);
+    if (raw) {
+      return sanitizeShowPreset(JSON.parse(raw) as Partial<ShowPreset>, defaultShow);
+    }
+    const legacyPhysRaw = window.localStorage.getItem(PHYSICS_DEFAULT_KEY);
+    if (legacyPhysRaw) {
+      const legacyPhys = sanitizePhysicsConfig(JSON.parse(legacyPhysRaw) as Partial<PhysicsConfig>);
+      const migrated = sanitizeShowPreset(
+        {
+          ...defaultShow,
+          simSpeed: legacyPhys.simSpeed,
+          lightingMode: legacyPhys.lightingMode,
+          physics: legacyPhys,
+        },
+        defaultShow,
+      );
+      window.localStorage.setItem(ACTIVE_SHOW_KEY, JSON.stringify(migrated));
+      return migrated;
+    }
+    return defaultShow;
+  } catch {
+    return defaultShow;
+  }
+}
+
+export function saveActiveSession(preset: ShowPreset): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(ACTIVE_SHOW_KEY, JSON.stringify(sanitizeShowPreset(preset)));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadUserShowPresets(): ShowPreset[] {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(USER_SHOW_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is Partial<ShowPreset> => Boolean(item && typeof item === 'object'))
+      .map((item) => sanitizeShowPreset({ ...item, builtIn: false }))
+      .slice(0, 40);
+  } catch {
+    return [];
+  }
+}
+
+export function saveUserShowPreset(preset: ShowPreset): ShowPreset[] {
+  const existing = loadUserShowPresets();
+  const clean = sanitizeShowPreset({
+    ...preset,
+    id:
+      preset.id && !preset.builtIn
+        ? preset.id
+        : `user-show-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    builtIn: false,
+    createdAt: preset.createdAt ?? Date.now(),
+  });
+  const idx = existing.findIndex((item) => item.id === clean.id);
+  const updated =
+    idx >= 0
+      ? existing.map((item, i) => (i === idx ? clean : item))
+      : [clean, ...existing].slice(0, 40);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(USER_SHOW_PRESETS_KEY, JSON.stringify(updated));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return updated;
+}
+
+export function deleteUserShowPreset(id: string): ShowPreset[] {
+  const updated = loadUserShowPresets().filter((item) => item.id !== id);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(USER_SHOW_PRESETS_KEY, JSON.stringify(updated));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return updated;
+}
+
+export function loadFavoritePresetIds(): string[] {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(FAVORITE_SHOW_IDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === 'string' && id.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+export function toggleFavoritePresetId(id: string): string[] {
+  const current = loadFavoritePresetIds();
+  const exists = current.includes(id);
+  const updated = exists ? current.filter((item) => item !== id) : [id, ...current];
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(FAVORITE_SHOW_IDS_KEY, JSON.stringify(updated));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return updated;
+}
+
+export function resetToFactoryShowPreset(): ShowPreset {
+  return getFactoryShowPreset();
+}
+

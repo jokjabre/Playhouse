@@ -3,42 +3,41 @@ import * as THREE from 'three';
 import { SoundEngine } from '../audio/soundEngine';
 import {
   createCameraDirectorState,
-  createSlowMoState,
   initTitleCameraLook,
   resetCameraDirectorState,
-  resetSlowMoState,
-  stepSlowMo,
   updateCamera,
 } from '../camera';
 import {
   createStartingGrid,
-  paceTimeScale,
   prepareShowModeGrid,
+  resolveFleetRoster,
   sortStandings,
 } from '../entities';
 import { createPhysicsEngineClient, EVENT_STRIDE, POSE_STRIDE } from '../physics';
 import {
   appendEndlessDemoChunk,
-  createEndlessDemoCourse,
   resolveCourse,
   sampleTrackAt,
-  type TrackStyle,
 } from '../track';
 import type {
   CameraMode,
   CarCountSetting,
   CarCustomization,
+  CustomFleetSlot,
   CustomTrackConfig,
+  FleetPresetId,
   GamePhase,
+  LightingMode,
   LoopCountSetting,
   PhysicsConfig,
   RacerState,
   RaceSnapshot,
   RenderDiagnostics,
-  SimMode,
-  SimPace,
+  SirenKind,
+  SirenMode,
   StartMode,
   TrackCourse,
+  UiTier,
 } from '../types';
 import { buildSkyOceanEnvironment } from './environment';
 import {
@@ -57,18 +56,23 @@ import { buildTrackMesh, type TrackMeshHandle } from './track';
 
 interface RaceViewportProps {
   phase: GamePhase;
-  simMode: SimMode;
+  uiTier: UiTier;
   startMode: StartMode;
   courseId: string;
   customTrack: CustomTrackConfig;
   loopCount: LoopCountSetting;
   carCount: CarCountSetting;
-  simPace: SimPace;
+  fleetId: FleetPresetId;
+  customFleetSlots: CustomFleetSlot[];
+  sirenMode: SirenMode;
+  emergencyLightsEnabled: boolean;
+  lightingMode: LightingMode;
   proceduralSeed: number;
   endlessStage: number;
   playerCar: CarCustomization;
   physicsConfig: PhysicsConfig;
   demoNudgeSignal: { id: number; kind: 'drop' | 'rail-kick' | 'speed-pulse' } | null;
+  audioUnlockSignal: number;
   cameraMode: CameraMode;
   autoPilot: boolean;
   muted: boolean;
@@ -76,16 +80,28 @@ interface RaceViewportProps {
   onCountdownChange: (count: number) => void;
   onRaceFinish: (snapshot: RaceSnapshot) => void;
   onEndlessStageAdvance: () => void;
-  onPhaseRequest: (next: GamePhase) => void;
+  onToggleDrawer: () => void;
+  onCloseOverlay: () => void;
   onCameraCycle: () => void;
   onToggleMute: () => void;
   onToggleCleanTv: () => void;
   onRestartRequest: () => void;
   onShuffleTrack: () => void;
+  onAudioUnlocked?: () => void;
   touchInputRef?: { current: TouchDriveInput };
   onCanvasTap?: () => void;
   onFpsUpdate?: (fps: number) => void;
   onDiagnosticsUpdate?: (diag: RenderDiagnostics) => void;
+}
+
+function findDominantSirenKind(focusCar: RacerState, sorted: RacerState[]): SirenKind {
+  const focusKind = focusCar.customization.sirenKind;
+  if (focusKind && focusKind !== 'none') return focusKind;
+  for (let i = 0; i < sorted.length; i++) {
+    const kind = sorted[i].customization.sirenKind;
+    if (kind && kind !== 'none') return kind;
+  }
+  return 'none';
 }
 
 export function RaceViewport(props: RaceViewportProps) {
@@ -95,12 +111,11 @@ export function RaceViewport(props: RaceViewportProps) {
   const propsRef = useRef(props);
   propsRef.current = props;
 
-  const activeCourseKeyRef = useRef(
-    `${props.simMode}|${props.startMode}|${props.simMode === 'demo' ? 'demo' : props.courseId}|${props.courseId === 'custom' && props.simMode !== 'demo' ? JSON.stringify(props.customTrack) : ''}|${props.loopCount}|${props.carCount}|${props.proceduralSeed}|${props.endlessStage}|${props.physicsConfig.trackLanes}`,
-  );
+  const activeCourseKeyRef = useRef('');
   const activeRunIdRef = useRef(props.raceRunId);
   const activeCarSigRef = useRef(JSON.stringify(props.playerCar));
   const lastNudgeIdRef = useRef(props.demoNudgeSignal?.id ?? 0);
+  const lastAudioUnlockSignalRef = useRef(props.audioUnlockSignal);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -168,22 +183,14 @@ export function RaceViewport(props: RaceViewportProps) {
       ? createDesktopPostProcessing(renderer, scene, camera, initW, initH, initPr)
       : null;
 
-    let course: TrackCourse =
-      propsRef.current.simMode === 'demo'
-        ? createEndlessDemoCourse(
-            propsRef.current.proceduralSeed,
-            propsRef.current.courseId as TrackStyle,
-            propsRef.current.physicsConfig.trackLanes,
-            propsRef.current.customTrack,
-          )
-        : resolveCourse(
-            propsRef.current.courseId,
-            propsRef.current.loopCount,
-            propsRef.current.proceduralSeed,
-            propsRef.current.endlessStage,
-            propsRef.current.physicsConfig.trackLanes,
-            propsRef.current.customTrack,
-          );
+    let course: TrackCourse = resolveCourse(
+      propsRef.current.courseId,
+      propsRef.current.loopCount,
+      propsRef.current.proceduralSeed,
+      propsRef.current.endlessStage,
+      propsRef.current.physicsConfig.trackLanes,
+      propsRef.current.customTrack,
+    );
     let trackHandle: TrackMeshHandle | null = null;
     let builtRailHeight = propsRef.current.physicsConfig.railHeight;
     let builtTransparentTrack = propsRef.current.physicsConfig.transparentTrack;
@@ -197,14 +204,17 @@ export function RaceViewport(props: RaceViewportProps) {
     let elapsedVisual = 0;
 
     const urlParams = new URLSearchParams(window.location.search);
-    // Synchronous 120Hz fixed-step physics runs in <0.15ms per frame with zero async IPC latency;
-    // Web Worker offload remains available on demand via ?worker=1.
     const preferWorker = urlParams.get('worker') === '1' && !profile.isSoftwareGl;
     const physicsEngine = createPhysicsEngineClient({ preferWorker });
 
     let lastVisualSig = '';
-    const applyAllVisuals = (cfg: PhysicsConfig, force = false) => {
-      const sig = `${cfg.visualExposure}|${cfg.visualSunIntensity}|${cfg.visualAmbientIntensity}|${cfg.visualReflection}|${cfg.visualCarMetalness}|${cfg.visualCarRoughness}|${cfg.visualCarClearcoat}|${cfg.visualTrackOpacity}|${cfg.visualBloom}|${cfg.visualTrackColor}|${cfg.visualOceanColor}|${cfg.visualSkyColor}`;
+    const applyAllVisuals = (
+      cfg: PhysicsConfig,
+      lightingMode: LightingMode,
+      emergencyLightsEnabled: boolean,
+      force = false,
+    ) => {
+      const sig = `${cfg.visualExposure}|${cfg.visualSunIntensity}|${cfg.visualAmbientIntensity}|${cfg.visualReflection}|${cfg.visualCarMetalness}|${cfg.visualCarRoughness}|${cfg.visualCarClearcoat}|${cfg.visualTrackOpacity}|${cfg.visualBloom}|${cfg.visualTrackColor}|${cfg.visualOceanColor}|${cfg.visualSkyColor}|${lightingMode}|${emergencyLightsEnabled ? 1 : 0}`;
       if (!force && sig === lastVisualSig) return;
       lastVisualSig = sig;
 
@@ -214,11 +224,13 @@ export function RaceViewport(props: RaceViewportProps) {
         ambientIntensity: cfg.visualAmbientIntensity,
         reflectionStrength: cfg.visualReflection,
         skyColorHex: cfg.visualSkyColor,
+        lightingMode,
       });
       const envColors = skyStudio.applyVisuals({
         oceanColorHex: cfg.visualOceanColor,
         skyColorHex: cfg.visualSkyColor,
         reflectionStrength: cfg.visualReflection,
+        lightingMode,
       });
       if (scene.background instanceof THREE.Color) {
         scene.background.copy(envColors.bgColor);
@@ -233,6 +245,9 @@ export function RaceViewport(props: RaceViewportProps) {
         roughness: cfg.visualCarRoughness,
         clearcoat: cfg.visualCarClearcoat,
         reflectionStrength: cfg.visualReflection,
+        lightingMode,
+        emergencyLightsEnabled,
+        allowDynamicLights: profile.tier === 'high',
       };
       carPackRenderer?.applyVisuals(carVisuals);
       garagePedestal.applyVisuals(carVisuals);
@@ -243,22 +258,24 @@ export function RaceViewport(props: RaceViewportProps) {
         fogColor: envColors.fogColor,
       });
       postProcessing?.setBloomStrength(cfg.visualBloom);
+      postProcessing?.setLightingMode(lightingMode);
     };
 
     const syncCarMeshesToState = (dt = 0.016, prevPoses?: Float32Array | null, alpha = 1) => {
       carPackRenderer?.update(racers, camera.position, dt, elapsedVisual, prevPoses, alpha);
     };
 
-    const autostartMode = urlParams.get('autostart') === '1' || urlParams.get('demo') === '1';
     const previewWaterFinale = urlParams.get('water') === '1';
     let titleCenter = { x: 70, y: 24, z: 0 };
 
     const rebuildCourseAndRacers = (
-      simMode: SimMode,
       startMode: StartMode,
       courseId: string,
       loopCount: LoopCountSetting,
       carCount: CarCountSetting,
+      fleetId: FleetPresetId,
+      customFleetSlots: CustomFleetSlot[],
+      autoPilot: boolean,
       seed: number,
       stage: number,
       custom: CarCustomization,
@@ -266,10 +283,7 @@ export function RaceViewport(props: RaceViewportProps) {
       trackLanes: number,
       customTrack: CustomTrackConfig,
     ) => {
-      course =
-        simMode === 'demo'
-          ? createEndlessDemoCourse(seed, courseId as TrackStyle, trackLanes, customTrack)
-          : resolveCourse(courseId, loopCount, seed, stage, trackLanes, customTrack);
+      course = resolveCourse(courseId, loopCount, seed, stage, trackLanes, customTrack);
       skyStudio.setOceanVisible(true);
       skyStudio.setCoastalDecorVisible(!course.isEndlessDemo);
       builtRailHeight = railHeight;
@@ -298,13 +312,17 @@ export function RaceViewport(props: RaceViewportProps) {
         carPackRenderer = null;
       }
 
-      racers = createStartingGrid(course, custom, carCount, { randomizeStats: true });
-      if (startMode === 'show' && simMode !== 'demo') {
+      const roster = resolveFleetRoster(fleetId, carCount, customFleetSlots, custom, !autoPilot);
+      racers = createStartingGrid(course, custom, carCount, {
+        randomizeStats: true,
+        roster,
+      });
+      if (startMode === 'show') {
         racers = prepareShowModeGrid(racers);
       }
 
       if (previewWaterFinale && !course.isEndlessDemo) {
-        const finalePool = startMode === 'show' && simMode !== 'demo' ? racers.slice(0, 1) : racers;
+        const finalePool = startMode === 'show' ? racers.slice(0, 1) : racers;
         finalePool.forEach((r, idx) => {
           const startS = Math.max(2, course.totalLength - 20 - idx * 2.1);
           const smp = sampleTrackAt(course, startS);
@@ -332,27 +350,41 @@ export function RaceViewport(props: RaceViewportProps) {
         lodDistance: profile.lodDistance,
       });
       carPackRenderer.setContactShadowMode(renderer.shadowMap.enabled);
-      applyAllVisuals(propsRef.current.physicsConfig, true);
+      applyAllVisuals(
+        propsRef.current.physicsConfig,
+        propsRef.current.lightingMode,
+        propsRef.current.emergencyLightsEnabled,
+        true,
+      );
       physicsEngine.init(course, racers);
       lastPrevPoses = null;
       lastInterpAlpha = 1;
       syncCarMeshesToState();
     };
 
+    const initialProps = propsRef.current;
+    const initCustomFleetSig =
+      initialProps.fleetId === 'custom' ? JSON.stringify(initialProps.customFleetSlots) : '';
+    const initCustomTrackSig =
+      initialProps.courseId === 'custom' ? JSON.stringify(initialProps.customTrack) : '';
+    activeCourseKeyRef.current = `${initialProps.startMode}|${initialProps.courseId}|${initCustomTrackSig}|${initialProps.loopCount}|${initialProps.carCount}|${initialProps.fleetId}|${initCustomFleetSig}|${initialProps.autoPilot ? 1 : 0}|${initialProps.proceduralSeed}|${initialProps.endlessStage}|${initialProps.physicsConfig.trackLanes}`;
+
     rebuildCourseAndRacers(
-      propsRef.current.simMode,
-      propsRef.current.startMode,
-      propsRef.current.courseId,
-      propsRef.current.loopCount,
-      propsRef.current.carCount,
-      propsRef.current.proceduralSeed,
-      propsRef.current.endlessStage,
-      propsRef.current.playerCar,
-      propsRef.current.physicsConfig.railHeight,
-      propsRef.current.physicsConfig.trackLanes,
-      propsRef.current.customTrack,
+      initialProps.startMode,
+      initialProps.courseId,
+      initialProps.loopCount,
+      initialProps.carCount,
+      initialProps.fleetId,
+      initialProps.customFleetSlots,
+      initialProps.autoPilot,
+      initialProps.proceduralSeed,
+      initialProps.endlessStage,
+      initialProps.playerCar,
+      initialProps.physicsConfig.railHeight,
+      initialProps.physicsConfig.trackLanes,
+      initialProps.customTrack,
     );
-    garagePedestal.setHeroCar(propsRef.current.playerCar);
+    garagePedestal.setHeroCar(initialProps.playerCar);
 
     if (!profile.isSoftwareGl) {
       particles.setPrewarmState(true);
@@ -375,19 +407,36 @@ export function RaceViewport(props: RaceViewportProps) {
     }
 
     const sound = new SoundEngine();
+    let audioUnlocked = false;
+    const unlockAudio = () => {
+      sound.unlock();
+      if (!audioUnlocked) {
+        audioUnlocked = true;
+        propsRef.current.onAudioUnlocked?.();
+      }
+    };
+
+    let currentDominantSiren: SirenKind = 'none';
+
     const inputCtrl = createViewportInputController(renderer.domElement, () => ({
       phase: propsRef.current.phase,
+      uiTier: propsRef.current.uiTier,
       autoPilot: propsRef.current.autoPilot,
-      simMode: propsRef.current.simMode,
       touchInput: propsRef.current.touchInputRef?.current,
-      onPhaseRequest: propsRef.current.onPhaseRequest,
+      onToggleDrawer: propsRef.current.onToggleDrawer,
+      onCloseOverlay: propsRef.current.onCloseOverlay,
       onCameraCycle: propsRef.current.onCameraCycle,
       onToggleCleanTv: propsRef.current.onToggleCleanTv,
       onShuffleTrack: propsRef.current.onShuffleTrack,
       onToggleMute: propsRef.current.onToggleMute,
       onRestartRequest: propsRef.current.onRestartRequest,
+      onPulseSiren: () => {
+        if (currentDominantSiren !== 'none') {
+          sound.triggerSmartSiren(currentDominantSiren);
+        }
+      },
       onCanvasTap: propsRef.current.onCanvasTap,
-      onUnlockAudio: () => sound.unlock(),
+      onUnlockAudio: unlockAudio,
     }));
 
     const handleResize = () => {
@@ -425,8 +474,9 @@ export function RaceViewport(props: RaceViewportProps) {
       showPanElapsed: 0,
       finishReported: false,
       finishHoldTimer: 0,
+      allSplashedHoldTimer: 0,
       stageTransitionBanner: null,
-      countdown: autostartMode || previewWaterFinale ? 0.15 : 1.0,
+      countdown: propsRef.current.autoPilot || previewWaterFinale ? 0.2 : 1.0,
       lastBeepInt: 4,
     };
 
@@ -437,11 +487,11 @@ export function RaceViewport(props: RaceViewportProps) {
     let fpsElapsed = 0;
     let lastCountdownNum = -1;
     let wasFocusAirborne = false;
+    let lastLeadRacerId = '';
     let camInitialized = false;
     let titleOrbitTime = 0;
     let tvDirectorClock = 0;
     const camDirector = createCameraDirectorState();
-    const slowMo = createSlowMoState();
     const isSpectatorFollowMode = (mode: CameraMode) =>
       mode === 'tv' || mode === 'action' || mode === 'spin' || mode === 'flyby';
     let lastPhase: GamePhase = propsRef.current.phase;
@@ -450,9 +500,12 @@ export function RaceViewport(props: RaceViewportProps) {
     let cachedCarSig = JSON.stringify(lastPlayerCarRef);
     let lastCustomTrackRef = propsRef.current.customTrack;
     let cachedCustomSig = JSON.stringify(lastCustomTrackRef);
+    let lastCustomFleetRef = propsRef.current.customFleetSlots;
+    let cachedCustomFleetSig = JSON.stringify(lastCustomFleetRef);
 
     const resetRaceCounters = (fastEndlessStart = false) => {
-      flow.countdown = autostartMode || previewWaterFinale ? 0.15 : fastEndlessStart ? 0.55 : 1.0;
+      flow.countdown =
+        propsRef.current.autoPilot || previewWaterFinale ? 0.2 : fastEndlessStart ? 0.55 : 1.0;
       flow.lastBeepInt = 4;
       flow.showActiveIndex = 0;
       flow.showCarElapsed = 0;
@@ -461,12 +514,13 @@ export function RaceViewport(props: RaceViewportProps) {
       flow.showPanElapsed = 0;
       flow.finishReported = false;
       flow.finishHoldTimer = 0;
+      flow.allSplashedHoldTimer = 0;
       flow.stageTransitionBanner = null;
       raceTime = 0;
       trauma = 0;
+      lastLeadRacerId = '';
       camInitialized = false;
       resetCameraDirectorState(camDirector);
-      resetSlowMoState(slowMo);
       inputCtrl.clearKeys();
     };
 
@@ -580,6 +634,12 @@ export function RaceViewport(props: RaceViewportProps) {
 
       const p = propsRef.current;
       sound.setMuted(p.muted);
+      sound.setSirenMode(p.sirenMode);
+
+      if (p.audioUnlockSignal !== lastAudioUnlockSignalRef.current) {
+        lastAudioUnlockSignalRef.current = p.audioUnlockSignal;
+        unlockAudio();
+      }
 
       if (p.playerCar !== lastPlayerCarRef) {
         lastPlayerCarRef = p.playerCar;
@@ -589,10 +649,14 @@ export function RaceViewport(props: RaceViewportProps) {
         lastCustomTrackRef = p.customTrack;
         cachedCustomSig = JSON.stringify(p.customTrack);
       }
+      if (p.customFleetSlots !== lastCustomFleetRef) {
+        lastCustomFleetRef = p.customFleetSlots;
+        cachedCustomFleetSig = JSON.stringify(p.customFleetSlots);
+      }
       const carSig = cachedCarSig;
-      const isDemo = p.simMode === 'demo';
-      const customSig = p.courseId === 'custom' && !isDemo ? cachedCustomSig : '';
-      const courseKey = `${p.simMode}|${p.startMode}|${isDemo ? 'demo' : p.courseId}|${customSig}|${p.loopCount}|${p.carCount}|${p.proceduralSeed}|${p.endlessStage}|${p.physicsConfig.trackLanes}`;
+      const customSig = p.courseId === 'custom' ? cachedCustomSig : '';
+      const customFleetSig = p.fleetId === 'custom' ? cachedCustomFleetSig : '';
+      const courseKey = `${p.startMode}|${p.courseId}|${customSig}|${p.loopCount}|${p.carCount}|${p.fleetId}|${customFleetSig}|${p.autoPilot ? 1 : 0}|${p.proceduralSeed}|${p.endlessStage}|${p.physicsConfig.trackLanes}`;
       const courseChanged = courseKey !== activeCourseKeyRef.current;
       const runChanged = p.raceRunId !== activeRunIdRef.current;
       const carChanged = carSig !== activeCarSigRef.current;
@@ -601,26 +665,23 @@ export function RaceViewport(props: RaceViewportProps) {
         activeCarSigRef.current = carSig;
         garagePedestal.setHeroCar(p.playerCar);
       }
-      if (isDemo && course.streamCursor) {
-        course.streamCursor.style = p.courseId;
-        course.streamCursor.customTrack = p.customTrack;
-      }
 
       if (courseChanged || runChanged || (carChanged && p.phase !== 'playing')) {
         const wasEndlessAdvance =
           courseChanged &&
           p.loopCount === 'endless' &&
           p.phase === 'playing' &&
-          !isDemo &&
           p.courseId !== 'endless-no-finish';
         activeCourseKeyRef.current = courseKey;
         activeRunIdRef.current = p.raceRunId;
         rebuildCourseAndRacers(
-          p.simMode,
           p.startMode,
           p.courseId,
           p.loopCount,
           p.carCount,
+          p.fleetId,
+          p.customFleetSlots,
+          p.autoPilot,
           p.proceduralSeed,
           p.endlessStage,
           p.playerCar,
@@ -628,17 +689,19 @@ export function RaceViewport(props: RaceViewportProps) {
           p.physicsConfig.trackLanes,
           p.customTrack,
         );
-        resetRaceCounters(wasEndlessAdvance || isDemo);
+        resetRaceCounters(wasEndlessAdvance);
       }
 
       if (p.phase !== lastPhase) {
         if (p.phase === 'playing' && (lastPhase === 'title' || lastPhase === 'garage' || lastPhase === 'gameover')) {
           rebuildCourseAndRacers(
-            p.simMode,
             p.startMode,
             p.courseId,
             p.loopCount,
             p.carCount,
+            p.fleetId,
+            p.customFleetSlots,
+            p.autoPilot,
             p.proceduralSeed,
             p.endlessStage,
             p.playerCar,
@@ -646,7 +709,7 @@ export function RaceViewport(props: RaceViewportProps) {
             p.physicsConfig.trackLanes,
             p.customTrack,
           );
-          resetRaceCounters(isDemo);
+          resetRaceCounters(false);
         }
         if (p.phase !== 'playing') {
           sound.silenceContinuous();
@@ -669,7 +732,7 @@ export function RaceViewport(props: RaceViewportProps) {
           lowDetail: profile.lowDetailGeometry,
         });
         scene.add(trackHandle.group);
-        applyAllVisuals(p.physicsConfig, true);
+        applyAllVisuals(p.physicsConfig, p.lightingMode, p.emergencyLightsEnabled, true);
       }
 
       if (
@@ -684,15 +747,14 @@ export function RaceViewport(props: RaceViewportProps) {
         trackHandle.setTransparency(builtTransparentTrack, builtTransparentLoops, builtTransparentRails);
       }
 
-      applyAllVisuals(p.physicsConfig, false);
+      applyAllVisuals(p.physicsConfig, p.lightingMode, p.emergencyLightsEnabled, false);
 
       if (p.demoNudgeSignal && p.demoNudgeSignal.id !== lastNudgeIdRef.current) {
         lastNudgeIdRef.current = p.demoNudgeSignal.id;
         physicsEngine.nudge(racers, p.demoNudgeSignal.kind);
       }
 
-      const simScale = isDemo ? p.physicsConfig.demoTimeScale : paceTimeScale(p.simPace);
-      const isShowMode = p.startMode === 'show' && !isDemo;
+      const isShowMode = p.startMode === 'show';
       const activeShowCar = isShowMode ? (racers[flow.showActiveIndex] ?? racers[0]) : null;
       const player = racers.find((r) => r.isPlayer) ?? racers[0];
       const sortedNow = sortStandings(racers);
@@ -700,19 +762,13 @@ export function RaceViewport(props: RaceViewportProps) {
         sortedNow.find((c) => !c.inOcean && !c.hiddenForRespawn && !c.waitingToStart) ?? sortedNow[0];
       const focusCar =
         activeShowCar ??
-        ((p.autoPilot && isSpectatorFollowMode(p.cameraMode)) || isDemo ? activeTvLead : player);
+        (p.autoPilot && isSpectatorFollowMode(p.cameraMode) ? activeTvLead : player);
 
-      const slowMoScale = stepSlowMo(slowMo, {
-        dt,
-        enabled: p.phase === 'playing' && flow.countdown <= 0 && !flow.showPanningToNext,
-        cameraMode: p.cameraMode,
-        focusCar,
-        loopBlend: camDirector.loopBlend,
-      });
-      const effectiveSimScale = simScale * slowMoScale;
+      currentDominantSiren = findDominantSirenKind(focusCar, sortedNow);
+
+      const effectiveSimScale = p.physicsConfig.simSpeed;
 
       trackHandle?.updateVisuals(dt, elapsedVisual, effectiveSimScale, raceTime);
-
       garagePedestal.update(dt, p.phase === 'garage');
 
       if (p.phase === 'playing') {
@@ -771,7 +827,7 @@ export function RaceViewport(props: RaceViewportProps) {
             physicsConfig: p.physicsConfig,
             manualDrive,
             autoPilot: p.autoPilot,
-            isDemo,
+            isDemo: Boolean(course.isEndlessDemo),
             isShowMode,
             showActiveIndex: flow.showActiveIndex,
             raceTime: prevRaceTime,
@@ -797,6 +853,10 @@ export function RaceViewport(props: RaceViewportProps) {
                 if (r === focusCar) {
                   sound.playBoosterBlast();
                   trauma = Math.min(1, trauma + 0.14);
+                }
+                const sirenKind = r.customization.sirenKind;
+                if (sirenKind && sirenKind !== 'none') {
+                  sound.triggerSmartSiren(sirenKind);
                 }
                 particles.spawn(
                   r.pos.x,
@@ -851,8 +911,21 @@ export function RaceViewport(props: RaceViewportProps) {
 
           if (!wasFocusAirborne && focusCar.airborne && focusCar.speed > 18) {
             sound.playJumpWhoosh();
+            const focusSiren = focusCar.customization.sirenKind;
+            if (focusSiren && focusSiren !== 'none') {
+              sound.triggerSmartSiren(focusSiren);
+            }
           }
           wasFocusAirborne = focusCar.airborne;
+
+          // Lead change emergency smart siren trigger
+          if (activeTvLead && activeTvLead.id !== lastLeadRacerId) {
+            lastLeadRacerId = activeTvLead.id;
+            const leadSiren = activeTvLead.customization.sirenKind;
+            if (leadSiren && leadSiren !== 'none') {
+              sound.triggerSmartSiren(leadSiren);
+            }
+          }
 
           bubbleAccumulator += dt;
           if (bubbleAccumulator >= 0.12) {
@@ -897,7 +970,14 @@ export function RaceViewport(props: RaceViewportProps) {
         }
       }
 
-      particles.update(dt * (0.35 + 0.65 * slowMoScale));
+      sound.updateSiren(
+        dt,
+        p.phase === 'playing' && flow.countdown <= 0,
+        currentDominantSiren,
+        focusCar.speed,
+      );
+
+      particles.update(dt);
 
       trauma = Math.max(0, trauma - dt * 2.2);
       if (p.phase === 'title') {
@@ -910,7 +990,7 @@ export function RaceViewport(props: RaceViewportProps) {
         postSortedNow[0];
       const postFocusCar =
         activeShowCar ??
-        ((p.autoPilot && isSpectatorFollowMode(p.cameraMode)) || isDemo ? postTvLead : player);
+        (p.autoPilot && isSpectatorFollowMode(p.cameraMode) ? postTvLead : player);
 
       const camResult = updateCamera({
         camera,
@@ -938,7 +1018,6 @@ export function RaceViewport(props: RaceViewportProps) {
       });
       camInitialized = camResult.camInitialized;
 
-      // Center sky/ocean on the smooth C1 camera position and snap shadows to smooth interpolated targets.
       const envFocusX = p.phase === 'title' ? titleCenter.x : camera.position.x;
       const envFocusZ = p.phase === 'title' ? titleCenter.z : camera.position.z;
       skyStudio.update(dt, elapsedVisual, envFocusX, envFocusZ);
@@ -981,7 +1060,7 @@ export function RaceViewport(props: RaceViewportProps) {
       }
 
       const nextCountdownNum =
-        p.phase === 'playing' && !isDemo && flow.countdown > 0.02
+        p.phase === 'playing' && !course.isEndlessDemo && flow.countdown > 0.02
           ? Math.ceil(flow.countdown * 2.8)
           : 0;
       if (nextCountdownNum !== lastCountdownNum) {

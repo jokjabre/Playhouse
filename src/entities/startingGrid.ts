@@ -8,23 +8,37 @@ export function createStartingGrid(
   course: TrackCourse,
   playerCustomization: CarCustomization,
   carCount = 6,
-  options?: { randomizeStats?: boolean; rng?: () => number },
+  options?: {
+    randomizeStats?: boolean;
+    rng?: () => number;
+    roster?: CarCustomization[];
+  },
 ): RacerState[] {
   const count = Math.max(1, Math.min(16, Math.round(carCount)));
-  const configs: Array<{ custom: CarCustomization; isPlayer: boolean; id: string }> = [
-    { id: 'player', custom: playerCustomization, isPlayer: true },
-  ];
+  const hasExplicitRoster = Boolean(options?.roster && options.roster.length > 0);
+  const configs: Array<{ custom: CarCustomization; isPlayer: boolean; id: string }> = [];
 
-  for (let i = 0; i < count - 1; i++) {
-    configs.push({
-      id: `rival-${i + 1}`,
-      custom: RIVAL_PRESETS[i % RIVAL_PRESETS.length],
-      isPlayer: false,
-    });
+  if (hasExplicitRoster && options?.roster) {
+    for (let i = 0; i < count; i++) {
+      configs.push({
+        id: i === 0 ? 'player' : `rival-${i}`,
+        custom: options.roster[i % options.roster.length],
+        isPlayer: i === 0,
+      });
+    }
+  } else {
+    configs.push({ id: 'player', custom: playerCustomization, isPlayer: true });
+    for (let i = 0; i < count - 1; i++) {
+      configs.push({
+        id: `rival-${i + 1}`,
+        custom: RIVAL_PRESETS[i % RIVAL_PRESETS.length],
+        isPlayer: false,
+      });
+    }
   }
 
   const ordered = [...configs];
-  if (ordered.length >= 3) {
+  if (!hasExplicitRoster && ordered.length >= 3) {
     const playerEntry = ordered.shift()!;
     ordered.splice(Math.min(2, ordered.length), 0, playerEntry);
   }
@@ -57,7 +71,10 @@ export function createStartingGrid(
 
     const rng = options?.rng ?? Math.random;
     const finalCustom = options?.randomizeStats
-      ? randomizeCarStats(entry.custom, { randomizeParts: !entry.isPlayer, rng })
+      ? randomizeCarStats(entry.custom, {
+          randomizeParts: !entry.isPlayer && !hasExplicitRoster,
+          rng,
+        })
       : { ...entry.custom };
 
     racers.push({

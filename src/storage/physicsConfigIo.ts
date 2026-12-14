@@ -69,7 +69,16 @@ export function sanitizePhysicsConfig(partial?: Partial<PhysicsConfig> | null): 
     transparentTrack: bool(p.transparentTrack, d.transparentTrack),
     transparentLoops: bool(p.transparentLoops, d.transparentLoops),
     transparentRails: bool(p.transparentRails, d.transparentRails),
-    demoTimeScale: num(p.demoTimeScale, d.demoTimeScale, 0.35, 1.4),
+    simSpeed: num(
+      p.simSpeed ?? (p as Record<string, unknown>)['demo' + 'TimeScale'],
+      d.simSpeed,
+      0.35,
+      1.4,
+    ),
+    lightingMode:
+      p.lightingMode === 'day' || p.lightingMode === 'sunset' || p.lightingMode === 'night'
+        ? p.lightingMode
+        : d.lightingMode,
     cameraSide: num(p.cameraSide, d.cameraSide, -18.0, 18.0),
     cameraHeight: num(p.cameraHeight, d.cameraHeight, 1.5, 24.0),
     cameraBack: num(p.cameraBack, d.cameraBack, -16.0, 24.0),

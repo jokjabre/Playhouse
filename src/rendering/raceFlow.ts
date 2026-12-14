@@ -12,6 +12,7 @@ export interface RaceFlowState {
   showPanElapsed: number;
   finishReported: boolean;
   finishHoldTimer: number;
+  allSplashedHoldTimer?: number;
   stageTransitionBanner: string | null;
   countdown: number;
   lastBeepInt: number;
@@ -137,8 +138,17 @@ function stepEndlessRaceFinish(ctx: RaceFlowContext): void {
     );
     flow.stageTransitionBanner = `Ocean Splashdown! Stage ${endlessStage} · ${leader.name} Leads!`;
   }
+
   flow.finishHoldTimer += dt;
-  if (flow.finishHoldTimer >= 4.2) {
+
+  const allDone = racers.every(
+    (r) => r.inWater || r.inOcean || r.hiddenForRespawn || r.stallTimer > 5.5,
+  );
+  if (allDone) {
+    flow.allSplashedHoldTimer = (flow.allSplashedHoldTimer ?? 0) + dt;
+  }
+
+  if ((flow.allSplashedHoldTimer ?? 0) >= 2.4 || flow.finishHoldTimer >= 11.0) {
     flow.finishReported = true;
     ctx.onEndlessStageAdvance();
   }

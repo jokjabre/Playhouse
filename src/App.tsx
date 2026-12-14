@@ -4,58 +4,52 @@
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fleetHasEmergencyVehicles } from './entities';
 import { RaceViewport } from './rendering/RaceViewport';
-import { OfflineIndicator } from './ui/controls/PWAInstallButton';
-import { FpsCounter } from './ui/hud/FpsCounter';
+import { pickNextVarietyShow } from './rendering/varietyDirector';
 import {
-  deleteCustomPhysicsPreset,
-  deleteCustomSectionPreset,
-  loadCustomTrackConfig,
-  loadDefaultRacePhysics,
-  loadFactoryPhysics,
+  BUILTIN_SHOW_PRESETS,
+  cloneShowPreset,
+  deleteUserShowPreset,
+  loadActiveSession,
+  loadFavoritePresetIds,
   loadSavedCar,
-  loadSavedPhysicsPresets,
-  loadSavedSectionPresets,
-  mergePhysicsSections,
-  PHYSICS_SECTION_IDS,
-  physicsConfigsEqual,
+  loadUserShowPresets,
+  resetToFactoryShowPreset,
+  saveActiveSession,
   saveCarCustomization,
-  saveCustomPhysicsPreset,
-  saveCustomSectionPreset,
-  saveCustomTrackConfig,
-  saveDefaultRacePhysics,
-  saveFactoryPhysics,
+  saveUserShowPreset,
+  toggleFavoritePresetId,
 } from './storage';
 import { clampTrackLanes, COURSE_PRESETS, createFreshSeed } from './track';
 import type {
   CameraMode,
-  CarCountSetting,
   CarCustomization,
-  CustomTrackConfig,
+  FleetPresetId,
   GamePhase,
+  LightingMode,
   LoopCountSetting,
-  PhysicsConfig,
-  PhysicsPreset,
-  PhysicsSectionId,
   RaceSnapshot,
   RenderDiagnostics,
-  SectionPreset,
-  SimMode,
-  SimPace,
+  ShowPreset,
+  SirenMode,
   StartMode,
+  UiTier,
 } from './types';
+import { OfflineIndicator } from './ui/controls/PWAInstallButton';
+import { FpsCounter } from './ui/hud/FpsCounter';
 import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
-import { TitleOverlay } from './ui/menus/TitleOverlay';
+import type { StudioTabId } from './ui/menus/QuickDrawer';
 import { useTvSpatialNavigation } from './ui/navigation/tvNavigation';
 
-const PhysicsLabPanel = lazy(() =>
-  import('./ui/controls/physicsLab/PhysicsLabPanel').then((m) => ({ default: m.PhysicsLabPanel })),
+const QuickDrawer = lazy(() =>
+  import('./ui/menus/QuickDrawer').then((m) => ({ default: m.QuickDrawer })),
+);
+const StudioDrawer = lazy(() =>
+  import('./ui/studio/StudioDrawer').then((m) => ({ default: m.StudioDrawer })),
 );
 const GarageDrawer = lazy(() =>
   import('./ui/garage/GarageDrawer').then((m) => ({ default: m.GarageDrawer })),
-);
-const PauseModal = lazy(() =>
-  import('./ui/menus/PauseModal').then((m) => ({ default: m.PauseModal })),
 );
 const ResultsModal = lazy(() =>
   import('./ui/menus/ResultsModal').then((m) => ({ default: m.ResultsModal })),
@@ -71,75 +65,125 @@ const CAMERA_ORDER: CameraMode[] = [
   'broadcast',
   'orbit',
 ];
-const clampCarCount = (n: number): CarCountSetting => Math.max(1, Math.min(16, Math.round(n)));
+
+const SIREN_ORDER: SirenMode[] = ['off', 'smart', 'continuous'];
+
+const VALID_FLEETS: readonly FleetPresetId[] = [
+  'rainbow',
+  'police-chase',
+  'fire-rescue',
+  'emergency-mix',
+  'muscle-monster',
+  'all-police',
+  'custom',
+];
+
+const VALID_LIGHTING: readonly LightingMode[] = ['day', 'sunset', 'night'];
+
+function loadInitialShow(params: URLSearchParams): ShowPreset {
+  const loaded = loadActiveSession();
+  let next = cloneShowPreset(loaded);
+
+  const paramStyle = params.get('style');
+  if (paramStyle && COURSE_PRESETS.some((p) => p.id === paramStyle)) {
+    next = { ...next, trackStyleId: paramStyle };
+  }
+
+  const paramCars = Number(params.get('cars'));
+  if (Number.isFinite(paramCars) && paramCars >= 1) {
+    next = { ...next, carCount: Math.max(1, Math.min(16, Math.round(paramCars))) };
+  }
+
+  const paramLanesRaw = params.get('lanes');
+  if (paramLanesRaw !== null && Number.isFinite(Number(paramLanesRaw))) {
+    const safeLanes = clampTrackLanes(Number(paramLanesRaw));
+    next = { ...next, physics: { ...next.physics, trackLanes: safeLanes } };
+  }
+
+  const paramStart = params.get('start');
+  if (paramStart === 'show' || paramStart === 'race') {
+    next = { ...next, startMode: paramStart as StartMode };
+  }
+
+  const paramFleet = params.get('fleet');
+  if (paramFleet && VALID_FLEETS.includes(paramFleet as FleetPresetId)) {
+    next = { ...next, fleetId: paramFleet as FleetPresetId };
+  }
+
+  const paramLighting = params.get('lighting');
+  if (paramLighting && VALID_LIGHTING.includes(paramLighting as LightingMode)) {
+    const mode = paramLighting as LightingMode;
+    next = {
+      ...next,
+      lightingMode: mode,
+      physics: { ...next.physics, lightingMode: mode },
+    };
+  }
+
+  return next;
+}
 
 export default function App() {
   const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
-  const startDemo = initialParams.get('demo') === '1';
-  const startInTv = initialParams.get('tv') === '1';
-  const startAuto = initialParams.get('autostart') === '1';
-  const startWater = initialParams.get('water') === '1';
   const debugMode = initialParams.get('debug') === '1';
-  const paramCars = Number(initialParams.get('cars'));
-  const initialCarCount: CarCountSetting =
-    Number.isFinite(paramCars) && paramCars >= 1 ? clampCarCount(paramCars) : 6;
   const paramSeed = initialParams.get('seed');
-  const paramLanesRaw = initialParams.get('lanes');
-  const paramLanes =
-    paramLanesRaw !== null && Number.isFinite(Number(paramLanesRaw))
-      ? clampTrackLanes(Number(paramLanesRaw))
-      : null;
 
-  const paramStyle = initialParams.get('style');
-  const initialStyleId =
-    paramStyle && COURSE_PRESETS.some((p) => p.id === paramStyle) ? paramStyle : COURSE_PRESETS[0].id;
-  const initialLoops: LoopCountSetting =
-    startInTv || initialParams.get('loops') === 'endless' ? 'endless' : 'random';
-  const initialStartMode: StartMode = initialParams.get('start') === 'show' ? 'show' : 'race';
+  const [activeShow, setActiveShow] = useState<ShowPreset>(() => loadInitialShow(initialParams));
+  const [uiTier, setUiTier] = useState<UiTier>('live');
+  const [studioInitialTab, setStudioInitialTab] = useState<StudioTabId>('show');
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [autoPilot, setAutoPilot] = useState<boolean>(true);
+  const [cleanTvView, setCleanTvView] = useState<boolean>(true);
+  const [userShows, setUserShows] = useState<ShowPreset[]>(() => loadUserShowPresets());
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoritePresetIds());
+  const [playerCar, setPlayerCar] = useState<CarCustomization>(() => loadSavedCar());
 
-  const [phase, setPhase] = useState<GamePhase>(
-    startDemo || startInTv || startAuto || startWater ? 'playing' : 'title',
-  );
-  const [simMode, setSimMode] = useState<SimMode>(startDemo ? 'demo' : 'race');
-  const [startMode, setStartMode] = useState<StartMode>(initialStartMode);
-  const [courseId, setCourseId] = useState<string>(initialStyleId);
-  const [customTrack, setCustomTrack] = useState<CustomTrackConfig>(() => loadCustomTrackConfig());
-  const [loopCount, setLoopCount] = useState<LoopCountSetting>(initialLoops);
-  const [carCount, setCarCount] = useState<CarCountSetting>(initialCarCount);
-  const [simPace, setSimPace] = useState<SimPace>(startInTv ? 'chill' : 'gentle');
   const [proceduralSeed, setProceduralSeed] = useState<number>(() =>
-    paramSeed && Number.isFinite(Number(paramSeed)) ? Math.abs(Math.floor(Number(paramSeed))) : createFreshSeed(),
+    paramSeed && Number.isFinite(Number(paramSeed))
+      ? Math.abs(Math.floor(Number(paramSeed)))
+      : createFreshSeed(),
   );
   const [endlessStage, setEndlessStage] = useState<number>(1);
-  const [playerCar, setPlayerCar] = useState<CarCustomization>(() => loadSavedCar());
-  const [factoryPhysics, setFactoryPhysics] = useState<PhysicsConfig>(() => loadFactoryPhysics());
-  const [defaultRacePhysics, setDefaultRacePhysics] = useState<PhysicsConfig>(() => {
-    const loaded = loadDefaultRacePhysics();
-    return paramLanes !== null ? { ...loaded, trackLanes: paramLanes } : loaded;
-  });
-  const [demoPhysics, setDemoPhysics] = useState<PhysicsConfig>(() => {
-    const loaded = loadDefaultRacePhysics();
-    return paramLanes !== null ? { ...loaded, trackLanes: paramLanes } : loaded;
-  });
-  const [savedPresets, setSavedPresets] = useState<PhysicsPreset[]>(() => loadSavedPhysicsPresets());
-  const [savedSectionPresets, setSavedSectionPresets] = useState<
-    Record<PhysicsSectionId, SectionPreset[]>
-  >(() => loadSavedSectionPresets());
+  const [raceRunId, setRaceRunId] = useState<number>(1);
+  const [countdownNum, setCountdownNum] = useState<number>(0);
+  const [lastSnapshot, setLastSnapshot] = useState<RaceSnapshot | null>(null);
+  const [muted, setMuted] = useState<boolean>(false);
+  const [audioNeedsUnlock, setAudioNeedsUnlock] = useState<boolean>(true);
+  const [audioUnlockSignal, setAudioUnlockSignal] = useState<number>(0);
+  const [hudControlsVisible, setHudControlsVisible] = useState<boolean>(true);
   const [demoNudgeSignal, setDemoNudgeSignal] = useState<{
     id: number;
     kind: 'drop' | 'rail-kick' | 'speed-pulse';
   } | null>(null);
-  const [cameraMode, setCameraMode] = useState<CameraMode>('tv');
-  const [autoPilot, setAutoPilot] = useState<boolean>(startDemo || startInTv || startWater);
-  const [cleanTvView, setCleanTvView] = useState<boolean>(!startDemo && (startInTv || startWater));
-  const [muted, setMuted] = useState<boolean>(false);
-  const [raceRunId, setRaceRunId] = useState<number>(1);
-  const [countdownNum, setCountdownNum] = useState<number>(0);
-  const [lastSnapshot, setLastSnapshot] = useState<RaceSnapshot | null>(null);
-  const [hudControlsVisible, setHudControlsVisible] = useState<boolean>(true);
+
   const diagListenerRef = useRef<((diag: RenderDiagnostics) => void) | null>(null);
   const hudHideTimerRef = useRef<number | null>(null);
   const touchInputRef = useRef<TouchDriveInput>({ steer: 0, tuck: false, brake: false });
+
+  useEffect(() => {
+    saveActiveSession(activeShow);
+  }, [activeShow]);
+
+  const phase: GamePhase =
+    uiTier === 'garage'
+      ? 'garage'
+      : isPaused
+        ? 'paused'
+        : lastSnapshot !== null
+          ? 'gameover'
+          : 'playing';
+
+  const loopCount: LoopCountSetting = autoPilot ? 'endless' : 'random';
+
+  const allPresets = useMemo(
+    () => [...BUILTIN_SHOW_PRESETS, ...userShows],
+    [userShows],
+  );
+
+  const hasEmergencyVehicles = useMemo(
+    () => fleetHasEmergencyVehicles(activeShow.fleetId, activeShow.customFleetSlots),
+    [activeShow.fleetId, activeShow.customFleetSlots],
+  );
 
   const registerDiagListener = useCallback((listener: ((diag: RenderDiagnostics) => void) | null) => {
     diagListenerRef.current = listener;
@@ -159,301 +203,175 @@ export default function App() {
   const wakeHudControls = useCallback(() => {
     setHudControlsVisible(true);
     clearHudHideTimer();
-    if (phase === 'playing' && simMode === 'race' && cleanTvView) {
+    if (phase === 'playing' && uiTier === 'live' && cleanTvView) {
       hudHideTimerRef.current = window.setTimeout(() => {
         setHudControlsVisible(false);
         hudHideTimerRef.current = null;
-      }, 3500);
+      }, 5000);
     }
-  }, [phase, simMode, cleanTvView, clearHudHideTimer]);
+  }, [phase, uiTier, cleanTvView, clearHudHideTimer]);
 
   useEffect(() => {
-    if (phase === 'playing' && simMode === 'race' && cleanTvView) {
+    if (phase === 'playing' && uiTier === 'live' && cleanTvView) {
       wakeHudControls();
-    } else {
-      clearHudHideTimer();
-      setHudControlsVisible(true);
+      let lastMove = 0;
+      const handlePointerMove = (e: PointerEvent) => {
+        if (e.pointerType !== 'mouse') return;
+        const now = performance.now();
+        if (now - lastMove < 250) return;
+        lastMove = now;
+        wakeHudControls();
+      };
+      window.addEventListener('pointermove', handlePointerMove, { passive: true });
+      return () => {
+        window.removeEventListener('pointermove', handlePointerMove);
+        clearHudHideTimer();
+      };
     }
+    clearHudHideTimer();
+    setHudControlsVisible(true);
     return clearHudHideTimer;
-  }, [phase, simMode, cleanTvView, wakeHudControls, clearHudHideTimer]);
+  }, [phase, uiTier, cleanTvView, wakeHudControls, clearHudHideTimer]);
 
   const handleWakeHiddenHud = useCallback((): boolean => {
-    if (phase === 'playing' && simMode === 'race' && cleanTvView && !hudControlsVisible) {
+    if (phase === 'playing' && uiTier === 'live' && cleanTvView && !hudControlsVisible) {
       wakeHudControls();
       return true;
     }
     return false;
-  }, [phase, simMode, cleanTvView, hudControlsVisible, wakeHudControls]);
+  }, [phase, uiTier, cleanTvView, hudControlsVisible, wakeHudControls]);
 
   useTvSpatialNavigation({
-    focusScopeKey: phase,
-    disabled: phase === 'playing' && simMode === 'race' && !autoPilot,
+    focusScopeKey: `${uiTier}:${phase}`,
+    disabled: phase === 'playing' && uiTier === 'live' && !autoPilot,
     onWakeHiddenHud: handleWakeHiddenHud,
   });
 
   useEffect(() => {
-    const mapped = phase === 'garage' ? 'title' : phase;
-    document.body.dataset.state = mapped;
+    document.body.dataset.state = phase;
   }, [phase]);
 
-  const activePhysics = simMode === 'demo' ? demoPhysics : defaultRacePhysics;
+  const handleUnlockAudio = useCallback(() => {
+    setAudioNeedsUnlock(false);
+    setAudioUnlockSignal((n) => n + 1);
+  }, []);
 
-  const hasCustomRacePhysics = useMemo(
-    () => !physicsConfigsEqual(defaultRacePhysics, factoryPhysics),
-    [defaultRacePhysics, factoryPhysics],
-  );
-  const isDemoAppliedAsDefault = useMemo(
-    () => physicsConfigsEqual(demoPhysics, defaultRacePhysics),
-    [demoPhysics, defaultRacePhysics],
-  );
-  const isSavedDefaultFactory = useMemo(
-    () => physicsConfigsEqual(defaultRacePhysics, factoryPhysics),
-    [defaultRacePhysics, factoryPhysics],
-  );
+  useEffect(() => {
+    if (!audioNeedsUnlock) return;
+    const onFirstGesture = () => handleUnlockAudio();
+    window.addEventListener('pointerdown', onFirstGesture, { once: true, capture: true });
+    window.addEventListener('keydown', onFirstGesture, { once: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture, { capture: true });
+      window.removeEventListener('keydown', onFirstGesture, { capture: true });
+    };
+  }, [audioNeedsUnlock, handleUnlockAudio]);
 
   const handleCarChange = useCallback((next: CarCustomization) => {
     setPlayerCar(next);
     saveCarCustomization(next);
   }, []);
 
-  const handleCustomTrackChange = useCallback((next: CustomTrackConfig) => {
-    setCustomTrack(next);
-    saveCustomTrackConfig(next);
+  const handleChangeShow = useCallback((updater: (prev: ShowPreset) => ShowPreset) => {
+    setActiveShow((prev) => updater(prev));
   }, []);
 
-  const handleSelectCourse = useCallback((nextId: string) => {
-    setCourseId(nextId);
-    setProceduralSeed(createFreshSeed());
-    setEndlessStage(1);
-  }, []);
-
-  const handleShuffleSeed = useCallback(() => {
-    setProceduralSeed(createFreshSeed());
-    setEndlessStage(1);
-    setRaceRunId((n) => n + 1);
-  }, []);
-
-  const startNewRace = useCallback(
-    (options?: {
-      targetCourseId?: string;
-      freshSeed?: boolean;
-      keepEndless?: boolean;
-      autoPilot?: boolean;
-      cleanTvView?: boolean;
-    }) => {
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
-      if (options?.targetCourseId) {
-        setCourseId(options.targetCourseId);
-      }
-      if (options?.freshSeed) {
-        setProceduralSeed(createFreshSeed());
-      }
-      if (!options?.keepEndless) {
-        setLoopCount('random');
-      }
-      if (options?.autoPilot !== undefined) {
-        setAutoPilot(options.autoPilot);
-      }
-      if (options?.cleanTvView !== undefined) {
-        setCleanTvView(options.cleanTvView);
-      }
-      setSimMode('race');
-      setLastSnapshot(null);
-      setEndlessStage(1);
-      setRaceRunId((n) => n + 1);
-      document.body.dataset.state = 'playing';
-      setPhase('playing');
-    },
-    [],
-  );
-
-  const startTvCartoonMode = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    setSimMode('race');
-    setProceduralSeed(createFreshSeed());
-    setLoopCount('endless');
-    setAutoPilot(true);
-    setCameraMode('tv');
-    setCleanTvView(true);
+  const handleSelectPreset = useCallback((preset: ShowPreset) => {
+    setActiveShow(cloneShowPreset(preset));
+    setProceduralSeed(preset.lockedSeed ?? createFreshSeed());
     setEndlessStage(1);
     setLastSnapshot(null);
+    setIsPaused(false);
     setRaceRunId((n) => n + 1);
-    document.body.dataset.state = 'playing';
-    setPhase('playing');
   }, []);
 
-  const startDemoLabMode = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    setSimMode('demo');
-    setLoopCount('random');
-    setDemoPhysics({ ...defaultRacePhysics });
-    setProceduralSeed(createFreshSeed());
-    setAutoPilot(true);
-    setCameraMode('tv');
-    setCleanTvView(false);
-    setLastSnapshot(null);
-    setRaceRunId((n) => n + 1);
-    document.body.dataset.state = 'playing';
-    setPhase('playing');
-  }, [defaultRacePhysics]);
-
-  const handleRestartCurrent = useCallback(() => {
-    if (simMode === 'demo') {
-      setProceduralSeed(createFreshSeed());
-      setRaceRunId((n) => n + 1);
-      setPhase('playing');
-    } else {
-      startNewRace({ freshSeed: false, keepEndless: loopCount === 'endless' });
-    }
-  }, [simMode, loopCount, startNewRace]);
-
-  const handleSelectTrackLanes = useCallback((lanes: number) => {
-    const safeLanes = clampTrackLanes(lanes);
-    setDefaultRacePhysics((prev) => {
-      const next = { ...prev, trackLanes: safeLanes };
-      saveDefaultRacePhysics(next);
-      return next;
-    });
-    setDemoPhysics((prev) => ({ ...prev, trackLanes: safeLanes }));
-  }, []);
-
-  const handleChangeCameraAxes = useCallback(
-    (patch: Partial<Pick<PhysicsConfig, 'cameraSide' | 'cameraHeight' | 'cameraBack'>>) => {
-      setDefaultRacePhysics((prev) => {
-        const next = { ...prev, ...patch };
-        saveDefaultRacePhysics(next);
-        return next;
-      });
-      setDemoPhysics((prev) => ({ ...prev, ...patch }));
-    },
-    [],
-  );
-
-  const handleChangeVisuals = useCallback((patch: Partial<PhysicsConfig>) => {
-    setDefaultRacePhysics((prev) => {
-      const next = { ...prev, ...patch };
-      saveDefaultRacePhysics(next);
-      return next;
-    });
-    setDemoPhysics((prev) => ({ ...prev, ...patch }));
-  }, []);
-
-  const handleApplyAsRaceDefault = useCallback(
-    (section?: PhysicsSectionId) => {
-      const sections = section ? [section] : PHYSICS_SECTION_IDS;
-      const next = mergePhysicsSections(defaultRacePhysics, demoPhysics, sections);
-      saveDefaultRacePhysics(next);
-      setDefaultRacePhysics(next);
-    },
-    [defaultRacePhysics, demoPhysics],
-  );
-
-  const handleRevertToRaceDefault = useCallback(
-    (section?: PhysicsSectionId) => {
-      const sections = section ? [section] : PHYSICS_SECTION_IDS;
-      setDemoPhysics((prev) => mergePhysicsSections(prev, defaultRacePhysics, sections));
-    },
-    [defaultRacePhysics],
-  );
-
-  const handleSetSavedDefaultAsFactory = useCallback(
-    (section?: PhysicsSectionId) => {
-      const sections = section ? [section] : PHYSICS_SECTION_IDS;
-      const merged = mergePhysicsSections(factoryPhysics, defaultRacePhysics, sections);
-      const promoted = saveFactoryPhysics(merged);
-      setFactoryPhysics(promoted);
-    },
-    [defaultRacePhysics, factoryPhysics],
-  );
-
-  const handleResetFactory = useCallback(
-    (section?: PhysicsSectionId) => {
-      const sections = section ? [section] : PHYSICS_SECTION_IDS;
-      setDemoPhysics((prev) => mergePhysicsSections(prev, factoryPhysics, sections));
-    },
-    [factoryPhysics],
-  );
-
-  const handleSavePreset = useCallback(
+  const handleSaveShowAs = useCallback(
     (name: string) => {
-      const next = saveCustomPhysicsPreset(name, demoPhysics);
-      setSavedPresets(next);
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      const toSave: ShowPreset = {
+        ...cloneShowPreset(activeShow),
+        id:
+          !activeShow.builtIn && activeShow.name.toLowerCase() === trimmed.toLowerCase()
+            ? activeShow.id
+            : `user-show-${Date.now().toString(36)}`,
+        name: trimmed,
+        builtIn: false,
+        createdAt: Date.now(),
+      };
+      const updatedList = saveUserShowPreset(toSave);
+      setUserShows(updatedList);
+      setActiveShow(toSave);
     },
-    [demoPhysics],
+    [activeShow],
   );
 
-  const handleDeletePreset = useCallback((id: string) => {
-    const next = deleteCustomPhysicsPreset(id);
-    setSavedPresets(next);
+  const handleDeleteShow = useCallback((id: string) => {
+    const updatedList = deleteUserShowPreset(id);
+    setUserShows(updatedList);
   }, []);
 
-  const handleSaveSectionPreset = useCallback(
-    (section: PhysicsSectionId, name: string) => {
-      const next = saveCustomSectionPreset(section, name, demoPhysics);
-      setSavedSectionPresets(next);
-    },
-    [demoPhysics],
-  );
-
-  const handleDeleteSectionPreset = useCallback((section: PhysicsSectionId, id: string) => {
-    const next = deleteCustomSectionPreset(section, id);
-    setSavedSectionPresets(next);
+  const handleToggleFavorite = useCallback((id: string) => {
+    const nextFavs = toggleFavoritePresetId(id);
+    setFavoriteIds(nextFavs);
   }, []);
 
-  const handleApplyImportedSections = useCallback(
-    (nextDemo: PhysicsConfig, sections: PhysicsSectionId[], alsoSaveAsDefault: boolean) => {
-      setDemoPhysics(nextDemo);
-      if (alsoSaveAsDefault && sections.length > 0) {
-        const nextDefault = mergePhysicsSections(defaultRacePhysics, nextDemo, sections);
-        saveDefaultRacePhysics(nextDefault);
-        setDefaultRacePhysics(nextDefault);
-      }
-    },
-    [defaultRacePhysics],
-  );
-
-  const handleDemoNudge = useCallback((kind: 'drop' | 'rail-kick' | 'speed-pulse') => {
-    setDemoNudgeSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind }));
-  }, []);
-
-  const handleReturnToTitle = useCallback(() => {
-    setSimMode('race');
-    setLoopCount('random');
-    setCleanTvView(false);
+  const handleResetFactory = useCallback(() => {
+    const factory = resetToFactoryShowPreset();
+    setActiveShow(factory);
     setProceduralSeed(createFreshSeed());
-    setPhase('title');
+    setEndlessStage(1);
+    setLastSnapshot(null);
+    setIsPaused(false);
+    setRaceRunId((n) => n + 1);
+  }, []);
+
+  const handleShuffleTrack = useCallback(() => {
+    setProceduralSeed(createFreshSeed());
+    setEndlessStage(1);
+    setLastSnapshot(null);
+    setIsPaused(false);
+    setRaceRunId((n) => n + 1);
+  }, []);
+
+  const handleRestartShow = useCallback(() => {
+    setLastSnapshot(null);
+    setIsPaused(false);
+    setRaceRunId((n) => n + 1);
   }, []);
 
   const handleEndlessStageAdvance = useCallback(() => {
+    const nextStage = endlessStage + 1;
+    setEndlessStage(nextStage);
     setProceduralSeed(createFreshSeed());
-    setEndlessStage((s) => s + 1);
-  }, []);
+    if (activeShow.autoVariety) {
+      const nextShow = pickNextVarietyShow(activeShow, allPresets, nextStage);
+      setActiveShow(nextShow);
+    }
+  }, [activeShow, allPresets, endlessStage]);
 
   const handleRaceFinish = useCallback((snapshot: RaceSnapshot) => {
     setLastSnapshot(snapshot);
-    document.body.dataset.state = 'gameover';
-    setPhase('gameover');
+    setUiTier('live');
   }, []);
 
-  const handlePhaseRequest = useCallback(
-    (next: GamePhase) => {
-      if (next === 'playing' && (phase === 'title' || phase === 'garage' || phase === 'gameover')) {
-        startNewRace({ freshSeed: phase === 'gameover' });
-      } else {
-        setPhase(next);
-      }
-    },
-    [phase, startNewRace],
-  );
-
   const handleCameraCycle = useCallback(() => {
-    setCameraMode((prev) => CAMERA_ORDER[(CAMERA_ORDER.indexOf(prev) + 1) % CAMERA_ORDER.length]);
+    setActiveShow((prev) => {
+      const nextMode = CAMERA_ORDER[(CAMERA_ORDER.indexOf(prev.cameraMode) + 1) % CAMERA_ORDER.length];
+      return { ...prev, cameraMode: nextMode };
+    });
+  }, []);
+
+  const handleSelectCamera = useCallback((cameraMode: CameraMode) => {
+    setActiveShow((prev) => ({ ...prev, cameraMode }));
+  }, []);
+
+  const handleCycleSiren = useCallback(() => {
+    setActiveShow((prev) => {
+      const idx = SIREN_ORDER.indexOf(prev.sirenMode);
+      const nextMode = SIREN_ORDER[(idx + 1) % SIREN_ORDER.length];
+      return { ...prev, sirenMode: nextMode };
+    });
   }, []);
 
   const handleToggleMute = useCallback(() => {
@@ -464,39 +382,68 @@ export default function App() {
     setCleanTvView((v) => !v);
   }, []);
 
-  const handleNextCourseFromResults = useCallback(() => {
-    startNewRace({ freshSeed: true });
-  }, [startNewRace]);
+  const handleToggleAutoPilot = useCallback((nextAuto: boolean) => {
+    setAutoPilot(nextAuto);
+    setLastSnapshot(null);
+    setIsPaused(false);
+    setRaceRunId((n) => n + 1);
+  }, []);
+
+  const handleNudgePack = useCallback((kind: 'drop' | 'rail-kick' | 'speed-pulse') => {
+    setDemoNudgeSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind }));
+  }, []);
+
+  const handleToggleDrawer = useCallback(() => {
+    setUiTier((prev) => (prev === 'live' ? 'drawer' : 'live'));
+  }, []);
+
+  const handleCloseOverlay = useCallback(() => {
+    setLastSnapshot(null);
+    setIsPaused(false);
+    setUiTier('live');
+  }, []);
+
+  const handleOpenStudio = useCallback((tab: StudioTabId = 'show') => {
+    setStudioInitialTab(tab);
+    setUiTier('studio');
+  }, []);
 
   return (
     <main className="relative w-full h-full overflow-hidden">
       <RaceViewport
         phase={phase}
-        simMode={simMode}
-        startMode={startMode}
-        courseId={courseId}
-        customTrack={customTrack}
+        uiTier={uiTier}
+        startMode={activeShow.startMode}
+        courseId={activeShow.trackStyleId}
+        customTrack={activeShow.customTrack}
         loopCount={loopCount}
-        carCount={carCount}
-        simPace={simPace}
+        carCount={activeShow.carCount}
+        fleetId={activeShow.fleetId}
+        customFleetSlots={activeShow.customFleetSlots}
+        sirenMode={activeShow.sirenMode}
+        emergencyLightsEnabled={activeShow.emergencyLightsEnabled}
+        lightingMode={activeShow.lightingMode}
         proceduralSeed={proceduralSeed}
         endlessStage={endlessStage}
         playerCar={playerCar}
-        physicsConfig={activePhysics}
+        physicsConfig={activeShow.physics}
         demoNudgeSignal={demoNudgeSignal}
-        cameraMode={cameraMode}
+        audioUnlockSignal={audioUnlockSignal}
+        cameraMode={activeShow.cameraMode}
         autoPilot={autoPilot}
         muted={muted}
         raceRunId={raceRunId}
         onCountdownChange={setCountdownNum}
         onRaceFinish={handleRaceFinish}
         onEndlessStageAdvance={handleEndlessStageAdvance}
-        onPhaseRequest={handlePhaseRequest}
+        onToggleDrawer={handleToggleDrawer}
+        onCloseOverlay={handleCloseOverlay}
         onCameraCycle={handleCameraCycle}
         onToggleMute={handleToggleMute}
         onToggleCleanTv={handleToggleCleanTv}
-        onRestartRequest={handleRestartCurrent}
-        onShuffleTrack={handleShuffleSeed}
+        onRestartRequest={handleRestartShow}
+        onShuffleTrack={handleShuffleTrack}
+        onAudioUnlocked={() => setAudioNeedsUnlock(false)}
         touchInputRef={touchInputRef}
         onCanvasTap={wakeHudControls}
         onDiagnosticsUpdate={handleDiagnosticsUpdate}
@@ -505,144 +452,113 @@ export default function App() {
       <FpsCounter registerListener={registerDiagListener} debugMode={debugMode} />
       <OfflineIndicator />
 
-      {phase === 'title' && (
-        <TitleOverlay
-          selectedCourseId={courseId}
-          customTrack={customTrack}
-          carCount={carCount}
-          startMode={startMode}
-          trackLanes={defaultRacePhysics.trackLanes}
-          simPace={simPace}
-          playerCar={playerCar}
-          hasCustomRacePhysics={hasCustomRacePhysics}
-          onSelectCourse={handleSelectCourse}
-          onChangeCustomTrack={handleCustomTrackChange}
-          onSelectCarCount={setCarCount}
-          onSelectStartMode={setStartMode}
-          onSelectTrackLanes={handleSelectTrackLanes}
-          onSelectPace={setSimPace}
-          onShuffleSeed={handleShuffleSeed}
-          onStartRace={() =>
-            startNewRace({ freshSeed: false, autoPilot: false, cleanTvView: false })
-          }
-          onStartTvMode={startTvCartoonMode}
-          onStartDemoLab={startDemoLabMode}
-          onOpenGarage={() => setPhase('garage')}
-        />
-      )}
-
-      {phase === 'garage' && (
-        <Suspense fallback={null}>
-          <GarageDrawer
-            car={playerCar}
-            onChange={handleCarChange}
-            onBack={() => setPhase('title')}
-            onRace={() => startNewRace({ freshSeed: true })}
-          />
-        </Suspense>
-      )}
-
-      {phase === 'playing' && (
+      {uiTier === 'live' && !lastSnapshot && (
         <RaceHud
-          simMode={simMode}
+          showName={activeShow.name}
           countdownNum={countdownNum}
           autoPilot={autoPilot}
-          cameraMode={cameraMode}
+          cameraMode={activeShow.cameraMode}
           cleanTvView={cleanTvView}
           controlsVisible={hudControlsVisible}
           muted={muted}
+          hasEmergencyVehicles={hasEmergencyVehicles}
+          sirenMode={activeShow.sirenMode}
+          audioNeedsUnlock={audioNeedsUnlock}
           touchInputRef={touchInputRef}
-          onSelectCamera={setCameraMode}
-          onShuffleTrack={handleShuffleSeed}
+          onSelectCamera={handleSelectCamera}
+          onShuffleTrack={handleShuffleTrack}
+          onCycleSiren={handleCycleSiren}
           onToggleMute={handleToggleMute}
-          onPause={() => setPhase('paused')}
+          onOpenDrawer={() => setUiTier('drawer')}
+          onUnlockAudio={handleUnlockAudio}
           onUserInteract={wakeHudControls}
         />
       )}
 
-      {phase === 'playing' && simMode === 'demo' && (
+      {uiTier === 'drawer' && (
         <Suspense fallback={null}>
-          <PhysicsLabPanel
-            config={demoPhysics}
-            defaultRaceConfig={defaultRacePhysics}
-            factoryConfig={factoryPhysics}
-            isAppliedAsRaceDefault={isDemoAppliedAsDefault}
-            isSavedDefaultFactory={isSavedDefaultFactory}
-            savedPresets={savedPresets}
-            savedSectionPresets={savedSectionPresets}
-            carCount={carCount}
-            courseStyleId={courseId}
-            customTrack={customTrack}
-            onChangeConfig={setDemoPhysics}
-            onApplyAsRaceDefault={handleApplyAsRaceDefault}
-            onRevertToRaceDefault={handleRevertToRaceDefault}
-            onSetSavedDefaultAsFactory={handleSetSavedDefaultAsFactory}
-            onResetFactory={handleResetFactory}
-            onSavePreset={handleSavePreset}
-            onDeletePreset={handleDeletePreset}
-            onSaveSectionPreset={handleSaveSectionPreset}
-            onDeleteSectionPreset={handleDeleteSectionPreset}
-            onApplyImportedSections={handleApplyImportedSections}
-            onSelectCarCount={setCarCount}
-            onSelectStyle={setCourseId}
-            onChangeCustomTrack={handleCustomTrackChange}
-            onNudgePack={handleDemoNudge}
-            onRestartDemo={handleRestartCurrent}
-            onExitDemo={handleReturnToTitle}
-          />
-        </Suspense>
-      )}
-
-      {phase === 'paused' && (
-        <Suspense fallback={null}>
-          <PauseModal
-            courseId={courseId}
-            customTrack={customTrack}
-            carCount={carCount}
-            trackLanes={activePhysics.trackLanes}
-            startMode={startMode}
-            simPace={simPace}
+          <QuickDrawer
+            activeShow={activeShow}
+            allPresets={allPresets}
+            favoriteIds={favoriteIds}
+            isPaused={isPaused}
             autoPilot={autoPilot}
-            muted={muted}
             cleanTvView={cleanTvView}
-            cameraMode={cameraMode}
-            cameraAxes={activePhysics}
-            factoryCameraAxes={factoryPhysics}
-            visualConfig={activePhysics}
-            factoryVisualConfig={factoryPhysics}
-            onSelectCourse={handleSelectCourse}
-            onChangeCustomTrack={handleCustomTrackChange}
-            onSelectCarCount={setCarCount}
-            onSelectTrackLanes={handleSelectTrackLanes}
-            onSelectStartMode={setStartMode}
-            onSelectPace={setSimPace}
-            onToggleAutoPilot={() => setAutoPilot((v) => !v)}
-            onToggleMute={handleToggleMute}
+            onChangeShow={handleChangeShow}
+            onSelectPreset={handleSelectPreset}
+            onSaveShowAs={handleSaveShowAs}
+            onDeletePreset={handleDeleteShow}
+            onToggleFavorite={handleToggleFavorite}
+            onTogglePause={() => setIsPaused((p) => !p)}
+            onRestart={handleRestartShow}
+            onShuffleTrack={handleShuffleTrack}
+            onToggleAutoPilot={handleToggleAutoPilot}
             onToggleCleanTv={handleToggleCleanTv}
-            onCycleCamera={handleCameraCycle}
-            onChangeCameraAxes={handleChangeCameraAxes}
-            onChangeVisuals={handleChangeVisuals}
-            onShuffleTrack={() => {
-              handleShuffleSeed();
-              setPhase('playing');
-            }}
-            onResume={() => setPhase('playing')}
-            onRestart={handleRestartCurrent}
-            onOpenGarage={() => setPhase('garage')}
-            onTitle={handleReturnToTitle}
+            onOpenGarage={() => setUiTier('garage')}
+            onOpenStudio={handleOpenStudio}
+            onClose={() => setUiTier('live')}
           />
         </Suspense>
       )}
 
-      {phase === 'gameover' && lastSnapshot && (
+      {uiTier === 'studio' && (
+        <Suspense fallback={null}>
+          <StudioDrawer
+            activeShow={activeShow}
+            savedShows={userShows}
+            initialTab={studioInitialTab}
+            onChangeShow={handleChangeShow}
+            onLoadShow={handleSelectPreset}
+            onSaveShowAs={handleSaveShowAs}
+            onDeleteShow={handleDeleteShow}
+            onResetFactory={handleResetFactory}
+            onNudgePack={handleNudgePack}
+            onRestartShow={handleRestartShow}
+            onShuffleTrack={handleShuffleTrack}
+            onCloseToQuickDrawer={() => setUiTier('drawer')}
+            onCloseToLive={() => setUiTier('live')}
+          />
+        </Suspense>
+      )}
+
+      {uiTier === 'garage' && (
+        <Suspense fallback={null}>
+          <GarageDrawer
+            car={playerCar}
+            onChange={handleCarChange}
+            onBack={() => setUiTier('drawer')}
+            onRace={() => {
+              setAutoPilot(false);
+              setLastSnapshot(null);
+              setIsPaused(false);
+              setUiTier('live');
+              setRaceRunId((n) => n + 1);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {lastSnapshot && (
         <Suspense fallback={null}>
           <ResultsModal
             snapshot={lastSnapshot}
             hasNextCourse={true}
-            onRaceAgain={() => startNewRace({ freshSeed: true })}
-            onNextCourse={handleNextCourseFromResults}
-            onOpenGarage={() => setPhase('garage')}
-            onTitle={handleReturnToTitle}
+            onRaceAgain={() => {
+              setLastSnapshot(null);
+              setRaceRunId((n) => n + 1);
+            }}
+            onNextCourse={() => {
+              setLastSnapshot(null);
+              handleShuffleTrack();
+            }}
+            onOpenGarage={() => {
+              setLastSnapshot(null);
+              setUiTier('garage');
+            }}
+            onTitle={() => {
+              setLastSnapshot(null);
+              setUiTier('drawer');
+            }}
           />
         </Suspense>
       )}
