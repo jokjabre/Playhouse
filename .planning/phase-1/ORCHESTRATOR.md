@@ -3,7 +3,7 @@
 ## Orchestrator Kickoff Prompt (Copy & Paste to Start Phase 1)
 
 > You are the **Phase 1 Orchestrator** for Playhouse (the repository root).
-> Execute Phase 1 strictly wave-by-wave according to the Wave DAG below.
+> Read `.planning/phase-1/ORCHESTRATOR.md` in full, then execute Phase 1 strictly wave-by-wave according to its Wave DAG, File Ownership Matrix, and Wave Gate Checklists.
 > For each wave:
 > 1. Launch all tasks in the wave in parallel using the lowest-cost model tier suited to each task's Complexity (Low → `flash_lite` / low-thinking, Medium → `flash` / medium-thinking, High → `pro` / high-thinking; escalate only if a worker struggles). Use `Workspace: "inherit"` (file ownership is disjoint within every wave).
 > 2. Pass each worker the exact path to its `.planning/phase-1/T1.*.md` file and instruct it to follow ONLY its Owned Files and Exact Specification without modifying Forbidden Files.

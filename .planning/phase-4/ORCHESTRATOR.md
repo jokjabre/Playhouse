@@ -4,7 +4,7 @@
 
 > You are the **Phase 4 Orchestrator** for Playhouse (the repository root).
 > Prerequisite: Phase 3 is complete and `npm run lint && npm test && npm run build` passes.
-> Execute Phase 4 strictly wave-by-wave according to the Wave DAG below:
+> Read `.planning/phase-4/ORCHESTRATOR.md` in full, then execute Phase 4 strictly wave-by-wave according to its Wave DAG, File Ownership Matrix, and Wave Gate Checklists:
 > 1. Launch all tasks in the wave in parallel using the lowest-cost model tier suited to each task's Complexity (Low → `flash_lite` / low-thinking, Medium → `flash` / medium-thinking, High → `pro` / high-thinking; escalate only if a worker struggles). Use `Workspace: "inherit"` (file ownership is disjoint within every wave).
 > 2. Pass each worker the exact path to its `.planning/phase-4/T4.*.md` file and enforce Owned Files / Forbidden Files.
 > 3. Run `npm run lint && npm test && npm run build` at every Wave Gate before starting the next wave.
