@@ -25,9 +25,9 @@ You do **not** need Android Studio, Java, or the Android SDK on your computer.
 
 ### Enable the In-App Download Button & Cloud Remote on GitHub Pages
 
-In your GitHub repository, open **Settings → Secrets and variables → Actions → Variables** and add:
+In your GitHub repository, open **Settings → Secrets and variables → Actions** and add the following under **Repository variables** (or **Repository secrets**):
 
-| Variable | Example Value | Purpose |
+| Name | Example Value | Purpose |
 | :--- | :--- | :--- |
 | `VITE_TV_APK_URL` | `https://github.com/<owner>/<repo>/releases/latest/download/playhouse-tv.apk` | Shows the **"Download Android TV App (.apk)"** button in the web app & phone remote (automatically hidden inside the TV app) |
 | `VITE_FIREBASE_API_KEY` | *(from Firebase Console)* | Enables Community Shows & Phone/PC Remote sync on GitHub Pages |

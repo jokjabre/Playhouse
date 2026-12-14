@@ -9,7 +9,7 @@ function isRunningInTvApp(): boolean {
 
 function readTvApkUrl(): string {
   try {
-    const raw = import.meta.env?.VITE_TV_APK_URL;
+    const raw = import.meta.env.VITE_TV_APK_URL;
     return typeof raw === 'string' ? raw.trim() : '';
   } catch {
     return '';
