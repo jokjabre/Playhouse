@@ -23,9 +23,8 @@ import {
   type GodotBridgeClient,
   type GodotBridgeMode,
   type GodotLoadProgress,
-  type GodotMockState,
   loadGodotWebEngine,
-  resolveGodotBaseUrl,
+  normalizeGodotBaseUrl,
 } from './godotBridge';
 
 export interface ViewportRecorderHandle {
@@ -79,212 +78,6 @@ export interface GodotViewportProps {
   onCanvasTap?: () => void;
 }
 
-interface PreviewCarVisual {
-  offset: number;
-  lane: number;
-  color: string;
-  emergency: boolean;
-}
-
-const FLEET_PALETTES: Record<string, string[]> = {
-  rainbow: ['#ef4444', '#f97316', '#facc15', '#22c55e', '#38bdf8', '#a855f7'],
-  'police-chase': ['#1e293b', '#f8fafc', '#2563eb', '#ef4444'],
-  'fire-rescue': ['#dc2626', '#ef4444', '#f97316', '#facc15'],
-  'emergency-mix': ['#1e293b', '#dc2626', '#f8fafc', '#2563eb'],
-  'muscle-monster': ['#f97316', '#ec4899', '#84cc16', '#06b6d4'],
-  'all-police': ['#0f172a', '#1e3a8a', '#f8fafc', '#334155'],
-};
-
-function buildPreviewPalette(preset: ShowPreset | null): PreviewCarVisual[] {
-  const count = Math.max(2, Math.min(12, preset?.carCount ?? 6));
-  const fleetId = preset?.fleetId ?? 'rainbow';
-  const colors = FLEET_PALETTES[fleetId] ?? FLEET_PALETTES.rainbow;
-  const isEmergencyFleet =
-    fleetId === 'police-chase' ||
-    fleetId === 'fire-rescue' ||
-    fleetId === 'emergency-mix' ||
-    fleetId === 'all-police';
-
-  const cars: PreviewCarVisual[] = [];
-  for (let i = 0; i < count; i++) {
-    const customSlot = preset?.fleetId === 'custom' ? preset.customFleetSlots[i] : undefined;
-    cars.push({
-      offset: (i / count) * 0.85,
-      lane: ((i % 3) - 1) * 0.32,
-      color: customSlot?.paintHex ?? colors[i % colors.length],
-      emergency: Boolean(
-        customSlot ? customSlot.lightbar !== 'none' : isEmergencyFleet || i % 4 === 0,
-      ),
-    });
-  }
-  return cars;
-}
-
-function drawMockPreviewFrame(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  elapsedSec: number,
-  state: GodotMockState,
-  seed: number,
-): void {
-  const lighting = state.lightingMode;
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, height * 0.62);
-  if (lighting === 'night') {
-    skyGrad.addColorStop(0, '#020617');
-    skyGrad.addColorStop(1, '#1e293b');
-  } else if (lighting === 'sunset') {
-    skyGrad.addColorStop(0, '#1e1b4b');
-    skyGrad.addColorStop(0.55, '#c2410c');
-    skyGrad.addColorStop(1, '#fb923c');
-  } else {
-    skyGrad.addColorStop(0, '#38bdf8');
-    skyGrad.addColorStop(1, '#bae6fd');
-  }
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, width, height);
-
-  // Horizon ocean band
-  const horizonY = height * 0.56;
-  const oceanGrad = ctx.createLinearGradient(0, horizonY, 0, height);
-  if (lighting === 'night') {
-    oceanGrad.addColorStop(0, '#0f172a');
-    oceanGrad.addColorStop(1, '#020617');
-  } else if (lighting === 'sunset') {
-    oceanGrad.addColorStop(0, '#7c2d12');
-    oceanGrad.addColorStop(1, '#0f172a');
-  } else {
-    oceanGrad.addColorStop(0, '#0284c7');
-    oceanGrad.addColorStop(1, '#0369a1');
-  }
-  ctx.fillStyle = oceanGrad;
-  ctx.fillRect(0, horizonY, width, height - horizonY);
-
-  // Subtle animated ocean shimmer lines
-  ctx.strokeStyle =
-    lighting === 'night'
-      ? 'rgba(148, 163, 184, 0.14)'
-      : lighting === 'sunset'
-        ? 'rgba(253, 186, 116, 0.25)'
-        : 'rgba(224, 242, 254, 0.25)';
-  ctx.lineWidth = 1.5;
-  for (let row = 0; row < 7; row++) {
-    const y = horizonY + 14 + row * ((height - horizonY) / 7.5);
-    const waveShift = Math.sin(elapsedSec * 1.4 + row * 0.9) * 28;
-    ctx.beginPath();
-    ctx.moveTo(width * 0.08 + waveShift, y);
-    ctx.lineTo(width * 0.92 + waveShift * 0.5, y);
-    ctx.stroke();
-  }
-
-  // Stylized coastal coaster ribbon driven by seed & camera mode
-  const seedPhase = ((seed + state.trackShuffleCount * 37) % 100) * 0.0628;
-  const ampY = height * (state.cameraMode === 'flyby' ? 0.14 : 0.11);
-  const trackCenterY = height * 0.54;
-  const trackHalfHeight = Math.max(18, Math.min(34, height * 0.042));
-
-  const sampleTrackY = (u: number) =>
-    trackCenterY +
-    Math.sin(u * Math.PI * 2.2 + seedPhase) * ampY +
-    Math.cos(u * Math.PI * 4.4 - seedPhase * 0.6) * (ampY * 0.35);
-
-  // Orange translucent track ribbon
-  ctx.save();
-  ctx.beginPath();
-  const steps = 48;
-  for (let i = 0; i <= steps; i++) {
-    const u = i / steps;
-    const x = u * width;
-    const y = sampleTrackY(u) - trackHalfHeight;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  for (let i = steps; i >= 0; i--) {
-    const u = i / steps;
-    const x = u * width;
-    const y = sampleTrackY(u) + trackHalfHeight;
-    ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.fillStyle = state.activePreset?.physics.transparentTrack
-    ? 'rgba(255, 90, 10, 0.48)'
-    : 'rgba(255, 90, 10, 0.86)';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#ffedd5';
-  ctx.stroke();
-  ctx.restore();
-
-  // Miniature die-cast cars gliding along the ribbon
-  const cars = buildPreviewPalette(state.activePreset);
-  const speedScale = Math.max(0.35, state.simSpeed || 0.78);
-  const sirenFlashOn =
-    state.emergencyLightsEnabled &&
-    (state.sirenMode !== 'off' || Date.now() - state.sirenPulseAt < 4500);
-
-  for (let i = 0; i < cars.length; i++) {
-    const car = cars[i];
-    const u = (elapsedSec * 0.14 * speedScale + car.offset) % 1;
-    const x = u * width;
-    const y = sampleTrackY(u) + car.lane * trackHalfHeight * 1.4;
-    const uNext = Math.min(1, u + 0.01);
-    const angle = Math.atan2(sampleTrackY(uNext) - sampleTrackY(u), (uNext - u) * width);
-
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-
-    // Car body
-    ctx.fillStyle = car.color;
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(-16, -7, 32, 14, 5);
-    ctx.fill();
-    ctx.stroke();
-
-    // Windshield highlight
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
-    ctx.fillRect(-3, -4.5, 9, 9);
-
-    // Emergency lightbar flash
-    if (car.emergency && sirenFlashOn) {
-      const flashRed = Math.floor(elapsedSec * 12 + i) % 2 === 0;
-      ctx.fillStyle = flashRed ? '#ef4444' : '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(-5, 0, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.restore();
-  }
-
-  // Subtle centered show telemetry badge inside preview canvas
-  const badgeW = Math.min(width - 32, 340);
-  const badgeH = 54;
-  const bx = (width - badgeW) / 2;
-  const by = height * 0.22;
-  ctx.save();
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.62)';
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(bx, by, badgeW, badgeH, 12);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 13px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(state.activePresetName || 'Playhouse Studio', width / 2, by + 22);
-
-  ctx.fillStyle = '#cbd5e1';
-  ctx.font = '500 11px ui-monospace, SFMono-Regular, monospace';
-  const statusLine = `${state.cameraMode.toUpperCase()} · ${state.lightingMode.toUpperCase()} · ${speedScale.toFixed(2)}x${state.paused ? ' · PAUSED' : ''}`;
-  ctx.fillText(statusLine, width / 2, by + 40);
-  ctx.restore();
-}
-
 export function GodotViewport(props: GodotViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -292,10 +85,10 @@ export function GodotViewport(props: GodotViewportProps) {
   const propsRef = useRef(props);
   propsRef.current = props;
 
-  const resolvedBaseUrl = useMemo(() => resolveGodotBaseUrl(props.baseUrl), [props.baseUrl]);
+  const explicitBaseUrl = useMemo(() => normalizeGodotBaseUrl(props.baseUrl), [props.baseUrl]);
 
   const [bridgeMode, setBridgeMode] = useState<GodotBridgeMode>('loading');
-  const [bannerDismissed, setBannerDismissed] = useState<boolean>(false);
+  const [retryCount, setRetryCount] = useState<number>(0);
   const [loadProgress, setLoadProgress] = useState<GodotLoadProgress>({
     phase: 'probing',
     loadedBytes: 0,
@@ -338,6 +131,15 @@ export function GodotViewport(props: GodotViewportProps) {
       return;
     }
 
+    setBridgeMode('loading');
+    setLoadProgress({
+      phase: 'probing',
+      loadedBytes: 0,
+      totalBytes: 0,
+      percent: 5,
+      message: 'Initializing Playhouse Godot engine...',
+    });
+
     const applyFramingLayout = () => {
       const containerW = container.clientWidth || window.innerWidth;
       const containerH = Math.max(1, container.clientHeight || window.innerHeight);
@@ -357,15 +159,14 @@ export function GodotViewport(props: GodotViewportProps) {
     resizeObserver.observe(container);
 
     const bridge = loadGodotWebEngine(canvas, {
-      baseUrl: resolvedBaseUrl,
+      baseUrl: explicitBaseUrl,
       embeddedMode: true,
-      allowMockFallback: true,
       onProgress: (progress) => {
         setLoadProgress(progress);
-        if (progress.phase === 'mock') {
-          setBridgeMode('mock');
-        } else if (progress.phase === 'ready') {
+        if (progress.phase === 'ready') {
           setBridgeMode('godot');
+        } else if (progress.phase === 'error') {
+          setBridgeMode('error');
         }
       },
     });
@@ -373,20 +174,15 @@ export function GodotViewport(props: GodotViewportProps) {
 
     const unsubscribe = bridge.subscribeEvents((event) => {
       if (event.type === 'ready') {
-        const nextMode = event.payload.engine === 'mock' ? 'mock' : 'godot';
-        setBridgeMode(nextMode);
-        if (nextMode === 'mock') {
-          propsRef.current.onGraphicsProfileResolved?.('software', 'software');
-        }
+        setBridgeMode('godot');
         return;
       }
       if (event.type === 'diagnostics') {
         propsRef.current.onDiagnosticsUpdate?.({
           fps: Math.round(event.payload.fps),
-          tier: bridge.mode === 'mock' ? 'software' : 'high',
-          isWebGl2: bridge.mode !== 'mock',
-          gpuRenderer:
-            bridge.mode === 'mock' ? 'GIS Preview (Mock Bridge)' : 'Godot 4.4 WebGL2 (WASM)',
+          tier: 'high',
+          isWebGl2: true,
+          gpuRenderer: 'Godot 4.4 WebGL2 (WASM)',
           canvasWidth: event.payload.canvasWidth || canvas.width,
           canvasHeight: event.payload.canvasHeight || canvas.height,
           drawCalls: event.payload.drawCalls,
@@ -400,7 +196,7 @@ export function GodotViewport(props: GodotViewportProps) {
       }
     });
 
-    // Wire MediaRecorder directly to the Godot WebGL2 (or GIS preview) canvas
+    // Wire MediaRecorder directly to the Godot WebGL2 canvas
     const recorderEngine = createMediaRecorderEngine();
     let recTicker: number | null = null;
     const clearRecTicker = () => {
@@ -489,7 +285,7 @@ export function GodotViewport(props: GodotViewportProps) {
       bridge.dispose();
       bridgeRef.current = null;
     };
-  }, [resolvedBaseUrl]);
+  }, [explicitBaseUrl, retryCount]);
 
   // Reframe canvas immediately whenever ViewportFraming changes
   useEffect(() => {
@@ -517,35 +313,35 @@ export function GodotViewport(props: GodotViewportProps) {
       lockedSeed: propsRef.current.proceduralSeed,
     };
     bridge.loadPreset(payload);
-  }, [structuralPresetKey, resolvedBaseUrl]);
+  }, [structuralPresetKey, explicitBaseUrl, retryCount]);
 
   useEffect(() => {
     bridgeRef.current?.setPaused(props.paused);
-  }, [props.paused, resolvedBaseUrl]);
+  }, [props.paused, explicitBaseUrl, retryCount]);
 
   useEffect(() => {
     bridgeRef.current?.setCameraMode(props.cameraMode);
-  }, [props.cameraMode, resolvedBaseUrl]);
+  }, [props.cameraMode, explicitBaseUrl, retryCount]);
 
   useEffect(() => {
     bridgeRef.current?.setCustomCamera(propsRef.current.customCamera);
-  }, [customCameraKey, resolvedBaseUrl]);
+  }, [customCameraKey, explicitBaseUrl, retryCount]);
 
   useEffect(() => {
     bridgeRef.current?.setLightingMode(props.lightingMode);
-  }, [props.lightingMode, resolvedBaseUrl]);
+  }, [props.lightingMode, explicitBaseUrl, retryCount]);
 
   useEffect(() => {
     bridgeRef.current?.setSirenMode(props.sirenMode, props.emergencyLightsEnabled);
-  }, [props.sirenMode, props.emergencyLightsEnabled, resolvedBaseUrl]);
+  }, [props.sirenMode, props.emergencyLightsEnabled, explicitBaseUrl, retryCount]);
 
   useEffect(() => {
     bridgeRef.current?.setSimSpeed(props.simSpeed);
-  }, [props.simSpeed, resolvedBaseUrl]);
+  }, [props.simSpeed, explicitBaseUrl, retryCount]);
 
   useEffect(() => {
     bridgeRef.current?.setMuted(props.muted);
-  }, [props.muted, resolvedBaseUrl]);
+  }, [props.muted, explicitBaseUrl, retryCount]);
 
   useEffect(() => {
     if (props.shuffleTrackSignal && props.shuffleTrackSignal > 0) {
@@ -565,56 +361,8 @@ export function GodotViewport(props: GodotViewportProps) {
     }
   }, [props.nextShowSignal]);
 
-  // Animated 2D preview loop ONLY in GIS mock fallback mode (never touches canvas context in Godot mode)
-  useEffect(() => {
-    if (bridgeMode !== 'mock') return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    let rafId = 0;
-    let simElapsed = 0;
-    let lastTs = performance.now();
-    let lastDrawTs = 0;
-
-    const frame = (ts: number) => {
-      rafId = window.requestAnimationFrame(frame);
-      if (lastDrawTs > 0 && ts - lastDrawTs < 32) {
-        return;
-      }
-      const dt = Math.min(0.08, Math.max(0, (ts - lastTs) / 1000));
-      lastTs = ts;
-      lastDrawTs = ts;
-      const mockState = bridgeRef.current?.getMockState();
-      if (mockState) {
-        if (!mockState.paused) {
-          simElapsed += dt;
-        }
-        const cssW = Math.max(1, canvas.clientWidth || canvas.width);
-        const cssH = Math.max(1, canvas.clientHeight || canvas.height);
-        const scaleX = canvas.width / cssW;
-        const scaleY = canvas.height / cssH;
-        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-        drawMockPreviewFrame(
-          ctx,
-          cssW,
-          cssH,
-          simElapsed,
-          mockState,
-          propsRef.current.proceduralSeed,
-        );
-      }
-    };
-
-    rafId = window.requestAnimationFrame(frame);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-    };
-  }, [bridgeMode]);
-
   const showLoadingOverlay = loadProgress.phase === 'probing' || loadProgress.phase === 'loading';
-  const showMockBanner = bridgeMode === 'mock' && !bannerDismissed && !props.cleanRecordingMode;
+  const showErrorOverlay = loadProgress.phase === 'error';
 
   return (
     <div
@@ -656,29 +404,25 @@ export function GodotViewport(props: GodotViewportProps) {
         </div>
       )}
 
-      {showMockBanner && (
+      {showErrorOverlay && (
         <div
-          data-testid="gis-preview-banner"
-          role="status"
-          className="fixed bottom-3 left-3 z-30 max-w-[min(calc(100vw-1.5rem),34rem)] flex items-center gap-2.5 rounded-xl bg-slate-950/88 border border-amber-400/40 px-3.5 py-2 text-xs text-amber-100 shadow-xl backdrop-blur-md"
+          data-testid="godot-error-overlay"
+          role="alert"
+          className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/92 backdrop-blur-sm px-6 text-center"
         >
-          <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
-          <span className="leading-snug">
-            <strong className="font-display text-amber-300">GIS Preview Mode</strong>{' '}
-            <span className="text-slate-300">
-              (No local WASM — set{' '}
-              <code className="font-mono text-[11px] text-amber-200">VITE_GODOT_WEB_BASE_URL</code>{' '}
-              or run <code className="font-mono text-[11px] text-amber-200">build-web.sh</code>)
-            </span>
-          </span>
-          <button
-            type="button"
-            aria-label="Dismiss GIS Preview Mode banner"
-            onClick={() => setBannerDismissed(true)}
-            className="ml-1 shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
-          >
-            Hide
-          </button>
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-red-500/30 bg-slate-900/90 p-6 shadow-2xl">
+            <div className="font-display font-bold text-lg tracking-wide text-white">
+              Playhouse 3D Engine Failed to Load
+            </div>
+            <p className="text-xs font-mono text-red-200 break-words">{loadProgress.message}</p>
+            <button
+              type="button"
+              onClick={() => setRetryCount((c) => c + 1)}
+              className="rounded-xl bg-[#FF5A0A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#ff6d24] cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
         </div>
       )}
     </div>

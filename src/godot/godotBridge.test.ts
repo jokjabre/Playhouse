@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { gzipSync } from 'node:zlib';
 import {
   loadGodotWebEngine,
+  prefetchChunkedGzipWasm,
+  probeGodotWebCandidates,
   probeGodotWebScript,
   resolveGodotBaseUrl,
+  resolveGodotBaseUrlCandidates,
   type GodotBridgeWindowLike,
   type GodotEvent,
+  type GodotLoadProgress,
+  type GodotRuntimeModule,
   type PlayhouseGodotWindowApi,
 } from './godotBridge';
 
@@ -13,11 +19,45 @@ function flushAsync(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 25));
 }
 
+function createNoopApi(): PlayhouseGodotWindowApi {
+  return {
+    loadPreset: () => {},
+    setPaused: () => {},
+    nextShow: () => {},
+    shuffleTrack: () => {},
+    setCameraMode: () => {},
+    setCustomCamera: () => {},
+    setLightingMode: () => {},
+    setSirenMode: () => {},
+    pulseSiren: () => {},
+    setSimSpeed: () => {},
+    setMuted: () => {},
+    setEmbeddedMode: () => {},
+  };
+}
+
 test('resolveGodotBaseUrl normalizes default and custom URLs with trailing slash', () => {
   assert.equal(resolveGodotBaseUrl(), './godot/');
   assert.equal(resolveGodotBaseUrl('./custom-godot'), './custom-godot/');
   assert.equal(resolveGodotBaseUrl('https://cdn.example.com/godot/'), 'https://cdn.example.com/godot/');
   assert.equal(resolveGodotBaseUrl('  https://cdn.example.com/v1  '), 'https://cdn.example.com/v1/');
+});
+
+test('resolveGodotBaseUrlCandidates enforces explicit -> ./godot/ -> VITE_GODOT_WEB_BASE_URL order', () => {
+  assert.deepEqual(
+    resolveGodotBaseUrlCandidates('https://override.example.com/godot', 'https://cdn.example.com/godot'),
+    ['https://override.example.com/godot/'],
+  );
+  assert.deepEqual(
+    resolveGodotBaseUrlCandidates(undefined, 'https://cdn.example.com/godot'),
+    ['./godot/', 'https://cdn.example.com/godot/'],
+  );
+  assert.deepEqual(
+    resolveGodotBaseUrlCandidates('   ', '  https://cdn.example.com/v2  '),
+    ['./godot/', 'https://cdn.example.com/v2/'],
+  );
+  assert.deepEqual(resolveGodotBaseUrlCandidates(undefined, './godot'), ['./godot/']);
+  assert.deepEqual(resolveGodotBaseUrlCandidates(undefined, ''), ['./godot/']);
 });
 
 test('probeGodotWebScript rejects 404 and SPA text/html fallbacks, accepts JS response', async () => {
@@ -55,9 +95,9 @@ test('probeGodotWebScript rejects 404 and SPA text/html fallbacks, accepts JS re
   assert.equal(resJs.scriptUrl, './godot/playhouse.js');
 });
 
-test('loadGodotWebEngine falls back to GIS mock bridge when playhouse.js is absent and flushes queued commands', async () => {
+test('loadGodotWebEngine enters error mode when playhouse.js is unavailable', async () => {
   const win: GodotBridgeWindowLike = {};
-  const events: GodotEvent[] = [];
+  const progressEvents: GodotLoadProgress[] = [];
   const fetch404 = (async () =>
     ({
       ok: false,
@@ -69,59 +109,25 @@ test('loadGodotWebEngine falls back to GIS mock bridge when playhouse.js is abse
     { width: 1280, height: 720 },
     {
       baseUrl: './godot/',
-      diagnosticsIntervalMs: 0,
+      onProgress: (p) => progressEvents.push(p),
       deps: { fetchFn: fetch404, windowObj: win },
     },
   );
 
-  bridge.subscribeEvents((ev) => events.push(ev));
-
-  // Queue commands before ready arrives
-  bridge.loadPreset(JSON.stringify({ id: 'preset-sunset', name: 'Sunset Canyon', lightingMode: 'sunset' }));
   bridge.setCameraMode('chase');
-  bridge.setPaused(true);
-  bridge.setSirenMode('continuous', true);
-  bridge.setSimSpeed(1.1);
-  bridge.setMuted(true);
-  bridge.shuffleTrack();
-
   assert.equal(bridge.isReady, false);
-  assert.equal(bridge.getQueuedCommandCount(), 7);
+  assert.equal(bridge.getQueuedCommandCount(), 1);
 
   await flushAsync();
 
-  assert.equal(bridge.mode, 'mock');
-  assert.equal(bridge.isReady, true);
-  assert.equal(bridge.getQueuedCommandCount(), 0);
-  assert.equal(bridge.fallbackReason, 'http-404');
-
-  const mockState = bridge.getMockState();
-  assert.ok(mockState);
-  assert.equal(mockState.activePresetId, 'preset-sunset');
-  assert.equal(mockState.activePresetName, 'Sunset Canyon');
-  assert.equal(mockState.cameraMode, 'chase');
-  assert.equal(mockState.paused, true);
-  assert.equal(mockState.sirenMode, 'continuous');
-  assert.equal(mockState.emergencyLightsEnabled, true);
-  assert.equal(mockState.simSpeed, 1.1);
-  assert.equal(mockState.muted, true);
-  assert.equal(mockState.trackShuffleCount, 1);
-
-  assert.ok(events.some((e) => e.type === 'ready' && e.payload.engine === 'mock'));
-  assert.ok(
-    events.some(
-      (e) =>
-        e.type === 'diagnostics' &&
-        e.payload.fps === 60 &&
-        e.payload.canvasWidth === 1280 &&
-        e.payload.canvasHeight === 720,
-    ),
-  );
+  assert.equal(bridge.mode, 'error');
+  assert.equal(bridge.isReady, false);
+  assert.match(bridge.errorMessage ?? '', /http-404/);
+  assert.equal(progressEvents[progressEvents.length - 1]?.phase, 'error');
 
   bridge.dispose();
   assert.equal(bridge.mode, 'disposed');
-  assert.equal(bridge.isReady, false);
-  assert.equal(bridge.getMockState(), null);
+  assert.equal(bridge.getQueuedCommandCount(), 0);
 });
 
 test('loadGodotWebEngine boots real Godot Engine when playhouse.js is available and dispatches contract methods', async () => {
@@ -189,7 +195,7 @@ test('loadGodotWebEngine boots real Godot Engine when playhouse.js is available 
   assert.equal(loadedScriptUrl, 'https://assets.example.com/godot/playhouse.js');
   assert.equal(bridge.mode, 'godot');
   assert.equal(bridge.isReady, true);
-  assert.equal(bridge.getMockState(), null);
+  assert.equal(bridge.errorMessage, null);
 
   // Embedded mode is sent automatically on ready, followed by queued commands
   assert.deepEqual(
@@ -221,3 +227,385 @@ test('loadGodotWebEngine boots real Godot Engine when playhouse.js is available 
   assert.equal(quitCalled, true);
   assert.equal(win.onPlayhouseGodotEvent, undefined);
 });
+
+test('local-first resolution prefers ./godot/ when present even if VITE_GODOT_WEB_BASE_URL is configured', async () => {
+  const probedUrls: string[] = [];
+  const win: GodotBridgeWindowLike = {};
+  let loadedScriptUrl = '';
+  let engineExecutable = '';
+  const fakeApi = createNoopApi();
+
+  class FakeGodotEngine {
+    async startGame(overrides?: Record<string, unknown>) {
+      engineExecutable = String(overrides?.executable ?? '');
+      win.PlayhouseGodot = fakeApi;
+      win.onPlayhouseGodotEvent?.('ready', JSON.stringify({ engine: 'godot', version: '4.4.1' }));
+    }
+  }
+
+  const fetchLocalAndRemote = (async (input: RequestInfo | URL) => {
+    probedUrls.push(String(input));
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/javascript; charset=utf-8' }),
+    } as Response;
+  }) as typeof fetch;
+
+  const bridge = loadGodotWebEngine(
+    { width: 1280, height: 720 },
+    {
+      deps: {
+        envBaseUrl: 'https://cdn.example.com/godot',
+        fetchFn: fetchLocalAndRemote,
+        windowObj: win,
+        loadScript: async (src) => {
+          loadedScriptUrl = src;
+          win.Engine = FakeGodotEngine;
+        },
+      },
+    },
+  );
+
+  await flushAsync();
+
+  assert.deepEqual(probedUrls, ['./godot/playhouse.js']);
+  assert.equal(loadedScriptUrl, './godot/playhouse.js');
+  assert.equal(engineExecutable, './godot/playhouse');
+  assert.equal(bridge.baseUrl, './godot/');
+  assert.equal(bridge.mode, 'godot');
+  assert.equal(bridge.isReady, true);
+  bridge.dispose();
+});
+
+test('local-first resolution falls back from missing ./godot/ to VITE_GODOT_WEB_BASE_URL, and errors when both fail', async () => {
+  const probedUrls: string[] = [];
+  const win: GodotBridgeWindowLike = {};
+  let loadedScriptUrl = '';
+  let engineExecutable = '';
+  const fakeApi = createNoopApi();
+
+  class FakeGodotEngine {
+    async startGame(overrides?: Record<string, unknown>) {
+      engineExecutable = String(overrides?.executable ?? '');
+      win.PlayhouseGodot = fakeApi;
+      win.onPlayhouseGodotEvent?.('ready', JSON.stringify({ engine: 'godot', version: '4.4.1' }));
+    }
+  }
+
+  const fetchFallbackToEnv = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    probedUrls.push(url);
+    if (url.startsWith('./godot/')) {
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
+      } as Response;
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/javascript' }),
+    } as Response;
+  }) as typeof fetch;
+
+  const envBridge = loadGodotWebEngine(
+    { width: 1280, height: 720 },
+    {
+      deps: {
+        envBaseUrl: 'https://cdn.example.com/godot',
+        fetchFn: fetchFallbackToEnv,
+        windowObj: win,
+        loadScript: async (src) => {
+          loadedScriptUrl = src;
+          win.Engine = FakeGodotEngine;
+        },
+      },
+    },
+  );
+
+  await flushAsync();
+
+  assert.deepEqual(probedUrls, ['./godot/playhouse.js', 'https://cdn.example.com/godot/playhouse.js']);
+  assert.equal(loadedScriptUrl, 'https://cdn.example.com/godot/playhouse.js');
+  assert.equal(engineExecutable, 'https://cdn.example.com/godot/playhouse');
+  assert.equal(envBridge.baseUrl, 'https://cdn.example.com/godot/');
+  assert.equal(envBridge.mode, 'godot');
+  envBridge.dispose();
+
+  const bothMissingUrls: string[] = [];
+  const fetchBoth404 = (async (input: RequestInfo | URL) => {
+    bothMissingUrls.push(String(input));
+    return {
+      ok: false,
+      status: 404,
+      headers: new Headers(),
+    } as Response;
+  }) as typeof fetch;
+
+  const probeRes = await probeGodotWebCandidates(
+    ['./godot/', 'https://cdn.example.com/godot/'],
+    fetchBoth404,
+  );
+  assert.equal(probeRes.available, false);
+  assert.equal(probeRes.reason, 'http-404');
+  assert.deepEqual(bothMissingUrls, [
+    './godot/playhouse.js',
+    'https://cdn.example.com/godot/playhouse.js',
+  ]);
+
+  const errWin: GodotBridgeWindowLike = {};
+  const errBridge = loadGodotWebEngine(
+    { width: 1280, height: 720 },
+    {
+      deps: {
+        envBaseUrl: 'https://cdn.example.com/godot',
+        fetchFn: fetchBoth404,
+        windowObj: errWin,
+      },
+    },
+  );
+
+  await flushAsync();
+  assert.equal(errBridge.mode, 'error');
+  assert.equal(errBridge.isReady, false);
+  assert.match(errBridge.errorMessage ?? '', /http-404/);
+  errBridge.dispose();
+});
+
+test('loadGodotWebEngine mounts playhouse.pck into a clean virtual MEMFS path when Engine exposes init/preloadFile/start', async () => {
+  const win: GodotBridgeWindowLike = {};
+  let initPath = '';
+  let preloadArgs: [string, string | undefined] | null = null;
+  let startArgs: unknown = null;
+  const fakeApi = createNoopApi();
+
+  class FullGodotEngine {
+    async init(basePath?: string) {
+      initPath = String(basePath ?? '');
+    }
+    async preloadFile(file: string, path?: string) {
+      preloadArgs = [file, path];
+    }
+    async start(overrides?: Record<string, unknown>) {
+      startArgs = overrides?.args ?? null;
+      win.PlayhouseGodot = fakeApi;
+      win.onPlayhouseGodotEvent?.('ready', JSON.stringify({ engine: 'godot', version: '4.4.1' }));
+    }
+    async startGame() {
+      throw new Error('startGame should not be called when init/preloadFile/start are available');
+    }
+  }
+
+  const fetchOk = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'text/javascript' }),
+    }) as Response) as typeof fetch;
+
+  const bridge = loadGodotWebEngine(
+    { width: 1280, height: 720 },
+    {
+      deps: {
+        fetchFn: fetchOk,
+        windowObj: win,
+        loadScript: async () => {
+          win.Engine = FullGodotEngine;
+        },
+      },
+    },
+  );
+
+  await flushAsync();
+
+  assert.equal(initPath, './godot/playhouse');
+  assert.deepEqual(preloadArgs, ['./godot/playhouse.pck', 'playhouse.pck']);
+  assert.deepEqual(startArgs, ['--main-pack', 'playhouse.pck']);
+  assert.equal(bridge.mode, 'godot');
+  assert.equal(bridge.isReady, true);
+  bridge.dispose();
+});
+
+test('prefetchChunkedGzipWasm reassembles and decompresses chunked gzip payloads into an application/wasm Response', async () => {
+  const payload = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0xde, 0xad, 0xbe, 0xef]);
+  const gzipped = new Uint8Array(gzipSync(payload));
+  const requestedUrls: string[] = [];
+
+  const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    requestedUrls.push(`${init?.method ?? 'GET'} ${url}`);
+    if (url === './godot/playhouse.wasm.chunks.json') {
+      return new Response(
+        JSON.stringify({
+          file: 'playhouse.wasm.gz',
+          totalBytes: gzipped.byteLength,
+          uncompressedBytes: payload.byteLength,
+          chunkSize: 1048576,
+          chunks: 1,
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+        },
+      );
+    }
+    const parsed = new URL(url, 'http://localhost');
+    const chunkIdx = Number(parsed.searchParams.get('chunk') ?? '0');
+    const chunkSize = Number(parsed.searchParams.get('size') ?? String(gzipped.byteLength));
+    const start = chunkIdx * chunkSize;
+    const slice = gzipped.subarray(start, Math.min(gzipped.byteLength, start + chunkSize));
+    return new Response(slice, {
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream' },
+    });
+  }) as typeof fetch;
+
+  const progressUpdates: Array<[number, number]> = [];
+  const res = await prefetchChunkedGzipWasm('./godot/playhouse.wasm', mockFetch, (loaded, total) => {
+    progressUpdates.push([loaded, total]);
+  });
+
+  assert.ok(res);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/wasm');
+  const roundTripped = new Uint8Array(await res.arrayBuffer());
+  assert.deepEqual(roundTripped, payload);
+  assert.equal(progressUpdates.length, 1);
+  assert.deepEqual(progressUpdates[0], [gzipped.byteLength, gzipped.byteLength]);
+  assert.equal(requestedUrls[0], 'GET ./godot/playhouse.wasm.chunks.json');
+  assert.match(requestedUrls[1], /^GET \.\/godot\/playhouse\.wasm\.gz\?chunk=0&size=/);
+});
+
+test('loadGodotWebEngine boots prefetched chunked WASM via win.Godot without mutating globalThis.fetch', async () => {
+  // Minimal valid empty WebAssembly module (magic + version 1)
+  const minimalWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+  const gzippedWasm = new Uint8Array(gzipSync(minimalWasm));
+  const packBytes = new Uint8Array([0x47, 0x44, 0x50, 0x43]);
+  const win: GodotBridgeWindowLike = {};
+  const fakeApi = createNoopApi();
+  let copiedPackPath = '';
+  let copiedPackSize = 0;
+  let mainArgs: string[] = [];
+  let instantiatedInstance: WebAssembly.Instance | null = null;
+  let initCalled = false;
+
+  class RealLikeGodotEngine {
+    rtenv: GodotRuntimeModule | null = null;
+    config = {
+      persistentPaths: ['/userfs'],
+      getModuleConfig: (loadPath: string) => ({ thisProgram: loadPath }),
+      getGodotConfig: () => ({ canvasResizePolicy: 0 }),
+    };
+    async init() {
+      initCalled = true;
+    }
+    async preloadFile() {}
+    async start() {}
+    async startGame() {}
+  }
+
+  const mockFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === './godot/playhouse.js') {
+      return new Response('', {
+        status: 200,
+        headers: { 'content-type': 'application/javascript' },
+      });
+    }
+    if (url === './godot/playhouse.wasm.chunks.json') {
+      return new Response(
+        JSON.stringify({
+          file: 'playhouse.wasm.gz',
+          totalBytes: gzippedWasm.byteLength,
+          uncompressedBytes: minimalWasm.byteLength,
+          chunkSize: 1048576,
+          chunks: 1,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    if (url.startsWith('./godot/playhouse.wasm.gz?chunk=0')) {
+      return new Response(gzippedWasm, {
+        status: 200,
+        headers: { 'content-type': 'application/octet-stream' },
+      });
+    }
+    if (url === './godot/playhouse.pck') {
+      return new Response(packBytes, {
+        status: 200,
+        headers: { 'content-type': 'application/octet-stream' },
+      });
+    }
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+
+  // Simulate AI Studio iframe wrapper's getter-only globalThis.fetch
+  const origDesc = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    get() {
+      return mockFetch;
+    },
+  });
+
+  try {
+    const bridge = loadGodotWebEngine(
+      { width: 1280, height: 720 },
+      {
+        deps: {
+          windowObj: win,
+          loadScript: async () => {
+            win.Engine = RealLikeGodotEngine;
+            win.Godot = async (moduleConfig) => {
+              const instantiateWasm = moduleConfig.instantiateWasm as (
+                imports: WebAssembly.Imports,
+                onSuccess: (inst: WebAssembly.Instance, mod: WebAssembly.Module) => void,
+              ) => Record<string, unknown>;
+              await new Promise<void>((resolve) => {
+                instantiateWasm({}, (inst) => {
+                  instantiatedInstance = inst;
+                  resolve();
+                });
+              });
+              return {
+                initFS: async () => {},
+                initConfig: () => {},
+                copyToFS: (path, buf) => {
+                  copiedPackPath = path;
+                  copiedPackSize = buf instanceof ArrayBuffer ? buf.byteLength : buf.byteLength;
+                },
+                callMain: (args) => {
+                  mainArgs = args;
+                  win.PlayhouseGodot = fakeApi;
+                  win.onPlayhouseGodotEvent?.(
+                    'ready',
+                    JSON.stringify({ engine: 'godot', version: '4.4.1' }),
+                  );
+                },
+              };
+            };
+          },
+        },
+      },
+    );
+
+    await flushAsync();
+
+    assert.equal(initCalled, false);
+    assert.ok(instantiatedInstance);
+    assert.equal(copiedPackPath, 'playhouse.pck');
+    assert.equal(copiedPackSize, packBytes.byteLength);
+    assert.deepEqual(mainArgs, ['--main-pack', 'playhouse.pck']);
+    assert.equal(bridge.mode, 'godot');
+    assert.equal(bridge.isReady, true);
+    assert.equal(bridge.errorMessage, null);
+    bridge.dispose();
+  } finally {
+    if (origDesc) {
+      Object.defineProperty(globalThis, 'fetch', origDesc);
+    }
+  }
+});
+

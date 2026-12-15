@@ -6,9 +6,9 @@ import type {
   SirenMode,
 } from '../types';
 
-export type GodotBridgeMode = 'loading' | 'godot' | 'mock' | 'disposed';
+export type GodotBridgeMode = 'loading' | 'godot' | 'error' | 'disposed';
 
-export type GodotLoadPhase = 'probing' | 'loading' | 'ready' | 'mock' | 'error';
+export type GodotLoadPhase = 'probing' | 'loading' | 'ready' | 'error';
 
 export interface GodotLoadProgress {
   phase: GodotLoadPhase;
@@ -19,7 +19,7 @@ export interface GodotLoadProgress {
 }
 
 export interface GodotReadyPayload {
-  engine: 'godot' | 'mock';
+  engine: 'godot';
   version?: string;
   embedded?: boolean;
   renderer?: string;
@@ -104,42 +104,47 @@ export interface PlayhouseGodotWindowApi {
   setEmbeddedMode(embedded: boolean): void;
 }
 
+export interface GodotRuntimeModule {
+  initFS: (paths: string[]) => Promise<unknown>;
+  initConfig: (config: Record<string, unknown>) => void;
+  copyToFS: (path: string, buffer: ArrayBuffer | Uint8Array) => void;
+  callMain: (args: string[]) => void;
+  request_quit?: () => void;
+}
+
+export interface GodotEngineInternalConfig {
+  persistentPaths?: string[];
+  getModuleConfig: (loadPath: string, response: Response) => Record<string, unknown>;
+  getGodotConfig: (cleanup: () => void) => Record<string, unknown>;
+}
+
+export type GodotFactory = (moduleConfig: Record<string, unknown>) => Promise<GodotRuntimeModule>;
+
 export interface GodotWebEngineInstance {
+  config?: GodotEngineInternalConfig;
+  rtenv?: GodotRuntimeModule | null;
+  init?: (basePath?: string) => Promise<void>;
+  preloadFile?: (file: string, path?: string) => Promise<void>;
+  start?: (overrides?: Record<string, unknown>) => Promise<void>;
   startGame(overrides?: Record<string, unknown>): Promise<void>;
   requestQuit?: () => void;
 }
 
-export type GodotWebEngineConstructor = new (
-  config?: Record<string, unknown>,
-) => GodotWebEngineInstance;
+export interface GodotWebEngineConstructor {
+  new (config?: Record<string, unknown>): GodotWebEngineInstance;
+  unload?: () => void;
+}
 
 export interface GodotBridgeWindowLike {
   PlayhouseGodot?: PlayhouseGodotWindowApi;
   onPlayhouseGodotEvent?: (type: string, payloadJson?: string | Record<string, unknown>) => void;
   Engine?: GodotWebEngineConstructor;
+  Godot?: GodotFactory;
 }
 
 export interface GodotCanvasLike {
   width: number;
   height: number;
-}
-
-export interface GodotMockState {
-  activePresetId: string;
-  activePresetName: string;
-  activePreset: ShowPreset | null;
-  paused: boolean;
-  cameraMode: CameraMode;
-  customCamera: CustomCameraRig | null;
-  lightingMode: LightingMode;
-  sirenMode: SirenMode;
-  emergencyLightsEnabled: boolean;
-  simSpeed: number;
-  muted: boolean;
-  embeddedMode: boolean;
-  trackShuffleCount: number;
-  nextShowCount: number;
-  sirenPulseAt: number;
 }
 
 export interface GodotProbeResult {
@@ -148,21 +153,20 @@ export interface GodotProbeResult {
   reason?: string;
 }
 
+export interface GodotResolvedProbeResult extends GodotProbeResult {
+  baseUrl: string;
+}
+
 export interface GodotBridgeDeps {
   fetchFn?: typeof fetch;
   windowObj?: GodotBridgeWindowLike;
   loadScript?: (src: string) => Promise<void>;
-  setIntervalFn?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
-  clearIntervalFn?: (id: ReturnType<typeof setInterval>) => void;
-  setTimeoutFn?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
-  clearTimeoutFn?: (id: ReturnType<typeof setTimeout>) => void;
+  envBaseUrl?: string;
 }
 
 export interface LoadGodotEngineOptions {
   baseUrl?: string;
   embeddedMode?: boolean;
-  allowMockFallback?: boolean;
-  diagnosticsIntervalMs?: number;
   onProgress?: (progress: GodotLoadProgress) => void;
   deps?: GodotBridgeDeps;
 }
@@ -171,7 +175,7 @@ export interface GodotBridgeClient {
   readonly mode: GodotBridgeMode;
   readonly isReady: boolean;
   readonly baseUrl: string;
-  readonly fallbackReason: string | null;
+  readonly errorMessage: string | null;
   loadPreset(preset: ShowPreset | string): void;
   setPaused(paused: boolean): void;
   nextShow(): void;
@@ -186,7 +190,6 @@ export interface GodotBridgeClient {
   setEmbeddedMode(embedded: boolean): void;
   subscribeEvents(listener: GodotEventListener): () => void;
   getQueuedCommandCount(): number;
-  getMockState(): GodotMockState | null;
   dispose(): void;
 }
 
@@ -206,23 +209,50 @@ type QueuedCommand =
 
 const DEFAULT_GODOT_BASE_URL = './godot/';
 const EXECUTABLE_BASENAME = 'playhouse';
-const DEFAULT_DIAGNOSTICS_INTERVAL_MS = 500;
+const WASM_CHUNK_BYTES = 1024 * 1024;
+const WASM_CHUNK_CONCURRENCY = 2;
+
+export function normalizeGodotBaseUrl(raw?: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return undefined;
+  return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+}
 
 function readEnvGodotBaseUrl(): string | undefined {
   try {
     const raw: unknown = import.meta.env.VITE_GODOT_WEB_BASE_URL;
-    return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : undefined;
+    return normalizeGodotBaseUrl(typeof raw === 'string' ? raw : undefined);
   } catch {
     return undefined;
   }
 }
 
 export function resolveGodotBaseUrl(explicitBaseUrl?: string): string {
-  const candidate =
-    typeof explicitBaseUrl === 'string' && explicitBaseUrl.trim().length > 0
-      ? explicitBaseUrl.trim()
-      : readEnvGodotBaseUrl() ?? DEFAULT_GODOT_BASE_URL;
-  return candidate.endsWith('/') ? candidate : `${candidate}/`;
+  return normalizeGodotBaseUrl(explicitBaseUrl) ?? DEFAULT_GODOT_BASE_URL;
+}
+
+/**
+ * Returns candidate Godot base URLs in local-first priority order:
+ * 1. Explicit `baseUrl` prop/option (if non-empty)
+ * 2. Local `./godot/` bundle (when present) -> `VITE_GODOT_WEB_BASE_URL` fallback (if configured)
+ */
+export function resolveGodotBaseUrlCandidates(
+  explicitBaseUrl?: string,
+  envBaseUrl?: string,
+): string[] {
+  const explicit = normalizeGodotBaseUrl(explicitBaseUrl);
+  if (explicit) {
+    return [explicit];
+  }
+
+  const candidates: string[] = [DEFAULT_GODOT_BASE_URL];
+  const resolvedEnv =
+    envBaseUrl !== undefined ? normalizeGodotBaseUrl(envBaseUrl) : readEnvGodotBaseUrl();
+  if (resolvedEnv && resolvedEnv !== DEFAULT_GODOT_BASE_URL) {
+    candidates.push(resolvedEnv);
+  }
+  return candidates;
 }
 
 function isHtmlContentType(contentType: string | null): boolean {
@@ -235,6 +265,10 @@ function isJavaScriptContentType(contentType: string | null): boolean {
   return /javascript|ecmascript/i.test(contentType);
 }
 
+function getBoundGlobalFetch(): typeof fetch | null {
+  return typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null;
+}
+
 /**
  * Probes `${baseUrl}playhouse.js` safely without getting fooled by Vite/SPA HTML fallbacks.
  */
@@ -244,7 +278,7 @@ export async function probeGodotWebScript(
 ): Promise<GodotProbeResult> {
   const resolvedBase = resolveGodotBaseUrl(baseUrl);
   const scriptUrl = `${resolvedBase}${EXECUTABLE_BASENAME}.js`;
-  const activeFetch = fetchFn ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : null);
+  const activeFetch = fetchFn ?? getBoundGlobalFetch();
 
   if (!activeFetch) {
     return { available: false, scriptUrl, reason: 'fetch-unavailable' };
@@ -272,6 +306,37 @@ export async function probeGodotWebScript(
   }
 }
 
+/**
+ * Probes candidate Godot base URLs in priority order and returns the first available script.
+ */
+export async function probeGodotWebCandidates(
+  candidates: readonly string[],
+  fetchFn?: typeof fetch,
+): Promise<GodotResolvedProbeResult> {
+  const normalizedList = candidates
+    .map((candidate) => normalizeGodotBaseUrl(candidate))
+    .filter((candidate): candidate is string => Boolean(candidate));
+  const effectiveCandidates =
+    normalizedList.length > 0 ? normalizedList : [DEFAULT_GODOT_BASE_URL];
+
+  let lastResult: GodotResolvedProbeResult = {
+    available: false,
+    baseUrl: effectiveCandidates[0],
+    scriptUrl: `${effectiveCandidates[0]}${EXECUTABLE_BASENAME}.js`,
+    reason: 'not-found',
+  };
+
+  for (const candidate of effectiveCandidates) {
+    const probe = await probeGodotWebScript(candidate, fetchFn);
+    if (probe.available) {
+      return { ...probe, baseUrl: candidate };
+    }
+    lastResult = { ...probe, baseUrl: candidate };
+  }
+
+  return lastResult;
+}
+
 async function probeWithGet(scriptUrl: string, activeFetch: typeof fetch): Promise<GodotProbeResult> {
   try {
     const res = await activeFetch(scriptUrl, { method: 'GET', cache: 'no-store' });
@@ -294,6 +359,184 @@ async function probeWithGet(scriptUrl: string, activeFetch: typeof fetch): Promi
   } catch {
     return { available: false, scriptUrl, reason: 'network-error' };
   }
+}
+
+async function decompressGzipBytes(gzipped: Uint8Array): Promise<Uint8Array> {
+  if (typeof DecompressionStream !== 'function' || typeof Response !== 'function') {
+    throw new Error('Browser DecompressionStream is unavailable for chunked WASM.');
+  }
+  const copy = new Uint8Array(gzipped.byteLength);
+  copy.set(gzipped);
+  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const buffer = await new Response(stream).arrayBuffer();
+  return new Uint8Array(buffer);
+}
+
+/**
+ * When the host exposes a chunked-gzip JSON manifest (`${wasmUrl}.chunks.json`),
+ * downloads the gzipped WASM in 1 MiB `200 OK` chunks, decompresses it natively via
+ * `DecompressionStream('gzip')`, and returns a ready `application/wasm` Response.
+ * Returns `null` when the host does not offer the chunked-gzip endpoint (e.g. static CDNs).
+ */
+export async function prefetchChunkedGzipWasm(
+  wasmUrl: string,
+  fetchFn?: typeof fetch,
+  onProgress?: (loadedBytes: number, totalBytes: number) => void,
+): Promise<Response | null> {
+  const activeFetch = fetchFn ?? getBoundGlobalFetch();
+  if (!activeFetch || typeof DecompressionStream !== 'function' || typeof Response !== 'function') {
+    return null;
+  }
+
+  const manifestUrl = `${wasmUrl}.chunks.json`;
+  const gzUrl = `${wasmUrl}.gz`;
+  let totalGzipBytes = 0;
+  let chunkSize = WASM_CHUNK_BYTES;
+
+  try {
+    const manifestRes = await activeFetch(manifestUrl, { method: 'GET', cache: 'no-store' });
+    const contentType = manifestRes.headers?.get?.('content-type') ?? '';
+    if (!manifestRes.ok || !/json/i.test(contentType)) {
+      return null;
+    }
+    const manifest = (await manifestRes.json()) as {
+      totalBytes?: unknown;
+      chunkSize?: unknown;
+    };
+    totalGzipBytes = Number(manifest?.totalBytes ?? 0);
+    const manifestChunkSize = Number(manifest?.chunkSize ?? WASM_CHUNK_BYTES);
+    if (Number.isFinite(manifestChunkSize) && manifestChunkSize >= 65536) {
+      chunkSize = manifestChunkSize;
+    }
+    if (!Number.isFinite(totalGzipBytes) || totalGzipBytes <= 0) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+
+  const chunkCount = Math.ceil(totalGzipBytes / chunkSize);
+  const chunks = new Array<Uint8Array>(chunkCount);
+  let loadedBytes = 0;
+  let nextChunkIdx = 0;
+
+  const worker = async () => {
+    while (nextChunkIdx < chunkCount) {
+      const idx = nextChunkIdx++;
+      const chunkUrl = `${gzUrl}?chunk=${idx}&size=${chunkSize}`;
+      const res = await activeFetch(chunkUrl, { method: 'GET', cache: 'no-store' });
+      if (!res.ok) {
+        throw new Error(`Failed loading WASM chunk ${idx} (http-${res.status})`);
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      chunks[idx] = bytes;
+      loadedBytes += bytes.byteLength;
+      onProgress?.(loadedBytes, totalGzipBytes);
+    }
+  };
+
+  const workers = Array.from({ length: Math.min(WASM_CHUNK_CONCURRENCY, chunkCount) }, () => worker());
+  await Promise.all(workers);
+
+  const combined = new Uint8Array(loadedBytes);
+  let offset = 0;
+  for (const part of chunks) {
+    combined.set(part, offset);
+    offset += part.byteLength;
+  }
+
+  const wasmBytes = await decompressGzipBytes(combined);
+  const wasmCopy = new Uint8Array(wasmBytes.byteLength);
+  wasmCopy.set(wasmBytes);
+  return new Response(wasmCopy, {
+    status: 200,
+    headers: { 'content-type': 'application/wasm' },
+  });
+}
+
+interface BootPrefetchedWasmParams {
+  engine: GodotWebEngineInstance;
+  godotFactory: GodotFactory;
+  executablePath: string;
+  packUrl: string;
+  virtualPackPath: string;
+  prefetchedWasm: Response;
+  fetchFn?: typeof fetch;
+  isDisposed: () => boolean;
+}
+
+/**
+ * Boots Godot directly from an already-downloaded WASM Response and `.pck` URL via
+ * `window.Godot(moduleConfig)` + `WebAssembly.instantiate`, without mutating `window.fetch`
+ * (which may be a non-configurable getter-only property inside iframe sandboxes).
+ */
+async function bootEngineWithPrefetchedWasm(params: BootPrefetchedWasmParams): Promise<void> {
+  const {
+    engine,
+    godotFactory,
+    executablePath,
+    packUrl,
+    virtualPackPath,
+    prefetchedWasm,
+    fetchFn,
+    isDisposed,
+  } = params;
+  const engineConfig = engine.config;
+  if (!engineConfig) {
+    throw new Error('Godot Engine internal config is unavailable.');
+  }
+  const activeFetch = fetchFn ?? getBoundGlobalFetch();
+  if (!activeFetch) {
+    throw new Error('Fetch API is unavailable to download Godot pack file.');
+  }
+
+  const [wasmBuffer, packRes] = await Promise.all([
+    prefetchedWasm.arrayBuffer(),
+    activeFetch(packUrl, { method: 'GET', cache: 'no-store' }),
+  ]);
+  if (isDisposed()) return;
+  if (!packRes.ok) {
+    throw new Error(`Failed loading ${packUrl} (http-${packRes.status})`);
+  }
+  const packBuffer = await packRes.arrayBuffer();
+  if (isDisposed()) return;
+
+  let rejectInstantiate: ((err: Error) => void) | null = null;
+  const instantiateFailure = new Promise<never>((_resolve, reject) => {
+    rejectInstantiate = reject;
+  });
+
+  const moduleConfig = engineConfig.getModuleConfig(executablePath, prefetchedWasm);
+  moduleConfig.instantiateWasm = (
+    imports: WebAssembly.Imports,
+    onSuccess: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void,
+  ) => {
+    WebAssembly.instantiate(wasmBuffer, imports)
+      .then((result) => {
+        onSuccess(result.instance, result.module);
+      })
+      .catch((err) => {
+        rejectInstantiate?.(err instanceof Error ? err : new Error(String(err)));
+      });
+    return {};
+  };
+
+  const rtenv = await Promise.race([godotFactory(moduleConfig), instantiateFailure]);
+  if (isDisposed()) return;
+
+  const persistentPaths = Array.isArray(engineConfig.persistentPaths)
+    ? engineConfig.persistentPaths
+    : ['/userfs'];
+  await rtenv.initFS(persistentPaths);
+  if (isDisposed()) return;
+
+  engine.rtenv = rtenv;
+  const godotConfig = engineConfig.getGodotConfig(() => {
+    engine.rtenv = null;
+  });
+  rtenv.initConfig(godotConfig);
+  rtenv.copyToFS(virtualPackPath, packBuffer);
+  rtenv.callMain(['--main-pack', virtualPackPath]);
 }
 
 function defaultLoadScript(src: string): Promise<void> {
@@ -343,7 +586,7 @@ function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown
     return {
       type: 'ready',
       payload: {
-        engine: payload.engine === 'mock' ? 'mock' : 'godot',
+        engine: 'godot',
         version: typeof payload.version === 'string' ? payload.version : undefined,
         embedded: typeof payload.embedded === 'boolean' ? payload.embedded : undefined,
         renderer: typeof payload.renderer === 'string' ? payload.renderer : undefined,
@@ -447,158 +690,28 @@ function dispatchCommandToApi(api: PlayhouseGodotWindowApi, cmd: QueuedCommand):
   }
 }
 
-function createMockGodotApi(
-  emitEvent: (type: GodotEventType, payload: Record<string, unknown>) => void,
-): { api: PlayhouseGodotWindowApi; getState: () => GodotMockState } {
-  const state: GodotMockState = {
-    activePresetId: 'mock-show',
-    activePresetName: 'Playhouse GIS Preview',
-    activePreset: null,
-    paused: false,
-    cameraMode: 'auto',
-    customCamera: null,
-    lightingMode: 'day',
-    sirenMode: 'smart',
-    emergencyLightsEnabled: true,
-    simSpeed: 0.78,
-    muted: false,
-    embeddedMode: true,
-    trackShuffleCount: 0,
-    nextShowCount: 0,
-    sirenPulseAt: 0,
-  };
-
-  const emitStateChanged = () => {
-    emitEvent('stateChanged', {
-      activePresetId: state.activePresetId,
-      activePresetName: state.activePresetName,
-      paused: state.paused,
-      cameraMode: state.cameraMode,
-      lightingMode: state.lightingMode,
-      sirenMode: state.sirenMode,
-      emergencyLightsEnabled: state.emergencyLightsEnabled,
-      simSpeed: state.simSpeed,
-      muted: state.muted,
-      trackShuffleCount: state.trackShuffleCount,
-      sirenPulseAt: state.sirenPulseAt,
-    });
-  };
-
-  const api: PlayhouseGodotWindowApi = {
-    loadPreset(presetJson: string) {
-      try {
-        const parsed = JSON.parse(presetJson) as Partial<ShowPreset>;
-        if (typeof parsed.id === 'string') state.activePresetId = parsed.id;
-        if (typeof parsed.name === 'string') state.activePresetName = parsed.name;
-        if (typeof parsed.cameraMode === 'string') state.cameraMode = parsed.cameraMode as CameraMode;
-        if (typeof parsed.lightingMode === 'string') {
-          state.lightingMode = parsed.lightingMode as LightingMode;
-        }
-        if (typeof parsed.sirenMode === 'string') state.sirenMode = parsed.sirenMode as SirenMode;
-        if (typeof parsed.emergencyLightsEnabled === 'boolean') {
-          state.emergencyLightsEnabled = parsed.emergencyLightsEnabled;
-        }
-        if (typeof parsed.simSpeed === 'number' && Number.isFinite(parsed.simSpeed)) {
-          state.simSpeed = parsed.simSpeed;
-        }
-        if (parsed.customCamera) {
-          state.customCamera = parsed.customCamera;
-        }
-        state.activePreset = parsed as ShowPreset;
-      } catch {
-        // Ignore malformed preset JSON in mock mode
-      }
-      emitStateChanged();
-    },
-    setPaused(paused: boolean) {
-      state.paused = Boolean(paused);
-      emitStateChanged();
-    },
-    nextShow() {
-      state.nextShowCount += 1;
-      emitStateChanged();
-    },
-    shuffleTrack() {
-      state.trackShuffleCount += 1;
-      emitStateChanged();
-    },
-    setCameraMode(mode: string) {
-      state.cameraMode = mode as CameraMode;
-      emitStateChanged();
-    },
-    setCustomCamera(rigJson: string) {
-      try {
-        state.customCamera = JSON.parse(rigJson) as CustomCameraRig;
-      } catch {
-        // Ignore invalid JSON
-      }
-      emitStateChanged();
-    },
-    setLightingMode(mode: string) {
-      state.lightingMode = mode as LightingMode;
-      emitStateChanged();
-    },
-    setSirenMode(mode: string, lightsEnabled: boolean) {
-      state.sirenMode = mode as SirenMode;
-      state.emergencyLightsEnabled = Boolean(lightsEnabled);
-      emitStateChanged();
-    },
-    pulseSiren() {
-      state.sirenPulseAt = Date.now();
-      emitStateChanged();
-    },
-    setSimSpeed(speed: number) {
-      if (Number.isFinite(speed)) {
-        state.simSpeed = speed;
-        emitStateChanged();
-      }
-    },
-    setMuted(muted: boolean) {
-      state.muted = Boolean(muted);
-      emitStateChanged();
-    },
-    setEmbeddedMode(embedded: boolean) {
-      state.embeddedMode = Boolean(embedded);
-    },
-  };
-
-  return {
-    api,
-    getState: () => ({ ...state }),
-  };
-}
-
 /**
- * Loads the Godot 4 WebAssembly engine onto `canvas` (or activates the lightweight GIS mock bridge
- * when `playhouse.js` is absent) and returns a typed, queue-safe `GodotBridgeClient`.
+ * Loads the Godot 4 WebAssembly engine onto `canvas` and returns a typed, queue-safe
+ * `GodotBridgeClient`. Reports explicit errors instead of falling back to a 2D mock.
  */
 export function loadGodotWebEngine(
   canvas: GodotCanvasLike | null,
   options: LoadGodotEngineOptions = {},
 ): GodotBridgeClient {
-  const resolvedBaseUrl = resolveGodotBaseUrl(options.baseUrl);
-  const embeddedMode = options.embeddedMode ?? true;
-  const allowMockFallback = options.allowMockFallback ?? true;
-  const diagnosticsIntervalMs = options.diagnosticsIntervalMs ?? DEFAULT_DIAGNOSTICS_INTERVAL_MS;
   const deps = options.deps ?? {};
+  const baseUrlCandidates = resolveGodotBaseUrlCandidates(options.baseUrl, deps.envBaseUrl);
+  const embeddedMode = options.embeddedMode ?? true;
   const win: GodotBridgeWindowLike =
     deps.windowObj ??
     (typeof window !== 'undefined' ? (window as unknown as GodotBridgeWindowLike) : {});
-  const setIntervalFn = deps.setIntervalFn ?? globalThis.setInterval.bind(globalThis);
-  const clearIntervalFn = deps.clearIntervalFn ?? globalThis.clearInterval.bind(globalThis);
-  const setTimeoutFn = deps.setTimeoutFn ?? globalThis.setTimeout.bind(globalThis);
-  const clearTimeoutFn = deps.clearTimeoutFn ?? globalThis.clearTimeout.bind(globalThis);
   const scriptLoader = deps.loadScript ?? defaultLoadScript;
 
+  let activeBaseUrl = baseUrlCandidates[0] ?? DEFAULT_GODOT_BASE_URL;
   let mode: GodotBridgeMode = 'loading';
   let isReady = false;
   let disposed = false;
-  let fallbackReason: string | null = null;
+  let errorMessage: string | null = null;
   let activeEngine: GodotWebEngineInstance | null = null;
-  let mockApi: PlayhouseGodotWindowApi | null = null;
-  let mockStateGetter: (() => GodotMockState) | null = null;
-  let diagnosticsTimer: ReturnType<typeof setInterval> | null = null;
-  let mockReadyTimer: ReturnType<typeof setTimeout> | null = null;
 
   const listeners = new Set<GodotEventListener>();
   const commandQueue: QueuedCommand[] = [];
@@ -606,6 +719,19 @@ export function loadGodotWebEngine(
   const notifyProgress = (progress: GodotLoadProgress) => {
     if (disposed) return;
     options.onProgress?.(progress);
+  };
+
+  const reportError = (reason: string) => {
+    if (disposed) return;
+    mode = 'error';
+    errorMessage = reason;
+    notifyProgress({
+      phase: 'error',
+      loadedBytes: 0,
+      totalBytes: 0,
+      percent: 0,
+      message: reason,
+    });
   };
 
   const emitToListeners = (event: GodotEvent) => {
@@ -620,7 +746,6 @@ export function loadGodotWebEngine(
   };
 
   const getActiveApi = (): PlayhouseGodotWindowApi | null => {
-    if (mode === 'mock') return mockApi;
     if (mode === 'godot') return win.PlayhouseGodot ?? null;
     return null;
   };
@@ -663,9 +788,7 @@ export function loadGodotWebEngine(
 
     if (event.type === 'ready') {
       isReady = true;
-      if (mode === 'loading') {
-        mode = event.payload.engine === 'mock' ? 'mock' : 'godot';
-      }
+      mode = 'godot';
       const api = getActiveApi();
       if (api && embeddedMode) {
         try {
@@ -676,11 +799,11 @@ export function loadGodotWebEngine(
       }
       flushQueue();
       notifyProgress({
-        phase: mode === 'mock' ? 'mock' : 'ready',
+        phase: 'ready',
         loadedBytes: 1,
         totalBytes: 1,
         percent: 100,
-        message: mode === 'mock' ? 'GIS Preview Mode active' : 'Godot Web engine ready',
+        message: 'Godot Web engine ready',
       });
     }
 
@@ -689,49 +812,6 @@ export function loadGodotWebEngine(
 
   const prevWindowHandler = win.onPlayhouseGodotEvent;
   win.onPlayhouseGodotEvent = handleBridgeEvent;
-
-  const activateMockFallback = (reason: string) => {
-    if (disposed) return;
-    fallbackReason = reason;
-    mode = 'mock';
-    const mock = createMockGodotApi((type, payload) => {
-      handleBridgeEvent(type, payload);
-    });
-    mockApi = mock.api;
-    mockStateGetter = mock.getState;
-
-    notifyProgress({
-      phase: 'mock',
-      loadedBytes: 0,
-      totalBytes: 0,
-      percent: 100,
-      message: 'GIS Preview Mode (No local Godot WASM)',
-    });
-
-    mockReadyTimer = setTimeoutFn(() => {
-      mockReadyTimer = null;
-      if (disposed) return;
-      handleBridgeEvent('ready', { engine: 'mock', version: 'gis-preview-1', embedded: embeddedMode });
-
-      const emitDiag = () => {
-        if (disposed) return;
-        const w = canvas?.width || 1280;
-        const h = canvas?.height || 720;
-        handleBridgeEvent('diagnostics', {
-          fps: 60,
-          drawCalls: 18,
-          triangles: 14200,
-          canvasWidth: w,
-          canvasHeight: h,
-        });
-      };
-
-      emitDiag();
-      if (diagnosticsIntervalMs > 0) {
-        diagnosticsTimer = setIntervalFn(emitDiag, diagnosticsIntervalMs);
-      }
-    }, 0);
-  };
 
   const boot = async () => {
     notifyProgress({
@@ -742,23 +822,15 @@ export function loadGodotWebEngine(
       message: 'Checking for Godot Web engine...',
     });
 
-    const probe = await probeGodotWebScript(resolvedBaseUrl, deps.fetchFn);
+    const probe = await probeGodotWebCandidates(baseUrlCandidates, deps.fetchFn);
     if (disposed) return;
 
     if (!probe.available) {
-      if (allowMockFallback) {
-        activateMockFallback(probe.reason ?? 'not-found');
-      } else {
-        notifyProgress({
-          phase: 'error',
-          loadedBytes: 0,
-          totalBytes: 0,
-          percent: 0,
-          message: `Godot Web script unavailable (${probe.reason ?? 'not-found'})`,
-        });
-      }
+      reportError(`Godot Web script unavailable at ${probe.scriptUrl} (${probe.reason ?? 'not-found'})`);
       return;
     }
+
+    activeBaseUrl = probe.baseUrl;
 
     notifyProgress({
       phase: 'loading',
@@ -779,7 +851,10 @@ export function loadGodotWebEngine(
         throw new Error('Godot Web Engine constructor was not registered by playhouse.js');
       }
 
-      const executablePath = `${resolvedBaseUrl}${EXECUTABLE_BASENAME}`;
+      const executablePath = `${activeBaseUrl}${EXECUTABLE_BASENAME}`;
+      const wasmUrl = `${executablePath}.wasm`;
+      const packUrl = `${executablePath}.pck`;
+      const virtualPackPath = `${EXECUTABLE_BASENAME}.pck`;
       const onEngineProgress = (current: number, total: number) => {
         if (disposed) return;
         const safeTotal = Number.isFinite(total) && total > 0 ? total : 0;
@@ -804,32 +879,76 @@ export function loadGodotWebEngine(
         onProgress: onEngineProgress,
       });
 
-      await activeEngine.startGame({
-        canvas,
-        executable: executablePath,
-        onProgress: onEngineProgress,
-      });
+      if (
+        typeof activeEngine.init === 'function' &&
+        typeof activeEngine.preloadFile === 'function' &&
+        typeof activeEngine.start === 'function'
+      ) {
+        const prefetchedWasm = await prefetchChunkedGzipWasm(
+          wasmUrl,
+          deps.fetchFn,
+          (loaded, total) => onEngineProgress(loaded, total),
+        );
+        if (disposed) return;
+
+        if (
+          prefetchedWasm &&
+          typeof win.Godot === 'function' &&
+          typeof activeEngine.config?.getModuleConfig === 'function' &&
+          typeof activeEngine.config?.getGodotConfig === 'function'
+        ) {
+          notifyProgress({
+            phase: 'loading',
+            loadedBytes: 98,
+            totalBytes: 100,
+            percent: 98,
+            message: 'Starting Godot 3D engine...',
+          });
+          await bootEngineWithPrefetchedWasm({
+            engine: activeEngine,
+            godotFactory: win.Godot,
+            executablePath,
+            packUrl,
+            virtualPackPath,
+            prefetchedWasm,
+            fetchFn: deps.fetchFn,
+            isDisposed: () => disposed,
+          });
+        } else {
+          // Preload the remote/subpath .pck into a clean MEMFS filename so Godot's
+          // Emscripten FS.mkdirTree never chokes on `./godot/` or `https://...` paths.
+          await Promise.all([
+            activeEngine.init(executablePath),
+            activeEngine.preloadFile(packUrl, virtualPackPath),
+          ]);
+          if (disposed) return;
+          await activeEngine.start({
+            canvas,
+            args: ['--main-pack', virtualPackPath],
+            onProgress: onEngineProgress,
+          });
+        }
+      } else {
+        await activeEngine.startGame({
+          canvas,
+          executable: executablePath,
+          onProgress: onEngineProgress,
+        });
+      }
 
       if (disposed) return;
-      // If the Godot scene registered window.PlayhouseGodot synchronously without emitting ready yet,
-      // wait for its `ready` event; if `ready` already arrived, flushQueue has already run.
       if (!isReady && win.PlayhouseGodot) {
         handleBridgeEvent('ready', { engine: 'godot', embedded: embeddedMode });
       }
     } catch (err) {
       if (disposed) return;
-      const reason = err instanceof Error ? err.message : 'godot-load-failed';
-      if (allowMockFallback) {
-        activateMockFallback(reason);
-      } else {
-        notifyProgress({
-          phase: 'error',
-          loadedBytes: 0,
-          totalBytes: 0,
-          percent: 0,
-          message: reason,
-        });
+      try {
+        win.Engine?.unload?.();
+      } catch {
+        // Ignore cleanup errors
       }
+      const reason = err instanceof Error ? err.message : 'godot-load-failed';
+      reportError(reason);
     }
   };
 
@@ -843,10 +962,10 @@ export function loadGodotWebEngine(
       return isReady;
     },
     get baseUrl() {
-      return resolvedBaseUrl;
+      return activeBaseUrl;
     },
-    get fallbackReason() {
-      return fallbackReason;
+    get errorMessage() {
+      return errorMessage;
     },
     loadPreset(preset: ShowPreset | string) {
       const json = typeof preset === 'string' ? preset : JSON.stringify(preset);
@@ -895,9 +1014,6 @@ export function loadGodotWebEngine(
     getQueuedCommandCount() {
       return commandQueue.length;
     },
-    getMockState() {
-      return mockStateGetter ? mockStateGetter() : null;
-    },
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -905,14 +1021,6 @@ export function loadGodotWebEngine(
       isReady = false;
       commandQueue.length = 0;
       listeners.clear();
-      if (mockReadyTimer !== null) {
-        clearTimeoutFn(mockReadyTimer);
-        mockReadyTimer = null;
-      }
-      if (diagnosticsTimer !== null) {
-        clearIntervalFn(diagnosticsTimer);
-        diagnosticsTimer = null;
-      }
       if (win.onPlayhouseGodotEvent === handleBridgeEvent) {
         win.onPlayhouseGodotEvent = prevWindowHandler;
       }
@@ -922,8 +1030,6 @@ export function loadGodotWebEngine(
         // Ignore quit errors on teardown
       }
       activeEngine = null;
-      mockApi = null;
-      mockStateGetter = null;
     },
   };
 }

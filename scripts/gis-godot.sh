@@ -19,7 +19,7 @@ ensure_godot_binary() {
 
   local tmp_dir
   tmp_dir="$(mktemp -d /tmp/gis-godot-bin.XXXXXX)"
-  trap 'rm -rf "${tmp_dir}"' RETURN
+  trap "rm -rf '${tmp_dir}'" EXIT
 
   echo "==> Downloading Godot ${GODOT_VERSION}-stable Linux binary to ${GODOT_BIN}..."
   mkdir -p "${GODOT_BIN_DIR}"
@@ -29,6 +29,8 @@ ensure_godot_binary() {
   unzip -q "${tmp_dir}/godot.zip" -d "${tmp_dir}/extract"
   mv "${tmp_dir}/extract/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "${GODOT_BIN}"
   chmod +x "${GODOT_BIN}"
+  rm -rf "${tmp_dir}"
+  trap - EXIT
 }
 
 ensure_web_templates() {
@@ -38,7 +40,7 @@ ensure_web_templates() {
 
   local tmp_dir
   tmp_dir="$(mktemp -d /tmp/gis-godot-tpl.XXXXXX)"
-  trap 'rm -rf "${tmp_dir}"' RETURN
+  trap "rm -rf '${tmp_dir}'" EXIT
 
   echo "==> Downloading Godot ${GODOT_VERSION}-stable Web export templates to ${TEMPLATES_DIR}..."
   mkdir -p "${TEMPLATES_DIR}"
@@ -52,6 +54,8 @@ ensure_web_templates() {
     echo "ERROR: Web export templates missing after extraction in ${TEMPLATES_DIR}" >&2
     exit 1
   fi
+  rm -rf "${tmp_dir}"
+  trap - EXIT
 }
 
 cmd_setup() {

@@ -69,9 +69,9 @@ func install() -> void:
 			Callable(self, &"_on_js_command").bind(cmd_name)
 		)
 		_js_callbacks.append(cb)
-		_js_api.set(cmd_name, cb)
+		_js_api[cmd_name] = cb
 
-	_window.set(&"PlayhouseGodot", _js_api)
+	_window.PlayhouseGodot = _js_api
 
 
 func is_installed() -> bool:
