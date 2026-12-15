@@ -59,7 +59,11 @@ android-tv/*.jks
 # Godot 4 Android TV build & cache artifacts
 tv-godot/.godot/
 tv-godot/.previews/
+tv-godot/android/
+tv-godot/assets/config/runtime_config.json
 tv-godot/*.apk
 tv-godot/*.jks
+tv-godot/*.keystore
 playhouse-tv.apk
+*.apk.idsig
 
