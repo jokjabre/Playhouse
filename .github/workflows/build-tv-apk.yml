@@ -3,8 +3,8 @@ name: Build Android TV APK
 on:
   workflow_dispatch:
     inputs:
-      playhouse_url:
-        description: 'Hosted Playhouse URL loaded by the Android TV app'
+      remote_base_url:
+        description: 'Hosted Playhouse web URL used for QR phone-remote pairing'
         required: false
         type: string
         default: 'https://jokjabre.github.io/Playhouse/'
@@ -27,21 +27,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Setup JDK 17
-        uses: actions/setup-java@v6
-        with:
-          distribution: 'temurin'
-          java-version: '17'
+      - name: Build Godot 4 Android Docker image
+        run: docker build -t playhouse-godot-android docker/godot-android
 
-      - name: Setup Android SDK (API 34)
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
-
-      - name: Setup Gradle 8.7
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '8.7'
+      - name: Run tv-godot headless test suite
+        run: ./docker/godot-android/run-tests.sh
 
       - name: Prepare release signing keystore
         env:
@@ -50,40 +40,30 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
-          KEYSTORE_FILE="$GITHUB_WORKSPACE/android-tv/release.jks"
           if [ -n "$KEYSTORE_BASE64" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/playhouse-release.jks"
             printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
             echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
             echo "ANDROID_KEYSTORE_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASS=${KEY_PASS:-$KEYSTORE_PASS}" >> "$GITHUB_ENV"
           else
-            echo "No ANDROID_KEYSTORE_BASE64 secret configured; generating temporary signing keystore."
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE_FILE" \
-              -storetype PKCS12 \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -alias playhouse \
-              -storepass playhouse-temp-pass \
-              -keypass playhouse-temp-pass \
-              -dname "CN=Playhouse TV, O=Playhouse, C=US"
-            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-            echo "ANDROID_KEYSTORE_PASS=playhouse-temp-pass" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_ALIAS=playhouse" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_PASS=playhouse-temp-pass" >> "$GITHUB_ENV"
+            echo "No ANDROID_KEYSTORE_BASE64 secret configured; build-apk.sh will generate a temporary signing keystore."
           fi
 
-      - name: Build signed release APK
+      - name: Build signed native Godot 4 Android TV APK
         env:
-          PLAYHOUSE_URL: ${{ inputs.playhouse_url || 'https://jokjabre.github.io/Playhouse/' }}
-        run: |
-          gradle -p android-tv assembleRelease -PPLAYHOUSE_URL="$PLAYHOUSE_URL"
+          PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android
+          PLAYHOUSE_FIREBASE_API_KEY: ${{ vars.PLAYHOUSE_FIREBASE_API_KEY || secrets.PLAYHOUSE_FIREBASE_API_KEY || vars.VITE_FIREBASE_API_KEY || secrets.VITE_FIREBASE_API_KEY }}
+          PLAYHOUSE_FIREBASE_PROJECT_ID: ${{ vars.PLAYHOUSE_FIREBASE_PROJECT_ID || secrets.PLAYHOUSE_FIREBASE_PROJECT_ID || vars.VITE_FIREBASE_PROJECT_ID || secrets.VITE_FIREBASE_PROJECT_ID }}
+          PLAYHOUSE_REMOTE_BASE_URL: ${{ inputs.remote_base_url || vars.PLAYHOUSE_REMOTE_BASE_URL || 'https://jokjabre.github.io/Playhouse/' }}
+        run: ./docker/godot-android/build-apk.sh
 
-      - name: Stage playhouse-tv.apk
+      - name: Verify signed APK
         run: |
-          cp android-tv/app/build/outputs/apk/release/app-release.apk playhouse-tv.apk
+          test -s playhouse-tv.apk
+          docker run --rm -v "${GITHUB_WORKSPACE}:/workspace" playhouse-godot-android \
+            /opt/android-sdk/build-tools/34.0.0/apksigner verify --verbose /workspace/playhouse-tv.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v7
@@ -98,6 +78,7 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'tv-latest' }}
           name: Playhouse Android TV (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'tv-latest' }})
           body: |
-            Native Android TV WebView wrapper for Playhouse (Sony Bravia / Google TV / Android TV).
+            Native Godot 4 Mobile Vulkan Android TV app for Playhouse (Sony Bravia / Google TV / Android TV).
+            Features 60 FPS diecast stunt racing, D-pad Pause/Next controls, visual Show Preset cards, and QR Phone Remote pairing.
             Download `playhouse-tv.apk` and see `docs/android-tv-install.md` for installation steps.
           files: playhouse-tv.apk

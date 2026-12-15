@@ -1,0 +1,639 @@
+class_name CameraDirector extends RefCounted
+## Pure headless 2-stage C1 broadcast camera director and focus tracker.
+## Zero Node/SceneTree dependencies and zero per-frame heap allocations in hot loops.
+
+const FOCUS_POS_RATE: float = 6.5
+const POSE_STRIDE: int = 16
+const SAFE_HEIGHT_OFFSETS: Array[float] = [-10.0, -7.5, -5.0, -2.5, 0.0, 2.5, 5.0]
+
+
+class LeadGroupSample extends RefCounted:
+	var pos: Vector3 = Vector3.ZERO
+	var vel: Vector3 = Vector3.ZERO
+	var s: float = 0.0
+	var spread: float = 0.0
+	var lead_car: Variant = null
+	var effective_count: float = 1.0
+
+
+class PoseInterpContext extends RefCounted:
+	var prev_poses: PackedFloat32Array = PackedFloat32Array()
+	var interp_alpha: float = 1.0
+	var racer_index_by_id: Dictionary = {}
+
+
+class CameraRacerData extends RefCounted:
+	var id: String = ""
+	var is_player: bool = false
+	var s: float = 0.0
+	var lateral: float = 0.0
+	var speed: float = 0.0
+	var pos: Vector3 = Vector3.ZERO
+	var vel: Vector3 = Vector3.ZERO
+	var forward: Vector3 = Vector3(1.0, 0.0, 0.0)
+	var up: Vector3 = Vector3.UP
+	var in_ocean: bool = false
+	var hidden_for_respawn: bool = false
+	var in_water: bool = false
+	var diving_to_ocean: bool = false
+	var airborne: bool = false
+	var air_time: float = 0.0
+	var in_booster: bool = false
+
+
+var initialized: bool = false
+var cam_initialized: bool = false
+
+## Smoothly tracked front-group arc-length, world position, velocity, and spread.
+var smooth_s: float = 0.0
+var smooth_pos: Vector3 = Vector3.ZERO
+var smooth_vel: Vector3 = Vector3.ZERO
+var smooth_spread: float = 0.0
+
+## Smoothed horizontal track travel direction (never flips abruptly across curves).
+var smooth_fwd_x: float = 1.0
+var smooth_fwd_z: float = 0.0
+
+## Smooth 0..1 stunt/environment blend weights.
+var jump_blend: float = 0.0
+var loop_blend: float = 0.0
+var water_blend: float = 0.0
+
+## 2-stage cascaded C1 camera position and look-target state.
+var mid_cam_pos: Vector3 = Vector3.ZERO
+var cam_pos: Vector3 = Vector3.ZERO
+var mid_look_pos: Vector3 = Vector3.ZERO
+var look_pos: Vector3 = Vector3.ZERO
+
+## Exponentially damped up vector and vertical FOV.
+var smooth_up: Vector3 = Vector3.UP
+var smooth_fov: float = 46.0
+
+## Last active loop index so loop crane fade-out remains smooth after exiting.
+var last_loop_index: int = -1
+
+## Flyby stationary track-side anchor state.
+var flyby_anchor_s: float = 0.0
+var flyby_anchor_pos: Vector3 = Vector3.ZERO
+var flyby_anchor_active: bool = false
+var flyby_cut_index: int = 0
+
+## Custom rig stationary track-side anchor state.
+var custom_track_anchor_s: float = 0.0
+var custom_track_anchor_pos: Vector3 = Vector3.ZERO
+var custom_track_anchor_active: bool = false
+
+## Auto director choreographed shot state.
+var action_shot_index: int = 0
+var action_shot_timer: float = 0.0
+var action_yaw_offset: float = 0.45
+var action_dist: float = 7.5
+var action_height: float = 2.2
+var action_fov: float = 48.0
+
+## Reusable scratch storage (zero per-frame heap allocations).
+var _lead_group: LeadGroupSample = LeadGroupSample.new()
+var _scratch_pos: Vector3 = Vector3.ZERO
+var _scratch_vel: Vector3 = Vector3.ZERO
+var _scratch_fwd: Vector3 = Vector3(1.0, 0.0, 0.0)
+var _scratch_up: Vector3 = Vector3.UP
+var _scratch_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
+var _scratch_ahead_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
+
+
+func reset() -> void:
+	initialized = false
+	cam_initialized = false
+	smooth_s = 0.0
+	smooth_pos = Vector3.ZERO
+	smooth_vel = Vector3.ZERO
+	smooth_spread = 0.0
+	smooth_fwd_x = 1.0
+	smooth_fwd_z = 0.0
+	jump_blend = 0.0
+	loop_blend = 0.0
+	water_blend = 0.0
+	mid_cam_pos = Vector3.ZERO
+	cam_pos = Vector3.ZERO
+	mid_look_pos = Vector3.ZERO
+	look_pos = Vector3.ZERO
+	smooth_up = Vector3.UP
+	smooth_fov = 46.0
+	last_loop_index = -1
+	flyby_anchor_s = 0.0
+	flyby_anchor_pos = Vector3.ZERO
+	flyby_anchor_active = false
+	flyby_cut_index = 0
+	custom_track_anchor_s = 0.0
+	custom_track_anchor_pos = Vector3.ZERO
+	custom_track_anchor_active = false
+	action_shot_index = 0
+	action_shot_timer = 0.0
+	action_yaw_offset = 0.45
+	action_dist = 7.5
+	action_height = 2.2
+	action_fov = 48.0
+
+
+static func damp_f(current: float, target: float, lambda: float, dt: float) -> float:
+	var alpha: float = 1.0 - exp(-lambda * maxf(0.0, dt))
+	return lerpf(current, target, alpha)
+
+
+static func damp_v3(current: Vector3, target: Vector3, lambda: float, dt: float) -> Vector3:
+	var alpha: float = 1.0 - exp(-lambda * maxf(0.0, dt))
+	return current.lerp(target, alpha)
+
+
+static func read_id(racer: Variant) -> String:
+	if racer is CameraRacerData:
+		return (racer as CameraRacerData).id
+	if racer is SimTypes.RacerStateData:
+		return (racer as SimTypes.RacerStateData).id
+	if racer is Dictionary:
+		return str((racer as Dictionary).get("id", ""))
+	if racer is Object:
+		var v: Variant = (racer as Object).get(&"id")
+		return str(v) if v != null else ""
+	return ""
+
+
+static func read_is_player(racer: Variant) -> bool:
+	if racer is CameraRacerData:
+		return (racer as CameraRacerData).is_player
+	if racer is SimTypes.RacerStateData:
+		return (racer as SimTypes.RacerStateData).is_player
+	if racer is Dictionary:
+		return bool((racer as Dictionary).get("is_player", false))
+	if racer is Object:
+		var v: Variant = (racer as Object).get(&"is_player")
+		return bool(v) if v != null else false
+	return false
+
+
+static func read_s(racer: Variant) -> float:
+	if racer is CameraRacerData:
+		return (racer as CameraRacerData).s
+	if racer is SimTypes.RacerStateData:
+		return (racer as SimTypes.RacerStateData).s
+	if racer is Dictionary:
+		return float((racer as Dictionary).get("s", 0.0))
+	if racer is Object:
+		var v: Variant = (racer as Object).get(&"s")
+		return float(v) if v != null else 0.0
+	return 0.0
+
+
+static func read_lateral(racer: Variant) -> float:
+	if racer is CameraRacerData:
+		return (racer as CameraRacerData).lateral
+	if racer is SimTypes.RacerStateData:
+		return (racer as SimTypes.RacerStateData).lateral
+	if racer is Dictionary:
+		return float((racer as Dictionary).get("lateral", 0.0))
+	if racer is Object:
+		var v: Variant = (racer as Object).get(&"lateral")
+		return float(v) if v != null else 0.0
+	return 0.0
+
+
+static func read_speed(racer: Variant) -> float:
+	if racer is CameraRacerData:
+		return (racer as CameraRacerData).speed
+	if racer is SimTypes.RacerStateData:
+		return (racer as SimTypes.RacerStateData).speed
+	if racer is Dictionary:
+		return float((racer as Dictionary).get("speed", 0.0))
+	if racer is Object:
+		var v: Variant = (racer as Object).get(&"speed")
+		return float(v) if v != null else 0.0
+	return 0.0
+
+
+static func read_bool(racer: Variant, prop: StringName, fallback: bool = false) -> bool:
+	if racer == null:
+		return fallback
+	if racer is Dictionary:
+		return bool((racer as Dictionary).get(String(prop), fallback))
+	if racer is Object:
+		var v: Variant = (racer as Object).get(prop)
+		return bool(v) if v != null else fallback
+	return fallback
+
+
+static func read_float(racer: Variant, prop: StringName, fallback: float = 0.0) -> float:
+	if racer == null:
+		return fallback
+	if racer is Dictionary:
+		return float((racer as Dictionary).get(String(prop), fallback))
+	if racer is Object:
+		var v: Variant = (racer as Object).get(prop)
+		return float(v) if v != null else fallback
+	return fallback
+
+
+static func _read_vec3_optional(racer: Variant, prop: StringName) -> Variant:
+	if racer == null:
+		return null
+	if racer is Dictionary:
+		var v: Variant = (racer as Dictionary).get(String(prop), null)
+		return v if v is Vector3 else null
+	if racer is Object:
+		var v: Variant = (racer as Object).get(prop)
+		return v if v is Vector3 else null
+	return null
+
+
+func _populate_fallback_kinematics(
+	course: SimTypes.TrackCourseData,
+	s_val: float,
+	lateral: float,
+	speed: float
+) -> void:
+	if course == null or course.samples.is_empty():
+		_scratch_fwd = Vector3(1.0, 0.0, 0.0)
+		_scratch_up = Vector3.UP
+		_scratch_pos = Vector3(s_val, 0.0, lateral)
+		_scratch_vel = _scratch_fwd * speed
+		return
+
+	var smp := TrackGeometry.sample_track_at_s_into(course, s_val, _scratch_sample)
+	_scratch_pos = TrackGeometry.world_point_on_track(smp, lateral, 0.0)
+	_scratch_fwd = smp.tangent
+	_scratch_up = smp.normal
+	_scratch_vel = smp.tangent * speed
+
+
+func read_racer_kinematics(
+	racer: Variant,
+	course: SimTypes.TrackCourseData = null,
+	interp: PoseInterpContext = null
+) -> void:
+	if racer is CameraRacerData:
+		var cr := racer as CameraRacerData
+		_scratch_pos = cr.pos
+		_scratch_vel = cr.vel
+		_scratch_fwd = Vec3Math.safe_normalize(cr.forward, Vector3(1.0, 0.0, 0.0))
+		_scratch_up = Vec3Math.safe_normalize(cr.up, Vector3.UP)
+	else:
+		var pos_v: Variant = _read_vec3_optional(racer, &"pos")
+		if pos_v is Vector3:
+			_scratch_pos = pos_v as Vector3
+			var vel_v: Variant = _read_vec3_optional(racer, &"vel")
+			var fwd_v: Variant = _read_vec3_optional(racer, &"forward")
+			var up_v: Variant = _read_vec3_optional(racer, &"up")
+			_scratch_fwd = Vec3Math.safe_normalize(fwd_v as Vector3, Vector3(1.0, 0.0, 0.0)) if fwd_v is Vector3 else Vector3(1.0, 0.0, 0.0)
+			_scratch_up = Vec3Math.safe_normalize(up_v as Vector3, Vector3.UP) if up_v is Vector3 else Vector3.UP
+			_scratch_vel = vel_v as Vector3 if vel_v is Vector3 else _scratch_fwd * read_speed(racer)
+		else:
+			_populate_fallback_kinematics(course, read_s(racer), read_lateral(racer), read_speed(racer))
+
+	if interp == null or interp.prev_poses.is_empty():
+		return
+	var alpha: float = interp.interp_alpha
+	if alpha < 0.0 or alpha >= 0.999:
+		return
+
+	var r_id := read_id(racer)
+	var idx_v: Variant = interp.racer_index_by_id.get(r_id, -1)
+	if not (idx_v is int):
+		return
+	var idx: int = idx_v as int
+	if idx < 0:
+		return
+	var o: int = idx * POSE_STRIDE
+	if o + 8 >= interp.prev_poses.size():
+		return
+
+	var inv_a: float = 1.0 - alpha
+	var prev := interp.prev_poses
+	_scratch_pos = Vector3(
+		prev[o] * inv_a + _scratch_pos.x * alpha,
+		prev[o + 1] * inv_a + _scratch_pos.y * alpha,
+		prev[o + 2] * inv_a + _scratch_pos.z * alpha
+	)
+	var raw_fwd := Vector3(
+		prev[o + 3] * inv_a + _scratch_fwd.x * alpha,
+		prev[o + 4] * inv_a + _scratch_fwd.y * alpha,
+		prev[o + 5] * inv_a + _scratch_fwd.z * alpha
+	)
+	_scratch_fwd = Vec3Math.safe_normalize(raw_fwd, _scratch_fwd)
+	var raw_up := Vector3(
+		prev[o + 6] * inv_a + _scratch_up.x * alpha,
+		prev[o + 7] * inv_a + _scratch_up.y * alpha,
+		prev[o + 8] * inv_a + _scratch_up.z * alpha
+	)
+	_scratch_up = Vec3Math.safe_normalize(raw_up, _scratch_up)
+
+
+func _read_racer_pos_and_vel(
+	racer: Variant,
+	course: SimTypes.TrackCourseData,
+	interp: PoseInterpContext
+) -> void:
+	read_racer_kinematics(racer, course, interp)
+
+
+## Computes a jitter-free weighted target for the front-most active car group.
+func compute_lead_group_target(
+	sorted_racers: Array,
+	course: SimTypes.TrackCourseData = null,
+	interp: PoseInterpContext = null,
+	out_group: LeadGroupSample = null
+) -> LeadGroupSample:
+	var target: LeadGroupSample = out_group if out_group != null else _lead_group
+	if sorted_racers.is_empty():
+		target.pos = Vector3.ZERO
+		target.vel = Vector3.ZERO
+		target.s = 0.0
+		target.spread = 0.0
+		target.lead_car = null
+		target.effective_count = 0.0
+		return target
+
+	var has_active: bool = false
+	var lead_car: Variant = sorted_racers[0]
+	for i in range(sorted_racers.size()):
+		var c: Variant = sorted_racers[i]
+		if not read_bool(c, &"in_ocean", false) and not read_bool(c, &"hidden_for_respawn", false):
+			lead_car = c
+			has_active = true
+			break
+
+	var lead_s: float = read_s(lead_car)
+	var sx: float = 0.0
+	var sy: float = 0.0
+	var sz: float = 0.0
+	var vx: float = 0.0
+	var vy: float = 0.0
+	var vz: float = 0.0
+	var s_accum: float = 0.0
+	var w_sum: float = 0.0
+
+	for i in range(sorted_racers.size()):
+		var c: Variant = sorted_racers[i]
+		if has_active and (read_bool(c, &"in_ocean", false) or read_bool(c, &"hidden_for_respawn", false)):
+			continue
+		var r_s: float = read_s(c)
+		var gap_behind: float = maxf(0.0, lead_s - r_s)
+		var membership: float = 1.0 - Vec3Math.smoothstep(10.0, 28.0, gap_behind)
+		if membership <= 1e-4:
+			continue
+		var lead_bonus: float = 0.35 * (1.0 - Vec3Math.smoothstep(0.0, 4.0, gap_behind))
+		var w: float = membership * (1.0 + lead_bonus)
+		_read_racer_pos_and_vel(c, course, interp)
+		sx += _scratch_pos.x * w
+		sy += _scratch_pos.y * w
+		sz += _scratch_pos.z * w
+		vx += _scratch_vel.x * w
+		vy += _scratch_vel.y * w
+		vz += _scratch_vel.z * w
+		s_accum += r_s * w
+		w_sum += w
+
+	var inv_w: float = 1.0 / maxf(1e-4, w_sum)
+	var centroid := Vector3(sx * inv_w, sy * inv_w, sz * inv_w)
+	var group_s: float = s_accum * inv_w
+
+	var weighted_spread: float = 0.0
+	for i in range(sorted_racers.size()):
+		var c: Variant = sorted_racers[i]
+		if has_active and (read_bool(c, &"in_ocean", false) or read_bool(c, &"hidden_for_respawn", false)):
+			continue
+		var gap_behind: float = maxf(0.0, lead_s - read_s(c))
+		var membership: float = 1.0 - Vec3Math.smoothstep(10.0, 28.0, gap_behind)
+		if membership <= 1e-4:
+			continue
+		_read_racer_pos_and_vel(c, course, interp)
+		var dist: float = (_scratch_pos - centroid).length() * membership
+		if dist > weighted_spread:
+			weighted_spread = dist
+
+	target.pos = centroid
+	target.vel = Vector3(vx * inv_w, vy * inv_w, vz * inv_w)
+	target.s = group_s
+	target.spread = minf(14.0, weighted_spread)
+	target.lead_car = lead_car
+	target.effective_count = w_sum
+	return target
+
+
+## Advances smooth front-group tracking, direction smoothing, and stunt blend weights.
+func step_focus(
+	course: SimTypes.TrackCourseData,
+	sorted_racers: Array,
+	dt: float,
+	max_slide_speed: float = 42.0,
+	suppress_stunt_framing: bool = false,
+	interp: PoseInterpContext = null
+) -> LeadGroupSample:
+	var group := compute_lead_group_target(sorted_racers, course, interp, _lead_group)
+	if sorted_racers.is_empty():
+		return group
+
+	var has_samples: bool = course != null and not course.samples.is_empty()
+
+	if not initialized:
+		smooth_s = group.s
+		smooth_pos = group.pos
+		smooth_vel = group.vel
+		smooth_spread = group.spread
+		if has_samples:
+			var init_smp := TrackGeometry.sample_track_at_s_into(course, group.s, _scratch_sample)
+			var init_len: float = sqrt(init_smp.tangent.x * init_smp.tangent.x + init_smp.tangent.z * init_smp.tangent.z)
+			if init_len > 0.25:
+				smooth_fwd_x = init_smp.tangent.x / init_len
+				smooth_fwd_z = init_smp.tangent.z / init_len
+		return group
+
+	var safe_dt: float = maxf(0.0, dt)
+	var pos_alpha: float = 1.0 - exp(-FOCUS_POS_RATE * safe_dt)
+	var delta := group.pos - smooth_pos
+	var dist_3d: float = delta.length()
+	var desired_move: float = dist_3d * pos_alpha
+	var max_move: float = maxf(0.001, max_slide_speed * safe_dt)
+	var move_scale: float = minf(desired_move, max_move) / dist_3d if dist_3d > 1e-5 else 0.0
+	smooth_pos += delta * move_scale
+
+	var glide_suppress: float = 1.0 - Vec3Math.smoothstep(10.0, 18.0, dist_3d)
+	var v_rate: float = lerpf(3.5, 5.0, glide_suppress)
+	var v_alpha: float = 1.0 - exp(-v_rate * safe_dt)
+	var target_vx: float = clampf(group.vel.x, -38.0, 38.0) * glide_suppress
+	var target_vy: float = clampf(group.vel.y, -24.0, 24.0) * glide_suppress
+	var target_vz: float = clampf(group.vel.z, -38.0, 38.0) * glide_suppress
+	smooth_vel = Vector3(
+		lerpf(smooth_vel.x, target_vx, v_alpha),
+		lerpf(smooth_vel.y, target_vy, v_alpha),
+		lerpf(smooth_vel.z, target_vz, v_alpha)
+	)
+
+	var s_alpha: float = 1.0 - exp(-FOCUS_POS_RATE * safe_dt)
+	var ds: float = group.s - smooth_s
+	var max_ds: float = maxf(0.01, max_slide_speed * safe_dt)
+	smooth_s += clampf(ds * s_alpha, -max_ds, max_ds)
+
+	var spread_alpha: float = 1.0 - exp(-2.2 * safe_dt)
+	smooth_spread = lerpf(smooth_spread, group.spread, spread_alpha)
+
+	if not has_samples:
+		jump_blend = lerpf(jump_blend, 0.0, 1.0 - exp(-2.8 * safe_dt))
+		loop_blend = lerpf(loop_blend, 0.0, 1.0 - exp(-3.2 * safe_dt))
+		if loop_blend < 0.01:
+			last_loop_index = -1
+		return group
+
+	var smp := TrackGeometry.sample_track_at_s_into(course, group.s if suppress_stunt_framing else smooth_s, _scratch_sample)
+	var raw_len: float = sqrt(smp.tangent.x * smp.tangent.x + smp.tangent.z * smp.tangent.z)
+	var lead_in_water: bool = read_bool(group.lead_car, &"in_water", false)
+	if raw_len > 0.25 and not smp.is_loop and (not lead_in_water or suppress_stunt_framing):
+		var tx: float = smp.tangent.x / raw_len
+		var tz: float = smp.tangent.z / raw_len
+		var f_alpha: float = 1.0 - exp(-3.4 * safe_dt)
+		smooth_fwd_x = lerpf(smooth_fwd_x, tx, f_alpha)
+		smooth_fwd_z = lerpf(smooth_fwd_z, tz, f_alpha)
+		var s_len: float = sqrt(smooth_fwd_x * smooth_fwd_x + smooth_fwd_z * smooth_fwd_z)
+		if s_len > 1e-6:
+			smooth_fwd_x /= s_len
+			smooth_fwd_z /= s_len
+		else:
+			smooth_fwd_x = tx
+			smooth_fwd_z = tz
+
+	var ahead_smp := TrackGeometry.sample_track_at_s_into(course, minf(course.total_length, smooth_s + 12.0), _scratch_ahead_sample)
+	var lead_airborne: bool = read_bool(group.lead_car, &"airborne", false)
+	var lead_air_time: float = read_float(group.lead_car, &"air_time", 0.0)
+	var want_jump: float = 1.0 if (not suppress_stunt_framing and (ahead_smp.is_gap or smp.is_gap or (lead_airborne and lead_air_time > 0.35))) else 0.0
+	jump_blend = lerpf(jump_blend, want_jump, 1.0 - exp(-2.8 * safe_dt))
+
+	var active_loop_idx: int = -1
+	if not suppress_stunt_framing:
+		for i in range(course.loops.size()):
+			var lp: SimTypes.LoopPlacementData = course.loops[i]
+			if smooth_s >= lp.s_start - 13.0 and smooth_s <= lp.s_end + 6.0:
+				active_loop_idx = i
+				break
+	if active_loop_idx >= 0:
+		last_loop_index = active_loop_idx
+	var want_loop: float = 1.0 if active_loop_idx >= 0 else 0.0
+	loop_blend = lerpf(loop_blend, want_loop, 1.0 - exp(-3.2 * safe_dt))
+	if loop_blend < 0.01 and active_loop_idx < 0:
+		last_loop_index = -1
+
+	return group
+
+
+## Analytical velocity feedforward cancelling steady-state lag of the cascaded C1 filter.
+func compute_lead_compensated_point(
+	stage_damp: float,
+	stage1_factor: float,
+	extra_lead_sec: float = 0.0
+) -> Vector3:
+	var focus_lag: float = 1.0 / FOCUS_POS_RATE
+	var rig_lag: float = (1.0 / stage1_factor + 1.0) / maxf(0.5, stage_damp)
+	var total_lead: float = clampf((focus_lag + rig_lag) * 0.92 + extra_lead_sec, 0.0, 0.85)
+	return Vector3(
+		smooth_pos.x + smooth_vel.x * total_lead,
+		smooth_pos.y + smooth_vel.y * total_lead * 0.65,
+		smooth_pos.z + smooth_vel.z * total_lead
+	)
+
+
+static func _sample_course_y_and_loop(course: SimTypes.TrackCourseData, s_input: float) -> Vector2:
+	var samples := course.samples
+	var n: int = samples.size()
+	if n == 0:
+		return Vector2.ZERO
+	if n == 1:
+		return Vector2(samples[0].pos.y, 1.0 if samples[0].is_loop else 0.0)
+	var s_val: float = clampf(s_input, samples[0].s, course.total_length)
+	if s_val <= samples[0].s:
+		return Vector2(samples[0].pos.y, 1.0 if samples[0].is_loop else 0.0)
+	if s_val >= samples[n - 1].s:
+		return Vector2(samples[n - 1].pos.y, 1.0 if samples[n - 1].is_loop else 0.0)
+	var lo: int = 0
+	var hi: int = n - 1
+	while hi - lo > 1:
+		var mid: int = (lo + hi) >> 1
+		if samples[mid].s <= s_val:
+			lo = mid
+		else:
+			hi = mid
+	var a: SimTypes.TrackSampleData = samples[lo]
+	var b: SimTypes.TrackSampleData = samples[hi]
+	var span: float = maxf(1e-6, b.s - a.s)
+	var t: float = (s_val - a.s) / span
+	return Vector2(lerpf(a.pos.y, b.pos.y, t), 1.0 if (a.is_loop or b.is_loop) else 0.0)
+
+
+## Guarantees the camera remains cleanly above surrounding track decks on steep slopes and crests.
+static func compute_safe_camera_height(
+	course: SimTypes.TrackCourseData,
+	center_s: float,
+	desired_cam_y: float,
+	min_deck_clearance: float
+) -> float:
+	if course == null or course.samples.is_empty():
+		return desired_cam_y
+	var highest_local_deck_y: float = -INF
+	var found: bool = false
+	for offset in SAFE_HEIGHT_OFFSETS:
+		var probe_s: float = clampf(center_s + offset, 0.0, course.total_length)
+		var info := _sample_course_y_and_loop(course, probe_s)
+		if info.y > 0.5:
+			continue
+		if not found or info.x > highest_local_deck_y:
+			highest_local_deck_y = info.x
+			found = true
+	if not found:
+		return desired_cam_y
+	return maxf(desired_cam_y, highest_local_deck_y + min_deck_clearance)
+
+
+## 2-stage cascaded C1 exponential smoothing eliminating micro-jitter and velocity kinks.
+func step_c1_rig(
+	target_cam: Vector3,
+	target_look: Vector3,
+	pos_damp: float,
+	look_damp: float,
+	dt: float
+) -> void:
+	if not initialized:
+		mid_cam_pos = target_cam
+		cam_pos = target_cam
+		mid_look_pos = target_look
+		look_pos = target_look
+		initialized = true
+		return
+
+	var safe_dt: float = maxf(0.0, dt)
+	var p_a1: float = 1.0 - exp(-pos_damp * 1.45 * safe_dt)
+	var p_a2: float = 1.0 - exp(-pos_damp * safe_dt)
+	mid_cam_pos = mid_cam_pos.lerp(target_cam, p_a1)
+	cam_pos = cam_pos.lerp(mid_cam_pos, p_a2)
+
+	var l_a1: float = 1.0 - exp(-look_damp * 1.55 * safe_dt)
+	var l_a2: float = 1.0 - exp(-look_damp * safe_dt)
+	mid_look_pos = mid_look_pos.lerp(target_look, l_a1)
+	look_pos = look_pos.lerp(mid_look_pos, l_a2)
+
+
+## Smooth exponential damping on camera up vector and vertical FOV.
+func damp_up_and_fov(
+	target_up: Vector3,
+	target_fov: float,
+	up_damp: float,
+	fov_damp: float,
+	dt: float,
+	snap: bool = false
+) -> void:
+	var norm_up := Vec3Math.safe_normalize(target_up, Vector3.UP)
+	var clamped_fov: float = clampf(target_fov, 28.0, 78.0)
+	if snap or not cam_initialized:
+		smooth_up = norm_up
+		smooth_fov = clamped_fov
+		return
+
+	var safe_dt: float = maxf(0.0, dt)
+	var up_alpha: float = 1.0 - exp(-up_damp * safe_dt)
+	smooth_up = Vec3Math.safe_normalize(smooth_up.lerp(norm_up, up_alpha), Vector3.UP)
+	smooth_fov = clampf(damp_f(smooth_fov, clamped_fov, fov_damp, safe_dt), 28.0, 78.0)

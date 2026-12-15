@@ -1,7 +1,637 @@
 extends Node3D
+## Playhouse TV Godot 4.4 main scene controller.
+## Wires ShowDirector, EnvironmentRegistry/OverSeaEnvironment, TrackChunkRenderer,
+## CarMeshBuilder, ParticlePool, SoundEngine, RemoteReceiver, TvPerfScaler,
+## and the 4K-crisp 10-foot TV Presentation UI + Android TV D-pad/Back handling.
+
+const DOUBLE_BACK_EXIT_SEC: float = 2.0
+
+var _world_root: Node3D = null
+var _camera: Camera3D = null
+var _env_registry: EnvironmentRegistry = null
+var _environment: EnvironmentProvider = null
+var _track_renderer: TrackChunkRenderer = null
+var _car_renderer: CarMeshBuilder = null
+var _particle_pool: ParticlePool = null
+var _sound_engine: SoundEngine = null
+var _perf_scaler: TvPerfScaler = null
+
+var _ui_layer: CanvasLayer = null
+var _hud: PresentationHud = null
+var _preset_picker: PresetPickerOverlay = null
+var _qr_overlay: QrOverlay = null
+
+var _http_transport: FirebaseRestClient.GodotHttpTransport = null
+var _firebase_client: FirebaseRestClient = null
+var _remote_receiver: RemoteReceiver = null
+var _director: ShowDirector = null
+
+var _visual_elapsed: float = 0.0
+var _spray_emit_timer: float = 0.0
+var _boost_emit_timer: float = 0.0
+var _spark_cooldown: float = 0.0
+var _last_back_press_sec: float = -100.0
+var _phone_connected: bool = false
+var _dominant_siren_kind: String = "none"
+var _has_emergency_cars: bool = false
+
+## Pre-allocated action-to-handler dispatch map.
+var _hotkey_handlers: Dictionary[String, Callable] = {}
 
 
 func _ready() -> void:
-	print("Playhouse TV Godot Ready")
+	_setup_world_nodes()
+	_setup_audio_and_scaler()
+	_setup_ui_nodes()
+	_setup_remote_and_director()
+	_setup_hotkey_handlers()
+
 	if "--smoke-exit" in OS.get_cmdline_user_args():
 		get_tree().quit(0)
+
+
+func _process(delta: float) -> void:
+	if _director == null:
+		return
+
+	var aspect: float = _compute_viewport_aspect()
+	var pose: CameraModes.CameraPose = _director.step(delta, aspect)
+	_apply_camera_pose(pose)
+
+	var paused: bool = _director.is_paused
+	var visual_dt: float = 0.0 if paused else maxf(0.0, delta)
+	_visual_elapsed += visual_dt
+
+	_update_visual_world(visual_dt, pose)
+	if not paused:
+		_process_simulation_events(visual_dt)
+	_update_audio_continuous(visual_dt)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_back_action()
+
+
+func _input(event: InputEvent) -> void:
+	if event == null or not event.is_pressed() or event.is_echo():
+		return
+
+	if _sound_engine != null:
+		_sound_engine.unlock()
+
+	if event.is_action("ui_cancel"):
+		_handle_back_action()
+		get_viewport().set_input_as_handled()
+		return
+
+	for action_name in _hotkey_handlers.keys():
+		if event.is_action(action_name):
+			var handler: Callable = _hotkey_handlers[action_name]
+			if handler.is_valid():
+				handler.call()
+			get_viewport().set_input_as_handled()
+			return
+
+	if _is_overlay_open():
+		return
+
+	if _is_dpad_wake_action(event):
+		if _hud != null and not _hud.is_controls_visible():
+			_hud.show_controls(PresentationHud.BTN_PAUSE_PLAY)
+			get_viewport().set_input_as_handled()
+		elif _hud != null and _hud.is_controls_visible():
+			if event.is_action("ui_up") or event.is_action("ui_down"):
+				_hud.show_controls(_hud.get_focused_button_index())
+				get_viewport().set_input_as_handled()
+
+
+func get_show_director() -> ShowDirector:
+	return _director
+
+
+func get_track_renderer() -> TrackChunkRenderer:
+	return _track_renderer
+
+
+func get_car_renderer() -> CarMeshBuilder:
+	return _car_renderer
+
+
+func get_environment_provider() -> EnvironmentProvider:
+	return _environment
+
+
+func get_presentation_hud() -> PresentationHud:
+	return _hud
+
+
+func get_preset_picker_overlay() -> PresetPickerOverlay:
+	return _preset_picker
+
+
+func get_qr_overlay() -> QrOverlay:
+	return _qr_overlay
+
+
+func get_perf_scaler() -> TvPerfScaler:
+	return _perf_scaler
+
+
+func step_simulation_for_preview(dt: float = 1.0 / 60.0) -> void:
+	if _director == null:
+		return
+	var aspect: float = _compute_viewport_aspect()
+	var pose: CameraModes.CameraPose = _director.step(dt, aspect)
+	_apply_camera_pose(pose)
+	var visual_dt: float = 0.0 if _director.is_paused else maxf(0.0, dt)
+	_visual_elapsed += visual_dt
+	_update_visual_world(visual_dt, pose)
+	if not _director.is_paused:
+		_process_simulation_events(visual_dt)
+
+
+func set_lighting_for_preview(mode: String) -> void:
+	if _director != null:
+		_director.set_lighting_mode(mode)
+
+
+func load_preset_by_id(preset_id: String) -> bool:
+	if _director == null or _director.builtin_catalog == null:
+		return false
+	for p in _director.builtin_catalog.builtin_presets:
+		if p != null and p.id == preset_id:
+			_director.load_preset(p)
+			return true
+	return false
+
+
+func open_preset_picker() -> void:
+	if _preset_picker == null or _director == null:
+		return
+	if _qr_overlay != null and _qr_overlay.is_open():
+		_qr_overlay.close()
+	if _hud != null:
+		_hud.hide_controls()
+		_hud.visible = false
+	var catalog := _director.builtin_catalog if _director.builtin_catalog != null else PresetLoader.load_catalog()
+	var active_id: String = _director.active_preset.id if _director.active_preset != null else ""
+	_preset_picker.open(catalog.builtin_presets, active_id)
+
+
+func open_qr_overlay(phone_connected: Variant = null) -> void:
+	if _qr_overlay == null:
+		return
+	if _preset_picker != null and _preset_picker.is_open():
+		_preset_picker.close()
+	if _hud != null:
+		_hud.hide_controls()
+		_hud.visible = false
+	if phone_connected is bool:
+		_phone_connected = bool(phone_connected)
+	var code: String = _remote_receiver.room_code if _remote_receiver != null else "K7M9P2"
+	var url: String = _remote_receiver.get_qr_url() if _remote_receiver != null else ""
+	var status: String = _remote_receiver.status if _remote_receiver != null else RemoteReceiver.STATUS_UNCONFIGURED
+	_qr_overlay.open(code, url, status, _phone_connected)
+
+
+func close_overlays() -> void:
+	if _preset_picker != null and _preset_picker.is_open():
+		_preset_picker.close()
+	if _qr_overlay != null and _qr_overlay.is_open():
+		_qr_overlay.close()
+	if _hud != null and not _is_overlay_open():
+		_hud.visible = true
+
+
+func _setup_world_nodes() -> void:
+	_world_root = Node3D.new()
+	_world_root.name = "WorldRoot"
+	add_child(_world_root)
+
+	_camera = Camera3D.new()
+	_camera.name = "ShowCamera"
+	_camera.near = 0.25
+	_camera.far = 3600.0
+	_camera.fov = 46.0
+	_camera.current = true
+	_world_root.add_child(_camera)
+
+	_env_registry = EnvironmentRegistry.new()
+	_environment = _env_registry.create_provider(EnvironmentRegistry.DEFAULT_LOCATION_ID)
+	_world_root.add_child(_environment)
+
+	_track_renderer = TrackChunkRenderer.new()
+	_world_root.add_child(_track_renderer)
+
+	_car_renderer = CarMeshBuilder.new()
+	_world_root.add_child(_car_renderer)
+
+	_particle_pool = ParticlePool.new()
+	_particle_pool.name = "ParticlePool"
+	_world_root.add_child(_particle_pool)
+
+
+func _setup_audio_and_scaler() -> void:
+	_sound_engine = SoundEngine.new()
+	_sound_engine.name = "SoundEngine"
+	add_child(_sound_engine)
+
+	_perf_scaler = TvPerfScaler.new()
+	_perf_scaler.name = "TvPerfScaler"
+	add_child(_perf_scaler)
+
+
+func _setup_ui_nodes() -> void:
+	_ui_layer = CanvasLayer.new()
+	_ui_layer.name = "PresentationUiLayer"
+	_ui_layer.layer = 10
+	add_child(_ui_layer)
+
+	_hud = PresentationHud.new()
+	_hud.pause_play_requested.connect(_on_ui_pause_play)
+	_hud.next_requested.connect(_on_ui_next)
+	_hud.presets_requested.connect(open_preset_picker)
+	_hud.qr_requested.connect(open_qr_overlay)
+	_ui_layer.add_child(_hud)
+
+	_preset_picker = PresetPickerOverlay.new()
+	_preset_picker.preset_chosen.connect(_on_ui_preset_chosen)
+	_preset_picker.closed.connect(_on_overlay_closed)
+	_ui_layer.add_child(_preset_picker)
+
+	_qr_overlay = QrOverlay.new()
+	_qr_overlay.closed.connect(_on_overlay_closed)
+	_ui_layer.add_child(_qr_overlay)
+
+
+func _setup_remote_and_director() -> void:
+	_http_transport = FirebaseRestClient.GodotHttpTransport.new(self)
+	_firebase_client = FirebaseRestClient.new(
+		FirebaseRestClient.FirebaseConfig.from_environment(),
+		_http_transport
+	)
+	_remote_receiver = RemoteReceiver.new(_firebase_client)
+	_remote_receiver.status_changed.connect(_on_remote_status_changed)
+	_remote_receiver.command_received.connect(_on_remote_command_received)
+
+	_director = ShowDirector.new()
+	_director.preset_loaded.connect(_on_preset_loaded)
+	_director.course_built.connect(_on_course_built)
+	_director.lighting_changed.connect(_on_lighting_changed)
+	_director.siren_changed.connect(_on_siren_changed)
+	_director.siren_pulsed.connect(_on_siren_pulsed)
+	_director.pause_changed.connect(_on_pause_changed)
+	_director.endless_chunks_changed.connect(_on_endless_chunks_changed)
+	_director.fanfare_requested.connect(_on_fanfare_requested)
+	_director.confetti_requested.connect(_on_confetti_requested)
+
+	_director.initialize(null, _remote_receiver)
+	_sync_remote_ui()
+
+
+func _setup_hotkey_handlers() -> void:
+	_hotkey_handlers = {
+		"tv_pause": Callable(self, &"_hotkey_pause"),
+		"tv_next": Callable(self, &"_hotkey_next"),
+		"tv_presets": Callable(self, &"_hotkey_presets"),
+		"tv_qr": Callable(self, &"_hotkey_qr"),
+	}
+
+
+func _hotkey_pause() -> void:
+	if _director != null:
+		_director.toggle_play()
+	if _hud != null and not _is_overlay_open():
+		_hud.show_controls(PresentationHud.BTN_PAUSE_PLAY)
+
+
+func _hotkey_next() -> void:
+	if _director != null:
+		_director.next_show()
+	if _hud != null and not _is_overlay_open():
+		_hud.show_controls(PresentationHud.BTN_NEXT)
+
+
+func _hotkey_presets() -> void:
+	if _preset_picker != null and _preset_picker.is_open():
+		_preset_picker.close()
+	else:
+		open_preset_picker()
+
+
+func _hotkey_qr() -> void:
+	if _qr_overlay != null and _qr_overlay.is_open():
+		_qr_overlay.close()
+	else:
+		open_qr_overlay()
+
+
+func _is_overlay_open() -> bool:
+	var picker_open: bool = _preset_picker != null and _preset_picker.is_open()
+	var qr_open: bool = _qr_overlay != null and _qr_overlay.is_open()
+	return picker_open or qr_open
+
+
+func _is_dpad_wake_action(event: InputEvent) -> bool:
+	return (
+		event.is_action("ui_up")
+		or event.is_action("ui_down")
+		or event.is_action("ui_left")
+		or event.is_action("ui_right")
+		or event.is_action("ui_accept")
+	)
+
+
+func _handle_back_action() -> void:
+	if _preset_picker != null and _preset_picker.is_open():
+		_preset_picker.close()
+		_last_back_press_sec = -100.0
+		return
+	if _qr_overlay != null and _qr_overlay.is_open():
+		_qr_overlay.close()
+		_last_back_press_sec = -100.0
+		return
+
+	var now_sec: float = float(Time.get_ticks_msec()) * 0.001
+	if (now_sec - _last_back_press_sec) <= DOUBLE_BACK_EXIT_SEC:
+		get_tree().quit(0)
+		return
+
+	_last_back_press_sec = now_sec
+	if _hud != null:
+		if _hud.is_controls_visible():
+			_hud.hide_controls()
+		_hud.show_exit_hint()
+
+
+func _compute_viewport_aspect() -> float:
+	var vp := get_viewport()
+	if vp == null:
+		return 16.0 / 9.0
+	var sz: Vector2 = vp.get_visible_rect().size
+	if sz.y <= 1.0:
+		return 16.0 / 9.0
+	return clampf(sz.x / sz.y, 0.5, 4.0)
+
+
+func _apply_camera_pose(pose: CameraModes.CameraPose) -> void:
+	if _camera == null or pose == null or not pose.is_valid():
+		return
+	var dir: Vector3 = pose.look_at - pose.position
+	if dir.length_squared() <= 1e-6:
+		return
+	var fwd: Vector3 = dir.normalized()
+	var up_vec: Vector3 = pose.up.normalized()
+	if absf(fwd.dot(up_vec)) > 0.998:
+		up_vec = Vector3.UP if absf(fwd.dot(Vector3.UP)) < 0.99 else Vector3.FORWARD
+	_camera.look_at_from_position(pose.position, pose.look_at, up_vec)
+	_camera.fov = clampf(pose.fov, 28.0, 78.0)
+
+
+func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> void:
+	var preset := _director.active_preset
+	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
+	var emergency_lights: bool = preset.emergency_lights_enabled if preset != null else true
+	var sim_speed: float = preset.sim_speed if preset != null else 1.0
+
+	if _environment != null:
+		_environment.update_sun_target(pose.look_at)
+		_environment.update_environment(visual_dt, pose.position)
+
+	if _track_renderer != null:
+		_track_renderer.update_visuals(visual_dt, sim_speed)
+
+	if _car_renderer != null:
+		_car_renderer.update_pack(
+			_director.racers,
+			visual_dt,
+			_visual_elapsed,
+			_director.get_prev_poses(),
+			_director.get_interp_alpha(),
+			lighting_mode,
+			emergency_lights
+		)
+
+	if _particle_pool != null:
+		_particle_pool.step(visual_dt)
+
+
+func _process_simulation_events(dt: float) -> void:
+	var racers: Array[SimTypes.RacerStateData] = _director.racers
+	var events: PackedFloat32Array = _director.get_step_events()
+	var n: int = racers.size()
+	var ev_count: int = events.size()
+
+	_spray_emit_timer += dt
+	_boost_emit_timer += dt
+	if _spark_cooldown > 0.0:
+		_spark_cooldown = maxf(0.0, _spark_cooldown - dt)
+
+	var emit_spray_tick: bool = _spray_emit_timer >= 0.08
+	if emit_spray_tick:
+		_spray_emit_timer = 0.0
+	var emit_boost_tick: bool = _boost_emit_timer >= 0.06
+	if emit_boost_tick:
+		_boost_emit_timer = 0.0
+
+	for i in range(n):
+		var r := racers[i] as StartingGrid.GridRacerState
+		if r == null:
+			continue
+		var eo: int = i * SimulationStep.EVENT_STRIDE
+		if eo + 6 < ev_count:
+			if events[eo] > 0.5:
+				if _sound_engine != null:
+					_sound_engine.play_booster_blast()
+				if _particle_pool != null:
+					_particle_pool.emit_boost(r.pos, r.forward)
+			var land_impact: float = events[eo + 1]
+			if land_impact > 0.12:
+				if _sound_engine != null:
+					_sound_engine.play_landing_thump(land_impact)
+				if _particle_pool != null:
+					_particle_pool.emit_landing_dust(r.pos, r.up, r.right, land_impact)
+			if events[eo + 2] > 0.5:
+				if _sound_engine != null:
+					_sound_engine.play_water_splash()
+				if _particle_pool != null:
+					_particle_pool.emit_splash(r.pos, 1.15)
+			if events[eo + 3] > 0.5:
+				if _sound_engine != null:
+					_sound_engine.play_water_splash()
+				if _particle_pool != null:
+					_particle_pool.emit_splash(r.pos, 1.45)
+				if _environment != null:
+					_environment.trigger_ocean_ripple(r.pos)
+			if events[eo + 5] > 0.25 and _spark_cooldown <= 0.0:
+				_spark_cooldown = 0.06
+				if _particle_pool != null:
+					var side_sign: float = 1.0 if r.lateral >= 0.0 else -1.0
+					_particle_pool.emit_wall_sparks(r.pos, r.right, side_sign)
+			if events[eo + 6] > 0.5 and emit_boost_tick and _particle_pool != null:
+				_particle_pool.emit_boost(r.pos, r.forward)
+
+		if emit_spray_tick and r.in_water and r.speed > 5.0 and _particle_pool != null:
+			_particle_pool.emit_trough_spray(r.pos, r.vel)
+
+
+func _update_audio_continuous(dt: float) -> void:
+	if _sound_engine == null or _director == null:
+		return
+
+	var focus := _director.get_active_show_car() as StartingGrid.GridRacerState
+	if focus == null and not _director.sorted_racers.is_empty():
+		focus = _director.sorted_racers[0] as StartingGrid.GridRacerState
+
+	var paused: bool = _director.is_paused
+	if focus != null and not paused:
+		_sound_engine.update_rolling(
+			focus.speed,
+			focus.airborne,
+			focus.g_force,
+			not focus.hidden_for_respawn and not focus.in_ocean,
+			focus.wall_scrub
+		)
+	else:
+		_sound_engine.update_rolling(0.0, false, 1.0, false, 0.0)
+
+	var preset := _director.active_preset
+	var siren_mode: String = preset.siren_mode if preset != null else "off"
+	var pulse_active: bool = _director.is_siren_pulse_active()
+	var siren_active: bool = (
+		not paused
+		and _has_emergency_cars
+		and (siren_mode != "off" or pulse_active)
+	)
+	var car_spd: float = focus.speed if focus != null else 22.0
+	_sound_engine.update_siren(dt, siren_active, _dominant_siren_kind, car_spd)
+
+
+func _on_preset_loaded(preset: PresetTypes.ShowPresetData) -> void:
+	if _hud != null:
+		_hud.set_show_info(preset, _director.is_paused)
+	if _sound_engine != null and preset != null:
+		_sound_engine.set_siren_mode(preset.siren_mode)
+
+
+func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
+	var preset := _director.active_preset
+	var physics_cfg: PresetTypes.PhysicsConfigData = preset.physics if preset != null else null
+	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
+
+	_refresh_emergency_siren_cache(racers)
+
+	if _environment != null:
+		_environment.setup_environment(course, lighting_mode, physics_cfg)
+	if _track_renderer != null:
+		_track_renderer.setup_course(course, physics_cfg, lighting_mode)
+		_track_renderer.set_start_countdown_state(3, true)
+	if _car_renderer != null:
+		_car_renderer.setup_pack(racers, physics_cfg, lighting_mode)
+	if _particle_pool != null:
+		_particle_pool.clear()
+	if _hud != null and preset != null:
+		_hud.set_show_info(preset, _director.is_paused)
+
+
+func _refresh_emergency_siren_cache(racers: Array) -> void:
+	_has_emergency_cars = false
+	_dominant_siren_kind = "none"
+	for item in racers:
+		var r := item as SimTypes.RacerStateData
+		if r == null or r.customization == null:
+			continue
+		var sk: String = r.customization.siren_kind
+		if sk != "" and sk != "none":
+			_has_emergency_cars = true
+			_dominant_siren_kind = sk
+			return
+
+
+func _on_lighting_changed(lighting_mode: String) -> void:
+	var cfg: PresetTypes.PhysicsConfigData = _director.active_preset.physics if _director.active_preset != null else null
+	if _environment != null:
+		_environment.apply_lighting(lighting_mode, cfg)
+	if _track_renderer != null:
+		_track_renderer.apply_visuals(cfg, lighting_mode)
+	if _car_renderer != null:
+		_car_renderer.apply_visuals(cfg, lighting_mode)
+	if _hud != null and _director.active_preset != null:
+		_hud.set_show_info(_director.active_preset, _director.is_paused)
+
+
+func _on_siren_changed(siren_mode: String, _lights_enabled: bool) -> void:
+	if _sound_engine != null:
+		_sound_engine.set_siren_mode(siren_mode)
+
+
+func _on_siren_pulsed(duration_sec: float) -> void:
+	if _sound_engine != null:
+		var kind := _dominant_siren_kind if _dominant_siren_kind != "none" else "police"
+		_sound_engine.pulse_siren(kind, duration_sec)
+
+
+func _on_pause_changed(paused: bool) -> void:
+	if _sound_engine != null:
+		_sound_engine.set_paused(paused)
+	if _hud != null:
+		_hud.set_paused(paused)
+
+
+func _on_endless_chunks_changed() -> void:
+	if _track_renderer != null and _director != null and _director.course != null:
+		_track_renderer.sync_with_course(_director.course)
+
+
+func _on_fanfare_requested(is_victory: bool) -> void:
+	if _sound_engine != null:
+		_sound_engine.play_finish_fanfare(is_victory)
+
+
+func _on_confetti_requested(world_pos: Vector3) -> void:
+	if _particle_pool != null:
+		_particle_pool.emit_confetti(world_pos, 24)
+
+
+func _on_remote_status_changed(_status: String, _room_code: String) -> void:
+	_sync_remote_ui()
+
+
+func _on_remote_command_received(_cmd: PresetTypes.RemoteCommandData) -> void:
+	_phone_connected = true
+	_sync_remote_ui()
+
+
+func _sync_remote_ui() -> void:
+	if _remote_receiver == null:
+		return
+	var code: String = _remote_receiver.room_code
+	var url: String = _remote_receiver.get_qr_url()
+	var status: String = _remote_receiver.status
+	if _hud != null:
+		_hud.set_remote_info(code, status, _phone_connected)
+	if _qr_overlay != null:
+		_qr_overlay.update_remote_status(code, url, status, _phone_connected)
+
+
+func _on_ui_pause_play() -> void:
+	if _director != null:
+		_director.toggle_play()
+
+
+func _on_ui_next() -> void:
+	if _director != null:
+		_director.next_show()
+
+
+func _on_ui_preset_chosen(preset: PresetTypes.ShowPresetData) -> void:
+	if _director != null and preset != null:
+		_director.load_preset(preset)
+
+
+func _on_overlay_closed() -> void:
+	if _hud != null and not _is_overlay_open():
+		_hud.visible = true
+		if _hud.is_controls_visible():
+			_hud.focus_button(_hud.get_focused_button_index())

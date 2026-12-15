@@ -1,0 +1,202 @@
+class_name WaterPhysics extends RefCounted
+## Pure RefCounted ocean splashdown, underwater bobbing, and ocean-fall respawn physics.
+
+
+static func find_safe_respawn_s(
+	course: SimTypes.TrackCourseData,
+	target_s: float,
+	scratch_sample: SimTypes.TrackSampleData = null
+) -> float:
+	if course == null or course.samples.is_empty():
+		return maxf(1.5, target_s)
+	var smp: SimTypes.TrackSampleData = (
+		scratch_sample if scratch_sample != null else RigidBody.get_default_scratch().respawn_sample
+	)
+	var safe_s: float = maxf(1.5, minf(course.total_length - 8.0, target_s))
+	var guard: int = 0
+	while guard < 60 and safe_s < course.total_length - 4.0:
+		TrackGeometry.sample_track_at_s_into(course, safe_s, smp)
+		if not smp.is_gap and not smp.is_loop:
+			break
+		safe_s += 1.2
+		guard += 1
+	return safe_s
+
+
+static func enter_ocean_for_respawn(
+	racer: StartingGrid.GridRacerState,
+	course: SimTypes.TrackCourseData,
+	target_s: float,
+	waterless_demo: bool = false,
+	scratch_sample: SimTypes.TrackSampleData = null
+) -> void:
+	racer.in_ocean = not waterless_demo
+	racer.just_splashed_ocean = not waterless_demo
+	racer.ocean_timer = 0.88 if waterless_demo else 0.0
+	racer.hidden_for_respawn = waterless_demo
+	racer.respawning = true
+	racer.respawn_progress = 0.0
+	racer.respawn_start_pos = racer.pos
+	racer.respawn_target_s = find_safe_respawn_s(course, target_s, scratch_sample)
+	racer.airborne = false
+	racer.air_time = 0.0
+	racer.bounce_count = 0
+	racer.loop_detached = false
+	racer.diving_to_ocean = false
+	racer.normal_offset = 0.0
+	racer.normal_vel = 0.0
+	racer.vel = Vector3(
+		racer.vel.x * 0.26,
+		maxf(-4.2, minf(-1.4, racer.vel.y * 0.3)),
+		racer.vel.z * 0.26
+	)
+	racer.pitch_vel *= 0.4
+	racer.roll_vel *= 0.4
+	racer.yaw_vel *= 0.4
+	racer.g_force = 0.5
+
+
+static func step_ocean_respawn_physics(
+	racer: StartingGrid.GridRacerState,
+	course: SimTypes.TrackCourseData,
+	dt: float,
+	scratch_sample: SimTypes.TrackSampleData = null
+) -> void:
+	racer.ocean_timer += dt
+	var sink_duration: float = 0.88
+	var total_respawn_delay: float = 1.32
+	racer.respawn_progress = minf(1.0, racer.ocean_timer / total_respawn_delay)
+
+	if racer.ocean_timer < sink_duration and racer.in_ocean:
+		var drag: float = exp(-2.8 * dt)
+		racer.vel.x *= drag
+		racer.vel.z *= drag
+		racer.vel.y = maxf(-3.8, racer.vel.y * exp(-1.9 * dt) - 3.4 * dt)
+		racer.pos = racer.pos + racer.vel * dt
+
+		var ang_drag: float = exp(-2.2 * dt)
+		racer.pitch_vel = racer.pitch_vel * ang_drag + 0.5 * dt
+		racer.roll_vel *= ang_drag
+		racer.yaw_vel *= ang_drag
+		RigidBody.apply_airborne_rotation(racer, dt)
+		racer.speed = racer.vel.length()
+		return
+
+	racer.hidden_for_respawn = true
+
+	if racer.ocean_timer >= total_respawn_delay:
+		if course == null or course.samples.is_empty():
+			return
+		var smp: SimTypes.TrackSampleData = (
+			scratch_sample if scratch_sample != null else RigidBody.get_default_scratch().respawn_sample
+		)
+		var target_sample := TrackGeometry.sample_track_at_s_into(course, racer.respawn_target_s, smp)
+		racer.in_ocean = false
+		racer.ocean_timer = 0.0
+		racer.hidden_for_respawn = false
+		racer.respawning = false
+		racer.just_respawned = true
+		racer.spawn_pop_timer = 0.35
+		racer.s = racer.respawn_target_s
+		racer.lateral = 0.0
+		racer.lateral_vel = 0.0
+		racer.speed = 15.5
+		racer.normal_offset = 0.24
+		racer.normal_vel = -1.1
+		racer.pitch_offset = 0.0
+		racer.roll_offset = 0.0
+		racer.yaw_offset = 0.0
+		racer.pitch_vel = 0.0
+		racer.roll_vel = 0.0
+		racer.yaw_vel = 0.0
+		racer.pos = target_sample.pos + target_sample.normal * (0.02 + racer.normal_offset)
+		racer.forward = target_sample.tangent
+		racer.up = target_sample.normal
+		racer.right = target_sample.right
+		racer.vel = target_sample.tangent * racer.speed
+		racer.g_force = 1.0
+
+
+static func step_ocean_finish_dive_physics(
+	racer: StartingGrid.GridRacerState,
+	_course: SimTypes.TrackCourseData,
+	dt: float,
+	race_time: float,
+	cfg: PresetTypes.PhysicsConfigData
+) -> void:
+	racer.air_time += dt
+	racer.vel.y -= cfg.gravity * dt
+	racer.pos = racer.pos + racer.vel * dt
+
+	var ang_damp: float = exp(-cfg.angular_damping * dt)
+	racer.pitch_vel *= ang_damp
+	racer.roll_vel *= ang_damp
+	racer.yaw_vel *= ang_damp
+	RigidBody.apply_airborne_rotation(racer, dt)
+
+	var v_mag: float = racer.vel.length()
+	racer.wheel_spin += (v_mag / 0.22) * dt
+
+	var min_body_y: float = INF
+	for i in range(RigidBody.CAR_BODY_POINTS.size()):
+		var pt: Vector3 = RigidBody.CAR_BODY_POINTS[i]
+		var py: float = racer.pos.y + racer.right.y * pt.x + racer.up.y * pt.y + racer.forward.y * pt.z
+		if py < min_body_y:
+			min_body_y = py
+
+	if min_body_y <= PhysicsConfig.OCEAN_WATER_Y + 0.04:
+		racer.in_water = true
+		racer.diving_to_ocean = false
+		racer.airborne = false
+		racer.just_splashed = true
+		racer.water_age = 0.0
+		if not racer.finished:
+			racer.finished = true
+			racer.finish_time = race_time
+		racer.vel = Vector3(
+			racer.vel.x * 0.34,
+			maxf(-4.5, racer.vel.y * 0.36),
+			racer.vel.z * 0.34
+		)
+		racer.speed = racer.vel.length()
+		racer.g_force = 1.5
+
+
+static func step_open_ocean_finish_physics(
+	racer: StartingGrid.GridRacerState,
+	dt: float
+) -> void:
+	racer.water_age += dt
+
+	var drag_factor: float = exp(-2.2 * dt)
+	racer.vel.x *= drag_factor
+	racer.vel.z *= drag_factor
+	racer.vel.y *= exp(-2.6 * dt)
+
+	var sink_accel: float = -2.1 + sin(racer.water_age * 2.4 + racer.pos.x) * 0.45
+	racer.vel.y += sink_accel * dt
+	racer.pos = racer.pos + racer.vel * dt
+
+	if racer.pos.y > PhysicsConfig.OCEAN_WATER_Y - 0.15:
+		racer.pos.y = PhysicsConfig.OCEAN_WATER_Y - 0.15
+		if racer.vel.y > 0.0:
+			racer.vel.y *= -0.25
+	if racer.pos.y < -4.4:
+		racer.pos.y = -4.4
+		if racer.vel.y < 0.0:
+			racer.vel.y = 0.0
+		var bottom_drag: float = exp(-3.5 * dt)
+		racer.vel.x *= bottom_drag
+		racer.vel.z *= bottom_drag
+
+	var flat_fwd: Vector3 = Vec3Math.safe_normalize(Vector3(racer.forward.x, 0.0, racer.forward.z), Vector3.UP)
+	racer.forward = Vec3Math.safe_normalize(racer.forward.lerp(flat_fwd, minf(1.0, dt * 1.8)), Vector3.UP)
+	racer.right = Vec3Math.safe_normalize(racer.forward.cross(Vector3.UP), Vector3.UP)
+	racer.up = Vec3Math.safe_normalize(racer.right.cross(racer.forward), Vector3.UP)
+
+	var bob_amp: float = 0.2 if racer.pos.y > -4.0 else 0.04
+	var t_bob: float = minf(1.0, dt * 3.0)
+	racer.pitch_offset = lerpf(racer.pitch_offset, sin(racer.water_age * 2.1) * bob_amp, t_bob)
+	racer.roll_offset = lerpf(racer.roll_offset, cos(racer.water_age * 1.8) * bob_amp, t_bob)
+	racer.speed = racer.vel.length()
+	racer.g_force = 0.4

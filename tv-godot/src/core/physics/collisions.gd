@@ -1,0 +1,247 @@
+class_name Collisions extends RefCounted
+## Pure RefCounted O(N) sweep-and-prune car-to-car collisions, airborne bumps, and ocean-pool separation.
+
+const COLLISION_S_WINDOW: float = 4.0
+
+static var _nudge_handlers: Dictionary = {}
+
+
+static func _get_nudge_handlers() -> Dictionary:
+	if _nudge_handlers.is_empty():
+		_nudge_handlers = {
+			"drop": Callable(Collisions, "_nudge_drop"),
+			"rail-kick": Callable(Collisions, "_nudge_rail_kick"),
+			"speed-pulse": Callable(Collisions, "_nudge_speed_pulse"),
+		}
+	return _nudge_handlers
+
+
+static func _nudge_drop(r: StartingGrid.GridRacerState, idx: int) -> void:
+	var vel: Vector3 = (
+		Vector3(r.vel.x, r.vel.y + 3.5, r.vel.z)
+		if r.airborne
+		else r.forward * maxf(12.0, r.speed) + r.up * 4.2
+	)
+	var pitch_kick: float = (1.0 if idx % 2 == 0 else -1.0) * 1.4
+	var roll_kick: float = float((idx % 3) - 1) * 1.2
+	RigidBody.launch_into_free_flight(r, vel, r.up * 1.3, pitch_kick, roll_kick, 0.0, false)
+
+
+static func _nudge_rail_kick(r: StartingGrid.GridRacerState, idx: int) -> void:
+	var sign_v: float = 1.0 if idx % 2 == 0 else -1.0
+	if not r.airborne:
+		r.lateral_vel += sign_v * 7.8
+		r.roll_vel -= sign_v * 2.5
+	else:
+		r.vel = r.vel + r.right * (sign_v * 5.0)
+
+
+static func _nudge_speed_pulse(r: StartingGrid.GridRacerState, _idx: int) -> void:
+	if not r.airborne:
+		r.speed = minf(34.0, r.speed + 9.5)
+		r.just_boosted = true
+	else:
+		r.vel = r.vel + r.forward * 8.0
+
+
+static func nudge_pack_for_test(racers: Array, kind: String) -> void:
+	var handlers: Dictionary = _get_nudge_handlers()
+	if not handlers.has(kind):
+		return
+	var fn: Callable = handlers[kind]
+	for idx in range(racers.size()):
+		var r := racers[idx] as StartingGrid.GridRacerState
+		if r == null or r.in_water or r.in_ocean or r.respawning:
+			continue
+		fn.call(r, idx)
+
+
+static func _deterministic_jitter(a: StartingGrid.GridRacerState, b: StartingGrid.GridRacerState, salt: float) -> float:
+	var v: float = sin((a.s + salt) * 12.9898 + (b.lateral + 2.13) * 78.233) * 43758.5453
+	return (v - floorf(v)) - 0.5
+
+
+static func _resolve_airborne_pair(
+	a: StartingGrid.GridRacerState,
+	b: StartingGrid.GridRacerState,
+	flip_rot_scale: float
+) -> void:
+	var diff: Vector3 = b.pos - a.pos
+	var dist: float = diff.length()
+	if dist <= 1e-4 or dist >= 1.6:
+		return
+
+	var ref_r: StartingGrid.GridRacerState = b if a.airborne else a
+	var rx: float = diff.dot(ref_r.right) / 0.72
+	var ry: float = diff.dot(ref_r.up) / 0.46
+	var rz: float = diff.dot(ref_r.forward) / 1.38
+	var ellip_sq: float = rx * rx + ry * ry + rz * rz
+	if ellip_sq >= 1.0 or ellip_sq <= 1e-6:
+		return
+
+	var dir: Vector3 = diff / dist
+	var pen: float = minf(0.22, dist * (1.0 / sqrt(ellip_sq) - 1.0))
+
+	if a.airborne and b.airborne:
+		var push: float = pen * 0.5
+		a.pos = a.pos - dir * push
+		b.pos = b.pos + dir * push
+		var rel_vel: float = (b.vel - a.vel).dot(dir)
+		if rel_vel < 0.0:
+			var j_imp: float = -0.8 * rel_vel
+			a.vel = a.vel - dir * j_imp
+			b.vel = b.vel + dir * j_imp
+			a.roll_vel += _deterministic_jitter(a, b, 1.0) * 2.5 * flip_rot_scale
+			b.roll_vel += _deterministic_jitter(b, a, 2.0) * 2.5 * flip_rot_scale
+		return
+
+	var air_car: StartingGrid.GridRacerState = a if a.airborne else b
+	var ground_car: StartingGrid.GridRacerState = b if a.airborne else a
+	var away_dir: Vector3 = -dir if a.airborne else dir
+	air_car.pos = air_car.pos + away_dir * (pen * 0.6)
+	var rel_v: float = (air_car.vel - ground_car.vel).dot(away_dir)
+	if rel_v < 0.0:
+		var j_imp: float = -0.75 * rel_v
+		air_car.vel = air_car.vel + away_dir * j_imp
+		air_car.roll_vel += _deterministic_jitter(air_car, ground_car, 3.0) * 2.2 * flip_rot_scale
+
+		var ground_imp: float = j_imp * 0.35
+		var to_ground_dir: Vector3 = -away_dir
+		ground_car.speed += to_ground_dir.dot(ground_car.forward) * ground_imp
+		ground_car.lateral_vel += to_ground_dir.dot(ground_car.right) * ground_imp
+		ground_car.normal_vel += maxf(0.0, to_ground_dir.dot(ground_car.up)) * ground_imp
+
+
+static func resolve_pair_collision(
+	a: StartingGrid.GridRacerState,
+	b: StartingGrid.GridRacerState,
+	flip_rot_scale: float
+) -> void:
+	if (
+		a.waiting_to_start
+		or b.waiting_to_start
+		or a.in_ocean
+		or b.in_ocean
+		or a.respawning
+		or b.respawning
+		or a.in_water
+		or b.in_water
+		or a.diving_to_ocean
+		or b.diving_to_ocean
+	):
+		return
+
+	if a.airborne or b.airborne:
+		_resolve_airborne_pair(a, b, flip_rot_scale)
+		return
+
+	const MIN_LONGITUDINAL: float = 1.45
+	const MIN_LATERAL: float = 0.72
+
+	var ds: float = b.s - a.s
+	var dl: float = b.lateral - a.lateral
+	if absf(ds) >= MIN_LONGITUDINAL or absf(dl) >= MIN_LATERAL:
+		return
+
+	if absf(dl) > absf(ds) * 0.45:
+		var push: float = (MIN_LATERAL - absf(dl)) * 0.52
+		var sign_v: float = 1.0 if dl >= 0.0 else -1.0
+		a.lateral -= sign_v * push
+		b.lateral += sign_v * push
+		var avg_lat_vel: float = (a.lateral_vel + b.lateral_vel) * 0.5
+		a.lateral_vel = avg_lat_vel - sign_v * 1.1
+		b.lateral_vel = avg_lat_vel + sign_v * 1.1
+		a.roll_vel += sign_v * 1.8 * flip_rot_scale
+		b.roll_vel -= sign_v * 1.8 * flip_rot_scale
+		a.yaw_vel -= sign_v * 1.1 * flip_rot_scale
+		b.yaw_vel += sign_v * 1.1 * flip_rot_scale
+		return
+
+	var push: float = (MIN_LONGITUDINAL - absf(ds)) * 0.5
+	var sign_v: float = 1.0 if ds >= 0.0 else -1.0
+	a.s -= sign_v * push
+	b.s += sign_v * push
+
+	var mass_a: float = a.spec.mass if a.spec != null else 1.0
+	var mass_b: float = b.spec.mass if b.spec != null else 1.0
+	var total_m: float = mass_a + mass_b
+	var va: float = a.speed
+	var vb: float = b.speed
+	const RESTITUTION: float = 0.76
+	a.speed = (mass_a * va + mass_b * vb + mass_b * RESTITUTION * (vb - va)) / total_m
+	b.speed = (mass_b * vb + mass_a * va + mass_a * RESTITUTION * (va - vb)) / total_m
+	var impact: float = absf(va - vb)
+	a.pitch_vel -= sign_v * minf(2.8, impact * 0.35) * flip_rot_scale
+	b.pitch_vel += sign_v * minf(2.8, impact * 0.35) * flip_rot_scale
+	a.normal_vel += minf(0.8, impact * 0.08) * flip_rot_scale
+	b.normal_vel += minf(0.8, impact * 0.08) * flip_rot_scale
+
+
+static func resolve_pack_collisions(
+	racers: Array,
+	cfg: PresetTypes.PhysicsConfigData = null,
+	spatial_index: SpatialIndex.TrackSpatialIndex = null,
+	scratch: RigidBody.PhysicsScratch = null
+) -> void:
+	var n: int = racers.size()
+	if n < 2:
+		return
+
+	var active_cfg: PresetTypes.PhysicsConfigData = cfg if cfg != null else PhysicsConfig.get_default_config()
+	var sc: RigidBody.PhysicsScratch = scratch if scratch != null else RigidBody.get_default_scratch()
+	var flip_rot_scale: float = 1.0 - clampf(active_cfg.flip_prevention, 0.0, 1.0) * 0.88
+
+	var grid: Array[StartingGrid.GridRacerState] = sc.grid_racers if sc.grid_ready else sc.sync_grid_racers(racers)
+	var idx: SpatialIndex.TrackSpatialIndex
+	if spatial_index != null and spatial_index.count == n:
+		idx = spatial_index
+	else:
+		idx = SpatialIndex.build_track_spatial_index(racers, sc.collision_spatial_index, grid)
+		sc.collision_spatial_index = idx
+
+	var order: Array[int] = idx.order
+	if sc.water_indices.size() < n:
+		sc.water_indices.resize(n)
+	var water_count: int = 0
+
+	for k in range(n):
+		var idx_a: int = order[k]
+		var a: StartingGrid.GridRacerState = grid[idx_a]
+		if a == null or a.waiting_to_start:
+			continue
+		if a.in_water:
+			sc.water_indices[water_count] = idx_a
+			water_count += 1
+			continue
+		if a.in_ocean or a.respawning or a.diving_to_ocean:
+			continue
+
+		for m in range(k + 1, n):
+			var b: StartingGrid.GridRacerState = grid[order[m]]
+			if b == null:
+				continue
+			var ds_ab: float = b.s - a.s
+			if ds_ab > COLLISION_S_WINDOW:
+				break
+			if not a.airborne and not b.airborne and (ds_ab >= 1.45 or absf(b.lateral - a.lateral) >= 0.72):
+				continue
+			resolve_pair_collision(a, b, flip_rot_scale)
+
+	for i in range(water_count):
+		var a: StartingGrid.GridRacerState = grid[sc.water_indices[i]]
+		if a == null:
+			continue
+		for j in range(i + 1, water_count):
+			var b: StartingGrid.GridRacerState = grid[sc.water_indices[j]]
+			if b == null:
+				continue
+			var diff: Vector3 = b.pos - a.pos
+			var dist: float = diff.length()
+			const MIN_DIST: float = 1.25
+			if dist < MIN_DIST and dist > 1e-4:
+				var push: float = (MIN_DIST - dist) * 0.45
+				var dir: Vector3 = diff / dist
+				a.pos = a.pos - dir * push
+				b.pos = b.pos + dir * push
+				a.pos.y = maxf(-4.4, a.pos.y)
+				b.pos.y = maxf(-4.4, b.pos.y)

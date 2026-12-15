@@ -13,6 +13,9 @@ if ! command -v godot >/dev/null 2>&1 || ! command -v xvfb-run >/dev/null 2>&1; 
   if [[ -n "${VK_ICD_FILENAMES:-}" ]]; then
     docker_env+=(-e "VK_ICD_FILENAMES=${VK_ICD_FILENAMES}")
   fi
+  if [[ -n "${GODOT_TIMEOUT_SEC:-}" ]]; then
+    docker_env+=(-e "GODOT_TIMEOUT_SEC=${GODOT_TIMEOUT_SEC}")
+  fi
   exec docker run --rm --init \
     "${docker_env[@]}" \
     -v "${REPO_ROOT}:/workspace" \
@@ -47,12 +50,16 @@ fi
 PREVIEWS_DIR="${PROJECT_DIR}/.previews"
 mkdir -p "${PREVIEWS_DIR}"
 
+GODOT_TIMEOUT_SEC="${GODOT_TIMEOUT_SEC:-180}"
+
 echo "==> Importing Godot project (${PROJECT_DIR})..."
-godot --headless --path "${PROJECT_DIR}" --import
+timeout --kill-after=10 "${GODOT_TIMEOUT_SEC}" \
+  godot --headless --path "${PROJECT_DIR}" --import
 
 echo "==> Rendering preview via ${SCRIPT_PATH} (driver=${RENDER_DRIVER})..."
-xvfb-run -a -s "-screen 0 1280x720x24" \
-  godot --audio-driver Dummy --path "${PROJECT_DIR}" --rendering-driver "${RENDER_DRIVER}" --script "${SCRIPT_PATH}"
+timeout --kill-after=10 "${GODOT_TIMEOUT_SEC}" \
+  xvfb-run -a -s "-screen 0 1280x720x24" \
+    godot --audio-driver Dummy --path "${PROJECT_DIR}" --rendering-driver "${RENDER_DRIVER}" --script "${SCRIPT_PATH}"
 
 if [[ "${SCRIPT_PATH}" == *"capture_previews.gd"* ]]; then
   png_count="$(find "${PREVIEWS_DIR}" -maxdepth 3 -type f -name '*.png' -size +0c | wc -l | tr -d ' ')"

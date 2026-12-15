@@ -1,0 +1,538 @@
+class_name EndlessStream extends RefCounted
+
+const STREAM_LOOKAHEAD_M: float = 195.0
+const MAX_CHUNKS_PER_STEP: int = 8
+const MIN_CHUNKS_TO_KEEP: int = 3
+const DEFAULT_PRUNE_TRAIL_M: float = 260.0
+
+const STREAM_FEATURES: PackedStringArray = [
+	"steep-plunge",
+	"long-straight",
+	"camelback-hills",
+	"show-jump-series",
+	"jump-combo",
+	"sweeping-turn",
+	"s-chicane",
+	"loop-combo",
+	"booster-straight",
+]
+
+
+class _StreamGenContext extends RefCounted:
+	var segments: Array[TrackGeometry.SegmentDef] = []
+	var est_len: float = 0.0
+	var sim_y: float = 26.0
+	var yaw_deg: float = 0.0
+	var style: String = "anything"
+	var last_feature: String = ""
+	var custom_track: PresetTypes.CustomTrackData = null
+	var rng: DeterministicRng = null
+	var weights: PackedFloat64Array = PackedFloat64Array()
+
+	func _init() -> void:
+		weights.resize(9)
+
+	func push_seg(seg: TrackGeometry.SegmentDef) -> void:
+		segments.append(seg)
+		if seg.kind == "straight":
+			est_len += sqrt(seg.length * seg.length + seg.delta_y * seg.delta_y)
+			sim_y += seg.delta_y
+			return
+		if seg.kind == "turn":
+			var arc: float = (seg.radius * absf(seg.angle_deg) * PI) / 180.0
+			est_len += sqrt(arc * arc + seg.delta_y * seg.delta_y)
+			sim_y += seg.delta_y
+			yaw_deg += seg.angle_deg
+			return
+		if seg.kind == "loop":
+			est_len += TAU * seg.radius
+			return
+		if seg.kind == "jump":
+			est_len += seg.ramp_length + seg.gap_length + seg.landing_length
+			sim_y += seg.ramp_rise - seg.landing_drop
+
+
+class _StreamDispatcher extends RefCounted:
+	var style_handlers: Dictionary = {}
+	var feature_handlers: Dictionary = {}
+
+	func _init() -> void:
+		style_handlers = {
+			"custom": Callable(self, "_weights_custom"),
+			"base-jump": Callable(self, "_weights_base_jump"),
+			"show-jumping": Callable(self, "_weights_show_jumping"),
+			"jumps-slopes": Callable(self, "_weights_jumps_slopes"),
+			"grand-flow": Callable(self, "_weights_grand_flow"),
+			"stunt-park": Callable(self, "_weights_stunt_park"),
+		}
+		feature_handlers = {
+			"steep-plunge": Callable(self, "_feat_steep_plunge"),
+			"long-straight": Callable(self, "_feat_long_straight"),
+			"camelback-hills": Callable(self, "_feat_camelback_hills"),
+			"show-jump-series": Callable(self, "_feat_show_jump_series"),
+			"jump-combo": Callable(self, "_feat_jump_combo"),
+			"sweeping-turn": Callable(self, "_feat_sweeping_turn"),
+			"s-chicane": Callable(self, "_feat_s_chicane"),
+			"loop-combo": Callable(self, "_feat_loop_combo"),
+			"booster-straight": Callable(self, "_feat_booster_straight"),
+		}
+
+	func compute_weights(ctx: _StreamGenContext) -> void:
+		# Order matches STREAM_FEATURES:
+		# 0: steep-plunge, 1: long-straight, 2: camelback-hills, 3: show-jump-series,
+		# 4: jump-combo, 5: sweeping-turn, 6: s-chicane, 7: loop-combo, 8: booster-straight
+		ctx.weights[0] = 1.3 if ctx.sim_y > 24.0 else 0.45
+		ctx.weights[1] = 1.25
+		ctx.weights[2] = 1.45
+		ctx.weights[3] = 0.0
+		ctx.weights[4] = 1.7
+		ctx.weights[5] = 1.5
+		ctx.weights[6] = 1.1
+		ctx.weights[7] = 0.85
+		ctx.weights[8] = 0.95
+
+		if style_handlers.has(ctx.style):
+			var fn: Callable = style_handlers[ctx.style]
+			fn.call(ctx)
+
+		if ctx.last_feature == "loop-combo":
+			ctx.weights[7] *= 0.2
+		if ctx.last_feature == "booster-straight":
+			ctx.weights[8] *= 0.15
+		if ctx.last_feature == "sweeping-turn":
+			ctx.weights[5] *= 0.55
+
+	func _weights_custom(ctx: _StreamGenContext) -> void:
+		var cfg: PresetTypes.CustomTrackData = ctx.custom_track if ctx.custom_track != null else TrackPresets.get_fallback_custom_track()
+		ctx.weights[0] = float(cfg.slopes) if ctx.sim_y > 22.0 else float(cfg.slopes) * 0.45
+		ctx.weights[1] = float(cfg.straights)
+		ctx.weights[2] = float(cfg.hills)
+		ctx.weights[3] = float(cfg.jumps) * 0.35
+		ctx.weights[4] = float(cfg.jumps) * 0.65
+		ctx.weights[5] = float(cfg.turns) * 0.72 + float(cfg.helixes) * 0.4
+		ctx.weights[6] = float(cfg.turns) * 0.48
+		ctx.weights[7] = float(cfg.loops) * 0.85
+		ctx.weights[8] = float(cfg.boosters) * 0.85
+
+		var total: float = 0.0
+		for i in range(9):
+			total += ctx.weights[i]
+		if total <= 0.0:
+			ctx.weights[1] = 1.0
+
+	func _weights_base_jump(ctx: _StreamGenContext) -> void:
+		ctx.weights[0] = 3.2 if ctx.sim_y > 22.0 else 1.0
+		ctx.weights[1] = 2.0
+		ctx.weights[2] = 0.8
+		ctx.weights[3] = 1.4
+		ctx.weights[4] = 2.2
+		ctx.weights[5] = 0.0
+		ctx.weights[6] = 0.0
+		ctx.weights[7] = 0.9
+		ctx.weights[8] = 1.6
+
+	func _weights_show_jumping(ctx: _StreamGenContext) -> void:
+		ctx.weights[0] = 1.0 if ctx.sim_y > 28.0 else 0.25
+		ctx.weights[2] = 2.0
+		ctx.weights[3] = 4.8
+		ctx.weights[4] = 0.0
+		ctx.weights[5] = 1.1
+		ctx.weights[6] = 0.35
+		ctx.weights[7] = 0.0
+		ctx.weights[8] = 0.4
+
+	func _weights_jumps_slopes(ctx: _StreamGenContext) -> void:
+		ctx.weights[2] = 2.2
+		ctx.weights[3] = 0.8
+		ctx.weights[4] = 2.6
+		ctx.weights[7] = 0.3
+
+	func _weights_grand_flow(ctx: _StreamGenContext) -> void:
+		ctx.weights[1] = 2.1
+		ctx.weights[5] = 2.3
+		ctx.weights[6] = 1.9
+		ctx.weights[7] = 0.35
+
+	func _weights_stunt_park(ctx: _StreamGenContext) -> void:
+		ctx.weights[4] = 2.1
+		ctx.weights[7] = 1.9
+		ctx.weights[8] = 1.4
+
+	func append_feature(feature_id: String, ctx: _StreamGenContext) -> void:
+		var fn: Callable = feature_handlers.get(feature_id, feature_handlers["booster-straight"])
+		fn.call(ctx)
+
+	func _feat_steep_plunge(ctx: _StreamGenContext) -> void:
+		var r := ctx.rng
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(
+			18.0 + r.next_float() * 12.0,
+			-(6.5 + r.next_float() * 4.5)
+		))
+
+	func _feat_long_straight(ctx: _StreamGenContext) -> void:
+		var r := ctx.rng
+		var len_m: float = 18.0 + r.next_float() * 14.0
+		var dy: float = 1.5 if ctx.sim_y < 20.0 else -(2.2 + r.next_float() * 2.5)
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(len_m, dy))
+
+	func _feat_camelback_hills(ctx: _StreamGenContext) -> void:
+		var r := ctx.rng
+		var hills: int = 2 + int(floor(r.next_float() * 2.0))
+		for _h in range(hills):
+			if ctx.style == "show-jumping":
+				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.5 + r.next_float() * 2.5, 2.2 + r.next_float() * 1.1))
+				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(14.5 + r.next_float() * 3.5, -(4.8 + r.next_float() * 1.8)))
+			else:
+				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(9.0 + r.next_float() * 4.0, -(3.2 + r.next_float() * 2.0)))
+				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(9.0 + r.next_float() * 4.0, 2.0 + r.next_float() * 1.6))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(12.0, -3.2))
+
+	func _feat_show_jump_series(ctx: _StreamGenContext) -> void:
+		var r := ctx.rng
+		var jump_streak: int = 2 if r.next_float() < 0.55 else 1
+		for _j in range(jump_streak):
+			if ctx.sim_y < 18.0:
+				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(9.0, 0.4, 24.5, 95.0))
+				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(16.0, 7.5))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(8.5, -0.6, 21.8 + r.next_float() * 2.2, 90.0))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_jump(
+				5.5 + r.next_float() * 1.0,
+				0.95 + r.next_float() * 0.45,
+				6.8 + r.next_float() * 2.0,
+				14.2 + r.next_float() * 2.2,
+				4.6 + r.next_float() * 1.4
+			))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0 + r.next_float() * 3.5, -2.0))
+
+	func _feat_jump_combo(ctx: _StreamGenContext) -> void:
+		var r := ctx.rng
+		var jump_streak: int = 1 if r.next_float() < 0.65 else 2
+		for _j in range(jump_streak):
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(7.5, -0.4, 21.0 + r.next_float() * 3.8, 86.0))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_jump(
+				4.8 + r.next_float() * 1.4,
+				0.72 + r.next_float() * 0.65,
+				5.5 + r.next_float() * 3.8,
+				9.0 + r.next_float() * 2.5,
+				2.6 + r.next_float() * 2.2
+			))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0 + r.next_float() * 5.0, -1.8))
+
+	func _feat_sweeping_turn(ctx: _StreamGenContext) -> void:
+		var r := ctx.rng
+		var turn_dir: float = 1.0 if r.next_float() < 0.5 else -1.0
+		if ctx.yaw_deg > 75.0:
+			turn_dir = -1.0
+		elif ctx.yaw_deg < -75.0:
+			turn_dir = 1.0
+		var angle: float = 35.0 + float(round(r.next_float() * 55.0))
+		var radius: float = 19.0 + r.next_float() * 14.0
+		var dy: float = 0.5 if ctx.sim_y < 20.0 else -(3.2 + r.next_float() * 3.0)
+		var bank_deg: float = 24.0 + float(round(r.next_float() * 14.0))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_turn(radius, turn_dir * angle, dy, bank_deg))
+
+	func _feat_s_chicane(ctx: _StreamGenContext) -> void:
+		var r := ctx.rng
+		var turn_dir: float = 1.0 if r.next_float() < 0.5 else -1.0
+		for _b in range(2):
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(
+				18.0 + r.next_float() * 8.0,
+				turn_dir * (34.0 + float(round(r.next_float() * 28.0))),
+				-(2.4 + r.next_float() * 1.8),
+				24.0 + float(round(r.next_float() * 10.0))
+			))
+			turn_dir = -turn_dir
+
+	func _feat_loop_combo(ctx: _StreamGenContext) -> void:
+		var r := ctx.rng
+		var r_here: float = 4.4 + r.next_float() * 0.6
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(7.5, 0.0, 27.2, 100.0))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_loop(r_here, 3.6))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(12.0, -2.2))
+
+	func _feat_booster_straight(ctx: _StreamGenContext) -> void:
+		var r := ctx.rng
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(8.0, -0.4, 23.5 + r.next_float() * 3.5, 90.0))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(14.0, -2.0))
+
+
+static var _dispatcher: _StreamDispatcher = null
+
+
+static func _get_dispatcher() -> _StreamDispatcher:
+	if _dispatcher == null:
+		_dispatcher = _StreamDispatcher.new()
+	return _dispatcher
+
+
+static func create_initial_endless_course(
+	p_seed: int = 12345,
+	style: String = "anything",
+	track_lanes: int = 2,
+	custom_track: PresetTypes.CustomTrackData = null
+) -> SimTypes.TrackCourseData:
+	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
+	var half_width: float = TrackGeometry.track_half_width_for_lanes(lanes)
+	var launch_pad_length: float = 28.5 if lanes == 1 else (15.8 if lanes == 2 else 13.0)
+	var start_gate_s: float = 27.6 if lanes == 1 else (15.4 if lanes == 2 else 12.6)
+	var rng := DeterministicRng.new(p_seed)
+
+	var course := TrackGeometry.CourseData.new()
+	var cursor := TrackGeometry.BuilderCursor.new()
+	cursor.pos = Vector3(0.0, 26.0, 0.0)
+	cursor.yaw = 0.0
+	cursor.s = 0.0
+	cursor.segment_index = 0
+
+	var pad_dy: float = -2.3 if lanes == 1 else (-1.25 if lanes == 2 else -1.0)
+	var opening_segs: Array[TrackGeometry.SegmentDef] = [
+		TrackGeometry.SegmentDef.make_straight(launch_pad_length, pad_dy),
+		TrackGeometry.SegmentDef.make_straight(18.0, -6.5),
+		TrackGeometry.SegmentDef.make_straight(10.0, -1.5, 21.5, 84.0),
+	]
+	var jump_count: int = TrackGeometry.append_segments_to_arrays(
+		cursor, opening_segs, course.samples, course.boosters, course.loops, half_width
+	)
+	TrackGeometry.recompute_curvatures(course.samples, 0)
+
+	var initial_chunk := SimTypes.TrackChunkSliceData.new()
+	initial_chunk.id = 0
+	initial_chunk.s_start = 0.0
+	initial_chunk.s_end = cursor.s
+	initial_chunk.sample_start_index = 0
+	initial_chunk.sample_end_index = course.samples.size() - 1
+	initial_chunk.booster_start_index = 0
+	initial_chunk.booster_end_index = course.boosters.size()
+	initial_chunk.loop_start_index = 0
+	initial_chunk.loop_end_index = course.loops.size()
+
+	var normalized_style: String = TrackPresets.normalize_style_id(style)
+	var effective_style: String = "anything" if normalized_style == "endless-no-finish" else normalized_style
+
+	var splash := SimTypes.OceanSplashZoneData.new()
+	splash.center = Vector3(0.0, -100.0, 0.0)
+	splash.radius = 1.0
+	splash.water_level = -100.0
+	splash.entry_forward = Vector3(1.0, 0.0, 0.0)
+
+	var sc := TrackGeometry.StreamCursorData.new()
+	sc.pos = cursor.pos
+	sc.yaw = cursor.yaw
+	sc.s = cursor.s
+	sc.segment_index = cursor.segment_index
+	sc.rng_state = rng.get_state()
+	sc.chunk_id = 1
+	sc.style = effective_style
+	sc.last_feature = ""
+	if custom_track != null:
+		var ct := PresetTypes.CustomTrackData.new()
+		ct.from_dict(custom_track.to_dict())
+		sc.custom_track = ct
+
+	course.id = "demo-endless-%d-%dL" % [p_seed, lanes]
+	course.name = "Endless Sky Coaster"
+	course.subtitle = "Infinite on-the-fly coaster with no water and no finish line"
+	course.difficulty = "Intermediate"
+	course.par_time_sec = 0.0
+	course.total_length = cursor.s
+	course.track_half_width = half_width
+	course.track_lanes = lanes
+	course.start_gate_s = start_gate_s
+	course.checkpoints.clear()
+	course.start_elevation = 26.0
+	course.loop_count = course.loops.size()
+	course.jump_count = jump_count
+	course.splash_zone = splash
+	course.is_endless_demo = true
+	course.stream_cursor = sc
+	course.chunks.append(initial_chunk)
+	course.seed = p_seed
+	course.is_procedural = true
+
+	append_endless_chunk(course)
+	append_endless_chunk(course)
+	append_endless_chunk(course)
+	return course
+
+
+static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.TrackChunkSliceData:
+	if course == null or not course.is_endless_demo or not (course is TrackGeometry.CourseData):
+		return null
+	var cd := course as TrackGeometry.CourseData
+	if cd.stream_cursor == null:
+		return null
+
+	var sc := cd.stream_cursor
+	var rng := DeterministicRng.new()
+	rng.set_state(sc.rng_state)
+	var normalized_style: String = TrackPresets.normalize_style_id(sc.style)
+	var effective_style: String = "anything" if normalized_style == "endless-no-finish" else normalized_style
+
+	var sample_start_index: int = maxi(0, cd.samples.size() - 1)
+	var s_start: float = cd.samples[sample_start_index].s if not cd.samples.is_empty() else sc.s
+	var booster_start_index: int = cd.boosters.size()
+	var loop_start_index: int = cd.loops.size()
+
+	var ctx := _StreamGenContext.new()
+	ctx.sim_y = sc.pos.y
+	ctx.yaw_deg = rad_to_deg(sc.yaw)
+	ctx.style = effective_style
+	ctx.last_feature = sc.last_feature
+	ctx.custom_track = sc.custom_track
+	ctx.rng = rng
+
+	if ctx.sim_y < 16.0:
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(9.0, 0.4, 24.5, 95.0))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(22.0, 11.5 + rng.next_float() * 5.0))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0, -1.5))
+	elif ctx.sim_y > 46.0:
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(20.0, -(10.0 + rng.next_float() * 4.5)))
+
+	var target_chunk_len: float = 145.0 + rng.next_float() * 45.0
+	var dispatcher := _get_dispatcher()
+	var guard: int = 0
+
+	while ctx.est_len < target_chunk_len and guard < 8:
+		guard += 1
+		if ctx.sim_y < 13.0:
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(8.5, 0.4, 24.5, 95.0))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(20.0, 11.0 + rng.next_float() * 4.5))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(9.0, -1.0))
+			ctx.last_feature = "booster-straight"
+			continue
+
+		dispatcher.compute_weights(ctx)
+		var chosen: String = TrackPresets.pick_weighted_arrays(STREAM_FEATURES, ctx.weights, rng)
+		dispatcher.append_feature(chosen, ctx)
+		ctx.last_feature = chosen
+
+	TrackGeometry.inject_mid_segment_boosters(ctx.segments, 0)
+
+	var cursor := TrackGeometry.BuilderCursor.new()
+	cursor.pos = sc.pos
+	cursor.yaw = sc.yaw
+	cursor.s = sc.s
+	cursor.segment_index = sc.segment_index
+
+	var jumps_added: int = TrackGeometry.append_segments_to_arrays(
+		cursor, ctx.segments, cd.samples, cd.boosters, cd.loops, cd.track_half_width
+	)
+	TrackGeometry.recompute_curvatures(cd.samples, maxi(0, sample_start_index - 2))
+
+	sc.pos = cursor.pos
+	sc.yaw = cursor.yaw
+	sc.s = cursor.s
+	sc.segment_index = cursor.segment_index
+	sc.rng_state = rng.get_state()
+	sc.last_feature = ctx.last_feature
+
+	var chunk := SimTypes.TrackChunkSliceData.new()
+	chunk.id = sc.chunk_id
+	sc.chunk_id += 1
+	chunk.s_start = s_start
+	chunk.s_end = cursor.s
+	chunk.sample_start_index = sample_start_index
+	chunk.sample_end_index = cd.samples.size() - 1
+	chunk.booster_start_index = booster_start_index
+	chunk.booster_end_index = cd.boosters.size()
+	chunk.loop_start_index = loop_start_index
+	chunk.loop_end_index = cd.loops.size()
+
+	cd.chunks.append(chunk)
+	cd.total_length = cursor.s
+	cd.loop_count += cd.loops.size() - loop_start_index
+	cd.jump_count += jumps_added
+	return chunk
+
+
+static func advance_endless_course(
+	course: SimTypes.TrackCourseData,
+	lead_s: float,
+	min_keep_s: float = -1.0
+) -> Array[SimTypes.TrackChunkSliceData]:
+	var emitted: Array[SimTypes.TrackChunkSliceData] = []
+	if course == null or not course.is_endless_demo or not (course is TrackGeometry.CourseData):
+		return emitted
+
+	var guard_chunk: int = 0
+	while lead_s > course.total_length - STREAM_LOOKAHEAD_M and guard_chunk < MAX_CHUNKS_PER_STEP:
+		guard_chunk += 1
+		var next_chunk := append_endless_chunk(course)
+		if next_chunk == null:
+			break
+		emitted.append(next_chunk)
+
+	var prune_before_s: float = min_keep_s if min_keep_s >= 0.0 else (lead_s - DEFAULT_PRUNE_TRAIL_M)
+	prune_behind(course, prune_before_s)
+	return emitted
+
+
+static func prune_behind(course: SimTypes.TrackCourseData, min_s: float) -> PackedInt32Array:
+	var pruned_ids := PackedInt32Array()
+	if course == null or not (course is TrackGeometry.CourseData):
+		return pruned_ids
+	var cd := course as TrackGeometry.CourseData
+	if cd.stream_cursor != null:
+		cd.stream_cursor.last_pruned_chunk_ids = pruned_ids
+
+	var total_chunks: int = cd.chunks.size()
+	var drop_chunks: int = 0
+	while total_chunks - drop_chunks > MIN_CHUNKS_TO_KEEP and cd.chunks[drop_chunks].s_end < min_s:
+		pruned_ids.append(cd.chunks[drop_chunks].id)
+		drop_chunks += 1
+
+	if drop_chunks <= 0:
+		return pruned_ids
+
+	var first_kept := cd.chunks[drop_chunks]
+	var drop_samples: int = maxi(0, first_kept.sample_start_index)
+	var drop_boosters: int = maxi(0, first_kept.booster_start_index)
+	var drop_loops: int = maxi(0, first_kept.loop_start_index)
+
+	var kept_chunks: int = total_chunks - drop_chunks
+	for i in range(kept_chunks):
+		cd.chunks[i] = cd.chunks[i + drop_chunks]
+	cd.chunks.resize(kept_chunks)
+
+	if drop_samples > 0 and drop_samples < cd.samples.size():
+		var kept_samples: int = cd.samples.size() - drop_samples
+		for i in range(kept_samples):
+			cd.samples[i] = cd.samples[i + drop_samples]
+		cd.samples.resize(kept_samples)
+
+	if drop_boosters > 0 and drop_boosters <= cd.boosters.size():
+		var kept_boosters: int = cd.boosters.size() - drop_boosters
+		for i in range(kept_boosters):
+			cd.boosters[i] = cd.boosters[i + drop_boosters]
+		cd.boosters.resize(kept_boosters)
+
+	if drop_loops > 0 and drop_loops <= cd.loops.size():
+		var kept_loops: int = cd.loops.size() - drop_loops
+		for i in range(kept_loops):
+			cd.loops[i] = cd.loops[i + drop_loops]
+		cd.loops.resize(kept_loops)
+
+	for chunk in cd.chunks:
+		chunk.sample_start_index -= drop_samples
+		chunk.sample_end_index -= drop_samples
+		chunk.booster_start_index -= drop_boosters
+		chunk.booster_end_index -= drop_boosters
+		chunk.loop_start_index -= drop_loops
+		chunk.loop_end_index -= drop_loops
+
+	if cd.stream_cursor != null:
+		cd.stream_cursor.last_pruned_chunk_ids = pruned_ids
+
+	return pruned_ids
+
+
+static func get_chunks(course: SimTypes.TrackCourseData) -> Array[SimTypes.TrackChunkSliceData]:
+	return TrackGeometry.get_chunks(course)
+
+
+static func get_last_pruned_chunk_ids(course: SimTypes.TrackCourseData) -> PackedInt32Array:
+	if course is TrackGeometry.CourseData:
+		var cd := course as TrackGeometry.CourseData
+		if cd.stream_cursor != null:
+			return cd.stream_cursor.last_pruned_chunk_ids
+	return PackedInt32Array()

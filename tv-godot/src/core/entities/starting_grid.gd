@@ -1,0 +1,272 @@
+class_name StartingGrid extends RefCounted
+
+class GridRacerState extends SimTypes.RacerStateData:
+	var lateral_vel: float = 0.0
+	var airborne: bool = false
+	var air_time: float = 0.0
+	var loop_detached: bool = false
+	var in_ocean: bool = false
+	var ocean_timer: float = 0.0
+	var just_splashed_ocean: bool = false
+	var hidden_for_respawn: bool = false
+	var waiting_to_start: bool = false
+	var spawn_pop_timer: float = 0.0
+	var respawning: bool = false
+	var respawn_progress: float = 0.0
+	var respawn_start_pos: Vector3 = Vector3.ZERO
+	var respawn_target_s: float = 0.0
+	var just_respawned: bool = false
+	var diving_to_ocean: bool = false
+	var in_water: bool = false
+	var water_age: float = 0.0
+	var just_splashed: bool = false
+	var pos: Vector3 = Vector3.ZERO
+	var vel: Vector3 = Vector3.ZERO
+	var forward: Vector3 = Vector3.FORWARD
+	var up: Vector3 = Vector3.UP
+	var right: Vector3 = Vector3.RIGHT
+	var pitch_offset: float = 0.0
+	var roll_offset: float = 0.0
+	var yaw_offset: float = 0.0
+	var pitch_vel: float = 0.0
+	var roll_vel: float = 0.0
+	var yaw_vel: float = 0.0
+	var normal_offset: float = 0.0
+	var normal_vel: float = 0.0
+	var bounce_count: int = 0
+	var wheel_spin: float = 0.0
+	var g_force: float = 1.0
+	var peak_g_force: float = 1.0
+	var top_speed: float = 0.0
+	var in_booster: bool = false
+	var drafting: bool = false
+	var rubber_band_active: bool = false
+	var kinetic_charge: float = 0.35
+	var wall_scrub: float = 0.0
+	var just_boosted: bool = false
+	var just_landed_impact: float = 0.0
+	var stall_timer: float = 0.0
+	var checkpoint_index: int = 0
+	var ai_lane_target: float = 0.0
+	var ai_skill: float = 0.95
+	var ai_lane_timer: float = 0.6
+
+
+static func build_starting_grid(
+	course: SimTypes.TrackCourseData,
+	preset: PresetTypes.ShowPresetData,
+	rng: DeterministicRng = null
+) -> Array[SimTypes.RacerStateData]:
+	var active_preset := preset if preset != null else PresetTypes.ShowPresetData.new()
+	var player_car := CarPresets.default_player_car()
+	var roster := FleetPresets.resolve_fleet_roster(
+		active_preset.fleet_id,
+		active_preset.car_count,
+		active_preset.custom_fleet_slots,
+		player_car,
+		false
+	)
+	var racers := create_starting_grid(
+		course,
+		player_car,
+		active_preset.car_count,
+		true,
+		rng,
+		roster,
+		active_preset.physics
+	)
+	if active_preset.start_mode == "show":
+		prepare_show_mode_grid(racers)
+	return racers
+
+
+static func create_starting_grid(
+	course: SimTypes.TrackCourseData,
+	player_customization: SimTypes.CarCustomizationData,
+	car_count: int = 6,
+	randomize_stats: bool = false,
+	rng: DeterministicRng = null,
+	roster: Array[SimTypes.CarCustomizationData] = [],
+	physics_config: PresetTypes.PhysicsConfigData = null
+) -> Array[SimTypes.RacerStateData]:
+	var count := clampi(car_count, 1, 16)
+	var has_explicit_roster := not roster.is_empty()
+	var player_base := player_customization if player_customization != null else CarPresets.default_player_car()
+	var local_rng := rng if rng != null else DeterministicRng.new(course.seed if course != null else 12345)
+
+	var ordered: Array[Dictionary] = []
+	if has_explicit_roster:
+		for i in range(count):
+			ordered.append({
+				"id": "player" if i == 0 else "rival-%d" % i,
+				"custom": roster[i % roster.size()],
+				"is_player": i == 0,
+			})
+	else:
+		var rivals := CarPresets.get_rival_presets()
+		ordered.append({"id": "player", "custom": player_base, "is_player": true})
+		for i in range(count - 1):
+			ordered.append({
+				"id": "rival-%d" % (i + 1),
+				"custom": rivals[i % rivals.size()],
+				"is_player": false,
+			})
+		if ordered.size() >= 3:
+			var player_entry: Dictionary = ordered.pop_front()
+			ordered.insert(mini(2, ordered.size()), player_entry)
+
+	var half_width: float = course.track_half_width if course != null else 3.5
+	var raw_lanes: int = course.track_lanes if (course != null and course.track_lanes > 0) else roundi(half_width / 0.7)
+	var lanes := clampi(raw_lanes, 1, 10)
+	var cols := mini(lanes, ordered.size())
+	var rows := ceili(float(ordered.size()) / float(cols))
+	var row_spacing := 1.55
+	var start_gate := course.start_gate_s if (course != null and course.start_gate_s > 0.0) else 12.6
+	var max_front_s := maxf(4.5, start_gate - 1.0)
+	var front_s := minf(max_front_s, maxf(4.5, 2.2 + float(rows) * row_spacing))
+	var lane_width := (half_width * 2.0) / float(lanes)
+	var first_lane := int(floor(float(lanes - cols) / 2.0))
+
+	var racers: Array[SimTypes.RacerStateData] = []
+	for slot in range(ordered.size()):
+		var entry: Dictionary = ordered[slot]
+		@warning_ignore("integer_division")
+		var row := slot / cols
+		var col := slot % cols
+		var start_s := maxf(0.7, front_s - float(row) * row_spacing)
+		var raw_lane_center := -half_width + (float(first_lane + col) + 0.5) * lane_width
+		var lateral := 0.0
+		if ordered.size() > 1 and cols > 1:
+			lateral = raw_lane_center * (0.89 if lanes <= 2 else 0.96)
+
+		var sample := TrackGeometry.sample_track_at_s(course, start_s)
+		var pos := TrackGeometry.world_point_on_track(sample, lateral, 0.04)
+
+		var is_player_entry: bool = bool(entry["is_player"])
+		var base_custom: SimTypes.CarCustomizationData = entry["custom"]
+		var final_custom: SimTypes.CarCustomizationData
+		if randomize_stats:
+			final_custom = CarSpec.randomize_car_stats(
+				base_custom,
+				not is_player_entry and not has_explicit_roster,
+				local_rng
+			)
+		else:
+			final_custom = CarPresets.clone_customization(base_custom)
+
+		var racer := GridRacerState.new()
+		racer.id = str(entry["id"])
+		racer.name = final_custom.name
+		racer.is_player = is_player_entry
+		racer.customization = final_custom
+		racer.spec = CarSpec.derive_car_physics_spec(final_custom, physics_config)
+		racer.s = start_s
+		racer.lateral = lateral
+		racer.speed = 0.0
+		racer.finished = false
+		racer.finish_time = 0.0
+
+		racer.pos = pos
+		racer.vel = Vector3.ZERO
+		racer.forward = sample.tangent
+		racer.up = sample.normal
+		racer.right = sample.right
+		racer.respawn_start_pos = pos
+		racer.respawn_target_s = start_s
+		racer.ai_lane_target = lateral
+		if randomize_stats:
+			racer.ai_skill = 0.90 + local_rng.next_float() * 0.10
+		else:
+			racer.ai_skill = 0.93 + float(slot % 3) * 0.035
+		racer.ai_lane_timer = 0.6 + float(slot) * 0.25
+
+		racers.append(racer)
+
+	return racers
+
+
+static func prepare_show_mode_grid(
+	racers: Array[SimTypes.RacerStateData]
+) -> Array[SimTypes.RacerStateData]:
+	for idx in range(racers.size()):
+		var r := racers[idx]
+		if "waiting_to_start" in r:
+			r.set("waiting_to_start", idx > 0)
+	return racers
+
+
+static func activate_show_car(racer: SimTypes.RacerStateData) -> void:
+	if racer == null:
+		return
+	racer.speed = 0.0
+	if "waiting_to_start" in racer:
+		racer.set("waiting_to_start", false)
+	if "lateral_vel" in racer:
+		racer.set("lateral_vel", 0.0)
+	if "vel" in racer:
+		racer.set("vel", Vector3.ZERO)
+	if "stall_timer" in racer:
+		racer.set("stall_timer", 0.0)
+
+
+static func sort_standings(
+	racers: Array[SimTypes.RacerStateData]
+) -> Array[SimTypes.RacerStateData]:
+	var sorted: Array[SimTypes.RacerStateData] = racers.duplicate()
+	sorted.sort_custom(_compare_standings)
+	return sorted
+
+
+static func _compare_standings(a: SimTypes.RacerStateData, b: SimTypes.RacerStateData) -> bool:
+	if a.finished and b.finished:
+		return a.finish_time < b.finish_time
+	if a.finished != b.finished:
+		return a.finished
+	return a.s > b.s
+
+
+static func compute_standings(
+	racers: Array[SimTypes.RacerStateData],
+	course: SimTypes.TrackCourseData
+) -> SimTypes.RaceSnapshotData:
+	var sorted := sort_standings(racers)
+	var snapshot := SimTypes.RaceSnapshotData.new()
+	snapshot.course_id = course.id if course != null else ""
+	snapshot.course_name = course.name if course != null else ""
+	snapshot.total_racers = racers.size()
+
+	var player: SimTypes.RacerStateData = null
+	var player_rank := 1
+	for idx in range(sorted.size()):
+		if sorted[idx].is_player:
+			player = sorted[idx]
+			player_rank = idx + 1
+			break
+	if player == null and not sorted.is_empty():
+		player = sorted[0]
+
+	snapshot.player_rank = player_rank
+	if player != null:
+		snapshot.player_finish_time = player.finish_time
+		var p_top: float = float(player.get("top_speed")) if "top_speed" in player else player.speed
+		var p_g: float = float(player.get("peak_g_force")) if "peak_g_force" in player else 1.0
+		snapshot.top_speed_kmh = roundf(CarSpec.speed_to_scale_kmh(p_top))
+		snapshot.peak_g_force = snappedf(p_g, 0.1)
+
+	var total_len := maxf(1.0, course.total_length if course != null else 1.0)
+	var entries: Array[Dictionary] = []
+	for r in sorted:
+		var r_top: float = float(r.get("top_speed")) if "top_speed" in r else r.speed
+		var paint_hex := r.customization.paint_hex if r.customization != null else "#E87A3E"
+		entries.append({
+			"id": r.id,
+			"name": r.name,
+			"isPlayer": r.is_player,
+			"paintHex": paint_hex,
+			"finished": r.finished,
+			"finishTime": r.finish_time,
+			"progress": minf(1.0, r.s / total_len),
+			"topSpeedKmh": roundf(CarSpec.speed_to_scale_kmh(r_top)),
+		})
+	snapshot.standings = entries
+	return snapshot

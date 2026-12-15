@@ -14,7 +14,8 @@ if ! command -v godot >/dev/null 2>&1 || ! command -v keytool >/dev/null 2>&1; t
     PLAYHOUSE_FIREBASE_API_KEY \
     PLAYHOUSE_FIREBASE_PROJECT_ID \
     PLAYHOUSE_REMOTE_BASE_URL \
-    GODOT_ANDROID_SDK_PATH; do
+    GODOT_ANDROID_SDK_PATH \
+    GODOT_TIMEOUT_SEC; do
     if [[ -n "${!var:-}" ]]; then
       docker_args+=(-e "${var}=${!var}")
     fi
@@ -125,11 +126,28 @@ fi
 APK_OUTPUT="/workspace/playhouse-tv.apk"
 rm -f "${APK_OUTPUT}"
 
+if [[ ! -f /root/.local/share/godot/keystores/debug.keystore ]]; then
+  mkdir -p /root/.local/share/godot/keystores
+  keytool -genkeypair \
+    -keystore /root/.local/share/godot/keystores/debug.keystore \
+    -storepass android \
+    -keypass android \
+    -alias androiddebugkey \
+    -dname "CN=Android Debug,O=Android,C=US" \
+    -keyalg RSA \
+    -keysize 2048 \
+    -validity 10000 >/dev/null 2>&1
+fi
+
+GODOT_TIMEOUT_SEC="${GODOT_TIMEOUT_SEC:-300}"
+
 echo "==> Importing Godot project (${PROJECT_DIR})..."
-godot --headless --path "${PROJECT_DIR}" --import
+timeout --kill-after=15 "${GODOT_TIMEOUT_SEC}" \
+  godot --headless --path "${PROJECT_DIR}" --import
 
 echo "==> Exporting Android TV release APK to ${APK_OUTPUT}..."
-godot --headless --path "${PROJECT_DIR}" --export-release "Android TV" "${APK_OUTPUT}"
+timeout --kill-after=15 "${GODOT_TIMEOUT_SEC}" \
+  godot --headless --path "${PROJECT_DIR}" --export-release "Android TV" "${APK_OUTPUT}"
 
 if [[ ! -s "${APK_OUTPUT}" ]]; then
   echo "ERROR: Export completed but ${APK_OUTPUT} is missing or empty." >&2

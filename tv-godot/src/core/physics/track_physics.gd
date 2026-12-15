@@ -1,0 +1,803 @@
+class_name TrackPhysics extends RefCounted
+## Pure RefCounted on-track vehicle dynamics, flywheel boosters, rubber-banding, lateral rail physics, and suspension.
+
+static var _default_input: SimTypes.ControlInputData = null
+
+
+static func _get_default_input() -> SimTypes.ControlInputData:
+	if _default_input == null:
+		_default_input = SimTypes.ControlInputData.new()
+	return _default_input
+
+
+static func _compute_pack_metrics(
+	racer: StartingGrid.GridRacerState,
+	all_racers: Array,
+	spatial_index: SpatialIndex.TrackSpatialIndex,
+	racer_idx: int,
+	scratch: RigidBody.PhysicsScratch
+) -> void:
+	racer.drafting = false
+	var n: int = all_racers.size()
+	var grid: Array[StartingGrid.GridRacerState] = scratch.grid_racers if scratch.grid_ready else scratch.sync_grid_racers(all_racers)
+
+	if spatial_index != null and racer_idx >= 0 and spatial_index.count == n:
+		if not racer.airborne and not racer.finished and n > 1:
+			var rank: int = spatial_index.rank_of[racer_idx]
+			var order: Array[int] = spatial_index.order
+			var count: int = spatial_index.count
+			for k in range(rank + 1, count):
+				var other_idx: int = order[k]
+				var ds: float = spatial_index.racer_s[other_idx] - racer.s
+				if ds > 9.0:
+					break
+				var other: StartingGrid.GridRacerState = grid[other_idx]
+				if other == null:
+					continue
+				if (
+					ds > 1.5
+					and not other.airborne
+					and not other.in_water
+					and not other.in_ocean
+					and not other.respawning
+					and not other.waiting_to_start
+					and absf(other.lateral - racer.lateral) < 0.9
+				):
+					racer.drafting = true
+					break
+		var leader_s: float = maxf(racer.s, spatial_index.leader_s)
+		scratch.pack_mean_s = spatial_index.pack_mean_s if spatial_index.pack_count > 0 else racer.s
+		scratch.pack_count = spatial_index.pack_count
+		scratch.gap_behind_leader = maxf(0.0, leader_s - racer.s)
+		return
+
+	var leader_s: float = racer.s
+	var pack_sum_s: float = 0.0
+	var pack_count: int = 0
+
+	if n > 1:
+		for i in range(n):
+			var other: StartingGrid.GridRacerState = grid[i]
+			if other == null:
+				continue
+			if not other.waiting_to_start and not other.in_water and not other.in_ocean and not other.respawning:
+				if other.s > leader_s:
+					leader_s = other.s
+				pack_sum_s += other.s
+				pack_count += 1
+			if (
+				not racer.airborne
+				and not racer.finished
+				and other.id != racer.id
+				and not other.airborne
+				and not other.in_water
+				and not other.in_ocean
+				and not other.respawning
+			):
+				var ds: float = other.s - racer.s
+				if ds > 1.5 and ds < 9.0 and absf(other.lateral - racer.lateral) < 0.9:
+					racer.drafting = true
+
+	scratch.pack_mean_s = pack_sum_s / float(pack_count) if pack_count > 0 else racer.s
+	scratch.pack_count = pack_count
+	scratch.gap_behind_leader = maxf(0.0, leader_s - racer.s)
+
+
+static func _compute_rubber_band_and_min_speed(
+	racer: StartingGrid.GridRacerState,
+	sample: SimTypes.TrackSampleData,
+	input: SimTypes.ControlInputData,
+	all_racers: Array,
+	launch_pad_s: float,
+	grav_along_tangent: float,
+	cfg: PresetTypes.PhysicsConfigData,
+	scratch: RigidBody.PhysicsScratch
+) -> void:
+	var rb: float = clampf(cfg.rubber_banding, 0.0, 1.0)
+	var rubber_band_push: float = 0.0
+	var leader_trim_drag: float = 0.0
+
+	if (
+		rb > 0.01
+		and all_racers.size() > 1
+		and not racer.finished
+		and not sample.is_loop
+		and not racer.in_booster
+		and racer.s > launch_pad_s
+	):
+		var trigger_gap: float = lerpf(16.0, 1.8, rb)
+		var max_catchup_speed: float = lerpf(23.5, 36.0, rb)
+		if scratch.gap_behind_leader > trigger_gap and racer.speed < max_catchup_speed:
+			var excess_gap: float = scratch.gap_behind_leader - trigger_gap
+			var gain: float = lerpf(0.22, 2.2, rb * rb)
+			var max_boost: float = lerpf(5.5, 32.0, rb * rb)
+			rubber_band_push = minf(max_boost, excess_gap * gain + rb * rb * 3.2)
+			racer.rubber_band_active = true
+
+		if rb > 0.35 and scratch.pack_count > 1:
+			var cluster_strength: float = (rb - 0.35) / 0.65
+			var lead_ahead: float = maxf(0.0, racer.s - scratch.pack_mean_s)
+			var lead_threshold: float = lerpf(16.0, 1.8, cluster_strength)
+			var min_safe_cruise: float = lerpf(15.5, 11.5, cluster_strength)
+			if lead_ahead > lead_threshold and racer.speed > min_safe_cruise:
+				var trim_gain: float = lerpf(0.18, 1.65, cluster_strength * cluster_strength)
+				var max_trim: float = lerpf(2.0, 18.0, cluster_strength * cluster_strength)
+				leader_trim_drag = minf(max_trim, (lead_ahead - lead_threshold) * trim_gain)
+
+	if cfg.min_car_speed > 0.1 and not racer.finished and not input.brake and racer.s > launch_pad_s:
+		var loop_min_speed: float = (
+			maxf(cfg.min_car_speed, sqrt(cfg.gravity * 7.5) + 1.5)
+			if (sample.is_loop and sample.tangent.y > 0.1)
+			else cfg.min_car_speed
+		)
+		if racer.speed < loop_min_speed:
+			var rb_scale: float = lerpf(0.85, 1.8, rb)
+			var deficit: float = loop_min_speed - racer.speed
+			var uphill_comp: float = maxf(0.0, -grav_along_tangent)
+			var base_burst: float = minf(11.0 * rb_scale, (2.6 + deficit * 1.15) * rb_scale)
+			var reverse_kick: float = 16.0 if racer.speed < 0.0 else 0.0
+			var min_speed_burst: float = uphill_comp + base_burst + reverse_kick
+			rubber_band_push = maxf(rubber_band_push, min_speed_burst)
+			racer.rubber_band_active = true
+
+	scratch.rubber_band_push = rubber_band_push
+	scratch.leader_trim_drag = leader_trim_drag
+
+
+static func _compute_edge_avoidance_force(
+	racer: StartingGrid.GridRacerState,
+	course: SimTypes.TrackCourseData,
+	sample: SimTypes.TrackSampleData,
+	input: SimTypes.ControlInputData,
+	all_racers: Array,
+	min_lat_left: float,
+	max_lat_right: float,
+	launch_pad_s: float,
+	dt: float,
+	cfg: PresetTypes.PhysicsConfigData,
+	spatial_index: SpatialIndex.TrackSpatialIndex,
+	racer_idx: int,
+	scratch: RigidBody.PhysicsScratch
+) -> void:
+	if (
+		cfg.edge_avoidance <= 0.01
+		or racer.finished
+		or sample.is_loop
+		or racer.s <= launch_pad_s
+		or absf(input.steer) >= 0.05
+		or racer.speed <= 2.5
+	):
+		scratch.edge_avoid_force = 0.0
+		scratch.edge_steering_active = false
+		return
+
+	var raw_lanes: int = course.track_lanes if course.track_lanes > 0 else roundi(sample.half_width / 0.7)
+	var lanes: int = clampi(raw_lanes, 1, 10)
+	var lane_w: float = (sample.half_width * 2.0) / float(lanes)
+	var inner_span: float = maxf(0.2, max_lat_right - min_lat_left)
+	var edge_margin: float = minf(lane_w * 0.85, inner_span * 0.42)
+	var dist_right: float = maxf(0.0, max_lat_right - racer.lateral)
+	var dist_left: float = maxf(0.0, racer.lateral - min_lat_left)
+	var min_edge_dist: float = minf(dist_left, dist_right)
+	var edge_urgency: float = clampf(1.0 - min_edge_dist / maxf(0.14, edge_margin), 0.0, 1.0)
+
+	var n: int = all_racers.size()
+	var grid: Array[StartingGrid.GridRacerState] = scratch.grid_racers
+	var use_spatial: bool = (spatial_index != null and racer_idx >= 0 and spatial_index.count == n)
+
+	var blocked_ahead: bool = false
+	var near_count: int = 0
+
+	if use_spatial:
+		var rank: int = spatial_index.rank_of[racer_idx]
+		var order: Array[int] = spatial_index.order
+		var count: int = spatial_index.count
+		for k in range(rank + 1, count):
+			var other_idx: int = order[k]
+			var ds: float = spatial_index.racer_s[other_idx] - racer.s
+			if ds > 11.5:
+				break
+			var other: StartingGrid.GridRacerState = grid[other_idx]
+			if other == null or other.waiting_to_start or other.airborne or other.in_water or other.in_ocean or other.respawning:
+				continue
+			scratch.near_lat[near_count] = other.lateral
+			scratch.near_ds[near_count] = ds
+			near_count += 1
+			if ds > 0.8 and ds < 9.5 and absf(other.lateral - racer.lateral) < 0.82:
+				blocked_ahead = true
+		if edge_urgency <= 0.01 and not blocked_ahead:
+			racer.ai_lane_target = lerpf(racer.ai_lane_target, racer.lateral, minf(1.0, dt * 2.2))
+			scratch.edge_avoid_force = 0.0
+			scratch.edge_steering_active = false
+			return
+		var k_back: int = rank - 1
+		while k_back >= 0:
+			var other_idx: int = order[k_back]
+			var ds: float = spatial_index.racer_s[other_idx] - racer.s
+			if -ds > 1.0:
+				break
+			var other: StartingGrid.GridRacerState = grid[other_idx]
+			if other != null and not other.waiting_to_start and not other.airborne and not other.in_water and not other.in_ocean and not other.respawning:
+				scratch.near_lat[near_count] = other.lateral
+				scratch.near_ds[near_count] = ds
+				near_count += 1
+			k_back -= 1
+	else:
+		for i in range(n):
+			var other: StartingGrid.GridRacerState = grid[i]
+			if other == null or other.id == racer.id or other.waiting_to_start or other.airborne or other.in_water or other.in_ocean or other.respawning:
+				continue
+			var ds: float = other.s - racer.s
+			if ds > -1.0 and ds < 11.5:
+				scratch.near_lat[near_count] = other.lateral
+				scratch.near_ds[near_count] = ds
+				near_count += 1
+				if ds > 0.8 and ds < 9.5 and absf(other.lateral - racer.lateral) < 0.82:
+					blocked_ahead = true
+		if edge_urgency <= 0.01 and not blocked_ahead:
+			racer.ai_lane_target = lerpf(racer.ai_lane_target, racer.lateral, minf(1.0, dt * 2.2))
+			scratch.edge_avoid_force = 0.0
+			scratch.edge_steering_active = false
+			return
+
+	var safe_min: float = min_lat_left + minf(0.18, inner_span * 0.15)
+	var safe_max: float = max_lat_right - minf(0.18, inner_span * 0.15)
+	var best_target: float = 0.0
+
+	if lanes > 1:
+		for l in range(lanes):
+			var raw_center: float = -sample.half_width + (float(l) + 0.5) * lane_w
+			scratch.lane_centers[l] = clampf(raw_center, safe_min, safe_max)
+			scratch.lane_occ[l] = 0.0
+
+		for m in range(near_count):
+			var o_lat: float = scratch.near_lat[m]
+			var o_ds: float = scratch.near_ds[m]
+			var prox: float = 1.0 - maxf(0.0, o_ds) / 11.5
+			var prox_w: float = 4.0 + prox * 7.5
+			for l in range(lanes):
+				var lat_gap: float = absf(o_lat - scratch.lane_centers[l])
+				if lat_gap < 0.95:
+					scratch.lane_occ[l] += (1.0 - lat_gap / 0.95) * prox_w
+
+		var best_score: float = INF
+		for l in range(lanes):
+			var cand_lat: float = scratch.lane_centers[l]
+			var is_outer_lane: bool = lanes >= 3 and (l == 0 or l == lanes - 1)
+			var outer_penalty: float = 1.75 if is_outer_lane else 0.0
+			var move_penalty: float = absf(cand_lat - racer.lateral) * 0.58
+			var score: float = scratch.lane_occ[l] + outer_penalty + move_penalty
+			if score < best_score:
+				best_score = score
+				best_target = cand_lat
+
+	racer.ai_lane_target = lerpf(racer.ai_lane_target, best_target, minf(1.0, dt * 4.5))
+	var lat_err: float = racer.ai_lane_target - racer.lateral
+	var authority: float = maxf(edge_urgency, 0.45 if blocked_ahead else 0.0)
+	var desired_vel: float = clampf(lat_err * 2.2, -3.0, 3.0)
+	var raw_force: float = (desired_vel - racer.lateral_vel * 0.45) * (2.6 + authority * 3.2) * cfg.edge_avoidance
+	var cap: float = 6.5 * cfg.edge_avoidance
+	scratch.edge_avoid_force = clampf(raw_force, -cap, cap)
+	scratch.edge_steering_active = true
+
+
+static func _apply_lateral_and_rail_physics(
+	racer: StartingGrid.GridRacerState,
+	course: SimTypes.TrackCourseData,
+	sample: SimTypes.TrackSampleData,
+	input: SimTypes.ControlInputData,
+	all_racers: Array,
+	rail_geo: TrackGeometry.TrackRailGeometry,
+	min_lat_left: float,
+	max_lat_right: float,
+	launch_pad_s: float,
+	dt: float,
+	cfg: PresetTypes.PhysicsConfigData,
+	spatial_index: SpatialIndex.TrackSpatialIndex,
+	racer_idx: int,
+	scratch: RigidBody.PhysicsScratch
+) -> void:
+	var slide_scale: float = clampf(cfg.side_slide_scale, 0.0, 1.0)
+	var centrifugal_lat: float = -racer.speed * racer.speed * sample.curvature_lateral * 0.56 * slide_scale
+	var bank_grav_lat: float = -cfg.gravity * sample.right.y * 0.85 * slide_scale
+	var steer_force: float = (0.0 if racer.finished else input.steer) * 8.5 * racer.spec.lateral_grip
+
+	if (
+		cfg.edge_avoidance > 0.01
+		and not racer.finished
+		and not sample.is_loop
+		and racer.s > launch_pad_s
+		and absf(input.steer) < 0.05
+		and racer.speed > 2.5
+	):
+		_compute_edge_avoidance_force(
+			racer,
+			course,
+			sample,
+			input,
+			all_racers,
+			min_lat_left,
+			max_lat_right,
+			launch_pad_s,
+			dt,
+			cfg,
+			spatial_index,
+			racer_idx,
+			scratch
+		)
+	else:
+		scratch.edge_avoid_force = 0.0
+		scratch.edge_steering_active = false
+
+	var extra_no_slide_damp: float = 0.0 if scratch.edge_steering_active else (1.0 - slide_scale) * 1.6
+	var lat_damping: float = -racer.lateral_vel * (cfg.lateral_damping * racer.spec.lateral_grip + extra_no_slide_damp)
+
+	racer.lateral_vel += (steer_force + centrifugal_lat + bank_grav_lat + scratch.edge_avoid_force + lat_damping) * dt
+	racer.lateral += racer.lateral_vel * dt
+
+	var base_rail_h: float = maxf(0.25, cfg.rail_height)
+	var right_vault_speed: float = cfg.rail_vault_threshold * maxf(1.0, rail_geo.right_wall_height / base_rail_h)
+	var left_vault_speed: float = cfg.rail_vault_threshold * maxf(1.0, rail_geo.left_wall_height / base_rail_h)
+	var wall_bounce_e: float = clampf(0.15 + cfg.bounce_restitution * 0.88, 0.15, 0.85)
+	var is_banked: bool = absf(rail_geo.bank_angle) > 0.05
+	var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
+	var rail_rot_scale: float = 1.0 - fp * 0.78
+
+	scratch.centrifugal_lat = centrifugal_lat
+	scratch.bank_grav_lat = bank_grav_lat
+	scratch.vaulted = false
+
+	if racer.lateral > max_lat_right:
+		var impact_lat: float = racer.lateral_vel
+		if not sample.is_loop and impact_lat > right_vault_speed and racer.s > 14.0:
+			var vault_vel: Vector3 = (
+				sample.tangent * (racer.speed * 0.88)
+				+ sample.right * (impact_lat * 0.78)
+				+ rail_geo.flat_up * (2.8 + (impact_lat - right_vault_speed) * 0.35)
+			)
+			RigidBody.launch_into_free_flight(
+				racer,
+				vault_vel,
+				rail_geo.flat_up * 0.06,
+				0.5 * rail_rot_scale,
+				4.0 * rail_rot_scale,
+				-1.6 * rail_rot_scale,
+				false
+			)
+			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch)
+			scratch.vaulted = true
+			return
+		racer.lateral = max_lat_right
+		if impact_lat > 0.05:
+			racer.wall_scrub = minf(1.0, impact_lat * 0.35 + 0.12)
+			racer.lateral_vel = -impact_lat * wall_bounce_e
+			racer.speed *= maxf(0.88, 1.0 - impact_lat * 0.013)
+			racer.roll_vel -= minf(3.8, impact_lat * 0.55) * rail_rot_scale
+			racer.yaw_vel += minf(3.0, impact_lat * 0.38) * rail_rot_scale
+			racer.normal_vel += minf(0.35, impact_lat * 0.03) if is_banked else minf(0.9, impact_lat * 0.1)
+	elif racer.lateral < min_lat_left:
+		var impact_lat: float = -racer.lateral_vel
+		if not sample.is_loop and impact_lat > left_vault_speed and racer.s > 14.0:
+			var vault_vel: Vector3 = (
+				sample.tangent * (racer.speed * 0.88)
+				+ sample.right * (-impact_lat * 0.78)
+				+ rail_geo.flat_up * (2.8 + (impact_lat - left_vault_speed) * 0.35)
+			)
+			RigidBody.launch_into_free_flight(
+				racer,
+				vault_vel,
+				rail_geo.flat_up * 0.06,
+				0.5 * rail_rot_scale,
+				-4.0 * rail_rot_scale,
+				1.6 * rail_rot_scale,
+				false
+			)
+			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch)
+			scratch.vaulted = true
+			return
+		racer.lateral = min_lat_left
+		if impact_lat > 0.05:
+			racer.wall_scrub = minf(1.0, impact_lat * 0.35 + 0.12)
+			racer.lateral_vel = impact_lat * wall_bounce_e
+			racer.speed *= maxf(0.88, 1.0 - impact_lat * 0.013)
+			racer.roll_vel += minf(3.8, impact_lat * 0.55) * rail_rot_scale
+			racer.yaw_vel -= minf(3.0, impact_lat * 0.38) * rail_rot_scale
+			racer.normal_vel += minf(0.35, impact_lat * 0.03) if is_banked else minf(0.9, impact_lat * 0.1)
+
+
+static func _launch_into_ocean_dive(
+	racer: StartingGrid.GridRacerState,
+	course: SimTypes.TrackCourseData,
+	scratch: RigidBody.PhysicsScratch
+) -> void:
+	var lip := TrackGeometry.sample_track_at_s_into(course, course.total_length, scratch.lip_sample)
+	racer.s = course.total_length
+	var real_plunge_vel: Vector3 = (
+		lip.tangent * racer.speed
+		+ lip.right * racer.lateral_vel
+		+ lip.normal * maxf(0.0, racer.normal_vel)
+	)
+	racer.pos = lip.pos + lip.right * racer.lateral + lip.normal * (0.04 + racer.normal_offset)
+	RigidBody.launch_into_free_flight(racer, real_plunge_vel, Vector3.ZERO, 0.45, racer.lateral_vel * 0.15, 0.0, false)
+	racer.diving_to_ocean = true
+
+
+static func _step_on_track_suspension_and_pose(
+	racer: StartingGrid.GridRacerState,
+	course: SimTypes.TrackCourseData,
+	sample: SimTypes.TrackSampleData,
+	normal_accel: float,
+	centrifugal_lat: float,
+	bank_grav_lat: float,
+	dt: float,
+	cfg: PresetTypes.PhysicsConfigData,
+	scratch: RigidBody.PhysicsScratch,
+	hint_lo: int
+) -> int:
+	var down_pull: float = maxf(cfg.gravity * 0.6, normal_accel)
+	if racer.normal_offset > 0.0 or racer.normal_vel > 0.0:
+		racer.normal_vel -= down_pull * dt
+		racer.normal_offset += racer.normal_vel * dt
+		if racer.normal_offset > 0.36 and not sample.is_loop:
+			var hop_vel: Vector3 = (
+				sample.tangent * racer.speed
+				+ sample.right * racer.lateral_vel
+				+ sample.normal * racer.normal_vel
+			)
+			RigidBody.launch_into_free_flight(racer, hop_vel, Vector3.ZERO, 0.0, 0.0, 0.0, false)
+			return hint_lo
+		if racer.normal_offset <= 0.0:
+			racer.normal_offset = 0.0
+			if racer.normal_vel < -0.75:
+				racer.normal_vel = -racer.normal_vel * clampf(cfg.bounce_restitution * 0.86, 0.05, 0.72)
+			else:
+				racer.normal_vel = 0.0
+
+	var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
+	var slip_yaw_target: float = clampf(
+		-atan2(racer.lateral_vel, maxf(4.5, absf(racer.speed))) * 0.65,
+		-0.45,
+		0.45
+	)
+	var bank_roll_target: float = clampf(
+		(centrifugal_lat + bank_grav_lat) * 0.012 + racer.lateral_vel * 0.025,
+		-0.22,
+		0.22
+	)
+	var rot_damp_scale: float = clampf(cfg.angular_damping / 0.55, 0.25, 3.0)
+	var level_k: float = 44.0 + fp * 18.0
+	var pitch_damp: float = maxf(2.0 * sqrt(level_k) * 0.96, 6.2 * rot_damp_scale + fp * 7.5)
+	var roll_damp: float = maxf(2.0 * sqrt(level_k - 4.0) * 0.96, 5.6 * rot_damp_scale + fp * 7.0)
+
+	racer.pitch_vel += (-level_k * racer.pitch_offset - pitch_damp * racer.pitch_vel) * dt
+	racer.roll_vel += (-(level_k - 4.0) * (racer.roll_offset - bank_roll_target) - roll_damp * racer.roll_vel) * dt
+	racer.yaw_vel += (-26.0 * (racer.yaw_offset - slip_yaw_target) - 4.6 * rot_damp_scale * racer.yaw_vel) * dt
+
+	racer.pitch_offset = clampf(racer.pitch_offset + racer.pitch_vel * dt, -0.62, 0.62)
+	racer.roll_offset = clampf(racer.roll_offset + racer.roll_vel * dt, -0.62, 0.62)
+	racer.yaw_offset = clampf(racer.yaw_offset + racer.yaw_vel * dt, -0.72, 0.72)
+
+	var updated := scratch.updated_sample
+	var next_hint: int = hint_lo
+	if absf(racer.s - sample.s) < 1e-7:
+		updated.pos = sample.pos
+		updated.tangent = sample.tangent
+		updated.normal = sample.normal
+		updated.right = sample.right
+	else:
+		next_hint = RigidBody.sample_track_frame_into(course, racer.s, updated, hint_lo)
+	var body_tilt_clearance: float = minf(
+		0.18,
+		absf(sin(racer.pitch_offset)) * 0.42 + absf(sin(racer.roll_offset)) * 0.24
+	)
+	racer.pos = (
+		updated.pos
+		+ updated.right * racer.lateral
+		+ updated.normal * (0.02 + racer.normal_offset + body_tilt_clearance)
+	)
+	racer.forward = updated.tangent
+	racer.up = updated.normal
+	racer.right = updated.right
+	racer.vel = (
+		updated.tangent * racer.speed
+		+ updated.right * racer.lateral_vel
+		+ updated.normal * racer.normal_vel
+	)
+	racer.wheel_spin += (racer.speed / 0.2) * dt
+	return next_hint
+
+
+static func step_racer_physics(
+	racer_in: SimTypes.RacerStateData,
+	course: SimTypes.TrackCourseData,
+	input_in: SimTypes.ControlInputData,
+	all_racers: Array,
+	dt: float,
+	race_time: float,
+	allow_launch: bool,
+	cfg: PresetTypes.PhysicsConfigData = null,
+	spatial_index: SpatialIndex.TrackSpatialIndex = null,
+	racer_idx: int = -1,
+	scratch: RigidBody.PhysicsScratch = null
+) -> void:
+	var racer := racer_in as StartingGrid.GridRacerState
+	if racer == null:
+		return
+	step_grid_racer_physics(
+		racer,
+		course,
+		input_in,
+		all_racers,
+		dt,
+		race_time,
+		allow_launch,
+		cfg,
+		spatial_index,
+		racer_idx,
+		scratch
+	)
+
+
+static func step_grid_racer_physics(
+	racer: StartingGrid.GridRacerState,
+	course: SimTypes.TrackCourseData,
+	input_in: SimTypes.ControlInputData,
+	all_racers: Array,
+	dt: float,
+	race_time: float,
+	allow_launch: bool,
+	cfg: PresetTypes.PhysicsConfigData = null,
+	spatial_index: SpatialIndex.TrackSpatialIndex = null,
+	racer_idx: int = -1,
+	scratch: RigidBody.PhysicsScratch = null
+) -> void:
+	if racer == null or course == null or course.samples.is_empty():
+		return
+	var active_cfg: PresetTypes.PhysicsConfigData = cfg if cfg != null else PhysicsConfig.get_default_config()
+	var input: SimTypes.ControlInputData = input_in if input_in != null else _get_default_input()
+	var sc: RigidBody.PhysicsScratch = scratch if scratch != null else RigidBody.get_default_scratch()
+
+	racer.just_boosted = false
+	racer.just_landed_impact = 0.0
+	racer.just_splashed = false
+	racer.just_splashed_ocean = false
+	racer.just_respawned = false
+	racer.wall_scrub = 0.0
+	racer.rubber_band_active = false
+
+	if racer.spawn_pop_timer > 0.0:
+		racer.spawn_pop_timer = maxf(0.0, racer.spawn_pop_timer - dt)
+	if not allow_launch:
+		return
+
+	if racer.in_water:
+		WaterPhysics.step_open_ocean_finish_physics(racer, dt)
+		return
+	if racer.in_ocean or racer.respawning:
+		WaterPhysics.step_ocean_respawn_physics(racer, course, dt, sc.respawn_sample)
+		return
+	if racer.diving_to_ocean:
+		WaterPhysics.step_ocean_finish_dive_physics(racer, course, dt, race_time, active_cfg)
+		return
+
+	var gate_s: float = course.start_gate_s if course.start_gate_s > 0.0 else 12.6
+	var launch_pad_s: float = maxf(11.5, gate_s - 1.1)
+	if racer.s < launch_pad_s and racer.speed < 5.5 and not racer.finished and not racer.airborne:
+		racer.speed += 9.5 * dt
+
+	_compute_pack_metrics(racer, all_racers, spatial_index, racer_idx, sc)
+
+	if racer.airborne:
+		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, sc.pack_mean_s, sc)
+		return
+
+	var has_hint: bool = racer_idx >= 0 and racer_idx < sc.sample_hints.size()
+	var hint_lo: int = sc.sample_hints[racer_idx] if has_hint else -1
+	var sample := sc.track_sample
+	hint_lo = RigidBody.sample_track_fast_into(course, racer.s, sample, hint_lo)
+	if has_hint:
+		sc.sample_hints[racer_idx] = hint_lo
+
+	if sample.is_gap:
+		var launch_vel: Vector3 = (
+			sample.tangent * racer.speed
+			+ sample.right * racer.lateral_vel
+			+ sample.normal * maxf(0.0, racer.normal_vel)
+		)
+		var lip_pitch_kick: float = -clampf(sample.curvature_normal * racer.speed * 0.2, -1.0, 1.2)
+		var lip_roll_kick: float = clampf(racer.lateral_vel * 0.1, -1.0, 1.0)
+		RigidBody.launch_into_free_flight(
+			racer,
+			launch_vel,
+			Vector3.ZERO,
+			lip_pitch_kick,
+			lip_roll_kick,
+			-racer.lateral_vel * 0.04,
+			false
+		)
+		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc)
+		return
+
+	var gravity: float = active_cfg.gravity
+	var eff_mass: float = racer.spec.mass * active_cfg.car_weight
+	var grav_along_tangent: float = -gravity * sample.tangent.y
+	var grav_into_track: float = gravity * sample.normal.y
+	var centripetal: float = racer.speed * racer.speed * sample.curvature_normal
+	var aero_downforce: float = (
+		((racer.spec.downforce_coeff * active_cfg.downforce) / active_cfg.car_weight)
+		* racer.speed
+		* racer.speed
+		* (1.15 if input.tuck else 1.0)
+	)
+	var normal_accel: float = centripetal + grav_into_track + aero_downforce
+
+	racer.g_force = maxf(0.0, normal_accel / maxf(1.0, gravity))
+	if racer.g_force > racer.peak_g_force:
+		racer.peak_g_force = racer.g_force
+
+	if sample.is_loop and sample.normal.y < -0.2 and normal_accel < -0.8:
+		var detach_vel: Vector3 = sample.tangent * racer.speed + sample.right * racer.lateral_vel
+		RigidBody.launch_into_free_flight(racer, detach_vel, sample.normal * 0.14, 0.8, 0.35, 0.0, true)
+		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc)
+		return
+
+	var crest_hold_margin: float = active_cfg.crest_grip
+	if not sample.is_loop and racer.s > 13.0 and normal_accel < -crest_hold_margin:
+		var launch_vel: Vector3 = (
+			sample.tangent * racer.speed
+			+ sample.right * racer.lateral_vel
+			+ sample.normal * maxf(0.12, racer.normal_vel + (-normal_accel - crest_hold_margin) * 0.02)
+		)
+		var crest_pitch_kick: float = clampf(-sample.curvature_normal * racer.speed * 0.1, 0.08, 1.1)
+		RigidBody.launch_into_free_flight(
+			racer,
+			launch_vel,
+			sample.normal * 0.04,
+			crest_pitch_kick,
+			racer.lateral_vel * 0.08,
+			0.0,
+			false
+		)
+		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc)
+		return
+
+	var booster_accel: float = 0.0
+	var was_in_booster: bool = racer.in_booster
+	racer.in_booster = sample.is_booster and not racer.finished
+	if racer.in_booster:
+		var target_b: float = sample.booster_target_speed * racer.spec.booster_efficiency * active_cfg.booster_strength
+		if racer.speed < target_b:
+			booster_accel = minf(110.0, (target_b - racer.speed) * 9.5 + 34.0)
+		racer.kinetic_charge = minf(1.0, racer.kinetic_charge + dt * 1.1)
+		if not was_in_booster:
+			racer.just_boosted = true
+			racer.pitch_vel -= 1.6
+
+	var rolling_resist: float = racer.spec.rolling_coeff * active_cfg.rolling_resistance * maxf(0.0, normal_accel)
+	var effective_drag: float = racer.spec.drag_coeff * active_cfg.air_drag
+	if input.tuck and not racer.finished:
+		effective_drag *= 0.8
+	if racer.drafting:
+		effective_drag *= 0.78
+		racer.kinetic_charge = minf(1.0, racer.kinetic_charge + dt * 0.22)
+	var aero_drag: float = (effective_drag * racer.speed * absf(racer.speed)) / eff_mass
+
+	_compute_rubber_band_and_min_speed(
+		racer,
+		sample,
+		input,
+		all_racers,
+		launch_pad_s,
+		grav_along_tangent,
+		active_cfg,
+		sc
+	)
+
+	var kinetic_push: float = 0.0
+	if input.tuck and racer.kinetic_charge > 0.02 and not racer.finished and not racer.in_booster:
+		var drain: float = minf(racer.kinetic_charge, dt * 0.35)
+		racer.kinetic_charge -= drain
+		kinetic_push = 3.8 * racer.spec.booster_efficiency
+
+	var brake_decel: float = 18.0 * racer.spec.lateral_grip if (input.brake and not racer.finished) else 0.0
+	var sign_vel: float = 1.0 if racer.speed >= 0.0 else -1.0
+	var friction_sign: float = sign_vel if absf(racer.speed) > 0.05 else 0.0
+	var total_accel: float = (
+		grav_along_tangent
+		+ booster_accel
+		+ kinetic_push
+		+ sc.rubber_band_push
+		- sc.leader_trim_drag
+		- friction_sign * (rolling_resist + absf(aero_drag) + brake_decel)
+	)
+
+	racer.speed += total_accel * dt
+	if (
+		active_cfg.min_car_speed > 0.1
+		and not racer.finished
+		and not input.brake
+		and racer.s > launch_pad_s
+		and racer.speed < 0.0
+	):
+		racer.speed = minf(active_cfg.min_car_speed, maxf(2.5, active_cfg.min_car_speed * 0.45))
+
+	if not racer.finished and racer.speed < 2.2 and not input.brake and (not sample.is_loop or sample.normal.y > -0.15):
+		racer.stall_timer += dt
+		if racer.stall_timer > 1.5:
+			racer.speed = 18.0 if sample.is_loop else 14.5
+			racer.stall_timer = 0.0
+	elif racer.speed > 5.0:
+		racer.stall_timer = 0.0
+	else:
+		racer.stall_timer = maxf(0.0, racer.stall_timer - dt * 0.4)
+
+	var body_half_width: float = 0.36 + absf(sin(racer.yaw_offset)) * 0.32
+	var rail_geo: TrackGeometry.TrackRailGeometry = sc.rail_geo
+	var max_lat_right: float
+	var min_lat_left: float
+	if not sample.is_loop and absf(sample.bank_angle) >= 1e-5:
+		TrackGeometry.compute_track_rail_geometry_into(sample, active_cfg.rail_height, rail_geo)
+		max_lat_right = rail_geo.max_lat_for_body(body_half_width)
+		min_lat_left = rail_geo.min_lat_for_body(body_half_width)
+	else:
+		var hw: float = sample.half_width
+		var wall_h: float = clampf(active_cfg.rail_height, 0.25, 1.0)
+		rail_geo.bank_angle = 0.0
+		rail_geo.flat_up = sample.normal
+		rail_geo.flat_right = sample.right
+		rail_geo.left_wall_height = wall_h
+		rail_geo.right_wall_height = wall_h
+		max_lat_right = maxf(0.06, hw - body_half_width)
+		min_lat_left = minf(-0.06, -hw + body_half_width)
+
+	_apply_lateral_and_rail_physics(
+		racer,
+		course,
+		sample,
+		input,
+		all_racers,
+		rail_geo,
+		min_lat_left,
+		max_lat_right,
+		launch_pad_s,
+		dt,
+		active_cfg,
+		spatial_index,
+		racer_idx,
+		sc
+	)
+	if sc.vaulted:
+		return
+
+	var apex_factor: float = maxf(0.84, 1.0 - racer.lateral * sample.curvature_lateral)
+	racer.s += (racer.speed / apex_factor) * dt
+	if racer.s < 0.2:
+		racer.s = 0.2
+		racer.speed = maxf(0.0, racer.speed)
+
+	while (
+		racer.checkpoint_index < course.checkpoints.size()
+		and racer.s >= course.checkpoints[racer.checkpoint_index]
+	):
+		racer.checkpoint_index += 1
+	if racer.speed > racer.top_speed:
+		racer.top_speed = racer.speed
+
+	if not course.is_endless_demo and racer.s >= course.total_length - 0.15:
+		_launch_into_ocean_dive(racer, course, sc)
+		return
+
+	var next_hint: int = _step_on_track_suspension_and_pose(
+		racer,
+		course,
+		sample,
+		normal_accel,
+		sc.centrifugal_lat,
+		sc.bank_grav_lat,
+		dt,
+		active_cfg,
+		sc,
+		hint_lo
+	)
+	if has_hint:
+		sc.sample_hints[racer_idx] = next_hint

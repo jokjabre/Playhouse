@@ -1,0 +1,362 @@
+class_name LightingPresets extends RefCounted
+## Mobile Vulkan HDR lighting, ACES tonemapping, ProceduralSkyMaterial IBL,
+## Mali-tuned quarter-res glow, and tight single-DirectionalLight3D shadow setup
+## for day, sunset, and night modes.
+
+const DEFAULT_LIGHTING_MODE: String = "day"
+const DEFAULT_DAY_SKY_HEX: String = "#9CD0F5"
+const DEFAULT_DAY_OCEAN_HEX: String = "#35AEE0"
+const SHADOW_ATLAS_SIZE: int = 2048
+
+
+class LightingPresetData extends RefCounted:
+	var mode_id: String = "day"
+	var sun_color: Color = Color(1.0, 0.969, 0.902)
+	var sun_energy_mult: float = 1.45
+	var sun_offset: Vector3 = Vector3(68.0, 105.0, 54.0)
+	var sun_angle_max: float = 20.0
+	var sun_curve: float = 0.14
+
+	var default_sky_color: Color = Color(0.612, 0.816, 0.961)
+	var sky_top_color: Color = Color(0.24, 0.59, 0.94)
+	var sky_horizon_blend_color: Color = Color(0.965, 0.933, 0.886)
+	var sky_curve: float = 0.22
+	var sky_energy_base: float = 1.05
+
+	var ground_bottom_color: Color = Color(0.22, 0.58, 0.78)
+	var ground_horizon_color: Color = Color(0.79, 0.91, 0.97)
+	var ground_curve: float = 0.12
+	var ground_energy_base: float = 0.95
+
+	var ambient_light_color: Color = Color(0.737, 0.890, 1.0)
+	var ambient_sky_contribution: float = 0.72
+	var ambient_energy_scale: float = 0.65
+
+	var fog_blend_color: Color = Color(0.933, 0.965, 0.988)
+	var fog_blend_amount: float = 0.62
+	var fog_density: float = 0.85
+
+	var glow_enabled: bool = false
+	var glow_intensity: float = 0.45
+	var glow_strength: float = 0.82
+	var glow_hdr_threshold: float = 1.08
+
+	var default_ocean_color: Color = Color(0.208, 0.682, 0.878)
+	var deep_ocean_color: Color = Color(0.043, 0.435, 0.627)
+	var foam_color: Color = Color(0.95, 0.98, 1.0)
+	var sun_glint_color: Color = Color(1.0, 0.97, 0.90)
+	var ocean_spec_boost: float = 1.0
+
+
+var _preset_builders: Dictionary = {}
+var _preset_cache: Dictionary = {}
+var _fallback_config: PresetTypes.PhysicsConfigData = PresetTypes.PhysicsConfigData.new()
+
+
+func _init() -> void:
+	_preset_builders = {
+		"day": Callable(self, &"_build_day_preset"),
+		"sunset": Callable(self, &"_build_sunset_preset"),
+		"night": Callable(self, &"_build_night_preset")
+	}
+
+
+func normalize_mode(lighting_mode: String) -> String:
+	if _preset_builders.has(lighting_mode):
+		return lighting_mode
+	return DEFAULT_LIGHTING_MODE
+
+
+func get_preset(lighting_mode: String) -> LightingPresetData:
+	var mode: String = normalize_mode(lighting_mode)
+	if _preset_cache.has(mode):
+		return _preset_cache[mode] as LightingPresetData
+
+	var builder: Callable = _preset_builders[mode]
+	var preset: LightingPresetData = builder.call() as LightingPresetData
+	_preset_cache[mode] = preset
+	return preset
+
+
+func configure_world_environment(
+	world_env: WorldEnvironment,
+	lighting_mode: String,
+	physics_config: PresetTypes.PhysicsConfigData
+) -> LightingPresetData:
+	var cfg: PresetTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
+	var mode: String = normalize_mode(lighting_mode)
+	var preset: LightingPresetData = get_preset(mode)
+
+	var env: Environment = world_env.environment
+	if env == null:
+		env = Environment.new()
+		world_env.environment = env
+
+	var sky: Sky = env.sky
+	if sky == null:
+		sky = Sky.new()
+		sky.radiance_size = Sky.RADIANCE_SIZE_128
+		sky.process_mode = Sky.PROCESS_MODE_AUTOMATIC
+		env.sky = sky
+
+	var sky_mat: ProceduralSkyMaterial = sky.sky_material as ProceduralSkyMaterial
+	if sky_mat == null:
+		sky_mat = ProceduralSkyMaterial.new()
+		sky.sky_material = sky_mat
+
+	var sky_base: Color = resolve_sky_color(mode, cfg)
+	var ocean_base: Color = resolve_ocean_color(mode, cfg)
+	var horizon_tint: Color = sky_base.lerp(preset.sky_horizon_blend_color, 0.52 if mode == "sunset" else 0.45)
+	var fog_col: Color = sky_base.lerp(preset.fog_blend_color, preset.fog_blend_amount)
+
+	sky_mat.sky_top_color = sky_base.lerp(preset.sky_top_color, 0.55)
+	sky_mat.sky_horizon_color = horizon_tint
+	sky_mat.sky_curve = preset.sky_curve
+	sky_mat.sky_energy_multiplier = preset.sky_energy_base + clampf(cfg.visual_reflection, 0.0, 1.5) * 0.25
+
+	sky_mat.ground_bottom_color = ocean_base.lerp(preset.ground_bottom_color, 0.45)
+	sky_mat.ground_horizon_color = horizon_tint.lerp(preset.ground_horizon_color, 0.35)
+	sky_mat.ground_curve = preset.ground_curve
+	sky_mat.ground_energy_multiplier = preset.ground_energy_base
+
+	sky_mat.sun_angle_max = preset.sun_angle_max
+	sky_mat.sun_curve = preset.sun_curve
+	sky_mat.use_debanding = true
+
+	env.background_mode = Environment.BG_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = clampf(cfg.visual_exposure, 0.45, 2.2)
+	env.tonemap_white = 6.0
+
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_BG
+	env.ambient_light_sky_contribution = preset.ambient_sky_contribution
+	env.ambient_light_color = preset.ambient_light_color
+	env.ambient_light_energy = clampf(cfg.visual_ambient_intensity * preset.ambient_energy_scale, 0.35, 2.2)
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
+
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = fog_col
+	env.fog_density = preset.fog_density
+	env.fog_depth_begin = 260.0
+	env.fog_depth_end = 1050.0
+	env.fog_depth_curve = 1.0
+	env.fog_sky_affect = 0.25
+
+	var want_glow: bool = preset.glow_enabled or cfg.visual_bloom > 0.01
+	env.glow_enabled = want_glow
+	if want_glow:
+		env.glow_normalized = true
+		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+		env.glow_hdr_threshold = preset.glow_hdr_threshold
+		env.glow_hdr_scale = 1.5
+		env.glow_intensity = clampf(preset.glow_intensity + cfg.visual_bloom * 0.75, 0.15, 1.35)
+		env.glow_strength = preset.glow_strength
+		env.glow_bloom = clampf(cfg.visual_bloom * 0.22, 0.0, 0.20)
+		# Skip level 0 (half-res) and levels 4..6 for minimal bandwidth on Mali Android TV GPUs.
+		env.set_glow_level(0, 0.0)
+		env.set_glow_level(1, 0.65)
+		env.set_glow_level(2, 0.85)
+		env.set_glow_level(3, 0.35)
+		env.set_glow_level(4, 0.0)
+		env.set_glow_level(5, 0.0)
+		env.set_glow_level(6, 0.0)
+
+	return preset
+
+
+func configure_directional_light(
+	sun_light: DirectionalLight3D,
+	lighting_mode: String,
+	physics_config: PresetTypes.PhysicsConfigData,
+	focus_pos: Vector3 = Vector3.ZERO
+) -> void:
+	if sun_light == null:
+		return
+
+	var cfg: PresetTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
+	var mode: String = normalize_mode(lighting_mode)
+	var preset: LightingPresetData = get_preset(mode)
+
+	RenderingServer.directional_shadow_atlas_set_size(SHADOW_ATLAS_SIZE, true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
+
+	sun_light.light_color = preset.sun_color
+	sun_light.light_energy = clampf(cfg.visual_sun_intensity * preset.sun_energy_mult, 0.25, 4.0)
+	sun_light.light_angular_distance = 0.6
+
+	sun_light.shadow_enabled = true
+	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun_light.directional_shadow_max_distance = 105.0
+	sun_light.directional_shadow_fade_start = 0.85
+	sun_light.directional_shadow_pancake_size = 20.0
+	sun_light.directional_shadow_blend_splits = false
+	sun_light.shadow_bias = 0.03
+	sun_light.shadow_normal_bias = 1.0
+	sun_light.shadow_blur = 0.0
+
+	sun_light.transform = compute_sun_transform(preset.sun_offset, focus_pos)
+
+
+func compute_sun_transform(sun_offset: Vector3, focus_pos: Vector3) -> Transform3D:
+	var sun_dir: Vector3 = sun_offset.normalized()
+	var up_vec: Vector3 = Vector3.UP if absf(sun_dir.dot(Vector3.UP)) < 0.99 else Vector3.FORWARD
+	var light_basis: Basis = Basis.looking_at(-sun_dir, up_vec)
+	return Transform3D(light_basis, focus_pos + sun_offset)
+
+
+func resolve_sky_color(lighting_mode: String, physics_config: PresetTypes.PhysicsConfigData) -> Color:
+	var mode: String = normalize_mode(lighting_mode)
+	var preset: LightingPresetData = get_preset(mode)
+	if physics_config == null:
+		return preset.default_sky_color
+
+	var raw_hex: String = physics_config.visual_sky_color
+	var parsed: Color = Color.from_string(raw_hex, preset.default_sky_color)
+	if mode != "day" and raw_hex.to_upper() == DEFAULT_DAY_SKY_HEX:
+		return preset.default_sky_color
+	if mode == "night":
+		return parsed.lerp(preset.default_sky_color, 0.72)
+	if mode == "sunset":
+		return parsed.lerp(preset.default_sky_color, 0.40)
+	return parsed
+
+
+func resolve_ocean_color(lighting_mode: String, physics_config: PresetTypes.PhysicsConfigData) -> Color:
+	var mode: String = normalize_mode(lighting_mode)
+	var preset: LightingPresetData = get_preset(mode)
+	if physics_config == null:
+		return preset.default_ocean_color
+
+	var raw_hex: String = physics_config.visual_ocean_color
+	var parsed: Color = Color.from_string(raw_hex, preset.default_ocean_color)
+	if mode != "day" and raw_hex.to_upper() == DEFAULT_DAY_OCEAN_HEX:
+		return preset.default_ocean_color
+	if mode == "night":
+		return parsed.lerp(preset.default_ocean_color, 0.55)
+	if mode == "sunset":
+		return parsed.lerp(preset.default_ocean_color, 0.35)
+	return parsed
+
+
+func _build_day_preset() -> LightingPresetData:
+	var p := LightingPresetData.new()
+	p.mode_id = "day"
+	p.sun_color = Color(1.0, 0.969, 0.902)
+	p.sun_energy_mult = 0.70
+	p.sun_offset = Vector3(68.0, 105.0, 54.0)
+	p.sun_angle_max = 18.0
+	p.sun_curve = 0.14
+
+	p.default_sky_color = Color.from_string("#9CD0F5", Color(0.612, 0.816, 0.961))
+	p.sky_top_color = Color(0.20, 0.56, 0.94)
+	p.sky_horizon_blend_color = Color(0.94, 0.93, 0.90)
+	p.sky_curve = 0.22
+	p.sky_energy_base = 0.72
+
+	p.ground_bottom_color = Color(0.16, 0.48, 0.72)
+	p.ground_horizon_color = Color(0.72, 0.86, 0.95)
+	p.ground_curve = 0.12
+	p.ground_energy_base = 0.60
+
+	p.ambient_light_color = Color(0.70, 0.87, 1.0)
+	p.ambient_sky_contribution = 0.68
+	p.ambient_energy_scale = 0.28
+
+	p.fog_blend_color = Color(0.80, 0.91, 0.98)
+	p.fog_blend_amount = 0.45
+	p.fog_density = 1.0
+
+	p.glow_enabled = false
+	p.glow_intensity = 0.35
+	p.glow_strength = 0.80
+	p.glow_hdr_threshold = 1.12
+
+	p.default_ocean_color = Color.from_string("#2698CC", Color(0.149, 0.596, 0.800))
+	p.deep_ocean_color = Color(0.032, 0.340, 0.560)
+	p.foam_color = Color(0.95, 0.98, 1.0)
+	p.sun_glint_color = Color(1.0, 0.98, 0.92)
+	p.ocean_spec_boost = 0.85
+	return p
+
+
+func _build_sunset_preset() -> LightingPresetData:
+	var p := LightingPresetData.new()
+	p.mode_id = "sunset"
+	p.sun_color = Color(1.0, 0.702, 0.420)
+	p.sun_energy_mult = 0.80
+	p.sun_offset = Vector3(95.0, 34.0, 62.0)
+	p.sun_angle_max = 26.0
+	p.sun_curve = 0.18
+
+	p.default_sky_color = Color.from_string("#F49D6E", Color(0.957, 0.616, 0.431))
+	p.sky_top_color = Color(0.46, 0.34, 0.56)
+	p.sky_horizon_blend_color = Color(1.0, 0.698, 0.490)
+	p.sky_curve = 0.18
+	p.sky_energy_base = 0.80
+
+	p.ground_bottom_color = Color(0.16, 0.36, 0.52)
+	p.ground_horizon_color = Color(0.92, 0.65, 0.48)
+	p.ground_curve = 0.14
+	p.ground_energy_base = 0.62
+
+	p.ambient_light_color = Color(0.965, 0.663, 0.510)
+	p.ambient_sky_contribution = 0.70
+	p.ambient_energy_scale = 0.38
+
+	p.fog_blend_color = Color(0.965, 0.725, 0.580)
+	p.fog_blend_amount = 0.42
+	p.fog_density = 1.0
+
+	p.glow_enabled = true
+	p.glow_intensity = 0.50
+	p.glow_strength = 0.86
+	p.glow_hdr_threshold = 1.15
+
+	p.default_ocean_color = Color.from_string("#247BA0", Color(0.141, 0.482, 0.627))
+	p.deep_ocean_color = Color(0.055, 0.235, 0.361)
+	p.foam_color = Color(1.0, 0.88, 0.78)
+	p.sun_glint_color = Color(1.0, 0.76, 0.48)
+	p.ocean_spec_boost = 1.10
+	return p
+
+
+func _build_night_preset() -> LightingPresetData:
+	var p := LightingPresetData.new()
+	p.mode_id = "night"
+	p.sun_color = Color(0.663, 0.784, 1.0)
+	p.sun_energy_mult = 0.92
+	p.sun_offset = Vector3(-45.0, 78.0, 52.0)
+	p.sun_angle_max = 12.0
+	p.sun_curve = 0.12
+
+	p.default_sky_color = Color.from_string("#0F1B3D", Color(0.059, 0.106, 0.239))
+	p.sky_top_color = Color(0.035, 0.067, 0.165)
+	p.sky_horizon_blend_color = Color(0.106, 0.176, 0.322)
+	p.sky_curve = 0.24
+	p.sky_energy_base = 0.72
+
+	p.ground_bottom_color = Color(0.055, 0.145, 0.265)
+	p.ground_horizon_color = Color(0.11, 0.21, 0.38)
+	p.ground_curve = 0.16
+	p.ground_energy_base = 0.65
+
+	p.ambient_light_color = Color(0.24, 0.36, 0.58)
+	p.ambient_sky_contribution = 0.62
+	p.ambient_energy_scale = 0.60
+
+	p.fog_blend_color = Color(0.071, 0.133, 0.259)
+	p.fog_blend_amount = 0.55
+	p.fog_density = 1.0
+
+	p.glow_enabled = true
+	p.glow_intensity = 0.68
+	p.glow_strength = 0.92
+	p.glow_hdr_threshold = 0.98
+
+	p.default_ocean_color = Color.from_string("#0F3B5F", Color(0.059, 0.231, 0.373))
+	p.deep_ocean_color = Color(0.027, 0.110, 0.212)
+	p.foam_color = Color(0.74, 0.85, 0.98)
+	p.sun_glint_color = Color(0.78, 0.88, 1.0)
+	p.ocean_spec_boost = 0.85
+	return p

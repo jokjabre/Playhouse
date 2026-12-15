@@ -1,0 +1,421 @@
+class_name OverSeaEnvironment extends EnvironmentProvider
+## Coastal over-sea EnvironmentProvider for Mobile Vulkan TV rendering:
+## - Single subdivided ocean plane with stylized vertex ripples, Fresnel sky reflection & sun glint
+## - Single MultiMeshInstance3D batching animated splash-zone rings + dynamic ocean splash ripples
+## - ACES WorldEnvironment with ProceduralSkyMaterial IBL + single orthogonal DirectionalLight3D
+
+const LOCATION_ID: String = "over-sea"
+const OCEAN_SIZE: float = 3600.0
+const OCEAN_SUBDIVISIONS: int = 48
+const OCEAN_GRID_SNAP: float = 25.0
+
+const STATIC_SPLASH_RING_COUNT: int = 3
+const DYNAMIC_RIPPLE_COUNT: int = 9
+const TOTAL_RING_INSTANCES: int = 12
+const DYNAMIC_RIPPLE_DURATION: float = 1.45
+
+const OCEAN_SHADER: Shader = preload("res://src/rendering/environment/ocean.gdshader")
+
+var _lighting_presets: LightingPresets = LightingPresets.new()
+var _current_lighting_mode: String = "day"
+var _current_physics_config: PresetTypes.PhysicsConfigData = PresetTypes.PhysicsConfigData.new()
+var _current_preset: LightingPresets.LightingPresetData = null
+
+var _world_env: WorldEnvironment = null
+var _sun_light: DirectionalLight3D = null
+var _ocean_mesh: MeshInstance3D = null
+var _ocean_material: ShaderMaterial = null
+var _rings_multimesh_inst: MultiMeshInstance3D = null
+var _rings_multimesh: MultiMesh = null
+
+var _elapsed: float = 0.0
+var _ocean_visible: bool = true
+var _coastal_decor_visible: bool = true
+var _splash_zone_active: bool = false
+var _splash_center: Vector3 = Vector3.ZERO
+var _splash_radius: float = 18.0
+var _splash_water_level: float = 0.0
+var _ocean_y: float = 0.0
+var _last_ocean_snap_x: float = 1.0e9
+var _last_ocean_snap_z: float = 1.0e9
+var _sun_focus: Vector3 = Vector3.ZERO
+
+var _ripple_cursor: int = 0
+var _ripple_active: PackedByteArray = PackedByteArray()
+var _ripple_age: PackedFloat32Array = PackedFloat32Array()
+var _ripple_x: PackedFloat32Array = PackedFloat32Array()
+var _ripple_y: PackedFloat32Array = PackedFloat32Array()
+var _ripple_z: PackedFloat32Array = PackedFloat32Array()
+
+## Pre-allocated scratch values for zero-GC update_environment().
+var _scratch_basis: Basis = Basis.IDENTITY
+var _scratch_xform: Transform3D = Transform3D.IDENTITY
+var _scratch_pos: Vector3 = Vector3.ZERO
+var _scratch_scale: Vector3 = Vector3.ONE
+var _scratch_color: Color = Color(1.0, 1.0, 1.0, 0.0)
+var _hidden_xform: Transform3D = Transform3D(
+	Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)),
+	Vector3(0.0, -500.0, 0.0)
+)
+var _hidden_color: Color = Color(1.0, 1.0, 1.0, 0.0)
+var _ring_base_color: Color = Color(0.96, 0.99, 1.0, 1.0)
+
+
+func _init() -> void:
+	name = "OverSeaEnvironment"
+	_ripple_active.resize(DYNAMIC_RIPPLE_COUNT)
+	_ripple_age.resize(DYNAMIC_RIPPLE_COUNT)
+	_ripple_x.resize(DYNAMIC_RIPPLE_COUNT)
+	_ripple_y.resize(DYNAMIC_RIPPLE_COUNT)
+	_ripple_z.resize(DYNAMIC_RIPPLE_COUNT)
+	_reset_ripple_pool()
+
+
+func get_location_id() -> String:
+	return LOCATION_ID
+
+
+func setup_environment(
+	course: SimTypes.TrackCourseData,
+	lighting_mode: String = "day",
+	physics_config: PresetTypes.PhysicsConfigData = null
+) -> void:
+	_ensure_scene_nodes()
+	_reset_ripple_pool()
+	_elapsed = 0.0
+	_last_ocean_snap_x = 1.0e9
+	_last_ocean_snap_z = 1.0e9
+
+	if course != null and not course.is_endless_demo and course.splash_zone != null and course.splash_zone.water_level > -50.0:
+		_splash_zone_active = true
+		_splash_center = course.splash_zone.center
+		_splash_radius = maxf(course.splash_zone.radius, 6.0)
+		_splash_water_level = course.splash_zone.water_level
+		_ocean_y = _splash_water_level
+		_coastal_decor_visible = true
+	else:
+		_splash_zone_active = false
+		_splash_center = Vector3.ZERO
+		_splash_radius = 1.0
+		_splash_water_level = 0.0
+		_ocean_y = 0.0
+		_coastal_decor_visible = false
+
+	_sun_focus = _splash_center if _splash_zone_active else Vector3.ZERO
+	apply_lighting(lighting_mode, physics_config)
+	_sync_ocean_splash_uniforms()
+	update_environment(0.0, _sun_focus)
+
+
+func apply_lighting(
+	lighting_mode: String = "day",
+	physics_config: PresetTypes.PhysicsConfigData = null
+) -> void:
+	_ensure_scene_nodes()
+	_current_lighting_mode = _lighting_presets.normalize_mode(lighting_mode)
+	if physics_config != null:
+		_current_physics_config = physics_config
+	elif _current_physics_config == null:
+		_current_physics_config = PresetTypes.PhysicsConfigData.new()
+
+	_current_preset = _lighting_presets.configure_world_environment(
+		_world_env,
+		_current_lighting_mode,
+		_current_physics_config
+	)
+	_lighting_presets.configure_directional_light(
+		_sun_light,
+		_current_lighting_mode,
+		_current_physics_config,
+		_sun_focus
+	)
+	_apply_ocean_lighting_uniforms()
+
+
+func update_environment(dt: float, camera_pos: Vector3) -> void:
+	if _ocean_mesh == null or _rings_multimesh == null:
+		return
+
+	var safe_dt: float = maxf(dt, 0.0)
+	_elapsed += safe_dt
+
+	if _ocean_visible:
+		var snap_x: float = snappedf(camera_pos.x, OCEAN_GRID_SNAP)
+		var snap_z: float = snappedf(camera_pos.z, OCEAN_GRID_SNAP)
+		if snap_x != _last_ocean_snap_x or snap_z != _last_ocean_snap_z:
+			_last_ocean_snap_x = snap_x
+			_last_ocean_snap_z = snap_z
+			_ocean_mesh.position = Vector3(snap_x, _ocean_y, snap_z)
+
+	var show_static: bool = _update_static_splash_rings()
+	var active_dynamic: int = _update_dynamic_ripples(safe_dt)
+	_rings_multimesh_inst.visible = _ocean_visible and (show_static or active_dynamic > 0)
+
+
+func teardown_environment() -> void:
+	_reset_ripple_pool()
+	_dispose_child_node(_rings_multimesh_inst)
+	_rings_multimesh_inst = null
+	_rings_multimesh = null
+
+	_dispose_child_node(_ocean_mesh)
+	_ocean_mesh = null
+	_ocean_material = null
+
+	_dispose_child_node(_sun_light)
+	_sun_light = null
+
+	_dispose_child_node(_world_env)
+	_world_env = null
+
+	_current_preset = null
+	_last_ocean_snap_x = 1.0e9
+	_last_ocean_snap_z = 1.0e9
+
+
+func update_sun_target(focus_pos: Vector3) -> void:
+	if _sun_light == null or _current_preset == null:
+		return
+	if focus_pos.distance_squared_to(_sun_focus) < 0.25:
+		return
+	_sun_focus = focus_pos
+	_sun_light.transform = _lighting_presets.compute_sun_transform(_current_preset.sun_offset, _sun_focus)
+
+
+func trigger_ocean_ripple(world_pos: Vector3) -> void:
+	if not _ocean_visible or _rings_multimesh == null:
+		return
+	var slot: int = _ripple_cursor
+	_ripple_cursor = (_ripple_cursor + 1) % DYNAMIC_RIPPLE_COUNT
+	_ripple_active[slot] = 1
+	_ripple_age[slot] = 0.0
+	_ripple_x[slot] = world_pos.x
+	_ripple_y[slot] = _ocean_y + 0.07 + float(slot) * 0.003
+	_ripple_z[slot] = world_pos.z
+
+
+func set_ocean_visible(visible: bool) -> void:
+	_ocean_visible = visible
+	if _ocean_mesh != null:
+		_ocean_mesh.visible = visible
+	if _rings_multimesh_inst != null:
+		_rings_multimesh_inst.visible = visible
+
+
+func set_coastal_decor_visible(visible: bool) -> void:
+	_coastal_decor_visible = visible
+	_sync_ocean_splash_uniforms()
+
+
+func _ensure_scene_nodes() -> void:
+	if _world_env == null or not is_instance_valid(_world_env):
+		_world_env = WorldEnvironment.new()
+		_world_env.name = "WorldEnvironment"
+		add_child(_world_env)
+
+	if _sun_light == null or not is_instance_valid(_sun_light):
+		_sun_light = DirectionalLight3D.new()
+		_sun_light.name = "SunLight"
+		add_child(_sun_light)
+
+	if _ocean_mesh == null or not is_instance_valid(_ocean_mesh):
+		_ocean_material = ShaderMaterial.new()
+		_ocean_material.shader = OCEAN_SHADER
+
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(OCEAN_SIZE, OCEAN_SIZE)
+		plane.subdivide_width = OCEAN_SUBDIVISIONS
+		plane.subdivide_depth = OCEAN_SUBDIVISIONS
+
+		_ocean_mesh = MeshInstance3D.new()
+		_ocean_mesh.name = "OceanSurface"
+		_ocean_mesh.mesh = plane
+		_ocean_mesh.material_override = _ocean_material
+		_ocean_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_ocean_mesh.extra_cull_margin = 8.0
+		_ocean_mesh.visible = _ocean_visible
+		add_child(_ocean_mesh)
+
+	if _rings_multimesh_inst == null or not is_instance_valid(_rings_multimesh_inst):
+		_rings_multimesh = MultiMesh.new()
+		_rings_multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		_rings_multimesh.use_colors = true
+		_rings_multimesh.mesh = _build_ring_mesh()
+		_rings_multimesh.instance_count = TOTAL_RING_INSTANCES
+		_rings_multimesh.visible_instance_count = TOTAL_RING_INSTANCES
+
+		for i in range(TOTAL_RING_INSTANCES):
+			_rings_multimesh.set_instance_transform(i, _hidden_xform)
+			_rings_multimesh.set_instance_color(i, _hidden_color)
+
+		_rings_multimesh_inst = MultiMeshInstance3D.new()
+		_rings_multimesh_inst.name = "SplashRings"
+		_rings_multimesh_inst.multimesh = _rings_multimesh
+		_rings_multimesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_rings_multimesh_inst.custom_aabb = AABB(
+			Vector3(-2500.0, -50.0, -2500.0),
+			Vector3(5000.0, 100.0, 5000.0)
+		)
+		_rings_multimesh_inst.visible = _ocean_visible
+		add_child(_rings_multimesh_inst)
+
+
+func _build_ring_mesh() -> ArrayMesh:
+	const SEGMENTS: int = 36
+	const INNER_R: float = 0.84
+	const OUTER_R: float = 1.00
+
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+
+	vertices.resize((SEGMENTS + 1) * 2)
+	normals.resize((SEGMENTS + 1) * 2)
+
+	for i in range(SEGMENTS + 1):
+		var angle: float = (float(i) / float(SEGMENTS)) * TAU
+		var ca: float = cos(angle)
+		var sa: float = sin(angle)
+		var v_idx: int = i * 2
+		vertices[v_idx] = Vector3(ca * INNER_R, 0.0, sa * INNER_R)
+		vertices[v_idx + 1] = Vector3(ca * OUTER_R, 0.0, sa * OUTER_R)
+		normals[v_idx] = Vector3.UP
+		normals[v_idx + 1] = Vector3.UP
+
+	for i in range(SEGMENTS):
+		var b: int = i * 2
+		indices.append(b)
+		indices.append(b + 1)
+		indices.append(b + 2)
+		indices.append(b + 1)
+		indices.append(b + 3)
+		indices.append(b + 2)
+
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+
+	var ring_mesh := ArrayMesh.new()
+	ring_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ring_mat.vertex_color_use_as_albedo = true
+	ring_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
+	ring_mesh.surface_set_material(0, ring_mat)
+	return ring_mesh
+
+
+func _apply_ocean_lighting_uniforms() -> void:
+	if _ocean_material == null or _current_preset == null:
+		return
+
+	var cfg: PresetTypes.PhysicsConfigData = _current_physics_config
+	var water_col: Color = _lighting_presets.resolve_ocean_color(_current_lighting_mode, cfg)
+	var deep_col: Color = water_col.lerp(_current_preset.deep_ocean_color, 0.72)
+	var sky_col: Color = _lighting_presets.resolve_sky_color(_current_lighting_mode, cfg)
+	var sky_reflect: Color = sky_col.lerp(_current_preset.fog_blend_color, _current_preset.fog_blend_amount)
+
+	_ocean_material.set_shader_parameter("water_color", water_col)
+	_ocean_material.set_shader_parameter("deep_color", deep_col)
+	_ocean_material.set_shader_parameter("sky_reflect_color", sky_reflect)
+	_ocean_material.set_shader_parameter("foam_color", _current_preset.foam_color)
+	_ocean_material.set_shader_parameter("sun_glint_color", _current_preset.sun_glint_color)
+	_ocean_material.set_shader_parameter("sun_dir", _current_preset.sun_offset.normalized())
+	_ocean_material.set_shader_parameter("reflect_strength", clampf(cfg.visual_reflection, 0.0, 1.5))
+	_ocean_material.set_shader_parameter("spec_boost", _current_preset.ocean_spec_boost)
+
+	_ring_base_color = _current_preset.foam_color
+
+
+func _sync_ocean_splash_uniforms() -> void:
+	if _ocean_material == null:
+		return
+	var show_splash: bool = _splash_zone_active and _coastal_decor_visible
+	_ocean_material.set_shader_parameter("splash_enabled", 1.0 if show_splash else 0.0)
+	_ocean_material.set_shader_parameter("splash_center", _splash_center)
+	_ocean_material.set_shader_parameter("splash_radius", _splash_radius)
+
+
+func _update_static_splash_rings() -> bool:
+	var show_rings: bool = _ocean_visible and _splash_zone_active and _coastal_decor_visible
+	if not show_rings:
+		for i in range(STATIC_SPLASH_RING_COUNT):
+			_rings_multimesh.set_instance_transform(i, _hidden_xform)
+			_rings_multimesh.set_instance_color(i, _hidden_color)
+		return false
+
+	var base_y: float = _splash_water_level + 0.06
+	for i in range(STATIC_SPLASH_RING_COUNT):
+		var phase: float = fposmod(_elapsed * 0.36 + float(i) / float(STATIC_SPLASH_RING_COUNT), 1.0)
+		var ring_scale: float = _splash_radius * (0.58 + phase * 0.56)
+		var alpha: float = sin(phase * PI) * 0.45
+
+		_scratch_scale = Vector3(ring_scale, 1.0, ring_scale)
+		_scratch_basis = Basis.from_scale(_scratch_scale)
+		_scratch_pos = Vector3(_splash_center.x, base_y + float(i) * 0.004, _splash_center.z)
+		_scratch_xform = Transform3D(_scratch_basis, _scratch_pos)
+		_scratch_color = Color(_ring_base_color.r, _ring_base_color.g, _ring_base_color.b, alpha)
+
+		_rings_multimesh.set_instance_transform(i, _scratch_xform)
+		_rings_multimesh.set_instance_color(i, _scratch_color)
+	return true
+
+
+func _update_dynamic_ripples(dt: float) -> int:
+	var active_count: int = 0
+	for i in range(DYNAMIC_RIPPLE_COUNT):
+		var inst_idx: int = STATIC_SPLASH_RING_COUNT + i
+		if _ripple_active[i] == 0 or not _ocean_visible:
+			_rings_multimesh.set_instance_transform(inst_idx, _hidden_xform)
+			_rings_multimesh.set_instance_color(inst_idx, _hidden_color)
+			continue
+
+		var age: float = _ripple_age[i] + dt
+		_ripple_age[i] = age
+		var t: float = age / DYNAMIC_RIPPLE_DURATION
+		if t >= 1.0:
+			_ripple_active[i] = 0
+			_rings_multimesh.set_instance_transform(inst_idx, _hidden_xform)
+			_rings_multimesh.set_instance_color(inst_idx, _hidden_color)
+			continue
+
+		active_count += 1
+		var ring_scale: float = 0.6 + t * 5.8
+		var alpha: float = (1.0 - t) * 0.85
+		_scratch_scale = Vector3(ring_scale, 1.0, ring_scale)
+		_scratch_basis = Basis.from_scale(_scratch_scale)
+		_scratch_pos = Vector3(_ripple_x[i], _ripple_y[i], _ripple_z[i])
+		_scratch_xform = Transform3D(_scratch_basis, _scratch_pos)
+		_scratch_color = Color(_ring_base_color.r, _ring_base_color.g, _ring_base_color.b, alpha)
+
+		_rings_multimesh.set_instance_transform(inst_idx, _scratch_xform)
+		_rings_multimesh.set_instance_color(inst_idx, _scratch_color)
+	return active_count
+
+
+func _reset_ripple_pool() -> void:
+	_ripple_cursor = 0
+	for i in range(DYNAMIC_RIPPLE_COUNT):
+		_ripple_active[i] = 0
+		_ripple_age[i] = 0.0
+		_ripple_x[i] = 0.0
+		_ripple_y[i] = 0.0
+		_ripple_z[i] = 0.0
+
+
+func _dispose_child_node(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	var in_tree: bool = node.is_inside_tree()
+	if node.get_parent() != null:
+		node.get_parent().remove_child(node)
+	if in_tree:
+		node.queue_free()
+	else:
+		node.free()

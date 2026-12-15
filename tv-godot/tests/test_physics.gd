@@ -1,0 +1,823 @@
+class_name TestPhysics extends RefCounted
+## Comprehensive headless tests for Playhouse TV pure GDScript physics simulation & collisions.
+
+
+func run_tests(assert_fn: Callable) -> void:
+	_test_slopes_boosters_and_loop_adhesion(assert_fn)
+	_test_full_body_bumper_collision_and_bounce(assert_fn)
+	_test_crest_airtime_and_rail_vault(assert_fn)
+	_test_ocean_fall_sink_and_respawn(assert_fn)
+	_test_flip_prevention_levels_and_caps(assert_fn)
+	_test_banked_rail_containment_and_slide_scale(assert_fn)
+	_test_edge_avoidance_and_rubber_banding(assert_fn)
+	_test_multi_car_courses_reach_ocean_finish(assert_fn)
+	_test_endless_stream_never_finishes(assert_fn)
+	_test_show_mode_staggered_release_and_splashdown_cap(assert_fn)
+	_test_fixed_step_fps_invariance(assert_fn)
+	_test_spatial_index_and_buffer_roundtrip(assert_fn)
+	_test_config_sanitization_and_gravity(assert_fn)
+	_test_performance_200_ticks_10_cars(assert_fn)
+
+
+func _make_empty_input() -> SimTypes.ControlInputData:
+	return SimTypes.ControlInputData.new()
+
+
+func _place_car_at_sample(
+	car: StartingGrid.GridRacerState,
+	sample: SimTypes.TrackSampleData,
+	speed: float,
+	normal_lift: float = 0.02
+) -> void:
+	car.s = sample.s
+	car.speed = speed
+	car.lateral = 0.0
+	car.lateral_vel = 0.0
+	car.pos = sample.pos + sample.normal * normal_lift
+	car.forward = sample.tangent
+	car.up = sample.normal
+	car.right = sample.right
+	car.vel = sample.tangent * speed
+
+
+func _test_slopes_boosters_and_loop_adhesion(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("stunt-park", null, 4, 517331, 2)
+	assert_fn.call(not course.loops.is_empty(), "Stunt track with loop_count=2 must contain loops")
+	assert_fn.call(not course.boosters.is_empty(), "Stunt track must contain flywheel boosters")
+
+	# 1. Downhill slope acceleration
+	var player := CarPresets.default_player_car()
+	var slope_smp: SimTypes.TrackSampleData = null
+	for smp in course.samples:
+		if smp.s > 13.5 and not smp.is_gap and not smp.is_loop and not smp.is_booster and smp.tangent.y < -0.18:
+			slope_smp = smp
+			break
+	if slope_smp != null:
+		var slope_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+		_place_car_at_sample(slope_car, slope_smp, 8.0)
+		var slope_input := _make_empty_input()
+		var slope_solo: Array = [slope_car]
+		for step in range(30):
+			TrackPhysics.step_racer_physics(slope_car, course, slope_input, slope_solo, 1.0 / 60.0, float(step) / 60.0, true)
+		assert_fn.call(slope_car.speed > 10.5, "Car accelerates down slope under gravity (got %.2f)" % slope_car.speed)
+
+	# 2. Flywheel booster gate acceleration
+	var booster := course.boosters[0]
+	var boost_grid := StartingGrid.create_starting_grid(course, player, 1, false)
+	var boost_car := boost_grid[0] as StartingGrid.GridRacerState
+	var pre_boost_smp := TrackGeometry.sample_track_at_s(course, maxf(2.0, booster.s_start - 2.0))
+	_place_car_at_sample(boost_car, pre_boost_smp, 14.0)
+
+	var saw_boost := false
+	var peak_boost_speed: float = 0.0
+	var input := _make_empty_input()
+	var solo: Array = [boost_car]
+	for step in range(60):
+		TrackPhysics.step_racer_physics(boost_car, course, input, solo, 1.0 / 60.0, float(step) / 60.0, true)
+		if boost_car.just_boosted or boost_car.in_booster:
+			saw_boost = true
+		if boost_car.speed > peak_boost_speed:
+			peak_boost_speed = boost_car.speed
+	assert_fn.call(saw_boost, "Car should trigger flywheel booster gate")
+	assert_fn.call(peak_boost_speed > 20.0, "Booster gate should accelerate car above entry speed (peak=%.2f)" % peak_boost_speed)
+
+	# 3. Full 360 loop traversal at normal booster speed
+	var loop_def := course.loops[0]
+	var loop_entry_smp := TrackGeometry.sample_track_at_s(course, maxf(2.0, loop_def.s_start - 7.0))
+	var loop_runner := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(loop_runner, loop_entry_smp, 18.0)
+	var loop_solo: Array = [loop_runner]
+	var cleared_full_loop := false
+	for step in range(240):
+		TrackPhysics.step_racer_physics(loop_runner, course, input, loop_solo, 1.0 / 60.0, float(step) / 60.0, true)
+		if loop_runner.s > loop_def.s_end + 0.5:
+			cleared_full_loop = true
+			break
+	assert_fn.call(cleared_full_loop and not loop_runner.loop_detached, "Car traverses 360 loop cleanly without detaching")
+
+	# 4. Loop apex adhesion (fast stays attached, slow detaches)
+	var apex_s: float = (loop_def.s_start + loop_def.s_end) * 0.5
+	var apex := TrackGeometry.sample_track_at_s(course, apex_s)
+	assert_fn.call(apex.is_loop, "Loop midpoint sample has is_loop = true")
+	assert_fn.call(apex.normal.y < -0.9, "Loop apex inward normal points downward")
+
+	var fast_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	fast_car.s = apex_s
+	fast_car.speed = 20.0
+	TrackPhysics.step_racer_physics(fast_car, course, input, [fast_car], 0.016, 2.0, true)
+	assert_fn.call(not fast_car.airborne, "Fast car stays glued through 360 loop apex")
+	assert_fn.call(fast_car.g_force > 2.2, "Fast car experiences > 2.2G centripetal force at loop apex")
+
+	var slow_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	slow_car.s = apex_s
+	slow_car.speed = 4.0
+	TrackPhysics.step_racer_physics(slow_car, course, input, [slow_car], 0.016, 2.0, true)
+	assert_fn.call(slow_car.airborne, "Slow car detaches from upside-down loop apex")
+	assert_fn.call(slow_car.loop_detached, "Slow car sets loop_detached = true on loop drop")
+
+
+func _test_full_body_bumper_collision_and_bounce(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
+	var player := CarPresets.default_player_car()
+	var input := _make_empty_input()
+
+	var flat_spot: SimTypes.TrackSampleData = null
+	for smp in course.samples:
+		if smp.s > 24.0 and not smp.is_gap and not smp.is_loop and absf(smp.curvature_normal) < 0.03:
+			flat_spot = smp
+			break
+	assert_fn.call(flat_spot != null, "Jumps-slopes course has a solid flat reference spot")
+	if flat_spot == null:
+		return
+
+	# Nose-down vertical impact stops at bumper without midpoint clipping
+	var vert_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	vert_car.s = flat_spot.s
+	vert_car.airborne = true
+	vert_car.air_time = 0.5
+	vert_car.pitch_offset = 1.43
+	vert_car.pos = flat_spot.pos + flat_spot.normal * 0.9
+	vert_car.vel = flat_spot.tangent * 10.0 - flat_spot.normal * 6.0
+	vert_car.forward = flat_spot.tangent
+	vert_car.up = flat_spot.normal
+	vert_car.right = flat_spot.right
+
+	var min_center_clearance: float = INF
+	var saw_bumper_impact := false
+	for i in range(45):
+		TrackPhysics.step_racer_physics(vert_car, course, input, [vert_car], 1.0 / 60.0, float(i) / 60.0, true)
+		var local_smp := TrackGeometry.sample_track_at_s(course, vert_car.s)
+		var center_clearance: float = (vert_car.pos - local_smp.pos).dot(local_smp.normal)
+		var nose_downness: float = absf(vert_car.forward.dot(local_smp.normal))
+		if nose_downness > 0.75:
+			min_center_clearance = minf(min_center_clearance, center_clearance)
+		if vert_car.just_landed_impact > 0.0:
+			saw_bumper_impact = true
+
+	assert_fn.call(saw_bumper_impact, "Vertically pitched car registers full-body bumper collision")
+	assert_fn.call(
+		is_finite(min_center_clearance) and min_center_clearance >= 0.42,
+		"Vertically pitched car center never clips through deck (min_clearance=%.3f)" % min_center_clearance
+	)
+
+	# Jump landing physically bounces then settles cleanly without snap
+	var landing_smp: SimTypes.TrackSampleData = null
+	for i in range(31, course.samples.size()):
+		if not course.samples[i].is_gap and course.samples[i - 1].is_gap:
+			landing_smp = course.samples[i]
+			break
+	assert_fn.call(landing_smp != null, "Course includes a jump landing deck")
+	if landing_smp == null:
+		return
+
+	var target := TrackGeometry.sample_track_at_s(course, landing_smp.s + 2.0)
+	var b_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	b_car.s = target.s
+	b_car.airborne = true
+	b_car.air_time = 0.4
+	b_car.bounce_count = 0
+	b_car.pos = target.pos + target.normal * 0.65
+	b_car.vel = target.tangent * 16.0 - target.normal * 6.5
+	b_car.forward = target.tangent
+	b_car.up = target.normal
+	b_car.right = target.right
+
+	var bounce_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	bounce_cfg.bounce_restitution = 0.42
+	var bounced_stay_airborne := false
+	var settled_later := false
+	for i in range(120):
+		TrackPhysics.step_racer_physics(b_car, course, input, [b_car], 1.0 / 60.0, float(i) / 60.0, true, bounce_cfg)
+		if b_car.just_landed_impact > 0.0 and b_car.airborne and b_car.bounce_count >= 1:
+			bounced_stay_airborne = true
+		if bounced_stay_airborne and not b_car.airborne:
+			settled_later = true
+			break
+
+	assert_fn.call(bounced_stay_airborne, "Hard jump landing bounces back into air when bounce_restitution=0.42")
+	assert_fn.call(settled_later, "Car naturally settles onto wheels after bouncing")
+
+
+func _test_crest_airtime_and_rail_vault(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
+	var player := CarPresets.default_player_car()
+	var input := _make_empty_input()
+
+	var crest: SimTypes.TrackSampleData = null
+	var flat_spot: SimTypes.TrackSampleData = null
+	for smp in course.samples:
+		if crest == null and smp.s > 16.0 and not smp.is_gap and not smp.is_loop and smp.curvature_normal < -0.1:
+			crest = smp
+		if flat_spot == null and smp.s > 20.0 and not smp.is_gap and not smp.is_loop and absf(smp.curvature_normal) < 0.03:
+			flat_spot = smp
+
+	assert_fn.call(crest != null, "Jumps-slopes course includes a convex crest")
+	assert_fn.call(flat_spot != null, "Jumps-slopes course includes a flat straight spot")
+	if crest == null or flat_spot == null:
+		return
+
+	var fast_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(fast_car, crest, 20.0, 0.0)
+	TrackPhysics.step_racer_physics(fast_car, course, input, [fast_car], 1.0 / 60.0, 2.0, true)
+	assert_fn.call(fast_car.airborne, "Fast car launches off sharp convex crest into airborne flight")
+
+	var moderate_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(moderate_car, flat_spot, 16.0, 0.0)
+	moderate_car.lateral = flat_spot.half_width - 0.37
+	moderate_car.lateral_vel = 9.0
+	TrackPhysics.step_racer_physics(moderate_car, course, input, [moderate_car], 1.0 / 60.0, 2.0, true)
+	assert_fn.call(not moderate_car.airborne, "Side rails contain moderate lateral hits (9.0 m/s)")
+
+	var wild_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(wild_car, flat_spot, 16.0, 0.0)
+	wild_car.lateral = flat_spot.half_width - 0.37
+	wild_car.lateral_vel = 15.0
+	TrackPhysics.step_racer_physics(wild_car, course, input, [wild_car], 1.0 / 60.0, 2.0, true)
+	assert_fn.call(wild_car.airborne, "Extreme lateral hit (15.0 m/s) vaults over side rail into free flight")
+
+
+func _test_ocean_fall_sink_and_respawn(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("jumps-slopes", null, 2, 229183, 0)
+	var first_gap: SimTypes.TrackSampleData = null
+	for smp in course.samples:
+		if smp.is_gap:
+			first_gap = smp
+			break
+	assert_fn.call(first_gap != null, "Jumps-slopes course includes a jump gap")
+	if first_gap == null:
+		return
+
+	var slow_car := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(slow_car, first_gap, 2.0, 0.0)
+
+	var saw_ocean_splash := false
+	var saw_sunk_below := false
+	var saw_hidden := false
+	var saw_fresh_spawn := false
+	var input := _make_empty_input()
+
+	for i in range(420):
+		TrackPhysics.step_racer_physics(slow_car, course, input, [slow_car], 1.0 / 60.0, float(i) / 60.0, true)
+		if slow_car.just_splashed_ocean:
+			saw_ocean_splash = true
+		if slow_car.in_ocean and slow_car.pos.y < -1.2:
+			saw_sunk_below = true
+		if slow_car.hidden_for_respawn:
+			saw_hidden = true
+		if slow_car.just_respawned:
+			saw_fresh_spawn = true
+			break
+
+	assert_fn.call(saw_ocean_splash, "Fallen car splashes into surrounding ocean water")
+	assert_fn.call(saw_sunk_below, "Fallen car sinks below Y=-1.2 beneath ocean surface")
+	assert_fn.call(saw_hidden, "Fallen car hides before respawning")
+	assert_fn.call(saw_fresh_spawn, "Fallen car freshly respawns back onto solid track")
+	assert_fn.call(not slow_car.airborne and not slow_car.in_ocean and not slow_car.hidden_for_respawn, "Respawned car clears airborne/ocean flags")
+	assert_fn.call(slow_car.spawn_pop_timer > 0.2, "Respawned car starts spawn_pop_timer > 0.2s")
+	assert_fn.call(slow_car.speed > 10.0, "Respawned car resumes rolling smoothly > 10 m/s")
+
+
+func _test_flip_prevention_levels_and_caps(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("show-jumping", null, 6, 44812, 0)
+	var flat_spot: SimTypes.TrackSampleData = null
+	for smp in course.samples:
+		if smp.s > 30.0 and not smp.is_gap and not smp.is_loop and absf(smp.curvature_normal) < 0.04:
+			flat_spot = smp
+			break
+	assert_fn.call(flat_spot != null, "Show-jumping course has flat reference spot")
+	if flat_spot == null:
+		return
+
+	var input := _make_empty_input()
+	var player := CarPresets.default_player_car()
+
+	# Climbing car keeps flip_prevention dormant (no takeoff jitter)
+	var climb_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	climb_car.s = flat_spot.s
+	climb_car.airborne = true
+	climb_car.air_time = 0.04
+	climb_car.roll_offset = 1.4
+	climb_car.pos = flat_spot.pos + flat_spot.normal * 24.0
+	climb_car.vel = flat_spot.tangent * 12.0 + Vector3(0.0, 7.0, 0.0)
+	climb_car.forward = flat_spot.tangent
+	climb_car.up = flat_spot.normal
+	climb_car.right = flat_spot.right
+
+	var full_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	full_cfg.flip_prevention = 1.0
+	full_cfg.gravity = 12.0
+	for i in range(12):
+		TrackPhysics.step_racer_physics(climb_car, course, input, [climb_car], 1.0 / 60.0, 2.0 + float(i) / 60.0, true, full_cfg)
+
+	var smp_climb := TrackGeometry.sample_track_at_s(course, climb_car.s)
+	var climb_tilt: float = acos(clampf(climb_car.up.dot(smp_climb.normal), -1.0, 1.0))
+	assert_fn.call(climb_tilt > 1.2, "Flip prevention stays dormant while climbing upward off jump lip")
+
+	# Descent leveling comparison: 0% vs 85% vs 100%, and bumper step cap <= 0.072m
+	var res0 := _measure_air_descent(course, flat_spot, 0.0, 1.6)
+	var res85 := _measure_air_descent(course, flat_spot, 0.85, 0.28)
+	var res100 := _measure_air_descent(course, flat_spot, 1.0, 0.28)
+
+	assert_fn.call(res0.x > 1.7, "0%% flip_prevention does not self-level (tilt=%.2f)" % res0.x)
+	assert_fn.call(res85.x > 0.2 and res85.x < 1.15, "85%% flip_prevention smoothly approaches level (tilt=%.2f)" % res85.x)
+	assert_fn.call(res100.x < res85.x, "100% flip_prevention levels faster than 85%")
+	assert_fn.call(res100.y * 0.72 <= 0.072, "Single-step leveling bumper displacement capped <= 0.072m (got %.4f)" % (res100.y * 0.72))
+
+
+func _measure_air_descent(
+	course: SimTypes.TrackCourseData,
+	flat_spot: SimTypes.TrackSampleData,
+	fp: float,
+	descent_sec: float
+) -> Vector2:
+	var c := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	c.s = flat_spot.s
+	c.airborne = true
+	c.air_time = 0.22
+	c.roll_offset = 2.0
+	c.pitch_offset = 0.0
+	c.roll_vel = 0.0
+	c.pitch_vel = 0.0
+	c.pos = flat_spot.pos + flat_spot.normal * 24.0
+	c.vel = flat_spot.tangent * 12.0 + Vector3(0.0, -2.2, 0.0)
+	c.forward = flat_spot.tangent
+	c.up = flat_spot.normal
+	c.right = flat_spot.right
+
+	var cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	cfg.flip_prevention = fp
+	cfg.gravity = 6.0
+	var input := _make_empty_input()
+	var steps := roundi(descent_sec * 60.0)
+	var max_corner_step_rad: float = 0.0
+	for i in range(steps):
+		var prev_up := c.up
+		TrackPhysics.step_racer_physics(c, course, input, [c], 1.0 / 60.0, 2.0 + float(i) / 60.0, true, cfg)
+		if i > 0:
+			var d_ang: float = acos(clampf(prev_up.dot(c.up), -1.0, 1.0))
+			if d_ang > max_corner_step_rad:
+				max_corner_step_rad = d_ang
+	var smp := TrackGeometry.sample_track_at_s(course, c.s)
+	var final_tilt: float = acos(clampf(c.up.dot(smp.normal), -1.0, 1.0))
+	return Vector2(final_tilt, max_corner_step_rad)
+
+
+func _test_banked_rail_containment_and_slide_scale(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("grand-flow", null, 2, 381947, 0)
+	var banked: SimTypes.TrackSampleData = null
+	for smp in course.samples:
+		if smp.s > 25.0 and not smp.is_gap and not smp.is_loop and absf(smp.bank_angle) > 0.42:
+			banked = smp
+			break
+	assert_fn.call(banked != null, "Alpine Flow course includes a steep banked turn")
+	if banked == null:
+		return
+
+	var rail_h: float = PhysicsConfig.get_default_config().rail_height
+	var rg := TrackGeometry.compute_track_rail_geometry(banked, rail_h)
+	var low_sign: float = 1.0 if rg.right_floor_y < 0.0 else -1.0
+
+	var air_car := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	air_car.s = banked.s
+	air_car.airborne = true
+	air_car.air_time = 0.25
+	air_car.pos = banked.pos + rg.flat_right * (low_sign * 0.9) + rg.flat_up * 0.12
+	air_car.vel = banked.tangent * 14.0 + rg.flat_right * (low_sign * 5.5)
+	air_car.forward = banked.tangent
+	air_car.up = rg.flat_up
+	air_car.right = rg.flat_right
+
+	var bounced_inward := false
+	var input := _make_empty_input()
+	for i in range(30):
+		TrackPhysics.step_racer_physics(air_car, course, input, [air_car], 1.0 / 60.0, float(i) / 60.0, true)
+		var cur_smp := TrackGeometry.sample_track_at_s(course, air_car.s)
+		var cur_rg := TrackGeometry.compute_track_rail_geometry(cur_smp, rail_h)
+		if air_car.vel.dot(cur_rg.flat_right) * low_sign < 0.0:
+			bounced_inward = true
+			break
+	assert_fn.call(bounced_inward, "Banked upright side rail catches drifting airborne car")
+	assert_fn.call(not air_car.in_ocean, "Car caught by banked rail remains on track")
+
+	# side_slide_scale 0.0 vs 1.0 on wide 6-lane banked turn
+	var slide_course := TrackGenerator.generate_course("grand-flow", null, 6, 381947, 0)
+	var slide_banked: SimTypes.TrackSampleData = null
+	for smp in slide_course.samples:
+		if smp.s > 25.0 and not smp.is_gap and not smp.is_loop and absf(smp.bank_angle) > 0.35:
+			slide_banked = smp
+			break
+	assert_fn.call(slide_banked != null, "6-lane Alpine Flow course includes a banked turn > 0.35 rad")
+	if slide_banked == null:
+		return
+
+	var zero_car := StartingGrid.create_starting_grid(slide_course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	var real_car := StartingGrid.create_starting_grid(slide_course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(zero_car, slide_banked, 13.0, 0.0)
+	_place_car_at_sample(real_car, slide_banked, 13.0, 0.0)
+	var zero_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	zero_cfg.side_slide_scale = 0.0
+	zero_cfg.edge_avoidance = 0.0
+	var real_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	real_cfg.side_slide_scale = 1.0
+	real_cfg.edge_avoidance = 0.0
+
+	for i in range(45):
+		TrackPhysics.step_racer_physics(zero_car, slide_course, input, [zero_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, zero_cfg)
+		TrackPhysics.step_racer_physics(real_car, slide_course, input, [real_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, real_cfg)
+
+	assert_fn.call(absf(zero_car.lateral) < 0.05, "side_slide_scale=0 eliminates sideways sliding on banked track")
+	assert_fn.call(absf(real_car.lateral) > absf(zero_car.lateral) + 0.35, "side_slide_scale=1 slides noticeably on banked track")
+
+
+func _test_edge_avoidance_and_rubber_banding(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("grand-flow", null, 4, 381947, 0)
+	var straight: SimTypes.TrackSampleData = null
+	for smp in course.samples:
+		if (
+			smp.s > 25.0
+			and smp.s < course.total_length - 40.0
+			and not smp.is_gap
+			and not smp.is_loop
+			and not TrackGeometry.sample_track_at_s(course, smp.s + 12.0).is_gap
+			and not TrackGeometry.sample_track_at_s(course, smp.s + 24.0).is_gap
+			and absf(smp.bank_angle) < 0.12
+			and absf(smp.curvature_normal) < 0.03
+		):
+			straight = smp
+			break
+	assert_fn.call(straight != null, "Course includes continuous solid straight for edge avoidance")
+	if straight == null:
+		return
+
+	var input := _make_empty_input()
+	var steer_car := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	var passive_car := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(steer_car, straight, 14.0, 0.0)
+	_place_car_at_sample(passive_car, straight, 14.0, 0.0)
+	steer_car.lateral = straight.half_width - 0.5
+	steer_car.ai_lane_target = steer_car.lateral
+	passive_car.lateral = straight.half_width - 0.5
+	passive_car.ai_lane_target = passive_car.lateral
+
+	var steer_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	steer_cfg.side_slide_scale = 0.0
+	steer_cfg.edge_avoidance = 0.85
+	var passive_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	passive_cfg.side_slide_scale = 0.0
+	passive_cfg.edge_avoidance = 0.0
+
+	for i in range(65):
+		TrackPhysics.step_racer_physics(steer_car, course, input, [steer_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, steer_cfg)
+		TrackPhysics.step_racer_physics(passive_car, course, input, [passive_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, passive_cfg)
+	assert_fn.call(steer_car.lateral < passive_car.lateral - 0.6, "edge_avoidance steers cars inward from outer rail")
+
+	# Rubber banding pack clustering
+	var spread_clustered: float = _run_rubber_band_pack(course, 1.0)
+	var spread_off: float = _run_rubber_band_pack(course, 0.0)
+	assert_fn.call(spread_clustered < 20.0, "100%% rubber_banding keeps 6-car pack tightly clustered (spread=%.1fm)" % spread_clustered)
+	assert_fn.call(spread_off > spread_clustered + 18.0, "0%% rubber_banding allows wider spread (off=%.1fm vs rb=%.1fm)" % [spread_off, spread_clustered])
+
+	# min_car_speed works inside loops from reverse even with rubber_banding=0
+	var stunt := TrackGenerator.generate_course("stunt-park", null, 4, 517331, 2)
+	var loop_def := stunt.loops[0]
+	var entry := TrackGeometry.sample_track_at_s(stunt, loop_def.s_start + 2.5)
+	var rev_car := StartingGrid.create_starting_grid(stunt, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(rev_car, entry, -2.0, 0.0)
+	var min_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	min_cfg.min_car_speed = 12.5
+	min_cfg.rubber_banding = 0.0
+	var cleared_loop := false
+	for step in range(360):
+		TrackPhysics.step_racer_physics(rev_car, stunt, input, [rev_car], 1.0 / 60.0, float(step) / 60.0, true, min_cfg)
+		if step == 0:
+			assert_fn.call(rev_car.rubber_band_active, "min_car_speed burst activates even with rubber_banding=0")
+		if rev_car.s > loop_def.s_end + 1.0:
+			cleared_loop = true
+			break
+	assert_fn.call(cleared_loop, "min_car_speed recovers car from reverse and clears loop")
+
+
+func _run_rubber_band_pack(course: SimTypes.TrackCourseData, rb: float) -> float:
+	var racers := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 6, false)
+	for idx in range(racers.size()):
+		var r := racers[idx] as StartingGrid.GridRacerState
+		var target_s: float = 68.0 - float(idx) * 7.2
+		var smp := TrackGeometry.sample_track_at_s(course, target_s)
+		r.s = target_s
+		r.speed = 19.5 - float(idx) * 1.1
+		r.pos = TrackGeometry.world_point_on_track(smp, r.lateral, 0.04)
+		r.forward = smp.tangent
+		r.up = smp.normal
+		r.right = smp.right
+
+	var cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	cfg.gravity = 15.5
+	cfg.booster_strength = 1.0
+	cfg.min_car_speed = 8.0
+	cfg.rubber_banding = rb
+	cfg.side_slide_scale = 0.1
+	var dt: float = 1.0 / 60.0
+	var input := _make_empty_input()
+
+	for step in range(60 * 14):
+		var reached_end := false
+		for i in range(racers.size()):
+			var r := racers[i] as StartingGrid.GridRacerState
+			TrackPhysics.step_racer_physics(r, course, input, racers, dt, float(step) * dt, true, cfg)
+			if r.s >= course.total_length - 30.0:
+				reached_end = true
+		Collisions.resolve_pack_collisions(racers, cfg)
+		if reached_end:
+			break
+
+	var min_s: float = INF
+	var max_s: float = -INF
+	for r_base in racers:
+		min_s = minf(min_s, r_base.s)
+		max_s = maxf(max_s, r_base.s)
+	return max_s - min_s
+
+
+func _test_multi_car_courses_reach_ocean_finish(assert_fn: Callable) -> void:
+	var runs := [
+		{"course": TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0), "cars": 6},
+		{"course": TrackGenerator.generate_course("anything", null, 4, 104729, "random"), "cars": 8},
+		{"course": TrackGenerator.generate_course("stunt-park", null, 4, 517331, 3), "cars": 12},
+	]
+	var sim := SimulationStep.new()
+	var params := SimulationStep.SubStepParams.new()
+	var dt: float = 1.0 / 60.0
+
+	for run in runs:
+		var course: SimTypes.TrackCourseData = run["course"]
+		var car_count: int = int(run["cars"])
+		var racers := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), car_count, false)
+		params.racers = racers
+		params.course = course
+		params.physics_config = PhysicsConfig.get_default_config()
+		params.auto_pilot = true
+		params.is_show_mode = false
+		params.sub_dt = dt
+		params.race_time = 0.0
+
+		for _step in range(60 * 140):
+			params.race_time += dt
+			sim.step_sub_step(params)
+			var all_settled := true
+			for r_base in racers:
+				var r := r_base as StartingGrid.GridRacerState
+				if not (r.in_water and r.water_age > 1.0):
+					all_settled = false
+					break
+			if all_settled:
+				break
+
+		var player_racer: StartingGrid.GridRacerState = null
+		for r_base in racers:
+			var r := r_base as StartingGrid.GridRacerState
+			assert_fn.call(r.in_water, "Car %s reached open ocean splashdown on %s" % [r.id, course.id])
+			assert_fn.call(r.pos.y >= -4.8 and r.pos.y <= course.splash_zone.water_level + 0.35, "Splashed car sits in ocean Y bounds")
+			if r.is_player:
+				player_racer = r
+		assert_fn.call(player_racer != null and CarSpec.speed_to_scale_kmh(player_racer.top_speed) > 180.0, "Top speed exceeds 180 scale km/h")
+		assert_fn.call(StartingGrid.sort_standings(racers).size() == car_count, "Standings preserves all racers")
+
+
+func _test_endless_stream_never_finishes(assert_fn: Callable) -> void:
+	var demo := EndlessStream.create_initial_endless_course(88421, "anything", 4)
+	var racers := StartingGrid.create_starting_grid(demo, CarPresets.default_player_car(), 4, false)
+	var sim := SimulationStep.new()
+	var params := SimulationStep.SubStepParams.new()
+	params.racers = racers
+	params.course = demo
+	params.physics_config = PhysicsConfig.get_default_config()
+	params.auto_pilot = true
+	params.is_demo = true
+	params.sub_dt = 1.0 / 60.0
+
+	for step in range(60 * 30):
+		var lead_s: float = 0.0
+		for r_base in racers:
+			lead_s = maxf(lead_s, r_base.s)
+		if demo.total_length - lead_s < 220.0:
+			EndlessStream.append_endless_chunk(demo)
+		params.race_time = float(step) * params.sub_dt
+		sim.step_sub_step(params)
+		for r_base in racers:
+			var r := r_base as StartingGrid.GridRacerState
+			assert_fn.call(not r.finished, "Endless stream car never finishes")
+			assert_fn.call(not r.in_water and not r.in_ocean, "Endless stream car never enters ocean")
+
+	var max_s: float = 0.0
+	for r_base in racers:
+		max_s = maxf(max_s, r_base.s)
+	assert_fn.call(max_s > 220.0, "Endless stream cars progress smoothly past 220m (got %.1fm)" % max_s)
+
+
+func _test_show_mode_staggered_release_and_splashdown_cap(assert_fn: Callable) -> void:
+	var course := TrackGenerator.resolve_course("base-jump", 0, 404, 1, 2)
+	var raw_grid := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 3, false)
+	var show_grid := StartingGrid.prepare_show_mode_grid(raw_grid)
+
+	var c0 := show_grid[0] as StartingGrid.GridRacerState
+	var c1 := show_grid[1] as StartingGrid.GridRacerState
+	var c2 := show_grid[2] as StartingGrid.GridRacerState
+	assert_fn.call(not c0.waiting_to_start, "Show mode car 0 is released immediately")
+	assert_fn.call(c1.waiting_to_start and c2.waiting_to_start, "Show mode cars 1..N wait at starting slots")
+
+	# Collisions ignore waiting_to_start cars
+	var s0_before: float = c0.s
+	var s1_before: float = c1.s
+	Collisions.resolve_pack_collisions(show_grid)
+	assert_fn.call(c0.s == s0_before and c1.s == s1_before, "Collisions ignore waiting_to_start cars")
+
+	# Unified sim_speed across race & show start modes (no slow-mo)
+	var race_dt: float = SimulationStep.compute_sim_dt(1.0 / 60.0, 0.78)
+	var show_dt: float = SimulationStep.compute_sim_dt(1.0 / 60.0, 0.78)
+	assert_fn.call(absf(race_dt - show_dt) < 1e-9, "Unified sim_speed produces identical sim_dt across race & show modes")
+
+	# Sequential staggered release using SimulationStep in show mode
+	var sim := SimulationStep.new()
+	var params := SimulationStep.SubStepParams.new()
+	params.racers = show_grid
+	params.course = course
+	params.physics_config = PhysicsConfig.get_default_config()
+	params.auto_pilot = true
+	params.is_show_mode = true
+	params.sub_dt = 1.0 / 60.0
+
+	for idx in range(show_grid.size()):
+		var active := show_grid[idx] as StartingGrid.GridRacerState
+		if idx > 0:
+			StartingGrid.activate_show_car(active)
+		params.show_active_index = idx
+		params.show_car_elapsed = 0.0
+		var steps: int = 0
+		while not active.in_water and steps < 60 * 90:
+			params.show_car_elapsed += params.sub_dt
+			steps += 1
+			sim.step_sub_step(params)
+
+		assert_fn.call(active.in_water and active.finished, "Show mode car %d reaches ocean and finishes" % idx)
+		assert_fn.call(active.finish_time > 0.0, "Show mode car %d records positive individual finish_time" % idx)
+		for later in range(idx + 1, show_grid.size()):
+			var later_car := show_grid[later] as StartingGrid.GridRacerState
+			assert_fn.call(later_car.waiting_to_start, "Later car %d stays parked while car %d runs" % [later, idx])
+
+	# Full-pack splashdown completion wait & 11s safety cap
+	var cap_grid := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 2, false)
+	var r0 := cap_grid[0] as StartingGrid.GridRacerState
+	var r1 := cap_grid[1] as StartingGrid.GridRacerState
+	r0.in_water = true
+	r1.in_water = false
+	r1.stall_timer = 0.0
+
+	assert_fn.call(not SimulationStep.are_all_racers_splashed_or_stalled(cap_grid), "Pack waits while trailing car is still racing")
+	assert_fn.call(not SimulationStep.is_round_splashdown_complete(cap_grid, 4.5, 0.0), "Does not terminate at 4.5s while straggler is active")
+	assert_fn.call(not SimulationStep.is_round_splashdown_complete(cap_grid, 10.8, 0.0), "Waits below 11.0s safety cap")
+	assert_fn.call(SimulationStep.is_round_splashdown_complete(cap_grid, 11.0, 0.0), "Enforces 11.0s safety cap even if straggler never splashes")
+
+	r1.in_water = true
+	assert_fn.call(SimulationStep.are_all_racers_splashed_or_stalled(cap_grid), "Detects when all cars have splashed")
+	assert_fn.call(SimulationStep.is_round_splashdown_complete(cap_grid, 3.0, 2.4), "Finishes 2.4s after all cars splash")
+
+
+func _test_fixed_step_fps_invariance(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("jumps-slopes", null, 6, 314159, 1)
+	var at30 := _simulate_at_fps(course, 30)
+	var at60 := _simulate_at_fps(course, 60)
+	var at165 := _simulate_at_fps(course, 165)
+
+	for i in range(at30.size()):
+		assert_fn.call(absf(at30[i].s - at60[i].s) < 1e-6, "30 FPS vs 60 FPS s invariant on racer %d" % i)
+		assert_fn.call(absf(at60[i].s - at165[i].s) < 0.02, "60 FPS vs 165 FPS s invariant on racer %d" % i)
+		assert_fn.call(absf(at30[i].speed - at60[i].speed) < 1e-6, "30 FPS vs 60 FPS speed invariant on racer %d" % i)
+
+
+func _simulate_at_fps(course: SimTypes.TrackCourseData, fps: int) -> Array[SimTypes.RacerStateData]:
+	var racers := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 4, false)
+	var fixed := FixedStep.new()
+	var sim := SimulationStep.new()
+	var pose_buf := FixedStep.PoseBuffer.new()
+	var params := SimulationStep.SubStepParams.new()
+	params.racers = racers
+	params.course = course
+	params.physics_config = PhysicsConfig.get_default_config()
+	params.auto_pilot = true
+	params.race_time = 0.0
+
+	var frame_dt: float = 1.0 / float(fps)
+	var total_frames: int = 2 * fps
+	for _f in range(total_frames):
+		sim.step_fixed(fixed, frame_dt, params, pose_buf)
+		params.race_time += frame_dt
+	return racers
+
+
+func _test_spatial_index_and_buffer_roundtrip(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("show-jumping", null, 8, 90210, 0)
+	var base := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 12, false)
+	var pack: Array = []
+	for i in range(40):
+		var src := base[i % base.size()] as StartingGrid.GridRacerState
+		var s_val: float = 18.0 + float(i % 20) * 6.5 + (0.5 if i >= 20 else 0.0)
+		var smp := TrackGeometry.sample_track_at_s(course, s_val)
+		var clone := StartingGrid.GridRacerState.new()
+		clone.id = "racer-%d" % i
+		clone.spec = src.spec
+		clone.s = s_val
+		clone.lateral = float((i % 5) - 2) * 0.4
+		clone.speed = 14.0 + float(i % 4)
+		clone.pos = smp.pos
+		clone.vel = smp.tangent
+		clone.forward = smp.tangent
+		clone.up = smp.normal
+		clone.right = smp.right
+		clone.respawn_start_pos = smp.pos
+		pack.append(clone)
+
+	var idx := SpatialIndex.build_track_spatial_index(pack)
+	assert_fn.call(idx.count == 40, "SpatialIndex tracks all 40 racers")
+	for k in range(1, idx.count):
+		var prev_r := pack[idx.order[k - 1]] as SimTypes.RacerStateData
+		var cur_r := pack[idx.order[k]] as SimTypes.RacerStateData
+		assert_fn.call(cur_r.s >= prev_r.s, "SpatialIndex order is monotonically ascending by s")
+
+	var buf := SimulationStep.StateBuffer.new()
+	SimulationStep.pack_racers_to_buffer_into(pack, buf)
+	var unpacked: Array = []
+	for i in range(pack.size()):
+		unpacked.append(StartingGrid.GridRacerState.new())
+	SimulationStep.unpack_racers_from_buffer(unpacked, buf)
+	for i in range(pack.size()):
+		var orig := pack[i] as StartingGrid.GridRacerState
+		var cloned := unpacked[i] as StartingGrid.GridRacerState
+		assert_fn.call(absf(cloned.s - orig.s) < 1e-4, "Packed/unpacked s matches for %d" % i)
+		assert_fn.call(absf(cloned.speed - orig.speed) < 1e-4, "Packed/unpacked speed matches for %d" % i)
+
+	Collisions.resolve_pack_collisions(pack, PhysicsConfig.get_default_config(), idx)
+	for r_base in pack:
+		var r := r_base as StartingGrid.GridRacerState
+		assert_fn.call(is_finite(r.s) and is_finite(r.lateral) and is_finite(r.speed), "Collision output remains finite")
+
+
+func _test_config_sanitization_and_gravity(assert_fn: Callable) -> void:
+	var sanitized := PhysicsConfig.sanitize_dict({
+		"gravity": 999.0,
+		"carWeight": -5.0,
+		"bounceRestitution": 2.0,
+		"rubberBanding": -2.0,
+		"railHeight": 5.0,
+	})
+	assert_fn.call(sanitized.gravity == 32.0, "Sanitized gravity clamps to 32.0")
+	assert_fn.call(sanitized.car_weight == 0.5, "Sanitized car_weight clamps to 0.5")
+	assert_fn.call(sanitized.bounce_restitution == 0.85, "Sanitized bounce_restitution clamps to 0.85")
+	assert_fn.call(sanitized.rubber_banding == 0.0, "Sanitized rubber_banding clamps to 0.0")
+	assert_fn.call(sanitized.rail_height == 1.0, "Sanitized rail_height clamps to 1.0")
+	assert_fn.call(PhysicsConfig.SIM_GRAVITY > 0.0, "SIM_GRAVITY constant is positive")
+
+	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
+	var low_g_car := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	var high_g_car := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	low_g_car.s = 12.0
+	high_g_car.s = 12.0
+	low_g_car.speed = 10.0
+	high_g_car.speed = 10.0
+
+	var low_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	low_cfg.gravity = 7.0
+	var high_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	high_cfg.gravity = 28.0
+	var input := _make_empty_input()
+
+	for i in range(60):
+		TrackPhysics.step_racer_physics(low_g_car, course, input, [low_g_car], 1.0 / 60.0, float(i) / 60.0, true, low_cfg)
+		TrackPhysics.step_racer_physics(high_g_car, course, input, [high_g_car], 1.0 / 60.0, float(i) / 60.0, true, high_cfg)
+	assert_fn.call(high_g_car.speed > low_g_car.speed + 2.0, "Higher gravity pulls cars downhill faster")
+
+
+func _test_performance_200_ticks_10_cars(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("anything", null, 6, 104729, 2)
+	var racers := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 10, true, DeterministicRng.new(99))
+	var sim := SimulationStep.new()
+	var params := SimulationStep.SubStepParams.new()
+	params.racers = racers
+	params.course = course
+	params.physics_config = PhysicsConfig.get_default_config()
+	params.auto_pilot = true
+	params.sub_dt = 1.0 / 120.0
+	params.race_time = 0.0
+
+	# Warmup lazy static tables/buffers
+	for _w in range(10):
+		params.race_time += params.sub_dt
+		sim.step_sub_step(params)
+
+	var t0: int = Time.get_ticks_usec()
+	for _tick in range(210):
+		params.race_time += params.sub_dt
+		sim.step_sub_step(params)
+	var elapsed_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	var avg_tick_ms: float = elapsed_ms / 210.0
+	print("  [Benchmark] 210 physics ticks x 10 cars: %.2f ms (%.3f ms/tick)" % [elapsed_ms, avg_tick_ms])
+	assert_fn.call(elapsed_ms < 250.0 and avg_tick_ms < 1.5, "210 physics ticks with 10 cars completed in %.2f ms / %.3f ms per tick (< 250 ms, < 1.5 ms/tick)" % [elapsed_ms, avg_tick_ms])

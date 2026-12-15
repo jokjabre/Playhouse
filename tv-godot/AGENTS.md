@@ -61,3 +61,5 @@ Before concluding any task in `tv-godot/`, run the Dockerized headless test suit
 ```
 
 Every new pure-core, camera, preset-loader, or cloud-protocol module should ship with a matching `tv-godot/tests/test_<module>.gd` exposing `func run_tests(assert_fn: Callable) -> void`.
+
+> **Headless CLI Hang Safeguard:** Never invoke `godot --headless` ad-hoc without `--quit`, `--script`, `--import`, or `--export-release` and a `timeout` wrapper. Unsupported flags (such as `--install-android-build-template`) are ignored by Godot 4.4 and cause `main.tscn` to boot and run indefinitely. Use the wrapped scripts in `docker/godot-android/` (`run-tests.sh`, `render-preview.sh`, `build-apk.sh`), which enforce `GODOT_TIMEOUT_SEC` bounds.

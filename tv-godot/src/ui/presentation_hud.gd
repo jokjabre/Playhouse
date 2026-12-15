@@ -1,0 +1,486 @@
+class_name PresentationHud extends Control
+## 4K-crisp 10-foot TV Presentation HUD:
+## - Auto-hiding top-left preset badge
+## - Compact top-right QR/room-code pill
+## - Auto-hiding (5s idle) high-contrast bottom control bar: Pause/Play, Next, Presets, QR Pair
+
+signal pause_play_requested()
+signal next_requested()
+signal presets_requested()
+signal qr_requested()
+
+const BAR_AUTO_HIDE_SEC: float = 5.0
+const BADGE_AUTO_HIDE_SEC: float = 4.5
+const EXIT_HINT_DURATION_SEC: float = 2.0
+
+const BTN_PAUSE_PLAY: int = 0
+const BTN_NEXT: int = 1
+const BTN_PRESETS: int = 2
+const BTN_QR: int = 3
+
+var _is_paused: bool = false
+var _controls_visible: bool = false
+var _focused_btn_idx: int = BTN_PAUSE_PLAY
+var _bar_idle_timer: float = 0.0
+var _badge_timer: float = BADGE_AUTO_HIDE_SEC
+var _exit_hint_timer: float = 0.0
+
+var _preset_badge: PanelContainer = null
+var _preset_title_lbl: Label = null
+var _preset_meta_lbl: Label = null
+var _paused_tag: PanelContainer = null
+
+var _qr_pill: PanelContainer = null
+var _qr_dot: PanelContainer = null
+var _qr_code_lbl: Label = null
+
+var _exit_hint_pill: PanelContainer = null
+
+var _bar_panel: PanelContainer = null
+var _buttons: Array[Button] = []
+var _nav_handlers: Dictionary[String, Callable] = {}
+
+
+func _init() -> void:
+	name = "PresentationHud"
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_layout()
+	_nav_handlers = {
+		"ui_up": Callable(self, &"_nav_reveal"),
+		"ui_down": Callable(self, &"_nav_reveal"),
+		"ui_left": Callable(self, &"_nav_left"),
+		"ui_right": Callable(self, &"_nav_right"),
+		"ui_accept": Callable(self, &"_nav_accept"),
+		"tv_pause": Callable(self, &"_nav_tv_pause"),
+		"tv_next": Callable(self, &"_nav_tv_next"),
+		"tv_presets": Callable(self, &"_nav_tv_presets"),
+		"tv_qr": Callable(self, &"_nav_tv_qr"),
+	}
+
+
+func _process(delta: float) -> void:
+	step_timers(delta)
+
+
+func step_timers(dt: float) -> void:
+	if dt <= 0.0:
+		return
+
+	if _controls_visible:
+		_bar_idle_timer -= dt
+		if _bar_idle_timer <= 0.0:
+			hide_controls()
+
+	if _is_paused or _controls_visible:
+		_badge_timer = BADGE_AUTO_HIDE_SEC
+	elif _badge_timer > 0.0:
+		_badge_timer = maxf(0.0, _badge_timer - dt)
+
+	if _exit_hint_timer > 0.0:
+		_exit_hint_timer = maxf(0.0, _exit_hint_timer - dt)
+
+	var blend: float = minf(1.0, dt * 10.0)
+	var badge_target_a: float = 1.0 if (_is_paused or _controls_visible or _badge_timer > 0.0) else 0.0
+	if _preset_badge != null:
+		_preset_badge.modulate.a = lerpf(_preset_badge.modulate.a, badge_target_a, blend)
+		_preset_badge.visible = _preset_badge.modulate.a > 0.01 or badge_target_a > 0.0
+
+	if _bar_panel != null:
+		var bar_target_a: float = 1.0 if _controls_visible else 0.0
+		_bar_panel.modulate.a = lerpf(_bar_panel.modulate.a, bar_target_a, blend)
+		_bar_panel.visible = _controls_visible or _bar_panel.modulate.a > 0.01
+
+	if _exit_hint_pill != null:
+		_exit_hint_pill.visible = _exit_hint_timer > 0.0
+
+
+func set_show_info(preset: PresetTypes.ShowPresetData, paused: bool) -> void:
+	_is_paused = paused
+	if preset != null and _preset_title_lbl != null and _preset_meta_lbl != null:
+		_preset_title_lbl.text = preset.name
+		var track_meta := TrackPresets.find_course_preset(preset.track_style_id)
+		_preset_meta_lbl.text = "%s · %d Cars · %s" % [
+			track_meta.name,
+			preset.car_count,
+			preset.lighting_mode.capitalize(),
+		]
+	_badge_timer = BADGE_AUTO_HIDE_SEC
+	if _preset_badge != null:
+		_preset_badge.visible = true
+		_preset_badge.modulate.a = 1.0
+	set_paused(paused)
+
+
+func set_paused(paused: bool) -> void:
+	_is_paused = paused
+	if _paused_tag != null:
+		_paused_tag.visible = paused
+	if _buttons.size() > BTN_PAUSE_PLAY:
+		_buttons[BTN_PAUSE_PLAY].text = "Play" if paused else "Pause"
+
+
+func set_remote_info(room_code: String, status: String, phone_connected: bool = false) -> void:
+	if _qr_code_lbl != null:
+		_qr_code_lbl.text = "REMOTE  %s" % QrOverlay.format_room_code(room_code)
+	if _qr_dot != null:
+		var dot_col := Color(0.58, 0.64, 0.72)
+		if phone_connected or status == RemoteReceiver.STATUS_CONNECTED:
+			dot_col = Color(0.13, 0.77, 0.37)
+		elif status == RemoteReceiver.STATUS_CONNECTING:
+			dot_col = Color(0.98, 0.75, 0.14)
+		elif status == RemoteReceiver.STATUS_OFFLINE:
+			dot_col = Color(0.98, 0.44, 0.52)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = dot_col
+		sb.set_corner_radius_all(6)
+		_qr_dot.add_theme_stylebox_override("panel", sb)
+
+
+func show_exit_hint() -> void:
+	_exit_hint_timer = EXIT_HINT_DURATION_SEC
+	if _exit_hint_pill != null:
+		_exit_hint_pill.visible = true
+
+
+func show_controls(focus_idx: int = -1) -> void:
+	_controls_visible = true
+	_bar_idle_timer = BAR_AUTO_HIDE_SEC
+	_badge_timer = BADGE_AUTO_HIDE_SEC
+	if _bar_panel != null:
+		_bar_panel.visible = true
+		_bar_panel.modulate.a = 1.0
+	if _preset_badge != null:
+		_preset_badge.visible = true
+		_preset_badge.modulate.a = 1.0
+	var target: int = _focused_btn_idx if focus_idx < 0 else focus_idx
+	focus_button(target)
+
+
+func hide_controls() -> void:
+	_controls_visible = false
+	_bar_idle_timer = 0.0
+	if _bar_panel != null and is_inside_tree():
+		var owner := get_viewport().gui_get_focus_owner()
+		if owner != null and owner in _buttons:
+			owner.release_focus()
+
+
+func is_controls_visible() -> bool:
+	return _controls_visible
+
+
+func get_focused_button_index() -> int:
+	return _focused_btn_idx
+
+
+func focus_button(idx: int) -> int:
+	if _buttons.is_empty():
+		return 0
+	_focused_btn_idx = clampi(idx, 0, _buttons.size() - 1)
+	if is_inside_tree():
+		_buttons[_focused_btn_idx].grab_focus()
+	return _focused_btn_idx
+
+
+func handle_navigation_input(action: String) -> bool:
+	var handler: Callable = _nav_handlers.get(action, Callable())
+	if not handler.is_valid():
+		return false
+	return bool(handler.call())
+
+
+func _nav_reveal() -> bool:
+	if not _controls_visible:
+		show_controls(_focused_btn_idx)
+		return true
+	_bar_idle_timer = BAR_AUTO_HIDE_SEC
+	return true
+
+
+func _nav_left() -> bool:
+	if not _controls_visible:
+		show_controls(_focused_btn_idx)
+		return true
+	_bar_idle_timer = BAR_AUTO_HIDE_SEC
+	focus_button(_focused_btn_idx - 1)
+	return true
+
+
+func _nav_right() -> bool:
+	if not _controls_visible:
+		show_controls(_focused_btn_idx)
+		return true
+	_bar_idle_timer = BAR_AUTO_HIDE_SEC
+	focus_button(_focused_btn_idx + 1)
+	return true
+
+
+func _nav_accept() -> bool:
+	if not _controls_visible:
+		show_controls(BTN_PAUSE_PLAY)
+		return true
+	_bar_idle_timer = BAR_AUTO_HIDE_SEC
+	_activate_button(_focused_btn_idx)
+	return true
+
+
+func _nav_tv_pause() -> bool:
+	show_controls(BTN_PAUSE_PLAY)
+	pause_play_requested.emit()
+	return true
+
+
+func _nav_tv_next() -> bool:
+	show_controls(BTN_NEXT)
+	next_requested.emit()
+	return true
+
+
+func _nav_tv_presets() -> bool:
+	presets_requested.emit()
+	return true
+
+
+func _nav_tv_qr() -> bool:
+	qr_requested.emit()
+	return true
+
+
+func _activate_button(idx: int) -> void:
+	if idx == BTN_PAUSE_PLAY:
+		pause_play_requested.emit()
+	elif idx == BTN_NEXT:
+		next_requested.emit()
+	elif idx == BTN_PRESETS:
+		presets_requested.emit()
+	elif idx == BTN_QR:
+		qr_requested.emit()
+
+
+func _build_layout() -> void:
+	_build_top_left_badge()
+	_build_top_right_qr_pill()
+	_build_exit_hint_pill()
+	_build_bottom_control_bar()
+
+
+func _build_top_left_badge() -> void:
+	_preset_badge = PanelContainer.new()
+	_preset_badge.position = Vector2(44.0, 38.0)
+	_preset_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.08, 0.15, 0.78)
+	style.border_color = Color(0.24, 0.34, 0.50, 0.55)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(16)
+	style.content_margin_left = 22
+	style.content_margin_right = 22
+	style.content_margin_top = 14
+	style.content_margin_bottom = 14
+	_preset_badge.add_theme_stylebox_override("panel", style)
+	add_child(_preset_badge)
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 16)
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_preset_badge.add_child(hbox)
+
+	var text_col := VBoxContainer.new()
+	text_col.add_theme_constant_override("separation", 2)
+	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_child(text_col)
+
+	_preset_title_lbl = Label.new()
+	_preset_title_lbl.text = "Rainbow Ocean Splash"
+	_preset_title_lbl.add_theme_font_size_override("font_size", 26)
+	_preset_title_lbl.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0))
+	text_col.add_child(_preset_title_lbl)
+
+	_preset_meta_lbl = Label.new()
+	_preset_meta_lbl.text = "Anything Goes · 6 Cars · Day"
+	_preset_meta_lbl.add_theme_font_size_override("font_size", 17)
+	_preset_meta_lbl.add_theme_color_override("font_color", Color(0.75, 0.83, 0.92))
+	text_col.add_child(_preset_meta_lbl)
+
+	_paused_tag = PanelContainer.new()
+	_paused_tag.visible = false
+	_paused_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var p_style := StyleBoxFlat.new()
+	p_style.bg_color = Color(0.96, 0.62, 0.04, 0.95)
+	p_style.set_corner_radius_all(8)
+	p_style.content_margin_left = 12
+	p_style.content_margin_right = 12
+	p_style.content_margin_top = 5
+	p_style.content_margin_bottom = 5
+	_paused_tag.add_theme_stylebox_override("panel", p_style)
+	hbox.add_child(_paused_tag)
+
+	var p_lbl := Label.new()
+	p_lbl.text = "PAUSED"
+	p_lbl.add_theme_font_size_override("font_size", 16)
+	p_lbl.add_theme_color_override("font_color", Color(0.06, 0.08, 0.12))
+	_paused_tag.add_child(p_lbl)
+
+
+func _build_top_right_qr_pill() -> void:
+	_qr_pill = PanelContainer.new()
+	_qr_pill.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_qr_pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_qr_pill.offset_left = -310.0
+	_qr_pill.offset_top = 38.0
+	_qr_pill.offset_right = -44.0
+	_qr_pill.offset_bottom = 86.0
+	_qr_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.08, 0.15, 0.72)
+	style.border_color = Color(0.24, 0.34, 0.50, 0.48)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(14)
+	style.content_margin_left = 18
+	style.content_margin_right = 18
+	style.content_margin_top = 10
+	style.content_margin_bottom = 10
+	_qr_pill.add_theme_stylebox_override("panel", style)
+	add_child(_qr_pill)
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 10)
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_qr_pill.add_child(hbox)
+
+	_qr_dot = PanelContainer.new()
+	_qr_dot.custom_minimum_size = Vector2(12.0, 12.0)
+	_qr_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var dot_sb := StyleBoxFlat.new()
+	dot_sb.bg_color = Color(0.58, 0.64, 0.72)
+	dot_sb.set_corner_radius_all(6)
+	_qr_dot.add_theme_stylebox_override("panel", dot_sb)
+	hbox.add_child(_qr_dot)
+
+	_qr_code_lbl = Label.new()
+	_qr_code_lbl.text = "REMOTE  ------"
+	_qr_code_lbl.add_theme_font_size_override("font_size", 18)
+	_qr_code_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	hbox.add_child(_qr_code_lbl)
+
+
+func _build_exit_hint_pill() -> void:
+	_exit_hint_pill = PanelContainer.new()
+	_exit_hint_pill.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_exit_hint_pill.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_exit_hint_pill.offset_top = 40.0
+	_exit_hint_pill.offset_bottom = 86.0
+	_exit_hint_pill.visible = false
+	_exit_hint_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.12, 0.20, 0.92)
+	sb.border_color = Color(0.98, 0.80, 0.08, 0.9)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 24
+	sb.content_margin_right = 24
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	_exit_hint_pill.add_theme_stylebox_override("panel", sb)
+	add_child(_exit_hint_pill)
+
+	var lbl := Label.new()
+	lbl.text = "Press Back again to exit"
+	lbl.add_theme_font_size_override("font_size", 20)
+	lbl.add_theme_color_override("font_color", Color(0.98, 0.95, 0.80))
+	_exit_hint_pill.add_child(lbl)
+
+
+func _build_bottom_control_bar() -> void:
+	_bar_panel = PanelContainer.new()
+	_bar_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_bar_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_bar_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_bar_panel.offset_top = -152.0
+	_bar_panel.offset_bottom = -44.0
+	_bar_panel.visible = false
+	_bar_panel.modulate.a = 0.0
+	_bar_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var bar_style := StyleBoxFlat.new()
+	bar_style.bg_color = Color(0.04, 0.07, 0.13, 0.90)
+	bar_style.border_color = Color(0.24, 0.35, 0.52, 0.80)
+	bar_style.set_border_width_all(2)
+	bar_style.set_corner_radius_all(22)
+	bar_style.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	bar_style.shadow_size = 22
+	bar_style.content_margin_left = 24
+	bar_style.content_margin_right = 24
+	bar_style.content_margin_top = 18
+	bar_style.content_margin_bottom = 18
+	_bar_panel.add_theme_stylebox_override("panel", bar_style)
+	add_child(_bar_panel)
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 20)
+	_bar_panel.add_child(hbox)
+
+	var labels: Array[String] = ["Pause", "Next Show", "Presets", "QR Pair"]
+	for i in range(labels.size()):
+		var btn := _make_bar_button(labels[i], i)
+		hbox.add_child(btn)
+		_buttons.append(btn)
+
+	_wire_bar_focus()
+
+
+func _make_bar_button(label_text: String, idx: int) -> Button:
+	var btn := Button.new()
+	btn.text = label_text
+	btn.custom_minimum_size = Vector2(210.0, 68.0)
+	btn.focus_mode = Control.FOCUS_ALL
+	btn.add_theme_font_size_override("font_size", 24)
+	btn.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
+
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.10, 0.15, 0.25, 0.95)
+	normal.border_color = Color(0.26, 0.36, 0.52, 0.85)
+	normal.set_border_width_all(2)
+	normal.set_corner_radius_all(14)
+
+	var focused := StyleBoxFlat.new()
+	focused.bg_color = Color(0.14, 0.27, 0.45, 1.0)
+	focused.border_color = Color(0.22, 0.78, 0.98, 1.0)
+	focused.set_border_width_all(4)
+	focused.set_corner_radius_all(14)
+	focused.shadow_color = Color(0.22, 0.78, 0.98, 0.5)
+	focused.shadow_size = 12
+
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", focused)
+	btn.add_theme_stylebox_override("focus", focused)
+	btn.add_theme_stylebox_override("pressed", focused)
+	btn.pressed.connect(func() -> void:
+		_focused_btn_idx = idx
+		_bar_idle_timer = BAR_AUTO_HIDE_SEC
+		_activate_button(idx)
+	)
+	btn.focus_entered.connect(func() -> void:
+		_focused_btn_idx = idx
+		_bar_idle_timer = BAR_AUTO_HIDE_SEC
+	)
+	return btn
+
+
+func _wire_bar_focus() -> void:
+	for i in range(_buttons.size()):
+		var btn := _buttons[i]
+		if not btn.is_inside_tree():
+			continue
+		var prev_idx: int = (i - 1 + _buttons.size()) % _buttons.size()
+		var next_idx: int = (i + 1) % _buttons.size()
+		btn.focus_neighbor_left = _buttons[prev_idx].get_path()
+		btn.focus_neighbor_right = _buttons[next_idx].get_path()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ENTER_TREE:
+		_wire_bar_focus()

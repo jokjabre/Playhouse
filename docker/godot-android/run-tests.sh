@@ -6,7 +6,12 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 IMAGE_NAME="${PLAYHOUSE_GODOT_IMAGE:-playhouse-godot-android}"
 
 if ! command -v godot >/dev/null 2>&1; then
+  docker_env=()
+  if [[ -n "${GODOT_TIMEOUT_SEC:-}" ]]; then
+    docker_env+=(-e "GODOT_TIMEOUT_SEC=${GODOT_TIMEOUT_SEC}")
+  fi
   exec docker run --rm --init \
+    "${docker_env[@]}" \
     -v "${REPO_ROOT}:/workspace" \
     "${IMAGE_NAME}" \
     /workspace/docker/godot-android/run-tests.sh "$@"
@@ -18,8 +23,12 @@ if [[ ! -f "${PROJECT_DIR}/project.godot" ]]; then
   exit 1
 fi
 
+GODOT_TIMEOUT_SEC="${GODOT_TIMEOUT_SEC:-120}"
+
 echo "==> Importing Godot project (${PROJECT_DIR})..."
-godot --headless --path "${PROJECT_DIR}" --import
+timeout --kill-after=10 "${GODOT_TIMEOUT_SEC}" \
+  godot --headless --path "${PROJECT_DIR}" --import
 
 echo "==> Running headless GDScript tests..."
-godot --headless --path "${PROJECT_DIR}" --script res://tests/run_tests.gd
+timeout --kill-after=10 "${GODOT_TIMEOUT_SEC}" \
+  godot --headless --path "${PROJECT_DIR}" --script res://tests/run_tests.gd
