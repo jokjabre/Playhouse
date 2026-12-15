@@ -1,0 +1,290 @@
+class_name WebBridge extends RefCounted
+## Godot 4.4 Web/WASM JavaScriptBridge adapter matching contracts/web-bridge.md.
+## Registers window.PlayhouseGodot command methods and emits JSON events via
+## window.onPlayhouseGodotEvent(type, payloadJson).
+## Guarded behind OS.has_feature("web") so Android TV and headless tests are 100% safe.
+
+const CONTRACT_VERSION: String = "1.0.0"
+const SIM_SPEED_MIN: float = 0.35
+const SIM_SPEED_MAX: float = 1.4
+
+const LEGACY_CAMERA_MIGRATION: Dictionary = {
+	"action": {"mode": "auto"},
+	"broadcast": {"mode": "tv"},
+	"spin": {"mode": "custom", "motion": "orbit", "orbitSpeed": 0.45},
+	"orbit": {"mode": "custom", "motion": "orbit", "orbitSpeed": 0.0},
+}
+
+signal load_preset_requested(preset_dict: Dictionary)
+signal set_paused_requested(paused: bool)
+signal next_show_requested()
+signal shuffle_track_requested()
+signal set_camera_mode_requested(mode: String)
+signal set_custom_camera_requested(rig_json: String)
+signal set_lighting_mode_requested(mode: String)
+signal set_siren_mode_requested(mode: String, lights_enabled: Variant)
+signal pulse_siren_requested()
+signal set_sim_speed_requested(speed: float)
+signal set_muted_requested(muted: bool)
+signal set_embedded_mode_requested(embedded: bool)
+
+var _command_handlers: Dictionary[String, Callable] = {}
+## Retain all JavaScriptBridge.create_callback() handles so Godot never GCs them.
+var _js_callbacks: Array = []
+var _window: Variant = null
+var _js_api: Variant = null
+var _mock_event_sink: Callable = Callable()
+var _installed: bool = false
+
+
+func _init() -> void:
+	_setup_command_handlers()
+
+
+func install() -> void:
+	if _installed:
+		return
+	_installed = true
+	if not OS.has_feature("web"):
+		return
+
+	_window = JavaScriptBridge.get_interface("window")
+	if _window == null:
+		return
+
+	# Install safe emitter helper once so emit_event() never needs per-frame eval()
+	# and never throws if React hasn't registered window.onPlayhouseGodotEvent yet.
+	JavaScriptBridge.eval(
+		"window.__playhouseEmit = function(t, p){ if (typeof window.onPlayhouseGodotEvent === 'function') window.onPlayhouseGodotEvent(t, p); };",
+		true
+	)
+
+	_js_api = JavaScriptBridge.create_object("Object")
+	if _js_api == null:
+		return
+
+	_js_callbacks.clear()
+	for cmd_name in _command_handlers.keys():
+		var cb: JavaScriptObject = JavaScriptBridge.create_callback(
+			Callable(self, &"_on_js_command").bind(cmd_name)
+		)
+		_js_callbacks.append(cb)
+		_js_api.set(cmd_name, cb)
+
+	_window.set(&"PlayhouseGodot", _js_api)
+
+
+func is_installed() -> bool:
+	return _installed
+
+
+func is_web_runtime() -> bool:
+	return OS.has_feature("web")
+
+
+func set_mock_event_sink(cb: Callable) -> void:
+	_mock_event_sink = cb
+
+
+func clear_mock_event_sink() -> void:
+	_mock_event_sink = Callable()
+
+
+func has_mock_event_sink() -> bool:
+	return _mock_event_sink.is_valid()
+
+
+func is_emit_active() -> bool:
+	return OS.has_feature("web") or _mock_event_sink.is_valid()
+
+
+func emit_event(event_type: String, payload: Dictionary) -> void:
+	if not is_emit_active():
+		return
+	var payload_json: String = JSON.stringify(payload)
+	if _mock_event_sink.is_valid():
+		_mock_event_sink.call(event_type, payload_json)
+	if OS.has_feature("web") and _window != null:
+		_window.__playhouseEmit(event_type, payload_json)
+
+
+func dispatch_command(command_name: String, args: Array = []) -> bool:
+	var handler: Callable = _command_handlers.get(command_name, Callable())
+	if not handler.is_valid():
+		return false
+	return bool(handler.call(args))
+
+
+static func parse_preset_dict_json(preset_json: String) -> Dictionary:
+	var trimmed := preset_json.strip_edges()
+	if trimmed.is_empty():
+		return {}
+
+	var json := JSON.new()
+	if json.parse(trimmed) != OK:
+		return {}
+
+	var parsed: Variant = json.data
+	if not (parsed is Dictionary):
+		return {}
+
+	var root := parsed as Dictionary
+	if root.has("preset"):
+		var wrapped: Variant = root["preset"]
+		if wrapped is Dictionary:
+			return wrapped as Dictionary
+		return {}
+	return root
+
+
+static func sanitize_custom_camera_json(
+	rig_json: String,
+	base: PresetTypes.CustomCameraRigData = null
+) -> PresetTypes.CustomCameraRigData:
+	var trimmed := rig_json.strip_edges()
+	if trimmed.is_empty():
+		return null
+
+	var json := JSON.new()
+	if json.parse(trimmed) != OK:
+		return null
+
+	var parsed: Variant = json.data
+	if not (parsed is Dictionary):
+		return null
+
+	return PresetLoader._sanitize_custom_camera(parsed as Dictionary, base)
+
+
+static func resolve_camera_mode_migration(raw_mode: String) -> Dictionary:
+	var clean := raw_mode.strip_edges()
+	if clean.is_empty():
+		return {}
+	if LEGACY_CAMERA_MIGRATION.has(clean):
+		return (LEGACY_CAMERA_MIGRATION[clean] as Dictionary).duplicate()
+	if clean in DomainTypes.CAMERA_MODES:
+		return {"mode": clean}
+	return {}
+
+
+func _setup_command_handlers() -> void:
+	_command_handlers = {
+		"loadPreset": Callable(self, &"_cmd_load_preset"),
+		"setPaused": Callable(self, &"_cmd_set_paused"),
+		"nextShow": Callable(self, &"_cmd_next_show"),
+		"shuffleTrack": Callable(self, &"_cmd_shuffle_track"),
+		"setCameraMode": Callable(self, &"_cmd_set_camera_mode"),
+		"setCustomCamera": Callable(self, &"_cmd_set_custom_camera"),
+		"setLightingMode": Callable(self, &"_cmd_set_lighting_mode"),
+		"setSirenMode": Callable(self, &"_cmd_set_siren_mode"),
+		"pulseSiren": Callable(self, &"_cmd_pulse_siren"),
+		"setSimSpeed": Callable(self, &"_cmd_set_sim_speed"),
+		"setMuted": Callable(self, &"_cmd_set_muted"),
+		"setEmbeddedMode": Callable(self, &"_cmd_set_embedded_mode"),
+	}
+
+
+func _on_js_command(args: Array, command_name: String) -> void:
+	dispatch_command(command_name, args)
+
+
+func _cmd_load_preset(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is String):
+		return false
+	var preset_dict: Dictionary = parse_preset_dict_json(args[0] as String)
+	if preset_dict.is_empty():
+		return false
+	load_preset_requested.emit(preset_dict)
+	return true
+
+
+func _cmd_set_paused(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is bool):
+		return false
+	set_paused_requested.emit(bool(args[0]))
+	return true
+
+
+func _cmd_next_show(_args: Array) -> bool:
+	next_show_requested.emit()
+	return true
+
+
+func _cmd_shuffle_track(_args: Array) -> bool:
+	shuffle_track_requested.emit()
+	return true
+
+
+func _cmd_set_camera_mode(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is String):
+		return false
+	var mode: String = (args[0] as String).strip_edges()
+	if resolve_camera_mode_migration(mode).is_empty():
+		return false
+	set_camera_mode_requested.emit(mode)
+	return true
+
+
+func _cmd_set_custom_camera(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is String):
+		return false
+	var rig_json: String = args[0] as String
+	if sanitize_custom_camera_json(rig_json, null) == null:
+		return false
+	set_custom_camera_requested.emit(rig_json)
+	return true
+
+
+func _cmd_set_lighting_mode(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is String):
+		return false
+	var mode: String = (args[0] as String).strip_edges()
+	if not (mode in DomainTypes.LIGHTING_MODES):
+		return false
+	set_lighting_mode_requested.emit(mode)
+	return true
+
+
+func _cmd_set_siren_mode(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is String):
+		return false
+	var mode: String = (args[0] as String).strip_edges()
+	if not (mode in DomainTypes.SIREN_MODES):
+		return false
+	var lights_enabled: Variant = null
+	if args.size() >= 2 and args[1] is bool:
+		lights_enabled = bool(args[1])
+	set_siren_mode_requested.emit(mode, lights_enabled)
+	return true
+
+
+func _cmd_pulse_siren(_args: Array) -> bool:
+	pulse_siren_requested.emit()
+	return true
+
+
+func _cmd_set_sim_speed(args: Array) -> bool:
+	if args.is_empty():
+		return false
+	var raw: Variant = args[0]
+	if not (raw is float or raw is int):
+		return false
+	var speed: float = float(raw)
+	if not is_finite(speed):
+		return false
+	set_sim_speed_requested.emit(clampf(speed, SIM_SPEED_MIN, SIM_SPEED_MAX))
+	return true
+
+
+func _cmd_set_muted(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is bool):
+		return false
+	set_muted_requested.emit(bool(args[0]))
+	return true
+
+
+func _cmd_set_embedded_mode(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is bool):
+		return false
+	set_embedded_mode_requested.emit(bool(args[0]))
+	return true

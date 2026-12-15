@@ -104,6 +104,10 @@ static func _ensure_chassis_builders() -> void:
 	}
 
 
+static func _is_gl_compatibility() -> bool:
+	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+
 static func create_diecast_body_material(
 	livery_tex: ImageTexture,
 	cfg: PresetTypes.PhysicsConfigData = null
@@ -122,20 +126,38 @@ static func apply_physics_config_to_paint_material(
 ) -> void:
 	if mat == null:
 		return
+	var is_gl_compat: bool = _is_gl_compatibility()
 	if cfg == null:
 		mat.metallic = 0.22
-		mat.roughness = 0.36
-		mat.clearcoat_enabled = true
-		mat.clearcoat = 0.85
-		mat.clearcoat_roughness = 0.20
+		if is_gl_compat:
+			mat.roughness = 0.27
+			mat.metallic_specular = 0.86
+			mat.clearcoat_enabled = false
+			mat.clearcoat = 0.0
+		else:
+			mat.roughness = 0.36
+			mat.metallic_specular = 0.72
+			mat.clearcoat_enabled = true
+			mat.clearcoat = 0.85
+			mat.clearcoat_roughness = 0.20
 		return
 
+	var base_rough: float = clampf(cfg.visual_car_roughness, 0.05, 1.0)
 	mat.metallic = clampf(cfg.visual_car_metalness, 0.0, 1.0)
-	mat.roughness = clampf(cfg.visual_car_roughness, 0.05, 1.0)
 	if cfg.visual_car_clearcoat <= 0.001:
+		mat.roughness = base_rough
+		mat.metallic_specular = 0.72
+		mat.clearcoat_enabled = false
+		mat.clearcoat = 0.0
+	elif is_gl_compat:
+		var cc_norm: float = clampf(cfg.visual_car_clearcoat, 0.0, 1.0)
+		mat.roughness = clampf(base_rough * (1.0 - cc_norm * 0.28), 0.14, 1.0)
+		mat.metallic_specular = clampf(0.72 + cc_norm * 0.22, 0.72, 0.96)
 		mat.clearcoat_enabled = false
 		mat.clearcoat = 0.0
 	else:
+		mat.roughness = base_rough
+		mat.metallic_specular = 0.72
 		mat.clearcoat_enabled = true
 		mat.clearcoat = clampf(0.68 + cfg.visual_car_clearcoat * 0.95, 0.0, 1.0)
 		mat.clearcoat_roughness = clampf(mat.roughness * 0.52, 0.08, 0.42)
@@ -353,7 +375,8 @@ func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode:
 	for pb in _paint_batches:
 		apply_physics_config_to_paint_material(pb.material, physics_config)
 	if _hardware_mat != null and physics_config != null:
-		_hardware_mat.metallic_specular = clampf(0.55 + physics_config.visual_reflection * 0.45, 0.35, 1.0)
+		var base_spec: float = clampf(0.55 + physics_config.visual_reflection * 0.45, 0.35, 1.0)
+		_hardware_mat.metallic_specular = clampf(base_spec + 0.12, 0.42, 1.0) if _is_gl_compatibility() else base_spec
 	if _headlight_mat != null:
 		_headlight_mat.emission_energy_multiplier = 3.8 if lighting_mode == "night" else (2.7 if lighting_mode == "sunset" else 1.25)
 	if _taillight_mat != null:
@@ -648,6 +671,7 @@ func _ensure_shared_materials(cfg: PresetTypes.PhysicsConfigData, lighting_mode:
 	_flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_flame_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_flame_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_flame_mat.render_priority = 2
 	_flame_mat.vertex_color_use_as_albedo = true
 	_flame_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.88)
 
@@ -655,6 +679,7 @@ func _ensure_shared_materials(cfg: PresetTypes.PhysicsConfigData, lighting_mode:
 	_contact_shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_contact_shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_contact_shadow_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_contact_shadow_mat.render_priority = 0
 	_contact_shadow_mat.albedo_texture = _get_contact_shadow_texture()
 	_contact_shadow_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.62)
 
@@ -693,12 +718,19 @@ static func _create_hardware_material(cfg: PresetTypes.PhysicsConfigData) -> Sta
 	mat.vertex_color_use_as_albedo = true
 	mat.albedo_color = Color.WHITE
 	mat.metallic = 0.38
-	mat.roughness = 0.24
-	mat.clearcoat_enabled = true
-	mat.clearcoat = 0.68
-	mat.clearcoat_roughness = 0.22
-	if cfg != null:
-		mat.metallic_specular = clampf(0.55 + cfg.visual_reflection * 0.45, 0.35, 1.0)
+	var is_gl_compat: bool = _is_gl_compatibility()
+	var base_spec: float = clampf(0.55 + cfg.visual_reflection * 0.45, 0.35, 1.0) if cfg != null else 0.72
+	if is_gl_compat:
+		mat.roughness = 0.19
+		mat.metallic_specular = clampf(base_spec + 0.12, 0.42, 1.0)
+		mat.clearcoat_enabled = false
+		mat.clearcoat = 0.0
+	else:
+		mat.roughness = 0.24
+		mat.metallic_specular = base_spec
+		mat.clearcoat_enabled = true
+		mat.clearcoat = 0.68
+		mat.clearcoat_roughness = 0.22
 	return mat
 
 

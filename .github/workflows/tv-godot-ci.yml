@@ -103,3 +103,10 @@ jobs:
         env:
           PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
         run: ./docker/godot-android/run-tests.sh
+
+      - name: Export Godot Web engine and verify artifacts
+        env:
+          PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
+        run: |
+          ./docker/godot-android/build-web.sh
+          test -s public/godot/playhouse.js && test -s public/godot/playhouse.wasm && test -s public/godot/playhouse.pck

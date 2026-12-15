@@ -48,8 +48,23 @@ class LightingPresetData extends RefCounted:
 	var ocean_spec_boost: float = 1.0
 
 
+class GlCompatTuningData extends RefCounted:
+	var tonemap_mode: Environment.ToneMapper = Environment.TONE_MAPPER_ACES
+	var tonemap_white: float = 6.0
+	var sun_energy_scale: float = 1.0
+	var ambient_energy_scale: float = 1.0
+	var sky_energy_scale: float = 1.0
+	var ground_energy_scale: float = 1.0
+	var exposure_scale: float = 1.0
+	var glow_intensity_scale: float = 1.0
+	var glow_bloom_scale: float = 1.0
+	var glow_threshold_offset: float = 0.0
+
+
 var _preset_builders: Dictionary = {}
 var _preset_cache: Dictionary = {}
+var _gl_compat_tunings: Dictionary = {}
+var _fallback_gl_tuning: GlCompatTuningData = GlCompatTuningData.new()
 var _fallback_config: PresetTypes.PhysicsConfigData = PresetTypes.PhysicsConfigData.new()
 
 
@@ -59,6 +74,45 @@ func _init() -> void:
 		"sunset": Callable(self, &"_build_sunset_preset"),
 		"night": Callable(self, &"_build_night_preset")
 	}
+	_gl_compat_tunings = {
+		"day": _make_gl_tuning(Environment.TONE_MAPPER_FILMIC, 4.8, 0.48, 0.82, 1.05, 1.05, 1.12, 0.0, 0.0, 2.5),
+		"sunset": _make_gl_tuning(Environment.TONE_MAPPER_FILMIC, 5.2, 0.46, 0.78, 1.00, 0.98, 1.06, 0.85, 0.74, 0.10),
+		"night": _make_gl_tuning(Environment.TONE_MAPPER_FILMIC, 5.6, 0.56, 0.78, 0.90, 0.90, 0.96, 0.94, 0.82, 0.12),
+	}
+
+
+static func is_gl_compatibility() -> bool:
+	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+
+func _make_gl_tuning(
+	tm_mode: Environment.ToneMapper,
+	tm_white: float,
+	sun_s: float,
+	amb_s: float,
+	sky_s: float,
+	gnd_s: float,
+	exp_s: float,
+	glow_int_s: float,
+	glow_bloom_s: float,
+	glow_thresh_off: float
+) -> GlCompatTuningData:
+	var t := GlCompatTuningData.new()
+	t.tonemap_mode = tm_mode
+	t.tonemap_white = tm_white
+	t.sun_energy_scale = sun_s
+	t.ambient_energy_scale = amb_s
+	t.sky_energy_scale = sky_s
+	t.ground_energy_scale = gnd_s
+	t.exposure_scale = exp_s
+	t.glow_intensity_scale = glow_int_s
+	t.glow_bloom_scale = glow_bloom_s
+	t.glow_threshold_offset = glow_thresh_off
+	return t
+
+
+func _get_gl_compat_tuning(mode: String) -> GlCompatTuningData:
+	return _gl_compat_tunings.get(mode, _fallback_gl_tuning) as GlCompatTuningData
 
 
 func normalize_mode(lighting_mode: String) -> String:
@@ -109,29 +163,32 @@ func configure_world_environment(
 	var horizon_tint: Color = sky_base.lerp(preset.sky_horizon_blend_color, 0.52 if mode == "sunset" else 0.45)
 	var fog_col: Color = sky_base.lerp(preset.fog_blend_color, preset.fog_blend_amount)
 
+	var is_gl_compat: bool = is_gl_compatibility()
+	var gl_tuning: GlCompatTuningData = _get_gl_compat_tuning(mode) if is_gl_compat else _fallback_gl_tuning
+
 	sky_mat.sky_top_color = sky_base.lerp(preset.sky_top_color, 0.55)
 	sky_mat.sky_horizon_color = horizon_tint
 	sky_mat.sky_curve = preset.sky_curve
-	sky_mat.sky_energy_multiplier = preset.sky_energy_base + clampf(cfg.visual_reflection, 0.0, 1.5) * 0.25
+	sky_mat.sky_energy_multiplier = (preset.sky_energy_base + clampf(cfg.visual_reflection, 0.0, 1.5) * 0.25) * gl_tuning.sky_energy_scale
 
 	sky_mat.ground_bottom_color = ocean_base.lerp(preset.ground_bottom_color, 0.45)
 	sky_mat.ground_horizon_color = horizon_tint.lerp(preset.ground_horizon_color, 0.35)
 	sky_mat.ground_curve = preset.ground_curve
-	sky_mat.ground_energy_multiplier = preset.ground_energy_base
+	sky_mat.ground_energy_multiplier = preset.ground_energy_base * gl_tuning.ground_energy_scale
 
 	sky_mat.sun_angle_max = preset.sun_angle_max
 	sky_mat.sun_curve = preset.sun_curve
 	sky_mat.use_debanding = true
 
 	env.background_mode = Environment.BG_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = clampf(cfg.visual_exposure, 0.45, 2.2)
-	env.tonemap_white = 6.0
+	env.tonemap_mode = gl_tuning.tonemap_mode if is_gl_compat else Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = clampf(cfg.visual_exposure * gl_tuning.exposure_scale, 0.35, 2.2)
+	env.tonemap_white = gl_tuning.tonemap_white if is_gl_compat else 6.0
 
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_BG
 	env.ambient_light_sky_contribution = preset.ambient_sky_contribution
 	env.ambient_light_color = preset.ambient_light_color
-	env.ambient_light_energy = clampf(cfg.visual_ambient_intensity * preset.ambient_energy_scale, 0.35, 2.2)
+	env.ambient_light_energy = clampf(cfg.visual_ambient_intensity * preset.ambient_energy_scale, 0.35, 2.2) * gl_tuning.ambient_energy_scale
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
 
 	env.fog_enabled = true
@@ -144,15 +201,17 @@ func configure_world_environment(
 	env.fog_sky_affect = 0.25
 
 	var want_glow: bool = preset.glow_enabled or cfg.visual_bloom > 0.01
-	env.glow_enabled = want_glow
+	# Under gl_compatibility, keeping glow_enabled=true activates the HDR tonemap post-pass
+	# across all lighting modes; day uses zero-intensity thresholds for zero bloom overhead.
+	env.glow_enabled = want_glow or is_gl_compat
 	if want_glow:
 		env.glow_normalized = true
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-		env.glow_hdr_threshold = preset.glow_hdr_threshold
+		env.glow_hdr_threshold = preset.glow_hdr_threshold + gl_tuning.glow_threshold_offset
 		env.glow_hdr_scale = 1.5
-		env.glow_intensity = clampf(preset.glow_intensity + cfg.visual_bloom * 0.75, 0.15, 1.35)
+		env.glow_intensity = clampf((preset.glow_intensity + cfg.visual_bloom * 0.75) * gl_tuning.glow_intensity_scale, 0.05, 1.35)
 		env.glow_strength = preset.glow_strength
-		env.glow_bloom = clampf(cfg.visual_bloom * 0.22, 0.0, 0.20)
+		env.glow_bloom = clampf(cfg.visual_bloom * 0.22 * gl_tuning.glow_bloom_scale, 0.0, 0.20)
 		# Skip level 0 (half-res) and levels 4..6 for minimal bandwidth on Mali Android TV GPUs.
 		env.set_glow_level(0, 0.0)
 		env.set_glow_level(1, 0.65)
@@ -161,6 +220,16 @@ func configure_world_environment(
 		env.set_glow_level(4, 0.0)
 		env.set_glow_level(5, 0.0)
 		env.set_glow_level(6, 0.0)
+	elif is_gl_compat:
+		env.glow_normalized = true
+		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+		env.glow_hdr_threshold = 4.0
+		env.glow_hdr_scale = 1.5
+		env.glow_intensity = 0.0
+		env.glow_strength = 0.0
+		env.glow_bloom = 0.0
+		for lvl in range(7):
+			env.set_glow_level(lvl, 0.0)
 
 	return preset
 
@@ -177,12 +246,15 @@ func configure_directional_light(
 	var cfg: PresetTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
 	var mode: String = normalize_mode(lighting_mode)
 	var preset: LightingPresetData = get_preset(mode)
+	var is_gl_compat: bool = is_gl_compatibility()
+	var gl_tuning: GlCompatTuningData = _get_gl_compat_tuning(mode) if is_gl_compat else _fallback_gl_tuning
 
 	RenderingServer.directional_shadow_atlas_set_size(SHADOW_ATLAS_SIZE, true)
-	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
+	var shadow_q := RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW if is_gl_compat else RenderingServer.SHADOW_QUALITY_HARD
+	RenderingServer.directional_soft_shadow_filter_set_quality(shadow_q)
 
 	sun_light.light_color = preset.sun_color
-	sun_light.light_energy = clampf(cfg.visual_sun_intensity * preset.sun_energy_mult, 0.25, 4.0)
+	sun_light.light_energy = clampf(cfg.visual_sun_intensity * preset.sun_energy_mult, 0.25, 4.0) * gl_tuning.sun_energy_scale
 	sun_light.light_angular_distance = 0.6
 
 	sun_light.shadow_enabled = true

@@ -56,7 +56,7 @@ android-tv/app/build/
 android-tv/local.properties
 android-tv/*.jks
 
-# Godot 4 Android TV build & cache artifacts
+# Godot 4 Android TV & Web build & cache artifacts
 tv-godot/.godot/
 tv-godot/.previews/
 tv-godot/android/
@@ -66,4 +66,5 @@ tv-godot/*.jks
 tv-godot/*.keystore
 playhouse-tv.apk
 *.apk.idsig
+public/godot/
 

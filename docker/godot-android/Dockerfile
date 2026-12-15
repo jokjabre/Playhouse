@@ -64,15 +64,17 @@ RUN mkdir -p /tmp/godot-bin && \
     rm -rf /tmp/godot.zip /tmp/godot-bin && \
     godot --version
 
-# Godot 4.4.1.stable Android export templates
+# Godot 4.4.1.stable Android + Web (no-threads) export templates
 RUN mkdir -p /tmp/godot-templates "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable" && \
     curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o /tmp/templates.tpz && \
-    unzip -q /tmp/templates.tpz "templates/android_*" "templates/version.txt" -d /tmp/godot-templates && \
+    unzip -q /tmp/templates.tpz "templates/android_*" "templates/web_nothreads_*" "templates/version.txt" -d /tmp/godot-templates && \
     mv /tmp/godot-templates/templates/* "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/" && \
     rm -rf /tmp/templates.tpz /tmp/godot-templates && \
     test -f "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_debug.apk" && \
     test -f "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_release.apk" && \
     test -f "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip" && \
+    test -f "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/web_nothreads_debug.zip" && \
+    test -f "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/web_nothreads_release.zip" && \
     test -f "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/version.txt"
 
 WORKDIR /workspace

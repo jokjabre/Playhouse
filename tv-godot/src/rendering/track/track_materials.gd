@@ -74,6 +74,10 @@ func set_transparency(transparent_track: bool, transparent_loops: bool, transpar
 	loop_rail_mat = loop_rail_clear_mat if loop_rails_clear else loop_rail_opaque_mat
 
 
+static func _is_gl_compatibility() -> bool:
+	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+
 func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "day", lanes: int = -1) -> void:
 	_lighting_mode = lighting_mode
 	var active_lanes: int = clampi(lanes, 1, 10) if lanes > 0 else _current_lanes
@@ -92,11 +96,15 @@ func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "
 		_current_lanes = active_lanes
 		_repaint_track_texture(norm_hex, active_lanes)
 
+	var is_gl_compat: bool = _is_gl_compatibility()
 	var track_col: Color = Color.from_string(norm_hex, Color(0.91, 0.478, 0.243))
-	var clear_track_a: float = clampf(track_opacity, 0.15, 0.85)
+	var base_alpha: float = clampf(track_opacity + (0.10 if is_gl_compat else 0.0), 0.15, 0.88)
+	var clear_track_a: float = base_alpha
 	var clear_loop_a: float = maxf(0.14, clear_track_a * 0.82)
-	var clear_rail_a: float = clampf(clear_track_a * 1.45, 0.24, 0.88)
+	var clear_rail_a: float = clampf(clear_track_a * (1.36 if is_gl_compat else 1.45), 0.24, 0.90)
 	var dim_glow: float = 0.28 if lighting_mode == "night" else (0.22 if lighting_mode == "sunset" else 0.16)
+	if is_gl_compat:
+		dim_glow *= 1.85
 	var spec_val: float = clampf(0.45 + refl * 0.45, 0.25, 1.0)
 
 	track_opaque_mat.metallic_specular = spec_val
@@ -129,10 +137,11 @@ func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "
 
 
 func update_animated(elapsed: float) -> void:
-	var glow_boost: float = 1.9 if _lighting_mode == "night" else (1.55 if _lighting_mode == "sunset" else 1.1)
-	booster_glow_mat.emission_energy_multiplier = glow_boost + sin(elapsed * 4.0) * 0.35
+	var em_scale: float = 0.92 if _is_gl_compatibility() else 1.0
+	var glow_boost: float = (1.9 if _lighting_mode == "night" else (1.55 if _lighting_mode == "sunset" else 1.1)) * em_scale
+	booster_glow_mat.emission_energy_multiplier = glow_boost + sin(elapsed * 4.0) * (0.35 * em_scale)
 	booster_pad_mat.uv1_offset.y = fposmod(elapsed * 0.55, 1.0)
-	jump_beacon_mat.emission_energy_multiplier = (1.35 if _lighting_mode != "day" else 0.75) + sin(elapsed * 4.5) * 0.28
+	jump_beacon_mat.emission_energy_multiplier = (1.35 if _lighting_mode != "day" else 0.75) * em_scale + sin(elapsed * 4.5) * (0.28 * em_scale)
 	foam_ring_mat.albedo_color.a = 0.40 + sin(elapsed * 2.2) * 0.12
 
 
@@ -172,6 +181,7 @@ func _build_materials() -> void:
 	foam_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	foam_ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	foam_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	foam_ring_mat.render_priority = -3
 	foam_ring_mat.albedo_color = Color(0.96, 0.99, 1.0, 0.55)
 
 	booster_body_mat = StandardMaterial3D.new()
@@ -192,6 +202,7 @@ func _build_materials() -> void:
 	booster_pad_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	booster_pad_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	booster_pad_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	booster_pad_mat.render_priority = 1
 	booster_pad_mat.albedo_texture = booster_pad_tex
 	booster_pad_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.78)
 
@@ -217,6 +228,7 @@ func _build_materials() -> void:
 	water_trough_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	water_trough_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	water_trough_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	water_trough_mat.render_priority = 0
 	water_trough_mat.roughness = 0.12
 	water_trough_mat.metallic = 0.05
 	water_trough_mat.albedo_color = Color(0.22, 0.76, 0.96, 0.52)
@@ -255,6 +267,7 @@ func _make_deck_mat(clear: bool, alpha: float, rough: float) -> StandardMaterial
 	if clear:
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		mat.render_priority = -2
 		mat.albedo_color = Color(1.0, 1.0, 1.0, alpha)
 		mat.emission_enabled = true
 		mat.emission = Color(0.91, 0.478, 0.243)
@@ -274,6 +287,7 @@ func _make_rail_mat(base_col: Color, clear: bool, alpha: float, rough: float) ->
 	if clear:
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		mat.render_priority = -1
 		mat.albedo_color = Color(base_col.r, base_col.g, base_col.b, alpha)
 		mat.emission_enabled = true
 		mat.emission = base_col

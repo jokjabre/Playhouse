@@ -5,6 +5,7 @@ extends Node3D
 ## and the 4K-crisp 10-foot TV Presentation UI + Android TV D-pad/Back handling.
 
 const DOUBLE_BACK_EXIT_SEC: float = 2.0
+const DIAGNOSTICS_INTERVAL_SEC: float = 0.5
 
 var _world_root: Node3D = null
 var _camera: Camera3D = null
@@ -25,6 +26,7 @@ var _http_transport: FirebaseRestClient.GodotHttpTransport = null
 var _firebase_client: FirebaseRestClient = null
 var _remote_receiver: RemoteReceiver = null
 var _director: ShowDirector = null
+var _web_bridge: WebBridge = WebBridge.new()
 
 var _visual_elapsed: float = 0.0
 var _spray_emit_timer: float = 0.0
@@ -34,6 +36,38 @@ var _last_back_press_sec: float = -100.0
 var _phone_connected: bool = false
 var _dominant_siren_kind: String = "none"
 var _has_emergency_cars: bool = false
+var _embedded_mode: bool = false
+var _bridge_ready_emitted: bool = false
+var _state_emit_epoch: int = 0
+var _diagnostics_timer: float = 0.0
+
+## Pre-allocated web bridge payloads (zero per-frame heap allocations in _process).
+var _ready_payload: Dictionary = {
+	"version": WebBridge.CONTRACT_VERSION,
+	"embedded": false,
+	"renderer": "mobile",
+	"activePresetId": "",
+	"activePresetName": "",
+}
+var _state_payload: Dictionary = {
+	"activePresetId": "",
+	"activePresetName": "",
+	"paused": false,
+	"cameraMode": "tv",
+	"lightingMode": "day",
+	"sirenMode": "smart",
+	"emergencyLightsEnabled": true,
+	"simSpeed": 0.78,
+	"muted": false,
+	"embedded": false,
+}
+var _diagnostics_payload: Dictionary = {
+	"fps": 0.0,
+	"drawCalls": 0,
+	"triangles": 0,
+	"canvasWidth": 0,
+	"canvasHeight": 0,
+}
 
 ## Pre-allocated action-to-handler dispatch map.
 var _hotkey_handlers: Dictionary[String, Callable] = {}
@@ -43,8 +77,17 @@ func _ready() -> void:
 	_setup_world_nodes()
 	_setup_audio_and_scaler()
 	_setup_ui_nodes()
+	_setup_web_bridge()
 	_setup_remote_and_director()
 	_setup_hotkey_handlers()
+
+	if OS.has_feature("web"):
+		set_embedded_mode(true)
+
+	_web_bridge.install()
+	_bridge_ready_emitted = true
+	_emit_web_ready()
+	_emit_web_state_changed()
 
 	if "--smoke-exit" in OS.get_cmdline_user_args():
 		get_tree().quit(0)
@@ -66,10 +109,13 @@ func _process(delta: float) -> void:
 	if not paused:
 		_process_simulation_events(visual_dt)
 	_update_audio_continuous(visual_dt)
+	_step_web_diagnostics(delta)
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if _embedded_mode:
+			return
 		_handle_back_action()
 
 
@@ -79,6 +125,9 @@ func _input(event: InputEvent) -> void:
 
 	if _sound_engine != null:
 		_sound_engine.unlock()
+
+	if _embedded_mode:
+		return
 
 	if event.is_action("ui_cancel"):
 		_handle_back_action()
@@ -138,6 +187,37 @@ func get_perf_scaler() -> TvPerfScaler:
 	return _perf_scaler
 
 
+func get_web_bridge() -> WebBridge:
+	return _web_bridge
+
+
+func is_embedded_mode() -> bool:
+	return _embedded_mode
+
+
+func set_embedded_mode(embedded: bool) -> void:
+	var prev: bool = _embedded_mode
+	_embedded_mode = embedded
+	if embedded:
+		if _preset_picker != null and _preset_picker.is_open():
+			_preset_picker.close()
+		if _qr_overlay != null and _qr_overlay.is_open():
+			_qr_overlay.close()
+		if _hud != null:
+			_hud.hide_controls()
+			_hud.visible = false
+		if _ui_layer != null:
+			_ui_layer.visible = false
+	else:
+		if _ui_layer != null:
+			_ui_layer.visible = true
+		if _hud != null:
+			_hud.visible = not _is_overlay_open()
+
+	if _bridge_ready_emitted and prev != _embedded_mode:
+		_emit_web_state_changed()
+
+
 func step_simulation_for_preview(dt: float = 1.0 / 60.0) -> void:
 	if _director == null:
 		return
@@ -167,6 +247,8 @@ func load_preset_by_id(preset_id: String) -> bool:
 
 
 func open_preset_picker() -> void:
+	if _embedded_mode:
+		return
 	if _preset_picker == null or _director == null:
 		return
 	if _qr_overlay != null and _qr_overlay.is_open():
@@ -180,6 +262,8 @@ func open_preset_picker() -> void:
 
 
 func open_qr_overlay(phone_connected: Variant = null) -> void:
+	if _embedded_mode:
+		return
 	if _qr_overlay == null:
 		return
 	if _preset_picker != null and _preset_picker.is_open():
@@ -200,7 +284,7 @@ func close_overlays() -> void:
 		_preset_picker.close()
 	if _qr_overlay != null and _qr_overlay.is_open():
 		_qr_overlay.close()
-	if _hud != null and not _is_overlay_open():
+	if _hud != null and not _embedded_mode and not _is_overlay_open():
 		_hud.visible = true
 
 
@@ -282,6 +366,9 @@ func _setup_remote_and_director() -> void:
 	_director.siren_changed.connect(_on_siren_changed)
 	_director.siren_pulsed.connect(_on_siren_pulsed)
 	_director.pause_changed.connect(_on_pause_changed)
+	_director.camera_mode_changed.connect(_on_camera_mode_changed)
+	_director.round_finished.connect(_on_round_finished)
+	_director.remote_state_updated.connect(_on_director_remote_state_updated)
 	_director.endless_chunks_changed.connect(_on_endless_chunks_changed)
 	_director.fanfare_requested.connect(_on_fanfare_requested)
 	_director.confetti_requested.connect(_on_confetti_requested)
@@ -631,7 +718,234 @@ func _on_ui_preset_chosen(preset: PresetTypes.ShowPresetData) -> void:
 
 
 func _on_overlay_closed() -> void:
+	if _embedded_mode:
+		if _hud != null:
+			_hud.visible = false
+		return
 	if _hud != null and not _is_overlay_open():
 		_hud.visible = true
 		if _hud.is_controls_visible():
 			_hud.focus_button(_hud.get_focused_button_index())
+
+
+func _setup_web_bridge() -> void:
+	if _web_bridge == null:
+		_web_bridge = WebBridge.new()
+	_web_bridge.load_preset_requested.connect(_on_web_load_preset)
+	_web_bridge.set_paused_requested.connect(_on_web_set_paused)
+	_web_bridge.next_show_requested.connect(_on_web_next_show)
+	_web_bridge.shuffle_track_requested.connect(_on_web_shuffle_track)
+	_web_bridge.set_camera_mode_requested.connect(_on_web_set_camera_mode)
+	_web_bridge.set_custom_camera_requested.connect(_on_web_set_custom_camera)
+	_web_bridge.set_lighting_mode_requested.connect(_on_web_set_lighting_mode)
+	_web_bridge.set_siren_mode_requested.connect(_on_web_set_siren_mode)
+	_web_bridge.pulse_siren_requested.connect(_on_web_pulse_siren)
+	_web_bridge.set_sim_speed_requested.connect(_on_web_set_sim_speed)
+	_web_bridge.set_muted_requested.connect(_on_web_set_muted)
+	_web_bridge.set_embedded_mode_requested.connect(_on_web_set_embedded_mode)
+
+
+func _on_web_load_preset(preset_dict: Dictionary) -> void:
+	if _director == null or preset_dict.is_empty():
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.load_preset(preset_dict)
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_web_set_paused(paused: bool) -> void:
+	if _director == null:
+		return
+	var epoch_before: int = _state_emit_epoch
+	if paused:
+		_director.pause()
+	else:
+		_director.resume()
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_web_next_show() -> void:
+	if _director == null:
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.next_show()
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_web_shuffle_track() -> void:
+	if _director == null:
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.shuffle_track()
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_web_set_camera_mode(raw_mode: String) -> void:
+	if _director == null or _director.active_preset == null:
+		return
+	var migrated: Dictionary = WebBridge.resolve_camera_mode_migration(raw_mode)
+	if migrated.is_empty():
+		return
+	var canonical: String = str(migrated.get("mode", ""))
+	if not (canonical in DomainTypes.CAMERA_MODES):
+		return
+	if migrated.has("orbitSpeed"):
+		if _director.active_preset.custom_camera == null:
+			_director.active_preset.custom_camera = PresetTypes.CustomCameraRigData.new()
+		_director.active_preset.custom_camera.motion = str(migrated.get("motion", "orbit"))
+		_director.active_preset.custom_camera.orbit_speed = float(migrated["orbitSpeed"])
+
+	var epoch_before: int = _state_emit_epoch
+	_director.set_camera_mode(canonical)
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_web_set_custom_camera(rig_json: String) -> void:
+	if _director == null or _director.active_preset == null:
+		return
+	var sanitized := WebBridge.sanitize_custom_camera_json(rig_json, _director.active_preset.custom_camera)
+	if sanitized == null:
+		return
+	_director.active_preset.custom_camera = sanitized
+	_emit_web_state_changed()
+
+
+func _on_web_set_lighting_mode(mode: String) -> void:
+	if _director == null:
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.set_lighting_mode(mode)
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_web_set_siren_mode(mode: String, lights_enabled: Variant) -> void:
+	if _director == null:
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.set_siren_mode(mode, lights_enabled)
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_web_pulse_siren() -> void:
+	if _director != null:
+		_director.pulse_siren()
+
+
+func _on_web_set_sim_speed(speed: float) -> void:
+	if _director == null:
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.set_sim_speed(speed)
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_web_set_muted(muted: bool) -> void:
+	if _sound_engine != null:
+		_sound_engine.set_muted(muted)
+	_emit_web_state_changed()
+
+
+func _on_web_set_embedded_mode(embedded: bool) -> void:
+	var epoch_before: int = _state_emit_epoch
+	set_embedded_mode(embedded)
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_camera_mode_changed(_mode: String) -> void:
+	pass
+
+
+func _on_director_remote_state_updated(_room_state: PresetTypes.RemoteRoomStateData) -> void:
+	_emit_web_state_changed()
+
+
+func _on_round_finished(snapshot: SimTypes.RaceSnapshotData) -> void:
+	if _web_bridge == null or snapshot == null or not _web_bridge.is_emit_active():
+		return
+	_web_bridge.emit_event("roundFinished", snapshot.to_dict())
+
+
+func _get_active_renderer_name() -> String:
+	var method: String = RenderingServer.get_current_rendering_method()
+	if not method.is_empty():
+		return method
+	return str(ProjectSettings.get_setting("rendering/renderer/rendering_method", "gl_compatibility"))
+
+
+func _emit_web_ready() -> void:
+	if _web_bridge == null or not _web_bridge.is_emit_active():
+		return
+	var preset := _director.active_preset if _director != null else null
+	_ready_payload["version"] = WebBridge.CONTRACT_VERSION
+	_ready_payload["embedded"] = _embedded_mode
+	_ready_payload["renderer"] = _get_active_renderer_name()
+	_ready_payload["activePresetId"] = preset.id if preset != null else ""
+	_ready_payload["activePresetName"] = preset.name if preset != null else ""
+	_web_bridge.emit_event("ready", _ready_payload)
+
+
+func _emit_web_state_changed() -> void:
+	if not _bridge_ready_emitted or _web_bridge == null or _director == null:
+		return
+	_state_emit_epoch += 1
+	if not _web_bridge.is_emit_active():
+		return
+	var preset := _director.active_preset
+	_state_payload["activePresetId"] = preset.id if preset != null else ""
+	_state_payload["activePresetName"] = preset.name if preset != null else ""
+	_state_payload["paused"] = _director.is_paused
+	_state_payload["cameraMode"] = preset.camera_mode if preset != null else "tv"
+	_state_payload["lightingMode"] = preset.lighting_mode if preset != null else "day"
+	_state_payload["sirenMode"] = preset.siren_mode if preset != null else "smart"
+	_state_payload["emergencyLightsEnabled"] = preset.emergency_lights_enabled if preset != null else true
+	_state_payload["simSpeed"] = preset.sim_speed if preset != null else 0.78
+	_state_payload["muted"] = _sound_engine.is_muted() if _sound_engine != null else false
+	_state_payload["embedded"] = _embedded_mode
+	_web_bridge.emit_event("stateChanged", _state_payload)
+
+
+func _step_web_diagnostics(delta: float) -> void:
+	if _web_bridge == null or not _web_bridge.is_emit_active():
+		return
+	_diagnostics_timer += maxf(0.0, delta)
+	if _diagnostics_timer < DIAGNOSTICS_INTERVAL_SEC:
+		return
+	_diagnostics_timer = fmod(_diagnostics_timer, DIAGNOSTICS_INTERVAL_SEC)
+	_emit_web_diagnostics()
+
+
+func _emit_web_diagnostics() -> void:
+	if _web_bridge == null or not _web_bridge.is_emit_active():
+		return
+	var canvas_w: int = 0
+	var canvas_h: int = 0
+	var win_size: Vector2i = DisplayServer.window_get_size()
+	if win_size.x > 0 and win_size.y > 0:
+		canvas_w = win_size.x
+		canvas_h = win_size.y
+	else:
+		var vp := get_viewport()
+		if vp != null:
+			var rect_size: Vector2 = vp.get_visible_rect().size
+			canvas_w = int(roundf(rect_size.x))
+			canvas_h = int(roundf(rect_size.y))
+
+	_diagnostics_payload["fps"] = Engine.get_frames_per_second()
+	_diagnostics_payload["drawCalls"] = RenderingServer.get_rendering_info(
+		RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME
+	)
+	_diagnostics_payload["triangles"] = RenderingServer.get_rendering_info(
+		RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME
+	)
+	_diagnostics_payload["canvasWidth"] = canvas_w
+	_diagnostics_payload["canvasHeight"] = canvas_h
+	_web_bridge.emit_event("diagnostics", _diagnostics_payload)
