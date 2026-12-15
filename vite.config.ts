@@ -11,7 +11,135 @@ const GODOT_ASSET_MIME: Record<string, string> = {
   '.wasm': 'application/wasm',
   '.pck': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
+  '.png': 'image/png',
 };
+
+function buildStandaloneGodotHtml(rawHtml: string): string {
+  const startGamePattern = /engine\.startGame\(\{[\s\S]*?\}\)\.then\(\(\) => \{\s*setStatusMode\('hidden'\);\s*\}, displayFailureNotice\);/;
+  if (!startGamePattern.test(rawHtml)) {
+    return rawHtml;
+  }
+
+  const chunkedBootScript = `(async function bootStandalonePlayhouse() {
+		const boundFetch = window.fetch.bind(window);
+		const updateProgress = (current, total) => {
+			if (current > 0 && total > 0) {
+				statusProgress.value = current;
+				statusProgress.max = total;
+			} else {
+				statusProgress.removeAttribute('value');
+				statusProgress.removeAttribute('max');
+			}
+		};
+
+		// Reveal the native TV Presentation HUD when opened directly at /godot/playhouse.html
+		const prevEventHandler = window.onPlayhouseGodotEvent;
+		window.onPlayhouseGodotEvent = (type, payload) => {
+			if (type === 'ready' && window.PlayhouseGodot && typeof window.PlayhouseGodot.setEmbeddedMode === 'function') {
+				try {
+					window.PlayhouseGodot.setEmbeddedMode(false);
+				} catch (_e) {}
+			}
+			if (typeof prevEventHandler === 'function') {
+				prevEventHandler(type, payload);
+			}
+		};
+
+		let manifest = null;
+		try {
+			const manifestRes = await boundFetch('./playhouse.wasm.chunks.json', { cache: 'no-store' });
+			if (manifestRes.ok && /json/i.test(manifestRes.headers.get('content-type') || '')) {
+				manifest = await manifestRes.json();
+			}
+		} catch (_e) {
+			manifest = null;
+		}
+
+		if (
+			manifest &&
+			Number(manifest.totalBytes) > 0 &&
+			typeof DecompressionStream === 'function' &&
+			typeof window.Godot === 'function' &&
+			engine.config &&
+			typeof engine.config.getModuleConfig === 'function' &&
+			typeof engine.config.getGodotConfig === 'function'
+		) {
+			const totalBytes = Number(manifest.totalBytes);
+			const chunkSize = Math.max(65536, Number(manifest.chunkSize) || 1048576);
+			const chunkCount = Math.ceil(totalBytes / chunkSize);
+			const chunks = new Array(chunkCount);
+			let loadedBytes = 0;
+			let nextIdx = 0;
+
+			const worker = async () => {
+				while (nextIdx < chunkCount) {
+					const idx = nextIdx++;
+					const res = await boundFetch('./playhouse.wasm.gz?chunk=' + idx + '&size=' + chunkSize, { cache: 'no-store' });
+					if (!res.ok) {
+						throw new Error('Failed loading WASM chunk ' + idx + ' (HTTP ' + res.status + ')');
+					}
+					const bytes = new Uint8Array(await res.arrayBuffer());
+					chunks[idx] = bytes;
+					loadedBytes += bytes.byteLength;
+					updateProgress(loadedBytes, totalBytes);
+				}
+			};
+
+			const packPromise = boundFetch('./playhouse.pck', { cache: 'no-store' }).then(async (res) => {
+				if (!res.ok) {
+					throw new Error('Failed loading playhouse.pck (HTTP ' + res.status + ')');
+				}
+				return res.arrayBuffer();
+			});
+
+			await Promise.all([worker(), worker()]);
+			const combined = new Uint8Array(loadedBytes);
+			let offset = 0;
+			for (const part of chunks) {
+				combined.set(part, offset);
+				offset += part.byteLength;
+			}
+			const wasmStream = new Blob([combined]).stream().pipeThrough(new DecompressionStream('gzip'));
+			const [wasmBuffer, packBuffer] = await Promise.all([
+				new Response(wasmStream).arrayBuffer(),
+				packPromise,
+			]);
+
+			const wasmResponse = new Response(wasmBuffer, {
+				status: 200,
+				headers: { 'content-type': 'application/wasm' },
+			});
+			let rejectInstantiate = null;
+			const instantiateFailure = new Promise((_res, rej) => {
+				rejectInstantiate = rej;
+			});
+			const moduleConfig = engine.config.getModuleConfig('./playhouse', wasmResponse);
+			moduleConfig.instantiateWasm = (imports, onSuccess) => {
+				WebAssembly.instantiate(wasmBuffer, imports)
+					.then((result) => onSuccess(result.instance, result.module))
+					.catch((err) => rejectInstantiate && rejectInstantiate(err));
+				return {};
+			};
+
+			const rtenv = await Promise.race([window.Godot(moduleConfig), instantiateFailure]);
+			await rtenv.initFS(Array.isArray(engine.config.persistentPaths) ? engine.config.persistentPaths : ['/userfs']);
+			engine.rtenv = rtenv;
+			const godotConfig = engine.config.getGodotConfig(() => {
+				engine.rtenv = null;
+			});
+			rtenv.initConfig(godotConfig);
+			rtenv.copyToFS('playhouse.pck', packBuffer);
+			rtenv.callMain(['--main-pack', 'playhouse.pck']);
+			setStatusMode('hidden');
+			return;
+		}
+
+		await engine.startGame({ onProgress: updateProgress });
+		setStatusMode('hidden');
+	}().catch(displayFailureNotice));`;
+
+  return rawHtml.replace(startGamePattern, chunkedBootScript);
+}
 
 const MAX_GODOT_CHUNK_BYTES = 4 * 1024 * 1024;
 const DEFAULT_GODOT_CHUNK_BYTES = 2 * 1024 * 1024;
@@ -185,6 +313,20 @@ function godotGzipStaticPlugin(): Plugin {
         }
       } catch {
         next();
+        return;
+      }
+
+      if (relName === 'playhouse.html') {
+        const htmlBody = buildStandaloneGodotHtml(fs.readFileSync(filePath, 'utf8'));
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Content-Length', Buffer.byteLength(htmlBody));
+        res.statusCode = 200;
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        res.end(htmlBody);
         return;
       }
 

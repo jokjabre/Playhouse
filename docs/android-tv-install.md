@@ -25,8 +25,23 @@ You do **not** need Godot, Android Studio, Java, or the Android SDK installed on
    - *(Alternative)* Push any tag starting with `tv-v` (for example `git tag tv-v1.0.0 && git push origin tv-v1.0.0`) to trigger a versioned release automatically.
 3. Wait for the workflow to run the headless test suite, export the signed `playhouse-tv.apk`, and publish it under **Releases** and as a workflow artifact.
 
-> **Optional — Persistent Signing Key:** If you don't configure signing secrets, the workflow automatically generates a temporary PKCS12 keystore so builds work out of the box. To install future APK updates over an existing install without uninstalling first, add these four secrets under **Settings → Secrets and variables → Actions → Secrets**:
-> `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`.
+### Persistent Signing Key (Update In-Place Without Uninstalling)
+
+Android TV only allows installing a newer `playhouse-tv.apk` over an existing install if **both** conditions hold:
+1. Both APKs are signed with the **same persistent keystore**, and
+2. The newer APK has a **higher `versionCode`** (automatically handled on every GitHub Action run via `github.run_number`, with `versionName` derived from `tv-v*` tags).
+
+To enable in-place updates once and for all:
+1. Run the helper script locally (uses `keytool` or Docker, saves the key outside the repo at `~/.playhouse-android/playhouse-release.jks`):
+   ```bash
+   ./scripts/generate-android-keystore.sh
+   ```
+2. Add the 4 printed secrets under **GitHub → Settings → Secrets and variables → Actions → Secrets**:
+   `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`.
+3. Back up `~/.playhouse-android/playhouse-release.jks` and its password in a password manager, then delete the temporary `.base64.txt` file.
+4. Cut releases with incrementing tags (`tv-v1`, `tv-v2`, `tv-v3`, ...) or run **Build Android TV APK** manually (you can also check **require_persistent_keystore** to fail fast if secrets are ever missing).
+
+*(If you have an older temporary-signed APK installed on your TV, uninstall it one final time before installing your first persistently signed `tv-v1`; every `tv-v2`, `tv-v3`, ... after that will update in-place.)*
 
 ### Local Docker Build (Optional)
 

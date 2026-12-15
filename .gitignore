@@ -66,5 +66,9 @@ tv-godot/*.jks
 tv-godot/*.keystore
 playhouse-tv.apk
 *.apk.idsig
+*.jks
+*.keystore
+*.p12
+*.base64.txt
 public/godot/
 

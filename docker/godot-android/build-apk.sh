@@ -11,6 +11,9 @@ if ! command -v godot >/dev/null 2>&1 || ! command -v keytool >/dev/null 2>&1; t
     ANDROID_KEYSTORE_PASS \
     ANDROID_KEY_ALIAS \
     ANDROID_KEY_PASS \
+    ANDROID_VERSION_CODE \
+    ANDROID_VERSION_NAME \
+    REQUIRE_PERSISTENT_KEYSTORE \
     PLAYHOUSE_FIREBASE_API_KEY \
     PLAYHOUSE_FIREBASE_PROJECT_ID \
     PLAYHOUSE_REMOTE_BASE_URL \
@@ -50,7 +53,12 @@ export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
 export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk-amd64}"
 
 temp_keystore_dir=""
+presets_backup=""
 cleanup() {
+  if [[ -n "${presets_backup}" && -f "${presets_backup}" ]]; then
+    cp "${presets_backup}" "${PROJECT_DIR}/export_presets.cfg"
+    rm -f "${presets_backup}"
+  fi
   if [[ -n "${temp_keystore_dir}" && -d "${temp_keystore_dir}" ]]; then
     rm -rf "${temp_keystore_dir}"
   fi
@@ -61,6 +69,8 @@ ks_path="${ANDROID_KEYSTORE_PATH:-}"
 ks_pass="${ANDROID_KEYSTORE_PASS:-}"
 ks_alias="${ANDROID_KEY_ALIAS:-}"
 key_pass="${ANDROID_KEY_PASS:-}"
+require_persistent="${REQUIRE_PERSISTENT_KEYSTORE:-false}"
+using_persistent_keystore="false"
 
 if [[ -n "${ks_path}" || -n "${ks_pass}" || -n "${ks_alias}" || -n "${key_pass}" ]]; then
   if [[ -z "${ks_path}" || -z "${ks_pass}" || -z "${ks_alias}" ]]; then
@@ -72,14 +82,23 @@ if [[ -n "${ks_path}" || -n "${ks_pass}" || -n "${ks_alias}" || -n "${key_pass}"
     exit 1
   fi
   key_pass="${key_pass:-${ks_pass}}"
-  echo "==> Using provided Android signing keystore (${ks_path}, alias=${ks_alias})."
+  if [[ "${key_pass}" != "${ks_pass}" ]]; then
+    echo "WARNING: Godot 4 uses a single release keystore password (GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD). Use matching storepass/keypass (PKCS12) to avoid signing errors." >&2
+  fi
+  using_persistent_keystore="true"
+  echo "==> Using persistent Android signing keystore (${ks_path}, alias=${ks_alias})."
 else
+  if [[ "${require_persistent}" == "true" || "${require_persistent}" == "1" ]]; then
+    echo "ERROR: REQUIRE_PERSISTENT_KEYSTORE is enabled, but ANDROID_KEYSTORE_PATH / ANDROID_KEYSTORE_PASS / ANDROID_KEY_ALIAS are not configured." >&2
+    echo "       Run ./scripts/generate-android-keystore.sh and configure the 4 GitHub Actions secrets first." >&2
+    exit 1
+  fi
   temp_keystore_dir="$(mktemp -d /tmp/playhouse-keystore-XXXXXX)"
   ks_path="${temp_keystore_dir}/release.jks"
   ks_pass="playhouse-temp-pass"
   ks_alias="playhouse"
   key_pass="playhouse-temp-pass"
-  echo "==> Generating temporary PKCS12 signing keystore via keytool..."
+  echo "==> Generating temporary PKCS12 signing keystore via keytool (updates will require uninstalling older APKs)..."
   keytool -genkeypair -v \
     -keystore "${ks_path}" \
     -storetype PKCS12 \
@@ -92,6 +111,14 @@ else
     -dname "CN=Playhouse TV, O=Playhouse, C=US"
 fi
 
+# Verify keystore can be opened and display its SHA-256 signing fingerprint (no secrets printed)
+cert_sha256="$(keytool -list -v -keystore "${ks_path}" -alias "${ks_alias}" -storepass "${ks_pass}" 2>/dev/null | awk -F'SHA256: ' '/SHA256:/{print $2; exit}')"
+if [[ -z "${cert_sha256}" ]]; then
+  echo "ERROR: Unable to read alias '${ks_alias}' from keystore '${ks_path}'. Verify ANDROID_KEYSTORE_PASS and ANDROID_KEY_ALIAS." >&2
+  exit 1
+fi
+echo "==> Signing certificate SHA-256: ${cert_sha256} (persistent=${using_persistent_keystore})"
+
 export ANDROID_KEYSTORE_PATH="${ks_path}"
 export ANDROID_KEYSTORE_PASS="${ks_pass}"
 export ANDROID_KEY_ALIAS="${ks_alias}"
@@ -100,6 +127,37 @@ export ANDROID_KEY_PASS="${key_pass}"
 export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="${ks_path}"
 export GODOT_ANDROID_KEYSTORE_RELEASE_USER="${ks_alias}"
 export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="${ks_pass}"
+
+if [[ -n "${ANDROID_VERSION_CODE:-}" || -n "${ANDROID_VERSION_NAME:-}" ]]; then
+  presets_file="${PROJECT_DIR}/export_presets.cfg"
+  presets_backup="$(mktemp /tmp/playhouse-export-presets-XXXXXX.cfg)"
+  cp "${presets_file}" "${presets_backup}"
+  python3 - "${presets_file}" "${ANDROID_VERSION_CODE:-}" "${ANDROID_VERSION_NAME:-}" <<'PY'
+import re
+import sys
+
+presets_path, version_code, version_name = sys.argv[1], sys.argv[2].strip(), sys.argv[3].strip()
+with open(presets_path, "r", encoding="utf-8") as fh:
+    content = fh.read()
+
+if version_code:
+    if not version_code.isdigit() or int(version_code) < 1:
+        raise SystemExit(f"ERROR: ANDROID_VERSION_CODE must be a positive integer, got: {version_code!r}")
+    content, count = re.subn(r'^version/code=\d+$', f'version/code={int(version_code)}', content, count=1, flags=re.MULTILINE)
+    if count != 1:
+        raise SystemExit("ERROR: Could not locate version/code in tv-godot/export_presets.cfg")
+
+if version_name:
+    safe_name = version_name.replace('"', "")
+    content, count = re.subn(r'^version/name="[^"]*"$', f'version/name="{safe_name}"', content, count=1, flags=re.MULTILINE)
+    if count != 1:
+        raise SystemExit("ERROR: Could not locate version/name in tv-godot/export_presets.cfg")
+
+with open(presets_path, "w", encoding="utf-8") as fh:
+    fh.write(content)
+PY
+  echo "==> Applied Android APK version overrides: versionCode=${ANDROID_VERSION_CODE:-unchanged}, versionName=${ANDROID_VERSION_NAME:-unchanged}"
+fi
 
 if [[ -n "${PLAYHOUSE_FIREBASE_API_KEY:-}" || -n "${PLAYHOUSE_FIREBASE_PROJECT_ID:-}" || -n "${PLAYHOUSE_REMOTE_BASE_URL:-}" ]]; then
   config_dir="${PROJECT_DIR}/assets/config"
