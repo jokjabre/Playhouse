@@ -16,7 +16,7 @@ import {
   type TvRemoteRoomHandle,
 } from './cloud';
 import { fleetHasEmergencyVehicles } from './entities';
-import type { ViewportRecorderHandle } from './rendering/RaceViewport';
+import type { ViewportRecorderHandle } from './godot/GodotViewport';
 import type { RecorderStatus } from './rendering/recorder';
 import { pickNextVarietyShow } from './rendering/varietyDirector';
 import {
@@ -64,6 +64,9 @@ import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
 import type { StudioTabId } from './ui/menus/QuickDrawer';
 import { useTvSpatialNavigation } from './ui/navigation/tvNavigation';
 
+const GodotViewport = lazy(() =>
+  import('./godot/GodotViewport').then((m) => ({ default: m.GodotViewport })),
+);
 const RaceViewport = lazy(() =>
   import('./rendering/RaceViewport').then((m) => ({ default: m.RaceViewport })),
 );
@@ -226,6 +229,7 @@ function RemoteRouteApp({ initialRoomCode }: { initialRoomCode: string }) {
 
 function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const debugMode = initialParams.get('debug') === '1';
+  const useLegacyThreeEngine = initialParams.get('engine') === 'three';
   const paramSeed = initialParams.get('seed');
   const paramShowId = initialParams.get('show');
 
@@ -289,6 +293,8 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     id: number;
     kind: 'drop' | 'rail-kick' | 'speed-pulse';
   } | null>(null);
+  const [shuffleTrackSignal, setShuffleTrackSignal] = useState<number>(0);
+  const [sirenPulseSignal, setSirenPulseSignal] = useState<number>(0);
 
   const diagListenerRef = useRef<((diag: RenderDiagnostics) => void) | null>(null);
   const hudHideTimerRef = useRef<number | null>(null);
@@ -499,6 +505,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setLastSnapshot(null);
     setIsPaused(false);
     setRaceRunId((n) => n + 1);
+    setShuffleTrackSignal((n) => n + 1);
   }, []);
 
   const handleRestartShow = useCallback(() => {
@@ -641,6 +648,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       };
     }
 
+    setSirenPulseSignal((n) => n + 1);
     setActiveShow((prev) => ({
       ...prev,
       sirenMode: 'continuous',
@@ -896,54 +904,96 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       className={`relative w-full h-full overflow-hidden ${cleanRecordingMode ? 'cursor-none' : ''}`}
     >
       <Suspense fallback={null}>
-        <RaceViewport
-          phase={phase}
-          uiTier={uiTier}
-          startMode={activeShow.startMode}
-          courseId={activeShow.trackStyleId}
-          customTrack={activeShow.customTrack}
-          loopCount={loopCount}
-          carCount={activeShow.carCount}
-          fleetId={activeShow.fleetId}
-          customFleetSlots={activeShow.customFleetSlots}
-          sirenMode={activeShow.sirenMode}
-          emergencyLightsEnabled={activeShow.emergencyLightsEnabled}
-          lightingMode={activeShow.lightingMode}
-          proceduralSeed={proceduralSeed}
-          endlessStage={endlessStage}
-          playerCar={playerCar}
-          physicsConfig={activeShow.physics}
-          demoNudgeSignal={demoNudgeSignal}
-          audioUnlockSignal={audioUnlockSignal}
-          cameraMode={activeShow.cameraMode}
-          customCamera={activeShow.customCamera}
-          viewportFraming={viewportFraming}
-          autoPilot={autoPilot}
-          muted={muted}
-          raceRunId={raceRunId}
-          graphicsQuality={graphicsQuality}
-          graphicsQualityRevision={graphicsQualityRevision}
-          onGraphicsProfileResolved={handleGraphicsProfileResolved}
-          recorderRef={recorderRef}
-          onCountdownChange={setCountdownNum}
-          onRaceFinish={handleRaceFinish}
-          onEndlessStageAdvance={handleEndlessStageAdvance}
-          onToggleDrawer={handleToggleDrawer}
-          onCloseOverlay={handleCloseOverlay}
-          onCameraCycle={handleCameraCycle}
-          onSelectCamera={handleSelectCamera}
-          onToggleMute={handleToggleMute}
-          onToggleCleanTv={handleToggleCleanTv}
-          onToggleCleanMode={handleHotkeyCleanToggle}
-          onTogglePause={handleTogglePause}
-          onRestartRequest={handleRestartShow}
-          onShuffleTrack={handleShuffleTrack}
-          onAudioUnlocked={() => setAudioNeedsUnlock(false)}
-          onRecorderStateChange={handleRecorderStateChange}
-          touchInputRef={touchInputRef}
-          onCanvasTap={wakeHudControls}
-          onDiagnosticsUpdate={handleDiagnosticsUpdate}
-        />
+        {useLegacyThreeEngine ? (
+          <RaceViewport
+            phase={phase}
+            uiTier={uiTier}
+            startMode={activeShow.startMode}
+            courseId={activeShow.trackStyleId}
+            customTrack={activeShow.customTrack}
+            loopCount={loopCount}
+            carCount={activeShow.carCount}
+            fleetId={activeShow.fleetId}
+            customFleetSlots={activeShow.customFleetSlots}
+            sirenMode={activeShow.sirenMode}
+            emergencyLightsEnabled={activeShow.emergencyLightsEnabled}
+            lightingMode={activeShow.lightingMode}
+            proceduralSeed={proceduralSeed}
+            endlessStage={endlessStage}
+            playerCar={playerCar}
+            physicsConfig={activeShow.physics}
+            demoNudgeSignal={demoNudgeSignal}
+            audioUnlockSignal={audioUnlockSignal}
+            cameraMode={activeShow.cameraMode}
+            customCamera={activeShow.customCamera}
+            viewportFraming={viewportFraming}
+            autoPilot={autoPilot}
+            muted={muted}
+            raceRunId={raceRunId}
+            graphicsQuality={graphicsQuality}
+            graphicsQualityRevision={graphicsQualityRevision}
+            onGraphicsProfileResolved={handleGraphicsProfileResolved}
+            recorderRef={recorderRef}
+            onCountdownChange={setCountdownNum}
+            onRaceFinish={handleRaceFinish}
+            onEndlessStageAdvance={handleEndlessStageAdvance}
+            onToggleDrawer={handleToggleDrawer}
+            onCloseOverlay={handleCloseOverlay}
+            onCameraCycle={handleCameraCycle}
+            onSelectCamera={handleSelectCamera}
+            onToggleMute={handleToggleMute}
+            onToggleCleanTv={handleToggleCleanTv}
+            onToggleCleanMode={handleHotkeyCleanToggle}
+            onTogglePause={handleTogglePause}
+            onRestartRequest={handleRestartShow}
+            onShuffleTrack={handleShuffleTrack}
+            onAudioUnlocked={() => setAudioNeedsUnlock(false)}
+            onRecorderStateChange={handleRecorderStateChange}
+            touchInputRef={touchInputRef}
+            onCanvasTap={wakeHudControls}
+            onDiagnosticsUpdate={handleDiagnosticsUpdate}
+          />
+        ) : (
+          <GodotViewport
+            showPreset={activeShow}
+            proceduralSeed={proceduralSeed}
+            raceRunId={raceRunId}
+            phase={phase}
+            uiTier={uiTier}
+            autoPilot={autoPilot}
+            paused={isPaused}
+            cameraMode={activeShow.cameraMode}
+            customCamera={activeShow.customCamera}
+            lightingMode={activeShow.lightingMode}
+            sirenMode={activeShow.sirenMode}
+            emergencyLightsEnabled={activeShow.emergencyLightsEnabled}
+            simSpeed={activeShow.physics.simSpeed}
+            muted={muted}
+            viewportFraming={viewportFraming}
+            cleanRecordingMode={cleanRecordingMode}
+            shuffleTrackSignal={shuffleTrackSignal}
+            sirenPulseSignal={sirenPulseSignal}
+            recorderRef={recorderRef}
+            touchInputRef={touchInputRef}
+            onGraphicsProfileResolved={handleGraphicsProfileResolved}
+            onRecorderStateChange={handleRecorderStateChange}
+            onDiagnosticsUpdate={handleDiagnosticsUpdate}
+            onRoundFinished={handleEndlessStageAdvance}
+            onToggleDrawer={handleToggleDrawer}
+            onCloseOverlay={handleCloseOverlay}
+            onCameraCycle={handleCameraCycle}
+            onSelectCamera={handleSelectCamera}
+            onToggleMute={handleToggleMute}
+            onToggleCleanTv={handleToggleCleanTv}
+            onToggleCleanMode={handleHotkeyCleanToggle}
+            onTogglePause={handleTogglePause}
+            onRestartRequest={handleRestartShow}
+            onShuffleTrack={handleShuffleTrack}
+            onPulseSiren={handlePulseSiren}
+            onAudioUnlocked={() => setAudioNeedsUnlock(false)}
+            onCanvasTap={wakeHudControls}
+          />
+        )}
       </Suspense>
 
       <FpsCounter
