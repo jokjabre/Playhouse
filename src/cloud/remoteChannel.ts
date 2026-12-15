@@ -183,7 +183,7 @@ export async function createTvRemoteRoom(
   const seenCommandIds = new Set<string>();
   const unsubscribe = activeTransport.subscribeRoom(roomCode, (data) => {
     const cmd = data?.lastCommand;
-    if (!cmd || typeof cmd.id !== 'string' || !cmd.id) return;
+    if (!cmd || typeof cmd.id !== 'string' || !cmd.id || typeof cmd.type !== 'string' || !cmd.type) return;
     if (seenCommandIds.has(cmd.id)) return;
     seenCommandIds.add(cmd.id);
     if (seenCommandIds.size > 200) {

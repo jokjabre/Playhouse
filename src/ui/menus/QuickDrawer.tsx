@@ -49,6 +49,7 @@ interface QuickDrawerProps {
   autoPilot: boolean;
   cleanTvView: boolean;
   remoteRoomCode?: string | null;
+  savedTvRoomCode?: string | null;
   onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
   onSelectPreset: (preset: ShowPreset) => void;
   onSaveShowAs: (name: string) => void;
@@ -60,6 +61,7 @@ interface QuickDrawerProps {
   onToggleAutoPilot: (nextAuto: boolean) => void;
   onToggleCleanTv: () => void;
   onOpenPairModal?: () => void;
+  onSendToTv?: (preset: ShowPreset, label?: string) => void;
   onOpenGarage: () => void;
   onOpenStudio: (initialTab?: StudioTabId) => void;
   onClose: () => void;
@@ -114,6 +116,7 @@ export function QuickDrawer({
   autoPilot,
   cleanTvView,
   remoteRoomCode = null,
+  savedTvRoomCode = null,
   onChangeShow,
   onSelectPreset,
   onSaveShowAs,
@@ -125,6 +128,7 @@ export function QuickDrawer({
   onToggleAutoPilot,
   onToggleCleanTv,
   onOpenPairModal,
+  onSendToTv,
   onOpenGarage,
   onOpenStudio,
   onClose,
@@ -283,6 +287,7 @@ export function QuickDrawer({
             favoriteIds={favoriteIds}
             onToggleFavorite={onToggleFavorite}
             onPlayPreset={(preset) => onSelectPreset(preset)}
+            onSendToTv={onSendToTv}
           />
         ) : (
           <>
@@ -664,6 +669,20 @@ export function QuickDrawer({
             >
               <Wrench className="w-4 h-4" />
               <span>Open Garage (Customize My Car)</span>
+            </button>
+          )}
+
+          {onSendToTv && (
+            <button
+              type="button"
+              data-testid="quick-drawer-send-to-tv-button"
+              onClick={() => onSendToTv(activeShow)}
+              className="w-full min-h-[44px] rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/50 px-3 py-2 text-xs font-display font-bold text-emerald-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+            >
+              <Tv className="w-4 h-4 text-emerald-300 shrink-0" />
+              <span>
+                {savedTvRoomCode ? `Send to TV (${savedTvRoomCode})` : 'Send to TV'}
+              </span>
             </button>
           )}
 

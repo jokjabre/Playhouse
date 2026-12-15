@@ -5,7 +5,11 @@ import {
   loadGraphicsQuality,
   saveGraphicsQuality,
 } from '../storage/localStore';
-import { detectGraphicsProfile, type GraphicsProbeOverride } from './graphicsProfile';
+import {
+  detectGraphicsProfile,
+  isRunningInTvApp,
+  type GraphicsProbeOverride,
+} from './graphicsProfile';
 
 const DESKTOP_PROBE: GraphicsProbeOverride = {
   hasContext: true,
@@ -24,7 +28,7 @@ const SMART_TV_PROBE: GraphicsProbeOverride = {
   hasContext: true,
   isWebGl2: true,
   gpuRenderer: 'Mali-G52',
-  userAgent: 'Mozilla/5.0 (Linux; Android 11; BRAVIA) PlayhouseAndroidTV/1.0',
+  userAgent: 'Mozilla/5.0 (Linux; Android 11; BRAVIA) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
   isCoarsePointer: false,
 };
 
@@ -150,4 +154,11 @@ test('loadGraphicsQuality / saveGraphicsQuality / clearGraphicsQuality round-tri
       (globalThis as { window?: unknown }).window = prevWindow;
     }
   }
+});
+
+test('isRunningInTvApp only matches legacy WebView wrapper UA and never affects desktop or standard Smart TV browsers', () => {
+  assert.equal(isRunningInTvApp(DESKTOP_PROBE.userAgent), false);
+  assert.equal(isRunningInTvApp(SMART_TV_PROBE.userAgent), false);
+  assert.equal(isRunningInTvApp('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), false);
+  assert.equal(isRunningInTvApp('Mozilla/5.0 (Linux; Android 11; BRAVIA) PlayhouseAndroidTV/1.0'), true);
 });

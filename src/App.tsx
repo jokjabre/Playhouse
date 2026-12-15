@@ -5,9 +5,14 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  clearSavedTvRoomCode,
   createTvRemoteRoom,
   getCommunityShowById,
+  getSavedTvRoomCode,
   isFirebaseConfigured,
+  normalizeRoomCode,
+  saveTvRoomCode,
+  sendRemoteCommand,
   type TvRemoteRoomHandle,
 } from './cloud';
 import { fleetHasEmergencyVehicles } from './entities';
@@ -238,6 +243,12 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [remoteConnecting, setRemoteConnecting] = useState<boolean>(false);
   const [pairModalOpen, setPairModalOpen] = useState<boolean>(false);
   const [publishModalOpen, setPublishModalOpen] = useState<boolean>(false);
+  const [savedTvRoomCode, setSavedTvRoomCode] = useState<string | null>(() => getSavedTvRoomCode());
+  const [pendingTvBeam, setPendingTvBeam] = useState<{ preset: ShowPreset; label: string } | null>(
+    null,
+  );
+  const [tvCodeDraft, setTvCodeDraft] = useState<string>(() => getSavedTvRoomCode() ?? '');
+  const [tvBeamToast, setTvBeamToast] = useState<string | null>(null);
 
   const [proceduralSeed, setProceduralSeed] = useState<number>(() => {
     if (paramSeed && Number.isFinite(Number(paramSeed))) {
@@ -290,6 +301,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const sirenRestoreRef = useRef<{ sirenMode: SirenMode; emergencyLightsEnabled: boolean } | null>(
     null,
   );
+  const tvToastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     activeShowRef.current = activeShow;
@@ -315,6 +327,10 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     () => [...BUILTIN_SHOW_PRESETS, ...userShows],
     [userShows],
   );
+  const allPresetsRef = useRef<ShowPreset[]>(allPresets);
+  useEffect(() => {
+    allPresetsRef.current = allPresets;
+  }, [allPresets]);
 
   const hasEmergencyVehicles = useMemo(
     () => fleetHasEmergencyVehicles(activeShow.fleetId, activeShow.customFleetSlots),
@@ -378,7 +394,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   }, [phase, uiTier, cleanTvView, hudControlsVisible, wakeHudControls]);
 
   useTvSpatialNavigation({
-    focusScopeKey: `${uiTier}:${phase}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}`,
+    focusScopeKey: `${uiTier}:${phase}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}:${pendingTvBeam ? 'beam' : ''}`,
     disabled: phase === 'playing' && uiTier === 'live' && !autoPilot,
     onWakeHiddenHud: handleWakeHiddenHud,
   });
@@ -688,10 +704,84 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         case 'pulse-siren':
           handlePulseSiren();
           return;
+        case 'next-show': {
+          const catalog = allPresetsRef.current;
+          if (catalog.length === 0) return;
+          const idx = catalog.findIndex((p) => p.id === activeShowRef.current.id);
+          const next = catalog[(idx + 1) % catalog.length];
+          handleSelectPreset(next);
+          return;
+        }
       }
     },
     [handleSelectPreset, handleShuffleTrack, handlePulseSiren],
   );
+
+  const showTvToast = useCallback((message: string) => {
+    setTvBeamToast(message);
+    if (tvToastTimerRef.current !== null) {
+      window.clearTimeout(tvToastTimerRef.current);
+    }
+    tvToastTimerRef.current = window.setTimeout(() => {
+      setTvBeamToast(null);
+      tvToastTimerRef.current = null;
+    }, 2600);
+  }, []);
+
+  const dispatchPresetToTvCode = useCallback(
+    async (roomCode: string, preset: ShowPreset, label?: string) => {
+      const displayName = label ?? preset.name;
+      if (!isFirebaseConfigured()) {
+        showTvToast(`Saved TV ${roomCode} (configure Firebase to beam live)`);
+        return;
+      }
+      try {
+        await sendRemoteCommand(roomCode, { type: 'load-preset', preset });
+        showTvToast(`Sent "${displayName}" to TV (${roomCode})`);
+      } catch {
+        showTvToast('Could not reach TV — check connection');
+      }
+    },
+    [showTvToast],
+  );
+
+  const sendPresetToTv = useCallback(
+    (preset: ShowPreset, label?: string) => {
+      const savedCode = getSavedTvRoomCode();
+      if (savedCode) {
+        setSavedTvRoomCode(savedCode);
+        void dispatchPresetToTvCode(savedCode, preset, label);
+        return;
+      }
+      setTvCodeDraft('');
+      setPendingTvBeam({ preset, label: label ?? preset.name });
+    },
+    [dispatchPresetToTvCode],
+  );
+
+  const handleConfirmTvCode = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!pendingTvBeam) return;
+      const saved = saveTvRoomCode(tvCodeDraft);
+      if (!saved) {
+        showTvToast('Enter a valid 6-character TV room code');
+        return;
+      }
+      const target = pendingTvBeam;
+      setSavedTvRoomCode(saved);
+      setPendingTvBeam(null);
+      void dispatchPresetToTvCode(saved, target.preset, target.label);
+    },
+    [pendingTvBeam, tvCodeDraft, dispatchPresetToTvCode, showTvToast],
+  );
+
+  const handleClearSavedTvCode = useCallback(() => {
+    clearSavedTvRoomCode();
+    setSavedTvRoomCode(null);
+    setTvCodeDraft('');
+    showTvToast('Cleared saved TV code');
+  }, [showTvToast]);
 
   const handleStartRemotePairing = useCallback(async () => {
     if (remoteRoomRef.current || remoteConnecting) return;
@@ -729,6 +819,9 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       if (sirenPulseTimerRef.current !== null) {
         window.clearTimeout(sirenPulseTimerRef.current);
       }
+      if (tvToastTimerRef.current !== null) {
+        window.clearTimeout(tvToastTimerRef.current);
+      }
     };
   }, []);
 
@@ -737,6 +830,10 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   }, []);
 
   const handleCloseOverlay = useCallback(() => {
+    if (pendingTvBeam) {
+      setPendingTvBeam(null);
+      return;
+    }
     if (pairModalOpen) {
       setPairModalOpen(false);
       return;
@@ -748,7 +845,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setLastSnapshot(null);
     setIsPaused(false);
     setUiTier('live');
-  }, [pairModalOpen, publishModalOpen]);
+  }, [pendingTvBeam, pairModalOpen, publishModalOpen]);
 
   const handleOpenStudio = useCallback((tab: StudioTabId = 'show') => {
     setStudioInitialTab(tab);
@@ -891,6 +988,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
             autoPilot={autoPilot}
             cleanTvView={cleanTvView}
             remoteRoomCode={remoteRoomCode}
+            savedTvRoomCode={savedTvRoomCode}
             onChangeShow={handleChangeShow}
             onSelectPreset={handleSelectPreset}
             onSaveShowAs={handleSaveShowAs}
@@ -902,6 +1000,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
             onToggleAutoPilot={handleToggleAutoPilot}
             onToggleCleanTv={handleToggleCleanTv}
             onOpenPairModal={() => setPairModalOpen(true)}
+            onSendToTv={sendPresetToTv}
             onOpenGarage={() => setUiTier('garage')}
             onOpenStudio={handleOpenStudio}
             onClose={() => setUiTier('live')}
@@ -942,6 +1041,8 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
             onStopRecord={handleStopRecord}
             onTabChange={setStudioInitialTab}
             onOpenPublishModal={() => setPublishModalOpen(true)}
+            onSendToTv={sendPresetToTv}
+            savedTvRoomCode={savedTvRoomCode}
             onCloseToQuickDrawer={() => setUiTier('drawer')}
             onCloseToLive={() => setUiTier('live')}
             graphicsTier={resolvedGraphicsTier}
@@ -1014,6 +1115,84 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
             onClose={() => setPublishModalOpen(false)}
           />
         </Suspense>
+      )}
+
+      {pendingTvBeam && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="send-to-tv-modal-title"
+          data-testid="send-to-tv-modal"
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={handleConfirmTvCode}
+            className="w-full max-w-sm rounded-2xl bg-slate-900 border border-slate-700 p-5 space-y-4 shadow-2xl text-slate-100"
+          >
+            <div className="space-y-1">
+              <h2 id="send-to-tv-modal-title" className="font-display font-bold text-base text-white">
+                Send to TV
+              </h2>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Enter the 6-character code shown on your Playhouse TV screen to send{' '}
+                <span className="font-semibold text-white">&ldquo;{pendingTvBeam.label}&rdquo;</span>.
+              </p>
+            </div>
+
+            <input
+              type="text"
+              autoFocus
+              aria-label="TV Room Code"
+              maxLength={8}
+              value={tvCodeDraft}
+              onChange={(e) => setTvCodeDraft(normalizeRoomCode(e.target.value))}
+              placeholder="e.g. K7M9P2"
+              className="w-full min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 px-3.5 font-telemetry text-base tracking-widest text-white uppercase placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
+            />
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              {savedTvRoomCode ? (
+                <button
+                  type="button"
+                  onClick={handleClearSavedTvCode}
+                  className="min-h-[42px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer"
+                >
+                  Unpair
+                </button>
+              ) : (
+                <span />
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingTvBeam(null)}
+                  className="min-h-[42px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-display font-bold text-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  data-testid="send-to-tv-confirm"
+                  disabled={normalizeRoomCode(tvCodeDraft).length !== 6}
+                  className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-display font-bold text-white cursor-pointer"
+                >
+                  Pair &amp; Send
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {tvBeamToast && (
+        <div
+          role="status"
+          data-testid="tv-beam-toast"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-xl bg-slate-900/95 border border-emerald-400/50 px-4 py-2.5 text-xs font-display font-bold text-emerald-200 shadow-2xl whitespace-nowrap"
+        >
+          {tvBeamToast}
+        </div>
       )}
     </main>
   );

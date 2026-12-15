@@ -38,7 +38,17 @@ Code is organized into strict, single-responsibility layers under `src/`:
 - **New entity type (e.g., marbles, bouncy balls):** Add entity spec/preset builders in `src/entities/`, physics behavior in `src/physics/`, and a corresponding 3D mesh builder in `src/rendering/models/`.
 - **New track pieces or obstacles:** Define segment types and geometry in `src/track/geometry.ts`, procedural placement in `src/track/generator.ts` / `src/track/endlessStream.ts`, and Three.js mesh generation in `src/rendering/track/`.
 
-## 4. Required Verification
+## 4. Monorepo Layout & Cross-Runtime Boundaries
+
+In addition to the root PC/Mobile PWA (`src/`), this repository contains three companion directories:
+
+| Directory | Purpose | Rules |
+| :--- | :--- | :--- |
+| **`contracts/`** | Shared JSON Schema (`show-preset.schema.json`), canonical `builtin-presets.json`, and serverless Firestore remote protocol (`remote-protocol.md`). | Both runtimes MUST stay aligned with `contracts/`. Keep `src/storage/showPresets.ts` in 1-to-1 parity with `contracts/builtin-presets.json`. |
+| **`tv-godot/`** | Native Godot 4 (Mobile Vulkan) Android TV presentation appliance. | Governed by its own **`tv-godot/AGENTS.md`**. Never mix GDScript or Godot assets into `src/`. |
+| **`docker/godot-android/`** | Zero-host-install Docker harness for headless Godot tests, preview rendering, and Android APK builds. | Used only for `tv-godot/` verification and CI; root PWA tasks must not depend on Docker. |
+
+## 5. Required Verification
 
 Before concluding any task, run and verify all three checks pass:
 ```bash

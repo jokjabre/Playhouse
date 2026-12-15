@@ -1802,3 +1802,4 @@ test('visuals section sanitizes hex colors and bounds, detects diffs, and round-
   assert.equal(physicsSectionEquals(DEFAULT_PHYSICS_CONFIG, restored, 'speed'), true);
 });
 
+

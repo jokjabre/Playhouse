@@ -10,6 +10,7 @@ import {
   Sparkles,
   Star,
   ThumbsUp,
+  Tv,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getCloudAvailability } from '../../cloud/firebaseClient';
@@ -24,6 +25,7 @@ export interface CommunityBrowserProps {
   favoriteIds: string[];
   onPlayPreset: (preset: ShowPreset, label?: string) => void;
   onToggleFavorite: (id: string) => void;
+  onSendToTv?: (preset: ShowPreset, label?: string) => void;
   compact?: boolean;
 }
 
@@ -62,6 +64,7 @@ export function CommunityBrowser({
   favoriteIds,
   onPlayPreset,
   onToggleFavorite,
+  onSendToTv,
   compact = false,
 }: CommunityBrowserProps) {
   const [items, setItems] = useState<CommunityShowRecord[]>([]);
@@ -364,24 +367,39 @@ export function CommunityBrowser({
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    aria-label={`Copy share link for ${item.title}`}
-                    onClick={() => void handleCopyLink(item.id)}
-                    className="min-h-[34px] px-2.5 rounded-lg bg-slate-900/80 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 flex items-center gap-1 cursor-pointer"
-                  >
-                    {isCopied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span className="text-emerald-300">Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5 text-slate-400" />
-                        <span>Copy Link</span>
-                      </>
+                  <div className="flex items-center gap-1.5">
+                    {onSendToTv && (
+                      <button
+                        type="button"
+                        data-testid={`community-send-tv-${item.id}`}
+                        aria-label={`Send ${item.title} to TV`}
+                        onClick={() => onSendToTv(item.preset, item.title)}
+                        className="min-h-[34px] px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-400/50 text-[11px] font-display font-bold text-emerald-200 flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                      >
+                        <Tv className="w-3.5 h-3.5 shrink-0" />
+                        <span>Send to TV</span>
+                      </button>
                     )}
-                  </button>
+
+                    <button
+                      type="button"
+                      aria-label={`Copy share link for ${item.title}`}
+                      onClick={() => void handleCopyLink(item.id)}
+                      className="min-h-[34px] px-2.5 rounded-lg bg-slate-900/80 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                    >
+                      {isCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span className="text-emerald-300">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 text-slate-400" />
+                          <span>Copy Link</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               </article>
             );

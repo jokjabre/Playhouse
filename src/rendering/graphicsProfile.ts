@@ -42,12 +42,16 @@ export interface AdaptiveQualityController {
 }
 
 const SOFTWARE_GL_RE = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i;
-const TV_APP_UA_RE = /PlayhouseAndroidTV/i;
+const LEGACY_TV_WEBVIEW_UA_RE = /PlayhouseAndroidTV/i;
 const SMART_TV_UA_RE =
-  /PlayhouseAndroidTV|Tizen|Web0S|webOS|SMART-TV|SmartTV|NetCast|BRAVIA|Android TV|AFT[A-Z0-9]|CrKey|Viera|HbbTV|Opera TV|Hisense|VIDAA|MIBOX/i;
+  /Tizen|Web0S|webOS|SMART-TV|SmartTV|NetCast|BRAVIA|Android TV|AFT[A-Z0-9]|CrKey|Viera|HbbTV|Opera TV|Hisense|VIDAA|MIBOX/i;
 const LOW_POWER_GPU_RE =
   /Mali-(400|450|T\d|G3\d|G5\d|G6\d|G7\d)|PowerVR|Adreno \(TM\) [3456]\d\d|Vivante|VideoCore|IMG |GC\d{4}/i;
 
+/**
+ * Legacy detection for the retired Android TV WebView wrapper (`PlayhouseAndroidTV` UA).
+ * Native Android TV now runs on `tv-godot/`; desktop and mobile PWA users always return false.
+ */
 export function isRunningInTvApp(userAgent?: string): boolean {
   const ua =
     typeof userAgent === 'string'
@@ -55,7 +59,7 @@ export function isRunningInTvApp(userAgent?: string): boolean {
       : typeof navigator !== 'undefined'
         ? navigator.userAgent || ''
         : '';
-  return TV_APP_UA_RE.test(ua);
+  return LEGACY_TV_WEBVIEW_UA_RE.test(ua);
 }
 
 function parseMaxFpsOverride(params: URLSearchParams): number | null {

@@ -51,10 +51,12 @@ function freezePreset(preset: ShowPreset): Readonly<ShowPreset> {
   Object.freeze(preset.physics);
   Object.freeze(preset.customFleetSlots);
   if (preset.tags) Object.freeze(preset.tags);
+  if (preset.thumbnailHint) Object.freeze(preset.thumbnailHint);
   return Object.freeze(preset);
 }
 
 export const FACTORY_SHOW_PRESET: Readonly<ShowPreset> = freezePreset({
+  schemaVersion: 2,
   id: 'factory-default',
   name: 'Rainbow Ocean Splash',
   description: 'Bright toy-box race pack with ocean splashdown',
@@ -84,7 +86,8 @@ export function cloneShowPreset(preset: ShowPreset): ShowPreset {
     customCamera: { ...preset.customCamera },
     customFleetSlots: preset.customFleetSlots.map((slot) => ({ ...slot })),
     physics: { ...preset.physics },
-    tags: preset.tags ? [...preset.tags] : undefined,
+    ...(preset.tags ? { tags: [...preset.tags] } : {}),
+    ...(preset.thumbnailHint ? { thumbnailHint: { ...preset.thumbnailHint } } : {}),
   };
 }
 
@@ -94,6 +97,7 @@ export function getFactoryShowPreset(): ShowPreset {
 
 export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
   freezePreset({
+    schemaVersion: 2,
     id: 'builtin-tv-rainbow',
     name: 'Rainbow Ocean Splash',
     description: 'Classic colorful 6-car coastal parade on a wide 7-lane track',
@@ -121,6 +125,7 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
     tags: ['day', 'rainbow', 'classic'],
   }),
   freezePreset({
+    schemaVersion: 2,
     id: 'builtin-police-sunset',
     name: 'Police Sunset Chase',
     description: 'Golden-hour pursuit with flashing interceptors across a stunt park',
@@ -149,6 +154,7 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
     tags: ['sunset', 'police', 'action'],
   }),
   freezePreset({
+    schemaVersion: 2,
     id: 'builtin-one-by-one-show',
     name: 'One-by-One Stunt Show',
     description: 'Spotlight solo runs with planted show-jumping grip and emergency fleet',
@@ -191,6 +197,7 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
     tags: ['day', 'show', 'stunts'],
   }),
   freezePreset({
+    schemaVersion: 2,
     id: 'builtin-night-patrol',
     name: 'Night Patrol Lights',
     description: 'Moonlit grand-flow patrol with glowing red-and-blue lightbars and sirens',
@@ -220,6 +227,7 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
     tags: ['night', 'police', 'lights'],
   }),
   freezePreset({
+    schemaVersion: 2,
     id: 'builtin-base-jump-splash',
     name: 'Mega Ocean Plunge',
     description: '10-truck monster and muscle stampede off a massive 8-lane ocean jump',
@@ -247,6 +255,7 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
     tags: ['day', 'monster', 'splash'],
   }),
   freezePreset({
+    schemaVersion: 2,
     id: 'builtin-fire-rescue',
     name: 'Fire & Rescue Run',
     description: 'Fire engines and ambulances racing over sunset jumps and slopes',

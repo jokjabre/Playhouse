@@ -11,6 +11,12 @@ import {
   type RemoteRoomSnapshot,
   type RemoteTransport,
 } from './remoteChannel';
+import {
+  clearSavedTvRoomCode,
+  getSavedTvRoomCode,
+  saveTvRoomCode,
+  TV_ROOM_CODE_STORAGE_KEY,
+} from './remoteSession';
 
 function createMockRoomState(roomCode = ''): RemoteRoomState {
   return {
@@ -211,3 +217,73 @@ test('sendRemoteCommand strips undefined fields recursively from built-in show p
   assertNoUndefinedDeep(pushed[0]);
 });
 
+test('sendRemoteCommand delivers next-show command to TV host', async () => {
+  const transport = createInMemoryRemoteTransport();
+  const received: RemoteCommand[] = [];
+
+  const host = await createTvRemoteRoom(
+    createMockRoomState('N4X8Q2'),
+    (cmd) => received.push(cmd),
+    transport,
+  );
+  assert.ok(host);
+
+  await sendRemoteCommand('n4x-8q2', { type: 'next-show' }, transport);
+
+  assert.equal(received.length, 1);
+  assert.equal(received[0].type, 'next-show');
+  assert.ok(typeof received[0].id === 'string' && received[0].id.length > 0);
+
+  host.disconnect();
+});
+
+test('remoteSession saves, reads, normalizes, and clears TV room codes safely', () => {
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+
+  const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: mockStorage,
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    assert.equal(getSavedTvRoomCode(), null);
+    assert.equal(saveTvRoomCode('abc'), null);
+    assert.equal(getSavedTvRoomCode(), null);
+
+    const saved = saveTvRoomCode(' k7m-9p2 ');
+    assert.equal(saved, 'K7M9P2');
+    assert.equal(store.get(TV_ROOM_CODE_STORAGE_KEY), 'K7M9P2');
+    assert.equal(getSavedTvRoomCode(), 'K7M9P2');
+
+    clearSavedTvRoomCode();
+    assert.equal(getSavedTvRoomCode(), null);
+  } finally {
+    if (prevDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', prevDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, 'localStorage');
+    }
+  }
+});

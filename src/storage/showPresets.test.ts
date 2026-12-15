@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import { DEFAULT_PHYSICS_CONFIG } from '../physics';
 import { buildSectionedSaveFile } from './physicsConfigIo';
@@ -9,7 +10,12 @@ import {
   sanitizeShowPreset,
   serializeShowPreset,
 } from './showPresetIo';
-import { BUILTIN_SHOW_PRESETS, DEFAULT_CUSTOM_CAMERA_RIG, getFactoryShowPreset } from './showPresets';
+import {
+  BUILTIN_SHOW_PRESETS,
+  DEFAULT_CUSTOM_CAMERA_RIG,
+  FACTORY_SHOW_PRESET,
+  getFactoryShowPreset,
+} from './showPresets';
 
 test('sanitizeShowPreset clamps bounds, fixes invalid enums, and syncs physics fields', () => {
   const dirty = sanitizeShowPreset({
@@ -151,4 +157,64 @@ test('getFactoryShowPreset returns an isolated clone that cannot be mutated acro
   assert.equal(second.physics.gravity, DEFAULT_PHYSICS_CONFIG.gravity);
   assert.notEqual(second.customTrack.loops, 9);
   assert.equal(second.customCamera.fov, DEFAULT_CUSTOM_CAMERA_RIG.fov);
+});
+
+test('sanitizeShowPreset defaults schemaVersion to 2 and preserves forward-compatible v2 extensions', () => {
+  const defaulted = sanitizeShowPreset({
+    id: 'legacy-no-version',
+    name: 'Legacy Preset',
+  });
+  assert.equal(defaulted.schemaVersion, 2);
+
+  const extended = sanitizeShowPreset({
+    schemaVersion: 2,
+    id: 'ext-preset',
+    name: 'Extended Preset',
+    runMode: 'show',
+    finishMode: 'ocean-splash',
+    locationId: 'over-sea',
+    thumbnailHint: {
+      accentHex: '#ff6b2b',
+      badgeLabel: 'NIGHT',
+      icon: 'police-siren',
+    },
+  });
+
+  assert.equal(extended.schemaVersion, 2);
+  assert.equal(extended.runMode, 'show');
+  assert.equal(extended.finishMode, 'ocean-splash');
+  assert.equal(extended.locationId, 'over-sea');
+  assert.deepEqual(extended.thumbnailHint, {
+    accentHex: '#FF6B2B',
+    badgeLabel: 'NIGHT',
+    icon: 'police-siren',
+  });
+
+  const reparsed = parseShowPresetJson(serializeShowPreset(extended));
+  assert.ok(reparsed);
+  assert.equal(reparsed.schemaVersion, 2);
+  assert.equal(reparsed.runMode, 'show');
+  assert.equal(reparsed.finishMode, 'ocean-splash');
+  assert.equal(reparsed.locationId, 'over-sea');
+  assert.deepEqual(reparsed.thumbnailHint, extended.thumbnailHint);
+});
+
+test('contracts/builtin-presets.json matches FACTORY_SHOW_PRESET and BUILTIN_SHOW_PRESETS and round-trips cleanly', () => {
+  const raw = JSON.parse(fs.readFileSync('contracts/builtin-presets.json', 'utf8')) as {
+    schemaVersion: number;
+    factoryPreset: Record<string, unknown>;
+    builtinPresets: Array<Record<string, unknown>>;
+  };
+
+  assert.equal(raw.schemaVersion, 2);
+  assert.deepEqual(raw.factoryPreset, FACTORY_SHOW_PRESET);
+  assert.deepEqual(raw.builtinPresets, BUILTIN_SHOW_PRESETS);
+
+  const roundTrippedFactory = sanitizeShowPreset(raw.factoryPreset);
+  assert.deepEqual(roundTrippedFactory, FACTORY_SHOW_PRESET);
+
+  for (let i = 0; i < raw.builtinPresets.length; i += 1) {
+    const roundTripped = sanitizeShowPreset(raw.builtinPresets[i]);
+    assert.deepEqual(roundTripped, BUILTIN_SHOW_PRESETS[i]);
+  }
 });

@@ -222,7 +222,14 @@ export interface CustomFleetSlot {
   name?: string;
 }
 
+export interface ShowPresetThumbnailHint {
+  accentHex?: string;
+  badgeLabel?: string;
+  icon?: string;
+}
+
 export interface ShowPreset {
+  schemaVersion?: number;
   id: string;
   name: string;
   description?: string;
@@ -244,6 +251,10 @@ export interface ShowPreset {
   lockedSeed: number | null;
   autoVariety?: boolean;
   tags?: string[];
+  runMode?: string;
+  finishMode?: string;
+  locationId?: string;
+  thumbnailHint?: ShowPresetThumbnailHint;
 }
 
 export interface CarPhysicsSpec {
@@ -486,7 +497,8 @@ export type RemoteCommand =
   | { id: string; type: 'shuffle-track' }
   | { id: string; type: 'toggle-play' }
   | { id: string; type: 'toggle-variety'; enabled: boolean }
-  | { id: string; type: 'pulse-siren' };
+  | { id: string; type: 'pulse-siren' }
+  | { id: string; type: 'next-show' };
 
 export interface RemoteRoomState {
   roomCode: string;

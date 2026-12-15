@@ -162,42 +162,34 @@ export function stepOpenOceanFinishPhysics(
 ): void {
   racer.waterAge += dt;
 
-  const dragFactor = Math.exp(-2.2 * dt);
+  const dragFactor = Math.exp(-2.3 * dt);
   racer.vel.x *= dragFactor;
   racer.vel.z *= dragFactor;
-  racer.vel.y *= Math.exp(-2.6 * dt);
-
-  // Gently sink and bob beneath the sunlit turquoise lagoon surface!
-  const sinkAccel = -2.1 + Math.sin(racer.waterAge * 2.4 + racer.pos.x) * 0.45;
-  racer.vel.y += sinkAccel * dt;
+  racer.vel.y = Math.max(-2.6, racer.vel.y * Math.exp(-1.8 * dt) - 1.45 * dt);
   racer.pos = add(racer.pos, scale(racer.vel, dt));
 
-  if (racer.pos.y > OCEAN_WATER_Y - 0.15) {
-    racer.pos.y = OCEAN_WATER_Y - 0.15;
-    if (racer.vel.y > 0) racer.vel.y *= -0.25;
-  }
   if (racer.pos.y < -4.4) {
     racer.pos.y = -4.4;
-    if (racer.vel.y < 0) racer.vel.y = 0;
+    racer.vel.y = 0;
     racer.vel.x *= Math.exp(-3.5 * dt);
     racer.vel.z *= Math.exp(-3.5 * dt);
   }
 
   const flatFwd = normalize(v3(racer.forward.x, 0, racer.forward.z));
-  racer.forward = normalize(lerpV3(racer.forward, flatFwd, Math.min(1, dt * 1.8)));
+  racer.forward = normalize(lerpV3(racer.forward, flatFwd, Math.min(1, dt * 2.2)));
   racer.right = normalize(cross(racer.forward, v3(0, 1, 0)));
   racer.up = normalize(cross(racer.right, racer.forward));
 
-  const bobAmp = racer.pos.y > -4.0 ? 0.2 : 0.04;
+  const bobScale = racer.pos.y > -2.5 ? 1.0 : 0.25;
   racer.pitchOffset = lerp(
     racer.pitchOffset,
-    Math.sin(racer.waterAge * 2.1) * bobAmp,
-    Math.min(1, dt * 3),
+    Math.sin(racer.waterAge * 2.1 + racer.pos.x * 0.4) * 0.14 * bobScale,
+    Math.min(1, dt * 3.0),
   );
   racer.rollOffset = lerp(
     racer.rollOffset,
-    Math.cos(racer.waterAge * 1.8) * bobAmp,
-    Math.min(1, dt * 3),
+    Math.cos(racer.waterAge * 1.7 + racer.pos.z * 0.4) * 0.16 * bobScale,
+    Math.min(1, dt * 3.0),
   );
   racer.speed = length(racer.vel);
   racer.gForce = 0.4;

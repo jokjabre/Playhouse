@@ -17,6 +17,7 @@ import {
   Sun,
   Sunset,
   Trash2,
+  Tv,
   Upload,
   X,
   Zap,
@@ -83,6 +84,8 @@ interface StudioDrawerProps {
   onStopRecord?: () => void;
   onTabChange?: (tab: StudioTabId) => void;
   onOpenPublishModal?: () => void;
+  onSendToTv?: (preset: ShowPreset) => void;
+  savedTvRoomCode?: string | null;
   onCloseToQuickDrawer: () => void;
   onCloseToLive: () => void;
   graphicsTier: GraphicsTier;
@@ -185,6 +188,8 @@ function ShowTab({
   onDeleteShow,
   onResetFactory,
   onOpenPublishModal,
+  onSendToTv,
+  savedTvRoomCode,
 }: {
   activeShow: ShowPreset;
   savedShows: ShowPreset[];
@@ -197,6 +202,8 @@ function ShowTab({
   onDeleteShow: (id: string) => void;
   onResetFactory: () => void;
   onOpenPublishModal?: () => void;
+  onSendToTv?: (preset: ShowPreset) => void;
+  savedTvRoomCode?: string | null;
 }) {
   const [nameInput, setNameInput] = useState(activeShow.builtIn ? '' : activeShow.name);
   const [confirmFactory, setConfirmFactory] = useState(false);
@@ -323,6 +330,18 @@ function ShowTab({
           }}
         />
       </div>
+
+      {onSendToTv && (
+        <button
+          type="button"
+          data-testid="studio-send-to-tv-button"
+          onClick={() => onSendToTv(activeShow)}
+          className="w-full min-h-[44px] rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-xs font-display font-bold text-emerald-100 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+        >
+          <Tv className="w-4 h-4 text-emerald-300 shrink-0" />
+          <span>{savedTvRoomCode ? `Send to TV (${savedTvRoomCode})` : 'Send to TV'}</span>
+        </button>
+      )}
 
       {onOpenPublishModal && (
         <button
@@ -700,6 +719,8 @@ export function StudioDrawer({
   onStopRecord = () => {},
   onTabChange,
   onOpenPublishModal,
+  onSendToTv,
+  savedTvRoomCode = null,
   onCloseToQuickDrawer,
   onCloseToLive,
   graphicsTier,
@@ -743,17 +764,33 @@ export function StudioDrawer({
           </div>
         </div>
 
-        <button
-          type="button"
-          data-testid="studio-close"
-          data-tv-autofocus="true"
-          aria-label="Close Director Studio"
-          title="Close to Live Show"
-          onClick={onCloseToLive}
-          className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/80 flex items-center justify-center cursor-pointer text-slate-200 shrink-0"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onSendToTv && (
+            <button
+              type="button"
+              data-testid="studio-header-send-to-tv"
+              aria-label="Send active show to TV"
+              title={savedTvRoomCode ? `Send to TV (${savedTvRoomCode})` : 'Send to TV'}
+              onClick={() => onSendToTv(activeShow)}
+              className="min-h-[40px] px-2.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-xs font-display font-bold text-emerald-200 flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 transition-colors"
+            >
+              <Tv className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span>TV</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="studio-close"
+            data-tv-autofocus="true"
+            aria-label="Close Director Studio"
+            title="Close to Live Show"
+            onClick={onCloseToLive}
+            className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/80 flex items-center justify-center cursor-pointer text-slate-200 shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
       </div>
 
       {/* Quick Action Bar */}
@@ -866,6 +903,8 @@ export function StudioDrawer({
             onDeleteShow={onDeleteShow}
             onResetFactory={onResetFactory}
             onOpenPublishModal={onOpenPublishModal}
+            onSendToTv={onSendToTv}
+            savedTvRoomCode={savedTvRoomCode}
           />
         )}
         {activeTab === 'track' && (

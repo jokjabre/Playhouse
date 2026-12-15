@@ -36,3 +36,10 @@ export type {
   RemoteTransport,
   TvRemoteRoomHandle,
 } from './remoteChannel';
+
+export {
+  TV_ROOM_CODE_STORAGE_KEY,
+  clearSavedTvRoomCode,
+  getSavedTvRoomCode,
+  saveTvRoomCode,
+} from './remoteSession';

@@ -10,6 +10,7 @@ import type {
   LightingMode,
   LiveryId,
   ShowPreset,
+  ShowPresetThumbnailHint,
   SirenKind,
   SirenMode,
   StartMode,
@@ -100,6 +101,38 @@ function clampNumber(value: unknown, fallback: number, min: number, max: number)
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
+}
+
+function sanitizeOptionalString(value: unknown, fallback: string | undefined, maxLen: number): string | undefined {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed.slice(0, maxLen) : undefined;
+  }
+  return fallback;
+}
+
+function sanitizeThumbnailHint(
+  raw: unknown,
+  fallback?: ShowPresetThumbnailHint,
+): ShowPresetThumbnailHint | undefined {
+  if (raw === undefined) {
+    return fallback ? { ...fallback } : undefined;
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return fallback ? { ...fallback } : undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const hint: ShowPresetThumbnailHint = {};
+  if (typeof obj.accentHex === 'string' && HEX_RE.test(obj.accentHex.trim())) {
+    hint.accentHex = obj.accentHex.trim().toUpperCase();
+  }
+  if (typeof obj.badgeLabel === 'string' && obj.badgeLabel.trim().length > 0) {
+    hint.badgeLabel = obj.badgeLabel.trim().slice(0, 32);
+  }
+  if (typeof obj.icon === 'string' && obj.icon.trim().length > 0) {
+    hint.icon = obj.icon.trim().slice(0, 64);
+  }
+  return Object.keys(hint).length > 0 ? hint : undefined;
 }
 
 export function migrateLegacyCameraMode(
@@ -245,7 +278,19 @@ export function sanitizeShowPreset(
         .slice(0, 8)
     : base.tags;
 
+  const schemaVersion =
+    typeof raw.schemaVersion === 'number' &&
+    Number.isFinite(raw.schemaVersion) &&
+    raw.schemaVersion >= 1
+      ? Math.floor(raw.schemaVersion)
+      : (base.schemaVersion ?? 2);
+  const runMode = sanitizeOptionalString(raw.runMode, base.runMode, 32);
+  const finishMode = sanitizeOptionalString(raw.finishMode, base.finishMode, 32);
+  const locationId = sanitizeOptionalString(raw.locationId, base.locationId, 32);
+  const thumbnailHint = sanitizeThumbnailHint(raw.thumbnailHint, base.thumbnailHint);
+
   return {
+    schemaVersion,
     id:
       typeof raw.id === 'string' && raw.id.trim().length > 0
         ? raw.id.trim().slice(0, 64)
@@ -257,7 +302,11 @@ export function sanitizeShowPreset(
     description:
       typeof raw.description === 'string' ? raw.description.trim().slice(0, 140) : base.description,
     builtIn: typeof raw.builtIn === 'boolean' ? raw.builtIn : base.builtIn,
-    createdAt: typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : base.createdAt,
+    ...(typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
+      ? { createdAt: raw.createdAt }
+      : base.createdAt !== undefined
+        ? { createdAt: base.createdAt }
+        : {}),
     trackStyleId:
       typeof raw.trackStyleId === 'string' && raw.trackStyleId.trim().length > 0
         ? raw.trackStyleId.trim()
@@ -280,6 +329,10 @@ export function sanitizeShowPreset(
     lockedSeed,
     autoVariety: typeof raw.autoVariety === 'boolean' ? raw.autoVariety : base.autoVariety,
     ...(cleanTags ? { tags: cleanTags } : {}),
+    ...(runMode ? { runMode } : {}),
+    ...(finishMode ? { finishMode } : {}),
+    ...(locationId ? { locationId } : {}),
+    ...(thumbnailHint ? { thumbnailHint } : {}),
   };
 }
 
