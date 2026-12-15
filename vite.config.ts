@@ -47,8 +47,25 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: ['**/godot/**'],
+          navigateFallbackDenylist: [/\/godot\//],
           runtimeCaching: [
+            {
+              urlPattern: /\/godot\/.*\.(?:js|wasm|pck)$/i,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'godot-engine-cache',
+                networkTimeoutSeconds: 5,
+                expiration: {
+                  maxEntries: 8,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
