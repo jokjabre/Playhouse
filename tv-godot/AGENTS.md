@@ -52,14 +52,23 @@ Target hardware is Android TV (Amlogic / MediaTek / Tegra SoCs, 1080p–4K outpu
 
 ---
 
-## 4. Required Verification
+## 4. Build Pipelines & Required Verification
 
-Before concluding any task in `tv-godot/`, run the Dockerized headless test suite and confirm it exits `0`:
+### Pipeline Selection
+Before running Godot commands, detect the environment with `command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1`:
 
-```bash
-./docker/godot-android/run-tests.sh
-```
+| Environment | Detection | Commands |
+| :--- | :--- | :--- |
+| **Local / GitHub Actions (Docker)** | `docker info` succeeds | `./docker/godot-android/run-tests.sh`, `./docker/godot-android/render-preview.sh`, `./docker/godot-android/build-web.sh`, `./docker/godot-android/build-apk.sh` |
+| **No-Docker Linux Sandbox (e.g., Google AI Studio)** | `docker info` fails / unavailable | `./scripts/gis-godot.sh setup`, `./scripts/gis-godot.sh test`, `./scripts/gis-godot.sh build-web` |
+
+**Zero-Clash Guardrails for `scripts/gis-godot.sh`:**
+- Keep Godot `4.4.1-stable` binaries and templates strictly inside `/tmp` via `XDG_DATA_HOME=/tmp/godot-xdg` (never hardcode `/tmp` paths into `tv-godot/export_presets.cfg`, `tv-godot/project.godot`, or `docker/`).
+- Never commit `public/godot/` or `tv-godot/.godot/`.
+
+### Required Verification
+Before concluding any task in `tv-godot/`, run the headless test suite for your environment (`./docker/godot-android/run-tests.sh` or `./scripts/gis-godot.sh test`) and confirm it exits `0`.
 
 Every new pure-core, camera, preset-loader, or cloud-protocol module should ship with a matching `tv-godot/tests/test_<module>.gd` exposing `func run_tests(assert_fn: Callable) -> void`.
 
-> **Headless CLI Hang Safeguard:** Never invoke `godot --headless` ad-hoc without `--quit`, `--script`, `--import`, or `--export-release` and a `timeout` wrapper. Unsupported flags (such as `--install-android-build-template`) are ignored by Godot 4.4 and cause `main.tscn` to boot and run indefinitely. Use the wrapped scripts in `docker/godot-android/` (`run-tests.sh`, `render-preview.sh`, `build-apk.sh`), which enforce `GODOT_TIMEOUT_SEC` bounds.
+> **Headless CLI Hang Safeguard:** Never invoke `godot --headless` ad-hoc without `--quit`, `--script`, `--import`, or `--export-release` and a `timeout` wrapper. Unsupported flags (such as `--install-android-build-template`) are ignored by Godot 4.4 and cause `main.tscn` to boot and run indefinitely. Use the wrapped scripts in `docker/godot-android/` or `scripts/gis-godot.sh`, which enforce `GODOT_TIMEOUT_SEC` bounds.

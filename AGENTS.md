@@ -43,6 +43,10 @@ In addition to the root PC/Mobile PWA (`src/`), this repository contains three c
 | **`contracts/`** | Shared JSON Schema (`show-preset.schema.json`), canonical `builtin-presets.json`, serverless Firestore remote protocol (`remote-protocol.md`), and JS ↔ Godot Web bridge contract (`web-bridge.md`). | Both runtimes MUST stay aligned with `contracts/`. Keep `src/storage/showPresets.ts` in 1-to-1 parity with `contracts/builtin-presets.json` and `src/godot/godotBridge.ts` aligned with `contracts/web-bridge.md`. |
 | **`tv-godot/`** | Single Godot 4.4 3D engine powering both the native Android TV Mobile Vulkan APK and the Web/WASM (`gl_compatibility`) export (`public/godot/`). | Governed by its own **`tv-godot/AGENTS.md`**. Never mix GDScript or Godot assets into `src/`. |
 | **`docker/godot-android/`** | Zero-host-install Docker harness for headless Godot tests, Vulkan/OpenGL3 preview rendering, Web/WASM exports (`build-web.sh`), and Android APK builds (`build-apk.sh`). | Used for `tv-godot/` verification and CI; root PWA tasks must remain testable without Docker via GIS Preview Mode or `VITE_GODOT_WEB_BASE_URL`. |
+| **`scripts/gis-godot.sh`** | Ephemeral `/tmp` Godot `4.4.1-stable` runner (`setup`, `test`, `build-web`) for no-Docker Linux sandboxes (e.g., Google AI Studio). | Keep Godot binaries/templates strictly inside `/tmp` via `XDG_DATA_HOME=/tmp/godot-xdg`; never hardcode `/tmp` paths into `tv-godot/export_presets.cfg`, `tv-godot/project.godot`, or `docker/`. |
+
+### Godot Pipeline Auto-Detection
+Check `command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1`: if Docker is available, use `./docker/godot-android/*`; otherwise use `./scripts/gis-godot.sh` (see `tv-godot/AGENTS.md` §4).
 
 ## 5. Required Verification
 
