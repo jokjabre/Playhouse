@@ -1,6 +1,10 @@
 import { RotateCcw } from 'lucide-react';
-import { DEFAULT_PHYSICS_CONFIG } from '../../physics';
-import { BUILTIN_SECTION_PRESETS, mergePhysicsSections, physicsSectionEquals } from '../../storage';
+import {
+  BUILTIN_SECTION_PRESETS,
+  DEFAULT_PHYSICS_CONFIG,
+  mergePhysicsSections,
+  physicsSectionEquals,
+} from '../../storage';
 import type { PhysicsConfig } from '../../types';
 
 export type VisualsPatch = Partial<

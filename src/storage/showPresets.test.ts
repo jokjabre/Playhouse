@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { DEFAULT_PHYSICS_CONFIG } from '../physics';
 import { buildSectionedSaveFile } from './physicsConfigIo';
+import { DEFAULT_PHYSICS_CONFIG } from './physicsPresets';
 import {
   migrateLegacyCameraMode,
   parseShowPresetJson,

@@ -30,11 +30,20 @@ export {
   sanitizePhysicsConfig,
 } from './physicsConfigIo';
 export {
+  clampTrackLanes,
+  COURSE_PRESETS,
+  type CoursePresetMeta,
+  createFreshSeed,
+  type TrackStyle,
+} from './coursePresets';
+export {
   BUILTIN_PHYSICS_PRESETS,
   BUILTIN_SECTION_PRESETS,
   DEFAULT_CUSTOM_TRACK_CONFIG,
+  DEFAULT_PHYSICS_CONFIG,
   PHYSICS_SECTION_IDS,
   PHYSICS_SECTION_META,
+  SIM_GRAVITY,
 } from './physicsPresets';
 export {
   migrateLegacyCameraMode,

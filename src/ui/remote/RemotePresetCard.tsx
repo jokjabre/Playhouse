@@ -1,6 +1,6 @@
 import { Moon, Radio, Sun, Sunset } from 'lucide-react';
 import { FLEET_PRESETS } from '../../entities/fleetPresets';
-import { COURSE_PRESETS } from '../../track';
+import { COURSE_PRESETS } from '../../storage/coursePresets';
 import type { LightingMode, ShowPreset } from '../../types';
 
 export interface RemotePresetCardProps {

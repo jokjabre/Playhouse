@@ -21,8 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import { BUILTIN_SECTION_PRESETS } from '../../storage';
-import { clampTrackLanes, COURSE_PRESETS } from '../../track';
+import { BUILTIN_SECTION_PRESETS, clampTrackLanes, COURSE_PRESETS } from '../../storage';
 import type {
   GraphicsProfileSource,
   GraphicsQuality,

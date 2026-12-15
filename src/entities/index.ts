@@ -24,9 +24,3 @@ export {
   POLICE_CRUISER_PRESETS,
   resolveFleetRoster,
 } from "./fleetPresets";
-export {
-  activateShowCar,
-  createStartingGrid,
-  prepareShowModeGrid,
-  sortStandings,
-} from "./startingGrid";

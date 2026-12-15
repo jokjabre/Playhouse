@@ -22,6 +22,9 @@ export interface GodotReadyPayload {
   engine: 'godot' | 'mock';
   version?: string;
   embedded?: boolean;
+  renderer?: string;
+  activePresetId?: string;
+  activePresetName?: string;
 }
 
 export interface GodotStateChangedPayload {
@@ -34,6 +37,7 @@ export interface GodotStateChangedPayload {
   emergencyLightsEnabled?: boolean;
   simSpeed?: number;
   muted?: boolean;
+  embedded?: boolean;
   trackShuffleCount?: number;
   sirenPulseAt?: number;
 }
@@ -51,6 +55,25 @@ export interface GodotRoundFinishedPayload {
   presetName?: string;
   elapsedSec?: number;
   winnerName?: string;
+  courseId?: string;
+  courseName?: string;
+  playerRank?: number;
+  totalRacers?: number;
+  playerFinishTime?: number;
+  personalBestTime?: number | null;
+  isNewBest?: boolean;
+  topSpeedKmh?: number;
+  peakGForce?: number;
+  standings?: Array<{
+    id: string;
+    name: string;
+    isPlayer: boolean;
+    paintHex: string;
+    finished: boolean;
+    finishTime: number;
+    progress: number;
+    topSpeedKmh: number;
+  }>;
 }
 
 export type GodotEventType = 'ready' | 'stateChanged' | 'diagnostics' | 'roundFinished';
@@ -187,10 +210,7 @@ const DEFAULT_DIAGNOSTICS_INTERVAL_MS = 500;
 
 function readEnvGodotBaseUrl(): string | undefined {
   try {
-    const meta = import.meta as ImportMeta & {
-      env?: Record<string, string | undefined>;
-    };
-    const raw = meta.env?.VITE_GODOT_WEB_BASE_URL;
+    const raw: unknown = import.meta.env.VITE_GODOT_WEB_BASE_URL;
     return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : undefined;
   } catch {
     return undefined;
@@ -326,6 +346,11 @@ function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown
         engine: payload.engine === 'mock' ? 'mock' : 'godot',
         version: typeof payload.version === 'string' ? payload.version : undefined,
         embedded: typeof payload.embedded === 'boolean' ? payload.embedded : undefined,
+        renderer: typeof payload.renderer === 'string' ? payload.renderer : undefined,
+        activePresetId:
+          typeof payload.activePresetId === 'string' ? payload.activePresetId : undefined,
+        activePresetName:
+          typeof payload.activePresetName === 'string' ? payload.activePresetName : undefined,
       },
     };
   }
@@ -358,6 +383,22 @@ function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown
         presetName: typeof payload.presetName === 'string' ? payload.presetName : undefined,
         elapsedSec: typeof payload.elapsedSec === 'number' ? payload.elapsedSec : undefined,
         winnerName: typeof payload.winnerName === 'string' ? payload.winnerName : undefined,
+        courseId: typeof payload.courseId === 'string' ? payload.courseId : undefined,
+        courseName: typeof payload.courseName === 'string' ? payload.courseName : undefined,
+        playerRank: typeof payload.playerRank === 'number' ? payload.playerRank : undefined,
+        totalRacers: typeof payload.totalRacers === 'number' ? payload.totalRacers : undefined,
+        playerFinishTime:
+          typeof payload.playerFinishTime === 'number' ? payload.playerFinishTime : undefined,
+        personalBestTime:
+          typeof payload.personalBestTime === 'number' || payload.personalBestTime === null
+            ? (payload.personalBestTime as number | null)
+            : undefined,
+        isNewBest: typeof payload.isNewBest === 'boolean' ? payload.isNewBest : undefined,
+        topSpeedKmh: typeof payload.topSpeedKmh === 'number' ? payload.topSpeedKmh : undefined,
+        peakGForce: typeof payload.peakGForce === 'number' ? payload.peakGForce : undefined,
+        standings: Array.isArray(payload.standings)
+          ? (payload.standings as GodotRoundFinishedPayload['standings'])
+          : undefined,
       },
     };
   }

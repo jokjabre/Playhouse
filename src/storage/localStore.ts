@@ -1,5 +1,4 @@
 import { DEFAULT_PLAYER_CAR } from "../entities";
-import { DEFAULT_PHYSICS_CONFIG } from "../physics";
 import type {
   CarCustomization,
   CustomTrackConfig,
@@ -11,7 +10,12 @@ import type {
   ShowPreset,
 } from "../types";
 import { pickPhysicsSection, sanitizeCustomTrackConfig, sanitizePhysicsConfig } from "./physicsConfigIo";
-import { DEFAULT_CUSTOM_TRACK_CONFIG, PHYSICS_SECTION_IDS, PHYSICS_SECTION_META } from "./physicsPresets";
+import {
+  DEFAULT_CUSTOM_TRACK_CONFIG,
+  DEFAULT_PHYSICS_CONFIG,
+  PHYSICS_SECTION_IDS,
+  PHYSICS_SECTION_META,
+} from "./physicsPresets";
 import { sanitizeShowPreset } from "./showPresetIo";
 import { BUILTIN_SHOW_PRESETS, cloneShowPreset, getFactoryShowPreset } from "./showPresets";
 

@@ -1,4 +1,3 @@
-import { DEFAULT_PHYSICS_CONFIG } from "../physics";
 import type {
   CustomTrackConfig,
   PhysicsConfig,
@@ -7,6 +6,7 @@ import type {
 } from "../types";
 import {
   DEFAULT_CUSTOM_TRACK_CONFIG,
+  DEFAULT_PHYSICS_CONFIG,
   PHYSICS_SECTION_IDS,
   PHYSICS_SECTION_META,
 } from "./physicsPresets";

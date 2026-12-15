@@ -1,6 +1,5 @@
-import { DEFAULT_PHYSICS_CONFIG } from '../physics';
 import type { CustomCameraRig, PhysicsConfig, ShowPreset } from '../types';
-import { DEFAULT_CUSTOM_TRACK_CONFIG } from './physicsPresets';
+import { DEFAULT_CUSTOM_TRACK_CONFIG, DEFAULT_PHYSICS_CONFIG } from './physicsPresets';
 
 export const DEFAULT_CUSTOM_CAMERA_RIG: CustomCameraRig = {
   anchor: 'pack',

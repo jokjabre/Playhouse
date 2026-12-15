@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveCourse } from '../track';
 import type { CustomFleetSlot } from '../types';
 import { CHASSIS_IDS, DEFAULT_PLAYER_CAR } from './carPresets';
 import { computeCarPhysicsSpec } from './carSpec';
 import { FLEET_PRESETS, fleetHasEmergencyVehicles, resolveFleetRoster } from './fleetPresets';
-import { createStartingGrid } from './startingGrid';
 
 test('every built-in fleet preset resolves 1..16 cars cleanly', () => {
   for (const fleet of FLEET_PRESETS) {
@@ -61,21 +59,5 @@ test('computeCarPhysicsSpec returns positive finite values for all 7 chassis IDs
       assert.equal(typeof val, 'number');
       assert.ok(Number.isFinite(val) && val > 0, `Invalid spec value for ${chassis}: ${val}`);
     }
-  }
-});
-
-test('createStartingGrid with explicit roster preserves exact chassis, lightbar, and sirenKind', () => {
-  const course = resolveCourse('anything', 1, 42, 0, 6);
-  const roster = resolveFleetRoster('emergency-mix', 4, [], DEFAULT_PLAYER_CAR, false);
-  const grid = createStartingGrid(course, DEFAULT_PLAYER_CAR, 4, {
-    randomizeStats: true,
-    roster,
-  });
-
-  assert.equal(grid.length, 4);
-  for (let i = 0; i < 4; i++) {
-    assert.equal(grid[i].customization.chassis, roster[i].chassis);
-    assert.equal(grid[i].customization.lightbar, roster[i].lightbar);
-    assert.equal(grid[i].customization.sirenKind, roster[i].sirenKind);
   }
 });

@@ -1,33 +1,3 @@
-import type { CustomTrackConfig } from "../types";
-
-export const NAME_ADJECTIVES = [
-  'Skyline',
-  'Sunbeam',
-  'Cloudburst',
-  'Horizon',
-  'Zephyr',
-  'Golden',
-  'Bluebird',
-  'Cascade',
-  'Alpine',
-  'Breezy',
-  'Starlight',
-  'Canyon',
-];
-
-export const NAME_NOUNS = [
-  'Coaster',
-  'Gravity Run',
-  'Downhill',
-  'Sky Chute',
-  'Express',
-  'Ridge Dive',
-  'Plunge',
-  'Speedway',
-  'Flow Park',
-  'Splashway',
-];
-
 export type TrackStyle =
   | 'anything'
   | 'show-jumping'
@@ -38,59 +8,11 @@ export type TrackStyle =
   | 'custom'
   | 'endless-no-finish';
 
-export const BASE_JUMP_ADJECTIVES = [
-  'Splash Cliff',
-  'Turbo Wave',
-  'Sky Dive',
-  'Big Plunge',
-  'Ocean Rocket',
-  'Sunburst',
-  'Mega Chute',
-  'Cannonball',
-];
-
-export const FALLBACK_CUSTOM_TRACK: CustomTrackConfig = {
-  slopes: 6,
-  straights: 5,
-  hills: 4,
-  jumps: 6,
-  loops: 3,
-  turns: 5,
-  helixes: 2,
-  boosters: 4,
-  lengthMeters: 340,
-  oceanJump: 4,
-};
-
-export type FeatureKind =
-  | 'steep-plunge'
-  | 'long-straight'
-  | 'camelback-hills'
-  | 'show-jump-series'
-  | 'jump-combo'
-  | 'sweeping-turn'
-  | 's-chicane'
-  | 'descending-helix'
-  | 'loop-combo'
-  | 'booster-straight';
-
-
 export interface CoursePresetMeta {
   id: TrackStyle;
   name: string;
   subtitle: string;
   badge: string;
-}
-
-export function pickWeighted<T>(items: Array<{ item: T; weight: number }>, rng: () => number): T {
-  const total = items.reduce((sum, x) => sum + Math.max(0, x.weight), 0);
-  if (total <= 0) return items[0].item;
-  let roll = rng() * total;
-  for (const entry of items) {
-    roll -= Math.max(0, entry.weight);
-    if (roll <= 0) return entry.item;
-  }
-  return items[items.length - 1].item;
 }
 
 export const COURSE_PRESETS: CoursePresetMeta[] = [
@@ -143,3 +65,12 @@ export const COURSE_PRESETS: CoursePresetMeta[] = [
     badge: 'No Finish',
   },
 ];
+
+export function clampTrackLanes(lanes?: number): number {
+  const n = typeof lanes === 'number' && Number.isFinite(lanes) ? Math.round(lanes) : 7;
+  return Math.max(1, Math.min(10, n));
+}
+
+export function createFreshSeed(): number {
+  return Math.floor(100000 + Math.random() * 899999);
+}

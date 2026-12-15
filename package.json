@@ -9,17 +9,15 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/physics/sim.test.ts src/physics/showMode.test.ts src/ui/navigation/tvNavigation.test.ts src/storage/showPresets.test.ts src/entities/fleet.test.ts src/rendering/raceFlow.test.ts src/camera/modes.test.ts src/rendering/framingController.test.ts src/rendering/graphicsProfile.test.ts src/cloud/communityPresets.test.ts src/cloud/remoteChannel.test.ts src/godot/godotBridge.test.ts"
+    "test": "tsx --test src/ui/navigation/tvNavigation.test.ts src/storage/showPresets.test.ts src/entities/fleet.test.ts src/rendering/framingController.test.ts src/rendering/graphicsProfile.test.ts src/cloud/communityPresets.test.ts src/cloud/remoteChannel.test.ts src/godot/godotBridge.test.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
-    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
     "firebase": "^13.5.0",
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "three": "^0.187.0",
     "vite": "^8.3.0"
   },
   "devDependencies": {

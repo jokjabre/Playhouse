@@ -1,6 +1,9 @@
-import { lerp } from "../math/vec3";
 import type { CarCustomization, CarPhysicsSpec, SimPace } from "../types";
 import { CHASSIS_IDS, LIVERY_IDS, PAINT_PALETTE, WHEEL_IDS, WINDOW_TINT_PALETTE } from "./carPresets";
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
 
 export function paceTimeScale(pace: SimPace): number {
   if (pace === 'chill') return 0.5;

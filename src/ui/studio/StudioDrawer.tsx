@@ -26,12 +26,12 @@ import { useRef, useState } from 'react';
 import {
   BUILTIN_PHYSICS_PRESETS,
   BUILTIN_SECTION_PRESETS,
+  COURSE_PRESETS,
   DEFAULT_CUSTOM_CAMERA_RIG,
   parseShowPresetJson,
   serializeShowPreset,
 } from '../../storage';
 import type { RecorderStatus } from '../../rendering/recorder/types';
-import { COURSE_PRESETS } from '../../track';
 import type {
   GraphicsProfileSource,
   GraphicsQuality,
