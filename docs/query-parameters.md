@@ -31,21 +31,20 @@ Playhouse supports URL query parameters for deep-linking into the Phone/PC Remot
 | `maxfps` | `0` (uncapped) or `15`–`240` | Overrides the `requestAnimationFrame` FPS cap (ignored on software WebGL). | `?maxfps=60` |
 | `bloom` | `0` | Disables desktop selective bloom post-processing. | `?bloom=0` |
 
-## Engine, Preview & Debug (`src/App.tsx`, `src/rendering/RaceViewport.tsx`)
+## Engine, Endpoints & Debug (`src/App.tsx`, `src/godot/GodotViewport.tsx`, `src/ui/hud/FpsCounter.tsx`)
 
-| Parameter | Accepted Values | Behavior / Default | Example |
+| Parameter / Endpoint | Accepted Values | Behavior / Default | Example |
 | :--- | :--- | :--- | :--- |
-| `debug` | `1` | Shows extended debug telemetry in the FPS counter overlay. | `?debug=1` |
-| `worker` | `1` | Opts into running physics in a Web Worker (disabled on software WebGL). | `?worker=1` |
-| `water` | `1` | Spawns cars ~20 m before the finish on non-endless courses at 16.5 m/s with a 0.2 s countdown to preview the water splashdown finale. | `?water=1` |
+| `debug` | `1` | Shows extended Godot/WebGL2 telemetry (FPS, tier, canvas size, draw calls, triangles) in the FPS counter overlay. | `?debug=1` |
+| `/godot/playhouse.html` | Standalone path | Loads the raw Godot 4 Web/WASM player directly without the React Studio shell. | `/godot/playhouse.html` |
 
 ---
 
 ## Common Examples
 
-- **Android TV / low-power mode:** `?quality=tv`
+- **Smart TV browser low-power mode:** `?quality=tv`
 - **Night Police Chase:** `?fleet=police-chase&lighting=night&cars=6&seed=101`
-- **Water Finale preview:** `?water=1`
-- **Phone / PC Remote:** `?remote=AB12CD`
+- **Phone / PC Remote (never downloads Godot WASM):** `?remote=AB12CD`
+- **Shared Community Show:** `?show=<id>`
 
-> **Note on Android TV:** The native Android TV wrapper (`android-tv/`) loads the base Playhouse URL with its `PlayhouseAndroidTV/1.0` User-Agent string. On first launch (when no local preference is saved), Playhouse auto-detects the appropriate tier, saves it locally, and hides the in-app APK download card; any later **Graphics Quality** change in Show Controls or Studio → Visuals is remembered across restarts.
+> **Note on Android TV vs. Web PWA:** The Android TV app (`tv-godot/`) is a native Godot 4.4 Mobile Vulkan APK (`playhouse-tv.apk`, see [android-tv-install.md](./android-tv-install.md)) rather than a WebView URL wrapper. To preview the TV's 10-foot D-pad HUD, Preset Cards (`M`), and QR overlay (`Q`) in a desktop browser, open `/godot/playhouse.html` (or run `window.PlayhouseGodot.setEmbeddedMode(false)` in DevTools Console on the main web app).
