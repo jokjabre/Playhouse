@@ -139,6 +139,8 @@ func _setup_player() -> void:
 	_player.name = "ProceduralAudioPlayer"
 	_player.stream = _generator
 	_player.bus = "Master"
+	# AudioStreamGenerator cannot be sampled; Web exports default to PLAYBACK_TYPE_SAMPLE.
+	_player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	add_child(_player)
 
 	if not _audio_driver_disabled:
