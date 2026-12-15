@@ -79,8 +79,8 @@ const stripVersion = ({ schemaVersion, ...rest }) => {
   return rest;
 };
 
-assert.deepEqual(stripVersion(bp.factoryPreset), FACTORY_SHOW_PRESET);
-assert.deepEqual(bp.builtinPresets.map(stripVersion), BUILTIN_SHOW_PRESETS);
+assert.deepEqual(stripVersion(bp.factoryPreset), stripVersion(FACTORY_SHOW_PRESET));
+assert.deepEqual(bp.builtinPresets.map(stripVersion), BUILTIN_SHOW_PRESETS.map(stripVersion));
 console.log('Exact parity verified for factoryPreset +', bp.builtinPresets.length, 'builtinPresets');
 "
 ```

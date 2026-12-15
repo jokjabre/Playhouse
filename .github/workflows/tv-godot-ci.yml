@@ -74,8 +74,8 @@ jobs:
             assert.equal(schemaVersion, 2);
             return rest;
           };
-          assert.deepEqual(stripVersion(bp.factoryPreset), FACTORY_SHOW_PRESET);
-          assert.deepEqual(bp.builtinPresets.map(stripVersion), BUILTIN_SHOW_PRESETS);
+          assert.deepEqual(stripVersion(bp.factoryPreset), stripVersion(FACTORY_SHOW_PRESET));
+          assert.deepEqual(bp.builtinPresets.map(stripVersion), BUILTIN_SHOW_PRESETS.map(stripVersion));
           console.log('Preset IDs & full parity verified:', [FACTORY_SHOW_PRESET.id, ...BUILTIN_SHOW_PRESETS.map((p) => p.id)].join(', '));
           "
 
