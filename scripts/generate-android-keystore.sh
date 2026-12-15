@@ -52,7 +52,7 @@ if command -v keytool >/dev/null 2>&1; then
   CERT_SHA256="$(keytool -list -v -keystore "${OUT_PATH}" -alias "${KEY_ALIAS}" -storepass "${KS_PASS}" | awk -F'SHA256: ' '/SHA256:/{print $2; exit}')"
 elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   IMAGE_NAME="${PLAYHOUSE_GODOT_IMAGE:-eclipse-temurin:17-jdk}"
-  docker run --rm -v "${OUT_DIR}:/keys" "${IMAGE_NAME}" keytool -genkeypair -v \
+  docker run --rm --user "$(id -u):$(id -g)" -v "${OUT_DIR}:/keys" "${IMAGE_NAME}" keytool -genkeypair -v \
     -keystore "/keys/${OUT_BASE}" \
     -storetype PKCS12 \
     -keyalg RSA \
@@ -62,7 +62,7 @@ elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     -storepass "${KS_PASS}" \
     -keypass "${KS_PASS}" \
     -dname "${DNAME}" >/dev/null
-  CERT_SHA256="$(docker run --rm -v "${OUT_DIR}:/keys" "${IMAGE_NAME}" keytool -list -v -keystore "/keys/${OUT_BASE}" -alias "${KEY_ALIAS}" -storepass "${KS_PASS}" | awk -F'SHA256: ' '/SHA256:/{print $2; exit}')"
+  CERT_SHA256="$(docker run --rm --user "$(id -u):$(id -g)" -v "${OUT_DIR}:/keys" "${IMAGE_NAME}" keytool -list -v -keystore "/keys/${OUT_BASE}" -alias "${KEY_ALIAS}" -storepass "${KS_PASS}" | awk -F'SHA256: ' '/SHA256:/{print $2; exit}')"
 else
   echo "ERROR: Neither 'keytool' (JDK) nor Docker is installed. Install OpenJDK 17+ or Docker and re-run." >&2
   exit 1
