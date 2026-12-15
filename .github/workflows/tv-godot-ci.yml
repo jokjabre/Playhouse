@@ -1,0 +1,105 @@
+name: TV Godot & Contracts CI
+
+on:
+  push:
+    paths:
+      - 'tv-godot/**'
+      - 'contracts/**'
+      - 'docker/godot-android/**'
+      - '.github/workflows/tv-godot-ci.yml'
+  pull_request:
+    paths:
+      - 'tv-godot/**'
+      - 'contracts/**'
+      - 'docker/godot-android/**'
+      - '.github/workflows/tv-godot-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-contracts:
+    name: Validate Contracts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate contract JSON files
+        run: |
+          node -e "
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const dir = 'contracts';
+          const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
+          if (files.length === 0) throw new Error('No JSON files found in contracts/');
+          for (const file of files) {
+            JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+            console.log('Valid JSON:', path.join(dir, file));
+          }
+          const bp = JSON.parse(fs.readFileSync('contracts/builtin-presets.json', 'utf8'));
+          if (!bp.factoryPreset || !Array.isArray(bp.builtinPresets) || bp.builtinPresets.length < 1) {
+            throw new Error('Invalid contracts/builtin-presets.json structure');
+          }
+          console.log('Contracts JSON valid:', files.length, 'files,', bp.builtinPresets.length, 'builtin presets');
+          "
+
+      - name: Verify preset ID parity with src/storage/showPresets.ts
+        run: |
+          node --import tsx --input-type=module -e "
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import { FACTORY_SHOW_PRESET, BUILTIN_SHOW_PRESETS } from './src/storage/showPresets';
+
+          const bp = JSON.parse(fs.readFileSync('contracts/builtin-presets.json', 'utf8'));
+          assert.equal(bp.schemaVersion, 2);
+          assert.equal(bp.factoryPreset?.id, FACTORY_SHOW_PRESET.id, 'factoryPreset ID mismatch');
+          assert.deepEqual(
+            bp.builtinPresets.map((p) => p.id),
+            BUILTIN_SHOW_PRESETS.map((p) => p.id),
+            'builtinPresets ID list mismatch',
+          );
+
+          const stripVersion = ({ schemaVersion, ...rest }) => {
+            assert.equal(schemaVersion, 2);
+            return rest;
+          };
+          assert.deepEqual(stripVersion(bp.factoryPreset), FACTORY_SHOW_PRESET);
+          assert.deepEqual(bp.builtinPresets.map(stripVersion), BUILTIN_SHOW_PRESETS);
+          console.log('Preset IDs & full parity verified:', [FACTORY_SHOW_PRESET.id, ...BUILTIN_SHOW_PRESETS.map((p) => p.id)].join(', '));
+          "
+
+  godot-headless-tests:
+    name: Godot Headless Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Godot Android Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/godot-android
+          file: docker/godot-android/Dockerfile
+          load: true
+          tags: playhouse-godot-android:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run Godot headless tests
+        env:
+          PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
+        run: ./docker/godot-android/run-tests.sh

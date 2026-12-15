@@ -1,0 +1,672 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jokjabre.github.io/Playhouse/contracts/show-preset.schema.json",
+  "title": "ShowPreset",
+  "description": "Shared preset contract for Playhouse (root PWA and Godot 4 Android TV app), covering core ShowPreset fields, Firestore community_shows parity, and forward-compatible v2 extension fields.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "name",
+    "trackStyleId",
+    "customTrack",
+    "carCount",
+    "startMode",
+    "fleetId",
+    "customFleetSlots",
+    "simSpeed",
+    "sirenMode",
+    "emergencyLightsEnabled",
+    "cameraMode",
+    "customCamera",
+    "lightingMode",
+    "physics",
+    "lockedSeed"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 2,
+      "description": "Schema version of the preset payload. Canonical shared presets use 2; legacy presets without this field are treated as v1-compatible."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Unique preset identifier."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "description": "Human-readable preset display name."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 140,
+      "description": "Short summary shown in preset cards and community listings."
+    },
+    "builtIn": {
+      "type": "boolean",
+      "description": "True for factory/built-in presets shipped with the app."
+    },
+    "createdAt": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Creation timestamp in Unix epoch milliseconds."
+    },
+    "trackStyleId": {
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "anything",
+        "show-jumping",
+        "jumps-slopes",
+        "grand-flow",
+        "stunt-park",
+        "base-jump",
+        "endless-no-finish"
+      ],
+      "description": "Procedural track generator style preset ID."
+    },
+    "customTrack": {
+      "$ref": "#/$defs/CustomTrackConfig"
+    },
+    "carCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16,
+      "description": "Number of vehicles on the grid."
+    },
+    "startMode": {
+      "type": "string",
+      "enum": ["race", "show"],
+      "description": "Grid launch mode ('race' simultaneous pack launch vs 'show' staggered spotlight launch)."
+    },
+    "fleetId": {
+      "type": "string",
+      "enum": [
+        "rainbow",
+        "police-chase",
+        "fire-rescue",
+        "emergency-mix",
+        "muscle-monster",
+        "all-police",
+        "custom"
+      ],
+      "description": "Named vehicle fleet lineup preset, or 'custom' when using customFleetSlots."
+    },
+    "customFleetSlots": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/CustomFleetSlot"
+      },
+      "description": "Per-car lineup overrides used when fleetId is 'custom'."
+    },
+    "simSpeed": {
+      "type": "number",
+      "minimum": 0.35,
+      "maximum": 1.4,
+      "description": "Unified simulation speed scale."
+    },
+    "sirenMode": {
+      "type": "string",
+      "enum": ["off", "smart", "continuous"],
+      "description": "Emergency siren audio behavior."
+    },
+    "emergencyLightsEnabled": {
+      "type": "boolean",
+      "description": "Whether emergency lightbars flash during runs."
+    },
+    "cameraMode": {
+      "type": "string",
+      "enum": ["auto", "tv", "chase", "front", "flyby", "hood", "custom"],
+      "description": "Active camera director mode. Legacy values ('action', 'broadcast', 'spin', 'orbit') are migrated on load."
+    },
+    "customCamera": {
+      "$ref": "#/$defs/CustomCameraRig"
+    },
+    "lightingMode": {
+      "type": "string",
+      "enum": ["day", "sunset", "night"],
+      "description": "Time-of-day sky, sun, and ambient lighting preset."
+    },
+    "physics": {
+      "$ref": "#/$defs/PhysicsConfig"
+    },
+    "lockedSeed": {
+      "type": ["number", "null"],
+      "description": "Positive integer track RNG seed to lock layout, or null for fresh random layouts."
+    },
+    "autoVariety": {
+      "type": "boolean",
+      "description": "Automatically rotate track/preset variety between runs."
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 24
+      },
+      "description": "Optional searchable category/mood tags."
+    },
+    "runMode": {
+      "type": "string",
+      "minLength": 1,
+      "examples": ["race", "show"],
+      "description": "Forward-compatible run mode extension field (e.g. 'race' | 'show')."
+    },
+    "finishMode": {
+      "type": "string",
+      "minLength": 1,
+      "examples": ["ocean-splash", "endless"],
+      "description": "Forward-compatible finish mode extension field (e.g. 'ocean-splash' | 'endless')."
+    },
+    "locationId": {
+      "type": "string",
+      "minLength": 1,
+      "examples": ["over-sea"],
+      "description": "Forward-compatible location/biome extension field (e.g. 'over-sea')."
+    },
+    "thumbnailHint": {
+      "$ref": "#/$defs/ThumbnailHint"
+    }
+  },
+  "$defs": {
+    "CustomTrackConfig": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Procedural track piece weightings and dimensions.",
+      "required": [
+        "slopes",
+        "straights",
+        "hills",
+        "jumps",
+        "loops",
+        "turns",
+        "helixes",
+        "boosters",
+        "lengthMeters",
+        "oceanJump"
+      ],
+      "properties": {
+        "slopes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 6
+        },
+        "straights": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 5
+        },
+        "hills": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 4
+        },
+        "jumps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 6
+        },
+        "loops": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 3
+        },
+        "turns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 5
+        },
+        "helixes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 2
+        },
+        "boosters": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 4
+        },
+        "lengthMeters": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 650,
+          "default": 340
+        },
+        "oceanJump": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 4
+        }
+      }
+    },
+    "CustomFleetSlot": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Individual vehicle appearance and emergency gear configuration.",
+      "required": [
+        "chassis",
+        "paintHex",
+        "accentHex",
+        "livery",
+        "lightbar",
+        "sirenKind"
+      ],
+      "properties": {
+        "chassis": {
+          "type": "string",
+          "enum": [
+            "twin-mill",
+            "apex-proto",
+            "baja-gt",
+            "police-cruiser",
+            "fire-truck",
+            "ambulance",
+            "monster-truck"
+          ]
+        },
+        "paintHex": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "accentHex": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "livery": {
+          "type": "string",
+          "enum": [
+            "clean",
+            "rally-stripes",
+            "flames",
+            "checkered",
+            "police",
+            "fire-rescue",
+            "ambulance"
+          ]
+        },
+        "lightbar": {
+          "type": "string",
+          "enum": ["none", "police-rb", "fire-red", "ambulance-rbw", "amber-hazard"]
+        },
+        "sirenKind": {
+          "type": "string",
+          "enum": ["none", "police", "fire", "ambulance"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        }
+      }
+    },
+    "CustomCameraRig": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "User-configurable camera rig used when cameraMode is 'custom'.",
+      "required": [
+        "anchor",
+        "motion",
+        "side",
+        "height",
+        "back",
+        "fov",
+        "orbitSpeed",
+        "lookAhead"
+      ],
+      "properties": {
+        "anchor": {
+          "type": "string",
+          "enum": ["pack", "lead-car", "player-car", "track-side"],
+          "default": "pack"
+        },
+        "motion": {
+          "type": "string",
+          "enum": ["follow", "orbit", "pass-by"],
+          "default": "follow"
+        },
+        "side": {
+          "type": "number",
+          "minimum": -18,
+          "maximum": 18,
+          "default": 8.5
+        },
+        "height": {
+          "type": "number",
+          "minimum": 1.5,
+          "maximum": 24,
+          "default": 7.5
+        },
+        "back": {
+          "type": "number",
+          "minimum": -16,
+          "maximum": 24,
+          "default": 6.5
+        },
+        "fov": {
+          "type": "number",
+          "minimum": 28,
+          "maximum": 78,
+          "default": 46
+        },
+        "orbitSpeed": {
+          "type": "number",
+          "minimum": -2.0,
+          "maximum": 2.0,
+          "default": 0.45
+        },
+        "lookAhead": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 18,
+          "default": 3.0
+        }
+      }
+    },
+    "PhysicsConfig": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Simulation physics, track width/rails, camera offsets, and visual material/lighting tuning.",
+      "required": [
+        "gravity",
+        "carWeight",
+        "rollingResistance",
+        "airDrag",
+        "downforce",
+        "crestGrip",
+        "lateralDamping",
+        "sideSlideScale",
+        "edgeAvoidance",
+        "bounceRestitution",
+        "angularDamping",
+        "flipPrevention",
+        "railHeight",
+        "railVaultThreshold",
+        "boosterStrength",
+        "rubberBanding",
+        "minCarSpeed",
+        "trackLanes",
+        "transparentTrack",
+        "transparentLoops",
+        "transparentRails",
+        "simSpeed",
+        "lightingMode",
+        "cameraSide",
+        "cameraHeight",
+        "cameraBack",
+        "visualExposure",
+        "visualSunIntensity",
+        "visualAmbientIntensity",
+        "visualReflection",
+        "visualCarMetalness",
+        "visualCarRoughness",
+        "visualCarClearcoat",
+        "visualTrackOpacity",
+        "visualBloom",
+        "visualTrackColor",
+        "visualOceanColor",
+        "visualSkyColor"
+      ],
+      "properties": {
+        "gravity": {
+          "type": "number",
+          "minimum": 6,
+          "maximum": 32,
+          "default": 19.0
+        },
+        "carWeight": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2.0,
+          "default": 1.35
+        },
+        "rollingResistance": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 2.5,
+          "default": 0.8
+        },
+        "airDrag": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 2.5,
+          "default": 0.85
+        },
+        "downforce": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.5,
+          "default": 0.5
+        },
+        "crestGrip": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 25.0,
+          "default": 24.0
+        },
+        "lateralDamping": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 3.0,
+          "default": 2.0
+        },
+        "sideSlideScale": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "default": 0.0
+        },
+        "edgeAvoidance": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.5,
+          "default": 0.75
+        },
+        "bounceRestitution": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.85,
+          "default": 0.09
+        },
+        "angularDamping": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 2.5,
+          "default": 1.6
+        },
+        "flipPrevention": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "default": 0.5
+        },
+        "railHeight": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 1.0,
+          "default": 0.87
+        },
+        "railVaultThreshold": {
+          "type": "number",
+          "minimum": 5.0,
+          "maximum": 25.0,
+          "default": 12.5
+        },
+        "boosterStrength": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 1.6,
+          "default": 1.35
+        },
+        "rubberBanding": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "default": 0.9
+        },
+        "minCarSpeed": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 18.0,
+          "default": 12.5
+        },
+        "trackLanes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 7
+        },
+        "transparentTrack": {
+          "type": "boolean",
+          "default": true
+        },
+        "transparentLoops": {
+          "type": "boolean",
+          "default": true
+        },
+        "transparentRails": {
+          "type": "boolean",
+          "default": true
+        },
+        "simSpeed": {
+          "type": "number",
+          "minimum": 0.35,
+          "maximum": 1.4,
+          "default": 0.78
+        },
+        "lightingMode": {
+          "type": "string",
+          "enum": ["day", "sunset", "night"],
+          "default": "day"
+        },
+        "cameraSide": {
+          "type": "number",
+          "minimum": -18.0,
+          "maximum": 18.0,
+          "default": 17.5
+        },
+        "cameraHeight": {
+          "type": "number",
+          "minimum": 1.5,
+          "maximum": 24.0,
+          "default": 15.0
+        },
+        "cameraBack": {
+          "type": "number",
+          "minimum": -16.0,
+          "maximum": 24.0,
+          "default": 12.0
+        },
+        "visualExposure": {
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.8,
+          "default": 1.0
+        },
+        "visualSunIntensity": {
+          "type": "number",
+          "minimum": 0.6,
+          "maximum": 3.2,
+          "default": 1.55
+        },
+        "visualAmbientIntensity": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2.2,
+          "default": 1.5
+        },
+        "visualReflection": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.5,
+          "default": 0.4
+        },
+        "visualCarMetalness": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.85,
+          "default": 0.14
+        },
+        "visualCarRoughness": {
+          "type": "number",
+          "minimum": 0.12,
+          "maximum": 0.85,
+          "default": 0.38
+        },
+        "visualCarClearcoat": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "default": 0.18
+        },
+        "visualTrackOpacity": {
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 0.85,
+          "default": 0.42
+        },
+        "visualBloom": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.6,
+          "default": 0.0
+        },
+        "visualTrackColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "default": "#E87A3E"
+        },
+        "visualOceanColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "default": "#35AEE0"
+        },
+        "visualSkyColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "default": "#9CD0F5"
+        }
+      }
+    },
+    "ThumbnailHint": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Optional visual hints for TV preset cards.",
+      "properties": {
+        "accentHex": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Hex accent color for preset card styling."
+        },
+        "badgeLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Short pill badge label (e.g. 'NIGHT', 'STUNT')."
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Logical icon identifier for TV preset cards."
+        }
+      }
+    }
+  }
+}
