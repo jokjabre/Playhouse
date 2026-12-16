@@ -121,6 +121,8 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 		"setSirenMode": [],
 		"pulseSiren": 0,
 		"setSimSpeed": [],
+		"setSoundPack": [],
+		"setQualityMode": [],
 		"setMuted": [],
 		"setEmbeddedMode": [],
 	}
@@ -155,6 +157,12 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 	)
 	bridge.set_sim_speed_requested.connect(func(s: float) -> void:
 		(captured["setSimSpeed"] as Array).append(s)
+	)
+	bridge.set_sound_pack_requested.connect(func(p: String) -> void:
+		(captured["setSoundPack"] as Array).append(p)
+	)
+	bridge.set_quality_mode_requested.connect(func(q: String) -> void:
+		(captured["setQualityMode"] as Array).append(q)
 	)
 	bridge.set_muted_requested.connect(func(m: bool) -> void:
 		(captured["setMuted"] as Array).append(m)
@@ -231,6 +239,18 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 	assert_fn.call(bridge.dispatch_command("setEmbeddedMode", [true]), "setEmbeddedMode(true) accepted")
 	assert_fn.call((captured["setEmbeddedMode"] as Array) == [true], "setEmbeddedMode emitted true")
 
+	assert_fn.call(not bridge.dispatch_command("setSoundPack", ["8-bit"]), "Invalid soundPack ignored")
+	assert_fn.call(not bridge.dispatch_command("setSoundPack", [99]), "Non-string soundPack ignored")
+	assert_fn.call(bridge.dispatch_command("setSoundPack", ["diecast-metal"]), "setSoundPack(diecast-metal) accepted")
+	assert_fn.call(bridge.dispatch_command("setSoundPack", ["real-cars"]), "setSoundPack(real-cars) accepted")
+	assert_fn.call((captured["setSoundPack"] as Array) == ["diecast-metal", "real-cars"], "setSoundPack emitted expected pack IDs")
+
+	assert_fn.call(not bridge.dispatch_command("setQualityMode", ["ultra-bogus"]), "Invalid qualityMode ignored")
+	assert_fn.call(not bridge.dispatch_command("setQualityMode", [42]), "Non-string qualityMode ignored")
+	assert_fn.call(bridge.dispatch_command("setQualityMode", ["tv-low"]), "setQualityMode(tv-low) accepted")
+	assert_fn.call(bridge.dispatch_command("setQualityMode", ["auto"]), "setQualityMode(auto) accepted")
+	assert_fn.call((captured["setQualityMode"] as Array) == ["tv-low", "auto"], "setQualityMode emitted expected modes")
+
 	assert_fn.call(not bridge.dispatch_command("futureUnknownMethod", [1, 2]), "Unknown command returns false")
 
 
@@ -278,6 +298,8 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 			"cameraMode",
 			"lightingMode",
 			"sirenMode",
+			"soundPack",
+			"qualityMode",
 			"emergencyLightsEnabled",
 			"simSpeed",
 			"muted",
@@ -398,6 +420,18 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 	assert_fn.call(bridge.dispatch_command("setMuted", [true]), "setMuted(true)")
 	var muted_state: Dictionary = log.latest("stateChanged").get("payload", {})
 	assert_fn.call(muted_state.get("muted", false) == true, "stateChanged reports muted=true")
+
+	assert_fn.call(bridge.dispatch_command("setSoundPack", ["real-cars"]), "setSoundPack(real-cars)")
+	assert_fn.call(director.active_preset.sound_pack == "real-cars", "soundPack updated to real-cars")
+	var sound_state: Dictionary = log.latest("stateChanged").get("payload", {})
+	assert_fn.call(sound_state.get("soundPack", "") == "real-cars", "stateChanged reports soundPack=real-cars")
+
+	assert_fn.call(bridge.dispatch_command("setQualityMode", ["tv-low"]), "setQualityMode(tv-low)")
+	assert_fn.call(director.quality_mode == "tv-low", "quality_mode updated to tv-low")
+	var scaler := main.call(&"get_perf_scaler") as TvPerfScaler
+	assert_fn.call(scaler != null and scaler.get_quality_mode() == "tv-low", "TvPerfScaler updated to tv-low")
+	var qual_state: Dictionary = log.latest("stateChanged").get("payload", {})
+	assert_fn.call(qual_state.get("qualityMode", "") == "tv-low", "stateChanged reports qualityMode=tv-low")
 
 	# loadPreset + invalid loadPreset resilience + nextShow + shuffleTrack
 	var load_json := '{"app":"playhouse-show","version":1,"preset":{"id":"studio-test","name":"Studio Show","carCount":5,"lightingMode":"sunset","cameraMode":"flyby"}}'

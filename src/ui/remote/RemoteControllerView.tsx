@@ -3,10 +3,12 @@ import {
   CloudOff,
   Globe,
   LayoutGrid,
+  Monitor,
   Moon,
   Pause,
   Play,
   Radio,
+  RotateCcw,
   Shuffle,
   Siren,
   SkipForward,
@@ -14,6 +16,7 @@ import {
   Sparkles,
   Sun,
   Sunset,
+  Volume2,
   Zap,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -31,10 +34,13 @@ import { BUILTIN_SHOW_PRESETS, getFactoryShowPreset } from '../../storage/showPr
 import type {
   CameraMode,
   FleetPresetId,
+  GraphicsQuality,
   LightingMode,
+  QualityMode,
   RemoteRoomState,
   ShowPreset,
   SirenMode,
+  SoundPackId,
 } from '../../types';
 import { CommunityBrowser } from '../community/CommunityBrowser';
 import { TvAppDownloadCard } from '../controls/TvAppDownloadCard';
@@ -64,6 +70,18 @@ const LIGHTING_OPTIONS: Array<{ id: LightingMode; label: string }> = [
   { id: 'day', label: 'Day' },
   { id: 'sunset', label: 'Sunset' },
   { id: 'night', label: 'Night' },
+];
+
+const SOUND_PACK_OPTIONS: Array<{ id: SoundPackId; label: string }> = [
+  { id: 'plastic-toy', label: 'Plastic Toy' },
+  { id: 'diecast-metal', label: 'Die-Cast Metal' },
+  { id: 'real-cars', label: 'Real Cars' },
+];
+
+const QUALITY_OPTIONS: Array<{ id: GraphicsQuality; label: string }> = [
+  { id: 'tv-low', label: 'Low (TV)' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'high', label: 'High' },
 ];
 
 const CAMERA_OPTIONS: Array<{ id: CameraMode; label: string }> = [
@@ -193,6 +211,8 @@ export function RemoteControllerView({
   const activeSiren = liveState?.sirenMode ?? 'smart';
   const activeLights = liveState?.emergencyLightsEnabled ?? true;
   const activeLighting = liveState?.lightingMode ?? 'day';
+  const activeSoundPack: SoundPackId = liveState?.soundPack ?? 'plastic-toy';
+  const activeQuality: QualityMode = liveState?.graphicsQuality ?? 'auto';
   const activeCamera = liveState?.cameraMode ?? 'tv';
   const activeSpeed = liveState?.simSpeed ?? 0.8;
   const activeVariety = liveState?.autoVariety ?? false;
@@ -640,6 +660,95 @@ export function RemoteControllerView({
                           className={`min-h-[48px] rounded-xl border text-xs font-display font-bold cursor-pointer ${
                             active
                               ? 'bg-red-600 border-red-400 text-white'
+                              : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Sound Pack */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                    <Volume2 className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Sound Pack</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {SOUND_PACK_OPTIONS.map((opt) => {
+                      const active = activeSoundPack === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`remote-sound-pack-${opt.id}`}
+                          aria-pressed={active}
+                          onClick={() =>
+                            void dispatchCommand(
+                              { type: 'set-sound-pack', soundPack: opt.id },
+                              `Sound: ${opt.label}`,
+                            )
+                          }
+                          className={`min-h-[48px] rounded-xl border px-1.5 text-xs font-display font-bold cursor-pointer ${
+                            active
+                              ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
+                              : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Graphics Quality */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <div className="font-semibold text-slate-300 flex items-center gap-1.5">
+                      <Monitor className="w-3.5 h-3.5 text-sky-400" />
+                      <span>Graphics Quality</span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="remote-quality-auto"
+                      aria-pressed={activeQuality === 'auto'}
+                      onClick={() =>
+                        void dispatchCommand(
+                          { type: 'set-quality', quality: 'auto' },
+                          'Quality: Auto',
+                        )
+                      }
+                      className={`inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-lg border text-[11px] font-display font-bold cursor-pointer ${
+                        activeQuality === 'auto'
+                          ? 'bg-sky-600 border-sky-400 text-white'
+                          : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Auto</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {QUALITY_OPTIONS.map((opt) => {
+                      const active = activeQuality === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`remote-quality-${opt.id}`}
+                          aria-pressed={active}
+                          onClick={() =>
+                            void dispatchCommand(
+                              { type: 'set-quality', quality: opt.id },
+                              `Quality: ${opt.label}`,
+                            )
+                          }
+                          className={`min-h-[48px] rounded-xl border px-1.5 text-xs font-display font-bold cursor-pointer ${
+                            active
+                              ? 'bg-sky-600 border-sky-400 text-white'
                               : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
                           }`}
                         >

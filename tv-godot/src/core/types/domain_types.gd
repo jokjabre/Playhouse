@@ -71,3 +71,21 @@ const START_MODES: Array[String] = [
 	"race",
 	"show"
 ]
+
+const DEFAULT_SOUND_PACK_ID: String = "plastic-toy"
+
+const SOUND_PACK_IDS: Array[String] = [
+	"plastic-toy",
+	"diecast-metal",
+	"real-cars"
+]
+
+const DEFAULT_QUALITY_MODE: String = "auto"
+
+const QUALITY_MODES: Array[String] = [
+	"auto",
+	"tv-low",
+	"medium",
+	"high"
+]
+

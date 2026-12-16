@@ -32,6 +32,7 @@ var _freq_smooth_tau: float = 0.04
 var _target_gain: float = 0.0
 var _current_gain: float = 0.0
 var _active_kind: String = "none"
+var _doppler_pitch: float = 1.0
 
 var _lp_state: float = 0.0
 var _hp_state: float = 0.0
@@ -113,6 +114,22 @@ func is_sounding() -> bool:
 	return _target_gain > 0.0005 or _current_gain > 0.0005
 
 
+func get_active_kind() -> String:
+	return _active_kind
+
+
+func get_effective_gain() -> float:
+	return _target_gain
+
+
+func get_doppler_pitch() -> float:
+	return _doppler_pitch
+
+
+func is_pulse_accent_active() -> bool:
+	return _pulse_accent_timer > 0.0
+
+
 func update(dt: float, active: bool, dominant_kind: String, car_speed: float = 20.0) -> void:
 	if dt < 0.0:
 		return
@@ -150,8 +167,8 @@ func update(dt: float, active: bool, dominant_kind: String, car_speed: float = 2
 
 	var evaluator: Callable = _kind_evaluators[resolved_kind]
 	var base_freq: float = evaluator.call()
-	var doppler := 0.96 + clampf(car_speed / 320.0, 0.0, 0.09)
-	_target_freq = base_freq * doppler
+	_doppler_pitch = 0.96 + clampf(car_speed / 320.0, 0.0, 0.09)
+	_target_freq = base_freq * _doppler_pitch
 	_freq_smooth_tau = 0.014 if resolved_kind == "ambulance" else 0.036
 
 	var fade_tail := clampf(_smart_timer / 0.35, 0.0, 1.0) if _mode == MODE_SMART else 1.0

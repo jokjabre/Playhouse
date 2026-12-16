@@ -17,7 +17,7 @@ Code under `tv-godot/src/` is organized into strict, single-responsibility layer
 | **Core Physics** | `src/core/physics/` | Headless simulation, driving controllers, collisions, water/air/track steps | `core/types`, `core/math`, `core/track`, `core/entities` |
 | **Camera** | `src/camera/` | Pure `RefCounted` camera math & director smoothing (returns transforms/FOV; `main.gd` applies to `Camera3D`) | `core/types`, `core/math`, `core/track`, `core/physics` |
 | **Rendering** | `src/rendering/` | Godot 3D nodes, shaders, `MultiMeshInstance3D`, `ArrayMesh` (`environment/`, `track/`, `models/`, `particles/`) | `core/*`, `camera`, Godot `Node3D`/`RenderingServer` |
-| **Audio** | `src/audio/` | `AudioStreamGenerator` lock-free DSP & procedural sirens | `core/types`, `core/physics`, Godot Audio |
+| **Audio** | `src/audio/` | `SoundPackRegistry` pre-baked WAV banks, pooled native `AudioStreamPlayer` SFX & sirens | `core/types`, `core/math`, Godot Audio |
 | **Cloud** | `src/cloud/` | Pure `HTTPRequest` REST client for Firebase Anonymous Auth & Firestore `remote_rooms` | `core/types`, Godot `HTTPRequest` |
 | **App** | `src/app/` | `show_director.gd`, `preset_loader.gd`, pluggable `RunModeHandler` / `FinishHandler` registries | `core/*`, `camera`, `rendering`, `audio`, `cloud` |
 | **UI** | `src/ui/` | 4K-crisp 10-foot presentation UI (Pause/Next, Preset Cards, QR overlay) | `core/types`, `app`, Godot `Control` |

@@ -26,6 +26,8 @@ signal set_siren_mode_requested(mode: String, lights_enabled: Variant)
 signal pulse_siren_requested()
 signal set_sim_speed_requested(speed: float)
 signal set_muted_requested(muted: bool)
+signal set_sound_pack_requested(pack_id: String)
+signal set_quality_mode_requested(quality: String)
 signal set_embedded_mode_requested(embedded: bool)
 
 var _command_handlers: Dictionary[String, Callable] = {}
@@ -180,6 +182,8 @@ func _setup_command_handlers() -> void:
 		"pulseSiren": Callable(self, &"_cmd_pulse_siren"),
 		"setSimSpeed": Callable(self, &"_cmd_set_sim_speed"),
 		"setMuted": Callable(self, &"_cmd_set_muted"),
+		"setSoundPack": Callable(self, &"_cmd_set_sound_pack"),
+		"setQualityMode": Callable(self, &"_cmd_set_quality_mode"),
 		"setEmbeddedMode": Callable(self, &"_cmd_set_embedded_mode"),
 	}
 
@@ -280,6 +284,26 @@ func _cmd_set_muted(args: Array) -> bool:
 	if args.is_empty() or not (args[0] is bool):
 		return false
 	set_muted_requested.emit(bool(args[0]))
+	return true
+
+
+func _cmd_set_sound_pack(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is String):
+		return false
+	var pack_id: String = (args[0] as String).strip_edges()
+	if not (pack_id in DomainTypes.SOUND_PACK_IDS):
+		return false
+	set_sound_pack_requested.emit(pack_id)
+	return true
+
+
+func _cmd_set_quality_mode(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is String):
+		return false
+	var normalized: String = TvPerfScaler.normalize_quality_mode(args[0] as String)
+	if normalized.is_empty():
+		return false
+	set_quality_mode_requested.emit(normalized)
 	return true
 
 

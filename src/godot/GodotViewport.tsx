@@ -20,9 +20,11 @@ import type {
   GraphicsQuality,
   GraphicsTier,
   LightingMode,
+  QualityMode,
   RenderDiagnostics,
   ShowPreset,
   SirenMode,
+  SoundPackId,
   UiTier,
   ViewportFraming,
 } from '../types';
@@ -57,9 +59,11 @@ export interface GodotViewportProps {
   sirenMode: SirenMode;
   emergencyLightsEnabled: boolean;
   simSpeed: number;
+  soundPack: SoundPackId;
   muted: boolean;
   viewportFraming: ViewportFraming;
   graphicsQuality?: GraphicsQuality | null;
+  qualityMode?: QualityMode;
   cleanRecordingMode?: boolean;
   baseUrl?: string;
   shuffleTrackSignal?: number;
@@ -363,6 +367,15 @@ export function GodotViewport(props: GodotViewportProps) {
   useEffect(() => {
     bridgeRef.current?.setSimSpeed(props.simSpeed);
   }, [props.simSpeed, explicitBaseUrl, retryCount]);
+
+  useEffect(() => {
+    bridgeRef.current?.setSoundPack(props.soundPack);
+  }, [props.soundPack, explicitBaseUrl, retryCount]);
+
+  useEffect(() => {
+    const resolvedQuality: QualityMode = props.qualityMode ?? props.graphicsQuality ?? 'auto';
+    bridgeRef.current?.setQualityMode(resolvedQuality);
+  }, [props.qualityMode, props.graphicsQuality, explicitBaseUrl, retryCount]);
 
   useEffect(() => {
     bridgeRef.current?.setMuted(props.muted);

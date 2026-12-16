@@ -12,6 +12,8 @@ signal siren_changed(siren_mode: String, emergency_lights_enabled: bool)
 signal camera_mode_changed(camera_mode: String)
 signal siren_pulsed(duration_sec: float)
 signal variety_changed(enabled: bool)
+signal sound_pack_changed(sound_pack: String)
+signal quality_mode_changed(quality_mode: String)
 signal endless_chunks_changed()
 signal fanfare_requested(is_victory: bool)
 signal confetti_requested(world_pos: Vector3)
@@ -41,6 +43,7 @@ var current_seed: int = 104729
 var race_time: float = 0.0
 var tv_director_clock: float = 0.0
 var siren_pulse_timer: float = 0.0
+var quality_mode: String = DomainTypes.DEFAULT_QUALITY_MODE
 var last_race_snapshot: SimTypes.RaceSnapshotData = null
 
 var _run_mode_handler: RunModeRegistry.RunModeHandler = null
@@ -72,6 +75,8 @@ func _init(p_seed: int = 7331) -> void:
 		"set-lighting": Callable(self, &"_cmd_set_lighting"),
 		"toggle-variety": Callable(self, &"_cmd_toggle_variety"),
 		"pulse-siren": Callable(self, &"_cmd_pulse_siren"),
+		"set-sound-pack": Callable(self, &"_cmd_set_sound_pack"),
+		"set-quality": Callable(self, &"_cmd_set_quality"),
 	}
 
 
@@ -117,6 +122,7 @@ func load_preset(preset_or_dict: Variant) -> void:
 	siren_changed.emit(active_preset.siren_mode, active_preset.emergency_lights_enabled)
 	camera_mode_changed.emit(active_preset.camera_mode)
 	variety_changed.emit(active_preset.auto_variety)
+	sound_pack_changed.emit(active_preset.sound_pack)
 
 	reset_round()
 	_publish_remote_state()
@@ -281,6 +287,40 @@ func set_auto_variety(enabled: bool) -> void:
 	_publish_remote_state()
 
 
+func set_sound_pack(pack_id: String) -> void:
+	if active_preset == null:
+		return
+	var normalized := pack_id.strip_edges()
+	if not (normalized in DomainTypes.SOUND_PACK_IDS):
+		return
+	if active_preset.sound_pack == normalized:
+		return
+	active_preset.sound_pack = normalized
+	sound_pack_changed.emit(normalized)
+	_publish_remote_state()
+
+
+func cycle_sound_pack() -> String:
+	var cur := active_preset.sound_pack if active_preset != null else DomainTypes.DEFAULT_SOUND_PACK_ID
+	var idx := DomainTypes.SOUND_PACK_IDS.find(cur)
+	var next_idx := (idx + 1) % DomainTypes.SOUND_PACK_IDS.size()
+	var next_pack := DomainTypes.SOUND_PACK_IDS[next_idx]
+	set_sound_pack(next_pack)
+	return next_pack
+
+
+func set_quality_mode(raw_mode: String) -> String:
+	var canonical := TvPerfScaler.normalize_quality_mode(raw_mode)
+	if canonical.is_empty():
+		return quality_mode
+	if quality_mode == canonical:
+		return quality_mode
+	quality_mode = canonical
+	quality_mode_changed.emit(quality_mode)
+	_publish_remote_state()
+	return quality_mode
+
+
 func pulse_siren(duration_sec: float = 2.5) -> void:
 	siren_pulse_timer = maxf(siren_pulse_timer, duration_sec)
 	siren_pulsed.emit(duration_sec)
@@ -350,6 +390,8 @@ func get_remote_room_state(now_ms: int = -1) -> PresetTypes.RemoteRoomStateData:
 		s.lighting_mode = active_preset.lighting_mode
 		s.sim_speed = active_preset.sim_speed
 		s.auto_variety = active_preset.auto_variety
+		s.sound_pack = active_preset.sound_pack
+	s.graphics_quality = quality_mode
 	s.is_paused = is_paused
 	var t_ms := now_ms if now_ms >= 0 else FirebaseRestClient.current_epoch_ms()
 	s.updated_at = float(t_ms)
@@ -585,3 +627,18 @@ func _cmd_toggle_variety(cmd: PresetTypes.RemoteCommandData) -> void:
 
 func _cmd_pulse_siren(_cmd: PresetTypes.RemoteCommandData) -> void:
 	pulse_siren()
+
+
+func _cmd_set_sound_pack(cmd: PresetTypes.RemoteCommandData) -> void:
+	var pack_v: Variant = cmd.payload.get("soundPack", cmd.payload.get("sound_pack", ""))
+	if pack_v is String:
+		set_sound_pack(pack_v as String)
+
+
+func _cmd_set_quality(cmd: PresetTypes.RemoteCommandData) -> void:
+	var quality_v: Variant = cmd.payload.get(
+		"quality",
+		cmd.payload.get("graphicsQuality", cmd.payload.get("graphics_quality", ""))
+	)
+	if quality_v is String:
+		set_quality_mode(quality_v as String)

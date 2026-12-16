@@ -2,8 +2,10 @@ import type {
   CameraMode,
   CustomCameraRig,
   LightingMode,
+  QualityMode,
   ShowPreset,
   SirenMode,
+  SoundPackId,
 } from '../types';
 
 export type GodotBridgeMode = 'loading' | 'godot' | 'error' | 'disposed';
@@ -34,6 +36,8 @@ export interface GodotStateChangedPayload {
   cameraMode?: CameraMode | string;
   lightingMode?: LightingMode | string;
   sirenMode?: SirenMode | string;
+  soundPack?: SoundPackId | string;
+  qualityMode?: QualityMode | string;
   emergencyLightsEnabled?: boolean;
   simSpeed?: number;
   muted?: boolean;
@@ -100,6 +104,8 @@ export interface PlayhouseGodotWindowApi {
   setSirenMode(mode: string, lightsEnabled: boolean): void;
   pulseSiren(): void;
   setSimSpeed(speed: number): void;
+  setSoundPack(packId: string): void;
+  setQualityMode(quality: string): void;
   setMuted(muted: boolean): void;
   setEmbeddedMode(embedded: boolean): void;
 }
@@ -186,6 +192,8 @@ export interface GodotBridgeClient {
   setSirenMode(mode: SirenMode | string, lightsEnabled: boolean): void;
   pulseSiren(): void;
   setSimSpeed(speed: number): void;
+  setSoundPack(packId: SoundPackId | string): void;
+  setQualityMode(quality: QualityMode | string): void;
   setMuted(muted: boolean): void;
   setEmbeddedMode(embedded: boolean): void;
   subscribeEvents(listener: GodotEventListener): () => void;
@@ -204,6 +212,8 @@ type QueuedCommand =
   | { method: 'setSirenMode'; args: [string, boolean] }
   | { method: 'pulseSiren'; args: [] }
   | { method: 'setSimSpeed'; args: [number] }
+  | { method: 'setSoundPack'; args: [string] }
+  | { method: 'setQualityMode'; args: [string] }
   | { method: 'setMuted'; args: [boolean] }
   | { method: 'setEmbeddedMode'; args: [boolean] };
 
@@ -681,6 +691,12 @@ function dispatchCommandToApi(api: PlayhouseGodotWindowApi, cmd: QueuedCommand):
     case 'setSimSpeed':
       api.setSimSpeed(cmd.args[0]);
       return;
+    case 'setSoundPack':
+      api.setSoundPack(cmd.args[0]);
+      return;
+    case 'setQualityMode':
+      api.setQualityMode(cmd.args[0]);
+      return;
     case 'setMuted':
       api.setMuted(cmd.args[0]);
       return;
@@ -998,6 +1014,12 @@ export function loadGodotWebEngine(
     },
     setSimSpeed(speed: number) {
       sendOrQueue({ method: 'setSimSpeed', args: [Number(speed)] });
+    },
+    setSoundPack(packId: SoundPackId | string) {
+      sendOrQueue({ method: 'setSoundPack', args: [String(packId)] });
+    },
+    setQualityMode(quality: QualityMode | string) {
+      sendOrQueue({ method: 'setQualityMode', args: [String(quality)] });
     },
     setMuted(muted: boolean) {
       sendOrQueue({ method: 'setMuted', args: [Boolean(muted)] });

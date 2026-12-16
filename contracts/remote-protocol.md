@@ -120,6 +120,8 @@ Exact fields (matching `src/types/index.ts`):
 | `lightingMode` | `string` | `"day"` \| `"sunset"` \| `"night"` | Active lighting preset. |
 | `simSpeed` | `number` | `0.35 .. 1.4` | Active simulation speed multiplier. |
 | `autoVariety` | `boolean` | `true` \| `false` | Whether auto-variety preset/track cycling is enabled. |
+| `soundPack` | `string` *(optional)* | `"plastic-toy"` \| `"diecast-metal"` \| `"real-cars"` | Active audio pack (defaults to `"plastic-toy"`). |
+| `graphicsQuality` | `string` *(optional)* | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` | Active graphics quality setting (defaults to `"auto"`). |
 | `isPaused` | `boolean` | `true` \| `false` | Whether simulation playback is currently paused. |
 | `updatedAt` | `number` | Unix epoch ms | Timestamp of this state snapshot. |
 
@@ -141,6 +143,8 @@ Every command object carries a unique non-empty `id: string` and a `type` discri
 | `'toggle-variety'` | `enabled: boolean` | Enable or disable auto-variety cycling. |
 | `'pulse-siren'` | *(none)* | Trigger a short emergency siren & flash burst. |
 | `'next-show'` | *(none)* | Advance to the next show preset in the TV host's catalog *(v2 extension)*. |
+| `'set-sound-pack'` | `soundPack: "plastic-toy" \| "diecast-metal" \| "real-cars"` | Switch the active pre-baked audio pack on the TV host. |
+| `'set-quality'` | `quality: "auto" \| "tv-low" \| "medium" \| "high"` | Switch the graphics quality profile on the TV host (`"auto"` enables adaptive scaling / hardware detection). |
 
 ### Command Conventions
 

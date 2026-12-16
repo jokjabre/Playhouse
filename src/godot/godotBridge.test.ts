@@ -31,6 +31,8 @@ function createNoopApi(): PlayhouseGodotWindowApi {
     setSirenMode: () => {},
     pulseSiren: () => {},
     setSimSpeed: () => {},
+    setSoundPack: () => {},
+    setQualityMode: () => {},
     setMuted: () => {},
     setEmbeddedMode: () => {},
   };
@@ -146,6 +148,8 @@ test('loadGodotWebEngine boots real Godot Engine when playhouse.js is available 
     setSirenMode: (m, l) => calls.push({ method: 'setSirenMode', args: [m, l] }),
     pulseSiren: () => calls.push({ method: 'pulseSiren', args: [] }),
     setSimSpeed: (s) => calls.push({ method: 'setSimSpeed', args: [s] }),
+    setSoundPack: (p) => calls.push({ method: 'setSoundPack', args: [p] }),
+    setQualityMode: (q) => calls.push({ method: 'setQualityMode', args: [q] }),
     setMuted: (m) => calls.push({ method: 'setMuted', args: [m] }),
     setEmbeddedMode: (e) => calls.push({ method: 'setEmbeddedMode', args: [e] }),
   };
@@ -206,6 +210,14 @@ test('loadGodotWebEngine boots real Godot Engine when playhouse.js is available 
   assert.deepEqual(calls[1].args, ['night']);
 
   // Direct post-ready calls execute immediately
+  bridge.setSoundPack('real-cars');
+  assert.equal(calls[calls.length - 1].method, 'setSoundPack');
+  assert.deepEqual(calls[calls.length - 1].args, ['real-cars']);
+
+  bridge.setQualityMode('tv-low');
+  assert.equal(calls[calls.length - 1].method, 'setQualityMode');
+  assert.deepEqual(calls[calls.length - 1].args, ['tv-low']);
+
   bridge.nextShow();
   assert.equal(calls[calls.length - 1].method, 'nextShow');
 

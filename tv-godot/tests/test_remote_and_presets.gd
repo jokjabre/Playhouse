@@ -104,6 +104,7 @@ func _test_preset_loader_sanitization_and_extensions(assert_fn: Callable) -> voi
 		"simSpeed": 9.5,
 		"cameraMode": "spin",
 		"lightingMode": "invalid-mood",
+		"soundPack": "invalid-pack",
 		"lockedSeed": 4242,
 		"runMode": "show",
 		"finishMode": "ocean-splash",
@@ -123,6 +124,7 @@ func _test_preset_loader_sanitization_and_extensions(assert_fn: Callable) -> voi
 	assert_fn.call(clean.custom_camera.motion == "orbit", "Legacy 'spin' sets orbit motion")
 	assert_fn.call(is_equal_approx(clean.custom_camera.orbit_speed, 0.45), "Legacy 'spin' sets orbitSpeed 0.45")
 	assert_fn.call(clean.lighting_mode == "day", "Invalid lightingMode falls back to day")
+	assert_fn.call(clean.sound_pack == "plastic-toy", "Invalid soundPack falls back to plastic-toy")
 	assert_fn.call(clean.locked_seed == 4242, "Positive lockedSeed preserved as int")
 	assert_fn.call(is_equal_approx(clean.physics.gravity, 32.0), "physics.gravity clamped to 32.0")
 	assert_fn.call(clean.physics.track_lanes == 10, "physics.track_lanes clamped to 10")
@@ -297,6 +299,35 @@ func _test_remote_mock_transport_and_show_director(assert_fn: Callable) -> void:
 	director.step(0.8)
 	assert_fn.call(director.active_preset.id != "remote-custom-night", "next-show switched away from remote-custom-night")
 	assert_fn.call(director.round_index >= 1, "next-show incremented round_index")
+
+	# 3b. Mock `set-sound-pack` command
+	mock_transport.next_get_doc = {
+		"fields": {
+			"expiresAt": FirebaseRestClient.encode_firestore_value(future_exp),
+			"lastCommand": FirebaseRestClient.encode_firestore_value({
+				"id": "cmd-sound-3",
+				"type": "set-sound-pack",
+				"soundPack": "diecast-metal",
+			}),
+		}
+	}
+	director.step(0.8)
+	assert_fn.call(director.active_preset.sound_pack == "diecast-metal", "set-sound-pack updated active_preset.sound_pack")
+
+	# 3c. Mock `set-quality` command
+	mock_transport.next_get_doc = {
+		"fields": {
+			"expiresAt": FirebaseRestClient.encode_firestore_value(future_exp),
+			"lastCommand": FirebaseRestClient.encode_firestore_value({
+				"id": "cmd-quality-4",
+				"type": "set-quality",
+				"quality": "tv-low",
+			}),
+		}
+	}
+	director.step(0.8)
+	assert_fn.call(director.quality_mode == "tv-low", "set-quality updated ShowDirector.quality_mode to tv-low")
+	assert_fn.call(director.get_remote_room_state().graphics_quality == "tv-low", "RemoteRoomStateData exports graphics_quality=tv-low")
 
 	# 4. Mock unknown command -> safely ignored without error
 	var before_id := director.active_preset.id

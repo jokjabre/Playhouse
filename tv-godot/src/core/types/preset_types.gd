@@ -253,6 +253,7 @@ class ShowPresetData extends RefCounted:
 	var physics: PhysicsConfigData = PhysicsConfigData.new()
 	var locked_seed = null # Variant (int or null)
 	var auto_variety: bool = false
+	var sound_pack: String = "plastic-toy"
 	var tags: Array[String] = []
 	var extra_fields: Dictionary = {}
 
@@ -297,6 +298,7 @@ class ShowPresetData extends RefCounted:
 			
 		locked_seed = d.get("lockedSeed", d.get("locked_seed", locked_seed))
 		auto_variety = d.get("autoVariety", d.get("auto_variety", auto_variety))
+		sound_pack = str(d.get("soundPack", d.get("sound_pack", sound_pack)))
 		
 		tags.clear()
 		for t in d.get("tags", []):
@@ -310,7 +312,7 @@ class ShowPresetData extends RefCounted:
 			"customFleetSlots", "custom_fleet_slots", "simSpeed", "sim_speed", "sirenMode", "siren_mode",
 			"emergencyLightsEnabled", "emergency_lights_enabled", "cameraMode", "camera_mode",
 			"customCamera", "custom_camera", "lightingMode", "lighting_mode", "physics",
-			"lockedSeed", "locked_seed", "autoVariety", "auto_variety", "tags"
+			"lockedSeed", "locked_seed", "autoVariety", "auto_variety", "soundPack", "sound_pack", "tags"
 		]
 		extra_fields.clear()
 		for k in d.keys():
@@ -342,6 +344,7 @@ class ShowPresetData extends RefCounted:
 			"physics": physics.to_dict(),
 			"lockedSeed": locked_seed,
 			"autoVariety": auto_variety,
+			"soundPack": sound_pack,
 			"tags": tags
 		}
 		for slot in custom_fleet_slots:
@@ -380,6 +383,8 @@ class RemoteRoomStateData extends RefCounted:
 	var lighting_mode: String = "day"
 	var sim_speed: float = 0.78
 	var auto_variety: bool = false
+	var sound_pack: String = "plastic-toy"
+	var graphics_quality: String = "auto"
 	var is_paused: bool = false
 	var updated_at: float = 0.0
 
@@ -394,6 +399,8 @@ class RemoteRoomStateData extends RefCounted:
 		lighting_mode = d.get("lightingMode", d.get("lighting_mode", lighting_mode))
 		sim_speed = d.get("simSpeed", d.get("sim_speed", sim_speed))
 		auto_variety = d.get("autoVariety", d.get("auto_variety", auto_variety))
+		sound_pack = str(d.get("soundPack", d.get("sound_pack", sound_pack)))
+		graphics_quality = str(d.get("graphicsQuality", d.get("graphics_quality", graphics_quality)))
 		is_paused = d.get("isPaused", d.get("is_paused", is_paused))
 		updated_at = d.get("updatedAt", d.get("updated_at", updated_at))
 		return self
@@ -410,6 +417,8 @@ class RemoteRoomStateData extends RefCounted:
 			"lightingMode": lighting_mode,
 			"simSpeed": sim_speed,
 			"autoVariety": auto_variety,
+			"soundPack": sound_pack,
+			"graphicsQuality": graphics_quality,
 			"isPaused": is_paused,
 			"updatedAt": updated_at
 		}

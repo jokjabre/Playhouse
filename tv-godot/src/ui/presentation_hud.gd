@@ -8,6 +8,7 @@ signal pause_play_requested()
 signal next_requested()
 signal presets_requested()
 signal qr_requested()
+signal sound_pack_cycle_requested()
 
 const BAR_AUTO_HIDE_SEC: float = 5.0
 const BADGE_AUTO_HIDE_SEC: float = 4.5
@@ -17,6 +18,7 @@ const BTN_PAUSE_PLAY: int = 0
 const BTN_NEXT: int = 1
 const BTN_PRESETS: int = 2
 const BTN_QR: int = 3
+const BTN_SOUND: int = 4
 
 var _is_paused: bool = false
 var _controls_visible: bool = false
@@ -124,11 +126,23 @@ func set_show_info(preset: PresetTypes.ShowPresetData, paused: bool) -> void:
 			preset.car_count,
 			preset.lighting_mode.capitalize(),
 		]
+		set_sound_pack(preset.sound_pack)
 	_badge_timer = BADGE_AUTO_HIDE_SEC
 	if _preset_badge != null:
 		_preset_badge.visible = true
 		_preset_badge.modulate.a = 1.0
 	set_paused(paused)
+
+
+func set_sound_pack(pack_id: String) -> void:
+	if _buttons.size() <= BTN_SOUND:
+		return
+	var label := "Sound: Toy"
+	if pack_id == "diecast-metal":
+		label = "Sound: Metal"
+	elif pack_id == "real-cars":
+		label = "Sound: Real"
+	_buttons[BTN_SOUND].text = label
 
 
 func set_paused(paused: bool) -> void:
@@ -301,6 +315,8 @@ func _activate_button(idx: int) -> void:
 		presets_requested.emit()
 	elif idx == BTN_QR:
 		qr_requested.emit()
+	elif idx == BTN_SOUND:
+		sound_pack_cycle_requested.emit()
 
 
 func _build_layout() -> void:
@@ -493,11 +509,11 @@ func _build_bottom_control_bar() -> void:
 	add_child(_bar_panel)
 
 	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 20)
+	hbox.add_theme_constant_override("separation", 16)
 	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar_panel.add_child(hbox)
 
-	var labels: Array[String] = ["Pause", "Next Show", "Presets", "QR Pair"]
+	var labels: Array[String] = ["Pause", "Next Show", "Presets", "QR Pair", "Sound: Toy"]
 	for i in range(labels.size()):
 		var btn := _make_bar_button(labels[i], i)
 		hbox.add_child(btn)
@@ -509,9 +525,9 @@ func _build_bottom_control_bar() -> void:
 func _make_bar_button(label_text: String, idx: int) -> Button:
 	var btn := Button.new()
 	btn.text = label_text
-	btn.custom_minimum_size = Vector2(210.0, 68.0)
+	btn.custom_minimum_size = Vector2(190.0, 68.0)
 	btn.focus_mode = Control.FOCUS_ALL
-	btn.add_theme_font_size_override("font_size", 24)
+	btn.add_theme_font_size_override("font_size", 22)
 	btn.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
 
 	var normal := StyleBoxFlat.new()

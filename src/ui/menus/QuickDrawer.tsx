@@ -17,6 +17,7 @@ import {
   Sun,
   Sunset,
   Tv,
+  Volume2,
   Wrench,
   X,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ import type {
   LightingMode,
   ShowPreset,
   SirenMode,
+  SoundPackId,
   StartMode,
 } from '../../types';
 import { CommunityBrowser } from '../community/CommunityBrowser';
@@ -86,6 +88,12 @@ const SIREN_OPTIONS: Array<{ id: SirenMode; label: string }> = [
   { id: 'off', label: 'Off' },
   { id: 'smart', label: 'Smart' },
   { id: 'continuous', label: 'Always' },
+];
+
+const SOUND_PACK_OPTIONS: Array<{ id: SoundPackId; label: string }> = [
+  { id: 'plastic-toy', label: 'Plastic Toy' },
+  { id: 'diecast-metal', label: 'Die-Cast Metal' },
+  { id: 'real-cars', label: 'Real Cars' },
 ];
 
 function applyLightingModePatch(prev: ShowPreset, mode: LightingMode): ShowPreset {
@@ -581,6 +589,35 @@ export function QuickDrawer({
                     }`}
                   >
                     Siren: {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Sound Pack */}
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <Volume2 className="w-3.5 h-3.5 text-amber-300" />
+              <span>Sound Pack</span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {SOUND_PACK_OPTIONS.map((opt) => {
+                const active = (activeShow.soundPack ?? 'plastic-toy') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`sound-pack-${opt.id}`}
+                    aria-pressed={active}
+                    onClick={() => onChangeShow((prev) => ({ ...prev, soundPack: opt.id }))}
+                    className={`min-h-[44px] rounded-xl border px-1.5 text-xs font-display font-bold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
+                        : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    {opt.label}
                   </button>
                 );
               })}

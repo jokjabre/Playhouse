@@ -13,6 +13,7 @@ import type {
   ShowPresetThumbnailHint,
   SirenKind,
   SirenMode,
+  SoundPackId,
   StartMode,
 } from '../types';
 import {
@@ -58,6 +59,11 @@ const VALID_LIGHTBARS: ReadonlySet<string> = new Set<LightbarKind>([
 const VALID_SIRENS: ReadonlySet<string> = new Set<SirenKind>(['none', 'police', 'fire', 'ambulance']);
 const VALID_SIREN_MODES: ReadonlySet<string> = new Set<SirenMode>(['off', 'smart', 'continuous']);
 const VALID_LIGHTING_MODES: ReadonlySet<string> = new Set<LightingMode>(['day', 'sunset', 'night']);
+const VALID_SOUND_PACKS: ReadonlySet<string> = new Set<SoundPackId>([
+  'plastic-toy',
+  'diecast-metal',
+  'real-cars',
+]);
 const VALID_START_MODES: ReadonlySet<string> = new Set<StartMode>(['race', 'show']);
 const VALID_FLEETS: ReadonlySet<string> = new Set<FleetPresetId>([
   'rainbow',
@@ -240,6 +246,10 @@ export function sanitizeShowPreset(
     typeof raw.sirenMode === 'string' && VALID_SIREN_MODES.has(raw.sirenMode)
       ? (raw.sirenMode as SirenMode)
       : base.sirenMode;
+  const soundPack: SoundPackId | undefined =
+    typeof raw.soundPack === 'string' && VALID_SOUND_PACKS.has(raw.soundPack)
+      ? (raw.soundPack as SoundPackId)
+      : base.soundPack;
   const migratedCamera =
     raw.cameraMode !== undefined ? migrateLegacyCameraMode(raw.cameraMode) : null;
   const cameraMode: CameraMode = migratedCamera ? migratedCamera.mode : base.cameraMode;
@@ -325,6 +335,7 @@ export function sanitizeShowPreset(
     cameraMode,
     customCamera,
     lightingMode,
+    ...(soundPack ? { soundPack } : {}),
     physics: sanitizedPhysics,
     lockedSeed,
     autoVariety: typeof raw.autoVariety === 'boolean' ? raw.autoVariety : base.autoVariety,

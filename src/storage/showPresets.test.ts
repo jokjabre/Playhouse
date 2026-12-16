@@ -24,6 +24,7 @@ test('sanitizeShowPreset clamps bounds, fixes invalid enums, and syncs physics f
     fleetId: 'not-a-fleet' as never,
     lightingMode: 'midnight' as never,
     sirenMode: 'loud' as never,
+    soundPack: '8-bit-chiptune' as never,
     cameraMode: 'drone' as never,
     lockedSeed: -5,
     physics: {
@@ -40,8 +41,12 @@ test('sanitizeShowPreset clamps bounds, fixes invalid enums, and syncs physics f
   assert.equal(dirty.lightingMode, 'night');
   assert.equal(dirty.physics.lightingMode, 'night');
   assert.equal(dirty.sirenMode, 'smart');
+  assert.equal(dirty.soundPack, undefined);
   assert.equal(dirty.cameraMode, 'auto');
   assert.equal(dirty.lockedSeed, null);
+
+  const withPack = sanitizeShowPreset({ soundPack: 'real-cars' });
+  assert.equal(withPack.soundPack, 'real-cars');
 });
 
 test('migrateLegacyCameraMode migrates action, broadcast, spin, and orbit cleanly', () => {

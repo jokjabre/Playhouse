@@ -31,7 +31,7 @@ const KNOWN_PRESET_KEYS: Array[String] = [
 	"customFleetSlots", "custom_fleet_slots", "simSpeed", "sim_speed", "sirenMode", "siren_mode",
 	"emergencyLightsEnabled", "emergency_lights_enabled", "cameraMode", "camera_mode",
 	"customCamera", "custom_camera", "lightingMode", "lighting_mode", "physics",
-	"lockedSeed", "locked_seed", "autoVariety", "auto_variety", "tags"
+	"lockedSeed", "locked_seed", "autoVariety", "auto_variety", "soundPack", "sound_pack", "tags"
 ]
 
 
@@ -110,6 +110,7 @@ static func get_default_factory_preset() -> PresetTypes.ShowPresetData:
 	preset.lighting_mode = "day"
 	preset.locked_seed = null
 	preset.auto_variety = false
+	preset.sound_pack = DomainTypes.DEFAULT_SOUND_PACK_ID
 	preset.tags = ["day", "rainbow", "tv"]
 	return preset
 
@@ -225,6 +226,10 @@ static func from_dict_sanitized(
 
 	out.locked_seed = _sanitize_locked_seed(_pick(raw, "lockedSeed", "locked_seed", base.locked_seed), base.locked_seed)
 	out.auto_variety = _to_bool(_pick(raw, "autoVariety", "auto_variety", base.auto_variety), base.auto_variety)
+
+	var raw_sound: Variant = _pick(raw, "soundPack", "sound_pack", base.sound_pack)
+	var fallback_sound := base.sound_pack if (base.sound_pack in DomainTypes.SOUND_PACK_IDS) else DomainTypes.DEFAULT_SOUND_PACK_ID
+	out.sound_pack = str(raw_sound) if (raw_sound is String and str(raw_sound) in DomainTypes.SOUND_PACK_IDS) else fallback_sound
 
 	out.tags = _sanitize_tags(raw.get("tags", null), base.tags)
 

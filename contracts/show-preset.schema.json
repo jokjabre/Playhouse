@@ -172,6 +172,12 @@
       "examples": ["over-sea"],
       "description": "Forward-compatible location/biome extension field (e.g. 'over-sea')."
     },
+    "soundPack": {
+      "type": "string",
+      "enum": ["plastic-toy", "diecast-metal", "real-cars"],
+      "default": "plastic-toy",
+      "description": "Pre-baked audio theme pack ('plastic-toy' snap track clacks & toy motor, 'diecast-metal' crisp steel resonance, or 'real-cars' deep V8 & pneumatic tire roar)."
+    },
     "thumbnailHint": {
       "$ref": "#/$defs/ThumbnailHint"
     }

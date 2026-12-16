@@ -50,6 +50,7 @@ import type {
   GraphicsQuality,
   GraphicsTier,
   LightingMode,
+  QualityMode,
   RaceSnapshot,
   RemoteCommand,
   RemoteRoomState,
@@ -138,6 +139,7 @@ function buildRemoteRoomState(
   roomCode: string,
   show: ShowPreset,
   isPaused: boolean,
+  graphicsQuality: QualityMode = 'auto',
 ): RemoteRoomState {
   return {
     roomCode,
@@ -148,6 +150,8 @@ function buildRemoteRoomState(
     sirenMode: show.sirenMode,
     emergencyLightsEnabled: show.emergencyLightsEnabled,
     lightingMode: show.lightingMode,
+    soundPack: show.soundPack ?? 'plastic-toy',
+    graphicsQuality,
     simSpeed: show.simSpeed,
     autoVariety: Boolean(show.autoVariety),
     isPaused,
@@ -281,6 +285,12 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [graphicsProfileSource, setGraphicsProfileSource] = useState<GraphicsProfileSource>(() =>
     graphicsQuality ? 'saved' : 'auto',
   );
+  const remoteQualityMode: QualityMode =
+    graphicsProfileSource === 'saved' && graphicsQuality
+      ? graphicsQuality
+      : graphicsProfileSource === 'url' && resolvedGraphicsTier !== 'software'
+        ? resolvedGraphicsTier
+        : 'auto';
   const [lastSnapshot, setLastSnapshot] = useState<RaceSnapshot | null>(null);
   const [muted, setMuted] = useState<boolean>(false);
   const [audioNeedsUnlock, setAudioNeedsUnlock] = useState<boolean>(true);
@@ -295,6 +305,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const remoteRoomRef = useRef<TvRemoteRoomHandle | null>(null);
   const activeShowRef = useRef<ShowPreset>(activeShow);
   const isPausedRef = useRef<boolean>(isPaused);
+  const remoteQualityModeRef = useRef<QualityMode>(remoteQualityMode);
   const sirenPulseTimerRef = useRef<number | null>(null);
   const sirenRestoreRef = useRef<{ sirenMode: SirenMode; emergencyLightsEnabled: boolean } | null>(
     null,
@@ -309,6 +320,10 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   useEffect(() => {
     isPausedRef.current = isPaused;
   }, [isPaused]);
+
+  useEffect(() => {
+    remoteQualityModeRef.current = remoteQualityMode;
+  }, [remoteQualityMode]);
 
   const phase: GamePhase =
     uiTier === 'garage'
@@ -653,6 +668,37 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     }, 4500);
   }, []);
 
+  const handleGraphicsProfileResolved = useCallback(
+    (tier: GraphicsTier, source: GraphicsProfileSource) => {
+      setResolvedGraphicsTier(tier);
+      setGraphicsProfileSource(source);
+    },
+    [],
+  );
+
+  const handleSelectGraphicsQuality = useCallback(
+    (next: GraphicsQuality) => {
+      if (
+        resolvedGraphicsTier === next &&
+        graphicsQuality === next &&
+        graphicsProfileSource === 'saved'
+      ) {
+        return;
+      }
+      saveGraphicsQuality(next);
+      setGraphicsQuality(next);
+      setResolvedGraphicsTier(next);
+      setGraphicsProfileSource('saved');
+    },
+    [graphicsProfileSource, graphicsQuality, resolvedGraphicsTier],
+  );
+
+  const handleAutoDetectGraphicsQuality = useCallback(() => {
+    clearGraphicsQuality();
+    setGraphicsQuality(null);
+    setGraphicsProfileSource('auto');
+  }, []);
+
   const handleRemoteCommand = useCallback(
     (cmd: RemoteCommand) => {
       switch (cmd.type) {
@@ -684,6 +730,16 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         case 'set-lighting':
           setActiveShow((prev) => applyLightingModeTheme(prev, cmd.lightingMode));
           return;
+        case 'set-sound-pack':
+          setActiveShow((prev) => ({ ...prev, soundPack: cmd.soundPack }));
+          return;
+        case 'set-quality':
+          if (cmd.quality === 'auto') {
+            handleAutoDetectGraphicsQuality();
+          } else {
+            handleSelectGraphicsQuality(cmd.quality);
+          }
+          return;
         case 'shuffle-track':
           handleShuffleTrack();
           return;
@@ -706,7 +762,13 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         }
       }
     },
-    [handleSelectPreset, handleShuffleTrack, handlePulseSiren],
+    [
+      handleSelectPreset,
+      handleShuffleTrack,
+      handlePulseSiren,
+      handleAutoDetectGraphicsQuality,
+      handleSelectGraphicsQuality,
+    ],
   );
 
   const showTvToast = useCallback((message: string) => {
@@ -779,7 +841,12 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     if (remoteRoomRef.current || remoteConnecting) return;
     setRemoteConnecting(true);
     try {
-      const initialState = buildRemoteRoomState('', activeShowRef.current, isPausedRef.current);
+      const initialState = buildRemoteRoomState(
+        '',
+        activeShowRef.current,
+        isPausedRef.current,
+        remoteQualityModeRef.current,
+      );
       const handle = await createTvRemoteRoom(initialState, handleRemoteCommand);
       if (handle) {
         remoteRoomRef.current = handle;
@@ -796,12 +863,14 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setRemoteRoomCode(null);
   }, []);
 
-  // Sync live TV state to Firestore room whenever activeShow or isPaused changes
+  // Sync live TV state to Firestore room whenever activeShow, isPaused, or quality changes
   useEffect(() => {
     const room = remoteRoomRef.current;
     if (!room || !remoteRoomCode) return;
-    void room.updateState(buildRemoteRoomState(remoteRoomCode, activeShow, isPaused)).catch(() => {});
-  }, [remoteRoomCode, activeShow, isPaused]);
+    void room
+      .updateState(buildRemoteRoomState(remoteRoomCode, activeShow, isPaused, remoteQualityMode))
+      .catch(() => {});
+  }, [remoteRoomCode, activeShow, isPaused, remoteQualityMode]);
 
   // Clean up remote listener and siren pulse timer on unmount
   useEffect(() => {
@@ -844,40 +913,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setUiTier('studio');
   }, []);
 
-  const handleGraphicsProfileResolved = useCallback(
-    (tier: GraphicsTier, source: GraphicsProfileSource) => {
-      setResolvedGraphicsTier(tier);
-      setGraphicsProfileSource(source);
-      if (source === 'auto' && tier !== 'software') {
-        saveGraphicsQuality(tier);
-        setGraphicsQuality(tier);
-      }
-    },
-    [],
-  );
-
-  const handleSelectGraphicsQuality = useCallback(
-    (next: GraphicsQuality) => {
-      if (
-        resolvedGraphicsTier === next &&
-        graphicsQuality === next &&
-        graphicsProfileSource === 'saved'
-      ) {
-        return;
-      }
-      saveGraphicsQuality(next);
-      setGraphicsQuality(next);
-      setResolvedGraphicsTier(next);
-      setGraphicsProfileSource('saved');
-    },
-    [graphicsProfileSource, graphicsQuality, resolvedGraphicsTier],
-  );
-
-  const handleAutoDetectGraphicsQuality = useCallback(() => {
-    clearGraphicsQuality();
-    setGraphicsQuality(null);
-  }, []);
-
   const cloudReady = isFirebaseConfigured();
 
   return (
@@ -900,9 +935,11 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           sirenMode={activeShow.sirenMode}
           emergencyLightsEnabled={activeShow.emergencyLightsEnabled}
           simSpeed={activeShow.physics.simSpeed}
+          soundPack={activeShow.soundPack ?? 'plastic-toy'}
           muted={muted}
           viewportFraming={viewportFraming}
           graphicsQuality={graphicsQuality}
+          qualityMode={remoteQualityMode}
           cleanRecordingMode={cleanRecordingMode}
           shuffleTrackSignal={shuffleTrackSignal}
           sirenPulseSignal={sirenPulseSignal}

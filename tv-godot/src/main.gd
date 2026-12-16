@@ -62,6 +62,8 @@ var _state_payload: Dictionary = {
 	"emergencyLightsEnabled": true,
 	"simSpeed": 0.78,
 	"muted": false,
+	"soundPack": "plastic-toy",
+	"qualityMode": "auto",
 	"embedded": false,
 }
 var _diagnostics_payload: Dictionary = {
@@ -422,6 +424,7 @@ func _setup_ui_nodes() -> void:
 	_hud.next_requested.connect(_on_ui_next)
 	_hud.presets_requested.connect(open_preset_picker)
 	_hud.qr_requested.connect(open_qr_overlay)
+	_hud.sound_pack_cycle_requested.connect(_on_ui_sound_pack_cycle)
 	_ui_layer.add_child(_hud)
 
 	_preset_picker = PresetPickerOverlay.new()
@@ -458,6 +461,8 @@ func _setup_remote_and_director() -> void:
 	_director.siren_pulsed.connect(_on_siren_pulsed)
 	_director.pause_changed.connect(_on_pause_changed)
 	_director.camera_mode_changed.connect(_on_camera_mode_changed)
+	_director.sound_pack_changed.connect(_on_sound_pack_changed)
+	_director.quality_mode_changed.connect(_on_quality_mode_changed)
 	_director.round_finished.connect(_on_round_finished)
 	_director.remote_state_updated.connect(_on_director_remote_state_updated)
 	_director.endless_chunks_changed.connect(_on_endless_chunks_changed)
@@ -691,6 +696,7 @@ func _on_preset_loaded(preset: PresetTypes.ShowPresetData) -> void:
 		_hud.set_show_info(preset, _director.is_paused)
 	if _sound_engine != null and preset != null:
 		_sound_engine.set_siren_mode(preset.siren_mode)
+		_sound_engine.set_sound_pack(preset.sound_pack)
 
 
 func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
@@ -763,6 +769,19 @@ func _on_siren_pulsed(duration_sec: float) -> void:
 	if _sound_engine != null:
 		var kind := _dominant_siren_kind if _dominant_siren_kind != "none" else "police"
 		_sound_engine.pulse_siren(kind, duration_sec)
+
+
+func _on_sound_pack_changed(sound_pack: String) -> void:
+	if _sound_engine != null:
+		_sound_engine.set_sound_pack(sound_pack)
+	if _hud != null:
+		_hud.set_sound_pack(sound_pack)
+
+
+func _on_quality_mode_changed(quality_mode: String) -> void:
+	if _perf_scaler != null:
+		_perf_scaler.set_quality_mode(quality_mode)
+	_emit_web_state_changed()
 
 
 func _on_pause_changed(paused: bool) -> void:
@@ -839,6 +858,11 @@ func _on_ui_preset_chosen(preset: PresetTypes.ShowPresetData) -> void:
 		_director.load_preset(preset)
 
 
+func _on_ui_sound_pack_cycle() -> void:
+	if _director != null:
+		_director.cycle_sound_pack()
+
+
 func _on_overlay_closed() -> void:
 	if _embedded_mode:
 		if _hud != null:
@@ -864,6 +888,8 @@ func _setup_web_bridge() -> void:
 	_web_bridge.pulse_siren_requested.connect(_on_web_pulse_siren)
 	_web_bridge.set_sim_speed_requested.connect(_on_web_set_sim_speed)
 	_web_bridge.set_muted_requested.connect(_on_web_set_muted)
+	_web_bridge.set_sound_pack_requested.connect(_on_web_set_sound_pack)
+	_web_bridge.set_quality_mode_requested.connect(_on_web_set_quality_mode)
 	_web_bridge.set_embedded_mode_requested.connect(_on_web_set_embedded_mode)
 
 
@@ -975,6 +1001,24 @@ func _on_web_set_muted(muted: bool) -> void:
 	_emit_web_state_changed()
 
 
+func _on_web_set_sound_pack(pack_id: String) -> void:
+	if _director == null:
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.set_sound_pack(pack_id)
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_web_set_quality_mode(quality: String) -> void:
+	if _director == null:
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.set_quality_mode(quality)
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
 func _on_web_set_embedded_mode(embedded: bool) -> void:
 	var epoch_before: int = _state_emit_epoch
 	set_embedded_mode(embedded)
@@ -1031,6 +1075,8 @@ func _emit_web_state_changed() -> void:
 	_state_payload["emergencyLightsEnabled"] = preset.emergency_lights_enabled if preset != null else true
 	_state_payload["simSpeed"] = preset.sim_speed if preset != null else 0.78
 	_state_payload["muted"] = _sound_engine.is_muted() if _sound_engine != null else false
+	_state_payload["soundPack"] = preset.sound_pack if preset != null else DomainTypes.DEFAULT_SOUND_PACK_ID
+	_state_payload["qualityMode"] = _director.quality_mode
 	_state_payload["embedded"] = _embedded_mode
 	_web_bridge.emit_event("stateChanged", _state_payload)
 

@@ -1,7 +1,7 @@
 class_name LightingPresets extends RefCounted
-## Mobile Vulkan HDR lighting, ACES tonemapping, ProceduralSkyMaterial IBL,
-## Mali-tuned quarter-res glow, and tight single-DirectionalLight3D shadow setup
-## for day, sunset, and night modes.
+## Mobile Vulkan HDR lighting, ACES/Filmic tonemapping, spatial SkyDome gradient
+## parameters (immune to Android TV SkyShaderRD black-sky driver bugs), Mali-tuned
+## quarter-res glow, and single-DirectionalLight3D shadow setup for day/sunset/night.
 
 const DEFAULT_LIGHTING_MODE: String = "day"
 const DEFAULT_DAY_SKY_HEX: String = "#9CD0F5"
@@ -147,56 +147,29 @@ func configure_world_environment(
 		env = Environment.new()
 		world_env.environment = env
 
-	var sky: Sky = env.sky
-	if sky == null:
-		sky = Sky.new()
-		sky.process_mode = Sky.PROCESS_MODE_AUTOMATIC
-		env.sky = sky
-	var target_radiance: Sky.RadianceSize = (
-		quality_profile.sky_radiance_size
-		if quality_profile != null
-		else Sky.RADIANCE_SIZE_128
-	)
-	if sky.radiance_size != target_radiance:
-		sky.radiance_size = target_radiance
-
-	var sky_mat: ProceduralSkyMaterial = sky.sky_material as ProceduralSkyMaterial
-	if sky_mat == null:
-		sky_mat = ProceduralSkyMaterial.new()
-		sky.sky_material = sky_mat
-
 	var sky_base: Color = resolve_sky_color(mode, cfg)
-	var ocean_base: Color = resolve_ocean_color(mode, cfg)
-	var horizon_tint: Color = sky_base.lerp(preset.sky_horizon_blend_color, 0.52 if mode == "sunset" else 0.45)
 	var fog_col: Color = sky_base.lerp(preset.fog_blend_color, preset.fog_blend_amount)
 
 	var is_gl_compat: bool = is_gl_compatibility()
 	var gl_tuning: GlCompatTuningData = _get_gl_compat_tuning(mode) if is_gl_compat else _fallback_gl_tuning
 
-	sky_mat.sky_top_color = sky_base.lerp(preset.sky_top_color, 0.55)
-	sky_mat.sky_horizon_color = horizon_tint
-	sky_mat.sky_curve = preset.sky_curve
-	sky_mat.sky_energy_multiplier = (preset.sky_energy_base + clampf(cfg.visual_reflection, 0.0, 1.5) * 0.25) * gl_tuning.sky_energy_scale
-
-	sky_mat.ground_bottom_color = ocean_base.lerp(preset.ground_bottom_color, 0.45)
-	sky_mat.ground_horizon_color = horizon_tint.lerp(preset.ground_horizon_color, 0.35)
-	sky_mat.ground_curve = preset.ground_curve
-	sky_mat.ground_energy_multiplier = preset.ground_energy_base * gl_tuning.ground_energy_scale
-
-	sky_mat.sun_angle_max = preset.sun_angle_max
-	sky_mat.sun_curve = preset.sun_curve
-	sky_mat.use_debanding = true
-
-	env.background_mode = Environment.BG_SKY
+	# Use BG_COLOR + spatial SkyDome mesh instead of BG_SKY (ProceduralSkyMaterial),
+	# which fails with black output on several MediaTek/Mali/PowerVR Android TV drivers.
+	env.sky = null
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = fog_col
 	env.tonemap_mode = gl_tuning.tonemap_mode if is_gl_compat else Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = clampf(cfg.visual_exposure * gl_tuning.exposure_scale, 0.35, 2.2)
 	env.tonemap_white = gl_tuning.tonemap_white if is_gl_compat else 6.0
 
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_BG
-	env.ambient_light_sky_contribution = preset.ambient_sky_contribution
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = preset.ambient_light_color
-	env.ambient_light_energy = clampf(cfg.visual_ambient_intensity * preset.ambient_energy_scale, 0.35, 2.2) * gl_tuning.ambient_energy_scale
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
+	env.ambient_light_energy = clampf(
+		cfg.visual_ambient_intensity * preset.ambient_energy_scale * 1.45,
+		0.42,
+		2.6
+	) * gl_tuning.ambient_energy_scale
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
@@ -205,7 +178,7 @@ func configure_world_environment(
 	env.fog_depth_begin = 260.0
 	env.fog_depth_end = 1050.0
 	env.fog_depth_curve = 1.0
-	env.fog_sky_affect = 0.25
+	env.fog_sky_affect = 0.0
 
 	var allow_glow: bool = quality_profile == null or quality_profile.glow_enabled
 	var want_glow: bool = allow_glow and (preset.glow_enabled or cfg.visual_bloom > 0.01)
@@ -240,6 +213,42 @@ func configure_world_environment(
 			env.set_glow_level(lvl, 0.0)
 
 	return preset
+
+
+func build_sky_dome_params(
+	lighting_mode: String,
+	physics_config: PresetTypes.PhysicsConfigData
+) -> Dictionary:
+	var cfg: PresetTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
+	var mode: String = normalize_mode(lighting_mode)
+	var preset: LightingPresetData = get_preset(mode)
+	var sky_base: Color = resolve_sky_color(mode, cfg)
+	var ocean_base: Color = resolve_ocean_color(mode, cfg)
+	var fog_col: Color = sky_base.lerp(preset.fog_blend_color, preset.fog_blend_amount)
+
+	var sky_top: Color = sky_base.lerp(preset.sky_top_color, 0.58)
+	var sky_horizon: Color = fog_col
+	var sky_mid: Color = sky_top.lerp(
+		preset.sky_horizon_blend_color if mode == "sunset" else sky_base,
+		0.60 if mode == "sunset" else 0.52
+	)
+	var ground_horizon: Color = ocean_base.lerp(fog_col, 0.55)
+	var sun_disc_strength: float = 0.25 if mode == "night" else (0.78 if mode == "sunset" else 0.45)
+	var sun_halo_strength: float = 0.14 if mode == "night" else (0.62 if mode == "sunset" else 0.32)
+	var star_intensity: float = 0.90 if mode == "night" else 0.0
+
+	return {
+		"sky_top_color": sky_top,
+		"sky_mid_color": sky_mid,
+		"sky_horizon_color": sky_horizon,
+		"ground_horizon_color": ground_horizon,
+		"sun_color": preset.sun_color,
+		"sun_dir": preset.sun_offset.normalized(),
+		"sky_energy": 1.0,
+		"sun_disc_strength": sun_disc_strength,
+		"sun_halo_strength": sun_halo_strength,
+		"star_intensity": star_intensity,
+	}
 
 
 func configure_directional_light(

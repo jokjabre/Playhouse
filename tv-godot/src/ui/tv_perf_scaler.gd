@@ -19,8 +19,10 @@ const HITCH_COUNT_THRESHOLD: int = 5
 
 signal scale_changed(new_scale: float)
 signal quality_profile_changed(profile: RenderQualityProfile)
+signal quality_mode_changed(quality_mode: String)
 
 var _enabled: bool = true
+var _manual_quality_mode: String = "auto"
 var _is_mobile_tv: bool = false
 var _level_index: int = 0
 var _warmup_elapsed: float = 0.0
@@ -67,6 +69,53 @@ func set_enabled(enabled: bool) -> void:
 
 func is_enabled() -> bool:
 	return _enabled
+
+
+static func normalize_quality_mode(raw_mode: String) -> String:
+	var clean: String = raw_mode.strip_edges().to_lower()
+	if clean == "auto":
+		return "auto"
+	if clean == "tv-low" or clean == "low" or clean == "ultra-low" or clean == "software":
+		return "tv-low"
+	if clean == "medium" or clean == "balanced" or clean == "performance":
+		return "medium"
+	if clean == "high":
+		return "high"
+	return ""
+
+
+func get_quality_mode() -> String:
+	return _manual_quality_mode
+
+
+func set_quality_mode(raw_mode: String) -> String:
+	var canonical: String = normalize_quality_mode(raw_mode)
+	if canonical.is_empty():
+		return _manual_quality_mode
+	if canonical == "auto":
+		var mode_changed: bool = _manual_quality_mode != "auto"
+		_manual_quality_mode = "auto"
+		_enabled = true
+		reset()
+		scale_changed.emit(_current_scale)
+		if mode_changed:
+			quality_mode_changed.emit("auto")
+		return "auto"
+
+	var prev_mode: String = _manual_quality_mode
+	_manual_quality_mode = canonical
+	_enabled = false
+	var profile: RenderQualityProfile = RenderQualityProfile.from_tier_name(canonical, _is_mobile_tv)
+	_level_index = profile.level_index
+	_current_scale = profile.render_scale
+	_current_profile = profile
+	if is_inside_tree():
+		_apply_profile_to_viewport()
+	scale_changed.emit(_current_scale)
+	quality_profile_changed.emit(_current_profile)
+	if prev_mode != _manual_quality_mode:
+		quality_mode_changed.emit(_manual_quality_mode)
+	return _manual_quality_mode
 
 
 func set_mobile_tv_mode(enabled: bool) -> void:

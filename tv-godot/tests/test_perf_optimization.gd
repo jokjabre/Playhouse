@@ -1,15 +1,15 @@
 extends RefCounted
 ## Performance & modularity regression tests for Playhouse TV Godot 4.4 optimizations:
-## RenderQualityProfile, TvPerfScaler stutter/4K scaling, block-rate SoundEngine DSP,
+## RenderQualityProfile, TvPerfScaler stutter/4K scaling, pre-baked WAV SoundPackRegistry,
 ## TrackMaterials/TrackChunkRenderer caching & chunked frustum culling, CarMeshBuilder
-## quality toggles, OverSeaEnvironment shadow snapping, ParticlePool budgeting, and
-## FixedStep spiral-of-death protection.
+## quality toggles, OverSeaEnvironment SkyDome/shadow snapping, ParticlePool budgeting,
+## and FixedStep spiral-of-death protection.
 
 
 func run_tests(assert_fn: Callable) -> void:
 	_test_quality_profiles_and_4k_budget(assert_fn)
 	_test_perf_scaler_hitch_detection(assert_fn)
-	_test_sound_engine_block_dsp(assert_fn)
+	_test_sound_engine_wav_packs(assert_fn)
 	_test_track_caching_and_chunked_culling(assert_fn)
 	_test_car_livery_and_quality_profile(assert_fn)
 	_test_environment_quality_and_shadow_snapping(assert_fn)
@@ -61,52 +61,81 @@ func _test_perf_scaler_hitch_detection(assert_fn: Callable) -> void:
 		scaler.step_frame_delta(0.042)
 	assert_fn.call(scaler.get_level_index() >= 1, "repeated >32ms hitches should trigger rapid downscale")
 	assert_fn.call(not emitted_profiles.is_empty(), "downscale should emit quality_profile_changed")
+
+	# Manual quality overrides lock scaler until returned to "auto".
+	assert_fn.call(scaler.set_quality_mode("tv-low") == "tv-low", "set_quality_mode(tv-low) canonicalizes")
+	assert_fn.call(not scaler.is_enabled(), "manual quality mode disables adaptive auto-scaling")
+	assert_fn.call(scaler.get_quality_profile().tier_name == RenderQualityProfile.TIER_ULTRA_LOW, "tv-low applies ultra-low profile")
+	assert_fn.call(scaler.set_quality_mode("medium") == "medium", "set_quality_mode(medium) updates mode")
+	assert_fn.call(scaler.get_quality_profile().tier_name == RenderQualityProfile.TIER_BALANCED, "medium applies balanced profile")
+	assert_fn.call(scaler.set_quality_mode("bogus-tier") == "medium", "invalid quality mode preserves previous mode")
+	assert_fn.call(scaler.set_quality_mode("auto") == "auto" and scaler.is_enabled(), "auto re-enables adaptive scaling")
 	scaler.free()
 
 
-func _test_sound_engine_block_dsp(assert_fn: Callable) -> void:
+func _test_sound_engine_wav_packs(assert_fn: Callable) -> void:
+	SoundPackRegistry.clear_cache()
+	var t0: int = Time.get_ticks_usec()
+	for pack_id in SoundPackRegistry.PACK_IDS:
+		var bank: Dictionary = SoundPackRegistry.get_wav_bank(pack_id)
+		assert_fn.call(bank.size() == SoundPackRegistry.ALL_CLIP_KEYS.size(), "Sound pack '%s' should bake all clips" % pack_id)
+		var roll_wav := bank.get(SoundPackRegistry.CLIP_ROLLING, null) as AudioStreamWAV
+		assert_fn.call(roll_wav != null and roll_wav.format == AudioStreamWAV.FORMAT_16_BITS and roll_wav.data.size() > 1000, "Rolling WAV for '%s' should contain 16-bit PCM data" % pack_id)
+		assert_fn.call(roll_wav != null and roll_wav.loop_mode == AudioStreamWAV.LOOP_FORWARD, "Rolling WAV for '%s' should loop forward seamlessly" % pack_id)
+		var boost_wav := bank.get(SoundPackRegistry.CLIP_BOOSTER, null) as AudioStreamWAV
+		assert_fn.call(boost_wav != null and boost_wav.loop_mode == AudioStreamWAV.LOOP_DISABLED and boost_wav.data.size() > 1000, "Booster WAV for '%s' should be non-looping 16-bit PCM" % pack_id)
+		var fanfare_wav := bank.get(SoundPackRegistry.CLIP_FANFARE_WIN, null) as AudioStreamWAV
+		assert_fn.call(fanfare_wav != null and fanfare_wav.data.size() > 1000, "Fanfare WAV for '%s' should contain 16-bit PCM data" % pack_id)
+	var bake_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	assert_fn.call(SoundPackRegistry.get_cached_pack_count() == SoundPackRegistry.PACK_IDS.size(), "All sound packs should cache in registry")
+	assert_fn.call(bake_ms < 2500.0, "Pre-baking all WAV packs should complete within budget (took %.2fms)" % bake_ms)
+
+	# Repeated lookups should reuse cached AudioStreamWAV objects.
+	var bank_a: Dictionary = SoundPackRegistry.get_wav_bank("plastic-toy")
+	var bank_b: Dictionary = SoundPackRegistry.get_wav_bank("plastic-toy")
+	assert_fn.call(bank_a[SoundPackRegistry.CLIP_ROLLING] == bank_b[SoundPackRegistry.CLIP_ROLLING], "SoundPackRegistry should reuse cached WAV bank")
+
 	var se := SoundEngine.new()
 	se.set_muted(false)
 	se.set_paused(false)
+	assert_fn.call(se.get_sound_pack_id() == "plastic-toy", "SoundEngine should default to plastic-toy pack")
 
-	# Silence fast-path when rolling inactive and no SFX/siren active.
+	se.set_sound_pack("real-cars")
+	assert_fn.call(se.get_sound_pack_id() == "real-cars", "SoundEngine should switch to real-cars pack")
+	se.set_sound_pack("invalid-pack-xyz")
+	assert_fn.call(se.get_sound_pack_id() == "plastic-toy", "Invalid sound pack should fall back cleanly to plastic-toy")
+
+	# Idle state keeps continuous gains at 0.
 	se.update_rolling(0.0, false, 1.0, false, 0.0)
-	var is_silent: bool = se.synthesize_chunk(256)
-	assert_fn.call(is_silent, "idle audio should take O(1) silence fast-path")
+	se.step_audio(0.1)
+	var idle_state: Dictionary = se.get_loop_state()
+	assert_fn.call(float(idle_state["rollGain"]) == 0.0, "Idle SoundEngine should have zero rolling gain")
 
-	# Active rolling + booster SFX + siren should produce finite non-zero stereo audio quickly.
+	# Active rolling + siren + one-shot SFX updates smoothed gains & SFX pool cleanly.
 	se.set_siren_mode("continuous")
 	se.update_rolling(26.0, false, 1.8, true, 0.6)
 	se.update_siren(0.016, true, "police", 26.0)
+	se.step_audio(0.08)
+	var active_state: Dictionary = se.get_loop_state()
+	assert_fn.call(float(active_state["rollGain"]) > 0.05 and float(active_state["rollPitch"]) > 1.0, "Active rolling should raise gain and pitch")
+	assert_fn.call(float(active_state["sirenGain"]) > 0.01, "Continuous siren should raise siren gain")
+
 	se.play_booster_blast()
+	se.play_landing_thump(1.0)
+	assert_fn.call(se.get_active_sfx_count() == 2, "Playing booster + landing should allocate 2 SFX pool slots")
+	se.step_audio(1.0)
+	assert_fn.call(se.get_active_sfx_count() == 0, "SFX pool slots should expire cleanly after clip duration")
 
-	var t0: int = Time.get_ticks_usec()
-	var peak: float = 0.0
-	var all_finite: bool = true
-	var any_active: bool = false
-	# Synthesize ~1.0 second of audio (86 chunks x 256 frames = 22,016 frames).
-	for _c in range(86):
-		var silent_now: bool = se.synthesize_chunk(256)
-		if not silent_now:
-			any_active = true
-			var frames: PackedVector2Array = se.get_last_chunk_buffer()
-			for k in range(0, frames.size(), 16):
-				var v: Vector2 = frames[k]
-				if not is_finite(v.x) or not is_finite(v.y):
-					all_finite = false
-				peak = maxf(peak, maxf(absf(v.x), absf(v.y)))
-	var elapsed_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
-
-	assert_fn.call(any_active, "active rolling+siren+SFX must synthesize non-silent blocks")
-	assert_fn.call(all_finite, "block DSP output must be finite")
-	assert_fn.call(peak > 0.01 and peak <= 1.0, "active block DSP should emit bounded non-zero stereo signal")
-	assert_fn.call(elapsed_ms < 120.0, "1s of block DSP should synthesize well under 120ms (took %.2fms)" % elapsed_ms)
+	# Mute zeroes continuous loops immediately.
+	se.set_muted(true)
+	assert_fn.call(float(se.get_loop_state()["rollGain"]) == 0.0, "Muting should immediately zero rolling gain")
 
 	# Quality profile frame cap should apply cleanly.
 	var ultra := RenderQualityProfile.for_level(3, true)
 	se.apply_quality_profile(ultra)
 	assert_fn.call(se.get_max_frames_per_tick() == ultra.audio_max_frames_per_tick, "SoundEngine should apply profile audio frame cap")
 	se.free()
+	SoundPackRegistry.clear_cache()
 
 
 func _test_track_caching_and_chunked_culling(assert_fn: Callable) -> void:
@@ -173,6 +202,13 @@ func _test_environment_quality_and_shadow_snapping(assert_fn: Callable) -> void:
 	var course := TrackGenerator.resolve_course("grand-prix", "random", 1234, 1, 4, null)
 	var cfg := PhysicsConfig.get_default_config()
 	env.setup_environment(course, "day", cfg)
+
+	# Android TV sky fix: SkyDome + BG_COLOR/AMBIENT_SOURCE_COLOR (avoids black SkyShaderRD bug).
+	assert_fn.call(env._sky_dome != null and env._sky_dome.visible, "OverSeaEnvironment should create visible SkyDome mesh")
+	var we_env: Environment = env._world_env.environment
+	assert_fn.call(we_env != null and we_env.background_mode == Environment.BG_COLOR, "WorldEnvironment must use BG_COLOR fallback with SkyDome")
+	assert_fn.call(we_env != null and we_env.ambient_light_source == Environment.AMBIENT_SOURCE_COLOR, "WorldEnvironment must use AMBIENT_SOURCE_COLOR instead of AMBIENT_SOURCE_BG")
+	assert_fn.call(we_env != null and we_env.sky == null, "WorldEnvironment must not attach ProceduralSkyMaterial/SkyShaderRD")
 
 	# Snap sun focus to 5m grid: tiny jitter (<1m) must not dirty sun transform.
 	env.update_sun_target(Vector3(10.0, 2.0, 20.0))

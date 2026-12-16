@@ -20,6 +20,7 @@ export type LightbarKind = 'none' | 'police-rb' | 'fire-red' | 'ambulance-rbw' |
 export type SirenKind = 'none' | 'police' | 'fire' | 'ambulance';
 export type SirenMode = 'off' | 'smart' | 'continuous';
 export type LightingMode = 'day' | 'sunset' | 'night';
+export type SoundPackId = 'plastic-toy' | 'diecast-metal' | 'real-cars';
 export type FleetPresetId =
   | 'rainbow'
   | 'police-chase'
@@ -37,6 +38,7 @@ export type CameraMotion = 'follow' | 'orbit' | 'pass-by';
 export type ViewportFraming = 'fill' | '16:9' | '9:16';
 export type GraphicsTier = 'high' | 'medium' | 'tv-low' | 'software';
 export type GraphicsQuality = 'high' | 'medium' | 'tv-low';
+export type QualityMode = GraphicsQuality | 'auto';
 export type GraphicsProfileSource = 'url' | 'saved' | 'auto' | 'software';
 
 export interface CustomCameraRig {
@@ -247,6 +249,7 @@ export interface ShowPreset {
   cameraMode: CameraMode;
   customCamera: CustomCameraRig;
   lightingMode: LightingMode;
+  soundPack?: SoundPackId;
   physics: PhysicsConfig;
   lockedSeed: number | null;
   autoVariety?: boolean;
@@ -498,7 +501,9 @@ export type RemoteCommand =
   | { id: string; type: 'toggle-play' }
   | { id: string; type: 'toggle-variety'; enabled: boolean }
   | { id: string; type: 'pulse-siren' }
-  | { id: string; type: 'next-show' };
+  | { id: string; type: 'next-show' }
+  | { id: string; type: 'set-sound-pack'; soundPack: SoundPackId }
+  | { id: string; type: 'set-quality'; quality: QualityMode };
 
 export interface RemoteRoomState {
   roomCode: string;
@@ -509,6 +514,8 @@ export interface RemoteRoomState {
   sirenMode: SirenMode;
   emergencyLightsEnabled: boolean;
   lightingMode: LightingMode;
+  soundPack?: SoundPackId;
+  graphicsQuality?: QualityMode;
   simSpeed: number;
   autoVariety: boolean;
   isPaused: boolean;

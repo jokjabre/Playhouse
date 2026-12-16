@@ -59,6 +59,8 @@ export interface PlayhouseGodotApi {
   pulseSiren(): void;
   setSimSpeed(speed: number): void;
   setMuted(muted: boolean): void;
+  setSoundPack(packId: string): void;
+  setQualityMode(quality: string): void;
   setEmbeddedMode(embedded: boolean): void;
 }
 ```
@@ -78,6 +80,8 @@ export interface PlayhouseGodotApi {
 | **`pulseSiren`** | *(none)* | — | Triggers a short emergency siren & lightbar flash burst (`ShowDirector.pulse_siren()`). |
 | **`setSimSpeed`** | `speed: number` | Finite number clamped to **`[0.35, 1.4]`**. | Updates `ShowDirector.set_sim_speed(clamped)` (`active_preset.sim_speed` and `physics.sim_speed`) and emits `stateChanged`. |
 | **`setMuted`** | `muted: boolean` | `true` \| `false` | Sets `SoundEngine` mute state (`SoundEngine.set_muted(muted)`) and emits `stateChanged`. |
+| **`setSoundPack`** | `packId: string` | `"plastic-toy"` \| `"diecast-metal"` \| `"real-cars"` | Switches the pre-baked WAV bank via `ShowDirector.set_sound_pack(packId)` / `SoundEngine.set_sound_pack(...)` live without rebuilding the track, and emits `stateChanged`. |
+| **`setQualityMode`** | `quality: string` | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` | Updates `ShowDirector` / `TvPerfScaler` rendering profile (`"auto"` enables adaptive scaling; explicit tiers lock the profile) and emits `stateChanged`. |
 | **`setEmbeddedMode`** | `embedded: boolean` | `true` \| `false` (**auto-enabled as `true` on Web** at startup) | When `true`, hides TV-only 10-foot UI (`PresentationHud`, `PresetPickerOverlay`, `QrOverlay`) and disables TV-only keyboard/gamepad shortcuts (`tv_pause`, `tv_next`, `tv_presets`, `tv_qr`, D-pad HUD wake, double-back exit hint) so React Studio owns all controls. Emits `stateChanged`. |
 
 ### 2.3 Legacy `cameraMode` Migration Rules
@@ -162,6 +166,8 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
   "emergencyLightsEnabled": true,
   "simSpeed": 0.78,
   "muted": false,
+  "soundPack": "plastic-toy",
+  "qualityMode": "auto",
   "embedded": true
 }
 ```
@@ -177,6 +183,8 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
 | `emergencyLightsEnabled` | `boolean` | `true` \| `false` | Whether emergency lightbars flash. |
 | `simSpeed` | `number` | `0.35 .. 1.4` | Active simulation speed multiplier. |
 | `muted` | `boolean` | `true` \| `false` | Whether `SoundEngine` is muted. |
+| `soundPack` | `string` | `"plastic-toy"` \| `"diecast-metal"` \| `"real-cars"` | Active pre-baked sound pack identifier. |
+| `qualityMode` | `string` | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` | Active graphics quality setting. |
 | `embedded` | `boolean` | `true` \| `false` | Whether embedded Studio UI suppression is active. |
 
 ### 3.3 `diagnostics` (~2 Hz)

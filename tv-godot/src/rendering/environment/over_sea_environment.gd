@@ -2,7 +2,7 @@ class_name OverSeaEnvironment extends EnvironmentProvider
 ## Coastal over-sea EnvironmentProvider for Mobile Vulkan TV rendering:
 ## - Single subdivided ocean plane with stylized vertex ripples, Fresnel sky reflection & sun glint
 ## - Single MultiMeshInstance3D batching animated splash-zone rings + dynamic ocean splash ripples
-## - ACES WorldEnvironment with ProceduralSkyMaterial IBL + single orthogonal DirectionalLight3D
+## - ACES WorldEnvironment with BG_COLOR + spatial SkyDome + single orthogonal DirectionalLight3D
 
 const LOCATION_ID: String = "over-sea"
 const OCEAN_SIZE: float = 3600.0
@@ -24,6 +24,7 @@ var _quality_profile: RenderQualityProfile = null
 
 var _world_env: WorldEnvironment = null
 var _sun_light: DirectionalLight3D = null
+var _sky_dome: SkyDome = null
 var _ocean_mesh: MeshInstance3D = null
 var _ocean_material: ShaderMaterial = null
 var _rings_multimesh_inst: MultiMeshInstance3D = null
@@ -160,6 +161,9 @@ func apply_lighting(
 
 
 func update_environment(dt: float, camera_pos: Vector3) -> void:
+	if _sky_dome != null:
+		_sky_dome.update_position(camera_pos)
+
 	if _ocean_mesh == null or _rings_multimesh == null:
 		return
 
@@ -188,6 +192,9 @@ func teardown_environment() -> void:
 	_dispose_child_node(_ocean_mesh)
 	_ocean_mesh = null
 	_ocean_material = null
+
+	_dispose_child_node(_sky_dome)
+	_sky_dome = null
 
 	_dispose_child_node(_sun_light)
 	_sun_light = null
@@ -255,6 +262,10 @@ func _ensure_scene_nodes() -> void:
 		_sun_light = DirectionalLight3D.new()
 		_sun_light.name = "SunLight"
 		add_child(_sun_light)
+
+	if _sky_dome == null or not is_instance_valid(_sky_dome):
+		_sky_dome = SkyDome.new()
+		add_child(_sky_dome)
 
 	if _ocean_mesh == null or not is_instance_valid(_ocean_mesh):
 		_ocean_material = ShaderMaterial.new()
@@ -369,6 +380,11 @@ func _apply_ocean_lighting_uniforms() -> void:
 	_ocean_material.set_shader_parameter("spec_boost", _current_preset.ocean_spec_boost)
 	var q_lvl: int = _quality_profile.env_detail_level if _quality_profile != null else 2
 	_ocean_material.set_shader_parameter("quality_level", q_lvl)
+
+	if _sky_dome != null:
+		_sky_dome.apply_sky_params(
+			_lighting_presets.build_sky_dome_params(_current_lighting_mode, cfg)
+		)
 
 	_ring_base_color = _current_preset.foam_color
 

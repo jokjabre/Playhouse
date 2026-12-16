@@ -217,7 +217,7 @@ test('sendRemoteCommand strips undefined fields recursively from built-in show p
   assertNoUndefinedDeep(pushed[0]);
 });
 
-test('sendRemoteCommand delivers next-show command to TV host', async () => {
+test('sendRemoteCommand delivers next-show and set-quality commands to TV host', async () => {
   const transport = createInMemoryRemoteTransport();
   const received: RemoteCommand[] = [];
 
@@ -229,10 +229,20 @@ test('sendRemoteCommand delivers next-show command to TV host', async () => {
   assert.ok(host);
 
   await sendRemoteCommand('n4x-8q2', { type: 'next-show' }, transport);
+  await sendRemoteCommand('n4x-8q2', { type: 'set-quality', quality: 'tv-low' }, transport);
+  await sendRemoteCommand('n4x-8q2', { type: 'set-quality', quality: 'auto' }, transport);
 
-  assert.equal(received.length, 1);
+  assert.equal(received.length, 3);
   assert.equal(received[0].type, 'next-show');
   assert.ok(typeof received[0].id === 'string' && received[0].id.length > 0);
+  assert.equal(received[1].type, 'set-quality');
+  if (received[1].type === 'set-quality') {
+    assert.equal(received[1].quality, 'tv-low');
+  }
+  assert.equal(received[2].type, 'set-quality');
+  if (received[2].type === 'set-quality') {
+    assert.equal(received[2].quality, 'auto');
+  }
 
   host.disconnect();
 });
