@@ -60,6 +60,7 @@ export interface PlayhouseGodotApi {
   setSimSpeed(speed: number): void;
   setMuted(muted: boolean): void;
   setSoundPack(packId: string): void;
+  loadWavClip(packId: string, clipKey: string, base64Wav: string): void;
   setQualityMode(quality: string): void;
   setEmbeddedMode(embedded: boolean): void;
 }
@@ -81,6 +82,7 @@ export interface PlayhouseGodotApi {
 | **`setSimSpeed`** | `speed: number` | Finite number clamped to **`[0.35, 1.4]`**. | Updates `ShowDirector.set_sim_speed(clamped)` (`active_preset.sim_speed` and `physics.sim_speed`) and emits `stateChanged`. |
 | **`setMuted`** | `muted: boolean` | `true` \| `false` | Sets `SoundEngine` mute state (`SoundEngine.set_muted(muted)`) and emits `stateChanged`. |
 | **`setSoundPack`** | `packId: string` | `"plastic-toy"` \| `"diecast-metal"` \| `"real-cars"` | Switches the pre-baked WAV bank via `ShowDirector.set_sound_pack(packId)` / `SoundEngine.set_sound_pack(...)` live without rebuilding the track, and emits `stateChanged`. |
+| **`loadWavClip`** | `packId: string`, `clipKey: string`, `base64Wav: string` | Valid `packId`, clip key in `SoundPackRegistry.ALL_CLIP_KEYS`, base64-encoded PCM RIFF/WAVE bytes | Decodes the WAV clip via `AudioStreamWAV.load_from_buffer` and swaps it live in `SoundPackRegistry` / `SoundEngine` without rebuilding the track. Used for dev hot-swap and runtime overrides. |
 | **`setQualityMode`** | `quality: string` | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` | Updates `ShowDirector` / `TvPerfScaler` rendering profile (`"auto"` enables adaptive scaling; explicit tiers lock the profile) and emits `stateChanged`. |
 | **`setEmbeddedMode`** | `embedded: boolean` | `true` \| `false` (**auto-enabled as `true` on Web** at startup) | When `true`, hides TV-only 10-foot UI (`PresentationHud`, `PresetPickerOverlay`, `QrOverlay`) and disables TV-only keyboard/gamepad shortcuts (`tv_pause`, `tv_next`, `tv_presets`, `tv_qr`, D-pad HUD wake, double-back exit hint) so React Studio owns all controls. Emits `stateChanged`. |
 

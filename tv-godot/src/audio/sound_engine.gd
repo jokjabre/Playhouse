@@ -107,6 +107,29 @@ func reload_sound_pack() -> void:
 	_load_sound_pack(_sound_pack_id)
 
 
+func apply_runtime_wav_override(pack_id: String, clip_key: String, bytes: PackedByteArray) -> bool:
+	if not SoundPackRegistry.set_runtime_clip_wav_bytes(pack_id, clip_key, bytes):
+		return false
+	var resolved := SoundPackRegistry.normalize_pack_id(pack_id)
+	if resolved != _sound_pack_id:
+		return true
+	_wav_bank = SoundPackRegistry.get_wav_bank(_sound_pack_id)
+	match clip_key:
+		SoundPackRegistry.CLIP_ROLLING:
+			if _roll_player != null:
+				_swap_loop_stream(_roll_player, SoundPackRegistry.CLIP_ROLLING, _roll_gain_current > MIN_AUDIBLE_GAIN)
+		SoundPackRegistry.CLIP_WIND:
+			if _wind_player != null:
+				_swap_loop_stream(_wind_player, SoundPackRegistry.CLIP_WIND, _wind_gain_current > MIN_AUDIBLE_GAIN)
+		SoundPackRegistry.CLIP_SCRUB:
+			if _scrub_player != null:
+				_swap_loop_stream(_scrub_player, SoundPackRegistry.CLIP_SCRUB, _scrub_gain_current > MIN_AUDIBLE_GAIN)
+		SoundPackRegistry.CLIP_SIREN_POLICE, SoundPackRegistry.CLIP_SIREN_FIRE, SoundPackRegistry.CLIP_SIREN_AMBULANCE:
+			if _siren_player != null and _active_siren_clip == clip_key:
+				_swap_loop_stream(_siren_player, _active_siren_clip, _siren_gain_current > MIN_AUDIBLE_GAIN)
+	return true
+
+
 func get_sound_pack_id() -> String:
 	return _sound_pack_id
 

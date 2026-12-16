@@ -460,6 +460,94 @@ function downloadRedirectPlugin(): Plugin {
   };
 }
 
+function devAudioHotSwapPlugin(): Plugin {
+  const audioRoot = path.resolve(import.meta.dirname, 'tv-godot/assets/audio');
+  const validPackId = /^[a-z0-9-]+$/;
+  const validClipKey = /^[a-z0-9_]+$/;
+
+  const parseAudioRelPath = (filePath: string): { packId: string; clipKey: string } | null => {
+    const rel = path.relative(audioRoot, filePath).replace(/\\/g, '/');
+    if (rel.startsWith('..') || !rel.toLowerCase().endsWith('.wav')) return null;
+    const parts = rel.split('/');
+    if (parts.length !== 2) return null;
+    const packId = parts[0];
+    const clipKey = parts[1].slice(0, -4);
+    if (!validPackId.test(packId) || !validClipKey.test(clipKey)) return null;
+    return { packId, clipKey };
+  };
+
+  return {
+    name: 'playhouse-dev-audio-hot-swap',
+    apply: 'serve',
+    configureServer(server) {
+      server.watcher.add(audioRoot);
+
+      const notifyChange = (filePath: string) => {
+        const parsed = parseAudioRelPath(filePath);
+        if (!parsed) return;
+        server.ws.send({
+          type: 'custom',
+          event: 'playhouse:audio-wav-changed',
+          data: {
+            packId: parsed.packId,
+            clipKey: parsed.clipKey,
+            url: `/__dev/audio/${parsed.packId}/${parsed.clipKey}.wav`,
+          },
+        });
+      };
+
+      server.watcher.on('add', notifyChange);
+      server.watcher.on('change', notifyChange);
+
+      server.middlewares.use((req, res, next) => {
+        const rawUrl = (req.url || '').split('?')[0];
+        if (rawUrl === '/__dev/audio/manifest') {
+          const clips: Array<{ packId: string; clipKey: string; url: string }> = [];
+          if (fs.existsSync(audioRoot)) {
+            for (const packEntry of fs.readdirSync(audioRoot, { withFileTypes: true })) {
+              if (!packEntry.isDirectory() || !validPackId.test(packEntry.name)) continue;
+              const packDir = path.join(audioRoot, packEntry.name);
+              for (const fileEntry of fs.readdirSync(packDir, { withFileTypes: true })) {
+                if (!fileEntry.isFile() || !fileEntry.name.toLowerCase().endsWith('.wav')) continue;
+                const clipKey = fileEntry.name.slice(0, -4);
+                if (!validClipKey.test(clipKey)) continue;
+                clips.push({
+                  packId: packEntry.name,
+                  clipKey,
+                  url: `/__dev/audio/${packEntry.name}/${clipKey}.wav`,
+                });
+              }
+            }
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(JSON.stringify({ clips }));
+          return;
+        }
+
+        const match = /^\/__dev\/audio\/([a-z0-9-]+)\/([a-z0-9_]+)\.wav$/i.exec(rawUrl);
+        if (match) {
+          const [, packId, clipKey] = match;
+          const filePath = path.join(audioRoot, packId, `${clipKey}.wav`);
+          if (!fs.existsSync(filePath)) {
+            res.statusCode = 404;
+            res.end('Not found');
+            return;
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'audio/wav');
+          res.setHeader('Cache-Control', 'no-store');
+          fs.createReadStream(filePath).pipe(res);
+          return;
+        }
+
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig(() => {
   const appMeta = readAppMetadata();
   const isDevChannel = /dev-latest|playhouse-tv-dev\.apk/i.test(resolveDownloadRedirectUrl());
@@ -475,6 +563,7 @@ export default defineConfig(() => {
       appMetadataHtmlPlugin(),
       downloadRedirectPlugin(),
       godotGzipStaticPlugin(),
+      devAudioHotSwapPlugin(),
       react(),
       tailwindcss(),
       VitePWA({

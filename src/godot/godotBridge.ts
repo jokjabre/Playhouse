@@ -105,6 +105,7 @@ export interface PlayhouseGodotWindowApi {
   pulseSiren(): void;
   setSimSpeed(speed: number): void;
   setSoundPack(packId: string): void;
+  loadWavClip(packId: string, clipKey: string, base64Wav: string): void;
   setQualityMode(quality: string): void;
   setMuted(muted: boolean): void;
   setEmbeddedMode(embedded: boolean): void;
@@ -193,6 +194,7 @@ export interface GodotBridgeClient {
   pulseSiren(): void;
   setSimSpeed(speed: number): void;
   setSoundPack(packId: SoundPackId | string): void;
+  loadWavClip(packId: SoundPackId | string, clipKey: string, base64Wav: string): void;
   setQualityMode(quality: QualityMode | string): void;
   setMuted(muted: boolean): void;
   setEmbeddedMode(embedded: boolean): void;
@@ -213,6 +215,7 @@ type QueuedCommand =
   | { method: 'pulseSiren'; args: [] }
   | { method: 'setSimSpeed'; args: [number] }
   | { method: 'setSoundPack'; args: [string] }
+  | { method: 'loadWavClip'; args: [string, string, string] }
   | { method: 'setQualityMode'; args: [string] }
   | { method: 'setMuted'; args: [boolean] }
   | { method: 'setEmbeddedMode'; args: [boolean] };
@@ -694,6 +697,9 @@ function dispatchCommandToApi(api: PlayhouseGodotWindowApi, cmd: QueuedCommand):
     case 'setSoundPack':
       api.setSoundPack(cmd.args[0]);
       return;
+    case 'loadWavClip':
+      api.loadWavClip?.(cmd.args[0], cmd.args[1], cmd.args[2]);
+      return;
     case 'setQualityMode':
       api.setQualityMode(cmd.args[0]);
       return;
@@ -1017,6 +1023,12 @@ export function loadGodotWebEngine(
     },
     setSoundPack(packId: SoundPackId | string) {
       sendOrQueue({ method: 'setSoundPack', args: [String(packId)] });
+    },
+    loadWavClip(packId: SoundPackId | string, clipKey: string, base64Wav: string) {
+      sendOrQueue({
+        method: 'loadWavClip',
+        args: [String(packId), String(clipKey), String(base64Wav)],
+      });
     },
     setQualityMode(quality: QualityMode | string) {
       sendOrQueue({ method: 'setQualityMode', args: [String(quality)] });

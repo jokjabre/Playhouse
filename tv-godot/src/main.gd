@@ -889,6 +889,7 @@ func _setup_web_bridge() -> void:
 	_web_bridge.set_sim_speed_requested.connect(_on_web_set_sim_speed)
 	_web_bridge.set_muted_requested.connect(_on_web_set_muted)
 	_web_bridge.set_sound_pack_requested.connect(_on_web_set_sound_pack)
+	_web_bridge.load_wav_clip_requested.connect(_on_web_load_wav_clip)
 	_web_bridge.set_quality_mode_requested.connect(_on_web_set_quality_mode)
 	_web_bridge.set_embedded_mode_requested.connect(_on_web_set_embedded_mode)
 
@@ -1008,6 +1009,12 @@ func _on_web_set_sound_pack(pack_id: String) -> void:
 	_director.set_sound_pack(pack_id)
 	if _state_emit_epoch == epoch_before:
 		_emit_web_state_changed()
+
+
+func _on_web_load_wav_clip(pack_id: String, clip_key: String, wav_bytes: PackedByteArray) -> void:
+	if _sound_engine == null:
+		return
+	_sound_engine.apply_runtime_wav_override(pack_id, clip_key, wav_bytes)
 
 
 func _on_web_set_quality_mode(quality: String) -> void:

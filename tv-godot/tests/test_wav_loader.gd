@@ -106,6 +106,15 @@ func _test_registry_file_priority_partial_fallback_and_reload(assert_fn: Callabl
 	se.reload_sound_pack()
 	var reloaded_roll := se.get_wav_bank()[SoundPackRegistry.CLIP_ROLLING] as AudioStreamWAV
 	assert_fn.call(reloaded_roll != null and reloaded_roll.loop_end == 3600, "SoundEngine.reload_sound_pack() should load updated rolling.wav bytes from disk")
+
+	# Verify runtime byte override (Web hot-swap path) takes highest priority and updates SoundEngine live.
+	var runtime_bytes := WavFileLoader.encode_pcm16_wav_bytes(_make_pcm16_sine(4200, 1, 22050, 620.0), 22050, false)
+	assert_fn.call(se.apply_runtime_wav_override("plastic-toy", SoundPackRegistry.CLIP_ROLLING, runtime_bytes), "apply_runtime_wav_override should accept valid WAV bytes")
+	var runtime_roll := se.get_wav_bank()[SoundPackRegistry.CLIP_ROLLING] as AudioStreamWAV
+	assert_fn.call(runtime_roll != null and runtime_roll.loop_end == 4200, "Runtime WAV override should update SoundEngine bank immediately")
+	assert_fn.call(String(SoundPackRegistry.get_clip_sources("plastic-toy")[SoundPackRegistry.CLIP_ROLLING]) == "runtime:bytes", "Runtime WAV override should report runtime:bytes source")
+	assert_fn.call(not se.apply_runtime_wav_override("plastic-toy", "nonexistent_clip", runtime_bytes), "Unknown clip key should be rejected")
+	SoundPackRegistry.clear_runtime_overrides()
 	se.free()
 
 

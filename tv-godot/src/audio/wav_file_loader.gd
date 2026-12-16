@@ -16,12 +16,21 @@ static func load_wav(path: String, should_loop: bool) -> AudioStreamWAV:
 		apply_loop_mode(imported, should_loop)
 		return imported
 
-	var raw := _try_load_raw_wav(path)
+	var raw := _try_load_raw_wav(path, should_loop)
 	if raw != null:
-		apply_loop_mode(raw, should_loop)
 		return raw
 
 	return null
+
+
+static func load_wav_bytes(bytes: PackedByteArray, should_loop: bool) -> AudioStreamWAV:
+	if not is_valid_riff_wave(bytes):
+		return null
+	var wav: AudioStreamWAV = AudioStreamWAV.load_from_buffer(bytes)
+	if wav == null or wav.data.is_empty():
+		return null
+	apply_loop_mode(wav, should_loop)
+	return wav
 
 
 static func _try_load_imported_resource(path: String) -> AudioStreamWAV:
@@ -36,16 +45,11 @@ static func _try_load_imported_resource(path: String) -> AudioStreamWAV:
 	return clone if clone != null else loaded
 
 
-static func _try_load_raw_wav(path: String) -> AudioStreamWAV:
+static func _try_load_raw_wav(path: String, should_loop: bool) -> AudioStreamWAV:
 	if not FileAccess.file_exists(path):
 		return null
 	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
-	if not is_valid_riff_wave(bytes):
-		return null
-	var wav: AudioStreamWAV = AudioStreamWAV.load_from_buffer(bytes)
-	if wav == null or wav.data.is_empty():
-		return null
-	return wav
+	return load_wav_bytes(bytes, should_loop)
 
 
 static func is_valid_riff_wave(bytes: PackedByteArray) -> bool:

@@ -53,6 +53,7 @@ const ALL_CLIP_KEYS: Array[String] = [
 
 static var _cached_banks: Dictionary = {}
 static var _cached_sources: Dictionary = {}
+static var _runtime_overrides: Dictionary = {}
 static var _pack_specs: Dictionary = {}
 static var _clip_bakers: Dictionary = {}
 static var _search_dirs: Array[String] = [USER_AUDIO_DIR, RES_AUDIO_DIR]
@@ -197,6 +198,35 @@ static func reload_pack(pack_id: String) -> Dictionary:
 	return get_wav_bank(resolved)
 
 
+static func set_runtime_clip_wav_bytes(pack_id: String, clip_key: String, bytes: PackedByteArray) -> bool:
+	var resolved := normalize_pack_id(pack_id)
+	var clean_clip := clip_key.strip_edges()
+	if not ALL_CLIP_KEYS.has(clean_clip):
+		return false
+	var wav := WavFileLoader.load_wav_bytes(bytes, is_looping_clip(clean_clip))
+	if wav == null:
+		return false
+	var pack_overrides: Dictionary = _runtime_overrides.get(resolved, {}) as Dictionary
+	pack_overrides[clean_clip] = wav
+	_runtime_overrides[resolved] = pack_overrides
+	if _cached_banks.has(resolved):
+		(_cached_banks[resolved] as Dictionary)[clean_clip] = wav
+	if _cached_sources.has(resolved):
+		(_cached_sources[resolved] as Dictionary)[clean_clip] = "runtime:bytes"
+	return true
+
+
+static func clear_runtime_overrides(pack_id: String = "") -> void:
+	if pack_id.strip_edges().is_empty():
+		_runtime_overrides.clear()
+		clear_cache()
+		return
+	var resolved := normalize_pack_id(pack_id)
+	_runtime_overrides.erase(resolved)
+	_cached_banks.erase(resolved)
+	_cached_sources.erase(resolved)
+
+
 static func get_wav_bank(pack_id: String) -> Dictionary:
 	_ensure_specs()
 	_ensure_clip_bakers()
@@ -235,7 +265,14 @@ static func _ensure_clip_bakers() -> void:
 
 static func _load_or_bake_pack_bank(pack_id: String, spec: Dictionary, out_sources: Dictionary) -> Dictionary:
 	var bank: Dictionary = {}
+	var pack_overrides: Dictionary = _runtime_overrides.get(pack_id, {}) as Dictionary
 	for clip_key in ALL_CLIP_KEYS:
+		if pack_overrides.has(clip_key):
+			var override_wav := pack_overrides[clip_key] as AudioStreamWAV
+			if override_wav != null:
+				bank[clip_key] = override_wav
+				out_sources[clip_key] = "runtime:bytes"
+				continue
 		var should_loop: bool = is_looping_clip(clip_key)
 		var loaded_path: String = ""
 		var loaded_wav: AudioStreamWAV = null

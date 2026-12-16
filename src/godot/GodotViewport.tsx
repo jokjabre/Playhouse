@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { APP_NAME } from '../appMeta';
+import { attachDevAudioHotSwap } from './devAudioHotSwap';
 import { computeFramedViewport } from '../rendering/framingController';
 import {
   computeEffectivePixelRatio,
@@ -189,10 +190,14 @@ export function GodotViewport(props: GodotViewportProps) {
     });
     bridgeRef.current = bridge;
 
+    let detachDevAudio: (() => void) | null = null;
     const unsubscribe = bridge.subscribeEvents((event) => {
       if (event.type === 'ready') {
         setBridgeMode('godot');
         applyFramingLayout();
+        if (import.meta.hot && !detachDevAudio) {
+          detachDevAudio = attachDevAudioHotSwap(bridge);
+        }
         return;
       }
       if (event.type === 'diagnostics') {
@@ -303,6 +308,8 @@ export function GodotViewport(props: GodotViewportProps) {
       if (propsRef.current.recorderRef) {
         propsRef.current.recorderRef.current = null;
       }
+      detachDevAudio?.();
+      detachDevAudio = null;
       unsubscribe();
       bridge.dispose();
       bridgeRef.current = null;

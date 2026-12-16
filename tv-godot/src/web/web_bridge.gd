@@ -27,6 +27,7 @@ signal pulse_siren_requested()
 signal set_sim_speed_requested(speed: float)
 signal set_muted_requested(muted: bool)
 signal set_sound_pack_requested(pack_id: String)
+signal load_wav_clip_requested(pack_id: String, clip_key: String, wav_bytes: PackedByteArray)
 signal set_quality_mode_requested(quality: String)
 signal set_embedded_mode_requested(embedded: bool)
 
@@ -183,6 +184,7 @@ func _setup_command_handlers() -> void:
 		"setSimSpeed": Callable(self, &"_cmd_set_sim_speed"),
 		"setMuted": Callable(self, &"_cmd_set_muted"),
 		"setSoundPack": Callable(self, &"_cmd_set_sound_pack"),
+		"loadWavClip": Callable(self, &"_cmd_load_wav_clip"),
 		"setQualityMode": Callable(self, &"_cmd_set_quality_mode"),
 		"setEmbeddedMode": Callable(self, &"_cmd_set_embedded_mode"),
 	}
@@ -294,6 +296,27 @@ func _cmd_set_sound_pack(args: Array) -> bool:
 	if not (pack_id in DomainTypes.SOUND_PACK_IDS):
 		return false
 	set_sound_pack_requested.emit(pack_id)
+	return true
+
+
+func _cmd_load_wav_clip(args: Array) -> bool:
+	if args.size() < 3:
+		return false
+	if not (args[0] is String) or not (args[1] is String) or not (args[2] is String):
+		return false
+	var pack_id: String = (args[0] as String).strip_edges()
+	if not (pack_id in DomainTypes.SOUND_PACK_IDS):
+		return false
+	var clip_key: String = (args[1] as String).strip_edges()
+	if not SoundPackRegistry.ALL_CLIP_KEYS.has(clip_key):
+		return false
+	var raw_b64: String = (args[2] as String).strip_edges()
+	if raw_b64.is_empty():
+		return false
+	var wav_bytes: PackedByteArray = Marshalls.base64_to_raw(raw_b64)
+	if wav_bytes.is_empty():
+		return false
+	load_wav_clip_requested.emit(pack_id, clip_key, wav_bytes)
 	return true
 
 
