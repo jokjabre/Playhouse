@@ -228,6 +228,16 @@ func _test_remote_mock_transport_and_show_director(assert_fn: Callable) -> void:
 	assert_fn.call(receiver.room_code.length() == 6, "RemoteReceiver has 6-char room code")
 	assert_fn.call(receiver.get_qr_url().ends_with("?remote=%s" % receiver.room_code), "QR URL includes room code")
 
+	# Two default-seeded ShowDirectors must not share the same deterministic room code
+	var codes_seen: Dictionary[String, bool] = {}
+	for _k in range(4):
+		var probe_recv := RemoteReceiver.new(FirebaseRestClient.new(FirebaseRestClient.FirebaseConfig.new(), MockHttpTransport.new()))
+		var probe_dir := ShowDirector.new()
+		probe_dir.initialize(null, probe_recv)
+		assert_fn.call(probe_recv.room_code.length() == 6, "Default ShowDirector produces 6-char room code")
+		codes_seen[probe_recv.room_code] = true
+	assert_fn.call(codes_seen.size() >= 2, "Default ShowDirectors generate distinct random room codes per session")
+
 	var initial_preset_id := director.active_preset.id
 	assert_fn.call(initial_preset_id == "builtin-tv-rainbow", "Initial preset is builtin-tv-rainbow")
 

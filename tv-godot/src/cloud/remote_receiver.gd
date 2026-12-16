@@ -42,11 +42,26 @@ func _init(p_client: FirebaseRestClient = null) -> void:
 static func generate_room_code(rng: DeterministicRng = null) -> String:
 	var alphabet_len := ROOM_CODE_ALPHABET.length()
 	var code := ""
+	if rng != null:
+		for _i in range(ROOM_CODE_LENGTH):
+			var roll: float = rng.next_float()
+			var clamped := clampf(roll, 0.0, 0.999999)
+			var idx := int(floorf(clamped * float(alphabet_len)))
+			code += ROOM_CODE_ALPHABET[idx]
+		return code
+
+	var crypto := Crypto.new()
+	var bytes: PackedByteArray = crypto.generate_random_bytes(ROOM_CODE_LENGTH * 2)
+	if bytes.size() == ROOM_CODE_LENGTH * 2:
+		for i in range(ROOM_CODE_LENGTH):
+			var sample := (int(bytes[i * 2]) << 8) | int(bytes[i * 2 + 1])
+			code += ROOM_CODE_ALPHABET[sample % alphabet_len]
+		return code
+
+	var fallback_rng := RandomNumberGenerator.new()
+	fallback_rng.randomize()
 	for _i in range(ROOM_CODE_LENGTH):
-		var roll: float = rng.next_float() if rng != null else randf()
-		var clamped := clampf(roll, 0.0, 0.999999)
-		var idx := int(floorf(clamped * float(alphabet_len)))
-		code += ROOM_CODE_ALPHABET[idx]
+		code += ROOM_CODE_ALPHABET[fallback_rng.randi_range(0, alphabet_len - 1)]
 	return code
 
 

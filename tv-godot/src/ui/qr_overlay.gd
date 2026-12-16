@@ -239,14 +239,17 @@ func _build_layout() -> void:
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.color = Color(0.02, 0.04, 0.08, 0.88)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	backdrop.gui_input.connect(_on_backdrop_gui_input)
 	add_child(backdrop)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(center)
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(1140.0, 560.0)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var card_style := StyleBoxFlat.new()
 	card_style.bg_color = Color(0.06, 0.09, 0.16, 0.97)
 	card_style.border_color = Color(0.22, 0.74, 0.97, 0.90)
@@ -465,3 +468,9 @@ func _wire_footer_focus() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_ENTER_TREE:
 		_wire_footer_focus()
+
+
+func _on_backdrop_gui_input(event: InputEvent) -> void:
+	if _is_open and PresentationHud.is_primary_pointer_press(event):
+		close()
+		accept_event()

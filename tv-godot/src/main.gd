@@ -156,6 +156,28 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event == null or _embedded_mode or _is_overlay_open():
+		return
+
+	var is_tap: bool = PresentationHud.is_primary_pointer_press(event)
+	if not is_tap and not bool(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true)):
+		if event is InputEventScreenTouch:
+			var st := event as InputEventScreenTouch
+			is_tap = st.pressed and st.index == 0
+
+	if not is_tap:
+		return
+
+	if _sound_engine != null:
+		_sound_engine.unlock()
+	if _hud != null:
+		_hud.toggle_controls()
+		var vp := get_viewport()
+		if vp != null:
+			vp.set_input_as_handled()
+
+
 func get_show_director() -> ShowDirector:
 	return _director
 
@@ -278,6 +300,18 @@ func open_qr_overlay(phone_connected: Variant = null) -> void:
 	var url: String = _remote_receiver.get_qr_url() if _remote_receiver != null else ""
 	var status: String = _remote_receiver.status if _remote_receiver != null else RemoteReceiver.STATUS_UNCONFIGURED
 	_qr_overlay.open(code, url, status, _phone_connected)
+	if (
+		_update_checker != null
+		and is_inside_tree()
+		and not OS.has_feature("web")
+		and not ("--smoke-exit" in OS.get_cmdline_user_args())
+		and (
+			_update_checker.last_info == null
+			or not _update_checker.last_info.checked
+			or not _update_checker.last_info.error_message.is_empty()
+		)
+	):
+		_update_checker.check_for_updates()
 
 
 func close_overlays() -> void:

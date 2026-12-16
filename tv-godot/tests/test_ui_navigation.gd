@@ -7,6 +7,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_qr_matrix(assert_fn)
 	_test_qr_overlay(assert_fn)
 	_test_presentation_hud_and_director(assert_fn)
+	_test_touch_and_pointer_controls(assert_fn)
 	_test_preset_picker_dpad_and_selection(assert_fn)
 	_test_tv_perf_scaler(assert_fn)
 
@@ -137,6 +138,64 @@ func _test_presentation_hud_and_director(assert_fn: Callable) -> void:
 	hud.step_timers(PresentationHud.BAR_AUTO_HIDE_SEC + 0.1)
 	assert_fn.call(not hud.is_controls_visible(), "Bottom control bar auto-hides after 5s of idle")
 	hud.free()
+
+
+func _test_touch_and_pointer_controls(assert_fn: Callable) -> void:
+	# 1. PresentationHud QR pill tap & update badge visibility
+	var hud := PresentationHud.new()
+	var qr_taps: Array[int] = [0]
+	hud.qr_requested.connect(func() -> void:
+		qr_taps[0] += 1
+	)
+	var pill := hud.get_qr_pill()
+	assert_fn.call(pill != null and pill.mouse_filter == Control.MOUSE_FILTER_STOP, "Top-right QR pill accepts pointer input")
+
+	var tap := InputEventMouseButton.new()
+	tap.button_index = MOUSE_BUTTON_LEFT
+	tap.pressed = true
+	pill.gui_input.emit(tap)
+	assert_fn.call(qr_taps[0] == 1, "Tapping top-right QR pill emits qr_requested")
+
+	hud.set_update_available("v2.0.0")
+	assert_fn.call(hud._qr_update_tag != null and hud._qr_update_tag.visible, "QR pill shows UPDATE tag when update is available")
+	hud.free()
+
+	# 2. QrOverlay backdrop tap dismisses overlay
+	var qr := QrOverlay.new()
+	qr.open("K7M9P2", "https://jokjabre.github.io/Playhouse/?remote=K7M9P2")
+	assert_fn.call(qr.is_open(), "QrOverlay opens before backdrop tap test")
+	qr._on_backdrop_gui_input(tap)
+	assert_fn.call(not qr.is_open(), "Tapping outside QrOverlay card closes overlay")
+	qr.free()
+
+	# 3. Main scene screen-tap toggles bottom HUD controls
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return
+	var main_scene := load("res://src/main.tscn") as PackedScene
+	assert_fn.call(main_scene != null, "res://src/main.tscn loads for touch test")
+	if main_scene == null:
+		return
+	var main := main_scene.instantiate()
+	tree.root.add_child(main)
+	if not main.is_node_ready():
+		main._ready()
+
+	var main_hud := main.call(&"get_presentation_hud") as PresentationHud
+	assert_fn.call(main_hud != null and not main_hud.is_controls_visible(), "Main HUD controls start hidden")
+
+	main._unhandled_input(tap)
+	assert_fn.call(main_hud.is_controls_visible(), "First screen tap reveals bottom control bar")
+
+	main._unhandled_input(tap)
+	assert_fn.call(not main_hud.is_controls_visible(), "Second screen tap hides bottom control bar")
+
+	main.call(&"set_embedded_mode", true)
+	main._unhandled_input(tap)
+	assert_fn.call(not main_hud.is_controls_visible(), "Screen tap ignored when embedded")
+
+	tree.root.remove_child(main)
+	main.free()
 
 
 func _test_preset_picker_dpad_and_selection(assert_fn: Callable) -> void:

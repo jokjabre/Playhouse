@@ -92,7 +92,7 @@ func initialize(
 
 	load_preset(start_preset)
 	if remote_receiver != null:
-		remote_receiver.start(get_remote_room_state(), _rng)
+		remote_receiver.start(get_remote_room_state())
 
 
 func attach_remote_receiver(p_remote_receiver: RemoteReceiver) -> void:

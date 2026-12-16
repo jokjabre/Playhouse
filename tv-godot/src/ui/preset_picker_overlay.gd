@@ -178,7 +178,7 @@ func _build_layout() -> void:
 	title_box.add_child(title_lbl)
 
 	var sub_lbl := Label.new()
-	sub_lbl.text = "D-pad to browse · OK to launch immediately · Back to return"
+	sub_lbl.text = "Tap or D-pad to browse · Select to launch immediately · Back to return"
 	sub_lbl.add_theme_font_size_override("font_size", 20)
 	sub_lbl.add_theme_color_override("font_color", Color(0.64, 0.74, 0.86))
 	title_box.add_child(sub_lbl)

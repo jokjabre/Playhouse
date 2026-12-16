@@ -31,8 +31,10 @@ var _preset_meta_lbl: Label = null
 var _paused_tag: PanelContainer = null
 
 var _qr_pill: PanelContainer = null
+var _qr_pill_style: StyleBoxFlat = null
 var _qr_dot: PanelContainer = null
 var _qr_code_lbl: Label = null
+var _qr_update_tag: PanelContainer = null
 
 var _exit_hint_pill: PanelContainer = null
 
@@ -139,8 +141,17 @@ func set_remote_info(room_code: String, status: String, phone_connected: bool = 
 
 func set_update_available(latest_version: String) -> void:
 	var clean := UpdateChecker.format_version_label(latest_version)
+	var has_update := not clean.is_empty()
 	if _buttons.size() > BTN_QR:
-		_buttons[BTN_QR].text = "QR · Update" if not clean.is_empty() else "QR Pair"
+		_buttons[BTN_QR].text = "QR · Update" if has_update else "QR Pair"
+	if _qr_update_tag != null:
+		_qr_update_tag.visible = has_update
+	if _qr_pill_style != null:
+		_qr_pill_style.border_color = (
+			Color(0.20, 0.83, 0.60, 0.90)
+			if has_update
+			else Color(0.24, 0.34, 0.50, 0.48)
+		)
 
 
 func show_exit_hint() -> void:
@@ -156,6 +167,7 @@ func show_controls(focus_idx: int = -1) -> void:
 	if _bar_panel != null:
 		_bar_panel.visible = true
 		_bar_panel.modulate.a = 1.0
+		_bar_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	if _preset_badge != null:
 		_preset_badge.visible = true
 		_preset_badge.modulate.a = 1.0
@@ -166,10 +178,23 @@ func show_controls(focus_idx: int = -1) -> void:
 func hide_controls() -> void:
 	_controls_visible = false
 	_bar_idle_timer = 0.0
+	if _bar_panel != null:
+		_bar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _bar_panel != null and is_inside_tree():
 		var owner := get_viewport().gui_get_focus_owner()
 		if owner != null and owner in _buttons:
 			owner.release_focus()
+
+
+func toggle_controls() -> void:
+	if _controls_visible:
+		hide_controls()
+	else:
+		show_controls(_focused_btn_idx)
+
+
+func get_qr_pill() -> PanelContainer:
+	return _qr_pill
 
 
 func is_controls_visible() -> bool:
@@ -311,6 +336,7 @@ func _build_top_left_badge() -> void:
 
 	_paused_tag = PanelContainer.new()
 	_paused_tag.visible = false
+	_paused_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_paused_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var p_style := StyleBoxFlat.new()
 	p_style.bg_color = Color(0.96, 0.62, 0.04, 0.95)
@@ -324,6 +350,7 @@ func _build_top_left_badge() -> void:
 
 	var p_lbl := Label.new()
 	p_lbl.text = "PAUSED"
+	p_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p_lbl.add_theme_font_size_override("font_size", 16)
 	p_lbl.add_theme_color_override("font_color", Color(0.06, 0.08, 0.12))
 	_paused_tag.add_child(p_lbl)
@@ -334,21 +361,23 @@ func _build_top_right_qr_pill() -> void:
 	_qr_pill.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_qr_pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_qr_pill.offset_left = -310.0
-	_qr_pill.offset_top = 38.0
+	_qr_pill.offset_top = 36.0
 	_qr_pill.offset_right = -44.0
-	_qr_pill.offset_bottom = 86.0
-	_qr_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_qr_pill.offset_bottom = 90.0
+	_qr_pill.mouse_filter = Control.MOUSE_FILTER_STOP
+	_qr_pill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_qr_pill.gui_input.connect(_on_qr_pill_gui_input)
 
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.08, 0.15, 0.72)
-	style.border_color = Color(0.24, 0.34, 0.50, 0.48)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(14)
-	style.content_margin_left = 18
-	style.content_margin_right = 18
-	style.content_margin_top = 10
-	style.content_margin_bottom = 10
-	_qr_pill.add_theme_stylebox_override("panel", style)
+	_qr_pill_style = StyleBoxFlat.new()
+	_qr_pill_style.bg_color = Color(0.05, 0.08, 0.15, 0.78)
+	_qr_pill_style.border_color = Color(0.24, 0.34, 0.50, 0.48)
+	_qr_pill_style.set_border_width_all(2)
+	_qr_pill_style.set_corner_radius_all(14)
+	_qr_pill_style.content_margin_left = 18
+	_qr_pill_style.content_margin_right = 18
+	_qr_pill_style.content_margin_top = 12
+	_qr_pill_style.content_margin_bottom = 12
+	_qr_pill.add_theme_stylebox_override("panel", _qr_pill_style)
 	add_child(_qr_pill)
 
 	var hbox := HBoxContainer.new()
@@ -359,6 +388,7 @@ func _build_top_right_qr_pill() -> void:
 	_qr_dot = PanelContainer.new()
 	_qr_dot.custom_minimum_size = Vector2(12.0, 12.0)
 	_qr_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_qr_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var dot_sb := StyleBoxFlat.new()
 	dot_sb.bg_color = Color(0.58, 0.64, 0.72)
 	dot_sb.set_corner_radius_all(6)
@@ -367,9 +397,31 @@ func _build_top_right_qr_pill() -> void:
 
 	_qr_code_lbl = Label.new()
 	_qr_code_lbl.text = "REMOTE  ------"
+	_qr_code_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_qr_code_lbl.add_theme_font_size_override("font_size", 18)
 	_qr_code_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
 	hbox.add_child(_qr_code_lbl)
+
+	_qr_update_tag = PanelContainer.new()
+	_qr_update_tag.visible = false
+	_qr_update_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_qr_update_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var upd_sb := StyleBoxFlat.new()
+	upd_sb.bg_color = Color(0.08, 0.56, 0.40, 1.0)
+	upd_sb.set_corner_radius_all(7)
+	upd_sb.content_margin_left = 8
+	upd_sb.content_margin_right = 8
+	upd_sb.content_margin_top = 2
+	upd_sb.content_margin_bottom = 2
+	_qr_update_tag.add_theme_stylebox_override("panel", upd_sb)
+	hbox.add_child(_qr_update_tag)
+
+	var upd_lbl := Label.new()
+	upd_lbl.text = "UPDATE"
+	upd_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	upd_lbl.add_theme_font_size_override("font_size", 13)
+	upd_lbl.add_theme_color_override("font_color", Color(0.96, 1.0, 0.98))
+	_qr_update_tag.add_child(upd_lbl)
 
 
 func _build_exit_hint_pill() -> void:
@@ -409,7 +461,8 @@ func _build_bottom_control_bar() -> void:
 	_bar_panel.offset_bottom = -44.0
 	_bar_panel.visible = false
 	_bar_panel.modulate.a = 0.0
-	_bar_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar_panel.gui_input.connect(_on_bar_panel_gui_input)
 
 	var bar_style := StyleBoxFlat.new()
 	bar_style.bg_color = Color(0.04, 0.07, 0.13, 0.90)
@@ -427,6 +480,7 @@ func _build_bottom_control_bar() -> void:
 
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 20)
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar_panel.add_child(hbox)
 
 	var labels: Array[String] = ["Pause", "Next Show", "Presets", "QR Pair"]
@@ -490,3 +544,22 @@ func _wire_bar_focus() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_ENTER_TREE:
 		_wire_bar_focus()
+
+
+static func is_primary_pointer_press(event: InputEvent) -> bool:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		return mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT
+	return false
+
+
+func _on_qr_pill_gui_input(event: InputEvent) -> void:
+	if is_primary_pointer_press(event):
+		qr_requested.emit()
+		accept_event()
+
+
+func _on_bar_panel_gui_input(event: InputEvent) -> void:
+	if is_primary_pointer_press(event) and _controls_visible:
+		_bar_idle_timer = BAR_AUTO_HIDE_SEC
+		accept_event()
