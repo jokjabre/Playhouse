@@ -17,6 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { APP_NAME } from '../../appMeta';
 import { getCloudAvailability } from '../../cloud/firebaseClient';
 import {
   joinRemoteRoom,
@@ -220,7 +221,7 @@ export function RemoteControllerView({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
                 <h1 className="font-display font-bold text-sm tracking-wide text-white whitespace-nowrap shrink-0">
-                  Playhouse Remote
+                  {APP_NAME} Remote
                 </h1>
                 {roomCode && (
                   <span

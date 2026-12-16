@@ -376,10 +376,51 @@ function godotGzipStaticPlugin(): Plugin {
   };
 }
 
+interface AppMetadataConfig {
+  name: string;
+  shortName: string;
+  description: string;
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function readAppMetadata(): AppMetadataConfig {
+  const raw = JSON.parse(
+    fs.readFileSync(path.resolve(import.meta.dirname, 'metadata.json'), 'utf8'),
+  ) as { name?: string; description?: string };
+  const name = raw.name?.trim() || 'Playhouse';
+  const shortName = name.replace(/\s+/g, '');
+  const description = raw.description?.trim() || '';
+  return { name, shortName, description };
+}
+
+function appMetadataHtmlPlugin(): Plugin {
+  return {
+    name: 'playhouse-app-metadata-html',
+    transformIndexHtml(html) {
+      const meta = readAppMetadata();
+      return html
+        .replaceAll('%APP_NAME%', escapeHtmlAttr(meta.name))
+        .replaceAll('%APP_SHORT_NAME%', escapeHtmlAttr(meta.shortName))
+        .replaceAll('%APP_DESCRIPTION%', escapeHtmlAttr(meta.description));
+    },
+  };
+}
+
 export default defineConfig(() => {
+  const appMeta = readAppMetadata();
+
   return {
     base: './',
     plugins: [
+      appMetadataHtmlPlugin(),
       godotGzipStaticPlugin(),
       react(),
       tailwindcss(),
@@ -389,10 +430,9 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: './',
-          name: 'Apex Die-Cast: Sky Coaster & Splash',
-          short_name: 'ApexDieCast',
-          description:
-            'Open-sky 3D die-cast downhill gravity coaster simulator with vertical loops, sky jumps, and ocean splashdown.',
+          name: appMeta.name,
+          short_name: appMeta.shortName,
+          description: appMeta.description,
           theme_color: '#0f172a',
           background_color: '#c5e6ff',
           display: 'standalone',

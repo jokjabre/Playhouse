@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { APP_NAME } from '../appMeta';
 import { computeFramedViewport } from '../rendering/framingController';
 import { createViewportInputController, type TouchDriveInput } from '../rendering/inputController';
 import {
@@ -94,7 +95,7 @@ export function GodotViewport(props: GodotViewportProps) {
     loadedBytes: 0,
     totalBytes: 0,
     percent: 5,
-    message: 'Initializing Playhouse Godot engine...',
+    message: `Initializing ${APP_NAME} Godot engine...`,
   });
 
   // Structural signature for full preset reloads (granular live controls use dedicated bridge methods)
@@ -137,7 +138,7 @@ export function GodotViewport(props: GodotViewportProps) {
       loadedBytes: 0,
       totalBytes: 0,
       percent: 5,
-      message: 'Initializing Playhouse Godot engine...',
+      message: `Initializing ${APP_NAME} Godot engine...`,
     });
 
     const applyFramingLayout = () => {
@@ -388,7 +389,7 @@ export function GodotViewport(props: GodotViewportProps) {
         >
           <div className="w-full max-w-xs space-y-3">
             <div className="font-display font-bold text-base tracking-wide text-white">
-              Playhouse 3D Engine
+              {APP_NAME} 3D Engine
             </div>
             <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
               <div
@@ -412,7 +413,7 @@ export function GodotViewport(props: GodotViewportProps) {
         >
           <div className="w-full max-w-md space-y-4 rounded-2xl border border-red-500/30 bg-slate-900/90 p-6 shadow-2xl">
             <div className="font-display font-bold text-lg tracking-wide text-white">
-              Playhouse 3D Engine Failed to Load
+              {APP_NAME} 3D Engine Failed to Load
             </div>
             <p className="text-xs font-mono text-red-200 break-words">{loadProgress.message}</p>
             <button

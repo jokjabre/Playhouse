@@ -11,6 +11,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { APP_NAME } from '../../appMeta';
 import type { CameraMode, SimMode, SirenMode } from '../../types';
 
 export interface TouchDriveInput {
@@ -61,7 +62,7 @@ const SIREN_LABELS: Record<SirenMode, string> = {
 };
 
 export function RaceHud({
-  showName = 'Playhouse',
+  showName = APP_NAME,
   countdownNum,
   autoPilot,
   cameraMode,

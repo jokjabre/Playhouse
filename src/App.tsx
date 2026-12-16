@@ -4,6 +4,7 @@
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { APP_NAME } from './appMeta';
 import {
   clearSavedTvRoomCode,
   createTvRemoteRoom,
@@ -202,6 +203,7 @@ function RemoteRouteApp({ initialRoomCode }: { initialRoomCode: string }) {
 
   useEffect(() => {
     document.body.dataset.state = 'remote';
+    document.title = `${APP_NAME} Remote`;
   }, []);
 
   const handleToggleFavorite = useCallback((id: string) => {
@@ -212,7 +214,7 @@ function RemoteRouteApp({ initialRoomCode }: { initialRoomCode: string }) {
     <Suspense
       fallback={
         <div className="min-h-[100dvh] bg-slate-950 text-slate-300 flex items-center justify-center text-sm font-display">
-          Loading Playhouse Remote...
+          Loading {APP_NAME} Remote...
         </div>
       }
     >
@@ -1113,7 +1115,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
                 Send to TV
               </h2>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Enter the 6-character code shown on your Playhouse TV screen to send{' '}
+                Enter the 6-character code shown on your {APP_NAME} TV screen to send{' '}
                 <span className="font-semibold text-white">&ldquo;{pendingTvBeam.label}&rdquo;</span>.
               </p>
             </div>
