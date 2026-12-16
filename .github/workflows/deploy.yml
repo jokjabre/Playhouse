@@ -17,9 +17,15 @@ on:
         options:
           - dev
           - stable
+      use_cached_stable:
+        description: 'Deploy cached stable tag build from pages-cache without rebuilding'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  actions: write
   pages: write
   id-token: write
 
@@ -128,17 +134,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.use_cached_stable == true) }}
         uses: actions/checkout@v7
 
       - name: Resolve release channel
         env:
           INPUT_CHANNEL: ${{ inputs.channel || '' }}
+          INPUT_USE_CACHED_STABLE: ${{ inputs.use_cached_stable == true && 'true' || 'false' }}
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* || "${GITHUB_REF}" == refs/tags/tv-v* ]]; then
+          if [ "${INPUT_USE_CACHED_STABLE}" = "true" ] && [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            USE_CACHED="true"
+            CHANNEL="stable"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* || "${GITHUB_REF}" == refs/tags/tv-v* ]]; then
+            USE_CACHED="false"
             CHANNEL="stable"
           elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${INPUT_CHANNEL}" == "stable" ]]; then
+            USE_CACHED="false"
             CHANNEL="stable"
           else
+            USE_CACHED="false"
             CHANNEL="dev"
           fi
 
@@ -150,30 +164,37 @@ jobs:
             ARCHIVE_NAME="web-dev.tar.gz"
           fi
 
+          echo "USE_CACHED_STABLE=${USE_CACHED}" >> "$GITHUB_ENV"
           echo "RELEASE_CHANNEL=${CHANNEL}" >> "$GITHUB_ENV"
           echo "RESOLVED_TV_APK_URL=${APK_URL}" >> "$GITHUB_ENV"
           echo "WEB_ARCHIVE_NAME=${ARCHIVE_NAME}" >> "$GITHUB_ENV"
-          echo "Resolved Pages channel: ${CHANNEL} (APK URL: ${APK_URL})"
+          echo "Resolved Pages channel: ${CHANNEL} (cached=${USE_CACHED}, APK URL: ${APK_URL})"
 
       - name: Setup Node
+        if: env.USE_CACHED_STABLE != 'true'
         uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
 
       - name: Install dependencies
+        if: env.USE_CACHED_STABLE != 'true'
         run: npm ci
 
       - name: Typecheck
+        if: env.USE_CACHED_STABLE != 'true'
         run: npm run lint
 
       - name: Run tests
+        if: env.USE_CACHED_STABLE != 'true'
         run: npm test
 
       - name: Set up Docker Buildx
+        if: env.USE_CACHED_STABLE != 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Build Godot Android Docker image
+        if: env.USE_CACHED_STABLE != 'true'
         uses: docker/build-push-action@v6
         with:
           context: docker/godot-android
@@ -184,11 +205,13 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Export Godot Web engine
+        if: env.USE_CACHED_STABLE != 'true'
         env:
           PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
         run: ./docker/godot-android/build-web.sh
 
       - name: Build production bundle
+        if: env.USE_CACHED_STABLE != 'true'
         env:
           VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY || secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN || secrets.VITE_FIREBASE_AUTH_DOMAIN }}
@@ -198,6 +221,7 @@ jobs:
         run: npm run build
 
       - name: Verify Godot Web bundle artifacts
+        if: env.USE_CACHED_STABLE != 'true'
         run: |
           test -s dist/godot/playhouse.js
           test -s dist/godot/playhouse.wasm
@@ -205,9 +229,11 @@ jobs:
           test -s dist/download/index.html
 
       - name: Archive channel bundle
+        if: env.USE_CACHED_STABLE != 'true'
         run: tar -czf "${WEB_ARCHIVE_NAME}" -C dist .
 
       - name: Update Pages channel cache
+        if: env.USE_CACHED_STABLE != 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: pages-cache
@@ -218,7 +244,21 @@ jobs:
             Internal cache holding the latest `web-stable.tar.gz` and `web-dev.tar.gz` bundles so GitHub Pages serves stable at `/` and dev at `/dev/` without overwriting each other.
           files: ${{ env.WEB_ARCHIVE_NAME }}
 
+      - name: Dispatch GitHub Pages deploy from default branch for tag build
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        run: |
+          gh workflow run deploy.yml \
+            -R "${GITHUB_REPOSITORY}" \
+            --ref "${DEFAULT_BRANCH}" \
+            -f channel=stable \
+            -f use_cached_stable=true
+          echo "Queued GitHub Pages deployment on branch '${DEFAULT_BRANCH}' using cached stable build for ${GITHUB_REF_NAME}."
+
       - name: Assemble combined Pages site (/ stable + /dev dev)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -226,14 +266,20 @@ jobs:
           mkdir -p site
 
           if [ "$RELEASE_CHANNEL" = "stable" ]; then
-            cp -a dist/. site/
-            if gh release download pages-cache -p web-dev.tar.gz -D "$RUNNER_TEMP" 2>/dev/null; then
+            if [ "$USE_CACHED_STABLE" = "true" ]; then
+              gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-stable.tar.gz -D "$RUNNER_TEMP"
+              tar -xzf "$RUNNER_TEMP/web-stable.tar.gz" -C site
+              echo "Loaded stable / site from pages-cache."
+            else
+              cp -a dist/. site/
+            fi
+            if gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-dev.tar.gz -D "$RUNNER_TEMP" 2>/dev/null; then
               mkdir -p site/dev
               tar -xzf "$RUNNER_TEMP/web-dev.tar.gz" -C site/dev
               echo "Preserved existing /dev/ site from pages-cache."
             fi
           else
-            if gh release download pages-cache -p web-stable.tar.gz -D "$RUNNER_TEMP" 2>/dev/null; then
+            if gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-stable.tar.gz -D "$RUNNER_TEMP" 2>/dev/null; then
               tar -xzf "$RUNNER_TEMP/web-stable.tar.gz" -C site
               echo "Preserved existing stable / site from pages-cache."
             else
@@ -260,16 +306,18 @@ jobs:
           fi
 
       - name: Setup Pages
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/configure-pages@v6
 
       - name: Upload Pages artifact
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
   deploy:
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
