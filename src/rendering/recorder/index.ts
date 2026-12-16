@@ -4,6 +4,7 @@ export {
   triggerVideoDownload,
 } from './mediaRecorderEngine';
 export type {
+  MediaRecorderEngineOptions,
   RecorderEngineKind,
   RecorderStartOptions,
   RecorderStatus,

@@ -607,23 +607,49 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setRecordedSeconds(elapsedSec);
   }, []);
 
+  const handleRecorderError = useCallback((message: string) => {
+    setRecorderStatus('idle');
+    setRecordedSeconds(0);
+    setTvBeamToast(message);
+    if (tvToastTimerRef.current !== null) {
+      window.clearTimeout(tvToastTimerRef.current);
+    }
+    tvToastTimerRef.current = window.setTimeout(() => {
+      setTvBeamToast(null);
+      tvToastTimerRef.current = null;
+    }, 3500);
+  }, []);
+
   const handleStartRecord = useCallback(() => {
     const handle = recorderRef.current;
     if (!handle || !handle.isSupported()) return;
-    void handle.startRecording(activeShow.name).catch(() => {
-      setRecorderStatus('idle');
-      setRecordedSeconds(0);
+    void handle.startRecording(activeShow.name).catch((err) => {
+      handleRecorderError(err instanceof Error ? err.message : 'Could not start recording');
     });
-  }, [activeShow.name]);
+  }, [activeShow.name, handleRecorderError]);
 
   const handleStopRecord = useCallback(() => {
     const handle = recorderRef.current;
-    if (!handle) return;
-    void handle.stopRecording().catch(() => {
+    if (!handle) {
       setRecorderStatus('idle');
       setRecordedSeconds(0);
+      return;
+    }
+    void handle.stopRecording().catch((err) => {
+      handleRecorderError(err instanceof Error ? err.message : 'Could not save recording');
     });
-  }, []);
+  }, [handleRecorderError]);
+
+  const handleToggleRecord = useCallback(() => {
+    const handle = recorderRef.current;
+    if (!handle || !handle.isSupported()) return;
+    const status = handle.getStatus();
+    if (status === 'idle') {
+      handleStartRecord();
+    } else if (status === 'recording') {
+      handleStopRecord();
+    }
+  }, [handleStartRecord, handleStopRecord]);
 
   const handleToggleAutoPilot = useCallback((nextAuto: boolean) => {
     setAutoPilot(nextAuto);
@@ -947,6 +973,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           touchInputRef={touchInputRef}
           onGraphicsProfileResolved={handleGraphicsProfileResolved}
           onRecorderStateChange={handleRecorderStateChange}
+          onRecorderError={handleRecorderError}
           onDiagnosticsUpdate={handleDiagnosticsUpdate}
           onRoundFinished={handleEndlessStageAdvance}
           onToggleDrawer={handleToggleDrawer}
@@ -956,6 +983,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onToggleMute={handleToggleMute}
           onToggleCleanTv={handleToggleCleanTv}
           onToggleCleanMode={handleHotkeyCleanToggle}
+          onToggleRecord={handleToggleRecord}
           onTogglePause={handleTogglePause}
           onRestartRequest={handleRestartShow}
           onShuffleTrack={handleShuffleTrack}

@@ -18,6 +18,7 @@ export interface ViewportInputState {
   onSelectCamera?: (mode: CameraMode) => void;
   onToggleCleanTv: () => void;
   onToggleCleanMode?: () => void;
+  onToggleRecord?: () => void;
   onTogglePause?: () => void;
   onShuffleTrack: () => void;
   onToggleMute: () => void;
@@ -95,6 +96,18 @@ export function createViewportInputController(
       } else {
         state.onToggleCleanTv();
       }
+      return;
+    }
+    if (
+      code === 'KeyJ' &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.repeat &&
+      (curPhase === 'playing' || curPhase === 'paused')
+    ) {
+      e.preventDefault();
+      state.onToggleRecord?.();
       return;
     }
     if (code === 'KeyN' && (curPhase === 'playing' || curPhase === 'paused')) {
