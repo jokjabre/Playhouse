@@ -137,6 +137,12 @@ func set_remote_info(room_code: String, status: String, phone_connected: bool = 
 		_qr_dot.add_theme_stylebox_override("panel", sb)
 
 
+func set_update_available(latest_version: String) -> void:
+	var clean := UpdateChecker.format_version_label(latest_version)
+	if _buttons.size() > BTN_QR:
+		_buttons[BTN_QR].text = "QR · Update" if not clean.is_empty() else "QR Pair"
+
+
 func show_exit_hint() -> void:
 	_exit_hint_timer = EXIT_HINT_DURATION_SEC
 	if _exit_hint_pill != null:

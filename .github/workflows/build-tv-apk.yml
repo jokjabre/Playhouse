@@ -123,7 +123,7 @@ jobs:
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'tv-latest' }}
           name: Playhouse Android TV (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'tv-latest' }})
-          make_latest: true
+          make_latest: 'true'
           body: |
             Native Godot 4 Mobile Vulkan Android TV app for Playhouse (Sony Bravia / Google TV / Android TV).
             Features 60 FPS diecast stunt racing, D-pad Pause/Next controls, visual Show Preset cards, and QR Phone Remote pairing.
@@ -132,4 +132,20 @@ jobs:
             - **Signing:** `${{ env.SIGNING_MODE }}` (`SHA-256: ${{ env.APK_CERT_SHA256 }}`)
 
             Download `playhouse-tv.apk` and see `docs/android-tv-install.md` for installation and in-place update steps.
+          files: playhouse-tv.apk
+
+      - name: Sync tv-latest rolling release asset
+        if: startsWith(github.ref, 'refs/tags/tv-v')
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: tv-latest
+          name: Playhouse Android TV (Latest — ${{ github.ref_name }})
+          make_latest: 'false'
+          body: |
+            Rolling pointer to the latest tagged Playhouse Android TV release (**`${{ github.ref_name }}`**, version `${{ env.ANDROID_VERSION_NAME }}`).
+
+            - **Version:** `${{ env.ANDROID_VERSION_NAME }}` (`versionCode ${{ env.ANDROID_VERSION_CODE }}`)
+            - **Signing:** `${{ env.SIGNING_MODE }}` (`SHA-256: ${{ env.APK_CERT_SHA256 }}`)
+
+            For direct downloads, prefer `releases/latest/download/playhouse-tv.apk`.
           files: playhouse-tv.apk

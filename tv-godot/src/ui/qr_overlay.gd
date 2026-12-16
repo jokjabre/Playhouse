@@ -3,19 +3,32 @@ class_name QrOverlay extends Control
 ## large formatted room code (e.g. K7M-9P2), and live phone connection status.
 
 signal closed()
+signal update_download_requested(url: String)
+
+const FOCUS_CLOSE: int = 0
+const FOCUS_UPDATE: int = 1
 
 var _is_open: bool = false
 var _room_code: String = "K7M9P2"
 var _qr_url: String = ""
 var _remote_status: String = RemoteReceiver.STATUS_UNCONFIGURED
 var _phone_connected: bool = false
+var _focused_action: int = FOCUS_CLOSE
 
 var _qr_texture_rect: TextureRect = null
 var _code_label: Label = null
 var _url_label: Label = null
 var _status_dot: PanelContainer = null
 var _status_label: Label = null
+var _update_banner: PanelContainer = null
+var _update_banner_label: Label = null
+var _version_label: Label = null
 var _close_btn: Button = null
+var _update_btn: Button = null
+var _app_version: String = ""
+var _update_available: bool = false
+var _update_latest_version: String = ""
+var _update_download_url: String = ""
 
 
 func _init() -> void:
@@ -33,6 +46,14 @@ static func format_room_code(code: String) -> String:
 	return "%s-%s" % [clean.substr(0, 3), clean.substr(3)]
 
 
+static func format_version_label(raw_version: String) -> String:
+	return UpdateChecker.format_version_label(raw_version)
+
+
+static func resolve_app_version() -> String:
+	return UpdateChecker.resolve_current_version()
+
+
 func open(
 	room_code: String,
 	qr_url: String,
@@ -42,6 +63,7 @@ func open(
 	update_remote_status(room_code, qr_url, status, phone_connected)
 	_is_open = true
 	visible = true
+	_focused_action = FOCUS_CLOSE
 	if is_inside_tree() and _close_btn != null:
 		_close_btn.grab_focus()
 
@@ -64,6 +86,38 @@ func get_formatted_room_code() -> String:
 
 func get_status_text() -> String:
 	return _status_label.text if _status_label != null else ""
+
+
+func set_app_version(raw_version: String) -> void:
+	_app_version = format_version_label(raw_version)
+	_refresh_version_ui()
+
+
+func set_update_info(info: UpdateChecker.UpdateInfo) -> void:
+	if info == null or not info.available:
+		_update_available = false
+		_update_latest_version = ""
+		_update_download_url = ""
+		_focused_action = FOCUS_CLOSE
+	else:
+		_update_available = true
+		_update_latest_version = format_version_label(info.latest_version)
+		_update_download_url = info.download_url.strip_edges()
+		if _update_download_url.is_empty():
+			_update_download_url = UpdateChecker.DEFAULT_APK_DOWNLOAD_URL
+	_refresh_version_ui()
+
+
+func is_update_available() -> bool:
+	return _update_available
+
+
+func get_focused_action() -> int:
+	return _focused_action
+
+
+func get_version_text() -> String:
+	return _version_label.text if _version_label != null else _app_version
 
 
 func update_remote_status(
@@ -97,10 +151,54 @@ func update_remote_status(
 func handle_navigation_input(action: String) -> bool:
 	if not _is_open:
 		return false
-	if action == "ui_cancel" or action == "ui_accept" or action == "tv_qr":
+	if action == "ui_cancel" or action == "tv_qr":
 		close()
 		return true
+	if _update_available and (action == "ui_left" or action == "ui_right"):
+		_focused_action = FOCUS_UPDATE if _focused_action == FOCUS_CLOSE else FOCUS_CLOSE
+		_sync_button_focus()
+		return true
+	if action == "ui_accept":
+		if _update_available and _focused_action == FOCUS_UPDATE:
+			_trigger_update_download()
+		else:
+			close()
+		return true
 	return false
+
+
+func _trigger_update_download() -> void:
+	if not _update_available or _update_download_url.is_empty():
+		return
+	update_download_requested.emit(_update_download_url)
+
+
+func _sync_button_focus() -> void:
+	if not is_inside_tree():
+		return
+	if _update_available and _focused_action == FOCUS_UPDATE and _update_btn != null:
+		_update_btn.grab_focus()
+	elif _close_btn != null:
+		_close_btn.grab_focus()
+
+
+func _refresh_version_ui() -> void:
+	if _update_banner != null:
+		_update_banner.visible = _update_available
+	if _update_banner_label != null and _update_available:
+		_update_banner_label.text = "Update available: %s — select Download to install latest APK" % _update_latest_version
+	if _update_btn != null:
+		_update_btn.visible = _update_available
+		if _update_available:
+			_update_btn.text = "Download %s" % _update_latest_version
+	if _version_label != null:
+		if _update_available and not _app_version.is_empty():
+			_version_label.text = "%s → %s" % [_app_version, _update_latest_version]
+			_version_label.visible = true
+		else:
+			_version_label.text = _app_version
+			_version_label.visible = not _app_version.is_empty()
+	_wire_footer_focus()
 
 
 func _refresh_status_badge() -> void:
@@ -253,9 +351,35 @@ func _build_layout() -> void:
 	_url_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info_vbox.add_child(_url_label)
 
+	_update_banner = PanelContainer.new()
+	_update_banner.visible = false
+	var update_style := StyleBoxFlat.new()
+	update_style.bg_color = Color(0.06, 0.22, 0.18, 0.92)
+	update_style.border_color = Color(0.20, 0.83, 0.60, 0.85)
+	update_style.set_border_width_all(2)
+	update_style.set_corner_radius_all(12)
+	update_style.content_margin_left = 18
+	update_style.content_margin_right = 18
+	update_style.content_margin_top = 10
+	update_style.content_margin_bottom = 10
+	_update_banner.add_theme_stylebox_override("panel", update_style)
+	info_vbox.add_child(_update_banner)
+
+	_update_banner_label = Label.new()
+	_update_banner_label.text = ""
+	_update_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_update_banner_label.add_theme_font_size_override("font_size", 18)
+	_update_banner_label.add_theme_color_override("font_color", Color(0.65, 0.97, 0.82))
+	_update_banner.add_child(_update_banner_label)
+
+	var footer_row := HBoxContainer.new()
+	footer_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer_row.add_theme_constant_override("separation", 16)
+	info_vbox.add_child(footer_row)
+
 	_close_btn = Button.new()
 	_close_btn.text = "Done (Back)"
-	_close_btn.custom_minimum_size = Vector2(220.0, 58.0)
+	_close_btn.custom_minimum_size = Vector2(210.0, 58.0)
 	_close_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_close_btn.focus_mode = Control.FOCUS_ALL
 	_close_btn.add_theme_font_size_override("font_size", 22)
@@ -278,4 +402,62 @@ func _build_layout() -> void:
 	_close_btn.add_theme_stylebox_override("focus", btn_focus)
 	_close_btn.add_theme_stylebox_override("pressed", btn_focus)
 	_close_btn.pressed.connect(close)
-	info_vbox.add_child(_close_btn)
+	_close_btn.focus_entered.connect(func() -> void: _focused_action = FOCUS_CLOSE)
+	footer_row.add_child(_close_btn)
+
+	_update_btn = Button.new()
+	_update_btn.text = "Download Update"
+	_update_btn.visible = false
+	_update_btn.custom_minimum_size = Vector2(230.0, 58.0)
+	_update_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_update_btn.focus_mode = Control.FOCUS_ALL
+	_update_btn.add_theme_font_size_override("font_size", 21)
+	_update_btn.add_theme_color_override("font_color", Color(0.97, 0.99, 1.0))
+
+	var upd_normal := StyleBoxFlat.new()
+	upd_normal.bg_color = Color(0.06, 0.42, 0.31, 1.0)
+	upd_normal.border_color = Color(0.20, 0.83, 0.60, 0.90)
+	upd_normal.set_border_width_all(2)
+	upd_normal.set_corner_radius_all(14)
+
+	var upd_focus := StyleBoxFlat.new()
+	upd_focus.bg_color = Color(0.08, 0.56, 0.40, 1.0)
+	upd_focus.border_color = Color(0.65, 0.97, 0.82, 1.0)
+	upd_focus.set_border_width_all(4)
+	upd_focus.set_corner_radius_all(14)
+
+	_update_btn.add_theme_stylebox_override("normal", upd_normal)
+	_update_btn.add_theme_stylebox_override("hover", upd_focus)
+	_update_btn.add_theme_stylebox_override("focus", upd_focus)
+	_update_btn.add_theme_stylebox_override("pressed", upd_focus)
+	_update_btn.pressed.connect(_trigger_update_download)
+	_update_btn.focus_entered.connect(func() -> void: _focused_action = FOCUS_UPDATE)
+	footer_row.add_child(_update_btn)
+
+	_version_label = Label.new()
+	_version_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_version_label.size_flags_vertical = Control.SIZE_SHRINK_END
+	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_version_label.add_theme_font_size_override("font_size", 16)
+	_version_label.add_theme_color_override("font_color", Color(0.50, 0.59, 0.72))
+	footer_row.add_child(_version_label)
+
+	set_app_version(resolve_app_version())
+
+
+func _wire_footer_focus() -> void:
+	if _close_btn == null or _update_btn == null:
+		return
+	if not _close_btn.is_inside_tree() or not _update_btn.is_inside_tree():
+		return
+	if _update_available:
+		_close_btn.focus_neighbor_right = _update_btn.get_path()
+		_update_btn.focus_neighbor_left = _close_btn.get_path()
+	else:
+		_close_btn.focus_neighbor_right = NodePath("")
+		_update_btn.focus_neighbor_left = NodePath("")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ENTER_TREE:
+		_wire_footer_focus()

@@ -54,14 +54,41 @@ func _has_finder_at(matrix: Array, r0: int, c0: int) -> bool:
 
 func _test_qr_overlay(assert_fn: Callable) -> void:
 	assert_fn.call(QrOverlay.format_room_code("k7m9p2") == "K7M-9P2", "Room code should format as K7M-9P2")
+	assert_fn.call(QrOverlay.format_version_label("1.0.3") == "v1.0.3", "Semver version formats with leading v")
+	assert_fn.call(QrOverlay.format_version_label("v1.0.3") == "v1.0.3", "v-prefixed version stays normalized")
+	assert_fn.call(QrOverlay.format_version_label("tv-v2.1.4") == "v2.1.4", "tv-v tag prefix normalizes to v2.1.4")
+	assert_fn.call(QrOverlay.format_version_label("") == "", "Empty version stays empty")
 
 	var qr := QrOverlay.new()
 	assert_fn.call(not qr.is_open(), "QrOverlay starts closed")
+	assert_fn.call(not qr.get_version_text().is_empty(), "QrOverlay resolves non-empty default app version")
+
+	qr.set_app_version("1.0.3")
+	assert_fn.call(qr.get_version_text() == "v1.0.3", "QrOverlay updates version label cleanly")
 
 	qr.open("K7M9P2", "https://jokjabre.github.io/Playhouse/?remote=K7M9P2", RemoteReceiver.STATUS_CONNECTED, true)
 	assert_fn.call(qr.is_open(), "QrOverlay opens cleanly")
 	assert_fn.call(qr.get_formatted_room_code() == "K7M-9P2", "QrOverlay displays formatted room code")
 	assert_fn.call(qr.get_status_text() == "Phone Connected", "QrOverlay displays Phone Connected indicator when phone active")
+	assert_fn.call(not qr.is_update_available(), "QrOverlay starts with no update banner")
+
+	var upd := UpdateChecker.UpdateInfo.new()
+	upd.available = true
+	upd.current_version = "v1.0.3"
+	upd.latest_version = "v1.0.4"
+	upd.download_url = "https://github.com/JokJaBre/Playhouse/releases/download/tv-v1.0.4/playhouse-tv.apk"
+	qr.set_update_info(upd)
+	assert_fn.call(qr.is_update_available(), "QrOverlay exposes update available state")
+	assert_fn.call(qr.get_version_text() == "v1.0.3 → v1.0.4", "QrOverlay version footer shows current -> latest")
+
+	var requested_urls: Array[String] = []
+	qr.update_download_requested.connect(func(url: String) -> void:
+		requested_urls.append(url)
+	)
+	assert_fn.call(qr.handle_navigation_input("ui_right"), "ui_right moves focus to Download button")
+	assert_fn.call(qr.get_focused_action() == QrOverlay.FOCUS_UPDATE, "Focused action switches to FOCUS_UPDATE")
+	assert_fn.call(qr.handle_navigation_input("ui_accept"), "ui_accept triggers update download when Download is focused")
+	assert_fn.call(requested_urls.size() == 1 and requested_urls[0] == upd.download_url, "update_download_requested emits APK download URL")
 
 	var handled := qr.handle_navigation_input("ui_cancel")
 	assert_fn.call(handled and not qr.is_open(), "ui_cancel closes QrOverlay")

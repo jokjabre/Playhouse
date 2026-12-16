@@ -461,8 +461,8 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/godot/**'],
-          navigateFallbackDenylist: [/\/godot\//],
+          globIgnores: ['**/godot/**', '**/download/**'],
+          navigateFallbackDenylist: [/\/godot\//, /\/download\//],
           runtimeCaching: [
             {
               urlPattern: /\/godot\/.*\.(?:js|wasm|pck)$/i,

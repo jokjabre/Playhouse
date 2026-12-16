@@ -25,6 +25,7 @@ var _qr_overlay: QrOverlay = null
 var _http_transport: FirebaseRestClient.GodotHttpTransport = null
 var _firebase_client: FirebaseRestClient = null
 var _remote_receiver: RemoteReceiver = null
+var _update_checker: UpdateChecker = null
 var _director: ShowDirector = null
 var _web_bridge: WebBridge = WebBridge.new()
 
@@ -346,6 +347,7 @@ func _setup_ui_nodes() -> void:
 
 	_qr_overlay = QrOverlay.new()
 	_qr_overlay.closed.connect(_on_overlay_closed)
+	_qr_overlay.update_download_requested.connect(_on_update_download_requested)
 	_ui_layer.add_child(_qr_overlay)
 
 
@@ -358,6 +360,11 @@ func _setup_remote_and_director() -> void:
 	_remote_receiver = RemoteReceiver.new(_firebase_client)
 	_remote_receiver.status_changed.connect(_on_remote_status_changed)
 	_remote_receiver.command_received.connect(_on_remote_command_received)
+
+	_update_checker = UpdateChecker.new(_http_transport)
+	_update_checker.update_available.connect(_on_update_available)
+	if is_inside_tree() and not OS.has_feature("web") and not ("--smoke-exit" in OS.get_cmdline_user_args()):
+		_update_checker.check_for_updates()
 
 	_director = ShowDirector.new()
 	_director.preset_loaded.connect(_on_preset_loaded)
@@ -700,6 +707,22 @@ func _sync_remote_ui() -> void:
 		_hud.set_remote_info(code, status, _phone_connected)
 	if _qr_overlay != null:
 		_qr_overlay.update_remote_status(code, url, status, _phone_connected)
+
+
+func _on_update_available(info: UpdateChecker.UpdateInfo) -> void:
+	if info == null or not info.available:
+		return
+	if _qr_overlay != null:
+		_qr_overlay.set_update_info(info)
+	if _hud != null:
+		_hud.set_update_available(info.latest_version)
+
+
+func _on_update_download_requested(url: String) -> void:
+	var clean := url.strip_edges()
+	if not clean.begins_with("https://"):
+		return
+	OS.shell_open(clean)
 
 
 func _on_ui_pause_play() -> void:

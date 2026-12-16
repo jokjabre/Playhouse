@@ -1,23 +1,30 @@
 import { Download, Tv } from 'lucide-react';
 
 const TV_APP_UA_RE = /PlayhouseAndroidTV/i;
-const DEFAULT_TV_RELEASES_URL = 'https://github.com/JokJaBre/Playhouse/releases/latest';
+const DEFAULT_TV_APK_URL =
+  'https://github.com/JokJaBre/Playhouse/releases/latest/download/playhouse-tv.apk';
+const LEGACY_TV_LATEST_RE = /\/releases\/download\/tv-latest\//i;
 
 function isRunningInTvApp(): boolean {
   if (typeof navigator === 'undefined') return false;
   return TV_APP_UA_RE.test(navigator.userAgent || '');
 }
 
+function normalizeTvApkUrl(rawUrl: string): string {
+  return rawUrl.trim().replace(LEGACY_TV_LATEST_RE, '/releases/latest/download/');
+}
+
 function readTvApkUrl(): { url: string; isDirectApk: boolean } {
   try {
     const raw = import.meta.env.VITE_TV_APK_URL;
     if (typeof raw === 'string' && raw.trim().length > 0) {
-      return { url: raw.trim(), isDirectApk: true };
+      const normalized = normalizeTvApkUrl(raw);
+      return { url: normalized, isDirectApk: /\.apk(?:$|[?#])/i.test(normalized) };
     }
   } catch {
-    // Fall back to GitHub Releases when env var is unavailable
+    // Fall back to GitHub latest direct APK when env var is unavailable
   }
-  return { url: DEFAULT_TV_RELEASES_URL, isDirectApk: false };
+  return { url: DEFAULT_TV_APK_URL, isDirectApk: true };
 }
 
 export function TvAppDownloadCard() {
