@@ -4,6 +4,13 @@ class_name TrackMaterials extends RefCounted
 
 const DEFAULT_TRACK_HEX: String = "#E87A3E"
 
+static var _shared_booster_pad_tex: ImageTexture = null
+static var _shared_jump_lip_tex: ImageTexture = null
+static var _shared_checkered_tex: ImageTexture = null
+static var _track_tex_cache: Dictionary = {}
+static var _track_tex_build_count: int = 0
+static var _static_tex_build_count: int = 0
+
 var track_tex: ImageTexture = null
 var booster_pad_tex: ImageTexture = null
 var jump_lip_tex: ImageTexture = null
@@ -44,6 +51,7 @@ var _transparent_rails: bool = true
 var _current_lanes: int = 2
 var _last_track_hex: String = ""
 var _lighting_mode: String = "day"
+var _is_gl_compat_cached: bool = false
 
 
 func _init(
@@ -53,6 +61,7 @@ func _init(
 	transparent_loops: bool = true,
 	transparent_rails: bool = true
 ) -> void:
+	_is_gl_compat_cached = _is_gl_compatibility()
 	_current_lanes = clampi(lanes, 1, 10)
 	_transparent_track = transparent_track
 	_transparent_loops = transparent_loops
@@ -60,6 +69,23 @@ func _init(
 	_build_textures(track_hex, _current_lanes)
 	_build_materials()
 	set_transparency(transparent_track, transparent_loops, transparent_rails)
+
+
+static func get_track_texture_build_count() -> int:
+	return _track_tex_build_count
+
+
+static func get_static_texture_build_count() -> int:
+	return _static_tex_build_count
+
+
+static func clear_texture_caches() -> void:
+	_shared_booster_pad_tex = null
+	_shared_jump_lip_tex = null
+	_shared_checkered_tex = null
+	_track_tex_cache.clear()
+	_track_tex_build_count = 0
+	_static_tex_build_count = 0
 
 
 func set_transparency(transparent_track: bool, transparent_loops: bool, transparent_rails: bool) -> void:
@@ -96,7 +122,7 @@ func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "
 		_current_lanes = active_lanes
 		_repaint_track_texture(norm_hex, active_lanes)
 
-	var is_gl_compat: bool = _is_gl_compatibility()
+	var is_gl_compat: bool = _is_gl_compat_cached
 	var track_col: Color = Color.from_string(norm_hex, Color(0.91, 0.478, 0.243))
 	var base_alpha: float = clampf(track_opacity + (0.10 if is_gl_compat else 0.0), 0.15, 0.88)
 	var clear_track_a: float = base_alpha
@@ -137,7 +163,7 @@ func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "
 
 
 func update_animated(elapsed: float) -> void:
-	var em_scale: float = 0.92 if _is_gl_compatibility() else 1.0
+	var em_scale: float = 0.92 if _is_gl_compat_cached else 1.0
 	var glow_boost: float = (1.9 if _lighting_mode == "night" else (1.55 if _lighting_mode == "sunset" else 1.1)) * em_scale
 	booster_glow_mat.emission_energy_multiplier = glow_boost + sin(elapsed * 4.0) * (0.35 * em_scale)
 	booster_pad_mat.uv1_offset.y = fposmod(elapsed * 0.55, 1.0)
@@ -147,9 +173,29 @@ func update_animated(elapsed: float) -> void:
 
 func _build_textures(track_hex: String, lanes: int) -> void:
 	_repaint_track_texture(track_hex.strip_edges().to_upper(), lanes)
-	booster_pad_tex = _create_booster_chevron_texture()
-	jump_lip_tex = _create_jump_lip_texture()
-	checkered_tex = _create_checkered_texture()
+	if _shared_booster_pad_tex == null:
+		_shared_booster_pad_tex = _create_booster_chevron_texture()
+		_static_tex_build_count += 1
+	if _shared_jump_lip_tex == null:
+		_shared_jump_lip_tex = _create_jump_lip_texture()
+		_static_tex_build_count += 1
+	if _shared_checkered_tex == null:
+		_shared_checkered_tex = _create_checkered_texture()
+		_static_tex_build_count += 1
+	booster_pad_tex = _shared_booster_pad_tex
+	jump_lip_tex = _shared_jump_lip_tex
+	checkered_tex = _shared_checkered_tex
+
+
+func _bind_track_texture_to_deck_mats() -> void:
+	if track_opaque_mat != null:
+		track_opaque_mat.albedo_texture = track_tex
+	if track_clear_mat != null:
+		track_clear_mat.albedo_texture = track_tex
+	if loop_floor_opaque_mat != null:
+		loop_floor_opaque_mat.albedo_texture = track_tex
+	if loop_floor_clear_mat != null:
+		loop_floor_clear_mat.albedo_texture = track_tex
 
 
 func _build_materials() -> void:
@@ -299,6 +345,12 @@ func _make_rail_mat(base_col: Color, clear: bool, alpha: float, rough: float) ->
 
 func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 	_last_track_hex = track_hex
+	var cache_key: String = "%s|%d" % [track_hex, lanes]
+	if _track_tex_cache.has(cache_key):
+		track_tex = _track_tex_cache[cache_key] as ImageTexture
+		_bind_track_texture_to_deck_mats()
+		return
+
 	const W: int = 256
 	const H: int = 128
 	var base: Color = Color.from_string(track_hex, Color(0.91, 0.478, 0.243))
@@ -316,47 +368,55 @@ func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 		var lx: float = floor_left + float(l) * lane_px
 		line_ranges.append(Vector2(lx - half_div, lx + half_div))
 
+	# Precompute x-only lane divider mask and edge margin shading once (256 ops vs 32,768).
+	var is_line_x := PackedByteArray()
+	is_line_x.resize(W)
+	var margin_x := PackedFloat32Array()
+	margin_x.resize(W)
+	for x in range(W):
+		var fx: float = float(x) + 0.5
+		var is_line: int = 0
+		for lr in line_ranges:
+			if fx >= lr.x and fx <= lr.y:
+				is_line = 1
+				break
+		is_line_x[x] = is_line
+		var margin_shade: float = 1.0
+		if fx < rail_px:
+			margin_shade = 0.90 + 0.10 * (fx / rail_px)
+		elif fx > float(W) - rail_px:
+			margin_shade = 0.90 + 0.10 * ((float(W) - fx) / rail_px)
+		margin_x[x] = margin_shade
+
+	var br: float = base.r * 255.0
+	var bg: float = base.g * 255.0
+	var bb: float = base.b * 255.0
 	for y in range(H):
 		var v_wave: float = sin((float(y) / float(H)) * TAU * 2.0) * 0.015
+		var row_off: int = y * W * 4
+		var y_seed: int = y * 149
 		for x in range(W):
-			var fx: float = float(x) + 0.5
-			var is_line: bool = false
-			for lr in line_ranges:
-				if fx >= lr.x and fx <= lr.y:
-					is_line = true
-					break
-
-			var r_col: float
-			var g_col: float
-			var b_col: float
-			if is_line:
-				r_col = 1.0
-				g_col = 1.0
-				b_col = 1.0
+			var idx: int = row_off + x * 4
+			if is_line_x[x] == 1:
+				bytes[idx] = 255
+				bytes[idx + 1] = 255
+				bytes[idx + 2] = 255
+				bytes[idx + 3] = 255
 			else:
-				var margin_shade: float = 1.0
-				if fx < rail_px:
-					margin_shade = 0.90 + 0.10 * (fx / rail_px)
-				elif fx > float(W) - rail_px:
-					margin_shade = 0.90 + 0.10 * ((float(W) - fx) / rail_px)
-				var grain: float = float(((x * 73 + y * 149) & 31) - 16) * 0.0018 + v_wave
-				var shade: float = clampf(margin_shade + grain, 0.78, 1.08)
-				r_col = clampf(base.r * shade, 0.0, 1.0)
-				g_col = clampf(base.g * shade, 0.0, 1.0)
-				b_col = clampf(base.b * shade, 0.0, 1.0)
-
-			var idx: int = (y * W + x) * 4
-			bytes[idx] = int(r_col * 255.0)
-			bytes[idx + 1] = int(g_col * 255.0)
-			bytes[idx + 2] = int(b_col * 255.0)
-			bytes[idx + 3] = 255
+				var grain: float = float(((x * 73 + y_seed) & 31) - 16) * 0.0018 + v_wave
+				var shade: float = clampf(margin_x[x] + grain, 0.78, 1.08)
+				bytes[idx] = mini(255, int(br * shade))
+				bytes[idx + 1] = mini(255, int(bg * shade))
+				bytes[idx + 2] = mini(255, int(bb * shade))
+				bytes[idx + 3] = 255
 
 	var img := Image.create_from_data(W, H, false, Image.FORMAT_RGBA8, bytes)
 	img.generate_mipmaps()
-	if track_tex == null:
-		track_tex = ImageTexture.create_from_image(img)
-	else:
-		track_tex.update(img)
+	var tex := ImageTexture.create_from_image(img)
+	_track_tex_cache[cache_key] = tex
+	_track_tex_build_count += 1
+	track_tex = tex
+	_bind_track_texture_to_deck_mats()
 
 
 func _create_booster_chevron_texture() -> ImageTexture:

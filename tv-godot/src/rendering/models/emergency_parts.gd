@@ -303,6 +303,7 @@ class _LightbarKindGroup extends RefCounted:
 	var kind: String = ""
 	var spec: Dictionary = {}
 	var racer_indices: PackedInt32Array = PackedInt32Array()
+	var anchors: Array[Vector3] = []
 	var left_mm: MultiMeshInstance3D = null
 	var right_mm: MultiMeshInstance3D = null
 	var left_mat: StandardMaterial3D = null
@@ -323,7 +324,8 @@ class LightbarRig extends Node3D:
 		teardown()
 		_headlight_mat = headlight_mat
 
-		var by_kind: Dictionary = {}
+		var by_kind_indices: Dictionary = {}
+		var by_kind_anchors: Dictionary = {}
 		var active_count: int = 0
 		for i in range(racers.size()):
 			var r := racers[i] as SimTypes.RacerStateData
@@ -332,23 +334,24 @@ class LightbarRig extends Node3D:
 			var lb: String = r.customization.lightbar
 			if not LIGHTBAR_SPECS.has(lb):
 				continue
+			var anchor: Vector3 = EmergencyParts.get_lightbar_anchor(r.customization.chassis)
 			_all_racer_indices.append(i)
-			_all_anchors.append(EmergencyParts.get_lightbar_anchor(r.customization.chassis))
-			if not by_kind.has(lb):
-				by_kind[lb] = PackedInt32Array()
-			var arr: PackedInt32Array = by_kind[lb]
+			_all_anchors.append(anchor)
+			if not by_kind_indices.has(lb):
+				by_kind_indices[lb] = PackedInt32Array()
+				by_kind_anchors[lb] = [] as Array[Vector3]
+			var arr: PackedInt32Array = by_kind_indices[lb]
 			arr.append(i)
-			by_kind[lb] = arr
+			by_kind_indices[lb] = arr
+			var anc_arr: Array[Vector3] = by_kind_anchors[lb]
+			anc_arr.append(anchor)
 			active_count += 1
 
 		if active_count == 0:
 			return
 
-		var base_mesh := _make_box_mesh(Vector3(0.42, 0.036, 0.11))
-		var base_mat := StandardMaterial3D.new()
-		base_mat.albedo_color = Color("#181C24")
-		base_mat.metallic = 0.35
-		base_mat.roughness = 0.55
+		var base_mesh: ArrayMesh = EmergencyParts._get_shared_lightbar_base_mesh()
+		var base_mat: StandardMaterial3D = EmergencyParts._get_shared_lightbar_base_mat()
 
 		var base_mm_res := MultiMesh.new()
 		base_mm_res.transform_format = MultiMesh.TRANSFORM_3D
@@ -365,14 +368,16 @@ class LightbarRig extends Node3D:
 		_base_mm.custom_aabb = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
 		add_child(_base_mm)
 
-		var lens_mesh := _make_box_mesh(Vector3(0.185, 0.058, 0.105))
-		for kind in by_kind.keys():
-			var indices_for_kind: PackedInt32Array = by_kind[kind]
+		var lens_mesh: ArrayMesh = EmergencyParts._get_shared_lightbar_lens_mesh()
+		for kind in by_kind_indices.keys():
+			var indices_for_kind: PackedInt32Array = by_kind_indices[kind]
+			var anchors_for_kind: Array[Vector3] = by_kind_anchors[kind]
 			var spec: Dictionary = LIGHTBAR_SPECS[kind]
 			var grp := _LightbarKindGroup.new()
 			grp.kind = str(kind)
 			grp.spec = spec
 			grp.racer_indices = indices_for_kind
+			grp.anchors = anchors_for_kind
 
 			grp.left_mat = _make_lens_mat(spec["left"] as Color)
 			grp.right_mat = _make_lens_mat(spec["right"] as Color)
@@ -432,6 +437,7 @@ class LightbarRig extends Node3D:
 				grp.right_mat.emission_energy_multiplier = dim_e if phase_on else peak_e
 
 			var r_indices := grp.racer_indices
+			var grp_anchors := grp.anchors
 			for k in range(r_indices.size()):
 				var r_idx: int = r_indices[k]
 				if r_idx >= visible_flags.size() or visible_flags[r_idx] == 0:
@@ -439,18 +445,12 @@ class LightbarRig extends Node3D:
 					r_mm.set_instance_transform(k, _hidden_xf)
 					continue
 				var body_xf: Transform3D = body_xforms[r_idx]
-				var chassis_idx_anchor: Vector3 = _find_anchor_for_racer(r_idx)
+				var anc: Vector3 = grp_anchors[k]
 				_scratch_xf.basis = body_xf.basis
-				_scratch_xf.origin = body_xf * Vector3(0.105, chassis_idx_anchor.y + 0.032, chassis_idx_anchor.z)
+				_scratch_xf.origin = body_xf * Vector3(0.105, anc.y + 0.032, anc.z)
 				l_mm.set_instance_transform(k, _scratch_xf)
-				_scratch_xf.origin = body_xf * Vector3(-0.105, chassis_idx_anchor.y + 0.032, chassis_idx_anchor.z)
+				_scratch_xf.origin = body_xf * Vector3(-0.105, anc.y + 0.032, anc.z)
 				r_mm.set_instance_transform(k, _scratch_xf)
-
-	func _find_anchor_for_racer(r_idx: int) -> Vector3:
-		for k in range(_all_racer_indices.size()):
-			if _all_racer_indices[k] == r_idx:
-				return _all_anchors[k]
-		return Vector3(0.0, 0.555, -0.04)
 
 	func teardown() -> void:
 		_all_racer_indices.resize(0)
@@ -463,13 +463,6 @@ class LightbarRig extends Node3D:
 				child.queue_free()
 			else:
 				child.free()
-
-	func _make_box_mesh(size: Vector3) -> ArrayMesh:
-		var acc := PartAccum.new()
-		acc.add_box(Vector3.ZERO, size, Color.WHITE)
-		var mesh := ArrayMesh.new()
-		acc.commit_to_mesh(mesh, null)
-		return mesh
 
 	func _make_lens_mat(col: Color) -> StandardMaterial3D:
 		var mat := StandardMaterial3D.new()
@@ -502,6 +495,36 @@ class LightbarRig extends Node3D:
 
 
 static var _emergency_builders: Dictionary = {}
+static var _shared_lightbar_base_mesh: ArrayMesh = null
+static var _shared_lightbar_lens_mesh: ArrayMesh = null
+static var _shared_lightbar_base_mat: StandardMaterial3D = null
+
+
+static func _get_shared_lightbar_base_mesh() -> ArrayMesh:
+	if _shared_lightbar_base_mesh == null:
+		var acc := PartAccum.new()
+		acc.add_box(Vector3.ZERO, Vector3(0.42, 0.036, 0.11), Color.WHITE)
+		_shared_lightbar_base_mesh = ArrayMesh.new()
+		acc.commit_to_mesh(_shared_lightbar_base_mesh, null)
+	return _shared_lightbar_base_mesh
+
+
+static func _get_shared_lightbar_lens_mesh() -> ArrayMesh:
+	if _shared_lightbar_lens_mesh == null:
+		var acc := PartAccum.new()
+		acc.add_box(Vector3.ZERO, Vector3(0.185, 0.058, 0.105), Color.WHITE)
+		_shared_lightbar_lens_mesh = ArrayMesh.new()
+		acc.commit_to_mesh(_shared_lightbar_lens_mesh, null)
+	return _shared_lightbar_lens_mesh
+
+
+static func _get_shared_lightbar_base_mat() -> StandardMaterial3D:
+	if _shared_lightbar_base_mat == null:
+		_shared_lightbar_base_mat = StandardMaterial3D.new()
+		_shared_lightbar_base_mat.albedo_color = Color("#181C24")
+		_shared_lightbar_base_mat.metallic = 0.35
+		_shared_lightbar_base_mat.roughness = 0.55
+	return _shared_lightbar_base_mat
 
 
 static func _ensure_builders() -> void:

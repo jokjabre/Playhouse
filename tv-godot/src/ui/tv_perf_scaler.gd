@@ -1,43 +1,64 @@
 class_name TvPerfScaler extends Node
-## Dynamic 3D viewport resolution scaler for Android TV 60 FPS stability.
-## Leaves CanvasLayer 2D UI at native 4K/1080p while adjusting Viewport.scaling_3d_scale
-## (1.0 -> 0.85 -> 0.75) only after sustained FPS drops below 52, recovering above 58.
+## Adaptive 3D performance governor for Android TV & Web smoothness (60 FPS, stutter-free).
+## Leaves CanvasLayer 2D UI at native 4K/1080p while dynamically stepping RenderQualityProfile
+## across levels (1.0 -> 0.85 -> 0.75 -> 0.62) in response to sustained FPS drops OR frame-time
+## stutters/hitches, and recovering conservatively with hysteresis to avoid quality flicker.
 
-const SCALE_LEVELS: PackedFloat32Array = [1.0, 0.85, 0.75]
+const SCALE_LEVELS: PackedFloat32Array = [1.0, 0.85, 0.75, 0.62]
 const FPS_DROP_THRESHOLD: float = 52.0
 const FPS_RECOVER_THRESHOLD: float = 58.0
 const SUSTAINED_DROP_SEC: float = 2.5
 const SUSTAINED_RECOVER_SEC: float = 4.0
 const WARMUP_SEC: float = 2.0
 
+## Stutter/hitch guard: frames longer than 32ms (~31 FPS) trigger faster relief so kids
+## never endure prolonged choppy frames on older Android TV hardware.
+const HITCH_DT_SEC: float = 0.032
+const HITCH_WINDOW_SEC: float = 1.6
+const HITCH_COUNT_THRESHOLD: int = 5
+
 signal scale_changed(new_scale: float)
+signal quality_profile_changed(profile: RenderQualityProfile)
 
 var _enabled: bool = true
+var _is_mobile_tv: bool = false
 var _level_index: int = 0
 var _warmup_elapsed: float = 0.0
 var _low_fps_timer: float = 0.0
 var _high_fps_timer: float = 0.0
 var _smoothed_fps: float = 60.0
 var _current_scale: float = 1.0
+var _current_profile: RenderQualityProfile = null
+var _hitch_count: int = 0
+var _hitch_window_elapsed: float = 0.0
+var _last_viewport_size: Vector2 = Vector2.ZERO
+
+
+func _init() -> void:
+	_is_mobile_tv = OS.has_feature("android") or OS.has_feature("mobile")
+	_current_profile = RenderQualityProfile.for_level(0, _is_mobile_tv)
 
 
 func _ready() -> void:
-	var vp := get_viewport()
-	if vp != null:
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-		vp.scaling_3d_scale = SCALE_LEVELS[0]
+	_apply_profile_to_viewport()
+	quality_profile_changed.emit(_current_profile)
 
 
 func _process(delta: float) -> void:
 	if not _enabled or delta <= 0.0:
 		return
-	var instant_fps: float = clampf(1.0 / maxf(delta, 0.001), 1.0, 240.0)
-	var prev_scale: float = _current_scale
-	var next_scale: float = step_fps_sample(instant_fps, delta)
-	if not is_equal_approx(prev_scale, next_scale):
-		var vp := get_viewport()
-		if vp != null:
-			vp.scaling_3d_scale = next_scale
+
+	var vp := get_viewport()
+	if vp != null:
+		var vp_size: Vector2 = vp.get_visible_rect().size
+		if vp_size != _last_viewport_size and vp_size.x > 1.0 and vp_size.y > 1.0:
+			_last_viewport_size = vp_size
+			_apply_profile_to_viewport()
+
+	var prev_level: int = _level_index
+	step_frame_delta(delta)
+	if _level_index != prev_level:
+		_apply_profile_to_viewport()
 
 
 func set_enabled(enabled: bool) -> void:
@@ -48,12 +69,44 @@ func is_enabled() -> bool:
 	return _enabled
 
 
+func set_mobile_tv_mode(enabled: bool) -> void:
+	if _is_mobile_tv == enabled:
+		return
+	_is_mobile_tv = enabled
+	_current_profile = RenderQualityProfile.for_level(_level_index, _is_mobile_tv)
+	if is_inside_tree():
+		_apply_profile_to_viewport()
+	quality_profile_changed.emit(_current_profile)
+
+
+func is_mobile_tv_mode() -> bool:
+	return _is_mobile_tv
+
+
 func get_current_scale() -> float:
 	return _current_scale
 
 
+func get_level_index() -> int:
+	return _level_index
+
+
+func get_quality_profile() -> RenderQualityProfile:
+	return _current_profile
+
+
 func get_smoothed_fps() -> float:
 	return _smoothed_fps
+
+
+func get_effective_viewport_scale(viewport_size: Vector2) -> float:
+	if _is_mobile_tv:
+		return RenderQualityProfile.compute_effective_scale(
+			viewport_size,
+			_current_scale,
+			RenderQualityProfile.MOBILE_TV_MAX_3D_PIXELS
+		)
+	return _current_scale
 
 
 func reset() -> void:
@@ -61,11 +114,45 @@ func reset() -> void:
 	_warmup_elapsed = 0.0
 	_low_fps_timer = 0.0
 	_high_fps_timer = 0.0
+	_hitch_count = 0
+	_hitch_window_elapsed = 0.0
 	_smoothed_fps = 60.0
 	_current_scale = SCALE_LEVELS[0]
-	var vp := get_viewport() if is_inside_tree() else null
-	if vp != null:
-		vp.scaling_3d_scale = _current_scale
+	_current_profile = RenderQualityProfile.for_level(0, _is_mobile_tv)
+	if is_inside_tree():
+		_apply_profile_to_viewport()
+	quality_profile_changed.emit(_current_profile)
+
+
+## Records a real frame delta, combining sustained FPS tracking with stutter/hitch detection.
+func step_frame_delta(dt: float) -> float:
+	if dt <= 0.0:
+		return _current_scale
+
+	var instant_fps: float = clampf(1.0 / maxf(dt, 0.001), 1.0, 240.0)
+	step_fps_sample(instant_fps, dt)
+
+	if _warmup_elapsed < WARMUP_SEC:
+		return _current_scale
+
+	_hitch_window_elapsed += dt
+	if dt >= HITCH_DT_SEC:
+		_hitch_count += 1
+		_high_fps_timer = 0.0
+		if _hitch_count >= HITCH_COUNT_THRESHOLD and _level_index < SCALE_LEVELS.size() - 1:
+			_level_index += 1
+			_low_fps_timer = 0.0
+			_high_fps_timer = 0.0
+			_hitch_count = 0
+			_hitch_window_elapsed = 0.0
+			_apply_scale_level()
+			return _current_scale
+
+	if _hitch_window_elapsed >= HITCH_WINDOW_SEC:
+		_hitch_window_elapsed = 0.0
+		_hitch_count = 0
+
+	return _current_scale
 
 
 func step_fps_sample(fps_sample: float, dt: float) -> float:
@@ -105,4 +192,19 @@ func step_fps_sample(fps_sample: float, dt: float) -> float:
 
 func _apply_scale_level() -> void:
 	_current_scale = SCALE_LEVELS[_level_index]
+	_current_profile = RenderQualityProfile.for_level(_level_index, _is_mobile_tv)
 	scale_changed.emit(_current_scale)
+	quality_profile_changed.emit(_current_profile)
+
+
+func _apply_profile_to_viewport() -> void:
+	var vp := get_viewport() if is_inside_tree() else null
+	if vp == null:
+		return
+	var vp_size: Vector2 = vp.get_visible_rect().size
+	_last_viewport_size = vp_size
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = get_effective_viewport_scale(vp_size)
+	if _current_profile != null:
+		vp.msaa_3d = _current_profile.msaa_3d as Viewport.MSAA
+		vp.positional_shadow_atlas_size = _current_profile.shadow_atlas_size

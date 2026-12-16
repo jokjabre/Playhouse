@@ -126,7 +126,7 @@ static func _compute_rubber_band_and_min_speed(
 
 	if cfg.min_car_speed > 0.1 and not racer.finished and not input.brake and racer.s > launch_pad_s:
 		var loop_min_speed: float = (
-			maxf(cfg.min_car_speed, sqrt(cfg.gravity * 7.5) + 1.5)
+			maxf(cfg.min_car_speed, scratch.cached_loop_min_grav_speed)
 			if (sample.is_loop and sample.tangent.y > 0.1)
 			else cfg.min_car_speed
 		)
@@ -335,20 +335,16 @@ static func _apply_lateral_and_rail_physics(
 	racer.lateral_vel += (steer_force + centrifugal_lat + bank_grav_lat + scratch.edge_avoid_force + lat_damping) * dt
 	racer.lateral += racer.lateral_vel * dt
 
-	var base_rail_h: float = maxf(0.25, cfg.rail_height)
-	var right_vault_speed: float = cfg.rail_vault_threshold * maxf(1.0, rail_geo.right_wall_height / base_rail_h)
-	var left_vault_speed: float = cfg.rail_vault_threshold * maxf(1.0, rail_geo.left_wall_height / base_rail_h)
-	var wall_bounce_e: float = clampf(0.15 + cfg.bounce_restitution * 0.88, 0.15, 0.85)
-	var is_banked: bool = absf(rail_geo.bank_angle) > 0.05
-	var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
-	var rail_rot_scale: float = 1.0 - fp * 0.78
-
 	scratch.centrifugal_lat = centrifugal_lat
 	scratch.bank_grav_lat = bank_grav_lat
 	scratch.vaulted = false
 
 	if racer.lateral > max_lat_right:
 		var impact_lat: float = racer.lateral_vel
+		var base_rail_h: float = maxf(0.25, cfg.rail_height)
+		var right_vault_speed: float = cfg.rail_vault_threshold * maxf(1.0, rail_geo.right_wall_height / base_rail_h)
+		var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
+		var rail_rot_scale: float = 1.0 - fp * 0.78
 		if not sample.is_loop and impact_lat > right_vault_speed and racer.s > 14.0:
 			var vault_vel: Vector3 = (
 				sample.tangent * (racer.speed * 0.88)
@@ -369,6 +365,8 @@ static func _apply_lateral_and_rail_physics(
 			return
 		racer.lateral = max_lat_right
 		if impact_lat > 0.05:
+			var wall_bounce_e: float = clampf(0.15 + cfg.bounce_restitution * 0.88, 0.15, 0.85)
+			var is_banked: bool = absf(rail_geo.bank_angle) > 0.05
 			racer.wall_scrub = minf(1.0, impact_lat * 0.35 + 0.12)
 			racer.lateral_vel = -impact_lat * wall_bounce_e
 			racer.speed *= maxf(0.88, 1.0 - impact_lat * 0.013)
@@ -377,6 +375,10 @@ static func _apply_lateral_and_rail_physics(
 			racer.normal_vel += minf(0.35, impact_lat * 0.03) if is_banked else minf(0.9, impact_lat * 0.1)
 	elif racer.lateral < min_lat_left:
 		var impact_lat: float = -racer.lateral_vel
+		var base_rail_h: float = maxf(0.25, cfg.rail_height)
+		var left_vault_speed: float = cfg.rail_vault_threshold * maxf(1.0, rail_geo.left_wall_height / base_rail_h)
+		var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
+		var rail_rot_scale: float = 1.0 - fp * 0.78
 		if not sample.is_loop and impact_lat > left_vault_speed and racer.s > 14.0:
 			var vault_vel: Vector3 = (
 				sample.tangent * (racer.speed * 0.88)
@@ -397,6 +399,8 @@ static func _apply_lateral_and_rail_physics(
 			return
 		racer.lateral = min_lat_left
 		if impact_lat > 0.05:
+			var wall_bounce_e: float = clampf(0.15 + cfg.bounce_restitution * 0.88, 0.15, 0.85)
+			var is_banked: bool = absf(rail_geo.bank_angle) > 0.05
 			racer.wall_scrub = minf(1.0, impact_lat * 0.35 + 0.12)
 			racer.lateral_vel = impact_lat * wall_bounce_e
 			racer.speed *= maxf(0.88, 1.0 - impact_lat * 0.013)
@@ -453,21 +457,22 @@ static func _step_on_track_suspension_and_pose(
 			else:
 				racer.normal_vel = 0.0
 
-	var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
-	var slip_yaw_target: float = clampf(
-		-atan2(racer.lateral_vel, maxf(4.5, absf(racer.speed))) * 0.65,
-		-0.45,
-		0.45
-	)
+	var slip_yaw_target: float = 0.0
+	if absf(racer.lateral_vel) > 1e-5:
+		slip_yaw_target = clampf(
+			-atan2(racer.lateral_vel, maxf(4.5, absf(racer.speed))) * 0.65,
+			-0.45,
+			0.45
+		)
 	var bank_roll_target: float = clampf(
 		(centrifugal_lat + bank_grav_lat) * 0.012 + racer.lateral_vel * 0.025,
 		-0.22,
 		0.22
 	)
-	var rot_damp_scale: float = clampf(cfg.angular_damping / 0.55, 0.25, 3.0)
-	var level_k: float = 44.0 + fp * 18.0
-	var pitch_damp: float = maxf(2.0 * sqrt(level_k) * 0.96, 6.2 * rot_damp_scale + fp * 7.5)
-	var roll_damp: float = maxf(2.0 * sqrt(level_k - 4.0) * 0.96, 5.6 * rot_damp_scale + fp * 7.0)
+	var rot_damp_scale: float = scratch.cached_rot_damp_scale
+	var level_k: float = scratch.cached_level_k
+	var pitch_damp: float = scratch.cached_pitch_damp
+	var roll_damp: float = scratch.cached_roll_damp
 
 	racer.pitch_vel += (-level_k * racer.pitch_offset - pitch_damp * racer.pitch_vel) * dt
 	racer.roll_vel += (-(level_k - 4.0) * (racer.roll_offset - bank_roll_target) - roll_damp * racer.roll_vel) * dt
@@ -486,10 +491,9 @@ static func _step_on_track_suspension_and_pose(
 		updated.right = sample.right
 	else:
 		next_hint = RigidBody.sample_track_frame_into(course, racer.s, updated, hint_lo)
-	var body_tilt_clearance: float = minf(
-		0.18,
-		absf(sin(racer.pitch_offset)) * 0.42 + absf(sin(racer.roll_offset)) * 0.24
-	)
+	var pitch_sin: float = absf(sin(racer.pitch_offset)) if absf(racer.pitch_offset) > 1e-5 else 0.0
+	var roll_sin: float = absf(sin(racer.roll_offset)) if absf(racer.roll_offset) > 1e-5 else 0.0
+	var body_tilt_clearance: float = minf(0.18, pitch_sin * 0.42 + roll_sin * 0.24)
 	racer.pos = (
 		updated.pos
 		+ updated.right * racer.lateral
@@ -556,6 +560,7 @@ static func step_grid_racer_physics(
 	var active_cfg: PresetTypes.PhysicsConfigData = cfg if cfg != null else PhysicsConfig.get_default_config()
 	var input: SimTypes.ControlInputData = input_in if input_in != null else _get_default_input()
 	var sc: RigidBody.PhysicsScratch = scratch if scratch != null else RigidBody.get_default_scratch()
+	sc.sync_physics_config_cache(active_cfg)
 
 	racer.just_boosted = false
 	racer.just_landed_impact = 0.0
@@ -731,7 +736,7 @@ static func step_grid_racer_physics(
 	else:
 		racer.stall_timer = maxf(0.0, racer.stall_timer - dt * 0.4)
 
-	var body_half_width: float = 0.36 + absf(sin(racer.yaw_offset)) * 0.32
+	var body_half_width: float = 0.36 + (absf(sin(racer.yaw_offset)) * 0.32 if absf(racer.yaw_offset) > 1e-5 else 0.0)
 	var rail_geo: TrackGeometry.TrackRailGeometry = sc.rail_geo
 	var max_lat_right: float
 	var min_lat_left: float

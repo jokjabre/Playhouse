@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { APP_NAME } from '../appMeta';
 import { computeFramedViewport } from '../rendering/framingController';
+import {
+  computeEffectivePixelRatio,
+  detectGraphicsProfile,
+  type GraphicsProfile,
+} from '../rendering/graphicsProfile';
 import { createViewportInputController, type TouchDriveInput } from '../rendering/inputController';
 import {
   createMediaRecorderEngine,
@@ -12,6 +17,7 @@ import type {
   CustomCameraRig,
   GamePhase,
   GraphicsProfileSource,
+  GraphicsQuality,
   GraphicsTier,
   LightingMode,
   RenderDiagnostics,
@@ -53,6 +59,7 @@ export interface GodotViewportProps {
   simSpeed: number;
   muted: boolean;
   viewportFraming: ViewportFraming;
+  graphicsQuality?: GraphicsQuality | null;
   cleanRecordingMode?: boolean;
   baseUrl?: string;
   shuffleTrackSignal?: number;
@@ -83,6 +90,11 @@ export function GodotViewport(props: GodotViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bridgeRef = useRef<GodotBridgeClient | null>(null);
+  const graphicsProfileRef = useRef<GraphicsProfile>(
+    detectGraphicsProfile(typeof window !== 'undefined' ? window.location.search : '', {
+      savedQuality: props.graphicsQuality ?? null,
+    }),
+  );
   const propsRef = useRef(props);
   propsRef.current = props;
 
@@ -145,7 +157,7 @@ export function GodotViewport(props: GodotViewportProps) {
       const containerW = container.clientWidth || window.innerWidth;
       const containerH = Math.max(1, container.clientHeight || window.innerHeight);
       const rect = computeFramedViewport(containerW, containerH, propsRef.current.viewportFraming);
-      const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+      const dpr = computeEffectivePixelRatio(graphicsProfileRef.current, rect.width, 1.0);
 
       canvas.style.width = `${rect.width}px`;
       canvas.style.height = `${rect.height}px`;
@@ -176,19 +188,24 @@ export function GodotViewport(props: GodotViewportProps) {
     const unsubscribe = bridge.subscribeEvents((event) => {
       if (event.type === 'ready') {
         setBridgeMode('godot');
+        applyFramingLayout();
         return;
       }
       if (event.type === 'diagnostics') {
+        const profile = graphicsProfileRef.current;
         propsRef.current.onDiagnosticsUpdate?.({
           fps: Math.round(event.payload.fps),
-          tier: 'high',
-          isWebGl2: true,
-          gpuRenderer: 'Godot 4.4 WebGL2 (WASM)',
+          tier: profile.tier,
+          isWebGl2: profile.isWebGl2,
+          gpuRenderer:
+            profile.gpuRenderer && profile.gpuRenderer !== 'unknown'
+              ? `Godot 4.4 (${profile.gpuRenderer})`
+              : 'Godot 4.4 WebGL2 (WASM)',
           canvasWidth: event.payload.canvasWidth || canvas.width,
           canvasHeight: event.payload.canvasHeight || canvas.height,
           drawCalls: event.payload.drawCalls,
           triangles: event.payload.triangles,
-          maxFps: 60,
+          maxFps: profile.maxFps || 60,
         });
         return;
       }
@@ -288,22 +305,29 @@ export function GodotViewport(props: GodotViewportProps) {
     };
   }, [explicitBaseUrl, retryCount]);
 
-  // Reframe canvas immediately whenever ViewportFraming changes
+  // Re-evaluate graphics profile and reframe canvas whenever ViewportFraming or graphicsQuality changes
   useEffect(() => {
+    const profile = detectGraphicsProfile(
+      typeof window !== 'undefined' ? window.location.search : '',
+      { savedQuality: props.graphicsQuality ?? null },
+    );
+    graphicsProfileRef.current = profile;
+    propsRef.current.onGraphicsProfileResolved?.(profile.tier, profile.source);
+
     const container = containerRef.current;
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
     const containerW = container.clientWidth || window.innerWidth;
     const containerH = Math.max(1, container.clientHeight || window.innerHeight);
     const rect = computeFramedViewport(containerW, containerH, props.viewportFraming);
-    const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const dpr = computeEffectivePixelRatio(profile, rect.width, 1.0);
     canvas.style.width = `${rect.width}px`;
     canvas.style.height = `${rect.height}px`;
     canvas.style.left = `${rect.offsetX}px`;
     canvas.style.top = `${rect.offsetY}px`;
     canvas.width = Math.max(1, Math.round(rect.width * dpr));
     canvas.height = Math.max(1, Math.round(rect.height * dpr));
-  }, [props.viewportFraming]);
+  }, [props.viewportFraming, props.graphicsQuality]);
 
   // Sync structural preset changes to Godot without recreating the engine
   useEffect(() => {

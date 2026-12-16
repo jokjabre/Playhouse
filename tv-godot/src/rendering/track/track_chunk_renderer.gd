@@ -20,6 +20,8 @@ var _course: SimTypes.TrackCourseData = null
 var _rail_height: float = 0.87
 var _elapsed: float = 0.0
 var _roller_angle: float = 0.0
+var _cached_prop_hw: float = -1.0
+var _quality_profile: RenderQualityProfile = null
 
 var _chunk_records: Array[_ChunkRecord] = []
 var _chunk_ids_map: Dictionary = {}
@@ -70,14 +72,32 @@ func get_active_chunk_ids() -> PackedInt32Array:
 	return ids
 
 
+func apply_quality_profile(profile: RenderQualityProfile) -> void:
+	_quality_profile = profile
+	var shadows_on: bool = profile == null or profile.shadows_enabled
+	if _gantry_inst != null:
+		_gantry_inst.cast_shadow = (
+			GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			if shadows_on
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		)
+	if _foam_mm != null and _foam_mm.multimesh != null:
+		var allow_foam: bool = profile == null or profile.env_detail_level >= 1
+		var vis_count: int = _foam_mm.multimesh.visible_instance_count
+		if vis_count < 0:
+			vis_count = _foam_mm.multimesh.instance_count
+		_foam_mm.visible = allow_foam and vis_count > 0
+
+
 func setup_course(
 	course: SimTypes.TrackCourseData,
 	physics_config: PresetTypes.PhysicsConfigData = null,
 	lighting_mode: String = "day"
 ) -> void:
-	teardown()
+	_clear_course_chunks()
 	_course = course
 	if course == null:
+		_hide_all_persistent_nodes()
 		return
 
 	var lanes: int = clampi(
@@ -98,35 +118,28 @@ func setup_course(
 		trans_rails = physics_config.transparent_rails
 		_rail_height = clampf(physics_config.rail_height, 0.25, 1.0)
 
-	_materials = TrackMaterials.new(lanes, track_hex, trans_track, trans_loops, trans_rails)
+	if _materials == null:
+		_materials = TrackMaterials.new(lanes, track_hex, trans_track, trans_loops, trans_rails)
+	else:
+		_materials.set_transparency(trans_track, trans_loops, trans_rails)
 	_materials.apply_visuals(physics_config, lighting_mode, lanes)
 
 	_ensure_scene_nodes(course)
 	_build_landmarks(course)
 
-	if not course.is_endless_demo and course.samples.size() >= 2:
-		var full_slice := SimTypes.TrackChunkSliceData.new()
-		full_slice.id = 0
-		full_slice.s_start = course.samples[0].s
-		full_slice.s_end = course.total_length
-		full_slice.sample_start_index = 0
-		full_slice.sample_end_index = course.samples.size() - 1
-		full_slice.booster_start_index = 0
-		full_slice.booster_end_index = course.boosters.size()
-		full_slice.loop_start_index = 0
-		full_slice.loop_end_index = course.loops.size()
-		_add_chunk_internal(course, full_slice)
-	else:
-		var chunks: Array[SimTypes.TrackChunkSliceData] = TrackGeometry.get_chunks(course)
-		if chunks.is_empty():
-			chunks = TrackGeometry.build_course_chunks(course)
-			TrackGeometry.set_chunks(course, chunks)
+	# Use spatial chunks for BOTH endless and finite courses so Godot frustum-culls
+	# off-screen track segments automatically instead of drawing one 400-800m monolith.
+	var chunks: Array[SimTypes.TrackChunkSliceData] = TrackGeometry.get_chunks(course)
+	if chunks.is_empty():
+		chunks = TrackGeometry.build_course_chunks(course)
+		TrackGeometry.set_chunks(course, chunks)
 
-		for slice in chunks:
-			_add_chunk_internal(course, slice)
+	for slice in chunks:
+		_add_chunk_internal(course, slice)
 
 	_rebuild_prop_multimeshes()
 	set_start_countdown_state(0, false)
+	apply_quality_profile(_quality_profile)
 
 
 func sync_with_course(course: SimTypes.TrackCourseData) -> void:
@@ -232,7 +245,8 @@ func set_start_countdown_state(lit_count: int, all_green: bool = false) -> void:
 	var green_col := Color(0.20, 1.0, 0.45, 1.0)
 	var red_on := Color(1.0, 0.22, 0.20, 1.0)
 	var red_dim := Color(0.28, 0.06, 0.06, 1.0)
-	for i in range(mini(3, mm.instance_count)):
+	var lamp_count: int = mm.visible_instance_count if mm.visible_instance_count >= 0 else mm.instance_count
+	for i in range(mini(3, lamp_count)):
 		var col: Color = green_col if all_green else (red_on if i < lit_count else red_dim)
 		mm.set_instance_color(i, col)
 
@@ -258,7 +272,7 @@ func update_visuals(dt: float, sim_scale: float = 1.0) -> void:
 			mm.set_instance_transform(i, _scratch_xf)
 
 
-func teardown() -> void:
+func _clear_course_chunks() -> void:
 	for rec in _chunk_records:
 		_free_chunk_record(rec)
 	_chunk_records.clear()
@@ -266,6 +280,28 @@ func teardown() -> void:
 	_buoy_foam_xforms.clear()
 	_roller_bases.clear()
 	_roller_dirs.resize(0)
+	_elapsed = 0.0
+	_roller_angle = 0.0
+
+
+func _hide_all_persistent_nodes() -> void:
+	if _gantry_inst != null:
+		_gantry_inst.visible = false
+	if _banner_inst != null:
+		_banner_inst.visible = false
+	for inst in [
+		_pylons_mm, _piers_mm, _foam_mm, _boosters_mm, _booster_pads_mm,
+		_booster_rollers_mm, _jump_lips_mm, _jump_beacons_mm, _loop_clamps_mm,
+		_start_lamps_mm, _buoys_mm,
+	]:
+		if inst != null:
+			inst.visible = false
+			if inst.multimesh != null:
+				inst.multimesh.visible_instance_count = 0
+
+
+func teardown() -> void:
+	_clear_course_chunks()
 
 	for child in get_children():
 		remove_child(child)
@@ -290,38 +326,49 @@ func teardown() -> void:
 	_buoys_mm = null
 	_materials = null
 	_course = null
-	_elapsed = 0.0
-	_roller_angle = 0.0
+	_cached_prop_hw = -1.0
 
 
 func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 	var hw: float = course.track_half_width
-	_chunks_root = Node3D.new()
-	_chunks_root.name = "Chunks"
-	add_child(_chunks_root)
+	if _chunks_root == null:
+		_chunks_root = Node3D.new()
+		_chunks_root.name = "Chunks"
+		add_child(_chunks_root)
 
-	_pylons_mm = _create_multimesh_node("GuardrailPylons", TrackMeshBuilder.build_pylon_clip_mesh(hw), _materials.pylon_clip_mat, true)
-	_piers_mm = _create_multimesh_node("SkyPiers", TrackMeshBuilder.build_pier_column_mesh(), _materials.pier_mat, true)
-	_foam_mm = _create_multimesh_node("PierFoamRings", TrackMeshBuilder.build_foam_ring_mesh(), _materials.foam_ring_mat, false)
-	_boosters_mm = _create_multimesh_node("BoosterGates", TrackMeshBuilder.build_booster_gate_mesh(hw, _materials), null, false)
-	_booster_pads_mm = _create_multimesh_node("BoosterPads", TrackMeshBuilder.build_booster_pad_mesh(hw), _materials.booster_pad_mat, false)
-	_booster_rollers_mm = _create_multimesh_node("BoosterRollers", TrackMeshBuilder.build_roller_mesh(), _materials.booster_roller_mat, false)
-	_jump_lips_mm = _create_multimesh_node("JumpLips", TrackMeshBuilder.build_jump_lip_mesh(hw), _materials.jump_lip_mat, false)
-	_jump_beacons_mm = _create_multimesh_node("JumpBeacons", TrackMeshBuilder.build_jump_beacon_mesh(), _materials.jump_beacon_mat, false)
-	_loop_clamps_mm = _create_multimesh_node("LoopClamps", TrackMeshBuilder.build_unit_box_mesh(), _materials.gantry_mat, true)
+		_pylons_mm = _create_multimesh_node("GuardrailPylons", TrackMeshBuilder.build_pylon_clip_mesh(hw), _materials.pylon_clip_mat, true)
+		_piers_mm = _create_multimesh_node("SkyPiers", TrackMeshBuilder.build_pier_column_mesh(), _materials.pier_mat, true)
+		_foam_mm = _create_multimesh_node("PierFoamRings", TrackMeshBuilder.build_foam_ring_mesh(), _materials.foam_ring_mat, false)
+		_boosters_mm = _create_multimesh_node("BoosterGates", TrackMeshBuilder.build_booster_gate_mesh(hw, _materials), null, false)
+		_booster_pads_mm = _create_multimesh_node("BoosterPads", TrackMeshBuilder.build_booster_pad_mesh(hw), _materials.booster_pad_mat, false)
+		_booster_rollers_mm = _create_multimesh_node("BoosterRollers", TrackMeshBuilder.build_roller_mesh(), _materials.booster_roller_mat, false)
+		_jump_lips_mm = _create_multimesh_node("JumpLips", TrackMeshBuilder.build_jump_lip_mesh(hw), _materials.jump_lip_mat, false)
+		_jump_beacons_mm = _create_multimesh_node("JumpBeacons", TrackMeshBuilder.build_jump_beacon_mesh(), _materials.jump_beacon_mat, false)
+		_loop_clamps_mm = _create_multimesh_node("LoopClamps", TrackMeshBuilder.build_unit_box_mesh(), _materials.gantry_mat, true)
 
-	_gantry_inst = MeshInstance3D.new()
-	_gantry_inst.name = "GateGantries"
-	_gantry_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	add_child(_gantry_inst)
+		_gantry_inst = MeshInstance3D.new()
+		_gantry_inst.name = "GateGantries"
+		_gantry_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		add_child(_gantry_inst)
 
-	_banner_inst = MeshInstance3D.new()
-	_banner_inst.name = "FinishBanner"
-	_banner_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_banner_inst)
+		_banner_inst = MeshInstance3D.new()
+		_banner_inst.name = "FinishBanner"
+		_banner_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_banner_inst)
 
-	_start_lamps_mm = _create_multimesh_node("StartLamps", null, _materials.start_light_mat, true)
-	_buoys_mm = _create_multimesh_node("SplashBuoys", null, _materials.buoy_mat, false)
+		_start_lamps_mm = _create_multimesh_node("StartLamps", null, _materials.start_light_mat, true)
+		_buoys_mm = _create_multimesh_node("SplashBuoys", null, _materials.buoy_mat, false)
+		_cached_prop_hw = hw
+		return
+
+	# Reuse existing MultiMeshInstance3D nodes across rounds; only regenerate width-dependent
+	# meshes when track_half_width actually changes.
+	if absf(hw - _cached_prop_hw) > 1e-4:
+		_pylons_mm.multimesh.mesh = TrackMeshBuilder.build_pylon_clip_mesh(hw)
+		_boosters_mm.multimesh.mesh = TrackMeshBuilder.build_booster_gate_mesh(hw, _materials)
+		_booster_pads_mm.multimesh.mesh = TrackMeshBuilder.build_booster_pad_mesh(hw)
+		_jump_lips_mm.multimesh.mesh = TrackMeshBuilder.build_jump_lip_mesh(hw)
+		_cached_prop_hw = hw
 
 
 func _create_multimesh_node(
@@ -352,6 +399,7 @@ func _create_multimesh_node(
 func _build_landmarks(course: SimTypes.TrackCourseData) -> void:
 	var lm: Dictionary = TrackMeshBuilder.build_start_and_finish_meshes(course, _materials)
 	_gantry_inst.mesh = lm["gantry_mesh"] as ArrayMesh
+	_gantry_inst.visible = true
 
 	var banner_mesh: ArrayMesh = lm["banner_mesh"] as ArrayMesh
 	if banner_mesh != null:
@@ -361,19 +409,15 @@ func _build_landmarks(course: SimTypes.TrackCourseData) -> void:
 		_banner_inst.visible = false
 
 	var lamp_xforms: Array[Transform3D] = lm["lamp_xforms"]
-	_start_lamps_mm.multimesh.mesh = lm["lamp_mesh"] as ArrayMesh
-	_start_lamps_mm.multimesh.instance_count = lamp_xforms.size()
-	for i in range(lamp_xforms.size()):
-		_start_lamps_mm.multimesh.set_instance_transform(i, lamp_xforms[i])
-	_start_lamps_mm.visible = not lamp_xforms.is_empty()
+	if _start_lamps_mm.multimesh.mesh == null:
+		_start_lamps_mm.multimesh.mesh = lm["lamp_mesh"] as ArrayMesh
+	_fill_mm(_start_lamps_mm, lamp_xforms, [])
 
 	var buoy_xforms: Array[Transform3D] = lm["buoy_xforms"]
 	_buoy_foam_xforms = lm["buoy_foam_xforms"]
-	_buoys_mm.multimesh.mesh = lm["buoy_mesh"] as ArrayMesh
-	_buoys_mm.multimesh.instance_count = buoy_xforms.size()
-	for i in range(buoy_xforms.size()):
-		_buoys_mm.multimesh.set_instance_transform(i, buoy_xforms[i])
-	_buoys_mm.visible = not buoy_xforms.is_empty()
+	if _buoys_mm.multimesh.mesh == null:
+		_buoys_mm.multimesh.mesh = lm["buoy_mesh"] as ArrayMesh
+	_fill_mm(_buoys_mm, buoy_xforms, [])
 
 
 func _add_chunk_internal(course: SimTypes.TrackCourseData, slice: SimTypes.TrackChunkSliceData) -> void:
@@ -484,6 +528,9 @@ func _rebuild_prop_multimeshes() -> void:
 	_fill_mm(_jump_beacons_mm, jump_beacon_xfs, [])
 	_fill_mm(_loop_clamps_mm, loop_xfs, loop_cols)
 
+	if _quality_profile != null and _quality_profile.env_detail_level <= 0 and _foam_mm != null:
+		_foam_mm.visible = false
+
 
 func _fill_mm(
 	inst: MultiMeshInstance3D,
@@ -494,7 +541,11 @@ func _fill_mm(
 		return
 	var mm := inst.multimesh
 	var count: int = xforms.size()
-	mm.instance_count = count
+	# High-water-mark capacity avoids GPU SSBO reallocation stalls during endless chunk streaming.
+	if count > mm.instance_count:
+		var next_cap: int = maxi(count, mm.instance_count + maxi(8, mm.instance_count >> 1))
+		mm.instance_count = next_cap
+	mm.visible_instance_count = count
 	inst.visible = count > 0
 	if count == 0:
 		return

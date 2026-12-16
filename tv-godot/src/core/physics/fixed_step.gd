@@ -38,6 +38,10 @@ func get_alpha() -> float:
 	return clampf(_accumulator / fixed_dt, 0.0, 1.0)
 
 
+func set_max_steps_per_frame(max_steps: int) -> void:
+	max_steps_per_frame = clampi(max_steps, 1, MAX_FIXED_STEPS_PER_FRAME)
+
+
 func reset() -> void:
 	_accumulator = 0.0
 	last_steps_run = 0

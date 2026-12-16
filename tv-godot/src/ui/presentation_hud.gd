@@ -33,6 +33,7 @@ var _paused_tag: PanelContainer = null
 var _qr_pill: PanelContainer = null
 var _qr_pill_style: StyleBoxFlat = null
 var _qr_dot: PanelContainer = null
+var _qr_dot_style: StyleBoxFlat = null
 var _qr_code_lbl: Label = null
 var _qr_update_tag: PanelContainer = null
 
@@ -85,16 +86,32 @@ func step_timers(dt: float) -> void:
 	var blend: float = minf(1.0, dt * 10.0)
 	var badge_target_a: float = 1.0 if (_is_paused or _controls_visible or _badge_timer > 0.0) else 0.0
 	if _preset_badge != null:
-		_preset_badge.modulate.a = lerpf(_preset_badge.modulate.a, badge_target_a, blend)
-		_preset_badge.visible = _preset_badge.modulate.a > 0.01 or badge_target_a > 0.0
+		var cur_a: float = _preset_badge.modulate.a
+		if absf(cur_a - badge_target_a) > 0.004:
+			var next_a: float = lerpf(cur_a, badge_target_a, blend)
+			if absf(next_a - badge_target_a) <= 0.004:
+				next_a = badge_target_a
+			_preset_badge.modulate.a = next_a
+		var want_badge_vis: bool = _preset_badge.modulate.a > 0.01 or badge_target_a > 0.0
+		if _preset_badge.visible != want_badge_vis:
+			_preset_badge.visible = want_badge_vis
 
 	if _bar_panel != null:
 		var bar_target_a: float = 1.0 if _controls_visible else 0.0
-		_bar_panel.modulate.a = lerpf(_bar_panel.modulate.a, bar_target_a, blend)
-		_bar_panel.visible = _controls_visible or _bar_panel.modulate.a > 0.01
+		var cur_bar_a: float = _bar_panel.modulate.a
+		if absf(cur_bar_a - bar_target_a) > 0.004:
+			var next_bar_a: float = lerpf(cur_bar_a, bar_target_a, blend)
+			if absf(next_bar_a - bar_target_a) <= 0.004:
+				next_bar_a = bar_target_a
+			_bar_panel.modulate.a = next_bar_a
+		var want_bar_vis: bool = _controls_visible or _bar_panel.modulate.a > 0.01
+		if _bar_panel.visible != want_bar_vis:
+			_bar_panel.visible = want_bar_vis
 
 	if _exit_hint_pill != null:
-		_exit_hint_pill.visible = _exit_hint_timer > 0.0
+		var want_hint_vis: bool = _exit_hint_timer > 0.0
+		if _exit_hint_pill.visible != want_hint_vis:
+			_exit_hint_pill.visible = want_hint_vis
 
 
 func set_show_info(preset: PresetTypes.ShowPresetData, paused: bool) -> void:
@@ -125,7 +142,7 @@ func set_paused(paused: bool) -> void:
 func set_remote_info(room_code: String, status: String, phone_connected: bool = false) -> void:
 	if _qr_code_lbl != null:
 		_qr_code_lbl.text = "REMOTE  %s" % QrOverlay.format_room_code(room_code)
-	if _qr_dot != null:
+	if _qr_dot_style != null:
 		var dot_col := Color(0.58, 0.64, 0.72)
 		if phone_connected or status == RemoteReceiver.STATUS_CONNECTED:
 			dot_col = Color(0.13, 0.77, 0.37)
@@ -133,10 +150,7 @@ func set_remote_info(room_code: String, status: String, phone_connected: bool = 
 			dot_col = Color(0.98, 0.75, 0.14)
 		elif status == RemoteReceiver.STATUS_OFFLINE:
 			dot_col = Color(0.98, 0.44, 0.52)
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = dot_col
-		sb.set_corner_radius_all(6)
-		_qr_dot.add_theme_stylebox_override("panel", sb)
+		_qr_dot_style.bg_color = dot_col
 
 
 func set_update_available(latest_version: String) -> void:
@@ -389,10 +403,10 @@ func _build_top_right_qr_pill() -> void:
 	_qr_dot.custom_minimum_size = Vector2(12.0, 12.0)
 	_qr_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_qr_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var dot_sb := StyleBoxFlat.new()
-	dot_sb.bg_color = Color(0.58, 0.64, 0.72)
-	dot_sb.set_corner_radius_all(6)
-	_qr_dot.add_theme_stylebox_override("panel", dot_sb)
+	_qr_dot_style = StyleBoxFlat.new()
+	_qr_dot_style.bg_color = Color(0.58, 0.64, 0.72)
+	_qr_dot_style.set_corner_radius_all(6)
+	_qr_dot.add_theme_stylebox_override("panel", _qr_dot_style)
 	hbox.add_child(_qr_dot)
 
 	_qr_code_lbl = Label.new()

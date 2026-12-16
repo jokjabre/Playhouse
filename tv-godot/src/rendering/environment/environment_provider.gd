@@ -45,3 +45,12 @@ func set_ocean_visible(_visible: bool) -> void:
 
 func set_coastal_decor_visible(_visible: bool) -> void:
 	pass
+
+
+func apply_quality_profile(_profile: RenderQualityProfile) -> void:
+	pass
+
+
+func trigger_surface_impact(world_pos: Vector3, _intensity: float = 1.0) -> void:
+	trigger_ocean_ripple(world_pos)
+

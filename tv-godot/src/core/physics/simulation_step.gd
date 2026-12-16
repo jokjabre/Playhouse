@@ -231,16 +231,21 @@ static func _step_simulation_core(
 
 	var grid: Array[StartingGrid.GridRacerState] = sc.sync_grid_racers(racers)
 	sc.grid_ready = true
-	var spatial_idx := SpatialIndex.build_track_spatial_index(racers, params.spatial_index, grid)
+	sc.sync_physics_config_cache(cfg)
+	var spatial_idx: SpatialIndex.TrackSpatialIndex = params.spatial_index
+	if n > 1:
+		spatial_idx = SpatialIndex.build_track_spatial_index(racers, spatial_idx, grid)
 	var active_show_car: StartingGrid.GridRacerState = null
 	if params.is_show_mode and not racers.is_empty():
 		var show_idx: int = params.show_active_index if (params.show_active_index >= 0 and params.show_active_index < n) else 0
 		active_show_car = grid[show_idx]
 
+	var active_count: int = 0
 	for i in range(n):
 		var r: StartingGrid.GridRacerState = grid[i]
 		if r == null or r.waiting_to_start:
 			continue
+		active_count += 1
 
 		var is_show_solo: bool = params.is_show_mode and r == active_show_car
 		var is_manually_driven: bool = (
@@ -303,10 +308,14 @@ static func _step_simulation_core(
 			if r.in_booster and r.speed > 8.0:
 				buf.events[eo + 6] = 1.0
 
-	var post_index := SpatialIndex.build_track_spatial_index(racers, spatial_idx, grid)
-	Collisions.resolve_pack_collisions(racers, cfg, post_index, sc)
+	if active_count >= 2:
+		var post_index := SpatialIndex.build_track_spatial_index(racers, spatial_idx, grid)
+		Collisions.resolve_pack_collisions(racers, cfg, post_index, sc)
+		sc.grid_ready = false
+		return post_index
+
 	sc.grid_ready = false
-	return post_index
+	return spatial_idx
 
 
 static func pack_racers_to_buffer_into(racers: Array, buf: StateBuffer) -> StateBuffer:

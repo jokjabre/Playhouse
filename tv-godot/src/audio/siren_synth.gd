@@ -2,7 +2,7 @@ class_name SirenSynth extends RefCounted
 ## Pure DSP emergency siren state machine & synthesizer.
 ## Supports "off", "smart" (event-driven), and "continuous" modes for
 ## Police wail/yelp, Fire air-horn/hi-lo, and Ambulance two-tone with
-## Doppler pitch scaling and zero per-sample allocations.
+## Doppler pitch scaling, block-rate coefficient hoisting, and zero per-frame allocations.
 
 const MODE_OFF: String = "off"
 const MODE_SMART: String = "smart"
@@ -158,6 +158,78 @@ func update(dt: float, active: bool, dominant_kind: String, car_speed: float = 2
 	_target_gain = MAX_SIREN_GAIN * _volume * fade_tail
 
 
+## High-throughput block synthesizer: hoists all filter/smoothing exp() coefficients to
+## block rate and early-outs in O(1) when silent.
+func add_block_into(out_mono: PackedFloat32Array, count: int, sample_rate: float) -> void:
+	if count <= 0 or sample_rate <= 1.0:
+		return
+	if _current_gain < 0.0001 and _target_gain < 0.0001:
+		_current_gain = 0.0
+		return
+
+	var inv_sr: float = 1.0 / sample_rate
+	var gain_alpha: float = 1.0 - exp(-inv_sr / 0.035)
+	var freq_alpha: float = 1.0 - exp(-inv_sr / maxf(0.005, _freq_smooth_tau))
+	var lp_fc: float = clampf(_current_freq * 1.45, 320.0, sample_rate * 0.4)
+	var lp_alpha: float = clampf(1.0 - exp(-TAU * lp_fc * inv_sr), 0.01, 0.95)
+
+	var cur_gain: float = _current_gain
+	var tgt_gain: float = _target_gain
+	var cur_freq: float = _current_freq
+	var tgt_freq: float = _target_freq
+	var osc_p: float = _osc_phase
+	var sub_p: float = _sub_phase
+	var horn_p: float = _horn_phase
+	var hp_s: float = _hp_state
+	var hp_prev: float = _hp_prev_in
+	var lp_s: float = _lp_state
+	var is_fire: bool = _active_kind == "fire"
+	var horn_mix: float = 0.34 if _pulse_accent_timer > 0.0 else 0.16
+	var inv_horn_mix: float = 1.0 - horn_mix
+
+	for i in range(count):
+		cur_gain += (tgt_gain - cur_gain) * gain_alpha
+		if cur_gain < 0.0001 and tgt_gain < 0.0001:
+			cur_gain = 0.0
+			break
+
+		cur_freq += (tgt_freq - cur_freq) * freq_alpha
+		var step_osc: float = cur_freq * inv_sr
+		osc_p += step_osc
+		if osc_p >= 1.0:
+			osc_p -= 1.0
+
+		sub_p += step_osc * 0.5
+		if sub_p >= 1.0:
+			sub_p -= 1.0
+
+		var main_tri: float = 1.0 - 4.0 * absf(osc_p - 0.5)
+		var sub_sine: float = sin(sub_p * TAU)
+		var raw: float = main_tri * 0.68 + sub_sine * 0.32
+
+		if is_fire:
+			horn_p += step_osc * 1.498
+			if horn_p >= 1.0:
+				horn_p -= 1.0
+			var saw: float = 2.0 * osc_p - 1.0
+			var fifth: float = 2.0 * horn_p - 1.0
+			raw = raw * inv_horn_mix + (saw * 0.55 + fifth * 0.45) * horn_mix
+
+		hp_s = 0.94 * (hp_s + raw - hp_prev)
+		hp_prev = raw
+		lp_s += (hp_s - lp_s) * lp_alpha
+		out_mono[i] += lp_s * cur_gain
+
+	_current_gain = cur_gain
+	_current_freq = cur_freq
+	_osc_phase = osc_p
+	_sub_phase = sub_p
+	_horn_phase = horn_p
+	_hp_state = hp_s
+	_hp_prev_in = hp_prev
+	_lp_state = lp_s
+
+
 func next_sample(sample_rate: float) -> float:
 	if sample_rate <= 1.0:
 		return 0.0
@@ -186,7 +258,6 @@ func next_sample(sample_rate: float) -> float:
 	var raw := main_tri * 0.68 + sub_sine * 0.32
 
 	if _active_kind == "fire":
-		# Brassy air-horn fifth overtone + richer harmonic presence
 		_horn_phase += (_current_freq * 1.498) * inv_sr
 		if _horn_phase >= 1.0:
 			_horn_phase -= floorf(_horn_phase)
@@ -195,7 +266,6 @@ func next_sample(sample_rate: float) -> float:
 		var horn_mix := 0.34 if _pulse_accent_timer > 0.0 else 0.16
 		raw = raw * (1.0 - horn_mix) + (saw * 0.55 + fifth * 0.45) * horn_mix
 
-	# Gentle bandpass warmth (~250 Hz HP + ~1.4x freq LP)
 	var hp_alpha := 0.94
 	_hp_state = hp_alpha * (_hp_state + raw - _hp_prev_in)
 	_hp_prev_in = raw
@@ -209,18 +279,15 @@ func next_sample(sample_rate: float) -> float:
 
 func _eval_police_freq() -> float:
 	if _pulse_accent_timer > 0.0:
-		# Crisp fast yelp burst when pulsed
 		return 880.0 + sin(_mod_phase * 11.5) * 260.0
 	return 870.0 + sin(_mod_phase * 3.8) * 250.0
 
 
 func _eval_fire_freq() -> float:
 	if _pulse_accent_timer > 0.0:
-		# Air-horn hi-lo burst
 		return 540.0 if sin(_mod_phase * 6.5) >= 0.0 else 415.0
 	return 565.0 + sin(_mod_phase * 2.4) * 155.0
 
 
 func _eval_ambulance_freq() -> float:
-	# Clean European / diecast two-tone alternation
 	return 880.0 if sin(_mod_phase * 4.2) >= 0.0 else 660.0

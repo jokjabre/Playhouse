@@ -902,6 +902,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           simSpeed={activeShow.physics.simSpeed}
           muted={muted}
           viewportFraming={viewportFraming}
+          graphicsQuality={graphicsQuality}
           cleanRecordingMode={cleanRecordingMode}
           shuffleTrackSignal={shuffleTrackSignal}
           sirenPulseSignal={sirenPulseSignal}

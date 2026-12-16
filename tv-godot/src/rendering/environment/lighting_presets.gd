@@ -135,7 +135,8 @@ func get_preset(lighting_mode: String) -> LightingPresetData:
 func configure_world_environment(
 	world_env: WorldEnvironment,
 	lighting_mode: String,
-	physics_config: PresetTypes.PhysicsConfigData
+	physics_config: PresetTypes.PhysicsConfigData,
+	quality_profile: RenderQualityProfile = null
 ) -> LightingPresetData:
 	var cfg: PresetTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
 	var mode: String = normalize_mode(lighting_mode)
@@ -149,9 +150,15 @@ func configure_world_environment(
 	var sky: Sky = env.sky
 	if sky == null:
 		sky = Sky.new()
-		sky.radiance_size = Sky.RADIANCE_SIZE_128
 		sky.process_mode = Sky.PROCESS_MODE_AUTOMATIC
 		env.sky = sky
+	var target_radiance: Sky.RadianceSize = (
+		quality_profile.sky_radiance_size
+		if quality_profile != null
+		else Sky.RADIANCE_SIZE_128
+	)
+	if sky.radiance_size != target_radiance:
+		sky.radiance_size = target_radiance
 
 	var sky_mat: ProceduralSkyMaterial = sky.sky_material as ProceduralSkyMaterial
 	if sky_mat == null:
@@ -200,9 +207,10 @@ func configure_world_environment(
 	env.fog_depth_curve = 1.0
 	env.fog_sky_affect = 0.25
 
-	var want_glow: bool = preset.glow_enabled or cfg.visual_bloom > 0.01
+	var allow_glow: bool = quality_profile == null or quality_profile.glow_enabled
+	var want_glow: bool = allow_glow and (preset.glow_enabled or cfg.visual_bloom > 0.01)
 	# Under gl_compatibility, keeping glow_enabled=true activates the HDR tonemap post-pass
-	# across all lighting modes; day uses zero-intensity thresholds for zero bloom overhead.
+	# across all lighting modes; day/disabled tiers use zero-intensity thresholds for zero bloom cost.
 	env.glow_enabled = want_glow or is_gl_compat
 	if want_glow:
 		env.glow_normalized = true
@@ -238,7 +246,8 @@ func configure_directional_light(
 	sun_light: DirectionalLight3D,
 	lighting_mode: String,
 	physics_config: PresetTypes.PhysicsConfigData,
-	focus_pos: Vector3 = Vector3.ZERO
+	focus_pos: Vector3 = Vector3.ZERO,
+	quality_profile: RenderQualityProfile = null
 ) -> void:
 	if sun_light == null:
 		return
@@ -249,17 +258,22 @@ func configure_directional_light(
 	var is_gl_compat: bool = is_gl_compatibility()
 	var gl_tuning: GlCompatTuningData = _get_gl_compat_tuning(mode) if is_gl_compat else _fallback_gl_tuning
 
-	RenderingServer.directional_shadow_atlas_set_size(SHADOW_ATLAS_SIZE, true)
-	var shadow_q := RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW if is_gl_compat else RenderingServer.SHADOW_QUALITY_HARD
-	RenderingServer.directional_soft_shadow_filter_set_quality(shadow_q)
+	var shadows_on: bool = quality_profile == null or quality_profile.shadows_enabled
+	var atlas_sz: int = quality_profile.shadow_atlas_size if quality_profile != null else SHADOW_ATLAS_SIZE
+	var max_dist: float = quality_profile.shadow_max_distance if quality_profile != null else 105.0
+
+	if shadows_on and atlas_sz > 0:
+		RenderingServer.directional_shadow_atlas_set_size(atlas_sz, true)
+		var shadow_q := RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW if is_gl_compat else RenderingServer.SHADOW_QUALITY_HARD
+		RenderingServer.directional_soft_shadow_filter_set_quality(shadow_q)
 
 	sun_light.light_color = preset.sun_color
 	sun_light.light_energy = clampf(cfg.visual_sun_intensity * preset.sun_energy_mult, 0.25, 4.0) * gl_tuning.sun_energy_scale
 	sun_light.light_angular_distance = 0.6
 
-	sun_light.shadow_enabled = true
+	sun_light.shadow_enabled = shadows_on
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun_light.directional_shadow_max_distance = 105.0
+	sun_light.directional_shadow_max_distance = max_dist
 	sun_light.directional_shadow_fade_start = 0.85
 	sun_light.directional_shadow_pancake_size = 20.0
 	sun_light.directional_shadow_blend_splits = false

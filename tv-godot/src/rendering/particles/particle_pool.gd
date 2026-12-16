@@ -48,6 +48,7 @@ var _multimesh: MultiMesh = null
 
 var _active_count: int = 0
 var _overwrite_cursor: int = 0
+var _budget_scale: float = 1.0
 
 ## Pre-allocated SoA buffers (zero allocations during emit/step).
 var _pos: PackedVector3Array = PackedVector3Array()
@@ -124,10 +125,20 @@ func get_multimesh_instance() -> MultiMeshInstance3D:
 	return _mesh_instance
 
 
+func apply_quality_profile(profile: RenderQualityProfile) -> void:
+	_budget_scale = clampf(profile.particle_budget_scale, 0.25, 1.0) if profile != null else 1.0
+
+
+func _scaled_count(base_count: int) -> int:
+	if _budget_scale >= 0.99:
+		return base_count
+	return maxi(1, roundi(float(base_count) * _budget_scale))
+
+
 func emit_splash(pos: Vector3, intensity: float = 1.0) -> void:
 	_ensure_initialized()
 	var power := clampf(intensity, 0.65, 1.85)
-	var plume_count := mini(28, maxi(8, roundi(18.0 * power)))
+	var plume_count := _scaled_count(mini(28, maxi(8, roundi(18.0 * power))))
 	for i in range(plume_count):
 		var ang := randf() * TAU
 		var spd := (1.6 + randf() * 4.8) * power
@@ -144,8 +155,10 @@ func emit_splash(pos: Vector3, intensity: float = 1.0) -> void:
 		var col := SPLASH_COLORS[randi() % SPLASH_COLORS.size()]
 		_alloc_slot(p, v, 0.85 + randf() * 0.65, 15.2, 1.15 + randf() * 1.25, 1.65, col)
 
-	for i in range(10):
-		var ang := (float(i) / 10.0) * TAU + randf() * 0.3
+	var ring_count := _scaled_count(10)
+	var inv_ring: float = 1.0 / float(ring_count)
+	for i in range(ring_count):
+		var ang := float(i) * inv_ring * TAU + randf() * 0.3
 		var spd := (4.4 + randf() * 3.4) * power
 		var p := Vector3(
 			pos.x + cos(ang) * 0.65,
@@ -165,7 +178,7 @@ func emit_trough_spray(pos: Vector3, vel: Vector3 = Vector3.ZERO) -> void:
 	_ensure_initialized()
 	var speed := vel.length()
 	var scale := clampf(0.75 + speed * 0.035, 0.75, 1.6)
-	var count := mini(12, maxi(4, roundi(6.0 * scale)))
+	var count := _scaled_count(mini(12, maxi(4, roundi(6.0 * scale))))
 	for i in range(count):
 		var ang := randf() * TAU
 		var radial := (1.8 + randf() * 3.6) * scale
@@ -186,7 +199,8 @@ func emit_trough_spray(pos: Vector3, vel: Vector3 = Vector3.ZERO) -> void:
 func emit_boost(pos: Vector3, forward: Vector3 = Vector3.FORWARD) -> void:
 	_ensure_initialized()
 	var fwd := forward.normalized() if forward.length_squared() > 1e-6 else Vector3.FORWARD
-	for i in range(3):
+	var count := _scaled_count(3)
+	for i in range(count):
 		var p := Vector3(
 			pos.x - fwd.x * 0.82 + (randf() - 0.5) * 0.24,
 			pos.y + 0.15 + randf() * 0.08,
@@ -205,7 +219,8 @@ func emit_boost(pos: Vector3, forward: Vector3 = Vector3.FORWARD) -> void:
 func emit_spark(pos: Vector3, normal: Vector3 = Vector3.UP) -> void:
 	_ensure_initialized()
 	var nrm := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.UP
-	for i in range(4):
+	var count := _scaled_count(4)
+	for i in range(count):
 		var p := Vector3(
 			pos.x + nrm.x * 0.18 + (randf() - 0.5) * 0.16,
 			pos.y + 0.22 + randf() * 0.18,
@@ -229,7 +244,7 @@ func emit_wall_sparks(pos: Vector3, right: Vector3, side_sign: float) -> void:
 
 func emit_landing_dust(pos: Vector3, normal: Vector3 = Vector3.UP, right: Vector3 = Vector3.RIGHT, intensity: float = 1.0) -> void:
 	_ensure_initialized()
-	var count := mini(8, maxi(3, roundi(intensity * 7.0)))
+	var count := _scaled_count(mini(8, maxi(3, roundi(intensity * 7.0))))
 	for i in range(count):
 		var side_sign := 1.0 if (i % 2 == 0) else -1.0
 		var spread := 1.6 + randf() * 2.4
@@ -249,7 +264,7 @@ func emit_landing_dust(pos: Vector3, normal: Vector3 = Vector3.UP, right: Vector
 
 func emit_confetti(pos: Vector3, count: int = 16) -> void:
 	_ensure_initialized()
-	var clamped_count := mini(32, maxi(1, count))
+	var clamped_count := _scaled_count(mini(32, maxi(1, count)))
 	for i in range(clamped_count):
 		var p := Vector3(
 			pos.x + (randf() - 0.5) * 2.8,
@@ -299,7 +314,6 @@ func step(dt: float) -> void:
 			basis = Basis(Vector3(sz, 0.0, 0.0), Vector3(0.0, sz, 0.0), Vector3(0.0, 0.0, sz))
 
 		_multimesh.set_instance_transform(i, Transform3D(basis, p))
-		_multimesh.set_instance_color(i, _color[i])
 		i += 1
 
 	_multimesh.visible_instance_count = _active_count
@@ -352,7 +366,9 @@ func _remove_slot_swap(idx: int) -> void:
 		_gravity[idx] = _gravity[last]
 		_size[idx] = _size[last]
 		_stretch[idx] = _stretch[last]
-		_color[idx] = _color[last]
+		var moved_col: Color = _color[last]
+		_color[idx] = moved_col
+		_multimesh.set_instance_color(idx, moved_col)
 	_active_count = last
 
 

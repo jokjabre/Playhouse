@@ -103,37 +103,64 @@ static func _paint_rally_stripes(bytes: PackedByteArray, _paint: Color, accent: 
 static func _paint_flames(bytes: PackedByteArray, _paint: Color, accent: Color) -> void:
 	var tip_col := Color("#FFF59D")
 	var tail_col := Color("#EA580C")
-	for y in range(BODY_HEIGHT):
-		var vy: float = float(y) / float(BODY_HEIGHT)
+
+	# Precompute per-column flame tongue limit ONCE (256 ops instead of 58,880 pow/sin/cos ops!).
+	var max_y_per_x := PackedInt32Array()
+	max_y_per_x.resize(TEX_SIZE)
+	var max_flame_y: int = 0
+	var inv_w_minus_1: float = 1.0 / float(TEX_SIZE - 1)
+	for x in range(TEX_SIZE):
+		var ux: float = float(x) * inv_w_minus_1
+		var dx_center: float = absf(ux - 0.5) * 2.0
+		var tongue: float = (
+			0.26
+			+ 0.42 * pow(1.0 - dx_center, 0.9)
+			+ 0.14 * sin(ux * PI * 7.0)
+			+ 0.08 * cos(ux * PI * 13.0)
+		)
+		var y_lim: int = mini(BODY_HEIGHT - 1, int(floor(tongue * 0.85 * float(BODY_HEIGHT))))
+		max_y_per_x[x] = y_lim
+		if y_lim > max_flame_y:
+			max_flame_y = y_lim
+
+	var inv_body_h: float = 1.0 / float(BODY_HEIGHT)
+	for y in range(max_flame_y + 1):
+		var vy: float = float(y) * inv_body_h
 		var flame_col: Color = tip_col.lerp(accent, clampf(vy / 0.38, 0.0, 1.0))
 		if vy > 0.38:
 			flame_col = accent.lerp(tail_col, clampf((vy - 0.38) / 0.52, 0.0, 1.0))
-
+		var r_b: int = int(clampf(flame_col.r, 0.0, 1.0) * 255.0)
+		var g_b: int = int(clampf(flame_col.g, 0.0, 1.0) * 255.0)
+		var b_b: int = int(clampf(flame_col.b, 0.0, 1.0) * 255.0)
+		var row_off: int = y * TEX_SIZE * 4
 		for x in range(TEX_SIZE):
-			var ux: float = float(x) / float(TEX_SIZE - 1)
-			var dx_center: float = absf(ux - 0.5) * 2.0
-			var tongue: float = (
-				0.26
-				+ 0.42 * pow(1.0 - dx_center, 0.9)
-				+ 0.14 * sin(ux * PI * 7.0)
-				+ 0.08 * cos(ux * PI * 13.0)
-			)
-			if vy <= tongue * 0.85:
-				_set_px(bytes, x, y, flame_col)
+			if y <= max_y_per_x[x]:
+				var idx: int = row_off + x * 4
+				bytes[idx] = r_b
+				bytes[idx + 1] = g_b
+				bytes[idx + 2] = b_b
+				bytes[idx + 3] = 255
 
 
 static func _paint_checkered(bytes: PackedByteArray, _paint: Color, accent: Color) -> void:
 	_fill_rect(bytes, 0, 94, TEX_SIZE, 42, accent)
 	var sq: int = 12
-	var dark := Color("#0F172A")
+	var dr: int = 15
+	var dg: int = 23
+	var db: int = 42
 	for cy in range(94, 136):
 		@warning_ignore("integer_division")
 		var row: int = (cy - 94) / sq
+		var row_off: int = cy * TEX_SIZE * 4
 		for cx in range(TEX_SIZE):
 			@warning_ignore("integer_division")
 			var col: int = cx / sq
 			if ((row + col) & 1) == 0:
-				_set_px(bytes, cx, cy, dark)
+				var idx: int = row_off + cx * 4
+				bytes[idx] = dr
+				bytes[idx + 1] = dg
+				bytes[idx + 2] = db
+				bytes[idx + 3] = 255
 	_fill_rect(bytes, 122, 0, 12, BODY_HEIGHT, Color.WHITE)
 
 
@@ -162,11 +189,19 @@ static func _paint_fire_rescue(bytes: PackedByteArray, _paint: Color, accent: Co
 	_fill_rect(bytes, 0, 132, TEX_SIZE, 8, accent)
 
 	# Diagonal rear hazard chevrons.
+	var ar: int = int(clampf(accent.r, 0.0, 1.0) * 255.0)
+	var ag: int = int(clampf(accent.g, 0.0, 1.0) * 255.0)
+	var ab: int = int(clampf(accent.b, 0.0, 1.0) * 255.0)
 	for y in range(152, BODY_HEIGHT - 6):
 		var shift: int = y - 152
+		var row_off: int = y * TEX_SIZE * 4
 		for x in range(TEX_SIZE):
 			if ((x + shift) % 26) < 12:
-				_set_px(bytes, x, y, accent)
+				var idx: int = row_off + x * 4
+				bytes[idx] = ar
+				bytes[idx + 1] = ag
+				bytes[idx + 2] = ab
+				bytes[idx + 3] = 255
 
 	_fill_circle(bytes, 128, 54, 21, Color("#FACC15"))
 	_draw_text_horizontal(bytes, "FIRE", 104, 47, 2, Color("#991B1B"))

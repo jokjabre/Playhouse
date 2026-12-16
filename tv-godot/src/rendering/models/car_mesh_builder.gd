@@ -64,6 +64,10 @@ var _contact_shadow_mat: StandardMaterial3D = null
 var _tire_mat: StandardMaterial3D = null
 var _rim_mat: StandardMaterial3D = null
 
+var _quality_profile: RenderQualityProfile = null
+var _last_physics_config: PresetTypes.PhysicsConfigData = null
+var _last_lighting_mode: String = "day"
+
 var _racer_count: int = 0
 var _racer_chassis: PackedStringArray = PackedStringArray()
 var _racer_is_monster: PackedByteArray = PackedByteArray()
@@ -122,14 +126,15 @@ static func create_diecast_body_material(
 
 static func apply_physics_config_to_paint_material(
 	mat: StandardMaterial3D,
-	cfg: PresetTypes.PhysicsConfigData
+	cfg: PresetTypes.PhysicsConfigData,
+	allow_clearcoat: bool = true
 ) -> void:
 	if mat == null:
 		return
-	var is_gl_compat: bool = _is_gl_compatibility()
+	var use_fast_gloss: bool = _is_gl_compatibility() or not allow_clearcoat
 	if cfg == null:
 		mat.metallic = 0.22
-		if is_gl_compat:
+		if use_fast_gloss:
 			mat.roughness = 0.27
 			mat.metallic_specular = 0.86
 			mat.clearcoat_enabled = false
@@ -149,7 +154,7 @@ static func apply_physics_config_to_paint_material(
 		mat.metallic_specular = 0.72
 		mat.clearcoat_enabled = false
 		mat.clearcoat = 0.0
-	elif is_gl_compat:
+	elif use_fast_gloss:
 		var cc_norm: float = clampf(cfg.visual_car_clearcoat, 0.0, 1.0)
 		mat.roughness = clampf(base_rough * (1.0 - cc_norm * 0.28), 0.14, 1.0)
 		mat.metallic_specular = clampf(0.72 + cc_norm * 0.22, 0.72, 0.96)
@@ -267,6 +272,8 @@ func setup_pack(
 	lighting_mode: String = "day"
 ) -> void:
 	teardown()
+	_last_physics_config = physics_config
+	_last_lighting_mode = lighting_mode
 	_racer_count = racers.size()
 	if _racer_count <= 0:
 		return
@@ -368,15 +375,30 @@ func setup_pack(
 	add_child(_lightbar_rig)
 	_lightbar_rig.setup(racers, _headlight_mat)
 
+	apply_quality_profile(_quality_profile)
 	update_pack(racers, 0.0, 0.0, PackedFloat32Array(), 1.0, lighting_mode, true)
 
 
-func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode: String = "day") -> void:
+func apply_quality_profile(profile: RenderQualityProfile) -> void:
+	_quality_profile = profile
+	var allow_cc: bool = profile == null or profile.clearcoat_enabled
+	var allow_shadows: bool = profile == null or profile.shadows_enabled
 	for pb in _paint_batches:
-		apply_physics_config_to_paint_material(pb.material, physics_config)
-	if _hardware_mat != null and physics_config != null:
-		var base_spec: float = clampf(0.55 + physics_config.visual_reflection * 0.45, 0.35, 1.0)
-		_hardware_mat.metallic_specular = clampf(base_spec + 0.12, 0.42, 1.0) if _is_gl_compatibility() else base_spec
+		apply_physics_config_to_paint_material(pb.material, _last_physics_config, allow_cc)
+	if _hardware_mat != null:
+		_configure_hardware_material(_hardware_mat, _last_physics_config, allow_cc)
+	if _shadow_proxy_mm != null:
+		_shadow_proxy_mm.visible = allow_shadows
+
+
+func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode: String = "day") -> void:
+	_last_physics_config = physics_config
+	_last_lighting_mode = lighting_mode
+	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
+	for pb in _paint_batches:
+		apply_physics_config_to_paint_material(pb.material, physics_config, allow_cc)
+	if _hardware_mat != null:
+		_configure_hardware_material(_hardware_mat, physics_config, allow_cc)
 	if _headlight_mat != null:
 		_headlight_mat.emission_energy_multiplier = 3.8 if lighting_mode == "night" else (2.7 if lighting_mode == "sunset" else 1.25)
 	if _taillight_mat != null:
@@ -412,7 +434,8 @@ func update_pack(
 	var tl_mm := _taillights_mm.multimesh
 	var flame_mm := _flames_mm.multimesh
 	var shadow_mm := _contact_shadows_mm.multimesh
-	var proxy_mm := _shadow_proxy_mm.multimesh
+	var proxy_active: bool = _shadow_proxy_mm != null and _shadow_proxy_mm.visible
+	var proxy_mm: MultiMesh = _shadow_proxy_mm.multimesh if proxy_active else null
 	var is_dim_mode: bool = lighting_mode == "sunset" or lighting_mode == "night"
 	var any_flame: bool = false
 	var any_contact_shadow: bool = false
@@ -437,8 +460,8 @@ func update_pack(
 				Vector3(r.pitch_offset, r.yaw_offset, r.roll_offset),
 				EULER_ORDER_YXZ
 			)
-		_scratch_quat_curr = _scratch_basis_curr.get_rotation_quaternion()
 
+		var final_basis: Basis = _scratch_basis_curr
 		if use_interp:
 			var o: int = i * stride
 			pos = Vector3(
@@ -460,16 +483,14 @@ func update_pack(
 						Vector3(pp, py, pr_ang),
 						EULER_ORDER_YXZ
 					)
+				_scratch_quat_curr = _scratch_basis_curr.get_rotation_quaternion()
 				_scratch_quat_prev = _scratch_basis_prev.get_rotation_quaternion()
 				_scratch_quat_interp = _scratch_quat_prev.slerp(_scratch_quat_curr, t)
-			else:
-				_scratch_quat_interp = _scratch_quat_curr
-		else:
-			_scratch_quat_interp = _scratch_quat_curr
+				final_basis = Basis(_scratch_quat_interp)
 
 		_wheel_spins[i] = w_spin
 		var spawn_scale: float = 0.55 + 0.45 * (1.0 - minf(1.0, r.spawn_pop_timer / 0.35)) if r.spawn_pop_timer > 0.0 else 1.0
-		_scratch_car_xf.basis = Basis(_scratch_quat_interp).scaled(Vector3(spawn_scale, spawn_scale, spawn_scale))
+		_scratch_car_xf.basis = final_basis.scaled(Vector3(spawn_scale, spawn_scale, spawn_scale)) if spawn_scale < 0.999 else final_basis
 		_scratch_car_xf.origin = pos
 		_car_xforms[i] = _scratch_car_xf
 
@@ -490,10 +511,11 @@ func update_pack(
 		var front_y: float = 0.225 if is_monster else 0.165
 		var rear_y: float = 0.235 if is_monster else 0.180
 
-		# Update shadow caster proxy.
-		_scratch_sub_xf.basis = _scale_basis_local(_scratch_body_xf.basis, Vector3(1.0, 1.35 if is_monster else 1.0, 1.0))
-		_scratch_sub_xf.origin = _scratch_body_xf * Vector3(0.0, 0.34 if is_monster else 0.26, 0.0)
-		proxy_mm.set_instance_transform(i, _scratch_sub_xf)
+		# Update shadow caster proxy only when directional shadows are active.
+		if proxy_mm != null:
+			_scratch_sub_xf.basis = _scale_basis_local(_scratch_body_xf.basis, Vector3(1.0, 1.35 if is_monster else 1.0, 1.0))
+			_scratch_sub_xf.origin = _scratch_body_xf * Vector3(0.0, 0.34 if is_monster else 0.26, 0.0)
+			proxy_mm.set_instance_transform(i, _scratch_sub_xf)
 
 		# Update headlights (2 instances per car).
 		var hl_pair: Array = _headlight_pairs[i]
@@ -632,7 +654,8 @@ func _hide_shared_slots(
 	tl_mm.set_instance_transform(i, _hidden_xf)
 	flame_mm.set_instance_transform(i, _hidden_xf)
 	shadow_mm.set_instance_transform(i, _hidden_xf)
-	proxy_mm.set_instance_transform(i, _hidden_xf)
+	if proxy_mm != null:
+		proxy_mm.set_instance_transform(i, _hidden_xf)
 
 
 func _allocate_frame_buffers(count: int) -> void:
@@ -655,36 +678,49 @@ func _allocate_frame_buffers(count: int) -> void:
 
 
 func _ensure_shared_materials(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> void:
-	_hardware_mat = _create_hardware_material(cfg)
-	_headlight_mat = _create_headlight_material(lighting_mode)
+	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
+	if _hardware_mat == null:
+		_hardware_mat = _create_hardware_material(cfg, allow_cc)
+	else:
+		_configure_hardware_material(_hardware_mat, cfg, allow_cc)
 
-	_taillight_mat = StandardMaterial3D.new()
-	_taillight_mat.vertex_color_use_as_albedo = true
-	_taillight_mat.albedo_color = Color.WHITE
-	_taillight_mat.emission_enabled = true
-	_taillight_mat.emission = Color("#FF1E2D")
+	if _headlight_mat == null:
+		_headlight_mat = _create_headlight_material(lighting_mode)
+	else:
+		_headlight_mat.emission_energy_multiplier = 3.8 if lighting_mode == "night" else (2.7 if lighting_mode == "sunset" else 1.25)
+
+	if _taillight_mat == null:
+		_taillight_mat = StandardMaterial3D.new()
+		_taillight_mat.vertex_color_use_as_albedo = true
+		_taillight_mat.albedo_color = Color.WHITE
+		_taillight_mat.emission_enabled = true
+		_taillight_mat.emission = Color("#FF1E2D")
+		_taillight_mat.roughness = 0.25
 	_taillight_mat.emission_energy_multiplier = 2.4 if lighting_mode != "day" else 1.2
-	_taillight_mat.roughness = 0.25
 
-	_flame_mat = StandardMaterial3D.new()
-	_flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_flame_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_flame_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	_flame_mat.render_priority = 2
-	_flame_mat.vertex_color_use_as_albedo = true
-	_flame_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.88)
+	if _flame_mat == null:
+		_flame_mat = StandardMaterial3D.new()
+		_flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_flame_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_flame_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_flame_mat.render_priority = 2
+		_flame_mat.vertex_color_use_as_albedo = true
+		_flame_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.88)
 
-	_contact_shadow_mat = StandardMaterial3D.new()
-	_contact_shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_contact_shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_contact_shadow_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	_contact_shadow_mat.render_priority = 0
-	_contact_shadow_mat.albedo_texture = _get_contact_shadow_texture()
-	_contact_shadow_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.62)
+	if _contact_shadow_mat == null:
+		_contact_shadow_mat = StandardMaterial3D.new()
+		_contact_shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_contact_shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_contact_shadow_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_contact_shadow_mat.render_priority = 0
+		_contact_shadow_mat.albedo_texture = _get_contact_shadow_texture()
+		_contact_shadow_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.62)
 
-	_tire_mat = _create_tire_material()
-	_rim_mat = _create_rim_material()
+	if _tire_mat == null:
+		_tire_mat = _create_tire_material()
+	if _rim_mat == null:
+		_rim_mat = _create_rim_material()
 
 
 func _create_pack_multimesh(
@@ -713,14 +749,26 @@ func _create_pack_multimesh(
 	return inst
 
 
-static func _create_hardware_material(cfg: PresetTypes.PhysicsConfigData) -> StandardMaterial3D:
+static func _create_hardware_material(
+	cfg: PresetTypes.PhysicsConfigData,
+	allow_clearcoat: bool = true
+) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.albedo_color = Color.WHITE
 	mat.metallic = 0.38
-	var is_gl_compat: bool = _is_gl_compatibility()
+	_configure_hardware_material(mat, cfg, allow_clearcoat)
+	return mat
+
+
+static func _configure_hardware_material(
+	mat: StandardMaterial3D,
+	cfg: PresetTypes.PhysicsConfigData,
+	allow_clearcoat: bool = true
+) -> void:
+	var use_fast_gloss: bool = _is_gl_compatibility() or not allow_clearcoat
 	var base_spec: float = clampf(0.55 + cfg.visual_reflection * 0.45, 0.35, 1.0) if cfg != null else 0.72
-	if is_gl_compat:
+	if use_fast_gloss:
 		mat.roughness = 0.19
 		mat.metallic_specular = clampf(base_spec + 0.12, 0.42, 1.0)
 		mat.clearcoat_enabled = false
@@ -731,7 +779,6 @@ static func _create_hardware_material(cfg: PresetTypes.PhysicsConfigData) -> Sta
 		mat.clearcoat_enabled = true
 		mat.clearcoat = 0.68
 		mat.clearcoat_roughness = 0.22
-	return mat
 
 
 static func _create_headlight_material(lighting_mode: String) -> StandardMaterial3D:

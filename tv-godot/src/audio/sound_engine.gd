@@ -1,14 +1,17 @@
 class_name SoundEngine extends Node
-## Native Godot lock-free DSP procedural sound synthesizer.
+## Native Godot lock-free block-rate DSP procedural sound synthesizer.
 ## Uses a single AudioStreamPlayer + AudioStreamGenerator (buffer_length = 0.08s)
-## with pre-allocated noise & SFX voice buffers for zero per-frame allocations.
-## Gracefully no-ops audio buffer pushing under --audio-driver Dummy or headless mode.
+## with pre-allocated noise, mix, silence, & SFX voice buffers for zero per-frame allocations.
+## Block-rate coefficient hoisting + per-tick frame caps eliminate audio stutter spirals on
+## older Android TV CPUs. Gracefully no-ops under --audio-driver Dummy or headless mode.
 
 const MIX_RATE: float = 22050.0
+const INV_MIX_RATE: float = 1.0 / MIX_RATE
 const BUFFER_LENGTH: float = 0.08
 const NOISE_DURATION_SEC: float = 1.5
 const CHUNK_FRAMES: int = 128
 const MAX_SFX_VOICES: int = 16
+const DEFAULT_MAX_FRAMES_PER_TICK: int = 768
 
 const WAVE_SINE: int = 0
 const WAVE_TRIANGLE: int = 1
@@ -24,11 +27,21 @@ var _muted: bool = false
 var _paused: bool = false
 var _master_gain_target: float = 0.85
 var _master_gain_current: float = 0.85
+var _max_frames_per_tick: int = DEFAULT_MAX_FRAMES_PER_TICK
 
-## Pre-allocated white noise buffer + fixed frame push chunk (zero per-frame allocs).
+## Precomputed constant per-sample smoothing alphas (eliminates ~150k exp() calls/sec).
+var _alpha_master: float = 0.0
+var _alpha_mute: float = 0.0
+var _alpha_roll: float = 0.0
+var _alpha_wind: float = 0.0
+var _alpha_scrub: float = 0.0
+
+## Pre-allocated white noise buffer + fixed frame push & mono mix chunks (zero per-frame allocs).
 var _noise_buffer: PackedFloat32Array = PackedFloat32Array()
 var _noise_len: int = 0
+var _mix_mono: PackedFloat32Array = PackedFloat32Array()
 var _chunk_buffer: PackedVector2Array = PackedVector2Array()
+var _silence_chunk: PackedVector2Array = PackedVector2Array()
 
 ## Continuous rolling / wind / wall-scrub voice state.
 var _roll_phase: float = 0.0
@@ -76,6 +89,7 @@ var _sfx_filter_lp: PackedFloat32Array = PackedFloat32Array()
 var _sfx_filter_hp: PackedFloat32Array = PackedFloat32Array()
 var _sfx_filter_prev: PackedFloat32Array = PackedFloat32Array()
 var _sfx_cursor: int = 0
+var _sfx_active_count: int = 0
 
 ## Track whether update_siren was called explicitly during the current frame.
 var _siren_updated_this_frame: bool = false
@@ -98,12 +112,24 @@ func _init_buffers() -> void:
 	if _noise_len > 0:
 		return
 
+	_alpha_master = 1.0 - exp(-INV_MIX_RATE / 0.025)
+	_alpha_mute = 1.0 - exp(-INV_MIX_RATE / 0.02)
+	_alpha_roll = 1.0 - exp(-INV_MIX_RATE / 0.04)
+	_alpha_wind = 1.0 - exp(-INV_MIX_RATE / 0.06)
+	_alpha_scrub = 1.0 - exp(-INV_MIX_RATE / 0.03)
+
 	_noise_len = int(MIX_RATE * NOISE_DURATION_SEC)
 	_noise_buffer.resize(_noise_len)
 	for i in range(_noise_len):
 		_noise_buffer[i] = randf() * 2.0 - 1.0
 
+	_mix_mono.resize(CHUNK_FRAMES)
 	_chunk_buffer.resize(CHUNK_FRAMES)
+	_silence_chunk.resize(CHUNK_FRAMES)
+	for i in range(CHUNK_FRAMES):
+		_mix_mono[i] = 0.0
+		_chunk_buffer[i] = Vector2.ZERO
+		_silence_chunk[i] = Vector2.ZERO
 
 	_sfx_active.resize(MAX_SFX_VOICES)
 	_sfx_wave.resize(MAX_SFX_VOICES)
@@ -122,6 +148,7 @@ func _init_buffers() -> void:
 	_sfx_filter_prev.resize(MAX_SFX_VOICES)
 	for i in range(MAX_SFX_VOICES):
 		_sfx_active[i] = 0
+	_sfx_active_count = 0
 
 
 func _setup_player() -> void:
@@ -152,6 +179,16 @@ func _process(delta: float) -> void:
 		_siren.update(delta, _last_siren_active, _last_siren_kind, _last_siren_speed)
 	_siren_updated_this_frame = false
 	_push_audio()
+
+
+func apply_quality_profile(profile: RenderQualityProfile) -> void:
+	if profile == null:
+		return
+	_max_frames_per_tick = clampi(profile.audio_max_frames_per_tick, CHUNK_FRAMES * 2, 1792)
+
+
+func get_max_frames_per_tick() -> int:
+	return _max_frames_per_tick
 
 
 func unlock() -> void:
@@ -302,11 +339,7 @@ func get_siren_synth() -> SirenSynth:
 
 
 func get_active_sfx_count() -> int:
-	var count := 0
-	for i in range(MAX_SFX_VOICES):
-		if _sfx_active[i] != 0:
-			count += 1
-	return count
+	return _sfx_active_count
 
 
 func _spawn_sfx(
@@ -327,6 +360,8 @@ func _spawn_sfx(
 	if slot == -1:
 		slot = _sfx_cursor
 		_sfx_cursor = (_sfx_cursor + 1) % MAX_SFX_VOICES
+	else:
+		_sfx_active_count += 1
 
 	_sfx_active[slot] = 1
 	_sfx_wave[slot] = wave
@@ -355,189 +390,340 @@ func _push_audio() -> void:
 	if playback == null:
 		return
 
-	var avail: int = playback.get_frames_available()
-	if avail <= 0:
+	var avail: int = mini(playback.get_frames_available(), _max_frames_per_tick)
+	if avail < CHUNK_FRAMES:
 		return
 
 	while avail >= CHUNK_FRAMES:
-		for i in range(CHUNK_FRAMES):
-			var s := _synthesize_sample()
-			_chunk_buffer[i] = Vector2(s, s)
-		playback.push_buffer(_chunk_buffer)
+		var is_silent: bool = synthesize_chunk(CHUNK_FRAMES)
+		playback.push_buffer(_silence_chunk if is_silent else _chunk_buffer)
 		avail -= CHUNK_FRAMES
 
-	for i in range(avail):
-		var s := _synthesize_sample()
-		playback.push_frame(Vector2(s, s))
 
-
-func _synthesize_sample() -> float:
-	var inv_sr := 1.0 / MIX_RATE
-	var master_alpha := 1.0 - exp(-inv_sr / 0.025)
-	_master_gain_current += (_master_gain_target - _master_gain_current) * master_alpha
+## Synthesizes `count` (<= CHUNK_FRAMES) stereo samples into `_chunk_buffer`.
+## Returns true when the entire chunk is silent (allowing direct push of `_silence_chunk`).
+func synthesize_chunk(count: int = CHUNK_FRAMES) -> bool:
+	var n: int = clampi(count, 0, CHUNK_FRAMES)
+	if n <= 0:
+		return true
 
 	if _muted or _paused:
-		# Still decay continuous gains smoothly to zero to prevent unpause pops.
-		var mute_alpha := 1.0 - exp(-inv_sr / 0.02)
-		_roll_gain_current *= (1.0 - mute_alpha)
-		_wind_gain_current *= (1.0 - mute_alpha)
-		_scrub_gain_current *= (1.0 - mute_alpha)
-		var siren_tail := _siren.next_sample(MIX_RATE)
-		return _soft_clip(siren_tail * _master_gain_current)
+		if (
+			_master_gain_current < 0.0002
+			and _roll_gain_current < 0.0002
+			and _wind_gain_current < 0.0002
+			and _scrub_gain_current < 0.0002
+			and not _siren.is_sounding()
+		):
+			_roll_gain_current = 0.0
+			_wind_gain_current = 0.0
+			_scrub_gain_current = 0.0
+			if _muted:
+				_master_gain_current = 0.0
+			return true
 
-	var mix := 0.0
-	mix += _sample_rolling(inv_sr)
-	mix += _sample_wind(inv_sr)
-	mix += _sample_scrub(inv_sr)
-	mix += _siren.next_sample(MIX_RATE)
-	mix += _sample_sfx_voices(inv_sr)
+		# Fast exponential decay across the entire chunk (0 per-sample exp calls).
+		var decay_block: float = pow(1.0 - _alpha_mute, float(n))
+		_roll_gain_current *= decay_block
+		_wind_gain_current *= decay_block
+		_scrub_gain_current *= decay_block
 
-	return _soft_clip(mix * _master_gain_current)
+		if not _siren.is_sounding():
+			_master_gain_current += (_master_gain_target - _master_gain_current) * (
+				1.0 - pow(1.0 - _alpha_master, float(n))
+			)
+			return true
 
+		for i in range(n):
+			_mix_mono[i] = 0.0
+		_siren.add_block_into(_mix_mono, n, MIX_RATE)
+		_finalize_chunk(n)
+		return false
 
-func _sample_rolling(inv_sr: float) -> float:
-	var alpha := 1.0 - exp(-inv_sr / 0.04)
-	_roll_gain_current += (_roll_gain_target - _roll_gain_current) * alpha
-	_roll_freq_current += (_roll_freq_target - _roll_freq_current) * alpha
-	if _roll_gain_current < 0.0001:
-		return 0.0
+	# Fast-path total idle silence (e.g. parked grid with no active SFX/siren).
+	if (
+		_sfx_active_count == 0
+		and _roll_gain_current < 0.0001 and _roll_gain_target < 0.0001
+		and _wind_gain_current < 0.0001 and _wind_gain_target < 0.0001
+		and _scrub_gain_current < 0.0001 and _scrub_gain_target < 0.0001
+		and not _siren.is_sounding()
+	):
+		_master_gain_current += (_master_gain_target - _master_gain_current) * (
+			1.0 - pow(1.0 - _alpha_master, float(n))
+		)
+		return true
 
-	_roll_phase += _roll_freq_current * inv_sr
-	if _roll_phase >= 1.0:
-		_roll_phase -= floorf(_roll_phase)
+	for i in range(n):
+		_mix_mono[i] = 0.0
 
-	_roll_sub_phase += (_roll_freq_current * 1.98) * inv_sr
-	if _roll_sub_phase >= 1.0:
-		_roll_sub_phase -= floorf(_roll_sub_phase)
+	_mix_rolling_block(n)
+	_mix_wind_block(n)
+	_mix_scrub_block(n)
+	_siren.add_block_into(_mix_mono, n, MIX_RATE)
+	if _sfx_active_count > 0:
+		_mix_sfx_block(n)
 
-	var saw := 2.0 * _roll_phase - 1.0
-	var tri := 1.0 - 4.0 * absf(_roll_sub_phase - 0.5)
-	var raw := saw * 0.55 + tri * 0.45
-
-	_roll_hp_state = 0.94 * (_roll_hp_state + raw - _roll_hp_prev)
-	_roll_hp_prev = raw
-	var lp_fc := clampf(_roll_filter_fc, 80.0, MIX_RATE * 0.42)
-	var lp_alpha := clampf(1.0 - exp(-TAU * lp_fc * inv_sr), 0.01, 0.95)
-	_roll_lp_state += (_roll_hp_state - _roll_lp_state) * lp_alpha
-	return _roll_lp_state * _roll_gain_current
-
-
-func _sample_wind(inv_sr: float) -> float:
-	var alpha := 1.0 - exp(-inv_sr / 0.06)
-	_wind_gain_current += (_wind_gain_target - _wind_gain_current) * alpha
-	if _wind_gain_current < 0.0001:
-		return 0.0
-
-	var n := _noise_buffer[_wind_noise_idx]
-	_wind_noise_idx += 1
-	if _wind_noise_idx >= _noise_len:
-		_wind_noise_idx = 0
-
-	_wind_hp_state = 0.88 * (_wind_hp_state + n - _wind_hp_prev)
-	_wind_hp_prev = n
-	var lp_fc := clampf(_wind_filter_fc, 120.0, MIX_RATE * 0.42)
-	var lp_alpha := clampf(1.0 - exp(-TAU * lp_fc * inv_sr), 0.01, 0.95)
-	_wind_lp_state += (_wind_hp_state - _wind_lp_state) * lp_alpha
-	return _wind_lp_state * _wind_gain_current
+	_finalize_chunk(n)
+	return false
 
 
-func _sample_scrub(inv_sr: float) -> float:
-	var alpha := 1.0 - exp(-inv_sr / 0.03)
-	_scrub_gain_current += (_scrub_gain_target - _scrub_gain_current) * alpha
-	if _scrub_gain_current < 0.0001:
-		return 0.0
-
-	var n := _noise_buffer[_scrub_noise_idx]
-	_scrub_noise_idx += 1
-	if _scrub_noise_idx >= _noise_len:
-		_scrub_noise_idx = 0
-
-	# Guardrail plastic rib rattle modulation (~38 Hz)
-	_scrub_rattle_phase += 38.0 * inv_sr
-	if _scrub_rattle_phase >= 1.0:
-		_scrub_rattle_phase -= floorf(_scrub_rattle_phase)
-	var rattle := 0.72 + 0.28 * sin(_scrub_rattle_phase * TAU)
-
-	_scrub_hp_state = 0.76 * (_scrub_hp_state + n - _scrub_hp_prev)
-	_scrub_hp_prev = n
-	var lp_fc := clampf(_scrub_filter_fc, 400.0, MIX_RATE * 0.44)
-	var lp_alpha := clampf(1.0 - exp(-TAU * lp_fc * inv_sr), 0.01, 0.95)
-	_scrub_lp_state += (_scrub_hp_state - _scrub_lp_state) * lp_alpha
-	return _scrub_lp_state * rattle * _scrub_gain_current
+func get_last_chunk_buffer() -> PackedVector2Array:
+	return _chunk_buffer
 
 
-func _sample_sfx_voices(inv_sr: float) -> float:
-	var sum := 0.0
-	for i in range(MAX_SFX_VOICES):
-		if _sfx_active[i] == 0:
-			continue
+func _finalize_chunk(n: int) -> void:
+	var master_cur: float = _master_gain_current
+	var master_tgt: float = _master_gain_target
+	var alpha: float = _alpha_master
 
-		var delay := _sfx_delay[i]
-		if delay > 0.0:
-			_sfx_delay[i] = delay - inv_sr
-			continue
-
-		var age := _sfx_age[i] + inv_sr
-		var dur := _sfx_duration[i]
-		if age >= dur:
-			_sfx_active[i] = 0
-			continue
-		_sfx_age[i] = age
-
-		var t := age / dur
-		var mid_frac := _sfx_mid_frac[i]
-		var freq: float
-		if t <= mid_frac:
-			freq = lerpf(_sfx_freq_start[i], _sfx_freq_mid[i], t / mid_frac)
+	for i in range(n):
+		master_cur += (master_tgt - master_cur) * alpha
+		var x: float = _mix_mono[i] * master_cur
+		var clipped: float
+		if x <= -3.0:
+			clipped = -1.0
+		elif x >= 3.0:
+			clipped = 1.0
 		else:
-			freq = lerpf(_sfx_freq_mid[i], _sfx_freq_end[i], (t - mid_frac) / (1.0 - mid_frac))
+			var x2: float = x * x
+			clipped = x * (27.0 + x2) / (27.0 + 9.0 * x2)
+		_chunk_buffer[i] = Vector2(clipped, clipped)
 
-		# Attack/decay envelope to avoid clicks
-		var attack := clampf(age / 0.012, 0.0, 1.0)
-		var decay := pow(maxf(0.0, 1.0 - t), 1.75)
-		var env := attack * decay * _sfx_gain[i]
+	_master_gain_current = master_cur
 
-		var wave := _sfx_wave[i]
-		var raw := 0.0
-		if wave <= WAVE_SAW:
-			var p := _sfx_phase[i] + freq * inv_sr
-			if p >= 1.0:
-				p -= floorf(p)
-			_sfx_phase[i] = p
-			if wave == WAVE_SINE:
-				raw = sin(p * TAU)
-			elif wave == WAVE_TRIANGLE:
-				raw = 1.0 - 4.0 * absf(p - 0.5)
+
+func _mix_rolling_block(n: int) -> void:
+	if _roll_gain_current < 0.0001 and _roll_gain_target < 0.0001:
+		_roll_gain_current = 0.0
+		return
+
+	var alpha: float = _alpha_roll
+	var lp_fc: float = clampf(_roll_filter_fc, 80.0, MIX_RATE * 0.42)
+	var lp_alpha: float = clampf(1.0 - exp(-TAU * lp_fc * INV_MIX_RATE), 0.01, 0.95)
+
+	var gain_cur: float = _roll_gain_current
+	var gain_tgt: float = _roll_gain_target
+	var freq_cur: float = _roll_freq_current
+	var freq_tgt: float = _roll_freq_target
+	var phase: float = _roll_phase
+	var sub_phase: float = _roll_sub_phase
+	var hp_s: float = _roll_hp_state
+	var hp_prev: float = _roll_hp_prev
+	var lp_s: float = _roll_lp_state
+
+	for i in range(n):
+		gain_cur += (gain_tgt - gain_cur) * alpha
+		freq_cur += (freq_tgt - freq_cur) * alpha
+		if gain_cur < 0.0001:
+			continue
+
+		var step_p: float = freq_cur * INV_MIX_RATE
+		phase += step_p
+		if phase >= 1.0:
+			phase -= 1.0
+		sub_phase += step_p * 1.98
+		if sub_phase >= 1.0:
+			sub_phase -= 1.0
+
+		var saw: float = 2.0 * phase - 1.0
+		var tri: float = 1.0 - 4.0 * absf(sub_phase - 0.5)
+		var raw: float = saw * 0.55 + tri * 0.45
+
+		hp_s = 0.94 * (hp_s + raw - hp_prev)
+		hp_prev = raw
+		lp_s += (hp_s - lp_s) * lp_alpha
+		_mix_mono[i] += lp_s * gain_cur
+
+	_roll_gain_current = gain_cur
+	_roll_freq_current = freq_cur
+	_roll_phase = phase
+	_roll_sub_phase = sub_phase
+	_roll_hp_state = hp_s
+	_roll_hp_prev = hp_prev
+	_roll_lp_state = lp_s
+
+
+func _mix_wind_block(n: int) -> void:
+	if _wind_gain_current < 0.0001 and _wind_gain_target < 0.0001:
+		_wind_gain_current = 0.0
+		return
+
+	var alpha: float = _alpha_wind
+	var lp_fc: float = clampf(_wind_filter_fc, 120.0, MIX_RATE * 0.42)
+	var lp_alpha: float = clampf(1.0 - exp(-TAU * lp_fc * INV_MIX_RATE), 0.01, 0.95)
+
+	var gain_cur: float = _wind_gain_current
+	var gain_tgt: float = _wind_gain_target
+	var n_idx: int = _wind_noise_idx
+	var n_len: int = _noise_len
+	var hp_s: float = _wind_hp_state
+	var hp_prev: float = _wind_hp_prev
+	var lp_s: float = _wind_lp_state
+
+	for i in range(n):
+		gain_cur += (gain_tgt - gain_cur) * alpha
+		if gain_cur < 0.0001:
+			continue
+
+		var sample_n: float = _noise_buffer[n_idx]
+		n_idx += 1
+		if n_idx >= n_len:
+			n_idx = 0
+
+		hp_s = 0.88 * (hp_s + sample_n - hp_prev)
+		hp_prev = sample_n
+		lp_s += (hp_s - lp_s) * lp_alpha
+		_mix_mono[i] += lp_s * gain_cur
+
+	_wind_gain_current = gain_cur
+	_wind_noise_idx = n_idx
+	_wind_hp_state = hp_s
+	_wind_hp_prev = hp_prev
+	_wind_lp_state = lp_s
+
+
+func _mix_scrub_block(n: int) -> void:
+	if _scrub_gain_current < 0.0001 and _scrub_gain_target < 0.0001:
+		_scrub_gain_current = 0.0
+		return
+
+	var alpha: float = _alpha_scrub
+	var lp_fc: float = clampf(_scrub_filter_fc, 400.0, MIX_RATE * 0.44)
+	var lp_alpha: float = clampf(1.0 - exp(-TAU * lp_fc * INV_MIX_RATE), 0.01, 0.95)
+
+	var gain_cur: float = _scrub_gain_current
+	var gain_tgt: float = _scrub_gain_target
+	var n_idx: int = _scrub_noise_idx
+	var n_len: int = _noise_len
+	var rattle_p: float = _scrub_rattle_phase
+	var rattle_step: float = 38.0 * INV_MIX_RATE
+	var hp_s: float = _scrub_hp_state
+	var hp_prev: float = _scrub_hp_prev
+	var lp_s: float = _scrub_lp_state
+
+	for i in range(n):
+		gain_cur += (gain_tgt - gain_cur) * alpha
+		if gain_cur < 0.0001:
+			continue
+
+		var sample_n: float = _noise_buffer[n_idx]
+		n_idx += 1
+		if n_idx >= n_len:
+			n_idx = 0
+
+		rattle_p += rattle_step
+		if rattle_p >= 1.0:
+			rattle_p -= 1.0
+		# Triangle LFO rattle modulation avoids 22k sin()/sec during guardrail contact
+		var rattle: float = 0.72 + 0.28 * (1.0 - 4.0 * absf(rattle_p - 0.5))
+
+		hp_s = 0.76 * (hp_s + sample_n - hp_prev)
+		hp_prev = sample_n
+		lp_s += (hp_s - lp_s) * lp_alpha
+		_mix_mono[i] += lp_s * rattle * gain_cur
+
+	_scrub_gain_current = gain_cur
+	_scrub_noise_idx = n_idx
+	_scrub_rattle_phase = rattle_p
+	_scrub_hp_state = hp_s
+	_scrub_hp_prev = hp_prev
+	_scrub_lp_state = lp_s
+
+
+func _mix_sfx_block(n: int) -> void:
+	var n_len: int = _noise_len
+	var remaining_active: int = 0
+
+	for slot in range(MAX_SFX_VOICES):
+		if _sfx_active[slot] == 0:
+			continue
+
+		var delay: float = _sfx_delay[slot]
+		var age: float = _sfx_age[slot]
+		var dur: float = _sfx_duration[slot]
+		var inv_dur: float = 1.0 / dur
+		var f_start: float = _sfx_freq_start[slot]
+		var f_mid: float = _sfx_freq_mid[slot]
+		var f_end: float = _sfx_freq_end[slot]
+		var mid_frac: float = _sfx_mid_frac[slot]
+		var inv_mid: float = 1.0 / mid_frac
+		var inv_rem: float = 1.0 / (1.0 - mid_frac)
+		var v_gain: float = _sfx_gain[slot]
+		var wave: int = _sfx_wave[slot]
+		var phase: float = _sfx_phase[slot]
+		var n_idx: int = _sfx_noise_idx[slot]
+		var hp_s: float = _sfx_filter_hp[slot]
+		var hp_prev: float = _sfx_filter_prev[slot]
+		var lp_s: float = _sfx_filter_lp[slot]
+		var still_alive: bool = true
+
+		# Precompute bandpass filter alpha once per block using midpoint block frequency.
+		var bp_lp_alpha: float = 0.25
+		if wave == WAVE_BANDPASS_NOISE:
+			var t_mid: float = clampf((age + float(n) * 0.5 * INV_MIX_RATE) * inv_dur, 0.0, 1.0)
+			var f_blk: float = (
+				lerpf(f_start, f_mid, t_mid * inv_mid)
+				if t_mid <= mid_frac
+				else lerpf(f_mid, f_end, (t_mid - mid_frac) * inv_rem)
+			)
+			var fc: float = clampf(f_blk, 150.0, MIX_RATE * 0.44)
+			bp_lp_alpha = clampf(1.0 - exp(-TAU * fc * INV_MIX_RATE), 0.01, 0.95)
+
+		for i in range(n):
+			if delay > 0.0:
+				delay -= INV_MIX_RATE
+				continue
+
+			age += INV_MIX_RATE
+			if age >= dur:
+				_sfx_active[slot] = 0
+				still_alive = false
+				break
+
+			var t: float = age * inv_dur
+			var attack: float = minf(1.0, age * 83.333336) # 1 / 0.012
+			var u: float = 1.0 - t
+			var env: float = attack * (u * u) * v_gain
+
+			var raw: float = 0.0
+			if wave <= WAVE_SAW:
+				var freq: float = (
+					f_start + (f_mid - f_start) * (t * inv_mid)
+					if t <= mid_frac
+					else f_mid + (f_end - f_mid) * ((t - mid_frac) * inv_rem)
+				)
+				phase += freq * INV_MIX_RATE
+				if phase >= 1.0:
+					phase -= floorf(phase)
+				if wave == WAVE_SINE:
+					raw = sin(phase * TAU)
+				elif wave == WAVE_TRIANGLE:
+					raw = 1.0 - 4.0 * absf(phase - 0.5)
+				else:
+					raw = 2.0 * phase - 1.0
 			else:
-				raw = 2.0 * p - 1.0
-		else:
-			var n_idx := _sfx_noise_idx[i]
-			var n := _noise_buffer[n_idx]
-			n_idx += 1
-			if n_idx >= _noise_len:
-				n_idx = 0
-			_sfx_noise_idx[i] = n_idx
+				var sn: float = _noise_buffer[n_idx]
+				n_idx += 1
+				if n_idx >= n_len:
+					n_idx = 0
+				hp_s = 0.84 * (hp_s + sn - hp_prev)
+				hp_prev = sn
+				if wave == WAVE_HIGHPASS_NOISE:
+					raw = hp_s
+				else:
+					lp_s += (hp_s - lp_s) * bp_lp_alpha
+					raw = lp_s
 
-			var hp := 0.84 * (_sfx_filter_hp[i] + n - _sfx_filter_prev[i])
-			_sfx_filter_hp[i] = hp
-			_sfx_filter_prev[i] = n
-			if wave == WAVE_HIGHPASS_NOISE:
-				raw = hp
-			else:
-				var fc := clampf(freq, 150.0, MIX_RATE * 0.44)
-				var lp_alpha := clampf(1.0 - exp(-TAU * fc * inv_sr), 0.01, 0.95)
-				var lp := _sfx_filter_lp[i] + (hp - _sfx_filter_lp[i]) * lp_alpha
-				_sfx_filter_lp[i] = lp
-				raw = lp
+			_mix_mono[i] += raw * env
 
-		sum += raw * env
-	return sum
+		_sfx_delay[slot] = delay
+		_sfx_age[slot] = age
+		_sfx_phase[slot] = phase
+		_sfx_noise_idx[slot] = n_idx
+		_sfx_filter_hp[slot] = hp_s
+		_sfx_filter_prev[slot] = hp_prev
+		_sfx_filter_lp[slot] = lp_s
+		if still_alive:
+			remaining_active += 1
 
-
-func _soft_clip(x: float) -> float:
-	if x <= -3.0:
-		return -1.0
-	if x >= 3.0:
-		return 1.0
-	var x2 := x * x
-	return x * (27.0 + x2) / (27.0 + 9.0 * x2)
+	_sfx_active_count = remaining_active

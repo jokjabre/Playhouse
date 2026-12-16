@@ -56,6 +56,16 @@ class PhysicsScratch extends RefCounted:
 	var lane_centers: PackedFloat32Array = PackedFloat32Array()
 	var collision_spatial_index: SpatialIndex.TrackSpatialIndex = null
 
+	## Cached config-derived constants (recomputed only when physics config values change).
+	var cached_cfg_fp: float = -1.0
+	var cached_cfg_ang_damp: float = -1.0
+	var cached_cfg_gravity: float = -1.0
+	var cached_rot_damp_scale: float = 1.0
+	var cached_level_k: float = 44.0
+	var cached_pitch_damp: float = 12.735
+	var cached_roll_damp: float = 12.143
+	var cached_loop_min_grav_speed: float = 10.07
+
 	func _init() -> void:
 		water_indices.resize(16)
 		sample_hints.resize(16)
@@ -65,6 +75,21 @@ class PhysicsScratch extends RefCounted:
 		lane_occ.resize(10)
 		lane_centers.resize(10)
 		collision_spatial_index = SpatialIndex.create_track_spatial_index(16)
+
+	func sync_physics_config_cache(cfg: PresetTypes.PhysicsConfigData) -> void:
+		var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
+		var ang_d: float = cfg.angular_damping
+		var grav: float = cfg.gravity
+		if fp != cached_cfg_fp or ang_d != cached_cfg_ang_damp:
+			cached_cfg_fp = fp
+			cached_cfg_ang_damp = ang_d
+			cached_rot_damp_scale = clampf(ang_d / 0.55, 0.25, 3.0)
+			cached_level_k = 44.0 + fp * 18.0
+			cached_pitch_damp = maxf(2.0 * sqrt(cached_level_k) * 0.96, 6.2 * cached_rot_damp_scale + fp * 7.5)
+			cached_roll_damp = maxf(2.0 * sqrt(cached_level_k - 4.0) * 0.96, 5.6 * cached_rot_damp_scale + fp * 7.0)
+		if grav != cached_cfg_gravity:
+			cached_cfg_gravity = grav
+			cached_loop_min_grav_speed = sqrt(maxf(0.0, grav) * 7.5) + 1.5
 
 	func ensure_racers(racer_count: int) -> void:
 		if water_indices.size() < racer_count:

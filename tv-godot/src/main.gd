@@ -41,6 +41,8 @@ var _embedded_mode: bool = false
 var _bridge_ready_emitted: bool = false
 var _state_emit_epoch: int = 0
 var _diagnostics_timer: float = 0.0
+var _active_location_id: String = EnvironmentRegistry.DEFAULT_LOCATION_ID
+var _active_quality_profile: RenderQualityProfile = null
 
 ## Pre-allocated web bridge payloads (zero per-frame heap allocations in _process).
 var _ready_payload: Dictionary = {
@@ -82,6 +84,9 @@ func _ready() -> void:
 	_setup_remote_and_director()
 	_setup_hotkey_handlers()
 
+	if _perf_scaler != null:
+		_apply_quality_profile(_perf_scaler.get_quality_profile())
+
 	if OS.has_feature("web"):
 		set_embedded_mode(true)
 
@@ -98,12 +103,14 @@ func _process(delta: float) -> void:
 	if _director == null:
 		return
 
+	# Clamp visual/sim step to 50ms so OS/GC pauses never cause multi-frame jumps or physics spirals.
+	var frame_dt: float = minf(maxf(0.0, delta), 0.05)
 	var aspect: float = _compute_viewport_aspect()
-	var pose: CameraModes.CameraPose = _director.step(delta, aspect)
+	var pose: CameraModes.CameraPose = _director.step(frame_dt, aspect)
 	_apply_camera_pose(pose)
 
 	var paused: bool = _director.is_paused
-	var visual_dt: float = 0.0 if paused else maxf(0.0, delta)
+	var visual_dt: float = 0.0 if paused else frame_dt
 	_visual_elapsed += visual_dt
 
 	_update_visual_world(visual_dt, pose)
@@ -358,7 +365,50 @@ func _setup_audio_and_scaler() -> void:
 
 	_perf_scaler = TvPerfScaler.new()
 	_perf_scaler.name = "TvPerfScaler"
+	_perf_scaler.set_mobile_tv_mode(OS.has_feature("android") or OS.has_feature("mobile"))
+	_perf_scaler.quality_profile_changed.connect(_on_quality_profile_changed)
 	add_child(_perf_scaler)
+
+
+func _on_quality_profile_changed(profile: RenderQualityProfile) -> void:
+	_apply_quality_profile(profile)
+
+
+func _apply_quality_profile(profile: RenderQualityProfile) -> void:
+	if profile == null:
+		return
+	_active_quality_profile = profile
+	if _environment != null:
+		_environment.apply_quality_profile(profile)
+	if _track_renderer != null:
+		_track_renderer.apply_quality_profile(profile)
+	if _car_renderer != null:
+		_car_renderer.apply_quality_profile(profile)
+	if _particle_pool != null:
+		_particle_pool.apply_quality_profile(profile)
+	if _sound_engine != null:
+		_sound_engine.apply_quality_profile(profile)
+	if _director != null:
+		_director.set_max_physics_substeps(profile.max_physics_substeps)
+
+
+func _ensure_environment_for_location(location_id: String) -> void:
+	if _env_registry == null or _world_root == null:
+		return
+	var resolved_id: String = _env_registry.resolve_location_id(location_id)
+	if _environment != null and _active_location_id == resolved_id:
+		return
+	if _environment != null:
+		_environment.teardown_environment()
+		if _environment.get_parent() == _world_root:
+			_world_root.remove_child(_environment)
+		_environment.queue_free()
+	_environment = _env_registry.create_provider(resolved_id)
+	_active_location_id = resolved_id
+	_world_root.add_child(_environment)
+	_world_root.move_child(_environment, 1)
+	if _active_quality_profile != null:
+		_environment.apply_quality_profile(_active_quality_profile)
 
 
 func _setup_ui_nodes() -> void:
@@ -591,7 +641,7 @@ func _process_simulation_events(dt: float) -> void:
 				if _particle_pool != null:
 					_particle_pool.emit_splash(r.pos, 1.45)
 				if _environment != null:
-					_environment.trigger_ocean_ripple(r.pos)
+					_environment.trigger_surface_impact(r.pos, 1.0)
 			if events[eo + 5] > 0.25 and _spark_cooldown <= 0.0:
 				_spark_cooldown = 0.06
 				if _particle_pool != null:
@@ -647,18 +697,33 @@ func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
 	var preset := _director.active_preset
 	var physics_cfg: PresetTypes.PhysicsConfigData = preset.physics if preset != null else null
 	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
+	var location_id: String = EnvironmentRegistry.DEFAULT_LOCATION_ID
+	if preset != null and preset.extra_fields != null:
+		location_id = str(preset.extra_fields.get(
+			"locationId",
+			preset.extra_fields.get("location_id", EnvironmentRegistry.DEFAULT_LOCATION_ID)
+		))
 
+	_ensure_environment_for_location(location_id)
 	_refresh_emergency_siren_cache(racers)
 
 	if _environment != null:
 		_environment.setup_environment(course, lighting_mode, physics_cfg)
+		if _active_quality_profile != null:
+			_environment.apply_quality_profile(_active_quality_profile)
 	if _track_renderer != null:
 		_track_renderer.setup_course(course, physics_cfg, lighting_mode)
 		_track_renderer.set_start_countdown_state(3, true)
+		if _active_quality_profile != null:
+			_track_renderer.apply_quality_profile(_active_quality_profile)
 	if _car_renderer != null:
 		_car_renderer.setup_pack(racers, physics_cfg, lighting_mode)
+		if _active_quality_profile != null:
+			_car_renderer.apply_quality_profile(_active_quality_profile)
 	if _particle_pool != null:
 		_particle_pool.clear()
+		if _active_quality_profile != null:
+			_particle_pool.apply_quality_profile(_active_quality_profile)
 	if _hud != null and preset != null:
 		_hud.set_show_info(preset, _director.is_paused)
 

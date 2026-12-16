@@ -310,6 +310,11 @@ func get_step_events() -> PackedFloat32Array:
 	return sim_step.state_buffer.events
 
 
+func set_max_physics_substeps(max_steps: int) -> void:
+	if fixed_step != null:
+		fixed_step.set_max_steps_per_frame(max_steps)
+
+
 func get_last_sub_steps_run() -> int:
 	return fixed_step.last_steps_run
 

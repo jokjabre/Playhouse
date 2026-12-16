@@ -229,7 +229,9 @@ static func build_chunk_mesh(
 	var lanes: int = clampi(course.track_lanes if course.track_lanes > 0 else roundi(course.track_half_width / 0.7), 1, 10)
 	var floor_steps: int = lanes * 2 if lanes <= 2 else lanes
 	var wall_h: float = clampf(rail_height, 0.25, 1.0)
-	var rg := TrackGeometry.TrackRailGeometry.new()
+	var rg_pool: Array[TrackGeometry.TrackRailGeometry] = []
+	var floor_under_arr := PackedFloat32Array()
+	var sec_ao_arr := PackedFloat32Array()
 
 	var reg_floor := _MeshAccum.new()
 	var loop_floor := _MeshAccum.new()
@@ -245,8 +247,9 @@ static func build_chunk_mesh(
 		var floor_acc: _MeshAccum = loop_floor if is_loop else reg_floor
 		var rail_acc: _MeshAccum = loop_rails if is_loop else reg_rails
 
-		_append_closed_floor_run(floor_acc, run_samples, wall_h, floor_steps, rg, cap_start, cap_end)
-		_append_closed_rails_run(rail_acc, run_samples, wall_h, rg, cap_start, cap_end)
+		_precompute_run_geometry(run_samples, wall_h, rg_pool, floor_under_arr, sec_ao_arr)
+		_append_closed_floor_run(floor_acc, run_samples, rg_pool, floor_under_arr, sec_ao_arr, floor_steps, cap_start, cap_end)
+		_append_closed_rails_run(rail_acc, run_samples, rg_pool, sec_ao_arr, cap_start, cap_end)
 
 	_commit_surface_if_nonempty(mesh, reg_floor, materials.track_mat, SURFACE_REGULAR_FLOOR, result)
 	_commit_surface_if_nonempty(mesh, loop_floor, materials.loop_floor_mat, SURFACE_LOOP_FLOOR, result)
@@ -255,6 +258,29 @@ static func build_chunk_mesh(
 
 	_collect_chunk_props(course, slice, samples, s_idx0, s_idx1, result)
 	return result
+
+
+static func _precompute_run_geometry(
+	run_samples: Array[SimTypes.TrackSampleData],
+	wall_h: float,
+	rg_pool: Array[TrackGeometry.TrackRailGeometry],
+	floor_under_arr: PackedFloat32Array,
+	sec_ao_arr: PackedFloat32Array
+) -> void:
+	var n: int = run_samples.size()
+	while rg_pool.size() < n:
+		rg_pool.append(TrackGeometry.TrackRailGeometry.new())
+	if floor_under_arr.size() < n:
+		floor_under_arr.resize(n)
+	if sec_ao_arr.size() < n:
+		sec_ao_arr.resize(n)
+
+	for i in range(n):
+		var smp := run_samples[i]
+		var rg := rg_pool[i]
+		TrackGeometry.compute_track_rail_geometry_into(smp, wall_h, rg)
+		floor_under_arr[i] = FLOOR_THICKNESS / maxf(0.6, cos(rg.bank_angle))
+		sec_ao_arr[i] = _sample_section_ao(smp)
 
 
 static func _commit_surface_if_nonempty(
@@ -349,9 +375,10 @@ static func _sample_section_ao(smp: SimTypes.TrackSampleData) -> float:
 static func _append_closed_floor_run(
 	acc: _MeshAccum,
 	run_samples: Array[SimTypes.TrackSampleData],
-	wall_h: float,
+	rg_pool: Array[TrackGeometry.TrackRailGeometry],
+	floor_under_arr: PackedFloat32Array,
+	sec_ao_arr: PackedFloat32Array,
 	floor_steps: int,
-	rg: TrackGeometry.TrackRailGeometry,
 	cap_start: bool,
 	cap_end: bool
 ) -> void:
@@ -362,20 +389,22 @@ static func _append_closed_floor_run(
 	var right_start: int = 0
 	var bot_start: int = 0
 	var left_start: int = 0
+	var inv_floor_steps: float = 1.0 / float(floor_steps)
 
 	# 1. Top driving surface (left -> right, +flat_right cross tangent = +flat_up).
 	for i in range(n):
 		var smp := run_samples[i]
-		TrackGeometry.compute_track_rail_geometry_into(smp, wall_h, rg)
-		var floor_under: float = FLOOR_THICKNESS / maxf(0.6, cos(rg.bank_angle))
-		var sec_ao: float = _sample_section_ao(smp)
+		var rg := rg_pool[i]
+		var sec_ao: float = sec_ao_arr[i]
 		var v_coord: float = smp.s * 0.25
+		var outer_ao: float = 0.88 * sec_ao
+		var outer_col := Color(outer_ao, outer_ao, outer_ao, 1.0)
 
 		var p_left_outer := smp.pos + rg.flat_right * (rg.left_wall_x - WALL_THICKNESS) + rg.flat_up * (rg.left_floor_y - 0.005)
-		acc.push_vertex(p_left_outer, rg.flat_up, Vector2(0.02, v_coord), Color(0.88 * sec_ao, 0.88 * sec_ao, 0.88 * sec_ao, 1.0))
+		acc.push_vertex(p_left_outer, rg.flat_up, Vector2(0.02, v_coord), outer_col)
 
 		for k in range(floor_steps + 1):
-			var frac: float = float(k) / float(floor_steps)
+			var frac: float = float(k) * inv_floor_steps
 			var edge_dist: float = minf(frac, 1.0 - frac)
 			var corner_ao: float = (0.90 if edge_dist < 0.01 else (0.96 if edge_dist < 0.26 else 1.0)) * sec_ao
 			var lx: float = lerpf(rg.left_wall_x, rg.right_wall_x, frac)
@@ -384,28 +413,17 @@ static func _append_closed_floor_run(
 			acc.push_vertex(pt, rg.flat_up, Vector2(0.2 + 0.6 * frac, v_coord), Color(corner_ao, corner_ao, corner_ao, 1.0))
 
 		var p_right_outer := smp.pos + rg.flat_right * (rg.right_wall_x + WALL_THICKNESS) + rg.flat_up * (rg.right_floor_y - 0.005)
-		acc.push_vertex(p_right_outer, rg.flat_up, Vector2(0.98, v_coord), Color(0.88 * sec_ao, 0.88 * sec_ao, 0.88 * sec_ao, 1.0))
+		acc.push_vertex(p_right_outer, rg.flat_up, Vector2(0.98, v_coord), outer_col)
 
-	for i in range(n - 1):
-		for j in range(top_cols - 1):
-			var a: int = top_start + i * top_cols + j
-			var b: int = top_start + (i + 1) * top_cols + j
-			var c: int = top_start + (i + 1) * top_cols + (j + 1)
-			var d: int = top_start + i * top_cols + (j + 1)
-			acc.indices.append(a)
-			acc.indices.append(b)
-			acc.indices.append(d)
-			acc.indices.append(b)
-			acc.indices.append(c)
-			acc.indices.append(d)
+	_stitch_quad_strip(acc, top_start, n, top_cols)
 
 	# 2. Right outer edge (top -> bottom, -flat_up cross tangent = +flat_right).
 	right_start = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
-		TrackGeometry.compute_track_rail_geometry_into(smp, wall_h, rg)
-		var floor_under: float = FLOOR_THICKNESS / maxf(0.6, cos(rg.bank_angle))
-		var sec_ao: float = _sample_section_ao(smp) * 0.86
+		var rg := rg_pool[i]
+		var floor_under: float = floor_under_arr[i]
+		var sec_ao: float = sec_ao_arr[i] * 0.86
 		var v_coord: float = smp.s * 0.25
 		var rx: float = rg.right_wall_x + WALL_THICKNESS
 		var pt_top := smp.pos + rg.flat_right * rx + rg.flat_up * (rg.right_floor_y - 0.005)
@@ -418,23 +436,24 @@ static func _append_closed_floor_run(
 	bot_start = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
-		TrackGeometry.compute_track_rail_geometry_into(smp, wall_h, rg)
-		var floor_under: float = FLOOR_THICKNESS / maxf(0.6, cos(rg.bank_angle))
-		var sec_ao: float = _sample_section_ao(smp) * 0.78
+		var rg := rg_pool[i]
+		var floor_under: float = floor_under_arr[i]
+		var sec_ao: float = sec_ao_arr[i] * 0.78
 		var v_coord: float = smp.s * 0.25
+		var bot_col := Color(sec_ao, sec_ao, sec_ao, 1.0)
 		var p_r := smp.pos + rg.flat_right * (rg.right_wall_x + WALL_THICKNESS) + rg.flat_up * (rg.right_floor_y - floor_under)
 		var p_l := smp.pos + rg.flat_right * (rg.left_wall_x - WALL_THICKNESS) + rg.flat_up * (rg.left_floor_y - floor_under)
-		acc.push_vertex(p_r, -rg.flat_up, Vector2(0.12, v_coord), Color(sec_ao, sec_ao, sec_ao, 1.0))
-		acc.push_vertex(p_l, -rg.flat_up, Vector2(0.02, v_coord), Color(sec_ao, sec_ao, sec_ao, 1.0))
+		acc.push_vertex(p_r, -rg.flat_up, Vector2(0.12, v_coord), bot_col)
+		acc.push_vertex(p_l, -rg.flat_up, Vector2(0.02, v_coord), bot_col)
 	_stitch_quad_strip(acc, bot_start, n, 2)
 
 	# 4. Left outer edge (bottom -> top, +flat_up cross tangent = -flat_right).
 	left_start = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
-		TrackGeometry.compute_track_rail_geometry_into(smp, wall_h, rg)
-		var floor_under: float = FLOOR_THICKNESS / maxf(0.6, cos(rg.bank_angle))
-		var sec_ao: float = _sample_section_ao(smp) * 0.86
+		var rg := rg_pool[i]
+		var floor_under: float = floor_under_arr[i]
+		var sec_ao: float = sec_ao_arr[i] * 0.86
 		var v_coord: float = smp.s * 0.25
 		var lx: float = rg.left_wall_x - WALL_THICKNESS
 		var pt_bot := smp.pos + rg.flat_right * lx + rg.flat_up * (rg.left_floor_y - floor_under)
@@ -444,20 +463,18 @@ static func _append_closed_floor_run(
 	_stitch_quad_strip(acc, left_start, n, 2)
 
 	if cap_start:
-		_append_rect_end_cap(acc, run_samples[0], wall_h, rg, true)
+		_append_rect_end_cap(acc, run_samples[0], rg_pool[0], floor_under_arr[0], true)
 	if cap_end:
-		_append_rect_end_cap(acc, run_samples[n - 1], wall_h, rg, false)
+		_append_rect_end_cap(acc, run_samples[n - 1], rg_pool[n - 1], floor_under_arr[n - 1], false)
 
 
 static func _append_rect_end_cap(
 	acc: _MeshAccum,
 	smp: SimTypes.TrackSampleData,
-	wall_h: float,
 	rg: TrackGeometry.TrackRailGeometry,
+	floor_under: float,
 	is_start: bool
 ) -> void:
-	TrackGeometry.compute_track_rail_geometry_into(smp, wall_h, rg)
-	var floor_under: float = FLOOR_THICKNESS / maxf(0.6, cos(rg.bank_angle))
 	var lx: float = rg.left_wall_x - WALL_THICKNESS
 	var rx: float = rg.right_wall_x + WALL_THICKNESS
 	var tl := smp.pos + rg.flat_right * lx + rg.flat_up * (rg.left_floor_y - 0.005)
@@ -480,20 +497,20 @@ static func _append_rect_end_cap(
 static func _append_closed_rails_run(
 	acc: _MeshAccum,
 	run_samples: Array[SimTypes.TrackSampleData],
-	wall_h: float,
-	rg: TrackGeometry.TrackRailGeometry,
+	rg_pool: Array[TrackGeometry.TrackRailGeometry],
+	sec_ao_arr: PackedFloat32Array,
 	cap_start: bool,
 	cap_end: bool
 ) -> void:
-	_append_single_rail_run(acc, run_samples, wall_h, rg, true, cap_start, cap_end)
-	_append_single_rail_run(acc, run_samples, wall_h, rg, false, cap_start, cap_end)
+	_append_single_rail_run(acc, run_samples, rg_pool, sec_ao_arr, true, cap_start, cap_end)
+	_append_single_rail_run(acc, run_samples, rg_pool, sec_ao_arr, false, cap_start, cap_end)
 
 
 static func _append_single_rail_run(
 	acc: _MeshAccum,
 	run_samples: Array[SimTypes.TrackSampleData],
-	wall_h: float,
-	rg: TrackGeometry.TrackRailGeometry,
+	rg_pool: Array[TrackGeometry.TrackRailGeometry],
+	sec_ao_arr: PackedFloat32Array,
 	is_left: bool,
 	cap_start: bool,
 	cap_end: bool
@@ -507,8 +524,8 @@ static func _append_single_rail_run(
 	# Outer vertical face (bottom -> rim_base -> top on left; top -> rim_base -> bottom on right).
 	for i in range(n):
 		var smp := run_samples[i]
-		TrackGeometry.compute_track_rail_geometry_into(smp, wall_h, rg)
-		var sec_ao: float = _sample_section_ao(smp)
+		var rg := rg_pool[i]
+		var sec_ao: float = sec_ao_arr[i]
 		var x_outer: float = (rg.left_wall_x - WALL_THICKNESS) if is_left else (rg.right_wall_x + WALL_THICKNESS)
 		var y_bot: float = rg.left_floor_y if is_left else rg.right_floor_y
 		var y_top: float = rg.left_top_y if is_left else rg.right_top_y
@@ -518,38 +535,40 @@ static func _append_single_rail_run(
 
 		var wall_col := Color(0.90 * sec_ao, 0.90 * sec_ao, 0.90 * sec_ao, 0.44)
 		var rim_col := Color(0.95 * sec_ao, 0.88 * sec_ao, 0.82 * sec_ao, 1.0)
+		var base_p := smp.pos + rg.flat_right * x_outer
 
 		if is_left:
-			acc.push_vertex(smp.pos + rg.flat_right * x_outer + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
-			acc.push_vertex(smp.pos + rg.flat_right * x_outer + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
-			acc.push_vertex(smp.pos + rg.flat_right * x_outer + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
+			acc.push_vertex(base_p + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
+			acc.push_vertex(base_p + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
+			acc.push_vertex(base_p + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
 		else:
-			acc.push_vertex(smp.pos + rg.flat_right * x_outer + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
-			acc.push_vertex(smp.pos + rg.flat_right * x_outer + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
-			acc.push_vertex(smp.pos + rg.flat_right * x_outer + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
+			acc.push_vertex(base_p + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
+			acc.push_vertex(base_p + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
+			acc.push_vertex(base_p + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
 	_stitch_quad_strip(acc, outer_start, n, 3)
 
 	# Top rim crest (left -> right, +flat_up).
 	top_start = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
-		TrackGeometry.compute_track_rail_geometry_into(smp, wall_h, rg)
-		var sec_ao: float = _sample_section_ao(smp)
+		var rg := rg_pool[i]
+		var sec_ao: float = sec_ao_arr[i]
 		var x_l: float = (rg.left_wall_x - WALL_THICKNESS) if is_left else rg.right_wall_x
 		var x_r: float = rg.left_wall_x if is_left else (rg.right_wall_x + WALL_THICKNESS)
 		var y_top: float = rg.left_top_y if is_left else rg.right_top_y
 		var rim_col := Color(0.98 * sec_ao, 0.90 * sec_ao, 0.84 * sec_ao, 1.0)
 		var v_coord: float = smp.s * 0.25
-		acc.push_vertex(smp.pos + rg.flat_right * x_l + rg.flat_up * y_top, rg.flat_up, Vector2(0.0, v_coord), rim_col)
-		acc.push_vertex(smp.pos + rg.flat_right * x_r + rg.flat_up * y_top, rg.flat_up, Vector2(1.0, v_coord), rim_col)
+		var top_off := smp.pos + rg.flat_up * y_top
+		acc.push_vertex(top_off + rg.flat_right * x_l, rg.flat_up, Vector2(0.0, v_coord), rim_col)
+		acc.push_vertex(top_off + rg.flat_right * x_r, rg.flat_up, Vector2(1.0, v_coord), rim_col)
 	_stitch_quad_strip(acc, top_start, n, 2)
 
 	# Inner vertical face (top -> rim_base -> bottom on left; bottom -> rim_base -> top on right).
 	inner_start = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
-		TrackGeometry.compute_track_rail_geometry_into(smp, wall_h, rg)
-		var sec_ao: float = _sample_section_ao(smp)
+		var rg := rg_pool[i]
+		var sec_ao: float = sec_ao_arr[i]
 		var x_inner: float = rg.left_wall_x if is_left else rg.right_wall_x
 		var y_bot: float = rg.left_floor_y if is_left else rg.right_floor_y
 		var y_top: float = rg.left_top_y if is_left else rg.right_top_y
@@ -559,47 +578,47 @@ static func _append_single_rail_run(
 
 		var wall_col := Color(0.92 * sec_ao, 0.92 * sec_ao, 0.92 * sec_ao, 0.44)
 		var rim_col := Color(0.95 * sec_ao, 0.88 * sec_ao, 0.82 * sec_ao, 1.0)
+		var base_p := smp.pos + rg.flat_right * x_inner
 
 		if is_left:
-			acc.push_vertex(smp.pos + rg.flat_right * x_inner + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
-			acc.push_vertex(smp.pos + rg.flat_right * x_inner + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
-			acc.push_vertex(smp.pos + rg.flat_right * x_inner + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
+			acc.push_vertex(base_p + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
+			acc.push_vertex(base_p + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
+			acc.push_vertex(base_p + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
 		else:
-			acc.push_vertex(smp.pos + rg.flat_right * x_inner + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
-			acc.push_vertex(smp.pos + rg.flat_right * x_inner + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
-			acc.push_vertex(smp.pos + rg.flat_right * x_inner + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
+			acc.push_vertex(base_p + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
+			acc.push_vertex(base_p + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
+			acc.push_vertex(base_p + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
 	_stitch_quad_strip(acc, inner_start, n, 3)
 
 	# Bottom edge (right -> left, -flat_up).
 	bot_start = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
-		TrackGeometry.compute_track_rail_geometry_into(smp, wall_h, rg)
-		var sec_ao: float = _sample_section_ao(smp) * 0.78
+		var rg := rg_pool[i]
+		var sec_ao: float = sec_ao_arr[i] * 0.78
 		var x_l: float = (rg.left_wall_x - WALL_THICKNESS) if is_left else rg.right_wall_x
 		var x_r: float = rg.left_wall_x if is_left else (rg.right_wall_x + WALL_THICKNESS)
 		var y_bot: float = rg.left_floor_y if is_left else rg.right_floor_y
 		var bot_col := Color(sec_ao, sec_ao, sec_ao, 0.50)
 		var v_coord: float = smp.s * 0.25
-		acc.push_vertex(smp.pos + rg.flat_right * x_r + rg.flat_up * y_bot, -rg.flat_up, Vector2(1.0, v_coord), bot_col)
-		acc.push_vertex(smp.pos + rg.flat_right * x_l + rg.flat_up * y_bot, -rg.flat_up, Vector2(0.0, v_coord), bot_col)
+		var bot_off := smp.pos + rg.flat_up * y_bot
+		acc.push_vertex(bot_off + rg.flat_right * x_r, -rg.flat_up, Vector2(1.0, v_coord), bot_col)
+		acc.push_vertex(bot_off + rg.flat_right * x_l, -rg.flat_up, Vector2(0.0, v_coord), bot_col)
 	_stitch_quad_strip(acc, bot_start, n, 2)
 
 	if cap_start:
-		_append_rail_end_cap(acc, run_samples[0], wall_h, rg, is_left, true)
+		_append_rail_end_cap(acc, run_samples[0], rg_pool[0], is_left, true)
 	if cap_end:
-		_append_rail_end_cap(acc, run_samples[n - 1], wall_h, rg, is_left, false)
+		_append_rail_end_cap(acc, run_samples[n - 1], rg_pool[n - 1], is_left, false)
 
 
 static func _append_rail_end_cap(
 	acc: _MeshAccum,
 	smp: SimTypes.TrackSampleData,
-	wall_h: float,
 	rg: TrackGeometry.TrackRailGeometry,
 	is_left: bool,
 	is_start: bool
 ) -> void:
-	TrackGeometry.compute_track_rail_geometry_into(smp, wall_h, rg)
 	var x_l: float = (rg.left_wall_x - WALL_THICKNESS) if is_left else rg.right_wall_x
 	var x_r: float = rg.left_wall_x if is_left else (rg.right_wall_x + WALL_THICKNESS)
 	var y_b: float = rg.left_floor_y if is_left else rg.right_floor_y

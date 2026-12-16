@@ -20,6 +20,7 @@ var _lighting_presets: LightingPresets = LightingPresets.new()
 var _current_lighting_mode: String = "day"
 var _current_physics_config: PresetTypes.PhysicsConfigData = PresetTypes.PhysicsConfigData.new()
 var _current_preset: LightingPresets.LightingPresetData = null
+var _quality_profile: RenderQualityProfile = null
 
 var _world_env: WorldEnvironment = null
 var _sun_light: DirectionalLight3D = null
@@ -39,6 +40,8 @@ var _ocean_y: float = 0.0
 var _last_ocean_snap_x: float = 1.0e9
 var _last_ocean_snap_z: float = 1.0e9
 var _sun_focus: Vector3 = Vector3.ZERO
+var _static_rings_cleared: bool = false
+var _ripple_slot_hidden: PackedByteArray = PackedByteArray()
 
 var _ripple_cursor: int = 0
 var _ripple_active: PackedByteArray = PackedByteArray()
@@ -64,6 +67,7 @@ var _ring_base_color: Color = Color(0.96, 0.99, 1.0, 1.0)
 func _init() -> void:
 	name = "OverSeaEnvironment"
 	_ripple_active.resize(DYNAMIC_RIPPLE_COUNT)
+	_ripple_slot_hidden.resize(DYNAMIC_RIPPLE_COUNT)
 	_ripple_age.resize(DYNAMIC_RIPPLE_COUNT)
 	_ripple_x.resize(DYNAMIC_RIPPLE_COUNT)
 	_ripple_y.resize(DYNAMIC_RIPPLE_COUNT)
@@ -107,6 +111,27 @@ func setup_environment(
 	update_environment(0.0, _sun_focus)
 
 
+func apply_quality_profile(profile: RenderQualityProfile) -> void:
+	_quality_profile = profile
+	if _ocean_material != null:
+		var q_lvl: int = profile.env_detail_level if profile != null else 2
+		_ocean_material.set_shader_parameter("quality_level", q_lvl)
+	if _world_env != null and _sun_light != null:
+		_current_preset = _lighting_presets.configure_world_environment(
+			_world_env,
+			_current_lighting_mode,
+			_current_physics_config,
+			_quality_profile
+		)
+		_lighting_presets.configure_directional_light(
+			_sun_light,
+			_current_lighting_mode,
+			_current_physics_config,
+			_sun_focus,
+			_quality_profile
+		)
+
+
 func apply_lighting(
 	lighting_mode: String = "day",
 	physics_config: PresetTypes.PhysicsConfigData = null
@@ -121,13 +146,15 @@ func apply_lighting(
 	_current_preset = _lighting_presets.configure_world_environment(
 		_world_env,
 		_current_lighting_mode,
-		_current_physics_config
+		_current_physics_config,
+		_quality_profile
 	)
 	_lighting_presets.configure_directional_light(
 		_sun_light,
 		_current_lighting_mode,
 		_current_physics_config,
-		_sun_focus
+		_sun_focus,
+		_quality_profile
 	)
 	_apply_ocean_lighting_uniforms()
 
@@ -174,12 +201,22 @@ func teardown_environment() -> void:
 
 
 func update_sun_target(focus_pos: Vector3) -> void:
-	if _sun_light == null or _current_preset == null:
+	if _sun_light == null or _current_preset == null or not _sun_light.shadow_enabled:
 		return
-	if focus_pos.distance_squared_to(_sun_focus) < 0.25:
+	# Snap sun focus to a 5m grid to avoid per-frame directional shadow-map invalidation & shimmer.
+	var snapped := Vector3(
+		snappedf(focus_pos.x, 5.0),
+		snappedf(focus_pos.y, 5.0),
+		snappedf(focus_pos.z, 5.0)
+	)
+	if snapped.distance_squared_to(_sun_focus) < 1.0:
 		return
-	_sun_focus = focus_pos
+	_sun_focus = snapped
 	_sun_light.transform = _lighting_presets.compute_sun_transform(_current_preset.sun_offset, _sun_focus)
+
+
+func trigger_surface_impact(world_pos: Vector3, _intensity: float = 1.0) -> void:
+	trigger_ocean_ripple(world_pos)
 
 
 func trigger_ocean_ripple(world_pos: Vector3) -> void:
@@ -188,6 +225,7 @@ func trigger_ocean_ripple(world_pos: Vector3) -> void:
 	var slot: int = _ripple_cursor
 	_ripple_cursor = (_ripple_cursor + 1) % DYNAMIC_RIPPLE_COUNT
 	_ripple_active[slot] = 1
+	_ripple_slot_hidden[slot] = 0
 	_ripple_age[slot] = 0.0
 	_ripple_x[slot] = world_pos.x
 	_ripple_y[slot] = _ocean_y + 0.07 + float(slot) * 0.003
@@ -329,6 +367,8 @@ func _apply_ocean_lighting_uniforms() -> void:
 	_ocean_material.set_shader_parameter("sun_dir", _current_preset.sun_offset.normalized())
 	_ocean_material.set_shader_parameter("reflect_strength", clampf(cfg.visual_reflection, 0.0, 1.5))
 	_ocean_material.set_shader_parameter("spec_boost", _current_preset.ocean_spec_boost)
+	var q_lvl: int = _quality_profile.env_detail_level if _quality_profile != null else 2
+	_ocean_material.set_shader_parameter("quality_level", q_lvl)
 
 	_ring_base_color = _current_preset.foam_color
 
@@ -343,13 +383,17 @@ func _sync_ocean_splash_uniforms() -> void:
 
 
 func _update_static_splash_rings() -> bool:
-	var show_rings: bool = _ocean_visible and _splash_zone_active and _coastal_decor_visible
+	var allow_static: bool = _quality_profile == null or _quality_profile.env_detail_level >= 1
+	var show_rings: bool = _ocean_visible and _splash_zone_active and _coastal_decor_visible and allow_static
 	if not show_rings:
-		for i in range(STATIC_SPLASH_RING_COUNT):
-			_rings_multimesh.set_instance_transform(i, _hidden_xform)
-			_rings_multimesh.set_instance_color(i, _hidden_color)
+		if not _static_rings_cleared:
+			for i in range(STATIC_SPLASH_RING_COUNT):
+				_rings_multimesh.set_instance_transform(i, _hidden_xform)
+				_rings_multimesh.set_instance_color(i, _hidden_color)
+			_static_rings_cleared = true
 		return false
 
+	_static_rings_cleared = false
 	var base_y: float = _splash_water_level + 0.06
 	for i in range(STATIC_SPLASH_RING_COUNT):
 		var phase: float = fposmod(_elapsed * 0.36 + float(i) / float(STATIC_SPLASH_RING_COUNT), 1.0)
@@ -372,8 +416,10 @@ func _update_dynamic_ripples(dt: float) -> int:
 	for i in range(DYNAMIC_RIPPLE_COUNT):
 		var inst_idx: int = STATIC_SPLASH_RING_COUNT + i
 		if _ripple_active[i] == 0 or not _ocean_visible:
-			_rings_multimesh.set_instance_transform(inst_idx, _hidden_xform)
-			_rings_multimesh.set_instance_color(inst_idx, _hidden_color)
+			if _ripple_slot_hidden[i] == 0:
+				_rings_multimesh.set_instance_transform(inst_idx, _hidden_xform)
+				_rings_multimesh.set_instance_color(inst_idx, _hidden_color)
+				_ripple_slot_hidden[i] = 1
 			continue
 
 		var age: float = _ripple_age[i] + dt
@@ -381,6 +427,7 @@ func _update_dynamic_ripples(dt: float) -> int:
 		var t: float = age / DYNAMIC_RIPPLE_DURATION
 		if t >= 1.0:
 			_ripple_active[i] = 0
+			_ripple_slot_hidden[i] = 1
 			_rings_multimesh.set_instance_transform(inst_idx, _hidden_xform)
 			_rings_multimesh.set_instance_color(inst_idx, _hidden_color)
 			continue
@@ -401,8 +448,10 @@ func _update_dynamic_ripples(dt: float) -> int:
 
 func _reset_ripple_pool() -> void:
 	_ripple_cursor = 0
+	_static_rings_cleared = false
 	for i in range(DYNAMIC_RIPPLE_COUNT):
 		_ripple_active[i] = 0
+		_ripple_slot_hidden[i] = 0
 		_ripple_age[i] = 0.0
 		_ripple_x[i] = 0.0
 		_ripple_y[i] = 0.0
