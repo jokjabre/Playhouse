@@ -7,6 +7,8 @@ class_name SoundPackRegistry extends RefCounted
 const MIX_RATE: int = 22050
 const DEFAULT_PACK_ID: String = "plastic-toy"
 const PACK_IDS: Array[String] = ["plastic-toy", "diecast-metal", "real-cars"]
+const USER_AUDIO_DIR: String = "user://audio"
+const RES_AUDIO_DIR: String = "res://assets/audio"
 
 const CLIP_ROLLING: String = "rolling"
 const CLIP_WIND: String = "wind"
@@ -22,6 +24,15 @@ const CLIP_COUNTDOWN_TICK: String = "countdown_tick"
 const CLIP_COUNTDOWN_GO: String = "countdown_go"
 const CLIP_FANFARE_WIN: String = "fanfare_win"
 const CLIP_FANFARE_LOSE: String = "fanfare_lose"
+
+const LOOPING_CLIP_KEYS: Array[String] = [
+	CLIP_ROLLING,
+	CLIP_WIND,
+	CLIP_SCRUB,
+	CLIP_SIREN_POLICE,
+	CLIP_SIREN_FIRE,
+	CLIP_SIREN_AMBULANCE,
+]
 
 const ALL_CLIP_KEYS: Array[String] = [
 	CLIP_ROLLING,
@@ -41,7 +52,10 @@ const ALL_CLIP_KEYS: Array[String] = [
 ]
 
 static var _cached_banks: Dictionary = {}
+static var _cached_sources: Dictionary = {}
 static var _pack_specs: Dictionary = {}
+static var _clip_bakers: Dictionary = {}
+static var _search_dirs: Array[String] = [USER_AUDIO_DIR, RES_AUDIO_DIR]
 
 
 static func _ensure_specs() -> void:
@@ -140,41 +154,106 @@ static func cycle_next_pack(current_id: String) -> String:
 
 static func clear_cache() -> void:
 	_cached_banks.clear()
+	_cached_sources.clear()
 
 
 static func get_cached_pack_count() -> int:
 	return _cached_banks.size()
 
 
+static func is_looping_clip(clip_key: String) -> bool:
+	return LOOPING_CLIP_KEYS.has(clip_key)
+
+
+static func get_search_dirs() -> Array[String]:
+	return _search_dirs.duplicate()
+
+
+static func set_search_dirs(dirs: Array[String]) -> void:
+	_search_dirs.clear()
+	for d in dirs:
+		var clean: String = d.strip_edges().trim_suffix("/")
+		if not clean.is_empty():
+			_search_dirs.append(clean)
+	clear_cache()
+
+
+static func reset_search_dirs() -> void:
+	_search_dirs = [USER_AUDIO_DIR, RES_AUDIO_DIR]
+	clear_cache()
+
+
+static func get_clip_sources(pack_id: String) -> Dictionary:
+	var resolved := normalize_pack_id(pack_id)
+	if not _cached_sources.has(resolved):
+		get_wav_bank(resolved)
+	return (_cached_sources.get(resolved, {}) as Dictionary).duplicate()
+
+
+static func reload_pack(pack_id: String) -> Dictionary:
+	var resolved := normalize_pack_id(pack_id)
+	_cached_banks.erase(resolved)
+	_cached_sources.erase(resolved)
+	return get_wav_bank(resolved)
+
+
 static func get_wav_bank(pack_id: String) -> Dictionary:
 	_ensure_specs()
+	_ensure_clip_bakers()
 	var resolved := normalize_pack_id(pack_id)
 	if _cached_banks.has(resolved):
 		return _cached_banks[resolved] as Dictionary
 
 	var spec: Dictionary = _pack_specs[resolved] as Dictionary
-	var bank: Dictionary = _bake_pack_bank(spec)
+	var sources: Dictionary = {}
+	var bank: Dictionary = _load_or_bake_pack_bank(resolved, spec, sources)
 	_cached_banks[resolved] = bank
+	_cached_sources[resolved] = sources
 	return bank
 
 
-static func _bake_pack_bank(spec: Dictionary) -> Dictionary:
-	return {
-		CLIP_ROLLING: _bake_rolling_loop(spec),
-		CLIP_WIND: _bake_wind_loop(spec),
-		CLIP_SCRUB: _bake_scrub_loop(spec),
-		CLIP_SIREN_POLICE: _bake_siren_loop(spec, "police"),
-		CLIP_SIREN_FIRE: _bake_siren_loop(spec, "fire"),
-		CLIP_SIREN_AMBULANCE: _bake_siren_loop(spec, "ambulance"),
-		CLIP_BOOSTER: _bake_booster_sfx(spec),
-		CLIP_JUMP: _bake_jump_sfx(spec),
-		CLIP_LANDING: _bake_landing_sfx(spec),
-		CLIP_SPLASH: _bake_splash_sfx(spec),
-		CLIP_COUNTDOWN_TICK: _bake_countdown_sfx(false),
-		CLIP_COUNTDOWN_GO: _bake_countdown_sfx(true),
-		CLIP_FANFARE_WIN: _bake_fanfare_sfx(true),
-		CLIP_FANFARE_LOSE: _bake_fanfare_sfx(false),
+static func _ensure_clip_bakers() -> void:
+	if not _clip_bakers.is_empty():
+		return
+	_clip_bakers = {
+		CLIP_ROLLING: func(spec: Dictionary) -> AudioStreamWAV: return _bake_rolling_loop(spec),
+		CLIP_WIND: func(spec: Dictionary) -> AudioStreamWAV: return _bake_wind_loop(spec),
+		CLIP_SCRUB: func(spec: Dictionary) -> AudioStreamWAV: return _bake_scrub_loop(spec),
+		CLIP_SIREN_POLICE: func(spec: Dictionary) -> AudioStreamWAV: return _bake_siren_loop(spec, "police"),
+		CLIP_SIREN_FIRE: func(spec: Dictionary) -> AudioStreamWAV: return _bake_siren_loop(spec, "fire"),
+		CLIP_SIREN_AMBULANCE: func(spec: Dictionary) -> AudioStreamWAV: return _bake_siren_loop(spec, "ambulance"),
+		CLIP_BOOSTER: func(spec: Dictionary) -> AudioStreamWAV: return _bake_booster_sfx(spec),
+		CLIP_JUMP: func(spec: Dictionary) -> AudioStreamWAV: return _bake_jump_sfx(spec),
+		CLIP_LANDING: func(spec: Dictionary) -> AudioStreamWAV: return _bake_landing_sfx(spec),
+		CLIP_SPLASH: func(spec: Dictionary) -> AudioStreamWAV: return _bake_splash_sfx(spec),
+		CLIP_COUNTDOWN_TICK: func(_spec: Dictionary) -> AudioStreamWAV: return _bake_countdown_sfx(false),
+		CLIP_COUNTDOWN_GO: func(_spec: Dictionary) -> AudioStreamWAV: return _bake_countdown_sfx(true),
+		CLIP_FANFARE_WIN: func(_spec: Dictionary) -> AudioStreamWAV: return _bake_fanfare_sfx(true),
+		CLIP_FANFARE_LOSE: func(_spec: Dictionary) -> AudioStreamWAV: return _bake_fanfare_sfx(false),
 	}
+
+
+static func _load_or_bake_pack_bank(pack_id: String, spec: Dictionary, out_sources: Dictionary) -> Dictionary:
+	var bank: Dictionary = {}
+	for clip_key in ALL_CLIP_KEYS:
+		var should_loop: bool = is_looping_clip(clip_key)
+		var loaded_path: String = ""
+		var loaded_wav: AudioStreamWAV = null
+		for base_dir in _search_dirs:
+			var candidate := "%s/%s/%s.wav" % [base_dir, pack_id, clip_key]
+			var wav := WavFileLoader.load_wav(candidate, should_loop)
+			if wav != null:
+				loaded_wav = wav
+				loaded_path = candidate
+				break
+		if loaded_wav != null:
+			bank[clip_key] = loaded_wav
+			out_sources[clip_key] = "file:" + loaded_path
+		else:
+			var baker: Callable = _clip_bakers[clip_key] as Callable
+			bank[clip_key] = baker.call(spec) as AudioStreamWAV
+			out_sources[clip_key] = "synth"
+	return bank
 
 
 static func _bake_rolling_loop(spec: Dictionary) -> AudioStreamWAV:

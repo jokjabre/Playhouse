@@ -102,6 +102,11 @@ func set_sound_pack(pack_id: String) -> void:
 	_load_sound_pack(resolved)
 
 
+func reload_sound_pack() -> void:
+	SoundPackRegistry.reload_pack(_sound_pack_id)
+	_load_sound_pack(_sound_pack_id)
+
+
 func get_sound_pack_id() -> String:
 	return _sound_pack_id
 
