@@ -1,25 +1,159 @@
 name: Deploy to GitHub Pages
 
 on:
+  pull_request:
   push:
     branches: ['main']
+    tags:
+      - 'v*'
+      - 'tv-v*'
   workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Target deployment channel (dev deploys to /dev/, stable deploys to /)'
+        required: false
+        type: choice
+        default: dev
+        options:
+          - dev
+          - stable
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pr-tests-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  pr-tests:
+    name: PR Tests (Contracts & Godot)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Run web tests
+        run: npm test
+
+      - name: Validate contract JSON files
+        run: |
+          node -e "
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const dir = 'contracts';
+          const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
+          if (files.length === 0) throw new Error('No JSON files found in contracts/');
+          for (const file of files) {
+            JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+            console.log('Valid JSON:', path.join(dir, file));
+          }
+          const bp = JSON.parse(fs.readFileSync('contracts/builtin-presets.json', 'utf8'));
+          if (!bp.factoryPreset || !Array.isArray(bp.builtinPresets) || bp.builtinPresets.length < 1) {
+            throw new Error('Invalid contracts/builtin-presets.json structure');
+          }
+          console.log('Contracts JSON valid:', files.length, 'files,', bp.builtinPresets.length, 'builtin presets');
+          "
+
+      - name: Verify preset ID parity with src/storage/showPresets.ts
+        run: |
+          node --import tsx --input-type=module -e "
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import { FACTORY_SHOW_PRESET, BUILTIN_SHOW_PRESETS } from './src/storage/showPresets';
+
+          const bp = JSON.parse(fs.readFileSync('contracts/builtin-presets.json', 'utf8'));
+          assert.equal(bp.schemaVersion, 2);
+          assert.equal(bp.factoryPreset?.id, FACTORY_SHOW_PRESET.id, 'factoryPreset ID mismatch');
+          assert.deepEqual(
+            bp.builtinPresets.map((p) => p.id),
+            BUILTIN_SHOW_PRESETS.map((p) => p.id),
+            'builtinPresets ID list mismatch',
+          );
+
+          const stripVersion = ({ schemaVersion, ...rest }) => {
+            assert.equal(schemaVersion, 2);
+            return rest;
+          };
+          assert.deepEqual(stripVersion(bp.factoryPreset), stripVersion(FACTORY_SHOW_PRESET));
+          assert.deepEqual(bp.builtinPresets.map(stripVersion), BUILTIN_SHOW_PRESETS.map(stripVersion));
+          console.log('Preset IDs & full parity verified:', [FACTORY_SHOW_PRESET.id, ...BUILTIN_SHOW_PRESETS.map((p) => p.id)].join(', '));
+          "
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Godot Android Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/godot-android
+          file: docker/godot-android/Dockerfile
+          load: true
+          tags: playhouse-godot-android:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run Godot headless tests
+        env:
+          PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
+        run: ./docker/godot-android/run-tests.sh
+
+      - name: Export Godot Web engine and verify artifacts
+        env:
+          PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
+        run: |
+          ./docker/godot-android/build-web.sh
+          test -s public/godot/playhouse.js && test -s public/godot/playhouse.wasm && test -s public/godot/playhouse.pck
+
   build:
+    name: Build & Package Pages
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Resolve release channel
+        env:
+          INPUT_CHANNEL: ${{ inputs.channel || '' }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* || "${GITHUB_REF}" == refs/tags/tv-v* ]]; then
+            CHANNEL="stable"
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${INPUT_CHANNEL}" == "stable" ]]; then
+            CHANNEL="stable"
+          else
+            CHANNEL="dev"
+          fi
+
+          if [ "$CHANNEL" = "stable" ]; then
+            APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/playhouse-tv.apk"
+            ARCHIVE_NAME="web-stable.tar.gz"
+          else
+            APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/dev-latest/playhouse-tv-dev.apk"
+            ARCHIVE_NAME="web-dev.tar.gz"
+          fi
+
+          echo "RELEASE_CHANNEL=${CHANNEL}" >> "$GITHUB_ENV"
+          echo "RESOLVED_TV_APK_URL=${APK_URL}" >> "$GITHUB_ENV"
+          echo "WEB_ARCHIVE_NAME=${ARCHIVE_NAME}" >> "$GITHUB_ENV"
+          echo "Resolved Pages channel: ${CHANNEL} (APK URL: ${APK_URL})"
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -60,11 +194,70 @@ jobs:
           VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN || secrets.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID || secrets.VITE_FIREBASE_PROJECT_ID }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID || secrets.VITE_FIREBASE_APP_ID }}
-          VITE_TV_APK_URL: ${{ vars.VITE_TV_APK_URL || secrets.VITE_TV_APK_URL }}
+          VITE_TV_APK_URL: ${{ env.RESOLVED_TV_APK_URL }}
         run: npm run build
 
       - name: Verify Godot Web bundle artifacts
-        run: test -s dist/godot/playhouse.js && test -s dist/godot/playhouse.wasm && test -s dist/godot/playhouse.pck
+        run: |
+          test -s dist/godot/playhouse.js
+          test -s dist/godot/playhouse.wasm
+          test -s dist/godot/playhouse.pck
+          test -s dist/download/index.html
+
+      - name: Archive channel bundle
+        run: tar -czf "${WEB_ARCHIVE_NAME}" -C dist .
+
+      - name: Update Pages channel cache
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: pages-cache
+          name: GitHub Pages Channel Cache (Internal)
+          prerelease: true
+          make_latest: 'false'
+          body: |
+            Internal cache holding the latest `web-stable.tar.gz` and `web-dev.tar.gz` bundles so GitHub Pages serves stable at `/` and dev at `/dev/` without overwriting each other.
+          files: ${{ env.WEB_ARCHIVE_NAME }}
+
+      - name: Assemble combined Pages site (/ stable + /dev dev)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf site
+          mkdir -p site
+
+          if [ "$RELEASE_CHANNEL" = "stable" ]; then
+            cp -a dist/. site/
+            if gh release download pages-cache -p web-dev.tar.gz -D "$RUNNER_TEMP" 2>/dev/null; then
+              mkdir -p site/dev
+              tar -xzf "$RUNNER_TEMP/web-dev.tar.gz" -C site/dev
+              echo "Preserved existing /dev/ site from pages-cache."
+            fi
+          else
+            if gh release download pages-cache -p web-stable.tar.gz -D "$RUNNER_TEMP" 2>/dev/null; then
+              tar -xzf "$RUNNER_TEMP/web-stable.tar.gz" -C site
+              echo "Preserved existing stable / site from pages-cache."
+            else
+              echo "No cached stable build yet; seeding root / with stable /download redirect."
+              cp -a dist/. site/
+              STABLE_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/playhouse-tv.apk"
+              DEV_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/dev-latest/playhouse-tv-dev.apk"
+              mkdir -p site/download
+              sed \
+                -e "s|${DEV_APK_URL}|${STABLE_APK_URL}|g" \
+                -e "s|Dev Android TV|Android TV|g" \
+                dist/download/index.html > site/download/index.html
+            fi
+            rm -rf site/dev
+            mkdir -p site/dev
+            cp -a dist/. site/dev/
+          fi
+
+          test -s site/index.html
+          test -s site/download/index.html
+          if [ "$RELEASE_CHANNEL" = "dev" ]; then
+            test -s site/dev/index.html
+            test -s site/dev/download/index.html
+          fi
 
       - name: Setup Pages
         uses: actions/configure-pages@v6
@@ -72,10 +265,11 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: dist
+          path: site
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

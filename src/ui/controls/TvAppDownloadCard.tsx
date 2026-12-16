@@ -14,17 +14,25 @@ function normalizeTvApkUrl(rawUrl: string): string {
   return rawUrl.trim().replace(LEGACY_TV_LATEST_RE, '/releases/latest/download/');
 }
 
-function readTvApkUrl(): { url: string; isDirectApk: boolean } {
+function readTvApkUrl(): { url: string; isDirectApk: boolean; isDevChannel: boolean; fileName: string } {
   try {
     const raw = import.meta.env.VITE_TV_APK_URL;
     if (typeof raw === 'string' && raw.trim().length > 0) {
       const normalized = normalizeTvApkUrl(raw);
-      return { url: normalized, isDirectApk: /\.apk(?:$|[?#])/i.test(normalized) };
+      const isDirectApk = /\.apk(?:$|[?#])/i.test(normalized);
+      const isDevChannel = /dev-latest|playhouse-tv-dev\.apk/i.test(normalized);
+      const fileName = isDevChannel ? 'playhouse-tv-dev.apk' : 'playhouse-tv.apk';
+      return { url: normalized, isDirectApk, isDevChannel, fileName };
     }
   } catch {
     // Fall back to GitHub latest direct APK when env var is unavailable
   }
-  return { url: DEFAULT_TV_APK_URL, isDirectApk: true };
+  return {
+    url: DEFAULT_TV_APK_URL,
+    isDirectApk: true,
+    isDevChannel: false,
+    fileName: 'playhouse-tv.apk',
+  };
 }
 
 export function TvAppDownloadCard() {
@@ -32,7 +40,7 @@ export function TvAppDownloadCard() {
     return null;
   }
 
-  const { url, isDirectApk } = readTvApkUrl();
+  const { url, isDirectApk, isDevChannel, fileName } = readTvApkUrl();
 
   return (
     <div
@@ -42,23 +50,31 @@ export function TvAppDownloadCard() {
       <div className="space-y-0.5">
         <div className="text-xs font-display font-bold text-white flex items-center gap-1.5">
           <Tv className="w-4 h-4 text-[#FF5A0A] shrink-0" />
-          <span>Native Vulkan Android TV App</span>
+          <span>{isDevChannel ? 'Native Vulkan Android TV App (Dev)' : 'Native Vulkan Android TV App'}</span>
         </div>
         <p className="text-[11px] leading-snug text-slate-300">
-          Locked 60 FPS Vulkan rendering, 10-foot preset cards, and instant QR phone pairing.
+          {isDevChannel
+            ? 'Side-by-side Playhouse Dev build for testing latest main changes on Android TV.'
+            : 'Locked 60 FPS Vulkan rendering, 10-foot preset cards, and instant QR phone pairing.'}
         </p>
       </div>
 
       <a
         href={url}
-        download={isDirectApk ? 'playhouse-tv.apk' : undefined}
+        download={isDirectApk ? fileName : undefined}
         target="_blank"
         rel="noopener noreferrer"
         data-testid="tv-apk-download-link"
         className="w-full min-h-[44px] rounded-lg bg-slate-900/90 hover:bg-slate-700 border border-slate-600/80 px-3 py-2 text-xs font-display font-bold text-slate-100 flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
       >
         <Download className="w-3.5 h-3.5 text-[#FF5A0A] shrink-0" />
-        <span>{isDirectApk ? 'Download Android TV APK' : 'Get Android TV Release'}</span>
+        <span>
+          {isDirectApk
+            ? isDevChannel
+              ? 'Download Dev Android TV APK'
+              : 'Download Android TV APK'
+            : 'Get Android TV Release'}
+        </span>
       </a>
     </div>
   );

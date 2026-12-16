@@ -13,10 +13,15 @@ if ! command -v godot >/dev/null 2>&1 || ! command -v keytool >/dev/null 2>&1; t
     ANDROID_KEY_PASS \
     ANDROID_VERSION_CODE \
     ANDROID_VERSION_NAME \
+    ANDROID_PACKAGE_ID \
+    ANDROID_APP_NAME \
+    APK_OUTPUT_NAME \
     REQUIRE_PERSISTENT_KEYSTORE \
     PLAYHOUSE_FIREBASE_API_KEY \
     PLAYHOUSE_FIREBASE_PROJECT_ID \
     PLAYHOUSE_REMOTE_BASE_URL \
+    PLAYHOUSE_RELEASE_CHANNEL \
+    PLAYHOUSE_RELEASES_API_URL \
     GODOT_ANDROID_SDK_PATH \
     GODOT_TIMEOUT_SEC; do
     if [[ -n "${!var:-}" ]]; then
@@ -133,25 +138,35 @@ export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="${ks_path}"
 export GODOT_ANDROID_KEYSTORE_RELEASE_USER="${ks_alias}"
 export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="${ks_pass}"
 
-if [[ -n "${ANDROID_VERSION_CODE:-}" || -n "${ANDROID_VERSION_NAME:-}" ]]; then
+if [[ -n "${ANDROID_VERSION_CODE:-}" || -n "${ANDROID_VERSION_NAME:-}" || -n "${ANDROID_PACKAGE_ID:-}" || -n "${ANDROID_APP_NAME:-}" ]]; then
   presets_file="${PROJECT_DIR}/export_presets.cfg"
   project_file="${PROJECT_DIR}/project.godot"
   presets_backup="$(mktemp /tmp/playhouse-export-presets-XXXXXX.cfg)"
   project_backup="$(mktemp /tmp/playhouse-project-XXXXXX.godot)"
   cp "${presets_file}" "${presets_backup}"
   cp "${project_file}" "${project_backup}"
-  python3 - "${presets_file}" "${project_file}" "${ANDROID_VERSION_CODE:-}" "${ANDROID_VERSION_NAME:-}" <<'PY'
+  python3 - \
+    "${presets_file}" \
+    "${project_file}" \
+    "${ANDROID_VERSION_CODE:-}" \
+    "${ANDROID_VERSION_NAME:-}" \
+    "${ANDROID_PACKAGE_ID:-}" \
+    "${ANDROID_APP_NAME:-}" <<'PY'
 import re
 import sys
 
-presets_path, project_path, version_code, version_name = (
+presets_path, project_path, version_code, version_name, package_id, app_name = (
     sys.argv[1],
     sys.argv[2],
     sys.argv[3].strip(),
     sys.argv[4].strip(),
+    sys.argv[5].strip(),
+    sys.argv[6].strip(),
 )
 with open(presets_path, "r", encoding="utf-8") as fh:
     content = fh.read()
+with open(project_path, "r", encoding="utf-8") as pfh:
+    proj_content = pfh.read()
 
 if version_code:
     if not version_code.isdigit() or int(version_code) < 1:
@@ -166,8 +181,6 @@ if version_name:
     if count != 1:
         raise SystemExit("ERROR: Could not locate version/name in tv-godot/export_presets.cfg")
 
-    with open(project_path, "r", encoding="utf-8") as pfh:
-        proj_content = pfh.read()
     proj_content, pcount = re.subn(
         r'^config/version="[^"]*"$',
         f'config/version="{safe_name}"',
@@ -185,16 +198,50 @@ if version_name:
         )
     if pcount != 1:
         raise SystemExit("ERROR: Could not set config/version in tv-godot/project.godot")
-    with open(project_path, "w", encoding="utf-8") as pfh:
-        pfh.write(proj_content)
+
+if package_id:
+    if not re.match(r'^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$', package_id):
+        raise SystemExit(f"ERROR: Invalid ANDROID_PACKAGE_ID: {package_id!r}")
+    content, count = re.subn(
+        r'^package/unique_name="[^"]*"$',
+        f'package/unique_name="{package_id}"',
+        content,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise SystemExit("ERROR: Could not locate package/unique_name in tv-godot/export_presets.cfg")
+
+if app_name:
+    safe_app = app_name.replace('"', "")
+    content, count = re.subn(
+        r'^package/name="[^"]*"$',
+        f'package/name="{safe_app}"',
+        content,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise SystemExit("ERROR: Could not locate package/name in tv-godot/export_presets.cfg")
+    proj_content, pcount = re.subn(
+        r'^config/name="[^"]*"$',
+        f'config/name="{safe_app}"',
+        proj_content,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if pcount != 1:
+        raise SystemExit("ERROR: Could not locate config/name in tv-godot/project.godot")
 
 with open(presets_path, "w", encoding="utf-8") as fh:
     fh.write(content)
+with open(project_path, "w", encoding="utf-8") as pfh:
+    pfh.write(proj_content)
 PY
-  echo "==> Applied Android APK version overrides: versionCode=${ANDROID_VERSION_CODE:-unchanged}, versionName=${ANDROID_VERSION_NAME:-unchanged}"
+  echo "==> Applied Android APK overrides: package=${ANDROID_PACKAGE_ID:-unchanged}, name=${ANDROID_APP_NAME:-unchanged}, versionCode=${ANDROID_VERSION_CODE:-unchanged}, versionName=${ANDROID_VERSION_NAME:-unchanged}"
 fi
 
-if [[ -n "${PLAYHOUSE_FIREBASE_API_KEY:-}" || -n "${PLAYHOUSE_FIREBASE_PROJECT_ID:-}" || -n "${PLAYHOUSE_REMOTE_BASE_URL:-}" || -n "${ANDROID_VERSION_NAME:-}" || -n "${ANDROID_VERSION_CODE:-}" ]]; then
+if [[ -n "${PLAYHOUSE_FIREBASE_API_KEY:-}" || -n "${PLAYHOUSE_FIREBASE_PROJECT_ID:-}" || -n "${PLAYHOUSE_REMOTE_BASE_URL:-}" || -n "${ANDROID_VERSION_NAME:-}" || -n "${ANDROID_VERSION_CODE:-}" || -n "${PLAYHOUSE_RELEASE_CHANNEL:-}" || -n "${PLAYHOUSE_RELEASES_API_URL:-}" ]]; then
   config_dir="${PROJECT_DIR}/assets/config"
   config_file="${config_dir}/runtime_config.json"
   mkdir -p "${config_dir}"
@@ -210,6 +257,8 @@ payload = {
     "remoteBaseUrl": os.environ.get("PLAYHOUSE_REMOTE_BASE_URL", "").strip(),
     "appVersion": os.environ.get("ANDROID_VERSION_NAME", "").strip(),
     "appVersionCode": os.environ.get("ANDROID_VERSION_CODE", "").strip(),
+    "releaseChannel": os.environ.get("PLAYHOUSE_RELEASE_CHANNEL", "").strip(),
+    "releasesApiUrl": os.environ.get("PLAYHOUSE_RELEASES_API_URL", "").strip(),
 }
 with open(config_path, "w", encoding="utf-8") as fh:
     json.dump(payload, fh, indent=2)
@@ -218,7 +267,9 @@ PY
   echo "==> Wrote runtime config to ${config_file}."
 fi
 
-APK_OUTPUT="/workspace/playhouse-tv.apk"
+apk_name="${APK_OUTPUT_NAME:-playhouse-tv.apk}"
+apk_name="$(basename "${apk_name}")"
+APK_OUTPUT="/workspace/${apk_name}"
 rm -f "${APK_OUTPUT}"
 
 if [[ ! -f /root/.local/share/godot/keystores/debug.keystore ]]; then

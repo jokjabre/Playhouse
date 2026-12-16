@@ -1,15 +1,28 @@
 name: Build Android TV APK
 
 on:
+  push:
+    branches: ['main']
+    tags:
+      - 'v*'
+      - 'tv-v*'
   workflow_dispatch:
     inputs:
+      channel:
+        description: 'Release channel (dev builds side-by-side Playhouse Dev; stable builds Playhouse)'
+        required: false
+        type: choice
+        default: dev
+        options:
+          - dev
+          - stable
       remote_base_url:
-        description: 'Hosted Playhouse web URL used for QR phone-remote pairing'
+        description: 'Optional hosted Playhouse web URL override for QR phone-remote pairing'
         required: false
         type: string
-        default: 'https://jokjabre.github.io/Playhouse/'
+        default: ''
       publish_release:
-        description: 'Publish playhouse-tv.apk to a GitHub Release'
+        description: 'Publish APK to GitHub Releases'
         required: false
         type: boolean
         default: true
@@ -23,12 +36,13 @@ on:
         required: false
         type: boolean
         default: false
-  push:
-    tags:
-      - 'tv-v*'
 
 permissions:
   contents: write
+
+concurrency:
+  group: apk-${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || (inputs.channel || 'dev') }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   build-apk:
@@ -36,30 +50,90 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
-      - name: Resolve Android APK version metadata
+      - name: Resolve release channel and APK metadata
+        env:
+          INPUT_CHANNEL: ${{ inputs.channel || '' }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code || '' }}
+          INPUT_REMOTE_BASE_URL: ${{ inputs.remote_base_url || '' }}
+          VAR_REMOTE_BASE_URL: ${{ vars.PLAYHOUSE_REMOTE_BASE_URL || '' }}
         run: |
-          if [ -n "${{ inputs.version_code }}" ]; then
-            VERSION_CODE="${{ inputs.version_code }}"
+          if [ -n "${INPUT_VERSION_CODE}" ]; then
+            VERSION_CODE="${INPUT_VERSION_CODE}"
           else
-            VERSION_CODE="${{ github.run_number }}"
+            VERSION_CODE="${GITHUB_RUN_NUMBER}"
           fi
 
-          if [[ "${GITHUB_REF}" == refs/tags/tv-v* ]]; then
-            RAW_TAG="${GITHUB_REF#refs/tags/}"
-            VERSION_NAME="${RAW_TAG#tv-v}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* || "${GITHUB_REF}" == refs/tags/tv-v* ]]; then
+            CHANNEL="stable"
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${INPUT_CHANNEL}" == "stable" ]]; then
+            CHANNEL="stable"
           else
-            VERSION_NAME="1.0.${VERSION_CODE}"
+            CHANNEL="dev"
           fi
 
+          BASE_REMOTE="${INPUT_REMOTE_BASE_URL:-${VAR_REMOTE_BASE_URL:-https://jokjabre.github.io/Playhouse/}}"
+          BASE_REMOTE="${BASE_REMOTE%/}"
+
+          if [ "$CHANNEL" = "stable" ]; then
+            if [[ "${GITHUB_REF}" == refs/tags/tv-v* ]]; then
+              RAW_TAG="${GITHUB_REF#refs/tags/}"
+              VERSION_NAME="${RAW_TAG#tv-v}"
+            elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              RAW_TAG="${GITHUB_REF#refs/tags/}"
+              VERSION_NAME="${RAW_TAG#v}"
+            else
+              VERSION_NAME="1.0.${VERSION_CODE}"
+            fi
+            PACKAGE_ID="com.playhouse.tv"
+            APP_NAME="Playhouse"
+            APK_NAME="playhouse-tv.apk"
+            REMOTE_URL="${BASE_REMOTE}/"
+            RELEASES_API_URL="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest"
+          else
+            BASE_VER="$(git tag -l 'v*' 'tv-v*' | sed -E 's/^(tv-v|v)//' | grep -E '^[0-9]+(\.[0-9]+)*$' | sort -V | tail -n 1 || true)"
+            BASE_VER="${BASE_VER:-1.0.0}"
+            VERSION_NAME="${BASE_VER}-dev.${VERSION_CODE}"
+            PACKAGE_ID="com.playhouse.tv.dev"
+            APP_NAME="Playhouse Dev"
+            APK_NAME="playhouse-tv-dev.apk"
+            if [ -n "${INPUT_REMOTE_BASE_URL}" ]; then
+              REMOTE_URL="${BASE_REMOTE}/"
+            else
+              REMOTE_URL="${BASE_REMOTE}/dev/"
+            fi
+            RELEASES_API_URL="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/dev-latest"
+          fi
+
+          echo "PLAYHOUSE_RELEASE_CHANNEL=${CHANNEL}" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
-          echo "Resolved Android APK version: versionCode=${VERSION_CODE}, versionName=${VERSION_NAME}"
+          echo "ANDROID_PACKAGE_ID=${PACKAGE_ID}" >> "$GITHUB_ENV"
+          echo "ANDROID_APP_NAME=${APP_NAME}" >> "$GITHUB_ENV"
+          echo "APK_OUTPUT_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          echo "PLAYHOUSE_REMOTE_BASE_URL=${REMOTE_URL}" >> "$GITHUB_ENV"
+          echo "PLAYHOUSE_RELEASES_API_URL=${RELEASES_API_URL}" >> "$GITHUB_ENV"
+
+          echo "Resolved Android APK build: channel=${CHANNEL}, app=${APP_NAME} (${PACKAGE_ID}), version=${VERSION_NAME} (code ${VERSION_CODE}), apk=${APK_NAME}, remote=${REMOTE_URL}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
       - name: Build Godot 4 Android Docker image
-        run: docker build -t playhouse-godot-android docker/godot-android
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/godot-android
+          file: docker/godot-android/Dockerfile
+          load: true
+          tags: playhouse-godot-android:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Run tv-godot headless test suite
+        env:
+          PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
         run: ./docker/godot-android/run-tests.sh
 
       - name: Prepare release signing keystore
@@ -95,18 +169,17 @@ jobs:
 
       - name: Build signed native Godot 4 Android TV APK
         env:
-          PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android
+          PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
           PLAYHOUSE_FIREBASE_API_KEY: ${{ vars.PLAYHOUSE_FIREBASE_API_KEY || secrets.PLAYHOUSE_FIREBASE_API_KEY || vars.VITE_FIREBASE_API_KEY || secrets.VITE_FIREBASE_API_KEY }}
           PLAYHOUSE_FIREBASE_PROJECT_ID: ${{ vars.PLAYHOUSE_FIREBASE_PROJECT_ID || secrets.PLAYHOUSE_FIREBASE_PROJECT_ID || vars.VITE_FIREBASE_PROJECT_ID || secrets.VITE_FIREBASE_PROJECT_ID }}
-          PLAYHOUSE_REMOTE_BASE_URL: ${{ inputs.remote_base_url || vars.PLAYHOUSE_REMOTE_BASE_URL || 'https://jokjabre.github.io/Playhouse/' }}
           REQUIRE_PERSISTENT_KEYSTORE: ${{ inputs.require_persistent_keystore || false }}
         run: ./docker/godot-android/build-apk.sh
 
       - name: Verify signed APK
         run: |
-          test -s playhouse-tv.apk
-          VERIFY_OUT="$(docker run --rm -v "${GITHUB_WORKSPACE}:/workspace" playhouse-godot-android \
-            /opt/android-sdk/build-tools/34.0.0/apksigner verify --verbose --print-certs /workspace/playhouse-tv.apk)"
+          test -s "${APK_OUTPUT_NAME}"
+          VERIFY_OUT="$(docker run --rm -v "${GITHUB_WORKSPACE}:/workspace" playhouse-godot-android:ci \
+            /opt/android-sdk/build-tools/34.0.0/apksigner verify --verbose --print-certs "/workspace/${APK_OUTPUT_NAME}")"
           echo "$VERIFY_OUT"
           CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | awk -F'SHA-256 digest: ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}')"
           echo "APK_CERT_SHA256=${CERT_SHA256:-unknown}" >> "$GITHUB_ENV"
@@ -114,32 +187,35 @@ jobs:
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: playhouse-tv-apk
-          path: playhouse-tv.apk
+          name: playhouse-tv-${{ env.PLAYHOUSE_RELEASE_CHANNEL }}-apk
+          path: ${{ env.APK_OUTPUT_NAME }}
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/tv-v') || inputs.publish_release
+      - name: Publish Stable GitHub Release
+        if: env.PLAYHOUSE_RELEASE_CHANNEL == 'stable' && (startsWith(github.ref, 'refs/tags/') || inputs.publish_release)
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'tv-latest' }}
           name: Playhouse Android TV (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'tv-latest' }})
+          prerelease: false
           make_latest: 'true'
           body: |
             Native Godot 4 Mobile Vulkan Android TV app for Playhouse (Sony Bravia / Google TV / Android TV).
             Features 60 FPS diecast stunt racing, D-pad Pause/Next controls, visual Show Preset cards, and QR Phone Remote pairing.
 
+            - **Channel:** `stable` (`${{ env.ANDROID_PACKAGE_ID }}`)
             - **Version:** `${{ env.ANDROID_VERSION_NAME }}` (`versionCode ${{ env.ANDROID_VERSION_CODE }}`)
             - **Signing:** `${{ env.SIGNING_MODE }}` (`SHA-256: ${{ env.APK_CERT_SHA256 }}`)
 
-            Download `playhouse-tv.apk` and see `docs/android-tv-install.md` for installation and in-place update steps.
-          files: playhouse-tv.apk
+            Download `${{ env.APK_OUTPUT_NAME }}` and see `docs/android-tv-install.md` for installation and in-place update steps.
+          files: ${{ env.APK_OUTPUT_NAME }}
 
-      - name: Sync tv-latest rolling release asset
-        if: startsWith(github.ref, 'refs/tags/tv-v')
+      - name: Sync tv-latest rolling stable release asset
+        if: env.PLAYHOUSE_RELEASE_CHANNEL == 'stable' && startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
           tag_name: tv-latest
           name: Playhouse Android TV (Latest — ${{ github.ref_name }})
+          prerelease: false
           make_latest: 'false'
           body: |
             Rolling pointer to the latest tagged Playhouse Android TV release (**`${{ github.ref_name }}`**, version `${{ env.ANDROID_VERSION_NAME }}`).
@@ -148,4 +224,23 @@ jobs:
             - **Signing:** `${{ env.SIGNING_MODE }}` (`SHA-256: ${{ env.APK_CERT_SHA256 }}`)
 
             For direct downloads, prefer `releases/latest/download/playhouse-tv.apk`.
-          files: playhouse-tv.apk
+          files: ${{ env.APK_OUTPUT_NAME }}
+
+      - name: Publish Dev rolling prerelease
+        if: env.PLAYHOUSE_RELEASE_CHANNEL == 'dev' && (github.event_name == 'push' || inputs.publish_release)
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: dev-latest
+          name: Playhouse Android TV Dev (v${{ env.ANDROID_VERSION_NAME }})
+          prerelease: true
+          make_latest: 'false'
+          body: |
+            Rolling development build of Playhouse Android TV, installed side-by-side as **Playhouse Dev** (`${{ env.ANDROID_PACKAGE_ID }}`) alongside the stable app.
+
+            - **Channel:** `dev` (`${{ env.ANDROID_PACKAGE_ID }}`)
+            - **Version:** `${{ env.ANDROID_VERSION_NAME }}` (`versionCode ${{ env.ANDROID_VERSION_CODE }}`)
+            - **Commit:** `${{ github.sha }}`
+            - **Signing:** `${{ env.SIGNING_MODE }}` (`SHA-256: ${{ env.APK_CERT_SHA256 }}`)
+
+            Direct download: `releases/download/dev-latest/playhouse-tv-dev.apk` (or `https://jokjabre.github.io/Playhouse/dev/download/`).
+          files: ${{ env.APK_OUTPUT_NAME }}

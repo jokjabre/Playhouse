@@ -292,7 +292,11 @@ func _build_layout() -> void:
 	hbox.add_child(info_vbox)
 
 	var eyebrow := Label.new()
-	eyebrow.text = "PLAYHOUSE TV REMOTE"
+	eyebrow.text = (
+		"PLAYHOUSE DEV · TV REMOTE"
+		if UpdateChecker.resolve_release_channel() == UpdateChecker.CHANNEL_DEV
+		else "PLAYHOUSE TV REMOTE"
+	)
 	eyebrow.add_theme_font_size_override("font_size", 18)
 	eyebrow.add_theme_color_override("font_color", Color(0.22, 0.78, 0.98))
 	info_vbox.add_child(eyebrow)

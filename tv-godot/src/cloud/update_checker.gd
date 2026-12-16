@@ -1,20 +1,31 @@
 class_name UpdateChecker extends RefCounted
 ## Lightweight GitHub Releases update checker for the native Android TV app.
+## Supports both "stable" (v*/tv-v* releases via /releases/latest) and "dev"
+## (rolling dev-latest prerelease via /releases/tags/dev-latest).
 ## Uses an injectable FirebaseRestClient.HttpTransport so unit tests run offline.
 
 signal update_checked(info: UpdateInfo)
 signal update_available(info: UpdateInfo)
 
+const CHANNEL_STABLE: String = "stable"
+const CHANNEL_DEV: String = "dev"
+
 const DEFAULT_RELEASES_API_URL: String = "https://api.github.com/repos/JokJaBre/Playhouse/releases/latest"
+const DEFAULT_DEV_RELEASES_API_URL: String = "https://api.github.com/repos/JokJaBre/Playhouse/releases/tags/dev-latest"
 const DEFAULT_APK_DOWNLOAD_URL: String = "https://github.com/JokJaBre/Playhouse/releases/latest/download/playhouse-tv.apk"
+const DEFAULT_DEV_APK_DOWNLOAD_URL: String = "https://github.com/JokJaBre/Playhouse/releases/download/dev-latest/playhouse-tv-dev.apk"
 const PREFERRED_APK_ASSET: String = "playhouse-tv.apk"
+const PREFERRED_DEV_APK_ASSET: String = "playhouse-tv-dev.apk"
 
 
 class UpdateInfo extends RefCounted:
 	var checked: bool = false
 	var available: bool = false
+	var channel: String = CHANNEL_STABLE
 	var current_version: String = ""
+	var current_version_code: int = 0
 	var latest_version: String = ""
+	var latest_version_code: int = 0
 	var release_tag: String = ""
 	var download_url: String = DEFAULT_APK_DOWNLOAD_URL
 	var release_url: String = ""
@@ -22,8 +33,10 @@ class UpdateInfo extends RefCounted:
 
 
 var transport: FirebaseRestClient.HttpTransport = null
+var channel: String = CHANNEL_STABLE
 var releases_api_url: String = DEFAULT_RELEASES_API_URL
 var current_version: String = ""
+var current_version_code: int = 0
 var last_info: UpdateInfo = null
 var _in_flight: bool = false
 
@@ -31,16 +44,35 @@ var _in_flight: bool = false
 func _init(
 	p_transport: FirebaseRestClient.HttpTransport = null,
 	p_current_version: String = "",
-	p_releases_api_url: String = ""
+	p_releases_api_url: String = "",
+	p_channel: String = "",
+	p_current_version_code: int = -1
 ) -> void:
 	transport = p_transport if p_transport != null else FirebaseRestClient.HttpTransport.new()
+	channel = normalize_channel(p_channel) if not p_channel.strip_edges().is_empty() else resolve_release_channel()
 	current_version = p_current_version.strip_edges()
 	if current_version.is_empty():
 		current_version = resolve_current_version()
+	current_version_code = p_current_version_code if p_current_version_code >= 0 else resolve_current_version_code()
 	var resolved_url := p_releases_api_url.strip_edges()
 	if resolved_url.is_empty():
-		resolved_url = resolve_releases_api_url()
+		resolved_url = resolve_releases_api_url(channel)
 	releases_api_url = resolved_url
+
+
+static func normalize_channel(raw: String) -> String:
+	return CHANNEL_DEV if raw.strip_edges().to_lower() == CHANNEL_DEV else CHANNEL_STABLE
+
+
+static func resolve_release_channel() -> String:
+	var env_val := OS.get_environment("PLAYHOUSE_RELEASE_CHANNEL").strip_edges()
+	if not env_val.is_empty():
+		return normalize_channel(env_val)
+	var runtime_cfg := _load_runtime_config()
+	var runtime_ch := str(runtime_cfg.get("releaseChannel", "")).strip_edges()
+	if not runtime_ch.is_empty():
+		return normalize_channel(runtime_ch)
+	return CHANNEL_STABLE
 
 
 static func resolve_current_version() -> String:
@@ -60,7 +92,18 @@ static func resolve_current_version() -> String:
 	return ""
 
 
-static func resolve_releases_api_url() -> String:
+static func resolve_current_version_code() -> int:
+	var env_val := OS.get_environment("ANDROID_VERSION_CODE").strip_edges()
+	if env_val.is_valid_int():
+		return maxi(0, int(env_val))
+	var runtime_cfg := _load_runtime_config()
+	var runtime_code := str(runtime_cfg.get("appVersionCode", "")).strip_edges()
+	if runtime_code.is_valid_int():
+		return maxi(0, int(runtime_code))
+	return 0
+
+
+static func resolve_releases_api_url(p_channel: String = "") -> String:
 	var env_val := OS.get_environment("PLAYHOUSE_RELEASES_API_URL").strip_edges()
 	if _is_https_url(env_val):
 		return env_val
@@ -68,7 +111,8 @@ static func resolve_releases_api_url() -> String:
 	var runtime_url := str(runtime_cfg.get("releasesApiUrl", "")).strip_edges()
 	if _is_https_url(runtime_url):
 		return runtime_url
-	return DEFAULT_RELEASES_API_URL
+	var active_channel := normalize_channel(p_channel) if not p_channel.is_empty() else resolve_release_channel()
+	return DEFAULT_DEV_RELEASES_API_URL if active_channel == CHANNEL_DEV else DEFAULT_RELEASES_API_URL
 
 
 static func format_version_label(raw_version: String) -> String:
@@ -109,7 +153,24 @@ static func parse_semver_parts(raw_version: String) -> PackedInt32Array:
 	return parts
 
 
+static func parse_dev_build_number(raw_version: String) -> int:
+	var lower := raw_version.strip_edges().to_lower()
+	var idx := lower.find("-dev.")
+	if idx < 0:
+		return -1
+	var tail := lower.substr(idx + 5)
+	var digits := ""
+	for i in range(tail.length()):
+		var ch := tail.substr(i, 1)
+		if ch.is_valid_int():
+			digits += ch
+		else:
+			break
+	return int(digits) if not digits.is_empty() else -1
+
+
 ## Returns -1 if a < b, 0 if equal (or non-comparable), +1 if a > b.
+## Supports semver plus `-dev.<N>` suffixes (e.g. 2.0.0-dev.42 > 2.0.0-dev.41, 2.0.0 > 2.0.0-dev.42).
 static func compare_versions(a: String, b: String) -> int:
 	var pa := parse_semver_parts(a)
 	var pb := parse_semver_parts(b)
@@ -123,13 +184,32 @@ static func compare_versions(a: String, b: String) -> int:
 			return -1
 		if va > vb:
 			return 1
-	return 0
+
+	var dev_a := parse_dev_build_number(a)
+	var dev_b := parse_dev_build_number(b)
+	if dev_a == dev_b:
+		return 0
+	# Non-dev release (dev == -1) is newer than a -dev pre-build of the same base semver.
+	if dev_a < 0 and dev_b >= 0:
+		return 1
+	if dev_a >= 0 and dev_b < 0:
+		return -1
+	return -1 if dev_a < dev_b else 1
 
 
-static func parse_release_payload(json_text: String, p_current_version: String) -> UpdateInfo:
+static func parse_release_payload(
+	json_text: String,
+	p_current_version: String,
+	p_channel: String = CHANNEL_STABLE,
+	p_current_version_code: int = 0
+) -> UpdateInfo:
+	var active_channel := normalize_channel(p_channel)
 	var info := UpdateInfo.new()
 	info.checked = true
+	info.channel = active_channel
 	info.current_version = format_version_label(p_current_version)
+	info.current_version_code = maxi(0, p_current_version_code)
+	info.download_url = DEFAULT_DEV_APK_DOWNLOAD_URL if active_channel == CHANNEL_DEV else DEFAULT_APK_DOWNLOAD_URL
 
 	var parsed: Variant = JSON.parse_string(json_text)
 	if not (parsed is Dictionary):
@@ -137,28 +217,37 @@ static func parse_release_payload(json_text: String, p_current_version: String) 
 		return info
 
 	var d := parsed as Dictionary
-	if bool(d.get("draft", false)) or bool(d.get("prerelease", false)):
+	if bool(d.get("draft", false)):
+		return info
+	if active_channel != CHANNEL_DEV and bool(d.get("prerelease", false)):
 		return info
 
 	var tag_name := str(d.get("tag_name", "")).strip_edges()
-	var latest := format_version_label(tag_name)
-	if latest.is_empty():
-		info.error_message = "Missing tag_name"
-		return info
-
+	var rel_name := str(d.get("name", "")).strip_edges()
+	var rel_body := str(d.get("body", "")).strip_edges()
 	info.release_tag = tag_name
+
+	var latest := _extract_release_version(tag_name, rel_name, rel_body)
+	var latest_code := _extract_version_code(rel_body)
 	info.latest_version = latest
+	info.latest_version_code = latest_code
 
 	var html_url := str(d.get("html_url", "")).strip_edges()
 	if _is_https_url(html_url):
 		info.release_url = html_url
 
-	var apk_url := _pick_apk_download_url(d.get("assets", null))
+	var apk_url := _pick_apk_download_url(d.get("assets", null), active_channel)
 	if _is_https_url(apk_url):
 		info.download_url = apk_url
 
-	if not info.current_version.is_empty() and compare_versions(info.current_version, info.latest_version) < 0:
-		info.available = true
+	if active_channel == CHANNEL_DEV:
+		if info.current_version_code > 0 and info.latest_version_code > 0:
+			info.available = info.latest_version_code > info.current_version_code
+		elif not info.current_version.is_empty() and not info.latest_version.is_empty():
+			info.available = compare_versions(info.current_version, info.latest_version) < 0
+	else:
+		if not info.current_version.is_empty() and not info.latest_version.is_empty():
+			info.available = compare_versions(info.current_version, info.latest_version) < 0
 
 	return info
 
@@ -168,7 +257,9 @@ func check_for_updates(on_result: Callable = Callable()) -> void:
 		return
 	if transport == null or not transport.is_available():
 		var offline_info := UpdateInfo.new()
+		offline_info.channel = channel
 		offline_info.current_version = format_version_label(current_version)
+		offline_info.current_version_code = current_version_code
 		offline_info.error_message = "HTTP transport unavailable"
 		last_info = offline_info
 		if on_result.is_valid():
@@ -190,10 +281,12 @@ func check_for_updates(on_result: Callable = Callable()) -> void:
 			var info: UpdateInfo
 			if resp == null or not resp.ok:
 				info = UpdateInfo.new()
+				info.channel = channel
 				info.current_version = format_version_label(current_version)
+				info.current_version_code = current_version_code
 				info.error_message = resp.error_message if resp != null else "Empty HTTP response"
 			else:
-				info = parse_release_payload(resp.body, current_version)
+				info = parse_release_payload(resp.body, current_version, channel, current_version_code)
 			last_info = info
 			update_checked.emit(info)
 			if info.available:
@@ -203,9 +296,39 @@ func check_for_updates(on_result: Callable = Callable()) -> void:
 	)
 
 
-static func _pick_apk_download_url(assets_variant: Variant) -> String:
+static func _extract_release_version(tag_name: String, rel_name: String, rel_body: String) -> String:
+	var from_tag := format_version_label(tag_name)
+	if not parse_semver_parts(from_tag).is_empty():
+		return from_tag
+
+	var regex := RegEx.new()
+	regex.compile("(?:tv-)?v?(\\d+\\.\\d+(?:\\.\\d+)?(?:-dev\\.\\d+)?)")
+	for candidate in [rel_name, rel_body]:
+		var m := regex.search(candidate)
+		if m != null:
+			var matched := format_version_label(m.get_string(1))
+			if not parse_semver_parts(matched).is_empty():
+				return matched
+	return ""
+
+
+static func _extract_version_code(rel_body: String) -> int:
+	if rel_body.is_empty():
+		return 0
+	var regex := RegEx.new()
+	regex.compile("versionCode\\s+(\\d+)")
+	var m := regex.search(rel_body)
+	if m == null:
+		return 0
+	var raw := m.get_string(1)
+	return int(raw) if raw.is_valid_int() else 0
+
+
+static func _pick_apk_download_url(assets_variant: Variant, p_channel: String = CHANNEL_STABLE) -> String:
+	var default_url := DEFAULT_DEV_APK_DOWNLOAD_URL if p_channel == CHANNEL_DEV else DEFAULT_APK_DOWNLOAD_URL
+	var preferred_name := PREFERRED_DEV_APK_ASSET if p_channel == CHANNEL_DEV else PREFERRED_APK_ASSET
 	if not (assets_variant is Array):
-		return DEFAULT_APK_DOWNLOAD_URL
+		return default_url
 	var fallback_apk := ""
 	for item in assets_variant as Array:
 		if not (item is Dictionary):
@@ -215,11 +338,11 @@ static func _pick_apk_download_url(assets_variant: Variant) -> String:
 		var url := str(asset.get("browser_download_url", "")).strip_edges()
 		if not _is_https_url(url):
 			continue
-		if asset_name.to_lower() == PREFERRED_APK_ASSET:
+		if asset_name.to_lower() == preferred_name:
 			return url
 		if fallback_apk.is_empty() and asset_name.to_lower().ends_with(".apk"):
 			fallback_apk = url
-	return fallback_apk if not fallback_apk.is_empty() else DEFAULT_APK_DOWNLOAD_URL
+	return fallback_apk if not fallback_apk.is_empty() else default_url
 
 
 static func _is_https_url(url: String) -> bool:

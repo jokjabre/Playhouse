@@ -414,13 +414,66 @@ function appMetadataHtmlPlugin(): Plugin {
   };
 }
 
+const DEFAULT_TV_APK_DOWNLOAD_URL =
+  'https://github.com/JokJaBre/Playhouse/releases/latest/download/playhouse-tv.apk';
+
+function resolveDownloadRedirectUrl(): string {
+  const raw = (process.env.VITE_TV_APK_URL ?? '').trim();
+  if (!raw) return DEFAULT_TV_APK_DOWNLOAD_URL;
+  return raw.replace(/\/releases\/download\/tv-latest\//i, '/releases/latest/download/');
+}
+
+function downloadRedirectPlugin(): Plugin {
+  return {
+    name: 'playhouse-download-redirect',
+    closeBundle() {
+      const targetUrl = resolveDownloadRedirectUrl();
+      const meta = readAppMetadata();
+      const isDev = /dev-latest|playhouse-tv-dev\.apk/i.test(targetUrl);
+      const label = isDev ? `${meta.name} Dev Android TV` : `${meta.name} Android TV`;
+      const safeUrl = escapeHtmlAttr(targetUrl);
+      const safeLabel = escapeHtmlAttr(label);
+      const outDir = path.resolve(import.meta.dirname, 'dist', 'download');
+      fs.mkdirSync(outDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(outDir, 'index.html'),
+        `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Download ${safeLabel}</title>
+    <meta http-equiv="refresh" content="0; url=${safeUrl}" />
+    <script>window.location.replace(${JSON.stringify(targetUrl)});</script>
+  </head>
+  <body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px;">
+    <div>
+      <h1 style="margin:0 0 12px;font-size:1.25rem">Downloading ${safeLabel}…</h1>
+      <p style="margin:0;color:#cbd5e1;font-size:0.95rem">If the download does not start automatically, <a href="${safeUrl}" style="color:#38bdf8;font-weight:600">tap here to download the APK</a>.</p>
+    </div>
+  </body>
+</html>
+`,
+        'utf8',
+      );
+    },
+  };
+}
+
 export default defineConfig(() => {
   const appMeta = readAppMetadata();
+  const isDevChannel = /dev-latest|playhouse-tv-dev\.apk/i.test(resolveDownloadRedirectUrl());
+  const pwaName = isDevChannel ? `${appMeta.name} Dev` : appMeta.name;
+  const pwaShortName = isDevChannel ? `${appMeta.shortName}Dev` : appMeta.shortName;
+  const navigateFallbackDenylist = isDevChannel
+    ? [/\/godot\//, /\/download(?:\/|$)/]
+    : [/\/godot\//, /\/download(?:\/|$)/, /\/dev(?:\/|$)/];
 
   return {
     base: './',
     plugins: [
       appMetadataHtmlPlugin(),
+      downloadRedirectPlugin(),
       godotGzipStaticPlugin(),
       react(),
       tailwindcss(),
@@ -430,8 +483,8 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: './',
-          name: appMeta.name,
-          short_name: appMeta.shortName,
+          name: pwaName,
+          short_name: pwaShortName,
           description: appMeta.description,
           theme_color: '#0f172a',
           background_color: '#c5e6ff',
@@ -462,7 +515,7 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/godot/**', '**/download/**'],
-          navigateFallbackDenylist: [/\/godot\//, /\/download\//],
+          navigateFallbackDenylist,
           runtimeCaching: [
             {
               urlPattern: /\/godot\/.*\.(?:js|wasm|pck)$/i,
