@@ -99,8 +99,8 @@ export function RecorderBar({
             !recorderSupported
               ? 'In-app recording requires MediaRecorder and canvas.captureStream support'
               : isRecording
-                ? 'Stop recording and save video'
-                : 'Start recording canvas and audio'
+                ? 'Stop recording and save video (J)'
+                : 'Start recording viewport video (J)'
           }
           onClick={isRecording ? onStopRecord : onStartRecord}
           className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-display font-bold flex items-center justify-center gap-1.5 transition-colors ${
@@ -124,7 +124,7 @@ export function RecorderBar({
           ) : (
             <>
               <Circle className="w-3 h-3 fill-red-500 text-red-500 shrink-0" />
-              <span>Record</span>
+              <span>Record (J)</span>
             </>
           )}
         </button>

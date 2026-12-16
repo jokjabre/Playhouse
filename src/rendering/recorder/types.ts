@@ -7,6 +7,14 @@ export interface RecorderStartOptions {
   targetFps?: number;
   videoBitsPerSecond?: number;
   fileNameBase?: string;
+  onUnexpectedStop?: (error?: Error) => void;
+}
+
+export interface MediaRecorderEngineOptions {
+  /** Delay before ending capture tracks to nudge a stalled MediaRecorder.stop() into flushing. */
+  stopNudgeMs?: number;
+  /** Hard ceiling before stop() resolves with buffered chunks or rejects so UI never hangs. */
+  stopTimeoutMs?: number;
 }
 
 export interface RecorderStopResult {

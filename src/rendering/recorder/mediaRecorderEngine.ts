@@ -1,22 +1,38 @@
 import type {
+  MediaRecorderEngineOptions,
   RecorderStartOptions,
   RecorderStatus,
   RecorderStopResult,
   VideoRecorderEngine,
 } from './types';
 
-const PREFERRED_MIME_TYPES = [
-  'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-  'video/webm;codecs=vp9,opus',
-  'video/webm;codecs=vp8,opus',
+const VIDEO_ONLY_MIME_TYPES = [
+  'video/webm;codecs=vp8',
+  'video/webm;codecs=vp9',
   'video/webm',
+  'video/mp4;codecs=avc1',
+  'video/mp4',
 ] as const;
 
-export function pickSupportedMimeType(): string {
+const VIDEO_AUDIO_MIME_TYPES = [
+  'video/webm;codecs=vp8,opus',
+  'video/webm;codecs=vp9,opus',
+  'video/webm',
+  'video/mp4;codecs=avc1,mp4a.40.2',
+  'video/mp4',
+] as const;
+
+const DEFAULT_STOP_NUDGE_MS = 1500;
+const DEFAULT_STOP_TIMEOUT_MS = 4000;
+const TIMESLICE_MS = 250;
+const DOWNLOAD_REVOKE_DELAY_MS = 30_000;
+
+export function pickSupportedMimeType(hasAudio = false): string {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
     return '';
   }
-  for (const mime of PREFERRED_MIME_TYPES) {
+  const candidates = hasAudio ? VIDEO_AUDIO_MIME_TYPES : VIDEO_ONLY_MIME_TYPES;
+  for (const mime of candidates) {
     if (MediaRecorder.isTypeSupported(mime)) {
       return mime;
     }
@@ -40,6 +56,41 @@ function buildSuggestedFilename(fileNameBase: string, mimeType: string): string 
   return `${safeBase}-${stamp}.${ext}`;
 }
 
+function extractRecorderError(event: Event): Error {
+  const errObj = (event as Event & { error?: { name?: string; message?: string } }).error;
+  if (errObj?.message) {
+    return new Error(errObj.message);
+  }
+  if (errObj?.name) {
+    return new Error(`MediaRecorder error: ${errObj.name}`);
+  }
+  return new Error(`MediaRecorder error: ${event.type}`);
+}
+
+function createRecorderInstance(
+  stream: MediaStream,
+  mimeType: string,
+  videoBitsPerSecond: number,
+): MediaRecorder {
+  const attempts: MediaRecorderOptions[] = [];
+  if (mimeType) {
+    attempts.push({ mimeType, videoBitsPerSecond });
+    attempts.push({ mimeType });
+  }
+  attempts.push({ videoBitsPerSecond });
+  attempts.push({});
+
+  let lastErr: unknown = null;
+  for (const opts of attempts) {
+    try {
+      return new MediaRecorder(stream, opts);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Failed to initialize MediaRecorder.');
+}
+
 export function triggerVideoDownload(blob: Blob, filename: string): void {
   if (typeof document === 'undefined' || typeof URL === 'undefined') return;
   const url = URL.createObjectURL(blob);
@@ -52,10 +103,15 @@ export function triggerVideoDownload(blob: Blob, filename: string): void {
   document.body.removeChild(link);
   window.setTimeout(() => {
     URL.revokeObjectURL(url);
-  }, 5000);
+  }, DOWNLOAD_REVOKE_DELAY_MS);
 }
 
-export function createMediaRecorderEngine(): VideoRecorderEngine {
+export function createMediaRecorderEngine(
+  engineOptions: MediaRecorderEngineOptions = {},
+): VideoRecorderEngine {
+  const stopNudgeMs = engineOptions.stopNudgeMs ?? DEFAULT_STOP_NUDGE_MS;
+  const stopTimeoutMs = engineOptions.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
+
   let status: RecorderStatus = 'idle';
   let recorder: MediaRecorder | null = null;
   let canvasStream: MediaStream | null = null;
@@ -64,13 +120,33 @@ export function createMediaRecorderEngine(): VideoRecorderEngine {
   let activeFileNameBase = 'playhouse-recording';
   let startedAtMs = 0;
   let finalElapsedSec = 0;
+  let lastError: Error | null = null;
+  let onUnexpectedStopCb: ((error?: Error) => void) | null = null;
 
   const stopCanvasTracks = () => {
     if (!canvasStream) return;
     for (const track of canvasStream.getTracks()) {
-      track.stop();
+      try {
+        track.stop();
+      } catch {
+        // Ignore already-ended track errors
+      }
     }
     canvasStream = null;
+  };
+
+  const resetActiveState = (instance: MediaRecorder | null) => {
+    if (instance) {
+      instance.ondataavailable = null;
+      instance.onstop = null;
+      instance.onerror = null;
+    }
+    recorder = null;
+    chunks = [];
+    lastError = null;
+    onUnexpectedStopCb = null;
+    stopCanvasTracks();
+    status = 'idle';
   };
 
   const isSupported = (): boolean =>
@@ -97,28 +173,42 @@ export function createMediaRecorderEngine(): VideoRecorderEngine {
     if (status !== 'idle') return;
 
     const targetFps = options.targetFps ?? 60;
-    const videoBitsPerSecond = options.videoBitsPerSecond ?? 12_000_000;
+    const videoBitsPerSecond = options.videoBitsPerSecond ?? 8_000_000;
     activeFileNameBase = options.fileNameBase ?? 'playhouse-recording';
+    onUnexpectedStopCb = options.onUnexpectedStop ?? null;
+    lastError = null;
+    chunks = [];
 
     canvasStream = options.canvas.captureStream(targetFps);
     const combinedTracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
+    let hasAudio = false;
     if (options.audioStream) {
       for (const track of options.audioStream.getAudioTracks()) {
         if (track.readyState === 'live') {
           combinedTracks.push(track);
+          hasAudio = true;
         }
       }
     }
 
-    const combinedStream = new MediaStream(combinedTracks);
-    const mimeType = pickSupportedMimeType();
-    const recorderOpts: MediaRecorderOptions = { videoBitsPerSecond };
-    if (mimeType) {
-      recorderOpts.mimeType = mimeType;
+    if (combinedTracks.length === 0) {
+      stopCanvasTracks();
+      onUnexpectedStopCb = null;
+      throw new Error('Could not capture a video track from the viewport canvas.');
     }
 
-    chunks = [];
-    const instance = new MediaRecorder(combinedStream, recorderOpts);
+    const combinedStream = new MediaStream(combinedTracks);
+    const mimeType = pickSupportedMimeType(hasAudio);
+
+    let instance: MediaRecorder;
+    try {
+      instance = createRecorderInstance(combinedStream, mimeType, videoBitsPerSecond);
+    } catch (err) {
+      stopCanvasTracks();
+      onUnexpectedStopCb = null;
+      throw err;
+    }
+
     activeMimeType = instance.mimeType || mimeType || 'video/webm';
     instance.ondataavailable = (event: BlobEvent) => {
       if (event.data && event.data.size > 0) {
@@ -126,11 +216,35 @@ export function createMediaRecorderEngine(): VideoRecorderEngine {
       }
     };
 
+    // Handle mid-recording failures immediately instead of letting stop() hang on an inactive recorder.
+    instance.onerror = (event: Event) => {
+      const err = extractRecorderError(event);
+      lastError = err;
+      if (status !== 'recording') return;
+      const notify = onUnexpectedStopCb;
+      resetActiveState(instance);
+      notify?.(err);
+    };
+
+    instance.onstop = () => {
+      if (status !== 'recording') return;
+      const notify = onUnexpectedStopCb;
+      const err = lastError ?? new Error('Recording stopped unexpectedly.');
+      resetActiveState(instance);
+      notify?.(err);
+    };
+
     recorder = instance;
     startedAtMs = performance.now();
     finalElapsedSec = 0;
     status = 'recording';
-    instance.start(1000);
+
+    try {
+      instance.start(TIMESLICE_MS);
+    } catch (err) {
+      resetActiveState(instance);
+      throw err instanceof Error ? err : new Error('Failed to start MediaRecorder.');
+    }
   };
 
   const stop = async (): Promise<RecorderStopResult> => {
@@ -141,53 +255,90 @@ export function createMediaRecorderEngine(): VideoRecorderEngine {
 
     finalElapsedSec = Math.max(0, (performance.now() - startedAtMs) / 1000);
     status = 'finalizing';
+    onUnexpectedStopCb = null;
 
     return new Promise<RecorderStopResult>((resolve, reject) => {
-      activeRecorder.onstop = () => {
+      let settled = false;
+      let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
+      let hardTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const clearTimers = () => {
+        if (nudgeTimer !== null) {
+          clearTimeout(nudgeTimer);
+          nudgeTimer = null;
+        }
+        if (hardTimer !== null) {
+          clearTimeout(hardTimer);
+          hardTimer = null;
+        }
+      };
+
+      const finish = (err?: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimers();
+
         const mimeType = activeRecorder.mimeType || activeMimeType || 'video/webm';
-        const blob = new Blob(chunks, { type: mimeType });
+        const capturedChunks = chunks;
+        const blob = new Blob(capturedChunks, { type: mimeType });
         const suggestedFilename = buildSuggestedFilename(activeFileNameBase, mimeType);
-        chunks = [];
-        recorder = null;
-        stopCanvasTracks();
-        status = 'idle';
-        resolve({ blob, mimeType, suggestedFilename });
+
+        resetActiveState(activeRecorder);
+
+        if (blob.size > 0) {
+          resolve({ blob, mimeType, suggestedFilename });
+          return;
+        }
+        reject(err ?? new Error('Recording completed with no video frames captured.'));
+      };
+
+      // Per W3C MediaRecorder spec, stop() on an already-inactive recorder is a silent no-op and never fires onstop.
+      if (activeRecorder.state === 'inactive') {
+        finish(lastError ?? new Error('Recorder stopped before saving.'));
+        return;
+      }
+
+      activeRecorder.onstop = () => {
+        finish();
       };
 
       activeRecorder.onerror = (event: Event) => {
-        chunks = [];
-        recorder = null;
-        stopCanvasTracks();
-        status = 'idle';
-        reject(new Error(`MediaRecorder error: ${event.type}`));
+        finish(extractRecorderError(event));
       };
+
+      // If onstop stalls (e.g., paused canvas stream), ending capture tracks signals EOF to Chromium's muxer.
+      nudgeTimer = setTimeout(() => {
+        if (!settled) {
+          stopCanvasTracks();
+        }
+      }, stopNudgeMs);
+
+      // Hard safety timeout guarantees the UI can never remain stuck on "Saving...".
+      hardTimer = setTimeout(() => {
+        finish(new Error('Recording timed out while saving.'));
+      }, stopTimeoutMs);
 
       try {
         activeRecorder.stop();
       } catch (err) {
-        chunks = [];
-        recorder = null;
-        stopCanvasTracks();
-        status = 'idle';
-        reject(err instanceof Error ? err : new Error('Failed to stop MediaRecorder.'));
+        finish(err instanceof Error ? err : new Error('Failed to stop MediaRecorder.'));
       }
     });
   };
 
   const dispose = (): void => {
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.onstop = null;
-      recorder.onerror = null;
+    const activeRecorder = recorder;
+    if (activeRecorder && activeRecorder.state !== 'inactive') {
+      activeRecorder.ondataavailable = null;
+      activeRecorder.onstop = null;
+      activeRecorder.onerror = null;
       try {
-        recorder.stop();
+        activeRecorder.stop();
       } catch {
         // Ignore teardown stop failures
       }
     }
-    recorder = null;
-    chunks = [];
-    stopCanvasTracks();
-    status = 'idle';
+    resetActiveState(activeRecorder);
   };
 
   return {

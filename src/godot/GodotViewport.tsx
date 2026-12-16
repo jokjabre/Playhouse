@@ -74,6 +74,7 @@ export interface GodotViewportProps {
   touchInputRef?: { current: TouchDriveInput };
   onGraphicsProfileResolved?: (tier: GraphicsTier, source: GraphicsProfileSource) => void;
   onRecorderStateChange?: (status: RecorderStatus, elapsedSec: number) => void;
+  onRecorderError?: (message: string) => void;
   onDiagnosticsUpdate?: (diag: RenderDiagnostics) => void;
   onRoundFinished?: () => void;
   onToggleDrawer: () => void;
@@ -83,6 +84,7 @@ export interface GodotViewportProps {
   onToggleMute: () => void;
   onToggleCleanTv: () => void;
   onToggleCleanMode: () => void;
+  onToggleRecord?: () => void;
   onTogglePause: () => void;
   onRestartRequest: () => void;
   onShuffleTrack: () => void;
@@ -158,18 +160,29 @@ export function GodotViewport(props: GodotViewportProps) {
       message: `Initializing ${APP_NAME} Godot engine...`,
     });
 
+    const toEvenPixels = (value: number): number => {
+      const rounded = Math.max(2, Math.round(value));
+      return rounded - (rounded % 2);
+    };
+
     const applyFramingLayout = () => {
       const containerW = container.clientWidth || window.innerWidth;
       const containerH = Math.max(1, container.clientHeight || window.innerHeight);
       const rect = computeFramedViewport(containerW, containerH, propsRef.current.viewportFraming);
       const dpr = computeEffectivePixelRatio(graphicsProfileRef.current, rect.width, 1.0);
+      const nextWidth = toEvenPixels(rect.width * dpr);
+      const nextHeight = toEvenPixels(rect.height * dpr);
 
       canvas.style.width = `${rect.width}px`;
       canvas.style.height = `${rect.height}px`;
       canvas.style.left = `${rect.offsetX}px`;
       canvas.style.top = `${rect.offsetY}px`;
-      canvas.width = Math.max(1, Math.round(rect.width * dpr));
-      canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      if (canvas.width !== nextWidth) {
+        canvas.width = nextWidth;
+      }
+      if (canvas.height !== nextHeight) {
+        canvas.height = nextHeight;
+      }
     };
 
     applyFramingLayout();
@@ -248,6 +261,13 @@ export function GodotViewport(props: GodotViewportProps) {
             canvas: activeCanvas,
             targetFps: 60,
             fileNameBase,
+            onUnexpectedStop: (err) => {
+              clearRecTicker();
+              propsRef.current.onRecorderStateChange?.('idle', 0);
+              propsRef.current.onRecorderError?.(
+                err?.message || 'Recording stopped unexpectedly.',
+              );
+            },
           });
           propsRef.current.onRecorderStateChange?.('recording', 0);
           clearRecTicker();
@@ -261,8 +281,11 @@ export function GodotViewport(props: GodotViewportProps) {
           }, 250);
         },
         stopRecording: async () => {
-          if (recorderEngine.getStatus() !== 'recording') return;
           clearRecTicker();
+          if (recorderEngine.getStatus() !== 'recording') {
+            propsRef.current.onRecorderStateChange?.('idle', 0);
+            return;
+          }
           propsRef.current.onRecorderStateChange?.(
             'finalizing',
             Math.floor(recorderEngine.getElapsedSec()),
@@ -288,6 +311,7 @@ export function GodotViewport(props: GodotViewportProps) {
       onSelectCamera: propsRef.current.onSelectCamera,
       onToggleCleanTv: propsRef.current.onToggleCleanTv,
       onToggleCleanMode: propsRef.current.onToggleCleanMode,
+      onToggleRecord: propsRef.current.onToggleRecord,
       onTogglePause: propsRef.current.onTogglePause,
       onShuffleTrack: propsRef.current.onShuffleTrack,
       onToggleMute: propsRef.current.onToggleMute,
@@ -301,10 +325,14 @@ export function GodotViewport(props: GodotViewportProps) {
     }));
 
     return () => {
+      const wasActive = recorderEngine.getStatus() !== 'idle';
       clearRecTicker();
       resizeObserver.disconnect();
       inputCtrl.dispose();
       recorderEngine.dispose();
+      if (wasActive) {
+        propsRef.current.onRecorderStateChange?.('idle', 0);
+      }
       if (propsRef.current.recorderRef) {
         propsRef.current.recorderRef.current = null;
       }
@@ -332,12 +360,21 @@ export function GodotViewport(props: GodotViewportProps) {
     const containerH = Math.max(1, container.clientHeight || window.innerHeight);
     const rect = computeFramedViewport(containerW, containerH, props.viewportFraming);
     const dpr = computeEffectivePixelRatio(profile, rect.width, 1.0);
+    const nextWidth = Math.max(2, Math.round(rect.width * dpr) - (Math.round(rect.width * dpr) % 2));
+    const nextHeight = Math.max(
+      2,
+      Math.round(rect.height * dpr) - (Math.round(rect.height * dpr) % 2),
+    );
     canvas.style.width = `${rect.width}px`;
     canvas.style.height = `${rect.height}px`;
     canvas.style.left = `${rect.offsetX}px`;
     canvas.style.top = `${rect.offsetY}px`;
-    canvas.width = Math.max(1, Math.round(rect.width * dpr));
-    canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    if (canvas.width !== nextWidth) {
+      canvas.width = nextWidth;
+    }
+    if (canvas.height !== nextHeight) {
+      canvas.height = nextHeight;
+    }
   }, [props.viewportFraming, props.graphicsQuality]);
 
   // Sync structural preset changes to Godot without recreating the engine
