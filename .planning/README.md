@@ -30,6 +30,7 @@ Playhouse/
 | **Plan 1** | **Completed** | Native Godot 4 Android TV Presentation App (Headless Core Port, Vulkan PBR Diecast Visuals, <50 Draw Calls, Pluggable Env/Run/Finish Seams, DSP Audio, 4K 10-ft UI, QR & Signed APK) | **Local (w/ Docker)** | [ORCHESTRATOR.md](./plan-1/ORCHESTRATOR.md) | `T1.1` – `T1.11` (6 Waves) |
 | **Plan 2** | **Completed** | PWA Web App Evolution (Contract Sync, `next-show` Command, Upgraded Remote Controller UX, 1-Click "Send to TV", Retire WebView Hacks) | **Google AI Studio *or* Local** | [ORCHESTRATOR.md](./plan-2/ORCHESTRATOR.md) | `T2.1` – `T2.5` (4 Waves) |
 | **One Render Engine** | **Planned** | Unify TV & Web Studio onto the single `tv-godot/` engine (Web/WASM export + `GodotViewport.tsx` + retire duplicate Three.js & `android-tv/`) | **Split: Local (Part A) + GIS (Part B)** | [ONE-RENDER-ENGINE-PLAN.md](./ONE-RENDER-ENGINE-PLAN.md) | `L1`–`L4` + `G1`–`G4` |
+| **APK Performance** | **In Progress** | Staged low-end Android TV APK profiling & optimization (Stage 0 toggleable profiler + Stages 1–6 GPU/CPU/Batching/Hitch/Thermal/APK tuning) | **AI Studio + TV Hardware Benchmarks** | [APK-PERFORMANCE-PLAN.md](./APK-PERFORMANCE-PLAN.md) | `Stage 0` – `Stage 6` |
 
 > **Parallelism Note:** Once **Plan 0** completes, **Plan 1** and **Plan 2** are 100% independent and can be executed in parallel (for example, Plan 1 locally with Docker and Plan 2 inside Google AI Studio).
 

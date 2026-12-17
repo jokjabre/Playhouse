@@ -23,6 +23,7 @@ var _perf_scaler: TvPerfScaler = null
 
 var _ui_layer: CanvasLayer = null
 var _hud: PresentationHud = null
+var _perf_profiler: PerfProfilerOverlay = null
 var _preset_picker: PresetPickerOverlay = null
 var _qr_overlay: QrOverlay = null
 
@@ -120,20 +121,36 @@ func _process(delta: float) -> void:
 	if not _embedded_mode:
 		_update_native_drive_input()
 
+	var profiling: bool = _perf_profiler != null and _perf_profiler.is_profiler_enabled()
 	# Clamp visual/sim step to 50ms so OS/GC pauses never cause multi-frame jumps or physics spirals.
 	var frame_dt: float = minf(maxf(0.0, delta), 0.05)
 	var aspect: float = _compute_viewport_aspect()
+
+	var t0_us: int = Time.get_ticks_usec() if profiling else 0
 	var pose: CameraModes.CameraPose = _director.step(frame_dt, aspect)
 	_apply_camera_pose(pose)
+	var t1_us: int = Time.get_ticks_usec() if profiling else 0
 
 	var paused: bool = _director.is_paused
 	var visual_dt: float = 0.0 if paused else frame_dt
 	_visual_elapsed += visual_dt
 
 	_update_visual_world(visual_dt, pose)
+	var t2_us: int = Time.get_ticks_usec() if profiling else 0
+
 	if not paused:
 		_process_simulation_events(visual_dt)
 	_update_audio_continuous(visual_dt)
+	if profiling:
+		var t3_us: int = Time.get_ticks_usec()
+		_perf_profiler.record_frame_sample(
+			delta * 1000.0,
+			float(t1_us - t0_us) * 0.001,
+			float(t2_us - t1_us) * 0.001,
+			float(t3_us - t2_us) * 0.001,
+			_director.get_last_sub_steps_run(),
+			delta
+		)
 	_step_web_diagnostics(delta)
 
 
@@ -256,6 +273,10 @@ func get_perf_scaler() -> TvPerfScaler:
 	return _perf_scaler
 
 
+func get_perf_profiler() -> PerfProfilerOverlay:
+	return _perf_profiler
+
+
 func get_web_bridge() -> WebBridge:
 	return _web_bridge
 
@@ -281,6 +302,8 @@ func set_embedded_mode(embedded: bool) -> void:
 		_director.auto_loop_rounds = not embedded
 		_director.use_drive_camera = not embedded
 	if embedded:
+		if _perf_profiler != null and _perf_profiler.is_profiler_enabled():
+			_perf_profiler.disable_profiler(true)
 		if _preset_picker != null and _preset_picker.is_open():
 			_preset_picker.close()
 		if _qr_overlay != null and _qr_overlay.is_open():
@@ -334,6 +357,8 @@ func open_preset_picker() -> void:
 	if _preset_picker == null or _director == null:
 		return
 	_clear_all_native_drive_inputs()
+	if _perf_profiler != null and _perf_profiler.is_controls_open():
+		_perf_profiler.set_controls_open(false)
 	if _qr_overlay != null and _qr_overlay.is_open():
 		_qr_overlay.close()
 	if _hud != null:
@@ -350,6 +375,8 @@ func open_qr_overlay(phone_connected: Variant = null) -> void:
 	if _qr_overlay == null:
 		return
 	_clear_all_native_drive_inputs()
+	if _perf_profiler != null and _perf_profiler.is_controls_open():
+		_perf_profiler.set_controls_open(false)
 	if _preset_picker != null and _preset_picker.is_open():
 		_preset_picker.close()
 	if _hud != null:
@@ -444,6 +471,7 @@ func _apply_quality_profile(profile: RenderQualityProfile) -> void:
 		_sound_engine.apply_quality_profile(profile)
 	if _director != null:
 		_director.set_max_physics_substeps(profile.max_physics_substeps)
+	_sync_perf_profiler_state()
 
 
 func _ensure_environment_for_location(location_id: String) -> void:
@@ -479,7 +507,15 @@ func _setup_ui_nodes() -> void:
 	_hud.sound_pack_cycle_requested.connect(_on_ui_sound_pack_cycle)
 	_hud.drive_mode_toggle_requested.connect(_on_ui_drive_mode_toggle)
 	_hud.drive_camera_cycle_requested.connect(_on_ui_drive_camera_cycle)
+	_hud.perf_toggle_requested.connect(_on_ui_perf_toggle)
 	_ui_layer.add_child(_hud)
+
+	_perf_profiler = PerfProfilerOverlay.new()
+	_perf_profiler.diagnostic_scale_changed.connect(_on_perf_diagnostic_scale_changed)
+	_perf_profiler.quality_mode_selected.connect(_on_perf_quality_mode_selected)
+	_perf_profiler.profiler_disabled.connect(_on_perf_profiler_disabled)
+	_perf_profiler.controls_bar_closed.connect(_on_perf_controls_bar_closed)
+	_ui_layer.add_child(_perf_profiler)
 
 	_preset_picker = PresetPickerOverlay.new()
 	_preset_picker.preset_chosen.connect(_on_ui_preset_chosen)
@@ -543,6 +579,7 @@ func _setup_hotkey_handlers() -> void:
 		"tv_next": Callable(self, &"_hotkey_next"),
 		"tv_presets": Callable(self, &"_hotkey_presets"),
 		"tv_qr": Callable(self, &"_hotkey_qr"),
+		"tv_perf": Callable(self, &"_hotkey_perf"),
 	}
 
 
@@ -574,10 +611,20 @@ func _hotkey_qr() -> void:
 		open_qr_overlay()
 
 
+func _hotkey_perf() -> void:
+	if _embedded_mode or _perf_profiler == null:
+		return
+	if _perf_profiler.is_controls_open():
+		_perf_profiler.disable_profiler(true)
+	else:
+		_on_ui_perf_toggle()
+
+
 func _is_overlay_open() -> bool:
 	var picker_open: bool = _preset_picker != null and _preset_picker.is_open()
 	var qr_open: bool = _qr_overlay != null and _qr_overlay.is_open()
-	return picker_open or qr_open
+	var perf_controls_open: bool = _perf_profiler != null and _perf_profiler.is_controls_open()
+	return picker_open or qr_open or perf_controls_open
 
 
 func _is_dpad_wake_action(event: InputEvent) -> bool:
@@ -597,6 +644,10 @@ func _handle_back_action() -> void:
 		return
 	if _qr_overlay != null and _qr_overlay.is_open():
 		_qr_overlay.close()
+		_last_back_press_sec = -100.0
+		return
+	if _perf_profiler != null and _perf_profiler.is_controls_open():
+		_perf_profiler.set_controls_open(false)
 		_last_back_press_sec = -100.0
 		return
 
@@ -908,6 +959,7 @@ func _on_preset_loaded(preset: PresetTypes.ShowPresetData) -> void:
 	if _sound_engine != null and preset != null:
 		_sound_engine.set_siren_mode(preset.siren_mode)
 		_sound_engine.set_sound_pack(preset.sound_pack)
+	_sync_perf_profiler_state()
 
 
 func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
@@ -1029,6 +1081,7 @@ func _on_sound_pack_changed(sound_pack: String) -> void:
 func _on_quality_mode_changed(quality_mode: String) -> void:
 	if _perf_scaler != null:
 		_perf_scaler.set_quality_mode(quality_mode)
+	_sync_perf_profiler_state()
 	_emit_web_state_changed()
 
 
@@ -1125,6 +1178,54 @@ func _on_ui_drive_camera_cycle() -> void:
 		_director.set_drive_mode("simple")
 		return
 	_director.cycle_drive_camera_mode()
+
+
+func _on_ui_perf_toggle() -> void:
+	if _embedded_mode or _perf_profiler == null:
+		return
+	_clear_all_native_drive_inputs()
+	if _hud != null:
+		_hud.hide_controls()
+		_hud.set_perf_enabled(true)
+	_sync_perf_profiler_state()
+	_perf_profiler.open_profiler(true)
+
+
+func _on_perf_diagnostic_scale_changed(scale_override: float) -> void:
+	if _perf_scaler != null:
+		_perf_scaler.set_diagnostic_scale_override(scale_override)
+	_sync_perf_profiler_state()
+
+
+func _on_perf_quality_mode_selected(quality_mode: String) -> void:
+	if _director != null:
+		_director.set_quality_mode(quality_mode)
+	elif _perf_scaler != null:
+		_perf_scaler.set_quality_mode(quality_mode)
+	_sync_perf_profiler_state()
+
+
+func _on_perf_profiler_disabled() -> void:
+	if _hud != null:
+		_hud.set_perf_enabled(false)
+
+
+func _on_perf_controls_bar_closed() -> void:
+	_last_back_press_sec = -100.0
+
+
+func _sync_perf_profiler_state() -> void:
+	if _perf_profiler == null:
+		return
+	var vp_size: Vector2 = _get_viewport_size_safe()
+	var q_mode: String = _perf_scaler.get_quality_mode() if _perf_scaler != null else "auto"
+	var prof: RenderQualityProfile = _perf_scaler.get_quality_profile() if _perf_scaler != null else _active_quality_profile
+	var eff_scale: float = _perf_scaler.get_effective_viewport_scale(vp_size) if _perf_scaler != null else 1.0
+	var preset_lbl: String = ""
+	if _director != null and _director.active_preset != null:
+		var p := _director.active_preset
+		preset_lbl = "%s (%dc %s)" % [p.name, p.car_count, p.lighting_mode.capitalize()]
+	_perf_profiler.sync_runtime_state(q_mode, prof, eff_scale, vp_size, preset_lbl)
 
 
 func _on_overlay_closed() -> void:

@@ -16,6 +16,7 @@ const WARMUP_SEC: float = 2.0
 const HITCH_DT_SEC: float = 0.032
 const HITCH_WINDOW_SEC: float = 1.6
 const HITCH_COUNT_THRESHOLD: int = 5
+const MIN_DIAGNOSTIC_SCALE: float = 0.25
 
 signal scale_changed(new_scale: float)
 signal quality_profile_changed(profile: RenderQualityProfile)
@@ -30,6 +31,8 @@ var _low_fps_timer: float = 0.0
 var _high_fps_timer: float = 0.0
 var _smoothed_fps: float = 60.0
 var _current_scale: float = 1.0
+var _diagnostic_scale_override: float = 0.0
+var _last_effective_scale: float = 1.0
 var _current_profile: RenderQualityProfile = null
 var _hitch_count: int = 0
 var _hitch_window_elapsed: float = 0.0
@@ -148,7 +151,32 @@ func get_smoothed_fps() -> float:
 	return _smoothed_fps
 
 
+func set_diagnostic_scale_override(scale_override: float) -> float:
+	var next_override: float = (
+		clampf(scale_override, MIN_DIAGNOSTIC_SCALE, 1.0)
+		if scale_override > 0.0
+		else 0.0
+	)
+	if is_equal_approx(_diagnostic_scale_override, next_override):
+		return _diagnostic_scale_override
+	_diagnostic_scale_override = next_override
+	if is_inside_tree():
+		_apply_profile_to_viewport()
+	scale_changed.emit(_diagnostic_scale_override if _diagnostic_scale_override > 0.0 else _current_scale)
+	return _diagnostic_scale_override
+
+
+func get_diagnostic_scale_override() -> float:
+	return _diagnostic_scale_override
+
+
+func get_last_effective_scale() -> float:
+	return _last_effective_scale
+
+
 func get_effective_viewport_scale(viewport_size: Vector2) -> float:
+	if _diagnostic_scale_override > 0.0:
+		return _diagnostic_scale_override
 	if _is_mobile_tv:
 		return RenderQualityProfile.compute_effective_scale(
 			viewport_size,
@@ -253,7 +281,9 @@ func _apply_profile_to_viewport() -> void:
 	var vp_size: Vector2 = vp.get_visible_rect().size
 	_last_viewport_size = vp_size
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-	vp.scaling_3d_scale = get_effective_viewport_scale(vp_size)
+	var eff_scale: float = get_effective_viewport_scale(vp_size)
+	_last_effective_scale = eff_scale
+	vp.scaling_3d_scale = eff_scale
 	if _current_profile != null:
 		vp.msaa_3d = _current_profile.msaa_3d as Viewport.MSAA
 		vp.positional_shadow_atlas_size = _current_profile.shadow_atlas_size

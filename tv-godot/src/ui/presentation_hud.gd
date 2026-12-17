@@ -11,6 +11,7 @@ signal qr_requested()
 signal sound_pack_cycle_requested()
 signal drive_mode_toggle_requested()
 signal drive_camera_cycle_requested()
+signal perf_toggle_requested()
 
 const BAR_AUTO_HIDE_SEC: float = 5.0
 const BADGE_AUTO_HIDE_SEC: float = 4.5
@@ -23,6 +24,7 @@ const BTN_QR: int = 3
 const BTN_SOUND: int = 4
 const BTN_DRIVE: int = 5
 const BTN_DRIVE_CAM: int = 6
+const BTN_PERF: int = 7
 
 var _is_paused: bool = false
 var _drive_mode: String = DomainTypes.DEFAULT_DRIVE_MODE
@@ -181,6 +183,11 @@ func set_paused(paused: bool) -> void:
 		_paused_tag.visible = paused
 	if _buttons.size() > BTN_PAUSE_PLAY:
 		_buttons[BTN_PAUSE_PLAY].text = "Play" if paused else "Pause"
+
+
+func set_perf_enabled(enabled: bool) -> void:
+	if _buttons.size() > BTN_PERF:
+		_buttons[BTN_PERF].text = "Perf: On" if enabled else "Perf: Off"
 
 
 func set_remote_info(room_code: String, status: String, phone_connected: bool = false) -> void:
@@ -361,6 +368,8 @@ func _activate_button(idx: int) -> void:
 		drive_mode_toggle_requested.emit()
 	elif idx == BTN_DRIVE_CAM:
 		drive_camera_cycle_requested.emit()
+	elif idx == BTN_PERF:
+		perf_toggle_requested.emit()
 
 
 func _build_layout() -> void:
@@ -565,6 +574,7 @@ func _build_bottom_control_bar() -> void:
 		"Sound: Toy",
 		"Drive: Manual",
 		"Cam: Close",
+		"Perf: Off",
 	]
 	for i in range(labels.size()):
 		var btn := _make_bar_button(labels[i], i)
