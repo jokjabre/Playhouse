@@ -579,6 +579,20 @@ func set_max_physics_substeps(max_steps: int) -> void:
 		fixed_step.set_max_steps_per_frame(max_steps)
 
 
+func set_physics_hz(hz: float) -> void:
+	if fixed_step != null:
+		fixed_step.set_physics_hz(hz)
+
+
+func get_physics_hz() -> float:
+	return fixed_step.get_physics_hz() if fixed_step != null else 120.0
+
+
+func set_pose_interpolation_enabled(enabled: bool) -> void:
+	if fixed_step != null:
+		fixed_step.set_pose_interpolation_enabled(enabled)
+
+
 func get_last_sub_steps_run() -> int:
 	return fixed_step.last_steps_run
 
@@ -717,7 +731,11 @@ func _sync_sub_step_params() -> void:
 
 func _update_camera_frame(dt: float, aspect: float) -> void:
 	_cam_interp.prev_poses = fixed_step.prev_poses_buf.data
-	_cam_interp.interp_alpha = fixed_step.last_alpha if fixed_step.last_steps_run > 0 else 1.0
+	_cam_interp.interp_alpha = (
+		1.0
+		if (fixed_step.skip_pose_capture or fixed_step.last_steps_run <= 0)
+		else fixed_step.last_alpha
+	)
 
 	_cam_ctx.director = camera_director
 	_cam_ctx.phase = "playing"

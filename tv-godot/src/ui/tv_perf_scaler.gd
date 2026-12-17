@@ -25,6 +25,8 @@ signal quality_mode_changed(quality_mode: String)
 var _enabled: bool = true
 var _manual_quality_mode: String = "auto"
 var _is_mobile_tv: bool = false
+var _low_end_tv_mode: bool = false
+var _start_level_index: int = 0
 var _level_index: int = 0
 var _warmup_elapsed: float = 0.0
 var _low_fps_timer: float = 0.0
@@ -41,7 +43,11 @@ var _last_viewport_size: Vector2 = Vector2.ZERO
 
 func _init() -> void:
 	_is_mobile_tv = OS.has_feature("android") or OS.has_feature("mobile")
-	_current_profile = RenderQualityProfile.for_level(0, _is_mobile_tv)
+	_low_end_tv_mode = _is_mobile_tv and RenderQualityProfile.is_low_end_tv_hardware()
+	_start_level_index = RenderQualityProfile.recommended_start_level(_is_mobile_tv) if _low_end_tv_mode else 0
+	_level_index = _start_level_index
+	_current_scale = SCALE_LEVELS[_level_index]
+	_current_profile = RenderQualityProfile.for_level(_level_index, _is_mobile_tv)
 
 
 func _ready() -> void:
@@ -135,6 +141,22 @@ func is_mobile_tv_mode() -> bool:
 	return _is_mobile_tv
 
 
+func set_low_end_tv_mode(enabled: bool) -> void:
+	var next_enabled: bool = enabled and _is_mobile_tv
+	if _low_end_tv_mode == next_enabled:
+		return
+	_low_end_tv_mode = next_enabled
+	_start_level_index = 2 if _low_end_tv_mode else 0
+	if _manual_quality_mode == "auto":
+		reset()
+	elif is_inside_tree():
+		_apply_profile_to_viewport()
+
+
+func is_low_end_tv_mode() -> bool:
+	return _low_end_tv_mode
+
+
 func get_current_scale() -> float:
 	return _current_scale
 
@@ -178,24 +200,29 @@ func get_effective_viewport_scale(viewport_size: Vector2) -> float:
 	if _diagnostic_scale_override > 0.0:
 		return _diagnostic_scale_override
 	if _is_mobile_tv:
+		var max_px: int = (
+			RenderQualityProfile.LOW_END_TV_MAX_3D_PIXELS
+			if _low_end_tv_mode
+			else RenderQualityProfile.MOBILE_TV_MAX_3D_PIXELS
+		)
 		return RenderQualityProfile.compute_effective_scale(
 			viewport_size,
 			_current_scale,
-			RenderQualityProfile.MOBILE_TV_MAX_3D_PIXELS
+			max_px
 		)
 	return _current_scale
 
 
 func reset() -> void:
-	_level_index = 0
+	_level_index = _start_level_index
 	_warmup_elapsed = 0.0
 	_low_fps_timer = 0.0
 	_high_fps_timer = 0.0
 	_hitch_count = 0
 	_hitch_window_elapsed = 0.0
 	_smoothed_fps = 60.0
-	_current_scale = SCALE_LEVELS[0]
-	_current_profile = RenderQualityProfile.for_level(0, _is_mobile_tv)
+	_current_scale = SCALE_LEVELS[_level_index]
+	_current_profile = RenderQualityProfile.for_level(_level_index, _is_mobile_tv)
 	if is_inside_tree():
 		_apply_profile_to_viewport()
 	quality_profile_changed.emit(_current_profile)
@@ -256,7 +283,7 @@ func step_fps_sample(fps_sample: float, dt: float) -> float:
 	if _smoothed_fps > FPS_RECOVER_THRESHOLD:
 		_low_fps_timer = 0.0
 		_high_fps_timer += dt
-		if _high_fps_timer >= SUSTAINED_RECOVER_SEC and _level_index > 0:
+		if _high_fps_timer >= SUSTAINED_RECOVER_SEC and _level_index > _start_level_index:
 			_level_index -= 1
 			_high_fps_timer = 0.0
 			_apply_scale_level()
@@ -286,4 +313,4 @@ func _apply_profile_to_viewport() -> void:
 	vp.scaling_3d_scale = eff_scale
 	if _current_profile != null:
 		vp.msaa_3d = _current_profile.msaa_3d as Viewport.MSAA
-		vp.positional_shadow_atlas_size = _current_profile.shadow_atlas_size
+		vp.positional_shadow_atlas_size = _current_profile.positional_shadow_atlas_size

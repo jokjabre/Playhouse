@@ -3,7 +3,7 @@ class_name SkyDome extends MeshInstance3D
 ## Renders via standard spatial pass so Android TV Vulkan drivers (MediaTek/Mali/PowerVR)
 ## that output black on Godot's fullscreen SkyShaderRD still show full, vibrant skies.
 
-const DOME_RADIUS: float = 2800.0
+const DOME_RADIUS: float = 1250.0
 const DOME_RADIAL_SEGMENTS: int = 24
 const DOME_RINGS: int = 14
 const SKY_DOME_SHADER: Shader = preload("res://src/rendering/environment/sky_dome.gdshader")
@@ -30,7 +30,7 @@ func _build_dome() -> void:
 	material_override = _material
 
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	extra_cull_margin = 16384.0
+	extra_cull_margin = 2048.0
 	gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 
 

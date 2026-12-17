@@ -7,6 +7,8 @@ const ROOM_CODE_ALPHABET: String = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const ROOM_CODE_LENGTH: int = 6
 const REMOTE_ROOM_TTL_MS: int = 86_400_000
 const POLL_INTERVAL_SEC: float = 0.75
+const IDLE_POLL_INTERVAL_SEC: float = 4.0
+const IDLE_BACKOFF_AFTER_SEC: float = 8.0
 const RECONNECT_RETRY_SEC: float = 5.0
 const HEARTBEAT_INTERVAL_SEC: float = 30.0
 const MAX_SEEN_COMMAND_IDS: int = 200
@@ -31,6 +33,8 @@ var _heartbeat_timer: float = 0.0
 var _retry_timer: float = 0.0
 var _poll_in_flight: bool = false
 var _started: bool = false
+var _client_active: bool = false
+var _idle_elapsed: float = 0.0
 var _consecutive_failures: int = 0
 var _latest_state: PresetTypes.RemoteRoomStateData = null
 
@@ -108,6 +112,8 @@ func start(
 	rng: DeterministicRng = null
 ) -> void:
 	_started = true
+	_client_active = false
+	_idle_elapsed = 0.0
 	_poll_timer = 0.0
 	_heartbeat_timer = 0.0
 	_retry_timer = 0.0
@@ -155,8 +161,11 @@ func step(dt: float) -> void:
 	if status == STATUS_CONNECTING:
 		return
 
+	if not _client_active:
+		_idle_elapsed += safe_dt
+
 	_poll_timer += safe_dt
-	if _poll_timer >= POLL_INTERVAL_SEC and not _poll_in_flight:
+	if _poll_timer >= get_effective_poll_interval_sec() and not _poll_in_flight:
 		_poll_timer = 0.0
 		poll_now()
 
@@ -250,7 +259,27 @@ func process_room_document(doc: Dictionary, now_ms: int = -1) -> void:
 		var sanitized := PresetLoader.from_dict_sanitized(cmd.payload["preset"] as Dictionary)
 		cmd.payload["preset"] = sanitized.to_dict()
 
+	set_client_active(true)
 	command_received.emit(cmd)
+
+
+func set_client_active(active: bool) -> void:
+	_client_active = active
+	if _client_active:
+		_idle_elapsed = 0.0
+		_poll_timer = minf(_poll_timer, POLL_INTERVAL_SEC)
+	else:
+		_idle_elapsed = IDLE_BACKOFF_AFTER_SEC
+
+
+func is_client_active() -> bool:
+	return _client_active
+
+
+func get_effective_poll_interval_sec() -> float:
+	if _client_active or _idle_elapsed < IDLE_BACKOFF_AFTER_SEC:
+		return POLL_INTERVAL_SEC
+	return IDLE_POLL_INTERVAL_SEC
 
 
 func _connect_and_publish() -> void:

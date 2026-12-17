@@ -5,8 +5,10 @@ class_name OverSeaEnvironment extends EnvironmentProvider
 ## - ACES WorldEnvironment with BG_COLOR + spatial SkyDome + single orthogonal DirectionalLight3D
 
 const LOCATION_ID: String = "over-sea"
-const OCEAN_SIZE: float = 3600.0
+const OCEAN_SIZE: float = 2600.0
 const OCEAN_SUBDIVISIONS: int = 48
+const OCEAN_SUBDIVISIONS_MED: int = 24
+const OCEAN_SUBDIVISIONS_LOW: int = 4
 const OCEAN_GRID_SNAP: float = 25.0
 
 const STATIC_SPLASH_RING_COUNT: int = 3
@@ -15,6 +17,7 @@ const TOTAL_RING_INSTANCES: int = 12
 const DYNAMIC_RIPPLE_DURATION: float = 1.45
 
 const OCEAN_SHADER: Shader = preload("res://src/rendering/environment/ocean.gdshader")
+const OCEAN_FAST_SHADER: Shader = preload("res://src/rendering/environment/ocean_fast.gdshader")
 
 var _lighting_presets: LightingPresets = LightingPresets.new()
 var _current_lighting_mode: String = "day"
@@ -26,6 +29,7 @@ var _world_env: WorldEnvironment = null
 var _sun_light: DirectionalLight3D = null
 var _sky_dome: SkyDome = null
 var _ocean_mesh: MeshInstance3D = null
+var _ocean_plane_mesh: PlaneMesh = null
 var _ocean_material: ShaderMaterial = null
 var _rings_multimesh_inst: MultiMeshInstance3D = null
 var _rings_multimesh: MultiMesh = null
@@ -108,15 +112,14 @@ func setup_environment(
 
 	_sun_focus = _splash_center if _splash_zone_active else Vector3.ZERO
 	apply_lighting(lighting_mode, physics_config)
+	_apply_ocean_quality_detail()
 	_sync_ocean_splash_uniforms()
 	update_environment(0.0, _sun_focus)
 
 
 func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	_quality_profile = profile
-	if _ocean_material != null:
-		var q_lvl: int = profile.env_detail_level if profile != null else 2
-		_ocean_material.set_shader_parameter("quality_level", q_lvl)
+	_apply_ocean_quality_detail()
 	if _world_env != null and _sun_light != null:
 		_current_preset = _lighting_presets.configure_world_environment(
 			_world_env,
@@ -131,6 +134,20 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 			_sun_focus,
 			_quality_profile
 		)
+
+
+func _apply_ocean_quality_detail() -> void:
+	var q_lvl: int = _quality_profile.env_detail_level if _quality_profile != null else 2
+	if _ocean_material != null:
+		var target_shader: Shader = OCEAN_FAST_SHADER if q_lvl <= 0 else OCEAN_SHADER
+		if _ocean_material.shader != target_shader:
+			_ocean_material.shader = target_shader
+		_ocean_material.set_shader_parameter("quality_level", q_lvl)
+	if _ocean_plane_mesh != null:
+		var target_subdiv: int = OCEAN_SUBDIVISIONS_LOW if q_lvl <= 0 else (OCEAN_SUBDIVISIONS_MED if q_lvl == 1 else OCEAN_SUBDIVISIONS)
+		if _ocean_plane_mesh.subdivide_width != target_subdiv:
+			_ocean_plane_mesh.subdivide_width = target_subdiv
+			_ocean_plane_mesh.subdivide_depth = target_subdiv
 
 
 func apply_lighting(
@@ -191,6 +208,7 @@ func teardown_environment() -> void:
 
 	_dispose_child_node(_ocean_mesh)
 	_ocean_mesh = null
+	_ocean_plane_mesh = null
 	_ocean_material = null
 
 	_dispose_child_node(_sky_dome)
@@ -275,6 +293,7 @@ func _ensure_scene_nodes() -> void:
 		plane.size = Vector2(OCEAN_SIZE, OCEAN_SIZE)
 		plane.subdivide_width = OCEAN_SUBDIVISIONS
 		plane.subdivide_depth = OCEAN_SUBDIVISIONS
+		_ocean_plane_mesh = plane
 
 		_ocean_mesh = MeshInstance3D.new()
 		_ocean_mesh.name = "OceanSurface"
@@ -284,6 +303,7 @@ func _ensure_scene_nodes() -> void:
 		_ocean_mesh.extra_cull_margin = 8.0
 		_ocean_mesh.visible = _ocean_visible
 		add_child(_ocean_mesh)
+		_apply_ocean_quality_detail()
 
 	if _rings_multimesh_inst == null or not is_instance_valid(_rings_multimesh_inst):
 		_rings_multimesh = MultiMesh.new()
@@ -302,8 +322,8 @@ func _ensure_scene_nodes() -> void:
 		_rings_multimesh_inst.multimesh = _rings_multimesh
 		_rings_multimesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_rings_multimesh_inst.custom_aabb = AABB(
-			Vector3(-2500.0, -50.0, -2500.0),
-			Vector3(5000.0, 100.0, 5000.0)
+			Vector3(-1400.0, -50.0, -1400.0),
+			Vector3(2800.0, 100.0, 2800.0)
 		)
 		_rings_multimesh_inst.visible = _ocean_visible
 		add_child(_rings_multimesh_inst)

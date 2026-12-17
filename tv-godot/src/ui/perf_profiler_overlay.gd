@@ -54,6 +54,7 @@ var _active_shadows_enabled: bool = true
 var _active_3d_scale: float = 1.0
 var _active_viewport_size: Vector2 = Vector2(1920.0, 1080.0)
 var _active_preset_label: String = ""
+var _active_physics_hz: float = 120.0
 
 var _card: PanelContainer = null
 var _card_style: StyleBoxFlat = null
@@ -169,7 +170,8 @@ func sync_runtime_state(
 	profile: RenderQualityProfile,
 	effective_scale: float,
 	viewport_size: Vector2,
-	preset_label: String = ""
+	preset_label: String = "",
+	physics_hz: float = -1.0
 ) -> void:
 	_active_quality_mode = quality_mode if not quality_mode.is_empty() else "auto"
 	var q_idx: int = QUALITY_PRESETS.find(_active_quality_mode)
@@ -179,6 +181,10 @@ func sync_runtime_state(
 		_active_tier_name = profile.tier_name
 		_active_shadows_enabled = profile.shadows_enabled
 		_active_msaa_text = _format_msaa(profile.msaa_3d)
+		if physics_hz <= 0.0:
+			_active_physics_hz = clampf(profile.physics_hz, 30.0, 240.0)
+	if physics_hz > 0.0:
+		_active_physics_hz = clampf(physics_hz, 30.0, 240.0)
 	_active_3d_scale = clampf(effective_scale, 0.1, 1.0)
 	if viewport_size.x > 1.0 and viewport_size.y > 1.0:
 		_active_viewport_size = viewport_size
@@ -326,9 +332,10 @@ func _refresh_labels() -> void:
 			_fps_lbl.add_theme_color_override("font_color", fps_col)
 
 	if _cpu_lbl != null:
-		_cpu_lbl.text = "CPU  Sim %.2f ms (%.1f sub)  |  Vis %.2f ms  |  Aud/Ev %.2f ms  |  Script %.2f ms" % [
+		_cpu_lbl.text = "CPU  Sim %.2f ms (%.1f sub @%dHz)  |  Vis %.2f ms  |  Aud/Ev %.2f ms  |  Script %.2f ms" % [
 			_live_snap.avg_physics_ms,
 			_live_snap.avg_substeps,
+			int(roundf(_active_physics_hz)),
 			_live_snap.avg_visuals_ms,
 			_live_snap.avg_events_audio_ms,
 			_live_snap.avg_script_total_ms,
@@ -351,8 +358,16 @@ func _refresh_labels() -> void:
 		]
 
 	if _dev_lbl != null:
-		var mem_mb: float = float(OS.get_static_memory_usage()) / 1048576.0
-		_dev_lbl.text = "DEV  %s  |  Mem %.1f MB" % [_device_summary, mem_mb]
+		var dev_text: String = "DEV  %s" % _device_summary
+		var static_mem: int = OS.get_static_memory_usage()
+		if static_mem > 0:
+			dev_text += "  |  Mem %.1f MB" % (float(static_mem) / 1048576.0)
+		var vram_bytes: int = RenderingServer.get_rendering_info(
+			RenderingServer.RENDERING_INFO_VIDEO_MEM_USED
+		)
+		if vram_bytes > 0:
+			dev_text += "  |  VRAM %.1f MB" % (float(vram_bytes) / 1048576.0)
+		_dev_lbl.text = dev_text
 
 	if _delta_lbl != null:
 		var delta_str: String = _stats.format_delta_summary(_live_snap)

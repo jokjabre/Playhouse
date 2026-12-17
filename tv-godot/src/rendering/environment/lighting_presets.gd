@@ -268,7 +268,7 @@ func configure_directional_light(
 	var gl_tuning: GlCompatTuningData = _get_gl_compat_tuning(mode) if is_gl_compat else _fallback_gl_tuning
 
 	var shadows_on: bool = quality_profile == null or quality_profile.shadows_enabled
-	var atlas_sz: int = quality_profile.shadow_atlas_size if quality_profile != null else SHADOW_ATLAS_SIZE
+	var atlas_sz: int = quality_profile.directional_shadow_atlas_size if quality_profile != null else SHADOW_ATLAS_SIZE
 	var max_dist: float = quality_profile.shadow_max_distance if quality_profile != null else 105.0
 
 	if shadows_on and atlas_sz > 0:

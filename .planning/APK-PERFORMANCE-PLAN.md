@@ -11,10 +11,10 @@
 | Stage | Status | Focus | Primary Bottleneck Addressed |
 | :--- | :--- | :--- | :--- |
 | **Stage 0** | `[x]` Done | Toggleable TV Perf Profiler & Live A/B Diagnostic Harness | Visibility (GPU vs CPU vs Hitch vs Thermal proof) |
-| **Stage 1** | `[ ]` Pending | GPU Fillrate, Overdraw, Shaders & Startup Defaults | GPU fragment/fillrate & memory bandwidth |
-| **Stage 2** | `[ ]` Pending | CPU & GDScript Simulation / Physics Loop | Weak Cortex-A35/A53 single-core CPU |
+| **Stage 1** | `[x]` Implemented (Re-test TV) | GPU Fillrate, Overdraw, Shaders & Startup Defaults | GPU fragment/fillrate & memory bandwidth |
+| **Stage 2** | `[x]` Implemented (Re-test TV) | CPU & GDScript Simulation / Physics Loop | Weak Cortex-A35/A53 single-core CPU (`CPU Sim`) |
 | **Stage 3** | `[ ]` Pending | Draw Calls, Batching & Frustum Culling | GPU driver overhead & excess geometry |
-| **Stage 4** | `[ ]` Pending | Hitch, Stutter & Micro-Spike Elimination | Frame-time spikes during spawns, endless chunks & idle polling |
+| **Stage 4** | `[~]` Partial (`4.3` done) | Hitch, Stutter & Micro-Spike Elimination | Frame-time spikes during spawns, endless chunks & idle polling |
 | **Stage 5** | `[ ]` Pending | Frame Pacing, Thermals & Audio Budget | Thermal throttling after 2–5 min & audio crackles |
 | **Stage 6** | `[ ]` Pending | APK Packaging & RAM Footprint | Storage, install size, cold boot & 1.5–2 GB RAM pressure |
 
@@ -69,60 +69,63 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
 
 | Date / Stage | TV Device / GPU / Renderer | Preset & Mode | Scale / Quality | Avg FPS | 1% Low FPS | Avg / p99 / Max ms | CPU (Sim / Vis / Tot ms) | DC / Tris | Hitches / Uptime | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Baseline (Stage 0) | _TBD_ | Default (Day, 6 cars) | Auto / Auto | _-_ | _-_ | _-_ | _-_ | _-_ | _-_ | |
-| Stage 0 (`0.35x` test) | _TBD_ | Default (Day, 6 cars) | 0.35x / Auto | _-_ | _-_ | _-_ | _-_ | _-_ | _-_ | |
-| Stage 0 (`TV-Low`) | _TBD_ | Default (Day, 6 cars) | Auto / TV-Low | _-_ | _-_ | _-_ | _-_ | _-_ | _-_ | |
-| Stage 0 (Heavy/Night) | _TBD_ | Heavy / Night | Auto / Auto | _-_ | _-_ | _-_ | _-_ | _-_ | _-_ | |
-| After Stage 1 | _TBD_ | Default (Day, 6 cars) | Auto / Auto | _-_ | _-_ | _-_ | _-_ | _-_ | _-_ | |
-| After Stage 2 | _TBD_ | Default (Day, 6 cars) | Auto / Auto | _-_ | _-_ | _-_ | _-_ | _-_ | _-_ | |
-| After Stage 3 | _TBD_ | Default (Day, 6 cars) | Auto / Auto | _-_ | _-_ | _-_ | _-_ | _-_ | _-_ | |
+| Baseline Pin A (Stage 0) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.62x` 1190x670) / `ultra-low` | **39.2** | ~20–24 | **25.5** / - / - | ~8.0 / ~0.9 / **9.0** | **59** / ~40k | Steady | Reconstructed from `vs A` deltas; MSAA Off, Shdw Off |
+| Stage 0 (`1.00x` 1080p) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `1.00x` (1920x1080) / `ultra-low [auto]` | **16.4** | 7.3 | **61.0** / 136.3 / 136.3 | 27.51 (4.0 sub) / 0.87 / **28.50** | 54 / 41.4k | 33 / `00:02` | Heavy GPU fillrate collapse at native 1080p (`-22.8 FPS vs A`) |
+| Stage 0 (`0.67x` 720p) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.67x` (1286x724) / `ultra-low [auto]` | **37.1** | 20.0 | **26.9** / 50.0 / 146.4 | 7.92 (2.4 sub) / 1.01 / **9.07** | 57 / 41.0k | 8 / `00:03` | Early spike max 146.4 ms |
+| Stage 0 (`0.50x` 540p) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.50x` (960x540) / `ultra-low [auto]` | **38.2** | 23.3 | **26.2** / 42.9 / 42.9 | 11.35 (2.5 sub) / 0.91 / **12.43** | 50 / 30.9k | 4 / `00:02` | CPU Sim spikes limit FPS even at 540p |
+| Stage 0 (`0.35x` TV-Low) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.35x` (672x378) / `ultra-low [tv-low]` | **46.7** | **33.4** | **21.4** / 30.0 / 32.9 | **7.08** (2.0 sub) / **0.85** / **8.06** | 54 / 35.6k | 1 (130 tot) / `01:26` | Steady state (`+7.5 FPS vs A`); **3.5 ms/substep** @ 120 Hz |
+| Stage 0 (`0.35x` High) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.35x` (672x378) / `high` | **39.7** | **36.4** | **25.2** / 27.5 / 33.4 | 7.58 (2.4 sub) / 0.93 / **8.65** | 63 / 59.0k | 1 (7 tot) / `00:06` | MSAA 2x + Shadows ON costs ~7 FPS vs TV-Low |
+| Stage 0 (`0.35x` Med) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.35x` (672x378) / `balanced [medium]` | **30.2** | 17.4 | **33.1** / 57.5 / 57.5 | 21.96 (3.1 sub) / 0.97 / **23.07** | 59 / 49.1k | 31 / `00:01` | Warmup/transition CPU Sim spike (`00:01`) |
+| After Stage 1 + Stage 2 | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto / Auto (and `0.35x` / `TV-Low`) | _TBD_ | _-_ | _-_ | _-_ | _-_ | _-_ | Re-test after installing next Dev APK |
+
+### Stage 0 Sony Bravia TV Diagnosis
+1. **Dual GPU + CPU Bottleneck:** `1.00x` (1080p) collapses to **16.4 FPS** while `0.35x` (378p) jumps to **46.7 FPS** — proving **fragment fillrate / overdraw / ocean+track shading** is a major blocker above ~540p–720p.
+2. **CPU Simulation Floor (`7.08 ms` / frame):** Even at tiny `0.35x` resolution, `CPU Sim` alone takes **7.08 ms** (2.0 substeps @ 120 Hz = **3.54 ms per physics substep**) and spirals up to **11–28 ms** when falling behind, whereas visual scene updates (`Vis`) are already fast (**0.85–1.01 ms**).
+3. **Priority Action Proven:** **Stage 1** (cut fragment shading & opaque-track Early-Z) + **Stage 2** (60 Hz physics on low tiers + single `SpatialIndex` + skip pose interp) target both walls simultaneously.
 
 ---
 
 ## Stage 1 — GPU Quick Wins (Fillrate, Overdraw, Shaders & Startup Defaults)
 
-**Target:** Biggest single FPS gain on Mali-G31 / Mali-450 / PowerVR GPUs by cutting fragment shading work, overdraw, and memory bandwidth.
+**Target:** Biggest single FPS gain on Mali-G31 / Mali-450 / PowerVR / Mali-G52 GPUs by cutting fragment shading work, overdraw, and memory bandwidth.
 
-- [ ] **1.1 Hardware-Aware Boot Defaults & Lower Mobile 3D Pixel Ceiling (`render_quality_profile.gd`, `tv_perf_scaler.gd`):**
-  - Inspect `RenderingServer.get_video_adapter_name()` and `OS.get_processor_count()` at startup to start low-end SoCs directly at `performance` / `ultra-low` instead of stuttering for 5–12s at level 0.
-  - Lower `MOBILE_TV_MAX_3D_PIXELS` to **720p (`1280 × 720`)** on low-end TVs (and allow down to `~540p` on `ultra-low`) while keeping 2D `CanvasLayer` UI crisp at native TV resolution.
-  - Default `msaa_3d = MSAA_DISABLED` on mobile/TV level 0 (or restrict 2x MSAA to high-end GPUs only); change `project.godot` default accordingly or override cleanly on mobile.
-- [ ] **1.2 Zero Out Unused Positional Shadow Atlas (`tv_perf_scaler.gd`, `render_quality_profile.gd`):**
-  - Set `vp.positional_shadow_atlas_size = 0` across all tiers (the scene only uses a directional sun light, zero omni/spot shadow casters).
-- [ ] **1.3 Eliminate Track Alpha-Blend Overdraw on Low Tiers (`track_materials.gd`, `track_chunk_renderer.gd`):**
-  - On `performance` / `ultra-low` (and optionally `balanced`), switch track deck, loops, and guardrails from `TRANSPARENCY_ALPHA` + `DEPTH_DRAW_DISABLED` to **opaque (`TRANSPARENCY_DISABLED`, `DEPTH_DRAW_OPAQUE_ONLY`)** so tile GPUs use Early-Z rejection instead of shading ocean + track + shadows multiple times per pixel.
-  - Enable `CULL_BACK` on opaque deck/rail geometry where double-sided shading is unnecessary.
-- [ ] **1.4 Dedicated Unshaded Low-Tier Ocean Shader + Low-Poly Quad (`over_sea_environment.gd`, `ocean.gdshader`):**
-  - Replace PBR `ocean.gdshader` on `env_detail_level == 0` with a separate `render_mode unshaded, fog_disabled` (or lightweight fogged) shader with `mediump` precision and simple analytic gradient + foam (no `specular_schlick_ggx` / PBR lighting pass).
-  - Swap the `48×48` subdivided `PlaneMesh` (~4,608 tris) for a `12×12` or `4×4` plane on low tiers (`env_detail_level <= 1`).
-- [ ] **1.5 Cheaper Sky Dome Shader (`sky_dome.gd`, `sky_dome.gdshader`):**
-  - Precompute sky horizon/zenith gradient in vertex shader (or 1D gradient texture LUT) instead of per-fragment `pow(y, 0.72)`.
-  - Skip procedural 3D hash starfield completely in Day/Sunset modes (uniform toggle or separate daytime shader).
-- [ ] **1.6 Tighter Camera Far Clip (`main.gd`):**
-  - Reduce `_camera.far` from `3600.0` to `~1200.0–1500.0` (just past `fog_depth_end = 1050.0` and the scaled sky dome radius) to improve depth precision and cull distant ocean/terrain fragments.
+- [x] **1.1 Hardware-Aware Boot Defaults & Lower Mobile 3D Pixel Ceiling (`render_quality_profile.gd`, `tv_perf_scaler.gd`, `main.gd`):**
+  - Inspect `RenderingServer.get_video_adapter_name()` and `OS.get_processor_count()` at startup to start low-end SoCs (`Mali-G31/G52/G57/450/400`, `PowerVR GE83xx`, `<= 4 cores`) directly at `performance` (`level 2`) without recovery back into `High`/`Med`.
+  - Add `LOW_END_TV_MAX_3D_PIXELS = 1280 * 720` ceiling on low-end TVs while keeping 2D `CanvasLayer` UI crisp at native TV resolution.
+  - Default `msaa_3d = MSAA_DISABLED` on mobile/TV level 0 & 1 (and in `project.godot`).
+- [x] **1.2 Zero Out Unused Positional Shadow Atlas (`tv_perf_scaler.gd`, `render_quality_profile.gd`, `lighting_presets.gd`):**
+  - Set `vp.positional_shadow_atlas_size = 0` across all tiers and read `directional_shadow_atlas_size` explicitly.
+- [x] **1.3 Eliminate Track Alpha-Blend Overdraw on Low Tiers (`track_chunk_renderer.gd`, `render_quality_profile.gd`):**
+  - Enforce `force_opaque_track` (`TRANSPARENCY_DISABLED`, `DEPTH_DRAW_OPAQUE_ONLY`, `CULL_BACK`) on `performance` / `ultra-low` so tile GPUs use Early-Z rejection instead of shading ocean + track overlapping pixels; restore desired transparency on `high`/`balanced`.
+- [x] **1.4 Dedicated Unshaded Low-Tier Ocean Shader + Low-Poly Quad (`ocean_fast.gdshader`, `over_sea_environment.gd`):**
+  - Swap ocean to dedicated `render_mode unshaded, cull_back, depth_draw_opaque, fog_disabled` (`ocean_fast.gdshader`) with `4×4` `PlaneMesh` subdivisions on `env_detail_level == 0` (`24×24` on `balanced`, `48×48` PBR on `high`), and shrink ocean size to `2600m`.
+- [x] **1.5 Cheaper Sky Dome Shader & Bounds (`sky_dome.gd`, `sky_dome.gdshader`):**
+  - Replace per-fragment `pow(cy, 0.72)` with algebraic `(cy + sqrt(cy)) * 0.5`, guard sun halo/disc math when strength is 0, and tighten `DOME_RADIUS` from `2800.0` to `1250.0` (`extra_cull_margin = 2048.0`).
+- [x] **1.6 Tighter Camera Far Clip (`main.gd`, `over_sea_environment.gd`):**
+  - Reduce `_camera.far` from `3600.0` to `1400.0` and tighten `SplashRings` `custom_aabb` to `2800m` box.
 - [ ] **1.7 Benchmark `gl_compatibility` (GLES3) vs `mobile` (Vulkan) on Target TV (`project.godot`, `export_presets.cfg`):**
-  - Test an A/B APK built with `gl_compatibility` on the target low-end TV (many cheap Android TV Vulkan drivers are immature compared to their GLES3 drivers). Keep whichever benchmarks faster and cleaner on real hardware.
+  - Test an A/B APK built with `gl_compatibility` on the Bravia TV once Stage 1+2 numbers are verified.
 
 ---
 
 ## Stage 2 — CPU & GDScript Simulation / Physics Wins
 
-**Target:** Cut main-thread GDScript CPU cost in half on quad Cortex-A35 / Cortex-A53 CPUs.
+**Target:** Cut main-thread `CPU Sim` GDScript cost in half on quad-core TV CPUs (Bravia baseline: `7.08 ms` / frame @ 120 Hz).
 
-- [ ] **2.1 Adaptive 60 Hz Physics Step on Low-End TV Tiers (`fixed_step.gd`, `show_director.gd`, `render_quality_profile.gd`):**
-  - Add profile-driven `physics_hz` (`120.0` on desktop/high, `60.0` on `performance`/`ultra-low` TV tiers). Halves GDScript simulation work per frame immediately while verifying loop-the-loop and jump stability in unit tests.
-- [ ] **2.2 Throttle AI Auto-Pilot Steering (`simulation_step.gd`, `driver.gd`):**
-  - Cache AI control output per racer and recompute every 3–4 substeps (20–30 Hz instead of 120 Hz). Keep instant reactions for wall/gap overrides if needed.
-- [ ] **2.3 Build `SpatialIndex` Once Per Substep (`simulation_step.gd`):**
-  - Remove the second full `spatial_index.build(racers)` inside each substep; reuse the initial build (or skip the second separation pass on low tiers).
-- [ ] **2.4 Skip Unnecessary Pose Interpolation at 60 Hz / Low Tiers (`fixed_step.gd`, `car_mesh_builder.gd`):**
-  - Avoid copying `16` floats/racer and running `lerp` + basis re-orthonormalization every frame when running 1:1 with display refresh on `ultra-low`.
+- [x] **2.1 Adaptive 60 Hz Physics Step on Low-End TV Tiers (`fixed_step.gd`, `show_director.gd`, `render_quality_profile.gd`, `main.gd`):**
+  - Run `physics_hz = 60.0` on `performance` / `ultra-low` (`120.0` on `high` / `balanced`), cutting per-frame simulation substeps in half (`2.0 sub -> 1.0 sub`) and preventing runaway catch-up (`max_physics_substeps = 4 / 3`).
+- [x] **2.2 Audit AI Auto-Pilot Steering Overhead (`driver.gd`, `simulation_step.gd`):**
+  - Verified `Driver.compute_auto_pilot_input_into` is already a zero-cost pass-through; lane steering lives inside `TrackPhysics.step_grid_racer_physics` (benefiting directly from 2.1 `60 Hz`).
+- [x] **2.3 Build `SpatialIndex` Once Per Substep (`simulation_step.gd`):**
+  - Reuse the initial `SpatialIndex` inside `_step_simulation_core()` for `Collisions.resolve_pack_collisions(...)`, rebuilding only when a racer teleported via `just_respawned`.
+- [x] **2.4 Skip Unnecessary Pose Interpolation at 60 Hz / Low Tiers (`fixed_step.gd`, `simulation_step.gd`, `show_director.gd`, `render_quality_profile.gd`):**
+  - Set `disable_pose_interp = true` on `performance`/`ultra-low`, skipping `capture_racer_poses_into`, `snap_discontinuous_poses_into`, and returning `interp_alpha = 1.0` so both `CarMeshBuilder` and `CameraDirector` skip all `prev_poses` `lerp`/`slerp`/re-orthonormalization.
 - [ ] **2.5 Bulk `MultiMesh.buffer` Uploads (`car_mesh_builder.gd`, `particle_pool.gd`):**
-  - Pack wheel, chassis, and particle transforms into a single pre-allocated `PackedFloat32Array` and push via `multimesh.buffer = ...` instead of looping `set_instance_transform()` / `set_instance_color()` across the GDScript → C++ boundary.
-- [ ] **2.6 Disable Unused Godot Built-In Physics Servers (`main.gd` / `project.godot`):**
-  - Call `PhysicsServer3D.set_active(false)` and `PhysicsServer2D.set_active(false)` (simulation is 100% custom GDScript; eliminates wasted engine tick overhead).
+  - Deferred (Bravia `Vis` was only `0.85 ms` compared to `7.08 ms` `Sim` + GPU fillrate; tackle if `Vis` > `2 ms` in heavier shows).
+- [x] **2.6 Disable Unused Godot Built-In Physics Servers (`main.gd`):**
+  - Call `PhysicsServer3D.set_active(false)` and `PhysicsServer2D.set_active(false)` in `_ready()`.
 - [ ] **2.7 (Optional Escalation) Native C++ / Rust GDExtension Physics Kernel:**
-  - Only if Stage 0/Stage 2 numbers show `CPU Sim` still exceeds ~4 ms on the target TV after 2.1–2.6.
+  - Only if Stage 2 re-test on Bravia TV shows `CPU Sim` still exceeds ~4 ms.
 
 ---
 
@@ -151,8 +154,8 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
   - Pre-warm or spread generation across frames so `load_preset` never causes a multi-hundred-millisecond freeze.
 - [ ] **4.2 Spread Endless Chunk Mesh Rebuilds Across Frames (`track_chunk_renderer.gd`):**
   - Budget at most 1 chunk mesh rebuild per frame and avoid recreating `StandardMaterial3D` / `SurfaceTool` allocations mid-race.
-- [ ] **4.3 Adaptive Idle Polling Backoff for Firebase Phone Remote (`remote_receiver.gd`):**
-  - Back off Firestore REST polling from `0.75s` to `4.0–5.0s` when no phone has connected yet (or after prolonged idle), snapping back to `0.75s` immediately when a phone connects or sends a command. Cuts background TLS/JSON main-thread micro-hitches by ~80%.
+- [x] **4.3 Adaptive Idle Polling Backoff for Firebase Phone Remote (`remote_receiver.gd`, `main.gd`):**
+  - Back off Firestore REST polling from `0.75s` to `4.0s` while no phone has connected yet, snapping back to `0.75s` immediately when a phone sends a command (`_client_active = true`). Cuts background TLS/JSON main-thread micro-hitches by ~80%.
 - [ ] **4.4 Boot Shader Warmup (`main.gd`):**
   - Pre-compile track, car, particle, and ocean pipelines behind a brief initial frame so the first booster blast, water splash, or night transition doesn't trigger a Vulkan PSO compile stutter.
 - [ ] **4.5 Low-Tier Pack Size & Particle Caps (`show_director.gd`, `render_quality_profile.gd`):**

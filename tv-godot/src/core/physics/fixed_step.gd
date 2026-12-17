@@ -16,7 +16,9 @@ class PoseBuffer extends RefCounted:
 
 
 var fixed_dt: float = FIXED_STEP_DT
+var physics_hz: float = 120.0
 var max_steps_per_frame: int = MAX_FIXED_STEPS_PER_FRAME
+var skip_pose_capture: bool = false
 var _accumulator: float = 0.0
 var last_steps_run: int = 0
 var last_alpha: float = 0.0
@@ -25,6 +27,7 @@ var prev_poses_buf: PoseBuffer = PoseBuffer.new()
 
 func _init(p_fixed_dt: float = FIXED_STEP_DT, p_max_steps_per_frame: int = MAX_FIXED_STEPS_PER_FRAME) -> void:
 	fixed_dt = p_fixed_dt
+	physics_hz = 1.0 / fixed_dt if fixed_dt > 0.0 else 120.0
 	max_steps_per_frame = p_max_steps_per_frame
 
 
@@ -40,6 +43,20 @@ func get_alpha() -> float:
 
 func set_max_steps_per_frame(max_steps: int) -> void:
 	max_steps_per_frame = clampi(max_steps, 1, MAX_FIXED_STEPS_PER_FRAME)
+
+
+func set_physics_hz(hz: float) -> void:
+	physics_hz = clampf(hz, 30.0, 240.0)
+	fixed_dt = 1.0 / physics_hz
+	_accumulator = minf(_accumulator, fixed_dt * float(max_steps_per_frame))
+
+
+func get_physics_hz() -> float:
+	return physics_hz
+
+
+func set_pose_interpolation_enabled(enabled: bool) -> void:
+	skip_pose_capture = not enabled
 
 
 func reset() -> void:
@@ -64,7 +81,7 @@ func advance(
 			on_sub_step.call(fixed_dt, i, steps)
 		_accumulator = maxf(0.0, _accumulator - fixed_dt)
 	last_steps_run = steps
-	last_alpha = get_alpha()
+	last_alpha = 1.0 if skip_pose_capture else get_alpha()
 	return steps
 
 

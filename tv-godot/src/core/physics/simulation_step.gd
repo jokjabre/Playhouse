@@ -139,7 +139,7 @@ func step_fixed(
 
 	params.sub_dt = fixed.fixed_dt
 	for i in range(steps):
-		if i == steps - 1 and pose_buf != null:
+		if i == steps - 1 and pose_buf != null and not fixed.skip_pose_capture:
 			FixedStep.capture_racer_poses_into(params.racers, pose_buf)
 		local_race_time += fixed.fixed_dt
 		if params.is_show_mode:
@@ -153,11 +153,11 @@ func step_fixed(
 	params.show_car_elapsed = base_show_elapsed
 	params.sub_dt = saved_sub_dt
 
-	if steps > 0 and pose_buf != null:
+	if steps > 0 and pose_buf != null and not fixed.skip_pose_capture:
 		FixedStep.snap_discontinuous_poses_into(pose_buf, params.racers)
 
 	fixed.last_steps_run = steps
-	fixed.last_alpha = fixed.get_alpha()
+	fixed.last_alpha = 1.0 if fixed.skip_pose_capture else fixed.get_alpha()
 	return steps
 
 
@@ -242,6 +242,7 @@ static func _step_simulation_core(
 		active_show_car = grid[show_idx]
 
 	var active_count: int = 0
+	var any_respawned: bool = false
 	for i in range(n):
 		var r: StartingGrid.GridRacerState = grid[i]
 		if r == null or r.waiting_to_start:
@@ -296,6 +297,9 @@ static func _step_simulation_core(
 				sc
 			)
 
+		if r.just_respawned:
+			any_respawned = true
+
 		if has_events:
 			var eo: int = i * EVENT_STRIDE
 			if r.just_boosted:
@@ -314,7 +318,11 @@ static func _step_simulation_core(
 				buf.events[eo + 6] = 1.0
 
 	if active_count >= 2:
-		var post_index := SpatialIndex.build_track_spatial_index(racers, spatial_idx, grid)
+		var post_index: SpatialIndex.TrackSpatialIndex = (
+			SpatialIndex.build_track_spatial_index(racers, spatial_idx, grid)
+			if any_respawned
+			else spatial_idx
+		)
 		Collisions.resolve_pack_collisions(racers, cfg, post_index, sc)
 		sc.grid_ready = false
 		return post_index

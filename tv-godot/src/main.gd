@@ -92,6 +92,8 @@ var _touch_tap_moved: bool = false
 
 
 func _ready() -> void:
+	PhysicsServer3D.set_active(false)
+	PhysicsServer2D.set_active(false)
 	_setup_world_nodes()
 	_setup_audio_and_scaler()
 	_setup_ui_nodes()
@@ -419,7 +421,7 @@ func _setup_world_nodes() -> void:
 	_camera = Camera3D.new()
 	_camera.name = "ShowCamera"
 	_camera.near = 0.25
-	_camera.far = 3600.0
+	_camera.far = 1400.0
 	_camera.fov = 46.0
 	_camera.current = true
 	_world_root.add_child(_camera)
@@ -446,7 +448,10 @@ func _setup_audio_and_scaler() -> void:
 
 	_perf_scaler = TvPerfScaler.new()
 	_perf_scaler.name = "TvPerfScaler"
-	_perf_scaler.set_mobile_tv_mode(OS.has_feature("android") or OS.has_feature("mobile"))
+	var is_mobile: bool = OS.has_feature("android") or OS.has_feature("mobile")
+	_perf_scaler.set_mobile_tv_mode(is_mobile)
+	if is_mobile:
+		_perf_scaler.set_low_end_tv_mode(RenderQualityProfile.is_low_end_tv_hardware())
 	_perf_scaler.quality_profile_changed.connect(_on_quality_profile_changed)
 	add_child(_perf_scaler)
 
@@ -471,6 +476,8 @@ func _apply_quality_profile(profile: RenderQualityProfile) -> void:
 		_sound_engine.apply_quality_profile(profile)
 	if _director != null:
 		_director.set_max_physics_substeps(profile.max_physics_substeps)
+		_director.set_physics_hz(profile.physics_hz)
+		_director.set_pose_interpolation_enabled(not profile.disable_pose_interp)
 	_sync_perf_profiler_state()
 
 
@@ -1113,6 +1120,8 @@ func _on_remote_status_changed(_status: String, _room_code: String) -> void:
 
 func _on_remote_command_received(_cmd: PresetTypes.RemoteCommandData) -> void:
 	_phone_connected = true
+	if _remote_receiver != null:
+		_remote_receiver.set_client_active(true)
 	_sync_remote_ui()
 
 
@@ -1225,7 +1234,8 @@ func _sync_perf_profiler_state() -> void:
 	if _director != null and _director.active_preset != null:
 		var p := _director.active_preset
 		preset_lbl = "%s (%dc %s)" % [p.name, p.car_count, p.lighting_mode.capitalize()]
-	_perf_profiler.sync_runtime_state(q_mode, prof, eff_scale, vp_size, preset_lbl)
+	var phys_hz: float = _director.get_physics_hz() if _director != null else 120.0
+	_perf_profiler.sync_runtime_state(q_mode, prof, eff_scale, vp_size, preset_lbl, phys_hz)
 
 
 func _on_overlay_closed() -> void:

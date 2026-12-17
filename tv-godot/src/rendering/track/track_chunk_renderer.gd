@@ -22,6 +22,9 @@ var _elapsed: float = 0.0
 var _roller_angle: float = 0.0
 var _cached_prop_hw: float = -1.0
 var _quality_profile: RenderQualityProfile = null
+var _desired_trans_track: bool = true
+var _desired_trans_loops: bool = true
+var _desired_trans_rails: bool = true
 
 var _chunk_records: Array[_ChunkRecord] = []
 var _chunk_ids_map: Dictionary = {}
@@ -87,6 +90,9 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 		if vis_count < 0:
 			vis_count = _foam_mm.multimesh.instance_count
 		_foam_mm.visible = allow_foam and vis_count > 0
+	if _materials != null:
+		_sync_track_transparency_for_profile()
+		_refresh_chunk_surface_materials()
 
 
 func setup_course(
@@ -118,11 +124,16 @@ func setup_course(
 		trans_rails = physics_config.transparent_rails
 		_rail_height = clampf(physics_config.rail_height, 0.25, 1.0)
 
+	_desired_trans_track = trans_track
+	_desired_trans_loops = trans_loops
+	_desired_trans_rails = trans_rails
+
 	if _materials == null:
 		_materials = TrackMaterials.new(lanes, track_hex, trans_track, trans_loops, trans_rails)
 	else:
 		_materials.set_transparency(trans_track, trans_loops, trans_rails)
 	_materials.apply_visuals(physics_config, lighting_mode, lanes)
+	_sync_track_transparency_for_profile()
 
 	_ensure_scene_nodes(course)
 	_build_landmarks(course)
@@ -233,9 +244,23 @@ func prune_chunk_ids(ids: PackedInt32Array) -> void:
 func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode: String = "day") -> void:
 	if _materials == null:
 		return
+	if physics_config != null:
+		_desired_trans_track = physics_config.transparent_track
+		_desired_trans_loops = physics_config.transparent_loops
+		_desired_trans_rails = physics_config.transparent_rails
 	var lanes: int = _course.track_lanes if (_course != null and _course.track_lanes > 0) else -1
 	_materials.apply_visuals(physics_config, lighting_mode, lanes)
+	_sync_track_transparency_for_profile()
 	_refresh_chunk_surface_materials()
+
+
+func _sync_track_transparency_for_profile() -> void:
+	if _materials == null:
+		return
+	if _quality_profile != null and _quality_profile.force_opaque_track:
+		_materials.set_transparency(false, false, false)
+	else:
+		_materials.set_transparency(_desired_trans_track, _desired_trans_loops, _desired_trans_rails)
 
 
 func set_start_countdown_state(lit_count: int, all_green: bool = false) -> void:

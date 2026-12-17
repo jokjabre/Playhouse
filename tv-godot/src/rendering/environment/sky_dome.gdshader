@@ -37,7 +37,8 @@ void fragment() {
 	vec3 col;
 	if (y >= 0.0) {
 		float low_band = smoothstep(0.0, 0.28, y);
-		float high_band = pow(clamp(y, 0.0, 1.0), 0.72);
+		float cy = clamp(y, 0.0, 1.0);
+		float high_band = (cy + sqrt(cy)) * 0.5;
 		vec3 horizon_to_mid = mix(sky_horizon_color, sky_mid_color, low_band);
 		col = mix(horizon_to_mid, sky_top_color, high_band);
 	} else {
@@ -45,17 +46,17 @@ void fragment() {
 		col = mix(sky_horizon_color, ground_horizon_color, down_t);
 	}
 
-	vec3 s_dir = safe_normalize(sun_dir, vec3(0.498, 0.769, 0.395));
-	float sun_dot = clamp(dot(dir, s_dir), 0.0, 1.0);
-
-	// Soft atmospheric scatter halo around the sun + horizon glow on sunset/day.
-	float s2 = sun_dot * sun_dot;
-	float s8 = s2 * s2 * s2 * s2;
-	float s64 = s8 * s8 * s8 * s8;
-	float s256 = s64 * s64 * s64 * s64;
-	float halo = s8 * (0.45 * sun_halo_strength) + s64 * (0.75 * sun_halo_strength);
-	float disc = smoothstep(0.9965, 0.9993, sun_dot) * sun_disc_strength + s256 * (0.35 * sun_disc_strength);
-	col += sun_color * (halo + disc) * smoothstep(-0.08, 0.14, y);
+	if (sun_disc_strength + sun_halo_strength > 0.001) {
+		vec3 s_dir = safe_normalize(sun_dir, vec3(0.498, 0.769, 0.395));
+		float sun_dot = clamp(dot(dir, s_dir), 0.0, 1.0);
+		float s2 = sun_dot * sun_dot;
+		float s8 = s2 * s2 * s2 * s2;
+		float s64 = s8 * s8 * s8 * s8;
+		float s256 = s64 * s64 * s64 * s64;
+		float halo = s8 * (0.45 * sun_halo_strength) + s64 * (0.75 * sun_halo_strength);
+		float disc = smoothstep(0.9965, 0.9993, sun_dot) * sun_disc_strength + s256 * (0.35 * sun_disc_strength);
+		col += sun_color * (halo + disc) * smoothstep(-0.08, 0.14, y);
+	}
 
 	if (star_intensity > 0.01 && y > 0.04) {
 		vec3 cell = floor(dir * 165.0);
