@@ -9,6 +9,19 @@ const WHEEL_HALF_TRACK_X: float = 0.31
 const WHEEL_FRONT_Z: float = 0.41
 const WHEEL_REAR_Z: float = -0.40
 
+const CAR_PAINT_SHADER: Shader = preload("res://src/rendering/models/car_paint.gdshader")
+const CAR_WHEEL_SHADER: Shader = preload("res://src/rendering/models/car_wheel.gdshader")
+
+const LIVERY_SHADER_INDEX: Dictionary = {
+	"clean": 0,
+	"rally-stripes": 1,
+	"flames": 2,
+	"checkered": 3,
+	"police": 4,
+	"fire-rescue": 5,
+	"ambulance": 6,
+}
+
 const RIM_COLOR_MAP: Dictionary = {
 	"chrome-5spoke": Color("#E2E8F0"),
 	"gold-mesh": Color("#F4B942"),
@@ -24,7 +37,7 @@ class _ChassisMeshes extends RefCounted:
 
 
 class _PaintBatch extends RefCounted:
-	var material: StandardMaterial3D = null
+	var chassis: String = ""
 	var multimesh_inst: MultiMeshInstance3D = null
 	var racer_indices: PackedInt32Array = PackedInt32Array()
 
@@ -45,6 +58,7 @@ static var _shadow_disc_mesh: ArrayMesh = null
 static var _flame_mesh: ArrayMesh = null
 static var _shadow_proxy_mesh: ArrayMesh = null
 static var _contact_shadow_tex: ImageTexture = null
+static var _lighting_helper: LightingPresets = null
 
 var _paint_batches: Array[_PaintBatch] = []
 var _hardware_batches: Array[_ChassisHardwareBatch] = []
@@ -56,13 +70,13 @@ var _contact_shadows_mm: MultiMeshInstance3D = null
 var _shadow_proxy_mm: MultiMeshInstance3D = null
 var _lightbar_rig: EmergencyParts.LightbarRig = null
 
+var _paint_shader_mat: ShaderMaterial = null
+var _wheel_shader_mat: ShaderMaterial = null
 var _hardware_mat: StandardMaterial3D = null
 var _headlight_mat: StandardMaterial3D = null
 var _taillight_mat: StandardMaterial3D = null
 var _flame_mat: StandardMaterial3D = null
 var _contact_shadow_mat: StandardMaterial3D = null
-var _tire_mat: StandardMaterial3D = null
-var _rim_mat: StandardMaterial3D = null
 
 var _quality_profile: RenderQualityProfile = null
 var _last_physics_config: PresetTypes.PhysicsConfigData = null
@@ -222,10 +236,9 @@ static func build_standalone_car(
 	var w_mult: float = 1.38 if is_monster else 1.0
 	var front_y: float = 0.225 if is_monster else 0.165
 	var rear_y: float = 0.235 if is_monster else 0.180
-	var tire_mat := _create_tire_material()
-	var rim_mat := _create_rim_material()
-	var wheel_mesh := _get_wheel_mesh(tire_mat, rim_mat)
-	var rim_col: Color = RIM_COLOR_MAP.get(c.wheels, RIM_COLOR_MAP["chrome-5spoke"]) as Color
+	var wheel_mesh := _get_wheel_mesh()
+	var wheel_mat := _create_wheel_shader_material(cfg, lighting_mode)
+	var rim_col: Color = (RIM_COLOR_MAP.get(c.wheels, RIM_COLOR_MAP["chrome-5spoke"]) as Color).srgb_to_linear()
 	var wheel_mm := MultiMesh.new()
 	wheel_mm.transform_format = MultiMesh.TRANSFORM_3D
 	wheel_mm.use_colors = true
@@ -245,6 +258,7 @@ static func build_standalone_car(
 	var wheel_mm_inst := MultiMeshInstance3D.new()
 	wheel_mm_inst.name = "Wheels"
 	wheel_mm_inst.multimesh = wheel_mm
+	wheel_mm_inst.material_override = wheel_mat
 	wheel_mm_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(wheel_mm_inst)
 	return root
@@ -252,6 +266,10 @@ static func build_standalone_car(
 
 func get_wheels_multimesh_instance() -> MultiMeshInstance3D:
 	return _wheels_mm
+
+
+func get_paint_batch_count() -> int:
+	return _paint_batches.size()
 
 
 func get_lightbar_rig() -> EmergencyParts.LightbarRig:
@@ -281,7 +299,6 @@ func setup_pack(
 	_ensure_shared_materials(physics_config, lighting_mode)
 	_allocate_frame_buffers(_racer_count)
 
-	var paint_groups: Dictionary = {}
 	var chassis_groups: Dictionary = {}
 
 	for i in range(_racer_count):
@@ -291,19 +308,6 @@ func setup_pack(
 		_racer_chassis[i] = cid
 		_racer_is_monster[i] = 1 if cid == "monster-truck" else 0
 		_headlight_pairs[i] = EmergencyParts.get_headlight_offsets(cid)
-
-		var p_key: String = "%s|%s" % [cid, CarLiveryTexture.get_cache_key(custom.livery, custom.paint_hex, custom.accent_hex)]
-		if not paint_groups.has(p_key):
-			paint_groups[p_key] = {
-				"chassis": cid,
-				"livery": custom.livery,
-				"paint_hex": custom.paint_hex,
-				"accent_hex": custom.accent_hex,
-				"indices": PackedInt32Array(),
-			}
-		var p_arr: PackedInt32Array = paint_groups[p_key]["indices"]
-		p_arr.append(i)
-		paint_groups[p_key]["indices"] = p_arr
 
 		if not chassis_groups.has(cid):
 			chassis_groups[cid] = {
@@ -318,29 +322,33 @@ func setup_pack(
 			s_arr.append(i)
 			chassis_groups[cid]["sunroof_indices"] = s_arr
 
-	# 1. Batched diecast clearcoat paint bodies (per unique chassis + livery/paint/accent).
-	for p_key in paint_groups.keys():
-		var info: Dictionary = paint_groups[p_key]
-		var cid: String = str(info["chassis"])
-		var indices_arr: PackedInt32Array = info["indices"]
-		var meshes := _get_or_build_chassis_meshes(cid)
-		var tex := CarLiveryTexture.get_livery_texture(str(info["livery"]), str(info["paint_hex"]), str(info["accent_hex"]))
-		var p_mat := create_diecast_body_material(tex, physics_config)
-		var mm_inst := _create_pack_multimesh("Paint_%s" % p_key, meshes.paint_mesh, p_mat, indices_arr.size(), false)
-
-		var pb := _PaintBatch.new()
-		pb.material = p_mat
-		pb.multimesh_inst = mm_inst
-		pb.racer_indices = indices_arr
-		_paint_batches.append(pb)
-
-	# 2. Batched per-chassis hardware (trim + chrome + glass) + optional sunroofs.
+	# 1. Batched diecast glossy paint bodies: ONE MultiMeshInstance3D per unique chassis
+	# regardless of paint/accent/livery (uses car_paint.gdshader + MultiMesh color/custom_data).
 	for cid in chassis_groups.keys():
 		var c_info: Dictionary = chassis_groups[cid]
 		var c_indices: PackedInt32Array = c_info["indices"]
 		var s_indices: PackedInt32Array = c_info["sunroof_indices"]
 		var meshes := _get_or_build_chassis_meshes(str(cid))
 
+		var paint_mm_inst := _create_pack_multimesh("Paint_%s" % cid, meshes.paint_mesh, _paint_shader_mat, c_indices.size(), true, true)
+		var p_mm := paint_mm_inst.multimesh
+		for k in range(c_indices.size()):
+			var r_idx: int = c_indices[k]
+			var r := racers[r_idx] as SimTypes.RacerStateData
+			var custom: SimTypes.CarCustomizationData = r.customization if (r != null and r.customization != null) else CarPresets.default_player_car()
+			var paint_lin: Color = Color.from_string(custom.paint_hex, Color("#E87A3E")).srgb_to_linear()
+			var accent_lin: Color = Color.from_string(custom.accent_hex, Color("#35AEE0")).srgb_to_linear()
+			var lid: int = int(LIVERY_SHADER_INDEX.get(custom.livery, 0))
+			p_mm.set_instance_color(k, Color(paint_lin.r, paint_lin.g, paint_lin.b, 1.0))
+			p_mm.set_instance_custom_data(k, Color(accent_lin.r, accent_lin.g, accent_lin.b, float(lid) / 16.0))
+
+		var pb := _PaintBatch.new()
+		pb.chassis = str(cid)
+		pb.multimesh_inst = paint_mm_inst
+		pb.racer_indices = c_indices
+		_paint_batches.append(pb)
+
+		# 2. Batched per-chassis hardware (trim + chrome + glass) + optional sunroofs.
 		var hb := _ChassisHardwareBatch.new()
 		hb.chassis = str(cid)
 		hb.racer_indices = c_indices
@@ -350,13 +358,13 @@ func setup_pack(
 			hb.sunroof_mm = _create_pack_multimesh("Sunroof_%s" % cid, meshes.sunroof_mesh, _hardware_mat, s_indices.size(), false)
 		_hardware_batches.append(hb)
 
-	# 3. Single MultiMeshInstance3D for ALL 4 * N wheels across all racers!
-	var wheel_mesh := _get_wheel_mesh(_tire_mat, _rim_mat)
-	_wheels_mm = _create_pack_multimesh("PackWheels", wheel_mesh, null, _racer_count * 4, true)
+	# 3. Single-surface MultiMeshInstance3D for ALL 4 * N wheels across all racers (1 draw call!).
+	var wheel_mesh := _get_wheel_mesh()
+	_wheels_mm = _create_pack_multimesh("PackWheels", wheel_mesh, _wheel_shader_mat, _racer_count * 4, true)
 	for i in range(_racer_count):
 		var r := racers[i] as SimTypes.RacerStateData
 		var wheel_id: String = r.customization.wheels if (r != null and r.customization != null) else "chrome-5spoke"
-		var rim_col: Color = RIM_COLOR_MAP.get(wheel_id, RIM_COLOR_MAP["chrome-5spoke"]) as Color
+		var rim_col: Color = (RIM_COLOR_MAP.get(wheel_id, RIM_COLOR_MAP["chrome-5spoke"]) as Color).srgb_to_linear()
 		for w in range(4):
 			_wheels_mm.multimesh.set_instance_color(i * 4 + w, rim_col)
 
@@ -383,8 +391,7 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	_quality_profile = profile
 	var allow_cc: bool = profile == null or profile.clearcoat_enabled
 	var allow_shadows: bool = profile == null or profile.shadows_enabled
-	for pb in _paint_batches:
-		apply_physics_config_to_paint_material(pb.material, _last_physics_config, allow_cc)
+	_sync_stylized_shader_materials(_last_physics_config, _last_lighting_mode)
 	if _hardware_mat != null:
 		_configure_hardware_material(_hardware_mat, _last_physics_config, allow_cc)
 	if _shadow_proxy_mm != null:
@@ -395,8 +402,7 @@ func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode:
 	_last_physics_config = physics_config
 	_last_lighting_mode = lighting_mode
 	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
-	for pb in _paint_batches:
-		apply_physics_config_to_paint_material(pb.material, physics_config, allow_cc)
+	_sync_stylized_shader_materials(physics_config, lighting_mode)
 	if _hardware_mat != null:
 		_configure_hardware_material(_hardware_mat, physics_config, allow_cc)
 	if _headlight_mat != null:
@@ -717,10 +723,65 @@ func _ensure_shared_materials(cfg: PresetTypes.PhysicsConfigData, lighting_mode:
 		_contact_shadow_mat.albedo_texture = _get_contact_shadow_texture()
 		_contact_shadow_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.62)
 
-	if _tire_mat == null:
-		_tire_mat = _create_tire_material()
-	if _rim_mat == null:
-		_rim_mat = _create_rim_material()
+	if _paint_shader_mat == null:
+		_paint_shader_mat = ShaderMaterial.new()
+		_paint_shader_mat.shader = CAR_PAINT_SHADER
+	if _wheel_shader_mat == null:
+		_wheel_shader_mat = ShaderMaterial.new()
+		_wheel_shader_mat.shader = CAR_WHEEL_SHADER
+	_sync_stylized_shader_materials(cfg, lighting_mode)
+
+
+func _sync_stylized_shader_materials(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> void:
+	if _paint_shader_mat == null and _wheel_shader_mat == null:
+		return
+	if _lighting_helper == null:
+		_lighting_helper = LightingPresets.new()
+	var preset: LightingPresets.LightingPresetData = _lighting_helper.get_preset(lighting_mode)
+	var sun_dir: Vector3 = preset.sun_offset.normalized()
+	var sun_int: float = clampf(cfg.visual_sun_intensity, 0.35, 2.2) if cfg != null else 1.0
+	var sun_energy: float = clampf(sun_int * preset.sun_energy_mult * 1.45, 0.35, 1.85)
+	var amb_energy: float = clampf(preset.ambient_energy_scale * 2.1, 0.45, 1.15)
+	var sky_col: Color = _lighting_helper.resolve_sky_color(lighting_mode, cfg)
+	var ground_col: Color = preset.ground_bottom_color.lerp(preset.ground_horizon_color, 0.45)
+
+	if _paint_shader_mat != null:
+		_paint_shader_mat.set_shader_parameter("sun_dir", sun_dir)
+		_paint_shader_mat.set_shader_parameter("sun_color", preset.sun_color)
+		_paint_shader_mat.set_shader_parameter("sky_color", sky_col)
+		_paint_shader_mat.set_shader_parameter("ground_color", ground_col)
+		_paint_shader_mat.set_shader_parameter("sun_energy", sun_energy)
+		_paint_shader_mat.set_shader_parameter("ambient_energy", amb_energy)
+		var cc: float = clampf(cfg.visual_car_clearcoat, 0.0, 1.0) if cfg != null else 0.85
+		var met: float = clampf(cfg.visual_car_metalness, 0.0, 1.0) if cfg != null else 0.25
+		var rough: float = clampf(cfg.visual_car_roughness, 0.08, 0.95) if cfg != null else 0.26
+		_paint_shader_mat.set_shader_parameter("clearcoat_strength", cc)
+		_paint_shader_mat.set_shader_parameter("metallic_strength", met)
+		_paint_shader_mat.set_shader_parameter("roughness_val", rough)
+
+	if _wheel_shader_mat != null:
+		_wheel_shader_mat.set_shader_parameter("sun_dir", sun_dir)
+		_wheel_shader_mat.set_shader_parameter("sun_color", preset.sun_color)
+		_wheel_shader_mat.set_shader_parameter("sky_color", sky_col)
+		_wheel_shader_mat.set_shader_parameter("ground_color", ground_col)
+		_wheel_shader_mat.set_shader_parameter("sun_energy", sun_energy)
+		_wheel_shader_mat.set_shader_parameter("ambient_energy", amb_energy)
+
+
+static func _create_wheel_shader_material(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = CAR_WHEEL_SHADER
+	if _lighting_helper == null:
+		_lighting_helper = LightingPresets.new()
+	var preset: LightingPresets.LightingPresetData = _lighting_helper.get_preset(lighting_mode)
+	mat.set_shader_parameter("sun_dir", preset.sun_offset.normalized())
+	mat.set_shader_parameter("sun_color", preset.sun_color)
+	mat.set_shader_parameter("sky_color", _lighting_helper.resolve_sky_color(lighting_mode, cfg))
+	mat.set_shader_parameter("ground_color", preset.ground_bottom_color.lerp(preset.ground_horizon_color, 0.45))
+	var sun_int: float = clampf(cfg.visual_sun_intensity, 0.35, 2.2) if cfg != null else 1.0
+	mat.set_shader_parameter("sun_energy", clampf(sun_int * preset.sun_energy_mult * 1.45, 0.35, 1.85))
+	mat.set_shader_parameter("ambient_energy", clampf(preset.ambient_energy_scale * 2.1, 0.45, 1.15))
+	return mat
 
 
 func _create_pack_multimesh(
@@ -728,11 +789,13 @@ func _create_pack_multimesh(
 	mesh_res: ArrayMesh,
 	mat_override: Material,
 	count: int,
-	use_colors: bool
+	use_colors: bool,
+	use_custom_data: bool = false
 ) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = use_colors
+	mm.use_custom_data = use_custom_data
 	mm.mesh = mesh_res
 	mm.instance_count = count
 	for i in range(count):
@@ -1025,22 +1088,21 @@ static func _build_baja_gt_parts(b: EmergencyParts.ChassisBuckets) -> void:
 		b.paint.add_box(Vector3(side * 0.33, 0.52, -0.58), Vector3(0.028, 0.13, 0.19), Color.WHITE)
 
 
-static func _get_wheel_mesh(tire_mat: StandardMaterial3D, rim_mat: StandardMaterial3D) -> ArrayMesh:
+static func _get_wheel_mesh() -> ArrayMesh:
 	if _wheel_mesh != null:
 		return _wheel_mesh
 
-	var tire_acc := EmergencyParts.PartAccum.new()
+	# Single-surface low-poly wheel (10 radial segments, 1 draw call):
+	# UV.x = 0.0 marks matte rubber tire; UV.x = 1.0 marks metallic colored rim & spokes.
+	var acc := EmergencyParts.PartAccum.new()
 	var tire_xf := Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3.ZERO)
-	tire_acc.add_cylinder(0.165, 0.165, 0.125, 16, Color.WHITE, tire_xf)
-
-	var rim_acc := EmergencyParts.PartAccum.new()
-	rim_acc.add_cylinder(0.11, 0.11, 0.132, 14, Color.WHITE, tire_xf)
-	rim_acc.add_box(Vector3(0.008, 0.0, 0.0), Vector3(0.138, 0.19, 0.028), Color(0.85, 0.85, 0.85, 1.0))
-	rim_acc.add_box(Vector3(0.008, 0.0, 0.0), Vector3(0.138, 0.028, 0.19), Color(0.85, 0.85, 0.85, 1.0))
+	acc.add_cylinder(0.165, 0.165, 0.125, 10, Color.WHITE, tire_xf, Vector2(0.0, 0.0))
+	acc.add_cylinder(0.11, 0.11, 0.132, 10, Color.WHITE, tire_xf, Vector2(1.0, 0.0))
+	acc.add_box(Vector3(0.008, 0.0, 0.0), Vector3(0.138, 0.19, 0.028), Color(0.85, 0.85, 0.85, 1.0), Transform3D.IDENTITY, Vector2(1.0, 0.0))
+	acc.add_box(Vector3(0.008, 0.0, 0.0), Vector3(0.138, 0.028, 0.19), Color(0.85, 0.85, 0.85, 1.0), Transform3D.IDENTITY, Vector2(1.0, 0.0))
 
 	var mesh := ArrayMesh.new()
-	tire_acc.commit_to_mesh(mesh, tire_mat)
-	rim_acc.commit_to_mesh(mesh, rim_mat)
+	acc.commit_to_mesh(mesh, null)
 	_wheel_mesh = mesh
 	return _wheel_mesh
 

@@ -3,6 +3,10 @@ class_name TrackMaterials extends RefCounted
 ## loops, guardrails, booster gates, water troughs, sky piers, and start/finish arches.
 
 const DEFAULT_TRACK_HEX: String = "#E87A3E"
+const BOOSTER_PAD_SHADER: Shader = preload("res://src/rendering/track/booster_pad.gdshader")
+const BOOSTER_ROLLER_SHADER: Shader = preload("res://src/rendering/track/booster_roller.gdshader")
+const BASE_BOOSTER_SCROLL_SPEED: float = 0.55
+const BASE_ROLLER_SPIN_SPEED: float = 11.0
 
 static var _shared_booster_pad_tex: ImageTexture = null
 static var _shared_jump_lip_tex: ImageTexture = null
@@ -35,8 +39,8 @@ var pier_mat: StandardMaterial3D = null
 var foam_ring_mat: StandardMaterial3D = null
 var booster_body_mat: StandardMaterial3D = null
 var booster_glow_mat: StandardMaterial3D = null
-var booster_pad_mat: StandardMaterial3D = null
-var booster_roller_mat: StandardMaterial3D = null
+var booster_pad_mat: ShaderMaterial = null
+var booster_roller_mat: ShaderMaterial = null
 var jump_lip_mat: StandardMaterial3D = null
 var jump_beacon_mat: StandardMaterial3D = null
 var water_trough_mat: StandardMaterial3D = null
@@ -52,6 +56,7 @@ var _current_lanes: int = 2
 var _last_track_hex: String = ""
 var _lighting_mode: String = "day"
 var _is_gl_compat_cached: bool = false
+var _last_sim_scale: float = 1.0
 
 
 func _init(
@@ -132,9 +137,15 @@ func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "
 	if is_gl_compat:
 		dim_glow *= 1.85
 	var spec_val: float = clampf(0.45 + refl * 0.45, 0.25, 1.0)
+	var opaque_spec: float = clampf(0.58 + refl * 0.38, 0.40, 1.0)
+	var opaque_glow: float = (0.16 if lighting_mode == "night" else (0.11 if lighting_mode == "sunset" else 0.07))
 
-	track_opaque_mat.metallic_specular = spec_val
-	loop_floor_opaque_mat.metallic_specular = spec_val
+	track_opaque_mat.metallic_specular = opaque_spec
+	track_opaque_mat.emission = track_col
+	track_opaque_mat.emission_energy_multiplier = opaque_glow
+	loop_floor_opaque_mat.metallic_specular = opaque_spec
+	loop_floor_opaque_mat.emission = track_col
+	loop_floor_opaque_mat.emission_energy_multiplier = opaque_glow
 
 	track_clear_mat.albedo_color = Color(1.0, 1.0, 1.0, clear_track_a)
 	track_clear_mat.emission = track_col
@@ -147,7 +158,9 @@ func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "
 	loop_floor_clear_mat.metallic_specular = spec_val
 
 	rail_opaque_mat.albedo_color = track_col
-	rail_opaque_mat.metallic_specular = spec_val
+	rail_opaque_mat.metallic_specular = opaque_spec
+	rail_opaque_mat.emission = track_col
+	rail_opaque_mat.emission_energy_multiplier = opaque_glow * 0.85
 	rail_clear_mat.albedo_color = Color(track_col.r, track_col.g, track_col.b, clear_rail_a)
 	rail_clear_mat.emission = track_col
 	rail_clear_mat.emission_energy_multiplier = dim_glow * 0.9
@@ -155,18 +168,30 @@ func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "
 
 	var loop_rail_col: Color = track_col.lerp(Color(1.0, 0.56, 0.28), 0.18)
 	loop_rail_opaque_mat.albedo_color = loop_rail_col
-	loop_rail_opaque_mat.metallic_specular = spec_val
+	loop_rail_opaque_mat.metallic_specular = opaque_spec
+	loop_rail_opaque_mat.emission = loop_rail_col
+	loop_rail_opaque_mat.emission_energy_multiplier = opaque_glow * 0.85
 	loop_rail_clear_mat.albedo_color = Color(loop_rail_col.r, loop_rail_col.g, loop_rail_col.b, clear_rail_a)
 	loop_rail_clear_mat.emission = loop_rail_col
 	loop_rail_clear_mat.emission_energy_multiplier = dim_glow * 0.9
 	loop_rail_clear_mat.metallic_specular = spec_val
 
 
+func set_booster_sim_scale(sim_scale: float) -> void:
+	var clamped: float = maxf(0.0, sim_scale)
+	if absf(clamped - _last_sim_scale) < 0.001:
+		return
+	_last_sim_scale = clamped
+	if booster_pad_mat != null:
+		booster_pad_mat.set_shader_parameter("scroll_speed", BASE_BOOSTER_SCROLL_SPEED * clamped)
+	if booster_roller_mat != null:
+		booster_roller_mat.set_shader_parameter("spin_speed", BASE_ROLLER_SPIN_SPEED * clamped)
+
+
 func update_animated(elapsed: float) -> void:
 	var em_scale: float = 0.92 if _is_gl_compat_cached else 1.0
 	var glow_boost: float = (1.9 if _lighting_mode == "night" else (1.55 if _lighting_mode == "sunset" else 1.1)) * em_scale
 	booster_glow_mat.emission_energy_multiplier = glow_boost + sin(elapsed * 4.0) * (0.35 * em_scale)
-	booster_pad_mat.uv1_offset.y = fposmod(elapsed * 0.55, 1.0)
 	jump_beacon_mat.emission_energy_multiplier = (1.35 if _lighting_mode != "day" else 0.75) * em_scale + sin(elapsed * 4.5) * (0.28 * em_scale)
 	foam_ring_mat.albedo_color.a = 0.40 + sin(elapsed * 2.2) * 0.12
 
@@ -199,15 +224,15 @@ func _bind_track_texture_to_deck_mats() -> void:
 
 
 func _build_materials() -> void:
-	track_opaque_mat = _make_deck_mat(false, 1.0, 0.46)
+	track_opaque_mat = _make_deck_mat(false, 1.0, 0.28)
 	track_clear_mat = _make_deck_mat(true, 0.42, 0.15)
-	loop_floor_opaque_mat = _make_deck_mat(false, 1.0, 0.46)
+	loop_floor_opaque_mat = _make_deck_mat(false, 1.0, 0.28)
 	loop_floor_clear_mat = _make_deck_mat(true, 0.34, 0.15)
 
 	var base_rail_col := Color(0.894, 0.416, 0.157)
-	rail_opaque_mat = _make_rail_mat(base_rail_col, false, 1.0, 0.48)
+	rail_opaque_mat = _make_rail_mat(base_rail_col, false, 1.0, 0.30)
 	rail_clear_mat = _make_rail_mat(base_rail_col, true, 0.58, 0.15)
-	loop_rail_opaque_mat = _make_rail_mat(Color(0.910, 0.463, 0.204), false, 1.0, 0.48)
+	loop_rail_opaque_mat = _make_rail_mat(Color(0.910, 0.463, 0.204), false, 1.0, 0.30)
 	loop_rail_clear_mat = _make_rail_mat(Color(0.910, 0.463, 0.204), true, 0.58, 0.15)
 
 	pylon_clip_mat = StandardMaterial3D.new()
@@ -243,19 +268,18 @@ func _build_materials() -> void:
 	booster_glow_mat.emission_energy_multiplier = 1.4
 	booster_glow_mat.roughness = 0.25
 
-	booster_pad_mat = StandardMaterial3D.new()
-	booster_pad_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	booster_pad_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	booster_pad_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	booster_pad_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	booster_pad_mat = ShaderMaterial.new()
+	booster_pad_mat.shader = BOOSTER_PAD_SHADER
 	booster_pad_mat.render_priority = 1
-	booster_pad_mat.albedo_texture = booster_pad_tex
-	booster_pad_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.78)
+	booster_pad_mat.set_shader_parameter("chevron_tex", booster_pad_tex)
+	booster_pad_mat.set_shader_parameter("alpha_scale", 0.82)
+	booster_pad_mat.set_shader_parameter("glow_boost", 1.15)
+	booster_pad_mat.set_shader_parameter("scroll_speed", BASE_BOOSTER_SCROLL_SPEED)
 
-	booster_roller_mat = StandardMaterial3D.new()
-	booster_roller_mat.albedo_color = Color("#3C83A6")
-	booster_roller_mat.roughness = 0.42
-	booster_roller_mat.metallic = 0.20
+	booster_roller_mat = ShaderMaterial.new()
+	booster_roller_mat.shader = BOOSTER_ROLLER_SHADER
+	booster_roller_mat.set_shader_parameter("roller_color", Color("#3C83A6"))
+	booster_roller_mat.set_shader_parameter("spin_speed", BASE_ROLLER_SPIN_SPEED)
 
 	jump_lip_mat = StandardMaterial3D.new()
 	jump_lip_mat.albedo_texture = jump_lip_tex
@@ -307,19 +331,20 @@ func _make_deck_mat(clear: bool, alpha: float, rough: float) -> StandardMaterial
 	mat.albedo_texture = track_tex
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = rough
-	mat.metallic = 0.03
-	mat.metallic_specular = 0.65
+	mat.metallic = 0.04
+	mat.metallic_specular = 0.65 if clear else 0.78
 	mat.cull_mode = BaseMaterial3D.CULL_BACK
+	mat.emission_enabled = true
+	mat.emission = Color(0.91, 0.478, 0.243)
 	if clear:
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		mat.render_priority = -2
 		mat.albedo_color = Color(1.0, 1.0, 1.0, alpha)
-		mat.emission_enabled = true
-		mat.emission = Color(0.91, 0.478, 0.243)
 		mat.emission_energy_multiplier = 0.16
 	else:
 		mat.albedo_color = Color.WHITE
+		mat.emission_energy_multiplier = 0.07
 	return mat
 
 
@@ -327,19 +352,20 @@ func _make_rail_mat(base_col: Color, clear: bool, alpha: float, rough: float) ->
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = rough
-	mat.metallic = 0.03
-	mat.metallic_specular = 0.65
+	mat.metallic = 0.04
+	mat.metallic_specular = 0.65 if clear else 0.78
 	mat.cull_mode = BaseMaterial3D.CULL_BACK
+	mat.emission_enabled = true
+	mat.emission = base_col
 	if clear:
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		mat.render_priority = -1
 		mat.albedo_color = Color(base_col.r, base_col.g, base_col.b, alpha)
-		mat.emission_enabled = true
-		mat.emission = base_col
 		mat.emission_energy_multiplier = 0.14
 	else:
 		mat.albedo_color = base_col
+		mat.emission_energy_multiplier = 0.06
 	return mat
 
 
@@ -351,24 +377,24 @@ func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 		_bind_track_texture_to_deck_mats()
 		return
 
-	const W: int = 256
-	const H: int = 128
+	const W: int = 128
+	const H: int = 64
 	var base: Color = Color.from_string(track_hex, Color(0.91, 0.478, 0.243))
 	var bytes := PackedByteArray()
-	bytes.resize(W * H * 4)
+	bytes.resize(W * H * 3)
 
 	var rail_px: float = float(W) * 0.20
 	var floor_left: float = float(W) * 0.20
 	var floor_w: float = float(W) * 0.60
 	var lane_px: float = floor_w / float(lanes)
-	var half_div: float = clampf(lane_px * 0.042, 1.6, 3.6)
+	var half_div: float = clampf(lane_px * 0.045, 0.85, 1.9)
 
 	var line_ranges: Array[Vector2] = []
 	for l in range(1, lanes):
 		var lx: float = floor_left + float(l) * lane_px
 		line_ranges.append(Vector2(lx - half_div, lx + half_div))
 
-	# Precompute x-only lane divider mask and edge margin shading once (256 ops vs 32,768).
+	# Precompute x-only lane divider mask and edge margin shading once.
 	var is_line_x := PackedByteArray()
 	is_line_x.resize(W)
 	var margin_x := PackedFloat32Array()
@@ -383,9 +409,9 @@ func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 		is_line_x[x] = is_line
 		var margin_shade: float = 1.0
 		if fx < rail_px:
-			margin_shade = 0.90 + 0.10 * (fx / rail_px)
+			margin_shade = 0.88 + 0.12 * (fx / rail_px)
 		elif fx > float(W) - rail_px:
-			margin_shade = 0.90 + 0.10 * ((float(W) - fx) / rail_px)
+			margin_shade = 0.88 + 0.12 * ((float(W) - fx) / rail_px)
 		margin_x[x] = margin_shade
 
 	var br: float = base.r * 255.0
@@ -393,24 +419,22 @@ func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 	var bb: float = base.b * 255.0
 	for y in range(H):
 		var v_wave: float = sin((float(y) / float(H)) * TAU * 2.0) * 0.015
-		var row_off: int = y * W * 4
+		var row_off: int = y * W * 3
 		var y_seed: int = y * 149
 		for x in range(W):
-			var idx: int = row_off + x * 4
+			var idx: int = row_off + x * 3
 			if is_line_x[x] == 1:
 				bytes[idx] = 255
 				bytes[idx + 1] = 255
 				bytes[idx + 2] = 255
-				bytes[idx + 3] = 255
 			else:
 				var grain: float = float(((x * 73 + y_seed) & 31) - 16) * 0.0018 + v_wave
 				var shade: float = clampf(margin_x[x] + grain, 0.78, 1.08)
 				bytes[idx] = mini(255, int(br * shade))
 				bytes[idx + 1] = mini(255, int(bg * shade))
 				bytes[idx + 2] = mini(255, int(bb * shade))
-				bytes[idx + 3] = 255
 
-	var img := Image.create_from_data(W, H, false, Image.FORMAT_RGBA8, bytes)
+	var img := Image.create_from_data(W, H, false, Image.FORMAT_RGB8, bytes)
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_track_tex_cache[cache_key] = tex
@@ -454,16 +478,15 @@ func _create_jump_lip_texture() -> ImageTexture:
 	const W: int = 128
 	const H: int = 32
 	var bytes := PackedByteArray()
-	bytes.resize(W * H * 4)
+	bytes.resize(W * H * 3)
 
 	for y in range(H):
 		for x in range(W):
-			var idx: int = (y * W + x) * 4
+			var idx: int = (y * W + x) * 3
 			if y < 4:
 				bytes[idx] = 241
 				bytes[idx + 1] = 245
 				bytes[idx + 2] = 249
-				bytes[idx + 3] = 255
 			else:
 				var stripe: int = int(floor(float(x + y) / 16.0)) & 1
 				if stripe == 0:
@@ -474,9 +497,8 @@ func _create_jump_lip_texture() -> ImageTexture:
 					bytes[idx] = 30
 					bytes[idx + 1] = 41
 					bytes[idx + 2] = 59
-				bytes[idx + 3] = 255
 
-	var img := Image.create_from_data(W, H, false, Image.FORMAT_RGBA8, bytes)
+	var img := Image.create_from_data(W, H, false, Image.FORMAT_RGB8, bytes)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
@@ -485,7 +507,7 @@ func _create_checkered_texture() -> ImageTexture:
 	const W: int = 128
 	const H: int = 64
 	var bytes := PackedByteArray()
-	bytes.resize(W * H * 4)
+	bytes.resize(W * H * 3)
 
 	for y in range(H):
 		var is_trim: bool = y < 5 or y >= H - 5
@@ -494,7 +516,7 @@ func _create_checkered_texture() -> ImageTexture:
 		for x in range(W):
 			@warning_ignore("integer_division")
 			var col: int = x / 8
-			var idx: int = (y * W + x) * 4
+			var idx: int = (y * W + x) * 3
 			if is_trim:
 				bytes[idx] = 255
 				bytes[idx + 1] = 90
@@ -507,8 +529,7 @@ func _create_checkered_texture() -> ImageTexture:
 				bytes[idx] = 17
 				bytes[idx + 1] = 24
 				bytes[idx + 2] = 39
-			bytes[idx + 3] = 255
 
-	var img := Image.create_from_data(W, H, false, Image.FORMAT_RGBA8, bytes)
+	var img := Image.create_from_data(W, H, false, Image.FORMAT_RGB8, bytes)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)

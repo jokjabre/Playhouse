@@ -48,6 +48,8 @@ var _state_emit_epoch: int = 0
 var _diagnostics_timer: float = 0.0
 var _active_location_id: String = EnvironmentRegistry.DEFAULT_LOCATION_ID
 var _active_quality_profile: RenderQualityProfile = null
+var _shader_warmup_root: Node3D = null
+var _shader_warmup_frames: int = 0
 
 ## Pre-allocated web bridge payloads (zero per-frame heap allocations in _process).
 var _ready_payload: Dictionary = {
@@ -104,6 +106,9 @@ func _ready() -> void:
 	if _perf_scaler != null:
 		_apply_quality_profile(_perf_scaler.get_quality_profile())
 
+	if "--smoke-exit" not in OS.get_cmdline_user_args():
+		_start_shader_warmup()
+
 	if OS.has_feature("web") and _is_hosted_by_web_studio():
 		set_embedded_mode(true)
 
@@ -119,6 +124,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _director == null:
 		return
+
+	_step_shader_warmup()
 
 	if not _embedded_mode:
 		_update_native_drive_input()
@@ -439,6 +446,92 @@ func _setup_world_nodes() -> void:
 	_particle_pool = ParticlePool.new()
 	_particle_pool.name = "ParticlePool"
 	_world_root.add_child(_particle_pool)
+
+
+func _start_shader_warmup() -> void:
+	if _camera == null or _shader_warmup_root != null:
+		return
+	var root := Node3D.new()
+	root.name = "ShaderWarmupStage"
+	root.position = Vector3(0.0, 0.0, -3.0)
+	_camera.add_child(root)
+
+	var tiny_quad := QuadMesh.new()
+	tiny_quad.size = Vector2(0.002, 0.002)
+
+	var paint_mat := ShaderMaterial.new()
+	paint_mat.shader = CarMeshBuilder.CAR_PAINT_SHADER
+	_add_warmup_multimesh(root, tiny_quad, paint_mat, true, true)
+
+	var wheel_mat := ShaderMaterial.new()
+	wheel_mat.shader = CarMeshBuilder.CAR_WHEEL_SHADER
+	_add_warmup_multimesh(root, tiny_quad, wheel_mat, true, false)
+
+	var pad_mat := ShaderMaterial.new()
+	pad_mat.shader = TrackMaterials.BOOSTER_PAD_SHADER
+	_add_warmup_multimesh(root, tiny_quad, pad_mat, false, false)
+
+	var roller_mat := ShaderMaterial.new()
+	roller_mat.shader = TrackMaterials.BOOSTER_ROLLER_SHADER
+	_add_warmup_multimesh(root, tiny_quad, roller_mat, false, true)
+
+	var ocean_fast_mat := ShaderMaterial.new()
+	ocean_fast_mat.shader = OverSeaEnvironment.OCEAN_FAST_SHADER
+	ocean_fast_mat.set_shader_parameter("ripple_tex", OverSeaEnvironment.get_shared_ripple_texture())
+	ocean_fast_mat.set_shader_parameter("ripple_enabled", 1.0)
+	_add_warmup_mesh(root, tiny_quad, ocean_fast_mat)
+
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = SkyDome.SKY_DOME_SHADER
+	_add_warmup_mesh(root, tiny_quad, sky_mat)
+
+	_shader_warmup_root = root
+	_shader_warmup_frames = 2
+
+
+func _add_warmup_mesh(parent: Node3D, mesh_res: Mesh, mat: Material) -> void:
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh_res
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(inst)
+
+
+func _add_warmup_multimesh(
+	parent: Node3D,
+	mesh_res: Mesh,
+	mat: Material,
+	use_colors: bool,
+	use_custom_data: bool
+) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = use_colors
+	mm.use_custom_data = use_custom_data
+	mm.mesh = mesh_res
+	mm.instance_count = 1
+	mm.set_instance_transform(0, Transform3D.IDENTITY)
+	if use_colors:
+		mm.set_instance_color(0, Color.WHITE)
+	if use_custom_data:
+		mm.set_instance_custom_data(0, Color(1.0, 0.0, 0.0, 0.0))
+	var inst := MultiMeshInstance3D.new()
+	inst.multimesh = mm
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(inst)
+
+
+func _step_shader_warmup() -> void:
+	if _shader_warmup_root == null:
+		return
+	_shader_warmup_frames -= 1
+	if _shader_warmup_frames <= 0:
+		if is_instance_valid(_shader_warmup_root):
+			if _shader_warmup_root.get_parent() != null:
+				_shader_warmup_root.get_parent().remove_child(_shader_warmup_root)
+			_shader_warmup_root.queue_free()
+		_shader_warmup_root = null
 
 
 func _setup_audio_and_scaler() -> void:

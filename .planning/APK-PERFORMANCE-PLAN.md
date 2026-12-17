@@ -13,8 +13,8 @@
 | **Stage 0** | `[x]` Done | Toggleable TV Perf Profiler & Live A/B Diagnostic Harness | Visibility (GPU vs CPU vs Hitch vs Thermal proof) |
 | **Stage 1** | `[x]` Implemented (Re-test TV) | GPU Fillrate, Overdraw, Shaders & Startup Defaults | GPU fragment/fillrate & memory bandwidth |
 | **Stage 2** | `[x]` Implemented (Re-test TV) | CPU & GDScript Simulation / Physics Loop | Weak Cortex-A35/A53 single-core CPU (`CPU Sim`) |
-| **Stage 3** | `[ ]` Pending | Draw Calls, Batching & Frustum Culling | GPU driver overhead & excess geometry |
-| **Stage 4** | `[~]` Partial (`4.3` done) | Hitch, Stutter & Micro-Spike Elimination | Frame-time spikes during spawns, endless chunks & idle polling |
+| **Stage 3** | `[x]` Implemented (Re-test TV) | Draw Calls, Batching, Stylized Shaders & Frustum Culling | GPU driver overhead, richer stylized shaders & excess geometry |
+| **Stage 4** | `[~]` Partial (`4.1`, `4.3`, `4.4` done) | Hitch, Stutter & Micro-Spike Elimination | Frame-time spikes during spawns, textures, shaders & idle polling |
 | **Stage 5** | `[ ]` Pending | Frame Pacing, Thermals & Audio Budget | Thermal throttling after 2–5 min & audio crackles |
 | **Stage 6** | `[ ]` Pending | APK Packaging & RAM Footprint | Storage, install size, cold boot & 1.5–2 GB RAM pressure |
 
@@ -76,12 +76,22 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
 | Stage 0 (`0.35x` TV-Low) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.35x` (672x378) / `ultra-low [tv-low]` | **46.7** | **33.4** | **21.4** / 30.0 / 32.9 | **7.08** (2.0 sub) / **0.85** / **8.06** | 54 / 35.6k | 1 (130 tot) / `01:26` | Steady state (`+7.5 FPS vs A`); **3.5 ms/substep** @ 120 Hz |
 | Stage 0 (`0.35x` High) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.35x` (672x378) / `high` | **39.7** | **36.4** | **25.2** / 27.5 / 33.4 | 7.58 (2.4 sub) / 0.93 / **8.65** | 63 / 59.0k | 1 (7 tot) / `00:06` | MSAA 2x + Shadows ON costs ~7 FPS vs TV-Low |
 | Stage 0 (`0.35x` Med) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.35x` (672x378) / `balanced [medium]` | **30.2** | 17.4 | **33.1** / 57.5 / 57.5 | 21.96 (3.1 sub) / 0.97 / **23.07** | 59 / 49.1k | 31 / `00:01` | Warmup/transition CPU Sim spike (`00:01`) |
-| After Stage 1 + Stage 2 | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto / Auto (and `0.35x` / `TV-Low`) | _TBD_ | _-_ | _-_ | _-_ | _-_ | _-_ | Re-test after installing next Dev APK |
+| **Stage 1+2** (`Qual: Auto`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.45x` 864x486) / `ultra-low [auto]` | **57.5** | 28.0 | **17.4** / 35.7 / 36.1 | **3.83** (0.8 sub @60Hz) / 0.76 / **4.71** | 62 / 62.5k | 4 / `00:01` | **+18.3 FPS vs Stage 0 baseline**; `0.8 sub @60Hz` |
+| **Stage 1+2** (`Scale: 0.67x`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.67x` (1286x724) / `performance [auto]` | **56.7** | **52.5** | **17.6** / 19.0 / 19.0 | **2.95** (0.8 sub @60Hz) / 1.00 / **4.05** | 57 / 53.7k | **0** / `00:01` | Crisp 720p locked near 60 FPS (**Hitches: 0**, up from 37.1 FPS) |
+| **Stage 1+2** (`Scale: 0.50x`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.50x` (960x540) / `performance [auto]` | **58.3** | 40.0 | **17.1** / 25.0 / 25.0 | **4.60** (0.8 sub @60Hz) / 0.76 / **5.48** | 60 / 54.0k | **0** | Smooth 540p (`+1.6 FPS` vs 720p) |
+| **Stage 1+2** (`Scale: 0.35x`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.35x` (672x378) / `ultra-low [auto]` | **59.5** | **55.4** | **16.8** / 18.1 / 24.9 | **3.51** (0.8 sub @60Hz) / 0.78 / **4.38** | 58 / 60.4k | **0** (5 tot) / `00:54` | **Nearly full 60 FPS ceiling** (`+12.8 FPS` vs Stage 0 `0.35x`) |
+| **Stage 1+2** (`Scale: 1.00x`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `1.00x` (1920x1080) / `ultra-low [auto]` | **38.0** | 28.8 | **26.3** / 34.7 / 34.7 | **3.04** (1.2 sub @60Hz) / 0.82 / **3.97** | 60 / 54.0k | **0** | **+21.6 FPS** at full 1080p vs Stage 0 `16.4 FPS` |
+| **Stage 1+2** (`Qual: TV-Low`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.45x` 864x486) / `ultra-low [tv-low]` | **56.7** | 27.1 | **17.6** / 36.9 / 36.9 | 5.15 (0.8 sub @60Hz) / 0.76 / **6.03** | 58 / 55.5k | 4 / `00:01` | Matches Auto tier (~57 FPS) |
+| **Stage 1+2** (`Qual: Med`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.57x` 1088x612) / `balanced [medium]` | **26.3** | 10.0 | **38.1** / 100.0 / 100.0 | 15.19 (3.3 sub @120Hz) / 0.90 / **16.22** | 62 / 55.3k | 15 (24 tot) / `00:03` | `120 Hz` + Shadows ON + full PBR ocean |
+| **Stage 1+2** (`Qual: High`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.67x` 1286x724) / `high` | **23.1** | 7.5 | **43.3** / 133.3 / 133.3 | 26.37 (3.8 sub @120Hz) / 0.93 / **27.43** | 63 / 59.3k | 37 / `00:06` | `120 Hz` + Shadows ON + full PBR ocean (`-35.4 FPS vs A`) |
 
 ### Stage 0 Sony Bravia TV Diagnosis
 1. **Dual GPU + CPU Bottleneck:** `1.00x` (1080p) collapses to **16.4 FPS** while `0.35x` (378p) jumps to **46.7 FPS** — proving **fragment fillrate / overdraw / ocean+track shading** is a major blocker above ~540p–720p.
 2. **CPU Simulation Floor (`7.08 ms` / frame):** Even at tiny `0.35x` resolution, `CPU Sim` alone takes **7.08 ms** (2.0 substeps @ 120 Hz = **3.54 ms per physics substep**) and spirals up to **11–28 ms** when falling behind, whereas visual scene updates (`Vis`) are already fast (**0.85–1.01 ms**).
-3. **Priority Action Proven:** **Stage 1** (cut fragment shading & opaque-track Early-Z) + **Stage 2** (60 Hz physics on low tiers + single `SpatialIndex` + skip pose interp) target both walls simultaneously.
+3. **Stage 1 + Stage 2 Bravia Re-Test Results & Follow-Up Fix:**
+   - Auto/720p/540p jumped from **37.1–39.2 FPS → 56.7–59.5 FPS** (`0.67x` 720p hit **56.7 FPS, 1%L 52.5, Hitches: 0**; `1.00x` 1080p more than doubled **16.4 → 38.0 FPS**; `CPU Sim` dropped **7.08–27.51 ms → 2.95–5.15 ms**).
+   - **60 Hz Tick Stutter Root Cause & Fix:** At `0.8 sub @60Hz` (`sim_speed = 0.78`), ~1 in 5 frames runs `0` physics substeps. `disable_pose_interp = true` froze car movement on those frames and snapped forward on the next step; fixed by keeping pose interpolation enabled on `performance`/`ultra-low` (`< 0.1 ms` cost) and aligning camera `interp_alpha` with cars on `0`-substep frames.
+   - **Next Biggest Remaining Lever:** **Stage 3** (cut `DC 57–63 → < 25` via per-chassis car MultiMesh batching & per-chunk prop culling) + **Stage 4.1/4.2/4.4** so `p99`/`1% Low` hitches stay locked near 55–60 FPS even during preset loads.
 
 ---
 
@@ -118,8 +128,8 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
   - Verified `Driver.compute_auto_pilot_input_into` is already a zero-cost pass-through; lane steering lives inside `TrackPhysics.step_grid_racer_physics` (benefiting directly from 2.1 `60 Hz`).
 - [x] **2.3 Build `SpatialIndex` Once Per Substep (`simulation_step.gd`):**
   - Reuse the initial `SpatialIndex` inside `_step_simulation_core()` for `Collisions.resolve_pack_collisions(...)`, rebuilding only when a racer teleported via `just_respawned`.
-- [x] **2.4 Skip Unnecessary Pose Interpolation at 60 Hz / Low Tiers (`fixed_step.gd`, `simulation_step.gd`, `show_director.gd`, `render_quality_profile.gd`):**
-  - Set `disable_pose_interp = true` on `performance`/`ultra-low`, skipping `capture_racer_poses_into`, `snap_discontinuous_poses_into`, and returning `interp_alpha = 1.0` so both `CarMeshBuilder` and `CameraDirector` skip all `prev_poses` `lerp`/`slerp`/re-orthonormalization.
+- [x] **2.4 Pose Interpolation Policy at 60 Hz (`fixed_step.gd`, `simulation_step.gd`, `show_director.gd`, `render_quality_profile.gd`):**
+  - *Revised after Bravia TV test:* Skipping pose interpolation caused a rhythmic "pause-then-snap" on `0`-substep frames whenever `sim_speed < 1.0` (`0.8 sub @60Hz`). Keep `disable_pose_interp = false` on all tiers (`< 0.1 ms` overhead) and ensure `_cam_interp.interp_alpha` matches `fixed_step.last_alpha` on `0`-substep frames so cars and camera glide smoothly across fractional substeps.
 - [ ] **2.5 Bulk `MultiMesh.buffer` Uploads (`car_mesh_builder.gd`, `particle_pool.gd`):**
   - Deferred (Bravia `Vis` was only `0.85 ms` compared to `7.08 ms` `Sim` + GPU fillrate; tackle if `Vis` > `2 ms` in heavier shows).
 - [x] **2.6 Disable Unused Godot Built-In Physics Servers (`main.gd`):**
@@ -129,19 +139,19 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
 
 ---
 
-## Stage 3 — Draw Calls, Batching & Frustum Culling
+## Stage 3 — Draw Calls, Batching, Rich Stylized Shaders & Frustum Culling
 
-**Target:** Keep draw calls well below 30 even with diverse 12-car packs and eliminate wasted off-screen vertex processing.
+**Target:** Cut draw calls sharply even with diverse 12-car packs, eliminate off-screen prop waste, and upgrade visual richness (MatCap clearcoat diecast cars, texture-scrolling sparkling ocean, glossy sculpted opaque tracks, crisp 720p low-end TV default) at lower GPU cost.
 
-- [ ] **3.1 Collapse Per-Color Car Paint Draw Calls (`car_mesh_builder.gd`):**
-  - Use `MultiMesh.use_colors = true` / `use_custom_data = true` with a lightweight livery shader or `Texture2DArray` so all cars of the same chassis share **one** `MultiMeshInstance3D` draw call regardless of paint/accent hex.
-- [ ] **3.2 Single-Surface Low-Poly Wheels (`car_mesh_builder.gd`):**
-  - Merge wheel tire + rim into 1 vertex-colored surface (cuts wheel draw calls in half) and drop cylinder radial segments from 16/14 to 10/8 on mobile TV tiers.
-- [ ] **3.3 Per-Chunk Static Track Props with Real Tight AABBs (`track_chunk_renderer.gd`):**
-  - Replace the 16 km `GLOBAL_PROP_AABB` hack (which disables frustum culling for all 11 prop MultiMeshes) with chunk-owned props or tight per-chunk AABBs.
-  - Eliminate full-course prop MultiMesh rebuilds when endless chunks stream in/out.
-- [ ] **3.4 Move Per-Frame Prop Animation to Vertex/UV Shaders (`track_chunk_renderer.gd`, `track_materials.gd`, `emergency_parts.gd`):**
-  - Animate booster roller spin, booster chevron scroll, and emergency beacon pulse via shader `TIME` uniforms instead of CPU `set_instance_transform` / color loops in `_process`.
+- [x] **3.1 Collapse Per-Color Car Paint Draw Calls & Stylized Diecast Shader (`car_mesh_builder.gd`, `car_paint.gdshader`):**
+  - Collapsed all cars of the same chassis into **one** `MultiMeshInstance3D` using `use_colors = true` (linear paint RGB) + `use_custom_data = true` (linear accent RGB + livery index) driven by unshaded MatCap clearcoat + Fresnel sky-rim + baked vertical AO + GPU vector-sharp procedural liveries (`clean`, `rally-stripes`, `flames`, `checkered`, `police`, `fire-rescue`, `ambulance`). Eliminated per-car 256×256 CPU livery texture loops.
+- [x] **3.2 Single-Surface Low-Poly Wheels (`car_mesh_builder.gd`, `car_wheel.gdshader`):**
+  - Merged wheel tire + rim into **1 single surface** (`10` radial segments instead of `16/14`) driven by `car_wheel.gdshader` (`UV.x < 0.5` matte rubber, `UV.x >= 0.5` metallic colored rim), halving wheel draw calls and cutting wheel triangles ~35%.
+- [x] **3.3 Tight Computed Prop AABBs (`track_chunk_renderer.gd`) + Richer Fast Ocean & Glossy Opaque Track (`ocean_fast.gdshader`, `over_sea_environment.gd`, `track_materials.gd`, `track_mesh_builder.gd`):**
+  - Replaced the 16 km `GLOBAL_PROP_AABB` hack with tight computed world AABBs per prop MultiMesh so Godot frustum-culls off-screen prop batches automatically.
+  - Added a cached `128×128` `FORMAT_RGB8` seamless dual-scrolling ripple/caustic texture to `ocean_fast.gdshader` for sparkling sun glints while remaining unshaded/opaque, plus glossy toy-plastic sheen & deepened baked vertex crease AO on opaque tracks and fixed crisp 720p (`0.667x`) low-end TV scaling (`ultra-low = 0.56x`, `WARMUP_SEC = 3.0s`).
+- [x] **3.4 Move Per-Frame Booster Animation to GPU Shaders (`track_chunk_renderer.gd`, `track_materials.gd`, `booster_pad.gdshader`, `booster_roller.gdshader`):**
+  - Moved booster chevron UV scroll and booster roller rotation (`INSTANCE_CUSTOM.x` spin direction) onto GPU `TIME` shaders, removing per-frame CPU `set_instance_transform` roller loops and `uv1_offset` churn.
 
 ---
 
@@ -149,15 +159,14 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
 
 **Target:** Keep `p99` and `Max` frame times flat — eliminate visible freezes when shows start, presets change, or endless chunks stream.
 
-- [ ] **4.1 Shrink / Pre-Bake / Shader-ize Procedural Textures (`car_livery_texture.gd`, `track_materials.gd`):**
-  - Replace 256×256 CPU GDScript pixel loops with 64×64 / 128×128 textures (or procedural shader patterns) and store as `Image.FORMAT_RGB8` where alpha is unused (25% less RAM/upload).
-  - Pre-warm or spread generation across frames so `load_preset` never causes a multi-hundred-millisecond freeze.
+- [x] **4.1 Shrink / Pre-Bake / Shader-ize Procedural Textures (`car_paint.gdshader`, `track_materials.gd`):**
+  - Replaced per-car 256×256 CPU livery loops with GPU procedural shader patterns in `car_paint.gdshader`, shrank track deck procedural textures from `256×128 RGBA8` to `128×64 RGB8`, and packed jump lip & finish banner textures into `Image.FORMAT_RGB8`.
 - [ ] **4.2 Spread Endless Chunk Mesh Rebuilds Across Frames (`track_chunk_renderer.gd`):**
   - Budget at most 1 chunk mesh rebuild per frame and avoid recreating `StandardMaterial3D` / `SurfaceTool` allocations mid-race.
 - [x] **4.3 Adaptive Idle Polling Backoff for Firebase Phone Remote (`remote_receiver.gd`, `main.gd`):**
   - Back off Firestore REST polling from `0.75s` to `4.0s` while no phone has connected yet, snapping back to `0.75s` immediately when a phone sends a command (`_client_active = true`). Cuts background TLS/JSON main-thread micro-hitches by ~80%.
-- [ ] **4.4 Boot Shader Warmup (`main.gd`):**
-  - Pre-compile track, car, particle, and ocean pipelines behind a brief initial frame so the first booster blast, water splash, or night transition doesn't trigger a Vulkan PSO compile stutter.
+- [x] **4.4 Boot Shader Warmup (`main.gd`):**
+  - Stage a tiny 2-frame camera-attached warmup pass during `_ready()` covering `car_paint`, `car_wheel`, `booster_pad`, `booster_roller`, `ocean_fast`, and `sky_dome` pipelines (including instanced MultiMesh variants) and free it automatically after 2 frames so mid-race Vulkan/GLES3 PSO compile hitches are eliminated.
 - [ ] **4.5 Low-Tier Pack Size & Particle Caps (`show_director.gd`, `render_quality_profile.gd`):**
   - Optional `max_cars` cap on `ultra-low` (e.g. cap 12-car stress shows to 6–8 cars on 1.5 GB / ultra-low hardware, toggleable).
 

@@ -18,6 +18,9 @@ const DYNAMIC_RIPPLE_DURATION: float = 1.45
 
 const OCEAN_SHADER: Shader = preload("res://src/rendering/environment/ocean.gdshader")
 const OCEAN_FAST_SHADER: Shader = preload("res://src/rendering/environment/ocean_fast.gdshader")
+const RIPPLE_TEX_SIZE: int = 128
+
+static var _shared_ripple_tex: ImageTexture = null
 
 var _lighting_presets: LightingPresets = LightingPresets.new()
 var _current_lighting_mode: String = "day"
@@ -143,11 +146,62 @@ func _apply_ocean_quality_detail() -> void:
 		if _ocean_material.shader != target_shader:
 			_ocean_material.shader = target_shader
 		_ocean_material.set_shader_parameter("quality_level", q_lvl)
+		if target_shader == OCEAN_FAST_SHADER:
+			_ocean_material.set_shader_parameter("ripple_tex", get_shared_ripple_texture())
+			_ocean_material.set_shader_parameter("ripple_enabled", 1.0)
 	if _ocean_plane_mesh != null:
 		var target_subdiv: int = OCEAN_SUBDIVISIONS_LOW if q_lvl <= 0 else (OCEAN_SUBDIVISIONS_MED if q_lvl == 1 else OCEAN_SUBDIVISIONS)
 		if _ocean_plane_mesh.subdivide_width != target_subdiv:
 			_ocean_plane_mesh.subdivide_width = target_subdiv
 			_ocean_plane_mesh.subdivide_depth = target_subdiv
+
+
+static func get_shared_ripple_texture() -> ImageTexture:
+	if _shared_ripple_tex != null:
+		return _shared_ripple_tex
+	var size: int = RIPPLE_TEX_SIZE
+	var bytes := PackedByteArray()
+	bytes.resize(size * size * 3)
+	var inv_size: float = 1.0 / float(size)
+	for y in range(size):
+		var v: float = float(y) * inv_size * TAU
+		var row_off: int = y * size * 3
+		for x in range(size):
+			var u: float = float(x) * inv_size * TAU
+			# Periodic integer harmonics guarantee zero seam edges when tiling.
+			var p1: float = u * 2.0 + v * 1.0
+			var p2: float = -u * 1.0 + v * 3.0
+			var p3: float = u * 3.0 + v * 4.0
+			var p4: float = -u * 5.0 + v * 2.0
+			var h: float = (
+				sin(p1) * 0.34
+				+ sin(p2) * 0.28
+				+ sin(p3) * 0.22
+				+ sin(p4) * 0.16
+			)
+			var dh_du: float = (
+				cos(p1) * 0.68
+				- cos(p2) * 0.28
+				+ cos(p3) * 0.66
+				- cos(p4) * 0.80
+			)
+			var dh_dv: float = (
+				cos(p1) * 0.34
+				+ cos(p2) * 0.84
+				+ cos(p3) * 0.88
+				+ cos(p4) * 0.32
+			)
+			var nx: float = clampf(0.5 + dh_du * 0.24, 0.0, 1.0)
+			var nz: float = clampf(0.5 + dh_dv * 0.24, 0.0, 1.0)
+			var crest: float = clampf(h * 0.5 + 0.5, 0.0, 1.0)
+			var idx: int = row_off + x * 3
+			bytes[idx] = int(nx * 255.0)
+			bytes[idx + 1] = int(nz * 255.0)
+			bytes[idx + 2] = int(crest * 255.0)
+	var img := Image.create_from_data(size, size, false, Image.FORMAT_RGB8, bytes)
+	img.generate_mipmaps()
+	_shared_ripple_tex = ImageTexture.create_from_image(img)
+	return _shared_ripple_tex
 
 
 func apply_lighting(

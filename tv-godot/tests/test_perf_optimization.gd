@@ -22,7 +22,10 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_low_end_tv_hardware_detection_and_720p_cap(assert_fn)
 	_test_track_opaque_override_and_restore(assert_fn)
 	_test_ocean_fast_shader_and_sky_dome_bounds(assert_fn)
+	_test_stage3_car_paint_and_wheel_batching(assert_fn)
+	_test_stage3_tight_prop_aabbs_gpu_boosters_and_rgb8_textures(assert_fn)
 	_test_60hz_physics_skip_interp_and_collisions(assert_fn)
+	_test_60hz_sub_frame_interpolation_no_pause_or_snap(assert_fn)
 	_test_remote_receiver_idle_polling_backoff(assert_fn)
 
 
@@ -49,9 +52,10 @@ func _test_low_end_tv_hardware_detection_and_720p_cap(assert_fn: Callable) -> vo
 	)
 
 	var perf := RenderQualityProfile.for_level(2, true)
+	var ultra := RenderQualityProfile.for_level(3, true)
 	assert_fn.call(perf.force_opaque_track, "Performance tier enables force_opaque_track")
 	assert_fn.call(is_equal_approx(perf.physics_hz, 60.0), "Performance tier runs 60 Hz physics")
-	assert_fn.call(perf.disable_pose_interp, "Performance tier disables pose interpolation")
+	assert_fn.call(not perf.disable_pose_interp and not ultra.disable_pose_interp, "Performance and ultra-low tiers keep pose interpolation enabled for continuous 60 Hz motion")
 	assert_fn.call(perf.positional_shadow_atlas_size == 0, "Positional shadow atlas disabled on performance tier")
 	assert_fn.call(not perf.shadows_enabled and perf.msaa_3d == Viewport.MSAA_DISABLED, "Performance tier disables shadows and MSAA")
 
@@ -65,10 +69,23 @@ func _test_low_end_tv_hardware_detection_and_720p_cap(assert_fn: Callable) -> vo
 	scaler.set_low_end_tv_mode(true)
 	assert_fn.call(scaler.is_low_end_tv_mode(), "set_low_end_tv_mode enables low-end mode on mobile TV")
 	assert_fn.call(scaler.get_level_index() == 2, "Low-end mobile TV scaler boots directly at level 2 (performance)")
+	var eff_perf_1080: float = scaler.get_effective_viewport_scale(Vector2(1920.0, 1080.0))
 	assert_fn.call(
-		scaler.get_effective_viewport_scale(Vector2(1920.0, 1080.0)) <= 0.51,
-		"Low-end 720p cap brings 1080p performance tier scale down to ~0.50x"
+		eff_perf_1080 >= 0.65 and eff_perf_1080 <= 0.68,
+		"Low-end 720p cap renders crisp 720p (~0.667x) on 1080p TV performance tier (got %.3f)" % eff_perf_1080
 	)
+	assert_fn.call(
+		scaler.get_effective_viewport_scale(Vector2(3840.0, 2160.0)) <= 0.51,
+		"Low-end 4K viewport stays capped <= 0.51x"
+	)
+
+	# Stepping to ultra-low (0.56) provides real GPU relief below 720p on 1080p low-end TVs.
+	scaler.set_quality_mode("tv-low")
+	assert_fn.call(
+		is_equal_approx(scaler.get_effective_viewport_scale(Vector2(1920.0, 1080.0)), 0.56),
+		"Ultra-low tier renders at 0.56x on 1080p low-end TV"
+	)
+	scaler.set_quality_mode("auto")
 
 	# Sustained 60 FPS should NOT climb back up to High/Balanced past _start_level_index (2).
 	for _i in range(40):
@@ -122,6 +139,19 @@ func _test_ocean_fast_shader_and_sky_dome_bounds(assert_fn: Callable) -> void:
 		env._ocean_material.shader == OverSeaEnvironment.OCEAN_FAST_SHADER,
 		"Performance/ultra-low profile swaps ocean to unshaded OCEAN_FAST_SHADER"
 	)
+	var ripple_tex: ImageTexture = OverSeaEnvironment.get_shared_ripple_texture()
+	assert_fn.call(
+		ripple_tex != null
+		and ripple_tex.get_width() == OverSeaEnvironment.RIPPLE_TEX_SIZE
+		and ripple_tex.get_height() == OverSeaEnvironment.RIPPLE_TEX_SIZE
+		and ripple_tex.get_image().get_format() == Image.FORMAT_RGB8,
+		"Shared seamless ocean ripple texture is 128x128 FORMAT_RGB8"
+	)
+	assert_fn.call(
+		env._ocean_material.get_shader_parameter("ripple_tex") == ripple_tex
+		and is_equal_approx(float(env._ocean_material.get_shader_parameter("ripple_enabled")), 1.0),
+		"OCEAN_FAST_SHADER binds shared ripple_tex with ripple_enabled=1.0"
+	)
 	assert_fn.call(
 		env._ocean_plane_mesh.subdivide_width == OverSeaEnvironment.OCEAN_SUBDIVISIONS_LOW,
 		"Performance/ultra-low profile lowers ocean mesh subdivisions to OCEAN_SUBDIVISIONS_LOW"
@@ -139,6 +169,67 @@ func _test_ocean_fast_shader_and_sky_dome_bounds(assert_fn: Callable) -> void:
 
 	env.teardown_environment()
 	env.free()
+
+
+func _test_stage3_car_paint_and_wheel_batching(assert_fn: Callable) -> void:
+	var builder := CarMeshBuilder.new()
+	var colors: Array[String] = ["#EF4444", "#2563EB", "#22C55E", "#F59E0B", "#EC4899", "#06B6D4"]
+	var accents: Array[String] = ["#FFFFFF", "#FACC15", "#0F172A", "#E2E8F0", "#38BDF8", "#FB7185"]
+	var liveries: Array[String] = ["clean", "rally-stripes", "flames", "checkered", "police", "fire-rescue"]
+	var racers: Array[StartingGrid.GridRacerState] = []
+	for i in range(6):
+		var r := StartingGrid.GridRacerState.new()
+		var c := CarPresets.default_player_car()
+		c.chassis = "twin-mill"
+		c.paint_hex = colors[i]
+		c.accent_hex = accents[i]
+		c.livery = liveries[i]
+		r.customization = c
+		racers.append(r)
+
+	builder.setup_pack(racers)
+	assert_fn.call(
+		builder.get_paint_batch_count() == 1,
+		"6 differently-colored & liveried cars of same chassis collapse into 1 instanced paint batch (got %d)" % builder.get_paint_batch_count()
+	)
+	assert_fn.call(
+		builder._wheels_mm != null and builder._wheels_mm.multimesh.mesh.get_surface_count() == 1,
+		"Car wheel mesh is merged into 1 single draw surface via CAR_WHEEL_SHADER"
+	)
+	builder.teardown()
+	builder.free()
+
+
+func _test_stage3_tight_prop_aabbs_gpu_boosters_and_rgb8_textures(assert_fn: Callable) -> void:
+	var course := TrackGenerator.resolve_course("roller-coaster", "random", 7777, 1, 4)
+	var renderer := TrackChunkRenderer.new()
+	renderer.setup_course(course, PhysicsConfig.get_default_config(), "day")
+	var mats: TrackMaterials = renderer.get_materials()
+
+	assert_fn.call(mats.booster_pad_mat is ShaderMaterial, "Booster chevron pad uses GPU ShaderMaterial")
+	assert_fn.call(mats.booster_roller_mat is ShaderMaterial, "Booster rollers use GPU vertex-spin ShaderMaterial")
+	assert_fn.call(
+		mats.track_tex != null
+		and mats.track_tex.get_width() == 128
+		and mats.track_tex.get_height() == 64
+		and mats.track_tex.get_image().get_format() == Image.FORMAT_RGB8,
+		"Track deck procedural texture is compact 128x64 FORMAT_RGB8"
+	)
+	assert_fn.call(
+		mats.jump_lip_tex != null and mats.jump_lip_tex.get_image().get_format() == Image.FORMAT_RGB8
+		and mats.checkered_tex != null and mats.checkered_tex.get_image().get_format() == Image.FORMAT_RGB8,
+		"Jump lip and finish banner procedural textures use FORMAT_RGB8"
+	)
+	assert_fn.call(
+		renderer._pylons_mm != null and renderer._pylons_mm.custom_aabb.size.length() < 4000.0,
+		"Populated prop MultiMesh computes tight world custom_aabb instead of 16km global AABB"
+	)
+	assert_fn.call(
+		renderer._booster_rollers_mm != null and renderer._booster_rollers_mm.multimesh.use_custom_data,
+		"Booster roller MultiMesh uses per-instance custom_data for GPU spin direction"
+	)
+	renderer.teardown()
+	renderer.free()
 
 
 func _test_60hz_physics_skip_interp_and_collisions(assert_fn: Callable) -> void:
@@ -181,6 +272,55 @@ func _test_60hz_physics_skip_interp_and_collisions(assert_fn: Callable) -> void:
 	sim.step_sub_step(p)
 	var dist: float = sqrt((r0.s - r1.s) * (r0.s - r1.s) + (r0.lateral - r1.lateral) * (r0.lateral - r1.lateral))
 	assert_fn.call(dist > 0.25, "Single-SpatialIndex substep separates overlapping racers")
+
+
+func _test_60hz_sub_frame_interpolation_no_pause_or_snap(assert_fn: Callable) -> void:
+	var perf := RenderQualityProfile.for_level(2, true)
+	var director := ShowDirector.new(77)
+	director.initialize()
+	director.set_sim_speed(0.78)
+	director.set_physics_hz(perf.physics_hz)
+	director.set_max_physics_substeps(perf.max_physics_substeps)
+	director.set_pose_interpolation_enabled(not perf.disable_pose_interp)
+
+	# Warm past launch so cars are cruising down the track cleanly.
+	for _w in range(90):
+		director.step(1.0 / 60.0, 16.0 / 9.0)
+
+	var lead := director.racers[0] as StartingGrid.GridRacerState
+	var prev_buf := director.get_prev_poses()
+	var init_alpha := director.get_interp_alpha()
+	var prev_rendered := Vector3(prev_buf[0], prev_buf[1], prev_buf[2]).lerp(lead.pos, init_alpha)
+
+	var zero_step_frames: int = 0
+	var cam_desync_count: int = 0
+	var min_step_dist: float = INF
+	var max_adj_ratio: float = 1.0
+	var prev_step_dist: float = -1.0
+	for _f in range(40):
+		director.step(1.0 / 60.0, 16.0 / 9.0)
+		var alpha: float = director.get_interp_alpha()
+		var cam_alpha: float = director._cam_interp.interp_alpha
+		var steps_run: int = director.get_last_sub_steps_run()
+		if steps_run == 0:
+			zero_step_frames += 1
+		if not is_equal_approx(cam_alpha, alpha):
+			cam_desync_count += 1
+		prev_buf = director.get_prev_poses()
+		var prev_pos := Vector3(prev_buf[0], prev_buf[1], prev_buf[2])
+		var rendered_pos := prev_pos.lerp(lead.pos, alpha)
+		var step_dist: float = rendered_pos.distance_to(prev_rendered)
+		min_step_dist = minf(min_step_dist, step_dist)
+		if prev_step_dist > 0.0:
+			var ratio: float = maxf(step_dist, prev_step_dist) / maxf(1e-5, minf(step_dist, prev_step_dist))
+			max_adj_ratio = maxf(max_adj_ratio, ratio)
+		prev_step_dist = step_dist
+		prev_rendered = rendered_pos
+
+	assert_fn.call(zero_step_frames >= 5, "sim_speed=0.78 at 60 Hz produces 0-substep frames (~20%% of frames, got %d)" % zero_step_frames)
+	assert_fn.call(cam_desync_count == 0, "Camera interp_alpha matches car interp_alpha on all frames including 0-substep frames")
+	assert_fn.call(min_step_dist > 0.05, "Rendered car never stalls on 0-substep frames (min_step=%.4fm)" % min_step_dist)
+	assert_fn.call(max_adj_ratio < 1.15, "Adjacent frames advance uniformly across 0-substep transitions without pause-then-snap (max_adj_ratio=%.3f)" % max_adj_ratio)
 
 
 func _test_remote_receiver_idle_polling_backoff(assert_fn: Callable) -> void:

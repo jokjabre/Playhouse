@@ -590,7 +590,10 @@ func get_physics_hz() -> float:
 
 func set_pose_interpolation_enabled(enabled: bool) -> void:
 	if fixed_step != null:
+		var was_skipped: bool = fixed_step.skip_pose_capture
 		fixed_step.set_pose_interpolation_enabled(enabled)
+		if enabled and was_skipped and not racers.is_empty():
+			FixedStep.capture_racer_poses_into(racers, fixed_step.prev_poses_buf)
 
 
 func get_last_sub_steps_run() -> int:
@@ -731,11 +734,7 @@ func _sync_sub_step_params() -> void:
 
 func _update_camera_frame(dt: float, aspect: float) -> void:
 	_cam_interp.prev_poses = fixed_step.prev_poses_buf.data
-	_cam_interp.interp_alpha = (
-		1.0
-		if (fixed_step.skip_pose_capture or fixed_step.last_steps_run <= 0)
-		else fixed_step.last_alpha
-	)
+	_cam_interp.interp_alpha = 1.0 if fixed_step.skip_pose_capture else fixed_step.last_alpha
 
 	_cam_ctx.director = camera_director
 	_cam_ctx.phase = "playing"

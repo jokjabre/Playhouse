@@ -112,12 +112,12 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 		p.sky_radiance_size = Sky.RADIANCE_SIZE_64
 		p.max_physics_substeps = 4
 		p.physics_hz = 60.0
-		p.disable_pose_interp = true
+		p.disable_pose_interp = false
 		p.audio_max_frames_per_tick = 512
 		return p
 
 	p.tier_name = TIER_ULTRA_LOW
-	p.render_scale = 0.62
+	p.render_scale = 0.56
 	p.msaa_3d = Viewport.MSAA_DISABLED
 	p.shadows_enabled = false
 	p.directional_shadow_atlas_size = 0
@@ -131,7 +131,7 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 	p.sky_radiance_size = Sky.RADIANCE_SIZE_64
 	p.max_physics_substeps = 3
 	p.physics_hz = 60.0
-	p.disable_pose_interp = true
+	p.disable_pose_interp = false
 	p.audio_max_frames_per_tick = 448
 	return p
 
@@ -181,4 +181,6 @@ static func compute_effective_scale(
 	if native_pixels <= float(max_3d_pixels):
 		return safe_base
 	var cap_scale: float = sqrt(float(max_3d_pixels) / native_pixels)
-	return clampf(minf(safe_base, cap_scale * safe_base), MIN_EFFECTIVE_SCALE, 1.0)
+	if native_pixels > float(MOBILE_TV_MAX_3D_PIXELS):
+		return clampf(minf(safe_base, cap_scale * safe_base), MIN_EFFECTIVE_SCALE, 1.0)
+	return clampf(minf(safe_base, cap_scale), MIN_EFFECTIVE_SCALE, 1.0)

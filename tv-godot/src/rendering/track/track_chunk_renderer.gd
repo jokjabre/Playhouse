@@ -4,7 +4,7 @@ class_name TrackChunkRenderer extends Node3D
 ## into global MultiMeshInstance3Ds, and cleanly frees retired behind-pack chunks.
 
 const MIN_KEEP_CHUNKS: int = 3
-const GLOBAL_PROP_AABB: AABB = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
+const EMPTY_PROP_AABB: AABB = AABB(Vector3.ZERO, Vector3.ONE)
 
 
 class _ChunkRecord extends RefCounted:
@@ -19,7 +19,6 @@ var _materials: TrackMaterials = null
 var _course: SimTypes.TrackCourseData = null
 var _rail_height: float = 0.87
 var _elapsed: float = 0.0
-var _roller_angle: float = 0.0
 var _cached_prop_hw: float = -1.0
 var _quality_profile: RenderQualityProfile = null
 var _desired_trans_track: bool = true
@@ -48,11 +47,6 @@ var _buoys_mm: MultiMeshInstance3D = null
 var _buoy_foam_xforms: Array[Transform3D] = []
 var _roller_bases: Array[Transform3D] = []
 var _roller_dirs: PackedFloat32Array = PackedFloat32Array()
-
-## Pre-allocated scratch transforms for zero-GC update_visuals().
-var _scratch_rot_pos: Basis = Basis.IDENTITY
-var _scratch_rot_neg: Basis = Basis.IDENTITY
-var _scratch_xf: Transform3D = Transform3D.IDENTITY
 
 
 func _init() -> void:
@@ -281,20 +275,8 @@ func update_visuals(dt: float, sim_scale: float = 1.0) -> void:
 		return
 	var safe_dt: float = maxf(0.0, dt)
 	_elapsed += safe_dt
+	_materials.set_booster_sim_scale(sim_scale)
 	_materials.update_animated(_elapsed)
-
-	var r_count: int = _roller_bases.size()
-	if r_count > 0 and _booster_rollers_mm != null and _booster_rollers_mm.visible:
-		_roller_angle = fposmod(_roller_angle + safe_dt * 11.0 * sim_scale, TAU)
-		_scratch_rot_pos = Basis(Vector3.UP, _roller_angle)
-		_scratch_rot_neg = Basis(Vector3.UP, -_roller_angle)
-		var mm := _booster_rollers_mm.multimesh
-		for i in range(r_count):
-			var base_xf: Transform3D = _roller_bases[i]
-			var spin_b: Basis = _scratch_rot_pos if _roller_dirs[i] >= 0.0 else _scratch_rot_neg
-			_scratch_xf.basis = base_xf.basis * spin_b
-			_scratch_xf.origin = base_xf.origin
-			mm.set_instance_transform(i, _scratch_xf)
 
 
 func _clear_course_chunks() -> void:
@@ -306,7 +288,6 @@ func _clear_course_chunks() -> void:
 	_roller_bases.clear()
 	_roller_dirs.resize(0)
 	_elapsed = 0.0
-	_roller_angle = 0.0
 
 
 func _hide_all_persistent_nodes() -> void:
@@ -366,7 +347,7 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 		_foam_mm = _create_multimesh_node("PierFoamRings", TrackMeshBuilder.build_foam_ring_mesh(), _materials.foam_ring_mat, false)
 		_boosters_mm = _create_multimesh_node("BoosterGates", TrackMeshBuilder.build_booster_gate_mesh(hw, _materials), null, false)
 		_booster_pads_mm = _create_multimesh_node("BoosterPads", TrackMeshBuilder.build_booster_pad_mesh(hw), _materials.booster_pad_mat, false)
-		_booster_rollers_mm = _create_multimesh_node("BoosterRollers", TrackMeshBuilder.build_roller_mesh(), _materials.booster_roller_mat, false)
+		_booster_rollers_mm = _create_multimesh_node("BoosterRollers", TrackMeshBuilder.build_roller_mesh(), _materials.booster_roller_mat, false, true)
 		_jump_lips_mm = _create_multimesh_node("JumpLips", TrackMeshBuilder.build_jump_lip_mesh(hw), _materials.jump_lip_mat, false)
 		_jump_beacons_mm = _create_multimesh_node("JumpBeacons", TrackMeshBuilder.build_jump_beacon_mesh(), _materials.jump_beacon_mat, false)
 		_loop_clamps_mm = _create_multimesh_node("LoopClamps", TrackMeshBuilder.build_unit_box_mesh(), _materials.gantry_mat, true)
@@ -400,11 +381,13 @@ func _create_multimesh_node(
 	node_name: String,
 	mesh_res: Mesh,
 	mat_override: Material,
-	use_colors: bool
+	use_colors: bool,
+	use_custom_data: bool = false
 ) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = use_colors
+	mm.use_custom_data = use_custom_data
 	if mesh_res != null:
 		mm.mesh = mesh_res
 	mm.instance_count = 0
@@ -415,7 +398,7 @@ func _create_multimesh_node(
 	if mat_override != null:
 		inst.material_override = mat_override
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	inst.custom_aabb = GLOBAL_PROP_AABB
+	inst.custom_aabb = EMPTY_PROP_AABB
 	inst.visible = false
 	add_child(inst)
 	return inst
@@ -543,15 +526,15 @@ func _rebuild_prop_multimeshes() -> void:
 	for xf in _buoy_foam_xforms:
 		foam_xfs.append(xf)
 
-	_fill_mm(_pylons_mm, pylon_xfs, pylon_cols)
-	_fill_mm(_piers_mm, pier_xfs, pier_cols)
-	_fill_mm(_foam_mm, foam_xfs, [])
-	_fill_mm(_boosters_mm, booster_xfs, [])
-	_fill_mm(_booster_pads_mm, pad_xfs, [])
-	_fill_mm(_booster_rollers_mm, _roller_bases, [])
-	_fill_mm(_jump_lips_mm, jump_lip_xfs, [])
-	_fill_mm(_jump_beacons_mm, jump_beacon_xfs, [])
-	_fill_mm(_loop_clamps_mm, loop_xfs, loop_cols)
+	_fill_mm(_pylons_mm, pylon_xfs, pylon_cols, 3.5)
+	_fill_mm(_piers_mm, pier_xfs, pier_cols, 2.0)
+	_fill_mm(_foam_mm, foam_xfs, [], 2.0)
+	_fill_mm(_boosters_mm, booster_xfs, [], 4.5)
+	_fill_mm(_booster_pads_mm, pad_xfs, [], 3.5)
+	_fill_mm(_booster_rollers_mm, _roller_bases, [], 1.5, _roller_dirs)
+	_fill_mm(_jump_lips_mm, jump_lip_xfs, [], 3.0)
+	_fill_mm(_jump_beacons_mm, jump_beacon_xfs, [], 1.5)
+	_fill_mm(_loop_clamps_mm, loop_xfs, loop_cols, 2.5)
 
 	if _quality_profile != null and _quality_profile.env_detail_level <= 0 and _foam_mm != null:
 		_foam_mm.visible = false
@@ -560,7 +543,9 @@ func _rebuild_prop_multimeshes() -> void:
 func _fill_mm(
 	inst: MultiMeshInstance3D,
 	xforms: Array[Transform3D],
-	cols: Array[Color]
+	cols: Array[Color],
+	pad_radius: float = 3.0,
+	custom_floats: PackedFloat32Array = PackedFloat32Array()
 ) -> void:
 	if inst == null or inst.multimesh == null:
 		return
@@ -573,9 +558,28 @@ func _fill_mm(
 	mm.visible_instance_count = count
 	inst.visible = count > 0
 	if count == 0:
+		inst.custom_aabb = EMPTY_PROP_AABB
 		return
 	var has_cols: bool = mm.use_colors and cols.size() == count
+	var has_custom: bool = mm.use_custom_data and custom_floats.size() == count
+	var min_v := Vector3(INF, INF, INF)
+	var max_v := Vector3(-INF, -INF, -INF)
 	for i in range(count):
-		mm.set_instance_transform(i, xforms[i])
+		var xf: Transform3D = xforms[i]
+		mm.set_instance_transform(i, xf)
 		if has_cols:
 			mm.set_instance_color(i, cols[i])
+		if has_custom:
+			mm.set_instance_custom_data(i, Color(custom_floats[i], 0.0, 0.0, 0.0))
+		var b: Basis = xf.basis
+		var ex: float = (absf(b.x.x) + absf(b.y.x) + absf(b.z.x)) * 0.55 + pad_radius
+		var ey: float = (absf(b.x.y) + absf(b.y.y) + absf(b.z.y)) * 0.55 + pad_radius
+		var ez: float = (absf(b.x.z) + absf(b.y.z) + absf(b.z.z)) * 0.55 + pad_radius
+		var o: Vector3 = xf.origin
+		min_v.x = minf(min_v.x, o.x - ex)
+		min_v.y = minf(min_v.y, o.y - ey)
+		min_v.z = minf(min_v.z, o.z - ez)
+		max_v.x = maxf(max_v.x, o.x + ex)
+		max_v.y = maxf(max_v.y, o.y + ey)
+		max_v.z = maxf(max_v.z, o.z + ez)
+	inst.custom_aabb = AABB(min_v, max_v - min_v)

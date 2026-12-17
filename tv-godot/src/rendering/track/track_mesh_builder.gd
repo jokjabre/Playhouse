@@ -406,7 +406,7 @@ static func _append_closed_floor_run(
 		for k in range(floor_steps + 1):
 			var frac: float = float(k) * inv_floor_steps
 			var edge_dist: float = minf(frac, 1.0 - frac)
-			var corner_ao: float = (0.90 if edge_dist < 0.01 else (0.96 if edge_dist < 0.26 else 1.0)) * sec_ao
+			var corner_ao: float = (0.82 if edge_dist < 0.01 else (0.94 if edge_dist < 0.26 else 1.0)) * sec_ao
 			var lx: float = lerpf(rg.left_wall_x, rg.right_wall_x, frac)
 			var ly: float = lerpf(rg.left_floor_y, rg.right_floor_y, frac)
 			var pt := smp.pos + rg.flat_right * lx + rg.flat_up * ly
@@ -556,7 +556,8 @@ static func _append_single_rail_run(
 		var x_l: float = (rg.left_wall_x - WALL_THICKNESS) if is_left else rg.right_wall_x
 		var x_r: float = rg.left_wall_x if is_left else (rg.right_wall_x + WALL_THICKNESS)
 		var y_top: float = rg.left_top_y if is_left else rg.right_top_y
-		var rim_col := Color(0.98 * sec_ao, 0.90 * sec_ao, 0.84 * sec_ao, 1.0)
+		var rim_ao: float = minf(1.0, sec_ao * 1.04)
+		var rim_col := Color(1.0 * rim_ao, 0.93 * rim_ao, 0.87 * rim_ao, 1.0)
 		var v_coord: float = smp.s * 0.25
 		var top_off := smp.pos + rg.flat_up * y_top
 		acc.push_vertex(top_off + rg.flat_right * x_l, rg.flat_up, Vector2(0.0, v_coord), rim_col)

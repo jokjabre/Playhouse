@@ -1,15 +1,15 @@
 class_name TvPerfScaler extends Node
 ## Adaptive 3D performance governor for Android TV & Web smoothness (60 FPS, stutter-free).
 ## Leaves CanvasLayer 2D UI at native 4K/1080p while dynamically stepping RenderQualityProfile
-## across levels (1.0 -> 0.85 -> 0.75 -> 0.62) in response to sustained FPS drops OR frame-time
+## across levels (1.0 -> 0.85 -> 0.75 -> 0.56) in response to sustained FPS drops OR frame-time
 ## stutters/hitches, and recovering conservatively with hysteresis to avoid quality flicker.
 
-const SCALE_LEVELS: PackedFloat32Array = [1.0, 0.85, 0.75, 0.62]
+const SCALE_LEVELS: PackedFloat32Array = [1.0, 0.85, 0.75, 0.56]
 const FPS_DROP_THRESHOLD: float = 52.0
 const FPS_RECOVER_THRESHOLD: float = 58.0
 const SUSTAINED_DROP_SEC: float = 2.5
 const SUSTAINED_RECOVER_SEC: float = 4.0
-const WARMUP_SEC: float = 2.0
+const WARMUP_SEC: float = 3.0
 
 ## Stutter/hitch guard: frames longer than 32ms (~31 FPS) trigger faster relief so kids
 ## never endure prolonged choppy frames on older Android TV hardware.

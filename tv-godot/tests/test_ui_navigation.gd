@@ -247,8 +247,8 @@ func _test_tv_perf_scaler(assert_fn: Callable) -> void:
 	var scaler := TvPerfScaler.new()
 	assert_fn.call(is_equal_approx(scaler.get_current_scale(), 1.0), "TvPerfScaler starts at 1.0 3D scale")
 
-	# Warmup period (2.0s) should keep scale at 1.0 even on low FPS.
-	for _i in range(4):
+	# Warmup period (3.0s) should keep scale at 1.0 even on low FPS.
+	for _i in range(6):
 		scaler.step_fps_sample(40.0, 0.5)
 	assert_fn.call(is_equal_approx(scaler.get_current_scale(), 1.0), "TvPerfScaler ignores low FPS during warmup")
 
