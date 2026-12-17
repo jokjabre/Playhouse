@@ -186,23 +186,35 @@ func _sync_button_focus() -> void:
 
 
 func _refresh_version_ui() -> void:
+	var running_abi := UpdateChecker.detect_device_abi()
+	var running_abi_label := UpdateChecker.format_abi_label(running_abi)
 	if _update_banner != null:
 		_update_banner.visible = _update_available
 	if _update_banner_label != null and _update_available:
-		var abi_label := UpdateChecker.format_abi_label(_update_target_abi)
-		var abi_suffix := (" (%s)" % abi_label) if not abi_label.is_empty() else ""
-		_update_banner_label.text = "Update available: %s%s — select Download to install latest APK" % [_update_latest_version, abi_suffix]
+		var target_abi := _update_target_abi if not _update_target_abi.is_empty() else running_abi
+		var target_abi_label := UpdateChecker.format_abi_label(target_abi)
+		var apk_file := _update_download_url.get_file()
+		var details: Array[String] = []
+		if not target_abi_label.is_empty():
+			details.append(target_abi_label)
+		if not apk_file.is_empty():
+			details.append(apk_file)
+		var detail_suffix := (" (%s)" % " · ".join(details)) if not details.is_empty() else ""
+		_update_banner_label.text = "Update available: %s%s — select Download to install" % [_update_latest_version, detail_suffix]
 	if _update_btn != null:
 		_update_btn.visible = _update_available
 		if _update_available:
 			_update_btn.text = "Download %s" % _update_latest_version
 	if _version_label != null:
+		var ver_text := ""
 		if _update_available and not _app_version.is_empty():
-			_version_label.text = "%s → %s" % [_app_version, _update_latest_version]
-			_version_label.visible = true
-		else:
-			_version_label.text = _app_version
-			_version_label.visible = not _app_version.is_empty()
+			ver_text = "%s → %s" % [_app_version, _update_latest_version]
+		elif not _app_version.is_empty():
+			ver_text = _app_version
+		if not running_abi_label.is_empty():
+			ver_text = ("%s · %s" % [ver_text, running_abi_label]) if not ver_text.is_empty() else running_abi_label
+		_version_label.text = ver_text
+		_version_label.visible = not ver_text.is_empty()
 	_wire_footer_focus()
 
 

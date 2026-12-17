@@ -419,7 +419,18 @@ func _cache_device_info() -> void:
 	elif adapter.length() > 38:
 		adapter = adapter.substr(0, 38) + "..."
 	var cores: int = OS.get_processor_count()
-	_device_summary = "%s  |  %s  |  %d cores" % [_renderer_name, adapter, cores]
+	var abi := UpdateChecker.detect_device_abi()
+	var abi_bits := UpdateChecker.format_abi_label(abi)
+	if abi_bits.is_empty():
+		abi_bits = "64-bit" if OS.has_feature("64") else ("32-bit" if OS.has_feature("32") else "")
+	var arch_raw := Engine.get_architecture_name().strip_edges()
+	var arch_label := ("%s (%s)" % [abi_bits, arch_raw]) if (not abi_bits.is_empty() and not arch_raw.is_empty()) else (abi_bits if not abi_bits.is_empty() else arch_raw)
+	_device_summary = "%s  |  %s  |  %d cores%s" % [
+		_renderer_name,
+		adapter,
+		cores,
+		("  |  %s" % arch_label) if not arch_label.is_empty() else "",
+	]
 
 
 static func _format_msaa(msaa_mode: int) -> String:

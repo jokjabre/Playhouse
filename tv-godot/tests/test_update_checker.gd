@@ -255,11 +255,20 @@ func _test_abi_aware_asset_selection(assert_fn: Callable) -> void:
 		"Empty assets fallback on Dev 64-bit targets playhouse-tv-dev-arm64.apk"
 	)
 
+	assert_fn.call(
+		UpdateChecker.detect_device_abi("arm") == UpdateChecker.ABI_ARMV7
+		and UpdateChecker.detect_device_abi("armv7l") == UpdateChecker.ABI_ARMV7
+		and UpdateChecker.detect_device_abi("aarch64") == UpdateChecker.ABI_ARM64,
+		"detect_device_abi handles arm, armv7l, and aarch64 aliases"
+	)
+
 	var qr := QrOverlay.new()
 	qr.set_update_info(arm32_info)
 	assert_fn.call(
-		qr._update_banner_label != null and qr._update_banner_label.text.contains("(32-bit)"),
-		"QrOverlay update banner labels 32-bit target ABI"
+		qr._update_banner_label != null
+		and qr._update_banner_label.text.contains("32-bit")
+		and qr._update_banner_label.text.contains("playhouse-tv-armv7.apk"),
+		"QrOverlay update banner labels 32-bit target ABI and exact APK filename"
 	)
 	qr.free()
 

@@ -70,9 +70,13 @@ func _init(
 
 static func normalize_abi(raw: String) -> String:
 	var clean := raw.strip_edges().to_lower()
-	if clean in ["arm64", "arm64-v8a", "aarch64"]:
+	if clean in ["arm64", "arm64-v8a", "arm64_v8a", "aarch64"]:
 		return ABI_ARM64
-	if clean in ["arm32", "armv7", "armv7a", "armeabi-v7a", "armeabi"]:
+	if clean in ["arm32", "armv7", "armv7a", "armv7l", "armeabi-v7a", "armeabi", "arm"]:
+		return ABI_ARMV7
+	if clean.begins_with("aarch64") or (clean.begins_with("arm") and clean.contains("64")):
+		return ABI_ARM64
+	if clean.begins_with("arm"):
 		return ABI_ARMV7
 	return ABI_UNIVERSAL
 
@@ -90,8 +94,13 @@ static func detect_device_abi(arch_override: String = "") -> String:
 	if arch_override.strip_edges().is_empty():
 		if OS.has_feature("arm64"):
 			return ABI_ARM64
-		if OS.has_feature("arm32"):
+		if OS.has_feature("arm32") or OS.has_feature("armv7") or OS.has_feature("armeabi-v7a"):
 			return ABI_ARMV7
+		if OS.get_name() == "Android":
+			if OS.has_feature("64"):
+				return ABI_ARM64
+			if OS.has_feature("32"):
+				return ABI_ARMV7
 	return ABI_UNIVERSAL
 
 
