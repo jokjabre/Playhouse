@@ -99,6 +99,17 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
    - **Draw calls & tris down:** `DC` dropped from **58–63 → 44–51** and visible triangles dropped from **~41–62k → 25.6–40.7k** while cars look noticeably sharper and richer.
    - **720p fillrate insight:** Adding 2 texture fetches (`ripple_tex`) + `s64` sparkle to `ocean_fast.gdshader` pulled `0.67x` (720p) down from 56.7 → **44.2 FPS**, whereas `0.50x` (540p) stayed at **58.7 FPS** (`0` hitches). Trimming `ocean_fast` to a single ripple sample and/or capping low-end TV Auto around `~540p–576p` (`~0.53x`) keeps Auto locked near **58–60 FPS** while keeping stylized cars & glossy tracks sharp.
    - **Next Candidate Tests:** **Stage 1.7 (`gl_compatibility` / GLES3 A/B test)** to check if GLES3 lowers Mali-G52 driver overhead, or **1-tap `ocean_fast` + `~0.53x` low-end scale** to hold 58+ FPS out of the box in `Auto`.
+| **Stage 1.7 (`GLES3 Auto`)** | Sony Bravia / Mali-G52 / `gl_compatibility` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.48x` 922x518) / `ultra-low [auto]` | **59.5** | **55.4** | **16.8** / 18.1 / 25.6 | 5.65 (0.8 sub @60Hz) / 0.78 / **6.61** | 57 / 38.9k | **0** (1 tot) / `00:22` | Smooth once settled (`VRAM 31.6 MB`), but loading lag/freezes |
+| **Stage 1.7 (`GLES3 0.50x`)** | Sony Bravia / Mali-G52 / `gl_compatibility` (4c) | Rainbow Ocean Splash (6c Day) | `0.50x` (960x540) / `performance [auto]` | **52.3** | 43.2 | **19.1** / 23.1 / **133.2** | 7.89 (0.8 sub @60Hz) / 0.75 / **8.76** | 53 / 37.1k | 1 / `00:03` | **`-6.4 FPS` slower than Vulkan `0.50x` (`58.7 FPS`)** + `133 ms` GLSL stall |
+| **Stage 1.7 (`GLES3 0.35x`)** | Sony Bravia / Mali-G52 / `gl_compatibility` (4c) | Rainbow Ocean Splash (6c Day) | `0.35x` (672x378) / `performance [auto]` | **59.7** | **55.4** | **16.7** / 18.1 / 18.1 | 3.32 (0.8 sub @60Hz) / 0.89 / **4.36** | **39** / 15.9k | **0** / `00:02` | CPU ceiling matches Vulkan (`~60 FPS`) |
+| **Stage 1.7 (`GLES3 0.67x`)** | Sony Bravia / Mali-G52 / `gl_compatibility` (4c) | Rainbow Ocean Splash (6c Day) | `0.67x` (1286x724) / `performance [auto]` | **42.7** | 40.9 | **23.4** / 24.8 / 24.8 | 7.28 (1.1 sub @60Hz) / 0.82 / **8.05** | 48 / 36.6k | **0** / `00:02` | **`-1.5 FPS` slower than Vulkan `0.67x` (`44.2 FPS`)** |
+| **Stage 1.7 (`GLES3 1.00x`)** | Sony Bravia / Mali-G52 / `gl_compatibility` (4c) | Rainbow Ocean Splash (6c Day) | `1.00x` (1920x1080) / `ultra-low [auto]` | **28.9** | 27.3 | **34.6** / 36.6 / 36.6 | 13.24 (1.6 sub @60Hz) / 0.77 / **14.19** | 47 / 29.7k | 75 / `00:02` | Native 1080p still GPU bound; heavy early stalls |
+| **Stage 1.7 (`GLES3 Med`)** | Sony Bravia / Mali-G52 / `gl_compatibility` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.53x` 1024x576) / `balanced [medium]` | **33.7** | 30.9 | **29.7** / 32.3 / 32.3 | 15.71 (2.8 sub @120Hz) / 0.82 / **16.65** | 55 / 36.6k | 1 / `00:01` | 120 Hz + Shadows ON + forced GLSL HDR tonemap post-pass |
+| **Stage 1.7 (`GLES3 High`)** | Sony Bravia / Mali-G52 / `gl_compatibility` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.53x` 1024x576) / `high` | **30.6** | 20.1 | **32.7** / 49.6 / 49.6 | 14.39 (3.1 sub @120Hz) / 0.87 / **15.49** | 61 / 47.3k | 26 / `00:02` | 120 Hz + Shadows ON + Filmic washout |
+
+### Stage 1.7 A/B Verdict: Vulkan (`mobile`) Wins
+- **Keep `renderer/rendering_method.mobile="mobile"` (Vulkan):** On Mali-G52, `gl_compatibility` (GLES3) was slower at `0.50x` (`52.3` vs `58.7 FPS`) and `0.67x` (`42.7` vs `44.2 FPS`), introduced lazy GLSL shader-compile freezes during loads/preset switches (`max 133.2 ms`), and forced an HDR tonemap post-pass. Restored Vulkan while keeping the `1024×576` (`0.53x`) / `0.48x` scale tuning and 1-tap `ocean_fast.gdshader`.
+- **Next Target (`Stage 4.2`):** Spread chunk mesh builds across frames and extend boot warmup to all `TrackMaterials` (`StandardMaterial3D` opaque/clear decks, gantry, banner, particles) to eliminate show-load freezes cleanly.
 
 ---
 
@@ -121,7 +132,7 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
 - [x] **1.6 Tighter Camera Far Clip (`main.gd`, `over_sea_environment.gd`):**
   - Reduce `_camera.far` from `3600.0` to `1400.0` and tighten `SplashRings` `custom_aabb` to `2800m` box.
 - [x] **1.7 Benchmark `gl_compatibility` (GLES3) vs `mobile` (Vulkan) on Target TV (`project.godot`):**
-  - Switched `renderer/rendering_method.mobile="gl_compatibility"` for Android TV A/B benchmarking on the Bravia Mali-G52 (pending real TV numbers).
+  - Completed A/B benchmark on Bravia (`Mali-G52`): GLES3 scored lower (`52.3` vs `58.7 FPS` at `0.50x`) with lazy GLSL compile freezes (`133 ms`). **Winner: `mobile` (Vulkan)** — restored `renderer/rendering_method.mobile="mobile"`.
 
 ---
 
