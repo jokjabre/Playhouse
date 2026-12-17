@@ -188,10 +188,46 @@ func _test_main_scene_profiler_integration(assert_fn: Callable) -> void:
 	main.call(&"_handle_back_action")
 	assert_fn.call(profiler.is_profiler_enabled() and not profiler.is_controls_open(), "Back closes profiler A/B bar while keeping live HUD visible")
 
+	# Stable build features hide BTN_PERF, disable active profiler, and block hotkeys/toggles.
+	main.call(&"apply_build_features", BuildFeatures.for_channel(BuildFeatures.CHANNEL_STABLE))
+	var perf_btn := hud.get_bar_button(PresentationHud.BTN_PERF)
+	assert_fn.call(not perf_btn.visible and perf_btn.focus_mode == Control.FOCUS_NONE, "Stable build hides BTN_PERF from HUD bar")
+	assert_fn.call(not profiler.is_profiler_enabled() and not profiler.visible, "Switching to Stable features disables any active profiler")
+	hud.perf_toggle_requested.emit()
+	main.call(&"_hotkey_perf")
+	assert_fn.call(not profiler.is_profiler_enabled(), "Perf toggle and F3 hotkey are ignored on Stable builds")
+
+	# D-pad Right from Drive in Auto mode + Stable build clamps on Drive (skips hidden Cam and hidden Perf)
+	var director := main.call(&"get_show_director") as ShowDirector
+	director.set_drive_mode("auto")
+	hud.show_controls(PresentationHud.BTN_DRIVE)
+	hud.handle_navigation_input("ui_right")
+	assert_fn.call(hud.get_focused_button_index() == PresentationHud.BTN_DRIVE, "Stable Auto mode keeps D-pad Right clamped on last visible button (Drive)")
+
+	# Dev build features re-enable BTN_PERF cleanly.
+	main.call(&"apply_build_features", BuildFeatures.for_channel(BuildFeatures.CHANNEL_DEV))
+	assert_fn.call(perf_btn.visible and perf_btn.focus_mode == Control.FOCUS_ALL, "Dev build shows BTN_PERF in HUD bar")
+	hud.perf_toggle_requested.emit()
+	assert_fn.call(profiler.is_profiler_enabled(), "Dev build allows opening PerfProfilerOverlay")
+
 	# Embedded mode disables profiler and clears temporary scale override.
 	main.call(&"set_embedded_mode", true)
 	assert_fn.call(not profiler.is_profiler_enabled() and not profiler.visible, "Embedded Web Studio mode disables PerfProfilerOverlay")
 	assert_fn.call(is_equal_approx(scaler.get_diagnostic_scale_override(), 0.0), "Embedded mode resets temporary scale override back to Auto")
+
+	# BuildFeatures resolution & override rules
+	var stable_rt := BuildFeatures.from_runtime({"releaseChannel": "stable"}, "", "", 0)
+	var dev_rt := BuildFeatures.from_runtime({"releaseChannel": "dev"}, "", "", 0)
+	var release_default := BuildFeatures.from_runtime({}, "", "", 0)
+	var debug_default := BuildFeatures.from_runtime({}, "", "", 1)
+	var stable_override := BuildFeatures.from_runtime({"releaseChannel": "stable", "features": {"perfProfiler": true}}, "", "", 0)
+	var env_override := BuildFeatures.from_runtime({"releaseChannel": "dev"}, "", "perf_profiler=false", 0)
+	assert_fn.call(not stable_rt.is_enabled(BuildFeatures.PERF_PROFILER), "Stable runtime_config disables perf_profiler")
+	assert_fn.call(dev_rt.is_enabled(BuildFeatures.PERF_PROFILER), "Dev runtime_config enables perf_profiler")
+	assert_fn.call(not release_default.is_enabled(BuildFeatures.PERF_PROFILER), "Release build without channel defaults to stable (perf_profiler off)")
+	assert_fn.call(debug_default.is_enabled(BuildFeatures.PERF_PROFILER), "Debug/editor build without channel defaults to dev (perf_profiler on)")
+	assert_fn.call(stable_override.is_enabled(BuildFeatures.PERF_PROFILER), "runtime_config features override can explicitly enable perf_profiler on stable")
+	assert_fn.call(not env_override.is_enabled(BuildFeatures.PERF_PROFILER), "PLAYHOUSE_FEATURE_FLAGS override can explicitly disable perf_profiler on dev")
 
 	tree.root.remove_child(main)
 	main.free()

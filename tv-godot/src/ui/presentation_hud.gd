@@ -29,6 +29,7 @@ const BTN_PERF: int = 7
 var _is_paused: bool = false
 var _drive_mode: String = DomainTypes.DEFAULT_DRIVE_MODE
 var _drive_camera_mode: String = DomainTypes.DEFAULT_DRIVE_CAMERA_MODE
+var _perf_available: bool = true
 var _controls_visible: bool = false
 var _focused_btn_idx: int = BTN_PAUSE_PLAY
 var _bar_idle_timer: float = 0.0
@@ -174,7 +175,9 @@ func _refresh_drive_camera_labels() -> void:
 	elif _drive_camera_mode == "hood":
 		btn_label = "Cam: Hood"
 	if _buttons.size() > BTN_DRIVE_CAM:
-		_buttons[BTN_DRIVE_CAM].text = btn_label if is_manual else "Cam: Chase"
+		var cam_btn := _buttons[BTN_DRIVE_CAM]
+		cam_btn.text = btn_label
+		_set_bar_button_visible(BTN_DRIVE_CAM, is_manual)
 
 
 func set_paused(paused: bool) -> void:
@@ -183,6 +186,15 @@ func set_paused(paused: bool) -> void:
 		_paused_tag.visible = paused
 	if _buttons.size() > BTN_PAUSE_PLAY:
 		_buttons[BTN_PAUSE_PLAY].text = "Play" if paused else "Pause"
+
+
+func set_perf_available(available: bool) -> void:
+	_perf_available = available
+	_set_bar_button_visible(BTN_PERF, available)
+
+
+func is_perf_available() -> bool:
+	return _perf_available
 
 
 func set_perf_enabled(enabled: bool) -> void:
@@ -283,7 +295,10 @@ func get_focused_button_index() -> int:
 func focus_button(idx: int) -> int:
 	if _buttons.is_empty():
 		return 0
-	_focused_btn_idx = clampi(idx, 0, _buttons.size() - 1)
+	var resolved: int = _resolve_visible_button_index(clampi(idx, 0, _buttons.size() - 1))
+	if resolved < 0:
+		return 0
+	_focused_btn_idx = resolved
 	if is_inside_tree():
 		_buttons[_focused_btn_idx].grab_focus()
 	return _focused_btn_idx
@@ -309,7 +324,7 @@ func _nav_left() -> bool:
 		show_controls(_focused_btn_idx)
 		return true
 	_bar_idle_timer = BAR_AUTO_HIDE_SEC
-	focus_button(_focused_btn_idx - 1)
+	focus_button(_step_visible_button_index(_focused_btn_idx, -1))
 	return true
 
 
@@ -318,7 +333,7 @@ func _nav_right() -> bool:
 		show_controls(_focused_btn_idx)
 		return true
 	_bar_idle_timer = BAR_AUTO_HIDE_SEC
-	focus_button(_focused_btn_idx + 1)
+	focus_button(_step_visible_button_index(_focused_btn_idx, 1))
 	return true
 
 
@@ -354,6 +369,8 @@ func _nav_tv_qr() -> bool:
 
 
 func _activate_button(idx: int) -> void:
+	if idx < 0 or idx >= _buttons.size() or not _buttons[idx].visible:
+		return
 	if idx == BTN_PAUSE_PLAY:
 		pause_play_requested.emit()
 	elif idx == BTN_NEXT:
@@ -581,9 +598,10 @@ func _build_bottom_control_bar() -> void:
 		hbox.add_child(btn)
 		_buttons.append(btn)
 
-	_wire_bar_focus()
+	set_perf_available(_perf_available)
 	set_drive_mode(_drive_mode)
 	set_drive_camera_mode(_drive_camera_mode)
+	_wire_bar_focus()
 
 
 func _make_bar_button(label_text: String, idx: int) -> Button:
@@ -624,13 +642,70 @@ func _make_bar_button(label_text: String, idx: int) -> Button:
 	return btn
 
 
+func _set_bar_button_visible(idx: int, is_vis: bool) -> void:
+	if idx < 0 or idx >= _buttons.size():
+		return
+	var btn := _buttons[idx]
+	btn.visible = is_vis
+	btn.focus_mode = Control.FOCUS_ALL if is_vis else Control.FOCUS_NONE
+	_wire_bar_focus()
+	if not is_vis and _focused_btn_idx == idx:
+		var next_idx := _resolve_visible_button_index(idx)
+		if next_idx >= 0:
+			_focused_btn_idx = next_idx
+			if _controls_visible and is_inside_tree():
+				_buttons[_focused_btn_idx].grab_focus()
+
+
+func _get_visible_button_indices() -> PackedInt32Array:
+	var visible_indices := PackedInt32Array()
+	for i in range(_buttons.size()):
+		if _buttons[i].visible:
+			visible_indices.append(i)
+	return visible_indices
+
+
+func _resolve_visible_button_index(preferred_idx: int) -> int:
+	if _buttons.is_empty():
+		return -1
+	if preferred_idx >= 0 and preferred_idx < _buttons.size() and _buttons[preferred_idx].visible:
+		return preferred_idx
+	for i in range(preferred_idx - 1, -1, -1):
+		if _buttons[i].visible:
+			return i
+	for i in range(preferred_idx + 1, _buttons.size()):
+		if _buttons[i].visible:
+			return i
+	return -1
+
+
+func _step_visible_button_index(from_idx: int, dir: int) -> int:
+	var step: int = -1 if dir < 0 else 1
+	var cur: int = from_idx + step
+	while cur >= 0 and cur < _buttons.size():
+		if _buttons[cur].visible:
+			return cur
+		cur += step
+	return _resolve_visible_button_index(from_idx)
+
+
 func _wire_bar_focus() -> void:
+	var visible_indices := _get_visible_button_indices()
 	for i in range(_buttons.size()):
 		var btn := _buttons[i]
+		if not btn.visible:
+			btn.focus_neighbor_left = NodePath("")
+			btn.focus_neighbor_right = NodePath("")
+	var vis_count: int = visible_indices.size()
+	if vis_count <= 0:
+		return
+	for pos in range(vis_count):
+		var btn_idx: int = visible_indices[pos]
+		var btn := _buttons[btn_idx]
 		if not btn.is_inside_tree():
 			continue
-		var prev_idx: int = (i - 1 + _buttons.size()) % _buttons.size()
-		var next_idx: int = (i + 1) % _buttons.size()
+		var prev_idx: int = visible_indices[(pos - 1 + vis_count) % vis_count]
+		var next_idx: int = visible_indices[(pos + 1) % vis_count]
 		btn.focus_neighbor_left = _buttons[prev_idx].get_path()
 		btn.focus_neighbor_right = _buttons[next_idx].get_path()
 

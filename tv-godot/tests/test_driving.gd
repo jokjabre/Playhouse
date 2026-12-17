@@ -332,7 +332,7 @@ func _test_apk_drive_hud_and_cameras(assert_fn: Callable) -> void:
 	assert_fn.call(director.get_effective_camera_mode() == "chase", "Manual drive switches effective camera to chase")
 	assert_fn.call(director.get_effective_chase_variant() == "close", "Default chase variant is close")
 	assert_fn.call(drive_btn != null and drive_btn.text == "Drive: Manual", "Bottom bar has Drive: Manual button")
-	assert_fn.call(cam_btn != null and cam_btn.text == "Cam: Close", "Bottom bar has Cam: Close button")
+	assert_fn.call(cam_btn != null and cam_btn.visible and cam_btn.text == "Cam: Close", "Bottom bar shows Cam: Close button in Manual mode")
 
 	# Cycle camera button: chase-close -> chase-far -> hood -> chase-close
 	cam_btn.pressed.emit()
@@ -371,15 +371,29 @@ func _test_apk_drive_hud_and_cameras(assert_fn: Callable) -> void:
 	)
 	director.set_drive_camera_mode("chase-close")
 
-	# Toggle Drive button to Auto -> reverts to preset camera
+	# Toggle Drive button to Auto -> reverts to preset camera AND hides Camera mode button
 	var preset_cam: String = director.active_preset.camera_mode
+	hud.show_controls(PresentationHud.BTN_DRIVE_CAM)
 	drive_btn.pressed.emit()
 	assert_fn.call(director.drive_mode == "auto" and drive_btn.text == "Drive: Auto", "Clicking Drive button toggles from simple to auto")
+	assert_fn.call(not cam_btn.visible and cam_btn.focus_mode == Control.FOCUS_NONE, "Cam button is hidden and unfocusable in Auto drive mode")
+	assert_fn.call(hud.get_focused_button_index() == PresentationHud.BTN_DRIVE, "Focus shifts cleanly off hidden Cam button onto Drive button")
 	assert_fn.call(director.get_effective_camera_mode() == preset_cam, "Auto drive restores preset showcase camera (%s)" % preset_cam)
 
-	# Toggle Drive button back to Manual -> re-engages driving camera
+	# D-pad navigation skips hidden Cam button cleanly (Drive -> Perf -> Drive)
+	hud.handle_navigation_input("ui_right")
+	assert_fn.call(hud.get_focused_button_index() == PresentationHud.BTN_PERF, "D-pad Right skips hidden Cam button onto Perf in Dev build")
+	hud.handle_navigation_input("ui_left")
+	assert_fn.call(hud.get_focused_button_index() == PresentationHud.BTN_DRIVE, "D-pad Left skips hidden Cam button back onto Drive")
+
+	# Cycling drive camera while in Auto must NOT force drive mode back to manual
+	main.call(&"_on_ui_drive_camera_cycle")
+	assert_fn.call(director.drive_mode == "auto", "Drive camera cycle guard does not switch Auto drive to Manual")
+
+	# Toggle Drive button back to Manual -> re-engages driving camera AND reveals Camera mode button
 	drive_btn.pressed.emit()
 	assert_fn.call(director.drive_mode == "simple" and drive_btn.text == "Drive: Manual", "Clicking Drive button again toggles back to simple")
+	assert_fn.call(cam_btn.visible and cam_btn.focus_mode == Control.FOCUS_ALL, "Cam button reappears when switching back to Manual drive")
 	assert_fn.call(director.get_effective_camera_mode() == "chase", "Re-enabling Manual drive restores chase camera")
 
 	# Embedded Web Studio mode disables automatic driving camera override

@@ -23,6 +23,7 @@ if ! command -v godot >/dev/null 2>&1 || ! command -v keytool >/dev/null 2>&1; t
     PLAYHOUSE_REMOTE_BASE_URL \
     PLAYHOUSE_RELEASE_CHANNEL \
     PLAYHOUSE_RELEASES_API_URL \
+    PLAYHOUSE_FEATURE_FLAGS \
     GODOT_ANDROID_SDK_PATH \
     GODOT_TIMEOUT_SEC; do
     if [[ -n "${!var:-}" ]]; then
@@ -274,7 +275,7 @@ PY
   echo "==> Applied Android APK overrides: package=${ANDROID_PACKAGE_ID:-unchanged}, name=${ANDROID_APP_NAME:-unchanged}, abi=${ANDROID_ABI:-universal}, versionCode=${ANDROID_VERSION_CODE:-unchanged}, versionName=${ANDROID_VERSION_NAME:-unchanged}"
 fi
 
-if [[ -n "${PLAYHOUSE_FIREBASE_API_KEY:-}" || -n "${PLAYHOUSE_FIREBASE_PROJECT_ID:-}" || -n "${PLAYHOUSE_REMOTE_BASE_URL:-}" || -n "${ANDROID_VERSION_NAME:-}" || -n "${ANDROID_VERSION_CODE:-}" || -n "${PLAYHOUSE_RELEASE_CHANNEL:-}" || -n "${PLAYHOUSE_RELEASES_API_URL:-}" ]]; then
+if [[ -n "${PLAYHOUSE_FIREBASE_API_KEY:-}" || -n "${PLAYHOUSE_FIREBASE_PROJECT_ID:-}" || -n "${PLAYHOUSE_REMOTE_BASE_URL:-}" || -n "${ANDROID_VERSION_NAME:-}" || -n "${ANDROID_VERSION_CODE:-}" || -n "${PLAYHOUSE_RELEASE_CHANNEL:-}" || -n "${PLAYHOUSE_RELEASES_API_URL:-}" || -n "${PLAYHOUSE_FEATURE_FLAGS:-}" ]]; then
   config_dir="${PROJECT_DIR}/assets/config"
   config_file="${config_dir}/runtime_config.json"
   mkdir -p "${config_dir}"
@@ -293,6 +294,24 @@ payload = {
     "releaseChannel": os.environ.get("PLAYHOUSE_RELEASE_CHANNEL", "").strip(),
     "releasesApiUrl": os.environ.get("PLAYHOUSE_RELEASES_API_URL", "").strip(),
 }
+raw_flags = os.environ.get("PLAYHOUSE_FEATURE_FLAGS", "").strip()
+if raw_flags:
+    features = {}
+    if raw_flags.startswith("{"):
+        parsed = json.loads(raw_flags)
+        if isinstance(parsed, dict):
+            for k, v in parsed.items():
+                features[str(k).strip()] = bool(v) if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "yes", "on")
+    else:
+        for pair in raw_flags.split(","):
+            if "=" not in pair:
+                continue
+            k, v = pair.split("=", 1)
+            key = k.strip()
+            if key:
+                features[key] = v.strip().lower() in ("1", "true", "yes", "on")
+    if features:
+        payload["features"] = features
 with open(config_path, "w", encoding="utf-8") as fh:
     json.dump(payload, fh, indent=2)
     fh.write("\n")

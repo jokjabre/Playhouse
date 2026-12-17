@@ -31,6 +31,7 @@ var _http_transport: FirebaseRestClient.GodotHttpTransport = null
 var _firebase_client: FirebaseRestClient = null
 var _remote_receiver: RemoteReceiver = null
 var _update_checker: UpdateChecker = null
+var _build_features: BuildFeatures = null
 var _director: ShowDirector = null
 var _web_bridge: WebBridge = WebBridge.new()
 
@@ -292,6 +293,23 @@ func get_web_bridge() -> WebBridge:
 
 func get_update_checker() -> UpdateChecker:
 	return _update_checker
+
+
+func get_build_features() -> BuildFeatures:
+	return _build_features
+
+
+func apply_build_features(features: BuildFeatures) -> void:
+	_build_features = features if features != null else BuildFeatures.from_runtime()
+	var perf_allowed: bool = _is_perf_profiler_allowed()
+	if _hud != null:
+		_hud.set_perf_available(perf_allowed)
+	if not perf_allowed and _perf_profiler != null and _perf_profiler.is_profiler_enabled():
+		_perf_profiler.disable_profiler(true)
+
+
+func _is_perf_profiler_allowed() -> bool:
+	return _build_features != null and _build_features.is_enabled(BuildFeatures.PERF_PROFILER)
 
 
 func is_embedded_mode() -> bool:
@@ -683,6 +701,8 @@ func _setup_ui_nodes() -> void:
 	_qr_overlay.update_download_requested.connect(_on_update_download_requested)
 	_ui_layer.add_child(_qr_overlay)
 
+	apply_build_features(BuildFeatures.from_runtime())
+
 
 func _setup_remote_and_director() -> void:
 	_http_transport = FirebaseRestClient.GodotHttpTransport.new(self)
@@ -770,7 +790,7 @@ func _hotkey_qr() -> void:
 
 
 func _hotkey_perf() -> void:
-	if _embedded_mode or _perf_profiler == null:
+	if _embedded_mode or _perf_profiler == null or not _is_perf_profiler_allowed():
 		return
 	if _perf_profiler.is_controls_open():
 		_perf_profiler.disable_profiler(true)
@@ -1332,16 +1352,13 @@ func _on_ui_drive_mode_toggle() -> void:
 
 
 func _on_ui_drive_camera_cycle() -> void:
-	if _director == null:
-		return
-	if not _director.is_manual_driving():
-		_director.set_drive_mode("simple")
+	if _director == null or not _director.is_manual_driving():
 		return
 	_director.cycle_drive_camera_mode()
 
 
 func _on_ui_perf_toggle() -> void:
-	if _embedded_mode or _perf_profiler == null:
+	if _embedded_mode or _perf_profiler == null or not _is_perf_profiler_allowed():
 		return
 	_clear_all_native_drive_inputs()
 	if _hud != null:
