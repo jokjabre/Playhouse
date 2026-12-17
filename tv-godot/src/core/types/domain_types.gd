@@ -89,3 +89,12 @@ const QUALITY_MODES: Array[String] = [
 	"high"
 ]
 
+const DEFAULT_DRIVE_MODE: String = "simple"
+
+const DRIVE_MODES: Array[String] = [
+	"auto",
+	"simple",
+	"expert"
+]
+
+

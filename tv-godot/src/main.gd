@@ -6,6 +6,10 @@ extends Node3D
 
 const DOUBLE_BACK_EXIT_SEC: float = 2.0
 const DIAGNOSTICS_INTERVAL_SEC: float = 0.5
+const MAX_TOUCH_FINGERS: int = 8
+const TOUCH_HUD_TAP_MAX_MS: int = 240
+const TOUCH_HUD_TOP_BAND_RATIO: float = 0.16
+const TOUCH_HUD_TAP_MAX_DRAG_PX: float = 18.0
 
 var _world_root: Node3D = null
 var _camera: Camera3D = null
@@ -64,6 +68,7 @@ var _state_payload: Dictionary = {
 	"muted": false,
 	"soundPack": "plastic-toy",
 	"qualityMode": "auto",
+	"driveMode": DomainTypes.DEFAULT_DRIVE_MODE,
 	"embedded": false,
 }
 var _diagnostics_payload: Dictionary = {
@@ -76,6 +81,13 @@ var _diagnostics_payload: Dictionary = {
 
 ## Pre-allocated action-to-handler dispatch map.
 var _hotkey_handlers: Dictionary[String, Callable] = {}
+## Pre-allocated native phone touch steering slots (zero per-frame heap allocations).
+var _touch_finger_ids: PackedInt32Array = PackedInt32Array([-1, -1, -1, -1, -1, -1, -1, -1])
+var _touch_finger_dirs: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0])
+var _touch_tap_index: int = -1
+var _touch_tap_down_ms: int = 0
+var _touch_tap_down_pos: Vector2 = Vector2.ZERO
+var _touch_tap_moved: bool = false
 
 
 func _ready() -> void:
@@ -105,6 +117,9 @@ func _process(delta: float) -> void:
 	if _director == null:
 		return
 
+	if not _embedded_mode:
+		_update_native_drive_input()
+
 	# Clamp visual/sim step to 50ms so OS/GC pauses never cause multi-frame jumps or physics spirals.
 	var frame_dt: float = minf(maxf(0.0, delta), 0.05)
 	var aspect: float = _compute_viewport_aspect()
@@ -127,6 +142,14 @@ func _notification(what: int) -> void:
 		if _embedded_mode:
 			return
 		_handle_back_action()
+	elif what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_clear_all_native_drive_inputs()
+
+
+func _mark_input_handled() -> void:
+	var vp := get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
 
 
 func _input(event: InputEvent) -> void:
@@ -140,8 +163,9 @@ func _input(event: InputEvent) -> void:
 		return
 
 	if event.is_action("ui_cancel"):
+		_clear_all_native_drive_inputs()
 		_handle_back_action()
-		get_viewport().set_input_as_handled()
+		_mark_input_handled()
 		return
 
 	for action_name in _hotkey_handlers.keys():
@@ -149,7 +173,7 @@ func _input(event: InputEvent) -> void:
 			var handler: Callable = _hotkey_handlers[action_name]
 			if handler.is_valid():
 				handler.call()
-			get_viewport().set_input_as_handled()
+			_mark_input_handled()
 			return
 
 	if _is_overlay_open():
@@ -157,34 +181,47 @@ func _input(event: InputEvent) -> void:
 
 	if _is_dpad_wake_action(event):
 		if _hud != null and not _hud.is_controls_visible():
+			if (
+				_director != null
+				and not _director.is_paused
+				and _director.is_manual_driving()
+				and (event.is_action("ui_left") or event.is_action("ui_right"))
+			):
+				_mark_input_handled()
+				return
+			_clear_all_native_drive_inputs()
 			_hud.show_controls(PresentationHud.BTN_PAUSE_PLAY)
-			get_viewport().set_input_as_handled()
+			_mark_input_handled()
 		elif _hud != null and _hud.is_controls_visible():
 			if event.is_action("ui_up") or event.is_action("ui_down"):
 				_hud.show_controls(_hud.get_focused_button_index())
-				get_viewport().set_input_as_handled()
+				_mark_input_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event == null or _embedded_mode or _is_overlay_open():
 		return
 
-	var is_tap: bool = PresentationHud.is_primary_pointer_press(event)
-	if not is_tap and not bool(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true)):
-		if event is InputEventScreenTouch:
-			var st := event as InputEventScreenTouch
-			is_tap = st.pressed and st.index == 0
-
-	if not is_tap:
+	if event is InputEventScreenTouch:
+		_handle_screen_touch_input(event as InputEventScreenTouch)
 		return
 
-	if _sound_engine != null:
-		_sound_engine.unlock()
-	if _hud != null:
-		_hud.toggle_controls()
-		var vp := get_viewport()
-		if vp != null:
-			vp.set_input_as_handled()
+	if event is InputEventScreenDrag:
+		_handle_screen_drag_input(event as InputEventScreenDrag)
+		return
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		if not PresentationHud.is_primary_pointer_press(mb):
+			return
+		if _sound_engine != null:
+			_sound_engine.unlock()
+		if _hud != null:
+			_clear_all_native_drive_inputs()
+			_hud.toggle_controls()
+			_mark_input_handled()
 
 
 func get_show_director() -> ShowDirector:
@@ -283,6 +320,7 @@ func open_preset_picker() -> void:
 		return
 	if _preset_picker == null or _director == null:
 		return
+	_clear_all_native_drive_inputs()
 	if _qr_overlay != null and _qr_overlay.is_open():
 		_qr_overlay.close()
 	if _hud != null:
@@ -298,6 +336,7 @@ func open_qr_overlay(phone_connected: Variant = null) -> void:
 		return
 	if _qr_overlay == null:
 		return
+	_clear_all_native_drive_inputs()
 	if _preset_picker != null and _preset_picker.is_open():
 		_preset_picker.close()
 	if _hud != null:
@@ -463,6 +502,7 @@ func _setup_remote_and_director() -> void:
 	_director.camera_mode_changed.connect(_on_camera_mode_changed)
 	_director.sound_pack_changed.connect(_on_sound_pack_changed)
 	_director.quality_mode_changed.connect(_on_quality_mode_changed)
+	_director.drive_mode_changed.connect(_on_drive_mode_changed)
 	_director.round_finished.connect(_on_round_finished)
 	_director.remote_state_updated.connect(_on_director_remote_state_updated)
 	_director.endless_chunks_changed.connect(_on_endless_chunks_changed)
@@ -556,6 +596,150 @@ func _compute_viewport_aspect() -> float:
 	if sz.y <= 1.0:
 		return 16.0 / 9.0
 	return clampf(sz.x / sz.y, 0.5, 4.0)
+
+
+func _get_viewport_size_safe() -> Vector2:
+	var vp := get_viewport()
+	if vp != null:
+		var sz: Vector2 = vp.get_visible_rect().size
+		if sz.x > 1.0 and sz.y > 1.0:
+			return sz
+	return Vector2(1920.0, 1080.0)
+
+
+func _handle_screen_touch_input(st: InputEventScreenTouch) -> void:
+	if _sound_engine != null and st.pressed:
+		_sound_engine.unlock()
+
+	var vp := get_viewport()
+	var hud_visible: bool = _hud != null and _hud.is_controls_visible()
+	var manual_active: bool = _director != null and not _director.is_paused and _director.is_manual_driving()
+
+	if hud_visible:
+		if st.pressed:
+			_clear_all_native_drive_inputs()
+			_hud.hide_controls()
+			if vp != null:
+				vp.set_input_as_handled()
+		else:
+			_clear_touch_steer_finger(st.index)
+		return
+
+	if not manual_active:
+		if st.pressed and st.index == 0 and _hud != null:
+			_hud.toggle_controls()
+			if vp != null:
+				vp.set_input_as_handled()
+		return
+
+	var sz: Vector2 = _get_viewport_size_safe()
+	if st.pressed:
+		var dir: int = -1 if st.position.x < sz.x * 0.5 else 1
+		_set_touch_steer_finger(st.index, dir)
+		_update_native_drive_input()
+		if _touch_tap_index == -1:
+			_touch_tap_index = st.index
+			_touch_tap_down_ms = Time.get_ticks_msec()
+			_touch_tap_down_pos = st.position
+			_touch_tap_moved = false
+	else:
+		_clear_touch_steer_finger(st.index)
+		_update_native_drive_input()
+		if st.index == _touch_tap_index:
+			var elapsed_ms: int = Time.get_ticks_msec() - _touch_tap_down_ms
+			var in_top_band: bool = (
+				_touch_tap_down_pos.y <= sz.y * TOUCH_HUD_TOP_BAND_RATIO
+				and st.position.y <= sz.y * TOUCH_HUD_TOP_BAND_RATIO
+			)
+			if not _touch_tap_moved and elapsed_ms <= TOUCH_HUD_TAP_MAX_MS and in_top_band and _hud != null:
+				_clear_all_native_drive_inputs()
+				_hud.show_controls(PresentationHud.BTN_PAUSE_PLAY)
+			_touch_tap_index = -1
+
+	if vp != null:
+		vp.set_input_as_handled()
+
+
+func _handle_screen_drag_input(sd: InputEventScreenDrag) -> void:
+	if _director == null or _director.is_paused or not _director.is_manual_driving():
+		return
+	if _hud != null and _hud.is_controls_visible():
+		return
+	var sz: Vector2 = _get_viewport_size_safe()
+	var dir: int = -1 if sd.position.x < sz.x * 0.5 else 1
+	_set_touch_steer_finger(sd.index, dir)
+	if sd.index == _touch_tap_index and sd.position.distance_to(_touch_tap_down_pos) > TOUCH_HUD_TAP_MAX_DRAG_PX:
+		_touch_tap_moved = true
+	_update_native_drive_input()
+	var vp := get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
+
+
+func _set_touch_steer_finger(finger_id: int, dir: int) -> void:
+	var free_idx: int = -1
+	for i in range(MAX_TOUCH_FINGERS):
+		if _touch_finger_ids[i] == finger_id:
+			_touch_finger_dirs[i] = dir
+			return
+		if free_idx == -1 and _touch_finger_ids[i] == -1:
+			free_idx = i
+	if free_idx != -1:
+		_touch_finger_ids[free_idx] = finger_id
+		_touch_finger_dirs[free_idx] = dir
+
+
+func _clear_touch_steer_finger(finger_id: int) -> void:
+	for i in range(MAX_TOUCH_FINGERS):
+		if _touch_finger_ids[i] == finger_id:
+			_touch_finger_ids[i] = -1
+			_touch_finger_dirs[i] = 0
+			return
+
+
+func _clear_all_native_drive_inputs() -> void:
+	for i in range(MAX_TOUCH_FINGERS):
+		_touch_finger_ids[i] = -1
+		_touch_finger_dirs[i] = 0
+	_touch_tap_index = -1
+	_touch_tap_moved = false
+	if _director != null and not _embedded_mode:
+		_director.clear_manual_input()
+
+
+func _compute_touch_steer() -> float:
+	var sum_dir: int = 0
+	for i in range(MAX_TOUCH_FINGERS):
+		if _touch_finger_ids[i] != -1:
+			sum_dir += _touch_finger_dirs[i]
+	return clampf(float(sum_dir), -1.0, 1.0)
+
+
+func _compute_tv_remote_steer() -> float:
+	var steer: float = 0.0
+	if Input.is_action_pressed("ui_left") or Input.is_key_pressed(KEY_A):
+		steer -= 1.0
+	if Input.is_action_pressed("ui_right") or Input.is_key_pressed(KEY_D):
+		steer += 1.0
+	var joy_x: float = Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+	if absf(joy_x) > 0.25:
+		steer += joy_x
+	return clampf(steer, -1.0, 1.0)
+
+
+func _update_native_drive_input() -> void:
+	if _embedded_mode or _director == null:
+		return
+	if (
+		_is_overlay_open()
+		or _director.is_paused
+		or not _director.is_manual_driving()
+		or (_hud != null and _hud.is_controls_visible())
+	):
+		_director.clear_manual_input()
+		return
+	var steer: float = clampf(_compute_touch_steer() + _compute_tv_remote_steer(), -1.0, 1.0)
+	_director.set_manual_input(steer, 0.0, false, 0.0)
 
 
 func _apply_camera_pose(pose: CameraModes.CameraPose) -> void:
@@ -892,6 +1076,8 @@ func _setup_web_bridge() -> void:
 	_web_bridge.load_wav_clip_requested.connect(_on_web_load_wav_clip)
 	_web_bridge.set_quality_mode_requested.connect(_on_web_set_quality_mode)
 	_web_bridge.set_embedded_mode_requested.connect(_on_web_set_embedded_mode)
+	_web_bridge.set_drive_mode_requested.connect(_on_web_set_drive_mode)
+	_web_bridge.set_drive_input_requested.connect(_on_web_set_drive_input)
 
 
 func _on_web_load_preset(preset_dict: Dictionary) -> void:
@@ -1033,6 +1219,25 @@ func _on_web_set_embedded_mode(embedded: bool) -> void:
 		_emit_web_state_changed()
 
 
+func _on_web_set_drive_mode(mode: String) -> void:
+	if _director == null:
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.set_drive_mode(mode)
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_web_set_drive_input(steer: float, throttle: float, brake: bool, air_pitch: float) -> void:
+	if _director == null:
+		return
+	_director.set_manual_input(steer, throttle, brake, air_pitch)
+
+
+func _on_drive_mode_changed(_mode: String) -> void:
+	_emit_web_state_changed()
+
+
 func _on_camera_mode_changed(_mode: String) -> void:
 	pass
 
@@ -1084,6 +1289,7 @@ func _emit_web_state_changed() -> void:
 	_state_payload["muted"] = _sound_engine.is_muted() if _sound_engine != null else false
 	_state_payload["soundPack"] = preset.sound_pack if preset != null else DomainTypes.DEFAULT_SOUND_PACK_ID
 	_state_payload["qualityMode"] = _director.quality_mode
+	_state_payload["driveMode"] = _director.drive_mode
 	_state_payload["embedded"] = _embedded_mode
 	_web_bridge.emit_event("stateChanged", _state_payload)
 

@@ -54,6 +54,9 @@ static func compute_auto_pilot_input_into(
 	res.steer = 0.0
 	res.tuck = false
 	res.brake = false
+	res.throttle = 0.0
+	res.air_pitch = 0.0
+	res.drive_mode = "auto"
 	return res
 
 

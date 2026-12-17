@@ -1,6 +1,7 @@
 import type {
   CameraMode,
   CustomCameraRig,
+  DriveMode,
   LightingMode,
   QualityMode,
   ShowPreset,
@@ -38,6 +39,7 @@ export interface GodotStateChangedPayload {
   sirenMode?: SirenMode | string;
   soundPack?: SoundPackId | string;
   qualityMode?: QualityMode | string;
+  driveMode?: DriveMode | string;
   emergencyLightsEnabled?: boolean;
   simSpeed?: number;
   muted?: boolean;
@@ -109,6 +111,8 @@ export interface PlayhouseGodotWindowApi {
   setQualityMode(quality: string): void;
   setMuted(muted: boolean): void;
   setEmbeddedMode(embedded: boolean): void;
+  setDriveMode?(mode: string): void;
+  setDriveInput?(steer: number, throttle: number, brake: boolean, airPitch: number): void;
 }
 
 export interface GodotRuntimeModule {
@@ -198,6 +202,8 @@ export interface GodotBridgeClient {
   setQualityMode(quality: QualityMode | string): void;
   setMuted(muted: boolean): void;
   setEmbeddedMode(embedded: boolean): void;
+  setDriveMode(mode: DriveMode | string): void;
+  setDriveInput(steer: number, throttle: number, brake: boolean, airPitch: number): void;
   subscribeEvents(listener: GodotEventListener): () => void;
   getQueuedCommandCount(): number;
   dispose(): void;
@@ -218,7 +224,8 @@ type QueuedCommand =
   | { method: 'loadWavClip'; args: [string, string, string] }
   | { method: 'setQualityMode'; args: [string] }
   | { method: 'setMuted'; args: [boolean] }
-  | { method: 'setEmbeddedMode'; args: [boolean] };
+  | { method: 'setEmbeddedMode'; args: [boolean] }
+  | { method: 'setDriveMode'; args: [string] };
 
 const DEFAULT_GODOT_BASE_URL = './godot/';
 const EXECUTABLE_BASENAME = 'playhouse';
@@ -709,6 +716,9 @@ function dispatchCommandToApi(api: PlayhouseGodotWindowApi, cmd: QueuedCommand):
     case 'setEmbeddedMode':
       api.setEmbeddedMode(cmd.args[0]);
       return;
+    case 'setDriveMode':
+      api.setDriveMode?.(cmd.args[0]);
+      return;
   }
 }
 
@@ -1038,6 +1048,24 @@ export function loadGodotWebEngine(
     },
     setEmbeddedMode(embedded: boolean) {
       sendOrQueue({ method: 'setEmbeddedMode', args: [Boolean(embedded)] });
+    },
+    setDriveMode(driveMode: DriveMode | string) {
+      sendOrQueue({ method: 'setDriveMode', args: [String(driveMode)] });
+    },
+    setDriveInput(steer: number, throttle: number, brake: boolean, airPitch: number) {
+      if (disposed || !isReady) return;
+      const api = getActiveApi();
+      if (!api?.setDriveInput) return;
+      try {
+        api.setDriveInput(
+          Number.isFinite(steer) ? Math.max(-1, Math.min(1, steer)) : 0,
+          Number.isFinite(throttle) ? Math.max(0, Math.min(1, throttle)) : 0,
+          Boolean(brake),
+          Number.isFinite(airPitch) ? Math.max(-1, Math.min(1, airPitch)) : 0,
+        );
+      } catch {
+        // Swallow host bridge call exceptions to preserve React stability
+      }
     },
     subscribeEvents(listener: GodotEventListener) {
       listeners.add(listener);

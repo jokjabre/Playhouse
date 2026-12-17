@@ -30,6 +30,8 @@ signal set_sound_pack_requested(pack_id: String)
 signal load_wav_clip_requested(pack_id: String, clip_key: String, wav_bytes: PackedByteArray)
 signal set_quality_mode_requested(quality: String)
 signal set_embedded_mode_requested(embedded: bool)
+signal set_drive_mode_requested(mode: String)
+signal set_drive_input_requested(steer: float, throttle: float, brake: bool, air_pitch: float)
 
 var _command_handlers: Dictionary[String, Callable] = {}
 ## Retain all JavaScriptBridge.create_callback() handles so Godot never GCs them.
@@ -187,6 +189,8 @@ func _setup_command_handlers() -> void:
 		"loadWavClip": Callable(self, &"_cmd_load_wav_clip"),
 		"setQualityMode": Callable(self, &"_cmd_set_quality_mode"),
 		"setEmbeddedMode": Callable(self, &"_cmd_set_embedded_mode"),
+		"setDriveMode": Callable(self, &"_cmd_set_drive_mode"),
+		"setDriveInput": Callable(self, &"_cmd_set_drive_input"),
 	}
 
 
@@ -334,4 +338,44 @@ func _cmd_set_embedded_mode(args: Array) -> bool:
 	if args.is_empty() or not (args[0] is bool):
 		return false
 	set_embedded_mode_requested.emit(bool(args[0]))
+	return true
+
+
+func _cmd_set_drive_mode(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is String):
+		return false
+	var mode: String = (args[0] as String).strip_edges().to_lower()
+	if not (mode in DomainTypes.DRIVE_MODES):
+		return false
+	set_drive_mode_requested.emit(mode)
+	return true
+
+
+func _cmd_set_drive_input(args: Array) -> bool:
+	if args.is_empty():
+		return false
+	var raw_steer: Variant = args[0]
+	if not (raw_steer is float or raw_steer is int):
+		return false
+	var steer: float = float(raw_steer)
+	if not is_finite(steer):
+		return false
+
+	var throttle: float = 0.0
+	if args.size() >= 2 and (args[1] is float or args[1] is int):
+		var t_val: float = float(args[1])
+		if is_finite(t_val):
+			throttle = clampf(t_val, 0.0, 1.0)
+
+	var brake: bool = false
+	if args.size() >= 3 and args[2] is bool:
+		brake = bool(args[2])
+
+	var air_pitch: float = 0.0
+	if args.size() >= 4 and (args[3] is float or args[3] is int):
+		var ap_val: float = float(args[3])
+		if is_finite(ap_val):
+			air_pitch = clampf(ap_val, -1.0, 1.0)
+
+	set_drive_input_requested.emit(clampf(steer, -1.0, 1.0), throttle, brake, air_pitch)
 	return true

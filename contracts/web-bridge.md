@@ -63,6 +63,8 @@ export interface PlayhouseGodotApi {
   loadWavClip(packId: string, clipKey: string, base64Wav: string): void;
   setQualityMode(quality: string): void;
   setEmbeddedMode(embedded: boolean): void;
+  setDriveMode(mode: string): void;
+  setDriveInput(steer: number, throttle: number, brake: boolean, airPitch: number): void;
 }
 ```
 
@@ -85,6 +87,8 @@ export interface PlayhouseGodotApi {
 | **`loadWavClip`** | `packId: string`, `clipKey: string`, `base64Wav: string` | Valid `packId`, clip key in `SoundPackRegistry.ALL_CLIP_KEYS`, base64-encoded PCM RIFF/WAVE bytes | Decodes the WAV clip via `AudioStreamWAV.load_from_buffer` and swaps it live in `SoundPackRegistry` / `SoundEngine` without rebuilding the track. Used for dev hot-swap and runtime overrides. |
 | **`setQualityMode`** | `quality: string` | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` | Updates `ShowDirector` / `TvPerfScaler` rendering profile (`"auto"` enables adaptive scaling; explicit tiers lock the profile) and emits `stateChanged`. |
 | **`setEmbeddedMode`** | `embedded: boolean` | `true` \| `false` (**auto-enabled as `true` on Web** at startup) | When `true`, hides TV-only 10-foot UI (`PresentationHud`, `PresetPickerOverlay`, `QrOverlay`) and disables TV-only keyboard/gamepad shortcuts (`tv_pause`, `tv_next`, `tv_presets`, `tv_qr`, D-pad HUD wake, double-back exit hint) so React Studio owns all controls. Emits `stateChanged`. |
+| **`setDriveMode`** | `mode: string` | `"auto"` \| `"simple"` \| `"expert"` (`"simple"` is default for standalone APK) | Switches `ShowDirector.drive_mode` between AI autopilot (`"auto"`), steer-only driving (`"simple"`, no tucking and no auto-steer to middle), and full PC manual driving (`"expert"`, gas/brakes/mid-air tilt with no AI steering or assists). Clears active drive input and emits `stateChanged`. |
+| **`setDriveInput`** | `steer: number`, `throttle: number`, `brake: boolean`, `airPitch: number` | `steer` clamped to `[-1, 1]`, `throttle` clamped to `[0, 1]`, `brake` boolean, `airPitch` clamped to `[-1, 1]` | Hot-path input update writing directly into `ShowDirector`'s pre-allocated `ControlInputData` with zero allocations and without emitting `stateChanged`. In `"simple"` mode only `steer` is applied. |
 
 ### 2.3 Legacy `cameraMode` Migration Rules
 Both React and Godot MUST migrate legacy v1 camera names deterministically on `loadPreset` and `setCameraMode`:
@@ -170,6 +174,7 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
   "muted": false,
   "soundPack": "plastic-toy",
   "qualityMode": "auto",
+  "driveMode": "auto",
   "embedded": true
 }
 ```
@@ -187,6 +192,7 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
 | `muted` | `boolean` | `true` \| `false` | Whether `SoundEngine` is muted. |
 | `soundPack` | `string` | `"plastic-toy"` \| `"diecast-metal"` \| `"real-cars"` | Active pre-baked sound pack identifier. |
 | `qualityMode` | `string` | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` | Active graphics quality setting. |
+| `driveMode` | `string` | `"auto"` \| `"simple"` \| `"expert"` | Active driving mode (`"simple"` default on APK, `"auto"` default on Web Studio). |
 | `embedded` | `boolean` | `true` \| `false` | Whether embedded Studio UI suppression is active. |
 
 ### 3.3 `diagnostics` (~2 Hz)

@@ -328,7 +328,8 @@ static func step_airborne_physics(
 	dt: float,
 	cfg: PresetTypes.PhysicsConfigData = null,
 	pack_mean_s: float = -INF,
-	scratch: RigidBody.PhysicsScratch = null
+	scratch: RigidBody.PhysicsScratch = null,
+	input: SimTypes.ControlInputData = null
 ) -> void:
 	var racer := racer_in as StartingGrid.GridRacerState
 	if racer == null or course == null or course.samples.is_empty():
@@ -356,7 +357,8 @@ static func step_airborne_physics(
 
 	racer.s = RigidBody.find_nearest_track_s(course, racer.pos, racer.s, false, sc.nearest_sample)
 
-	var fp: float = clampf(active_cfg.flip_prevention, 0.0, 1.0)
+	var is_expert: bool = input != null and input.drive_mode == "expert" and not racer.finished
+	var fp: float = 0.0 if is_expert else clampf(active_cfg.flip_prevention, 0.0, 1.0)
 	var track_below := sc.track_below
 	RigidBody.sample_track_fast_into(course, racer.s, track_below)
 
@@ -366,7 +368,18 @@ static func step_airborne_physics(
 	var air_time_gate: float = _smoothstep_range(0.05, 0.16, racer.air_time)
 	var active_level_gate: float = descent_gate * air_time_gate
 
-	if v_mag > 1.5:
+	if is_expert:
+		var air_pitch_in: float = clampf(input.air_pitch, -1.0, 1.0)
+		var air_roll_in: float = clampf(input.steer, -1.0, 1.0)
+		if absf(air_pitch_in) > 0.01:
+			racer.pitch_vel = clampf(racer.pitch_vel + air_pitch_in * 16.0 * dt, -7.5, 7.5)
+		else:
+			racer.pitch_vel *= exp(-3.5 * dt)
+		if absf(air_roll_in) > 0.01:
+			racer.roll_vel = clampf(racer.roll_vel + air_roll_in * 11.0 * dt, -6.5, 6.5)
+		else:
+			racer.roll_vel *= exp(-3.0 * dt)
+	elif v_mag > 1.5:
 		var vel_dir: Vector3 = racer.vel / v_mag
 		var nose_pitch_err: float = -vel_dir.dot(racer.up)
 		racer.pitch_vel += nose_pitch_err * 0.65 * (1.0 - fp * active_level_gate * 0.75) * dt

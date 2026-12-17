@@ -350,15 +350,36 @@ class ControlInputData extends RefCounted:
 	var steer: float = 0.0
 	var tuck: bool = false
 	var brake: bool = false
+	var throttle: float = 0.0
+	var air_pitch: float = 0.0
+	var drive_mode: String = "auto"
+
+	func reset_inputs() -> void:
+		steer = 0.0
+		tuck = false
+		brake = false
+		throttle = 0.0
+		air_pitch = 0.0
 
 	func from_dict(d: Dictionary) -> ControlInputData:
 		steer = d.get("steer", steer)
 		tuck = d.get("tuck", tuck)
 		brake = d.get("brake", brake)
+		throttle = d.get("throttle", throttle)
+		air_pitch = d.get("airPitch", d.get("air_pitch", air_pitch))
+		drive_mode = str(d.get("driveMode", d.get("drive_mode", drive_mode)))
 		return self
 
 	func to_dict() -> Dictionary:
-		return {"steer": steer, "tuck": tuck, "brake": brake}
+		return {
+			"steer": steer,
+			"tuck": tuck,
+			"brake": brake,
+			"throttle": throttle,
+			"airPitch": air_pitch,
+			"driveMode": drive_mode,
+		}
+
 
 
 class RacerStateData extends RefCounted:

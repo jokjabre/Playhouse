@@ -93,6 +93,11 @@ static func _compute_rubber_band_and_min_speed(
 	cfg: PresetTypes.PhysicsConfigData,
 	scratch: RigidBody.PhysicsScratch
 ) -> void:
+	if input.drive_mode == "expert":
+		scratch.rubber_band_push = 0.0
+		scratch.leader_trim_drag = 0.0
+		return
+
 	var rb: float = clampf(cfg.rubber_banding, 0.0, 1.0)
 	var rubber_band_push: float = 0.0
 	var leader_trim_drag: float = 0.0
@@ -159,8 +164,10 @@ static func _compute_edge_avoidance_force(
 	racer_idx: int,
 	scratch: RigidBody.PhysicsScratch
 ) -> void:
+	var is_manual_drive: bool = input.drive_mode == "simple" or input.drive_mode == "expert"
 	if (
-		cfg.edge_avoidance <= 0.01
+		is_manual_drive
+		or cfg.edge_avoidance <= 0.01
 		or racer.finished
 		or sample.is_loop
 		or racer.s <= launch_pad_s
@@ -302,8 +309,10 @@ static func _apply_lateral_and_rail_physics(
 	var bank_grav_lat: float = -cfg.gravity * sample.right.y * 0.85 * slide_scale
 	var steer_force: float = (0.0 if racer.finished else input.steer) * 8.5 * racer.spec.lateral_grip
 
+	var is_manual_drive: bool = input.drive_mode == "simple" or input.drive_mode == "expert"
 	if (
-		cfg.edge_avoidance > 0.01
+		not is_manual_drive
+		and cfg.edge_avoidance > 0.01
 		and not racer.finished
 		and not sample.is_loop
 		and racer.s > launch_pad_s
@@ -360,7 +369,7 @@ static func _apply_lateral_and_rail_physics(
 				-1.6 * rail_rot_scale,
 				false
 			)
-			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch)
+			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch, input)
 			scratch.vaulted = true
 			return
 		racer.lateral = max_lat_right
@@ -394,7 +403,7 @@ static func _apply_lateral_and_rail_physics(
 				1.6 * rail_rot_scale,
 				false
 			)
-			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch)
+			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch, input)
 			scratch.vaulted = true
 			return
 		racer.lateral = min_lat_left
@@ -593,7 +602,7 @@ static func step_grid_racer_physics(
 	_compute_pack_metrics(racer, all_racers, spatial_index, racer_idx, sc)
 
 	if racer.airborne:
-		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, sc.pack_mean_s, sc)
+		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, sc.pack_mean_s, sc, input)
 		return
 
 	var has_hint: bool = racer_idx >= 0 and racer_idx < sc.sample_hints.size()
@@ -620,8 +629,13 @@ static func step_grid_racer_physics(
 			-racer.lateral_vel * 0.04,
 			false
 		)
-		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc)
+		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input)
 		return
+
+	var is_manual_drive: bool = input.drive_mode == "simple" or input.drive_mode == "expert"
+	var is_expert: bool = input.drive_mode == "expert"
+	var use_tuck: bool = input.tuck and not is_manual_drive
+	var use_brake: bool = input.brake and (is_expert or not is_manual_drive)
 
 	var gravity: float = active_cfg.gravity
 	var eff_mass: float = racer.spec.mass * active_cfg.car_weight
@@ -632,7 +646,7 @@ static func step_grid_racer_physics(
 		((racer.spec.downforce_coeff * active_cfg.downforce) / active_cfg.car_weight)
 		* racer.speed
 		* racer.speed
-		* (1.15 if input.tuck else 1.0)
+		* (1.15 if use_tuck else 1.0)
 	)
 	var normal_accel: float = centripetal + grav_into_track + aero_downforce
 
@@ -643,7 +657,7 @@ static func step_grid_racer_physics(
 	if sample.is_loop and sample.normal.y < -0.2 and normal_accel < -0.8:
 		var detach_vel: Vector3 = sample.tangent * racer.speed + sample.right * racer.lateral_vel
 		RigidBody.launch_into_free_flight(racer, detach_vel, sample.normal * 0.14, 0.8, 0.35, 0.0, true)
-		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc)
+		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input)
 		return
 
 	var crest_hold_margin: float = active_cfg.crest_grip
@@ -663,7 +677,7 @@ static func step_grid_racer_physics(
 			0.0,
 			false
 		)
-		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc)
+		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input)
 		return
 
 	var booster_accel: float = 0.0
@@ -680,7 +694,7 @@ static func step_grid_racer_physics(
 
 	var rolling_resist: float = racer.spec.rolling_coeff * active_cfg.rolling_resistance * maxf(0.0, normal_accel)
 	var effective_drag: float = racer.spec.drag_coeff * active_cfg.air_drag
-	if input.tuck and not racer.finished:
+	if use_tuck and not racer.finished:
 		effective_drag *= 0.8
 	if racer.drafting:
 		effective_drag *= 0.78
@@ -699,34 +713,51 @@ static func step_grid_racer_physics(
 	)
 
 	var kinetic_push: float = 0.0
-	if input.tuck and racer.kinetic_charge > 0.02 and not racer.finished and not racer.in_booster:
+	if use_tuck and racer.kinetic_charge > 0.02 and not racer.finished and not racer.in_booster:
 		var drain: float = minf(racer.kinetic_charge, dt * 0.35)
 		racer.kinetic_charge -= drain
 		kinetic_push = 3.8 * racer.spec.booster_efficiency
 
-	var brake_decel: float = 18.0 * racer.spec.lateral_grip if (input.brake and not racer.finished) else 0.0
+	var gas_accel: float = 0.0
+	if is_expert and not racer.finished and not use_brake and input.throttle > 0.01:
+		var throttle_val: float = clampf(input.throttle, 0.0, 1.0)
+		var speed_headroom: float = clampf(1.0 - maxf(0.0, racer.speed - 22.0) / 24.0, 0.15, 1.0)
+		gas_accel = throttle_val * 16.5 * racer.spec.booster_efficiency * speed_headroom
+
+	var brake_decel: float = (20.0 if is_expert else 18.0) * racer.spec.lateral_grip if (use_brake and not racer.finished) else 0.0
+	var prev_speed: float = racer.speed
 	var sign_vel: float = 1.0 if racer.speed >= 0.0 else -1.0
 	var friction_sign: float = sign_vel if absf(racer.speed) > 0.05 else 0.0
 	var total_accel: float = (
 		grav_along_tangent
 		+ booster_accel
 		+ kinetic_push
+		+ gas_accel
 		+ sc.rubber_band_push
 		- sc.leader_trim_drag
 		- friction_sign * (rolling_resist + absf(aero_drag) + brake_decel)
 	)
 
 	racer.speed += total_accel * dt
+	if is_expert and use_brake and prev_speed >= 0.0 and racer.speed < 0.0:
+		racer.speed = 0.0
 	if (
-		active_cfg.min_car_speed > 0.1
+		not is_expert
+		and active_cfg.min_car_speed > 0.1
 		and not racer.finished
-		and not input.brake
+		and not use_brake
 		and racer.s > launch_pad_s
 		and racer.speed < 0.0
 	):
 		racer.speed = minf(active_cfg.min_car_speed, maxf(2.5, active_cfg.min_car_speed * 0.45))
 
-	if not racer.finished and racer.speed < 2.2 and not input.brake and (not sample.is_loop or sample.normal.y > -0.15):
+	if (
+		not is_expert
+		and not racer.finished
+		and racer.speed < 2.2
+		and not use_brake
+		and (not sample.is_loop or sample.normal.y > -0.15)
+	):
 		racer.stall_timer += dt
 		if racer.stall_timer > 1.5:
 			racer.speed = 18.0 if sample.is_loop else 14.5

@@ -44,6 +44,7 @@ import {
 import type {
   CameraMode,
   CarCustomization,
+  DriveMode,
   FleetPresetId,
   GamePhase,
   GraphicsProfileSource,
@@ -240,7 +241,8 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [uiTier, setUiTier] = useState<UiTier>('live');
   const [studioInitialTab, setStudioInitialTab] = useState<StudioTabId>('show');
   const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [autoPilot, setAutoPilot] = useState<boolean>(true);
+  const [driveMode, setDriveMode] = useState<DriveMode>('auto');
+  const autoPilot = driveMode === 'auto';
   const [cleanTvView, setCleanTvView] = useState<boolean>(true);
   const [userShows, setUserShows] = useState<ShowPreset[]>(() => loadUserShowPresets());
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoritePresetIds());
@@ -300,7 +302,13 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
 
   const diagListenerRef = useRef<((diag: RenderDiagnostics) => void) | null>(null);
   const hudHideTimerRef = useRef<number | null>(null);
-  const touchInputRef = useRef<TouchDriveInput>({ steer: 0, tuck: false, brake: false });
+  const touchInputRef = useRef<TouchDriveInput>({
+    steer: 0,
+    throttle: 0,
+    brake: false,
+    airPitch: 0,
+  });
+  const syncDriveInputRef = useRef<(() => void) | null>(null);
   const recorderRef = useRef<ViewportRecorderHandle | null>(null);
   const remoteRoomRef = useRef<TvRemoteRoomHandle | null>(null);
   const activeShowRef = useRef<ShowPreset>(activeShow);
@@ -651,11 +659,14 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     }
   }, [handleStartRecord, handleStopRecord]);
 
-  const handleToggleAutoPilot = useCallback((nextAuto: boolean) => {
-    setAutoPilot(nextAuto);
+  const handleSelectDriveMode = useCallback((nextMode: DriveMode) => {
+    setDriveMode(nextMode);
     setLastSnapshot(null);
     setIsPaused(false);
-    setRaceRunId((n) => n + 1);
+  }, []);
+
+  const handleSyncTouchDriveInput = useCallback(() => {
+    syncDriveInputRef.current?.();
   }, []);
 
   const handleNudgePack = useCallback((_kind: 'drop' | 'rail-kick' | 'speed-pulse') => {
@@ -953,6 +964,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           raceRunId={raceRunId}
           phase={phase}
           uiTier={uiTier}
+          driveMode={driveMode}
           autoPilot={autoPilot}
           paused={isPaused}
           cameraMode={activeShow.cameraMode}
@@ -971,6 +983,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           sirenPulseSignal={sirenPulseSignal}
           recorderRef={recorderRef}
           touchInputRef={touchInputRef}
+          syncDriveInputRef={syncDriveInputRef}
           onGraphicsProfileResolved={handleGraphicsProfileResolved}
           onRecorderStateChange={handleRecorderStateChange}
           onRecorderError={handleRecorderError}
@@ -1004,6 +1017,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         <RaceHud
           showName={activeShow.name}
           countdownNum={0}
+          driveMode={driveMode}
           autoPilot={autoPilot}
           cameraMode={activeShow.cameraMode}
           cleanTvView={cleanTvView}
@@ -1015,6 +1029,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           audioNeedsUnlock={audioNeedsUnlock}
           isRemotePaired={remoteRoomCode !== null}
           touchInputRef={touchInputRef}
+          onTouchDriveChange={handleSyncTouchDriveInput}
           onSelectCamera={handleSelectCamera}
           onShuffleTrack={handleShuffleTrack}
           onCycleSiren={handleCycleSiren}
@@ -1032,7 +1047,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
             allPresets={allPresets}
             favoriteIds={favoriteIds}
             isPaused={isPaused}
-            autoPilot={autoPilot}
+            driveMode={driveMode}
             cleanTvView={cleanTvView}
             remoteRoomCode={remoteRoomCode}
             savedTvRoomCode={savedTvRoomCode}
@@ -1044,7 +1059,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
             onTogglePause={handleTogglePause}
             onRestart={handleRestartShow}
             onShuffleTrack={handleShuffleTrack}
-            onToggleAutoPilot={handleToggleAutoPilot}
+            onSelectDriveMode={handleSelectDriveMode}
             onToggleCleanTv={handleToggleCleanTv}
             onOpenPairModal={() => setPairModalOpen(true)}
             onSendToTv={sendPresetToTv}
@@ -1107,7 +1122,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
             onChange={handleCarChange}
             onBack={() => setUiTier('drawer')}
             onRace={() => {
-              setAutoPilot(false);
+              setDriveMode((prev) => (prev === 'auto' ? 'simple' : prev));
               setLastSnapshot(null);
               setIsPaused(false);
               setUiTier('live');

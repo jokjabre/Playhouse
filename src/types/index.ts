@@ -21,6 +21,7 @@ export type SirenKind = 'none' | 'police' | 'fire' | 'ambulance';
 export type SirenMode = 'off' | 'smart' | 'continuous';
 export type LightingMode = 'day' | 'sunset' | 'night';
 export type SoundPackId = 'plastic-toy' | 'diecast-metal' | 'real-cars';
+export type DriveMode = 'auto' | 'simple' | 'expert';
 export type FleetPresetId =
   | 'rainbow'
   | 'police-chase'
@@ -365,8 +366,10 @@ export interface TrackCourse {
 
 export interface ControlInput {
   steer: number;
-  tuck: boolean;
+  tuck?: boolean;
+  throttle?: number;
   brake: boolean;
+  airPitch?: number;
 }
 
 export interface RacerState {

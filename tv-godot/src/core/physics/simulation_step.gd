@@ -32,6 +32,7 @@ class SubStepParams extends RefCounted:
 	var physics_config: PresetTypes.PhysicsConfigData = null
 	var manual_drive: SimTypes.ControlInputData = null
 	var auto_pilot: bool = true
+	var drive_mode: String = "auto"
 	var is_demo: bool = false
 	var is_show_mode: bool = false
 	var show_active_index: int = 0
@@ -255,6 +256,10 @@ static func _step_simulation_core(
 		)
 		var input: SimTypes.ControlInputData
 		if is_manually_driven:
+			if params.drive_mode == "simple" or params.drive_mode == "expert":
+				manual_drive.drive_mode = params.drive_mode
+			elif manual_drive.drive_mode == "auto":
+				manual_drive.drive_mode = "simple"
 			input = manual_drive
 		else:
 			input = Driver.compute_auto_pilot_input_into(

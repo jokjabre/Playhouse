@@ -1,5 +1,6 @@
 import {
   Car,
+  Gauge,
   Globe,
   Minus,
   Moon,
@@ -24,6 +25,7 @@ import {
 import { useState } from 'react';
 import { BUILTIN_SECTION_PRESETS, clampTrackLanes, COURSE_PRESETS } from '../../storage';
 import type {
+  DriveMode,
   GraphicsProfileSource,
   GraphicsQuality,
   GraphicsTier,
@@ -47,7 +49,7 @@ interface QuickDrawerProps {
   allPresets: ShowPreset[];
   favoriteIds: string[];
   isPaused: boolean;
-  autoPilot: boolean;
+  driveMode: DriveMode;
   cleanTvView: boolean;
   remoteRoomCode?: string | null;
   savedTvRoomCode?: string | null;
@@ -59,7 +61,7 @@ interface QuickDrawerProps {
   onTogglePause: () => void;
   onRestart: () => void;
   onShuffleTrack: () => void;
-  onToggleAutoPilot: (nextAuto: boolean) => void;
+  onSelectDriveMode: (nextMode: DriveMode) => void;
   onToggleCleanTv: () => void;
   onOpenPairModal?: () => void;
   onSendToTv?: (preset: ShowPreset, label?: string) => void;
@@ -120,7 +122,7 @@ export function QuickDrawer({
   allPresets,
   favoriteIds,
   isPaused,
-  autoPilot,
+  driveMode,
   cleanTvView,
   remoteRoomCode = null,
   savedTvRoomCode = null,
@@ -132,7 +134,7 @@ export function QuickDrawer({
   onTogglePause,
   onRestart,
   onShuffleTrack,
-  onToggleAutoPilot,
+  onSelectDriveMode,
   onToggleCleanTv,
   onOpenPairModal,
   onSendToTv,
@@ -665,39 +667,67 @@ export function QuickDrawer({
           />
         </section>
 
-        {/* Section 5 — Mode & Studio Footer */}
+        {/* Section 5 — Driving Mode & Studio Footer */}
         <section className="space-y-2.5 pt-3 border-t border-white/10 pb-2">
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Driving Mode">
             <button
               type="button"
-              aria-pressed={autoPilot}
-              onClick={() => onToggleAutoPilot(true)}
-              className={`min-h-[44px] rounded-xl border text-xs font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                autoPilot
+              data-testid="drive-mode-auto"
+              aria-pressed={driveMode === 'auto'}
+              onClick={() => onSelectDriveMode('auto')}
+              className={`min-h-[44px] rounded-xl border px-2 text-xs font-display font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                driveMode === 'auto'
                   ? 'bg-emerald-600 border-emerald-400 text-white'
                   : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
               }`}
             >
-              <Tv className="w-4 h-4" />
-              <span>Watch Auto</span>
+              <Tv className="w-3.5 h-3.5 shrink-0" />
+              <span>Auto</span>
             </button>
 
             <button
               type="button"
-              aria-pressed={!autoPilot}
-              onClick={() => onToggleAutoPilot(false)}
-              className={`min-h-[44px] rounded-xl border text-xs font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                !autoPilot
+              data-testid="drive-mode-simple"
+              aria-pressed={driveMode === 'simple'}
+              onClick={() => onSelectDriveMode('simple')}
+              className={`min-h-[44px] rounded-xl border px-2 text-xs font-display font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                driveMode === 'simple'
                   ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
                   : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
               }`}
             >
-              <Car className="w-4 h-4" />
-              <span>Manual Drive</span>
+              <Car className="w-3.5 h-3.5 shrink-0" />
+              <span>Simple</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="drive-mode-expert"
+              aria-pressed={driveMode === 'expert'}
+              onClick={() => onSelectDriveMode('expert')}
+              className={`min-h-[44px] rounded-xl border px-2 text-xs font-display font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                driveMode === 'expert'
+                  ? 'bg-amber-600 border-amber-400 text-white'
+                  : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              <Gauge className="w-3.5 h-3.5 shrink-0" />
+              <span>Expert</span>
             </button>
           </div>
 
-          {!autoPilot && (
+          {driveMode === 'simple' && (
+            <p className="text-[11px] text-slate-300 leading-snug px-0.5">
+              Steer only (A/D, ←/→, or touch left/right screen half). Speed &amp; landings match the pack.
+            </p>
+          )}
+          {driveMode === 'expert' && (
+            <p className="text-[11px] text-amber-200/90 leading-snug px-0.5">
+              Full manual: W/↑ gas &amp; nose-down air tilt, S/↓ brakes &amp; nose-up air tilt, A/D or ←/→ steer &amp; air roll. No AI assists.
+            </p>
+          )}
+
+          {driveMode !== 'auto' && (
             <button
               type="button"
               onClick={onOpenGarage}

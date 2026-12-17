@@ -16,6 +16,7 @@ import {
 import type {
   CameraMode,
   CustomCameraRig,
+  DriveMode,
   GamePhase,
   GraphicsProfileSource,
   GraphicsQuality,
@@ -52,6 +53,7 @@ export interface GodotViewportProps {
   raceRunId: number;
   phase: GamePhase;
   uiTier: UiTier;
+  driveMode: DriveMode;
   autoPilot: boolean;
   paused: boolean;
   cameraMode: CameraMode;
@@ -72,6 +74,7 @@ export interface GodotViewportProps {
   nextShowSignal?: number;
   recorderRef?: { current: ViewportRecorderHandle | null };
   touchInputRef?: { current: TouchDriveInput };
+  syncDriveInputRef?: { current: (() => void) | null };
   onGraphicsProfileResolved?: (tier: GraphicsTier, source: GraphicsProfileSource) => void;
   onRecorderStateChange?: (status: RecorderStatus, elapsedSec: number) => void;
   onRecorderError?: (message: string) => void;
@@ -300,11 +303,17 @@ export function GodotViewport(props: GodotViewportProps) {
       };
     }
 
+    const pushDriveInput = (input: TouchDriveInput) => {
+      bridgeRef.current?.setDriveInput(input.steer, input.throttle, input.brake, input.airPitch);
+    };
+
     const inputCtrl = createViewportInputController(canvas, () => ({
       phase: propsRef.current.phase,
       uiTier: propsRef.current.uiTier,
+      driveMode: propsRef.current.driveMode,
       autoPilot: propsRef.current.autoPilot,
       touchInput: propsRef.current.touchInputRef?.current,
+      onDriveInputChange: pushDriveInput,
       onToggleDrawer: propsRef.current.onToggleDrawer,
       onCloseOverlay: propsRef.current.onCloseOverlay,
       onCameraCycle: propsRef.current.onCameraCycle,
@@ -324,10 +333,33 @@ export function GodotViewport(props: GodotViewportProps) {
       onUnlockAudio: () => propsRef.current.onAudioUnlocked?.(),
     }));
 
+    if (propsRef.current.syncDriveInputRef) {
+      propsRef.current.syncDriveInputRef.current = () => {
+        pushDriveInput(inputCtrl.getManualDriveInput());
+      };
+    }
+
+    const handleCanvasTouchStart = (e: TouchEvent) => {
+      propsRef.current.onAudioUnlocked?.();
+      e.preventDefault();
+    };
+    const handleCanvasTouchEnd = (e: TouchEvent) => {
+      if (propsRef.current.driveMode === 'auto' && e.touches.length === 0) {
+        propsRef.current.onCanvasTap?.();
+      }
+    };
+    canvas.addEventListener('touchstart', handleCanvasTouchStart, { passive: false });
+    canvas.addEventListener('touchend', handleCanvasTouchEnd, { passive: true });
+
     return () => {
       const wasActive = recorderEngine.getStatus() !== 'idle';
       clearRecTicker();
       resizeObserver.disconnect();
+      canvas.removeEventListener('touchstart', handleCanvasTouchStart);
+      canvas.removeEventListener('touchend', handleCanvasTouchEnd);
+      if (propsRef.current.syncDriveInputRef) {
+        propsRef.current.syncDriveInputRef.current = null;
+      }
       inputCtrl.dispose();
       recorderEngine.dispose();
       if (wasActive) {
@@ -426,6 +458,17 @@ export function GodotViewport(props: GodotViewportProps) {
   }, [props.muted, explicitBaseUrl, retryCount]);
 
   useEffect(() => {
+    bridgeRef.current?.setDriveMode(props.driveMode);
+    bridgeRef.current?.setDriveInput(0, 0, false, 0);
+  }, [props.driveMode, explicitBaseUrl, retryCount]);
+
+  useEffect(() => {
+    if (props.paused || props.uiTier !== 'live' || props.driveMode === 'auto') {
+      bridgeRef.current?.setDriveInput(0, 0, false, 0);
+    }
+  }, [props.paused, props.uiTier, props.driveMode]);
+
+  useEffect(() => {
     if (props.shuffleTrackSignal && props.shuffleTrackSignal > 0) {
       bridgeRef.current?.shuffleTrack();
     }
@@ -452,13 +495,15 @@ export function GodotViewport(props: GodotViewportProps) {
       data-testid="godot-viewport"
       data-engine-mode={bridgeMode}
       data-framing={props.viewportFraming}
-      className="fixed inset-0 bg-slate-950 overflow-hidden select-none"
+      onContextMenu={(e) => e.preventDefault()}
+      className="fixed inset-0 bg-slate-950 overflow-hidden no-touch-callout"
     >
       <canvas
         ref={canvasRef}
         id="playhouse-godot-canvas"
         data-testid="godot-canvas"
-        className="block absolute touch-none"
+        onContextMenu={(e) => e.preventDefault()}
+        className="block absolute no-touch-callout"
       />
 
       {showLoadingOverlay && (

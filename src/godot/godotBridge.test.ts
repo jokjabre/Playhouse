@@ -623,3 +623,54 @@ test('loadGodotWebEngine boots prefetched chunked WASM via win.Godot without mut
   }
 });
 
+test('setDriveMode queues before ready and setDriveInput clamps and dispatches live when ready', async () => {
+  const win: GodotBridgeWindowLike = {};
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  const fakeApi: PlayhouseGodotWindowApi = {
+    ...createNoopApi(),
+    setDriveMode: (mode: string) => calls.push({ method: 'setDriveMode', args: [mode] }),
+    setDriveInput: (steer: number, throttle: number, brake: boolean, airPitch: number) =>
+      calls.push({ method: 'setDriveInput', args: [steer, throttle, brake, airPitch] }),
+  };
+
+  class FakeGodotEngine {
+    async startGame() {
+      win.PlayhouseGodot = fakeApi;
+      win.onPlayhouseGodotEvent?.('ready', JSON.stringify({ engine: 'godot', version: '4.4.1' }));
+    }
+  }
+
+  const fetchOk = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/javascript' }),
+    }) as Response) as typeof fetch;
+
+  const bridge = loadGodotWebEngine(
+    { width: 1280, height: 720 },
+    {
+      deps: {
+        fetchFn: fetchOk,
+        windowObj: win,
+        loadScript: async () => {
+          win.Engine = FakeGodotEngine;
+        },
+      },
+    },
+  );
+
+  // Queue drive mode before ready; stale frame input before ready is ignored
+  bridge.setDriveMode('expert');
+  bridge.setDriveInput(-1, 1, false, 1);
+
+  await flushAsync();
+
+  assert.deepEqual(calls, [{ method: 'setDriveMode', args: ['expert'] }]);
+
+  bridge.setDriveInput(-2.5, 1.8, true, -3.0);
+  assert.deepEqual(calls[1], { method: 'setDriveInput', args: [-1, 1, true, -1] });
+  bridge.dispose();
+});
+
+

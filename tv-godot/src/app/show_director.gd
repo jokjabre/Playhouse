@@ -14,6 +14,7 @@ signal siren_pulsed(duration_sec: float)
 signal variety_changed(enabled: bool)
 signal sound_pack_changed(sound_pack: String)
 signal quality_mode_changed(quality_mode: String)
+signal drive_mode_changed(drive_mode: String)
 signal endless_chunks_changed()
 signal fanfare_requested(is_victory: bool)
 signal confetti_requested(world_pos: Vector3)
@@ -44,6 +45,7 @@ var race_time: float = 0.0
 var tv_director_clock: float = 0.0
 var siren_pulse_timer: float = 0.0
 var quality_mode: String = DomainTypes.DEFAULT_QUALITY_MODE
+var drive_mode: String = DomainTypes.DEFAULT_DRIVE_MODE
 var last_race_snapshot: SimTypes.RaceSnapshotData = null
 
 var _run_mode_handler: RunModeRegistry.RunModeHandler = null
@@ -321,6 +323,54 @@ func set_quality_mode(raw_mode: String) -> String:
 	return quality_mode
 
 
+func set_drive_mode(raw_mode: String) -> String:
+	var canonical := raw_mode.strip_edges().to_lower()
+	if not (canonical in DomainTypes.DRIVE_MODES):
+		return drive_mode
+	if drive_mode == canonical:
+		return drive_mode
+	drive_mode = canonical
+	_manual_input.reset_inputs()
+	_manual_input.drive_mode = drive_mode
+	drive_mode_changed.emit(drive_mode)
+	return drive_mode
+
+
+func is_manual_driving() -> bool:
+	return drive_mode == "simple" or drive_mode == "expert"
+
+
+func set_manual_input(
+	steer: float,
+	throttle: float = 0.0,
+	brake: bool = false,
+	air_pitch: float = 0.0
+) -> void:
+	_manual_input.drive_mode = drive_mode
+	_manual_input.tuck = false
+	if drive_mode == "auto":
+		_manual_input.reset_inputs()
+		return
+	_manual_input.steer = clampf(steer, -1.0, 1.0) if is_finite(steer) else 0.0
+	if drive_mode == "expert":
+		_manual_input.throttle = clampf(throttle, 0.0, 1.0) if is_finite(throttle) else 0.0
+		_manual_input.brake = brake
+		_manual_input.air_pitch = clampf(air_pitch, -1.0, 1.0) if is_finite(air_pitch) else 0.0
+	else:
+		_manual_input.throttle = 0.0
+		_manual_input.brake = false
+		_manual_input.air_pitch = 0.0
+
+
+func clear_manual_input() -> void:
+	_manual_input.reset_inputs()
+	_manual_input.drive_mode = drive_mode
+
+
+func get_manual_input() -> SimTypes.ControlInputData:
+	return _manual_input
+
+
 func pulse_siren(duration_sec: float = 2.5) -> void:
 	siren_pulse_timer = maxf(siren_pulse_timer, duration_sec)
 	siren_pulsed.emit(duration_sec)
@@ -479,8 +529,11 @@ func _sync_sub_step_params() -> void:
 	_sub_step_params.racers = racers
 	_sub_step_params.course = course
 	_sub_step_params.physics_config = active_preset.physics
+	_manual_input.drive_mode = drive_mode
+	_manual_input.tuck = false
 	_sub_step_params.manual_drive = _manual_input
-	_sub_step_params.auto_pilot = true
+	_sub_step_params.auto_pilot = (drive_mode == "auto")
+	_sub_step_params.drive_mode = drive_mode
 	_sub_step_params.is_demo = false
 	_sub_step_params.is_show_mode = _run_mode_handler.is_show_mode() if _run_mode_handler != null else false
 	_sub_step_params.show_active_index = _run_mode_ctx.show_active_index
