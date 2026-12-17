@@ -15,6 +15,7 @@ export interface ViewportInputState {
   autoPilot: boolean;
   touchInput?: TouchDriveInput;
   onDriveInputChange?: (input: TouchDriveInput) => void;
+  onCameraPointerChange?: (orbitAngle: number, zoomOffset: number) => void;
   onToggleDrawer: () => void;
   onCloseOverlay: () => void;
   onCameraCycle: () => void;
@@ -51,6 +52,7 @@ const DIGIT_CAMERA_MAP: Record<string, CameraMode> = {
 
 const STEER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD']);
 const EXPERT_VERTICAL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'KeyW', 'KeyS']);
+const EXPERT_SPEED_KEYS = new Set(['ShiftLeft', 'ShiftRight', 'Space']);
 
 export function createViewportInputController(
   domElement: HTMLElement,
@@ -85,8 +87,10 @@ export function createViewportInputController(
 
     const upHeld = keysPressed.has('KeyW') || keysPressed.has('ArrowUp');
     const downHeld = keysPressed.has('KeyS') || keysPressed.has('ArrowDown');
-    const brake = Boolean(touchInput?.brake) || downHeld;
-    const throttle = brake ? 0 : Math.max(touchInput?.throttle ?? 0, upHeld ? 1 : 0);
+    const shiftHeld = keysPressed.has('ShiftLeft') || keysPressed.has('ShiftRight');
+    const spaceHeld = keysPressed.has('Space');
+    const brake = Boolean(touchInput?.brake) || spaceHeld;
+    const throttle = brake ? 0 : Math.max(touchInput?.throttle ?? 0, shiftHeld ? 1 : 0);
     let airPitch = touchInput?.airPitch ?? 0;
     if (upHeld) airPitch += 1;
     if (downHeld) airPitch -= 1;
@@ -109,12 +113,20 @@ export function createViewportInputController(
     const code = e.code;
     const curPhase = state.phase;
 
-    if (code === 'KeyP' || code === 'MediaPlayPause' || isBackKey(e)) {
+    if (code === 'KeyP' || code === 'MediaPlayPause') {
       e.preventDefault();
-      if (state.uiTier === 'live' && curPhase !== 'gameover') {
-        state.onToggleDrawer();
-      } else {
+      if (curPhase === 'playing' || curPhase === 'paused') {
+        state.onTogglePause?.();
+      }
+      return;
+    }
+
+    if (isBackKey(e)) {
+      e.preventDefault();
+      if (state.uiTier !== 'live') {
         state.onCloseOverlay();
+      } else if (curPhase === 'playing' || curPhase === 'paused') {
+        state.onTogglePause?.();
       }
       return;
     }
@@ -168,24 +180,24 @@ export function createViewportInputController(
     const isManualDriveActive =
       curPhase === 'playing' && state.driveMode !== 'auto' && state.uiTier === 'live';
     const isExpertDriveActive = isManualDriveActive && state.driveMode === 'expert';
+    const insideDialogOrInput = Boolean(
+      target?.closest('[role="dialog"], input, select, textarea'),
+    );
     const insideUiControl = Boolean(
       target?.closest('[role="dialog"], [data-hud-controls="true"], button, input, select'),
     );
-
-    if (code === 'Space' && (curPhase === 'playing' || curPhase === 'paused') && !insideUiControl) {
-      e.preventDefault();
-      state.onTogglePause?.();
-      return;
-    }
 
     if (code === 'KeyS' && !isExpertDriveActive && !insideUiControl) {
       state.onPulseSiren?.();
       return;
     }
 
-    if (isManualDriveActive && !insideUiControl && STEER_KEYS.has(code)) {
+    if (isManualDriveActive && !insideDialogOrInput && STEER_KEYS.has(code)) {
       if (code === 'ArrowLeft' || code === 'ArrowRight') {
         e.preventDefault();
+      }
+      if (target && target !== document.body && typeof target.blur === 'function') {
+        target.blur();
       }
       if (!keysPressed.has(code)) {
         keysPressed.add(code);
@@ -194,9 +206,16 @@ export function createViewportInputController(
       return;
     }
 
-    if (isExpertDriveActive && !insideUiControl && EXPERT_VERTICAL_KEYS.has(code)) {
-      if (code === 'ArrowUp' || code === 'ArrowDown') {
+    if (
+      isExpertDriveActive &&
+      !insideDialogOrInput &&
+      (EXPERT_VERTICAL_KEYS.has(code) || EXPERT_SPEED_KEYS.has(code))
+    ) {
+      if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'Space') {
         e.preventDefault();
+      }
+      if (target && target !== document.body && typeof target.blur === 'function') {
+        target.blur();
       }
       if (!keysPressed.has(code)) {
         keysPressed.add(code);
@@ -242,6 +261,7 @@ export function createViewportInputController(
       pointerTravel,
       Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY),
     );
+    getState().onCameraPointerChange?.(pointerOrbitAngle, pointerZoomOffset);
   };
 
   const handlePointerUp = () => {
@@ -255,6 +275,7 @@ export function createViewportInputController(
     e.preventDefault();
     const step = Math.sign(e.deltaY) * 0.85;
     pointerZoomOffset = Math.max(-10, Math.min(16, pointerZoomOffset + step));
+    getState().onCameraPointerChange?.(pointerOrbitAngle, pointerZoomOffset);
   };
 
   const handleSuppressContextMenu = (e: Event) => {

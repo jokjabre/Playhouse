@@ -223,12 +223,11 @@ export function useTvSpatialNavigation({
         setInputMode('remote');
       }
 
-      const active = document.activeElement as HTMLElement | null;
-      const insideHudControls = Boolean(active?.closest('[data-hud-controls="true"]'));
-
-      if (optsRef.current.disabled && !insideHudControls) {
+      if (optsRef.current.disabled) {
         return;
       }
+
+      const active = document.activeElement as HTMLElement | null;
 
       if ((dir || selectKey) && optsRef.current.onWakeHiddenHud?.()) {
         e.preventDefault();

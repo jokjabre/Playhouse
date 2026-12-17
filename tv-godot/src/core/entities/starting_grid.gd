@@ -55,16 +55,18 @@ class GridRacerState extends SimTypes.RacerStateData:
 static func build_starting_grid(
 	course: SimTypes.TrackCourseData,
 	preset: PresetTypes.ShowPresetData,
-	rng: DeterministicRng = null
+	rng: DeterministicRng = null,
+	player_car_override: SimTypes.CarCustomizationData = null
 ) -> Array[SimTypes.RacerStateData]:
 	var active_preset := preset if preset != null else PresetTypes.ShowPresetData.new()
-	var player_car := CarPresets.default_player_car()
+	var use_custom_player := player_car_override != null
+	var player_car := CarPresets.clone_customization(player_car_override) if use_custom_player else CarPresets.default_player_car()
 	var roster := FleetPresets.resolve_fleet_roster(
 		active_preset.fleet_id,
 		active_preset.car_count,
 		active_preset.custom_fleet_slots,
 		player_car,
-		false
+		use_custom_player
 	)
 	var racers := create_starting_grid(
 		course,
@@ -73,7 +75,8 @@ static func build_starting_grid(
 		true,
 		rng,
 		roster,
-		active_preset.physics
+		active_preset.physics,
+		use_custom_player
 	)
 	if active_preset.start_mode == "show":
 		prepare_show_mode_grid(racers)
@@ -87,7 +90,8 @@ static func create_starting_grid(
 	randomize_stats: bool = false,
 	rng: DeterministicRng = null,
 	roster: Array[SimTypes.CarCustomizationData] = [],
-	physics_config: PresetTypes.PhysicsConfigData = null
+	physics_config: PresetTypes.PhysicsConfigData = null,
+	preserve_player_tuning: bool = false
 ) -> Array[SimTypes.RacerStateData]:
 	var count := clampi(car_count, 1, 16)
 	var has_explicit_roster := not roster.is_empty()
@@ -145,7 +149,7 @@ static func create_starting_grid(
 		var is_player_entry: bool = bool(entry["is_player"])
 		var base_custom: SimTypes.CarCustomizationData = entry["custom"]
 		var final_custom: SimTypes.CarCustomizationData
-		if randomize_stats:
+		if randomize_stats and not (is_player_entry and preserve_player_tuning):
 			final_custom = CarSpec.randomize_car_stats(
 				base_custom,
 				not is_player_entry and not has_explicit_roster,

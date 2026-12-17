@@ -723,7 +723,7 @@ export function QuickDrawer({
           )}
           {driveMode === 'expert' && (
             <p className="text-[11px] text-amber-200/90 leading-snug px-0.5">
-              Full manual: W/↑ gas &amp; nose-down air tilt, S/↓ brakes &amp; nose-up air tilt, A/D or ←/→ steer &amp; air roll. No AI assists.
+              Auto speed + Shift boost, Space brake. A/D or ←/→ steer &amp; turn mid-air, W/↑ &amp; S/↓ tilt nose mid-air. Pause: P or Esc.
             </p>
           )}
 

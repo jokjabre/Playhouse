@@ -93,7 +93,7 @@ static func _compute_rubber_band_and_min_speed(
 	cfg: PresetTypes.PhysicsConfigData,
 	scratch: RigidBody.PhysicsScratch
 ) -> void:
-	if input.drive_mode == "expert":
+	if input.drive_mode == "expert" and input.brake:
 		scratch.rubber_band_push = 0.0
 		scratch.leader_trim_drag = 0.0
 		return
@@ -129,7 +129,8 @@ static func _compute_rubber_band_and_min_speed(
 				var max_trim: float = lerpf(2.0, 18.0, cluster_strength * cluster_strength)
 				leader_trim_drag = minf(max_trim, (lead_ahead - lead_threshold) * trim_gain)
 
-	if cfg.min_car_speed > 0.1 and not racer.finished and not input.brake and racer.s > launch_pad_s:
+	var allow_auto_brake: bool = input.brake and input.drive_mode == "auto"
+	if cfg.min_car_speed > 0.1 and not racer.finished and not allow_auto_brake and racer.s > launch_pad_s:
 		var loop_min_speed: float = (
 			maxf(cfg.min_car_speed, scratch.cached_loop_min_grav_speed)
 			if (sample.is_loop and sample.tangent.y > 0.1)
@@ -144,6 +145,9 @@ static func _compute_rubber_band_and_min_speed(
 			var min_speed_burst: float = uphill_comp + base_burst + reverse_kick
 			rubber_band_push = maxf(rubber_band_push, min_speed_burst)
 			racer.rubber_band_active = true
+
+	if input.drive_mode == "expert" and not input.brake and input.throttle > 0.01:
+		leader_trim_drag = 0.0
 
 	scratch.rubber_band_push = rubber_band_push
 	scratch.leader_trim_drag = leader_trim_drag
@@ -718,13 +722,13 @@ static func step_grid_racer_physics(
 		racer.kinetic_charge -= drain
 		kinetic_push = 3.8 * racer.spec.booster_efficiency
 
-	var gas_accel: float = 0.0
+	var boost_accel: float = 0.0
 	if is_expert and not racer.finished and not use_brake and input.throttle > 0.01:
-		var throttle_val: float = clampf(input.throttle, 0.0, 1.0)
-		var speed_headroom: float = clampf(1.0 - maxf(0.0, racer.speed - 22.0) / 24.0, 0.15, 1.0)
-		gas_accel = throttle_val * 16.5 * racer.spec.booster_efficiency * speed_headroom
+		var boost_val: float = clampf(input.throttle, 0.0, 1.0)
+		var speed_headroom: float = clampf(1.0 - maxf(0.0, racer.speed - 26.0) / 24.0, 0.18, 1.0)
+		boost_accel = boost_val * 18.0 * racer.spec.booster_efficiency * speed_headroom
 
-	var brake_decel: float = (20.0 if is_expert else 18.0) * racer.spec.lateral_grip if (use_brake and not racer.finished) else 0.0
+	var brake_decel: float = (22.0 if is_expert else 18.0) * racer.spec.lateral_grip if (use_brake and not racer.finished) else 0.0
 	var prev_speed: float = racer.speed
 	var sign_vel: float = 1.0 if racer.speed >= 0.0 else -1.0
 	var friction_sign: float = sign_vel if absf(racer.speed) > 0.05 else 0.0
@@ -732,7 +736,7 @@ static func step_grid_racer_physics(
 		grav_along_tangent
 		+ booster_accel
 		+ kinetic_push
-		+ gas_accel
+		+ boost_accel
 		+ sc.rubber_band_push
 		- sc.leader_trim_drag
 		- friction_sign * (rolling_resist + absf(aero_drag) + brake_decel)
@@ -742,8 +746,7 @@ static func step_grid_racer_physics(
 	if is_expert and use_brake and prev_speed >= 0.0 and racer.speed < 0.0:
 		racer.speed = 0.0
 	if (
-		not is_expert
-		and active_cfg.min_car_speed > 0.1
+		active_cfg.min_car_speed > 0.1
 		and not racer.finished
 		and not use_brake
 		and racer.s > launch_pad_s
@@ -752,8 +755,7 @@ static func step_grid_racer_physics(
 		racer.speed = minf(active_cfg.min_car_speed, maxf(2.5, active_cfg.min_car_speed * 0.45))
 
 	if (
-		not is_expert
-		and not racer.finished
+		not racer.finished
 		and racer.speed < 2.2
 		and not use_brake
 		and (not sample.is_loop or sample.normal.y > -0.15)

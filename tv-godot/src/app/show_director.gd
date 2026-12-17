@@ -15,6 +15,9 @@ signal variety_changed(enabled: bool)
 signal sound_pack_changed(sound_pack: String)
 signal quality_mode_changed(quality_mode: String)
 signal drive_mode_changed(drive_mode: String)
+signal visuals_changed(physics_config: PresetTypes.PhysicsConfigData, lighting_mode: String)
+signal player_car_changed(car: SimTypes.CarCustomizationData)
+signal pack_nudged(kind: String)
 signal endless_chunks_changed()
 signal fanfare_requested(is_victory: bool)
 signal confetti_requested(world_pos: Vector3)
@@ -46,7 +49,11 @@ var tv_director_clock: float = 0.0
 var siren_pulse_timer: float = 0.0
 var quality_mode: String = DomainTypes.DEFAULT_QUALITY_MODE
 var drive_mode: String = DomainTypes.DEFAULT_DRIVE_MODE
+var player_car: SimTypes.CarCustomizationData = null
 var last_race_snapshot: SimTypes.RaceSnapshotData = null
+
+var _pointer_orbit_angle: float = 0.0
+var _pointer_zoom_offset: float = 0.0
 
 var _run_mode_handler: RunModeRegistry.RunModeHandler = null
 var _finish_handler: FinishRegistry.FinishHandler = null
@@ -151,7 +158,7 @@ func reset_round(new_seed: Variant = null) -> void:
 	)
 
 	_grid_rng.set_state(current_seed)
-	racers = StartingGrid.build_starting_grid(course, active_preset, _grid_rng)
+	racers = StartingGrid.build_starting_grid(course, active_preset, _grid_rng, player_car)
 
 	_run_mode_handler = run_mode_registry.get_handler_for_preset(active_preset)
 	_run_mode_handler.prepare_grid(racers)
@@ -380,6 +387,134 @@ func is_siren_pulse_active() -> bool:
 	return siren_pulse_timer > 0.0
 
 
+func set_physics_config(raw_phys: Dictionary) -> bool:
+	if active_preset == null or raw_phys.is_empty():
+		return false
+	var sanitized := PresetLoader._sanitize_physics(
+		raw_phys,
+		active_preset.physics,
+		active_preset.sim_speed,
+		active_preset.lighting_mode
+	)
+	active_preset.physics = sanitized
+	visuals_changed.emit(active_preset.physics, active_preset.lighting_mode)
+	return true
+
+
+func set_player_car(car_or_dict: Variant) -> bool:
+	if car_or_dict == null:
+		player_car = null
+		player_car_changed.emit(null)
+		return true
+
+	var next_car: SimTypes.CarCustomizationData = null
+	if car_or_dict is SimTypes.CarCustomizationData:
+		next_car = CarPresets.clone_customization(car_or_dict as SimTypes.CarCustomizationData)
+	elif car_or_dict is Dictionary:
+		next_car = _sanitize_player_car_dict(car_or_dict as Dictionary)
+	else:
+		return false
+
+	player_car = next_car
+	for r in racers:
+		if r != null and r.is_player:
+			r.customization = CarPresets.clone_customization(next_car)
+			r.name = next_car.name
+			r.spec = CarSpec.derive_car_physics_spec(
+				r.customization,
+				active_preset.physics if active_preset != null else null
+			)
+			break
+	player_car_changed.emit(player_car)
+	return true
+
+
+func nudge_pack(kind: String) -> bool:
+	var clean := kind.strip_edges().to_lower()
+	if clean != "drop" and clean != "rail-kick" and clean != "speed-pulse":
+		return false
+	if racers.is_empty():
+		return false
+
+	var half_w: float = course.track_half_width if course != null else 3.5
+	var nudged_any: bool = false
+	for i in range(racers.size()):
+		var r := racers[i] as StartingGrid.GridRacerState
+		if r == null or r.waiting_to_start or r.hidden_for_respawn or r.in_ocean or r.finished:
+			continue
+		nudged_any = true
+		if clean == "drop":
+			r.normal_offset = maxf(r.normal_offset, 0.25) + 0.35
+			r.normal_vel = maxf(r.normal_vel, 0.0) + 7.2
+			r.airborne = true
+			r.pitch_vel += 0.55 if (i % 2 == 0) else -0.45
+			r.roll_vel += 0.9 if (i % 2 == 0) else -0.9
+		elif clean == "rail-kick":
+			var dir: float = 1.0 if (i % 2 == 0) else -1.0
+			if absf(r.lateral) > half_w * 0.5:
+				dir = -signf(r.lateral)
+			r.lateral_vel += dir * 6.8
+			r.yaw_vel += dir * 1.15
+			r.roll_vel -= dir * 1.4
+		elif clean == "speed-pulse":
+			r.speed = clampf(r.speed + 11.5, 16.0, 58.0)
+			r.kinetic_charge = minf(1.0, r.kinetic_charge + 0.4)
+			r.just_boosted = true
+
+	if nudged_any:
+		pack_nudged.emit(clean)
+	return nudged_any
+
+
+func set_camera_pointer(orbit_angle: float, zoom_offset: float) -> void:
+	if is_finite(orbit_angle):
+		_pointer_orbit_angle = clampf(orbit_angle, -12.56637, 12.56637)
+	if is_finite(zoom_offset):
+		_pointer_zoom_offset = clampf(zoom_offset, -12.0, 18.0)
+
+
+func get_camera_pointer_orbit() -> float:
+	return _pointer_orbit_angle
+
+
+func get_camera_pointer_zoom() -> float:
+	return _pointer_zoom_offset
+
+
+static func _sanitize_player_car_dict(d: Dictionary) -> SimTypes.CarCustomizationData:
+	var base := CarPresets.default_player_car()
+	var out := CarPresets.clone_customization(base)
+	out.name = PresetLoader._to_clean_string(d.get("name", out.name), out.name, 32)
+	if out.name.is_empty():
+		out.name = base.name
+	var raw_chassis: Variant = d.get("chassis", out.chassis)
+	if raw_chassis is String and str(raw_chassis) in DomainTypes.CHASSIS_IDS:
+		out.chassis = str(raw_chassis)
+	out.paint_hex = PresetLoader._sanitize_hex(d.get("paintHex", d.get("paint_hex", out.paint_hex)), out.paint_hex)
+	out.accent_hex = PresetLoader._sanitize_hex(d.get("accentHex", d.get("accent_hex", out.accent_hex)), out.accent_hex)
+	var raw_livery: Variant = d.get("livery", out.livery)
+	if raw_livery is String and str(raw_livery) in DomainTypes.LIVERY_IDS:
+		out.livery = str(raw_livery)
+	var raw_wheels: Variant = d.get("wheels", out.wheels)
+	if raw_wheels is String and str(raw_wheels) in CarPresets.WHEEL_IDS:
+		out.wheels = str(raw_wheels)
+	out.window_tint_hex = PresetLoader._sanitize_hex(
+		d.get("windowTintHex", d.get("window_tint_hex", out.window_tint_hex)),
+		out.window_tint_hex
+	)
+	out.has_sunroof = PresetLoader._to_bool(d.get("hasSunroof", d.get("has_sunroof", out.has_sunroof)), out.has_sunroof)
+	out.weight_bias = PresetLoader._to_float(d.get("weightBias", d.get("weight_bias", out.weight_bias)), out.weight_bias, 0.0, 1.0)
+	out.grip_bias = PresetLoader._to_float(d.get("gripBias", d.get("grip_bias", out.grip_bias)), out.grip_bias, 0.0, 1.0)
+	out.downforce_bias = PresetLoader._to_float(d.get("downforceBias", d.get("downforce_bias", out.downforce_bias)), out.downforce_bias, 0.0, 1.0)
+	var raw_lb: Variant = d.get("lightbar", out.lightbar)
+	if raw_lb is String and str(raw_lb) in DomainTypes.LIGHTBAR_KINDS:
+		out.lightbar = str(raw_lb)
+	var raw_sk: Variant = d.get("sirenKind", d.get("siren_kind", out.siren_kind))
+	if raw_sk is String and str(raw_sk) in DomainTypes.SIREN_KINDS:
+		out.siren_kind = str(raw_sk)
+	return out
+
+
 func step(frame_dt: float, aspect: float = 16.0 / 9.0) -> CameraModes.CameraPose:
 	var safe_dt := maxf(0.0, frame_dt)
 	if remote_receiver != null:
@@ -560,6 +695,8 @@ func _update_camera_frame(dt: float, aspect: float) -> void:
 	_cam_ctx.aspect = aspect
 	_cam_ctx.dt = dt
 	_cam_ctx.interp = _cam_interp
+	_cam_ctx.pointer_orbit_angle = _pointer_orbit_angle
+	_cam_ctx.pointer_zoom_offset = _pointer_zoom_offset
 
 	camera_modes.update_camera(_cam_ctx, camera_pose)
 

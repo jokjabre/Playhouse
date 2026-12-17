@@ -461,7 +461,56 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 		for dk in ["fps", "drawCalls", "triangles", "canvasWidth", "canvasHeight"]:
 			assert_fn.call(diag_payload.has(dk), "diagnostics payload includes '%s'" % dk)
 
-	# 5. Verify roundFinished emission matches RaceSnapshot schema
+	# 5. Verify live physics/visuals, autoVariety, Garage playerCar, nudgePack, and setCameraPointer
+	assert_fn.call(not director.auto_loop_rounds if bool(main.call(&"is_embedded_mode")) else director.auto_loop_rounds, "auto_loop_rounds tracks embedded mode")
+	assert_fn.call(bridge.dispatch_command("setEmbeddedMode", [true]), "setEmbeddedMode(true) disables auto_loop_rounds")
+	assert_fn.call(not director.auto_loop_rounds, "Embedded mode disables duplicate Godot auto_loop_rounds")
+
+	var before_round_idx: int = director.round_index
+	var before_course_seed: int = director.current_seed
+	assert_fn.call(
+		bridge.dispatch_command("setPhysicsConfig", ['{"gravity":14.5,"transparentTrack":false,"visualTrackColor":"#336699"}']),
+		"setPhysicsConfig valid JSON"
+	)
+	assert_fn.call(is_equal_approx(director.active_preset.physics.gravity, 14.5), "setPhysicsConfig updates gravity live")
+	assert_fn.call(director.active_preset.physics.transparent_track == false, "setPhysicsConfig updates transparent_track live")
+	assert_fn.call(director.active_preset.physics.visual_track_color == "#336699", "setPhysicsConfig updates visual_track_color live")
+	assert_fn.call(director.round_index == before_round_idx and director.current_seed == before_course_seed, "setPhysicsConfig does not restart the race")
+	assert_fn.call(not bridge.dispatch_command("setPhysicsConfig", ["{bad"]), "Malformed setPhysicsConfig ignored")
+
+	assert_fn.call(bridge.dispatch_command("setAutoVariety", [true]), "setAutoVariety(true) accepted")
+	assert_fn.call(director.active_preset.auto_variety == true, "auto_variety enabled")
+	assert_fn.call(bridge.dispatch_command("setAutoVariety", [false]), "setAutoVariety(false) accepted")
+	assert_fn.call(director.active_preset.auto_variety == false, "auto_variety disabled")
+	assert_fn.call(not bridge.dispatch_command("setAutoVariety", ["yes"]), "Non-bool setAutoVariety ignored")
+
+	var custom_car_json := '{"name":"Garage Rocket","chassis":"monster-truck","paintHex":"#12AB34","accentHex":"#FFFFFF","livery":"racing-stripes","wheels":"gold-mesh","weightBias":0.85,"gripBias":0.2,"downforceBias":0.9}'
+	assert_fn.call(bridge.dispatch_command("setPlayerCar", [custom_car_json]), "setPlayerCar valid JSON")
+	assert_fn.call(director.player_car != null and director.player_car.name == "Garage Rocket", "ShowDirector stores custom player car")
+	assert_fn.call(director.racers[0].name == "Garage Rocket" and director.racers[0].customization.chassis == "monster-truck", "Active player racer updated live")
+	assert_fn.call(is_equal_approx(director.racers[0].customization.weight_bias, 0.85), "Garage weightBias preserved live")
+	director.reset_round(director.current_seed)
+	assert_fn.call(director.racers[0].name == "Garage Rocket" and is_equal_approx(director.racers[0].customization.weight_bias, 0.85), "Custom Garage player car and tuning persist across reset_round")
+	assert_fn.call(bridge.dispatch_command("setPlayerCar", [null]), "setPlayerCar(null) clears custom car override")
+	assert_fn.call(director.player_car == null, "Custom player car cleared")
+
+	var r0 := director.racers[0] as StartingGrid.GridRacerState
+	r0.waiting_to_start = false
+	r0.speed = 10.0
+	assert_fn.call(bridge.dispatch_command("nudgePack", ["speed-pulse"]), "nudgePack(speed-pulse) accepted")
+	assert_fn.call(r0.speed > 18.0, "speed-pulse boosts racer speed")
+	assert_fn.call(bridge.dispatch_command("nudgePack", ["drop"]), "nudgePack(drop) accepted")
+	assert_fn.call(r0.airborne and r0.normal_vel > 5.0, "drop hops racers upward")
+	assert_fn.call(bridge.dispatch_command("nudgePack", ["rail-kick"]), "nudgePack(rail-kick) accepted")
+	assert_fn.call(absf(r0.lateral_vel) > 3.0, "rail-kick shoves racers laterally")
+	assert_fn.call(not bridge.dispatch_command("nudgePack", ["invalid-nudge"]), "Invalid nudgePack ignored")
+
+	assert_fn.call(bridge.dispatch_command("setCameraPointer", [1.25, 4.5]), "setCameraPointer accepted")
+	assert_fn.call(is_equal_approx(director.get_camera_pointer_orbit(), 1.25), "Camera pointer orbit updated")
+	assert_fn.call(is_equal_approx(director.get_camera_pointer_zoom(), 4.5), "Camera pointer zoom updated")
+	assert_fn.call(not bridge.dispatch_command("setCameraPointer", [NAN, 0.0]), "Non-finite setCameraPointer ignored")
+
+	# 6. Verify roundFinished emission matches RaceSnapshot schema
 	log.clear()
 	var snapshot := StartingGrid.compute_standings(director.racers, director.course)
 	director.round_finished.emit(snapshot)

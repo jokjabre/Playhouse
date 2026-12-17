@@ -15,6 +15,7 @@ import {
 } from '../rendering/recorder';
 import type {
   CameraMode,
+  CarCustomization,
   CustomCameraRig,
   DriveMode,
   GamePhase,
@@ -64,6 +65,8 @@ export interface GodotViewportProps {
   simSpeed: number;
   soundPack: SoundPackId;
   muted: boolean;
+  autoVariety?: boolean;
+  playerCar?: CarCustomization | null;
   viewportFraming: ViewportFraming;
   graphicsQuality?: GraphicsQuality | null;
   qualityMode?: QualityMode;
@@ -72,6 +75,7 @@ export interface GodotViewportProps {
   shuffleTrackSignal?: number;
   sirenPulseSignal?: number;
   nextShowSignal?: number;
+  nudgePackRef?: { current: ((kind: 'drop' | 'rail-kick' | 'speed-pulse') => void) | null };
   recorderRef?: { current: ViewportRecorderHandle | null };
   touchInputRef?: { current: TouchDriveInput };
   syncDriveInputRef?: { current: (() => void) | null };
@@ -120,7 +124,9 @@ export function GodotViewport(props: GodotViewportProps) {
     message: `Initializing ${APP_NAME} Godot engine...`,
   });
 
-  // Structural signature for full preset reloads (granular live controls use dedicated bridge methods)
+  // Structural signature for full preset reloads (granular live controls use dedicated bridge methods).
+  // Only track-geometry physics fields (trackLanes, railHeight) trigger a full course rebuild;
+  // all other physics/visual sliders, lighting, colors, and transparency stream live via setPhysicsConfig().
   const structuralPresetKey = useMemo(() => {
     const p = props.showPreset;
     return JSON.stringify({
@@ -132,7 +138,8 @@ export function GodotViewport(props: GodotViewportProps) {
       startMode: p.startMode,
       fleetId: p.fleetId,
       customFleetSlots: p.fleetId === 'custom' ? p.customFleetSlots : [],
-      physics: p.physics,
+      trackLanes: p.physics.trackLanes,
+      railHeight: p.physics.railHeight,
       runMode: p.runMode,
       finishMode: p.finishMode,
       locationId: p.locationId,
@@ -141,7 +148,18 @@ export function GodotViewport(props: GodotViewportProps) {
     });
   }, [props.showPreset, props.proceduralSeed, props.raceRunId]);
 
+  const livePhysicsKey = useMemo(
+    () => JSON.stringify(props.showPreset.physics),
+    [props.showPreset.physics],
+  );
+
+  const playerCarKey = useMemo(
+    () => (props.playerCar ? JSON.stringify(props.playerCar) : 'null'),
+    [props.playerCar],
+  );
+
   const customCameraKey = useMemo(() => JSON.stringify(props.customCamera), [props.customCamera]);
+  const lastStructuralKeyRef = useRef<string>('');
 
   // Mount & resize the framed canvas, boot Godot bridge, wire MediaRecorder & input controller once.
   useEffect(() => {
@@ -307,6 +325,16 @@ export function GodotViewport(props: GodotViewportProps) {
       bridgeRef.current?.setDriveInput(input.steer, input.throttle, input.brake, input.airPitch);
     };
 
+    const pushCameraPointer = (orbitAngle: number, zoomOffset: number) => {
+      bridgeRef.current?.setCameraPointer(orbitAngle, zoomOffset);
+    };
+
+    if (propsRef.current.nudgePackRef) {
+      propsRef.current.nudgePackRef.current = (kind) => {
+        bridgeRef.current?.nudgePack(kind);
+      };
+    }
+
     const inputCtrl = createViewportInputController(canvas, () => ({
       phase: propsRef.current.phase,
       uiTier: propsRef.current.uiTier,
@@ -314,6 +342,7 @@ export function GodotViewport(props: GodotViewportProps) {
       autoPilot: propsRef.current.autoPilot,
       touchInput: propsRef.current.touchInputRef?.current,
       onDriveInputChange: pushDriveInput,
+      onCameraPointerChange: pushCameraPointer,
       onToggleDrawer: propsRef.current.onToggleDrawer,
       onCloseOverlay: propsRef.current.onCloseOverlay,
       onCameraCycle: propsRef.current.onCameraCycle,
@@ -359,6 +388,9 @@ export function GodotViewport(props: GodotViewportProps) {
       canvas.removeEventListener('touchend', handleCanvasTouchEnd);
       if (propsRef.current.syncDriveInputRef) {
         propsRef.current.syncDriveInputRef.current = null;
+      }
+      if (propsRef.current.nudgePackRef) {
+        propsRef.current.nudgePackRef.current = null;
       }
       inputCtrl.dispose();
       recorderEngine.dispose();
@@ -413,12 +445,29 @@ export function GodotViewport(props: GodotViewportProps) {
   useEffect(() => {
     const bridge = bridgeRef.current;
     if (!bridge) return;
+    lastStructuralKeyRef.current = structuralPresetKey;
     const payload: ShowPreset = {
       ...propsRef.current.showPreset,
       lockedSeed: propsRef.current.proceduralSeed,
     };
     bridge.loadPreset(payload);
   }, [structuralPresetKey, explicitBaseUrl, retryCount]);
+
+  // Stream live physics, color, lighting-theme, and transparency updates without restarting the race
+  useEffect(() => {
+    const bridge = bridgeRef.current;
+    if (!bridge) return;
+    if (lastStructuralKeyRef.current !== structuralPresetKey) return;
+    bridge.setPhysicsConfig(propsRef.current.showPreset.physics);
+  }, [livePhysicsKey, explicitBaseUrl, retryCount]);
+
+  useEffect(() => {
+    bridgeRef.current?.setPlayerCar(propsRef.current.playerCar ?? null);
+  }, [playerCarKey, explicitBaseUrl, retryCount]);
+
+  useEffect(() => {
+    bridgeRef.current?.setAutoVariety(Boolean(props.autoVariety));
+  }, [props.autoVariety, explicitBaseUrl, retryCount]);
 
   useEffect(() => {
     bridgeRef.current?.setPaused(props.paused);

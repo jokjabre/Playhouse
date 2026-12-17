@@ -267,6 +267,8 @@ func is_embedded_mode() -> bool:
 func set_embedded_mode(embedded: bool) -> void:
 	var prev: bool = _embedded_mode
 	_embedded_mode = embedded
+	if _director != null:
+		_director.auto_loop_rounds = not embedded
 	if embedded:
 		if _preset_picker != null and _preset_picker.is_open():
 			_preset_picker.close()
@@ -503,12 +505,16 @@ func _setup_remote_and_director() -> void:
 	_director.sound_pack_changed.connect(_on_sound_pack_changed)
 	_director.quality_mode_changed.connect(_on_quality_mode_changed)
 	_director.drive_mode_changed.connect(_on_drive_mode_changed)
+	_director.visuals_changed.connect(_on_visuals_changed)
+	_director.player_car_changed.connect(_on_player_car_changed)
+	_director.pack_nudged.connect(_on_pack_nudged)
 	_director.round_finished.connect(_on_round_finished)
 	_director.remote_state_updated.connect(_on_director_remote_state_updated)
 	_director.endless_chunks_changed.connect(_on_endless_chunks_changed)
 	_director.fanfare_requested.connect(_on_fanfare_requested)
 	_director.confetti_requested.connect(_on_confetti_requested)
 
+	_director.auto_loop_rounds = not _embedded_mode
 	_director.initialize(null, _remote_receiver)
 	_sync_remote_ui()
 
@@ -934,14 +940,51 @@ func _refresh_emergency_siren_cache(racers: Array) -> void:
 
 func _on_lighting_changed(lighting_mode: String) -> void:
 	var cfg: PresetTypes.PhysicsConfigData = _director.active_preset.physics if _director.active_preset != null else null
+	_apply_live_visuals(cfg, lighting_mode)
+	if _hud != null and _director.active_preset != null:
+		_hud.set_show_info(_director.active_preset, _director.is_paused)
+
+
+func _on_visuals_changed(physics_cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> void:
+	_apply_live_visuals(physics_cfg, lighting_mode)
+
+
+func _apply_live_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> void:
 	if _environment != null:
 		_environment.apply_lighting(lighting_mode, cfg)
 	if _track_renderer != null:
 		_track_renderer.apply_visuals(cfg, lighting_mode)
 	if _car_renderer != null:
 		_car_renderer.apply_visuals(cfg, lighting_mode)
-	if _hud != null and _director.active_preset != null:
-		_hud.set_show_info(_director.active_preset, _director.is_paused)
+
+
+func _on_player_car_changed(_car: SimTypes.CarCustomizationData) -> void:
+	if _director == null or _director.racers.is_empty():
+		return
+	var preset := _director.active_preset
+	var physics_cfg: PresetTypes.PhysicsConfigData = preset.physics if preset != null else null
+	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
+	_refresh_emergency_siren_cache(_director.racers)
+	if _car_renderer != null:
+		_car_renderer.setup_pack(_director.racers, physics_cfg, lighting_mode)
+		if _active_quality_profile != null:
+			_car_renderer.apply_quality_profile(_active_quality_profile)
+
+
+func _on_pack_nudged(kind: String) -> void:
+	if _sound_engine != null:
+		_sound_engine.unlock()
+		if kind == "speed-pulse":
+			_sound_engine.play_booster_blast()
+		elif kind == "drop":
+			_sound_engine.play_jump_whoosh()
+		elif kind == "rail-kick":
+			_sound_engine.play_landing_thump(0.75)
+	if _particle_pool != null and _director != null and kind == "speed-pulse":
+		for item in _director.racers:
+			var r := item as StartingGrid.GridRacerState
+			if r != null and not r.waiting_to_start and not r.hidden_for_respawn and not r.in_ocean:
+				_particle_pool.emit_boost(r.pos, r.forward)
 
 
 func _on_siren_changed(siren_mode: String, _lights_enabled: bool) -> void:
@@ -1078,6 +1121,11 @@ func _setup_web_bridge() -> void:
 	_web_bridge.set_embedded_mode_requested.connect(_on_web_set_embedded_mode)
 	_web_bridge.set_drive_mode_requested.connect(_on_web_set_drive_mode)
 	_web_bridge.set_drive_input_requested.connect(_on_web_set_drive_input)
+	_web_bridge.set_physics_config_requested.connect(_on_web_set_physics_config)
+	_web_bridge.set_auto_variety_requested.connect(_on_web_set_auto_variety)
+	_web_bridge.set_player_car_requested.connect(_on_web_set_player_car)
+	_web_bridge.nudge_pack_requested.connect(_on_web_nudge_pack)
+	_web_bridge.set_camera_pointer_requested.connect(_on_web_set_camera_pointer)
 
 
 func _on_web_load_preset(preset_dict: Dictionary) -> void:
@@ -1169,6 +1217,8 @@ func _on_web_set_siren_mode(mode: String, lights_enabled: Variant) -> void:
 
 
 func _on_web_pulse_siren() -> void:
+	if _sound_engine != null:
+		_sound_engine.unlock()
 	if _director != null:
 		_director.pulse_siren()
 
@@ -1185,12 +1235,16 @@ func _on_web_set_sim_speed(speed: float) -> void:
 func _on_web_set_muted(muted: bool) -> void:
 	if _sound_engine != null:
 		_sound_engine.set_muted(muted)
+		if not muted:
+			_sound_engine.unlock()
 	_emit_web_state_changed()
 
 
 func _on_web_set_sound_pack(pack_id: String) -> void:
 	if _director == null:
 		return
+	if _sound_engine != null:
+		_sound_engine.unlock()
 	var epoch_before: int = _state_emit_epoch
 	_director.set_sound_pack(pack_id)
 	if _state_emit_epoch == epoch_before:
@@ -1232,6 +1286,39 @@ func _on_web_set_drive_input(steer: float, throttle: float, brake: bool, air_pit
 	if _director == null:
 		return
 	_director.set_manual_input(steer, throttle, brake, air_pitch)
+
+
+func _on_web_set_physics_config(physics_dict: Dictionary) -> void:
+	if _director == null:
+		return
+	_director.set_physics_config(physics_dict)
+
+
+func _on_web_set_auto_variety(enabled: bool) -> void:
+	if _director == null:
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.set_auto_variety(enabled)
+	if _state_emit_epoch == epoch_before:
+		_emit_web_state_changed()
+
+
+func _on_web_set_player_car(car_dict: Variant) -> void:
+	if _director == null:
+		return
+	_director.set_player_car(car_dict)
+
+
+func _on_web_nudge_pack(kind: String) -> void:
+	if _director == null:
+		return
+	_director.nudge_pack(kind)
+
+
+func _on_web_set_camera_pointer(orbit_angle: float, zoom_offset: float) -> void:
+	if _director == null:
+		return
+	_director.set_camera_pointer(orbit_angle, zoom_offset)
 
 
 func _on_drive_mode_changed(_mode: String) -> void:

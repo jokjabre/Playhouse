@@ -65,6 +65,11 @@ export interface PlayhouseGodotApi {
   setEmbeddedMode(embedded: boolean): void;
   setDriveMode(mode: string): void;
   setDriveInput(steer: number, throttle: number, brake: boolean, airPitch: number): void;
+  setPhysicsConfig(physicsJson: string): void;
+  setAutoVariety(enabled: boolean): void;
+  setPlayerCar(carJson: string | null): void;
+  nudgePack(kind: string): void;
+  setCameraPointer(orbitAngle: number, zoomOffset: number): void;
 }
 ```
 
@@ -87,8 +92,13 @@ export interface PlayhouseGodotApi {
 | **`loadWavClip`** | `packId: string`, `clipKey: string`, `base64Wav: string` | Valid `packId`, clip key in `SoundPackRegistry.ALL_CLIP_KEYS`, base64-encoded PCM RIFF/WAVE bytes | Decodes the WAV clip via `AudioStreamWAV.load_from_buffer` and swaps it live in `SoundPackRegistry` / `SoundEngine` without rebuilding the track. Used for dev hot-swap and runtime overrides. |
 | **`setQualityMode`** | `quality: string` | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` | Updates `ShowDirector` / `TvPerfScaler` rendering profile (`"auto"` enables adaptive scaling; explicit tiers lock the profile) and emits `stateChanged`. |
 | **`setEmbeddedMode`** | `embedded: boolean` | `true` \| `false` (**auto-enabled as `true` on Web** at startup) | When `true`, hides TV-only 10-foot UI (`PresentationHud`, `PresetPickerOverlay`, `QrOverlay`) and disables TV-only keyboard/gamepad shortcuts (`tv_pause`, `tv_next`, `tv_presets`, `tv_qr`, D-pad HUD wake, double-back exit hint) so React Studio owns all controls. Emits `stateChanged`. |
-| **`setDriveMode`** | `mode: string` | `"auto"` \| `"simple"` \| `"expert"` (`"simple"` is default for standalone APK) | Switches `ShowDirector.drive_mode` between AI autopilot (`"auto"`), steer-only driving (`"simple"`, no tucking and no auto-steer to middle), and full PC manual driving (`"expert"`, gas/brakes/mid-air tilt with no AI steering or assists). Clears active drive input and emits `stateChanged`. |
-| **`setDriveInput`** | `steer: number`, `throttle: number`, `brake: boolean`, `airPitch: number` | `steer` clamped to `[-1, 1]`, `throttle` clamped to `[0, 1]`, `brake` boolean, `airPitch` clamped to `[-1, 1]` | Hot-path input update writing directly into `ShowDirector`'s pre-allocated `ControlInputData` with zero allocations and without emitting `stateChanged`. In `"simple"` mode only `steer` is applied. |
+| **`setDriveMode`** | `mode: string` | `"auto"` \| `"simple"` \| `"expert"` (`"simple"` is default for standalone APK) | Switches `ShowDirector.drive_mode` between AI autopilot (`"auto"`), steer-only driving (`"simple"`, auto-regulated speed, no tucking, no auto-steer to middle), and PC expert driving (`"expert"`, auto-regulated pack speed + Shift boost + Space brake, manual steering/mid-air yaw rotation, manual mid-air pitch via `airPitch`, and no auto-steer or auto-leveling). Clears active drive input and emits `stateChanged`. |
+| **`setDriveInput`** | `steer: number`, `throttle: number`, `brake: boolean`, `airPitch: number` | `steer` clamped to `[-1, 1]`, `throttle` clamped to `[0, 1]`, `brake` boolean, `airPitch` clamped to `[-1, 1]` | Hot-path input update writing directly into `ShowDirector`'s pre-allocated `ControlInputData` with zero allocations and without emitting `stateChanged`. In `"simple"` mode only `steer` is applied; in `"expert"` mode `steer` (track steering / mid-air yaw), `throttle` (Shift boost), `brake` (Space brake), and `airPitch` (mid-air nose pitch) are applied. |
+| **`setPhysicsConfig`** | `physicsJson: string` | JSON string of `PhysicsConfig` (full or partial; sanitized via `PresetLoader._sanitize_physics`) | Updates `active_preset.physics` and live track/car/environment visuals (`visuals_changed`) without rebuilding the course or resetting the race. |
+| **`setAutoVariety`** | `enabled: boolean` | `true` \| `false` | Updates `ShowDirector.set_auto_variety(enabled)` and emits `stateChanged`. |
+| **`setPlayerCar`** | `carJson: string \| null` | JSON string of `CarCustomization` (or `null` / `"null"` to clear custom override) | Stores the custom Garage car on `ShowDirector`, updates the active player racer mesh/spec live, and uses it in slot 0 (`is_player = true`) on subsequent rounds while preserving Garage tuning sliders. |
+| **`nudgePack`** | `kind: string` | `"drop"` \| `"rail-kick"` \| `"speed-pulse"` | Applies a live Hop, rail Bump, or Boost impulse to active racers with accompanying sound/boost particles without restarting the round. |
+| **`setCameraPointer`** | `orbitAngle: number`, `zoomOffset: number` | Finite numbers clamped to orbit `[-4π, 4π]` and zoom `[-12, 18]` | Hot-path custom-camera drag-orbit and scroll-zoom update passed into `CameraModes` without emitting `stateChanged`. |
 
 ### 2.3 Legacy `cameraMode` Migration Rules
 Both React and Godot MUST migrate legacy v1 camera names deterministically on `loadPreset` and `setCameraMode`:

@@ -32,6 +32,11 @@ signal set_quality_mode_requested(quality: String)
 signal set_embedded_mode_requested(embedded: bool)
 signal set_drive_mode_requested(mode: String)
 signal set_drive_input_requested(steer: float, throttle: float, brake: bool, air_pitch: float)
+signal set_physics_config_requested(physics_dict: Dictionary)
+signal set_auto_variety_requested(enabled: bool)
+signal set_player_car_requested(car_dict: Variant)
+signal nudge_pack_requested(kind: String)
+signal set_camera_pointer_requested(orbit_angle: float, zoom_offset: float)
 
 var _command_handlers: Dictionary[String, Callable] = {}
 ## Retain all JavaScriptBridge.create_callback() handles so Godot never GCs them.
@@ -191,6 +196,11 @@ func _setup_command_handlers() -> void:
 		"setEmbeddedMode": Callable(self, &"_cmd_set_embedded_mode"),
 		"setDriveMode": Callable(self, &"_cmd_set_drive_mode"),
 		"setDriveInput": Callable(self, &"_cmd_set_drive_input"),
+		"setPhysicsConfig": Callable(self, &"_cmd_set_physics_config"),
+		"setAutoVariety": Callable(self, &"_cmd_set_auto_variety"),
+		"setPlayerCar": Callable(self, &"_cmd_set_player_car"),
+		"nudgePack": Callable(self, &"_cmd_nudge_pack"),
+		"setCameraPointer": Callable(self, &"_cmd_set_camera_pointer"),
 	}
 
 
@@ -378,4 +388,75 @@ func _cmd_set_drive_input(args: Array) -> bool:
 			air_pitch = clampf(ap_val, -1.0, 1.0)
 
 	set_drive_input_requested.emit(clampf(steer, -1.0, 1.0), throttle, brake, air_pitch)
+	return true
+
+
+func _cmd_set_physics_config(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is String):
+		return false
+	var raw_json := (args[0] as String).strip_edges()
+	if raw_json.is_empty():
+		return false
+	var json := JSON.new()
+	if json.parse(raw_json) != OK:
+		return false
+	if not (json.data is Dictionary):
+		return false
+	var phys_dict := json.data as Dictionary
+	if phys_dict.is_empty():
+		return false
+	set_physics_config_requested.emit(phys_dict)
+	return true
+
+
+func _cmd_set_auto_variety(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is bool):
+		return false
+	set_auto_variety_requested.emit(bool(args[0]))
+	return true
+
+
+func _cmd_set_player_car(args: Array) -> bool:
+	if args.is_empty():
+		return false
+	if args[0] == null:
+		set_player_car_requested.emit(null)
+		return true
+	if not (args[0] is String):
+		return false
+	var raw_json := (args[0] as String).strip_edges()
+	if raw_json.is_empty() or raw_json == "null":
+		set_player_car_requested.emit(null)
+		return true
+	var json := JSON.new()
+	if json.parse(raw_json) != OK:
+		return false
+	if not (json.data is Dictionary):
+		return false
+	set_player_car_requested.emit(json.data as Dictionary)
+	return true
+
+
+func _cmd_nudge_pack(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is String):
+		return false
+	var kind := (args[0] as String).strip_edges().to_lower()
+	if kind != "drop" and kind != "rail-kick" and kind != "speed-pulse":
+		return false
+	nudge_pack_requested.emit(kind)
+	return true
+
+
+func _cmd_set_camera_pointer(args: Array) -> bool:
+	if args.size() < 2:
+		return false
+	var raw_orbit: Variant = args[0]
+	var raw_zoom: Variant = args[1]
+	if not (raw_orbit is float or raw_orbit is int) or not (raw_zoom is float or raw_zoom is int):
+		return false
+	var orbit: float = float(raw_orbit)
+	var zoom: float = float(raw_zoom)
+	if not is_finite(orbit) or not is_finite(zoom):
+		return false
+	set_camera_pointer_requested.emit(orbit, zoom)
 	return true

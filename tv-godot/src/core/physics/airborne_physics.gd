@@ -370,15 +370,16 @@ static func step_airborne_physics(
 
 	if is_expert:
 		var air_pitch_in: float = clampf(input.air_pitch, -1.0, 1.0)
-		var air_roll_in: float = clampf(input.steer, -1.0, 1.0)
+		var air_yaw_in: float = clampf(input.steer, -1.0, 1.0)
 		if absf(air_pitch_in) > 0.01:
 			racer.pitch_vel = clampf(racer.pitch_vel + air_pitch_in * 16.0 * dt, -7.5, 7.5)
 		else:
 			racer.pitch_vel *= exp(-3.5 * dt)
-		if absf(air_roll_in) > 0.01:
-			racer.roll_vel = clampf(racer.roll_vel + air_roll_in * 11.0 * dt, -6.5, 6.5)
+		if absf(air_yaw_in) > 0.01:
+			racer.yaw_vel = clampf(racer.yaw_vel - air_yaw_in * 12.0 * dt, -6.5, 6.5)
 		else:
-			racer.roll_vel *= exp(-3.0 * dt)
+			racer.yaw_vel *= exp(-4.0 * dt)
+		racer.roll_vel *= exp(-3.5 * dt)
 	elif v_mag > 1.5:
 		var vel_dir: Vector3 = racer.vel / v_mag
 		var nose_pitch_err: float = -vel_dir.dot(racer.up)

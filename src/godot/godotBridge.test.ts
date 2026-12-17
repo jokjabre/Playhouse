@@ -673,4 +673,65 @@ test('setDriveMode queues before ready and setDriveInput clamps and dispatches l
   bridge.dispose();
 });
 
+test('live studio bridge commands (physics, variety, playerCar, nudgePack, cameraPointer) queue and dispatch cleanly', async () => {
+  const win: GodotBridgeWindowLike = {};
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  const fakeApi: PlayhouseGodotWindowApi = {
+    ...createNoopApi(),
+    setPhysicsConfig: (json: string) => calls.push({ method: 'setPhysicsConfig', args: [json] }),
+    setAutoVariety: (enabled: boolean) => calls.push({ method: 'setAutoVariety', args: [enabled] }),
+    setPlayerCar: (carJson: string | null) => calls.push({ method: 'setPlayerCar', args: [carJson] }),
+    nudgePack: (kind: string) => calls.push({ method: 'nudgePack', args: [kind] }),
+    setCameraPointer: (orbit: number, zoom: number) =>
+      calls.push({ method: 'setCameraPointer', args: [orbit, zoom] }),
+  };
+
+  class FakeGodotEngine {
+    async startGame() {
+      win.PlayhouseGodot = fakeApi;
+      win.onPlayhouseGodotEvent?.('ready', JSON.stringify({ engine: 'godot', version: '4.4.1' }));
+    }
+  }
+
+  const fetchOk = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/javascript' }),
+    }) as Response) as typeof fetch;
+
+  const bridge = loadGodotWebEngine(
+    { width: 1280, height: 720 },
+    {
+      deps: {
+        fetchFn: fetchOk,
+        windowObj: win,
+        loadScript: async () => {
+          win.Engine = FakeGodotEngine;
+        },
+      },
+    },
+  );
+
+  bridge.setPhysicsConfig({ gravity: 15.5, transparentTrack: false });
+  bridge.setAutoVariety(true);
+  bridge.setPlayerCar(null);
+  bridge.setCameraPointer(1.5, 2.0); // ignored before ready
+
+  await flushAsync();
+
+  assert.deepEqual(calls, [
+    { method: 'setPhysicsConfig', args: [JSON.stringify({ gravity: 15.5, transparentTrack: false })] },
+    { method: 'setAutoVariety', args: [true] },
+    { method: 'setPlayerCar', args: [null] },
+  ]);
+
+  bridge.nudgePack('speed-pulse');
+  bridge.setCameraPointer(0.75, -2.5);
+  assert.deepEqual(calls[3], { method: 'nudgePack', args: ['speed-pulse'] });
+  assert.deepEqual(calls[4], { method: 'setCameraPointer', args: [0.75, -2.5] });
+  bridge.dispose();
+});
+
+
 

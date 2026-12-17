@@ -88,6 +88,7 @@ func _test_expert_driving_physics(assert_fn: Callable) -> void:
 	var course := _build_test_course(4)
 	var cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
 	cfg.edge_avoidance = 1.2
+	cfg.side_slide_scale = 0.0
 	cfg.rubber_banding = 1.0
 	cfg.min_car_speed = 12.0
 	cfg.flip_prevention = 1.0
@@ -96,52 +97,73 @@ func _test_expert_driving_physics(assert_fn: Callable) -> void:
 	preset.car_count = 1
 	preset.physics = cfg
 
-	var gas_racers := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(11))
+	var auto_racers := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(11))
 	var coast_racers := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(11))
+	var boost_racers := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(11))
 	var brake_racers := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(11))
-	var r_gas := gas_racers[0] as StartingGrid.GridRacerState
+	var r_auto := auto_racers[0] as StartingGrid.GridRacerState
 	var r_coast := coast_racers[0] as StartingGrid.GridRacerState
+	var r_boost := boost_racers[0] as StartingGrid.GridRacerState
 	var r_brake := brake_racers[0] as StartingGrid.GridRacerState
 
 	var start_s: float = maxf(20.0, course.start_gate_s + 8.0)
-	for r in [r_gas, r_coast, r_brake]:
+	var start_lat: float = 1.8
+	for r in [r_auto, r_coast, r_boost, r_brake]:
 		r.s = start_s
-		r.lateral = 0.0
-		r.speed = 12.0
+		r.lateral = start_lat
+		r.lateral_vel = 0.0
+		r.speed = 8.0
 		r.airborne = false
 
-	var in_gas := SimTypes.ControlInputData.new()
-	in_gas.drive_mode = "expert"
-	in_gas.throttle = 1.0
+	var in_auto := SimTypes.ControlInputData.new()
+	in_auto.drive_mode = "auto"
 
 	var in_coast := SimTypes.ControlInputData.new()
 	in_coast.drive_mode = "expert"
 
+	var in_boost := SimTypes.ControlInputData.new()
+	in_boost.drive_mode = "expert"
+	in_boost.throttle = 1.0  # Shift boost
+
 	var in_brake := SimTypes.ControlInputData.new()
 	in_brake.drive_mode = "expert"
-	in_brake.brake = true
+	in_brake.brake = true  # Space brake
 
+	var sc0 := RigidBody.PhysicsScratch.new()
 	var sc1 := RigidBody.PhysicsScratch.new()
 	var sc2 := RigidBody.PhysicsScratch.new()
 	var sc3 := RigidBody.PhysicsScratch.new()
 	for _i in range(45):
-		TrackPhysics.step_grid_racer_physics(r_gas, course, in_gas, gas_racers, 1.0 / 120.0, 2.0, true, cfg, null, 0, sc1)
-		TrackPhysics.step_grid_racer_physics(r_coast, course, in_coast, coast_racers, 1.0 / 120.0, 2.0, true, cfg, null, 0, sc2)
+		TrackPhysics.step_grid_racer_physics(r_auto, course, in_auto, auto_racers, 1.0 / 120.0, 2.0, true, cfg, null, 0, sc0)
+		TrackPhysics.step_grid_racer_physics(r_coast, course, in_coast, coast_racers, 1.0 / 120.0, 2.0, true, cfg, null, 0, sc1)
+		TrackPhysics.step_grid_racer_physics(r_boost, course, in_boost, boost_racers, 1.0 / 120.0, 2.0, true, cfg, null, 0, sc2)
 		TrackPhysics.step_grid_racer_physics(r_brake, course, in_brake, brake_racers, 1.0 / 120.0, 2.0, true, cfg, null, 0, sc3)
 
 	assert_fn.call(
-		r_gas.speed > r_coast.speed + 2.0,
-		"Expert throttle should accelerate car faster than coasting (gas=%.2f coast=%.2f)" % [r_gas.speed, r_coast.speed]
+		absf(r_coast.speed - r_auto.speed) < 0.35 and r_coast.speed > 9.5,
+		"Expert coasting speed must stay auto-regulated like pack cars (auto=%.2f coast=%.2f)" % [r_auto.speed, r_coast.speed]
 	)
 	assert_fn.call(
-		r_brake.speed < r_coast.speed - 2.0 and r_brake.speed >= 0.0,
-		"Expert brake should decelerate cleanly without reversing (brake=%.2f coast=%.2f)" % [r_brake.speed, r_coast.speed]
+		r_boost.speed > r_coast.speed + 2.0,
+		"Expert Shift boost must accelerate faster than auto-regulated coasting (boost=%.2f coast=%.2f)" % [r_boost.speed, r_coast.speed]
+	)
+	assert_fn.call(
+		r_brake.speed < r_coast.speed - 2.5 and r_brake.speed >= 0.0,
+		"Expert Space brake must slow down cleanly without reversing (brake=%.2f coast=%.2f)" % [r_brake.speed, r_coast.speed]
+	)
+	assert_fn.call(
+		absf(r_coast.lateral - start_lat) < 0.05,
+		"Expert mode with steer=0 must NOT auto-steer toward middle (got lat %.3f from %.3f)" % [r_coast.lateral, start_lat]
 	)
 
-	# Mid-air tilt test: expert air_pitch=+1 pitches nose down (+pitch_vel), air_pitch=-1 pitches nose up (-pitch_vel)
+	# Mid-air pitch & yaw tests:
+	# - W/Up (air_pitch=+1) pitches nose down, S/Down (air_pitch=-1) pitches nose up
+	# - A/Left (steer=-1) yaws nose left (-X), D/Right (steer=+1) yaws nose right (+X) WITHOUT rolling sideways
 	var r_air_down := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(12))[0] as StartingGrid.GridRacerState
 	var r_air_up := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(12))[0] as StartingGrid.GridRacerState
-	for r in [r_air_down, r_air_up]:
+	var r_air_left := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(12))[0] as StartingGrid.GridRacerState
+	var r_air_right := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(12))[0] as StartingGrid.GridRacerState
+	for r in [r_air_down, r_air_up, r_air_left, r_air_right]:
 		r.s = start_s
 		r.airborne = true
 		r.air_time = 0.2
@@ -152,6 +174,7 @@ func _test_expert_driving_physics(assert_fn: Callable) -> void:
 		r.right = Vector3(1.0, 0.0, 0.0)
 		r.pitch_vel = 0.0
 		r.roll_vel = 0.0
+		r.yaw_vel = 0.0
 
 	var in_down := SimTypes.ControlInputData.new()
 	in_down.drive_mode = "expert"
@@ -159,12 +182,22 @@ func _test_expert_driving_physics(assert_fn: Callable) -> void:
 	var in_up := SimTypes.ControlInputData.new()
 	in_up.drive_mode = "expert"
 	in_up.air_pitch = -1.0
+	var in_left := SimTypes.ControlInputData.new()
+	in_left.drive_mode = "expert"
+	in_left.steer = -1.0
+	var in_right := SimTypes.ControlInputData.new()
+	in_right.drive_mode = "expert"
+	in_right.steer = 1.0
 
 	var sc_air_a := RigidBody.PhysicsScratch.new()
 	var sc_air_b := RigidBody.PhysicsScratch.new()
+	var sc_air_c := RigidBody.PhysicsScratch.new()
+	var sc_air_d := RigidBody.PhysicsScratch.new()
 	for _i in range(25):
 		AirbornePhysics.step_airborne_physics(r_air_down, course, 1.0 / 120.0, cfg, -INF, sc_air_a, in_down)
 		AirbornePhysics.step_airborne_physics(r_air_up, course, 1.0 / 120.0, cfg, -INF, sc_air_b, in_up)
+		AirbornePhysics.step_airborne_physics(r_air_left, course, 1.0 / 120.0, cfg, -INF, sc_air_c, in_left)
+		AirbornePhysics.step_airborne_physics(r_air_right, course, 1.0 / 120.0, cfg, -INF, sc_air_d, in_right)
 
 	assert_fn.call(
 		r_air_down.forward.y < -0.1,
@@ -173,6 +206,14 @@ func _test_expert_driving_physics(assert_fn: Callable) -> void:
 	assert_fn.call(
 		r_air_up.forward.y > 0.1,
 		"Expert air_pitch=-1 (S/Down) should tilt nose up mid-air (forward.y=%.3f)" % r_air_up.forward.y
+	)
+	assert_fn.call(
+		r_air_left.forward.x < -0.1 and r_air_left.up.y > 0.99 and absf(r_air_left.pos.x) < 0.01,
+		"Expert A/Left mid-air must rotate nose left (yaw) without rolling sideways or drifting laterally (fwd.x=%.3f up.y=%.3f pos.x=%.3f)" % [r_air_left.forward.x, r_air_left.up.y, r_air_left.pos.x]
+	)
+	assert_fn.call(
+		r_air_right.forward.x > 0.1 and r_air_right.up.y > 0.99 and absf(r_air_right.pos.x) < 0.01,
+		"Expert D/Right mid-air must rotate nose right (yaw) without rolling sideways or drifting laterally (fwd.x=%.3f up.y=%.3f pos.x=%.3f)" % [r_air_right.forward.x, r_air_right.up.y, r_air_right.pos.x]
 	)
 
 
@@ -191,12 +232,12 @@ func _test_show_director_drive_modes(assert_fn: Callable) -> void:
 	assert_fn.call(is_equal_approx(inp.steer, -0.8), "Simple mode accepts steer")
 	assert_fn.call(is_equal_approx(inp.throttle, 0.0) and not inp.brake and is_equal_approx(inp.air_pitch, 0.0) and not inp.tuck, "Simple mode strips throttle/brake/air_pitch/tuck")
 
-	# In expert mode, steer/throttle/brake/air_pitch are accepted and tuck stays false
+	# In expert mode, steer, boost (throttle), brake, and air_pitch are accepted while tuck stays false
 	director.set_drive_mode("expert")
 	director.set_manual_input(0.6, 0.9, true, -0.5)
 	inp = director.get_manual_input()
 	assert_fn.call(director.drive_mode == "expert", "set_drive_mode switches to expert")
-	assert_fn.call(is_equal_approx(inp.steer, 0.6) and is_equal_approx(inp.throttle, 0.9) and inp.brake and is_equal_approx(inp.air_pitch, -0.5) and not inp.tuck, "Expert mode accepts steer/throttle/brake/air_pitch and disables tuck")
+	assert_fn.call(is_equal_approx(inp.steer, 0.6) and is_equal_approx(inp.throttle, 0.9) and inp.brake and is_equal_approx(inp.air_pitch, -0.5) and not inp.tuck, "Expert mode accepts steer/boost/brake/air_pitch and disables tuck")
 
 	# In auto mode, inputs are zeroed
 	director.set_drive_mode("auto")

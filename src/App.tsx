@@ -247,6 +247,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [userShows, setUserShows] = useState<ShowPreset[]>(() => loadUserShowPresets());
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoritePresetIds());
   const [playerCar, setPlayerCar] = useState<CarCustomization>(() => loadSavedCar());
+  const [useCustomPlayerCar, setUseCustomPlayerCar] = useState<boolean>(false);
 
   const [remoteRoomCode, setRemoteRoomCode] = useState<string | null>(null);
   const [remoteConnecting, setRemoteConnecting] = useState<boolean>(false);
@@ -297,7 +298,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [muted, setMuted] = useState<boolean>(false);
   const [audioNeedsUnlock, setAudioNeedsUnlock] = useState<boolean>(true);
   const [hudControlsVisible, setHudControlsVisible] = useState<boolean>(true);
-  const [shuffleTrackSignal, setShuffleTrackSignal] = useState<number>(0);
   const [sirenPulseSignal, setSirenPulseSignal] = useState<number>(0);
 
   const diagListenerRef = useRef<((diag: RenderDiagnostics) => void) | null>(null);
@@ -309,6 +309,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     airPitch: 0,
   });
   const syncDriveInputRef = useRef<(() => void) | null>(null);
+  const nudgePackRef = useRef<((kind: 'drop' | 'rail-kick' | 'speed-pulse') => void) | null>(null);
   const recorderRef = useRef<ViewportRecorderHandle | null>(null);
   const remoteRoomRef = useRef<TvRemoteRoomHandle | null>(null);
   const activeShowRef = useRef<ShowPreset>(activeShow);
@@ -439,6 +440,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
 
   const handleCarChange = useCallback((next: CarCustomization) => {
     setPlayerCar(next);
+    setUseCustomPlayerCar(true);
     saveCarCustomization(next);
   }, []);
 
@@ -517,7 +519,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setLastSnapshot(null);
     setIsPaused(false);
     setRaceRunId((n) => n + 1);
-    setShuffleTrackSignal((n) => n + 1);
   }, []);
 
   const handleRestartShow = useCallback(() => {
@@ -565,6 +566,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       const nextShow = pickNextVarietyShow(activeShow, allPresets, nextStage);
       setActiveShow(nextShow);
     }
+    setRaceRunId((n) => n + 1);
   }, [activeShow, allPresets, endlessStage]);
 
   const handleCameraCycle = useCallback(() => {
@@ -663,14 +665,17 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setDriveMode(nextMode);
     setLastSnapshot(null);
     setIsPaused(false);
+    if (nextMode !== 'auto' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
   }, []);
 
   const handleSyncTouchDriveInput = useCallback(() => {
     syncDriveInputRef.current?.();
   }, []);
 
-  const handleNudgePack = useCallback((_kind: 'drop' | 'rail-kick' | 'speed-pulse') => {
-    setRaceRunId((n) => n + 1);
+  const handleNudgePack = useCallback((kind: 'drop' | 'rail-kick' | 'speed-pulse') => {
+    nudgePackRef.current?.(kind);
   }, []);
 
   const handlePulseSiren = useCallback(() => {
@@ -975,12 +980,14 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           simSpeed={activeShow.physics.simSpeed}
           soundPack={activeShow.soundPack ?? 'plastic-toy'}
           muted={muted}
+          autoVariety={Boolean(activeShow.autoVariety)}
+          playerCar={useCustomPlayerCar ? playerCar : null}
           viewportFraming={viewportFraming}
           graphicsQuality={graphicsQuality}
           qualityMode={remoteQualityMode}
           cleanRecordingMode={cleanRecordingMode}
-          shuffleTrackSignal={shuffleTrackSignal}
           sirenPulseSignal={sirenPulseSignal}
+          nudgePackRef={nudgePackRef}
           recorderRef={recorderRef}
           touchInputRef={touchInputRef}
           syncDriveInputRef={syncDriveInputRef}
@@ -1122,10 +1129,14 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
             onChange={handleCarChange}
             onBack={() => setUiTier('drawer')}
             onRace={() => {
+              setUseCustomPlayerCar(true);
               setDriveMode((prev) => (prev === 'auto' ? 'simple' : prev));
               setLastSnapshot(null);
               setIsPaused(false);
               setUiTier('live');
+              if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
               setRaceRunId((n) => n + 1);
             }}
           />

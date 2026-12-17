@@ -1,8 +1,10 @@
 import type {
   CameraMode,
+  CarCustomization,
   CustomCameraRig,
   DriveMode,
   LightingMode,
+  PhysicsConfig,
   QualityMode,
   ShowPreset,
   SirenMode,
@@ -113,6 +115,11 @@ export interface PlayhouseGodotWindowApi {
   setEmbeddedMode(embedded: boolean): void;
   setDriveMode?(mode: string): void;
   setDriveInput?(steer: number, throttle: number, brake: boolean, airPitch: number): void;
+  setPhysicsConfig?(physicsJson: string): void;
+  setAutoVariety?(enabled: boolean): void;
+  setPlayerCar?(carJson: string | null): void;
+  nudgePack?(kind: string): void;
+  setCameraPointer?(orbitAngle: number, zoomOffset: number): void;
 }
 
 export interface GodotRuntimeModule {
@@ -204,6 +211,11 @@ export interface GodotBridgeClient {
   setEmbeddedMode(embedded: boolean): void;
   setDriveMode(mode: DriveMode | string): void;
   setDriveInput(steer: number, throttle: number, brake: boolean, airPitch: number): void;
+  setPhysicsConfig(physics: Partial<PhysicsConfig> | string): void;
+  setAutoVariety(enabled: boolean): void;
+  setPlayerCar(car: CarCustomization | string | null): void;
+  nudgePack(kind: 'drop' | 'rail-kick' | 'speed-pulse'): void;
+  setCameraPointer(orbitAngle: number, zoomOffset: number): void;
   subscribeEvents(listener: GodotEventListener): () => void;
   getQueuedCommandCount(): number;
   dispose(): void;
@@ -225,7 +237,11 @@ type QueuedCommand =
   | { method: 'setQualityMode'; args: [string] }
   | { method: 'setMuted'; args: [boolean] }
   | { method: 'setEmbeddedMode'; args: [boolean] }
-  | { method: 'setDriveMode'; args: [string] };
+  | { method: 'setDriveMode'; args: [string] }
+  | { method: 'setPhysicsConfig'; args: [string] }
+  | { method: 'setAutoVariety'; args: [boolean] }
+  | { method: 'setPlayerCar'; args: [string | null] }
+  | { method: 'nudgePack'; args: ['drop' | 'rail-kick' | 'speed-pulse'] };
 
 const DEFAULT_GODOT_BASE_URL = './godot/';
 const EXECUTABLE_BASENAME = 'playhouse';
@@ -719,6 +735,18 @@ function dispatchCommandToApi(api: PlayhouseGodotWindowApi, cmd: QueuedCommand):
     case 'setDriveMode':
       api.setDriveMode?.(cmd.args[0]);
       return;
+    case 'setPhysicsConfig':
+      api.setPhysicsConfig?.(cmd.args[0]);
+      return;
+    case 'setAutoVariety':
+      api.setAutoVariety?.(cmd.args[0]);
+      return;
+    case 'setPlayerCar':
+      api.setPlayerCar?.(cmd.args[0]);
+      return;
+    case 'nudgePack':
+      api.nudgePack?.(cmd.args[0]);
+      return;
   }
 }
 
@@ -1062,6 +1090,33 @@ export function loadGodotWebEngine(
           Number.isFinite(throttle) ? Math.max(0, Math.min(1, throttle)) : 0,
           Boolean(brake),
           Number.isFinite(airPitch) ? Math.max(-1, Math.min(1, airPitch)) : 0,
+        );
+      } catch {
+        // Swallow host bridge call exceptions to preserve React stability
+      }
+    },
+    setPhysicsConfig(physics: Partial<PhysicsConfig> | string) {
+      const json = typeof physics === 'string' ? physics : JSON.stringify(physics);
+      sendOrQueue({ method: 'setPhysicsConfig', args: [json] });
+    },
+    setAutoVariety(enabled: boolean) {
+      sendOrQueue({ method: 'setAutoVariety', args: [Boolean(enabled)] });
+    },
+    setPlayerCar(car: CarCustomization | string | null) {
+      const json = car === null ? null : typeof car === 'string' ? car : JSON.stringify(car);
+      sendOrQueue({ method: 'setPlayerCar', args: [json] });
+    },
+    nudgePack(kind: 'drop' | 'rail-kick' | 'speed-pulse') {
+      sendOrQueue({ method: 'nudgePack', args: [kind] });
+    },
+    setCameraPointer(orbitAngle: number, zoomOffset: number) {
+      if (disposed || !isReady) return;
+      const api = getActiveApi();
+      if (!api?.setCameraPointer) return;
+      try {
+        api.setCameraPointer(
+          Number.isFinite(orbitAngle) ? orbitAngle : 0,
+          Number.isFinite(zoomOffset) ? zoomOffset : 0,
         );
       } catch {
         // Swallow host bridge call exceptions to preserve React stability
