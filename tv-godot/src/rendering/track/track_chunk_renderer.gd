@@ -27,6 +27,8 @@ var _desired_trans_rails: bool = true
 
 var _chunk_records: Array[_ChunkRecord] = []
 var _chunk_ids_map: Dictionary = {}
+var _pending_chunk_slices: Array[SimTypes.TrackChunkSliceData] = []
+var _pending_chunk_ids: Dictionary = {}
 
 var _chunks_root: Node3D = null
 var _pylons_mm: MultiMeshInstance3D = null
@@ -59,6 +61,10 @@ func get_materials() -> TrackMaterials:
 
 func get_active_chunk_count() -> int:
 	return _chunk_records.size()
+
+
+func get_pending_chunk_count() -> int:
+	return _pending_chunk_slices.size()
 
 
 func get_active_chunk_ids() -> PackedInt32Array:
@@ -147,18 +153,44 @@ func setup_course(
 	apply_quality_profile(_quality_profile)
 
 
-func sync_with_course(course: SimTypes.TrackCourseData) -> void:
+func sync_with_course(course: SimTypes.TrackCourseData, max_builds_per_call: int = -1) -> void:
 	if course == null or _materials == null:
 		return
+	_course = course
 	var chunks: Array[SimTypes.TrackChunkSliceData] = TrackGeometry.get_chunks(course)
 	var wanted_ids: Dictionary = {}
 	var changed: bool = false
+	var built_now: int = 0
+
+	if max_builds_per_call < 0:
+		_pending_chunk_slices.clear()
+		_pending_chunk_ids.clear()
 
 	for slice in chunks:
 		wanted_ids[slice.id] = true
-		if not _chunk_ids_map.has(slice.id):
+		if _chunk_ids_map.has(slice.id):
+			continue
+		if max_builds_per_call < 0 or built_now < max_builds_per_call:
+			if _pending_chunk_ids.has(slice.id):
+				_remove_pending_slice(slice.id)
 			_add_chunk_internal(course, slice)
+			built_now += 1
 			changed = true
+		elif not _pending_chunk_ids.has(slice.id):
+			_pending_chunk_slices.append(slice)
+			_pending_chunk_ids[slice.id] = true
+
+	if not _pending_chunk_slices.is_empty():
+		var p_keep: int = 0
+		for pi in range(_pending_chunk_slices.size()):
+			var p_slice := _pending_chunk_slices[pi]
+			if wanted_ids.has(p_slice.id) and not _chunk_ids_map.has(p_slice.id):
+				_pending_chunk_slices[p_keep] = p_slice
+				p_keep += 1
+			else:
+				_pending_chunk_ids.erase(p_slice.id)
+		if p_keep < _pending_chunk_slices.size():
+			_pending_chunk_slices.resize(p_keep)
 
 	var keep_idx: int = 0
 	for i in range(_chunk_records.size()):
@@ -181,12 +213,37 @@ func sync_with_course(course: SimTypes.TrackCourseData) -> void:
 func sync_endless_chunks(
 	course: SimTypes.TrackCourseData,
 	lead_s: float,
-	min_keep_s: float = -1.0
+	min_keep_s: float = -1.0,
+	max_builds_per_call: int = -1
 ) -> void:
 	if course == null or not course.is_endless_demo:
 		return
 	EndlessStream.advance_endless_course(course, lead_s, min_keep_s)
-	sync_with_course(course)
+	sync_with_course(course, max_builds_per_call)
+
+
+func _remove_pending_slice(chunk_id: int) -> void:
+	_pending_chunk_ids.erase(chunk_id)
+	for i in range(_pending_chunk_slices.size()):
+		if _pending_chunk_slices[i].id == chunk_id:
+			_pending_chunk_slices.remove_at(i)
+			return
+
+
+func _drain_pending_chunk_budget(max_builds: int = 1) -> void:
+	if max_builds <= 0 or _pending_chunk_slices.is_empty() or _course == null or _materials == null:
+		return
+	var built: int = 0
+	while built < max_builds and not _pending_chunk_slices.is_empty():
+		var slice := _pending_chunk_slices[0]
+		_pending_chunk_slices.remove_at(0)
+		_pending_chunk_ids.erase(slice.id)
+		if _chunk_ids_map.has(slice.id):
+			continue
+		_add_chunk_internal(_course, slice)
+		built += 1
+	if built > 0:
+		_rebuild_prop_multimeshes()
 
 
 func append_chunk(course: SimTypes.TrackCourseData, slice: SimTypes.TrackChunkSliceData) -> void:
@@ -273,6 +330,7 @@ func set_start_countdown_state(lit_count: int, all_green: bool = false) -> void:
 func update_visuals(dt: float, sim_scale: float = 1.0) -> void:
 	if _materials == null:
 		return
+	_drain_pending_chunk_budget(1)
 	var safe_dt: float = maxf(0.0, dt)
 	_elapsed += safe_dt
 	_materials.set_booster_sim_scale(sim_scale)
@@ -284,6 +342,8 @@ func _clear_course_chunks() -> void:
 		_free_chunk_record(rec)
 	_chunk_records.clear()
 	_chunk_ids_map.clear()
+	_pending_chunk_slices.clear()
+	_pending_chunk_ids.clear()
 	_buoy_foam_xforms.clear()
 	_roller_bases.clear()
 	_roller_dirs.resize(0)

@@ -15,6 +15,7 @@ if ! command -v godot >/dev/null 2>&1 || ! command -v keytool >/dev/null 2>&1; t
     ANDROID_VERSION_NAME \
     ANDROID_PACKAGE_ID \
     ANDROID_APP_NAME \
+    ANDROID_ABI \
     APK_OUTPUT_NAME \
     REQUIRE_PERSISTENT_KEYSTORE \
     PLAYHOUSE_FIREBASE_API_KEY \
@@ -138,7 +139,7 @@ export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="${ks_path}"
 export GODOT_ANDROID_KEYSTORE_RELEASE_USER="${ks_alias}"
 export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="${ks_pass}"
 
-if [[ -n "${ANDROID_VERSION_CODE:-}" || -n "${ANDROID_VERSION_NAME:-}" || -n "${ANDROID_PACKAGE_ID:-}" || -n "${ANDROID_APP_NAME:-}" ]]; then
+if [[ -n "${ANDROID_VERSION_CODE:-}" || -n "${ANDROID_VERSION_NAME:-}" || -n "${ANDROID_PACKAGE_ID:-}" || -n "${ANDROID_APP_NAME:-}" || -n "${ANDROID_ABI:-}" ]]; then
   presets_file="${PROJECT_DIR}/export_presets.cfg"
   project_file="${PROJECT_DIR}/project.godot"
   presets_backup="$(mktemp /tmp/playhouse-export-presets-XXXXXX.cfg)"
@@ -151,17 +152,19 @@ if [[ -n "${ANDROID_VERSION_CODE:-}" || -n "${ANDROID_VERSION_NAME:-}" || -n "${
     "${ANDROID_VERSION_CODE:-}" \
     "${ANDROID_VERSION_NAME:-}" \
     "${ANDROID_PACKAGE_ID:-}" \
-    "${ANDROID_APP_NAME:-}" <<'PY'
+    "${ANDROID_APP_NAME:-}" \
+    "${ANDROID_ABI:-}" <<'PY'
 import re
 import sys
 
-presets_path, project_path, version_code, version_name, package_id, app_name = (
+presets_path, project_path, version_code, version_name, package_id, app_name, abi_mode = (
     sys.argv[1],
     sys.argv[2],
     sys.argv[3].strip(),
     sys.argv[4].strip(),
     sys.argv[5].strip(),
     sys.argv[6].strip(),
+    sys.argv[7].strip().lower(),
 )
 with open(presets_path, "r", encoding="utf-8") as fh:
     content = fh.read()
@@ -233,12 +236,42 @@ if app_name:
     if pcount != 1:
         raise SystemExit("ERROR: Could not locate config/name in tv-godot/project.godot")
 
+if abi_mode:
+    abi_map = {
+        "universal": ("true", "true"),
+        "arm64-v8a": ("true", "false"),
+        "arm64": ("true", "false"),
+        "armeabi-v7a": ("false", "true"),
+        "armv7": ("false", "true"),
+    }
+    if abi_mode not in abi_map:
+        raise SystemExit(
+            f"ERROR: Invalid ANDROID_ABI {abi_mode!r}. Expected one of: universal, arm64-v8a, armeabi-v7a"
+        )
+    arm64_val, armv7_val = abi_map[abi_mode]
+    content, c64 = re.subn(
+        r'^architectures/arm64-v8a=(true|false)$',
+        f'architectures/arm64-v8a={arm64_val}',
+        content,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    content, c32 = re.subn(
+        r'^architectures/armeabi-v7a=(true|false)$',
+        f'architectures/armeabi-v7a={armv7_val}',
+        content,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if c64 != 1 or c32 != 1:
+        raise SystemExit("ERROR: Could not locate architectures/arm64-v8a and architectures/armeabi-v7a in tv-godot/export_presets.cfg")
+
 with open(presets_path, "w", encoding="utf-8") as fh:
     fh.write(content)
 with open(project_path, "w", encoding="utf-8") as pfh:
     pfh.write(proj_content)
 PY
-  echo "==> Applied Android APK overrides: package=${ANDROID_PACKAGE_ID:-unchanged}, name=${ANDROID_APP_NAME:-unchanged}, versionCode=${ANDROID_VERSION_CODE:-unchanged}, versionName=${ANDROID_VERSION_NAME:-unchanged}"
+  echo "==> Applied Android APK overrides: package=${ANDROID_PACKAGE_ID:-unchanged}, name=${ANDROID_APP_NAME:-unchanged}, abi=${ANDROID_ABI:-universal}, versionCode=${ANDROID_VERSION_CODE:-unchanged}, versionName=${ANDROID_VERSION_NAME:-unchanged}"
 fi
 
 if [[ -n "${PLAYHOUSE_FIREBASE_API_KEY:-}" || -n "${PLAYHOUSE_FIREBASE_PROJECT_ID:-}" || -n "${PLAYHOUSE_REMOTE_BASE_URL:-}" || -n "${ANDROID_VERSION_NAME:-}" || -n "${ANDROID_VERSION_CODE:-}" || -n "${PLAYHOUSE_RELEASE_CHANNEL:-}" || -n "${PLAYHOUSE_RELEASES_API_URL:-}" ]]; then

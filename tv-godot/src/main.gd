@@ -313,6 +313,8 @@ func set_embedded_mode(embedded: bool) -> void:
 	if embedded:
 		if _perf_profiler != null and _perf_profiler.is_profiler_enabled():
 			_perf_profiler.disable_profiler(true)
+		if _perf_scaler != null and _perf_scaler.get_fps_cap() != TvPerfScaler.FPS_CAP_OFF:
+			_perf_scaler.set_fps_cap(TvPerfScaler.FPS_CAP_OFF)
 		if _preset_picker != null and _preset_picker.is_open():
 			_preset_picker.close()
 		if _qr_overlay != null and _qr_overlay.is_open():
@@ -485,6 +487,58 @@ func _start_shader_warmup() -> void:
 	sky_mat.shader = SkyDome.SKY_DOME_SHADER
 	_add_warmup_mesh(root, tiny_quad, sky_mat)
 
+	# Extended Stage 4.4: warm up core StandardMaterial3D Vulkan PSO permutations
+	# (opaque textured+vertex-color deck, opaque vertex-color props/hardware,
+	# clear alpha track/trough, transparent foam/contact-shadow, additive flame,
+	# and unshaded vertex-color particles) so preset switches never compile mid-race.
+	var tiny_img := Image.create(2, 2, false, Image.FORMAT_RGB8)
+	tiny_img.fill(Color.WHITE)
+	var tiny_tex := ImageTexture.create_from_image(tiny_img)
+
+	var opaque_deck_mat := StandardMaterial3D.new()
+	opaque_deck_mat.albedo_texture = tiny_tex
+	opaque_deck_mat.vertex_color_use_as_albedo = true
+	opaque_deck_mat.emission_enabled = true
+	opaque_deck_mat.emission = Color.WHITE
+	opaque_deck_mat.emission_energy_multiplier = 0.1
+	_add_warmup_mesh(root, tiny_quad, opaque_deck_mat)
+
+	var opaque_vcol_mm_mat := StandardMaterial3D.new()
+	opaque_vcol_mm_mat.vertex_color_use_as_albedo = true
+	opaque_vcol_mm_mat.emission_enabled = true
+	opaque_vcol_mm_mat.emission = Color.WHITE
+	opaque_vcol_mm_mat.emission_energy_multiplier = 0.1
+	_add_warmup_multimesh(root, tiny_quad, opaque_vcol_mm_mat, true, false)
+
+	var clear_deck_mat := StandardMaterial3D.new()
+	clear_deck_mat.albedo_texture = tiny_tex
+	clear_deck_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.45)
+	clear_deck_mat.vertex_color_use_as_albedo = true
+	clear_deck_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	clear_deck_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	clear_deck_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	clear_deck_mat.emission_enabled = true
+	clear_deck_mat.emission = Color.WHITE
+	_add_warmup_mesh(root, tiny_quad, clear_deck_mat)
+
+	var alpha_mm_mat := StandardMaterial3D.new()
+	alpha_mm_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.4)
+	alpha_mm_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	alpha_mm_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_add_warmup_multimesh(root, tiny_quad, alpha_mm_mat, false, false)
+
+	var additive_mm_mat := StandardMaterial3D.new()
+	additive_mm_mat.albedo_color = Color(1.0, 0.7, 0.2, 0.85)
+	additive_mm_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	additive_mm_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	additive_mm_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_add_warmup_multimesh(root, tiny_quad, additive_mm_mat, false, false)
+
+	var particle_mm_mat := StandardMaterial3D.new()
+	particle_mm_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	particle_mm_mat.vertex_color_use_as_albedo = true
+	_add_warmup_multimesh(root, tiny_quad, particle_mm_mat, true, false)
+
 	_shader_warmup_root = root
 	_shader_warmup_frames = 2
 
@@ -571,6 +625,7 @@ func _apply_quality_profile(profile: RenderQualityProfile) -> void:
 		_director.set_max_physics_substeps(profile.max_physics_substeps)
 		_director.set_physics_hz(profile.physics_hz)
 		_director.set_pose_interpolation_enabled(not profile.disable_pose_interp)
+		_director.set_max_active_cars(profile.max_active_cars)
 	_sync_perf_profiler_state()
 
 
@@ -613,6 +668,7 @@ func _setup_ui_nodes() -> void:
 	_perf_profiler = PerfProfilerOverlay.new()
 	_perf_profiler.diagnostic_scale_changed.connect(_on_perf_diagnostic_scale_changed)
 	_perf_profiler.quality_mode_selected.connect(_on_perf_quality_mode_selected)
+	_perf_profiler.fps_cap_selected.connect(_on_perf_fps_cap_selected)
 	_perf_profiler.profiler_disabled.connect(_on_perf_profiler_disabled)
 	_perf_profiler.controls_bar_closed.connect(_on_perf_controls_bar_closed)
 	_ui_layer.add_child(_perf_profiler)
@@ -666,6 +722,8 @@ func _setup_remote_and_director() -> void:
 
 	_director.auto_loop_rounds = not _embedded_mode
 	_director.use_drive_camera = not _embedded_mode
+	if _perf_scaler != null and _perf_scaler.get_quality_profile() != null:
+		_director.set_max_active_cars(_perf_scaler.get_quality_profile().max_active_cars)
 	_director.initialize(null, _remote_receiver)
 	if _hud != null:
 		_hud.set_drive_mode(_director.drive_mode)
@@ -1194,7 +1252,7 @@ func _on_pause_changed(paused: bool) -> void:
 
 func _on_endless_chunks_changed() -> void:
 	if _track_renderer != null and _director != null and _director.course != null:
-		_track_renderer.sync_with_course(_director.course)
+		_track_renderer.sync_with_course(_director.course, 1)
 
 
 func _on_fanfare_requested(is_victory: bool) -> void:
@@ -1307,6 +1365,12 @@ func _on_perf_quality_mode_selected(quality_mode: String) -> void:
 	_sync_perf_profiler_state()
 
 
+func _on_perf_fps_cap_selected(fps_cap: int) -> void:
+	if _perf_scaler != null:
+		_perf_scaler.set_fps_cap(fps_cap)
+	_sync_perf_profiler_state()
+
+
 func _on_perf_profiler_disabled() -> void:
 	if _hud != null:
 		_hud.set_perf_enabled(false)
@@ -1323,12 +1387,14 @@ func _sync_perf_profiler_state() -> void:
 	var q_mode: String = _perf_scaler.get_quality_mode() if _perf_scaler != null else "auto"
 	var prof: RenderQualityProfile = _perf_scaler.get_quality_profile() if _perf_scaler != null else _active_quality_profile
 	var eff_scale: float = _perf_scaler.get_effective_viewport_scale(vp_size) if _perf_scaler != null else 1.0
+	var fps_cap: int = _perf_scaler.get_fps_cap() if _perf_scaler != null else TvPerfScaler.FPS_CAP_OFF
 	var preset_lbl: String = ""
 	if _director != null and _director.active_preset != null:
 		var p := _director.active_preset
-		preset_lbl = "%s (%dc %s)" % [p.name, p.car_count, p.lighting_mode.capitalize()]
+		var active_cars: int = _director.racers.size() if not _director.racers.is_empty() else p.car_count
+		preset_lbl = "%s (%dc %s)" % [p.name, active_cars, p.lighting_mode.capitalize()]
 	var phys_hz: float = _director.get_physics_hz() if _director != null else 120.0
-	_perf_profiler.sync_runtime_state(q_mode, prof, eff_scale, vp_size, preset_lbl, phys_hz)
+	_perf_profiler.sync_runtime_state(q_mode, prof, eff_scale, vp_size, preset_lbl, phys_hz, fps_cap)
 
 
 func _on_overlay_closed() -> void:

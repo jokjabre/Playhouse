@@ -89,7 +89,7 @@ jobs:
             fi
             PACKAGE_ID="com.playhouse.tv"
             APP_NAME="Playhouse"
-            APK_NAME="playhouse-tv.apk"
+            APK_STEM="playhouse-tv"
             REMOTE_URL="${BASE_REMOTE}/"
             RELEASES_API_URL="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest"
           else
@@ -98,7 +98,7 @@ jobs:
             VERSION_NAME="${BASE_VER}-dev.${VERSION_CODE}"
             PACKAGE_ID="com.playhouse.tv.dev"
             APP_NAME="Playhouse Dev"
-            APK_NAME="playhouse-tv-dev.apk"
+            APK_STEM="playhouse-tv-dev"
             if [ -n "${INPUT_REMOTE_BASE_URL}" ]; then
               REMOTE_URL="${BASE_REMOTE}/"
             else
@@ -107,16 +107,22 @@ jobs:
             RELEASES_API_URL="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/dev-latest"
           fi
 
+          APK_NAME="${APK_STEM}.apk"
+          APK_ARM64_NAME="${APK_STEM}-arm64.apk"
+          APK_ARMV7_NAME="${APK_STEM}-armv7.apk"
+
           echo "PLAYHOUSE_RELEASE_CHANNEL=${CHANNEL}" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
           echo "ANDROID_PACKAGE_ID=${PACKAGE_ID}" >> "$GITHUB_ENV"
           echo "ANDROID_APP_NAME=${APP_NAME}" >> "$GITHUB_ENV"
           echo "APK_OUTPUT_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          echo "APK_ARM64_NAME=${APK_ARM64_NAME}" >> "$GITHUB_ENV"
+          echo "APK_ARMV7_NAME=${APK_ARMV7_NAME}" >> "$GITHUB_ENV"
           echo "PLAYHOUSE_REMOTE_BASE_URL=${REMOTE_URL}" >> "$GITHUB_ENV"
           echo "PLAYHOUSE_RELEASES_API_URL=${RELEASES_API_URL}" >> "$GITHUB_ENV"
 
-          echo "Resolved Android APK build: channel=${CHANNEL}, app=${APP_NAME} (${PACKAGE_ID}), version=${VERSION_NAME} (code ${VERSION_CODE}), apk=${APK_NAME}, remote=${REMOTE_URL}"
+          echo "Resolved Android APK build: channel=${CHANNEL}, app=${APP_NAME} (${PACKAGE_ID}), version=${VERSION_NAME} (code ${VERSION_CODE}), apks=${APK_NAME}/${APK_ARM64_NAME}/${APK_ARMV7_NAME}, remote=${REMOTE_URL}"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -167,28 +173,40 @@ jobs:
             echo "::warning::No ANDROID_KEYSTORE_BASE64 secret configured; building with a temporary signing key (future updates will require uninstalling first). Run ./scripts/generate-android-keystore.sh to enable in-place updates."
           fi
 
-      - name: Build signed native Godot 4 Android TV APK
+      - name: Build signed native Godot 4 Android TV APKs (universal + ABI-split)
         env:
           PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
           PLAYHOUSE_FIREBASE_API_KEY: ${{ vars.PLAYHOUSE_FIREBASE_API_KEY || secrets.PLAYHOUSE_FIREBASE_API_KEY || vars.VITE_FIREBASE_API_KEY || secrets.VITE_FIREBASE_API_KEY }}
           PLAYHOUSE_FIREBASE_PROJECT_ID: ${{ vars.PLAYHOUSE_FIREBASE_PROJECT_ID || secrets.PLAYHOUSE_FIREBASE_PROJECT_ID || vars.VITE_FIREBASE_PROJECT_ID || secrets.VITE_FIREBASE_PROJECT_ID }}
           REQUIRE_PERSISTENT_KEYSTORE: ${{ inputs.require_persistent_keystore || false }}
-        run: ./docker/godot-android/build-apk.sh
-
-      - name: Verify signed APK
         run: |
-          test -s "${APK_OUTPUT_NAME}"
-          VERIFY_OUT="$(docker run --rm -v "${GITHUB_WORKSPACE}:/workspace" playhouse-godot-android:ci \
-            /opt/android-sdk/build-tools/34.0.0/apksigner verify --verbose --print-certs "/workspace/${APK_OUTPUT_NAME}")"
-          echo "$VERIFY_OUT"
-          CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | awk -F'SHA-256 digest: ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}')"
+          ANDROID_ABI=universal APK_OUTPUT_NAME="${APK_OUTPUT_NAME}" ./docker/godot-android/build-apk.sh
+          ANDROID_ABI=arm64-v8a APK_OUTPUT_NAME="${APK_ARM64_NAME}" ./docker/godot-android/build-apk.sh
+          ANDROID_ABI=armeabi-v7a APK_OUTPUT_NAME="${APK_ARMV7_NAME}" ./docker/godot-android/build-apk.sh
+
+      - name: Verify signed APKs
+        run: |
+          CERT_SHA256=""
+          for apk in "${APK_OUTPUT_NAME}" "${APK_ARM64_NAME}" "${APK_ARMV7_NAME}"; do
+            test -s "${apk}"
+            echo "==> Verifying ${apk} ($(du -h "${apk}" | cut -f1))"
+            VERIFY_OUT="$(docker run --rm -v "${GITHUB_WORKSPACE}:/workspace" playhouse-godot-android:ci \
+              /opt/android-sdk/build-tools/34.0.0/apksigner verify --verbose --print-certs "/workspace/${apk}")"
+            echo "$VERIFY_OUT"
+            if [ -z "${CERT_SHA256}" ]; then
+              CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | awk -F'SHA-256 digest: ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}')"
+            fi
+          done
           echo "APK_CERT_SHA256=${CERT_SHA256:-unknown}" >> "$GITHUB_ENV"
 
-      - name: Upload APK build artifact
+      - name: Upload APK build artifacts
         uses: actions/upload-artifact@v7
         with:
           name: playhouse-tv-${{ env.PLAYHOUSE_RELEASE_CHANNEL }}-apk
-          path: ${{ env.APK_OUTPUT_NAME }}
+          path: |
+            ${{ env.APK_OUTPUT_NAME }}
+            ${{ env.APK_ARM64_NAME }}
+            ${{ env.APK_ARMV7_NAME }}
 
       - name: Publish Stable GitHub Release
         if: env.PLAYHOUSE_RELEASE_CHANNEL == 'stable' && (startsWith(github.ref, 'refs/tags/') || inputs.publish_release)
@@ -205,9 +223,16 @@ jobs:
             - **Channel:** `stable` (`${{ env.ANDROID_PACKAGE_ID }}`)
             - **Version:** `${{ env.ANDROID_VERSION_NAME }}` (`versionCode ${{ env.ANDROID_VERSION_CODE }}`)
             - **Signing:** `${{ env.SIGNING_MODE }}` (`SHA-256: ${{ env.APK_CERT_SHA256 }}`)
+            - **Downloads:**
+              - `${{ env.APK_ARM64_NAME }}` — **Recommended (smallest)** for modern 64-bit Android TVs (Sony Bravia, Nvidia Shield, Google TV)
+              - `${{ env.APK_ARMV7_NAME }}` — Smaller 32-bit build for older TV sticks
+              - `${{ env.APK_OUTPUT_NAME }}` — Universal APK (works on all ARM TVs)
 
-            Download `${{ env.APK_OUTPUT_NAME }}` and see `docs/android-tv-install.md` for installation and in-place update steps.
-          files: ${{ env.APK_OUTPUT_NAME }}
+            See `docs/android-tv-install.md` for installation and in-place update steps.
+          files: |
+            ${{ env.APK_OUTPUT_NAME }}
+            ${{ env.APK_ARM64_NAME }}
+            ${{ env.APK_ARMV7_NAME }}
 
       - name: Sync tv-latest rolling stable release asset
         if: env.PLAYHOUSE_RELEASE_CHANNEL == 'stable' && startsWith(github.ref, 'refs/tags/')
@@ -223,8 +248,11 @@ jobs:
             - **Version:** `${{ env.ANDROID_VERSION_NAME }}` (`versionCode ${{ env.ANDROID_VERSION_CODE }}`)
             - **Signing:** `${{ env.SIGNING_MODE }}` (`SHA-256: ${{ env.APK_CERT_SHA256 }}`)
 
-            For direct downloads, prefer `releases/latest/download/playhouse-tv.apk`.
-          files: ${{ env.APK_OUTPUT_NAME }}
+            For direct downloads, prefer `releases/latest/download/playhouse-tv-arm64.apk` (64-bit TVs) or `releases/latest/download/playhouse-tv.apk` (universal).
+          files: |
+            ${{ env.APK_OUTPUT_NAME }}
+            ${{ env.APK_ARM64_NAME }}
+            ${{ env.APK_ARMV7_NAME }}
 
       - name: Publish Dev rolling prerelease
         if: env.PLAYHOUSE_RELEASE_CHANNEL == 'dev' && (github.event_name == 'push' || inputs.publish_release)
@@ -241,6 +269,11 @@ jobs:
             - **Version:** `${{ env.ANDROID_VERSION_NAME }}` (`versionCode ${{ env.ANDROID_VERSION_CODE }}`)
             - **Commit:** `${{ github.sha }}`
             - **Signing:** `${{ env.SIGNING_MODE }}` (`SHA-256: ${{ env.APK_CERT_SHA256 }}`)
-
-            Direct download: `releases/download/dev-latest/playhouse-tv-dev.apk` (or `https://jokjabre.github.io/Playhouse/dev/download/`).
-          files: ${{ env.APK_OUTPUT_NAME }}
+            - **Downloads:**
+              - `${{ env.APK_ARM64_NAME }}` — **Recommended (smaller)** for 64-bit Android TVs (Bravia / Google TV)
+              - `${{ env.APK_ARMV7_NAME }}` — Smaller 32-bit build for older TV sticks
+              - `${{ env.APK_OUTPUT_NAME }}` — Universal APK (`releases/download/dev-latest/playhouse-tv-dev.apk`)
+          files: |
+            ${{ env.APK_OUTPUT_NAME }}
+            ${{ env.APK_ARM64_NAME }}
+            ${{ env.APK_ARMV7_NAME }}

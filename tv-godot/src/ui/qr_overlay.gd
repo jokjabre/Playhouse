@@ -28,6 +28,7 @@ var _update_btn: Button = null
 var _app_version: String = ""
 var _update_available: bool = false
 var _update_latest_version: String = ""
+var _update_target_abi: String = ""
 var _update_download_url: String = ""
 
 
@@ -97,14 +98,16 @@ func set_update_info(info: UpdateChecker.UpdateInfo) -> void:
 	if info == null or not info.available:
 		_update_available = false
 		_update_latest_version = ""
+		_update_target_abi = ""
 		_update_download_url = ""
 		_focused_action = FOCUS_CLOSE
 	else:
 		_update_available = true
 		_update_latest_version = format_version_label(info.latest_version)
+		_update_target_abi = info.target_abi
 		_update_download_url = info.download_url.strip_edges()
 		if _update_download_url.is_empty():
-			_update_download_url = UpdateChecker.DEFAULT_APK_DOWNLOAD_URL
+			_update_download_url = UpdateChecker.resolve_default_download_url(info.channel, info.target_abi)
 	_refresh_version_ui()
 
 
@@ -186,7 +189,9 @@ func _refresh_version_ui() -> void:
 	if _update_banner != null:
 		_update_banner.visible = _update_available
 	if _update_banner_label != null and _update_available:
-		_update_banner_label.text = "Update available: %s — select Download to install latest APK" % _update_latest_version
+		var abi_label := UpdateChecker.format_abi_label(_update_target_abi)
+		var abi_suffix := (" (%s)" % abi_label) if not abi_label.is_empty() else ""
+		_update_banner_label.text = "Update available: %s%s — select Download to install latest APK" % [_update_latest_version, abi_suffix]
 	if _update_btn != null:
 		_update_btn.visible = _update_available
 		if _update_available:

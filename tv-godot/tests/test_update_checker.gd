@@ -26,6 +26,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_version_comparison(assert_fn)
 	_test_stable_release_parsing(assert_fn)
 	_test_dev_channel_parsing(assert_fn)
+	_test_abi_aware_asset_selection(assert_fn)
 	_test_async_check_with_mock_transport(assert_fn)
 	_test_qr_overlay_rechecks_updates_on_open(assert_fn)
 
@@ -135,6 +136,132 @@ func _test_dev_channel_parsing(assert_fn: Callable) -> void:
 
 	var dev_semver_fallback := UpdateChecker.parse_release_payload(dev_json, "2.0.0-dev.44", UpdateChecker.CHANNEL_DEV, 0)
 	assert_fn.call(dev_semver_fallback.available, "Dev channel falls back to -dev.N comparison when versionCode is 0")
+
+
+func _test_abi_aware_asset_selection(assert_fn: Callable) -> void:
+	assert_fn.call(
+		UpdateChecker.detect_device_abi("arm64") == UpdateChecker.ABI_ARM64,
+		"detect_device_abi maps arm64 runtime arch to arm64"
+	)
+	assert_fn.call(
+		UpdateChecker.detect_device_abi("arm32") == UpdateChecker.ABI_ARMV7,
+		"detect_device_abi maps 32-bit ARM process arch (arm32) to armv7"
+	)
+	assert_fn.call(
+		UpdateChecker.detect_device_abi("x86_64") == UpdateChecker.ABI_UNIVERSAL,
+		"detect_device_abi maps desktop x86_64 to universal"
+	)
+
+	var multi_abi_stable := JSON.stringify({
+		"tag_name": "v2.1.0",
+		"draft": false,
+		"prerelease": false,
+		"assets": [
+			{
+				"name": "playhouse-tv.apk",
+				"browser_download_url": "https://github.com/JokJaBre/Playhouse/releases/download/v2.1.0/playhouse-tv.apk",
+			},
+			{
+				"name": "playhouse-tv-arm64.apk",
+				"browser_download_url": "https://github.com/JokJaBre/Playhouse/releases/download/v2.1.0/playhouse-tv-arm64.apk",
+			},
+			{
+				"name": "playhouse-tv-armv7.apk",
+				"browser_download_url": "https://github.com/JokJaBre/Playhouse/releases/download/v2.1.0/playhouse-tv-armv7.apk",
+			},
+		],
+	})
+
+	var arm32_info := UpdateChecker.parse_release_payload(multi_abi_stable, "1.0.0", UpdateChecker.CHANNEL_STABLE, 0, "arm32")
+	assert_fn.call(arm32_info.target_abi == UpdateChecker.ABI_ARMV7, "32-bit Android targets armv7")
+	assert_fn.call(
+		arm32_info.download_url.ends_with("/playhouse-tv-armv7.apk"),
+		"32-bit Android picks playhouse-tv-armv7.apk even when universal is listed first"
+	)
+
+	var arm64_info := UpdateChecker.parse_release_payload(multi_abi_stable, "1.0.0", UpdateChecker.CHANNEL_STABLE, 0, "arm64")
+	assert_fn.call(arm64_info.target_abi == UpdateChecker.ABI_ARM64, "64-bit Android targets arm64")
+	assert_fn.call(
+		arm64_info.download_url.ends_with("/playhouse-tv-arm64.apk"),
+		"64-bit Android picks playhouse-tv-arm64.apk"
+	)
+
+	var multi_abi_dev := JSON.stringify({
+		"tag_name": "dev-latest",
+		"name": "Playhouse Android TV Dev (v2.1.0-dev.80)",
+		"body": "- **Version:** `2.1.0-dev.80` (`versionCode 80`)",
+		"draft": false,
+		"prerelease": true,
+		"assets": [
+			{
+				"name": "playhouse-tv-dev.apk",
+				"browser_download_url": "https://github.com/JokJaBre/Playhouse/releases/download/dev-latest/playhouse-tv-dev.apk",
+			},
+			{
+				"name": "playhouse-tv-dev-arm64.apk",
+				"browser_download_url": "https://github.com/JokJaBre/Playhouse/releases/download/dev-latest/playhouse-tv-dev-arm64.apk",
+			},
+			{
+				"name": "playhouse-tv-dev-armv7.apk",
+				"browser_download_url": "https://github.com/JokJaBre/Playhouse/releases/download/dev-latest/playhouse-tv-dev-armv7.apk",
+			},
+		],
+	})
+
+	var dev_arm32 := UpdateChecker.parse_release_payload(multi_abi_dev, "2.1.0-dev.79", UpdateChecker.CHANNEL_DEV, 79, "arm32")
+	assert_fn.call(
+		dev_arm32.download_url.ends_with("/playhouse-tv-dev-armv7.apk"),
+		"Dev channel on 32-bit Android selects playhouse-tv-dev-armv7.apk"
+	)
+	var dev_arm64 := UpdateChecker.parse_release_payload(multi_abi_dev, "2.1.0-dev.79", UpdateChecker.CHANNEL_DEV, 79, "arm64")
+	assert_fn.call(
+		dev_arm64.download_url.ends_with("/playhouse-tv-dev-arm64.apk"),
+		"Dev channel on 64-bit Android selects playhouse-tv-dev-arm64.apk"
+	)
+
+	# Legacy release with only universal APK falls back safely on both 32-bit and 64-bit
+	var legacy_release := JSON.stringify({
+		"tag_name": "v1.5.0",
+		"draft": false,
+		"prerelease": false,
+		"assets": [
+			{
+				"name": "playhouse-tv.apk",
+				"browser_download_url": "https://github.com/JokJaBre/Playhouse/releases/download/v1.5.0/playhouse-tv.apk",
+			},
+		],
+	})
+	var legacy_arm32 := UpdateChecker.parse_release_payload(legacy_release, "1.0.0", UpdateChecker.CHANNEL_STABLE, 0, "arm32")
+	assert_fn.call(
+		legacy_arm32.download_url.ends_with("/playhouse-tv.apk"),
+		"32-bit Android falls back cleanly to universal playhouse-tv.apk when split asset is absent"
+	)
+
+	# Missing assets fallback still carries the right ABI filename
+	var empty_assets := JSON.stringify({
+		"tag_name": "v2.2.0",
+		"draft": false,
+		"prerelease": false,
+		"assets": [],
+	})
+	var empty_arm32 := UpdateChecker.parse_release_payload(empty_assets, "1.0.0", UpdateChecker.CHANNEL_STABLE, 0, "arm32")
+	assert_fn.call(
+		empty_arm32.download_url.ends_with("/playhouse-tv-armv7.apk"),
+		"Empty assets fallback on 32-bit Android targets playhouse-tv-armv7.apk"
+	)
+	var empty_arm64 := UpdateChecker.parse_release_payload(empty_assets, "1.0.0", UpdateChecker.CHANNEL_DEV, 10, "arm64")
+	assert_fn.call(
+		empty_arm64.download_url.ends_with("/playhouse-tv-dev-arm64.apk"),
+		"Empty assets fallback on Dev 64-bit targets playhouse-tv-dev-arm64.apk"
+	)
+
+	var qr := QrOverlay.new()
+	qr.set_update_info(arm32_info)
+	assert_fn.call(
+		qr._update_banner_label != null and qr._update_banner_label.text.contains("(32-bit)"),
+		"QrOverlay update banner labels 32-bit target ABI"
+	)
+	qr.free()
 
 
 func _test_async_check_with_mock_transport(assert_fn: Callable) -> void:

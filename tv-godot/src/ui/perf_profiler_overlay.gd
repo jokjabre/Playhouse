@@ -6,6 +6,7 @@ class_name PerfProfilerOverlay extends Control
 
 signal diagnostic_scale_changed(scale_override: float)
 signal quality_mode_selected(quality_mode: String)
+signal fps_cap_selected(fps_cap: int)
 signal profiler_disabled()
 signal controls_bar_closed()
 
@@ -15,8 +16,9 @@ const BTN_SCALE: int = 0
 const BTN_QUALITY: int = 1
 const BTN_PIN: int = 2
 const BTN_RESET: int = 3
-const BTN_WATCH: int = 4
-const BTN_OFF: int = 5
+const BTN_FPS_CAP: int = 4
+const BTN_WATCH: int = 5
+const BTN_OFF: int = 6
 
 const SCALE_PRESETS: PackedFloat32Array = [0.0, 0.35, 0.50, 0.67, 1.0]
 const SCALE_LABELS: Array[String] = [
@@ -55,6 +57,7 @@ var _active_3d_scale: float = 1.0
 var _active_viewport_size: Vector2 = Vector2(1920.0, 1080.0)
 var _active_preset_label: String = ""
 var _active_physics_hz: float = 120.0
+var _active_fps_cap: int = TvPerfScaler.FPS_CAP_OFF
 
 var _card: PanelContainer = null
 var _card_style: StyleBoxFlat = null
@@ -107,6 +110,10 @@ func get_diagnostic_scale_override() -> float:
 
 func get_selected_quality_mode() -> String:
 	return QUALITY_PRESETS[_quality_preset_idx]
+
+
+func get_selected_fps_cap() -> int:
+	return _active_fps_cap
 
 
 func get_fps_text() -> String:
@@ -171,7 +178,8 @@ func sync_runtime_state(
 	effective_scale: float,
 	viewport_size: Vector2,
 	preset_label: String = "",
-	physics_hz: float = -1.0
+	physics_hz: float = -1.0,
+	fps_cap: int = -1
 ) -> void:
 	_active_quality_mode = quality_mode if not quality_mode.is_empty() else "auto"
 	var q_idx: int = QUALITY_PRESETS.find(_active_quality_mode)
@@ -185,6 +193,8 @@ func sync_runtime_state(
 			_active_physics_hz = clampf(profile.physics_hz, 30.0, 240.0)
 	if physics_hz > 0.0:
 		_active_physics_hz = clampf(physics_hz, 30.0, 240.0)
+	if fps_cap >= 0:
+		_active_fps_cap = TvPerfScaler.FPS_CAP_SMOOTH_30 if (fps_cap > 0 and fps_cap <= TvPerfScaler.FPS_CAP_SMOOTH_30) else TvPerfScaler.FPS_CAP_OFF
 	_active_3d_scale = clampf(effective_scale, 0.1, 1.0)
 	if viewport_size.x > 1.0 and viewport_size.y > 1.0:
 		_active_viewport_size = viewport_size
@@ -278,6 +288,16 @@ func _activate_button(idx: int) -> void:
 	elif idx == BTN_RESET:
 		_stats.reset()
 		_refresh_labels()
+	elif idx == BTN_FPS_CAP:
+		_active_fps_cap = (
+			TvPerfScaler.FPS_CAP_OFF
+			if _active_fps_cap == TvPerfScaler.FPS_CAP_SMOOTH_30
+			else TvPerfScaler.FPS_CAP_SMOOTH_30
+		)
+		_stats.reset()
+		_sync_button_labels()
+		fps_cap_selected.emit(_active_fps_cap)
+		_refresh_labels()
 	elif idx == BTN_WATCH:
 		set_controls_open(false)
 		controls_bar_closed.emit()
@@ -325,9 +345,11 @@ func _refresh_labels() -> void:
 				PerfProfilerStats.format_uptime(_live_snap.uptime_sec),
 			]
 			var fps_col := Color(0.24, 0.90, 0.48)
-			if _live_snap.avg_fps < 40.0:
+			var red_cut: float = 23.0 if _active_fps_cap == TvPerfScaler.FPS_CAP_SMOOTH_30 else 40.0
+			var amber_cut: float = 28.0 if _active_fps_cap == TvPerfScaler.FPS_CAP_SMOOTH_30 else 54.0
+			if _live_snap.avg_fps < red_cut:
 				fps_col = Color(0.98, 0.38, 0.42)
-			elif _live_snap.avg_fps < 54.0:
+			elif _live_snap.avg_fps < amber_cut:
 				fps_col = Color(0.98, 0.76, 0.22)
 			_fps_lbl.add_theme_color_override("font_color", fps_col)
 
@@ -345,7 +367,8 @@ func _refresh_labels() -> void:
 		var ren_w: int = int(roundf(_active_viewport_size.x * _active_3d_scale))
 		var ren_h: int = int(roundf(_active_viewport_size.y * _active_3d_scale))
 		var tris_k: float = float(_live_snap.triangles) * 0.001
-		_gpu_lbl.text = "GPU  DC %d  |  Tris %.1fk  |  3D %dx%d (%.2fx)  |  %s [%s]  |  MSAA %s  |  Shdw %s" % [
+		var cap_tag: String = "  |  Cap 30" if _active_fps_cap == TvPerfScaler.FPS_CAP_SMOOTH_30 else ""
+		_gpu_lbl.text = "GPU  DC %d  |  Tris %.1fk  |  3D %dx%d (%.2fx)  |  %s [%s]  |  MSAA %s  |  Shdw %s%s" % [
 			_live_snap.draw_calls,
 			tris_k,
 			ren_w,
@@ -355,6 +378,7 @@ func _refresh_labels() -> void:
 			_active_quality_mode,
 			_active_msaa_text,
 			"On" if _active_shadows_enabled else "Off",
+			cap_tag,
 		]
 
 	if _dev_lbl != null:
@@ -381,6 +405,7 @@ func _sync_button_labels() -> void:
 	_buttons[BTN_SCALE].text = SCALE_LABELS[_scale_preset_idx]
 	_buttons[BTN_QUALITY].text = QUALITY_LABELS[_quality_preset_idx]
 	_buttons[BTN_PIN].text = "Clear Pin A" if _stats.has_baseline() else "Pin A"
+	_buttons[BTN_FPS_CAP].text = "Cap: 30" if _active_fps_cap == TvPerfScaler.FPS_CAP_SMOOTH_30 else "Cap: 60"
 
 
 func _cache_device_info() -> void:
@@ -477,6 +502,7 @@ func _build_layout() -> void:
 		QUALITY_LABELS[0],
 		"Pin A",
 		"Reset",
+		"Cap: 60",
 		"Keep HUD",
 		"Turn Off",
 	]

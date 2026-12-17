@@ -11,12 +11,12 @@
 | Stage | Status | Focus | Primary Bottleneck Addressed |
 | :--- | :--- | :--- | :--- |
 | **Stage 0** | `[x]` Done | Toggleable TV Perf Profiler & Live A/B Diagnostic Harness | Visibility (GPU vs CPU vs Hitch vs Thermal proof) |
-| **Stage 1** | `[x]` Implemented (Re-test TV) | GPU Fillrate, Overdraw, Shaders & Startup Defaults | GPU fragment/fillrate & memory bandwidth |
-| **Stage 2** | `[x]` Implemented (Re-test TV) | CPU & GDScript Simulation / Physics Loop | Weak Cortex-A35/A53 single-core CPU (`CPU Sim`) |
-| **Stage 3** | `[x]` Implemented (Re-test TV) | Draw Calls, Batching, Stylized Shaders & Frustum Culling | GPU driver overhead, richer stylized shaders & excess geometry |
-| **Stage 4** | `[~]` Partial (`4.1`, `4.3`, `4.4` done) | Hitch, Stutter & Micro-Spike Elimination | Frame-time spikes during spawns, textures, shaders & idle polling |
-| **Stage 5** | `[ ]` Pending | Frame Pacing, Thermals & Audio Budget | Thermal throttling after 2–5 min & audio crackles |
-| **Stage 6** | `[ ]` Pending | APK Packaging & RAM Footprint | Storage, install size, cold boot & 1.5–2 GB RAM pressure |
+| **Stage 1** | `[x]` Done (Vulkan won) | GPU Fillrate, Overdraw, Shaders & Startup Defaults | GPU fragment/fillrate & memory bandwidth |
+| **Stage 2** | `[x]` Done | CPU & GDScript Simulation / Physics Loop | Weak Cortex-A35/A53 single-core CPU (`CPU Sim`) |
+| **Stage 3** | `[x]` Done | Draw Calls, Batching, Stylized Shaders & Frustum Culling | GPU driver overhead, richer stylized shaders & excess geometry |
+| **Stage 4** | `[x]` Done (`4.1`–`4.5`) | Hitch, Stutter & Micro-Spike Elimination | Frame-time spikes during spawns, chunks, shaders, pack stress & polling |
+| **Stage 5** | `[x]` Done (`5.1`–`5.2`) | Frame Pacing, Thermals & Audio Budget | Thermal throttling after 2–5 min & audio crackles |
+| **Stage 6** | `[~]` `6.1` Done (`6.2` optional) | APK Packaging & RAM Footprint | Storage, install size, cold boot & 1.5–2 GB RAM pressure |
 
 ---
 
@@ -179,14 +179,14 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
 
 - [x] **4.1 Shrink / Pre-Bake / Shader-ize Procedural Textures (`car_paint.gdshader`, `track_materials.gd`):**
   - Replaced per-car 256×256 CPU livery loops with GPU procedural shader patterns in `car_paint.gdshader`, shrank track deck procedural textures from `256×128 RGBA8` to `128×64 RGB8`, and packed jump lip & finish banner textures into `Image.FORMAT_RGB8`.
-- [ ] **4.2 Spread Endless Chunk Mesh Rebuilds Across Frames (`track_chunk_renderer.gd`):**
-  - Budget at most 1 chunk mesh rebuild per frame and avoid recreating `StandardMaterial3D` / `SurfaceTool` allocations mid-race.
+- [x] **4.2 Spread Endless Chunk Mesh Rebuilds Across Frames (`track_chunk_renderer.gd`, `main.gd`):**
+  - Added bounded per-frame chunk build queue (`sync_with_course(course, 1)` + `_drain_pending_chunk_budget(1)` in `update_visuals()`) so endless streaming builds at most 1 chunk per frame with zero mid-race spikes while keeping synchronous `setup_course()` deterministic.
 - [x] **4.3 Adaptive Idle Polling Backoff for Firebase Phone Remote (`remote_receiver.gd`, `main.gd`):**
   - Back off Firestore REST polling from `0.75s` to `4.0s` while no phone has connected yet, snapping back to `0.75s` immediately when a phone sends a command (`_client_active = true`). Cuts background TLS/JSON main-thread micro-hitches by ~80%.
 - [x] **4.4 Boot Shader Warmup (`main.gd`):**
-  - Stage a tiny 2-frame camera-attached warmup pass during `_ready()` covering `car_paint`, `car_wheel`, `booster_pad`, `booster_roller`, `ocean_fast`, and `sky_dome` pipelines (including instanced MultiMesh variants) and free it automatically after 2 frames so mid-race Vulkan/GLES3 PSO compile hitches are eliminated.
-- [ ] **4.5 Low-Tier Pack Size & Particle Caps (`show_director.gd`, `render_quality_profile.gd`):**
-  - Optional `max_cars` cap on `ultra-low` (e.g. cap 12-car stress shows to 6–8 cars on 1.5 GB / ultra-low hardware, toggleable).
+  - Stage a tiny 2-frame camera-attached warmup pass during `_ready()` covering all 6 custom `.gdshader` pipelines (`car_paint`, `car_wheel`, `booster_pad`, `booster_roller`, `ocean_fast`, `sky_dome`) PLUS all 6 core `StandardMaterial3D` Vulkan PSO permutations (opaque textured deck, opaque vertex-color MultiMesh, clear alpha deck, transparent alpha MultiMesh, additive flame MultiMesh, and unshaded vertex-color particle MultiMesh) and free it automatically after 2 frames.
+- [x] **4.5 Low-Tier Pack Size & Particle Caps (`show_director.gd`, `starting_grid.gd`, `render_quality_profile.gd`, `particle_pool.gd`, `main.gd`):**
+  - Added `max_active_cars` per quality tier (`16` High/Balanced, `10` Performance, `8` Ultra-Low) so 6-car presets stay untouched while 12–16-car stress shows stay fast on low-end TVs, and hid idle `ParticlePool` `MultiMeshInstance3D` when zero particles are active.
 
 ---
 
@@ -194,12 +194,12 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
 
 **Target:** Prevent passive-cooled Android TV boxes from overheating and throttling to erratic 22–41 FPS after 3–5 minutes, and stop audio glitches under load.
 
-- [ ] **5.1 Optional 30 FPS Locked "Cool / Smooth 30" Mode (`tv_perf_scaler.gd`, `render_quality_profile.gd`):**
-  - On TVs that cannot hold steady 60 FPS even at `ultra-low`, offer a clean `Engine.max_fps = 30` (smooth locked 33.3 ms pacing, ~50% lower SoC heat & power) rather than jittery 38–48 FPS judder.
-- [ ] **5.2 Android Audio Buffer & Mixing Optimization (`project.godot`, `sound_engine.gd`, `sound_pack_registry.gd`):**
-  - Increase Android `audio/driver/output_latency` to `30–40 ms` to prevent buffer underruns/crackles on slow TV CPUs.
-  - Lower procedural WAV sample rate on mobile TV (e.g., `22050 Hz` mono) to halve audio RAM and mixer cost.
-  - Skip per-frame pitch/volume updates when muted or gain is `0.0` (avoid redundant `AudioServer` property writes).
+- [x] **5.1 Optional 30 FPS Locked "Cool / Smooth 30" Mode (`tv_perf_scaler.gd`, `perf_profiler_overlay.gd`, `main.gd`):**
+  - Added toggleable `Cap: 60 / Cap: 30` (`Engine.max_fps = 30`) on `TvPerfScaler` + `PerfProfilerOverlay` with cap-aware auto-scaler thresholds (`drop < 26 FPS`, `hitch >= 50 ms`) so passive-cooled TVs can run cool and judder-free at locked 30 FPS without falsely triggering quality drops.
+- [x] **5.2 Android Audio Buffer & Mixing Optimization (`project.godot`, `sound_engine.gd`, `sound_pack_registry.gd`):**
+  - Set `audio/driver/output_latency.android=35` in `project.godot` to prevent buffer underruns/crackles on slow TV CPUs.
+  - Confirmed `SoundPackRegistry` already bakes mono WAV banks at `22050 Hz`.
+  - Added dirty-checked per-slot pitch/volume caching in `SoundEngine._sync_loop_player()` so muted, paused, silent, or steady-state frames skip redundant `AudioStreamPlayer` property writes.
 
 ---
 
@@ -207,7 +207,7 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
 
 **Target:** Faster installs, smaller storage footprint, lower RAM pressure on 1.5–2 GB TV sticks.
 
-- [ ] **6.1 ABI-Split APKs (`export_presets.cfg`, `.github/workflows/build-tv-apk.yml`, `docker/godot-android/build-apk.sh`):**
-  - Produce separate `arm64-v8a` (modern TVs) and `armeabi-v7a` (older 32-bit Android TVs) APKs instead of a single fat APK (~40–50% smaller download/install).
-- [ ] **6.2 Stripped Custom Godot 4.4 Android Export Template (Optional):**
-  - Compile an export template with unused engine modules disabled (`physics_2d`, `physics_3d`/Jolt/GodotPhysics, `navigation`, `xr`, `openxr`, `webrtc`, `websocket`, `text_server_adv`, etc.) to shrink binary size, cold boot time, and RAM usage.
+- [x] **6.1 ABI-Split APKs (`docker/godot-android/build-apk.sh`, `.github/workflows/build-tv-apk.yml`):**
+  - Added `ANDROID_ABI` (`universal` | `arm64-v8a` | `armeabi-v7a`) support to `build-apk.sh` and updated GitHub Actions to build, verify, and publish smaller `-arm64.apk` and `-armv7.apk` APKs alongside the canonical universal `playhouse-tv.apk` / `playhouse-tv-dev.apk` filenames.
+- [ ] **6.2 Stripped Custom Godot 4.4 Android Export Template (Optional / Deferred):**
+  - Deferred — pure Godot 4.4 stock export templates keep CI fast and zero-maintenance; revisit only if a 1.5 GB RAM TV stick hits OOM.

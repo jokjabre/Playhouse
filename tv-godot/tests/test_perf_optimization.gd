@@ -27,6 +27,10 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_60hz_physics_skip_interp_and_collisions(assert_fn)
 	_test_60hz_sub_frame_interpolation_no_pause_or_snap(assert_fn)
 	_test_remote_receiver_idle_polling_backoff(assert_fn)
+	_test_stage4_budgeted_chunk_streaming(assert_fn)
+	_test_stage4_low_tier_pack_size_cap(assert_fn)
+	_test_stage5_smooth_30_fps_cap(assert_fn)
+	_test_stage5_audio_dirty_writes_and_idle_particles(assert_fn)
 
 
 func _test_low_end_tv_hardware_detection_and_720p_cap(assert_fn: Callable) -> void:
@@ -363,3 +367,176 @@ func _test_remote_receiver_idle_polling_backoff(assert_fn: Callable) -> void:
 		is_equal_approx(recv.get_effective_poll_interval_sec(), RemoteReceiver.IDLE_POLL_INTERVAL_SEC),
 		"Deactivating phone client returns polling to idle 4.0s backoff"
 	)
+
+
+func _test_stage4_budgeted_chunk_streaming(assert_fn: Callable) -> void:
+	var course := TrackGenerator.resolve_course("endless-no-finish", "random", 202604, 1, 4)
+	assert_fn.call(course.is_endless_demo, "endless-no-finish preset creates an endless streaming course")
+	var renderer := TrackChunkRenderer.new()
+	renderer.setup_course(course, PhysicsConfig.get_default_config(), "day")
+	var initial_chunks: int = renderer.get_active_chunk_count()
+	assert_fn.call(initial_chunks > 0 and renderer.get_pending_chunk_count() == 0, "setup_course builds initial chunks synchronously with 0 pending")
+
+	# Advance far enough ahead that EndlessStream emits multiple new chunks at once.
+	var emitted := EndlessStream.advance_endless_course(course, course.total_length + 320.0)
+	assert_fn.call(emitted.size() >= 2, "EndlessStream emits multiple chunks when advancing far ahead (got %d)" % emitted.size())
+
+	# Stage 4.2: sync_with_course(course, 1) builds at most 1 chunk immediately and queues the rest.
+	renderer.sync_with_course(course, 1)
+	var pending_after_sync: int = renderer.get_pending_chunk_count()
+	assert_fn.call(
+		pending_after_sync == emitted.size() - 1,
+		"Budgeted sync builds 1 chunk immediately and queues remaining %d (got pending=%d)" % [emitted.size() - 1, pending_after_sync]
+	)
+
+	# Each update_visuals() frame drains at most 1 queued chunk.
+	var before_drain: int = renderer.get_pending_chunk_count()
+	renderer.update_visuals(1.0 / 60.0, 1.0)
+	assert_fn.call(
+		renderer.get_pending_chunk_count() == maxi(0, before_drain - 1),
+		"update_visuals drains exactly 1 queued chunk per frame"
+	)
+
+	var safety: int = 0
+	while renderer.get_pending_chunk_count() > 0 and safety < 32:
+		renderer.update_visuals(1.0 / 60.0, 1.0)
+		safety += 1
+	assert_fn.call(
+		renderer.get_pending_chunk_count() == 0
+		and renderer.get_active_chunk_count() == TrackGeometry.get_chunks(course).size(),
+		"All queued endless chunks finish draining cleanly across subsequent frames"
+	)
+	renderer.teardown()
+	renderer.free()
+
+
+func _test_stage4_low_tier_pack_size_cap(assert_fn: Callable) -> void:
+	var high_p := RenderQualityProfile.for_level(0, true)
+	var bal_p := RenderQualityProfile.for_level(1, true)
+	var perf_p := RenderQualityProfile.for_level(2, true)
+	var ultra_p := RenderQualityProfile.for_level(3, true)
+	assert_fn.call(
+		high_p.max_active_cars == 16 and bal_p.max_active_cars == 16
+		and perf_p.max_active_cars == 10 and ultra_p.max_active_cars == 8,
+		"RenderQualityProfile sets max_active_cars tiers (16 / 16 / 10 / 8)"
+	)
+
+	var director := ShowDirector.new(991)
+	var stress_preset := PresetLoader.get_default_factory_preset()
+	stress_preset.car_count = 16
+
+	director.set_max_active_cars(ultra_p.max_active_cars)
+	director.initialize(stress_preset)
+	assert_fn.call(
+		director.racers.size() == 8,
+		"Ultra-low pack cap clamps 16-car stress preset to 8 racers (got %d)" % director.racers.size()
+	)
+
+	director.set_max_active_cars(perf_p.max_active_cars)
+	director.reset_round()
+	assert_fn.call(
+		director.racers.size() == 10,
+		"Performance pack cap clamps 16-car stress preset to 10 racers (got %d)" % director.racers.size()
+	)
+
+	var normal_preset := PresetLoader.get_default_factory_preset()
+	normal_preset.car_count = 6
+	director.set_max_active_cars(ultra_p.max_active_cars)
+	director.load_preset(normal_preset)
+	assert_fn.call(
+		director.racers.size() == 6,
+		"6-car shows remain untouched by 8-car ultra-low pack cap (got %d)" % director.racers.size()
+	)
+
+
+func _test_stage5_smooth_30_fps_cap(assert_fn: Callable) -> void:
+	var scaler := TvPerfScaler.new()
+	scaler.set_mobile_tv_mode(true)
+	assert_fn.call(scaler.get_fps_cap() == TvPerfScaler.FPS_CAP_OFF, "TvPerfScaler defaults to uncapped 60 FPS")
+
+	var cap_events: Array[int] = []
+	scaler.fps_cap_changed.connect(func(c: int) -> void:
+		cap_events.append(c)
+	)
+
+	var applied: int = scaler.set_fps_cap(30)
+	assert_fn.call(applied == 30 and scaler.get_fps_cap() == 30, "set_fps_cap(30) enables Smooth 30 mode")
+	assert_fn.call(cap_events.size() == 1 and cap_events[0] == 30, "set_fps_cap(30) emits fps_cap_changed(30)")
+
+	# Feed 5 seconds of steady 30 FPS frames (33.3ms each) -> must NOT drop quality or trigger hitch guard!
+	var start_lvl: int = scaler.get_level_index()
+	for _i in range(150):
+		scaler.step_frame_delta(1.0 / 30.0)
+	assert_fn.call(
+		scaler.get_level_index() == start_lvl,
+		"Steady 30 FPS frames under Smooth 30 cap do not falsely trigger Auto quality drops"
+	)
+
+	# Profiler overlay Cap button toggles 0 -> 30 -> 0 cleanly.
+	var overlay := PerfProfilerOverlay.new()
+	overlay.open_profiler(true)
+	var overlay_caps: Array[int] = []
+	overlay.fps_cap_selected.connect(func(c: int) -> void:
+		overlay_caps.append(c)
+	)
+	overlay.focus_button(PerfProfilerOverlay.BTN_FPS_CAP)
+	overlay.handle_navigation_input("ui_accept")
+	assert_fn.call(
+		overlay.get_selected_fps_cap() == 30 and overlay_caps.size() == 1 and overlay_caps[0] == 30,
+		"PerfProfilerOverlay Cap button toggles Smooth 30 on"
+	)
+	overlay.handle_navigation_input("ui_accept")
+	assert_fn.call(
+		overlay.get_selected_fps_cap() == 0 and overlay_caps.size() == 2 and overlay_caps[1] == 0,
+		"PerfProfilerOverlay Cap button toggles Smooth 30 back off to 60"
+	)
+	overlay.free()
+
+	scaler.set_fps_cap(0)
+	assert_fn.call(scaler.get_fps_cap() == 0, "set_fps_cap(0) restores uncapped 60 FPS")
+	scaler.free()
+
+
+func _test_stage5_audio_dirty_writes_and_idle_particles(assert_fn: Callable) -> void:
+	var engine := SoundEngine.new()
+	engine._setup_players()
+	engine.set_muted(true)
+	var writes_after_mute: int = engine.get_audio_param_write_count()
+	for _i in range(30):
+		engine.step_audio(1.0 / 60.0)
+	assert_fn.call(
+		engine.get_audio_param_write_count() == writes_after_mute,
+		"Muted SoundEngine performs zero redundant AudioStreamPlayer property writes across 30 frames"
+	)
+
+	engine.set_muted(false)
+	engine.update_rolling(28.0, false, 1.0, true, 0.0)
+	# Settle smoothing to steady-state speed.
+	for _j in range(60):
+		engine.step_audio(1.0 / 60.0)
+	var writes_steady: int = engine.get_audio_param_write_count()
+	for _k in range(20):
+		engine.step_audio(1.0 / 60.0)
+	assert_fn.call(
+		engine.get_audio_param_write_count() == writes_steady,
+		"Steady-state SoundEngine skips redundant pitch/dB writes when below audible epsilon"
+	)
+	engine.free()
+
+	var pool := ParticlePool.new()
+	assert_fn.call(
+		not pool.get_multimesh_instance().visible,
+		"ParticlePool hides MultiMeshInstance3D when zero particles are active"
+	)
+	pool.emit_spark(Vector3.ZERO, Vector3.UP)
+	assert_fn.call(
+		pool.get_multimesh_instance().visible and pool.get_active_count() > 0,
+		"ParticlePool shows MultiMeshInstance3D when particles are emitted"
+	)
+	pool.clear()
+	assert_fn.call(
+		not pool.get_multimesh_instance().visible and pool.get_active_count() == 0,
+		"ParticlePool hides MultiMeshInstance3D again on clear()"
+	)
+	pool.free()
+

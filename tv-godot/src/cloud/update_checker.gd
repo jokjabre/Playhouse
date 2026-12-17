@@ -17,6 +17,10 @@ const DEFAULT_DEV_APK_DOWNLOAD_URL: String = "https://github.com/JokJaBre/Playho
 const PREFERRED_APK_ASSET: String = "playhouse-tv.apk"
 const PREFERRED_DEV_APK_ASSET: String = "playhouse-tv-dev.apk"
 
+const ABI_UNIVERSAL: String = "universal"
+const ABI_ARM64: String = "arm64"
+const ABI_ARMV7: String = "armv7"
+
 
 class UpdateInfo extends RefCounted:
 	var checked: bool = false
@@ -27,6 +31,7 @@ class UpdateInfo extends RefCounted:
 	var latest_version: String = ""
 	var latest_version_code: int = 0
 	var release_tag: String = ""
+	var target_abi: String = ABI_UNIVERSAL
 	var download_url: String = DEFAULT_APK_DOWNLOAD_URL
 	var release_url: String = ""
 	var error_message: String = ""
@@ -37,6 +42,7 @@ var channel: String = CHANNEL_STABLE
 var releases_api_url: String = DEFAULT_RELEASES_API_URL
 var current_version: String = ""
 var current_version_code: int = 0
+var device_abi: String = ABI_UNIVERSAL
 var last_info: UpdateInfo = null
 var _in_flight: bool = false
 
@@ -46,7 +52,8 @@ func _init(
 	p_current_version: String = "",
 	p_releases_api_url: String = "",
 	p_channel: String = "",
-	p_current_version_code: int = -1
+	p_current_version_code: int = -1,
+	p_device_abi: String = ""
 ) -> void:
 	transport = p_transport if p_transport != null else FirebaseRestClient.HttpTransport.new()
 	channel = normalize_channel(p_channel) if not p_channel.strip_edges().is_empty() else resolve_release_channel()
@@ -54,10 +61,65 @@ func _init(
 	if current_version.is_empty():
 		current_version = resolve_current_version()
 	current_version_code = p_current_version_code if p_current_version_code >= 0 else resolve_current_version_code()
+	device_abi = detect_device_abi() if p_device_abi.strip_edges().is_empty() else normalize_abi(p_device_abi)
 	var resolved_url := p_releases_api_url.strip_edges()
 	if resolved_url.is_empty():
 		resolved_url = resolve_releases_api_url(channel)
 	releases_api_url = resolved_url
+
+
+static func normalize_abi(raw: String) -> String:
+	var clean := raw.strip_edges().to_lower()
+	if clean in ["arm64", "arm64-v8a", "aarch64"]:
+		return ABI_ARM64
+	if clean in ["arm32", "armv7", "armv7a", "armeabi-v7a", "armeabi"]:
+		return ABI_ARMV7
+	return ABI_UNIVERSAL
+
+
+## Detects whether the running Android process is 64-bit (arm64) or 32-bit (armv7).
+## Works identically from both universal APKs (Android extracts the OS ABI library)
+## and single-ABI APKs, returning ABI_UNIVERSAL on desktop/web environments.
+static func detect_device_abi(arch_override: String = "") -> String:
+	var raw := arch_override.strip_edges().to_lower()
+	if raw.is_empty():
+		raw = Engine.get_architecture_name().strip_edges().to_lower()
+	var abi := normalize_abi(raw)
+	if abi != ABI_UNIVERSAL:
+		return abi
+	if arch_override.strip_edges().is_empty():
+		if OS.has_feature("arm64"):
+			return ABI_ARM64
+		if OS.has_feature("arm32"):
+			return ABI_ARMV7
+	return ABI_UNIVERSAL
+
+
+static func resolve_apk_asset_name(p_channel: String = CHANNEL_STABLE, p_abi: String = "") -> String:
+	var stem := "playhouse-tv-dev" if normalize_channel(p_channel) == CHANNEL_DEV else "playhouse-tv"
+	var abi := detect_device_abi() if p_abi.strip_edges().is_empty() else normalize_abi(p_abi)
+	if abi == ABI_ARM64:
+		return "%s-arm64.apk" % stem
+	if abi == ABI_ARMV7:
+		return "%s-armv7.apk" % stem
+	return "%s.apk" % stem
+
+
+static func resolve_default_download_url(p_channel: String = CHANNEL_STABLE, p_abi: String = "") -> String:
+	var active_channel := normalize_channel(p_channel)
+	var asset_name := resolve_apk_asset_name(active_channel, p_abi)
+	if active_channel == CHANNEL_DEV:
+		return "https://github.com/JokJaBre/Playhouse/releases/download/dev-latest/%s" % asset_name
+	return "https://github.com/JokJaBre/Playhouse/releases/latest/download/%s" % asset_name
+
+
+static func format_abi_label(abi: String) -> String:
+	var normalized := normalize_abi(abi)
+	if normalized == ABI_ARM64:
+		return "64-bit"
+	if normalized == ABI_ARMV7:
+		return "32-bit"
+	return ""
 
 
 static func normalize_channel(raw: String) -> String:
@@ -201,15 +263,18 @@ static func parse_release_payload(
 	json_text: String,
 	p_current_version: String,
 	p_channel: String = CHANNEL_STABLE,
-	p_current_version_code: int = 0
+	p_current_version_code: int = 0,
+	p_abi: String = ""
 ) -> UpdateInfo:
 	var active_channel := normalize_channel(p_channel)
+	var resolved_abi := detect_device_abi() if p_abi.strip_edges().is_empty() else normalize_abi(p_abi)
 	var info := UpdateInfo.new()
 	info.checked = true
 	info.channel = active_channel
 	info.current_version = format_version_label(p_current_version)
 	info.current_version_code = maxi(0, p_current_version_code)
-	info.download_url = DEFAULT_DEV_APK_DOWNLOAD_URL if active_channel == CHANNEL_DEV else DEFAULT_APK_DOWNLOAD_URL
+	info.target_abi = resolved_abi
+	info.download_url = resolve_default_download_url(active_channel, resolved_abi)
 
 	var parsed: Variant = JSON.parse_string(json_text)
 	if not (parsed is Dictionary):
@@ -236,7 +301,7 @@ static func parse_release_payload(
 	if _is_https_url(html_url):
 		info.release_url = html_url
 
-	var apk_url := _pick_apk_download_url(d.get("assets", null), active_channel)
+	var apk_url := _pick_apk_download_url(d.get("assets", null), active_channel, resolved_abi)
 	if _is_https_url(apk_url):
 		info.download_url = apk_url
 
@@ -287,7 +352,7 @@ func check_for_updates(on_result: Callable = Callable()) -> void:
 				info.current_version_code = current_version_code
 				info.error_message = resp.error_message if resp != null else "Empty HTTP response"
 			else:
-				info = parse_release_payload(resp.body, current_version, channel, current_version_code)
+				info = parse_release_payload(resp.body, current_version, channel, current_version_code, device_abi)
 			last_info = info
 			update_checked.emit(info)
 			if info.available:
@@ -325,24 +390,42 @@ static func _extract_version_code(rel_body: String) -> int:
 	return int(raw) if raw.is_valid_int() else 0
 
 
-static func _pick_apk_download_url(assets_variant: Variant, p_channel: String = CHANNEL_STABLE) -> String:
-	var default_url := DEFAULT_DEV_APK_DOWNLOAD_URL if p_channel == CHANNEL_DEV else DEFAULT_APK_DOWNLOAD_URL
-	var preferred_name := PREFERRED_DEV_APK_ASSET if p_channel == CHANNEL_DEV else PREFERRED_APK_ASSET
+static func _pick_apk_download_url(
+	assets_variant: Variant,
+	p_channel: String = CHANNEL_STABLE,
+	p_abi: String = ""
+) -> String:
+	var resolved_abi := detect_device_abi() if p_abi.strip_edges().is_empty() else normalize_abi(p_abi)
+	var default_url := resolve_default_download_url(p_channel, resolved_abi)
+	var target_name := resolve_apk_asset_name(p_channel, resolved_abi).to_lower()
+	var universal_name := resolve_apk_asset_name(p_channel, ABI_UNIVERSAL).to_lower()
 	if not (assets_variant is Array):
 		return default_url
+	var universal_apk := ""
 	var fallback_apk := ""
 	for item in assets_variant as Array:
 		if not (item is Dictionary):
 			continue
 		var asset := item as Dictionary
 		var asset_name := str(asset.get("name", "")).strip_edges()
+		var lower_name := asset_name.to_lower()
 		var url := str(asset.get("browser_download_url", "")).strip_edges()
 		if not _is_https_url(url):
 			continue
-		if asset_name.to_lower() == preferred_name:
+		if lower_name == target_name:
 			return url
-		if fallback_apk.is_empty() and asset_name.to_lower().ends_with(".apk"):
-			fallback_apk = url
+		if lower_name == universal_name:
+			universal_apk = url
+			continue
+		if fallback_apk.is_empty() and lower_name.ends_with(".apk"):
+			var is_wrong_abi := (
+				(resolved_abi == ABI_ARM64 and lower_name.contains("-armv7"))
+				or (resolved_abi == ABI_ARMV7 and lower_name.contains("-arm64"))
+			)
+			if not is_wrong_abi:
+				fallback_apk = url
+	if not universal_apk.is_empty():
+		return universal_apk
 	return fallback_apk if not fallback_apk.is_empty() else default_url
 
 

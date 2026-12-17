@@ -15,6 +15,10 @@ config/version="1.0.0"
 run/main_scene="res://src/main.tscn"
 config/features=PackedStringArray("4.4", "Mobile")
 
+[audio]
+
+driver/output_latency.android=35
+
 [display]
 
 window/size/viewport_width=1920

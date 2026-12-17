@@ -107,6 +107,7 @@ func _ensure_initialized() -> void:
 	_mesh_instance.multimesh = _multimesh
 	_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mesh_instance.custom_aabb = AABB(Vector3(-5000.0, -5000.0, -5000.0), Vector3(10000.0, 10000.0, 10000.0))
+	_mesh_instance.visible = false
 	add_child(_mesh_instance)
 
 
@@ -115,6 +116,8 @@ func clear() -> void:
 	_active_count = 0
 	_overwrite_cursor = 0
 	_multimesh.visible_instance_count = 0
+	if _mesh_instance != null:
+		_mesh_instance.visible = false
 
 
 func get_active_count() -> int:
@@ -286,6 +289,8 @@ func step(dt: float) -> void:
 	if _active_count == 0:
 		if _multimesh != null and _multimesh.visible_instance_count != 0:
 			_multimesh.visible_instance_count = 0
+		if _mesh_instance != null and _mesh_instance.visible:
+			_mesh_instance.visible = false
 		return
 
 	var i: int = 0
@@ -317,6 +322,8 @@ func step(dt: float) -> void:
 		i += 1
 
 	_multimesh.visible_instance_count = _active_count
+	if _mesh_instance != null:
+		_mesh_instance.visible = _active_count > 0
 
 
 func _alloc_slot(
@@ -354,6 +361,8 @@ func _alloc_slot(
 	_multimesh.set_instance_transform(idx, Transform3D(basis, p))
 	_multimesh.set_instance_color(idx, col)
 	_multimesh.visible_instance_count = _active_count
+	if _mesh_instance != null and not _mesh_instance.visible:
+		_mesh_instance.visible = true
 
 
 func _remove_slot_swap(idx: int) -> void:

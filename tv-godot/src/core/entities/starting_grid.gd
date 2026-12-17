@@ -56,14 +56,16 @@ static func build_starting_grid(
 	course: SimTypes.TrackCourseData,
 	preset: PresetTypes.ShowPresetData,
 	rng: DeterministicRng = null,
-	player_car_override: SimTypes.CarCustomizationData = null
+	player_car_override: SimTypes.CarCustomizationData = null,
+	max_cars: int = 16
 ) -> Array[SimTypes.RacerStateData]:
 	var active_preset := preset if preset != null else PresetTypes.ShowPresetData.new()
+	var target_count: int = clampi(mini(active_preset.car_count, max_cars), 1, 16)
 	var use_custom_player := player_car_override != null
 	var player_car := CarPresets.clone_customization(player_car_override) if use_custom_player else CarPresets.default_player_car()
 	var roster := FleetPresets.resolve_fleet_roster(
 		active_preset.fleet_id,
-		active_preset.car_count,
+		target_count,
 		active_preset.custom_fleet_slots,
 		player_car,
 		use_custom_player
@@ -71,7 +73,7 @@ static func build_starting_grid(
 	var racers := create_starting_grid(
 		course,
 		player_car,
-		active_preset.car_count,
+		target_count,
 		true,
 		rng,
 		roster,

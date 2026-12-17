@@ -17,10 +17,16 @@ const HITCH_DT_SEC: float = 0.032
 const HITCH_WINDOW_SEC: float = 1.6
 const HITCH_COUNT_THRESHOLD: int = 5
 const MIN_DIAGNOSTIC_SCALE: float = 0.25
+const FPS_CAP_OFF: int = 0
+const FPS_CAP_SMOOTH_30: int = 30
+const FPS_30_DROP_THRESHOLD: float = 26.0
+const FPS_30_RECOVER_THRESHOLD: float = 29.0
+const FPS_30_HITCH_DT_SEC: float = 0.050
 
 signal scale_changed(new_scale: float)
 signal quality_profile_changed(profile: RenderQualityProfile)
 signal quality_mode_changed(quality_mode: String)
+signal fps_cap_changed(fps_cap: int)
 
 var _enabled: bool = true
 var _manual_quality_mode: String = "auto"
@@ -39,6 +45,7 @@ var _current_profile: RenderQualityProfile = null
 var _hitch_count: int = 0
 var _hitch_window_elapsed: float = 0.0
 var _last_viewport_size: Vector2 = Vector2.ZERO
+var _fps_cap: int = FPS_CAP_OFF
 
 
 func _init() -> void:
@@ -173,6 +180,38 @@ func get_smoothed_fps() -> float:
 	return _smoothed_fps
 
 
+func set_fps_cap(cap: int) -> int:
+	var next_cap: int = FPS_CAP_SMOOTH_30 if (cap > 0 and cap <= FPS_CAP_SMOOTH_30) else FPS_CAP_OFF
+	if _fps_cap == next_cap:
+		return _fps_cap
+	_fps_cap = next_cap
+	if DisplayServer.get_name() != "headless":
+		Engine.max_fps = _fps_cap
+	_smoothed_fps = float(FPS_CAP_SMOOTH_30) if _fps_cap == FPS_CAP_SMOOTH_30 else 60.0
+	_low_fps_timer = 0.0
+	_high_fps_timer = 0.0
+	_hitch_count = 0
+	_hitch_window_elapsed = 0.0
+	fps_cap_changed.emit(_fps_cap)
+	return _fps_cap
+
+
+func get_fps_cap() -> int:
+	return _fps_cap
+
+
+func _get_drop_threshold() -> float:
+	return FPS_30_DROP_THRESHOLD if _fps_cap == FPS_CAP_SMOOTH_30 else FPS_DROP_THRESHOLD
+
+
+func _get_recover_threshold() -> float:
+	return FPS_30_RECOVER_THRESHOLD if _fps_cap == FPS_CAP_SMOOTH_30 else FPS_RECOVER_THRESHOLD
+
+
+func _get_hitch_dt_threshold() -> float:
+	return FPS_30_HITCH_DT_SEC if _fps_cap == FPS_CAP_SMOOTH_30 else HITCH_DT_SEC
+
+
 func set_diagnostic_scale_override(scale_override: float) -> float:
 	var next_override: float = (
 		clampf(scale_override, MIN_DIAGNOSTIC_SCALE, 1.0)
@@ -240,7 +279,7 @@ func step_frame_delta(dt: float) -> float:
 		return _current_scale
 
 	_hitch_window_elapsed += dt
-	if dt >= HITCH_DT_SEC:
+	if dt >= _get_hitch_dt_threshold():
 		_hitch_count += 1
 		_high_fps_timer = 0.0
 		if _hitch_count >= HITCH_COUNT_THRESHOLD and _level_index < SCALE_LEVELS.size() - 1:
@@ -271,7 +310,7 @@ func step_fps_sample(fps_sample: float, dt: float) -> float:
 		_warmup_elapsed += dt
 		return _current_scale
 
-	if _smoothed_fps < FPS_DROP_THRESHOLD:
+	if _smoothed_fps < _get_drop_threshold():
 		_high_fps_timer = 0.0
 		_low_fps_timer += dt
 		if _low_fps_timer >= SUSTAINED_DROP_SEC and _level_index < SCALE_LEVELS.size() - 1:
@@ -280,7 +319,7 @@ func step_fps_sample(fps_sample: float, dt: float) -> float:
 			_apply_scale_level()
 		return _current_scale
 
-	if _smoothed_fps > FPS_RECOVER_THRESHOLD:
+	if _smoothed_fps > _get_recover_threshold():
 		_low_fps_timer = 0.0
 		_high_fps_timer += dt
 		if _high_fps_timer >= SUSTAINED_RECOVER_SEC and _level_index > _start_level_index:

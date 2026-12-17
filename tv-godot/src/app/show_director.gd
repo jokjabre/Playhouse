@@ -57,6 +57,7 @@ var last_race_snapshot: SimTypes.RaceSnapshotData = null
 
 var _pointer_orbit_angle: float = 0.0
 var _pointer_zoom_offset: float = 0.0
+var _max_active_cars: int = 16
 
 var _run_mode_handler: RunModeRegistry.RunModeHandler = null
 var _finish_handler: FinishRegistry.FinishHandler = null
@@ -161,7 +162,7 @@ func reset_round(new_seed: Variant = null) -> void:
 	)
 
 	_grid_rng.set_state(current_seed)
-	racers = StartingGrid.build_starting_grid(course, active_preset, _grid_rng, player_car)
+	racers = StartingGrid.build_starting_grid(course, active_preset, _grid_rng, player_car, _max_active_cars)
 
 	_run_mode_handler = run_mode_registry.get_handler_for_preset(active_preset)
 	_run_mode_handler.prepare_grid(racers)
@@ -586,6 +587,14 @@ func set_physics_hz(hz: float) -> void:
 
 func get_physics_hz() -> float:
 	return fixed_step.get_physics_hz() if fixed_step != null else 120.0
+
+
+func set_max_active_cars(limit: int) -> void:
+	_max_active_cars = clampi(limit, 1, 16)
+
+
+func get_max_active_cars() -> int:
+	return _max_active_cars
 
 
 func set_pose_interpolation_enabled(enabled: bool) -> void:

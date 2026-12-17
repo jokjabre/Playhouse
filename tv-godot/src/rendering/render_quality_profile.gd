@@ -49,6 +49,7 @@ var max_physics_substeps: int = 8
 var physics_hz: float = 120.0
 var disable_pose_interp: bool = false
 var audio_max_frames_per_tick: int = 1024
+var max_active_cars: int = 16
 
 
 static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityProfile:
@@ -75,6 +76,7 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 		p.physics_hz = 120.0
 		p.disable_pose_interp = false
 		p.audio_max_frames_per_tick = 768 if is_mobile_tv else 1024
+		p.max_active_cars = 16
 		return p
 
 	if clamped == 1:
@@ -95,6 +97,7 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 		p.physics_hz = 120.0
 		p.disable_pose_interp = false
 		p.audio_max_frames_per_tick = 640
+		p.max_active_cars = 16
 		return p
 
 	if clamped == 2:
@@ -115,6 +118,7 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 		p.physics_hz = 60.0
 		p.disable_pose_interp = false
 		p.audio_max_frames_per_tick = 512
+		p.max_active_cars = 10
 		return p
 
 	p.tier_name = TIER_ULTRA_LOW
@@ -134,6 +138,7 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 	p.physics_hz = 60.0
 	p.disable_pose_interp = false
 	p.audio_max_frames_per_tick = 448
+	p.max_active_cars = 8
 	return p
 
 

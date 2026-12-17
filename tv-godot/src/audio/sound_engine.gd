@@ -8,6 +8,13 @@ const SFX_POOL_SIZE: int = 10
 const DEFAULT_MAX_FRAMES_PER_TICK: int = 768
 const SILENT_DB: float = -80.0
 const MIN_AUDIBLE_GAIN: float = 0.0005
+const PITCH_WRITE_EPS: float = 0.004
+const DB_WRITE_EPS: float = 0.08
+const LOOP_SLOT_ROLL: int = 0
+const LOOP_SLOT_WIND: int = 1
+const LOOP_SLOT_SCRUB: int = 2
+const LOOP_SLOT_SIREN: int = 3
+const LOOP_SLOT_COUNT: int = 4
 
 var _sound_pack_id: String = SoundPackRegistry.DEFAULT_PACK_ID
 var _wav_bank: Dictionary = {}
@@ -52,6 +59,10 @@ var _last_siren_active: bool = false
 var _last_siren_kind: String = "none"
 var _last_siren_speed: float = 20.0
 var _players_ready: bool = false
+var _loop_last_db: PackedFloat32Array = PackedFloat32Array([SILENT_DB, SILENT_DB, SILENT_DB, SILENT_DB])
+var _loop_last_pitch: PackedFloat32Array = PackedFloat32Array([1.0, 1.0, 1.0, 1.0])
+var _loop_last_audible: PackedByteArray = PackedByteArray([0, 0, 0, 0])
+var _audio_param_writes: int = 0
 
 
 func _init() -> void:
@@ -220,9 +231,9 @@ func _apply_loop_players() -> void:
 	if _roll_player == null:
 		return
 
-	_sync_loop_player(_roll_player, _roll_gain_current, _roll_pitch_current)
-	_sync_loop_player(_wind_player, _wind_gain_current, _wind_pitch_current)
-	_sync_loop_player(_scrub_player, _scrub_gain_current, _scrub_pitch_current)
+	_sync_loop_player(LOOP_SLOT_ROLL, _roll_player, _roll_gain_current, _roll_pitch_current)
+	_sync_loop_player(LOOP_SLOT_WIND, _wind_player, _wind_gain_current, _wind_pitch_current)
+	_sync_loop_player(LOOP_SLOT_SCRUB, _scrub_player, _scrub_gain_current, _scrub_pitch_current)
 
 	var desired_siren_clip: String = _siren_clip_for_kind(_siren.get_active_kind())
 	if not desired_siren_clip.is_empty() and desired_siren_clip != _active_siren_clip:
@@ -231,24 +242,44 @@ func _apply_loop_players() -> void:
 		if not _audio_driver_disabled and is_inside_tree() and _siren_gain_current > MIN_AUDIBLE_GAIN:
 			_siren_player.play()
 			_siren_player.stream_paused = false
-	_sync_loop_player(_siren_player, _siren_gain_current, _siren_pitch_current)
+	_sync_loop_player(LOOP_SLOT_SIREN, _siren_player, _siren_gain_current, _siren_pitch_current)
 
 
-func _sync_loop_player(player: AudioStreamPlayer, gain: float, pitch: float) -> void:
+func _sync_loop_player(slot: int, player: AudioStreamPlayer, gain: float, pitch: float) -> void:
 	if player == null:
 		return
 	var audible: bool = gain > MIN_AUDIBLE_GAIN and not _muted and not _paused
-	player.pitch_scale = clampf(pitch, 0.5, 2.2)
-	player.volume_db = linear_to_db(clampf(gain, 0.0001, 1.5)) if audible else SILENT_DB
+	var was_audible: bool = _loop_last_audible[slot] == 1
+
+	if not audible:
+		if _loop_last_db[slot] != SILENT_DB:
+			player.volume_db = SILENT_DB
+			_loop_last_db[slot] = SILENT_DB
+			_audio_param_writes += 1
+		_loop_last_audible[slot] = 0
+		if not _audio_driver_disabled and is_inside_tree() and player.playing and not player.stream_paused:
+			player.stream_paused = true
+		return
+
+	var next_pitch: float = clampf(pitch, 0.5, 2.2)
+	if not was_audible or absf(next_pitch - _loop_last_pitch[slot]) >= PITCH_WRITE_EPS:
+		player.pitch_scale = next_pitch
+		_loop_last_pitch[slot] = next_pitch
+		_audio_param_writes += 1
+
+	var next_db: float = linear_to_db(clampf(gain, 0.0001, 1.5))
+	if not was_audible or absf(next_db - _loop_last_db[slot]) >= DB_WRITE_EPS:
+		player.volume_db = next_db
+		_loop_last_db[slot] = next_db
+		_audio_param_writes += 1
+
+	_loop_last_audible[slot] = 1
 	if _audio_driver_disabled or not is_inside_tree():
 		return
-	if audible:
-		if not player.playing:
-			player.play()
-		if player.stream_paused:
-			player.stream_paused = false
-	elif player.playing and not player.stream_paused:
-		player.stream_paused = true
+	if not player.playing:
+		player.play()
+	if player.stream_paused:
+		player.stream_paused = false
 
 
 func _siren_clip_for_kind(kind: String) -> String:
@@ -429,6 +460,10 @@ func _play_one_shot(clip_key: String, gain: float, pitch: float) -> void:
 
 func get_siren_synth() -> SirenSynth:
 	return _siren
+
+
+func get_audio_param_write_count() -> int:
+	return _audio_param_writes
 
 
 func get_active_sfx_count() -> int:
