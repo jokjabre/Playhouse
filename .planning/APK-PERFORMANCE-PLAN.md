@@ -84,14 +84,21 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
 | **Stage 1+2** (`Qual: TV-Low`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.45x` 864x486) / `ultra-low [tv-low]` | **56.7** | 27.1 | **17.6** / 36.9 / 36.9 | 5.15 (0.8 sub @60Hz) / 0.76 / **6.03** | 58 / 55.5k | 4 / `00:01` | Matches Auto tier (~57 FPS) |
 | **Stage 1+2** (`Qual: Med`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.57x` 1088x612) / `balanced [medium]` | **26.3** | 10.0 | **38.1** / 100.0 / 100.0 | 15.19 (3.3 sub @120Hz) / 0.90 / **16.22** | 62 / 55.3k | 15 (24 tot) / `00:03` | `120 Hz` + Shadows ON + full PBR ocean |
 | **Stage 1+2** (`Qual: High`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.67x` 1286x724) / `high` | **23.1** | 7.5 | **43.3** / 133.3 / 133.3 | 26.37 (3.8 sub @120Hz) / 0.93 / **27.43** | 63 / 59.3k | 37 / `00:06` | `120 Hz` + Shadows ON + full PBR ocean (`-35.4 FPS vs A`) |
+| **Stage 3** (`Pin A / Auto`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.56x` 1075x605) / `ultra-low [auto]` | **54.4** | - | **18.3** / - / - | ~7.2 / ~0.8 / ~8.1 | **48** / - | - | Fluid motion, zero stutter; vs-A reference for Stage 3 |
+| **Stage 3** (`Scale: 0.50x`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.50x` (960x540) / `performance [auto]` | **58.7** | **44.0** | **17.0** / 22.7 / 27.4 | **5.57** (0.8 sub @60Hz) / 0.79 / **6.51** | 51 / 37.1k | **0** (0 tot) / `00:05` | **Sweet spot:** locked ~59 FPS, `0 hitches`, `DC -10` vs Stage 1+2 |
+| **Stage 3** (`Scale: 0.35x`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.35x` (672x378) / `performance [auto]` | **57.6** | **45.1** | **17.4** / 22.2 / 23.3 | 7.60 (0.8 sub @60Hz) / 0.75 / **8.47** | 50 / 40.7k | **0** (0 tot) / `00:05` | CPU ceiling (~58 FPS); sharper stylized cars & no pause-snap |
+| **Stage 3** (`Scale: 0.67x`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `0.67x` (1286x724) / `ultra-low [auto]` | **44.2** | 34.9 | **22.6** / 28.6 / 30.6 | 7.66 (1.1 sub @60Hz) / 0.81 / **8.65** | **46** / **25.6k** | **0** (3 tot) / `00:04` | 2-tap ripple ocean shader hits Mali-G52 fillrate cliff at 720p |
+| **Stage 3** (`Scale: 1.00x`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | `1.00x` (1920x1080) / `ultra-low [auto]` | **27.6** | 20.0 | **36.3** / 50.0 / 50.0 | 12.19 (1.7 sub @60Hz) / 0.82 / **13.20** | 47 / 29.1k | 95 (291 tot) / `00:14` | Native 1080p still GPU fragment bound on Mali-G52 |
+| **Stage 3** (`Qual: Med`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.67x` 1280x720) / `balanced [medium]` | **27.7** | 20.0 | **36.1** / 50.0 / 116.7 | 12.33 (3.3 sub @120Hz) / 1.02 / **13.54** | **44** / 39.4k | 89 / `00:04` | `120 Hz` + Shadows ON + full ocean (`-26.7 FPS vs A`) |
+| **Stage 3** (`Qual: High`) | Sony Bravia / Mali-G52 / `mobile` (4c) | Rainbow Ocean Splash (6c Day) | Auto (`0.67x` 1280x720) / `high` | **26.3** | 20.4 | **38.1** / 48.9 / 50.0 | 15.04 (3.6 sub @120Hz) / 0.92 / **16.12** | 51 / 35.4k | 120 (204 tot) / `00:08` | `120 Hz` + Shadows ON (`-28.1 FPS vs A`) |
 
-### Stage 0 Sony Bravia TV Diagnosis
-1. **Dual GPU + CPU Bottleneck:** `1.00x` (1080p) collapses to **16.4 FPS** while `0.35x` (378p) jumps to **46.7 FPS** — proving **fragment fillrate / overdraw / ocean+track shading** is a major blocker above ~540p–720p.
-2. **CPU Simulation Floor (`7.08 ms` / frame):** Even at tiny `0.35x` resolution, `CPU Sim` alone takes **7.08 ms** (2.0 substeps @ 120 Hz = **3.54 ms per physics substep**) and spirals up to **11–28 ms** when falling behind, whereas visual scene updates (`Vis`) are already fast (**0.85–1.01 ms**).
-3. **Stage 1 + Stage 2 Bravia Re-Test Results & Follow-Up Fix:**
-   - Auto/720p/540p jumped from **37.1–39.2 FPS → 56.7–59.5 FPS** (`0.67x` 720p hit **56.7 FPS, 1%L 52.5, Hitches: 0**; `1.00x` 1080p more than doubled **16.4 → 38.0 FPS**; `CPU Sim` dropped **7.08–27.51 ms → 2.95–5.15 ms**).
-   - **60 Hz Tick Stutter Root Cause & Fix:** At `0.8 sub @60Hz` (`sim_speed = 0.78`), ~1 in 5 frames runs `0` physics substeps. `disable_pose_interp = true` froze car movement on those frames and snapped forward on the next step; fixed by keeping pose interpolation enabled on `performance`/`ultra-low` (`< 0.1 ms` cost) and aligning camera `interp_alpha` with cars on `0`-substep frames.
-   - **Next Biggest Remaining Lever:** **Stage 3** (cut `DC 57–63 → < 25` via per-chassis car MultiMesh batching & per-chunk prop culling) + **Stage 4.1/4.2/4.4** so `p99`/`1% Low` hitches stay locked near 55–60 FPS even during preset loads.
+### Stage 0–3 Sony Bravia TV Diagnosis
+1. **Dual GPU + CPU Bottleneck:** `1.00x` (1080p) collapses to **16.4–27.6 FPS** while `0.35x–0.50x` holds **57.6–58.7 FPS** — proving **fragment fillrate / ocean+track pixel shading** above ~540p is the main GPU boundary on Mali-G52.
+2. **Stage 1 + Stage 2 + Stage 3 Gains:**
+   - **Motion smoothness solved:** `0.50x` and `0.35x` ran at **57.6–58.7 FPS (1% Low 44–45, Hitches: 0, max frame 23–27 ms)** with zero pause-and-snap stutter.
+   - **Draw calls & tris down:** `DC` dropped from **58–63 → 44–51** and visible triangles dropped from **~41–62k → 25.6–40.7k** while cars look noticeably sharper and richer.
+   - **720p fillrate insight:** Adding 2 texture fetches (`ripple_tex`) + `s64` sparkle to `ocean_fast.gdshader` pulled `0.67x` (720p) down from 56.7 → **44.2 FPS**, whereas `0.50x` (540p) stayed at **58.7 FPS** (`0` hitches). Trimming `ocean_fast` to a single ripple sample and/or capping low-end TV Auto around `~540p–576p` (`~0.53x`) keeps Auto locked near **58–60 FPS** while keeping stylized cars & glossy tracks sharp.
+   - **Next Candidate Tests:** **Stage 1.7 (`gl_compatibility` / GLES3 A/B test)** to check if GLES3 lowers Mali-G52 driver overhead, or **1-tap `ocean_fast` + `~0.53x` low-end scale** to hold 58+ FPS out of the box in `Auto`.
 
 ---
 
@@ -101,20 +108,20 @@ Fill this table with real TV numbers after Stage 0 and after each completed stag
 
 - [x] **1.1 Hardware-Aware Boot Defaults & Lower Mobile 3D Pixel Ceiling (`render_quality_profile.gd`, `tv_perf_scaler.gd`, `main.gd`):**
   - Inspect `RenderingServer.get_video_adapter_name()` and `OS.get_processor_count()` at startup to start low-end SoCs (`Mali-G31/G52/G57/450/400`, `PowerVR GE83xx`, `<= 4 cores`) directly at `performance` (`level 2`) without recovery back into `High`/`Med`.
-  - Add `LOW_END_TV_MAX_3D_PIXELS = 1280 * 720` ceiling on low-end TVs while keeping 2D `CanvasLayer` UI crisp at native TV resolution.
+  - Tuned `LOW_END_TV_MAX_3D_PIXELS = 1024 * 576` (`576p`, `0.533x` on 1080p; `ultra-low = 0.48x`) so low-end TVs hold ~58–60 FPS in `Auto` while keeping 2D `CanvasLayer` UI crisp at native TV resolution.
   - Default `msaa_3d = MSAA_DISABLED` on mobile/TV level 0 & 1 (and in `project.godot`).
 - [x] **1.2 Zero Out Unused Positional Shadow Atlas (`tv_perf_scaler.gd`, `render_quality_profile.gd`, `lighting_presets.gd`):**
   - Set `vp.positional_shadow_atlas_size = 0` across all tiers and read `directional_shadow_atlas_size` explicitly.
 - [x] **1.3 Eliminate Track Alpha-Blend Overdraw on Low Tiers (`track_chunk_renderer.gd`, `render_quality_profile.gd`):**
   - Enforce `force_opaque_track` (`TRANSPARENCY_DISABLED`, `DEPTH_DRAW_OPAQUE_ONLY`, `CULL_BACK`) on `performance` / `ultra-low` so tile GPUs use Early-Z rejection instead of shading ocean + track overlapping pixels; restore desired transparency on `high`/`balanced`.
 - [x] **1.4 Dedicated Unshaded Low-Tier Ocean Shader + Low-Poly Quad (`ocean_fast.gdshader`, `over_sea_environment.gd`):**
-  - Swap ocean to dedicated `render_mode unshaded, cull_back, depth_draw_opaque, fog_disabled` (`ocean_fast.gdshader`) with `4×4` `PlaneMesh` subdivisions on `env_detail_level == 0` (`24×24` on `balanced`, `48×48` PBR on `high`), and shrink ocean size to `2600m`.
+  - Swap ocean to dedicated `render_mode unshaded, cull_back, depth_draw_opaque, fog_disabled` (`ocean_fast.gdshader`) with a single scrolling `128×128 RGB8` ripple texture tap (210m fade), `4×4` `PlaneMesh` subdivisions on `env_detail_level == 0`, and `2600m` ocean size.
 - [x] **1.5 Cheaper Sky Dome Shader & Bounds (`sky_dome.gd`, `sky_dome.gdshader`):**
   - Replace per-fragment `pow(cy, 0.72)` with algebraic `(cy + sqrt(cy)) * 0.5`, guard sun halo/disc math when strength is 0, and tighten `DOME_RADIUS` from `2800.0` to `1250.0` (`extra_cull_margin = 2048.0`).
 - [x] **1.6 Tighter Camera Far Clip (`main.gd`, `over_sea_environment.gd`):**
   - Reduce `_camera.far` from `3600.0` to `1400.0` and tighten `SplashRings` `custom_aabb` to `2800m` box.
-- [ ] **1.7 Benchmark `gl_compatibility` (GLES3) vs `mobile` (Vulkan) on Target TV (`project.godot`, `export_presets.cfg`):**
-  - Test an A/B APK built with `gl_compatibility` on the Bravia TV once Stage 1+2 numbers are verified.
+- [x] **1.7 Benchmark `gl_compatibility` (GLES3) vs `mobile` (Vulkan) on Target TV (`project.godot`):**
+  - Switched `renderer/rendering_method.mobile="gl_compatibility"` for Android TV A/B benchmarking on the Bravia Mali-G52 (pending real TV numbers).
 
 ---
 

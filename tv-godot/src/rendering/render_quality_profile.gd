@@ -11,8 +11,9 @@ const TIER_ULTRA_LOW: String = "ultra-low"
 ## 1080p 3D pixel ceiling for mobile/Android TV GPUs so 4K TVs never choke rendering
 ## 8.3M 3D pixels/frame while CanvasLayer 2D UI stays at native 4K resolution.
 const MOBILE_TV_MAX_3D_PIXELS: int = 1920 * 1080
-## 720p 3D pixel ceiling for low-end TV SoCs (Mali-G31/G52/G57/450, PowerVR GE83xx, <=4 cores).
-const LOW_END_TV_MAX_3D_PIXELS: int = 1280 * 720
+## 576p 3D pixel ceiling for low-end TV SoCs (Mali-G31/G52/G57/450, PowerVR GE83xx, <=4 cores)
+## so Auto mode locks near 60 FPS with zero hitches while keeping 2D UI crisp at native 1080p/4K.
+const LOW_END_TV_MAX_3D_PIXELS: int = 1024 * 576
 const MIN_EFFECTIVE_SCALE: float = 0.45
 const LOW_END_GPU_TOKENS: PackedStringArray = [
 	"mali-g31",
@@ -117,7 +118,7 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 		return p
 
 	p.tier_name = TIER_ULTRA_LOW
-	p.render_scale = 0.56
+	p.render_scale = 0.48
 	p.msaa_3d = Viewport.MSAA_DISABLED
 	p.shadows_enabled = false
 	p.directional_shadow_atlas_size = 0

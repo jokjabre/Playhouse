@@ -71,19 +71,19 @@ func _test_low_end_tv_hardware_detection_and_720p_cap(assert_fn: Callable) -> vo
 	assert_fn.call(scaler.get_level_index() == 2, "Low-end mobile TV scaler boots directly at level 2 (performance)")
 	var eff_perf_1080: float = scaler.get_effective_viewport_scale(Vector2(1920.0, 1080.0))
 	assert_fn.call(
-		eff_perf_1080 >= 0.65 and eff_perf_1080 <= 0.68,
-		"Low-end 720p cap renders crisp 720p (~0.667x) on 1080p TV performance tier (got %.3f)" % eff_perf_1080
+		eff_perf_1080 >= 0.52 and eff_perf_1080 <= 0.55,
+		"Low-end 576p cap renders crisp 576p (~0.533x) on 1080p TV performance tier (got %.3f)" % eff_perf_1080
 	)
 	assert_fn.call(
 		scaler.get_effective_viewport_scale(Vector2(3840.0, 2160.0)) <= 0.51,
 		"Low-end 4K viewport stays capped <= 0.51x"
 	)
 
-	# Stepping to ultra-low (0.56) provides real GPU relief below 720p on 1080p low-end TVs.
+	# Stepping to ultra-low (0.48) provides real GPU relief below 576p on 1080p low-end TVs.
 	scaler.set_quality_mode("tv-low")
 	assert_fn.call(
-		is_equal_approx(scaler.get_effective_viewport_scale(Vector2(1920.0, 1080.0)), 0.56),
-		"Ultra-low tier renders at 0.56x on 1080p low-end TV"
+		is_equal_approx(scaler.get_effective_viewport_scale(Vector2(1920.0, 1080.0)), 0.48),
+		"Ultra-low tier renders at 0.48x on 1080p low-end TV"
 	)
 	scaler.set_quality_mode("auto")
 
