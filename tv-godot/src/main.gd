@@ -101,7 +101,7 @@ func _ready() -> void:
 	if _perf_scaler != null:
 		_apply_quality_profile(_perf_scaler.get_quality_profile())
 
-	if OS.has_feature("web"):
+	if OS.has_feature("web") and _is_hosted_by_web_studio():
 		set_embedded_mode(true)
 
 	_web_bridge.install()
@@ -260,8 +260,18 @@ func get_web_bridge() -> WebBridge:
 	return _web_bridge
 
 
+func get_update_checker() -> UpdateChecker:
+	return _update_checker
+
+
 func is_embedded_mode() -> bool:
 	return _embedded_mode
+
+
+func _is_hosted_by_web_studio() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	return bool(JavaScriptBridge.eval("typeof window.onPlayhouseGodotEvent === 'function'", true))
 
 
 func set_embedded_mode(embedded: bool) -> void:
@@ -269,6 +279,7 @@ func set_embedded_mode(embedded: bool) -> void:
 	_embedded_mode = embedded
 	if _director != null:
 		_director.auto_loop_rounds = not embedded
+		_director.use_drive_camera = not embedded
 	if embedded:
 		if _preset_picker != null and _preset_picker.is_open():
 			_preset_picker.close()
@@ -350,18 +361,18 @@ func open_qr_overlay(phone_connected: Variant = null) -> void:
 	var url: String = _remote_receiver.get_qr_url() if _remote_receiver != null else ""
 	var status: String = _remote_receiver.status if _remote_receiver != null else RemoteReceiver.STATUS_UNCONFIGURED
 	_qr_overlay.open(code, url, status, _phone_connected)
-	if (
-		_update_checker != null
-		and is_inside_tree()
-		and not OS.has_feature("web")
-		and not ("--smoke-exit" in OS.get_cmdline_user_args())
-		and (
-			_update_checker.last_info == null
-			or not _update_checker.last_info.checked
-			or not _update_checker.last_info.error_message.is_empty()
-		)
-	):
+	if _can_check_for_updates():
 		_update_checker.check_for_updates()
+
+
+func _can_check_for_updates() -> bool:
+	if _update_checker == null or OS.has_feature("web"):
+		return false
+	if "--smoke-exit" in OS.get_cmdline_user_args():
+		return false
+	if _update_checker.transport == _http_transport:
+		return is_inside_tree()
+	return _update_checker.transport != null and _update_checker.transport.is_available()
 
 
 func close_overlays() -> void:
@@ -466,6 +477,8 @@ func _setup_ui_nodes() -> void:
 	_hud.presets_requested.connect(open_preset_picker)
 	_hud.qr_requested.connect(open_qr_overlay)
 	_hud.sound_pack_cycle_requested.connect(_on_ui_sound_pack_cycle)
+	_hud.drive_mode_toggle_requested.connect(_on_ui_drive_mode_toggle)
+	_hud.drive_camera_cycle_requested.connect(_on_ui_drive_camera_cycle)
 	_ui_layer.add_child(_hud)
 
 	_preset_picker = PresetPickerOverlay.new()
@@ -491,7 +504,7 @@ func _setup_remote_and_director() -> void:
 
 	_update_checker = UpdateChecker.new(_http_transport)
 	_update_checker.update_available.connect(_on_update_available)
-	if is_inside_tree() and not OS.has_feature("web") and not ("--smoke-exit" in OS.get_cmdline_user_args()):
+	if _can_check_for_updates():
 		_update_checker.check_for_updates()
 
 	_director = ShowDirector.new()
@@ -505,6 +518,7 @@ func _setup_remote_and_director() -> void:
 	_director.sound_pack_changed.connect(_on_sound_pack_changed)
 	_director.quality_mode_changed.connect(_on_quality_mode_changed)
 	_director.drive_mode_changed.connect(_on_drive_mode_changed)
+	_director.drive_camera_mode_changed.connect(_on_drive_camera_mode_changed)
 	_director.visuals_changed.connect(_on_visuals_changed)
 	_director.player_car_changed.connect(_on_player_car_changed)
 	_director.pack_nudged.connect(_on_pack_nudged)
@@ -515,7 +529,11 @@ func _setup_remote_and_director() -> void:
 	_director.confetti_requested.connect(_on_confetti_requested)
 
 	_director.auto_loop_rounds = not _embedded_mode
+	_director.use_drive_camera = not _embedded_mode
 	_director.initialize(null, _remote_receiver)
+	if _hud != null:
+		_hud.set_drive_mode(_director.drive_mode)
+		_hud.set_drive_camera_mode(_director.drive_camera_mode)
 	_sync_remote_ui()
 
 
@@ -616,6 +634,9 @@ func _get_viewport_size_safe() -> Vector2:
 func _handle_screen_touch_input(st: InputEventScreenTouch) -> void:
 	if _sound_engine != null and st.pressed:
 		_sound_engine.unlock()
+
+	if st.pressed and _hud != null and _hud.is_point_over_top_controls(st.position):
+		return
 
 	var vp := get_viewport()
 	var hud_visible: bool = _hud != null and _hud.is_controls_visible()
@@ -1090,6 +1111,22 @@ func _on_ui_sound_pack_cycle() -> void:
 		_director.cycle_sound_pack()
 
 
+func _on_ui_drive_mode_toggle() -> void:
+	if _director == null:
+		return
+	_clear_all_native_drive_inputs()
+	_director.toggle_manual_drive()
+
+
+func _on_ui_drive_camera_cycle() -> void:
+	if _director == null:
+		return
+	if not _director.is_manual_driving():
+		_director.set_drive_mode("simple")
+		return
+	_director.cycle_drive_camera_mode()
+
+
 func _on_overlay_closed() -> void:
 	if _embedded_mode:
 		if _hud != null:
@@ -1321,7 +1358,15 @@ func _on_web_set_camera_pointer(orbit_angle: float, zoom_offset: float) -> void:
 	_director.set_camera_pointer(orbit_angle, zoom_offset)
 
 
-func _on_drive_mode_changed(_mode: String) -> void:
+func _on_drive_mode_changed(mode: String) -> void:
+	if _hud != null:
+		_hud.set_drive_mode(mode)
+	_emit_web_state_changed()
+
+
+func _on_drive_camera_mode_changed(cam_mode: String) -> void:
+	if _hud != null:
+		_hud.set_drive_camera_mode(cam_mode)
 	_emit_web_state_changed()
 
 

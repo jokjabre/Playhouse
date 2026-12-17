@@ -9,6 +9,8 @@ signal next_requested()
 signal presets_requested()
 signal qr_requested()
 signal sound_pack_cycle_requested()
+signal drive_mode_toggle_requested()
+signal drive_camera_cycle_requested()
 
 const BAR_AUTO_HIDE_SEC: float = 5.0
 const BADGE_AUTO_HIDE_SEC: float = 4.5
@@ -19,8 +21,12 @@ const BTN_NEXT: int = 1
 const BTN_PRESETS: int = 2
 const BTN_QR: int = 3
 const BTN_SOUND: int = 4
+const BTN_DRIVE: int = 5
+const BTN_DRIVE_CAM: int = 6
 
 var _is_paused: bool = false
+var _drive_mode: String = DomainTypes.DEFAULT_DRIVE_MODE
+var _drive_camera_mode: String = DomainTypes.DEFAULT_DRIVE_CAMERA_MODE
 var _controls_visible: bool = false
 var _focused_btn_idx: int = BTN_PAUSE_PLAY
 var _bar_idle_timer: float = 0.0
@@ -145,6 +151,30 @@ func set_sound_pack(pack_id: String) -> void:
 	_buttons[BTN_SOUND].text = label
 
 
+func set_drive_mode(mode: String) -> void:
+	_drive_mode = mode
+	var is_manual: bool = mode == "simple" or mode == "expert"
+	if _buttons.size() > BTN_DRIVE:
+		_buttons[BTN_DRIVE].text = "Drive: Manual" if is_manual else "Drive: Auto"
+	_refresh_drive_camera_labels()
+
+
+func set_drive_camera_mode(cam_mode: String) -> void:
+	_drive_camera_mode = cam_mode
+	_refresh_drive_camera_labels()
+
+
+func _refresh_drive_camera_labels() -> void:
+	var is_manual: bool = _drive_mode == "simple" or _drive_mode == "expert"
+	var btn_label := "Cam: Close"
+	if _drive_camera_mode == "chase-far":
+		btn_label = "Cam: Far"
+	elif _drive_camera_mode == "hood":
+		btn_label = "Cam: Hood"
+	if _buttons.size() > BTN_DRIVE_CAM:
+		_buttons[BTN_DRIVE_CAM].text = btn_label if is_manual else "Cam: Chase"
+
+
 func set_paused(paused: bool) -> void:
 	_is_paused = paused
 	if _paused_tag != null:
@@ -223,6 +253,16 @@ func toggle_controls() -> void:
 
 func get_qr_pill() -> PanelContainer:
 	return _qr_pill
+
+
+func get_bar_button(idx: int) -> Button:
+	if idx < 0 or idx >= _buttons.size():
+		return null
+	return _buttons[idx]
+
+
+func is_point_over_top_controls(screen_pos: Vector2) -> bool:
+	return _qr_pill != null and _qr_pill.visible and _qr_pill.get_global_rect().has_point(screen_pos)
 
 
 func is_controls_visible() -> bool:
@@ -317,6 +357,10 @@ func _activate_button(idx: int) -> void:
 		qr_requested.emit()
 	elif idx == BTN_SOUND:
 		sound_pack_cycle_requested.emit()
+	elif idx == BTN_DRIVE:
+		drive_mode_toggle_requested.emit()
+	elif idx == BTN_DRIVE_CAM:
+		drive_camera_cycle_requested.emit()
 
 
 func _build_layout() -> void:
@@ -390,7 +434,7 @@ func _build_top_right_qr_pill() -> void:
 	_qr_pill = PanelContainer.new()
 	_qr_pill.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_qr_pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_qr_pill.offset_left = -310.0
+	_qr_pill.offset_left = -280.0
 	_qr_pill.offset_top = 36.0
 	_qr_pill.offset_right = -44.0
 	_qr_pill.offset_bottom = 90.0
@@ -509,25 +553,35 @@ func _build_bottom_control_bar() -> void:
 	add_child(_bar_panel)
 
 	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 16)
+	hbox.add_theme_constant_override("separation", 12)
 	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar_panel.add_child(hbox)
 
-	var labels: Array[String] = ["Pause", "Next Show", "Presets", "QR Pair", "Sound: Toy"]
+	var labels: Array[String] = [
+		"Pause",
+		"Next Show",
+		"Presets",
+		"QR Pair",
+		"Sound: Toy",
+		"Drive: Manual",
+		"Cam: Close",
+	]
 	for i in range(labels.size()):
 		var btn := _make_bar_button(labels[i], i)
 		hbox.add_child(btn)
 		_buttons.append(btn)
 
 	_wire_bar_focus()
+	set_drive_mode(_drive_mode)
+	set_drive_camera_mode(_drive_camera_mode)
 
 
 func _make_bar_button(label_text: String, idx: int) -> Button:
 	var btn := Button.new()
 	btn.text = label_text
-	btn.custom_minimum_size = Vector2(190.0, 68.0)
+	btn.custom_minimum_size = Vector2(158.0, 64.0)
 	btn.focus_mode = Control.FOCUS_ALL
-	btn.add_theme_font_size_override("font_size", 22)
+	btn.add_theme_font_size_override("font_size", 20)
 	btn.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
 
 	var normal := StyleBoxFlat.new()

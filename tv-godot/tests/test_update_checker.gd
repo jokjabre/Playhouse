@@ -27,6 +27,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_stable_release_parsing(assert_fn)
 	_test_dev_channel_parsing(assert_fn)
 	_test_async_check_with_mock_transport(assert_fn)
+	_test_qr_overlay_rechecks_updates_on_open(assert_fn)
 
 
 func _test_version_comparison(assert_fn: Callable) -> void:
@@ -174,3 +175,76 @@ func _test_async_check_with_mock_transport(assert_fn: Callable) -> void:
 	checker.check_for_updates()
 	assert_fn.call(emitted.size() == 1, "Network error does not emit update_available")
 	assert_fn.call(checker.last_info != null and not checker.last_info.available, "Failed check leaves available=false")
+
+
+func _test_qr_overlay_rechecks_updates_on_open(assert_fn: Callable) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return
+	var main_scene := load("res://src/main.tscn") as PackedScene
+	if main_scene == null:
+		assert_fn.call(false, "res://src/main.tscn failed to load")
+		return
+	var main := main_scene.instantiate()
+	tree.root.add_child(main)
+	if not main.is_node_ready():
+		main._ready()
+
+	var checker := main.call(&"get_update_checker") as UpdateChecker
+	var qr := main.call(&"get_qr_overlay") as QrOverlay
+	var hud := main.call(&"get_presentation_hud") as PresentationHud
+	assert_fn.call(checker != null, "Main exposes UpdateChecker")
+
+	var mock := MockUpdateTransport.new()
+	checker.transport = mock
+	checker._in_flight = false
+	checker.channel = UpdateChecker.CHANNEL_STABLE
+	checker.current_version = "v1.0.2"
+	checker.current_version_code = 0
+
+	# Simulate startup check returning current version (no update yet)
+	mock.next_response = FirebaseRestClient.HttpResponse.make_ok(
+		200,
+		JSON.stringify({
+			"tag_name": "v1.0.2",
+			"draft": false,
+			"prerelease": false,
+			"assets": [],
+		})
+	)
+	checker.check_for_updates()
+	assert_fn.call(mock.requested_urls.size() == 1, "Initial update check sends 1 request")
+	assert_fn.call(checker.last_info != null and checker.last_info.checked and not checker.last_info.available, "Initial check marks app up-to-date")
+	assert_fn.call(not qr.is_update_available(), "QrOverlay shows no update before newer release")
+
+	# Simulate a new release published while the APK stays running, then open QR overlay
+	mock.next_response = FirebaseRestClient.HttpResponse.make_ok(
+		200,
+		JSON.stringify({
+			"tag_name": "v2.0.0",
+			"draft": false,
+			"prerelease": false,
+			"assets": [
+				{
+					"name": "playhouse-tv.apk",
+					"browser_download_url": "https://github.com/JokJaBre/Playhouse/releases/download/v2.0.0/playhouse-tv.apk",
+				},
+			],
+		})
+	)
+	main.call(&"open_qr_overlay", null)
+	assert_fn.call(
+		mock.requested_urls.size() == 2,
+		"Opening QR overlay triggers a fresh update check even after an up-to-date check (urls=%d, open=%s, in_tree=%s, web=%s, args=%s)" % [
+			mock.requested_urls.size(),
+			str(qr.is_open()),
+			str(main.is_inside_tree()),
+			str(OS.has_feature("web")),
+			str(OS.get_cmdline_user_args()),
+		]
+	)
+	assert_fn.call(qr.is_update_available(), "QrOverlay updates live with newly available release")
+	assert_fn.call(hud._qr_update_tag != null and hud._qr_update_tag.visible, "HUD shows UPDATE tag after live QR re-check finds update")
+
+	tree.root.remove_child(main)
+	main.free()

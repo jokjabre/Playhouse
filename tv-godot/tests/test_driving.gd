@@ -8,6 +8,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_expert_driving_physics(assert_fn)
 	_test_show_director_drive_modes(assert_fn)
 	_test_native_touch_and_dpad_controls(assert_fn)
+	_test_apk_drive_hud_and_cameras(assert_fn)
 	_test_web_bridge_drive_commands(assert_fn)
 
 
@@ -303,6 +304,88 @@ func _test_native_touch_and_dpad_controls(assert_fn: Callable) -> void:
 	dpad_down.pressed = true
 	main._input(dpad_down)
 	assert_fn.call(hud.is_controls_visible(), "TV remote D-pad down still wakes HUD control bar")
+
+	tree.root.remove_child(main)
+	main.free()
+
+
+func _test_apk_drive_hud_and_cameras(assert_fn: Callable) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return
+	var main_scene := load("res://src/main.tscn") as PackedScene
+	if main_scene == null:
+		assert_fn.call(false, "res://src/main.tscn failed to load")
+		return
+	var main := main_scene.instantiate()
+	tree.root.add_child(main)
+	if not main.is_node_ready():
+		main._ready()
+
+	var director := main.call(&"get_show_director") as ShowDirector
+	var hud := main.call(&"get_presentation_hud") as PresentationHud
+	var drive_btn := hud.get_bar_button(PresentationHud.BTN_DRIVE)
+	var cam_btn := hud.get_bar_button(PresentationHud.BTN_DRIVE_CAM)
+
+	assert_fn.call(director.use_drive_camera, "APK / standalone mode enables automatic driving camera")
+	assert_fn.call(director.drive_camera_mode == "chase-close", "Default driving camera is chase-close")
+	assert_fn.call(director.get_effective_camera_mode() == "chase", "Manual drive switches effective camera to chase")
+	assert_fn.call(director.get_effective_chase_variant() == "close", "Default chase variant is close")
+	assert_fn.call(drive_btn != null and drive_btn.text == "Drive: Manual", "Bottom bar has Drive: Manual button")
+	assert_fn.call(cam_btn != null and cam_btn.text == "Cam: Close", "Bottom bar has Cam: Close button")
+
+	# Cycle camera button: chase-close -> chase-far -> hood -> chase-close
+	cam_btn.pressed.emit()
+	assert_fn.call(director.drive_camera_mode == "chase-far" and cam_btn.text == "Cam: Far", "Clicking Cam button switches to chase-far")
+	assert_fn.call(director.get_effective_camera_mode() == "chase" and director.get_effective_chase_variant() == "far", "chase-far resolves to chase + far variant")
+
+	cam_btn.pressed.emit()
+	assert_fn.call(director.drive_camera_mode == "hood" and cam_btn.text == "Cam: Hood", "Second click switches to hood")
+	assert_fn.call(director.get_effective_camera_mode() == "hood" and director.get_effective_chase_variant() == "", "hood resolves to hood camera")
+
+	cam_btn.pressed.emit()
+	assert_fn.call(director.drive_camera_mode == "chase-close" and cam_btn.text == "Cam: Close", "Third click wraps back to chase-close")
+
+	# Verify Chase Close, Chase Far, and Hood camera distances from player car end-to-end
+	for _i in range(45):
+		director.step(1.0 / 60.0)
+	var dist_close: float = director.camera_pose.position.distance_to(director.racers[0].pos)
+
+	director.set_drive_camera_mode("chase-far")
+	for _i in range(60):
+		director.step(1.0 / 60.0)
+	var dist_far: float = director.camera_pose.position.distance_to(director.racers[0].pos)
+
+	director.set_drive_camera_mode("hood")
+	for _i in range(60):
+		director.step(1.0 / 60.0)
+	var dist_hood: float = director.camera_pose.position.distance_to(director.racers[0].pos)
+
+	assert_fn.call(
+		dist_far > dist_close + 2.0,
+		"Chase Far must sit noticeably farther back than Chase Close (close=%.2f far=%.2f)" % [dist_close, dist_far]
+	)
+	assert_fn.call(
+		dist_hood < dist_close - 1.5,
+		"Hood camera must sit much closer to the car than Chase Close (hood=%.2f close=%.2f)" % [dist_hood, dist_close]
+	)
+	director.set_drive_camera_mode("chase-close")
+
+	# Toggle Drive button to Auto -> reverts to preset camera
+	var preset_cam: String = director.active_preset.camera_mode
+	drive_btn.pressed.emit()
+	assert_fn.call(director.drive_mode == "auto" and drive_btn.text == "Drive: Auto", "Clicking Drive button toggles from simple to auto")
+	assert_fn.call(director.get_effective_camera_mode() == preset_cam, "Auto drive restores preset showcase camera (%s)" % preset_cam)
+
+	# Toggle Drive button back to Manual -> re-engages driving camera
+	drive_btn.pressed.emit()
+	assert_fn.call(director.drive_mode == "simple" and drive_btn.text == "Drive: Manual", "Clicking Drive button again toggles back to simple")
+	assert_fn.call(director.get_effective_camera_mode() == "chase", "Re-enabling Manual drive restores chase camera")
+
+	# Embedded Web Studio mode disables automatic driving camera override
+	main.call(&"set_embedded_mode", true)
+	assert_fn.call(not director.use_drive_camera, "Embedded Web Studio mode disables APK drive camera override")
+	assert_fn.call(director.get_effective_camera_mode() == preset_cam, "Embedded mode keeps Web Studio's selected camera (%s)" % preset_cam)
 
 	tree.root.remove_child(main)
 	main.free()

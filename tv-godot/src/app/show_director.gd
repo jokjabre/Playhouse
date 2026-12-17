@@ -15,6 +15,7 @@ signal variety_changed(enabled: bool)
 signal sound_pack_changed(sound_pack: String)
 signal quality_mode_changed(quality_mode: String)
 signal drive_mode_changed(drive_mode: String)
+signal drive_camera_mode_changed(drive_camera_mode: String)
 signal visuals_changed(physics_config: PresetTypes.PhysicsConfigData, lighting_mode: String)
 signal player_car_changed(car: SimTypes.CarCustomizationData)
 signal pack_nudged(kind: String)
@@ -49,6 +50,8 @@ var tv_director_clock: float = 0.0
 var siren_pulse_timer: float = 0.0
 var quality_mode: String = DomainTypes.DEFAULT_QUALITY_MODE
 var drive_mode: String = DomainTypes.DEFAULT_DRIVE_MODE
+var drive_camera_mode: String = DomainTypes.DEFAULT_DRIVE_CAMERA_MODE
+var use_drive_camera: bool = true
 var player_car: SimTypes.CarCustomizationData = null
 var last_race_snapshot: SimTypes.RaceSnapshotData = null
 
@@ -345,6 +348,42 @@ func set_drive_mode(raw_mode: String) -> String:
 
 func is_manual_driving() -> bool:
 	return drive_mode == "simple" or drive_mode == "expert"
+
+
+func toggle_manual_drive() -> String:
+	return set_drive_mode("auto" if is_manual_driving() else "simple")
+
+
+func set_drive_camera_mode(raw_mode: String) -> String:
+	var canonical := raw_mode.strip_edges().to_lower()
+	if not (canonical in DomainTypes.DRIVE_CAMERA_MODES):
+		return drive_camera_mode
+	if drive_camera_mode == canonical:
+		return drive_camera_mode
+	drive_camera_mode = canonical
+	drive_camera_mode_changed.emit(drive_camera_mode)
+	return drive_camera_mode
+
+
+func cycle_drive_camera_mode() -> String:
+	var idx := DomainTypes.DRIVE_CAMERA_MODES.find(drive_camera_mode)
+	var next_idx := (idx + 1) % DomainTypes.DRIVE_CAMERA_MODES.size()
+	return set_drive_camera_mode(DomainTypes.DRIVE_CAMERA_MODES[next_idx])
+
+
+func get_effective_camera_mode() -> String:
+	if use_drive_camera and is_manual_driving():
+		return "hood" if drive_camera_mode == "hood" else "chase"
+	return active_preset.camera_mode if active_preset != null else "tv"
+
+
+func get_effective_chase_variant() -> String:
+	if use_drive_camera and is_manual_driving():
+		if drive_camera_mode == "chase-far":
+			return "far"
+		if drive_camera_mode == "chase-close":
+			return "close"
+	return ""
 
 
 func set_manual_input(
@@ -682,7 +721,8 @@ func _update_camera_frame(dt: float, aspect: float) -> void:
 
 	_cam_ctx.director = camera_director
 	_cam_ctx.phase = "playing"
-	_cam_ctx.camera_mode = active_preset.camera_mode if active_preset != null else "tv"
+	_cam_ctx.camera_mode = get_effective_camera_mode()
+	_cam_ctx.chase_variant = get_effective_chase_variant()
 	_cam_ctx.custom_camera = active_preset.custom_camera if active_preset != null else null
 	_cam_ctx.course = course
 	_cam_ctx.racers = racers

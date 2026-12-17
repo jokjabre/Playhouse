@@ -269,6 +269,7 @@ func check_for_updates(on_result: Callable = Callable()) -> void:
 	_in_flight = true
 	var headers := PackedStringArray([
 		"Accept: application/vnd.github+json",
+		"Cache-Control: no-cache",
 		"User-Agent: Playhouse-TV/%s" % (current_version if not current_version.is_empty() else "1.0.0"),
 	])
 	transport.request(

@@ -31,6 +31,7 @@ class CameraFrameContext extends RefCounted:
 	var director: CameraDirector = null
 	var phase: String = "playing"
 	var camera_mode: String = "tv"
+	var chase_variant: String = ""
 	var custom_camera: PresetTypes.CustomCameraRigData = null
 	var course: SimTypes.TrackCourseData = null
 	var racers: Array = []
@@ -551,10 +552,23 @@ func apply_chase_camera(
 
 	pose.pos_damp = 7.5
 	pose.look_damp = 10.0
-	pose.fov = 46.0 + shared.mobile_portrait * 7.0 + minf(6.0, shared.cam_focus_speed * 0.16)
 
 	var chase_back: float = 4.2 + shared.width_lift * 0.42
 	var chase_height: float = 3.4 + shared.width_lift * 0.35
+	var base_fov: float = 46.0
+	var clearance_cap: float = 2.4
+	if ctx.chase_variant == "close":
+		chase_back = 3.6 + shared.width_lift * 0.32
+		chase_height = 2.4 + shared.width_lift * 0.22
+		base_fov = 49.0
+		clearance_cap = 1.9
+	elif ctx.chase_variant == "far":
+		chase_back = 7.4 + shared.width_lift * 0.55
+		chase_height = 5.0 + shared.width_lift * 0.42
+		base_fov = 45.0
+		clearance_cap = 3.2
+
+	pose.fov = base_fov + shared.mobile_portrait * 7.0 + minf(6.0, shared.cam_focus_speed * 0.16)
 	var lead_pos := Vector3(
 		focus_pos.x + focus_vel.x * (0.9 / pose.pos_damp),
 		focus_pos.y + focus_vel.y * (0.6 / pose.pos_damp),
@@ -565,7 +579,7 @@ func apply_chase_camera(
 		ctx.course,
 		shared.cam_focus_s,
 		lead_pos.y + chase_height,
-		maxf(0.85, minf(2.4, chase_height * 0.6))
+		maxf(0.85, minf(clearance_cap, chase_height * 0.6))
 	)
 	var ocean_chase_y: float = maxf(2.2, lead_pos.y + chase_height)
 	var chase_ahead_blend: float = lerpf(0.34, 0.0, shared.water_blend)
