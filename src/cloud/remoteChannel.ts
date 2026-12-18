@@ -1,6 +1,11 @@
 import type { RemoteCommand, RemoteRoomState } from '../types';
 import { sanitizeShowPreset } from '../storage/showPresetIo';
 import { getFirebaseServices } from './firebaseClient';
+import {
+  decodeFirestoreDocument,
+  encodeFirestoreFields,
+  type FirestoreDocument,
+} from './firestoreRest';
 
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_LENGTH = 6;
@@ -89,64 +94,166 @@ function sanitizeIncomingCommand(cmd: RemoteCommand): RemoteCommand {
   return cmd;
 }
 
+const ACTIVE_POLL_MS = 900;
+const IDLE_POLL_MS = 3000;
+const HIDDEN_POLL_MS = 5000;
+const IDLE_BACKOFF_AFTER_MS = 10_000;
+
 async function createFirestoreRemoteTransport(): Promise<RemoteTransport | null> {
   const services = await getFirebaseServices();
   if (!services) return null;
 
-  const firestore = await import('firebase/firestore');
-  const { db } = services;
+  const { firestoreRequest } = services;
 
   return {
     async setRoomState(code: string, state: RemoteRoomState, expiresAt: number): Promise<void> {
-      await firestore.setDoc(
-        firestore.doc(db, REMOTE_ROOMS_COLLECTION, code),
-        {
-          state: stripUndefinedDeep(state),
-          expiresAt,
-          updatedAt: Date.now(),
-        },
-        { merge: true },
-      );
+      const subPath =
+        `documents/${REMOTE_ROOMS_COLLECTION}/${encodeURIComponent(code)}` +
+        '?updateMask.fieldPaths=state&updateMask.fieldPaths=expiresAt&updateMask.fieldPaths=updatedAt';
+      const res = await firestoreRequest(subPath, {
+        method: 'PATCH',
+        body: JSON.stringify(
+          encodeFirestoreFields({
+            state: stripUndefinedDeep(state),
+            expiresAt: Math.round(expiresAt),
+            updatedAt: Date.now(),
+          }),
+        ),
+      });
+      if (!res.ok) {
+        throw new Error(`setRoomState failed (${res.status})`);
+      }
     },
 
     async pushCommand(code: string, cmd: RemoteCommand): Promise<void> {
-      await firestore.setDoc(
-        firestore.doc(db, REMOTE_ROOMS_COLLECTION, code),
-        {
-          lastCommand: stripUndefinedDeep(cmd),
-          updatedAt: Date.now(),
-        },
-        { merge: true },
-      );
+      const subPath =
+        `documents/${REMOTE_ROOMS_COLLECTION}/${encodeURIComponent(code)}` +
+        '?updateMask.fieldPaths=lastCommand&updateMask.fieldPaths=updatedAt';
+      const res = await firestoreRequest(subPath, {
+        method: 'PATCH',
+        body: JSON.stringify(
+          encodeFirestoreFields({
+            lastCommand: stripUndefinedDeep(cmd),
+            updatedAt: Date.now(),
+          }),
+        ),
+      });
+      if (!res.ok) {
+        throw new Error(`pushCommand failed (${res.status})`);
+      }
     },
 
     subscribeRoom(
       code: string,
       onRoomUpdate: (data: RemoteRoomSnapshot | null) => void,
     ): () => void {
-      const ref = firestore.doc(db, REMOTE_ROOMS_COLLECTION, code);
-      return firestore.onSnapshot(
-        ref,
-        (snap) => {
-          if (!snap.exists()) {
-            onRoomUpdate(null);
+      let stopped = false;
+      let timerId: ReturnType<typeof setTimeout> | null = null;
+      let inFlight = false;
+      let lastUpdateTime: string | null = null;
+      let lastChangedAt = Date.now();
+      let lastWasNull = false;
+
+      const docPath = `documents/${REMOTE_ROOMS_COLLECTION}/${encodeURIComponent(code)}`;
+
+      const clearTimer = () => {
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+      };
+
+      const nextIntervalMs = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          return HIDDEN_POLL_MS;
+        }
+        return Date.now() - lastChangedAt >= IDLE_BACKOFF_AFTER_MS ? IDLE_POLL_MS : ACTIVE_POLL_MS;
+      };
+
+      const scheduleNext = () => {
+        if (stopped) return;
+        clearTimer();
+        timerId = setTimeout(() => {
+          void poll();
+        }, nextIntervalMs());
+      };
+
+      const emitNullOnce = () => {
+        if (!lastWasNull) {
+          lastWasNull = true;
+          lastUpdateTime = null;
+          onRoomUpdate(null);
+        }
+      };
+
+      const poll = async () => {
+        if (stopped || inFlight) return;
+        inFlight = true;
+        try {
+          const res = await firestoreRequest(docPath, { method: 'GET' });
+          if (stopped) return;
+          if (res.status === 404) {
+            emitNullOnce();
             return;
           }
-          const raw = snap.data() as RemoteRoomSnapshot;
+          if (!res.ok) {
+            emitNullOnce();
+            return;
+          }
+          const doc = (await res.json()) as FirestoreDocument;
+          if (stopped) return;
+
+          const updateTime = typeof doc.updateTime === 'string' ? doc.updateTime : null;
+          if (updateTime && updateTime === lastUpdateTime && !lastWasNull) {
+            return;
+          }
+
+          const raw = decodeFirestoreDocument(doc) as RemoteRoomSnapshot;
           if (typeof raw.expiresAt === 'number' && raw.expiresAt < Date.now()) {
-            onRoomUpdate(null);
+            emitNullOnce();
             return;
           }
+
+          lastUpdateTime = updateTime;
+          lastChangedAt = Date.now();
+          lastWasNull = false;
           onRoomUpdate({
             state: raw.state,
             lastCommand: raw.lastCommand,
             expiresAt: raw.expiresAt,
           });
-        },
-        () => {
-          onRoomUpdate(null);
-        },
-      );
+        } catch {
+          if (!stopped) {
+            emitNullOnce();
+          }
+        } finally {
+          inFlight = false;
+          scheduleNext();
+        }
+      };
+
+      const handleVisibilityChange = () => {
+        if (stopped) return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          lastChangedAt = Date.now();
+          clearTimer();
+          void poll();
+        }
+      };
+
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+      }
+
+      void poll();
+
+      return () => {
+        stopped = true;
+        clearTimer();
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', handleVisibilityChange);
+        }
+      };
     },
   };
 }

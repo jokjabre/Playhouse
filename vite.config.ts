@@ -56,82 +56,99 @@ function buildStandaloneGodotHtml(rawHtml: string): string {
 		}
 
 		if (
-			manifest &&
-			Number(manifest.totalBytes) > 0 &&
-			typeof DecompressionStream === 'function' &&
 			typeof window.Godot === 'function' &&
 			engine.config &&
 			typeof engine.config.getModuleConfig === 'function' &&
 			typeof engine.config.getGodotConfig === 'function'
 		) {
-			const totalBytes = Number(manifest.totalBytes);
-			const chunkSize = Math.max(65536, Number(manifest.chunkSize) || 1048576);
-			const chunkCount = Math.ceil(totalBytes / chunkSize);
-			const chunks = new Array(chunkCount);
-			let loadedBytes = 0;
-			let nextIdx = 0;
+			let wasmBytes = null;
 
-			const worker = async () => {
-				while (nextIdx < chunkCount) {
-					const idx = nextIdx++;
-					const res = await boundFetch('./playhouse.wasm.gz?chunk=' + idx + '&size=' + chunkSize, { cache: 'no-store' });
-					if (!res.ok) {
-						throw new Error('Failed loading WASM chunk ' + idx + ' (HTTP ' + res.status + ')');
+			if (manifest && Number(manifest.totalBytes) > 0 && typeof DecompressionStream === 'function') {
+				const totalBytes = Number(manifest.totalBytes);
+				const chunkSize = Math.max(65536, Number(manifest.chunkSize) || 1048576);
+				const chunkCount = Math.ceil(totalBytes / chunkSize);
+				const chunks = new Array(chunkCount);
+				let loadedBytes = 0;
+				let nextIdx = 0;
+
+				const worker = async () => {
+					while (nextIdx < chunkCount) {
+						const idx = nextIdx++;
+						const res = await boundFetch('./playhouse.wasm.gz?chunk=' + idx + '&size=' + chunkSize, { cache: 'no-store' });
+						if (!res.ok) {
+							throw new Error('Failed loading WASM chunk ' + idx + ' (HTTP ' + res.status + ')');
+						}
+						const bytes = new Uint8Array(await res.arrayBuffer());
+						chunks[idx] = bytes;
+						loadedBytes += bytes.byteLength;
+						updateProgress(loadedBytes, totalBytes);
 					}
-					const bytes = new Uint8Array(await res.arrayBuffer());
-					chunks[idx] = bytes;
-					loadedBytes += bytes.byteLength;
-					updateProgress(loadedBytes, totalBytes);
-				}
-			};
+				};
 
-			const packPromise = boundFetch('./playhouse.pck', { cache: 'no-store' }).then(async (res) => {
-				if (!res.ok) {
-					throw new Error('Failed loading playhouse.pck (HTTP ' + res.status + ')');
+				await Promise.all([worker(), worker()]);
+				const combined = new Uint8Array(loadedBytes);
+				let offset = 0;
+				for (const part of chunks) {
+					combined.set(part, offset);
+					offset += part.byteLength;
 				}
-				return res.arrayBuffer();
-			});
-
-			await Promise.all([worker(), worker()]);
-			const combined = new Uint8Array(loadedBytes);
-			let offset = 0;
-			for (const part of chunks) {
-				combined.set(part, offset);
-				offset += part.byteLength;
+				const wasmStream = new Blob([combined]).stream().pipeThrough(new DecompressionStream('gzip'));
+				wasmBytes = await new Response(wasmStream).arrayBuffer();
+			} else {
+				try {
+					const gzRes = await boundFetch('./playhouse.wasm.gz');
+					if (gzRes.ok) {
+						const raw = new Uint8Array(await gzRes.arrayBuffer());
+						if (raw.byteLength >= 4 && raw[0] === 0x1f && raw[1] === 0x8b && typeof DecompressionStream === 'function') {
+							const wasmStream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'));
+							wasmBytes = await new Response(wasmStream).arrayBuffer();
+						} else if (raw.byteLength >= 4 && raw[0] === 0x00 && raw[1] === 0x61 && raw[2] === 0x73 && raw[3] === 0x6d) {
+							wasmBytes = raw.buffer;
+						}
+					}
+				} catch (_e) {
+					wasmBytes = null;
+				}
 			}
-			const wasmStream = new Blob([combined]).stream().pipeThrough(new DecompressionStream('gzip'));
-			const [wasmBuffer, packBuffer] = await Promise.all([
-				new Response(wasmStream).arrayBuffer(),
-				packPromise,
-			]);
 
-			const wasmResponse = new Response(wasmBuffer, {
-				status: 200,
-				headers: { 'content-type': 'application/wasm' },
-			});
-			let rejectInstantiate = null;
-			const instantiateFailure = new Promise((_res, rej) => {
-				rejectInstantiate = rej;
-			});
-			const moduleConfig = engine.config.getModuleConfig('./playhouse', wasmResponse);
-			moduleConfig.instantiateWasm = (imports, onSuccess) => {
-				WebAssembly.instantiate(wasmBuffer, imports)
-					.then((result) => onSuccess(result.instance, result.module))
-					.catch((err) => rejectInstantiate && rejectInstantiate(err));
-				return {};
-			};
+			if (wasmBytes) {
+				const packRes = await boundFetch('./playhouse.pck');
+				if (!packRes.ok) {
+					throw new Error('Failed loading playhouse.pck (HTTP ' + packRes.status + ')');
+				}
+				const [wasmBuffer, packBuffer] = await Promise.all([
+					Promise.resolve(wasmBytes),
+					packRes.arrayBuffer(),
+				]);
 
-			const rtenv = await Promise.race([window.Godot(moduleConfig), instantiateFailure]);
-			await rtenv.initFS(Array.isArray(engine.config.persistentPaths) ? engine.config.persistentPaths : ['/userfs']);
-			engine.rtenv = rtenv;
-			const godotConfig = engine.config.getGodotConfig(() => {
-				engine.rtenv = null;
-			});
-			rtenv.initConfig(godotConfig);
-			rtenv.copyToFS('playhouse.pck', packBuffer);
-			rtenv.callMain(['--main-pack', 'playhouse.pck']);
-			setStatusMode('hidden');
-			return;
+				const wasmResponse = new Response(wasmBuffer, {
+					status: 200,
+					headers: { 'content-type': 'application/wasm' },
+				});
+				let rejectInstantiate = null;
+				const instantiateFailure = new Promise((_res, rej) => {
+					rejectInstantiate = rej;
+				});
+				const moduleConfig = engine.config.getModuleConfig('./playhouse', wasmResponse);
+				moduleConfig.instantiateWasm = (imports, onSuccess) => {
+					WebAssembly.instantiate(wasmBuffer, imports)
+						.then((result) => onSuccess(result.instance, result.module))
+						.catch((err) => rejectInstantiate && rejectInstantiate(err));
+					return {};
+				};
+
+				const rtenv = await Promise.race([window.Godot(moduleConfig), instantiateFailure]);
+				await rtenv.initFS(Array.isArray(engine.config.persistentPaths) ? engine.config.persistentPaths : ['/userfs']);
+				engine.rtenv = rtenv;
+				const godotConfig = engine.config.getGodotConfig(() => {
+					engine.rtenv = null;
+				});
+				rtenv.initConfig(godotConfig);
+				rtenv.copyToFS('playhouse.pck', packBuffer);
+				rtenv.callMain(['--main-pack', 'playhouse.pck']);
+				setStatusMode('hidden');
+				return;
+			}
 		}
 
 		await engine.startGame({ onProgress: updateProgress });
@@ -548,6 +565,39 @@ function devAudioHotSwapPlugin(): Plugin {
   };
 }
 
+function godotStaticGzipBuildPlugin(): Plugin {
+  return {
+    name: 'playhouse-godot-static-gzip-build',
+    apply: 'build',
+    closeBundle() {
+      const distGodotDir = path.resolve(import.meta.dirname, 'dist', 'godot');
+      if (!fs.existsSync(distGodotDir)) return;
+
+      const wasmPath = path.join(distGodotDir, 'playhouse.wasm');
+      const wasmGzPath = path.join(distGodotDir, 'playhouse.wasm.gz');
+      if (fs.existsSync(wasmPath)) {
+        const raw = fs.readFileSync(wasmPath);
+        const gzipped = zlib.gzipSync(raw, { level: 9 });
+        fs.writeFileSync(wasmGzPath, gzipped);
+        fs.unlinkSync(wasmPath);
+      }
+
+      for (const unusedAsset of ['playhouse.png', 'playhouse.icon.png', 'playhouse.apple-touch-icon.png']) {
+        const target = path.join(distGodotDir, unusedAsset);
+        if (fs.existsSync(target)) {
+          fs.unlinkSync(target);
+        }
+      }
+
+      const htmlPath = path.join(distGodotDir, 'playhouse.html');
+      if (fs.existsSync(htmlPath)) {
+        const rawHtml = fs.readFileSync(htmlPath, 'utf8');
+        fs.writeFileSync(htmlPath, buildStandaloneGodotHtml(rawHtml), 'utf8');
+      }
+    },
+  };
+}
+
 export default defineConfig(() => {
   const appMeta = readAppMetadata();
   const isDevChannel = /dev-latest|playhouse-tv-dev\.apk/i.test(resolveDownloadRedirectUrl());
@@ -563,6 +613,7 @@ export default defineConfig(() => {
       appMetadataHtmlPlugin(),
       downloadRedirectPlugin(),
       godotGzipStaticPlugin(),
+      godotStaticGzipBuildPlugin(),
       devAudioHotSwapPlugin(),
       react(),
       tailwindcss(),
@@ -607,7 +658,7 @@ export default defineConfig(() => {
           navigateFallbackDenylist,
           runtimeCaching: [
             {
-              urlPattern: /\/godot\/.*\.(?:js|wasm|pck)$/i,
+              urlPattern: /\/godot\/.*\.(?:js|wasm(?:\.gz)?|pck)$/i,
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'godot-engine-cache',

@@ -234,6 +234,97 @@ export async function prefetchChunkedGzipWasm(
   });
 }
 
+function isGzipMagic(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+}
+
+function isWasmMagic(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= 4 &&
+    bytes[0] === 0x00 &&
+    bytes[1] === 0x61 &&
+    bytes[2] === 0x73 &&
+    bytes[3] === 0x6d
+  );
+}
+
+/**
+ * Fetches a static pre-compressed `${wasmUrl}.gz` artifact (e.g. on GitHub Pages where
+ * Fastly skips on-the-fly compression for >10 MB files), streams download progress,
+ * decompresses via `DecompressionStream('gzip')`, and returns an `application/wasm` Response.
+ * Handles CDNs that transparently decompress `.gz` by checking WASM magic bytes.
+ */
+export async function prefetchStaticGzipWasm(
+  wasmUrl: string,
+  fetchFn?: typeof fetch,
+  onProgress?: (loadedBytes: number, totalBytes: number) => void,
+): Promise<Response | null> {
+  const activeFetch = fetchFn ?? getBoundGlobalFetch();
+  if (!activeFetch || typeof Response !== 'function') {
+    return null;
+  }
+
+  const gzUrl = `${wasmUrl}.gz`;
+  let res: Response;
+  try {
+    res = await activeFetch(gzUrl, { method: 'GET' });
+  } catch {
+    return null;
+  }
+
+  const contentType = res.headers?.get?.('content-type') ?? null;
+  if (!res.ok || isHtmlContentType(contentType)) {
+    return null;
+  }
+
+  const headerLength = Number(res.headers?.get?.('content-length') ?? 0);
+  const totalBytes = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0;
+
+  let rawBytes: Uint8Array;
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loadedBytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        chunks.push(value);
+        loadedBytes += value.byteLength;
+        onProgress?.(loadedBytes, totalBytes || loadedBytes);
+      }
+    }
+    rawBytes = new Uint8Array(loadedBytes);
+    let offset = 0;
+    for (const part of chunks) {
+      rawBytes.set(part, offset);
+      offset += part.byteLength;
+    }
+  } else {
+    rawBytes = new Uint8Array(await res.arrayBuffer());
+    onProgress?.(rawBytes.byteLength, totalBytes || rawBytes.byteLength);
+  }
+
+  let wasmBytes: Uint8Array;
+  if (isGzipMagic(rawBytes)) {
+    if (typeof DecompressionStream !== 'function') {
+      return null;
+    }
+    wasmBytes = await decompressGzipBytes(rawBytes);
+  } else if (isWasmMagic(rawBytes)) {
+    wasmBytes = rawBytes;
+  } else {
+    return null;
+  }
+
+  const wasmCopy = new Uint8Array(wasmBytes.byteLength);
+  wasmCopy.set(wasmBytes);
+  return new Response(wasmCopy, {
+    status: 200,
+    headers: { 'content-type': 'application/wasm' },
+  });
+}
+
 export interface BootPrefetchedWasmParams {
   engine: GodotWebEngineInstance;
   godotFactory: GodotFactory;
@@ -242,6 +333,7 @@ export interface BootPrefetchedWasmParams {
   virtualPackPath: string;
   prefetchedWasm: Response;
   fetchFn?: typeof fetch;
+  cacheMode?: RequestCache;
   isDisposed: () => boolean;
 }
 
@@ -259,6 +351,7 @@ export async function bootEngineWithPrefetchedWasm(params: BootPrefetchedWasmPar
     virtualPackPath,
     prefetchedWasm,
     fetchFn,
+    cacheMode = 'default',
     isDisposed,
   } = params;
   const engineConfig = engine.config;
@@ -272,7 +365,7 @@ export async function bootEngineWithPrefetchedWasm(params: BootPrefetchedWasmPar
 
   const [wasmBuffer, packRes] = await Promise.all([
     prefetchedWasm.arrayBuffer(),
-    activeFetch(packUrl, { method: 'GET', cache: 'no-store' }),
+    activeFetch(packUrl, { method: 'GET', cache: cacheMode }),
   ]);
   if (isDisposed()) return;
   if (!packRes.ok) {

@@ -1,6 +1,12 @@
 import type { CommunityQueryOptions, CommunityShowRecord, ShowPreset } from '../types';
 import { sanitizeShowPreset } from '../storage/showPresetIo';
 import { getFirebaseServices } from './firebaseClient';
+import {
+  decodeFirestoreDocument,
+  encodeFirestoreFields,
+  extractDocumentId,
+  type FirestoreDocument,
+} from './firestoreRest';
 
 export const COMMUNITY_CACHE_STORAGE_KEY = 'playhouse-community-cache-v1';
 export const LIKED_SHOWS_STORAGE_KEY = 'playhouse-liked-shows-v1';
@@ -257,32 +263,50 @@ async function createFirestoreCommunityTransport(): Promise<CommunityTransport |
   const services = await getFirebaseServices();
   if (!services) return null;
 
-  const firestore = await import('firebase/firestore');
-  const { db, uid } = services;
+  const { projectId, uid, firestoreRequest } = services;
 
   return {
     async queryShows(opts: CommunityQueryOptions): Promise<CommunityShowRecord[]> {
-      const colRef = firestore.collection(db, COLLECTION_NAME);
       const orderField = opts.sortBy === 'likes' ? 'likes' : 'createdAt';
       const maxCount = Math.min(opts.limit ?? MAX_CACHED_SHOWS, MAX_CACHED_SHOWS);
-      const q = firestore.query(
-        colRef,
-        firestore.orderBy(orderField, 'desc'),
-        firestore.limit(maxCount),
-      );
-      const snap = await firestore.getDocs(q);
-      const items: CommunityShowRecord[] = [];
-      snap.forEach((docSnap) => {
-        const clean = sanitizeCommunityRecord(docSnap.data(), docSnap.id);
-        if (clean) items.push(clean);
+      const res = await firestoreRequest('documents:runQuery', {
+        method: 'POST',
+        requireAuth: false,
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: COLLECTION_NAME }],
+            orderBy: [{ field: { fieldPath: orderField }, direction: 'DESCENDING' }],
+            limit: maxCount,
+          },
+        }),
       });
+      if (!res.ok) {
+        throw new Error(`Community query failed (${res.status})`);
+      }
+      const rows = (await res.json()) as Array<{ document?: FirestoreDocument }>;
+      const items: CommunityShowRecord[] = [];
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          if (!row?.document) continue;
+          const docId = extractDocumentId(row.document.name);
+          const clean = sanitizeCommunityRecord(decodeFirestoreDocument(row.document), docId);
+          if (clean) items.push(clean);
+        }
+      }
       return items;
     },
 
     async fetchShow(id: string): Promise<CommunityShowRecord | null> {
-      const snap = await firestore.getDoc(firestore.doc(db, COLLECTION_NAME, id));
-      if (!snap.exists()) return null;
-      return sanitizeCommunityRecord(snap.data(), snap.id);
+      const res = await firestoreRequest(
+        `documents/${COLLECTION_NAME}/${encodeURIComponent(id)}`,
+        { method: 'GET', requireAuth: false },
+      );
+      if (res.status === 404) return null;
+      if (!res.ok) {
+        throw new Error(`Fetch show failed (${res.status})`);
+      }
+      const doc = (await res.json()) as FirestoreDocument;
+      return sanitizeCommunityRecord(decodeFirestoreDocument(doc), extractDocumentId(doc.name) || id);
     },
 
     async createShow(record: Omit<CommunityShowRecord, 'id'>): Promise<string> {
@@ -290,14 +314,44 @@ async function createFirestoreCommunityTransport(): Promise<CommunityTransport |
         ...record,
         authorUid: uid,
       });
-      const docRef = await firestore.addDoc(firestore.collection(db, COLLECTION_NAME), payload);
-      return docRef.id;
+      const res = await firestoreRequest(`documents/${COLLECTION_NAME}`, {
+        method: 'POST',
+        body: JSON.stringify(encodeFirestoreFields(payload as Record<string, unknown>)),
+      });
+      if (!res.ok) {
+        throw new Error(`Create show failed (${res.status})`);
+      }
+      const created = (await res.json()) as FirestoreDocument;
+      const id = extractDocumentId(created.name);
+      if (!id) {
+        throw new Error('Missing created document ID');
+      }
+      return id;
     },
 
     async incrementLike(id: string): Promise<void> {
-      await firestore.updateDoc(firestore.doc(db, COLLECTION_NAME, id), {
-        likes: firestore.increment(1),
+      const docPath = `projects/${projectId}/databases/(default)/documents/${COLLECTION_NAME}/${id}`;
+      const res = await firestoreRequest('documents:commit', {
+        method: 'POST',
+        body: JSON.stringify({
+          writes: [
+            {
+              transform: {
+                document: docPath,
+                fieldTransforms: [
+                  {
+                    fieldPath: 'likes',
+                    increment: { integerValue: '1' },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
       });
+      if (!res.ok) {
+        throw new Error(`Increment like failed (${res.status})`);
+      }
     },
   };
 }

@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib';
 import {
   loadGodotWebEngine,
   prefetchChunkedGzipWasm,
+  prefetchStaticGzipWasm,
   probeGodotWebScript,
   resolveGodotBaseUrl,
   type GodotBridgeWindowLike,
@@ -624,6 +625,141 @@ test('live studio bridge commands (physics, variety, playerCar, nudgePack, camer
   bridge.setCameraPointer(0.75, -2.5);
   assert.deepEqual(calls[3], { method: 'nudgePack', args: ['speed-pulse'] });
   assert.deepEqual(calls[4], { method: 'setCameraPointer', args: [0.75, -2.5] });
+  bridge.dispose();
+});
+
+test('prefetchStaticGzipWasm decompresses gzipped WASM, handles raw WASM, and returns null on 404', async () => {
+  const payload = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0xca, 0xfe]);
+  const gzipped = new Uint8Array(gzipSync(payload));
+  const requestedUrls: string[] = [];
+
+  const mockGzipFetch = (async (input: RequestInfo | URL) => {
+    requestedUrls.push(String(input));
+    return new Response(gzipped, {
+      status: 200,
+      headers: {
+        'content-type': 'application/octet-stream',
+        'content-length': String(gzipped.byteLength),
+      },
+    });
+  }) as typeof fetch;
+
+  const progressUpdates: Array<[number, number]> = [];
+  const resGz = await prefetchStaticGzipWasm('./godot/playhouse.wasm', mockGzipFetch, (loaded, total) => {
+    progressUpdates.push([loaded, total]);
+  });
+  assert.ok(resGz);
+  assert.equal(resGz.status, 200);
+  assert.equal(resGz.headers.get('content-type'), 'application/wasm');
+  assert.deepEqual(new Uint8Array(await resGz.arrayBuffer()), payload);
+  assert.deepEqual(requestedUrls, ['./godot/playhouse.wasm.gz']);
+  assert.ok(progressUpdates.length >= 1);
+  assert.deepEqual(progressUpdates[progressUpdates.length - 1], [gzipped.byteLength, gzipped.byteLength]);
+
+  // Also accepts already-decompressed raw WASM (CDN transparent decompression)
+  const mockRawFetch = (async () =>
+    new Response(payload, {
+      status: 200,
+      headers: { 'content-type': 'application/wasm' },
+    })) as typeof fetch;
+  const resRaw = await prefetchStaticGzipWasm('./godot/playhouse.wasm', mockRawFetch);
+  assert.ok(resRaw);
+  assert.deepEqual(new Uint8Array(await resRaw.arrayBuffer()), payload);
+
+  // Returns null on 404
+  const mock404 = (async () => new Response('missing', { status: 404 })) as typeof fetch;
+  const res404 = await prefetchStaticGzipWasm('./godot/playhouse.wasm', mock404);
+  assert.equal(res404, null);
+});
+
+test('loadGodotWebEngine in production mode boots from static playhouse.wasm.gz without probing .chunks.json', async () => {
+  const minimalWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+  const gzippedWasm = new Uint8Array(gzipSync(minimalWasm));
+  const packBytes = new Uint8Array([0x47, 0x44, 0x50, 0x43]);
+  const win: GodotBridgeWindowLike = {};
+  const fakeApi = createNoopApi();
+  const fetchedUrls: string[] = [];
+  let instantiated = false;
+  let copiedPackPath = '';
+
+  class RealLikeGodotEngine {
+    rtenv: GodotRuntimeModule | null = null;
+    config = {
+      persistentPaths: ['/userfs'],
+      getModuleConfig: (loadPath: string) => ({ thisProgram: loadPath }),
+      getGodotConfig: () => ({ canvasResizePolicy: 0 }),
+    };
+    async init() {
+      throw new Error('init() should not be called when static playhouse.wasm.gz succeeds');
+    }
+    async preloadFile() {}
+    async start() {}
+    async startGame() {}
+  }
+
+  const mockFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    fetchedUrls.push(url);
+    if (url === './godot/playhouse.js') {
+      return new Response('', { status: 200, headers: { 'content-type': 'text/javascript' } });
+    }
+    if (url === './godot/playhouse.wasm.gz') {
+      return new Response(gzippedWasm, {
+        status: 200,
+        headers: { 'content-type': 'application/octet-stream', 'content-length': String(gzippedWasm.byteLength) },
+      });
+    }
+    if (url === './godot/playhouse.pck') {
+      return new Response(packBytes, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+    }
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+
+  const bridge = loadGodotWebEngine(
+    { width: 1280, height: 720 },
+    {
+      deps: {
+        fetchFn: mockFetch,
+        windowObj: win,
+        enableChunkedWasm: false,
+        loadScript: async () => {
+          win.Engine = RealLikeGodotEngine;
+          win.Godot = async (moduleConfig) => {
+            const instantiateWasm = moduleConfig.instantiateWasm as (
+              imports: WebAssembly.Imports,
+              onSuccess: (inst: WebAssembly.Instance, mod: WebAssembly.Module) => void,
+            ) => Record<string, unknown>;
+            await new Promise<void>((resolve) => {
+              instantiateWasm({}, () => {
+                instantiated = true;
+                resolve();
+              });
+            });
+            return {
+              initFS: async () => {},
+              initConfig: () => {},
+              copyToFS: (path) => {
+                copiedPackPath = path;
+              },
+              callMain: () => {
+                win.PlayhouseGodot = fakeApi;
+                win.onPlayhouseGodotEvent?.('ready', JSON.stringify({ engine: 'godot', version: '4.4.1' }));
+              },
+            };
+          };
+        },
+      },
+    },
+  );
+
+  await flushAsync();
+
+  assert.equal(instantiated, true);
+  assert.equal(copiedPackPath, 'playhouse.pck');
+  assert.equal(bridge.mode, 'godot');
+  assert.equal(bridge.isReady, true);
+  assert.equal(fetchedUrls.some((u) => u.includes('.chunks.json')), false);
+  assert.ok(fetchedUrls.includes('./godot/playhouse.wasm.gz'));
   bridge.dispose();
 });
 

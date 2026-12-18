@@ -4,6 +4,14 @@ export {
   isFirebaseConfigured,
 } from './firebaseClient';
 export type { FirebaseServices } from './firebaseClient';
+export {
+  decodeFirestoreDocument,
+  decodeFirestoreValue,
+  encodeFirestoreFields,
+  encodeFirestoreValue,
+  extractDocumentId,
+} from './firestoreRest';
+export type { FirestoreDocument, FirestoreValue } from './firestoreRest';
 
 export {
   COMMUNITY_CACHE_STORAGE_KEY,

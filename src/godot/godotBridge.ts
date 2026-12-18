@@ -17,6 +17,7 @@ import {
   isChunkedWasmDevEnabled,
   normalizeGodotBaseUrl,
   prefetchChunkedGzipWasm,
+  prefetchStaticGzipWasm,
   probeGodotWebScript,
   resolveGodotBaseUrl,
   type GodotEngineInternalConfig,
@@ -30,6 +31,7 @@ import {
 export {
   normalizeGodotBaseUrl,
   prefetchChunkedGzipWasm,
+  prefetchStaticGzipWasm,
   probeGodotWebScript,
   resolveGodotBaseUrl,
   type GodotEngineInternalConfig,
@@ -569,21 +571,32 @@ export function loadGodotWebEngine(
         typeof activeEngine.preloadFile === 'function' &&
         typeof activeEngine.start === 'function'
       ) {
-        const prefetchedWasm = isChunkedWasmDevEnabled(deps.enableChunkedWasm)
-          ? await prefetchChunkedGzipWasm(
+        const canBootPrefetched =
+          typeof win.Godot === 'function' &&
+          typeof activeEngine.config?.getModuleConfig === 'function' &&
+          typeof activeEngine.config?.getGodotConfig === 'function';
+        const chunkedEnabled = isChunkedWasmDevEnabled(deps.enableChunkedWasm);
+
+        let prefetchedWasm: Response | null = null;
+        if (canBootPrefetched) {
+          if (chunkedEnabled) {
+            prefetchedWasm = await prefetchChunkedGzipWasm(
               wasmUrl,
               deps.fetchFn,
               (loaded, total) => onEngineProgress(loaded, total),
-            )
-          : null;
+            );
+          }
+          if (!prefetchedWasm) {
+            prefetchedWasm = await prefetchStaticGzipWasm(
+              wasmUrl,
+              deps.fetchFn,
+              (loaded, total) => onEngineProgress(loaded, total),
+            );
+          }
+        }
         if (disposed) return;
 
-        if (
-          prefetchedWasm &&
-          typeof win.Godot === 'function' &&
-          typeof activeEngine.config?.getModuleConfig === 'function' &&
-          typeof activeEngine.config?.getGodotConfig === 'function'
-        ) {
+        if (prefetchedWasm && canBootPrefetched && typeof win.Godot === 'function') {
           notifyProgress({
             phase: 'loading',
             loadedBytes: 98,
@@ -599,6 +612,7 @@ export function loadGodotWebEngine(
             virtualPackPath,
             prefetchedWasm,
             fetchFn: deps.fetchFn,
+            cacheMode: chunkedEnabled ? 'no-store' : 'default',
             isDisposed: () => disposed,
           });
         } else {
