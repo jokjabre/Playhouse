@@ -1,9 +1,19 @@
 class_name CarMaterials extends RefCounted
-## Shared shader materials, hardware PBR configuration, and livery/rim lookup tables
-## for CarMeshBuilder's batched pack renderer.
+## Shared shader materials, material-ID constants, and livery/wheel lookup tables
+## for CarMeshBuilder's unified single-pass pack renderer.
 
 const CAR_PAINT_SHADER: Shader = preload("res://src/rendering/models/car_paint.gdshader")
 const CAR_WHEEL_SHADER: Shader = preload("res://src/rendering/models/car_wheel.gdshader")
+const CAR_LIGHTBAR_SHADER: Shader = preload("res://src/rendering/models/car_lightbar.gdshader")
+
+## Unified chassis vertex material IDs stored in Mesh.ARRAY_TEX_UV2.x.
+const MAT_PAINT: float = 0.0
+const MAT_ACCENT: float = 1.0
+const MAT_DARK_TRIM: float = 2.0
+const MAT_CHROME: float = 3.0
+const MAT_GLASS: float = 4.0
+const MAT_HEADLIGHT: float = 5.0
+const MAT_TAILLIGHT: float = 6.0
 
 const LIVERY_SHADER_INDEX: Dictionary = {
 	"clean": 0,
@@ -15,11 +25,18 @@ const LIVERY_SHADER_INDEX: Dictionary = {
 	"ambulance": 6,
 }
 
+const WHEEL_STYLE_INDEX: Dictionary = {
+	"chrome-5spoke": 0,
+	"gold-mesh": 1,
+	"aero-disc": 2,
+	"redline": 3,
+}
+
 const RIM_COLOR_MAP: Dictionary = {
 	"chrome-5spoke": Color("#E2E8F0"),
 	"gold-mesh": Color("#F4B942"),
 	"aero-disc": Color("#38BDF8"),
-	"redline": Color("#E11D48"),
+	"redline": Color("#E5ECF4"),
 }
 
 static var _lighting_helper: LightingPresets = null
@@ -29,13 +46,28 @@ static func is_gl_compatibility() -> bool:
 	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 
+static func bind_shared_textures(
+	paint_shader_mat: ShaderMaterial,
+	wheel_shader_mat: ShaderMaterial
+) -> void:
+	var matcap := CarLiveryAtlas.get_studio_matcap_texture()
+	if paint_shader_mat != null:
+		paint_shader_mat.set_shader_parameter("matcap_tex", matcap)
+		paint_shader_mat.set_shader_parameter("livery_mask_atlas", CarLiveryAtlas.get_livery_mask_atlas())
+		paint_shader_mat.set_shader_parameter("livery_color_atlas", CarLiveryAtlas.get_livery_color_atlas())
+	if wheel_shader_mat != null:
+		wheel_shader_mat.set_shader_parameter("matcap_tex", matcap)
+
+
 static func sync_stylized_shader_materials(
 	paint_shader_mat: ShaderMaterial,
 	wheel_shader_mat: ShaderMaterial,
 	cfg: PresetTypes.PhysicsConfigData,
-	lighting_mode: String
+	lighting_mode: String,
+	lightbar_shader_mat: ShaderMaterial = null,
+	allow_clearcoat: bool = true
 ) -> void:
-	if paint_shader_mat == null and wheel_shader_mat == null:
+	if paint_shader_mat == null and wheel_shader_mat == null and lightbar_shader_mat == null:
 		return
 	if _lighting_helper == null:
 		_lighting_helper = LightingPresets.new()
@@ -46,6 +78,7 @@ static func sync_stylized_shader_materials(
 	var amb_energy: float = clampf(preset.ambient_energy_scale * 2.1, 0.45, 1.15)
 	var sky_col: Color = _lighting_helper.resolve_sky_color(lighting_mode, cfg)
 	var ground_col: Color = preset.ground_bottom_color.lerp(preset.ground_horizon_color, 0.45)
+	var is_dim: float = 1.0 if (lighting_mode == "sunset" or lighting_mode == "night") else 0.0
 
 	if paint_shader_mat != null:
 		paint_shader_mat.set_shader_parameter("sun_dir", sun_dir)
@@ -55,11 +88,16 @@ static func sync_stylized_shader_materials(
 		paint_shader_mat.set_shader_parameter("sun_energy", sun_energy)
 		paint_shader_mat.set_shader_parameter("ambient_energy", amb_energy)
 		var cc: float = clampf(cfg.visual_car_clearcoat, 0.0, 1.0) if cfg != null else 0.85
+		if not allow_clearcoat:
+			cc *= 0.45
 		var met: float = clampf(cfg.visual_car_metalness, 0.0, 1.0) if cfg != null else 0.25
 		var rough: float = clampf(cfg.visual_car_roughness, 0.08, 0.95) if cfg != null else 0.26
 		paint_shader_mat.set_shader_parameter("clearcoat_strength", cc)
 		paint_shader_mat.set_shader_parameter("metallic_strength", met)
 		paint_shader_mat.set_shader_parameter("roughness_val", rough)
+		paint_shader_mat.set_shader_parameter("headlight_energy", headlight_emission_energy(lighting_mode))
+		paint_shader_mat.set_shader_parameter("taillight_energy", taillight_emission_energy(lighting_mode))
+		paint_shader_mat.set_shader_parameter("is_dim_mode", is_dim)
 
 	if wheel_shader_mat != null:
 		wheel_shader_mat.set_shader_parameter("sun_dir", sun_dir)
@@ -69,47 +107,15 @@ static func sync_stylized_shader_materials(
 		wheel_shader_mat.set_shader_parameter("sun_energy", sun_energy)
 		wheel_shader_mat.set_shader_parameter("ambient_energy", amb_energy)
 
-
-static func create_hardware_material(
-	cfg: PresetTypes.PhysicsConfigData,
-	allow_clearcoat: bool = true
-) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color.WHITE
-	mat.metallic = 0.38
-	configure_hardware_material(mat, cfg, allow_clearcoat)
-	return mat
-
-
-static func configure_hardware_material(
-	mat: StandardMaterial3D,
-	cfg: PresetTypes.PhysicsConfigData,
-	allow_clearcoat: bool = true
-) -> void:
-	var use_fast_gloss: bool = is_gl_compatibility() or not allow_clearcoat
-	var base_spec: float = clampf(0.55 + cfg.visual_reflection * 0.45, 0.35, 1.0) if cfg != null else 0.72
-	if use_fast_gloss:
-		mat.roughness = 0.19
-		mat.metallic_specular = clampf(base_spec + 0.12, 0.42, 1.0)
-		mat.clearcoat_enabled = false
-		mat.clearcoat = 0.0
-	else:
-		mat.roughness = 0.24
-		mat.metallic_specular = base_spec
-		mat.clearcoat_enabled = true
-		mat.clearcoat = 0.68
-		mat.clearcoat_roughness = 0.22
-
-
-static func create_headlight_material(lighting_mode: String) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color.WHITE
-	mat.emission_enabled = true
-	mat.emission = Color("#FFF8DC")
-	mat.emission_energy_multiplier = headlight_emission_energy(lighting_mode)
-	mat.roughness = 0.22
-	return mat
+	if lightbar_shader_mat != null:
+		lightbar_shader_mat.set_shader_parameter("sun_dir", sun_dir)
+		lightbar_shader_mat.set_shader_parameter("sun_color", preset.sun_color)
+		lightbar_shader_mat.set_shader_parameter("sky_color", sky_col)
+		lightbar_shader_mat.set_shader_parameter("ground_color", ground_col)
+		lightbar_shader_mat.set_shader_parameter("sun_energy", sun_energy)
+		lightbar_shader_mat.set_shader_parameter("ambient_energy", amb_energy)
+		lightbar_shader_mat.set_shader_parameter("peak_energy", lightbar_peak_energy(lighting_mode))
+		lightbar_shader_mat.set_shader_parameter("dim_energy", 0.25 if is_dim > 0.5 else 0.35)
 
 
 static func headlight_emission_energy(lighting_mode: String) -> float:
@@ -124,15 +130,12 @@ static func taillight_emission_energy(lighting_mode: String) -> float:
 	return 2.4 if (lighting_mode == "night" or lighting_mode == "sunset") else 1.2
 
 
-static func create_taillight_material(lighting_mode: String) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color.WHITE
-	mat.emission_enabled = true
-	mat.emission = Color("#FF1E2D")
-	mat.roughness = 0.25
-	mat.emission_energy_multiplier = taillight_emission_energy(lighting_mode)
-	return mat
+static func lightbar_peak_energy(lighting_mode: String) -> float:
+	if lighting_mode == "night":
+		return 5.4
+	if lighting_mode == "sunset":
+		return 4.0
+	return 2.2
 
 
 static func create_flame_material() -> StandardMaterial3D:

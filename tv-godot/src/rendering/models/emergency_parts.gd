@@ -1,7 +1,7 @@
 class_name EmergencyParts extends RefCounted
 ## Emergency vehicle chassis builders (police-cruiser, fire-truck, ambulance, monster-truck),
-## shared outward-wound CW geometry primitives, and animated emissive roof lightbar rig
-## (zero per-car OmniLight3Ds; uses StandardMaterial3D emission_energy_multiplier + bloom).
+## shared outward-wound CW geometry primitives with UV2 material tags, and a 1-draw-call
+## GPU-strobed emergency lightbar rig (car_lightbar.gdshader, zero OmniLight3Ds).
 
 const LIGHTBAR_ANCHORS: Dictionary = {
 	"twin-mill": Vector3(0.0, 0.545, -0.22),
@@ -39,17 +39,19 @@ class PartAccum extends RefCounted:
 	var verts: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
 	var uvs: PackedVector2Array = PackedVector2Array()
+	var uv2s: PackedVector2Array = PackedVector2Array()
 	var colors: PackedColorArray = PackedColorArray()
 	var indices: PackedInt32Array = PackedInt32Array()
 
 	func is_empty() -> bool:
 		return verts.is_empty() or indices.is_empty()
 
-	func push_vertex(v: Vector3, n: Vector3, uv: Vector2, col: Color) -> int:
+	func push_vertex(v: Vector3, n: Vector3, uv: Vector2, col: Color, uv2: Vector2 = Vector2.ZERO) -> int:
 		var idx: int = verts.size()
 		verts.append(v)
 		normals.append(n)
 		uvs.append(uv)
+		uv2s.append(uv2)
 		colors.append(col)
 		return idx
 
@@ -72,17 +74,18 @@ class PartAccum extends RefCounted:
 		size: Vector3,
 		col: Color,
 		xform: Transform3D = Transform3D.IDENTITY,
-		fixed_uv: Vector2 = Vector2(-1.0, -1.0)
+		fixed_uv: Vector2 = Vector2(-1.0, -1.0),
+		uv2_val: Vector2 = Vector2.ZERO
 	) -> void:
 		var hx: float = size.x * 0.5
 		var hy: float = size.y * 0.5
 		var hz: float = size.z * 0.5
-		_add_face(center + Vector3(0.0, 0.0, hz), Vector3(hx, 0.0, 0.0), Vector3(0.0, hy, 0.0), Vector3.BACK, col, xform, fixed_uv)
-		_add_face(center + Vector3(0.0, 0.0, -hz), Vector3(-hx, 0.0, 0.0), Vector3(0.0, hy, 0.0), Vector3.FORWARD, col, xform, fixed_uv)
-		_add_face(center + Vector3(hx, 0.0, 0.0), Vector3(0.0, 0.0, -hz), Vector3(0.0, hy, 0.0), Vector3.RIGHT, col, xform, fixed_uv)
-		_add_face(center + Vector3(-hx, 0.0, 0.0), Vector3(0.0, 0.0, hz), Vector3(0.0, hy, 0.0), Vector3.LEFT, col, xform, fixed_uv)
-		_add_face(center + Vector3(0.0, hy, 0.0), Vector3(hx, 0.0, 0.0), Vector3(0.0, 0.0, -hz), Vector3.UP, col, xform, fixed_uv)
-		_add_face(center + Vector3(0.0, -hy, 0.0), Vector3(hx, 0.0, 0.0), Vector3(0.0, 0.0, hz), Vector3.DOWN, col, xform, fixed_uv)
+		_add_face(center + Vector3(0.0, 0.0, hz), Vector3(hx, 0.0, 0.0), Vector3(0.0, hy, 0.0), Vector3.BACK, col, xform, fixed_uv, uv2_val)
+		_add_face(center + Vector3(0.0, 0.0, -hz), Vector3(-hx, 0.0, 0.0), Vector3(0.0, hy, 0.0), Vector3.FORWARD, col, xform, fixed_uv, uv2_val)
+		_add_face(center + Vector3(hx, 0.0, 0.0), Vector3(0.0, 0.0, -hz), Vector3(0.0, hy, 0.0), Vector3.RIGHT, col, xform, fixed_uv, uv2_val)
+		_add_face(center + Vector3(-hx, 0.0, 0.0), Vector3(0.0, 0.0, hz), Vector3(0.0, hy, 0.0), Vector3.LEFT, col, xform, fixed_uv, uv2_val)
+		_add_face(center + Vector3(0.0, hy, 0.0), Vector3(hx, 0.0, 0.0), Vector3(0.0, 0.0, -hz), Vector3.UP, col, xform, fixed_uv, uv2_val)
+		_add_face(center + Vector3(0.0, -hy, 0.0), Vector3(hx, 0.0, 0.0), Vector3(0.0, 0.0, hz), Vector3.DOWN, col, xform, fixed_uv, uv2_val)
 
 	func _add_face(
 		face_center: Vector3,
@@ -91,7 +94,8 @@ class PartAccum extends RefCounted:
 		normal_local: Vector3,
 		col: Color,
 		xform: Transform3D,
-		fixed_uv: Vector2
+		fixed_uv: Vector2,
+		uv2_val: Vector2
 	) -> void:
 		var wn: Vector3 = (xform.basis * normal_local).normalized()
 		var use_fixed: bool = fixed_uv.x >= 0.0
@@ -99,10 +103,10 @@ class PartAccum extends RefCounted:
 		var uv1: Vector2 = fixed_uv if use_fixed else Vector2(0.0, 0.0)
 		var uv2: Vector2 = fixed_uv if use_fixed else Vector2(1.0, 0.0)
 		var uv3: Vector2 = fixed_uv if use_fixed else Vector2(1.0, 1.0)
-		var i0: int = push_vertex(xform * (face_center - u_vec - v_vec), wn, uv0, col)
-		var i1: int = push_vertex(xform * (face_center - u_vec + v_vec), wn, uv1, col)
-		var i2: int = push_vertex(xform * (face_center + u_vec + v_vec), wn, uv2, col)
-		var i3: int = push_vertex(xform * (face_center + u_vec - v_vec), wn, uv3, col)
+		var i0: int = push_vertex(xform * (face_center - u_vec - v_vec), wn, uv0, col, uv2_val)
+		var i1: int = push_vertex(xform * (face_center - u_vec + v_vec), wn, uv1, col, uv2_val)
+		var i2: int = push_vertex(xform * (face_center + u_vec + v_vec), wn, uv2, col, uv2_val)
+		var i3: int = push_vertex(xform * (face_center + u_vec - v_vec), wn, uv3, col, uv2_val)
 		indices.append(i0)
 		indices.append(i1)
 		indices.append(i2)
@@ -117,7 +121,8 @@ class PartAccum extends RefCounted:
 		segs: int,
 		col: Color,
 		xform: Transform3D = Transform3D.IDENTITY,
-		fixed_uv: Vector2 = Vector2(-1.0, -1.0)
+		fixed_uv: Vector2 = Vector2(-1.0, -1.0),
+		uv2_val: Vector2 = Vector2.ZERO
 	) -> void:
 		var hy: float = height * 0.5
 		var slope_y: float = (r_bot - r_top) / maxf(1e-4, height)
@@ -132,8 +137,8 @@ class PartAccum extends RefCounted:
 			var wn: Vector3 = (xform.basis * Vector3(ca, slope_y, sa).normalized()).normalized()
 			var uv_b: Vector2 = fixed_uv if use_fixed else Vector2(u, 1.0)
 			var uv_t: Vector2 = fixed_uv if use_fixed else Vector2(u, 0.0)
-			push_vertex(xform * Vector3(ca * r_bot, -hy, sa * r_bot), wn, uv_b, col)
-			push_vertex(xform * Vector3(ca * r_top, hy, sa * r_top), wn, uv_t, col)
+			push_vertex(xform * Vector3(ca * r_bot, -hy, sa * r_bot), wn, uv_b, col, uv2_val)
+			push_vertex(xform * Vector3(ca * r_top, hy, sa * r_top), wn, uv_t, col, uv2_val)
 
 		for i in range(segs):
 			var b: int = side_start + i * 2
@@ -147,11 +152,11 @@ class PartAccum extends RefCounted:
 		var uv_c: Vector2 = fixed_uv if use_fixed else Vector2(0.5, 0.5)
 		if r_top > 1e-4:
 			var top_n: Vector3 = (xform.basis * Vector3.UP).normalized()
-			var c_top: int = push_vertex(xform * Vector3(0.0, hy, 0.0), top_n, uv_c, col)
+			var c_top: int = push_vertex(xform * Vector3(0.0, hy, 0.0), top_n, uv_c, col, uv2_val)
 			var ring_top: int = verts.size()
 			for i in range(segs + 1):
 				var ang: float = (float(i) / float(segs)) * TAU
-				push_vertex(xform * Vector3(cos(ang) * r_top, hy, sin(ang) * r_top), top_n, uv_c, col)
+				push_vertex(xform * Vector3(cos(ang) * r_top, hy, sin(ang) * r_top), top_n, uv_c, col, uv2_val)
 			for i in range(segs):
 				indices.append(c_top)
 				indices.append(ring_top + i)
@@ -159,11 +164,11 @@ class PartAccum extends RefCounted:
 
 		if r_bot > 1e-4:
 			var bot_n: Vector3 = (xform.basis * Vector3.DOWN).normalized()
-			var c_bot: int = push_vertex(xform * Vector3(0.0, -hy, 0.0), bot_n, uv_c, col)
+			var c_bot: int = push_vertex(xform * Vector3(0.0, -hy, 0.0), bot_n, uv_c, col, uv2_val)
 			var ring_bot: int = verts.size()
 			for i in range(segs + 1):
 				var ang: float = (float(i) / float(segs)) * TAU
-				push_vertex(xform * Vector3(cos(ang) * r_bot, -hy, sin(ang) * r_bot), bot_n, uv_c, col)
+				push_vertex(xform * Vector3(cos(ang) * r_bot, -hy, sin(ang) * r_bot), bot_n, uv_c, col, uv2_val)
 			for i in range(segs):
 				indices.append(c_bot)
 				indices.append(ring_bot + i + 1)
@@ -271,9 +276,40 @@ class PartAccum extends RefCounted:
 		var limit: int = verts.size() if end_idx < 0 else mini(verts.size(), end_idx)
 		for i in range(start_idx, limit):
 			var v: Vector3 = verts[i]
-			var u: float = clampf((v.x + 0.36) / 0.72, 0.02, 0.98)
-			var v_uv: float = clampf((0.70 - v.z) / 1.40, 0.0, 1.0) * CarChassisCatalog.BODY_V_SCALE
+			var n: Vector3 = normals[i]
+			var v_uv: float = clampf((0.70 - v.z) / 1.40, 0.0, 1.0)
+			var u: float
+			if absf(n.x) > 0.72:
+				# Unwrap vertical side doors across the outer U band [0.02..0.16] / [0.84..0.98]
+				# so side emblems (police badges, ambulance crosses) render unstretched.
+				var y_frac: float = clampf((v.y - 0.13) / 0.50, 0.0, 1.0)
+				u = lerpf(0.02, 0.16, y_frac) if v.x < 0.0 else lerpf(0.98, 0.84, y_frac)
+			else:
+				u = clampf((v.x + 0.36) / 0.72, 0.02, 0.98)
 			uvs[i] = Vector2(u, v_uv)
+
+	func tag_uv2_and_whiten(uv2_val: Vector2) -> void:
+		var count: int = verts.size()
+		if uv2s.size() != count:
+			uv2s.resize(count)
+		for i in range(count):
+			uv2s[i] = uv2_val
+			colors[i] = Color.WHITE
+
+	func tag_hardware_uv2_and_whiten(is_sunroof: bool = false) -> void:
+		var count: int = verts.size()
+		if uv2s.size() != count:
+			uv2s.resize(count)
+		var sunroof_flag: float = 1.0 if is_sunroof else 0.0
+		for i in range(count):
+			var c: Color = colors[i]
+			var mat_id: float = CarMaterials.MAT_DARK_TRIM
+			if c.r > 0.5:
+				mat_id = CarMaterials.MAT_CHROME
+			elif c.b > 0.20:
+				mat_id = CarMaterials.MAT_GLASS
+			uv2s[i] = Vector2(mat_id, sunroof_flag)
+			colors[i] = Color.WHITE
 
 	func commit_to_mesh(mesh: ArrayMesh, mat: Material) -> int:
 		if is_empty():
@@ -283,6 +319,8 @@ class PartAccum extends RefCounted:
 		arrays[Mesh.ARRAY_VERTEX] = verts
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		if uv2s.size() == verts.size():
+			arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 		arrays[Mesh.ARRAY_COLOR] = colors
 		arrays[Mesh.ARRAY_INDEX] = indices
 		var surf_idx: int = mesh.get_surface_count()
@@ -299,34 +337,29 @@ class ChassisBuckets extends RefCounted:
 	var sunroof: PartAccum = PartAccum.new()
 
 
-class _LightbarKindGroup extends RefCounted:
-	var kind: String = ""
-	var spec: Dictionary = {}
-	var racer_indices: PackedInt32Array = PackedInt32Array()
-	var anchors: Array[Vector3] = []
-	var left_mm: MultiMeshInstance3D = null
-	var right_mm: MultiMeshInstance3D = null
-	var left_mat: StandardMaterial3D = null
-	var right_mat: StandardMaterial3D = null
-
-
 class LightbarRig extends Node3D:
-	var _base_mm: MultiMeshInstance3D = null
+	## Collapsed 1-draw-call emergency lightbar rig powered by car_lightbar.gdshader.
+	var _lightbars_mm: MultiMeshInstance3D = null
+	var _shader_mat: ShaderMaterial = null
 	var _all_racer_indices: PackedInt32Array = PackedInt32Array()
 	var _all_anchors: Array[Vector3] = []
-	var _kind_groups: Array[_LightbarKindGroup] = []
-	var _headlight_mat: StandardMaterial3D = null
+	var _last_lighting_mode: String = ""
+	var _last_lights_enabled: bool = true
 
 	var _scratch_xf: Transform3D = Transform3D.IDENTITY
 	var _hidden_xf: Transform3D = Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3(0.0, -500.0, 0.0))
 
-	func setup(racers: Array, headlight_mat: StandardMaterial3D) -> void:
-		teardown()
-		_headlight_mat = headlight_mat
+	func get_shader_material() -> ShaderMaterial:
+		return _shader_mat
 
-		var by_kind_indices: Dictionary = {}
-		var by_kind_anchors: Dictionary = {}
-		var active_count: int = 0
+	func get_multimesh_instance() -> MultiMeshInstance3D:
+		return _lightbars_mm
+
+	func setup(racers: Array, shared_shader_mat: ShaderMaterial = null) -> void:
+		teardown()
+		_shader_mat = shared_shader_mat
+
+		var specs_list: Array[Dictionary] = []
 		for i in range(racers.size()):
 			var r := racers[i] as SimTypes.RacerStateData
 			if r == null or r.customization == null:
@@ -334,58 +367,43 @@ class LightbarRig extends Node3D:
 			var lb: String = r.customization.lightbar
 			if not LIGHTBAR_SPECS.has(lb):
 				continue
-			var anchor: Vector3 = EmergencyParts.get_lightbar_anchor(r.customization.chassis)
 			_all_racer_indices.append(i)
-			_all_anchors.append(anchor)
-			if not by_kind_indices.has(lb):
-				by_kind_indices[lb] = PackedInt32Array()
-				by_kind_anchors[lb] = [] as Array[Vector3]
-			var arr: PackedInt32Array = by_kind_indices[lb]
-			arr.append(i)
-			by_kind_indices[lb] = arr
-			var anc_arr: Array[Vector3] = by_kind_anchors[lb]
-			anc_arr.append(anchor)
-			active_count += 1
+			_all_anchors.append(EmergencyParts.get_lightbar_anchor(r.customization.chassis))
+			specs_list.append(LIGHTBAR_SPECS[lb] as Dictionary)
 
+		var active_count: int = _all_racer_indices.size()
 		if active_count == 0:
 			return
 
-		var base_mesh: ArrayMesh = EmergencyParts._get_shared_lightbar_base_mesh()
-		var base_mat: StandardMaterial3D = EmergencyParts._get_shared_lightbar_base_mat()
+		if _shader_mat == null:
+			_shader_mat = ShaderMaterial.new()
+			_shader_mat.shader = CarMaterials.CAR_LIGHTBAR_SHADER
 
-		var base_mm_res := MultiMesh.new()
-		base_mm_res.transform_format = MultiMesh.TRANSFORM_3D
-		base_mm_res.mesh = base_mesh
-		base_mm_res.instance_count = active_count
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.use_custom_data = true
+		mm.mesh = EmergencyParts._get_shared_lightbar_mesh()
+		mm.instance_count = active_count
+
 		for k in range(active_count):
-			base_mm_res.set_instance_transform(k, _hidden_xf)
+			var spec: Dictionary = specs_list[k]
+			var left_lin: Color = (spec["left"] as Color).srgb_to_linear()
+			var right_lin: Color = (spec["right"] as Color).srgb_to_linear()
+			var phase_norm: float = fposmod(float(k) * 0.29, 1.0)
+			var dbl: float = 1.0 if bool(spec.get("double_pulse", false)) else 0.0
+			mm.set_instance_transform(k, _hidden_xf)
+			mm.set_instance_color(k, Color(left_lin.r, left_lin.g, left_lin.b, phase_norm))
+			mm.set_instance_custom_data(k, Color(right_lin.r, right_lin.g, right_lin.b, dbl))
 
-		_base_mm = MultiMeshInstance3D.new()
-		_base_mm.name = "LightbarBases"
-		_base_mm.multimesh = base_mm_res
-		_base_mm.material_override = base_mat
-		_base_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_base_mm.custom_aabb = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
-		add_child(_base_mm)
-
-		var lens_mesh: ArrayMesh = EmergencyParts._get_shared_lightbar_lens_mesh()
-		for kind in by_kind_indices.keys():
-			var indices_for_kind: PackedInt32Array = by_kind_indices[kind]
-			var anchors_for_kind: Array[Vector3] = by_kind_anchors[kind]
-			var spec: Dictionary = LIGHTBAR_SPECS[kind]
-			var grp := _LightbarKindGroup.new()
-			grp.kind = str(kind)
-			grp.spec = spec
-			grp.racer_indices = indices_for_kind
-			grp.anchors = anchors_for_kind
-
-			grp.left_mat = _make_lens_mat(spec["left"] as Color)
-			grp.right_mat = _make_lens_mat(spec["right"] as Color)
-			grp.left_mm = _make_lens_mm("LightbarLeft_%s" % kind, lens_mesh, grp.left_mat, indices_for_kind.size())
-			grp.right_mm = _make_lens_mm("LightbarRight_%s" % kind, lens_mesh, grp.right_mat, indices_for_kind.size())
-			add_child(grp.left_mm)
-			add_child(grp.right_mm)
-			_kind_groups.append(grp)
+		_lightbars_mm = MultiMeshInstance3D.new()
+		_lightbars_mm.name = "PackLightbars"
+		_lightbars_mm.multimesh = mm
+		_lightbars_mm.material_override = _shader_mat
+		_lightbars_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_lightbars_mm.custom_aabb = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
+		add_child(_lightbars_mm)
+		_last_lighting_mode = ""
 
 	func update(
 		elapsed: float,
@@ -394,69 +412,38 @@ class LightbarRig extends Node3D:
 		lighting_mode: String,
 		emergency_lights_enabled: bool
 	) -> void:
-		var is_dim: bool = lighting_mode == "sunset" or lighting_mode == "night"
-		if _headlight_mat != null:
-			var hl_base: float = 3.8 if lighting_mode == "night" else (2.7 if lighting_mode == "sunset" else 1.25)
-			_headlight_mat.emission_energy_multiplier = hl_base + sin(elapsed * 3.0) * 0.12
-
-		if _base_mm == null or _all_racer_indices.is_empty():
+		if _lightbars_mm == null or _all_racer_indices.is_empty():
 			return
 
-		var base_mm := _base_mm.multimesh
+		if _shader_mat != null:
+			_shader_mat.set_shader_parameter("strobe_time", elapsed)
+			if lighting_mode != _last_lighting_mode:
+				_last_lighting_mode = lighting_mode
+				var is_dim: bool = lighting_mode == "sunset" or lighting_mode == "night"
+				_shader_mat.set_shader_parameter("peak_energy", CarMaterials.lightbar_peak_energy(lighting_mode))
+				_shader_mat.set_shader_parameter("dim_energy", 0.25 if is_dim else 0.35)
+			if emergency_lights_enabled != _last_lights_enabled:
+				_last_lights_enabled = emergency_lights_enabled
+				_shader_mat.set_shader_parameter("lights_enabled", 1.0 if emergency_lights_enabled else 0.0)
+
+		var mm := _lightbars_mm.multimesh
 		for k in range(_all_racer_indices.size()):
 			var r_idx: int = _all_racer_indices[k]
 			if r_idx >= visible_flags.size() or visible_flags[r_idx] == 0:
-				base_mm.set_instance_transform(k, _hidden_xf)
+				mm.set_instance_transform(k, _hidden_xf)
 				continue
 			var body_xf: Transform3D = body_xforms[r_idx]
 			var anc: Vector3 = _all_anchors[k]
 			_scratch_xf.basis = body_xf.basis
 			_scratch_xf.origin = body_xf * anc
-			base_mm.set_instance_transform(k, _scratch_xf)
-
-		var peak_e: float = 5.4 if lighting_mode == "night" else (4.0 if lighting_mode == "sunset" else 2.2)
-		var dim_e: float = 0.25 if is_dim else 0.35
-
-		for gi in range(_kind_groups.size()):
-			var grp := _kind_groups[gi]
-			var l_mm := grp.left_mm.multimesh
-			var r_mm := grp.right_mm.multimesh
-			var double_pulse: bool = bool(grp.spec.get("double_pulse", false))
-
-			if not emergency_lights_enabled:
-				grp.left_mat.emission_energy_multiplier = 0.12
-				grp.right_mat.emission_energy_multiplier = 0.12
-			elif double_pulse:
-				var pulse_on: bool = sin(elapsed * 16.0 + float(gi)) > 0.1
-				var e_val: float = peak_e if pulse_on else dim_e
-				grp.left_mat.emission_energy_multiplier = e_val
-				grp.right_mat.emission_energy_multiplier = e_val
-			else:
-				var phase_on: bool = sin(elapsed * 18.0 + float(gi) * 0.9) > 0.0
-				grp.left_mat.emission_energy_multiplier = peak_e if phase_on else dim_e
-				grp.right_mat.emission_energy_multiplier = dim_e if phase_on else peak_e
-
-			var r_indices := grp.racer_indices
-			var grp_anchors := grp.anchors
-			for k in range(r_indices.size()):
-				var r_idx: int = r_indices[k]
-				if r_idx >= visible_flags.size() or visible_flags[r_idx] == 0:
-					l_mm.set_instance_transform(k, _hidden_xf)
-					r_mm.set_instance_transform(k, _hidden_xf)
-					continue
-				var body_xf: Transform3D = body_xforms[r_idx]
-				var anc: Vector3 = grp_anchors[k]
-				_scratch_xf.basis = body_xf.basis
-				_scratch_xf.origin = body_xf * Vector3(0.105, anc.y + 0.032, anc.z)
-				l_mm.set_instance_transform(k, _scratch_xf)
-				_scratch_xf.origin = body_xf * Vector3(-0.105, anc.y + 0.032, anc.z)
-				r_mm.set_instance_transform(k, _scratch_xf)
+			mm.set_instance_transform(k, _scratch_xf)
 
 	func teardown() -> void:
 		_all_racer_indices.resize(0)
 		_all_anchors.clear()
-		_kind_groups.clear()
-		_base_mm = null
+		_lightbars_mm = null
+		_last_lighting_mode = ""
+		_last_lights_enabled = true
 		for child in get_children():
 			remove_child(child)
 			if child.is_inside_tree():
@@ -464,67 +451,21 @@ class LightbarRig extends Node3D:
 			else:
 				child.free()
 
-	func _make_lens_mat(col: Color) -> StandardMaterial3D:
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = col
-		mat.emission_enabled = true
-		mat.emission = col
-		mat.emission_energy_multiplier = 2.0
-		mat.roughness = 0.18
-		return mat
-
-	func _make_lens_mm(
-		node_name: String,
-		mesh_res: ArrayMesh,
-		mat: StandardMaterial3D,
-		count: int
-	) -> MultiMeshInstance3D:
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh_res
-		mm.instance_count = count
-		for i in range(count):
-			mm.set_instance_transform(i, _hidden_xf)
-		var inst := MultiMeshInstance3D.new()
-		inst.name = node_name
-		inst.multimesh = mm
-		inst.material_override = mat
-		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		inst.custom_aabb = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
-		return inst
-
 
 static var _emergency_builders: Dictionary = {}
-static var _shared_lightbar_base_mesh: ArrayMesh = null
-static var _shared_lightbar_lens_mesh: ArrayMesh = null
-static var _shared_lightbar_base_mat: StandardMaterial3D = null
+static var _shared_lightbar_mesh: ArrayMesh = null
 
 
-static func _get_shared_lightbar_base_mesh() -> ArrayMesh:
-	if _shared_lightbar_base_mesh == null:
+static func _get_shared_lightbar_mesh() -> ArrayMesh:
+	if _shared_lightbar_mesh == null:
+		# Single-surface combined lightbar: UV.x = 0.0 (dark base), 0.5 (left lens), 1.0 (right lens).
 		var acc := PartAccum.new()
-		acc.add_box(Vector3.ZERO, Vector3(0.42, 0.036, 0.11), Color.WHITE)
-		_shared_lightbar_base_mesh = ArrayMesh.new()
-		acc.commit_to_mesh(_shared_lightbar_base_mesh, null)
-	return _shared_lightbar_base_mesh
-
-
-static func _get_shared_lightbar_lens_mesh() -> ArrayMesh:
-	if _shared_lightbar_lens_mesh == null:
-		var acc := PartAccum.new()
-		acc.add_box(Vector3.ZERO, Vector3(0.185, 0.058, 0.105), Color.WHITE)
-		_shared_lightbar_lens_mesh = ArrayMesh.new()
-		acc.commit_to_mesh(_shared_lightbar_lens_mesh, null)
-	return _shared_lightbar_lens_mesh
-
-
-static func _get_shared_lightbar_base_mat() -> StandardMaterial3D:
-	if _shared_lightbar_base_mat == null:
-		_shared_lightbar_base_mat = StandardMaterial3D.new()
-		_shared_lightbar_base_mat.albedo_color = Color("#181C24")
-		_shared_lightbar_base_mat.metallic = 0.35
-		_shared_lightbar_base_mat.roughness = 0.55
-	return _shared_lightbar_base_mat
+		acc.add_box(Vector3.ZERO, Vector3(0.42, 0.036, 0.11), Color.WHITE, Transform3D.IDENTITY, Vector2(0.0, 0.0))
+		acc.add_box(Vector3(0.105, 0.032, 0.0), Vector3(0.185, 0.058, 0.105), Color.WHITE, Transform3D.IDENTITY, Vector2(0.5, 0.0))
+		acc.add_box(Vector3(-0.105, 0.032, 0.0), Vector3(0.185, 0.058, 0.105), Color.WHITE, Transform3D.IDENTITY, Vector2(1.0, 0.0))
+		_shared_lightbar_mesh = ArrayMesh.new()
+		acc.commit_to_mesh(_shared_lightbar_mesh, null)
+	return _shared_lightbar_mesh
 
 
 static func _ensure_builders() -> void:

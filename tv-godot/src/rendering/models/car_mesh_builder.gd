@@ -1,8 +1,9 @@
 class_name CarMeshBuilder extends Node3D
-## Batched diecast car pack renderer.
-## Supports all 7 chassis silhouettes via CarChassisCatalog, procedural liveries in
-## car_paint.gdshader, a single 4*N MultiMeshInstance3D wheel batch updated in-place
-## each frame with zero allocations, and EmergencyParts lightbars.
+## Unified single-pass diecast car pack renderer.
+## Renders all 7 chassis silhouettes (paint + accent + trim + chrome + glass + sunroof +
+## headlights + taillights) in 1 MultiMesh draw call per unique chassis via car_paint.gdshader,
+## all 4*N wheels with 4 rim styles in 1 draw call via car_wheel.gdshader, and all emergency
+## lightbars in 1 GPU-strobed draw call via car_lightbar.gdshader.
 
 const GLOBAL_CAR_AABB: AABB = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
 
@@ -12,27 +13,17 @@ const WHEEL_REAR_Z: float = -0.40
 
 const CAR_PAINT_SHADER: Shader = CarMaterials.CAR_PAINT_SHADER
 const CAR_WHEEL_SHADER: Shader = CarMaterials.CAR_WHEEL_SHADER
+const CAR_LIGHTBAR_SHADER: Shader = CarMaterials.CAR_LIGHTBAR_SHADER
 
 
-class _PaintBatch extends RefCounted:
+class _ChassisBatch extends RefCounted:
 	var chassis: String = ""
 	var multimesh_inst: MultiMeshInstance3D = null
 	var racer_indices: PackedInt32Array = PackedInt32Array()
 
 
-class _ChassisHardwareBatch extends RefCounted:
-	var chassis: String = ""
-	var hardware_mm: MultiMeshInstance3D = null
-	var sunroof_mm: MultiMeshInstance3D = null
-	var racer_indices: PackedInt32Array = PackedInt32Array()
-	var sunroof_indices: PackedInt32Array = PackedInt32Array()
-
-
-var _paint_batches: Array[_PaintBatch] = []
-var _hardware_batches: Array[_ChassisHardwareBatch] = []
+var _chassis_batches: Array[_ChassisBatch] = []
 var _wheels_mm: MultiMeshInstance3D = null
-var _headlights_mm: MultiMeshInstance3D = null
-var _taillights_mm: MultiMeshInstance3D = null
 var _flames_mm: MultiMeshInstance3D = null
 var _contact_shadows_mm: MultiMeshInstance3D = null
 var _shadow_proxy_mm: MultiMeshInstance3D = null
@@ -40,9 +31,7 @@ var _lightbar_rig: EmergencyParts.LightbarRig = null
 
 var _paint_shader_mat: ShaderMaterial = null
 var _wheel_shader_mat: ShaderMaterial = null
-var _hardware_mat: StandardMaterial3D = null
-var _headlight_mat: StandardMaterial3D = null
-var _taillight_mat: StandardMaterial3D = null
+var _lightbar_shader_mat: ShaderMaterial = null
 var _flame_mat: StandardMaterial3D = null
 var _contact_shadow_mat: StandardMaterial3D = null
 
@@ -53,7 +42,9 @@ var _last_lighting_mode: String = "day"
 var _racer_count: int = 0
 var _racer_chassis: PackedStringArray = PackedStringArray()
 var _racer_is_monster: PackedByteArray = PackedByteArray()
-var _headlight_pairs: Array = []
+var _racer_paint_lin: PackedColorArray = PackedColorArray()
+var _racer_braking: PackedByteArray = PackedByteArray()
+var _racer_braking_dirty: PackedByteArray = PackedByteArray()
 
 ## Pre-allocated frame state & scratch buffers (zero allocations in update_pack).
 var _car_xforms: Array[Transform3D] = []
@@ -85,7 +76,7 @@ func get_wheels_multimesh_instance() -> MultiMeshInstance3D:
 
 
 func get_paint_batch_count() -> int:
-	return _paint_batches.size()
+	return _chassis_batches.size()
 
 
 func get_lightbar_rig() -> EmergencyParts.LightbarRig:
@@ -123,81 +114,67 @@ func setup_pack(
 		var cid: String = custom.chassis if custom.chassis in DomainTypes.CHASSIS_IDS else "apex-proto"
 		_racer_chassis[i] = cid
 		_racer_is_monster[i] = 1 if cid == "monster-truck" else 0
-		_headlight_pairs[i] = EmergencyParts.get_headlight_offsets(cid)
+		var paint_lin: Color = Color.from_string(custom.paint_hex, Color("#E87A3E")).srgb_to_linear()
+		_racer_paint_lin[i] = Color(paint_lin.r, paint_lin.g, paint_lin.b, 0.0)
+		_racer_braking[i] = 0
+		_racer_braking_dirty[i] = 0
 
 		if not chassis_groups.has(cid):
-			chassis_groups[cid] = {
-				"indices": PackedInt32Array(),
-				"sunroof_indices": PackedInt32Array(),
-			}
-		var c_arr: PackedInt32Array = chassis_groups[cid]["indices"]
+			chassis_groups[cid] = PackedInt32Array()
+		var c_arr: PackedInt32Array = chassis_groups[cid]
 		c_arr.append(i)
-		chassis_groups[cid]["indices"] = c_arr
-		if custom.has_sunroof:
-			var s_arr: PackedInt32Array = chassis_groups[cid]["sunroof_indices"]
-			s_arr.append(i)
-			chassis_groups[cid]["sunroof_indices"] = s_arr
+		chassis_groups[cid] = c_arr
 
-	# 1. Batched diecast glossy paint bodies: ONE MultiMeshInstance3D per unique chassis
-	# regardless of paint/accent/livery (uses car_paint.gdshader + MultiMesh color/custom_data).
+	# 1. Unified single-pass chassis batches: ONE MultiMeshInstance3D per unique chassis
+	# (paint + livery + accent + dark trim + chrome + glass + sunroof + headlights + taillights).
 	for cid in chassis_groups.keys():
-		var c_info: Dictionary = chassis_groups[cid]
-		var c_indices: PackedInt32Array = c_info["indices"]
-		var s_indices: PackedInt32Array = c_info["sunroof_indices"]
+		var c_indices: PackedInt32Array = chassis_groups[cid]
 		var meshes := CarChassisCatalog.get_or_build_chassis_meshes(str(cid))
 
-		var paint_mm_inst := _create_pack_multimesh("Paint_%s" % cid, meshes.paint_mesh, _paint_shader_mat, c_indices.size(), true, true)
-		var p_mm := paint_mm_inst.multimesh
+		var body_mm_inst := _create_pack_multimesh("CarBody_%s" % cid, meshes.paint_mesh, _paint_shader_mat, c_indices.size(), true, true)
+		var b_mm := body_mm_inst.multimesh
 		for k in range(c_indices.size()):
 			var r_idx: int = c_indices[k]
 			var r := racers[r_idx] as SimTypes.RacerStateData
 			var custom: SimTypes.CarCustomizationData = r.customization if (r != null and r.customization != null) else CarPresets.default_player_car()
-			var paint_lin: Color = Color.from_string(custom.paint_hex, Color("#E87A3E")).srgb_to_linear()
+			var paint_col: Color = _racer_paint_lin[r_idx]
 			var accent_lin: Color = Color.from_string(custom.accent_hex, Color("#35AEE0")).srgb_to_linear()
 			var lid: int = int(CarMaterials.LIVERY_SHADER_INDEX.get(custom.livery, 0))
-			p_mm.set_instance_color(k, Color(paint_lin.r, paint_lin.g, paint_lin.b, 1.0))
-			p_mm.set_instance_custom_data(k, Color(accent_lin.r, accent_lin.g, accent_lin.b, float(lid) / 16.0))
+			var packed_flags: int = lid + (16 if custom.has_sunroof else 0)
+			b_mm.set_instance_color(k, paint_col)
+			b_mm.set_instance_custom_data(k, Color(accent_lin.r, accent_lin.g, accent_lin.b, float(packed_flags) / 32.0))
 
-		var pb := _PaintBatch.new()
-		pb.chassis = str(cid)
-		pb.multimesh_inst = paint_mm_inst
-		pb.racer_indices = c_indices
-		_paint_batches.append(pb)
+		var cb := _ChassisBatch.new()
+		cb.chassis = str(cid)
+		cb.multimesh_inst = body_mm_inst
+		cb.racer_indices = c_indices
+		_chassis_batches.append(cb)
 
-		# 2. Batched per-chassis hardware (trim + chrome + glass) + optional sunroofs.
-		var hb := _ChassisHardwareBatch.new()
-		hb.chassis = str(cid)
-		hb.racer_indices = c_indices
-		hb.sunroof_indices = s_indices
-		hb.hardware_mm = _create_pack_multimesh("Hardware_%s" % cid, meshes.hardware_mesh, _hardware_mat, c_indices.size(), false)
-		if not s_indices.is_empty() and meshes.sunroof_mesh != null:
-			hb.sunroof_mm = _create_pack_multimesh("Sunroof_%s" % cid, meshes.sunroof_mesh, _hardware_mat, s_indices.size(), false)
-		_hardware_batches.append(hb)
-
-	# 3. Single-surface MultiMeshInstance3D for ALL 4 * N wheels across all racers (1 draw call!).
+	# 2. Single-surface MultiMeshInstance3D for ALL 4 * N wheels (4 rim styles in 1 draw call!).
 	var wheel_mesh := CarChassisCatalog.get_wheel_mesh()
-	_wheels_mm = _create_pack_multimesh("PackWheels", wheel_mesh, _wheel_shader_mat, _racer_count * 4, true)
+	_wheels_mm = _create_pack_multimesh("PackWheels", wheel_mesh, _wheel_shader_mat, _racer_count * 4, true, true)
 	for i in range(_racer_count):
 		var r := racers[i] as SimTypes.RacerStateData
 		var wheel_id: String = r.customization.wheels if (r != null and r.customization != null) else "chrome-5spoke"
 		var rim_col: Color = (CarMaterials.RIM_COLOR_MAP.get(wheel_id, CarMaterials.RIM_COLOR_MAP["chrome-5spoke"]) as Color).srgb_to_linear()
+		var style_id: int = int(CarMaterials.WHEEL_STYLE_INDEX.get(wheel_id, 0))
+		var style_custom := Color(float(style_id) / 4.0, 0.0, 0.0, 0.0)
 		for w in range(4):
 			_wheels_mm.multimesh.set_instance_color(i * 4 + w, rim_col)
+			_wheels_mm.multimesh.set_instance_custom_data(i * 4 + w, style_custom)
 
-	# 4. Pack-wide headlights, taillights, flames, contact shadows, and 1-draw-call directional shadow proxy.
-	_headlights_mm = _create_pack_multimesh("PackHeadlights", CarChassisCatalog.get_unit_box_mesh(), _headlight_mat, _racer_count * 2, false)
-	_taillights_mm = _create_pack_multimesh("PackTaillights", CarChassisCatalog.get_unit_box_mesh(), _taillight_mat, _racer_count, true)
+	# 3. Pack-wide additive exhaust flames, alpha contact shadows, and 1-draw-call shadow proxy.
 	_flames_mm = _create_pack_multimesh("PackExhaustFlames", CarChassisCatalog.get_flame_mesh(), _flame_mat, _racer_count, false)
 	_contact_shadows_mm = _create_pack_multimesh("PackContactShadows", CarChassisCatalog.get_shadow_disc_mesh(), _contact_shadow_mat, _racer_count, false)
 
 	_shadow_proxy_mm = _create_pack_multimesh("PackShadowProxy", CarChassisCatalog.get_shadow_proxy_mesh(), null, _racer_count, false)
 	_shadow_proxy_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
-	# 5. Emergency lightbars rig (zero OmniLight3Ds).
+	# 4. Collapsed 1-draw-call GPU-strobed emergency lightbars rig (zero OmniLight3Ds).
 	_lightbar_rig = EmergencyParts.LightbarRig.new()
 	_lightbar_rig.name = "EmergencyLightbarRig"
 	add_child(_lightbar_rig)
-	_lightbar_rig.setup(racers, _headlight_mat)
+	_lightbar_rig.setup(racers, _lightbar_shader_mat)
 
 	apply_quality_profile(_quality_profile)
 	update_pack(racers, 0.0, 0.0, PackedFloat32Array(), 1.0, lighting_mode, true)
@@ -207,9 +184,14 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	_quality_profile = profile
 	var allow_cc: bool = profile == null or profile.clearcoat_enabled
 	var allow_shadows: bool = profile == null or profile.shadows_enabled
-	CarMaterials.sync_stylized_shader_materials(_paint_shader_mat, _wheel_shader_mat, _last_physics_config, _last_lighting_mode)
-	if _hardware_mat != null:
-		CarMaterials.configure_hardware_material(_hardware_mat, _last_physics_config, allow_cc)
+	CarMaterials.sync_stylized_shader_materials(
+		_paint_shader_mat,
+		_wheel_shader_mat,
+		_last_physics_config,
+		_last_lighting_mode,
+		_lightbar_shader_mat,
+		allow_cc
+	)
 	if _shadow_proxy_mm != null:
 		_shadow_proxy_mm.visible = allow_shadows
 
@@ -218,13 +200,14 @@ func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode:
 	_last_physics_config = physics_config
 	_last_lighting_mode = lighting_mode
 	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
-	CarMaterials.sync_stylized_shader_materials(_paint_shader_mat, _wheel_shader_mat, physics_config, lighting_mode)
-	if _hardware_mat != null:
-		CarMaterials.configure_hardware_material(_hardware_mat, physics_config, allow_cc)
-	if _headlight_mat != null:
-		_headlight_mat.emission_energy_multiplier = CarMaterials.headlight_emission_energy(lighting_mode)
-	if _taillight_mat != null:
-		_taillight_mat.emission_energy_multiplier = CarMaterials.taillight_emission_energy(lighting_mode)
+	CarMaterials.sync_stylized_shader_materials(
+		_paint_shader_mat,
+		_wheel_shader_mat,
+		physics_config,
+		lighting_mode,
+		_lightbar_shader_mat,
+		allow_cc
+	)
 
 
 func update_pack(
@@ -239,6 +222,20 @@ func update_pack(
 	if _racer_count <= 0:
 		return
 
+	if _paint_shader_mat != null:
+		_paint_shader_mat.set_shader_parameter("visual_time", elapsed_visual)
+		if lighting_mode != _last_lighting_mode:
+			_last_lighting_mode = lighting_mode
+			var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
+			CarMaterials.sync_stylized_shader_materials(
+				_paint_shader_mat,
+				_wheel_shader_mat,
+				_last_physics_config,
+				lighting_mode,
+				_lightbar_shader_mat,
+				allow_cc
+			)
+
 	var active_count: int = mini(_racer_count, racers.size())
 	var stride: int = FixedStep.POSE_STRIDE
 	var use_interp: bool = (
@@ -252,13 +249,10 @@ func update_pack(
 	var pitch_blend: float = 1.0 - exp(-10.0 * safe_dt) if safe_dt > 0.0 else 1.0
 
 	var wheel_mm := _wheels_mm.multimesh
-	var hl_mm := _headlights_mm.multimesh
-	var tl_mm := _taillights_mm.multimesh
 	var flame_mm := _flames_mm.multimesh
 	var shadow_mm := _contact_shadows_mm.multimesh
 	var proxy_active: bool = _shadow_proxy_mm != null and _shadow_proxy_mm.visible
 	var proxy_mm: MultiMesh = _shadow_proxy_mm.multimesh if proxy_active else null
-	var is_dim_mode: bool = lighting_mode == "sunset" or lighting_mode == "night"
 	var any_flame: bool = false
 	var any_contact_shadow: bool = false
 
@@ -266,7 +260,7 @@ func update_pack(
 		var r := racers[i] as StartingGrid.GridRacerState
 		if r == null or r.hidden_for_respawn:
 			_visible_flags[i] = 0
-			_hide_shared_slots(i, wheel_mm, hl_mm, tl_mm, flame_mm, shadow_mm, proxy_mm)
+			_hide_shared_slots(i, wheel_mm, flame_mm, shadow_mm, proxy_mm)
 			continue
 
 		_visible_flags[i] = 1
@@ -333,27 +327,19 @@ func update_pack(
 		var front_y: float = 0.225 if is_monster else 0.165
 		var rear_y: float = 0.235 if is_monster else 0.180
 
+		# Track braking flag for unified taillight HDR glow (written only on state transition).
+		var braking_now: int = 1 if (r.just_landed_impact > 0.1 or r.g_force > 2.2) else 0
+		if _racer_braking[i] != braking_now:
+			_racer_braking[i] = braking_now
+			_racer_braking_dirty[i] = 1
+			var pc: Color = _racer_paint_lin[i]
+			_racer_paint_lin[i] = Color(pc.r, pc.g, pc.b, 1.0 if braking_now == 1 else 0.0)
+
 		# Update shadow caster proxy only when directional shadows are active.
 		if proxy_mm != null:
 			_scratch_sub_xf.basis = _scale_basis_local(_scratch_body_xf.basis, Vector3(1.0, 1.35 if is_monster else 1.0, 1.0))
 			_scratch_sub_xf.origin = _scratch_body_xf * Vector3(0.0, 0.34 if is_monster else 0.26, 0.0)
 			proxy_mm.set_instance_transform(i, _scratch_sub_xf)
-
-		# Update headlights (2 instances per car).
-		var hl_pair: Array = _headlight_pairs[i]
-		for h_side in range(2):
-			var hl_off: Vector3 = hl_pair[h_side] as Vector3
-			_scratch_sub_xf.basis = _scale_basis_local(_scratch_body_xf.basis, Vector3(0.13, 0.055, 0.04))
-			_scratch_sub_xf.origin = _scratch_body_xf * hl_off
-			hl_mm.set_instance_transform(i * 2 + h_side, _scratch_sub_xf)
-
-		# Update taillights.
-		_scratch_sub_xf.basis = _scale_basis_local(_scratch_body_xf.basis, Vector3(0.48, 0.045, 0.04))
-		_scratch_sub_xf.origin = _scratch_body_xf * Vector3(0.0, 0.36 if is_monster else 0.23, -0.66)
-		tl_mm.set_instance_transform(i, _scratch_sub_xf)
-		var braking: bool = r.just_landed_impact > 0.1 or r.g_force > 2.2
-		var tail_lum: float = (1.0 if is_dim_mode else 0.72) * (1.35 if braking else 0.85)
-		tl_mm.set_instance_color(i, Color(minf(1.0, tail_lum), 0.10, 0.14, 1.0))
 
 		# Update contact shadows.
 		if not r.airborne and not r.in_water and not r.in_ocean and not r.respawning:
@@ -386,7 +372,7 @@ func update_pack(
 		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(f_x, front_y, WHEEL_FRONT_Z)
 		wheel_mm.set_instance_transform(i * 4, _scratch_sub_xf)
 
-		# 1: Front-Right (-X, flipped around Y so rim relief faces outward)
+		# 1: Front-Right (-X, flipped around Y so rim face faces outward)
 		_scratch_sub_xf.basis = _scale_basis_local(_scratch_car_xf.basis * (_scratch_spin_basis * _scratch_flip_basis), Vector3(f_scale, f_scale, f_scale))
 		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(-f_x, front_y, WHEEL_FRONT_Z)
 		wheel_mm.set_instance_transform(i * 4 + 1, _scratch_sub_xf)
@@ -404,45 +390,30 @@ func update_pack(
 	# Hide any trailing unused slots if active_count < _racer_count.
 	for i in range(active_count, _racer_count):
 		_visible_flags[i] = 0
-		_hide_shared_slots(i, wheel_mm, hl_mm, tl_mm, flame_mm, shadow_mm, proxy_mm)
+		_hide_shared_slots(i, wheel_mm, flame_mm, shadow_mm, proxy_mm)
 
 	_flames_mm.visible = any_flame
 	_contact_shadows_mm.visible = any_contact_shadow
 
-	# Update paint batches.
-	for bi in range(_paint_batches.size()):
-		var pb := _paint_batches[bi]
-		var mm := pb.multimesh_inst.multimesh
-		var r_indices := pb.racer_indices
+	# Update unified per-chassis body batches (1 transform write per car instead of 5!).
+	for bi in range(_chassis_batches.size()):
+		var cb := _chassis_batches[bi]
+		var mm := cb.multimesh_inst.multimesh
+		var r_indices := cb.racer_indices
 		for k in range(r_indices.size()):
 			var r_idx: int = r_indices[k]
 			mm.set_instance_transform(k, _body_xforms[r_idx] if _visible_flags[r_idx] == 1 else _hidden_xf)
-
-	# Update per-chassis hardware & sunroof batches.
-	for hi in range(_hardware_batches.size()):
-		var hb := _hardware_batches[hi]
-		var h_mm := hb.hardware_mm.multimesh
-		var r_indices := hb.racer_indices
-		for k in range(r_indices.size()):
-			var r_idx: int = r_indices[k]
-			h_mm.set_instance_transform(k, _body_xforms[r_idx] if _visible_flags[r_idx] == 1 else _hidden_xf)
-		if hb.sunroof_mm != null:
-			var s_mm := hb.sunroof_mm.multimesh
-			var s_indices := hb.sunroof_indices
-			for k in range(s_indices.size()):
-				var r_idx: int = s_indices[k]
-				s_mm.set_instance_transform(k, _body_xforms[r_idx] if _visible_flags[r_idx] == 1 else _hidden_xf)
+			if _racer_braking_dirty[r_idx] == 1:
+				mm.set_instance_color(k, _racer_paint_lin[r_idx])
+				_racer_braking_dirty[r_idx] = 0
 
 	if _lightbar_rig != null:
 		_lightbar_rig.update(elapsed_visual, _body_xforms, _visible_flags, lighting_mode, emergency_lights_enabled)
 
 
 func teardown() -> void:
-	_paint_batches.clear()
-	_hardware_batches.clear()
+	_chassis_batches.clear()
 	_wheels_mm = null
-	_headlights_mm = null
-	_taillights_mm = null
 	_flames_mm = null
 	_contact_shadows_mm = null
 	_shadow_proxy_mm = null
@@ -450,7 +421,6 @@ func teardown() -> void:
 	_racer_count = 0
 	_car_xforms.clear()
 	_body_xforms.clear()
-	_headlight_pairs.clear()
 
 	for child in get_children():
 		remove_child(child)
@@ -463,17 +433,12 @@ func teardown() -> void:
 func _hide_shared_slots(
 	i: int,
 	wheel_mm: MultiMesh,
-	hl_mm: MultiMesh,
-	tl_mm: MultiMesh,
 	flame_mm: MultiMesh,
 	shadow_mm: MultiMesh,
 	proxy_mm: MultiMesh
 ) -> void:
 	for w in range(4):
 		wheel_mm.set_instance_transform(i * 4 + w, _hidden_xf)
-	hl_mm.set_instance_transform(i * 2, _hidden_xf)
-	hl_mm.set_instance_transform(i * 2 + 1, _hidden_xf)
-	tl_mm.set_instance_transform(i, _hidden_xf)
 	flame_mm.set_instance_transform(i, _hidden_xf)
 	shadow_mm.set_instance_transform(i, _hidden_xf)
 	if proxy_mm != null:
@@ -483,7 +448,9 @@ func _hide_shared_slots(
 func _allocate_frame_buffers(count: int) -> void:
 	_racer_chassis.resize(count)
 	_racer_is_monster.resize(count)
-	_headlight_pairs.resize(count)
+	_racer_paint_lin.resize(count)
+	_racer_braking.resize(count)
+	_racer_braking_dirty.resize(count)
 	_car_xforms.resize(count)
 	_body_xforms.resize(count)
 	_visible_flags.resize(count)
@@ -493,6 +460,9 @@ func _allocate_frame_buffers(count: int) -> void:
 	for i in range(count):
 		_car_xforms[i] = Transform3D.IDENTITY
 		_body_xforms[i] = Transform3D.IDENTITY
+		_racer_paint_lin[i] = Color.WHITE
+		_racer_braking[i] = 0
+		_racer_braking_dirty[i] = 0
 		_visible_flags[i] = 0
 		_susp_offsets[i] = 0.0
 		_boost_pitches[i] = 0.0
@@ -501,20 +471,6 @@ func _allocate_frame_buffers(count: int) -> void:
 
 func _ensure_shared_materials(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> void:
 	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
-	if _hardware_mat == null:
-		_hardware_mat = CarMaterials.create_hardware_material(cfg, allow_cc)
-	else:
-		CarMaterials.configure_hardware_material(_hardware_mat, cfg, allow_cc)
-
-	if _headlight_mat == null:
-		_headlight_mat = CarMaterials.create_headlight_material(lighting_mode)
-	else:
-		_headlight_mat.emission_energy_multiplier = CarMaterials.headlight_emission_energy(lighting_mode)
-
-	if _taillight_mat == null:
-		_taillight_mat = CarMaterials.create_taillight_material(lighting_mode)
-	else:
-		_taillight_mat.emission_energy_multiplier = CarMaterials.taillight_emission_energy(lighting_mode)
 
 	if _flame_mat == null:
 		_flame_mat = CarMaterials.create_flame_material()
@@ -522,13 +478,30 @@ func _ensure_shared_materials(cfg: PresetTypes.PhysicsConfigData, lighting_mode:
 	if _contact_shadow_mat == null:
 		_contact_shadow_mat = CarMaterials.create_contact_shadow_material()
 
+	var bind_tex: bool = false
 	if _paint_shader_mat == null:
 		_paint_shader_mat = ShaderMaterial.new()
 		_paint_shader_mat.shader = CAR_PAINT_SHADER
+		bind_tex = true
 	if _wheel_shader_mat == null:
 		_wheel_shader_mat = ShaderMaterial.new()
 		_wheel_shader_mat.shader = CAR_WHEEL_SHADER
-	CarMaterials.sync_stylized_shader_materials(_paint_shader_mat, _wheel_shader_mat, cfg, lighting_mode)
+		bind_tex = true
+	if _lightbar_shader_mat == null:
+		_lightbar_shader_mat = ShaderMaterial.new()
+		_lightbar_shader_mat.shader = CAR_LIGHTBAR_SHADER
+
+	if bind_tex:
+		CarMaterials.bind_shared_textures(_paint_shader_mat, _wheel_shader_mat)
+
+	CarMaterials.sync_stylized_shader_materials(
+		_paint_shader_mat,
+		_wheel_shader_mat,
+		cfg,
+		lighting_mode,
+		_lightbar_shader_mat,
+		allow_cc
+	)
 
 
 func _create_pack_multimesh(

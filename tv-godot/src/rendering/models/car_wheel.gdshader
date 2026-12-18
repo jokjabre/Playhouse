@@ -1,8 +1,11 @@
 shader_type spatial;
 render_mode cull_back, depth_draw_opaque, unshaded;
 
-// Single-surface stylized wheel shader (cuts wheel draw calls from 2 -> 1).
-// UV.x < 0.5 = matte dark rubber tire; UV.x >= 0.5 = metallic colored rim using COLOR.rgb.
+// Single-draw-call stylized wheel shader for all 4*N pack wheels.
+//   COLOR.rgb         = linear rim base color
+//   INSTANCE_CUSTOM.r = wheel style id / 4.0 (0=chrome-5spoke, 1=gold-mesh, 2=aero-disc, 3=redline)
+//   UV.x < 0.5        = tire rubber (UV2 = local face disc coords on sidewall, len=0 on tread)
+//   UV.x >= 0.5       = metallic rim face (UV2 = normalized [-1..1] radial rim coords)
 
 uniform vec3 sun_dir = vec3(0.498, 0.769, 0.395);
 uniform vec3 sun_color : source_color = vec3(1.0, 0.969, 0.902);
@@ -11,9 +14,12 @@ uniform vec3 ground_color : source_color = vec3(0.18, 0.34, 0.48);
 uniform float sun_energy = 1.0;
 uniform float ambient_energy = 0.65;
 
+uniform sampler2D matcap_tex : filter_linear, repeat_disable;
+
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
 varying vec3 v_rim_col;
+varying float v_style_id;
 
 vec3 safe_norm(vec3 v, vec3 fb) {
 	float l = length(v);
@@ -24,6 +30,7 @@ void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	v_rim_col = COLOR.rgb;
+	v_style_id = INSTANCE_CUSTOM.r * 4.0;
 }
 
 void fragment() {
@@ -33,19 +40,83 @@ void fragment() {
 	vec3 H = safe_norm(L + V, vec3(0.0, 1.0, 0.0));
 
 	float is_rim = step(0.5, UV.x);
-	vec3 tire_col = vec3(0.013, 0.015, 0.022);
-	vec3 base_col = mix(tire_col, v_rim_col, is_rim);
+	int style = int(floor(v_style_id + 0.5));
+	vec2 disc = UV2;
+	float r = length(disc);
+
+	vec3 tire_col = vec3(0.015, 0.017, 0.025);
+	float tire_metallic = 0.0;
+
+	// Subtle tire sidewall shoulder shading + classic diecast redline ring (style 3).
+	if (is_rim < 0.5 && r > 0.05) {
+		float shoulder = smoothstep(0.66, 0.98, r);
+		tire_col = mix(vec3(0.012, 0.014, 0.020), vec3(0.026, 0.030, 0.042), shoulder);
+		if (style == 3) {
+			float red_ring = 1.0 - smoothstep(0.025, 0.065, abs(r - 0.79));
+			tire_col = mix(tire_col, vec3(0.88, 0.05, 0.09), red_ring);
+		}
+	}
+
+	// Procedural anti-aliased wheel rim face patterns (4 distinct styles in 1 draw call).
+	vec3 rim_shade = v_rim_col;
+	float rim_metal = 1.0;
+	if (is_rim >= 0.5 && r > 0.001) {
+		float ang = atan(disc.y, disc.x);
+		float outer_lip = smoothstep(0.80, 0.90, r);
+		float center_hub = 1.0 - smoothstep(0.18, 0.27, r);
+		float spoke_mask = 1.0;
+
+		if (style == 0) {
+			// chrome-5spoke: bold 5-spoke star with dark brake backing
+			float s5 = cos(ang * 5.0);
+			spoke_mask = smoothstep(0.28, 0.56, s5);
+		} else if (style == 1) {
+			// gold-mesh: classic cross-lace motorsport mesh
+			float m1 = abs(sin(ang * 5.0 + r * 5.5));
+			float m2 = abs(sin(ang * 5.0 - r * 5.5));
+			spoke_mask = smoothstep(0.22, 0.44, min(m1, m2));
+			spoke_mask = 1.0 - spoke_mask * 0.78;
+		} else if (style == 2) {
+			// aero-disc: sleek turbine blades + inner aero ring
+			float blades = smoothstep(-0.2, 0.45, sin(ang * 8.0 + r * 3.8));
+			float ring = 1.0 - smoothstep(0.04, 0.09, abs(r - 0.58));
+			spoke_mask = clamp(0.42 + blades * 0.58 + ring * 0.4, 0.0, 1.0);
+		} else {
+			// redline: deep-dish 5-hole hot-rod mag wheel
+			float hole_ring = 1.0 - smoothstep(0.14, 0.22, abs(r - 0.54));
+			float holes = smoothstep(0.50, 0.78, cos(ang * 5.0));
+			spoke_mask = 1.0 - hole_ring * holes * 0.85;
+		}
+
+		float face_metal = clamp(max(spoke_mask, max(outer_lip, center_hub)), 0.0, 1.0);
+		float dish_ao = mix(0.62, 1.0, smoothstep(0.20, 0.92, r));
+		vec3 rotor_col = vec3(0.03, 0.035, 0.048);
+		rim_shade = mix(rotor_col, v_rim_col * dish_ao, face_metal);
+		rim_metal = face_metal;
+	}
+
+	vec3 base_col = mix(tire_col, rim_shade, is_rim);
+	float metal_w = mix(tire_metallic, rim_metal, is_rim);
 
 	float hemi = N.y * 0.5 + 0.5;
 	vec3 amb = mix(ground_color, sky_color, hemi) * ambient_energy;
 	float ndotl = clamp(dot(N, L) * 0.78 + 0.22, 0.0, 1.0);
-
 	float ndoth = clamp(dot(N, H), 0.0, 1.0);
 	float s2 = ndoth * ndoth;
 	float s4 = s2 * s2;
 	float s16 = s4 * s4 * s4 * s4;
-	float spec = mix(s4 * 0.06, s16 * 0.65, is_rim) * sun_energy;
+
+	vec3 R = reflect(-V, N);
+	vec3 vR = (VIEW_MATRIX * vec4(R, 0.0)).xyz;
+	vec2 env_uv = vec2(
+		clamp(vR.x * 0.46 + 0.5, 0.02, 0.98),
+		clamp(0.5 - R.y * 0.46, 0.02, 0.98)
+	);
+	vec3 lut = texture(matcap_tex, env_uv).rgb;
+	vec3 env = (sky_color * 0.45 + sun_color * 0.55) * (lut.r * 0.45 + lut.g * 0.85);
 
 	vec3 lit = base_col * (amb + sun_color * ndotl * sun_energy);
-	ALBEDO = lit + mix(sun_color, v_rim_col + sun_color * 0.5, is_rim) * spec;
+	vec3 rim_spec = (v_rim_col * 0.55 + sun_color * 0.45) * (s16 * 0.65 * sun_energy + env * 0.36);
+	vec3 tire_spec = sun_color * (s4 * 0.055 * sun_energy);
+	ALBEDO = lit + mix(tire_spec, rim_spec, metal_w);
 }

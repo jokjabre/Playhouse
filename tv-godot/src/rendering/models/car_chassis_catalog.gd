@@ -1,9 +1,10 @@
 class_name CarChassisCatalog extends RefCounted
-## Cached procedural mesh builders for sport chassis silhouettes and shared pack primitives.
-## Also defines the UV contract constants shared with car_paint.gdshader and EmergencyParts.
+## Cached unified single-surface chassis mesh builders and shared pack primitives.
+## Merges body paint, accent parts, dark trim, chrome, glass, optional sunroof,
+## headlights, and taillights into ONE ArrayMesh per chassis via UV2 material tags.
 
-const BODY_V_SCALE: float = 0.895
-const ACCENT_UV: Vector2 = Vector2(0.5, 0.97)
+const BODY_V_SCALE: float = 1.0
+const ACCENT_UV: Vector2 = Vector2(0.5, 0.5)
 
 
 class ChassisMeshes extends RefCounted:
@@ -44,20 +45,48 @@ static func get_or_build_chassis_meshes(chassis_id: String) -> ChassisMeshes:
 		var builder: Callable = _chassis_builders.get(chassis_id, _chassis_builders["apex-proto"])
 		builder.call(buckets)
 
-	# Compute top-down UVs for body paint BEFORE merging accent parts (which use ACCENT_UV).
+	# 1. Compute top-down + side-door UVs on body paint and tag material IDs into UV2.
 	buckets.paint.apply_top_down_car_uvs(0, buckets.paint.verts.size())
+	buckets.paint.tag_uv2_and_whiten(Vector2(CarMaterials.MAT_PAINT, 0.0))
+
+	buckets.accent.tag_uv2_and_whiten(Vector2(CarMaterials.MAT_ACCENT, 0.0))
+	buckets.hardware.tag_hardware_uv2_and_whiten(false)
+	buckets.sunroof.tag_hardware_uv2_and_whiten(true)
+
+	# 2. Bake per-chassis headlights and taillight bar directly into the unified mesh.
+	var lights := EmergencyParts.PartAccum.new()
+	var hl_pair: Array = EmergencyParts.get_headlight_offsets(chassis_id)
+	for h_side in range(mini(2, hl_pair.size())):
+		var hl_off: Vector3 = hl_pair[h_side] as Vector3
+		lights.add_box(
+			hl_off,
+			Vector3(0.13, 0.055, 0.04),
+			Color.WHITE,
+			Transform3D.IDENTITY,
+			Vector2(0.5, 0.5),
+			Vector2(CarMaterials.MAT_HEADLIGHT, 0.0)
+		)
+	var tail_y: float = 0.36 if chassis_id == "monster-truck" else 0.23
+	lights.add_box(
+		Vector3(0.0, tail_y, -0.66),
+		Vector3(0.48, 0.045, 0.04),
+		Color.WHITE,
+		Transform3D.IDENTITY,
+		Vector2(0.5, 0.5),
+		Vector2(CarMaterials.MAT_TAILLIGHT, 0.0)
+	)
+
+	# 3. Merge everything into ONE single-surface ArrayMesh (1 draw call per chassis!).
 	_append_part_accum(buckets.paint, buckets.accent)
+	_append_part_accum(buckets.paint, buckets.hardware)
+	_append_part_accum(buckets.paint, buckets.sunroof)
+	_append_part_accum(buckets.paint, lights)
 
 	var cm := ChassisMeshes.new()
 	cm.paint_mesh = ArrayMesh.new()
 	buckets.paint.commit_to_mesh(cm.paint_mesh, null)
-
-	cm.hardware_mesh = ArrayMesh.new()
-	buckets.hardware.commit_to_mesh(cm.hardware_mesh, null)
-
-	if not buckets.sunroof.is_empty():
-		cm.sunroof_mesh = ArrayMesh.new()
-		buckets.sunroof.commit_to_mesh(cm.sunroof_mesh, null)
+	cm.hardware_mesh = null
+	cm.sunroof_mesh = null
 
 	_chassis_cache[chassis_id] = cm
 	return cm
@@ -70,6 +99,7 @@ static func _append_part_accum(dst: EmergencyParts.PartAccum, src: EmergencyPart
 	dst.verts.append_array(src.verts)
 	dst.normals.append_array(src.normals)
 	dst.uvs.append_array(src.uvs)
+	dst.uv2s.append_array(src.uv2s)
 	dst.colors.append_array(src.colors)
 	for idx in src.indices:
 		dst.indices.append(offset + idx)
@@ -253,14 +283,78 @@ static func get_wheel_mesh() -> ArrayMesh:
 	if _wheel_mesh != null:
 		return _wheel_mesh
 
-	# Single-surface low-poly wheel (10 radial segments, 1 draw call):
-	# UV.x = 0.0 marks matte rubber tire; UV.x = 1.0 marks metallic colored rim & spokes.
+	# Smooth 16-segment single-surface wheel with radial UV2 disc coords for 4 procedural rim styles
+	# and redline tire sidewall stripes in 1 pack-wide draw call.
+	# Axis is local X (outer face faces +X; right-side wheels are flipped 180 deg around Y).
 	var acc := EmergencyParts.PartAccum.new()
-	var tire_xf := Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3.ZERO)
-	acc.add_cylinder(0.165, 0.165, 0.125, 10, Color.WHITE, tire_xf, Vector2(0.0, 0.0))
-	acc.add_cylinder(0.11, 0.11, 0.132, 10, Color.WHITE, tire_xf, Vector2(1.0, 0.0))
-	acc.add_box(Vector3(0.008, 0.0, 0.0), Vector3(0.138, 0.19, 0.028), Color(0.85, 0.85, 0.85, 1.0), Transform3D.IDENTITY, Vector2(1.0, 0.0))
-	acc.add_box(Vector3(0.008, 0.0, 0.0), Vector3(0.138, 0.028, 0.19), Color(0.85, 0.85, 0.85, 1.0), Transform3D.IDENTITY, Vector2(1.0, 0.0))
+	const SEGS: int = 16
+	const R_TIRE: float = 0.165
+	const R_RIM: float = 0.112
+	const HALF_W: float = 0.0625
+	const RIM_LIP_X: float = 0.066
+	const RIM_FACE_X: float = 0.058
+
+	# 1. Tire tread barrel (UV.x = 0.0, UV2 = ZERO).
+	var tread_start: int = acc.verts.size()
+	for i in range(SEGS + 1):
+		var ang: float = (float(i) / float(SEGS)) * TAU
+		var cy: float = cos(ang)
+		var sz: float = sin(ang)
+		var n := Vector3(0.0, cy, sz)
+		acc.push_vertex(Vector3(-HALF_W, cy * R_TIRE, sz * R_TIRE), n, Vector2(0.0, 0.0), Color.WHITE, Vector2.ZERO)
+		acc.push_vertex(Vector3(HALF_W, cy * R_TIRE, sz * R_TIRE), n, Vector2(0.0, 0.0), Color.WHITE, Vector2.ZERO)
+	for i in range(SEGS):
+		var b: int = tread_start + i * 2
+		acc.push_tri_oriented(b, b + 2, b + 3, acc.normals[b])
+		acc.push_tri_oriented(b, b + 3, b + 1, acc.normals[b])
+
+	# 2. Tire sidewalls (+X outer, -X inner) with normalized radial disc UV2 (r in [0.68..1.0]).
+	var r_inner_uv: float = R_RIM / R_TIRE
+	for side_sign in [1.0, -1.0]:
+		var sx: float = side_sign * HALF_W
+		var sn := Vector3(side_sign, 0.0, 0.0)
+		var ring_start: int = acc.verts.size()
+		for i in range(SEGS + 1):
+			var ang: float = (float(i) / float(SEGS)) * TAU
+			var cy: float = cos(ang)
+			var sz: float = sin(ang)
+			acc.push_vertex(Vector3(sx, cy * R_RIM, sz * R_RIM), sn, Vector2(0.0, 0.0), Color.WHITE, Vector2(cy * r_inner_uv, sz * r_inner_uv))
+			acc.push_vertex(Vector3(sx, cy * R_TIRE, sz * R_TIRE), sn, Vector2(0.0, 0.0), Color.WHITE, Vector2(cy, sz))
+		for i in range(SEGS):
+			var b: int = ring_start + i * 2
+			acc.push_tri_oriented(b, b + 2, b + 3, sn)
+			acc.push_tri_oriented(b, b + 3, b + 1, sn)
+
+	# 3. Metallic outer rim lip bevel + concave rim face (+X outer, -X inner) with UV.x = 1.0.
+	for side_sign in [1.0, -1.0]:
+		var sn := Vector3(side_sign, 0.0, 0.0)
+		var lip_x: float = side_sign * RIM_LIP_X
+		var face_x: float = side_sign * RIM_FACE_X
+
+		# Angled metallic dish lip from R_RIM at lip_x inward to 0.88*R_RIM at face_x.
+		var lip_start: int = acc.verts.size()
+		for i in range(SEGS + 1):
+			var ang: float = (float(i) / float(SEGS)) * TAU
+			var cy: float = cos(ang)
+			var sz: float = sin(ang)
+			var ln := Vector3(side_sign * 0.85, -cy * 0.52, -sz * 0.52).normalized()
+			acc.push_vertex(Vector3(lip_x, cy * R_RIM, sz * R_RIM), ln, Vector2(1.0, 0.0), Color.WHITE, Vector2(cy, sz))
+			acc.push_vertex(Vector3(face_x, cy * R_RIM * 0.88, sz * R_RIM * 0.88), ln, Vector2(1.0, 0.0), Color.WHITE, Vector2(cy * 0.88, sz * 0.88))
+		for i in range(SEGS):
+			var b: int = lip_start + i * 2
+			acc.push_tri_oriented(b, b + 2, b + 3, sn)
+			acc.push_tri_oriented(b, b + 3, b + 1, sn)
+
+		# Rim face disc (UV2 normalized in [-0.88..0.88] for crisp procedural spokes/mesh/aero/mag).
+		var c_idx: int = acc.push_vertex(Vector3(face_x + side_sign * 0.004, 0.0, 0.0), sn, Vector2(1.0, 0.0), Color.WHITE, Vector2.ZERO)
+		var disc_start: int = acc.verts.size()
+		for i in range(SEGS + 1):
+			var ang: float = (float(i) / float(SEGS)) * TAU
+			var cy: float = cos(ang)
+			var sz: float = sin(ang)
+			acc.push_vertex(Vector3(face_x, cy * R_RIM * 0.88, sz * R_RIM * 0.88), sn, Vector2(1.0, 0.0), Color.WHITE, Vector2(cy * 0.88, sz * 0.88))
+		for i in range(SEGS):
+			acc.push_tri_oriented(c_idx, disc_start + i, disc_start + i + 1, sn)
 
 	var mesh := ArrayMesh.new()
 	acc.commit_to_mesh(mesh, null)

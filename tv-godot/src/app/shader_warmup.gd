@@ -20,11 +20,15 @@ func start(camera: Camera3D) -> void:
 
 	var paint_mat := ShaderMaterial.new()
 	paint_mat.shader = CarMeshBuilder.CAR_PAINT_SHADER
-	_add_warmup_multimesh(root, tiny_quad, paint_mat, true, true)
-
 	var wheel_mat := ShaderMaterial.new()
 	wheel_mat.shader = CarMeshBuilder.CAR_WHEEL_SHADER
-	_add_warmup_multimesh(root, tiny_quad, wheel_mat, true, false)
+	CarMaterials.bind_shared_textures(paint_mat, wheel_mat)
+	_add_warmup_multimesh(root, tiny_quad, paint_mat, true, true)
+	_add_warmup_multimesh(root, tiny_quad, wheel_mat, true, true)
+
+	var lightbar_mat := ShaderMaterial.new()
+	lightbar_mat.shader = CarMeshBuilder.CAR_LIGHTBAR_SHADER
+	_add_warmup_multimesh(root, tiny_quad, lightbar_mat, true, true)
 
 	var pad_mat := ShaderMaterial.new()
 	pad_mat.shader = TrackMaterials.BOOSTER_PAD_SHADER

@@ -24,33 +24,33 @@ All vehicle chassis MUST conform to the shared diecast coordinate frame and foot
 
 ## 2. Engine Quirks & Batching Architecture (`tv-godot/`)
 
-### MultiMesh Split per Chassis (`CarMeshBuilder`)
-Every chassis is cached once in `_chassis_cache` as `_ChassisMeshes` and rendered pack-wide via `MultiMeshInstance3D` (1 draw call per chassis per layer, regardless of car count, color, or livery):
-1. **`paint_mesh`** — Single-surface `ArrayMesh`, rendered with `car_paint.gdshader` (`material_override`).
-2. **`hardware_mesh`** — Single-surface `ArrayMesh` for chrome, dark trim, and glass; colored via **vertex colors** (`StandardMaterial3D` with `vertex_color_use_as_albedo = true`).
-3. **`sunroof_mesh`** (optional) — Single-surface `ArrayMesh` sharing `_hardware_mat`, instanced only for racers with `has_sunroof == true`.
+### Unified Single-Pass MultiMesh per Chassis (`CarMeshBuilder`)
+Every chassis is cached once in `_chassis_cache` as a single unified single-surface `ArrayMesh` (`paint_mesh`) and rendered pack-wide via `MultiMeshInstance3D` (**1 draw call per unique chassis**, regardless of car count, color, livery, sunroof, or lighting):
+- Body paint, accent hardware, dark trim, chrome, tinted glass, optional sunroof, headlights, and taillights are merged into `paint_mesh` with `ARRAY_COLOR = Color.WHITE` and material IDs tagged in `ARRAY_TEX_UV2`:
+  - `UV2.x`: `0` paint, `1` accent, `2` dark trim, `3` chrome, `4` glass, `5` headlight, `6` taillight.
+  - `UV2.y`: `1.0` for optional sunroof vertices (collapsed in the vertex shader when `has_sunroof == false`), `0.0` otherwise.
 
-### `car_paint.gdshader` Contract
-`car_paint.gdshader` is `unshaded` (custom MatCap dual-lobe clearcoat + hemisphere lighting + Fresnel sky reflection) and computes liveries procedurally in the fragment shader:
-- **Per-instance inputs (populated in `CarMeshBuilder.setup_pack`):**
+### `car_paint.gdshader` & Shared Atlas Contract
+`car_paint.gdshader` is `unshaded` and uses two one-time startup textures from `CarLiveryAtlas` (`128×128` Studio MatCap reflection LUT + mipmapped `1024×128` livery mask & sRGB color atlases with 4 px tile gutters):
+- **Per-instance inputs (populated in `CarMeshBuilder.setup_pack` / `update_pack`):**
   - `COLOR.rgb`: linear base paint color (`paint_hex`).
+  - `COLOR.a`: dynamic brake factor (`0.0` cruise, `1.0` braking) driving taillight HDR glow.
   - `INSTANCE_CUSTOM.rgb`: linear accent color (`accent_hex`).
-  - `INSTANCE_CUSTOM.a`: `livery_index / 16.0` (`0..6` via `LIVERY_SHADER_INDEX`).
-- **Required UV layout on `paint_mesh`:**
-  - Body paint vertices MUST use top-down planar UVs:
-    - `u = clamp((x + 0.36) / 0.72, 0.02, 0.98)`
-    - `v = clamp((0.70 - z) / 1.40, 0.0, 1.0) * 0.895` (`CarChassisCatalog.BODY_V_SCALE`)
-  - Accent hardware parts (wings, scoops, fins, stripes) MUST use `uv.y > 0.92` (`CarChassisCatalog.ACCENT_UV`); the shader short-circuits any fragment with `uv.y > 0.92` to solid `accent`.
+  - `INSTANCE_CUSTOM.a`: `(livery_index + (has_sunroof ? 16 : 0)) / 32.0`.
+- **Required UV layout on body paint vertices:**
+  - Top/hood/roof faces use top-down planar UVs (`u = clamp((x + 0.36) / 0.72, 0.02, 0.98)`, `v = clamp((0.70 - z) / 1.40, 0.0, 1.0)`).
+  - Vertical side-door faces (`|normal.x| > 0.72`) unwrap height `Y ∈ [0.13, 0.63]` into the outer U bands (`[0.02..0.16]` / `[0.84..0.98]`) so police badges and ambulance side crosses render unstretched.
 - **Vertical underbody AO coupling:** The shader bakes vertical AO using `smoothstep(0.11, 0.34, VERTEX.y)`. Shifting chassis geometry vertically outside `Y = 0.11..0.34` alters rocker/body shading.
 
-### Pack-Wide Shared Wheels Invariant
-- All `4 * N` wheels across the entire pack render in **one** `MultiMeshInstance3D` (`_wheels_mm`) using `car_wheel.gdshader` and per-instance rim color (`COLOR.rgb`).
+### Pack-Wide Shared Wheels & 1-Draw-Call Emergency Lightbars
+- All `4 * N` wheels across the entire pack render in **one** `MultiMeshInstance3D` (`_wheels_mm`) using `car_wheel.gdshader` with `COLOR.rgb` = linear rim color and `INSTANCE_CUSTOM.r = wheel_style_id / 4.0` (`0` chrome-5spoke, `1` gold-mesh, `2` aero-disc, `3` redline with crimson tire sidewall ring).
+- All emergency roof lightbars across all 4 lightbar kinds render in **one** `MultiMeshInstance3D` (`PackLightbars`) using GPU-strobed `car_lightbar.gdshader` (`COLOR.rgb` = left lens, `COLOR.a` = per-car phase offset, `INSTANCE_CUSTOM.rgb` = right lens, `INSTANCE_CUSTOM.a` = double-pulse flag).
 - Do NOT introduce per-chassis wheel meshes or non-uniform wheelbase overrides unless strictly required; per-chassis branching inside `update_pack()` adds hot-loop overhead and breaks wheel-well consistency.
 
 ### External 3D Model Import Constraints (`.glb` vs `.fbx`)
 If an external 3D model is ever required:
-- **Format:** Require **`.glb` (glTF 2.0)** — never rely on raw `.fbx` in Godot 4.4 headless pipelines. Pre-process in Blender/Python to orient (`+Z` forward, `+Y` up), scale to the standard vehicle envelope, decimate triangles, split into two clean named meshes (`PaintMesh`, `HardwareMesh`), bake top-down UVs onto `PaintMesh`, and bake vertex colors onto `HardwareMesh`.
-- **Surface sanitization quirk:** Godot's glTF importer produces meshes with multiple surfaces, extra vertex attributes, tangents, or embedded materials that conflict with `CarMeshBuilder`'s `MultiMesh` + `material_override` pipeline. Always extract and rebuild clean single-surface `ArrayMesh` objects containing only `ARRAY_VERTEX`, `ARRAY_NORMAL`, `ARRAY_TEX_UV`, `ARRAY_COLOR`, and `ARRAY_INDEX`.
+- **Format:** Require **`.glb` (glTF 2.0)** — never rely on raw `.fbx` in Godot 4.4 headless pipelines. Pre-process in Blender/Python to orient (`+Z` forward, `+Y` up), scale to the standard vehicle envelope, decimate triangles, tag material IDs into `UV2` (with `Color.WHITE` vertex color), and bake top/side UVs onto paint surfaces.
+- **Surface sanitization quirk:** Godot's glTF importer produces meshes with multiple surfaces, extra vertex attributes, tangents, or embedded materials that conflict with `CarMeshBuilder`'s `MultiMesh` + `material_override` pipeline. Always extract and rebuild a clean single-surface `ArrayMesh` containing only `ARRAY_VERTEX`, `ARRAY_NORMAL`, `ARRAY_TEX_UV`, `ARRAY_TEX_UV2`, `ARRAY_COLOR`, and `ARRAY_INDEX`.
 
 ---
 
