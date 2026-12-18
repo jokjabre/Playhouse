@@ -32,6 +32,7 @@ var _firebase_client: FirebaseRestClient = null
 var _remote_receiver: RemoteReceiver = null
 var _update_checker: UpdateChecker = null
 var _build_features: BuildFeatures = null
+var _device_prefs: DevicePrefs = null
 var _director: ShowDirector = null
 var _web_bridge: WebBridge = WebBridge.new()
 
@@ -44,6 +45,7 @@ var _phone_connected: bool = false
 var _dominant_siren_kind: String = "none"
 var _has_emergency_cars: bool = false
 var _embedded_mode: bool = false
+var _restoring_device_prefs: bool = false
 var _bridge_ready_emitted: bool = false
 var _state_emit_epoch: int = 0
 var _diagnostics_timer: float = 0.0
@@ -297,6 +299,16 @@ func get_update_checker() -> UpdateChecker:
 
 func get_build_features() -> BuildFeatures:
 	return _build_features
+
+
+func get_device_prefs() -> DevicePrefs:
+	return _device_prefs
+
+
+func set_device_prefs(prefs: DevicePrefs, apply_saved: bool = true) -> void:
+	_device_prefs = prefs if prefs != null else DevicePrefs.for_runtime()
+	if apply_saved:
+		_restore_device_preferences()
 
 
 func apply_build_features(features: BuildFeatures) -> void:
@@ -740,15 +752,31 @@ func _setup_remote_and_director() -> void:
 	_director.fanfare_requested.connect(_on_fanfare_requested)
 	_director.confetti_requested.connect(_on_confetti_requested)
 
+	if _device_prefs == null:
+		_device_prefs = DevicePrefs.for_runtime()
 	_director.auto_loop_rounds = not _embedded_mode
 	_director.use_drive_camera = not _embedded_mode
 	if _perf_scaler != null and _perf_scaler.get_quality_profile() != null:
 		_director.set_max_active_cars(_perf_scaler.get_quality_profile().max_active_cars)
+	_restore_device_preferences()
 	_director.initialize(null, _remote_receiver)
 	if _hud != null:
 		_hud.set_drive_mode(_director.drive_mode)
 		_hud.set_drive_camera_mode(_director.drive_camera_mode)
 	_sync_remote_ui()
+
+
+func _restore_device_preferences() -> void:
+	if _embedded_mode or _director == null or _device_prefs == null:
+		return
+	_restoring_device_prefs = true
+	var saved_drive_mode := _device_prefs.get_drive_mode("")
+	if not saved_drive_mode.is_empty():
+		_director.set_drive_mode(saved_drive_mode)
+	var saved_cam_mode := _device_prefs.get_drive_camera_mode("")
+	if not saved_cam_mode.is_empty():
+		_director.set_drive_camera_mode(saved_cam_mode)
+	_restoring_device_prefs = false
 
 
 func _setup_hotkey_handlers() -> void:
@@ -1648,12 +1676,16 @@ func _on_web_set_camera_pointer(orbit_angle: float, zoom_offset: float) -> void:
 func _on_drive_mode_changed(mode: String) -> void:
 	if _hud != null:
 		_hud.set_drive_mode(mode)
+	if not _embedded_mode and not _restoring_device_prefs and _device_prefs != null:
+		_device_prefs.save_drive_mode(mode)
 	_emit_web_state_changed()
 
 
 func _on_drive_camera_mode_changed(cam_mode: String) -> void:
 	if _hud != null:
 		_hud.set_drive_camera_mode(cam_mode)
+	if not _embedded_mode and not _restoring_device_prefs and _device_prefs != null:
+		_device_prefs.save_drive_camera_mode(cam_mode)
 	_emit_web_state_changed()
 
 

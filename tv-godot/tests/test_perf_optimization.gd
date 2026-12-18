@@ -521,6 +521,19 @@ func _test_stage5_audio_dirty_writes_and_idle_particles(assert_fn: Callable) -> 
 		engine.get_audio_param_write_count() == writes_steady,
 		"Steady-state SoundEngine skips redundant pitch/dB writes when below audible epsilon"
 	)
+
+	engine.set_use_stop_instead_of_pause(true)
+	assert_fn.call(
+		engine.is_using_stop_instead_of_pause(),
+		"SoundEngine web-safe stop-instead-of-pause mode can be enabled"
+	)
+	engine.set_paused(true)
+	engine.step_audio(1.0 / 60.0)
+	var roll_player := engine.get_node_or_null("RollLoopPlayer") as AudioStreamPlayer
+	assert_fn.call(
+		roll_player != null and not roll_player.stream_paused,
+		"SoundEngine web-safe mode never sets stream_paused on loop players"
+	)
 	engine.free()
 
 	var pool := ParticlePool.new()

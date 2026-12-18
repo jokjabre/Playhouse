@@ -1,8 +1,21 @@
-import {createRoot} from 'react-dom/client';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { ErrorBoundary } from './ui/controls/ErrorBoundary';
+import { tryChunkRecoveryReload } from './ui/controls/chunkRecovery';
 
-createRoot(document.getElementById('root')!).render(<App />);
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    tryChunkRecoveryReload();
+  });
+}
+
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary variant="fullscreen">
+    <App />
+  </ErrorBoundary>,
+);
 
 if (import.meta.env.PROD && typeof window !== 'undefined' && window.isSecureContext) {
   window.addEventListener('load', () => {

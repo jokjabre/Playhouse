@@ -62,35 +62,48 @@ import type {
   UiTier,
   ViewportFraming,
 } from './types';
+import { ErrorBoundary } from './ui/controls/ErrorBoundary';
+import { importWithChunkRecovery } from './ui/controls/chunkRecovery';
 import { OfflineIndicator } from './ui/controls/PWAInstallButton';
 import { FpsCounter } from './ui/hud/FpsCounter';
 import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
-import type { StudioTabId } from './ui/menus/QuickDrawer';
+import { QuickDrawer, type StudioTabId } from './ui/menus/QuickDrawer';
 import { useTvSpatialNavigation } from './ui/navigation/tvNavigation';
 
 const GodotViewport = lazy(() =>
-  import('./godot/GodotViewport').then((m) => ({ default: m.GodotViewport })),
-);
-const QuickDrawer = lazy(() =>
-  import('./ui/menus/QuickDrawer').then((m) => ({ default: m.QuickDrawer })),
+  importWithChunkRecovery(() =>
+    import('./godot/GodotViewport').then((m) => ({ default: m.GodotViewport })),
+  ),
 );
 const StudioDrawer = lazy(() =>
-  import('./ui/studio/StudioDrawer').then((m) => ({ default: m.StudioDrawer })),
+  importWithChunkRecovery(() =>
+    import('./ui/studio/StudioDrawer').then((m) => ({ default: m.StudioDrawer })),
+  ),
 );
 const GarageDrawer = lazy(() =>
-  import('./ui/garage/GarageDrawer').then((m) => ({ default: m.GarageDrawer })),
+  importWithChunkRecovery(() =>
+    import('./ui/garage/GarageDrawer').then((m) => ({ default: m.GarageDrawer })),
+  ),
 );
 const ResultsModal = lazy(() =>
-  import('./ui/menus/ResultsModal').then((m) => ({ default: m.ResultsModal })),
+  importWithChunkRecovery(() =>
+    import('./ui/menus/ResultsModal').then((m) => ({ default: m.ResultsModal })),
+  ),
 );
 const PublishShowModal = lazy(() =>
-  import('./ui/community/PublishShowModal').then((m) => ({ default: m.PublishShowModal })),
+  importWithChunkRecovery(() =>
+    import('./ui/community/PublishShowModal').then((m) => ({ default: m.PublishShowModal })),
+  ),
 );
 const TvPairModal = lazy(() =>
-  import('./ui/remote/TvPairModal').then((m) => ({ default: m.TvPairModal })),
+  importWithChunkRecovery(() =>
+    import('./ui/remote/TvPairModal').then((m) => ({ default: m.TvPairModal })),
+  ),
 );
 const RemoteControllerView = lazy(() =>
-  import('./ui/remote/RemoteControllerView').then((m) => ({ default: m.RemoteControllerView })),
+  importWithChunkRecovery(() =>
+    import('./ui/remote/RemoteControllerView').then((m) => ({ default: m.RemoteControllerView })),
+  ),
 );
 
 const CAMERA_ORDER: CameraMode[] = [
@@ -1047,8 +1060,12 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         />
       )}
 
-      {!cleanRecordingMode && uiTier === 'drawer' && (
-        <Suspense fallback={null}>
+      <ErrorBoundary
+        variant="overlay"
+        resetKey={`${uiTier}:${lastSnapshot ? 'res' : ''}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}`}
+        onClose={handleCloseOverlay}
+      >
+        {!cleanRecordingMode && uiTier === 'drawer' && (
           <QuickDrawer
             activeShow={activeShow}
             allPresets={allPresets}
@@ -1078,117 +1095,117 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
             onSelectGraphicsQuality={handleSelectGraphicsQuality}
             onAutoDetectGraphicsQuality={handleAutoDetectGraphicsQuality}
           />
-        </Suspense>
-      )}
+        )}
 
-      {!cleanRecordingMode && uiTier === 'studio' && (
-        <Suspense fallback={null}>
-          <StudioDrawer
-            activeShow={activeShow}
-            savedShows={userShows}
-            initialTab={studioInitialTab}
-            currentSeed={proceduralSeed}
-            viewportFraming={viewportFraming}
-            cleanRecordingMode={cleanRecordingMode}
-            recorderSupported={recorderSupported}
-            recorderStatus={recorderStatus}
-            recordedSeconds={recordedSeconds}
-            onChangeShow={handleChangeShow}
-            onLoadShow={handleSelectPreset}
-            onSaveShowAs={handleSaveShowAs}
-            onDeleteShow={handleDeleteShow}
-            onResetFactory={handleResetFactory}
-            onNudgePack={handleNudgePack}
-            onRestartShow={handleRestartShow}
-            onShuffleTrack={handleShuffleTrack}
-            onToggleSeedLock={handleToggleSeedLock}
-            onApplySeed={handleApplySeed}
-            onReplaySeed={handleReplaySeed}
-            onChangeFraming={setViewportFraming}
-            onToggleCleanMode={handleToggleCleanRecordingMode}
-            onStartRecord={handleStartRecord}
-            onStopRecord={handleStopRecord}
-            onTabChange={setStudioInitialTab}
-            onOpenPublishModal={() => setPublishModalOpen(true)}
-            onSendToTv={sendPresetToTv}
-            savedTvRoomCode={savedTvRoomCode}
-            onCloseToQuickDrawer={() => setUiTier('drawer')}
-            onCloseToLive={() => setUiTier('live')}
-            graphicsTier={resolvedGraphicsTier}
-            graphicsSource={graphicsProfileSource}
-            onSelectGraphicsQuality={handleSelectGraphicsQuality}
-            onAutoDetectGraphicsQuality={handleAutoDetectGraphicsQuality}
-          />
-        </Suspense>
-      )}
+        {!cleanRecordingMode && uiTier === 'studio' && (
+          <Suspense fallback={null}>
+            <StudioDrawer
+              activeShow={activeShow}
+              savedShows={userShows}
+              initialTab={studioInitialTab}
+              currentSeed={proceduralSeed}
+              viewportFraming={viewportFraming}
+              cleanRecordingMode={cleanRecordingMode}
+              recorderSupported={recorderSupported}
+              recorderStatus={recorderStatus}
+              recordedSeconds={recordedSeconds}
+              onChangeShow={handleChangeShow}
+              onLoadShow={handleSelectPreset}
+              onSaveShowAs={handleSaveShowAs}
+              onDeleteShow={handleDeleteShow}
+              onResetFactory={handleResetFactory}
+              onNudgePack={handleNudgePack}
+              onRestartShow={handleRestartShow}
+              onShuffleTrack={handleShuffleTrack}
+              onToggleSeedLock={handleToggleSeedLock}
+              onApplySeed={handleApplySeed}
+              onReplaySeed={handleReplaySeed}
+              onChangeFraming={setViewportFraming}
+              onToggleCleanMode={handleToggleCleanRecordingMode}
+              onStartRecord={handleStartRecord}
+              onStopRecord={handleStopRecord}
+              onTabChange={setStudioInitialTab}
+              onOpenPublishModal={() => setPublishModalOpen(true)}
+              onSendToTv={sendPresetToTv}
+              savedTvRoomCode={savedTvRoomCode}
+              onCloseToQuickDrawer={() => setUiTier('drawer')}
+              onCloseToLive={() => setUiTier('live')}
+              graphicsTier={resolvedGraphicsTier}
+              graphicsSource={graphicsProfileSource}
+              onSelectGraphicsQuality={handleSelectGraphicsQuality}
+              onAutoDetectGraphicsQuality={handleAutoDetectGraphicsQuality}
+            />
+          </Suspense>
+        )}
 
-      {!cleanRecordingMode && uiTier === 'garage' && (
-        <Suspense fallback={null}>
-          <GarageDrawer
-            car={playerCar}
-            onChange={handleCarChange}
-            onBack={() => setUiTier('drawer')}
-            onRace={() => {
-              setUseCustomPlayerCar(true);
-              setDriveMode((prev) => (prev === 'auto' ? 'simple' : prev));
-              setLastSnapshot(null);
-              setIsPaused(false);
-              setUiTier('live');
-              if (document.activeElement instanceof HTMLElement) {
-                document.activeElement.blur();
-              }
-              setRaceRunId((n) => n + 1);
-            }}
-          />
-        </Suspense>
-      )}
+        {!cleanRecordingMode && uiTier === 'garage' && (
+          <Suspense fallback={null}>
+            <GarageDrawer
+              car={playerCar}
+              onChange={handleCarChange}
+              onBack={() => setUiTier('drawer')}
+              onRace={() => {
+                setUseCustomPlayerCar(true);
+                setDriveMode((prev) => (prev === 'auto' ? 'simple' : prev));
+                setLastSnapshot(null);
+                setIsPaused(false);
+                setUiTier('live');
+                if (document.activeElement instanceof HTMLElement) {
+                  document.activeElement.blur();
+                }
+                setRaceRunId((n) => n + 1);
+              }}
+            />
+          </Suspense>
+        )}
 
-      {!cleanRecordingMode && lastSnapshot && (
-        <Suspense fallback={null}>
-          <ResultsModal
-            snapshot={lastSnapshot}
-            hasNextCourse={true}
-            onRaceAgain={() => {
-              setLastSnapshot(null);
-              setRaceRunId((n) => n + 1);
-            }}
-            onNextCourse={() => {
-              setLastSnapshot(null);
-              handleShuffleTrack();
-            }}
-            onOpenGarage={() => {
-              setLastSnapshot(null);
-              setUiTier('garage');
-            }}
-            onTitle={() => {
-              setLastSnapshot(null);
-              setUiTier('drawer');
-            }}
-          />
-        </Suspense>
-      )}
+        {!cleanRecordingMode && lastSnapshot && (
+          <Suspense fallback={null}>
+            <ResultsModal
+              snapshot={lastSnapshot}
+              hasNextCourse={true}
+              onRaceAgain={() => {
+                setLastSnapshot(null);
+                setRaceRunId((n) => n + 1);
+              }}
+              onNextCourse={() => {
+                setLastSnapshot(null);
+                handleShuffleTrack();
+              }}
+              onOpenGarage={() => {
+                setLastSnapshot(null);
+                setUiTier('garage');
+              }}
+              onTitle={() => {
+                setLastSnapshot(null);
+                setUiTier('drawer');
+              }}
+            />
+          </Suspense>
+        )}
 
-      {pairModalOpen && (
-        <Suspense fallback={null}>
-          <TvPairModal
-            roomCode={remoteRoomCode}
-            isConnecting={remoteConnecting}
-            cloudReady={cloudReady}
-            onStartPairing={() => void handleStartRemotePairing()}
-            onDisconnect={handleDisconnectRemote}
-            onClose={() => setPairModalOpen(false)}
-          />
-        </Suspense>
-      )}
+        {pairModalOpen && (
+          <Suspense fallback={null}>
+            <TvPairModal
+              roomCode={remoteRoomCode}
+              isConnecting={remoteConnecting}
+              cloudReady={cloudReady}
+              onStartPairing={() => void handleStartRemotePairing()}
+              onDisconnect={handleDisconnectRemote}
+              onClose={() => setPairModalOpen(false)}
+            />
+          </Suspense>
+        )}
 
-      {publishModalOpen && (
-        <Suspense fallback={null}>
-          <PublishShowModal
-            preset={activeShow}
-            onClose={() => setPublishModalOpen(false)}
-          />
-        </Suspense>
-      )}
+        {publishModalOpen && (
+          <Suspense fallback={null}>
+            <PublishShowModal
+              preset={activeShow}
+              onClose={() => setPublishModalOpen(false)}
+            />
+          </Suspense>
+        )}
+      </ErrorBoundary>
 
       {pendingTvBeam && (
         <div

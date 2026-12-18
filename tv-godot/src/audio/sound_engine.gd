@@ -33,6 +33,7 @@ var _paused: bool = false
 var _master_gain: float = 0.85
 var _max_frames_per_tick: int = DEFAULT_MAX_FRAMES_PER_TICK
 var _audio_driver_disabled: bool = false
+var _use_stop_instead_of_pause: bool = false
 
 ## Continuous loop targets & smoothed playback parameters (zero allocations in _process).
 var _roll_gain_target: float = 0.0
@@ -76,6 +77,13 @@ func _ready() -> void:
 	_setup_players()
 
 
+func _exit_tree() -> void:
+	_audio_driver_disabled = true
+	for player in [_roll_player, _wind_player, _scrub_player, _siren_player]:
+		if player != null and player.playing:
+			player.stop()
+
+
 func _setup_players() -> void:
 	if _players_ready:
 		return
@@ -83,6 +91,9 @@ func _setup_players() -> void:
 
 	var driver := AudioServer.get_driver_name()
 	_audio_driver_disabled = driver == "Dummy" or DisplayServer.get_name() == "headless"
+	# Godot 4.4 Web single-threaded exports use Web Audio Sample playback where
+	# stream_paused=true can throw "GodotAudio.ctx is null" inside _pause().
+	_use_stop_instead_of_pause = OS.has_feature("web")
 
 	_roll_player = _create_player("RollLoopPlayer", SoundPackRegistry.CLIP_ROLLING)
 	_wind_player = _create_player("WindLoopPlayer", SoundPackRegistry.CLIP_WIND)
@@ -166,10 +177,35 @@ func _swap_loop_stream(player: AudioStreamPlayer, clip_key: String, resume_if_au
 	var stream := _wav_bank.get(clip_key, null) as AudioStream
 	if stream == null:
 		return
-	var was_playing := player.playing and not player.stream_paused
+	var was_playing := player.playing and (_use_stop_instead_of_pause or not player.stream_paused)
 	player.stream = stream
 	if not _audio_driver_disabled and is_inside_tree() and (was_playing or resume_if_audible):
+		_resume_loop_player(player)
+
+
+func set_use_stop_instead_of_pause(enabled: bool) -> void:
+	_use_stop_instead_of_pause = enabled
+
+
+func is_using_stop_instead_of_pause() -> bool:
+	return _use_stop_instead_of_pause
+
+
+func _silence_loop_player(player: AudioStreamPlayer) -> void:
+	if _audio_driver_disabled or not is_inside_tree() or not player.playing:
+		return
+	if _use_stop_instead_of_pause:
+		player.stop()
+	elif not player.stream_paused:
+		player.stream_paused = true
+
+
+func _resume_loop_player(player: AudioStreamPlayer) -> void:
+	if _audio_driver_disabled or not is_inside_tree():
+		return
+	if not player.playing:
 		player.play()
+	if not _use_stop_instead_of_pause and player.stream_paused:
 		player.stream_paused = false
 
 
@@ -240,8 +276,7 @@ func _apply_loop_players() -> void:
 		_active_siren_clip = desired_siren_clip
 		_siren_player.stream = _wav_bank.get(desired_siren_clip, null) as AudioStream
 		if not _audio_driver_disabled and is_inside_tree() and _siren_gain_current > MIN_AUDIBLE_GAIN:
-			_siren_player.play()
-			_siren_player.stream_paused = false
+			_resume_loop_player(_siren_player)
 	_sync_loop_player(LOOP_SLOT_SIREN, _siren_player, _siren_gain_current, _siren_pitch_current)
 
 
@@ -257,8 +292,7 @@ func _sync_loop_player(slot: int, player: AudioStreamPlayer, gain: float, pitch:
 			_loop_last_db[slot] = SILENT_DB
 			_audio_param_writes += 1
 		_loop_last_audible[slot] = 0
-		if not _audio_driver_disabled and is_inside_tree() and player.playing and not player.stream_paused:
-			player.stream_paused = true
+		_silence_loop_player(player)
 		return
 
 	var next_pitch: float = clampf(pitch, 0.5, 2.2)
@@ -274,12 +308,7 @@ func _sync_loop_player(slot: int, player: AudioStreamPlayer, gain: float, pitch:
 		_audio_param_writes += 1
 
 	_loop_last_audible[slot] = 1
-	if _audio_driver_disabled or not is_inside_tree():
-		return
-	if not player.playing:
-		player.play()
-	if player.stream_paused:
-		player.stream_paused = false
+	_resume_loop_player(player)
 
 
 func _siren_clip_for_kind(kind: String) -> String:

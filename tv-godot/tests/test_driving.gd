@@ -9,6 +9,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_show_director_drive_modes(assert_fn)
 	_test_native_touch_and_dpad_controls(assert_fn)
 	_test_apk_drive_hud_and_cameras(assert_fn)
+	_test_device_prefs_drive_mode_persistence(assert_fn)
 	_test_web_bridge_drive_commands(assert_fn)
 
 
@@ -403,6 +404,70 @@ func _test_apk_drive_hud_and_cameras(assert_fn: Callable) -> void:
 
 	tree.root.remove_child(main)
 	main.free()
+
+
+func _test_device_prefs_drive_mode_persistence(assert_fn: Callable) -> void:
+	var test_path := "user://test_device_prefs_drive_mode.json"
+	var prefs_a := DevicePrefs.new(test_path, true)
+	prefs_a.clear()
+
+	# Fresh device has no saved preference yet
+	assert_fn.call(prefs_a.get_drive_mode("") == "", "Fresh DevicePrefs returns empty fallback before first save")
+	assert_fn.call(prefs_a.save_drive_mode("auto"), "DevicePrefs saves 'auto' drive mode to user://")
+	assert_fn.call(prefs_a.save_drive_camera_mode("hood"), "DevicePrefs saves 'hood' drive camera to user://")
+	assert_fn.call(not prefs_a.save_drive_mode("invalid-mode"), "DevicePrefs rejects invalid drive modes")
+
+	# Separate DevicePrefs instance reads persisted values cleanly from disk
+	var prefs_b := DevicePrefs.new(test_path, true)
+	assert_fn.call(prefs_b.get_drive_mode("") == "auto", "New DevicePrefs instance reloads saved 'auto' drive mode")
+	assert_fn.call(prefs_b.get_drive_camera_mode("") == "hood", "New DevicePrefs instance reloads saved 'hood' camera mode")
+
+	# End-to-end restart simulation with main.tscn
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null:
+		var main_scene := load("res://src/main.tscn") as PackedScene
+		if main_scene != null:
+			var main_one := main_scene.instantiate()
+			main_one.call(&"set_device_prefs", DevicePrefs.new(test_path, true), false)
+			tree.root.add_child(main_one)
+			if not main_one.is_node_ready():
+				main_one._ready()
+
+			var dir_one := main_one.call(&"get_show_director") as ShowDirector
+			var hud_one := main_one.call(&"get_presentation_hud") as PresentationHud
+			assert_fn.call(dir_one.drive_mode == "auto", "Main boots directly into saved 'auto' drive mode")
+			assert_fn.call(
+				not hud_one.get_bar_button(PresentationHud.BTN_DRIVE_CAM).visible,
+				"Cam button starts hidden on boot when saved drive mode is 'auto'"
+			)
+			assert_fn.call(dir_one.drive_camera_mode == "hood", "Main restores saved 'hood' drive camera mode")
+
+			# Toggle back to Manual and cycle camera -> persists to disk automatically
+			hud_one.get_bar_button(PresentationHud.BTN_DRIVE).pressed.emit()
+			hud_one.get_bar_button(PresentationHud.BTN_DRIVE_CAM).pressed.emit()
+			assert_fn.call(dir_one.drive_mode == "simple", "Drive button switches to manual ('simple')")
+			assert_fn.call(dir_one.drive_camera_mode == "chase-close", "Cam button advances from hood -> chase-close")
+
+			tree.root.remove_child(main_one)
+			main_one.free()
+
+			# Cold relaunch of main.tscn restores Manual ('simple') and 'chase-close'
+			var main_two := main_scene.instantiate()
+			main_two.call(&"set_device_prefs", DevicePrefs.new(test_path, true), false)
+			tree.root.add_child(main_two)
+			if not main_two.is_node_ready():
+				main_two._ready()
+
+			var dir_two := main_two.call(&"get_show_director") as ShowDirector
+			var hud_two := main_two.call(&"get_presentation_hud") as PresentationHud
+			assert_fn.call(dir_two.drive_mode == "simple", "Cold relaunch restores last-used 'simple' manual drive mode")
+			assert_fn.call(hud_two.get_bar_button(PresentationHud.BTN_DRIVE_CAM).visible, "Cam button starts visible when restored drive mode is manual")
+			assert_fn.call(dir_two.drive_camera_mode == "chase-close", "Cold relaunch restores last-used 'chase-close' drive camera")
+
+			tree.root.remove_child(main_two)
+			main_two.free()
+
+	prefs_a.clear()
 
 
 func _test_web_bridge_drive_commands(assert_fn: Callable) -> void:
