@@ -66,9 +66,13 @@ Before running Godot commands, detect the environment with `command -v docker >/
 - Keep Godot `4.4.1-stable` binaries and templates strictly inside `/tmp` via `XDG_DATA_HOME=/tmp/godot-xdg` (never hardcode `/tmp` paths into `tv-godot/export_presets.cfg`, `tv-godot/project.godot`, or `docker/`).
 - Never commit `public/godot/` or `tv-godot/.godot/`.
 
-### Required Verification
+### Required Verification & Essential-Only Testing Policy
 Before concluding any task in `tv-godot/`, run the headless test suite for your environment (`./docker/godot-android/run-tests.sh` or `./scripts/gis-godot.sh test`) and confirm it exits `0`.
 
-Every new pure-core, camera, preset-loader, or cloud-protocol module should ship with a matching `tv-godot/tests/test_<module>.gd` exposing `func run_tests(assert_fn: Callable) -> void`.
+Only create or update `tv-godot/tests/test_<module>.gd` (exposing `func run_tests(assert_fn: Callable) -> void`) when your change touches:
+1. **Cross-Runtime Contracts & Serialization Boundaries** (`preset_loader.gd`, `web_bridge.gd`, Firestore typed-value serialization, or `contracts/` parity).
+2. **Headless Simulation Invariants** (`src/core/physics/` or `src/core/track/` invariants where regressions cause silent simulation bugs).
+
+**Skip unit testing** for UI/HUD/navigation, camera feel, manual driving feel, audio/WAV loaders, update checkers, performance budgets, and trivial math/entity getters.
 
 > **Headless CLI Hang Safeguard:** Never invoke `godot --headless` ad-hoc without `--quit`, `--script`, `--import`, or `--export-release` and a `timeout` wrapper. Unsupported flags (such as `--install-android-build-template`) are ignored by Godot 4.4 and cause `main.tscn` to boot and run indefinitely. Use the wrapped scripts in `docker/godot-android/` or `scripts/gis-godot.sh`, which enforce `GODOT_TIMEOUT_SEC` bounds.

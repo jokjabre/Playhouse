@@ -48,8 +48,16 @@ In addition to the root PC/Mobile PWA (`src/`), this repository contains three c
 ### Godot Pipeline Auto-Detection
 Check `command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1`: if Docker is available, use `./docker/godot-android/*`; otherwise use `./scripts/gis-godot.sh` (see `tv-godot/AGENTS.md` §4).
 
-## 5. Required Verification
+## 5. Testing Policy & Required Verification
 
+### Essential-Only Testing Policy
+Only create or update unit tests when your change touches one of these two boundaries:
+1. **Cross-Runtime Contracts & Serialization Boundaries:** Changes to `contracts/`, `src/storage/showPresets.ts`, `src/godot/godotBridge.ts`, or shared JSON/bridge schemas where TypeScript and Godot must stay aligned without a shared compiler.
+2. **Headless Simulation Invariants:** Changes to pure-core physics or track generation in `tv-godot/` (see `tv-godot/AGENTS.md` §4).
+
+**Skip unit testing** for UI components, navigation, mocked cloud/Firebase/HTTP/browser APIs, recorder wrappers, camera/driving feel, audio helpers, and trivial getters/helpers—verify those via `npm run lint`, `npm run build`, and manual/visual checks instead.
+
+### Required Verification
 Before concluding any root PWA task, run and verify all three checks pass:
 ```bash
 npm run lint
