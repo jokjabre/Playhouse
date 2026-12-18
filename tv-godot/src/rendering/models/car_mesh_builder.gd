@@ -1,7 +1,8 @@
 class_name CarMeshBuilder extends Node3D
-## PBR clearcoat diecast car mesh builder & batched pack renderer.
-## Supports all 7 chassis silhouettes, procedural liveries, single 4*N MultiMeshInstance3D
-## wheels updated in-place each frame with zero allocations, and EmergencyParts lightbars.
+## Batched diecast car pack renderer.
+## Supports all 7 chassis silhouettes via CarChassisCatalog, procedural liveries in
+## car_paint.gdshader, a single 4*N MultiMeshInstance3D wheel batch updated in-place
+## each frame with zero allocations, and EmergencyParts lightbars.
 
 const GLOBAL_CAR_AABB: AABB = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
 
@@ -9,31 +10,8 @@ const WHEEL_HALF_TRACK_X: float = 0.31
 const WHEEL_FRONT_Z: float = 0.41
 const WHEEL_REAR_Z: float = -0.40
 
-const CAR_PAINT_SHADER: Shader = preload("res://src/rendering/models/car_paint.gdshader")
-const CAR_WHEEL_SHADER: Shader = preload("res://src/rendering/models/car_wheel.gdshader")
-
-const LIVERY_SHADER_INDEX: Dictionary = {
-	"clean": 0,
-	"rally-stripes": 1,
-	"flames": 2,
-	"checkered": 3,
-	"police": 4,
-	"fire-rescue": 5,
-	"ambulance": 6,
-}
-
-const RIM_COLOR_MAP: Dictionary = {
-	"chrome-5spoke": Color("#E2E8F0"),
-	"gold-mesh": Color("#F4B942"),
-	"aero-disc": Color("#38BDF8"),
-	"redline": Color("#E11D48"),
-}
-
-
-class _ChassisMeshes extends RefCounted:
-	var paint_mesh: ArrayMesh = null
-	var hardware_mesh: ArrayMesh = null
-	var sunroof_mesh: ArrayMesh = null
+const CAR_PAINT_SHADER: Shader = CarMaterials.CAR_PAINT_SHADER
+const CAR_WHEEL_SHADER: Shader = CarMaterials.CAR_WHEEL_SHADER
 
 
 class _PaintBatch extends RefCounted:
@@ -49,16 +27,6 @@ class _ChassisHardwareBatch extends RefCounted:
 	var racer_indices: PackedInt32Array = PackedInt32Array()
 	var sunroof_indices: PackedInt32Array = PackedInt32Array()
 
-
-static var _chassis_cache: Dictionary = {}
-static var _chassis_builders: Dictionary = {}
-static var _wheel_mesh: ArrayMesh = null
-static var _unit_box_mesh: ArrayMesh = null
-static var _shadow_disc_mesh: ArrayMesh = null
-static var _flame_mesh: ArrayMesh = null
-static var _shadow_proxy_mesh: ArrayMesh = null
-static var _contact_shadow_tex: ImageTexture = null
-static var _lighting_helper: LightingPresets = null
 
 var _paint_batches: Array[_PaintBatch] = []
 var _hardware_batches: Array[_ChassisHardwareBatch] = []
@@ -110,158 +78,6 @@ var _scratch_flip_basis: Basis = Basis(Vector3.UP, PI)
 
 func _init() -> void:
 	name = "CarMeshBuilder"
-
-
-static func _ensure_chassis_builders() -> void:
-	if not _chassis_builders.is_empty():
-		return
-	_chassis_builders = {
-		"twin-mill": Callable(CarMeshBuilder, "_build_twin_mill_parts"),
-		"apex-proto": Callable(CarMeshBuilder, "_build_apex_proto_parts"),
-		"baja-gt": Callable(CarMeshBuilder, "_build_baja_gt_parts"),
-	}
-
-
-static func _is_gl_compatibility() -> bool:
-	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
-
-
-static func create_diecast_body_material(
-	livery_tex: ImageTexture,
-	cfg: PresetTypes.PhysicsConfigData = null
-) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color.WHITE
-	mat.albedo_texture = livery_tex
-	mat.metallic_specular = 0.72
-	apply_physics_config_to_paint_material(mat, cfg)
-	return mat
-
-
-static func apply_physics_config_to_paint_material(
-	mat: StandardMaterial3D,
-	cfg: PresetTypes.PhysicsConfigData,
-	allow_clearcoat: bool = true
-) -> void:
-	if mat == null:
-		return
-	var use_fast_gloss: bool = _is_gl_compatibility() or not allow_clearcoat
-	if cfg == null:
-		mat.metallic = 0.22
-		if use_fast_gloss:
-			mat.roughness = 0.27
-			mat.metallic_specular = 0.86
-			mat.clearcoat_enabled = false
-			mat.clearcoat = 0.0
-		else:
-			mat.roughness = 0.36
-			mat.metallic_specular = 0.72
-			mat.clearcoat_enabled = true
-			mat.clearcoat = 0.85
-			mat.clearcoat_roughness = 0.20
-		return
-
-	var base_rough: float = clampf(cfg.visual_car_roughness, 0.05, 1.0)
-	mat.metallic = clampf(cfg.visual_car_metalness, 0.0, 1.0)
-	if cfg.visual_car_clearcoat <= 0.001:
-		mat.roughness = base_rough
-		mat.metallic_specular = 0.72
-		mat.clearcoat_enabled = false
-		mat.clearcoat = 0.0
-	elif use_fast_gloss:
-		var cc_norm: float = clampf(cfg.visual_car_clearcoat, 0.0, 1.0)
-		mat.roughness = clampf(base_rough * (1.0 - cc_norm * 0.28), 0.14, 1.0)
-		mat.metallic_specular = clampf(0.72 + cc_norm * 0.22, 0.72, 0.96)
-		mat.clearcoat_enabled = false
-		mat.clearcoat = 0.0
-	else:
-		mat.roughness = base_rough
-		mat.metallic_specular = 0.72
-		mat.clearcoat_enabled = true
-		mat.clearcoat = clampf(0.68 + cfg.visual_car_clearcoat * 0.95, 0.0, 1.0)
-		mat.clearcoat_roughness = clampf(mat.roughness * 0.52, 0.08, 0.42)
-
-
-static func build_standalone_car(
-	custom: SimTypes.CarCustomizationData,
-	cfg: PresetTypes.PhysicsConfigData = null,
-	lighting_mode: String = "day"
-) -> Node3D:
-	var c := custom if custom != null else CarPresets.default_player_car()
-	var root := Node3D.new()
-	root.name = "DiecastCar_%s" % c.chassis
-
-	var chassis_meshes := _get_or_build_chassis_meshes(c.chassis)
-	var livery_tex := CarLiveryTexture.get_livery_texture(c.livery, c.paint_hex, c.accent_hex)
-	var paint_mat := create_diecast_body_material(livery_tex, cfg)
-	var hw_mat := _create_hardware_material(cfg)
-
-	var body_pivot := Node3D.new()
-	body_pivot.name = "BodyPivot"
-	root.add_child(body_pivot)
-
-	var paint_inst := MeshInstance3D.new()
-	paint_inst.mesh = chassis_meshes.paint_mesh
-	paint_inst.material_override = paint_mat
-	paint_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	body_pivot.add_child(paint_inst)
-
-	var hw_inst := MeshInstance3D.new()
-	hw_inst.mesh = chassis_meshes.hardware_mesh
-	hw_inst.material_override = hw_mat
-	hw_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	body_pivot.add_child(hw_inst)
-
-	if c.has_sunroof and chassis_meshes.sunroof_mesh != null:
-		var sr_inst := MeshInstance3D.new()
-		sr_inst.mesh = chassis_meshes.sunroof_mesh
-		sr_inst.material_override = hw_mat
-		sr_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		body_pivot.add_child(sr_inst)
-
-	var hl_mat := _create_headlight_material(lighting_mode)
-	var hl_mesh := _get_unit_box_mesh()
-	for hl_pos in EmergencyParts.get_headlight_offsets(c.chassis):
-		var hl := MeshInstance3D.new()
-		hl.mesh = hl_mesh
-		hl.material_override = hl_mat
-		hl.position = hl_pos as Vector3
-		hl.scale = Vector3(0.13, 0.055, 0.04)
-		hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		body_pivot.add_child(hl)
-
-	EmergencyParts.attach_standalone_lightbar(body_pivot, c)
-
-	var is_monster: bool = c.chassis == "monster-truck"
-	var w_mult: float = 1.38 if is_monster else 1.0
-	var front_y: float = 0.225 if is_monster else 0.165
-	var rear_y: float = 0.235 if is_monster else 0.180
-	var wheel_mesh := _get_wheel_mesh()
-	var wheel_mat := _create_wheel_shader_material(cfg, lighting_mode)
-	var rim_col: Color = (RIM_COLOR_MAP.get(c.wheels, RIM_COLOR_MAP["chrome-5spoke"]) as Color).srgb_to_linear()
-	var wheel_mm := MultiMesh.new()
-	wheel_mm.transform_format = MultiMesh.TRANSFORM_3D
-	wheel_mm.use_colors = true
-	wheel_mm.mesh = wheel_mesh
-	wheel_mm.instance_count = 4
-
-	var wheel_xfs: Array[Transform3D] = [
-		Transform3D(Basis.from_scale(Vector3.ONE * w_mult), Vector3(WHEEL_HALF_TRACK_X * w_mult, front_y, WHEEL_FRONT_Z)),
-		Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * w_mult), Vector3(-WHEEL_HALF_TRACK_X * w_mult, front_y, WHEEL_FRONT_Z)),
-		Transform3D(Basis.from_scale(Vector3.ONE * (1.08 * w_mult)), Vector3(WHEEL_HALF_TRACK_X * 1.08 * w_mult, rear_y, WHEEL_REAR_Z)),
-		Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * (1.08 * w_mult)), Vector3(-WHEEL_HALF_TRACK_X * 1.08 * w_mult, rear_y, WHEEL_REAR_Z)),
-	]
-	for wi in range(4):
-		wheel_mm.set_instance_transform(wi, wheel_xfs[wi])
-		wheel_mm.set_instance_color(wi, rim_col)
-
-	var wheel_mm_inst := MultiMeshInstance3D.new()
-	wheel_mm_inst.name = "Wheels"
-	wheel_mm_inst.multimesh = wheel_mm
-	wheel_mm_inst.material_override = wheel_mat
-	wheel_mm_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(wheel_mm_inst)
-	return root
 
 
 func get_wheels_multimesh_instance() -> MultiMeshInstance3D:
@@ -328,7 +144,7 @@ func setup_pack(
 		var c_info: Dictionary = chassis_groups[cid]
 		var c_indices: PackedInt32Array = c_info["indices"]
 		var s_indices: PackedInt32Array = c_info["sunroof_indices"]
-		var meshes := _get_or_build_chassis_meshes(str(cid))
+		var meshes := CarChassisCatalog.get_or_build_chassis_meshes(str(cid))
 
 		var paint_mm_inst := _create_pack_multimesh("Paint_%s" % cid, meshes.paint_mesh, _paint_shader_mat, c_indices.size(), true, true)
 		var p_mm := paint_mm_inst.multimesh
@@ -338,7 +154,7 @@ func setup_pack(
 			var custom: SimTypes.CarCustomizationData = r.customization if (r != null and r.customization != null) else CarPresets.default_player_car()
 			var paint_lin: Color = Color.from_string(custom.paint_hex, Color("#E87A3E")).srgb_to_linear()
 			var accent_lin: Color = Color.from_string(custom.accent_hex, Color("#35AEE0")).srgb_to_linear()
-			var lid: int = int(LIVERY_SHADER_INDEX.get(custom.livery, 0))
+			var lid: int = int(CarMaterials.LIVERY_SHADER_INDEX.get(custom.livery, 0))
 			p_mm.set_instance_color(k, Color(paint_lin.r, paint_lin.g, paint_lin.b, 1.0))
 			p_mm.set_instance_custom_data(k, Color(accent_lin.r, accent_lin.g, accent_lin.b, float(lid) / 16.0))
 
@@ -359,22 +175,22 @@ func setup_pack(
 		_hardware_batches.append(hb)
 
 	# 3. Single-surface MultiMeshInstance3D for ALL 4 * N wheels across all racers (1 draw call!).
-	var wheel_mesh := _get_wheel_mesh()
+	var wheel_mesh := CarChassisCatalog.get_wheel_mesh()
 	_wheels_mm = _create_pack_multimesh("PackWheels", wheel_mesh, _wheel_shader_mat, _racer_count * 4, true)
 	for i in range(_racer_count):
 		var r := racers[i] as SimTypes.RacerStateData
 		var wheel_id: String = r.customization.wheels if (r != null and r.customization != null) else "chrome-5spoke"
-		var rim_col: Color = (RIM_COLOR_MAP.get(wheel_id, RIM_COLOR_MAP["chrome-5spoke"]) as Color).srgb_to_linear()
+		var rim_col: Color = (CarMaterials.RIM_COLOR_MAP.get(wheel_id, CarMaterials.RIM_COLOR_MAP["chrome-5spoke"]) as Color).srgb_to_linear()
 		for w in range(4):
 			_wheels_mm.multimesh.set_instance_color(i * 4 + w, rim_col)
 
 	# 4. Pack-wide headlights, taillights, flames, contact shadows, and 1-draw-call directional shadow proxy.
-	_headlights_mm = _create_pack_multimesh("PackHeadlights", _get_unit_box_mesh(), _headlight_mat, _racer_count * 2, false)
-	_taillights_mm = _create_pack_multimesh("PackTaillights", _get_unit_box_mesh(), _taillight_mat, _racer_count, true)
-	_flames_mm = _create_pack_multimesh("PackExhaustFlames", _get_flame_mesh(), _flame_mat, _racer_count, false)
-	_contact_shadows_mm = _create_pack_multimesh("PackContactShadows", _get_shadow_disc_mesh(), _contact_shadow_mat, _racer_count, false)
+	_headlights_mm = _create_pack_multimesh("PackHeadlights", CarChassisCatalog.get_unit_box_mesh(), _headlight_mat, _racer_count * 2, false)
+	_taillights_mm = _create_pack_multimesh("PackTaillights", CarChassisCatalog.get_unit_box_mesh(), _taillight_mat, _racer_count, true)
+	_flames_mm = _create_pack_multimesh("PackExhaustFlames", CarChassisCatalog.get_flame_mesh(), _flame_mat, _racer_count, false)
+	_contact_shadows_mm = _create_pack_multimesh("PackContactShadows", CarChassisCatalog.get_shadow_disc_mesh(), _contact_shadow_mat, _racer_count, false)
 
-	_shadow_proxy_mm = _create_pack_multimesh("PackShadowProxy", _get_shadow_proxy_mesh(), null, _racer_count, false)
+	_shadow_proxy_mm = _create_pack_multimesh("PackShadowProxy", CarChassisCatalog.get_shadow_proxy_mesh(), null, _racer_count, false)
 	_shadow_proxy_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 	# 5. Emergency lightbars rig (zero OmniLight3Ds).
@@ -391,9 +207,9 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	_quality_profile = profile
 	var allow_cc: bool = profile == null or profile.clearcoat_enabled
 	var allow_shadows: bool = profile == null or profile.shadows_enabled
-	_sync_stylized_shader_materials(_last_physics_config, _last_lighting_mode)
+	CarMaterials.sync_stylized_shader_materials(_paint_shader_mat, _wheel_shader_mat, _last_physics_config, _last_lighting_mode)
 	if _hardware_mat != null:
-		_configure_hardware_material(_hardware_mat, _last_physics_config, allow_cc)
+		CarMaterials.configure_hardware_material(_hardware_mat, _last_physics_config, allow_cc)
 	if _shadow_proxy_mm != null:
 		_shadow_proxy_mm.visible = allow_shadows
 
@@ -402,13 +218,13 @@ func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode:
 	_last_physics_config = physics_config
 	_last_lighting_mode = lighting_mode
 	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
-	_sync_stylized_shader_materials(physics_config, lighting_mode)
+	CarMaterials.sync_stylized_shader_materials(_paint_shader_mat, _wheel_shader_mat, physics_config, lighting_mode)
 	if _hardware_mat != null:
-		_configure_hardware_material(_hardware_mat, physics_config, allow_cc)
+		CarMaterials.configure_hardware_material(_hardware_mat, physics_config, allow_cc)
 	if _headlight_mat != null:
-		_headlight_mat.emission_energy_multiplier = 3.8 if lighting_mode == "night" else (2.7 if lighting_mode == "sunset" else 1.25)
+		_headlight_mat.emission_energy_multiplier = CarMaterials.headlight_emission_energy(lighting_mode)
 	if _taillight_mat != null:
-		_taillight_mat.emission_energy_multiplier = 2.4 if (lighting_mode == "night" or lighting_mode == "sunset") else 1.2
+		_taillight_mat.emission_energy_multiplier = CarMaterials.taillight_emission_energy(lighting_mode)
 
 
 func update_pack(
@@ -686,42 +502,25 @@ func _allocate_frame_buffers(count: int) -> void:
 func _ensure_shared_materials(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> void:
 	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
 	if _hardware_mat == null:
-		_hardware_mat = _create_hardware_material(cfg, allow_cc)
+		_hardware_mat = CarMaterials.create_hardware_material(cfg, allow_cc)
 	else:
-		_configure_hardware_material(_hardware_mat, cfg, allow_cc)
+		CarMaterials.configure_hardware_material(_hardware_mat, cfg, allow_cc)
 
 	if _headlight_mat == null:
-		_headlight_mat = _create_headlight_material(lighting_mode)
+		_headlight_mat = CarMaterials.create_headlight_material(lighting_mode)
 	else:
-		_headlight_mat.emission_energy_multiplier = 3.8 if lighting_mode == "night" else (2.7 if lighting_mode == "sunset" else 1.25)
+		_headlight_mat.emission_energy_multiplier = CarMaterials.headlight_emission_energy(lighting_mode)
 
 	if _taillight_mat == null:
-		_taillight_mat = StandardMaterial3D.new()
-		_taillight_mat.vertex_color_use_as_albedo = true
-		_taillight_mat.albedo_color = Color.WHITE
-		_taillight_mat.emission_enabled = true
-		_taillight_mat.emission = Color("#FF1E2D")
-		_taillight_mat.roughness = 0.25
-	_taillight_mat.emission_energy_multiplier = 2.4 if lighting_mode != "day" else 1.2
+		_taillight_mat = CarMaterials.create_taillight_material(lighting_mode)
+	else:
+		_taillight_mat.emission_energy_multiplier = CarMaterials.taillight_emission_energy(lighting_mode)
 
 	if _flame_mat == null:
-		_flame_mat = StandardMaterial3D.new()
-		_flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_flame_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		_flame_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-		_flame_mat.render_priority = 2
-		_flame_mat.vertex_color_use_as_albedo = true
-		_flame_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.88)
+		_flame_mat = CarMaterials.create_flame_material()
 
 	if _contact_shadow_mat == null:
-		_contact_shadow_mat = StandardMaterial3D.new()
-		_contact_shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_contact_shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_contact_shadow_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-		_contact_shadow_mat.render_priority = 0
-		_contact_shadow_mat.albedo_texture = _get_contact_shadow_texture()
-		_contact_shadow_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.62)
+		_contact_shadow_mat = CarMaterials.create_contact_shadow_material()
 
 	if _paint_shader_mat == null:
 		_paint_shader_mat = ShaderMaterial.new()
@@ -729,59 +528,7 @@ func _ensure_shared_materials(cfg: PresetTypes.PhysicsConfigData, lighting_mode:
 	if _wheel_shader_mat == null:
 		_wheel_shader_mat = ShaderMaterial.new()
 		_wheel_shader_mat.shader = CAR_WHEEL_SHADER
-	_sync_stylized_shader_materials(cfg, lighting_mode)
-
-
-func _sync_stylized_shader_materials(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> void:
-	if _paint_shader_mat == null and _wheel_shader_mat == null:
-		return
-	if _lighting_helper == null:
-		_lighting_helper = LightingPresets.new()
-	var preset: LightingPresets.LightingPresetData = _lighting_helper.get_preset(lighting_mode)
-	var sun_dir: Vector3 = preset.sun_offset.normalized()
-	var sun_int: float = clampf(cfg.visual_sun_intensity, 0.35, 2.2) if cfg != null else 1.0
-	var sun_energy: float = clampf(sun_int * preset.sun_energy_mult * 1.45, 0.35, 1.85)
-	var amb_energy: float = clampf(preset.ambient_energy_scale * 2.1, 0.45, 1.15)
-	var sky_col: Color = _lighting_helper.resolve_sky_color(lighting_mode, cfg)
-	var ground_col: Color = preset.ground_bottom_color.lerp(preset.ground_horizon_color, 0.45)
-
-	if _paint_shader_mat != null:
-		_paint_shader_mat.set_shader_parameter("sun_dir", sun_dir)
-		_paint_shader_mat.set_shader_parameter("sun_color", preset.sun_color)
-		_paint_shader_mat.set_shader_parameter("sky_color", sky_col)
-		_paint_shader_mat.set_shader_parameter("ground_color", ground_col)
-		_paint_shader_mat.set_shader_parameter("sun_energy", sun_energy)
-		_paint_shader_mat.set_shader_parameter("ambient_energy", amb_energy)
-		var cc: float = clampf(cfg.visual_car_clearcoat, 0.0, 1.0) if cfg != null else 0.85
-		var met: float = clampf(cfg.visual_car_metalness, 0.0, 1.0) if cfg != null else 0.25
-		var rough: float = clampf(cfg.visual_car_roughness, 0.08, 0.95) if cfg != null else 0.26
-		_paint_shader_mat.set_shader_parameter("clearcoat_strength", cc)
-		_paint_shader_mat.set_shader_parameter("metallic_strength", met)
-		_paint_shader_mat.set_shader_parameter("roughness_val", rough)
-
-	if _wheel_shader_mat != null:
-		_wheel_shader_mat.set_shader_parameter("sun_dir", sun_dir)
-		_wheel_shader_mat.set_shader_parameter("sun_color", preset.sun_color)
-		_wheel_shader_mat.set_shader_parameter("sky_color", sky_col)
-		_wheel_shader_mat.set_shader_parameter("ground_color", ground_col)
-		_wheel_shader_mat.set_shader_parameter("sun_energy", sun_energy)
-		_wheel_shader_mat.set_shader_parameter("ambient_energy", amb_energy)
-
-
-static func _create_wheel_shader_material(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> ShaderMaterial:
-	var mat := ShaderMaterial.new()
-	mat.shader = CAR_WHEEL_SHADER
-	if _lighting_helper == null:
-		_lighting_helper = LightingPresets.new()
-	var preset: LightingPresets.LightingPresetData = _lighting_helper.get_preset(lighting_mode)
-	mat.set_shader_parameter("sun_dir", preset.sun_offset.normalized())
-	mat.set_shader_parameter("sun_color", preset.sun_color)
-	mat.set_shader_parameter("sky_color", _lighting_helper.resolve_sky_color(lighting_mode, cfg))
-	mat.set_shader_parameter("ground_color", preset.ground_bottom_color.lerp(preset.ground_horizon_color, 0.45))
-	var sun_int: float = clampf(cfg.visual_sun_intensity, 0.35, 2.2) if cfg != null else 1.0
-	mat.set_shader_parameter("sun_energy", clampf(sun_int * preset.sun_energy_mult * 1.45, 0.35, 1.85))
-	mat.set_shader_parameter("ambient_energy", clampf(preset.ambient_energy_scale * 2.1, 0.45, 1.15))
-	return mat
+	CarMaterials.sync_stylized_shader_materials(_paint_shader_mat, _wheel_shader_mat, cfg, lighting_mode)
 
 
 func _create_pack_multimesh(
@@ -810,380 +557,3 @@ func _create_pack_multimesh(
 	inst.custom_aabb = GLOBAL_CAR_AABB
 	add_child(inst)
 	return inst
-
-
-static func _create_hardware_material(
-	cfg: PresetTypes.PhysicsConfigData,
-	allow_clearcoat: bool = true
-) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color.WHITE
-	mat.metallic = 0.38
-	_configure_hardware_material(mat, cfg, allow_clearcoat)
-	return mat
-
-
-static func _configure_hardware_material(
-	mat: StandardMaterial3D,
-	cfg: PresetTypes.PhysicsConfigData,
-	allow_clearcoat: bool = true
-) -> void:
-	var use_fast_gloss: bool = _is_gl_compatibility() or not allow_clearcoat
-	var base_spec: float = clampf(0.55 + cfg.visual_reflection * 0.45, 0.35, 1.0) if cfg != null else 0.72
-	if use_fast_gloss:
-		mat.roughness = 0.19
-		mat.metallic_specular = clampf(base_spec + 0.12, 0.42, 1.0)
-		mat.clearcoat_enabled = false
-		mat.clearcoat = 0.0
-	else:
-		mat.roughness = 0.24
-		mat.metallic_specular = base_spec
-		mat.clearcoat_enabled = true
-		mat.clearcoat = 0.68
-		mat.clearcoat_roughness = 0.22
-
-
-static func _create_headlight_material(lighting_mode: String) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color.WHITE
-	mat.emission_enabled = true
-	mat.emission = Color("#FFF8DC")
-	mat.emission_energy_multiplier = 3.8 if lighting_mode == "night" else (2.7 if lighting_mode == "sunset" else 1.25)
-	mat.roughness = 0.22
-	return mat
-
-
-static func _create_tire_material() -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#161920")
-	mat.roughness = 0.86
-	mat.metallic = 0.06
-	return mat
-
-
-static func _create_rim_material() -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color.WHITE
-	mat.metallic = 0.72
-	mat.roughness = 0.26
-	return mat
-
-
-static func _get_or_build_chassis_meshes(chassis_id: String) -> _ChassisMeshes:
-	if _chassis_cache.has(chassis_id):
-		return _chassis_cache[chassis_id] as _ChassisMeshes
-
-	var buckets := EmergencyParts.ChassisBuckets.new()
-	if EmergencyParts.is_emergency_chassis(chassis_id):
-		EmergencyParts.build_emergency_chassis(chassis_id, buckets)
-	else:
-		_ensure_chassis_builders()
-		var builder: Callable = _chassis_builders.get(chassis_id, _chassis_builders["apex-proto"])
-		builder.call(buckets)
-
-	# Compute top-down UVs for body paint BEFORE merging accent parts (which use ACCENT_UV).
-	buckets.paint.apply_top_down_car_uvs(0, buckets.paint.verts.size())
-	_append_part_accum(buckets.paint, buckets.accent)
-
-	var cm := _ChassisMeshes.new()
-	cm.paint_mesh = ArrayMesh.new()
-	buckets.paint.commit_to_mesh(cm.paint_mesh, null)
-
-	cm.hardware_mesh = ArrayMesh.new()
-	buckets.hardware.commit_to_mesh(cm.hardware_mesh, null)
-
-	if not buckets.sunroof.is_empty():
-		cm.sunroof_mesh = ArrayMesh.new()
-		buckets.sunroof.commit_to_mesh(cm.sunroof_mesh, null)
-
-	_chassis_cache[chassis_id] = cm
-	return cm
-
-
-static func _append_part_accum(dst: EmergencyParts.PartAccum, src: EmergencyParts.PartAccum) -> void:
-	if src == null or src.is_empty():
-		return
-	var offset: int = dst.verts.size()
-	dst.verts.append_array(src.verts)
-	dst.normals.append_array(src.normals)
-	dst.uvs.append_array(src.uvs)
-	dst.colors.append_array(src.colors)
-	for idx in src.indices:
-		dst.indices.append(offset + idx)
-
-
-static func _add_sport_underbody_and_fenders(b: EmergencyParts.ChassisBuckets, body_width: float) -> void:
-	var hw := b.hardware
-	hw.add_box(Vector3(0.0, 0.125, 0.0), Vector3(0.58, 0.075, 1.32), EmergencyParts.COL_CHROME)
-	hw.add_box(Vector3(0.0, 0.095, 0.62), Vector3(0.62, 0.035, 0.16), EmergencyParts.COL_DARK_TRIM)
-	hw.add_box(Vector3(0.0, 0.11, -0.62), Vector3(0.56, 0.06, 0.14), EmergencyParts.COL_DARK_TRIM)
-
-	var ex_xf := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
-	for side in [-1.0, 1.0]:
-		ex_xf.origin = Vector3(side * 0.14, 0.11, -0.68)
-		hw.add_cylinder(0.032, 0.032, 0.12, 8, EmergencyParts.COL_CHROME, ex_xf)
-
-	# Sculpted arched wheel-flare fenders.
-	var fender_pts := PackedVector2Array([
-		Vector2(-0.18, -0.065),
-		Vector2(-0.15, 0.02),
-		Vector2(-0.08, 0.072),
-		Vector2(0.0, 0.092),
-		Vector2(0.08, 0.072),
-		Vector2(0.15, 0.02),
-		Vector2(0.18, -0.065),
-		Vector2(0.13, -0.065),
-		Vector2(0.08, 0.018),
-		Vector2(0.0, 0.035),
-		Vector2(-0.08, 0.018),
-		Vector2(-0.13, -0.065),
-	])
-	var f_x: float = body_width * 0.5 + 0.005
-	b.paint.add_extruded_zy_profile(fender_pts, 0.085, 0.012, Color.WHITE, Vector3(-f_x, 0.225, 0.41))
-	b.paint.add_extruded_zy_profile(fender_pts, 0.085, 0.012, Color.WHITE, Vector3(f_x, 0.225, 0.41))
-	b.paint.add_extruded_zy_profile(fender_pts, 0.090, 0.012, Color.WHITE, Vector3(-(f_x + 0.01), 0.24, -0.40))
-	b.paint.add_extruded_zy_profile(fender_pts, 0.090, 0.012, Color.WHITE, Vector3(f_x + 0.01, 0.24, -0.40))
-
-
-static func _add_sport_cabin(
-	b: EmergencyParts.ChassisBuckets,
-	cabin_pts: PackedVector2Array,
-	cabin_w: float,
-	roof_y: float,
-	roof_z: float,
-	roof_len: float,
-	a_z: float,
-	a_rot_x: float,
-	c_z: float,
-	c_rot_x: float,
-	b_z: float
-) -> void:
-	b.hardware.add_extruded_zy_profile(cabin_pts, cabin_w, 0.020, EmergencyParts.COL_GLASS)
-
-	var half_rl: float = roof_len * 0.52
-	var roof_pts := PackedVector2Array([
-		Vector2(-half_rl, -0.008),
-		Vector2(0.0, 0.022),
-		Vector2(half_rl, -0.008),
-		Vector2(half_rl - 0.02, -0.022),
-		Vector2(0.0, 0.002),
-		Vector2(-half_rl + 0.02, -0.022),
-	])
-	b.paint.add_extruded_zy_profile(roof_pts, cabin_w + 0.018, 0.008, Color.WHITE, Vector3(0.0, roof_y + 0.008, roof_z))
-
-	var pillar_side_x: float = cabin_w * 0.5 + 0.015
-	for side in [-1.0, 1.0]:
-		var a_xf := Transform3D(Basis(Vector3.RIGHT, a_rot_x), Vector3(side * pillar_side_x, 0.385, a_z))
-		b.paint.add_box(Vector3.ZERO, Vector3(0.026, 0.23, 0.028), Color.WHITE, a_xf)
-		var c_xf := Transform3D(Basis(Vector3.RIGHT, c_rot_x), Vector3(side * pillar_side_x, 0.385, c_z))
-		b.paint.add_box(Vector3.ZERO, Vector3(0.026, 0.23, 0.028), Color.WHITE, c_xf)
-		b.hardware.add_box(Vector3(side * (pillar_side_x + 0.004), 0.39, b_z), Vector3(0.024, 0.18, 0.026), EmergencyParts.COL_DARK_TRIM)
-
-	b.sunroof.add_box(Vector3(0.0, roof_y + 0.013, roof_z), Vector3(cabin_w * 0.70, 0.016, roof_len * 0.68), EmergencyParts.COL_DARK_TRIM)
-	b.sunroof.add_box(Vector3(0.0, roof_y + 0.017, roof_z), Vector3(cabin_w * 0.58, 0.020, roof_len * 0.56), EmergencyParts.COL_GLASS)
-
-
-static func _build_twin_mill_parts(b: EmergencyParts.ChassisBuckets) -> void:
-	_add_sport_underbody_and_fenders(b, 0.54)
-	var body_pts := PackedVector2Array([
-		Vector2(-0.65, 0.13),
-		Vector2(0.66, 0.13),
-		Vector2(0.68, 0.19),
-		Vector2(0.66, 0.245),
-		Vector2(0.42, 0.295),
-		Vector2(0.08, 0.30),
-		Vector2(-0.34, 0.298),
-		Vector2(-0.61, 0.302),
-		Vector2(-0.67, 0.24),
-	])
-	b.paint.add_extruded_zy_profile(body_pts, 0.54, 0.024, Color.WHITE)
-
-	var cabin_pts := PackedVector2Array([
-		Vector2(0.07, 0.27),
-		Vector2(-0.04, 0.42),
-		Vector2(-0.14, 0.495),
-		Vector2(-0.26, 0.515),
-		Vector2(-0.38, 0.475),
-		Vector2(-0.51, 0.40),
-		Vector2(-0.61, 0.27),
-	])
-	_add_sport_cabin(b, cabin_pts, 0.42, 0.505, -0.26, 0.26, -0.04, 0.74, -0.49, -0.74, -0.26)
-
-	# Signature twin supercharger blowers & intake scoops on the hood.
-	var scoop_xf := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
-	for side in [-1.0, 1.0]:
-		b.hardware.add_box(Vector3(side * 0.145, 0.33, 0.34), Vector3(0.13, 0.13, 0.32), EmergencyParts.COL_CHROME)
-		scoop_xf.origin = Vector3(side * 0.145, 0.38, 0.46)
-		b.accent.add_cylinder(0.04, 0.05, 0.10, 10, Color.WHITE, scoop_xf, CarLiveryTexture.ACCENT_UV)
-
-
-static func _build_apex_proto_parts(b: EmergencyParts.ChassisBuckets) -> void:
-	_add_sport_underbody_and_fenders(b, 0.54)
-	var body_pts := PackedVector2Array([
-		Vector2(-0.65, 0.12),
-		Vector2(0.66, 0.12),
-		Vector2(0.69, 0.16),
-		Vector2(0.67, 0.20),
-		Vector2(0.44, 0.26),
-		Vector2(0.20, 0.30),
-		Vector2(-0.08, 0.32),
-		Vector2(-0.48, 0.315),
-		Vector2(-0.66, 0.27),
-	])
-	b.paint.add_extruded_zy_profile(body_pts, 0.54, 0.024, Color.WHITE)
-
-	var cabin_pts := PackedVector2Array([
-		Vector2(0.35, 0.27),
-		Vector2(0.20, 0.42),
-		Vector2(0.06, 0.485),
-		Vector2(-0.10, 0.51),
-		Vector2(-0.26, 0.475),
-		Vector2(-0.44, 0.41),
-		Vector2(-0.57, 0.28),
-	])
-	_add_sport_cabin(b, cabin_pts, 0.40, 0.495, -0.10, 0.34, 0.20, 0.65, -0.41, -0.68, -0.10)
-
-	# Signature dorsal shark fin + rear prototype race wing.
-	b.accent.add_box(Vector3(0.0, 0.42, -0.44), Vector3(0.03, 0.13, 0.26), Color.WHITE, Transform3D.IDENTITY, CarLiveryTexture.ACCENT_UV)
-	var wing_xf := Transform3D(Basis(Vector3.RIGHT, 0.12), Vector3(0.0, 0.41, -0.60))
-	b.hardware.add_box(Vector3.ZERO, Vector3(0.62, 0.032, 0.15), EmergencyParts.COL_DARK_TRIM, wing_xf)
-	for side in [-1.0, 1.0]:
-		b.hardware.add_box(Vector3(side * 0.24, 0.33, -0.58), Vector3(0.03, 0.14, 0.08), EmergencyParts.COL_CHROME)
-
-
-static func _build_baja_gt_parts(b: EmergencyParts.ChassisBuckets) -> void:
-	_add_sport_underbody_and_fenders(b, 0.58)
-	var body_pts := PackedVector2Array([
-		Vector2(-0.63, 0.13),
-		Vector2(0.64, 0.13),
-		Vector2(0.67, 0.19),
-		Vector2(0.64, 0.265),
-		Vector2(0.38, 0.312),
-		Vector2(0.12, 0.32),
-		Vector2(-0.26, 0.335),
-		Vector2(-0.56, 0.325),
-		Vector2(-0.64, 0.265),
-	])
-	b.paint.add_extruded_zy_profile(body_pts, 0.58, 0.025, Color.WHITE)
-
-	var cabin_pts := PackedVector2Array([
-		Vector2(0.35, 0.29),
-		Vector2(0.23, 0.45),
-		Vector2(0.12, 0.525),
-		Vector2(-0.08, 0.545),
-		Vector2(-0.28, 0.525),
-		Vector2(-0.43, 0.45),
-		Vector2(-0.55, 0.31),
-	])
-	_add_sport_cabin(b, cabin_pts, 0.46, 0.535, -0.08, 0.42, 0.23, 0.72, -0.41, -0.78, -0.08)
-
-	# GT roof scoop + wide rear wing & endplates.
-	var wing_xf := Transform3D(Basis(Vector3.RIGHT, 0.14), Vector3(0.0, 0.53, -0.58))
-	b.accent.add_box(Vector3.ZERO, Vector3(0.66, 0.038, 0.17), Color.WHITE, wing_xf, CarLiveryTexture.ACCENT_UV)
-	b.hardware.add_box(Vector3(0.0, 0.562, -0.24), Vector3(0.16, 0.052, 0.13), EmergencyParts.COL_DARK_TRIM)
-	for side in [-1.0, 1.0]:
-		b.hardware.add_box(Vector3(side * 0.22, 0.42, -0.56), Vector3(0.035, 0.18, 0.07), EmergencyParts.COL_DARK_TRIM)
-		b.paint.add_box(Vector3(side * 0.33, 0.52, -0.58), Vector3(0.028, 0.13, 0.19), Color.WHITE)
-
-
-static func _get_wheel_mesh() -> ArrayMesh:
-	if _wheel_mesh != null:
-		return _wheel_mesh
-
-	# Single-surface low-poly wheel (10 radial segments, 1 draw call):
-	# UV.x = 0.0 marks matte rubber tire; UV.x = 1.0 marks metallic colored rim & spokes.
-	var acc := EmergencyParts.PartAccum.new()
-	var tire_xf := Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3.ZERO)
-	acc.add_cylinder(0.165, 0.165, 0.125, 10, Color.WHITE, tire_xf, Vector2(0.0, 0.0))
-	acc.add_cylinder(0.11, 0.11, 0.132, 10, Color.WHITE, tire_xf, Vector2(1.0, 0.0))
-	acc.add_box(Vector3(0.008, 0.0, 0.0), Vector3(0.138, 0.19, 0.028), Color(0.85, 0.85, 0.85, 1.0), Transform3D.IDENTITY, Vector2(1.0, 0.0))
-	acc.add_box(Vector3(0.008, 0.0, 0.0), Vector3(0.138, 0.028, 0.19), Color(0.85, 0.85, 0.85, 1.0), Transform3D.IDENTITY, Vector2(1.0, 0.0))
-
-	var mesh := ArrayMesh.new()
-	acc.commit_to_mesh(mesh, null)
-	_wheel_mesh = mesh
-	return _wheel_mesh
-
-
-static func _get_unit_box_mesh() -> ArrayMesh:
-	if _unit_box_mesh != null:
-		return _unit_box_mesh
-	var acc := EmergencyParts.PartAccum.new()
-	acc.add_box(Vector3.ZERO, Vector3.ONE, Color.WHITE)
-	var mesh := ArrayMesh.new()
-	acc.commit_to_mesh(mesh, null)
-	_unit_box_mesh = mesh
-	return _unit_box_mesh
-
-
-static func _get_shadow_proxy_mesh() -> ArrayMesh:
-	if _shadow_proxy_mesh != null:
-		return _shadow_proxy_mesh
-	var acc := EmergencyParts.PartAccum.new()
-	acc.add_box(Vector3.ZERO, Vector3(0.62, 0.40, 1.32), Color.WHITE)
-	var mesh := ArrayMesh.new()
-	acc.commit_to_mesh(mesh, null)
-	_shadow_proxy_mesh = mesh
-	return _shadow_proxy_mesh
-
-
-static func _get_flame_mesh() -> ArrayMesh:
-	if _flame_mesh != null:
-		return _flame_mesh
-	var acc := EmergencyParts.PartAccum.new()
-	var cone_xf := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3.ZERO)
-	for side in [-1.0, 1.0]:
-		cone_xf.origin = Vector3(side * 0.14, 0.0, -0.19)
-		acc.add_cylinder(0.005, 0.06, 0.38, 8, Color(0.22, 0.74, 0.97, 0.85), cone_xf)
-		cone_xf.origin = Vector3(side * 0.14, 0.0, -0.12)
-		acc.add_cylinder(0.005, 0.032, 0.24, 8, Color(1.0, 0.98, 0.92, 0.95), cone_xf)
-	var mesh := ArrayMesh.new()
-	acc.commit_to_mesh(mesh, null)
-	_flame_mesh = mesh
-	return _flame_mesh
-
-
-static func _get_shadow_disc_mesh() -> ArrayMesh:
-	if _shadow_disc_mesh != null:
-		return _shadow_disc_mesh
-	var acc := EmergencyParts.PartAccum.new()
-	var hx: float = 0.475
-	var hz: float = 0.825
-	var i0: int = acc.push_vertex(Vector3(-hx, 0.0, -hz), Vector3.UP, Vector2(0.0, 1.0), Color.WHITE)
-	var i1: int = acc.push_vertex(Vector3(hx, 0.0, -hz), Vector3.UP, Vector2(1.0, 1.0), Color.WHITE)
-	var i2: int = acc.push_vertex(Vector3(hx, 0.0, hz), Vector3.UP, Vector2(1.0, 0.0), Color.WHITE)
-	var i3: int = acc.push_vertex(Vector3(-hx, 0.0, hz), Vector3.UP, Vector2(0.0, 0.0), Color.WHITE)
-	acc.indices.append(i0)
-	acc.indices.append(i1)
-	acc.indices.append(i2)
-	acc.indices.append(i0)
-	acc.indices.append(i2)
-	acc.indices.append(i3)
-	var mesh := ArrayMesh.new()
-	acc.commit_to_mesh(mesh, null)
-	_shadow_disc_mesh = mesh
-	return _shadow_disc_mesh
-
-
-static func _get_contact_shadow_texture() -> ImageTexture:
-	if _contact_shadow_tex != null:
-		return _contact_shadow_tex
-	const S: int = 64
-	var bytes := PackedByteArray()
-	bytes.resize(S * S * 4)
-	for y in range(S):
-		var ny: float = (float(y) + 0.5) / float(S) * 2.0 - 1.0
-		for x in range(S):
-			var nx: float = (float(x) + 0.5) / float(S) * 2.0 - 1.0
-			var d: float = sqrt(nx * nx + ny * ny)
-			var a: float = clampf(1.0 - smoothstep(0.18, 0.95, d), 0.0, 1.0) * 0.65
-			var idx: int = (y * S + x) * 4
-			bytes[idx] = 15
-			bytes[idx + 1] = 23
-			bytes[idx + 2] = 42
-			bytes[idx + 3] = int(a * 255.0)
-	var img := Image.create_from_data(S, S, false, Image.FORMAT_RGBA8, bytes)
-	_contact_shadow_tex = ImageTexture.create_from_image(img)
-	return _contact_shadow_tex

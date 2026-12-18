@@ -1,15 +1,10 @@
 extends Node3D
 ## Playhouse TV Godot 4.4 main scene controller.
-## Wires ShowDirector, EnvironmentRegistry/OverSeaEnvironment, TrackChunkRenderer,
-## CarMeshBuilder, ParticlePool, SoundEngine, RemoteReceiver, TvPerfScaler,
-## and the 4K-crisp 10-foot TV Presentation UI + Android TV D-pad/Back handling.
+## Coordinates ShowDirector, EnvironmentRegistry, TrackChunkRenderer, CarMeshBuilder,
+## ParticlePool, SoundEngine, RemoteReceiver, TvPerfScaler, Presentation UI, and delegates
+## shader warmup, native drive input, sim-event FX, and WebBridge wiring to focused helpers.
 
 const DOUBLE_BACK_EXIT_SEC: float = 2.0
-const DIAGNOSTICS_INTERVAL_SEC: float = 0.5
-const MAX_TOUCH_FINGERS: int = 8
-const TOUCH_HUD_TAP_MAX_MS: int = 240
-const TOUCH_HUD_TOP_BAND_RATIO: float = 0.16
-const TOUCH_HUD_TAP_MAX_DRAG_PX: float = 18.0
 
 var _world_root: Node3D = null
 var _camera: Camera3D = null
@@ -34,66 +29,21 @@ var _update_checker: UpdateChecker = null
 var _build_features: BuildFeatures = null
 var _device_prefs: DevicePrefs = null
 var _director: ShowDirector = null
-var _web_bridge: WebBridge = WebBridge.new()
+
+var _shader_warmup: ShaderWarmup = ShaderWarmup.new()
+var _native_input: NativeDriveInput = NativeDriveInput.new()
+var _sim_fx: SimEventFx = SimEventFx.new()
+var _web_bridge_ctrl: WebBridgeController = WebBridgeController.new()
 
 var _visual_elapsed: float = 0.0
-var _spray_emit_timer: float = 0.0
-var _boost_emit_timer: float = 0.0
-var _spark_cooldown: float = 0.0
 var _last_back_press_sec: float = -100.0
 var _phone_connected: bool = false
-var _dominant_siren_kind: String = "none"
-var _has_emergency_cars: bool = false
 var _embedded_mode: bool = false
 var _restoring_device_prefs: bool = false
-var _bridge_ready_emitted: bool = false
-var _state_emit_epoch: int = 0
-var _diagnostics_timer: float = 0.0
 var _active_location_id: String = EnvironmentRegistry.DEFAULT_LOCATION_ID
 var _active_quality_profile: RenderQualityProfile = null
-var _shader_warmup_root: Node3D = null
-var _shader_warmup_frames: int = 0
 
-## Pre-allocated web bridge payloads (zero per-frame heap allocations in _process).
-var _ready_payload: Dictionary = {
-	"version": WebBridge.CONTRACT_VERSION,
-	"embedded": false,
-	"renderer": "mobile",
-	"activePresetId": "",
-	"activePresetName": "",
-}
-var _state_payload: Dictionary = {
-	"activePresetId": "",
-	"activePresetName": "",
-	"paused": false,
-	"cameraMode": "tv",
-	"lightingMode": "day",
-	"sirenMode": "smart",
-	"emergencyLightsEnabled": true,
-	"simSpeed": 0.78,
-	"muted": false,
-	"soundPack": "plastic-toy",
-	"qualityMode": "auto",
-	"driveMode": DomainTypes.DEFAULT_DRIVE_MODE,
-	"embedded": false,
-}
-var _diagnostics_payload: Dictionary = {
-	"fps": 0.0,
-	"drawCalls": 0,
-	"triangles": 0,
-	"canvasWidth": 0,
-	"canvasHeight": 0,
-}
-
-## Pre-allocated action-to-handler dispatch map.
 var _hotkey_handlers: Dictionary[String, Callable] = {}
-## Pre-allocated native phone touch steering slots (zero per-frame heap allocations).
-var _touch_finger_ids: PackedInt32Array = PackedInt32Array([-1, -1, -1, -1, -1, -1, -1, -1])
-var _touch_finger_dirs: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0])
-var _touch_tap_index: int = -1
-var _touch_tap_down_ms: int = 0
-var _touch_tap_down_pos: Vector2 = Vector2.ZERO
-var _touch_tap_moved: bool = false
 
 
 func _ready() -> void:
@@ -102,23 +52,27 @@ func _ready() -> void:
 	_setup_world_nodes()
 	_setup_audio_and_scaler()
 	_setup_ui_nodes()
-	_setup_web_bridge()
+	_web_bridge_ctrl.setup_signals()
 	_setup_remote_and_director()
+	_web_bridge_ctrl.bind_runtime(
+		self,
+		_director,
+		_sound_engine,
+		Callable(self, &"set_embedded_mode"),
+		Callable(self, &"is_embedded_mode")
+	)
 	_setup_hotkey_handlers()
 
 	if _perf_scaler != null:
 		_apply_quality_profile(_perf_scaler.get_quality_profile())
 
 	if "--smoke-exit" not in OS.get_cmdline_user_args():
-		_start_shader_warmup()
+		_shader_warmup.start(_camera)
 
 	if OS.has_feature("web") and _is_hosted_by_web_studio():
 		set_embedded_mode(true)
 
-	_web_bridge.install()
-	_bridge_ready_emitted = true
-	_emit_web_ready()
-	_emit_web_state_changed()
+	_web_bridge_ctrl.install_and_emit_initial()
 
 	if "--smoke-exit" in OS.get_cmdline_user_args():
 		get_tree().quit(0)
@@ -128,10 +82,10 @@ func _process(delta: float) -> void:
 	if _director == null:
 		return
 
-	_step_shader_warmup()
+	_shader_warmup.step()
 
 	if not _embedded_mode:
-		_update_native_drive_input()
+		_native_input.update_drive_input(_director, _hud, _embedded_mode, _is_overlay_open())
 
 	var profiling: bool = _perf_profiler != null and _perf_profiler.is_profiler_enabled()
 	# Clamp visual/sim step to 50ms so OS/GC pauses never cause multi-frame jumps or physics spirals.
@@ -151,8 +105,8 @@ func _process(delta: float) -> void:
 	var t2_us: int = Time.get_ticks_usec() if profiling else 0
 
 	if not paused:
-		_process_simulation_events(visual_dt)
-	_update_audio_continuous(visual_dt)
+		_sim_fx.process_simulation_events(visual_dt, _director, _sound_engine, _particle_pool, _environment)
+	_sim_fx.update_audio_continuous(visual_dt, _director, _sound_engine)
 	if profiling:
 		var t3_us: int = Time.get_ticks_usec()
 		_perf_profiler.record_frame_sample(
@@ -163,7 +117,7 @@ func _process(delta: float) -> void:
 			_director.get_last_sub_steps_run(),
 			delta
 		)
-	_step_web_diagnostics(delta)
+	_web_bridge_ctrl.step_diagnostics(delta)
 
 
 func _notification(what: int) -> void:
@@ -172,7 +126,7 @@ func _notification(what: int) -> void:
 			return
 		_handle_back_action()
 	elif what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		_clear_all_native_drive_inputs()
+		_native_input.clear_all(_director, _embedded_mode)
 
 
 func _mark_input_handled() -> void:
@@ -192,7 +146,7 @@ func _input(event: InputEvent) -> void:
 		return
 
 	if event.is_action("ui_cancel"):
-		_clear_all_native_drive_inputs()
+		_native_input.clear_all(_director, _embedded_mode)
 		_handle_back_action()
 		_mark_input_handled()
 		return
@@ -218,7 +172,7 @@ func _input(event: InputEvent) -> void:
 			):
 				_mark_input_handled()
 				return
-			_clear_all_native_drive_inputs()
+			_native_input.clear_all(_director, _embedded_mode)
 			_hud.show_controls(PresentationHud.BTN_PAUSE_PLAY)
 			_mark_input_handled()
 		elif _hud != null and _hud.is_controls_visible():
@@ -232,11 +186,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventScreenTouch:
-		_handle_screen_touch_input(event as InputEventScreenTouch)
+		_native_input.handle_screen_touch(
+			event as InputEventScreenTouch,
+			_director,
+			_hud,
+			_sound_engine,
+			_get_viewport_size_safe(),
+			get_viewport(),
+			_embedded_mode,
+			_is_overlay_open()
+		)
 		return
 
 	if event is InputEventScreenDrag:
-		_handle_screen_drag_input(event as InputEventScreenDrag)
+		_native_input.handle_screen_drag(
+			event as InputEventScreenDrag,
+			_director,
+			_hud,
+			_get_viewport_size_safe(),
+			get_viewport(),
+			_embedded_mode,
+			_is_overlay_open()
+		)
 		return
 
 	if event is InputEventMouseButton:
@@ -248,7 +219,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _sound_engine != null:
 			_sound_engine.unlock()
 		if _hud != null:
-			_clear_all_native_drive_inputs()
+			_native_input.clear_all(_director, _embedded_mode)
 			_hud.toggle_controls()
 			_mark_input_handled()
 
@@ -290,7 +261,7 @@ func get_perf_profiler() -> PerfProfilerOverlay:
 
 
 func get_web_bridge() -> WebBridge:
-	return _web_bridge
+	return _web_bridge_ctrl.get_bridge()
 
 
 func get_update_checker() -> UpdateChecker:
@@ -360,8 +331,8 @@ func set_embedded_mode(embedded: bool) -> void:
 		if _hud != null:
 			_hud.visible = not _is_overlay_open()
 
-	if _bridge_ready_emitted and prev != _embedded_mode:
-		_emit_web_state_changed()
+	if _web_bridge_ctrl.is_ready_emitted() and prev != _embedded_mode:
+		_web_bridge_ctrl.emit_state_changed()
 
 
 func step_simulation_for_preview(dt: float = 1.0 / 60.0) -> void:
@@ -374,7 +345,7 @@ func step_simulation_for_preview(dt: float = 1.0 / 60.0) -> void:
 	_visual_elapsed += visual_dt
 	_update_visual_world(visual_dt, pose)
 	if not _director.is_paused:
-		_process_simulation_events(visual_dt)
+		_sim_fx.process_simulation_events(visual_dt, _director, _sound_engine, _particle_pool, _environment)
 
 
 func set_lighting_for_preview(mode: String) -> void:
@@ -397,7 +368,7 @@ func open_preset_picker() -> void:
 		return
 	if _preset_picker == null or _director == null:
 		return
-	_clear_all_native_drive_inputs()
+	_native_input.clear_all(_director, _embedded_mode)
 	if _perf_profiler != null and _perf_profiler.is_controls_open():
 		_perf_profiler.set_controls_open(false)
 	if _qr_overlay != null and _qr_overlay.is_open():
@@ -415,7 +386,7 @@ func open_qr_overlay(phone_connected: Variant = null) -> void:
 		return
 	if _qr_overlay == null:
 		return
-	_clear_all_native_drive_inputs()
+	_native_input.clear_all(_director, _embedded_mode)
 	if _perf_profiler != null and _perf_profiler.is_controls_open():
 		_perf_profiler.set_controls_open(false)
 	if _preset_picker != null and _preset_picker.is_open():
@@ -478,144 +449,6 @@ func _setup_world_nodes() -> void:
 	_particle_pool = ParticlePool.new()
 	_particle_pool.name = "ParticlePool"
 	_world_root.add_child(_particle_pool)
-
-
-func _start_shader_warmup() -> void:
-	if _camera == null or _shader_warmup_root != null:
-		return
-	var root := Node3D.new()
-	root.name = "ShaderWarmupStage"
-	root.position = Vector3(0.0, 0.0, -3.0)
-	_camera.add_child(root)
-
-	var tiny_quad := QuadMesh.new()
-	tiny_quad.size = Vector2(0.002, 0.002)
-
-	var paint_mat := ShaderMaterial.new()
-	paint_mat.shader = CarMeshBuilder.CAR_PAINT_SHADER
-	_add_warmup_multimesh(root, tiny_quad, paint_mat, true, true)
-
-	var wheel_mat := ShaderMaterial.new()
-	wheel_mat.shader = CarMeshBuilder.CAR_WHEEL_SHADER
-	_add_warmup_multimesh(root, tiny_quad, wheel_mat, true, false)
-
-	var pad_mat := ShaderMaterial.new()
-	pad_mat.shader = TrackMaterials.BOOSTER_PAD_SHADER
-	_add_warmup_multimesh(root, tiny_quad, pad_mat, false, false)
-
-	var roller_mat := ShaderMaterial.new()
-	roller_mat.shader = TrackMaterials.BOOSTER_ROLLER_SHADER
-	_add_warmup_multimesh(root, tiny_quad, roller_mat, false, true)
-
-	var ocean_fast_mat := ShaderMaterial.new()
-	ocean_fast_mat.shader = OverSeaEnvironment.OCEAN_FAST_SHADER
-	ocean_fast_mat.set_shader_parameter("ripple_tex", OverSeaEnvironment.get_shared_ripple_texture())
-	ocean_fast_mat.set_shader_parameter("ripple_enabled", 1.0)
-	_add_warmup_mesh(root, tiny_quad, ocean_fast_mat)
-
-	var sky_mat := ShaderMaterial.new()
-	sky_mat.shader = SkyDome.SKY_DOME_SHADER
-	_add_warmup_mesh(root, tiny_quad, sky_mat)
-
-	# Extended Stage 4.4: warm up core StandardMaterial3D Vulkan PSO permutations
-	# (opaque textured+vertex-color deck, opaque vertex-color props/hardware,
-	# clear alpha track/trough, transparent foam/contact-shadow, additive flame,
-	# and unshaded vertex-color particles) so preset switches never compile mid-race.
-	var tiny_img := Image.create(2, 2, false, Image.FORMAT_RGB8)
-	tiny_img.fill(Color.WHITE)
-	var tiny_tex := ImageTexture.create_from_image(tiny_img)
-
-	var opaque_deck_mat := StandardMaterial3D.new()
-	opaque_deck_mat.albedo_texture = tiny_tex
-	opaque_deck_mat.vertex_color_use_as_albedo = true
-	opaque_deck_mat.emission_enabled = true
-	opaque_deck_mat.emission = Color.WHITE
-	opaque_deck_mat.emission_energy_multiplier = 0.1
-	_add_warmup_mesh(root, tiny_quad, opaque_deck_mat)
-
-	var opaque_vcol_mm_mat := StandardMaterial3D.new()
-	opaque_vcol_mm_mat.vertex_color_use_as_albedo = true
-	opaque_vcol_mm_mat.emission_enabled = true
-	opaque_vcol_mm_mat.emission = Color.WHITE
-	opaque_vcol_mm_mat.emission_energy_multiplier = 0.1
-	_add_warmup_multimesh(root, tiny_quad, opaque_vcol_mm_mat, true, false)
-
-	var clear_deck_mat := StandardMaterial3D.new()
-	clear_deck_mat.albedo_texture = tiny_tex
-	clear_deck_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.45)
-	clear_deck_mat.vertex_color_use_as_albedo = true
-	clear_deck_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	clear_deck_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	clear_deck_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	clear_deck_mat.emission_enabled = true
-	clear_deck_mat.emission = Color.WHITE
-	_add_warmup_mesh(root, tiny_quad, clear_deck_mat)
-
-	var alpha_mm_mat := StandardMaterial3D.new()
-	alpha_mm_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.4)
-	alpha_mm_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	alpha_mm_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_add_warmup_multimesh(root, tiny_quad, alpha_mm_mat, false, false)
-
-	var additive_mm_mat := StandardMaterial3D.new()
-	additive_mm_mat.albedo_color = Color(1.0, 0.7, 0.2, 0.85)
-	additive_mm_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	additive_mm_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	additive_mm_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_add_warmup_multimesh(root, tiny_quad, additive_mm_mat, false, false)
-
-	var particle_mm_mat := StandardMaterial3D.new()
-	particle_mm_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	particle_mm_mat.vertex_color_use_as_albedo = true
-	_add_warmup_multimesh(root, tiny_quad, particle_mm_mat, true, false)
-
-	_shader_warmup_root = root
-	_shader_warmup_frames = 2
-
-
-func _add_warmup_mesh(parent: Node3D, mesh_res: Mesh, mat: Material) -> void:
-	var inst := MeshInstance3D.new()
-	inst.mesh = mesh_res
-	inst.material_override = mat
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(inst)
-
-
-func _add_warmup_multimesh(
-	parent: Node3D,
-	mesh_res: Mesh,
-	mat: Material,
-	use_colors: bool,
-	use_custom_data: bool
-) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = use_colors
-	mm.use_custom_data = use_custom_data
-	mm.mesh = mesh_res
-	mm.instance_count = 1
-	mm.set_instance_transform(0, Transform3D.IDENTITY)
-	if use_colors:
-		mm.set_instance_color(0, Color.WHITE)
-	if use_custom_data:
-		mm.set_instance_custom_data(0, Color(1.0, 0.0, 0.0, 0.0))
-	var inst := MultiMeshInstance3D.new()
-	inst.multimesh = mm
-	inst.material_override = mat
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(inst)
-
-
-func _step_shader_warmup() -> void:
-	if _shader_warmup_root == null:
-		return
-	_shader_warmup_frames -= 1
-	if _shader_warmup_frames <= 0:
-		if is_instance_valid(_shader_warmup_root):
-			if _shader_warmup_root.get_parent() != null:
-				_shader_warmup_root.get_parent().remove_child(_shader_warmup_root)
-			_shader_warmup_root.queue_free()
-		_shader_warmup_root = null
 
 
 func _setup_audio_and_scaler() -> void:
@@ -888,144 +721,6 @@ func _get_viewport_size_safe() -> Vector2:
 	return Vector2(1920.0, 1080.0)
 
 
-func _handle_screen_touch_input(st: InputEventScreenTouch) -> void:
-	if _sound_engine != null and st.pressed:
-		_sound_engine.unlock()
-
-	if st.pressed and _hud != null and _hud.is_point_over_top_controls(st.position):
-		return
-
-	var vp := get_viewport()
-	var hud_visible: bool = _hud != null and _hud.is_controls_visible()
-	var manual_active: bool = _director != null and not _director.is_paused and _director.is_manual_driving()
-
-	if hud_visible:
-		if st.pressed:
-			_clear_all_native_drive_inputs()
-			_hud.hide_controls()
-			if vp != null:
-				vp.set_input_as_handled()
-		else:
-			_clear_touch_steer_finger(st.index)
-		return
-
-	if not manual_active:
-		if st.pressed and st.index == 0 and _hud != null:
-			_hud.toggle_controls()
-			if vp != null:
-				vp.set_input_as_handled()
-		return
-
-	var sz: Vector2 = _get_viewport_size_safe()
-	if st.pressed:
-		var dir: int = -1 if st.position.x < sz.x * 0.5 else 1
-		_set_touch_steer_finger(st.index, dir)
-		_update_native_drive_input()
-		if _touch_tap_index == -1:
-			_touch_tap_index = st.index
-			_touch_tap_down_ms = Time.get_ticks_msec()
-			_touch_tap_down_pos = st.position
-			_touch_tap_moved = false
-	else:
-		_clear_touch_steer_finger(st.index)
-		_update_native_drive_input()
-		if st.index == _touch_tap_index:
-			var elapsed_ms: int = Time.get_ticks_msec() - _touch_tap_down_ms
-			var in_top_band: bool = (
-				_touch_tap_down_pos.y <= sz.y * TOUCH_HUD_TOP_BAND_RATIO
-				and st.position.y <= sz.y * TOUCH_HUD_TOP_BAND_RATIO
-			)
-			if not _touch_tap_moved and elapsed_ms <= TOUCH_HUD_TAP_MAX_MS and in_top_band and _hud != null:
-				_clear_all_native_drive_inputs()
-				_hud.show_controls(PresentationHud.BTN_PAUSE_PLAY)
-			_touch_tap_index = -1
-
-	if vp != null:
-		vp.set_input_as_handled()
-
-
-func _handle_screen_drag_input(sd: InputEventScreenDrag) -> void:
-	if _director == null or _director.is_paused or not _director.is_manual_driving():
-		return
-	if _hud != null and _hud.is_controls_visible():
-		return
-	var sz: Vector2 = _get_viewport_size_safe()
-	var dir: int = -1 if sd.position.x < sz.x * 0.5 else 1
-	_set_touch_steer_finger(sd.index, dir)
-	if sd.index == _touch_tap_index and sd.position.distance_to(_touch_tap_down_pos) > TOUCH_HUD_TAP_MAX_DRAG_PX:
-		_touch_tap_moved = true
-	_update_native_drive_input()
-	var vp := get_viewport()
-	if vp != null:
-		vp.set_input_as_handled()
-
-
-func _set_touch_steer_finger(finger_id: int, dir: int) -> void:
-	var free_idx: int = -1
-	for i in range(MAX_TOUCH_FINGERS):
-		if _touch_finger_ids[i] == finger_id:
-			_touch_finger_dirs[i] = dir
-			return
-		if free_idx == -1 and _touch_finger_ids[i] == -1:
-			free_idx = i
-	if free_idx != -1:
-		_touch_finger_ids[free_idx] = finger_id
-		_touch_finger_dirs[free_idx] = dir
-
-
-func _clear_touch_steer_finger(finger_id: int) -> void:
-	for i in range(MAX_TOUCH_FINGERS):
-		if _touch_finger_ids[i] == finger_id:
-			_touch_finger_ids[i] = -1
-			_touch_finger_dirs[i] = 0
-			return
-
-
-func _clear_all_native_drive_inputs() -> void:
-	for i in range(MAX_TOUCH_FINGERS):
-		_touch_finger_ids[i] = -1
-		_touch_finger_dirs[i] = 0
-	_touch_tap_index = -1
-	_touch_tap_moved = false
-	if _director != null and not _embedded_mode:
-		_director.clear_manual_input()
-
-
-func _compute_touch_steer() -> float:
-	var sum_dir: int = 0
-	for i in range(MAX_TOUCH_FINGERS):
-		if _touch_finger_ids[i] != -1:
-			sum_dir += _touch_finger_dirs[i]
-	return clampf(float(sum_dir), -1.0, 1.0)
-
-
-func _compute_tv_remote_steer() -> float:
-	var steer: float = 0.0
-	if Input.is_action_pressed("ui_left") or Input.is_key_pressed(KEY_A):
-		steer -= 1.0
-	if Input.is_action_pressed("ui_right") or Input.is_key_pressed(KEY_D):
-		steer += 1.0
-	var joy_x: float = Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
-	if absf(joy_x) > 0.25:
-		steer += joy_x
-	return clampf(steer, -1.0, 1.0)
-
-
-func _update_native_drive_input() -> void:
-	if _embedded_mode or _director == null:
-		return
-	if (
-		_is_overlay_open()
-		or _director.is_paused
-		or not _director.is_manual_driving()
-		or (_hud != null and _hud.is_controls_visible())
-	):
-		_director.clear_manual_input()
-		return
-	var steer: float = clampf(_compute_touch_steer() + _compute_tv_remote_steer(), -1.0, 1.0)
-	_director.set_manual_input(steer, 0.0, false, 0.0)
-
-
 func _apply_camera_pose(pose: CameraModes.CameraPose) -> void:
 	if _camera == null or pose == null or not pose.is_valid():
 		return
@@ -1068,97 +763,6 @@ func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> voi
 		_particle_pool.step(visual_dt)
 
 
-func _process_simulation_events(dt: float) -> void:
-	var racers: Array[SimTypes.RacerStateData] = _director.racers
-	var events: PackedFloat32Array = _director.get_step_events()
-	var n: int = racers.size()
-	var ev_count: int = events.size()
-
-	_spray_emit_timer += dt
-	_boost_emit_timer += dt
-	if _spark_cooldown > 0.0:
-		_spark_cooldown = maxf(0.0, _spark_cooldown - dt)
-
-	var emit_spray_tick: bool = _spray_emit_timer >= 0.08
-	if emit_spray_tick:
-		_spray_emit_timer = 0.0
-	var emit_boost_tick: bool = _boost_emit_timer >= 0.06
-	if emit_boost_tick:
-		_boost_emit_timer = 0.0
-
-	for i in range(n):
-		var r := racers[i] as StartingGrid.GridRacerState
-		if r == null:
-			continue
-		var eo: int = i * SimulationStep.EVENT_STRIDE
-		if eo + 6 < ev_count:
-			if events[eo] > 0.5:
-				if _sound_engine != null:
-					_sound_engine.play_booster_blast()
-				if _particle_pool != null:
-					_particle_pool.emit_boost(r.pos, r.forward)
-			var land_impact: float = events[eo + 1]
-			if land_impact > 0.12:
-				if _sound_engine != null:
-					_sound_engine.play_landing_thump(land_impact)
-				if _particle_pool != null:
-					_particle_pool.emit_landing_dust(r.pos, r.up, r.right, land_impact)
-			if events[eo + 2] > 0.5:
-				if _sound_engine != null:
-					_sound_engine.play_water_splash()
-				if _particle_pool != null:
-					_particle_pool.emit_splash(r.pos, 1.15)
-			if events[eo + 3] > 0.5:
-				if _sound_engine != null:
-					_sound_engine.play_water_splash()
-				if _particle_pool != null:
-					_particle_pool.emit_splash(r.pos, 1.45)
-				if _environment != null:
-					_environment.trigger_surface_impact(r.pos, 1.0)
-			if events[eo + 5] > 0.25 and _spark_cooldown <= 0.0:
-				_spark_cooldown = 0.06
-				if _particle_pool != null:
-					var side_sign: float = 1.0 if r.lateral >= 0.0 else -1.0
-					_particle_pool.emit_wall_sparks(r.pos, r.right, side_sign)
-			if events[eo + 6] > 0.5 and emit_boost_tick and _particle_pool != null:
-				_particle_pool.emit_boost(r.pos, r.forward)
-
-		if emit_spray_tick and r.in_water and r.speed > 5.0 and _particle_pool != null:
-			_particle_pool.emit_trough_spray(r.pos, r.vel)
-
-
-func _update_audio_continuous(dt: float) -> void:
-	if _sound_engine == null or _director == null:
-		return
-
-	var focus := _director.get_active_show_car() as StartingGrid.GridRacerState
-	if focus == null and not _director.sorted_racers.is_empty():
-		focus = _director.sorted_racers[0] as StartingGrid.GridRacerState
-
-	var paused: bool = _director.is_paused
-	if focus != null and not paused:
-		_sound_engine.update_rolling(
-			focus.speed,
-			focus.airborne,
-			focus.g_force,
-			not focus.hidden_for_respawn and not focus.in_ocean,
-			focus.wall_scrub
-		)
-	else:
-		_sound_engine.update_rolling(0.0, false, 1.0, false, 0.0)
-
-	var preset := _director.active_preset
-	var siren_mode: String = preset.siren_mode if preset != null else "off"
-	var pulse_active: bool = _director.is_siren_pulse_active()
-	var siren_active: bool = (
-		not paused
-		and _has_emergency_cars
-		and (siren_mode != "off" or pulse_active)
-	)
-	var car_spd: float = focus.speed if focus != null else 22.0
-	_sound_engine.update_siren(dt, siren_active, _dominant_siren_kind, car_spd)
-
-
 func _on_preset_loaded(preset: PresetTypes.ShowPresetData) -> void:
 	if _hud != null:
 		_hud.set_show_info(preset, _director.is_paused)
@@ -1180,7 +784,7 @@ func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
 		))
 
 	_ensure_environment_for_location(location_id)
-	_refresh_emergency_siren_cache(racers)
+	_sim_fx.refresh_emergency_siren_cache(racers)
 
 	if _environment != null:
 		_environment.setup_environment(course, lighting_mode, physics_cfg)
@@ -1201,20 +805,6 @@ func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
 			_particle_pool.apply_quality_profile(_active_quality_profile)
 	if _hud != null and preset != null:
 		_hud.set_show_info(preset, _director.is_paused)
-
-
-func _refresh_emergency_siren_cache(racers: Array) -> void:
-	_has_emergency_cars = false
-	_dominant_siren_kind = "none"
-	for item in racers:
-		var r := item as SimTypes.RacerStateData
-		if r == null or r.customization == null:
-			continue
-		var sk: String = r.customization.siren_kind
-		if sk != "" and sk != "none":
-			_has_emergency_cars = true
-			_dominant_siren_kind = sk
-			return
 
 
 func _on_lighting_changed(lighting_mode: String) -> void:
@@ -1243,7 +833,7 @@ func _on_player_car_changed(_car: SimTypes.CarCustomizationData) -> void:
 	var preset := _director.active_preset
 	var physics_cfg: PresetTypes.PhysicsConfigData = preset.physics if preset != null else null
 	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
-	_refresh_emergency_siren_cache(_director.racers)
+	_sim_fx.refresh_emergency_siren_cache(_director.racers)
 	if _car_renderer != null:
 		_car_renderer.setup_pack(_director.racers, physics_cfg, lighting_mode)
 		if _active_quality_profile != null:
@@ -1251,19 +841,7 @@ func _on_player_car_changed(_car: SimTypes.CarCustomizationData) -> void:
 
 
 func _on_pack_nudged(kind: String) -> void:
-	if _sound_engine != null:
-		_sound_engine.unlock()
-		if kind == "speed-pulse":
-			_sound_engine.play_booster_blast()
-		elif kind == "drop":
-			_sound_engine.play_jump_whoosh()
-		elif kind == "rail-kick":
-			_sound_engine.play_landing_thump(0.75)
-	if _particle_pool != null and _director != null and kind == "speed-pulse":
-		for item in _director.racers:
-			var r := item as StartingGrid.GridRacerState
-			if r != null and not r.waiting_to_start and not r.hidden_for_respawn and not r.in_ocean:
-				_particle_pool.emit_boost(r.pos, r.forward)
+	_sim_fx.handle_pack_nudged(kind, _director, _sound_engine, _particle_pool)
 
 
 func _on_siren_changed(siren_mode: String, _lights_enabled: bool) -> void:
@@ -1273,7 +851,8 @@ func _on_siren_changed(siren_mode: String, _lights_enabled: bool) -> void:
 
 func _on_siren_pulsed(duration_sec: float) -> void:
 	if _sound_engine != null:
-		var kind := _dominant_siren_kind if _dominant_siren_kind != "none" else "police"
+		var dominant := _sim_fx.get_dominant_siren_kind()
+		var kind := dominant if dominant != "none" else "police"
 		_sound_engine.pulse_siren(kind, duration_sec)
 
 
@@ -1288,7 +867,7 @@ func _on_quality_mode_changed(quality_mode: String) -> void:
 	if _perf_scaler != null:
 		_perf_scaler.set_quality_mode(quality_mode)
 	_sync_perf_profiler_state()
-	_emit_web_state_changed()
+	_web_bridge_ctrl.emit_state_changed()
 
 
 func _on_pause_changed(paused: bool) -> void:
@@ -1375,7 +954,7 @@ func _on_ui_sound_pack_cycle() -> void:
 func _on_ui_drive_mode_toggle() -> void:
 	if _director == null:
 		return
-	_clear_all_native_drive_inputs()
+	_native_input.clear_all(_director, _embedded_mode)
 	_director.toggle_manual_drive()
 
 
@@ -1388,7 +967,7 @@ func _on_ui_drive_camera_cycle() -> void:
 func _on_ui_perf_toggle() -> void:
 	if _embedded_mode or _perf_profiler == null or not _is_perf_profiler_allowed():
 		return
-	_clear_all_native_drive_inputs()
+	_native_input.clear_all(_director, _embedded_mode)
 	if _hud != null:
 		_hud.hide_controls()
 		_hud.set_perf_enabled(true)
@@ -1453,232 +1032,12 @@ func _on_overlay_closed() -> void:
 			_hud.focus_button(_hud.get_focused_button_index())
 
 
-func _setup_web_bridge() -> void:
-	if _web_bridge == null:
-		_web_bridge = WebBridge.new()
-	_web_bridge.load_preset_requested.connect(_on_web_load_preset)
-	_web_bridge.set_paused_requested.connect(_on_web_set_paused)
-	_web_bridge.next_show_requested.connect(_on_web_next_show)
-	_web_bridge.shuffle_track_requested.connect(_on_web_shuffle_track)
-	_web_bridge.set_camera_mode_requested.connect(_on_web_set_camera_mode)
-	_web_bridge.set_custom_camera_requested.connect(_on_web_set_custom_camera)
-	_web_bridge.set_lighting_mode_requested.connect(_on_web_set_lighting_mode)
-	_web_bridge.set_siren_mode_requested.connect(_on_web_set_siren_mode)
-	_web_bridge.pulse_siren_requested.connect(_on_web_pulse_siren)
-	_web_bridge.set_sim_speed_requested.connect(_on_web_set_sim_speed)
-	_web_bridge.set_muted_requested.connect(_on_web_set_muted)
-	_web_bridge.set_sound_pack_requested.connect(_on_web_set_sound_pack)
-	_web_bridge.load_wav_clip_requested.connect(_on_web_load_wav_clip)
-	_web_bridge.set_quality_mode_requested.connect(_on_web_set_quality_mode)
-	_web_bridge.set_embedded_mode_requested.connect(_on_web_set_embedded_mode)
-	_web_bridge.set_drive_mode_requested.connect(_on_web_set_drive_mode)
-	_web_bridge.set_drive_input_requested.connect(_on_web_set_drive_input)
-	_web_bridge.set_physics_config_requested.connect(_on_web_set_physics_config)
-	_web_bridge.set_auto_variety_requested.connect(_on_web_set_auto_variety)
-	_web_bridge.set_player_car_requested.connect(_on_web_set_player_car)
-	_web_bridge.nudge_pack_requested.connect(_on_web_nudge_pack)
-	_web_bridge.set_camera_pointer_requested.connect(_on_web_set_camera_pointer)
-
-
-func _on_web_load_preset(preset_dict: Dictionary) -> void:
-	if _director == null or preset_dict.is_empty():
-		return
-	var epoch_before: int = _state_emit_epoch
-	_director.load_preset(preset_dict)
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_set_paused(paused: bool) -> void:
-	if _director == null:
-		return
-	var epoch_before: int = _state_emit_epoch
-	if paused:
-		_director.pause()
-	else:
-		_director.resume()
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_next_show() -> void:
-	if _director == null:
-		return
-	var epoch_before: int = _state_emit_epoch
-	_director.next_show()
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_shuffle_track() -> void:
-	if _director == null:
-		return
-	var epoch_before: int = _state_emit_epoch
-	_director.shuffle_track()
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_set_camera_mode(raw_mode: String) -> void:
-	if _director == null or _director.active_preset == null:
-		return
-	var migrated: Dictionary = WebBridge.resolve_camera_mode_migration(raw_mode)
-	if migrated.is_empty():
-		return
-	var canonical: String = str(migrated.get("mode", ""))
-	if not (canonical in DomainTypes.CAMERA_MODES):
-		return
-	if migrated.has("orbitSpeed"):
-		if _director.active_preset.custom_camera == null:
-			_director.active_preset.custom_camera = PresetTypes.CustomCameraRigData.new()
-		_director.active_preset.custom_camera.motion = str(migrated.get("motion", "orbit"))
-		_director.active_preset.custom_camera.orbit_speed = float(migrated["orbitSpeed"])
-
-	var epoch_before: int = _state_emit_epoch
-	_director.set_camera_mode(canonical)
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_set_custom_camera(rig_json: String) -> void:
-	if _director == null or _director.active_preset == null:
-		return
-	var sanitized := WebBridge.sanitize_custom_camera_json(rig_json, _director.active_preset.custom_camera)
-	if sanitized == null:
-		return
-	_director.active_preset.custom_camera = sanitized
-	_emit_web_state_changed()
-
-
-func _on_web_set_lighting_mode(mode: String) -> void:
-	if _director == null:
-		return
-	var epoch_before: int = _state_emit_epoch
-	_director.set_lighting_mode(mode)
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_set_siren_mode(mode: String, lights_enabled: Variant) -> void:
-	if _director == null:
-		return
-	var epoch_before: int = _state_emit_epoch
-	_director.set_siren_mode(mode, lights_enabled)
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_pulse_siren() -> void:
-	if _sound_engine != null:
-		_sound_engine.unlock()
-	if _director != null:
-		_director.pulse_siren()
-
-
-func _on_web_set_sim_speed(speed: float) -> void:
-	if _director == null:
-		return
-	var epoch_before: int = _state_emit_epoch
-	_director.set_sim_speed(speed)
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_set_muted(muted: bool) -> void:
-	if _sound_engine != null:
-		_sound_engine.set_muted(muted)
-		if not muted:
-			_sound_engine.unlock()
-	_emit_web_state_changed()
-
-
-func _on_web_set_sound_pack(pack_id: String) -> void:
-	if _director == null:
-		return
-	if _sound_engine != null:
-		_sound_engine.unlock()
-	var epoch_before: int = _state_emit_epoch
-	_director.set_sound_pack(pack_id)
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_load_wav_clip(pack_id: String, clip_key: String, wav_bytes: PackedByteArray) -> void:
-	if _sound_engine == null:
-		return
-	_sound_engine.apply_runtime_wav_override(pack_id, clip_key, wav_bytes)
-
-
-func _on_web_set_quality_mode(quality: String) -> void:
-	if _director == null:
-		return
-	var epoch_before: int = _state_emit_epoch
-	_director.set_quality_mode(quality)
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_set_embedded_mode(embedded: bool) -> void:
-	var epoch_before: int = _state_emit_epoch
-	set_embedded_mode(embedded)
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_set_drive_mode(mode: String) -> void:
-	if _director == null:
-		return
-	var epoch_before: int = _state_emit_epoch
-	_director.set_drive_mode(mode)
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_set_drive_input(steer: float, throttle: float, brake: bool, air_pitch: float) -> void:
-	if _director == null:
-		return
-	_director.set_manual_input(steer, throttle, brake, air_pitch)
-
-
-func _on_web_set_physics_config(physics_dict: Dictionary) -> void:
-	if _director == null:
-		return
-	_director.set_physics_config(physics_dict)
-
-
-func _on_web_set_auto_variety(enabled: bool) -> void:
-	if _director == null:
-		return
-	var epoch_before: int = _state_emit_epoch
-	_director.set_auto_variety(enabled)
-	if _state_emit_epoch == epoch_before:
-		_emit_web_state_changed()
-
-
-func _on_web_set_player_car(car_dict: Variant) -> void:
-	if _director == null:
-		return
-	_director.set_player_car(car_dict)
-
-
-func _on_web_nudge_pack(kind: String) -> void:
-	if _director == null:
-		return
-	_director.nudge_pack(kind)
-
-
-func _on_web_set_camera_pointer(orbit_angle: float, zoom_offset: float) -> void:
-	if _director == null:
-		return
-	_director.set_camera_pointer(orbit_angle, zoom_offset)
-
-
 func _on_drive_mode_changed(mode: String) -> void:
 	if _hud != null:
 		_hud.set_drive_mode(mode)
 	if not _embedded_mode and not _restoring_device_prefs and _device_prefs != null:
 		_device_prefs.save_drive_mode(mode)
-	_emit_web_state_changed()
+	_web_bridge_ctrl.emit_state_changed()
 
 
 func _on_drive_camera_mode_changed(cam_mode: String) -> void:
@@ -1686,7 +1045,7 @@ func _on_drive_camera_mode_changed(cam_mode: String) -> void:
 		_hud.set_drive_camera_mode(cam_mode)
 	if not _embedded_mode and not _restoring_device_prefs and _device_prefs != null:
 		_device_prefs.save_drive_camera_mode(cam_mode)
-	_emit_web_state_changed()
+	_web_bridge_ctrl.emit_state_changed()
 
 
 func _on_camera_mode_changed(_mode: String) -> void:
@@ -1694,90 +1053,8 @@ func _on_camera_mode_changed(_mode: String) -> void:
 
 
 func _on_director_remote_state_updated(_room_state: PresetTypes.RemoteRoomStateData) -> void:
-	_emit_web_state_changed()
+	_web_bridge_ctrl.emit_state_changed()
 
 
 func _on_round_finished(snapshot: SimTypes.RaceSnapshotData) -> void:
-	if _web_bridge == null or snapshot == null or not _web_bridge.is_emit_active():
-		return
-	_web_bridge.emit_event("roundFinished", snapshot.to_dict())
-
-
-func _get_active_renderer_name() -> String:
-	var method: String = RenderingServer.get_current_rendering_method()
-	if not method.is_empty():
-		return method
-	return str(ProjectSettings.get_setting("rendering/renderer/rendering_method", "gl_compatibility"))
-
-
-func _emit_web_ready() -> void:
-	if _web_bridge == null or not _web_bridge.is_emit_active():
-		return
-	var preset := _director.active_preset if _director != null else null
-	_ready_payload["version"] = WebBridge.CONTRACT_VERSION
-	_ready_payload["embedded"] = _embedded_mode
-	_ready_payload["renderer"] = _get_active_renderer_name()
-	_ready_payload["activePresetId"] = preset.id if preset != null else ""
-	_ready_payload["activePresetName"] = preset.name if preset != null else ""
-	_web_bridge.emit_event("ready", _ready_payload)
-
-
-func _emit_web_state_changed() -> void:
-	if not _bridge_ready_emitted or _web_bridge == null or _director == null:
-		return
-	_state_emit_epoch += 1
-	if not _web_bridge.is_emit_active():
-		return
-	var preset := _director.active_preset
-	_state_payload["activePresetId"] = preset.id if preset != null else ""
-	_state_payload["activePresetName"] = preset.name if preset != null else ""
-	_state_payload["paused"] = _director.is_paused
-	_state_payload["cameraMode"] = preset.camera_mode if preset != null else "tv"
-	_state_payload["lightingMode"] = preset.lighting_mode if preset != null else "day"
-	_state_payload["sirenMode"] = preset.siren_mode if preset != null else "smart"
-	_state_payload["emergencyLightsEnabled"] = preset.emergency_lights_enabled if preset != null else true
-	_state_payload["simSpeed"] = preset.sim_speed if preset != null else 0.78
-	_state_payload["muted"] = _sound_engine.is_muted() if _sound_engine != null else false
-	_state_payload["soundPack"] = preset.sound_pack if preset != null else DomainTypes.DEFAULT_SOUND_PACK_ID
-	_state_payload["qualityMode"] = _director.quality_mode
-	_state_payload["driveMode"] = _director.drive_mode
-	_state_payload["embedded"] = _embedded_mode
-	_web_bridge.emit_event("stateChanged", _state_payload)
-
-
-func _step_web_diagnostics(delta: float) -> void:
-	if _web_bridge == null or not _web_bridge.is_emit_active():
-		return
-	_diagnostics_timer += maxf(0.0, delta)
-	if _diagnostics_timer < DIAGNOSTICS_INTERVAL_SEC:
-		return
-	_diagnostics_timer = fmod(_diagnostics_timer, DIAGNOSTICS_INTERVAL_SEC)
-	_emit_web_diagnostics()
-
-
-func _emit_web_diagnostics() -> void:
-	if _web_bridge == null or not _web_bridge.is_emit_active():
-		return
-	var canvas_w: int = 0
-	var canvas_h: int = 0
-	var win_size: Vector2i = DisplayServer.window_get_size()
-	if win_size.x > 0 and win_size.y > 0:
-		canvas_w = win_size.x
-		canvas_h = win_size.y
-	else:
-		var vp := get_viewport()
-		if vp != null:
-			var rect_size: Vector2 = vp.get_visible_rect().size
-			canvas_w = int(roundf(rect_size.x))
-			canvas_h = int(roundf(rect_size.y))
-
-	_diagnostics_payload["fps"] = Engine.get_frames_per_second()
-	_diagnostics_payload["drawCalls"] = RenderingServer.get_rendering_info(
-		RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME
-	)
-	_diagnostics_payload["triangles"] = RenderingServer.get_rendering_info(
-		RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME
-	)
-	_diagnostics_payload["canvasWidth"] = canvas_w
-	_diagnostics_payload["canvasHeight"] = canvas_h
-	_web_bridge.emit_event("diagnostics", _diagnostics_payload)
+	_web_bridge_ctrl.emit_round_finished(snapshot)

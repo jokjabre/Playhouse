@@ -272,7 +272,7 @@ class PartAccum extends RefCounted:
 		for i in range(start_idx, limit):
 			var v: Vector3 = verts[i]
 			var u: float = clampf((v.x + 0.36) / 0.72, 0.02, 0.98)
-			var v_uv: float = clampf((0.70 - v.z) / 1.40, 0.0, 1.0) * CarLiveryTexture.BODY_V_SCALE
+			var v_uv: float = clampf((0.70 - v.z) / 1.40, 0.0, 1.0) * CarChassisCatalog.BODY_V_SCALE
 			uvs[i] = Vector2(u, v_uv)
 
 	func commit_to_mesh(mesh: ArrayMesh, mat: Material) -> int:
@@ -660,7 +660,7 @@ static func _build_police_cruiser(b: ChassisBuckets) -> Dictionary:
 		b.hardware.add_box(Vector3(side * 0.335, 0.28, -0.08), Vector3(0.025, 0.018, 0.068), COL_CHROME)
 
 	b.hardware.add_box(Vector3(0.0, 0.555, -0.04), Vector3(0.44, 0.028, 0.12), COL_DARK_TRIM)
-	b.accent.add_box(Vector3(0.0, 0.345, -0.58), Vector3(0.56, 0.022, 0.09), Color.WHITE, Transform3D.IDENTITY, CarLiveryTexture.ACCENT_UV)
+	b.accent.add_box(Vector3(0.0, 0.345, -0.58), Vector3(0.56, 0.022, 0.09), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
 	return {"y": 0.54, "z": -0.05}
 
 
@@ -687,7 +687,7 @@ static func _build_fire_truck(b: ChassisBuckets) -> Dictionary:
 		var rz: float = -0.58 + (float(i) / 5.0) * 0.80
 		b.hardware.add_box(Vector3(0.0, 0.665, rz), Vector3(0.30, 0.024, 0.026), COL_CHROME)
 
-	b.accent.add_box(Vector3(0.0, 0.25, -0.26), Vector3(0.66, 0.055, 0.88), Color.WHITE, Transform3D.IDENTITY, CarLiveryTexture.ACCENT_UV)
+	b.accent.add_box(Vector3(0.0, 0.25, -0.26), Vector3(0.66, 0.055, 0.88), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
 	b.hardware.add_box(Vector3(0.0, 0.64, -0.58), Vector3(0.22, 0.12, 0.16), COL_CHROME)
 	return {"y": 0.64, "z": 0.42}
 
@@ -701,8 +701,8 @@ static func _build_ambulance(b: ChassisBuckets) -> Dictionary:
 
 	# Tall boxy EMS patient module.
 	b.paint.add_box(Vector3(0.0, 0.425, -0.26), Vector3(0.66, 0.49, 0.82), Color.WHITE)
-	b.accent.add_box(Vector3(0.0, 0.38, -0.26), Vector3(0.675, 0.085, 0.83), Color.WHITE, Transform3D.IDENTITY, CarLiveryTexture.ACCENT_UV)
-	b.accent.add_box(Vector3(0.0, 0.675, -0.26), Vector3(0.44, 0.03, 0.44), Color.WHITE, Transform3D.IDENTITY, CarLiveryTexture.ACCENT_UV)
+	b.accent.add_box(Vector3(0.0, 0.38, -0.26), Vector3(0.675, 0.085, 0.83), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
+	b.accent.add_box(Vector3(0.0, 0.675, -0.26), Vector3(0.44, 0.03, 0.44), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
 
 	for side in [-1.0, 1.0]:
 		b.hardware.add_box(Vector3(side * 0.15, 0.51, -0.665), Vector3(0.22, 0.16, 0.03), COL_GLASS)
@@ -729,8 +729,8 @@ static func _build_monster_truck(b: ChassisBuckets) -> Dictionary:
 		b.hardware.add_cylinder(0.028, 0.028, 0.26, 8, COL_CHROME, bar_xf)
 		slant_xf.origin = Vector3(side * 0.24, 0.58, -0.34)
 		b.hardware.add_cylinder(0.028, 0.028, 0.26, 8, COL_CHROME, slant_xf)
-		b.accent.add_box(Vector3(side * 0.34, 0.37, 0.41), Vector3(0.07, 0.09, 0.36), Color.WHITE, Transform3D.IDENTITY, CarLiveryTexture.ACCENT_UV)
-		b.accent.add_box(Vector3(side * 0.34, 0.37, -0.40), Vector3(0.07, 0.09, 0.36), Color.WHITE, Transform3D.IDENTITY, CarLiveryTexture.ACCENT_UV)
+		b.accent.add_box(Vector3(side * 0.34, 0.37, 0.41), Vector3(0.07, 0.09, 0.36), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
+		b.accent.add_box(Vector3(side * 0.34, 0.37, -0.40), Vector3(0.07, 0.09, 0.36), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
 		b.hardware.add_box(Vector3(side * 0.35, 0.54, 0.22), Vector3(0.04, 0.06, 0.04), COL_DARK_TRIM)
 
 	var cross_xf := Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.0, 0.72, -0.24))

@@ -1,5 +1,5 @@
-import type { CustomCameraRig, PhysicsConfig, ShowPreset } from '../types';
-import { DEFAULT_CUSTOM_TRACK_CONFIG, DEFAULT_PHYSICS_CONFIG } from './physicsPresets';
+import builtinPresetsContract from '../../contracts/builtin-presets.json';
+import type { CustomCameraRig, ShowPreset } from '../types';
 
 export const DEFAULT_CUSTOM_CAMERA_RIG: CustomCameraRig = {
   anchor: 'pack',
@@ -12,38 +12,6 @@ export const DEFAULT_CUSTOM_CAMERA_RIG: CustomCameraRig = {
   lookAhead: 3.0,
 };
 
-const SUNSET_VISUAL_OVERRIDES: Partial<PhysicsConfig> = {
-  lightingMode: 'sunset',
-  visualExposure: 1.04,
-  visualSunIntensity: 1.75,
-  visualAmbientIntensity: 1.25,
-  visualReflection: 0.65,
-  visualCarMetalness: 0.25,
-  visualCarRoughness: 0.32,
-  visualCarClearcoat: 0.35,
-  visualTrackOpacity: 0.44,
-  visualBloom: 0.28,
-  visualTrackColor: '#F06A3A',
-  visualOceanColor: '#247BA0',
-  visualSkyColor: '#F49D6E',
-};
-
-const NIGHT_VISUAL_OVERRIDES: Partial<PhysicsConfig> = {
-  lightingMode: 'night',
-  visualExposure: 1.05,
-  visualSunIntensity: 0.85,
-  visualAmbientIntensity: 0.95,
-  visualReflection: 0.72,
-  visualCarMetalness: 0.32,
-  visualCarRoughness: 0.28,
-  visualCarClearcoat: 0.45,
-  visualTrackOpacity: 0.48,
-  visualBloom: 0.32,
-  visualTrackColor: '#FF6B2B',
-  visualOceanColor: '#0F3B5F',
-  visualSkyColor: '#0F1B3D',
-};
-
 function freezePreset(preset: ShowPreset): Readonly<ShowPreset> {
   Object.freeze(preset.customTrack);
   Object.freeze(preset.customCamera);
@@ -53,30 +21,6 @@ function freezePreset(preset: ShowPreset): Readonly<ShowPreset> {
   if (preset.thumbnailHint) Object.freeze(preset.thumbnailHint);
   return Object.freeze(preset);
 }
-
-export const FACTORY_SHOW_PRESET: Readonly<ShowPreset> = freezePreset({
-  schemaVersion: 2,
-  id: 'factory-default',
-  name: 'Rainbow Ocean Splash',
-  description: 'Bright toy-box race pack with ocean splashdown',
-  builtIn: true,
-  trackStyleId: 'anything',
-  customTrack: { ...DEFAULT_CUSTOM_TRACK_CONFIG },
-  carCount: 6,
-  startMode: 'race',
-  fleetId: 'rainbow',
-  customFleetSlots: [],
-  simSpeed: DEFAULT_PHYSICS_CONFIG.simSpeed,
-  sirenMode: 'smart',
-  emergencyLightsEnabled: true,
-  cameraMode: 'tv',
-  customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
-  lightingMode: 'day',
-  physics: { ...DEFAULT_PHYSICS_CONFIG },
-  lockedSeed: null,
-  autoVariety: false,
-  tags: ['day', 'rainbow', 'tv'],
-});
 
 export function cloneShowPreset(preset: ShowPreset): ShowPreset {
   return {
@@ -90,196 +34,22 @@ export function cloneShowPreset(preset: ShowPreset): ShowPreset {
   };
 }
 
+interface BuiltinPresetsContractFile {
+  schemaVersion: number;
+  factoryPreset: ShowPreset;
+  builtinPresets: ShowPreset[];
+}
+
+const contractData = builtinPresetsContract as unknown as BuiltinPresetsContractFile;
+
+export const FACTORY_SHOW_PRESET: Readonly<ShowPreset> = freezePreset(
+  cloneShowPreset(contractData.factoryPreset),
+);
+
+export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = Object.freeze(
+  contractData.builtinPresets.map((preset) => freezePreset(cloneShowPreset(preset))),
+);
+
 export function getFactoryShowPreset(): ShowPreset {
   return cloneShowPreset(FACTORY_SHOW_PRESET);
 }
-
-export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = [
-  freezePreset({
-    schemaVersion: 2,
-    id: 'builtin-tv-rainbow',
-    name: 'Rainbow Ocean Splash',
-    description: 'Classic colorful 6-car coastal parade on a wide 7-lane track',
-    builtIn: true,
-    trackStyleId: 'anything',
-    customTrack: { ...DEFAULT_CUSTOM_TRACK_CONFIG },
-    carCount: 6,
-    startMode: 'race',
-    fleetId: 'rainbow',
-    customFleetSlots: [],
-    simSpeed: DEFAULT_PHYSICS_CONFIG.simSpeed,
-    sirenMode: 'smart',
-    emergencyLightsEnabled: true,
-    cameraMode: 'tv',
-    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
-    lightingMode: 'day',
-    physics: {
-      ...DEFAULT_PHYSICS_CONFIG,
-      trackLanes: 7,
-      lightingMode: 'day',
-      simSpeed: DEFAULT_PHYSICS_CONFIG.simSpeed,
-    },
-    lockedSeed: null,
-    autoVariety: false,
-    tags: ['day', 'rainbow', 'classic'],
-  }),
-  freezePreset({
-    schemaVersion: 2,
-    id: 'builtin-police-sunset',
-    name: 'Police Sunset Chase',
-    description: 'Golden-hour pursuit with flashing interceptors across a stunt park',
-    builtIn: true,
-    trackStyleId: 'stunt-park',
-    customTrack: { ...DEFAULT_CUSTOM_TRACK_CONFIG },
-    carCount: 8,
-    startMode: 'race',
-    fleetId: 'police-chase',
-    customFleetSlots: [],
-    simSpeed: 0.84,
-    sirenMode: 'smart',
-    emergencyLightsEnabled: true,
-    cameraMode: 'auto',
-    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
-    lightingMode: 'sunset',
-    physics: {
-      ...DEFAULT_PHYSICS_CONFIG,
-      ...SUNSET_VISUAL_OVERRIDES,
-      trackLanes: 6,
-      simSpeed: 0.84,
-      lightingMode: 'sunset',
-    },
-    lockedSeed: null,
-    autoVariety: false,
-    tags: ['sunset', 'police', 'action'],
-  }),
-  freezePreset({
-    schemaVersion: 2,
-    id: 'builtin-one-by-one-show',
-    name: 'One-by-One Stunt Show',
-    description: 'Spotlight solo runs with planted show-jumping grip and emergency fleet',
-    builtIn: true,
-    trackStyleId: 'show-jumping',
-    customTrack: { ...DEFAULT_CUSTOM_TRACK_CONFIG },
-    carCount: 6,
-    startMode: 'show',
-    fleetId: 'emergency-mix',
-    customFleetSlots: [],
-    simSpeed: 0.8,
-    sirenMode: 'smart',
-    emergencyLightsEnabled: true,
-    cameraMode: 'tv',
-    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
-    lightingMode: 'day',
-    physics: {
-      ...DEFAULT_PHYSICS_CONFIG,
-      trackLanes: 6,
-      gravity: 15.5,
-      carWeight: 1.18,
-      downforce: 1.7,
-      crestGrip: 14.0,
-      lateralDamping: 2.0,
-      sideSlideScale: 0.0,
-      edgeAvoidance: 0.7,
-      flipPrevention: 1.0,
-      bounceRestitution: 0.16,
-      angularDamping: 1.35,
-      boosterStrength: 1.08,
-      rubberBanding: 0.75,
-      minCarSpeed: 10.5,
-      railHeight: 0.68,
-      railVaultThreshold: 19.0,
-      simSpeed: 0.8,
-      lightingMode: 'day',
-    },
-    lockedSeed: null,
-    autoVariety: false,
-    tags: ['day', 'show', 'stunts'],
-  }),
-  freezePreset({
-    schemaVersion: 2,
-    id: 'builtin-night-patrol',
-    name: 'Night Patrol Lights',
-    description: 'Moonlit grand-flow patrol with glowing red-and-blue lightbars and sirens',
-    builtIn: true,
-    trackStyleId: 'grand-flow',
-    customTrack: { ...DEFAULT_CUSTOM_TRACK_CONFIG },
-    carCount: 6,
-    startMode: 'race',
-    fleetId: 'all-police',
-    customFleetSlots: [],
-    simSpeed: 0.8,
-    sirenMode: 'continuous',
-    emergencyLightsEnabled: true,
-    cameraMode: 'auto',
-    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
-    lightingMode: 'night',
-    physics: {
-      ...DEFAULT_PHYSICS_CONFIG,
-      ...NIGHT_VISUAL_OVERRIDES,
-      trackLanes: 6,
-      simSpeed: 0.8,
-      lightingMode: 'night',
-      visualBloom: 0.32,
-    },
-    lockedSeed: null,
-    autoVariety: false,
-    tags: ['night', 'police', 'lights'],
-  }),
-  freezePreset({
-    schemaVersion: 2,
-    id: 'builtin-base-jump-splash',
-    name: 'Mega Ocean Plunge',
-    description: '10-truck monster and muscle stampede off a massive 8-lane ocean jump',
-    builtIn: true,
-    trackStyleId: 'base-jump',
-    customTrack: { ...DEFAULT_CUSTOM_TRACK_CONFIG },
-    carCount: 10,
-    startMode: 'race',
-    fleetId: 'muscle-monster',
-    customFleetSlots: [],
-    simSpeed: 0.86,
-    sirenMode: 'off',
-    emergencyLightsEnabled: true,
-    cameraMode: 'tv',
-    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
-    lightingMode: 'day',
-    physics: {
-      ...DEFAULT_PHYSICS_CONFIG,
-      trackLanes: 8,
-      simSpeed: 0.86,
-      lightingMode: 'day',
-    },
-    lockedSeed: null,
-    autoVariety: false,
-    tags: ['day', 'monster', 'splash'],
-  }),
-  freezePreset({
-    schemaVersion: 2,
-    id: 'builtin-fire-rescue',
-    name: 'Fire & Rescue Run',
-    description: 'Fire engines and ambulances racing over sunset jumps and slopes',
-    builtIn: true,
-    trackStyleId: 'jumps-slopes',
-    customTrack: { ...DEFAULT_CUSTOM_TRACK_CONFIG },
-    carCount: 6,
-    startMode: 'race',
-    fleetId: 'fire-rescue',
-    customFleetSlots: [],
-    simSpeed: 0.8,
-    sirenMode: 'smart',
-    emergencyLightsEnabled: true,
-    cameraMode: 'tv',
-    customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
-    lightingMode: 'sunset',
-    physics: {
-      ...DEFAULT_PHYSICS_CONFIG,
-      ...SUNSET_VISUAL_OVERRIDES,
-      trackLanes: 6,
-      simSpeed: 0.8,
-      lightingMode: 'sunset',
-    },
-    lockedSeed: null,
-    autoVariety: false,
-    tags: ['sunset', 'fire', 'rescue'],
-  }),
-];

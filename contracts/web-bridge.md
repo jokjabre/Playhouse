@@ -289,4 +289,4 @@ Receivers on **both** sides of the bridge MUST treat external inputs as untruste
 - **Wrong types / non-finite numbers:** Ignore non-string modes, non-boolean flags, `NaN`, `Infinity`, or non-object JSON roots.
 - **Out-of-range numbers:** Clamp `simSpeed` to `[0.35, 1.4]` and all `CustomCameraRig` dimensions to `show-preset.schema.json` ranges.
 - **Unknown enum strings:** Ignore unrecognized `lightingMode`, `sirenMode`, `cameraMode` (after checking legacy camera aliases), or unknown `onPlayhouseGodotEvent` event `type` discriminators so future additive extensions remain backwards-compatible.
-- **Null / missing `PlayhouseGodot`:** If `window.PlayhouseGodot` is missing when React attempts a flush (e.g., GIS mock fallback or torn-down iframe/canvas), degrade cleanly without throwing.
+- **Null / missing `PlayhouseGodot`:** If `window.PlayhouseGodot` is missing when React attempts a flush (e.g., torn-down iframe/canvas or failed engine boot), degrade cleanly without throwing.

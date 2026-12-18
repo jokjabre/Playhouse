@@ -13,7 +13,7 @@ Code in the root React PWA (`src/`) is organized into strict, single-responsibil
 | **Storage** | `src/storage/` | Built-in show/physics/course presets, config sanitization/JSON IO, `localStorage` persistence | `types`, `entities` |
 | **Cloud** | `src/cloud/` | Firebase Firestore community presets & TV remote channel | `types`, `storage`, `firebase` |
 | **Viewport Utilities** | `src/rendering/` | Pure Web viewport helpers: `recorder/` (`MediaRecorder`), `framingController.ts`, `inputController.ts`, `varietyDirector.ts`, `graphicsProfile.ts` | `types`, `storage`, `ui/navigation` |
-| **Godot Web Host** | `src/godot/` | Typed JS ↔ Godot bridge (`godotBridge.ts` + GIS mock fallback) and `<canvas>` host (`GodotViewport.tsx`) | `types`, `rendering`, `react` (`GodotViewport.tsx` only) |
+| **Godot Web Host** | `src/godot/` | Typed JS ↔ Godot bridge (`godotBridge.ts`, `godotWasmLoader.ts`) and `<canvas>` host (`GodotViewport.tsx`) | `types`, `rendering`, `react` (`GodotViewport.tsx` only) |
 | **UI** | `src/ui/` | React overlays (`hud/`, `menus/`, `studio/`, `garage/`, `controls/`, `navigation/`, `community/`, `remote/`) | `types`, `entities`, `storage`, `cloud`, `rendering` (types/helpers), `react` |
 
 ### Hard Rules
@@ -27,10 +27,15 @@ Code in the root React PWA (`src/`) is organized into strict, single-responsibil
 - **Concrete-intent functions:** Every function must do one clear job with shallow nesting and early returns. Split long functions into named helpers so a human can read the top-level flow like an outline.
 - **No giant `if / else if / else` chains:** Dispatch mode-specific behavior through dedicated functions with explicit guard clauses or typed handler maps.
 - **No monolithic files:** Keep files focused and split sub-features into dedicated modules before a file grows unwieldy.
-- **Keep `godotBridge.ts` queue-safe and fault-tolerant:** Buffer commands before `ready` in FIFO order, handle malformed JSON safely, and fall back cleanly to GIS Preview Mode when `public/godot/playhouse.js` is absent.
+- **Keep `godotBridge.ts` queue-safe and fault-tolerant:** Buffer commands before `ready` in FIFO order, handle malformed JSON safely, and report explicit load/error states when `public/godot/playhouse.js` is absent.
 
 ## 3. How to Extend Playhouse
 
+- **Consult [`docs/project-knowledgebase.md`](docs/project-knowledgebase.md) BEFORE making changes** whenever a task involves:
+  - Choosing a design path for new vehicles, 3D assets, or visual/rendering features.
+  - Working with the Godot 4.4 engine (`tv-godot/`), shaders (`car_paint.gdshader`), `MultiMesh` batching, or external `.glb`/3D model imports.
+  - Adding or modifying a vehicle chassis or cross-runtime contract fields across `tv-godot/`, `contracts/`, and `src/`.
+  - Exporting, previewing, or verifying local Godot Web builds (`public/godot/`, `scripts/gis-godot.sh`, headless browser checks).
 - **New 3D location, run mode, finish mode, vehicle chassis, track piece, camera mode, or audio effect:** Implement once in **`tv-godot/`** (following `tv-godot/AGENTS.md`) and expose configuration fields through `contracts/show-preset.schema.json` and `contracts/web-bridge.md` so both Android TV and the Web Studio PWA gain the feature together.
 - **New Studio / Remote UI control or preset:** Add schema/preset definitions in `contracts/builtin-presets.json` and `src/storage/`, wire commands through `src/godot/godotBridge.ts` + `tv-godot/src/web/web_bridge.gd`, and add React controls in `src/ui/`.
 
@@ -42,7 +47,7 @@ In addition to the root PC/Mobile PWA (`src/`), this repository contains three c
 | :--- | :--- | :--- |
 | **`contracts/`** | Shared JSON Schema (`show-preset.schema.json`), canonical `builtin-presets.json`, serverless Firestore remote protocol (`remote-protocol.md`), and JS ↔ Godot Web bridge contract (`web-bridge.md`). | Both runtimes MUST stay aligned with `contracts/`. Keep `src/storage/showPresets.ts` in 1-to-1 parity with `contracts/builtin-presets.json` and `src/godot/godotBridge.ts` aligned with `contracts/web-bridge.md`. |
 | **`tv-godot/`** | Single Godot 4.4 3D engine powering both the native Android TV Mobile Vulkan APK and the Web/WASM (`gl_compatibility`) export (`public/godot/`). | Governed by its own **`tv-godot/AGENTS.md`**. Never mix GDScript or Godot assets into `src/`. |
-| **`docker/godot-android/`** | Zero-host-install Docker harness for headless Godot tests, Vulkan/OpenGL3 preview rendering, Web/WASM exports (`build-web.sh`), and Android APK builds (`build-apk.sh`). | Used for `tv-godot/` verification and CI; root PWA tasks must remain testable without Docker via GIS Preview Mode or `VITE_GODOT_WEB_BASE_URL`. |
+| **`docker/godot-android/`** | Zero-host-install Docker harness for headless Godot tests, Vulkan/OpenGL3 preview rendering, Web/WASM exports (`build-web.sh`), and Android APK builds (`build-apk.sh`). | Used for `tv-godot/` verification and CI; root PWA tasks must remain testable without Docker via `./scripts/gis-godot.sh`. |
 | **`scripts/gis-godot.sh`** | Ephemeral `/tmp` Godot `4.4.1-stable` runner (`setup`, `test`, `build-web`) for no-Docker Linux sandboxes (e.g., Google AI Studio). | Keep Godot binaries/templates strictly inside `/tmp` via `XDG_DATA_HOME=/tmp/godot-xdg`; never hardcode `/tmp` paths into `tv-godot/export_presets.cfg`, `tv-godot/project.godot`, or `docker/`. |
 
 ### Godot Pipeline Auto-Detection

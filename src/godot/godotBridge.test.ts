@@ -4,10 +4,8 @@ import { gzipSync } from 'node:zlib';
 import {
   loadGodotWebEngine,
   prefetchChunkedGzipWasm,
-  probeGodotWebCandidates,
   probeGodotWebScript,
   resolveGodotBaseUrl,
-  resolveGodotBaseUrlCandidates,
   type GodotBridgeWindowLike,
   type GodotEvent,
   type GodotLoadProgress,
@@ -44,23 +42,6 @@ test('resolveGodotBaseUrl normalizes default and custom URLs with trailing slash
   assert.equal(resolveGodotBaseUrl('./custom-godot'), './custom-godot/');
   assert.equal(resolveGodotBaseUrl('https://cdn.example.com/godot/'), 'https://cdn.example.com/godot/');
   assert.equal(resolveGodotBaseUrl('  https://cdn.example.com/v1  '), 'https://cdn.example.com/v1/');
-});
-
-test('resolveGodotBaseUrlCandidates enforces explicit -> ./godot/ -> VITE_GODOT_WEB_BASE_URL order', () => {
-  assert.deepEqual(
-    resolveGodotBaseUrlCandidates('https://override.example.com/godot', 'https://cdn.example.com/godot'),
-    ['https://override.example.com/godot/'],
-  );
-  assert.deepEqual(
-    resolveGodotBaseUrlCandidates(undefined, 'https://cdn.example.com/godot'),
-    ['./godot/', 'https://cdn.example.com/godot/'],
-  );
-  assert.deepEqual(
-    resolveGodotBaseUrlCandidates('   ', '  https://cdn.example.com/v2  '),
-    ['./godot/', 'https://cdn.example.com/v2/'],
-  );
-  assert.deepEqual(resolveGodotBaseUrlCandidates(undefined, './godot'), ['./godot/']);
-  assert.deepEqual(resolveGodotBaseUrlCandidates(undefined, ''), ['./godot/']);
 });
 
 test('probeGodotWebScript rejects 404 and SPA text/html fallbacks, accepts JS response', async () => {
@@ -242,7 +223,7 @@ test('loadGodotWebEngine boots real Godot Engine when playhouse.js is available 
   assert.equal(win.onPlayhouseGodotEvent, undefined);
 });
 
-test('local-first resolution prefers ./godot/ when present even if VITE_GODOT_WEB_BASE_URL is configured', async () => {
+test('loadGodotWebEngine defaults to ./godot/ when baseUrl is omitted', async () => {
   const probedUrls: string[] = [];
   const win: GodotBridgeWindowLike = {};
   let loadedScriptUrl = '';
@@ -257,7 +238,7 @@ test('local-first resolution prefers ./godot/ when present even if VITE_GODOT_WE
     }
   }
 
-  const fetchLocalAndRemote = (async (input: RequestInfo | URL) => {
+  const fetchLocal = (async (input: RequestInfo | URL) => {
     probedUrls.push(String(input));
     return {
       ok: true,
@@ -270,8 +251,7 @@ test('local-first resolution prefers ./godot/ when present even if VITE_GODOT_WE
     { width: 1280, height: 720 },
     {
       deps: {
-        envBaseUrl: 'https://cdn.example.com/godot',
-        fetchFn: fetchLocalAndRemote,
+        fetchFn: fetchLocal,
         windowObj: win,
         loadScript: async (src) => {
           loadedScriptUrl = src;
@@ -290,102 +270,6 @@ test('local-first resolution prefers ./godot/ when present even if VITE_GODOT_WE
   assert.equal(bridge.mode, 'godot');
   assert.equal(bridge.isReady, true);
   bridge.dispose();
-});
-
-test('local-first resolution falls back from missing ./godot/ to VITE_GODOT_WEB_BASE_URL, and errors when both fail', async () => {
-  const probedUrls: string[] = [];
-  const win: GodotBridgeWindowLike = {};
-  let loadedScriptUrl = '';
-  let engineExecutable = '';
-  const fakeApi = createNoopApi();
-
-  class FakeGodotEngine {
-    async startGame(overrides?: Record<string, unknown>) {
-      engineExecutable = String(overrides?.executable ?? '');
-      win.PlayhouseGodot = fakeApi;
-      win.onPlayhouseGodotEvent?.('ready', JSON.stringify({ engine: 'godot', version: '4.4.1' }));
-    }
-  }
-
-  const fetchFallbackToEnv = (async (input: RequestInfo | URL) => {
-    const url = String(input);
-    probedUrls.push(url);
-    if (url.startsWith('./godot/')) {
-      return {
-        ok: true,
-        status: 200,
-        headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
-      } as Response;
-    }
-    return {
-      ok: true,
-      status: 200,
-      headers: new Headers({ 'content-type': 'application/javascript' }),
-    } as Response;
-  }) as typeof fetch;
-
-  const envBridge = loadGodotWebEngine(
-    { width: 1280, height: 720 },
-    {
-      deps: {
-        envBaseUrl: 'https://cdn.example.com/godot',
-        fetchFn: fetchFallbackToEnv,
-        windowObj: win,
-        loadScript: async (src) => {
-          loadedScriptUrl = src;
-          win.Engine = FakeGodotEngine;
-        },
-      },
-    },
-  );
-
-  await flushAsync();
-
-  assert.deepEqual(probedUrls, ['./godot/playhouse.js', 'https://cdn.example.com/godot/playhouse.js']);
-  assert.equal(loadedScriptUrl, 'https://cdn.example.com/godot/playhouse.js');
-  assert.equal(engineExecutable, 'https://cdn.example.com/godot/playhouse');
-  assert.equal(envBridge.baseUrl, 'https://cdn.example.com/godot/');
-  assert.equal(envBridge.mode, 'godot');
-  envBridge.dispose();
-
-  const bothMissingUrls: string[] = [];
-  const fetchBoth404 = (async (input: RequestInfo | URL) => {
-    bothMissingUrls.push(String(input));
-    return {
-      ok: false,
-      status: 404,
-      headers: new Headers(),
-    } as Response;
-  }) as typeof fetch;
-
-  const probeRes = await probeGodotWebCandidates(
-    ['./godot/', 'https://cdn.example.com/godot/'],
-    fetchBoth404,
-  );
-  assert.equal(probeRes.available, false);
-  assert.equal(probeRes.reason, 'http-404');
-  assert.deepEqual(bothMissingUrls, [
-    './godot/playhouse.js',
-    'https://cdn.example.com/godot/playhouse.js',
-  ]);
-
-  const errWin: GodotBridgeWindowLike = {};
-  const errBridge = loadGodotWebEngine(
-    { width: 1280, height: 720 },
-    {
-      deps: {
-        envBaseUrl: 'https://cdn.example.com/godot',
-        fetchFn: fetchBoth404,
-        windowObj: errWin,
-      },
-    },
-  );
-
-  await flushAsync();
-  assert.equal(errBridge.mode, 'error');
-  assert.equal(errBridge.isReady, false);
-  assert.match(errBridge.errorMessage ?? '', /http-404/);
-  errBridge.dispose();
 });
 
 test('loadGodotWebEngine mounts playhouse.pck into a clean virtual MEMFS path when Engine exposes init/preloadFile/start', async () => {
@@ -412,12 +296,15 @@ test('loadGodotWebEngine mounts playhouse.pck into a clean virtual MEMFS path wh
     }
   }
 
-  const fetchOk = (async () =>
-    ({
+  const fetchedUrls: string[] = [];
+  const fetchOk = (async (input: RequestInfo | URL) => {
+    fetchedUrls.push(String(input));
+    return {
       ok: true,
       status: 200,
       headers: new Headers({ 'content-type': 'text/javascript' }),
-    }) as Response) as typeof fetch;
+    } as Response;
+  }) as typeof fetch;
 
   const bridge = loadGodotWebEngine(
     { width: 1280, height: 720 },
@@ -425,6 +312,7 @@ test('loadGodotWebEngine mounts playhouse.pck into a clean virtual MEMFS path wh
       deps: {
         fetchFn: fetchOk,
         windowObj: win,
+        enableChunkedWasm: false,
         loadScript: async () => {
           win.Engine = FullGodotEngine;
         },
@@ -437,6 +325,11 @@ test('loadGodotWebEngine mounts playhouse.pck into a clean virtual MEMFS path wh
   assert.equal(initPath, './godot/playhouse');
   assert.deepEqual(preloadArgs, ['./godot/playhouse.pck', 'playhouse.pck']);
   assert.deepEqual(startArgs, ['--main-pack', 'playhouse.pck']);
+  assert.equal(
+    fetchedUrls.some((url) => url.includes('.chunks.json')),
+    false,
+    'Production boot should never probe .chunks.json',
+  );
   assert.equal(bridge.mode, 'godot');
   assert.equal(bridge.isReady, true);
   bridge.dispose();
@@ -570,6 +463,7 @@ test('loadGodotWebEngine boots prefetched chunked WASM via win.Godot without mut
       {
         deps: {
           windowObj: win,
+          enableChunkedWasm: true,
           loadScript: async () => {
             win.Engine = RealLikeGodotEngine;
             win.Godot = async (moduleConfig) => {

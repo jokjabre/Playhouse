@@ -38,6 +38,7 @@ import {
   loadGodotWebEngine,
   normalizeGodotBaseUrl,
 } from './godotBridge';
+import { useGodotBridgeSync } from './useGodotBridgeSync';
 
 export interface ViewportRecorderHandle {
   getCanvas?: () => HTMLCanvasElement | null;
@@ -124,42 +125,7 @@ export function GodotViewport(props: GodotViewportProps) {
     message: `Initializing ${APP_NAME} Godot engine...`,
   });
 
-  // Structural signature for full preset reloads (granular live controls use dedicated bridge methods).
-  // Only track-geometry physics fields (trackLanes, railHeight) trigger a full course rebuild;
-  // all other physics/visual sliders, lighting, colors, and transparency stream live via setPhysicsConfig().
-  const structuralPresetKey = useMemo(() => {
-    const p = props.showPreset;
-    return JSON.stringify({
-      id: p.id,
-      name: p.name,
-      trackStyleId: p.trackStyleId,
-      customTrack: p.customTrack,
-      carCount: p.carCount,
-      startMode: p.startMode,
-      fleetId: p.fleetId,
-      customFleetSlots: p.fleetId === 'custom' ? p.customFleetSlots : [],
-      trackLanes: p.physics.trackLanes,
-      railHeight: p.physics.railHeight,
-      runMode: p.runMode,
-      finishMode: p.finishMode,
-      locationId: p.locationId,
-      seed: props.proceduralSeed,
-      runId: props.raceRunId,
-    });
-  }, [props.showPreset, props.proceduralSeed, props.raceRunId]);
-
-  const livePhysicsKey = useMemo(
-    () => JSON.stringify(props.showPreset.physics),
-    [props.showPreset.physics],
-  );
-
-  const playerCarKey = useMemo(
-    () => (props.playerCar ? JSON.stringify(props.playerCar) : 'null'),
-    [props.playerCar],
-  );
-
-  const customCameraKey = useMemo(() => JSON.stringify(props.customCamera), [props.customCamera]);
-  const lastStructuralKeyRef = useRef<string>('');
+  const bootKey = `${explicitBaseUrl ?? ''}:${retryCount}`;
 
   // Mount & resize the framed canvas, boot Godot bridge, wire MediaRecorder & input controller once.
   useEffect(() => {
@@ -441,99 +407,31 @@ export function GodotViewport(props: GodotViewportProps) {
     }
   }, [props.viewportFraming, props.graphicsQuality]);
 
-  // Sync structural preset changes to Godot without recreating the engine
-  useEffect(() => {
-    const bridge = bridgeRef.current;
-    if (!bridge) return;
-    lastStructuralKeyRef.current = structuralPresetKey;
-    const payload: ShowPreset = {
-      ...propsRef.current.showPreset,
-      lockedSeed: propsRef.current.proceduralSeed,
-    };
-    bridge.loadPreset(payload);
-  }, [structuralPresetKey, explicitBaseUrl, retryCount]);
-
-  // Stream live physics, color, lighting-theme, and transparency updates without restarting the race
-  useEffect(() => {
-    const bridge = bridgeRef.current;
-    if (!bridge) return;
-    if (lastStructuralKeyRef.current !== structuralPresetKey) return;
-    bridge.setPhysicsConfig(propsRef.current.showPreset.physics);
-  }, [livePhysicsKey, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    bridgeRef.current?.setPlayerCar(propsRef.current.playerCar ?? null);
-  }, [playerCarKey, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    bridgeRef.current?.setAutoVariety(Boolean(props.autoVariety));
-  }, [props.autoVariety, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    bridgeRef.current?.setPaused(props.paused);
-  }, [props.paused, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    bridgeRef.current?.setCameraMode(props.cameraMode);
-  }, [props.cameraMode, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    bridgeRef.current?.setCustomCamera(propsRef.current.customCamera);
-  }, [customCameraKey, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    bridgeRef.current?.setLightingMode(props.lightingMode);
-  }, [props.lightingMode, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    bridgeRef.current?.setSirenMode(props.sirenMode, props.emergencyLightsEnabled);
-  }, [props.sirenMode, props.emergencyLightsEnabled, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    bridgeRef.current?.setSimSpeed(props.simSpeed);
-  }, [props.simSpeed, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    bridgeRef.current?.setSoundPack(props.soundPack);
-  }, [props.soundPack, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    const resolvedQuality: QualityMode = props.qualityMode ?? props.graphicsQuality ?? 'auto';
-    bridgeRef.current?.setQualityMode(resolvedQuality);
-  }, [props.qualityMode, props.graphicsQuality, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    bridgeRef.current?.setMuted(props.muted);
-  }, [props.muted, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    bridgeRef.current?.setDriveMode(props.driveMode);
-    bridgeRef.current?.setDriveInput(0, 0, false, 0);
-  }, [props.driveMode, explicitBaseUrl, retryCount]);
-
-  useEffect(() => {
-    if (props.paused || props.uiTier !== 'live' || props.driveMode === 'auto') {
-      bridgeRef.current?.setDriveInput(0, 0, false, 0);
-    }
-  }, [props.paused, props.uiTier, props.driveMode]);
-
-  useEffect(() => {
-    if (props.shuffleTrackSignal && props.shuffleTrackSignal > 0) {
-      bridgeRef.current?.shuffleTrack();
-    }
-  }, [props.shuffleTrackSignal]);
-
-  useEffect(() => {
-    if (props.sirenPulseSignal && props.sirenPulseSignal > 0) {
-      bridgeRef.current?.pulseSiren();
-    }
-  }, [props.sirenPulseSignal]);
-
-  useEffect(() => {
-    if (props.nextShowSignal && props.nextShowSignal > 0) {
-      bridgeRef.current?.nextShow();
-    }
-  }, [props.nextShowSignal]);
+  useGodotBridgeSync({
+    bridgeRef,
+    bootKey,
+    showPreset: props.showPreset,
+    proceduralSeed: props.proceduralSeed,
+    raceRunId: props.raceRunId,
+    uiTier: props.uiTier,
+    driveMode: props.driveMode,
+    paused: props.paused,
+    cameraMode: props.cameraMode,
+    customCamera: props.customCamera,
+    lightingMode: props.lightingMode,
+    sirenMode: props.sirenMode,
+    emergencyLightsEnabled: props.emergencyLightsEnabled,
+    simSpeed: props.simSpeed,
+    soundPack: props.soundPack,
+    muted: props.muted,
+    autoVariety: props.autoVariety,
+    playerCar: props.playerCar,
+    graphicsQuality: props.graphicsQuality,
+    qualityMode: props.qualityMode,
+    shuffleTrackSignal: props.shuffleTrackSignal,
+    sirenPulseSignal: props.sirenPulseSignal,
+    nextShowSignal: props.nextShowSignal,
+  });
 
   const showLoadingOverlay = loadProgress.phase === 'probing' || loadProgress.phase === 'loading';
   const showErrorOverlay = loadProgress.phase === 'error';

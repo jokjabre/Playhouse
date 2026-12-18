@@ -603,7 +603,7 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/godot/**', '**/download/**', '**/aistudio/**'],
+          globIgnores: ['**/godot/**', '**/download/**'],
           navigateFallbackDenylist,
           runtimeCaching: [
             {

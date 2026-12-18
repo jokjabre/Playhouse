@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { buildSectionedSaveFile } from './physicsConfigIo';
 import { DEFAULT_PHYSICS_CONFIG } from './physicsPresets';
 import {
   migrateLegacyCameraMode,
@@ -130,22 +129,6 @@ test('serializeShowPreset and parseShowPresetJson round-trip cleanly', () => {
   assert.equal(parsed.carCount, source.carCount);
   assert.equal(parsed.cameraMode, 'auto');
   assert.deepEqual(parsed.customCamera, DEFAULT_CUSTOM_CAMERA_RIG);
-});
-
-test('parseShowPresetJson migrates legacy version 2 SectionedSaveFile', () => {
-  const legacyFile = buildSectionedSaveFile({
-    ...DEFAULT_PHYSICS_CONFIG,
-    simSpeed: 0.65,
-    lightingMode: 'night',
-    trackLanes: 8,
-  });
-
-  const migrated = parseShowPresetJson(JSON.stringify(legacyFile));
-  assert.ok(migrated);
-  assert.equal(migrated.simSpeed, 0.65);
-  assert.equal(migrated.physics.simSpeed, 0.65);
-  assert.equal(migrated.lightingMode, 'night');
-  assert.equal(migrated.physics.trackLanes, 8);
 });
 
 test('getFactoryShowPreset returns an isolated clone that cannot be mutated across calls', () => {

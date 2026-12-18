@@ -2,6 +2,8 @@
 
 This document defines the mandatory architecture, performance budget, and code-organization rules for all work inside `tv-godot/`. Every contributor must follow these conventions so the TV client stays modular, deterministic, headless-testable, and smoothly runnable at 60 FPS on Android TV hardware.
 
+> **Project Knowledgebase:** Before designing vehicles/assets, modifying `CarMeshBuilder` / `car_paint.gdshader` / `MultiMesh` batching, importing external 3D models, adding chassis IDs, or previewing local Web exports, read [`../docs/project-knowledgebase.md`](../docs/project-knowledgebase.md).
+
 ---
 
 ## 1. Layered Architecture & Dependency Boundaries

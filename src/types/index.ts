@@ -54,7 +54,6 @@ export interface CustomCameraRig {
 }
 
 export type GamePhase = 'title' | 'garage' | 'playing' | 'paused' | 'gameover';
-export type LoopCountSetting = 'random' | 0 | 1 | 2 | 3 | 5 | 'endless';
 export type CarCountSetting = number;
 export type SimPace = 'chill' | 'gentle' | 'smooth';
 export type SimMode = 'race' | 'demo';
@@ -183,19 +182,6 @@ export interface SectionPreset {
   savedAt?: number;
 }
 
-export interface SectionedSaveFile {
-  app: 'apex-diecast-physics';
-  version: 2;
-  exportedAt: string;
-  sections: Partial<Record<PhysicsSectionId, Partial<PhysicsConfig>>>;
-}
-
-export interface Vec3 {
-  x: number;
-  y: number;
-  z: number;
-}
-
 export interface CarCustomization {
   name: string;
   chassis: ChassisId;
@@ -268,175 +254,6 @@ export interface CarPhysicsSpec {
   downforceCoeff: number;
   lateralGrip: number;
   boosterEfficiency: number;
-}
-
-export interface TrackSample {
-  s: number;
-  pos: Vec3;
-  tangent: Vec3;
-  normal: Vec3;
-  right: Vec3;
-  curvatureNormal: number;
-  curvatureLateral: number;
-  bankAngle: number;
-  halfWidth: number;
-  isGap: boolean;
-  isLoop: boolean;
-  isBooster: boolean;
-  boosterTargetSpeed: number;
-  segmentIndex: number;
-}
-
-export interface BoosterPlacement {
-  id: string;
-  sStart: number;
-  sEnd: number;
-  sMid: number;
-  targetSpeed: number;
-  power: number;
-}
-
-export interface LoopPlacement {
-  sStart: number;
-  sEnd: number;
-  center: Vec3;
-  radius: number;
-  normalAxis: Vec3;
-  tangentEntry: Vec3;
-  lateralShift: number;
-}
-
-export interface OceanSplashZone {
-  center: Vec3; // finish landing focus point on water y = 0
-  radius: number;
-  waterLevel: number;
-  entryForward: Vec3;
-}
-
-export interface TrackChunkSlice {
-  id: number;
-  sStart: number;
-  sEnd: number;
-  sampleStartIndex: number;
-  sampleEndIndex: number;
-  boosterStartIndex: number;
-  boosterEndIndex: number;
-  loopStartIndex: number;
-  loopEndIndex: number;
-}
-
-export interface TrackCourse {
-  id: string;
-  name: string;
-  subtitle: string;
-  difficulty: 'Beginner' | 'Intermediate' | 'Pro';
-  parTimeSec: number;
-  totalLength: number;
-  trackHalfWidth: number;
-  trackLanes: number;
-  startGateS: number;
-  samples: TrackSample[];
-  boosters: BoosterPlacement[];
-  loops: LoopPlacement[];
-  checkpoints: number[];
-  startElevation: number;
-  loopCount: number;
-  jumpCount: number;
-  /** Finish splashdown zone on the surrounding ocean (waterLevel = 0) */
-  splashZone: OceanSplashZone;
-  /** True for endless on-the-fly streaming Demo Track Mode (no water, no finish!) */
-  isEndlessDemo?: boolean;
-  /** Internal streaming cursor state for on-the-fly Demo Track generation */
-  streamCursor?: {
-    pos: Vec3;
-    yaw: number;
-    s: number;
-    segmentIndex: number;
-    rngState: number;
-    chunkId: number;
-    style: string;
-    lastFeature: string | null;
-    customTrack?: CustomTrackConfig;
-  };
-  /** Track chunks created during endless Demo streaming */
-  chunks?: TrackChunkSlice[];
-  seed?: number;
-  isProcedural?: boolean;
-}
-
-export interface ControlInput {
-  steer: number;
-  tuck?: boolean;
-  throttle?: number;
-  brake: boolean;
-  airPitch?: number;
-}
-
-export interface RacerState {
-  id: string;
-  name: string;
-  isPlayer: boolean;
-  customization: CarCustomization;
-  spec: CarPhysicsSpec;
-  // Track-relative kinematics
-  s: number;
-  lateral: number;
-  lateralVel: number;
-  speed: number;
-  // 3D world kinematics (unclamped ballistic jumps, falls, pull-back respawn, water splashdown)
-  airborne: boolean;
-  airTime: number;
-  loopDetached: boolean;
-  inOcean: boolean;
-  oceanTimer: number;
-  justSplashedOcean: boolean;
-  hiddenForRespawn: boolean;
-  waitingToStart?: boolean;
-  spawnPopTimer: number;
-  respawning: boolean;
-  respawnProgress: number;
-  respawnStartPos: Vec3;
-  respawnTargetS: number;
-  justRespawned: boolean;
-  divingToOcean: boolean;
-  inWater: boolean;
-  waterAge: number;
-  justSplashed: boolean;
-  pos: Vec3;
-  vel: Vec3;
-  forward: Vec3;
-  up: Vec3;
-  right: Vec3;
-  pitchOffset: number;
-  rollOffset: number;
-  yawOffset: number;
-  pitchVel: number;
-  rollVel: number;
-  yawVel: number;
-  normalOffset: number;
-  normalVel: number;
-  bounceCount: number;
-  wheelSpin: number;
-  // Telemetry & gameplay
-  gForce: number;
-  peakGForce: number;
-  topSpeed: number;
-  inBooster: boolean;
-  drafting: boolean;
-  rubberBandActive: boolean;
-  kineticCharge: number;
-  wallScrub: number;
-  justBoosted: boolean;
-  justLandedImpact: number;
-  stallTimer: number;
-  // Progress
-  finished: boolean;
-  finishTime: number;
-  checkpointIndex: number;
-  // AI personality
-  aiLaneTarget: number;
-  aiSkill: number;
-  aiLaneTimer: number;
 }
 
 export interface RaceSnapshot {

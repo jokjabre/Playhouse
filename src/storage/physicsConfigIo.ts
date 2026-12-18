@@ -2,12 +2,10 @@ import type {
   CustomTrackConfig,
   PhysicsConfig,
   PhysicsSectionId,
-  SectionedSaveFile,
 } from "../types";
 import {
   DEFAULT_CUSTOM_TRACK_CONFIG,
   DEFAULT_PHYSICS_CONFIG,
-  PHYSICS_SECTION_IDS,
   PHYSICS_SECTION_META,
 } from "./physicsPresets";
 
@@ -114,22 +112,6 @@ export function physicsSectionEquals(
   return true;
 }
 
-export function physicsConfigsEqual(a: PhysicsConfig, b: PhysicsConfig): boolean {
-  return PHYSICS_SECTION_IDS.every((sec) => physicsSectionEquals(a, b, sec));
-}
-
-export function pickPhysicsSection(
-  config: Partial<PhysicsConfig>,
-  section: PhysicsSectionId,
-): Partial<PhysicsConfig> {
-  const safe = sanitizePhysicsConfig(config);
-  const out: Partial<PhysicsConfig> = {};
-  for (const k of PHYSICS_SECTION_META[section].keys) {
-    (out as Record<string, number | boolean | string>)[k] = safe[k];
-  }
-  return out;
-}
-
 export function mergePhysicsSections(
   base: PhysicsConfig,
   source: Partial<PhysicsConfig>,
@@ -147,95 +129,3 @@ export function mergePhysicsSections(
   }
   return sanitizePhysicsConfig(next as Partial<PhysicsConfig>);
 }
-
-export function buildSectionedSaveFile(
-  config: PhysicsConfig,
-  sections: PhysicsSectionId[] = PHYSICS_SECTION_IDS,
-): SectionedSaveFile {
-  const safe = sanitizePhysicsConfig(config);
-  const outSections: Partial<Record<PhysicsSectionId, Partial<PhysicsConfig>>> = {};
-  for (const sec of sections) {
-    outSections[sec] = pickPhysicsSection(safe, sec);
-  }
-  return {
-    app: 'apex-diecast-physics',
-    version: 2,
-    exportedAt: new Date().toISOString(),
-    sections: outSections,
-  };
-}
-
-export function parseSectionedSaveFile(raw: unknown): {
-  sections: Partial<Record<PhysicsSectionId, Partial<PhysicsConfig>>>;
-  availableSections: PhysicsSectionId[];
-} | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as Record<string, unknown>;
-  const sections: Partial<Record<PhysicsSectionId, Partial<PhysicsConfig>>> = {};
-  const availableSections: PhysicsSectionId[] = [];
-
-  // Format v2: explicit { sections: { speed: {...}, physics: {...}, ... } }
-  if (obj.sections && typeof obj.sections === 'object' && !Array.isArray(obj.sections)) {
-    const rawSections = obj.sections as Record<string, unknown>;
-    for (const sec of PHYSICS_SECTION_IDS) {
-      const secData = rawSections[sec];
-      if (!secData || typeof secData !== 'object' || Array.isArray(secData)) continue;
-      const rec = secData as Record<string, unknown>;
-      const validKeys = PHYSICS_SECTION_META[sec].keys.filter((k) =>
-        Object.prototype.hasOwnProperty.call(rec, k),
-      );
-      if (validKeys.length === 0) continue;
-      const safeFull = sanitizePhysicsConfig(rec as Partial<PhysicsConfig>);
-      const cleanSec: Partial<PhysicsConfig> = {};
-      for (const k of validKeys) {
-        (cleanSec as Record<string, number | boolean | string>)[k] = safeFull[k];
-      }
-      sections[sec] = cleanSec;
-      availableSections.push(sec);
-    }
-    return availableSections.length > 0 ? { sections, availableSections } : null;
-  }
-
-  // Legacy v1 fallback: { config: {...} } or flat PhysicsConfig object -> split cleanly into sections!
-  const flatSource =
-    obj.config && typeof obj.config === 'object' && !Array.isArray(obj.config)
-      ? (obj.config as Record<string, unknown>)
-      : obj;
-
-  for (const sec of PHYSICS_SECTION_IDS) {
-    const validKeys = PHYSICS_SECTION_META[sec].keys.filter((k) =>
-      Object.prototype.hasOwnProperty.call(flatSource, k),
-    );
-    if (validKeys.length === 0) continue;
-    const safeFull = sanitizePhysicsConfig(flatSource as Partial<PhysicsConfig>);
-    const cleanSec: Partial<PhysicsConfig> = {};
-    for (const k of validKeys) {
-      (cleanSec as Record<string, number | boolean | string>)[k] = safeFull[k];
-    }
-    sections[sec] = cleanSec;
-    availableSections.push(sec);
-  }
-
-  return availableSections.length > 0 ? { sections, availableSections } : null;
-}
-
-export function applyParsedFileSections(
-  base: PhysicsConfig,
-  parsedSections: Partial<Record<PhysicsSectionId, Partial<PhysicsConfig>>>,
-  selectedSections: PhysicsSectionId[],
-): PhysicsConfig {
-  let result = sanitizePhysicsConfig(base);
-  for (const sec of selectedSections) {
-    const secPatch = parsedSections[sec];
-    if (secPatch) {
-      result = mergePhysicsSections(result, secPatch, [sec]);
-    }
-  }
-  return result;
-}
-
-/**
- * Loads the active Factory Settings baseline.
- * On first load after upgrading, if the user already has saved default race physics in localStorage,
- * those saved defaults are automatically promoted to become the persistent Factory Settings!
- */

@@ -17,8 +17,6 @@ import type {
   StartMode,
 } from '../types';
 import {
-  applyParsedFileSections,
-  parseSectionedSaveFile,
   sanitizeCustomTrackConfig,
   sanitizePhysicsConfig,
 } from './physicsConfigIo';
@@ -383,25 +381,6 @@ export function parseShowPresetJson(rawTextOrObj: unknown): ShowPreset | null {
     (obj.physics && typeof obj.physics === 'object')
   ) {
     return sanitizeShowPreset(obj as Partial<ShowPreset>);
-  }
-
-  const legacy = parseSectionedSaveFile(obj);
-  if (legacy) {
-    const base = getFactoryShowPreset();
-    const mergedPhysics = applyParsedFileSections(
-      base.physics,
-      legacy.sections,
-      legacy.availableSections,
-    );
-    return sanitizeShowPreset({
-      ...base,
-      id: `imported-${Date.now()}`,
-      name: 'Imported Physics Show',
-      builtIn: false,
-      simSpeed: mergedPhysics.simSpeed,
-      lightingMode: mergedPhysics.lightingMode,
-      physics: mergedPhysics,
-    });
   }
 
   return null;
