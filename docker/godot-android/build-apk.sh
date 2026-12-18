@@ -41,11 +41,25 @@ if ! command -v godot >/dev/null 2>&1 || ! command -v keytool >/dev/null 2>&1; t
     docker_args+=(-e "ANDROID_KEYSTORE_PATH=/tmp/playhouse-signing.keystore")
   fi
 
+  docker_vols=(-v "${REPO_ROOT}:/workspace")
+  stripped_android_tpl="${SCRIPT_DIR}/.stripped-templates/android_release.apk"
+  if [[ -f "${stripped_android_tpl}" ]]; then
+    echo "==> Using stripped Android export template (${stripped_android_tpl})"
+    docker_vols+=(-v "${stripped_android_tpl}:/root/.local/share/godot/export_templates/4.4.1.stable/android_release.apk:ro")
+  fi
+
   exec docker run --rm --init \
     "${docker_args[@]}" \
-    -v "${REPO_ROOT}:/workspace" \
+    "${docker_vols[@]}" \
     "${IMAGE_NAME}" \
     /workspace/docker/godot-android/build-apk.sh "$@"
+fi
+
+stripped_android_tpl_in_container="/workspace/docker/godot-android/.stripped-templates/android_release.apk"
+target_android_tpl="/root/.local/share/godot/export_templates/4.4.1.stable/android_release.apk"
+if [[ -f "${stripped_android_tpl_in_container}" ]] && ! cmp -s "${stripped_android_tpl_in_container}" "${target_android_tpl}" 2>/dev/null; then
+  echo "==> Installing stripped Android export template into ${target_android_tpl}"
+  cp -f "${stripped_android_tpl_in_container}" "${target_android_tpl}"
 fi
 
 PROJECT_DIR="/workspace/tv-godot"

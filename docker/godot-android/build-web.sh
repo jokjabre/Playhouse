@@ -7,14 +7,27 @@ IMAGE_NAME="${PLAYHOUSE_GODOT_IMAGE:-playhouse-godot-android}"
 
 if ! command -v godot >/dev/null 2>&1; then
   docker_env=()
+  docker_vols=(-v "${REPO_ROOT}:/workspace")
   if [[ -n "${GODOT_TIMEOUT_SEC:-}" ]]; then
     docker_env+=(-e "GODOT_TIMEOUT_SEC=${GODOT_TIMEOUT_SEC}")
   fi
+  stripped_web_tpl="${SCRIPT_DIR}/.stripped-templates/web_nothreads_release.zip"
+  if [[ -f "${stripped_web_tpl}" ]]; then
+    echo "==> Using stripped Web export template (${stripped_web_tpl})"
+    docker_vols+=(-v "${stripped_web_tpl}:/root/.local/share/godot/export_templates/4.4.1.stable/web_nothreads_release.zip:ro")
+  fi
   exec docker run --rm --init \
     "${docker_env[@]}" \
-    -v "${REPO_ROOT}:/workspace" \
+    "${docker_vols[@]}" \
     "${IMAGE_NAME}" \
     /workspace/docker/godot-android/build-web.sh "$@"
+fi
+
+stripped_web_tpl_in_container="/workspace/docker/godot-android/.stripped-templates/web_nothreads_release.zip"
+target_web_tpl="/root/.local/share/godot/export_templates/4.4.1.stable/web_nothreads_release.zip"
+if [[ -f "${stripped_web_tpl_in_container}" ]] && ! cmp -s "${stripped_web_tpl_in_container}" "${target_web_tpl}" 2>/dev/null; then
+  echo "==> Installing stripped Web export template into ${target_web_tpl}"
+  cp -f "${stripped_web_tpl_in_container}" "${target_web_tpl}"
 fi
 
 PROJECT_DIR="/workspace/tv-godot"

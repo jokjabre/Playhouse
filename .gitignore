@@ -66,6 +66,8 @@ tv-godot/*.jks
 tv-godot/*.keystore
 playhouse-tv.apk
 playhouse-tv-dev.apk
+playhouse-tv-*.apk
+docker/godot-android/.stripped-templates/
 *.apk.idsig
 *.jks
 *.keystore

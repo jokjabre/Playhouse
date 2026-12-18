@@ -121,6 +121,17 @@ jobs:
           PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
         run: ./docker/godot-android/run-tests.sh
 
+      - name: Download stripped Web export template (if available)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p docker/godot-android/.stripped-templates
+          gh release download godot-templates-4.4.1 \
+            -R "${GITHUB_REPOSITORY}" \
+            -p web_nothreads_release.zip \
+            -D docker/godot-android/.stripped-templates \
+            --clobber || echo "No stripped Web template release found; using stock template."
+
       - name: Export Godot Web engine and verify artifacts
         env:
           PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
@@ -203,6 +214,18 @@ jobs:
           tags: playhouse-godot-android:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Download stripped Web export template (if available)
+        if: env.USE_CACHED_STABLE != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p docker/godot-android/.stripped-templates
+          gh release download godot-templates-4.4.1 \
+            -R "${GITHUB_REPOSITORY}" \
+            -p web_nothreads_release.zip \
+            -D docker/godot-android/.stripped-templates \
+            --clobber || echo "No stripped Web template release found; using stock template."
 
       - name: Export Godot Web engine
         if: env.USE_CACHED_STABLE != 'true'

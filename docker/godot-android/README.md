@@ -63,3 +63,13 @@ Optional environment variables:
   - `PLAYHOUSE_FIREBASE_PROJECT_ID`
   - `PLAYHOUSE_REMOTE_BASE_URL`
 - **Custom image tag**: `PLAYHOUSE_GODOT_IMAGE` (defaults to `playhouse-godot-android`)
+
+### Build Stripped Godot 4.4.1 Export Templates (Optional Size Optimization)
+
+Compiles minimal `template_release` Web & Android export templates (`optimize=size lto=full`, `text_server_fb`, unused physics/XR/importer/codec modules stripped) into `docker/godot-android/.stripped-templates/` (gitignored):
+
+```bash
+./docker/godot-android/build-templates.sh --target all
+```
+
+Once built, `build-web.sh` and `build-apk.sh` automatically mount and use them. In GitHub Actions, run the **Build Stripped Godot 4.4.1 Templates** workflow (`build-godot-templates.yml`) to publish them to the `godot-templates-4.4.1` release tag for `deploy.yml` and `build-tv-apk.yml`.

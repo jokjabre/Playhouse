@@ -1,0 +1,117 @@
+name: Build Stripped Godot 4.4.1 Templates
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Which stripped templates to compile'
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - web
+          - android
+
+permissions:
+  contents: write
+
+jobs:
+  build-web-template:
+    if: ${{ (inputs.target || 'all') == 'all' || inputs.target == 'web' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build template builder image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/godot-android/stripped-templates
+          file: docker/godot-android/stripped-templates/Dockerfile
+          load: true
+          tags: playhouse-godot-template-builder:4.4.1
+          cache-from: type=gha,scope=godot-tpl-builder
+          cache-to: type=gha,scope=godot-tpl-builder,mode=max
+
+      - name: Compile stripped Web template
+        run: |
+          mkdir -p out-web
+          docker run --rm --init \
+            -v "$PWD/out-web:/out" \
+            playhouse-godot-template-builder:4.4.1 \
+            --target web --out /out
+          ls -lh out-web
+
+      - name: Upload Web template artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stripped-web-template
+          path: |
+            out-web/web_nothreads_release.zip
+            out-web/version.txt
+            out-web/template-manifest.json
+
+  build-android-template:
+    if: ${{ (inputs.target || 'all') == 'all' || inputs.target == 'android' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build template builder image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/godot-android/stripped-templates
+          file: docker/godot-android/stripped-templates/Dockerfile
+          load: true
+          tags: playhouse-godot-template-builder:4.4.1
+          cache-from: type=gha,scope=godot-tpl-builder
+          cache-to: type=gha,scope=godot-tpl-builder,mode=max
+
+      - name: Compile stripped Android template
+        run: |
+          mkdir -p out-android
+          docker run --rm --init \
+            -v "$PWD/out-android:/out" \
+            playhouse-godot-template-builder:4.4.1 \
+            --target android --out /out
+          ls -lh out-android
+
+      - name: Upload Android template artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stripped-android-template
+          path: |
+            out-android/android_release.apk
+            out-android/version.txt
+            out-android/template-manifest.json
+
+  publish-templates:
+    needs: [build-web-template, build-android-template]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built templates
+        uses: actions/download-artifact@v4
+        with:
+          path: templates-out
+          merge-multiple: true
+
+      - name: Publish to godot-templates-4.4.1 release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: godot-templates-4.4.1
+          name: Stripped Godot 4.4.1 Export Templates
+          prerelease: true
+          make_latest: 'false'
+          body: |
+            Custom-compiled minimal Godot `4.4.1-stable` release export templates for Playhouse (`optimize=size lto=full`, `text_server_fb`, unused physics/XR/importer/codec modules stripped).
+          files: |
+            templates-out/*

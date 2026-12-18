@@ -173,6 +173,17 @@ jobs:
             echo "::warning::No ANDROID_KEYSTORE_BASE64 secret configured; building with a temporary signing key (future updates will require uninstalling first). Run ./scripts/generate-android-keystore.sh to enable in-place updates."
           fi
 
+      - name: Download stripped Android export template (if available)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p docker/godot-android/.stripped-templates
+          gh release download godot-templates-4.4.1 \
+            -R "${GITHUB_REPOSITORY}" \
+            -p android_release.apk \
+            -D docker/godot-android/.stripped-templates \
+            --clobber || echo "No stripped Android template release found; using stock template."
+
       - name: Build signed native Godot 4 Android TV APKs (universal + ABI-split)
         env:
           PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
