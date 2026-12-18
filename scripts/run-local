@@ -1,0 +1,270 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+IMAGE_NAME="${PLAYHOUSE_GODOT_IMAGE:-playhouse-godot-android}"
+PORT="${PORT:-3000}"
+
+WITH_APK=false
+NO_BUILD=false
+REBUILD_IMAGE=false
+RUN_TESTS=false
+SERVE_MODE="dev"
+OPEN_BROWSER=true
+
+usage() {
+  cat <<EOF
+Usage: sudo ./scripts/run-local [options]
+
+Builds everything locally (Docker image if needed, Godot Web export, and PWA)
+and starts a local web server to inspect Playhouse in a browser.
+
+Options:
+  --port <port>      Port for the local web server (default: ${PORT})
+  --release          Build production PWA bundle (dist/) and serve with vite preview
+  --dev              Serve with Vite dev server with HMR (default)
+  --with-apk         Also build the Android TV APK (playhouse-tv.apk) via Docker
+  --with-tests       Run Godot GDScript tests, TypeScript lint, and Node tests
+  --no-build         Skip Docker builds (Godot Web export / APK / image)
+  --rebuild-image    Force rebuild of the ${IMAGE_NAME} Docker image
+  --no-open          Do not automatically open the browser
+  -h, --help         Show this help message
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --port)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "ERROR: --port requires a value." >&2
+        exit 1
+      fi
+      PORT="$2"
+      shift 2
+      ;;
+    --release)
+      SERVE_MODE="preview"
+      shift
+      ;;
+    --dev)
+      SERVE_MODE="dev"
+      shift
+      ;;
+    --with-apk)
+      WITH_APK=true
+      shift
+      ;;
+    --with-tests)
+      RUN_TESTS=true
+      shift
+      ;;
+    --no-build)
+      NO_BUILD=true
+      shift
+      ;;
+    --rebuild-image)
+      REBUILD_IMAGE=true
+      shift
+      ;;
+    --skip-tests)
+      RUN_TESTS=false
+      shift
+      ;;
+    --no-open)
+      OPEN_BROWSER=false
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "ERROR: Unknown option: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+run_as_user() {
+  if [[ "${EUID}" -eq 0 && -n "${SUDO_USER:-}" ]]; then
+    sudo -u "${SUDO_USER}" -- env "PATH=${PATH}" "$@"
+  else
+    "$@"
+  fi
+}
+
+fix_ownership() {
+  if [[ "${EUID}" -eq 0 && -n "${SUDO_USER:-}" ]]; then
+    local group_name
+    group_name="$(id -gn "${SUDO_USER}")"
+    for target in "$@"; do
+      if [[ -e "${target}" ]]; then
+        chown -R "${SUDO_USER}:${group_name}" "${target}"
+      fi
+    done
+  fi
+}
+
+ensure_docker_running() {
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "ERROR: docker is not installed or not on PATH." >&2
+    exit 1
+  fi
+
+  if docker info >/dev/null 2>&1; then
+    echo "==> Docker daemon is already running."
+    return 0
+  fi
+
+  echo "==> Docker daemon is not running. Starting Docker service..."
+  if [[ "${EUID}" -ne 0 ]]; then
+    echo "ERROR: Docker is not running and script was not started as root/sudo." >&2
+    echo "       Run: sudo ./scripts/run-local" >&2
+    exit 1
+  fi
+
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl start docker
+  elif command -v service >/dev/null 2>&1; then
+    service docker start
+  else
+    echo "ERROR: Neither systemctl nor service is available to start Docker." >&2
+    exit 1
+  fi
+
+  local attempts=0
+  while ! docker info >/dev/null 2>&1; do
+    attempts=$((attempts + 1))
+    if [[ "${attempts}" -ge 30 ]]; then
+      echo "ERROR: Docker daemon did not become ready within 30 seconds." >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  echo "==> Docker daemon is ready."
+}
+
+ensure_docker_image() {
+  if [[ "${REBUILD_IMAGE}" == "true" ]] || ! docker image inspect "${IMAGE_NAME}" >/dev/null 2>&1; then
+    echo "==> Building Docker image '${IMAGE_NAME}' from docker/godot-android..."
+    docker build -t "${IMAGE_NAME}" "${REPO_ROOT}/docker/godot-android"
+  else
+    echo "==> Using existing Docker image '${IMAGE_NAME}'."
+  fi
+}
+
+ensure_node_deps() {
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "ERROR: npm is not installed or not on PATH." >&2
+    exit 1
+  fi
+
+  if [[ ! -d "${REPO_ROOT}/node_modules" ]]; then
+    echo "==> Installing Node dependencies..."
+    if [[ -f "${REPO_ROOT}/package-lock.json" ]]; then
+      run_as_user npm ci
+    else
+      run_as_user npm install
+    fi
+  fi
+}
+
+open_browser_url() {
+  local url="$1"
+  if [[ "${OPEN_BROWSER}" != "true" ]]; then
+    return 0
+  fi
+  if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+    return 0
+  fi
+  if command -v xdg-open >/dev/null 2>&1; then
+    run_as_user xdg-open "${url}" >/dev/null 2>&1 &
+  fi
+}
+
+cd "${REPO_ROOT}"
+
+if [[ "${NO_BUILD}" != "true" || "${RUN_TESTS}" == "true" ]]; then
+  ensure_docker_running
+  ensure_docker_image
+fi
+
+if [[ "${RUN_TESTS}" == "true" ]]; then
+  echo "==> Running Godot headless tests in Docker..."
+  "${REPO_ROOT}/docker/godot-android/run-tests.sh"
+fi
+
+if [[ "${NO_BUILD}" == "true" ]]; then
+  echo "==> Skipping Docker builds (--no-build)."
+  if [[ ! -s "${REPO_ROOT}/public/godot/playhouse.js" ]]; then
+    echo "WARNING: ${REPO_ROOT}/public/godot/playhouse.js not found; Godot Web viewport will not load until built." >&2
+  fi
+else
+  echo "==> Building Godot Web export in Docker..."
+  "${REPO_ROOT}/docker/godot-android/build-web.sh"
+  fix_ownership "${REPO_ROOT}/public/godot" "${REPO_ROOT}/tv-godot/.godot"
+
+  if [[ "${WITH_APK}" == "true" ]]; then
+    echo "==> Building Android TV APK in Docker..."
+    "${REPO_ROOT}/docker/godot-android/build-apk.sh"
+    fix_ownership "${REPO_ROOT}/playhouse-tv.apk"
+  fi
+fi
+
+ensure_node_deps
+
+if [[ "${RUN_TESTS}" == "true" ]]; then
+  echo "==> Running TypeScript lint and Node contract tests..."
+  run_as_user npm run lint
+  run_as_user npm test
+fi
+
+if [[ "${SERVE_MODE}" == "preview" ]]; then
+  echo "==> Building PWA production bundle (dist/)..."
+  run_as_user npm run build
+fi
+
+SERVER_PID=""
+cleanup() {
+  if [[ -n "${SERVER_PID}" ]] && kill -0 "${SERVER_PID}" >/dev/null 2>&1; then
+    kill "${SERVER_PID}" >/dev/null 2>&1 || true
+    wait "${SERVER_PID}" 2>/dev/null || true
+  fi
+}
+trap cleanup INT TERM EXIT
+
+LOCAL_URL="http://localhost:${PORT}"
+echo ""
+echo "==> Starting local server (${SERVE_MODE}) on ${LOCAL_URL}..."
+if [[ "${SERVE_MODE}" == "dev" ]]; then
+  run_as_user npm run dev -- --host 0.0.0.0 --port "${PORT}" &
+else
+  run_as_user npm run preview -- --host 0.0.0.0 --port "${PORT}" &
+fi
+SERVER_PID=$!
+
+# Wait briefly for the server to start listening before opening the browser
+for _ in $(seq 1 30); do
+  if ! kill -0 "${SERVER_PID}" >/dev/null 2>&1; then
+    echo "ERROR: Local server exited unexpectedly." >&2
+    exit 1
+  fi
+  if command -v curl >/dev/null 2>&1 && curl -fsS -o /dev/null "${LOCAL_URL}" 2>/dev/null; then
+    break
+  fi
+  sleep 0.5
+done
+
+echo ""
+echo "============================================================"
+echo "  Playhouse is running locally!"
+echo "  PWA Studio:        ${LOCAL_URL}"
+echo "  Godot Standalone:  ${LOCAL_URL}/godot/playhouse.html"
+echo "  Press Ctrl+C to stop the server."
+echo "============================================================"
+echo ""
+
+open_browser_url "${LOCAL_URL}"
+wait "${SERVER_PID}"
