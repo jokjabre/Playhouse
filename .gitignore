@@ -72,4 +72,4 @@ playhouse-tv-dev.apk
 *.p12
 *.base64.txt
 public/godot/
-
+public/assets/
