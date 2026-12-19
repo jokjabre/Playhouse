@@ -89,7 +89,7 @@ export function LibraryTab({
         return;
       }
       onSelectPreset(parsed);
-      setStatusMessage(`Loaded "${parsed.name}"`);
+      setStatusMessage(null);
     };
     reader.readAsText(file);
   };
@@ -249,7 +249,7 @@ export function LibraryTab({
               favoriteIds={favoriteIds}
               onSelectPreset={(preset) => {
                 onSelectPreset(preset);
-                setStatusMessage(`Loaded "${preset.name}"`);
+                setStatusMessage(null);
               }}
               onToggleFavorite={onToggleFavorite}
               onDeletePreset={onDeletePreset}

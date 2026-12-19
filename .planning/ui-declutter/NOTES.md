@@ -113,3 +113,7 @@ Status: SUCCESS
   - `Escape` closes topmost overlay (Lineup, Workshop, Settings): PASS
   - Uncaught `pageerror`s: 0 (`[]`)
   - React/JS console errors: 0 (pre-existing `public/godot/playhouse.js` / `playhouse.pck` WASM engine booted in headless Chromium and logged pre-existing Godot/WebGL messages: `editor/movie_writer/*` & `PhysicsServer3D/2D` dummy warnings, GDScript `Image.create()` parse/compile errors in `res://src/ui/qr_matrix.gd:88` / `res://src/app/shader_warmup.gd:58` / `res://src/main.gd:0`, and Chromium WebGL `GPU stall due to ReadPixels` warnings).
+
+## T5.4 — Human visual sign-off
+- **Result:** APPROVED (all waves flipped to `done` in `.planning/PLAN-REGISTRY.md`).
+- **Follow-up tweak:** Removed the `Loaded "<preset>"` status banner in `src/ui/lineup/LibraryTab.tsx` (now clears any prior status message instead of shifting layout).
