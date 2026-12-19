@@ -9,8 +9,8 @@ import {
   Moon,
   Pause,
   Play,
-  Radio,
   RotateCcw,
+  Settings,
   Shuffle,
   Siren,
   SlidersHorizontal,
@@ -61,6 +61,7 @@ interface RaceHudProps {
   recordedSeconds?: number;
   remoteRoomCode?: string | null;
   hasSavedTvCode?: boolean;
+  perfWarning?: boolean;
   inspectorOpen?: boolean;
   touchInputRef?: { current: TouchDriveInput };
   onTouchDriveChange?: () => void;
@@ -70,7 +71,7 @@ interface RaceHudProps {
   onToggleMute: () => void;
   onOpenShows?: () => void;
   onOpenInspector?: () => void;
-  onOpenTvModal?: () => void;
+  onOpenSettings?: () => void;
   onOpenGarage?: () => void;
   onTogglePause?: () => void;
   onRestart?: () => void;
@@ -139,6 +140,26 @@ function formatDuration(totalSec: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function getSettingsTitle(
+  remoteRoomCode: string | null,
+  isRemotePaired: boolean,
+  hasSavedTvCode: boolean,
+  perfWarning: boolean,
+): string {
+  const statusParts: string[] = [];
+  if (remoteRoomCode) {
+    statusParts.push(`Paired: ${remoteRoomCode}`);
+  } else if (isRemotePaired) {
+    statusParts.push('Remote Paired');
+  } else if (hasSavedTvCode) {
+    statusParts.push('Saved TV');
+  }
+  if (perfWarning) {
+    statusParts.push('Low FPS');
+  }
+  return statusParts.length > 0 ? `Settings (${statusParts.join(' · ')})` : 'Settings';
+}
+
 function useIsDesktop(): boolean {
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -181,6 +202,7 @@ export function RaceHud({
   recordedSeconds = 0,
   remoteRoomCode = null,
   hasSavedTvCode = false,
+  perfWarning = false,
   inspectorOpen = false,
   touchInputRef,
   onTouchDriveChange,
@@ -190,7 +212,7 @@ export function RaceHud({
   onToggleMute,
   onOpenShows,
   onOpenInspector,
-  onOpenTvModal,
+  onOpenSettings,
   onOpenGarage,
   onTogglePause,
   onRestart,
@@ -454,20 +476,8 @@ export function RaceHud({
 
       {/* 3-Zone Top Toolbar */}
       <div className="relative z-20 w-full flex items-center justify-between gap-2">
-        {/* Left Zone: Top-Left Status Cluster (Remote Paired) */}
-        <div className="pointer-events-none flex items-center gap-2 shrink-0 min-w-0">
-          {isRemotePaired && (
-            <div
-              data-testid="hud-remote-paired-indicator"
-              aria-label="Phone remote paired"
-              title="Live Remote Paired"
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 px-2.5 py-1 text-[11px] font-bold text-emerald-300 shadow-lg bg-slate-900/80"
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
-              <Radio className="w-3.5 h-3.5" aria-hidden="true" />
-            </div>
-          )}
-        </div>
+        {/* Left Zone: Empty in W1 (Lineup launcher added in W2) */}
+        <div className="pointer-events-none flex items-center gap-2 shrink-0 min-w-0" />
 
         {/* Center Zone (Desktop >= 768px): Floating Control Pill */}
         <div
@@ -853,34 +863,35 @@ export function RaceHud({
             )}
           </div>
 
-          {/* TV & Devices Button */}
+          {/* Settings Button */}
           <button
             type="button"
-            data-testid="hud-tv-button"
-            aria-label="TV and Devices"
-            title={
-              remoteRoomCode
-                ? `TV & Devices (Paired: ${remoteRoomCode})`
-                : hasSavedTvCode
-                  ? 'TV & Devices (Saved TV)'
-                  : 'TV & Devices'
-            }
+            data-testid="hud-settings-button"
+            aria-label="Settings"
+            title={getSettingsTitle(remoteRoomCode, isRemotePaired, hasSavedTvCode, perfWarning)}
             onClick={() => {
               onUserInteract();
-              if (onOpenTvModal) {
-                onOpenTvModal();
+              if (onOpenSettings) {
+                onOpenSettings();
               } else {
                 handleOpenMenu();
               }
             }}
             className={`${toolBtnBase} relative`}
           >
-            <Tv className="w-4 h-4 shrink-0" />
+            <Settings className="w-4 h-4 shrink-0" />
             {hasTvOrRemoteActive && (
               <span
-                data-testid="hud-tv-active-dot"
+                data-testid="hud-settings-remote-dot"
                 aria-hidden="true"
                 className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-slate-900"
+              />
+            )}
+            {perfWarning && (
+              <span
+                data-testid="hud-settings-perf-dot"
+                aria-hidden="true"
+                className="absolute bottom-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-slate-900"
               />
             )}
           </button>

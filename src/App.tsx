@@ -55,6 +55,7 @@ import { OfflineIndicator } from './ui/controls/PWAInstallButton';
 import { PinnedFpsBadge } from './ui/hud/PinnedFpsBadge';
 import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
 import { loadPinFpsPreference, savePinFpsPreference } from './ui/hud/fpsPinPreference';
+import { useLowFpsWarning } from './ui/hud/useLowFpsWarning';
 import type { DiagnosticsListener } from './ui/hud/useRenderDiagnostics';
 import { isBackKey, useTvSpatialNavigation } from './ui/navigation/tvNavigation';
 import type { SettingsSectionId } from './ui/settings/SettingsModal';
@@ -263,6 +264,8 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setPinFps(pinned);
     savePinFpsPreference(pinned);
   }, []);
+
+  const perfWarning = useLowFpsWarning(registerDiagListener);
 
   const clearHudHideTimer = useCallback(() => {
     if (hudHideTimerRef.current !== null) {
@@ -730,6 +733,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           recordedSeconds={recorder.recordedSeconds}
           remoteRoomCode={tvRemote.remoteRoomCode}
           hasSavedTvCode={Boolean(tvRemote.savedTvRoomCode)}
+          perfWarning={perfWarning}
           inspectorOpen={uiTier === 'inspector'}
           touchInputRef={touchInputRef}
           onTouchDriveChange={handleSyncTouchDriveInput}
@@ -739,7 +743,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onToggleMute={handleToggleMute}
           onOpenShows={handleOpenShows}
           onOpenInspector={handleToggleInspector}
-          onOpenTvModal={() => handleOpenSettings('devices')}
+          onOpenSettings={() => handleOpenSettings()}
           onOpenGarage={handleOpenGarage}
           onTogglePause={handleTogglePause}
           onRestart={handleRestartShow}
