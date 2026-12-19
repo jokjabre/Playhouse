@@ -4,6 +4,7 @@ import type { TouchDriveInput } from '../../rendering/inputController';
 import type { RecorderStatus } from '../../rendering/recorder/types';
 import type { CameraMode, DriveMode, LightingMode, SirenMode, ViewportFraming } from '../../types';
 import { HudLeftCorner } from './HudLeftCorner';
+import { HudMobileRibbon } from './HudMobileRibbon';
 import { HudRibbon } from './HudRibbon';
 import { HudRightCorner } from './HudRightCorner';
 import { useIsDesktop } from './useIsDesktop';
@@ -138,59 +139,83 @@ export function RaceHud(props: RaceHudProps) {
           onUserInteract={onUserInteract}
         />
 
-        <HudRibbon
-          showName={showName}
-          cameraMode={props.cameraMode}
-          driveMode={driveMode}
-          isPaused={props.isPaused}
-          simSpeed={props.simSpeed}
-          lightingMode={props.lightingMode}
-          hasEmergencyVehicles={props.hasEmergencyVehicles}
-          sirenMode={props.sirenMode}
-          muted={muted}
-          cleanRecordingMode={cleanRecordingMode}
-          viewportFraming={props.viewportFraming}
-          recorderSupported={props.recorderSupported}
-          recorderStatus={props.recorderStatus}
-          recordedSeconds={props.recordedSeconds}
-          hideBar={hideBar}
-          isDesktop={isDesktop}
-          onOpenLineup={handleOpenLineup}
-          onTogglePause={handleTogglePause}
-          onRestart={props.onRestart}
-          onShuffleTrack={props.onShuffleTrack}
-          onCycleSpeed={props.onCycleSpeed}
-          onSelectCamera={props.onSelectCamera}
-          onCycleLighting={props.onCycleLighting}
-          onCycleDriveMode={props.onCycleDriveMode}
-          onOpenGarage={props.onOpenGarage}
-          onCycleSiren={props.onCycleSiren}
-          onToggleMute={props.onToggleMute}
-          onChangeFraming={props.onChangeFraming}
-          onToggleCleanMode={props.onToggleCleanMode}
-          onStartRecord={props.onStartRecord}
-          onStopRecord={props.onStopRecord}
-          onUserInteract={onUserInteract}
-        />
+        {isDesktop ? (
+          <HudRibbon
+            showName={showName}
+            cameraMode={props.cameraMode}
+            driveMode={driveMode}
+            isPaused={props.isPaused}
+            simSpeed={props.simSpeed}
+            lightingMode={props.lightingMode}
+            hasEmergencyVehicles={props.hasEmergencyVehicles}
+            sirenMode={props.sirenMode}
+            muted={muted}
+            cleanRecordingMode={cleanRecordingMode}
+            viewportFraming={props.viewportFraming}
+            recorderSupported={props.recorderSupported}
+            recorderStatus={props.recorderStatus}
+            recordedSeconds={props.recordedSeconds}
+            hideBar={hideBar}
+            onOpenLineup={handleOpenLineup}
+            onTogglePause={handleTogglePause}
+            onRestart={props.onRestart}
+            onShuffleTrack={props.onShuffleTrack}
+            onCycleSpeed={props.onCycleSpeed}
+            onSelectCamera={props.onSelectCamera}
+            onCycleLighting={props.onCycleLighting}
+            onCycleDriveMode={props.onCycleDriveMode}
+            onOpenGarage={props.onOpenGarage}
+            onCycleSiren={props.onCycleSiren}
+            onToggleMute={props.onToggleMute}
+            onChangeFraming={props.onChangeFraming}
+            onToggleCleanMode={props.onToggleCleanMode}
+            onStartRecord={props.onStartRecord}
+            onStopRecord={props.onStopRecord}
+            onUserInteract={onUserInteract}
+          />
+        ) : (
+          <HudMobileRibbon
+            showName={showName}
+            cameraMode={props.cameraMode}
+            driveMode={driveMode}
+            isPaused={props.isPaused}
+            simSpeed={props.simSpeed}
+            lightingMode={props.lightingMode}
+            hasEmergencyVehicles={props.hasEmergencyVehicles}
+            sirenMode={props.sirenMode}
+            muted={muted}
+            cleanRecordingMode={cleanRecordingMode}
+            viewportFraming={props.viewportFraming}
+            recorderSupported={props.recorderSupported}
+            recorderStatus={props.recorderStatus}
+            recordedSeconds={props.recordedSeconds}
+            hideBar={hideBar}
+            onOpenLineup={handleOpenLineup}
+            onTogglePause={handleTogglePause}
+            onRestart={props.onRestart}
+            onShuffleTrack={props.onShuffleTrack}
+            onCycleSpeed={props.onCycleSpeed}
+            onSelectCamera={props.onSelectCamera}
+            onCycleLighting={props.onCycleLighting}
+            onCycleDriveMode={props.onCycleDriveMode}
+            onOpenGarage={props.onOpenGarage}
+            onCycleSiren={props.onCycleSiren}
+            onToggleMute={props.onToggleMute}
+            onChangeFraming={props.onChangeFraming}
+            onToggleCleanMode={props.onToggleCleanMode}
+            onStartRecord={props.onStartRecord}
+            onStopRecord={props.onStopRecord}
+            onUserInteract={onUserInteract}
+          />
+        )}
 
         <HudRightCorner
-          showName={showName}
-          cameraMode={props.cameraMode}
-          muted={muted}
-          hasEmergencyVehicles={props.hasEmergencyVehicles}
-          sirenMode={props.sirenMode}
           isRemotePaired={props.isRemotePaired}
           remoteRoomCode={props.remoteRoomCode}
           hasSavedTvCode={props.hasSavedTvCode}
           perfWarning={props.perfWarning}
           workshopOpen={props.workshopOpen}
           hideBar={hideBar}
-          isDesktop={isDesktop}
-          onSelectCamera={props.onSelectCamera}
-          onShuffleTrack={props.onShuffleTrack}
-          onCycleSiren={props.onCycleSiren}
-          onToggleMute={props.onToggleMute}
-          onOpenLineup={handleOpenLineup}
           onOpenWorkshop={handleOpenWorkshop}
           onOpenSettings={props.onOpenSettings}
           onUserInteract={onUserInteract}

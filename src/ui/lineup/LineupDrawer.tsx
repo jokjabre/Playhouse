@@ -89,7 +89,7 @@ export function LineupDrawer({
         role="dialog"
         aria-label="Lineup"
         data-testid="lineup-drawer"
-        className="fixed inset-y-0 left-0 z-30 w-full md:w-[480px] border-r border-white/15 bg-slate-900/90 backdrop-blur-md text-slate-100 shadow-2xl flex flex-col safe-area-inset"
+        className="fixed inset-y-0 left-0 z-30 w-full md:w-[480px] md:border-r border-white/15 bg-slate-900/90 backdrop-blur-md text-slate-100 shadow-2xl flex flex-col safe-area-inset"
       >
         {/* Header */}
         <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">

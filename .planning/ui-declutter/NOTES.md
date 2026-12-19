@@ -84,3 +84,9 @@ Status: SUCCESS
 - **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
 - **Changes:** Created `src/ui/workshop/LookTab.tsx`; trimmed `src/ui/workshop/{TrackTab,FleetTab,PhysicsTab,CameraDirectorTab,WorkshopDrawer}.tsx` and `src/App.tsx`; deleted `src/ui/workshop/{LookAndSoundTab,SceneComposerSection,RecorderBar}.tsx`.
 - **Deviations:** None.
+
+## T5.1 — Mobile layout (< 768 px)
+- **Model tier:** `flash`
+- **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green; Playwright Chromium screenshots verified at `375x667` and `768x1024`)
+- **Changes:** Created `src/ui/hud/{HudMobileRibbon.tsx,HudOverflowSheet.tsx}` and 6 screenshots in `.planning/ui-declutter/screenshots/`; updated `src/ui/hud/{hudStyles.ts,HudRightCorner.tsx,RaceHud.tsx,HudRibbon.tsx,CameraSplitButton.tsx}`, `src/ui/settings/SettingsModal.tsx`, `src/ui/lineup/LineupDrawer.tsx`, `src/ui/workshop/WorkshopDrawer.tsx`.
+- **Deviations:** None.

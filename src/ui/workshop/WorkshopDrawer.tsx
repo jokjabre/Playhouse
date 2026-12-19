@@ -82,7 +82,7 @@ export function WorkshopDrawer({
       role="dialog"
       aria-label="Workshop"
       data-testid="workshop-drawer"
-      className="fixed inset-y-0 right-0 z-30 w-full md:w-[420px] border-l border-white/15 bg-slate-900/90 backdrop-blur-md text-slate-100 shadow-2xl flex flex-col safe-area-inset"
+      className="fixed inset-y-0 right-0 z-30 w-full md:w-[420px] md:border-l border-white/15 bg-slate-900/90 backdrop-blur-md text-slate-100 shadow-2xl flex flex-col safe-area-inset"
     >
       {/* Compact Header */}
       <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">

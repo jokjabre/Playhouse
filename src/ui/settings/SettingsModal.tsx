@@ -134,11 +134,11 @@ export function SettingsModal({
       aria-label="Settings"
       aria-modal="true"
       data-testid="settings-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 md:p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[740px] max-h-[90vh] flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-900/95 shadow-2xl text-slate-100"
+        className="w-full h-full md:h-auto md:max-w-[740px] md:max-h-[90vh] flex flex-col overflow-hidden rounded-none md:rounded-2xl border-0 md:border md:border-white/15 bg-slate-900/95 shadow-2xl text-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -161,10 +161,10 @@ export function SettingsModal({
             data-testid="settings-close"
             data-tv-autofocus="true"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
+            className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
             aria-label="Close Settings"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 

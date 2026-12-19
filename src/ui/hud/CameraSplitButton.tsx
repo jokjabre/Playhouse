@@ -7,7 +7,6 @@ import { CAMERA_MODES } from './hudStyles';
 interface CameraSplitButtonProps {
   cameraMode: CameraMode;
   hideBar: boolean;
-  isDesktop: boolean;
   onSelectCamera: (mode: CameraMode) => void;
   onUserInteract: () => void;
 }
@@ -15,7 +14,6 @@ interface CameraSplitButtonProps {
 export function CameraSplitButton({
   cameraMode,
   hideBar,
-  isDesktop,
   onSelectCamera,
   onUserInteract,
 }: CameraSplitButtonProps) {
@@ -72,7 +70,7 @@ export function CameraSplitButton({
       <div className="flex items-center rounded-xl border border-white/10 bg-slate-800/75 overflow-hidden">
         <button
           type="button"
-          data-testid={isDesktop ? 'hud-camera-cycle' : undefined}
+          data-testid="hud-camera-cycle"
           aria-label={`Camera: ${activeCameraShort}. Cycle camera`}
           title={`Cycle Camera (${activeCameraShort})`}
           onClick={() => {

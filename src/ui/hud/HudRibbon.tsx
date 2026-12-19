@@ -38,7 +38,6 @@ interface HudRibbonProps {
   recorderStatus?: RecorderStatus;
   recordedSeconds?: number;
   hideBar: boolean;
-  isDesktop: boolean;
   onOpenLineup: () => void;
   onTogglePause: () => void;
   onRestart?: () => void;
@@ -77,7 +76,6 @@ export function HudRibbon({
   recorderStatus = 'idle',
   recordedSeconds = 0,
   hideBar,
-  isDesktop,
   onOpenLineup,
   onTogglePause,
   onRestart,
@@ -115,7 +113,7 @@ export function HudRibbon({
       {/* Group 1: Active Show Badge */}
       <button
         type="button"
-        data-testid={isDesktop ? 'hud-show-badge' : undefined}
+        data-testid="hud-show-badge"
         aria-label={`Active Show: ${showName}. Open Lineup`}
         title={`Lineup: ${showName}`}
         onClick={onOpenLineup}
@@ -160,7 +158,7 @@ export function HudRibbon({
 
       <button
         type="button"
-        data-testid={isDesktop ? 'hud-new-track' : undefined}
+        data-testid="hud-new-track"
         aria-label="New Track"
         title="New Track (N)"
         onClick={() => {
@@ -193,7 +191,6 @@ export function HudRibbon({
       <CameraSplitButton
         cameraMode={cameraMode}
         hideBar={hideBar}
-        isDesktop={isDesktop}
         onSelectCamera={onSelectCamera}
         onUserInteract={onUserInteract}
       />
@@ -254,7 +251,7 @@ export function HudRibbon({
       {hasEmergencyVehicles && onCycleSiren && (
         <button
           type="button"
-          data-testid={isDesktop ? 'hud-siren-cycle' : undefined}
+          data-testid="hud-siren-cycle"
           aria-label={`Sirens: ${SIREN_LABELS[sirenMode]}`}
           title={`Cycle Sirens (${SIREN_LABELS[sirenMode]})`}
           onClick={() => {
@@ -279,7 +276,7 @@ export function HudRibbon({
       {/* Group 5: Mute + Record Split */}
       <button
         type="button"
-        data-testid={isDesktop ? 'hud-mute-toggle' : undefined}
+        data-testid="hud-mute-toggle"
         aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
         title={muted ? 'Unmute (M)' : 'Mute (M)'}
         onClick={() => {

@@ -36,7 +36,7 @@ export const FRAMING_OPTIONS: Array<{ id: ViewportFraming; label: string }> = [
 ];
 
 export const toolBtnBase =
-  'min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] md:min-w-[40px] md:min-h-[40px] rounded-xl border border-white/15 text-white bg-slate-900/85 backdrop-blur-md hover:bg-slate-800/95 active:scale-95 flex items-center justify-center cursor-pointer shadow-xl transition-all';
+  'min-w-[40px] min-h-[40px] rounded-xl border border-white/15 text-white bg-slate-900/85 backdrop-blur-md hover:bg-slate-800/95 active:scale-95 flex items-center justify-center cursor-pointer shadow-xl transition-all';
 
 export const pillBtnBase =
   'h-9 px-2.5 rounded-xl text-xs font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95';
