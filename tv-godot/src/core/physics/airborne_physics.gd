@@ -209,6 +209,7 @@ static func _collide_deck_and_settle(
 		var cur_deck_h: float = maxf(0.02, settle_rel.dot(track_below.normal))
 
 		racer.airborne = false
+		racer.outside_barrier = false
 		racer.air_time = 0.0
 		racer.bounce_count = 0
 		racer.speed = racer.vel.dot(track_below.tangent)
@@ -249,17 +250,19 @@ static func _collide_side_rails(
 	center_rel: Vector3,
 	cfg: PresetTypes.PhysicsConfigData,
 	fp: float,
-	scratch: RigidBody.PhysicsScratch
+	scratch: RigidBody.PhysicsScratch,
+	full_height_barrier: bool = false
 ) -> void:
 	var below_rail_geo := TrackGeometry.compute_track_rail_geometry_into(
 		track_below,
 		cfg.rail_height,
 		scratch.below_rail_geo
 	)
+	if track_below.is_gap:
+		return
 	var center_flat_x: float = center_rel.dot(below_rail_geo.flat_right)
-	if (
-		track_below.is_gap
-		or center_flat_x < below_rail_geo.left_wall_x - 0.22
+	if not full_height_barrier and (
+		center_flat_x < below_rail_geo.left_wall_x - 0.22
 		or center_flat_x > below_rail_geo.right_wall_x + 0.22
 	):
 		return
@@ -278,13 +281,23 @@ static func _collide_side_rails(
 		var pt_x: float = rel_p.dot(below_rail_geo.flat_right)
 		var pt_y: float = rel_p.dot(below_rail_geo.flat_up)
 
-		if pt_y >= below_rail_geo.right_floor_y - 0.14 and pt_y <= below_rail_geo.right_top_y + 0.04:
+		var in_right_y: bool = (
+			pt_y >= below_rail_geo.right_floor_y - 0.65
+			if full_height_barrier
+			else (pt_y >= below_rail_geo.right_floor_y - 0.14 and pt_y <= below_rail_geo.right_top_y + 0.04)
+		)
+		if in_right_y:
 			var right_over: float = pt_x - (below_rail_geo.right_wall_x - 0.02)
 			if right_over > max_right_pen:
 				max_right_pen = right_over
 				has_right_pen = true
 				right_pen_pt = p_world
-		if pt_y >= below_rail_geo.left_floor_y - 0.14 and pt_y <= below_rail_geo.left_top_y + 0.04:
+		var in_left_y: bool = (
+			pt_y >= below_rail_geo.left_floor_y - 0.65
+			if full_height_barrier
+			else (pt_y >= below_rail_geo.left_floor_y - 0.14 and pt_y <= below_rail_geo.left_top_y + 0.04)
+		)
+		if in_left_y:
 			var left_over: float = below_rail_geo.left_wall_x + 0.02 - pt_x
 			if left_over > max_left_pen:
 				max_left_pen = left_over
@@ -306,6 +319,10 @@ static func _collide_side_rails(
 		)
 		if hit_spd > 0.4:
 			racer.wall_scrub = minf(1.0, hit_spd * 0.25)
+		if full_height_barrier:
+			var out_v: float = racer.vel.dot(below_rail_geo.flat_right)
+			if out_v > 0.0:
+				racer.vel = racer.vel - below_rail_geo.flat_right * (out_v * (1.0 + rail_rest * 0.5))
 	elif has_left_pen and max_left_pen > 0.0:
 		var inward: Vector3 = below_rail_geo.flat_right
 		racer.pos = racer.pos + inward * max_left_pen
@@ -320,6 +337,10 @@ static func _collide_side_rails(
 		)
 		if hit_spd > 0.4:
 			racer.wall_scrub = minf(1.0, hit_spd * 0.25)
+		if full_height_barrier:
+			var out_v: float = racer.vel.dot(below_rail_geo.flat_right)
+			if out_v < 0.0:
+				racer.vel = racer.vel - below_rail_geo.flat_right * (out_v * (1.0 + rail_rest * 0.5))
 
 
 static func step_airborne_physics(
@@ -422,6 +443,26 @@ static func step_airborne_physics(
 
 	var center_rel: Vector3 = racer.pos - track_below.pos
 	var center_h: float = center_rel.dot(track_below.normal)
+	if active_cfg.prevent_fall_off_track and track_below.is_gap:
+		var gap_rg := TrackGeometry.compute_track_rail_geometry_into(
+			track_below,
+			active_cfg.rail_height,
+			sc.below_rail_geo
+		)
+		var gap_flat_x: float = center_rel.dot(gap_rg.flat_right)
+		if (
+			gap_flat_x < gap_rg.left_wall_x - 0.20
+			or gap_flat_x > gap_rg.right_wall_x + 0.20
+			or center_h < -0.55
+		):
+			racer.outside_barrier = true
+
+	var can_barrier_contain: bool = (
+		active_cfg.prevent_fall_off_track
+		and not track_below.is_gap
+		and not racer.outside_barrier
+		and center_h > -0.85
+	)
 	var above_track_band: bool = center_h > -0.85 and racer.air_time > 0.035
 
 	if above_track_band:
@@ -432,7 +473,11 @@ static func step_airborne_physics(
 		)
 		if _collide_deck_and_settle(racer, course, track_below, active_cfg, fp, respawn_25, sc):
 			return
-		_collide_side_rails(racer, track_below, center_rel, active_cfg, fp, sc)
+
+	if can_barrier_contain:
+		_collide_side_rails(racer, track_below, center_rel, active_cfg, fp, sc, true)
+	elif above_track_band:
+		_collide_side_rails(racer, track_below, center_rel, active_cfg, fp, sc, false)
 
 	var fallback_s: float = racer.s + (3.0 if course.is_endless_demo else 2.5)
 	var clustered_s: float = (

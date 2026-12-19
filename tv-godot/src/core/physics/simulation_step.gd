@@ -20,6 +20,7 @@ const FLAG_DRAFTING: int = 1 << 12
 const FLAG_RUBBER_BAND_ACTIVE: int = 1 << 13
 const FLAG_JUST_BOOSTED: int = 1 << 14
 const FLAG_FINISHED: int = 1 << 15
+const FLAG_OUTSIDE_BARRIER: int = 1 << 16
 
 const SPLASHDOWN_ALL_HOLD_SEC: float = 2.4
 const SPLASHDOWN_SAFETY_CAP_SEC: float = 11.0
@@ -401,6 +402,7 @@ static func pack_racers_to_buffer_into(racers: Array, buf: StateBuffer) -> State
 		if r.rubber_band_active: mask |= FLAG_RUBBER_BAND_ACTIVE
 		if r.just_boosted: mask |= FLAG_JUST_BOOSTED
 		if r.finished: mask |= FLAG_FINISHED
+		if r.outside_barrier: mask |= FLAG_OUTSIDE_BARRIER
 		out.flags[i] = mask
 
 	return out
@@ -467,6 +469,7 @@ static func unpack_racers_from_buffer(
 		r.rubber_band_active = (mask & FLAG_RUBBER_BAND_ACTIVE) != 0
 		r.just_boosted = (mask & FLAG_JUST_BOOSTED) != 0
 		r.finished = (mask & FLAG_FINISHED) != 0
+		r.outside_barrier = (mask & FLAG_OUTSIDE_BARRIER) != 0
 
 		if apply_events and buf.events.size() >= (i + 1) * EVENT_STRIDE:
 			var eo: int = i * EVENT_STRIDE

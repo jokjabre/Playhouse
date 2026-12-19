@@ -42,6 +42,7 @@ static func enter_ocean_for_respawn(
 	racer.air_time = 0.0
 	racer.bounce_count = 0
 	racer.loop_detached = false
+	racer.outside_barrier = false
 	racer.diving_to_ocean = false
 	racer.normal_offset = 0.0
 	racer.normal_vel = 0.0
@@ -95,6 +96,7 @@ static func step_ocean_respawn_physics(
 		racer.ocean_timer = 0.0
 		racer.hidden_for_respawn = false
 		racer.respawning = false
+		racer.outside_barrier = false
 		racer.just_respawned = true
 		racer.spawn_pop_timer = 0.35
 		racer.s = racer.respawn_target_s

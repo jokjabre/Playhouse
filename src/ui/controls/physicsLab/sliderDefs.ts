@@ -35,6 +35,7 @@ export function summarizeSectionValues(
     const parts: string[] = [];
     if (values.trackLanes !== undefined) parts.push(`${Math.round(values.trackLanes)} Lanes`);
     if (values.railHeight !== undefined) parts.push(`Rail ${values.railHeight.toFixed(2)}`);
+    if (values.preventFallOffTrack) parts.push('No Fall-Off');
     if (
       values.transparentTrack !== undefined ||
       values.transparentLoops !== undefined ||

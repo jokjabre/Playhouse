@@ -129,6 +129,15 @@ func _test_preset_loader_sanitization_and_extensions(assert_fn: Callable) -> voi
 	assert_fn.call(is_equal_approx(clean.physics.gravity, 32.0), "physics.gravity clamped to 32.0")
 	assert_fn.call(clean.physics.track_lanes == 10, "physics.track_lanes clamped to 10")
 	assert_fn.call(clean.physics.visual_track_color == "#E87A3E", "Invalid hex falls back cleanly")
+	assert_fn.call(clean.physics.prevent_fall_off_track == true, "Missing preventFallOffTrack defaults to true")
+
+	var off_clean := PresetLoader.from_dict_sanitized({
+		"id": "custom-no-barrier",
+		"name": "No Barrier",
+		"physics": { "preventFallOffTrack": false },
+	})
+	assert_fn.call(off_clean.physics.prevent_fall_off_track == false, "Explicit preventFallOffTrack=false preserved")
+	assert_fn.call(off_clean.to_dict()["physics"]["preventFallOffTrack"] == false, "to_dict preserves preventFallOffTrack=false")
 	assert_fn.call(clean.extra_fields.get("runMode", "") == "show", "Extension field runMode preserved")
 	assert_fn.call(clean.extra_fields.get("finishMode", "") == "ocean-splash", "Extension field finishMode preserved")
 	assert_fn.call(clean.extra_fields.get("locationId", "") == "over-sea", "Extension field locationId preserved")

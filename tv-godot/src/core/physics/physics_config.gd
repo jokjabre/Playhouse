@@ -32,6 +32,7 @@ static func clone_config(src: PresetTypes.PhysicsConfigData) -> PresetTypes.Phys
 	cfg.flip_prevention = src.flip_prevention
 	cfg.rail_height = src.rail_height
 	cfg.rail_vault_threshold = src.rail_vault_threshold
+	cfg.prevent_fall_off_track = src.prevent_fall_off_track
 	cfg.booster_strength = src.booster_strength
 	cfg.rubber_banding = src.rubber_banding
 	cfg.min_car_speed = src.min_car_speed

@@ -111,6 +111,8 @@ export interface PhysicsConfig {
   railHeight: number;
   /** Lateral impact speed needed to vault over side rails, default 13.2 */
   railVaultThreshold: number;
+  /** Keep cars inside track side barriers everywhere except jump gaps */
+  preventFallOffTrack: boolean;
   /** Booster target speed multiplier, default 1.0 */
   boosterStrength: number;
   /** Pack clustering rubber-banding (0 = none at all, 1 = 100% tightly clustered), default 0.55 */

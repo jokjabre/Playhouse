@@ -455,6 +455,7 @@ static func _sanitize_physics(
 		ref.flip_prevention = _to_float(_pick(raw_phys, "flipPrevention", "flip_prevention", ref.flip_prevention), ref.flip_prevention, 0.0, 1.0)
 		ref.rail_height = _to_float(_pick(raw_phys, "railHeight", "rail_height", ref.rail_height), ref.rail_height, 0.25, 1.0)
 		ref.rail_vault_threshold = _to_float(_pick(raw_phys, "railVaultThreshold", "rail_vault_threshold", ref.rail_vault_threshold), ref.rail_vault_threshold, 5.0, 25.0)
+		ref.prevent_fall_off_track = _to_bool(_pick(raw_phys, "preventFallOffTrack", "prevent_fall_off_track", ref.prevent_fall_off_track), ref.prevent_fall_off_track)
 		ref.booster_strength = _to_float(_pick(raw_phys, "boosterStrength", "booster_strength", ref.booster_strength), ref.booster_strength, 0.5, 1.6)
 		ref.rubber_banding = _to_float(_pick(raw_phys, "rubberBanding", "rubber_banding", ref.rubber_banding), ref.rubber_banding, 0.0, 1.0)
 		ref.min_car_speed = _to_float(_pick(raw_phys, "minCarSpeed", "min_car_speed", ref.min_car_speed), ref.min_car_speed, 0.0, 18.0)

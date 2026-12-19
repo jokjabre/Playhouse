@@ -5,6 +5,7 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var airborne: bool = false
 	var air_time: float = 0.0
 	var loop_detached: bool = false
+	var outside_barrier: bool = false
 	var in_ocean: bool = false
 	var ocean_timer: float = 0.0
 	var just_splashed_ocean: bool = false

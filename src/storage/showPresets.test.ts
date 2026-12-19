@@ -46,6 +46,12 @@ test('sanitizeShowPreset clamps bounds, fixes invalid enums, and syncs physics f
 
   const withPack = sanitizeShowPreset({ soundPack: 'real-cars' });
   assert.equal(withPack.soundPack, 'real-cars');
+  assert.equal(withPack.physics.preventFallOffTrack, true);
+
+  const withoutBarrier = sanitizeShowPreset({
+    physics: { ...DEFAULT_PHYSICS_CONFIG, preventFallOffTrack: false },
+  });
+  assert.equal(withoutBarrier.physics.preventFallOffTrack, false);
 });
 
 test('migrateLegacyCameraMode migrates action, broadcast, spin, and orbit cleanly', () => {

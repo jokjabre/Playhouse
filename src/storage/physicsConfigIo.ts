@@ -60,6 +60,7 @@ export function sanitizePhysicsConfig(partial?: Partial<PhysicsConfig> | null): 
     flipPrevention: num(p.flipPrevention, d.flipPrevention, 0.0, 1.0),
     railHeight: num(p.railHeight, d.railHeight, 0.25, 1.0),
     railVaultThreshold: num(p.railVaultThreshold, d.railVaultThreshold, 5.0, 25.0),
+    preventFallOffTrack: bool(p.preventFallOffTrack, d.preventFallOffTrack),
     boosterStrength: num(p.boosterStrength, d.boosterStrength, 0.5, 1.6),
     rubberBanding: num(p.rubberBanding, d.rubberBanding, 0.0, 1.0),
     minCarSpeed: num(p.minCarSpeed, d.minCarSpeed, 0.0, 18.0),

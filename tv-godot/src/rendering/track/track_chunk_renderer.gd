@@ -13,6 +13,11 @@ class _ChunkRecord extends RefCounted:
 	var s_end: float = 0.0
 	var mesh_instance: MeshInstance3D = null
 	var build_result: TrackMeshBuilder.ChunkBuildResult = null
+	var slice: SimTypes.TrackChunkSliceData = null
+	var fence_mesh_instance: MeshInstance3D = null
+	var fence_result: TrackMeshBuilder.SafetyBarrierBuildResult = null
+	var fence_built: bool = false
+	var fence_built_opaque: bool = false
 
 
 var _materials: TrackMaterials = null
@@ -24,6 +29,8 @@ var _quality_profile: RenderQualityProfile = null
 var _desired_trans_track: bool = true
 var _desired_trans_loops: bool = true
 var _desired_trans_rails: bool = true
+var _prevent_fall_off_track: bool = true
+var _fence_opaque_mode: bool = false
 
 var _chunk_records: Array[_ChunkRecord] = []
 var _chunk_ids_map: Dictionary = {}
@@ -40,6 +47,7 @@ var _booster_rollers_mm: MultiMeshInstance3D = null
 var _jump_lips_mm: MultiMeshInstance3D = null
 var _jump_beacons_mm: MultiMeshInstance3D = null
 var _loop_clamps_mm: MultiMeshInstance3D = null
+var _fence_posts_mm: MultiMeshInstance3D = null
 
 var _gantry_inst: MeshInstance3D = null
 var _banner_inst: MeshInstance3D = null
@@ -93,6 +101,12 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	if _materials != null:
 		_sync_track_transparency_for_profile()
 		_refresh_chunk_surface_materials()
+	var want_opaque: bool = profile != null and profile.force_opaque_track
+	if want_opaque != _fence_opaque_mode:
+		_fence_opaque_mode = want_opaque
+		if _prevent_fall_off_track:
+			for rec in _chunk_records:
+				_ensure_chunk_fence(rec)
 
 
 func setup_course(
@@ -127,6 +141,8 @@ func setup_course(
 	_desired_trans_track = trans_track
 	_desired_trans_loops = trans_loops
 	_desired_trans_rails = trans_rails
+	_prevent_fall_off_track = physics_config.prevent_fall_off_track if physics_config != null else true
+	_fence_opaque_mode = _quality_profile != null and _quality_profile.force_opaque_track
 
 	if _materials == null:
 		_materials = TrackMaterials.new(lanes, track_hex, trans_track, trans_loops, trans_rails)
@@ -295,14 +311,28 @@ func prune_chunk_ids(ids: PackedInt32Array) -> void:
 func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode: String = "day") -> void:
 	if _materials == null:
 		return
+	var next_prevent_fall: bool = _prevent_fall_off_track
 	if physics_config != null:
 		_desired_trans_track = physics_config.transparent_track
 		_desired_trans_loops = physics_config.transparent_loops
 		_desired_trans_rails = physics_config.transparent_rails
+		next_prevent_fall = physics_config.prevent_fall_off_track
 	var lanes: int = _course.track_lanes if (_course != null and _course.track_lanes > 0) else -1
 	_materials.apply_visuals(physics_config, lighting_mode, lanes)
 	_sync_track_transparency_for_profile()
 	_refresh_chunk_surface_materials()
+	if next_prevent_fall != _prevent_fall_off_track:
+		_prevent_fall_off_track = next_prevent_fall
+		for rec in _chunk_records:
+			if _prevent_fall_off_track:
+				_ensure_chunk_fence(rec)
+			if rec.fence_mesh_instance != null:
+				rec.fence_mesh_instance.visible = _prevent_fall_off_track
+		if _prevent_fall_off_track:
+			_rebuild_prop_multimeshes()
+		else:
+			var empty_xforms: Array[Transform3D] = []
+			_fill_mm(_fence_posts_mm, empty_xforms, [], 2.0)
 
 
 func _sync_track_transparency_for_profile() -> void:
@@ -358,7 +388,7 @@ func _hide_all_persistent_nodes() -> void:
 	for inst in [
 		_pylons_mm, _piers_mm, _foam_mm, _boosters_mm, _booster_pads_mm,
 		_booster_rollers_mm, _jump_lips_mm, _jump_beacons_mm, _loop_clamps_mm,
-		_start_lamps_mm, _buoys_mm,
+		_fence_posts_mm, _start_lamps_mm, _buoys_mm,
 	]:
 		if inst != null:
 			inst.visible = false
@@ -386,6 +416,7 @@ func teardown() -> void:
 	_jump_lips_mm = null
 	_jump_beacons_mm = null
 	_loop_clamps_mm = null
+	_fence_posts_mm = null
 	_gantry_inst = null
 	_banner_inst = null
 	_start_lamps_mm = null
@@ -411,6 +442,7 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 		_jump_lips_mm = _create_multimesh_node("JumpLips", TrackMeshBuilder.build_jump_lip_mesh(hw), _materials.jump_lip_mat, false)
 		_jump_beacons_mm = _create_multimesh_node("JumpBeacons", TrackMeshBuilder.build_jump_beacon_mesh(), _materials.jump_beacon_mat, false)
 		_loop_clamps_mm = _create_multimesh_node("LoopClamps", TrackMeshBuilder.build_unit_box_mesh(), _materials.gantry_mat, true)
+		_fence_posts_mm = _create_multimesh_node("SafetyFencePosts", TrackMeshBuilder.build_fence_post_mesh(), _materials.fence_post_mat, false)
 
 		_gantry_inst = MeshInstance3D.new()
 		_gantry_inst.name = "GateGantries"
@@ -504,22 +536,57 @@ func _add_chunk_internal(course: SimTypes.TrackCourseData, slice: SimTypes.Track
 	rec.s_end = slice.s_end
 	rec.mesh_instance = inst
 	rec.build_result = built
+	rec.slice = slice
 	_chunk_records.append(rec)
 	_chunk_ids_map[slice.id] = rec
 	_apply_record_materials(rec)
+	if _prevent_fall_off_track:
+		_ensure_chunk_fence(rec)
+
+
+func _ensure_chunk_fence(rec: _ChunkRecord) -> void:
+	if rec == null or (rec.fence_built and rec.fence_built_opaque == _fence_opaque_mode) or _course == null or rec.slice == null or _chunks_root == null:
+		return
+	rec.fence_built = true
+	rec.fence_built_opaque = _fence_opaque_mode
+	var fence_res := TrackMeshBuilder.build_safety_barrier_chunk(
+		_course, rec.slice, _materials, _rail_height, _fence_opaque_mode
+	)
+	rec.fence_result = fence_res
+	if fence_res.mesh != null and fence_res.mesh.get_surface_count() > 0:
+		if rec.fence_mesh_instance == null:
+			var f_inst := MeshInstance3D.new()
+			f_inst.name = "SafetyFence_%d" % rec.chunk_id
+			f_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_chunks_root.add_child(f_inst)
+			rec.fence_mesh_instance = f_inst
+		rec.fence_mesh_instance.mesh = fence_res.mesh
+		rec.fence_mesh_instance.visible = _prevent_fall_off_track
+	elif rec.fence_mesh_instance != null:
+		rec.fence_mesh_instance.visible = false
 
 
 func _free_chunk_record(rec: _ChunkRecord) -> void:
-	if rec == null or rec.mesh_instance == null or not is_instance_valid(rec.mesh_instance):
+	if rec == null:
 		return
-	var node := rec.mesh_instance
-	if node.get_parent() != null:
-		node.get_parent().remove_child(node)
-	if node.is_inside_tree():
-		node.queue_free()
-	else:
-		node.free()
-	rec.mesh_instance = null
+	if rec.mesh_instance != null and is_instance_valid(rec.mesh_instance):
+		var node := rec.mesh_instance
+		if node.get_parent() != null:
+			node.get_parent().remove_child(node)
+		if node.is_inside_tree():
+			node.queue_free()
+		else:
+			node.free()
+		rec.mesh_instance = null
+	if rec.fence_mesh_instance != null and is_instance_valid(rec.fence_mesh_instance):
+		var f_node := rec.fence_mesh_instance
+		if f_node.get_parent() != null:
+			f_node.get_parent().remove_child(f_node)
+		if f_node.is_inside_tree():
+			f_node.queue_free()
+		else:
+			f_node.free()
+		rec.fence_mesh_instance = null
 
 
 func _refresh_chunk_surface_materials() -> void:
@@ -561,27 +628,29 @@ func _rebuild_prop_multimeshes() -> void:
 	var jump_beacon_xfs: Array[Transform3D] = []
 	var loop_xfs: Array[Transform3D] = []
 	var loop_cols: Array[Color] = []
+	var fence_post_xfs: Array[Transform3D] = []
 
 	_roller_bases.clear()
 	_roller_dirs.resize(0)
 
 	for rec in _chunk_records:
 		var br := rec.build_result
-		if br == null:
-			continue
-		pylon_xfs.append_array(br.pylon_transforms)
-		pylon_cols.append_array(br.pylon_colors)
-		pier_xfs.append_array(br.pier_transforms)
-		pier_cols.append_array(br.pier_colors)
-		foam_xfs.append_array(br.foam_transforms)
-		booster_xfs.append_array(br.booster_transforms)
-		pad_xfs.append_array(br.booster_pad_transforms)
-		_roller_bases.append_array(br.roller_base_transforms)
-		_roller_dirs.append_array(br.roller_spin_dirs)
-		jump_lip_xfs.append_array(br.jump_lip_transforms)
-		jump_beacon_xfs.append_array(br.jump_beacon_transforms)
-		loop_xfs.append_array(br.loop_clamp_transforms)
-		loop_cols.append_array(br.loop_clamp_colors)
+		if br != null:
+			pylon_xfs.append_array(br.pylon_transforms)
+			pylon_cols.append_array(br.pylon_colors)
+			pier_xfs.append_array(br.pier_transforms)
+			pier_cols.append_array(br.pier_colors)
+			foam_xfs.append_array(br.foam_transforms)
+			booster_xfs.append_array(br.booster_transforms)
+			pad_xfs.append_array(br.booster_pad_transforms)
+			_roller_bases.append_array(br.roller_base_transforms)
+			_roller_dirs.append_array(br.roller_spin_dirs)
+			jump_lip_xfs.append_array(br.jump_lip_transforms)
+			jump_beacon_xfs.append_array(br.jump_beacon_transforms)
+			loop_xfs.append_array(br.loop_clamp_transforms)
+			loop_cols.append_array(br.loop_clamp_colors)
+		if _prevent_fall_off_track and rec.fence_result != null:
+			fence_post_xfs.append_array(rec.fence_result.post_transforms)
 
 	for xf in _buoy_foam_xforms:
 		foam_xfs.append(xf)
@@ -595,6 +664,7 @@ func _rebuild_prop_multimeshes() -> void:
 	_fill_mm(_jump_lips_mm, jump_lip_xfs, [], 3.0)
 	_fill_mm(_jump_beacons_mm, jump_beacon_xfs, [], 1.5)
 	_fill_mm(_loop_clamps_mm, loop_xfs, loop_cols, 2.5)
+	_fill_mm(_fence_posts_mm, fence_post_xfs, [], 2.0)
 
 	if _quality_profile != null and _quality_profile.env_detail_level <= 0 and _foam_mm != null:
 		_foam_mm.visible = false

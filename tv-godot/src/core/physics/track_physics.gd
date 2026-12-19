@@ -358,7 +358,7 @@ static func _apply_lateral_and_rail_physics(
 		var right_vault_speed: float = cfg.rail_vault_threshold * maxf(1.0, rail_geo.right_wall_height / base_rail_h)
 		var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
 		var rail_rot_scale: float = 1.0 - fp * 0.78
-		if not sample.is_loop and impact_lat > right_vault_speed and racer.s > 14.0:
+		if not cfg.prevent_fall_off_track and not sample.is_loop and impact_lat > right_vault_speed and racer.s > 14.0:
 			var vault_vel: Vector3 = (
 				sample.tangent * (racer.speed * 0.88)
 				+ sample.right * (impact_lat * 0.78)
@@ -385,14 +385,15 @@ static func _apply_lateral_and_rail_physics(
 			racer.speed *= maxf(0.88, 1.0 - impact_lat * 0.013)
 			racer.roll_vel -= minf(3.8, impact_lat * 0.55) * rail_rot_scale
 			racer.yaw_vel += minf(3.0, impact_lat * 0.38) * rail_rot_scale
-			racer.normal_vel += minf(0.35, impact_lat * 0.03) if is_banked else minf(0.9, impact_lat * 0.1)
+			var normal_kick_cap: float = 0.25 if cfg.prevent_fall_off_track else 0.9
+			racer.normal_vel += minf(0.35, impact_lat * 0.03) if is_banked else minf(normal_kick_cap, impact_lat * (0.025 if cfg.prevent_fall_off_track else 0.1))
 	elif racer.lateral < min_lat_left:
 		var impact_lat: float = -racer.lateral_vel
 		var base_rail_h: float = maxf(0.25, cfg.rail_height)
 		var left_vault_speed: float = cfg.rail_vault_threshold * maxf(1.0, rail_geo.left_wall_height / base_rail_h)
 		var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
 		var rail_rot_scale: float = 1.0 - fp * 0.78
-		if not sample.is_loop and impact_lat > left_vault_speed and racer.s > 14.0:
+		if not cfg.prevent_fall_off_track and not sample.is_loop and impact_lat > left_vault_speed and racer.s > 14.0:
 			var vault_vel: Vector3 = (
 				sample.tangent * (racer.speed * 0.88)
 				+ sample.right * (-impact_lat * 0.78)
@@ -419,7 +420,8 @@ static func _apply_lateral_and_rail_physics(
 			racer.speed *= maxf(0.88, 1.0 - impact_lat * 0.013)
 			racer.roll_vel += minf(3.8, impact_lat * 0.55) * rail_rot_scale
 			racer.yaw_vel -= minf(3.0, impact_lat * 0.38) * rail_rot_scale
-			racer.normal_vel += minf(0.35, impact_lat * 0.03) if is_banked else minf(0.9, impact_lat * 0.1)
+			var normal_kick_cap: float = 0.25 if cfg.prevent_fall_off_track else 0.9
+			racer.normal_vel += minf(0.35, impact_lat * 0.03) if is_banked else minf(normal_kick_cap, impact_lat * (0.025 if cfg.prevent_fall_off_track else 0.1))
 
 
 static func _launch_into_ocean_dive(
@@ -608,6 +610,7 @@ static func step_grid_racer_physics(
 	if racer.airborne:
 		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, sc.pack_mean_s, sc, input)
 		return
+	racer.outside_barrier = false
 
 	var has_hint: bool = racer_idx >= 0 and racer_idx < sc.sample_hints.size()
 	var hint_lo: int = sc.sample_hints[racer_idx] if has_hint else -1

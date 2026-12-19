@@ -16,6 +16,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_fixed_step_fps_invariance(assert_fn)
 	_test_spatial_index_and_buffer_roundtrip(assert_fn)
 	_test_config_sanitization_and_gravity(assert_fn)
+	_test_prevent_fall_off_track_and_jump_gap_exception(assert_fn)
 	_test_performance_200_ticks_10_cars(assert_fn)
 
 
@@ -228,12 +229,14 @@ func _test_crest_airtime_and_rail_vault(assert_fn: Callable) -> void:
 	TrackPhysics.step_racer_physics(moderate_car, course, input, [moderate_car], 1.0 / 60.0, 2.0, true)
 	assert_fn.call(not moderate_car.airborne, "Side rails contain moderate lateral hits (9.0 m/s)")
 
+	var vault_off_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	vault_off_cfg.prevent_fall_off_track = false
 	var wild_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
 	_place_car_at_sample(wild_car, flat_spot, 16.0, 0.0)
 	wild_car.lateral = flat_spot.half_width - 0.37
 	wild_car.lateral_vel = 15.0
-	TrackPhysics.step_racer_physics(wild_car, course, input, [wild_car], 1.0 / 60.0, 2.0, true)
-	assert_fn.call(wild_car.airborne, "Extreme lateral hit (15.0 m/s) vaults over side rail into free flight")
+	TrackPhysics.step_racer_physics(wild_car, course, input, [wild_car], 1.0 / 60.0, 2.0, true, vault_off_cfg)
+	assert_fn.call(wild_car.airborne, "Extreme lateral hit (15.0 m/s) vaults over side rail when prevent_fall_off_track=false")
 
 
 func _test_ocean_fall_sink_and_respawn(assert_fn: Callable) -> void:
@@ -821,3 +824,79 @@ func _test_performance_200_ticks_10_cars(assert_fn: Callable) -> void:
 	var avg_tick_ms: float = elapsed_ms / 210.0
 	print("  [Benchmark] 210 physics ticks x 10 cars: %.2f ms (%.3f ms/tick)" % [elapsed_ms, avg_tick_ms])
 	assert_fn.call(elapsed_ms < 250.0 and avg_tick_ms < 1.5, "210 physics ticks with 10 cars completed in %.2f ms / %.3f ms per tick (< 250 ms, < 1.5 ms/tick)" % [elapsed_ms, avg_tick_ms])
+
+
+func _test_prevent_fall_off_track_and_jump_gap_exception(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
+	var player := CarPresets.default_player_car()
+	var input := _make_empty_input()
+	var guard_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	guard_cfg.prevent_fall_off_track = true
+
+	var flat_spot: SimTypes.TrackSampleData = null
+	var first_gap: SimTypes.TrackSampleData = null
+	for smp in course.samples:
+		if flat_spot == null and smp.s > 20.0 and not smp.is_gap and not smp.is_loop and absf(smp.curvature_normal) < 0.03:
+			flat_spot = smp
+		if first_gap == null and smp.is_gap:
+			first_gap = smp
+	assert_fn.call(flat_spot != null and first_gap != null, "Course has flat spot and jump gap for barrier tests")
+	if flat_spot == null or first_gap == null:
+		return
+
+	# (a) On-track extreme lateral hit stays contained (no rail vault)
+	var slam_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(slam_car, flat_spot, 16.0, 0.0)
+	slam_car.lateral = flat_spot.half_width - 0.37
+	slam_car.lateral_vel = 15.0
+	TrackPhysics.step_racer_physics(slam_car, course, input, [slam_car], 1.0 / 60.0, 2.0, true, guard_cfg)
+	assert_fn.call(not slam_car.airborne and not slam_car.in_ocean, "Extreme lateral hit stays on-track when prevent_fall_off_track=true")
+	assert_fn.call(slam_car.lateral_vel < 0.0, "Extreme lateral hit rebounds inward off safety barrier")
+
+	# (b) High airborne car over non-gap track is caught by full-height barrier and settles back on deck
+	var air_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	air_car.s = flat_spot.s
+	air_car.airborne = true
+	air_car.air_time = 0.05
+	air_car.pos = flat_spot.pos + flat_spot.normal * 3.5
+	air_car.vel = flat_spot.tangent * 12.0 + flat_spot.right * 12.0
+	air_car.forward = flat_spot.tangent
+	air_car.up = flat_spot.normal
+	air_car.right = flat_spot.right
+	var settled_back := false
+	var fell_to_ocean := false
+	for i in range(180):
+		TrackPhysics.step_racer_physics(air_car, course, input, [air_car], 1.0 / 60.0, float(i) / 60.0, true, guard_cfg)
+		if air_car.in_ocean or air_car.respawning:
+			fell_to_ocean = true
+			break
+		if not air_car.airborne:
+			settled_back = true
+			break
+	assert_fn.call(not fell_to_ocean and settled_back, "High airborne car with strong lateral velocity is caught by safety barrier and settles on track")
+
+	# (c) Car entering a jump gap with strong sideways velocity exits side of gap and falls into ocean
+	var gap_side_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(gap_side_car, first_gap, 18.0, 0.2)
+	gap_side_car.lateral_vel = 11.0
+	var gap_saw_outside := false
+	var gap_fell_ocean := false
+	for i in range(360):
+		TrackPhysics.step_racer_physics(gap_side_car, course, input, [gap_side_car], 1.0 / 60.0, float(i) / 60.0, true, guard_cfg)
+		if gap_side_car.outside_barrier:
+			gap_saw_outside = true
+		if gap_side_car.in_ocean or gap_side_car.just_splashed_ocean:
+			gap_fell_ocean = true
+			break
+	assert_fn.call(gap_saw_outside and gap_fell_ocean, "Car drifting sideways in jump gap sets outside_barrier and falls into ocean")
+
+	# (d) Slow car in jump gap still falls short into ocean when prevent_fall_off_track=true
+	var gap_slow_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(gap_slow_car, first_gap, 2.0, 0.0)
+	var slow_fell_ocean := false
+	for i in range(360):
+		TrackPhysics.step_racer_physics(gap_slow_car, course, input, [gap_slow_car], 1.0 / 60.0, float(i) / 60.0, true, guard_cfg)
+		if gap_slow_car.in_ocean or gap_slow_car.just_splashed_ocean:
+			slow_fell_ocean = true
+			break
+	assert_fn.call(slow_fell_ocean, "Slow car still falls through missing track at jump gap when prevent_fall_off_track=true")

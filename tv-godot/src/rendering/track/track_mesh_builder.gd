@@ -15,6 +15,7 @@ const RIM_HEIGHT: float = 0.055
 const PYLON_SPACING_M: float = 5.25
 const PIER_SPACING_M: float = 18.0
 const SEABED_DEPTH: float = 5.5
+const SAFETY_FENCE_HEIGHT: float = 1.65
 
 
 class ChunkBuildResult extends RefCounted:
@@ -38,6 +39,11 @@ class ChunkBuildResult extends RefCounted:
 	var jump_beacon_transforms: Array[Transform3D] = []
 	var loop_clamp_transforms: Array[Transform3D] = []
 	var loop_clamp_colors: Array[Color] = []
+
+
+class SafetyBarrierBuildResult extends RefCounted:
+	var mesh: ArrayMesh = null
+	var post_transforms: Array[Transform3D] = []
 
 
 class _MeshAccum extends RefCounted:
@@ -978,3 +984,165 @@ static func build_water_trough_mesh(
 	var mesh := ArrayMesh.new()
 	acc.commit_to_mesh(mesh, materials.water_trough_mat)
 	return mesh
+
+
+static func build_fence_post_mesh() -> ArrayMesh:
+	var acc := _MeshAccum.new()
+	var collar_col := Color("#334155")
+	var post_col := Color("#64748B")
+	var bracket_col := Color("#475569")
+	var cap_col := Color("#7DD3FC")
+	acc.add_box(Vector3(0.0, 0.04, 0.0), Vector3(0.13, 0.10, 0.16), collar_col)
+	acc.add_box(Vector3(0.0, SAFETY_FENCE_HEIGHT * 0.5, 0.0), Vector3(0.08, SAFETY_FENCE_HEIGHT, 0.09), post_col)
+	acc.add_box(Vector3(0.0, SAFETY_FENCE_HEIGHT * 0.55, 0.0), Vector3(0.11, 0.07, 0.11), bracket_col)
+	acc.add_box(Vector3(0.0, SAFETY_FENCE_HEIGHT + 0.02, 0.0), Vector3(0.12, 0.09, 0.12), cap_col)
+	var mesh := ArrayMesh.new()
+	acc.commit_to_mesh(mesh, null)
+	return mesh
+
+
+static func _append_opaque_fence_bar_strip(
+	acc: _MeshAccum,
+	run_samples: Array[SimTypes.TrackSampleData],
+	rg_pool: Array[TrackGeometry.TrackRailGeometry],
+	is_left: bool,
+	h_lo: float,
+	h_hi: float,
+	col: Color
+) -> void:
+	var n: int = run_samples.size()
+	if n < 2:
+		return
+	var start: int = acc.verts.size()
+	for i in range(n):
+		var smp := run_samples[i]
+		var rg := rg_pool[i]
+		var x_pos: float = (rg.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rg.right_wall_x + WALL_THICKNESS * 0.5)
+		var y_base: float = rg.left_top_y if is_left else rg.right_top_y
+		var nrm: Vector3 = -rg.flat_right if is_left else rg.flat_right
+		var u_coord: float = smp.s * 0.35
+		var base_p := smp.pos + rg.flat_right * x_pos
+		acc.push_vertex(base_p + rg.flat_up * (y_base + h_lo), nrm, Vector2(u_coord, 0.0), col)
+		acc.push_vertex(base_p + rg.flat_up * (y_base + h_hi), nrm, Vector2(u_coord, 1.0), col)
+	_stitch_quad_strip(acc, start, n, 2)
+
+
+static func _append_opaque_fence_bars(
+	acc: _MeshAccum,
+	run_samples: Array[SimTypes.TrackSampleData],
+	rg_pool: Array[TrackGeometry.TrackRailGeometry],
+	is_left: bool
+) -> void:
+	_append_opaque_fence_bar_strip(acc, run_samples, rg_pool, is_left, SAFETY_FENCE_HEIGHT - 0.11, SAFETY_FENCE_HEIGHT, Color(0.88, 0.96, 1.0, 1.0))
+	_append_opaque_fence_bar_strip(acc, run_samples, rg_pool, is_left, SAFETY_FENCE_HEIGHT * 0.66 - 0.032, SAFETY_FENCE_HEIGHT * 0.66 + 0.032, Color(0.68, 0.90, 1.0, 1.0))
+	_append_opaque_fence_bar_strip(acc, run_samples, rg_pool, is_left, SAFETY_FENCE_HEIGHT * 0.33 - 0.032, SAFETY_FENCE_HEIGHT * 0.33 + 0.032, Color(0.62, 0.86, 0.98, 1.0))
+
+
+static func _append_fence_ribbon_strip(
+	acc: _MeshAccum,
+	run_samples: Array[SimTypes.TrackSampleData],
+	rg_pool: Array[TrackGeometry.TrackRailGeometry],
+	is_left: bool
+) -> void:
+	var n: int = run_samples.size()
+	if n < 2:
+		return
+	var start: int = acc.verts.size()
+	for i in range(n):
+		var smp := run_samples[i]
+		var rg := rg_pool[i]
+		var x_pos: float = (rg.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rg.right_wall_x + WALL_THICKNESS * 0.5)
+		var y_bot: float = (rg.left_top_y if is_left else rg.right_top_y) - 0.02
+		var y_top: float = (rg.left_top_y if is_left else rg.right_top_y) + SAFETY_FENCE_HEIGHT
+		var nrm: Vector3 = -rg.flat_right if is_left else rg.flat_right
+		var u_coord: float = smp.s * 0.35
+		var base_p := smp.pos + rg.flat_right * x_pos
+		acc.push_vertex(base_p + rg.flat_up * y_bot, nrm, Vector2(u_coord, 0.0), Color.WHITE)
+		acc.push_vertex(base_p + rg.flat_up * y_top, nrm, Vector2(u_coord, 1.0), Color.WHITE)
+	_stitch_quad_strip(acc, start, n, 2)
+
+
+static func _append_fence_posts_at_sample(
+	out_xforms: Array[Transform3D],
+	smp: SimTypes.TrackSampleData,
+	rg: TrackGeometry.TrackRailGeometry
+) -> void:
+	var b := Basis(-rg.flat_right, rg.flat_up, smp.tangent).orthonormalized()
+	var left_x: float = rg.left_wall_x - WALL_THICKNESS * 0.5
+	var right_x: float = rg.right_wall_x + WALL_THICKNESS * 0.5
+	out_xforms.append(Transform3D(b, smp.pos + rg.flat_right * left_x + rg.flat_up * rg.left_top_y))
+	out_xforms.append(Transform3D(b, smp.pos + rg.flat_right * right_x + rg.flat_up * rg.right_top_y))
+
+
+static func build_safety_barrier_chunk(
+	course: SimTypes.TrackCourseData,
+	slice: SimTypes.TrackChunkSliceData,
+	materials: TrackMaterials,
+	rail_height: float = 0.87,
+	opaque_bars_only: bool = false
+) -> SafetyBarrierBuildResult:
+	var result := SafetyBarrierBuildResult.new()
+	if course == null or course.samples.is_empty() or slice == null:
+		return result
+
+	var samples: Array[SimTypes.TrackSampleData] = course.samples
+	var s_idx0: int = clampi(slice.sample_start_index, 0, samples.size() - 1)
+	var s_idx1: int = clampi(slice.sample_end_index, s_idx0, samples.size() - 1)
+	if s_idx1 - s_idx0 < 1:
+		return result
+
+	var wall_h: float = clampf(rail_height, 0.25, 1.0)
+	var rg_pool: Array[TrackGeometry.TrackRailGeometry] = []
+	var floor_under_arr := PackedFloat32Array()
+	var sec_ao_arr := PackedFloat32Array()
+	var acc := _MeshAccum.new()
+
+	var sub_runs: Array[Dictionary] = _split_sample_runs(samples, s_idx0, s_idx1)
+	for sub in sub_runs:
+		var run_samples: Array[SimTypes.TrackSampleData] = sub["samples"]
+		var cap_start: bool = bool(sub["cap_start"])
+		var cap_end: bool = bool(sub["cap_end"])
+		var n: int = run_samples.size()
+		if n < 2:
+			continue
+
+		_precompute_run_geometry(run_samples, wall_h, rg_pool, floor_under_arr, sec_ao_arr)
+		if opaque_bars_only:
+			_append_opaque_fence_bars(acc, run_samples, rg_pool, true)
+			_append_opaque_fence_bars(acc, run_samples, rg_pool, false)
+		else:
+			_append_fence_ribbon_strip(acc, run_samples, rg_pool, true)
+			_append_fence_ribbon_strip(acc, run_samples, rg_pool, false)
+
+		var s_first: float = run_samples[0].s
+		var s_last: float = run_samples[n - 1].s
+		if cap_start and not run_samples[0].is_booster:
+			_append_fence_posts_at_sample(result.post_transforms, run_samples[0], rg_pool[0])
+
+		var next_post_s: float = maxf(3.0, ceil((s_first - 1e-4) / PYLON_SPACING_M) * PYLON_SPACING_M)
+		for i in range(n):
+			var smp := run_samples[i]
+			if smp.s + 1e-4 < next_post_s:
+				continue
+			while next_post_s <= smp.s + 1e-4:
+				next_post_s += PYLON_SPACING_M
+			if smp.is_booster:
+				continue
+			if cap_start and smp.s - s_first < 1.2:
+				continue
+			if cap_end and s_last - smp.s < 1.2:
+				continue
+			_append_fence_posts_at_sample(result.post_transforms, smp, rg_pool[i])
+
+		if cap_end and not run_samples[n - 1].is_booster:
+			_append_fence_posts_at_sample(result.post_transforms, run_samples[n - 1], rg_pool[n - 1])
+
+	if not acc.is_empty():
+		var mesh := ArrayMesh.new()
+		var mat: Material = null
+		if materials != null:
+			mat = materials.safety_barrier_opaque_mat if opaque_bars_only else materials.safety_barrier_mat
+		acc.commit_to_mesh(mesh, mat)
+		result.mesh = mesh
+
+	return result

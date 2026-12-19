@@ -7,6 +7,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_orthonormal_frames_and_right_handed_parity(assert_fn)
 	_test_sampling_and_world_point(assert_fn)
 	_test_rail_geometry_and_chunks(assert_fn)
+	_test_safety_barrier_skips_jump_gaps(assert_fn)
 	_test_endless_stream_advance_and_prune(assert_fn)
 
 
@@ -159,3 +160,64 @@ func _test_endless_stream_advance_and_prune(assert_fn: Callable) -> void:
 
 	var far_sample := TrackGeometry.sample_track_at_s(endless, endless.total_length - 25.0)
 	assert_fn.call(absf(far_sample.tangent.length() - 1.0) < 1e-4, "Sample near streamed end remains valid orthonormal")
+
+
+func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
+	assert_fn.call(course.jump_count > 0, "Jumps-slopes course has jump gaps")
+	var chunks := TrackGeometry.get_chunks(course)
+	assert_fn.call(not chunks.is_empty(), "Jumps-slopes course has chunks")
+
+	var total_posts: int = 0
+	var any_mesh: bool = false
+	var post_in_gap: bool = false
+	var nearest_smp := SimTypes.TrackSampleData.new()
+
+	for slice in chunks:
+		var res := TrackMeshBuilder.build_safety_barrier_chunk(course, slice, null, 0.87)
+		if res.mesh != null and res.mesh.get_surface_count() > 0:
+			any_mesh = true
+		for xf in res.post_transforms:
+			total_posts += 1
+			var s_near: float = RigidBody.find_nearest_track_s(course, xf.origin, slice.s_start, false, nearest_smp)
+			var smp := TrackGeometry.sample_track_at_s(course, s_near)
+			if smp.is_gap:
+				post_in_gap = true
+	assert_fn.call(any_mesh, "Safety barrier builder produces non-empty ribbon mesh")
+	assert_fn.call(total_posts > 0, "Safety barrier builder places stanchion posts")
+	assert_fn.call(not post_in_gap, "Safety barrier builder places zero posts on jump gap samples")
+
+	var mats := TrackMaterials.new(4)
+	var opaque_res := TrackMeshBuilder.build_safety_barrier_chunk(course, chunks[0], mats, 0.87, true)
+	assert_fn.call(
+		opaque_res.mesh != null and opaque_res.mesh.get_surface_count() > 0,
+		"Opaque safety barrier builder produces non-empty rail mesh"
+	)
+	assert_fn.call(
+		opaque_res.mesh.surface_get_material(0) == mats.safety_barrier_opaque_mat,
+		"Opaque safety barrier uses safety_barrier_opaque_mat"
+	)
+	assert_fn.call(
+		mats.safety_barrier_opaque_mat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED,
+		"Opaque safety barrier material disables alpha transparency"
+	)
+
+	var renderer := TrackChunkRenderer.new()
+	renderer.setup_course(course, PhysicsConfig.get_default_config(), "day")
+	var low_prof := RenderQualityProfile.for_level(3, true)
+	renderer.apply_quality_profile(low_prof)
+	var rec0 := renderer._chunk_records[0]
+	assert_fn.call(rec0.fence_built_opaque == true, "Low-TV profile switches chunk fence to opaque mode")
+	assert_fn.call(
+		rec0.fence_mesh_instance != null and rec0.fence_mesh_instance.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_opaque_mat,
+		"Low-TV profile binds opaque barrier material to chunk fence mesh"
+	)
+	var high_prof := RenderQualityProfile.for_level(0, false)
+	renderer.apply_quality_profile(high_prof)
+	assert_fn.call(rec0.fence_built_opaque == false, "High profile restores translucent barrier mode")
+	assert_fn.call(
+		rec0.fence_mesh_instance.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_mat,
+		"High profile binds translucent shader material to chunk fence mesh"
+	)
+	renderer.teardown()
+	renderer.free()

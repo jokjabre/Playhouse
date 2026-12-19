@@ -38,6 +38,10 @@ func start(camera: Camera3D) -> void:
 	roller_mat.shader = TrackMaterials.BOOSTER_ROLLER_SHADER
 	_add_warmup_multimesh(root, tiny_quad, roller_mat, false, true)
 
+	var barrier_mat := ShaderMaterial.new()
+	barrier_mat.shader = TrackMaterials.SAFETY_BARRIER_SHADER
+	_add_warmup_mesh(root, tiny_quad, barrier_mat)
+
 	var ocean_fast_mat := ShaderMaterial.new()
 	ocean_fast_mat.shader = OverSeaEnvironment.OCEAN_FAST_SHADER
 	ocean_fast_mat.set_shader_parameter("ripple_tex", OverSeaEnvironment.get_shared_ripple_texture())

@@ -122,6 +122,7 @@ class PhysicsConfigData extends RefCounted:
 	var flip_prevention: float = 0.5
 	var rail_height: float = 0.87
 	var rail_vault_threshold: float = 12.5
+	var prevent_fall_off_track: bool = true
 	var booster_strength: float = 1.35
 	var rubber_banding: float = 0.9
 	var min_car_speed: float = 12.5
@@ -162,6 +163,7 @@ class PhysicsConfigData extends RefCounted:
 		flip_prevention = d.get("flipPrevention", d.get("flip_prevention", flip_prevention))
 		rail_height = d.get("railHeight", d.get("rail_height", rail_height))
 		rail_vault_threshold = d.get("railVaultThreshold", d.get("rail_vault_threshold", rail_vault_threshold))
+		prevent_fall_off_track = d.get("preventFallOffTrack", d.get("prevent_fall_off_track", prevent_fall_off_track))
 		booster_strength = d.get("boosterStrength", d.get("booster_strength", booster_strength))
 		rubber_banding = d.get("rubberBanding", d.get("rubber_banding", rubber_banding))
 		min_car_speed = d.get("minCarSpeed", d.get("min_car_speed", min_car_speed))
@@ -204,6 +206,7 @@ class PhysicsConfigData extends RefCounted:
 			"flipPrevention": flip_prevention,
 			"railHeight": rail_height,
 			"railVaultThreshold": rail_vault_threshold,
+			"preventFallOffTrack": prevent_fall_off_track,
 			"boosterStrength": booster_strength,
 			"rubberBanding": rubber_banding,
 			"minCarSpeed": min_car_speed,

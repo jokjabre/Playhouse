@@ -514,6 +514,11 @@
           "maximum": 25.0,
           "default": 12.5
         },
+        "preventFallOffTrack": {
+          "type": "boolean",
+          "default": true,
+          "description": "Adds tall side safety barriers along regular track sections (except jump gaps) so cars cannot fall off hills or curves."
+        },
         "boosterStrength": {
           "type": "number",
           "minimum": 0.5,

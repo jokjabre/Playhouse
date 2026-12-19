@@ -6,6 +6,7 @@ const DEFAULT_TRACK_HEX: String = "#E87A3E"
 const MAX_TRACK_TEX_CACHE: int = 24
 const BOOSTER_PAD_SHADER: Shader = preload("res://src/rendering/track/booster_pad.gdshader")
 const BOOSTER_ROLLER_SHADER: Shader = preload("res://src/rendering/track/booster_roller.gdshader")
+const SAFETY_BARRIER_SHADER: Shader = preload("res://src/rendering/track/safety_barrier.gdshader")
 const BASE_BOOSTER_SCROLL_SPEED: float = 0.55
 const BASE_ROLLER_SPIN_SPEED: float = 11.0
 
@@ -50,6 +51,9 @@ var gantry_mat: StandardMaterial3D = null
 var checkered_mat: StandardMaterial3D = null
 var start_light_mat: StandardMaterial3D = null
 var buoy_mat: StandardMaterial3D = null
+var safety_barrier_mat: ShaderMaterial = null
+var safety_barrier_opaque_mat: StandardMaterial3D = null
+var fence_post_mat: StandardMaterial3D = null
 
 var _transparent_track: bool = true
 var _transparent_loops: bool = true
@@ -182,6 +186,21 @@ func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "
 	loop_rail_clear_mat.emission = loop_rail_col
 	loop_rail_clear_mat.emission_energy_multiplier = dim_glow * 0.9
 	loop_rail_clear_mat.metallic_specular = spec_val
+
+	if safety_barrier_mat != null:
+		var barrier_glow: float = 1.40 if lighting_mode == "night" else (1.18 if lighting_mode == "sunset" else 1.0)
+		var barrier_alpha: float = 0.21 if lighting_mode == "night" else (0.18 if lighting_mode == "sunset" else 0.16)
+		if is_gl_compat:
+			barrier_glow *= 1.08
+		safety_barrier_mat.set_shader_parameter("glow_boost", barrier_glow)
+		safety_barrier_mat.set_shader_parameter("field_alpha", barrier_alpha)
+	if safety_barrier_opaque_mat != null:
+		if lighting_mode == "night":
+			safety_barrier_opaque_mat.albedo_color = Color(0.76, 0.96, 1.0, 1.0)
+		elif lighting_mode == "sunset":
+			safety_barrier_opaque_mat.albedo_color = Color(0.68, 0.92, 1.0, 1.0)
+		else:
+			safety_barrier_opaque_mat.albedo_color = Color(0.54, 0.88, 1.0, 1.0)
 
 
 func set_booster_sim_scale(sim_scale: float) -> void:
@@ -331,6 +350,27 @@ func _build_materials() -> void:
 	buoy_mat.albedo_color = Color.WHITE
 	buoy_mat.roughness = 0.48
 	buoy_mat.metallic = 0.08
+
+	safety_barrier_mat = ShaderMaterial.new()
+	safety_barrier_mat.shader = SAFETY_BARRIER_SHADER
+	safety_barrier_mat.render_priority = 1
+	safety_barrier_mat.set_shader_parameter("rail_color", Color(0.49, 0.85, 1.0))
+	safety_barrier_mat.set_shader_parameter("field_color", Color(0.22, 0.76, 0.98))
+	safety_barrier_mat.set_shader_parameter("field_alpha", 0.16)
+	safety_barrier_mat.set_shader_parameter("rail_alpha", 0.86)
+	safety_barrier_mat.set_shader_parameter("glow_boost", 1.0)
+
+	fence_post_mat = StandardMaterial3D.new()
+	fence_post_mat.vertex_color_use_as_albedo = true
+	fence_post_mat.albedo_color = Color.WHITE
+	fence_post_mat.roughness = 0.42
+	fence_post_mat.metallic = 0.25
+
+	safety_barrier_opaque_mat = StandardMaterial3D.new()
+	safety_barrier_opaque_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	safety_barrier_opaque_mat.vertex_color_use_as_albedo = true
+	safety_barrier_opaque_mat.albedo_color = Color(0.54, 0.88, 1.0, 1.0)
+	safety_barrier_opaque_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 
 func _make_deck_mat(clear: bool, alpha: float, rough: float) -> StandardMaterial3D:
