@@ -1,0 +1,17 @@
+# Plan Registry
+
+Single source of truth for plan/phase status across all planning sessions in `.planning/`.
+
+**Status values:** `empty` (not started) · `started` · `finished` (work complete, awaiting verification/sign-off) · `done` (verified & accepted) · `cancelled`
+
+Orchestrators MUST update this file when a phase starts, finishes, or is cancelled, and when a new plan is created.
+
+| Plan (session folder) | Phase / Wave | Status | Details |
+| :--- | :--- | :--- | :--- |
+| [world-building](world-building/README.md) | Foundations F1–F7 | — | Pre-dates this registry; status not tracked here yet. |
+| [ui-declutter](ui-declutter/PLAN.md) | W0 — Baseline & guardrails | empty | |
+| | W1 — Settings modal & FPS relocation | empty | |
+| | W2 — HUD split: corners + ribbon | empty | |
+| | W3 — Lineup drawer (Selector) | empty | |
+| | W4 — Workshop drawer (Editor) + deep-links | empty | |
+| | W5 — Mobile pass, docs, final verification | empty | |
