@@ -1,38 +1,27 @@
 import { Camera, Settings, Shuffle, Siren, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
-import type { RecorderStatus } from '../../rendering/recorder/types';
-import type { CameraMode, SirenMode, ViewportFraming } from '../../types';
-import { CapturePopover } from './CapturePopover';
+import type { CameraMode, SirenMode } from '../../types';
 import { CAMERA_MODES, SIREN_LABELS, toolBtnBase } from './hudStyles';
 
 interface HudRightCornerProps {
   showName: string;
   cameraMode: CameraMode;
-  cleanRecordingMode: boolean;
   muted: boolean;
   hasEmergencyVehicles?: boolean;
   sirenMode?: SirenMode;
   isRemotePaired?: boolean;
-  viewportFraming?: ViewportFraming;
-  recorderSupported?: boolean;
-  recorderStatus?: RecorderStatus;
-  recordedSeconds?: number;
   remoteRoomCode?: string | null;
   hasSavedTvCode?: boolean;
   perfWarning?: boolean;
-  inspectorOpen?: boolean;
+  workshopOpen?: boolean;
   hideBar: boolean;
   isDesktop: boolean;
   onSelectCamera: (mode: CameraMode) => void;
   onShuffleTrack: () => void;
   onCycleSiren?: () => void;
   onToggleMute: () => void;
-  onOpenShows: () => void;
-  onOpenMenu: () => void;
+  onOpenLineup: () => void;
+  onOpenWorkshop: () => void;
   onOpenSettings?: () => void;
-  onChangeFraming?: (framing: ViewportFraming) => void;
-  onToggleCleanMode?: () => void;
-  onStartRecord?: () => void;
-  onStopRecord?: () => void;
   onUserInteract: () => void;
 }
 
@@ -59,32 +48,23 @@ function getSettingsTitle(
 export function HudRightCorner({
   showName,
   cameraMode,
-  cleanRecordingMode,
   muted,
   hasEmergencyVehicles = false,
   sirenMode = 'smart',
   isRemotePaired = false,
-  viewportFraming = 'fill',
-  recorderSupported = false,
-  recorderStatus = 'idle',
-  recordedSeconds = 0,
   remoteRoomCode = null,
   hasSavedTvCode = false,
   perfWarning = false,
-  inspectorOpen = false,
+  workshopOpen = false,
   hideBar,
   isDesktop,
   onSelectCamera,
   onShuffleTrack,
   onCycleSiren,
   onToggleMute,
-  onOpenShows,
-  onOpenMenu,
+  onOpenLineup,
+  onOpenWorkshop,
   onOpenSettings,
-  onChangeFraming,
-  onToggleCleanMode,
-  onStartRecord,
-  onStopRecord,
   onUserInteract,
 }: HudRightCornerProps) {
   const cycleCamera = () => {
@@ -102,18 +82,18 @@ export function HudRightCorner({
       aria-hidden={hideBar ? 'true' : undefined}
       onPointerDown={onUserInteract}
       onFocusCapture={onUserInteract}
-      className={`flex items-center justify-end gap-1 sm:gap-1.5 shrink-0 transition-opacity duration-300 ${
+      className={`flex items-center justify-end gap-1 sm:gap-1.5 shrink-0 min-w-0 transition-opacity duration-300 ${
         hideBar ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
       }`}
     >
-      {/* Mobile Fallback (< md): Show Badge + Shuffle */}
+      {/* Mobile Fallback (< md): Show Badge, Shuffle, Camera, Siren, Mute */}
       <button
         type="button"
         data-testid={!isDesktop ? 'hud-show-badge' : undefined}
-        aria-label={`Active Show: ${showName}. Open Shows & Community`}
-        title={`Shows: ${showName}`}
-        onClick={onOpenShows}
-        className={`${toolBtnBase} md:hidden px-2 sm:px-2.5 gap-1 sm:gap-1.5 max-w-[78px] sm:max-w-[116px]`}
+        aria-label={`Active Show: ${showName}. Open Lineup`}
+        title={`Lineup: ${showName}`}
+        onClick={onOpenLineup}
+        className={`${toolBtnBase} md:hidden px-2 sm:px-2.5 gap-1 sm:gap-1.5 max-w-[76px] sm:max-w-[116px]`}
       >
         <span className="w-2 h-2 rounded-full bg-[#FF5A0A] shrink-0" aria-hidden="true" />
         <span className="font-display font-bold text-xs tracking-wide truncate">{showName}</span>
@@ -133,36 +113,31 @@ export function HudRightCorner({
         <Shuffle className="w-4 h-4" />
       </button>
 
-      {/* Camera Cycle */}
       <button
         type="button"
-        data-testid="hud-camera-cycle"
+        data-testid={!isDesktop ? 'hud-camera-cycle' : undefined}
         aria-label={`Camera: ${activeCameraShort}`}
         title={`Cycle Camera (${activeCameraShort})`}
         onClick={() => {
           onUserInteract();
           cycleCamera();
         }}
-        className={`${toolBtnBase} md:px-2.5 md:gap-1.5`}
+        className={`${toolBtnBase} md:hidden`}
       >
         <Camera className="w-4 h-4 shrink-0" />
-        <span className="hidden lg:inline font-display font-bold text-xs tracking-wide">
-          {activeCameraShort}
-        </span>
       </button>
 
-      {/* Siren Cycle */}
       {hasEmergencyVehicles && onCycleSiren && (
         <button
           type="button"
-          data-testid="hud-siren-cycle"
+          data-testid={!isDesktop ? 'hud-siren-cycle' : undefined}
           aria-label={`Sirens: ${SIREN_LABELS[sirenMode]}`}
           title={`Cycle Sirens (${SIREN_LABELS[sirenMode]})`}
           onClick={() => {
             onUserInteract();
             onCycleSiren();
           }}
-          className={`${toolBtnBase} md:px-2.5 md:gap-1.5 ${
+          className={`${toolBtnBase} md:hidden ${
             sirenMode === 'off'
               ? 'text-slate-400'
               : sirenMode === 'continuous'
@@ -171,23 +146,19 @@ export function HudRightCorner({
           }`}
         >
           <Siren className="w-4 h-4 shrink-0" />
-          <span className="hidden lg:inline font-display font-bold text-xs tracking-wide">
-            {SIREN_LABELS[sirenMode]}
-          </span>
         </button>
       )}
 
-      {/* Mute Toggle */}
       <button
         type="button"
-        data-testid="hud-mute-toggle"
+        data-testid={!isDesktop ? 'hud-mute-toggle' : undefined}
         aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
         title={muted ? 'Unmute (M)' : 'Mute (M)'}
         onClick={() => {
           onUserInteract();
           onToggleMute();
         }}
-        className={toolBtnBase}
+        className={`${toolBtnBase} md:hidden`}
       >
         {muted ? (
           <VolumeX className="w-4 h-4 text-slate-400" />
@@ -196,19 +167,24 @@ export function HudRightCorner({
         )}
       </button>
 
-      <CapturePopover
-        hideBar={hideBar}
-        cleanRecordingMode={cleanRecordingMode}
-        viewportFraming={viewportFraming}
-        recorderSupported={recorderSupported}
-        recorderStatus={recorderStatus}
-        recordedSeconds={recordedSeconds}
-        onChangeFraming={onChangeFraming}
-        onToggleCleanMode={onToggleCleanMode}
-        onStartRecord={onStartRecord}
-        onStopRecord={onStopRecord}
-        onUserInteract={onUserInteract}
-      />
+      {/* Workshop Toggle Button */}
+      <button
+        type="button"
+        data-testid="hud-workshop-button"
+        data-tv-autofocus="true"
+        aria-label={workshopOpen ? 'Close Workshop' : 'Open Workshop'}
+        aria-expanded={workshopOpen}
+        title="Workshop"
+        onClick={onOpenWorkshop}
+        className={`${toolBtnBase} lg:px-3 lg:gap-1.5 bg-[#FF5A0A]/90 border-[#FF8547]/70 hover:bg-[#FF5A0A] ${
+          workshopOpen ? 'ring-2 ring-amber-300/70' : ''
+        }`}
+      >
+        <SlidersHorizontal className="w-4 h-4 shrink-0" />
+        <span className="hidden lg:inline font-display font-bold text-xs tracking-wide whitespace-nowrap">
+          Workshop
+        </span>
+      </button>
 
       {/* Settings Button */}
       <button
@@ -221,7 +197,7 @@ export function HudRightCorner({
           if (onOpenSettings) {
             onOpenSettings();
           } else {
-            onOpenMenu();
+            onOpenWorkshop();
           }
         }}
         className={`${toolBtnBase} relative`}
@@ -241,22 +217,6 @@ export function HudRightCorner({
             className="absolute bottom-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-slate-900"
           />
         )}
-      </button>
-
-      {/* Inspector Toggle Button */}
-      <button
-        type="button"
-        data-testid="hud-menu-button"
-        data-tv-autofocus="true"
-        aria-label={inspectorOpen ? 'Close Studio Inspector' : 'Open Studio Inspector'}
-        aria-expanded={inspectorOpen}
-        title="Studio Inspector"
-        onClick={onOpenMenu}
-        className={`${toolBtnBase} bg-[#FF5A0A]/90 border-[#FF8547]/70 hover:bg-[#FF5A0A] ${
-          inspectorOpen ? 'ring-2 ring-amber-300/70' : ''
-        }`}
-      >
-        <SlidersHorizontal className="w-4 h-4" />
       </button>
     </div>
   );

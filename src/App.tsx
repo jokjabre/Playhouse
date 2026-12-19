@@ -481,7 +481,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const handleTogglePause = useCallback(() => setIsPaused((p) => !p), []);
 
   const handleHotkeyCleanToggle = useCallback(() => {
-    if (cleanRecordingMode || uiTier === 'inspector') {
+    if (cleanRecordingMode || uiTier === 'workshop') {
       setCleanRecordingMode((v) => !v);
     } else {
       setCleanTvView((v) => !v);
@@ -597,12 +597,12 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     onWakeHiddenHud: handleWakeHiddenHud,
   });
 
-  const handleToggleInspector = useCallback(() => {
-    setUiTier((prev) => (prev === 'inspector' ? 'live' : 'inspector'));
+  const handleToggleWorkshop = useCallback(() => {
+    setUiTier((prev) => (prev === 'workshop' ? 'live' : 'workshop'));
   }, []);
 
-  const handleOpenShows = useCallback(() => {
-    setUiTier('shows');
+  const handleOpenLineup = useCallback(() => {
+    setUiTier('lineup');
   }, []);
 
   const handleOpenGarage = useCallback(() => {
@@ -690,7 +690,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onRecorderError={recorder.handleRecorderError}
           onDiagnosticsUpdate={handleDiagnosticsUpdate}
           onRoundFinished={handleEndlessStageAdvance}
-          onToggleDrawer={handleToggleInspector}
+          onToggleDrawer={handleToggleWorkshop}
           onCloseOverlay={handleCloseOverlay}
           onCameraCycle={handleCameraCycle}
           onSelectCamera={handleSelectCamera}
@@ -734,15 +734,16 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           remoteRoomCode={tvRemote.remoteRoomCode}
           hasSavedTvCode={Boolean(tvRemote.savedTvRoomCode)}
           perfWarning={perfWarning}
-          inspectorOpen={uiTier === 'inspector'}
+          lineupOpen={uiTier === 'lineup'}
+          workshopOpen={uiTier === 'workshop'}
           touchInputRef={touchInputRef}
           onTouchDriveChange={handleSyncTouchDriveInput}
           onSelectCamera={handleSelectCamera}
           onShuffleTrack={handleShuffleTrack}
           onCycleSiren={handleCycleSiren}
           onToggleMute={handleToggleMute}
-          onOpenShows={handleOpenShows}
-          onOpenInspector={handleToggleInspector}
+          onOpenLineup={handleOpenLineup}
+          onOpenWorkshop={handleToggleWorkshop}
           onOpenSettings={() => handleOpenSettings()}
           onOpenGarage={handleOpenGarage}
           onTogglePause={handleTogglePause}
@@ -771,7 +772,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         resetKey={`${uiTier}:${lastSnapshot ? 'res' : ''}:${settingsOpen ? 'settings' : ''}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}`}
         onClose={handleCloseOverlay}
       >
-        {!cleanRecordingMode && uiTier === 'shows' && (
+        {!cleanRecordingMode && uiTier === 'lineup' && (
           <Suspense fallback={null}>
             <ShowsPanel
               activeShow={activeShow}
@@ -787,7 +788,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           </Suspense>
         )}
 
-        {!cleanRecordingMode && uiTier === 'inspector' && (
+        {!cleanRecordingMode && uiTier === 'workshop' && (
           <Suspense fallback={null}>
             <StudioInspector
               activeShow={activeShow}
@@ -856,7 +857,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               }}
               onTitle={() => {
                 setLastSnapshot(null);
-                setUiTier('shows');
+                setUiTier('lineup');
               }}
             />
           </Suspense>

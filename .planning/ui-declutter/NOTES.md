@@ -48,3 +48,9 @@ Status: SUCCESS
 - **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green; `RaceHud.tsx` 945 → 183 lines)
 - **Changes:** Created `src/ui/hud/{useTouchSteering.ts,useIsDesktop.ts,hudStyles.ts,HudLeftCorner.tsx,HudRibbon.tsx,HudRightCorner.tsx,CapturePopover.tsx}`; refactored `src/ui/hud/RaceHud.tsx`.
 - **Deviations:** Removed 3 unused optional props (`simMode`, `onOpenDrawer`, `onPause`) from `RaceHudProps` (zero callers).
+
+## T2.2 — New corner/ribbon arrangement
+- **Model tier:** `pro`
+- **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
+- **Changes:** Created `src/ui/hud/CameraSplitButton.tsx`; updated `src/types/index.ts` (`UiTier = 'live' | 'lineup' | 'workshop' | 'garage'`), `src/ui/hud/{HudLeftCorner,HudRibbon,HudRightCorner,CapturePopover,RaceHud}.tsx`, `src/App.tsx` (renamed handlers & updated all `'shows'`/`'inspector'` references).
+- **Deviations:** None (`hud-garage-button` hidden when `driveMode === 'auto'`; mobile `< md` fallback buttons kept until W5).

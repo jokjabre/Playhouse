@@ -35,15 +35,16 @@ export interface RaceHudProps {
   remoteRoomCode?: string | null;
   hasSavedTvCode?: boolean;
   perfWarning?: boolean;
-  inspectorOpen?: boolean;
+  lineupOpen?: boolean;
+  workshopOpen?: boolean;
   touchInputRef?: { current: TouchDriveInput };
   onTouchDriveChange?: () => void;
   onSelectCamera: (mode: CameraMode) => void;
   onShuffleTrack: () => void;
   onCycleSiren?: () => void;
   onToggleMute: () => void;
-  onOpenShows?: () => void;
-  onOpenInspector?: () => void;
+  onOpenLineup?: () => void;
+  onOpenWorkshop?: () => void;
   onOpenSettings?: () => void;
   onOpenGarage?: () => void;
   onTogglePause?: () => void;
@@ -87,17 +88,17 @@ export function RaceHud(props: RaceHudProps) {
     return null;
   }
 
-  const handleOpenMenu = () => {
+  const handleOpenWorkshop = () => {
     onUserInteract();
-    props.onOpenInspector?.();
+    props.onOpenWorkshop?.();
   };
 
-  const handleOpenShows = () => {
+  const handleOpenLineup = () => {
     onUserInteract();
-    if (props.onOpenShows) {
-      props.onOpenShows();
+    if (props.onOpenLineup) {
+      props.onOpenLineup();
     } else {
-      handleOpenMenu();
+      handleOpenWorkshop();
     }
   };
 
@@ -129,26 +130,70 @@ export function RaceHud(props: RaceHudProps) {
       )}
 
       {/* 3-Zone Top Toolbar */}
-      <div className="relative z-20 w-full flex items-center justify-between gap-2">
-        <HudLeftCorner />
+      <div className="relative z-20 w-full flex items-center justify-between gap-1.5 lg:gap-2">
+        <HudLeftCorner
+          lineupOpen={props.lineupOpen ?? false}
+          hideBar={hideBar}
+          onOpenLineup={handleOpenLineup}
+          onUserInteract={onUserInteract}
+        />
 
         <HudRibbon
-          {...props}
           showName={showName}
+          cameraMode={props.cameraMode}
+          driveMode={driveMode}
+          isPaused={props.isPaused}
+          simSpeed={props.simSpeed}
+          lightingMode={props.lightingMode}
+          hasEmergencyVehicles={props.hasEmergencyVehicles}
+          sirenMode={props.sirenMode}
+          muted={muted}
+          cleanRecordingMode={cleanRecordingMode}
+          viewportFraming={props.viewportFraming}
+          recorderSupported={props.recorderSupported}
+          recorderStatus={props.recorderStatus}
+          recordedSeconds={props.recordedSeconds}
           hideBar={hideBar}
           isDesktop={isDesktop}
-          onOpenShows={handleOpenShows}
+          onOpenLineup={handleOpenLineup}
           onTogglePause={handleTogglePause}
+          onRestart={props.onRestart}
+          onShuffleTrack={props.onShuffleTrack}
+          onCycleSpeed={props.onCycleSpeed}
+          onSelectCamera={props.onSelectCamera}
+          onCycleLighting={props.onCycleLighting}
+          onCycleDriveMode={props.onCycleDriveMode}
+          onOpenGarage={props.onOpenGarage}
+          onCycleSiren={props.onCycleSiren}
+          onToggleMute={props.onToggleMute}
+          onChangeFraming={props.onChangeFraming}
+          onToggleCleanMode={props.onToggleCleanMode}
+          onStartRecord={props.onStartRecord}
+          onStopRecord={props.onStopRecord}
+          onUserInteract={onUserInteract}
         />
 
         <HudRightCorner
-          {...props}
           showName={showName}
-          cleanRecordingMode={cleanRecordingMode}
+          cameraMode={props.cameraMode}
+          muted={muted}
+          hasEmergencyVehicles={props.hasEmergencyVehicles}
+          sirenMode={props.sirenMode}
+          isRemotePaired={props.isRemotePaired}
+          remoteRoomCode={props.remoteRoomCode}
+          hasSavedTvCode={props.hasSavedTvCode}
+          perfWarning={props.perfWarning}
+          workshopOpen={props.workshopOpen}
           hideBar={hideBar}
           isDesktop={isDesktop}
-          onOpenShows={handleOpenShows}
-          onOpenMenu={handleOpenMenu}
+          onSelectCamera={props.onSelectCamera}
+          onShuffleTrack={props.onShuffleTrack}
+          onCycleSiren={props.onCycleSiren}
+          onToggleMute={props.onToggleMute}
+          onOpenLineup={handleOpenLineup}
+          onOpenWorkshop={handleOpenWorkshop}
+          onOpenSettings={props.onOpenSettings}
+          onUserInteract={onUserInteract}
         />
       </div>
 

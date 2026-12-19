@@ -5,6 +5,7 @@ import type { ViewportFraming } from '../../types';
 import { FRAMING_OPTIONS, formatDuration } from './hudStyles';
 
 interface CapturePopoverProps {
+  embedded?: boolean;
   hideBar: boolean;
   cleanRecordingMode: boolean;
   viewportFraming: ViewportFraming;
@@ -19,6 +20,7 @@ interface CapturePopoverProps {
 }
 
 export function CapturePopover({
+  embedded = false,
   hideBar,
   cleanRecordingMode,
   viewportFraming,
@@ -60,9 +62,20 @@ export function CapturePopover({
   const isRecording = recorderStatus === 'recording';
   const isFinalizing = recorderStatus === 'finalizing';
 
+  const btnHeightClass = embedded ? 'h-9' : 'min-h-[40px]';
+
   return (
-    <div ref={captureContainerRef} className="relative hidden md:flex items-center">
-      <div className="flex items-center rounded-xl border border-white/15 bg-slate-900/85 backdrop-blur-md shadow-xl overflow-hidden">
+    <div
+      ref={captureContainerRef}
+      className={embedded ? 'relative flex items-center shrink-0' : 'relative hidden md:flex items-center'}
+    >
+      <div
+        className={
+          embedded
+            ? 'flex items-center rounded-xl border border-white/10 bg-slate-800/75 overflow-hidden'
+            : 'flex items-center rounded-xl border border-white/15 bg-slate-900/85 backdrop-blur-md shadow-xl overflow-hidden'
+        }
+      >
         <button
           type="button"
           data-testid="hud-record-button"
@@ -87,7 +100,7 @@ export function CapturePopover({
               onStartRecord?.();
             }
           }}
-          className={`min-h-[40px] px-2.5 flex items-center justify-center gap-1.5 text-xs font-display font-bold transition-colors ${
+          className={`${btnHeightClass} ${embedded ? 'px-2 lg:px-2.5' : 'px-2.5'} flex items-center justify-center gap-1.5 text-xs font-display font-bold transition-colors whitespace-nowrap ${
             !recorderSupported || isFinalizing
               ? 'text-slate-500 cursor-not-allowed'
               : isRecording
@@ -114,7 +127,7 @@ export function CapturePopover({
           )}
         </button>
 
-        <div className="w-px h-5 bg-white/15" aria-hidden="true" />
+        <div className={embedded ? 'w-px h-5 bg-white/10' : 'w-px h-5 bg-white/15'} aria-hidden="true" />
 
         <button
           type="button"
@@ -127,7 +140,7 @@ export function CapturePopover({
             onUserInteract();
             setCaptureMenuOpen((open) => !open);
           }}
-          className={`min-h-[40px] px-1.5 flex items-center justify-center cursor-pointer transition-colors ${
+          className={`${btnHeightClass} ${embedded ? 'px-1 lg:px-1.5' : 'px-1.5'} flex items-center justify-center cursor-pointer transition-colors ${
             captureMenuOpen
               ? 'bg-slate-700 text-white'
               : 'text-slate-300 hover:bg-slate-800/95 hover:text-white'
