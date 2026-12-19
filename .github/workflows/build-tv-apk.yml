@@ -47,6 +47,16 @@ concurrency:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    env:
+      PLAYHOUSE_RELEASE_CHANNEL: ''
+      ANDROID_VERSION_CODE: ''
+      ANDROID_VERSION_NAME: ''
+      ANDROID_PACKAGE_ID: ''
+      APK_OUTPUT_NAME: ''
+      APK_ARM64_NAME: ''
+      APK_ARMV7_NAME: ''
+      SIGNING_MODE: ''
+      APK_CERT_SHA256: ''
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

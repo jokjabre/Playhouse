@@ -143,6 +143,10 @@ jobs:
     name: Build & Package Pages
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    env:
+      USE_CACHED_STABLE: ''
+      RESOLVED_TV_APK_URL: ''
+      WEB_ARCHIVE_NAME: ''
     steps:
       - name: Checkout
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.use_cached_stable == true) }}
