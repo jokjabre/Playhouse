@@ -14,6 +14,7 @@ const MAT_CHROME: float = 3.0
 const MAT_GLASS: float = 4.0
 const MAT_HEADLIGHT: float = 5.0
 const MAT_TAILLIGHT: float = 6.0
+const DEFAULT_GLASS_TINT_COLOR: Color = Color(0.118, 0.208, 0.322)
 
 const LIVERY_SHADER_INDEX: Dictionary = {
 	"clean": 0,
@@ -59,6 +60,14 @@ static func bind_shared_textures(
 		wheel_shader_mat.set_shader_parameter("matcap_tex", matcap)
 
 
+static func set_player_window_tint(paint_shader_mat: ShaderMaterial, tint_hex: String) -> void:
+	if paint_shader_mat == null:
+		return
+	var clean: String = tint_hex.strip_edges()
+	var tint_col: Color = DEFAULT_GLASS_TINT_COLOR if clean.is_empty() else Color.from_string(clean, DEFAULT_GLASS_TINT_COLOR)
+	paint_shader_mat.set_shader_parameter("player_window_tint", tint_col)
+
+
 static func sync_stylized_shader_materials(
 	paint_shader_mat: ShaderMaterial,
 	wheel_shader_mat: ShaderMaterial,
@@ -73,9 +82,10 @@ static func sync_stylized_shader_materials(
 		_lighting_helper = LightingPresets.new()
 	var preset: LightingPresets.LightingPresetData = _lighting_helper.get_preset(lighting_mode)
 	var sun_dir: Vector3 = preset.sun_offset.normalized()
-	var sun_int: float = clampf(cfg.visual_sun_intensity, 0.35, 2.2) if cfg != null else 1.0
-	var sun_energy: float = clampf(sun_int * preset.sun_energy_mult * 1.45, 0.35, 1.85)
-	var amb_energy: float = clampf(preset.ambient_energy_scale * 2.1, 0.45, 1.15)
+	var sun_int: float = clampf(cfg.visual_sun_intensity, 0.35, 3.2) if cfg != null else 1.0
+	var sun_energy: float = clampf(sun_int * preset.sun_energy_mult * 1.45, 0.35, 2.35)
+	var amb_mult: float = clampf(cfg.visual_ambient_intensity / 1.5, 0.35, 1.65) if cfg != null else 1.0
+	var amb_energy: float = clampf(preset.ambient_energy_scale * 2.1 * amb_mult, 0.25, 1.65)
 	var sky_col: Color = _lighting_helper.resolve_sky_color(lighting_mode, cfg)
 	var ground_col: Color = preset.ground_bottom_color.lerp(preset.ground_horizon_color, 0.45)
 	var is_dim: float = 1.0 if (lighting_mode == "sunset" or lighting_mode == "night") else 0.0

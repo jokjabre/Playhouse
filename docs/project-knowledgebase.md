@@ -36,7 +36,7 @@ Every chassis is cached once in `_chassis_cache` as a single unified single-surf
   - `COLOR.rgb`: linear base paint color (`paint_hex`).
   - `COLOR.a`: dynamic brake factor (`0.0` cruise, `1.0` braking) driving taillight HDR glow.
   - `INSTANCE_CUSTOM.rgb`: linear accent color (`accent_hex`).
-  - `INSTANCE_CUSTOM.a`: `(livery_index + (has_sunroof ? 16 : 0)) / 32.0`.
+  - `INSTANCE_CUSTOM.a`: `(livery_index + (is_player ? 8 : 0) + (has_sunroof ? 16 : 0)) / 32.0`.
 - **Required UV layout on body paint vertices:**
   - Top/hood/roof faces use top-down planar UVs (`u = clamp((x + 0.36) / 0.72, 0.02, 0.98)`, `v = clamp((0.70 - z) / 1.40, 0.0, 1.0)`).
   - Vertical side-door faces (`|normal.x| > 0.72`) unwrap height `Y ∈ [0.13, 0.63]` into the outer U bands (`[0.02..0.16]` / `[0.84..0.98]`) so police badges and ambulance side crosses render unstretched.

@@ -1,5 +1,6 @@
 import builtinPresetsContract from '../../contracts/builtin-presets.json';
-import type { CustomCameraRig, ShowPreset } from '../types';
+import type { CustomCameraRig, LightingMode, ShowPreset } from '../types';
+import { BUILTIN_SECTION_PRESETS } from './physicsPresets';
 
 export const DEFAULT_CUSTOM_CAMERA_RIG: CustomCameraRig = {
   anchor: 'pack',
@@ -53,3 +54,24 @@ export const BUILTIN_SHOW_PRESETS: readonly ShowPreset[] = Object.freeze(
 export function getFactoryShowPreset(): ShowPreset {
   return cloneShowPreset(FACTORY_SHOW_PRESET);
 }
+
+export function applyLightingModeTheme(prev: ShowPreset, mode: LightingMode): ShowPreset {
+  const presetId =
+    mode === 'sunset'
+      ? 'sec-visuals-sunset-glow'
+      : mode === 'night'
+        ? 'sec-visuals-night-lights'
+        : 'sec-visuals-reference';
+  const themeValues = BUILTIN_SECTION_PRESETS.visuals.find((p) => p.id === presetId)?.values;
+  return {
+    ...prev,
+    lightingMode: mode,
+    physics: {
+      ...prev.physics,
+      ...(themeValues ?? {}),
+      lightingMode: mode,
+    },
+  };
+}
+
+export const applyLightingTheme = applyLightingModeTheme;

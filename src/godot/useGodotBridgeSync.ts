@@ -6,6 +6,7 @@ import type {
   DriveMode,
   GraphicsQuality,
   LightingMode,
+  PhysicsConfig,
   QualityMode,
   ShowPreset,
   SirenMode,
@@ -13,6 +14,57 @@ import type {
   UiTier,
 } from '../types';
 import type { GodotBridgeClient } from './godotBridge';
+
+export const SLIDER_STRUCTURAL_DEBOUNCE_MS = 160;
+
+export function buildImmediateStructuralKey(
+  showPreset: ShowPreset,
+  proceduralSeed: number,
+  raceRunId: number,
+): string {
+  return JSON.stringify({
+    id: showPreset.id,
+    name: showPreset.name,
+    trackStyleId: showPreset.trackStyleId,
+    carCount: showPreset.carCount,
+    startMode: showPreset.startMode,
+    fleetId: showPreset.fleetId,
+    customFleetSlots: showPreset.fleetId === 'custom' ? showPreset.customFleetSlots : [],
+    runMode: showPreset.runMode,
+    finishMode: showPreset.finishMode,
+    locationId: showPreset.locationId,
+    seed: proceduralSeed,
+    runId: raceRunId,
+  });
+}
+
+export function buildSliderStructuralKey(showPreset: ShowPreset): string {
+  return JSON.stringify({
+    railHeight: showPreset.physics.railHeight,
+    trackLanes: showPreset.physics.trackLanes,
+    customTrack: showPreset.customTrack,
+  });
+}
+
+export function buildPhysicsKey(physics: PhysicsConfig): string {
+  const { simSpeed: _s, lightingMode: _l, ...restPhysics } = physics;
+  return JSON.stringify(restPhysics);
+}
+
+interface PendingSliderReload {
+  bridge: GodotBridgeClient;
+  preset: ShowPreset;
+  sliderStructuralKey: string;
+  physicsKey: string;
+  autoVariety: boolean;
+  cameraMode: CameraMode;
+  customCameraKey: string;
+  lightingMode: LightingMode;
+  sirenMode: SirenMode;
+  emergencyLightsEnabled: boolean;
+  simSpeed: number;
+  soundPack: SoundPackId;
+}
 
 export interface GodotBridgeSyncParams {
   bridgeRef: RefObject<GodotBridgeClient | null>;
@@ -42,7 +94,8 @@ export interface GodotBridgeSyncParams {
 
 interface SyncedBridgeSnapshot {
   bridge: GodotBridgeClient;
-  structuralKey: string;
+  immediateStructuralKey: string;
+  sliderStructuralKey: string;
   physicsKey: string;
   playerCarKey: string;
   autoVariety: boolean;
@@ -94,59 +147,63 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
 
   const resolvedQuality: QualityMode = qualityMode ?? graphicsQuality ?? 'auto';
 
-  const structuralKey = useMemo(() => {
-    const p = showPreset;
-    return JSON.stringify({
-      id: p.id,
-      name: p.name,
-      trackStyleId: p.trackStyleId,
-      customTrack: p.customTrack,
-      carCount: p.carCount,
-      startMode: p.startMode,
-      fleetId: p.fleetId,
-      customFleetSlots: p.fleetId === 'custom' ? p.customFleetSlots : [],
-      trackLanes: p.physics.trackLanes,
-      railHeight: p.physics.railHeight,
-      runMode: p.runMode,
-      finishMode: p.finishMode,
-      locationId: p.locationId,
-      seed: proceduralSeed,
-      runId: raceRunId,
-    });
-  }, [showPreset, proceduralSeed, raceRunId]);
-
-  const physicsKey = useMemo(() => JSON.stringify(showPreset.physics), [showPreset.physics]);
+  const immediateStructuralKey = useMemo(
+    () => buildImmediateStructuralKey(showPreset, proceduralSeed, raceRunId),
+    [showPreset, proceduralSeed, raceRunId],
+  );
+  const sliderStructuralKey = useMemo(() => buildSliderStructuralKey(showPreset), [showPreset]);
+  const physicsKey = useMemo(() => buildPhysicsKey(showPreset.physics), [showPreset.physics]);
   const playerCarKey = useMemo(() => (playerCar ? JSON.stringify(playerCar) : 'null'), [playerCar]);
   const customCameraKey = useMemo(() => JSON.stringify(customCamera), [customCamera]);
 
   const syncedRef = useRef<SyncedBridgeSnapshot | null>(null);
+  const pendingSliderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSliderPayloadRef = useRef<PendingSliderReload | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pendingSliderTimerRef.current !== null) {
+        clearTimeout(pendingSliderTimerRef.current);
+        pendingSliderTimerRef.current = null;
+      }
+      pendingSliderPayloadRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     const bridge = bridgeRef.current;
     if (!bridge) return;
 
+    const clearPendingSliderReload = () => {
+      if (pendingSliderTimerRef.current !== null) {
+        clearTimeout(pendingSliderTimerRef.current);
+        pendingSliderTimerRef.current = null;
+      }
+      pendingSliderPayloadRef.current = null;
+    };
+
     const prev = syncedRef.current;
     const isFreshBridge = !prev || prev.bridge !== bridge;
-
-    if (isFreshBridge || prev.structuralKey !== structuralKey) {
-      const consolidatedPreset: ShowPreset = {
-        ...showPreset,
-        cameraMode,
-        customCamera,
-        lightingMode,
-        sirenMode,
-        emergencyLightsEnabled,
+    const consolidatedPreset: ShowPreset = {
+      ...showPreset,
+      cameraMode,
+      customCamera,
+      lightingMode,
+      sirenMode,
+      emergencyLightsEnabled,
+      simSpeed,
+      soundPack,
+      autoVariety,
+      lockedSeed: proceduralSeed,
+      physics: {
+        ...showPreset.physics,
         simSpeed,
-        soundPack,
-        autoVariety,
-        lockedSeed: proceduralSeed,
-        physics: {
-          ...showPreset.physics,
-          simSpeed,
-          lightingMode,
-        },
-      };
+        lightingMode,
+      },
+    };
 
+    if (isFreshBridge || prev.immediateStructuralKey !== immediateStructuralKey) {
+      clearPendingSliderReload();
       bridge.loadPreset(consolidatedPreset);
 
       if (isFreshBridge) {
@@ -163,7 +220,8 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
 
       syncedRef.current = {
         bridge,
-        structuralKey,
+        immediateStructuralKey,
+        sliderStructuralKey,
         physicsKey,
         playerCarKey: isFreshBridge ? playerCarKey : prev.playerCarKey,
         autoVariety,
@@ -182,10 +240,49 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
       return;
     }
 
-    if (prev.physicsKey !== physicsKey) {
-      prev.physicsKey = physicsKey;
-      bridge.setPhysicsConfig(showPreset.physics);
+    const sliderDirty = prev.sliderStructuralKey !== sliderStructuralKey;
+    if (sliderDirty) {
+      pendingSliderPayloadRef.current = {
+        bridge,
+        preset: consolidatedPreset,
+        sliderStructuralKey,
+        physicsKey,
+        autoVariety,
+        cameraMode,
+        customCameraKey,
+        lightingMode,
+        sirenMode,
+        emergencyLightsEnabled,
+        simSpeed,
+        soundPack,
+      };
+      if (pendingSliderTimerRef.current !== null) {
+        clearTimeout(pendingSliderTimerRef.current);
+      }
+      pendingSliderTimerRef.current = setTimeout(() => {
+        pendingSliderTimerRef.current = null;
+        const pending = pendingSliderPayloadRef.current;
+        pendingSliderPayloadRef.current = null;
+        if (!pending || bridgeRef.current !== pending.bridge) return;
+        pending.bridge.loadPreset(pending.preset);
+        const current = syncedRef.current;
+        if (current && current.bridge === pending.bridge) {
+          current.sliderStructuralKey = pending.sliderStructuralKey;
+          current.physicsKey = pending.physicsKey;
+          current.autoVariety = pending.autoVariety;
+          current.cameraMode = pending.cameraMode;
+          current.customCameraKey = pending.customCameraKey;
+          current.lightingMode = pending.lightingMode;
+          current.sirenMode = pending.sirenMode;
+          current.emergencyLightsEnabled = pending.emergencyLightsEnabled;
+          current.simSpeed = pending.simSpeed;
+          current.soundPack = pending.soundPack;
+        }
+      }, SLIDER_STRUCTURAL_DEBOUNCE_MS);
+    } else {
+      clearPendingSliderReload();
     }
+
     if (prev.playerCarKey !== playerCarKey) {
       prev.playerCarKey = playerCarKey;
       bridge.setPlayerCar(playerCar);
@@ -206,9 +303,15 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
       prev.customCameraKey = customCameraKey;
       bridge.setCustomCamera(customCamera);
     }
+    // Dispatch setLightingMode before setPhysicsConfig so Godot's visuals_changed
+    // signal receives the updated lighting_mode when a theme changes both.
     if (prev.lightingMode !== lightingMode) {
       prev.lightingMode = lightingMode;
       bridge.setLightingMode(lightingMode);
+    }
+    if (!sliderDirty && prev.physicsKey !== physicsKey) {
+      prev.physicsKey = physicsKey;
+      bridge.setPhysicsConfig(showPreset.physics);
     }
     if (
       prev.sirenMode !== sirenMode ||
@@ -242,7 +345,8 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
   }, [
     bridgeRef,
     bootKey,
-    structuralKey,
+    immediateStructuralKey,
+    sliderStructuralKey,
     physicsKey,
     playerCarKey,
     autoVariety,

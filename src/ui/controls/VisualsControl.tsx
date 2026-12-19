@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import {
   BUILTIN_SECTION_PRESETS,
@@ -189,6 +190,10 @@ const VISUAL_SLIDERS: VisualSliderDef[] = [
   },
 ];
 
+const COLOR_PICKER_DEBOUNCE_MS = 120;
+
+type ColorKey = ColorRowDef['key'];
+
 interface VisualsControlProps {
   values: PhysicsConfig;
   defaultValues?: PhysicsConfig;
@@ -207,7 +212,75 @@ export function VisualsControl({
   const sliders = compact ? VISUAL_SLIDERS.filter((s) => s.compactVisible) : VISUAL_SLIDERS;
   const isDefault = physicsSectionEquals(values, defaultValues, 'visuals');
 
+  const [previewColors, setPreviewColors] = useState<Partial<Record<ColorKey, string>>>({});
+  const colorTimersRef = useRef<Partial<Record<ColorKey, ReturnType<typeof setTimeout>>>>({});
+  const pendingColorsRef = useRef<Partial<Record<ColorKey, string>>>({});
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const clearPendingColors = () => {
+    for (const timer of Object.values(colorTimersRef.current)) {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    }
+    colorTimersRef.current = {};
+    pendingColorsRef.current = {};
+  };
+
+  useEffect(() => clearPendingColors, []);
+
+  const clearPreviewKey = (key: ColorKey) => {
+    setPreviewColors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const flushColor = (key: ColorKey) => {
+    const timer = colorTimersRef.current[key];
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      delete colorTimersRef.current[key];
+    }
+    const pendingHex = pendingColorsRef.current[key];
+    if (pendingHex !== undefined) {
+      delete pendingColorsRef.current[key];
+      clearPreviewKey(key);
+      onChangeRef.current({ [key]: pendingHex });
+    }
+  };
+
+  const scheduleColorChange = (key: ColorKey, rawHex: string) => {
+    const hex = rawHex.toUpperCase();
+    pendingColorsRef.current[key] = hex;
+    setPreviewColors((prev) => (prev[key] === hex ? prev : { ...prev, [key]: hex }));
+    const existing = colorTimersRef.current[key];
+    if (existing !== undefined) {
+      clearTimeout(existing);
+    }
+    colorTimersRef.current[key] = setTimeout(() => {
+      flushColor(key);
+    }, COLOR_PICKER_DEBOUNCE_MS);
+  };
+
+  const applyColorImmediate = (key: ColorKey, rawHex: string) => {
+    const hex = rawHex.toUpperCase();
+    const existing = colorTimersRef.current[key];
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      delete colorTimersRef.current[key];
+    }
+    delete pendingColorsRef.current[key];
+    clearPreviewKey(key);
+    onChangeRef.current({ [key]: hex });
+  };
+
   const handleReset = () => {
+    clearPendingColors();
+    setPreviewColors({});
     onChange({
       visualExposure: defaultValues.visualExposure,
       visualSunIntensity: defaultValues.visualSunIntensity,
@@ -255,7 +328,11 @@ export function VisualsControl({
                 <button
                   key={preset.id}
                   type="button"
-                  onClick={() => onChange(preset.values as VisualsPatch)}
+                  onClick={() => {
+                    clearPendingColors();
+                    setPreviewColors({});
+                    onChange(preset.values as VisualsPatch);
+                  }}
                   className={`min-h-[36px] px-2 py-1 rounded-md border text-[11px] font-display font-semibold cursor-pointer transition-colors truncate ${
                     active
                       ? 'bg-[#FF5A0A] border-[#FF7A38] text-white'
@@ -276,7 +353,7 @@ export function VisualsControl({
           Scene Colors
         </div>
         {COLOR_ROWS.map((row) => {
-          const currentHex = values[row.key].toUpperCase();
+          const currentHex = (previewColors[row.key] ?? values[row.key]).toUpperCase();
           return (
             <div key={row.key} className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -289,7 +366,8 @@ export function VisualsControl({
                     type="color"
                     aria-label={`${row.label} custom picker`}
                     value={currentHex}
-                    onChange={(e) => onChange({ [row.key]: e.target.value.toUpperCase() })}
+                    onChange={(e) => scheduleColorChange(row.key, e.target.value)}
+                    onBlur={() => flushColor(row.key)}
                     className="w-6 h-5 rounded border border-slate-600 bg-transparent cursor-pointer p-0"
                   />
                 </label>
@@ -303,7 +381,7 @@ export function VisualsControl({
                       type="button"
                       title={`${sw.name} (${sw.hex})`}
                       aria-label={`${row.label}: ${sw.name}`}
-                      onClick={() => onChange({ [row.key]: sw.hex.toUpperCase() })}
+                      onClick={() => applyColorImmediate(row.key, sw.hex)}
                       className={`w-6 h-6 rounded-md border-2 transition-transform cursor-pointer ${
                         selected
                           ? 'border-white scale-110 shadow-md'

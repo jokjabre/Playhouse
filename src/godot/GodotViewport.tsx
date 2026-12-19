@@ -321,7 +321,6 @@ export function GodotViewport(props: GodotViewportProps) {
       onToggleMute: propsRef.current.onToggleMute,
       onRestartRequest: propsRef.current.onRestartRequest,
       onPulseSiren: () => {
-        bridgeRef.current?.pulseSiren();
         propsRef.current.onPulseSiren?.();
       },
       onCanvasTap: propsRef.current.onCanvasTap,

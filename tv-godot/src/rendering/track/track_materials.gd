@@ -3,6 +3,7 @@ class_name TrackMaterials extends RefCounted
 ## loops, guardrails, booster gates, water troughs, sky piers, and start/finish arches.
 
 const DEFAULT_TRACK_HEX: String = "#E87A3E"
+const MAX_TRACK_TEX_CACHE: int = 24
 const BOOSTER_PAD_SHADER: Shader = preload("res://src/rendering/track/booster_pad.gdshader")
 const BOOSTER_ROLLER_SHADER: Shader = preload("res://src/rendering/track/booster_roller.gdshader")
 const BASE_BOOSTER_SCROLL_SPEED: float = 0.55
@@ -12,6 +13,7 @@ static var _shared_booster_pad_tex: ImageTexture = null
 static var _shared_jump_lip_tex: ImageTexture = null
 static var _shared_checkered_tex: ImageTexture = null
 static var _track_tex_cache: Dictionary = {}
+static var _track_tex_cache_order: Array[String] = []
 static var _track_tex_build_count: int = 0
 static var _static_tex_build_count: int = 0
 
@@ -80,6 +82,10 @@ static func get_track_texture_build_count() -> int:
 	return _track_tex_build_count
 
 
+static func get_track_texture_cache_size() -> int:
+	return _track_tex_cache.size()
+
+
 static func get_static_texture_build_count() -> int:
 	return _static_tex_build_count
 
@@ -89,6 +95,7 @@ static func clear_texture_caches() -> void:
 	_shared_jump_lip_tex = null
 	_shared_checkered_tex = null
 	_track_tex_cache.clear()
+	_track_tex_cache_order.clear()
 	_track_tex_build_count = 0
 	_static_tex_build_count = 0
 
@@ -373,6 +380,8 @@ func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 	_last_track_hex = track_hex
 	var cache_key: String = "%s|%d" % [track_hex, lanes]
 	if _track_tex_cache.has(cache_key):
+		_track_tex_cache_order.erase(cache_key)
+		_track_tex_cache_order.append(cache_key)
 		track_tex = _track_tex_cache[cache_key] as ImageTexture
 		_bind_track_texture_to_deck_mats()
 		return
@@ -438,6 +447,10 @@ func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_track_tex_cache[cache_key] = tex
+	_track_tex_cache_order.append(cache_key)
+	while _track_tex_cache.size() > MAX_TRACK_TEX_CACHE and not _track_tex_cache_order.is_empty():
+		var oldest_key: String = _track_tex_cache_order.pop_front()
+		_track_tex_cache.erase(oldest_key)
 	_track_tex_build_count += 1
 	track_tex = tex
 	_bind_track_texture_to_deck_mats()

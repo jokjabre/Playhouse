@@ -13,6 +13,12 @@ import {
   type GodotRuntimeModule,
   type PlayhouseGodotWindowApi,
 } from './godotBridge';
+import {
+  buildImmediateStructuralKey,
+  buildPhysicsKey,
+  buildSliderStructuralKey,
+} from './useGodotBridgeSync';
+import { BUILTIN_SHOW_PRESETS, cloneShowPreset } from '../storage';
 
 function flushAsync(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 25));
@@ -773,6 +779,93 @@ test('loadGodotWebEngine in production mode boots from static playhouse.wasm.gz 
   assert.ok(fetchedUrls.includes('./godot/playhouse.pck.gz'));
   assert.equal(fetchedUrls.includes('./godot/playhouse.pck'), false);
   bridge.dispose();
+});
+
+test('buildPhysicsKey excludes simSpeed and lightingMode while tracking other physics/visual fields', () => {
+  const base = cloneShowPreset(BUILTIN_SHOW_PRESETS[0]).physics;
+  const baseKey = buildPhysicsKey(base);
+
+  assert.equal(
+    buildPhysicsKey({ ...base, simSpeed: base.simSpeed === 1 ? 0.5 : 1 }),
+    baseKey,
+    'simSpeed changes must not dirty physicsKey',
+  );
+  assert.equal(
+    buildPhysicsKey({ ...base, lightingMode: base.lightingMode === 'night' ? 'day' : 'night' }),
+    baseKey,
+    'lightingMode changes must not dirty physicsKey',
+  );
+  assert.notEqual(
+    buildPhysicsKey({ ...base, gravity: base.gravity + 1.5 }),
+    baseKey,
+    'gravity changes must dirty physicsKey',
+  );
+  assert.notEqual(
+    buildPhysicsKey({ ...base, visualSkyColor: '#123456' }),
+    baseKey,
+    'visual color changes must dirty physicsKey',
+  );
+});
+
+test('structural bridge sync keys separate slider geometry from immediate structural fields', () => {
+  const base = cloneShowPreset(BUILTIN_SHOW_PRESETS[0]);
+  const baseImmediate = buildImmediateStructuralKey(base, 1001, 1);
+  const baseSlider = buildSliderStructuralKey(base);
+
+  const sliderChanged = cloneShowPreset(base);
+  sliderChanged.physics.railHeight = base.physics.railHeight + 0.25;
+  assert.equal(buildImmediateStructuralKey(sliderChanged, 1001, 1), baseImmediate);
+  assert.notEqual(buildSliderStructuralKey(sliderChanged), baseSlider);
+
+  const lanesChanged = cloneShowPreset(base);
+  lanesChanged.physics.trackLanes = base.physics.trackLanes === 4 ? 2 : 4;
+  assert.equal(buildImmediateStructuralKey(lanesChanged, 1001, 1), baseImmediate);
+  assert.notEqual(buildSliderStructuralKey(lanesChanged), baseSlider);
+
+  const customTrackChanged = cloneShowPreset(base);
+  customTrackChanged.customTrack = {
+    ...customTrackChanged.customTrack,
+    lengthMeters: customTrackChanged.customTrack.lengthMeters + 10,
+  };
+  assert.equal(buildImmediateStructuralKey(customTrackChanged, 1001, 1), baseImmediate);
+  assert.notEqual(buildSliderStructuralKey(customTrackChanged), baseSlider);
+
+  const immediateChanged = cloneShowPreset(base);
+  immediateChanged.carCount = base.carCount === 8 ? 10 : 8;
+  assert.notEqual(buildImmediateStructuralKey(immediateChanged, 1001, 1), baseImmediate);
+  assert.equal(buildSliderStructuralKey(immediateChanged), baseSlider);
+
+  assert.notEqual(buildImmediateStructuralKey(base, 1002, 1), baseImmediate);
+  assert.notEqual(buildImmediateStructuralKey(base, 1001, 2), baseImmediate);
+
+  const customSlots = [
+    {
+      chassis: 'police-cruiser' as const,
+      paintHex: '#112233',
+      accentHex: '#FFFFFF',
+      livery: 'police' as const,
+      lightbar: 'police-rb' as const,
+      sirenKind: 'police' as const,
+    },
+  ];
+
+  const nonCustomFleet = cloneShowPreset(base);
+  nonCustomFleet.fleetId = 'rainbow';
+  const nonCustomSlotsChanged = cloneShowPreset(nonCustomFleet);
+  nonCustomSlotsChanged.customFleetSlots = customSlots;
+  assert.equal(
+    buildImmediateStructuralKey(nonCustomSlotsChanged, 1001, 1),
+    buildImmediateStructuralKey(nonCustomFleet, 1001, 1),
+  );
+
+  const customFleet = cloneShowPreset(base);
+  customFleet.fleetId = 'custom';
+  const customSlotsChanged = cloneShowPreset(customFleet);
+  customSlotsChanged.customFleetSlots = customSlots;
+  assert.notEqual(
+    buildImmediateStructuralKey(customSlotsChanged, 1001, 1),
+    buildImmediateStructuralKey(customFleet, 1001, 1),
+  );
 });
 
 

@@ -1,0 +1,192 @@
+class_name TestMaterials extends RefCounted
+
+
+func run_tests(assert_fn: Callable) -> void:
+	_test_track_tex_cache_lru(assert_fn)
+	_test_car_materials_lighting_sync(assert_fn)
+	_test_car_player_tint_and_batching(assert_fn)
+
+
+func _test_track_tex_cache_lru(assert_fn: Callable) -> void:
+	TrackMaterials.clear_texture_caches()
+	assert_fn.call(TrackMaterials.get_track_texture_cache_size() == 0, "Track texture cache starts empty after clear")
+	assert_fn.call(TrackMaterials._track_tex_cache_order.is_empty(), "Track texture cache order starts empty after clear")
+
+	var tm := TrackMaterials.new(2, "#000000")
+	var cfg := PresetTypes.PhysicsConfigData.new()
+	var total_unique: int = 32
+	for i in range(1, total_unique):
+		cfg.visual_track_color = "#%06X" % i
+		tm.apply_visuals(cfg, "day", 2)
+		assert_fn.call(
+			TrackMaterials.get_track_texture_cache_size() <= TrackMaterials.MAX_TRACK_TEX_CACHE,
+			"Track texture cache never exceeds MAX_TRACK_TEX_CACHE (step %d)" % i
+		)
+
+	assert_fn.call(
+		TrackMaterials.get_track_texture_cache_size() == TrackMaterials.MAX_TRACK_TEX_CACHE,
+		"Track texture cache fills to MAX_TRACK_TEX_CACHE (%d)" % TrackMaterials.MAX_TRACK_TEX_CACHE
+	)
+	assert_fn.call(
+		TrackMaterials._track_tex_cache_order.size() == TrackMaterials.MAX_TRACK_TEX_CACHE,
+		"Track texture cache order stays synchronized with cache size"
+	)
+	assert_fn.call(
+		TrackMaterials.get_track_texture_build_count() == total_unique,
+		"All 32 unique track colors were built exactly once"
+	)
+
+	# Oldest surviving key after inserting 0..31 into a 24-slot LRU is #000008.
+	# Re-accessing it must hit cache and promote it ahead of #000009.
+	var builds_before_hit: int = TrackMaterials.get_track_texture_build_count()
+	cfg.visual_track_color = "#000008"
+	tm.apply_visuals(cfg, "day", 2)
+	assert_fn.call(
+		TrackMaterials.get_track_texture_build_count() == builds_before_hit,
+		"Re-visiting oldest surviving key #000008 is a cache hit"
+	)
+
+	# Inserting a new key (#000020) should evict #000009 (the LRU key), not #000008.
+	cfg.visual_track_color = "#000020"
+	tm.apply_visuals(cfg, "day", 2)
+	assert_fn.call(
+		TrackMaterials.get_track_texture_cache_size() == TrackMaterials.MAX_TRACK_TEX_CACHE,
+		"Cache stays capped at MAX_TRACK_TEX_CACHE after inserting #000020"
+	)
+
+	var builds_after_insert: int = TrackMaterials.get_track_texture_build_count()
+	cfg.visual_track_color = "#000008"
+	tm.apply_visuals(cfg, "day", 2)
+	assert_fn.call(
+		TrackMaterials.get_track_texture_build_count() == builds_after_insert,
+		"Promoted LRU key #000008 remains cached after eviction"
+	)
+
+	cfg.visual_track_color = "#000009"
+	tm.apply_visuals(cfg, "day", 2)
+	assert_fn.call(
+		TrackMaterials.get_track_texture_build_count() == builds_after_insert + 1,
+		"Evicted LRU key #000009 triggers rebuild when requested again"
+	)
+
+	TrackMaterials.clear_texture_caches()
+	assert_fn.call(TrackMaterials.get_track_texture_cache_size() == 0, "clear_texture_caches clears cache dictionary")
+	assert_fn.call(TrackMaterials._track_tex_cache_order.is_empty(), "clear_texture_caches clears cache order array")
+
+
+func _test_car_materials_lighting_sync(assert_fn: Callable) -> void:
+	var paint_mat := ShaderMaterial.new()
+	paint_mat.shader = CarMaterials.CAR_PAINT_SHADER
+	var wheel_mat := ShaderMaterial.new()
+	wheel_mat.shader = CarMaterials.CAR_WHEEL_SHADER
+
+	var cfg := PresetTypes.PhysicsConfigData.new()
+	cfg.visual_sun_intensity = 0.35
+	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "day")
+	var sun_low: float = float(paint_mat.get_shader_parameter("sun_energy"))
+
+	cfg.visual_sun_intensity = 1.55
+	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "day")
+	var sun_mid: float = float(paint_mat.get_shader_parameter("sun_energy"))
+
+	cfg.visual_sun_intensity = 2.2
+	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "day")
+	var sun_22: float = float(paint_mat.get_shader_parameter("sun_energy"))
+
+	cfg.visual_sun_intensity = 3.2
+	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "day")
+	var sun_32: float = float(paint_mat.get_shader_parameter("sun_energy"))
+
+	assert_fn.call(sun_mid > sun_low, "sun_energy increases from visual_sun_intensity 0.35 to 1.55")
+	assert_fn.call(sun_22 > sun_mid, "sun_energy increases from visual_sun_intensity 1.55 to 2.2")
+	assert_fn.call(sun_32 > sun_22, "sun_energy increases from visual_sun_intensity 2.2 to 3.2 in day mode")
+	assert_fn.call(sun_32 <= 2.3501, "sun_energy clamps to safe upper bound 2.35 at 3.2")
+
+	var modes: Array[String] = ["day", "sunset", "night"]
+	for mode in modes:
+		cfg.visual_ambient_intensity = 0.5
+		CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, mode)
+		var amb_low: float = float(paint_mat.get_shader_parameter("ambient_energy"))
+
+		cfg.visual_ambient_intensity = 1.5
+		CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, mode)
+		var amb_default: float = float(paint_mat.get_shader_parameter("ambient_energy"))
+
+		cfg.visual_ambient_intensity = 2.5
+		CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, mode)
+		var amb_high: float = float(paint_mat.get_shader_parameter("ambient_energy"))
+
+		assert_fn.call(amb_default > amb_low, "ambient_energy increases from 0.5 to 1.5 in %s mode" % mode)
+		assert_fn.call(amb_high > amb_default, "ambient_energy increases from 1.5 to 2.5 in %s mode" % mode)
+
+	cfg.visual_ambient_intensity = 0.0
+	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "day")
+	assert_fn.call(float(paint_mat.get_shader_parameter("ambient_energy")) >= 0.2499, "ambient_energy respects lower clamp 0.25")
+
+	cfg.visual_ambient_intensity = 10.0
+	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "night")
+	assert_fn.call(float(paint_mat.get_shader_parameter("ambient_energy")) <= 1.6501, "ambient_energy respects upper clamp 1.65")
+
+
+func _test_car_player_tint_and_batching(assert_fn: Callable) -> void:
+	var builder := CarMeshBuilder.new()
+	var player := _make_racer("player", true, "apex-proto", "ambulance", true, "#7C4A0B")
+	var rival_same := _make_racer("rival-1", false, "apex-proto", "rally-stripes", false, "#5E1324")
+	var rival_other := _make_racer("rival-2", false, "twin-mill", "police", true, "#0D4F43")
+
+	builder.setup_pack([player, rival_same, rival_other], PresetTypes.PhysicsConfigData.new(), "day")
+	assert_fn.call(builder.get_paint_batch_count() == 2, "Unified batching keeps 1 MultiMesh per unique chassis (2 for 3 cars)")
+
+	var tint_val: Color = builder._paint_shader_mat.get_shader_parameter("player_window_tint")
+	var expected_tint: Color = Color.from_string("#7C4A0B", CarMaterials.DEFAULT_GLASS_TINT_COLOR)
+	assert_fn.call(tint_val.is_equal_approx(expected_tint), "player_window_tint uniform matches player window_tint_hex")
+
+	# Godot's --headless dummy RenderingServer stubs MultiMesh.get_instance_custom_data()
+	# to (0,0,0,1), so verify the exact pack/unpack contract matching car_paint.gdshader directly.
+	for lid in range(7):
+		for is_p in [false, true]:
+			for has_sr in [false, true]:
+				var encoded: float = CarMeshBuilder.pack_instance_flags(lid, is_p, has_sr)
+				var packed_flags: int = int(floor(encoded * 32.0 + 0.5))
+				var dec_sr: bool = packed_flags >= 16
+				@warning_ignore("integer_division")
+				var without_sr: int = packed_flags - (packed_flags / 16) * 16
+				var dec_player: bool = without_sr >= 8
+				@warning_ignore("integer_division")
+				var dec_lid: int = without_sr - (without_sr / 8) * 8
+				assert_fn.call(
+					dec_lid == lid and dec_player == is_p and dec_sr == has_sr,
+					"INSTANCE_CUSTOM.a round-trips lid=%d is_player=%s sunroof=%s" % [lid, str(is_p), str(has_sr)]
+				)
+
+	# Re-run without any player car: uniform resets to default.
+	var ai_only := _make_racer("rival-only", false, "apex-proto", "flames", true, "#0C3B78")
+	builder.setup_pack([ai_only], PresetTypes.PhysicsConfigData.new(), "day")
+	var reset_tint: Color = builder._paint_shader_mat.get_shader_parameter("player_window_tint")
+	assert_fn.call(
+		reset_tint.is_equal_approx(CarMaterials.DEFAULT_GLASS_TINT_COLOR),
+		"player_window_tint resets to default when no player racer is present"
+	)
+
+	builder.teardown()
+	builder.free()
+
+
+func _make_racer(
+	id: String,
+	is_player_flag: bool,
+	chassis: String,
+	livery: String,
+	has_sunroof: bool,
+	window_tint_hex: String
+) -> StartingGrid.GridRacerState:
+	var r := StartingGrid.GridRacerState.new()
+	r.id = id
+	r.is_player = is_player_flag
+	var c := CarPresets.default_player_car()
+	c.chassis = chassis
+	c.livery = livery
+	c.has_sunroof = has_sunroof
+	c.window_tint_hex = window_tint_hex
+	r.customization = c
+	return r

@@ -1,8 +1,7 @@
 import {
-  BUILTIN_SECTION_PRESETS,
+  COURSE_PRESETS,
   clampTrackLanes,
   cloneShowPreset,
-  COURSE_PRESETS,
   loadActiveSession,
 } from '../storage';
 import type {
@@ -40,24 +39,7 @@ const VALID_FLEETS: readonly FleetPresetId[] = [
 
 const VALID_LIGHTING: readonly LightingMode[] = ['day', 'sunset', 'night'];
 
-export function applyLightingModeTheme(prev: ShowPreset, mode: LightingMode): ShowPreset {
-  const presetId =
-    mode === 'sunset'
-      ? 'sec-visuals-sunset-glow'
-      : mode === 'night'
-        ? 'sec-visuals-night-lights'
-        : 'sec-visuals-reference';
-  const themeValues = BUILTIN_SECTION_PRESETS.visuals.find((p) => p.id === presetId)?.values;
-  return {
-    ...prev,
-    lightingMode: mode,
-    physics: {
-      ...prev.physics,
-      ...(themeValues ?? {}),
-      lightingMode: mode,
-    },
-  };
-}
+export { applyLightingModeTheme } from '../storage';
 
 export function buildRemoteRoomState(
   roomCode: string,

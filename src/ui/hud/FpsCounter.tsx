@@ -5,17 +5,20 @@ interface FpsCounterProps {
   registerListener: (listener: ((diag: RenderDiagnostics) => void) | null) => void;
   debugMode?: boolean;
   hidden?: boolean;
+  inline?: boolean;
 }
 
 /**
  * Compact, unobtrusive top-left FPS badge that owns its own React state
  * so 500 ms FPS updates never re-render the parent App tree.
+ * Supports `inline` mode for side-by-side placement inside RaceHud's top-left cluster.
  * When `?debug=1` is present, displays tier, WebGL version, canvas size, and draw calls.
  */
 export function FpsCounter({
   registerListener,
   debugMode = false,
   hidden = false,
+  inline = false,
 }: FpsCounterProps) {
   const [diag, setDiag] = useState<RenderDiagnostics>({
     fps: 60,
@@ -48,11 +51,19 @@ export function FpsCounter({
 
   return (
     <div
-      className="fixed top-3 left-3 z-40 pointer-events-none select-none flex flex-col items-start gap-1"
-      style={{
-        top: 'max(0.75rem, env(safe-area-inset-top))',
-        left: 'max(0.75rem, env(safe-area-inset-left))',
-      }}
+      className={
+        inline
+          ? 'relative pointer-events-none select-none inline-flex items-center'
+          : 'fixed top-3 left-3 z-40 pointer-events-none select-none flex flex-col items-start gap-1'
+      }
+      style={
+        inline
+          ? undefined
+          : {
+              top: 'max(0.75rem, env(safe-area-inset-top))',
+              left: 'max(0.75rem, env(safe-area-inset-left))',
+            }
+      }
     >
       <div
         data-testid="fps-counter"
@@ -64,7 +75,9 @@ export function FpsCounter({
       {debugMode && (
         <div
           data-testid="debug-diagnostics"
-          className="px-2.5 py-1.5 rounded-lg bg-slate-950/85 border border-slate-700/60 text-[10px] leading-tight text-slate-200 font-mono tabular-nums shadow-md max-w-[280px]"
+          className={`${
+            inline ? 'absolute top-full left-0 mt-1.5 z-40 w-max ' : ''
+          }px-2.5 py-1.5 rounded-lg bg-slate-950/85 border border-slate-700/60 text-[10px] leading-tight text-slate-200 font-mono tabular-nums shadow-md max-w-[280px]`}
         >
           <div className="flex items-center gap-2">
             <span className="text-sky-300 font-bold">{diag.tier}</span>

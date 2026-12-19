@@ -65,25 +65,27 @@ export function FleetPicker({
       })}
 
       {/* Custom Pack Card */}
-      <button
-        type="button"
-        onClick={() => {
-          if (hasCustomSlots) {
-            onSelectFleet('custom');
-          } else if (onOpenPackBuilder) {
-            onOpenPackBuilder();
-          } else {
-            onSelectFleet('custom');
-          }
-        }}
-        aria-pressed={selectedFleet === 'custom'}
-        className={`col-span-2 min-h-[44px] rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+      <div
+        className={`col-span-2 min-h-[44px] rounded-xl border px-3 py-2.5 text-left transition-all flex items-center justify-between gap-2 ${
           selectedFleet === 'custom'
             ? 'bg-sky-500/20 border-sky-400 text-white shadow-md'
             : 'bg-slate-800/70 border-slate-700/90 text-slate-200 hover:bg-slate-800 hover:border-slate-500'
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <button
+          type="button"
+          onClick={() => {
+            if (hasCustomSlots) {
+              onSelectFleet('custom');
+            } else if (onOpenPackBuilder) {
+              onOpenPackBuilder();
+            } else {
+              onSelectFleet('custom');
+            }
+          }}
+          aria-pressed={selectedFleet === 'custom'}
+          className="flex-1 flex items-center gap-2 min-w-0 text-left cursor-pointer bg-transparent border-0 p-0 text-inherit"
+        >
           <Wrench className="w-4 h-4 text-sky-300 shrink-0" />
           <div className="min-w-0">
             <div className="font-display font-bold text-xs leading-tight">Custom Pack</div>
@@ -93,28 +95,20 @@ export function FleetPicker({
                 : 'Build your own squad in Director Studio'}
             </div>
           </div>
-        </div>
+        </button>
         {onOpenPackBuilder && (
-          <span
+          <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               onOpenPackBuilder();
             }}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                e.stopPropagation();
-                onOpenPackBuilder();
-              }
-            }}
-            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-600 text-[11px] font-semibold text-sky-300 hover:bg-slate-700 flex items-center shrink-0"
+            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-600 text-[11px] font-semibold text-sky-300 hover:bg-slate-700 flex items-center shrink-0 cursor-pointer"
           >
             {hasCustomSlots ? 'Edit Pack' : 'Build in Studio'}
-          </span>
+          </button>
         )}
-      </button>
+      </div>
     </div>
   );
 }

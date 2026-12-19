@@ -266,7 +266,7 @@ export function CommunityBrowser({
           </p>
         </div>
       ) : (
-        <div className={compact ? 'space-y-2' : 'space-y-2.5'}>
+        <div className={compact ? 'space-y-2' : 'grid grid-cols-1 md:grid-cols-2 gap-2.5'}>
           {visibleItems.map((item) => {
             const isFav = favoriteIds.includes(item.id);
             const isLiked = likedIds.includes(item.id);
@@ -276,9 +276,10 @@ export function CommunityBrowser({
             return (
               <article
                 key={item.id}
-                className="rounded-xl bg-slate-800/80 border border-slate-700/90 p-3 space-y-2"
+                className="rounded-xl bg-slate-800/80 border border-slate-700/90 p-3 flex flex-col justify-between gap-2"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <h4 className="font-display font-bold text-xs text-white truncate">
@@ -323,14 +324,15 @@ export function CommunityBrowser({
                   <span className="px-2 py-0.5 rounded-md bg-slate-900/90 border border-slate-700 text-slate-300">
                     {item.preset.carCount} cars
                   </span>
-                  {item.preset.startMode === 'show' && (
-                    <span className="px-2 py-0.5 rounded-md bg-slate-900/90 border border-slate-700 text-emerald-300">
-                      One-by-One
-                    </span>
-                  )}
+                    {item.preset.startMode === 'show' && (
+                      <span className="px-2 py-0.5 rounded-md bg-slate-900/90 border border-slate-700 text-emerald-300">
+                        One-by-One
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-white/5">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"

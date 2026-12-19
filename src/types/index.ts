@@ -31,7 +31,7 @@ export type FleetPresetId =
   | 'all-police'
   | 'custom';
 
-export type UiTier = 'live' | 'drawer' | 'studio' | 'garage';
+export type UiTier = 'live' | 'shows' | 'inspector' | 'garage';
 export type WheelId = 'chrome-5spoke' | 'gold-mesh' | 'aero-disc' | 'redline';
 export type CameraMode = 'auto' | 'tv' | 'chase' | 'front' | 'flyby' | 'hood' | 'custom';
 export type CameraAnchor = 'pack' | 'lead-car' | 'player-car' | 'track-side';

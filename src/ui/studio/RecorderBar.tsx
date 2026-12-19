@@ -8,6 +8,7 @@ interface RecorderBarProps {
   recorderSupported: boolean;
   recorderStatus: RecorderStatus;
   recordedSeconds: number;
+  embedded?: boolean;
   onChangeFraming: (framing: ViewportFraming) => void;
   onToggleCleanMode: () => void;
   onStartRecord: () => void;
@@ -33,6 +34,7 @@ export function RecorderBar({
   recorderSupported,
   recorderStatus,
   recordedSeconds,
+  embedded = false,
   onChangeFraming,
   onToggleCleanMode,
   onStartRecord,
@@ -44,7 +46,11 @@ export function RecorderBar({
   return (
     <div
       data-testid="recorder-bar"
-      className="px-3 py-2 border-b border-white/10 bg-slate-950/60 space-y-2 shrink-0"
+      className={
+        embedded
+          ? 'space-y-2'
+          : 'px-3 py-2 border-b border-white/10 bg-slate-950/60 space-y-2 shrink-0'
+      }
     >
       {/* Viewport Framing Selector */}
       <div className="flex items-center justify-between gap-2">

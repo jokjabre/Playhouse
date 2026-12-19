@@ -2,15 +2,35 @@ import { COURSE_PRESETS } from '../../storage';
 import type { ShowPreset } from '../../types';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
 import { TRACK_SLIDERS, type SliderRowDef } from '../controls/physicsLab/sliderDefs';
-import { PackBuilder } from './PackBuilder';
+import { SeedLockControl } from './SeedLockControl';
 import { SliderGroup } from './SliderGroup';
 
-interface TrackAndPackTabProps {
+interface TrackTabProps {
   activeShow: ShowPreset;
+  currentSeed: number;
   onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
+  onToggleSeedLock: () => void;
+  onApplySeed: (seed: number) => void;
+  onReplaySeed: () => void;
 }
 
-export function TrackAndPackTab({ activeShow, onChangeShow }: TrackAndPackTabProps) {
+const CLEAR_PLASTIC_TOGGLES: Array<{
+  key: 'transparentTrack' | 'transparentLoops' | 'transparentRails';
+  label: string;
+}> = [
+  { key: 'transparentTrack', label: 'Track Deck' },
+  { key: 'transparentLoops', label: 'Loops' },
+  { key: 'transparentRails', label: 'Side Rails' },
+];
+
+export function TrackTab({
+  activeShow,
+  currentSeed,
+  onChangeShow,
+  onToggleSeedLock,
+  onApplySeed,
+  onReplaySeed,
+}: TrackTabProps) {
   const updatePhysicsField = (key: SliderRowDef['key'], value: number) => {
     onChangeShow((prev) => ({
       ...prev,
@@ -27,7 +47,17 @@ export function TrackAndPackTab({ activeShow, onChangeShow }: TrackAndPackTabPro
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2">
+      {/* Track Seed & Replay */}
+      <SeedLockControl
+        currentSeed={currentSeed}
+        lockedSeed={activeShow.lockedSeed}
+        onToggleLock={onToggleSeedLock}
+        onApplySeed={onApplySeed}
+        onReplaySeed={onReplaySeed}
+      />
+
+      {/* Track Style */}
+      <section className="space-y-2">
         <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
           Track Style
         </div>
@@ -38,8 +68,9 @@ export function TrackAndPackTab({ activeShow, onChangeShow }: TrackAndPackTabPro
               <button
                 key={course.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => onChangeShow((prev) => ({ ...prev, trackStyleId: course.id }))}
-                className={`min-h-[40px] rounded-lg border px-2.5 py-1.5 text-left text-xs font-display font-bold cursor-pointer truncate ${
+                className={`min-h-[40px] rounded-lg border px-2.5 py-1.5 text-left text-xs font-display font-bold cursor-pointer truncate transition-colors ${
                   active
                     ? 'bg-[#FF5A0A]/25 border-[#FF5A0A] text-white'
                     : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
@@ -57,8 +88,9 @@ export function TrackAndPackTab({ activeShow, onChangeShow }: TrackAndPackTabPro
             onChange={(customTrack) => onChangeShow((prev) => ({ ...prev, customTrack }))}
           />
         )}
-      </div>
+      </section>
 
+      {/* Track Geometry */}
       <SliderGroup
         title="Track Geometry"
         sliders={TRACK_SLIDERS}
@@ -66,19 +98,13 @@ export function TrackAndPackTab({ activeShow, onChangeShow }: TrackAndPackTabPro
         onChangeField={updatePhysicsField}
       />
 
-      {/* Clear Plastic Toggles */}
-      <div className="space-y-2 pt-2.5 border-t border-slate-700/80">
+      {/* Clear Translucent Plastic */}
+      <section className="space-y-2 pt-2.5 border-t border-slate-700/80">
         <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
           Clear Translucent Plastic
         </div>
         <div className="grid grid-cols-3 gap-1.5">
-          {(
-            [
-              ['transparentTrack', 'Track Deck'],
-              ['transparentLoops', 'Loops'],
-              ['transparentRails', 'Side Rails'],
-            ] as const
-          ).map(([key, label]) => {
+          {CLEAR_PLASTIC_TOGGLES.map(({ key, label }) => {
             const active = activeShow.physics[key];
             return (
               <button
@@ -86,7 +112,7 @@ export function TrackAndPackTab({ activeShow, onChangeShow }: TrackAndPackTabPro
                 type="button"
                 aria-pressed={active}
                 onClick={() => togglePlastic(key)}
-                className={`min-h-[40px] rounded-lg border text-[11px] font-display font-bold cursor-pointer ${
+                className={`min-h-[40px] rounded-lg border text-[11px] font-display font-bold cursor-pointer transition-colors ${
                   active
                     ? 'bg-sky-600 border-sky-400 text-white'
                     : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'
@@ -97,21 +123,7 @@ export function TrackAndPackTab({ activeShow, onChangeShow }: TrackAndPackTabPro
             );
           })}
         </div>
-      </div>
-
-      {/* Custom Pack Builder */}
-      <div className="pt-3 border-t border-slate-700/80">
-        <PackBuilder
-          slots={activeShow.customFleetSlots}
-          onChangeSlots={(nextSlots) =>
-            onChangeShow((prev) => ({
-              ...prev,
-              customFleetSlots: nextSlots,
-              fleetId: nextSlots.length > 0 ? 'custom' : prev.fleetId,
-            }))
-          }
-        />
-      </div>
+      </section>
     </div>
   );
 }

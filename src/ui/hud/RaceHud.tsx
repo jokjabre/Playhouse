@@ -1,16 +1,39 @@
 import {
   Camera,
+  Car,
+  ChevronDown,
+  Circle,
+  EyeOff,
+  Gauge,
+  Loader2,
+  Moon,
+  Pause,
+  Play,
   Radio,
+  RotateCcw,
   Shuffle,
   Siren,
   SlidersHorizontal,
+  Square,
+  Sun,
+  Sunset,
+  Tv,
   Volume2,
   VolumeX,
+  Wrench,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { APP_NAME } from '../../appMeta';
 import type { TouchDriveInput } from '../../rendering/inputController';
-import type { CameraMode, DriveMode, SimMode, SirenMode } from '../../types';
+import type { RecorderStatus } from '../../rendering/recorder/types';
+import type {
+  CameraMode,
+  DriveMode,
+  LightingMode,
+  SimMode,
+  SirenMode,
+  ViewportFraming,
+} from '../../types';
 
 export type { TouchDriveInput };
 
@@ -29,12 +52,36 @@ interface RaceHudProps {
   sirenMode?: SirenMode;
   audioNeedsUnlock?: boolean;
   isRemotePaired?: boolean;
+  fpsSlot?: ReactNode;
+  isPaused?: boolean;
+  simSpeed?: number;
+  lightingMode?: LightingMode;
+  viewportFraming?: ViewportFraming;
+  recorderSupported?: boolean;
+  recorderStatus?: RecorderStatus;
+  recordedSeconds?: number;
+  remoteRoomCode?: string | null;
+  hasSavedTvCode?: boolean;
+  inspectorOpen?: boolean;
   touchInputRef?: { current: TouchDriveInput };
   onTouchDriveChange?: () => void;
   onSelectCamera: (mode: CameraMode) => void;
   onShuffleTrack: () => void;
   onCycleSiren?: () => void;
   onToggleMute: () => void;
+  onOpenShows?: () => void;
+  onOpenInspector?: () => void;
+  onOpenTvModal?: () => void;
+  onOpenGarage?: () => void;
+  onTogglePause?: () => void;
+  onRestart?: () => void;
+  onCycleSpeed?: () => void;
+  onCycleLighting?: () => void;
+  onCycleDriveMode?: () => void;
+  onChangeFraming?: (framing: ViewportFraming) => void;
+  onToggleCleanMode?: () => void;
+  onStartRecord?: () => void;
+  onStopRecord?: () => void;
   onOpenDrawer?: () => void;
   onPause?: () => void;
   onUnlockAudio?: () => void;
@@ -57,6 +104,24 @@ const SIREN_LABELS: Record<SirenMode, string> = {
   continuous: 'On',
 };
 
+const LIGHTING_META: Record<LightingMode, { label: string; icon: typeof Sun; toneClass: string }> = {
+  day: { label: 'Day', icon: Sun, toneClass: 'text-amber-300' },
+  sunset: { label: 'Sunset', icon: Sunset, toneClass: 'text-orange-300' },
+  night: { label: 'Night', icon: Moon, toneClass: 'text-sky-300' },
+};
+
+const DRIVE_META: Record<DriveMode, { label: string; icon: typeof Tv; toneClass: string }> = {
+  auto: { label: 'Auto', icon: Tv, toneClass: 'text-emerald-300' },
+  simple: { label: 'Simple', icon: Car, toneClass: 'text-[#FF8547]' },
+  expert: { label: 'Expert', icon: Gauge, toneClass: 'text-amber-300' },
+};
+
+const FRAMING_OPTIONS: Array<{ id: ViewportFraming; label: string }> = [
+  { id: 'fill', label: 'Fill' },
+  { id: '16:9', label: '16:9' },
+  { id: '9:16', label: '9:16' },
+];
+
 const TOP_HUD_WAKE_PX = 76;
 const QUICK_TAP_MAX_MS = 240;
 const QUICK_TAP_MAX_DRAG_PX = 18;
@@ -66,6 +131,32 @@ function isTouchInsideUiControl(target: EventTarget | null): boolean {
   return Boolean(
     target.closest('[data-hud-controls="true"], [role="dialog"], button, input, select, a'),
   );
+}
+
+function formatDuration(totalSec: number): string {
+  const clamped = Math.max(0, Math.floor(totalSec));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 768px)').matches
+      : true,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  return isDesktop;
 }
 
 export function RaceHud({
@@ -82,18 +173,45 @@ export function RaceHud({
   sirenMode = 'smart',
   audioNeedsUnlock = false,
   isRemotePaired = false,
+  fpsSlot,
+  isPaused = false,
+  simSpeed = 0.8,
+  lightingMode = 'day',
+  viewportFraming = 'fill',
+  recorderSupported = false,
+  recorderStatus = 'idle',
+  recordedSeconds = 0,
+  remoteRoomCode = null,
+  hasSavedTvCode = false,
+  inspectorOpen = false,
   touchInputRef,
   onTouchDriveChange,
   onSelectCamera,
   onShuffleTrack,
   onCycleSiren,
   onToggleMute,
+  onOpenShows,
+  onOpenInspector,
+  onOpenTvModal,
+  onOpenGarage,
+  onTogglePause,
+  onRestart,
+  onCycleSpeed,
+  onCycleLighting,
+  onCycleDriveMode,
+  onChangeFraming,
+  onToggleCleanMode,
+  onStartRecord,
+  onStopRecord,
   onOpenDrawer,
   onPause,
   onUnlockAudio,
   onUserInteract,
 }: RaceHudProps) {
   const [activeTouchSteer, setActiveTouchSteer] = useState<-1 | 0 | 1>(0);
+  const [captureMenuOpen, setCaptureMenuOpen] = useState(false);
+  const captureContainerRef = useRef<HTMLDivElement | null>(null);
+  const isDesktop = useIsDesktop();
 
   // Full-screen left/right half touch steering on touch devices (no small corner buttons,
   // and non-passive touchstart + contextmenu prevention eliminates long-press haptics/right-click).
@@ -239,6 +357,29 @@ export function RaceHud({
     };
   }, [cleanRecordingMode, driveMode, touchInputRef, onTouchDriveChange, onUnlockAudio, onUserInteract]);
 
+  useEffect(() => {
+    if (!captureMenuOpen) return;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      const container = captureContainerRef.current;
+      if (container && e.target instanceof Node && !container.contains(e.target)) {
+        setCaptureMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCaptureMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [captureMenuOpen]);
+
   if (cleanRecordingMode) {
     return null;
   }
@@ -250,31 +391,62 @@ export function RaceHud({
 
   const handleOpenMenu = () => {
     onUserInteract();
-    if (onOpenDrawer) {
+    if (onOpenInspector) {
+      onOpenInspector();
+    } else if (onOpenDrawer) {
       onOpenDrawer();
     } else if (onPause) {
       onPause();
     }
   };
 
+  const handleOpenShows = () => {
+    onUserInteract();
+    if (onOpenShows) {
+      onOpenShows();
+    } else {
+      handleOpenMenu();
+    }
+  };
+
+  const handleTogglePause = () => {
+    onUserInteract();
+    if (onTogglePause) {
+      onTogglePause();
+    } else {
+      onPause?.();
+    }
+  };
+
   const activeCameraShort = CAMERA_MODES.find((m) => m.id === cameraMode)?.shortLabel ?? 'TV';
   const showCountdown = !autoPilot && countdownNum > 0;
   const hideBar = cleanTvView && !controlsVisible;
+  const lightingMeta = LIGHTING_META[lightingMode] ?? LIGHTING_META.day;
+  const LightingIcon = lightingMeta.icon;
+  const driveMeta = DRIVE_META[driveMode] ?? DRIVE_META.auto;
+  const DriveIcon = driveMeta.icon;
+  const isDrivingManual = driveMode !== 'auto';
+  const isRecording = recorderStatus === 'recording';
+  const isFinalizing = recorderStatus === 'finalizing';
+  const hasTvOrRemoteActive = Boolean(remoteRoomCode || isRemotePaired || hasSavedTvCode);
 
-  const btnBase =
-    'min-w-[44px] min-h-[44px] sm:min-w-[48px] sm:min-h-[48px] rounded-xl border border-white/15 text-white hover:bg-slate-800/95 active:scale-95 flex items-center justify-center cursor-pointer shadow-xl transition-all';
+  const toolBtnBase =
+    'min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] md:min-w-[40px] md:min-h-[40px] rounded-xl border border-white/15 text-white bg-slate-900/85 backdrop-blur-md hover:bg-slate-800/95 active:scale-95 flex items-center justify-center cursor-pointer shadow-xl transition-all';
+
+  const pillBtnBase =
+    'h-9 px-2.5 rounded-xl text-xs font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95';
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between safe-area-inset no-touch-callout">
       {/* Subtle active-side edge highlight while steering by touch (no corner buttons) */}
-      {driveMode !== 'auto' && activeTouchSteer === -1 && (
+      {isDrivingManual && activeTouchSteer === -1 && (
         <div
           data-testid="touch-steer-left-indicator"
           aria-hidden="true"
           className="fixed inset-y-0 left-0 w-10 pointer-events-none bg-gradient-to-r from-[#FF5A0A]/25 to-transparent"
         />
       )}
-      {driveMode !== 'auto' && activeTouchSteer === 1 && (
+      {isDrivingManual && activeTouchSteer === 1 && (
         <div
           data-testid="touch-steer-right-indicator"
           aria-hidden="true"
@@ -282,126 +454,456 @@ export function RaceHud({
         />
       )}
 
-      {isRemotePaired && (
-        <div
-          data-testid="hud-remote-paired-indicator"
-          aria-label="Phone remote paired"
-          title="Live Remote Paired"
-          className="fixed top-3 left-3 z-20 pointer-events-none inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 px-2.5 py-1 text-emerald-300 shadow-lg bg-slate-900/75"
-        >
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
-          <Radio className="w-3.5 h-3.5" aria-hidden="true" />
+      {/* 3-Zone Top Toolbar */}
+      <div className="relative z-20 w-full flex items-center justify-between gap-2">
+        {/* Left Zone: Top-Left Status Cluster (FPS + Remote Paired) */}
+        <div className="pointer-events-none flex items-center gap-2 shrink-0 min-w-0">
+          {fpsSlot}
+          {isRemotePaired && (
+            <div
+              data-testid="hud-remote-paired-indicator"
+              aria-label="Phone remote paired"
+              title="Live Remote Paired"
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 px-2.5 py-1 text-[11px] font-bold text-emerald-300 shadow-lg bg-slate-900/80"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+              <Radio className="w-3.5 h-3.5" aria-hidden="true" />
+            </div>
+          )}
         </div>
-      )}
 
-      {/* Top-Right Action Bar */}
-      <div
-        data-hud-controls="true"
-        data-hud-hidden={hideBar ? 'true' : undefined}
-        aria-hidden={hideBar ? 'true' : undefined}
-        onPointerDown={onUserInteract}
-        onFocusCapture={onUserInteract}
-        className={`relative z-20 flex items-center flex-wrap justify-end gap-2 self-end transition-opacity duration-300 ${
-          hideBar ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
-        }`}
-      >
-        <button
-          type="button"
-          data-testid="hud-show-badge"
-          aria-label={`Active Show: ${showName}. Open Show Controls`}
-          title={`Show: ${showName}`}
-          onClick={handleOpenMenu}
-          className={`${btnBase} px-3 gap-2 max-w-[200px] bg-slate-900/85`}
+        {/* Center Zone (Desktop >= 768px): Floating Control Pill */}
+        <div
+          data-hud-controls="true"
+          data-hud-hidden={hideBar ? 'true' : undefined}
+          aria-hidden={hideBar ? 'true' : undefined}
+          onPointerDown={onUserInteract}
+          onFocusCapture={onUserInteract}
+          className={`hidden md:flex items-center gap-1 px-1.5 py-1 rounded-2xl bg-slate-900/85 backdrop-blur-md border border-white/15 shadow-xl text-white transition-opacity duration-300 ${
+            hideBar ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
+          }`}
         >
-          <span className="w-2 h-2 rounded-full bg-[#FF5A0A] shrink-0" aria-hidden="true" />
-          <span className="font-display font-bold text-xs tracking-wide truncate">{showName}</span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="hud-new-track"
-          aria-label="New Track"
-          title="New Track"
-          onClick={() => {
-            onUserInteract();
-            onShuffleTrack();
-          }}
-          className={`${btnBase} text-sky-300 bg-slate-900/85`}
-        >
-          <Shuffle className="w-5 h-5" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="hud-camera-cycle"
-          aria-label={`Camera: ${activeCameraShort}`}
-          title="Cycle Camera"
-          onClick={() => {
-            onUserInteract();
-            cycleCamera();
-          }}
-          className={`${btnBase} px-3 gap-1.5 bg-slate-900/85`}
-        >
-          <Camera className="w-5 h-5 shrink-0" />
-          <span className="hidden sm:inline font-display font-bold text-xs tracking-wide">
-            {activeCameraShort}
-          </span>
-        </button>
-
-        {hasEmergencyVehicles && onCycleSiren && (
           <button
             type="button"
-            data-testid="hud-siren-cycle"
-            aria-label={`Sirens: ${SIREN_LABELS[sirenMode]}`}
-            title={`Cycle Sirens (${SIREN_LABELS[sirenMode]})`}
-            onClick={() => {
-              onUserInteract();
-              onCycleSiren();
-            }}
-            className={`${btnBase} px-3 gap-1.5 bg-slate-900/85 ${
-              sirenMode === 'off'
-                ? 'text-slate-400'
-                : sirenMode === 'continuous'
-                  ? 'border-red-400/60 text-red-200'
-                  : 'border-amber-400/50 text-amber-200'
+            data-testid={isDesktop ? 'hud-show-badge' : undefined}
+            aria-label={`Active Show: ${showName}. Open Shows & Community`}
+            title={`Shows: ${showName}`}
+            onClick={handleOpenShows}
+            className={`${pillBtnBase} max-w-[140px] lg:max-w-[190px] bg-slate-800/75 hover:bg-slate-700/90 border border-white/10 text-white`}
+          >
+            <span className="w-2 h-2 rounded-full bg-[#FF5A0A] shrink-0" aria-hidden="true" />
+            <span className="truncate">{showName}</span>
+          </button>
+
+          <div className="w-px h-5 bg-white/10 mx-0.5 shrink-0" aria-hidden="true" />
+
+          {/* Playback Transport */}
+          <button
+            type="button"
+            data-testid="hud-play-pause"
+            aria-label={isPaused ? 'Resume Show' : 'Pause Show'}
+            title={isPaused ? 'Play (P)' : 'Pause (P)'}
+            onClick={handleTogglePause}
+            className={`${pillBtnBase} w-9 px-0 ${
+              isPaused
+                ? 'bg-amber-500/25 text-amber-200 border border-amber-400/50'
+                : 'text-slate-100 hover:bg-slate-800/90'
             }`}
           >
-            <Siren className="w-5 h-5 shrink-0" />
-            <span className="hidden sm:inline font-display font-bold text-xs tracking-wide">
-              {SIREN_LABELS[sirenMode]}
+            {isPaused ? <Play className="w-4 h-4 fill-current" /> : <Pause className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            data-testid="hud-restart"
+            aria-label="Restart Show"
+            title="Restart (R)"
+            onClick={() => {
+              onUserInteract();
+              onRestart?.();
+            }}
+            className={`${pillBtnBase} w-9 px-0 text-slate-100 hover:bg-slate-800/90`}
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            data-testid={isDesktop ? 'hud-new-track' : undefined}
+            aria-label="New Track"
+            title="New Track (N)"
+            onClick={() => {
+              onUserInteract();
+              onShuffleTrack();
+            }}
+            className={`${pillBtnBase} w-9 px-0 text-sky-300 hover:bg-slate-800/90`}
+          >
+            <Shuffle className="w-4 h-4" />
+          </button>
+
+          <div className="w-px h-5 bg-white/10 mx-0.5 shrink-0" aria-hidden="true" />
+
+          {/* Speed Quick-Cycle */}
+          <button
+            type="button"
+            data-testid="hud-speed-cycle"
+            aria-label={`Simulation speed: ${simSpeed.toFixed(2)}x. Cycle speed`}
+            title="Cycle Speed (Slow / Normal / Fast)"
+            onClick={() => {
+              onUserInteract();
+              onCycleSpeed?.();
+            }}
+            className={`${pillBtnBase} text-slate-100 hover:bg-slate-800/90 font-telemetry`}
+          >
+            <Gauge className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span>{simSpeed.toFixed(2)}×</span>
+          </button>
+
+          {/* Lighting Quick-Cycle */}
+          <button
+            type="button"
+            data-testid="hud-lighting-cycle"
+            aria-label={`Lighting: ${lightingMeta.label}. Cycle lighting`}
+            title={`Lighting: ${lightingMeta.label} (Click to cycle)`}
+            onClick={() => {
+              onUserInteract();
+              onCycleLighting?.();
+            }}
+            className={`${pillBtnBase} text-slate-100 hover:bg-slate-800/90`}
+          >
+            <LightingIcon className={`w-3.5 h-3.5 shrink-0 ${lightingMeta.toneClass}`} />
+            <span className="hidden lg:inline">{lightingMeta.label}</span>
+          </button>
+
+          <div className="w-px h-5 bg-white/10 mx-0.5 shrink-0" aria-hidden="true" />
+
+          {/* Drive Mode Pill + Garage Shortcut */}
+          <button
+            type="button"
+            data-testid="hud-drive-mode-cycle"
+            aria-label={`Drive Mode: ${driveMeta.label}. Cycle drive mode`}
+            title={`Drive Mode: ${driveMeta.label} (Click to cycle)`}
+            onClick={() => {
+              onUserInteract();
+              onCycleDriveMode?.();
+            }}
+            className={`${pillBtnBase} ${
+              isDrivingManual
+                ? 'bg-[#FF5A0A]/25 border border-[#FF5A0A]/50 text-white'
+                : 'text-slate-100 hover:bg-slate-800/90'
+            }`}
+          >
+            <DriveIcon className={`w-3.5 h-3.5 shrink-0 ${driveMeta.toneClass}`} />
+            <span className="hidden lg:inline">{driveMeta.label}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="hud-garage-button"
+            aria-label="Open Garage (Customize My Car)"
+            title="Garage — Customize Car"
+            onClick={() => {
+              onUserInteract();
+              onOpenGarage?.();
+            }}
+            className={`${pillBtnBase} w-9 px-0 ${
+              isDrivingManual
+                ? 'bg-[#FF5A0A]/25 border border-[#FF5A0A]/50 text-amber-200 hover:bg-[#FF5A0A]/35'
+                : 'text-slate-200 hover:bg-slate-800/90'
+            }`}
+          >
+            <Wrench className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Right Zone: Tool Launcher Rail (+ Compact Mobile Fallback) */}
+        <div
+          data-hud-controls="true"
+          data-hud-hidden={hideBar ? 'true' : undefined}
+          aria-hidden={hideBar ? 'true' : undefined}
+          onPointerDown={onUserInteract}
+          onFocusCapture={onUserInteract}
+          className={`flex items-center justify-end gap-1 sm:gap-1.5 shrink-0 transition-opacity duration-300 ${
+            hideBar ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
+          }`}
+        >
+          {/* Mobile Fallback (< md): Show Badge + Shuffle */}
+          <button
+            type="button"
+            data-testid={!isDesktop ? 'hud-show-badge' : undefined}
+            aria-label={`Active Show: ${showName}. Open Shows & Community`}
+            title={`Shows: ${showName}`}
+            onClick={handleOpenShows}
+            className={`${toolBtnBase} md:hidden px-2 sm:px-2.5 gap-1 sm:gap-1.5 max-w-[78px] sm:max-w-[116px]`}
+          >
+            <span className="w-2 h-2 rounded-full bg-[#FF5A0A] shrink-0" aria-hidden="true" />
+            <span className="font-display font-bold text-xs tracking-wide truncate">{showName}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid={!isDesktop ? 'hud-new-track' : undefined}
+            aria-label="New Track"
+            title="New Track"
+            onClick={() => {
+              onUserInteract();
+              onShuffleTrack();
+            }}
+            className={`${toolBtnBase} md:hidden text-sky-300`}
+          >
+            <Shuffle className="w-4 h-4" />
+          </button>
+
+          {/* Camera Cycle */}
+          <button
+            type="button"
+            data-testid="hud-camera-cycle"
+            aria-label={`Camera: ${activeCameraShort}`}
+            title={`Cycle Camera (${activeCameraShort})`}
+            onClick={() => {
+              onUserInteract();
+              cycleCamera();
+            }}
+            className={`${toolBtnBase} md:px-2.5 md:gap-1.5`}
+          >
+            <Camera className="w-4 h-4 shrink-0" />
+            <span className="hidden lg:inline font-display font-bold text-xs tracking-wide">
+              {activeCameraShort}
             </span>
           </button>
-        )}
 
-        <button
-          type="button"
-          data-testid="hud-mute-toggle"
-          aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
-          title={muted ? 'Unmute' : 'Mute'}
-          onClick={() => {
-            onUserInteract();
-            onToggleMute();
-          }}
-          className={`${btnBase} bg-slate-900/85`}
-        >
-          {muted ? (
-            <VolumeX className="w-5 h-5 text-slate-400" />
-          ) : (
-            <Volume2 className="w-5 h-5" />
+          {/* Siren Cycle */}
+          {hasEmergencyVehicles && onCycleSiren && (
+            <button
+              type="button"
+              data-testid="hud-siren-cycle"
+              aria-label={`Sirens: ${SIREN_LABELS[sirenMode]}`}
+              title={`Cycle Sirens (${SIREN_LABELS[sirenMode]})`}
+              onClick={() => {
+                onUserInteract();
+                onCycleSiren();
+              }}
+              className={`${toolBtnBase} md:px-2.5 md:gap-1.5 ${
+                sirenMode === 'off'
+                  ? 'text-slate-400'
+                  : sirenMode === 'continuous'
+                    ? 'border-red-400/60 text-red-200'
+                    : 'border-amber-400/50 text-amber-200'
+              }`}
+            >
+              <Siren className="w-4 h-4 shrink-0" />
+              <span className="hidden lg:inline font-display font-bold text-xs tracking-wide">
+                {SIREN_LABELS[sirenMode]}
+              </span>
+            </button>
           )}
-        </button>
 
-        <button
-          type="button"
-          data-testid="hud-menu-button"
-          data-tv-autofocus="true"
-          aria-label="Open Show Controls"
-          title="Show Controls"
-          onClick={handleOpenMenu}
-          className={`${btnBase} bg-[#FF5A0A]/90 border-[#FF8547]/70 hover:bg-[#FF5A0A]`}
-        >
-          <SlidersHorizontal className="w-5 h-5" />
-        </button>
+          {/* Mute Toggle */}
+          <button
+            type="button"
+            data-testid="hud-mute-toggle"
+            aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
+            title={muted ? 'Unmute (M)' : 'Mute (M)'}
+            onClick={() => {
+              onUserInteract();
+              onToggleMute();
+            }}
+            className={toolBtnBase}
+          >
+            {muted ? (
+              <VolumeX className="w-4 h-4 text-slate-400" />
+            ) : (
+              <Volume2 className="w-4 h-4" />
+            )}
+          </button>
+
+          {/* Desktop Record & Capture Control */}
+          <div ref={captureContainerRef} className="relative hidden md:flex items-center">
+            <div className="flex items-center rounded-xl border border-white/15 bg-slate-900/85 backdrop-blur-md shadow-xl overflow-hidden">
+              <button
+                type="button"
+                data-testid="hud-record-button"
+                disabled={!recorderSupported || isFinalizing}
+                aria-label={
+                  isRecording
+                    ? `Stop recording (${formatDuration(recordedSeconds)})`
+                    : 'Start recording'
+                }
+                title={
+                  !recorderSupported
+                    ? 'In-app recording requires MediaRecorder and canvas.captureStream support'
+                    : isRecording
+                      ? 'Stop recording and save video (J)'
+                      : 'Start recording viewport video (J)'
+                }
+                onClick={() => {
+                  onUserInteract();
+                  if (isRecording) {
+                    onStopRecord?.();
+                  } else {
+                    onStartRecord?.();
+                  }
+                }}
+                className={`min-h-[40px] px-2.5 flex items-center justify-center gap-1.5 text-xs font-display font-bold transition-colors ${
+                  !recorderSupported || isFinalizing
+                    ? 'text-slate-500 cursor-not-allowed'
+                    : isRecording
+                      ? 'bg-red-600/90 hover:bg-red-500 text-white cursor-pointer'
+                      : 'text-slate-100 hover:bg-slate-800/95 cursor-pointer'
+                }`}
+              >
+                {isFinalizing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : isRecording ? (
+                  <>
+                    <span
+                      className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0"
+                      aria-hidden="true"
+                    />
+                    <Square className="w-3 h-3 fill-current shrink-0" />
+                    <span className="font-telemetry">{formatDuration(recordedSeconds)}</span>
+                  </>
+                ) : (
+                  <>
+                    <Circle className="w-3.5 h-3.5 fill-red-500 text-red-500 shrink-0" />
+                    <span className="hidden xl:inline">Rec</span>
+                  </>
+                )}
+              </button>
+
+              <div className="w-px h-5 bg-white/15" aria-hidden="true" />
+
+              <button
+                type="button"
+                data-testid="hud-capture-popover-trigger"
+                aria-expanded={captureMenuOpen}
+                aria-haspopup="dialog"
+                aria-label="Capture and framing options"
+                title="Framing & Clean Mode"
+                onClick={() => {
+                  onUserInteract();
+                  setCaptureMenuOpen((open) => !open);
+                }}
+                className={`min-h-[40px] px-1.5 flex items-center justify-center cursor-pointer transition-colors ${
+                  captureMenuOpen
+                    ? 'bg-slate-700 text-white'
+                    : 'text-slate-300 hover:bg-slate-800/95 hover:text-white'
+                }`}
+              >
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${captureMenuOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+            </div>
+
+            {captureMenuOpen && !hideBar && (
+              <div
+                role="dialog"
+                aria-label="Capture and framing options"
+                data-testid="hud-capture-popover"
+                data-hud-controls="true"
+                className="absolute right-0 top-full mt-2 w-60 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-white/15 p-3 shadow-2xl z-30 space-y-2.5 text-slate-100"
+              >
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
+                    Viewport Framing
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Viewport Framing"
+                    className="grid grid-cols-3 gap-1"
+                  >
+                    {FRAMING_OPTIONS.map((opt) => {
+                      const active = viewportFraming === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          data-testid={`hud-framing-${opt.id}`}
+                          onClick={() => {
+                            onUserInteract();
+                            onChangeFraming?.(opt.id);
+                          }}
+                          className={`min-h-[32px] rounded-lg border text-[11px] font-display font-bold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-sky-600 border-sky-400 text-white'
+                              : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  aria-pressed={cleanRecordingMode}
+                  data-testid="hud-toggle-clean-mode"
+                  onClick={() => {
+                    onUserInteract();
+                    setCaptureMenuOpen(false);
+                    onToggleCleanMode?.();
+                  }}
+                  className="w-full min-h-[36px] px-2.5 rounded-xl border border-slate-700 bg-slate-800/90 hover:bg-slate-700 text-[11px] font-display font-bold text-slate-100 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <EyeOff className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                  <span>Clean Mode (H)</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* TV & Devices Button */}
+          <button
+            type="button"
+            data-testid="hud-tv-button"
+            aria-label="TV and Devices"
+            title={
+              remoteRoomCode
+                ? `TV & Devices (Paired: ${remoteRoomCode})`
+                : hasSavedTvCode
+                  ? 'TV & Devices (Saved TV)'
+                  : 'TV & Devices'
+            }
+            onClick={() => {
+              onUserInteract();
+              if (onOpenTvModal) {
+                onOpenTvModal();
+              } else {
+                handleOpenMenu();
+              }
+            }}
+            className={`${toolBtnBase} relative`}
+          >
+            <Tv className="w-4 h-4 shrink-0" />
+            {hasTvOrRemoteActive && (
+              <span
+                data-testid="hud-tv-active-dot"
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-slate-900"
+              />
+            )}
+          </button>
+
+          {/* Inspector Toggle Button */}
+          <button
+            type="button"
+            data-testid="hud-menu-button"
+            data-tv-autofocus="true"
+            aria-label={inspectorOpen ? 'Close Studio Inspector' : 'Open Studio Inspector'}
+            aria-expanded={inspectorOpen}
+            title="Studio Inspector"
+            onClick={handleOpenMenu}
+            className={`${toolBtnBase} bg-[#FF5A0A]/90 border-[#FF8547]/70 hover:bg-[#FF5A0A] ${
+              inspectorOpen ? 'ring-2 ring-amber-300/70' : ''
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Brief Manual-Drive Start Countdown */}

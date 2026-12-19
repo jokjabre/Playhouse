@@ -49,4 +49,6 @@ export {
   DEFAULT_CUSTOM_CAMERA_RIG,
   FACTORY_SHOW_PRESET,
   getFactoryShowPreset,
+  applyLightingModeTheme,
+  applyLightingTheme,
 } from './showPresets';

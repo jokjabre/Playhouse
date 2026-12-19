@@ -87,6 +87,12 @@ static func get_supported_chassis() -> PackedStringArray:
 	return PackedStringArray(DomainTypes.CHASSIS_IDS)
 
 
+static func pack_instance_flags(livery_index: int, is_player: bool, has_sunroof: bool) -> float:
+	var lid: int = clampi(livery_index, 0, 7)
+	var packed_flags: int = lid + (8 if is_player else 0) + (16 if has_sunroof else 0)
+	return float(packed_flags) / 32.0
+
+
 static func _scale_basis_local(b: Basis, s: Vector3) -> Basis:
 	return Basis(b.x * s.x, b.y * s.y, b.z * s.z)
 
@@ -107,10 +113,13 @@ func setup_pack(
 	_allocate_frame_buffers(_racer_count)
 
 	var chassis_groups: Dictionary = {}
+	var player_tint_hex: String = ""
 
 	for i in range(_racer_count):
 		var r := racers[i] as SimTypes.RacerStateData
 		var custom: SimTypes.CarCustomizationData = r.customization if (r != null and r.customization != null) else CarPresets.default_player_car()
+		if r != null and r.is_player:
+			player_tint_hex = custom.window_tint_hex
 		var cid: String = custom.chassis if custom.chassis in DomainTypes.CHASSIS_IDS else "apex-proto"
 		_racer_chassis[i] = cid
 		_racer_is_monster[i] = 1 if cid == "monster-truck" else 0
@@ -124,6 +133,8 @@ func setup_pack(
 		var c_arr: PackedInt32Array = chassis_groups[cid]
 		c_arr.append(i)
 		chassis_groups[cid] = c_arr
+
+	CarMaterials.set_player_window_tint(_paint_shader_mat, player_tint_hex)
 
 	# 1. Unified single-pass chassis batches: ONE MultiMeshInstance3D per unique chassis
 	# (paint + livery + accent + dark trim + chrome + glass + sunroof + headlights + taillights).
@@ -140,9 +151,9 @@ func setup_pack(
 			var paint_col: Color = _racer_paint_lin[r_idx]
 			var accent_lin: Color = Color.from_string(custom.accent_hex, Color("#35AEE0")).srgb_to_linear()
 			var lid: int = int(CarMaterials.LIVERY_SHADER_INDEX.get(custom.livery, 0))
-			var packed_flags: int = lid + (16 if custom.has_sunroof else 0)
+			var packed_alpha: float = pack_instance_flags(lid, r != null and r.is_player, custom.has_sunroof)
 			b_mm.set_instance_color(k, paint_col)
-			b_mm.set_instance_custom_data(k, Color(accent_lin.r, accent_lin.g, accent_lin.b, float(packed_flags) / 32.0))
+			b_mm.set_instance_custom_data(k, Color(accent_lin.r, accent_lin.g, accent_lin.b, packed_alpha))
 
 		var cb := _ChassisBatch.new()
 		cb.chassis = str(cid)

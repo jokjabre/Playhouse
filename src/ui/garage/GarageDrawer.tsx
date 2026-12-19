@@ -1,7 +1,7 @@
 import { ArrowLeft, Play, Shuffle } from 'lucide-react';
 import { useState } from 'react';
 import { computeCarPhysicsSpec, PAINT_PALETTE, randomizeFullCar, WINDOW_TINT_PALETTE } from '../../entities';
-import type { CarCustomization, ChassisId, LiveryId, WheelId } from '../../types';
+import type { CarCustomization, ChassisId, LightbarKind, LiveryId, SirenKind, WheelId } from '../../types';
 
 interface GarageDrawerProps {
   car: CarCustomization;
@@ -10,17 +10,41 @@ interface GarageDrawerProps {
   onRace: () => void;
 }
 
-const CHASSIS_OPTIONS: Array<{ id: ChassisId; label: string; note: string }> = [
+interface ChassisOption {
+  id: ChassisId;
+  label: string;
+  note: string;
+}
+
+const RACER_CHASSIS_OPTIONS: ChassisOption[] = [
   { id: 'apex-proto', label: 'Apex Proto', note: 'Low drag' },
   { id: 'twin-mill', label: 'Twin-Mill', note: 'Momentum' },
   { id: 'baja-gt', label: 'Baja GT', note: 'High grip' },
 ];
+
+const SPECIALTY_CHASSIS_OPTIONS: ChassisOption[] = [
+  { id: 'police-cruiser', label: 'Police Cruiser', note: 'Fast pursuit' },
+  { id: 'fire-truck', label: 'Fire Truck', note: 'Heavy rescue' },
+  { id: 'ambulance', label: 'Ambulance', note: 'Steady EMS' },
+  { id: 'monster-truck', label: 'Monster Truck', note: 'Max grip' },
+];
+
+const EMERGENCY_CHASSIS_DEFAULTS: Partial<
+  Record<ChassisId, { lightbar: LightbarKind; sirenKind: SirenKind }>
+> = {
+  'police-cruiser': { lightbar: 'police-rb', sirenKind: 'police' },
+  'fire-truck': { lightbar: 'fire-red', sirenKind: 'fire' },
+  ambulance: { lightbar: 'ambulance-rbw', sirenKind: 'ambulance' },
+};
 
 const LIVERY_OPTIONS: Array<{ id: LiveryId; label: string }> = [
   { id: 'clean', label: 'Clean' },
   { id: 'rally-stripes', label: 'Rally' },
   { id: 'flames', label: 'Flames' },
   { id: 'checkered', label: 'Checkered' },
+  { id: 'police', label: 'Police' },
+  { id: 'fire-rescue', label: 'Fire Rescue' },
+  { id: 'ambulance', label: 'Ambulance' },
 ];
 
 const WHEEL_OPTIONS: Array<{ id: WheelId; label: string }> = [
@@ -30,16 +54,72 @@ const WHEEL_OPTIONS: Array<{ id: WheelId; label: string }> = [
   { id: 'gold-mesh', label: 'Gold Mesh' },
 ];
 
+const LIGHTBAR_OPTIONS: Array<{ id: LightbarKind; label: string }> = [
+  { id: 'none', label: 'Off' },
+  { id: 'police-rb', label: 'Police R/B' },
+  { id: 'fire-red', label: 'Fire Red' },
+  { id: 'ambulance-rbw', label: 'EMS R/B/W' },
+  { id: 'amber-hazard', label: 'Hazard' },
+];
+
+const SIREN_OPTIONS: Array<{ id: SirenKind; label: string }> = [
+  { id: 'none', label: 'Off' },
+  { id: 'police', label: 'Police' },
+  { id: 'fire', label: 'Fire' },
+  { id: 'ambulance', label: 'EMS' },
+];
+
+function applyChassisSelection(car: CarCustomization, chassisId: ChassisId): CarCustomization {
+  if (car.chassis === chassisId) return car;
+  const emergencyDefaults = EMERGENCY_CHASSIS_DEFAULTS[chassisId];
+  if (!emergencyDefaults) {
+    return { ...car, chassis: chassisId };
+  }
+  const currentLightbar = car.lightbar ?? 'none';
+  const currentSiren = car.sirenKind ?? 'none';
+  return {
+    ...car,
+    chassis: chassisId,
+    lightbar: currentLightbar === 'none' ? emergencyDefaults.lightbar : currentLightbar,
+    sirenKind: currentSiren === 'none' ? emergencyDefaults.sirenKind : currentSiren,
+  };
+}
+
 type MobileGarageTab = 'style' | 'wheels' | 'tune';
 
 export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProps) {
   const [mobileTab, setMobileTab] = useState<MobileGarageTab>('style');
   const spec = computeCarPhysicsSpec(car);
+  const activeLightbar = car.lightbar ?? 'none';
+  const activeSiren = car.sirenKind ?? 'none';
 
   const topSpeedScore = Math.round(Math.min(100, Math.max(25, ((0.0068 - spec.dragCoeff) / 0.0034) * 85 + 15)));
   const loopForceScore = Math.round(Math.min(100, Math.max(25, ((spec.downforceCoeff - 0.006) / 0.022) * 85 + 15)));
   const boosterScore = Math.round(Math.min(100, Math.max(25, ((spec.boosterEfficiency - 0.92) / 0.16) * 85 + 15)));
   const cornerGripScore = Math.round(Math.min(100, Math.max(25, ((spec.lateralGrip - 0.75) / 0.72) * 85 + 15)));
+
+  const renderChassisButton = (opt: ChassisOption) => {
+    const active = car.chassis === opt.id;
+    return (
+      <button
+        key={opt.id}
+        type="button"
+        onClick={() => onChange(applyChassisSelection(car, opt.id))}
+        className={`min-h-[44px] px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
+          active
+            ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
+            : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+        }`}
+      >
+        <div className="font-display font-bold text-xs leading-tight whitespace-nowrap">
+          {opt.label}
+        </div>
+        <div className={`text-[11px] leading-tight mt-0.5 whitespace-nowrap ${active ? 'text-orange-100' : 'text-slate-400'}`}>
+          {opt.note}
+        </div>
+      </button>
+    );
+  };
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between safe-area-inset">
@@ -89,7 +169,7 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
       {/* Bottom Consolidated Customization Dock */}
       <div className="w-full flex justify-center">
         <div
-          className="pointer-events-auto w-full max-w-[1040px] rounded-xl border border-white/15 p-3.5 sm:p-5 text-white shadow-2xl max-h-[44dvh] overflow-y-auto"
+          className="pointer-events-auto w-full max-w-[1120px] rounded-xl border border-white/15 p-3.5 sm:p-4 lg:p-5 text-white shadow-2xl max-h-[48dvh] overflow-y-auto"
           style={{ backgroundColor: 'rgba(15, 23, 42, 0.93)' }}
         >
           {/* Mobile Tab Bar (< lg) */}
@@ -119,36 +199,20 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
             })}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5">
             {/* Column 1: Chassis & Paint */}
-            <div className={`lg:col-span-4 space-y-3.5 ${mobileTab === 'style' ? 'block' : 'hidden lg:block'}`}>
+            <div className={`lg:col-span-4 space-y-3 ${mobileTab === 'style' ? 'block' : 'hidden lg:block'}`}>
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                   Chassis Casting
                 </div>
+                <div className="text-[11px] font-medium text-slate-400 mb-1">Racers</div>
                 <div className="grid grid-cols-3 gap-1.5">
-                  {CHASSIS_OPTIONS.map((opt) => {
-                    const active = car.chassis === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => onChange({ ...car, chassis: opt.id })}
-                        className={`min-h-[44px] px-2 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
-                            : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                        }`}
-                      >
-                        <div className="font-display font-bold text-xs leading-tight truncate">
-                          {opt.label}
-                        </div>
-                        <div className={`text-[11px] truncate mt-0.5 ${active ? 'text-orange-100' : 'text-slate-400'}`}>
-                          {opt.note}
-                        </div>
-                      </button>
-                    );
-                  })}
+                  {RACER_CHASSIS_OPTIONS.map(renderChassisButton)}
+                </div>
+                <div className="text-[11px] font-medium text-slate-400 mt-2 mb-1">Specialty</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {SPECIALTY_CHASSIS_OPTIONS.map(renderChassisButton)}
                 </div>
               </div>
 
@@ -166,7 +230,7 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                         aria-label={`Paint ${sw.name}`}
                         title={sw.name}
                         onClick={() => onChange({ ...car, paintHex: sw.hex, accentHex: sw.accent })}
-                        className={`w-11 h-11 rounded-lg border-2 transition-transform cursor-pointer ${
+                        className={`w-10 h-10 rounded-lg border-2 transition-transform cursor-pointer ${
                           active ? 'border-white scale-105' : 'border-slate-600 hover:border-slate-300'
                         }`}
                         style={{ backgroundColor: sw.hex }}
@@ -213,13 +277,13 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
               </div>
             </div>
 
-            {/* Column 2: Livery & Wheels */}
-            <div className={`lg:col-span-4 space-y-3.5 ${mobileTab === 'wheels' ? 'block' : 'hidden lg:block'}`}>
+            {/* Column 2: Livery, Wheels & Emergency */}
+            <div className={`lg:col-span-4 space-y-3 ${mobileTab === 'wheels' ? 'block' : 'hidden lg:block'}`}>
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                   Body Livery
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   {LIVERY_OPTIONS.map((opt) => {
                     const active = car.livery === opt.id;
                     return (
@@ -227,7 +291,7 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                         key={opt.id}
                         type="button"
                         onClick={() => onChange({ ...car, livery: opt.id })}
-                        className={`min-h-[44px] px-2 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[40px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                           active
                             ? 'bg-white text-slate-900 border-white'
                             : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
@@ -242,7 +306,7 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
 
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                  Wheel & Axle Set
+                  Wheel &amp; Axle Set
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {WHEEL_OPTIONS.map((opt) => {
@@ -252,7 +316,59 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                         key={opt.id}
                         type="button"
                         onClick={() => onChange({ ...car, wheels: opt.id })}
-                        className={`min-h-[44px] px-2 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[40px] px-1.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-white text-slate-900 border-white'
+                            : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Roof Lightbar
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {LIGHTBAR_OPTIONS.map((opt) => {
+                    const active = activeLightbar === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onChange({ ...car, lightbar: opt.id })}
+                        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-white text-slate-900 border-white'
+                            : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Siren Tone
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {SIREN_OPTIONS.map((opt) => {
+                    const active = activeSiren === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onChange({ ...car, sirenKind: opt.id })}
+                        className={`min-h-[36px] px-2 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                           active
                             ? 'bg-white text-slate-900 border-white'
                             : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
