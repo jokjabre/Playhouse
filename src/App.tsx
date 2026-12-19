@@ -52,8 +52,10 @@ import type {
 import { ErrorBoundary } from './ui/controls/ErrorBoundary';
 import { importWithChunkRecovery } from './ui/controls/chunkRecovery';
 import { OfflineIndicator } from './ui/controls/PWAInstallButton';
-import { FpsCounter } from './ui/hud/FpsCounter';
+import { PinnedFpsBadge } from './ui/hud/PinnedFpsBadge';
 import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
+import { loadPinFpsPreference, savePinFpsPreference } from './ui/hud/fpsPinPreference';
+import type { DiagnosticsListener } from './ui/hud/useRenderDiagnostics';
 import { isBackKey, useTvSpatialNavigation } from './ui/navigation/tvNavigation';
 import type { SettingsSectionId } from './ui/settings/SettingsModal';
 import type { InspectorTabId } from './ui/studio/StudioInspector';
@@ -203,8 +205,10 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [audioNeedsUnlock, setAudioNeedsUnlock] = useState<boolean>(true);
   const [hudControlsVisible, setHudControlsVisible] = useState<boolean>(true);
   const [sirenPulseSignal, setSirenPulseSignal] = useState<number>(0);
+  const [pinFps, setPinFps] = useState<boolean>(() => loadPinFpsPreference());
 
-  const diagListenerRef = useRef<((diag: RenderDiagnostics) => void) | null>(null);
+  const diagListenersRef = useRef<Set<DiagnosticsListener>>(new Set());
+  const lastDiagRef = useRef<RenderDiagnostics | null>(null);
   const hudHideTimerRef = useRef<number | null>(null);
   const touchInputRef = useRef<TouchDriveInput>({
     steer: 0,
@@ -238,12 +242,26 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     [activeShow.fleetId, activeShow.customFleetSlots],
   );
 
-  const registerDiagListener = useCallback((listener: ((diag: RenderDiagnostics) => void) | null) => {
-    diagListenerRef.current = listener;
+  const registerDiagListener = useCallback((listener: DiagnosticsListener) => {
+    diagListenersRef.current.add(listener);
+    if (lastDiagRef.current) {
+      listener(lastDiagRef.current);
+    }
+    return () => {
+      diagListenersRef.current.delete(listener);
+    };
   }, []);
 
   const handleDiagnosticsUpdate = useCallback((nextDiag: RenderDiagnostics) => {
-    diagListenerRef.current?.(nextDiag);
+    lastDiagRef.current = nextDiag;
+    diagListenersRef.current.forEach((listener) => {
+      listener(nextDiag);
+    });
+  }, []);
+
+  const handleTogglePinFps = useCallback((pinned: boolean) => {
+    setPinFps(pinned);
+    savePinFpsPreference(pinned);
   }, []);
 
   const clearHudHideTimer = useCallback(() => {
@@ -703,13 +721,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           sirenMode={activeShow.sirenMode}
           audioNeedsUnlock={audioNeedsUnlock}
           isRemotePaired={tvRemote.remoteRoomCode !== null}
-          fpsSlot={
-            <FpsCounter
-              inline
-              registerListener={registerDiagListener}
-              debugMode={debugMode}
-            />
-          }
           isPaused={isPaused}
           simSpeed={activeShow.physics.simSpeed}
           lightingMode={activeShow.lightingMode}
@@ -743,6 +754,13 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onUserInteract={wakeHudControls}
         />
       )}
+
+      <PinnedFpsBadge
+        registerListener={registerDiagListener}
+        pinFps={pinFps}
+        debugMode={debugMode}
+        hidden={cleanRecordingMode}
+      />
 
       <ErrorBoundary
         variant="overlay"
@@ -853,8 +871,12 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               cleanTvView={cleanTvView}
               graphicsTier={resolvedGraphicsTier}
               graphicsSource={graphicsProfileSource}
+              pinFps={pinFps}
+              debugMode={debugMode}
+              registerDiagListener={registerDiagListener}
               onSelectGraphicsQuality={handleSelectGraphicsQuality}
               onAutoDetectGraphicsQuality={handleAutoDetectGraphicsQuality}
+              onTogglePinFps={handleTogglePinFps}
               onSendToTv={() => tvRemote.sendPresetToTv(activeShow)}
               onOpenPairModal={() => setPairModalOpen(true)}
               onToggleAutoVariety={(value) =>

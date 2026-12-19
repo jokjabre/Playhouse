@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import type { GraphicsProfileSource, GraphicsQuality, GraphicsTier } from '../../types';
+import type { DiagnosticsRegistrar } from '../hud/useRenderDiagnostics';
 import { DevicesSection } from './DevicesSection';
 import { DisplayPerformanceSection } from './DisplayPerformanceSection';
 import { GetAppSection } from './GetAppSection';
@@ -28,9 +29,12 @@ export interface SettingsModalProps {
   cleanTvView: boolean;
   graphicsTier: GraphicsTier;
   graphicsSource: GraphicsProfileSource;
-  diagnosticsSlot?: ReactNode;
+  pinFps: boolean;
+  debugMode?: boolean;
+  registerDiagListener: DiagnosticsRegistrar;
   onSelectGraphicsQuality: (quality: GraphicsQuality) => void;
   onAutoDetectGraphicsQuality: () => void;
+  onTogglePinFps: (pinned: boolean) => void;
   onSendToTv: () => void;
   onOpenPairModal: () => void;
   onToggleAutoVariety: (value: boolean) => void;
@@ -63,9 +67,12 @@ export function SettingsModal({
   cleanTvView,
   graphicsTier,
   graphicsSource,
-  diagnosticsSlot,
+  pinFps,
+  debugMode = false,
+  registerDiagListener,
   onSelectGraphicsQuality,
   onAutoDetectGraphicsQuality,
+  onTogglePinFps,
   onSendToTv,
   onOpenPairModal,
   onToggleAutoVariety,
@@ -98,9 +105,12 @@ export function SettingsModal({
       <DisplayPerformanceSection
         graphicsTier={graphicsTier}
         graphicsSource={graphicsSource}
+        pinFps={pinFps}
+        debugMode={debugMode}
+        registerDiagListener={registerDiagListener}
         onSelectGraphicsQuality={onSelectGraphicsQuality}
         onAutoDetectGraphicsQuality={onAutoDetectGraphicsQuality}
-        diagnosticsSlot={diagnosticsSlot}
+        onTogglePinFps={onTogglePinFps}
       />
     ),
     interface: () => (

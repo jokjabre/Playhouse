@@ -30,3 +30,9 @@ Status: SUCCESS
 - **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
 - **Changes:** Created `src/ui/settings/{SettingsModal,DisplayPerformanceSection,InterfaceSection,DevicesSection,GetAppSection,ResetSection}.tsx`; updated `src/App.tsx`, `src/ui/menus/ShowsPanel.tsx`, `src/ui/studio/LookAndSoundTab.tsx`, `src/ui/studio/StudioInspector.tsx`; deleted `src/ui/remote/TvDevicesModal.tsx`.
 - **Deviations:** None (`RaceHud` still calls `onOpenTvModal` wired to `handleOpenSettings('devices')` until T1.3/W2; keyboard shortcuts verified against `src/rendering/inputController.ts`).
+
+## T1.2 — FPS relocation
+- **Model tier:** `flash`
+- **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
+- **Changes:** Created `src/ui/hud/useRenderDiagnostics.ts`, `src/ui/hud/fpsPinPreference.ts`, `src/ui/hud/PinnedFpsBadge.tsx`, `src/ui/settings/DiagnosticsCard.tsx`; updated `src/App.tsx` (Set-based `diagListenersRef`), `src/ui/hud/RaceHud.tsx` (removed `fpsSlot`), `src/ui/settings/DisplayPerformanceSection.tsx`, `src/ui/settings/SettingsModal.tsx`; deleted `src/ui/hud/FpsCounter.tsx`.
+- **Deviations:** None (`PinnedFpsBadge` also hides during `cleanRecordingMode`).

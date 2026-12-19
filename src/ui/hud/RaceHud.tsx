@@ -22,7 +22,7 @@ import {
   VolumeX,
   Wrench,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { APP_NAME } from '../../appMeta';
 import type { TouchDriveInput } from '../../rendering/inputController';
 import type { RecorderStatus } from '../../rendering/recorder/types';
@@ -52,7 +52,6 @@ interface RaceHudProps {
   sirenMode?: SirenMode;
   audioNeedsUnlock?: boolean;
   isRemotePaired?: boolean;
-  fpsSlot?: ReactNode;
   isPaused?: boolean;
   simSpeed?: number;
   lightingMode?: LightingMode;
@@ -173,7 +172,6 @@ export function RaceHud({
   sirenMode = 'smart',
   audioNeedsUnlock = false,
   isRemotePaired = false,
-  fpsSlot,
   isPaused = false,
   simSpeed = 0.8,
   lightingMode = 'day',
@@ -456,9 +454,8 @@ export function RaceHud({
 
       {/* 3-Zone Top Toolbar */}
       <div className="relative z-20 w-full flex items-center justify-between gap-2">
-        {/* Left Zone: Top-Left Status Cluster (FPS + Remote Paired) */}
+        {/* Left Zone: Top-Left Status Cluster (Remote Paired) */}
         <div className="pointer-events-none flex items-center gap-2 shrink-0 min-w-0">
-          {fpsSlot}
           {isRemotePaired && (
             <div
               data-testid="hud-remote-paired-indicator"
