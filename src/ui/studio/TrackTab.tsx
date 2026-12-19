@@ -1,8 +1,9 @@
 import { Shield } from 'lucide-react';
-import { COURSE_PRESETS } from '../../storage';
 import type { ShowPreset } from '../../types';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
 import { TRACK_SLIDERS, type SliderRowDef } from '../controls/physicsLab/sliderDefs';
+import { applyTrackStyleSelection } from '../controls/scenePickerHelpers';
+import { TrackStylePicker } from '../controls/TrackStylePicker';
 import { SceneComposerSection } from './SceneComposerSection';
 import { SeedLockControl } from './SeedLockControl';
 import { SliderGroup } from './SliderGroup';
@@ -66,36 +67,12 @@ export function TrackTab({
         <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
           Track Style
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          {COURSE_PRESETS.map((course) => {
-            const active = activeShow.trackStyleId === course.id;
-            return (
-              <button
-                key={course.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() =>
-                  onChangeShow((prev) => {
-                    const nextFinish =
-                      course.id === 'endless-no-finish'
-                        ? { finishTypeId: 'endless', finishMode: 'endless' }
-                        : prev.finishTypeId === 'endless' || prev.finishMode === 'endless'
-                          ? { finishTypeId: 'ocean-splash', finishMode: 'ocean-splash' }
-                          : {};
-                    return { ...prev, trackStyleId: course.id, ...nextFinish };
-                  })
-                }
-                className={`min-h-[40px] rounded-lg border px-2.5 py-1.5 text-left text-xs font-display font-bold cursor-pointer truncate transition-colors ${
-                  active
-                    ? 'bg-[#FF5A0A]/25 border-[#FF5A0A] text-white'
-                    : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
-                }`}
-              >
-                {course.name}
-              </button>
-            );
-          })}
-        </div>
+        <TrackStylePicker
+          selectedStyleId={activeShow.trackStyleId}
+          onSelectStyle={(styleId) =>
+            onChangeShow((prev) => applyTrackStyleSelection(prev, styleId))
+          }
+        />
 
         {activeShow.trackStyleId === 'custom' && (
           <CustomTrackSliders

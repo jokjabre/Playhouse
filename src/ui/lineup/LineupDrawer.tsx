@@ -1,8 +1,10 @@
 import { LayoutList, Library, PlayCircle, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { ShowPreset } from '../../types';
+import type { DriveMode, ShowPreset } from '../../types';
 import { isBackKey } from '../navigation/tvNavigation';
+import type { InspectorTabId } from '../studio/StudioInspector';
 import { type LibrarySubTabId, LibraryTab } from './LibraryTab';
+import { type LineupRowId, NowPlayingTab } from './NowPlayingTab';
 
 export type LineupTabId = 'now' | 'library';
 
@@ -11,8 +13,17 @@ export interface LineupDrawerProps {
   allPresets: ShowPreset[];
   favoriteIds: string[];
   autoVariety: boolean;
+  driveMode: DriveMode;
+  useCustomPlayerCar: boolean;
   initialTab?: LineupTabId;
+  initialRow?: LineupRowId | null;
   initialLibrarySubTab?: LibrarySubTabId;
+  onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
+  onShuffleTrack: () => void;
+  onSelectDriveMode: (nextMode: DriveMode) => void;
+  onToggleUseCustomPlayerCar: (value: boolean) => void;
+  onOpenGarage: () => void;
+  onEditInWorkshop: (tab: InspectorTabId) => void;
   onSelectPreset: (preset: ShowPreset) => void;
   onSaveShowAs: (name: string) => void;
   onDeletePreset: (id: string) => void;
@@ -27,8 +38,17 @@ export function LineupDrawer({
   allPresets,
   favoriteIds,
   autoVariety,
-  initialTab = 'library',
+  driveMode,
+  useCustomPlayerCar,
+  initialTab = 'now',
+  initialRow = null,
   initialLibrarySubTab = 'my-shows',
+  onChangeShow,
+  onShuffleTrack,
+  onSelectDriveMode,
+  onToggleUseCustomPlayerCar,
+  onOpenGarage,
+  onEditInWorkshop,
   onSelectPreset,
   onSaveShowAs,
   onDeletePreset,
@@ -146,16 +166,18 @@ export function LineupDrawer({
           className="flex-1 overflow-y-auto px-4 py-4"
         >
           {activeTab === 'now' ? (
-            <div
-              data-testid="lineup-now-placeholder"
-              className="rounded-xl bg-slate-900/80 border border-white/10 p-6 text-center space-y-2"
-            >
-              <PlayCircle className="w-6 h-6 text-slate-400 mx-auto" />
-              <p className="font-display font-bold text-sm text-white">Now Playing</p>
-              <p className="text-xs text-slate-400">
-                Now Playing coming in T3.2
-              </p>
-            </div>
+            <NowPlayingTab
+              activeShow={activeShow}
+              driveMode={driveMode}
+              useCustomPlayerCar={useCustomPlayerCar}
+              initialRow={initialRow}
+              onChangeShow={onChangeShow}
+              onShuffleTrack={onShuffleTrack}
+              onSelectDriveMode={onSelectDriveMode}
+              onToggleUseCustomPlayerCar={onToggleUseCustomPlayerCar}
+              onOpenGarage={onOpenGarage}
+              onEditInWorkshop={onEditInWorkshop}
+            />
           ) : (
             <LibraryTab
               activeShow={activeShow}

@@ -609,6 +609,11 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setUiTier('garage');
   }, []);
 
+  const handleEditInWorkshop = useCallback((tab: InspectorTabId) => {
+    setInspectorTab(tab);
+    setUiTier('workshop');
+  }, []);
+
   const handleOpenSettings = useCallback((section: SettingsSectionId = 'display') => {
     setSettingsSection(section);
     setSettingsOpen(true);
@@ -779,6 +784,14 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               allPresets={allPresets}
               favoriteIds={favoriteIds}
               autoVariety={Boolean(activeShow.autoVariety)}
+              driveMode={driveMode}
+              useCustomPlayerCar={useCustomPlayerCar}
+              onChangeShow={handleChangeShow}
+              onShuffleTrack={handleShuffleTrack}
+              onSelectDriveMode={handleSelectDriveMode}
+              onToggleUseCustomPlayerCar={setUseCustomPlayerCar}
+              onOpenGarage={handleOpenGarage}
+              onEditInWorkshop={handleEditInWorkshop}
               onSelectPreset={handleSelectPreset}
               onSaveShowAs={handleSaveShowAs}
               onDeletePreset={handleDeleteShow}

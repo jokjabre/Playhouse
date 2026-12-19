@@ -60,3 +60,9 @@ Status: SUCCESS
 - **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green; 1 transient timing flake in `godotBridge.test.ts` on first run passed cleanly on rerun)
 - **Changes:** Created `src/ui/lineup/{LineupDrawer.tsx,LibraryTab.tsx}`; updated `src/App.tsx`, `src/ui/community/CommunityBrowser.tsx`, `src/ui/settings/{DevicesSection.tsx,SettingsModal.tsx}`; deleted `src/ui/menus/ShowsPanel.tsx`.
 - **Deviations:** None (`CommunityBrowser` non-compact grid switched from `md:grid-cols-2` to `grid-cols-1` to fit 480px drawer).
+
+## T3.2 — Now Playing rows
+- **Model tier:** `pro`
+- **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
+- **Changes:** Created `src/ui/lineup/{NowPlayingTab.tsx,LineupRow.tsx,surpriseMix.ts}` and `src/ui/controls/{scenePickerHelpers.ts,LocationPicker.tsx,RaceTypePicker.tsx,FinishTypePicker.tsx,TrackStylePicker.tsx,CarCountStepper.tsx,DriveModePicker.tsx,TimeOfDayPicker.tsx,VisualThemePicker.tsx,AudioSirensControl.tsx,PhysicsStylePicker.tsx}`; updated `src/ui/lineup/LineupDrawer.tsx` (default tab `'now'`), `src/App.tsx`, `src/ui/controls/VisualsControl.tsx`, `src/ui/studio/{SceneComposerSection,TrackTab,FleetTab,LookAndSoundTab,PhysicsTab}.tsx`.
+- **Deviations:** None (`StudioInspector` tabs kept compiling via re-composed pickers until W4 deletes/trims them).
