@@ -3,7 +3,6 @@ import {
   Download,
   Globe,
   Layers,
-  RotateCcw,
   Save,
   Upload,
   X,
@@ -25,7 +24,6 @@ export interface ShowsPanelProps {
   onSaveShowAs: (name: string) => void;
   onDeletePreset: (id: string) => void;
   onToggleFavorite: (id: string) => void;
-  onResetFactory: () => void;
   onOpenPublishModal?: () => void;
   onClose: () => void;
 }
@@ -53,13 +51,11 @@ export function ShowsPanel({
   onSaveShowAs,
   onDeletePreset,
   onToggleFavorite,
-  onResetFactory,
   onOpenPublishModal,
   onClose,
 }: ShowsPanelProps) {
   const [activeTab, setActiveTab] = useState<ShowsPanelTabId>(initialTab);
   const [nameInput, setNameInput] = useState(activeShow.builtIn ? '' : activeShow.name);
-  const [confirmFactory, setConfirmFactory] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -104,12 +100,6 @@ export function ShowsPanel({
       setStatusMessage(`Loaded "${parsed.name}"`);
     };
     reader.readAsText(file);
-  };
-
-  const handleConfirmReset = () => {
-    onResetFactory();
-    setConfirmFactory(false);
-    setStatusMessage('Restored Factory Defaults');
   };
 
   return (
@@ -341,44 +331,6 @@ export function ShowsPanel({
                     <span>Publish to Community</span>
                   </button>
                 )}
-
-                {/* Immutable Factory Reset */}
-                <div className="pt-2 border-t border-slate-800">
-                  {!confirmFactory ? (
-                    <button
-                      type="button"
-                      data-testid="factory-reset-button"
-                      onClick={() => setConfirmFactory(true)}
-                      className="w-full min-h-[44px] rounded-xl bg-slate-800 hover:bg-red-950/60 border border-red-500/40 text-xs font-display font-bold text-red-200 flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <RotateCcw className="w-4 h-4" />
-                      <span>Reset All to Factory</span>
-                    </button>
-                  ) : (
-                    <div className="rounded-xl bg-red-950/60 border border-red-500/60 p-3 space-y-2">
-                      <div className="text-xs font-semibold text-red-100">
-                        Restore the default Factory Show Preset?
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmFactory(false)}
-                          className="min-h-[38px] rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="factory-reset-confirm"
-                          onClick={handleConfirmReset}
-                          className="min-h-[38px] rounded-lg bg-red-600 hover:bg-red-500 text-xs font-display font-bold text-white cursor-pointer"
-                        >
-                          Confirm Reset
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
               </section>
             </div>
           )}

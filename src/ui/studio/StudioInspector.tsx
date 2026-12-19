@@ -12,9 +12,6 @@ import type { RecorderStatus } from '../../rendering/recorder/types';
 import { DEFAULT_CUSTOM_CAMERA_RIG } from '../../storage';
 import type {
   DriveMode,
-  GraphicsProfileSource,
-  GraphicsQuality,
-  GraphicsTier,
   ShowPreset,
   ViewportFraming,
 } from '../../types';
@@ -49,10 +46,6 @@ interface StudioInspectorProps {
   onStopRecord?: () => void;
   onTabChange?: (tab: InspectorTabId) => void;
   onClose: () => void;
-  graphicsTier: GraphicsTier;
-  graphicsSource: GraphicsProfileSource;
-  onSelectGraphicsQuality: (quality: GraphicsQuality) => void;
-  onAutoDetectGraphicsQuality: () => void;
 }
 
 const INSPECTOR_TABS: Array<{ id: InspectorTabId; label: string }> = [
@@ -94,10 +87,6 @@ export function StudioInspector({
   onStopRecord = () => {},
   onTabChange,
   onClose,
-  graphicsTier,
-  graphicsSource,
-  onSelectGraphicsQuality,
-  onAutoDetectGraphicsQuality,
 }: StudioInspectorProps) {
   const [activeTab, setActiveTab] = useState<InspectorTabId>(initialTab);
 
@@ -205,10 +194,6 @@ export function StudioInspector({
           <LookAndSoundTab
             activeShow={activeShow}
             onChangeShow={onChangeShow}
-            graphicsTier={graphicsTier}
-            graphicsSource={graphicsSource}
-            onSelectGraphicsQuality={onSelectGraphicsQuality}
-            onAutoDetectGraphicsQuality={onAutoDetectGraphicsQuality}
           />
         )}
         {activeTab === 'camera' && (

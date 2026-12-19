@@ -55,6 +55,7 @@ import { OfflineIndicator } from './ui/controls/PWAInstallButton';
 import { FpsCounter } from './ui/hud/FpsCounter';
 import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
 import { isBackKey, useTvSpatialNavigation } from './ui/navigation/tvNavigation';
+import type { SettingsSectionId } from './ui/settings/SettingsModal';
 import type { InspectorTabId } from './ui/studio/StudioInspector';
 
 const SPEED_CYCLE: readonly number[] = [0.55, 0.8, 1.05];
@@ -86,9 +87,9 @@ const StudioInspector = lazy(() =>
     import('./ui/studio/StudioInspector').then((m) => ({ default: m.StudioInspector })),
   ),
 );
-const TvDevicesModal = lazy(() =>
+const SettingsModal = lazy(() =>
   importWithChunkRecovery(() =>
-    import('./ui/remote/TvDevicesModal').then((m) => ({ default: m.TvDevicesModal })),
+    import('./ui/settings/SettingsModal').then((m) => ({ default: m.SettingsModal })),
   ),
 );
 const GarageDrawer = lazy(() =>
@@ -167,7 +168,8 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoritePresetIds());
   const [playerCar, setPlayerCar] = useState<CarCustomization>(() => loadSavedCar());
   const [useCustomPlayerCar, setUseCustomPlayerCar] = useState<boolean>(false);
-  const [tvModalOpen, setTvModalOpen] = useState<boolean>(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('display');
   const [pairModalOpen, setPairModalOpen] = useState<boolean>(false);
   const [publishModalOpen, setPublishModalOpen] = useState<boolean>(false);
 
@@ -566,10 +568,10 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   });
 
   const hasModalOpen =
-    tvModalOpen || pairModalOpen || publishModalOpen || Boolean(tvRemote.pendingTvBeam);
+    settingsOpen || pairModalOpen || publishModalOpen || Boolean(tvRemote.pendingTvBeam);
 
   useTvSpatialNavigation({
-    focusScopeKey: `${uiTier}:${phase}:${tvModalOpen ? 'tv' : ''}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}:${tvRemote.pendingTvBeam ? 'beam' : ''}`,
+    focusScopeKey: `${uiTier}:${phase}:${settingsOpen ? 'settings' : ''}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}:${tvRemote.pendingTvBeam ? 'beam' : ''}`,
     disabled: phase === 'playing' && uiTier === 'live' && !autoPilot && !hasModalOpen,
     onWakeHiddenHud: handleWakeHiddenHud,
   });
@@ -586,8 +588,9 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setUiTier('garage');
   }, []);
 
-  const handleOpenTvModal = useCallback(() => {
-    setTvModalOpen(true);
+  const handleOpenSettings = useCallback((section: SettingsSectionId = 'display') => {
+    setSettingsSection(section);
+    setSettingsOpen(true);
   }, []);
 
   const handleCloseOverlay = useCallback(() => {
@@ -603,14 +606,14 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       setPublishModalOpen(false);
       return;
     }
-    if (tvModalOpen) {
-      setTvModalOpen(false);
+    if (settingsOpen) {
+      setSettingsOpen(false);
       return;
     }
     setLastSnapshot(null);
     setIsPaused(false);
     setUiTier('live');
-  }, [tvRemote, pairModalOpen, publishModalOpen, tvModalOpen]);
+  }, [tvRemote, pairModalOpen, publishModalOpen, settingsOpen]);
 
   // Close topmost modal before side-panel or viewport Escape listeners fire.
   useEffect(() => {
@@ -725,7 +728,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onToggleMute={handleToggleMute}
           onOpenShows={handleOpenShows}
           onOpenInspector={handleToggleInspector}
-          onOpenTvModal={handleOpenTvModal}
+          onOpenTvModal={() => handleOpenSettings('devices')}
           onOpenGarage={handleOpenGarage}
           onTogglePause={handleTogglePause}
           onRestart={handleRestartShow}
@@ -743,7 +746,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
 
       <ErrorBoundary
         variant="overlay"
-        resetKey={`${uiTier}:${lastSnapshot ? 'res' : ''}:${tvModalOpen ? 'tv' : ''}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}`}
+        resetKey={`${uiTier}:${lastSnapshot ? 'res' : ''}:${settingsOpen ? 'settings' : ''}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}`}
         onClose={handleCloseOverlay}
       >
         {!cleanRecordingMode && uiTier === 'shows' && (
@@ -756,7 +759,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               onSaveShowAs={handleSaveShowAs}
               onDeletePreset={handleDeleteShow}
               onToggleFavorite={handleToggleFavorite}
-              onResetFactory={handleResetFactory}
               onOpenPublishModal={() => setPublishModalOpen(true)}
               onClose={() => setUiTier('live')}
             />
@@ -788,10 +790,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               onStopRecord={recorder.handleStopRecord}
               onTabChange={setInspectorTab}
               onClose={() => setUiTier('live')}
-              graphicsTier={resolvedGraphicsTier}
-              graphicsSource={graphicsProfileSource}
-              onSelectGraphicsQuality={handleSelectGraphicsQuality}
-              onAutoDetectGraphicsQuality={handleAutoDetectGraphicsQuality}
             />
           </Suspense>
         )}
@@ -842,22 +840,28 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           </Suspense>
         )}
 
-        {tvModalOpen && (
+        {settingsOpen && (
           <Suspense fallback={null}>
-            <TvDevicesModal
-              isOpen={tvModalOpen}
-              onClose={() => setTvModalOpen(false)}
+            <SettingsModal
+              isOpen={settingsOpen}
+              initialSection={settingsSection}
+              onClose={() => setSettingsOpen(false)}
               activeShowName={activeShow.name}
               savedTvRoomCode={tvRemote.savedTvRoomCode}
               remoteRoomCode={tvRemote.remoteRoomCode}
               autoVariety={Boolean(activeShow.autoVariety)}
               cleanTvView={cleanTvView}
+              graphicsTier={resolvedGraphicsTier}
+              graphicsSource={graphicsProfileSource}
+              onSelectGraphicsQuality={handleSelectGraphicsQuality}
+              onAutoDetectGraphicsQuality={handleAutoDetectGraphicsQuality}
               onSendToTv={() => tvRemote.sendPresetToTv(activeShow)}
               onOpenPairModal={() => setPairModalOpen(true)}
               onToggleAutoVariety={(value) =>
                 setActiveShow((prev) => ({ ...prev, autoVariety: value }))
               }
               onToggleCleanTvView={(value) => setCleanTvView(value)}
+              onResetFactory={handleResetFactory}
             />
           </Suspense>
         )}

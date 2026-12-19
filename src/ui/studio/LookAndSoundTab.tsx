@@ -2,15 +2,11 @@ import { Moon, Siren, Sun, Sunset, Volume2 } from 'lucide-react';
 import { fleetHasEmergencyVehicles } from '../../entities';
 import { applyLightingTheme } from '../../storage';
 import type {
-  GraphicsProfileSource,
-  GraphicsQuality,
-  GraphicsTier,
   LightingMode,
   ShowPreset,
   SirenMode,
   SoundPackId,
 } from '../../types';
-import { GraphicsQualityControl } from '../controls/GraphicsQualityControl';
 import { VisualsControl } from '../controls/VisualsControl';
 
 const LIGHTING_OPTIONS: Array<{ id: LightingMode; label: string }> = [
@@ -40,19 +36,11 @@ function LightingIcon({ mode }: { mode: LightingMode }) {
 interface LookAndSoundTabProps {
   activeShow: ShowPreset;
   onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
-  graphicsTier: GraphicsTier;
-  graphicsSource: GraphicsProfileSource;
-  onSelectGraphicsQuality: (quality: GraphicsQuality) => void;
-  onAutoDetectGraphicsQuality: () => void;
 }
 
 export function LookAndSoundTab({
   activeShow,
   onChangeShow,
-  graphicsTier,
-  graphicsSource,
-  onSelectGraphicsQuality,
-  onAutoDetectGraphicsQuality,
 }: LookAndSoundTabProps) {
   const hasEmergencyVehicles = fleetHasEmergencyVehicles(
     activeShow.fleetId,
@@ -204,14 +192,6 @@ export function LookAndSoundTab({
           </p>
         )}
       </section>
-
-      {/* Graphics Quality */}
-      <GraphicsQualityControl
-        activeTier={graphicsTier}
-        source={graphicsSource}
-        onSelectQuality={onSelectGraphicsQuality}
-        onAutoDetect={onAutoDetectGraphicsQuality}
-      />
     </div>
   );
 }

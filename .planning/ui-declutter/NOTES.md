@@ -24,3 +24,9 @@ Status: SUCCESS
 - `src/ui/studio/StudioInspector.tsx`: 244 lines
 - `src/ui/studio/TrackTab.tsx`: 179 lines
 - `src/ui/remote/TvDevicesModal.tsx`: 230 lines
+
+## T1.1 — Create `SettingsModal` from `TvDevicesModal`
+- **Model tier:** `pro`
+- **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
+- **Changes:** Created `src/ui/settings/{SettingsModal,DisplayPerformanceSection,InterfaceSection,DevicesSection,GetAppSection,ResetSection}.tsx`; updated `src/App.tsx`, `src/ui/menus/ShowsPanel.tsx`, `src/ui/studio/LookAndSoundTab.tsx`, `src/ui/studio/StudioInspector.tsx`; deleted `src/ui/remote/TvDevicesModal.tsx`.
+- **Deviations:** None (`RaceHud` still calls `onOpenTvModal` wired to `handleOpenSettings('devices')` until T1.3/W2; keyboard shortcuts verified against `src/rendering/inputController.ts`).
