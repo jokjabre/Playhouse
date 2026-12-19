@@ -24,9 +24,17 @@ func setup_rig(
 	if b.size.x < 1.0 or b.size.y < 1.0 or b.size.z < 1.0:
 		return
 
-	var pad_center: Vector3 = b.position + b.size * 0.5
-	var tank_w: float = maxf(2.0, b.size.x - 0.3)
-	var tank_d: float = maxf(2.0, b.size.z - 0.3)
+	var fp: Dictionary = _compute_oriented_footprint(finish_pad)
+	var basis: Basis = fp["basis"]
+	var use_oriented: bool = bool(fp["is_oriented"])
+	var tank_basis: Basis = basis if use_oriented else Basis.IDENTITY
+	var tank_w: float = float(fp["width"]) if use_oriented else maxf(2.0, b.size.x - 0.3)
+	var tank_d: float = float(fp["depth"]) if use_oriented else maxf(2.0, b.size.z - 0.3)
+	var pad_center: Vector3 = (
+		Vector3((fp["center_xz"] as Vector3).x, b.position.y + b.size.y * 0.5, (fp["center_xz"] as Vector3).z)
+		if use_oriented
+		else b.position + b.size * 0.5
+	)
 	var water_y: float = b.position.y + clampf(b.size.y * 0.45, 1.4, 4.2)
 	var wall_h: float = clampf((water_y - b.position.y) + 1.6, 2.0, b.size.y - 0.25)
 	var half_w: float = tank_w * 0.5
@@ -44,12 +52,16 @@ func setup_rig(
 		steel_dark = Color(0.12, 0.16, 0.24)
 		steel_trim = Color(0.24, 0.34, 0.46)
 
+	var axis_x: Vector3 = tank_basis.x
+	var axis_z: Vector3 = tank_basis.z
+
 	# Tank floor slab.
 	_append_oriented_box(
 		st_frame,
 		Vector3(pad_center.x, base_y + 0.18, pad_center.z),
 		Vector3(tank_w, 0.36, tank_d),
-		steel_dark
+		steel_dark,
+		tank_basis
 	)
 
 	# 4 corner steel posts.
@@ -62,19 +74,16 @@ func setup_rig(
 		Vector2(-half_w + 0.2, half_d - 0.2),
 	]
 	for corner in corners:
-		_append_oriented_box(
-			st_frame,
-			Vector3(pad_center.x + corner.x, post_y, pad_center.z + corner.y),
-			post_size,
-			steel_trim
-		)
+		var p_post: Vector3 = Vector3(pad_center.x, post_y, pad_center.z) + axis_x * corner.x + axis_z * corner.y
+		_append_oriented_box(st_frame, p_post, post_size, steel_trim, tank_basis)
 
 	# Top perimeter rim beams.
 	var rim_y: float = base_y + wall_h - 0.14
-	_append_oriented_box(st_frame, Vector3(pad_center.x, rim_y, pad_center.z - half_d + 0.16), Vector3(tank_w, 0.28, 0.32), safety_accent)
-	_append_oriented_box(st_frame, Vector3(pad_center.x, rim_y, pad_center.z + half_d - 0.16), Vector3(tank_w, 0.28, 0.32), safety_accent)
-	_append_oriented_box(st_frame, Vector3(pad_center.x - half_w + 0.16, rim_y, pad_center.z), Vector3(0.32, 0.28, tank_d), safety_accent)
-	_append_oriented_box(st_frame, Vector3(pad_center.x + half_w - 0.16, rim_y, pad_center.z), Vector3(0.32, 0.28, tank_d), safety_accent)
+	var rim_c := Vector3(pad_center.x, rim_y, pad_center.z)
+	_append_oriented_box(st_frame, rim_c - axis_z * (half_d - 0.16), Vector3(tank_w, 0.28, 0.32), safety_accent, tank_basis)
+	_append_oriented_box(st_frame, rim_c + axis_z * (half_d - 0.16), Vector3(tank_w, 0.28, 0.32), safety_accent, tank_basis)
+	_append_oriented_box(st_frame, rim_c - axis_x * (half_w - 0.16), Vector3(0.32, 0.28, tank_d), safety_accent, tank_basis)
+	_append_oriented_box(st_frame, rim_c + axis_x * (half_w - 0.16), Vector3(0.32, 0.28, tank_d), safety_accent, tank_basis)
 
 	var track_hw: float = course.track_half_width if course != null else 3.2
 	_append_entry_collar(st_frame, finish_pad, track_hw, safety_accent)
@@ -91,11 +100,12 @@ func setup_rig(
 	st_glass.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var glass_h: float = maxf(0.8, wall_h - 0.56)
 	var glass_y: float = base_y + 0.36 + glass_h * 0.5
+	var glass_c := Vector3(pad_center.x, glass_y, pad_center.z)
 	var glass_col := Color(0.62, 0.88, 0.98)
-	_append_oriented_box(st_glass, Vector3(pad_center.x, glass_y, pad_center.z - half_d + 0.14), Vector3(tank_w - 0.5, glass_h, 0.08), glass_col)
-	_append_oriented_box(st_glass, Vector3(pad_center.x, glass_y, pad_center.z + half_d - 0.14), Vector3(tank_w - 0.5, glass_h, 0.08), glass_col)
-	_append_oriented_box(st_glass, Vector3(pad_center.x - half_w + 0.14, glass_y, pad_center.z), Vector3(0.08, glass_h, tank_d - 0.5), glass_col)
-	_append_oriented_box(st_glass, Vector3(pad_center.x + half_w - 0.14, glass_y, pad_center.z), Vector3(0.08, glass_h, tank_d - 0.5), glass_col)
+	_append_oriented_box(st_glass, glass_c - axis_z * (half_d - 0.14), Vector3(tank_w - 0.5, glass_h, 0.08), glass_col, tank_basis)
+	_append_oriented_box(st_glass, glass_c + axis_z * (half_d - 0.14), Vector3(tank_w - 0.5, glass_h, 0.08), glass_col, tank_basis)
+	_append_oriented_box(st_glass, glass_c - axis_x * (half_w - 0.14), Vector3(0.08, glass_h, tank_d - 0.5), glass_col, tank_basis)
+	_append_oriented_box(st_glass, glass_c + axis_x * (half_w - 0.14), Vector3(0.08, glass_h, tank_d - 0.5), glass_col, tank_basis)
 
 	var glass_mat := StandardMaterial3D.new()
 	glass_mat.albedo_color = Color(0.62, 0.88, 0.98, 0.24)
@@ -129,7 +139,7 @@ func setup_rig(
 	_water_mesh.name = "WaterCanisterSurface"
 	_water_mesh.mesh = water_plane
 	_water_mesh.material_override = water_mat
-	_water_mesh.position = Vector3(pad_center.x, water_y, pad_center.z)
+	_water_mesh.transform = Transform3D(tank_basis, Vector3(pad_center.x, water_y, pad_center.z))
 	_water_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_water_base_y = water_y
 	add_child(_water_mesh)

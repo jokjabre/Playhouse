@@ -15,7 +15,8 @@ static func build_circuit(
 	course_name: String = "",
 	subtitle: String = "",
 	difficulty: String = "",
-	build_finish_spur: bool = true
+	build_finish_spur: bool = true,
+	endcap: FinishTypes.FinishEndcapSpec = null
 ) -> SimTypes.TrackCourseData:
 	var bp := blueprint if blueprint != null else OverSeaBlueprint.create()
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
@@ -124,8 +125,12 @@ static func build_circuit(
 	splash.entry_forward = Vec3Math.safe_normalize(Vector3(first_smp.tangent.x, 0.0, first_smp.tangent.z), Vector3.RIGHT)
 	course.splash_zone = splash
 
+	if endcap != null:
+		course.finish_arch_inset = endcap.finish_arch_inset
+		course.show_ocean_buoys = endcap.show_ocean_buoys
+
 	if build_finish_spur:
-		_attach_finish_spur(course, bp, half_width)
+		_attach_finish_spur(course, bp, half_width, endcap)
 
 	course.chunks = TrackGeometry.build_course_chunks(course)
 	return course
@@ -236,13 +241,15 @@ static func _inject_circuit_boosters(
 static func _attach_finish_spur(
 	course: TrackGeometry.CourseData,
 	bp: LocationBlueprint.LocationSpatialBlueprint,
-	half_width: float
+	half_width: float,
+	endcap: FinishTypes.FinishEndcapSpec = null
 ) -> void:
 	var n: int = course.samples.size()
 	if n < 8:
 		return
 
 	var target_pad: LocationBlueprint.FinishPadSlot = null
+	var is_dynamic_pad: bool = false
 	var branch_idx: int = int(floor(float(n) * 0.78))
 	if not bp.finish_pads.is_empty():
 		target_pad = bp.finish_pads[0]
@@ -261,12 +268,18 @@ static func _attach_finish_spur(
 				best_score = score
 				branch_idx = i
 	else:
+		is_dynamic_pad = true
 		# Synthesize a tangential off-ramp pad on open worlds (e.g. over-sea circuit).
 		var br := course.samples[branch_idx]
 		var fwd_xz := Vec3Math.safe_normalize(Vector3(br.tangent.x, 0.0, br.tangent.z), Vector3.RIGHT)
 		var out_right := Vec3Math.safe_normalize(Vector3(-fwd_xz.z, 0.0, fwd_xz.x), Vector3.RIGHT)
 		var spur_end := br.pos + fwd_xz * 26.0 + out_right * 12.0
-		spur_end.y = maxf(bp.min_track_y, br.pos.y - 1.5)
+		var target_y: float = maxf(bp.min_track_y, br.pos.y - 1.5)
+		if endcap != null and endcap.endcap_kind == FinishTypes.ENDCAP_RUNWAY:
+			target_y = maxf(bp.floor_y + endcap.finish_lip_y, bp.min_track_y)
+		elif endcap != null and endcap.endcap_kind == FinishTypes.ENDCAP_KICKER:
+			target_y = maxf(bp.floor_y + endcap.finish_lip_y, bp.min_track_y + 1.5)
+		spur_end.y = target_y
 		var spur_yaw := atan2(fwd_xz.z, fwd_xz.x)
 		var pad_aabb := AABB(spur_end - Vector3(8.0, 0.0, 8.0), Vector3(16.0, 12.0, 16.0))
 		target_pad = LocationBlueprint.FinishPadSlot.make("circuit-spur-pad", spur_end, spur_yaw, pad_aabb, bp.floor_y, true)
@@ -303,10 +316,16 @@ static func _attach_finish_spur(
 	spur.track_lanes = course.track_lanes
 	spur.topology = "open-ended"
 	spur.is_closed_loop = false
-	spur.finish_pad = target_pad
 	spur.floor_y = bp.floor_y
 	spur.out_of_bounds_y = bp.out_of_bounds_y
 	spur.location_id = bp.location_id
+	if endcap != null:
+		TrackGeometry.apply_end_width_flare(spur, endcap.end_width_multiplier, endcap.flare_length)
+		spur.finish_arch_inset = endcap.finish_arch_inset
+		spur.show_ocean_buoys = endcap.show_ocean_buoys
+	if is_dynamic_pad:
+		target_pad = LocationBlueprintRegistry.create_dynamic_finish_pad(spur, bp.floor_y, true, endcap)
+	spur.finish_pad = target_pad
 	spur.chunks = TrackGeometry.build_course_chunks(spur)
 
 	course.finish_spur = spur

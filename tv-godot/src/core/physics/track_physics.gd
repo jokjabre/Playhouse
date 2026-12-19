@@ -463,7 +463,21 @@ static func _step_finish_spur_travel(
 		return true
 	var smp := scratch.updated_sample
 	TrackGeometry.sample_track_at_s_into(spur, racer.spur_s, smp)
-	var lat_clamped: float = clampf(racer.lateral, -smp.half_width + 0.4, smp.half_width - 0.4)
+	var min_lat_spur: float = -smp.half_width + 0.4
+	var max_lat_spur: float = smp.half_width - 0.4
+	if finish_controller != null:
+		finish_controller.step_pre_finish_approach(
+			racer,
+			maxf(0.0, spur.total_length - racer.spur_s),
+			smp,
+			null,
+			min_lat_spur,
+			max_lat_spur,
+			finish_ctx,
+			dt
+		)
+		cruise_spd = maxf(12.0, racer.speed)
+	var lat_clamped: float = clampf(racer.lateral, min_lat_spur, max_lat_spur)
 	racer.lateral = lerpf(racer.lateral, lat_clamped, minf(1.0, dt * 6.0))
 	racer.pos = smp.pos + smp.right * racer.lateral + smp.normal * 0.02
 	racer.forward = smp.tangent
@@ -885,6 +899,19 @@ static func step_grid_racer_physics(
 	)
 	if sc.vaulted:
 		return
+
+	if finish_controller != null and not course.is_closed_loop and not course.is_endless_demo and not racer.crossed_finish:
+		var dist_to_finish: float = maxf(0.0, course.total_length - racer.s)
+		finish_controller.step_pre_finish_approach(
+			racer,
+			dist_to_finish,
+			sample,
+			input,
+			min_lat_left,
+			max_lat_right,
+			finish_ctx,
+			dt
+		)
 
 	var apex_factor: float = maxf(0.84, 1.0 - racer.lateral * sample.curvature_lateral)
 	racer.s += (racer.speed / apex_factor) * dt

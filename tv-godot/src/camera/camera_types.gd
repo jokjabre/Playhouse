@@ -54,6 +54,7 @@ class CameraFrameContext extends RefCounted:
 	var finish_camera_pos: Vector3 = Vector3.ZERO
 	var finish_camera_look: Vector3 = Vector3.ZERO
 	var finish_camera_fov: float = 46.0
+	var exclude_finished_racers: bool = false
 
 
 

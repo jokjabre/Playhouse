@@ -314,7 +314,9 @@ static func _generate_base_jump_course(
 	course_id: String,
 	course_name: String,
 	subtitle: String,
-	difficulty: String
+	difficulty: String,
+	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
+	endcap: FinishTypes.FinishEndcapSpec = null
 ) -> SimTypes.TrackCourseData:
 	var segs: Array[TrackGeometry.SegmentDef] = []
 	var launch_pad_length: float = 28.0 if lanes == 1 else (15.5 if lanes == 2 else 12.0)
@@ -362,19 +364,7 @@ static func _generate_base_jump_course(
 			3.8 + rng.next_float() * 1.6
 		))
 
-	var jump_style_roll: float = rng.next_float()
-	var kicker_length: float = 6.5 if jump_style_roll < 0.33 else (7.8 if jump_style_roll < 0.7 else 8.8)
-	var kicker_rise: float = (
-		1.1 + rng.next_float() * 0.4 if jump_style_roll < 0.33
-		else (1.7 + rng.next_float() * 0.55 if jump_style_roll < 0.7 else 2.3 + rng.next_float() * 0.65)
-	)
-	var finish_lip_y: float = (
-		4.6 + rng.next_float() * 1.2 if jump_style_roll < 0.33
-		else (6.4 + rng.next_float() * 1.8 if jump_style_roll < 0.7 else 8.5 + rng.next_float() * 2.0)
-	)
-
-	segs.append(TrackGeometry.SegmentDef.make_straight(10.0 + rng.next_float() * 4.0, -2.0, 22.5 + rng.next_float() * 4.0, 92.0))
-	segs.append(TrackGeometry.SegmentDef.make_kicker(kicker_length, kicker_rise))
+	var finish_lip_y: float = _append_base_jump_endcap(segs, rng, blueprint, endcap)
 
 	var bj_adj: String = TrackPresets.BASE_JUMP_ADJECTIVES[absi(p_seed) % TrackPresets.BASE_JUMP_ADJECTIVES.size()]
 	var base_name: String = course_name if not course_name.is_empty() else ("%s Loop Jump" % bj_adj if bj_loops > 0 else "%s Base Jump" % bj_adj)
@@ -394,7 +384,91 @@ static func _generate_base_jump_course(
 	build_cfg.finish_lip_y = finish_lip_y
 	build_cfg.seed = p_seed
 	build_cfg.is_procedural = true
-	return TrackGeometry.build_course_from_segments(build_cfg)
+	var built_course := TrackGeometry.build_course_from_segments(build_cfg)
+	_apply_endcap_postprocess(built_course, endcap)
+	_stamp_open_blueprint_metadata(built_course, blueprint, endcap)
+	return built_course
+
+
+static func _append_base_jump_endcap(
+	segs: Array[TrackGeometry.SegmentDef],
+	rng: DeterministicRng,
+	blueprint: LocationBlueprint.LocationSpatialBlueprint,
+	endcap: FinishTypes.FinishEndcapSpec
+) -> float:
+	var bp_floor_y: float = blueprint.floor_y if blueprint != null else 0.0
+	if endcap != null and endcap.endcap_kind == FinishTypes.ENDCAP_RUNWAY:
+		segs.append(TrackGeometry.SegmentDef.make_straight(10.0, -1.2))
+		segs.append(TrackGeometry.SegmentDef.make_straight(maxf(10.0, endcap.approach_length), 0.0))
+		return maxf(bp_floor_y + endcap.finish_lip_y, TrackGeometry.TRACK_MIN_ELEVATION)
+	if endcap != null and endcap.endcap_kind == FinishTypes.ENDCAP_KICKER:
+		segs.append(TrackGeometry.SegmentDef.make_straight(
+			maxf(8.0, endcap.approach_length),
+			endcap.approach_delta_y,
+			endcap.approach_boost_speed,
+			90.0
+		))
+		segs.append(TrackGeometry.SegmentDef.make_kicker(endcap.kicker_length, endcap.kicker_rise))
+		return maxf(bp_floor_y + endcap.finish_lip_y, TrackGeometry.TRACK_MIN_ELEVATION + 1.5)
+
+	var jump_style_roll: float = rng.next_float()
+	var kicker_length: float = 6.5 if jump_style_roll < 0.33 else (7.8 if jump_style_roll < 0.7 else 8.8)
+	var kicker_rise: float = (
+		1.1 + rng.next_float() * 0.4 if jump_style_roll < 0.33
+		else (1.7 + rng.next_float() * 0.55 if jump_style_roll < 0.7 else 2.3 + rng.next_float() * 0.65)
+	)
+	var finish_lip_y: float = (
+		4.6 + rng.next_float() * 1.2 if jump_style_roll < 0.33
+		else (6.4 + rng.next_float() * 1.8 if jump_style_roll < 0.7 else 8.5 + rng.next_float() * 2.0)
+	)
+	segs.append(TrackGeometry.SegmentDef.make_straight(10.0 + rng.next_float() * 4.0, -2.0, 22.5 + rng.next_float() * 4.0, 92.0))
+	segs.append(TrackGeometry.SegmentDef.make_kicker(kicker_length, kicker_rise))
+	return finish_lip_y
+
+
+static func _append_course_finish_endcap(
+	ctx: _GenContext,
+	style: String,
+	custom_cfg: PresetTypes.CustomTrackData,
+	blueprint: LocationBlueprint.LocationSpatialBlueprint,
+	endcap: FinishTypes.FinishEndcapSpec
+) -> float:
+	var bp_floor_y: float = blueprint.floor_y if blueprint != null else 0.0
+	if endcap != null and endcap.endcap_kind == FinishTypes.ENDCAP_RUNWAY:
+		var boost_spd: float = -1.0 if (style == "custom" and custom_cfg.boosters == 0) else endcap.approach_boost_speed
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0, -1.2, boost_spd, 68.0))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(maxf(10.0, endcap.approach_length), endcap.approach_delta_y))
+		return maxf(bp_floor_y + endcap.finish_lip_y, TrackGeometry.TRACK_MIN_ELEVATION)
+
+	if endcap != null and endcap.endcap_kind == FinishTypes.ENDCAP_KICKER:
+		var kick_boost: float = -1.0 if (style == "custom" and custom_cfg.boosters == 0) else endcap.approach_boost_speed
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(maxf(8.0, endcap.approach_length), endcap.approach_delta_y, kick_boost, 90.0))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_kicker(endcap.kicker_length, endcap.kicker_rise))
+		return maxf(bp_floor_y + endcap.finish_lip_y, TrackGeometry.TRACK_MIN_ELEVATION + 1.5)
+
+	var finish_lip_y: float = TrackGeometry.OCEAN_CHUTE_LIP_Y
+	if style == "custom" and custom_cfg.ocean_jump > 0:
+		var t: float = float(custom_cfg.ocean_jump) / 10.0
+		var boost_speed: float = (20.5 + t * 5.0) if (custom_cfg.boosters > 0 or custom_cfg.ocean_jump >= 3) else -1.0
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(11.0, -2.4, boost_speed, 86.0))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_kicker(6.2 + t * 2.8, 0.75 + t * 2.1))
+		finish_lip_y = TrackGeometry.OCEAN_CHUTE_LIP_Y + 0.8 + t * 5.8
+	else:
+		var boost_end: float = -1.0 if (style == "custom" and custom_cfg.boosters == 0) else 18.5
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(12.0, -3.2, boost_end, 72.0))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0, -2.4))
+	return finish_lip_y
+
+
+static func _apply_endcap_postprocess(
+	course: SimTypes.TrackCourseData,
+	endcap: FinishTypes.FinishEndcapSpec
+) -> void:
+	if course == null or endcap == null:
+		return
+	TrackGeometry.apply_end_width_flare(course, endcap.end_width_multiplier, endcap.flare_length)
+	course.finish_arch_inset = endcap.finish_arch_inset
+	course.show_ocean_buoys = endcap.show_ocean_buoys
 
 
 static func _compute_seed_loop_appetite(
@@ -492,7 +566,8 @@ static func generate_course(
 	subtitle: String = "",
 	difficulty: String = "",
 	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
-	topology: String = "open-ended"
+	topology: String = "open-ended",
+	endcap: FinishTypes.FinishEndcapSpec = null
 ) -> SimTypes.TrackCourseData:
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
 	var style: String = TrackPresets.normalize_style_id(style_id)
@@ -500,7 +575,7 @@ static func generate_course(
 
 	if topology == "closed-circuit":
 		return TrackCircuitBuilder.build_circuit(
-			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty
+			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty, true, endcap
 		)
 
 	if style == "endless-no-finish":
@@ -508,7 +583,7 @@ static func generate_course(
 
 	if blueprint != null and blueprint.uses_spatial_routing():
 		return TrackRouter.build_routed_course(
-			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty
+			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty, endcap
 		)
 
 	var rng := DeterministicRng.new(p_seed)
@@ -518,7 +593,7 @@ static func generate_course(
 
 	if style == "base-jump":
 		return _generate_base_jump_course(
-			p_seed, lanes, exact_loop_target, rng, course_id, course_name, subtitle, difficulty
+			p_seed, lanes, exact_loop_target, rng, course_id, course_name, subtitle, difficulty, blueprint, endcap
 		)
 
 	var seed_loop_appetite: int = _compute_seed_loop_appetite(style, custom_cfg, rng)
@@ -556,17 +631,7 @@ static func generate_course(
 		ctx.loops_placed += 1
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(11.0, -3.0))
 
-	var finish_lip_y: float = TrackGeometry.OCEAN_CHUTE_LIP_Y
-	if style == "custom" and custom_cfg.ocean_jump > 0:
-		var t: float = float(custom_cfg.ocean_jump) / 10.0
-		var boost_speed: float = (20.5 + t * 5.0) if (custom_cfg.boosters > 0 or custom_cfg.ocean_jump >= 3) else -1.0
-		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(11.0, -2.4, boost_speed, 86.0))
-		ctx.push_seg(TrackGeometry.SegmentDef.make_kicker(6.2 + t * 2.8, 0.75 + t * 2.1))
-		finish_lip_y = TrackGeometry.OCEAN_CHUTE_LIP_Y + 0.8 + t * 5.8
-	else:
-		var boost_end: float = -1.0 if (style == "custom" and custom_cfg.boosters == 0) else 18.5
-		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(12.0, -3.2, boost_end, 72.0))
-		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0, -2.4))
+	var finish_lip_y: float = _append_course_finish_endcap(ctx, style, custom_cfg, blueprint, endcap)
 
 	if not (style == "custom" and custom_cfg.boosters == 0):
 		TrackGeometry.inject_mid_segment_boosters(ctx.segments, 1)
@@ -594,13 +659,15 @@ static func generate_course(
 	build_cfg.seed = p_seed
 	build_cfg.is_procedural = true
 	var built_course := TrackGeometry.build_course_from_segments(build_cfg)
-	_stamp_open_blueprint_metadata(built_course, blueprint)
+	_apply_endcap_postprocess(built_course, endcap)
+	_stamp_open_blueprint_metadata(built_course, blueprint, endcap)
 	return built_course
 
 
 static func _stamp_open_blueprint_metadata(
 	course: SimTypes.TrackCourseData,
-	blueprint: LocationBlueprint.LocationSpatialBlueprint
+	blueprint: LocationBlueprint.LocationSpatialBlueprint,
+	endcap: FinishTypes.FinishEndcapSpec = null
 ) -> void:
 	if course == null:
 		return
@@ -609,7 +676,7 @@ static func _stamp_open_blueprint_metadata(
 	course.floor_y = bp.floor_y
 	course.out_of_bounds_y = bp.out_of_bounds_y
 	if course.finish_pad == null:
-		course.finish_pad = LocationBlueprintRegistry.create_dynamic_finish_pad(course, bp.floor_y, true)
+		course.finish_pad = LocationBlueprintRegistry.create_dynamic_finish_pad(course, bp.floor_y, true, endcap)
 
 
 static func get_builtin_courses() -> Array[SimTypes.TrackCourseData]:
@@ -629,7 +696,8 @@ static func resolve_course(
 	track_lanes: int = 2,
 	custom_track: PresetTypes.CustomTrackData = null,
 	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
-	topology: String = "open-ended"
+	topology: String = "open-ended",
+	endcap: FinishTypes.FinishEndcapSpec = null
 ) -> SimTypes.TrackCourseData:
 	var preset := TrackPresets.find_course_preset(style_id)
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
@@ -640,7 +708,12 @@ static func resolve_course(
 			preset.id,
 			lanes,
 			procedural_seed,
-			"circuit-%d-%s-%dL" % [procedural_seed, preset.id, lanes]
+			"circuit-%d-%s-%dL" % [procedural_seed, preset.id, lanes],
+			"",
+			"",
+			"",
+			true,
+			endcap
 		)
 
 	if preset.id == "endless-no-finish":
@@ -661,7 +734,8 @@ static func resolve_course(
 			"",
 			"",
 			blueprint,
-			topology
+			topology,
+			endcap
 		)
 
 	return generate_course(
@@ -675,5 +749,6 @@ static func resolve_course(
 		"",
 		"",
 		blueprint,
-		topology
+		topology,
+		endcap
 	)

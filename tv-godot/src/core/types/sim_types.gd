@@ -286,6 +286,8 @@ class TrackCourseData extends RefCounted:
 	var floor_y: float = 0.0
 	var out_of_bounds_y: float = -2.0
 	var location_id: String = "over-sea"
+	var finish_arch_inset: float = 3.6
+	var show_ocean_buoys: bool = true
 
 	func from_dict(d: Dictionary) -> TrackCourseData:
 		id = d.get("id", id)

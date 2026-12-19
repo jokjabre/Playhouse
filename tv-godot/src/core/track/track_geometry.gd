@@ -858,6 +858,30 @@ static func build_course_from_segments(cfg: CourseBuildConfig) -> CourseData:
 	return course
 
 
+## Smoothly flares the final `flare_length` meters of a course from 1.0x up to
+## `end_width_multiplier`x using a C1 smoothstep curve so finish decks/podiums blend seamlessly.
+static func apply_end_width_flare(
+	course: SimTypes.TrackCourseData,
+	end_width_multiplier: float,
+	flare_length: float
+) -> void:
+	if course == null or course.samples.is_empty():
+		return
+	if end_width_multiplier <= 1.01 or flare_length <= 0.5:
+		return
+	var base_hw: float = course.track_half_width
+	var s_end: float = course.total_length
+	var s_start: float = maxf(0.0, s_end - flare_length)
+	var span: float = maxf(0.5, s_end - s_start)
+	for i in range(course.samples.size() - 1, -1, -1):
+		var smp: SimTypes.TrackSampleData = course.samples[i]
+		if smp.s < s_start:
+			break
+		var u: float = clampf((smp.s - s_start) / span, 0.0, 1.0)
+		var smooth: float = u * u * (3.0 - 2.0 * u)
+		smp.half_width = base_hw * lerpf(1.0, end_width_multiplier, smooth)
+
+
 static func copy_sample_into(src: SimTypes.TrackSampleData, dst: SimTypes.TrackSampleData) -> void:
 	dst.s = src.s
 	dst.pos = src.pos

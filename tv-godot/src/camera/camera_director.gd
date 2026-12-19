@@ -334,12 +334,50 @@ func _read_racer_pos_and_vel(
 	read_racer_kinematics(racer, course, interp)
 
 
+## True when a racer should be ignored by broadcast/follow cameras ("out of the game").
+static func is_racer_camera_excluded(
+	racer: Variant,
+	exclude_settled_finishers: bool = false
+) -> bool:
+	if racer == null:
+		return true
+	if read_bool(racer, &"in_ocean", false) or read_bool(racer, &"hidden_for_respawn", false) or read_bool(racer, &"eliminated", false):
+		return true
+	if not exclude_settled_finishers:
+		return false
+	if racer is StartingGrid.GridRacerState:
+		var gr := racer as StartingGrid.GridRacerState
+		if gr.crossed_finish and FinishController.is_racer_finish_animation_done(gr):
+			return true
+		return false
+	if read_bool(racer, &"crossed_finish", false) or read_bool(racer, &"finished", false):
+		if read_bool(racer, &"finish_settled", false):
+			return true
+		if read_bool(racer, &"in_water", false) and read_float(racer, &"water_age", 0.0) >= FinishController.WATER_ANIM_DONE_AGE_SEC:
+			return true
+	return false
+
+
+static func find_first_active_racer(
+	sorted_racers: Array,
+	exclude_settled_finishers: bool = false
+) -> Variant:
+	if sorted_racers.is_empty():
+		return null
+	for i in range(sorted_racers.size()):
+		var c: Variant = sorted_racers[i]
+		if not is_racer_camera_excluded(c, exclude_settled_finishers):
+			return c
+	return sorted_racers[0]
+
+
 ## Computes a jitter-free weighted target for the front-most active car group.
 func compute_lead_group_target(
 	sorted_racers: Array,
 	course: SimTypes.TrackCourseData = null,
 	interp: PoseInterpContext = null,
-	out_group: LeadGroupSample = null
+	out_group: LeadGroupSample = null,
+	exclude_settled_finishers: bool = false
 ) -> LeadGroupSample:
 	var target: LeadGroupSample = out_group if out_group != null else _lead_group
 	if sorted_racers.is_empty():
@@ -355,7 +393,7 @@ func compute_lead_group_target(
 	var lead_car: Variant = sorted_racers[0]
 	for i in range(sorted_racers.size()):
 		var c: Variant = sorted_racers[i]
-		if not read_bool(c, &"in_ocean", false) and not read_bool(c, &"hidden_for_respawn", false):
+		if not is_racer_camera_excluded(c, exclude_settled_finishers):
 			lead_car = c
 			has_active = true
 			break
@@ -372,7 +410,7 @@ func compute_lead_group_target(
 
 	for i in range(sorted_racers.size()):
 		var c: Variant = sorted_racers[i]
-		if has_active and (read_bool(c, &"in_ocean", false) or read_bool(c, &"hidden_for_respawn", false)):
+		if has_active and is_racer_camera_excluded(c, exclude_settled_finishers):
 			continue
 		var r_s: float = read_s(c)
 		var gap_behind: float = maxf(0.0, lead_s - r_s)
@@ -398,7 +436,7 @@ func compute_lead_group_target(
 	var weighted_spread: float = 0.0
 	for i in range(sorted_racers.size()):
 		var c: Variant = sorted_racers[i]
-		if has_active and (read_bool(c, &"in_ocean", false) or read_bool(c, &"hidden_for_respawn", false)):
+		if has_active and is_racer_camera_excluded(c, exclude_settled_finishers):
 			continue
 		var gap_behind: float = maxf(0.0, lead_s - read_s(c))
 		var membership: float = 1.0 - Vec3Math.smoothstep(10.0, 28.0, gap_behind)
@@ -425,9 +463,10 @@ func step_focus(
 	dt: float,
 	max_slide_speed: float = 42.0,
 	suppress_stunt_framing: bool = false,
-	interp: PoseInterpContext = null
+	interp: PoseInterpContext = null,
+	exclude_settled_finishers: bool = false
 ) -> LeadGroupSample:
-	var group := compute_lead_group_target(sorted_racers, course, interp, _lead_group)
+	var group := compute_lead_group_target(sorted_racers, course, interp, _lead_group, exclude_settled_finishers)
 	if sorted_racers.is_empty():
 		return group
 

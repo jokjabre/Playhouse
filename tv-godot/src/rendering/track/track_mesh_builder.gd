@@ -914,22 +914,24 @@ static func build_start_and_finish_meshes(
 	var buoy_foam_xforms: Array[Transform3D] = []
 
 	if not course.is_endless_demo:
-		var arch_s: float = maxf(2.0, course.total_length - 3.6)
+		var arch_inset: float = clampf(course.finish_arch_inset, 0.4, maxf(0.4, course.total_length - 2.0))
+		var arch_s: float = maxf(2.0, course.total_length - arch_inset)
 		TrackGeometry.sample_track_at_s_into(course, arch_s, smp)
+		var arch_hw: float = maxf(hw, smp.half_width)
 		var arch_xf := Transform3D(_sample_basis(smp), smp.pos)
 		for side in [-1.0, 1.0]:
-			gantry_acc.add_box(Vector3(side * (hw + 0.34), 1.60, 0.0), Vector3(0.36, 3.4, 0.44), slate, arch_xf)
+			gantry_acc.add_box(Vector3(side * (arch_hw + 0.34), 1.60, 0.0), Vector3(0.36, 3.4, 0.44), slate, arch_xf)
 
 		var banner_acc := _MeshAccum.new()
-		banner_acc.add_box(Vector3(0.0, 3.0, 0.0), Vector3(hw * 2.0 + 1.05, 1.02, 0.48), Color.WHITE, arch_xf)
+		banner_acc.add_box(Vector3(0.0, 3.0, 0.0), Vector3(arch_hw * 2.0 + 1.05, 1.02, 0.48), Color.WHITE, arch_xf)
 		banner_mesh = ArrayMesh.new()
 		banner_acc.commit_to_mesh(banner_mesh, materials.checkered_mat)
 
-		if course.splash_zone != null:
+		if course.show_ocean_buoys and course.splash_zone != null:
 			var sz := course.splash_zone
 			var side_x: float = -sz.entry_forward.z
 			var side_z: float = sz.entry_forward.x
-			var buoy_span: float = maxf(6.2, hw + 4.8)
+			var buoy_span: float = maxf(6.2, arch_hw + 4.8)
 			for side in [-1.0, 1.0]:
 				var bx: float = sz.center.x + side_x * side * buoy_span + sz.entry_forward.x * 1.5
 				var bz: float = sz.center.z + side_z * side * buoy_span + sz.entry_forward.z * 1.5

@@ -19,6 +19,20 @@ func get_native_capability() -> String:
 	return "open-water"
 
 
+func get_endcap_spec(binding: String = FinishTypes.BINDING_NATIVE) -> FinishTypes.FinishEndcapSpec:
+	var spec := FinishTypes.FinishEndcapSpec.new()
+	spec.endcap_kind = FinishTypes.ENDCAP_CHUTE
+	spec.finish_lip_y = TrackGeometry.OCEAN_CHUTE_LIP_Y
+	spec.finish_arch_inset = 3.2
+	spec.show_ocean_buoys = (binding == FinishTypes.BINDING_NATIVE)
+	spec.pad_floor_mode = FinishTypes.PAD_FLOOR_LOCATION
+	spec.pad_entry_gap = 2.0
+	spec.pad_width = 18.0
+	spec.pad_depth = 18.0
+	spec.pad_height = 12.0
+	return spec
+
+
 static func _compute_water_params(
 	ctx: FinishTypes.FinishRuntimeContext,
 	out_bounds: Array
@@ -174,7 +188,8 @@ func _step_show_completion(ctx: FinishTypes.FinishRuntimeContext) -> void:
 	var active := ctx.active_show_car as StartingGrid.GridRacerState
 	if active == null:
 		return
-	if not (active.in_water or active.in_ocean or active.stall_timer > SimulationStep.STALL_ABORT_SEC):
+	if not is_racer_finish_animation_done(active):
+		ctx.show_next_car_timer = 0.0
 		return
 
 	var is_last_car: bool = ctx.show_active_index >= ctx.racers.size() - 1
@@ -197,6 +212,8 @@ func _step_show_completion(ctx: FinishTypes.FinishRuntimeContext) -> void:
 
 
 func _step_pack_completion(ctx: FinishTypes.FinishRuntimeContext) -> void:
+	var show_finish_cam: bool = evaluate_pack_finish_camera(ctx, 0.0)
+
 	var any_in_water: bool = false
 	for i in range(ctx.racers.size()):
 		var r := ctx.racers[i] as StartingGrid.GridRacerState
@@ -223,7 +240,7 @@ func _step_pack_completion(ctx: FinishTypes.FinishRuntimeContext) -> void:
 		]
 
 	var safe_dt: float = maxf(0.0, ctx.dt)
-	ctx.finish_hold_timer += safe_dt
+	ctx.finish_hold_timer += safe_dt if show_finish_cam else (safe_dt * 0.35)
 
 	if SimulationStep.are_all_racers_splashed_or_stalled(ctx.racers):
 		ctx.all_finished_hold_timer += safe_dt

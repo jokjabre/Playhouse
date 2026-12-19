@@ -258,6 +258,14 @@ func reset_round(new_seed: Variant = null) -> void:
 	if active_rule_set != null:
 		active_rule_set.configure_course_request(_course_req, active_preset)
 
+	active_finish_controller = finish_controller_registry.get_controller_for_preset(active_preset, null)
+	active_finish_binding = FinishControllerRegistry.resolve_binding(active_finish_controller, active_blueprint)
+	var finish_endcap: FinishTypes.FinishEndcapSpec = (
+		active_finish_controller.get_endcap_spec(active_finish_binding)
+		if active_finish_controller != null
+		else null
+	)
+
 	course = TrackGenerator.resolve_course(
 		active_preset.track_style_id,
 		"random",
@@ -266,7 +274,8 @@ func reset_round(new_seed: Variant = null) -> void:
 		active_preset.physics.track_lanes,
 		active_preset.custom_track,
 		active_blueprint,
-		_course_req.topology
+		_course_req.topology,
+		finish_endcap
 	)
 
 	_grid_rng.set_state(current_seed)
@@ -299,6 +308,7 @@ func reset_round(new_seed: Variant = null) -> void:
 	_finish_ctx.endless_stage = endless_stage
 
 	_finish_runtime_ctx.reset_round_state()
+	_finish_runtime_ctx.finish_pad = null
 	_finish_runtime_ctx.course = course
 	_finish_runtime_ctx.blueprint = active_blueprint
 	_finish_runtime_ctx.binding = active_finish_binding
@@ -753,7 +763,10 @@ func get_active_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
 func get_sightline_focus_pos() -> Vector3:
 	var focus: SimTypes.RacerStateData = _run_mode_ctx.active_show_car
 	if focus == null:
-		focus = _run_mode_ctx.focus_car
+		if _finish_runtime_ctx.camera_exclude_finished_racers and not sorted_racers.is_empty():
+			focus = CameraDirector.find_first_active_racer(sorted_racers, true) as SimTypes.RacerStateData
+		if focus == null:
+			focus = _run_mode_ctx.focus_car
 	if focus == null and not sorted_racers.is_empty():
 		focus = sorted_racers[0]
 	if focus != null:
@@ -858,6 +871,11 @@ func _step_active_simulation(frame_dt: float) -> void:
 		_run_mode_ctx.show_car_elapsed = 0.0
 		_run_mode_ctx.show_panning_to_next = true
 		_run_mode_ctx.show_pan_elapsed = 0.0
+		_finish_runtime_ctx.camera_cue_active = false
+		if not racers.is_empty():
+			var next_car: SimTypes.RacerStateData = racers[_run_mode_ctx.show_active_index]
+			_run_mode_ctx.active_show_car = next_car
+			_run_mode_ctx.focus_car = next_car
 
 	if _finish_runtime_ctx.should_complete_round:
 		var cmp := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
@@ -933,6 +951,7 @@ func _update_camera_frame(dt: float, aspect: float) -> void:
 	_cam_ctx.finish_camera_pos = _finish_runtime_ctx.camera_cue_pos
 	_cam_ctx.finish_camera_look = _finish_runtime_ctx.camera_cue_look
 	_cam_ctx.finish_camera_fov = _finish_runtime_ctx.camera_cue_fov
+	_cam_ctx.exclude_finished_racers = _finish_runtime_ctx.camera_exclude_finished_racers
 
 	camera_modes.update_camera(_cam_ctx, camera_pose)
 

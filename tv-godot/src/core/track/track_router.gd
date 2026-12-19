@@ -28,7 +28,8 @@ static func build_routed_course(
 	course_id: String = "",
 	course_name: String = "",
 	subtitle: String = "",
-	difficulty: String = ""
+	difficulty: String = "",
+	endcap: FinishTypes.FinishEndcapSpec = null
 ) -> SimTypes.TrackCourseData:
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
 	var half_width: float = TrackGeometry.track_half_width_for_lanes(lanes)
@@ -138,6 +139,10 @@ static func build_routed_course(
 	course.is_endless_demo = false
 	course.seed = p_seed
 	course.is_procedural = true
+	if endcap != null:
+		TrackGeometry.apply_end_width_flare(course, endcap.end_width_multiplier, endcap.flare_length)
+		course.finish_arch_inset = endcap.finish_arch_inset
+		course.show_ocean_buoys = endcap.show_ocean_buoys
 	course.topology = "open-ended"
 	course.is_closed_loop = false
 	course.lap_length = 0.0

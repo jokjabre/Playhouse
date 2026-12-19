@@ -73,7 +73,7 @@ class RaceRunModeHandler extends RunModeHandler:
 
 
 class ShowRunModeHandler extends RunModeHandler:
-	const PAN_ARRIVAL_SEC: float = 0.45
+	const PAN_ARRIVAL_SEC: float = 1.05
 
 	func get_id() -> String:
 		return "show"

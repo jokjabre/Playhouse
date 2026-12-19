@@ -14,6 +14,11 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_circuit_finish_spur_handoff(assert_fn)
 	_test_finish_rigs_and_free_body_bridge(assert_fn)
 	_test_show_director_finish_integration(assert_fn)
+	_test_finish_endcap_track_shaping(assert_fn)
+	_test_shelf_front_entry_zero_clip(assert_fn)
+	_test_shelf_trajectory_slot_matching_and_pre_jump_guidance(assert_fn)
+	_test_pack_finish_camera_handoff(assert_fn)
+	_test_show_mode_synced_countdown_and_camera_release(assert_fn)
 
 
 func _make_test_racer(idx: int, pos: Vector3, vel: Vector3) -> StartingGrid.GridRacerState:
@@ -318,14 +323,25 @@ func _test_scripted_slot_finish_16_cars(assert_fn: Callable) -> void:
 			completed = true
 			break
 
-	var all_exact := true
+	var pad_fwd := Vector3(cos(pad.entry_yaw), 0.0, sin(pad.entry_yaw))
+	var pad_right := Vector3(-pad_fwd.z, 0.0, pad_fwd.x)
+	var all_settled_clean := true
+	var all_inside_cubby := true
+	var all_natural_facing := true
 	for r in racers:
 		var expected: FinishTypes.FinishSlotTransform = ScriptedSlotFinish.compute_slot_transform(pad, r.finish_slot_index)
-		var err: float = r.pos.distance_to(expected.landing_pos)
-		if not r.finish_settled or err >= 0.01:
-			all_exact = false
+		var target_err: float = r.pos.distance_to(r.finish_target_pos)
+		if not r.finish_settled or target_err >= 0.01:
+			all_settled_clean = false
+		var delta: Vector3 = r.pos - expected.landing_pos
+		if absf(delta.dot(pad_right)) > 0.45 or absf(delta.dot(pad_fwd)) > 0.25 or absf(delta.y) > 0.01:
+			all_inside_cubby = false
+		if r.forward.dot(pad_fwd) < 0.9:
+			all_natural_facing = false
 
-	assert_fn.call(all_exact, "All 16 scripted racers settle within < 0.01m of canonical shelf slot landing_pos")
+	assert_fn.call(all_settled_clean, "All 16 scripted racers settle cleanly onto their natural cubby landing targets")
+	assert_fn.call(all_inside_cubby, "All 16 scripted racers stay strictly inside cubby clearance with bounded natural imperfections")
+	assert_fn.call(all_natural_facing, "All 16 scripted racers rest facing naturally into their cubbies without forced 180-deg spin")
 	assert_fn.call(saw_camera_cue, "ScriptedSlotFinish activates display shelf camera cue")
 	assert_fn.call(completed, "ScriptedSlotFinish triggers deterministic round completion")
 
@@ -485,3 +501,597 @@ func _test_show_director_finish_integration(assert_fn: Callable) -> void:
 		director.get_active_finish_controller() is AssistedStopFinish,
 		"ShowDirector switches active finish controller to AssistedStopFinish"
 	)
+
+
+func _test_finish_endcap_track_shaping(assert_fn: Callable) -> void:
+	var director := ShowDirector.new(99)
+	director.auto_loop_rounds = false
+	var preset := PresetLoader.get_default_factory_preset()
+	preset.location_id = "over-sea"
+	preset.track_style_id = "grand-flow"
+	preset.locked_seed = 8080
+	preset.finish_type_id = "photoshoot-stop"
+	director.load_preset(preset)
+
+	# 1) Photoshoot Stop: level widened runway flush with elevated finish pad over sea
+	var photo_course := director.course
+	var photo_pad := director.get_active_finish_pad()
+	var photo_last: SimTypes.TrackSampleData = photo_course.samples[photo_course.samples.size() - 1]
+	var photo_fwd := Vector3(cos(photo_pad.entry_yaw), 0.0, sin(photo_pad.entry_yaw))
+	var photo_slot0 := AssistedStopFinish.compute_parking_slot(photo_pad, 0)
+	var photo_slot0_fwd_dist: float = (photo_slot0.landing_pos - photo_pad.entry_pos).dot(photo_fwd)
+
+	assert_fn.call(
+		photo_last.half_width > photo_course.track_half_width * 1.6,
+		"Photoshoot Stop smoothly flares final track endcap wider for the podium deck"
+	)
+	assert_fn.call(
+		absf(photo_last.tangent.y) < 0.08,
+		"Photoshoot Stop levels out the final track approach"
+	)
+	assert_fn.call(
+		absf(photo_pad.floor_y - photo_last.pos.y) < 0.05 and photo_pad.floor_y > 2.0,
+		"Photoshoot Stop elevates FinishPadSlot flush with the track lip instead of dropping to ocean y=0"
+	)
+	assert_fn.call(
+		photo_pad.entry_gap <= 0.05 and not photo_course.show_ocean_buoys and photo_course.finish_arch_inset <= 1.5,
+		"Photoshoot Stop attaches deck flush at the finish arch with zero gap and no ocean buoys"
+	)
+	assert_fn.call(
+		photo_slot0_fwd_dist > 4.0 and absf(photo_slot0.landing_pos.y - photo_pad.floor_y) < 0.1,
+		"Photoshoot Stop parking slots sit strictly ahead of finish line at elevated deck height"
+	)
+
+	# Verify flush entry onto the elevated Photoshoot deck has zero backward bounce or teleport
+	var photo_ctrl := AssistedStopFinish.new()
+	var entry_car := _make_test_racer(
+		0,
+		photo_pad.entry_pos - photo_fwd * 0.15 + Vector3(0.0, 0.04, 0.0),
+		photo_fwd * 22.0
+	)
+	var photo_ctx := FinishTypes.FinishRuntimeContext.new()
+	photo_ctx.course = photo_course
+	photo_ctx.finish_pad = photo_pad
+	photo_ctx.binding = FinishTypes.BINDING_ADAPTIVE
+	photo_ctx.racers = [entry_car]
+	photo_ctrl.prepare_round(photo_ctx)
+	photo_ctrl.on_racer_cross_finish(entry_car, photo_ctx)
+	var before_pos: Vector3 = entry_car.pos
+	photo_ctrl.step_post_finish_racer(entry_car, photo_ctx, 1.0 / 120.0)
+	var step_disp: float = entry_car.pos.distance_to(before_pos)
+	assert_fn.call(
+		entry_car.vel.dot(photo_fwd) > 10.0 and step_disp < 0.35,
+		"Photoshoot Stop rolls smoothly across flush entry threshold with zero backward bounce or teleport"
+	)
+
+	# Verify extended finish runway dimensions & aggressive visual-first braking from 36 m/s
+	assert_fn.call(
+		photo_pad.local_depth >= 30.0 and photo_slot0_fwd_dist > 14.0,
+		"Photoshoot Stop provides extended runway depth (>= 30m) and generous braking apron before Row 0"
+	)
+	var fast_car := _make_test_racer(
+		1,
+		photo_pad.entry_pos + Vector3(0.0, 0.04, 0.0),
+		photo_fwd * 36.0
+	)
+	var fast_ctx := FinishTypes.FinishRuntimeContext.new()
+	fast_ctx.course = photo_course
+	fast_ctx.finish_pad = photo_pad
+	fast_ctx.binding = FinishTypes.BINDING_ADAPTIVE
+	fast_ctx.racers = [fast_car]
+	photo_ctrl.prepare_round(fast_ctx)
+	photo_ctrl.on_racer_cross_finish(fast_car, fast_ctx)
+	var fast_target: Vector3 = fast_car.finish_target_pos
+	for _s in range(480):
+		photo_ctrl.step_post_finish_racer(fast_car, fast_ctx, 1.0 / 120.0)
+		if fast_car.finish_settled:
+			break
+	var fast_err: float = Vector2(fast_car.pos.x - fast_target.x, fast_car.pos.z - fast_target.z).length()
+	assert_fn.call(
+		fast_car.finish_settled and fast_err < 0.25 and fast_car.speed < 0.05,
+		"Aggressive visual-first handling brakes a 36 m/s car within < 0.25m of its hero bay (err=%.3f)" % fast_err
+	)
+
+	# 2) Collector Shelf: taller upward launch kicker with extended jump corridor above the ocean
+	director.set_scene_combo({"finishTypeId": "shelf-slot"})
+	var shelf_course := director.course
+	var shelf_pad := director.get_active_finish_pad()
+	var shelf_last: SimTypes.TrackSampleData = shelf_course.samples[shelf_course.samples.size() - 1]
+	var shelf_fwd := Vector3(cos(shelf_pad.entry_yaw), 0.0, sin(shelf_pad.entry_yaw))
+	var shelf_slot0 := ScriptedSlotFinish.compute_slot_transform(shelf_pad, 0)
+	var shelf_slot0_fwd_dist: float = (shelf_slot0.landing_pos - shelf_pad.entry_pos).dot(shelf_fwd)
+
+	assert_fn.call(
+		shelf_last.tangent.y > 0.15 and shelf_last.pos.y > TrackGeometry.OCEAN_CHUTE_LIP_Y + 1.0,
+		"Collector Shelf shapes a taller upward launch kicker ramp at the finish line"
+	)
+	assert_fn.call(
+		shelf_pad.floor_y > 2.0 and shelf_pad.entry_gap >= 8.5 and not shelf_course.show_ocean_buoys,
+		"Collector Shelf elevates display cabinet across an extended jump gap (>= 8.5m) above the ocean"
+	)
+	assert_fn.call(
+		shelf_slot0_fwd_dist > 14.0 and shelf_slot0.landing_pos.y > 3.0,
+		"Collector Shelf cubbies sit across the extended jump corridor at jump elevation"
+	)
+
+	# 3) Ocean Splash: preserves classic sea-level ocean plunge and buoys
+	director.set_scene_combo({"finishTypeId": "ocean-splash"})
+	var ocean_course := director.course
+	var ocean_pad := director.get_active_finish_pad()
+	assert_fn.call(
+		absf(ocean_pad.floor_y) < 0.05 and ocean_course.show_ocean_buoys,
+		"Ocean Splash preserves native sea-level plunge pad and ocean buoys"
+	)
+
+
+func _test_shelf_front_entry_zero_clip(assert_fn: Callable) -> void:
+	var director := ShowDirector.new(101)
+	director.auto_loop_rounds = false
+	var preset := PresetLoader.get_default_factory_preset()
+	preset.location_id = "over-sea"
+	preset.track_style_id = "sprint"
+	preset.locked_seed = 4444
+	preset.finish_type_id = "shelf-slot"
+	director.load_preset(preset)
+
+	var pad := director.get_active_finish_pad()
+	var fwd := Vec3Math.safe_normalize(Vector3(cos(pad.entry_yaw), 0.0, sin(pad.entry_yaw)), Vector3.RIGHT)
+	var right := Vec3Math.safe_normalize(Vector3(-fwd.z, 0.0, fwd.x), Vector3.BACK)
+	var start_pos: Vector3 = pad.entry_pos + Vector3(0.0, 0.4, 0.0)
+	var start_vel: Vector3 = fwd * 24.0 + Vector3.UP * 8.2
+
+	var all_clear_phase1 := true
+	var all_monotonic_phase2 := true
+	var all_zero_drift_phase2 := true
+	var all_exact_landing := true
+
+	for slot_idx in range(16):
+		var slot := ScriptedSlotFinish.compute_slot_transform(pad, slot_idx)
+		var slot_fwd_proj: float = (slot.landing_pos - pad.entry_pos).dot(fwd)
+		var slot_lat_proj: float = (slot.landing_pos - pad.entry_pos).dot(right)
+		var span: float = start_pos.distance_to(slot.landing_pos)
+		var apex_h: float = clampf(2.6 + span * 0.13, 2.4, 5.8)
+
+		# Phase 1 (t in [0, 0.76]): must remain strictly in front of the shelf front face (never clips into cabinet)
+		for step_i in range(0, 77):
+			var t: float = float(step_i) / 100.0
+			var p: Vector3 = KinematicArcHelper.evaluate_front_entry_slot_arc(
+				start_pos,
+				start_vel,
+				slot.landing_pos,
+				fwd,
+				ScriptedSlotFinish.FRONT_PORTAL_CLEARANCE_M,
+				apex_h,
+				t
+			)
+			var p_fwd: float = (p - pad.entry_pos).dot(fwd)
+			if p_fwd > slot_fwd_proj - 1.35:
+				all_clear_phase1 = false
+
+		# Phase 2 (t in [0.76, 1.0]): monotonic forward glide straight into target cubby with zero lat/Y drift
+		var prev_fwd: float = -INF
+		for step_i in range(76, 101):
+			var t: float = float(step_i) / 100.0
+			var p: Vector3 = KinematicArcHelper.evaluate_front_entry_slot_arc(
+				start_pos,
+				start_vel,
+				slot.landing_pos,
+				fwd,
+				ScriptedSlotFinish.FRONT_PORTAL_CLEARANCE_M,
+				apex_h,
+				t
+			)
+			var p_fwd: float = (p - pad.entry_pos).dot(fwd)
+			var p_lat: float = (p - pad.entry_pos).dot(right)
+			if p_fwd < prev_fwd - 1e-4 or p_fwd > slot_fwd_proj + 0.001:
+				all_monotonic_phase2 = false
+			if absf(p_lat - slot_lat_proj) > 0.01 or absf(p.y - slot.landing_pos.y) > 0.01:
+				all_zero_drift_phase2 = false
+			prev_fwd = p_fwd
+
+		var p_end: Vector3 = KinematicArcHelper.evaluate_front_entry_slot_arc(
+			start_pos,
+			start_vel,
+			slot.landing_pos,
+			fwd,
+			ScriptedSlotFinish.FRONT_PORTAL_CLEARANCE_M,
+			apex_h,
+			1.0
+		)
+		if p_end.distance_to(slot.landing_pos) > 0.001:
+			all_exact_landing = false
+
+	assert_fn.call(all_clear_phase1, "All 16 shelf trajectories stay strictly ahead of the cabinet face throughout open-air Phase 1")
+	assert_fn.call(all_monotonic_phase2, "All 16 shelf trajectories glide monotonically forward into their cubby without backwall overshoot")
+	assert_fn.call(all_zero_drift_phase2, "All 16 shelf trajectories have < 0.01m lateral/vertical drift inside the cubby throat")
+	assert_fn.call(all_exact_landing, "All 16 shelf trajectories land with exact 0.0m error at t=1.0")
+
+	# Verify finish_settled waits until the magnetic settle bounce completes (SETTLE_BOUNCE_DONE_SEC)
+	var ctrl := ScriptedSlotFinish.new()
+	var car := _make_test_racer(0, start_pos, start_vel)
+	var ctx := FinishTypes.FinishRuntimeContext.new()
+	ctx.course = director.course
+	ctx.finish_pad = pad
+	ctx.binding = FinishTypes.BINDING_ADAPTIVE
+	ctx.racers = [car]
+	ctrl.prepare_round(ctx)
+	ctrl.on_racer_cross_finish(car, ctx)
+	var dur: float = car.finish_flight_duration
+	var dt: float = 1.0 / 120.0
+	var settled_before_bounce_done := false
+	while car.finish_phase_timer < dur + ScriptedSlotFinish.SETTLE_BOUNCE_DONE_SEC - 0.08:
+		ctrl.step_post_finish_racer(car, ctx, dt)
+		if car.finish_settled:
+			settled_before_bounce_done = true
+	assert_fn.call(not settled_before_bounce_done, "ScriptedSlotFinish holds finish_settled=false until magnetic bounce finishes")
+	for _k in range(30):
+		ctrl.step_post_finish_racer(car, ctx, dt)
+	assert_fn.call(car.finish_settled, "ScriptedSlotFinish sets finish_settled=true once settle bounce completes")
+
+
+func _test_pack_finish_camera_handoff(assert_fn: Callable) -> void:
+	var bp := OverSeaBlueprint.create()
+	var course := TrackGenerator.resolve_course("sprint", "random", 5555, 1, 2, null, bp, "point-to-point")
+	var pad := LocationBlueprintRegistry.create_dynamic_finish_pad(course, 0.0)
+	var dt: float = 1.0 / 60.0
+
+	var finish_cases: Array = [
+		{"name": "Photoshoot Stop", "ctrl": AssistedStopFinish.new(), "mode": FinishTypes.POST_ASSISTED},
+		{"name": "Collector Shelf", "ctrl": ScriptedSlotFinish.new(), "mode": FinishTypes.POST_SCRIPTED},
+		{"name": "Water Splash", "ctrl": WaterSplashFinish.new(), "mode": FinishTypes.POST_NATURAL},
+	]
+
+	for entry in finish_cases:
+		var cname: String = entry["name"]
+		var ctrl: FinishController = entry["ctrl"]
+		var pmode: int = entry["mode"]
+
+		# Case A: Far straggler (160m behind finish) -> camera holds during Car 1 anim + linger,
+		# then returns to race camera mode with finished car excluded, then re-enters finish mode when Car 2 crosses.
+		var car1 := _make_test_racer(0, pad.entry_pos, Vector3(22.0, 0.0, 0.0))
+		car1.s = course.total_length
+		car1.crossed_finish = true
+		car1.finished = true
+		car1.post_finish_mode = pmode
+		car1.finish_settled = false
+		car1.in_water = false
+		car1.water_age = 0.0
+
+		var car2 := _make_test_racer(1, Vector3.ZERO, Vector3(18.0, 0.0, 0.0))
+		car2.s = maxf(0.0, course.total_length - 160.0)
+		car2.crossed_finish = false
+
+		var ctx := FinishTypes.FinishRuntimeContext.new()
+		ctx.course = course
+		ctx.blueprint = bp
+		ctx.finish_pad = pad
+		ctx.binding = FinishTypes.BINDING_NATIVE if pmode == FinishTypes.POST_NATURAL else FinishTypes.BINDING_ADAPTIVE
+		ctx.racers = [car1, car2]
+		ctx.dt = dt
+		ctrl.prepare_round(ctx)
+
+		# 1) Mid-animation: camera MUST stay in finish mode
+		ctrl.step_round_completion(ctx)
+		assert_fn.call(
+			ctx.camera_in_finish_mode,
+			"%s keeps camera in finish mode while Car 1 animation is playing" % cname
+		)
+
+		# 2) Finish Car 1 animation, step past linger window -> must release to non-finish mode
+		if pmode == FinishTypes.POST_NATURAL:
+			car1.in_water = true
+			car1.water_age = FinishController.WATER_ANIM_DONE_AGE_SEC + 0.1
+		else:
+			car1.finish_settled = true
+		for _i in range(45):
+			ctrl.step_round_completion(ctx)
+		assert_fn.call(
+			not ctx.camera_in_finish_mode and not ctx.camera_cue_active and ctx.camera_exclude_finished_racers,
+			"%s returns to non-finish racing camera & excludes finished car when straggler is 160m behind" % cname
+		)
+
+		# 3) Straggler crosses finish -> camera MUST re-enter finish mode
+		car2.s = course.total_length
+		car2.crossed_finish = true
+		car2.finished = true
+		car2.post_finish_mode = pmode
+		car2.finish_settled = false
+		car2.in_water = false
+		ctrl.step_round_completion(ctx)
+		assert_fn.call(
+			ctx.camera_in_finish_mode,
+			"%s re-enters finish camera mode when far straggler crosses finish line" % cname
+		)
+
+		# Case B: Close straggler (28m behind, <= 55m threshold) -> camera MUST stay in finish mode with zero jump
+		var close1 := _make_test_racer(0, pad.entry_pos, Vector3(22.0, 0.0, 0.0))
+		close1.s = course.total_length
+		close1.crossed_finish = true
+		close1.finished = true
+		close1.post_finish_mode = pmode
+		if pmode == FinishTypes.POST_NATURAL:
+			close1.in_water = true
+			close1.water_age = FinishController.WATER_ANIM_DONE_AGE_SEC + 0.2
+		else:
+			close1.finish_settled = true
+
+		var close2 := _make_test_racer(1, Vector3.ZERO, Vector3(20.0, 0.0, 0.0))
+		close2.s = maxf(0.0, course.total_length - 28.0)
+		close2.crossed_finish = false
+
+		var close_ctx := FinishTypes.FinishRuntimeContext.new()
+		close_ctx.course = course
+		close_ctx.blueprint = bp
+		close_ctx.finish_pad = pad
+		close_ctx.binding = ctx.binding
+		close_ctx.racers = [close1, close2]
+		close_ctx.dt = dt
+		ctrl.prepare_round(close_ctx)
+		close_ctx.camera_in_finish_mode = true
+
+		for _j in range(60):
+			ctrl.step_round_completion(close_ctx)
+		assert_fn.call(
+			close_ctx.camera_in_finish_mode,
+			"%s keeps camera locked on finish without jumping when next car is close (28m <= 55m)" % cname
+		)
+
+
+func _test_show_mode_synced_countdown_and_camera_release(assert_fn: Callable) -> void:
+	for finish_id in ["photoshoot-stop", "shelf-slot"]:
+		var director := ShowDirector.new(303)
+		director.auto_loop_rounds = false
+		var preset := PresetLoader.get_default_factory_preset()
+		preset.start_mode = "show"
+		preset.race_type_id = "show"
+		preset.finish_type_id = finish_id
+		preset.car_count = 3
+		preset.track_style_id = "sprint"
+		preset.locked_seed = 6161
+		director.load_preset(preset)
+
+		var car0 := director.racers[0] as StartingGrid.GridRacerState
+		var car1 := director.racers[1] as StartingGrid.GridRacerState
+		car0.waiting_to_start = false
+
+		# Teleport Car 0 across the finish line to trigger its finish animation cleanly
+		var end_sample: SimTypes.TrackSampleData = director.course.samples[director.course.samples.size() - 1]
+		car0.s = director.course.total_length
+		car0.pos = end_sample.pos + Vector3(0.0, 0.35, 0.0)
+		car0.vel = end_sample.tangent * 24.0
+		car0.speed = 24.0
+		director.get_active_finish_controller().on_racer_cross_finish(car0, director._finish_runtime_ctx)
+
+		# Step a few frames while Car 0 is mid-animation: countdown MUST stay 0.0 and finish camera MUST be active
+		for _a in range(15):
+			director.step(1.0 / 60.0)
+		assert_fn.call(
+			not car0.finish_settled and director._finish_runtime_ctx.show_next_car_timer == 0.0 and director._finish_runtime_ctx.camera_cue_active,
+			"Show Mode (%s) holds next-car countdown at 0.0 and keeps finish camera active during Car 1 animation" % finish_id
+		)
+
+		# Step until Car 0 finishes its animation AND countdown advances to Car 1
+		var advanced := false
+		var saw_panning := false
+		var car1_waited_during_pan := true
+		var car1_released_after_pan := false
+		var cue_released_on_car1 := false
+		for _b in range(420):
+			director.step(1.0 / 60.0)
+			if director._run_mode_ctx.show_active_index == 1 and not advanced:
+				advanced = true
+				if director._run_mode_ctx.show_panning_to_next:
+					saw_panning = true
+				if not director._finish_runtime_ctx.camera_cue_active:
+					cue_released_on_car1 = true
+			if advanced and director._run_mode_ctx.show_panning_to_next:
+				if not car1.waiting_to_start:
+					car1_waited_during_pan = false
+			if advanced and not director._run_mode_ctx.show_panning_to_next and not car1.waiting_to_start:
+				car1_released_after_pan = true
+				if not director._finish_runtime_ctx.camera_cue_active:
+					cue_released_on_car1 = true
+				break
+
+		assert_fn.call(advanced, "Show Mode (%s) advances to Car 2 after Car 1 finish animation + countdown" % finish_id)
+		assert_fn.call(saw_panning and car1_waited_during_pan, "Show Mode (%s) pans camera back to start before releasing Car 2" % finish_id)
+		assert_fn.call(car1_released_after_pan, "Show Mode (%s) launches Car 2 once camera pan arrives at start line" % finish_id)
+		assert_fn.call(
+			cue_released_on_car1 and not director._finish_runtime_ctx.camera_cue_active and director._run_mode_ctx.focus_car == car1,
+			"Show Mode (%s) releases finish camera cue and tracks Car 2 instead of locking on finish prop" % finish_id
+		)
+
+
+func _test_shelf_trajectory_slot_matching_and_pre_jump_guidance(assert_fn: Callable) -> void:
+	var director := ShowDirector.new(404)
+	director.auto_loop_rounds = false
+	var preset := PresetLoader.get_default_factory_preset()
+	preset.location_id = "over-sea"
+	preset.track_style_id = "sprint"
+	preset.locked_seed = 7272
+	preset.finish_type_id = "shelf-slot"
+	director.load_preset(preset)
+
+	var course := director.course
+	var pad := director.get_active_finish_pad()
+	var ctrl := ScriptedSlotFinish.new()
+	var ctx := FinishTypes.FinishRuntimeContext.new()
+	ctx.course = course
+	ctx.finish_pad = pad
+	ctx.binding = FinishTypes.BINDING_ADAPTIVE
+	ctrl.prepare_round(ctx)
+
+	# 1) Cars with distinct lane + speed trajectories claim matching columns & rows across the 4x4 shelf
+	# (NOT sequentially lined up along the bottom row 0, 1, 2, 3!)
+	var hw: float = course.track_half_width
+	var car_top_right := _make_test_racer(10, pad.entry_pos, Vector3(32.5, 0.0, 0.0))
+	car_top_right.lateral = hw * 0.85
+	car_top_right.speed = 32.5
+
+	var car_bot_left := _make_test_racer(11, pad.entry_pos, Vector3(18.0, 0.0, 0.0))
+	car_bot_left.lateral = -hw * 0.85
+	car_bot_left.speed = 18.0
+
+	var car_mid_left := _make_test_racer(12, pad.entry_pos, Vector3(22.5, 0.0, 0.0))
+	car_mid_left.lateral = -hw * 0.28
+	car_mid_left.speed = 22.5
+
+	var car_upper_right := _make_test_racer(13, pad.entry_pos, Vector3(27.2, 0.0, 0.0))
+	car_upper_right.lateral = hw * 0.28
+	car_upper_right.speed = 27.2
+
+	ctx.racers = [car_top_right, car_bot_left, car_mid_left, car_upper_right]
+	ctrl.on_racer_cross_finish(car_top_right, ctx)
+	ctrl.on_racer_cross_finish(car_bot_left, ctx)
+	ctrl.on_racer_cross_finish(car_mid_left, ctx)
+	ctrl.on_racer_cross_finish(car_upper_right, ctx)
+
+	assert_fn.call(car_top_right.finish_slot_index == 15, "Fast far-right car claims top-right slot 15 (col=3, row=3) instead of bottom row (got %d)" % car_top_right.finish_slot_index)
+	assert_fn.call(car_bot_left.finish_slot_index == 0, "Slow far-left car claims bottom-left slot 0 (col=0, row=0) (got %d)" % car_bot_left.finish_slot_index)
+	assert_fn.call(car_mid_left.finish_slot_index == 5, "Mid-speed inner-left car claims slot 5 (col=1, row=1) (got %d)" % car_mid_left.finish_slot_index)
+	assert_fn.call(car_upper_right.finish_slot_index == 10, "Fast inner-right car claims slot 10 (col=2, row=2) (got %d)" % car_upper_right.finish_slot_index)
+
+	# 2) Two cars approaching on identical lane & speed heading for the SAME slot:
+	# second car reserves closest adjacent free slot and smoothly shifts trajectory BEFORE the kicker!
+	var ctrl2 := ScriptedSlotFinish.new()
+	var physics_cfg := PresetTypes.PhysicsConfigData.new()
+	var scratch := RigidBody.PhysicsScratch.new()
+	var input := SimTypes.ControlInputData.new()
+
+	var approach_s: float = maxf(20.0, course.total_length - 30.0)
+	var smp := SimTypes.TrackSampleData.new()
+	TrackGeometry.sample_track_at_s_into(course, approach_s, smp)
+
+	var c1 := _make_test_racer(20, smp.pos + smp.right * (smp.half_width * 0.72), smp.tangent * 31.5)
+	c1.s = approach_s
+	c1.lateral = smp.half_width * 0.72
+	c1.speed = 31.5
+
+	var c2 := _make_test_racer(21, smp.pos + smp.right * (smp.half_width * 0.72), smp.tangent * 31.5)
+	c2.s = approach_s - 2.5
+	c2.lateral = smp.half_width * 0.72
+	c2.speed = 31.5
+
+	var ctx2 := FinishTypes.FinishRuntimeContext.new()
+	ctx2.course = course
+	ctx2.finish_pad = pad
+	ctx2.binding = FinishTypes.BINDING_ADAPTIVE
+	ctx2.physics_config = physics_cfg
+	ctx2.racers = [c1, c2]
+	ctx2.scratch = scratch
+	ctrl2.prepare_round(ctx2)
+
+	var c2_initial_speed: float = c2.speed
+	var c2_initial_lat: float = c2.lateral
+	var c2_reserved_before_jump := false
+	var c2_pre_jump_speed: float = c2.speed
+	var c2_pre_jump_lat: float = c2.lateral
+	var c2_slot_before_jump: int = -1
+	var dt: float = 1.0 / 120.0
+
+	for _step in range(300):
+		TrackPhysics.step_grid_racer_physics(c1, course, input, [c1, c2], dt, float(_step) * dt, true, physics_cfg, null, 0, scratch, null, ctrl2, ctx2)
+		var c2_was_crossed: bool = c2.crossed_finish
+		if not c2_was_crossed:
+			c2_pre_jump_speed = c2.speed
+			c2_pre_jump_lat = c2.lateral
+			if c2.finish_slot_index >= 0:
+				c2_reserved_before_jump = true
+				c2_slot_before_jump = c2.finish_slot_index
+		TrackPhysics.step_grid_racer_physics(c2, course, input, [c1, c2], dt, float(_step) * dt, true, physics_cfg, null, 1, scratch, null, ctrl2, ctx2)
+		if c1.crossed_finish and c2.crossed_finish:
+			break
+
+	assert_fn.call(c1.crossed_finish and c2.crossed_finish, "Both identical-trajectory cars launch cleanly off the kicker")
+	assert_fn.call(c2_reserved_before_jump, "Second car resolves slot conflict BEFORE reaching the kicker lip")
+	assert_fn.call(
+		c1.finish_slot_index != c2.finish_slot_index and c2.finish_slot_index == c2_slot_before_jump,
+		"Second car keeps its unique pre-reserved free slot upon crossing (c1=%d, c2=%d)" % [c1.finish_slot_index, c2.finish_slot_index]
+	)
+	var c1_col: int = c1.finish_slot_index % ScriptedSlotFinish.SLOT_COLS
+	@warning_ignore("integer_division")
+	var c1_row: int = c1.finish_slot_index / ScriptedSlotFinish.SLOT_COLS
+	var c2_col: int = c2.finish_slot_index % ScriptedSlotFinish.SLOT_COLS
+	@warning_ignore("integer_division")
+	var c2_row: int = c2.finish_slot_index / ScriptedSlotFinish.SLOT_COLS
+	var manhattan: int = absi(c1_col - c2_col) + absi(c1_row - c2_row)
+	assert_fn.call(
+		manhattan == 1,
+		"Conflicting second car picks an immediately adjacent cubby (manhattan=%d)" % manhattan
+	)
+	var shifted_pre_jump: bool = absf(c2_pre_jump_speed - c2_initial_speed) > 0.8 or absf(c2_pre_jump_lat - c2_initial_lat) > 0.35
+	assert_fn.call(
+		shifted_pre_jump,
+		"Second car subtly adjusts its pre-jump speed/lane before launching (dSpd=%.2f, dLat=%.2f)" % [c2_pre_jump_speed - c2_initial_speed, c2_pre_jump_lat - c2_initial_lat]
+	)
+
+	# 3) Stale reservation release: if a pre-reserved car falls into ocean before finish, its slot is freed
+	var ctrl3 := ScriptedSlotFinish.new()
+	var fallen := _make_test_racer(30, smp.pos, smp.tangent * 32.0)
+	fallen.lateral = smp.half_width * 0.85
+	fallen.speed = 32.0
+	var trailing := _make_test_racer(31, smp.pos, smp.tangent * 32.0)
+	trailing.lateral = smp.half_width * 0.85
+	trailing.speed = 32.0
+	var ctx3 := FinishTypes.FinishRuntimeContext.new()
+	ctx3.course = course
+	ctx3.finish_pad = pad
+	ctx3.binding = FinishTypes.BINDING_ADAPTIVE
+	ctx3.racers = [fallen, trailing]
+	ctx3.dt = 1.0 / 60.0
+	ctrl3.prepare_round(ctx3)
+	ctrl3.step_pre_finish_approach(fallen, 20.0, smp, input, -smp.half_width + 0.4, smp.half_width - 0.4, ctx3, 1.0 / 60.0)
+	var claimed_slot: int = fallen.finish_slot_index
+	fallen.in_ocean = true
+	ctrl3.step_round_completion(ctx3)
+	ctrl3.on_racer_cross_finish(trailing, ctx3)
+	assert_fn.call(
+		claimed_slot == 15 and fallen.finish_slot_index == -1 and trailing.finish_slot_index == 15,
+		"Orphaned pre-jump reservation is released when a car falls off track so trailing car can claim slot %d" % claimed_slot
+	)
+
+	# 4) Natural flight orientation & organic landing imperfections:
+	# Cars keep nose-forward orientation throughout the jump (no 180-deg flip), pitch naturally with velocity,
+	# and land with slight organic yaw/position imperfections driven by their approach trajectory.
+	var ctrl4 := ScriptedSlotFinish.new()
+	var pad_fwd := Vec3Math.safe_normalize(Vector3(cos(pad.entry_yaw), 0.0, sin(pad.entry_yaw)), Vector3.RIGHT)
+	var pad_right := Vec3Math.safe_normalize(Vector3(-pad_fwd.z, 0.0, pad_fwd.x), Vector3.BACK)
+	var drifted_car := _make_test_racer(40, pad.entry_pos + pad_right * 1.4, pad_fwd * 29.0 + pad_right * 2.4 + Vector3.UP * 6.0)
+	drifted_car.lateral = 1.4
+	drifted_car.lateral_vel = 2.4
+	drifted_car.yaw_offset = 0.22
+	drifted_car.speed = 29.0
+
+	var ctx4 := FinishTypes.FinishRuntimeContext.new()
+	ctx4.course = course
+	ctx4.finish_pad = pad
+	ctx4.binding = FinishTypes.BINDING_ADAPTIVE
+	ctx4.racers = [drifted_car]
+	ctrl4.prepare_round(ctx4)
+	ctrl4.on_racer_cross_finish(drifted_car, ctx4)
+
+	var stayed_nose_forward := true
+	var saw_upward_pitch := false
+	for _f in range(320):
+		ctrl4.step_post_finish_racer(drifted_car, ctx4, 1.0 / 120.0)
+		if drifted_car.forward.dot(pad_fwd) < 0.65:
+			stayed_nose_forward = false
+		if drifted_car.finish_phase_timer < drifted_car.finish_flight_duration * 0.4 and drifted_car.forward.y > 0.08:
+			saw_upward_pitch = true
+		if drifted_car.finish_settled:
+			break
+
+	var canonical := ScriptedSlotFinish.compute_slot_transform(pad, drifted_car.finish_slot_index)
+	var rest_delta := drifted_car.pos - canonical.landing_pos
+	var rest_yaw_sin: float = absf(drifted_car.forward.dot(pad_right))
+	assert_fn.call(stayed_nose_forward, "Shelf jump maintains natural nose-forward orientation throughout flight (no 180-deg flip)")
+	assert_fn.call(saw_upward_pitch, "Shelf jump pitches nose naturally upward during climb off kicker")
+	assert_fn.call(
+		rest_delta.length() > 0.04 and absf(rest_delta.dot(pad_right)) <= 0.45 and absf(rest_delta.dot(pad_fwd)) <= 0.25 and absf(rest_delta.y) < 0.01,
+		"Settled car retains subtle bounded organic position imperfection inside its cubby (offset=%.3fm)" % rest_delta.length()
+	)
+	assert_fn.call(
+		rest_yaw_sin > 0.04 and rest_yaw_sin < 0.38,
+		"Settled car retains natural slight approach yaw instead of robotic dead-straight pose (sinYaw=%.3f)" % rest_yaw_sin
+	)
+

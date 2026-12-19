@@ -46,6 +46,73 @@ static func evaluate_launch_arc(
 	)
 
 
+## Evaluates a two-phase C1 trajectory that approaches a display cubby strictly from its open front:
+## - Phase 1 (t in [0, 0.76]): dramatic open-air jump arc from start_pos to a front portal point
+##   strictly in front of the shelf cabinet face, aligning laterally and vertically with the target cubby.
+## - Phase 2 (t in [0.76, 1.0]): monotonic C1 constant-deceleration glide straight along +entry_dir
+##   from the open portal directly into target_pos (0.0m landing error, zero clipping through other cubbies).
+static func evaluate_front_entry_slot_arc(
+	start_pos: Vector3,
+	start_vel: Vector3,
+	target_pos: Vector3,
+	entry_dir: Vector3,
+	portal_clearance: float,
+	arc_apex_height: float,
+	t_in: float
+) -> Vector3:
+	var t: float = clampf(t_in, 0.0, 1.0)
+	if t <= 0.0:
+		return start_pos
+	if t >= 1.0:
+		return target_pos
+
+	var fwd: Vector3 = Vec3Math.safe_normalize(Vector3(entry_dir.x, 0.0, entry_dir.z), Vector3.RIGHT)
+	var span_fwd: float = (target_pos - start_pos).dot(fwd)
+	var clearance: float = clampf(portal_clearance, 1.4, maxf(1.4, span_fwd * 0.42))
+	var portal_pos: Vector3 = target_pos - fwd * clearance
+	const T_SPLIT: float = 0.76
+
+	if t >= T_SPLIT:
+		var w: float = clampf((t - T_SPLIT) / (1.0 - T_SPLIT), 0.0, 1.0)
+		var ease_out: float = 1.0 - (1.0 - w) * (1.0 - w)
+		return portal_pos.lerp(target_pos, ease_out)
+
+	var u: float = clampf(t / T_SPLIT, 0.0, 1.0)
+	var inv_u: float = 1.0 - u
+	var inv_u2: float = inv_u * inv_u
+	var u2: float = u * u
+
+	var open_vec: Vector3 = portal_pos - start_pos
+	var open_span: float = open_vec.length()
+	var open_fwd: float = maxf(1.5, open_vec.dot(fwd))
+	var vel_len: float = start_vel.length()
+	var launch_dir: Vector3 = (
+		start_vel / vel_len
+		if vel_len > 0.25
+		else Vec3Math.safe_normalize(open_vec, fwd)
+	)
+
+	# Keep Q1 strictly in open air ahead of the portal plane so the Bezier convex hull never crosses into the shelf.
+	var q1_dist: float = clampf(open_span * 0.34, 1.5, maxf(2.0, open_span * 0.45))
+	var apex_h: float = maxf(1.4, arc_apex_height)
+	var q1: Vector3 = start_pos + launch_dir * q1_dist + Vector3.UP * apex_h
+	var q1_excess_fwd: float = (q1 - portal_pos).dot(fwd) + 0.65
+	if q1_excess_fwd > 0.0:
+		q1 -= fwd * q1_excess_fwd
+
+	# Match Phase 1 exit velocity along +fwd with Phase 2 initial velocity (m0 = 2.0) for C1 continuity.
+	var ideal_d_in: float = (2.0 * clearance * T_SPLIT) / (3.0 * (1.0 - T_SPLIT))
+	var d_in: float = clampf(ideal_d_in, 1.4, maxf(1.6, open_fwd * 0.68))
+	var q2: Vector3 = portal_pos - fwd * d_in
+
+	return (
+		start_pos * (inv_u2 * inv_u)
+		+ q1 * (3.0 * inv_u2 * u)
+		+ q2 * (3.0 * inv_u * u2)
+		+ portal_pos * (u2 * u)
+	)
+
+
 ## Evaluates smooth basis slerp from launch frame to target frame with optional stunt flip/spin.
 ## Returns exact target orientation (forward, up, right) packed as a Basis at t == 1.0.
 static func evaluate_basis_slerp(

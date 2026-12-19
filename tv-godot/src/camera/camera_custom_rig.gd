@@ -164,7 +164,11 @@ func _resolve_anchor_lead_car(
 	_rig: PresetTypes.CustomCameraRigData,
 	out: CameraTypes.ResolvedCustomAnchor
 ) -> void:
-	var target_car: Variant = ctx.sorted_now[0] if not ctx.sorted_now.is_empty() else shared.cam_focus
+	var target_car: Variant = (
+		CameraDirector.find_first_active_racer(ctx.sorted_now, ctx.exclude_finished_racers)
+		if not ctx.sorted_now.is_empty()
+		else shared.cam_focus
+	)
 	_write_car_anchor(ctx, shared, target_car, out)
 
 
@@ -178,7 +182,10 @@ func _resolve_anchor_player_car(
 	var pool: Array = ctx.racers if not ctx.racers.is_empty() else ctx.sorted_now
 	for r in pool:
 		if CameraDirector.read_is_player(r):
-			target_car = r
+			if not ctx.exclude_finished_racers or not CameraDirector.is_racer_camera_excluded(r, true):
+				target_car = r
+			elif not ctx.sorted_now.is_empty():
+				target_car = CameraDirector.find_first_active_racer(ctx.sorted_now, true)
 			break
 	_write_car_anchor(ctx, shared, target_car, out)
 

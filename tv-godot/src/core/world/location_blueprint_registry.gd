@@ -48,11 +48,13 @@ func list_location_ids() -> PackedStringArray:
 
 
 ## Synthesizes a FinishPadSlot directly at the end of an open-world course so
-## any adaptive finish rig (water canister, hotwheels shelf, podium) has an exact mount point.
+## any finish rig (water canister, hotwheels shelf, photoshoot podium) attaches
+## directly past the finish line at the elevation and footprint declared by its FinishEndcapSpec.
 static func create_dynamic_finish_pad(
 	course: SimTypes.TrackCourseData,
 	floor_y: float = 0.0,
-	supports_natural_drop: bool = true
+	supports_natural_drop: bool = true,
+	endcap: FinishTypes.FinishEndcapSpec = null
 ) -> LocationBlueprint.FinishPadSlot:
 	var slot := LocationBlueprint.FinishPadSlot.new()
 	slot.id = "dynamic-finish-pad"
@@ -66,13 +68,45 @@ static func create_dynamic_finish_pad(
 		fwd_xz = Vector3.RIGHT
 	else:
 		fwd_xz = fwd_xz.normalized()
+	var right_xz := Vector3(-fwd_xz.z, 0.0, fwd_xz.x)
+
+	var pad_floor_y: float = floor_y
+	var pad_w: float = maxf(20.0, last_smp.half_width * 2.0 + 6.0)
+	var pad_d: float = 20.0
+	var pad_h: float = 14.0
+	var entry_gap: float = 2.0
+
+	if endcap != null:
+		entry_gap = maxf(0.0, endcap.pad_entry_gap)
+		pad_w = maxf(endcap.pad_width, last_smp.half_width * 2.0 + 4.0)
+		pad_d = maxf(8.0, endcap.pad_depth)
+		pad_h = maxf(8.0, endcap.pad_height)
+		if endcap.pad_floor_mode == FinishTypes.PAD_FLOOR_TRACK_LIP:
+			pad_floor_y = last_smp.pos.y
+		elif endcap.pad_floor_mode == FinishTypes.PAD_FLOOR_TRACK_LIP_SHELF:
+			pad_floor_y = maxf(floor_y, last_smp.pos.y - 1.35)
+		else:
+			pad_floor_y = floor_y
+
 	slot.entry_pos = last_smp.pos
 	slot.entry_yaw = atan2(fwd_xz.z, fwd_xz.x)
+	slot.floor_y = pad_floor_y
+	slot.local_width = pad_w
+	slot.local_depth = pad_d
+	slot.entry_gap = entry_gap
+
+	var center_dist: float = entry_gap + pad_d * 0.5
 	var pad_center := Vector3(
-		last_smp.pos.x + fwd_xz.x * 12.0,
-		floor_y,
-		last_smp.pos.z + fwd_xz.z * 12.0
+		last_smp.pos.x + fwd_xz.x * center_dist,
+		pad_floor_y,
+		last_smp.pos.z + fwd_xz.z * center_dist
 	)
-	var half_size := Vector3(14.0, 14.0, 14.0)
-	slot.pad_bounds = AABB(pad_center - Vector3(half_size.x, 0.0, half_size.z), Vector3(half_size.x * 2.0, half_size.y, half_size.z * 2.0))
+	var half_w: float = pad_w * 0.5
+	var half_d: float = pad_d * 0.5
+	var ext_x: float = absf(fwd_xz.x) * half_d + absf(right_xz.x) * half_w
+	var ext_z: float = absf(fwd_xz.z) * half_d + absf(right_xz.z) * half_w
+	slot.pad_bounds = AABB(
+		Vector3(pad_center.x - ext_x, pad_floor_y, pad_center.z - ext_z),
+		Vector3(ext_x * 2.0, pad_h, ext_z * 2.0)
+	)
 	return slot

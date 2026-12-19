@@ -22,15 +22,17 @@ func setup_rig(
 	if b.size.x < 1.0 or b.size.y < 1.0 or b.size.z < 1.0:
 		return
 
-	var basis: Basis = _pad_frame_basis(finish_pad)
-	var fwd: Vector3 = (-basis.z).normalized()
-	var right: Vector3 = basis.x.normalized()
-	var pad_center: Vector3 = b.position + b.size * 0.5
-	var deck_y: float = clampf(finish_pad.floor_y, b.position.y + 0.16, b.position.y + b.size.y * 0.5)
-	var deck_w: float = maxf(2.0, b.size.x - 0.35)
-	var deck_d: float = maxf(2.0, b.size.z - 0.35)
+	var fp: Dictionary = _compute_oriented_footprint(finish_pad)
+	var basis: Basis = fp["basis"]
+	var fwd: Vector3 = fp["fwd"]
+	var right: Vector3 = fp["right"]
+	var deck_w: float = float(fp["width"])
+	var deck_d: float = float(fp["depth"])
+	var center_xz: Vector3 = fp["center_xz"]
+	var deck_y: float = finish_pad.floor_y
+	var course_floor_y: float = course.floor_y if course != null else 0.0
 
-	# Draw Call 1: Batched runway deck, parking bay stripes, entry collar, gantry arch, stanchions.
+	# Draw Call 1: Batched oriented runway deck, curbs, parking bay stripes, gantry arch, and support piers.
 	var st_pad := SurfaceTool.new()
 	st_pad.begin(Mesh.PRIMITIVE_TRIANGLES)
 
@@ -38,17 +40,61 @@ func setup_rig(
 	var stripe_col := Color(0.96, 0.82, 0.24)
 	var white_col := Color(0.94, 0.96, 0.98)
 	var truss_col := Color(0.24, 0.28, 0.34)
+	var curb_col := Color(0.92, 0.42, 0.12)
+	var pier_col := Color(0.22, 0.26, 0.32)
+	var footing_col := Color(0.32, 0.36, 0.42)
 
-	# Runway deck slab.
+	# Oriented runway deck slab flush with the track finish lip.
+	var slab_h: float = 0.38
 	_append_oriented_box(
 		st_pad,
-		Vector3(pad_center.x, deck_y - 0.16, pad_center.z),
-		Vector3(deck_w, 0.32, deck_d),
-		tarmac_col
+		Vector3(center_xz.x, deck_y - slab_h * 0.5, center_xz.z),
+		Vector3(deck_w, slab_h, deck_d),
+		tarmac_col,
+		basis
 	)
 
-	# Painted parking marks aligned to the first 6 hero slots.
-	for i in range(6):
+	# Low perimeter safety curbs along left, right, and far edges of the podium deck.
+	var curb_h: float = 0.28
+	var curb_y: float = deck_y + curb_h * 0.5
+	_append_oriented_box(
+		st_pad,
+		Vector3(center_xz.x, curb_y, center_xz.z) - right * (deck_w * 0.5 - 0.18),
+		Vector3(0.32, curb_h, deck_d),
+		curb_col,
+		basis
+	)
+	_append_oriented_box(
+		st_pad,
+		Vector3(center_xz.x, curb_y, center_xz.z) + right * (deck_w * 0.5 - 0.18),
+		Vector3(0.32, curb_h, deck_d),
+		curb_col,
+		basis
+	)
+	_append_oriented_box(
+		st_pad,
+		Vector3(center_xz.x, curb_y, center_xz.z) + fwd * (deck_d * 0.5 - 0.18),
+		Vector3(deck_w, curb_h, 0.32),
+		curb_col,
+		basis
+	)
+
+	# Ocean / elevation support piers underneath the elevated showcase platform.
+	if deck_y > course_floor_y + 0.45:
+		_append_support_piers(
+			st_pad,
+			center_xz,
+			deck_y - slab_h,
+			course_floor_y,
+			deck_w,
+			deck_d,
+			basis,
+			pier_col,
+			footing_col
+		)
+
+	# Painted parking marks aligned to the first 8 hero slots (2 full showcase rows).
+	for i in range(8):
 		var slot_t: FinishTypes.FinishSlotTransform = AssistedStopFinish.compute_parking_slot(finish_pad, i)
 		var mark_pos: Vector3 = _clamp_point_in_bounds(
 			Vector3(slot_t.landing_pos.x, deck_y + 0.02, slot_t.landing_pos.z),
@@ -66,25 +112,33 @@ func setup_rig(
 		_append_oriented_box(st_pad, mark_pos - slot_basis.x * 0.72, Vector3(0.08, 0.03, 1.9), stripe_col, slot_basis)
 		_append_oriented_box(st_pad, mark_pos + slot_fwd * 0.98, Vector3(1.52, 0.03, 0.1), white_col, slot_basis)
 
-	# Studio gantry arch near far side of pad (clamped strictly inside bounds).
-	var arch_h: float = clampf(b.size.y * 0.52, 2.8, 6.2)
-	var arch_span: float = minf(minf(b.size.x, b.size.z) * 0.68, 11.0)
-	var arch_base: Vector3 = _clamp_point_in_bounds(
-		Vector3(pad_center.x, deck_y, pad_center.z) + fwd * minf(b.size.x, b.size.z) * 0.28,
-		b,
-		0.7
-	)
-	var left_post: Vector3 = _clamp_point_in_bounds(arch_base - right * (arch_span * 0.5) + Vector3(0.0, arch_h * 0.5, 0.0), b, 0.35)
-	var right_post: Vector3 = _clamp_point_in_bounds(arch_base + right * (arch_span * 0.5) + Vector3(0.0, arch_h * 0.5, 0.0), b, 0.35)
+	# Studio gantry arch framing the far end of the showcase zone.
+	var arch_h: float = clampf(b.size.y * 0.52, 3.4, 6.2)
+	var arch_span: float = minf(deck_w * 0.7, 14.0)
+	var arch_base: Vector3 = Vector3(center_xz.x, deck_y, center_xz.z) + fwd * (deck_d * 0.42)
+	var left_post: Vector3 = arch_base - right * (arch_span * 0.5) + Vector3(0.0, arch_h * 0.5, 0.0)
+	var right_post: Vector3 = arch_base + right * (arch_span * 0.5) + Vector3(0.0, arch_h * 0.5, 0.0)
 	var beam_pos: Vector3 = (left_post + right_post) * 0.5 + Vector3(0.0, arch_h * 0.5 - 0.18, 0.0)
-	beam_pos = _clamp_point_in_bounds(beam_pos, b, 0.35)
 
 	_append_oriented_box(st_pad, left_post, Vector3(0.32, arch_h, 0.32), truss_col, basis)
 	_append_oriented_box(st_pad, right_post, Vector3(0.32, arch_h, 0.32), truss_col, basis)
 	_append_oriented_box(st_pad, beam_pos, Vector3(arch_span + 0.32, 0.34, 0.38), truss_col, basis)
 
-	var track_hw: float = course.track_half_width if course != null else 3.2
-	_append_entry_collar(st_pad, finish_pad, track_hw, white_col)
+	# Flush white entry threshold strip + runway braking approach strips past the checkered arch.
+	var last_hw: float = (
+		course.samples[course.samples.size() - 1].half_width
+		if (course != null and not course.samples.is_empty())
+		else (course.track_half_width if course != null else 3.2)
+	)
+	var threshold_w: float = minf(deck_w - 0.8, maxf(last_hw * 2.05, 4.5))
+	var threshold_pos: Vector3 = Vector3(finish_pad.entry_pos.x, deck_y + 0.015, finish_pad.entry_pos.z) + fwd * 0.55
+	_append_oriented_box(st_pad, threshold_pos, Vector3(threshold_w, 0.04, 0.9), white_col, basis)
+	if deck_d >= 24.0:
+		for strip_i in range(3):
+			var strip_dist: float = 3.2 + float(strip_i) * 3.0
+			var strip_w: float = minf(deck_w - 2.4, threshold_w * (0.76 - float(strip_i) * 0.08))
+			var strip_pos: Vector3 = Vector3(finish_pad.entry_pos.x, deck_y + 0.015, finish_pad.entry_pos.z) + fwd * strip_dist
+			_append_oriented_box(st_pad, strip_pos, Vector3(strip_w, 0.03, 0.22), stripe_col, basis)
 
 	var pad_inst := MeshInstance3D.new()
 	pad_inst.name = "PhotoshootPadDeck"
@@ -98,11 +152,7 @@ func setup_rig(
 	st_lights.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var softbox_col := Color(1.0, 0.98, 0.92)
 	for offset_scale in [-0.32, 0.0, 0.32]:
-		var lamp_pos: Vector3 = _clamp_point_in_bounds(
-			beam_pos + right * (arch_span * offset_scale) - fwd * 0.24 - Vector3(0.0, 0.12, 0.0),
-			b,
-			0.25
-		)
+		var lamp_pos: Vector3 = beam_pos + right * (arch_span * offset_scale) - fwd * 0.24 - Vector3(0.0, 0.12, 0.0)
 		_append_oriented_box(st_lights, lamp_pos, Vector3(1.1, 0.36, 0.12), softbox_col, basis)
 
 	_softbox_mat = StandardMaterial3D.new()

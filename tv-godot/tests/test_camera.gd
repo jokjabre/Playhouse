@@ -7,6 +7,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_location_camera_hints_scaling_and_bounds(assert_fn)
 	_test_finish_camera_cue_blending(assert_fn)
 	_test_camera_occlusion_prober(assert_fn)
+	_test_exclude_finished_racers_all_camera_modes(assert_fn)
 
 
 func _make_camera_ctx(
@@ -160,3 +161,100 @@ func _test_camera_occlusion_prober(assert_fn: Callable) -> void:
 		prober.get_prop_fade("pillar-b") < 0.35,
 		"Occluded cylinder fades smoothly down (got %.3f)" % prober.get_prop_fade("pillar-b")
 	)
+
+
+func _test_exclude_finished_racers_all_camera_modes(assert_fn: Callable) -> void:
+	var course := TrackGenerator.resolve_course("sprint", "random", 202601, 1, 2, null)
+	var preset := PresetLoader.get_default_factory_preset()
+	preset.car_count = 2
+	var rng := DeterministicRng.new(202601)
+	var racers := StartingGrid.build_starting_grid(course, preset, rng, null, 2)
+
+	var car0 := racers[0] as StartingGrid.GridRacerState
+	var car1 := racers[1] as StartingGrid.GridRacerState
+	var smp0 := SimTypes.TrackSampleData.new()
+	var smp1 := SimTypes.TrackSampleData.new()
+	car0.s = course.total_length
+	car1.s = maxf(20.0, course.total_length * 0.35)
+	TrackGeometry.sample_track_at_s_into(course, car0.s, smp0)
+	TrackGeometry.sample_track_at_s_into(course, car1.s, smp1)
+
+	# Car 0 is settled & splashed at finish (and is_player=true); Car 1 is actively racing far behind
+	car0.pos = smp0.pos + Vector3(0.0, 0.35, 0.0)
+	car0.forward = smp0.tangent
+	car0.crossed_finish = true
+	car0.finished = true
+	car0.finish_settled = true
+	car0.in_water = true
+	car0.water_age = 1.5
+	car0.is_player = true
+	car0.speed = 0.0
+	car0.vel = Vector3.ZERO
+
+	car1.pos = smp1.pos + Vector3(0.0, 0.35, 0.0)
+	car1.forward = smp1.tangent
+	car1.crossed_finish = false
+	car1.finished = false
+	car1.finish_settled = false
+	car1.in_water = false
+	car1.is_player = false
+	car1.speed = 24.0
+	car1.vel = smp1.tangent * 24.0
+
+	var sep_dist: float = car0.pos.distance_to(car1.pos)
+	assert_fn.call(sep_dist > 60.0, "Test cars are well separated along track (sep=%.1fm)" % sep_dist)
+
+	# Verify CameraDirector helpers directly
+	assert_fn.call(CameraDirector.is_racer_camera_excluded(car0, true), "Settled finisher Car 0 is marked camera-excluded")
+	assert_fn.call(not CameraDirector.is_racer_camera_excluded(car1, true), "Still-racing Car 1 is NOT camera-excluded")
+	assert_fn.call(CameraDirector.find_first_active_racer(racers, true) == car1, "find_first_active_racer picks Car 1 when excluding finishers")
+
+	# Verify all standard camera modes converge onto Car 1 rather than finished Car 0
+	for mode in ["tv", "auto", "chase", "front", "flyby", "hood"]:
+		var modes := CameraModes.new()
+		var ctx := _make_camera_ctx(course, racers, mode, null)
+		ctx.focus_car = car0
+		ctx.sorted_now = [car0, car1]
+		ctx.exclude_finished_racers = true
+
+		var pose := CameraTypes.CameraPose.new()
+		for _i in range(90):
+			modes.update_camera(ctx, pose)
+
+		var look_d1: float = pose.look_at.distance_to(car1.pos)
+		var look_d0: float = pose.look_at.distance_to(car0.pos)
+		var pos_d1: float = pose.position.distance_to(car1.pos)
+		var pos_d0: float = pose.position.distance_to(car0.pos)
+		assert_fn.call(
+			pose.is_valid() and look_d1 < look_d0 and pos_d1 < pos_d0,
+			"Camera mode '%s' switches focus from finished Car 0 to racing Car 1 (d1=%.1f, d0=%.1f)" % [mode, look_d1, look_d0]
+		)
+		assert_fn.call(
+			ctx.director.water_blend < 0.05,
+			"Camera mode '%s' keeps water_blend near 0.0 despite settled Car 0 being in water (got %.3f)" % [mode, ctx.director.water_blend]
+		)
+
+	# Verify Custom camera mode with both lead-car and player-car anchors switches to Car 1
+	for anchor in ["lead-car", "player-car"]:
+		var modes := CameraModes.new()
+		var ctx := _make_camera_ctx(course, racers, "custom", null)
+		ctx.focus_car = car0
+		ctx.sorted_now = [car0, car1]
+		ctx.exclude_finished_racers = true
+		var rig := PresetTypes.CustomCameraRigData.new()
+		rig.anchor = anchor
+		rig.back = 12.0
+		rig.height = 5.0
+		ctx.custom_camera = rig
+
+		var pose := CameraTypes.CameraPose.new()
+		for _j in range(90):
+			modes.update_camera(ctx, pose)
+
+		var look_d1: float = pose.look_at.distance_to(car1.pos)
+		var look_d0: float = pose.look_at.distance_to(car0.pos)
+		assert_fn.call(
+			pose.is_valid() and look_d1 < look_d0,
+			"Custom camera anchor '%s' switches from finished Car 0 to racing Car 1 (d1=%.1f, d0=%.1f)" % [anchor, look_d1, look_d0]
+		)
+

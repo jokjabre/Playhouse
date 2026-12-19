@@ -243,6 +243,9 @@ class FinishPadSlot extends RefCounted:
 	var pad_bounds: AABB = AABB(Vector3(-8.0, 0.0, -8.0), Vector3(16.0, 12.0, 16.0))
 	var supports_natural_drop: bool = true
 	var floor_y: float = 0.0
+	var local_width: float = 0.0
+	var local_depth: float = 0.0
+	var entry_gap: float = 0.0
 
 	static func make(
 		p_id: String,
@@ -250,7 +253,10 @@ class FinishPadSlot extends RefCounted:
 		p_entry_yaw: float,
 		p_pad_bounds: AABB,
 		p_floor_y: float = 0.0,
-		p_supports_natural_drop: bool = true
+		p_supports_natural_drop: bool = true,
+		p_local_width: float = 0.0,
+		p_local_depth: float = 0.0,
+		p_entry_gap: float = 0.0
 	) -> FinishPadSlot:
 		var slot := FinishPadSlot.new()
 		slot.id = p_id
@@ -259,6 +265,9 @@ class FinishPadSlot extends RefCounted:
 		slot.pad_bounds = p_pad_bounds
 		slot.floor_y = p_floor_y
 		slot.supports_natural_drop = p_supports_natural_drop
+		slot.local_width = p_local_width
+		slot.local_depth = p_local_depth
+		slot.entry_gap = p_entry_gap
 		return slot
 
 

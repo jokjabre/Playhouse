@@ -153,6 +153,75 @@ static func _append_entry_collar(
 	_append_oriented_box(st, collar_center, Vector3(width, 0.28, 0.9), color, basis)
 
 
+static func _compute_oriented_footprint(finish_pad: LocationBlueprint.FinishPadSlot) -> Dictionary:
+	var b: AABB = finish_pad.pad_bounds
+	var basis: Basis = _pad_frame_basis(finish_pad)
+	var fwd: Vector3 = (-basis.z).normalized()
+	var right: Vector3 = basis.x.normalized()
+	var use_oriented: bool = finish_pad.local_width > 1.0 and finish_pad.local_depth > 1.0
+	var width: float = finish_pad.local_width if use_oriented else maxf(2.0, minf(b.size.x, b.size.z) - 0.35)
+	var depth: float = finish_pad.local_depth if use_oriented else maxf(2.0, minf(b.size.x, b.size.z) - 0.35)
+	var center_xz: Vector3 = (
+		Vector3(finish_pad.entry_pos.x, 0.0, finish_pad.entry_pos.z) + fwd * (finish_pad.entry_gap + depth * 0.5)
+		if use_oriented
+		else Vector3(b.position.x + b.size.x * 0.5, 0.0, b.position.z + b.size.z * 0.5)
+	)
+	return {
+		"basis": basis,
+		"fwd": fwd,
+		"right": right,
+		"width": width,
+		"depth": depth,
+		"center_xz": center_xz,
+		"is_oriented": use_oriented,
+	}
+
+
+## Appends sturdy ocean/elevation support piers reaching from an elevated deck underside
+## down into `floor_y` (batched into the rig's existing SurfaceTool for 0 extra draw calls).
+static func _append_support_piers(
+	st: SurfaceTool,
+	center_xz: Vector3,
+	top_y: float,
+	floor_y: float,
+	width: float,
+	depth: float,
+	basis: Basis,
+	pier_col: Color,
+	footing_col: Color
+) -> void:
+	var drop_h: float = top_y - (floor_y - 1.2)
+	if drop_h <= 0.45:
+		return
+	var right: Vector3 = basis.x.normalized()
+	var fwd: Vector3 = (-basis.z).normalized()
+	var inset_x: float = maxf(0.8, width * 0.5 - 1.15)
+	var inset_z: float = maxf(0.8, depth * 0.5 - 1.15)
+	var pier_mid_y: float = top_y - drop_h * 0.5
+	var foot_y: float = floor_y + 0.25
+	var cols: Array[float] = [-inset_x, inset_x]
+	var rows: Array[float] = [-inset_z, inset_z]
+	if depth >= 14.0:
+		rows = [-inset_z, 0.0, inset_z]
+	for cx in cols:
+		for cz in rows:
+			var p_xz: Vector3 = center_xz + right * cx + fwd * cz
+			_append_oriented_box(
+				st,
+				Vector3(p_xz.x, pier_mid_y, p_xz.z),
+				Vector3(0.68, drop_h, 0.68),
+				pier_col,
+				basis
+			)
+			_append_oriented_box(
+				st,
+				Vector3(p_xz.x, foot_y, p_xz.z),
+				Vector3(1.22, 0.72, 1.22),
+				footing_col,
+				basis
+			)
+
+
 static func _clamp_point_in_bounds(p: Vector3, bounds: AABB, margin: float = 0.05) -> Vector3:
 	var lo := bounds.position + Vector3(margin, margin, margin)
 	var hi := bounds.position + bounds.size - Vector3(margin, margin, margin)

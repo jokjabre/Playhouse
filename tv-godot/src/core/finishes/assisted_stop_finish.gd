@@ -4,9 +4,13 @@ class_name AssistedStopFinish extends FinishController
 ## while guiding finishers smoothly onto fanned-out hero marks strictly inside FinishPadSlot.pad_bounds.
 
 const PAD_EDGE_MARGIN_M: float = 1.1
-const SETTLE_SPEED_THRESHOLD: float = 0.18
+const SETTLE_SPEED_THRESHOLD: float = 0.32
+const SETTLE_DIST_THRESHOLD: float = 0.24
 const ASSISTED_HOLD_AFTER_SETTLE_SEC: float = 2.4
-const ASSISTED_SAFETY_CAP_SEC: float = 9.5
+const ASSISTED_SAFETY_CAP_SEC: float = 12.0
+const MAX_BRAKE_ACCEL: float = 44.0
+const MAX_STEER_ACCEL: float = 38.0
+const TARGET_DECEL_RATE: float = 14.5
 
 var _next_slot_index: int = 0
 
@@ -23,12 +27,32 @@ func get_native_capability() -> String:
 	return ""
 
 
+func get_endcap_spec(_binding: String = FinishTypes.BINDING_ADAPTIVE) -> FinishTypes.FinishEndcapSpec:
+	var spec := FinishTypes.FinishEndcapSpec.new()
+	spec.endcap_kind = FinishTypes.ENDCAP_RUNWAY
+	spec.approach_length = 18.0
+	spec.approach_delta_y = 0.0
+	spec.approach_boost_speed = 15.0
+	spec.end_width_multiplier = 1.9
+	spec.flare_length = 14.0
+	spec.finish_lip_y = 3.6
+	spec.finish_arch_inset = 1.1
+	spec.show_ocean_buoys = false
+	spec.pad_floor_mode = FinishTypes.PAD_FLOOR_TRACK_LIP
+	spec.pad_entry_gap = 0.0
+	spec.pad_width = 24.0
+	spec.pad_depth = 32.0
+	spec.pad_height = 12.0
+	return spec
+
+
 func prepare_round(ctx: FinishTypes.FinishRuntimeContext) -> void:
 	super.prepare_round(ctx)
 	_next_slot_index = 0
 
 
-## Computes deterministic fanned-out parking marks strictly inside pad.pad_bounds.
+## Computes deterministic fanned-out parking marks strictly inside pad.pad_bounds,
+## leaving a generous deceleration & lane-steering apron right past the finish line.
 static func compute_parking_slot(
 	pad: LocationBlueprint.FinishPadSlot,
 	slot_index: int
@@ -43,27 +67,41 @@ static func compute_parking_slot(
 		return out
 
 	var b: AABB = pad.pad_bounds
-	var center: Vector3 = b.get_center()
 	var fwd := Vec3Math.safe_normalize(Vector3(cos(pad.entry_yaw), 0.0, sin(pad.entry_yaw)), Vector3.RIGHT)
 	var right := Vec3Math.safe_normalize(Vector3(-fwd.z, 0.0, fwd.x), Vector3.BACK)
 
-	var max_lat_half: float = maxf(1.5, minf(b.size.x, b.size.z) * 0.5 - PAD_EDGE_MARGIN_M)
+	var use_oriented: bool = pad.local_width > 1.0 and pad.local_depth > 1.0
+	var pad_w: float = pad.local_width if use_oriented else minf(b.size.x, b.size.z)
+	var pad_d: float = pad.local_depth if use_oriented else minf(b.size.x, b.size.z)
+	var pad_center_xz: Vector3 = (
+		Vector3(pad.entry_pos.x, 0.0, pad.entry_pos.z) + fwd * (pad.entry_gap + pad_d * 0.5)
+		if use_oriented
+		else Vector3(b.get_center().x, 0.0, b.get_center().z)
+	)
+
+	var max_lat_half: float = maxf(1.5, pad_w * 0.5 - PAD_EDGE_MARGIN_M)
+	var max_dep_half: float = maxf(1.5, pad_d * 0.5 - PAD_EDGE_MARGIN_M)
 	var cols: int = 4
 	var col: int = slot_index % cols
 	@warning_ignore("integer_division")
 	var row: int = slot_index / cols
 	var col_u: float = (float(col) - 1.5) / 1.5 # -1.0 .. +1.0
-	var lat_offset: float = col_u * minf(max_lat_half * 0.78, 4.6)
+	var lat_offset: float = col_u * minf(max_lat_half * 0.74, 6.2)
+
+	# Row 0 parks deep in the hero showcase zone (~78% down the runway) so cars have plenty of
+	# runway length past the finish flag to brake aggressively and steer cleanly onto their bay.
+	var row_pitch: float = clampf(pad_d * 0.145, 3.2, 4.6)
+	var front_row_offset: float = max_dep_half * 0.62
 	var depth_offset: float = clampf(
-		(1.2 - float(row) * 2.4),
-		-max_lat_half * 0.75,
-		max_lat_half * 0.75
+		front_row_offset - float(row) * row_pitch,
+		-max_dep_half * 0.58,
+		max_dep_half * 0.72
 	)
 
 	var raw_pos := Vector3(
-		center.x + fwd.x * depth_offset + right.x * lat_offset,
+		pad_center_xz.x + fwd.x * depth_offset + right.x * lat_offset,
 		pad.floor_y + 0.02,
-		center.z + fwd.z * depth_offset + right.z * lat_offset
+		pad_center_xz.z + fwd.z * depth_offset + right.z * lat_offset
 	)
 	var lo := b.position
 	var hi := b.position + b.size
@@ -111,13 +149,17 @@ func on_racer_cross_finish(
 	racer.finish_target_fwd = slot.forward
 	racer.finish_target_up = slot.up
 
-	# Ensure car has forward momentum entering the pad.
+	# Visual-first entry speed shaping: carry punchy momentum onto the runway without impossible overspeed.
 	var horiz_vel := Vector3(racer.vel.x, 0.0, racer.vel.z)
-	if horiz_vel.length_squared() < 1.0:
-		var entry_dir := Vec3Math.safe_normalize(slot.landing_pos - racer.pos, slot.forward)
-		horiz_vel = Vector3(entry_dir.x, 0.0, entry_dir.z) * maxf(10.0, racer.speed)
-	racer.vel = Vector3(horiz_vel.x, 0.0, horiz_vel.z)
-	racer.speed = racer.vel.length()
+	var entry_spd: float = horiz_vel.length()
+	var entry_dir: Vector3 = (
+		horiz_vel / entry_spd
+		if entry_spd > 1.0
+		else Vec3Math.safe_normalize(Vector3(slot.landing_pos.x - racer.pos.x, 0.0, slot.landing_pos.z - racer.pos.z), slot.forward)
+	)
+	var shaped_spd: float = clampf(maxf(entry_spd, racer.speed), 14.0, 29.0)
+	racer.vel = Vector3(entry_dir.x * shaped_spd, 0.0, entry_dir.z * shaped_spd)
+	racer.speed = shaped_spd
 
 
 func step_post_finish_racer(
@@ -143,50 +185,83 @@ func step_post_finish_racer(
 		racer.vel = Vector3.ZERO
 		racer.speed = 0.0
 		racer.drift_intensity = 0.0
-		racer.pitch_offset = lerpf(racer.pitch_offset, 0.0, minf(1.0, safe_dt * 8.0))
-		racer.roll_offset = lerpf(racer.roll_offset, 0.0, minf(1.0, safe_dt * 8.0))
-		racer.yaw_offset = lerpf(racer.yaw_offset, 0.0, minf(1.0, safe_dt * 8.0))
+		racer.pitch_offset = lerpf(racer.pitch_offset, 0.0, minf(1.0, safe_dt * 10.0))
+		racer.roll_offset = lerpf(racer.roll_offset, 0.0, minf(1.0, safe_dt * 10.0))
+		racer.yaw_offset = lerpf(racer.yaw_offset, 0.0, minf(1.0, safe_dt * 10.0))
 		return
 
-	# Guided steering & progressive ABS braking toward parking mark.
-	var dir_to_target: Vector3 = to_target / dist_xz if dist_xz > 0.05 else racer.finish_target_fwd
-	var desired_speed: float = clampf(dist_xz * 2.2, 0.0, 16.0)
+	# Visual-first aggressive handling: crisp v = sqrt(2 * a * d) braking curve with high-authority steering
+	# so cars sweep smoothly onto their exact painted hero bay without overshooting or bouncing.
+	var dir_to_target: Vector3 = to_target / dist_xz if dist_xz > 0.02 else racer.finish_target_fwd
+	var desired_speed: float = clampf(sqrt(2.0 * TARGET_DECEL_RATE * dist_xz), 0.0, 28.0)
+	if dist_xz < 1.6:
+		desired_speed = minf(desired_speed, dist_xz * 4.2)
 	var desired_vel: Vector3 = dir_to_target * desired_speed
 
-	# Proportional assisted brake + lateral guidance force (feels physical, zero teleport).
-	var steer_accel: float = 9.5 if dist_xz > 0.6 else 14.0
 	var dv: Vector3 = desired_vel - horiz_vel
 	var dv_len: float = dv.length()
-	var max_dv: float = (22.0 if spd > desired_speed else steer_accel) * safe_dt
+	var accel_budget: float = MAX_BRAKE_ACCEL if spd > desired_speed else MAX_STEER_ACCEL
+	var max_dv: float = accel_budget * safe_dt
 	if dv_len > max_dv and dv_len > 1e-5:
 		horiz_vel += dv * (max_dv / dv_len)
 	else:
 		horiz_vel = desired_vel
 
-	# Extra braking drag once close to mark.
-	if dist_xz < 1.8:
-		horiz_vel *= exp(-4.8 * safe_dt)
+	# Prevent passing over the parking bay in a single frame.
+	if dist_xz > 1e-4 and horiz_vel.length() * safe_dt > dist_xz and horiz_vel.dot(dir_to_target) > 0.0:
+		horiz_vel = dir_to_target * (dist_xz / maxf(safe_dt, 1e-4))
 
 	var next_pos := Vector3(
 		racer.pos.x + horiz_vel.x * safe_dt,
-		lerpf(racer.pos.y, floor_y, minf(1.0, safe_dt * 12.0)),
+		lerpf(racer.pos.y, floor_y, minf(1.0, safe_dt * 16.0)),
 		racer.pos.z + horiz_vel.z * safe_dt
 	)
 
-	# Strictly clamp inside pad_bounds so no car can overshoot or clip furniture/walls.
+	# Keep cars smoothly inside the runway deck without bouncing them backwards at the flush entry line.
 	if pad != null and pad.pad_bounds.has_volume():
-		var b: AABB = pad.pad_bounds
-		var lo := b.position
-		var hi := b.position + b.size
-		var mx: float = minf(PAD_EDGE_MARGIN_M * 0.85, b.size.x * 0.2)
-		var mz: float = minf(PAD_EDGE_MARGIN_M * 0.85, b.size.z * 0.2)
-		if next_pos.x < lo.x + mx or next_pos.x > hi.x - mx:
-			next_pos.x = clampf(next_pos.x, lo.x + mx, hi.x - mx)
-			horiz_vel.x *= -0.15
-		if next_pos.z < lo.z + mz or next_pos.z > hi.z - mz:
-			next_pos.z = clampf(next_pos.z, lo.z + mz, hi.z - mz)
-			horiz_vel.z *= -0.15
-		next_pos.y = clampf(next_pos.y, lo.y + 0.02, hi.y - 0.25)
+		var use_oriented: bool = pad.local_width > 1.0 and pad.local_depth > 1.0
+		if use_oriented:
+			var pad_fwd := Vec3Math.safe_normalize(Vector3(cos(pad.entry_yaw), 0.0, sin(pad.entry_yaw)), Vector3.RIGHT)
+			var pad_right := Vec3Math.safe_normalize(Vector3(-pad_fwd.z, 0.0, pad_fwd.x), Vector3.BACK)
+			var rel_xz := Vector3(next_pos.x - pad.entry_pos.x, 0.0, next_pos.z - pad.entry_pos.z)
+			var local_fwd: float = rel_xz.dot(pad_fwd)
+			var local_lat: float = rel_xz.dot(pad_right)
+			var max_lat: float = maxf(1.2, pad.local_width * 0.5 - PAD_EDGE_MARGIN_M * 0.8)
+			var max_fwd: float = pad.entry_gap + pad.local_depth - PAD_EDGE_MARGIN_M * 0.8
+			var min_fwd: float = pad.entry_gap - 0.45
+			var v_fwd: float = horiz_vel.dot(pad_fwd)
+			var v_lat: float = horiz_vel.dot(pad_right)
+			var clamped: bool = false
+			if local_lat < -max_lat or local_lat > max_lat:
+				local_lat = clampf(local_lat, -max_lat, max_lat)
+				v_lat *= -0.15
+				clamped = true
+			if local_fwd > max_fwd:
+				local_fwd = max_fwd
+				v_fwd = minf(v_fwd, 0.0) * -0.15
+				clamped = true
+			elif local_fwd < min_fwd and v_fwd < 0.0:
+				local_fwd = min_fwd
+				v_fwd = 0.0
+				clamped = true
+			if clamped:
+				next_pos.x = pad.entry_pos.x + pad_fwd.x * local_fwd + pad_right.x * local_lat
+				next_pos.z = pad.entry_pos.z + pad_fwd.z * local_fwd + pad_right.z * local_lat
+				horiz_vel = pad_fwd * v_fwd + pad_right * v_lat
+			next_pos.y = clampf(next_pos.y, pad.pad_bounds.position.y + 0.02, pad.pad_bounds.position.y + pad.pad_bounds.size.y - 0.25)
+		else:
+			var b: AABB = pad.pad_bounds
+			var lo := b.position
+			var hi := b.position + b.size
+			var mx: float = minf(PAD_EDGE_MARGIN_M * 0.85, b.size.x * 0.2)
+			var mz: float = minf(PAD_EDGE_MARGIN_M * 0.85, b.size.z * 0.2)
+			if next_pos.x < lo.x + mx or next_pos.x > hi.x - mx:
+				next_pos.x = clampf(next_pos.x, lo.x + mx, hi.x - mx)
+				horiz_vel.x *= -0.15
+			if next_pos.z < lo.z + mz or next_pos.z > hi.z - mz:
+				next_pos.z = clampf(next_pos.z, lo.z + mz, hi.z - mz)
+				horiz_vel.z *= -0.15
+			next_pos.y = clampf(next_pos.y, lo.y + 0.02, hi.y - 0.25)
 
 	racer.pos = next_pos
 	racer.vel = Vector3(horiz_vel.x, 0.0, horiz_vel.z)
@@ -194,24 +269,34 @@ func step_post_finish_racer(
 	racer.speed = spd
 	racer.wheel_spin += (spd / 0.2) * safe_dt
 
-	# Smoothly align nose: follow travel direction while moving, then turn toward hero camera mark.
+	# Smoothly align nose: sweep toward travel direction while braking, then snap into hero photoshoot pose.
 	var goal_fwd: Vector3 = (
 		Vec3Math.safe_normalize(horiz_vel, racer.finish_target_fwd)
-		if (spd > 2.2 and dist_xz > 1.2)
+		if (spd > 3.2 and dist_xz > 2.2)
 		else racer.finish_target_fwd
 	)
-	racer.forward = Vec3Math.safe_normalize(racer.forward.lerp(goal_fwd, minf(1.0, safe_dt * 6.5)), goal_fwd)
+	var yaw_rate: float = 10.5 if dist_xz < 2.6 else 7.8
+	racer.forward = Vec3Math.safe_normalize(racer.forward.lerp(goal_fwd, minf(1.0, safe_dt * yaw_rate)), goal_fwd)
 	racer.up = Vector3.UP
 	racer.right = Vec3Math.safe_normalize(racer.forward.cross(racer.up), Vector3.RIGHT)
 
-	# Nose-dive under ABS braking + subtle drift intensity.
-	var braking_dive: float = clampf(spd * 0.012, 0.0, 0.12)
-	racer.pitch_offset = lerpf(racer.pitch_offset, braking_dive, minf(1.0, safe_dt * 8.0))
-	racer.roll_offset = lerpf(racer.roll_offset, 0.0, minf(1.0, safe_dt * 8.0))
-	racer.yaw_offset = lerpf(racer.yaw_offset, 0.0, minf(1.0, safe_dt * 6.0))
-	racer.drift_intensity = clampf(spd / 14.0, 0.0, 0.6) if dist_xz > 0.6 else 0.0
+	# Dramatic ABS braking nose-dive + subtle stylish drift slip while sweeping laterally onto the bay.
+	var braking_dive: float = clampf(spd * 0.014, 0.0, 0.14)
+	var lat_slip: float = clampf(racer.right.dot(dir_to_target) * clampf(spd / 12.0, 0.0, 1.0) * 0.26, -0.24, 0.24)
+	if dist_xz < 1.5:
+		lat_slip = 0.0
+	racer.pitch_offset = lerpf(racer.pitch_offset, braking_dive, minf(1.0, safe_dt * 9.0))
+	racer.roll_offset = lerpf(racer.roll_offset, -lat_slip * 0.35, minf(1.0, safe_dt * 9.0))
+	racer.yaw_offset = lerpf(racer.yaw_offset, lat_slip, minf(1.0, safe_dt * 8.0))
+	racer.drift_intensity = clampf(spd / 13.0, 0.0, 0.72) if dist_xz > 0.8 else 0.0
 
-	if (spd < SETTLE_SPEED_THRESHOLD and dist_xz < 1.1) or racer.finish_phase_timer >= 4.2:
+	var post_dist: float = Vector2(target_pos.x - racer.pos.x, target_pos.z - racer.pos.z).length()
+	if (spd < SETTLE_SPEED_THRESHOLD and post_dist < SETTLE_DIST_THRESHOLD) or racer.finish_phase_timer >= 3.6:
+		if post_dist < 0.45:
+			racer.pos = Vector3(target_pos.x, floor_y, target_pos.z)
+		racer.forward = Vec3Math.safe_normalize(racer.finish_target_fwd, racer.forward)
+		racer.up = Vector3.UP
+		racer.right = Vec3Math.safe_normalize(racer.forward.cross(racer.up), Vector3.RIGHT)
 		racer.vel = Vector3.ZERO
 		racer.speed = 0.0
 		racer.finish_settled = true
@@ -233,7 +318,9 @@ func step_round_completion(ctx: FinishTypes.FinishRuntimeContext) -> void:
 		else Vector3.RIGHT
 	)
 	var pad_right := Vec3Math.safe_normalize(Vector3(-pad_fwd.z, 0.0, pad_fwd.x), Vector3.BACK)
-	ctx.celebration_world_pos = Vector3(pad_center.x, pad.floor_y + 3.2 if pad != null else 3.2, pad_center.z)
+	var pad_d: float = pad.local_depth if (pad != null and pad.local_depth > 1.0) else 24.0
+	var showcase_center: Vector3 = pad_center + pad_fwd * (pad_d * 0.14)
+	ctx.celebration_world_pos = Vector3(showcase_center.x, (pad.floor_y if pad != null else 0.0) + 3.2, showcase_center.z)
 
 	var any_crossed: bool = false
 	var all_settled: bool = not ctx.racers.is_empty()
@@ -248,35 +335,51 @@ func step_round_completion(ctx: FinishTypes.FinishRuntimeContext) -> void:
 
 	if ctx.is_show_mode:
 		var active := ctx.active_show_car as StartingGrid.GridRacerState
-		if active != null and is_racer_post_finish_done(active):
-			ctx.camera_cue_active = true
-			ctx.camera_cue_look = active.pos + Vector3(0.0, 0.45, 0.0)
-			ctx.camera_cue_pos = active.pos + pad_fwd * 6.8 + pad_right * 3.8 + Vector3(0.0, 2.8, 0.0)
-			ctx.camera_cue_fov = 40.0
-			var is_last: bool = ctx.show_active_index >= ctx.racers.size() - 1
-			if not is_last:
-				ctx.show_next_car_timer += maxf(0.0, ctx.dt)
-				if ctx.show_next_car_timer >= SHOW_NEXT_CAR_DELAY_SEC:
-					ctx.show_next_car_timer = 0.0
-					ctx.should_advance_show_car = true
-				return
-			if ctx.finish_hold_timer == 0.0:
-				ctx.just_triggered_fanfare = true
-				ctx.just_triggered_confetti = true
-				ctx.stage_transition_banner = "Photoshoot Complete!"
-			ctx.finish_hold_timer += maxf(0.0, ctx.dt)
-			if ctx.finish_hold_timer >= SHOW_FINAL_HOLD_SEC:
-				ctx.finish_reported = true
-				ctx.should_complete_round = true
+		if active == null or not active.crossed_finish:
+			ctx.show_next_car_timer = 0.0
+			return
+
+		# Watch the active show car throughout its braking/parking sequence and final hero hold.
+		ctx.camera_cue_active = true
+		ctx.camera_cue_look = active.pos + Vector3(0.0, 0.45, 0.0)
+		ctx.camera_cue_pos = showcase_center + pad_fwd * 9.5 + pad_right * 5.8 + Vector3(0.0, 3.6, 0.0)
+		ctx.camera_cue_fov = 41.0
+
+		# Start next-car countdown ONLY after the active car's finish animation completely ends.
+		if not is_racer_finish_animation_done(active):
+			ctx.show_next_car_timer = 0.0
+			return
+
+		var is_last: bool = ctx.show_active_index >= ctx.racers.size() - 1
+		if not is_last:
+			ctx.show_next_car_timer += maxf(0.0, ctx.dt)
+			if ctx.show_next_car_timer >= SHOW_NEXT_CAR_DELAY_SEC:
+				ctx.show_next_car_timer = 0.0
+				ctx.should_advance_show_car = true
+				ctx.camera_cue_active = false
+			return
+
+		if ctx.finish_hold_timer == 0.0:
+			ctx.just_triggered_fanfare = true
+			ctx.just_triggered_confetti = true
+			ctx.stage_transition_banner = "Photoshoot Complete!"
+		ctx.finish_hold_timer += maxf(0.0, ctx.dt)
+		if ctx.finish_hold_timer >= SHOW_FINAL_HOLD_SEC:
+			ctx.finish_reported = true
+			ctx.should_complete_round = true
 		return
 
 	if not any_crossed:
+		ctx.camera_in_finish_mode = false
+		ctx.camera_finish_linger_timer = 0.0
 		return
 
-	ctx.camera_cue_active = true
-	ctx.camera_cue_look = Vector3(pad_center.x, (pad.floor_y if pad != null else 0.0) + 0.8, pad_center.z)
-	ctx.camera_cue_pos = pad_center + pad_fwd * 9.5 + pad_right * 4.5 + Vector3(0.0, 4.4, 0.0)
-	ctx.camera_cue_fov = 42.0
+	var show_finish_cam: bool = evaluate_pack_finish_camera(ctx, FINISH_CAMERA_LINGER_SEC)
+	if show_finish_cam:
+		ctx.camera_cue_active = true
+		ctx.camera_cue_look = Vector3(showcase_center.x, (pad.floor_y if pad != null else 0.0) + 0.85, showcase_center.z)
+		ctx.camera_cue_pos = showcase_center + pad_fwd * 10.5 + pad_right * 6.4 + Vector3(0.0, 4.8, 0.0)
+		ctx.camera_cue_fov = 43.0
 
 	if ctx.finish_hold_timer == 0.0:
 		var leader := find_leading_racer(ctx.racers)
@@ -287,7 +390,8 @@ func step_round_completion(ctx: FinishTypes.FinishRuntimeContext) -> void:
 		)
 
 	var safe_dt: float = maxf(0.0, ctx.dt)
-	ctx.finish_hold_timer += safe_dt
+	# While camera has returned to active stragglers still racing, slow the safety cap so live racing isn't cut short.
+	ctx.finish_hold_timer += safe_dt if show_finish_cam else (safe_dt * 0.35)
 	if all_settled:
 		ctx.all_finished_hold_timer += safe_dt
 

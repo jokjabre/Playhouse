@@ -224,6 +224,9 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	var resolved_focus: Variant = ctx.focus_car
 	if resolved_focus == null:
 		resolved_focus = ctx.active_show_car if ctx.active_show_car != null else sorted_pool[0]
+	if ctx.active_show_car == null and ctx.exclude_finished_racers and not sorted_pool.is_empty():
+		if CameraDirector.is_racer_camera_excluded(resolved_focus, true):
+			resolved_focus = CameraDirector.find_first_active_racer(sorted_pool, true)
 
 	var rig_anchor: String = ctx.custom_camera.anchor if ctx.custom_camera != null else "pack"
 	var is_pack_mode: bool = (
@@ -238,20 +241,28 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		_solo_pool[0] = ctx.active_show_car
 		camera_pool = _solo_pool
 	elif not is_pack_mode and CameraDirector.read_is_player(resolved_focus):
-		var lead_s: float = CameraDirector.read_s(sorted_pool[0]) if not sorted_pool.is_empty() else 0.0
+		var active_lead: Variant = (
+			CameraDirector.find_first_active_racer(sorted_pool, ctx.exclude_finished_racers)
+			if not sorted_pool.is_empty()
+			else null
+		)
+		var lead_s: float = CameraDirector.read_s(active_lead) if active_lead != null else 0.0
 		if CameraDirector.read_s(resolved_focus) < lead_s - 2.0:
 			_solo_pool[0] = resolved_focus
 			camera_pool = _solo_pool
 
 	var total_len: float = ctx.course.total_length if ctx.course != null else 340.0
-	var pan_slide_speed: float = maxf(145.0, total_len * 0.9) if ctx.show_panning_to_next else 85.0
+	var pan_slide_speed: float = maxf(260.0, total_len * 1.55) if ctx.show_panning_to_next else (
+		maxf(140.0, total_len * 0.65) if ctx.exclude_finished_racers else 85.0
+	)
 	var lead_group := dir.step_focus(
 		ctx.course,
 		camera_pool,
 		ctx.dt,
 		pan_slide_speed,
 		ctx.show_panning_to_next,
-		ctx.interp
+		ctx.interp,
+		ctx.exclude_finished_racers and ctx.active_show_car == null
 	)
 
 	var use_lead_focus: bool = ctx.camera_mode == "tv" or ctx.camera_mode == "auto" or ctx.camera_mode == "front"
@@ -267,6 +278,11 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 			any_in_water_or_diving = (
 				CameraDirector.read_bool(ctx.active_show_car, &"in_water", false)
 				or CameraDirector.read_bool(ctx.active_show_car, &"diving_to_ocean", false)
+			)
+		elif ctx.exclude_finished_racers:
+			any_in_water_or_diving = (
+				CameraDirector.read_bool(cam_focus, &"in_water", false)
+				or CameraDirector.read_bool(cam_focus, &"diving_to_ocean", false)
 			)
 		else:
 			var scan_racers: Array = ctx.racers if not ctx.racers.is_empty() else sorted_pool
@@ -325,9 +341,9 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		var mode_fn: Callable = _mode_handlers.get(ctx.camera_mode, _mode_handlers["tv"])
 		mode_fn.call(ctx, _target_pose, _shared)
 
-	if ctx.show_panning_to_next and not _target_pose.use_c1_director_rig:
-		_target_pose.pos_damp = 4.6
-		_target_pose.look_damp = 5.6
+	if ctx.show_panning_to_next:
+		_target_pose.pos_damp = maxf(_target_pose.pos_damp, 6.4)
+		_target_pose.look_damp = maxf(_target_pose.look_damp, 7.6)
 
 	var hints := ctx.location_hints
 	if hints != null:
