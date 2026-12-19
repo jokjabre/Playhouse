@@ -1,5 +1,9 @@
 import {
   COURSE_PRESETS,
+  DEFAULT_FINISH_TYPE_ID,
+  DEFAULT_LOCATION_ID,
+  DEFAULT_RACE_TYPE_ID,
+  ENDLESS_FINISH_TYPE_ID,
   clampTrackLanes,
   cloneShowPreset,
   loadActiveSession,
@@ -47,10 +51,19 @@ export function buildRemoteRoomState(
   isPaused: boolean,
   graphicsQuality: QualityMode = 'auto',
 ): RemoteRoomState {
+  const resolvedRaceTypeId =
+    show.raceTypeId ?? show.runMode ?? show.startMode ?? DEFAULT_RACE_TYPE_ID;
+  const resolvedFinishTypeId =
+    show.finishTypeId ??
+    show.finishMode ??
+    (show.trackStyleId === 'endless-no-finish' ? ENDLESS_FINISH_TYPE_ID : DEFAULT_FINISH_TYPE_ID);
   return {
     roomCode,
     activePresetName: show.name,
     activePresetId: show.id,
+    locationId: show.locationId ?? DEFAULT_LOCATION_ID,
+    raceTypeId: resolvedRaceTypeId,
+    finishTypeId: resolvedFinishTypeId,
     fleetId: show.fleetId,
     cameraMode: show.cameraMode,
     sirenMode: show.sirenMode,
@@ -71,7 +84,13 @@ export function loadInitialShow(params: URLSearchParams): ShowPreset {
 
   const paramStyle = params.get('style');
   if (paramStyle && COURSE_PRESETS.some((p) => p.id === paramStyle)) {
-    next = { ...next, trackStyleId: paramStyle };
+    const finishUpdate =
+      paramStyle === 'endless-no-finish'
+        ? { finishTypeId: ENDLESS_FINISH_TYPE_ID, finishMode: ENDLESS_FINISH_TYPE_ID }
+        : next.finishTypeId === ENDLESS_FINISH_TYPE_ID
+          ? { finishTypeId: DEFAULT_FINISH_TYPE_ID, finishMode: DEFAULT_FINISH_TYPE_ID }
+          : {};
+    next = { ...next, trackStyleId: paramStyle, ...finishUpdate };
   }
 
   const paramCars = Number(params.get('cars'));
@@ -87,7 +106,12 @@ export function loadInitialShow(params: URLSearchParams): ShowPreset {
 
   const paramStart = params.get('start');
   if (paramStart === 'show' || paramStart === 'race') {
-    next = { ...next, startMode: paramStart as StartMode };
+    next = {
+      ...next,
+      startMode: paramStart as StartMode,
+      raceTypeId: paramStart,
+      runMode: paramStart,
+    };
   }
 
   const paramFleet = params.get('fleet');

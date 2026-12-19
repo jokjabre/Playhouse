@@ -44,6 +44,17 @@ export {
   serializeShowPreset,
 } from './showPresetIo';
 export {
+  DEFAULT_FINISH_TYPE_ID,
+  DEFAULT_LOCATION_ID,
+  DEFAULT_RACE_TYPE_ID,
+  ENDLESS_FINISH_TYPE_ID,
+  SCENE_CATALOG,
+  getFinishTypeMeta,
+  getLocationMeta,
+  getRaceTypeMeta,
+  resolveFinishBinding,
+} from './sceneCatalog';
+export {
   BUILTIN_SHOW_PRESETS,
   cloneShowPreset,
   DEFAULT_CUSTOM_CAMERA_RIG,

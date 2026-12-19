@@ -11,6 +11,18 @@ class TrackSpatialIndex extends RefCounted:
 	var pack_mean_s: float = 0.0
 	var pack_count: int = 0
 	var leader_s: float = 0.0
+	var loop_length: float = 0.0
+
+
+static func signed_s_delta(from_s: float, to_s: float, loop_len: float = 0.0) -> float:
+	var ds: float = to_s - from_s
+	if loop_len > 1e-4:
+		var half: float = loop_len * 0.5
+		if ds > half:
+			ds -= loop_len
+		elif ds < -half:
+			ds += loop_len
+	return ds
 
 
 static func create_track_spatial_index(capacity: int = 16) -> TrackSpatialIndex:
@@ -31,7 +43,8 @@ static func create_track_spatial_index(capacity: int = 16) -> TrackSpatialIndex:
 static func build_track_spatial_index(
 	racers: Array,
 	reuse: TrackSpatialIndex = null,
-	grid_racers: Array[StartingGrid.GridRacerState] = []
+	grid_racers: Array[StartingGrid.GridRacerState] = [],
+	loop_length: float = 0.0
 ) -> TrackSpatialIndex:
 	var n: int = racers.size()
 	var idx: TrackSpatialIndex
@@ -42,6 +55,7 @@ static func build_track_spatial_index(
 
 	var was_same_size: bool = (idx.count == n)
 	idx.count = n
+	idx.loop_length = maxf(0.0, loop_length)
 
 	var order: Array[int] = idx.order
 	var rank_of: Array[int] = idx.rank_of
@@ -137,6 +151,9 @@ static func for_each_nearby_by_s(
 	var order: Array[int] = index.order
 	var count: int = index.count
 
+	var loop_len: float = index.loop_length
+	var is_loop: bool = loop_len > 1e-4
+
 	for k in range(rank + 1, count):
 		var other_idx: int = order[k]
 		var ds: float = index.racer_s[other_idx] - base_s
@@ -145,6 +162,16 @@ static func for_each_nearby_by_s(
 		var other := racers[other_idx] as SimTypes.RacerStateData
 		if other != null and bool(visitor.call(other, other_idx, ds)):
 			return
+
+	if is_loop and (base_s + ahead_dist) >= loop_len:
+		for k_wrap in range(0, rank):
+			var other_idx: int = order[k_wrap]
+			var ds: float = (index.racer_s[other_idx] + loop_len) - base_s
+			if ds > ahead_dist:
+				break
+			var other := racers[other_idx] as SimTypes.RacerStateData
+			if other != null and bool(visitor.call(other, other_idx, ds)):
+				return
 
 	var k_back: int = rank - 1
 	while k_back >= 0:
@@ -156,3 +183,15 @@ static func for_each_nearby_by_s(
 		if other != null and bool(visitor.call(other, other_idx, ds)):
 			return
 		k_back -= 1
+
+	if is_loop and (base_s - behind_dist) < 0.0:
+		var k_wrap_back: int = count - 1
+		while k_wrap_back > rank:
+			var other_idx: int = order[k_wrap_back]
+			var ds: float = (index.racer_s[other_idx] - loop_len) - base_s
+			if -ds > behind_dist:
+				break
+			var other := racers[other_idx] as SimTypes.RacerStateData
+			if other != null and bool(visitor.call(other, other_idx, ds)):
+				return
+			k_wrap_back -= 1

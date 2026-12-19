@@ -211,10 +211,10 @@ func resolve_mode_id(
 	preset: PresetTypes.ShowPresetData = null,
 	course: SimTypes.TrackCourseData = null
 ) -> String:
-	if not finish_mode.is_empty() and _factories.has(finish_mode):
-		return finish_mode
 	if course != null and course.is_endless_demo and _factories.has(ENDLESS_FINISH_MODE):
 		return ENDLESS_FINISH_MODE
+	if not finish_mode.is_empty() and _factories.has(finish_mode):
+		return finish_mode
 	if preset != null and preset.track_style_id == "endless-no-finish" and _factories.has(ENDLESS_FINISH_MODE):
 		return ENDLESS_FINISH_MODE
 	return DEFAULT_FINISH_MODE
@@ -223,6 +223,9 @@ func resolve_mode_id(
 static func extract_finish_mode(preset: PresetTypes.ShowPresetData) -> String:
 	if preset == null:
 		return ""
+	var promoted := preset.finish_type_id.strip_edges()
+	if not promoted.is_empty():
+		return promoted
 	var ext: Variant = preset.extra_fields.get("finishMode", preset.extra_fields.get("finish_mode", ""))
 	if ext is String:
 		return (ext as String).strip_edges()

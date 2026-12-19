@@ -113,6 +113,9 @@ Exact fields (matching `src/types/index.ts`):
 | `roomCode` | `string` | 6-char uppercase code | Active room code. |
 | `activePresetName` | `string` | e.g. `"Rainbow Ocean Splash"` | Display name of the active show preset. |
 | `activePresetId` | `string` | e.g. `"builtin-tv-rainbow"` | ID of the active show preset. |
+| `locationId` | `string` *(optional)* | Catalog location ID (default `"over-sea"`) | Active scene location ID. |
+| `raceTypeId` | `string` *(optional)* | Catalog race type ID (default `"race"`) | Active race/event rule type ID. |
+| `finishTypeId` | `string` *(optional)* | Catalog finish type ID (default `"ocean-splash"`) | Active finish type ID. |
 | `fleetId` | `string` | `"rainbow"` \| `"police-chase"` \| `"fire-rescue"` \| `"emergency-mix"` \| `"muscle-monster"` \| `"all-police"` \| `"custom"` | Active fleet preset ID. |
 | `cameraMode` | `string` | `"auto"` \| `"tv"` \| `"chase"` \| `"front"` \| `"flyby"` \| `"hood"` \| `"custom"` | Active camera mode. |
 | `sirenMode` | `string` | `"off"` \| `"smart"` \| `"continuous"` | Active siren mode. |
@@ -145,6 +148,7 @@ Every command object carries a unique non-empty `id: string` and a `type` discri
 | `'next-show'` | *(none)* | Advance to the next show preset in the TV host's catalog *(v2 extension)*. |
 | `'set-sound-pack'` | `soundPack: "plastic-toy" \| "diecast-metal" \| "real-cars"` | Switch the active pre-baked audio pack on the TV host. |
 | `'set-quality'` | `quality: "auto" \| "tv-low" \| "medium" \| "high"` | Switch the graphics quality profile on the TV host (`"auto"` enables adaptive scaling / hardware detection). |
+| `'set-scene-combo'` | `locationId?: string`, `raceTypeId?: string`, `finishTypeId?: string`, `ruleConfig?: object`, `finishConfig?: object` | Atomically update any subset of the active scene composition axes and trigger a single round rebuild *(v3 extension)*. |
 
 ### Command Conventions
 

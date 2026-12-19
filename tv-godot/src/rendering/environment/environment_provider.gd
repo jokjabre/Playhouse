@@ -1,11 +1,17 @@
 class_name EnvironmentProvider extends Node3D
 ## Pluggable environment/lighting/sky/water provider seam keyed by location_id.
-## Subclasses implement location-specific world geometry, lighting, and per-frame animation
-## without modifying show orchestration or core simulation modules.
+## Subclasses implement location-specific world geometry, lighting, detail tiers,
+## and per-frame animation without modifying show orchestration or core simulation modules.
+
+var _detail_tier: int = PropBatchHelper.DETAIL_HIGH
 
 
 func get_location_id() -> String:
 	return ""
+
+
+func get_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
+	return null
 
 
 func setup_environment(
@@ -47,10 +53,23 @@ func set_coastal_decor_visible(_visible: bool) -> void:
 	pass
 
 
-func apply_quality_profile(_profile: RenderQualityProfile) -> void:
-	pass
+func set_detail_tier(level: int) -> void:
+	_detail_tier = clampi(level, PropBatchHelper.DETAIL_LOW, PropBatchHelper.DETAIL_HIGH)
+
+
+func get_detail_tier() -> int:
+	return _detail_tier
+
+
+## Override to return true when a location needs Godot PhysicsServer3D active (e.g. raycast occluders).
+func requires_3d_physics() -> bool:
+	return false
+
+
+func apply_quality_profile(profile: RenderQualityProfile) -> void:
+	if profile != null:
+		set_detail_tier(profile.env_detail_level)
 
 
 func trigger_surface_impact(world_pos: Vector3, _intensity: float = 1.0) -> void:
 	trigger_ocean_ripple(world_pos)
-

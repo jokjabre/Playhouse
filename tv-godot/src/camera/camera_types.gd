@@ -49,6 +49,12 @@ class CameraFrameContext extends RefCounted:
 	var aspect: float = 16.0 / 9.0
 	var dt: float = 1.0 / 60.0
 	var interp: CameraDirector.PoseInterpContext = null
+	var location_hints: LocationBlueprint.LocationCameraHints = null
+	var finish_camera_cue_active: bool = false
+	var finish_camera_pos: Vector3 = Vector3.ZERO
+	var finish_camera_look: Vector3 = Vector3.ZERO
+	var finish_camera_fov: float = 46.0
+
 
 
 class CameraTargetPose extends RefCounted:

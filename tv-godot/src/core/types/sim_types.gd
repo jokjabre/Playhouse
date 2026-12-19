@@ -277,6 +277,15 @@ class TrackCourseData extends RefCounted:
 	var is_endless_demo: bool = false
 	var seed: int = 12345
 	var is_procedural: bool = true
+	var topology: String = "open-ended" # "open-ended" | "closed-circuit"
+	var is_closed_loop: bool = false
+	var lap_length: float = 0.0
+	var finish_spur: TrackCourseData = null
+	var spur_branch_s: float = -1.0
+	var finish_pad: Variant = null # LocationBlueprint.FinishPadSlot
+	var floor_y: float = 0.0
+	var out_of_bounds_y: float = -2.0
+	var location_id: String = "over-sea"
 
 	func from_dict(d: Dictionary) -> TrackCourseData:
 		id = d.get("id", id)
@@ -313,6 +322,13 @@ class TrackCourseData extends RefCounted:
 		is_endless_demo = d.get("isEndlessDemo", d.get("is_endless_demo", is_endless_demo))
 		seed = d.get("seed", seed)
 		is_procedural = d.get("isProcedural", d.get("is_procedural", is_procedural))
+		topology = str(d.get("topology", topology))
+		is_closed_loop = bool(d.get("isClosedLoop", d.get("is_closed_loop", is_closed_loop)))
+		lap_length = float(d.get("lapLength", d.get("lap_length", lap_length)))
+		spur_branch_s = float(d.get("spurBranchS", d.get("spur_branch_s", spur_branch_s)))
+		floor_y = float(d.get("floorY", d.get("floor_y", floor_y)))
+		out_of_bounds_y = float(d.get("outOfBoundsY", d.get("out_of_bounds_y", out_of_bounds_y)))
+		location_id = str(d.get("locationId", d.get("location_id", location_id)))
 		return self
 
 	func to_dict() -> Dictionary:
@@ -342,7 +358,14 @@ class TrackCourseData extends RefCounted:
 			"splashZone": splash_zone.to_dict(),
 			"isEndlessDemo": is_endless_demo,
 			"seed": seed,
-			"isProcedural": is_procedural
+			"isProcedural": is_procedural,
+			"topology": topology,
+			"isClosedLoop": is_closed_loop,
+			"lapLength": lap_length,
+			"spurBranchS": spur_branch_s,
+			"floorY": floor_y,
+			"outOfBoundsY": out_of_bounds_y,
+			"locationId": location_id
 		}
 
 

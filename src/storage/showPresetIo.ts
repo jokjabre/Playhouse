@@ -21,6 +21,12 @@ import {
   sanitizePhysicsConfig,
 } from './physicsConfigIo';
 import {
+  DEFAULT_FINISH_TYPE_ID,
+  DEFAULT_LOCATION_ID,
+  DEFAULT_RACE_TYPE_ID,
+  ENDLESS_FINISH_TYPE_ID,
+} from './sceneCatalog';
+import {
   cloneShowPreset,
   DEFAULT_CUSTOM_CAMERA_RIG,
   getFactoryShowPreset,
@@ -113,6 +119,35 @@ function sanitizeOptionalString(value: unknown, fallback: string | undefined, ma
     return trimmed.length > 0 ? trimmed.slice(0, maxLen) : undefined;
   }
   return fallback;
+}
+
+function cloneJsonSafe(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => cloneJsonSafe(item));
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = cloneJsonSafe(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+function sanitizeConfigRecord(
+  raw: unknown,
+  fallback?: Record<string, unknown>,
+): Record<string, unknown> {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return cloneJsonSafe(raw) as Record<string, unknown>;
+  }
+  if (fallback && typeof fallback === 'object' && !Array.isArray(fallback)) {
+    return cloneJsonSafe(fallback) as Record<string, unknown>;
+  }
+  return {};
 }
 
 function sanitizeThumbnailHint(
@@ -232,10 +267,10 @@ export function sanitizeShowPreset(
         : base.lightingMode;
 
   const carCount = Math.round(clampNumber(raw.carCount, base.carCount, 1, 16));
-  const startMode: StartMode =
+  const rawValidStartMode: StartMode | undefined =
     typeof raw.startMode === 'string' && VALID_START_MODES.has(raw.startMode)
       ? (raw.startMode as StartMode)
-      : base.startMode;
+      : undefined;
   const fleetId: FleetPresetId =
     typeof raw.fleetId === 'string' && VALID_FLEETS.has(raw.fleetId)
       ? (raw.fleetId as FleetPresetId)
@@ -291,10 +326,42 @@ export function sanitizeShowPreset(
     Number.isFinite(raw.schemaVersion) &&
     raw.schemaVersion >= 1
       ? Math.floor(raw.schemaVersion)
-      : (base.schemaVersion ?? 2);
-  const runMode = sanitizeOptionalString(raw.runMode, base.runMode, 32);
-  const finishMode = sanitizeOptionalString(raw.finishMode, base.finishMode, 32);
-  const locationId = sanitizeOptionalString(raw.locationId, base.locationId, 32);
+      : (base.schemaVersion ?? 3);
+
+  const trackStyleId =
+    typeof raw.trackStyleId === 'string' && raw.trackStyleId.trim().length > 0
+      ? raw.trackStyleId.trim()
+      : base.trackStyleId;
+
+  // Deterministic v1/v2 -> v3 scene composition migration (1-to-1 parity with PresetLoader.from_dict_sanitized)
+  const rawLocationId = sanitizeOptionalString(raw.locationId, undefined, 32);
+  const locationId =
+    rawLocationId ??
+    sanitizeOptionalString(base.locationId, undefined, 32) ??
+    DEFAULT_LOCATION_ID;
+
+  const rawRaceTypeId = sanitizeOptionalString(raw.raceTypeId, undefined, 32);
+  const rawRunMode = sanitizeOptionalString(raw.runMode, undefined, 32);
+  const raceTypeId =
+    rawRaceTypeId ??
+    rawRunMode ??
+    rawValidStartMode ??
+    sanitizeOptionalString(base.raceTypeId, undefined, 32) ??
+    (VALID_START_MODES.has(base.startMode) ? base.startMode : undefined) ??
+    DEFAULT_RACE_TYPE_ID;
+  const startMode: StartMode = raceTypeId === 'show' ? 'show' : 'race';
+
+  const rawFinishTypeId = sanitizeOptionalString(raw.finishTypeId, undefined, 32);
+  const rawFinishMode = sanitizeOptionalString(raw.finishMode, undefined, 32);
+  const finishTypeId =
+    rawFinishTypeId ??
+    rawFinishMode ??
+    (trackStyleId === 'endless-no-finish' ? ENDLESS_FINISH_TYPE_ID : undefined) ??
+    sanitizeOptionalString(base.finishTypeId, undefined, 32) ??
+    DEFAULT_FINISH_TYPE_ID;
+
+  const ruleConfig = sanitizeConfigRecord(raw.ruleConfig, base.ruleConfig);
+  const finishConfig = sanitizeConfigRecord(raw.finishConfig, base.finishConfig);
   const thumbnailHint = sanitizeThumbnailHint(raw.thumbnailHint, base.thumbnailHint);
 
   return {
@@ -315,10 +382,7 @@ export function sanitizeShowPreset(
       : base.createdAt !== undefined
         ? { createdAt: base.createdAt }
         : {}),
-    trackStyleId:
-      typeof raw.trackStyleId === 'string' && raw.trackStyleId.trim().length > 0
-        ? raw.trackStyleId.trim()
-        : base.trackStyleId,
+    trackStyleId,
     customTrack: sanitizeCustomTrackConfig(raw.customTrack ?? base.customTrack),
     carCount,
     startMode,
@@ -338,9 +402,13 @@ export function sanitizeShowPreset(
     lockedSeed,
     autoVariety: typeof raw.autoVariety === 'boolean' ? raw.autoVariety : base.autoVariety,
     ...(cleanTags ? { tags: cleanTags } : {}),
-    ...(runMode ? { runMode } : {}),
-    ...(finishMode ? { finishMode } : {}),
-    ...(locationId ? { locationId } : {}),
+    locationId,
+    raceTypeId,
+    finishTypeId,
+    ruleConfig,
+    finishConfig,
+    runMode: raceTypeId,
+    finishMode: finishTypeId,
     ...(thumbnailHint ? { thumbnailHint } : {}),
   };
 }
@@ -378,6 +446,9 @@ export function parseShowPresetJson(rawTextOrObj: unknown): ShowPreset | null {
     typeof obj.trackStyleId === 'string' ||
     typeof obj.fleetId === 'string' ||
     typeof obj.carCount === 'number' ||
+    typeof obj.locationId === 'string' ||
+    typeof obj.raceTypeId === 'string' ||
+    typeof obj.finishTypeId === 'string' ||
     (obj.physics && typeof obj.physics === 'object')
   ) {
     return sanitizeShowPreset(obj as Partial<ShowPreset>);

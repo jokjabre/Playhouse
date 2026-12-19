@@ -490,14 +490,26 @@ static func generate_course(
 	course_id: String = "",
 	course_name: String = "",
 	subtitle: String = "",
-	difficulty: String = ""
+	difficulty: String = "",
+	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
+	topology: String = "open-ended"
 ) -> SimTypes.TrackCourseData:
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
 	var style: String = TrackPresets.normalize_style_id(style_id)
 	var custom_cfg: PresetTypes.CustomTrackData = custom_track if custom_track != null else TrackPresets.get_fallback_custom_track()
 
+	if topology == "closed-circuit":
+		return TrackCircuitBuilder.build_circuit(
+			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty
+		)
+
 	if style == "endless-no-finish":
 		return EndlessStream.create_initial_endless_course(p_seed, "anything", lanes, custom_cfg)
+
+	if blueprint != null and blueprint.uses_spatial_routing():
+		return TrackRouter.build_routed_course(
+			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty
+		)
 
 	var rng := DeterministicRng.new(p_seed)
 	var exact_loop_target: int = -1
@@ -581,7 +593,23 @@ static func generate_course(
 	build_cfg.finish_lip_y = finish_lip_y
 	build_cfg.seed = p_seed
 	build_cfg.is_procedural = true
-	return TrackGeometry.build_course_from_segments(build_cfg)
+	var built_course := TrackGeometry.build_course_from_segments(build_cfg)
+	_stamp_open_blueprint_metadata(built_course, blueprint)
+	return built_course
+
+
+static func _stamp_open_blueprint_metadata(
+	course: SimTypes.TrackCourseData,
+	blueprint: LocationBlueprint.LocationSpatialBlueprint
+) -> void:
+	if course == null:
+		return
+	var bp := blueprint if blueprint != null else OverSeaBlueprint.create()
+	course.location_id = bp.location_id
+	course.floor_y = bp.floor_y
+	course.out_of_bounds_y = bp.out_of_bounds_y
+	if course.finish_pad == null:
+		course.finish_pad = LocationBlueprintRegistry.create_dynamic_finish_pad(course, bp.floor_y, true)
 
 
 static func get_builtin_courses() -> Array[SimTypes.TrackCourseData]:
@@ -599,10 +627,21 @@ static func resolve_course(
 	procedural_seed: int = 12345,
 	endless_stage: int = 1,
 	track_lanes: int = 2,
-	custom_track: PresetTypes.CustomTrackData = null
+	custom_track: PresetTypes.CustomTrackData = null,
+	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
+	topology: String = "open-ended"
 ) -> SimTypes.TrackCourseData:
 	var preset := TrackPresets.find_course_preset(style_id)
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
+
+	if topology == "closed-circuit":
+		return TrackCircuitBuilder.build_circuit(
+			blueprint,
+			preset.id,
+			lanes,
+			procedural_seed,
+			"circuit-%d-%s-%dL" % [procedural_seed, preset.id, lanes]
+		)
 
 	if preset.id == "endless-no-finish":
 		return EndlessStream.create_initial_endless_course(procedural_seed, "anything", lanes, custom_track)
@@ -617,7 +656,12 @@ static func resolve_course(
 			lanes,
 			stage_seed,
 			"random",
-			"endless-%d-%d-%dL" % [endless_stage, stage_seed, lanes]
+			"endless-%d-%d-%dL" % [endless_stage, stage_seed, lanes],
+			"",
+			"",
+			"",
+			blueprint,
+			topology
 		)
 
 	return generate_course(
@@ -626,5 +670,10 @@ static func resolve_course(
 		lanes,
 		procedural_seed,
 		loop_setting,
-		"seed-%d-%s-%s-%dL" % [procedural_seed, preset.id, str(loop_setting), lanes]
+		"seed-%d-%s-%s-%dL" % [procedural_seed, preset.id, str(loop_setting), lanes],
+		"",
+		"",
+		"",
+		blueprint,
+		topology
 	)

@@ -1,6 +1,7 @@
 import {
   Camera,
   CloudOff,
+  Dices,
   Globe,
   LayoutGrid,
   Monitor,
@@ -30,6 +31,17 @@ import {
 } from '../../cloud/remoteChannel';
 import { getSavedTvRoomCode, saveTvRoomCode } from '../../cloud/remoteSession';
 import { FLEET_PRESETS } from '../../entities/fleetPresets';
+import {
+  DEFAULT_FINISH_TYPE_ID,
+  DEFAULT_LOCATION_ID,
+  DEFAULT_RACE_TYPE_ID,
+  ENDLESS_FINISH_TYPE_ID,
+  SCENE_CATALOG,
+  getFinishTypeMeta,
+  getLocationMeta,
+  getRaceTypeMeta,
+  resolveFinishBinding,
+} from '../../storage/sceneCatalog';
 import { BUILTIN_SHOW_PRESETS, getFactoryShowPreset } from '../../storage/showPresets';
 import type {
   CameraMode,
@@ -217,6 +229,51 @@ export function RemoteControllerView({
   const activeSpeed = liveState?.simSpeed ?? 0.8;
   const activeVariety = liveState?.autoVariety ?? false;
   const isPaused = liveState?.isPaused ?? false;
+  const activeLocationId = liveState?.locationId ?? DEFAULT_LOCATION_ID;
+  const activeRaceTypeId = liveState?.raceTypeId ?? DEFAULT_RACE_TYPE_ID;
+  const activeFinishTypeId = liveState?.finishTypeId ?? DEFAULT_FINISH_TYPE_ID;
+
+  const activeLocationMeta = getLocationMeta(activeLocationId);
+  const activeRaceMeta = getRaceTypeMeta(activeRaceTypeId);
+  const activeFinishMeta = getFinishTypeMeta(activeFinishTypeId);
+  const activeFinishBinding = resolveFinishBinding(activeLocationId, activeFinishTypeId);
+
+  const handleMixSceneCombo = () => {
+    const locations = SCENE_CATALOG.locations;
+    const raceTypes = SCENE_CATALOG.raceTypes;
+    const finishPool = SCENE_CATALOG.finishTypes.filter((f) => f.id !== ENDLESS_FINISH_TYPE_ID);
+    const finishes = finishPool.length > 0 ? finishPool : SCENE_CATALOG.finishTypes;
+
+    const pickDistinct = <T extends { id: string }>(items: readonly T[], currentId: string): T => {
+      if (items.length <= 1) return items[0];
+      const idx = Math.floor(Math.random() * items.length);
+      if (items[idx].id !== currentId) return items[idx];
+      return items[(idx + 1) % items.length];
+    };
+
+    const nextLoc = pickDistinct(locations, activeLocationId);
+    const nextRace =
+      raceTypes[Math.floor(Math.random() * raceTypes.length)] ?? raceTypes[0];
+    const nextFin = pickDistinct(finishes, activeFinishTypeId);
+    const finalRace =
+      nextLoc.id === activeLocationId &&
+      nextRace.id === activeRaceTypeId &&
+      nextFin.id === activeFinishTypeId
+        ? pickDistinct(raceTypes, activeRaceTypeId)
+        : nextRace;
+
+    void dispatchCommand(
+      {
+        type: 'set-scene-combo',
+        locationId: nextLoc.id,
+        raceTypeId: finalRace.id,
+        finishTypeId: nextFin.id,
+        ruleConfig: { ...finalRace.defaultRuleConfig },
+        finishConfig: { ...nextFin.defaultFinishConfig },
+      },
+      `${nextLoc.name} · ${finalRace.name} · ${nextFin.name}`,
+    );
+  };
 
   const connectionLabel = liveState
     ? isPaused
@@ -265,7 +322,7 @@ export function RemoteControllerView({
                 />
                 <span className="truncate">
                   {liveState
-                    ? `${liveState.activePresetName} · ${connectionLabel}`
+                    ? `${liveState.activePresetName} · ${activeLocationMeta?.name ?? activeLocationId} · ${activeFinishMeta?.name ?? activeFinishTypeId} · ${connectionLabel}`
                     : availability === 'unconfigured'
                       ? 'Offline · Configure Firebase to sync live'
                       : roomCode.length === 6
@@ -515,6 +572,153 @@ export function RemoteControllerView({
                     <Sparkles className="w-4 h-4" />
                     <span>Auto-Variety: {activeVariety ? 'On' : 'Off'}</span>
                   </button>
+                </div>
+              </section>
+
+              {/* Scene Composer (Location × Race Type × Finish Type) */}
+              <section
+                data-testid="remote-scene-composer"
+                className="space-y-3 pt-2 border-t border-white/10"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="text-xs font-display font-bold tracking-wide text-slate-300">
+                      Scene Composer
+                    </h2>
+                    <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                      {activeLocationMeta?.name ?? activeLocationId} ·{' '}
+                      {activeRaceMeta?.name ?? activeRaceTypeId} ·{' '}
+                      {activeFinishMeta?.name ?? activeFinishTypeId}
+                      {activeFinishBinding === 'adaptive' ? ' · Adaptive rig' : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="remote-mix-scene"
+                    onClick={handleMixSceneCombo}
+                    className="min-h-[44px] px-3 rounded-xl bg-[#FF5A0A]/20 hover:bg-[#FF5A0A]/30 border border-[#FF5A0A]/70 text-xs font-display font-bold text-[#FF9B6A] hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Dices className="w-4 h-4 shrink-0" />
+                    <span>Mix Combo</span>
+                  </button>
+                </div>
+
+                {/* Location */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-300">Location</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {SCENE_CATALOG.locations.map((loc) => {
+                      const active = activeLocationId === loc.id;
+                      return (
+                        <button
+                          key={loc.id}
+                          type="button"
+                          data-testid={`remote-location-${loc.id}`}
+                          aria-pressed={active}
+                          onClick={() =>
+                            void dispatchCommand(
+                              { type: 'set-scene-combo', locationId: loc.id },
+                              `Location: ${loc.name}`,
+                            )
+                          }
+                          className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-display font-bold truncate cursor-pointer ${
+                            active
+                              ? 'bg-sky-600 border-sky-400 text-white'
+                              : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          {loc.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Race Type */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-300">Race Type</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {SCENE_CATALOG.raceTypes.map((rt) => {
+                      const active = activeRaceTypeId === rt.id;
+                      return (
+                        <button
+                          key={rt.id}
+                          type="button"
+                          data-testid={`remote-race-type-${rt.id}`}
+                          aria-pressed={active}
+                          onClick={() =>
+                            void dispatchCommand(
+                              {
+                                type: 'set-scene-combo',
+                                raceTypeId: rt.id,
+                                ruleConfig: { ...rt.defaultRuleConfig },
+                              },
+                              `Race: ${rt.name}`,
+                            )
+                          }
+                          className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-display font-bold truncate cursor-pointer ${
+                            active
+                              ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
+                              : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          {rt.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Finish Type */}
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-300">Finish Type</span>
+                    <span
+                      className={`text-[11px] truncate ${
+                        activeFinishBinding === 'native'
+                          ? 'text-emerald-300'
+                          : activeFinishBinding === 'adaptive'
+                            ? 'text-amber-300'
+                            : 'text-slate-400'
+                      }`}
+                    >
+                      {activeFinishBinding === 'native'
+                        ? 'Seamless match'
+                        : activeFinishBinding === 'adaptive'
+                          ? 'Adaptive rig'
+                          : 'Continuous'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {SCENE_CATALOG.finishTypes.map((ft) => {
+                      const active = activeFinishTypeId === ft.id;
+                      return (
+                        <button
+                          key={ft.id}
+                          type="button"
+                          data-testid={`remote-finish-type-${ft.id}`}
+                          aria-pressed={active}
+                          onClick={() =>
+                            void dispatchCommand(
+                              {
+                                type: 'set-scene-combo',
+                                finishTypeId: ft.id,
+                                finishConfig: { ...ft.defaultFinishConfig },
+                              },
+                              `Finish: ${ft.name}`,
+                            )
+                          }
+                          className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-display font-bold truncate cursor-pointer ${
+                            active
+                              ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
+                              : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          {ft.name}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </section>
 

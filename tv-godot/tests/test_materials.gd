@@ -5,6 +5,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_track_tex_cache_lru(assert_fn)
 	_test_car_materials_lighting_sync(assert_fn)
 	_test_car_player_tint_and_batching(assert_fn)
+	_test_world_prop_shader_and_cutout_include(assert_fn)
 
 
 func _test_track_tex_cache_lru(assert_fn: Callable) -> void:
@@ -190,3 +191,34 @@ func _make_racer(
 	c.window_tint_hex = window_tint_hex
 	r.customization = c
 	return r
+
+
+func _test_world_prop_shader_and_cutout_include(assert_fn: Callable) -> void:
+	assert_fn.call(
+		ResourceLoader.exists("res://src/rendering/shaders/sightline_cutout.gdshaderinc"),
+		"sightline_cutout.gdshaderinc exists at expected resource path"
+	)
+	var prop_shader := load("res://src/rendering/shaders/world_prop.gdshader") as Shader
+	assert_fn.call(prop_shader != null, "world_prop.gdshader loads cleanly")
+	if prop_shader != null:
+		assert_fn.call(
+			prop_shader.code.contains("sightline_cutout.gdshaderinc")
+			and prop_shader.code.contains("apply_sightline_cutout"),
+			"world_prop.gdshader includes sightline_cutout.gdshaderinc and invokes apply_sightline_cutout"
+		)
+		var mat := ShaderMaterial.new()
+		mat.shader = prop_shader
+		mat.set_shader_parameter(&"u_prop_fade", 0.42)
+		assert_fn.call(
+			absf(float(mat.get_shader_parameter(&"u_prop_fade")) - 0.42) < 0.001,
+			"world_prop ShaderMaterial binds u_prop_fade parameter"
+		)
+
+	var inc_text := FileAccess.get_file_as_string("res://src/rendering/shaders/sightline_cutout.gdshaderinc")
+	assert_fn.call(
+		inc_text.contains("global uniform vec3 u_sight_cam_pos")
+		and inc_text.contains("global uniform vec3 u_sight_focus_pos")
+		and inc_text.contains("global uniform vec4 u_sight_params"),
+		"sightline_cutout.gdshaderinc declares all 3 sightline global uniforms"
+	)
+

@@ -630,25 +630,51 @@ static func append_segments_to_arrays(
 	return jumps_added
 
 
-static func recompute_curvatures(samples: Array[SimTypes.TrackSampleData], from_index: int = 0) -> void:
+static func recompute_curvatures(
+	samples: Array[SimTypes.TrackSampleData],
+	from_index: int = 0,
+	is_closed_loop: bool = false
+) -> void:
 	var start: int = maxi(0, from_index)
 	var count: int = samples.size()
+	if count < 2:
+		return
+	var total_len: float = samples[count - 1].s
+	var has_dup_seam: bool = (
+		is_closed_loop
+		and count >= 3
+		and samples[0].pos.distance_squared_to(samples[count - 1].pos) < 0.09
+	)
 	for i in range(start, count):
 		var cur := samples[i]
 		var prev_idx: int = maxi(0, i - 1)
 		var next_idx: int = mini(count - 1, i + 1)
+		var wrapped_ds: float = -1.0
+
+		if is_closed_loop and count >= 3:
+			if i == 0:
+				prev_idx = (count - 2) if has_dup_seam else (count - 1)
+				next_idx = 1
+				wrapped_ds = (total_len - samples[prev_idx].s) + (samples[next_idx].s - samples[0].s)
+			elif i == count - 1:
+				prev_idx = count - 2
+				next_idx = 1 if has_dup_seam else 0
+				wrapped_ds = (samples[count - 1].s - samples[prev_idx].s) + (samples[next_idx].s - samples[0].s)
+
 		if not cur.is_gap:
 			if i > 0 and samples[i - 1].is_gap:
 				prev_idx = i
+				wrapped_ds = -1.0
 			if i < count - 1 and samples[i + 1].is_gap:
 				next_idx = i
+				wrapped_ds = -1.0
 		if prev_idx == next_idx:
 			cur.curvature_normal = 0.0
 			cur.curvature_lateral = 0.0
 			continue
 		var prev := samples[prev_idx]
 		var next := samples[next_idx]
-		var ds: float = maxf(1e-4, next.s - prev.s)
+		var ds: float = maxf(1e-4, wrapped_ds if wrapped_ds > 0.0 else (next.s - prev.s))
 		var d_t: Vector3 = (next.tangent - prev.tangent) / ds
 		cur.curvature_normal = d_t.dot(cur.normal)
 		cur.curvature_lateral = d_t.dot(cur.right)
@@ -860,7 +886,11 @@ static func sample_track_at_s_into(
 		push_error("TrackGeometry.sample_track_at_s: Course has no samples")
 		return out_sample
 
-	var s: float = clampf(s_input, samples[0].s, course.total_length)
+	var s: float
+	if course.is_closed_loop and course.total_length > 1e-4:
+		s = fposmod(s_input, course.total_length)
+	else:
+		s = clampf(s_input, samples[0].s, course.total_length)
 	if s <= samples[0].s:
 		copy_sample_into(samples[0], out_sample)
 		return out_sample
@@ -911,7 +941,11 @@ static func sample_track_at_s(course: SimTypes.TrackCourseData, s_input: float) 
 		push_error("TrackGeometry.sample_track_at_s: Course has no samples")
 		return SimTypes.TrackSampleData.new()
 
-	var s: float = clampf(s_input, samples[0].s, course.total_length)
+	var s: float
+	if course.is_closed_loop and course.total_length > 1e-4:
+		s = fposmod(s_input, course.total_length)
+	else:
+		s = clampf(s_input, samples[0].s, course.total_length)
 	if s <= samples[0].s:
 		return samples[0]
 	if s >= samples[n - 1].s:

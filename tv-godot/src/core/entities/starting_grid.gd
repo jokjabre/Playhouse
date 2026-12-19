@@ -52,6 +52,39 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var ai_skill: float = 0.95
 	var ai_lane_timer: float = 0.6
 
+	# F3 Rule Engine & AI Tactics state (zero-GC flat fields)
+	var role_id: String = "racer" # "racer" | "show-solo" | "cop" | "evader" | "drifter"
+	var team_id: int = 0
+	var target_racer_index: int = -1
+	var lap: int = 0
+	var total_s: float = 0.0
+	var rule_score: float = 0.0
+	var eliminated: bool = false
+	var elimination_reason: String = ""
+	var spin_out_timer: float = 0.0
+	var drift_intensity: float = 0.0
+	var post_finish_mode: int = 0 # 0=active, 1=natural, 2=assisted, 3=scripted
+	var just_takedown_impact: float = 0.0
+	var just_completed_lap: bool = false
+	var on_finish_spur: bool = false
+	var spur_s: float = 0.0
+
+	# F4 3-Tier Finish System state (zero-GC flat fields)
+	var crossed_finish: bool = false
+	var finish_slot_index: int = -1
+	var finish_phase_timer: float = 0.0
+	var finish_flight_duration: float = 1.0
+	var finish_start_pos: Vector3 = Vector3.ZERO
+	var finish_start_vel: Vector3 = Vector3.ZERO
+	var finish_start_fwd: Vector3 = Vector3.FORWARD
+	var finish_start_up: Vector3 = Vector3.UP
+	var finish_target_pos: Vector3 = Vector3.ZERO
+	var finish_target_fwd: Vector3 = Vector3.FORWARD
+	var finish_target_up: Vector3 = Vector3.UP
+	var finish_settled: bool = false
+	var finish_free_body_active: bool = false
+
+
 
 static func build_starting_grid(
 	course: SimTypes.TrackCourseData,
@@ -168,6 +201,7 @@ static func create_starting_grid(
 		racer.customization = final_custom
 		racer.spec = CarSpec.derive_car_physics_spec(final_custom, physics_config)
 		racer.s = start_s
+		racer.total_s = start_s
 		racer.lateral = lateral
 		racer.speed = 0.0
 		racer.finished = false
@@ -217,10 +251,16 @@ static func activate_show_car(racer: SimTypes.RacerStateData) -> void:
 
 
 static func sort_standings(
-	racers: Array[SimTypes.RacerStateData]
+	racers: Array[SimTypes.RacerStateData],
+	comparator: Callable = Callable()
 ) -> Array[SimTypes.RacerStateData]:
 	var sorted: Array[SimTypes.RacerStateData] = racers.duplicate()
-	sorted.sort_custom(_compare_standings)
+	if comparator.is_valid():
+		sorted.sort_custom(func(a: SimTypes.RacerStateData, b: SimTypes.RacerStateData) -> bool:
+			return int(comparator.call(a, b)) < 0
+		)
+	else:
+		sorted.sort_custom(_compare_standings)
 	return sorted
 
 
@@ -229,14 +269,22 @@ static func _compare_standings(a: SimTypes.RacerStateData, b: SimTypes.RacerStat
 		return a.finish_time < b.finish_time
 	if a.finished != b.finished:
 		return a.finished
+	var ga := a as GridRacerState
+	var gb := b as GridRacerState
+	if ga != null and gb != null:
+		if ga.lap != gb.lap:
+			return ga.lap > gb.lap
+		if ga.total_s > 0.0 or gb.total_s > 0.0:
+			return ga.total_s > gb.total_s
 	return a.s > b.s
 
 
 static func compute_standings(
 	racers: Array[SimTypes.RacerStateData],
-	course: SimTypes.TrackCourseData
+	course: SimTypes.TrackCourseData,
+	comparator: Callable = Callable()
 ) -> SimTypes.RaceSnapshotData:
-	var sorted := sort_standings(racers)
+	var sorted := sort_standings(racers, comparator)
 	var snapshot := SimTypes.RaceSnapshotData.new()
 	snapshot.course_id = course.id if course != null else ""
 	snapshot.course_name = course.name if course != null else ""

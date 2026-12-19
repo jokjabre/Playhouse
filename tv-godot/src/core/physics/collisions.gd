@@ -115,8 +115,10 @@ static func _resolve_airborne_pair(
 static func resolve_pair_collision(
 	a: StartingGrid.GridRacerState,
 	b: StartingGrid.GridRacerState,
-	flip_rot_scale: float
-) -> void:
+	flip_rot_scale: float,
+	impulse_scale: float = 1.0,
+	loop_length: float = 0.0
+) -> float:
 	if (
 		a.waiting_to_start
 		or b.waiting_to_start
@@ -129,33 +131,36 @@ static func resolve_pair_collision(
 		or a.diving_to_ocean
 		or b.diving_to_ocean
 	):
-		return
+		return 0.0
 
 	if a.airborne or b.airborne:
 		_resolve_airborne_pair(a, b, flip_rot_scale)
-		return
+		return (b.vel - a.vel).length()
 
 	const MIN_LONGITUDINAL: float = 1.45
 	const MIN_LATERAL: float = 0.72
 
-	var ds: float = b.s - a.s
+	var ds: float = SpatialIndex.signed_s_delta(a.s, b.s, loop_length)
 	var dl: float = b.lateral - a.lateral
 	if absf(ds) >= MIN_LONGITUDINAL or absf(dl) >= MIN_LATERAL:
-		return
+		return 0.0
 
+	var imp_s: float = clampf(impulse_scale, 0.2, 4.0)
 	if absf(dl) > absf(ds) * 0.45:
 		var push: float = (MIN_LATERAL - absf(dl)) * 0.52
 		var sign_v: float = 1.0 if dl >= 0.0 else -1.0
 		a.lateral -= sign_v * push
 		b.lateral += sign_v * push
 		var avg_lat_vel: float = (a.lateral_vel + b.lateral_vel) * 0.5
-		a.lateral_vel = avg_lat_vel - sign_v * 1.1
-		b.lateral_vel = avg_lat_vel + sign_v * 1.1
-		a.roll_vel += sign_v * 1.8 * flip_rot_scale
-		b.roll_vel -= sign_v * 1.8 * flip_rot_scale
-		a.yaw_vel -= sign_v * 1.1 * flip_rot_scale
-		b.yaw_vel += sign_v * 1.1 * flip_rot_scale
-		return
+		var rel_lat: float = absf(a.lateral_vel - b.lateral_vel)
+		var side_kick: float = 1.1 * imp_s
+		a.lateral_vel = avg_lat_vel - sign_v * side_kick
+		b.lateral_vel = avg_lat_vel + sign_v * side_kick
+		a.roll_vel += sign_v * 1.8 * imp_s * flip_rot_scale
+		b.roll_vel -= sign_v * 1.8 * imp_s * flip_rot_scale
+		a.yaw_vel -= sign_v * 1.1 * imp_s * flip_rot_scale
+		b.yaw_vel += sign_v * 1.1 * imp_s * flip_rot_scale
+		return maxf(side_kick, rel_lat)
 
 	var push: float = (MIN_LONGITUDINAL - absf(ds)) * 0.5
 	var sign_v: float = 1.0 if ds >= 0.0 else -1.0
@@ -167,21 +172,26 @@ static func resolve_pair_collision(
 	var total_m: float = mass_a + mass_b
 	var va: float = a.speed
 	var vb: float = b.speed
-	const RESTITUTION: float = 0.76
-	a.speed = (mass_a * va + mass_b * vb + mass_b * RESTITUTION * (vb - va)) / total_m
-	b.speed = (mass_b * vb + mass_a * va + mass_a * RESTITUTION * (va - vb)) / total_m
-	var impact: float = absf(va - vb)
-	a.pitch_vel -= sign_v * minf(2.8, impact * 0.35) * flip_rot_scale
-	b.pitch_vel += sign_v * minf(2.8, impact * 0.35) * flip_rot_scale
-	a.normal_vel += minf(0.8, impact * 0.08) * flip_rot_scale
-	b.normal_vel += minf(0.8, impact * 0.08) * flip_rot_scale
+	var restitution: float = clampf(0.76 * imp_s, 0.25, 1.35)
+	a.speed = (mass_a * va + mass_b * vb + mass_b * restitution * (vb - va)) / total_m
+	b.speed = (mass_b * vb + mass_a * va + mass_a * restitution * (va - vb)) / total_m
+	var impact: float = absf(va - vb) * imp_s
+	a.pitch_vel -= sign_v * minf(2.8 * imp_s, impact * 0.35) * flip_rot_scale
+	b.pitch_vel += sign_v * minf(2.8 * imp_s, impact * 0.35) * flip_rot_scale
+	a.normal_vel += minf(0.8 * imp_s, impact * 0.08) * flip_rot_scale
+	b.normal_vel += minf(0.8 * imp_s, impact * 0.08) * flip_rot_scale
+	return impact
 
 
 static func resolve_pack_collisions(
 	racers: Array,
 	cfg: PresetTypes.PhysicsConfigData = null,
 	spatial_index: SpatialIndex.TrackSpatialIndex = null,
-	scratch: RigidBody.PhysicsScratch = null
+	scratch: RigidBody.PhysicsScratch = null,
+	rule_set: EventRuleSet = null,
+	rule_ctx: RuleTypes.RuleTickContext = null,
+	mod_a: RuleTypes.PhysicsModifierData = null,
+	mod_b: RuleTypes.PhysicsModifierData = null
 ) -> void:
 	var n: int = racers.size()
 	if n < 2:
@@ -198,6 +208,9 @@ static func resolve_pack_collisions(
 	else:
 		idx = SpatialIndex.build_track_spatial_index(racers, sc.collision_spatial_index, grid)
 		sc.collision_spatial_index = idx
+
+	var loop_len: float = idx.loop_length
+	var has_rule_mods: bool = rule_set != null and mod_a != null and mod_b != null
 
 	var order: Array[int] = idx.order
 	if sc.water_indices.size() < n:
@@ -225,7 +238,38 @@ static func resolve_pack_collisions(
 				break
 			if not a.airborne and not b.airborne and (ds_ab >= 1.45 or absf(b.lateral - a.lateral) >= 0.72):
 				continue
-			resolve_pair_collision(a, b, flip_rot_scale)
+			var pair_scale: float = 1.0
+			if has_rule_mods:
+				mod_a.reset()
+				mod_b.reset()
+				rule_set.resolve_racer_modifiers(a, rule_ctx, mod_a)
+				rule_set.resolve_racer_modifiers(b, rule_ctx, mod_b)
+				pair_scale = maxf(mod_a.collision_impulse_scale, mod_b.collision_impulse_scale)
+			var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len)
+			if rule_set != null and impact > 0.05:
+				rule_set.on_racer_collision(a, b, impact, rule_ctx)
+
+		# Wrap-around collision check across closed-loop seam (s near loop_len vs s near 0).
+		if loop_len > COLLISION_S_WINDOW * 2.0 and (a.s + COLLISION_S_WINDOW) >= loop_len:
+			for m_wrap in range(0, k):
+				var b: StartingGrid.GridRacerState = grid[order[m_wrap]]
+				if b == null:
+					continue
+				var ds_wrap: float = (b.s + loop_len) - a.s
+				if ds_wrap > COLLISION_S_WINDOW:
+					break
+				if not a.airborne and not b.airborne and (ds_wrap >= 1.45 or absf(b.lateral - a.lateral) >= 0.72):
+					continue
+				var pair_scale: float = 1.0
+				if has_rule_mods:
+					mod_a.reset()
+					mod_b.reset()
+					rule_set.resolve_racer_modifiers(a, rule_ctx, mod_a)
+					rule_set.resolve_racer_modifiers(b, rule_ctx, mod_b)
+					pair_scale = maxf(mod_a.collision_impulse_scale, mod_b.collision_impulse_scale)
+				var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len)
+				if rule_set != null and impact > 0.05:
+					rule_set.on_racer_collision(a, b, impact, rule_ctx)
 
 	for i in range(water_count):
 		var a: StartingGrid.GridRacerState = grid[sc.water_indices[i]]

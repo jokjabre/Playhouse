@@ -11,10 +11,15 @@ if ! command -v godot >/dev/null 2>&1; then
   if [[ -n "${GODOT_TIMEOUT_SEC:-}" ]]; then
     docker_env+=(-e "GODOT_TIMEOUT_SEC=${GODOT_TIMEOUT_SEC}")
   fi
+  if [[ -n "${PLAYHOUSE_USE_STRIPPED_TEMPLATES:-}" ]]; then
+    docker_env+=(-e "PLAYHOUSE_USE_STRIPPED_TEMPLATES=${PLAYHOUSE_USE_STRIPPED_TEMPLATES}")
+  fi
   stripped_web_tpl="${SCRIPT_DIR}/.stripped-templates/web_nothreads_release.zip"
-  if [[ -f "${stripped_web_tpl}" ]]; then
+  if [[ "${PLAYHOUSE_USE_STRIPPED_TEMPLATES:-0}" == "1" && -f "${stripped_web_tpl}" ]]; then
     echo "==> Using stripped Web export template (${stripped_web_tpl})"
     docker_vols+=(-v "${stripped_web_tpl}:/root/.local/share/godot/export_templates/4.4.1.stable/web_nothreads_release.zip:ro")
+  else
+    echo "==> Using full standard Godot 4.4.1 Web export template (set PLAYHOUSE_USE_STRIPPED_TEMPLATES=1 to re-enable stripped templates)"
   fi
   exec docker run --rm --init \
     "${docker_env[@]}" \
@@ -25,7 +30,7 @@ fi
 
 stripped_web_tpl_in_container="/workspace/docker/godot-android/.stripped-templates/web_nothreads_release.zip"
 target_web_tpl="/root/.local/share/godot/export_templates/4.4.1.stable/web_nothreads_release.zip"
-if [[ -f "${stripped_web_tpl_in_container}" ]] && ! cmp -s "${stripped_web_tpl_in_container}" "${target_web_tpl}" 2>/dev/null; then
+if [[ "${PLAYHOUSE_USE_STRIPPED_TEMPLATES:-0}" == "1" && -f "${stripped_web_tpl_in_container}" ]] && ! cmp -s "${stripped_web_tpl_in_container}" "${target_web_tpl}" 2>/dev/null; then
   echo "==> Installing stripped Web export template into ${target_web_tpl}"
   cp -f "${stripped_web_tpl_in_container}" "${target_web_tpl}"
 fi

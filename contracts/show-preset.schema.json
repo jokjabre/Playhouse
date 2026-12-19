@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://jokjabre.github.io/Playhouse/contracts/show-preset.schema.json",
   "title": "ShowPreset",
-  "description": "Shared preset contract for Playhouse (root PWA and Godot 4 Android TV app), covering core ShowPreset fields, Firestore community_shows parity, and forward-compatible v2 extension fields.",
+  "description": "Shared preset contract for Playhouse (root PWA and Godot 4 Android TV app), covering core ShowPreset fields, Firestore community_shows parity, and v3 scene composition (locationId, raceTypeId, finishTypeId, ruleConfig, finishConfig).",
   "type": "object",
   "additionalProperties": true,
   "required": [
@@ -27,8 +27,8 @@
     "schemaVersion": {
       "type": "integer",
       "minimum": 1,
-      "default": 2,
-      "description": "Schema version of the preset payload. Canonical shared presets use 2; legacy presets without this field are treated as v1-compatible."
+      "default": 3,
+      "description": "Schema version of the preset payload. Canonical shared presets use 3; legacy v1 and v2 payloads auto-migrate deterministically on load."
     },
     "id": {
       "type": "string",
@@ -154,23 +154,55 @@
       },
       "description": "Optional searchable category/mood tags."
     },
+    "locationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "default": "over-sea",
+      "examples": ["over-sea"],
+      "description": "First-class v3 location/environment identifier matching contracts/scene-catalog.json."
+    },
+    "raceTypeId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "default": "race",
+      "examples": ["race", "show"],
+      "description": "First-class v3 race/event rule type identifier matching contracts/scene-catalog.json (replaces ambiguous runMode/startMode)."
+    },
+    "finishTypeId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "default": "ocean-splash",
+      "examples": ["ocean-splash", "endless"],
+      "description": "First-class v3 finish behavior identifier matching contracts/scene-catalog.json (replaces legacy finishMode and endless-no-finish coupling)."
+    },
+    "ruleConfig": {
+      "type": "object",
+      "additionalProperties": true,
+      "default": {},
+      "description": "Optional per-race-type rule overrides (e.g. laps, copCount, staggeredSolo, driftTargetScore). Unknown keys are preserved losslessly."
+    },
+    "finishConfig": {
+      "type": "object",
+      "additionalProperties": true,
+      "default": {},
+      "description": "Optional per-finish-type overrides (e.g. holdDurationSec, preferAdaptiveRig, shelfSlotCount). Unknown keys are preserved losslessly."
+    },
     "runMode": {
       "type": "string",
       "minLength": 1,
+      "maxLength": 32,
       "examples": ["race", "show"],
-      "description": "Forward-compatible run mode extension field (e.g. 'race' | 'show')."
+      "description": "Legacy v2 mirror of raceTypeId populated on serialize for backwards compatibility."
     },
     "finishMode": {
       "type": "string",
       "minLength": 1,
+      "maxLength": 32,
       "examples": ["ocean-splash", "endless"],
-      "description": "Forward-compatible finish mode extension field (e.g. 'ocean-splash' | 'endless')."
-    },
-    "locationId": {
-      "type": "string",
-      "minLength": 1,
-      "examples": ["over-sea"],
-      "description": "Forward-compatible location/biome extension field (e.g. 'over-sea')."
+      "description": "Legacy v2 mirror of finishTypeId populated on serialize for backwards compatibility."
     },
     "soundPack": {
       "type": "string",

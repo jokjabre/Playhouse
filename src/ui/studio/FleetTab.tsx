@@ -74,7 +74,12 @@ export function FleetTab({
   };
 
   const setStartMode = (startMode: StartMode) => {
-    onChangeShow((prev) => ({ ...prev, startMode }));
+    onChangeShow((prev) => ({
+      ...prev,
+      startMode,
+      raceTypeId: startMode,
+      runMode: startMode,
+    }));
   };
 
   const handleSelectFleet = (fleetId: FleetPresetId) => {

@@ -8,6 +8,7 @@ import type {
   LightingMode,
   PhysicsConfig,
   QualityMode,
+  SceneComboPatch,
   ShowPreset,
   SirenMode,
   SoundPackId,
@@ -16,6 +17,25 @@ import type {
 import type { GodotBridgeClient } from './godotBridge';
 
 export const SLIDER_STRUCTURAL_DEBOUNCE_MS = 160;
+
+export function extractSceneComboPatch(showPreset: ShowPreset): SceneComboPatch {
+  const raceTypeId = showPreset.raceTypeId ?? showPreset.runMode ?? showPreset.startMode ?? 'race';
+  const finishTypeId =
+    showPreset.finishTypeId ??
+    showPreset.finishMode ??
+    (showPreset.trackStyleId === 'endless-no-finish' ? 'endless' : 'ocean-splash');
+  return {
+    locationId: showPreset.locationId ?? 'over-sea',
+    raceTypeId,
+    finishTypeId,
+    ruleConfig: showPreset.ruleConfig ?? {},
+    finishConfig: showPreset.finishConfig ?? {},
+  };
+}
+
+export function buildSceneComboKey(showPreset: ShowPreset): string {
+  return JSON.stringify(extractSceneComboPatch(showPreset));
+}
 
 export function buildImmediateStructuralKey(
   showPreset: ShowPreset,
@@ -27,12 +47,8 @@ export function buildImmediateStructuralKey(
     name: showPreset.name,
     trackStyleId: showPreset.trackStyleId,
     carCount: showPreset.carCount,
-    startMode: showPreset.startMode,
     fleetId: showPreset.fleetId,
     customFleetSlots: showPreset.fleetId === 'custom' ? showPreset.customFleetSlots : [],
-    runMode: showPreset.runMode,
-    finishMode: showPreset.finishMode,
-    locationId: showPreset.locationId,
     seed: proceduralSeed,
     runId: raceRunId,
   });
@@ -54,6 +70,7 @@ export function buildPhysicsKey(physics: PhysicsConfig): string {
 interface PendingSliderReload {
   bridge: GodotBridgeClient;
   preset: ShowPreset;
+  sceneComboKey: string;
   sliderStructuralKey: string;
   physicsKey: string;
   autoVariety: boolean;
@@ -95,6 +112,7 @@ export interface GodotBridgeSyncParams {
 interface SyncedBridgeSnapshot {
   bridge: GodotBridgeClient;
   immediateStructuralKey: string;
+  sceneComboKey: string;
   sliderStructuralKey: string;
   physicsKey: string;
   playerCarKey: string;
@@ -151,6 +169,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     () => buildImmediateStructuralKey(showPreset, proceduralSeed, raceRunId),
     [showPreset, proceduralSeed, raceRunId],
   );
+  const sceneComboKey = useMemo(() => buildSceneComboKey(showPreset), [showPreset]);
   const sliderStructuralKey = useMemo(() => buildSliderStructuralKey(showPreset), [showPreset]);
   const physicsKey = useMemo(() => buildPhysicsKey(showPreset.physics), [showPreset.physics]);
   const playerCarKey = useMemo(() => (playerCar ? JSON.stringify(playerCar) : 'null'), [playerCar]);
@@ -221,6 +240,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
       syncedRef.current = {
         bridge,
         immediateStructuralKey,
+        sceneComboKey,
         sliderStructuralKey,
         physicsKey,
         playerCarKey: isFreshBridge ? playerCarKey : prev.playerCarKey,
@@ -245,6 +265,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
       pendingSliderPayloadRef.current = {
         bridge,
         preset: consolidatedPreset,
+        sceneComboKey,
         sliderStructuralKey,
         physicsKey,
         autoVariety,
@@ -267,6 +288,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
         pending.bridge.loadPreset(pending.preset);
         const current = syncedRef.current;
         if (current && current.bridge === pending.bridge) {
+          current.sceneComboKey = pending.sceneComboKey;
           current.sliderStructuralKey = pending.sliderStructuralKey;
           current.physicsKey = pending.physicsKey;
           current.autoVariety = pending.autoVariety;
@@ -281,6 +303,11 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
       }, SLIDER_STRUCTURAL_DEBOUNCE_MS);
     } else {
       clearPendingSliderReload();
+    }
+
+    if (!sliderDirty && prev.sceneComboKey !== sceneComboKey) {
+      prev.sceneComboKey = sceneComboKey;
+      bridge.setSceneCombo(extractSceneComboPatch(showPreset));
     }
 
     if (prev.playerCarKey !== playerCarKey) {
@@ -346,6 +373,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     bridgeRef,
     bootKey,
     immediateStructuralKey,
+    sceneComboKey,
     sliderStructuralKey,
     physicsKey,
     playerCarKey,

@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "factoryPreset": {
-    "schemaVersion": 2,
+    "schemaVersion": 3,
     "id": "factory-default",
     "name": "Rainbow Ocean Splash",
     "description": "Bright toy-box race pack with ocean splashdown",
@@ -85,11 +85,18 @@
       "day",
       "rainbow",
       "tv"
-    ]
+    ],
+    "locationId": "over-sea",
+    "raceTypeId": "race",
+    "finishTypeId": "ocean-splash",
+    "ruleConfig": {},
+    "finishConfig": {},
+    "runMode": "race",
+    "finishMode": "ocean-splash"
   },
   "builtinPresets": [
     {
-      "schemaVersion": 2,
+      "schemaVersion": 3,
       "id": "builtin-tv-rainbow",
       "name": "Rainbow Ocean Splash",
       "description": "Classic colorful 6-car coastal parade on a wide 7-lane track",
@@ -173,10 +180,17 @@
         "day",
         "rainbow",
         "classic"
-      ]
+      ],
+      "locationId": "over-sea",
+      "raceTypeId": "race",
+      "finishTypeId": "ocean-splash",
+      "ruleConfig": {},
+      "finishConfig": {},
+      "runMode": "race",
+      "finishMode": "ocean-splash"
     },
     {
-      "schemaVersion": 2,
+      "schemaVersion": 3,
       "id": "builtin-police-sunset",
       "name": "Police Sunset Chase",
       "description": "Golden-hour pursuit with flashing interceptors across a stunt park",
@@ -260,10 +274,17 @@
         "sunset",
         "police",
         "action"
-      ]
+      ],
+      "locationId": "over-sea",
+      "raceTypeId": "race",
+      "finishTypeId": "ocean-splash",
+      "ruleConfig": {},
+      "finishConfig": {},
+      "runMode": "race",
+      "finishMode": "ocean-splash"
     },
     {
-      "schemaVersion": 2,
+      "schemaVersion": 3,
       "id": "builtin-one-by-one-show",
       "name": "One-by-One Stunt Show",
       "description": "Spotlight solo runs with planted show-jumping grip and emergency fleet",
@@ -347,10 +368,17 @@
         "day",
         "show",
         "stunts"
-      ]
+      ],
+      "locationId": "over-sea",
+      "raceTypeId": "show",
+      "finishTypeId": "ocean-splash",
+      "ruleConfig": {},
+      "finishConfig": {},
+      "runMode": "show",
+      "finishMode": "ocean-splash"
     },
     {
-      "schemaVersion": 2,
+      "schemaVersion": 3,
       "id": "builtin-night-patrol",
       "name": "Night Patrol Lights",
       "description": "Moonlit grand-flow patrol with glowing red-and-blue lightbars and sirens",
@@ -434,10 +462,17 @@
         "night",
         "police",
         "lights"
-      ]
+      ],
+      "locationId": "over-sea",
+      "raceTypeId": "race",
+      "finishTypeId": "ocean-splash",
+      "ruleConfig": {},
+      "finishConfig": {},
+      "runMode": "race",
+      "finishMode": "ocean-splash"
     },
     {
-      "schemaVersion": 2,
+      "schemaVersion": 3,
       "id": "builtin-base-jump-splash",
       "name": "Mega Ocean Plunge",
       "description": "10-truck monster and muscle stampede off a massive 8-lane ocean jump",
@@ -521,10 +556,17 @@
         "day",
         "monster",
         "splash"
-      ]
+      ],
+      "locationId": "over-sea",
+      "raceTypeId": "race",
+      "finishTypeId": "ocean-splash",
+      "ruleConfig": {},
+      "finishConfig": {},
+      "runMode": "race",
+      "finishMode": "ocean-splash"
     },
     {
-      "schemaVersion": 2,
+      "schemaVersion": 3,
       "id": "builtin-fire-rescue",
       "name": "Fire & Rescue Run",
       "description": "Fire engines and ambulances racing over sunset jumps and slopes",
@@ -608,7 +650,14 @@
         "sunset",
         "fire",
         "rescue"
-      ]
+      ],
+      "locationId": "over-sea",
+      "raceTypeId": "race",
+      "finishTypeId": "ocean-splash",
+      "ruleConfig": {},
+      "finishConfig": {},
+      "runMode": "race",
+      "finishMode": "ocean-splash"
     }
   ]
 }

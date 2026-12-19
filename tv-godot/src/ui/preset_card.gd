@@ -118,7 +118,26 @@ func _build_content() -> void:
 	desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body_vbox.add_child(desc_lbl)
 
+	var scene_lbl := Label.new()
+	scene_lbl.text = _format_scene_summary(preset)
+	scene_lbl.add_theme_font_size_override("font_size", 14)
+	scene_lbl.add_theme_color_override("font_color", Color(0.56, 0.82, 0.96))
+	scene_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	scene_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body_vbox.add_child(scene_lbl)
+
 	body_vbox.add_child(_build_badges_row())
+
+
+static func _format_scene_summary(p: PresetTypes.ShowPresetData) -> String:
+	var catalog := SceneCatalogLoader.load_catalog()
+	var loc_meta := catalog.get_location(p.location_id)
+	var race_meta := catalog.get_race_type(p.race_type_id)
+	var fin_meta := catalog.get_finish_type(p.finish_type_id)
+	var loc_name: String = loc_meta.name if loc_meta != null else p.location_id
+	var race_name: String = race_meta.name if race_meta != null else p.race_type_id
+	var fin_name: String = fin_meta.name if fin_meta != null else p.finish_type_id
+	return "%s · %s · %s" % [loc_name, race_name, fin_name]
 
 
 func _build_swatch_banner() -> Control:

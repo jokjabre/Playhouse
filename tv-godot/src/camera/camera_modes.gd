@@ -312,20 +312,46 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	_target_pose.use_c1_director_rig = false
 	_target_pose.snap_cut = false
 
-	var mode_fn: Callable = _mode_handlers.get(ctx.camera_mode, _mode_handlers["tv"])
-	mode_fn.call(ctx, _target_pose, _shared)
+	if ctx.finish_camera_cue_active:
+		_target_pose.cam = ctx.finish_camera_pos
+		_target_pose.look = ctx.finish_camera_look
+		_target_pose.up = Vector3.UP
+		_target_pose.fov = ctx.finish_camera_fov
+		_target_pose.use_c1_director_rig = true
+		_target_pose.pos_damp = 4.2
+		_target_pose.look_damp = 5.5
+		_target_pose.snap_cut = false
+	else:
+		var mode_fn: Callable = _mode_handlers.get(ctx.camera_mode, _mode_handlers["tv"])
+		mode_fn.call(ctx, _target_pose, _shared)
 
 	if ctx.show_panning_to_next and not _target_pose.use_c1_director_rig:
 		_target_pose.pos_damp = 4.6
 		_target_pose.look_damp = 5.6
 
-	if not is_endless:
+	var hints := ctx.location_hints
+	if hints != null:
+		_target_pose.fov += hints.fov_offset_deg
+		var min_y: float = hints.min_cam_y
+		var max_y: float = maxf(min_y, hints.max_cam_y)
+		if not is_endless:
+			_target_pose.cam.y = clampf(_target_pose.cam.y, min_y, max_y)
+		if not hints.allow_outside_bounds and hints.camera_bounds_aabb.has_volume():
+			_target_pose.cam = _clamp_camera_to_aabb(_target_pose.cam, hints.camera_bounds_aabb, min_y, max_y)
+	elif not is_endless:
 		_target_pose.cam.y = maxf(2.2, _target_pose.cam.y)
 	_target_pose.fov = clampf(_target_pose.fov, 28.0, 78.0)
 
 	_apply_camera_rig_smoothing(ctx, _target_pose)
 
 	pose_out.position = dir.cam_pos
+	if hints != null:
+		var post_min_y: float = hints.min_cam_y
+		var post_max_y: float = maxf(post_min_y, hints.max_cam_y)
+		if not is_endless:
+			pose_out.position.y = clampf(pose_out.position.y, post_min_y, post_max_y)
+		if not hints.allow_outside_bounds and hints.camera_bounds_aabb.has_volume():
+			pose_out.position = _clamp_camera_to_aabb(pose_out.position, hints.camera_bounds_aabb, post_min_y, post_max_y)
 	pose_out.look_at = dir.look_pos
 	if (pose_out.look_at - pose_out.position).length_squared() < 1e-6:
 		pose_out.look_at = pose_out.position + Vector3(_shared.fwd_x, 0.0, _shared.fwd_z)
@@ -341,3 +367,18 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	last_look_dist_to_target = dir.look_pos.distance_to(_target_pose.look)
 
 	return pose_out
+
+
+static func _clamp_camera_to_aabb(pos: Vector3, bounds: AABB, min_y: float, max_y: float) -> Vector3:
+	var lo: Vector3 = bounds.position
+	var hi: Vector3 = bounds.position + bounds.size
+	var lo_y: float = maxf(lo.y, min_y)
+	var hi_y: float = minf(hi.y, max_y)
+	if hi_y < lo_y:
+		hi_y = lo_y
+	return Vector3(
+		clampf(pos.x, lo.x, hi.x),
+		clampf(pos.y, lo_y, hi_y),
+		clampf(pos.z, lo.z, hi.z)
+	)
+

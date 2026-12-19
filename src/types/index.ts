@@ -59,6 +59,52 @@ export type SimPace = 'chill' | 'gentle' | 'smooth';
 export type SimMode = 'race' | 'demo';
 export type StartMode = 'race' | 'show';
 
+export type LocationCategory = 'open' | 'enclosed' | 'semi-enclosed';
+export type TrackTopology = 'open-ended' | 'closed-circuit' | 'hybrid';
+export type FinishTier = 'natural' | 'assisted' | 'scripted';
+export type FinishBindingMode = 'native' | 'adaptive' | 'none';
+
+export interface LocationMeta {
+  id: string;
+  name: string;
+  category: LocationCategory;
+  capabilities: string[];
+  defaultLighting: LightingMode;
+  recommendedFinishes: string[];
+}
+
+export interface RaceTypeMeta {
+  id: string;
+  name: string;
+  topology: TrackTopology;
+  supportsManualDrive: boolean;
+  defaultRuleConfig: Record<string, unknown>;
+}
+
+export interface FinishTypeMeta {
+  id: string;
+  name: string;
+  tier: FinishTier;
+  nativeCapability: string | null;
+  adaptiveRigId: string | null;
+  defaultFinishConfig: Record<string, unknown>;
+}
+
+export interface SceneCatalog {
+  schemaVersion: number;
+  locations: LocationMeta[];
+  raceTypes: RaceTypeMeta[];
+  finishTypes: FinishTypeMeta[];
+}
+
+export interface SceneComboPatch {
+  locationId?: string;
+  raceTypeId?: string;
+  finishTypeId?: string;
+  ruleConfig?: Record<string, unknown>;
+  finishConfig?: Record<string, unknown>;
+}
+
 export interface CustomTrackConfig {
   /** Steep downhill slopes / plunges (0..10) */
   slopes: number;
@@ -243,9 +289,13 @@ export interface ShowPreset {
   lockedSeed: number | null;
   autoVariety?: boolean;
   tags?: string[];
+  locationId?: string;
+  raceTypeId?: string;
+  finishTypeId?: string;
+  ruleConfig?: Record<string, unknown>;
+  finishConfig?: Record<string, unknown>;
   runMode?: string;
   finishMode?: string;
-  locationId?: string;
   thumbnailHint?: ShowPresetThumbnailHint;
 }
 
@@ -325,12 +375,24 @@ export type RemoteCommand =
   | { id: string; type: 'pulse-siren' }
   | { id: string; type: 'next-show' }
   | { id: string; type: 'set-sound-pack'; soundPack: SoundPackId }
-  | { id: string; type: 'set-quality'; quality: QualityMode };
+  | { id: string; type: 'set-quality'; quality: QualityMode }
+  | {
+      id: string;
+      type: 'set-scene-combo';
+      locationId?: string;
+      raceTypeId?: string;
+      finishTypeId?: string;
+      ruleConfig?: Record<string, unknown>;
+      finishConfig?: Record<string, unknown>;
+    };
 
 export interface RemoteRoomState {
   roomCode: string;
   activePresetName: string;
   activePresetId: string;
+  locationId?: string;
+  raceTypeId?: string;
+  finishTypeId?: string;
   fleetId: FleetPresetId;
   cameraMode: CameraMode;
   sirenMode: SirenMode;

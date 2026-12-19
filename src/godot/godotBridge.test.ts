@@ -16,7 +16,9 @@ import {
 import {
   buildImmediateStructuralKey,
   buildPhysicsKey,
+  buildSceneComboKey,
   buildSliderStructuralKey,
+  extractSceneComboPatch,
 } from './useGodotBridgeSync';
 import { BUILTIN_SHOW_PRESETS, cloneShowPreset } from '../storage';
 
@@ -866,6 +868,121 @@ test('structural bridge sync keys separate slider geometry from immediate struct
     buildImmediateStructuralKey(customSlotsChanged, 1001, 1),
     buildImmediateStructuralKey(customFleet, 1001, 1),
   );
+});
+
+test('buildSceneComboKey isolates scene composition changes from immediate structural reloads', () => {
+  const base = cloneShowPreset(BUILTIN_SHOW_PRESETS[0]);
+  const baseImmediate = buildImmediateStructuralKey(base, 1001, 1);
+  const baseCombo = buildSceneComboKey(base);
+
+  const showMode = cloneShowPreset(base);
+  showMode.startMode = 'show';
+  showMode.raceTypeId = 'show';
+  showMode.runMode = 'show';
+  assert.equal(buildImmediateStructuralKey(showMode, 1001, 1), baseImmediate);
+  assert.notEqual(buildSceneComboKey(showMode), baseCombo);
+
+  const comboChanged = cloneShowPreset(base);
+  comboChanged.locationId = 'bedroom';
+  comboChanged.finishTypeId = 'endless';
+  comboChanged.ruleConfig = { laps: 3 };
+  comboChanged.finishConfig = { preferAdaptiveRig: true };
+  assert.equal(buildImmediateStructuralKey(comboChanged, 1001, 1), baseImmediate);
+  assert.notEqual(buildSceneComboKey(comboChanged), baseCombo);
+  assert.deepEqual(extractSceneComboPatch(comboChanged), {
+    locationId: 'bedroom',
+    raceTypeId: 'race',
+    finishTypeId: 'endless',
+    ruleConfig: { laps: 3 },
+    finishConfig: { preferAdaptiveRig: true },
+  });
+});
+
+test('setSceneCombo queues before ready in FIFO order, dispatches post-ready, and stateChanged carries scene fields', async () => {
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  const events: GodotEvent[] = [];
+
+  const mockApi: PlayhouseGodotWindowApi = {
+    ...createNoopApi(),
+    setLightingMode: (mode: string) => calls.push({ method: 'setLightingMode', args: [mode] }),
+    setSceneCombo: (json: string) => calls.push({ method: 'setSceneCombo', args: [json] }),
+  };
+
+  class FakeEngine {
+    async startGame() {
+      win.PlayhouseGodot = mockApi;
+    }
+  }
+
+  const win: GodotBridgeWindowLike = {
+    Engine: FakeEngine as unknown as GodotBridgeWindowLike['Engine'],
+  };
+
+  const fetchJs = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/javascript' }),
+    }) as Response) as typeof fetch;
+
+  const bridge = loadGodotWebEngine(
+    { width: 1280, height: 720 },
+    {
+      baseUrl: './godot/',
+      deps: {
+        fetchFn: fetchJs,
+        windowObj: win,
+        loadScript: async () => {},
+      },
+    },
+  );
+  bridge.subscribeEvents((ev) => events.push(ev));
+
+  // Queue before ready
+  bridge.setLightingMode('sunset');
+  bridge.setSceneCombo({ locationId: 'over-sea', raceTypeId: 'show', finishTypeId: 'endless' });
+  assert.equal(bridge.getQueuedCommandCount(), 2);
+
+  await flushAsync();
+
+  assert.equal(bridge.isReady, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].method, 'setLightingMode');
+  assert.equal(calls[1].method, 'setSceneCombo');
+  assert.deepEqual(JSON.parse(calls[1].args[0] as string), {
+    locationId: 'over-sea',
+    raceTypeId: 'show',
+    finishTypeId: 'endless',
+  });
+
+  // Dispatch immediately post-ready
+  bridge.setSceneCombo({ raceTypeId: 'race', finishTypeId: 'ocean-splash' });
+  assert.equal(calls.length, 3);
+  assert.deepEqual(JSON.parse(calls[2].args[0] as string), {
+    raceTypeId: 'race',
+    finishTypeId: 'ocean-splash',
+  });
+
+  // Emit stateChanged with Schema v3 scene composition fields
+  win.onPlayhouseGodotEvent?.(
+    'stateChanged',
+    JSON.stringify({
+      activePresetId: 'builtin-tv-rainbow',
+      locationId: 'over-sea',
+      raceTypeId: 'race',
+      finishTypeId: 'ocean-splash',
+      activeFinishBinding: 'native',
+    }),
+  );
+
+  const stateEv = events.find((e) => e.type === 'stateChanged');
+  assert.ok(stateEv && stateEv.type === 'stateChanged');
+  assert.equal(stateEv.payload.locationId, 'over-sea');
+  assert.equal(stateEv.payload.raceTypeId, 'race');
+  assert.equal(stateEv.payload.finishTypeId, 'ocean-splash');
+  assert.equal(stateEv.payload.activeFinishBinding, 'native');
+
+  bridge.dispose();
 });
 
 

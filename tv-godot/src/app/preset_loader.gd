@@ -31,12 +31,15 @@ const KNOWN_PRESET_KEYS: Array[String] = [
 	"customFleetSlots", "custom_fleet_slots", "simSpeed", "sim_speed", "sirenMode", "siren_mode",
 	"emergencyLightsEnabled", "emergency_lights_enabled", "cameraMode", "camera_mode",
 	"customCamera", "custom_camera", "lightingMode", "lighting_mode", "physics",
-	"lockedSeed", "locked_seed", "autoVariety", "auto_variety", "soundPack", "sound_pack", "tags"
+	"lockedSeed", "locked_seed", "autoVariety", "auto_variety", "soundPack", "sound_pack", "tags",
+	"locationId", "location_id", "raceTypeId", "race_type_id", "finishTypeId", "finish_type_id",
+	"runMode", "run_mode", "finishMode", "finish_mode",
+	"ruleConfig", "rule_config", "finishConfig", "finish_config"
 ]
 
 
 class BuiltinCatalog extends RefCounted:
-	var schema_version: int = 2
+	var schema_version: int = 3
 	var factory_preset: PresetTypes.ShowPresetData = null
 	var builtin_presets: Array[PresetTypes.ShowPresetData] = []
 
@@ -56,7 +59,7 @@ static func load_catalog(path: String = DEFAULT_BUILTIN_PATH, use_cache: bool = 
 		catalog.builtin_presets = [clone_preset(catalog.factory_preset)]
 		return catalog
 
-	catalog.schema_version = _to_int(parsed.get("schemaVersion", 2), 2, 1, 99)
+	catalog.schema_version = _to_int(parsed.get("schemaVersion", 3), 3, 1, 99)
 
 	var raw_factory: Variant = parsed.get("factoryPreset", null)
 	if raw_factory is Dictionary:
@@ -94,7 +97,7 @@ static func load_builtin_presets(path: String = DEFAULT_BUILTIN_PATH) -> Array[P
 
 static func get_default_factory_preset() -> PresetTypes.ShowPresetData:
 	var preset := PresetTypes.ShowPresetData.new()
-	preset.schema_version = 2
+	preset.schema_version = 3
 	preset.id = "factory-default"
 	preset.name = "Rainbow Ocean Splash"
 	preset.description = "Bright toy-box race pack with ocean splashdown"
@@ -112,6 +115,11 @@ static func get_default_factory_preset() -> PresetTypes.ShowPresetData:
 	preset.auto_variety = false
 	preset.sound_pack = DomainTypes.DEFAULT_SOUND_PACK_ID
 	preset.tags = ["day", "rainbow", "tv"]
+	preset.location_id = SceneCatalogLoader.DEFAULT_LOCATION_ID
+	preset.race_type_id = SceneCatalogLoader.DEFAULT_RACE_TYPE_ID
+	preset.finish_type_id = SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID
+	preset.rule_config = {}
+	preset.finish_config = {}
 	return preset
 
 
@@ -177,8 +185,9 @@ static func from_dict_sanitized(
 
 	out.car_count = _to_int(_pick(raw, "carCount", "car_count", base.car_count), base.car_count, 1, 16)
 
-	var raw_start: Variant = _pick(raw, "startMode", "start_mode", base.start_mode)
-	out.start_mode = str(raw_start) if (raw_start is String and str(raw_start) in DomainTypes.START_MODES) else base.start_mode
+	var raw_start: Variant = _pick(raw, "startMode", "start_mode", null)
+	var sanitized_raw_start := str(raw_start) if (raw_start is String and str(raw_start) in DomainTypes.START_MODES) else ""
+	out.start_mode = sanitized_raw_start if not sanitized_raw_start.is_empty() else base.start_mode
 
 	var raw_fleet: Variant = _pick(raw, "fleetId", "fleet_id", base.fleet_id)
 	out.fleet_id = str(raw_fleet) if (raw_fleet is String and str(raw_fleet) in DomainTypes.FLEET_IDS) else base.fleet_id
@@ -233,6 +242,56 @@ static func from_dict_sanitized(
 
 	out.tags = _sanitize_tags(raw.get("tags", null), base.tags)
 
+	# Deterministic v1/v2 -> v3 scene composition migration
+	var raw_loc_id := _to_clean_string(_pick(raw, "locationId", "location_id", ""), "", 32)
+	if not raw_loc_id.is_empty():
+		out.location_id = raw_loc_id
+	elif not base.location_id.is_empty():
+		out.location_id = base.location_id
+	else:
+		out.location_id = SceneCatalogLoader.DEFAULT_LOCATION_ID
+
+	var raw_race_type := _to_clean_string(_pick(raw, "raceTypeId", "race_type_id", ""), "", 32)
+	var raw_run_mode := _to_clean_string(_pick(raw, "runMode", "run_mode", ""), "", 32)
+	if not raw_race_type.is_empty():
+		out.race_type_id = raw_race_type
+	elif not raw_run_mode.is_empty():
+		out.race_type_id = raw_run_mode
+	elif not sanitized_raw_start.is_empty():
+		out.race_type_id = sanitized_raw_start
+	elif not base.race_type_id.is_empty():
+		out.race_type_id = base.race_type_id
+	elif not base.start_mode.is_empty():
+		out.race_type_id = base.start_mode
+	else:
+		out.race_type_id = SceneCatalogLoader.DEFAULT_RACE_TYPE_ID
+	out.start_mode = "show" if out.race_type_id == "show" else "race"
+
+	var raw_finish_type := _to_clean_string(_pick(raw, "finishTypeId", "finish_type_id", ""), "", 32)
+	var raw_finish_mode := _to_clean_string(_pick(raw, "finishMode", "finish_mode", ""), "", 32)
+	if not raw_finish_type.is_empty():
+		out.finish_type_id = raw_finish_type
+	elif not raw_finish_mode.is_empty():
+		out.finish_type_id = raw_finish_mode
+	elif out.track_style_id == "endless-no-finish":
+		out.finish_type_id = FinishRegistry.ENDLESS_FINISH_MODE
+	elif not base.finish_type_id.is_empty():
+		out.finish_type_id = base.finish_type_id
+	else:
+		out.finish_type_id = SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID
+
+	var raw_rule_cfg: Variant = _pick(raw, "ruleConfig", "rule_config", null)
+	if raw_rule_cfg is Dictionary:
+		out.rule_config = (raw_rule_cfg as Dictionary).duplicate(true)
+	else:
+		out.rule_config = base.rule_config.duplicate(true)
+
+	var raw_finish_cfg: Variant = _pick(raw, "finishConfig", "finish_config", null)
+	if raw_finish_cfg is Dictionary:
+		out.finish_config = (raw_finish_cfg as Dictionary).duplicate(true)
+	else:
+		out.finish_config = base.finish_config.duplicate(true)
+
 	out.extra_fields = base.extra_fields.duplicate(true)
 	for k in raw.keys():
 		if not (k in KNOWN_PRESET_KEYS):
@@ -275,6 +334,24 @@ static func pick_next_variety_show(
 	fallback.track_style_id = FALLBACK_VARIETY_STYLES[idx % FALLBACK_VARIETY_STYLES.size()]
 	fallback.fleet_id = FALLBACK_VARIETY_FLEETS[idx % FALLBACK_VARIETY_FLEETS.size()]
 	fallback.lighting_mode = "sunset" if (idx % 3 == 0) else "day"
+
+	var scene_catalog := SceneCatalogLoader.load_catalog()
+	if not scene_catalog.locations.is_empty():
+		fallback.location_id = scene_catalog.locations[idx % scene_catalog.locations.size()].id
+	if not scene_catalog.race_types.is_empty():
+		var next_race := scene_catalog.race_types[idx % scene_catalog.race_types.size()]
+		fallback.race_type_id = next_race.id
+		fallback.start_mode = "show" if next_race.id == "show" else "race"
+		fallback.rule_config = next_race.default_rule_config.duplicate(true)
+	var fin_pool: Array[SceneCatalogLoader.FinishTypeMeta] = []
+	for ft in scene_catalog.finish_types:
+		if ft != null and ft.id != FinishRegistry.ENDLESS_FINISH_MODE:
+			fin_pool.append(ft)
+	if not fin_pool.is_empty():
+		var next_fin := fin_pool[idx % fin_pool.size()]
+		fallback.finish_type_id = next_fin.id
+		fallback.finish_config = next_fin.default_finish_config.duplicate(true)
+
 	fallback.auto_variety = true
 	fallback.physics.lighting_mode = fallback.lighting_mode
 	return fallback

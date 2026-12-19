@@ -17,6 +17,18 @@ func _init() -> void:
 	}
 
 
+static func _get_dist_scale(ctx: CameraTypes.CameraFrameContext) -> float:
+	if ctx != null and ctx.location_hints != null:
+		return maxf(0.25, ctx.location_hints.distance_scale)
+	return 1.0
+
+
+static func _get_height_scale(ctx: CameraTypes.CameraFrameContext) -> float:
+	if ctx != null and ctx.location_hints != null:
+		return maxf(0.25, ctx.location_hints.height_scale)
+	return 1.0
+
+
 func _apply_loop_crane_blend(
 	ctx: CameraTypes.CameraFrameContext,
 	pose: CameraTypes.CameraTargetPose,
@@ -161,16 +173,19 @@ func apply_auto_camera(
 
 	var cam_anchor := dir.compute_lead_compensated_point(pose.pos_damp, 1.45, 0.04)
 	var look_anchor := dir.compute_lead_compensated_point(pose.look_damp, 1.55, 0.08)
-	var dist: float = dir.action_dist * lerpf(1.0, 0.88, shared.mobile_portrait)
+	var loc_dist_scale: float = _get_dist_scale(ctx)
+	var loc_height_scale: float = _get_height_scale(ctx)
+	var dist: float = dir.action_dist * lerpf(1.0, 0.88, shared.mobile_portrait) * loc_dist_scale
 	var back_comp: float = cos(dir.action_yaw_offset) * dist
 	var side_comp: float = sin(dir.action_yaw_offset) * dist
 
-	var desired_y: float = cam_anchor.y + dir.action_height
+	var scaled_action_h: float = dir.action_height * loc_height_scale
+	var desired_y: float = cam_anchor.y + scaled_action_h
 	var safe_track_y: float = CameraDirector.compute_safe_camera_height(
 		ctx.course,
 		dir.smooth_s,
 		desired_y,
-		maxf(0.85, minf(3.5, dir.action_height * 0.5))
+		maxf(0.85, minf(3.5, scaled_action_h * 0.5))
 	)
 	var ocean_y: float = maxf(2.4, desired_y)
 
@@ -225,9 +240,11 @@ func apply_tv_camera(
 	var track_blend_y: float = lerpf(cam_anchor.y, smooth_track_y + 0.35, 0.28) if has_samples else cam_anchor.y
 	var py: float = lerpf(track_blend_y, cam_anchor.y, wb)
 
-	var side_scale: float = lerpf(1.0, 0.7, shared.mobile_portrait)
-	var back_scale: float = lerpf(1.0, 1.18, shared.mobile_portrait)
-	var height_scale: float = lerpf(1.0, 1.06, shared.mobile_portrait)
+	var loc_dist_scale: float = _get_dist_scale(ctx)
+	var loc_height_scale: float = _get_height_scale(ctx)
+	var side_scale: float = lerpf(1.0, 0.7, shared.mobile_portrait) * loc_dist_scale
+	var back_scale: float = lerpf(1.0, 1.18, shared.mobile_portrait) * loc_dist_scale
+	var height_scale: float = lerpf(1.0, 1.06, shared.mobile_portrait) * loc_height_scale
 
 	var side_dist: float = (9.5 + jb * 1.0 + shared.width_lift * 0.55 + shared.spread_pull * 0.32) * side_scale
 	var back_dist: float = (6.5 - jb * 0.7 + shared.width_lift * 0.45 + shared.spread_pull * 0.36) * back_scale
@@ -305,6 +322,11 @@ func apply_chase_camera(
 		base_fov = 45.0
 		clearance_cap = 3.2
 
+	var loc_dist_scale: float = _get_dist_scale(ctx)
+	var loc_height_scale: float = _get_height_scale(ctx)
+	chase_back *= loc_dist_scale
+	chase_height *= loc_height_scale
+
 	pose.fov = base_fov + shared.mobile_portrait * 7.0 + minf(6.0, shared.cam_focus_speed * 0.16)
 	var lead_pos := Vector3(
 		focus_pos.x + focus_vel.x * (0.9 / pose.pos_damp),
@@ -368,10 +390,12 @@ func apply_front_camera(
 	var look_anchor := dir.compute_lead_compensated_point(pose.look_damp, 1.55, 0.08)
 	var wb: float = shared.water_blend
 
-	var side_scale: float = lerpf(1.0, 0.72, shared.mobile_portrait)
+	var loc_dist_scale: float = _get_dist_scale(ctx)
+	var loc_height_scale: float = _get_height_scale(ctx)
+	var side_scale: float = lerpf(1.0, 0.72, shared.mobile_portrait) * loc_dist_scale
 	var side_dist: float = (4.2 + shared.width_lift * 0.35 + shared.spread_pull * 0.22) * side_scale
-	var back_dist: float = -(9.0 + shared.width_lift * 0.4 + shared.spread_pull * 0.3)
-	var height_lift: float = 3.2 + shared.width_lift * 0.28 + shared.spread_pull * 0.18
+	var back_dist: float = -(9.0 + shared.width_lift * 0.4 + shared.spread_pull * 0.3) * loc_dist_scale
+	var height_lift: float = (3.2 + shared.width_lift * 0.28 + shared.spread_pull * 0.18) * loc_height_scale
 
 	var total_len: float = ctx.course.total_length if ctx.course != null else 340.0
 	var safe_track_cam_y: float = CameraDirector.compute_safe_camera_height(

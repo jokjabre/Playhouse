@@ -1,0 +1,88 @@
+class_name FinishTypes extends RefCounted
+## Pure RefCounted types and zero-GC runtime context for the 3-tier Finish System
+## (Natural, Assisted, Scripted) and Adaptive Finish Rigs.
+
+const POST_NONE: int = 0
+const POST_NATURAL: int = 1
+const POST_ASSISTED: int = 2
+const POST_SCRIPTED: int = 3
+
+const TIER_NATURAL: String = "natural"
+const TIER_ASSISTED: String = "assisted"
+const TIER_SCRIPTED: String = "scripted"
+const TIER_NONE: String = "none"
+
+const BINDING_NATIVE: String = "native"
+const BINDING_ADAPTIVE: String = "adaptive"
+const BINDING_NONE: String = "none"
+
+
+class FinishSlotTransform extends RefCounted:
+	var slot_index: int = 0
+	var landing_pos: Vector3 = Vector3.ZERO
+	var forward: Vector3 = Vector3.FORWARD
+	var up: Vector3 = Vector3.UP
+	var right: Vector3 = Vector3.RIGHT
+	var occupied: bool = false
+
+	func to_basis() -> Basis:
+		var f: Vector3 = Vec3Math.safe_normalize(forward, Vector3.FORWARD)
+		var u: Vector3 = Vec3Math.safe_normalize(up - f * up.dot(f), Vector3.UP)
+		var r: Vector3 = Vec3Math.safe_normalize(f.cross(u), Vector3.RIGHT)
+		return Basis(r, u, -f)
+
+
+class FinishRuntimeContext extends RefCounted:
+	var course: SimTypes.TrackCourseData = null
+	var blueprint: LocationBlueprint.LocationSpatialBlueprint = null
+	var finish_pad: LocationBlueprint.FinishPadSlot = null
+	var binding: String = BINDING_NATIVE
+	var finish_config: Dictionary = {}
+	var physics_config: PresetTypes.PhysicsConfigData = null
+	var racers: Array[SimTypes.RacerStateData] = []
+	var active_show_car: SimTypes.RacerStateData = null
+	var is_show_mode: bool = false
+	var show_active_index: int = 0
+	var race_time: float = 0.0
+	var dt: float = 0.0
+	var endless_stage: int = 1
+	var scratch: RigidBody.PhysicsScratch = null
+
+	## Round-level completion timers.
+	var show_next_car_timer: float = 0.0
+	var finish_hold_timer: float = 0.0
+	var all_finished_hold_timer: float = 0.0
+	var finish_reported: bool = false
+	var stage_transition_banner: String = ""
+
+	## Per-step output signals read by ShowDirector & CameraModes.
+	var should_advance_show_car: bool = false
+	var should_complete_round: bool = false
+	var just_triggered_fanfare: bool = false
+	var just_triggered_confetti: bool = false
+	var celebration_world_pos: Vector3 = Vector3.ZERO
+
+	## Optional finish camera framing cue forwarded to CameraFrameContext.
+	var camera_cue_active: bool = false
+	var camera_cue_pos: Vector3 = Vector3.ZERO
+	var camera_cue_look: Vector3 = Vector3.ZERO
+	var camera_cue_fov: float = 44.0
+
+	func clear_step_outputs() -> void:
+		should_advance_show_car = false
+		should_complete_round = false
+		just_triggered_fanfare = false
+		just_triggered_confetti = false
+
+	func reset_round_state() -> void:
+		show_next_car_timer = 0.0
+		finish_hold_timer = 0.0
+		all_finished_hold_timer = 0.0
+		finish_reported = false
+		stage_transition_banner = ""
+		celebration_world_pos = Vector3.ZERO
+		camera_cue_active = false
+		camera_cue_pos = Vector3.ZERO
+		camera_cue_look = Vector3.ZERO
+		camera_cue_fov = 44.0
+		clear_step_outputs()

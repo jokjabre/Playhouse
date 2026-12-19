@@ -124,11 +124,33 @@ static func step_ocean_finish_dive_physics(
 	_course: SimTypes.TrackCourseData,
 	dt: float,
 	race_time: float,
-	cfg: PresetTypes.PhysicsConfigData
+	cfg: PresetTypes.PhysicsConfigData,
+	water_y: float = 0.0,
+	tank_bounds: AABB = AABB()
 ) -> void:
 	racer.air_time += dt
 	racer.vel.y -= cfg.gravity * dt
 	racer.pos = racer.pos + racer.vel * dt
+
+	if tank_bounds.has_volume():
+		var lo := tank_bounds.position
+		var hi := tank_bounds.position + tank_bounds.size
+		if racer.pos.x < lo.x:
+			racer.pos.x = lo.x
+			if racer.vel.x < 0.0:
+				racer.vel.x *= -0.35
+		elif racer.pos.x > hi.x:
+			racer.pos.x = hi.x
+			if racer.vel.x > 0.0:
+				racer.vel.x *= -0.35
+		if racer.pos.z < lo.z:
+			racer.pos.z = lo.z
+			if racer.vel.z < 0.0:
+				racer.vel.z *= -0.35
+		elif racer.pos.z > hi.z:
+			racer.pos.z = hi.z
+			if racer.vel.z > 0.0:
+				racer.vel.z *= -0.35
 
 	var ang_damp: float = exp(-cfg.angular_damping * dt)
 	racer.pitch_vel *= ang_damp
@@ -146,7 +168,7 @@ static func step_ocean_finish_dive_physics(
 		if py < min_body_y:
 			min_body_y = py
 
-	if min_body_y <= PhysicsConfig.OCEAN_WATER_Y + 0.04:
+	if min_body_y <= water_y + 0.04:
 		racer.in_water = true
 		racer.diving_to_ocean = false
 		racer.airborne = false
@@ -166,7 +188,9 @@ static func step_ocean_finish_dive_physics(
 
 static func step_open_ocean_finish_physics(
 	racer: StartingGrid.GridRacerState,
-	dt: float
+	dt: float,
+	water_y: float = 0.0,
+	tank_bounds: AABB = AABB()
 ) -> void:
 	racer.water_age += dt
 
@@ -179,12 +203,34 @@ static func step_open_ocean_finish_physics(
 	racer.vel.y += sink_accel * dt
 	racer.pos = racer.pos + racer.vel * dt
 
-	if racer.pos.y > PhysicsConfig.OCEAN_WATER_Y - 0.15:
-		racer.pos.y = PhysicsConfig.OCEAN_WATER_Y - 0.15
+	var min_bottom_y: float = water_y - 4.4
+	if tank_bounds.has_volume():
+		var lo := tank_bounds.position
+		var hi := tank_bounds.position + tank_bounds.size
+		min_bottom_y = maxf(lo.y + 0.25, water_y - 4.4)
+		if racer.pos.x < lo.x:
+			racer.pos.x = lo.x
+			if racer.vel.x < 0.0:
+				racer.vel.x *= -0.35
+		elif racer.pos.x > hi.x:
+			racer.pos.x = hi.x
+			if racer.vel.x > 0.0:
+				racer.vel.x *= -0.35
+		if racer.pos.z < lo.z:
+			racer.pos.z = lo.z
+			if racer.vel.z < 0.0:
+				racer.vel.z *= -0.35
+		elif racer.pos.z > hi.z:
+			racer.pos.z = hi.z
+			if racer.vel.z > 0.0:
+				racer.vel.z *= -0.35
+
+	if racer.pos.y > water_y - 0.15:
+		racer.pos.y = water_y - 0.15
 		if racer.vel.y > 0.0:
 			racer.vel.y *= -0.25
-	if racer.pos.y < -4.4:
-		racer.pos.y = -4.4
+	if racer.pos.y < min_bottom_y:
+		racer.pos.y = min_bottom_y
 		if racer.vel.y < 0.0:
 			racer.vel.y = 0.0
 		var bottom_drag: float = exp(-3.5 * dt)
@@ -196,9 +242,10 @@ static func step_open_ocean_finish_physics(
 	racer.right = Vec3Math.safe_normalize(racer.forward.cross(Vector3.UP), Vector3.UP)
 	racer.up = Vec3Math.safe_normalize(racer.right.cross(racer.forward), Vector3.UP)
 
-	var bob_amp: float = 0.2 if racer.pos.y > -4.0 else 0.04
+	var bob_amp: float = 0.2 if racer.pos.y > min_bottom_y + 0.4 else 0.04
 	var t_bob: float = minf(1.0, dt * 3.0)
 	racer.pitch_offset = lerpf(racer.pitch_offset, sin(racer.water_age * 2.1) * bob_amp, t_bob)
 	racer.roll_offset = lerpf(racer.roll_offset, cos(racer.water_age * 1.8) * bob_amp, t_bob)
 	racer.speed = racer.vel.length()
 	racer.g_force = 0.4
+

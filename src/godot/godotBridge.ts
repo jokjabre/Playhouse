@@ -3,9 +3,11 @@ import type {
   CarCustomization,
   CustomCameraRig,
   DriveMode,
+  FinishBindingMode,
   LightingMode,
   PhysicsConfig,
   QualityMode,
+  SceneComboPatch,
   ShowPreset,
   SirenMode,
   SoundPackId,
@@ -79,6 +81,10 @@ export interface GodotStateChangedPayload {
   embedded?: boolean;
   trackShuffleCount?: number;
   sirenPulseAt?: number;
+  locationId?: string;
+  raceTypeId?: string;
+  finishTypeId?: string;
+  activeFinishBinding?: FinishBindingMode | string;
 }
 
 export interface GodotDiagnosticsPayload {
@@ -151,6 +157,7 @@ export interface PlayhouseGodotWindowApi {
   setPlayerCar?(carJson: string | null): void;
   nudgePack?(kind: string): void;
   setCameraPointer?(orbitAngle: number, zoomOffset: number): void;
+  setSceneCombo?(comboJson: string): void;
 }
 
 export interface GodotBridgeWindowLike {
@@ -207,6 +214,7 @@ export interface GodotBridgeClient {
   setPlayerCar(car: CarCustomization | string | null): void;
   nudgePack(kind: 'drop' | 'rail-kick' | 'speed-pulse'): void;
   setCameraPointer(orbitAngle: number, zoomOffset: number): void;
+  setSceneCombo(combo: SceneComboPatch | string): void;
   subscribeEvents(listener: GodotEventListener): () => void;
   getQueuedCommandCount(): number;
   dispose(): void;
@@ -232,7 +240,8 @@ type QueuedCommand =
   | { method: 'setPhysicsConfig'; args: [string] }
   | { method: 'setAutoVariety'; args: [boolean] }
   | { method: 'setPlayerCar'; args: [string | null] }
-  | { method: 'nudgePack'; args: ['drop' | 'rail-kick' | 'speed-pulse'] };
+  | { method: 'nudgePack'; args: ['drop' | 'rail-kick' | 'speed-pulse'] }
+  | { method: 'setSceneCombo'; args: [string] };
 
 function parseEventPayload(raw?: string | Record<string, unknown>): Record<string, unknown> {
   if (!raw) return {};
@@ -376,6 +385,9 @@ function dispatchCommandToApi(api: PlayhouseGodotWindowApi, cmd: QueuedCommand):
       return;
     case 'nudgePack':
       api.nudgePack?.(cmd.args[0]);
+      return;
+    case 'setSceneCombo':
+      api.setSceneCombo?.(cmd.args[0]);
       return;
   }
 }
@@ -763,6 +775,10 @@ export function loadGodotWebEngine(
       } catch {
         // Swallow host bridge call exceptions to preserve React stability
       }
+    },
+    setSceneCombo(combo: SceneComboPatch | string) {
+      const json = typeof combo === 'string' ? combo : JSON.stringify(combo);
+      sendOrQueue({ method: 'setSceneCombo', args: [json] });
     },
     subscribeEvents(listener: GodotEventListener) {
       listeners.add(listener);

@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "locations": [
+    {
+      "id": "over-sea",
+      "name": "Over Sea",
+      "category": "open",
+      "capabilities": ["open-water", "sky-open"],
+      "defaultLighting": "day",
+      "recommendedFinishes": ["ocean-splash", "photoshoot-stop", "shelf-slot", "endless"]
+    }
+  ],
+  "raceTypes": [
+    {
+      "id": "race",
+      "name": "Pack Race",
+      "topology": "open-ended",
+      "supportsManualDrive": true,
+      "defaultRuleConfig": {}
+    },
+    {
+      "id": "show",
+      "name": "Spotlight Show",
+      "topology": "open-ended",
+      "supportsManualDrive": true,
+      "defaultRuleConfig": {
+        "staggeredSolo": true
+      }
+    }
+  ],
+  "finishTypes": [
+    {
+      "id": "ocean-splash",
+      "name": "Water Splash",
+      "tier": "natural",
+      "nativeCapability": "open-water",
+      "adaptiveRigId": "water-canister",
+      "defaultFinishConfig": {}
+    },
+    {
+      "id": "photoshoot-stop",
+      "name": "Photoshoot Stop",
+      "tier": "assisted",
+      "nativeCapability": null,
+      "adaptiveRigId": "photoshoot-pad",
+      "defaultFinishConfig": {}
+    },
+    {
+      "id": "shelf-slot",
+      "name": "Collector Shelf",
+      "tier": "scripted",
+      "nativeCapability": null,
+      "adaptiveRigId": "shelf-slot",
+      "defaultFinishConfig": {}
+    },
+    {
+      "id": "endless",
+      "name": "Endless Run",
+      "tier": "natural",
+      "nativeCapability": null,
+      "adaptiveRigId": null,
+      "defaultFinishConfig": {}
+    }
+  ]
+}

@@ -142,6 +142,47 @@ export function useTvRemoteBridge({
           onSelectPreset(next);
           return;
         }
+        case 'set-scene-combo':
+          setActiveShow((prev) => {
+            const nextLocationId =
+              typeof cmd.locationId === 'string' && cmd.locationId.trim().length > 0
+                ? cmd.locationId.trim().slice(0, 32)
+                : prev.locationId;
+            const nextRaceTypeId =
+              typeof cmd.raceTypeId === 'string' && cmd.raceTypeId.trim().length > 0
+                ? cmd.raceTypeId.trim().slice(0, 32)
+                : (prev.raceTypeId ?? prev.runMode ?? prev.startMode);
+            const nextFinishTypeId =
+              typeof cmd.finishTypeId === 'string' && cmd.finishTypeId.trim().length > 0
+                ? cmd.finishTypeId.trim().slice(0, 32)
+                : (prev.finishTypeId ?? prev.finishMode);
+            return {
+              ...prev,
+              ...(nextLocationId ? { locationId: nextLocationId } : {}),
+              ...(nextRaceTypeId
+                ? {
+                    raceTypeId: nextRaceTypeId,
+                    runMode: nextRaceTypeId,
+                    startMode: nextRaceTypeId === 'show' ? 'show' : 'race',
+                  }
+                : {}),
+              ...(nextFinishTypeId
+                ? {
+                    finishTypeId: nextFinishTypeId,
+                    finishMode: nextFinishTypeId,
+                  }
+                : {}),
+              ...(cmd.ruleConfig && typeof cmd.ruleConfig === 'object' && !Array.isArray(cmd.ruleConfig)
+                ? { ruleConfig: { ...cmd.ruleConfig } }
+                : {}),
+              ...(cmd.finishConfig &&
+              typeof cmd.finishConfig === 'object' &&
+              !Array.isArray(cmd.finishConfig)
+                ? { finishConfig: { ...cmd.finishConfig } }
+                : {}),
+            };
+          });
+          return;
       }
     },
     [

@@ -350,7 +350,9 @@ static func step_airborne_physics(
 	cfg: PresetTypes.PhysicsConfigData = null,
 	pack_mean_s: float = -INF,
 	scratch: RigidBody.PhysicsScratch = null,
-	input: SimTypes.ControlInputData = null
+	input: SimTypes.ControlInputData = null,
+	finish_controller: FinishController = null,
+	finish_ctx: FinishTypes.FinishRuntimeContext = null
 ) -> void:
 	var racer := racer_in as StartingGrid.GridRacerState
 	if racer == null or course == null or course.samples.is_empty():
@@ -422,6 +424,12 @@ static func step_airborne_physics(
 		if py < min_body_y:
 			min_body_y = py
 
+	var floor_surface_y: float = course.floor_y
+	var has_open_water: bool = (
+		(finish_ctx != null and finish_ctx.blueprint != null and finish_ctx.blueprint.has_capability("open-water"))
+		or (finish_ctx == null and course.location_id == "over-sea")
+	)
+
 	var rb: float = clampf(active_cfg.rubber_banding, 0.0, 1.0)
 	if racer.loop_detached:
 		var loop_fallback: float = maxf(1.5, racer.s - 12.0)
@@ -433,12 +441,16 @@ static func step_airborne_physics(
 		if course.is_endless_demo:
 			if racer.pos.y < track_below.pos.y - 7.5 or racer.air_time > 2.4:
 				WaterPhysics.enter_ocean_for_respawn(racer, course, loop_respawn, true, sc.respawn_sample)
-		elif min_body_y <= PhysicsConfig.OCEAN_WATER_Y + 0.06 or racer.air_time > 4.5:
-			WaterPhysics.enter_ocean_for_respawn(racer, course, loop_respawn, false, sc.respawn_sample)
+		elif min_body_y <= floor_surface_y + 0.06 or min_body_y <= course.out_of_bounds_y or racer.air_time > 4.5:
+			WaterPhysics.enter_ocean_for_respawn(racer, course, loop_respawn, not has_open_water, sc.respawn_sample)
 		return
 
-	if not course.is_endless_demo and racer.s >= course.total_length - 0.35:
-		racer.diving_to_ocean = true
+	if not course.is_endless_demo and not course.is_closed_loop and racer.s >= course.total_length - 0.35:
+		racer.crossed_finish = true
+		if finish_controller != null:
+			finish_controller.on_racer_cross_finish(racer, finish_ctx)
+		else:
+			WaterSplashFinish.launch_default_splash(racer, course, sc)
 		return
 
 	var center_rel: Vector3 = racer.pos - track_below.pos
@@ -488,5 +500,12 @@ static func step_airborne_physics(
 	if course.is_endless_demo:
 		if center_h < -7.5 or racer.air_time > 3.2:
 			WaterPhysics.enter_ocean_for_respawn(racer, course, clustered_s, true, sc.respawn_sample)
-	elif min_body_y <= PhysicsConfig.OCEAN_WATER_Y + 0.05 or racer.air_time > 5.5:
-		WaterPhysics.enter_ocean_for_respawn(racer, course, clustered_s, false, sc.respawn_sample)
+	elif min_body_y <= floor_surface_y + 0.05 or min_body_y <= course.out_of_bounds_y or racer.air_time > 5.5:
+		if racer.eliminated:
+			# Eliminated racers settle onto the location floor instead of respawning.
+			racer.pos.y = maxf(racer.pos.y, floor_surface_y + 0.05)
+			racer.vel = Vector3(racer.vel.x * 0.4, 0.0, racer.vel.z * 0.4)
+			racer.speed = racer.vel.length()
+			racer.airborne = false
+		else:
+			WaterPhysics.enter_ocean_for_respawn(racer, course, clustered_s, not has_open_water, sc.respawn_sample)

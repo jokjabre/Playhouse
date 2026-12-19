@@ -87,6 +87,10 @@ func get_location_id() -> String:
 	return LOCATION_ID
 
 
+func get_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
+	return OverSeaBlueprint.create()
+
+
 func setup_environment(
 	course: SimTypes.TrackCourseData,
 	lighting_mode: String = "day",
@@ -121,6 +125,7 @@ func setup_environment(
 
 
 func apply_quality_profile(profile: RenderQualityProfile) -> void:
+	super.apply_quality_profile(profile)
 	_quality_profile = profile
 	_apply_ocean_quality_detail()
 	if _world_env != null and _sun_light != null:

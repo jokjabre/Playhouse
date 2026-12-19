@@ -3,6 +3,7 @@ class_name PresetPickerOverlay extends Control
 ## explicit D-pad focus neighbor wiring, and immediate load-on-select behavior.
 
 signal preset_chosen(preset: PresetTypes.ShowPresetData)
+signal mix_combo_requested()
 signal closed()
 
 const GRID_COLUMNS: int = 3
@@ -10,6 +11,7 @@ const GRID_COLUMNS: int = 3
 var _cards: Array[PresetCard] = []
 var _grid: GridContainer = null
 var _scroll: ScrollContainer = null
+var _mix_btn: Button = null
 var _close_btn: Button = null
 var _focused_index: int = 0
 var _is_open: bool = false
@@ -183,6 +185,9 @@ func _build_layout() -> void:
 	sub_lbl.add_theme_color_override("font_color", Color(0.64, 0.74, 0.86))
 	title_box.add_child(sub_lbl)
 
+	_mix_btn = _build_mix_button()
+	header.add_child(_mix_btn)
+
 	_close_btn = _build_close_button()
 	header.add_child(_close_btn)
 
@@ -199,6 +204,34 @@ func _build_layout() -> void:
 	_grid.add_theme_constant_override("h_separation", 24)
 	_grid.add_theme_constant_override("v_separation", 24)
 	_scroll.add_child(_grid)
+
+
+func _build_mix_button() -> Button:
+	var btn := Button.new()
+	btn.text = "Mix Scene Combo"
+	btn.custom_minimum_size = Vector2(250.0, 60.0)
+	btn.focus_mode = Control.FOCUS_ALL
+	btn.add_theme_font_size_override("font_size", 22)
+	btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.92))
+
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.58, 0.22, 0.06, 0.94)
+	normal.border_color = Color(1.0, 0.45, 0.16, 0.95)
+	normal.set_border_width_all(2)
+	normal.set_corner_radius_all(14)
+
+	var focused := StyleBoxFlat.new()
+	focused.bg_color = Color(0.76, 0.30, 0.08, 0.98)
+	focused.border_color = Color(0.22, 0.78, 0.98, 1.0)
+	focused.set_border_width_all(4)
+	focused.set_corner_radius_all(14)
+
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", focused)
+	btn.add_theme_stylebox_override("focus", focused)
+	btn.add_theme_stylebox_override("pressed", focused)
+	btn.pressed.connect(_on_mix_pressed)
+	return btn
 
 
 func _build_close_button() -> Button:
@@ -231,12 +264,18 @@ func _build_close_button() -> Button:
 
 func _wire_focus_neighbors() -> void:
 	var n: int = _cards.size()
+	if _mix_btn != null and _close_btn != null and _mix_btn.is_inside_tree() and _close_btn.is_inside_tree():
+		_mix_btn.focus_neighbor_right = _close_btn.get_path()
+		_close_btn.focus_neighbor_left = _mix_btn.get_path()
 	if n == 0:
+		if _mix_btn != null:
+			_mix_btn.focus_neighbor_bottom = NodePath("")
 		if _close_btn != null:
 			_close_btn.focus_neighbor_bottom = NodePath("")
 		return
 
-	var close_path := _close_btn.get_path() if (_close_btn != null and is_inside_tree()) else NodePath("")
+	var mix_path := _mix_btn.get_path() if (_mix_btn != null and _mix_btn.is_inside_tree()) else NodePath("")
+	var close_path := _close_btn.get_path() if (_close_btn != null and _close_btn.is_inside_tree()) else NodePath("")
 	for i in range(n):
 		var card := _cards[i]
 		@warning_ignore("integer_division")
@@ -254,11 +293,15 @@ func _wire_focus_neighbors() -> void:
 			card.focus_neighbor_bottom = _cards[down_idx].get_path()
 			if up_idx >= 0:
 				card.focus_neighbor_top = _cards[up_idx].get_path()
+			elif not mix_path.is_empty() and col < GRID_COLUMNS - 1:
+				card.focus_neighbor_top = mix_path
 			elif not close_path.is_empty():
 				card.focus_neighbor_top = close_path
 
+	var first_path := _cards[0].get_path() if _cards[0].is_inside_tree() else NodePath("")
+	if _mix_btn != null and _mix_btn.is_inside_tree():
+		_mix_btn.focus_neighbor_bottom = first_path
 	if _close_btn != null and _close_btn.is_inside_tree():
-		var first_path := _cards[0].get_path()
 		_close_btn.focus_neighbor_bottom = first_path
 
 
@@ -274,3 +317,8 @@ func _on_card_focus_entered(idx: int) -> void:
 func _on_card_selected(preset: PresetTypes.ShowPresetData) -> void:
 	close()
 	preset_chosen.emit(preset)
+
+
+func _on_mix_pressed() -> void:
+	close()
+	mix_combo_requested.emit()

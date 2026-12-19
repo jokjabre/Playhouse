@@ -10,6 +10,9 @@ var _world_root: Node3D = null
 var _camera: Camera3D = null
 var _env_registry: EnvironmentRegistry = null
 var _environment: EnvironmentProvider = null
+var _finish_rig_registry: FinishRigRegistry = null
+var _finish_rig: FinishRigProvider = null
+var _free_body_bridge: FreeBodyBridge = null
 var _track_renderer: TrackChunkRenderer = null
 var _car_renderer: CarMeshBuilder = null
 var _particle_pool: ParticlePool = null
@@ -95,6 +98,7 @@ func _process(delta: float) -> void:
 	var t0_us: int = Time.get_ticks_usec() if profiling else 0
 	var pose: CameraModes.CameraPose = _director.step(frame_dt, aspect)
 	_apply_camera_pose(pose)
+	_update_sightline_shader_globals(pose)
 	var t1_us: int = Time.get_ticks_usec() if profiling else 0
 
 	var paused: bool = _director.is_paused
@@ -341,6 +345,7 @@ func step_simulation_for_preview(dt: float = 1.0 / 60.0) -> void:
 	var aspect: float = _compute_viewport_aspect()
 	var pose: CameraModes.CameraPose = _director.step(dt, aspect)
 	_apply_camera_pose(pose)
+	_update_sightline_shader_globals(pose)
 	var visual_dt: float = 0.0 if _director.is_paused else maxf(0.0, dt)
 	_visual_elapsed += visual_dt
 	_update_visual_world(visual_dt, pose)
@@ -440,6 +445,8 @@ func _setup_world_nodes() -> void:
 	_environment = _env_registry.create_provider(EnvironmentRegistry.DEFAULT_LOCATION_ID)
 	_world_root.add_child(_environment)
 
+	_finish_rig_registry = FinishRigRegistry.new()
+
 	_track_renderer = TrackChunkRenderer.new()
 	_world_root.add_child(_track_renderer)
 
@@ -449,6 +456,9 @@ func _setup_world_nodes() -> void:
 	_particle_pool = ParticlePool.new()
 	_particle_pool.name = "ParticlePool"
 	_world_root.add_child(_particle_pool)
+
+	_free_body_bridge = FreeBodyBridge.new()
+	_world_root.add_child(_free_body_bridge)
 
 
 func _setup_audio_and_scaler() -> void:
@@ -476,6 +486,8 @@ func _apply_quality_profile(profile: RenderQualityProfile) -> void:
 	_active_quality_profile = profile
 	if _environment != null:
 		_environment.apply_quality_profile(profile)
+	if _finish_rig != null:
+		_finish_rig.apply_quality_profile(profile)
 	if _track_renderer != null:
 		_track_renderer.apply_quality_profile(profile)
 	if _car_renderer != null:
@@ -538,6 +550,7 @@ func _setup_ui_nodes() -> void:
 
 	_preset_picker = PresetPickerOverlay.new()
 	_preset_picker.preset_chosen.connect(_on_ui_preset_chosen)
+	_preset_picker.mix_combo_requested.connect(_on_ui_mix_scene_combo)
 	_preset_picker.closed.connect(_on_overlay_closed)
 	_ui_layer.add_child(_preset_picker)
 
@@ -735,6 +748,22 @@ func _apply_camera_pose(pose: CameraModes.CameraPose) -> void:
 	_camera.fov = clampf(pose.fov, 28.0, 78.0)
 
 
+func _update_sightline_shader_globals(pose: CameraModes.CameraPose) -> void:
+	if pose == null or _director == null:
+		return
+	var bp := _director.get_active_blueprint()
+	var hints := bp.camera_hints if bp != null else null
+	var enabled: float = 1.0 if (hints != null and hints.sightline_cutout_enabled) else 0.0
+	var radius: float = hints.sightline_cutout_radius if hints != null else 2.6
+	var focus_pos: Vector3 = _director.get_sightline_focus_pos()
+	RenderingServer.global_shader_parameter_set(&"u_sight_cam_pos", pose.position)
+	RenderingServer.global_shader_parameter_set(&"u_sight_focus_pos", focus_pos)
+	RenderingServer.global_shader_parameter_set(
+		&"u_sight_params",
+		Vector4(enabled, radius, 1.8, 1.4)
+	)
+
+
 func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> void:
 	var preset := _director.active_preset
 	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
@@ -759,6 +788,12 @@ func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> voi
 			emergency_lights
 		)
 
+	if _finish_rig != null:
+		_finish_rig.update_rig(visual_dt)
+
+	if _free_body_bridge != null and _free_body_bridge.is_active():
+		_free_body_bridge.sync_to_racers(_director.racers)
+
 	if _particle_pool != null:
 		_particle_pool.step(visual_dt)
 
@@ -777,11 +812,14 @@ func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
 	var physics_cfg: PresetTypes.PhysicsConfigData = preset.physics if preset != null else null
 	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
 	var location_id: String = EnvironmentRegistry.DEFAULT_LOCATION_ID
-	if preset != null and preset.extra_fields != null:
-		location_id = str(preset.extra_fields.get(
-			"locationId",
-			preset.extra_fields.get("location_id", EnvironmentRegistry.DEFAULT_LOCATION_ID)
-		))
+	if preset != null:
+		if not preset.location_id.is_empty():
+			location_id = preset.location_id
+		elif preset.extra_fields != null:
+			location_id = str(preset.extra_fields.get(
+				"locationId",
+				preset.extra_fields.get("location_id", EnvironmentRegistry.DEFAULT_LOCATION_ID)
+			))
 
 	_ensure_environment_for_location(location_id)
 	_sim_fx.refresh_emergency_siren_cache(racers)
@@ -803,8 +841,41 @@ func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
 		_particle_pool.clear()
 		if _active_quality_profile != null:
 			_particle_pool.apply_quality_profile(_active_quality_profile)
+	_rebuild_finish_rig_and_physics_bridge(course, preset, lighting_mode)
 	if _hud != null and preset != null:
 		_hud.set_show_info(preset, _director.is_paused)
+
+
+func _rebuild_finish_rig_and_physics_bridge(
+	course: SimTypes.TrackCourseData,
+	preset: PresetTypes.ShowPresetData,
+	lighting_mode: String
+) -> void:
+	if _finish_rig != null:
+		_finish_rig.teardown_rig()
+		if _finish_rig.get_parent() == _world_root:
+			_world_root.remove_child(_finish_rig)
+		_finish_rig.queue_free()
+		_finish_rig = null
+
+	var ctrl: FinishController = _director.get_active_finish_controller() if _director != null else null
+	var finish_pad: LocationBlueprint.FinishPadSlot = _director.get_active_finish_pad() if _director != null else null
+	var binding: String = _director.get_active_finish_binding() if _director != null else FinishTypes.BINDING_NATIVE
+	var finish_id: String = ctrl.get_id() if ctrl != null else (preset.finish_type_id if preset != null else "ocean-splash")
+	var finish_cfg: Dictionary = preset.finish_config if preset != null else {}
+
+	if _finish_rig_registry != null and _world_root != null:
+		_finish_rig = _finish_rig_registry.create_rig(finish_id)
+		_finish_rig.name = "ActiveFinishRig"
+		_world_root.add_child(_finish_rig)
+		_finish_rig.setup_rig(course, finish_pad, binding, finish_cfg, lighting_mode)
+		if _active_quality_profile != null:
+			_finish_rig.apply_quality_profile(_active_quality_profile)
+
+	if _free_body_bridge != null:
+		var env_needs_3d: bool = _environment != null and _environment.requires_3d_physics()
+		var needs_3d_physics: bool = (ctrl != null and ctrl.uses_3d_physics()) or env_needs_3d
+		_free_body_bridge.activate(finish_pad, needs_3d_physics)
 
 
 func _on_lighting_changed(lighting_mode: String) -> void:
@@ -944,6 +1015,52 @@ func _on_ui_next() -> void:
 func _on_ui_preset_chosen(preset: PresetTypes.ShowPresetData) -> void:
 	if _director != null and preset != null:
 		_director.load_preset(preset)
+
+
+func _on_ui_mix_scene_combo() -> void:
+	if _director == null:
+		return
+	var catalog := SceneCatalogLoader.load_catalog()
+	var current_loc := _director.active_preset.location_id if _director.active_preset != null else SceneCatalogLoader.DEFAULT_LOCATION_ID
+	var current_race := _director.active_preset.race_type_id if _director.active_preset != null else SceneCatalogLoader.DEFAULT_RACE_TYPE_ID
+	var current_fin := _director.active_preset.finish_type_id if _director.active_preset != null else SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID
+
+	var fin_pool: Array[SceneCatalogLoader.FinishTypeMeta] = []
+	for ft in catalog.finish_types:
+		if ft != null and ft.id != FinishRegistry.ENDLESS_FINISH_MODE:
+			fin_pool.append(ft)
+	if fin_pool.is_empty():
+		fin_pool = catalog.finish_types
+
+	var loc_idx: int = randi() % maxi(1, catalog.locations.size())
+	var race_idx: int = randi() % maxi(1, catalog.race_types.size())
+	var fin_idx: int = randi() % maxi(1, fin_pool.size())
+
+	var next_loc := catalog.locations[loc_idx] if not catalog.locations.is_empty() else null
+	var next_race := catalog.race_types[race_idx] if not catalog.race_types.is_empty() else null
+	var next_fin := fin_pool[fin_idx] if not fin_pool.is_empty() else null
+
+	var next_loc_id := next_loc.id if next_loc != null else current_loc
+	var next_race_id := next_race.id if next_race != null else current_race
+	var next_fin_id := next_fin.id if next_fin != null else current_fin
+
+	if next_loc_id == current_loc and next_race_id == current_race and next_fin_id == current_fin:
+		if fin_pool.size() > 1:
+			next_fin = fin_pool[(fin_idx + 1) % fin_pool.size()]
+			next_fin_id = next_fin.id
+		elif catalog.race_types.size() > 1:
+			next_race = catalog.race_types[(race_idx + 1) % catalog.race_types.size()]
+			next_race_id = next_race.id
+
+	var rule_cfg: Dictionary = next_race.default_rule_config.duplicate(true) if next_race != null else {}
+	var fin_cfg: Dictionary = next_fin.default_finish_config.duplicate(true) if next_fin != null else {}
+	_director.set_scene_combo({
+		"locationId": next_loc_id,
+		"raceTypeId": next_race_id,
+		"finishTypeId": next_fin_id,
+		"ruleConfig": rule_cfg,
+		"finishConfig": fin_cfg,
+	})
 
 
 func _on_ui_sound_pack_cycle() -> void:

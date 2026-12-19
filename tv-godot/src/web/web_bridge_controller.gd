@@ -27,6 +27,10 @@ var _ready_payload: Dictionary = {
 var _state_payload: Dictionary = {
 	"activePresetId": "",
 	"activePresetName": "",
+	"locationId": SceneCatalogLoader.DEFAULT_LOCATION_ID,
+	"raceTypeId": SceneCatalogLoader.DEFAULT_RACE_TYPE_ID,
+	"finishTypeId": SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID,
+	"activeFinishBinding": SceneCatalogLoader.BINDING_NATIVE,
 	"paused": false,
 	"cameraMode": "tv",
 	"lightingMode": "day",
@@ -61,6 +65,7 @@ func setup_signals() -> void:
 		return
 	_signals_connected = true
 	_web_bridge.load_preset_requested.connect(_on_load_preset)
+	_web_bridge.set_scene_combo_requested.connect(_on_set_scene_combo)
 	_web_bridge.set_paused_requested.connect(_on_set_paused)
 	_web_bridge.next_show_requested.connect(_on_next_show)
 	_web_bridge.shuffle_track_requested.connect(_on_shuffle_track)
@@ -132,6 +137,10 @@ func emit_state_changed() -> void:
 	var preset := _director.active_preset
 	_state_payload["activePresetId"] = preset.id if preset != null else ""
 	_state_payload["activePresetName"] = preset.name if preset != null else ""
+	_state_payload["locationId"] = preset.location_id if preset != null else SceneCatalogLoader.DEFAULT_LOCATION_ID
+	_state_payload["raceTypeId"] = preset.race_type_id if preset != null else SceneCatalogLoader.DEFAULT_RACE_TYPE_ID
+	_state_payload["finishTypeId"] = preset.finish_type_id if preset != null else SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID
+	_state_payload["activeFinishBinding"] = _director.get_active_finish_binding()
 	_state_payload["paused"] = _director.is_paused
 	_state_payload["cameraMode"] = preset.camera_mode if preset != null else "tv"
 	_state_payload["lightingMode"] = preset.lighting_mode if preset != null else "day"
@@ -200,6 +209,15 @@ func _on_load_preset(preset_dict: Dictionary) -> void:
 		return
 	var epoch_before: int = _state_emit_epoch
 	_director.load_preset(preset_dict)
+	if _state_emit_epoch == epoch_before:
+		emit_state_changed()
+
+
+func _on_set_scene_combo(combo_dict: Dictionary) -> void:
+	if _director == null or combo_dict.is_empty():
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.set_scene_combo(combo_dict)
 	if _state_emit_epoch == epoch_before:
 		emit_state_changed()
 

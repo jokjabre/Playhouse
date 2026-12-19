@@ -235,7 +235,7 @@ class PhysicsConfigData extends RefCounted:
 
 
 class ShowPresetData extends RefCounted:
-	var schema_version: int = 2
+	var schema_version: int = 3
 	var id: String = ""
 	var name: String = ""
 	var description: String = ""
@@ -258,6 +258,11 @@ class ShowPresetData extends RefCounted:
 	var auto_variety: bool = false
 	var sound_pack: String = "plastic-toy"
 	var tags: Array[String] = []
+	var location_id: String = "over-sea"
+	var race_type_id: String = "race"
+	var finish_type_id: String = "ocean-splash"
+	var rule_config: Dictionary = {}
+	var finish_config: Dictionary = {}
 	var extra_fields: Dictionary = {}
 
 	func from_dict(d: Dictionary) -> ShowPresetData:
@@ -306,7 +311,44 @@ class ShowPresetData extends RefCounted:
 		tags.clear()
 		for t in d.get("tags", []):
 			tags.append(str(t))
-			
+
+		var raw_loc: Variant = d.get("locationId", d.get("location_id", location_id))
+		if raw_loc is String and not (raw_loc as String).strip_edges().is_empty():
+			location_id = (raw_loc as String).strip_edges()
+		elif location_id.is_empty():
+			location_id = "over-sea"
+
+		var raw_race: Variant = d.get("raceTypeId", d.get("race_type_id", ""))
+		var raw_run: Variant = d.get("runMode", d.get("run_mode", ""))
+		if raw_race is String and not (raw_race as String).strip_edges().is_empty():
+			race_type_id = (raw_race as String).strip_edges()
+		elif raw_run is String and not (raw_run as String).strip_edges().is_empty():
+			race_type_id = (raw_run as String).strip_edges()
+		elif not start_mode.is_empty():
+			race_type_id = start_mode
+		elif race_type_id.is_empty():
+			race_type_id = "race"
+		start_mode = "show" if race_type_id == "show" else "race"
+
+		var raw_finish: Variant = d.get("finishTypeId", d.get("finish_type_id", ""))
+		var raw_finish_legacy: Variant = d.get("finishMode", d.get("finish_mode", ""))
+		if raw_finish is String and not (raw_finish as String).strip_edges().is_empty():
+			finish_type_id = (raw_finish as String).strip_edges()
+		elif raw_finish_legacy is String and not (raw_finish_legacy as String).strip_edges().is_empty():
+			finish_type_id = (raw_finish_legacy as String).strip_edges()
+		elif track_style_id == "endless-no-finish":
+			finish_type_id = "endless"
+		elif finish_type_id.is_empty():
+			finish_type_id = "ocean-splash"
+
+		var raw_rule_cfg: Variant = d.get("ruleConfig", d.get("rule_config", null))
+		if raw_rule_cfg is Dictionary:
+			rule_config = (raw_rule_cfg as Dictionary).duplicate(true)
+
+		var raw_finish_cfg: Variant = d.get("finishConfig", d.get("finish_config", null))
+		if raw_finish_cfg is Dictionary:
+			finish_config = (raw_finish_cfg as Dictionary).duplicate(true)
+
 		# Preserve unknown / extra fields
 		var known_keys = [
 			"schemaVersion", "schema_version", "id", "name", "description", "builtIn", "built_in",
@@ -315,16 +357,23 @@ class ShowPresetData extends RefCounted:
 			"customFleetSlots", "custom_fleet_slots", "simSpeed", "sim_speed", "sirenMode", "siren_mode",
 			"emergencyLightsEnabled", "emergency_lights_enabled", "cameraMode", "camera_mode",
 			"customCamera", "custom_camera", "lightingMode", "lighting_mode", "physics",
-			"lockedSeed", "locked_seed", "autoVariety", "auto_variety", "soundPack", "sound_pack", "tags"
+			"lockedSeed", "locked_seed", "autoVariety", "auto_variety", "soundPack", "sound_pack", "tags",
+			"locationId", "location_id", "raceTypeId", "race_type_id", "finishTypeId", "finish_type_id",
+			"runMode", "run_mode", "finishMode", "finish_mode",
+			"ruleConfig", "rule_config", "finishConfig", "finish_config"
 		]
 		extra_fields.clear()
 		for k in d.keys():
 			if not (k in known_keys):
 				extra_fields[k] = d[k]
-				
+
 		return self
 
 	func to_dict() -> Dictionary:
+		var resolved_loc := location_id if not location_id.is_empty() else "over-sea"
+		var resolved_race := race_type_id if not race_type_id.is_empty() else (start_mode if not start_mode.is_empty() else "race")
+		var resolved_finish := finish_type_id if not finish_type_id.is_empty() else ("endless" if track_style_id == "endless-no-finish" else "ocean-splash")
+		var synced_start := "show" if resolved_race == "show" else "race"
 		var res := {
 			"schemaVersion": schema_version,
 			"id": id,
@@ -335,7 +384,7 @@ class ShowPresetData extends RefCounted:
 			"trackStyleId": track_style_id,
 			"customTrack": custom_track.to_dict(),
 			"carCount": car_count,
-			"startMode": start_mode,
+			"startMode": synced_start,
 			"fleetId": fleet_id,
 			"customFleetSlots": [],
 			"simSpeed": sim_speed,
@@ -348,12 +397,20 @@ class ShowPresetData extends RefCounted:
 			"lockedSeed": locked_seed,
 			"autoVariety": auto_variety,
 			"soundPack": sound_pack,
-			"tags": tags
+			"tags": tags,
+			"locationId": resolved_loc,
+			"raceTypeId": resolved_race,
+			"finishTypeId": resolved_finish,
+			"ruleConfig": rule_config.duplicate(true),
+			"finishConfig": finish_config.duplicate(true),
+			"runMode": resolved_race,
+			"finishMode": resolved_finish
 		}
 		for slot in custom_fleet_slots:
 			res["customFleetSlots"].append(slot.to_dict())
 		for k in extra_fields.keys():
-			res[k] = extra_fields[k]
+			if not res.has(k):
+				res[k] = extra_fields[k]
 		return res
 
 
@@ -379,6 +436,9 @@ class RemoteRoomStateData extends RefCounted:
 	var room_code: String = ""
 	var active_preset_name: String = ""
 	var active_preset_id: String = ""
+	var location_id: String = "over-sea"
+	var race_type_id: String = "race"
+	var finish_type_id: String = "ocean-splash"
 	var fleet_id: String = "rainbow"
 	var camera_mode: String = "tv"
 	var siren_mode: String = "smart"
@@ -395,6 +455,9 @@ class RemoteRoomStateData extends RefCounted:
 		room_code = d.get("roomCode", d.get("room_code", room_code))
 		active_preset_name = d.get("activePresetName", d.get("active_preset_name", active_preset_name))
 		active_preset_id = d.get("activePresetId", d.get("active_preset_id", active_preset_id))
+		location_id = str(d.get("locationId", d.get("location_id", location_id)))
+		race_type_id = str(d.get("raceTypeId", d.get("race_type_id", race_type_id)))
+		finish_type_id = str(d.get("finishTypeId", d.get("finish_type_id", finish_type_id)))
 		fleet_id = d.get("fleetId", d.get("fleet_id", fleet_id))
 		camera_mode = d.get("cameraMode", d.get("camera_mode", camera_mode))
 		siren_mode = d.get("sirenMode", d.get("siren_mode", siren_mode))
@@ -413,6 +476,9 @@ class RemoteRoomStateData extends RefCounted:
 			"roomCode": room_code,
 			"activePresetName": active_preset_name,
 			"activePresetId": active_preset_id,
+			"locationId": location_id,
+			"raceTypeId": race_type_id,
+			"finishTypeId": finish_type_id,
 			"fleetId": fleet_id,
 			"cameraMode": camera_mode,
 			"sirenMode": siren_mode,

@@ -24,6 +24,7 @@ if ! command -v godot >/dev/null 2>&1 || ! command -v keytool >/dev/null 2>&1; t
     PLAYHOUSE_RELEASE_CHANNEL \
     PLAYHOUSE_RELEASES_API_URL \
     PLAYHOUSE_FEATURE_FLAGS \
+    PLAYHOUSE_USE_STRIPPED_TEMPLATES \
     GODOT_ANDROID_SDK_PATH \
     GODOT_TIMEOUT_SEC; do
     if [[ -n "${!var:-}" ]]; then
@@ -43,9 +44,11 @@ if ! command -v godot >/dev/null 2>&1 || ! command -v keytool >/dev/null 2>&1; t
 
   docker_vols=(-v "${REPO_ROOT}:/workspace")
   stripped_android_tpl="${SCRIPT_DIR}/.stripped-templates/android_release.apk"
-  if [[ -f "${stripped_android_tpl}" ]]; then
+  if [[ "${PLAYHOUSE_USE_STRIPPED_TEMPLATES:-0}" == "1" && -f "${stripped_android_tpl}" ]]; then
     echo "==> Using stripped Android export template (${stripped_android_tpl})"
     docker_vols+=(-v "${stripped_android_tpl}:/root/.local/share/godot/export_templates/4.4.1.stable/android_release.apk:ro")
+  else
+    echo "==> Using full standard Godot 4.4.1 Android export template (set PLAYHOUSE_USE_STRIPPED_TEMPLATES=1 to re-enable stripped templates)"
   fi
 
   exec docker run --rm --init \
@@ -57,7 +60,7 @@ fi
 
 stripped_android_tpl_in_container="/workspace/docker/godot-android/.stripped-templates/android_release.apk"
 target_android_tpl="/root/.local/share/godot/export_templates/4.4.1.stable/android_release.apk"
-if [[ -f "${stripped_android_tpl_in_container}" ]] && ! cmp -s "${stripped_android_tpl_in_container}" "${target_android_tpl}" 2>/dev/null; then
+if [[ "${PLAYHOUSE_USE_STRIPPED_TEMPLATES:-0}" == "1" && -f "${stripped_android_tpl_in_container}" ]] && ! cmp -s "${stripped_android_tpl_in_container}" "${target_android_tpl}" 2>/dev/null; then
   echo "==> Installing stripped Android export template into ${target_android_tpl}"
   cp -f "${stripped_android_tpl_in_container}" "${target_android_tpl}"
 fi

@@ -157,6 +157,9 @@ func resolve_mode_id(run_mode: String, start_mode: String = DEFAULT_RUN_MODE) ->
 static func extract_run_mode(preset: PresetTypes.ShowPresetData) -> String:
 	if preset == null:
 		return DEFAULT_RUN_MODE
+	var promoted := preset.race_type_id.strip_edges()
+	if not promoted.is_empty():
+		return promoted
 	var ext: Variant = preset.extra_fields.get("runMode", preset.extra_fields.get("run_mode", ""))
 	if ext is String and not (ext as String).strip_edges().is_empty():
 		return (ext as String).strip_edges()

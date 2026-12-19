@@ -106,6 +106,12 @@ func _test_static_json_sanitizers(assert_fn: Callable) -> void:
 	assert_fn.call(WebBridge.sanitize_custom_camera_json("[1,2]", base) == null, "Array camera JSON returns null")
 	assert_fn.call(WebBridge.sanitize_custom_camera_json("123", base) == null, "Scalar camera JSON returns null")
 
+	# parse_scene_combo_json: valid object and malformed inputs
+	var combo_dict := WebBridge.parse_scene_combo_json('{"locationId":"over-sea","raceTypeId":"show","finishTypeId":"endless"}')
+	assert_fn.call(combo_dict.get("raceTypeId", "") == "show", "parse_scene_combo_json parses valid scene combo JSON")
+	assert_fn.call(WebBridge.parse_scene_combo_json("{bad").is_empty(), "Malformed scene combo JSON yields empty dict")
+	assert_fn.call(WebBridge.parse_scene_combo_json("[1,2]").is_empty(), "Array scene combo JSON yields empty dict")
+
 
 func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) -> void:
 	var bridge := WebBridge.new()
@@ -125,6 +131,7 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 		"setQualityMode": [],
 		"setMuted": [],
 		"setEmbeddedMode": [],
+		"setSceneCombo": [],
 	}
 
 	bridge.load_preset_requested.connect(func(d: Dictionary) -> void:
@@ -169,6 +176,9 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 	)
 	bridge.set_embedded_mode_requested.connect(func(e: bool) -> void:
 		(captured["setEmbeddedMode"] as Array).append(e)
+	)
+	bridge.set_scene_combo_requested.connect(func(c: Dictionary) -> void:
+		(captured["setSceneCombo"] as Array).append(c)
 	)
 
 	# 1. loadPreset
@@ -251,6 +261,14 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 	assert_fn.call(bridge.dispatch_command("setQualityMode", ["auto"]), "setQualityMode(auto) accepted")
 	assert_fn.call((captured["setQualityMode"] as Array) == ["tv-low", "auto"], "setQualityMode emitted expected modes")
 
+	assert_fn.call(not bridge.dispatch_command("setSceneCombo", ["{bad"]), "Malformed setSceneCombo ignored")
+	assert_fn.call(not bridge.dispatch_command("setSceneCombo", [42]), "Non-string setSceneCombo ignored")
+	assert_fn.call(
+		bridge.dispatch_command("setSceneCombo", ['{"locationId":"over-sea","raceTypeId":"show","finishTypeId":"ocean-splash"}']),
+		"Valid setSceneCombo accepted"
+	)
+	assert_fn.call((captured["setSceneCombo"] as Array).size() == 1, "setSceneCombo emitted parsed combo dict")
+
 	assert_fn.call(not bridge.dispatch_command("futureUnknownMethod", [1, 2]), "Unknown command returns false")
 
 
@@ -304,9 +322,15 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 			"simSpeed",
 			"muted",
 			"embedded",
+			"locationId",
+			"raceTypeId",
+			"finishTypeId",
+			"activeFinishBinding",
 		]
 		for k in expected_state_keys:
 			assert_fn.call(init_state.has(k), "stateChanged payload includes key '%s'" % k)
+		assert_fn.call(init_state.get("locationId", "") == "over-sea", "Initial stateChanged locationId is over-sea")
+		assert_fn.call(init_state.get("activeFinishBinding", "") == "native", "Initial stateChanged activeFinishBinding is native")
 
 	# 2. Verify embedded mode UI suppression and restore
 	var ui_layer := main.get_node("PresentationUiLayer") as CanvasLayer
@@ -448,6 +472,28 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 
 	assert_fn.call(bridge.dispatch_command("nextShow", []), "nextShow")
 	assert_fn.call(director.active_preset.id != "studio-test", "nextShow switched preset")
+
+	# setSceneCombo atomic live update + single rebuild + stateChanged emission
+	log.clear()
+	var combo_rebuilds := [0]
+	var on_combo_rebuild := func(_c: Variant, _p: Variant) -> void:
+		combo_rebuilds[0] = int(combo_rebuilds[0]) + 1
+	director.course_built.connect(on_combo_rebuild)
+	assert_fn.call(
+		bridge.dispatch_command("setSceneCombo", ['{"locationId":"over-sea","raceTypeId":"show","finishTypeId":"endless","ruleConfig":{"staggeredSolo":true}}']),
+		"setSceneCombo valid JSON"
+	)
+	director.course_built.disconnect(on_combo_rebuild)
+	assert_fn.call(director.active_preset.race_type_id == "show", "setSceneCombo updated race_type_id to show")
+	assert_fn.call(director.active_preset.start_mode == "show", "setSceneCombo synced start_mode to show")
+	assert_fn.call(director.active_preset.finish_type_id == "endless", "setSceneCombo updated finish_type_id to endless")
+	assert_fn.call(int(combo_rebuilds[0]) == 1, "setSceneCombo triggered single round rebuild")
+	var combo_state: Dictionary = log.latest("stateChanged").get("payload", {})
+	assert_fn.call(combo_state.get("locationId", "") == "over-sea", "stateChanged reports locationId=over-sea")
+	assert_fn.call(combo_state.get("raceTypeId", "") == "show", "stateChanged reports raceTypeId=show")
+	assert_fn.call(combo_state.get("finishTypeId", "") == "endless", "stateChanged reports finishTypeId=endless")
+	assert_fn.call(combo_state.get("activeFinishBinding", "") == "none", "stateChanged reports activeFinishBinding=none")
+	assert_fn.call(not bridge.dispatch_command("setSceneCombo", ["{bad-combo"]), "Malformed setSceneCombo ignored live")
 
 	# 4. Verify diagnostics emission at 0.5s interval
 	log.clear()

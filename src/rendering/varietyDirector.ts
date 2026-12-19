@@ -1,4 +1,11 @@
-import { cloneShowPreset } from '../storage';
+import {
+  cloneShowPreset,
+  DEFAULT_FINISH_TYPE_ID,
+  DEFAULT_LOCATION_ID,
+  DEFAULT_RACE_TYPE_ID,
+  ENDLESS_FINISH_TYPE_ID,
+  SCENE_CATALOG,
+} from '../storage';
 import type { FleetPresetId, LightingMode, ShowPreset } from '../types';
 
 const FALLBACK_TRACK_STYLES: readonly string[] = [
@@ -38,15 +45,33 @@ export function pickNextVarietyShow(
   }
 
   const base = cloneShowPreset(current);
-  const styleIdx = Math.abs(Math.floor(roundIndex)) % FALLBACK_TRACK_STYLES.length;
-  const fleetIdx = Math.abs(Math.floor(roundIndex)) % FALLBACK_FLEETS.length;
+  const idx = Math.abs(Math.floor(roundIndex));
+  const styleIdx = idx % FALLBACK_TRACK_STYLES.length;
+  const fleetIdx = idx % FALLBACK_FLEETS.length;
   const lightingMode: LightingMode = roundIndex % 3 === 0 ? 'sunset' : 'day';
+
+  const locations = SCENE_CATALOG.locations;
+  const raceTypes = SCENE_CATALOG.raceTypes;
+  const finishPool = SCENE_CATALOG.finishTypes.filter((f) => f.id !== ENDLESS_FINISH_TYPE_ID);
+  const nextLocation = locations[idx % Math.max(1, locations.length)];
+  const nextRace = raceTypes[idx % Math.max(1, raceTypes.length)];
+  const nextFinish = finishPool[idx % Math.max(1, finishPool.length)];
+  const nextRaceId = nextRace?.id ?? DEFAULT_RACE_TYPE_ID;
+  const nextFinishId = nextFinish?.id ?? DEFAULT_FINISH_TYPE_ID;
 
   return {
     ...base,
     trackStyleId: FALLBACK_TRACK_STYLES[styleIdx],
     fleetId: FALLBACK_FLEETS[fleetIdx],
     lightingMode,
+    locationId: nextLocation?.id ?? DEFAULT_LOCATION_ID,
+    raceTypeId: nextRaceId,
+    runMode: nextRaceId,
+    startMode: nextRaceId === 'show' ? 'show' : 'race',
+    finishTypeId: nextFinishId,
+    finishMode: nextFinishId,
+    ruleConfig: nextRace ? { ...nextRace.defaultRuleConfig } : {},
+    finishConfig: nextFinish ? { ...nextFinish.defaultFinishConfig } : {},
     autoVariety: true,
     physics: {
       ...base.physics,

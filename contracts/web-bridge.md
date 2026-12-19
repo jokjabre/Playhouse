@@ -49,6 +49,7 @@ When running on Web (`OS.has_feature("web")`), Godot registers a global JavaScri
 ```ts
 export interface PlayhouseGodotApi {
   loadPreset(presetJson: string): void;
+  setSceneCombo(comboJson: string): void;
   setPaused(paused: boolean): void;
   nextShow(): void;
   shuffleTrack(): void;
@@ -78,6 +79,7 @@ export interface PlayhouseGodotApi {
 | Method | Parameters | Valid Values / Constraints | Godot Behavior |
 | :--- | :--- | :--- | :--- |
 | **`loadPreset`** | `presetJson: string` | JSON string of either a raw `ShowPreset` object (per `show-preset.schema.json`) or a wrapped export envelope `{ "app": "playhouse-show", "version": 1, "preset": ShowPreset }`. | Parses JSON via `PresetLoader.parse_preset_json`, clamps/sanitizes all known fields, preserves unknown extension fields, applies to `ShowDirector.load_preset(...)`, and emits `stateChanged`. |
+| **`setSceneCombo`** | `comboJson: string` | JSON string containing any non-empty subset of `{ locationId?, raceTypeId?, finishTypeId?, ruleConfig?, finishConfig? }`. | Atomically updates the active preset's scene composition axes on `ShowDirector.set_scene_combo(...)` (syncing legacy `startMode`), performs a single round rebuild, and emits `stateChanged`. |
 | **`setPaused`** | `paused: boolean` | `true` \| `false` | Calls `ShowDirector.pause()` when `true` or `ShowDirector.resume()` when `false`; emits `stateChanged`. |
 | **`nextShow`** | *(none)* | — | Advances to the next preset in the catalog (`ShowDirector.next_show()`, respecting `autoVariety`); emits `stateChanged`. |
 | **`shuffleTrack`** | *(none)* | — | Clears `lockedSeed` and generates a fresh procedural track (`ShowDirector.shuffle_track()`); emits `stateChanged`. |
@@ -175,6 +177,10 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
 {
   "activePresetId": "builtin-tv-rainbow",
   "activePresetName": "Rainbow Ocean Splash",
+  "locationId": "over-sea",
+  "raceTypeId": "race",
+  "finishTypeId": "ocean-splash",
+  "activeFinishBinding": "native",
   "paused": false,
   "cameraMode": "tv",
   "lightingMode": "day",
@@ -193,6 +199,10 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
 | :--- | :--- | :--- | :--- |
 | `activePresetId` | `string` | Non-empty string | Active `ShowPreset.id`. |
 | `activePresetName` | `string` | Non-empty string | Active `ShowPreset.name`. |
+| `locationId` | `string` | Catalog location ID (default `"over-sea"`) | Active scene location ID. |
+| `raceTypeId` | `string` | Catalog race type ID (default `"race"`) | Active race/event rule type ID. |
+| `finishTypeId` | `string` | Catalog finish type ID (default `"ocean-splash"`) | Active finish type ID. |
+| `activeFinishBinding` | `string` | `"native"` \| `"adaptive"` \| `"none"` | Resolved binding between active `locationId` capabilities and `finishTypeId` (`"native"` when location natively supports it, `"adaptive"` when using an adaptive finish rig, `"none"` for endless/no-rig finishes). |
 | `paused` | `boolean` | `true` \| `false` | Whether simulation stepping is paused. |
 | `cameraMode` | `string` | `"auto"` \| `"tv"` \| `"chase"` \| `"front"` \| `"flyby"` \| `"hood"` \| `"custom"` | Active canonical camera mode. |
 | `lightingMode` | `string` | `"day"` \| `"sunset"` \| `"night"` | Active lighting preset. |

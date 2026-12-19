@@ -52,6 +52,13 @@ func start(camera: Camera3D) -> void:
 	sky_mat.shader = SkyDome.SKY_DOME_SHADER
 	_add_warmup_mesh(root, tiny_quad, sky_mat)
 
+	var world_prop_shader := load("res://src/rendering/shaders/world_prop.gdshader") as Shader
+	if world_prop_shader != null:
+		var world_prop_mat := ShaderMaterial.new()
+		world_prop_mat.shader = world_prop_shader
+		_add_warmup_mesh(root, tiny_quad, world_prop_mat)
+		_add_warmup_multimesh(root, tiny_quad, world_prop_mat, true, false)
+
 	# Warm up core StandardMaterial3D PSO permutations (opaque textured+vertex-color deck,
 	# opaque vertex-color props/hardware, clear alpha track/trough, transparent foam/shadow,
 	# additive flame, and unshaded vertex-color particles).

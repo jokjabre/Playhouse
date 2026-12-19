@@ -43,21 +43,21 @@ static func find_nearest_racer_ahead(
 
 
 static func compute_auto_pilot_input_into(
-	_racer: SimTypes.RacerStateData,
-	_course: SimTypes.TrackCourseData,
-	_all_racers: Array,
-	_dt: float,
-	_spatial_index: SpatialIndex.TrackSpatialIndex = null,
+	racer: SimTypes.RacerStateData,
+	course: SimTypes.TrackCourseData,
+	all_racers: Array,
+	dt: float,
+	spatial_index: SpatialIndex.TrackSpatialIndex = null,
 	out_input: SimTypes.ControlInputData = null
 ) -> SimTypes.ControlInputData:
-	var res := out_input if out_input != null else SimTypes.ControlInputData.new()
-	res.steer = 0.0
-	res.tuck = false
-	res.brake = false
-	res.throttle = 0.0
-	res.air_pitch = 0.0
-	res.drive_mode = "auto"
-	return res
+	return AiTactics.compute_input_into(
+		racer,
+		course,
+		all_racers,
+		dt,
+		spatial_index,
+		out_input
+	)
 
 
 static func compute_auto_pilot_input(

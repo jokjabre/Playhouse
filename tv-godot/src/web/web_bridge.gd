@@ -16,6 +16,7 @@ const LEGACY_CAMERA_MIGRATION: Dictionary = {
 }
 
 signal load_preset_requested(preset_dict: Dictionary)
+signal set_scene_combo_requested(combo_dict: Dictionary)
 signal set_paused_requested(paused: bool)
 signal next_show_requested()
 signal shuffle_track_requested()
@@ -177,9 +178,33 @@ static func resolve_camera_mode_migration(raw_mode: String) -> Dictionary:
 	return {}
 
 
+static func parse_scene_combo_json(combo_json: String) -> Dictionary:
+	var trimmed := combo_json.strip_edges()
+	if trimmed.is_empty():
+		return {}
+
+	var json := JSON.new()
+	if json.parse(trimmed) != OK:
+		return {}
+
+	if not (json.data is Dictionary):
+		return {}
+
+	var d := json.data as Dictionary
+	var has_combo_key := (
+		d.has("locationId") or d.has("location_id")
+		or d.has("raceTypeId") or d.has("race_type_id")
+		or d.has("finishTypeId") or d.has("finish_type_id")
+		or d.has("ruleConfig") or d.has("rule_config")
+		or d.has("finishConfig") or d.has("finish_config")
+	)
+	return d if has_combo_key else {}
+
+
 func _setup_command_handlers() -> void:
 	_command_handlers = {
 		"loadPreset": Callable(self, &"_cmd_load_preset"),
+		"setSceneCombo": Callable(self, &"_cmd_set_scene_combo"),
 		"setPaused": Callable(self, &"_cmd_set_paused"),
 		"nextShow": Callable(self, &"_cmd_next_show"),
 		"shuffleTrack": Callable(self, &"_cmd_shuffle_track"),
@@ -215,6 +240,16 @@ func _cmd_load_preset(args: Array) -> bool:
 	if preset_dict.is_empty():
 		return false
 	load_preset_requested.emit(preset_dict)
+	return true
+
+
+func _cmd_set_scene_combo(args: Array) -> bool:
+	if args.is_empty() or not (args[0] is String):
+		return false
+	var combo_dict: Dictionary = parse_scene_combo_json(args[0] as String)
+	if combo_dict.is_empty():
+		return false
+	set_scene_combo_requested.emit(combo_dict)
 	return true
 
 

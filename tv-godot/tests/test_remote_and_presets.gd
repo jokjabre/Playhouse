@@ -60,6 +60,7 @@ class MockHttpTransport extends FirebaseRestClient.HttpTransport:
 func run_tests(assert_fn: Callable) -> void:
 	_test_preset_loader_builtin_catalog(assert_fn)
 	_test_preset_loader_sanitization_and_extensions(assert_fn)
+	_test_scene_catalog_and_v3_migration(assert_fn)
 	_test_registries_and_fallbacks(assert_fn)
 	_test_firestore_typed_value_roundtrip(assert_fn)
 	_test_room_code_alphabet_and_dedup(assert_fn)
@@ -69,9 +70,12 @@ func run_tests(assert_fn: Callable) -> void:
 
 func _test_preset_loader_builtin_catalog(assert_fn: Callable) -> void:
 	var catalog := PresetLoader.load_catalog(PresetLoader.DEFAULT_BUILTIN_PATH, false)
-	assert_fn.call(catalog.schema_version == 2, "Builtin catalog schemaVersion should be 2")
+	assert_fn.call(catalog.schema_version == 3, "Builtin catalog schemaVersion should be 3")
 	assert_fn.call(catalog.factory_preset != null, "Factory preset should load")
 	assert_fn.call(catalog.factory_preset.id == "factory-default", "Factory preset ID should match")
+	assert_fn.call(catalog.factory_preset.location_id == "over-sea", "Factory preset location_id is over-sea")
+	assert_fn.call(catalog.factory_preset.race_type_id == "race", "Factory preset race_type_id is race")
+	assert_fn.call(catalog.factory_preset.finish_type_id == "ocean-splash", "Factory preset finish_type_id is ocean-splash")
 	assert_fn.call(catalog.builtin_presets.size() == 6, "Expected 6 builtinPresets in builtin-presets.json")
 
 	var expected_ids := [
@@ -88,9 +92,12 @@ func _test_preset_loader_builtin_catalog(assert_fn: Callable) -> void:
 		assert_fn.call(not p.name.is_empty(), "Preset %s has non-empty name" % p.id)
 		assert_fn.call(p.car_count >= 1 and p.car_count <= 16, "Preset %s carCount within bounds" % p.id)
 		assert_fn.call(p.locked_seed == null, "Builtin preset %s lockedSeed is null" % p.id)
+		assert_fn.call(p.location_id == "over-sea", "Builtin preset %s location_id is over-sea" % p.id)
+		assert_fn.call(p.finish_type_id == "ocean-splash", "Builtin preset %s finish_type_id is ocean-splash" % p.id)
 
 	var show_preset := catalog.builtin_presets[2]
 	assert_fn.call(show_preset.start_mode == "show", "One-by-one show preset has startMode == show")
+	assert_fn.call(show_preset.race_type_id == "show", "One-by-one show preset has raceTypeId == show")
 	var night_preset := catalog.builtin_presets[3]
 	assert_fn.call(night_preset.lighting_mode == "night", "Night patrol preset has lightingMode == night")
 	assert_fn.call(night_preset.siren_mode == "continuous", "Night patrol preset has sirenMode == continuous")
@@ -138,16 +145,72 @@ func _test_preset_loader_sanitization_and_extensions(assert_fn: Callable) -> voi
 	})
 	assert_fn.call(off_clean.physics.prevent_fall_off_track == false, "Explicit preventFallOffTrack=false preserved")
 	assert_fn.call(off_clean.to_dict()["physics"]["preventFallOffTrack"] == false, "to_dict preserves preventFallOffTrack=false")
-	assert_fn.call(clean.extra_fields.get("runMode", "") == "show", "Extension field runMode preserved")
-	assert_fn.call(clean.extra_fields.get("finishMode", "") == "ocean-splash", "Extension field finishMode preserved")
-	assert_fn.call(clean.extra_fields.get("locationId", "") == "over-sea", "Extension field locationId preserved")
+	assert_fn.call(clean.race_type_id == "show", "Legacy runMode promoted to race_type_id")
+	assert_fn.call(clean.start_mode == "show", "start_mode synced with promoted race_type_id")
+	assert_fn.call(clean.finish_type_id == "ocean-splash", "Legacy finishMode promoted to finish_type_id")
+	assert_fn.call(clean.location_id == "over-sea", "locationId promoted to location_id")
+	assert_fn.call(not clean.extra_fields.has("runMode"), "Promoted runMode is not duplicated in extra_fields")
+	assert_fn.call(not clean.extra_fields.has("finishMode"), "Promoted finishMode is not duplicated in extra_fields")
+	assert_fn.call(not clean.extra_fields.has("locationId"), "Promoted locationId is not duplicated in extra_fields")
 	assert_fn.call(
 		clean.extra_fields.get("futureExtension", {}).get("nestedFlag", false) == true,
 		"Unknown nested extension field preserved"
 	)
 
 	var round_tripped := clean.to_dict()
-	assert_fn.call(round_tripped.get("locationId", "") == "over-sea", "to_dict preserves extra_fields")
+	assert_fn.call(round_tripped.get("locationId", "") == "over-sea", "to_dict exports promoted locationId")
+	assert_fn.call(round_tripped.get("raceTypeId", "") == "show", "to_dict exports promoted raceTypeId")
+	assert_fn.call(round_tripped.get("finishTypeId", "") == "ocean-splash", "to_dict exports promoted finishTypeId")
+	assert_fn.call(round_tripped.get("runMode", "") == "show", "to_dict syncs legacy runMode mirror")
+	assert_fn.call(round_tripped.get("finishMode", "") == "ocean-splash", "to_dict syncs legacy finishMode mirror")
+
+
+func _test_scene_catalog_and_v3_migration(assert_fn: Callable) -> void:
+	var scene_cat := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+	assert_fn.call(scene_cat.schema_version == 1, "SceneCatalog schemaVersion is 1")
+	assert_fn.call(scene_cat.get_location("over-sea") != null, "SceneCatalog contains over-sea location")
+	assert_fn.call(scene_cat.get_race_type("race") != null and scene_cat.get_race_type("show") != null, "SceneCatalog contains race and show")
+	assert_fn.call(scene_cat.get_finish_type("ocean-splash") != null and scene_cat.get_finish_type("endless") != null, "SceneCatalog contains ocean-splash and endless")
+
+	assert_fn.call(SceneCatalogLoader.resolve_finish_binding("over-sea", "ocean-splash", scene_cat) == "native", "over-sea + ocean-splash resolves native")
+	assert_fn.call(SceneCatalogLoader.resolve_finish_binding("over-sea", "endless", scene_cat) == "none", "over-sea + endless resolves none")
+
+	var bedroom := SceneCatalogLoader.LocationMeta.new()
+	bedroom.id = "bedroom"
+	bedroom.name = "Bedroom"
+	bedroom.category = "enclosed"
+	bedroom.capabilities = ["indoor-floor", "wall-shelf"]
+	scene_cat.locations.append(bedroom)
+	scene_cat.rebuild_indexes()
+	assert_fn.call(SceneCatalogLoader.resolve_finish_binding("bedroom", "ocean-splash", scene_cat) == "adaptive", "bedroom + ocean-splash resolves adaptive water-canister")
+
+	# Legacy v2 startMode='show' migrates to race_type_id='show'
+	var from_start := PresetLoader.from_dict_sanitized({"schemaVersion": 2, "id": "v2-s", "name": "V2 Show", "startMode": "show"})
+	assert_fn.call(from_start.race_type_id == "show" and from_start.start_mode == "show", "v2 startMode=show migrates to race_type_id=show")
+
+	# Legacy v2 trackStyleId='endless-no-finish' migrates to finish_type_id='endless'
+	var from_endless := PresetLoader.from_dict_sanitized({"schemaVersion": 2, "id": "v2-e", "name": "V2 Endless", "trackStyleId": "endless-no-finish"})
+	assert_fn.call(from_endless.finish_type_id == "endless", "v2 endless-no-finish migrates to finish_type_id=endless")
+
+	# v3 explicit fields + unknown nested ruleConfig/finishConfig preserved losslessly
+	var v3_custom := PresetLoader.from_dict_sanitized({
+		"schemaVersion": 3,
+		"id": "v3-pursuit",
+		"name": "Bedroom Pursuit",
+		"startMode": "show",
+		"locationId": "bedroom",
+		"raceTypeId": "pursuit",
+		"finishTypeId": "shelf-dock",
+		"ruleConfig": {"copCount": 3, "nested": {"active": true}},
+		"finishConfig": {"shelfSlotCount": 8},
+	})
+	assert_fn.call(v3_custom.location_id == "bedroom", "v3 locationId preserved")
+	assert_fn.call(v3_custom.race_type_id == "pursuit", "v3 raceTypeId overrides startMode")
+	assert_fn.call(v3_custom.start_mode == "race", "v3 non-show raceTypeId syncs start_mode=race")
+	assert_fn.call(v3_custom.finish_type_id == "shelf-dock", "v3 finishTypeId preserved")
+	assert_fn.call(int(v3_custom.rule_config.get("copCount", 0)) == 3, "v3 ruleConfig preserved")
+	assert_fn.call(bool(v3_custom.rule_config.get("nested", {}).get("active", false)) == true, "v3 nested ruleConfig preserved")
+	assert_fn.call(int(v3_custom.finish_config.get("shelfSlotCount", 0)) == 8, "v3 finishConfig preserved")
 
 
 func _test_registries_and_fallbacks(assert_fn: Callable) -> void:
@@ -337,6 +400,35 @@ func _test_remote_mock_transport_and_show_director(assert_fn: Callable) -> void:
 	director.step(0.8)
 	assert_fn.call(director.quality_mode == "tv-low", "set-quality updated ShowDirector.quality_mode to tv-low")
 	assert_fn.call(director.get_remote_room_state().graphics_quality == "tv-low", "RemoteRoomStateData exports graphics_quality=tv-low")
+
+	# 3d. Mock `set-scene-combo` remote command (atomic update + single round rebuild)
+	var combo_rebuilds := [0]
+	var on_combo_rebuild := func(_c: Variant, _p: Variant) -> void:
+		combo_rebuilds[0] = int(combo_rebuilds[0]) + 1
+	director.course_built.connect(on_combo_rebuild)
+	mock_transport.next_get_doc = {
+		"fields": {
+			"expiresAt": FirebaseRestClient.encode_firestore_value(future_exp),
+			"lastCommand": FirebaseRestClient.encode_firestore_value({
+				"id": "cmd-combo-5",
+				"type": "set-scene-combo",
+				"locationId": "over-sea",
+				"raceTypeId": "show",
+				"finishTypeId": "endless",
+			}),
+		}
+	}
+	director.step(0.8)
+	director.course_built.disconnect(on_combo_rebuild)
+	assert_fn.call(director.active_preset.location_id == "over-sea", "set-scene-combo updated location_id")
+	assert_fn.call(director.active_preset.race_type_id == "show" and director.active_preset.start_mode == "show", "set-scene-combo updated race_type_id & start_mode")
+	assert_fn.call(director.active_preset.finish_type_id == "endless", "set-scene-combo updated finish_type_id")
+	assert_fn.call(int(combo_rebuilds[0]) == 1, "set-scene-combo triggered exactly one round rebuild")
+	var combo_room_state := director.get_remote_room_state()
+	assert_fn.call(combo_room_state.location_id == "over-sea", "RemoteRoomStateData exports location_id")
+	assert_fn.call(combo_room_state.race_type_id == "show", "RemoteRoomStateData exports race_type_id")
+	assert_fn.call(combo_room_state.finish_type_id == "endless", "RemoteRoomStateData exports finish_type_id")
+	assert_fn.call(director.get_active_finish_binding() == "none", "get_active_finish_binding returns none for endless")
 
 	# 4. Mock unknown command -> safely ignored without error
 	var before_id := director.active_preset.id

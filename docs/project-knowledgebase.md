@@ -92,3 +92,18 @@ TypeScript and GDScript share no compiler. Any change to `ChassisId` MUST update
 - **Verification strategy:**
   - Verify `tv-godot/` simulation, track, contract, and mesh invariants first with the headless Godot test suite (`bash scripts/gis-godot.sh test` — runs in seconds with no GPU).
   - Keep any Playwright browser verification minimal, avoid prolonged 3D canvas loops, and always close sessions immediately (`playwright-cli close-all`).
+
+---
+
+## 5. World Building Prop Pipeline & Full-Engine Policy
+
+### Full Standard Godot 4.4.1 Templates During Development
+- `docker/godot-android/build-web.sh` and `docker/godot-android/build-apk.sh` default to **full standard Godot 4.4.1 export templates** during World Building so all engine modules (`gltf`, `godot_physics_3d`, `noise`, `webp`, `raycast`) are available without restriction.
+- Keep `docker/godot-android/stripped-templates/custom.py` intact for the **post-World-Building re-strip audit**. Set `PLAYHOUSE_USE_STRIPPED_TEMPLATES=1` only after re-auditing active modules and rebuilding stripped templates.
+
+### Hybrid Procedural + `.glb` Prop Authoring (`PropBatchHelper`)
+- Author architectural room shells and track-aligned terrain as merged procedural `ArrayMesh` geometry (`PropBatchHelper.build_merged_box_mesh()`), repeated scenery/clutter as 1-draw-call `MultiMeshInstance3D` batches (`PropBatchHelper.create_multimesh_batch()`), and hero landmarks as low-poly `.glb` / `.tscn` assets under `tv-godot/assets/props/<category>/<name>.glb`.
+- Load hero props via `PropBatchHelper.instantiate_prop(path, true)` so every imported `MeshInstance3D` surface automatically receives `res://src/rendering/shaders/world_prop.gdshader` (preserving albedo color/texture, vertex color, roughness, and metallic) and inherits F5 camera sightline see-through cutouts automatically.
+- Wire every `EnvironmentProvider` into standardized `RenderQualityProfile.env_detail_level` tiers (`0 = tv-low`, `1 = medium`, `2 = high`) via `PropBatchHelper.apply_detail_tier(...)`.
+- **Target Budgets:** `< 50` total draw calls/frame on Android TV (`<= 16` location environment, `<= 4` adaptive finish rig), `<= 45k` location triangles on `high` (`<= 25k` medium, `<= 12k` tv-low), and zero per-frame heap allocations inside `update_environment()` / `update_rig()`.
+

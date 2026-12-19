@@ -1,7 +1,7 @@
 class_name SimulationStep extends RefCounted
 ## Zero-allocation fixed physics sub-step coordinator, buffer packer, and round-completion helpers.
 
-const EVENT_STRIDE: int = 7
+const EVENT_STRIDE: int = 10
 const STATE_FLOAT_STRIDE: int = 42
 
 const FLAG_AIRBORNE: int = 1 << 0
@@ -43,6 +43,10 @@ class SubStepParams extends RefCounted:
 	var spatial_index: SpatialIndex.TrackSpatialIndex = null
 	var state_buffer: StateBuffer = null
 	var scratch: RigidBody.PhysicsScratch = null
+	var rule_set: EventRuleSet = null
+	var rule_config: Dictionary = {}
+	var finish_controller: FinishController = null
+	var finish_ctx: FinishTypes.FinishRuntimeContext = null
 
 
 class StateBuffer extends RefCounted:
@@ -72,11 +76,17 @@ var state_buffer: StateBuffer = StateBuffer.new()
 var _solo_racers: Array = [null]
 var _ai_input: SimTypes.ControlInputData = SimTypes.ControlInputData.new()
 var _default_manual: SimTypes.ControlInputData = SimTypes.ControlInputData.new()
+var _mod_scratch: RuleTypes.PhysicsModifierData = RuleTypes.PhysicsModifierData.new()
+var _mod_scratch_b: RuleTypes.PhysicsModifierData = RuleTypes.PhysicsModifierData.new()
+var _rule_ctx: RuleTypes.RuleTickContext = RuleTypes.RuleTickContext.new()
 
 var _ensured_capacity: int = 0
 static var _static_solo_racers: Array = [null]
 static var _static_ai_input: SimTypes.ControlInputData = null
 static var _static_default_manual: SimTypes.ControlInputData = null
+static var _static_mod_scratch: RuleTypes.PhysicsModifierData = null
+static var _static_mod_scratch_b: RuleTypes.PhysicsModifierData = null
+static var _static_rule_ctx: RuleTypes.RuleTickContext = null
 
 
 func ensure_capacity(racer_count: int) -> void:
@@ -109,7 +119,10 @@ func step_sub_step(params: SubStepParams) -> SpatialIndex.TrackSpatialIndex:
 		params,
 		_solo_racers,
 		_ai_input,
-		_default_manual
+		_default_manual,
+		_mod_scratch,
+		_mod_scratch_b,
+		_rule_ctx
 	)
 	return spatial_index
 
@@ -199,11 +212,20 @@ static func step_simulation_sub_step(params: SubStepParams) -> SpatialIndex.Trac
 		_static_ai_input = SimTypes.ControlInputData.new()
 	if _static_default_manual == null:
 		_static_default_manual = SimTypes.ControlInputData.new()
+	if _static_mod_scratch == null:
+		_static_mod_scratch = RuleTypes.PhysicsModifierData.new()
+	if _static_mod_scratch_b == null:
+		_static_mod_scratch_b = RuleTypes.PhysicsModifierData.new()
+	if _static_rule_ctx == null:
+		_static_rule_ctx = RuleTypes.RuleTickContext.new()
 	return _step_simulation_core(
 		params,
 		_static_solo_racers,
 		_static_ai_input,
-		_static_default_manual
+		_static_default_manual,
+		_static_mod_scratch,
+		_static_mod_scratch_b,
+		_static_rule_ctx
 	)
 
 
@@ -211,7 +233,10 @@ static func _step_simulation_core(
 	params: SubStepParams,
 	solo_racers: Array,
 	ai_input_scratch: SimTypes.ControlInputData,
-	default_manual: SimTypes.ControlInputData
+	default_manual: SimTypes.ControlInputData,
+	mod_scratch: RuleTypes.PhysicsModifierData,
+	mod_scratch_b: RuleTypes.PhysicsModifierData,
+	rule_ctx: RuleTypes.RuleTickContext
 ) -> SpatialIndex.TrackSpatialIndex:
 	var racers: Array = params.racers
 	var course: SimTypes.TrackCourseData = params.course
@@ -226,6 +251,7 @@ static func _step_simulation_core(
 	var sc: RigidBody.PhysicsScratch = params.scratch if params.scratch != null else RigidBody.get_default_scratch()
 	var buf: StateBuffer = params.state_buffer
 	var has_events: bool = buf != null
+	var rule_set: EventRuleSet = params.rule_set
 
 	var n: int = racers.size()
 	if has_events:
@@ -234,13 +260,34 @@ static func _step_simulation_core(
 	var grid: Array[StartingGrid.GridRacerState] = sc.sync_grid_racers(racers)
 	sc.grid_ready = true
 	sc.sync_physics_config_cache(cfg)
+	var loop_len: float = course.total_length if course.is_closed_loop else 0.0
 	var spatial_idx: SpatialIndex.TrackSpatialIndex = params.spatial_index
 	if n > 1:
-		spatial_idx = SpatialIndex.build_track_spatial_index(racers, spatial_idx, grid)
+		spatial_idx = SpatialIndex.build_track_spatial_index(racers, spatial_idx, grid, loop_len)
 	var active_show_car: StartingGrid.GridRacerState = null
 	if params.is_show_mode and not racers.is_empty():
 		var show_idx: int = params.show_active_index if (params.show_active_index >= 0 and params.show_active_index < n) else 0
 		active_show_car = grid[show_idx]
+
+	var finish_ctrl: FinishController = params.finish_controller
+	var finish_ctx: FinishTypes.FinishRuntimeContext = params.finish_ctx
+	if finish_ctx != null:
+		finish_ctx.course = course
+		finish_ctx.physics_config = cfg
+		finish_ctx.race_time = params.race_time
+		finish_ctx.scratch = sc
+
+	if rule_set != null and rule_ctx != null:
+		rule_ctx.racers = racers
+		rule_ctx.grid_racers = grid
+		rule_ctx.course = course
+		rule_ctx.spatial_index = spatial_idx
+		rule_ctx.rule_config = params.rule_config
+		rule_ctx.dt = params.sub_dt
+		rule_ctx.race_time = params.race_time
+		rule_ctx.show_active_index = params.show_active_index
+		rule_ctx.show_car_elapsed = params.show_car_elapsed
+		rule_ctx.active_show_car = active_show_car
 
 	var active_count: int = 0
 	var any_respawned: bool = false
@@ -268,8 +315,16 @@ static func _step_simulation_core(
 				r, course, racers, params.sub_dt, spatial_idx, ai_input_scratch
 			)
 
+		var active_mod: RuleTypes.PhysicsModifierData = null
+		if rule_set != null and mod_scratch != null:
+			mod_scratch.reset()
+			rule_set.resolve_racer_modifiers(r, rule_ctx, mod_scratch)
+			active_mod = mod_scratch
+
 		if is_show_solo:
 			solo_racers[0] = r
+			if finish_ctx != null:
+				finish_ctx.race_time = params.show_car_elapsed
 			TrackPhysics.step_grid_racer_physics(
 				r,
 				course,
@@ -281,9 +336,14 @@ static func _step_simulation_core(
 				cfg,
 				null,
 				-1,
-				sc
+				sc,
+				active_mod,
+				finish_ctrl,
+				finish_ctx
 			)
 		else:
+			if finish_ctx != null:
+				finish_ctx.race_time = params.race_time
 			TrackPhysics.step_grid_racer_physics(
 				r,
 				course,
@@ -295,8 +355,20 @@ static func _step_simulation_core(
 				cfg,
 				spatial_idx,
 				i,
-				sc
+				sc,
+				active_mod,
+				finish_ctrl,
+				finish_ctx
 			)
+
+		if rule_set != null:
+			if r.just_completed_lap:
+				rule_set.on_lap_completed(r, r.lap, rule_ctx)
+				if r.finished and r.on_finish_spur and (course.finish_spur == null or course.finish_spur.samples.is_empty()):
+					if finish_ctrl != null and r.post_finish_mode == FinishTypes.POST_NONE:
+						finish_ctrl.on_racer_cross_finish(r, finish_ctx)
+			if r.just_splashed_ocean:
+				rule_set.on_racer_out_of_bounds(r, rule_ctx)
 
 		if r.just_respawned:
 			any_respawned = true
@@ -317,14 +389,34 @@ static func _step_simulation_core(
 				buf.events[eo + 5] = r.wall_scrub
 			if r.in_booster and r.speed > 8.0:
 				buf.events[eo + 6] = 1.0
+			if r.drift_intensity > buf.events[eo + 7]:
+				buf.events[eo + 7] = r.drift_intensity
+			if r.just_takedown_impact > buf.events[eo + 8]:
+				buf.events[eo + 8] = r.just_takedown_impact
+			if r.just_completed_lap:
+				buf.events[eo + 9] = 1.0
+
+	if rule_set != null and rule_ctx != null:
+		rule_set.step_fixed_rules(rule_ctx)
 
 	if active_count >= 2:
 		var post_index: SpatialIndex.TrackSpatialIndex = (
-			SpatialIndex.build_track_spatial_index(racers, spatial_idx, grid)
+			SpatialIndex.build_track_spatial_index(racers, spatial_idx, grid, loop_len)
 			if any_respawned
 			else spatial_idx
 		)
-		Collisions.resolve_pack_collisions(racers, cfg, post_index, sc)
+		if rule_ctx != null:
+			rule_ctx.spatial_index = post_index
+		Collisions.resolve_pack_collisions(
+			racers, cfg, post_index, sc, rule_set, rule_ctx, mod_scratch, mod_scratch_b
+		)
+		if has_events and rule_set != null:
+			for i in range(n):
+				var r: StartingGrid.GridRacerState = grid[i]
+				if r != null and r.just_takedown_impact > 0.0:
+					var eo: int = i * EVENT_STRIDE
+					if r.just_takedown_impact > buf.events[eo + 8]:
+						buf.events[eo + 8] = r.just_takedown_impact
 		sc.grid_ready = false
 		return post_index
 

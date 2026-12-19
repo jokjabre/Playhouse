@@ -10,9 +10,17 @@ import {
   serializeShowPreset,
 } from './showPresetIo';
 import {
+  SCENE_CATALOG,
+  getFinishTypeMeta,
+  getLocationMeta,
+  getRaceTypeMeta,
+  resolveFinishBinding,
+} from './sceneCatalog';
+import {
   BUILTIN_SHOW_PRESETS,
   DEFAULT_CUSTOM_CAMERA_RIG,
   FACTORY_SHOW_PRESET,
+  cloneShowPreset,
   getFactoryShowPreset,
 } from './showPresets';
 
@@ -153,17 +161,35 @@ test('getFactoryShowPreset returns an isolated clone that cannot be mutated acro
   assert.equal(second.customCamera.fov, DEFAULT_CUSTOM_CAMERA_RIG.fov);
 });
 
-test('sanitizeShowPreset defaults schemaVersion to 2 and preserves forward-compatible v2 extensions', () => {
+test('sanitizeShowPreset defaults schemaVersion to 3 and migrates v1/v2 scene fields deterministically', () => {
   const defaulted = sanitizeShowPreset({
     id: 'legacy-no-version',
     name: 'Legacy Preset',
   });
-  assert.equal(defaulted.schemaVersion, 2);
+  assert.equal(defaulted.schemaVersion, 3);
+  assert.equal(defaulted.locationId, 'over-sea');
+  assert.equal(defaulted.raceTypeId, 'race');
+  assert.equal(defaulted.finishTypeId, 'ocean-splash');
+  assert.deepEqual(defaulted.ruleConfig, {});
+  assert.deepEqual(defaulted.finishConfig, {});
 
-  const extended = sanitizeShowPreset({
+  // v1/v2 startMode='show' -> raceTypeId='show'
+  const fromStartMode = sanitizeShowPreset({
+    schemaVersion: 2,
+    id: 'v2-show',
+    name: 'Legacy Show',
+    startMode: 'show',
+  });
+  assert.equal(fromStartMode.raceTypeId, 'show');
+  assert.equal(fromStartMode.runMode, 'show');
+  assert.equal(fromStartMode.startMode, 'show');
+
+  // v2 runMode takes priority over startMode, syncing startMode
+  const fromRunMode = sanitizeShowPreset({
     schemaVersion: 2,
     id: 'ext-preset',
     name: 'Extended Preset',
+    startMode: 'race',
     runMode: 'show',
     finishMode: 'ocean-splash',
     locationId: 'over-sea',
@@ -173,34 +199,85 @@ test('sanitizeShowPreset defaults schemaVersion to 2 and preserves forward-compa
       icon: 'police-siren',
     },
   });
-
-  assert.equal(extended.schemaVersion, 2);
-  assert.equal(extended.runMode, 'show');
-  assert.equal(extended.finishMode, 'ocean-splash');
-  assert.equal(extended.locationId, 'over-sea');
-  assert.deepEqual(extended.thumbnailHint, {
+  assert.equal(fromRunMode.schemaVersion, 2);
+  assert.equal(fromRunMode.raceTypeId, 'show');
+  assert.equal(fromRunMode.startMode, 'show');
+  assert.equal(fromRunMode.runMode, 'show');
+  assert.equal(fromRunMode.finishTypeId, 'ocean-splash');
+  assert.equal(fromRunMode.finishMode, 'ocean-splash');
+  assert.equal(fromRunMode.locationId, 'over-sea');
+  assert.deepEqual(fromRunMode.thumbnailHint, {
     accentHex: '#FF6B2B',
     badgeLabel: 'NIGHT',
     icon: 'police-siren',
   });
 
-  const reparsed = parseShowPresetJson(serializeShowPreset(extended));
+  // v2 trackStyleId='endless-no-finish' migrates finishTypeId -> 'endless'
+  const fromEndless = sanitizeShowPreset({
+    schemaVersion: 2,
+    id: 'legacy-endless',
+    name: 'Legacy Endless',
+    trackStyleId: 'endless-no-finish',
+  });
+  assert.equal(fromEndless.finishTypeId, 'endless');
+  assert.equal(fromEndless.finishMode, 'endless');
+
+  // v3 explicit raceTypeId/finishTypeId + unknown nested ruleConfig/finishConfig round-trip
+  const v3Custom = sanitizeShowPreset({
+    schemaVersion: 3,
+    id: 'v3-pursuit',
+    name: 'Bedroom Pursuit',
+    startMode: 'show',
+    locationId: 'bedroom',
+    raceTypeId: 'pursuit',
+    finishTypeId: 'shelf-dock',
+    ruleConfig: { copCount: 3, takedownBias: 0.75, nested: { enabled: true } },
+    finishConfig: { shelfSlotCount: 8, preferAdaptiveRig: true },
+  });
+  assert.equal(v3Custom.locationId, 'bedroom');
+  assert.equal(v3Custom.raceTypeId, 'pursuit');
+  assert.equal(v3Custom.startMode, 'race');
+  assert.equal(v3Custom.runMode, 'pursuit');
+  assert.equal(v3Custom.finishTypeId, 'shelf-dock');
+  assert.equal(v3Custom.finishMode, 'shelf-dock');
+  assert.deepEqual(v3Custom.ruleConfig, {
+    copCount: 3,
+    takedownBias: 0.75,
+    nested: { enabled: true },
+  });
+  assert.deepEqual(v3Custom.finishConfig, { shelfSlotCount: 8, preferAdaptiveRig: true });
+
+  const cloned = cloneShowPreset(v3Custom);
+  (cloned.ruleConfig as Record<string, unknown>).copCount = 99;
+  ((cloned.ruleConfig as Record<string, unknown>).nested as Record<string, unknown>).enabled = false;
+  assert.equal((v3Custom.ruleConfig as Record<string, unknown>).copCount, 3);
+  assert.equal(
+    ((v3Custom.ruleConfig as Record<string, unknown>).nested as Record<string, unknown>).enabled,
+    true,
+  );
+
+  const reparsed = parseShowPresetJson(serializeShowPreset(v3Custom));
   assert.ok(reparsed);
-  assert.equal(reparsed.schemaVersion, 2);
-  assert.equal(reparsed.runMode, 'show');
-  assert.equal(reparsed.finishMode, 'ocean-splash');
-  assert.equal(reparsed.locationId, 'over-sea');
-  assert.deepEqual(reparsed.thumbnailHint, extended.thumbnailHint);
+  assert.equal(reparsed.schemaVersion, 3);
+  assert.equal(reparsed.locationId, 'bedroom');
+  assert.equal(reparsed.raceTypeId, 'pursuit');
+  assert.equal(reparsed.finishTypeId, 'shelf-dock');
+  assert.deepEqual(reparsed.ruleConfig, v3Custom.ruleConfig);
+  assert.deepEqual(reparsed.finishConfig, v3Custom.finishConfig);
 });
 
-test('contracts/builtin-presets.json matches FACTORY_SHOW_PRESET and BUILTIN_SHOW_PRESETS and round-trips cleanly', () => {
-  const raw = JSON.parse(fs.readFileSync('contracts/builtin-presets.json', 'utf8')) as {
+test('contracts/builtin-presets.json and scene-catalog.json match mirrors and runtime exports', () => {
+  const builtinText = fs.readFileSync('contracts/builtin-presets.json', 'utf8');
+  const godotBuiltinText = fs.readFileSync('tv-godot/assets/contracts/builtin-presets.json', 'utf8');
+  assert.equal(godotBuiltinText, builtinText, 'Godot builtin-presets.json mirror must match contracts/');
+
+  const raw = JSON.parse(builtinText) as {
     schemaVersion: number;
     factoryPreset: Record<string, unknown>;
     builtinPresets: Array<Record<string, unknown>>;
   };
 
-  assert.equal(raw.schemaVersion, 2);
+  assert.equal(raw.schemaVersion, 3);
   assert.deepEqual(raw.factoryPreset, FACTORY_SHOW_PRESET);
   assert.deepEqual(raw.builtinPresets, BUILTIN_SHOW_PRESETS);
 
@@ -211,4 +288,37 @@ test('contracts/builtin-presets.json matches FACTORY_SHOW_PRESET and BUILTIN_SHO
     const roundTripped = sanitizeShowPreset(raw.builtinPresets[i]);
     assert.deepEqual(roundTripped, BUILTIN_SHOW_PRESETS[i]);
   }
+
+  const catalogText = fs.readFileSync('contracts/scene-catalog.json', 'utf8');
+  const godotCatalogText = fs.readFileSync('tv-godot/assets/contracts/scene-catalog.json', 'utf8');
+  assert.equal(godotCatalogText, catalogText, 'Godot scene-catalog.json mirror must match contracts/');
+
+  const parsedCatalog = JSON.parse(catalogText) as unknown;
+  assert.deepEqual(SCENE_CATALOG, parsedCatalog);
+  assert.equal(getLocationMeta('over-sea')?.category, 'open');
+  assert.equal(getRaceTypeMeta('show')?.topology, 'open-ended');
+  assert.equal(getFinishTypeMeta('ocean-splash')?.adaptiveRigId, 'water-canister');
+});
+
+test('resolveFinishBinding resolves native, adaptive, and none finish bindings cleanly', () => {
+  assert.equal(resolveFinishBinding('over-sea', 'ocean-splash'), 'native');
+  assert.equal(resolveFinishBinding('over-sea', 'endless'), 'none');
+  assert.equal(resolveFinishBinding('unknown-location', 'unknown-finish'), 'native');
+
+  const customCatalog = {
+    ...SCENE_CATALOG,
+    locations: [
+      ...SCENE_CATALOG.locations,
+      {
+        id: 'bedroom',
+        name: 'Bedroom',
+        category: 'enclosed' as const,
+        capabilities: ['indoor-floor', 'wall-shelf'],
+        defaultLighting: 'day' as const,
+        recommendedFinishes: ['ocean-splash'],
+      },
+    ],
+  };
+  assert.equal(resolveFinishBinding('bedroom', 'ocean-splash', customCatalog), 'adaptive');
+  assert.equal(resolveFinishBinding('bedroom', 'endless', customCatalog), 'none');
 });
