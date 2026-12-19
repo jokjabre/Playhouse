@@ -65,6 +65,12 @@ const SPEED_CYCLE: readonly number[] = [0.55, 0.8, 1.05];
 const LIGHTING_ORDER: readonly LightingMode[] = ['day', 'sunset', 'night'];
 const DRIVE_ORDER: readonly DriveMode[] = ['auto', 'simple', 'expert'];
 
+function stripVolatile(show: ShowPreset): Omit<ShowPreset, 'createdAt'> {
+  const copy = { ...show };
+  delete copy.createdAt;
+  return copy;
+}
+
 function getNextSpeed(current: number): number {
   let nearestIdx = 0;
   for (let i = 1; i < SPEED_CYCLE.length; i++) {
@@ -161,6 +167,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const paramShowId = initialParams.get('show');
 
   const [activeShow, setActiveShow] = useState<ShowPreset>(() => loadInitialShow(initialParams));
+  const [baselineShow, setBaselineShow] = useState<ShowPreset>(() => cloneShowPreset(activeShow));
   const [uiTier, setUiTier] = useState<UiTier>('live');
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('fleet');
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -241,6 +248,11 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const hasEmergencyVehicles = useMemo(
     () => fleetHasEmergencyVehicles(activeShow.fleetId, activeShow.customFleetSlots),
     [activeShow.fleetId, activeShow.customFleetSlots],
+  );
+
+  const isModified = useMemo(
+    () => JSON.stringify(stripVolatile(activeShow)) !== JSON.stringify(stripVolatile(baselineShow)),
+    [activeShow, baselineShow],
   );
 
   const registerDiagListener = useCallback((listener: DiagnosticsListener) => {
@@ -345,7 +357,9 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   }, []);
 
   const handleSelectPreset = useCallback((preset: ShowPreset) => {
-    setActiveShow(cloneShowPreset(preset));
+    const cloned = cloneShowPreset(preset);
+    setActiveShow(cloned);
+    setBaselineShow(cloneShowPreset(cloned));
     setProceduralSeed(preset.lockedSeed ?? createFreshSeed());
     setEndlessStage(1);
     setLastSnapshot(null);
@@ -383,6 +397,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       const updatedList = saveUserShowPreset(toSave);
       setUserShows(updatedList);
       setActiveShow(toSave);
+      setBaselineShow(cloneShowPreset(toSave));
     },
     [activeShow],
   );
@@ -398,6 +413,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const handleResetFactory = useCallback(() => {
     const factory = resetToFactoryShowPreset();
     setActiveShow(factory);
+    setBaselineShow(cloneShowPreset(factory));
     setProceduralSeed(createFreshSeed());
     setEndlessStage(1);
     setLastSnapshot(null);
@@ -781,6 +797,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           <Suspense fallback={null}>
             <LineupDrawer
               activeShow={activeShow}
+              isModified={isModified}
               allPresets={allPresets}
               favoriteIds={favoriteIds}
               autoVariety={Boolean(activeShow.autoVariety)}
@@ -793,6 +810,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               onOpenGarage={handleOpenGarage}
               onEditInWorkshop={handleEditInWorkshop}
               onSelectPreset={handleSelectPreset}
+              onSaveShow={handleSaveShowAs}
               onSaveShowAs={handleSaveShowAs}
               onDeletePreset={handleDeleteShow}
               onToggleFavorite={handleToggleFavorite}

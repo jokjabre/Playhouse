@@ -66,3 +66,9 @@ Status: SUCCESS
 - **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
 - **Changes:** Created `src/ui/lineup/{NowPlayingTab.tsx,LineupRow.tsx,surpriseMix.ts}` and `src/ui/controls/{scenePickerHelpers.ts,LocationPicker.tsx,RaceTypePicker.tsx,FinishTypePicker.tsx,TrackStylePicker.tsx,CarCountStepper.tsx,DriveModePicker.tsx,TimeOfDayPicker.tsx,VisualThemePicker.tsx,AudioSirensControl.tsx,PhysicsStylePicker.tsx}`; updated `src/ui/lineup/LineupDrawer.tsx` (default tab `'now'`), `src/App.tsx`, `src/ui/controls/VisualsControl.tsx`, `src/ui/studio/{SceneComposerSection,TrackTab,FleetTab,LookAndSoundTab,PhysicsTab}.tsx`.
 - **Deviations:** None (`StudioInspector` tabs kept compiling via re-composed pickers until W4 deletes/trims them).
+
+## T3.3 — Modified indicator & Save
+- **Model tier:** `flash`
+- **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
+- **Changes:** Created `src/ui/controls/ShowSaveBar.tsx`; updated `src/ui/lineup/LineupDrawer.tsx` (`lineup-footer` with `ShowSaveBar`), `src/App.tsx` (`baselineShow`, `stripVolatile`, `isModified`).
+- **Deviations:** Extracted `ShowSaveBar` into `src/ui/controls/ShowSaveBar.tsx` for clean reuse in W4 Workshop header.

@@ -1,6 +1,7 @@
 import { LayoutList, Library, PlayCircle, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { DriveMode, ShowPreset } from '../../types';
+import { ShowSaveBar } from '../controls/ShowSaveBar';
 import { isBackKey } from '../navigation/tvNavigation';
 import type { InspectorTabId } from '../studio/StudioInspector';
 import { type LibrarySubTabId, LibraryTab } from './LibraryTab';
@@ -10,6 +11,7 @@ export type LineupTabId = 'now' | 'library';
 
 export interface LineupDrawerProps {
   activeShow: ShowPreset;
+  isModified?: boolean;
   allPresets: ShowPreset[];
   favoriteIds: string[];
   autoVariety: boolean;
@@ -25,6 +27,7 @@ export interface LineupDrawerProps {
   onOpenGarage: () => void;
   onEditInWorkshop: (tab: InspectorTabId) => void;
   onSelectPreset: (preset: ShowPreset) => void;
+  onSaveShow?: (name: string) => void;
   onSaveShowAs: (name: string) => void;
   onDeletePreset: (id: string) => void;
   onToggleFavorite: (id: string) => void;
@@ -35,6 +38,7 @@ export interface LineupDrawerProps {
 
 export function LineupDrawer({
   activeShow,
+  isModified = false,
   allPresets,
   favoriteIds,
   autoVariety,
@@ -50,6 +54,7 @@ export function LineupDrawer({
   onOpenGarage,
   onEditInWorkshop,
   onSelectPreset,
+  onSaveShow,
   onSaveShowAs,
   onDeletePreset,
   onToggleFavorite,
@@ -194,6 +199,19 @@ export function LineupDrawer({
             />
           )}
         </div>
+
+        {isModified && (
+          <footer data-testid="lineup-footer">
+            <ShowSaveBar
+              showId={activeShow.id}
+              showName={activeShow.name}
+              builtIn={Boolean(activeShow.builtIn)}
+              isModified={isModified}
+              onSaveShow={onSaveShow ?? onSaveShowAs}
+              variant="footer"
+            />
+          </footer>
+        )}
       </aside>
     </>
   );
