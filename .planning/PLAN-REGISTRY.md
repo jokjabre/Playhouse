@@ -12,6 +12,6 @@ Orchestrators MUST update this file when a phase starts, finishes, or is cancell
 | [ui-declutter](ui-declutter/PLAN.md) | W0 — Baseline & guardrails | finished | c049cc1 |
 | | W1 — Settings modal & FPS relocation | finished | 1d60cfb |
 | | W2 — HUD split: corners + ribbon | finished | 6764c07 |
-| | W3 — Lineup drawer (Selector) | finished | T3.3 complete |
-| | W4 — Workshop drawer (Editor) + deep-links | empty | |
+| | W3 — Lineup drawer (Selector) | finished | d4bb7b2 |
+| | W4 — Workshop drawer (Editor) + deep-links | started | T4.1 complete |
 | | W5 — Mobile pass, docs, final verification | empty | |

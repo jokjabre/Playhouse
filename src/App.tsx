@@ -57,9 +57,11 @@ import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
 import { loadPinFpsPreference, savePinFpsPreference } from './ui/hud/fpsPinPreference';
 import { useLowFpsWarning } from './ui/hud/useLowFpsWarning';
 import type { DiagnosticsListener } from './ui/hud/useRenderDiagnostics';
+import type { LineupTabId } from './ui/lineup/LineupDrawer';
+import type { LineupRowId } from './ui/lineup/NowPlayingTab';
 import { isBackKey, useTvSpatialNavigation } from './ui/navigation/tvNavigation';
 import type { SettingsSectionId } from './ui/settings/SettingsModal';
-import type { InspectorTabId } from './ui/studio/StudioInspector';
+import type { WorkshopTabId } from './ui/workshop/WorkshopDrawer';
 
 const SPEED_CYCLE: readonly number[] = [0.55, 0.8, 1.05];
 const LIGHTING_ORDER: readonly LightingMode[] = ['day', 'sunset', 'night'];
@@ -91,9 +93,9 @@ const LineupDrawer = lazy(() =>
     import('./ui/lineup/LineupDrawer').then((m) => ({ default: m.LineupDrawer })),
   ),
 );
-const StudioInspector = lazy(() =>
+const WorkshopDrawer = lazy(() =>
   importWithChunkRecovery(() =>
-    import('./ui/studio/StudioInspector').then((m) => ({ default: m.StudioInspector })),
+    import('./ui/workshop/WorkshopDrawer').then((m) => ({ default: m.WorkshopDrawer })),
   ),
 );
 const SettingsModal = lazy(() =>
@@ -169,7 +171,9 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [activeShow, setActiveShow] = useState<ShowPreset>(() => loadInitialShow(initialParams));
   const [baselineShow, setBaselineShow] = useState<ShowPreset>(() => cloneShowPreset(activeShow));
   const [uiTier, setUiTier] = useState<UiTier>('live');
-  const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('fleet');
+  const [workshopTab, setWorkshopTab] = useState<WorkshopTabId>('track');
+  const [lineupTab, setLineupTab] = useState<LineupTabId>('now');
+  const [lineupRow, setLineupRow] = useState<LineupRowId | null>(null);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [driveMode, setDriveMode] = useState<DriveMode>('auto');
   const autoPilot = driveMode === 'auto';
@@ -618,6 +622,14 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   }, []);
 
   const handleOpenLineup = useCallback(() => {
+    setLineupRow(null);
+    setLineupTab('now');
+    setUiTier('lineup');
+  }, []);
+
+  const handleOpenLineupRow = useCallback((rowId: LineupRowId) => {
+    setLineupRow(rowId);
+    setLineupTab('now');
     setUiTier('lineup');
   }, []);
 
@@ -625,8 +637,8 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setUiTier('garage');
   }, []);
 
-  const handleEditInWorkshop = useCallback((tab: InspectorTabId) => {
-    setInspectorTab(tab);
+  const handleEditInWorkshop = useCallback((tab: WorkshopTabId) => {
+    setWorkshopTab(tab);
     setUiTier('workshop');
   }, []);
 
@@ -803,6 +815,8 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               autoVariety={Boolean(activeShow.autoVariety)}
               driveMode={driveMode}
               useCustomPlayerCar={useCustomPlayerCar}
+              initialTab={lineupTab}
+              initialRow={lineupRow}
               onChangeShow={handleChangeShow}
               onShuffleTrack={handleShuffleTrack}
               onSelectDriveMode={handleSelectDriveMode}
@@ -825,9 +839,10 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
 
         {!cleanRecordingMode && uiTier === 'workshop' && (
           <Suspense fallback={null}>
-            <StudioInspector
+            <WorkshopDrawer
               activeShow={activeShow}
-              initialTab={inspectorTab}
+              isModified={isModified}
+              initialTab={workshopTab}
               currentSeed={proceduralSeed}
               driveMode={driveMode}
               viewportFraming={viewportFraming}
@@ -836,8 +851,10 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               recorderStatus={recorder.recorderStatus}
               recordedSeconds={recorder.recordedSeconds}
               onChangeShow={handleChangeShow}
+              onSaveShow={handleSaveShowAs}
               onSelectDriveMode={handleSelectDriveMode}
               onOpenGarage={handleOpenGarage}
+              onOpenLineupRow={handleOpenLineupRow}
               onNudgePack={handleNudgePack}
               onToggleSeedLock={handleToggleSeedLock}
               onApplySeed={handleApplySeed}
@@ -846,7 +863,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               onToggleCleanMode={handleToggleCleanRecordingMode}
               onStartRecord={recorder.handleStartRecord}
               onStopRecord={recorder.handleStopRecord}
-              onTabChange={setInspectorTab}
+              onTabChange={setWorkshopTab}
               onClose={() => setUiTier('live')}
             />
           </Suspense>
@@ -892,7 +909,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               }}
               onTitle={() => {
                 setLastSnapshot(null);
-                setUiTier('lineup');
+                handleOpenLineup();
               }}
             />
           </Suspense>

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { DriveMode, ShowPreset } from '../../types';
 import { ShowSaveBar } from '../controls/ShowSaveBar';
 import { isBackKey } from '../navigation/tvNavigation';
-import type { InspectorTabId } from '../studio/StudioInspector';
+import type { WorkshopTabId } from '../workshop/WorkshopDrawer';
 import { type LibrarySubTabId, LibraryTab } from './LibraryTab';
 import { type LineupRowId, NowPlayingTab } from './NowPlayingTab';
 
@@ -25,7 +25,7 @@ export interface LineupDrawerProps {
   onSelectDriveMode: (nextMode: DriveMode) => void;
   onToggleUseCustomPlayerCar: (value: boolean) => void;
   onOpenGarage: () => void;
-  onEditInWorkshop: (tab: InspectorTabId) => void;
+  onEditInWorkshop: (tab: WorkshopTabId) => void;
   onSelectPreset: (preset: ShowPreset) => void;
   onSaveShow?: (name: string) => void;
   onSaveShowAs: (name: string) => void;

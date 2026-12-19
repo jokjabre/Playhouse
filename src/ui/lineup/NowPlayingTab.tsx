@@ -37,7 +37,7 @@ import {
   VisualThemePicker,
   type VisualsPatch,
 } from '../controls/VisualThemePicker';
-import type { InspectorTabId } from '../studio/StudioInspector';
+import type { WorkshopTabId } from '../workshop/WorkshopDrawer';
 import { LineupRow } from './LineupRow';
 import { applySurpriseMix } from './surpriseMix';
 
@@ -65,7 +65,7 @@ export interface NowPlayingTabProps {
   onSelectDriveMode: (nextMode: DriveMode) => void;
   onToggleUseCustomPlayerCar: (value: boolean) => void;
   onOpenGarage: () => void;
-  onEditInWorkshop: (tab: InspectorTabId) => void;
+  onEditInWorkshop: (tab: WorkshopTabId) => void;
 }
 
 const DRIVE_LABELS: Record<DriveMode, string> = {
@@ -252,7 +252,7 @@ export function NowPlayingTab({
           summary={fleetSummary}
           open={openRow === 'fleet'}
           onToggle={() => handleToggleRow('fleet')}
-          onEdit={() => onEditInWorkshop('fleet')}
+          onEdit={() => onEditInWorkshop('cars')}
           editLabel="Edit Cars in Workshop"
         >
           <div className="space-y-3">
@@ -265,7 +265,7 @@ export function NowPlayingTab({
               hasCustomSlots={activeShow.customFleetSlots.length > 0}
               customSlotCount={activeShow.customFleetSlots.length}
               onSelectFleet={(fleetId) => onChangeShow((prev) => ({ ...prev, fleetId }))}
-              onOpenPackBuilder={() => onEditInWorkshop('fleet')}
+              onOpenPackBuilder={() => onEditInWorkshop('cars')}
             />
           </div>
         </LineupRow>

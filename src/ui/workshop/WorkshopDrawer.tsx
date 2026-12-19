@@ -15,17 +15,21 @@ import type {
   ShowPreset,
   ViewportFraming,
 } from '../../types';
+import { ShowSaveBar } from '../controls/ShowSaveBar';
+import type { LineupRowId } from '../lineup/NowPlayingTab';
 import { CameraDirectorTab } from './CameraDirectorTab';
 import { FleetTab } from './FleetTab';
 import { LookAndSoundTab } from './LookAndSoundTab';
 import { type PackNudgeKind, PhysicsTab } from './PhysicsTab';
+import { TabContextHeader } from './TabContextHeader';
 import { TrackTab } from './TrackTab';
 
-export type InspectorTabId = 'fleet' | 'track' | 'physics' | 'look' | 'camera';
+export type WorkshopTabId = 'track' | 'cars' | 'physics' | 'look' | 'camera';
 
-interface StudioInspectorProps {
+interface WorkshopDrawerProps {
   activeShow: ShowPreset;
-  initialTab?: InspectorTabId;
+  isModified?: boolean;
+  initialTab?: WorkshopTabId;
   currentSeed?: number;
   driveMode: DriveMode;
   viewportFraming?: ViewportFraming;
@@ -34,8 +38,10 @@ interface StudioInspectorProps {
   recorderStatus?: RecorderStatus;
   recordedSeconds?: number;
   onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
+  onSaveShow?: (name: string) => void;
   onSelectDriveMode: (nextMode: DriveMode) => void;
   onOpenGarage: () => void;
+  onOpenLineupRow?: (rowId: LineupRowId) => void;
   onNudgePack: (kind: PackNudgeKind) => void;
   onToggleSeedLock?: () => void;
   onApplySeed?: (seed: number) => void;
@@ -44,29 +50,30 @@ interface StudioInspectorProps {
   onToggleCleanMode?: () => void;
   onStartRecord?: () => void;
   onStopRecord?: () => void;
-  onTabChange?: (tab: InspectorTabId) => void;
+  onTabChange?: (tab: WorkshopTabId) => void;
   onClose: () => void;
 }
 
-const INSPECTOR_TABS: Array<{ id: InspectorTabId; label: string }> = [
-  { id: 'fleet', label: 'Fleet' },
+const WORKSHOP_TABS: Array<{ id: WorkshopTabId; label: string }> = [
   { id: 'track', label: 'Track' },
+  { id: 'cars', label: 'Cars' },
   { id: 'physics', label: 'Physics' },
   { id: 'look', label: 'Look' },
   { id: 'camera', label: 'Camera' },
 ];
 
-function InspectorTabIcon({ id }: { id: InspectorTabId }) {
-  if (id === 'fleet') return <Car className="w-3.5 h-3.5" />;
+function WorkshopTabIcon({ id }: { id: WorkshopTabId }) {
   if (id === 'track') return <Route className="w-3.5 h-3.5" />;
+  if (id === 'cars') return <Car className="w-3.5 h-3.5" />;
   if (id === 'physics') return <Gauge className="w-3.5 h-3.5" />;
   if (id === 'look') return <Palette className="w-3.5 h-3.5" />;
   return <Camera className="w-3.5 h-3.5" />;
 }
 
-export function StudioInspector({
+export function WorkshopDrawer({
   activeShow,
-  initialTab = 'fleet',
+  isModified = false,
+  initialTab = 'track',
   currentSeed = 1,
   driveMode,
   viewportFraming = 'fill',
@@ -75,8 +82,10 @@ export function StudioInspector({
   recorderStatus = 'idle',
   recordedSeconds = 0,
   onChangeShow,
+  onSaveShow,
   onSelectDriveMode,
   onOpenGarage,
+  onOpenLineupRow,
   onNudgePack,
   onToggleSeedLock = () => {},
   onApplySeed = () => {},
@@ -87,10 +96,10 @@ export function StudioInspector({
   onStopRecord = () => {},
   onTabChange,
   onClose,
-}: StudioInspectorProps) {
-  const [activeTab, setActiveTab] = useState<InspectorTabId>(initialTab);
+}: WorkshopDrawerProps) {
+  const [activeTab, setActiveTab] = useState<WorkshopTabId>(initialTab);
 
-  const handleSelectTab = (tab: InspectorTabId) => {
+  const handleSelectTab = (tab: WorkshopTabId) => {
     setActiveTab(tab);
     onTabChange?.(tab);
   };
@@ -98,27 +107,26 @@ export function StudioInspector({
   return (
     <aside
       role="dialog"
-      aria-label="Studio Inspector"
-      data-testid="studio-inspector"
-      className="fixed inset-y-0 right-0 z-30 w-full md:w-[420px] border-l border-white/15 text-slate-100 shadow-2xl flex flex-col safe-area-inset"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.94)' }}
+      aria-label="Workshop"
+      data-testid="workshop-drawer"
+      className="fixed inset-y-0 right-0 z-30 w-full md:w-[420px] border-l border-white/15 bg-slate-900/90 backdrop-blur-md text-slate-100 shadow-2xl flex flex-col safe-area-inset"
     >
       {/* Compact Header */}
       <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
           <h2 className="font-display font-bold text-sm tracking-wide text-white flex items-center gap-1.5">
             <SlidersHorizontal className="w-4 h-4 text-[#FF5A0A] shrink-0" />
-            <span>Studio Inspector</span>
+            <span>Workshop</span>
           </h2>
           <p className="text-[10px] text-slate-400 truncate">{activeShow.name}</p>
         </div>
 
         <button
           type="button"
-          data-testid="studio-close"
+          data-testid="workshop-close"
           data-tv-autofocus="true"
-          aria-label="Close Studio Inspector"
-          title="Close Studio Inspector"
+          aria-label="Close Workshop"
+          title="Close Workshop"
           onClick={onClose}
           className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/80 flex items-center justify-center cursor-pointer text-slate-200 shrink-0"
         >
@@ -126,23 +134,35 @@ export function StudioInspector({
         </button>
       </div>
 
+      {/* Modified Indicator & Save / Save as… */}
+      {isModified && onSaveShow && (
+        <ShowSaveBar
+          showId={activeShow.id}
+          showName={activeShow.name}
+          builtIn={Boolean(activeShow.builtIn)}
+          isModified={isModified}
+          onSaveShow={onSaveShow}
+          variant="inline"
+        />
+      )}
+
       {/* 5-Tab Icon Rail */}
       <div
         role="tablist"
-        aria-label="Inspector Sections"
+        aria-label="Workshop Sections"
         className="px-3 py-2 border-b border-white/10 grid grid-cols-5 gap-1 shrink-0"
       >
-        {INSPECTOR_TABS.map((tab) => {
+        {WORKSHOP_TABS.map((tab) => {
           const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
-              id={`studio-tab-${tab.id}`}
+              id={`workshop-tab-${tab.id}`}
               type="button"
               role="tab"
               aria-selected={active}
-              aria-controls={`studio-panel-${tab.id}`}
-              data-testid={`studio-tab-${tab.id}`}
+              aria-controls={`workshop-panel-${tab.id}`}
+              data-testid={`workshop-tab-${tab.id}`}
               onClick={() => handleSelectTab(tab.id)}
               className={`min-h-[42px] rounded-lg px-1 py-1.5 text-[10px] font-display font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
                 active
@@ -150,7 +170,7 @@ export function StudioInspector({
                   : 'bg-slate-800/70 text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
             >
-              <InspectorTabIcon id={tab.id} />
+              <WorkshopTabIcon id={tab.id} />
               <span className="truncate max-w-full">{tab.label}</span>
             </button>
           );
@@ -159,18 +179,16 @@ export function StudioInspector({
 
       {/* Active Tab Body */}
       <div
-        id={`studio-panel-${activeTab}`}
+        id={`workshop-panel-${activeTab}`}
         role="tabpanel"
-        aria-labelledby={`studio-tab-${activeTab}`}
+        aria-labelledby={`workshop-tab-${activeTab}`}
         className="flex-1 overflow-y-auto px-4 py-4"
       >
-        {activeTab === 'fleet' && (
-          <FleetTab
+        {onOpenLineupRow && (
+          <TabContextHeader
+            tabId={activeTab}
             activeShow={activeShow}
-            driveMode={driveMode}
-            onChangeShow={onChangeShow}
-            onSelectDriveMode={onSelectDriveMode}
-            onOpenGarage={onOpenGarage}
+            onOpenLineupRow={onOpenLineupRow}
           />
         )}
         {activeTab === 'track' && (
@@ -181,6 +199,15 @@ export function StudioInspector({
             onToggleSeedLock={onToggleSeedLock}
             onApplySeed={onApplySeed}
             onReplaySeed={onReplaySeed}
+          />
+        )}
+        {activeTab === 'cars' && (
+          <FleetTab
+            activeShow={activeShow}
+            driveMode={driveMode}
+            onChangeShow={onChangeShow}
+            onSelectDriveMode={onSelectDriveMode}
+            onOpenGarage={onOpenGarage}
           />
         )}
         {activeTab === 'physics' && (

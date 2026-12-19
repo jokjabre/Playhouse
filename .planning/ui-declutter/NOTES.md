@@ -72,3 +72,9 @@ Status: SUCCESS
 - **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
 - **Changes:** Created `src/ui/controls/ShowSaveBar.tsx`; updated `src/ui/lineup/LineupDrawer.tsx` (`lineup-footer` with `ShowSaveBar`), `src/App.tsx` (`baselineShow`, `stripVolatile`, `isModified`).
 - **Deviations:** Extracted `ShowSaveBar` into `src/ui/controls/ShowSaveBar.tsx` for clean reuse in W4 Workshop header.
+
+## T4.1 — Rename & restructure inspector → Workshop
+- **Model tier:** `pro`
+- **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
+- **Changes:** Moved `src/ui/studio/*.tsx` → `src/ui/workshop/` (`StudioInspector.tsx` → `WorkshopDrawer.tsx`), created `src/ui/workshop/TabContextHeader.tsx`, exported `WorkshopTabId = 'track' | 'cars' | 'physics' | 'look' | 'camera'`, wired `ShowSaveBar` + Lineup deep-links (`handleOpenLineupRow`) in `src/App.tsx`, `LineupDrawer.tsx`, `NowPlayingTab.tsx`.
+- **Deviations:** None.
