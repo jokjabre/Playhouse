@@ -42,3 +42,9 @@ Status: SUCCESS
 - **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
 - **Changes:** Created `src/ui/hud/useLowFpsWarning.ts`; updated `src/ui/hud/RaceHud.tsx` (replaced `hud-tv-button` with `hud-settings-button`, added `hud-settings-remote-dot` and `hud-settings-perf-dot`, removed `hud-remote-paired-indicator`), `src/App.tsx` (wired `useLowFpsWarning`).
 - **Deviations:** None.
+
+## T2.1 — Decompose `RaceHud.tsx`
+- **Model tier:** `pro`
+- **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green; `RaceHud.tsx` 945 → 183 lines)
+- **Changes:** Created `src/ui/hud/{useTouchSteering.ts,useIsDesktop.ts,hudStyles.ts,HudLeftCorner.tsx,HudRibbon.tsx,HudRightCorner.tsx,CapturePopover.tsx}`; refactored `src/ui/hud/RaceHud.tsx`.
+- **Deviations:** Removed 3 unused optional props (`simMode`, `onOpenDrawer`, `onPause`) from `RaceHudProps` (zero callers).

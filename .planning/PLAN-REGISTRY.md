@@ -10,8 +10,8 @@ Orchestrators MUST update this file when a phase starts, finishes, or is cancell
 | :--- | :--- | :--- | :--- |
 | [world-building](world-building/README.md) | Foundations F1–F7 | — | Pre-dates this registry; status not tracked here yet. |
 | [ui-declutter](ui-declutter/PLAN.md) | W0 — Baseline & guardrails | finished | c049cc1 |
-| | W1 — Settings modal & FPS relocation | finished | T1.3 complete |
-| | W2 — HUD split: corners + ribbon | empty | |
+| | W1 — Settings modal & FPS relocation | finished | 1d60cfb |
+| | W2 — HUD split: corners + ribbon | started | T2.1 complete |
 | | W3 — Lineup drawer (Selector) | empty | |
 | | W4 — Workshop drawer (Editor) + deep-links | empty | |
 | | W5 — Mobile pass, docs, final verification | empty | |
