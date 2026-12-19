@@ -249,7 +249,8 @@ jobs:
           test -s dist/godot/playhouse.js
           test -s dist/godot/playhouse.wasm.gz
           test ! -e dist/godot/playhouse.wasm
-          test -s dist/godot/playhouse.pck
+          test -s dist/godot/playhouse.pck.gz
+          test ! -e dist/godot/playhouse.pck
           test -s dist/download/index.html
 
       - name: Archive channel bundle

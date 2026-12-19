@@ -325,6 +325,52 @@ export async function prefetchStaticGzipWasm(
   });
 }
 
+function isPckMagic(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= 4 &&
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x44 &&
+    bytes[2] === 0x50 &&
+    bytes[3] === 0x43
+  );
+}
+
+async function fetchPackArrayBuffer(
+  packUrl: string,
+  activeFetch: typeof fetch,
+  cacheMode: RequestCache,
+  tryStaticGzip: boolean,
+): Promise<ArrayBuffer> {
+  if (tryStaticGzip) {
+    try {
+      const gzRes = await activeFetch(`${packUrl}.gz`, { method: 'GET', cache: cacheMode });
+      const contentType = gzRes.headers?.get?.('content-type') ?? null;
+      if (gzRes.ok && !isHtmlContentType(contentType)) {
+        const rawBytes = new Uint8Array(await gzRes.arrayBuffer());
+        if (isGzipMagic(rawBytes) && typeof DecompressionStream === 'function') {
+          const decompressed = await decompressGzipBytes(rawBytes);
+          const copy = new Uint8Array(decompressed.byteLength);
+          copy.set(decompressed);
+          return copy.buffer;
+        }
+        if (isPckMagic(rawBytes)) {
+          const copy = new Uint8Array(rawBytes.byteLength);
+          copy.set(rawBytes);
+          return copy.buffer;
+        }
+      }
+    } catch {
+      // Fall back to uncompressed .pck
+    }
+  }
+
+  const packRes = await activeFetch(packUrl, { method: 'GET', cache: cacheMode });
+  if (!packRes.ok) {
+    throw new Error(`Failed loading ${packUrl} (http-${packRes.status})`);
+  }
+  return packRes.arrayBuffer();
+}
+
 export interface BootPrefetchedWasmParams {
   engine: GodotWebEngineInstance;
   godotFactory: GodotFactory;
@@ -334,6 +380,7 @@ export interface BootPrefetchedWasmParams {
   prefetchedWasm: Response;
   fetchFn?: typeof fetch;
   cacheMode?: RequestCache;
+  tryStaticGzipPack?: boolean;
   isDisposed: () => boolean;
 }
 
@@ -352,6 +399,7 @@ export async function bootEngineWithPrefetchedWasm(params: BootPrefetchedWasmPar
     prefetchedWasm,
     fetchFn,
     cacheMode = 'default',
+    tryStaticGzipPack = false,
     isDisposed,
   } = params;
   const engineConfig = engine.config;
@@ -363,15 +411,10 @@ export async function bootEngineWithPrefetchedWasm(params: BootPrefetchedWasmPar
     throw new Error('Fetch API is unavailable to download Godot pack file.');
   }
 
-  const [wasmBuffer, packRes] = await Promise.all([
+  const [wasmBuffer, packBuffer] = await Promise.all([
     prefetchedWasm.arrayBuffer(),
-    activeFetch(packUrl, { method: 'GET', cache: cacheMode }),
+    fetchPackArrayBuffer(packUrl, activeFetch, cacheMode, tryStaticGzipPack),
   ]);
-  if (isDisposed()) return;
-  if (!packRes.ok) {
-    throw new Error(`Failed loading ${packUrl} (http-${packRes.status})`);
-  }
-  const packBuffer = await packRes.arrayBuffer();
   if (isDisposed()) return;
 
   let rejectInstantiate: ((err: Error) => void) | null = null;

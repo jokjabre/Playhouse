@@ -61,7 +61,20 @@ RUN mkdir -p /src && \
     mv "/src/godot-${GODOT_VERSION}-stable" /src/godot && \
     rm -f /tmp/godot-src.tar.gz
 
-COPY custom.py compile-templates.sh /opt/playhouse-builder/
+# Official Godot Swappy Frame Pacing prebuilt static libraries for stutter-free Android TV 60 FPS
+RUN mkdir -p /tmp/swappy && \
+    curl -fsSL "https://github.com/godotengine/godot-swappy/releases/download/from-source-2025-01-31/godot-swappy.zip" -o /tmp/swappy.zip && \
+    unzip -q /tmp/swappy.zip -d /tmp/swappy && \
+    for abi in arm64-v8a armeabi-v7a x86 x86_64; do \
+      found="$(find /tmp/swappy -path "*/${abi}/libswappy_static.a" -print -quit)"; \
+      test -n "${found}" && mkdir -p "/src/godot/thirdparty/swappy-frame-pacing/${abi}" && cp -f "${found}" "/src/godot/thirdparty/swappy-frame-pacing/${abi}/libswappy_static.a"; \
+    done && \
+    rm -rf /tmp/swappy /tmp/swappy.zip && \
+    for abi in arm64-v8a armeabi-v7a x86 x86_64; do \
+      test -s "/src/godot/thirdparty/swappy-frame-pacing/${abi}/libswappy_static.a"; \
+    done
+
+COPY custom.py playhouse.build compile-templates.sh /opt/playhouse-builder/
 RUN chmod +x /opt/playhouse-builder/compile-templates.sh
 
 WORKDIR /src/godot

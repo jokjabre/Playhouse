@@ -80,22 +80,30 @@ PYEOF
 JOBS="$(nproc)"
 echo "==> Building stripped Godot 4.4.1-stable templates (target=${TARGET}, jobs=${JOBS})"
 
+BUILD_PROFILE="/opt/playhouse-builder/playhouse.build"
+
 if [[ "${TARGET}" == "web" || "${TARGET}" == "all" ]]; then
-  echo "==> Compiling Web (wasm32, nothreads, template_release)..."
+  echo "==> Compiling Web (wasm32, nothreads, template_release, optimize=size, build_profile)..."
   set +u
   # shellcheck disable=SC1091
   source /opt/emsdk/emsdk_env.sh
   set -u
-  scons platform=web target=template_release threads=no dlink_enabled=no -j"${JOBS}"
+  scons platform=web target=template_release threads=no dlink_enabled=no \
+    optimize=size module_glslang_enabled=no \
+    build_profile="${BUILD_PROFILE}" -j"${JOBS}"
   cp -f "${GODOT_DIR}/bin/godot.web.template_release.wasm32.nothreads.zip" "${OUT_DIR}/web_nothreads_release.zip"
   ls -lh "${OUT_DIR}/web_nothreads_release.zip"
 fi
 
 if [[ "${TARGET}" == "android" || "${TARGET}" == "all" ]]; then
-  echo "==> Compiling Android arm64 (template_release)..."
-  scons platform=android target=template_release arch=arm64 -j"${JOBS}"
-  echo "==> Compiling Android arm32 (template_release)..."
-  scons platform=android target=template_release arch=arm32 -j"${JOBS}"
+  echo "==> Compiling Android arm64 (template_release, optimize=speed, swappy=yes, build_profile)..."
+  scons platform=android target=template_release arch=arm64 \
+    optimize=speed swappy=yes \
+    build_profile="${BUILD_PROFILE}" -j"${JOBS}"
+  echo "==> Compiling Android arm32 (template_release, optimize=speed, swappy=yes, build_profile)..."
+  scons platform=android target=template_release arch=arm32 \
+    optimize=speed swappy=yes \
+    build_profile="${BUILD_PROFILE}" -j"${JOBS}"
   echo "==> Packaging Android release template via Gradle..."
   pushd "${GODOT_DIR}/platform/android/java" >/dev/null
   ./gradlew generateGodotTemplates
@@ -106,13 +114,13 @@ fi
 
 echo "4.4.1.stable" > "${OUT_DIR}/version.txt"
 
-python3 - "${OUT_DIR}" "${GODOT_DIR}/custom.py" <<'PYEOF'
+python3 - "${OUT_DIR}" "${GODOT_DIR}/custom.py" "${BUILD_PROFILE}" <<'PYEOF'
 import hashlib
 import json
 import os
 import sys
 
-out_dir, custom_py = sys.argv[1], sys.argv[2]
+out_dir, custom_py, build_profile = sys.argv[1], sys.argv[2], sys.argv[3]
 
 def sha256_file(path):
     h = hashlib.sha256()
@@ -124,6 +132,7 @@ def sha256_file(path):
 manifest = {
     "godotVersion": "4.4.1.stable",
     "customPySha256": sha256_file(custom_py),
+    "playhouseBuildSha256": sha256_file(build_profile),
     "artifacts": {},
 }
 for name in ("web_nothreads_release.zip", "android_release.apk"):

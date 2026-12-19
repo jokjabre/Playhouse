@@ -3,7 +3,6 @@
 
 target = "template_release"
 debug_symbols = "no"
-optimize = "size"
 lto = "full"
 deprecated = "no"
 openxr = "no"
@@ -16,9 +15,9 @@ module_text_server_fb_enabled = "yes"
 module_freetype_enabled = "yes"
 module_mbedtls_enabled = "yes"
 module_regex_enabled = "yes"
-module_png_enabled = "yes"
 
 # Disabled heavy / unused modules
+module_astcenc_enabled = "no"
 module_text_server_adv_enabled = "no"
 module_godot_physics_2d_enabled = "no"
 module_godot_physics_3d_enabled = "no"

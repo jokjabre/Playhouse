@@ -112,14 +112,29 @@ function buildStandaloneGodotHtml(rawHtml: string): string {
 			}
 
 			if (wasmBytes) {
-				const packRes = await boundFetch('./playhouse.pck');
-				if (!packRes.ok) {
-					throw new Error('Failed loading playhouse.pck (HTTP ' + packRes.status + ')');
+				let packBuffer = null;
+				try {
+					const pckGzRes = await boundFetch('./playhouse.pck.gz');
+					if (pckGzRes.ok) {
+						const rawPck = new Uint8Array(await pckGzRes.arrayBuffer());
+						if (rawPck.byteLength >= 2 && rawPck[0] === 0x1f && rawPck[1] === 0x8b && typeof DecompressionStream === 'function') {
+							const pckStream = new Blob([rawPck]).stream().pipeThrough(new DecompressionStream('gzip'));
+							packBuffer = await new Response(pckStream).arrayBuffer();
+						} else if (rawPck.byteLength >= 4 && rawPck[0] === 0x47 && rawPck[1] === 0x44 && rawPck[2] === 0x50 && rawPck[3] === 0x43) {
+							packBuffer = rawPck.buffer;
+						}
+					}
+				} catch (_e) {
+					packBuffer = null;
 				}
-				const [wasmBuffer, packBuffer] = await Promise.all([
-					Promise.resolve(wasmBytes),
-					packRes.arrayBuffer(),
-				]);
+				if (!packBuffer) {
+					const packRes = await boundFetch('./playhouse.pck');
+					if (!packRes.ok) {
+						throw new Error('Failed loading playhouse.pck (HTTP ' + packRes.status + ')');
+					}
+					packBuffer = await packRes.arrayBuffer();
+				}
+				const wasmBuffer = wasmBytes;
 
 				const wasmResponse = new Response(wasmBuffer, {
 					status: 200,
@@ -582,6 +597,15 @@ function godotStaticGzipBuildPlugin(): Plugin {
         fs.unlinkSync(wasmPath);
       }
 
+      const pckPath = path.join(distGodotDir, 'playhouse.pck');
+      const pckGzPath = path.join(distGodotDir, 'playhouse.pck.gz');
+      if (fs.existsSync(pckPath)) {
+        const rawPck = fs.readFileSync(pckPath);
+        const gzippedPck = zlib.gzipSync(rawPck, { level: 9 });
+        fs.writeFileSync(pckGzPath, gzippedPck);
+        fs.unlinkSync(pckPath);
+      }
+
       for (const unusedAsset of ['playhouse.png', 'playhouse.icon.png', 'playhouse.apple-touch-icon.png']) {
         const target = path.join(distGodotDir, unusedAsset);
         if (fs.existsSync(target)) {
@@ -658,7 +682,7 @@ export default defineConfig(() => {
           navigateFallbackDenylist,
           runtimeCaching: [
             {
-              urlPattern: /\/godot\/.*\.(?:js|wasm(?:\.gz)?|pck)$/i,
+              urlPattern: /\/godot\/.*\.(?:js|wasm(?:\.gz)?|pck(?:\.gz)?)$/i,
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'godot-engine-cache',

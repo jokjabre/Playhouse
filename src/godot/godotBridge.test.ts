@@ -672,15 +672,17 @@ test('prefetchStaticGzipWasm decompresses gzipped WASM, handles raw WASM, and re
   assert.equal(res404, null);
 });
 
-test('loadGodotWebEngine in production mode boots from static playhouse.wasm.gz without probing .chunks.json', async () => {
+test('loadGodotWebEngine in production mode boots from static playhouse.wasm.gz and playhouse.pck.gz (with .pck fallback)', async () => {
   const minimalWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
   const gzippedWasm = new Uint8Array(gzipSync(minimalWasm));
-  const packBytes = new Uint8Array([0x47, 0x44, 0x50, 0x43]);
+  const packBytes = new Uint8Array([0x47, 0x44, 0x50, 0x43, 0x01, 0x02]);
+  const gzippedPack = new Uint8Array(gzipSync(packBytes));
   const win: GodotBridgeWindowLike = {};
   const fakeApi = createNoopApi();
   const fetchedUrls: string[] = [];
   let instantiated = false;
   let copiedPackPath = '';
+  let copiedPackBytes: Uint8Array = new Uint8Array();
 
   class RealLikeGodotEngine {
     rtenv: GodotRuntimeModule | null = null;
@@ -707,6 +709,12 @@ test('loadGodotWebEngine in production mode boots from static playhouse.wasm.gz 
       return new Response(gzippedWasm, {
         status: 200,
         headers: { 'content-type': 'application/octet-stream', 'content-length': String(gzippedWasm.byteLength) },
+      });
+    }
+    if (url === './godot/playhouse.pck.gz') {
+      return new Response(gzippedPack, {
+        status: 200,
+        headers: { 'content-type': 'application/octet-stream' },
       });
     }
     if (url === './godot/playhouse.pck') {
@@ -738,8 +746,9 @@ test('loadGodotWebEngine in production mode boots from static playhouse.wasm.gz 
             return {
               initFS: async () => {},
               initConfig: () => {},
-              copyToFS: (path) => {
+              copyToFS: (path, buf) => {
                 copiedPackPath = path;
+                copiedPackBytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
               },
               callMain: () => {
                 win.PlayhouseGodot = fakeApi;
@@ -756,10 +765,13 @@ test('loadGodotWebEngine in production mode boots from static playhouse.wasm.gz 
 
   assert.equal(instantiated, true);
   assert.equal(copiedPackPath, 'playhouse.pck');
+  assert.deepEqual(copiedPackBytes, packBytes);
   assert.equal(bridge.mode, 'godot');
   assert.equal(bridge.isReady, true);
   assert.equal(fetchedUrls.some((u) => u.includes('.chunks.json')), false);
   assert.ok(fetchedUrls.includes('./godot/playhouse.wasm.gz'));
+  assert.ok(fetchedUrls.includes('./godot/playhouse.pck.gz'));
+  assert.equal(fetchedUrls.includes('./godot/playhouse.pck'), false);
   bridge.dispose();
 });
 

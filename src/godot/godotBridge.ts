@@ -613,6 +613,7 @@ export function loadGodotWebEngine(
             prefetchedWasm,
             fetchFn: deps.fetchFn,
             cacheMode: chunkedEnabled ? 'no-store' : 'default',
+            tryStaticGzipPack: !chunkedEnabled,
             isDisposed: () => disposed,
           });
         } else {
