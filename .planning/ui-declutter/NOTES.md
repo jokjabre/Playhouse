@@ -96,3 +96,20 @@ Status: SUCCESS
 - **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
 - **Changes:** Updated `docs/settings-glossary.md` (§2 surfaces, §2.1 placement rule, §3 New Home column).
 - **Deviations:** None.
+
+## T5.3 — Final verification
+- **Date:** 2026-12-19
+- **Verification Results:**
+  - `npm run lint`: PASS (`tsc --noEmit`)
+  - `npm test`: PASS (26/26 passed across `showPresets.test.ts`, `godotBridge.test.ts`, `firestoreRest.test.ts`)
+  - `npm run build`: PASS (`vite build` + PWA precache 34 entries / 872.87 KiB)
+  - `grep -rn "'shows'\|'inspector'\|StudioInspector\|ShowsPanel\|TvDevicesModal\|fpsSlot" src`: PASS (0 matches, exit 1)
+  - `git diff --stat db31705..HEAD -- src/ui/remote/RemoteControllerView.tsx contracts/ src/godot/godotBridge.ts src/storage/ src/cloud/ tv-godot/`: PASS (completely empty)
+- **Playwright Headless Smoke Test (`vite preview`, `1280x720`):**
+  - App load (`hud-lineup-button`, `hud-workshop-button`, `hud-settings-button` visible): PASS (note: `cleanTvView` defaults to `true`, so if >5s elapses without pointer activity the HUD auto-hides with `data-hud-hidden="true"` and wakes on `pointermove`)
+  - Open & close Lineup (`hud-lineup-button` → `lineup-close`): PASS
+  - Open & close Workshop (`hud-workshop-button` → `workshop-close`): PASS
+  - Open & close Settings (`hud-settings-button` → `settings-close`): PASS
+  - `Escape` closes topmost overlay (Lineup, Workshop, Settings): PASS
+  - Uncaught `pageerror`s: 0 (`[]`)
+  - React/JS console errors: 0 (pre-existing `public/godot/playhouse.js` / `playhouse.pck` WASM engine booted in headless Chromium and logged pre-existing Godot/WebGL messages: `editor/movie_writer/*` & `PhysicsServer3D/2D` dummy warnings, GDScript `Image.create()` parse/compile errors in `res://src/ui/qr_matrix.gd:88` / `res://src/app/shader_warmup.gd:58` / `res://src/main.gd:0`, and Chromium WebGL `GPU stall due to ReadPixels` warnings).
