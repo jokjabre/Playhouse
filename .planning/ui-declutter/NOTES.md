@@ -54,3 +54,9 @@ Status: SUCCESS
 - **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
 - **Changes:** Created `src/ui/hud/CameraSplitButton.tsx`; updated `src/types/index.ts` (`UiTier = 'live' | 'lineup' | 'workshop' | 'garage'`), `src/ui/hud/{HudLeftCorner,HudRibbon,HudRightCorner,CapturePopover,RaceHud}.tsx`, `src/App.tsx` (renamed handlers & updated all `'shows'`/`'inspector'` references).
 - **Deviations:** None (`hud-garage-button` hidden when `driveMode === 'auto'`; mobile `< md` fallback buttons kept until W5).
+
+## T3.1 — Lineup drawer shell + Library tab
+- **Model tier:** `pro`
+- **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green; 1 transient timing flake in `godotBridge.test.ts` on first run passed cleanly on rerun)
+- **Changes:** Created `src/ui/lineup/{LineupDrawer.tsx,LibraryTab.tsx}`; updated `src/App.tsx`, `src/ui/community/CommunityBrowser.tsx`, `src/ui/settings/{DevicesSection.tsx,SettingsModal.tsx}`; deleted `src/ui/menus/ShowsPanel.tsx`.
+- **Deviations:** None (`CommunityBrowser` non-compact grid switched from `md:grid-cols-2` to `grid-cols-1` to fit 480px drawer).

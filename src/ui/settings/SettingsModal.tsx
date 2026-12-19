@@ -25,7 +25,6 @@ export interface SettingsModalProps {
   activeShowName?: string;
   savedTvRoomCode?: string | null;
   remoteRoomCode?: string | null;
-  autoVariety: boolean;
   cleanTvView: boolean;
   graphicsTier: GraphicsTier;
   graphicsSource: GraphicsProfileSource;
@@ -37,7 +36,6 @@ export interface SettingsModalProps {
   onTogglePinFps: (pinned: boolean) => void;
   onSendToTv: () => void;
   onOpenPairModal: () => void;
-  onToggleAutoVariety: (value: boolean) => void;
   onToggleCleanTvView: (value: boolean) => void;
   onResetFactory: () => void;
 }
@@ -63,7 +61,6 @@ export function SettingsModal({
   activeShowName = 'Active Show',
   savedTvRoomCode,
   remoteRoomCode,
-  autoVariety,
   cleanTvView,
   graphicsTier,
   graphicsSource,
@@ -75,7 +72,6 @@ export function SettingsModal({
   onTogglePinFps,
   onSendToTv,
   onOpenPairModal,
-  onToggleAutoVariety,
   onToggleCleanTvView,
   onResetFactory,
 }: SettingsModalProps) {
@@ -124,10 +120,8 @@ export function SettingsModal({
         activeShowName={activeShowName}
         savedTvRoomCode={savedTvRoomCode}
         remoteRoomCode={remoteRoomCode}
-        autoVariety={autoVariety}
         onSendToTv={onSendToTv}
         onOpenPairModal={onOpenPairModal}
-        onToggleAutoVariety={onToggleAutoVariety}
       />
     ),
     app: () => <GetAppSection />,

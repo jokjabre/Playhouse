@@ -266,7 +266,7 @@ export function CommunityBrowser({
           </p>
         </div>
       ) : (
-        <div className={compact ? 'space-y-2' : 'grid grid-cols-1 md:grid-cols-2 gap-2.5'}>
+        <div className={compact ? 'space-y-2' : 'grid grid-cols-1 gap-2.5'}>
           {visibleItems.map((item) => {
             const isFav = favoriteIds.includes(item.id);
             const isLiked = likedIds.includes(item.id);

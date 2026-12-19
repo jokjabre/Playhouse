@@ -80,9 +80,9 @@ const GodotViewport = lazy(() =>
     import('./godot/GodotViewport').then((m) => ({ default: m.GodotViewport })),
   ),
 );
-const ShowsPanel = lazy(() =>
+const LineupDrawer = lazy(() =>
   importWithChunkRecovery(() =>
-    import('./ui/menus/ShowsPanel').then((m) => ({ default: m.ShowsPanel })),
+    import('./ui/lineup/LineupDrawer').then((m) => ({ default: m.LineupDrawer })),
   ),
 );
 const StudioInspector = lazy(() =>
@@ -774,14 +774,18 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       >
         {!cleanRecordingMode && uiTier === 'lineup' && (
           <Suspense fallback={null}>
-            <ShowsPanel
+            <LineupDrawer
               activeShow={activeShow}
               allPresets={allPresets}
               favoriteIds={favoriteIds}
+              autoVariety={Boolean(activeShow.autoVariety)}
               onSelectPreset={handleSelectPreset}
               onSaveShowAs={handleSaveShowAs}
               onDeletePreset={handleDeleteShow}
               onToggleFavorite={handleToggleFavorite}
+              onToggleAutoVariety={(value) =>
+                setActiveShow((prev) => ({ ...prev, autoVariety: value }))
+              }
               onOpenPublishModal={() => setPublishModalOpen(true)}
               onClose={() => setUiTier('live')}
             />
@@ -872,7 +876,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               activeShowName={activeShow.name}
               savedTvRoomCode={tvRemote.savedTvRoomCode}
               remoteRoomCode={tvRemote.remoteRoomCode}
-              autoVariety={Boolean(activeShow.autoVariety)}
               cleanTvView={cleanTvView}
               graphicsTier={resolvedGraphicsTier}
               graphicsSource={graphicsProfileSource}
@@ -884,9 +887,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               onTogglePinFps={handleTogglePinFps}
               onSendToTv={() => tvRemote.sendPresetToTv(activeShow)}
               onOpenPairModal={() => setPairModalOpen(true)}
-              onToggleAutoVariety={(value) =>
-                setActiveShow((prev) => ({ ...prev, autoVariety: value }))
-              }
               onToggleCleanTvView={(value) => setCleanTvView(value)}
               onResetFactory={handleResetFactory}
             />
