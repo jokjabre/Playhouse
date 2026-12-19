@@ -69,3 +69,5 @@ npm run lint
 npm test
 npm run build
 ```
+When changing anything inside `tv-godot/`, also run `./scripts/gis-godot.sh test` (checking output for any `SCRIPT ERROR:` lines, not just exit code `0`), rebuild the Web export (`./scripts/gis-godot.sh build-web`), and review **`tv-godot/AGENTS.md` §5** for finish-system, camera-handoff, and headless-test pitfalls.
+

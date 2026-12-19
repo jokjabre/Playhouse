@@ -78,3 +78,14 @@ Only create or update `tv-godot/tests/test_<module>.gd` (exposing `func run_test
 **Skip unit testing** for UI/HUD/navigation, camera feel, manual driving feel, audio/WAV loaders, update checkers, performance budgets, and trivial math/entity getters.
 
 > **Headless CLI Hang Safeguard:** Never invoke `godot --headless` ad-hoc without `--quit`, `--script`, `--import`, or `--export-release` and a `timeout` wrapper. Unsupported flags (such as `--install-android-build-template`) are ignored by Godot 4.4 and cause `main.tscn` to boot and run indefinitely. Use the wrapped scripts in `docker/godot-android/` or `scripts/gis-godot.sh`, which enforce `GODOT_TIMEOUT_SEC` bounds.
+
+---
+
+## 5. Non-Obvious Pitfalls & Lessons Learned
+
+- **Always scan `gis-godot.sh test` output for `SCRIPT ERROR:` lines (not just exit code `0`):** In Godot 4.4 GDScript, a runtime error inside a test function (such as writing a nonexistent property on a `RefCounted` class) aborts the rest of that function without failing the runner's exit code if prior assertions passed. Treat any `SCRIPT ERROR` or `Parse Error` in test logs as a failure.
+- **Always reset per-step finish outputs in `FinishRuntimeContext.clear_step_outputs()`:** Transient per-step flags (such as `camera_cue_active` and `camera_exclude_finished_racers`) must be cleared every step before early returns; otherwise a previous car's finish cue (especially in Show Mode) stays latched forever on the finish prop.
+- **Gate finish camera handoff & Show Mode countdown on `FinishController.is_racer_finish_animation_done()`:** Measure distance to the closest still-racing car (`FINISH_PROXIMITY_KEEP_M`) or start `show_next_car_timer` only after the active finisher's animation/settle finishes. When returning to racing cameras, exclude settled finishers across **every** camera mode (including `custom` anchors and `water_blend`) so finished cars never hijack follow cameras.
+- **Shape finish track geometry via `FinishController.get_endcap_spec()` & approach enclosed props from their open front:** Do not hardcode finish props at ocean `y = 0` or point Bezier control points behind `-target_fwd` (which clips through shelf dividers/backwalls). Use `get_endcap_spec()` to attach runways/kickers directly at the finish line and route enclosed-slot arcs through an open-air front portal (`KinematicArcHelper.evaluate_front_entry_slot_arc`).
+- **Do not mutate `SimulationStep.SPLASHDOWN_SAFETY_CAP_SEC`:** Legacy invariants in `tests/test_physics.gd` assert exact `11.0s` splashdown cap timing. To pace finish hold timers while trailing cars are still racing, scale `finish_hold_timer` accumulation inside `FinishController` subclasses instead.
+
