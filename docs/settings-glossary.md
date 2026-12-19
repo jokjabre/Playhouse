@@ -20,32 +20,38 @@ The current PWA splits settings across two competing right-hand drawers (`QuickD
 
 ---
 
-## 2. Redesigned Desktop-First UX Architecture
+## 2. Redesigned Desktop-First UX Architecture & Surface Homes
 
 Every existing feature is preserved and placed into a **single canonical home** across three calm, desktop-optimized surfaces (with graceful `< md` mobile collapse):
+
+### 2.1 Where New Settings Go (Placement Rule)
+- **Picked from catalog & saved in show** → **Lineup** (Left panel / modal).
+- **Hand-tuned (sliders, builders, rigs, seeds) & saved in show** → **Workshop** (Right docked inspector).
+- **Device preference, not in preset** → **Settings** (Gear modal / TV & Devices modal).
+- **Ribbon** → Live shortcuts only (never the sole home).
 
 ```mermaid
 flowchart TB
     subgraph Viewport["Full-Screen Godot 4.4 WebGL2 Canvas"]
         HUD["Top Floating Desktop Toolbar (RaceHud)"]
-        LEFT["Left Slide-Over / Modal: Shows & Community"]
-        RIGHT["Right Docked Inspector (420px): 5 Icon-Rail Tabs"]
-        MODALS["Focused Modals: TV & Devices | Garage | Publish"]
+        LEFT["Left Slide-Over / Modal: Shows & Community (Lineup)"]
+        RIGHT["Right Docked Inspector (420px): 5 Icon-Rail Tabs (Workshop)"]
+        MODALS["Focused Modals: Settings / TV & Devices | Garage | Publish"]
     end
 
     HUD -->|"Show Badge"| LEFT
     HUD -->|"Inspector Toggle"| RIGHT
-    HUD -->|"TV / Remote / Capture / Garage"| MODALS
+    HUD -->|"Settings / TV / Capture / Garage"| MODALS
 ```
 
 ### Surface Breakdown
 
 | Surface | Desktop Layout | Mobile Fallback (`< md`) | Owns |
 | :--- | :--- | :--- | :--- |
-| **Top Floating Toolbar (`RaceHud`)** | 3-zone bar: **Top-Left** (FPS + Remote Paired inline, fixing overlap), **Top-Center** (Show Badge, Play/Pause, Restart, New Track, Speed pill, Lighting pill, Drive Mode + Garage shortcut), **Top-Right** (Camera cycle, Siren cycle, Mute, Record + Capture Popover, TV & Devices button, Inspector toggle). Auto-hides when Auto-Hide HUD is on. | Collapses center quick-pills into the Inspector / Shows sheet; keeps Show Badge, Shuffle, Camera, Mute, and Menu button. | High-frequency live controls & 1-click launchers |
-| **Shows & Community Panel (`ShowsPanel`)** | Wide left slide-over (`560px` on desktop) or centered 2-column library with tabs: **Shows** (Built-in + My Saved Shows, Favorites, inline Save/Update, JSON Export/Import, Publish, Factory Reset) and **Community** (`CommunityBrowser` in a multi-column card grid). | Full-screen slide-over sheet. | Preset discovery, management, and community sharing |
-| **Desktop Studio Inspector (`StudioInspector`)** | Right docked panel (`420px` wide) with a crisp 5-tab icon rail: **Fleet**, **Track**, **Physics**, **Look**, **Camera**. Zero duplicated controls across tabs. | Full-width right drawer (`w-full`). | All deep show configuration & live tuning |
-| **TV & Devices Modal (`TvDevicesModal`)** | Centered compact modal opened from Top-Right TV button. | Centered responsive sheet. | Pair Phone/PC Remote, Send to TV, TV Auto-Variety, Auto-Hide HUD, Download Android TV APK |
+| **Top Floating Toolbar (`RaceHud`)** | 3-zone bar: **Top-Left** (FPS + Remote Paired inline), **Top-Center** (Show Badge, Play/Pause, Restart, New Track, Speed pill, Lighting pill, Drive Mode + Garage shortcut), **Top-Right** (Camera cycle, Siren cycle, Mute, Record + Capture Popover, Settings / TV & Devices button, Inspector toggle). Auto-hides when Auto-Hide HUD is on. | Collapses center quick-pills into the Inspector / Shows sheet; keeps Show Badge, Shuffle, Camera, Mute, and Menu button. | High-frequency live controls & 1-click launchers |
+| **Shows & Community Panel / Lineup (`ShowsPanel`)** | Wide left slide-over (`560px` on desktop) or centered 2-column library with tabs: **Shows** (Built-in + My Saved Shows, Favorites, inline Save/Update, JSON Export/Import, Publish, Factory Reset) and **Community** (`CommunityBrowser` in a multi-column card grid). | Full-screen slide-over sheet. | Preset discovery, management, and community sharing (Lineup) |
+| **Desktop Studio Inspector / Workshop (`StudioInspector`)** | Right docked panel (`420px` wide) with a crisp 5-tab icon rail: **Fleet**, **Track**, **Physics**, **Look**, **Camera**. Zero duplicated controls across tabs. | Full-width right drawer (`w-full`). | All deep show configuration & live tuning (Workshop) |
+| **Settings & TV / Devices Modal (`TvDevicesModal`)** | Centered compact modal opened from Top-Right Settings / TV button. | Centered responsive sheet. | Device preferences, Pair Phone/PC Remote, Send to TV, TV Auto-Variety, Auto-Hide HUD, Factory Reset, Download Android TV APK |
 | **Garage Drawer (`GarageDrawer`)** | Existing bottom 3-column dock (`max-w-[1040px]`), now reachable 1-click from Toolbar & Fleet tab regardless of drive mode, and exposing all 7 chassis & 7 liveries. | Existing 3-tab mobile dock (`Style / Wheels / Tune`). | Personal player car customization |
 
 ---

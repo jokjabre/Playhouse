@@ -14,4 +14,4 @@ Orchestrators MUST update this file when a phase starts, finishes, or is cancell
 | | W2 — HUD split: corners + ribbon | finished | 6764c07 |
 | | W3 — Lineup drawer (Selector) | finished | d4bb7b2 |
 | | W4 — Workshop drawer (Editor) + deep-links | finished | 45fca60 |
-| | W5 — Mobile pass, docs, final verification | started | T5.1 complete |
+| | W5 — Mobile pass, docs, final verification | started | T5.2 complete |

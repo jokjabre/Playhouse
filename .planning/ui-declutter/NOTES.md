@@ -90,3 +90,9 @@ Status: SUCCESS
 - **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green; Playwright Chromium screenshots verified at `375x667` and `768x1024`)
 - **Changes:** Created `src/ui/hud/{HudMobileRibbon.tsx,HudOverflowSheet.tsx}` and 6 screenshots in `.planning/ui-declutter/screenshots/`; updated `src/ui/hud/{hudStyles.ts,HudRightCorner.tsx,RaceHud.tsx,HudRibbon.tsx,CameraSplitButton.tsx}`, `src/ui/settings/SettingsModal.tsx`, `src/ui/lineup/LineupDrawer.tsx`, `src/ui/workshop/WorkshopDrawer.tsx`.
 - **Deviations:** None.
+
+## T5.2 — Docs
+- **Model tier:** `flash_lite`
+- **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
+- **Changes:** Updated `docs/settings-glossary.md` (§2 surfaces, §2.1 placement rule, §3 New Home column).
+- **Deviations:** None.
