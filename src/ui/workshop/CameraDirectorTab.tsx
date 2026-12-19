@@ -1,30 +1,18 @@
 import { RotateCcw } from 'lucide-react';
-import type { RecorderStatus } from '../../rendering/recorder/types';
 import type {
   CameraAnchor,
   CameraMode,
   CameraMotion,
   CustomCameraRig,
-  ViewportFraming,
 } from '../../types';
 import { CameraAxesControl } from '../controls/CameraAxesControl';
-import { RecorderBar } from './RecorderBar';
 
 interface CameraDirectorTabProps {
   cameraMode: CameraMode;
   customCamera: CustomCameraRig;
-  viewportFraming?: ViewportFraming;
-  cleanRecordingMode?: boolean;
-  recorderSupported?: boolean;
-  recorderStatus?: RecorderStatus;
-  recordedSeconds?: number;
   onSelectCameraMode: (mode: CameraMode) => void;
   onChangeCustomCamera: (next: CustomCameraRig) => void;
   onResetCustomCamera: () => void;
-  onChangeFraming?: (framing: ViewportFraming) => void;
-  onToggleCleanMode?: () => void;
-  onStartRecord?: () => void;
-  onStopRecord?: () => void;
 }
 
 const CAMERA_MODE_BUTTONS: Array<{ id: CameraMode; label: string; keyHint: string }> = [
@@ -53,22 +41,10 @@ const MOTION_OPTIONS: Array<{ id: CameraMotion; label: string }> = [
 export function CameraDirectorTab({
   cameraMode,
   customCamera,
-  viewportFraming = 'fill',
-  cleanRecordingMode = false,
-  recorderSupported = false,
-  recorderStatus = 'idle',
-  recordedSeconds = 0,
   onSelectCameraMode,
   onChangeCustomCamera,
   onResetCustomCamera,
-  onChangeFraming,
-  onToggleCleanMode,
-  onStartRecord,
-  onStopRecord,
 }: CameraDirectorTabProps) {
-  const hasCaptureControls = Boolean(
-    onChangeFraming || onToggleCleanMode || onStartRecord || onStopRecord,
-  );
   const patchRig = (patch: Partial<CustomCameraRig>) => {
     const next: CustomCameraRig = { ...customCamera, ...patch };
     onChangeCustomCamera(next);
@@ -281,30 +257,6 @@ export function CameraDirectorTab({
           )}
         </div>
       </div>
-
-      {/* Capture & Framing */}
-      {hasCaptureControls && (
-        <section
-          data-testid="capture-and-framing-card"
-          className="rounded-xl bg-slate-900/75 border border-slate-700/80 p-3 space-y-2.5"
-        >
-          <div className="text-[11px] font-display font-bold uppercase tracking-wider text-white">
-            Capture &amp; Framing
-          </div>
-          <RecorderBar
-            embedded
-            framing={viewportFraming}
-            cleanRecordingMode={cleanRecordingMode}
-            recorderSupported={recorderSupported}
-            recorderStatus={recorderStatus}
-            recordedSeconds={recordedSeconds}
-            onChangeFraming={onChangeFraming ?? (() => {})}
-            onToggleCleanMode={onToggleCleanMode ?? (() => {})}
-            onStartRecord={onStartRecord ?? (() => {})}
-            onStopRecord={onStopRecord ?? (() => {})}
-          />
-        </section>
-      )}
     </div>
   );
 }

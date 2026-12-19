@@ -8,18 +8,13 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import type { RecorderStatus } from '../../rendering/recorder/types';
 import { DEFAULT_CUSTOM_CAMERA_RIG } from '../../storage';
-import type {
-  DriveMode,
-  ShowPreset,
-  ViewportFraming,
-} from '../../types';
+import type { ShowPreset } from '../../types';
 import { ShowSaveBar } from '../controls/ShowSaveBar';
 import type { LineupRowId } from '../lineup/NowPlayingTab';
 import { CameraDirectorTab } from './CameraDirectorTab';
 import { FleetTab } from './FleetTab';
-import { LookAndSoundTab } from './LookAndSoundTab';
+import { LookTab } from './LookTab';
 import { type PackNudgeKind, PhysicsTab } from './PhysicsTab';
 import { TabContextHeader } from './TabContextHeader';
 import { TrackTab } from './TrackTab';
@@ -31,25 +26,14 @@ interface WorkshopDrawerProps {
   isModified?: boolean;
   initialTab?: WorkshopTabId;
   currentSeed?: number;
-  driveMode: DriveMode;
-  viewportFraming?: ViewportFraming;
-  cleanRecordingMode?: boolean;
-  recorderSupported?: boolean;
-  recorderStatus?: RecorderStatus;
-  recordedSeconds?: number;
   onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
   onSaveShow?: (name: string) => void;
-  onSelectDriveMode: (nextMode: DriveMode) => void;
   onOpenGarage: () => void;
   onOpenLineupRow?: (rowId: LineupRowId) => void;
   onNudgePack: (kind: PackNudgeKind) => void;
   onToggleSeedLock?: () => void;
   onApplySeed?: (seed: number) => void;
   onReplaySeed?: () => void;
-  onChangeFraming?: (framing: ViewportFraming) => void;
-  onToggleCleanMode?: () => void;
-  onStartRecord?: () => void;
-  onStopRecord?: () => void;
   onTabChange?: (tab: WorkshopTabId) => void;
   onClose: () => void;
 }
@@ -75,25 +59,14 @@ export function WorkshopDrawer({
   isModified = false,
   initialTab = 'track',
   currentSeed = 1,
-  driveMode,
-  viewportFraming = 'fill',
-  cleanRecordingMode = false,
-  recorderSupported = false,
-  recorderStatus = 'idle',
-  recordedSeconds = 0,
   onChangeShow,
   onSaveShow,
-  onSelectDriveMode,
   onOpenGarage,
   onOpenLineupRow,
   onNudgePack,
   onToggleSeedLock = () => {},
   onApplySeed = () => {},
   onReplaySeed = () => {},
-  onChangeFraming = () => {},
-  onToggleCleanMode = () => {},
-  onStartRecord = () => {},
-  onStopRecord = () => {},
   onTabChange,
   onClose,
 }: WorkshopDrawerProps) {
@@ -199,14 +172,13 @@ export function WorkshopDrawer({
             onToggleSeedLock={onToggleSeedLock}
             onApplySeed={onApplySeed}
             onReplaySeed={onReplaySeed}
+            onOpenLineupRow={onOpenLineupRow}
           />
         )}
         {activeTab === 'cars' && (
           <FleetTab
             activeShow={activeShow}
-            driveMode={driveMode}
             onChangeShow={onChangeShow}
-            onSelectDriveMode={onSelectDriveMode}
             onOpenGarage={onOpenGarage}
           />
         )}
@@ -218,7 +190,7 @@ export function WorkshopDrawer({
           />
         )}
         {activeTab === 'look' && (
-          <LookAndSoundTab
+          <LookTab
             activeShow={activeShow}
             onChangeShow={onChangeShow}
           />
@@ -227,11 +199,6 @@ export function WorkshopDrawer({
           <CameraDirectorTab
             cameraMode={activeShow.cameraMode}
             customCamera={activeShow.customCamera}
-            viewportFraming={viewportFraming}
-            cleanRecordingMode={cleanRecordingMode}
-            recorderSupported={recorderSupported}
-            recorderStatus={recorderStatus}
-            recordedSeconds={recordedSeconds}
             onSelectCameraMode={(cameraMode) =>
               onChangeShow((prev) => ({ ...prev, cameraMode }))
             }
@@ -244,10 +211,6 @@ export function WorkshopDrawer({
                 customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
               }))
             }
-            onChangeFraming={onChangeFraming}
-            onToggleCleanMode={onToggleCleanMode}
-            onStartRecord={onStartRecord}
-            onStopRecord={onStopRecord}
           />
         )}
       </div>

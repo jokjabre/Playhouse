@@ -1,6 +1,5 @@
 import { ArrowUp, Flame, Zap } from 'lucide-react';
 import type { ShowPreset } from '../../types';
-import { PhysicsStylePicker } from '../controls/PhysicsStylePicker';
 import {
   GRIP_SLIDERS,
   PHYSICS_SLIDERS,
@@ -80,8 +79,6 @@ export function PhysicsTab({ activeShow, onChangeShow, onNudgePack }: PhysicsTab
           </div>
         </section>
       )}
-
-      <PhysicsStylePicker activeShow={activeShow} onChangeShow={onChangeShow} />
 
       <SliderGroup
         title="Speed & Playback"

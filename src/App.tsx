@@ -844,25 +844,14 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               isModified={isModified}
               initialTab={workshopTab}
               currentSeed={proceduralSeed}
-              driveMode={driveMode}
-              viewportFraming={viewportFraming}
-              cleanRecordingMode={cleanRecordingMode}
-              recorderSupported={recorder.recorderSupported}
-              recorderStatus={recorder.recorderStatus}
-              recordedSeconds={recorder.recordedSeconds}
               onChangeShow={handleChangeShow}
               onSaveShow={handleSaveShowAs}
-              onSelectDriveMode={handleSelectDriveMode}
               onOpenGarage={handleOpenGarage}
               onOpenLineupRow={handleOpenLineupRow}
               onNudgePack={handleNudgePack}
               onToggleSeedLock={handleToggleSeedLock}
               onApplySeed={handleApplySeed}
               onReplaySeed={handleReplaySeed}
-              onChangeFraming={setViewportFraming}
-              onToggleCleanMode={handleToggleCleanRecordingMode}
-              onStartRecord={recorder.handleStartRecord}
-              onStopRecord={recorder.handleStopRecord}
               onTabChange={setWorkshopTab}
               onClose={() => setUiTier('live')}
             />

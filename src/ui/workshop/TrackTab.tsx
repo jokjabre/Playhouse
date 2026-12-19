@@ -2,9 +2,7 @@ import { Shield } from 'lucide-react';
 import type { ShowPreset } from '../../types';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
 import { TRACK_SLIDERS, type SliderRowDef } from '../controls/physicsLab/sliderDefs';
-import { applyTrackStyleSelection } from '../controls/scenePickerHelpers';
-import { TrackStylePicker } from '../controls/TrackStylePicker';
-import { SceneComposerSection } from './SceneComposerSection';
+import type { LineupRowId } from '../lineup/NowPlayingTab';
 import { SeedLockControl } from './SeedLockControl';
 import { SliderGroup } from './SliderGroup';
 
@@ -15,6 +13,7 @@ interface TrackTabProps {
   onToggleSeedLock: () => void;
   onApplySeed: (seed: number) => void;
   onReplaySeed: () => void;
+  onOpenLineupRow?: (rowId: LineupRowId) => void;
 }
 
 const CLEAR_PLASTIC_TOGGLES: Array<{
@@ -33,6 +32,7 @@ export function TrackTab({
   onToggleSeedLock,
   onApplySeed,
   onReplaySeed,
+  onOpenLineupRow,
 }: TrackTabProps) {
   const updatePhysicsField = (key: SliderRowDef['key'], value: number) => {
     onChangeShow((prev) => ({
@@ -59,28 +59,32 @@ export function TrackTab({
         onReplaySeed={onReplaySeed}
       />
 
-      {/* Scene Composer (Location × Race Type × Finish Type) */}
-      <SceneComposerSection activeShow={activeShow} onChangeShow={onChangeShow} />
-
-      {/* Track Style */}
-      <section className="space-y-2">
-        <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
-          Track Style
-        </div>
-        <TrackStylePicker
-          selectedStyleId={activeShow.trackStyleId}
-          onSelectStyle={(styleId) =>
-            onChangeShow((prev) => applyTrackStyleSelection(prev, styleId))
-          }
+      {/* Custom Track Elements */}
+      {activeShow.trackStyleId === 'custom' ? (
+        <CustomTrackSliders
+          config={activeShow.customTrack}
+          onChange={(customTrack) => onChangeShow((prev) => ({ ...prev, customTrack }))}
         />
-
-        {activeShow.trackStyleId === 'custom' && (
-          <CustomTrackSliders
-            config={activeShow.customTrack}
-            onChange={(customTrack) => onChangeShow((prev) => ({ ...prev, customTrack }))}
-          />
-        )}
-      </section>
+      ) : (
+        <div
+          data-testid="workshop-track-custom-hint"
+          className="rounded-xl bg-slate-800/75 border border-slate-700 px-3 py-2.5 flex items-center justify-between gap-2.5"
+        >
+          <p className="text-[11px] text-slate-300 leading-snug">
+            Pick &apos;Custom&apos; style in Lineup to edit elements
+          </p>
+          {onOpenLineupRow && (
+            <button
+              type="button"
+              data-testid="workshop-track-pick-custom"
+              onClick={() => onOpenLineupRow('track')}
+              className="min-h-[34px] px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-display font-bold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              Pick in Lineup
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Track Geometry */}
       <SliderGroup

@@ -1,103 +1,86 @@
-import { ChevronDown, ChevronUp, Wrench } from 'lucide-react';
-import { useRef, useState } from 'react';
-import type { DriveMode, FleetPresetId, ShowPreset, StartMode } from '../../types';
-import { CarCountStepper, DEFAULT_MAX_CAR_COUNT } from '../controls/CarCountStepper';
-import { DriveModePicker } from '../controls/DriveModePicker';
-import { FleetPicker } from '../controls/FleetPicker';
+import { Wrench } from 'lucide-react';
+import { FLEET_PRESETS } from '../../entities';
+import type { CustomFleetSlot, ShowPreset } from '../../types';
 import { PackBuilder } from './PackBuilder';
 
 interface FleetTabProps {
   activeShow: ShowPreset;
-  driveMode: DriveMode;
   onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
-  onSelectDriveMode: (nextMode: DriveMode) => void;
   onOpenGarage: () => void;
 }
 
-const START_MODE_OPTIONS: Array<{ id: StartMode; label: string }> = [
-  { id: 'race', label: 'Pack Race' },
-  { id: 'show', label: 'One-by-One' },
-];
+const MAX_PACK_SLOTS = 16;
 
-export function FleetTab({
-  activeShow,
-  driveMode,
-  onChangeShow,
-  onSelectDriveMode,
-  onOpenGarage,
-}: FleetTabProps) {
-  const [packBuilderOpen, setPackBuilderOpen] = useState(true);
-  const packBuilderRef = useRef<HTMLDivElement | null>(null);
+function seedCustomSlotsFromFleet(
+  fleetId: ShowPreset['fleetId'],
+  carCount: number,
+): CustomFleetSlot[] {
+  const fleet = FLEET_PRESETS.find((item) => item.id === fleetId) ?? FLEET_PRESETS[0];
+  if (!fleet || fleet.cars.length === 0) return [];
+  const count = Math.max(1, Math.min(MAX_PACK_SLOTS, Math.round(carCount)));
+  return Array.from({ length: count }, (_, idx) => {
+    const car = fleet.cars[idx % fleet.cars.length];
+    return {
+      name: car.name,
+      chassis: car.chassis,
+      paintHex: car.paintHex,
+      accentHex: car.accentHex,
+      livery: car.livery,
+      lightbar: car.lightbar ?? 'none',
+      sirenKind: car.sirenKind ?? 'none',
+    };
+  });
+}
 
-  const handleChangeCarCount = (carCount: number) => {
-    onChangeShow((prev) => ({ ...prev, carCount }));
-  };
+export function FleetTab({ activeShow, onChangeShow, onOpenGarage }: FleetTabProps) {
+  const isCustomFleet = activeShow.fleetId === 'custom';
 
-  const setStartMode = (startMode: StartMode) => {
+  const handleSwitchToCustomPack = () => {
     onChangeShow((prev) => ({
       ...prev,
-      startMode,
-      raceTypeId: startMode,
-      runMode: startMode,
+      fleetId: 'custom',
+      customFleetSlots:
+        prev.customFleetSlots.length > 0
+          ? prev.customFleetSlots
+          : seedCustomSlotsFromFleet(prev.fleetId, prev.carCount),
     }));
-  };
-
-  const handleSelectFleet = (fleetId: FleetPresetId) => {
-    onChangeShow((prev) => ({ ...prev, fleetId }));
-  };
-
-  const handleOpenPackBuilder = () => {
-    setPackBuilderOpen(true);
-    window.requestAnimationFrame(() => {
-      packBuilderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
   };
 
   return (
     <div className="space-y-4">
-      {/* Start Mode */}
-      <section className="space-y-2">
-        <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
-          Start Mode
-        </div>
-        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Start Mode">
-          {START_MODE_OPTIONS.map((opt) => {
-            const active = activeShow.startMode === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={active}
-                data-testid={`start-mode-${opt.id}`}
-                onClick={() => setStartMode(opt.id)}
-                className={`min-h-[42px] rounded-xl border text-xs font-display font-bold cursor-pointer transition-colors ${
-                  active
-                    ? 'bg-[#FF5A0A] border-[#FF8547] text-white shadow'
-                    : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Car Count Stepper */}
-      <section>
-        <CarCountStepper
-          carCount={activeShow.carCount}
-          onChangeCarCount={handleChangeCarCount}
+      {isCustomFleet ? (
+        <PackBuilder
+          slots={activeShow.customFleetSlots}
+          onChangeSlots={(nextSlots) =>
+            onChangeShow((prev) => ({
+              ...prev,
+              customFleetSlots: nextSlots,
+              fleetId: 'custom',
+            }))
+          }
         />
-      </section>
+      ) : (
+        <section
+          data-testid="workshop-custom-pack-prompt"
+          className="rounded-xl bg-slate-800/75 border border-slate-700 p-3 space-y-2.5"
+        >
+          <p className="text-xs text-slate-300 leading-snug">
+            Currently using a preset car pack. Switch to Custom pack to mix and customize
+            individual vehicles in the lineup.
+          </p>
+          <button
+            type="button"
+            data-testid="workshop-switch-custom-pack"
+            onClick={handleSwitchToCustomPack}
+            className="w-full min-h-[40px] rounded-xl bg-[#FF5A0A] hover:bg-[#ff6d26] border border-[#FF8547] text-xs font-display font-bold text-white cursor-pointer transition-colors"
+          >
+            Switch to Custom pack
+          </button>
+        </section>
+      )}
 
-      {/* Driving Mode & Garage */}
-      <section className="space-y-2.5 pt-3 border-t border-slate-700/80">
-        <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
-          Driving Mode &amp; Garage
-        </div>
-        <DriveModePicker driveMode={driveMode} onSelectDriveMode={onSelectDriveMode} />
-
+      {/* Garage */}
+      <section className="pt-3 border-t border-slate-700/80">
         <button
           type="button"
           data-testid="inspector-open-garage"
@@ -105,58 +88,8 @@ export function FleetTab({
           className="w-full min-h-[42px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-display font-bold text-amber-300 flex items-center justify-center gap-2 cursor-pointer transition-colors"
         >
           <Wrench className="w-4 h-4 shrink-0" />
-          <span>Open Garage (Customize My Car)</span>
+          <span>Customize my car</span>
         </button>
-      </section>
-
-      {/* Car Pack / Fleet Presets */}
-      <section className="space-y-2.5 pt-3 border-t border-slate-700/80">
-        <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
-          Car Pack / Fleet
-        </div>
-        <FleetPicker
-          selectedFleet={activeShow.fleetId}
-          hasCustomSlots={activeShow.customFleetSlots.length > 0}
-          customSlotCount={activeShow.customFleetSlots.length}
-          onSelectFleet={handleSelectFleet}
-          onOpenPackBuilder={handleOpenPackBuilder}
-        />
-      </section>
-
-      {/* Custom Pack Builder */}
-      <section
-        ref={packBuilderRef}
-        className="pt-3 border-t border-slate-700/80 space-y-2.5 scroll-mt-3"
-      >
-        <button
-          type="button"
-          aria-expanded={packBuilderOpen}
-          data-testid="toggle-pack-builder"
-          onClick={() => setPackBuilderOpen((prev) => !prev)}
-          className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
-        >
-          <span className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
-            Pack Builder ({activeShow.customFleetSlots.length}/{DEFAULT_MAX_CAR_COUNT})
-          </span>
-          {packBuilderOpen ? (
-            <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-          )}
-        </button>
-
-        {packBuilderOpen && (
-          <PackBuilder
-            slots={activeShow.customFleetSlots}
-            onChangeSlots={(nextSlots) =>
-              onChangeShow((prev) => ({
-                ...prev,
-                customFleetSlots: nextSlots,
-                fleetId: nextSlots.length > 0 ? 'custom' : prev.fleetId,
-              }))
-            }
-          />
-        )}
       </section>
     </div>
   );

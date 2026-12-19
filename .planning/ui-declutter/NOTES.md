@@ -78,3 +78,9 @@ Status: SUCCESS
 - **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
 - **Changes:** Moved `src/ui/studio/*.tsx` → `src/ui/workshop/` (`StudioInspector.tsx` → `WorkshopDrawer.tsx`), created `src/ui/workshop/TabContextHeader.tsx`, exported `WorkshopTabId = 'track' | 'cars' | 'physics' | 'look' | 'camera'`, wired `ShowSaveBar` + Lineup deep-links (`handleOpenLineupRow`) in `src/App.tsx`, `LineupDrawer.tsx`, `NowPlayingTab.tsx`.
 - **Deviations:** None.
+
+## T4.2 — Trim Workshop tabs to edit-only
+- **Model tier:** `flash`
+- **Result:** PASS (`npm run lint`, `npm test` 26/26, `npm run build` green)
+- **Changes:** Created `src/ui/workshop/LookTab.tsx`; trimmed `src/ui/workshop/{TrackTab,FleetTab,PhysicsTab,CameraDirectorTab,WorkshopDrawer}.tsx` and `src/App.tsx`; deleted `src/ui/workshop/{LookAndSoundTab,SceneComposerSection,RecorderBar}.tsx`.
+- **Deviations:** None.
