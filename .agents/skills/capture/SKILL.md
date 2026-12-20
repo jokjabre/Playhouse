@@ -86,6 +86,17 @@ If creating a new `.instructions` file:
 - Use repo-relative paths like `.instructions/<Topic>.md`
 - Verify the referenced path exists after creation
 
+If a target `.instructions/*.md` file (such as
+`.instructions/Knowledgebase.md`) reaches ~15–20 KB or mixes
+distinct trigger domains:
+
+- Propose splitting it into focused `.instructions/<Topic>.md` files
+  as part of the candidate proposal (wait for approval before moving
+  content).
+- After splitting, update affected triggers/links in `AGENTS.md`,
+  `tv-godot/AGENTS.md`, and cross-referencing `.instructions/*.md`
+  files, then run `node scripts/check-parity.mjs`.
+
 ## 5. Apply Approved Changes
 
 - State rules as direct instructions or gotchas with concrete

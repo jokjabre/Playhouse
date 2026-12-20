@@ -36,6 +36,9 @@ Root PWA (`src/`) is layered TypeScript/React; no 3D/physics logic lives there.
   - Dispatch via dedicated functions with guard clauses
     or typed handler maps.
 - No monolithic files; split sub-features into dedicated modules.
+- If you move, rename, or change behavior of a file, symbol, constant,
+  contract, or CI variable cited in `AGENTS.md`, `.instructions/`,
+  or `docs/`, update that reference in the same change.
 
 ## Testing & Verification
 

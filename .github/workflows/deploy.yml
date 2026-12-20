@@ -103,6 +103,9 @@ jobs:
           console.log('Preset IDs & full parity verified:', [FACTORY_SHOW_PRESET.id, ...BUILTIN_SHOW_PRESETS.map((p) => p.id)].join(', '));
           "
 
+      - name: Verify ChassisId parity & instruction path references
+        run: node scripts/check-parity.mjs
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 

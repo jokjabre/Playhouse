@@ -78,7 +78,7 @@ when a change touches:
   - Firestore typed-value serialization
   - `contracts/` parity
 - Headless Simulation Invariants:
-  - `src/core/physics/` or `src/core/track/` invariants
+  - `tv-godot/src/core/physics/` or `tv-godot/src/core/track/` invariants
     where regressions cause silent simulation bugs
 
 Skip unit testing for:
