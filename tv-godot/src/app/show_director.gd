@@ -18,7 +18,11 @@ signal quality_mode_changed(quality_mode: String)
 signal drive_mode_changed(drive_mode: String)
 signal drive_camera_mode_changed(drive_camera_mode: String)
 signal visuals_changed(physics_config: PresetTypes.PhysicsConfigData, lighting_mode: String)
-signal player_car_changed(car: SimTypes.CarCustomizationData)
+signal garage_entered(car: SimTypes.CarCustomizationData, view_state: Dictionary)
+signal garage_car_updated(car: SimTypes.CarCustomizationData)
+signal garage_view_changed(view_state: Dictionary)
+signal garage_siren_pulsed(siren_kind: String)
+signal garage_exited()
 signal pack_nudged(kind: String)
 signal endless_chunks_changed()
 signal fanfare_requested(is_victory: bool)
@@ -61,8 +65,21 @@ var quality_mode: String = DomainTypes.DEFAULT_QUALITY_MODE
 var drive_mode: String = DomainTypes.DEFAULT_DRIVE_MODE
 var drive_camera_mode: String = DomainTypes.DEFAULT_DRIVE_CAMERA_MODE
 var use_drive_camera: bool = true
-var player_car: SimTypes.CarCustomizationData = null
 var last_race_snapshot: SimTypes.RaceSnapshotData = null
+
+var in_garage: bool = false
+var _garage_racer: StartingGrid.GridRacerState = null
+var _garage_spin_angle: float = 0.0
+var _garage_lighting: String = "day"
+var _garage_camera_preset: String = "three-quarter"
+var _garage_auto_spin: bool = true
+var _garage_lights_active: bool = true
+var _garage_yaw: float = 0.62
+var _garage_pitch: float = 0.30
+var _garage_distance: float = 3.55
+var _garage_bias_x: float = 0.0
+var _garage_bias_y: float = 0.0
+var _round_counter: int = 0
 
 var _pointer_orbit_angle: float = 0.0
 var _pointer_zoom_offset: float = 0.0
@@ -150,7 +167,8 @@ func load_preset(preset_or_dict: Variant) -> void:
 	variety_changed.emit(active_preset.auto_variety)
 	sound_pack_changed.emit(active_preset.sound_pack)
 
-	reset_round()
+	if not in_garage:
+		reset_round()
 	_publish_remote_state()
 
 
@@ -213,7 +231,8 @@ func set_scene_combo(combo_dict: Dictionary) -> bool:
 		active_preset.race_type_id,
 		active_preset.finish_type_id
 	)
-	reset_round()
+	if not in_garage:
+		reset_round()
 	_publish_remote_state()
 	return true
 
@@ -278,8 +297,10 @@ func reset_round(new_seed: Variant = null) -> void:
 		finish_endcap
 	)
 
-	_grid_rng.set_state(current_seed)
-	racers = StartingGrid.build_starting_grid(course, active_preset, _grid_rng, player_car, _max_active_cars)
+	_round_counter += 1
+	var grid_salt: int = (current_seed ^ (_round_counter * 0x9E3779B1)) & 0x7FFFFFFF
+	_grid_rng.set_state(grid_salt)
+	racers = StartingGrid.build_starting_grid(course, active_preset, _grid_rng, null, _max_active_cars)
 
 	_run_mode_handler = run_mode_registry.get_handler_for_preset(active_preset)
 	_run_mode_handler.prepare_grid(racers)
@@ -576,32 +597,181 @@ func set_physics_config(raw_phys: Dictionary) -> bool:
 	return true
 
 
-func set_player_car(car_or_dict: Variant) -> bool:
-	if car_or_dict == null:
-		player_car = null
-		player_car_changed.emit(null)
-		return true
+func get_garage_racer() -> StartingGrid.GridRacerState:
+	return _garage_racer
 
-	var next_car: SimTypes.CarCustomizationData = null
-	if car_or_dict is SimTypes.CarCustomizationData:
-		next_car = CarPresets.clone_customization(car_or_dict as SimTypes.CarCustomizationData)
-	elif car_or_dict is Dictionary:
-		next_car = _sanitize_player_car_dict(car_or_dict as Dictionary)
-	else:
+
+func get_garage_spin_angle() -> float:
+	return _garage_spin_angle
+
+
+func get_garage_view_state() -> Dictionary:
+	return {
+		"lightingMode": _garage_lighting,
+		"cameraPreset": _garage_camera_preset,
+		"autoSpin": _garage_auto_spin,
+		"lightsActive": _garage_lights_active,
+		"orbitYaw": _garage_yaw,
+		"orbitPitch": _garage_pitch,
+		"zoomDist": _garage_distance,
+		"viewportBiasX": _garage_bias_x,
+		"viewportBiasY": _garage_bias_y,
+	}
+
+
+func enter_garage(car_or_dict: Variant, view_dict: Dictionary = {}) -> bool:
+	var car: SimTypes.CarCustomizationData = _resolve_garage_car_arg(car_or_dict)
+	if car == null:
 		return false
 
-	player_car = next_car
-	for r in racers:
-		if r != null and r.is_player:
-			r.customization = CarPresets.clone_customization(next_car)
-			r.name = next_car.name
-			r.spec = CarSpec.derive_car_physics_spec(
-				r.customization,
-				active_preset.physics if active_preset != null else null
-			)
-			break
-	player_car_changed.emit(player_car)
+	# Abandon active race completely (D6).
+	racers.clear()
+	sorted_racers.clear()
+	course = null
+	active_finish_controller = null
+	_finish_ctx.reset_round_state()
+	_finish_runtime_ctx.reset_round_state()
+	_run_mode_ctx.reset_round_timers()
+	is_paused = false
+	in_garage = true
+	_garage_spin_angle = 0.0
+	_garage_lighting = "night" if (active_preset != null and active_preset.lighting_mode == "night") else "day"
+	_garage_camera_preset = "three-quarter"
+	_garage_auto_spin = true
+	_garage_lights_active = true
+	var p_angles := CameraModes.get_garage_preset_angles("three-quarter")
+	_garage_yaw = float(p_angles["yaw"])
+	_garage_pitch = float(p_angles["pitch"])
+	_garage_distance = float(p_angles["distance"])
+	_garage_bias_x = 0.0
+	_garage_bias_y = 0.0
+	_apply_garage_view_dict(view_dict)
+
+	_garage_racer = _build_garage_racer(car)
+	camera_director.reset()
+	garage_entered.emit(_garage_racer.customization, get_garage_view_state())
+	_publish_remote_state()
 	return true
+
+
+func update_garage_car(car_or_dict: Variant) -> bool:
+	if not in_garage or _garage_racer == null:
+		return false
+	var car: SimTypes.CarCustomizationData = _resolve_garage_car_arg(car_or_dict)
+	if car == null:
+		return false
+	_garage_racer.customization = car
+	_garage_racer.name = car.name
+	_garage_racer.spec = CarSpec.derive_car_physics_spec(
+		car,
+		active_preset.physics if active_preset != null else null
+	)
+	garage_car_updated.emit(_garage_racer.customization)
+	return true
+
+
+func set_garage_view(view_dict: Dictionary) -> bool:
+	if not in_garage or view_dict.is_empty():
+		return false
+	var changed := _apply_garage_view_dict(view_dict)
+	if changed:
+		garage_view_changed.emit(get_garage_view_state())
+	return changed
+
+
+func pulse_garage_siren(siren_kind: String = "") -> bool:
+	if not in_garage or _garage_racer == null:
+		return false
+	var kind := siren_kind.strip_edges()
+	if kind.is_empty():
+		kind = _garage_racer.customization.siren_kind
+	if kind == "none" or not (kind in DomainTypes.SIREN_KINDS):
+		return false
+	garage_siren_pulsed.emit(kind)
+	return true
+
+
+func exit_garage() -> bool:
+	if not in_garage:
+		return false
+	in_garage = false
+	_garage_racer = null
+	garage_exited.emit()
+	reset_round()
+	_publish_remote_state()
+	return true
+
+
+func _resolve_garage_car_arg(car_or_dict: Variant) -> SimTypes.CarCustomizationData:
+	if car_or_dict is SimTypes.CarCustomizationData:
+		return CarPresets.clone_customization(car_or_dict as SimTypes.CarCustomizationData)
+	if car_or_dict is Dictionary:
+		return _sanitize_car_dict(car_or_dict as Dictionary)
+	return null
+
+
+func _build_garage_racer(car: SimTypes.CarCustomizationData) -> StartingGrid.GridRacerState:
+	var r := StartingGrid.GridRacerState.new()
+	r.id = "garage-preview"
+	r.name = car.name
+	r.is_player = true
+	r.customization = car
+	r.spec = CarSpec.derive_car_physics_spec(
+		car,
+		active_preset.physics if active_preset != null else null
+	)
+	r.pos = Vector3.ZERO
+	r.vel = Vector3.ZERO
+	r.up = Vector3.UP
+	var b := Basis(Vector3.UP, _garage_spin_angle)
+	r.forward = b.z.normalized()
+	r.right = -b.x.normalized()
+	return r
+
+
+func _apply_garage_view_dict(d: Dictionary) -> bool:
+	if d.is_empty():
+		return false
+	var changed := false
+	var raw_light: Variant = d.get("lightingMode", null)
+	if raw_light is String and (str(raw_light) == "day" or str(raw_light) == "night"):
+		if _garage_lighting != str(raw_light):
+			_garage_lighting = str(raw_light)
+			changed = true
+	var raw_preset: Variant = d.get("cameraPreset", null)
+	if raw_preset is String and str(raw_preset) in ["three-quarter", "side", "top", "rear"]:
+		_garage_camera_preset = str(raw_preset)
+		var angles := CameraModes.get_garage_preset_angles(_garage_camera_preset)
+		_garage_yaw = float(angles["yaw"])
+		_garage_pitch = float(angles["pitch"])
+		_garage_distance = float(angles["distance"])
+		changed = true
+	if d.has("autoSpin") and d.get("autoSpin") is bool:
+		var next_spin := bool(d.get("autoSpin"))
+		if _garage_auto_spin != next_spin:
+			_garage_auto_spin = next_spin
+			changed = true
+	if d.has("lightsActive") and d.get("lightsActive") is bool:
+		var next_lights := bool(d.get("lightsActive"))
+		if _garage_lights_active != next_lights:
+			_garage_lights_active = next_lights
+			changed = true
+	if d.has("orbitYaw") and is_finite(float(d.get("orbitYaw"))):
+		_garage_yaw = float(d.get("orbitYaw"))
+		changed = true
+	if d.has("orbitPitch") and is_finite(float(d.get("orbitPitch"))):
+		_garage_pitch = clampf(float(d.get("orbitPitch")), 0.14, 1.35)
+		changed = true
+	if d.has("zoomDist") and is_finite(float(d.get("zoomDist"))):
+		_garage_distance = clampf(float(d.get("zoomDist")), 2.2, 6.8)
+		changed = true
+	if d.has("viewportBiasX") and is_finite(float(d.get("viewportBiasX"))):
+		_garage_bias_x = clampf(float(d.get("viewportBiasX")), -0.35, 0.35)
+		changed = true
+	if d.has("viewportBiasY") and is_finite(float(d.get("viewportBiasY"))):
+		_garage_bias_y = clampf(float(d.get("viewportBiasY")), -0.35, 0.35)
+		changed = true
+	return changed
 
 
 func nudge_pack(kind: String) -> bool:
@@ -656,7 +826,7 @@ func get_camera_pointer_zoom() -> float:
 	return _pointer_zoom_offset
 
 
-static func _sanitize_player_car_dict(d: Dictionary) -> SimTypes.CarCustomizationData:
+static func _sanitize_car_dict(d: Dictionary) -> SimTypes.CarCustomizationData:
 	var base := CarPresets.default_player_car()
 	var out := CarPresets.clone_customization(base)
 	out.name = PresetLoader._to_clean_string(d.get("name", out.name), out.name, 32)
@@ -698,12 +868,39 @@ func step(frame_dt: float, aspect: float = 16.0 / 9.0) -> CameraModes.CameraPose
 	if siren_pulse_timer > 0.0:
 		siren_pulse_timer = maxf(0.0, siren_pulse_timer - safe_dt)
 
+	if in_garage:
+		if _garage_auto_spin:
+			_garage_spin_angle = wrapf(_garage_spin_angle + safe_dt * 0.42, -TAU, TAU)
+		if _garage_racer != null:
+			var b := Basis(Vector3.UP, _garage_spin_angle)
+			_garage_racer.pos = Vector3.ZERO
+			_garage_racer.up = Vector3.UP
+			_garage_racer.forward = b.z.normalized()
+			_garage_racer.right = -b.x.normalized()
+		_update_garage_camera_frame(safe_dt, aspect)
+		return camera_pose
+
 	if not is_paused and active_preset != null and course != null:
 		_step_active_simulation(safe_dt)
 
 	_sort_racers_in_place()
 	_update_camera_frame(safe_dt, aspect)
 	return camera_pose
+
+
+func _update_garage_camera_frame(dt: float, aspect: float) -> void:
+	_cam_ctx.director = camera_director
+	_cam_ctx.phase = "garage"
+	_cam_ctx.garage_position = Vector3.ZERO
+	_cam_ctx.garage_yaw = _garage_yaw
+	_cam_ctx.garage_pitch = _garage_pitch
+	_cam_ctx.garage_distance = _garage_distance
+	_cam_ctx.garage_viewport_bias_x = _garage_bias_x
+	_cam_ctx.garage_viewport_bias_y = _garage_bias_y
+	_cam_ctx.pointer_orbit_angle = 0.0
+	_cam_ctx.aspect = aspect
+	_cam_ctx.dt = dt
+	camera_modes.update_camera(_cam_ctx, camera_pose)
 
 
 func get_step_events() -> PackedFloat32Array:

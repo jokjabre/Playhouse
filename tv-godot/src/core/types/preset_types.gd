@@ -79,18 +79,38 @@ class CustomFleetSlotData extends RefCounted:
 	var paint_hex: String = "#E87A3E"
 	var accent_hex: String = "#35AEE0"
 	var livery: String = "clean"
+	var wheels: String = "chrome-5spoke"
+	var window_tint_hex: String = "#0F1B2E"
+	var has_sunroof: bool = false
+	var weight_bias: float = 0.5
+	var grip_bias: float = 0.5
+	var downforce_bias: float = 0.5
 	var lightbar: String = "none"
 	var siren_kind: String = "none"
 	var name: String = ""
+	var is_driver: bool = false
+	var field_modes: Dictionary = {}
 
 	func from_dict(d: Dictionary) -> CustomFleetSlotData:
-		chassis = d.get("chassis", chassis)
-		paint_hex = d.get("paintHex", d.get("paint_hex", paint_hex))
-		accent_hex = d.get("accentHex", d.get("accent_hex", accent_hex))
-		livery = d.get("livery", livery)
-		lightbar = d.get("lightbar", lightbar)
-		siren_kind = d.get("sirenKind", d.get("siren_kind", siren_kind))
-		name = d.get("name", name)
+		chassis = str(d.get("chassis", chassis))
+		paint_hex = str(d.get("paintHex", d.get("paint_hex", paint_hex)))
+		accent_hex = str(d.get("accentHex", d.get("accent_hex", accent_hex)))
+		livery = str(d.get("livery", livery))
+		wheels = str(d.get("wheels", wheels))
+		window_tint_hex = str(d.get("windowTintHex", d.get("window_tint_hex", window_tint_hex)))
+		has_sunroof = bool(d.get("hasSunroof", d.get("has_sunroof", has_sunroof)))
+		weight_bias = clampf(float(d.get("weightBias", d.get("weight_bias", weight_bias))), 0.0, 1.0)
+		grip_bias = clampf(float(d.get("gripBias", d.get("grip_bias", grip_bias))), 0.0, 1.0)
+		downforce_bias = clampf(float(d.get("downforceBias", d.get("downforce_bias", downforce_bias))), 0.0, 1.0)
+		lightbar = str(d.get("lightbar", lightbar))
+		siren_kind = str(d.get("sirenKind", d.get("siren_kind", siren_kind)))
+		name = str(d.get("name", name))
+		is_driver = bool(d.get("isDriver", d.get("is_driver", is_driver)))
+		var raw_modes: Variant = d.get("fieldModes", d.get("field_modes", field_modes))
+		if raw_modes is Dictionary:
+			field_modes = (raw_modes as Dictionary).duplicate()
+		else:
+			field_modes = {}
 		return self
 
 	func to_dict() -> Dictionary:
@@ -99,11 +119,21 @@ class CustomFleetSlotData extends RefCounted:
 			"paintHex": paint_hex,
 			"accentHex": accent_hex,
 			"livery": livery,
+			"wheels": wheels,
+			"windowTintHex": window_tint_hex,
+			"hasSunroof": has_sunroof,
+			"weightBias": weight_bias,
+			"gripBias": grip_bias,
+			"downforceBias": downforce_bias,
 			"lightbar": lightbar,
 			"sirenKind": siren_kind
 		}
 		if name != "":
 			res["name"] = name
+		if is_driver:
+			res["isDriver"] = true
+		if not field_modes.is_empty():
+			res["fieldModes"] = field_modes.duplicate()
 		return res
 
 

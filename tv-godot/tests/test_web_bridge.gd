@@ -530,15 +530,20 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 	assert_fn.call(director.active_preset.auto_variety == false, "auto_variety disabled")
 	assert_fn.call(not bridge.dispatch_command("setAutoVariety", ["yes"]), "Non-bool setAutoVariety ignored")
 
-	var custom_car_json := '{"name":"Garage Rocket","chassis":"monster-truck","paintHex":"#12AB34","accentHex":"#FFFFFF","livery":"racing-stripes","wheels":"gold-mesh","weightBias":0.85,"gripBias":0.2,"downforceBias":0.9}'
-	assert_fn.call(bridge.dispatch_command("setPlayerCar", [custom_car_json]), "setPlayerCar valid JSON")
-	assert_fn.call(director.player_car != null and director.player_car.name == "Garage Rocket", "ShowDirector stores custom player car")
-	assert_fn.call(director.racers[0].name == "Garage Rocket" and director.racers[0].customization.chassis == "monster-truck", "Active player racer updated live")
-	assert_fn.call(is_equal_approx(director.racers[0].customization.weight_bias, 0.85), "Garage weightBias preserved live")
-	director.reset_round(director.current_seed)
-	assert_fn.call(director.racers[0].name == "Garage Rocket" and is_equal_approx(director.racers[0].customization.weight_bias, 0.85), "Custom Garage player car and tuning persist across reset_round")
-	assert_fn.call(bridge.dispatch_command("setPlayerCar", [null]), "setPlayerCar(null) clears custom car override")
-	assert_fn.call(director.player_car == null, "Custom player car cleared")
+	var custom_car_json := '{"name":"Garage Rocket","chassis":"monster-truck","paintHex":"#12AB34","accentHex":"#FFFFFF","livery":"rally-stripes","wheels":"gold-mesh","windowTintHex":"#7C4A0B","weightBias":0.85,"gripBias":0.2,"downforceBias":0.9,"lightbar":"police-rb","sirenKind":"police"}'
+	assert_fn.call(not bridge.dispatch_command("enterGarage", ["{bad"]), "Malformed enterGarage ignored")
+	assert_fn.call(bridge.dispatch_command("enterGarage", [custom_car_json, '{"lightingMode":"night","cameraPreset":"side","autoSpin":false}']), "enterGarage valid JSON")
+	assert_fn.call(director.in_garage, "ShowDirector enters garage mode")
+	assert_fn.call(director.racers.is_empty() and director.course == null, "enterGarage abandons active race")
+	var g_racer := director.get_garage_racer()
+	assert_fn.call(g_racer != null and g_racer.name == "Garage Rocket" and g_racer.customization.chassis == "monster-truck", "Garage showcase racer initialized")
+	assert_fn.call(bridge.dispatch_command("updateGarageCar", ['{"name":"Garage Night","chassis":"police-cruiser","paintHex":"#112233","accentHex":"#FFFFFF","livery":"police","lightbar":"police-rb","sirenKind":"police"}']), "updateGarageCar valid JSON")
+	assert_fn.call(director.get_garage_racer().customization.chassis == "police-cruiser", "updateGarageCar updates showcase chassis")
+	assert_fn.call(bridge.dispatch_command("setGarageView", ['{"lightingMode":"day","orbitYaw":1.2,"zoomDist":4.1}']), "setGarageView valid JSON")
+	assert_fn.call(director.get_garage_view_state()["lightingMode"] == "day", "setGarageView updates lightingMode")
+	assert_fn.call(bridge.dispatch_command("pulseGarageSiren", ["police"]), "pulseGarageSiren accepted")
+	assert_fn.call(bridge.dispatch_command("exitGarage", []), "exitGarage accepted")
+	assert_fn.call(not director.in_garage and not director.racers.is_empty() and director.course != null, "exitGarage rebuilds fresh race")
 
 	var r0 := director.racers[0] as StartingGrid.GridRacerState
 	r0.waiting_to_start = false

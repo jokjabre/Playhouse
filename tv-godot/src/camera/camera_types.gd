@@ -41,6 +41,11 @@ class CameraFrameContext extends RefCounted:
 	var title_center: Vector3 = Vector3.ZERO
 	var title_orbit_time: float = 0.0
 	var garage_position: Vector3 = Vector3.ZERO
+	var garage_yaw: float = 0.62
+	var garage_pitch: float = 0.30
+	var garage_distance: float = 3.55
+	var garage_viewport_bias_x: float = 0.0
+	var garage_viewport_bias_y: float = 0.0
 	var pointer_orbit_angle: float = 0.0
 	var pointer_zoom_offset: float = 0.0
 	var tv_director_clock: float = 0.0

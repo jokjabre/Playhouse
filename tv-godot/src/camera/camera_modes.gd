@@ -85,19 +85,45 @@ func apply_title_camera(ctx: CameraFrameContext, pose_out: CameraPose) -> bool:
 	return true
 
 
+static func get_garage_preset_angles(preset_name: String) -> Dictionary:
+	match preset_name:
+		"side":
+			return {"yaw": 1.57, "pitch": 0.18, "distance": 3.70}
+		"top":
+			return {"yaw": 0.35, "pitch": 1.24, "distance": 3.85}
+		"rear":
+			return {"yaw": -2.52, "pitch": 0.30, "distance": 3.55}
+		_:
+			return {"yaw": 0.62, "pitch": 0.30, "distance": 3.55}
+
+
 func apply_garage_camera(ctx: CameraFrameContext, pose_out: CameraPose) -> bool:
 	if ctx.phase != "garage":
 		return false
 
 	var dir := ctx.director
-	var ang: float = 0.58 + ctx.pointer_orbit_angle
+	var yaw: float = ctx.garage_yaw + ctx.pointer_orbit_angle
+	var pitch: float = clampf(ctx.garage_pitch, 0.14, 1.35)
+	var dist: float = clampf(ctx.garage_distance, 2.2, 6.8)
+	var bias_x: float = clampf(ctx.garage_viewport_bias_x, -0.35, 0.35)
+	var bias_y: float = clampf(ctx.garage_viewport_bias_y, -0.35, 0.35)
+
+	var center := ctx.garage_position + Vector3(0.0, 0.24, 0.0)
+	var horiz: float = cos(pitch) * dist
 	var target_cam := Vector3(
-		ctx.garage_position.x + cos(ang) * 3.9,
-		ctx.garage_position.y + 1.55,
-		ctx.garage_position.z + sin(ang) * 3.9
+		center.x + sin(yaw) * horiz,
+		center.y + sin(pitch) * dist,
+		center.z + cos(yaw) * horiz
 	)
-	var target_look := Vector3(ctx.garage_position.x, ctx.garage_position.y + 0.18, ctx.garage_position.z)
-	_apply_static_showcase_pose(dir, target_cam, target_look, 38.0, 7.0, 6.0, ctx.dt, pose_out)
+	var forward: Vector3 = (center - target_cam).normalized()
+	var right: Vector3 = forward.cross(Vector3.UP)
+	if right.length_squared() < 1e-6:
+		right = Vector3(cos(yaw), 0.0, -sin(yaw))
+	right = right.normalized()
+	var cam_up: Vector3 = right.cross(forward).normalized()
+
+	var target_look := center + right * (bias_x * dist * 0.55) - cam_up * (bias_y * dist * 0.45)
+	_apply_static_showcase_pose(dir, target_cam, target_look, 36.0, 9.0, 6.0, ctx.dt, pose_out)
 	return true
 
 

@@ -18,6 +18,8 @@ var _car_renderer: CarMeshBuilder = null
 var _particle_pool: ParticlePool = null
 var _sound_engine: SoundEngine = null
 var _perf_scaler: TvPerfScaler = null
+var _garage_showroom: GarageShowroom = null
+var _garage_racers_buf: Array[SimTypes.RacerStateData] = []
 
 var _ui_layer: CanvasLayer = null
 var _hud: PresentationHud = null
@@ -590,7 +592,11 @@ func _setup_remote_and_director() -> void:
 	_director.drive_mode_changed.connect(_on_drive_mode_changed)
 	_director.drive_camera_mode_changed.connect(_on_drive_camera_mode_changed)
 	_director.visuals_changed.connect(_on_visuals_changed)
-	_director.player_car_changed.connect(_on_player_car_changed)
+	_director.garage_entered.connect(_on_garage_entered)
+	_director.garage_car_updated.connect(_on_garage_car_updated)
+	_director.garage_view_changed.connect(_on_garage_view_changed)
+	_director.garage_siren_pulsed.connect(_on_garage_siren_pulsed)
+	_director.garage_exited.connect(_on_garage_exited)
 	_director.pack_nudged.connect(_on_pack_nudged)
 	_director.round_finished.connect(_on_round_finished)
 	_director.remote_state_updated.connect(_on_director_remote_state_updated)
@@ -751,6 +757,9 @@ func _apply_camera_pose(pose: CameraModes.CameraPose) -> void:
 func _update_sightline_shader_globals(pose: CameraModes.CameraPose) -> void:
 	if pose == null or _director == null:
 		return
+	if _director.in_garage:
+		RenderingServer.global_shader_parameter_set(&"u_sight_params", Vector4(0.0, 2.6, 1.8, 1.4))
+		return
 	var bp := _director.get_active_blueprint()
 	var hints := bp.camera_hints if bp != null else null
 	var enabled: float = 1.0 if (hints != null and hints.sightline_cutout_enabled) else 0.0
@@ -765,6 +774,24 @@ func _update_sightline_shader_globals(pose: CameraModes.CameraPose) -> void:
 
 
 func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> void:
+	if _director.in_garage:
+		if _garage_showroom != null:
+			_garage_showroom.update_showroom(visual_dt, _director.get_garage_spin_angle())
+		if _car_renderer != null and not _garage_racers_buf.is_empty():
+			var vstate := _director.get_garage_view_state()
+			var g_light := str(vstate.get("lightingMode", "day"))
+			var g_lights := bool(vstate.get("lightsActive", true))
+			_car_renderer.update_pack(
+				_garage_racers_buf,
+				visual_dt,
+				_visual_elapsed,
+				[],
+				1.0,
+				g_light,
+				g_lights
+			)
+		return
+
 	var preset := _director.active_preset
 	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
 	var emergency_lights: bool = preset.emergency_lights_enabled if preset != null else true
@@ -898,17 +925,110 @@ func _apply_live_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: Stri
 		_car_renderer.apply_visuals(cfg, lighting_mode)
 
 
-func _on_player_car_changed(_car: SimTypes.CarCustomizationData) -> void:
-	if _director == null or _director.racers.is_empty():
-		return
-	var preset := _director.active_preset
-	var physics_cfg: PresetTypes.PhysicsConfigData = preset.physics if preset != null else null
-	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
-	_sim_fx.refresh_emergency_siren_cache(_director.racers)
+func _teardown_race_world() -> void:
+	if _environment != null:
+		_environment.teardown_environment()
+		if _environment.get_parent() != null:
+			_environment.get_parent().remove_child(_environment)
+		_environment.queue_free()
+		_environment = null
+		_active_location_id = ""
+	if _track_renderer != null:
+		_track_renderer.teardown()
+	if _finish_rig != null:
+		_finish_rig.teardown_rig()
+		if _finish_rig.get_parent() != null:
+			_finish_rig.get_parent().remove_child(_finish_rig)
+		_finish_rig.queue_free()
+		_finish_rig = null
+	if _free_body_bridge != null:
+		_free_body_bridge.activate(null, false)
+	if _particle_pool != null:
+		_particle_pool.clear()
 	if _car_renderer != null:
-		_car_renderer.setup_pack(_director.racers, physics_cfg, lighting_mode)
+		_car_renderer.teardown()
+	if _sound_engine != null:
+		_sound_engine.silence_continuous()
+
+
+func _build_showroom_physics_cfg(lighting_mode: String) -> PresetTypes.PhysicsConfigData:
+	var cfg := PresetTypes.PhysicsConfigData.new()
+	cfg.lighting_mode = lighting_mode
+	cfg.visual_sun_intensity = 0.92 if lighting_mode == "day" else 0.55
+	cfg.visual_ambient_intensity = 1.05 if lighting_mode == "day" else 0.72
+	cfg.visual_car_clearcoat = 0.85
+	cfg.visual_car_metalness = 0.25
+	cfg.visual_car_roughness = 0.24
+	return cfg
+
+
+func _on_garage_entered(car: SimTypes.CarCustomizationData, view_state: Dictionary) -> void:
+	_teardown_race_world()
+	var lighting_mode := str(view_state.get("lightingMode", "day"))
+
+	if _garage_showroom == null:
+		_garage_showroom = GarageShowroom.new()
+		_world_root.add_child(_garage_showroom)
+	_garage_showroom.setup_showroom(lighting_mode, _active_quality_profile)
+
+	_garage_racers_buf.clear()
+	var r := _director.get_garage_racer()
+	if r != null:
+		_garage_racers_buf.append(r)
+
+	if _car_renderer != null and not _garage_racers_buf.is_empty():
+		var cfg := _build_showroom_physics_cfg(lighting_mode)
+		_car_renderer.setup_pack(_garage_racers_buf, cfg, lighting_mode)
+		var tint_col := Color.from_string(car.window_tint_hex, CarMaterials.DEFAULT_GLASS_TINT_COLOR)
+		_car_renderer.set_exact_window_tint(true, tint_col)
 		if _active_quality_profile != null:
 			_car_renderer.apply_quality_profile(_active_quality_profile)
+
+
+func _on_garage_car_updated(car: SimTypes.CarCustomizationData) -> void:
+	_garage_racers_buf.clear()
+	var r := _director.get_garage_racer()
+	if r != null:
+		_garage_racers_buf.append(r)
+	if _car_renderer != null and not _garage_racers_buf.is_empty():
+		var vstate := _director.get_garage_view_state()
+		var lighting_mode := str(vstate.get("lightingMode", "day"))
+		var cfg := _build_showroom_physics_cfg(lighting_mode)
+		_car_renderer.setup_pack(_garage_racers_buf, cfg, lighting_mode)
+		var tint_col := Color.from_string(car.window_tint_hex, CarMaterials.DEFAULT_GLASS_TINT_COLOR)
+		_car_renderer.set_exact_window_tint(true, tint_col)
+		if _active_quality_profile != null:
+			_car_renderer.apply_quality_profile(_active_quality_profile)
+
+
+func _on_garage_view_changed(view_state: Dictionary) -> void:
+	var lighting_mode := str(view_state.get("lightingMode", "day"))
+	if _garage_showroom != null:
+		_garage_showroom.apply_lighting(lighting_mode)
+	if _car_renderer != null:
+		var cfg := _build_showroom_physics_cfg(lighting_mode)
+		_car_renderer.apply_visuals(cfg, lighting_mode)
+
+
+func _on_garage_siren_pulsed(siren_kind: String) -> void:
+	if _sound_engine != null:
+		_sound_engine.unlock()
+		_sound_engine.pulse_siren(siren_kind, 2.0)
+
+
+func _on_garage_exited() -> void:
+	_garage_racers_buf.clear()
+	if _garage_showroom != null:
+		_garage_showroom.teardown_showroom()
+		if _garage_showroom.get_parent() != null:
+			_garage_showroom.get_parent().remove_child(_garage_showroom)
+		_garage_showroom.queue_free()
+		_garage_showroom = null
+	if _car_renderer != null:
+		_car_renderer.set_exact_window_tint(false)
+		_car_renderer.teardown()
+	if _sound_engine != null:
+		_sound_engine.silence_continuous()
 
 
 func _on_pack_nudged(kind: String) -> void:

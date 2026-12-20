@@ -90,29 +90,39 @@ static func build_starting_grid(
 	course: SimTypes.TrackCourseData,
 	preset: PresetTypes.ShowPresetData,
 	rng: DeterministicRng = null,
-	player_car_override: SimTypes.CarCustomizationData = null,
+	_unused_player_override: SimTypes.CarCustomizationData = null,
 	max_cars: int = 16
 ) -> Array[SimTypes.RacerStateData]:
 	var active_preset := preset if preset != null else PresetTypes.ShowPresetData.new()
 	var target_count: int = clampi(mini(active_preset.car_count, max_cars), 1, 16)
-	var use_custom_player := player_car_override != null
-	var player_car := CarPresets.clone_customization(player_car_override) if use_custom_player else CarPresets.default_player_car()
+	var local_rng := rng if rng != null else DeterministicRng.new(course.seed if course != null else 12345)
+	var is_custom_fleet := active_preset.fleet_id == "custom" and not active_preset.custom_fleet_slots.is_empty()
 	var roster := FleetPresets.resolve_fleet_roster(
 		active_preset.fleet_id,
 		target_count,
 		active_preset.custom_fleet_slots,
-		player_car,
-		use_custom_player
+		local_rng
 	)
+	var driver_idx := 0
+	if is_custom_fleet:
+		var pinned_slot := CarSlotResolver.find_driver_slot_index(active_preset.custom_fleet_slots)
+		if pinned_slot >= 0:
+			driver_idx = pinned_slot % target_count
+		else:
+			driver_idx = local_rng.next_int(0, target_count - 1)
+	else:
+		driver_idx = local_rng.next_int(0, target_count - 1)
+
 	var racers := create_starting_grid(
 		course,
-		player_car,
+		roster[driver_idx] if not roster.is_empty() else CarPresets.default_player_car(),
 		target_count,
-		true,
-		rng,
+		not is_custom_fleet,
+		local_rng,
 		roster,
 		active_preset.physics,
-		use_custom_player
+		true,
+		driver_idx
 	)
 	if active_preset.start_mode == "show":
 		prepare_show_mode_grid(racers)
@@ -127,20 +137,23 @@ static func create_starting_grid(
 	rng: DeterministicRng = null,
 	roster: Array[SimTypes.CarCustomizationData] = [],
 	physics_config: PresetTypes.PhysicsConfigData = null,
-	preserve_player_tuning: bool = false
+	preserve_player_tuning: bool = false,
+	driver_index: int = 0
 ) -> Array[SimTypes.RacerStateData]:
 	var count := clampi(car_count, 1, 16)
 	var has_explicit_roster := not roster.is_empty()
 	var player_base := player_customization if player_customization != null else CarPresets.default_player_car()
 	var local_rng := rng if rng != null else DeterministicRng.new(course.seed if course != null else 12345)
+	var clamped_driver_idx := clampi(driver_index, 0, count - 1)
 
 	var ordered: Array[Dictionary] = []
 	if has_explicit_roster:
 		for i in range(count):
+			var is_drv := (i == clamped_driver_idx)
 			ordered.append({
-				"id": "player" if i == 0 else "rival-%d" % i,
+				"id": "player" if is_drv else "rival-%d" % i,
 				"custom": roster[i % roster.size()],
-				"is_player": i == 0,
+				"is_player": is_drv,
 			})
 	else:
 		var rivals := CarPresets.get_rival_presets()

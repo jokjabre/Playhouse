@@ -138,37 +138,40 @@ func _test_car_player_tint_and_batching(assert_fn: Callable) -> void:
 
 	builder.setup_pack([player, rival_same, rival_other], PresetTypes.PhysicsConfigData.new(), "day")
 	assert_fn.call(builder.get_paint_batch_count() == 2, "Unified batching keeps 1 MultiMesh per unique chassis (2 for 3 cars)")
+	assert_fn.call(
+		is_equal_approx(float(builder._paint_shader_mat.get_shader_parameter("use_exact_window_tint")), 0.0),
+		"Racing pack disables exact showcase tint override"
+	)
 
-	var tint_val: Color = builder._paint_shader_mat.get_shader_parameter("player_window_tint")
-	var expected_tint: Color = Color.from_string("#7C4A0B", CarMaterials.DEFAULT_GLASS_TINT_COLOR)
-	assert_fn.call(tint_val.is_equal_approx(expected_tint), "player_window_tint uniform matches player window_tint_hex")
+	var exact_col := Color.from_string("#7C4A0B", CarMaterials.DEFAULT_GLASS_TINT_COLOR)
+	builder.set_exact_window_tint(true, exact_col)
+	assert_fn.call(
+		is_equal_approx(float(builder._paint_shader_mat.get_shader_parameter("use_exact_window_tint")), 1.0),
+		"set_exact_window_tint enables exact showcase tint override"
+	)
+	var tint_val: Color = builder._paint_shader_mat.get_shader_parameter("exact_window_tint")
+	assert_fn.call(tint_val.is_equal_approx(exact_col), "exact_window_tint uniform matches requested color")
+
+	assert_fn.call(CarMeshBuilder.nearest_tint_bucket("#0F1B2E") == 0, "Midnight maps to bucket 0")
+	assert_fn.call(CarMeshBuilder.nearest_tint_bucket("#7C4A0B") == 4, "Amber maps to bucket 4")
+	assert_fn.call(CarMeshBuilder.nearest_tint_bucket("#242933") == 7, "Smoke maps to bucket 7")
 
 	# Godot's --headless dummy RenderingServer stubs MultiMesh.get_instance_custom_data()
 	# to (0,0,0,1), so verify the exact pack/unpack contract matching car_paint.gdshader directly.
 	for lid in range(7):
-		for is_p in [false, true]:
-			for has_sr in [false, true]:
-				var encoded: float = CarMeshBuilder.pack_instance_flags(lid, is_p, has_sr)
-				var packed_flags: int = int(floor(encoded * 32.0 + 0.5))
-				var dec_sr: bool = packed_flags >= 16
+		for has_sr in [false, true]:
+			for tb in range(8):
+				var encoded: float = CarMeshBuilder.pack_instance_flags(lid, has_sr, tb)
+				var packed_flags: int = int(floor(clampf(encoded, 0.0, 1.0) * 256.0 + 0.5))
 				@warning_ignore("integer_division")
-				var without_sr: int = packed_flags - (packed_flags / 16) * 16
-				var dec_player: bool = without_sr >= 8
-				@warning_ignore("integer_division")
-				var dec_lid: int = without_sr - (without_sr / 8) * 8
+				var dec_tb: int = clampi(packed_flags / 16, 0, 7)
+				var rem: int = packed_flags - dec_tb * 16
+				var dec_sr: bool = rem >= 8
+				var dec_lid: int = rem - (8 if dec_sr else 0)
 				assert_fn.call(
-					dec_lid == lid and dec_player == is_p and dec_sr == has_sr,
-					"INSTANCE_CUSTOM.a round-trips lid=%d is_player=%s sunroof=%s" % [lid, str(is_p), str(has_sr)]
+					dec_lid == lid and dec_sr == has_sr and dec_tb == tb,
+					"INSTANCE_CUSTOM.a round-trips lid=%d sunroof=%s tint_bucket=%d" % [lid, str(has_sr), tb]
 				)
-
-	# Re-run without any player car: uniform resets to default.
-	var ai_only := _make_racer("rival-only", false, "apex-proto", "flames", true, "#0C3B78")
-	builder.setup_pack([ai_only], PresetTypes.PhysicsConfigData.new(), "day")
-	var reset_tint: Color = builder._paint_shader_mat.get_shader_parameter("player_window_tint")
-	assert_fn.call(
-		reset_tint.is_equal_approx(CarMaterials.DEFAULT_GLASS_TINT_COLOR),
-		"player_window_tint resets to default when no player racer is present"
-	)
 
 	builder.teardown()
 	builder.free()

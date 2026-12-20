@@ -21,5 +21,5 @@ Orchestrators MUST update this file when a phase starts, finishes, or is cancell
 | | W3 — Web Bridge contract, React sync & Web export | finished | T3.1–T3.3 green (no-git) |
 | | W4 — Garage 3D Showroom UI redesign (React) | finished | T4.1–T4.3 green (no-git) |
 | | W5 — Remove User Car from HUD/Lineup/Workshop & cleanup | finished | T5.1–T5.3 green (no-git) |
-| | W6 — Docs, automated verification & local sign-off | started | T6.1 in progress |
+| | W6 — Docs, automated verification & local sign-off | finished | T6.1–T6.2 green + visual fixes verified; awaiting T6.3 |
 

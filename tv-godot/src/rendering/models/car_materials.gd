@@ -60,12 +60,15 @@ static func bind_shared_textures(
 		wheel_shader_mat.set_shader_parameter("matcap_tex", matcap)
 
 
-static func set_player_window_tint(paint_shader_mat: ShaderMaterial, tint_hex: String) -> void:
+static func set_exact_window_tint(
+	paint_shader_mat: ShaderMaterial,
+	enabled: bool,
+	tint_color: Color = DEFAULT_GLASS_TINT_COLOR
+) -> void:
 	if paint_shader_mat == null:
 		return
-	var clean: String = tint_hex.strip_edges()
-	var tint_col: Color = DEFAULT_GLASS_TINT_COLOR if clean.is_empty() else Color.from_string(clean, DEFAULT_GLASS_TINT_COLOR)
-	paint_shader_mat.set_shader_parameter("player_window_tint", tint_col)
+	paint_shader_mat.set_shader_parameter("use_exact_window_tint", 1.0 if enabled else 0.0)
+	paint_shader_mat.set_shader_parameter("exact_window_tint", tint_color)
 
 
 static func sync_stylized_shader_materials(

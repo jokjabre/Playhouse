@@ -476,11 +476,42 @@ static func _sanitize_custom_camera(d: Dictionary, base: PresetTypes.CustomCamer
 	return out
 
 
+const ALLOWED_SLOT_FIELD_MODES := {
+	"chassis": ["fixed", "random-all", "random-racers", "random-emergency"],
+	"paintHex": ["fixed", "random-all"],
+	"accentHex": ["fixed", "random-all"],
+	"windowTintHex": ["fixed", "random-all"],
+	"livery": ["fixed", "random-all", "random-styled"],
+	"wheels": ["fixed", "random-all"],
+	"hasSunroof": ["fixed", "random-all"],
+	"lightbar": ["fixed", "random-all", "random-active"],
+	"sirenKind": ["fixed", "random-all", "random-active", "match-lightbar"],
+	"weightBias": ["fixed", "random-all"],
+	"gripBias": ["fixed", "random-all"],
+	"downforceBias": ["fixed", "random-all"],
+}
+
+
+static func _sanitize_field_modes(raw_modes: Variant) -> Dictionary:
+	var out: Dictionary = {}
+	if not (raw_modes is Dictionary):
+		return out
+	var src := raw_modes as Dictionary
+	for key in ALLOWED_SLOT_FIELD_MODES.keys():
+		if not src.has(key):
+			continue
+		var val: Variant = src.get(key)
+		if val is String and str(val) != "fixed" and str(val) in (ALLOWED_SLOT_FIELD_MODES[key] as Array):
+			out[key] = str(val)
+	return out
+
+
 static func _sanitize_fleet_slots(
 	raw_slots: Variant,
 	base_slots: Array[PresetTypes.CustomFleetSlotData]
 ) -> Array[PresetTypes.CustomFleetSlotData]:
 	var out: Array[PresetTypes.CustomFleetSlotData] = []
+	var seen_driver := false
 	if raw_slots is Array:
 		for item in raw_slots as Array:
 			if not (item is Dictionary):
@@ -493,11 +524,25 @@ static func _sanitize_fleet_slots(
 			slot.accent_hex = _sanitize_hex(_pick(d, "accentHex", "accent_hex", "#FFFFFF"), "#FFFFFF")
 			var liv: Variant = d.get("livery", "clean")
 			slot.livery = str(liv) if (liv is String and str(liv) in DomainTypes.LIVERY_IDS) else "clean"
+			var wh: Variant = d.get("wheels", "chrome-5spoke")
+			slot.wheels = str(wh) if (wh is String and str(wh) in CarPresets.WHEEL_IDS) else "chrome-5spoke"
+			slot.window_tint_hex = _sanitize_hex(_pick(d, "windowTintHex", "window_tint_hex", "#0F1B2E"), "#0F1B2E")
+			slot.has_sunroof = bool(_pick(d, "hasSunroof", "has_sunroof", false))
+			slot.weight_bias = _to_float(_pick(d, "weightBias", "weight_bias", 0.5), 0.5, 0.0, 1.0)
+			slot.grip_bias = _to_float(_pick(d, "gripBias", "grip_bias", 0.5), 0.5, 0.0, 1.0)
+			slot.downforce_bias = _to_float(_pick(d, "downforceBias", "downforce_bias", 0.5), 0.5, 0.0, 1.0)
 			var lb: Variant = d.get("lightbar", "none")
 			slot.lightbar = str(lb) if (lb is String and str(lb) in DomainTypes.LIGHTBAR_KINDS) else "none"
 			var sk: Variant = _pick(d, "sirenKind", "siren_kind", "none")
 			slot.siren_kind = str(sk) if (sk is String and str(sk) in DomainTypes.SIREN_KINDS) else "none"
 			slot.name = _to_clean_string(d.get("name", ""), "", 32)
+			var want_driver := bool(_pick(d, "isDriver", "is_driver", false))
+			if want_driver and not seen_driver:
+				slot.is_driver = true
+				seen_driver = true
+			else:
+				slot.is_driver = false
+			slot.field_modes = _sanitize_field_modes(_pick(d, "fieldModes", "field_modes", {}))
 			out.append(slot)
 			if out.size() >= 16:
 				break
@@ -505,7 +550,13 @@ static func _sanitize_fleet_slots(
 
 	for s in base_slots:
 		if s != null:
-			out.append(PresetTypes.CustomFleetSlotData.new().from_dict(s.to_dict()))
+			var cloned := PresetTypes.CustomFleetSlotData.new().from_dict(s.to_dict())
+			if cloned.is_driver and not seen_driver:
+				seen_driver = true
+			else:
+				cloned.is_driver = false
+			cloned.field_modes = _sanitize_field_modes(cloned.field_modes)
+			out.append(cloned)
 			if out.size() >= 16:
 				break
 	return out

@@ -42,6 +42,7 @@ var _state_payload: Dictionary = {
 	"qualityMode": "auto",
 	"driveMode": DomainTypes.DEFAULT_DRIVE_MODE,
 	"embedded": false,
+	"inGarage": false,
 }
 var _diagnostics_payload: Dictionary = {
 	"fps": 0.0,
@@ -84,7 +85,11 @@ func setup_signals() -> void:
 	_web_bridge.set_drive_input_requested.connect(_on_set_drive_input)
 	_web_bridge.set_physics_config_requested.connect(_on_set_physics_config)
 	_web_bridge.set_auto_variety_requested.connect(_on_set_auto_variety)
-	_web_bridge.set_player_car_requested.connect(_on_set_player_car)
+	_web_bridge.enter_garage_requested.connect(_on_enter_garage)
+	_web_bridge.update_garage_car_requested.connect(_on_update_garage_car)
+	_web_bridge.set_garage_view_requested.connect(_on_set_garage_view)
+	_web_bridge.pulse_garage_siren_requested.connect(_on_pulse_garage_siren)
+	_web_bridge.exit_garage_requested.connect(_on_exit_garage)
 	_web_bridge.nudge_pack_requested.connect(_on_nudge_pack)
 	_web_bridge.set_camera_pointer_requested.connect(_on_set_camera_pointer)
 
@@ -152,6 +157,7 @@ func emit_state_changed() -> void:
 	_state_payload["qualityMode"] = _director.quality_mode
 	_state_payload["driveMode"] = _director.drive_mode
 	_state_payload["embedded"] = _is_embedded()
+	_state_payload["inGarage"] = _director.in_garage
 	_web_bridge.emit_event("stateChanged", _state_payload)
 
 
@@ -389,10 +395,40 @@ func _on_set_auto_variety(enabled: bool) -> void:
 		emit_state_changed()
 
 
-func _on_set_player_car(car_dict: Variant) -> void:
+func _on_enter_garage(car_dict: Dictionary, view_dict: Dictionary) -> void:
 	if _director == null:
 		return
-	_director.set_player_car(car_dict)
+	var epoch_before: int = _state_emit_epoch
+	_director.enter_garage(car_dict, view_dict)
+	if _state_emit_epoch == epoch_before:
+		emit_state_changed()
+
+
+func _on_update_garage_car(car_dict: Dictionary) -> void:
+	if _director == null:
+		return
+	_director.update_garage_car(car_dict)
+
+
+func _on_set_garage_view(view_dict: Dictionary) -> void:
+	if _director == null:
+		return
+	_director.set_garage_view(view_dict)
+
+
+func _on_pulse_garage_siren(siren_kind: String) -> void:
+	if _director == null:
+		return
+	_director.pulse_garage_siren(siren_kind)
+
+
+func _on_exit_garage() -> void:
+	if _director == null:
+		return
+	var epoch_before: int = _state_emit_epoch
+	_director.exit_garage()
+	if _state_emit_epoch == epoch_before:
+		emit_state_changed()
 
 
 func _on_nudge_pack(kind: String) -> void:

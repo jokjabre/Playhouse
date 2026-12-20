@@ -8,7 +8,7 @@ render_mode cull_back, depth_draw_opaque, unshaded;
 //   COLOR.rgb           = linear base paint color
 //   COLOR.a             = dynamic brake intensity (0.0 = cruise, 1.0 = braking)
 //   INSTANCE_CUSTOM.rgb = linear accent color
-//   INSTANCE_CUSTOM.a   = (livery_index + (is_player ? 8 : 0) + (has_sunroof ? 16 : 0)) / 32.0
+//   INSTANCE_CUSTOM.a   = (livery_index + (has_sunroof ? 8 : 0) + tint_bucket * 16) / 256.0
 //
 // Per-vertex mesh UV2 contract:
 //   UV2.x = material id (0=paint, 1=accent, 2=dark_trim, 3=chrome, 4=glass, 5=headlight, 6=taillight)
@@ -27,7 +27,8 @@ uniform float headlight_energy = 1.25;
 uniform float taillight_energy = 1.20;
 uniform float is_dim_mode = 0.0;
 uniform float visual_time = 0.0;
-uniform vec3 player_window_tint : source_color = vec3(0.014, 0.036, 0.085);
+uniform float use_exact_window_tint = 0.0;
+uniform vec3 exact_window_tint : source_color = vec3(0.014, 0.036, 0.085);
 
 uniform sampler2D matcap_tex : filter_linear, repeat_disable;
 uniform sampler2D livery_mask_atlas : filter_linear_mipmap, repeat_disable;
@@ -39,13 +40,25 @@ varying float v_local_y;
 varying vec3 v_paint_col;
 varying vec3 v_accent_col;
 varying float v_livery_id;
-varying float v_is_player;
+varying float v_tint_bucket;
 varying float v_brake_factor;
 varying float v_mat_id;
 
 vec3 safe_norm(vec3 v, vec3 fb) {
 	float l = length(v);
 	return l > 0.0001 ? v / l : fb;
+}
+
+vec3 lookup_tint_lut(int idx) {
+	// Linearized 8-color window tint LUT (WebGL2/GLES3 safe without const array indexing).
+	if (idx == 1) return vec3(0.004, 0.044, 0.184); // Cobalt #0C3B78
+	if (idx == 2) return vec3(0.112, 0.007, 0.018); // Crimson #5E1324
+	if (idx == 3) return vec3(0.004, 0.078, 0.056); // Emerald #0D4F43
+	if (idx == 4) return vec3(0.201, 0.068, 0.004); // Amber #7C4A0B
+	if (idx == 5) return vec3(0.044, 0.012, 0.156); // Violet #3B1C6E
+	if (idx == 6) return vec3(0.392, 0.546, 0.716); // Clear Ice #A8C4DC
+	if (idx == 7) return vec3(0.018, 0.022, 0.033); // Smoke #242933
+	return vec3(0.005, 0.011, 0.027);               // Midnight #0F1B2E
 }
 
 vec3 sample_studio_env(vec3 N, vec3 V, mat4 view_mat, float ao, float gloss_boost) {
@@ -62,11 +75,11 @@ vec3 sample_studio_env(vec3 N, vec3 V, mat4 view_mat, float ao, float gloss_boos
 }
 
 void vertex() {
-	int packed_flags = int(floor(INSTANCE_CUSTOM.a * 32.0 + 0.5));
-	float has_sunroof = packed_flags >= 16 ? 1.0 : 0.0;
-	int without_sunroof = packed_flags - (packed_flags / 16) * 16;
-	float is_player = without_sunroof >= 8 ? 1.0 : 0.0;
-	int lid = without_sunroof - (without_sunroof / 8) * 8;
+	int packed_flags = int(floor(clamp(INSTANCE_CUSTOM.a, 0.0, 1.0) * 256.0 + 0.5));
+	int tint_idx = clamp(packed_flags / 16, 0, 7);
+	int rem = packed_flags - tint_idx * 16;
+	float has_sunroof = rem >= 8 ? 1.0 : 0.0;
+	int lid = rem - (rem >= 8 ? 8 : 0);
 
 	// Collapse optional sunroof triangles to a degenerate interior point when disabled.
 	vec3 pos = VERTEX;
@@ -82,7 +95,7 @@ void vertex() {
 	v_brake_factor = COLOR.a;
 	v_accent_col = INSTANCE_CUSTOM.rgb;
 	v_livery_id = float(lid);
-	v_is_player = is_player;
+	v_tint_bucket = float(tint_idx);
 	v_mat_id = UV2.x;
 }
 
@@ -136,7 +149,9 @@ void fragment() {
 			ALBEDO = diff + refl + spec;
 		} else if (mid == 4) {
 			// Deep tinted polycarbonate cabin & sunroof glass with crisp studio glint.
-			vec3 glass_tint = mix(vec3(0.014, 0.036, 0.085), player_window_tint, v_is_player);
+			int tidx = clamp(int(floor(v_tint_bucket + 0.5)), 0, 7);
+			vec3 lut_tint = lookup_tint_lut(tidx);
+			vec3 glass_tint = mix(lut_tint, exact_window_tint, clamp(use_exact_window_tint, 0.0, 1.0));
 			vec3 env = sample_studio_env(N, V, VIEW_MATRIX, 0.92, 0.85);
 			vec3 diff = glass_tint * (amb + sun_color * ndotl * sun_energy * 0.65);
 			vec3 refl = env * (0.20 + fresnel * 0.62);

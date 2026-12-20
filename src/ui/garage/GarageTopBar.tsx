@@ -182,8 +182,8 @@ export function GarageTopBar({
           onClick={onPreviewRoll}
           className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold backdrop-blur-md shadow-lg cursor-pointer transition-colors whitespace-nowrap ${
             randomFieldCount > 0
-              ? 'bg-amber-500/20 border-amber-400/55 text-amber-100 hover:bg-amber-500/30'
-              : 'bg-slate-900/90 border-white/15 text-slate-200 hover:bg-slate-800'
+              ? 'bg-slate-950/90 border-amber-400/75 text-amber-200 hover:bg-slate-900'
+              : 'bg-slate-950/90 border-white/20 text-slate-100 hover:bg-slate-900'
           }`}
         >
           <Dices className={`w-3.5 h-3.5 ${randomFieldCount > 0 ? 'text-amber-300' : 'text-slate-400'}`} />

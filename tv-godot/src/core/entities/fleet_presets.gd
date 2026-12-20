@@ -420,7 +420,9 @@ static func fleet_has_emergency_vehicles(
 ) -> bool:
 	if fleet_id == "custom":
 		for s in custom_slots:
-			if s.siren_kind != "none" or s.lightbar != "none":
+			if s == null:
+				continue
+			if s.siren_kind != "none" or s.lightbar != "none" or CarSlotResolver.slot_has_randomized_emergency(s):
 				return true
 		return false
 
@@ -435,22 +437,19 @@ static func resolve_fleet_roster(
 	fleet_id: String,
 	car_count: int,
 	custom_slots: Array[PresetTypes.CustomFleetSlotData] = [],
-	player_car: SimTypes.CarCustomizationData = null,
-	include_player_car: bool = false
+	rng: DeterministicRng = null
 ) -> Array[SimTypes.CarCustomizationData]:
 	var count := clampi(car_count, 1, 16)
 	var use_custom := fleet_id == "custom" and not custom_slots.is_empty()
 	var active_fleet := get_fleet_preset(fleet_id)
+	var local_rng := rng if rng != null else DeterministicRng.new(4242)
 
 	var roster: Array[SimTypes.CarCustomizationData] = []
-	if include_player_car:
-		roster.append(CarPresets.clone_customization(player_car))
-
 	var fleet_idx := 0
 	while roster.size() < count:
 		if use_custom:
 			var slot := custom_slots[fleet_idx % custom_slots.size()]
-			roster.append(CarPresets.build_customization_for_slot(slot, fleet_idx))
+			roster.append(CarSlotResolver.resolve_slot(slot, local_rng, fleet_idx))
 		else:
 			var car := active_fleet.cars[fleet_idx % active_fleet.cars.size()]
 			roster.append(CarPresets.clone_customization(car))

@@ -35,7 +35,11 @@ signal set_drive_mode_requested(mode: String)
 signal set_drive_input_requested(steer: float, throttle: float, brake: bool, air_pitch: float)
 signal set_physics_config_requested(physics_dict: Dictionary)
 signal set_auto_variety_requested(enabled: bool)
-signal set_player_car_requested(car_dict: Variant)
+signal enter_garage_requested(car_dict: Dictionary, view_dict: Dictionary)
+signal update_garage_car_requested(car_dict: Dictionary)
+signal set_garage_view_requested(view_dict: Dictionary)
+signal pulse_garage_siren_requested(siren_kind: String)
+signal exit_garage_requested()
 signal nudge_pack_requested(kind: String)
 signal set_camera_pointer_requested(orbit_angle: float, zoom_offset: float)
 
@@ -223,7 +227,11 @@ func _setup_command_handlers() -> void:
 		"setDriveInput": Callable(self, &"_cmd_set_drive_input"),
 		"setPhysicsConfig": Callable(self, &"_cmd_set_physics_config"),
 		"setAutoVariety": Callable(self, &"_cmd_set_auto_variety"),
-		"setPlayerCar": Callable(self, &"_cmd_set_player_car"),
+		"enterGarage": Callable(self, &"_cmd_enter_garage"),
+		"updateGarageCar": Callable(self, &"_cmd_update_garage_car"),
+		"setGarageView": Callable(self, &"_cmd_set_garage_view"),
+		"pulseGarageSiren": Callable(self, &"_cmd_pulse_garage_siren"),
+		"exitGarage": Callable(self, &"_cmd_exit_garage"),
 		"nudgePack": Callable(self, &"_cmd_nudge_pack"),
 		"setCameraPointer": Callable(self, &"_cmd_set_camera_pointer"),
 	}
@@ -451,24 +459,65 @@ func _cmd_set_auto_variety(args: Array) -> bool:
 	return true
 
 
-func _cmd_set_player_car(args: Array) -> bool:
-	if args.is_empty():
-		return false
-	if args[0] == null:
-		set_player_car_requested.emit(null)
-		return true
-	if not (args[0] is String):
-		return false
-	var raw_json := (args[0] as String).strip_edges()
-	if raw_json.is_empty() or raw_json == "null":
-		set_player_car_requested.emit(null)
-		return true
+func _parse_json_dict(raw_arg: Variant) -> Variant:
+	if not (raw_arg is String):
+		return null
+	var raw_json := (raw_arg as String).strip_edges()
+	if raw_json.is_empty():
+		return null
 	var json := JSON.new()
 	if json.parse(raw_json) != OK:
-		return false
+		return null
 	if not (json.data is Dictionary):
+		return null
+	return json.data as Dictionary
+
+
+func _cmd_enter_garage(args: Array) -> bool:
+	if args.is_empty():
 		return false
-	set_player_car_requested.emit(json.data as Dictionary)
+	var car_dict: Variant = _parse_json_dict(args[0])
+	if car_dict == null:
+		return false
+	var view_dict: Dictionary = {}
+	if args.size() >= 2 and args[1] != null:
+		var parsed_view: Variant = _parse_json_dict(args[1])
+		if parsed_view != null:
+			view_dict = parsed_view as Dictionary
+	enter_garage_requested.emit(car_dict as Dictionary, view_dict)
+	return true
+
+
+func _cmd_update_garage_car(args: Array) -> bool:
+	if args.is_empty():
+		return false
+	var car_dict: Variant = _parse_json_dict(args[0])
+	if car_dict == null:
+		return false
+	update_garage_car_requested.emit(car_dict as Dictionary)
+	return true
+
+
+func _cmd_set_garage_view(args: Array) -> bool:
+	if args.is_empty():
+		return false
+	var view_dict: Variant = _parse_json_dict(args[0])
+	if view_dict == null:
+		return false
+	set_garage_view_requested.emit(view_dict as Dictionary)
+	return true
+
+
+func _cmd_pulse_garage_siren(args: Array) -> bool:
+	var kind := ""
+	if not args.is_empty() and args[0] is String:
+		kind = (args[0] as String).strip_edges()
+	pulse_garage_siren_requested.emit(kind)
+	return true
+
+
+func _cmd_exit_garage(_args: Array) -> bool:
+	exit_garage_requested.emit()
 	return true
 
 
