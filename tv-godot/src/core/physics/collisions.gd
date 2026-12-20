@@ -130,6 +130,10 @@ static func resolve_pair_collision(
 		or b.in_water
 		or a.diving_to_ocean
 		or b.diving_to_ocean
+		# Scripted finishers fly/rest in world space with frozen track s/lateral; track-space
+		# collisions between them would inject phantom pitch/roll kicks every tick.
+		or a.post_finish_mode == FinishTypes.POST_SCRIPTED
+		or b.post_finish_mode == FinishTypes.POST_SCRIPTED
 	):
 		return 0.0
 

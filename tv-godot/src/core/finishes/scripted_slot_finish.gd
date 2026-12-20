@@ -1,14 +1,18 @@
 class_name ScriptedSlotFinish extends FinishController
 ## Tier 3 (Scripted) Display Shelf / Slot Vault finish controller ("shelf-slot").
-## Claims a unique cubby slot (0..N-1) inside FinishPadSlot.pad_bounds, launches each car
-## along KinematicArcHelper onto exact target transform at t=1.0, and plays a magnetic settle bounce.
+## Claims a unique cubby slot (0..N-1) inside FinishPadSlot.pad_bounds and applies minimal
+## ballistic air correction along KinematicArcHelper without overriding in-air orientation.
 
 const SLOT_COLS: int = 4
 const SLOT_ROWS: int = 4
 const TOTAL_SLOTS: int = SLOT_COLS * SLOT_ROWS
+const SHELF_DEPTH_M: float = 2.45
 const SCRIPTED_HOLD_AFTER_SETTLE_SEC: float = 2.4
 const SCRIPTED_SAFETY_CAP_SEC: float = 12.0
 const SETTLE_BOUNCE_DONE_SEC: float = 0.55
+const SETTLE_SAFETY_CAP_SEC: float = 5.0
+const SETTLE_REST_LINEAR_SPEED: float = 0.22
+const SETTLE_REST_ANG_SPEED_SQ: float = 0.06
 const FRONT_PORTAL_CLEARANCE_M: float = 2.6
 const APPROACH_GUIDE_DIST_M: float = 34.0
 const APPROACH_MAX_LAT_ACCEL: float = 7.8
@@ -401,22 +405,36 @@ func on_racer_cross_finish(
 	)
 
 	racer.finish_start_pos = racer.pos
-	# Match launch velocity naturally to the car's approach momentum & target row height.
+	# Preserve natural launch momentum so the car follows its real jump path without floating.
 	var raw_horiz_spd: float = Vector2(racer.vel.x, racer.vel.z).length()
 	var ideal_row_spd: float = get_ideal_speed_for_row(row)
-	var launch_horiz_spd: float = clampf(lerpf(maxf(raw_horiz_spd, racer.speed), ideal_row_spd, 0.35), 17.0, 33.0)
-	var launch_y: float = maxf(racer.vel.y, 5.8 + float(row) * 1.45)
+	var launch_horiz_spd: float = maxf(14.0, raw_horiz_spd if raw_horiz_spd > 2.0 else racer.speed)
+	var base_horiz_vel := Vector3(racer.vel.x, 0.0, racer.vel.z)
+	if base_horiz_vel.length_squared() < 4.0:
+		base_horiz_vel = pad_fwd * launch_horiz_spd
+	var launch_y: float = racer.vel.y if racer.vel.y > 0.5 else (4.5 + float(row) * 1.1)
 	var natural_pose := compute_natural_cubby_pose(racer, pad, canonical_slot, launch_horiz_spd, ideal_row_spd)
 
-	racer.finish_start_vel = pad_fwd * launch_horiz_spd + Vector3.UP * launch_y
+	racer.finish_start_vel = base_horiz_vel + Vector3.UP * launch_y
+	# Bake track suspension offsets into the body basis (as AirbornePhysics does) so the rendered
+	# pose doesn't keep a stale pitch/roll offset on top of the free-flight rotation.
+	RigidBody.bake_offsets_into_world_basis(racer)
 	racer.finish_start_fwd = Vec3Math.safe_normalize(racer.forward, pad_fwd)
 	racer.finish_start_up = Vec3Math.safe_normalize(racer.up, Vector3.UP)
+	# Cap track suspension-spring velocities so a rail graze doesn't become a fast barrel roll in flight.
+	racer.pitch_vel = clampf(racer.pitch_vel, -1.2, 1.2)
+	racer.roll_vel = clampf(racer.roll_vel, -1.2, 1.2)
+	racer.yaw_vel = clampf(racer.yaw_vel, -1.2, 1.2)
 	racer.finish_target_pos = natural_pose.landing_pos
 	racer.finish_target_fwd = natural_pose.forward
 	racer.finish_target_up = natural_pose.up
 
-	var span: float = racer.finish_start_pos.distance_to(natural_pose.landing_pos)
-	racer.finish_flight_duration = clampf(span / clampf(launch_horiz_spd * 0.56, 10.5, 16.5), 0.98, 1.62)
+	# Match flight duration directly to horizontal distance / real launch speed (no slow-motion float).
+	var horiz_span: float = Vector2(
+		natural_pose.landing_pos.x - racer.finish_start_pos.x,
+		natural_pose.landing_pos.z - racer.finish_start_pos.z
+	).length()
+	racer.finish_flight_duration = clampf(horiz_span / clampf(launch_horiz_spd, 16.0, 36.0), 0.54, 1.18)
 
 
 func step_post_finish_racer(
@@ -424,7 +442,7 @@ func step_post_finish_racer(
 	ctx: FinishTypes.FinishRuntimeContext,
 	dt: float
 ) -> void:
-	if racer == null:
+	if racer == null or racer.finish_settled:
 		return
 	var safe_dt: float = maxf(0.0, dt)
 	racer.finish_phase_timer += safe_dt
@@ -433,26 +451,13 @@ func step_post_finish_racer(
 	if racer.finish_phase_timer < dur:
 		var t: float = clampf(racer.finish_phase_timer / dur, 0.0, 1.0)
 		var prev_pos: Vector3 = racer.pos
-		var pad := resolve_finish_pad(ctx)
-		var entry_dir: Vector3 = (
-			Vec3Math.safe_normalize(Vector3(cos(pad.entry_yaw), 0.0, sin(pad.entry_yaw)), Vector3.RIGHT)
-			if pad != null
-			else Vec3Math.safe_normalize(Vector3(racer.finish_target_pos.x - racer.finish_start_pos.x, 0.0, racer.finish_target_pos.z - racer.finish_start_pos.z), Vector3.RIGHT)
-		)
-		var entry_right: Vector3 = Vec3Math.safe_normalize(Vector3(-entry_dir.z, 0.0, entry_dir.x), Vector3.BACK)
-		var span: float = racer.finish_start_pos.distance_to(racer.finish_target_pos)
-		@warning_ignore("integer_division")
-		var row: int = (maxi(0, racer.finish_slot_index) / SLOT_COLS) % SLOT_ROWS
-		var apex_h: float = clampf(1.85 + float(row) * 0.55 + span * 0.085, 1.85, 5.4)
 
-		# Two-phase front-entry trajectory: open-air jump to cubby mouth, then straight glide into cubby.
-		racer.pos = KinematicArcHelper.evaluate_front_entry_slot_arc(
+		# Minimal ballistic air correction toward the assigned unique cubby (no portal pause or straight-line rail).
+		racer.pos = KinematicArcHelper.evaluate_ballistic_correction_arc(
 			racer.finish_start_pos,
 			racer.finish_start_vel,
 			racer.finish_target_pos,
-			entry_dir,
-			FRONT_PORTAL_CLEARANCE_M,
-			apex_h,
+			dur,
 			t
 		)
 
@@ -461,70 +466,184 @@ func step_post_finish_racer(
 			racer.speed = racer.vel.length()
 			racer.wheel_spin += (racer.speed / 0.22) * safe_dt
 
-		# Follow natural flight orientation: pitch arcs organically with ballistic velocity,
-		# subtle roll leans into lateral motion, and heading flows smoothly into natural landing yaw.
-		var vel_sample: Vector3 = racer.vel if racer.vel.length_squared() > 0.25 else racer.finish_start_vel
-		var vel_dir: Vector3 = Vec3Math.safe_normalize(vel_sample, entry_dir)
-		var start_h: Vector3 = Vec3Math.safe_normalize(Vector3(racer.finish_start_fwd.x, 0.0, racer.finish_start_fwd.z), entry_dir)
-		var target_h: Vector3 = Vec3Math.safe_normalize(Vector3(racer.finish_target_fwd.x, 0.0, racer.finish_target_fwd.z), entry_dir)
-		var vel_h: Vector3 = Vec3Math.safe_normalize(Vector3(vel_dir.x, 0.0, vel_dir.z), entry_dir)
-
-		var yaw_t: float = t * t * (3.0 - 2.0 * t)
-		var base_h: Vector3 = Vec3Math.safe_normalize(start_h.lerp(target_h, yaw_t), target_h)
-		var vel_follow_w: float = sin(t * PI) * 0.45
-		var horiz_fwd: Vector3 = Vec3Math.safe_normalize(base_h.lerp(vel_h, vel_follow_w), base_h)
-
-		# Level pitch & roll smoothly before touchdown in the cubby throat (t >= 0.72).
-		var level_u: float = clampf((t - 0.68) / 0.28, 0.0, 1.0)
-		var level_out: float = 1.0 - (level_u * level_u * (3.0 - 2.0 * level_u))
-		var traj_pitch: float = clampf(asin(clampf(vel_dir.y, -0.62, 0.62)) * 0.85 * level_out, -0.4, 0.48)
-		var flight_fwd: Vector3 = Vec3Math.safe_normalize(
-			horiz_fwd * cos(traj_pitch) + Vector3.UP * sin(traj_pitch),
-			horiz_fwd
-		)
-		var lat_vel: float = vel_sample.dot(entry_right)
-		var flight_roll: float = clampf(-lat_vel * 0.032, -0.22, 0.22) * level_out
-		var flat_right: Vector3 = Vec3Math.safe_normalize(flight_fwd.cross(Vector3.UP), entry_right)
-		var flat_up: Vector3 = Vec3Math.safe_normalize(flat_right.cross(flight_fwd), Vector3.UP)
-		var flight_up: Vector3 = Vec3Math.safe_normalize(
-			flat_up * cos(flight_roll) + flat_right * sin(flight_roll),
-			Vector3.UP
-		)
-		var flight_right: Vector3 = Vec3Math.safe_normalize(flight_fwd.cross(flight_up), flat_right)
-
-		racer.forward = flight_fwd
-		racer.up = flight_up
-		racer.right = flight_right
-		# Decay any residual launch suspension offsets gently rather than snapping them to zero on frame 1.
-		var offset_decay: float = exp(-safe_dt * 5.5)
-		racer.pitch_offset *= offset_decay
-		racer.roll_offset *= offset_decay
-		racer.yaw_offset *= offset_decay
+		# Leave car orientation uncorrected in the air, with normal airborne angular damping (matching AirbornePhysics).
+		var ang_damp_rate: float = ctx.physics_config.angular_damping if (ctx != null and ctx.physics_config != null) else 1.6
+		var air_ang_damp: float = exp(-ang_damp_rate * safe_dt)
+		racer.pitch_vel *= air_ang_damp
+		racer.roll_vel *= air_ang_damp
+		racer.yaw_vel *= air_ang_damp
+		RigidBody.apply_airborne_rotation(racer, safe_dt)
 		return
 
-	# Phase B: Natural touchdown settle + damped suspension compression in the car's organic cubby pose.
+	# Phase B: Let the car rest naturally inside the shelf (no trap door; if it falls out, let it happen).
 	var settle_elapsed: float = racer.finish_phase_timer - dur
-	var bounce_h: float = KinematicArcHelper.evaluate_magnetic_settle(settle_elapsed)
-	var touchdown_pitch: float = (
-		sin(settle_elapsed * 14.0) * exp(-settle_elapsed * 8.0) * 0.055
-		if settle_elapsed < SETTLE_BOUNCE_DONE_SEC
-		else 0.0
-	)
-	racer.normal_offset = bounce_h
-	racer.pos = racer.finish_target_pos + racer.finish_target_up * bounce_h
-	racer.forward = Vec3Math.safe_normalize(racer.finish_target_fwd, Vector3.FORWARD)
-	racer.up = Vec3Math.safe_normalize(racer.finish_target_up, Vector3.UP)
-	racer.right = Vec3Math.safe_normalize(racer.forward.cross(racer.up), Vector3.RIGHT)
-	racer.vel = Vector3.ZERO
-	racer.speed = 0.0
-	racer.pitch_offset = touchdown_pitch
-	racer.roll_offset = lerpf(racer.roll_offset, 0.0, minf(1.0, safe_dt * 12.0))
-	racer.yaw_offset = lerpf(racer.yaw_offset, 0.0, minf(1.0, safe_dt * 12.0))
+	_step_cubby_rest_physics(racer, ctx, settle_elapsed, safe_dt)
+
+
+## Simulates natural gravity, shelf floor/wall bounces, and friction with no front trap door.
+## If a car bounces or slides back past the shelf edge, it falls freely until hitting the course floor.
+func _step_cubby_rest_physics(
+	racer: StartingGrid.GridRacerState,
+	ctx: FinishTypes.FinishRuntimeContext,
+	settle_elapsed: float,
+	dt: float
+) -> void:
+	var pad := resolve_finish_pad(ctx)
+	var canonical := compute_slot_transform(pad, maxi(0, racer.finish_slot_index))
+	var pad_fwd := Vec3Math.safe_normalize(Vector3(canonical.forward.x, 0.0, canonical.forward.z), Vector3.RIGHT)
+	var pad_right := Vec3Math.safe_normalize(Vector3(-pad_fwd.z, 0.0, pad_fwd.x), Vector3.BACK)
+
+	var pad_w: float = 19.0
+	var pad_h: float = 14.5
+	if pad != null and pad.pad_bounds.has_volume():
+		var use_oriented: bool = pad.local_width > 1.0 and pad.local_depth > 1.0
+		pad_w = pad.local_width if use_oriented else minf(pad.pad_bounds.size.x, pad.pad_bounds.size.z)
+		pad_h = pad.pad_bounds.size.y
+	var half_span_w: float = minf(5.4, maxf(2.0, pad_w * 0.34))
+	var col_step: float = maxf(1.8, (half_span_w * 2.0) / float(SLOT_COLS - 1))
+	var row_step: float = maxf(1.2, minf(2.05, maxf(1.15, (pad_h - 2.4) / float(SLOT_ROWS))))
+
+	# Shelf cubby bounds aligned 1-to-1 with ShelfSlotFinishRig (open front, no trap door).
+	var deck_y: float = canonical.landing_pos.y
+	var ceil_y: float = deck_y + maxf(0.65, row_step - 0.68)
+	var world_floor_y: float = ctx.course.floor_y if (ctx != null and ctx.course != null) else 0.0
+	var max_fwd: float = SHELF_DEPTH_M * 0.5 - 0.68
+	var open_front_fwd: float = -(SHELF_DEPTH_M * 0.5)
+	var max_lat: float = maxf(0.45, col_step * 0.5 - 0.55)
+
+	var gravity: float = ctx.physics_config.gravity if (ctx != null and ctx.physics_config != null) else 19.0
+	var ang_damp_rate: float = ctx.physics_config.angular_damping if (ctx != null and ctx.physics_config != null) else 1.6
+	racer.vel.y -= gravity * dt
+	# Light air drag prevents excessive pinballing inside the tight cubby enclosure.
+	var air_drag: float = exp(-dt * 1.4)
+	racer.vel.x *= air_drag
+	racer.vel.z *= air_drag
+	racer.pos += racer.vel * dt
+
+	var rel: Vector3 = racer.pos - canonical.landing_pos
+	var rel_fwd: float = rel.dot(pad_fwd)
+	var rel_lat: float = rel.dot(pad_right)
+	var inside_shelf_depth: bool = rel_fwd >= open_front_fwd
+	var v_fwd: float = racer.vel.dot(pad_fwd)
+	var v_lat: float = racer.vel.dot(pad_right)
+	var pos_dirty: bool = false
+
+	if inside_shelf_depth:
+		# Backwall (+fwd) collision.
+		if rel_fwd > max_fwd:
+			rel_fwd = max_fwd
+			pos_dirty = true
+			if v_fwd > 0.0:
+				var impact: float = v_fwd
+				v_fwd = -v_fwd * 0.18
+				v_lat *= 0.72
+				racer.pitch_vel += clampf(impact * 0.04, -0.45, 0.45)
+
+		# Vertical cubby divider walls (±right).
+		if rel_lat > max_lat:
+			rel_lat = max_lat
+			pos_dirty = true
+			if v_lat > 0.0:
+				racer.roll_vel -= clampf(v_lat * 0.08, -0.5, 0.5)
+				v_lat = -v_lat * 0.18
+		elif rel_lat < -max_lat:
+			rel_lat = -max_lat
+			pos_dirty = true
+			if v_lat < 0.0:
+				racer.roll_vel += clampf(-v_lat * 0.08, -0.5, 0.5)
+				v_lat = -v_lat * 0.18
+
+		if pos_dirty:
+			var clamped_xz: Vector3 = canonical.landing_pos + pad_fwd * rel_fwd + pad_right * rel_lat
+			racer.pos.x = clamped_xz.x
+			racer.pos.z = clamped_xz.z
+			var rebuilt_v: Vector3 = pad_fwd * v_fwd + pad_right * v_lat
+			racer.vel.x = rebuilt_v.x
+			racer.vel.z = rebuilt_v.z
+
+	# Compute lowest and highest car-body point relative to origin so inverted/tilted cars never sink through the deck.
+	var min_body_local_y: float = INF
+	var max_body_local_y: float = -INF
+	for i in range(RigidBody.CAR_BODY_POINTS.size()):
+		var bp: Vector3 = RigidBody.CAR_BODY_POINTS[i]
+		var ly: float = racer.right.y * bp.x + racer.up.y * bp.y + racer.forward.y * bp.z
+		if ly < min_body_local_y:
+			min_body_local_y = ly
+		if ly > max_body_local_y:
+			max_body_local_y = ly
+	# Extra margin for taller cabs/spoilers (trucks/SUVs) when upside down.
+	if racer.up.y < 0.0:
+		min_body_local_y -= 0.14
+
+	if inside_shelf_depth:
+		# Ceiling collision (underside of shelf deck above).
+		var max_origin_y: float = ceil_y + 0.44 - max_body_local_y
+		if racer.pos.y > max_origin_y:
+			racer.pos.y = max_origin_y
+			if racer.vel.y > 0.0:
+				racer.vel.y = -racer.vel.y * 0.22
+
+	# Support floor: cubby deck while inside the shelf, or course floor/ocean if it fell out the open front.
+	var active_floor_y: float = deck_y if (inside_shelf_depth and racer.pos.y >= deck_y - 0.35) else world_floor_y
+	var min_origin_y: float = active_floor_y - min_body_local_y
+	var on_floor: bool = false
+	if racer.pos.y <= min_origin_y:
+		racer.pos.y = min_origin_y
+		on_floor = true
+		if racer.vel.y < 0.0:
+			var bounce_vy: float = -racer.vel.y * 0.26
+			racer.vel.y = bounce_vy if bounce_vy > 0.65 else 0.0
+		var floor_fric: float = exp(-dt * 4.8)
+		racer.vel.x *= floor_fric
+		racer.vel.z *= floor_fric
+		var ang_fric: float = exp(-dt * 6.5)
+		racer.pitch_vel *= ang_fric
+		racer.roll_vel *= ang_fric
+		racer.yaw_vel *= ang_fric
+		# Gravity presses the car flat onto whichever face is closer (upright or inverted); never flips it upright.
+		var rest_up: Vector3 = Vector3.UP if racer.up.y >= 0.0 else Vector3.DOWN
+		if racer.up.dot(rest_up) < 0.999 or absf(racer.forward.y) > 0.02:
+			var settle_k: float = minf(1.0, dt * 8.0)
+			racer.up = Vec3Math.safe_normalize(racer.up.lerp(rest_up, settle_k), rest_up)
+			racer.right = Vec3Math.safe_normalize(racer.forward.cross(racer.up), pad_right)
+			racer.forward = Vec3Math.safe_normalize(racer.up.cross(racer.right), pad_fwd)
+	else:
+		var air_ang_damp: float = exp(-ang_damp_rate * dt)
+		racer.pitch_vel *= air_ang_damp
+		racer.roll_vel *= air_ang_damp
+		racer.yaw_vel *= air_ang_damp
+
+	racer.normal_offset = 0.0
+	racer.speed = racer.vel.length()
+	racer.wheel_spin += (racer.speed / 0.22) * dt
 	racer.drift_intensity = 0.0
-	if settle_elapsed >= SETTLE_BOUNCE_DONE_SEC:
-		racer.pitch_offset = 0.0
-		racer.roll_offset = 0.0
-		racer.yaw_offset = 0.0
+	RigidBody.apply_airborne_rotation(racer, dt)
+
+	# Wait until the car actually comes to rest inside the cubby (or hits safety cap).
+	var ang_spd_sq: float = (
+		racer.pitch_vel * racer.pitch_vel
+		+ racer.roll_vel * racer.roll_vel
+		+ racer.yaw_vel * racer.yaw_vel
+	)
+	var is_at_rest: bool = (
+		on_floor
+		and racer.speed < SETTLE_REST_LINEAR_SPEED
+		and ang_spd_sq < SETTLE_REST_ANG_SPEED_SQ
+		and absf(racer.vel.y) < 0.05
+	)
+	if is_at_rest or settle_elapsed >= SETTLE_SAFETY_CAP_SEC:
+		racer.vel = Vector3.ZERO
+		racer.speed = 0.0
+		racer.pitch_vel = 0.0
+		racer.roll_vel = 0.0
+		racer.yaw_vel = 0.0
+		# Rest flat on the closest face (wheels or roof) with exact clearance so settled cars neither clip nor hover.
+		var final_up: Vector3 = Vector3.UP if racer.up.y >= 0.0 else Vector3.DOWN
+		racer.up = final_up
+		racer.right = Vec3Math.safe_normalize(racer.forward.cross(final_up), pad_right)
+		racer.forward = Vec3Math.safe_normalize(final_up.cross(racer.right), pad_fwd)
+		var final_min_y: float = -0.58 if final_up.y < 0.0 else 0.0
+		racer.pos.y = maxf(racer.pos.y, active_floor_y - final_min_y) if not on_floor else (active_floor_y - final_min_y)
 		racer.finish_settled = true
 
 

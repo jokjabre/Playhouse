@@ -113,6 +113,27 @@ static func evaluate_front_entry_slot_arc(
 	)
 
 
+## Evaluates a natural ballistic parabola starting with exact (start_pos, start_vel) and applying
+## only the minimal constant-acceleration correction needed to land at target_pos at t == 1.0.
+## No artificial hover apex, flat portal pause, or slow-motion ease-out deceleration.
+static func evaluate_ballistic_correction_arc(
+	start_pos: Vector3,
+	start_vel: Vector3,
+	target_pos: Vector3,
+	flight_duration: float,
+	t_in: float
+) -> Vector3:
+	var t: float = clampf(t_in, 0.0, 1.0)
+	if t <= 0.0:
+		return start_pos
+	if t >= 1.0:
+		return target_pos
+
+	var dur: float = maxf(0.25, flight_duration)
+	var drift_err: Vector3 = target_pos - (start_pos + start_vel * dur)
+	return start_pos + start_vel * (t * dur) + drift_err * (t * t)
+
+
 ## Evaluates smooth basis slerp from launch frame to target frame with optional stunt flip/spin.
 ## Returns exact target orientation (forward, up, right) packed as a Basis at t == 1.0.
 static func evaluate_basis_slerp(
