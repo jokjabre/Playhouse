@@ -22,6 +22,7 @@ const FALLBACK_FLEETS: readonly FleetPresetId[] = [
   'fire-rescue',
   'emergency-mix',
   'muscle-monster',
+  'christmas-campers',
 ];
 
 export function pickNextVarietyShow(

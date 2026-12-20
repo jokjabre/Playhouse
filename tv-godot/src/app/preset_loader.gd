@@ -22,6 +22,7 @@ const FALLBACK_VARIETY_FLEETS: Array[String] = [
 	"fire-rescue",
 	"emergency-mix",
 	"muscle-monster",
+	"christmas-campers",
 ]
 
 const KNOWN_PRESET_KEYS: Array[String] = [

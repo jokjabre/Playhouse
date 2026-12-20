@@ -93,6 +93,7 @@
         "emergency-mix",
         "muscle-monster",
         "all-police",
+        "christmas-campers",
         "custom"
       ],
       "description": "Named vehicle fleet lineup preset, or 'custom' when using customFleetSlots."

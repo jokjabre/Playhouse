@@ -55,6 +55,7 @@ const FLEET_IDS: Array[String] = [
 	"emergency-mix",
 	"muscle-monster",
 	"all-police",
+	"christmas-campers",
 	"custom"
 ]
 

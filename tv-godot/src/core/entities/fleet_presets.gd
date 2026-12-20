@@ -200,6 +200,129 @@ const MONSTER_MUSCLE_DICTS: Array[Dictionary] = [
 	},
 ]
 
+const SANTA_CAMPER_DICTS: Array[Dictionary] = [
+	{
+		"name": "Santa's Workshop",
+		"chassis": "santa-camper",
+		"paintHex": "#15803D",
+		"accentHex": "#D91E36",
+		"livery": "clean",
+		"wheels": "gold-mesh",
+		"windowTintHex": "#0F1B2E",
+		"hasSunroof": false,
+		"weightBias": 0.56,
+		"gripBias": 0.58,
+		"downforceBias": 0.52,
+		"lightbar": "none",
+		"sirenKind": "none",
+	},
+	{
+		"name": "Rudolph Express",
+		"chassis": "santa-camper",
+		"paintHex": "#E11D48",
+		"accentHex": "#F8FAFC",
+		"livery": "rally-stripes",
+		"wheels": "chrome-5spoke",
+		"windowTintHex": "#0C3B78",
+		"hasSunroof": false,
+		"weightBias": 0.54,
+		"gripBias": 0.6,
+		"downforceBias": 0.54,
+		"lightbar": "none",
+		"sirenKind": "none",
+	},
+	{
+		"name": "Frosty Glacier",
+		"chassis": "santa-camper",
+		"paintHex": "#2563EB",
+		"accentHex": "#FACC15",
+		"livery": "clean",
+		"wheels": "aero-disc",
+		"windowTintHex": "#0C3B78",
+		"hasSunroof": true,
+		"weightBias": 0.52,
+		"gripBias": 0.62,
+		"downforceBias": 0.55,
+		"lightbar": "none",
+		"sirenKind": "none",
+	},
+	{
+		"name": "Gingerbread Cruise",
+		"chassis": "santa-camper",
+		"paintHex": "#EA580C",
+		"accentHex": "#F8FAFC",
+		"livery": "checkered",
+		"wheels": "redline",
+		"windowTintHex": "#7C4A0B",
+		"hasSunroof": false,
+		"weightBias": 0.58,
+		"gripBias": 0.56,
+		"downforceBias": 0.5,
+		"lightbar": "none",
+		"sirenKind": "none",
+	},
+	{
+		"name": "Sugarplum Sleigh",
+		"chassis": "santa-camper",
+		"paintHex": "#7C3AED",
+		"accentHex": "#38BDF8",
+		"livery": "rally-stripes",
+		"wheels": "chrome-5spoke",
+		"windowTintHex": "#3B1C6E",
+		"hasSunroof": true,
+		"weightBias": 0.53,
+		"gripBias": 0.6,
+		"downforceBias": 0.54,
+		"lightbar": "none",
+		"sirenKind": "none",
+	},
+	{
+		"name": "Starlight Gold",
+		"chassis": "santa-camper",
+		"paintHex": "#F59E0B",
+		"accentHex": "#DC2626",
+		"livery": "clean",
+		"wheels": "gold-mesh",
+		"windowTintHex": "#7C4A0B",
+		"hasSunroof": false,
+		"weightBias": 0.55,
+		"gripBias": 0.58,
+		"downforceBias": 0.52,
+		"lightbar": "none",
+		"sirenKind": "none",
+	},
+	{
+		"name": "North Pole Mint",
+		"chassis": "santa-camper",
+		"paintHex": "#0D9488",
+		"accentHex": "#F43F5E",
+		"livery": "clean",
+		"wheels": "aero-disc",
+		"windowTintHex": "#0D4F43",
+		"hasSunroof": false,
+		"weightBias": 0.54,
+		"gripBias": 0.61,
+		"downforceBias": 0.53,
+		"lightbar": "none",
+		"sirenKind": "none",
+	},
+	{
+		"name": "Snowflake Special",
+		"chassis": "santa-camper",
+		"paintHex": "#F1F5F9",
+		"accentHex": "#16A34A",
+		"livery": "rally-stripes",
+		"wheels": "redline",
+		"windowTintHex": "#0F1B2E",
+		"hasSunroof": true,
+		"weightBias": 0.52,
+		"gripBias": 0.59,
+		"downforceBias": 0.54,
+		"lightbar": "none",
+		"sirenKind": "none",
+	},
+]
+
 
 static func _dicts_to_cars(dicts: Array[Dictionary]) -> Array[SimTypes.CarCustomizationData]:
 	var cars: Array[SimTypes.CarCustomizationData] = []
@@ -260,12 +383,17 @@ static func get_monster_muscle_presets() -> Array[SimTypes.CarCustomizationData]
 	return _dicts_to_cars(MONSTER_MUSCLE_DICTS)
 
 
+static func get_santa_camper_presets() -> Array[SimTypes.CarCustomizationData]:
+	return _dicts_to_cars(SANTA_CAMPER_DICTS)
+
+
 static func get_fleet_presets() -> Array[FleetPresetMeta]:
 	var rainbow := _rainbow_cars()
 	var police := get_police_cruiser_presets()
 	var fire := get_fire_truck_presets()
 	var ambulance := get_ambulance_presets()
 	var monster := get_monster_muscle_presets()
+	var santa_campers := get_santa_camper_presets()
 
 	return [
 		_make_meta("rainbow", "Rainbow HotWheels", "Colorful toy-box racers", false, rainbow),
@@ -274,6 +402,7 @@ static func get_fleet_presets() -> Array[FleetPresetMeta]:
 		_make_meta("emergency-mix", "Emergency Mix", "Police, Fire & Ambulance", true, _interleave_cars([police, fire, ambulance], 12)),
 		_make_meta("muscle-monster", "Muscle & Monster", "Lifted monster trucks & muscle", false, monster),
 		_make_meta("all-police", "All Police Patrol", "Full squad with flashing bars", true, police),
+		_make_meta("christmas-campers", "Christmas Campers", "Colorful holiday camper parade", false, santa_campers),
 	]
 
 

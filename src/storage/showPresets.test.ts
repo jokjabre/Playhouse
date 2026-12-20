@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { DEFAULT_PLAYER_CAR } from '../entities/carPresets';
+import { resolveFleetRoster } from '../entities/fleetPresets';
 import { DEFAULT_PHYSICS_CONFIG } from './physicsPresets';
 import {
   migrateLegacyCameraMode,
@@ -353,4 +355,35 @@ test('santa-camper chassis is valid across schema, sanitizer, and custom fleet s
   assert.equal(sanitized.customFleetSlots[0].paintHex, '#15803D');
   assert.equal(sanitized.customFleetSlots[0].accentHex, '#D91E36');
 });
+
+test('builtin-christmas-parade preset and christmas-campers fleet resolve 8 distinct colorful Santa Campers', () => {
+  const schema = JSON.parse(fs.readFileSync('contracts/show-preset.schema.json', 'utf8')) as {
+    properties: { fleetId: { enum: string[] } };
+  };
+  assert.ok(
+    schema.properties.fleetId.enum.includes('christmas-campers'),
+    'show-preset.schema.json must include christmas-campers in fleetId enum',
+  );
+
+  const christmasPreset = BUILTIN_SHOW_PRESETS.find((p) => p.id === 'builtin-christmas-parade');
+  assert.ok(christmasPreset, 'BUILTIN_SHOW_PRESETS must contain builtin-christmas-parade');
+  assert.equal(christmasPreset.fleetId, 'christmas-campers');
+  assert.equal(christmasPreset.carCount, 8);
+
+  const roster = resolveFleetRoster(
+    'christmas-campers',
+    8,
+    [],
+    DEFAULT_PLAYER_CAR,
+    false,
+  );
+  assert.equal(roster.length, 8);
+  assert.ok(
+    roster.every((car) => car.chassis === 'santa-camper'),
+    'Every car in christmas-campers fleet must use santa-camper chassis',
+  );
+  const distinctPaints = new Set(roster.map((car) => car.paintHex.toUpperCase()));
+  assert.equal(distinctPaints.size, 8, 'Every car in christmas-campers fleet must have a unique paint color');
+});
+
 

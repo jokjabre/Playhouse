@@ -38,6 +38,7 @@ const VALID_FLEETS: readonly FleetPresetId[] = [
   'emergency-mix',
   'muscle-monster',
   'all-police',
+  'christmas-campers',
   'custom',
 ];
 

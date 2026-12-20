@@ -47,6 +47,7 @@ const FLEET_LABELS: Record<string, string> = {
   'emergency-mix': 'Emergency',
   'muscle-monster': 'Monster',
   'all-police': 'All Police',
+  'christmas-campers': 'Christmas',
   custom: 'Custom Pack',
 };
 

@@ -76,7 +76,7 @@ func _test_preset_loader_builtin_catalog(assert_fn: Callable) -> void:
 	assert_fn.call(catalog.factory_preset.location_id == "over-sea", "Factory preset location_id is over-sea")
 	assert_fn.call(catalog.factory_preset.race_type_id == "race", "Factory preset race_type_id is race")
 	assert_fn.call(catalog.factory_preset.finish_type_id == "ocean-splash", "Factory preset finish_type_id is ocean-splash")
-	assert_fn.call(catalog.builtin_presets.size() == 6, "Expected 6 builtinPresets in builtin-presets.json")
+	assert_fn.call(catalog.builtin_presets.size() == 7, "Expected 7 builtinPresets in builtin-presets.json")
 
 	var expected_ids := [
 		"builtin-tv-rainbow",
@@ -85,6 +85,7 @@ func _test_preset_loader_builtin_catalog(assert_fn: Callable) -> void:
 		"builtin-night-patrol",
 		"builtin-base-jump-splash",
 		"builtin-fire-rescue",
+		"builtin-christmas-parade",
 	]
 	for i in range(expected_ids.size()):
 		var p := catalog.builtin_presets[i]
@@ -101,6 +102,16 @@ func _test_preset_loader_builtin_catalog(assert_fn: Callable) -> void:
 	var night_preset := catalog.builtin_presets[3]
 	assert_fn.call(night_preset.lighting_mode == "night", "Night patrol preset has lightingMode == night")
 	assert_fn.call(night_preset.siren_mode == "continuous", "Night patrol preset has sirenMode == continuous")
+	var christmas_preset := catalog.builtin_presets[6]
+	assert_fn.call(christmas_preset.fleet_id == "christmas-campers", "Christmas preset uses christmas-campers fleet")
+	assert_fn.call(christmas_preset.car_count == 8, "Christmas preset has carCount == 8")
+	var christmas_roster := FleetPresets.resolve_fleet_roster("christmas-campers", 8)
+	assert_fn.call(christmas_roster.size() == 8, "christmas-campers roster resolves 8 cars")
+	var unique_paints: Dictionary[String, bool] = {}
+	for car in christmas_roster:
+		assert_fn.call(car.chassis == "santa-camper", "christmas-campers car uses santa-camper chassis")
+		unique_paints[car.paint_hex] = true
+	assert_fn.call(unique_paints.size() == 8, "christmas-campers roster has 8 distinct paint colors")
 
 
 func _test_preset_loader_sanitization_and_extensions(assert_fn: Callable) -> void:

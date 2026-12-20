@@ -77,6 +77,7 @@ const VALID_FLEETS: ReadonlySet<string> = new Set<FleetPresetId>([
   'emergency-mix',
   'muscle-monster',
   'all-police',
+  'christmas-campers',
   'custom',
 ]);
 const VALID_CAMERAS: ReadonlySet<string> = new Set<CameraMode>([

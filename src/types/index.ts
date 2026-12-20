@@ -30,6 +30,7 @@ export type FleetPresetId =
   | 'emergency-mix'
   | 'muscle-monster'
   | 'all-police'
+  | 'christmas-campers'
   | 'custom';
 
 export type UiTier = 'live' | 'lineup' | 'workshop' | 'garage';

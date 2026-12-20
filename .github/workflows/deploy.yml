@@ -86,7 +86,7 @@ jobs:
           import { FACTORY_SHOW_PRESET, BUILTIN_SHOW_PRESETS } from './src/storage/showPresets';
 
           const bp = JSON.parse(fs.readFileSync('contracts/builtin-presets.json', 'utf8'));
-          assert.equal(bp.schemaVersion, 2);
+          assert.equal(bp.schemaVersion, 3);
           assert.equal(bp.factoryPreset?.id, FACTORY_SHOW_PRESET.id, 'factoryPreset ID mismatch');
           assert.deepEqual(
             bp.builtinPresets.map((p) => p.id),
@@ -95,7 +95,7 @@ jobs:
           );
 
           const stripVersion = ({ schemaVersion, ...rest }) => {
-            assert.equal(schemaVersion, 2);
+            assert.equal(schemaVersion, 3);
             return rest;
           };
           assert.deepEqual(stripVersion(bp.factoryPreset), stripVersion(FACTORY_SHOW_PRESET));
