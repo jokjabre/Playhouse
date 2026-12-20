@@ -45,6 +45,7 @@ pnpm-debug.log*
 Thumbs.db
 
 # Temporary files
+.aistudio/
 tmp/
 temp/
 *.tmp
