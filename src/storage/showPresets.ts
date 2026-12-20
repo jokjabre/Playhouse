@@ -52,7 +52,7 @@ function freezePreset(preset: ShowPreset): Readonly<ShowPreset> {
   Object.freeze(preset.customTrack);
   Object.freeze(preset.customCamera);
   Object.freeze(preset.physics);
-  Object.freeze(preset.customFleetSlots);
+  freezeDeep(preset.customFleetSlots);
   if (preset.tags) Object.freeze(preset.tags);
   if (preset.ruleConfig) freezeDeep(preset.ruleConfig);
   if (preset.finishConfig) freezeDeep(preset.finishConfig);
@@ -65,7 +65,10 @@ export function cloneShowPreset(preset: ShowPreset): ShowPreset {
     ...preset,
     customTrack: { ...preset.customTrack },
     customCamera: { ...preset.customCamera },
-    customFleetSlots: preset.customFleetSlots.map((slot) => ({ ...slot })),
+    customFleetSlots: preset.customFleetSlots.map((slot) => ({
+      ...slot,
+      ...(slot.fieldModes ? { fieldModes: { ...slot.fieldModes } } : {}),
+    })),
     physics: { ...preset.physics },
     ...(preset.tags ? { tags: [...preset.tags] } : {}),
     ...(preset.ruleConfig !== undefined ? { ruleConfig: clonePlainRecord(preset.ruleConfig) } : {}),

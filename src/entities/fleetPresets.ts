@@ -1,5 +1,6 @@
 import type { CarCustomization, CustomFleetSlot, FleetPresetId } from '../types';
 import { RIVAL_PRESETS } from './carPresets';
+import { resolveFleetSlot, slotHasRandomizedEmergency } from './carSlotResolver';
 
 export interface FleetPresetMeta {
   id: Exclude<FleetPresetId, 'custom'>;
@@ -395,30 +396,14 @@ export const FLEET_PRESETS: readonly FleetPresetMeta[] = [
   },
 ];
 
-function customSlotToCustomization(slot: CustomFleetSlot, index: number): CarCustomization {
-  return {
-    name: slot.name?.trim() || `Unit ${index + 1}`,
-    chassis: slot.chassis,
-    paintHex: slot.paintHex,
-    accentHex: slot.accentHex,
-    livery: slot.livery,
-    wheels: 'chrome-5spoke',
-    windowTintHex: '#0F1B2E',
-    hasSunroof: false,
-    weightBias: 0.55,
-    gripBias: 0.56,
-    downforceBias: 0.52,
-    lightbar: slot.lightbar,
-    sirenKind: slot.sirenKind,
-  };
-}
-
 export function fleetHasEmergencyVehicles(
   fleetId: FleetPresetId,
   customSlots: CustomFleetSlot[],
 ): boolean {
   if (fleetId === 'custom') {
-    return customSlots.some((s) => s.sirenKind !== 'none' || s.lightbar !== 'none');
+    return customSlots.some(
+      (s) => s.sirenKind !== 'none' || s.lightbar !== 'none' || slotHasRandomizedEmergency(s),
+    );
   }
   const found = FLEET_PRESETS.find((f) => f.id === fleetId);
   return found ? found.hasSirens : false;
@@ -428,27 +413,29 @@ export function resolveFleetRoster(
   fleetId: FleetPresetId,
   carCount: number,
   customSlots: CustomFleetSlot[],
-  playerCar: CarCustomization,
-  includePlayerCar: boolean,
+  rngOrPlayerCar?: (() => number) | CarCustomization,
+  includePlayerCar?: boolean,
 ): CarCustomization[] {
   const count = Math.max(1, Math.min(16, Math.round(carCount)));
   const useCustom = fleetId === 'custom' && customSlots.length > 0;
   const fallbackFleet = FLEET_PRESETS[0];
   const activeFleet = FLEET_PRESETS.find((f) => f.id === fleetId) ?? fallbackFleet;
+  const rng = typeof rngOrPlayerCar === 'function' ? rngOrPlayerCar : Math.random;
 
   const roster: CarCustomization[] = [];
-  if (includePlayerCar) {
+  if (includePlayerCar && rngOrPlayerCar && typeof rngOrPlayerCar !== 'function') {
     roster.push({
-      ...playerCar,
-      lightbar: playerCar.lightbar ?? 'none',
-      sirenKind: playerCar.sirenKind ?? 'none',
+      ...rngOrPlayerCar,
+      lightbar: rngOrPlayerCar.lightbar ?? 'none',
+      sirenKind: rngOrPlayerCar.sirenKind ?? 'none',
     });
   }
 
   let fleetIdx = 0;
   while (roster.length < count) {
     if (useCustom) {
-      roster.push(customSlotToCustomization(customSlots[fleetIdx % customSlots.length], fleetIdx));
+      const slot = customSlots[fleetIdx % customSlots.length];
+      roster.push(resolveFleetSlot(slot, rng, `Unit ${fleetIdx + 1}`));
     } else {
       const car = activeFleet.cars[fleetIdx % activeFleet.cars.length];
       roster.push({ ...car });
@@ -458,3 +445,4 @@ export function resolveFleetRoster(
 
   return roster;
 }
+

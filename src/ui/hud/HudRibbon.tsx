@@ -232,17 +232,17 @@ export function HudRibbon({
         <span className="hidden lg:inline">{driveMeta.label}</span>
       </button>
 
-      {isDrivingManual && (
+      {onOpenGarage && (
         <button
           type="button"
           data-testid="hud-garage-button"
-          aria-label="Open Garage (Customize My Car)"
-          title="Garage — Customize Car"
+          aria-label="Open 3D Garage"
+          title="Open 3D Garage"
           onClick={() => {
             onUserInteract();
-            onOpenGarage?.();
+            onOpenGarage();
           }}
-          className={`${pillBtnBase} w-8 lg:w-9 px-0 shrink-0 bg-[#FF5A0A]/25 border border-[#FF5A0A]/50 text-amber-200 hover:bg-[#FF5A0A]/35`}
+          className={`${pillBtnBase} w-8 lg:w-9 px-0 shrink-0 bg-[#FF5A0A]/20 border border-[#FF5A0A]/45 text-amber-200 hover:bg-[#FF5A0A]/35`}
         >
           <Wrench className="w-4 h-4" />
         </button>

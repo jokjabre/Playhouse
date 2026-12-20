@@ -26,3 +26,27 @@ export {
   resolveFleetRoster,
   SANTA_CAMPER_PRESETS,
 } from "./fleetPresets";
+export {
+  ACTIVE_LIGHTBAR_IDS,
+  ACTIVE_SIREN_IDS,
+  ALL_LIGHTBAR_IDS,
+  ALL_SIREN_IDS,
+  carToFleetSlot,
+  countRandomizedFields,
+  DEFAULT_SLOT_BIAS,
+  DEFAULT_SLOT_HAS_SUNROOF,
+  DEFAULT_SLOT_WHEELS,
+  DEFAULT_SLOT_WINDOW_TINT_HEX,
+  EMERGENCY_CHASSIS_IDS,
+  findDriverSlotIndex,
+  getFieldMode,
+  LIGHTBAR_TO_SIREN,
+  normalizeFleetSlot,
+  type NormalizedFleetSlot,
+  RACER_CHASSIS_IDS,
+  randomFullRgbHex,
+  resolveFleetSlot,
+  slotHasRandomizedEmergency,
+  STYLED_LIVERY_IDS,
+} from "./carSlotResolver";
+

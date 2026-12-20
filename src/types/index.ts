@@ -251,14 +251,77 @@ export interface CarCustomization {
   sirenKind?: SirenKind;
 }
 
+export type CarFieldKey =
+  | 'chassis'
+  | 'paintHex'
+  | 'accentHex'
+  | 'windowTintHex'
+  | 'livery'
+  | 'wheels'
+  | 'hasSunroof'
+  | 'lightbar'
+  | 'sirenKind'
+  | 'weightBias'
+  | 'gripBias'
+  | 'downforceBias';
+
+export type BasicFieldMode = 'fixed' | 'random-all';
+export type ChassisFieldMode = 'fixed' | 'random-all' | 'random-racers' | 'random-emergency';
+export type LiveryFieldMode = 'fixed' | 'random-all' | 'random-styled';
+export type LightbarFieldMode = 'fixed' | 'random-all' | 'random-active';
+export type SirenFieldMode = 'fixed' | 'random-all' | 'random-active' | 'match-lightbar';
+export type CarFieldMode =
+  | BasicFieldMode
+  | ChassisFieldMode
+  | LiveryFieldMode
+  | LightbarFieldMode
+  | SirenFieldMode;
+
+export interface CarFieldModes {
+  chassis?: ChassisFieldMode;
+  paintHex?: BasicFieldMode;
+  accentHex?: BasicFieldMode;
+  windowTintHex?: BasicFieldMode;
+  livery?: LiveryFieldMode;
+  wheels?: BasicFieldMode;
+  hasSunroof?: BasicFieldMode;
+  lightbar?: LightbarFieldMode;
+  sirenKind?: SirenFieldMode;
+  weightBias?: BasicFieldMode;
+  gripBias?: BasicFieldMode;
+  downforceBias?: BasicFieldMode;
+}
+
+export type GarageCameraPreset = 'three-quarter' | 'side' | 'top' | 'rear';
+
+export interface GarageViewOptions {
+  lightingMode?: 'day' | 'night';
+  cameraPreset?: GarageCameraPreset;
+  autoSpin?: boolean;
+  lightsActive?: boolean;
+  orbitYaw?: number;
+  orbitPitch?: number;
+  zoomDist?: number;
+  viewportBiasX?: number;
+  viewportBiasY?: number;
+}
+
 export interface CustomFleetSlot {
   chassis: ChassisId;
   paintHex: string;
   accentHex: string;
   livery: LiveryId;
+  wheels?: WheelId;
+  windowTintHex?: string;
+  hasSunroof?: boolean;
+  weightBias?: number;
+  gripBias?: number;
+  downforceBias?: number;
   lightbar: LightbarKind;
   sirenKind: SirenKind;
   name?: string;
+  isDriver?: boolean;
+  fieldModes?: CarFieldModes;
 }
 
 export interface ShowPresetThumbnailHint {

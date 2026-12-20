@@ -576,14 +576,27 @@ test('setDriveMode queues before ready and setDriveInput clamps and dispatches l
   bridge.dispose();
 });
 
-test('live studio bridge commands (physics, variety, playerCar, nudgePack, cameraPointer) queue and dispatch cleanly', async () => {
+test('live studio bridge commands (physics, variety, garage showroom, nudgePack, cameraPointer) queue and dispatch cleanly', async () => {
   const win: GodotBridgeWindowLike = {};
   const calls: Array<{ method: string; args: unknown[] }> = [];
+  const events: GodotEvent[] = [];
   const fakeApi: PlayhouseGodotWindowApi = {
     ...createNoopApi(),
     setPhysicsConfig: (json: string) => calls.push({ method: 'setPhysicsConfig', args: [json] }),
     setAutoVariety: (enabled: boolean) => calls.push({ method: 'setAutoVariety', args: [enabled] }),
-    setPlayerCar: (carJson: string | null) => calls.push({ method: 'setPlayerCar', args: [carJson] }),
+    enterGarage: (carJson: string, viewJson?: string) =>
+      calls.push({
+        method: 'enterGarage',
+        args: viewJson !== undefined ? [carJson, viewJson] : [carJson],
+      }),
+    updateGarageCar: (carJson: string) => calls.push({ method: 'updateGarageCar', args: [carJson] }),
+    setGarageView: (viewJson: string) => calls.push({ method: 'setGarageView', args: [viewJson] }),
+    pulseGarageSiren: (sirenKind?: string) =>
+      calls.push({
+        method: 'pulseGarageSiren',
+        args: sirenKind !== undefined ? [sirenKind] : [],
+      }),
+    exitGarage: () => calls.push({ method: 'exitGarage', args: [] }),
     nudgePack: (kind: string) => calls.push({ method: 'nudgePack', args: [kind] }),
     setCameraPointer: (orbit: number, zoom: number) =>
       calls.push({ method: 'setCameraPointer', args: [orbit, zoom] }),
@@ -615,10 +628,36 @@ test('live studio bridge commands (physics, variety, playerCar, nudgePack, camer
       },
     },
   );
+  bridge.subscribeEvents((ev) => events.push(ev));
 
+  const sampleCar = {
+    name: 'Chief 7',
+    chassis: 'fire-truck' as const,
+    paintHex: '#DC2626',
+    accentHex: '#FFFFFF',
+    livery: 'fire-rescue' as const,
+    wheels: 'gold-mesh' as const,
+    windowTintHex: '#0F1B2E',
+    hasSunroof: false,
+    weightBias: 0.7,
+    gripBias: 0.5,
+    downforceBias: 0.4,
+    lightbar: 'fire-red' as const,
+    sirenKind: 'fire' as const,
+  };
+  const sampleView = {
+    lightingMode: 'night' as const,
+    cameraPreset: 'side' as const,
+    autoSpin: false,
+    lightsActive: true,
+    viewportBiasX: 0.22,
+    viewportBiasY: 0.02,
+  };
+
+  // Queue before ready in FIFO order
   bridge.setPhysicsConfig({ gravity: 15.5, transparentTrack: false });
   bridge.setAutoVariety(true);
-  bridge.setPlayerCar(null);
+  bridge.enterGarage(sampleCar, sampleView);
   bridge.setCameraPointer(1.5, 2.0); // ignored before ready
 
   await flushAsync();
@@ -626,13 +665,41 @@ test('live studio bridge commands (physics, variety, playerCar, nudgePack, camer
   assert.deepEqual(calls, [
     { method: 'setPhysicsConfig', args: [JSON.stringify({ gravity: 15.5, transparentTrack: false })] },
     { method: 'setAutoVariety', args: [true] },
-    { method: 'setPlayerCar', args: [null] },
+    { method: 'enterGarage', args: [JSON.stringify(sampleCar), JSON.stringify(sampleView)] },
   ]);
 
+  // Direct post-ready Garage commands
+  bridge.updateGarageCar({ ...sampleCar, paintHex: '#2563EB' });
+  bridge.setGarageView({ lightingMode: 'day', orbitYaw: 1.1, orbitPitch: 0.4, zoomDist: 3.8 });
+  bridge.pulseGarageSiren('fire');
+  bridge.pulseGarageSiren();
+  bridge.exitGarage();
   bridge.nudgePack('speed-pulse');
   bridge.setCameraPointer(0.75, -2.5);
-  assert.deepEqual(calls[3], { method: 'nudgePack', args: ['speed-pulse'] });
-  assert.deepEqual(calls[4], { method: 'setCameraPointer', args: [0.75, -2.5] });
+
+  assert.deepEqual(calls[3], {
+    method: 'updateGarageCar',
+    args: [JSON.stringify({ ...sampleCar, paintHex: '#2563EB' })],
+  });
+  assert.deepEqual(calls[4], {
+    method: 'setGarageView',
+    args: [JSON.stringify({ lightingMode: 'day', orbitYaw: 1.1, orbitPitch: 0.4, zoomDist: 3.8 })],
+  });
+  assert.deepEqual(calls[5], { method: 'pulseGarageSiren', args: ['fire'] });
+  assert.deepEqual(calls[6], { method: 'pulseGarageSiren', args: [] });
+  assert.deepEqual(calls[7], { method: 'exitGarage', args: [] });
+  assert.deepEqual(calls[8], { method: 'nudgePack', args: ['speed-pulse'] });
+  assert.deepEqual(calls[9], { method: 'setCameraPointer', args: [0.75, -2.5] });
+
+  // Inbound stateChanged parses inGarage boolean
+  win.onPlayhouseGodotEvent?.(
+    'stateChanged',
+    JSON.stringify({ activePresetId: 'builtin-tv-rainbow', inGarage: true }),
+  );
+  const stateEv = events.find((e) => e.type === 'stateChanged');
+  assert.ok(stateEv && stateEv.type === 'stateChanged');
+  assert.equal(stateEv.payload.inGarage, true);
+
   bridge.dispose();
 });
 

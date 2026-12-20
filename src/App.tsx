@@ -14,7 +14,8 @@ import {
 import { useTvRemoteBridge } from './app/useTvRemoteBridge';
 import { useViewportRecorder } from './app/useViewportRecorder';
 import { getCommunityShowById, isFirebaseConfigured } from './cloud';
-import { fleetHasEmergencyVehicles } from './entities';
+import { carToFleetSlot, FLEET_PRESETS, fleetHasEmergencyVehicles, resolveFleetSlot } from './entities';
+import type { GarageBridgeHandle } from './godot/GodotViewport';
 import { pickNextVarietyShow } from './rendering/varietyDirector';
 import {
   BUILTIN_SHOW_PRESETS,
@@ -24,20 +25,19 @@ import {
   deleteUserShowPreset,
   loadFavoritePresetIds,
   loadGraphicsQuality,
-  loadSavedCar,
   loadUserShowPresets,
   resetToFactoryShowPreset,
   saveActiveSession,
-  saveCarCustomization,
   saveGraphicsQuality,
   saveUserShowPreset,
   toggleFavoritePresetId,
 } from './storage';
 import type {
   CameraMode,
-  CarCustomization,
+  CustomFleetSlot,
   DriveMode,
   GamePhase,
+  GarageViewOptions,
   GraphicsProfileSource,
   GraphicsQuality,
   GraphicsTier,
@@ -81,6 +81,25 @@ function getNextSpeed(current: number): number {
     }
   }
   return SPEED_CYCLE[(nearestIdx + 1) % SPEED_CYCLE.length];
+}
+
+function createSeededRng(seed: number): () => number {
+  let state = (seed >>> 0) || 1;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function deriveBuiltInFleetSlots(fleetId: ShowPreset['fleetId'], carCount: number): CustomFleetSlot[] {
+  const fleet = FLEET_PRESETS.find((item) => item.id === fleetId) ?? FLEET_PRESETS[0];
+  if (!fleet || fleet.cars.length === 0) return [];
+  const count = Math.max(1, Math.min(16, Math.round(carCount)));
+  return Array.from({ length: count }, (_, idx) =>
+    carToFleetSlot(fleet.cars[idx % fleet.cars.length]),
+  );
 }
 
 const GodotViewport = lazy(() =>
@@ -180,8 +199,17 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [cleanTvView, setCleanTvView] = useState<boolean>(true);
   const [userShows, setUserShows] = useState<ShowPreset[]>(() => loadUserShowPresets());
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoritePresetIds());
-  const [playerCar, setPlayerCar] = useState<CarCustomization>(() => loadSavedCar());
-  const [useCustomPlayerCar, setUseCustomPlayerCar] = useState<boolean>(false);
+  const [garageSlotIndex, setGarageSlotIndex] = useState<number>(0);
+  const [garageRollNonce, setGarageRollNonce] = useState<number>(1);
+  const [garageView, setGarageView] = useState<GarageViewOptions>(() => ({
+    lightingMode: activeShow.lightingMode === 'night' ? 'night' : 'day',
+    cameraPreset: 'three-quarter',
+    autoSpin: true,
+    lightsActive: true,
+  }));
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('display');
   const [pairModalOpen, setPairModalOpen] = useState<boolean>(false);
@@ -230,6 +258,16 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   });
   const syncDriveInputRef = useRef<(() => void) | null>(null);
   const nudgePackRef = useRef<((kind: 'drop' | 'rail-kick' | 'speed-pulse') => void) | null>(null);
+  const garageBridgeRef = useRef<GarageBridgeHandle | null>(null);
+  const garageEnteredRef = useRef<boolean>(false);
+  const lastSentGarageCarRef = useRef<string>('');
+  const lastSentGarageViewRef = useRef<string>('');
+
+  useEffect(() => {
+    const handleResize = () => setIsDesktopViewport(window.innerWidth >= 768);
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   useEffect(() => {
     saveActiveSession(activeShow);
@@ -252,6 +290,38 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const hasEmergencyVehicles = useMemo(
     () => fleetHasEmergencyVehicles(activeShow.fleetId, activeShow.customFleetSlots),
     [activeShow.fleetId, activeShow.customFleetSlots],
+  );
+
+  const isBuiltInFleet =
+    activeShow.fleetId !== 'custom' || activeShow.customFleetSlots.length === 0;
+
+  const activeFleetName = useMemo(() => {
+    if (!isBuiltInFleet) return 'Custom Pack';
+    return FLEET_PRESETS.find((item) => item.id === activeShow.fleetId)?.name ?? activeShow.fleetId;
+  }, [activeShow.fleetId, isBuiltInFleet]);
+
+  const garageSlots = useMemo<CustomFleetSlot[]>(() => {
+    if (activeShow.fleetId === 'custom' && activeShow.customFleetSlots.length > 0) {
+      return activeShow.customFleetSlots;
+    }
+    return deriveBuiltInFleetSlots(activeShow.fleetId, activeShow.carCount);
+  }, [activeShow.fleetId, activeShow.customFleetSlots, activeShow.carCount]);
+
+  const safeGarageSlotIndex = Math.max(0, Math.min(garageSlots.length - 1, garageSlotIndex));
+
+  const previewCar = useMemo(() => {
+    const slot = garageSlots[safeGarageSlotIndex] ?? garageSlots[0];
+    const seed = ((safeGarageSlotIndex + 1) * 2654435761) ^ (garageRollNonce * 2246822519);
+    return resolveFleetSlot(slot, createSeededRng(seed), `Car ${safeGarageSlotIndex + 1}`);
+  }, [garageSlots, safeGarageSlotIndex, garageRollNonce]);
+
+  const effectiveGarageView = useMemo<GarageViewOptions>(
+    () => ({
+      ...garageView,
+      viewportBiasX: isDesktopViewport ? 0.22 : 0.0,
+      viewportBiasY: isDesktopViewport ? 0.02 : 0.22,
+    }),
+    [garageView, isDesktopViewport],
   );
 
   const isModified = useMemo(
@@ -349,12 +419,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       window.removeEventListener('keydown', onFirstGesture, { capture: true });
     };
   }, [audioNeedsUnlock, handleUnlockAudio]);
-
-  const handleCarChange = useCallback((next: CarCustomization) => {
-    setPlayerCar(next);
-    setUseCustomPlayerCar(true);
-    saveCarCustomization(next);
-  }, []);
 
   const handleChangeShow = useCallback((updater: (prev: ShowPreset) => ShowPreset) => {
     setActiveShow((prev) => updater(prev));
@@ -633,9 +697,118 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setUiTier('lineup');
   }, []);
 
-  const handleOpenGarage = useCallback(() => {
-    setUiTier('garage');
+  const handleOpenGarage = useCallback(
+    (initialSlotIndex = 0) => {
+      const targetIdx = Math.max(0, Math.min(Math.max(0, garageSlots.length - 1), initialSlotIndex));
+      setGarageSlotIndex(targetIdx);
+      setGarageRollNonce((n) => n + 1);
+      setGarageView({
+        lightingMode: activeShow.lightingMode === 'night' ? 'night' : 'day',
+        cameraPreset: 'three-quarter',
+        autoSpin: true,
+        lightsActive: true,
+      });
+      setLastSnapshot(null);
+      setIsPaused(false);
+      setUiTier('garage');
+    },
+    [activeShow.lightingMode, garageSlots.length],
+  );
+
+  const handleCloseGarage = useCallback(() => {
+    setLastSnapshot(null);
+    setIsPaused(false);
+    setUiTier('live');
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
   }, []);
+
+  const handleGarageSlotsChange = useCallback(
+    (nextSlots: CustomFleetSlot[], nextSelectedIndex?: number) => {
+      setActiveShow((prev) => ({
+        ...prev,
+        fleetId: 'custom',
+        customFleetSlots: nextSlots,
+        carCount: Math.max(1, Math.min(16, nextSlots.length)),
+      }));
+      if (typeof nextSelectedIndex === 'number') {
+        setGarageSlotIndex(Math.max(0, Math.min(nextSlots.length - 1, nextSelectedIndex)));
+      }
+    },
+    [],
+  );
+
+  const handleGarageViewPatch = useCallback((patch: Partial<GarageViewOptions>) => {
+    setGarageView((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleGarageOrbitChange = useCallback(
+    (patch: { orbitYaw: number; orbitPitch: number; zoomDist: number; autoSpin: boolean }) => {
+      setGarageView((prev) => {
+        const next: GarageViewOptions = {
+          ...prev,
+          cameraPreset: undefined,
+          orbitYaw: patch.orbitYaw,
+          orbitPitch: patch.orbitPitch,
+          zoomDist: patch.zoomDist,
+          autoSpin: patch.autoSpin,
+        };
+        const resolvedNext: GarageViewOptions = {
+          ...next,
+          viewportBiasX: isDesktopViewport ? 0.22 : 0.0,
+          viewportBiasY: isDesktopViewport ? 0.02 : 0.22,
+        };
+        lastSentGarageViewRef.current = JSON.stringify(resolvedNext);
+        return next;
+      });
+    },
+    [isDesktopViewport],
+  );
+
+  const handleGarageTestSiren = useCallback(() => {
+    garageBridgeRef.current?.pulseGarageSiren(previewCar.sirenKind);
+  }, [previewCar.sirenKind]);
+
+  // Synchronize Garage Showroom enter / exit lifecycle with Godot
+  useEffect(() => {
+    if (uiTier === 'garage') {
+      if (!garageEnteredRef.current) {
+        garageEnteredRef.current = true;
+        const carJson = JSON.stringify(previewCar);
+        const viewJson = JSON.stringify(effectiveGarageView);
+        lastSentGarageCarRef.current = carJson;
+        lastSentGarageViewRef.current = viewJson;
+        garageBridgeRef.current?.enterGarage(previewCar, effectiveGarageView);
+      }
+      return;
+    }
+
+    if (garageEnteredRef.current) {
+      garageEnteredRef.current = false;
+      lastSentGarageCarRef.current = '';
+      lastSentGarageViewRef.current = '';
+      garageBridgeRef.current?.exitGarage();
+    }
+  }, [uiTier, previewCar, effectiveGarageView]);
+
+  // Stream live showcase car updates while inside Garage Showroom
+  useEffect(() => {
+    if (uiTier !== 'garage' || !garageEnteredRef.current) return;
+    const carJson = JSON.stringify(previewCar);
+    if (carJson === lastSentGarageCarRef.current) return;
+    lastSentGarageCarRef.current = carJson;
+    garageBridgeRef.current?.updateGarageCar(previewCar);
+  }, [uiTier, previewCar]);
+
+  // Stream live showroom view/lighting/camera preset updates while inside Garage Showroom
+  useEffect(() => {
+    if (uiTier !== 'garage' || !garageEnteredRef.current) return;
+    const viewJson = JSON.stringify(effectiveGarageView);
+    if (viewJson === lastSentGarageViewRef.current) return;
+    lastSentGarageViewRef.current = viewJson;
+    garageBridgeRef.current?.setGarageView(effectiveGarageView);
+  }, [uiTier, effectiveGarageView]);
 
   const handleEditInWorkshop = useCallback((tab: WorkshopTabId) => {
     setWorkshopTab(tab);
@@ -708,16 +881,18 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           soundPack={activeShow.soundPack ?? 'plastic-toy'}
           muted={muted}
           autoVariety={Boolean(activeShow.autoVariety)}
-          playerCar={useCustomPlayerCar ? playerCar : null}
+          garageView={uiTier === 'garage' ? effectiveGarageView : null}
           viewportFraming={viewportFraming}
           graphicsQuality={graphicsQuality}
           qualityMode={remoteQualityMode}
           cleanRecordingMode={cleanRecordingMode}
           sirenPulseSignal={sirenPulseSignal}
+          garageBridgeRef={garageBridgeRef}
           nudgePackRef={nudgePackRef}
           recorderRef={recorder.recorderRef}
           touchInputRef={touchInputRef}
           syncDriveInputRef={syncDriveInputRef}
+          onGarageOrbitChange={handleGarageOrbitChange}
           onGraphicsProfileResolved={handleGraphicsProfileResolved}
           onRecorderStateChange={recorder.handleRecorderStateChange}
           onRecorderError={recorder.handleRecorderError}
@@ -814,14 +989,12 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               favoriteIds={favoriteIds}
               autoVariety={Boolean(activeShow.autoVariety)}
               driveMode={driveMode}
-              useCustomPlayerCar={useCustomPlayerCar}
               initialTab={lineupTab}
               initialRow={lineupRow}
               onChangeShow={handleChangeShow}
               onShuffleTrack={handleShuffleTrack}
               onSelectDriveMode={handleSelectDriveMode}
-              onToggleUseCustomPlayerCar={setUseCustomPlayerCar}
-              onOpenGarage={handleOpenGarage}
+              onOpenGarage={() => handleOpenGarage(0)}
               onEditInWorkshop={handleEditInWorkshop}
               onSelectPreset={handleSelectPreset}
               onSaveShow={handleSaveShowAs}
@@ -861,20 +1034,22 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         {!cleanRecordingMode && uiTier === 'garage' && (
           <Suspense fallback={null}>
             <GarageDrawer
-              car={playerCar}
-              onChange={handleCarChange}
-              onBack={() => setUiTier('live')}
-              onRace={() => {
-                setUseCustomPlayerCar(true);
-                setDriveMode((prev) => (prev === 'auto' ? 'simple' : prev));
-                setLastSnapshot(null);
-                setIsPaused(false);
-                setUiTier('live');
-                if (document.activeElement instanceof HTMLElement) {
-                  document.activeElement.blur();
-                }
-                setRaceRunId((n) => n + 1);
+              fleetId={activeShow.fleetId}
+              fleetName={activeFleetName}
+              slots={garageSlots}
+              isBuiltInFleet={isBuiltInFleet}
+              selectedSlotIndex={safeGarageSlotIndex}
+              previewCar={previewCar}
+              garageView={effectiveGarageView}
+              onSelectSlot={(idx) => {
+                setGarageSlotIndex(idx);
+                setGarageRollNonce((n) => n + 1);
               }}
+              onChangeSlots={handleGarageSlotsChange}
+              onPreviewRoll={() => setGarageRollNonce((n) => n + 1)}
+              onChangeView={handleGarageViewPatch}
+              onTestSiren={handleGarageTestSiren}
+              onClose={handleCloseGarage}
             />
           </Suspense>
         )}
@@ -892,10 +1067,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
                 setLastSnapshot(null);
                 handleShuffleTrack();
               }}
-              onOpenGarage={() => {
-                setLastSnapshot(null);
-                setUiTier('garage');
-              }}
+              onOpenGarage={() => handleOpenGarage(0)}
               onTitle={() => {
                 setLastSnapshot(null);
                 handleOpenLineup();

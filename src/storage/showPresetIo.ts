@@ -2,6 +2,7 @@ import type {
   CameraAnchor,
   CameraMode,
   CameraMotion,
+  CarFieldModes,
   ChassisId,
   CustomCameraRig,
   CustomFleetSlot,
@@ -15,6 +16,7 @@ import type {
   SirenMode,
   SoundPackId,
   StartMode,
+  WheelId,
 } from '../types';
 import {
   sanitizeCustomTrackConfig,
@@ -62,6 +64,27 @@ const VALID_LIGHTBARS: ReadonlySet<string> = new Set<LightbarKind>([
 ]);
 
 const VALID_SIRENS: ReadonlySet<string> = new Set<SirenKind>(['none', 'police', 'fire', 'ambulance']);
+const VALID_WHEELS: ReadonlySet<string> = new Set<WheelId>([
+  'chrome-5spoke',
+  'gold-mesh',
+  'aero-disc',
+  'redline',
+]);
+const VALID_BASIC_MODES: ReadonlySet<string> = new Set(['fixed', 'random-all']);
+const VALID_CHASSIS_MODES: ReadonlySet<string> = new Set([
+  'fixed',
+  'random-all',
+  'random-racers',
+  'random-emergency',
+]);
+const VALID_LIVERY_MODES: ReadonlySet<string> = new Set(['fixed', 'random-all', 'random-styled']);
+const VALID_LIGHTBAR_MODES: ReadonlySet<string> = new Set(['fixed', 'random-all', 'random-active']);
+const VALID_SIREN_FIELD_MODES: ReadonlySet<string> = new Set([
+  'fixed',
+  'random-all',
+  'random-active',
+  'match-lightbar',
+]);
 const VALID_SIREN_MODES: ReadonlySet<string> = new Set<SirenMode>(['off', 'smart', 'continuous']);
 const VALID_LIGHTING_MODES: ReadonlySet<string> = new Set<LightingMode>(['day', 'sunset', 'night']);
 const VALID_SOUND_PACKS: ReadonlySet<string> = new Set<SoundPackId>([
@@ -213,6 +236,63 @@ export function sanitizeCustomCameraRig(
   };
 }
 
+function sanitizeCarFieldModes(raw: unknown): CarFieldModes | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  const out: CarFieldModes = {};
+
+  if (typeof src.chassis === 'string' && VALID_CHASSIS_MODES.has(src.chassis) && src.chassis !== 'fixed') {
+    out.chassis = src.chassis as CarFieldModes['chassis'];
+  }
+  if (typeof src.paintHex === 'string' && VALID_BASIC_MODES.has(src.paintHex) && src.paintHex !== 'fixed') {
+    out.paintHex = 'random-all';
+  }
+  if (typeof src.accentHex === 'string' && VALID_BASIC_MODES.has(src.accentHex) && src.accentHex !== 'fixed') {
+    out.accentHex = 'random-all';
+  }
+  if (
+    typeof src.windowTintHex === 'string' &&
+    VALID_BASIC_MODES.has(src.windowTintHex) &&
+    src.windowTintHex !== 'fixed'
+  ) {
+    out.windowTintHex = 'random-all';
+  }
+  if (typeof src.livery === 'string' && VALID_LIVERY_MODES.has(src.livery) && src.livery !== 'fixed') {
+    out.livery = src.livery as CarFieldModes['livery'];
+  }
+  if (typeof src.wheels === 'string' && VALID_BASIC_MODES.has(src.wheels) && src.wheels !== 'fixed') {
+    out.wheels = 'random-all';
+  }
+  if (typeof src.hasSunroof === 'string' && VALID_BASIC_MODES.has(src.hasSunroof) && src.hasSunroof !== 'fixed') {
+    out.hasSunroof = 'random-all';
+  }
+  if (typeof src.lightbar === 'string' && VALID_LIGHTBAR_MODES.has(src.lightbar) && src.lightbar !== 'fixed') {
+    out.lightbar = src.lightbar as CarFieldModes['lightbar'];
+  }
+  if (
+    typeof src.sirenKind === 'string' &&
+    VALID_SIREN_FIELD_MODES.has(src.sirenKind) &&
+    src.sirenKind !== 'fixed'
+  ) {
+    out.sirenKind = src.sirenKind as CarFieldModes['sirenKind'];
+  }
+  if (typeof src.weightBias === 'string' && VALID_BASIC_MODES.has(src.weightBias) && src.weightBias !== 'fixed') {
+    out.weightBias = 'random-all';
+  }
+  if (typeof src.gripBias === 'string' && VALID_BASIC_MODES.has(src.gripBias) && src.gripBias !== 'fixed') {
+    out.gripBias = 'random-all';
+  }
+  if (
+    typeof src.downforceBias === 'string' &&
+    VALID_BASIC_MODES.has(src.downforceBias) &&
+    src.downforceBias !== 'fixed'
+  ) {
+    out.downforceBias = 'random-all';
+  }
+
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function sanitizeCustomFleetSlot(raw: unknown): CustomFleetSlot | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
@@ -224,6 +304,10 @@ export function sanitizeCustomFleetSlot(raw: unknown): CustomFleetSlot | null {
     typeof obj.livery === 'string' && VALID_LIVERIES.has(obj.livery)
       ? (obj.livery as LiveryId)
       : 'clean';
+  const wheels: WheelId =
+    typeof obj.wheels === 'string' && VALID_WHEELS.has(obj.wheels)
+      ? (obj.wheels as WheelId)
+      : 'chrome-5spoke';
   const lightbar: LightbarKind =
     typeof obj.lightbar === 'string' && VALID_LIGHTBARS.has(obj.lightbar)
       ? (obj.lightbar as LightbarKind)
@@ -236,15 +320,25 @@ export function sanitizeCustomFleetSlot(raw: unknown): CustomFleetSlot | null {
     typeof obj.name === 'string' && obj.name.trim().length > 0
       ? obj.name.trim().slice(0, 32)
       : undefined;
+  const fieldModes = sanitizeCarFieldModes(obj.fieldModes);
+  const isDriver = obj.isDriver === true;
 
   return {
     chassis,
     paintHex: sanitizeHex(obj.paintHex, '#0E72ED'),
     accentHex: sanitizeHex(obj.accentHex, '#FFFFFF'),
     livery,
+    wheels,
+    windowTintHex: sanitizeHex(obj.windowTintHex, '#0F1B2E'),
+    hasSunroof: typeof obj.hasSunroof === 'boolean' ? obj.hasSunroof : false,
+    weightBias: clampNumber(obj.weightBias, 0.5, 0, 1),
+    gripBias: clampNumber(obj.gripBias, 0.5, 0, 1),
+    downforceBias: clampNumber(obj.downforceBias, 0.5, 0, 1),
     lightbar,
     sirenKind,
     ...(name ? { name } : {}),
+    ...(isDriver ? { isDriver: true } : {}),
+    ...(fieldModes ? { fieldModes } : {}),
   };
 }
 
@@ -296,9 +390,19 @@ export function sanitizeShowPreset(
 
   const rawSlots = Array.isArray(raw.customFleetSlots) ? raw.customFleetSlots : base.customFleetSlots;
   const customFleetSlots: CustomFleetSlot[] = [];
+  let hasDriverPin = false;
   for (const slot of rawSlots) {
     const clean = sanitizeCustomFleetSlot(slot);
-    if (clean) customFleetSlots.push(clean);
+    if (clean) {
+      if (clean.isDriver) {
+        if (hasDriverPin) {
+          delete clean.isDriver;
+        } else {
+          hasDriverPin = true;
+        }
+      }
+      customFleetSlots.push(clean);
+    }
     if (customFleetSlots.length >= 16) break;
   }
 

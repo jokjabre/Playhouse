@@ -19,6 +19,8 @@ import type {
   CustomCameraRig,
   DriveMode,
   GamePhase,
+  GarageCameraPreset,
+  GarageViewOptions,
   GraphicsProfileSource,
   GraphicsQuality,
   GraphicsTier,
@@ -26,6 +28,7 @@ import type {
   QualityMode,
   RenderDiagnostics,
   ShowPreset,
+  SirenKind,
   SirenMode,
   SoundPackId,
   UiTier,
@@ -49,6 +52,28 @@ export interface ViewportRecorderHandle {
   getElapsedSec: () => number;
 }
 
+export interface GarageBridgeHandle {
+  enterGarage: (car: CarCustomization, view?: GarageViewOptions) => void;
+  updateGarageCar: (car: CarCustomization) => void;
+  setGarageView: (view: GarageViewOptions) => void;
+  pulseGarageSiren: (sirenKind?: SirenKind) => void;
+  exitGarage: () => void;
+}
+
+const GARAGE_PRESET_ANGLES: Record<
+  GarageCameraPreset,
+  { yaw: number; pitch: number; dist: number }
+> = {
+  'three-quarter': { yaw: 0.62, pitch: 0.3, dist: 3.55 },
+  side: { yaw: 1.57, pitch: 0.18, dist: 3.7 },
+  top: { yaw: 0.35, pitch: 1.24, dist: 3.85 },
+  rear: { yaw: -2.52, pitch: 0.3, dist: 3.55 },
+};
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
 export interface GodotViewportProps {
   showPreset: ShowPreset;
   proceduralSeed: number;
@@ -67,7 +92,7 @@ export interface GodotViewportProps {
   soundPack: SoundPackId;
   muted: boolean;
   autoVariety?: boolean;
-  playerCar?: CarCustomization | null;
+  garageView?: GarageViewOptions | null;
   viewportFraming: ViewportFraming;
   graphicsQuality?: GraphicsQuality | null;
   qualityMode?: QualityMode;
@@ -76,10 +101,17 @@ export interface GodotViewportProps {
   shuffleTrackSignal?: number;
   sirenPulseSignal?: number;
   nextShowSignal?: number;
+  garageBridgeRef?: { current: GarageBridgeHandle | null };
   nudgePackRef?: { current: ((kind: 'drop' | 'rail-kick' | 'speed-pulse') => void) | null };
   recorderRef?: { current: ViewportRecorderHandle | null };
   touchInputRef?: { current: TouchDriveInput };
   syncDriveInputRef?: { current: (() => void) | null };
+  onGarageOrbitChange?: (patch: {
+    orbitYaw: number;
+    orbitPitch: number;
+    zoomDist: number;
+    autoSpin: boolean;
+  }) => void;
   onGraphicsProfileResolved?: (tier: GraphicsTier, source: GraphicsProfileSource) => void;
   onRecorderStateChange?: (status: RecorderStatus, elapsedSec: number) => void;
   onRecorderError?: (message: string) => void;
@@ -112,6 +144,34 @@ export function GodotViewport(props: GodotViewportProps) {
   );
   const propsRef = useRef(props);
   propsRef.current = props;
+  const garageOrbitRef = useRef<{ yaw: number; pitch: number; dist: number }>({
+    yaw: 0.62,
+    pitch: 0.3,
+    dist: 3.55,
+  });
+
+  useEffect(() => {
+    const view = props.garageView;
+    if (!view) return;
+    if (view.cameraPreset && GARAGE_PRESET_ANGLES[view.cameraPreset]) {
+      const preset = GARAGE_PRESET_ANGLES[view.cameraPreset];
+      garageOrbitRef.current = {
+        yaw: typeof view.orbitYaw === 'number' ? view.orbitYaw : preset.yaw,
+        pitch: typeof view.orbitPitch === 'number' ? clampNumber(view.orbitPitch, 0.14, 1.35) : preset.pitch,
+        dist: typeof view.zoomDist === 'number' ? clampNumber(view.zoomDist, 2.2, 6.8) : preset.dist,
+      };
+      return;
+    }
+    if (typeof view.orbitYaw === 'number') {
+      garageOrbitRef.current.yaw = view.orbitYaw;
+    }
+    if (typeof view.orbitPitch === 'number') {
+      garageOrbitRef.current.pitch = clampNumber(view.orbitPitch, 0.14, 1.35);
+    }
+    if (typeof view.zoomDist === 'number') {
+      garageOrbitRef.current.dist = clampNumber(view.zoomDist, 2.2, 6.8);
+    }
+  }, [props.garageView]);
 
   const explicitBaseUrl = useMemo(() => normalizeGodotBaseUrl(props.baseUrl), [props.baseUrl]);
 
@@ -301,6 +361,16 @@ export function GodotViewport(props: GodotViewportProps) {
       };
     }
 
+    if (propsRef.current.garageBridgeRef) {
+      propsRef.current.garageBridgeRef.current = {
+        enterGarage: (car, view) => bridgeRef.current?.enterGarage(car, view),
+        updateGarageCar: (car) => bridgeRef.current?.updateGarageCar(car),
+        setGarageView: (view) => bridgeRef.current?.setGarageView(view),
+        pulseGarageSiren: (sirenKind) => bridgeRef.current?.pulseGarageSiren(sirenKind),
+        exitGarage: () => bridgeRef.current?.exitGarage(),
+      };
+    }
+
     const inputCtrl = createViewportInputController(canvas, () => ({
       phase: propsRef.current.phase,
       uiTier: propsRef.current.uiTier,
@@ -333,29 +403,156 @@ export function GodotViewport(props: GodotViewportProps) {
       };
     }
 
+    // Interactive Garage Showroom camera orbit (mouse drag / 1-finger touch) & zoom (wheel / 2-finger pinch)
+    let isGarageMouseDragging = false;
+    let lastGaragePointerX = 0;
+    let lastGaragePointerY = 0;
+    let lastTouchX = 0;
+    let lastTouchY = 0;
+    let lastPinchDist = 0;
+
+    const pushGarageOrbit = () => {
+      const orbit = garageOrbitRef.current;
+      const patch = {
+        orbitYaw: orbit.yaw,
+        orbitPitch: orbit.pitch,
+        zoomDist: orbit.dist,
+        autoSpin: false,
+      };
+      bridgeRef.current?.setGarageView(patch);
+      propsRef.current.onGarageOrbitChange?.(patch);
+    };
+
+    const handleGaragePointerDown = (e: PointerEvent) => {
+      if (propsRef.current.uiTier !== 'garage' || e.pointerType === 'touch') return;
+      propsRef.current.onAudioUnlocked?.();
+      isGarageMouseDragging = true;
+      lastGaragePointerX = e.clientX;
+      lastGaragePointerY = e.clientY;
+    };
+
+    const handleGaragePointerMove = (e: PointerEvent) => {
+      if (!isGarageMouseDragging || propsRef.current.uiTier !== 'garage') return;
+      const dx = e.clientX - lastGaragePointerX;
+      const dy = e.clientY - lastGaragePointerY;
+      lastGaragePointerX = e.clientX;
+      lastGaragePointerY = e.clientY;
+      if (dx === 0 && dy === 0) return;
+      garageOrbitRef.current.yaw -= dx * 0.0085;
+      garageOrbitRef.current.pitch = clampNumber(
+        garageOrbitRef.current.pitch + dy * 0.0065,
+        0.14,
+        1.35,
+      );
+      pushGarageOrbit();
+    };
+
+    const handleGaragePointerUp = () => {
+      isGarageMouseDragging = false;
+    };
+
+    const handleGarageWheel = (e: WheelEvent) => {
+      if (propsRef.current.uiTier !== 'garage') return;
+      e.preventDefault();
+      const step = Math.sign(e.deltaY) * 0.32;
+      garageOrbitRef.current.dist = clampNumber(garageOrbitRef.current.dist + step, 2.2, 6.8);
+      pushGarageOrbit();
+    };
+
     const handleCanvasTouchStart = (e: TouchEvent) => {
       propsRef.current.onAudioUnlocked?.();
       e.preventDefault();
+      if (propsRef.current.uiTier === 'garage') {
+        if (e.touches.length === 1) {
+          lastTouchX = e.touches[0].clientX;
+          lastTouchY = e.touches[0].clientY;
+          lastPinchDist = 0;
+        } else if (e.touches.length >= 2) {
+          lastPinchDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY,
+          );
+        }
+      }
     };
+
+    const handleCanvasTouchMove = (e: TouchEvent) => {
+      if (propsRef.current.uiTier !== 'garage') return;
+      e.preventDefault();
+      if (e.touches.length === 1) {
+        const dx = e.touches[0].clientX - lastTouchX;
+        const dy = e.touches[0].clientY - lastTouchY;
+        lastTouchX = e.touches[0].clientX;
+        lastTouchY = e.touches[0].clientY;
+        if (dx === 0 && dy === 0) return;
+        garageOrbitRef.current.yaw -= dx * 0.01;
+        garageOrbitRef.current.pitch = clampNumber(
+          garageOrbitRef.current.pitch + dy * 0.0075,
+          0.14,
+          1.35,
+        );
+        pushGarageOrbit();
+      } else if (e.touches.length >= 2) {
+        const nextDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY,
+        );
+        if (lastPinchDist > 0) {
+          const delta = (lastPinchDist - nextDist) * 0.012;
+          garageOrbitRef.current.dist = clampNumber(
+            garageOrbitRef.current.dist + delta,
+            2.2,
+            6.8,
+          );
+          pushGarageOrbit();
+        }
+        lastPinchDist = nextDist;
+      }
+    };
+
     const handleCanvasTouchEnd = (e: TouchEvent) => {
+      if (propsRef.current.uiTier === 'garage') {
+        if (e.touches.length === 1) {
+          lastTouchX = e.touches[0].clientX;
+          lastTouchY = e.touches[0].clientY;
+        }
+        lastPinchDist = 0;
+        return;
+      }
       if (propsRef.current.driveMode === 'auto' && e.touches.length === 0) {
         propsRef.current.onCanvasTap?.();
       }
     };
+
+    canvas.addEventListener('pointerdown', handleGaragePointerDown);
+    window.addEventListener('pointermove', handleGaragePointerMove);
+    window.addEventListener('pointerup', handleGaragePointerUp);
+    window.addEventListener('blur', handleGaragePointerUp);
+    canvas.addEventListener('wheel', handleGarageWheel, { passive: false });
     canvas.addEventListener('touchstart', handleCanvasTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', handleCanvasTouchMove, { passive: false });
     canvas.addEventListener('touchend', handleCanvasTouchEnd, { passive: true });
 
     return () => {
       const wasActive = recorderEngine.getStatus() !== 'idle';
       clearRecTicker();
       resizeObserver.disconnect();
+      canvas.removeEventListener('pointerdown', handleGaragePointerDown);
+      window.removeEventListener('pointermove', handleGaragePointerMove);
+      window.removeEventListener('pointerup', handleGaragePointerUp);
+      window.removeEventListener('blur', handleGaragePointerUp);
+      canvas.removeEventListener('wheel', handleGarageWheel);
       canvas.removeEventListener('touchstart', handleCanvasTouchStart);
+      canvas.removeEventListener('touchmove', handleCanvasTouchMove);
       canvas.removeEventListener('touchend', handleCanvasTouchEnd);
       if (propsRef.current.syncDriveInputRef) {
         propsRef.current.syncDriveInputRef.current = null;
       }
       if (propsRef.current.nudgePackRef) {
         propsRef.current.nudgePackRef.current = null;
+      }
+      if (propsRef.current.garageBridgeRef) {
+        propsRef.current.garageBridgeRef.current = null;
       }
       inputCtrl.dispose();
       recorderEngine.dispose();
@@ -424,7 +621,6 @@ export function GodotViewport(props: GodotViewportProps) {
     soundPack: props.soundPack,
     muted: props.muted,
     autoVariety: props.autoVariety,
-    playerCar: props.playerCar,
     graphicsQuality: props.graphicsQuality,
     qualityMode: props.qualityMode,
     shuffleTrackSignal: props.shuffleTrackSignal,

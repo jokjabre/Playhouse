@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type {
   CameraMode,
-  CarCustomization,
   CustomCameraRig,
   DriveMode,
   GraphicsQuality,
@@ -101,7 +100,6 @@ export interface GodotBridgeSyncParams {
   soundPack: SoundPackId;
   muted: boolean;
   autoVariety?: boolean;
-  playerCar?: CarCustomization | null;
   graphicsQuality?: GraphicsQuality | null;
   qualityMode?: QualityMode;
   shuffleTrackSignal?: number;
@@ -115,7 +113,6 @@ interface SyncedBridgeSnapshot {
   sceneComboKey: string;
   sliderStructuralKey: string;
   physicsKey: string;
-  playerCarKey: string;
   autoVariety: boolean;
   paused: boolean;
   cameraMode: CameraMode;
@@ -155,7 +152,6 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     soundPack,
     muted,
     autoVariety = false,
-    playerCar = null,
     graphicsQuality,
     qualityMode,
     shuffleTrackSignal,
@@ -172,7 +168,6 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
   const sceneComboKey = useMemo(() => buildSceneComboKey(showPreset), [showPreset]);
   const sliderStructuralKey = useMemo(() => buildSliderStructuralKey(showPreset), [showPreset]);
   const physicsKey = useMemo(() => buildPhysicsKey(showPreset.physics), [showPreset.physics]);
-  const playerCarKey = useMemo(() => (playerCar ? JSON.stringify(playerCar) : 'null'), [playerCar]);
   const customCameraKey = useMemo(() => JSON.stringify(customCamera), [customCamera]);
 
   const syncedRef = useRef<SyncedBridgeSnapshot | null>(null);
@@ -227,7 +222,6 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
 
       if (isFreshBridge) {
         // Send only non-preset overrides that differ from Godot's initial boot defaults.
-        if (playerCar !== null) bridge.setPlayerCar(playerCar);
         if (paused) bridge.setPaused(true);
         if (muted) bridge.setMuted(true);
         if (resolvedQuality !== 'auto') bridge.setQualityMode(resolvedQuality);
@@ -243,7 +237,6 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
         sceneComboKey,
         sliderStructuralKey,
         physicsKey,
-        playerCarKey: isFreshBridge ? playerCarKey : prev.playerCarKey,
         autoVariety,
         paused: isFreshBridge ? paused : prev.paused,
         cameraMode,
@@ -310,10 +303,6 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
       bridge.setSceneCombo(extractSceneComboPatch(showPreset));
     }
 
-    if (prev.playerCarKey !== playerCarKey) {
-      prev.playerCarKey = playerCarKey;
-      bridge.setPlayerCar(playerCar);
-    }
     if (prev.autoVariety !== autoVariety) {
       prev.autoVariety = autoVariety;
       bridge.setAutoVariety(autoVariety);
@@ -376,7 +365,6 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     sceneComboKey,
     sliderStructuralKey,
     physicsKey,
-    playerCarKey,
     autoVariety,
     paused,
     cameraMode,
@@ -392,7 +380,6 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     showPreset,
     proceduralSeed,
     customCamera,
-    playerCar,
   ]);
 
   useEffect(() => {

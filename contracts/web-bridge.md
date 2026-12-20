@@ -68,7 +68,11 @@ export interface PlayhouseGodotApi {
   setDriveInput(steer: number, throttle: number, brake: boolean, airPitch: number): void;
   setPhysicsConfig(physicsJson: string): void;
   setAutoVariety(enabled: boolean): void;
-  setPlayerCar(carJson: string | null): void;
+  enterGarage(carJson: string, viewJson?: string): void;
+  updateGarageCar(carJson: string): void;
+  setGarageView(viewJson: string): void;
+  pulseGarageSiren(sirenKind?: string): void;
+  exitGarage(): void;
   nudgePack(kind: string): void;
   setCameraPointer(orbitAngle: number, zoomOffset: number): void;
 }
@@ -98,7 +102,11 @@ export interface PlayhouseGodotApi {
 | **`setDriveInput`** | `steer: number`, `throttle: number`, `brake: boolean`, `airPitch: number` | `steer` clamped to `[-1, 1]`, `throttle` clamped to `[0, 1]`, `brake` boolean, `airPitch` clamped to `[-1, 1]` | Hot-path input update writing directly into `ShowDirector`'s pre-allocated `ControlInputData` with zero allocations and without emitting `stateChanged`. In `"simple"` mode only `steer` is applied; in `"expert"` mode `steer` (track steering / mid-air yaw), `throttle` (Shift boost), `brake` (Space brake), and `airPitch` (mid-air nose pitch) are applied. |
 | **`setPhysicsConfig`** | `physicsJson: string` | JSON string of `PhysicsConfig` (full or partial; sanitized via `PresetLoader._sanitize_physics`) | Updates `active_preset.physics` and live track/car/environment visuals (`visuals_changed`) without rebuilding the course or resetting the race. |
 | **`setAutoVariety`** | `enabled: boolean` | `true` \| `false` | Updates `ShowDirector.set_auto_variety(enabled)` and emits `stateChanged`. |
-| **`setPlayerCar`** | `carJson: string \| null` | JSON string of `CarCustomization` (or `null` / `"null"` to clear custom override) | Stores the custom Garage car on `ShowDirector`, updates the active player racer mesh/spec live, and uses it in slot 0 (`is_player = true`) on subsequent rounds while preserving Garage tuning sliders. |
+| **`enterGarage`** | `carJson: string`, `viewJson?: string` | `carJson`: valid JSON `CarCustomization` object. `viewJson` (optional): JSON `GarageViewOptions` (`lightingMode`, `cameraPreset`, `autoSpin`, `lightsActive`, `orbitYaw`, `orbitPitch`, `zoomDist`, `viewportBiasX`, `viewportBiasY`). | Completely abandons the active race, tears down all race world nodes/audio, mounts `GarageShowroom` at `(0,0,0)` with exact RGB window tint, renders the single showcase car, and emits `stateChanged` (`inGarage: true`). |
+| **`updateGarageCar`** | `carJson: string` | Valid JSON `CarCustomization` object | While in Garage, swaps the showcase car mesh, paint/livery/wheels/lightbar, and exact window tint live without leaving the Showroom. Ignored outside Garage. |
+| **`setGarageView`** | `viewJson: string` | JSON `GarageViewOptions` subset (`lightingMode`: `"day"` \| `"night"`, `cameraPreset`: `"three-quarter"` \| `"side"` \| `"top"` \| `"rear"`, `autoSpin`: `boolean`, `lightsActive`: `boolean`, `orbitYaw`: finite `number`, `orbitPitch`: clamped `[0.14, 1.35]`, `zoomDist`: clamped `[2.2, 6.8]`, `viewportBiasX`/`viewportBiasY`: clamped `[-0.35, 0.35]`) | Updates showroom lighting, camera orbit/zoom/preset/framing bias, auto-spin, and emergency lightbar toggle on the hot path without rebuilding the car. Ignored outside Garage. |
+| **`pulseGarageSiren`** | `sirenKind?: string` | Optional `"police"` \| `"fire"` \| `"ambulance"` \| `"none"` (defaults to active showcase car's `sirenKind`) | Unlocks audio and triggers a short 2s emergency siren test pulse inside the Garage. Ignored when `"none"` or outside Garage. |
+| **`exitGarage`** | *(none)* | — | Tears down `GarageShowroom`, restores per-car LUT window tinting, emits `stateChanged` (`inGarage: false`), and builds a brand-new race from the active `ShowPreset`. |
 | **`nudgePack`** | `kind: string` | `"drop"` \| `"rail-kick"` \| `"speed-pulse"` | Applies a live Hop, rail Bump, or Boost impulse to active racers with accompanying sound/boost particles without restarting the round. |
 | **`setCameraPointer`** | `orbitAngle: number`, `zoomOffset: number` | Finite numbers clamped to orbit `[-4π, 4π]` and zoom `[-12, 18]` | Hot-path custom-camera drag-orbit and scroll-zoom update passed into `CameraModes` without emitting `stateChanged`. |
 
@@ -191,7 +199,8 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
   "soundPack": "plastic-toy",
   "qualityMode": "auto",
   "driveMode": "auto",
-  "embedded": true
+  "embedded": true,
+  "inGarage": false
 }
 ```
 
@@ -214,6 +223,7 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
 | `qualityMode` | `string` | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` | Active graphics quality setting. |
 | `driveMode` | `string` | `"auto"` \| `"simple"` \| `"expert"` | Active driving mode (`"simple"` default on APK, `"auto"` default on Web Studio). |
 | `embedded` | `boolean` | `true` \| `false` | Whether embedded Studio UI suppression is active. |
+| `inGarage` | `boolean` | `true` \| `false` | Whether the 3D Garage Showroom scene is currently active (race torn down). |
 
 ### 3.3 `diagnostics` (~2 Hz)
 Emitted on a **~0.5 second interval (~2 Hz)** while running on Web so the React Studio HUD / debug overlay can display real-time frame and geometry telemetry without per-frame bridge overhead.

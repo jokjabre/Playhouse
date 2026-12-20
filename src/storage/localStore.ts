@@ -1,9 +1,7 @@
-import { DEFAULT_PLAYER_CAR } from '../entities';
-import type { CarCustomization, GraphicsQuality, ShowPreset } from '../types';
+import type { GraphicsQuality, ShowPreset } from '../types';
 import { sanitizeShowPreset } from './showPresetIo';
 import { BUILTIN_SHOW_PRESETS, cloneShowPreset, getFactoryShowPreset } from './showPresets';
 
-const CAR_KEY = 'apex-diecast-car-v1';
 const ACTIVE_SHOW_KEY = 'playhouse-active-show-v1';
 const USER_SHOW_PRESETS_KEY = 'playhouse-user-shows-v1';
 const FAVORITE_SHOW_IDS_KEY = 'playhouse-favorite-shows-v1';
@@ -40,34 +38,6 @@ export function clearGraphicsQuality(): void {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(GRAPHICS_QUALITY_KEY);
     }
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-export function loadSavedCar(): CarCustomization {
-  try {
-    const raw = window.localStorage.getItem(CAR_KEY);
-    if (!raw) return { ...DEFAULT_PLAYER_CAR };
-    const parsed = JSON.parse(raw) as Partial<CarCustomization>;
-    return {
-      ...DEFAULT_PLAYER_CAR,
-      ...parsed,
-      windowTintHex:
-        typeof parsed.windowTintHex === 'string' && parsed.windowTintHex.trim().length > 0
-          ? parsed.windowTintHex
-          : DEFAULT_PLAYER_CAR.windowTintHex,
-      hasSunroof:
-        typeof parsed.hasSunroof === 'boolean' ? parsed.hasSunroof : DEFAULT_PLAYER_CAR.hasSunroof,
-    };
-  } catch {
-    return { ...DEFAULT_PLAYER_CAR };
-  }
-}
-
-export function saveCarCustomization(custom: CarCustomization): void {
-  try {
-    window.localStorage.setItem(CAR_KEY, JSON.stringify(custom));
   } catch {
     // Ignore storage quota errors
   }

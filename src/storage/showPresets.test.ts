@@ -386,4 +386,101 @@ test('builtin-christmas-parade preset and christmas-campers fleet resolve 8 dist
   assert.equal(distinctPaints.size, 8, 'Every car in christmas-campers fleet must have a unique paint color');
 });
 
+test('sanitizeShowPreset migrates legacy CustomFleetSlot fields, sanitizes fieldModes, and deduplicates isDriver', () => {
+  const migrated = sanitizeShowPreset({
+    id: 'legacy-slots',
+    name: 'Legacy Slots',
+    fleetId: 'custom',
+    customFleetSlots: [
+      {
+        chassis: 'police-cruiser',
+        paintHex: '#111827',
+        accentHex: '#ffffff',
+        livery: 'police',
+        lightbar: 'police-rb',
+        sirenKind: 'police',
+      },
+    ],
+  });
+
+  assert.equal(migrated.customFleetSlots.length, 1);
+  const first = migrated.customFleetSlots[0];
+  assert.equal(first.wheels, 'chrome-5spoke');
+  assert.equal(first.windowTintHex, '#0F1B2E');
+  assert.equal(first.hasSunroof, false);
+  assert.equal(first.weightBias, 0.5);
+  assert.equal(first.gripBias, 0.5);
+  assert.equal(first.downforceBias, 0.5);
+  assert.equal(first.isDriver, undefined);
+  assert.equal(first.fieldModes, undefined);
+
+  const full = sanitizeShowPreset({
+    id: 'full-slots',
+    name: 'Full Slots',
+    fleetId: 'custom',
+    customFleetSlots: [
+      {
+        name: 'Random Cop',
+        chassis: 'police-cruiser',
+        paintHex: '#ffffff',
+        accentHex: '#000000',
+        livery: 'police',
+        wheels: 'gold-mesh',
+        windowTintHex: '#12ab34',
+        hasSunroof: true,
+        weightBias: 1.5,
+        gripBias: -0.2,
+        downforceBias: 0.75,
+        lightbar: 'police-rb',
+        sirenKind: 'police',
+        isDriver: true,
+        fieldModes: {
+          chassis: 'random-emergency',
+          paintHex: 'random-all',
+          livery: 'fixed',
+          lightbar: 'random-active',
+          sirenKind: 'match-lightbar',
+          weightBias: 'invalid-mode' as never,
+        },
+      },
+      {
+        name: 'Second Driver Ignored',
+        chassis: 'twin-mill',
+        paintHex: '#FF0000',
+        accentHex: '#00FF00',
+        livery: 'flames',
+        lightbar: 'none',
+        sirenKind: 'none',
+        isDriver: true,
+      },
+    ],
+  });
+
+  assert.equal(full.customFleetSlots[0].wheels, 'gold-mesh');
+  assert.equal(full.customFleetSlots[0].windowTintHex, '#12AB34');
+  assert.equal(full.customFleetSlots[0].hasSunroof, true);
+  assert.equal(full.customFleetSlots[0].weightBias, 1);
+  assert.equal(full.customFleetSlots[0].gripBias, 0);
+  assert.equal(full.customFleetSlots[0].downforceBias, 0.75);
+  assert.equal(full.customFleetSlots[0].isDriver, true);
+  assert.deepEqual(full.customFleetSlots[0].fieldModes, {
+    chassis: 'random-emergency',
+    paintHex: 'random-all',
+    lightbar: 'random-active',
+    sirenKind: 'match-lightbar',
+  });
+  assert.equal(full.customFleetSlots[1].isDriver, undefined);
+
+  const cloned = cloneShowPreset(full);
+  if (cloned.customFleetSlots[0].fieldModes) {
+    cloned.customFleetSlots[0].fieldModes.paintHex = 'fixed';
+  }
+  assert.equal(full.customFleetSlots[0].fieldModes?.paintHex, 'random-all');
+
+  const reparsed = parseShowPresetJson(serializeShowPreset(full));
+  assert.ok(reparsed);
+  assert.deepEqual(reparsed.customFleetSlots, full.customFleetSlots);
+});
+
+
 

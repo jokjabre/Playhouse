@@ -4,11 +4,13 @@ import type {
   CustomCameraRig,
   DriveMode,
   FinishBindingMode,
+  GarageViewOptions,
   LightingMode,
   PhysicsConfig,
   QualityMode,
   SceneComboPatch,
   ShowPreset,
+  SirenKind,
   SirenMode,
   SoundPackId,
 } from '../types';
@@ -85,6 +87,7 @@ export interface GodotStateChangedPayload {
   raceTypeId?: string;
   finishTypeId?: string;
   activeFinishBinding?: FinishBindingMode | string;
+  inGarage?: boolean;
 }
 
 export interface GodotDiagnosticsPayload {
@@ -154,10 +157,14 @@ export interface PlayhouseGodotWindowApi {
   setDriveInput?(steer: number, throttle: number, brake: boolean, airPitch: number): void;
   setPhysicsConfig?(physicsJson: string): void;
   setAutoVariety?(enabled: boolean): void;
-  setPlayerCar?(carJson: string | null): void;
   nudgePack?(kind: string): void;
   setCameraPointer?(orbitAngle: number, zoomOffset: number): void;
   setSceneCombo?(comboJson: string): void;
+  enterGarage?(carJson: string, viewJson?: string): void;
+  updateGarageCar?(carJson: string): void;
+  setGarageView?(viewJson: string): void;
+  pulseGarageSiren?(sirenKind?: string): void;
+  exitGarage?(): void;
 }
 
 export interface GodotBridgeWindowLike {
@@ -211,10 +218,14 @@ export interface GodotBridgeClient {
   setDriveInput(steer: number, throttle: number, brake: boolean, airPitch: number): void;
   setPhysicsConfig(physics: Partial<PhysicsConfig> | string): void;
   setAutoVariety(enabled: boolean): void;
-  setPlayerCar(car: CarCustomization | string | null): void;
   nudgePack(kind: 'drop' | 'rail-kick' | 'speed-pulse'): void;
   setCameraPointer(orbitAngle: number, zoomOffset: number): void;
   setSceneCombo(combo: SceneComboPatch | string): void;
+  enterGarage(car: CarCustomization | string, view?: GarageViewOptions | string): void;
+  updateGarageCar(car: CarCustomization | string): void;
+  setGarageView(view: GarageViewOptions | string): void;
+  pulseGarageSiren(sirenKind?: SirenKind | string): void;
+  exitGarage(): void;
   subscribeEvents(listener: GodotEventListener): () => void;
   getQueuedCommandCount(): number;
   dispose(): void;
@@ -239,9 +250,13 @@ type QueuedCommand =
   | { method: 'setDriveMode'; args: [string] }
   | { method: 'setPhysicsConfig'; args: [string] }
   | { method: 'setAutoVariety'; args: [boolean] }
-  | { method: 'setPlayerCar'; args: [string | null] }
   | { method: 'nudgePack'; args: ['drop' | 'rail-kick' | 'speed-pulse'] }
-  | { method: 'setSceneCombo'; args: [string] };
+  | { method: 'setSceneCombo'; args: [string] }
+  | { method: 'enterGarage'; args: [string, string?] }
+  | { method: 'updateGarageCar'; args: [string] }
+  | { method: 'setGarageView'; args: [string] }
+  | { method: 'pulseGarageSiren'; args: [string?] }
+  | { method: 'exitGarage'; args: [] };
 
 function parseEventPayload(raw?: string | Record<string, unknown>): Record<string, unknown> {
   if (!raw) return {};
@@ -380,14 +395,34 @@ function dispatchCommandToApi(api: PlayhouseGodotWindowApi, cmd: QueuedCommand):
     case 'setAutoVariety':
       api.setAutoVariety?.(cmd.args[0]);
       return;
-    case 'setPlayerCar':
-      api.setPlayerCar?.(cmd.args[0]);
-      return;
     case 'nudgePack':
       api.nudgePack?.(cmd.args[0]);
       return;
     case 'setSceneCombo':
       api.setSceneCombo?.(cmd.args[0]);
+      return;
+    case 'enterGarage':
+      if (cmd.args[1] !== undefined) {
+        api.enterGarage?.(cmd.args[0], cmd.args[1]);
+      } else {
+        api.enterGarage?.(cmd.args[0]);
+      }
+      return;
+    case 'updateGarageCar':
+      api.updateGarageCar?.(cmd.args[0]);
+      return;
+    case 'setGarageView':
+      api.setGarageView?.(cmd.args[0]);
+      return;
+    case 'pulseGarageSiren':
+      if (cmd.args[0] !== undefined) {
+        api.pulseGarageSiren?.(cmd.args[0]);
+      } else {
+        api.pulseGarageSiren?.();
+      }
+      return;
+    case 'exitGarage':
+      api.exitGarage?.();
       return;
   }
 }
@@ -756,10 +791,6 @@ export function loadGodotWebEngine(
     setAutoVariety(enabled: boolean) {
       sendOrQueue({ method: 'setAutoVariety', args: [Boolean(enabled)] });
     },
-    setPlayerCar(car: CarCustomization | string | null) {
-      const json = car === null ? null : typeof car === 'string' ? car : JSON.stringify(car);
-      sendOrQueue({ method: 'setPlayerCar', args: [json] });
-    },
     nudgePack(kind: 'drop' | 'rail-kick' | 'speed-pulse') {
       sendOrQueue({ method: 'nudgePack', args: [kind] });
     },
@@ -779,6 +810,33 @@ export function loadGodotWebEngine(
     setSceneCombo(combo: SceneComboPatch | string) {
       const json = typeof combo === 'string' ? combo : JSON.stringify(combo);
       sendOrQueue({ method: 'setSceneCombo', args: [json] });
+    },
+    enterGarage(car: CarCustomization | string, view?: GarageViewOptions | string) {
+      const carJson = typeof car === 'string' ? car : JSON.stringify(car);
+      if (view !== undefined) {
+        const viewJson = typeof view === 'string' ? view : JSON.stringify(view);
+        sendOrQueue({ method: 'enterGarage', args: [carJson, viewJson] });
+      } else {
+        sendOrQueue({ method: 'enterGarage', args: [carJson] });
+      }
+    },
+    updateGarageCar(car: CarCustomization | string) {
+      const carJson = typeof car === 'string' ? car : JSON.stringify(car);
+      sendOrQueue({ method: 'updateGarageCar', args: [carJson] });
+    },
+    setGarageView(view: GarageViewOptions | string) {
+      const viewJson = typeof view === 'string' ? view : JSON.stringify(view);
+      sendOrQueue({ method: 'setGarageView', args: [viewJson] });
+    },
+    pulseGarageSiren(sirenKind?: SirenKind | string) {
+      if (sirenKind !== undefined) {
+        sendOrQueue({ method: 'pulseGarageSiren', args: [String(sirenKind)] });
+      } else {
+        sendOrQueue({ method: 'pulseGarageSiren', args: [] });
+      }
+    },
+    exitGarage() {
+      sendOrQueue({ method: 'exitGarage', args: [] });
     },
     subscribeEvents(listener: GodotEventListener) {
       listeners.add(listener);

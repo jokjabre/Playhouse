@@ -28,7 +28,7 @@ interface WorkshopDrawerProps {
   currentSeed?: number;
   onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
   onSaveShow?: (name: string) => void;
-  onOpenGarage: () => void;
+  onOpenGarage: (slotIndex?: number) => void;
   onOpenLineupRow?: (rowId: LineupRowId) => void;
   onNudgePack: (kind: PackNudgeKind) => void;
   onToggleSeedLock?: () => void;

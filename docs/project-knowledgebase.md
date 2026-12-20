@@ -36,7 +36,8 @@ Every chassis is cached once in `_chassis_cache` as a single unified single-surf
   - `COLOR.rgb`: linear base paint color (`paint_hex`).
   - `COLOR.a`: dynamic brake factor (`0.0` cruise, `1.0` braking) driving taillight HDR glow.
   - `INSTANCE_CUSTOM.rgb`: linear accent color (`accent_hex`).
-  - `INSTANCE_CUSTOM.a`: `(livery_index + (is_player ? 8 : 0) + (has_sunroof ? 16 : 0)) / 32.0`.
+  - `INSTANCE_CUSTOM.a`: `(livery_index + (has_sunroof ? 8 : 0) + tint_bucket * 16) / 256.0` (integer range `0..127`), where `tint_bucket ∈ [0..7]` indexes the 8-color linear window tint LUT (`lookup_tint_lut`) for batched racing packs.
+- **Exact Showroom window tint override:** `use_exact_window_tint` (`0.0` in racing packs, `1.0` in `GarageShowroom`) and `exact_window_tint` (`source_color`) allow the 3D Garage turntable to preview arbitrary RGB window tints directly while racing packs keep 1-draw-call `MultiMesh` batching via `tint_bucket`.
 - **Required UV layout on body paint vertices:**
   - Top/hood/roof faces use top-down planar UVs (`u = clamp((x + 0.36) / 0.72, 0.02, 0.98)`, `v = clamp((0.70 - z) / 1.40, 0.0, 1.0)`).
   - Vertical side-door faces (`|normal.x| > 0.72`) unwrap height `Y ∈ [0.13, 0.63]` into the outer U bands (`[0.02..0.16]` / `[0.84..0.98]`) so police badges and ambulance side crosses render unstretched.
@@ -71,8 +72,8 @@ TypeScript and GDScript share no compiler. Any change to `ChassisId` MUST update
 | **Web** | `src/entities/carSpec.ts` | `CHASSIS_SPEC_TABLE` |
 | **Web** | `src/entities/carPresets.ts` | `CHASSIS_IDS` (+ `RIVAL_PRESETS` if rival) |
 | **Web** | `src/storage/showPresetIo.ts` | `VALID_CHASSIS` |
-| **Web UI** | `src/ui/garage/GarageDrawer.tsx` | `CHASSIS_OPTIONS` (and grid columns if count changes) |
-| **Web UI** | `src/ui/studio/PackBuilder.tsx` | `CHASSIS_LABELS` (+ quick-add buttons if desired) |
+| **Web UI** | `src/ui/garage/garageOptions.ts` | `RACER_CHASSIS_OPTIONS` / `SPECIALTY_CHASSIS_OPTIONS` / `QUICK_ADD_VEHICLES` |
+| **Web UI** | `src/ui/workshop/PackBuilder.tsx` | `CHASSIS_LABELS` (+ quick-add buttons if desired) |
 
 ---
 

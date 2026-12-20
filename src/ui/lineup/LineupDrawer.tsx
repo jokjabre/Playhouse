@@ -16,15 +16,13 @@ export interface LineupDrawerProps {
   favoriteIds: string[];
   autoVariety: boolean;
   driveMode: DriveMode;
-  useCustomPlayerCar: boolean;
   initialTab?: LineupTabId;
   initialRow?: LineupRowId | null;
   initialLibrarySubTab?: LibrarySubTabId;
   onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
   onShuffleTrack: () => void;
   onSelectDriveMode: (nextMode: DriveMode) => void;
-  onToggleUseCustomPlayerCar: (value: boolean) => void;
-  onOpenGarage: () => void;
+  onOpenGarage?: () => void;
   onEditInWorkshop: (tab: WorkshopTabId) => void;
   onSelectPreset: (preset: ShowPreset) => void;
   onSaveShow?: (name: string) => void;
@@ -43,14 +41,12 @@ export function LineupDrawer({
   favoriteIds,
   autoVariety,
   driveMode,
-  useCustomPlayerCar,
   initialTab = 'now',
   initialRow = null,
   initialLibrarySubTab = 'my-shows',
   onChangeShow,
   onShuffleTrack,
   onSelectDriveMode,
-  onToggleUseCustomPlayerCar,
   onOpenGarage,
   onEditInWorkshop,
   onSelectPreset,
@@ -174,12 +170,10 @@ export function LineupDrawer({
             <NowPlayingTab
               activeShow={activeShow}
               driveMode={driveMode}
-              useCustomPlayerCar={useCustomPlayerCar}
               initialRow={initialRow}
               onChangeShow={onChangeShow}
               onShuffleTrack={onShuffleTrack}
               onSelectDriveMode={onSelectDriveMode}
-              onToggleUseCustomPlayerCar={onToggleUseCustomPlayerCar}
               onOpenGarage={onOpenGarage}
               onEditInWorkshop={onEditInWorkshop}
             />

@@ -237,15 +237,15 @@ export function HudOverflowSheet({
               <span className="text-slate-200">{driveMeta.label}</span>
             </button>
 
-            {isDrivingManual && (
+            {onOpenGarage && (
               <button
                 type="button"
                 data-testid="hud-garage-button"
-                aria-label="Open Garage (Customize My Car)"
+                aria-label="Open 3D Garage"
                 onClick={() => {
                   onUserInteract();
                   onClose();
-                  onOpenGarage?.();
+                  onOpenGarage();
                 }}
                 className={`${sheetBtnBase} bg-[#FF5A0A]/20 hover:bg-[#FF5A0A]/30 border-[#FF5A0A]/50 text-amber-200`}
               >

@@ -187,7 +187,7 @@ export function createViewportInputController(
       target?.closest('[role="dialog"], [data-hud-controls="true"], button, input, select'),
     );
 
-    if (code === 'KeyS' && !isExpertDriveActive && !insideUiControl) {
+    if (code === 'KeyS' && !isExpertDriveActive && !insideUiControl && state.uiTier !== 'garage') {
       state.onPulseSiren?.();
       return;
     }
@@ -240,8 +240,9 @@ export function createViewportInputController(
   };
 
   const handlePointerDown = (e: PointerEvent) => {
-    getState().onUnlockAudio();
-    if (e.pointerType === 'touch') {
+    const state = getState();
+    state.onUnlockAudio();
+    if (state.uiTier === 'garage' || e.pointerType === 'touch') {
       return;
     }
     isDraggingOrbit = true;
@@ -254,6 +255,10 @@ export function createViewportInputController(
 
   const handlePointerMove = (e: PointerEvent) => {
     if (!isDraggingOrbit) return;
+    if (getState().uiTier === 'garage') {
+      isDraggingOrbit = false;
+      return;
+    }
     const dx = e.clientX - lastPointerX;
     lastPointerX = e.clientX;
     pointerOrbitAngle -= dx * 0.0065;
@@ -265,13 +270,19 @@ export function createViewportInputController(
   };
 
   const handlePointerUp = () => {
-    if (isDraggingOrbit && pointerTravel < 10 && performance.now() - pointerDownTime < 350) {
+    if (
+      isDraggingOrbit &&
+      getState().uiTier !== 'garage' &&
+      pointerTravel < 10 &&
+      performance.now() - pointerDownTime < 350
+    ) {
       getState().onCanvasTap?.();
     }
     isDraggingOrbit = false;
   };
 
   const handleWheel = (e: WheelEvent) => {
+    if (getState().uiTier === 'garage') return;
     e.preventDefault();
     const step = Math.sign(e.deltaY) * 0.85;
     pointerZoomOffset = Math.max(-10, Math.min(16, pointerZoomOffset + step));

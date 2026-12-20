@@ -295,10 +295,65 @@
         }
       }
     },
+    "CarFieldModes": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-field randomization modes for a CustomFleetSlot. Omitted keys default to 'fixed'.",
+      "properties": {
+        "chassis": {
+          "type": "string",
+          "enum": ["fixed", "random-all", "random-racers", "random-emergency"]
+        },
+        "paintHex": {
+          "type": "string",
+          "enum": ["fixed", "random-all"]
+        },
+        "accentHex": {
+          "type": "string",
+          "enum": ["fixed", "random-all"]
+        },
+        "windowTintHex": {
+          "type": "string",
+          "enum": ["fixed", "random-all"]
+        },
+        "livery": {
+          "type": "string",
+          "enum": ["fixed", "random-all", "random-styled"]
+        },
+        "wheels": {
+          "type": "string",
+          "enum": ["fixed", "random-all"]
+        },
+        "hasSunroof": {
+          "type": "string",
+          "enum": ["fixed", "random-all"]
+        },
+        "lightbar": {
+          "type": "string",
+          "enum": ["fixed", "random-all", "random-active"]
+        },
+        "sirenKind": {
+          "type": "string",
+          "enum": ["fixed", "random-all", "random-active", "match-lightbar"]
+        },
+        "weightBias": {
+          "type": "string",
+          "enum": ["fixed", "random-all"]
+        },
+        "gripBias": {
+          "type": "string",
+          "enum": ["fixed", "random-all"]
+        },
+        "downforceBias": {
+          "type": "string",
+          "enum": ["fixed", "random-all"]
+        }
+      }
+    },
     "CustomFleetSlot": {
       "type": "object",
       "additionalProperties": true,
-      "description": "Individual vehicle appearance and emergency gear configuration.",
+      "description": "Individual vehicle appearance, tuning, driver pin, emergency gear, and per-field randomization configuration.",
       "required": [
         "chassis",
         "paintHex",
@@ -341,6 +396,38 @@
             "ambulance"
           ]
         },
+        "wheels": {
+          "type": "string",
+          "enum": ["chrome-5spoke", "gold-mesh", "aero-disc", "redline"],
+          "default": "chrome-5spoke"
+        },
+        "windowTintHex": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "default": "#0F1B2E"
+        },
+        "hasSunroof": {
+          "type": "boolean",
+          "default": false
+        },
+        "weightBias": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
+        "gripBias": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
+        "downforceBias": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
         "lightbar": {
           "type": "string",
           "enum": ["none", "police-rb", "fire-red", "ambulance-rbw", "amber-hazard"]
@@ -353,6 +440,13 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 32
+        },
+        "isDriver": {
+          "type": "boolean",
+          "default": false
+        },
+        "fieldModes": {
+          "$ref": "#/$defs/CarFieldModes"
         }
       }
     },
