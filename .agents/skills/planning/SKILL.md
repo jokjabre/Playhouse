@@ -119,6 +119,33 @@ It must instruct the orchestration agent to:
 - Read `plan.md` and execute tasks wave by wave, in order.
 - Use each task's suggested model tier and honor its
   `[LOCAL]` / `[CLOUD]` tag.
+- When **executing in a cloud/ephemeral sandbox** (e.g., Google AI
+  Studio, regardless of whether the task is tagged `[CLOUD]`),
+  checkpoint after each completed task. Detect using the same check
+  as `.instructions/Godot.md`
+  (`command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1`
+  — if Docker is unavailable, assume a cloud sandbox;
+  - Flush all edits cleanly to disk with no partial state or stray
+    scratch files.
+  - Overwrite one rolling resume file
+    (`.planning/{session-name}/checkpoint.md`) recording:
+    last completed task ID + summary, modified files, last
+    verification command + result (or `skipped`), next task ID,
+    and any notes/blockers.
+  - Trigger/update one rolling snapshot via whichever mechanism the
+    environment supports:
+    - Platform snapshot/checkpoint save action (when available in
+      Google AI Studio or similar sandboxes).
+    - Single rolling WIP commit on `wip/{session-name}` (when git
+      is writable; push only if a remote + credentials are
+      configured and authorized — never force-push `main`).
+    - Never dump tarballs or duplicate `git diff` patches into the
+      tracked repo tree.
+  - If a task fails or token quota appears close, stop cleanly
+    after finishing the checkpoint instead of starting the next
+    task.
+  - Delete `.planning/{session-name}/checkpoint.md` when the plan
+    finishes (or before the final commit/push).
 - Update `PLAN-REGISTRY.md` when work starts,
   when a phase/wave finishes, and when the plan ends
   (`finished`/`done` or `cancelled`).
