@@ -1,0 +1,132 @@
+---
+name: planning
+description: >-
+  Use when creating a plan, breaking a multi-step task into
+  phases/waves, maintaining .planning/PLAN-REGISTRY.md, or
+  writing an orchestrate.md prompt for executing a plan.
+---
+
+# Planning Rules
+
+## Directory Layout
+
+All plan documents live in the top-level `.planning/` folder.
+Planning documents are Markdown (`.md`) unless otherwise requested.
+
+```
+.planning/
+├── PLAN-REGISTRY.md
+└── {session-name}/
+    ├── plan.md
+    └── orchestrate.md
+```
+
+- `orchestrate.md` is prompt-only; may be split into
+  `orchestrate-local.md` / `orchestrate-cloud.md`
+- `{session-name}` is a kebab-case folder named after the
+  session's idea (e.g. `.planning/auth-refactor/`)
+
+## PLAN-REGISTRY.md
+
+Create `.planning/PLAN-REGISTRY.md` and maintain it for every plan:
+
+- Add a row when a plan is created
+- Update statuses as work starts, waves/phases finish,
+  and plans are finished or cancelled
+
+Format it as a Markdown table:
+
+- Put the plan name on its own row
+- Then one row per phase/wave underneath it
+- Leave an empty row between plans
+
+| Plan | Phase / Wave | Status | Details |
+|---|---|---|---|
+| {plan name} | | | |
+| | {phase or wave name} | {status} | {optional notes} |
+| | {next wave of same plan} | {status} | |
+| | | | |
+| {plan name} | | | |
+| | {phase or wave name} | {status} | {optional notes} |
+| | {next wave of same plan} | {status} | |
+
+Status values (use exactly one):
+
+- `not started` — plan created, nothing started
+- `started` — work in progress
+- `finished` — all tasks of this phase/wave are complete
+- `cancelled` — abandoned before completion
+- `done` — finished and verified/closed
+
+Rules:
+
+- Track phase/wave-level progress only.
+  - Do not list individual low-level tasks.
+- Write the plan name on its own row only.
+  - Later rows for another wave of the same plan leave
+    the `Plan` cell empty.
+- Leave one empty row between plans.
+- Never delete rows; change their status instead.
+
+## Session Plan File (`plan.md`)
+
+Inside each session folder, place `plan.md` grouping work as
+**Phase → Wave → Task**: a phase contains waves;
+a wave contains tasks.
+
+Every task must be:
+
+1. **AI-intent oriented**
+   - Written for an AI model to execute,
+     not for human readability.
+2. **Thoroughly thought out**
+   - Fully specified and broken down during planning
+     so **flash models can safely implement them most of the time**.
+   - Use `pro` only for the few genuinely high-risk,
+     high-complexity tasks that cannot be decomposed.
+   - For everything else, break complex work into smaller,
+     simpler subtasks during planning so implementation is
+     straightforward and flash-tier models can handle it
+     without design-quality trade-offs.
+3. **Model-tier tagged**
+   - Suggested tier: `pro`, `flash`, or `flash-lite`
+     (`flash_lite` also accepted).
+   - Default to `flash` unless the task is high-risk/high-complexity
+     and truly requires `pro`.
+4. **Location tagged**
+   - `[LOCAL]` only if the task strictly requires on-premise/local
+     execution; otherwise `[CLOUD]` (default).
+   - The cloud environment has most tools needed to build
+     the entire project, so use `[LOCAL]` sparingly.
+
+Example task entry:
+
+```
+- [T-01] Implement login endpoint - [CLOUD] [flash] - Accept POST /login, validate credentials, return JWT.
+```
+
+## Orchestration Prompt File (`orchestrate.md`)
+
+Inside each session folder, add a separate prompt-only file
+(`orchestrate.md`; split into `orchestrate-local.md` and
+`orchestrate-cloud.md` if needed).
+
+The file must contain **only** the prompt text meant to be copied
+and pasted into a new chat session (`select all → copy → paste`).
+
+It must instruct the orchestration agent to:
+
+- Read `plan.md` and execute tasks wave by wave, in order.
+- Use each task's suggested model tier and honor its
+  `[LOCAL]` / `[CLOUD]` tag.
+- Update `PLAN-REGISTRY.md` when work starts,
+  when a phase/wave finishes, and when the plan ends
+  (`finished`/`done` or `cancelled`).
+- Before marking the plan `finished`/`done`, check whether the session
+  produced durable, reusable project knowledge.
+  - If so, invoke the `capture` skill
+    (`.agents/skills/capture/SKILL.md`) to propose candidates
+    and wait for approval before saving.
+  - Skip if nothing qualifies.
+
+The orchestration agent owns registry maintenance during execution.

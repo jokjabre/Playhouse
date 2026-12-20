@@ -2,7 +2,7 @@
 
 Playhouse TV ships as a **native Godot 4.4 Mobile Vulkan Android TV app** (`tv-godot/`) engineered for smooth 60 FPS big-screen presentation on Sony Bravia, Google TV, and Android TV devices:
 
-- **Native 3D Vulkan Renderer:** Uses Godot 4 Mobile Vulkan with 4x MSAA, 4K-crisp vector UI, and automatic dynamic 3D resolution scaling (`1.0 → 0.85 → 0.75`) to hold a locked 60 FPS.
+- **Native 3D Vulkan Renderer:** Uses Godot 4 Mobile Vulkan with adaptive quality tiers (`RenderQualityProfile`), 4K-crisp vector UI, and automatic dynamic 3D resolution scaling (`1.0 → 0.85 → 0.75`) to hold a locked 60 FPS.
 - **TV Home Screen Tile & Always-On Display:** Appears directly in the Android TV / Google TV Leanback Apps row with **keep-screen-on** enabled so your TV never dims or sleeps mid-show.
 - **10-Foot D-Pad Presentation Controls:**
   - Press any **D-pad** direction or **OK** to wake the auto-hiding bottom bar (**Pause / Play**, **Next Show**, **Presets**, **QR Pair**).
