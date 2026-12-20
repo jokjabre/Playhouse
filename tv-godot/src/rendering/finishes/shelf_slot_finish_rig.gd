@@ -36,7 +36,7 @@ func setup_rig(
 	var row_step: float = maxf(1.2, (slot_03.landing_pos.y - slot_00.landing_pos.y) / 3.0)
 	var case_width: float = minf(col_step * 4.0 + 0.4, maxf(float(fp["width"]), maxf(b.size.x, b.size.z)) - 0.3)
 	var case_height: float = minf(row_step * 4.0 + 0.5, b.size.y - 0.3)
-	var shelf_depth: float = 2.45
+	var shelf_depth: float = ScriptedSlotFinish.SHELF_DEPTH_M
 	var center_xz: Vector3 = (slot_00.landing_pos + slot_30.landing_pos) * 0.5
 	var bottom_y: float = slot_00.landing_pos.y - 0.24
 

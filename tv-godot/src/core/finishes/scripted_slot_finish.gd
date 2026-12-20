@@ -6,7 +6,7 @@ class_name ScriptedSlotFinish extends FinishController
 const SLOT_COLS: int = 4
 const SLOT_ROWS: int = 4
 const TOTAL_SLOTS: int = SLOT_COLS * SLOT_ROWS
-const SHELF_DEPTH_M: float = 2.45
+const SHELF_DEPTH_M: float = 4.0
 const SCRIPTED_HOLD_AFTER_SETTLE_SEC: float = 2.4
 const SCRIPTED_SAFETY_CAP_SEC: float = 12.0
 const SETTLE_BOUNCE_DONE_SEC: float = 0.55
@@ -334,7 +334,7 @@ static func compute_natural_cubby_pose(
 		max_lat_offset
 	)
 	# Depth imperfection follows launch speed excess/deficit relative to the row's ideal ballistic speed.
-	var depth_offset: float = clampf((launch_horiz_spd - ideal_row_spd) * 0.045, -0.22, 0.22)
+	var depth_offset: float = clampf((launch_horiz_spd - ideal_row_spd) * 0.045, -0.30, 0.45)
 
 	var natural_pos: Vector3 = (
 		slot.landing_pos
@@ -505,11 +505,11 @@ func _step_cubby_rest_physics(
 
 	# Shelf cubby bounds aligned 1-to-1 with ShelfSlotFinishRig (open front, no trap door).
 	var deck_y: float = canonical.landing_pos.y
-	var ceil_y: float = deck_y + maxf(0.65, row_step - 0.68)
+	var deck_ceil_y: float = deck_y + maxf(0.65, row_step - 0.34)
 	var world_floor_y: float = ctx.course.floor_y if (ctx != null and ctx.course != null) else 0.0
-	var max_fwd: float = SHELF_DEPTH_M * 0.5 - 0.68
+	var backwall_inner_fwd: float = SHELF_DEPTH_M * 0.5 - 0.04
 	var open_front_fwd: float = -(SHELF_DEPTH_M * 0.5)
-	var max_lat: float = maxf(0.45, col_step * 0.5 - 0.55)
+	var divider_inner_lat: float = maxf(0.85, col_step * 0.5 - 0.14)
 
 	var gravity: float = ctx.physics_config.gravity if (ctx != null and ctx.physics_config != null) else 19.0
 	var ang_damp_rate: float = ctx.physics_config.angular_damping if (ctx != null and ctx.physics_config != null) else 1.6
@@ -519,6 +519,40 @@ func _step_cubby_rest_physics(
 	racer.vel.x *= air_drag
 	racer.vel.z *= air_drag
 	racer.pos += racer.vel * dt
+
+	# Compute rotated car-body extents in cubby space so angled/flipped cars & wide tires never clip walls.
+	var min_body_fwd: float = INF
+	var max_body_fwd: float = -INF
+	var min_body_lat: float = INF
+	var max_body_lat: float = -INF
+	var min_body_local_y: float = INF
+	var max_body_local_y: float = -INF
+	for i in range(RigidBody.CAR_BODY_POINTS.size()):
+		var bp: Vector3 = RigidBody.CAR_BODY_POINTS[i]
+		var world_off: Vector3 = racer.right * bp.x + racer.up * bp.y + racer.forward * bp.z
+		var lf: float = world_off.dot(pad_fwd)
+		var ll: float = world_off.dot(pad_right)
+		var ly: float = world_off.y
+		if lf < min_body_fwd:
+			min_body_fwd = lf
+		if lf > max_body_fwd:
+			max_body_fwd = lf
+		if ll < min_body_lat:
+			min_body_lat = ll
+		if ll > max_body_lat:
+			max_body_lat = ll
+		if ly < min_body_local_y:
+			min_body_local_y = ly
+		if ly > max_body_local_y:
+			max_body_local_y = ly
+	# Extra margin for wider monster-truck tires, spoilers, and bumpers.
+	const BODY_WALL_PAD_M: float = 0.18
+	if racer.up.y < 0.0:
+		min_body_local_y -= 0.14
+
+	var max_fwd: float = backwall_inner_fwd - (max_body_fwd + BODY_WALL_PAD_M)
+	var max_lat_pos: float = maxf(0.15, divider_inner_lat - (max_body_lat + BODY_WALL_PAD_M))
+	var min_lat_neg: float = minf(-0.15, -divider_inner_lat - (min_body_lat - BODY_WALL_PAD_M))
 
 	var rel: Vector3 = racer.pos - canonical.landing_pos
 	var rel_fwd: float = rel.dot(pad_fwd)
@@ -540,14 +574,14 @@ func _step_cubby_rest_physics(
 				racer.pitch_vel += clampf(impact * 0.04, -0.45, 0.45)
 
 		# Vertical cubby divider walls (±right).
-		if rel_lat > max_lat:
-			rel_lat = max_lat
+		if rel_lat > max_lat_pos:
+			rel_lat = max_lat_pos
 			pos_dirty = true
 			if v_lat > 0.0:
 				racer.roll_vel -= clampf(v_lat * 0.08, -0.5, 0.5)
 				v_lat = -v_lat * 0.18
-		elif rel_lat < -max_lat:
-			rel_lat = -max_lat
+		elif rel_lat < min_lat_neg:
+			rel_lat = min_lat_neg
 			pos_dirty = true
 			if v_lat < 0.0:
 				racer.roll_vel += clampf(-v_lat * 0.08, -0.5, 0.5)
@@ -561,23 +595,9 @@ func _step_cubby_rest_physics(
 			racer.vel.x = rebuilt_v.x
 			racer.vel.z = rebuilt_v.z
 
-	# Compute lowest and highest car-body point relative to origin so inverted/tilted cars never sink through the deck.
-	var min_body_local_y: float = INF
-	var max_body_local_y: float = -INF
-	for i in range(RigidBody.CAR_BODY_POINTS.size()):
-		var bp: Vector3 = RigidBody.CAR_BODY_POINTS[i]
-		var ly: float = racer.right.y * bp.x + racer.up.y * bp.y + racer.forward.y * bp.z
-		if ly < min_body_local_y:
-			min_body_local_y = ly
-		if ly > max_body_local_y:
-			max_body_local_y = ly
-	# Extra margin for taller cabs/spoilers (trucks/SUVs) when upside down.
-	if racer.up.y < 0.0:
-		min_body_local_y -= 0.14
-
 	if inside_shelf_depth:
 		# Ceiling collision (underside of shelf deck above).
-		var max_origin_y: float = ceil_y + 0.44 - max_body_local_y
+		var max_origin_y: float = deck_ceil_y - max_body_local_y
 		if racer.pos.y > max_origin_y:
 			racer.pos.y = max_origin_y
 			if racer.vel.y > 0.0:
