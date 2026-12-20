@@ -1,6 +1,6 @@
-import { ArrowLeft, Play, Shuffle } from 'lucide-react';
+import { ArrowLeft, Pipette, Play, Shuffle } from 'lucide-react';
 import { useState } from 'react';
-import { computeCarPhysicsSpec, PAINT_PALETTE, randomizeFullCar, WINDOW_TINT_PALETTE } from '../../entities';
+import { ACCENT_PALETTE, computeCarPhysicsSpec, PAINT_PALETTE, randomizeFullCar, WINDOW_TINT_PALETTE } from '../../entities';
 import type { CarCustomization, ChassisId, LightbarKind, LiveryId, SirenKind, WheelId } from '../../types';
 
 interface GarageDrawerProps {
@@ -27,6 +27,7 @@ const SPECIALTY_CHASSIS_OPTIONS: ChassisOption[] = [
   { id: 'fire-truck', label: 'Fire Truck', note: 'Heavy rescue' },
   { id: 'ambulance', label: 'Ambulance', note: 'Steady EMS' },
   { id: 'monster-truck', label: 'Monster Truck', note: 'Max grip' },
+  { id: 'santa-camper', label: 'Santa Camper', note: 'Holiday van' },
 ];
 
 const EMERGENCY_CHASSIS_DEFAULTS: Partial<
@@ -105,16 +106,16 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
         key={opt.id}
         type="button"
         onClick={() => onChange(applyChassisSelection(car, opt.id))}
-        className={`min-h-[44px] px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
+        className={`min-h-[40px] px-2 py-1 rounded-lg border text-left transition-colors cursor-pointer overflow-hidden ${
           active
             ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
             : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
         }`}
       >
-        <div className="font-display font-bold text-xs leading-tight whitespace-nowrap">
+        <div className="font-display font-bold text-[11px] leading-tight truncate">
           {opt.label}
         </div>
-        <div className={`text-[11px] leading-tight mt-0.5 whitespace-nowrap ${active ? 'text-orange-100' : 'text-slate-400'}`}>
+        <div className={`text-[10px] leading-tight mt-0.5 truncate ${active ? 'text-orange-100' : 'text-slate-400'}`}>
           {opt.note}
         </div>
       </button>
@@ -201,26 +202,26 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5">
             {/* Column 1: Chassis & Paint */}
-            <div className={`lg:col-span-4 space-y-3 ${mobileTab === 'style' ? 'block' : 'hidden lg:block'}`}>
+            <div className={`lg:col-span-4 space-y-2.5 ${mobileTab === 'style' ? 'block' : 'hidden lg:block'}`}>
               <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
                   Chassis Casting
                 </div>
                 <div className="text-[11px] font-medium text-slate-400 mb-1">Racers</div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {RACER_CHASSIS_OPTIONS.map(renderChassisButton)}
                 </div>
-                <div className="text-[11px] font-medium text-slate-400 mt-2 mb-1">Specialty</div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="text-[11px] font-medium text-slate-400 mt-1.5 mb-1">Specialty</div>
+                <div className="grid grid-cols-3 gap-1.5">
                   {SPECIALTY_CHASSIS_OPTIONS.map(renderChassisButton)}
                 </div>
               </div>
 
               <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
                   Spectraflame Paint
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   {PAINT_PALETTE.map((sw) => {
                     const active = car.paintHex.toLowerCase() === sw.hex.toLowerCase();
                     return (
@@ -230,18 +231,78 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                         aria-label={`Paint ${sw.name}`}
                         title={sw.name}
                         onClick={() => onChange({ ...car, paintHex: sw.hex, accentHex: sw.accent })}
-                        className={`w-10 h-10 rounded-lg border-2 transition-transform cursor-pointer ${
+                        className={`w-7 h-7 rounded-lg border-2 transition-transform cursor-pointer ${
                           active ? 'border-white scale-105' : 'border-slate-600 hover:border-slate-300'
                         }`}
                         style={{ backgroundColor: sw.hex }}
                       />
                     );
                   })}
+                  <label
+                    title="Pick any custom body paint color"
+                    className="relative h-7 px-2 rounded-lg border border-slate-600 hover:border-white bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer inline-flex items-center gap-1.5 text-[11px] font-semibold"
+                  >
+                    <span
+                      className="w-3 h-3 rounded-sm border border-white/40 shrink-0"
+                      style={{ backgroundColor: car.paintHex }}
+                    />
+                    <Pipette className="w-3 h-3 text-slate-300 shrink-0" />
+                    <span>Custom</span>
+                    <input
+                      type="color"
+                      aria-label="Custom body paint color"
+                      value={car.paintHex}
+                      onChange={(e) => onChange({ ...car, paintHex: e.target.value.toUpperCase() })}
+                      className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                    />
+                  </label>
                 </div>
               </div>
 
               <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Accent &amp; Trim Color
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {ACCENT_PALETTE.map((sw) => {
+                    const active = car.accentHex.toLowerCase() === sw.hex.toLowerCase();
+                    return (
+                      <button
+                        key={sw.id}
+                        type="button"
+                        aria-label={`Accent ${sw.name}`}
+                        title={sw.name}
+                        onClick={() => onChange({ ...car, accentHex: sw.hex })}
+                        className={`w-7 h-7 rounded-lg border-2 transition-transform cursor-pointer ${
+                          active ? 'border-white scale-105' : 'border-slate-600 hover:border-slate-300'
+                        }`}
+                        style={{ backgroundColor: sw.hex }}
+                      />
+                    );
+                  })}
+                  <label
+                    title="Pick any custom accent color"
+                    className="relative h-7 px-2 rounded-lg border border-slate-600 hover:border-white bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer inline-flex items-center gap-1.5 text-[11px] font-semibold"
+                  >
+                    <span
+                      className="w-3 h-3 rounded-sm border border-white/40 shrink-0"
+                      style={{ backgroundColor: car.accentHex }}
+                    />
+                    <Pipette className="w-3 h-3 text-slate-300 shrink-0" />
+                    <span>Custom</span>
+                    <input
+                      type="color"
+                      aria-label="Custom accent color"
+                      value={car.accentHex}
+                      onChange={(e) => onChange({ ...car, accentHex: e.target.value.toUpperCase() })}
+                      className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
                   Window Tint &amp; Sunroof
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -254,7 +315,7 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                         aria-label={`Window tint ${tint.name}`}
                         title={tint.name}
                         onClick={() => onChange({ ...car, windowTintHex: tint.hex })}
-                        className={`w-9 h-9 rounded-lg border-2 transition-transform cursor-pointer ${
+                        className={`w-8 h-8 rounded-lg border-2 transition-transform cursor-pointer ${
                           active ? 'border-white scale-105' : 'border-slate-600 hover:border-slate-300'
                         }`}
                         style={{ backgroundColor: tint.hex }}
@@ -265,7 +326,7 @@ export function GarageDrawer({ car, onChange, onBack, onRace }: GarageDrawerProp
                     type="button"
                     aria-pressed={car.hasSunroof}
                     onClick={() => onChange({ ...car, hasSunroof: !car.hasSunroof })}
-                    className={`min-h-[36px] px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[32px] px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       car.hasSunroof
                         ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
                         : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'

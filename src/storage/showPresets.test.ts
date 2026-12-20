@@ -322,3 +322,35 @@ test('resolveFinishBinding resolves native, adaptive, and none finish bindings c
   assert.equal(resolveFinishBinding('bedroom', 'ocean-splash', customCatalog), 'adaptive');
   assert.equal(resolveFinishBinding('bedroom', 'endless', customCatalog), 'none');
 });
+
+test('santa-camper chassis is valid across schema, sanitizer, and custom fleet slots', () => {
+  const schema = JSON.parse(fs.readFileSync('contracts/show-preset.schema.json', 'utf8')) as {
+    $defs: { CustomFleetSlot: { properties: { chassis: { enum: string[] } } } };
+  };
+  assert.ok(
+    schema.$defs.CustomFleetSlot.properties.chassis.enum.includes('santa-camper'),
+    'show-preset.schema.json must include santa-camper chassis enum',
+  );
+
+  const sanitized = sanitizeShowPreset({
+    id: 'holiday-pack',
+    name: 'Holiday Pack',
+    fleetId: 'custom',
+    customFleetSlots: [
+      {
+        name: 'Santa Camper',
+        chassis: 'santa-camper',
+        paintHex: '#15803d',
+        accentHex: '#d91e36',
+        livery: 'clean',
+        lightbar: 'none',
+        sirenKind: 'none',
+      },
+    ],
+  });
+  assert.equal(sanitized.customFleetSlots.length, 1);
+  assert.equal(sanitized.customFleetSlots[0].chassis, 'santa-camper');
+  assert.equal(sanitized.customFleetSlots[0].paintHex, '#15803D');
+  assert.equal(sanitized.customFleetSlots[0].accentHex, '#D91E36');
+});
+

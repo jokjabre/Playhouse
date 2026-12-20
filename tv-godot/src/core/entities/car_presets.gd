@@ -14,6 +14,7 @@ const PAINT_PALETTE: Array[Dictionary] = [
 	{"id": "acid-lime", "name": "Acid Lime", "hex": "#52B814", "accent": "#F0FDF4"},
 	{"id": "sunny-yellow", "name": "Sunny Yellow", "hex": "#FACC15", "accent": "#1E293B"},
 	{"id": "pearl-silver", "name": "Pearl Silver", "hex": "#CBD5E1", "accent": "#E11D48"},
+	{"id": "holly-green", "name": "Holly Green", "hex": "#15803D", "accent": "#D91E36"},
 ]
 
 const WINDOW_TINT_PALETTE: Array[Dictionary] = [
@@ -68,6 +69,12 @@ const CHASSIS_METADATA: Dictionary = {
 		"name": "Monster Truck",
 		"category": "monster",
 		"lightbarAnchor": Vector3(0.0, 0.725, 0.04),
+	},
+	"santa-camper": {
+		"id": "santa-camper",
+		"name": "Santa Camper",
+		"category": "holiday",
+		"lightbarAnchor": Vector3(0.0, 0.65, -0.06),
 	},
 }
 

@@ -40,6 +40,7 @@ const VALID_CHASSIS: ReadonlySet<string> = new Set<ChassisId>([
   'fire-truck',
   'ambulance',
   'monster-truck',
+  'santa-camper',
 ]);
 
 const VALID_LIVERIES: ReadonlySet<string> = new Set<LiveryId>([

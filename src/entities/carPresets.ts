@@ -7,6 +7,16 @@ export const PAINT_PALETTE = [
   { id: 'acid-lime', name: 'Acid Lime', hex: '#52B814', accent: '#F0FDF4' },
   { id: 'sunny-yellow', name: 'Sunny Yellow', hex: '#FACC15', accent: '#1E293B' },
   { id: 'pearl-silver', name: 'Pearl Silver', hex: '#CBD5E1', accent: '#E11D48' },
+  { id: 'holly-green', name: 'Holly Green', hex: '#15803D', accent: '#D91E36' },
+] as const;
+
+export const ACCENT_PALETTE = [
+  { id: 'candy-red', name: 'Candy Red', hex: '#D91E36' },
+  { id: 'snow-white', name: 'Snow White', hex: '#F8FAFC' },
+  { id: 'holiday-gold', name: 'Holiday Gold', hex: '#FACC15' },
+  { id: 'holly-green', name: 'Holly Green', hex: '#15803D' },
+  { id: 'ice-blue', name: 'Ice Blue', hex: '#38BDF8' },
+  { id: 'midnight-ink', name: 'Midnight Ink', hex: '#1E293B' },
 ] as const;
 
 export const WINDOW_TINT_PALETTE = [
@@ -242,6 +252,7 @@ export const CHASSIS_IDS: readonly ChassisId[] = [
   'fire-truck',
   'ambulance',
   'monster-truck',
+  'santa-camper',
 ];
 export const LIVERY_IDS: readonly LiveryId[] = [
   'clean',

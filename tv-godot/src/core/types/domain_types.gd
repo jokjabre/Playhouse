@@ -7,7 +7,8 @@ const CHASSIS_IDS: Array[String] = [
 	"police-cruiser",
 	"fire-truck",
 	"ambulance",
-	"monster-truck"
+	"monster-truck",
+	"santa-camper"
 ]
 
 const LIVERY_IDS: Array[String] = [

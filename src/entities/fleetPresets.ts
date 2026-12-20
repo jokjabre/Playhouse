@@ -201,6 +201,39 @@ export const MONSTER_MUSCLE_PRESETS: readonly CarCustomization[] = [
   },
 ];
 
+export const SANTA_CAMPER_PRESETS: readonly CarCustomization[] = [
+  {
+    name: 'Santa Camper',
+    chassis: 'santa-camper',
+    paintHex: '#15803D',
+    accentHex: '#D91E36',
+    livery: 'clean',
+    wheels: 'gold-mesh',
+    windowTintHex: '#0F1B2E',
+    hasSunroof: false,
+    weightBias: 0.56,
+    gripBias: 0.58,
+    downforceBias: 0.52,
+    lightbar: 'none',
+    sirenKind: 'none',
+  },
+  {
+    name: 'Rudolph Express',
+    chassis: 'santa-camper',
+    paintHex: '#D91E36',
+    accentHex: '#F8FAFC',
+    livery: 'rally-stripes',
+    wheels: 'chrome-5spoke',
+    windowTintHex: '#0C3B78',
+    hasSunroof: false,
+    weightBias: 0.54,
+    gripBias: 0.6,
+    downforceBias: 0.54,
+    lightbar: 'none',
+    sirenKind: 'none',
+  },
+];
+
 function interleaveCars(
   groups: ReadonlyArray<readonly CarCustomization[]>,
   targetLen: number,

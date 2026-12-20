@@ -7,6 +7,7 @@ import {
   MONSTER_MUSCLE_PRESETS,
   POLICE_CRUISER_PRESETS,
   RIVAL_PRESETS,
+  SANTA_CAMPER_PRESETS,
 } from '../../entities';
 import type {
   CarCustomization,
@@ -32,6 +33,7 @@ const CHASSIS_LABELS: Record<ChassisId, string> = {
   'fire-truck': 'Fire Truck',
   ambulance: 'Ambulance',
   'monster-truck': 'Monster Truck',
+  'santa-camper': 'Santa Camper',
 };
 
 const LIVERY_LABELS: Record<LiveryId, string> = {
@@ -156,6 +158,16 @@ export function PackBuilder({ slots, onChangeSlots }: PackBuilderProps) {
           <Plus className="w-3 h-3" />
           <span>Racer</span>
         </button>
+        <button
+          type="button"
+          data-testid="pack-add-santa-camper"
+          disabled={!canAdd}
+          onClick={() => addFromPool(SANTA_CAMPER_PRESETS)}
+          className="min-h-[36px] px-2.5 py-1 rounded-lg bg-emerald-950/80 hover:bg-emerald-900/90 border border-emerald-400/40 text-[11px] font-semibold text-emerald-200 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+        >
+          <Plus className="w-3 h-3" />
+          <span>Santa Camper</span>
+        </button>
       </div>
 
       {/* Slot List */}
@@ -179,8 +191,17 @@ export function PackBuilder({ slots, onChangeSlots }: PackBuilderProps) {
                   <input
                     type="color"
                     aria-label={`Slot ${idx + 1} paint color`}
+                    title="Body paint color"
                     value={slot.paintHex}
                     onChange={(e) => updateSlot(idx, { paintHex: e.target.value.toUpperCase() })}
+                    className="w-7 h-6 rounded border border-slate-600 bg-transparent cursor-pointer p-0 shrink-0"
+                  />
+                  <input
+                    type="color"
+                    aria-label={`Slot ${idx + 1} accent color`}
+                    title="Accent color"
+                    value={slot.accentHex}
+                    onChange={(e) => updateSlot(idx, { accentHex: e.target.value.toUpperCase() })}
                     className="w-7 h-6 rounded border border-slate-600 bg-transparent cursor-pointer p-0 shrink-0"
                   />
                   <span className="text-xs font-semibold text-slate-200 truncate">

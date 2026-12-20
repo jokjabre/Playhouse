@@ -8,6 +8,7 @@ const CHASSIS_SPEC_TABLE: Dictionary = {
 	"fire-truck": {"mass": 1.24, "drag": 0.0067, "downforce": 0.013, "grip": 1.02},
 	"ambulance": {"mass": 1.14, "drag": 0.0064, "downforce": 0.013, "grip": 1.04},
 	"monster-truck": {"mass": 1.18, "drag": 0.0066, "downforce": 0.012, "grip": 1.12},
+	"santa-camper": {"mass": 1.12, "drag": 0.0063, "downforce": 0.013, "grip": 1.06},
 }
 
 const WHEEL_SPEC_TABLE: Dictionary = {

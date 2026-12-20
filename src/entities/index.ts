@@ -1,4 +1,5 @@
 export {
+  ACCENT_PALETTE,
   CHASSIS_IDS,
   DEFAULT_PLAYER_CAR,
   LIVERY_IDS,
@@ -23,4 +24,5 @@ export {
   MONSTER_MUSCLE_PRESETS,
   POLICE_CRUISER_PRESETS,
   resolveFleetRoster,
+  SANTA_CAMPER_PRESETS,
 } from "./fleetPresets";

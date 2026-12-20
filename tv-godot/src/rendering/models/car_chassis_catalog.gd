@@ -30,6 +30,7 @@ static func _ensure_chassis_builders() -> void:
 		"twin-mill": Callable(CarChassisCatalog, "_build_twin_mill_parts"),
 		"apex-proto": Callable(CarChassisCatalog, "_build_apex_proto_parts"),
 		"baja-gt": Callable(CarChassisCatalog, "_build_baja_gt_parts"),
+		"santa-camper": Callable(CarChassisCatalog, "_build_santa_camper_parts"),
 	}
 
 
@@ -56,17 +57,18 @@ static func get_or_build_chassis_meshes(chassis_id: String) -> ChassisMeshes:
 	# 2. Bake per-chassis headlights and taillight bar directly into the unified mesh.
 	var lights := EmergencyParts.PartAccum.new()
 	var hl_pair: Array = EmergencyParts.get_headlight_offsets(chassis_id)
+	var hl_size: Vector3 = Vector3(0.085, 0.085, 0.032) if chassis_id == "santa-camper" else Vector3(0.13, 0.055, 0.04)
 	for h_side in range(mini(2, hl_pair.size())):
 		var hl_off: Vector3 = hl_pair[h_side] as Vector3
 		lights.add_box(
 			hl_off,
-			Vector3(0.13, 0.055, 0.04),
+			hl_size,
 			Color.WHITE,
 			Transform3D.IDENTITY,
 			Vector2(0.5, 0.5),
 			Vector2(CarMaterials.MAT_HEADLIGHT, 0.0)
 		)
-	var tail_y: float = 0.36 if chassis_id == "monster-truck" else 0.23
+	var tail_y: float = 0.36 if chassis_id == "monster-truck" else (0.28 if chassis_id == "santa-camper" else 0.23)
 	lights.add_box(
 		Vector3(0.0, tail_y, -0.66),
 		Vector3(0.48, 0.045, 0.04),
@@ -75,6 +77,8 @@ static func get_or_build_chassis_meshes(chassis_id: String) -> ChassisMeshes:
 		Vector2(0.5, 0.5),
 		Vector2(CarMaterials.MAT_TAILLIGHT, 0.0)
 	)
+	if chassis_id == "santa-camper":
+		SantaCamperBuilder.build_santa_camper_lights(lights)
 
 	# 3. Merge everything into ONE single-surface ArrayMesh (1 draw call per chassis!).
 	_append_part_accum(buckets.paint, buckets.accent)
@@ -277,6 +281,14 @@ static func _build_baja_gt_parts(b: EmergencyParts.ChassisBuckets) -> void:
 	for side in [-1.0, 1.0]:
 		b.hardware.add_box(Vector3(side * 0.22, 0.42, -0.56), Vector3(0.035, 0.18, 0.07), EmergencyParts.COL_DARK_TRIM)
 		b.paint.add_box(Vector3(side * 0.33, 0.52, -0.58), Vector3(0.028, 0.13, 0.19), Color.WHITE)
+
+
+static func _build_santa_camper_parts(b: EmergencyParts.ChassisBuckets) -> void:
+	var roof_info: Dictionary = SantaCamperBuilder.build_santa_camper(b)
+	var roof_y: float = float(roof_info["y"])
+	var roof_z: float = float(roof_info["z"])
+	b.sunroof.add_box(Vector3(0.0, roof_y + 0.008, roof_z), Vector3(0.28, 0.014, 0.20), EmergencyParts.COL_DARK_TRIM)
+	b.sunroof.add_box(Vector3(0.0, roof_y + 0.012, roof_z), Vector3(0.22, 0.018, 0.16), EmergencyParts.COL_GLASS)
 
 
 static func get_wheel_mesh() -> ArrayMesh:

@@ -5,6 +5,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_track_tex_cache_lru(assert_fn)
 	_test_car_materials_lighting_sync(assert_fn)
 	_test_car_player_tint_and_batching(assert_fn)
+	_test_santa_camper_chassis_mesh(assert_fn)
 	_test_world_prop_shader_and_cutout_include(assert_fn)
 
 
@@ -169,6 +170,58 @@ func _test_car_player_tint_and_batching(assert_fn: Callable) -> void:
 		"player_window_tint resets to default when no player racer is present"
 	)
 
+	builder.teardown()
+	builder.free()
+
+
+func _test_santa_camper_chassis_mesh(assert_fn: Callable) -> void:
+	assert_fn.call("santa-camper" in DomainTypes.CHASSIS_IDS, "DomainTypes.CHASSIS_IDS includes santa-camper")
+	assert_fn.call(CarSpec.CHASSIS_SPEC_TABLE.has("santa-camper"), "CarSpec.CHASSIS_SPEC_TABLE includes santa-camper")
+	assert_fn.call(CarPresets.CHASSIS_METADATA.has("santa-camper"), "CarPresets.CHASSIS_METADATA includes santa-camper")
+
+	var cm := CarChassisCatalog.get_or_build_chassis_meshes("santa-camper")
+	assert_fn.call(cm != null and cm.paint_mesh != null, "santa-camper builds a unified ArrayMesh")
+	assert_fn.call(cm.paint_mesh.get_surface_count() == 1, "santa-camper uses a single unified surface (1 draw call)")
+
+	var arrays: Array = cm.paint_mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uv2s: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var tri_count: int = indices.size() / 3
+	assert_fn.call(verts.size() > 100 and tri_count > 100, "santa-camper mesh has sculpted geometry (%d tris)" % tri_count)
+	assert_fn.call(tri_count <= 2600, "santa-camper stays within low-poly diecast triangle budget (%d <= 2600)" % tri_count)
+
+	var paint_verts: int = 0
+	var accent_verts: int = 0
+	var chrome_verts: int = 0
+	var glass_verts: int = 0
+	var headlight_verts: int = 0
+	var taillight_verts: int = 0
+	for uv2 in uv2s:
+		var mid: int = int(roundf(uv2.x))
+		if mid == int(CarMaterials.MAT_PAINT):
+			paint_verts += 1
+		elif mid == int(CarMaterials.MAT_ACCENT):
+			accent_verts += 1
+		elif mid == int(CarMaterials.MAT_CHROME):
+			chrome_verts += 1
+		elif mid == int(CarMaterials.MAT_GLASS):
+			glass_verts += 1
+		elif mid == int(CarMaterials.MAT_HEADLIGHT):
+			headlight_verts += 1
+		elif mid == int(CarMaterials.MAT_TAILLIGHT):
+			taillight_verts += 1
+	assert_fn.call(paint_verts > 40, "santa-camper has customizable MAT_PAINT body vertices")
+	assert_fn.call(accent_verts > 40, "santa-camper has customizable MAT_ACCENT trim/hat/door vertices")
+	assert_fn.call(chrome_verts > 40 and glass_verts > 20, "santa-camper has chrome hardware and tinted glass vertices")
+	assert_fn.call(headlight_verts > 12 and taillight_verts > 12, "santa-camper has glowing headlights, taillights, and festive bulbs")
+
+	var builder := CarMeshBuilder.new()
+	var player := _make_racer("santa-1", true, "santa-camper", "clean", true, "#0F1B2E")
+	player.customization.paint_hex = "#15803D"
+	player.customization.accent_hex = "#D91E36"
+	builder.setup_pack([player], PresetTypes.PhysicsConfigData.new(), "day")
+	assert_fn.call(builder.get_paint_batch_count() == 1, "santa-camper batches into 1 MultiMesh draw call")
 	builder.teardown()
 	builder.free()
 

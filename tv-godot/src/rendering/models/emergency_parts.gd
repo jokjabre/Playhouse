@@ -11,6 +11,7 @@ const LIGHTBAR_ANCHORS: Dictionary = {
 	"fire-truck": Vector3(0.0, 0.675, 0.36),
 	"ambulance": Vector3(0.0, 0.635, 0.18),
 	"monster-truck": Vector3(0.0, 0.725, 0.04),
+	"santa-camper": Vector3(0.0, 0.65, -0.06),
 }
 
 const LIGHTBAR_SPECS: Dictionary = {
@@ -28,6 +29,7 @@ const HEADLIGHT_OFFSETS: Dictionary = {
 	"fire-truck": [Vector3(0.24, 0.26, 0.675), Vector3(-0.24, 0.26, 0.675)],
 	"ambulance": [Vector3(0.21, 0.26, 0.675), Vector3(-0.21, 0.26, 0.675)],
 	"monster-truck": [Vector3(0.22, 0.42, 0.67), Vector3(-0.22, 0.42, 0.67)],
+	"santa-camper": [Vector3(0.215, 0.288, 0.684), Vector3(-0.215, 0.288, 0.684)],
 }
 
 const COL_DARK_TRIM: Color = Color(0.07, 0.08, 0.11, 1.0)
