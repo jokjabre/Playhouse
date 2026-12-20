@@ -20,7 +20,7 @@ export function ResetSection({ onResetFactory }: ResetSectionProps) {
       <div className="space-y-0.5">
         <h3 className="text-sm font-display font-bold text-white">Reset</h3>
         <p className="text-[11px] text-slate-400">
-          Restore the default Factory Show Preset if settings get out of tune.
+          Restore the default Factory Scene if settings get out of tune.
         </p>
       </div>
 
@@ -43,7 +43,7 @@ export function ResetSection({ onResetFactory }: ResetSectionProps) {
 
       <div className="rounded-xl border border-slate-700/80 bg-slate-800/60 p-3 space-y-3">
         <p className="text-xs text-slate-300 leading-snug">
-          Loads the built-in default show and generates a fresh track seed. Your saved custom shows stay in your library.
+          Loads the built-in default scene and generates a fresh track seed. Your saved custom scenes stay in your library.
         </p>
 
         {!confirmFactory ? (
@@ -59,7 +59,7 @@ export function ResetSection({ onResetFactory }: ResetSectionProps) {
         ) : (
           <div className="rounded-xl bg-red-950/60 border border-red-500/60 p-3 space-y-2">
             <div className="text-xs font-semibold text-red-100">
-              Restore the default Factory Show Preset?
+              Restore the default Factory Scene?
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button

@@ -49,7 +49,7 @@ export function RaceTypePicker({
     <div className="space-y-1.5">
       {showHeader ? (
         <div className="flex items-baseline justify-between gap-2 text-[11px]">
-          <span className="font-semibold text-slate-300">Race Type</span>
+          <span className="font-semibold text-slate-300">Event Type</span>
           {metaReadout && <span className="text-[10px] text-slate-400">{metaReadout}</span>}
         </div>
       ) : (

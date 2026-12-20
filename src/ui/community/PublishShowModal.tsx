@@ -113,7 +113,7 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Publish Show to Community"
+      aria-label="Publish Scene to Community"
       data-testid="publish-show-modal"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm"
     >
@@ -156,7 +156,7 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
                   <span>Published to Community!</span>
                 </div>
                 <p className="text-xs text-emerald-100/80">
-                  Share this link so anyone can launch your show in one tap:
+                  Share this link so anyone can launch your scene in one tap:
                 </p>
               </div>
 
@@ -164,7 +164,7 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
                 <input
                   type="text"
                   readOnly
-                  aria-label="Shareable Show URL"
+                  aria-label="Shareable Scene URL"
                   value={shareUrl}
                   className="flex-1 min-h-[42px] rounded-xl bg-slate-950 border border-slate-700 px-3 text-xs font-mono text-sky-200 focus:outline-none"
                 />
@@ -204,7 +204,7 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
                   htmlFor="publish-show-title"
                   className="block text-[11px] font-display font-bold uppercase tracking-wider text-slate-300"
                 >
-                  Show Title
+                  Scene Title
                 </label>
                 <input
                   id="publish-show-title"
@@ -250,7 +250,7 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
                   maxLength={140}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="What makes this show fun to watch?"
+                  placeholder="What makes this scene fun to watch?"
                   className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400 resize-none"
                 />
               </div>

@@ -120,7 +120,7 @@ export function HudMobileRibbon({
         <button
           type="button"
           data-testid="hud-play-pause"
-          aria-label={isPaused ? 'Resume Show' : 'Pause Show'}
+          aria-label={isPaused ? 'Resume Scene' : 'Pause Scene'}
           title={isPaused ? 'Play' : 'Pause'}
           onClick={onTogglePause}
           className={`${mobilePillBtn} ${

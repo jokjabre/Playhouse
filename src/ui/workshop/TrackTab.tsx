@@ -71,7 +71,7 @@ export function TrackTab({
           className="rounded-xl bg-slate-800/75 border border-slate-700 px-3 py-2.5 flex items-center justify-between gap-2.5"
         >
           <p className="text-[11px] text-slate-300 leading-snug">
-            Pick &apos;Custom&apos; style in Lineup to edit elements
+            Pick &apos;Custom&apos; style in Scene to edit elements
           </p>
           {onOpenLineupRow && (
             <button
@@ -80,7 +80,7 @@ export function TrackTab({
               onClick={() => onOpenLineupRow('track')}
               className="min-h-[34px] px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-display font-bold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
-              Pick in Lineup
+              Pick in Scene
             </button>
           )}
         </div>

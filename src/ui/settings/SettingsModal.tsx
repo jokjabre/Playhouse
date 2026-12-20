@@ -58,7 +58,7 @@ export function SettingsModal({
   isOpen,
   initialSection = 'display',
   onClose,
-  activeShowName = 'Active Show',
+  activeShowName = 'Active Scene',
   savedTvRoomCode,
   remoteRoomCode,
   cleanTvView,

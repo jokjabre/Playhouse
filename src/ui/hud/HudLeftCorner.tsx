@@ -28,9 +28,9 @@ export function HudLeftCorner({
       <button
         type="button"
         data-testid="hud-lineup-button"
-        aria-label={lineupOpen ? 'Close Lineup' : 'Open Lineup'}
+        aria-label={lineupOpen ? 'Close Scene' : 'Open Scene'}
         aria-expanded={lineupOpen}
-        title="Lineup"
+        title="Scene"
         onClick={onOpenLineup}
         className={`${toolBtnBase} lg:px-3 lg:gap-1.5 ${
           lineupOpen ? 'ring-2 ring-amber-300/70' : ''
@@ -38,7 +38,7 @@ export function HudLeftCorner({
       >
         <Menu className="w-4 h-4 shrink-0" />
         <span className="hidden lg:inline font-display font-bold text-xs tracking-wide whitespace-nowrap">
-          Lineup
+          Scene
         </span>
       </button>
     </div>

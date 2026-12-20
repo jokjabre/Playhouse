@@ -141,11 +141,11 @@ export function HudOverflowSheet({
 
         {/* Scrollable Sheet Body */}
         <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-1 space-y-3">
-          {/* Active Show Badge -> Lineup */}
+          {/* Active Scene Badge -> Scene */}
           <button
             type="button"
             data-testid="hud-show-badge"
-            aria-label={`Active Show: ${showName}. Open Lineup`}
+            aria-label={`Active Scene: ${showName}. Open Scene`}
             onClick={() => {
               onUserInteract();
               onClose();
@@ -158,17 +158,17 @@ export function HudOverflowSheet({
               <span className="truncate">{showName}</span>
             </span>
             <span className="flex items-center gap-1 text-[11px] text-slate-400 shrink-0">
-              <span>Lineup</span>
+              <span>Scene</span>
               <ChevronRight className="w-4 h-4" />
             </span>
           </button>
 
-          {/* Show & Drive Controls Grid */}
+          {/* Scene & Drive Controls Grid */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               data-testid="hud-restart"
-              aria-label="Restart Show"
+              aria-label="Restart Scene"
               onClick={() => {
                 onUserInteract();
                 onClose();

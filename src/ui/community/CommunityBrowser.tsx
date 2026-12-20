@@ -173,7 +173,7 @@ export function CommunityBrowser({
             <div className="font-display font-bold text-slate-200">Cloud not configured</div>
             <p className="text-[11px] text-slate-400 mt-0.5">
               Add optional Firebase keys in <code className="text-sky-300">.env</code> to browse and
-              share Community Shows. Any cached shows still appear below.
+              share Community Scenes. Any cached scenes still appear below.
             </p>
           </div>
         </div>
@@ -198,8 +198,8 @@ export function CommunityBrowser({
           />
           <input
             type="search"
-            aria-label="Search community shows"
-            placeholder="Search shows, authors, fleets..."
+            aria-label="Search community scenes"
+            placeholder="Search scenes, authors, fleets..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full min-h-[40px] rounded-xl bg-slate-950/90 border border-slate-700 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
@@ -217,7 +217,7 @@ export function CommunityBrowser({
 
         <button
           type="button"
-          aria-label="Refresh community shows"
+          aria-label="Refresh community scenes"
           title="Refresh"
           onClick={() => void loadShows()}
           className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-200 shrink-0 cursor-pointer"
@@ -227,7 +227,7 @@ export function CommunityBrowser({
       </div>
 
       {/* Filter Chips */}
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter community shows">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter community scenes">
         {FILTER_CHIPS.map((chip) => {
           const active = activeFilter === chip.id;
           return (
@@ -251,18 +251,18 @@ export function CommunityBrowser({
       {/* Show Cards */}
       {loading ? (
         <div className="rounded-xl bg-slate-900/70 border border-slate-800 px-4 py-6 text-center text-xs text-slate-400">
-          Loading community shows...
+          Loading community scenes...
         </div>
       ) : visibleItems.length === 0 ? (
         <div className="rounded-xl bg-slate-900/70 border border-slate-800 px-4 py-6 text-center space-y-1.5">
           <Globe className="w-5 h-5 text-slate-500 mx-auto" />
           <div className="text-xs font-display font-bold text-slate-200">
-            No community shows found
+            No community scenes found
           </div>
           <p className="text-[11px] text-slate-400">
             {search || activeFilter !== 'all'
               ? 'Try clearing your search or choosing another filter.'
-              : 'Be the first to publish a show from Director Studio.'}
+              : 'Be the first to publish a scene from Scene → Library.'}
           </p>
         </div>
       ) : (

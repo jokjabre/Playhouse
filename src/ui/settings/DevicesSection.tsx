@@ -9,7 +9,7 @@ export interface DevicesSectionProps {
 }
 
 export function DevicesSection({
-  activeShowName = 'Active Show',
+  activeShowName = 'Active Scene',
   savedTvRoomCode,
   remoteRoomCode,
   onSendToTv,
@@ -20,7 +20,7 @@ export function DevicesSection({
       <div className="space-y-0.5">
         <h3 className="text-sm font-display font-bold text-white">Devices</h3>
         <p className="text-[11px] text-slate-400">
-          Cast shows to Android TV or pair a wireless phone/PC remote.
+          Cast scenes to Android TV or pair a wireless phone/PC remote.
         </p>
       </div>
 
@@ -51,7 +51,7 @@ export function DevicesSection({
             className="w-full min-h-[36px] rounded-lg bg-[#FF5A0A] hover:bg-[#ff6e24] text-white text-xs font-display font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-md shadow-[#FF5A0A]/20"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Send Active Show</span>
+            <span>Send Active Scene</span>
           </button>
         </div>
 

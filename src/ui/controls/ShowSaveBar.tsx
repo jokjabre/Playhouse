@@ -68,8 +68,8 @@ export function ShowSaveBar({
             <input
               type="text"
               data-testid="show-save-as-input"
-              aria-label="Show name"
-              placeholder="Name this show..."
+              aria-label="Scene name"
+              placeholder="Name this scene..."
               autoFocus
               value={nameDraft}
               onChange={(e) => setNameDraft(e.target.value)}

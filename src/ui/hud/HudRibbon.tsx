@@ -110,12 +110,12 @@ export function HudRibbon({
         hideBar ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
       }`}
     >
-      {/* Group 1: Active Show Badge */}
+      {/* Group 1: Active Scene Badge */}
       <button
         type="button"
         data-testid="hud-show-badge"
-        aria-label={`Active Show: ${showName}. Open Lineup`}
-        title={`Lineup: ${showName}`}
+        aria-label={`Active Scene: ${showName}. Open Scene`}
+        title={`Scene: ${showName}`}
         onClick={onOpenLineup}
         className={`${pillBtnBase} min-w-0 max-w-[140px] lg:max-w-[165px] xl:max-w-[190px] px-2 lg:px-2.5 bg-slate-800/75 hover:bg-slate-700/90 border border-white/10 text-white`}
       >
@@ -130,7 +130,7 @@ export function HudRibbon({
       <button
         type="button"
         data-testid="hud-play-pause"
-        aria-label={isPaused ? 'Resume Show' : 'Pause Show'}
+        aria-label={isPaused ? 'Resume Scene' : 'Pause Scene'}
         title={isPaused ? 'Play (P)' : 'Pause (P)'}
         onClick={onTogglePause}
         className={`${pillBtnBase} w-8 lg:w-9 px-0 shrink-0 ${
@@ -145,7 +145,7 @@ export function HudRibbon({
       <button
         type="button"
         data-testid="hud-restart"
-        aria-label="Restart Show"
+        aria-label="Restart Scene"
         title="Restart (R)"
         onClick={() => {
           onUserInteract();

@@ -369,7 +369,7 @@ export function RemoteControllerView({
               onClick={() =>
                 void dispatchCommand(
                   { type: 'toggle-play' },
-                  isPaused ? 'Resume Show' : 'Pause Show',
+                  isPaused ? 'Resume Scene' : 'Pause Scene',
                 )
               }
               className="min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] border border-slate-600 text-xs sm:text-sm font-display font-bold text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-transform"
@@ -390,11 +390,11 @@ export function RemoteControllerView({
             <button
               type="button"
               data-testid="remote-next-show"
-              onClick={() => void dispatchCommand({ type: 'next-show' }, 'Next Show')}
+              onClick={() => void dispatchCommand({ type: 'next-show' }, 'Next Scene')}
               className="min-h-[44px] rounded-xl bg-[#FF5A0A] hover:bg-[#FF7029] active:scale-[0.98] text-xs sm:text-sm font-display font-bold text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-transform shadow-md shadow-[#FF5A0A]/20"
             >
               <SkipForward className="w-4 h-4 shrink-0" />
-              <span>Next Show</span>
+              <span>Next Scene</span>
             </button>
           </div>
         </div>
@@ -475,7 +475,7 @@ export function RemoteControllerView({
               <section className="space-y-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <h2 className="text-xs font-display font-bold tracking-wide text-slate-300">
-                    Built-In Shows
+                    Built-In Scenes
                   </h2>
                   <span className="text-xs text-slate-400 tabular-nums">
                     {BUILTIN_SHOW_PRESETS.length} presets
@@ -634,9 +634,9 @@ export function RemoteControllerView({
                   </div>
                 </div>
 
-                {/* Race Type */}
+                {/* Event Type */}
                 <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-300">Race Type</div>
+                  <div className="text-xs font-semibold text-slate-300">Event Type</div>
                   <div className="grid grid-cols-2 gap-2">
                     {SCENE_CATALOG.raceTypes.map((rt) => {
                       const active = activeRaceTypeId === rt.id;
@@ -653,7 +653,7 @@ export function RemoteControllerView({
                                 raceTypeId: rt.id,
                                 ruleConfig: { ...rt.defaultRuleConfig },
                               },
-                              `Race: ${rt.name}`,
+                              `Event: ${rt.name}`,
                             )
                           }
                           className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-display font-bold truncate cursor-pointer ${

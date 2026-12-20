@@ -50,7 +50,7 @@ const TAB_CONTEXT_MAP: Partial<Record<WorkshopTabId, ContextEntry>> = {
   },
   physics: {
     rowId: 'feel',
-    label: 'Feel',
+    label: 'Physics',
     getValue: (show) => findActivePhysicsPreset(show.physics)?.name ?? 'Custom',
   },
   look: {

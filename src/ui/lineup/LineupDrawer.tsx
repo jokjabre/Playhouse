@@ -87,7 +87,7 @@ export function LineupDrawer({
       {/* Left Slide-Over Drawer */}
       <aside
         role="dialog"
-        aria-label="Lineup"
+        aria-label="Scene"
         data-testid="lineup-drawer"
         className="fixed inset-y-0 left-0 z-30 w-full md:w-[480px] md:border-r border-white/15 bg-slate-900/90 backdrop-blur-md text-slate-100 shadow-2xl flex flex-col safe-area-inset"
       >
@@ -99,7 +99,7 @@ export function LineupDrawer({
             </div>
             <div className="min-w-0">
               <h2 className="font-display font-bold text-base tracking-wide text-white truncate">
-                Lineup
+                Scene
               </h2>
               <p className="text-[11px] text-slate-400 truncate">
                 Active: <span className="text-slate-200 font-medium">{activeShow.name}</span>
@@ -111,8 +111,8 @@ export function LineupDrawer({
             type="button"
             data-testid="lineup-close"
             data-tv-autofocus="true"
-            aria-label="Close Lineup"
-            title="Close Lineup"
+            aria-label="Close Scene"
+            title="Close Scene"
             onClick={onClose}
             className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/80 flex items-center justify-center cursor-pointer text-slate-200 shrink-0"
           >
@@ -123,7 +123,7 @@ export function LineupDrawer({
         {/* Top Tab Bar */}
         <div
           role="tablist"
-          aria-label="Lineup Sections"
+          aria-label="Scene Sections"
           className="px-4 py-2 border-b border-white/10 grid grid-cols-2 gap-2 shrink-0"
         >
           <button

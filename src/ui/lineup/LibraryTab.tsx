@@ -34,7 +34,7 @@ function downloadShowPresetJson(preset: ShowPreset): void {
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  const safeName = preset.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'show-preset';
+  const safeName = preset.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'scene-preset';
   link.href = url;
   link.download = `${safeName}.playhouse.json`;
   document.body.appendChild(link);
@@ -85,7 +85,7 @@ export function LibraryTab({
       const text = typeof reader.result === 'string' ? reader.result : '';
       const parsed = parseShowPresetJson(text);
       if (!parsed) {
-        setStatusMessage('Import failed: invalid Show Preset JSON');
+        setStatusMessage('Import failed: invalid Scene JSON');
         return;
       }
       onSelectPreset(parsed);
@@ -115,7 +115,7 @@ export function LibraryTab({
           }`}
         >
           <BookmarkPlus className="w-3.5 h-3.5" />
-          <span>My Shows</span>
+          <span>My Scenes</span>
         </button>
 
         <button
@@ -166,13 +166,13 @@ export function LibraryTab({
           {/* Save / Update Bar */}
           <section className="rounded-xl bg-slate-900/80 border border-slate-700/80 p-3 space-y-2.5">
             <div className="text-[11px] font-display font-bold uppercase tracking-wider text-slate-300">
-              Save Show Preset
+              Save Scene
             </div>
             <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
               <input
                 type="text"
-                aria-label="Show Preset Name"
-                placeholder="Name this show..."
+                aria-label="Scene Name"
+                placeholder="Name this scene..."
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -212,7 +212,7 @@ export function LibraryTab({
                 <span>Auto-Variety</span>
               </div>
               <p className="text-[11px] text-slate-300 leading-snug">
-                Rotates shows automatically between rounds.
+                Rotates scenes automatically between rounds.
               </p>
             </div>
             <button
@@ -238,7 +238,7 @@ export function LibraryTab({
           <section className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-[11px] font-display font-bold uppercase tracking-wider text-slate-400">
-                Preset Library ({allPresets.length})
+                Scene Library ({allPresets.length})
               </h3>
               <span className="text-[10px] text-slate-500">Star favorites to pin on top</span>
             </div>

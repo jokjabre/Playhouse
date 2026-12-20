@@ -178,207 +178,231 @@ export function NowPlayingTab({
         <span>Surprise Mix</span>
       </button>
 
-      {/* Accordion Rows (one open at a time) */}
-      <div className="space-y-2">
-        <LineupRow
-          id="location"
-          label="Location"
-          summary={locationSummary}
-          open={openRow === 'location'}
-          onToggle={() => handleToggleRow('location')}
-        >
-          <LocationPicker
-            activeShow={activeShow}
-            onChangeShow={onChangeShow}
-            showHeader={false}
-          />
-        </LineupRow>
-
-        <LineupRow
-          id="race"
-          label="Race Type"
-          summary={raceSummary}
-          open={openRow === 'race'}
-          onToggle={() => handleToggleRow('race')}
-        >
-          <RaceTypePicker
-            activeShow={activeShow}
-            onChangeShow={onChangeShow}
-            showHeader={false}
-          />
-        </LineupRow>
-
-        <LineupRow
-          id="finish"
-          label="Finish Type"
-          summary={finishSummary}
-          open={openRow === 'finish'}
-          onToggle={() => handleToggleRow('finish')}
-        >
-          <FinishTypePicker
-            activeShow={activeShow}
-            onChangeShow={onChangeShow}
-            showHeader={false}
-          />
-        </LineupRow>
-
-        <LineupRow
-          id="track"
-          label="Track"
-          summary={trackSummary}
-          open={openRow === 'track'}
-          onToggle={() => handleToggleRow('track')}
-          onEdit={() => onEditInWorkshop('track')}
-          editLabel="Edit Track in Workshop"
-        >
+      {/* Grouped Accordion Rows (one open at a time) */}
+      <div className="space-y-4">
+        {/* Group 1: Setup */}
+        <section className="space-y-2">
+          <h3 className="px-1 text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
+            Setup
+          </h3>
           <div className="space-y-2">
-            <TrackStylePicker
-              selectedStyleId={activeShow.trackStyleId}
-              onSelectStyle={(styleId) =>
-                onChangeShow((prev) => applyTrackStyleSelection(prev, styleId))
-              }
-            />
-            {activeShow.trackStyleId === 'custom' && (
-              <p className="text-[11px] text-slate-400 leading-snug">
-                Fine-tune custom track sliders with the edit button above (Workshop → Track).
-              </p>
-            )}
-          </div>
-        </LineupRow>
-
-        <LineupRow
-          id="fleet"
-          label="Cars"
-          summary={fleetSummary}
-          open={openRow === 'fleet'}
-          onToggle={() => handleToggleRow('fleet')}
-          onEdit={() => onEditInWorkshop('cars')}
-          editLabel="Edit Cars in Workshop"
-        >
-          <div className="space-y-3">
-            <CarCountStepper
-              carCount={activeShow.carCount}
-              onChangeCarCount={(carCount) => onChangeShow((prev) => ({ ...prev, carCount }))}
-            />
-            <FleetPicker
-              selectedFleet={activeShow.fleetId}
-              hasCustomSlots={activeShow.customFleetSlots.length > 0}
-              customSlotCount={activeShow.customFleetSlots.length}
-              onSelectFleet={(fleetId) => onChangeShow((prev) => ({ ...prev, fleetId }))}
-              onOpenPackBuilder={() => onEditInWorkshop('cars')}
-            />
-          </div>
-        </LineupRow>
-
-        <LineupRow
-          id="drive"
-          label="Drive"
-          summary={driveSummary}
-          open={openRow === 'drive'}
-          onToggle={() => handleToggleRow('drive')}
-        >
-          <div className="space-y-3">
-            <DriveModePicker driveMode={driveMode} onSelectDriveMode={onSelectDriveMode} />
-
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-700/80 bg-slate-800/60 px-3 py-2.5">
-              <div className="min-w-0 pr-2">
-                <div className="text-xs font-semibold text-white">Use my car</div>
-                <p className="text-[11px] text-slate-400 leading-snug">
-                  Include your Garage car in the lineup.
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                data-testid="lineup-use-custom-car-toggle"
-                aria-label="Use my car"
-                aria-checked={useCustomPlayerCar}
-                onClick={() => onToggleUseCustomPlayerCar(!useCustomPlayerCar)}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#FF5A0A] cursor-pointer ${
-                  useCustomPlayerCar ? 'bg-[#FF5A0A]' : 'bg-slate-700'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                    useCustomPlayerCar ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              data-testid="lineup-drive-customize"
-              onClick={onOpenGarage}
-              className="min-h-[36px] inline-flex items-center gap-1.5 text-xs font-display font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
+            <LineupRow
+              id="location"
+              label="Location"
+              summary={locationSummary}
+              open={openRow === 'location'}
+              onToggle={() => handleToggleRow('location')}
             >
-              <Wrench className="w-3.5 h-3.5 shrink-0" />
-              <span>Customize in Garage</span>
-            </button>
+              <LocationPicker
+                activeShow={activeShow}
+                onChangeShow={onChangeShow}
+                showHeader={false}
+              />
+            </LineupRow>
+
+            <LineupRow
+              id="race"
+              label="Event"
+              summary={raceSummary}
+              open={openRow === 'race'}
+              onToggle={() => handleToggleRow('race')}
+            >
+              <RaceTypePicker
+                activeShow={activeShow}
+                onChangeShow={onChangeShow}
+                showHeader={false}
+              />
+            </LineupRow>
+
+            <LineupRow
+              id="track"
+              label="Track"
+              summary={trackSummary}
+              open={openRow === 'track'}
+              onToggle={() => handleToggleRow('track')}
+              onEdit={() => onEditInWorkshop('track')}
+              editLabel="Edit Track in Workshop"
+            >
+              <div className="space-y-2">
+                <TrackStylePicker
+                  selectedStyleId={activeShow.trackStyleId}
+                  onSelectStyle={(styleId) =>
+                    onChangeShow((prev) => applyTrackStyleSelection(prev, styleId))
+                  }
+                />
+                {activeShow.trackStyleId === 'custom' && (
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    Fine-tune custom track sliders with the edit button above (Workshop → Track).
+                  </p>
+                )}
+              </div>
+            </LineupRow>
+
+            <LineupRow
+              id="finish"
+              label="Finish"
+              summary={finishSummary}
+              open={openRow === 'finish'}
+              onToggle={() => handleToggleRow('finish')}
+            >
+              <FinishTypePicker
+                activeShow={activeShow}
+                onChangeShow={onChangeShow}
+                showHeader={false}
+              />
+            </LineupRow>
           </div>
-        </LineupRow>
+        </section>
 
-        <LineupRow
-          id="time"
-          label="Time of Day"
-          summary={timeSummary}
-          open={openRow === 'time'}
-          onToggle={() => handleToggleRow('time')}
-        >
-          <TimeOfDayPicker
-            lightingMode={activeShow.lightingMode}
-            onSelectLighting={(mode) =>
-              onChangeShow((prev) => applyLightingModeTheme(prev, mode))
-            }
-          />
-        </LineupRow>
+        {/* Group 2: Cars */}
+        <section className="space-y-2">
+          <h3 className="px-1 text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
+            Cars
+          </h3>
+          <div className="space-y-2">
+            <LineupRow
+              id="fleet"
+              label="Fleet"
+              summary={fleetSummary}
+              open={openRow === 'fleet'}
+              onToggle={() => handleToggleRow('fleet')}
+              onEdit={() => onEditInWorkshop('cars')}
+              editLabel="Edit Cars in Workshop"
+            >
+              <div className="space-y-3">
+                <CarCountStepper
+                  carCount={activeShow.carCount}
+                  onChangeCarCount={(carCount) => onChangeShow((prev) => ({ ...prev, carCount }))}
+                />
+                <FleetPicker
+                  selectedFleet={activeShow.fleetId}
+                  hasCustomSlots={activeShow.customFleetSlots.length > 0}
+                  customSlotCount={activeShow.customFleetSlots.length}
+                  onSelectFleet={(fleetId) => onChangeShow((prev) => ({ ...prev, fleetId }))}
+                  onOpenPackBuilder={() => onEditInWorkshop('cars')}
+                />
+              </div>
+            </LineupRow>
 
-        <LineupRow
-          id="look"
-          label="Look"
-          summary={lookSummary}
-          open={openRow === 'look'}
-          onToggle={() => handleToggleRow('look')}
-          onEdit={() => onEditInWorkshop('look')}
-          editLabel="Edit Look in Workshop"
-        >
-          <VisualThemePicker
-            values={activeShow.physics}
-            showHeader={false}
-            onSelectTheme={applyVisualsPatch}
-            onReset={() => applyVisualsPatch(buildDefaultVisualsPatch(DEFAULT_PHYSICS_CONFIG))}
-          />
-        </LineupRow>
+            <LineupRow
+              id="drive"
+              label="Drive"
+              summary={driveSummary}
+              open={openRow === 'drive'}
+              onToggle={() => handleToggleRow('drive')}
+            >
+              <div className="space-y-3">
+                <DriveModePicker driveMode={driveMode} onSelectDriveMode={onSelectDriveMode} />
 
-        <LineupRow
-          id="sound"
-          label="Sound"
-          summary={soundSummary}
-          open={openRow === 'sound'}
-          onToggle={() => handleToggleRow('sound')}
-        >
-          <AudioSirensControl
-            activeShow={activeShow}
-            onChangeShow={onChangeShow}
-            showHeader={false}
-          />
-        </LineupRow>
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-700/80 bg-slate-800/60 px-3 py-2.5">
+                  <div className="min-w-0 pr-2">
+                    <div className="text-xs font-semibold text-white">Use my car</div>
+                    <p className="text-[11px] text-slate-400 leading-snug">
+                      Include your Garage car in the scene.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    data-testid="lineup-use-custom-car-toggle"
+                    aria-label="Use my car"
+                    aria-checked={useCustomPlayerCar}
+                    onClick={() => onToggleUseCustomPlayerCar(!useCustomPlayerCar)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#FF5A0A] cursor-pointer ${
+                      useCustomPlayerCar ? 'bg-[#FF5A0A]' : 'bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        useCustomPlayerCar ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
 
-        <LineupRow
-          id="feel"
-          label="Feel"
-          summary={feelSummary}
-          open={openRow === 'feel'}
-          onToggle={() => handleToggleRow('feel')}
-          onEdit={() => onEditInWorkshop('physics')}
-          editLabel="Edit Physics in Workshop"
-        >
-          <PhysicsStylePicker
-            activeShow={activeShow}
-            onChangeShow={onChangeShow}
-            showHeader={false}
-          />
-        </LineupRow>
+                <button
+                  type="button"
+                  data-testid="lineup-drive-customize"
+                  onClick={onOpenGarage}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 text-xs font-display font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
+                >
+                  <Wrench className="w-3.5 h-3.5 shrink-0" />
+                  <span>Customize in Garage</span>
+                </button>
+              </div>
+            </LineupRow>
+          </div>
+        </section>
+
+        {/* Group 3: Visuals & Physics */}
+        <section className="space-y-2">
+          <h3 className="px-1 text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
+            Visuals &amp; Physics
+          </h3>
+          <div className="space-y-2">
+            <LineupRow
+              id="time"
+              label="Time of Day"
+              summary={timeSummary}
+              open={openRow === 'time'}
+              onToggle={() => handleToggleRow('time')}
+            >
+              <TimeOfDayPicker
+                lightingMode={activeShow.lightingMode}
+                onSelectLighting={(mode) =>
+                  onChangeShow((prev) => applyLightingModeTheme(prev, mode))
+                }
+              />
+            </LineupRow>
+
+            <LineupRow
+              id="look"
+              label="Look"
+              summary={lookSummary}
+              open={openRow === 'look'}
+              onToggle={() => handleToggleRow('look')}
+              onEdit={() => onEditInWorkshop('look')}
+              editLabel="Edit Look in Workshop"
+            >
+              <VisualThemePicker
+                values={activeShow.physics}
+                showHeader={false}
+                onSelectTheme={applyVisualsPatch}
+                onReset={() => applyVisualsPatch(buildDefaultVisualsPatch(DEFAULT_PHYSICS_CONFIG))}
+              />
+            </LineupRow>
+
+            <LineupRow
+              id="sound"
+              label="Sound"
+              summary={soundSummary}
+              open={openRow === 'sound'}
+              onToggle={() => handleToggleRow('sound')}
+            >
+              <AudioSirensControl
+                activeShow={activeShow}
+                onChangeShow={onChangeShow}
+                showHeader={false}
+              />
+            </LineupRow>
+
+            <LineupRow
+              id="feel"
+              label="Physics"
+              summary={feelSummary}
+              open={openRow === 'feel'}
+              onToggle={() => handleToggleRow('feel')}
+              onEdit={() => onEditInWorkshop('physics')}
+              editLabel="Edit Physics in Workshop"
+            >
+              <PhysicsStylePicker
+                activeShow={activeShow}
+                onChangeShow={onChangeShow}
+                showHeader={false}
+              />
+            </LineupRow>
+          </div>
+        </section>
       </div>
     </div>
   );
