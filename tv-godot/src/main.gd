@@ -41,6 +41,8 @@ var _sim_fx: SimEventFx = SimEventFx.new()
 var _web_bridge_ctrl: WebBridgeController = WebBridgeController.new()
 
 var _visual_elapsed: float = 0.0
+var _was_paused: bool = false
+var _pause_visual_dirty: bool = true
 var _hud_telemetry_timer: float = 0.0
 var _hud_telemetry_buf: Dictionary = {}
 var _hud_group_status_buf: Dictionary = {}
@@ -110,12 +112,17 @@ func _process(delta: float) -> void:
 	var visual_dt: float = 0.0 if paused else frame_dt
 	_visual_elapsed += visual_dt
 
-	_update_visual_world(visual_dt, pose)
+	var entering_pause: bool = paused and not _was_paused
+	_was_paused = paused
+	if not paused or _director.in_garage or entering_pause or _pause_visual_dirty:
+		_pause_visual_dirty = false
+		_update_visual_world(visual_dt, pose)
 	var t2_us: int = Time.get_ticks_usec() if profiling else 0
 
 	if not paused:
 		_sim_fx.process_simulation_events(visual_dt, _director, _sound_engine, _particle_pool, _environment)
-	_sim_fx.update_audio_continuous(visual_dt, _director, _sound_engine)
+	if not paused or entering_pause:
+		_sim_fx.update_audio_continuous(visual_dt, _director, _sound_engine)
 	if profiling:
 		var t3_us: int = Time.get_ticks_usec()
 		_perf_profiler.record_frame_sample(
@@ -836,6 +843,7 @@ func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> voi
 
 
 func _on_preset_loaded(preset: PresetTypes.ShowPresetData) -> void:
+	_pause_visual_dirty = true
 	if _hud != null:
 		_hud.set_show_info(preset, _director.is_paused)
 	if _sound_engine != null and preset != null:
@@ -845,6 +853,7 @@ func _on_preset_loaded(preset: PresetTypes.ShowPresetData) -> void:
 
 
 func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
+	_pause_visual_dirty = true
 	var preset := _director.active_preset
 	var physics_cfg: PresetTypes.PhysicsConfigData = preset.physics if preset != null else null
 	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
@@ -919,6 +928,7 @@ func _on_visuals_changed(physics_cfg: PresetTypes.PhysicsConfigData, lighting_mo
 
 
 func _apply_live_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> void:
+	_pause_visual_dirty = true
 	if _environment != null:
 		_environment.apply_lighting(lighting_mode, cfg)
 	if _track_renderer != null:
@@ -1060,6 +1070,7 @@ func _on_quality_mode_changed(quality_mode: String) -> void:
 
 
 func _on_pause_changed(paused: bool) -> void:
+	_pause_visual_dirty = true
 	if _sound_engine != null:
 		_sound_engine.set_paused(paused)
 	if _hud != null:
@@ -1067,6 +1078,7 @@ func _on_pause_changed(paused: bool) -> void:
 
 
 func _on_endless_chunks_changed() -> void:
+	_pause_visual_dirty = true
 	if _track_renderer != null and _director != null and _director.course != null:
 		_track_renderer.sync_with_course(_director.course, 1)
 
@@ -1276,6 +1288,7 @@ func _on_drive_mode_changed(mode: String) -> void:
 
 
 func _on_drive_camera_mode_changed(cam_mode: String) -> void:
+	_pause_visual_dirty = true
 	if _hud != null:
 		_hud.set_drive_camera_mode(cam_mode)
 	if not _embedded_mode and not _restoring_device_prefs and _device_prefs != null:
@@ -1284,7 +1297,7 @@ func _on_drive_camera_mode_changed(cam_mode: String) -> void:
 
 
 func _on_camera_mode_changed(_mode: String) -> void:
-	pass
+	_pause_visual_dirty = true
 
 
 func _on_director_remote_state_updated(_room_state: PresetTypes.RemoteRoomStateData) -> void:

@@ -38,6 +38,7 @@ var _rings_multimesh_inst: MultiMeshInstance3D = null
 var _rings_multimesh: MultiMesh = null
 
 var _elapsed: float = 0.0
+var _last_visual_time: float = -1.0
 var _ocean_visible: bool = true
 var _coastal_decor_visible: bool = true
 var _splash_zone_active: bool = false
@@ -101,6 +102,7 @@ func setup_environment(
 	_ensure_scene_nodes()
 	_reset_ripple_pool()
 	_elapsed = 0.0
+	_last_visual_time = -1.0
 	_last_ocean_snap_x = 1.0e9
 	_last_ocean_snap_z = 1.0e9
 
@@ -154,6 +156,8 @@ func _apply_ocean_quality_detail() -> void:
 			_ocean_material.shader = target_shader
 		_ocean_material.set_shader_parameter("ripple_tex", get_shared_ripple_texture())
 		_ocean_material.set_shader_parameter("ripple_enabled", 1.0)
+		_ocean_material.set_shader_parameter("visual_time", _elapsed)
+		_last_visual_time = _elapsed
 		if target_shader == OCEAN_SHADER:
 			_ocean_material.set_shader_parameter("quality_level", q_lvl)
 	if _ocean_plane_mesh != null:
@@ -248,6 +252,9 @@ func update_environment(dt: float, camera_pos: Vector3) -> void:
 
 	var safe_dt: float = maxf(dt, 0.0)
 	_elapsed += safe_dt
+	if _ocean_material != null and absf(_elapsed - _last_visual_time) >= 0.0005:
+		_last_visual_time = _elapsed
+		_ocean_material.set_shader_parameter("visual_time", _elapsed)
 
 	if _ocean_visible:
 		var snap_x: float = snappedf(camera_pos.x, OCEAN_GRID_SNAP)

@@ -66,38 +66,22 @@ func start(camera: Camera3D) -> void:
 		_add_warmup_mesh(root, tiny_quad, world_prop_mat)
 		_add_warmup_multimesh(root, tiny_quad, world_prop_mat, true, false)
 
-	# Warm up core StandardMaterial3D PSO permutations (opaque textured+vertex-color deck,
-	# opaque vertex-color props/hardware, clear alpha track/trough, transparent foam/shadow,
-	# additive flame, and unshaded vertex-color particles).
-	var tiny_img := Image.create(2, 2, false, Image.FORMAT_RGB8)
-	tiny_img.fill(Color.WHITE)
-	var tiny_tex := ImageTexture.create_from_image(tiny_img)
+	var track_opaque_mat := ShaderMaterial.new()
+	track_opaque_mat.shader = TrackMaterials.TRACK_SURFACE_OPAQUE_SHADER
+	_add_warmup_mesh(root, tiny_quad, track_opaque_mat)
 
-	var opaque_deck_mat := StandardMaterial3D.new()
-	opaque_deck_mat.albedo_texture = tiny_tex
-	opaque_deck_mat.vertex_color_use_as_albedo = true
-	opaque_deck_mat.emission_enabled = true
-	opaque_deck_mat.emission = Color.WHITE
-	opaque_deck_mat.emission_energy_multiplier = 0.1
-	_add_warmup_mesh(root, tiny_quad, opaque_deck_mat)
+	var track_clear_mat := ShaderMaterial.new()
+	track_clear_mat.shader = TrackMaterials.TRACK_SURFACE_CLEAR_SHADER
+	_add_warmup_mesh(root, tiny_quad, track_clear_mat)
 
+	# Warm up core StandardMaterial3D PSO permutations (opaque vertex-color props/hardware,
+	# transparent foam/shadow, additive flame, and unshaded vertex-color particles).
 	var opaque_vcol_mm_mat := StandardMaterial3D.new()
 	opaque_vcol_mm_mat.vertex_color_use_as_albedo = true
 	opaque_vcol_mm_mat.emission_enabled = true
 	opaque_vcol_mm_mat.emission = Color.WHITE
 	opaque_vcol_mm_mat.emission_energy_multiplier = 0.1
 	_add_warmup_multimesh(root, tiny_quad, opaque_vcol_mm_mat, true, false)
-
-	var clear_deck_mat := StandardMaterial3D.new()
-	clear_deck_mat.albedo_texture = tiny_tex
-	clear_deck_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.45)
-	clear_deck_mat.vertex_color_use_as_albedo = true
-	clear_deck_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	clear_deck_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	clear_deck_mat.cull_mode = BaseMaterial3D.CULL_BACK
-	clear_deck_mat.emission_enabled = true
-	clear_deck_mat.emission = Color.WHITE
-	_add_warmup_mesh(root, tiny_quad, clear_deck_mat)
 
 	var alpha_mm_mat := StandardMaterial3D.new()
 	alpha_mm_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.4)

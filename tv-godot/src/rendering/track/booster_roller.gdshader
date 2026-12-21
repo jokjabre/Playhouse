@@ -6,10 +6,11 @@ render_mode cull_back, depth_draw_opaque;
 
 uniform vec3 roller_color : source_color = vec3(0.235, 0.514, 0.651);
 uniform float spin_speed = 11.0;
+uniform float visual_time = 0.0;
 
 void vertex() {
 	float dir = INSTANCE_CUSTOM.x < 0.0 ? -1.0 : 1.0;
-	float ang = TIME * spin_speed * dir;
+	float ang = visual_time * spin_speed * dir;
 	float c = cos(ang);
 	float s = sin(ang);
 	vec3 p = VERTEX;

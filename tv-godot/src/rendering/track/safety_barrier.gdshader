@@ -22,13 +22,8 @@ void fragment() {
 
 	float wire_mask = clamp(top_rail + max(mid_hi, mid_lo) * 0.78 + bot_collar * 0.55, 0.0, 1.0);
 
-	// Subtle diagonal catch-fence diamond/weave modulation that stays clean without moire.
-	float diag_a = abs(fract(UV.x * 1.5 + y * 1.2) - 0.5);
-	float diag_b = abs(fract(UV.x * 1.5 - y * 1.2) - 0.5);
-	float mesh_hint = (1.0 - smoothstep(0.03, 0.09, min(diag_a, diag_b))) * 0.08 * (1.0 - y * 0.25);
-
 	float glass_band = field_alpha * (0.75 + 0.25 * (1.0 - abs(y - 0.5) * 1.6));
-	float alpha = clamp(max(glass_band + mesh_hint, wire_mask * rail_alpha), 0.0, 0.95);
+	float alpha = clamp(max(glass_band, wire_mask * rail_alpha), 0.0, 0.95);
 	vec3 col = mix(field_color, rail_color, wire_mask) * glow_boost;
 
 	ALBEDO = col;

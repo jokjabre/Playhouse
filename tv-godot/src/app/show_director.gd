@@ -82,6 +82,7 @@ var _round_counter: int = 0
 
 var _pointer_orbit_angle: float = 0.0
 var _pointer_zoom_offset: float = 0.0
+var _pause_camera_dirty: bool = false
 var _max_active_cars: int = 16
 
 var _rng: DeterministicRng = DeterministicRng.new(7331)
@@ -437,6 +438,7 @@ func reset_round(new_seed: Variant = null) -> void:
 
 	_sync_sub_step_params()
 	_update_camera_frame(0.0, 16.0 / 9.0)
+	_pause_camera_dirty = false
 	course_built.emit(course, racers)
 
 
@@ -499,6 +501,7 @@ func set_camera_mode(mode: String) -> void:
 	if active_preset.camera_mode == mode:
 		return
 	active_preset.camera_mode = mode
+	_pause_camera_dirty = true
 	camera_mode_changed.emit(mode)
 	_publish_remote_state()
 
@@ -635,6 +638,7 @@ func set_drive_camera_mode(raw_mode: String) -> String:
 	if drive_camera_mode == canonical:
 		return drive_camera_mode
 	drive_camera_mode = canonical
+	_pause_camera_dirty = true
 	drive_camera_mode_changed.emit(drive_camera_mode)
 	return drive_camera_mode
 
@@ -932,6 +936,7 @@ func set_camera_pointer(orbit_angle: float, zoom_offset: float) -> void:
 		_pointer_orbit_angle = clampf(orbit_angle, -12.56637, 12.56637)
 	if is_finite(zoom_offset):
 		_pointer_zoom_offset = clampf(zoom_offset, -12.0, 18.0)
+	_pause_camera_dirty = true
 
 
 func get_camera_pointer_orbit() -> float:
@@ -981,7 +986,7 @@ func step(frame_dt: float, aspect: float = 16.0 / 9.0) -> CameraModes.CameraPose
 	if remote_receiver != null:
 		remote_receiver.step(safe_dt)
 
-	if siren_pulse_timer > 0.0:
+	if not is_paused and siren_pulse_timer > 0.0:
 		siren_pulse_timer = maxf(0.0, siren_pulse_timer - safe_dt)
 
 	if in_garage:
@@ -996,7 +1001,13 @@ func step(frame_dt: float, aspect: float = 16.0 / 9.0) -> CameraModes.CameraPose
 		_update_garage_camera_frame(safe_dt, aspect)
 		return camera_pose
 
-	if not is_paused and active_preset != null and course != null:
+	if is_paused:
+		if _pause_camera_dirty:
+			_pause_camera_dirty = false
+			_update_camera_frame(0.0, aspect)
+		return camera_pose
+
+	if active_preset != null and course != null:
 		_step_active_simulation(safe_dt)
 
 	_sort_racers_in_place()

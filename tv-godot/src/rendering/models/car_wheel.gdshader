@@ -26,6 +26,25 @@ vec3 safe_norm(vec3 v, vec3 fb) {
 	return l > 0.0001 ? v / l : fb;
 }
 
+float fast_atan2(float y, float x) {
+	float ax = abs(x);
+	float ay = abs(y);
+	float mx = max(ax, ay);
+	if (mx < 0.0001) {
+		return 0.0;
+	}
+	float a = min(ax, ay) / mx;
+	float s = a * a;
+	float r = ((-0.0464964749 * s + 0.15931422) * s - 0.327622764) * s * a + a;
+	if (ay > ax) {
+		r = 1.570796327 - r;
+	}
+	if (x < 0.0) {
+		r = 3.141592654 - r;
+	}
+	return y < 0.0 ? -r : r;
+}
+
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -61,7 +80,7 @@ void fragment() {
 	vec3 rim_shade = v_rim_col;
 	float rim_metal = 1.0;
 	if (is_rim >= 0.5 && r > 0.001) {
-		float ang = atan(disc.y, disc.x);
+		float ang = fast_atan2(disc.y, disc.x);
 		float outer_lip = smoothstep(0.80, 0.90, r);
 		float center_hub = 1.0 - smoothstep(0.18, 0.27, r);
 		float spoke_mask = 1.0;

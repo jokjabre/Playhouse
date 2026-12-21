@@ -12,7 +12,7 @@ var _rim_mat: StandardMaterial3D = null
 var _floor_mat: StandardMaterial3D = null
 
 var _world_env: WorldEnvironment = null
-var _sky_mat: ProceduralSkyMaterial = null
+var _sky_dome: SkyDome = null
 var _key_light: DirectionalLight3D = null
 var _fill_light: DirectionalLight3D = null
 var _rim_light: DirectionalLight3D = null
@@ -92,15 +92,15 @@ func setup_showroom(
 	_floor_mesh_inst.position = Vector3(0.0, -0.088, 0.0)
 	add_child(_floor_mesh_inst)
 
-	# 4. Studio WorldEnvironment & 3-point lighting.
-	_sky_mat = ProceduralSkyMaterial.new()
-	var sky := Sky.new()
-	sky.sky_material = _sky_mat
+	# 4. Studio WorldEnvironment, spatial SkyDome (safe on Android TV drivers), & 3-point lighting.
+	_sky_dome = SkyDome.new()
+	_sky_dome.update_position(Vector3.ZERO)
+	add_child(_sky_dome)
 
 	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.background_mode = Environment.BG_COLOR
+	env.sky = null
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = quality_profile == null or quality_profile.glow_enabled
 	env.glow_intensity = 0.35
@@ -134,15 +134,27 @@ func setup_showroom(
 
 func apply_lighting(lighting_mode: String) -> void:
 	_lighting_mode = "night" if lighting_mode == "night" else "day"
-	if _world_env == null or _world_env.environment == null or _sky_mat == null:
+	if _world_env == null or _world_env.environment == null:
 		return
 
 	var env := _world_env.environment
 	if _lighting_mode == "night":
-		_sky_mat.sky_top_color = Color(0.035, 0.045, 0.085)
-		_sky_mat.sky_horizon_color = Color(0.075, 0.095, 0.165)
-		_sky_mat.ground_bottom_color = Color(0.02, 0.025, 0.04)
-		_sky_mat.ground_horizon_color = Color(0.06, 0.075, 0.13)
+		var horizon := Color(0.075, 0.095, 0.165)
+		env.background_color = horizon
+		env.ambient_light_color = Color(0.32, 0.42, 0.65)
+		if _sky_dome != null:
+			_sky_dome.apply_sky_params({
+				"sky_top_color": Color(0.035, 0.045, 0.085),
+				"sky_mid_color": Color(0.055, 0.070, 0.125),
+				"sky_horizon_color": horizon,
+				"ground_horizon_color": Color(0.06, 0.075, 0.13),
+				"sun_color": Color(0.86, 0.92, 1.0),
+				"sun_dir": Vector3(0.45, 0.72, 0.52).normalized(),
+				"sky_energy": 1.0,
+				"sun_disc_strength": 0.10,
+				"sun_halo_strength": 0.18,
+				"star_intensity": 0.0,
+			})
 		env.ambient_light_energy = 0.42
 		env.glow_intensity = 0.65
 		env.glow_bloom = 0.25
@@ -162,10 +174,22 @@ func apply_lighting(lighting_mode: String) -> void:
 		if _floor_mat != null:
 			_floor_mat.albedo_color = Color(0.04, 0.05, 0.08)
 	else:
-		_sky_mat.sky_top_color = Color(0.38, 0.46, 0.56)
-		_sky_mat.sky_horizon_color = Color(0.58, 0.64, 0.72)
-		_sky_mat.ground_bottom_color = Color(0.16, 0.19, 0.24)
-		_sky_mat.ground_horizon_color = Color(0.34, 0.38, 0.45)
+		var horizon := Color(0.58, 0.64, 0.72)
+		env.background_color = horizon
+		env.ambient_light_color = Color(0.82, 0.88, 0.96)
+		if _sky_dome != null:
+			_sky_dome.apply_sky_params({
+				"sky_top_color": Color(0.38, 0.46, 0.56),
+				"sky_mid_color": Color(0.48, 0.55, 0.64),
+				"sky_horizon_color": horizon,
+				"ground_horizon_color": Color(0.34, 0.38, 0.45),
+				"sun_color": Color(1.0, 0.97, 0.92),
+				"sun_dir": Vector3(0.45, 0.72, 0.52).normalized(),
+				"sky_energy": 1.0,
+				"sun_disc_strength": 0.12,
+				"sun_halo_strength": 0.20,
+				"star_intensity": 0.0,
+			})
 		env.ambient_light_energy = 0.55
 		env.glow_intensity = 0.25
 		env.glow_bloom = 0.08
@@ -203,7 +227,7 @@ func teardown_showroom() -> void:
 	_rim_mat = null
 	_floor_mat = null
 	_world_env = null
-	_sky_mat = null
+	_sky_dome = null
 	_key_light = null
 	_fill_light = null
 	_rim_light = null

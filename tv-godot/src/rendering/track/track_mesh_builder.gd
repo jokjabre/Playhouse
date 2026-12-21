@@ -1,13 +1,12 @@
 class_name TrackMeshBuilder extends RefCounted
 ## Pure mesh builder producing outward-wound ArrayMesh geometry for TrackChunkSliceData
-## (track decks, loop decks, side guardrails, optional water troughs) and reusable prop meshes
+## (track decks, loop decks, side guardrails) and reusable prop meshes
 ## for MultiMeshInstance3D batching.
 
 const SURFACE_REGULAR_FLOOR: int = 0
 const SURFACE_LOOP_FLOOR: int = 1
 const SURFACE_REGULAR_RAILS: int = 2
 const SURFACE_LOOP_RAILS: int = 3
-const SURFACE_WATER_TROUGH: int = 4
 
 const WALL_THICKNESS: float = 0.13
 const FLOOR_THICKNESS: float = 0.14
@@ -987,31 +986,6 @@ static func build_start_and_finish_meshes(
 		"buoy_xforms": buoy_xforms,
 		"buoy_foam_xforms": buoy_foam_xforms,
 	}
-
-
-static func build_water_trough_mesh(
-	samples: Array[SimTypes.TrackSampleData],
-	materials: TrackMaterials,
-	water_offset_y: float = 0.045
-) -> ArrayMesh:
-	var acc := _MeshAccum.new()
-	var n: int = samples.size()
-	if n < 2:
-		return ArrayMesh.new()
-
-	var start: int = 0
-	for i in range(n):
-		var smp := samples[i]
-		var w: float = maxf(0.5, smp.half_width - 0.14)
-		var v_coord: float = smp.s * 0.3
-		var c := Color(0.9, 0.96, 1.0, 0.55)
-		acc.push_vertex(smp.pos - smp.right * w + smp.normal * water_offset_y, smp.normal, Vector2(0.0, v_coord), c)
-		acc.push_vertex(smp.pos + smp.right * w + smp.normal * water_offset_y, smp.normal, Vector2(1.0, v_coord), c)
-	_stitch_quad_strip(acc, start, n, 2)
-
-	var mesh := ArrayMesh.new()
-	acc.commit_to_mesh(mesh, materials.water_trough_mat)
-	return mesh
 
 
 static func build_fence_post_mesh() -> ArrayMesh:

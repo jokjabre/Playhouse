@@ -18,6 +18,7 @@ uniform float ripple_enabled = 0.0;
 uniform float reflect_strength = 0.45;
 uniform float spec_boost = 1.0;
 uniform float normal_strength = 0.55;
+uniform float visual_time = 0.0;
 
 varying highp vec3 v_world_pos;
 
@@ -40,7 +41,7 @@ void fragment() {
 
 	vec3 N = vec3(0.0, 1.0, 0.0);
 	if (ripple_enabled > 0.5 && detail_fade > 0.01) {
-		highp vec2 uv = p * 0.032 + vec2(TIME * 0.022, TIME * 0.015);
+		highp vec2 uv = p * 0.032 + vec2(visual_time * 0.022, visual_time * 0.015);
 		vec3 rip = texture(ripple_tex, uv).rgb;
 		vec2 n_xz = (rip.rg - vec2(0.5)) * (normal_strength * 0.82 * detail_fade);
 		N = normalize(vec3(n_xz.x, 1.0, n_xz.y));
@@ -53,7 +54,7 @@ void fragment() {
 		float safe_rad = max(splash_radius, 1.0);
 		float zone_t = 1.0 - smoothstep(0.0, safe_rad * 1.28, d_splash);
 		if (zone_t > 0.001) {
-			float ring_band = smoothstep(0.32, 0.94, sin(d_splash * 0.85 - TIME * 2.2) * 0.5 + 0.5) * zone_t * 0.20;
+			float ring_band = smoothstep(0.32, 0.94, sin(d_splash * 0.85 - visual_time * 2.2) * 0.5 + 0.5) * zone_t * 0.20;
 			base_water = mix(base_water, mix(water_color * 1.16, foam_color, 0.38), zone_t * 0.16 + ring_band);
 		}
 	}

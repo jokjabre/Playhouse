@@ -368,7 +368,8 @@ func set_start_countdown_state(lit_count: int, all_green: bool = false) -> void:
 func update_visuals(dt: float, sim_scale: float = 1.0) -> void:
 	if _materials == null:
 		return
-	_drain_pending_chunk_budget(1)
+	if dt > 0.0:
+		_drain_pending_chunk_budget(1)
 	var safe_dt: float = maxf(0.0, dt)
 	_elapsed += safe_dt
 	_materials.set_booster_sim_scale(sim_scale)
@@ -454,7 +455,6 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 			"TrackLoopFloor",
 			"TrackRegularRails",
 			"TrackLoopRails",
-			"TrackWaterTroughs",
 		]
 		_merged_surface_insts.clear()
 		for s_name in surf_names:
@@ -599,8 +599,8 @@ func _free_chunk_record(rec: _ChunkRecord) -> void:
 
 
 func _mark_all_merged_dirty() -> void:
-	if _merged_surface_dirty.size() < 5:
-		_merged_surface_dirty.resize(5)
+	if _merged_surface_dirty.size() < 4:
+		_merged_surface_dirty.resize(4)
 	for k in range(_merged_surface_dirty.size()):
 		_merged_surface_dirty[k] = 1
 	_merged_fence_dirty = true
@@ -609,8 +609,8 @@ func _mark_all_merged_dirty() -> void:
 func _mark_chunk_surfaces_dirty(rec: _ChunkRecord) -> void:
 	if rec == null or rec.build_result == null:
 		return
-	if _merged_surface_dirty.size() < 5:
-		_merged_surface_dirty.resize(5)
+	if _merged_surface_dirty.size() < 4:
+		_merged_surface_dirty.resize(4)
 	var kinds: PackedInt32Array = rec.build_result.surface_kinds
 	for i in range(kinds.size()):
 		var k: int = kinds[i]
@@ -636,7 +636,7 @@ func _material_for_surface_kind(kind: int) -> Material:
 		return _materials.rail_mat
 	if kind == TrackMeshBuilder.SURFACE_LOOP_RAILS:
 		return _materials.loop_rail_mat
-	return _materials.water_trough_mat
+	return _materials.track_mat
 
 
 func _rebuild_prop_multimeshes() -> void:

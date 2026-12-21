@@ -25,6 +25,7 @@ uniform float spec_boost = 1.0;
 uniform float wave_height = 0.14;
 uniform float normal_strength = 0.55;
 uniform int quality_level = 2;
+uniform float visual_time = 0.0;
 
 varying highp vec3 v_world_pos;
 
@@ -44,7 +45,7 @@ void vertex() {
 		highp float cam_dist = length(cam_pos.xz - world_pos.xz);
 		float wave_atten = 1.0 - smoothstep(180.0, 520.0, cam_dist);
 		if (wave_atten > 0.001) {
-			highp float t = TIME;
+			highp float t = visual_time;
 			float wave_a = sin(wrap_phase(world_pos.x * 0.026, t * 0.95)) * cos(wrap_phase(world_pos.z * 0.023, -t * 0.80));
 			float wave_b = sin(wrap_phase((world_pos.x * 0.65 + world_pos.z * 0.76) * 0.021, -t * 0.70));
 			float disp = (wave_a * 0.60 + wave_b * 0.40) * (wave_height * 0.65) * wave_atten;
@@ -66,7 +67,7 @@ void fragment() {
 
 	// Dual counter-scrolling mipmapped ripple lookups on High; single lookup on Balanced.
 	if (ripple_enabled > 0.5 && detail_fade > 0.005) {
-		highp float t = TIME;
+		highp float t = visual_time;
 		highp vec2 uv_a = p * 0.024 + vec2(t * 0.018, t * 0.012);
 		vec3 rip_a = texture(ripple_tex, uv_a).rgb;
 		vec2 n_xz;
@@ -99,7 +100,7 @@ void fragment() {
 		float safe_rad = max(splash_radius, 1.0);
 		float zone_t = 1.0 - smoothstep(0.0, safe_rad * 1.28, d_splash);
 		if (zone_t > 0.001) {
-			float ring_band = smoothstep(0.34, 0.94, sin(d_splash * 0.88 - TIME * 2.3) * 0.5 + 0.5) * zone_t * 0.22;
+			float ring_band = smoothstep(0.34, 0.94, sin(d_splash * 0.88 - visual_time * 2.3) * 0.5 + 0.5) * zone_t * 0.22;
 			base_water = mix(base_water, mix(water_color * 1.16, foam_color, 0.36), zone_t * 0.16 + ring_band);
 		}
 	}
