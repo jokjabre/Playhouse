@@ -863,21 +863,13 @@ func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
 
 	if _environment != null:
 		_environment.setup_environment(course, lighting_mode, physics_cfg)
-		if _active_quality_profile != null:
-			_environment.apply_quality_profile(_active_quality_profile)
 	if _track_renderer != null:
 		_track_renderer.setup_course(course, physics_cfg, lighting_mode)
 		_track_renderer.set_start_countdown_state(3, true)
-		if _active_quality_profile != null:
-			_track_renderer.apply_quality_profile(_active_quality_profile)
 	if _car_renderer != null:
 		_car_renderer.setup_pack(racers, physics_cfg, lighting_mode)
-		if _active_quality_profile != null:
-			_car_renderer.apply_quality_profile(_active_quality_profile)
 	if _particle_pool != null:
 		_particle_pool.clear()
-		if _active_quality_profile != null:
-			_particle_pool.apply_quality_profile(_active_quality_profile)
 	_rebuild_finish_rig_and_physics_bridge(course, preset, lighting_mode)
 	if _hud != null and preset != null:
 		_hud.set_show_info(preset, _director.is_paused)
@@ -991,8 +983,6 @@ func _on_garage_entered(car: SimTypes.CarCustomizationData, view_state: Dictiona
 		_car_renderer.setup_pack(_garage_racers_buf, cfg, lighting_mode)
 		var tint_col := Color.from_string(car.window_tint_hex, CarMaterials.DEFAULT_GLASS_TINT_COLOR)
 		_car_renderer.set_exact_window_tint(true, tint_col)
-		if _active_quality_profile != null:
-			_car_renderer.apply_quality_profile(_active_quality_profile)
 
 
 func _on_garage_car_updated(car: SimTypes.CarCustomizationData) -> void:
@@ -1007,8 +997,6 @@ func _on_garage_car_updated(car: SimTypes.CarCustomizationData) -> void:
 		_car_renderer.setup_pack(_garage_racers_buf, cfg, lighting_mode)
 		var tint_col := Color.from_string(car.window_tint_hex, CarMaterials.DEFAULT_GLASS_TINT_COLOR)
 		_car_renderer.set_exact_window_tint(true, tint_col)
-		if _active_quality_profile != null:
-			_car_renderer.apply_quality_profile(_active_quality_profile)
 
 
 func _on_garage_view_changed(view_state: Dictionary) -> void:
