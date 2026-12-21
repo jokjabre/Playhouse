@@ -98,14 +98,26 @@ Every task must be:
      execution; otherwise `[CLOUD]` (default).
    - The cloud environment has most tools needed to build
      the entire project, so use `[LOCAL]` sparingly.
+5. **Location and model-tier summary**
+   - Before the task list, add a summary table of the task counts for each location and model-tier
 
-Example task entry:
+  | Location | pro | flash | flash-lite | total |
+  | :------: | :-: | :---: | :--------: | :---: |
+  |  CLOUD   |  2  |   4   |     2      |  **8**  |
+  |  LOCAL   |  1  |   0   |     2      |  **3**  |
+
+Example task entry (note the line breaks and one empty line between tasks):
 
 
 ```
 - [T-01] Implement login endpoint - **[CLOUD] [flash]** 
   Accept POST /login, validate credentials, return JWT.
   Test everything according to the guidelines
+
+- [T-02] Implement logout endpoint - **[CLOUD] [flash]** 
+  Accept POST /logout, validate credentials, return JWT.
+  Test everything according to the guidelines
+
 ```
 
 
