@@ -353,6 +353,7 @@ func set_embedded_mode(embedded: bool) -> void:
 func step_simulation_for_preview(dt: float = 1.0 / 60.0) -> void:
 	if _director == null:
 		return
+	_shader_warmup.step()
 	var aspect: float = _compute_viewport_aspect()
 	var pose: CameraModes.CameraPose = _director.step(dt, aspect)
 	_apply_camera_pose(pose)

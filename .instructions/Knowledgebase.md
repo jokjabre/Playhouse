@@ -237,11 +237,31 @@ Any change to `ChassisId` MUST update all 12 touchpoints in lockstep:
 - **Verification strategy:**
   - Verify `tv-godot/` simulation, track, contract, and mesh
     invariants first with the headless Godot test suite:
-    - `bash scripts/gis-godot.sh test`
+Generate images with Nano Banana 3    - `bash scripts/gis-godot.sh test` (or
+      `./docker/godot-android/run-tests.sh`)
     - Runs in seconds with no GPU
   - Keep any Playwright browser verification minimal.
   - Avoid prolonged 3D canvas loops.
   - Always close sessions immediately (`playwright-cli close-all`).
+- **Software SwiftShader `MultiMeshInstance3D` drop quirk (verified):**
+  - Under headless Chromium ANGLE Vulkan SwiftShader WebGL2
+    (`gl_compatibility`), instanced `MultiMeshInstance3D` batches
+    using `use_colors` + `use_custom_data` (`CarBody_*`,
+    `PackWheels` — stride 64 with `GL_UNSIGNED_INT` attrib 15) can
+    intermittently drop entire batches or frames with zero GL or
+    console errors, while `PackShadowProxy` (stride 48, no attrib 15)
+    still renders.
+  - Verified as a SwiftShader/ANGLE issue rather than a shader, mesh,
+    or `bufferSubData` bug: the exact same build passes with zero
+    drops in desktop Godot 4.4.1 `opengl3` (Mesa llvmpipe), real GPU
+    WebGL2 ANGLE Vulkan, and real GPU WebGL2 ANGLE OpenGL ES 3.2;
+    buffer dumps confirmed valid orthonormal matrices and packed
+    half-float values, and neither buffer orphaning (`gl.bufferData`)
+    nor `gl.finish()` prevented the drop under SwiftShader.
+  - Do NOT remove `MultiMesh` batching or `use_custom_data` to work
+    around SwiftShader. Verify geometry/rendering via headless Godot
+    tests, `PREVIEW_RENDER_DRIVER=opengl3 ./docker/godot-android/render-preview.sh`,
+    and spot-checks on real GPU hardware.
 
 ## 5. World Building Prop Pipeline & Full-Engine Policy
 

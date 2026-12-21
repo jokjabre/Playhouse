@@ -11,10 +11,8 @@ class _ChunkRecord extends RefCounted:
 	var chunk_id: int = 0
 	var s_start: float = 0.0
 	var s_end: float = 0.0
-	var mesh_instance: MeshInstance3D = null
 	var build_result: TrackMeshBuilder.ChunkBuildResult = null
 	var slice: SimTypes.TrackChunkSliceData = null
-	var fence_mesh_instance: MeshInstance3D = null
 	var fence_result: TrackMeshBuilder.SafetyBarrierBuildResult = null
 	var fence_built: bool = false
 	var fence_built_opaque: bool = false
@@ -38,6 +36,8 @@ var _pending_chunk_slices: Array[SimTypes.TrackChunkSliceData] = []
 var _pending_chunk_ids: Dictionary = {}
 
 var _chunks_root: Node3D = null
+var _merged_surface_insts: Array[MeshInstance3D] = []
+var _merged_fence_inst: MeshInstance3D = null
 var _pylons_mm: MultiMeshInstance3D = null
 var _piers_mm: MultiMeshInstance3D = null
 var _foam_mm: MultiMeshInstance3D = null
@@ -69,6 +69,10 @@ func get_materials() -> TrackMaterials:
 
 func get_active_chunk_count() -> int:
 	return _chunk_records.size()
+
+
+func get_merged_fence_mesh_instance() -> MeshInstance3D:
+	return _merged_fence_inst
 
 
 func get_pending_chunk_count() -> int:
@@ -107,6 +111,7 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 		if _prevent_fall_off_track:
 			for rec in _chunk_records:
 				_ensure_chunk_fence(rec)
+			_rebuild_merged_fence_mesh()
 
 
 func setup_course(
@@ -326,11 +331,11 @@ func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode:
 		for rec in _chunk_records:
 			if _prevent_fall_off_track:
 				_ensure_chunk_fence(rec)
-			if rec.fence_mesh_instance != null:
-				rec.fence_mesh_instance.visible = _prevent_fall_off_track
 		if _prevent_fall_off_track:
 			_rebuild_prop_multimeshes()
 		else:
+			if _merged_fence_inst != null:
+				_merged_fence_inst.visible = false
 			var empty_xforms: Array[Transform3D] = []
 			_fill_mm(_fence_posts_mm, empty_xforms, [], 2.0)
 
@@ -385,6 +390,11 @@ func _hide_all_persistent_nodes() -> void:
 		_gantry_inst.visible = false
 	if _banner_inst != null:
 		_banner_inst.visible = false
+	if _merged_fence_inst != null:
+		_merged_fence_inst.visible = false
+	for s_inst in _merged_surface_insts:
+		if s_inst != null:
+			s_inst.visible = false
 	for inst in [
 		_pylons_mm, _piers_mm, _foam_mm, _boosters_mm, _booster_pads_mm,
 		_booster_rollers_mm, _jump_lips_mm, _jump_beacons_mm, _loop_clamps_mm,
@@ -407,6 +417,8 @@ func teardown() -> void:
 			child.free()
 
 	_chunks_root = null
+	_merged_surface_insts.clear()
+	_merged_fence_inst = null
 	_pylons_mm = null
 	_piers_mm = null
 	_foam_mm = null
@@ -432,6 +444,28 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 		_chunks_root = Node3D.new()
 		_chunks_root.name = "Chunks"
 		add_child(_chunks_root)
+
+		var surf_names: Array[String] = [
+			"TrackRegularFloor",
+			"TrackLoopFloor",
+			"TrackRegularRails",
+			"TrackLoopRails",
+			"TrackWaterTroughs",
+		]
+		_merged_surface_insts.clear()
+		for s_name in surf_names:
+			var s_inst := MeshInstance3D.new()
+			s_inst.name = s_name
+			s_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			s_inst.visible = false
+			_chunks_root.add_child(s_inst)
+			_merged_surface_insts.append(s_inst)
+
+		_merged_fence_inst = MeshInstance3D.new()
+		_merged_fence_inst.name = "SafetyFencesMerged"
+		_merged_fence_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_merged_fence_inst.visible = false
+		_chunks_root.add_child(_merged_fence_inst)
 
 		_pylons_mm = _create_multimesh_node("GuardrailPylons", TrackMeshBuilder.build_pylon_clip_mesh(hw), _materials.pylon_clip_mat, true)
 		_piers_mm = _create_multimesh_node("SkyPiers", TrackMeshBuilder.build_pier_column_mesh(), _materials.pier_mat, true)
@@ -524,22 +558,15 @@ func _add_chunk_internal(course: SimTypes.TrackCourseData, slice: SimTypes.Track
 	var built: TrackMeshBuilder.ChunkBuildResult = TrackMeshBuilder.build_chunk_mesh(
 		course, slice, _materials, _rail_height
 	)
-	var inst := MeshInstance3D.new()
-	inst.name = "TrackChunk_%d" % slice.id
-	inst.mesh = built.mesh
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_chunks_root.add_child(inst)
 
 	var rec := _ChunkRecord.new()
 	rec.chunk_id = slice.id
 	rec.s_start = slice.s_start
 	rec.s_end = slice.s_end
-	rec.mesh_instance = inst
 	rec.build_result = built
 	rec.slice = slice
 	_chunk_records.append(rec)
 	_chunk_ids_map[slice.id] = rec
-	_apply_record_materials(rec)
 	if _prevent_fall_off_track:
 		_ensure_chunk_fence(rec)
 
@@ -549,59 +576,25 @@ func _ensure_chunk_fence(rec: _ChunkRecord) -> void:
 		return
 	rec.fence_built = true
 	rec.fence_built_opaque = _fence_opaque_mode
-	var fence_res := TrackMeshBuilder.build_safety_barrier_chunk(
+	rec.fence_result = TrackMeshBuilder.build_safety_barrier_chunk(
 		_course, rec.slice, _materials, _rail_height, _fence_opaque_mode
 	)
-	rec.fence_result = fence_res
-	if fence_res.mesh != null and fence_res.mesh.get_surface_count() > 0:
-		if rec.fence_mesh_instance == null:
-			var f_inst := MeshInstance3D.new()
-			f_inst.name = "SafetyFence_%d" % rec.chunk_id
-			f_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_chunks_root.add_child(f_inst)
-			rec.fence_mesh_instance = f_inst
-		rec.fence_mesh_instance.mesh = fence_res.mesh
-		rec.fence_mesh_instance.visible = _prevent_fall_off_track
-	elif rec.fence_mesh_instance != null:
-		rec.fence_mesh_instance.visible = false
 
 
 func _free_chunk_record(rec: _ChunkRecord) -> void:
 	if rec == null:
 		return
-	if rec.mesh_instance != null and is_instance_valid(rec.mesh_instance):
-		var node := rec.mesh_instance
-		if node.get_parent() != null:
-			node.get_parent().remove_child(node)
-		if node.is_inside_tree():
-			node.queue_free()
-		else:
-			node.free()
-		rec.mesh_instance = null
-	if rec.fence_mesh_instance != null and is_instance_valid(rec.fence_mesh_instance):
-		var f_node := rec.fence_mesh_instance
-		if f_node.get_parent() != null:
-			f_node.get_parent().remove_child(f_node)
-		if f_node.is_inside_tree():
-			f_node.queue_free()
-		else:
-			f_node.free()
-		rec.fence_mesh_instance = null
+	rec.build_result = null
+	rec.fence_result = null
 
 
 func _refresh_chunk_surface_materials() -> void:
-	for rec in _chunk_records:
-		_apply_record_materials(rec)
-
-
-func _apply_record_materials(rec: _ChunkRecord) -> void:
-	if rec.mesh_instance == null or rec.build_result == null:
+	if _materials == null:
 		return
-	var kinds: PackedInt32Array = rec.build_result.surface_kinds
-	for surf_idx in range(kinds.size()):
-		var kind: int = kinds[surf_idx]
-		var mat: Material = _material_for_surface_kind(kind)
-		rec.mesh_instance.set_surface_override_material(surf_idx, mat)
+	for kind in range(_merged_surface_insts.size()):
+		var s_inst := _merged_surface_insts[kind]
+		if s_inst != null:
+			s_inst.material_override = _material_for_surface_kind(kind)
 
 
 func _material_for_surface_kind(kind: int) -> Material:
@@ -668,6 +661,113 @@ func _rebuild_prop_multimeshes() -> void:
 
 	if _quality_profile != null and _quality_profile.env_detail_level <= 0 and _foam_mm != null:
 		_foam_mm.visible = false
+
+	_rebuild_merged_track_meshes()
+	_rebuild_merged_fence_mesh()
+
+
+func _rebuild_merged_track_meshes() -> void:
+	if _merged_surface_insts.is_empty() or _materials == null:
+		return
+	var kind_count: int = _merged_surface_insts.size()
+	var per_kind_meshes: Array = []
+	var per_kind_surfs: Array = []
+	for _k in range(kind_count):
+		var m_list: Array[ArrayMesh] = []
+		per_kind_meshes.append(m_list)
+		per_kind_surfs.append(PackedInt32Array())
+
+	for rec in _chunk_records:
+		var br := rec.build_result
+		if br == null or br.mesh == null:
+			continue
+		var kinds: PackedInt32Array = br.surface_kinds
+		for s_idx in range(kinds.size()):
+			var k: int = kinds[s_idx]
+			if k >= 0 and k < kind_count:
+				(per_kind_meshes[k] as Array[ArrayMesh]).append(br.mesh)
+				var s_arr: PackedInt32Array = per_kind_surfs[k]
+				s_arr.append(s_idx)
+				per_kind_surfs[k] = s_arr
+
+	for k in range(kind_count):
+		var s_inst := _merged_surface_insts[k]
+		if s_inst == null:
+			continue
+		var mat: Material = _material_for_surface_kind(k)
+		var merged := _build_merged_mesh(per_kind_meshes[k] as Array[ArrayMesh], per_kind_surfs[k] as PackedInt32Array, mat)
+		s_inst.mesh = merged
+		s_inst.material_override = mat
+		s_inst.visible = merged != null
+
+
+func _rebuild_merged_fence_mesh() -> void:
+	if _merged_fence_inst == null or _materials == null:
+		return
+	if not _prevent_fall_off_track:
+		_merged_fence_inst.mesh = null
+		_merged_fence_inst.visible = false
+		return
+	var f_meshes: Array[ArrayMesh] = []
+	var f_surfs := PackedInt32Array()
+	for rec in _chunk_records:
+		if rec.fence_result != null and rec.fence_result.mesh != null and rec.fence_result.mesh.get_surface_count() > 0:
+			f_meshes.append(rec.fence_result.mesh)
+			f_surfs.append(0)
+	var mat: Material = _materials.safety_barrier_opaque_mat if _fence_opaque_mode else _materials.safety_barrier_mat
+	var merged := _build_merged_mesh(f_meshes, f_surfs, mat)
+	_merged_fence_inst.mesh = merged
+	_merged_fence_inst.visible = merged != null
+
+
+static func _build_merged_mesh(
+	src_meshes: Array[ArrayMesh],
+	src_surfaces: PackedInt32Array,
+	mat: Material
+) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+
+	for i in range(src_meshes.size()):
+		var sm: ArrayMesh = src_meshes[i]
+		var sidx: int = src_surfaces[i]
+		if sm == null or sidx < 0 or sidx >= sm.get_surface_count():
+			continue
+		var arr: Array = sm.surface_get_arrays(sidx)
+		if arr.is_empty():
+			continue
+		var s_verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var s_indices: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		if s_verts.is_empty() or s_indices.is_empty():
+			continue
+		var offset: int = verts.size()
+		verts.append_array(s_verts)
+		normals.append_array(arr[Mesh.ARRAY_NORMAL])
+		uvs.append_array(arr[Mesh.ARRAY_TEX_UV])
+		colors.append_array(arr[Mesh.ARRAY_COLOR])
+		var idx_start: int = indices.size()
+		indices.resize(idx_start + s_indices.size())
+		for j in range(s_indices.size()):
+			indices[idx_start + j] = s_indices[j] + offset
+
+	if verts.is_empty() or indices.is_empty():
+		return null
+
+	var out_arr: Array = []
+	out_arr.resize(Mesh.ARRAY_MAX)
+	out_arr[Mesh.ARRAY_VERTEX] = verts
+	out_arr[Mesh.ARRAY_NORMAL] = normals
+	out_arr[Mesh.ARRAY_TEX_UV] = uvs
+	out_arr[Mesh.ARRAY_COLOR] = colors
+	out_arr[Mesh.ARRAY_INDEX] = indices
+	var out_mesh := ArrayMesh.new()
+	out_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out_arr)
+	if mat != null:
+		out_mesh.surface_set_material(0, mat)
+	return out_mesh
 
 
 func _fill_mm(

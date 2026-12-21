@@ -330,17 +330,18 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	var low_prof := RenderQualityProfile.for_level(3, true)
 	renderer.apply_quality_profile(low_prof)
 	var rec0 := renderer._chunk_records[0]
+	var merged_fence := renderer.get_merged_fence_mesh_instance()
 	assert_fn.call(rec0.fence_built_opaque == true, "Low-TV profile switches chunk fence to opaque mode")
 	assert_fn.call(
-		rec0.fence_mesh_instance != null and rec0.fence_mesh_instance.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_opaque_mat,
-		"Low-TV profile binds opaque barrier material to chunk fence mesh"
+		merged_fence != null and merged_fence.mesh != null and merged_fence.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_opaque_mat,
+		"Low-TV profile binds opaque barrier material to merged fence mesh"
 	)
 	var high_prof := RenderQualityProfile.for_level(0, false)
 	renderer.apply_quality_profile(high_prof)
 	assert_fn.call(rec0.fence_built_opaque == false, "High profile restores translucent barrier mode")
 	assert_fn.call(
-		rec0.fence_mesh_instance.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_mat,
-		"High profile binds translucent shader material to chunk fence mesh"
+		merged_fence != null and merged_fence.mesh != null and merged_fence.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_mat,
+		"High profile binds translucent shader material to merged fence mesh"
 	)
 	renderer.teardown()
 	renderer.free()
