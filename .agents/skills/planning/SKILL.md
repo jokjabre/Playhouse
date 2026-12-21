@@ -101,9 +101,13 @@ Every task must be:
 
 Example task entry:
 
+
 ```
-- [T-01] Implement login endpoint - [CLOUD] [flash] - Accept POST /login, validate credentials, return JWT.
+- [T-01] Implement login endpoint - **[CLOUD] [flash]** 
+  Accept POST /login, validate credentials, return JWT.
+  Test everything according to the guidelines
 ```
+
 
 ## Orchestration Prompt File (`orchestrate.md`)
 
