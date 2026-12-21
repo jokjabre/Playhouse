@@ -66,9 +66,9 @@ Target hardware: Android TV
   - Combine static track geometry into `ArrayMesh` surfaces.
 - **Anti-Aliasing & Resolution:**
   - Default project MSAA off (`msaa_3d = 0`); let
-    `RenderQualityProfile` enable `Viewport.MSAA_2X` on desktop
+    `RenderQualityProfile` enable `Viewport.MSAA_2X` on native desktop
     `high`/`balanced` tiers and keep `Viewport.MSAA_DISABLED`
-    on mobile TV and `performance`/`ultra-low` tiers.
+    on mobile TV, WebGL2 `gl_compatibility`, and `performance`/`ultra-low` tiers.
   - Decouple 4K-crisp UI (`canvas_items` stretch at
     1920x1080 base).
   - Use dynamic 3D viewport resolution scaling

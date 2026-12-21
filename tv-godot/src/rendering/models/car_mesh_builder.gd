@@ -38,6 +38,7 @@ var _contact_shadow_mat: StandardMaterial3D = null
 var _quality_profile: RenderQualityProfile = null
 var _last_physics_config: PresetTypes.PhysicsConfigData = null
 var _last_lighting_mode: String = "day"
+var _last_visual_time: float = -1.0
 
 var _racer_count: int = 0
 var _racer_chassis: PackedStringArray = PackedStringArray()
@@ -269,7 +270,9 @@ func update_pack(
 		return
 
 	if _paint_shader_mat != null:
-		_paint_shader_mat.set_shader_parameter("visual_time", elapsed_visual)
+		if absf(elapsed_visual - _last_visual_time) >= 0.0005:
+			_last_visual_time = elapsed_visual
+			_paint_shader_mat.set_shader_parameter("visual_time", elapsed_visual)
 		var sync_lighting: bool = lighting_mode != _last_lighting_mode
 		if sync_lighting:
 			_last_lighting_mode = lighting_mode

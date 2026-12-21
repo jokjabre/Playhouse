@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never;
+render_mode unshaded, cull_back, depth_draw_never;
 
 // GPU-scrolled booster chevron pad (removes per-frame CPU uv1_offset material writes).
 

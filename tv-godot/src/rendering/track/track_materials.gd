@@ -63,6 +63,7 @@ var _last_track_hex: String = ""
 var _lighting_mode: String = "day"
 var _is_gl_compat_cached: bool = false
 var _last_sim_scale: float = 1.0
+var _last_animated_elapsed: float = -1.0
 
 
 func _init(
@@ -121,6 +122,8 @@ static func _is_gl_compatibility() -> bool:
 
 
 func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "day", lanes: int = -1) -> void:
+	if lighting_mode != _lighting_mode:
+		_last_animated_elapsed = -1.0
 	_lighting_mode = lighting_mode
 	var active_lanes: int = clampi(lanes, 1, 10) if lanes > 0 else _current_lanes
 	var track_hex: String = DEFAULT_TRACK_HEX
@@ -215,6 +218,9 @@ func set_booster_sim_scale(sim_scale: float) -> void:
 
 
 func update_animated(elapsed: float) -> void:
+	if absf(elapsed - _last_animated_elapsed) < 0.0005:
+		return
+	_last_animated_elapsed = elapsed
 	var em_scale: float = 0.92 if _is_gl_compat_cached else 1.0
 	var glow_boost: float = (1.9 if _lighting_mode == "night" else (1.55 if _lighting_mode == "sunset" else 1.1)) * em_scale
 	booster_glow_mat.emission_energy_multiplier = glow_boost + sin(elapsed * 4.0) * (0.35 * em_scale)
@@ -277,7 +283,7 @@ func _build_materials() -> void:
 	foam_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	foam_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	foam_ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	foam_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	foam_ring_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	foam_ring_mat.render_priority = -3
 	foam_ring_mat.albedo_color = Color(0.96, 0.99, 1.0, 0.55)
 

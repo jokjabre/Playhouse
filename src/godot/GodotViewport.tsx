@@ -280,7 +280,7 @@ export function GodotViewport(props: GodotViewportProps) {
           canvasHeight: event.payload.canvasHeight || canvas.height,
           drawCalls: event.payload.drawCalls,
           triangles: event.payload.triangles,
-          maxFps: profile.maxFps || 60,
+          maxFps: profile.maxFps,
         });
         return;
       }

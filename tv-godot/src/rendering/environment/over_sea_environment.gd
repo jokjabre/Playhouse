@@ -49,7 +49,9 @@ var _last_ocean_snap_x: float = 1.0e9
 var _last_ocean_snap_z: float = 1.0e9
 var _sun_focus: Vector3 = Vector3.ZERO
 var _static_rings_cleared: bool = false
+var _static_rings_dirty: bool = true
 var _ripple_slot_hidden: PackedByteArray = PackedByteArray()
+var _rings_bounds_expanded: bool = false
 
 var _ripple_cursor: int = 0
 var _ripple_active: PackedByteArray = PackedByteArray()
@@ -150,15 +152,16 @@ func _apply_ocean_quality_detail() -> void:
 		var target_shader: Shader = OCEAN_FAST_SHADER if q_lvl <= 0 else OCEAN_SHADER
 		if _ocean_material.shader != target_shader:
 			_ocean_material.shader = target_shader
-		_ocean_material.set_shader_parameter("quality_level", q_lvl)
-		if target_shader == OCEAN_FAST_SHADER:
-			_ocean_material.set_shader_parameter("ripple_tex", get_shared_ripple_texture())
-			_ocean_material.set_shader_parameter("ripple_enabled", 1.0)
+		_ocean_material.set_shader_parameter("ripple_tex", get_shared_ripple_texture())
+		_ocean_material.set_shader_parameter("ripple_enabled", 1.0)
+		if target_shader == OCEAN_SHADER:
+			_ocean_material.set_shader_parameter("quality_level", q_lvl)
 	if _ocean_plane_mesh != null:
 		var target_subdiv: int = OCEAN_SUBDIVISIONS_LOW if q_lvl <= 0 else (OCEAN_SUBDIVISIONS_MED if q_lvl == 1 else OCEAN_SUBDIVISIONS)
 		if _ocean_plane_mesh.subdivide_width != target_subdiv:
 			_ocean_plane_mesh.subdivide_width = target_subdiv
 			_ocean_plane_mesh.subdivide_depth = target_subdiv
+	_static_rings_dirty = true
 
 
 static func get_shared_ripple_texture() -> ImageTexture:
@@ -254,9 +257,11 @@ func update_environment(dt: float, camera_pos: Vector3) -> void:
 			_last_ocean_snap_z = snap_z
 			_ocean_mesh.position = Vector3(snap_x, _ocean_y, snap_z)
 
-	var show_static: bool = _update_static_splash_rings()
+	var show_static: bool = _update_static_splash_rings(safe_dt)
 	var active_dynamic: int = _update_dynamic_ripples(safe_dt)
 	_rings_multimesh_inst.visible = _ocean_visible and (show_static or active_dynamic > 0)
+	if active_dynamic == 0 and _rings_bounds_expanded:
+		_tighten_rings_aabb()
 
 
 func teardown_environment() -> void:
@@ -314,6 +319,12 @@ func trigger_ocean_ripple(world_pos: Vector3) -> void:
 	_ripple_x[slot] = world_pos.x
 	_ripple_y[slot] = _ocean_y + 0.07 + float(slot) * 0.003
 	_ripple_z[slot] = world_pos.z
+	if _rings_multimesh_inst != null and not _rings_bounds_expanded:
+		_rings_multimesh_inst.custom_aabb = AABB(
+			Vector3(-1400.0, -50.0, -1400.0),
+			Vector3(2800.0, 100.0, 2800.0)
+		)
+		_rings_bounds_expanded = true
 
 
 func set_ocean_visible(visible: bool) -> void:
@@ -380,11 +391,8 @@ func _ensure_scene_nodes() -> void:
 		_rings_multimesh_inst.name = "SplashRings"
 		_rings_multimesh_inst.multimesh = _rings_multimesh
 		_rings_multimesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_rings_multimesh_inst.custom_aabb = AABB(
-			Vector3(-1400.0, -50.0, -1400.0),
-			Vector3(2800.0, 100.0, 2800.0)
-		)
 		_rings_multimesh_inst.visible = _ocean_visible
+		_tighten_rings_aabb()
 		add_child(_rings_multimesh_inst)
 
 
@@ -432,7 +440,7 @@ func _build_ring_mesh() -> ArrayMesh:
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ring_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	ring_mat.vertex_color_use_as_albedo = true
 	ring_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
 	ring_mesh.surface_set_material(0, ring_mat)
@@ -457,8 +465,9 @@ func _apply_ocean_lighting_uniforms() -> void:
 	_ocean_material.set_shader_parameter("sun_dir", _current_preset.sun_offset.normalized())
 	_ocean_material.set_shader_parameter("reflect_strength", clampf(cfg.visual_reflection, 0.0, 1.5))
 	_ocean_material.set_shader_parameter("spec_boost", _current_preset.ocean_spec_boost)
-	var q_lvl: int = _quality_profile.env_detail_level if _quality_profile != null else 2
-	_ocean_material.set_shader_parameter("quality_level", q_lvl)
+	if _ocean_material.shader == OCEAN_SHADER:
+		var q_lvl: int = _quality_profile.env_detail_level if _quality_profile != null else 2
+		_ocean_material.set_shader_parameter("quality_level", q_lvl)
 
 	if _sky_dome != null:
 		_sky_dome.apply_sky_params(
@@ -477,7 +486,7 @@ func _sync_ocean_splash_uniforms() -> void:
 	_ocean_material.set_shader_parameter("splash_radius", _splash_radius)
 
 
-func _update_static_splash_rings() -> bool:
+func _update_static_splash_rings(dt: float = 0.0) -> bool:
 	var allow_static: bool = _quality_profile == null or _quality_profile.env_detail_level >= 1
 	var show_rings: bool = _ocean_visible and _splash_zone_active and _coastal_decor_visible and allow_static
 	if not show_rings:
@@ -486,9 +495,14 @@ func _update_static_splash_rings() -> bool:
 				_rings_multimesh.set_instance_transform(i, _hidden_xform)
 				_rings_multimesh.set_instance_color(i, _hidden_color)
 			_static_rings_cleared = true
+			_static_rings_dirty = false
 		return false
 
+	if not _static_rings_dirty and dt <= 0.0:
+		return true
+
 	_static_rings_cleared = false
+	_static_rings_dirty = false
 	var base_y: float = _splash_water_level + 0.06
 	for i in range(STATIC_SPLASH_RING_COUNT):
 		var phase: float = fposmod(_elapsed * 0.36 + float(i) / float(STATIC_SPLASH_RING_COUNT), 1.0)
@@ -504,6 +518,18 @@ func _update_static_splash_rings() -> bool:
 		_rings_multimesh.set_instance_transform(i, _scratch_xform)
 		_rings_multimesh.set_instance_color(i, _scratch_color)
 	return true
+
+
+func _tighten_rings_aabb() -> void:
+	if _rings_multimesh_inst == null:
+		return
+	var r: float = maxf(_splash_radius * 1.4, 8.0) if _splash_zone_active else 8.0
+	var c: Vector3 = Vector3(_splash_center.x, _ocean_y, _splash_center.z) if _splash_zone_active else Vector3(0.0, _ocean_y, 0.0)
+	_rings_multimesh_inst.custom_aabb = AABB(
+		Vector3(c.x - r, c.y - 2.0, c.z - r),
+		Vector3(r * 2.0, 4.0, r * 2.0)
+	)
+	_rings_bounds_expanded = false
 
 
 func _update_dynamic_ripples(dt: float) -> int:
@@ -544,6 +570,8 @@ func _update_dynamic_ripples(dt: float) -> int:
 func _reset_ripple_pool() -> void:
 	_ripple_cursor = 0
 	_static_rings_cleared = false
+	_static_rings_dirty = true
+	_tighten_rings_aabb()
 	for i in range(DYNAMIC_RIPPLE_COUNT):
 		_ripple_active[i] = 0
 		_ripple_slot_hidden[i] = 0

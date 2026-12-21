@@ -17,9 +17,7 @@ uniform float ripple_enabled = 0.0;
 
 uniform float reflect_strength = 0.45;
 uniform float spec_boost = 1.0;
-uniform float wave_height = 0.14;
 uniform float normal_strength = 0.55;
-uniform int quality_level = 0;
 
 varying highp vec3 v_world_pos;
 

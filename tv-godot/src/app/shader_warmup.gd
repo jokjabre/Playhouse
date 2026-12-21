@@ -48,6 +48,13 @@ func start(camera: Camera3D) -> void:
 	ocean_fast_mat.set_shader_parameter("ripple_enabled", 1.0)
 	_add_warmup_mesh(root, tiny_quad, ocean_fast_mat)
 
+	var ocean_mat := ShaderMaterial.new()
+	ocean_mat.shader = OverSeaEnvironment.OCEAN_SHADER
+	ocean_mat.set_shader_parameter("ripple_tex", OverSeaEnvironment.get_shared_ripple_texture())
+	ocean_mat.set_shader_parameter("ripple_enabled", 1.0)
+	ocean_mat.set_shader_parameter("quality_level", 2)
+	_add_warmup_mesh(root, tiny_quad, ocean_mat)
+
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = SkyDome.SKY_DOME_SHADER
 	_add_warmup_mesh(root, tiny_quad, sky_mat)
@@ -87,7 +94,7 @@ func start(camera: Camera3D) -> void:
 	clear_deck_mat.vertex_color_use_as_albedo = true
 	clear_deck_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	clear_deck_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	clear_deck_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	clear_deck_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	clear_deck_mat.emission_enabled = true
 	clear_deck_mat.emission = Color.WHITE
 	_add_warmup_mesh(root, tiny_quad, clear_deck_mat)

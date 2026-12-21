@@ -58,10 +58,13 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 	p.level_index = clamped
 	p.positional_shadow_atlas_size = 0
 
+	var is_gl_compat: bool = RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	var disable_msaa: bool = is_mobile_tv or is_gl_compat
+
 	if clamped == 0:
 		p.tier_name = TIER_HIGH
 		p.render_scale = 1.0
-		p.msaa_3d = Viewport.MSAA_DISABLED if is_mobile_tv else Viewport.MSAA_2X
+		p.msaa_3d = Viewport.MSAA_DISABLED if disable_msaa else Viewport.MSAA_2X
 		p.shadows_enabled = true
 		p.directional_shadow_atlas_size = 1024 if is_mobile_tv else 2048
 		p.shadow_atlas_size = p.directional_shadow_atlas_size
@@ -82,7 +85,7 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 	if clamped == 1:
 		p.tier_name = TIER_BALANCED
 		p.render_scale = 0.85
-		p.msaa_3d = Viewport.MSAA_DISABLED if is_mobile_tv else Viewport.MSAA_2X
+		p.msaa_3d = Viewport.MSAA_DISABLED if disable_msaa else Viewport.MSAA_2X
 		p.shadows_enabled = true
 		p.directional_shadow_atlas_size = 1024
 		p.shadow_atlas_size = 1024
