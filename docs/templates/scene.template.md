@@ -6,7 +6,7 @@
 - **Stage:** `over-sea` (`day` lighting)
   ↳ Stage IDs: `over-sea` | Lighting: `day` | `sunset` | `night`
 - **Event:** `race`
-  ↳ Event IDs: `race` | `show` | `circuit` (plus optional `ruleConfig` overrides, e.g., `laps: 3`)
+  ↳ Event IDs: `race` | `show` | `circuit` | `endless` (plus optional `ruleConfig` overrides, e.g., `laps: 3`)
 - **Finish:** `water-splash`
   ↳ Options: `water-splash` | `photoshoot-stop` | `shelf-slot` | `none` (plus optional `finishConfig`)
 - **Toy Box:**

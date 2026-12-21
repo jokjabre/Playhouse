@@ -193,7 +193,7 @@ static func _build_circuit_stations(
 		archetype = 0
 	elif style == "twisty":
 		archetype = 1
-	elif archetype == 2 and (rx < 24.0 or rz < 20.0 or elev == "flat" or (bp.max_track_y - bp.min_track_y) < 11.0 or not bp.obstacles.is_empty()):
+	elif archetype == 2 and (rx < 24.0 or rz < 20.0 or elev == "flat" or (bp.max_track_y - bp.min_track_y) < 11.0 or not bp.obstacles.is_empty() or (half_width >= 4.5 and max_length > 0.0 and max_length < 320.0)):
 		archetype = 1
 
 	var stations: Array[Vector3] = []
@@ -212,9 +212,9 @@ static func _build_circuit_stations(
 		for i in range(count):
 			var theta: float = (float(i) / float(count)) * TAU
 			var rad_mod: float = clampf(
-				0.84 + 0.18 * sin(theta * 3.0 + phase) + 0.12 * cos(theta * 5.0),
-				0.58,
-				1.18
+				0.88 + 0.14 * sin(theta * 3.0 + phase) + 0.06 * cos(theta * 5.0),
+				0.72,
+				1.14
 			)
 			var x: float = center.x + cos(theta) * rx * rad_mod
 			var z: float = center.z + sin(theta) * rz * rad_mod
@@ -224,7 +224,7 @@ static func _build_circuit_stations(
 		var count: int = 12
 		var kidney_pinch: float = (
 			(0.02 + rng.next_float() * 0.05) if style == "highway"
-			else ((0.34 + rng.next_float() * 0.14) if archetype == 1 else (0.06 + rng.next_float() * 0.08))
+			else ((0.30 + rng.next_float() * 0.12) if archetype == 1 else (0.06 + rng.next_float() * 0.08))
 		)
 		var phase: float = rng.next_float() * TAU
 		for i in range(count):
@@ -240,11 +240,23 @@ static func _build_circuit_stations(
 		var lo: float = clampf(min_length if min_length > 0.0 else 120.0, 120.0, 1000.0)
 		var hi: float = clampf(max_length, lo, 1000.0)
 		var target_circ: float = lo + rng.next_float() * (hi - lo)
+		var min_safe_circ: float = TAU * (half_width * 3.6 + 8.0)
 		var cur_perim: float = maxf(20.0, _estimate_perimeter(stations))
-		var scale: float = clampf(target_circ / cur_perim, 0.45, 3.8)
+		var desired: float = maxf(target_circ, min_safe_circ)
+		var scale: float = clampf(desired / cur_perim, 0.45, 3.8)
 		for i in range(stations.size()):
 			var p := stations[i]
 			stations[i] = Vector3(center.x + (p.x - center.x) * scale, p.y, center.z + (p.z - center.z) * scale)
+	elif is_open:
+		var min_safe_open: float = TAU * (half_width * 3.6 + 8.0)
+		var cur_open_perim: float = maxf(20.0, _estimate_perimeter(stations))
+		if cur_open_perim < min_safe_open:
+			var up_scale: float = clampf(min_safe_open / cur_open_perim, 1.0, 3.8)
+			for i in range(stations.size()):
+				var p := stations[i]
+				stations[i] = Vector3(center.x + (p.x - center.x) * up_scale, p.y, center.z + (p.z - center.z) * up_scale)
+
+	_smooth_tight_stations(stations, half_width, archetype == 2)
 
 	if bp.uses_spatial_routing():
 		for i in range(stations.size()):
@@ -254,6 +266,44 @@ static func _build_circuit_stations(
 			stations[i] = pt
 
 	return stations
+
+
+static func _smooth_tight_stations(stations: Array[Vector3], half_width: float, is_bridge: bool) -> void:
+	var n: int = stations.size()
+	if n < 4 or is_bridge:
+		return
+	var min_radius: float = half_width * 2.25 + 3.2
+	var scratch: Array[Vector3] = []
+	scratch.resize(n)
+	for _pass in range(28):
+		var adjusted: bool = false
+		for i in range(n):
+			var prev := stations[(i - 1 + n) % n]
+			var curr := stations[i]
+			var next := stations[(i + 1) % n]
+			var a := Vector2(curr.x - prev.x, curr.z - prev.z)
+			var b := Vector2(next.x - curr.x, next.z - curr.z)
+			var c := Vector2(next.x - prev.x, next.z - prev.z)
+			var la := a.length()
+			var lb := b.length()
+			var lc := c.length()
+			var area2 := absf(a.x * b.y - a.y * b.x)
+			var tight: bool = false
+			if la > 0.01 and lb > 0.01 and lc > 0.01:
+				var radius := (la * lb * lc) / maxf(2.0 * area2, 1e-4)
+				if area2 > 1e-4 and radius < min_radius:
+					tight = true
+			if tight:
+				var mid_x: float = (prev.x + next.x) * 0.5
+				var mid_z: float = (prev.z + next.z) * 0.5
+				scratch[i] = Vector3(lerpf(curr.x, mid_x, 0.42), curr.y, lerpf(curr.z, mid_z, 0.42))
+				adjusted = true
+			else:
+				scratch[i] = curr
+		if not adjusted:
+			break
+		for i in range(n):
+			stations[i] = scratch[i]
 
 
 static func _apply_periodic_banking(
@@ -337,7 +387,9 @@ static func _attach_finish_spur(
 		var br := course.samples[branch_idx]
 		var fwd_xz := Vec3Math.safe_normalize(Vector3(br.tangent.x, 0.0, br.tangent.z), Vector3.RIGHT)
 		var out_right := Vec3Math.safe_normalize(Vector3(-fwd_xz.z, 0.0, fwd_xz.x), Vector3.RIGHT)
-		var spur_end := br.pos + fwd_xz * 26.0 + out_right * 12.0
+		var spur_fwd: float = maxf(28.0, 22.0 + half_width * 6.5)
+		var spur_out: float = maxf(12.0, half_width * 2.0 + 3.0)
+		var spur_end := br.pos + fwd_xz * spur_fwd + out_right * spur_out
 		var target_y: float = maxf(bp.min_track_y, br.pos.y - 1.5)
 		if endcap != null and endcap.endcap_kind == FinishTypes.ENDCAP_RUNWAY:
 			target_y = maxf(bp.floor_y + endcap.finish_lip_y, bp.min_track_y)
@@ -366,9 +418,22 @@ static func _attach_finish_spur(
 
 	if not spur.samples.is_empty():
 		spur.samples[0].pos = branch_smp.pos
-		spur.samples[0].tangent = branch_smp.tangent
-		spur.samples[0].normal = branch_smp.normal
-		spur.samples[0].right = branch_smp.right
+		var taper_len: float = maxf(8.0, half_width * 2.2)
+		var s0: float = spur.samples[0].s
+		for si in range(spur.samples.size()):
+			var ss := spur.samples[si]
+			var ds: float = ss.s - s0
+			if ds >= taper_len:
+				break
+			var k: float = 1.0 - ds / taper_len
+			var smooth_k: float = k * k * (3.0 - 2.0 * k)
+			var bank: float = branch_smp.bank_angle * smooth_k
+			if absf(bank) > 1e-4:
+				var flat_right := Vec3Math.safe_normalize(Vector3(-ss.tangent.z, 0.0, ss.tangent.x), Vector3.RIGHT)
+				var base_up := Vec3Math.safe_normalize(flat_right.cross(ss.tangent), Vector3.UP)
+				ss.bank_angle = bank
+				ss.normal = TrackGeometry.rotate_around_axis(base_up, ss.tangent, -bank)
+				ss.right = Vec3Math.safe_normalize(ss.tangent.cross(ss.normal), Vector3.RIGHT)
 
 	TrackGeometry.recompute_curvatures(spur.samples, 0, false)
 	var spur_len: float = spur.samples[spur.samples.size() - 1].s if not spur.samples.is_empty() else 0.0

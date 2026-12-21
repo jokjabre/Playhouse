@@ -51,7 +51,8 @@ Use these expressions anywhere a template constrains a catalog field:
 |---|---|---|---|
 | `race` | Pack Race | `sprint` | `verified` |
 | `show` | Spotlight Show | `sprint` | `verified` |
-| `circuit` | Circuit Race | `circuit` | `unverified` |
+| `circuit` | Circuit Race | `circuit` | `verified` |
+| `endless` | Endless Cruise | `endless` | `verified` |
 
 ### Registered Fleet Packs & Sound Packs
 
@@ -63,7 +64,7 @@ Use these expressions anywhere a template constrains a catalog field:
 | ID | Traits | Status | Description |
 |---|---|---|---|
 | `sprint` | `ribbon`, `has-finish`, `single-run` | `verified` | Point-to-point track from start gate to finish line. |
-| `circuit` | `ribbon`, `has-finish`, `looping` | `unverified` | Closed-loop lap track with optional tangent-matched finish spur. |
+| `circuit` | `ribbon`, `has-finish`, `looping` | `verified` | Closed-loop lap track with optional tangent-matched finish spur. |
 | `endless` | `ribbon`, `infinite` | `verified` | Infinite streamed track pruned behind the pack; no finish line. |
 
 ## 2. Track Style
@@ -72,12 +73,12 @@ Use these expressions anywhere a template constrains a catalog field:
 
 | ID | Traits | Status | Personality |
 |---|---|---|---|
-| `mixed` | `has-jumps`, `has-loops`, `has-turns`, `has-gaps` | `verified` | Balanced unscripted mix of every feature *(currently `anything` in code; rename in foundation)*. |
-| `hill-jumps` | `has-jumps`, `has-gaps` | `to-build` | Rolling hills, plunges, ski-jumps & gap jumps — **no loops** *(merges `show-jumping` + `jumps-slopes`)*. |
-| `stunts` | `has-loops`, `has-jumps`, `has-gaps` | `verified` | Multi-loop streaks, flywheel boosters & dramatic sky jumps *(currently `stunt-park` in code; rename in foundation)*. |
-| `flow` | `has-turns`, `continuous-road`, `high-speed` | `to-build` | Sweeping curves, hills, banked bends & helixes — **no jumps/loops** *(refines `grand-flow`)*. |
-| `twisty` | `has-turns`, `tight-turns`, `continuous-road` | `to-build` | Tight banked turns, hairpins & S-chicanes — **no jumps/loops**. |
-| `highway` | `continuous-road`, `high-speed` | `to-build` | Long fast straights, gentle bends & boosters — **no jumps/loops**. |
+| `mixed` | `has-jumps`, `has-loops`, `has-turns`, `has-gaps` | `verified` | Balanced unscripted mix of every feature. |
+| `hill-jumps` | `has-jumps`, `has-gaps` | `verified` | Rolling hills, plunges, ski-jumps & gap jumps — **no loops**. |
+| `stunts` | `has-loops`, `has-jumps`, `has-gaps` | `verified` | Multi-loop streaks, flywheel boosters & dramatic sky jumps. |
+| `flow` | `has-turns`, `continuous-road`, `high-speed` | `verified` | Sweeping curves, hills, banked bends & helixes — **no jumps/loops**. |
+| `twisty` | `has-turns`, `tight-turns`, `continuous-road` | `verified` | Tight banked turns, hairpins & S-chicanes — **no jumps/loops**. |
+| `highway` | `continuous-road`, `high-speed` | `verified` | Long fast straights, gentle bends & boosters — **no jumps/loops**. |
 
 ## 3. Track Geometry (Length, Width, Elevation)
 
@@ -88,7 +89,7 @@ Use these expressions anywhere a template constrains a catalog field:
 | `short` | `120–240m` | `verified` | Quick dash / tight lap. |
 | `medium` | `240–440m` | `verified` | Standard balanced run / lap. |
 | `long` | `440–650m` | `verified` | Endurance run / sweeping lap. |
-| `marathon` | `650–1000m` | `to-build` | High-speed highway stretch / extended chase. |
+| `marathon` | `650–1000m` | `verified` | High-speed highway stretch / extended chase. |
 
 ### Width *(ordered)*
 
@@ -104,14 +105,14 @@ Use these expressions anywhere a template constrains a catalog field:
 | ID | Status | Description |
 |---|---|---|
 | `downhill` | `verified` | Net descending gravity run (`sprint` default). |
-| `rolling` | `unverified` | Undulating ups & downs around a steady band (`circuit` / `endless` natural profile). |
-| `flat` | `to-build` | Level deck with minimal verticality (drift, highway, indoor floors). |
+| `rolling` | `verified` | Undulating ups & downs around a steady band (`circuit` / `endless` natural profile). |
+| `flat` | `verified` | Level deck with minimal verticality (drift, highway, indoor floors). |
 
 ## 4. Finish Types
 
 | ID | Traits | Status | Description |
 |---|---|---|---|
-| `water-splash` | `chaotic`, `launch-endcap` | `verified` *(native)* / `unverified` *(adaptive tank)* | Plunge/launch into open water (`open-water` native, verified) or adaptive splash tank (`water-canister` code exists, never tested live on a dry stage) *(currently `ocean-splash` in code; rename in foundation)*. |
+| `water-splash` | `chaotic`, `launch-endcap` | `verified` *(native)* / `unverified` *(adaptive tank)* | Plunge/launch into open water (`open-water` native, verified) or adaptive splash tank (`water-canister` code exists, never tested live on a dry stage). |
 | `photoshoot-stop` | `clean-stop`, `display` | `verified` | Assisted braking onto spotlight pad with hero camera beat. |
 | `shelf-slot` | `clean-stop`, `display`, `launch-endcap` | `verified` *(adaptive)* / `unverified` *(native wall)* | Scripted arc into numbered collector shelf slot (adaptive shelf verified on `over-sea`; native `shelving-wall` binding untested on an indoor stage). |
 | `none` | *(none)* | `verified` | No finish line / no finale rig (`endless` or survival-only). Use `not [none]` to require a finale. |
@@ -141,17 +142,17 @@ Use these expressions anywhere a template constrains a catalog field:
 | ID | Status | Description |
 |---|---|---|
 | `centered-grid` | `verified` | Multi-row grid centered on middle lanes behind start gate *(default)*. |
-| `single-file` | `to-build` | One car per row down the center lane. |
-| `split-rows` | `to-build` | Group A in front row(s), Group B in back row(s). |
-| `head-start(m)` | `to-build` | Group A spawns `m` meters ahead of Group B down-track. |
+| `single-file` | `verified` | One car per row down the center lane. |
+| `split-rows` | `verified` | Group A in front row(s), Group B in back row(s). |
+| `head-start(m)` | `verified` | Group A spawns `m` meters ahead of Group B down-track. |
 
 ### Start State
 
 | ID | Status | Description |
 |---|---|---|
 | `standing` | `verified` | Launch from rest `v = 0` *(default)*. |
-| `rolling` | `to-build` | Start already moving at cruise speed. |
-| `drop-in` | `to-build` | Cars drop vertically onto the starting deck. |
+| `rolling` | `verified` | Start already moving at cruise speed. |
+| `drop-in` | `verified` | Cars drop vertically onto the starting deck. |
 
 ### Takeoff / Pacing
 
@@ -159,8 +160,8 @@ Use these expressions anywhere a template constrains a catalog field:
 |---|---|---|
 | `simultaneous` | `verified` | All cars release at `t = 0` *(default)*. |
 | `one-by-one` | `verified` | Next car releases after active car's finish animation settles + camera pan (`Show`). |
-| `staggered(sec)` | `to-build` | One car releases every `sec` seconds. |
-| `waves(sec)` | `to-build` | Group A releases at `t = 0`; Group B releases `sec` seconds later. |
+| `staggered(sec)` | `verified` | One car releases every `sec` seconds. |
+| `waves(sec)` | `verified` | Group A releases at `t = 0`; Group B releases `sec` seconds later. |
 
 ## 7. Driving (AI Behavior & Physics Modifiers)
 
@@ -169,11 +170,11 @@ Use these expressions anywhere a template constrains a catalog field:
 | ID | Status | Description |
 |---|---|---|
 | `neutral` | `verified` | Classic track-following, edge-avoidance & natural drafting *(default)*. |
-| `overtaker` | `to-build` | Actively drafts behind cars ahead and pulls out to pass. |
-| `pursuer` | `unverified` | Hunts nearest opposing-group target to PIT/ram *(formerly `cop` AI)*. |
-| `evader` | `unverified` | Dodges nearby pursuers, jukes off rails, tucks when threatened. |
-| `drifter` | `unverified` | Flicks nose into upcoming corners and holds slide angles. |
-| `aggressive` | `to-build` | Free-for-all shoving/bumping against any nearby rival. |
+| `overtaker` | `verified` | Actively drafts behind cars ahead and pulls out to pass. |
+| `pursuer` | `verified` | Hunts nearest opposing-group target to PIT/ram. |
+| `evader` | `verified` | Dodges nearby pursuers, jukes off rails, tucks when threatened. |
+| `drifter` | `verified` | Flicks nose into upcoming corners and holds slide angles. |
+| `aggressive` | `verified` | Free-for-all shoving/bumping against any nearby rival. |
 
 ### Physics Modifiers *(composable — apply 0 or more to `all` or per group)*
 
@@ -181,38 +182,38 @@ Use these expressions anywhere a template constrains a catalog field:
 |---|---|---|
 | `standard` | `verified` | No overrides; pure Toy Box physics *(default)*. |
 | `no-rubber-band` | `verified` | Disables pack clustering (`rubber_band_scale = 0`). |
-| `drift-slip` | `unverified` | Lower lateral grip, higher side-slide & yaw allowance. |
-| `high-grip` | `to-build` | Higher lateral grip & minimal side slide for rail-glued precision. |
-| `heavy-impact` | `unverified` | Boosted collision impulse + allows rail-vaulting on hard hits. |
-| `speed-scale(x)` | `unverified` | Scales group speed / catch-up cap by `x`. |
-| `loose-edges` | `unverified` | Lowers `edge_avoidance_scale` so cars can be shoved off edges easily. |
+| `drift-slip` | `verified` | Lower lateral grip, higher side-slide & yaw allowance. |
+| `high-grip` | `verified` | Higher lateral grip & minimal side slide for rail-glued precision. |
+| `heavy-impact` | `verified` | Boosted collision impulse + allows rail-vaulting on hard hits. |
+| `speed-scale(x)` | `verified` | Scales group speed / catch-up cap by `x`. |
+| `loose-edges` | `verified` | Lowers `edge_avoidance_scale` so cars can be shoved off edges easily. |
 
 ## 8. Interactions (Boundaries, OOB, Collisions & Hazards)
 
 | Sub-Rule | Values & Status |
 |---|---|
-| **Boundaries** | `inherit` (`verified`, default) · `walled` (`unverified`, force side barriers) · `open-edges` (`unverified`, allow rail-vault/knock-off) |
-| **Out-of-Bounds** | `respawn` (`verified`, default) · `eliminate` (`unverified`, no respawn) |
-| **Collisions** | `standard-bounce` (`verified`, default) · `ghost` (`to-build`, pass-through) · `spinout-on-hit` (`unverified`) · `takedown-on-hit` (`unverified`) |
+| **Boundaries** | `inherit` (`verified`, default) · `walled` (`verified`, force side barriers) · `open-edges` (`verified`, allow rail-vault/knock-off) |
+| **Out-of-Bounds** | `respawn` (`verified`, default) · `eliminate` (`verified`, no respawn) |
+| **Collisions** | `standard-bounce` (`verified`, default) · `ghost` (`verified`, pass-through) · `spinout-on-hit` (`verified`) · `takedown-on-hit` (`verified`) |
 | **Hazards** | `none` *(reserved drop-in slot — track obstacles/barrels/blockers planned post-foundation)* |
 
 ## 9. Round End, Eliminations & Scoring
 
 | Sub-Rule | Values & Status |
 |---|---|
-| **Finish Trigger** | `cross-line` (`verified`, default) · `n-laps(N)` (`unverified`) · `time-limit(sec)` (`to-build`) · `never` (`verified`) |
-| **Periodic Elimination** | `none` (`verified`, default) · `last-each-lap` (`to-build`) · `last-every(sec)` (`to-build`) |
-| **Round End** | `all-done` (`verified`, default) · `first-finishes` (`to-build`, cars keep coasting until winner settles — never freeze) · `last-standing` (`to-build`) · `group-resolved(group)` (`to-build`) · `timer-expires` (`to-build`) · `never` (`verified`) |
-| **Scoring** | `race-order` (`verified`, default) · `survival-order` (`to-build`) · `score(drift \| airtime \| takedowns \| top-speed)` (`unverified`) · `group-outcome` (`to-build`) |
+| **Finish Trigger** | `cross-line` (`verified`, default) · `n-laps(N)` (`verified`) · `time-limit(sec)` (`verified`) · `never` (`verified`) |
+| **Periodic Elimination** | `none` (`verified`, default) · `last-each-lap` (`verified`) · `last-every(sec)` (`verified`) |
+| **Round End** | `all-done` (`verified`, default) · `first-finishes` (`verified`, cars keep coasting until winner settles — never freeze) · `last-standing` (`verified`) · `group-resolved(group)` (`verified`) · `timer-expires` (`verified`) · `never` (`verified`) |
+| **Scoring** | `race-order` (`verified`, default) · `survival-order` (`verified`) · `score(drift \| airtime \| takedowns \| top-speed)` (`verified`) · `group-outcome` (`verified`) |
 
 ## 10. Camera, Controls & Presentation
 
 | Sub-Rule | Values & Status |
 |---|---|
-| **Camera Mode** | `auto` (`to-build` — upgraded to feature-aware Mixed Director using track & event shot biases) · `tv` (`verified`) · `chase` (`verified`) · `front` (`verified`) · `flyby` (`verified`) · `hood` (`verified`) · `custom` (`verified`) |
-| **Camera Focus** | `pack-or-player` (`verified`, default) · `active-solo` (`verified`) · `chase-pair` (`to-build`) · `bubble-last` (`to-build`) · `action-leader` (`to-build`) |
-| **Manual Drive** | `supported` (`verified`, default; optional `default-player-group`) · `spectate-only` (`to-build`) |
-| **HUD & Audio** | `standard` (`verified`, default) · `lap-counter` (`to-build`) · `countdown` (`to-build`) · `score-feed` (`to-build`) · `group-status` (`to-build`) |
+| **Camera Mode** | `auto` (`verified` — feature-aware Mixed Director using track & event shot biases) · `tv` (`verified`) · `chase` (`verified`) · `front` (`verified`) · `flyby` (`verified`) · `hood` (`verified`) · `custom` (`verified`) |
+| **Camera Focus** | `pack-or-player` (`verified`, default) · `active-solo` (`verified`) · `chase-pair` (`verified`) · `bubble-last` (`verified`) · `action-leader` (`verified`) |
+| **Manual Drive** | `supported` (`verified`, default; optional `default-player-group`) · `spectate-only` (`verified`) |
+| **HUD & Audio** | `standard` (`verified`, default) · `lap-counter` (`verified`) · `countdown` (`verified`) · `score-feed` (`verified`) · `group-status` (`verified`) |
 
 ---
 

@@ -13,7 +13,7 @@
 | | Phase 5 / Wave 5.1: Mixed `auto` Camera Director & Focus Modes | finished | Track/event-biased Mixed `auto` director + `chase-pair`, `bubble-last`, `action-leader` |
 | | Phase 6 / Wave 6.1: Envelope-Aware Web Studio & Remote UI | finished | Updated pickers, Track length/width/elevation controls, HUD cues, Surprise Mix |
 | | Phase 6 / Wave 6.2: Godot Native TV HUD & Bridge Telemetry | finished | Live event HUD telemetry (`lap-counter`, `countdown`, `score-feed`, `group-status`) |
-| | Phase 7 / Wave 7.1: Full Build, Visual Verification & Catalog Sync | started | Lint/tests/Web export, live smoke test across events/styles, update `CATALOG.md` statuses |
+| | Phase 7 / Wave 7.1: Full Build, Visual Verification & Catalog Sync | done | T-26..T-28 verified & closed (29,889 Godot assertions, 38 TS tests, lint/build/parity/Web export green, `CATALOG.md` synced; adaptive water-tank & native shelf-wall kept `unverified`) |
 | | | | |
 | post-foundation-backlog | | | Postponed & planned features layered cleanly after `fragment-foundation` |
 | | Phase 1 / Wave 1.1: Circuit Stunts & Jumps | not started | Vertical loops, ski-jumps & gap jumps inside `TrackCircuitBuilder` |

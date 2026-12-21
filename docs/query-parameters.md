@@ -15,11 +15,11 @@ Playhouse supports URL query parameters for deep-linking into the Phone/PC Remot
 
 | Parameter | Accepted Values | Behavior / Default | Example |
 | :--- | :--- | :--- | :--- |
-| `style` | `anything`, `show-jumping`, `jumps-slopes`, `grand-flow`, `stunt-park`, `base-jump`, `custom`, `endless-no-finish` | Overrides `trackStyleId` from the active session. | `?style=stunt-park` |
+| `style` | `mixed`, `hill-jumps`, `stunts`, `flow`, `twisty`, `highway`, `custom` | Overrides `trackStyleId` from the active session. | `?style=stunts` |
 | `cars` | `1`–`16` (clamped integer) | Overrides `carCount` from the active session. | `?cars=8` |
 | `lanes` | `1`–`10` (clamped integer) | Overrides `physics.trackLanes` from the active session. | `?lanes=4` |
-| `start` | `show` \| `race` | Overrides `startMode` (staggered show vs. full-pack race). | `?start=race` |
-| `fleet` | `rainbow`, `police-chase`, `fire-rescue`, `emergency-mix`, `muscle-monster`, `all-police`, `custom` | Overrides `fleetId` from the active session. | `?fleet=police-chase` |
+| `start` | `race` \| `show` \| `circuit` \| `endless` | Overrides `startMode` / active Event. | `?start=race` |
+| `fleet` | `rainbow`, `police-chase`, `fire-rescue`, `emergency-mix`, `muscle-monster`, `all-police`, `christmas-campers`, `custom` | Overrides `fleetId` from the active session. | `?fleet=police-chase` |
 | `lighting` | `day` \| `sunset` \| `night` | Overrides `lightingMode` from the active session. | `?lighting=night` |
 | `seed` | Positive integer | Sets the initial procedural track seed. | `?seed=4242` |
 

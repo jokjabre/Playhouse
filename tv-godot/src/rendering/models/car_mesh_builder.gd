@@ -19,7 +19,6 @@ const CAR_LIGHTBAR_SHADER: Shader = CarMaterials.CAR_LIGHTBAR_SHADER
 class _ChassisBatch extends RefCounted:
 	var chassis: String = ""
 	var multimesh_inst: MultiMeshInstance3D = null
-	var material: ShaderMaterial = null
 	var racer_indices: PackedInt32Array = PackedInt32Array()
 
 
@@ -128,9 +127,6 @@ func set_exact_window_tint(
 	tint_color: Color = CarMaterials.DEFAULT_GLASS_TINT_COLOR
 ) -> void:
 	CarMaterials.set_exact_window_tint(_paint_shader_mat, enabled, tint_color)
-	for cb in _chassis_batches:
-		if cb.material != null:
-			CarMaterials.set_exact_window_tint(cb.material, enabled, tint_color)
 
 
 static func _scale_basis_local(b: Basis, s: Vector3) -> Basis:
@@ -178,9 +174,8 @@ func setup_pack(
 	for cid in chassis_groups.keys():
 		var c_indices: PackedInt32Array = chassis_groups[cid]
 		var meshes := CarChassisCatalog.get_or_build_chassis_meshes(str(cid))
-		var batch_mat: ShaderMaterial = _paint_shader_mat.duplicate() as ShaderMaterial
 
-		var body_mm_inst := _create_pack_multimesh("CarBody_%s" % cid, meshes.paint_mesh, batch_mat, c_indices.size(), true, true, false)
+		var body_mm_inst := _create_pack_multimesh("CarBody_%s" % cid, meshes.paint_mesh, _paint_shader_mat, c_indices.size(), true, true, false)
 		var b_mm := body_mm_inst.multimesh
 		for k in range(c_indices.size()):
 			var r_idx: int = c_indices[k]
@@ -198,7 +193,6 @@ func setup_pack(
 		var cb := _ChassisBatch.new()
 		cb.chassis = str(cid)
 		cb.multimesh_inst = body_mm_inst
-		cb.material = batch_mat
 		cb.racer_indices = c_indices
 		_chassis_batches.append(cb)
 
@@ -244,9 +238,6 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 		_lightbar_shader_mat,
 		allow_cc
 	)
-	for cb in _chassis_batches:
-		if cb.material != null:
-			CarMaterials.sync_stylized_shader_materials(cb.material, null, _last_physics_config, _last_lighting_mode, null, allow_cc)
 	if _shadow_proxy_mm != null:
 		_shadow_proxy_mm.visible = allow_shadows
 
@@ -263,9 +254,6 @@ func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode:
 		_lightbar_shader_mat,
 		allow_cc
 	)
-	for cb in _chassis_batches:
-		if cb.material != null:
-			CarMaterials.sync_stylized_shader_materials(cb.material, null, physics_config, lighting_mode, null, allow_cc)
 
 
 func update_pack(
@@ -294,12 +282,6 @@ func update_pack(
 				_lightbar_shader_mat,
 				allow_cc
 			)
-		for cb in _chassis_batches:
-			if cb.material != null:
-				cb.material.set_shader_parameter("visual_time", elapsed_visual)
-				if sync_lighting:
-					var allow_cc_b: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
-					CarMaterials.sync_stylized_shader_materials(cb.material, null, _last_physics_config, lighting_mode, null, allow_cc_b)
 
 	var active_count: int = mini(_racer_count, racers.size())
 	var stride: int = FixedStep.POSE_STRIDE
