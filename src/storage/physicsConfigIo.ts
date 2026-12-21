@@ -28,8 +28,15 @@ export function sanitizeCustomTrackConfig(
     turns: clampInt(p.turns, d.turns, 0, 10),
     helixes: clampInt(p.helixes, d.helixes, 0, 10),
     boosters: clampInt(p.boosters, d.boosters, 0, 10),
-    lengthMeters: clampInt(p.lengthMeters, d.lengthMeters, 100, 650),
+    lengthMeters: clampInt(p.lengthMeters, d.lengthMeters, 100, 1000),
     oceanJump: clampInt(p.oceanJump, d.oceanJump, 0, 10),
+    elevationProfile:
+      p.elevationProfile === 'downhill' ||
+      p.elevationProfile === 'rolling' ||
+      p.elevationProfile === 'flat' ||
+      p.elevationProfile === 'any'
+        ? p.elevationProfile
+        : (d.elevationProfile ?? 'any'),
   };
 }
 

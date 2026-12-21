@@ -9,11 +9,12 @@ const VALID_CAMERA_ANCHORS: Array[String] = ["pack", "lead-car", "player-car", "
 const VALID_CAMERA_MOTIONS: Array[String] = ["follow", "orbit", "pass-by"]
 
 const FALLBACK_VARIETY_STYLES: Array[String] = [
-	"anything",
-	"show-jumping",
-	"jumps-slopes",
-	"stunt-park",
-	"base-jump",
+	"mixed",
+	"hill-jumps",
+	"stunts",
+	"flow",
+	"twisty",
+	"highway",
 ]
 
 const FALLBACK_VARIETY_FLEETS: Array[String] = [
@@ -40,7 +41,7 @@ const KNOWN_PRESET_KEYS: Array[String] = [
 
 
 class BuiltinCatalog extends RefCounted:
-	var schema_version: int = 3
+	var schema_version: int = 4
 	var factory_preset: PresetTypes.ShowPresetData = null
 	var builtin_presets: Array[PresetTypes.ShowPresetData] = []
 
@@ -60,7 +61,7 @@ static func load_catalog(path: String = DEFAULT_BUILTIN_PATH, use_cache: bool = 
 		catalog.builtin_presets = [clone_preset(catalog.factory_preset)]
 		return catalog
 
-	catalog.schema_version = _to_int(parsed.get("schemaVersion", 3), 3, 1, 99)
+	catalog.schema_version = _to_int(parsed.get("schemaVersion", 4), 4, 1, 99)
 
 	var raw_factory: Variant = parsed.get("factoryPreset", null)
 	if raw_factory is Dictionary:
@@ -98,12 +99,12 @@ static func load_builtin_presets(path: String = DEFAULT_BUILTIN_PATH) -> Array[P
 
 static func get_default_factory_preset() -> PresetTypes.ShowPresetData:
 	var preset := PresetTypes.ShowPresetData.new()
-	preset.schema_version = 3
+	preset.schema_version = 4
 	preset.id = "factory-default"
 	preset.name = "Rainbow Ocean Splash"
 	preset.description = "Bright toy-box race pack with ocean splashdown"
 	preset.built_in = true
-	preset.track_style_id = "anything"
+	preset.track_style_id = "mixed"
 	preset.car_count = 6
 	preset.start_mode = "race"
 	preset.fleet_id = "rainbow"
@@ -179,7 +180,9 @@ static func from_dict_sanitized(
 	out.created_at = _to_float(_pick(raw, "createdAt", "created_at", base.created_at), base.created_at, 0.0, 1e16)
 
 	var raw_style: Variant = _pick(raw, "trackStyleId", "track_style_id", base.track_style_id)
-	out.track_style_id = TrackPresets.normalize_style_id(str(raw_style)) if raw_style is String and not str(raw_style).strip_edges().is_empty() else base.track_style_id
+	var raw_style_str := str(raw_style).strip_edges() if raw_style is String else ""
+	var was_endless_style := (raw_style_str == "endless-no-finish")
+	out.track_style_id = _migrate_track_style_id(raw_style_str) if not raw_style_str.is_empty() else base.track_style_id
 
 	var raw_track: Variant = _pick(raw, "customTrack", "custom_track", null)
 	out.custom_track = _sanitize_custom_track(raw_track if raw_track is Dictionary else {}, base.custom_track)
@@ -260,6 +263,8 @@ static func from_dict_sanitized(
 		out.race_type_id = raw_run_mode
 	elif not sanitized_raw_start.is_empty():
 		out.race_type_id = sanitized_raw_start
+	elif was_endless_style:
+		out.race_type_id = "endless"
 	elif not base.race_type_id.is_empty():
 		out.race_type_id = base.race_type_id
 	elif not base.start_mode.is_empty():
@@ -271,13 +276,13 @@ static func from_dict_sanitized(
 	var raw_finish_type := _to_clean_string(_pick(raw, "finishTypeId", "finish_type_id", ""), "", 32)
 	var raw_finish_mode := _to_clean_string(_pick(raw, "finishMode", "finish_mode", ""), "", 32)
 	if not raw_finish_type.is_empty():
-		out.finish_type_id = raw_finish_type
+		out.finish_type_id = _migrate_finish_type_id(raw_finish_type)
 	elif not raw_finish_mode.is_empty():
-		out.finish_type_id = raw_finish_mode
-	elif out.track_style_id == "endless-no-finish":
-		out.finish_type_id = FinishRegistry.ENDLESS_FINISH_MODE
+		out.finish_type_id = _migrate_finish_type_id(raw_finish_mode)
+	elif was_endless_style:
+		out.finish_type_id = FinishControllerRegistry.ENDLESS_FINISH_ID
 	elif not base.finish_type_id.is_empty():
-		out.finish_type_id = base.finish_type_id
+		out.finish_type_id = _migrate_finish_type_id(base.finish_type_id)
 	else:
 		out.finish_type_id = SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID
 
@@ -346,7 +351,7 @@ static func pick_next_variety_show(
 		fallback.rule_config = next_race.default_rule_config.duplicate(true)
 	var fin_pool: Array[SceneCatalogLoader.FinishTypeMeta] = []
 	for ft in scene_catalog.finish_types:
-		if ft != null and ft.id != FinishRegistry.ENDLESS_FINISH_MODE:
+		if ft != null and ft.id != FinishControllerRegistry.ENDLESS_FINISH_ID:
 			fin_pool.append(ft)
 	if not fin_pool.is_empty():
 		var next_fin := fin_pool[idx % fin_pool.size()]
@@ -455,9 +460,40 @@ static func _sanitize_custom_track(d: Dictionary, base: PresetTypes.CustomTrackD
 	out.turns = _to_int(d.get("turns", ref.turns), ref.turns, 0, 10)
 	out.helixes = _to_int(d.get("helixes", ref.helixes), ref.helixes, 0, 10)
 	out.boosters = _to_int(d.get("boosters", ref.boosters), ref.boosters, 0, 10)
-	out.length_meters = _to_int(_pick(d, "lengthMeters", "length_meters", ref.length_meters), ref.length_meters, 100, 650)
+	out.length_meters = _to_int(_pick(d, "lengthMeters", "length_meters", ref.length_meters), ref.length_meters, 100, 1000)
 	out.ocean_jump = _to_int(_pick(d, "oceanJump", "ocean_jump", ref.ocean_jump), ref.ocean_jump, 0, 10)
+	var raw_elev := _to_clean_string(_pick(d, "elevationProfile", "elevation_profile", ref.elevation_profile), ref.elevation_profile, 24)
+	if raw_elev in ["any", "downhill", "rolling", "flat"]:
+		out.elevation_profile = raw_elev
+	else:
+		out.elevation_profile = "any"
 	return out
+
+
+static func _migrate_track_style_id(raw: String) -> String:
+	var s := raw.strip_edges()
+	match s:
+		"anything", "endless-no-finish":
+			return "mixed"
+		"show-jumping", "jumps-slopes", "base-jump", "sky-jump":
+			return "hill-jumps"
+		"grand-flow", "alpine-drift":
+			return "flow"
+		"stunt-park", "mega-loop":
+			return "stunts"
+		"mixed", "hill-jumps", "stunts", "flow", "twisty", "highway", "custom":
+			return s
+		_:
+			return "mixed"
+
+
+static func _migrate_finish_type_id(raw: String) -> String:
+	var s := raw.strip_edges().to_lower()
+	if s == "ocean-splash":
+		return FinishControllerRegistry.DEFAULT_FINISH_ID
+	if s == "endless":
+		return FinishControllerRegistry.ENDLESS_FINISH_ID
+	return s
 
 
 static func _sanitize_custom_camera(d: Dictionary, base: PresetTypes.CustomCameraRigData) -> PresetTypes.CustomCameraRigData:

@@ -35,13 +35,13 @@ import {
   DEFAULT_FINISH_TYPE_ID,
   DEFAULT_LOCATION_ID,
   DEFAULT_RACE_TYPE_ID,
-  ENDLESS_FINISH_TYPE_ID,
   SCENE_CATALOG,
   getFinishTypeMeta,
   getLocationMeta,
   getRaceTypeMeta,
   resolveFinishBinding,
 } from '../../storage/sceneCatalog';
+import { getAllowedFinishIds, isFinishAllowed } from '../../storage/envelopeResolver';
 import { BUILTIN_SHOW_PRESETS, getFactoryShowPreset } from '../../storage/showPresets';
 import type {
   CameraMode,
@@ -97,7 +97,7 @@ const QUALITY_OPTIONS: Array<{ id: GraphicsQuality; label: string }> = [
 ];
 
 const CAMERA_OPTIONS: Array<{ id: CameraMode; label: string }> = [
-  { id: 'auto', label: 'Auto' },
+  { id: 'auto', label: 'Mixed' },
   { id: 'tv', label: 'TV' },
   { id: 'chase', label: 'Chase' },
   { id: 'front', label: 'Front' },
@@ -239,10 +239,8 @@ export function RemoteControllerView({
   const activeFinishBinding = resolveFinishBinding(activeLocationId, activeFinishTypeId);
 
   const handleMixSceneCombo = () => {
-    const locations = SCENE_CATALOG.locations;
-    const raceTypes = SCENE_CATALOG.raceTypes;
-    const finishPool = SCENE_CATALOG.finishTypes.filter((f) => f.id !== ENDLESS_FINISH_TYPE_ID);
-    const finishes = finishPool.length > 0 ? finishPool : SCENE_CATALOG.finishTypes;
+    const locations = SCENE_CATALOG.stages;
+    const raceTypes = SCENE_CATALOG.events;
 
     const pickDistinct = <T extends { id: string }>(items: readonly T[], currentId: string): T => {
       if (items.length <= 1) return items[0];
@@ -252,26 +250,22 @@ export function RemoteControllerView({
     };
 
     const nextLoc = pickDistinct(locations, activeLocationId);
-    const nextRace =
-      raceTypes[Math.floor(Math.random() * raceTypes.length)] ?? raceTypes[0];
+    const nextRace = pickDistinct(raceTypes, activeRaceTypeId);
+    const allowedFinIds = getAllowedFinishIds(nextRace, SCENE_CATALOG);
+    const finishPool = SCENE_CATALOG.finishes.filter((f) => allowedFinIds.includes(f.id));
+    const finishes = finishPool.length > 0 ? finishPool : SCENE_CATALOG.finishes;
     const nextFin = pickDistinct(finishes, activeFinishTypeId);
-    const finalRace =
-      nextLoc.id === activeLocationId &&
-      nextRace.id === activeRaceTypeId &&
-      nextFin.id === activeFinishTypeId
-        ? pickDistinct(raceTypes, activeRaceTypeId)
-        : nextRace;
 
     void dispatchCommand(
       {
         type: 'set-scene-combo',
         locationId: nextLoc.id,
-        raceTypeId: finalRace.id,
+        raceTypeId: nextRace.id,
         finishTypeId: nextFin.id,
-        ruleConfig: { ...finalRace.defaultRuleConfig },
+        ruleConfig: { ...nextRace.defaultRuleConfig },
         finishConfig: { ...nextFin.defaultFinishConfig },
       },
-      `${nextLoc.name} · ${finalRace.name} · ${nextFin.name}`,
+      `${nextLoc.name} · ${nextRace.name} · ${nextFin.name}`,
     );
   };
 
@@ -607,7 +601,7 @@ export function RemoteControllerView({
                 <div className="space-y-1.5">
                   <div className="text-xs font-semibold text-slate-300">Location</div>
                   <div className="grid grid-cols-2 gap-2">
-                    {SCENE_CATALOG.locations.map((loc) => {
+                    {SCENE_CATALOG.stages.map((loc) => {
                       const active = activeLocationId === loc.id;
                       return (
                         <button
@@ -638,7 +632,7 @@ export function RemoteControllerView({
                 <div className="space-y-1.5">
                   <div className="text-xs font-semibold text-slate-300">Event Type</div>
                   <div className="grid grid-cols-2 gap-2">
-                    {SCENE_CATALOG.raceTypes.map((rt) => {
+                    {SCENE_CATALOG.events.map((rt) => {
                       const active = activeRaceTypeId === rt.id;
                       return (
                         <button
@@ -690,14 +684,16 @@ export function RemoteControllerView({
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    {SCENE_CATALOG.finishTypes.map((ft) => {
+                    {SCENE_CATALOG.finishes.map((ft) => {
                       const active = activeFinishTypeId === ft.id;
+                      const allowed = isFinishAllowed(ft, activeRaceMeta);
                       return (
                         <button
                           key={ft.id}
                           type="button"
                           data-testid={`remote-finish-type-${ft.id}`}
                           aria-pressed={active}
+                          disabled={!allowed}
                           onClick={() =>
                             void dispatchCommand(
                               {
@@ -708,10 +704,12 @@ export function RemoteControllerView({
                               `Finish: ${ft.name}`,
                             )
                           }
-                          className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-display font-bold truncate cursor-pointer ${
+                          className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-display font-bold truncate ${
                             active
-                              ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
-                              : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                              ? 'bg-[#FF5A0A] border-[#FF8547] text-white cursor-pointer'
+                              : allowed
+                                ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800 cursor-pointer'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-600 cursor-not-allowed'
                           }`}
                         >
                           {ft.name}

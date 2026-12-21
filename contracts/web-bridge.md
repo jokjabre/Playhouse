@@ -145,6 +145,7 @@ export type PlayhouseGodotEventType =
   | 'ready'
   | 'stateChanged'
   | 'diagnostics'
+  | 'hudTelemetry'
   | 'roundFinished';
 
 declare global {
@@ -187,7 +188,7 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
   "activePresetName": "Rainbow Ocean Splash",
   "locationId": "over-sea",
   "raceTypeId": "race",
-  "finishTypeId": "ocean-splash",
+  "finishTypeId": "water-splash",
   "activeFinishBinding": "native",
   "paused": false,
   "cameraMode": "tv",
@@ -208,10 +209,10 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
 | :--- | :--- | :--- | :--- |
 | `activePresetId` | `string` | Non-empty string | Active `ShowPreset.id`. |
 | `activePresetName` | `string` | Non-empty string | Active `ShowPreset.name`. |
-| `locationId` | `string` | Catalog location ID (default `"over-sea"`) | Active scene location ID. |
-| `raceTypeId` | `string` | Catalog race type ID (default `"race"`) | Active race/event rule type ID. |
-| `finishTypeId` | `string` | Catalog finish type ID (default `"ocean-splash"`) | Active finish type ID. |
-| `activeFinishBinding` | `string` | `"native"` \| `"adaptive"` \| `"none"` | Resolved binding between active `locationId` capabilities and `finishTypeId` (`"native"` when location natively supports it, `"adaptive"` when using an adaptive finish rig, `"none"` for endless/no-rig finishes). |
+| `locationId` | `string` | Catalog stage ID (default `"over-sea"`) | Active scene stage ID. |
+| `raceTypeId` | `string` | Catalog event ID (`"race"` \| `"show"` \| `"circuit"` \| `"endless"`) | Active event rule type ID. |
+| `finishTypeId` | `string` | Catalog finish ID (`"water-splash"` \| `"photoshoot-stop"` \| `"shelf-slot"` \| `"none"`) | Active finish type ID. |
+| `activeFinishBinding` | `string` | `"native"` \| `"adaptive"` \| `"none"` | Resolved binding between active `locationId` capabilities and `finishTypeId` (`"native"` when stage natively supports it, `"adaptive"` when using an adaptive finish rig, `"none"` when finish is `"none"`). |
 | `paused` | `boolean` | `true` \| `false` | Whether simulation stepping is paused. |
 | `cameraMode` | `string` | `"auto"` \| `"tv"` \| `"chase"` \| `"front"` \| `"flyby"` \| `"hood"` \| `"custom"` | Active canonical camera mode. |
 | `lightingMode` | `string` | `"day"` \| `"sunset"` \| `"night"` | Active lighting preset. |
@@ -245,6 +246,23 @@ Emitted on a **~0.5 second interval (~2 Hz)** while running on Web so the React 
 | `triangles` | `number` | Integer primitives/triangles rendered in frame (`RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)`). |
 | `canvasWidth` | `number` | Current Godot viewport/canvas pixel width. |
 | `canvasHeight` | `number` | Current Godot viewport/canvas pixel height. |
+
+### 3.3.1 `hudTelemetry` (~4 Hz)
+Emitted on a **~0.25 second interval (~4 Hz)** during active gameplay (skipped inside Garage Showroom) using pre-allocated dictionaries on Godot so React Studio can render event HUD cues (`lap-counter`, `countdown`, `score-feed`, `group-status`) without per-frame allocations.
+
+```json
+{
+  "hud": ["lap-counter", "group-status"],
+  "eventId": "circuit",
+  "lapCurrent": 2,
+  "lapTotal": 3,
+  "countdownSec": 0,
+  "leaderScore": 0,
+  "aliveCount": 6,
+  "totalCount": 6,
+  "groupStatus": {}
+}
+```
 
 ### 3.4 `roundFinished`
 Emitted when a non-endless round finishes (`ShowDirector.round_finished`), carrying the exact `RaceSnapshot` schema (`src/types/index.ts` / `SimTypes.RaceSnapshotData`):
@@ -286,7 +304,8 @@ Emitted when a non-endless round finishes (`ShowDirector.round_finished`), carry
 | `isNewBest` | `boolean` | Whether this run set a new personal best. |
 | `topSpeedKmh` | `number` | Scale km/h top speed reached by the player/spotlight car. |
 | `peakGForce` | `number` | Peak G-force experienced during the run. |
-| `standings` | `Array<StandingEntry>` | Ordered standings list containing `id`, `name`, `isPlayer`, `paintHex`, `finished`, `finishTime`, `progress` (`0..1`), and `topSpeedKmh`. |
+| `scoringMode` | `string?` | Optional active event scoring mode (`"race-order"`, `"survival"`, `"points"`, etc.). |
+| `standings` | `Array<StandingEntry>` | Ordered standings list containing `id`, `name`, `isPlayer`, `paintHex`, `finished`, `finishTime`, `progress` (`0..1`), `topSpeedKmh`, plus optional `score`, `eliminated`, `teamId`, and `finishReason`. |
 
 ---
 

@@ -9,11 +9,12 @@ import {
 import type { FleetPresetId, LightingMode, ShowPreset } from '../types';
 
 const FALLBACK_TRACK_STYLES: readonly string[] = [
-  'anything',
-  'show-jumping',
-  'jumps-slopes',
-  'stunt-park',
-  'base-jump',
+  'mixed',
+  'hill-jumps',
+  'stunts',
+  'flow',
+  'twisty',
+  'highway',
 ];
 
 const FALLBACK_FLEETS: readonly FleetPresetId[] = [
@@ -51,9 +52,9 @@ export function pickNextVarietyShow(
   const fleetIdx = idx % FALLBACK_FLEETS.length;
   const lightingMode: LightingMode = roundIndex % 3 === 0 ? 'sunset' : 'day';
 
-  const locations = SCENE_CATALOG.locations;
-  const raceTypes = SCENE_CATALOG.raceTypes;
-  const finishPool = SCENE_CATALOG.finishTypes.filter((f) => f.id !== ENDLESS_FINISH_TYPE_ID);
+  const locations = SCENE_CATALOG.stages;
+  const raceTypes = SCENE_CATALOG.events.filter((e) => e.topology !== 'endless');
+  const finishPool = SCENE_CATALOG.finishes.filter((f) => f.id !== ENDLESS_FINISH_TYPE_ID);
   const nextLocation = locations[idx % Math.max(1, locations.length)];
   const nextRace = raceTypes[idx % Math.max(1, raceTypes.length)];
   const nextFinish = finishPool[idx % Math.max(1, finishPool.length)];

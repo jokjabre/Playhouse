@@ -49,6 +49,8 @@ var _qr_code_lbl: Label = null
 var _qr_update_tag: PanelContainer = null
 
 var _exit_hint_pill: PanelContainer = null
+var _event_hud_pill: PanelContainer = null
+var _event_hud_lbl: Label = null
 
 var _bar_panel: PanelContainer = null
 var _buttons: Array[Button] = []
@@ -237,6 +239,37 @@ func show_exit_hint() -> void:
 		_exit_hint_pill.visible = true
 
 
+func set_hud_telemetry(telemetry: Dictionary) -> void:
+	if _event_hud_pill == null or _event_hud_lbl == null:
+		return
+	var raw_tags: Variant = telemetry.get("hud", [])
+	var parts: PackedStringArray = PackedStringArray()
+	if raw_tags is Array:
+		if raw_tags.has("lap-counter"):
+			var lap_total: int = int(telemetry.get("lapTotal", 0))
+			if lap_total > 0:
+				var lap_cur: int = clampi(int(telemetry.get("lapCurrent", 1)), 1, lap_total)
+				parts.append("LAP %d/%d" % [lap_cur, lap_total])
+		if raw_tags.has("countdown"):
+			var sec: float = float(telemetry.get("countdownSec", 0.0))
+			if sec > 0.0:
+				parts.append("%ds" % int(ceilf(sec)))
+		if raw_tags.has("score-feed"):
+			var pts: float = float(telemetry.get("leaderScore", 0.0))
+			if pts > 0.0:
+				parts.append("%d PTS" % int(roundf(pts)))
+		if raw_tags.has("group-status"):
+			var total: int = int(telemetry.get("totalCount", 0))
+			if total > 0:
+				var alive: int = int(telemetry.get("aliveCount", total))
+				parts.append("%d/%d LEFT" % [alive, total])
+	if parts.is_empty():
+		_event_hud_pill.visible = false
+	else:
+		_event_hud_lbl.text = "  ·  ".join(parts)
+		_event_hud_pill.visible = true
+
+
 func show_controls(focus_idx: int = -1) -> void:
 	_controls_visible = true
 	_bar_idle_timer = BAR_AUTO_HIDE_SEC
@@ -392,6 +425,7 @@ func _activate_button(idx: int) -> void:
 func _build_layout() -> void:
 	_build_top_left_badge()
 	_build_top_right_qr_pill()
+	_build_event_hud_pill()
 	_build_exit_hint_pill()
 	_build_bottom_control_bar()
 
@@ -550,6 +584,34 @@ func _build_exit_hint_pill() -> void:
 	lbl.add_theme_font_size_override("font_size", 20)
 	lbl.add_theme_color_override("font_color", Color(0.98, 0.95, 0.80))
 	_exit_hint_pill.add_child(lbl)
+
+
+func _build_event_hud_pill() -> void:
+	_event_hud_pill = PanelContainer.new()
+	_event_hud_pill.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_event_hud_pill.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_event_hud_pill.offset_top = 40.0
+	_event_hud_pill.offset_bottom = 86.0
+	_event_hud_pill.visible = false
+	_event_hud_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.08, 0.15, 0.78)
+	sb.border_color = Color(0.24, 0.34, 0.50, 0.55)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 20
+	sb.content_margin_right = 20
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	_event_hud_pill.add_theme_stylebox_override("panel", sb)
+	add_child(_event_hud_pill)
+
+	_event_hud_lbl = Label.new()
+	_event_hud_lbl.text = ""
+	_event_hud_lbl.add_theme_font_size_override("font_size", 20)
+	_event_hud_lbl.add_theme_color_override("font_color", Color(0.98, 0.80, 0.08))
+	_event_hud_pill.add_child(_event_hud_lbl)
 
 
 func _build_bottom_control_bar() -> void:

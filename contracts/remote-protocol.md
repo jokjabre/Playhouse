@@ -113,9 +113,9 @@ Exact fields (matching `src/types/index.ts`):
 | `roomCode` | `string` | 6-char uppercase code | Active room code. |
 | `activePresetName` | `string` | e.g. `"Rainbow Ocean Splash"` | Display name of the active show preset. |
 | `activePresetId` | `string` | e.g. `"builtin-tv-rainbow"` | ID of the active show preset. |
-| `locationId` | `string` *(optional)* | Catalog location ID (default `"over-sea"`) | Active scene location ID. |
-| `raceTypeId` | `string` *(optional)* | Catalog race type ID (default `"race"`) | Active race/event rule type ID. |
-| `finishTypeId` | `string` *(optional)* | Catalog finish type ID (default `"ocean-splash"`) | Active finish type ID. |
+| `locationId` | `string` *(optional)* | Catalog stage ID (default `"over-sea"`) | Active scene stage ID. |
+| `raceTypeId` | `string` *(optional)* | Catalog event ID (`"race"` \| `"show"` \| `"circuit"` \| `"endless"`) | Active event rule type ID. |
+| `finishTypeId` | `string` *(optional)* | Catalog finish ID (`"water-splash"` \| `"photoshoot-stop"` \| `"shelf-slot"` \| `"none"`) | Active finish type ID. |
 | `fleetId` | `string` | `"rainbow"` \| `"police-chase"` \| `"fire-rescue"` \| `"emergency-mix"` \| `"muscle-monster"` \| `"all-police"` \| `"custom"` | Active fleet preset ID. |
 | `cameraMode` | `string` | `"auto"` \| `"tv"` \| `"chase"` \| `"front"` \| `"flyby"` \| `"hood"` \| `"custom"` | Active camera mode. |
 | `sirenMode` | `string` | `"off"` \| `"smart"` \| `"continuous"` | Active siren mode. |

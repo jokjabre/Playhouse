@@ -3,17 +3,17 @@
 | Plan | Phase / Wave | Status | Details |
 |---|---|---|---|
 | fragment-foundation | | | 4-pillar catalog, unified Godot engine bricks, Mixed `auto` camera & matching Studio/TV/Remote UI |
-| | Phase 1 / Wave 1.1: Shared Catalog, Schema & TypeScript Parity | not started | v4 `scene-catalog.json`, schema cleanup, TS filter/envelope resolver & tests |
-| | Phase 2 / Wave 2.1: Unified Registries & Godot Envelope Resolver | not started | Fold `RunModeRegistry`/`FinishRegistry`, build `EnvelopeResolver` & group quotas |
-| | Phase 3 / Wave 3.1: Canonical Track Styles, Marathon & Elevation | not started | 6 clean styles, `marathon` 650–1000m, `downhill`/`rolling`/`flat`, `endless` topology |
-| | Phase 3 / Wave 3.2: Wire, Style & Verify `circuit` Topology | not started | Style/length/width/elevation support in `TrackCircuitBuilder` + headless tests |
-| | Phase 4 / Wave 4.1: Start Formations, Start States & Takeoffs | not started | `single-file`, `split-rows`, `head-start`, `rolling`, `drop-in`, `staggered`, `waves` |
-| | Phase 4 / Wave 4.2: AI Behaviors, Physics Modifiers & Interactions | not started | Rename `cop`→`pursuer`, add `overtaker`/`aggressive`/`high-grip`/`ghost`, tune dormant AI |
-| | Phase 4 / Wave 4.3: Round End, Periodic Eliminations & Scoring | not started | `time-limit`, `last-each-lap`/`last-every`, `first-finishes`, `last-standing`, `group-resolved`, scoring |
-| | Phase 5 / Wave 5.1: Mixed `auto` Camera Director & Focus Modes | not started | Track/event-biased Mixed `auto` director + `chase-pair`, `bubble-last`, `action-leader` |
-| | Phase 6 / Wave 6.1: Envelope-Aware Web Studio & Remote UI | not started | Updated pickers, Track length/width/elevation controls, HUD cues, Surprise Mix |
-| | Phase 6 / Wave 6.2: Godot Native TV HUD & Bridge Telemetry | not started | Live event HUD telemetry (`lap-counter`, `countdown`, `score-feed`, `group-status`) |
-| | Phase 7 / Wave 7.1: Full Build, Visual Verification & Catalog Sync | not started | Lint/tests/Web export, live smoke test across events/styles, update `CATALOG.md` statuses |
+| | Phase 1 / Wave 1.1: Shared Catalog, Schema & TypeScript Parity | finished | v4 `scene-catalog.json`, schema cleanup, TS filter/envelope resolver & tests |
+| | Phase 2 / Wave 2.1: Unified Registries & Godot Envelope Resolver | finished | Fold `RunModeRegistry`/`FinishRegistry`, build `EnvelopeResolver` & group quotas |
+| | Phase 3 / Wave 3.1: Canonical Track Styles, Marathon & Elevation | finished | 6 clean styles, `marathon` 650–1000m, `downhill`/`rolling`/`flat`, `endless` topology |
+| | Phase 3 / Wave 3.2: Wire, Style & Verify `circuit` Topology | finished | Style/length/width/elevation support in `TrackCircuitBuilder` + headless tests |
+| | Phase 4 / Wave 4.1: Start Formations, Start States & Takeoffs | finished | `single-file`, `split-rows`, `head-start`, `rolling`, `drop-in`, `staggered`, `waves` |
+| | Phase 4 / Wave 4.2: AI Behaviors, Physics Modifiers & Interactions | finished | Rename `cop`→`pursuer`, add `overtaker`/`aggressive`/`high-grip`/`ghost`, tune dormant AI |
+| | Phase 4 / Wave 4.3: Round End, Periodic Eliminations & Scoring | finished | `time-limit`, `last-each-lap`/`last-every`, `first-finishes`, `last-standing`, `group-resolved`, scoring |
+| | Phase 5 / Wave 5.1: Mixed `auto` Camera Director & Focus Modes | finished | Track/event-biased Mixed `auto` director + `chase-pair`, `bubble-last`, `action-leader` |
+| | Phase 6 / Wave 6.1: Envelope-Aware Web Studio & Remote UI | finished | Updated pickers, Track length/width/elevation controls, HUD cues, Surprise Mix |
+| | Phase 6 / Wave 6.2: Godot Native TV HUD & Bridge Telemetry | finished | Live event HUD telemetry (`lap-counter`, `countdown`, `score-feed`, `group-status`) |
+| | Phase 7 / Wave 7.1: Full Build, Visual Verification & Catalog Sync | started | Lint/tests/Web export, live smoke test across events/styles, update `CATALOG.md` statuses |
 | | | | |
 | post-foundation-backlog | | | Postponed & planned features layered cleanly after `fragment-foundation` |
 | | Phase 1 / Wave 1.1: Circuit Stunts & Jumps | not started | Vertical loops, ski-jumps & gap jumps inside `TrackCircuitBuilder` |

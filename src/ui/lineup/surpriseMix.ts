@@ -1,9 +1,10 @@
 import { FLEET_PRESETS } from '../../entities';
 import {
-  DEFAULT_FINISH_TYPE_ID,
   DEFAULT_LOCATION_ID,
   DEFAULT_RACE_TYPE_ID,
-  ENDLESS_FINISH_TYPE_ID,
+  getAllowedFinishIds,
+  getAllowedTrackStyleIds,
+  resolvePresetEnvelope,
   SCENE_CATALOG,
 } from '../../storage';
 import type { ShowPreset } from '../../types';
@@ -28,57 +29,67 @@ export function applySurpriseMix(
   const currentRaceTypeId = resolveCurrentRaceTypeId(prev);
   const currentFinishTypeId = resolveCurrentFinishTypeId(prev);
 
-  const locations = SCENE_CATALOG.locations;
-  const raceTypes = SCENE_CATALOG.raceTypes;
-  const nonEndlessFinishes = SCENE_CATALOG.finishTypes.filter(
-    (ft) => ft.id !== ENDLESS_FINISH_TYPE_ID,
-  );
-  const finishPool =
-    nonEndlessFinishes.length > 0 ? nonEndlessFinishes : SCENE_CATALOG.finishTypes;
+  const locations = SCENE_CATALOG.stages;
+  const raceTypes = SCENE_CATALOG.events;
 
   const locIdx = locations.findIndex((loc) => loc.id === currentLocationId);
   const raceIdx = raceTypes.findIndex((rt) => rt.id === currentRaceTypeId);
-  const finIdx = finishPool.findIndex((ft) => ft.id === currentFinishTypeId);
   const fleetIdx = FLEET_PRESETS.findIndex((fleet) => fleet.id === prev.fleetId);
 
   const nextLoc = locations[rollDistinctIndex(locations.length, locIdx, rng)] ?? locations[0];
-  const nextRace = raceTypes[Math.floor(rng() * raceTypes.length)] ?? raceTypes[0];
+  const nextRace = raceTypes[rollDistinctIndex(raceTypes.length, raceIdx, rng)] ?? raceTypes[0];
+
+  const allowedFinishIds = getAllowedFinishIds(nextRace, SCENE_CATALOG);
+  const finishPool = SCENE_CATALOG.finishes.filter((ft) => allowedFinishIds.includes(ft.id));
+  const finIdx = finishPool.findIndex((ft) => ft.id === currentFinishTypeId);
   const nextFin =
-    finishPool[rollDistinctIndex(finishPool.length, finIdx, rng)] ?? finishPool[0];
+    finishPool[rollDistinctIndex(finishPool.length, finIdx, rng)] ??
+    finishPool[0] ??
+    SCENE_CATALOG.finishes[0];
+
+  const allowedStyleIds = getAllowedTrackStyleIds(nextRace, SCENE_CATALOG);
+  const styleIdx = allowedStyleIds.indexOf(prev.trackStyleId);
+  const nextStyleId =
+    allowedStyleIds.length > 0
+      ? allowedStyleIds[rollDistinctIndex(allowedStyleIds.length, styleIdx, rng)]
+      : 'mixed';
+
   const nextFleet =
     FLEET_PRESETS[rollDistinctIndex(FLEET_PRESETS.length, fleetIdx, rng)] ?? FLEET_PRESETS[0];
 
-  const unchanged =
-    nextLoc?.id === currentLocationId &&
-    nextRace?.id === currentRaceTypeId &&
-    nextFin?.id === currentFinishTypeId &&
-    nextFleet?.id === prev.fleetId;
-
-  const finalRace =
-    unchanged && raceTypes.length > 1
-      ? raceTypes[rollDistinctIndex(raceTypes.length, raceIdx, rng)]
-      : nextRace;
-
-  const nextFinishId = nextFin?.id ?? DEFAULT_FINISH_TYPE_ID;
-  const nextRaceId = finalRace?.id ?? DEFAULT_RACE_TYPE_ID;
-  const nextTrackStyle =
-    nextFinishId === ENDLESS_FINISH_TYPE_ID
-      ? 'endless-no-finish'
-      : prev.trackStyleId === 'endless-no-finish'
-        ? 'anything'
-        : prev.trackStyleId;
-
-  return {
+  const nextRaceId = nextRace?.id ?? DEFAULT_RACE_TYPE_ID;
+  const draft: ShowPreset = {
     ...prev,
     locationId: nextLoc?.id ?? DEFAULT_LOCATION_ID,
     raceTypeId: nextRaceId,
     runMode: nextRaceId,
     startMode: nextRaceId === 'show' ? 'show' : 'race',
-    finishTypeId: nextFinishId,
-    finishMode: nextFinishId,
-    trackStyleId: nextTrackStyle,
+    finishTypeId: nextFin?.id ?? nextRace?.envelope.defaultFinish ?? 'water-splash',
+    finishMode: nextFin?.id ?? nextRace?.envelope.defaultFinish ?? 'water-splash',
+    trackStyleId: nextStyleId,
     fleetId: nextFleet?.id ?? prev.fleetId,
-    ruleConfig: finalRace ? { ...finalRace.defaultRuleConfig } : {},
+    ruleConfig: nextRace ? { ...nextRace.defaultRuleConfig } : {},
     finishConfig: nextFin ? { ...nextFin.defaultFinishConfig } : {},
+  };
+
+  const resolved = resolvePresetEnvelope(draft, SCENE_CATALOG);
+  return {
+    ...draft,
+    finishTypeId: resolved.finishId,
+    finishMode: resolved.finishId,
+    trackStyleId: resolved.trackStyleId,
+    carCount: resolved.carCount,
+    customTrack: {
+      ...draft.customTrack,
+      lengthMeters: resolved.lengthMeters,
+      elevationProfile:
+        draft.customTrack.elevationProfile && draft.customTrack.elevationProfile !== 'any'
+          ? resolved.elevation
+          : 'any',
+    },
+    physics: {
+      ...draft.physics,
+      trackLanes: resolved.trackLanes,
+    },
   };
 }

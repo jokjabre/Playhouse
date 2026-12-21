@@ -20,6 +20,7 @@ var _pose: CameraPose = CameraPose.new()
 var _target_pose: CameraTargetPose = CameraTargetPose.new()
 var _shared: GameplaySharedFrame = GameplaySharedFrame.new()
 var _solo_pool: Array = [null]
+var _pair_pool: Array = [null, null]
 var _broadcast_shots: CameraBroadcastShots = CameraBroadcastShots.new()
 var _custom_rig: CameraCustomRig = CameraCustomRig.new()
 
@@ -247,12 +248,13 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		pose_out.fov = 46.0
 		return pose_out
 
+	var focus_mode: String = ctx.focus_mode if not ctx.focus_mode.is_empty() else "pack-or-player"
 	var resolved_focus: Variant = ctx.focus_car
 	if resolved_focus == null:
 		resolved_focus = ctx.active_show_car if ctx.active_show_car != null else sorted_pool[0]
-	if ctx.active_show_car == null and ctx.exclude_finished_racers and not sorted_pool.is_empty():
-		if CameraDirector.is_racer_camera_excluded(resolved_focus, true):
-			resolved_focus = CameraDirector.find_first_active_racer(sorted_pool, true)
+	if ctx.active_show_car == null and not sorted_pool.is_empty():
+		if CameraDirector.is_racer_camera_excluded(resolved_focus, ctx.exclude_finished_racers):
+			resolved_focus = CameraDirector.find_first_active_racer(sorted_pool, ctx.exclude_finished_racers)
 
 	var rig_anchor: String = ctx.custom_camera.anchor if ctx.custom_camera != null else "pack"
 	var is_pack_mode: bool = (
@@ -263,9 +265,19 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	)
 
 	var camera_pool: Array = sorted_pool
+	var override_focus_pool: bool = false
 	if ctx.active_show_car != null:
 		_solo_pool[0] = ctx.active_show_car
 		camera_pool = _solo_pool
+		override_focus_pool = true
+	elif focus_mode == "chase-pair" and _populate_chase_pair_pool(ctx, sorted_pool):
+		camera_pool = _pair_pool
+		resolved_focus = _pair_pool[1]
+		override_focus_pool = true
+	elif (focus_mode == "bubble-last" or focus_mode == "action-leader") and resolved_focus != null:
+		_solo_pool[0] = resolved_focus
+		camera_pool = _solo_pool
+		override_focus_pool = true
 	elif not is_pack_mode and CameraDirector.read_is_player(resolved_focus):
 		var active_lead: Variant = (
 			CameraDirector.find_first_active_racer(sorted_pool, ctx.exclude_finished_racers)
@@ -291,7 +303,7 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		ctx.exclude_finished_racers and ctx.active_show_car == null
 	)
 
-	var use_lead_focus: bool = ctx.camera_mode == "tv" or ctx.camera_mode == "auto" or ctx.camera_mode == "front"
+	var use_lead_focus: bool = (not override_focus_pool) and (ctx.camera_mode == "tv" or ctx.camera_mode == "auto" or ctx.camera_mode == "front")
 	var cam_focus: Variant = lead_group.lead_car if use_lead_focus else resolved_focus
 	if cam_focus == null:
 		cam_focus = lead_group.lead_car
@@ -411,6 +423,63 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	return pose_out
 
 
+func _populate_chase_pair_pool(ctx: CameraFrameContext, pool: Array) -> bool:
+	var best_pursuer: Variant = null
+	var best_target: Variant = null
+	var best_dist: float = INF
+	var loop_len: float = ctx.course.total_length if (ctx.course != null and ctx.course.is_closed_loop) else 0.0
+	var excl_fin: bool = ctx.exclude_finished_racers
+
+	for i in range(pool.size()):
+		var p: Variant = pool[i]
+		if CameraDirector.is_racer_camera_excluded(p, excl_fin):
+			continue
+		var p_role := _read_string_prop(p, &"role_id")
+		if p_role != "pursuer" and p_role != "cop":
+			continue
+		var p_team: int = _read_int_prop(p, &"team_id", 0)
+		var p_s: float = CameraDirector.read_s(p)
+		for j in range(pool.size()):
+			var t: Variant = pool[j]
+			if t == p or CameraDirector.is_racer_camera_excluded(t, excl_fin):
+				continue
+			if _read_int_prop(t, &"team_id", 0) == p_team:
+				continue
+			var d: float = absf(SpatialIndex.signed_s_delta(p_s, CameraDirector.read_s(t), loop_len))
+			if d < best_dist:
+				best_dist = d
+				best_pursuer = p
+				best_target = t
+
+	if best_pursuer != null and best_target != null:
+		_pair_pool[0] = best_pursuer
+		_pair_pool[1] = best_target
+		return true
+	return false
+
+
+static func _read_string_prop(obj: Variant, prop: StringName) -> String:
+	if obj == null:
+		return ""
+	if obj is Dictionary:
+		return str((obj as Dictionary).get(String(prop), ""))
+	if obj is Object:
+		var v: Variant = (obj as Object).get(prop)
+		return str(v) if v != null else ""
+	return ""
+
+
+static func _read_int_prop(obj: Variant, prop: StringName, fallback: int = 0) -> int:
+	if obj == null:
+		return fallback
+	if obj is Dictionary:
+		return int((obj as Dictionary).get(String(prop), fallback))
+	if obj is Object:
+		var v: Variant = (obj as Object).get(prop)
+		return int(v) if v != null else fallback
+	return fallback
+
+
 static func _clamp_camera_to_aabb(pos: Vector3, bounds: AABB, min_y: float, max_y: float) -> Vector3:
 	var lo: Vector3 = bounds.position
 	var hi: Vector3 = bounds.position + bounds.size
@@ -423,4 +492,5 @@ static func _clamp_camera_to_aabb(pos: Vector3, bounds: AABB, min_y: float, max_
 		clampf(pos.y, lo_y, hi_y),
 		clampf(pos.z, lo.z, hi.z)
 	)
+
 

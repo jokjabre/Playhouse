@@ -1,38 +1,273 @@
 {
-  "schemaVersion": 1,
-  "locations": [
+  "schemaVersion": 4,
+  "topologies": [
+    {
+      "id": "sprint",
+      "name": "Sprint",
+      "traits": ["ribbon", "has-finish", "single-run"],
+      "defaultElevation": "downhill",
+      "description": "Point-to-point track from start gate to finish line."
+    },
+    {
+      "id": "circuit",
+      "name": "Circuit",
+      "traits": ["ribbon", "has-finish", "looping"],
+      "defaultElevation": "rolling",
+      "description": "Closed-loop lap track with optional tangent-matched finish spur."
+    },
+    {
+      "id": "endless",
+      "name": "Endless",
+      "traits": ["ribbon", "infinite"],
+      "defaultElevation": "rolling",
+      "description": "Infinite streamed track pruned behind the pack; no finish line."
+    }
+  ],
+  "trackStyles": [
+    {
+      "id": "mixed",
+      "name": "Mixed",
+      "subtitle": "Balanced unscripted mix of loops, jumps, slopes, curves & helixes",
+      "badge": "Pure Seed",
+      "traits": ["has-jumps", "has-loops", "has-turns", "has-gaps"],
+      "autoCameraBias": { "tv": 1.0, "chase": 1.0, "front": 0.9, "flyby": 1.1, "hood": 0.85, "orbit": 0.95, "loop-crane": 1.15 }
+    },
+    {
+      "id": "hill-jumps",
+      "name": "Hill Jumps",
+      "subtitle": "Rolling hills, plunges, ski-jumps & gap jumps — no loops",
+      "badge": "Air & Hills",
+      "traits": ["has-jumps", "has-gaps"],
+      "autoCameraBias": { "tv": 1.0, "chase": 0.9, "front": 0.85, "flyby": 1.35, "hood": 0.75, "orbit": 1.05, "loop-crane": 0.0 }
+    },
+    {
+      "id": "stunts",
+      "name": "Stunts",
+      "subtitle": "Multi-loop streaks, flywheel boosters & dramatic sky jumps",
+      "badge": "Stunts",
+      "traits": ["has-loops", "has-jumps", "has-gaps"],
+      "autoCameraBias": { "tv": 0.95, "chase": 0.95, "front": 0.8, "flyby": 1.25, "hood": 0.9, "orbit": 1.0, "loop-crane": 1.4 }
+    },
+    {
+      "id": "flow",
+      "name": "Flow",
+      "subtitle": "Sweeping curves, hills, banked bends & helixes — no jumps or loops",
+      "badge": "Scenic",
+      "traits": ["has-turns", "continuous-road", "high-speed"],
+      "autoCameraBias": { "tv": 1.0, "chase": 1.2, "front": 0.95, "flyby": 0.65, "hood": 1.05, "orbit": 1.2, "loop-crane": 0.0 }
+    },
+    {
+      "id": "twisty",
+      "name": "Twisty",
+      "subtitle": "Tight banked turns, hairpins & S-chicanes — no jumps or loops",
+      "badge": "Technical",
+      "traits": ["has-turns", "tight-turns", "continuous-road"],
+      "autoCameraBias": { "tv": 0.9, "chase": 1.35, "front": 0.85, "flyby": 0.5, "hood": 1.25, "orbit": 0.85, "loop-crane": 0.0 }
+    },
+    {
+      "id": "highway",
+      "name": "Highway",
+      "subtitle": "Long fast straights, gentle bends & boosters — no jumps or loops",
+      "badge": "Top Speed",
+      "traits": ["continuous-road", "high-speed"],
+      "autoCameraBias": { "tv": 0.95, "chase": 1.1, "front": 1.2, "flyby": 0.75, "hood": 1.15, "orbit": 1.3, "loop-crane": 0.0 }
+    }
+  ],
+  "lengthBuckets": [
+    { "id": "short", "name": "Short", "minMeters": 120, "maxMeters": 240, "defaultMeters": 190 },
+    { "id": "medium", "name": "Medium", "minMeters": 240, "maxMeters": 440, "defaultMeters": 340 },
+    { "id": "long", "name": "Long", "minMeters": 440, "maxMeters": 650, "defaultMeters": 540 },
+    { "id": "marathon", "name": "Marathon", "minMeters": 650, "maxMeters": 1000, "defaultMeters": 800 }
+  ],
+  "widthBuckets": [
+    { "id": "single", "name": "Single", "minLanes": 1, "maxLanes": 1, "defaultLanes": 1 },
+    { "id": "narrow", "name": "Narrow", "minLanes": 2, "maxLanes": 3, "defaultLanes": 3 },
+    { "id": "medium", "name": "Medium", "minLanes": 4, "maxLanes": 6, "defaultLanes": 5 },
+    { "id": "wide", "name": "Wide", "minLanes": 7, "maxLanes": 10, "defaultLanes": 7 }
+  ],
+  "elevations": [
+    { "id": "downhill", "name": "Downhill", "description": "Net descending gravity run." },
+    { "id": "rolling", "name": "Rolling", "description": "Undulating ups and downs around a steady band." },
+    { "id": "flat", "name": "Flat", "description": "Level deck with minimal verticality." }
+  ],
+  "chassisTags": [
+    { "id": "racer", "name": "Racer", "chassis": ["twin-mill", "apex-proto", "baja-gt"] },
+    { "id": "police", "name": "Police", "chassis": ["police-cruiser"] },
+    { "id": "emergency", "name": "Emergency", "chassis": ["police-cruiser", "fire-truck", "ambulance"] },
+    { "id": "heavy", "name": "Heavy", "chassis": ["monster-truck", "fire-truck", "santa-camper"] }
+  ],
+  "stages": [
     {
       "id": "over-sea",
       "name": "Over Sea",
       "category": "open",
       "capabilities": ["open-water", "sky-open"],
       "defaultLighting": "day",
-      "recommendedFinishes": ["ocean-splash", "photoshoot-stop", "shelf-slot", "endless"]
+      "allowedTopologies": "any",
+      "allowedElevations": "any",
+      "maxWidth": "wide",
+      "recommendedFinishes": ["water-splash", "photoshoot-stop", "shelf-slot", "none"],
+      "autoCameraBias": {}
     }
   ],
-  "raceTypes": [
+  "events": [
     {
       "id": "race",
       "name": "Pack Race",
-      "topology": "open-ended",
+      "topology": "sprint",
       "supportsManualDrive": true,
-      "defaultRuleConfig": {}
+      "envelope": {
+        "stage": "any",
+        "topology": "sprint",
+        "trackStyle": "any",
+        "length": "any",
+        "width": "any",
+        "elevation": "any",
+        "finish": "not [none]",
+        "defaultFinish": "water-splash",
+        "carCount": "1..16"
+      },
+      "castGroups": [
+        { "id": "all", "visual": "any", "quota": { "mode": "rest" }, "ai": "neutral", "modifiers": ["standard"] }
+      ],
+      "placement": "centered-grid",
+      "startState": "standing",
+      "takeoff": "simultaneous",
+      "boundaries": "inherit",
+      "oob": "respawn",
+      "collisions": "standard-bounce",
+      "hazards": "none",
+      "finishTrigger": "cross-line",
+      "periodicElimination": "none",
+      "roundEnd": "all-done",
+      "scoring": "race-order",
+      "cameraFocus": "pack-or-player",
+      "autoCameraBias": {},
+      "hud": ["standard"],
+      "defaultRuleConfig": {},
+      "tunables": []
     },
     {
       "id": "show",
       "name": "Spotlight Show",
-      "topology": "open-ended",
+      "topology": "sprint",
       "supportsManualDrive": true,
+      "envelope": {
+        "stage": "any",
+        "topology": "sprint",
+        "trackStyle": "any",
+        "length": "any",
+        "width": "any",
+        "elevation": "any",
+        "finish": "not [none]",
+        "defaultFinish": "water-splash",
+        "carCount": "1..16"
+      },
+      "castGroups": [
+        { "id": "all", "visual": "any", "quota": { "mode": "rest" }, "ai": "neutral", "modifiers": ["standard"] }
+      ],
+      "placement": "centered-grid",
+      "startState": "standing",
+      "takeoff": "one-by-one",
+      "boundaries": "inherit",
+      "oob": "respawn",
+      "collisions": "standard-bounce",
+      "hazards": "none",
+      "finishTrigger": "cross-line",
+      "periodicElimination": "none",
+      "roundEnd": "all-done",
+      "scoring": "race-order",
+      "cameraFocus": "active-solo",
+      "autoCameraBias": { "tv": 1.15, "flyby": 1.2 },
+      "hud": ["standard"],
       "defaultRuleConfig": {
         "staggeredSolo": true
-      }
+      },
+      "tunables": []
+    },
+    {
+      "id": "circuit",
+      "name": "Circuit Race",
+      "topology": "circuit",
+      "supportsManualDrive": true,
+      "envelope": {
+        "stage": "any",
+        "topology": "circuit",
+        "trackStyle": "any(continuous-road)",
+        "length": "short..marathon",
+        "width": "narrow..",
+        "elevation": ["rolling", "flat"],
+        "finish": "any",
+        "defaultFinish": "water-splash",
+        "carCount": "2..16"
+      },
+      "castGroups": [
+        { "id": "all", "visual": "any", "quota": { "mode": "rest" }, "ai": "overtaker", "modifiers": ["standard"] }
+      ],
+      "placement": "centered-grid",
+      "startState": "standing",
+      "takeoff": "simultaneous",
+      "boundaries": "inherit",
+      "oob": "respawn",
+      "collisions": "standard-bounce",
+      "hazards": "none",
+      "finishTrigger": "n-laps",
+      "periodicElimination": "none",
+      "roundEnd": "all-done",
+      "scoring": "race-order",
+      "cameraFocus": "pack-or-player",
+      "autoCameraBias": { "chase": 1.25, "orbit": 1.15, "hood": 1.1 },
+      "hud": ["standard", "lap-counter"],
+      "defaultRuleConfig": {
+        "laps": 3
+      },
+      "tunables": [
+        { "key": "laps", "label": "Laps", "type": "int", "min": 1, "max": 10, "default": 3 }
+      ]
+    },
+    {
+      "id": "endless",
+      "name": "Endless Run",
+      "topology": "endless",
+      "supportsManualDrive": true,
+      "envelope": {
+        "stage": "any",
+        "topology": "endless",
+        "trackStyle": "any",
+        "length": "any",
+        "width": "any",
+        "elevation": ["downhill", "rolling", "flat"],
+        "finish": "none",
+        "defaultFinish": "none",
+        "carCount": "1..16"
+      },
+      "castGroups": [
+        { "id": "all", "visual": "any", "quota": { "mode": "rest" }, "ai": "neutral", "modifiers": ["standard"] }
+      ],
+      "placement": "centered-grid",
+      "startState": "standing",
+      "takeoff": "simultaneous",
+      "boundaries": "inherit",
+      "oob": "respawn",
+      "collisions": "standard-bounce",
+      "hazards": "none",
+      "finishTrigger": "never",
+      "periodicElimination": "none",
+      "roundEnd": "never",
+      "scoring": "race-order",
+      "cameraFocus": "pack-or-player",
+      "autoCameraBias": { "chase": 1.1, "orbit": 1.1, "flyby": 1.0 },
+      "hud": ["standard"],
+      "defaultRuleConfig": {},
+      "tunables": []
     }
   ],
-  "finishTypes": [
+  "finishes": [
     {
-      "id": "ocean-splash",
+      "id": "water-splash",
       "name": "Water Splash",
       "tier": "natural",
+      "traits": ["chaotic", "launch-endcap"],
       "nativeCapability": "open-water",
       "adaptiveRigId": "water-canister",
       "defaultFinishConfig": {}
@@ -41,6 +276,7 @@
       "id": "photoshoot-stop",
       "name": "Photoshoot Stop",
       "tier": "assisted",
+      "traits": ["clean-stop", "display"],
       "nativeCapability": null,
       "adaptiveRigId": "photoshoot-pad",
       "defaultFinishConfig": {}
@@ -49,14 +285,16 @@
       "id": "shelf-slot",
       "name": "Collector Shelf",
       "tier": "scripted",
+      "traits": ["clean-stop", "display", "launch-endcap"],
       "nativeCapability": null,
       "adaptiveRigId": "shelf-slot",
       "defaultFinishConfig": {}
     },
     {
-      "id": "endless",
-      "name": "Endless Run",
+      "id": "none",
+      "name": "No Finish",
       "tier": "natural",
+      "traits": [],
       "nativeCapability": null,
       "adaptiveRigId": null,
       "defaultFinishConfig": {}

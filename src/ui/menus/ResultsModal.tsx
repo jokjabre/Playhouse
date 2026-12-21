@@ -17,6 +17,20 @@ function ordinal(n: number): string {
   return `${n}th`;
 }
 
+function formatScoringLabel(scoringMode?: string): string | null {
+  if (!scoringMode || scoringMode === 'race-order') return null;
+  if (scoringMode === 'survival' || scoringMode === 'last-standing') return 'Survival';
+  if (scoringMode === 'points' || scoringMode === 'score') return 'Points';
+  return scoringMode.replace(/-/g, ' ');
+}
+
+function formatStandingValue(row: RaceSnapshot['standings'][number]): string {
+  if (row.eliminated) return 'Out';
+  if (typeof row.score === 'number' && row.score > 0) return `${Math.round(row.score)} pts`;
+  if (row.finished) return `${row.finishTime.toFixed(2)}s`;
+  return `${Math.round(row.progress * 100)}%`;
+}
+
 export function ResultsModal({
   snapshot,
   hasNextCourse,
@@ -26,6 +40,7 @@ export function ResultsModal({
   onTitle,
 }: ResultsModalProps) {
   const podium = snapshot.playerRank <= 3;
+  const scoringLabel = formatScoringLabel(snapshot.scoringMode);
 
   return (
     <div
@@ -53,6 +68,11 @@ export function ResultsModal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {scoringLabel && (
+              <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[11px] font-display font-bold uppercase tracking-wider text-sky-300">
+                {scoringLabel}
+              </span>
+            )}
             {snapshot.isNewBest && (
               <span className="px-2 py-0.5 rounded bg-[#FACC15]/20 border border-[#FACC15]/50 text-[11px] font-display font-bold uppercase tracking-wider text-[#FACC15]">
                 New Best
@@ -74,7 +94,9 @@ export function ResultsModal({
                   className={`flex items-center justify-between text-xs sm:text-sm px-3 py-2 rounded-lg ${
                     row.isPlayer
                       ? 'bg-[#FF5A0A]/20 border border-[#FF5A0A]/60 text-white font-semibold'
-                      : 'bg-slate-800/60 text-slate-300'
+                      : row.eliminated
+                        ? 'bg-slate-900/60 text-slate-500'
+                        : 'bg-slate-800/60 text-slate-300'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -85,10 +107,19 @@ export function ResultsModal({
                       aria-hidden="true"
                     />
                     <span className="truncate">{row.name}</span>
+                    {row.teamId && (
+                      <span className="text-[11px] uppercase tracking-wider text-slate-400 shrink-0">
+                        {row.teamId}
+                      </span>
+                    )}
                     {row.isPlayer && <span className="text-xs text-[#FF8547]">(You)</span>}
                   </div>
-                  <span className="font-telemetry text-xs text-slate-300 shrink-0">
-                    {row.finished ? `${row.finishTime.toFixed(2)}s` : `${Math.round(row.progress * 100)}%`}
+                  <span
+                    className={`font-telemetry text-xs shrink-0 ${
+                      row.eliminated ? 'text-rose-400' : 'text-slate-300'
+                    }`}
+                  >
+                    {formatStandingValue(row)}
                   </span>
                 </div>
               ))}

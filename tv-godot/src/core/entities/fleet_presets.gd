@@ -456,3 +456,31 @@ static func resolve_fleet_roster(
 		fleet_idx += 1
 
 	return roster
+
+
+static func get_pool_for_chassis_tags(required_tags: PackedStringArray) -> Array[SimTypes.CarCustomizationData]:
+	if required_tags.is_empty():
+		return _rainbow_cars()
+	var pool: Array[SimTypes.CarCustomizationData] = []
+	var candidate_lists: Array = [
+		get_police_cruiser_presets(),
+		get_fire_truck_presets(),
+		get_ambulance_presets(),
+		get_monster_muscle_presets(),
+		get_santa_camper_presets(),
+		CarPresets.get_rival_presets(),
+	]
+	for list_v in candidate_lists:
+		for car in list_v:
+			if car == null:
+				continue
+			var car_tags := CarPresets.get_chassis_tags(car.chassis)
+			var matches_all := true
+			for req_t in required_tags:
+				if not car_tags.has(req_t):
+					matches_all = false
+					break
+			if matches_all:
+				pool.append(CarPresets.clone_customization(car))
+	return pool
+

@@ -1,6 +1,6 @@
 import { getLocationMeta, SCENE_CATALOG } from '../../storage';
 import type { ShowPreset } from '../../types';
-import { resolveCurrentLocationId } from './scenePickerHelpers';
+import { applyLocationSelection, resolveCurrentLocationId } from './scenePickerHelpers';
 
 interface LocationPickerProps {
   activeShow: ShowPreset;
@@ -17,10 +17,7 @@ export function LocationPicker({
   const locationMeta = getLocationMeta(currentLocationId);
 
   const selectLocation = (locationId: string) => {
-    onChangeShow((prev) => ({
-      ...prev,
-      locationId,
-    }));
+    onChangeShow((prev) => applyLocationSelection(prev, locationId));
   };
 
   return (
@@ -43,7 +40,7 @@ export function LocationPicker({
       )}
 
       <div className="grid grid-cols-2 gap-1.5">
-        {SCENE_CATALOG.locations.map((loc) => {
+        {SCENE_CATALOG.stages.map((loc) => {
           const active = currentLocationId === loc.id;
           return (
             <button

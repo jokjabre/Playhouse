@@ -70,22 +70,24 @@ func run_tests(assert_fn: Callable) -> void:
 
 func _test_preset_loader_builtin_catalog(assert_fn: Callable) -> void:
 	var catalog := PresetLoader.load_catalog(PresetLoader.DEFAULT_BUILTIN_PATH, false)
-	assert_fn.call(catalog.schema_version == 3, "Builtin catalog schemaVersion should be 3")
+	assert_fn.call(catalog.schema_version == 4, "Builtin catalog schemaVersion should be 4")
 	assert_fn.call(catalog.factory_preset != null, "Factory preset should load")
 	assert_fn.call(catalog.factory_preset.id == "factory-default", "Factory preset ID should match")
 	assert_fn.call(catalog.factory_preset.location_id == "over-sea", "Factory preset location_id is over-sea")
 	assert_fn.call(catalog.factory_preset.race_type_id == "race", "Factory preset race_type_id is race")
-	assert_fn.call(catalog.factory_preset.finish_type_id == "ocean-splash", "Factory preset finish_type_id is ocean-splash")
-	assert_fn.call(catalog.builtin_presets.size() == 7, "Expected 7 builtinPresets in builtin-presets.json")
+	assert_fn.call(catalog.factory_preset.finish_type_id == "water-splash", "Factory preset finish_type_id is water-splash")
+	assert_fn.call(catalog.builtin_presets.size() == 9, "Expected 9 builtinPresets in v4 builtin-presets.json")
 
 	var expected_ids := [
 		"builtin-tv-rainbow",
 		"builtin-police-sunset",
 		"builtin-one-by-one-show",
 		"builtin-night-patrol",
-		"builtin-base-jump-splash",
+		"builtin-highway-marathon",
 		"builtin-fire-rescue",
 		"builtin-christmas-parade",
+		"builtin-circuit-flow",
+		"builtin-twisty-endless",
 	]
 	for i in range(expected_ids.size()):
 		var p := catalog.builtin_presets[i]
@@ -94,7 +96,6 @@ func _test_preset_loader_builtin_catalog(assert_fn: Callable) -> void:
 		assert_fn.call(p.car_count >= 1 and p.car_count <= 16, "Preset %s carCount within bounds" % p.id)
 		assert_fn.call(p.locked_seed == null, "Builtin preset %s lockedSeed is null" % p.id)
 		assert_fn.call(p.location_id == "over-sea", "Builtin preset %s location_id is over-sea" % p.id)
-		assert_fn.call(p.finish_type_id == "ocean-splash", "Builtin preset %s finish_type_id is ocean-splash" % p.id)
 
 	var show_preset := catalog.builtin_presets[2]
 	assert_fn.call(show_preset.start_mode == "show", "One-by-one show preset has startMode == show")
@@ -102,9 +103,18 @@ func _test_preset_loader_builtin_catalog(assert_fn: Callable) -> void:
 	var night_preset := catalog.builtin_presets[3]
 	assert_fn.call(night_preset.lighting_mode == "night", "Night patrol preset has lightingMode == night")
 	assert_fn.call(night_preset.siren_mode == "continuous", "Night patrol preset has sirenMode == continuous")
+	var marathon_preset := catalog.builtin_presets[4]
+	assert_fn.call(marathon_preset.track_style_id == "highway", "Highway marathon uses highway style")
+	assert_fn.call(marathon_preset.custom_track.length_meters == 760, "Highway marathon preserves 760m length")
 	var christmas_preset := catalog.builtin_presets[6]
 	assert_fn.call(christmas_preset.fleet_id == "christmas-campers", "Christmas preset uses christmas-campers fleet")
 	assert_fn.call(christmas_preset.car_count == 8, "Christmas preset has carCount == 8")
+	var circuit_preset := catalog.builtin_presets[7]
+	assert_fn.call(circuit_preset.race_type_id == "circuit", "Circuit flow preset uses circuit event")
+	assert_fn.call(circuit_preset.track_style_id == "flow", "Circuit flow preset uses flow style")
+	var endless_preset := catalog.builtin_presets[8]
+	assert_fn.call(endless_preset.race_type_id == "endless", "Twisty endless preset uses endless event")
+	assert_fn.call(endless_preset.finish_type_id == "none", "Twisty endless preset uses none finish")
 	var christmas_roster := FleetPresets.resolve_fleet_roster("christmas-campers", 8)
 	assert_fn.call(christmas_roster.size() == 8, "christmas-campers roster resolves 8 cars")
 	var unique_paints: Dictionary[String, bool] = {}
@@ -127,7 +137,7 @@ func _test_preset_loader_sanitization_and_extensions(assert_fn: Callable) -> voi
 		"runMode": "show",
 		"finishMode": "ocean-splash",
 		"locationId": "over-sea",
-		"futureExtension": {"nestedFlag": true, "version": 3},
+		"futureExtension": {"nestedFlag": true, "version": 4},
 		"physics": {
 			"gravity": 100.0,
 			"trackLanes": 42,
@@ -158,7 +168,7 @@ func _test_preset_loader_sanitization_and_extensions(assert_fn: Callable) -> voi
 	assert_fn.call(off_clean.to_dict()["physics"]["preventFallOffTrack"] == false, "to_dict preserves preventFallOffTrack=false")
 	assert_fn.call(clean.race_type_id == "show", "Legacy runMode promoted to race_type_id")
 	assert_fn.call(clean.start_mode == "show", "start_mode synced with promoted race_type_id")
-	assert_fn.call(clean.finish_type_id == "ocean-splash", "Legacy finishMode promoted to finish_type_id")
+	assert_fn.call(clean.finish_type_id == "water-splash", "Legacy finishMode 'ocean-splash' migrated to canonical 'water-splash'")
 	assert_fn.call(clean.location_id == "over-sea", "locationId promoted to location_id")
 	assert_fn.call(not clean.extra_fields.has("runMode"), "Promoted runMode is not duplicated in extra_fields")
 	assert_fn.call(not clean.extra_fields.has("finishMode"), "Promoted finishMode is not duplicated in extra_fields")
@@ -171,37 +181,43 @@ func _test_preset_loader_sanitization_and_extensions(assert_fn: Callable) -> voi
 	var round_tripped := clean.to_dict()
 	assert_fn.call(round_tripped.get("locationId", "") == "over-sea", "to_dict exports promoted locationId")
 	assert_fn.call(round_tripped.get("raceTypeId", "") == "show", "to_dict exports promoted raceTypeId")
-	assert_fn.call(round_tripped.get("finishTypeId", "") == "ocean-splash", "to_dict exports promoted finishTypeId")
+	assert_fn.call(round_tripped.get("finishTypeId", "") == "water-splash", "to_dict exports canonical finishTypeId")
 	assert_fn.call(round_tripped.get("runMode", "") == "show", "to_dict syncs legacy runMode mirror")
-	assert_fn.call(round_tripped.get("finishMode", "") == "ocean-splash", "to_dict syncs legacy finishMode mirror")
+	assert_fn.call(round_tripped.get("finishMode", "") == "water-splash", "to_dict syncs finishMode mirror")
 
 
 func _test_scene_catalog_and_v3_migration(assert_fn: Callable) -> void:
 	var scene_cat := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
-	assert_fn.call(scene_cat.schema_version == 1, "SceneCatalog schemaVersion is 1")
-	assert_fn.call(scene_cat.get_location("over-sea") != null, "SceneCatalog contains over-sea location")
-	assert_fn.call(scene_cat.get_race_type("race") != null and scene_cat.get_race_type("show") != null, "SceneCatalog contains race and show")
-	assert_fn.call(scene_cat.get_finish_type("ocean-splash") != null and scene_cat.get_finish_type("endless") != null, "SceneCatalog contains ocean-splash and endless")
+	assert_fn.call(scene_cat.schema_version == 4, "SceneCatalog schemaVersion is 4")
+	assert_fn.call(scene_cat.get_stage("over-sea") != null, "SceneCatalog contains over-sea stage")
+	assert_fn.call(scene_cat.get_event("race") != null and scene_cat.get_event("show") != null, "SceneCatalog contains race and show")
+	assert_fn.call(scene_cat.get_event("circuit") != null and scene_cat.get_event("endless") != null, "SceneCatalog contains circuit and endless")
+	assert_fn.call(scene_cat.get_finish("water-splash") != null and scene_cat.get_finish("none") != null, "SceneCatalog contains water-splash and none")
+	assert_fn.call(scene_cat.track_styles.size() == 6, "SceneCatalog contains 6 canonical trackStyles")
+	assert_fn.call(scene_cat.length_buckets.size() == 4, "SceneCatalog contains 4 lengthBuckets")
+	assert_fn.call(scene_cat.width_buckets.size() == 4, "SceneCatalog contains 4 widthBuckets")
 
-	assert_fn.call(SceneCatalogLoader.resolve_finish_binding("over-sea", "ocean-splash", scene_cat) == "native", "over-sea + ocean-splash resolves native")
-	assert_fn.call(SceneCatalogLoader.resolve_finish_binding("over-sea", "endless", scene_cat) == "none", "over-sea + endless resolves none")
+	assert_fn.call(SceneCatalogLoader.resolve_finish_binding("over-sea", "water-splash", scene_cat) == "native", "over-sea + water-splash resolves native")
+	assert_fn.call(SceneCatalogLoader.resolve_finish_binding("over-sea", "none", scene_cat) == "none", "over-sea + none resolves none")
 
-	var bedroom := SceneCatalogLoader.LocationMeta.new()
+	var bedroom := SceneCatalogLoader.StageMeta.new()
 	bedroom.id = "bedroom"
 	bedroom.name = "Bedroom"
 	bedroom.category = "enclosed"
-	bedroom.capabilities = ["indoor-floor", "wall-shelf"]
+	bedroom.capabilities = PackedStringArray(["indoor-floor", "wall-shelf"])
 	scene_cat.locations.append(bedroom)
 	scene_cat.rebuild_indexes()
-	assert_fn.call(SceneCatalogLoader.resolve_finish_binding("bedroom", "ocean-splash", scene_cat) == "adaptive", "bedroom + ocean-splash resolves adaptive water-canister")
+	assert_fn.call(SceneCatalogLoader.resolve_finish_binding("bedroom", "water-splash", scene_cat) == "adaptive", "bedroom + water-splash resolves adaptive water-canister")
 
 	# Legacy v2 startMode='show' migrates to race_type_id='show'
 	var from_start := PresetLoader.from_dict_sanitized({"schemaVersion": 2, "id": "v2-s", "name": "V2 Show", "startMode": "show"})
 	assert_fn.call(from_start.race_type_id == "show" and from_start.start_mode == "show", "v2 startMode=show migrates to race_type_id=show")
 
-	# Legacy v2 trackStyleId='endless-no-finish' migrates to finish_type_id='endless'
+	# Legacy v2 trackStyleId='endless-no-finish' migrates to event='endless', finish='none', style='mixed'
 	var from_endless := PresetLoader.from_dict_sanitized({"schemaVersion": 2, "id": "v2-e", "name": "V2 Endless", "trackStyleId": "endless-no-finish"})
-	assert_fn.call(from_endless.finish_type_id == "endless", "v2 endless-no-finish migrates to finish_type_id=endless")
+	assert_fn.call(from_endless.finish_type_id == "none", "v2 endless-no-finish migrates to finish_type_id=none")
+	assert_fn.call(from_endless.race_type_id == "endless", "v2 endless-no-finish migrates to race_type_id=endless")
+	assert_fn.call(from_endless.track_style_id == "mixed", "v2 endless-no-finish migrates track_style_id=mixed")
 
 	# v3 explicit fields + unknown nested ruleConfig/finishConfig preserved losslessly
 	var v3_custom := PresetLoader.from_dict_sanitized({
@@ -225,23 +241,29 @@ func _test_scene_catalog_and_v3_migration(assert_fn: Callable) -> void:
 
 
 func _test_registries_and_fallbacks(assert_fn: Callable) -> void:
-	var run_reg := RunModeRegistry.new()
-	assert_fn.call(run_reg.resolve_mode_id("show", "race") == "show", "RunModeRegistry resolves 'show'")
-	assert_fn.call(run_reg.resolve_mode_id("unknown-mode", "show") == "show", "RunModeRegistry falls back to startMode")
-	assert_fn.call(run_reg.resolve_mode_id("unknown-mode", "also-unknown") == "race", "RunModeRegistry falls back to 'race'")
-	assert_fn.call(run_reg.get_handler("show").is_show_mode() == true, "Show handler reports is_show_mode() == true")
-	assert_fn.call(run_reg.get_handler("race").is_show_mode() == false, "Race handler reports is_show_mode() == false")
+	var rule_reg := EventRuleRegistry.new()
+	assert_fn.call(rule_reg.resolve_rule_id("show", "race") == "show", "EventRuleRegistry resolves 'show'")
+	assert_fn.call(rule_reg.resolve_rule_id("endless", "race") == "endless", "EventRuleRegistry resolves 'endless'")
+	assert_fn.call(rule_reg.resolve_rule_id("unknown-mode", "show") == "show", "EventRuleRegistry falls back to startMode")
+	assert_fn.call(rule_reg.resolve_rule_id("unknown-mode", "also-unknown") == "race", "EventRuleRegistry falls back to 'race'")
+	assert_fn.call(rule_reg.get_rule_set("show").is_show_mode() == true, "ShowRuleSet reports is_show_mode() == true")
+	assert_fn.call(rule_reg.get_rule_set("race").is_show_mode() == false, "RaceRuleSet reports is_show_mode() == false")
+	assert_fn.call(rule_reg.get_rule_set("endless").get_required_topology() == "endless", "EndlessRuleSet requires endless topology")
 
-	var fin_reg := FinishRegistry.new()
+	var fin_reg := FinishControllerRegistry.new()
 	var endless_preset := PresetLoader.get_default_factory_preset()
-	endless_preset.track_style_id = "endless-no-finish"
+	endless_preset.race_type_id = "endless"
 	assert_fn.call(
-		fin_reg.resolve_mode_id("", endless_preset) == "endless",
-		"FinishRegistry resolves 'endless' for endless-no-finish trackStyleId"
+		fin_reg.resolve_finish_id("", endless_preset) == "none",
+		"FinishControllerRegistry resolves 'none' for endless event"
 	)
 	assert_fn.call(
-		fin_reg.resolve_mode_id("unknown-finish", PresetLoader.get_default_factory_preset()) == "ocean-splash",
-		"FinishRegistry falls back to 'ocean-splash'"
+		fin_reg.resolve_finish_id("ocean-splash", PresetLoader.get_default_factory_preset()) == "water-splash",
+		"FinishControllerRegistry maps legacy ocean-splash alias to water-splash"
+	)
+	assert_fn.call(
+		fin_reg.resolve_finish_id("unknown-finish", PresetLoader.get_default_factory_preset()) == "water-splash",
+		"FinishControllerRegistry falls back to 'water-splash'"
 	)
 
 
@@ -424,21 +446,21 @@ func _test_remote_mock_transport_and_show_director(assert_fn: Callable) -> void:
 				"id": "cmd-combo-5",
 				"type": "set-scene-combo",
 				"locationId": "over-sea",
-				"raceTypeId": "show",
-				"finishTypeId": "endless",
+				"raceTypeId": "endless",
+				"finishTypeId": "none",
 			}),
 		}
 	}
 	director.step(0.8)
 	director.course_built.disconnect(on_combo_rebuild)
 	assert_fn.call(director.active_preset.location_id == "over-sea", "set-scene-combo updated location_id")
-	assert_fn.call(director.active_preset.race_type_id == "show" and director.active_preset.start_mode == "show", "set-scene-combo updated race_type_id & start_mode")
-	assert_fn.call(director.active_preset.finish_type_id == "endless", "set-scene-combo updated finish_type_id")
+	assert_fn.call(director.active_preset.race_type_id == "endless" and director.active_preset.start_mode == "race", "set-scene-combo updated race_type_id & start_mode")
+	assert_fn.call(director.active_preset.finish_type_id == "none", "set-scene-combo updated finish_type_id")
 	assert_fn.call(int(combo_rebuilds[0]) == 1, "set-scene-combo triggered exactly one round rebuild")
 	var combo_room_state := director.get_remote_room_state()
 	assert_fn.call(combo_room_state.location_id == "over-sea", "RemoteRoomStateData exports location_id")
-	assert_fn.call(combo_room_state.race_type_id == "show", "RemoteRoomStateData exports race_type_id")
-	assert_fn.call(combo_room_state.finish_type_id == "endless", "RemoteRoomStateData exports finish_type_id")
+	assert_fn.call(combo_room_state.race_type_id == "endless", "RemoteRoomStateData exports race_type_id")
+	assert_fn.call(combo_room_state.finish_type_id == "none", "RemoteRoomStateData exports finish_type_id")
 	assert_fn.call(director.get_active_finish_binding() == "none", "get_active_finish_binding returns none for endless")
 
 	# 4. Mock unknown command -> safely ignored without error

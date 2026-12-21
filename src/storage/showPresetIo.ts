@@ -432,14 +432,25 @@ export function sanitizeShowPreset(
     Number.isFinite(raw.schemaVersion) &&
     raw.schemaVersion >= 1
       ? Math.floor(raw.schemaVersion)
-      : (base.schemaVersion ?? 3);
+      : (base.schemaVersion ?? 4);
 
-  const trackStyleId =
+  const rawTrackStyle =
     typeof raw.trackStyleId === 'string' && raw.trackStyleId.trim().length > 0
       ? raw.trackStyleId.trim()
       : base.trackStyleId;
+  const legacyStyleMap: Record<string, string> = {
+    anything: 'mixed',
+    'show-jumping': 'hill-jumps',
+    'jumps-slopes': 'hill-jumps',
+    'grand-flow': 'flow',
+    'stunt-park': 'stunts',
+    'base-jump': 'hill-jumps',
+    'endless-no-finish': 'mixed',
+  };
+  const trackStyleId = legacyStyleMap[rawTrackStyle] ?? rawTrackStyle;
+  const wasLegacyEndlessStyle = rawTrackStyle === 'endless-no-finish';
 
-  // Deterministic v1/v2 -> v3 scene composition migration (1-to-1 parity with PresetLoader.from_dict_sanitized)
+  // Deterministic v1/v2/v3 -> v4 scene composition migration
   const rawLocationId = sanitizeOptionalString(raw.locationId, undefined, 32);
   const locationId =
     rawLocationId ??
@@ -448,23 +459,33 @@ export function sanitizeShowPreset(
 
   const rawRaceTypeId = sanitizeOptionalString(raw.raceTypeId, undefined, 32);
   const rawRunMode = sanitizeOptionalString(raw.runMode, undefined, 32);
-  const raceTypeId =
+  let raceTypeId =
     rawRaceTypeId ??
     rawRunMode ??
     rawValidStartMode ??
+    (wasLegacyEndlessStyle ? 'endless' : undefined) ??
     sanitizeOptionalString(base.raceTypeId, undefined, 32) ??
     (VALID_START_MODES.has(base.startMode) ? base.startMode : undefined) ??
     DEFAULT_RACE_TYPE_ID;
-  const startMode: StartMode = raceTypeId === 'show' ? 'show' : 'race';
 
   const rawFinishTypeId = sanitizeOptionalString(raw.finishTypeId, undefined, 32);
   const rawFinishMode = sanitizeOptionalString(raw.finishMode, undefined, 32);
-  const finishTypeId =
+  let finishTypeId =
     rawFinishTypeId ??
     rawFinishMode ??
-    (trackStyleId === 'endless-no-finish' ? ENDLESS_FINISH_TYPE_ID : undefined) ??
+    (wasLegacyEndlessStyle ? ENDLESS_FINISH_TYPE_ID : undefined) ??
     sanitizeOptionalString(base.finishTypeId, undefined, 32) ??
     DEFAULT_FINISH_TYPE_ID;
+
+  if (finishTypeId === 'ocean-splash') {
+    finishTypeId = 'water-splash';
+  } else if (finishTypeId === 'endless') {
+    finishTypeId = ENDLESS_FINISH_TYPE_ID;
+    if (!rawRaceTypeId && !rawRunMode) {
+      raceTypeId = 'endless';
+    }
+  }
+  const startMode: StartMode = raceTypeId === 'show' ? 'show' : 'race';
 
   const ruleConfig = sanitizeConfigRecord(raw.ruleConfig, base.ruleConfig);
   const finishConfig = sanitizeConfigRecord(raw.finishConfig, base.finishConfig);

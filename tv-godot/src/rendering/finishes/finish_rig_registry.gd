@@ -9,6 +9,7 @@ func _init() -> void:
 	register_rig("water-splash", Callable(self, &"_make_water_canister_rig"))
 	register_rig("photoshoot-stop", Callable(self, &"_make_photoshoot_pad_rig"))
 	register_rig("shelf-slot", Callable(self, &"_make_shelf_slot_rig"))
+	register_rig("none", Callable(self, &"_make_empty_rig"))
 	register_rig("endless", Callable(self, &"_make_empty_rig"))
 
 

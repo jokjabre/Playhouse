@@ -1,16 +1,25 @@
 import sceneCatalogContract from '../../contracts/scene-catalog.json';
 import type {
+  ChassisId,
+  ChassisTagMeta,
+  EventMeta,
   FinishBindingMode,
   FinishTypeMeta,
+  LengthBucketMeta,
   LocationMeta,
   RaceTypeMeta,
   SceneCatalog,
+  StageMeta,
+  TopologyMeta,
+  TrackStyleMeta,
+  WidthBucketMeta,
 } from '../types';
+import { findLengthBucket, findWidthBucket } from './envelopeResolver';
 
 export const DEFAULT_LOCATION_ID = 'over-sea';
 export const DEFAULT_RACE_TYPE_ID = 'race';
-export const DEFAULT_FINISH_TYPE_ID = 'ocean-splash';
-export const ENDLESS_FINISH_TYPE_ID = 'endless';
+export const DEFAULT_FINISH_TYPE_ID = 'water-splash';
+export const ENDLESS_FINISH_TYPE_ID = 'none';
 
 function deepFreezeRecord(value: unknown): void {
   if (Array.isArray(value)) {
@@ -45,24 +54,38 @@ deepFreezeRecord(rawCatalog);
 
 export const SCENE_CATALOG: Readonly<SceneCatalog> = rawCatalog;
 
+export function getStageMeta(
+  stageId: string | null | undefined,
+  catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
+): StageMeta | undefined {
+  const id = typeof stageId === 'string' && stageId.trim().length > 0
+    ? stageId.trim()
+    : DEFAULT_LOCATION_ID;
+  return catalog.stages.find((loc) => loc.id === id);
+}
+
 export function getLocationMeta(
   locationId: string | null | undefined,
   catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
 ): LocationMeta | undefined {
-  const id = typeof locationId === 'string' && locationId.trim().length > 0
-    ? locationId.trim()
-    : DEFAULT_LOCATION_ID;
-  return catalog.locations.find((loc) => loc.id === id);
+  return getStageMeta(locationId, catalog);
+}
+
+export function getEventMeta(
+  eventId: string | null | undefined,
+  catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
+): EventMeta | undefined {
+  const id = typeof eventId === 'string' && eventId.trim().length > 0
+    ? eventId.trim()
+    : DEFAULT_RACE_TYPE_ID;
+  return catalog.events.find((rt) => rt.id === id);
 }
 
 export function getRaceTypeMeta(
   raceTypeId: string | null | undefined,
   catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
 ): RaceTypeMeta | undefined {
-  const id = typeof raceTypeId === 'string' && raceTypeId.trim().length > 0
-    ? raceTypeId.trim()
-    : DEFAULT_RACE_TYPE_ID;
-  return catalog.raceTypes.find((rt) => rt.id === id);
+  return getEventMeta(raceTypeId, catalog);
 }
 
 export function getFinishTypeMeta(
@@ -72,7 +95,52 @@ export function getFinishTypeMeta(
   const id = typeof finishTypeId === 'string' && finishTypeId.trim().length > 0
     ? finishTypeId.trim()
     : DEFAULT_FINISH_TYPE_ID;
-  return catalog.finishTypes.find((ft) => ft.id === id);
+  return catalog.finishes.find((ft) => ft.id === id);
+}
+
+export function getTopologyMeta(
+  topologyId: string | null | undefined,
+  catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
+): TopologyMeta | undefined {
+  if (typeof topologyId !== 'string') return undefined;
+  return catalog.topologies.find((t) => t.id === topologyId.trim());
+}
+
+export function getTrackStyleMeta(
+  styleId: string | null | undefined,
+  catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
+): TrackStyleMeta | undefined {
+  if (typeof styleId !== 'string') return undefined;
+  return catalog.trackStyles.find((s) => s.id === styleId.trim());
+}
+
+export function getLengthBucketForMeters(
+  meters: number,
+  catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
+): LengthBucketMeta | undefined {
+  return findLengthBucket(meters, catalog);
+}
+
+export function getWidthBucketForLanes(
+  lanes: number,
+  catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
+): WidthBucketMeta | undefined {
+  return findWidthBucket(lanes, catalog);
+}
+
+export function getChassisTagMeta(
+  tagId: string,
+  catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
+): ChassisTagMeta | undefined {
+  return catalog.chassisTags.find((t) => t.id === tagId);
+}
+
+export function getChassisForTag(
+  tagId: string,
+  catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
+): ChassisId[] {
+  const tag = getChassisTagMeta(tagId, catalog);
+  return tag ? [...tag.chassis] : [];
 }
 
 export function resolveFinishBinding(
@@ -80,7 +148,7 @@ export function resolveFinishBinding(
   finishTypeId: string | null | undefined,
   catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
 ): FinishBindingMode {
-  const loc = getLocationMeta(locationId, catalog) ?? getLocationMeta(DEFAULT_LOCATION_ID, catalog);
+  const loc = getStageMeta(locationId, catalog) ?? getStageMeta(DEFAULT_LOCATION_ID, catalog);
   const fin = getFinishTypeMeta(finishTypeId, catalog) ?? getFinishTypeMeta(DEFAULT_FINISH_TYPE_ID, catalog);
   if (!fin) return 'none';
 

@@ -41,6 +41,7 @@ import type {
   GraphicsProfileSource,
   GraphicsQuality,
   GraphicsTier,
+  HudTelemetry,
   LightingMode,
   QualityMode,
   RaceSnapshot,
@@ -241,6 +242,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         ? resolvedGraphicsTier
         : 'auto';
   const [lastSnapshot, setLastSnapshot] = useState<RaceSnapshot | null>(null);
+  const [hudTelemetry, setHudTelemetry] = useState<HudTelemetry | null>(null);
   const [muted, setMuted] = useState<boolean>(false);
   const [audioNeedsUnlock, setAudioNeedsUnlock] = useState<boolean>(true);
   const [hudControlsVisible, setHudControlsVisible] = useState<boolean>(true);
@@ -431,6 +433,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setProceduralSeed(preset.lockedSeed ?? createFreshSeed());
     setEndlessStage(1);
     setLastSnapshot(null);
+    setHudTelemetry(null);
     setIsPaused(false);
     setRaceRunId((n) => n + 1);
   }, []);
@@ -494,6 +497,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setProceduralSeed(createFreshSeed());
     setEndlessStage(1);
     setLastSnapshot(null);
+    setHudTelemetry(null);
     setIsPaused(false);
     setRaceRunId((n) => n + 1);
   }, []);
@@ -503,6 +507,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       setProceduralSeed(activeShow.lockedSeed);
     }
     setLastSnapshot(null);
+    setHudTelemetry(null);
     setIsPaused(false);
     setRaceRunId((n) => n + 1);
   }, [activeShow.lockedSeed]);
@@ -897,6 +902,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onRecorderStateChange={recorder.handleRecorderStateChange}
           onRecorderError={recorder.handleRecorderError}
           onDiagnosticsUpdate={handleDiagnosticsUpdate}
+          onHudTelemetry={setHudTelemetry}
           onRoundFinished={handleEndlessStageAdvance}
           onToggleDrawer={handleToggleWorkshop}
           onCloseOverlay={handleCloseOverlay}
@@ -921,6 +927,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         <RaceHud
           showName={activeShow.name}
           countdownNum={0}
+          hudTelemetry={hudTelemetry}
           driveMode={driveMode}
           autoPilot={autoPilot}
           cameraMode={activeShow.cameraMode}

@@ -1,6 +1,7 @@
 class_name TrackCircuitBuilder extends RefCounted
 ## Pure RefCounted closed-loop 3D circuit generator with C1 Hermite/Catmull-Rom closure,
-## obstacle-aware control stations, and optional tangent-matched finish spurs.
+## style/length/width/elevation shaping, obstacle-aware control stations, and optional
+## tangent-matched finish spurs.
 
 const SAMPLE_SPACING_M: float = 0.65
 const CLEARANCE_HEIGHT_M: float = 1.6
@@ -8,7 +9,7 @@ const CLEARANCE_HEIGHT_M: float = 1.6
 
 static func build_circuit(
 	blueprint: LocationBlueprint.LocationSpatialBlueprint,
-	style_id: String = "anything",
+	style_id: String = "mixed",
 	track_lanes: int = 2,
 	p_seed: int = 12345,
 	course_id: String = "",
@@ -16,14 +17,19 @@ static func build_circuit(
 	subtitle: String = "",
 	difficulty: String = "",
 	build_finish_spur: bool = true,
-	endcap: FinishTypes.FinishEndcapSpec = null
+	endcap: FinishTypes.FinishEndcapSpec = null,
+	min_length: float = 0.0,
+	max_length: float = 0.0,
+	elevation_profile: String = "rolling"
 ) -> SimTypes.TrackCourseData:
 	var bp := blueprint if blueprint != null else OverSeaBlueprint.create()
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
 	var half_width: float = TrackGeometry.track_half_width_for_lanes(lanes)
+	var style: String = TrackPresets.normalize_style_id(style_id)
+	var elev: String = "flat" if elevation_profile == "flat" else "rolling"
 	var rng := DeterministicRng.new(p_seed)
 
-	var stations := _build_circuit_stations(bp, half_width, rng)
+	var stations := _build_circuit_stations(bp, half_width, rng, style, min_length, max_length, elev)
 	var course := TrackGeometry.CourseData.new()
 	var cursor := TrackGeometry.BuilderCursor.new()
 	cursor.s = 0.0
@@ -67,7 +73,7 @@ static func build_circuit(
 		course.samples.append(close_smp)
 
 	TrackGeometry.recompute_curvatures(course.samples, 0, true)
-	_apply_periodic_banking(course.samples, half_width)
+	_apply_periodic_banking(course.samples, half_width, style)
 
 	# Keep seam sample bank/normal/right synchronized with samples[0].
 	if course.samples.size() >= 2:
@@ -81,7 +87,7 @@ static func build_circuit(
 		fn.curvature_lateral = f0.curvature_lateral
 
 	var total_len: float = course.samples[course.samples.size() - 1].s if not course.samples.is_empty() else 0.0
-	_inject_circuit_boosters(course.samples, course.boosters, total_len)
+	_inject_circuit_boosters(course.samples, course.boosters, total_len, style)
 
 	course.checkpoints.clear()
 	course.checkpoints.append(total_len * 0.25)
@@ -94,11 +100,11 @@ static func build_circuit(
 
 	var adj: String = TrackPresets.NAME_ADJECTIVES[absi(p_seed) % TrackPresets.NAME_ADJECTIVES.size()]
 	var noun: String = TrackPresets.NAME_NOUNS[absi(int(floor(float(p_seed) / 7.0))) % TrackPresets.NAME_NOUNS.size()]
-	course.id = course_id if not course_id.is_empty() else ("circuit-%s-%d-%dL" % [bp.location_id, p_seed, lanes])
-	course.name = course_name if not course_name.is_empty() else ("%s Circuit" % adj if style_id == "anything" else "%s %s Circuit" % [adj, noun])
-	course.subtitle = subtitle if not subtitle.is_empty() else ("Closed-loop %s circuit" % bp.location_id)
-	course.difficulty = difficulty if not difficulty.is_empty() else "Intermediate"
-	course.par_time_sec = maxf(10.0, roundf((total_len / 18.0) * 10.0) / 10.0)
+	course.id = course_id if not course_id.is_empty() else ("circuit-%s-%s-%d-%dL" % [bp.location_id, style, p_seed, lanes])
+	course.name = course_name if not course_name.is_empty() else ("%s Circuit" % adj if style == "mixed" else "%s %s Circuit" % [adj, noun])
+	course.subtitle = subtitle if not subtitle.is_empty() else ("Closed-loop %s · %s · %s" % [bp.location_id, style, elev])
+	course.difficulty = difficulty if not difficulty.is_empty() else ("Pro" if style == "twisty" else "Intermediate")
+	course.par_time_sec = maxf(10.0, roundf((total_len / (22.0 if style == "highway" else 18.0)) * 10.0) / 10.0)
 	course.total_length = total_len
 	course.lap_length = total_len
 	course.topology = "closed-circuit"
@@ -116,7 +122,6 @@ static func build_circuit(
 	course.out_of_bounds_y = bp.out_of_bounds_y
 	course.location_id = bp.location_id
 
-	# Splash zone defaults to center of circuit unless a finish pad overrides it.
 	var first_smp := course.samples[0]
 	var splash := SimTypes.OceanSplashZoneData.new()
 	splash.center = Vector3(first_smp.pos.x, bp.floor_y, first_smp.pos.z)
@@ -136,10 +141,24 @@ static func build_circuit(
 	return course
 
 
+static func _estimate_perimeter(stations: Array[Vector3]) -> float:
+	var n: int = stations.size()
+	if n < 2:
+		return 0.0
+	var total: float = 0.0
+	for i in range(n):
+		total += stations[i].distance_to(stations[(i + 1) % n])
+	return total
+
+
 static func _build_circuit_stations(
 	bp: LocationBlueprint.LocationSpatialBlueprint,
 	half_width: float,
-	rng: DeterministicRng
+	rng: DeterministicRng,
+	style: String,
+	min_length: float,
+	max_length: float,
+	elev: String
 ) -> Array[Vector3]:
 	var min_p := bp.world_bounds.position
 	var max_p := bp.world_bounds.position + bp.world_bounds.size
@@ -147,29 +166,38 @@ static func _build_circuit_stations(
 	var avail_x: float = maxf(16.0, (max_p.x - min_p.x) - inset * 2.0)
 	var avail_z: float = maxf(16.0, (max_p.z - min_p.z) - inset * 2.0)
 	var center := bp.world_bounds.get_center()
+	var is_open := not bp.is_enclosed and avail_x > 220.0
 
-	# For unbounded open worlds (over-sea), pick a thrilling stadium/figure-8 footprint.
 	var rx: float
 	var rz: float
-	if not bp.is_enclosed and avail_x > 220.0:
-		rx = 42.0 + rng.next_float() * 24.0
-		rz = 30.0 + rng.next_float() * 22.0
+	if is_open:
+		if style == "highway":
+			rx = 58.0 + rng.next_float() * 18.0
+			rz = 32.0 + rng.next_float() * 12.0
+		elif style == "twisty":
+			rx = 40.0 + rng.next_float() * 16.0
+			rz = 34.0 + rng.next_float() * 14.0
+		else:
+			rx = 42.0 + rng.next_float() * 24.0
+			rz = 30.0 + rng.next_float() * 22.0
 		center = Vector3.ZERO
 	else:
 		rx = maxf(8.0, avail_x * 0.44)
 		rz = maxf(8.0, avail_z * 0.44)
 
 	var base_y: float = clampf(bp.min_track_y + 2.4, bp.min_track_y + 0.6, bp.max_track_y - 3.0)
-	var max_hill_amp: float = clampf((bp.max_track_y - base_y - 2.4) * 0.45, 0.6, 5.5)
+	var max_hill_amp: float = 0.0 if elev == "flat" else clampf((bp.max_track_y - base_y - 2.4) * 0.45, 0.6, 5.5)
 
 	var archetype: int = int(floor(rng.next_float() * 3.0)) % 3
-	# Use figure-8 only when room is spacious, ceiling allows >= 5.2m overpass, and no obstacles block center.
-	if archetype == 2 and (rx < 24.0 or rz < 20.0 or (bp.max_track_y - bp.min_track_y) < 11.0 or not bp.obstacles.is_empty()):
+	if style == "highway":
+		archetype = 0
+	elif style == "twisty":
+		archetype = 1
+	elif archetype == 2 and (rx < 24.0 or rz < 20.0 or elev == "flat" or (bp.max_track_y - bp.min_track_y) < 11.0 or not bp.obstacles.is_empty()):
 		archetype = 1
 
 	var stations: Array[Vector3] = []
 	if archetype == 2:
-		# Smooth 3D figure-8 (Lemniscate-style) with guaranteed vertical overpass clearance at center.
 		var count: int = 12
 		var bridge_clear: float = minf(5.6, (bp.max_track_y - base_y) * 0.65)
 		for i in range(count):
@@ -178,19 +206,46 @@ static func _build_circuit_stations(
 			var z: float = center.z + sin(theta) * cos(theta) * rz * 1.65
 			var y: float = base_y + (0.5 + 0.5 * cos(theta)) * bridge_clear
 			stations.append(Vector3(x, y, z))
+	elif style == "twisty":
+		var count: int = 16
+		var phase: float = rng.next_float() * TAU
+		for i in range(count):
+			var theta: float = (float(i) / float(count)) * TAU
+			var rad_mod: float = clampf(
+				0.84 + 0.18 * sin(theta * 3.0 + phase) + 0.12 * cos(theta * 5.0),
+				0.58,
+				1.18
+			)
+			var x: float = center.x + cos(theta) * rx * rad_mod
+			var z: float = center.z + sin(theta) * rz * rad_mod
+			var y: float = base_y if elev == "flat" else (base_y + sin(theta * 2.0 + phase) * max_hill_amp * 0.7)
+			stations.append(Vector3(x, y, z))
 	else:
 		var count: int = 12
-		var kidney_pinch: float = (0.34 + rng.next_float() * 0.14) if archetype == 1 else (0.06 + rng.next_float() * 0.08)
+		var kidney_pinch: float = (
+			(0.02 + rng.next_float() * 0.05) if style == "highway"
+			else ((0.34 + rng.next_float() * 0.14) if archetype == 1 else (0.06 + rng.next_float() * 0.08))
+		)
 		var phase: float = rng.next_float() * TAU
 		for i in range(count):
 			var theta: float = (float(i) / float(count)) * TAU
 			var rad_mod: float = 1.0 - kidney_pinch * pow(maxf(0.0, sin(theta)), 2.0)
 			var x: float = center.x + cos(theta) * rx * rad_mod
 			var z: float = center.z + sin(theta) * rz * rad_mod
-			var y: float = base_y + sin(theta * 2.0 + phase) * max_hill_amp * 0.65
+			var y: float = base_y if elev == "flat" else (base_y + sin(theta * 2.0 + phase) * max_hill_amp * 0.65)
 			stations.append(Vector3(x, y, z))
 
-	# Clamp and push stations clear of any obstacles inside enclosed blueprints.
+	# Scale open-world circuit footprint to honor length bucket (short..marathon).
+	if is_open and max_length > 0.0:
+		var lo: float = clampf(min_length if min_length > 0.0 else 120.0, 120.0, 1000.0)
+		var hi: float = clampf(max_length, lo, 1000.0)
+		var target_circ: float = lo + rng.next_float() * (hi - lo)
+		var cur_perim: float = maxf(20.0, _estimate_perimeter(stations))
+		var scale: float = clampf(target_circ / cur_perim, 0.45, 3.8)
+		for i in range(stations.size()):
+			var p := stations[i]
+			stations[i] = Vector3(center.x + (p.x - center.x) * scale, p.y, center.z + (p.z - center.z) * scale)
+
 	if bp.uses_spatial_routing():
 		for i in range(stations.size()):
 			var pt := TrackRouter._clamp_to_safe_point(bp, stations[i], half_width)
@@ -201,10 +256,16 @@ static func _build_circuit_stations(
 	return stations
 
 
-static func _apply_periodic_banking(samples: Array[SimTypes.TrackSampleData], half_width: float) -> void:
-	var max_bank: float = minf(deg_to_rad(30.0), atan(1.65 / maxf(1.4, half_width)))
+static func _apply_periodic_banking(
+	samples: Array[SimTypes.TrackSampleData],
+	half_width: float,
+	style: String
+) -> void:
+	var max_deg: float = 36.0 if style == "twisty" else (18.0 if style == "highway" else 30.0)
+	var bank_gain: float = 7.4 if style == "twisty" else (4.2 if style == "highway" else 5.6)
+	var max_bank: float = minf(deg_to_rad(max_deg), atan(1.65 / maxf(1.4, half_width)))
 	for smp in samples:
-		var bank: float = clampf(-smp.curvature_lateral * 5.6, -max_bank, max_bank)
+		var bank: float = clampf(-smp.curvature_lateral * bank_gain, -max_bank, max_bank)
 		smp.bank_angle = bank
 		if absf(bank) > 1e-4:
 			var flat_right := Vec3Math.safe_normalize(Vector3(-smp.tangent.z, 0.0, smp.tangent.x), Vector3.RIGHT)
@@ -216,11 +277,16 @@ static func _apply_periodic_banking(samples: Array[SimTypes.TrackSampleData], ha
 static func _inject_circuit_boosters(
 	samples: Array[SimTypes.TrackSampleData],
 	boosters: Array[SimTypes.BoosterPlacementData],
-	total_len: float
+	total_len: float,
+	style: String
 ) -> void:
 	if samples.size() < 20 or total_len < 40.0:
 		return
-	var booster_count: int = clampi(int(round(total_len / 95.0)), 2, 4)
+	var spacing: float = 75.0 if style == "highway" else (140.0 if style == "twisty" else 95.0)
+	var max_boosters: int = 8 if style == "highway" else 6
+	var booster_count: int = clampi(int(round(total_len / spacing)), 2, max_boosters)
+	var target_spd: float = 26.8 if style == "highway" else (21.5 if style == "twisty" else 23.5)
+	var power: float = 96.0 if style == "highway" else 90.0
 	var half_span: float = 3.4
 	for b_idx in range(booster_count):
 		var s_mid: float = total_len * ((float(b_idx) + 0.35) / float(booster_count))
@@ -229,8 +295,8 @@ static func _inject_circuit_boosters(
 		bp.s_start = maxf(0.0, s_mid - half_span)
 		bp.s_end = minf(total_len, s_mid + half_span)
 		bp.s_mid = s_mid
-		bp.target_speed = 23.5
-		bp.power = 90.0
+		bp.target_speed = target_spd
+		bp.power = power
 		boosters.append(bp)
 		for smp in samples:
 			if smp.s >= bp.s_start and smp.s <= bp.s_end:
@@ -253,7 +319,6 @@ static func _attach_finish_spur(
 	var branch_idx: int = int(floor(float(n) * 0.78))
 	if not bp.finish_pads.is_empty():
 		target_pad = bp.finish_pads[0]
-		# Pick best tangent-aligned sample on the loop to peel off smoothly toward target_pad.
 		var best_score: float = -INF
 		for i in range(0, n - 1, 2):
 			var smp := course.samples[i]
@@ -269,7 +334,6 @@ static func _attach_finish_spur(
 				branch_idx = i
 	else:
 		is_dynamic_pad = true
-		# Synthesize a tangential off-ramp pad on open worlds (e.g. over-sea circuit).
 		var br := course.samples[branch_idx]
 		var fwd_xz := Vec3Math.safe_normalize(Vector3(br.tangent.x, 0.0, br.tangent.z), Vector3.RIGHT)
 		var out_right := Vec3Math.safe_normalize(Vector3(-fwd_xz.z, 0.0, fwd_xz.x), Vector3.RIGHT)
@@ -301,7 +365,6 @@ static func _attach_finish_spur(
 	TrackRouter._ensure_exact_finish_docking(p1, half_width, spur_cursor, spur.samples)
 
 	if not spur.samples.is_empty():
-		# Snap exact entry sample frame to the branch sample for seamless C1 handoff.
 		spur.samples[0].pos = branch_smp.pos
 		spur.samples[0].tangent = branch_smp.tangent
 		spur.samples[0].normal = branch_smp.normal

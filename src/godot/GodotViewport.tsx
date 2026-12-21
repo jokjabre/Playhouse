@@ -24,6 +24,7 @@ import type {
   GraphicsProfileSource,
   GraphicsQuality,
   GraphicsTier,
+  HudTelemetry,
   LightingMode,
   QualityMode,
   RenderDiagnostics,
@@ -116,6 +117,7 @@ export interface GodotViewportProps {
   onRecorderStateChange?: (status: RecorderStatus, elapsedSec: number) => void;
   onRecorderError?: (message: string) => void;
   onDiagnosticsUpdate?: (diag: RenderDiagnostics) => void;
+  onHudTelemetry?: (telemetry: HudTelemetry) => void;
   onRoundFinished?: () => void;
   onToggleDrawer: () => void;
   onCloseOverlay: () => void;
@@ -276,6 +278,10 @@ export function GodotViewport(props: GodotViewportProps) {
           triangles: event.payload.triangles,
           maxFps: profile.maxFps || 60,
         });
+        return;
+      }
+      if (event.type === 'hudTelemetry') {
+        propsRef.current.onHudTelemetry?.(event.payload);
         return;
       }
       if (event.type === 'roundFinished') {

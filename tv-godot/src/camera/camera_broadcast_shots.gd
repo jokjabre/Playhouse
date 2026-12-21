@@ -2,18 +2,37 @@ class_name CameraBroadcastShots extends RefCounted
 ## Built-in gameplay camera compositions: auto, tv, chase, front, flyby, hood, and loop crane blending.
 ## Zero per-frame heap allocations.
 
+const AUTO_SHOT_IDS: Array[String] = ["tv", "chase", "front", "orbit", "flyby", "hood"]
+const SHOT_TV: int = 0
+const SHOT_CHASE: int = 1
+const SHOT_FRONT: int = 2
+const SHOT_ORBIT: int = 3
+const SHOT_FLYBY: int = 4
+const SHOT_HOOD: int = 5
+const SWITCH_MARGIN_RATIO: float = 1.24
+
 var _auto_shot: CameraTypes.AutoShotTarget = CameraTypes.AutoShotTarget.new()
 var _scratch_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 var _scratch_ahead_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
+var _auto_weights: PackedFloat32Array = PackedFloat32Array()
 var _auto_shot_handlers: Dictionary = {}
+
+## Reusable lookahead feature flags (zero per-frame heap allocations).
+var _feat_has_jump: bool = false
+var _feat_has_loop: bool = false
+var _feat_is_curvy: bool = false
+var _feat_is_straight: bool = false
+var _feat_is_start: bool = false
+var _feat_is_finish_approach: bool = false
 
 
 func _init() -> void:
+	_auto_weights.resize(AUTO_SHOT_IDS.size())
 	_auto_shot_handlers = {
-		0: Callable(self, &"_compute_auto_shot_tv"),
-		1: Callable(self, &"_compute_auto_shot_chase"),
-		2: Callable(self, &"_compute_auto_shot_front"),
-		3: Callable(self, &"_compute_auto_shot_orbit"),
+		SHOT_TV: Callable(self, &"_compute_auto_shot_tv"),
+		SHOT_CHASE: Callable(self, &"_compute_auto_shot_chase"),
+		SHOT_FRONT: Callable(self, &"_compute_auto_shot_front"),
+		SHOT_ORBIT: Callable(self, &"_compute_auto_shot_orbit"),
 	}
 
 
@@ -36,6 +55,9 @@ func _apply_loop_crane_blend(
 	look_anchor: Vector3
 ) -> void:
 	if ctx.course == null or ctx.director == null:
+		return
+	var loop_bias: float = ctx.auto_camera_bias.loop_crane if ctx.auto_camera_bias != null else 1.0
+	if loop_bias <= 0.001:
 		return
 	var lb: float = ctx.director.loop_blend
 	var idx: int = ctx.director.last_loop_index
@@ -123,7 +145,234 @@ func _compute_auto_shot_orbit(
 	out_shot.fov = 44.0 + shared.mobile_portrait * 6.0
 
 
-## Built-in Mode 1: Auto Director (calm 8s shot holds cycling across 4 camera compositions).
+static func _is_discrete_auto_shot(shot_idx: int) -> bool:
+	return shot_idx == SHOT_FLYBY or shot_idx == SHOT_HOOD
+
+
+func _sample_lookahead_features(
+	ctx: CameraTypes.CameraFrameContext,
+	focus_s: float
+) -> void:
+	_feat_has_jump = false
+	_feat_has_loop = false
+	_feat_is_curvy = false
+	_feat_is_straight = false
+	_feat_is_start = false
+	_feat_is_finish_approach = false
+
+	var course := ctx.course
+	if course == null or course.samples.is_empty():
+		_feat_is_straight = true
+		return
+
+	var total_len: float = maxf(1.0, course.total_length)
+	_feat_is_start = (not course.is_endless_demo) and focus_s < 28.0
+	_feat_is_finish_approach = (not course.is_endless_demo) and (not course.is_closed_loop) and (total_len - focus_s) < 32.0
+
+	if ctx.director != null and ctx.director.jump_blend > 0.25:
+		_feat_has_jump = true
+
+	for i in range(course.loops.size()):
+		var lp: SimTypes.LoopPlacementData = course.loops[i]
+		if focus_s >= lp.s_start - 22.0 and focus_s <= lp.s_end + 10.0:
+			_feat_has_loop = true
+			break
+
+	var peak_curv: float = 0.0
+	var base_tan_x: float = 0.0
+	var base_tan_z: float = 0.0
+	var min_tan_dot: float = 1.0
+	var prev_y: float = 0.0
+
+	for step_i in range(6):
+		var offset: float = float(step_i) * 7.5
+		var probe_s: float = focus_s + offset
+		if course.is_closed_loop:
+			probe_s = fposmod(probe_s, total_len)
+		else:
+			probe_s = minf(total_len, probe_s)
+		var smp := TrackGeometry.sample_track_at_s_into(course, probe_s, _scratch_ahead_sample)
+		if smp.is_gap:
+			_feat_has_jump = true
+		if step_i == 0:
+			var tlen: float = sqrt(smp.tangent.x * smp.tangent.x + smp.tangent.z * smp.tangent.z)
+			if tlen > 1e-4:
+				base_tan_x = smp.tangent.x / tlen
+				base_tan_z = smp.tangent.z / tlen
+			prev_y = smp.pos.y
+		else:
+			var tlen: float = sqrt(smp.tangent.x * smp.tangent.x + smp.tangent.z * smp.tangent.z)
+			if tlen > 1e-4 and (base_tan_x != 0.0 or base_tan_z != 0.0):
+				var dot_xz: float = (smp.tangent.x / tlen) * base_tan_x + (smp.tangent.z / tlen) * base_tan_z
+				if dot_xz < min_tan_dot:
+					min_tan_dot = dot_xz
+			if absf(smp.pos.y - prev_y) > 4.2 and smp.tangent.y < -0.24:
+				_feat_has_jump = true
+			prev_y = smp.pos.y
+		var abs_curv: float = absf(smp.curvature_normal)
+		if abs_curv > peak_curv:
+			peak_curv = abs_curv
+
+	if peak_curv >= 0.042 or min_tan_dot <= 0.84:
+		_feat_is_curvy = true
+	elif peak_curv <= 0.02 and min_tan_dot >= 0.96 and not _feat_has_jump:
+		_feat_is_straight = true
+
+
+func _compute_mixed_auto_weights(ctx: CameraTypes.CameraFrameContext) -> void:
+	# Base neutral weights: [tv, chase, front, orbit, flyby, hood]
+	_auto_weights[SHOT_TV] = 1.0
+	_auto_weights[SHOT_CHASE] = 1.0
+	_auto_weights[SHOT_FRONT] = 0.72
+	_auto_weights[SHOT_ORBIT] = 0.85
+	_auto_weights[SHOT_FLYBY] = 0.45
+	_auto_weights[SHOT_HOOD] = 0.35
+
+	if _feat_is_start:
+		_auto_weights[SHOT_TV] += 1.65
+	if _feat_has_jump:
+		_auto_weights[SHOT_FLYBY] += 2.25
+		_auto_weights[SHOT_ORBIT] += 0.35
+	if _feat_is_curvy:
+		_auto_weights[SHOT_CHASE] += 1.35
+		_auto_weights[SHOT_HOOD] += 1.15
+	if _feat_is_straight:
+		_auto_weights[SHOT_ORBIT] += 1.25
+		_auto_weights[SHOT_FRONT] += 1.05
+	if _feat_is_finish_approach:
+		_auto_weights[SHOT_TV] += 1.4
+		_auto_weights[SHOT_FLYBY] += 0.8
+
+	var bias := ctx.auto_camera_bias
+	if bias != null:
+		_auto_weights[SHOT_TV] *= bias.tv
+		_auto_weights[SHOT_CHASE] *= bias.chase
+		_auto_weights[SHOT_FRONT] *= bias.front
+		_auto_weights[SHOT_FLYBY] *= bias.flyby
+		_auto_weights[SHOT_HOOD] *= bias.hood
+		_auto_weights[SHOT_ORBIT] *= bias.orbit
+
+
+func _pick_best_auto_shot(current_idx: int, force_switch: bool) -> int:
+	var best_idx: int = current_idx
+	var best_w: float = -1.0
+	for i in range(AUTO_SHOT_IDS.size()):
+		var w: float = _auto_weights[i]
+		if force_switch and i == current_idx:
+			w *= 0.28
+		if w > best_w:
+			best_w = w
+			best_idx = i
+	if best_w <= 0.0:
+		return SHOT_TV
+	return best_idx
+
+
+func _apply_auto_cut_state(dir: CameraDirector, pose: CameraTypes.CameraTargetPose, next_idx: int, prev_idx: int, focus_s: float, ctx: CameraTypes.CameraFrameContext) -> void:
+	var was_discrete: bool = _is_discrete_auto_shot(prev_idx)
+	var is_discrete: bool = _is_discrete_auto_shot(next_idx)
+	if was_discrete != is_discrete or (is_discrete and prev_idx != next_idx):
+		pose.snap_cut = true
+		dir.auto_last_cut_occurred = true
+		if next_idx == SHOT_FLYBY:
+			_pick_next_flyby_anchor(ctx, focus_s)
+
+
+func _select_auto_director_shot(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> int:
+	var dir := ctx.director
+	var safe_dt: float = maxf(0.0, ctx.dt)
+	dir.auto_last_cut_occurred = false
+
+	_sample_lookahead_features(ctx, shared.cam_focus_s)
+	_compute_mixed_auto_weights(ctx)
+
+	var min_hold: float = clampf(dir.auto_shot_min_hold_sec, 3.0, 5.0)
+	var max_hold: float = maxf(min_hold, clampf(dir.auto_shot_max_hold_sec, 3.0, 5.0))
+	var prev_idx: int = clampi(dir.action_shot_index, 0, AUTO_SHOT_IDS.size() - 1)
+
+	if not dir.action_shot_started:
+		dir.action_shot_started = true
+		dir.action_shot_timer = 0.0
+		var initial_idx: int = _pick_best_auto_shot(SHOT_TV, false)
+		dir.action_shot_index = initial_idx
+		dir.action_shot_id = AUTO_SHOT_IDS[initial_idx]
+		if initial_idx == SHOT_FLYBY:
+			_pick_next_flyby_anchor(ctx, shared.cam_focus_s)
+			pose.snap_cut = true
+			dir.auto_last_cut_occurred = true
+		return initial_idx
+
+	dir.action_shot_timer += safe_dt
+	var chosen_idx: int = prev_idx
+	if dir.action_shot_timer >= min_hold:
+		var force_switch: bool = dir.action_shot_timer >= max_hold
+		var candidate_idx: int = _pick_best_auto_shot(prev_idx, force_switch)
+		var cur_w: float = maxf(0.001, _auto_weights[prev_idx])
+		var cand_w: float = _auto_weights[candidate_idx]
+		if candidate_idx != prev_idx and (force_switch or cand_w >= cur_w * SWITCH_MARGIN_RATIO):
+			chosen_idx = candidate_idx
+			dir.action_shot_timer = 0.0
+			dir.action_shot_index = chosen_idx
+			dir.action_shot_id = AUTO_SHOT_IDS[chosen_idx]
+			_apply_auto_cut_state(dir, pose, chosen_idx, prev_idx, shared.cam_focus_s, ctx)
+		elif force_switch:
+			dir.action_shot_timer = 0.0
+
+	return chosen_idx
+
+
+func _apply_auto_flyby_shot(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	var dir := ctx.director
+	var focus_pos := shared.cam_focus_pos
+	var focus_s: float = shared.cam_focus_s
+	var dist_sq: float = (focus_pos - dir.flyby_anchor_pos).length_squared()
+	var need_new_anchor: bool = (
+		not dir.flyby_anchor_active
+		or focus_s < dir.flyby_anchor_s - 80.0
+		or focus_s > dir.flyby_anchor_s + 16.0
+		or dist_sq > 68.0 * 68.0
+	)
+	if need_new_anchor:
+		_pick_next_flyby_anchor(ctx, focus_s)
+		pose.snap_cut = true
+		dir.auto_last_cut_occurred = true
+
+	var dist: float = (focus_pos - dir.flyby_anchor_pos).length()
+	var close_blend: float = 1.0 - clampf((dist - 6.0) / 30.0, 0.0, 1.0)
+	pose.use_c1_director_rig = true
+	pose.pos_damp = 30.0
+	pose.look_damp = 7.5
+	pose.fov = lerpf(32.0, 50.0, close_blend) + shared.mobile_portrait * 6.0
+	pose.cam = dir.flyby_anchor_pos
+	pose.look = Vector3(focus_pos.x, focus_pos.y + 0.35, focus_pos.z)
+
+
+func _apply_auto_hood_shot(
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	var focus_pos := shared.cam_focus_pos
+	var focus_fwd := shared.cam_focus_fwd
+	var focus_up := shared.cam_focus_up
+	pose.use_c1_director_rig = false
+	pose.pos_damp = 18.0
+	pose.look_damp = 20.0
+	pose.fov = 58.0 + shared.mobile_portrait * 6.0 + minf(9.0, shared.cam_focus_speed * 0.25)
+	pose.cam = focus_pos + focus_fwd * 0.28 + focus_up * 0.72
+	pose.look = focus_pos + focus_fwd * 9.0 + focus_up * 0.45
+	pose.up = focus_up
+
+
+## Built-in Mode 1: Mixed Auto Director (feature-aware lookahead with Stage/Style/Event biases,
+## 3.2-5.0s hold hysteresis, smooth continuous blends, and clean cuts for flyby/hood).
 func apply_auto_camera(
 	ctx: CameraTypes.CameraFrameContext,
 	pose: CameraTypes.CameraTargetPose,
@@ -135,14 +384,16 @@ func apply_auto_camera(
 	var dir := ctx.director
 	var t: float = ctx.tv_director_clock
 	var safe_dt: float = maxf(0.0, ctx.dt)
-	var shot_duration: float = 8.0
-	dir.action_shot_timer += safe_dt
-	if dir.action_shot_timer >= shot_duration:
-		var advance_shots: int = int(floor(dir.action_shot_timer / shot_duration))
-		dir.action_shot_timer = fmod(dir.action_shot_timer, shot_duration)
-		dir.action_shot_index = (dir.action_shot_index + advance_shots) % 4
+	var active_shot: int = _select_auto_director_shot(ctx, pose, shared)
 
-	var shot_fn: Callable = _auto_shot_handlers.get(dir.action_shot_index, _auto_shot_handlers[0])
+	if active_shot == SHOT_FLYBY:
+		_apply_auto_flyby_shot(ctx, pose, shared)
+		return
+	if active_shot == SHOT_HOOD:
+		_apply_auto_hood_shot(pose, shared)
+		return
+
+	var shot_fn: Callable = _auto_shot_handlers.get(active_shot, _auto_shot_handlers[SHOT_TV])
 	shot_fn.call(ctx, shared, _auto_shot)
 
 	var jb: float = dir.jump_blend
@@ -157,7 +408,7 @@ func apply_auto_camera(
 		_auto_shot.dist = lerpf(_auto_shot.dist, 10.8, wb)
 		_auto_shot.height = lerpf(_auto_shot.height, 5.2, wb)
 
-	var morph_alpha: float = 1.0 - exp(-1.6 * safe_dt)
+	var morph_alpha: float = 1.0 if pose.snap_cut else (1.0 - exp(-1.8 * safe_dt))
 	var d_yaw: float = atan2(
 		sin(_auto_shot.yaw - dir.action_yaw_offset),
 		cos(_auto_shot.yaw - dir.action_yaw_offset)

@@ -62,9 +62,62 @@ export type SimMode = 'race' | 'demo';
 export type StartMode = 'race' | 'show';
 
 export type LocationCategory = 'open' | 'enclosed' | 'semi-enclosed';
-export type TrackTopology = 'open-ended' | 'closed-circuit' | 'hybrid';
+export type TrackTopology = 'sprint' | 'circuit' | 'endless' | 'open-ended' | 'closed-circuit' | 'hybrid';
+export type ElevationProfile = 'any' | 'downhill' | 'rolling' | 'flat';
+export type ConcreteElevation = 'downhill' | 'rolling' | 'flat';
+export type TrackStyleId = 'mixed' | 'hill-jumps' | 'stunts' | 'flow' | 'twisty' | 'highway' | 'custom';
 export type FinishTier = 'natural' | 'assisted' | 'scripted';
 export type FinishBindingMode = 'native' | 'adaptive' | 'none';
+export type FilterExpr = string | readonly string[];
+
+export interface AutoCameraBias {
+  [shot: string]: number;
+}
+
+export interface TopologyMeta {
+  id: 'sprint' | 'circuit' | 'endless' | string;
+  name: string;
+  traits: string[];
+  defaultElevation: ConcreteElevation;
+  description: string;
+}
+
+export interface TrackStyleMeta {
+  id: string;
+  name: string;
+  subtitle: string;
+  badge: string;
+  traits: string[];
+  autoCameraBias: AutoCameraBias;
+}
+
+export interface LengthBucketMeta {
+  id: string;
+  name: string;
+  minMeters: number;
+  maxMeters: number;
+  defaultMeters: number;
+}
+
+export interface WidthBucketMeta {
+  id: string;
+  name: string;
+  minLanes: number;
+  maxLanes: number;
+  defaultLanes: number;
+}
+
+export interface ElevationMeta {
+  id: ConcreteElevation | string;
+  name: string;
+  description: string;
+}
+
+export interface ChassisTagMeta {
+  id: string;
+  name: string;
+  chassis: ChassisId[];
+}
 
 export interface LocationMeta {
   id: string;
@@ -72,7 +125,49 @@ export interface LocationMeta {
   category: LocationCategory;
   capabilities: string[];
   defaultLighting: LightingMode;
+  allowedTopologies?: FilterExpr;
+  allowedElevations?: FilterExpr;
+  maxWidth?: string;
   recommendedFinishes: string[];
+  autoCameraBias?: AutoCameraBias;
+}
+
+export type StageMeta = LocationMeta;
+
+export interface EventEnvelope {
+  stage: FilterExpr;
+  topology: FilterExpr;
+  trackStyle: FilterExpr;
+  length: FilterExpr;
+  width: FilterExpr;
+  elevation: FilterExpr;
+  finish: FilterExpr;
+  defaultFinish: string;
+  carCount: FilterExpr;
+}
+
+export interface EventCastGroup {
+  id: string;
+  visual: FilterExpr;
+  quota: {
+    mode: 'exact' | 'range' | 'share' | 'rest';
+    count?: number;
+    min?: number;
+    max?: number;
+    share?: number;
+  };
+  ai: string;
+  modifiers: string[];
+}
+
+export interface EventTunable {
+  key: string;
+  label: string;
+  type: 'int' | 'float' | 'bool' | 'enum';
+  min?: number;
+  max?: number;
+  default: unknown;
+  options?: string[];
 }
 
 export interface RaceTypeMeta {
@@ -80,13 +175,34 @@ export interface RaceTypeMeta {
   name: string;
   topology: TrackTopology;
   supportsManualDrive: boolean;
+  defaultPlayerGroup?: string;
+  envelope: EventEnvelope;
+  castGroups: EventCastGroup[];
+  placement: string;
+  startState: string;
+  takeoff: string;
+  boundaries: string;
+  oob: string;
+  collisions: string;
+  hazards: string;
+  finishTrigger: string;
+  periodicElimination: string;
+  roundEnd: string;
+  scoring: string;
+  cameraFocus: string;
+  autoCameraBias?: AutoCameraBias;
+  hud: string[];
   defaultRuleConfig: Record<string, unknown>;
+  tunables: EventTunable[];
 }
+
+export type EventMeta = RaceTypeMeta;
 
 export interface FinishTypeMeta {
   id: string;
   name: string;
   tier: FinishTier;
+  traits: string[];
   nativeCapability: string | null;
   adaptiveRigId: string | null;
   defaultFinishConfig: Record<string, unknown>;
@@ -94,9 +210,15 @@ export interface FinishTypeMeta {
 
 export interface SceneCatalog {
   schemaVersion: number;
-  locations: LocationMeta[];
-  raceTypes: RaceTypeMeta[];
-  finishTypes: FinishTypeMeta[];
+  topologies: TopologyMeta[];
+  trackStyles: TrackStyleMeta[];
+  lengthBuckets: LengthBucketMeta[];
+  widthBuckets: WidthBucketMeta[];
+  elevations: ElevationMeta[];
+  chassisTags: ChassisTagMeta[];
+  stages: StageMeta[];
+  events: EventMeta[];
+  finishes: FinishTypeMeta[];
 }
 
 export interface SceneComboPatch {
@@ -124,10 +246,12 @@ export interface CustomTrackConfig {
   helixes: number;
   /** Flywheel booster gates (0..10) */
   boosters: number;
-  /** Target track length in meters (100..650) */
+  /** Target track length in meters (100..1000) */
   lengthMeters: number;
   /** Ocean finish jump ramp height/angle (0 = chute dive, 1..10 = soaring ocean jump) */
   oceanJump: number;
+  /** Macro vertical elevation profile ('any' lets Topology/Stage decide) */
+  elevationProfile?: ElevationProfile;
 }
 
 export interface PhysicsConfig {
@@ -383,6 +507,7 @@ export interface RaceSnapshot {
   isNewBest: boolean;
   topSpeedKmh: number;
   peakGForce: number;
+  scoringMode?: string;
   standings: Array<{
     id: string;
     name: string;
@@ -392,7 +517,23 @@ export interface RaceSnapshot {
     finishTime: number;
     progress: number;
     topSpeedKmh: number;
+    score?: number;
+    eliminated?: boolean;
+    teamId?: string;
+    finishReason?: string;
   }>;
+}
+
+export interface HudTelemetry {
+  hud: string[];
+  eventId?: string;
+  lapCurrent?: number;
+  lapTotal?: number;
+  countdownSec?: number;
+  leaderScore?: number;
+  aliveCount?: number;
+  totalCount?: number;
+  groupStatus?: Record<string, number>;
 }
 
 export interface RenderDiagnostics {

@@ -2,8 +2,8 @@ class_name FinishControllerRegistry extends RefCounted
 ## Pure RefCounted typed registry mapping finish_type_id strings to FinishController implementations
 ## and resolving native vs. adaptive binding against a LocationSpatialBlueprint.
 
-const DEFAULT_FINISH_ID: String = "ocean-splash"
-const ENDLESS_FINISH_ID: String = "endless"
+const DEFAULT_FINISH_ID: String = "water-splash"
+const ENDLESS_FINISH_ID: String = "none"
 
 var _factories: Dictionary[String, Callable] = {}
 var _instances: Dictionary[String, FinishController] = {}
@@ -11,8 +11,9 @@ var _instances: Dictionary[String, FinishController] = {}
 
 func _init() -> void:
 	_factories[DEFAULT_FINISH_ID] = Callable(self, &"_create_water_splash")
-	_factories["water-splash"] = Callable(self, &"_create_water_splash")
+	_factories["ocean-splash"] = Callable(self, &"_create_water_splash") # legacy alias
 	_factories[ENDLESS_FINISH_ID] = Callable(self, &"_create_endless")
+	_factories["endless"] = Callable(self, &"_create_endless") # legacy alias
 	_factories["photoshoot-stop"] = Callable(self, &"_create_assisted_stop")
 	_factories["shelf-slot"] = Callable(self, &"_create_scripted_slot")
 
@@ -40,6 +41,8 @@ func has_controller(finish_id: String) -> bool:
 func get_registered_ids() -> PackedStringArray:
 	var ids := PackedStringArray()
 	for key in _factories.keys():
+		if key == "ocean-splash" or key == "endless":
+			continue
 		ids.append(key)
 	return ids
 
@@ -52,9 +55,13 @@ func resolve_finish_id(
 	if course != null and course.is_endless_demo and _factories.has(ENDLESS_FINISH_ID):
 		return ENDLESS_FINISH_ID
 	var clean := finish_id.strip_edges().to_lower()
+	if clean == "ocean-splash":
+		clean = DEFAULT_FINISH_ID
+	elif clean == "endless":
+		clean = ENDLESS_FINISH_ID
 	if not clean.is_empty() and _factories.has(clean):
 		return clean
-	if preset != null and preset.track_style_id == "endless-no-finish" and _factories.has(ENDLESS_FINISH_ID):
+	if preset != null and preset.race_type_id == "endless" and _factories.has(ENDLESS_FINISH_ID):
 		return ENDLESS_FINISH_ID
 	return DEFAULT_FINISH_ID
 

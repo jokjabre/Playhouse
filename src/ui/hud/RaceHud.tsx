@@ -2,7 +2,14 @@ import { Volume2 } from 'lucide-react';
 import { APP_NAME } from '../../appMeta';
 import type { TouchDriveInput } from '../../rendering/inputController';
 import type { RecorderStatus } from '../../rendering/recorder/types';
-import type { CameraMode, DriveMode, LightingMode, SirenMode, ViewportFraming } from '../../types';
+import type {
+  CameraMode,
+  DriveMode,
+  HudTelemetry,
+  LightingMode,
+  SirenMode,
+  ViewportFraming,
+} from '../../types';
 import { HudLeftCorner } from './HudLeftCorner';
 import { HudMobileRibbon } from './HudMobileRibbon';
 import { HudRibbon } from './HudRibbon';
@@ -12,9 +19,49 @@ import { useTouchSteering } from './useTouchSteering';
 
 export type { TouchDriveInput };
 
+function buildEventCueLabels(telemetry?: HudTelemetry | null): string[] {
+  if (!telemetry || !Array.isArray(telemetry.hud) || telemetry.hud.length === 0) {
+    return [];
+  }
+  const labels: string[] = [];
+  const tags = telemetry.hud;
+  if (
+    tags.includes('lap-counter') &&
+    typeof telemetry.lapTotal === 'number' &&
+    telemetry.lapTotal > 0
+  ) {
+    const current = Math.max(1, Math.min(telemetry.lapTotal, Math.round(telemetry.lapCurrent ?? 1)));
+    labels.push(`LAP ${current}/${Math.round(telemetry.lapTotal)}`);
+  }
+  if (
+    tags.includes('countdown') &&
+    typeof telemetry.countdownSec === 'number' &&
+    telemetry.countdownSec > 0
+  ) {
+    labels.push(`${Math.ceil(telemetry.countdownSec)}s`);
+  }
+  if (
+    tags.includes('score-feed') &&
+    typeof telemetry.leaderScore === 'number' &&
+    telemetry.leaderScore > 0
+  ) {
+    labels.push(`${Math.round(telemetry.leaderScore)} PTS`);
+  }
+  if (
+    tags.includes('group-status') &&
+    typeof telemetry.totalCount === 'number' &&
+    telemetry.totalCount > 0 &&
+    typeof telemetry.aliveCount === 'number'
+  ) {
+    labels.push(`${telemetry.aliveCount}/${telemetry.totalCount} LEFT`);
+  }
+  return labels;
+}
+
 export interface RaceHudProps {
   showName?: string;
   countdownNum: number;
+  hudTelemetry?: HudTelemetry | null;
   driveMode: DriveMode;
   autoPilot: boolean;
   cameraMode: CameraMode;
@@ -65,6 +112,7 @@ export function RaceHud(props: RaceHudProps) {
   const {
     showName = APP_NAME,
     countdownNum,
+    hudTelemetry,
     driveMode,
     autoPilot,
     cleanTvView,
@@ -111,6 +159,7 @@ export function RaceHud(props: RaceHudProps) {
   const showCountdown = !autoPilot && countdownNum > 0;
   const hideBar = cleanTvView && !controlsVisible;
   const isDrivingManual = driveMode !== 'auto';
+  const eventCueLabels = buildEventCueLabels(hudTelemetry);
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between safe-area-inset no-touch-callout">
@@ -131,95 +180,116 @@ export function RaceHud(props: RaceHudProps) {
       )}
 
       {/* 3-Zone Top Toolbar */}
-      <div className="relative z-20 w-full flex items-center justify-between gap-1.5 lg:gap-2">
-        <HudLeftCorner
-          lineupOpen={props.lineupOpen ?? false}
-          hideBar={hideBar}
-          onOpenLineup={handleOpenLineup}
-          onUserInteract={onUserInteract}
-        />
+      <div className="relative z-20 w-full flex flex-col items-stretch">
+        <div className="w-full flex items-center justify-between gap-1.5 lg:gap-2">
+          <HudLeftCorner
+            lineupOpen={props.lineupOpen ?? false}
+            hideBar={hideBar}
+            onOpenLineup={handleOpenLineup}
+            onUserInteract={onUserInteract}
+          />
 
-        {isDesktop ? (
-          <HudRibbon
-            showName={showName}
-            cameraMode={props.cameraMode}
-            driveMode={driveMode}
-            isPaused={props.isPaused}
-            simSpeed={props.simSpeed}
-            lightingMode={props.lightingMode}
-            hasEmergencyVehicles={props.hasEmergencyVehicles}
-            sirenMode={props.sirenMode}
-            muted={muted}
-            cleanRecordingMode={cleanRecordingMode}
-            viewportFraming={props.viewportFraming}
-            recorderSupported={props.recorderSupported}
-            recorderStatus={props.recorderStatus}
-            recordedSeconds={props.recordedSeconds}
+          {isDesktop ? (
+            <HudRibbon
+              showName={showName}
+              cameraMode={props.cameraMode}
+              driveMode={driveMode}
+              isPaused={props.isPaused}
+              simSpeed={props.simSpeed}
+              lightingMode={props.lightingMode}
+              hasEmergencyVehicles={props.hasEmergencyVehicles}
+              sirenMode={props.sirenMode}
+              muted={muted}
+              cleanRecordingMode={cleanRecordingMode}
+              viewportFraming={props.viewportFraming}
+              recorderSupported={props.recorderSupported}
+              recorderStatus={props.recorderStatus}
+              recordedSeconds={props.recordedSeconds}
+              hideBar={hideBar}
+              onOpenLineup={handleOpenLineup}
+              onTogglePause={handleTogglePause}
+              onRestart={props.onRestart}
+              onShuffleTrack={props.onShuffleTrack}
+              onCycleSpeed={props.onCycleSpeed}
+              onSelectCamera={props.onSelectCamera}
+              onCycleLighting={props.onCycleLighting}
+              onCycleDriveMode={props.onCycleDriveMode}
+              onOpenGarage={props.onOpenGarage}
+              onCycleSiren={props.onCycleSiren}
+              onToggleMute={props.onToggleMute}
+              onChangeFraming={props.onChangeFraming}
+              onToggleCleanMode={props.onToggleCleanMode}
+              onStartRecord={props.onStartRecord}
+              onStopRecord={props.onStopRecord}
+              onUserInteract={onUserInteract}
+            />
+          ) : (
+            <HudMobileRibbon
+              showName={showName}
+              cameraMode={props.cameraMode}
+              driveMode={driveMode}
+              isPaused={props.isPaused}
+              simSpeed={props.simSpeed}
+              lightingMode={props.lightingMode}
+              hasEmergencyVehicles={props.hasEmergencyVehicles}
+              sirenMode={props.sirenMode}
+              muted={muted}
+              cleanRecordingMode={cleanRecordingMode}
+              viewportFraming={props.viewportFraming}
+              recorderSupported={props.recorderSupported}
+              recorderStatus={props.recorderStatus}
+              recordedSeconds={props.recordedSeconds}
+              hideBar={hideBar}
+              onOpenLineup={handleOpenLineup}
+              onTogglePause={handleTogglePause}
+              onRestart={props.onRestart}
+              onShuffleTrack={props.onShuffleTrack}
+              onCycleSpeed={props.onCycleSpeed}
+              onSelectCamera={props.onSelectCamera}
+              onCycleLighting={props.onCycleLighting}
+              onCycleDriveMode={props.onCycleDriveMode}
+              onOpenGarage={props.onOpenGarage}
+              onCycleSiren={props.onCycleSiren}
+              onToggleMute={props.onToggleMute}
+              onChangeFraming={props.onChangeFraming}
+              onToggleCleanMode={props.onToggleCleanMode}
+              onStartRecord={props.onStartRecord}
+              onStopRecord={props.onStopRecord}
+              onUserInteract={onUserInteract}
+            />
+          )}
+
+          <HudRightCorner
+            isRemotePaired={props.isRemotePaired}
+            remoteRoomCode={props.remoteRoomCode}
+            hasSavedTvCode={props.hasSavedTvCode}
+            perfWarning={props.perfWarning}
+            workshopOpen={props.workshopOpen}
             hideBar={hideBar}
-            onOpenLineup={handleOpenLineup}
-            onTogglePause={handleTogglePause}
-            onRestart={props.onRestart}
-            onShuffleTrack={props.onShuffleTrack}
-            onCycleSpeed={props.onCycleSpeed}
-            onSelectCamera={props.onSelectCamera}
-            onCycleLighting={props.onCycleLighting}
-            onCycleDriveMode={props.onCycleDriveMode}
-            onOpenGarage={props.onOpenGarage}
-            onCycleSiren={props.onCycleSiren}
-            onToggleMute={props.onToggleMute}
-            onChangeFraming={props.onChangeFraming}
-            onToggleCleanMode={props.onToggleCleanMode}
-            onStartRecord={props.onStartRecord}
-            onStopRecord={props.onStopRecord}
+            onOpenWorkshop={handleOpenWorkshop}
+            onOpenSettings={props.onOpenSettings}
             onUserInteract={onUserInteract}
           />
-        ) : (
-          <HudMobileRibbon
-            showName={showName}
-            cameraMode={props.cameraMode}
-            driveMode={driveMode}
-            isPaused={props.isPaused}
-            simSpeed={props.simSpeed}
-            lightingMode={props.lightingMode}
-            hasEmergencyVehicles={props.hasEmergencyVehicles}
-            sirenMode={props.sirenMode}
-            muted={muted}
-            cleanRecordingMode={cleanRecordingMode}
-            viewportFraming={props.viewportFraming}
-            recorderSupported={props.recorderSupported}
-            recorderStatus={props.recorderStatus}
-            recordedSeconds={props.recordedSeconds}
-            hideBar={hideBar}
-            onOpenLineup={handleOpenLineup}
-            onTogglePause={handleTogglePause}
-            onRestart={props.onRestart}
-            onShuffleTrack={props.onShuffleTrack}
-            onCycleSpeed={props.onCycleSpeed}
-            onSelectCamera={props.onSelectCamera}
-            onCycleLighting={props.onCycleLighting}
-            onCycleDriveMode={props.onCycleDriveMode}
-            onOpenGarage={props.onOpenGarage}
-            onCycleSiren={props.onCycleSiren}
-            onToggleMute={props.onToggleMute}
-            onChangeFraming={props.onChangeFraming}
-            onToggleCleanMode={props.onToggleCleanMode}
-            onStartRecord={props.onStartRecord}
-            onStopRecord={props.onStopRecord}
-            onUserInteract={onUserInteract}
-          />
+        </div>
+
+        {/* Compact Gameplay Event HUD Cues (laps, countdown, score, survival count) */}
+        {eventCueLabels.length > 0 && (
+          <div className="w-full flex justify-center mt-1.5 pointer-events-none">
+            <div
+              data-testid="hud-event-cues"
+              className="px-3 py-1 rounded-md border border-white/15 bg-slate-950/70 backdrop-blur-sm flex items-center gap-2.5 text-[11px] sm:text-xs font-telemetry font-bold tracking-wider text-slate-100 shadow"
+            >
+              {eventCueLabels.map((label, idx) => (
+                <span
+                  key={`${label}-${idx}`}
+                  className={idx === 0 ? 'text-[#FACC15]' : 'text-slate-200'}
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
+          </div>
         )}
-
-        <HudRightCorner
-          isRemotePaired={props.isRemotePaired}
-          remoteRoomCode={props.remoteRoomCode}
-          hasSavedTvCode={props.hasSavedTvCode}
-          perfWarning={props.perfWarning}
-          workshopOpen={props.workshopOpen}
-          hideBar={hideBar}
-          onOpenWorkshop={handleOpenWorkshop}
-          onOpenSettings={props.onOpenSettings}
-          onUserInteract={onUserInteract}
-        />
       </div>
 
       {/* Brief Manual-Drive Start Countdown */}

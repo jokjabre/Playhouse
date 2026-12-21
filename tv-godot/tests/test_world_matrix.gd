@@ -174,14 +174,11 @@ func _test_combinatorial_world_matrix(assert_fn: Callable) -> void:
 	var raw_finish_ids := director.finish_controller_registry.get_registered_ids()
 	var finish_ids := PackedStringArray()
 	for fid in raw_finish_ids:
-		# Skip legacy alias duplicate so every unique FinishController is exercised once per combo
-		if fid == "water-splash":
-			continue
 		finish_ids.append(fid)
 
 	assert_fn.call(location_ids.size() >= 2, "Matrix tests built-in + synthetic enclosed LocationBlueprints")
-	assert_fn.call(rule_ids.size() >= 3, "Matrix tests all registered EventRuleSets (race, show, circuit)")
-	assert_fn.call(finish_ids.size() >= 4, "Matrix tests all registered FinishControllers (ocean-splash, photoshoot-stop, shelf-slot, endless)")
+	assert_fn.call(rule_ids.size() >= 4, "Matrix tests all registered EventRuleSets (race, show, circuit, endless)")
+	assert_fn.call(finish_ids.size() >= 4, "Matrix tests all registered FinishControllers (water-splash, photoshoot-stop, shelf-slot, none)")
 
 	var round_done_flag := [false]
 	director.round_finished.connect(func(_snapshot: SimTypes.RaceSnapshotData) -> void:
@@ -198,7 +195,7 @@ func _test_combinatorial_world_matrix(assert_fn: Callable) -> void:
 				var base_preset := PresetLoader.get_default_factory_preset()
 				base_preset.car_count = 4
 				base_preset.locked_seed = 4000 + combo_count
-				base_preset.track_style_id = "endless-no-finish" if fin_id == FinishRegistry.ENDLESS_FINISH_MODE else "sprint"
+				base_preset.track_style_id = "mixed"
 				base_preset.location_id = loc_id
 				base_preset.race_type_id = race_id
 				base_preset.start_mode = "show" if race_id == "show" else "race"
@@ -230,14 +227,14 @@ func _test_combinatorial_world_matrix(assert_fn: Callable) -> void:
 				assert_fn.call(all_cam_valid, "[%s] 180-frame simulation produced valid CameraPoses" % label)
 
 				# Verify expected finish binding (enclosed-test-box has no open-water -> water-splash must be adaptive)
-				if loc_id == "enclosed-test-box" and fin_id == "ocean-splash":
+				if loc_id == "enclosed-test-box" and fin_id == "water-splash" and race_id != "endless":
 					assert_fn.call(
 						director.get_active_finish_binding() == FinishTypes.BINDING_ADAPTIVE,
 						"[%s] resolves adaptive Water Canister binding inside enclosed location" % label
 					)
 
 				# For finite finishes, position racers just before finish/lap wrap so ShowDirector executes real finish handoff
-				if fin_id != FinishRegistry.ENDLESS_FINISH_MODE:
+				if fin_id != FinishControllerRegistry.ENDLESS_FINISH_ID and race_id != "endless":
 					var last_smp: SimTypes.TrackSampleData = director.course.samples[director.course.samples.size() - 1]
 					for r in director.racers:
 						if r is StartingGrid.GridRacerState:
@@ -250,6 +247,7 @@ func _test_combinatorial_world_matrix(assert_fn: Callable) -> void:
 							gr.forward = last_smp.tangent
 							if race_id == "circuit":
 								gr.lap = 0
+								gr.checkpoint_index = 3
 						r.s = maxf(0.0, director.course.total_length - 0.8)
 						r.speed = 26.0
 

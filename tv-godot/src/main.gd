@@ -41,6 +41,9 @@ var _sim_fx: SimEventFx = SimEventFx.new()
 var _web_bridge_ctrl: WebBridgeController = WebBridgeController.new()
 
 var _visual_elapsed: float = 0.0
+var _hud_telemetry_timer: float = 0.0
+var _hud_telemetry_buf: Dictionary = {}
+var _hud_group_status_buf: Dictionary = {}
 var _last_back_press_sec: float = -100.0
 var _phone_connected: bool = false
 var _embedded_mode: bool = false
@@ -123,6 +126,12 @@ func _process(delta: float) -> void:
 			_director.get_last_sub_steps_run(),
 			delta
 		)
+	if not _embedded_mode and not _director.in_garage and _hud != null:
+		_hud_telemetry_timer += maxf(0.0, delta)
+		if _hud_telemetry_timer >= 0.25:
+			_hud_telemetry_timer = fmod(_hud_telemetry_timer, 0.25)
+			_director.populate_hud_telemetry(_hud_telemetry_buf, _hud_group_status_buf)
+			_hud.set_hud_telemetry(_hud_telemetry_buf)
 	_web_bridge_ctrl.step_diagnostics(delta)
 
 
@@ -888,7 +897,7 @@ func _rebuild_finish_rig_and_physics_bridge(
 	var ctrl: FinishController = _director.get_active_finish_controller() if _director != null else null
 	var finish_pad: LocationBlueprint.FinishPadSlot = _director.get_active_finish_pad() if _director != null else null
 	var binding: String = _director.get_active_finish_binding() if _director != null else FinishTypes.BINDING_NATIVE
-	var finish_id: String = ctrl.get_id() if ctrl != null else (preset.finish_type_id if preset != null else "ocean-splash")
+	var finish_id: String = ctrl.get_id() if ctrl != null else (preset.finish_type_id if preset != null else FinishControllerRegistry.DEFAULT_FINISH_ID)
 	var finish_cfg: Dictionary = preset.finish_config if preset != null else {}
 
 	if _finish_rig_registry != null and _world_root != null:
@@ -1147,7 +1156,7 @@ func _on_ui_mix_scene_combo() -> void:
 
 	var fin_pool: Array[SceneCatalogLoader.FinishTypeMeta] = []
 	for ft in catalog.finish_types:
-		if ft != null and ft.id != FinishRegistry.ENDLESS_FINISH_MODE:
+		if ft != null and ft.id != FinishControllerRegistry.ENDLESS_FINISH_ID:
 			fin_pool.append(ft)
 	if fin_pool.is_empty():
 		fin_pool = catalog.finish_types

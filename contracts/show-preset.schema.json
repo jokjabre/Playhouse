@@ -27,8 +27,8 @@
     "schemaVersion": {
       "type": "integer",
       "minimum": 1,
-      "default": 3,
-      "description": "Schema version of the preset payload. Canonical shared presets use 3; legacy v1 and v2 payloads auto-migrate deterministically on load."
+      "default": 4,
+      "description": "Schema version of the preset payload. Canonical shared presets use 4; legacy v1/v2/v3 payloads auto-migrate deterministically on load."
     },
     "id": {
       "type": "string",
@@ -60,13 +60,13 @@
       "type": "string",
       "minLength": 1,
       "examples": [
-        "anything",
-        "show-jumping",
-        "jumps-slopes",
-        "grand-flow",
-        "stunt-park",
-        "base-jump",
-        "endless-no-finish"
+        "mixed",
+        "hill-jumps",
+        "stunts",
+        "flow",
+        "twisty",
+        "highway",
+        "custom"
       ],
       "description": "Procedural track generator style preset ID."
     },
@@ -168,22 +168,22 @@
       "minLength": 1,
       "maxLength": 32,
       "default": "race",
-      "examples": ["race", "show"],
-      "description": "First-class v3 race/event rule type identifier matching contracts/scene-catalog.json (replaces ambiguous runMode/startMode)."
+      "examples": ["race", "show", "circuit", "endless"],
+      "description": "First-class v4 event/race rule type identifier matching contracts/scene-catalog.json."
     },
     "finishTypeId": {
       "type": "string",
       "minLength": 1,
       "maxLength": 32,
-      "default": "ocean-splash",
-      "examples": ["ocean-splash", "endless"],
-      "description": "First-class v3 finish behavior identifier matching contracts/scene-catalog.json (replaces legacy finishMode and endless-no-finish coupling)."
+      "default": "water-splash",
+      "examples": ["water-splash", "photoshoot-stop", "shelf-slot", "none"],
+      "description": "First-class v4 finish behavior identifier matching contracts/scene-catalog.json."
     },
     "ruleConfig": {
       "type": "object",
       "additionalProperties": true,
       "default": {},
-      "description": "Optional per-race-type rule overrides (e.g. laps, copCount, staggeredSolo, driftTargetScore). Unknown keys are preserved losslessly."
+      "description": "Optional per-event rule overrides (e.g. laps, copCount, staggeredSolo, driftTargetScore). Unknown keys are preserved losslessly."
     },
     "finishConfig": {
       "type": "object",
@@ -195,15 +195,15 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 32,
-      "examples": ["race", "show"],
-      "description": "Legacy v2 mirror of raceTypeId populated on serialize for backwards compatibility."
+      "examples": ["race", "show", "circuit", "endless"],
+      "description": "Legacy mirror of raceTypeId populated on serialize for backwards compatibility."
     },
     "finishMode": {
       "type": "string",
       "minLength": 1,
       "maxLength": 32,
-      "examples": ["ocean-splash", "endless"],
-      "description": "Legacy v2 mirror of finishTypeId populated on serialize for backwards compatibility."
+      "examples": ["water-splash", "photoshoot-stop", "shelf-slot", "none"],
+      "description": "Legacy mirror of finishTypeId populated on serialize for backwards compatibility."
     },
     "soundPack": {
       "type": "string",
@@ -284,7 +284,7 @@
         "lengthMeters": {
           "type": "integer",
           "minimum": 100,
-          "maximum": 650,
+          "maximum": 1000,
           "default": 340
         },
         "oceanJump": {
@@ -292,6 +292,12 @@
           "minimum": 0,
           "maximum": 10,
           "default": 4
+        },
+        "elevationProfile": {
+          "type": "string",
+          "enum": ["any", "downhill", "rolling", "flat"],
+          "default": "any",
+          "description": "Macro vertical elevation profile (default 'any' lets Topology/Stage pick naturally)."
         }
       }
     },

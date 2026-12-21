@@ -1,6 +1,6 @@
 class_name EventRuleRegistry extends RefCounted
 ## Pure RefCounted typed registry mapping raceTypeId -> EventRuleSet factory.
-## Provides graceful fallback to start_mode and then "race".
+## Single authority for event rules and round pacing. Falls back cleanly to start_mode then "race".
 
 const DEFAULT_RULE_ID: String = "race"
 
@@ -12,6 +12,7 @@ func _init() -> void:
 	_factories["race"] = Callable(self, &"_create_race_rule")
 	_factories["show"] = Callable(self, &"_create_show_rule")
 	_factories["circuit"] = Callable(self, &"_create_circuit_rule")
+	_factories["endless"] = Callable(self, &"_create_endless_rule")
 
 
 func register_rule_set(rule_id: String, factory: Callable) -> void:
@@ -96,3 +97,7 @@ func _create_show_rule() -> EventRuleSet:
 
 func _create_circuit_rule() -> EventRuleSet:
 	return BuiltinRuleSets.CircuitRuleSet.new()
+
+
+func _create_endless_rule() -> EventRuleSet:
+	return BuiltinRuleSets.EndlessRuleSet.new()

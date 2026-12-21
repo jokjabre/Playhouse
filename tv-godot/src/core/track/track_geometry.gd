@@ -87,7 +87,8 @@ class StreamCursorData extends RefCounted:
 	var segment_index: int = 0
 	var rng_state: int = 0
 	var chunk_id: int = 1
-	var style: String = "anything"
+	var style: String = "mixed"
+	var elevation_profile: String = "rolling"
 	var last_feature: String = ""
 	var custom_track: PresetTypes.CustomTrackData = null
 	var last_pruned_chunk_ids: PackedInt32Array = PackedInt32Array()

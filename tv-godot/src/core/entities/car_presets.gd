@@ -32,48 +32,56 @@ const CHASSIS_METADATA: Dictionary = {
 		"id": "twin-mill",
 		"name": "Twin Mill",
 		"category": "muscle",
+		"tags": ["racer"],
 		"lightbarAnchor": Vector3(0.0, 0.48, 0.0),
 	},
 	"apex-proto": {
 		"id": "apex-proto",
 		"name": "Apex Proto",
 		"category": "proto",
+		"tags": ["racer"],
 		"lightbarAnchor": Vector3(0.0, 0.44, 0.0),
 	},
 	"baja-gt": {
 		"id": "baja-gt",
 		"name": "Baja GT",
 		"category": "gt",
+		"tags": ["racer"],
 		"lightbarAnchor": Vector3(0.0, 0.50, 0.0),
 	},
 	"police-cruiser": {
 		"id": "police-cruiser",
 		"name": "Police Cruiser",
 		"category": "emergency",
+		"tags": ["police", "emergency"],
 		"lightbarAnchor": Vector3(0.0, 0.555, -0.04),
 	},
 	"fire-truck": {
 		"id": "fire-truck",
 		"name": "Fire Truck",
 		"category": "emergency",
+		"tags": ["emergency", "heavy"],
 		"lightbarAnchor": Vector3(0.0, 0.675, 0.36),
 	},
 	"ambulance": {
 		"id": "ambulance",
 		"name": "Ambulance",
 		"category": "emergency",
+		"tags": ["emergency"],
 		"lightbarAnchor": Vector3(0.0, 0.63, 0.18),
 	},
 	"monster-truck": {
 		"id": "monster-truck",
 		"name": "Monster Truck",
 		"category": "monster",
+		"tags": ["heavy"],
 		"lightbarAnchor": Vector3(0.0, 0.725, 0.04),
 	},
 	"santa-camper": {
 		"id": "santa-camper",
 		"name": "Santa Camper",
 		"category": "holiday",
+		"tags": ["heavy"],
 		"lightbarAnchor": Vector3(0.0, 0.65, -0.06),
 	},
 }
@@ -336,6 +344,16 @@ static func get_rival_presets() -> Array[SimTypes.CarCustomizationData]:
 
 static func get_chassis_metadata(chassis_id: String) -> Dictionary:
 	return CHASSIS_METADATA.get(chassis_id, CHASSIS_METADATA["apex-proto"])
+
+
+static func get_chassis_tags(chassis_id: String) -> PackedStringArray:
+	var meta := get_chassis_metadata(chassis_id)
+	var out := PackedStringArray()
+	var raw_tags: Variant = meta.get("tags", [])
+	if raw_tags is Array:
+		for t in raw_tags as Array:
+			out.append(str(t))
+	return out
 
 
 static func clone_customization(src: SimTypes.CarCustomizationData) -> SimTypes.CarCustomizationData:

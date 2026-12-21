@@ -208,6 +208,7 @@ func _test_circuit_multi_lap_and_events(assert_fn: Callable) -> void:
 	var lead := racers[0] as StartingGrid.GridRacerState
 	var trail := racers[1] as StartingGrid.GridRacerState
 	lead.s = circuit.lap_length - 1.5
+	lead.checkpoint_index = 3
 	lead.total_s = lead.s
 	lead.speed = 36.0
 	trail.s = 12.0
@@ -244,6 +245,7 @@ func _test_circuit_multi_lap_and_events(assert_fn: Callable) -> void:
 
 	# Trigger lap 2 finish
 	lead.s = circuit.lap_length - 1.0
+	lead.checkpoint_index = 3
 	lead.speed = 36.0
 	for step_i in range(40):
 		params.race_time = 10.0 + float(step_i + 1) / 120.0

@@ -1,7 +1,7 @@
 class_name ShowDirector extends RefCounted
 ## Top-level TV show lifecycle director coordinating active ShowPresetData, TrackCourseData,
-## racers, 120 Hz FixedStep physics, CameraDirector/CameraModes, RunModeRegistry,
-## FinishRegistry, and RemoteReceiver commands.
+## racers, 120 Hz FixedStep physics, CameraDirector/CameraModes, EventRuleRegistry,
+## FinishControllerRegistry, EnvelopeResolver, and RemoteReceiver commands.
 
 signal preset_loaded(preset: PresetTypes.ShowPresetData)
 signal scene_combo_changed(location_id: String, race_type_id: String, finish_type_id: String)
@@ -42,8 +42,6 @@ var camera_director: CameraDirector = CameraDirector.new()
 var camera_modes: CameraModes = CameraModes.new()
 var camera_pose: CameraModes.CameraPose = CameraModes.CameraPose.new()
 
-var run_mode_registry: RunModeRegistry = RunModeRegistry.new()
-var finish_registry: FinishRegistry = FinishRegistry.new()
 var finish_controller_registry: FinishControllerRegistry = FinishControllerRegistry.new()
 var blueprint_registry: LocationBlueprintRegistry = LocationBlueprintRegistry.new()
 var rule_registry: EventRuleRegistry = EventRuleRegistry.new()
@@ -51,6 +49,7 @@ var active_blueprint: LocationBlueprint.LocationSpatialBlueprint = null
 var active_rule_set: EventRuleSet = null
 var active_finish_controller: FinishController = null
 var active_finish_binding: String = FinishTypes.BINDING_NATIVE
+var active_resolved_envelope: EnvelopeResolver.ResolvedEnvelope = null
 var remote_receiver: RemoteReceiver = null
 
 var is_paused: bool = false
@@ -85,8 +84,6 @@ var _pointer_orbit_angle: float = 0.0
 var _pointer_zoom_offset: float = 0.0
 var _max_active_cars: int = 16
 
-var _run_mode_handler: RunModeRegistry.RunModeHandler = null
-var _finish_handler: FinishRegistry.FinishHandler = null
 var _rng: DeterministicRng = DeterministicRng.new(7331)
 var _grid_rng: DeterministicRng = DeterministicRng.new(104729)
 
@@ -94,12 +91,15 @@ var _grid_rng: DeterministicRng = DeterministicRng.new(104729)
 var _sub_step_params: SimulationStep.SubStepParams = SimulationStep.SubStepParams.new()
 var _cam_ctx: CameraModes.CameraFrameContext = CameraModes.CameraFrameContext.new()
 var _cam_interp: CameraDirector.PoseInterpContext = CameraDirector.PoseInterpContext.new()
-var _run_mode_ctx: RunModeRegistry.RunModeContext = RunModeRegistry.RunModeContext.new()
-var _finish_ctx: FinishRegistry.FinishContext = FinishRegistry.FinishContext.new()
+var _rule_ctx: RuleTypes.RuleTickContext = RuleTypes.RuleTickContext.new()
 var _finish_runtime_ctx: FinishTypes.FinishRuntimeContext = FinishTypes.FinishRuntimeContext.new()
 var _room_state_scratch: PresetTypes.RemoteRoomStateData = PresetTypes.RemoteRoomStateData.new()
 var _manual_input: SimTypes.ControlInputData = SimTypes.ControlInputData.new()
 var _course_req: RuleTypes.CourseRequest = RuleTypes.CourseRequest.new()
+var _supports_manual_drive: bool = true
+var _default_player_group_team_id: int = 0
+var _active_hud_tags: Array[String] = []
+var _auto_camera_bias: CameraTypes.AutoCameraBias = CameraTypes.AutoCameraBias.new()
 var _command_handlers: Dictionary[String, Callable] = {}
 
 
@@ -244,8 +244,8 @@ func get_active_finish_binding() -> String:
 		return SceneCatalogLoader.BINDING_NATIVE
 	if scene_catalog == null:
 		scene_catalog = SceneCatalogLoader.load_catalog()
-	var effective_finish := finish_registry.resolve_mode_id(
-		FinishRegistry.extract_finish_mode(active_preset),
+	var effective_finish := finish_controller_registry.resolve_finish_id(
+		active_preset.finish_type_id,
 		active_preset,
 		course
 	)
@@ -271,13 +271,39 @@ func reset_round(new_seed: Variant = null) -> void:
 	else:
 		current_seed = _rng.next_int(1, 0x7FFFFFFF)
 
-	active_blueprint = blueprint_registry.get_blueprint(active_preset.location_id)
-	active_rule_set = rule_registry.get_rule_set_for_preset(active_preset)
+	if scene_catalog == null:
+		scene_catalog = SceneCatalogLoader.load_catalog()
+
+	_round_counter += 1
+	var grid_salt: int = (current_seed ^ (_round_counter * 0x9E3779B1)) & 0x7FFFFFFF
+	_grid_rng.set_state(grid_salt)
+
+	active_resolved_envelope = EnvelopeResolver.resolve_round_envelope(
+		active_preset,
+		scene_catalog,
+		_max_active_cars,
+		_grid_rng
+	)
+
+	var bp_id := active_preset.location_id if blueprint_registry.has_blueprint(active_preset.location_id) else active_resolved_envelope.stage_id
+	active_blueprint = blueprint_registry.get_blueprint(bp_id)
+	active_rule_set = rule_registry.get_rule_set(active_resolved_envelope.event_id, active_preset.start_mode)
 	_course_req.reset()
+	_course_req.min_length = active_resolved_envelope.min_length
+	_course_req.max_length = active_resolved_envelope.max_length
+	_course_req.min_lanes = active_resolved_envelope.min_lanes
+	_course_req.max_lanes = active_resolved_envelope.max_lanes
+	_course_req.preferred_lanes = active_resolved_envelope.track_lanes
+	_course_req.elevation_profile = active_resolved_envelope.elevation_profile
+	_course_req.resolved_style_id = active_resolved_envelope.track_style_id
 	if active_rule_set != null:
 		active_rule_set.configure_course_request(_course_req, active_preset)
 
-	active_finish_controller = finish_controller_registry.get_controller_for_preset(active_preset, null)
+	active_finish_controller = finish_controller_registry.get_controller(
+		active_resolved_envelope.finish_id,
+		active_preset,
+		null
+	)
 	active_finish_binding = FinishControllerRegistry.resolve_binding(active_finish_controller, active_blueprint)
 	var finish_endcap: FinishTypes.FinishEndcapSpec = (
 		active_finish_controller.get_endcap_spec(active_finish_binding)
@@ -286,28 +312,60 @@ func reset_round(new_seed: Variant = null) -> void:
 	)
 
 	course = TrackGenerator.resolve_course(
-		active_preset.track_style_id,
+		active_resolved_envelope.track_style_id,
 		"random",
 		current_seed,
 		endless_stage,
-		active_preset.physics.track_lanes,
+		active_resolved_envelope.track_lanes,
 		active_preset.custom_track,
 		active_blueprint,
 		_course_req.topology,
-		finish_endcap
+		finish_endcap,
+		_course_req.min_length,
+		_course_req.max_length,
+		_course_req.elevation_profile
 	)
 
-	_round_counter += 1
-	var grid_salt: int = (current_seed ^ (_round_counter * 0x9E3779B1)) & 0x7FFFFFFF
-	_grid_rng.set_state(grid_salt)
-	racers = StartingGrid.build_starting_grid(course, active_preset, _grid_rng, null, _max_active_cars)
+	var is_custom_fleet := active_preset.fleet_id == "custom" and not active_preset.custom_fleet_slots.is_empty()
+	var cast_alloc := active_resolved_envelope.cast_allocation
+	if cast_alloc != null and not cast_alloc.roster.is_empty():
+		var target_count: int = clampi(mini(active_resolved_envelope.car_count, _max_active_cars), 1, 16)
+		var driver_idx := 0
+		if is_custom_fleet:
+			var pinned_slot := CarSlotResolver.find_driver_slot_index(active_preset.custom_fleet_slots)
+			driver_idx = (pinned_slot % target_count) if pinned_slot >= 0 else _grid_rng.next_int(0, target_count - 1)
+		else:
+			driver_idx = _grid_rng.next_int(0, target_count - 1)
+		racers = StartingGrid.create_starting_grid(
+			course,
+			cast_alloc.roster[driver_idx % cast_alloc.roster.size()],
+			target_count,
+			not is_custom_fleet,
+			_grid_rng,
+			cast_alloc.roster,
+			active_preset.physics,
+			true,
+			driver_idx
+		)
+	else:
+		racers = StartingGrid.build_starting_grid(course, active_preset, _grid_rng, null, _max_active_cars)
 
-	_run_mode_handler = run_mode_registry.get_handler_for_preset(active_preset)
-	_run_mode_handler.prepare_grid(racers)
 	if active_rule_set != null:
 		active_rule_set.prepare_grid(racers, course, active_preset.rule_config)
-	_finish_handler = finish_registry.get_handler_for_preset(active_preset, course)
-	active_finish_controller = finish_controller_registry.get_controller_for_preset(active_preset, course)
+
+	if cast_alloc != null and not active_rule_set.is_show_mode():
+		for i in range(mini(racers.size(), cast_alloc.assignments.size())):
+			var gr := racers[i] as StartingGrid.GridRacerState
+			var asn := cast_alloc.assignments[i]
+			if gr != null and asn != null:
+				gr.role_id = asn.role_id
+				gr.team_id = asn.team_id
+
+	active_finish_controller = finish_controller_registry.get_controller(
+		active_resolved_envelope.finish_id,
+		active_preset,
+		course
+	)
 	active_finish_binding = FinishControllerRegistry.resolve_binding(active_finish_controller, active_blueprint)
 
 	_rebuild_sorted_and_interp_buffers()
@@ -319,15 +377,47 @@ func reset_round(new_seed: Variant = null) -> void:
 	_cam_interp.prev_poses = fixed_step.prev_poses_buf.data
 	_cam_interp.interp_alpha = 1.0
 
-	camera_director.reset()
-	_run_mode_ctx.reset_round_timers()
-	_run_mode_ctx.racers = racers
-	_finish_ctx.reset_round_state()
-	_finish_ctx.course = course
-	_finish_ctx.racers = racers
-	_finish_ctx.is_show_mode = _run_mode_handler.is_show_mode()
-	_finish_ctx.endless_stage = endless_stage
+	var active_event_meta := scene_catalog.get_event(active_resolved_envelope.event_id) if scene_catalog != null else null
+	var active_stage_meta := scene_catalog.get_stage(active_resolved_envelope.stage_id) if scene_catalog != null else null
+	var active_style_meta := scene_catalog.get_track_style(active_resolved_envelope.track_style_id) if scene_catalog != null else null
 
+	_auto_camera_bias.reset()
+	if active_style_meta != null:
+		_auto_camera_bias.multiply_from_dict(active_style_meta.auto_camera_bias)
+	if active_stage_meta != null:
+		_auto_camera_bias.multiply_from_dict(active_stage_meta.auto_camera_bias)
+	if active_event_meta != null:
+		_auto_camera_bias.multiply_from_dict(active_event_meta.auto_camera_bias)
+
+	_supports_manual_drive = active_event_meta.supports_manual_drive if active_event_meta != null else true
+	_active_hud_tags.clear()
+	if active_event_meta != null:
+		for hud_tag in active_event_meta.hud:
+			var clean_tag := str(hud_tag).strip_edges()
+			if not clean_tag.is_empty():
+				_active_hud_tags.append(clean_tag)
+	if _active_hud_tags.is_empty():
+		_active_hud_tags.append("standard")
+	if not _supports_manual_drive and drive_mode != "auto":
+		drive_mode = "auto"
+		_manual_input.reset_inputs()
+		_manual_input.drive_mode = "auto"
+		drive_mode_changed.emit("auto")
+
+	if cast_alloc != null and not active_rule_set.is_show_mode() and not is_custom_fleet:
+		_assign_default_player_group(_default_player_group_team_id)
+
+	camera_director.reset()
+	_rule_ctx.reset_round_timers()
+	_rule_ctx.racers = racers
+	_rule_ctx.course = course
+	_rule_ctx.rule_config = active_preset.rule_config if active_preset != null else {}
+	_rule_ctx.finish_trigger = active_event_meta.finish_trigger if (active_event_meta != null and not active_event_meta.finish_trigger.is_empty()) else "cross-line"
+	if _rule_ctx.finish_trigger == "n-laps" or _rule_ctx.finish_trigger == "laps":
+		_rule_ctx.target_laps = BuiltinRuleSets.CircuitRuleSet.resolve_target_laps(_rule_ctx.rule_config)
+	_rule_ctx.focus_mode = active_event_meta.camera_focus if (active_event_meta != null and not active_event_meta.camera_focus.is_empty()) else "pack-or-player"
+
+	var show_mode := active_rule_set.is_show_mode() if active_rule_set != null else false
 	_finish_runtime_ctx.reset_round_state()
 	_finish_runtime_ctx.finish_pad = null
 	_finish_runtime_ctx.course = course
@@ -336,7 +426,7 @@ func reset_round(new_seed: Variant = null) -> void:
 	_finish_runtime_ctx.finish_config = active_preset.finish_config if active_preset != null else {}
 	_finish_runtime_ctx.physics_config = active_preset.physics if active_preset != null else null
 	_finish_runtime_ctx.racers = racers
-	_finish_runtime_ctx.is_show_mode = _run_mode_handler.is_show_mode()
+	_finish_runtime_ctx.is_show_mode = show_mode
 	_finish_runtime_ctx.endless_stage = endless_stage
 	_finish_runtime_ctx.finish_pad = FinishController.resolve_finish_pad(_finish_runtime_ctx)
 	if active_finish_controller != null:
@@ -490,10 +580,35 @@ func set_quality_mode(raw_mode: String) -> String:
 	return quality_mode
 
 
+func is_manual_drive_supported() -> bool:
+	return _supports_manual_drive
+
+
+func set_default_player_group(team_id: int) -> void:
+	_default_player_group_team_id = maxi(0, team_id)
+
+
+func _assign_default_player_group(target_team_id: int) -> void:
+	var target_idx: int = -1
+	for i in range(racers.size()):
+		var gr := racers[i] as StartingGrid.GridRacerState
+		if gr != null and gr.team_id == target_team_id:
+			target_idx = i
+			break
+	if target_idx < 0:
+		return
+	for i in range(racers.size()):
+		var gr := racers[i] as StartingGrid.GridRacerState
+		if gr != null:
+			gr.is_player = (i == target_idx)
+
+
 func set_drive_mode(raw_mode: String) -> String:
 	var canonical := raw_mode.strip_edges().to_lower()
 	if not (canonical in DomainTypes.DRIVE_MODES):
 		return drive_mode
+	if canonical != "auto" and not _supports_manual_drive:
+		canonical = "auto"
 	if drive_mode == canonical:
 		return drive_mode
 	drive_mode = canonical
@@ -504,10 +619,12 @@ func set_drive_mode(raw_mode: String) -> String:
 
 
 func is_manual_driving() -> bool:
-	return drive_mode == "simple" or drive_mode == "expert"
+	return _supports_manual_drive and (drive_mode == "simple" or drive_mode == "expert")
 
 
 func toggle_manual_drive() -> String:
+	if not _supports_manual_drive:
+		return set_drive_mode("auto")
 	return set_drive_mode("auto" if is_manual_driving() else "simple")
 
 
@@ -629,9 +746,8 @@ func enter_garage(car_or_dict: Variant, view_dict: Dictionary = {}) -> bool:
 	sorted_racers.clear()
 	course = null
 	active_finish_controller = null
-	_finish_ctx.reset_round_state()
 	_finish_runtime_ctx.reset_round_state()
-	_run_mode_ctx.reset_round_timers()
+	_rule_ctx.reset_round_timers()
 	is_paused = false
 	in_garage = true
 	_garage_spin_angle = 0.0
@@ -950,7 +1066,7 @@ func get_prev_poses() -> PackedFloat32Array:
 
 
 func get_active_show_car() -> SimTypes.RacerStateData:
-	return _run_mode_ctx.active_show_car
+	return _rule_ctx.active_show_car
 
 
 func get_active_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
@@ -958,12 +1074,12 @@ func get_active_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
 
 
 func get_sightline_focus_pos() -> Vector3:
-	var focus: SimTypes.RacerStateData = _run_mode_ctx.active_show_car
+	var focus: SimTypes.RacerStateData = _rule_ctx.active_show_car
 	if focus == null:
 		if _finish_runtime_ctx.camera_exclude_finished_racers and not sorted_racers.is_empty():
 			focus = CameraDirector.find_first_active_racer(sorted_racers, true) as SimTypes.RacerStateData
 		if focus == null:
-			focus = _run_mode_ctx.focus_car
+			focus = _rule_ctx.focus_car
 	if focus == null and not sorted_racers.is_empty():
 		focus = sorted_racers[0]
 	if focus != null:
@@ -975,7 +1091,54 @@ func get_race_snapshot() -> SimTypes.RaceSnapshotData:
 	if last_race_snapshot != null:
 		return last_race_snapshot
 	var cmp := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
-	return StartingGrid.compute_standings(racers, course, cmp)
+	var snap := StartingGrid.compute_standings(racers, course, cmp)
+	snap.scoring_mode = _rule_ctx.scoring_mode
+	return snap
+
+
+func populate_hud_telemetry(out_payload: Dictionary, out_group_status: Dictionary) -> void:
+	var event_id: String = active_resolved_envelope.event_id if active_resolved_envelope != null else SceneCatalogLoader.DEFAULT_RACE_TYPE_ID
+	var lap_current: int = 1
+	var is_lap_event: bool = _rule_ctx.finish_trigger == "n-laps" or _rule_ctx.finish_trigger == "laps"
+	var lap_total: int = maxi(0, _rule_ctx.target_laps) if is_lap_event else 0
+	var leader_score: float = 0.0
+	var alive_count: int = 0
+	var total_count: int = racers.size()
+	out_group_status.clear()
+
+	for r in racers:
+		if r == null:
+			continue
+		if r is StartingGrid.GridRacerState:
+			var gr := r as StartingGrid.GridRacerState
+			if not gr.eliminated:
+				alive_count += 1
+				if gr.team_id > 0:
+					var t_key := "Team %d" % gr.team_id
+					out_group_status[t_key] = int(out_group_status.get(t_key, 0)) + 1
+			var display_lap: int = gr.lap + 1
+			if display_lap > lap_current:
+				lap_current = display_lap
+			if gr.rule_score > leader_score:
+				leader_score = gr.rule_score
+		else:
+			alive_count += 1
+
+	if lap_total > 0:
+		lap_current = clampi(lap_current, 1, lap_total)
+	var countdown_sec: float = 0.0
+	if _rule_ctx.time_limit_sec > 0.0:
+		countdown_sec = maxf(0.0, _rule_ctx.time_limit_sec - race_time)
+
+	out_payload["hud"] = _active_hud_tags
+	out_payload["eventId"] = event_id
+	out_payload["lapCurrent"] = lap_current
+	out_payload["lapTotal"] = lap_total
+	out_payload["countdownSec"] = snappedf(countdown_sec, 0.1)
+	out_payload["leaderScore"] = snappedf(leader_score, 0.1)
+	out_payload["aliveCount"] = alive_count
+	out_payload["totalCount"] = total_count
+	out_payload["groupStatus"] = out_group_status
 
 
 func get_remote_room_state(now_ms: int = -1) -> PresetTypes.RemoteRoomStateData:
@@ -1025,31 +1188,24 @@ func _step_active_simulation(frame_dt: float) -> void:
 	race_time += float(steps) * fixed_step.fixed_dt
 	tv_director_clock += frame_dt
 
-	_run_mode_ctx.dt = sim_dt
-	_run_mode_handler.step_pacing(_run_mode_ctx)
+	_rule_ctx.dt = sim_dt
+	_rule_ctx.race_time = race_time
+	if active_rule_set != null:
+		active_rule_set.step_pacing(_rule_ctx)
 
 	if course.is_endless_demo:
 		_step_endless_stream()
 
 	_finish_runtime_ctx.dt = frame_dt
-	_finish_runtime_ctx.active_show_car = _run_mode_ctx.active_show_car
-	_finish_runtime_ctx.show_active_index = _run_mode_ctx.show_active_index
-	_finish_runtime_ctx.is_show_mode = _run_mode_handler.is_show_mode()
+	_finish_runtime_ctx.active_show_car = _rule_ctx.active_show_car
+	_finish_runtime_ctx.show_active_index = _rule_ctx.show_active_index
+	_finish_runtime_ctx.is_show_mode = active_rule_set.is_show_mode() if active_rule_set != null else false
 	_finish_runtime_ctx.endless_stage = endless_stage
 	_finish_runtime_ctx.race_time = race_time
 	if active_finish_controller != null:
 		active_finish_controller.step_round_completion(_finish_runtime_ctx)
 	else:
-		_finish_ctx.dt = frame_dt
-		_finish_ctx.active_show_car = _run_mode_ctx.active_show_car
-		_finish_ctx.show_active_index = _run_mode_ctx.show_active_index
-		_finish_ctx.is_show_mode = _run_mode_handler.is_show_mode()
-		_finish_ctx.endless_stage = endless_stage
-		_finish_handler.step_finish(_finish_ctx)
-		_finish_runtime_ctx.just_triggered_fanfare = _finish_ctx.just_triggered_fanfare
-		_finish_runtime_ctx.just_triggered_confetti = _finish_ctx.just_triggered_confetti
-		_finish_runtime_ctx.should_advance_show_car = _finish_ctx.should_advance_show_car
-		_finish_runtime_ctx.should_complete_round = _finish_ctx.should_complete_round
+		_finish_runtime_ctx.clear_step_outputs()
 
 	if _finish_runtime_ctx.just_triggered_fanfare:
 		fanfare_requested.emit(true)
@@ -1061,22 +1217,23 @@ func _step_active_simulation(frame_dt: float) -> void:
 		confetti_requested.emit(confetti_pos)
 
 	if _finish_runtime_ctx.should_advance_show_car:
-		_run_mode_ctx.show_active_index = mini(
-			_run_mode_ctx.show_active_index + 1,
+		_rule_ctx.show_active_index = mini(
+			_rule_ctx.show_active_index + 1,
 			maxi(0, racers.size() - 1)
 		)
-		_run_mode_ctx.show_car_elapsed = 0.0
-		_run_mode_ctx.show_panning_to_next = true
-		_run_mode_ctx.show_pan_elapsed = 0.0
+		_rule_ctx.show_car_elapsed = 0.0
+		_rule_ctx.show_panning_to_next = true
+		_rule_ctx.show_pan_elapsed = 0.0
 		_finish_runtime_ctx.camera_cue_active = false
 		if not racers.is_empty():
-			var next_car: SimTypes.RacerStateData = racers[_run_mode_ctx.show_active_index]
-			_run_mode_ctx.active_show_car = next_car
-			_run_mode_ctx.focus_car = next_car
+			var next_car: SimTypes.RacerStateData = racers[_rule_ctx.show_active_index]
+			_rule_ctx.active_show_car = next_car
+			_rule_ctx.focus_car = next_car
 
 	if _finish_runtime_ctx.should_complete_round:
 		var cmp := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
 		last_race_snapshot = StartingGrid.compute_standings(racers, course, cmp)
+		last_race_snapshot.scoring_mode = _rule_ctx.scoring_mode
 		round_finished.emit(last_race_snapshot)
 		if auto_loop_rounds:
 			if active_preset.auto_variety:
@@ -1111,10 +1268,10 @@ func _sync_sub_step_params() -> void:
 	_sub_step_params.auto_pilot = (drive_mode == "auto")
 	_sub_step_params.drive_mode = drive_mode
 	_sub_step_params.is_demo = false
-	_sub_step_params.is_show_mode = _run_mode_handler.is_show_mode() if _run_mode_handler != null else false
-	_sub_step_params.show_active_index = _run_mode_ctx.show_active_index
+	_sub_step_params.is_show_mode = active_rule_set.is_show_mode() if active_rule_set != null else false
+	_sub_step_params.show_active_index = _rule_ctx.show_active_index
 	_sub_step_params.race_time = race_time
-	_sub_step_params.show_car_elapsed = _run_mode_ctx.show_car_elapsed
+	_sub_step_params.show_car_elapsed = _rule_ctx.show_car_elapsed
 	_sub_step_params.rule_set = active_rule_set
 	_sub_step_params.rule_config = active_preset.rule_config if active_preset != null else {}
 	_sub_step_params.finish_controller = active_finish_controller
@@ -1129,15 +1286,17 @@ func _update_camera_frame(dt: float, aspect: float) -> void:
 	_cam_ctx.phase = "playing"
 	_cam_ctx.camera_mode = get_effective_camera_mode()
 	_cam_ctx.chase_variant = get_effective_chase_variant()
+	_cam_ctx.focus_mode = _rule_ctx.focus_mode
+	_cam_ctx.auto_camera_bias = _auto_camera_bias
 	_cam_ctx.custom_camera = active_preset.custom_camera if active_preset != null else null
 	_cam_ctx.course = course
 	_cam_ctx.racers = racers
 	_cam_ctx.sorted_now = sorted_racers
-	_cam_ctx.focus_car = _run_mode_ctx.focus_car
-	_cam_ctx.active_show_car = _run_mode_ctx.active_show_car
+	_cam_ctx.focus_car = _rule_ctx.focus_car
+	_cam_ctx.active_show_car = _rule_ctx.active_show_car
 	_cam_ctx.physics_config = active_preset.physics if active_preset != null else null
 	_cam_ctx.tv_director_clock = tv_director_clock
-	_cam_ctx.show_panning_to_next = _run_mode_ctx.show_panning_to_next
+	_cam_ctx.show_panning_to_next = _rule_ctx.show_panning_to_next
 	_cam_ctx.aspect = aspect
 	_cam_ctx.dt = dt
 	_cam_ctx.interp = _cam_interp

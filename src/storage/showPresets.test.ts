@@ -16,8 +16,12 @@ import {
   getFinishTypeMeta,
   getLocationMeta,
   getRaceTypeMeta,
+  getLengthOrderIds,
+  getWidthOrderIds,
+  matchesFilter,
   resolveFinishBinding,
-} from './sceneCatalog';
+  resolvePresetEnvelope,
+} from './index';
 import {
   BUILTIN_SHOW_PRESETS,
   DEFAULT_CUSTOM_CAMERA_RIG,
@@ -163,15 +167,16 @@ test('getFactoryShowPreset returns an isolated clone that cannot be mutated acro
   assert.equal(second.customCamera.fov, DEFAULT_CUSTOM_CAMERA_RIG.fov);
 });
 
-test('sanitizeShowPreset defaults schemaVersion to 3 and migrates v1/v2 scene fields deterministically', () => {
+test('sanitizeShowPreset defaults schemaVersion to 4 and migrates legacy scene/style fields deterministically', () => {
   const defaulted = sanitizeShowPreset({
     id: 'legacy-no-version',
     name: 'Legacy Preset',
   });
-  assert.equal(defaulted.schemaVersion, 3);
+  assert.equal(defaulted.schemaVersion, 4);
   assert.equal(defaulted.locationId, 'over-sea');
   assert.equal(defaulted.raceTypeId, 'race');
-  assert.equal(defaulted.finishTypeId, 'ocean-splash');
+  assert.equal(defaulted.finishTypeId, 'water-splash');
+  assert.equal(defaulted.trackStyleId, 'mixed');
   assert.deepEqual(defaulted.ruleConfig, {});
   assert.deepEqual(defaulted.finishConfig, {});
 
@@ -186,7 +191,7 @@ test('sanitizeShowPreset defaults schemaVersion to 3 and migrates v1/v2 scene fi
   assert.equal(fromStartMode.runMode, 'show');
   assert.equal(fromStartMode.startMode, 'show');
 
-  // v2 runMode takes priority over startMode, syncing startMode
+  // v2 runMode takes priority over startMode, syncing startMode & migrating ocean-splash -> water-splash
   const fromRunMode = sanitizeShowPreset({
     schemaVersion: 2,
     id: 'ext-preset',
@@ -194,6 +199,7 @@ test('sanitizeShowPreset defaults schemaVersion to 3 and migrates v1/v2 scene fi
     startMode: 'race',
     runMode: 'show',
     finishMode: 'ocean-splash',
+    trackStyleId: 'stunt-park',
     locationId: 'over-sea',
     thumbnailHint: {
       accentHex: '#ff6b2b',
@@ -205,8 +211,9 @@ test('sanitizeShowPreset defaults schemaVersion to 3 and migrates v1/v2 scene fi
   assert.equal(fromRunMode.raceTypeId, 'show');
   assert.equal(fromRunMode.startMode, 'show');
   assert.equal(fromRunMode.runMode, 'show');
-  assert.equal(fromRunMode.finishTypeId, 'ocean-splash');
-  assert.equal(fromRunMode.finishMode, 'ocean-splash');
+  assert.equal(fromRunMode.finishTypeId, 'water-splash');
+  assert.equal(fromRunMode.finishMode, 'water-splash');
+  assert.equal(fromRunMode.trackStyleId, 'stunts');
   assert.equal(fromRunMode.locationId, 'over-sea');
   assert.deepEqual(fromRunMode.thumbnailHint, {
     accentHex: '#FF6B2B',
@@ -214,20 +221,41 @@ test('sanitizeShowPreset defaults schemaVersion to 3 and migrates v1/v2 scene fi
     icon: 'police-siren',
   });
 
-  // v2 trackStyleId='endless-no-finish' migrates finishTypeId -> 'endless'
+  // v2 trackStyleId='endless-no-finish' migrates raceTypeId='endless', finishTypeId='none', style='mixed'
   const fromEndless = sanitizeShowPreset({
     schemaVersion: 2,
     id: 'legacy-endless',
     name: 'Legacy Endless',
     trackStyleId: 'endless-no-finish',
   });
-  assert.equal(fromEndless.finishTypeId, 'endless');
-  assert.equal(fromEndless.finishMode, 'endless');
+  assert.equal(fromEndless.raceTypeId, 'endless');
+  assert.equal(fromEndless.finishTypeId, 'none');
+  assert.equal(fromEndless.finishMode, 'none');
+  assert.equal(fromEndless.trackStyleId, 'mixed');
 
-  // v3 explicit raceTypeId/finishTypeId + unknown nested ruleConfig/finishConfig round-trip
-  const v3Custom = sanitizeShowPreset({
-    schemaVersion: 3,
-    id: 'v3-pursuit',
+  // Legacy style renames
+  assert.equal(sanitizeShowPreset({ trackStyleId: 'anything' }).trackStyleId, 'mixed');
+  assert.equal(sanitizeShowPreset({ trackStyleId: 'show-jumping' }).trackStyleId, 'hill-jumps');
+  assert.equal(sanitizeShowPreset({ trackStyleId: 'jumps-slopes' }).trackStyleId, 'hill-jumps');
+  assert.equal(sanitizeShowPreset({ trackStyleId: 'grand-flow' }).trackStyleId, 'flow');
+  assert.equal(sanitizeShowPreset({ trackStyleId: 'base-jump' }).trackStyleId, 'hill-jumps');
+
+  // Extended marathon length clamps cleanly up to 1000m
+  const marathon = sanitizeShowPreset({
+    customTrack: { ...getFactoryShowPreset().customTrack, lengthMeters: 950, elevationProfile: 'flat' },
+  });
+  assert.equal(marathon.customTrack.lengthMeters, 950);
+  assert.equal(marathon.customTrack.elevationProfile, 'flat');
+
+  const overMax = sanitizeShowPreset({
+    customTrack: { ...getFactoryShowPreset().customTrack, lengthMeters: 1500 },
+  });
+  assert.equal(overMax.customTrack.lengthMeters, 1000);
+
+  // Unknown nested ruleConfig/finishConfig round-trip
+  const v4Custom = sanitizeShowPreset({
+    schemaVersion: 4,
+    id: 'v4-pursuit',
     name: 'Bedroom Pursuit',
     startMode: 'show',
     locationId: 'bedroom',
@@ -236,36 +264,36 @@ test('sanitizeShowPreset defaults schemaVersion to 3 and migrates v1/v2 scene fi
     ruleConfig: { copCount: 3, takedownBias: 0.75, nested: { enabled: true } },
     finishConfig: { shelfSlotCount: 8, preferAdaptiveRig: true },
   });
-  assert.equal(v3Custom.locationId, 'bedroom');
-  assert.equal(v3Custom.raceTypeId, 'pursuit');
-  assert.equal(v3Custom.startMode, 'race');
-  assert.equal(v3Custom.runMode, 'pursuit');
-  assert.equal(v3Custom.finishTypeId, 'shelf-dock');
-  assert.equal(v3Custom.finishMode, 'shelf-dock');
-  assert.deepEqual(v3Custom.ruleConfig, {
+  assert.equal(v4Custom.locationId, 'bedroom');
+  assert.equal(v4Custom.raceTypeId, 'pursuit');
+  assert.equal(v4Custom.startMode, 'race');
+  assert.equal(v4Custom.runMode, 'pursuit');
+  assert.equal(v4Custom.finishTypeId, 'shelf-dock');
+  assert.equal(v4Custom.finishMode, 'shelf-dock');
+  assert.deepEqual(v4Custom.ruleConfig, {
     copCount: 3,
     takedownBias: 0.75,
     nested: { enabled: true },
   });
-  assert.deepEqual(v3Custom.finishConfig, { shelfSlotCount: 8, preferAdaptiveRig: true });
+  assert.deepEqual(v4Custom.finishConfig, { shelfSlotCount: 8, preferAdaptiveRig: true });
 
-  const cloned = cloneShowPreset(v3Custom);
+  const cloned = cloneShowPreset(v4Custom);
   (cloned.ruleConfig as Record<string, unknown>).copCount = 99;
   ((cloned.ruleConfig as Record<string, unknown>).nested as Record<string, unknown>).enabled = false;
-  assert.equal((v3Custom.ruleConfig as Record<string, unknown>).copCount, 3);
+  assert.equal((v4Custom.ruleConfig as Record<string, unknown>).copCount, 3);
   assert.equal(
-    ((v3Custom.ruleConfig as Record<string, unknown>).nested as Record<string, unknown>).enabled,
+    ((v4Custom.ruleConfig as Record<string, unknown>).nested as Record<string, unknown>).enabled,
     true,
   );
 
-  const reparsed = parseShowPresetJson(serializeShowPreset(v3Custom));
+  const reparsed = parseShowPresetJson(serializeShowPreset(v4Custom));
   assert.ok(reparsed);
-  assert.equal(reparsed.schemaVersion, 3);
+  assert.equal(reparsed.schemaVersion, 4);
   assert.equal(reparsed.locationId, 'bedroom');
   assert.equal(reparsed.raceTypeId, 'pursuit');
   assert.equal(reparsed.finishTypeId, 'shelf-dock');
-  assert.deepEqual(reparsed.ruleConfig, v3Custom.ruleConfig);
-  assert.deepEqual(reparsed.finishConfig, v3Custom.finishConfig);
+  assert.deepEqual(reparsed.ruleConfig, v4Custom.ruleConfig);
+  assert.deepEqual(reparsed.finishConfig, v4Custom.finishConfig);
 });
 
 test('contracts/builtin-presets.json and scene-catalog.json match mirrors and runtime exports', () => {
@@ -279,7 +307,7 @@ test('contracts/builtin-presets.json and scene-catalog.json match mirrors and ru
     builtinPresets: Array<Record<string, unknown>>;
   };
 
-  assert.equal(raw.schemaVersion, 3);
+  assert.equal(raw.schemaVersion, 4);
   assert.deepEqual(raw.factoryPreset, FACTORY_SHOW_PRESET);
   assert.deepEqual(raw.builtinPresets, BUILTIN_SHOW_PRESETS);
 
@@ -297,32 +325,98 @@ test('contracts/builtin-presets.json and scene-catalog.json match mirrors and ru
 
   const parsedCatalog = JSON.parse(catalogText) as unknown;
   assert.deepEqual(SCENE_CATALOG, parsedCatalog);
+  assert.equal(SCENE_CATALOG.schemaVersion, 4);
   assert.equal(getLocationMeta('over-sea')?.category, 'open');
-  assert.equal(getRaceTypeMeta('show')?.topology, 'open-ended');
-  assert.equal(getFinishTypeMeta('ocean-splash')?.adaptiveRigId, 'water-canister');
+  assert.equal(getRaceTypeMeta('show')?.topology, 'sprint');
+  assert.equal(getRaceTypeMeta('circuit')?.topology, 'circuit');
+  assert.equal(getRaceTypeMeta('endless')?.topology, 'endless');
+  assert.equal(getFinishTypeMeta('water-splash')?.adaptiveRigId, 'water-canister');
+});
+
+test('universal filter grammar evaluates any, exact lists, traits, negation, and ordered ranges', () => {
+  assert.equal(matchesFilter('any', { id: 'mixed' }), true);
+  assert.equal(matchesFilter('sprint', { id: 'sprint' }), true);
+  assert.equal(matchesFilter('sprint', { id: 'circuit' }), false);
+  assert.equal(matchesFilter(['rolling', 'flat'], { id: 'rolling' }), true);
+  assert.equal(matchesFilter(['rolling', 'flat'], { id: 'downhill' }), false);
+  assert.equal(matchesFilter('not [none]', { id: 'water-splash' }), true);
+  assert.equal(matchesFilter('not [none]', { id: 'none' }), false);
+  assert.equal(
+    matchesFilter('any(has-turns, continuous-road)', {
+      id: 'flow',
+      traits: ['has-turns', 'continuous-road', 'high-speed'],
+    }),
+    true,
+  );
+  assert.equal(
+    matchesFilter('any(has-turns, continuous-road)', {
+      id: 'mixed',
+      traits: ['has-jumps', 'has-loops', 'has-turns', 'has-gaps'],
+    }),
+    false,
+  );
+
+  const lengthOrder = getLengthOrderIds(SCENE_CATALOG);
+  assert.equal(matchesFilter('medium..', { id: 'short' }, lengthOrder), false);
+  assert.equal(matchesFilter('medium..', { id: 'medium' }, lengthOrder), true);
+  assert.equal(matchesFilter('medium..', { id: 'marathon' }, lengthOrder), true);
+
+  const widthOrder = getWidthOrderIds(SCENE_CATALOG);
+  assert.equal(matchesFilter('narrow..medium', { id: 'single' }, widthOrder), false);
+  assert.equal(matchesFilter('narrow..medium', { id: 'narrow' }, widthOrder), true);
+  assert.equal(matchesFilter('narrow..medium', { id: 'wide' }, widthOrder), false);
+});
+
+test('resolvePresetEnvelope coerces incompatible finish, style, elevation, width, and carCount non-destructively', () => {
+  const showWithNone = getFactoryShowPreset();
+  showWithNone.raceTypeId = 'show';
+  showWithNone.finishTypeId = 'none';
+  const showResolved = resolvePresetEnvelope(showWithNone, SCENE_CATALOG);
+  assert.equal(showResolved.finishId, 'water-splash');
+  assert.ok(showResolved.coercions.some((c) => c.startsWith('finish:none->water-splash')));
+
+  const circuitBad = getFactoryShowPreset();
+  circuitBad.raceTypeId = 'circuit';
+  circuitBad.trackStyleId = 'stunts';
+  circuitBad.customTrack.elevationProfile = 'downhill';
+  circuitBad.physics.trackLanes = 1;
+  circuitBad.carCount = 1;
+  const circuitResolved = resolvePresetEnvelope(circuitBad, SCENE_CATALOG);
+  assert.equal(circuitResolved.topology, 'circuit');
+  assert.equal(circuitResolved.trackStyleId, 'flow');
+  assert.equal(circuitResolved.elevation, 'rolling');
+  assert.equal(circuitResolved.trackLanes, 2);
+  assert.equal(circuitResolved.carCount, 2);
+
+  const endlessBad = getFactoryShowPreset();
+  endlessBad.raceTypeId = 'endless';
+  endlessBad.finishTypeId = 'water-splash';
+  const endlessResolved = resolvePresetEnvelope(endlessBad, SCENE_CATALOG);
+  assert.equal(endlessResolved.finishId, 'none');
+  assert.equal(endlessResolved.topology, 'endless');
 });
 
 test('resolveFinishBinding resolves native, adaptive, and none finish bindings cleanly', () => {
-  assert.equal(resolveFinishBinding('over-sea', 'ocean-splash'), 'native');
-  assert.equal(resolveFinishBinding('over-sea', 'endless'), 'none');
+  assert.equal(resolveFinishBinding('over-sea', 'water-splash'), 'native');
+  assert.equal(resolveFinishBinding('over-sea', 'none'), 'none');
   assert.equal(resolveFinishBinding('unknown-location', 'unknown-finish'), 'native');
 
   const customCatalog = {
     ...SCENE_CATALOG,
-    locations: [
-      ...SCENE_CATALOG.locations,
+    stages: [
+      ...SCENE_CATALOG.stages,
       {
         id: 'bedroom',
         name: 'Bedroom',
         category: 'enclosed' as const,
         capabilities: ['indoor-floor', 'wall-shelf'],
         defaultLighting: 'day' as const,
-        recommendedFinishes: ['ocean-splash'],
+        recommendedFinishes: ['water-splash'],
       },
     ],
   };
-  assert.equal(resolveFinishBinding('bedroom', 'ocean-splash', customCatalog), 'adaptive');
-  assert.equal(resolveFinishBinding('bedroom', 'endless', customCatalog), 'none');
+  assert.equal(resolveFinishBinding('bedroom', 'water-splash', customCatalog), 'adaptive');
+  assert.equal(resolveFinishBinding('bedroom', 'none', customCatalog), 'none');
 });
 
 test('santa-camper chassis is valid across schema, sanitizer, and custom fleet slots', () => {

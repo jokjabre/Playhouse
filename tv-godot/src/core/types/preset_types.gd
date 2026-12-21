@@ -11,6 +11,7 @@ class CustomTrackData extends RefCounted:
 	var boosters: int = 4
 	var length_meters: int = 340
 	var ocean_jump: int = 4
+	var elevation_profile: String = "any"
 
 	func from_dict(d: Dictionary) -> CustomTrackData:
 		slopes = d.get("slopes", slopes)
@@ -23,6 +24,7 @@ class CustomTrackData extends RefCounted:
 		boosters = d.get("boosters", boosters)
 		length_meters = d.get("lengthMeters", d.get("length_meters", length_meters))
 		ocean_jump = d.get("oceanJump", d.get("ocean_jump", ocean_jump))
+		elevation_profile = str(d.get("elevationProfile", d.get("elevation_profile", elevation_profile)))
 		return self
 
 	func to_dict() -> Dictionary:
@@ -36,7 +38,8 @@ class CustomTrackData extends RefCounted:
 			"helixes": helixes,
 			"boosters": boosters,
 			"lengthMeters": length_meters,
-			"oceanJump": ocean_jump
+			"oceanJump": ocean_jump,
+			"elevationProfile": elevation_profile
 		}
 
 
@@ -265,13 +268,13 @@ class PhysicsConfigData extends RefCounted:
 
 
 class ShowPresetData extends RefCounted:
-	var schema_version: int = 3
+	var schema_version: int = 4
 	var id: String = ""
 	var name: String = ""
 	var description: String = ""
 	var built_in: bool = false
 	var created_at: float = 0.0
-	var track_style_id: String = "anything"
+	var track_style_id: String = "mixed"
 	var custom_track: CustomTrackData = CustomTrackData.new()
 	var car_count: int = 6
 	var start_mode: String = "race"
@@ -290,7 +293,7 @@ class ShowPresetData extends RefCounted:
 	var tags: Array[String] = []
 	var location_id: String = "over-sea"
 	var race_type_id: String = "race"
-	var finish_type_id: String = "ocean-splash"
+	var finish_type_id: String = "water-splash"
 	var rule_config: Dictionary = {}
 	var finish_config: Dictionary = {}
 	var extra_fields: Dictionary = {}
@@ -362,14 +365,31 @@ class ShowPresetData extends RefCounted:
 
 		var raw_finish: Variant = d.get("finishTypeId", d.get("finish_type_id", ""))
 		var raw_finish_legacy: Variant = d.get("finishMode", d.get("finish_mode", ""))
+		var was_endless_style := (track_style_id == "endless-no-finish")
+		if track_style_id == "anything":
+			track_style_id = "mixed"
+		elif track_style_id == "show-jumping" or track_style_id == "jumps-slopes" or track_style_id == "base-jump":
+			track_style_id = "hill-jumps"
+		elif track_style_id == "grand-flow":
+			track_style_id = "flow"
+		elif track_style_id == "stunt-park":
+			track_style_id = "stunts"
+		elif was_endless_style:
+			track_style_id = "mixed"
+			if race_type_id == "race" or race_type_id.is_empty():
+				race_type_id = "endless"
 		if raw_finish is String and not (raw_finish as String).strip_edges().is_empty():
 			finish_type_id = (raw_finish as String).strip_edges()
 		elif raw_finish_legacy is String and not (raw_finish_legacy as String).strip_edges().is_empty():
 			finish_type_id = (raw_finish_legacy as String).strip_edges()
-		elif track_style_id == "endless-no-finish":
-			finish_type_id = "endless"
+		elif was_endless_style:
+			finish_type_id = "none"
 		elif finish_type_id.is_empty():
-			finish_type_id = "ocean-splash"
+			finish_type_id = "water-splash"
+		if finish_type_id == "ocean-splash":
+			finish_type_id = "water-splash"
+		elif finish_type_id == "endless":
+			finish_type_id = "none"
 
 		var raw_rule_cfg: Variant = d.get("ruleConfig", d.get("rule_config", null))
 		if raw_rule_cfg is Dictionary:
@@ -402,7 +422,7 @@ class ShowPresetData extends RefCounted:
 	func to_dict() -> Dictionary:
 		var resolved_loc := location_id if not location_id.is_empty() else "over-sea"
 		var resolved_race := race_type_id if not race_type_id.is_empty() else (start_mode if not start_mode.is_empty() else "race")
-		var resolved_finish := finish_type_id if not finish_type_id.is_empty() else ("endless" if track_style_id == "endless-no-finish" else "ocean-splash")
+		var resolved_finish := finish_type_id if not finish_type_id.is_empty() else ("none" if resolved_race == "endless" else "water-splash")
 		var synced_start := "show" if resolved_race == "show" else "race"
 		var res := {
 			"schemaVersion": schema_version,
@@ -468,7 +488,7 @@ class RemoteRoomStateData extends RefCounted:
 	var active_preset_id: String = ""
 	var location_id: String = "over-sea"
 	var race_type_id: String = "race"
-	var finish_type_id: String = "ocean-splash"
+	var finish_type_id: String = "water-splash"
 	var fleet_id: String = "rainbow"
 	var camera_mode: String = "tv"
 	var siren_mode: String = "smart"

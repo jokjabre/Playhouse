@@ -26,11 +26,44 @@ class CustomRigOffset extends RefCounted:
 	var local_back: float = 0.0
 
 
+class AutoCameraBias extends RefCounted:
+	var tv: float = 1.0
+	var chase: float = 1.0
+	var front: float = 1.0
+	var flyby: float = 1.0
+	var hood: float = 1.0
+	var orbit: float = 1.0
+	var loop_crane: float = 1.0
+
+	func reset() -> void:
+		tv = 1.0
+		chase = 1.0
+		front = 1.0
+		flyby = 1.0
+		hood = 1.0
+		orbit = 1.0
+		loop_crane = 1.0
+
+	func multiply_from_dict(d: Dictionary) -> void:
+		if d.is_empty():
+			return
+		tv *= maxf(0.0, float(d.get("tv", 1.0)))
+		chase *= maxf(0.0, float(d.get("chase", 1.0)))
+		front *= maxf(0.0, float(d.get("front", 1.0)))
+		flyby *= maxf(0.0, float(d.get("flyby", 1.0)))
+		hood *= maxf(0.0, float(d.get("hood", 1.0)))
+		orbit *= maxf(0.0, float(d.get("orbit", 1.0)))
+		var lc_val: Variant = d.get("loop-crane", d.get("loop_crane", 1.0))
+		loop_crane *= maxf(0.0, float(lc_val))
+
+
 class CameraFrameContext extends RefCounted:
 	var director: CameraDirector = null
 	var phase: String = "playing"
 	var camera_mode: String = "tv"
 	var chase_variant: String = ""
+	var focus_mode: String = "pack-or-player"
+	var auto_camera_bias: AutoCameraBias = null
 	var custom_camera: PresetTypes.CustomCameraRigData = null
 	var course: SimTypes.TrackCourseData = null
 	var racers: Array = []

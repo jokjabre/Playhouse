@@ -1,5 +1,5 @@
 class_name BuiltinRuleSets extends RefCounted
-## Built-in EventRuleSet implementations for "race", "show", and "circuit".
+## Built-in EventRuleSet implementations for "race", "show", "circuit", and "endless".
 
 
 class RaceRuleSet extends EventRuleSet:
@@ -14,6 +14,8 @@ class RaceRuleSet extends EventRuleSet:
 
 
 class ShowRuleSet extends EventRuleSet:
+	const PAN_ARRIVAL_SEC: float = 1.05
+
 	func get_id() -> String:
 		return "show"
 
@@ -37,6 +39,32 @@ class ShowRuleSet extends EventRuleSet:
 			r.waiting_to_start = i > 0
 		if not racers.is_empty():
 			StartingGrid.activate_show_car(racers[0] as SimTypes.RacerStateData)
+
+	func step_pacing(ctx: RuleTypes.RuleTickContext) -> void:
+		if ctx == null:
+			return
+		var n: int = ctx.racers.size()
+		if n == 0:
+			ctx.active_show_car = null
+			ctx.focus_car = null
+			return
+
+		var idx: int = clampi(ctx.show_active_index, 0, n - 1)
+		ctx.show_active_index = idx
+		var active := ctx.racers[idx] as SimTypes.RacerStateData
+		ctx.active_show_car = active
+		ctx.focus_car = active
+
+		if ctx.show_panning_to_next:
+			ctx.show_pan_elapsed += maxf(0.0, ctx.dt)
+			if ctx.show_pan_elapsed >= PAN_ARRIVAL_SEC:
+				ctx.show_panning_to_next = false
+				ctx.show_pan_elapsed = 0.0
+				ctx.show_car_elapsed = 0.0
+				StartingGrid.activate_show_car(active)
+			return
+
+		ctx.show_car_elapsed += maxf(0.0, ctx.dt)
 
 	func resolve_racer_modifiers(
 		_racer: StartingGrid.GridRacerState,
@@ -125,3 +153,25 @@ class CircuitRuleSet extends EventRuleSet:
 			if not r.finished and r.lap < target_laps:
 				return false
 		return active_any
+
+
+class EndlessRuleSet extends EventRuleSet:
+	func get_id() -> String:
+		return "endless"
+
+	func get_required_topology() -> String:
+		return "endless"
+
+	func is_show_mode() -> bool:
+		return false
+
+	func configure_course_request(
+		req: RuleTypes.CourseRequest,
+		_preset: PresetTypes.ShowPresetData
+	) -> void:
+		if req != null:
+			req.topology = "endless"
+			req.build_finish_spur = false
+
+	func is_event_goal_reached(_ctx: RuleTypes.RuleTickContext) -> bool:
+		return false

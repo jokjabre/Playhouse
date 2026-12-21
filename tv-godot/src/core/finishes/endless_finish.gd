@@ -3,7 +3,7 @@ class_name EndlessFinish extends FinishController
 
 
 func get_id() -> String:
-	return "endless"
+	return "none"
 
 
 func get_tier() -> String:

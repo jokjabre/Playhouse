@@ -4,12 +4,14 @@ class_name TrackGenerator extends RefCounted
 class _GenContext extends RefCounted:
 	var segments: Array[TrackGeometry.SegmentDef] = []
 	var est_length: float = 0.0
+	var sim_y: float = 0.0
 	var yaw_deg: float = 0.0
 	var loops_placed: int = 0
 	var loops_remaining: int = 0
 	var target_length: float = 330.0
 	var exact_loop_target: int = -1
-	var style: String = "anything"
+	var style: String = "mixed"
+	var elevation_profile: String = "downhill"
 	var last_feature: String = ""
 	var custom_cfg: PresetTypes.CustomTrackData = null
 	var rng: DeterministicRng = null
@@ -18,24 +20,50 @@ class _GenContext extends RefCounted:
 	func _init() -> void:
 		weights.resize(10)
 
+	func shape_dy(raw_dy: float) -> float:
+		var scale_drop: float = 1.0 if target_length <= 520.0 else clampf(520.0 / target_length, 0.35, 1.0)
+		if elevation_profile == "flat":
+			var clamped_flat: float = clampf(raw_dy * 0.14, -1.1, 1.1)
+			if sim_y < -2.2 and clamped_flat < 0.0:
+				return 0.6
+			if sim_y > 2.2 and clamped_flat > 0.0:
+				return -0.6
+			return clamped_flat
+		if elevation_profile == "rolling":
+			var wave_dy: float = raw_dy * 0.48
+			if sim_y < -8.0:
+				return absf(wave_dy) * 0.72 + 1.1
+			if sim_y > 10.0:
+				return -absf(wave_dy) * 0.78 - 1.1
+			return clampf(wave_dy, -5.5, 5.5)
+		# Downhill: cap per-segment drop gently on marathon runs so start never shoots into the stratosphere.
+		if raw_dy < 0.0:
+			var max_total_drop: float = clampf(target_length * 0.14, 48.0, 96.0)
+			if sim_y < -max_total_drop:
+				return maxf(-0.4, raw_dy * 0.08)
+			return raw_dy * scale_drop
+		return raw_dy
+
 	func push_seg(seg: TrackGeometry.SegmentDef) -> void:
-		segments.append(seg)
 		if seg.kind == "straight":
+			seg.delta_y = shape_dy(seg.delta_y)
 			est_length += sqrt(seg.length * seg.length + seg.delta_y * seg.delta_y)
-			return
-		if seg.kind == "turn":
+			sim_y += seg.delta_y
+		elif seg.kind == "turn":
+			seg.delta_y = shape_dy(seg.delta_y)
 			var arc: float = (seg.radius * absf(seg.angle_deg) * PI) / 180.0
 			est_length += sqrt(arc * arc + seg.delta_y * seg.delta_y)
+			sim_y += seg.delta_y
 			yaw_deg += seg.angle_deg
-			return
-		if seg.kind == "loop":
+		elif seg.kind == "loop":
 			est_length += TAU * seg.radius
-			return
-		if seg.kind == "kicker":
+		elif seg.kind == "kicker":
 			est_length += sqrt(seg.length * seg.length + seg.rise * seg.rise)
-			return
-		if seg.kind == "jump":
+			sim_y += seg.rise
+		elif seg.kind == "jump":
 			est_length += seg.ramp_length + seg.gap_length + seg.landing_length
+			sim_y += seg.ramp_rise - seg.landing_drop
+		segments.append(seg)
 
 
 class _GenDispatcher extends RefCounted:
@@ -45,10 +73,11 @@ class _GenDispatcher extends RefCounted:
 	func _init() -> void:
 		style_handlers = {
 			"custom": Callable(self, "_weights_custom"),
-			"show-jumping": Callable(self, "_weights_show_jumping"),
-			"jumps-slopes": Callable(self, "_weights_jumps_slopes"),
-			"grand-flow": Callable(self, "_weights_grand_flow"),
-			"stunt-park": Callable(self, "_weights_stunt_park"),
+			"hill-jumps": Callable(self, "_weights_hill_jumps"),
+			"stunts": Callable(self, "_weights_stunts"),
+			"flow": Callable(self, "_weights_flow"),
+			"twisty": Callable(self, "_weights_twisty"),
+			"highway": Callable(self, "_weights_highway"),
 		}
 		feature_handlers = {
 			"steep-plunge": Callable(self, "_feat_steep_plunge"),
@@ -84,7 +113,10 @@ class _GenDispatcher extends RefCounted:
 			fn.call(ctx)
 
 		var remaining_length: float = maxf(1.0, ctx.target_length - ctx.est_length)
-		var force_loops: bool = ctx.exact_loop_target >= 0 or (ctx.style == "custom" and ctx.custom_cfg.loops >= 4)
+		var force_loops: bool = (
+			ctx.exact_loop_target >= 0
+			or (ctx.style == "custom" and ctx.custom_cfg.loops >= 4)
+		)
 		if force_loops and ctx.loops_remaining > 0 and remaining_length < float(ctx.loops_remaining) * 70.0 + 60.0:
 			ctx.weights[8] = maxf(ctx.weights[8], 8.0)
 
@@ -116,36 +148,69 @@ class _GenDispatcher extends RefCounted:
 		if total <= 0.0:
 			ctx.weights[1] = 1.0
 
-	func _weights_show_jumping(ctx: _GenContext) -> void:
-		ctx.weights[0] = 1.2
-		ctx.weights[1] = 0.5
-		ctx.weights[2] = 1.8
-		ctx.weights[3] = 4.6
-		ctx.weights[4] = 0.0
-		ctx.weights[5] = 1.1
-		ctx.weights[6] = 0.4
-		ctx.weights[7] = 0.0
-		ctx.weights[8] = 1.4 if ctx.loops_remaining > 0 else 0.0
-		ctx.weights[9] = 0.4
+	func _weights_hill_jumps(ctx: _GenContext) -> void:
+		# Hill Jumps: ski-jump downslopes, camelback hills & jump combos — strictly 0 loops.
+		ctx.weights[0] = 1.5
+		ctx.weights[1] = 0.45
+		ctx.weights[2] = 2.2
+		ctx.weights[3] = 2.8
+		ctx.weights[4] = 2.1
+		ctx.weights[5] = 0.9
+		ctx.weights[6] = 0.35
+		ctx.weights[7] = 0.25
+		ctx.weights[8] = 0.0
+		ctx.weights[9] = 0.45
 
-	func _weights_jumps_slopes(ctx: _GenContext) -> void:
-		ctx.weights[0] = 1.8
-		ctx.weights[2] = 2.1
-		ctx.weights[3] = 0.7
-		ctx.weights[4] = 2.4
-		ctx.weights[7] = 0.4
+	func _weights_stunts(ctx: _GenContext) -> void:
+		ctx.weights[0] = 0.9
+		ctx.weights[1] = 0.6
+		ctx.weights[2] = 1.0
+		ctx.weights[3] = 0.3
+		ctx.weights[4] = 2.1
+		ctx.weights[5] = 1.0
+		ctx.weights[6] = 0.6
+		ctx.weights[7] = 0.5
+		ctx.weights[8] = 2.4 if ctx.loops_remaining > 0 else 0.0
+		ctx.weights[9] = 1.6
 
-	func _weights_grand_flow(ctx: _GenContext) -> void:
+	func _weights_flow(ctx: _GenContext) -> void:
+		# Continuous road: smooth straights, camelbacks, sweeping curves & spirals — 0 jumps, 0 loops.
+		ctx.weights[0] = 0.9
 		ctx.weights[1] = 2.2
-		ctx.weights[4] = 0.9
-		ctx.weights[5] = 2.2
-		ctx.weights[6] = 1.8
-		ctx.weights[7] = 1.5
+		ctx.weights[2] = 1.3
+		ctx.weights[3] = 0.0
+		ctx.weights[4] = 0.0
+		ctx.weights[5] = 2.3
+		ctx.weights[6] = 1.6
+		ctx.weights[7] = 1.4
+		ctx.weights[8] = 0.0
+		ctx.weights[9] = 0.9
 
-	func _weights_stunt_park(ctx: _GenContext) -> void:
-		ctx.weights[4] = 2.0
-		ctx.weights[8] = 2.1 if ctx.loops_remaining > 0 else 0.0
-		ctx.weights[9] = 1.5
+	func _weights_twisty(ctx: _GenContext) -> void:
+		# Continuous road: hairpins, banked corners, S-chicanes & helixes — 0 jumps, 0 loops.
+		ctx.weights[0] = 0.35
+		ctx.weights[1] = 0.3
+		ctx.weights[2] = 0.6
+		ctx.weights[3] = 0.0
+		ctx.weights[4] = 0.0
+		ctx.weights[5] = 3.2
+		ctx.weights[6] = 3.0
+		ctx.weights[7] = 1.2
+		ctx.weights[8] = 0.0
+		ctx.weights[9] = 0.35
+
+	func _weights_highway(ctx: _GenContext) -> void:
+		# Continuous road: long fast straights, gentle wide bends & boosters — 0 jumps, 0 loops.
+		ctx.weights[0] = 0.8
+		ctx.weights[1] = 3.8
+		ctx.weights[2] = 0.7
+		ctx.weights[3] = 0.0
+		ctx.weights[4] = 0.0
+		ctx.weights[5] = 1.5
+		ctx.weights[6] = 0.0
+		ctx.weights[7] = 0.0
+		ctx.weights[8] = 0.0
+		ctx.weights[9] = 2.8
 
 	func append_feature(feature_id: String, ctx: _GenContext) -> void:
 		if not feature_handlers.has(feature_id):
@@ -167,6 +232,10 @@ class _GenDispatcher extends RefCounted:
 
 	func _feat_long_straight(ctx: _GenContext) -> void:
 		var r := ctx.rng
+		if ctx.style == "highway":
+			var seg_len: float = 28.0 + r.next_float() * 20.0
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(seg_len, -(2.4 + r.next_float() * 3.0)))
+			return
 		var streak: int = 2 if r.next_float() < 0.35 else 1
 		for _k in range(streak):
 			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(
@@ -178,11 +247,11 @@ class _GenDispatcher extends RefCounted:
 		var r := ctx.rng
 		var hills: int = (
 			2 + int(floor(r.next_float() * 2.0))
-			if ctx.style == "show-jumping"
+			if ctx.style == "hill-jumps"
 			else 2 + int(floor(r.next_float() * 3.0))
 		)
 		for _h in range(hills):
-			if ctx.style == "show-jumping":
+			if ctx.style == "hill-jumps":
 				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.5 + r.next_float() * 3.0, 2.0 + r.next_float() * 1.1))
 				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(15.0 + r.next_float() * 4.0, -(5.6 + r.next_float() * 2.2)))
 			else:
@@ -234,6 +303,25 @@ class _GenDispatcher extends RefCounted:
 			turn_dir = -1.0
 		elif ctx.yaw_deg < -115.0:
 			turn_dir = 1.0
+
+		if ctx.style == "twisty":
+			# Tight high-banked hairpin / switchback
+			var ang_tw: float = 70.0 + float(round(r.next_float() * 75.0))
+			var rad_tw: float = 11.5 + r.next_float() * 5.5
+			var drop_tw: float = -(3.4 + (ang_tw / 90.0) * 3.8)
+			var bank_tw: float = 30.0 + float(round(r.next_float() * 10.0))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad_tw, turn_dir * ang_tw, drop_tw, bank_tw))
+			return
+
+		if ctx.style == "highway":
+			# Gentle wide high-speed sweeper
+			var ang_hw: float = 20.0 + float(round(r.next_float() * 28.0))
+			var rad_hw: float = 38.0 + r.next_float() * 26.0
+			var drop_hw: float = -(2.4 + r.next_float() * 2.0)
+			var bank_hw: float = 12.0 + float(round(r.next_float() * 8.0))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad_hw, turn_dir * ang_hw, drop_hw, bank_hw))
+			return
+
 		var angle: float = 35.0 + float(round(r.next_float() * 75.0))
 		var radius: float = 18.0 + r.next_float() * 16.0
 		var drop: float = -(3.8 + (angle / 90.0) * 5.2 + r.next_float() * 2.0)
@@ -243,16 +331,17 @@ class _GenDispatcher extends RefCounted:
 	func _feat_s_chicane(ctx: _GenContext) -> void:
 		var r := ctx.rng
 		var turn_dir: float = 1.0 if r.next_float() < 0.5 else -1.0
-		var bends: int = 3 if r.next_float() < 0.4 else 2
+		var bends: int = 3 if (ctx.style == "twisty" or r.next_float() < 0.4) else 2
 		for _b in range(bends):
-			var ang: float = 32.0 + float(round(r.next_float() * 32.0))
-			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(
-				17.0 + r.next_float() * 9.0,
-				turn_dir * ang,
-				-(3.2 + r.next_float() * 2.2),
-				24.0 + float(round(r.next_float() * 10.0))
-			))
-			if r.next_float() < 0.45:
+			var ang: float = (
+				44.0 + float(round(r.next_float() * 34.0))
+				if ctx.style == "twisty"
+				else 32.0 + float(round(r.next_float() * 32.0))
+			)
+			var rad: float = 12.0 + r.next_float() * 5.0 if ctx.style == "twisty" else 17.0 + r.next_float() * 9.0
+			var bank: float = 30.0 + float(round(r.next_float() * 8.0)) if ctx.style == "twisty" else 24.0 + float(round(r.next_float() * 10.0))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad, turn_dir * ang, -(3.2 + r.next_float() * 2.2), bank))
+			if r.next_float() < (0.25 if ctx.style == "twisty" else 0.45):
 				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(6.0 + r.next_float() * 6.0, -1.6))
 			turn_dir = -turn_dir
 
@@ -260,7 +349,7 @@ class _GenDispatcher extends RefCounted:
 		var r := ctx.rng
 		var turn_dir: float = 1.0 if r.next_float() < 0.5 else -1.0
 		var ang: float = 210.0 + float(round(r.next_float() * 110.0))
-		var radius: float = 19.0 + r.next_float() * 8.0
+		var radius: float = 15.0 + r.next_float() * 6.0 if ctx.style == "twisty" else 19.0 + r.next_float() * 8.0
 		ctx.push_seg(TrackGeometry.SegmentDef.make_turn(
 			radius,
 			turn_dir * ang,
@@ -293,6 +382,10 @@ class _GenDispatcher extends RefCounted:
 
 	func _feat_booster_straight(ctx: _GenContext) -> void:
 		var r := ctx.rng
+		if ctx.style == "highway":
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(11.0, -0.4, 26.0 + r.next_float() * 4.5, 96.0))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(22.0 + r.next_float() * 14.0, -(2.0 + r.next_float() * 2.0)))
+			return
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(8.0, -0.5, 23.0 + r.next_float() * 4.0, 88.0))
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(12.0 + r.next_float() * 10.0, -(2.5 + r.next_float() * 2.5)))
 
@@ -304,126 +397,6 @@ static func _get_dispatcher() -> _GenDispatcher:
 	if _dispatcher == null:
 		_dispatcher = _GenDispatcher.new()
 	return _dispatcher
-
-
-static func _generate_base_jump_course(
-	p_seed: int,
-	lanes: int,
-	exact_loop_target: int,
-	rng: DeterministicRng,
-	course_id: String,
-	course_name: String,
-	subtitle: String,
-	difficulty: String,
-	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
-	endcap: FinishTypes.FinishEndcapSpec = null
-) -> SimTypes.TrackCourseData:
-	var segs: Array[TrackGeometry.SegmentDef] = []
-	var launch_pad_length: float = 28.0 if lanes == 1 else (15.5 if lanes == 2 else 12.0)
-	var start_gate_s: float = 27.2 if lanes == 1 else (15.0 if lanes == 2 else 11.6)
-	var bj_loops: int = 0
-
-	var pad_dy: float = -2.6 if lanes == 1 else (-1.6 if lanes == 2 else -1.3)
-	segs.append(TrackGeometry.SegmentDef.make_straight(launch_pad_length, pad_dy))
-
-	var loop_budget: int = 0
-	if exact_loop_target >= 0:
-		loop_budget = mini(2, exact_loop_target)
-	elif rng.next_float() < 0.46:
-		loop_budget = 2 if rng.next_float() < 0.16 else 1
-
-	var slope_variant: int = int(floor(rng.next_float() * 4.0))
-	if slope_variant == 0:
-		segs.append(TrackGeometry.SegmentDef.make_straight(30.0 + rng.next_float() * 14.0, -(17.0 + rng.next_float() * 8.0)))
-	elif slope_variant == 1:
-		segs.append(TrackGeometry.SegmentDef.make_straight(16.0 + rng.next_float() * 8.0, -(9.5 + rng.next_float() * 4.5)))
-		segs.append(TrackGeometry.SegmentDef.make_straight(9.0 + rng.next_float() * 4.0, -1.6, 23.0 + rng.next_float() * 3.5, 92.0))
-		segs.append(TrackGeometry.SegmentDef.make_straight(16.0 + rng.next_float() * 8.0, -(8.5 + rng.next_float() * 4.5)))
-	elif slope_variant == 2:
-		segs.append(TrackGeometry.SegmentDef.make_straight(17.0 + rng.next_float() * 7.0, -(10.5 + rng.next_float() * 4.0)))
-		segs.append(TrackGeometry.SegmentDef.make_straight(8.5 + rng.next_float() * 2.5, 1.5 + rng.next_float() * 1.0))
-		segs.append(TrackGeometry.SegmentDef.make_straight(16.0 + rng.next_float() * 8.0, -(9.5 + rng.next_float() * 4.0)))
-	else:
-		segs.append(TrackGeometry.SegmentDef.make_straight(8.0, -2.2, 24.0 + rng.next_float() * 3.5, 96.0))
-		segs.append(TrackGeometry.SegmentDef.make_straight(26.0 + rng.next_float() * 12.0, -(13.5 + rng.next_float() * 6.5)))
-
-	if loop_budget > 0:
-		var loop_r: float = 4.3 + rng.next_float() * 0.7
-		for l in range(loop_budget):
-			segs.append(TrackGeometry.SegmentDef.make_straight(7.5, 0.0, 27.5 + rng.next_float() * 2.0, 100.0))
-			segs.append(TrackGeometry.SegmentDef.make_loop(maxf(4.1, loop_r - float(l) * 0.2), 3.6))
-			bj_loops += 1
-		segs.append(TrackGeometry.SegmentDef.make_straight(13.0 + rng.next_float() * 7.0, -(5.5 + rng.next_float() * 3.5)))
-	elif rng.next_float() < 0.34:
-		segs.append(TrackGeometry.SegmentDef.make_straight(7.5, -0.8, 22.0 + rng.next_float() * 2.5, 88.0))
-		segs.append(TrackGeometry.SegmentDef.make_jump(
-			4.8 + rng.next_float() * 1.0,
-			0.75 + rng.next_float() * 0.45,
-			5.5 + rng.next_float() * 2.2,
-			10.5 + rng.next_float() * 2.5,
-			3.8 + rng.next_float() * 1.6
-		))
-
-	var finish_lip_y: float = _append_base_jump_endcap(segs, rng, blueprint, endcap)
-
-	var bj_adj: String = TrackPresets.BASE_JUMP_ADJECTIVES[absi(p_seed) % TrackPresets.BASE_JUMP_ADJECTIVES.size()]
-	var base_name: String = course_name if not course_name.is_empty() else ("%s Loop Jump" % bj_adj if bj_loops > 0 else "%s Base Jump" % bj_adj)
-	var loop_desc: String = ("%d %s & " % [bj_loops, "loop" if bj_loops == 1 else "loops"]) if bj_loops > 0 else ""
-
-	var build_cfg := TrackGeometry.CourseBuildConfig.new()
-	build_cfg.id = course_id if not course_id.is_empty() else ("seed-%d-base-jump-%dL" % [p_seed, lanes])
-	build_cfg.name = base_name
-	build_cfg.subtitle = subtitle if not subtitle.is_empty() else ("Fast straight ocean base jump · %sbig splashdown" % loop_desc)
-	build_cfg.difficulty = difficulty if not difficulty.is_empty() else ("Intermediate" if bj_loops > 0 else "Beginner")
-	build_cfg.par_time_sec = 7.5 if bj_loops > 0 else 5.5
-	build_cfg.start_pos = Vector3.ZERO
-	build_cfg.start_yaw_deg = 0.0
-	build_cfg.segments = segs
-	build_cfg.track_lanes = lanes
-	build_cfg.start_gate_s = start_gate_s
-	build_cfg.finish_lip_y = finish_lip_y
-	build_cfg.seed = p_seed
-	build_cfg.is_procedural = true
-	var built_course := TrackGeometry.build_course_from_segments(build_cfg)
-	_apply_endcap_postprocess(built_course, endcap)
-	_stamp_open_blueprint_metadata(built_course, blueprint, endcap)
-	return built_course
-
-
-static func _append_base_jump_endcap(
-	segs: Array[TrackGeometry.SegmentDef],
-	rng: DeterministicRng,
-	blueprint: LocationBlueprint.LocationSpatialBlueprint,
-	endcap: FinishTypes.FinishEndcapSpec
-) -> float:
-	var bp_floor_y: float = blueprint.floor_y if blueprint != null else 0.0
-	if endcap != null and endcap.endcap_kind == FinishTypes.ENDCAP_RUNWAY:
-		segs.append(TrackGeometry.SegmentDef.make_straight(10.0, -1.2))
-		segs.append(TrackGeometry.SegmentDef.make_straight(maxf(10.0, endcap.approach_length), 0.0))
-		return maxf(bp_floor_y + endcap.finish_lip_y, TrackGeometry.TRACK_MIN_ELEVATION)
-	if endcap != null and endcap.endcap_kind == FinishTypes.ENDCAP_KICKER:
-		segs.append(TrackGeometry.SegmentDef.make_straight(
-			maxf(8.0, endcap.approach_length),
-			endcap.approach_delta_y,
-			endcap.approach_boost_speed,
-			90.0
-		))
-		segs.append(TrackGeometry.SegmentDef.make_kicker(endcap.kicker_length, endcap.kicker_rise))
-		return maxf(bp_floor_y + endcap.finish_lip_y, TrackGeometry.TRACK_MIN_ELEVATION + 1.5)
-
-	var jump_style_roll: float = rng.next_float()
-	var kicker_length: float = 6.5 if jump_style_roll < 0.33 else (7.8 if jump_style_roll < 0.7 else 8.8)
-	var kicker_rise: float = (
-		1.1 + rng.next_float() * 0.4 if jump_style_roll < 0.33
-		else (1.7 + rng.next_float() * 0.55 if jump_style_roll < 0.7 else 2.3 + rng.next_float() * 0.65)
-	)
-	var finish_lip_y: float = (
-		4.6 + rng.next_float() * 1.2 if jump_style_roll < 0.33
-		else (6.4 + rng.next_float() * 1.8 if jump_style_roll < 0.7 else 8.5 + rng.next_float() * 2.0)
-	)
-	segs.append(TrackGeometry.SegmentDef.make_straight(10.0 + rng.next_float() * 4.0, -2.0, 22.5 + rng.next_float() * 4.0, 92.0))
-	segs.append(TrackGeometry.SegmentDef.make_kicker(kicker_length, kicker_rise))
-	return finish_lip_y
 
 
 static func _append_course_finish_endcap(
@@ -474,26 +447,21 @@ static func _apply_endcap_postprocess(
 static func _compute_seed_loop_appetite(
 	style: String,
 	custom_cfg: PresetTypes.CustomTrackData,
-	rng: DeterministicRng
+	rng: DeterministicRng,
+	target_length: float = 340.0
 ) -> int:
 	if style == "custom":
 		if custom_cfg.loops <= 0:
 			return 0
-		var scaled: float = (float(custom_cfg.loops) / 10.0) * maxf(2.0, float(custom_cfg.length_meters) / 85.0)
+		var scaled: float = (float(custom_cfg.loops) / 10.0) * maxf(2.0, target_length / 85.0)
 		return clampi(int(round(scaled)), 1, 8)
-	if style == "show-jumping":
+	if style in ["hill-jumps", "flow", "twisty", "highway"]:
 		return 0
-	if style == "jumps-slopes":
-		if rng.next_float() < 0.65:
-			return 0
-		return 1 + int(floor(rng.next_float() * 2.0))
-	if style == "grand-flow":
-		if rng.next_float() < 0.55:
-			return 0
-		return 1 + int(floor(rng.next_float() * 2.0))
-	if style == "stunt-park":
-		return 2 + int(floor(rng.next_float() * 3.0))
+	if style == "stunts":
+		var bonus: int = 1 if target_length >= 600.0 else 0
+		return 2 + bonus + int(floor(rng.next_float() * 3.0))
 
+	# mixed
 	if rng.next_float() < 0.35:
 		return 0
 	if rng.next_float() < 0.6:
@@ -510,6 +478,16 @@ static func _append_opening_drop(ctx: _GenContext, lanes: int) -> float:
 	ctx.push_seg(TrackGeometry.SegmentDef.make_straight(launch_pad_length, pad_dy))
 
 	var r := ctx.rng
+	if ctx.style == "highway":
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(22.0 + r.next_float() * 12.0, -(5.5 + r.next_float() * 3.5), 25.0, 92.0))
+		return start_gate_s
+
+	if ctx.style == "twisty":
+		var td: float = 1.0 if r.next_float() < 0.5 else -1.0
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0, -3.0))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_turn(14.5 + r.next_float() * 4.5, td * (55.0 + float(round(r.next_float() * 35.0))), -4.5, 30.0))
+		return start_gate_s
+
 	if ctx.style == "custom":
 		var can_open_turn: bool = ctx.custom_cfg.turns > 0 or ctx.custom_cfg.helixes > 0
 		var can_open_hill: bool = ctx.custom_cfg.hills > 0
@@ -555,8 +533,28 @@ static func _append_opening_drop(ctx: _GenContext, lanes: int) -> float:
 	return start_gate_s
 
 
+static func _compute_target_length(
+	style: String,
+	custom_cfg: PresetTypes.CustomTrackData,
+	rng: DeterministicRng,
+	loop_budget: int,
+	min_length: float,
+	max_length: float
+) -> float:
+	if max_length > 0.0:
+		var lo: float = clampf(min_length if min_length > 0.0 else 120.0, 100.0, 1000.0)
+		var hi: float = clampf(max_length, lo, 1000.0)
+		var picked: float = lo + rng.next_float() * (hi - lo)
+		if style == "custom" and custom_cfg != null:
+			picked = clampf(float(custom_cfg.length_meters), lo, hi)
+		return maxf(75.0, picked - 30.0)
+	if style == "custom":
+		return maxf(75.0, clampf(float(custom_cfg.length_meters), 100.0, 1000.0) - 30.0)
+	return maxf(330.0 + rng.next_float() * 190.0, float(loop_budget) * 75.0 + 240.0)
+
+
 static func generate_course(
-	style_id: String = "anything",
+	style_id: String = "mixed",
 	custom_track: PresetTypes.CustomTrackData = null,
 	track_lanes: int = 2,
 	p_seed: int = 12345,
@@ -567,19 +565,26 @@ static func generate_course(
 	difficulty: String = "",
 	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
 	topology: String = "open-ended",
-	endcap: FinishTypes.FinishEndcapSpec = null
+	endcap: FinishTypes.FinishEndcapSpec = null,
+	min_length: float = 0.0,
+	max_length: float = 0.0,
+	elevation_profile: String = ""
 ) -> SimTypes.TrackCourseData:
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
 	var style: String = TrackPresets.normalize_style_id(style_id)
 	var custom_cfg: PresetTypes.CustomTrackData = custom_track if custom_track != null else TrackPresets.get_fallback_custom_track()
+	var effective_elev: String = TrackPresets.normalize_elevation_profile(
+		elevation_profile if not elevation_profile.is_empty() else custom_cfg.elevation_profile
+	)
 
-	if topology == "closed-circuit":
+	if topology == "closed-circuit" or topology == "circuit":
 		return TrackCircuitBuilder.build_circuit(
-			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty, true, endcap
+			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty, true, endcap,
+			min_length, max_length, effective_elev
 		)
 
-	if style == "endless-no-finish":
-		return EndlessStream.create_initial_endless_course(p_seed, "anything", lanes, custom_cfg)
+	if topology == "endless":
+		return EndlessStream.create_initial_endless_course(p_seed, style, lanes, custom_cfg, effective_elev)
 
 	if blueprint != null and blueprint.uses_spatial_routing():
 		return TrackRouter.build_routed_course(
@@ -590,32 +595,26 @@ static func generate_course(
 	var exact_loop_target: int = -1
 	if typeof(loop_count) == TYPE_INT or typeof(loop_count) == TYPE_FLOAT:
 		exact_loop_target = clampi(int(round(float(loop_count))), 0, 8)
-
-	if style == "base-jump":
-		return _generate_base_jump_course(
-			p_seed, lanes, exact_loop_target, rng, course_id, course_name, subtitle, difficulty, blueprint, endcap
-		)
-
-	var seed_loop_appetite: int = _compute_seed_loop_appetite(style, custom_cfg, rng)
+	# Enforce zero loops for loop-free canonical styles unless caller passes an explicit integer override
+	var approx_len: float = _compute_target_length(style, custom_cfg, DeterministicRng.new(p_seed), 0, min_length, max_length)
+	var seed_loop_appetite: int = _compute_seed_loop_appetite(style, custom_cfg, rng, approx_len)
 	var target_loop_budget: int = exact_loop_target if exact_loop_target >= 0 else seed_loop_appetite
+	if style in ["hill-jumps", "flow", "twisty", "highway"] and exact_loop_target < 0:
+		target_loop_budget = 0
 
 	var ctx := _GenContext.new()
 	ctx.style = style
+	ctx.elevation_profile = effective_elev
 	ctx.custom_cfg = custom_cfg
 	ctx.rng = rng
 	ctx.exact_loop_target = exact_loop_target
+	ctx.target_length = _compute_target_length(style, custom_cfg, rng, target_loop_budget, min_length, max_length)
 
 	var start_gate_s: float = _append_opening_drop(ctx, lanes)
 
-	ctx.target_length = (
-		maxf(75.0, float(custom_cfg.length_meters) - 30.0)
-		if style == "custom"
-		else maxf(330.0 + rng.next_float() * 190.0, float(target_loop_budget) * 75.0 + 240.0)
-	)
-
 	var dispatcher := _get_dispatcher()
 	var guard_steps: int = 0
-	var max_steps: int = 36 if style == "custom" else 28
+	var max_steps: int = maxi(36, int(ceil(ctx.target_length / 18.0)) + 16)
 	while ctx.est_length < ctx.target_length and guard_steps < max_steps:
 		guard_steps += 1
 		ctx.loops_remaining = maxi(0, target_loop_budget - ctx.loops_placed)
@@ -647,7 +646,7 @@ static func generate_course(
 	var build_cfg := TrackGeometry.CourseBuildConfig.new()
 	build_cfg.id = course_id if not course_id.is_empty() else ("seed-%d-%s-%dL" % [p_seed, style, lanes])
 	build_cfg.name = course_name if not course_name.is_empty() else default_name
-	build_cfg.subtitle = subtitle if not subtitle.is_empty() else ("Unscripted ocean coaster · %d %s & ocean plunge" % [ctx.loops_placed, loop_word])
+	build_cfg.subtitle = subtitle if not subtitle.is_empty() else ("%s · %s · %d %s" % [style.capitalize(), effective_elev.capitalize(), ctx.loops_placed, loop_word])
 	build_cfg.difficulty = difficulty if not difficulty.is_empty() else default_diff
 	build_cfg.par_time_sec = est_par
 	build_cfg.start_pos = Vector3.ZERO
@@ -681,10 +680,10 @@ static func _stamp_open_blueprint_metadata(
 
 static func get_builtin_courses() -> Array[SimTypes.TrackCourseData]:
 	return [
-		generate_course("anything", null, 2, 104729, "random"),
-		generate_course("jumps-slopes", null, 2, 229183, 0),
-		generate_course("grand-flow", null, 2, 381947, "random"),
-		generate_course("stunt-park", null, 2, 517331, 3),
+		generate_course("mixed", null, 2, 104729, "random"),
+		generate_course("hill-jumps", null, 2, 229183, 0),
+		generate_course("flow", null, 2, 381947, 0),
+		generate_course("stunts", null, 2, 517331, 3),
 	]
 
 
@@ -697,12 +696,18 @@ static func resolve_course(
 	custom_track: PresetTypes.CustomTrackData = null,
 	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
 	topology: String = "open-ended",
-	endcap: FinishTypes.FinishEndcapSpec = null
+	endcap: FinishTypes.FinishEndcapSpec = null,
+	min_length: float = 0.0,
+	max_length: float = 0.0,
+	elevation_profile: String = ""
 ) -> SimTypes.TrackCourseData:
 	var preset := TrackPresets.find_course_preset(style_id)
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
+	var effective_elev: String = TrackPresets.normalize_elevation_profile(
+		elevation_profile if not elevation_profile.is_empty() else (custom_track.elevation_profile if custom_track != null else "downhill")
+	)
 
-	if topology == "closed-circuit":
+	if topology == "closed-circuit" or topology == "circuit":
 		return TrackCircuitBuilder.build_circuit(
 			blueprint,
 			preset.id,
@@ -713,16 +718,19 @@ static func resolve_course(
 			"",
 			"",
 			true,
-			endcap
+			endcap,
+			min_length,
+			max_length,
+			effective_elev
 		)
 
-	if preset.id == "endless-no-finish":
-		return EndlessStream.create_initial_endless_course(procedural_seed, "anything", lanes, custom_track)
+	if topology == "endless":
+		return EndlessStream.create_initial_endless_course(procedural_seed, preset.id, lanes, custom_track, effective_elev)
 
 	if typeof(loop_setting) == TYPE_STRING and str(loop_setting) == "endless":
 		var stage_seed: int = (procedural_seed + (endless_stage - 1) * 7919) & 0xFFFFFFFF
-		var styles: Array[String] = ["anything", "show-jumping", "jumps-slopes", "grand-flow", "stunt-park"]
-		var stage_style: String = styles[stage_seed % styles.size()] if preset.id == "anything" else preset.id
+		var styles: Array[String] = ["mixed", "hill-jumps", "stunts", "flow", "twisty", "highway"]
+		var stage_style: String = styles[stage_seed % styles.size()] if preset.id == "mixed" else preset.id
 		return generate_course(
 			stage_style,
 			custom_track,
@@ -735,7 +743,10 @@ static func resolve_course(
 			"",
 			blueprint,
 			topology,
-			endcap
+			endcap,
+			min_length,
+			max_length,
+			effective_elev
 		)
 
 	return generate_course(
@@ -750,5 +761,8 @@ static func resolve_course(
 		"",
 		blueprint,
 		topology,
-		endcap
+		endcap,
+		min_length,
+		max_length,
+		effective_elev
 	)

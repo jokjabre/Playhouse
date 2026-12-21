@@ -12,7 +12,7 @@ const WATER_ANIM_DONE_AGE_SEC: float = 0.85
 
 
 func get_id() -> String:
-	return "ocean-splash"
+	return "water-splash"
 
 
 func get_tier() -> String:

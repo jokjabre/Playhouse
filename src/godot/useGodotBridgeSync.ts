@@ -22,7 +22,7 @@ export function extractSceneComboPatch(showPreset: ShowPreset): SceneComboPatch 
   const finishTypeId =
     showPreset.finishTypeId ??
     showPreset.finishMode ??
-    (showPreset.trackStyleId === 'endless-no-finish' ? 'endless' : 'ocean-splash');
+    (raceTypeId === 'endless' ? 'none' : 'water-splash');
   return {
     locationId: showPreset.locationId ?? 'over-sea',
     raceTypeId,

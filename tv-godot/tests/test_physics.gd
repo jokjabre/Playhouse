@@ -445,6 +445,8 @@ func _test_edge_avoidance_and_rubber_banding(assert_fn: Callable) -> void:
 			and not TrackGeometry.sample_track_at_s(course, smp.s + 24.0).is_gap
 			and absf(smp.bank_angle) < 0.12
 			and absf(smp.curvature_normal) < 0.03
+			and absf(TrackGeometry.sample_track_at_s(course, smp.s + 12.0).curvature_normal) < 0.03
+			and absf(TrackGeometry.sample_track_at_s(course, smp.s + 24.0).curvature_normal) < 0.03
 		):
 			straight = smp
 			break

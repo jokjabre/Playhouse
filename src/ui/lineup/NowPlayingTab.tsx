@@ -222,6 +222,8 @@ export function NowPlayingTab({
               <div className="space-y-2">
                 <TrackStylePicker
                   selectedStyleId={activeShow.trackStyleId}
+                  eventId={currentRaceTypeId}
+                  customTrack={activeShow.customTrack}
                   onSelectStyle={(styleId) =>
                     onChangeShow((prev) => applyTrackStyleSelection(prev, styleId))
                   }

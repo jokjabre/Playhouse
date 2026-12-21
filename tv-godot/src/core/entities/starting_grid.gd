@@ -249,6 +249,109 @@ static func prepare_show_mode_grid(
 	return racers
 
 
+static func apply_formation_and_start_state(
+	racers: Array,
+	course: SimTypes.TrackCourseData,
+	placement: String = "centered-grid",
+	start_state: String = "standing",
+	head_start_m: float = 12.0,
+	group_a_team: int = 0,
+	cruise_speed: float = 14.0,
+	drop_height: float = 2.6
+) -> void:
+	if racers.is_empty() or course == null or course.samples.is_empty():
+		return
+	var n: int = racers.size()
+	var start_gate: float = course.start_gate_s if course.start_gate_s > 0.0 else 12.6
+	var safe_max_s: float = maxf(start_gate, course.total_length * 0.45)
+
+	if placement == "single-file":
+		var row_gap: float = 1.9
+		var front_s: float = minf(safe_max_s, maxf(4.5, 2.2 + float(n) * row_gap))
+		for i in range(n):
+			var gr := racers[i] as StartingGrid.GridRacerState
+			if gr == null:
+				continue
+			gr.s = maxf(0.7, front_s - float(i) * row_gap)
+			gr.total_s = gr.s
+			gr.lateral = 0.0
+			gr.ai_lane_target = 0.0
+	elif placement == "split-rows":
+		var group_a: Array[StartingGrid.GridRacerState] = []
+		var group_b: Array[StartingGrid.GridRacerState] = []
+		for i in range(n):
+			var gr := racers[i] as StartingGrid.GridRacerState
+			if gr == null:
+				continue
+			if gr.team_id == group_a_team:
+				group_a.append(gr)
+			else:
+				group_b.append(gr)
+		if group_b.is_empty() and group_a.size() >= 2:
+			var half: int = group_a.size() >> 1
+			group_b = group_a.slice(half)
+			group_a = group_a.slice(0, half)
+		var back_s: float = 1.2
+		var row_gap: float = 1.65
+		var gap_between: float = 2.8
+		var back_rows: int = ceili(float(group_b.size()) / maxf(1.0, float(mini(course.track_lanes, maxi(1, group_b.size())))))
+		for i in range(group_b.size()):
+			var gr := group_b[i]
+			gr.s = minf(safe_max_s, back_s + float(i % maxi(1, back_rows)) * row_gap)
+			gr.total_s = gr.s
+		var front_base_s: float = minf(safe_max_s, back_s + float(back_rows) * row_gap + gap_between)
+		for i in range(group_a.size()):
+			var gr := group_a[i]
+			gr.s = minf(safe_max_s, front_base_s + float(i / maxi(1, course.track_lanes)) * row_gap)
+			gr.total_s = gr.s
+	elif placement == "head-start":
+		var lead_bonus: float = clampf(head_start_m, 4.0, maxf(4.0, safe_max_s - 4.0))
+		var any_other_team: bool = false
+		for i in range(n):
+			var gr := racers[i] as StartingGrid.GridRacerState
+			if gr != null and gr.team_id != group_a_team:
+				any_other_team = true
+				break
+		for i in range(n):
+			var gr := racers[i] as StartingGrid.GridRacerState
+			if gr == null:
+				continue
+			var is_ahead: bool = (gr.team_id == group_a_team) if any_other_team else (i < maxi(1, n >> 1))
+			if is_ahead:
+				gr.s = clampf(gr.s + lead_bonus, 0.7, safe_max_s)
+				gr.total_s = gr.s
+
+	var smp_scratch := SimTypes.TrackSampleData.new()
+	for i in range(n):
+		var gr := racers[i] as StartingGrid.GridRacerState
+		if gr == null:
+			continue
+		TrackGeometry.sample_track_at_s_into(course, gr.s, smp_scratch)
+		gr.forward = smp_scratch.tangent
+		gr.up = smp_scratch.normal
+		gr.right = smp_scratch.right
+		gr.respawn_target_s = gr.s
+		if start_state == "drop-in":
+			gr.pos = TrackGeometry.world_point_on_track(smp_scratch, gr.lateral, maxf(0.8, drop_height))
+			gr.respawn_start_pos = TrackGeometry.world_point_on_track(smp_scratch, gr.lateral, 0.04)
+			gr.airborne = true
+			gr.vel = Vector3(0.0, -1.5, 0.0)
+			gr.speed = 0.0
+		elif start_state == "rolling":
+			var spd: float = clampf(cruise_speed, 4.0, 28.0)
+			gr.pos = TrackGeometry.world_point_on_track(smp_scratch, gr.lateral, 0.04)
+			gr.respawn_start_pos = gr.pos
+			gr.airborne = false
+			gr.speed = spd
+			gr.vel = smp_scratch.tangent * spd
+		else:
+			gr.pos = TrackGeometry.world_point_on_track(smp_scratch, gr.lateral, 0.04)
+			gr.respawn_start_pos = gr.pos
+			gr.airborne = false
+			gr.speed = 0.0
+			gr.vel = Vector3.ZERO
+
+
 static func activate_show_car(racer: SimTypes.RacerStateData) -> void:
 	if racer == null:
 		return
@@ -326,7 +429,7 @@ static func compute_standings(
 	for r in sorted:
 		var r_top: float = float(r.get("top_speed")) if "top_speed" in r else r.speed
 		var paint_hex := r.customization.paint_hex if r.customization != null else "#E87A3E"
-		entries.append({
+		var entry: Dictionary = {
 			"id": r.id,
 			"name": r.name,
 			"isPlayer": r.is_player,
@@ -335,6 +438,15 @@ static func compute_standings(
 			"finishTime": r.finish_time,
 			"progress": minf(1.0, r.s / total_len),
 			"topSpeedKmh": roundf(CarSpec.speed_to_scale_kmh(r_top)),
-		})
+		}
+		if r is StartingGrid.GridRacerState:
+			var gr := r as StartingGrid.GridRacerState
+			if gr.rule_score != 0.0:
+				entry["score"] = snappedf(gr.rule_score, 0.1)
+			if gr.eliminated:
+				entry["eliminated"] = true
+			if gr.team_id > 0:
+				entry["teamId"] = "Team %d" % gr.team_id
+		entries.append(entry)
 	snapshot.standings = entries
 	return snapshot

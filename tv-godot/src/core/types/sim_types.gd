@@ -457,6 +457,7 @@ class RaceSnapshotData extends RefCounted:
 	var is_new_best: bool = false
 	var top_speed_kmh: float = 0.0
 	var peak_g_force: float = 0.0
+	var scoring_mode: String = "race-order"
 	var standings: Array[Dictionary] = []
 
 	func from_dict(d: Dictionary) -> RaceSnapshotData:
@@ -469,6 +470,7 @@ class RaceSnapshotData extends RefCounted:
 		is_new_best = d.get("isNewBest", d.get("is_new_best", is_new_best))
 		top_speed_kmh = d.get("topSpeedKmh", d.get("top_speed_kmh", top_speed_kmh))
 		peak_g_force = d.get("peakGForce", d.get("peak_g_force", peak_g_force))
+		scoring_mode = str(d.get("scoringMode", d.get("scoring_mode", scoring_mode)))
 		standings.clear()
 		for st in d.get("standings", []):
 			if st is Dictionary: standings.append(st.duplicate())
@@ -485,5 +487,6 @@ class RaceSnapshotData extends RefCounted:
 			"isNewBest": is_new_best,
 			"topSpeedKmh": top_speed_kmh,
 			"peakGForce": peak_g_force,
+			"scoringMode": scoring_mode,
 			"standings": standings
 		}

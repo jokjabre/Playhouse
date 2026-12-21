@@ -57,7 +57,7 @@ export function buildRemoteRoomState(
   const resolvedFinishTypeId =
     show.finishTypeId ??
     show.finishMode ??
-    (show.trackStyleId === 'endless-no-finish' ? ENDLESS_FINISH_TYPE_ID : DEFAULT_FINISH_TYPE_ID);
+    (resolvedRaceTypeId === 'endless' ? ENDLESS_FINISH_TYPE_ID : DEFAULT_FINISH_TYPE_ID);
   return {
     roomCode,
     activePresetName: show.name,
@@ -85,13 +85,7 @@ export function loadInitialShow(params: URLSearchParams): ShowPreset {
 
   const paramStyle = params.get('style');
   if (paramStyle && COURSE_PRESETS.some((p) => p.id === paramStyle)) {
-    const finishUpdate =
-      paramStyle === 'endless-no-finish'
-        ? { finishTypeId: ENDLESS_FINISH_TYPE_ID, finishMode: ENDLESS_FINISH_TYPE_ID }
-        : next.finishTypeId === ENDLESS_FINISH_TYPE_ID
-          ? { finishTypeId: DEFAULT_FINISH_TYPE_ID, finishMode: DEFAULT_FINISH_TYPE_ID }
-          : {};
-    next = { ...next, trackStyleId: paramStyle, ...finishUpdate };
+    next = { ...next, trackStyleId: paramStyle };
   }
 
   const paramCars = Number(params.get('cars'));

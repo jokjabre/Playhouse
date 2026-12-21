@@ -215,6 +215,7 @@ static func resolve_pack_collisions(
 
 	var loop_len: float = idx.loop_length
 	var has_rule_mods: bool = rule_set != null and mod_a != null and mod_b != null
+	var skip_car_pairs: bool = rule_ctx != null and rule_ctx.ghost_collisions
 
 	var order: Array[int] = idx.order
 	if sc.water_indices.size() < n:
@@ -230,7 +231,7 @@ static func resolve_pack_collisions(
 			sc.water_indices[water_count] = idx_a
 			water_count += 1
 			continue
-		if a.in_ocean or a.respawning or a.diving_to_ocean:
+		if skip_car_pairs or a.in_ocean or a.respawning or a.diving_to_ocean:
 			continue
 
 		for m in range(k + 1, n):

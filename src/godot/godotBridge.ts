@@ -5,6 +5,7 @@ import type {
   DriveMode,
   FinishBindingMode,
   GarageViewOptions,
+  HudTelemetry,
   LightingMode,
   PhysicsConfig,
   QualityMode,
@@ -112,6 +113,7 @@ export interface GodotRoundFinishedPayload {
   isNewBest?: boolean;
   topSpeedKmh?: number;
   peakGForce?: number;
+  scoringMode?: string;
   standings?: Array<{
     id: string;
     name: string;
@@ -121,15 +123,27 @@ export interface GodotRoundFinishedPayload {
     finishTime: number;
     progress: number;
     topSpeedKmh: number;
+    score?: number;
+    eliminated?: boolean;
+    teamId?: string;
+    finishReason?: string;
   }>;
 }
 
-export type GodotEventType = 'ready' | 'stateChanged' | 'diagnostics' | 'roundFinished';
+export type GodotHudTelemetryPayload = HudTelemetry;
+
+export type GodotEventType =
+  | 'ready'
+  | 'stateChanged'
+  | 'diagnostics'
+  | 'hudTelemetry'
+  | 'roundFinished';
 
 export type GodotEvent =
   | { type: 'ready'; payload: GodotReadyPayload }
   | { type: 'stateChanged'; payload: GodotStateChangedPayload }
   | { type: 'diagnostics'; payload: GodotDiagnosticsPayload }
+  | { type: 'hudTelemetry'; payload: GodotHudTelemetryPayload }
   | { type: 'roundFinished'; payload: GodotRoundFinishedPayload };
 
 export type GodotEventListener = (event: GodotEvent) => void;
@@ -308,6 +322,34 @@ function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown
     };
   }
 
+  if (type === 'hudTelemetry') {
+    const hud = Array.isArray(payload.hud)
+      ? payload.hud.filter((item): item is string => typeof item === 'string')
+      : [];
+    const groupStatus: Record<string, number> = {};
+    if (payload.groupStatus && typeof payload.groupStatus === 'object' && !Array.isArray(payload.groupStatus)) {
+      for (const [k, v] of Object.entries(payload.groupStatus as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          groupStatus[k] = v;
+        }
+      }
+    }
+    return {
+      type: 'hudTelemetry',
+      payload: {
+        hud,
+        eventId: typeof payload.eventId === 'string' ? payload.eventId : undefined,
+        lapCurrent: typeof payload.lapCurrent === 'number' && Number.isFinite(payload.lapCurrent) ? payload.lapCurrent : undefined,
+        lapTotal: typeof payload.lapTotal === 'number' && Number.isFinite(payload.lapTotal) ? payload.lapTotal : undefined,
+        countdownSec: typeof payload.countdownSec === 'number' && Number.isFinite(payload.countdownSec) ? payload.countdownSec : undefined,
+        leaderScore: typeof payload.leaderScore === 'number' && Number.isFinite(payload.leaderScore) ? payload.leaderScore : undefined,
+        aliveCount: typeof payload.aliveCount === 'number' && Number.isFinite(payload.aliveCount) ? payload.aliveCount : undefined,
+        totalCount: typeof payload.totalCount === 'number' && Number.isFinite(payload.totalCount) ? payload.totalCount : undefined,
+        groupStatus: Object.keys(groupStatus).length > 0 ? groupStatus : undefined,
+      },
+    };
+  }
+
   if (type === 'roundFinished') {
     return {
       type: 'roundFinished',
@@ -329,6 +371,7 @@ function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown
         isNewBest: typeof payload.isNewBest === 'boolean' ? payload.isNewBest : undefined,
         topSpeedKmh: typeof payload.topSpeedKmh === 'number' ? payload.topSpeedKmh : undefined,
         peakGForce: typeof payload.peakGForce === 'number' ? payload.peakGForce : undefined,
+        scoringMode: typeof payload.scoringMode === 'string' ? payload.scoringMode : undefined,
         standings: Array.isArray(payload.standings)
           ? (payload.standings as GodotRoundFinishedPayload['standings'])
           : undefined,

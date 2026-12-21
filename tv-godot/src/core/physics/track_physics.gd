@@ -921,20 +921,28 @@ static func step_grid_racer_physics(
 	elif course.is_closed_loop and course.total_length > 1e-4 and racer.s < 0.0:
 		racer.s = fposmod(racer.s, course.total_length)
 
-	while (
-		racer.checkpoint_index < course.checkpoints.size()
-		and racer.s >= course.checkpoints[racer.checkpoint_index]
-	):
-		racer.checkpoint_index += 1
+	if course.is_closed_loop and course.checkpoints.size() >= 3:
+		if racer.checkpoint_index < course.checkpoints.size():
+			var cp_s: float = course.checkpoints[racer.checkpoint_index]
+			if racer.s >= cp_s and racer.s <= cp_s + maxf(25.0, course.total_length * 0.28):
+				racer.checkpoint_index += 1
+	else:
+		while (
+			racer.checkpoint_index < course.checkpoints.size()
+			and racer.s >= course.checkpoints[racer.checkpoint_index]
+		):
+			racer.checkpoint_index += 1
 	if racer.speed > racer.top_speed:
 		racer.top_speed = racer.speed
 
 	if course.is_closed_loop and course.total_length > 1e-4:
 		if racer.s >= course.total_length:
+			var required_cp: int = maxi(0, course.checkpoints.size() - 1)
 			racer.s = fposmod(racer.s, course.total_length)
-			racer.lap += 1
-			racer.just_completed_lap = true
-			racer.checkpoint_index = 0
+			if course.checkpoints.size() < 3 or racer.checkpoint_index >= required_cp:
+				racer.lap += 1
+				racer.just_completed_lap = true
+				racer.checkpoint_index = 0
 			hint_lo = 0
 		racer.total_s = float(racer.lap) * course.total_length + racer.s
 	else:

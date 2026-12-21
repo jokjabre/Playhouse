@@ -121,7 +121,7 @@ export function CustomTrackSliders({
       </div>
 
       {!hideFinishControls && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2 mt-2.5 pt-2.5 border-t border-slate-700/80">
+        <div className="space-y-2.5 mt-2.5 pt-2.5 border-t border-slate-700/80">
           <div className="flex flex-col">
             <div className="flex items-center justify-between text-[10px] mb-0.5">
               <label htmlFor="custom-track-length" className="text-slate-200 font-semibold">
@@ -132,9 +132,9 @@ export function CustomTrackSliders({
             <input
               id="custom-track-length"
               type="range"
-              min={100}
-              max={650}
-              step={25}
+              min={120}
+              max={1000}
+              step={20}
               value={config.lengthMeters}
               onChange={(e) => updateField('lengthMeters', Number(e.target.value))}
               className="sim-slider w-full cursor-pointer"

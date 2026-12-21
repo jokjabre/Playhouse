@@ -3,6 +3,7 @@ class_name WebBridgeController extends RefCounted
 ## and emits pre-allocated ready, stateChanged, roundFinished, and diagnostics events.
 
 const DIAGNOSTICS_INTERVAL_SEC: float = 0.5
+const HUD_TELEMETRY_INTERVAL_SEC: float = 0.25
 
 var _web_bridge: WebBridge = WebBridge.new()
 var _host: Node = null
@@ -14,6 +15,7 @@ var _is_embedded_fn: Callable = Callable()
 var _bridge_ready_emitted: bool = false
 var _state_emit_epoch: int = 0
 var _diagnostics_timer: float = 0.0
+var _hud_telemetry_timer: float = 0.0
 var _signals_connected: bool = false
 
 ## Pre-allocated web bridge payloads (zero per-frame heap allocations in _process).
@@ -50,6 +52,18 @@ var _diagnostics_payload: Dictionary = {
 	"triangles": 0,
 	"canvasWidth": 0,
 	"canvasHeight": 0,
+}
+var _hud_group_status: Dictionary = {}
+var _hud_telemetry_payload: Dictionary = {
+	"hud": [],
+	"eventId": "",
+	"lapCurrent": 1,
+	"lapTotal": 0,
+	"countdownSec": 0.0,
+	"leaderScore": 0.0,
+	"aliveCount": 0,
+	"totalCount": 0,
+	"groupStatus": _hud_group_status,
 }
 
 
@@ -164,11 +178,23 @@ func emit_state_changed() -> void:
 func step_diagnostics(delta: float) -> void:
 	if _web_bridge == null or not _web_bridge.is_emit_active():
 		return
-	_diagnostics_timer += maxf(0.0, delta)
-	if _diagnostics_timer < DIAGNOSTICS_INTERVAL_SEC:
+	var safe_dt: float = maxf(0.0, delta)
+	_diagnostics_timer += safe_dt
+	if _diagnostics_timer >= DIAGNOSTICS_INTERVAL_SEC:
+		_diagnostics_timer = fmod(_diagnostics_timer, DIAGNOSTICS_INTERVAL_SEC)
+		_emit_diagnostics()
+
+	_hud_telemetry_timer += safe_dt
+	if _hud_telemetry_timer >= HUD_TELEMETRY_INTERVAL_SEC:
+		_hud_telemetry_timer = fmod(_hud_telemetry_timer, HUD_TELEMETRY_INTERVAL_SEC)
+		emit_hud_telemetry()
+
+
+func emit_hud_telemetry() -> void:
+	if _web_bridge == null or _director == null or _director.in_garage or not _web_bridge.is_emit_active():
 		return
-	_diagnostics_timer = fmod(_diagnostics_timer, DIAGNOSTICS_INTERVAL_SEC)
-	_emit_diagnostics()
+	_director.populate_hud_telemetry(_hud_telemetry_payload, _hud_group_status)
+	_web_bridge.emit_event("hudTelemetry", _hud_telemetry_payload)
 
 
 func _is_embedded() -> bool:

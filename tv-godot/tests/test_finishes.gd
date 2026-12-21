@@ -429,12 +429,12 @@ func _test_finish_rigs_and_free_body_bridge(assert_fn: Callable) -> void:
 	)
 
 	var registry := FinishRigRegistry.new()
-	assert_fn.call(registry.has_rig("ocean-splash"), "FinishRigRegistry registers ocean-splash")
+	assert_fn.call(registry.has_rig("water-splash"), "FinishRigRegistry registers water-splash")
 	assert_fn.call(registry.has_rig("photoshoot-stop"), "FinishRigRegistry registers photoshoot-stop")
 	assert_fn.call(registry.has_rig("shelf-slot"), "FinishRigRegistry registers shelf-slot")
 
 	# WaterCanisterFinishRig: 0 draw calls in native mode, <= 4 in adaptive mode
-	var water_rig := registry.create_rig("ocean-splash")
+	var water_rig := registry.create_rig("water-splash")
 	water_rig.setup_rig(course, pad, FinishTypes.BINDING_NATIVE, {}, "day")
 	assert_fn.call(water_rig.get_draw_call_estimate() == 0, "WaterCanisterFinishRig emits 0 draw calls in native ocean mode")
 	water_rig.setup_rig(course, pad, FinishTypes.BINDING_ADAPTIVE, {}, "day")
@@ -484,7 +484,7 @@ func _test_show_director_finish_integration(assert_fn: Callable) -> void:
 	)
 	assert_fn.call(
 		director.get_active_finish_binding() == FinishTypes.BINDING_NATIVE,
-		"ShowDirector resolves native binding for ocean-splash on over-sea"
+		"ShowDirector resolves native binding for water-splash on over-sea"
 	)
 
 	director.set_scene_combo({"finishTypeId": "shelf-slot"})
@@ -879,16 +879,16 @@ func _test_show_mode_synced_countdown_and_camera_release(assert_fn: Callable) ->
 		var cue_released_on_car1 := false
 		for _b in range(420):
 			director.step(1.0 / 60.0)
-			if director._run_mode_ctx.show_active_index == 1 and not advanced:
+			if director._rule_ctx.show_active_index == 1 and not advanced:
 				advanced = true
-				if director._run_mode_ctx.show_panning_to_next:
+				if director._rule_ctx.show_panning_to_next:
 					saw_panning = true
 				if not director._finish_runtime_ctx.camera_cue_active:
 					cue_released_on_car1 = true
-			if advanced and director._run_mode_ctx.show_panning_to_next:
+			if advanced and director._rule_ctx.show_panning_to_next:
 				if not car1.waiting_to_start:
 					car1_waited_during_pan = false
-			if advanced and not director._run_mode_ctx.show_panning_to_next and not car1.waiting_to_start:
+			if advanced and not director._rule_ctx.show_panning_to_next and not car1.waiting_to_start:
 				car1_released_after_pan = true
 				if not director._finish_runtime_ctx.camera_cue_active:
 					cue_released_on_car1 = true
@@ -898,7 +898,7 @@ func _test_show_mode_synced_countdown_and_camera_release(assert_fn: Callable) ->
 		assert_fn.call(saw_panning and car1_waited_during_pan, "Show Mode (%s) pans camera back to start before releasing Car 2" % finish_id)
 		assert_fn.call(car1_released_after_pan, "Show Mode (%s) launches Car 2 once camera pan arrives at start line" % finish_id)
 		assert_fn.call(
-			cue_released_on_car1 and not director._finish_runtime_ctx.camera_cue_active and director._run_mode_ctx.focus_car == car1,
+			cue_released_on_car1 and not director._finish_runtime_ctx.camera_cue_active and director._rule_ctx.focus_car == car1,
 			"Show Mode (%s) releases finish camera cue and tracks Car 2 instead of locking on finish prop" % finish_id
 		)
 

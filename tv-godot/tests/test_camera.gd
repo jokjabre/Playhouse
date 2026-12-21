@@ -8,6 +8,8 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_finish_camera_cue_blending(assert_fn)
 	_test_camera_occlusion_prober(assert_fn)
 	_test_exclude_finished_racers_all_camera_modes(assert_fn)
+	_test_mixed_auto_director_features_and_hysteresis(assert_fn)
+	_test_camera_focus_modes_and_exclusions(assert_fn)
 
 
 func _make_camera_ctx(
@@ -257,4 +259,207 @@ func _test_exclude_finished_racers_all_camera_modes(assert_fn: Callable) -> void
 			pose.is_valid() and look_d1 < look_d0,
 			"Custom camera anchor '%s' switches from finished Car 0 to racing Car 1 (d1=%.1f, d0=%.1f)" % [anchor, look_d1, look_d0]
 		)
+
+
+func _test_mixed_auto_director_features_and_hysteresis(assert_fn: Callable) -> void:
+	# 1. Build a straight vs curvy course segment and a gap/jump course
+	var jump_course := TrackGenerator.resolve_course("hill-jumps", "random", 44123, 1, 4, null)
+	var twisty_course := TrackGenerator.resolve_course("twisty", "random", 55234, 1, 4, null)
+	var highway_course := TrackGenerator.resolve_course("highway", "random", 66345, 1, 4, null)
+
+	var preset := PresetLoader.get_default_factory_preset()
+	preset.car_count = 2
+	var rng := DeterministicRng.new(77456)
+
+	# Start launch favors wide tv establishing shot
+	var hw_racers := StartingGrid.build_starting_grid(highway_course, preset, rng, null, 2)
+	var hw0 := hw_racers[0] as StartingGrid.GridRacerState
+	hw0.s = 5.0
+	var hw_smp := SimTypes.TrackSampleData.new()
+	TrackGeometry.sample_track_at_s_into(highway_course, hw0.s, hw_smp)
+	hw0.pos = hw_smp.pos
+	hw0.forward = hw_smp.tangent
+	var modes_start := CameraModes.new()
+	var ctx_start := _make_camera_ctx(highway_course, hw_racers, "auto", null)
+	ctx_start.dt = 1.0 / 30.0
+	var start_pose := modes_start.update_camera(ctx_start)
+	assert_fn.call(start_pose.is_valid(), "Mixed auto initial launch pose is valid")
+	assert_fn.call(ctx_start.director.action_shot_id == "tv", "Mixed auto starts on 'tv' at launch (got %s)" % ctx_start.director.action_shot_id)
+
+	# Hysteresis: advancing < 3.0s should keep current shot even when bias strongly favors another
+	var strong_bias := CameraTypes.AutoCameraBias.new()
+	strong_bias.tv = 0.2
+	strong_bias.flyby = 5.0
+	ctx_start.auto_camera_bias = strong_bias
+	for _i in range(60): # 2.0s < 3.2s min hold
+		modes_start.update_camera(ctx_start, start_pose)
+		assert_fn.call(start_pose.is_valid(), "Mixed auto pose valid during min-hold window")
+	assert_fn.call(
+		ctx_start.director.action_shot_id == "tv",
+		"Mixed auto holds 'tv' during min hold hysteresis (got %s)" % ctx_start.director.action_shot_id
+	)
+
+	# Advancing past min hold switches cleanly with snap_cut into discrete flyby
+	var saw_cut := false
+	for _i in range(60): # +2.0s => 4.0s > 3.2s min hold
+		modes_start.update_camera(ctx_start, start_pose)
+		if ctx_start.director.auto_last_cut_occurred:
+			saw_cut = true
+		assert_fn.call(start_pose.is_valid(), "Mixed auto pose valid across flyby cut")
+	assert_fn.call(
+		ctx_start.director.action_shot_id == "flyby",
+		"Mixed auto switches to 'flyby' after min hold when bias favors it (got %s)" % ctx_start.director.action_shot_id
+	)
+	assert_fn.call(saw_cut, "Mixed auto triggers clean snap_cut when transitioning into discrete 'flyby' shot")
+
+	# Find an upcoming gap on hill-jumps and verify lookahead boosts flyby
+	var gap_s: float = -1.0
+	for i in range(jump_course.samples.size()):
+		if jump_course.samples[i].is_gap and jump_course.samples[i].s > 40.0:
+			gap_s = maxf(30.0, jump_course.samples[i].s - 18.0)
+			break
+	if gap_s > 0.0:
+		var j_racers := StartingGrid.build_starting_grid(jump_course, preset, rng, null, 2)
+		var jr0 := j_racers[0] as StartingGrid.GridRacerState
+		jr0.s = gap_s
+		var jsmp := SimTypes.TrackSampleData.new()
+		TrackGeometry.sample_track_at_s_into(jump_course, jr0.s, jsmp)
+		jr0.pos = jsmp.pos
+		jr0.forward = jsmp.tangent
+		var j_modes := CameraModes.new()
+		var j_ctx := _make_camera_ctx(jump_course, j_racers, "auto", null)
+		j_ctx.dt = 1.0 / 30.0
+		var j_pose := j_modes.update_camera(j_ctx)
+		assert_fn.call(j_pose.is_valid(), "Mixed auto pose valid approaching jump")
+		assert_fn.call(
+			j_ctx.director.action_shot_id == "flyby",
+			"Mixed auto picks 'flyby' when approaching a gap jump (got %s)" % j_ctx.director.action_shot_id
+		)
+
+	# Verify twisty bias + curvy segment selects chase or hood (not flyby)
+	var tw_s: float = 40.0
+	var max_curv: float = -1.0
+	for i in range(twisty_course.samples.size()):
+		var s := twisty_course.samples[i]
+		if s.s > 35.0 and s.s < twisty_course.total_length - 45.0:
+			if absf(s.curvature_normal) > max_curv:
+				max_curv = absf(s.curvature_normal)
+				tw_s = maxf(30.0, s.s - 10.0)
+	var tw_racers := StartingGrid.build_starting_grid(twisty_course, preset, rng, null, 2)
+	var tw0 := tw_racers[0] as StartingGrid.GridRacerState
+	tw0.s = tw_s
+	var tsmp := SimTypes.TrackSampleData.new()
+	TrackGeometry.sample_track_at_s_into(twisty_course, tw0.s, tsmp)
+	tw0.pos = tsmp.pos
+	tw0.forward = tsmp.tangent
+	var tw_bias := CameraTypes.AutoCameraBias.new()
+	tw_bias.multiply_from_dict({"tv": 0.9, "chase": 1.35, "front": 0.85, "flyby": 0.5, "hood": 1.25, "orbit": 0.85, "loop-crane": 0.0})
+	var tw_modes := CameraModes.new()
+	var tw_ctx := _make_camera_ctx(twisty_course, tw_racers, "auto", null)
+	tw_ctx.auto_camera_bias = tw_bias
+	tw_ctx.dt = 1.0 / 30.0
+	var tw_pose := tw_modes.update_camera(tw_ctx)
+	assert_fn.call(tw_pose.is_valid(), "Mixed auto pose valid on twisty curve")
+	assert_fn.call(
+		tw_ctx.director.action_shot_id == "chase" or tw_ctx.director.action_shot_id == "hood",
+		"Mixed auto selects 'chase' or 'hood' on twisty curve (got %s)" % tw_ctx.director.action_shot_id
+	)
+
+
+func _test_camera_focus_modes_and_exclusions(assert_fn: Callable) -> void:
+	var course := TrackGenerator.resolve_course("highway", "random", 88112, 1, 4, null)
+	var preset := PresetLoader.get_default_factory_preset()
+	preset.car_count = 3
+	var rng := DeterministicRng.new(88112)
+	var racers := StartingGrid.build_starting_grid(course, preset, rng, null, 3)
+	var smp := SimTypes.TrackSampleData.new()
+
+	var c0 := racers[0] as StartingGrid.GridRacerState # leader, eliminated=false, team=0 pursuer
+	var c1 := racers[1] as StartingGrid.GridRacerState # mid, team=1 target near c0
+	var c2 := racers[2] as StartingGrid.GridRacerState # trailing, highest score
+	c0.s = 140.0
+	c0.role_id = "pursuer"
+	c0.team_id = 0
+	c0.rule_score = 5.0
+	c1.s = 132.0
+	c1.role_id = "evader"
+	c1.team_id = 1
+	c1.rule_score = 10.0
+	c2.s = 40.0
+	c2.role_id = "racer"
+	c2.team_id = 1
+	c2.rule_score = 99.0
+
+	for r in [c0, c1, c2]:
+		TrackGeometry.sample_track_at_s_into(course, r.s, smp)
+		r.pos = smp.pos
+		r.forward = smp.tangent
+		r.speed = 20.0
+		r.vel = smp.tangent * 20.0
+
+	var rule_set := EventRuleSet.new()
+	var rctx := RuleTypes.RuleTickContext.new()
+	rctx.racers = racers
+	rctx.course = course
+	rctx.race_time = 1.0 # Not in leader-glance window for bubble-last
+
+	# bubble-last focuses trailing active racer c2
+	rctx.focus_mode = "bubble-last"
+	var bl_car := rule_set.select_focus_racer(rctx)
+	assert_fn.call(bl_car == c2, "bubble-last selects trailing active racer")
+	var m_bl := CameraModes.new()
+	var ctx_bl := _make_camera_ctx(course, racers, "tv", null)
+	ctx_bl.focus_mode = "bubble-last"
+	ctx_bl.focus_car = bl_car
+	ctx_bl.sorted_now = [c0, c1, c2]
+	var pose_bl := CameraTypes.CameraPose.new()
+	for _i in range(60):
+		m_bl.update_camera(ctx_bl, pose_bl)
+	assert_fn.call(
+		pose_bl.is_valid() and pose_bl.look_at.distance_to(c2.pos) < pose_bl.look_at.distance_to(c0.pos),
+		"CameraModes bubble-last tracks trailing racer instead of leader"
+	)
+
+	# action-leader focuses highest rule_score racer c2
+	rctx.focus_mode = "action-leader"
+	var al_car := rule_set.select_focus_racer(rctx)
+	assert_fn.call(al_car == c2, "action-leader selects highest rule_score racer")
+	var m_al := CameraModes.new()
+	var ctx_al := _make_camera_ctx(course, racers, "auto", null)
+	ctx_al.focus_mode = "action-leader"
+	ctx_al.focus_car = al_car
+	ctx_al.sorted_now = [c0, c1, c2]
+	var pose_al := CameraTypes.CameraPose.new()
+	for _i in range(60):
+		m_al.update_camera(ctx_al, pose_al)
+	assert_fn.call(
+		pose_al.is_valid() and pose_al.look_at.distance_to(c2.pos) < pose_al.look_at.distance_to(c0.pos),
+		"CameraModes action-leader tracks top action racer"
+	)
+
+	# chase-pair tracks pursuer c0 + closest opposing target c1
+	rctx.focus_mode = "chase-pair"
+	var cp_car := rule_set.select_focus_racer(rctx)
+	assert_fn.call(cp_car == c1, "chase-pair selects closest opposing target to pursuer")
+	var m_cp := CameraModes.new()
+	var ctx_cp := _make_camera_ctx(course, racers, "tv", null)
+	ctx_cp.focus_mode = "chase-pair"
+	ctx_cp.focus_car = cp_car
+	ctx_cp.sorted_now = [c0, c1, c2]
+	var pose_cp := CameraTypes.CameraPose.new()
+	for _i in range(60):
+		m_cp.update_camera(ctx_cp, pose_cp)
+	var mid_pair := (c0.pos + c1.pos) * 0.5
+	assert_fn.call(
+		pose_cp.is_valid() and pose_cp.look_at.distance_to(mid_pair) < pose_cp.look_at.distance_to(c2.pos),
+		"CameraModes chase-pair frames the pursuer+target midpoint"
+	)
+
+	# Eliminating c2 forces bubble-last and action-leader to skip it
+	c2.eliminated = true
+	rctx.focus_mode = "bubble-last"
+	assert_fn.call(rule_set.select_focus_racer(rctx) == c1, "bubble-last excludes eliminated trailing racer")
+	rctx.focus_mode = "action-leader"
+	assert_fn.call(rule_set.select_focus_racer(rctx) == c1, "action-leader excludes eliminated top-score racer")
+
 

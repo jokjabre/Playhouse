@@ -8,7 +8,7 @@ const ADAPTIVE_WATER_DEPTH_RATIO: float = 0.45
 
 
 func get_id() -> String:
-	return "ocean-splash"
+	return "water-splash"
 
 
 func get_tier() -> String:

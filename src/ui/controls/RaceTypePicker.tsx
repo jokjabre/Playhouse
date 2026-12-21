@@ -3,9 +3,10 @@ import type { ShowPreset } from '../../types';
 import { applyRaceTypeSelection, resolveCurrentRaceTypeId } from './scenePickerHelpers';
 
 function formatTopologyLabel(topology: string): string {
-  if (topology === 'closed-circuit') return 'Closed circuit';
+  if (topology === 'circuit' || topology === 'closed-circuit') return 'Closed circuit';
+  if (topology === 'endless') return 'Infinite stream';
   if (topology === 'either') return 'Open or circuit';
-  return 'Open-ended';
+  return 'Point-to-point';
 }
 
 interface RaceTypePickerProps {
@@ -57,7 +58,7 @@ export function RaceTypePicker({
       )}
 
       <div className="grid grid-cols-2 gap-1.5">
-        {SCENE_CATALOG.raceTypes.map((rt) => {
+        {SCENE_CATALOG.events.map((rt) => {
           const active = currentRaceTypeId === rt.id;
           return (
             <button
@@ -77,6 +78,70 @@ export function RaceTypePicker({
           );
         })}
       </div>
+
+      {/* Dynamic ruleConfig tunables from v4 catalog (e.g., Laps stepper for circuit) */}
+      {raceMeta?.tunables && raceMeta.tunables.length > 0 && (
+        <div className="space-y-1.5">
+          {raceMeta.tunables.map((tunable) => {
+            if (tunable.type !== 'int') return null;
+            const rawVal = Number(
+              activeShow.ruleConfig?.[tunable.key] ??
+                raceMeta.defaultRuleConfig?.[tunable.key] ??
+                tunable.default,
+            );
+            const minV = tunable.min ?? 1;
+            const maxV = tunable.max ?? 10;
+            const fallback = Number.isFinite(Number(tunable.default)) ? Number(tunable.default) : minV;
+            const val = Math.max(minV, Math.min(maxV, Math.round(Number.isFinite(rawVal) ? rawVal : fallback)));
+            const setVal = (next: number) => {
+              const clamped = Math.max(minV, Math.min(maxV, Math.round(next)));
+              onChangeShow((prev) => ({
+                ...prev,
+                ruleConfig: {
+                  ...(prev.ruleConfig ?? {}),
+                  [tunable.key]: clamped,
+                },
+              }));
+            };
+            return (
+              <div
+                key={tunable.key}
+                className="flex items-center justify-between gap-2 rounded-lg bg-slate-800/60 border border-slate-700/80 px-2.5 py-1.5"
+              >
+                <span className="text-[11px] text-slate-300">{tunable.label}</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label={`Decrease ${tunable.label}`}
+                    data-testid={`studio-rule-${tunable.key}-dec`}
+                    disabled={val <= minV}
+                    onClick={() => setVal(val - 1)}
+                    className="min-w-[30px] min-h-[30px] rounded-md bg-slate-900 border border-slate-600 text-slate-100 text-sm font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    −
+                  </button>
+                  <span
+                    data-testid={`studio-rule-${tunable.key}-value`}
+                    className="min-w-[24px] text-center font-telemetry font-bold text-xs text-white"
+                  >
+                    {val}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Increase ${tunable.label}`}
+                    data-testid={`studio-rule-${tunable.key}-inc`}
+                    disabled={val >= maxV}
+                    onClick={() => setVal(val + 1)}
+                    className="min-w-[30px] min-h-[30px] rounded-md bg-slate-900 border border-slate-600 text-slate-100 text-sm font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Dynamic ruleConfig option when Show mode is selected */}
       {currentRaceTypeId === 'show' && (

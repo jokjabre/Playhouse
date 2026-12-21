@@ -914,18 +914,27 @@ static func build_start_and_finish_meshes(
 	var buoy_foam_xforms: Array[Transform3D] = []
 
 	if not course.is_endless_demo:
-		var arch_inset: float = clampf(course.finish_arch_inset, 0.4, maxf(0.4, course.total_length - 2.0))
-		var arch_s: float = maxf(2.0, course.total_length - arch_inset)
-		TrackGeometry.sample_track_at_s_into(course, arch_s, smp)
-		var arch_hw: float = maxf(hw, smp.half_width)
-		var arch_xf := Transform3D(_sample_basis(smp), smp.pos)
-		for side in [-1.0, 1.0]:
-			gantry_acc.add_box(Vector3(side * (arch_hw + 0.34), 1.60, 0.0), Vector3(0.36, 3.4, 0.44), slate, arch_xf)
+		var arch_course: SimTypes.TrackCourseData = course
+		var should_draw_finish_arch: bool = true
+		if course.is_closed_loop:
+			if course.finish_spur != null and not course.finish_spur.samples.is_empty():
+				arch_course = course.finish_spur
+			else:
+				should_draw_finish_arch = false
+		var arch_hw: float = hw
+		if should_draw_finish_arch:
+			var arch_inset: float = clampf(arch_course.finish_arch_inset, 0.4, maxf(0.4, arch_course.total_length - 2.0))
+			var arch_s: float = maxf(2.0, arch_course.total_length - arch_inset)
+			TrackGeometry.sample_track_at_s_into(arch_course, arch_s, smp)
+			arch_hw = maxf(arch_course.track_half_width, smp.half_width)
+			var arch_xf := Transform3D(_sample_basis(smp), smp.pos)
+			for side in [-1.0, 1.0]:
+				gantry_acc.add_box(Vector3(side * (arch_hw + 0.34), 1.60, 0.0), Vector3(0.36, 3.4, 0.44), slate, arch_xf)
 
-		var banner_acc := _MeshAccum.new()
-		banner_acc.add_box(Vector3(0.0, 3.0, 0.0), Vector3(arch_hw * 2.0 + 1.05, 1.02, 0.48), Color.WHITE, arch_xf)
-		banner_mesh = ArrayMesh.new()
-		banner_acc.commit_to_mesh(banner_mesh, materials.checkered_mat)
+			var banner_acc := _MeshAccum.new()
+			banner_acc.add_box(Vector3(0.0, 3.0, 0.0), Vector3(arch_hw * 2.0 + 1.05, 1.02, 0.48), Color.WHITE, arch_xf)
+			banner_mesh = ArrayMesh.new()
+			banner_acc.commit_to_mesh(banner_mesh, materials.checkered_mat)
 
 		if course.show_ocean_buoys and course.splash_zone != null:
 			var sz := course.splash_zone

@@ -1,6 +1,7 @@
 class_name EventRuleSet extends RefCounted
-## Pure RefCounted base contract for event rule sets (race, show, circuit, pursuit, drift, etc.).
-## Rules run inside the 120 Hz SimulationStep loop with zero per-tick heap allocations.
+## Pure RefCounted base contract for event rule sets (race, show, circuit, endless, etc.).
+## Owns 120 Hz SimulationStep rules, takeoffs, interactions, periodic eliminations,
+## scoring, round end, focus selection, and round pacing. Zero per-tick heap allocations.
 
 
 func get_id() -> String:
@@ -55,25 +56,165 @@ func prepare_grid(
 		r.finish_free_body_active = false
 
 
+func step_takeoff_scheduler(ctx: RuleTypes.RuleTickContext) -> void:
+	if ctx == null or ctx.racers.is_empty():
+		return
+	var mode: String = ctx.takeoff_mode
+	if mode == "simultaneous":
+		for i in range(ctx.racers.size()):
+			var r := ctx.racers[i] as StartingGrid.GridRacerState
+			if r != null and r.waiting_to_start:
+				r.waiting_to_start = false
+		return
+	if mode == "staggered":
+		var interval: float = maxf(0.25, ctx.takeoff_param_sec)
+		ctx.takeoff_timer += maxf(0.0, ctx.dt)
+		while ctx.takeoff_next_index < ctx.racers.size():
+			var r := ctx.racers[ctx.takeoff_next_index] as StartingGrid.GridRacerState
+			if r == null or not r.waiting_to_start:
+				ctx.takeoff_next_index += 1
+				continue
+			if ctx.takeoff_next_index == 0 or ctx.takeoff_timer >= interval:
+				r.waiting_to_start = false
+				ctx.takeoff_timer = 0.0
+				ctx.takeoff_next_index += 1
+			else:
+				break
+		return
+	if mode == "waves":
+		var delay: float = maxf(0.25, ctx.takeoff_param_sec)
+		for i in range(ctx.racers.size()):
+			var r := ctx.racers[i] as StartingGrid.GridRacerState
+			if r == null or not r.waiting_to_start:
+				continue
+			if r.team_id == 0 or ctx.race_time >= delay:
+				r.waiting_to_start = false
+
+
+func step_pacing(ctx: RuleTypes.RuleTickContext) -> void:
+	if ctx == null:
+		return
+	step_takeoff_scheduler(ctx)
+	ctx.active_show_car = null
+	ctx.focus_car = select_focus_racer(ctx)
+
+
 func resolve_racer_modifiers(
 	_racer: StartingGrid.GridRacerState,
-	_ctx: RuleTypes.RuleTickContext,
+	ctx: RuleTypes.RuleTickContext,
 	out_mod: RuleTypes.PhysicsModifierData
 ) -> void:
 	out_mod.reset()
+	if ctx != null:
+		if ctx.boundary_mode == "walled":
+			out_mod.allow_rail_vault = 0
+		elif ctx.boundary_mode == "open-edges":
+			out_mod.allow_rail_vault = 1
 
 
-func step_fixed_rules(_ctx: RuleTypes.RuleTickContext) -> void:
+func step_hazards(_ctx: RuleTypes.RuleTickContext) -> void:
+	# Reserved no-op hook for future static/moving track hazards.
 	pass
+
+
+func step_scoring(ctx: RuleTypes.RuleTickContext) -> void:
+	if ctx == null or ctx.scoring_mode != "score":
+		return
+	var metric: String = ctx.score_metric
+	var dt: float = maxf(0.0, ctx.dt)
+	for i in range(ctx.racers.size()):
+		var r := ctx.racers[i] as StartingGrid.GridRacerState
+		if r == null or r.eliminated or r.waiting_to_start:
+			continue
+		if metric == "drift":
+			r.rule_score += absf(r.drift_intensity) * dt * 10.0
+		elif metric == "airtime":
+			if r.airborne and not r.in_ocean and not r.in_water:
+				r.rule_score += dt * 10.0
+		elif metric == "top-speed":
+			if r.top_speed > r.rule_score:
+				r.rule_score = r.top_speed
+
+
+func step_periodic_eliminations(ctx: RuleTypes.RuleTickContext) -> void:
+	if ctx == null or ctx.periodic_elim_mode == "none" or ctx.racers.size() < 2:
+		return
+	var mode: String = ctx.periodic_elim_mode
+	if mode == "last-every":
+		if ctx.race_time < ctx.periodic_elim_grace_sec:
+			return
+		var interval: float = maxf(1.0, ctx.periodic_elim_param_sec)
+		ctx.elim_timer += maxf(0.0, ctx.dt)
+		if ctx.elim_timer >= interval:
+			ctx.elim_timer = 0.0
+			_eliminate_trailing_active(ctx, "periodic")
+		return
+	if mode == "last-each-lap":
+		var max_lap: int = 0
+		for i in range(ctx.racers.size()):
+			var r := ctx.racers[i] as StartingGrid.GridRacerState
+			if r != null and not r.eliminated and r.lap > max_lap:
+				max_lap = r.lap
+		if max_lap > ctx.last_elim_lap:
+			ctx.last_elim_lap = max_lap
+			_eliminate_trailing_active(ctx, "last-each-lap")
+
+
+func _eliminate_trailing_active(ctx: RuleTypes.RuleTickContext, reason: String) -> void:
+	var active_count: int = 0
+	var trailing: StartingGrid.GridRacerState = null
+	for i in range(ctx.racers.size()):
+		var r := ctx.racers[i] as StartingGrid.GridRacerState
+		if r == null or r.eliminated or r.finished:
+			continue
+		active_count += 1
+		if trailing == null or compare_standings(r, trailing) > 0:
+			trailing = r
+	if active_count >= 2 and trailing != null:
+		trailing.eliminated = true
+		trailing.elimination_reason = reason
+		trailing.finish_time = ctx.race_time
+
+
+func step_fixed_rules(ctx: RuleTypes.RuleTickContext) -> void:
+	if ctx == null:
+		return
+	step_hazards(ctx)
+	step_scoring(ctx)
+	step_periodic_eliminations(ctx)
+	if ctx.first_finisher_index < 0:
+		for i in range(ctx.racers.size()):
+			var r := ctx.racers[i] as StartingGrid.GridRacerState
+			if r != null and r.finished:
+				ctx.first_finisher_index = i
+				break
 
 
 func on_racer_collision(
-	_a: StartingGrid.GridRacerState,
-	_b: StartingGrid.GridRacerState,
-	_impact_speed: float,
-	_ctx: RuleTypes.RuleTickContext
+	a: StartingGrid.GridRacerState,
+	b: StartingGrid.GridRacerState,
+	impact_speed: float,
+	ctx: RuleTypes.RuleTickContext
 ) -> void:
-	pass
+	if ctx == null or a == null or b == null:
+		return
+	var mode: String = ctx.collision_mode
+	if mode == "spinout-on-hit" and impact_speed >= 2.2:
+		if a.speed <= b.speed:
+			a.spin_out_timer = maxf(a.spin_out_timer, 1.1)
+		else:
+			b.spin_out_timer = maxf(b.spin_out_timer, 1.1)
+	elif mode == "takedown-on-hit" and impact_speed >= 3.2:
+		var victim: StartingGrid.GridRacerState = a if a.speed < b.speed else b
+		var attacker: StartingGrid.GridRacerState = b if victim == a else a
+		if not victim.eliminated and not victim.finished:
+			victim.eliminated = true
+			victim.elimination_reason = "takedown"
+			victim.finish_time = ctx.race_time
+			victim.just_takedown_impact = impact_speed
+			attacker.just_takedown_impact = impact_speed
+			if ctx.scoring_mode == "score" and ctx.score_metric == "takedowns":
+				attacker.rule_score += 1.0
 
 
 func on_lap_completed(
@@ -85,10 +226,15 @@ func on_lap_completed(
 
 
 func on_racer_out_of_bounds(
-	_racer: StartingGrid.GridRacerState,
-	_ctx: RuleTypes.RuleTickContext
+	racer: StartingGrid.GridRacerState,
+	ctx: RuleTypes.RuleTickContext
 ) -> void:
-	pass
+	if racer == null or ctx == null:
+		return
+	if ctx.oob_mode == "eliminate" and not racer.eliminated and not racer.finished:
+		racer.eliminated = true
+		racer.elimination_reason = "oob"
+		racer.finish_time = ctx.race_time
 
 
 ## Returns -1 if `a` ranks ahead of `b`, +1 if `b` ranks ahead of `a`, or 0 on tie.
@@ -123,20 +269,164 @@ func compare_standings(a: SimTypes.RacerStateData, b: SimTypes.RacerStateData) -
 	return 0
 
 
+func compare_standings_for_mode(
+	a: SimTypes.RacerStateData,
+	b: SimTypes.RacerStateData,
+	scoring_mode: String
+) -> int:
+	var ga := a as StartingGrid.GridRacerState
+	var gb := b as StartingGrid.GridRacerState
+	if scoring_mode == "survival-order" and ga != null and gb != null:
+		if ga.eliminated != gb.eliminated:
+			return 1 if ga.eliminated else -1
+		if ga.eliminated and gb.eliminated:
+			if ga.finish_time > gb.finish_time:
+				return -1
+			if ga.finish_time < gb.finish_time:
+				return 1
+		return compare_standings(a, b)
+	if scoring_mode == "score" and ga != null and gb != null:
+		if not is_equal_approx(ga.rule_score, gb.rule_score):
+			return -1 if ga.rule_score > gb.rule_score else 1
+		return compare_standings(a, b)
+	if scoring_mode == "group-outcome" and ga != null and gb != null:
+		var a_ok: bool = not ga.eliminated
+		var b_ok: bool = not gb.eliminated
+		if a_ok != b_ok:
+			return -1 if a_ok else 1
+	return compare_standings(a, b)
+
+
 func select_focus_racer(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateData:
 	if ctx == null or ctx.racers.is_empty():
 		return null
+	var mode: String = ctx.focus_mode
+	if mode == "active-solo":
+		return ctx.active_show_car
+	if mode == "chase-pair":
+		return _select_chase_pair_focus(ctx)
+	if mode == "bubble-last":
+		return _select_bubble_last_focus(ctx)
+	if mode == "action-leader":
+		return _select_action_leader_focus(ctx)
+
+	# Default: pack-or-player
 	var best: SimTypes.RacerStateData = null
 	for i in range(ctx.racers.size()):
-		var r := ctx.racers[i] as SimTypes.RacerStateData
-		if r == null:
+		var r := ctx.racers[i] as StartingGrid.GridRacerState
+		if r == null or r.eliminated:
 			continue
-		if r.is_player:
+		if r.is_player and not r.finished:
 			return r
 		if best == null or compare_standings(r, best) < 0:
 			best = r
-	return best
+	return best if best != null else (ctx.racers[0] as SimTypes.RacerStateData)
 
 
-func is_event_goal_reached(_ctx: RuleTypes.RuleTickContext) -> bool:
-	return false
+func _select_chase_pair_focus(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateData:
+	var best_pair_racer: StartingGrid.GridRacerState = null
+	var best_dist: float = INF
+	var loop_len: float = ctx.course.total_length if (ctx.course != null and ctx.course.is_closed_loop) else 0.0
+	for i in range(ctx.racers.size()):
+		var p := ctx.racers[i] as StartingGrid.GridRacerState
+		if p == null or p.eliminated or p.finished or (p.role_id != "pursuer" and p.role_id != "cop"):
+			continue
+		for j in range(ctx.racers.size()):
+			var t := ctx.racers[j] as StartingGrid.GridRacerState
+			if t == null or t == p or t.eliminated or t.finished or t.team_id == p.team_id:
+				continue
+			var d: float = absf(SpatialIndex.signed_s_delta(p.s, t.s, loop_len))
+			if d < best_dist:
+				best_dist = d
+				best_pair_racer = t
+	if best_pair_racer != null:
+		return best_pair_racer
+	return _select_action_leader_focus(ctx)
+
+
+func _select_bubble_last_focus(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateData:
+	# Periodic brief glance at the leader (1.5s every 6.0s)
+	if fmod(ctx.race_time, 6.0) >= 4.5:
+		var leader: StartingGrid.GridRacerState = null
+		for i in range(ctx.racers.size()):
+			var r := ctx.racers[i] as StartingGrid.GridRacerState
+			if r == null or r.eliminated or r.finished:
+				continue
+			if leader == null or compare_standings(r, leader) < 0:
+				leader = r
+		if leader != null:
+			return leader
+	var trailing: StartingGrid.GridRacerState = null
+	for i in range(ctx.racers.size()):
+		var r := ctx.racers[i] as StartingGrid.GridRacerState
+		if r == null or r.eliminated or r.finished:
+			continue
+		if trailing == null or compare_standings(r, trailing) > 0:
+			trailing = r
+	return trailing if trailing != null else (ctx.racers[0] as SimTypes.RacerStateData)
+
+
+func _select_action_leader_focus(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateData:
+	var best: StartingGrid.GridRacerState = null
+	var best_score: float = -INF
+	for i in range(ctx.racers.size()):
+		var r := ctx.racers[i] as StartingGrid.GridRacerState
+		if r == null or r.eliminated or r.finished:
+			continue
+		var action_val: float = r.rule_score + (6.0 if r.airborne else 0.0) + absf(r.drift_intensity) * 4.0
+		if best == null or action_val > best_score:
+			best_score = action_val
+			best = r
+	return best if best != null else (ctx.racers[0] as SimTypes.RacerStateData)
+
+
+func evaluate_round_end(ctx: RuleTypes.RuleTickContext) -> bool:
+	if ctx == null or ctx.racers.is_empty():
+		return false
+	var mode: String = ctx.round_end_mode
+	if mode == "never":
+		return false
+	if mode == "timer-expires":
+		return ctx.time_limit_sec > 0.0 and ctx.race_time >= ctx.time_limit_sec
+	if mode == "first-finishes":
+		if ctx.first_finisher_index >= 0 and ctx.first_finisher_index < ctx.racers.size():
+			var w := ctx.racers[ctx.first_finisher_index] as StartingGrid.GridRacerState
+			if w != null and w.finished:
+				# Never freeze other cars; wait until winner finish animation settles cleanly.
+				return w.finish_settled or w.finish_free_body_active
+		for i in range(ctx.racers.size()):
+			var r := ctx.racers[i] as StartingGrid.GridRacerState
+			if r != null and r.finished and (r.finish_settled or r.finish_free_body_active):
+				return true
+		return false
+	if mode == "last-standing":
+		var alive: int = 0
+		for i in range(ctx.racers.size()):
+			var r := ctx.racers[i] as StartingGrid.GridRacerState
+			if r != null and not r.eliminated:
+				alive += 1
+		return alive <= 1
+	if mode == "group-resolved":
+		var found_group: bool = false
+		for i in range(ctx.racers.size()):
+			var r := ctx.racers[i] as StartingGrid.GridRacerState
+			if r == null or r.team_id != ctx.target_group_team_id:
+				continue
+			found_group = true
+			if not r.eliminated and not r.finished:
+				return false
+		return found_group
+	# Default: all-done
+	var any_active: bool = false
+	for i in range(ctx.racers.size()):
+		var r := ctx.racers[i] as StartingGrid.GridRacerState
+		if r == null or r.eliminated:
+			continue
+		any_active = true
+		if not r.finished:
+			return false
+	return any_active
+
+
+func is_event_goal_reached(ctx: RuleTypes.RuleTickContext) -> bool:
+	return evaluate_round_end(ctx)

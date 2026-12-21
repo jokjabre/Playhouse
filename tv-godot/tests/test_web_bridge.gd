@@ -264,7 +264,7 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 	assert_fn.call(not bridge.dispatch_command("setSceneCombo", ["{bad"]), "Malformed setSceneCombo ignored")
 	assert_fn.call(not bridge.dispatch_command("setSceneCombo", [42]), "Non-string setSceneCombo ignored")
 	assert_fn.call(
-		bridge.dispatch_command("setSceneCombo", ['{"locationId":"over-sea","raceTypeId":"show","finishTypeId":"ocean-splash"}']),
+		bridge.dispatch_command("setSceneCombo", ['{"locationId":"over-sea","raceTypeId":"show","finishTypeId":"water-splash"}']),
 		"Valid setSceneCombo accepted"
 	)
 	assert_fn.call((captured["setSceneCombo"] as Array).size() == 1, "setSceneCombo emitted parsed combo dict")
@@ -480,18 +480,18 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 		combo_rebuilds[0] = int(combo_rebuilds[0]) + 1
 	director.course_built.connect(on_combo_rebuild)
 	assert_fn.call(
-		bridge.dispatch_command("setSceneCombo", ['{"locationId":"over-sea","raceTypeId":"show","finishTypeId":"endless","ruleConfig":{"staggeredSolo":true}}']),
+		bridge.dispatch_command("setSceneCombo", ['{"locationId":"over-sea","raceTypeId":"endless","finishTypeId":"none","ruleConfig":{}}']),
 		"setSceneCombo valid JSON"
 	)
 	director.course_built.disconnect(on_combo_rebuild)
-	assert_fn.call(director.active_preset.race_type_id == "show", "setSceneCombo updated race_type_id to show")
-	assert_fn.call(director.active_preset.start_mode == "show", "setSceneCombo synced start_mode to show")
-	assert_fn.call(director.active_preset.finish_type_id == "endless", "setSceneCombo updated finish_type_id to endless")
+	assert_fn.call(director.active_preset.race_type_id == "endless", "setSceneCombo updated race_type_id to endless")
+	assert_fn.call(director.active_preset.start_mode == "race", "setSceneCombo synced start_mode to race")
+	assert_fn.call(director.active_preset.finish_type_id == "none", "setSceneCombo updated finish_type_id to none")
 	assert_fn.call(int(combo_rebuilds[0]) == 1, "setSceneCombo triggered single round rebuild")
 	var combo_state: Dictionary = log.latest("stateChanged").get("payload", {})
 	assert_fn.call(combo_state.get("locationId", "") == "over-sea", "stateChanged reports locationId=over-sea")
-	assert_fn.call(combo_state.get("raceTypeId", "") == "show", "stateChanged reports raceTypeId=show")
-	assert_fn.call(combo_state.get("finishTypeId", "") == "endless", "stateChanged reports finishTypeId=endless")
+	assert_fn.call(combo_state.get("raceTypeId", "") == "endless", "stateChanged reports raceTypeId=endless")
+	assert_fn.call(combo_state.get("finishTypeId", "") == "none", "stateChanged reports finishTypeId=none")
 	assert_fn.call(combo_state.get("activeFinishBinding", "") == "none", "stateChanged reports activeFinishBinding=none")
 	assert_fn.call(not bridge.dispatch_command("setSceneCombo", ["{bad-combo"]), "Malformed setSceneCombo ignored live")
 

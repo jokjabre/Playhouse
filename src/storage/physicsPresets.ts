@@ -331,7 +331,7 @@ export const BUILTIN_SECTION_PRESETS: Record<PhysicsSectionId, SectionPreset[]> 
       id: 'sec-grip-show-jumping',
       section: 'grip',
       name: 'Show-Jumping',
-      recommendedStyle: 'show-jumping',
+      recommendedStyle: 'hill-jumps',
       builtIn: true,
       values: {
         flipPrevention: 1.0,
@@ -721,7 +721,7 @@ export const BUILTIN_PHYSICS_PRESETS: PhysicsPreset[] = [
   {
     id: 'builtin-show-jumping',
     name: 'Show-Jumping',
-    recommendedStyle: 'show-jumping',
+    recommendedStyle: 'hill-jumps',
     builtIn: true,
     config: {
       ...DEFAULT_PHYSICS_CONFIG,

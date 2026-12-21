@@ -1023,21 +1023,21 @@ test('setSceneCombo queues before ready in FIFO order, dispatches post-ready, an
   });
 
   // Dispatch immediately post-ready
-  bridge.setSceneCombo({ raceTypeId: 'race', finishTypeId: 'ocean-splash' });
+  bridge.setSceneCombo({ raceTypeId: 'race', finishTypeId: 'water-splash' });
   assert.equal(calls.length, 3);
   assert.deepEqual(JSON.parse(calls[2].args[0] as string), {
     raceTypeId: 'race',
-    finishTypeId: 'ocean-splash',
+    finishTypeId: 'water-splash',
   });
 
-  // Emit stateChanged with Schema v3 scene composition fields
+  // Emit stateChanged with Schema v4 scene composition fields
   win.onPlayhouseGodotEvent?.(
     'stateChanged',
     JSON.stringify({
       activePresetId: 'builtin-tv-rainbow',
       locationId: 'over-sea',
       raceTypeId: 'race',
-      finishTypeId: 'ocean-splash',
+      finishTypeId: 'water-splash',
       activeFinishBinding: 'native',
     }),
   );
@@ -1046,11 +1046,100 @@ test('setSceneCombo queues before ready in FIFO order, dispatches post-ready, an
   assert.ok(stateEv && stateEv.type === 'stateChanged');
   assert.equal(stateEv.payload.locationId, 'over-sea');
   assert.equal(stateEv.payload.raceTypeId, 'race');
-  assert.equal(stateEv.payload.finishTypeId, 'ocean-splash');
+  assert.equal(stateEv.payload.finishTypeId, 'water-splash');
   assert.equal(stateEv.payload.activeFinishBinding, 'native');
 
   bridge.dispose();
 });
 
+test('hudTelemetry event parses valid and malformed payloads safely and roundFinished carries optional scoring fields', async () => {
+  const events: GodotEvent[] = [];
+  const win: GodotBridgeWindowLike = {
+    Engine: class FakeEngine {
+      async startGame() {
+        win.PlayhouseGodot = createNoopApi();
+      }
+    } as unknown as GodotBridgeWindowLike['Engine'],
+  };
+  const fetchJs = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/javascript' }),
+    }) as Response) as typeof fetch;
 
+  const bridge = loadGodotWebEngine(
+    { width: 1280, height: 720 },
+    {
+      baseUrl: './godot/',
+      deps: { fetchFn: fetchJs, windowObj: win, loadScript: async () => {} },
+    },
+  );
+  bridge.subscribeEvents((ev) => events.push(ev));
+  await flushAsync();
 
+  win.onPlayhouseGodotEvent?.(
+    'hudTelemetry',
+    JSON.stringify({
+      hud: ['lap-counter', 123, 'group-status'],
+      eventId: 'circuit',
+      lapCurrent: 2,
+      lapTotal: 3,
+      countdownSec: 0,
+      leaderScore: 45.5,
+      aliveCount: 4,
+      totalCount: 6,
+      groupStatus: { 'Team 1': 2, bad: 'ignored' },
+    }),
+  );
+
+  win.onPlayhouseGodotEvent?.('hudTelemetry', '{not-json');
+
+  win.onPlayhouseGodotEvent?.(
+    'roundFinished',
+    JSON.stringify({
+      courseId: 'c1',
+      courseName: 'Loop Arena',
+      scoringMode: 'survival',
+      standings: [
+        {
+          id: 'r0',
+          name: 'Apex',
+          isPlayer: true,
+          paintHex: '#FF0000',
+          finished: true,
+          finishTime: 18.2,
+          progress: 1,
+          topSpeedKmh: 180,
+          score: 120,
+          eliminated: false,
+          teamId: 'Team 1',
+        },
+      ],
+    }),
+  );
+
+  const hudEvents = events.filter((e) => e.type === 'hudTelemetry');
+  assert.equal(hudEvents.length, 2);
+  assert.deepEqual(hudEvents[0].payload, {
+    hud: ['lap-counter', 'group-status'],
+    eventId: 'circuit',
+    lapCurrent: 2,
+    lapTotal: 3,
+    countdownSec: 0,
+    leaderScore: 45.5,
+    aliveCount: 4,
+    totalCount: 6,
+    groupStatus: { 'Team 1': 2 },
+  });
+  assert.deepEqual(hudEvents[1].payload.hud, []);
+  assert.equal(hudEvents[1].payload.groupStatus, undefined);
+
+  const rf = events.find((e) => e.type === 'roundFinished');
+  assert.ok(rf && rf.type === 'roundFinished');
+  assert.equal(rf.payload.scoringMode, 'survival');
+  assert.equal(rf.payload.standings?.[0]?.score, 120);
+  assert.equal(rf.payload.standings?.[0]?.teamId, 'Team 1');
+
+  bridge.dispose();
+});

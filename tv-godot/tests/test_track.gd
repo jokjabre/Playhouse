@@ -4,6 +4,10 @@ class_name TestTrack extends RefCounted
 func run_tests(assert_fn: Callable) -> void:
 	_test_presets_and_defaults(assert_fn)
 	_test_determinism_across_styles(assert_fn)
+	_test_canonical_style_invariants(assert_fn)
+	_test_marathon_elevation_and_widths(assert_fn)
+	_test_endless_topology_routing(assert_fn)
+	_test_circuit_styles_lengths_and_multilap(assert_fn)
 	_test_orthonormal_frames_and_right_handed_parity(assert_fn)
 	_test_sampling_and_world_point(assert_fn)
 	_test_rail_geometry_and_chunks(assert_fn)
@@ -13,17 +17,24 @@ func run_tests(assert_fn: Callable) -> void:
 
 func _test_presets_and_defaults(assert_fn: Callable) -> void:
 	var presets := TrackPresets.get_course_presets()
-	assert_fn.call(presets.size() >= 8, "TrackPresets exposes all built-in track styles")
+	assert_fn.call(presets.size() == 7, "TrackPresets exposes 6 canonical styles + custom (got %d)" % presets.size())
 
 	var custom_defaults := TrackPresets.get_fallback_custom_track()
 	assert_fn.call(custom_defaults.slopes == 6, "CustomTrackData default slopes == 6")
 	assert_fn.call(custom_defaults.length_meters == 340, "CustomTrackData default length_meters == 340")
-	assert_fn.call(TrackPresets.normalize_style_id("stunt-park") == "stunt-park", "Canonical style ID preserved")
-	assert_fn.call(TrackPresets.normalize_style_id("unknown-style") == "anything", "Unknown style falls back to anything")
+	assert_fn.call(TrackPresets.normalize_style_id("stunts") == "stunts", "Canonical style ID 'stunts' preserved")
+	assert_fn.call(TrackPresets.normalize_style_id("anything") == "mixed", "Legacy 'anything' aliases to 'mixed'")
+	assert_fn.call(TrackPresets.normalize_style_id("show-jumping") == "hill-jumps", "Legacy 'show-jumping' aliases to 'hill-jumps'")
+	assert_fn.call(TrackPresets.normalize_style_id("jumps-slopes") == "hill-jumps", "Legacy 'jumps-slopes' aliases to 'hill-jumps'")
+	assert_fn.call(TrackPresets.normalize_style_id("grand-flow") == "flow", "Legacy 'grand-flow' aliases to 'flow'")
+	assert_fn.call(TrackPresets.normalize_style_id("stunt-park") == "stunts", "Legacy 'stunt-park' aliases to 'stunts'")
+	assert_fn.call(TrackPresets.normalize_style_id("base-jump") == "mixed", "Legacy 'base-jump' aliases to 'mixed'")
+	assert_fn.call(TrackPresets.normalize_style_id("endless-no-finish") == "mixed", "Legacy 'endless-no-finish' aliases to 'mixed'")
+	assert_fn.call(TrackPresets.normalize_style_id("unknown-style") == "mixed", "Unknown style falls back to mixed")
 
 
 func _test_determinism_across_styles(assert_fn: Callable) -> void:
-	var styles: Array[String] = ["anything", "stunt-park", "show-jumping", "grand-flow", "base-jump", "custom"]
+	var styles: Array[String] = ["mixed", "hill-jumps", "stunts", "flow", "twisty", "highway", "custom"]
 	for style_id in styles:
 		var custom_cfg := TrackPresets.get_fallback_custom_track()
 		var c1 := TrackGenerator.generate_course(style_id, custom_cfg, 4, 517331)
@@ -42,18 +53,124 @@ func _test_determinism_across_styles(assert_fn: Callable) -> void:
 			assert_fn.call(c1.samples[mid_idx].pos.is_equal_approx(c2.samples[mid_idx].pos), "Determinism mid sample pos for %s" % style_id)
 			assert_fn.call(c1.samples[last_idx].pos.is_equal_approx(c2.samples[last_idx].pos), "Determinism end sample pos for %s" % style_id)
 
-	var diff_a := TrackGenerator.generate_course("anything", null, 2, 104729)
-	var diff_b := TrackGenerator.generate_course("anything", null, 2, 229183)
+	var diff_a := TrackGenerator.generate_course("mixed", null, 2, 104729)
+	var diff_b := TrackGenerator.generate_course("mixed", null, 2, 229183)
 	var last_a := diff_a.samples[diff_a.samples.size() - 1].pos
 	var last_b := diff_b.samples[diff_b.samples.size() - 1].pos
 	assert_fn.call(not last_a.is_equal_approx(last_b), "Different seeds produce distinct courses")
 
 
+func _test_canonical_style_invariants(assert_fn: Callable) -> void:
+	var seeds: Array[int] = [101, 229183, 517331, 90210]
+	for seed_val in seeds:
+		var hj := TrackGenerator.generate_course("hill-jumps", null, 4, seed_val)
+		assert_fn.call(hj.loop_count == 0, "hill-jumps (seed %d) has 0 loops (got %d)" % [seed_val, hj.loop_count])
+
+		for cont_style in ["flow", "twisty", "highway"]:
+			var c := TrackGenerator.generate_course(cont_style, null, 4, seed_val)
+			assert_fn.call(c.loop_count == 0, "%s (seed %d) has 0 loops" % [cont_style, seed_val])
+			assert_fn.call(c.jump_count == 0, "%s (seed %d) has 0 gap jumps" % [cont_style, seed_val])
+
+	var twisty := TrackGenerator.generate_course("twisty", null, 4, 424242)
+	var max_lat_curv: float = 0.0
+	for smp in twisty.samples:
+		max_lat_curv = maxf(max_lat_curv, absf(smp.curvature_lateral))
+	assert_fn.call(max_lat_curv > 0.04, "twisty produces sharp corner curvature (got %.4f)" % max_lat_curv)
+
+	var highway := TrackGenerator.generate_course("highway", null, 4, 424242)
+	assert_fn.call(highway.boosters.size() >= 3, "highway includes frequent boosters (got %d)" % highway.boosters.size())
+
+
+func _test_marathon_elevation_and_widths(assert_fn: Callable) -> void:
+	var marathon := TrackGenerator.generate_course(
+		"flow", null, 4, 777123, "random", "", "", "", "", null, "open-ended", null, 650.0, 950.0, "downhill"
+	)
+	assert_fn.call(marathon.total_length >= 620.0, "Marathon track exceeds 620m (got %.1f)" % marathon.total_length)
+	assert_fn.call(marathon.start_elevation < 130.0, "Marathon downhill start elevation stays reasonable (got %.1f)" % marathon.start_elevation)
+
+	var flat := TrackGenerator.generate_course(
+		"highway", null, 4, 333111, "random", "", "", "", "", null, "open-ended", null, 280.0, 380.0, "flat"
+	)
+	var flat_min_y: float = INF
+	var flat_max_y: float = -INF
+	for smp in flat.samples:
+		flat_min_y = minf(flat_min_y, smp.pos.y)
+		flat_max_y = maxf(flat_max_y, smp.pos.y)
+	assert_fn.call(flat_min_y >= TrackGeometry.TRACK_MIN_ELEVATION - 0.1, "Flat track stays above TRACK_MIN_ELEVATION")
+	assert_fn.call((flat_max_y - flat_min_y) < 12.0, "Flat track elevation range stays compact (got %.1fm)" % (flat_max_y - flat_min_y))
+
+	var rolling := TrackGenerator.generate_course(
+		"flow", null, 4, 444222, "random", "", "", "", "", null, "open-ended", null, 350.0, 480.0, "rolling"
+	)
+	assert_fn.call(rolling.start_elevation < 55.0, "Rolling track keeps start elevation moderate (got %.1f)" % rolling.start_elevation)
+
+	for lanes in [1, 2, 4, 6, 8, 10]:
+		var w := TrackGenerator.generate_course("flow", null, lanes, 12345)
+		assert_fn.call(w.track_lanes == lanes, "Track preserves %d lanes" % lanes)
+		assert_fn.call(absf(w.track_half_width - float(lanes) * TrackGeometry.LANE_HALF_WIDTH) < 1e-4, "Track half_width matches %d lanes" % lanes)
+
+
+func _test_endless_topology_routing(assert_fn: Callable) -> void:
+	for style_id in ["mixed", "hill-jumps", "flow", "twisty", "highway"]:
+		var course := TrackGenerator.resolve_course(style_id, "random", 9911, 1, 4, null, null, "endless", null, 0.0, 0.0, "rolling")
+		assert_fn.call(course.is_endless_demo and course.topology == "endless", "resolve_course routes topology='endless' for style '%s'" % style_id)
+		assert_fn.call(course.total_length > 300.0, "Endless stream for '%s' pre-streams >300m" % style_id)
+
+
+func _test_circuit_styles_lengths_and_multilap(assert_fn: Callable) -> void:
+	var bp := OverSeaBlueprint.create()
+	for style_id in ["flow", "twisty", "highway"]:
+		var circuit := TrackCircuitBuilder.build_circuit(bp, style_id, 4, 55501, "", "", "", "", true, null, 240.0, 320.0, "flat")
+		assert_fn.call(circuit.topology == "closed-circuit" and circuit.is_closed_loop, "Circuit '%s' marked closed-circuit" % style_id)
+		assert_fn.call(circuit.finish_spur != null and not circuit.finish_spur.samples.is_empty(), "Circuit '%s' attaches tangent finish spur" % style_id)
+		assert_fn.call(circuit.checkpoints.size() == 4, "Circuit '%s' defines 4 anti-skip checkpoints" % style_id)
+
+		var first := circuit.samples[0]
+		var last := circuit.samples[circuit.samples.size() - 1]
+		assert_fn.call(first.pos.distance_to(last.pos) < 1e-3, "Circuit '%s' closes C0 seam position" % style_id)
+		assert_fn.call(first.tangent.dot(last.tangent) > 0.9999, "Circuit '%s' closes C1 seam tangent" % style_id)
+
+		var min_y: float = INF
+		var max_y: float = -INF
+		for smp in circuit.samples:
+			min_y = minf(min_y, smp.pos.y)
+			max_y = maxf(max_y, smp.pos.y)
+		assert_fn.call((max_y - min_y) < 0.25, "Flat circuit '%s' keeps deck level (delta %.3f)" % [style_id, max_y - min_y])
+
+	var marathon_c := TrackCircuitBuilder.build_circuit(bp, "highway", 6, 88802, "", "", "", "", true, null, 650.0, 900.0, "rolling")
+	assert_fn.call(marathon_c.total_length >= 580.0 and marathon_c.total_length <= 1020.0, "Marathon circuit circumference hits target range (got %.1f)" % marathon_c.total_length)
+
+	# Verify multi-lap anti-skip: jumping straight to lap end without hitting checkpoints MUST NOT increment lap.
+	var preset := PresetLoader.get_default_factory_preset()
+	preset.race_type_id = "circuit"
+	preset.rule_config = {"laps": 2}
+	var racers := StartingGrid.build_starting_grid(marathon_c, preset, DeterministicRng.new(7), null, 2)
+	var rule := BuiltinRuleSets.CircuitRuleSet.new()
+	rule.prepare_grid(racers, marathon_c, preset.rule_config)
+	var r0 := racers[0] as StartingGrid.GridRacerState
+	r0.s = marathon_c.lap_length - 1.0
+	r0.checkpoint_index = 0
+	r0.speed = 34.0
+	var sim := SimulationStep.new()
+	var params := SimulationStep.SubStepParams.new()
+	params.sub_dt = 1.0 / 120.0
+	params.racers = racers
+	params.course = marathon_c
+	params.physics_config = preset.physics
+	params.auto_pilot = true
+	params.rule_set = rule
+	params.rule_config = preset.rule_config
+	for i in range(15):
+		params.race_time = float(i + 1) / 120.0
+		sim.step_sub_step(params)
+	assert_fn.call(r0.lap == 0, "Anti-skip prevents lap increment when checkpoints were skipped")
+
+
 func _test_orthonormal_frames_and_right_handed_parity(assert_fn: Callable) -> void:
-	var stunt_course := TrackGenerator.generate_course("stunt-park", null, 4, 517331, 3)
+	var stunt_course := TrackGenerator.generate_course("stunts", null, 4, 517331, 3)
 	assert_fn.call(stunt_course.loop_count == 3, "Stunt course generated 3 loops")
 
-	var flow_course := TrackGenerator.generate_course("grand-flow", null, 4, 381947, 0)
+	var flow_course := TrackGenerator.generate_course("flow", null, 4, 381947, 0)
 	var has_banked_sample: bool = false
 	var has_loop_sample: bool = false
 
@@ -78,7 +195,7 @@ func _test_orthonormal_frames_and_right_handed_parity(assert_fn: Callable) -> vo
 
 
 func _test_sampling_and_world_point(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("stunt-park", null, 4, 517331, 2)
+	var course := TrackGenerator.generate_course("stunts", null, 4, 517331, 2)
 	var mid_s: float = course.total_length * 0.4321
 	var s_interp := TrackGeometry.sample_track_at_s(course, mid_s)
 	assert_fn.call(absf(s_interp.s - mid_s) < 1e-4, "Interpolated sample preserves s")
@@ -101,7 +218,7 @@ func _test_sampling_and_world_point(assert_fn: Callable) -> void:
 
 
 func _test_rail_geometry_and_chunks(assert_fn: Callable) -> void:
-	var narrow := TrackGenerator.generate_course("grand-flow", null, 1, 381947, 0)
+	var narrow := TrackGenerator.generate_course("flow", null, 1, 381947, 0)
 	assert_fn.call(narrow.track_lanes == 1, "1-lane track clamped properly")
 	assert_fn.call(absf(narrow.track_half_width - 0.7) < 1e-4, "1-lane track half_width == 0.7")
 
@@ -126,13 +243,12 @@ func _test_rail_geometry_and_chunks(assert_fn: Callable) -> void:
 
 
 func _test_endless_stream_advance_and_prune(assert_fn: Callable) -> void:
-	var endless := EndlessStream.create_initial_endless_course(88421, "anything", 4)
+	var endless := EndlessStream.create_initial_endless_course(88421, "mixed", 4)
 	assert_fn.call(endless.is_endless_demo == true, "Endless course marked is_endless_demo")
 	assert_fn.call(endless.total_length > 350.0, "Endless course pre-streams initial chunks")
 	var initial_chunks := EndlessStream.get_chunks(endless)
 	assert_fn.call(initial_chunks.size() == 4, "Endless course starts with 1 opening + 3 pre-streamed chunks")
 
-	# Advancing well before lookahead threshold emits nothing
 	var early_emit := EndlessStream.advance_endless_course(endless, 20.0)
 	assert_fn.call(early_emit.is_empty(), "EndlessStream does not emit prematurely at s = 20")
 
@@ -142,7 +258,6 @@ func _test_endless_stream_advance_and_prune(assert_fn: Callable) -> void:
 	assert_fn.call(not emitted.is_empty(), "EndlessStream emits new chunks when lead_s approaches total_length")
 	assert_fn.call(endless.total_length > prev_len + 100.0, "EndlessStream extends total_length smoothly")
 
-	# Repeatedly advance across > 2 km to verify pruning keeps chunk/sample memory bounded
 	for _step in range(12):
 		lead_s = endless.total_length - 40.0
 		EndlessStream.advance_endless_course(endless, lead_s)
@@ -163,10 +278,10 @@ func _test_endless_stream_advance_and_prune(assert_fn: Callable) -> void:
 
 
 func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
-	assert_fn.call(course.jump_count > 0, "Jumps-slopes course has jump gaps")
+	var course := TrackGenerator.generate_course("hill-jumps", null, 4, 229183, 0)
+	assert_fn.call(course.jump_count > 0, "hill-jumps course has jump gaps")
 	var chunks := TrackGeometry.get_chunks(course)
-	assert_fn.call(not chunks.is_empty(), "Jumps-slopes course has chunks")
+	assert_fn.call(not chunks.is_empty(), "hill-jumps course has chunks")
 
 	var total_posts: int = 0
 	var any_mesh: bool = false
@@ -179,9 +294,17 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 			any_mesh = true
 		for xf in res.post_transforms:
 			total_posts += 1
-			var s_near: float = RigidBody.find_nearest_track_s(course, xf.origin, slice.s_start, false, nearest_smp)
-			var smp := TrackGeometry.sample_track_at_s(course, s_near)
-			if smp.is_gap:
+			var best_dist_sq: float = INF
+			var best_smp: SimTypes.TrackSampleData = null
+			var i_lo: int = clampi(slice.sample_start_index, 0, course.samples.size() - 1)
+			var i_hi: int = clampi(slice.sample_end_index, i_lo, course.samples.size() - 1)
+			for si in range(i_lo, i_hi + 1):
+				var cand := course.samples[si]
+				var d2: float = cand.pos.distance_squared_to(xf.origin)
+				if d2 < best_dist_sq:
+					best_dist_sq = d2
+					best_smp = cand
+			if best_smp != null and best_smp.is_gap:
 				post_in_gap = true
 	assert_fn.call(any_mesh, "Safety barrier builder produces non-empty ribbon mesh")
 	assert_fn.call(total_posts > 0, "Safety barrier builder places stanchion posts")

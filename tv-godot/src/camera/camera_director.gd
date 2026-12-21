@@ -83,13 +83,18 @@ var custom_track_anchor_s: float = 0.0
 var custom_track_anchor_pos: Vector3 = Vector3.ZERO
 var custom_track_anchor_active: bool = false
 
-## Auto director choreographed shot state.
+## Auto director choreographed shot state (Mixed Director).
 var action_shot_index: int = 0
+var action_shot_id: String = "tv"
 var action_shot_timer: float = 0.0
+var action_shot_started: bool = false
 var action_yaw_offset: float = 0.45
 var action_dist: float = 7.5
 var action_height: float = 2.2
 var action_fov: float = 48.0
+var auto_shot_min_hold_sec: float = 3.2
+var auto_shot_max_hold_sec: float = 5.0
+var auto_last_cut_occurred: bool = false
 
 ## Reusable scratch storage (zero per-frame heap allocations).
 var _lead_group: LeadGroupSample = LeadGroupSample.new()
@@ -128,11 +133,16 @@ func reset() -> void:
 	custom_track_anchor_pos = Vector3.ZERO
 	custom_track_anchor_active = false
 	action_shot_index = 0
+	action_shot_id = "tv"
 	action_shot_timer = 0.0
+	action_shot_started = false
 	action_yaw_offset = 0.45
 	action_dist = 7.5
 	action_height = 2.2
 	action_fov = 48.0
+	auto_shot_min_hold_sec = 3.2
+	auto_shot_max_hold_sec = 5.0
+	auto_last_cut_occurred = false
 
 
 static func damp_f(current: float, target: float, lambda: float, dt: float) -> float:

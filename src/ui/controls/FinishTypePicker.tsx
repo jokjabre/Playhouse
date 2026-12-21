@@ -1,6 +1,8 @@
 import {
   getFinishTypeMeta,
   getLocationMeta,
+  getRaceTypeMeta,
+  isFinishAllowed,
   resolveFinishBinding,
   SCENE_CATALOG,
 } from '../../storage';
@@ -9,6 +11,7 @@ import {
   applyFinishTypeSelection,
   resolveCurrentFinishTypeId,
   resolveCurrentLocationId,
+  resolveCurrentRaceTypeId,
 } from './scenePickerHelpers';
 
 const ADAPTIVE_RIG_LABELS: Record<string, string> = {
@@ -34,9 +37,11 @@ export function FinishTypePicker({
   showHeader = true,
 }: FinishTypePickerProps) {
   const currentLocationId = resolveCurrentLocationId(activeShow);
+  const currentRaceTypeId = resolveCurrentRaceTypeId(activeShow);
   const currentFinishTypeId = resolveCurrentFinishTypeId(activeShow);
 
   const locationMeta = getLocationMeta(currentLocationId);
+  const eventMeta = getRaceTypeMeta(currentRaceTypeId);
   const finishMeta = getFinishTypeMeta(currentFinishTypeId);
   const binding = resolveFinishBinding(currentLocationId, currentFinishTypeId);
 
@@ -76,22 +81,35 @@ export function FinishTypePicker({
       )}
 
       <div className="grid grid-cols-2 gap-1.5">
-        {SCENE_CATALOG.finishTypes.map((ft) => {
+        {SCENE_CATALOG.finishes.map((ft) => {
           const active = currentFinishTypeId === ft.id;
+          const allowed = isFinishAllowed(ft, eventMeta);
           return (
             <button
               key={ft.id}
               type="button"
               data-testid={`studio-finish-type-${ft.id}`}
               aria-pressed={active}
+              title={
+                allowed
+                  ? ft.name
+                  : `Not used by ${eventMeta?.name ?? currentRaceTypeId} — resets to default`
+              }
               onClick={() => onChangeShow((prev) => applyFinishTypeSelection(prev, ft.id))}
-              className={`min-h-[40px] rounded-lg border px-2.5 py-1.5 text-left text-xs font-display font-bold cursor-pointer truncate transition-colors ${
+              className={`min-h-[40px] rounded-lg border px-2.5 py-1.5 text-left text-xs font-display font-bold cursor-pointer truncate transition-colors flex items-center justify-between gap-1.5 ${
                 active
                   ? 'bg-[#FF5A0A]/25 border-[#FF5A0A] text-white'
-                  : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
+                  : allowed
+                    ? 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
+                    : 'bg-slate-900/60 border-slate-800 text-slate-500 hover:bg-slate-800/70'
               }`}
             >
-              {ft.name}
+              <span className="truncate">{ft.name}</span>
+              {!allowed && (
+                <span className="text-[9px] uppercase tracking-wider text-amber-400/80 shrink-0">
+                  Fallback
+                </span>
+              )}
             </button>
           );
         })}

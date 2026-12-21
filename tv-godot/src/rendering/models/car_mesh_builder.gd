@@ -19,6 +19,7 @@ const CAR_LIGHTBAR_SHADER: Shader = CarMaterials.CAR_LIGHTBAR_SHADER
 class _ChassisBatch extends RefCounted:
 	var chassis: String = ""
 	var multimesh_inst: MultiMeshInstance3D = null
+	var material: ShaderMaterial = null
 	var racer_indices: PackedInt32Array = PackedInt32Array()
 
 
@@ -127,6 +128,9 @@ func set_exact_window_tint(
 	tint_color: Color = CarMaterials.DEFAULT_GLASS_TINT_COLOR
 ) -> void:
 	CarMaterials.set_exact_window_tint(_paint_shader_mat, enabled, tint_color)
+	for cb in _chassis_batches:
+		if cb.material != null:
+			CarMaterials.set_exact_window_tint(cb.material, enabled, tint_color)
 
 
 static func _scale_basis_local(b: Basis, s: Vector3) -> Basis:
@@ -174,8 +178,9 @@ func setup_pack(
 	for cid in chassis_groups.keys():
 		var c_indices: PackedInt32Array = chassis_groups[cid]
 		var meshes := CarChassisCatalog.get_or_build_chassis_meshes(str(cid))
+		var batch_mat: ShaderMaterial = _paint_shader_mat.duplicate() as ShaderMaterial
 
-		var body_mm_inst := _create_pack_multimesh("CarBody_%s" % cid, meshes.paint_mesh, _paint_shader_mat, c_indices.size(), true, true)
+		var body_mm_inst := _create_pack_multimesh("CarBody_%s" % cid, meshes.paint_mesh, batch_mat, c_indices.size(), true, true, false)
 		var b_mm := body_mm_inst.multimesh
 		for k in range(c_indices.size()):
 			var r_idx: int = c_indices[k]
@@ -188,10 +193,12 @@ func setup_pack(
 			var packed_alpha: float = pack_instance_flags(lid, custom.has_sunroof, tint_bucket)
 			b_mm.set_instance_color(k, paint_col)
 			b_mm.set_instance_custom_data(k, Color(accent_lin.r, accent_lin.g, accent_lin.b, packed_alpha))
+		add_child(body_mm_inst)
 
 		var cb := _ChassisBatch.new()
 		cb.chassis = str(cid)
 		cb.multimesh_inst = body_mm_inst
+		cb.material = batch_mat
 		cb.racer_indices = c_indices
 		_chassis_batches.append(cb)
 
@@ -237,6 +244,9 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 		_lightbar_shader_mat,
 		allow_cc
 	)
+	for cb in _chassis_batches:
+		if cb.material != null:
+			CarMaterials.sync_stylized_shader_materials(cb.material, null, _last_physics_config, _last_lighting_mode, null, allow_cc)
 	if _shadow_proxy_mm != null:
 		_shadow_proxy_mm.visible = allow_shadows
 
@@ -253,6 +263,9 @@ func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode:
 		_lightbar_shader_mat,
 		allow_cc
 	)
+	for cb in _chassis_batches:
+		if cb.material != null:
+			CarMaterials.sync_stylized_shader_materials(cb.material, null, physics_config, lighting_mode, null, allow_cc)
 
 
 func update_pack(
@@ -269,7 +282,8 @@ func update_pack(
 
 	if _paint_shader_mat != null:
 		_paint_shader_mat.set_shader_parameter("visual_time", elapsed_visual)
-		if lighting_mode != _last_lighting_mode:
+		var sync_lighting: bool = lighting_mode != _last_lighting_mode
+		if sync_lighting:
 			_last_lighting_mode = lighting_mode
 			var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
 			CarMaterials.sync_stylized_shader_materials(
@@ -280,6 +294,12 @@ func update_pack(
 				_lightbar_shader_mat,
 				allow_cc
 			)
+		for cb in _chassis_batches:
+			if cb.material != null:
+				cb.material.set_shader_parameter("visual_time", elapsed_visual)
+				if sync_lighting:
+					var allow_cc_b: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
+					CarMaterials.sync_stylized_shader_materials(cb.material, null, _last_physics_config, lighting_mode, null, allow_cc_b)
 
 	var active_count: int = mini(_racer_count, racers.size())
 	var stride: int = FixedStep.POSE_STRIDE
@@ -555,14 +575,17 @@ func _create_pack_multimesh(
 	mat_override: Material,
 	count: int,
 	use_colors: bool,
-	use_custom_data: bool = false
+	use_custom_data: bool = false,
+	auto_add_child: bool = true
 ) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = use_colors
 	mm.use_custom_data = use_custom_data
 	mm.mesh = mesh_res
+	mm.custom_aabb = GLOBAL_CAR_AABB
 	mm.instance_count = count
+	mm.visible_instance_count = count
 	for i in range(count):
 		mm.set_instance_transform(i, _hidden_xf)
 
@@ -573,5 +596,7 @@ func _create_pack_multimesh(
 		inst.material_override = mat_override
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.custom_aabb = GLOBAL_CAR_AABB
-	add_child(inst)
+	inst.ignore_occlusion_culling = true
+	if auto_add_child:
+		add_child(inst)
 	return inst
