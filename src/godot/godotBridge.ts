@@ -165,6 +165,7 @@ export interface PlayhouseGodotWindowApi {
   setSoundPack(packId: string): void;
   loadWavClip(packId: string, clipKey: string, base64Wav: string): void;
   setQualityMode(quality: string): void;
+  setDiagnosticScale?(scale: number): void;
   setMuted(muted: boolean): void;
   setEmbeddedMode(embedded: boolean): void;
   setDriveMode?(mode: string): void;
@@ -226,6 +227,7 @@ export interface GodotBridgeClient {
   setSoundPack(packId: SoundPackId | string): void;
   loadWavClip(packId: SoundPackId | string, clipKey: string, base64Wav: string): void;
   setQualityMode(quality: QualityMode | string): void;
+  setDiagnosticScale(scale: number): void;
   setMuted(muted: boolean): void;
   setEmbeddedMode(embedded: boolean): void;
   setDriveMode(mode: DriveMode | string): void;
@@ -259,6 +261,7 @@ type QueuedCommand =
   | { method: 'setSoundPack'; args: [string] }
   | { method: 'loadWavClip'; args: [string, string, string] }
   | { method: 'setQualityMode'; args: [string] }
+  | { method: 'setDiagnosticScale'; args: [number] }
   | { method: 'setMuted'; args: [boolean] }
   | { method: 'setEmbeddedMode'; args: [boolean] }
   | { method: 'setDriveMode'; args: [string] }
@@ -422,6 +425,9 @@ function dispatchCommandToApi(api: PlayhouseGodotWindowApi, cmd: QueuedCommand):
       return;
     case 'setQualityMode':
       api.setQualityMode(cmd.args[0]);
+      return;
+    case 'setDiagnosticScale':
+      api.setDiagnosticScale?.(cmd.args[0]);
       return;
     case 'setMuted':
       api.setMuted(cmd.args[0]);
@@ -802,6 +808,11 @@ export function loadGodotWebEngine(
     },
     setQualityMode(quality: QualityMode | string) {
       sendOrQueue({ method: 'setQualityMode', args: [String(quality)] });
+    },
+    setDiagnosticScale(scale: number) {
+      const clamped =
+        !Number.isFinite(scale) || scale <= 0 ? 0 : Math.max(0.25, Math.min(2.0, scale));
+      sendOrQueue({ method: 'setDiagnosticScale', args: [clamped] });
     },
     setMuted(muted: boolean) {
       sendOrQueue({ method: 'setMuted', args: [Boolean(muted)] });

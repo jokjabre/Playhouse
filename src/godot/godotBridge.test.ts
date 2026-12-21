@@ -1143,3 +1143,48 @@ test('hudTelemetry event parses valid and malformed payloads safely and roundFin
 
   bridge.dispose();
 });
+
+test('setDiagnosticScale clamps bounds and dispatches through bridge queue', async () => {
+  const calls: number[] = [];
+  const win: GodotBridgeWindowLike = {
+    PlayhouseGodot: {
+      ...createNoopApi(),
+      setDiagnosticScale: (scale) => calls.push(scale),
+    },
+  };
+
+  const bridge = loadGodotWebEngine(
+    { width: 1280, height: 720 },
+    {
+      baseUrl: './godot/',
+      deps: {
+        windowObj: win,
+        fetchFn: (async () =>
+          ({
+            ok: true,
+            status: 200,
+            headers: new Headers({ 'content-type': 'application/javascript' }),
+          }) as Response) as typeof fetch,
+        loadScript: async () => {
+          win.Engine = class {
+            async startGame() {
+              win.onPlayhouseGodotEvent?.('ready', JSON.stringify({ version: '1.0.0' }));
+            }
+          };
+        },
+      },
+    },
+  );
+
+  bridge.setDiagnosticScale(0.1);
+  bridge.setDiagnosticScale(3.5);
+  bridge.setDiagnosticScale(-0.5);
+  bridge.setDiagnosticScale(Number.NaN);
+  bridge.setDiagnosticScale(1.25);
+
+  await flushAsync();
+
+  assert.deepEqual(calls, [0.25, 2.0, 0, 0, 1.25]);
+  bridge.dispose();
+});
+

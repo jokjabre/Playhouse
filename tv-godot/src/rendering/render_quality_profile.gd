@@ -34,7 +34,6 @@ var tier_name: String = TIER_HIGH
 var render_scale: float = 1.0
 var msaa_3d: int = Viewport.MSAA_2X
 var shadows_enabled: bool = true
-var shadow_atlas_size: int = 1024
 var directional_shadow_atlas_size: int = 1024
 var positional_shadow_atlas_size: int = 0
 var shadow_max_distance: float = 95.0
@@ -44,7 +43,6 @@ var force_opaque_track: bool = false
 ## Generic 0..2 environment shader/decor detail level (0=fast, 1=balanced, 2=full).
 var env_detail_level: int = 2
 var particle_budget_scale: float = 1.0
-var sky_radiance_size: int = Sky.RADIANCE_SIZE_128
 var max_physics_substeps: int = 8
 var physics_hz: float = 120.0
 var disable_pose_interp: bool = false
@@ -67,14 +65,12 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 		p.msaa_3d = Viewport.MSAA_DISABLED if disable_msaa else Viewport.MSAA_2X
 		p.shadows_enabled = true
 		p.directional_shadow_atlas_size = 1024 if is_mobile_tv else 2048
-		p.shadow_atlas_size = p.directional_shadow_atlas_size
 		p.shadow_max_distance = 90.0 if is_mobile_tv else 105.0
 		p.glow_enabled = not is_mobile_tv
 		p.clearcoat_enabled = not is_mobile_tv
 		p.force_opaque_track = false
 		p.env_detail_level = 1 if is_mobile_tv else 2
 		p.particle_budget_scale = 0.85 if is_mobile_tv else 1.0
-		p.sky_radiance_size = Sky.RADIANCE_SIZE_64 if is_mobile_tv else Sky.RADIANCE_SIZE_128
 		p.max_physics_substeps = 6 if is_mobile_tv else 10
 		p.physics_hz = 120.0
 		p.disable_pose_interp = false
@@ -88,14 +84,12 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 		p.msaa_3d = Viewport.MSAA_DISABLED if disable_msaa else Viewport.MSAA_2X
 		p.shadows_enabled = true
 		p.directional_shadow_atlas_size = 1024
-		p.shadow_atlas_size = 1024
 		p.shadow_max_distance = 80.0
 		p.glow_enabled = false
 		p.clearcoat_enabled = false
 		p.force_opaque_track = false
 		p.env_detail_level = 1
 		p.particle_budget_scale = 0.72
-		p.sky_radiance_size = Sky.RADIANCE_SIZE_64
 		p.max_physics_substeps = 6
 		p.physics_hz = 120.0
 		p.disable_pose_interp = false
@@ -109,14 +103,12 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 		p.msaa_3d = Viewport.MSAA_DISABLED
 		p.shadows_enabled = false
 		p.directional_shadow_atlas_size = 0
-		p.shadow_atlas_size = 0
 		p.shadow_max_distance = 60.0
 		p.glow_enabled = false
 		p.clearcoat_enabled = false
 		p.force_opaque_track = true
 		p.env_detail_level = 0
 		p.particle_budget_scale = 0.52
-		p.sky_radiance_size = Sky.RADIANCE_SIZE_64
 		p.max_physics_substeps = 4
 		p.physics_hz = 60.0
 		p.disable_pose_interp = false
@@ -129,14 +121,12 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 	p.msaa_3d = Viewport.MSAA_DISABLED
 	p.shadows_enabled = false
 	p.directional_shadow_atlas_size = 0
-	p.shadow_atlas_size = 0
 	p.shadow_max_distance = 50.0
 	p.glow_enabled = false
 	p.clearcoat_enabled = false
 	p.force_opaque_track = true
 	p.env_detail_level = 0
 	p.particle_budget_scale = 0.35
-	p.sky_radiance_size = Sky.RADIANCE_SIZE_64
 	p.max_physics_substeps = 3
 	p.physics_hz = 60.0
 	p.disable_pose_interp = false
@@ -183,7 +173,7 @@ static func compute_effective_scale(
 	base_scale: float,
 	max_3d_pixels: int = MOBILE_TV_MAX_3D_PIXELS
 ) -> float:
-	var safe_base: float = clampf(base_scale, MIN_EFFECTIVE_SCALE, 1.0)
+	var safe_base: float = clampf(base_scale, MIN_EFFECTIVE_SCALE, 2.0)
 	if max_3d_pixels <= 0 or viewport_size.x <= 1.0 or viewport_size.y <= 1.0:
 		return safe_base
 	var native_pixels: float = viewport_size.x * viewport_size.y
@@ -191,5 +181,5 @@ static func compute_effective_scale(
 		return safe_base
 	var cap_scale: float = sqrt(float(max_3d_pixels) / native_pixels)
 	if native_pixels > float(MOBILE_TV_MAX_3D_PIXELS):
-		return clampf(minf(safe_base, cap_scale * safe_base), MIN_EFFECTIVE_SCALE, 1.0)
+		return clampf(minf(safe_base, cap_scale * minf(safe_base, 1.0)), MIN_EFFECTIVE_SCALE, 1.0)
 	return clampf(minf(safe_base, cap_scale), MIN_EFFECTIVE_SCALE, 1.0)

@@ -214,7 +214,7 @@ func _get_hitch_dt_threshold() -> float:
 
 func set_diagnostic_scale_override(scale_override: float) -> float:
 	var next_override: float = (
-		clampf(scale_override, MIN_DIAGNOSTIC_SCALE, 1.0)
+		clampf(scale_override, MIN_DIAGNOSTIC_SCALE, 2.0)
 		if scale_override > 0.0
 		else 0.0
 	)
