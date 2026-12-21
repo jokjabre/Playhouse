@@ -133,6 +133,7 @@ export interface GodotViewportProps {
   onPulseSiren?: () => void;
   onAudioUnlocked?: () => void;
   onCanvasTap?: () => void;
+  onEngineReadyChange?: (ready: boolean) => void;
 }
 
 export function GodotViewport(props: GodotViewportProps) {
@@ -201,6 +202,7 @@ export function GodotViewport(props: GodotViewportProps) {
     }
 
     setBridgeMode('loading');
+    propsRef.current.onEngineReadyChange?.(false);
     setLoadProgress({
       phase: 'probing',
       loadedBytes: 0,
@@ -245,8 +247,10 @@ export function GodotViewport(props: GodotViewportProps) {
         setLoadProgress(progress);
         if (progress.phase === 'ready') {
           setBridgeMode('godot');
+          propsRef.current.onEngineReadyChange?.(true);
         } else if (progress.phase === 'error') {
           setBridgeMode('error');
+          propsRef.current.onEngineReadyChange?.(false);
         }
       },
     });

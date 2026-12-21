@@ -4,7 +4,7 @@
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { APP_NAME } from './appMeta';
+import { APP_NAME, isDevWebBuild } from './appMeta';
 import {
   applyLightingModeTheme,
   CAMERA_ORDER,
@@ -53,6 +53,7 @@ import type {
 import { ErrorBoundary } from './ui/controls/ErrorBoundary';
 import { importWithChunkRecovery } from './ui/controls/chunkRecovery';
 import { OfflineIndicator } from './ui/controls/PWAInstallButton';
+import { DevStartGate } from './ui/hud/DevStartGate';
 import { PinnedFpsBadge } from './ui/hud/PinnedFpsBadge';
 import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
 import { loadPinFpsPreference, savePinFpsPreference } from './ui/hud/fpsPinPreference';
@@ -184,6 +185,7 @@ function RemoteRouteApp({ initialRoomCode }: { initialRoomCode: string }) {
 }
 
 function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
+  const devStartGateEnabled = useMemo(() => isDevWebBuild(), []);
   const debugMode = initialParams.get('debug') === '1';
   const paramSeed = initialParams.get('seed');
   const paramShowId = initialParams.get('show');
@@ -194,7 +196,9 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [workshopTab, setWorkshopTab] = useState<WorkshopTabId>('track');
   const [lineupTab, setLineupTab] = useState<LineupTabId>('now');
   const [lineupRow, setLineupRow] = useState<LineupRowId | null>(null);
-  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [awaitingStart, setAwaitingStart] = useState<boolean>(devStartGateEnabled);
+  const [engineReady, setEngineReady] = useState<boolean>(false);
+  const [isPaused, setIsPaused] = useState<boolean>(devStartGateEnabled);
   const [driveMode, setDriveMode] = useState<DriveMode>('auto');
   const autoPilot = driveMode === 'auto';
   const [cleanTvView, setCleanTvView] = useState<boolean>(true);
@@ -251,6 +255,8 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
 
   const diagListenersRef = useRef<Set<DiagnosticsListener>>(new Set());
   const lastDiagRef = useRef<RenderDiagnostics | null>(null);
+  const awaitingStartRef = useRef<boolean>(awaitingStart);
+  awaitingStartRef.current = awaitingStart;
   const hudHideTimerRef = useRef<number | null>(null);
   const touchInputRef = useRef<TouchDriveInput>({
     steer: 0,
@@ -411,8 +417,16 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setAudioNeedsUnlock(false);
   }, []);
 
+  const handleStartRun = useCallback(() => {
+    if (!engineReady) return;
+    awaitingStartRef.current = false;
+    setAwaitingStart(false);
+    setIsPaused(false);
+    handleUnlockAudio();
+  }, [engineReady, handleUnlockAudio]);
+
   useEffect(() => {
-    if (!audioNeedsUnlock) return;
+    if (!audioNeedsUnlock || awaitingStart) return;
     const onFirstGesture = () => handleUnlockAudio();
     window.addEventListener('pointerdown', onFirstGesture, { once: true, capture: true });
     window.addEventListener('keydown', onFirstGesture, { once: true, capture: true });
@@ -420,7 +434,22 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       window.removeEventListener('pointerdown', onFirstGesture, { capture: true });
       window.removeEventListener('keydown', onFirstGesture, { capture: true });
     };
-  }, [audioNeedsUnlock, handleUnlockAudio]);
+  }, [audioNeedsUnlock, awaitingStart, handleUnlockAudio]);
+
+  // Block background viewport hotkeys while the dev-only start gate is active.
+  useEffect(() => {
+    if (!awaitingStart) return;
+    const handleGateKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (engineReady && (e.code === 'Enter' || e.code === 'Space')) {
+        handleStartRun();
+      }
+    };
+    window.addEventListener('keydown', handleGateKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', handleGateKeyDown, { capture: true });
+  }, [awaitingStart, engineReady, handleStartRun]);
 
   const handleChangeShow = useCallback((updater: (prev: ShowPreset) => ShowPreset) => {
     setActiveShow((prev) => updater(prev));
@@ -434,7 +463,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setEndlessStage(1);
     setLastSnapshot(null);
     setHudTelemetry(null);
-    setIsPaused(false);
+    setIsPaused(awaitingStartRef.current);
     setRaceRunId((n) => n + 1);
   }, []);
 
@@ -682,7 +711,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
 
   useTvSpatialNavigation({
     focusScopeKey: `${uiTier}:${phase}:${settingsOpen ? 'settings' : ''}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}:${tvRemote.pendingTvBeam ? 'beam' : ''}`,
-    disabled: phase === 'playing' && uiTier === 'live' && !autoPilot && !hasModalOpen,
+    disabled: awaitingStart || (phase === 'playing' && uiTier === 'live' && !autoPilot && !hasModalOpen),
     onWakeHiddenHud: handleWakeHiddenHud,
   });
 
@@ -918,12 +947,15 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onPulseSiren={handlePulseSiren}
           onAudioUnlocked={() => setAudioNeedsUnlock(false)}
           onCanvasTap={wakeHudControls}
+          onEngineReadyChange={setEngineReady}
         />
       </Suspense>
 
-      {!cleanRecordingMode && <OfflineIndicator />}
+      {awaitingStart && engineReady && <DevStartGate onStart={handleStartRun} />}
 
-      {!cleanRecordingMode && uiTier !== 'garage' && !lastSnapshot && (
+      {!awaitingStart && !cleanRecordingMode && <OfflineIndicator />}
+
+      {!awaitingStart && !cleanRecordingMode && uiTier !== 'garage' && !lastSnapshot && (
         <RaceHud
           showName={activeShow.name}
           countdownNum={0}
@@ -979,7 +1011,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         registerListener={registerDiagListener}
         pinFps={pinFps}
         debugMode={debugMode}
-        hidden={cleanRecordingMode}
+        hidden={awaitingStart || cleanRecordingMode}
       />
 
       <ErrorBoundary
