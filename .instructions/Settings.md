@@ -53,7 +53,5 @@ Consolidate duplicates into the canonical surface instead.
 - Respect quality-tier car caps:
   - `RenderQualityProfile.max_active_cars` caps to 10 (Performance)
     or 8 (Ultra-Low).
-- Keep legacy schema fields for backward JSON compatibility:
-  - `PhysicsConfig.cameraSide/Height/Back`
-  - `App.tsx` `lastSnapshot`
-  - Document as legacy/reserved; do not break `contracts/`.
+- Remove obsolete legacy fields when replacing a contract cleanly
+  (update `contracts/`, `src/`, and `tv-godot/` together in one change).

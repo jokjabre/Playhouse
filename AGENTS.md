@@ -15,6 +15,13 @@ Root PWA (`src/`) is layered TypeScript/React; no 3D/physics logic lives there.
 - UI (`src/ui/`) is presentation-only.
   - Talks to 3D only via:
     `App.tsx → GodotViewport.tsx → window.PlayhouseGodot`
+- Project is in active pre-release development: prefer cleaner designs
+  over legacy compatibility (layers, schemas, presets, UI are all mutable).
+  Optimize for **performance** and **visual identity/quality** first.
+- Do not label code as `verified` / "ready" just because it exists.
+  If a feature or branch (e.g., native vs. adaptive rig, dormant AI role,
+  unexposed generator) has not been exercised live, mark it `unverified`
+  and note that it must be tested and tuned before relying on it.
 
 ## Layer Dependencies (`src/`)
 
