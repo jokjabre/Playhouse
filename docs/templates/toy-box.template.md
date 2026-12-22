@@ -1,5 +1,5 @@
 # Toy Box Fragment Template
-<!-- Copy ONLY the section below that matches what you are adding (Car Chassis, Fleet Pack, or Track Style), fill it in, and delete the `↳ Options:` helper lines. Reference: docs/templates/CATALOG.md -->
+<!-- Copy ONLY the section below that matches what you are adding (Car Chassis, Fleet Pack, Track Style, or Sound Pack), fill it in, and delete the `↳ Options:` helper lines. Reference: docs/templates/CATALOG.md -->
 
 ---
 
@@ -60,3 +60,16 @@
   - [ ] Checked existing **Events** with explicit Track Style allow/exclude lists for opt-in/out.
   - [ ] Added style ID (and any new traits) to `CATALOG.md` (Section 2) and updated `↳ Options:` rows in `event.template.md`, `toy-box.template.md`, and `scene.template.md`.
   - [ ] Distinct visual & driving identity (does not duplicate an existing Track Style).
+
+---
+
+## Option D — New Sound Pack (`<sound-pack-id>`)
+
+<1–2 sentence audio character and material feel (e.g., hollow plastic clacks, heavy metal resonance, real engine roar).>
+
+- **Clip Set:** Pre-baked WAV bank matching `SoundPackRegistry.ALL_CLIP_KEYS` (engine/coast, snap-track clacks, boost, collision, landing, splash/finale, siren accents).
+- **Audio Budget:** Lightweight mono/short loops suitable for TV & Web/WASM download size.
+- **New Bricks Needed:** None
+- **Propagation & Opt-In Checklist:**
+  - [ ] Added sound pack ID to `CATALOG.md` (Section 0) and `scene.template.md` (`Sound Pack` `↳ Options:`).
+  - [ ] Registered in `SoundPackRegistry`, `contracts/show-preset.schema.json`, and Studio/Remote audio pickers.

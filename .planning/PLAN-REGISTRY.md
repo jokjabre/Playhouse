@@ -26,3 +26,14 @@
 | | Phase 4 / Wave 4.1: Multi-Hit & Timed-Pin Takedowns | not started | Zero-GC hit points, timed-pin bust bar & feedback FX |
 | | Phase 5 / Wave 5.1: Track Hazards System | not started | Zero-GC static/moving hazards, MultiMesh renderer & AI avoidance |
 | | Phase 6 / Wave 6.1: Backlog Verification & Catalog Hygiene | not started | Full lint/test/export/visual pass & finalize `CATALOG.md` |
+| | | | |
+| scene-unification | | | Replace ShowPresets with v5 Scenes, full `Finish → Finale` rename, single canonical JSON contracts, interchangeable `toyBox`, rabbit-hole cuts & 3-surface UI (Full-Screen `Scenes`, Live `Workshop`, `3D Garage`) |
+| | Phase 1 / Wave 1.1: Single Canonical JSON Contracts & `@contracts/*` Path Wiring | not started | v5 `scene-catalog.json`, `builtin-scenes.json`, `scene.schema.json` in `tv-godot/assets/contracts/` + TS/Vite alias |
+| | Phase 2 / Wave 2.1: TS Types, Scene Resolver, Catalog Accessors & Envelope Parity | not started | v5 `Scene`/`Finale` types, interchangeable `toyBox`, chassis-only physics, cosmetic wheels, catalog-backed entities |
+| | Phase 3 / Wave 3.1: Godot Catalog Loader, Scene Resolver & Zero-Duplication Entities | not started | v5 `SceneCatalogLoader`/`SceneLoader`, `BASE_TIME_SCALE = 0.78` (`0.25×–1.5×`), single `clear_track`, remove duplicated GDS tables |
+| | Phase 3 / Wave 3.2: Complete `Finish → Finale` Rename Across Godot Core & Rendering | not started | Rename `core/finishes` & `rendering/finishes` → `finales/` and unify all `Finale*` classes/callers |
+| | Phase 3 / Wave 3.3: Full Declarative Event Hydration & Full-Screen TV Visual Scene Picker | not started | Hydrate all `EventMeta` bricks in `ShowDirector`, unify topologies/quotas/stage filters, build TV visual `ScenePickerOverlay` |
+| | Phase 4 / Wave 4.1: Full-Screen Visual `Scenes` Picker & Shared Visual Scene Card | not started | Auto-composed `SceneVisualCard`, full-screen `ScenesOverlay` (vibe filters, paused bg), Remote scene cards |
+| | Phase 4 / Wave 4.2: Streamlined `3D Garage` & Single Live-Preview `Workshop` Builder | not started | Catalog-driven `3D Garage` (drop 2D `PackBuilder`/Tune), unified 4-pillar `WorkshopDrawer` (per-pillar Roll/Lock, Custom Track chips, `?dev=1` Dev Lab) |
+| | Phase 5 / Wave 5.1: Unit Tests, Parity Scripts & CI Alignment | not started | Update TS/Godot tests (`test_finales.gd`, `scenes.test.ts`), `scripts/check-parity.mjs`, and `.github/workflows/deploy.yml` |
+| | Phase 5 / Wave 5.2: Templates, Docs Sync & Full Live Verification | not started | Rename `finale.template.md`/`.instructions/Finale.md`, sync `CATALOG.md`/docs, full lint/test/parity/build/Web export & visual smoke check |

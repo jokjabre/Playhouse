@@ -8,7 +8,7 @@
 - **Event:** `race`
   ↳ Event IDs: `race` | `show` | `circuit` | `endless` (plus optional `ruleConfig` overrides, e.g., `laps: 3`)
 - **Finish:** `water-splash`
-  ↳ Options: `water-splash` | `photoshoot-stop` | `shelf-slot` | `none` (plus optional `finishConfig`)
+  ↳ Finish IDs: `water-splash` | `photoshoot-stop` | `shelf-slot` | `none` (plus optional `finishConfig`)
 - **Toy Box:**
   - **Track Style:** `mixed`
     ↳ Options: `mixed` | `hill-jumps` | `stunts` | `flow` | `twisty` | `highway` | `custom`

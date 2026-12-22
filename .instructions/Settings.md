@@ -55,3 +55,15 @@ Consolidate duplicates into the canonical surface instead.
     or 8 (Ultra-Low).
 - Remove obsolete legacy fields when replacing a contract cleanly
   (update `contracts/`, `src/`, and `tv-godot/` together in one change).
+
+## UX & Settings Discipline
+
+Target audience: kids/toddlers picking visually and parents making
+quick setups.
+
+- Prefer curated profiles/themes over raw physics/shader knobs
+  (keep dev calibration labs behind `?dev=1`).
+- Derive car handling from chassis; avoid hidden stats on cosmetic
+  parts or per-car micro-tuning sliders.
+- Keep playback speed in clean human multipliers, including
+  toddler-friendly slow motion (`0.25×`–`1.5×`).

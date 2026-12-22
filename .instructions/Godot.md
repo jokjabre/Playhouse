@@ -45,6 +45,15 @@ Before running Godot commands, detect the environment with
     `tv-godot/export_presets.cfg`, `tv-godot/project.godot`, or `docker/`.
 - Never commit `public/godot/` or `tv-godot/.godot/`.
 
+### Cross-Runtime Asset Packaging
+
+- Godot's `res://` packer cannot include files outside `tv-godot/`,
+  and external symlinks break on Windows and exports.
+- Avoid `res://../` paths, symlinks, or duplicated copies for shared
+  data; place single-source cross-runtime assets in `tv-godot/assets/`
+  and import them directly from TypeScript/Vite (static JSON does not
+  bundle Godot WASM/JS/PCK).
+
 ## Required Verification
 
 Before concluding any task in `tv-godot/`, run the headless test suite
