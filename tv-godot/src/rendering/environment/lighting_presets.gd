@@ -182,9 +182,9 @@ func configure_world_environment(
 
 	var allow_glow: bool = quality_profile == null or quality_profile.glow_enabled
 	var want_glow: bool = allow_glow and (preset.glow_enabled or cfg.visual_bloom > 0.01)
-	# Under gl_compatibility, keeping glow_enabled=true activates the HDR tonemap post-pass
-	# across all lighting modes; day/disabled tiers use zero-intensity thresholds for zero bloom cost.
-	env.glow_enabled = want_glow or is_gl_compat
+	# Avoid forcing the full-screen HDR glow/tonemap post-pass on WebGL2 gl_compatibility
+	# when bloom is off (Day mode or disabled tiers).
+	env.glow_enabled = want_glow
 	if want_glow:
 		env.glow_normalized = true
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
@@ -201,16 +201,6 @@ func configure_world_environment(
 		env.set_glow_level(4, 0.0)
 		env.set_glow_level(5, 0.0)
 		env.set_glow_level(6, 0.0)
-	elif is_gl_compat:
-		env.glow_normalized = true
-		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-		env.glow_hdr_threshold = 4.0
-		env.glow_hdr_scale = 1.5
-		env.glow_intensity = 0.0
-		env.glow_strength = 0.0
-		env.glow_bloom = 0.0
-		for lvl in range(7):
-			env.set_glow_level(lvl, 0.0)
 
 	return preset
 

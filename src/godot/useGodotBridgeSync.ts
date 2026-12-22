@@ -102,6 +102,7 @@ export interface GodotBridgeSyncParams {
   autoVariety?: boolean;
   graphicsQuality?: GraphicsQuality | null;
   qualityMode?: QualityMode;
+  diagnosticScale?: number;
   shuffleTrackSignal?: number;
   sirenPulseSignal?: number;
   nextShowSignal?: number;
@@ -123,6 +124,7 @@ interface SyncedBridgeSnapshot {
   simSpeed: number;
   soundPack: SoundPackId;
   qualityMode: QualityMode;
+  diagnosticScale: number;
   muted: boolean;
   driveMode: DriveMode;
 }
@@ -154,6 +156,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     autoVariety = false,
     graphicsQuality,
     qualityMode,
+    diagnosticScale = 0,
     shuffleTrackSignal,
     sirenPulseSignal,
     nextShowSignal,
@@ -225,6 +228,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
         if (paused) bridge.setPaused(true);
         if (muted) bridge.setMuted(true);
         if (resolvedQuality !== 'auto') bridge.setQualityMode(resolvedQuality);
+        if (diagnosticScale > 0) bridge.setDiagnosticScale(diagnosticScale);
         if (driveMode !== 'auto') {
           bridge.setDriveMode(driveMode);
           bridge.setDriveInput(0, 0, false, 0);
@@ -247,6 +251,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
         simSpeed,
         soundPack,
         qualityMode: isFreshBridge ? resolvedQuality : prev.qualityMode,
+        diagnosticScale: isFreshBridge ? diagnosticScale : prev.diagnosticScale,
         muted: isFreshBridge ? muted : prev.muted,
         driveMode: isFreshBridge ? driveMode : prev.driveMode,
       };
@@ -349,6 +354,10 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
       prev.qualityMode = resolvedQuality;
       bridge.setQualityMode(resolvedQuality);
     }
+    if (prev.diagnosticScale !== diagnosticScale) {
+      prev.diagnosticScale = diagnosticScale;
+      bridge.setDiagnosticScale(diagnosticScale);
+    }
     if (prev.muted !== muted) {
       prev.muted = muted;
       bridge.setMuted(muted);
@@ -375,6 +384,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     simSpeed,
     soundPack,
     resolvedQuality,
+    diagnosticScale,
     muted,
     driveMode,
     showPreset,

@@ -94,6 +94,7 @@ func setup_signals() -> void:
 	_web_bridge.set_sound_pack_requested.connect(_on_set_sound_pack)
 	_web_bridge.load_wav_clip_requested.connect(_on_load_wav_clip)
 	_web_bridge.set_quality_mode_requested.connect(_on_set_quality_mode)
+	_web_bridge.set_diagnostic_scale_requested.connect(_on_set_diagnostic_scale)
 	_web_bridge.set_embedded_mode_requested.connect(_on_set_embedded_mode)
 	_web_bridge.set_drive_mode_requested.connect(_on_set_drive_mode)
 	_web_bridge.set_drive_input_requested.connect(_on_set_drive_input)
@@ -381,6 +382,11 @@ func _on_set_quality_mode(quality: String) -> void:
 	_director.set_quality_mode(quality)
 	if _state_emit_epoch == epoch_before:
 		emit_state_changed()
+
+
+func _on_set_diagnostic_scale(scale_override: float) -> void:
+	if _host != null and _host.has_method(&"_on_perf_diagnostic_scale_changed"):
+		_host.call(&"_on_perf_diagnostic_scale_changed", scale_override)
 
 
 func _on_set_embedded_mode(embedded: bool) -> void:

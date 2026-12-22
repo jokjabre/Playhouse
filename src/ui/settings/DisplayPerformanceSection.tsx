@@ -7,22 +7,26 @@ import { DiagnosticsCard } from './DiagnosticsCard';
 export interface DisplayPerformanceSectionProps {
   graphicsTier: GraphicsTier;
   graphicsSource: GraphicsProfileSource;
+  diagnosticScale?: number;
   pinFps: boolean;
   debugMode?: boolean;
   registerDiagListener: DiagnosticsRegistrar;
   onSelectGraphicsQuality: (quality: GraphicsQuality) => void;
   onAutoDetectGraphicsQuality: () => void;
+  onSelectDiagnosticScale?: (scale: number) => void;
   onTogglePinFps: (pinned: boolean) => void;
 }
 
 export function DisplayPerformanceSection({
   graphicsTier,
   graphicsSource,
+  diagnosticScale = 0,
   pinFps,
   debugMode = false,
   registerDiagListener,
   onSelectGraphicsQuality,
   onAutoDetectGraphicsQuality,
+  onSelectDiagnosticScale,
   onTogglePinFps,
 }: DisplayPerformanceSectionProps) {
   const effectivePinFps = pinFps || debugMode;
@@ -43,7 +47,11 @@ export function DisplayPerformanceSection({
         onAutoDetect={onAutoDetectGraphicsQuality}
       />
 
-      <DiagnosticsCard registerListener={registerDiagListener} />
+      <DiagnosticsCard
+        registerListener={registerDiagListener}
+        diagnosticScale={diagnosticScale}
+        onSelectDiagnosticScale={onSelectDiagnosticScale}
+      />
 
       <div className="flex items-center justify-between rounded-xl border border-slate-700/80 bg-slate-800/60 p-3">
         <div className="space-y-0.5 pr-3">

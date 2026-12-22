@@ -37,7 +37,9 @@ var _pending_chunk_ids: Dictionary = {}
 
 var _chunks_root: Node3D = null
 var _merged_surface_insts: Array[MeshInstance3D] = []
+var _merged_surface_dirty: PackedByteArray = PackedByteArray()
 var _merged_fence_inst: MeshInstance3D = null
+var _merged_fence_dirty: bool = true
 var _pylons_mm: MultiMeshInstance3D = null
 var _piers_mm: MultiMeshInstance3D = null
 var _foam_mm: MultiMeshInstance3D = null
@@ -111,6 +113,7 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 		if _prevent_fall_off_track:
 			for rec in _chunk_records:
 				_ensure_chunk_fence(rec)
+			_merged_fence_dirty = true
 			_rebuild_merged_fence_mesh()
 
 
@@ -365,7 +368,8 @@ func set_start_countdown_state(lit_count: int, all_green: bool = false) -> void:
 func update_visuals(dt: float, sim_scale: float = 1.0) -> void:
 	if _materials == null:
 		return
-	_drain_pending_chunk_budget(1)
+	if dt > 0.0:
+		_drain_pending_chunk_budget(1)
 	var safe_dt: float = maxf(0.0, dt)
 	_elapsed += safe_dt
 	_materials.set_booster_sim_scale(sim_scale)
@@ -383,6 +387,7 @@ func _clear_course_chunks() -> void:
 	_roller_bases.clear()
 	_roller_dirs.resize(0)
 	_elapsed = 0.0
+	_mark_all_merged_dirty()
 
 
 func _hide_all_persistent_nodes() -> void:
@@ -450,7 +455,6 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 			"TrackLoopFloor",
 			"TrackRegularRails",
 			"TrackLoopRails",
-			"TrackWaterTroughs",
 		]
 		_merged_surface_insts.clear()
 		for s_name in surf_names:
@@ -556,7 +560,7 @@ func _build_landmarks(course: SimTypes.TrackCourseData) -> void:
 
 func _add_chunk_internal(course: SimTypes.TrackCourseData, slice: SimTypes.TrackChunkSliceData) -> void:
 	var built: TrackMeshBuilder.ChunkBuildResult = TrackMeshBuilder.build_chunk_mesh(
-		course, slice, _materials, _rail_height
+		course, slice, _materials, _rail_height, false
 	)
 
 	var rec := _ChunkRecord.new()
@@ -567,8 +571,10 @@ func _add_chunk_internal(course: SimTypes.TrackCourseData, slice: SimTypes.Track
 	rec.slice = slice
 	_chunk_records.append(rec)
 	_chunk_ids_map[slice.id] = rec
+	_mark_chunk_surfaces_dirty(rec)
 	if _prevent_fall_off_track:
 		_ensure_chunk_fence(rec)
+		_merged_fence_dirty = true
 
 
 func _ensure_chunk_fence(rec: _ChunkRecord) -> void:
@@ -577,15 +583,39 @@ func _ensure_chunk_fence(rec: _ChunkRecord) -> void:
 	rec.fence_built = true
 	rec.fence_built_opaque = _fence_opaque_mode
 	rec.fence_result = TrackMeshBuilder.build_safety_barrier_chunk(
-		_course, rec.slice, _materials, _rail_height, _fence_opaque_mode
+		_course, rec.slice, _materials, _rail_height, _fence_opaque_mode, false
 	)
+	_merged_fence_dirty = true
 
 
 func _free_chunk_record(rec: _ChunkRecord) -> void:
 	if rec == null:
 		return
+	_mark_chunk_surfaces_dirty(rec)
+	if rec.fence_result != null and not rec.fence_result.mesh_arrays.is_empty():
+		_merged_fence_dirty = true
 	rec.build_result = null
 	rec.fence_result = null
+
+
+func _mark_all_merged_dirty() -> void:
+	if _merged_surface_dirty.size() < 4:
+		_merged_surface_dirty.resize(4)
+	for k in range(_merged_surface_dirty.size()):
+		_merged_surface_dirty[k] = 1
+	_merged_fence_dirty = true
+
+
+func _mark_chunk_surfaces_dirty(rec: _ChunkRecord) -> void:
+	if rec == null or rec.build_result == null:
+		return
+	if _merged_surface_dirty.size() < 4:
+		_merged_surface_dirty.resize(4)
+	var kinds: PackedInt32Array = rec.build_result.surface_kinds
+	for i in range(kinds.size()):
+		var k: int = kinds[i]
+		if k >= 0 and k < _merged_surface_dirty.size():
+			_merged_surface_dirty[k] = 1
 
 
 func _refresh_chunk_surface_materials() -> void:
@@ -606,7 +636,7 @@ func _material_for_surface_kind(kind: int) -> Material:
 		return _materials.rail_mat
 	if kind == TrackMeshBuilder.SURFACE_LOOP_RAILS:
 		return _materials.loop_rail_mat
-	return _materials.water_trough_mat
+	return _materials.track_mat
 
 
 func _rebuild_prop_multimeshes() -> void:
@@ -670,32 +700,45 @@ func _rebuild_merged_track_meshes() -> void:
 	if _merged_surface_insts.is_empty() or _materials == null:
 		return
 	var kind_count: int = _merged_surface_insts.size()
-	var per_kind_meshes: Array = []
-	var per_kind_surfs: Array = []
+	if _merged_surface_dirty.size() < kind_count:
+		_merged_surface_dirty.resize(kind_count)
+		_mark_all_merged_dirty()
+
+	var any_dirty: bool = false
+	for k in range(kind_count):
+		if _merged_surface_dirty[k] != 0:
+			any_dirty = true
+			break
+	if not any_dirty:
+		return
+
+	var per_kind_arrays: Array = []
 	for _k in range(kind_count):
-		var m_list: Array[ArrayMesh] = []
-		per_kind_meshes.append(m_list)
-		per_kind_surfs.append(PackedInt32Array())
+		var a_list: Array[Array] = []
+		per_kind_arrays.append(a_list)
 
 	for rec in _chunk_records:
 		var br := rec.build_result
-		if br == null or br.mesh == null:
+		if br == null:
 			continue
 		var kinds: PackedInt32Array = br.surface_kinds
-		for s_idx in range(kinds.size()):
+		var arrs: Array[Array] = br.surface_arrays
+		var n_surfs: int = mini(kinds.size(), arrs.size())
+		for s_idx in range(n_surfs):
 			var k: int = kinds[s_idx]
-			if k >= 0 and k < kind_count:
-				(per_kind_meshes[k] as Array[ArrayMesh]).append(br.mesh)
-				var s_arr: PackedInt32Array = per_kind_surfs[k]
-				s_arr.append(s_idx)
-				per_kind_surfs[k] = s_arr
+			if k >= 0 and k < kind_count and _merged_surface_dirty[k] != 0:
+				(per_kind_arrays[k] as Array[Array]).append(arrs[s_idx])
 
 	for k in range(kind_count):
+		if _merged_surface_dirty[k] == 0:
+			continue
+		_merged_surface_dirty[k] = 0
 		var s_inst := _merged_surface_insts[k]
 		if s_inst == null:
 			continue
 		var mat: Material = _material_for_surface_kind(k)
-		var merged := _build_merged_mesh(per_kind_meshes[k] as Array[ArrayMesh], per_kind_surfs[k] as PackedInt32Array, mat)
+		var reuse := s_inst.mesh as ArrayMesh
+		var merged := _build_merged_mesh_from_arrays(per_kind_arrays[k] as Array[Array], mat, reuse)
 		s_inst.mesh = merged
 		s_inst.material_override = mat
 		s_inst.visible = merged != null
@@ -705,56 +748,74 @@ func _rebuild_merged_fence_mesh() -> void:
 	if _merged_fence_inst == null or _materials == null:
 		return
 	if not _prevent_fall_off_track:
-		_merged_fence_inst.mesh = null
-		_merged_fence_inst.visible = false
+		if _merged_fence_dirty:
+			_merged_fence_dirty = false
+			if _merged_fence_inst.mesh is ArrayMesh:
+				(_merged_fence_inst.mesh as ArrayMesh).clear_surfaces()
+			_merged_fence_inst.visible = false
 		return
-	var f_meshes: Array[ArrayMesh] = []
-	var f_surfs := PackedInt32Array()
+	if not _merged_fence_dirty:
+		return
+	_merged_fence_dirty = false
+
+	var f_arrays: Array[Array] = []
 	for rec in _chunk_records:
-		if rec.fence_result != null and rec.fence_result.mesh != null and rec.fence_result.mesh.get_surface_count() > 0:
-			f_meshes.append(rec.fence_result.mesh)
-			f_surfs.append(0)
+		if rec.fence_result != null and not rec.fence_result.mesh_arrays.is_empty():
+			f_arrays.append(rec.fence_result.mesh_arrays)
 	var mat: Material = _materials.safety_barrier_opaque_mat if _fence_opaque_mode else _materials.safety_barrier_mat
-	var merged := _build_merged_mesh(f_meshes, f_surfs, mat)
+	var reuse := _merged_fence_inst.mesh as ArrayMesh
+	var merged := _build_merged_mesh_from_arrays(f_arrays, mat, reuse)
 	_merged_fence_inst.mesh = merged
 	_merged_fence_inst.visible = merged != null
 
 
-static func _build_merged_mesh(
-	src_meshes: Array[ArrayMesh],
-	src_surfaces: PackedInt32Array,
-	mat: Material
+static func _build_merged_mesh_from_arrays(
+	src_arrays: Array[Array],
+	mat: Material,
+	reuse_mesh: ArrayMesh = null
 ) -> ArrayMesh:
-	var verts := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
-
-	for i in range(src_meshes.size()):
-		var sm: ArrayMesh = src_meshes[i]
-		var sidx: int = src_surfaces[i]
-		if sm == null or sidx < 0 or sidx >= sm.get_surface_count():
-			continue
-		var arr: Array = sm.surface_get_arrays(sidx)
+	var total_v: int = 0
+	var total_i: int = 0
+	for arr in src_arrays:
 		if arr.is_empty():
 			continue
 		var s_verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 		var s_indices: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
 		if s_verts.is_empty() or s_indices.is_empty():
 			continue
-		var offset: int = verts.size()
+		total_v += s_verts.size()
+		total_i += s_indices.size()
+
+	if total_v == 0 or total_i == 0:
+		if reuse_mesh != null:
+			reuse_mesh.clear_surfaces()
+		return null
+
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	indices.resize(total_i)
+
+	var v_offset: int = 0
+	var i_offset: int = 0
+	for arr in src_arrays:
+		if arr.is_empty():
+			continue
+		var s_verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var s_indices: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		if s_verts.is_empty() or s_indices.is_empty():
+			continue
 		verts.append_array(s_verts)
 		normals.append_array(arr[Mesh.ARRAY_NORMAL])
 		uvs.append_array(arr[Mesh.ARRAY_TEX_UV])
 		colors.append_array(arr[Mesh.ARRAY_COLOR])
-		var idx_start: int = indices.size()
-		indices.resize(idx_start + s_indices.size())
-		for j in range(s_indices.size()):
-			indices[idx_start + j] = s_indices[j] + offset
-
-	if verts.is_empty() or indices.is_empty():
-		return null
+		var idx_count: int = s_indices.size()
+		for j in range(idx_count):
+			indices[i_offset + j] = s_indices[j] + v_offset
+		v_offset += s_verts.size()
+		i_offset += idx_count
 
 	var out_arr: Array = []
 	out_arr.resize(Mesh.ARRAY_MAX)
@@ -763,7 +824,8 @@ static func _build_merged_mesh(
 	out_arr[Mesh.ARRAY_TEX_UV] = uvs
 	out_arr[Mesh.ARRAY_COLOR] = colors
 	out_arr[Mesh.ARRAY_INDEX] = indices
-	var out_mesh := ArrayMesh.new()
+	var out_mesh: ArrayMesh = reuse_mesh if reuse_mesh != null else ArrayMesh.new()
+	out_mesh.clear_surfaces()
 	out_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out_arr)
 	if mat != null:
 		out_mesh.surface_set_material(0, mat)

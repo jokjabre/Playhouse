@@ -97,6 +97,7 @@ export interface GodotViewportProps {
   viewportFraming: ViewportFraming;
   graphicsQuality?: GraphicsQuality | null;
   qualityMode?: QualityMode;
+  diagnosticScale?: number;
   cleanRecordingMode?: boolean;
   baseUrl?: string;
   shuffleTrackSignal?: number;
@@ -280,7 +281,7 @@ export function GodotViewport(props: GodotViewportProps) {
           canvasHeight: event.payload.canvasHeight || canvas.height,
           drawCalls: event.payload.drawCalls,
           triangles: event.payload.triangles,
-          maxFps: profile.maxFps || 60,
+          maxFps: profile.maxFps,
         });
         return;
       }
@@ -633,6 +634,7 @@ export function GodotViewport(props: GodotViewportProps) {
     autoVariety: props.autoVariety,
     graphicsQuality: props.graphicsQuality,
     qualityMode: props.qualityMode,
+    diagnosticScale: props.diagnosticScale,
     shuffleTrackSignal: props.shuffleTrackSignal,
     sirenPulseSignal: props.sirenPulseSignal,
     nextShowSignal: props.nextShowSignal,

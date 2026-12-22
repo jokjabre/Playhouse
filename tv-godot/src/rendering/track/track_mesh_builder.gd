@@ -1,13 +1,12 @@
 class_name TrackMeshBuilder extends RefCounted
 ## Pure mesh builder producing outward-wound ArrayMesh geometry for TrackChunkSliceData
-## (track decks, loop decks, side guardrails, optional water troughs) and reusable prop meshes
+## (track decks, loop decks, side guardrails) and reusable prop meshes
 ## for MultiMeshInstance3D batching.
 
 const SURFACE_REGULAR_FLOOR: int = 0
 const SURFACE_LOOP_FLOOR: int = 1
 const SURFACE_REGULAR_RAILS: int = 2
 const SURFACE_LOOP_RAILS: int = 3
-const SURFACE_WATER_TROUGH: int = 4
 
 const WALL_THICKNESS: float = 0.13
 const FLOOR_THICKNESS: float = 0.14
@@ -24,6 +23,7 @@ class ChunkBuildResult extends RefCounted:
 	var s_end: float = 0.0
 	var mesh: ArrayMesh = null
 	var surface_kinds: PackedInt32Array = PackedInt32Array()
+	var surface_arrays: Array[Array] = []
 	var aabb: AABB = AABB()
 
 	var pylon_transforms: Array[Transform3D] = []
@@ -43,6 +43,7 @@ class ChunkBuildResult extends RefCounted:
 
 class SafetyBarrierBuildResult extends RefCounted:
 	var mesh: ArrayMesh = null
+	var mesh_arrays: Array = []
 	var post_transforms: Array[Transform3D] = []
 
 
@@ -193,9 +194,9 @@ class _MeshAccum extends RefCounted:
 		var i3: int = push_vertex(Vector3(-hx, y, hz), Vector3.UP, Vector2(0.0, v_front), col)
 		push_quad_cw(i0, i1, i2, i3)
 
-	func commit_to_mesh(mesh: ArrayMesh, mat: Material) -> int:
+	func build_arrays() -> Array:
 		if is_empty():
-			return -1
+			return []
 		var arrays: Array = []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = verts
@@ -203,6 +204,12 @@ class _MeshAccum extends RefCounted:
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
 		arrays[Mesh.ARRAY_COLOR] = colors
 		arrays[Mesh.ARRAY_INDEX] = indices
+		return arrays
+
+	func commit_to_mesh(mesh: ArrayMesh, mat: Material) -> int:
+		var arrays: Array = build_arrays()
+		if arrays.is_empty():
+			return -1
 		var surf_idx: int = mesh.get_surface_count()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		if mat != null:
@@ -214,14 +221,15 @@ static func build_chunk_mesh(
 	course: SimTypes.TrackCourseData,
 	slice: SimTypes.TrackChunkSliceData,
 	materials: TrackMaterials,
-	rail_height: float = 0.87
+	rail_height: float = 0.87,
+	commit_mesh: bool = true
 ) -> ChunkBuildResult:
 	var result := ChunkBuildResult.new()
 	result.chunk_id = slice.id
 	result.s_start = slice.s_start
 	result.s_end = slice.s_end
 
-	var mesh := ArrayMesh.new()
+	var mesh: ArrayMesh = ArrayMesh.new() if commit_mesh else null
 	result.mesh = mesh
 	if course == null or course.samples.is_empty():
 		return result
@@ -298,8 +306,16 @@ static func _commit_surface_if_nonempty(
 ) -> void:
 	if acc.is_empty():
 		return
-	acc.commit_to_mesh(mesh, mat)
+	var arrays: Array = acc.build_arrays()
+	if arrays.is_empty():
+		return
+	if mesh != null:
+		var surf_idx: int = mesh.get_surface_count()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		if mat != null:
+			mesh.surface_set_material(surf_idx, mat)
 	result.surface_kinds.append(surface_kind)
+	result.surface_arrays.append(arrays)
 	if result.aabb.size == Vector3.ZERO and result.aabb.position == Vector3.ZERO:
 		result.aabb = acc.aabb
 	else:
@@ -972,31 +988,6 @@ static func build_start_and_finish_meshes(
 	}
 
 
-static func build_water_trough_mesh(
-	samples: Array[SimTypes.TrackSampleData],
-	materials: TrackMaterials,
-	water_offset_y: float = 0.045
-) -> ArrayMesh:
-	var acc := _MeshAccum.new()
-	var n: int = samples.size()
-	if n < 2:
-		return ArrayMesh.new()
-
-	var start: int = 0
-	for i in range(n):
-		var smp := samples[i]
-		var w: float = maxf(0.5, smp.half_width - 0.14)
-		var v_coord: float = smp.s * 0.3
-		var c := Color(0.9, 0.96, 1.0, 0.55)
-		acc.push_vertex(smp.pos - smp.right * w + smp.normal * water_offset_y, smp.normal, Vector2(0.0, v_coord), c)
-		acc.push_vertex(smp.pos + smp.right * w + smp.normal * water_offset_y, smp.normal, Vector2(1.0, v_coord), c)
-	_stitch_quad_strip(acc, start, n, 2)
-
-	var mesh := ArrayMesh.new()
-	acc.commit_to_mesh(mesh, materials.water_trough_mat)
-	return mesh
-
-
 static func build_fence_post_mesh() -> ArrayMesh:
 	var acc := _MeshAccum.new()
 	var collar_col := Color("#334155")
@@ -1090,7 +1081,8 @@ static func build_safety_barrier_chunk(
 	slice: SimTypes.TrackChunkSliceData,
 	materials: TrackMaterials,
 	rail_height: float = 0.87,
-	opaque_bars_only: bool = false
+	opaque_bars_only: bool = false,
+	commit_mesh: bool = true
 ) -> SafetyBarrierBuildResult:
 	var result := SafetyBarrierBuildResult.new()
 	if course == null or course.samples.is_empty() or slice == null:
@@ -1149,11 +1141,14 @@ static func build_safety_barrier_chunk(
 			_append_fence_posts_at_sample(result.post_transforms, run_samples[n - 1], rg_pool[n - 1])
 
 	if not acc.is_empty():
-		var mesh := ArrayMesh.new()
-		var mat: Material = null
-		if materials != null:
-			mat = materials.safety_barrier_opaque_mat if opaque_bars_only else materials.safety_barrier_mat
-		acc.commit_to_mesh(mesh, mat)
-		result.mesh = mesh
+		var arrays: Array = acc.build_arrays()
+		result.mesh_arrays = arrays
+		if commit_mesh and not arrays.is_empty():
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			if materials != null:
+				var mat: Material = materials.safety_barrier_opaque_mat if opaque_bars_only else materials.safety_barrier_mat
+				mesh.surface_set_material(0, mat)
+			result.mesh = mesh
 
 	return result

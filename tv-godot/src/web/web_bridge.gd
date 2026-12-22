@@ -30,6 +30,7 @@ signal set_muted_requested(muted: bool)
 signal set_sound_pack_requested(pack_id: String)
 signal load_wav_clip_requested(pack_id: String, clip_key: String, wav_bytes: PackedByteArray)
 signal set_quality_mode_requested(quality: String)
+signal set_diagnostic_scale_requested(scale_override: float)
 signal set_embedded_mode_requested(embedded: bool)
 signal set_drive_mode_requested(mode: String)
 signal set_drive_input_requested(steer: float, throttle: float, brake: bool, air_pitch: float)
@@ -222,6 +223,7 @@ func _setup_command_handlers() -> void:
 		"setSoundPack": Callable(self, &"_cmd_set_sound_pack"),
 		"loadWavClip": Callable(self, &"_cmd_load_wav_clip"),
 		"setQualityMode": Callable(self, &"_cmd_set_quality_mode"),
+		"setDiagnosticScale": Callable(self, &"_cmd_set_diagnostic_scale"),
 		"setEmbeddedMode": Callable(self, &"_cmd_set_embedded_mode"),
 		"setDriveMode": Callable(self, &"_cmd_set_drive_mode"),
 		"setDriveInput": Callable(self, &"_cmd_set_drive_input"),
@@ -384,6 +386,20 @@ func _cmd_set_quality_mode(args: Array) -> bool:
 	if normalized.is_empty():
 		return false
 	set_quality_mode_requested.emit(normalized)
+	return true
+
+
+func _cmd_set_diagnostic_scale(args: Array) -> bool:
+	if args.is_empty():
+		return false
+	var raw: Variant = args[0]
+	if not (raw is float or raw is int):
+		return false
+	var scale_val: float = float(raw)
+	if not is_finite(scale_val):
+		return false
+	var clamped: float = clampf(scale_val, TvPerfScaler.MIN_DIAGNOSTIC_SCALE, 2.0) if scale_val > 0.0 else 0.0
+	set_diagnostic_scale_requested.emit(clamped)
 	return true
 
 

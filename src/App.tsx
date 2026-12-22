@@ -233,6 +233,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality | null>(() =>
     loadGraphicsQuality(),
   );
+  const [diagnosticScale, setDiagnosticScale] = useState<number>(0);
   const [resolvedGraphicsTier, setResolvedGraphicsTier] = useState<GraphicsTier>(
     () => graphicsQuality ?? 'high',
   );
@@ -919,6 +920,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           viewportFraming={viewportFraming}
           graphicsQuality={graphicsQuality}
           qualityMode={remoteQualityMode}
+          diagnosticScale={diagnosticScale}
           cleanRecordingMode={cleanRecordingMode}
           sirenPulseSignal={sirenPulseSignal}
           garageBridgeRef={garageBridgeRef}
@@ -1127,11 +1129,13 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               cleanTvView={cleanTvView}
               graphicsTier={resolvedGraphicsTier}
               graphicsSource={graphicsProfileSource}
+              diagnosticScale={diagnosticScale}
               pinFps={pinFps}
               debugMode={debugMode}
               registerDiagListener={registerDiagListener}
               onSelectGraphicsQuality={handleSelectGraphicsQuality}
               onAutoDetectGraphicsQuality={handleAutoDetectGraphicsQuality}
+              onSelectDiagnosticScale={setDiagnosticScale}
               onTogglePinFps={handleTogglePinFps}
               onSendToTv={() => tvRemote.sendPresetToTv(activeShow)}
               onOpenPairModal={() => setPairModalOpen(true)}

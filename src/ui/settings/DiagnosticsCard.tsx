@@ -3,7 +3,18 @@ import { type DiagnosticsRegistrar, useRenderDiagnostics } from '../hud/useRende
 
 export interface DiagnosticsCardProps {
   registerListener: DiagnosticsRegistrar;
+  diagnosticScale?: number;
+  onSelectDiagnosticScale?: (scale: number) => void;
 }
+
+const SCALE_PRESETS: readonly { value: number; label: string }[] = [
+  { value: 0, label: 'Auto' },
+  { value: 0.75, label: '0.75×' },
+  { value: 0.85, label: '0.85×' },
+  { value: 1.0, label: '1.0×' },
+  { value: 1.25, label: '1.25×' },
+  { value: 1.5, label: '1.5×' },
+];
 
 function getFpsBadgeClass(fps: number): string {
   if (fps >= 50) return 'text-emerald-300 bg-emerald-500/15 border-emerald-400/30';
@@ -11,7 +22,11 @@ function getFpsBadgeClass(fps: number): string {
   return 'text-rose-300 bg-rose-500/15 border-rose-400/35';
 }
 
-export function DiagnosticsCard({ registerListener }: DiagnosticsCardProps) {
+export function DiagnosticsCard({
+  registerListener,
+  diagnosticScale = 0,
+  onSelectDiagnosticScale,
+}: DiagnosticsCardProps) {
   const { fps, diag } = useRenderDiagnostics(registerListener);
 
   return (
@@ -68,6 +83,38 @@ export function DiagnosticsCard({ registerListener }: DiagnosticsCardProps) {
           </div>
         </div>
       </div>
+
+      {onSelectDiagnosticScale && (
+        <div className="space-y-1.5 pt-0.5">
+          <div className="flex items-center justify-between text-[10px] text-slate-400">
+            <span>Live 3D Scale</span>
+            <span className="font-mono text-slate-300 tabular-nums">
+              {diagnosticScale > 0 ? `${diagnosticScale.toFixed(2).replace(/\.00$/, '.0')}×` : 'Tier default'}
+            </span>
+          </div>
+          <div className="grid grid-cols-6 gap-1">
+            {SCALE_PRESETS.map((opt) => {
+              const isActive = Math.abs(diagnosticScale - opt.value) < 0.01;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  data-testid={`settings-scale-${opt.value === 0 ? 'auto' : String(opt.value)}`}
+                  aria-pressed={isActive}
+                  onClick={() => onSelectDiagnosticScale(opt.value)}
+                  className={`rounded-lg border px-1.5 py-1 text-[10px] font-mono font-semibold transition-colors cursor-pointer ${
+                    isActive
+                      ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
+                      : 'border-slate-700/80 bg-slate-900/70 text-slate-300 hover:border-slate-500 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {diag.gpuRenderer && (
         <div className="text-[10px] font-mono text-slate-400 truncate" title={diag.gpuRenderer}>

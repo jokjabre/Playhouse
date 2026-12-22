@@ -1,9 +1,11 @@
 class_name TrackMaterials extends RefCounted
-## Shared procedural PBR materials and textures for translucent plastic tracks,
-## loops, guardrails, booster gates, water troughs, sky piers, and start/finish arches.
+## Shared procedural materials and textures for stylized plastic tracks,
+## loops, guardrails, booster gates, sky piers, and start/finish arches.
 
 const DEFAULT_TRACK_HEX: String = "#E87A3E"
 const MAX_TRACK_TEX_CACHE: int = 24
+const TRACK_SURFACE_OPAQUE_SHADER: Shader = preload("res://src/rendering/track/track_surface_opaque.gdshader")
+const TRACK_SURFACE_CLEAR_SHADER: Shader = preload("res://src/rendering/track/track_surface_clear.gdshader")
 const BOOSTER_PAD_SHADER: Shader = preload("res://src/rendering/track/booster_pad.gdshader")
 const BOOSTER_ROLLER_SHADER: Shader = preload("res://src/rendering/track/booster_roller.gdshader")
 const SAFETY_BARRIER_SHADER: Shader = preload("res://src/rendering/track/safety_barrier.gdshader")
@@ -17,25 +19,26 @@ static var _track_tex_cache: Dictionary = {}
 static var _track_tex_cache_order: Array[String] = []
 static var _track_tex_build_count: int = 0
 static var _static_tex_build_count: int = 0
+static var _lighting_helper: LightingPresets = null
 
 var track_tex: ImageTexture = null
 var booster_pad_tex: ImageTexture = null
 var jump_lip_tex: ImageTexture = null
 var checkered_tex: ImageTexture = null
 
-var track_opaque_mat: StandardMaterial3D = null
-var track_clear_mat: StandardMaterial3D = null
-var loop_floor_opaque_mat: StandardMaterial3D = null
-var loop_floor_clear_mat: StandardMaterial3D = null
-var rail_opaque_mat: StandardMaterial3D = null
-var rail_clear_mat: StandardMaterial3D = null
-var loop_rail_opaque_mat: StandardMaterial3D = null
-var loop_rail_clear_mat: StandardMaterial3D = null
+var track_opaque_mat: ShaderMaterial = null
+var track_clear_mat: ShaderMaterial = null
+var loop_floor_opaque_mat: ShaderMaterial = null
+var loop_floor_clear_mat: ShaderMaterial = null
+var rail_opaque_mat: ShaderMaterial = null
+var rail_clear_mat: ShaderMaterial = null
+var loop_rail_opaque_mat: ShaderMaterial = null
+var loop_rail_clear_mat: ShaderMaterial = null
 
-var track_mat: StandardMaterial3D = null
-var loop_floor_mat: StandardMaterial3D = null
-var rail_mat: StandardMaterial3D = null
-var loop_rail_mat: StandardMaterial3D = null
+var track_mat: ShaderMaterial = null
+var loop_floor_mat: ShaderMaterial = null
+var rail_mat: ShaderMaterial = null
+var loop_rail_mat: ShaderMaterial = null
 
 var pylon_clip_mat: StandardMaterial3D = null
 var pier_mat: StandardMaterial3D = null
@@ -46,7 +49,6 @@ var booster_pad_mat: ShaderMaterial = null
 var booster_roller_mat: ShaderMaterial = null
 var jump_lip_mat: StandardMaterial3D = null
 var jump_beacon_mat: StandardMaterial3D = null
-var water_trough_mat: StandardMaterial3D = null
 var gantry_mat: StandardMaterial3D = null
 var checkered_mat: StandardMaterial3D = null
 var start_light_mat: StandardMaterial3D = null
@@ -63,6 +65,7 @@ var _last_track_hex: String = ""
 var _lighting_mode: String = "day"
 var _is_gl_compat_cached: bool = false
 var _last_sim_scale: float = 1.0
+var _last_animated_elapsed: float = -1.0
 
 
 func _init(
@@ -121,6 +124,8 @@ static func _is_gl_compatibility() -> bool:
 
 
 func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "day", lanes: int = -1) -> void:
+	if lighting_mode != _lighting_mode:
+		_last_animated_elapsed = -1.0
 	_lighting_mode = lighting_mode
 	var active_lanes: int = clampi(lanes, 1, 10) if lanes > 0 else _current_lanes
 	var track_hex: String = DEFAULT_TRACK_HEX
@@ -138,69 +143,88 @@ func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "
 		_current_lanes = active_lanes
 		_repaint_track_texture(norm_hex, active_lanes)
 
+	if _lighting_helper == null:
+		_lighting_helper = LightingPresets.new()
+	var norm_mode: String = _lighting_helper.normalize_mode(lighting_mode)
+	var preset: LightingPresets.LightingPresetData = _lighting_helper.get_preset(norm_mode)
+	var sun_dir: Vector3 = preset.sun_offset.normalized()
+	var sun_int: float = clampf(cfg.visual_sun_intensity, 0.35, 3.2) if cfg != null else 1.0
+	var sun_energy: float = clampf(sun_int * preset.sun_energy_mult * 1.45, 0.35, 2.35)
+	var amb_mult: float = clampf(cfg.visual_ambient_intensity / 1.5, 0.35, 1.65) if cfg != null else 1.0
+	var amb_energy: float = clampf(preset.ambient_energy_scale * 2.1 * amb_mult, 0.25, 1.65)
+	var sky_col: Color = _lighting_helper.resolve_sky_color(norm_mode, cfg)
+	var ground_col: Color = preset.ground_bottom_color.lerp(preset.ground_horizon_color, 0.45)
+	var fog_col: Color = sky_col.lerp(preset.fog_blend_color, preset.fog_blend_amount)
+
 	var is_gl_compat: bool = _is_gl_compat_cached
 	var track_col: Color = Color.from_string(norm_hex, Color(0.91, 0.478, 0.243))
+	var loop_rail_col: Color = track_col.lerp(Color(1.0, 0.56, 0.28), 0.18)
 	var base_alpha: float = clampf(track_opacity + (0.10 if is_gl_compat else 0.0), 0.15, 0.88)
 	var clear_track_a: float = base_alpha
 	var clear_loop_a: float = maxf(0.14, clear_track_a * 0.82)
 	var clear_rail_a: float = clampf(clear_track_a * (1.36 if is_gl_compat else 1.45), 0.24, 0.90)
-	var dim_glow: float = 0.28 if lighting_mode == "night" else (0.22 if lighting_mode == "sunset" else 0.16)
+	var dim_glow: float = 0.28 if norm_mode == "night" else (0.22 if norm_mode == "sunset" else 0.16)
 	if is_gl_compat:
-		dim_glow *= 1.85
-	var spec_val: float = clampf(0.45 + refl * 0.45, 0.25, 1.0)
-	var opaque_spec: float = clampf(0.58 + refl * 0.38, 0.40, 1.0)
-	var opaque_glow: float = (0.16 if lighting_mode == "night" else (0.11 if lighting_mode == "sunset" else 0.07))
+		dim_glow *= 1.35
+	var spec_val: float = clampf(0.32 + refl * 0.42, 0.20, 0.85)
+	var opaque_spec: float = clampf(0.42 + refl * 0.40, 0.30, 0.95)
+	var opaque_glow: float = (0.16 if norm_mode == "night" else (0.11 if norm_mode == "sunset" else 0.07))
 
-	track_opaque_mat.metallic_specular = opaque_spec
-	track_opaque_mat.emission = track_col
-	track_opaque_mat.emission_energy_multiplier = opaque_glow
-	loop_floor_opaque_mat.metallic_specular = opaque_spec
-	loop_floor_opaque_mat.emission = track_col
-	loop_floor_opaque_mat.emission_energy_multiplier = opaque_glow
+	_apply_track_shader_params(track_opaque_mat, Color.WHITE, track_col, 1.0, opaque_glow, opaque_spec, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
+	_apply_track_shader_params(loop_floor_opaque_mat, Color.WHITE, track_col, 1.0, opaque_glow, opaque_spec, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
+	_apply_track_shader_params(track_clear_mat, Color.WHITE, track_col, clear_track_a, dim_glow, spec_val, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
+	_apply_track_shader_params(loop_floor_clear_mat, Color.WHITE, track_col, clear_loop_a, dim_glow, spec_val, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
 
-	track_clear_mat.albedo_color = Color(1.0, 1.0, 1.0, clear_track_a)
-	track_clear_mat.emission = track_col
-	track_clear_mat.emission_energy_multiplier = dim_glow
-	track_clear_mat.metallic_specular = spec_val
-
-	loop_floor_clear_mat.albedo_color = Color(1.0, 1.0, 1.0, clear_loop_a)
-	loop_floor_clear_mat.emission = track_col
-	loop_floor_clear_mat.emission_energy_multiplier = dim_glow
-	loop_floor_clear_mat.metallic_specular = spec_val
-
-	rail_opaque_mat.albedo_color = track_col
-	rail_opaque_mat.metallic_specular = opaque_spec
-	rail_opaque_mat.emission = track_col
-	rail_opaque_mat.emission_energy_multiplier = opaque_glow * 0.85
-	rail_clear_mat.albedo_color = Color(track_col.r, track_col.g, track_col.b, clear_rail_a)
-	rail_clear_mat.emission = track_col
-	rail_clear_mat.emission_energy_multiplier = dim_glow * 0.9
-	rail_clear_mat.metallic_specular = spec_val
-
-	var loop_rail_col: Color = track_col.lerp(Color(1.0, 0.56, 0.28), 0.18)
-	loop_rail_opaque_mat.albedo_color = loop_rail_col
-	loop_rail_opaque_mat.metallic_specular = opaque_spec
-	loop_rail_opaque_mat.emission = loop_rail_col
-	loop_rail_opaque_mat.emission_energy_multiplier = opaque_glow * 0.85
-	loop_rail_clear_mat.albedo_color = Color(loop_rail_col.r, loop_rail_col.g, loop_rail_col.b, clear_rail_a)
-	loop_rail_clear_mat.emission = loop_rail_col
-	loop_rail_clear_mat.emission_energy_multiplier = dim_glow * 0.9
-	loop_rail_clear_mat.metallic_specular = spec_val
+	_apply_track_shader_params(rail_opaque_mat, track_col, track_col, 1.0, opaque_glow * 0.85, opaque_spec, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
+	_apply_track_shader_params(rail_clear_mat, track_col, track_col, clear_rail_a, dim_glow * 0.9, spec_val, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
+	_apply_track_shader_params(loop_rail_opaque_mat, loop_rail_col, loop_rail_col, 1.0, opaque_glow * 0.85, opaque_spec, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
+	_apply_track_shader_params(loop_rail_clear_mat, loop_rail_col, loop_rail_col, clear_rail_a, dim_glow * 0.9, spec_val, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
 
 	if safety_barrier_mat != null:
-		var barrier_glow: float = 1.40 if lighting_mode == "night" else (1.18 if lighting_mode == "sunset" else 1.0)
-		var barrier_alpha: float = 0.21 if lighting_mode == "night" else (0.18 if lighting_mode == "sunset" else 0.16)
+		var barrier_glow: float = 1.40 if norm_mode == "night" else (1.18 if norm_mode == "sunset" else 1.0)
+		var barrier_alpha: float = 0.21 if norm_mode == "night" else (0.18 if norm_mode == "sunset" else 0.16)
 		if is_gl_compat:
 			barrier_glow *= 1.08
 		safety_barrier_mat.set_shader_parameter("glow_boost", barrier_glow)
 		safety_barrier_mat.set_shader_parameter("field_alpha", barrier_alpha)
 	if safety_barrier_opaque_mat != null:
-		if lighting_mode == "night":
+		if norm_mode == "night":
 			safety_barrier_opaque_mat.albedo_color = Color(0.76, 0.96, 1.0, 1.0)
-		elif lighting_mode == "sunset":
+		elif norm_mode == "sunset":
 			safety_barrier_opaque_mat.albedo_color = Color(0.68, 0.92, 1.0, 1.0)
 		else:
 			safety_barrier_opaque_mat.albedo_color = Color(0.54, 0.88, 1.0, 1.0)
+
+
+func _apply_track_shader_params(
+	mat: ShaderMaterial,
+	albedo_col: Color,
+	em_col: Color,
+	alpha: float,
+	em_energy: float,
+	spec: float,
+	sun_dir: Vector3,
+	sun_col: Color,
+	sky_col: Color,
+	ground_col: Color,
+	fog_col: Color,
+	sun_energy: float,
+	amb_energy: float
+) -> void:
+	if mat == null:
+		return
+	mat.set_shader_parameter("albedo_color", albedo_col)
+	mat.set_shader_parameter("emission_color", em_col)
+	mat.set_shader_parameter("alpha_val", alpha)
+	mat.set_shader_parameter("emission_energy", em_energy)
+	mat.set_shader_parameter("spec_strength", spec)
+	mat.set_shader_parameter("sun_dir", sun_dir)
+	mat.set_shader_parameter("sun_color", sun_col)
+	mat.set_shader_parameter("sky_color", sky_col)
+	mat.set_shader_parameter("ground_color", ground_col)
+	mat.set_shader_parameter("fog_color", fog_col)
+	mat.set_shader_parameter("sun_energy", sun_energy)
+	mat.set_shader_parameter("ambient_energy", amb_energy)
 
 
 func set_booster_sim_scale(sim_scale: float) -> void:
@@ -215,6 +239,13 @@ func set_booster_sim_scale(sim_scale: float) -> void:
 
 
 func update_animated(elapsed: float) -> void:
+	if absf(elapsed - _last_animated_elapsed) < 0.0005:
+		return
+	_last_animated_elapsed = elapsed
+	if booster_pad_mat != null:
+		booster_pad_mat.set_shader_parameter("visual_time", elapsed)
+	if booster_roller_mat != null:
+		booster_roller_mat.set_shader_parameter("visual_time", elapsed)
 	var em_scale: float = 0.92 if _is_gl_compat_cached else 1.0
 	var glow_boost: float = (1.9 if _lighting_mode == "night" else (1.55 if _lighting_mode == "sunset" else 1.1)) * em_scale
 	booster_glow_mat.emission_energy_multiplier = glow_boost + sin(elapsed * 4.0) * (0.35 * em_scale)
@@ -240,26 +271,26 @@ func _build_textures(track_hex: String, lanes: int) -> void:
 
 func _bind_track_texture_to_deck_mats() -> void:
 	if track_opaque_mat != null:
-		track_opaque_mat.albedo_texture = track_tex
+		track_opaque_mat.set_shader_parameter("albedo_tex", track_tex)
 	if track_clear_mat != null:
-		track_clear_mat.albedo_texture = track_tex
+		track_clear_mat.set_shader_parameter("albedo_tex", track_tex)
 	if loop_floor_opaque_mat != null:
-		loop_floor_opaque_mat.albedo_texture = track_tex
+		loop_floor_opaque_mat.set_shader_parameter("albedo_tex", track_tex)
 	if loop_floor_clear_mat != null:
-		loop_floor_clear_mat.albedo_texture = track_tex
+		loop_floor_clear_mat.set_shader_parameter("albedo_tex", track_tex)
 
 
 func _build_materials() -> void:
-	track_opaque_mat = _make_deck_mat(false, 1.0, 0.28)
-	track_clear_mat = _make_deck_mat(true, 0.42, 0.15)
-	loop_floor_opaque_mat = _make_deck_mat(false, 1.0, 0.28)
-	loop_floor_clear_mat = _make_deck_mat(true, 0.34, 0.15)
+	track_opaque_mat = _make_deck_mat(false, 1.0)
+	track_clear_mat = _make_deck_mat(true, 0.42)
+	loop_floor_opaque_mat = _make_deck_mat(false, 1.0)
+	loop_floor_clear_mat = _make_deck_mat(true, 0.34)
 
 	var base_rail_col := Color(0.894, 0.416, 0.157)
-	rail_opaque_mat = _make_rail_mat(base_rail_col, false, 1.0, 0.30)
-	rail_clear_mat = _make_rail_mat(base_rail_col, true, 0.58, 0.15)
-	loop_rail_opaque_mat = _make_rail_mat(Color(0.910, 0.463, 0.204), false, 1.0, 0.30)
-	loop_rail_clear_mat = _make_rail_mat(Color(0.910, 0.463, 0.204), true, 0.58, 0.15)
+	rail_opaque_mat = _make_rail_mat(base_rail_col, false, 1.0)
+	rail_clear_mat = _make_rail_mat(base_rail_col, true, 0.58)
+	loop_rail_opaque_mat = _make_rail_mat(Color(0.910, 0.463, 0.204), false, 1.0)
+	loop_rail_clear_mat = _make_rail_mat(Color(0.910, 0.463, 0.204), true, 0.58)
 
 	pylon_clip_mat = StandardMaterial3D.new()
 	pylon_clip_mat.vertex_color_use_as_albedo = true
@@ -277,7 +308,7 @@ func _build_materials() -> void:
 	foam_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	foam_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	foam_ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	foam_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	foam_ring_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	foam_ring_mat.render_priority = -3
 	foam_ring_mat.albedo_color = Color(0.96, 0.99, 1.0, 0.55)
 
@@ -311,7 +342,7 @@ func _build_materials() -> void:
 	jump_lip_mat.albedo_texture = jump_lip_tex
 	jump_lip_mat.roughness = 0.48
 	jump_lip_mat.metallic = 0.06
-	jump_lip_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	jump_lip_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	jump_beacon_mat = StandardMaterial3D.new()
 	jump_beacon_mat.albedo_color = Color("#DFB94A")
@@ -319,15 +350,6 @@ func _build_materials() -> void:
 	jump_beacon_mat.emission = Color("#F59E0B")
 	jump_beacon_mat.emission_energy_multiplier = 0.85
 	jump_beacon_mat.roughness = 0.36
-
-	water_trough_mat = StandardMaterial3D.new()
-	water_trough_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	water_trough_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	water_trough_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	water_trough_mat.render_priority = 0
-	water_trough_mat.roughness = 0.12
-	water_trough_mat.metallic = 0.05
-	water_trough_mat.albedo_color = Color(0.22, 0.76, 0.96, 0.52)
 
 	gantry_mat = StandardMaterial3D.new()
 	gantry_mat.vertex_color_use_as_albedo = true
@@ -373,46 +395,32 @@ func _build_materials() -> void:
 	safety_barrier_opaque_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 
-func _make_deck_mat(clear: bool, alpha: float, rough: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = track_tex
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = rough
-	mat.metallic = 0.04
-	mat.metallic_specular = 0.65 if clear else 0.78
-	mat.cull_mode = BaseMaterial3D.CULL_BACK
-	mat.emission_enabled = true
-	mat.emission = Color(0.91, 0.478, 0.243)
+func _make_deck_mat(clear: bool, alpha: float) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = TRACK_SURFACE_CLEAR_SHADER if clear else TRACK_SURFACE_OPAQUE_SHADER
+	mat.set_shader_parameter("albedo_tex", track_tex)
+	mat.set_shader_parameter("use_tex", 1.0)
+	mat.set_shader_parameter("albedo_color", Color.WHITE)
+	mat.set_shader_parameter("emission_color", Color(0.91, 0.478, 0.243))
+	mat.set_shader_parameter("alpha_val", alpha if clear else 1.0)
+	mat.set_shader_parameter("emission_energy", 0.16 if clear else 0.07)
+	mat.set_shader_parameter("spec_strength", 0.50 if clear else 0.62)
 	if clear:
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		mat.render_priority = -2
-		mat.albedo_color = Color(1.0, 1.0, 1.0, alpha)
-		mat.emission_energy_multiplier = 0.16
-	else:
-		mat.albedo_color = Color.WHITE
-		mat.emission_energy_multiplier = 0.07
 	return mat
 
 
-func _make_rail_mat(base_col: Color, clear: bool, alpha: float, rough: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = rough
-	mat.metallic = 0.04
-	mat.metallic_specular = 0.65 if clear else 0.78
-	mat.cull_mode = BaseMaterial3D.CULL_BACK
-	mat.emission_enabled = true
-	mat.emission = base_col
+func _make_rail_mat(base_col: Color, clear: bool, alpha: float) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = TRACK_SURFACE_CLEAR_SHADER if clear else TRACK_SURFACE_OPAQUE_SHADER
+	mat.set_shader_parameter("use_tex", 0.0)
+	mat.set_shader_parameter("albedo_color", base_col)
+	mat.set_shader_parameter("emission_color", base_col)
+	mat.set_shader_parameter("alpha_val", alpha if clear else 1.0)
+	mat.set_shader_parameter("emission_energy", 0.14 if clear else 0.06)
+	mat.set_shader_parameter("spec_strength", 0.50 if clear else 0.62)
 	if clear:
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		mat.render_priority = -1
-		mat.albedo_color = Color(base_col.r, base_col.g, base_col.b, alpha)
-		mat.emission_energy_multiplier = 0.14
-	else:
-		mat.albedo_color = base_col
-		mat.emission_energy_multiplier = 0.06
 	return mat
 
 
