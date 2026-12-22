@@ -1,19 +1,130 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
+  "defaults": {
+    "windowTintHex": "#0F1B2E",
+    "defaultLookThemeByLighting": {
+      "day": "bright-toybox",
+      "sunset": "golden-sunset",
+      "night": "night-glow"
+    },
+    "physics": {
+      "gravity": 19,
+      "carWeight": 1.35,
+      "rollingResistance": 0.8,
+      "airDrag": 0.85,
+      "downforce": 0.5,
+      "crestGrip": 24,
+      "lateralDamping": 2,
+      "sideSlideScale": 0,
+      "edgeAvoidance": 0.75,
+      "bounceRestitution": 0.09,
+      "angularDamping": 1.6,
+      "flipPrevention": 0.5,
+      "railHeight": 0.87,
+      "railVaultThreshold": 12.5,
+      "preventFallOffTrack": true,
+      "boosterStrength": 1.35,
+      "rubberBanding": 0.9,
+      "minCarSpeed": 12.5,
+      "trackLanes": 7,
+      "clearTrack": true,
+      "simSpeed": 1.0,
+      "lightingMode": "day",
+      "visualExposure": 1.0,
+      "visualSunIntensity": 1.55,
+      "visualAmbientIntensity": 1.5,
+      "visualReflection": 0.4,
+      "visualCarMetalness": 0.14,
+      "visualCarRoughness": 0.38,
+      "visualCarClearcoat": 0.18,
+      "visualTrackOpacity": 0.42,
+      "visualBloom": 0.0,
+      "visualTrackColor": "#E87A3E",
+      "visualOceanColor": "#35AEE0",
+      "visualSkyColor": "#9CD0F5"
+    },
+    "customTrack": {
+      "slopes": 6,
+      "straights": 5,
+      "hills": 4,
+      "jumps": 6,
+      "loops": 3,
+      "turns": 5,
+      "helixes": 2,
+      "boosters": 4,
+      "lengthMeters": 340,
+      "elevationProfile": "any"
+    },
+    "customCamera": {
+      "anchor": "pack",
+      "motion": "follow",
+      "side": 8.5,
+      "height": 7.5,
+      "back": 6.5,
+      "fov": 46,
+      "orbitSpeed": 0.45,
+      "lookAhead": 3.0
+    },
+    "scene": {
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "trackStyleId": "mixed",
+      "length": "medium",
+      "width": "wide",
+      "elevation": "any",
+      "fleetId": "rainbow",
+      "carCount": 6,
+      "soundPackId": "plastic-toy",
+      "physicsProfileId": "classic",
+      "lookThemeId": "bright-toybox",
+      "cameraMode": "auto",
+      "sirenMode": "smart",
+      "emergencyLightsEnabled": true,
+      "simSpeed": 1.0,
+      "lockedSeed": null,
+      "autoVariety": false,
+      "customFleetSlots": []
+    }
+  },
+  "stages": [
+    {
+      "id": "over-sea",
+      "name": "Over Sea",
+      "category": "open",
+      "capabilities": ["open-water", "sky-open", "outdoor", "unbounded"],
+      "defaultLighting": "day",
+      "allowedTopologies": "any",
+      "allowedElevations": "any",
+      "maxWidth": "wide",
+      "recommendedFinales": ["water-splash", "photoshoot-stop", "shelf-slot", "none"],
+      "autoCameraBias": {},
+      "tags": ["open-water", "outdoor", "coastal", "unbounded"]
+    }
+  ],
   "topologies": [
     {
       "id": "sprint",
       "name": "Sprint",
-      "traits": ["ribbon", "has-finish", "single-run"],
+      "traits": ["ribbon", "has-finale", "single-run"],
       "defaultElevation": "downhill",
       "description": "Point-to-point track from start gate to finish line."
     },
     {
       "id": "circuit",
       "name": "Circuit",
-      "traits": ["ribbon", "has-finish", "looping"],
+      "traits": ["ribbon", "has-finale", "looping"],
       "defaultElevation": "rolling",
-      "description": "Closed-loop lap track with optional tangent-matched finish spur."
+      "description": "Closed-loop lap track with optional tangent-matched finale spur."
     },
     {
       "id": "endless",
@@ -30,7 +141,15 @@
       "subtitle": "Balanced unscripted mix of loops, jumps, slopes, curves & helixes",
       "badge": "Pure Seed",
       "traits": ["has-jumps", "has-loops", "has-turns", "has-gaps"],
-      "autoCameraBias": { "tv": 1.0, "chase": 1.0, "front": 0.9, "flyby": 1.1, "hood": 0.85, "orbit": 0.95, "loop-crane": 1.15 }
+      "autoCameraBias": {
+        "tv": 1.0,
+        "chase": 1.0,
+        "front": 0.9,
+        "flyby": 1.1,
+        "hood": 0.85,
+        "orbit": 0.95,
+        "loop-crane": 1.15
+      }
     },
     {
       "id": "hill-jumps",
@@ -38,7 +157,15 @@
       "subtitle": "Rolling hills, plunges, ski-jumps & gap jumps — no loops",
       "badge": "Air & Hills",
       "traits": ["has-jumps", "has-gaps"],
-      "autoCameraBias": { "tv": 1.0, "chase": 0.9, "front": 0.85, "flyby": 1.35, "hood": 0.75, "orbit": 1.05, "loop-crane": 0.0 }
+      "autoCameraBias": {
+        "tv": 1.0,
+        "chase": 0.9,
+        "front": 0.85,
+        "flyby": 1.35,
+        "hood": 0.75,
+        "orbit": 1.05,
+        "loop-crane": 0.0
+      }
     },
     {
       "id": "stunts",
@@ -46,7 +173,15 @@
       "subtitle": "Multi-loop streaks, flywheel boosters & dramatic sky jumps",
       "badge": "Stunts",
       "traits": ["has-loops", "has-jumps", "has-gaps"],
-      "autoCameraBias": { "tv": 0.95, "chase": 0.95, "front": 0.8, "flyby": 1.25, "hood": 0.9, "orbit": 1.0, "loop-crane": 1.4 }
+      "autoCameraBias": {
+        "tv": 0.95,
+        "chase": 0.95,
+        "front": 0.8,
+        "flyby": 1.25,
+        "hood": 0.9,
+        "orbit": 1.0,
+        "loop-crane": 1.4
+      }
     },
     {
       "id": "flow",
@@ -54,7 +189,15 @@
       "subtitle": "Sweeping curves, hills, banked bends & helixes — no jumps or loops",
       "badge": "Scenic",
       "traits": ["has-turns", "continuous-road", "high-speed"],
-      "autoCameraBias": { "tv": 1.0, "chase": 1.2, "front": 0.95, "flyby": 0.65, "hood": 1.05, "orbit": 1.2, "loop-crane": 0.0 }
+      "autoCameraBias": {
+        "tv": 1.0,
+        "chase": 1.2,
+        "front": 0.95,
+        "flyby": 0.65,
+        "hood": 1.05,
+        "orbit": 1.2,
+        "loop-crane": 0.0
+      }
     },
     {
       "id": "twisty",
@@ -62,7 +205,15 @@
       "subtitle": "Tight banked turns, hairpins & S-chicanes — no jumps or loops",
       "badge": "Technical",
       "traits": ["has-turns", "tight-turns", "continuous-road"],
-      "autoCameraBias": { "tv": 0.9, "chase": 1.35, "front": 0.85, "flyby": 0.5, "hood": 1.25, "orbit": 0.85, "loop-crane": 0.0 }
+      "autoCameraBias": {
+        "tv": 0.9,
+        "chase": 1.35,
+        "front": 0.85,
+        "flyby": 0.5,
+        "hood": 1.25,
+        "orbit": 0.85,
+        "loop-crane": 0.0
+      }
     },
     {
       "id": "highway",
@@ -70,7 +221,15 @@
       "subtitle": "Long fast straights, gentle bends & boosters — no jumps or loops",
       "badge": "Top Speed",
       "traits": ["continuous-road", "high-speed"],
-      "autoCameraBias": { "tv": 0.95, "chase": 1.1, "front": 1.2, "flyby": 0.75, "hood": 1.15, "orbit": 1.3, "loop-crane": 0.0 }
+      "autoCameraBias": {
+        "tv": 0.95,
+        "chase": 1.1,
+        "front": 1.2,
+        "flyby": 0.75,
+        "hood": 1.15,
+        "orbit": 1.3,
+        "loop-crane": 0.0
+      }
     }
   ],
   "lengthBuckets": [
@@ -90,31 +249,12 @@
     { "id": "rolling", "name": "Rolling", "description": "Undulating ups and downs around a steady band." },
     { "id": "flat", "name": "Flat", "description": "Level deck with minimal verticality." }
   ],
-  "chassisTags": [
-    { "id": "racer", "name": "Racer", "chassis": ["twin-mill", "apex-proto", "baja-gt"] },
-    { "id": "police", "name": "Police", "chassis": ["police-cruiser"] },
-    { "id": "emergency", "name": "Emergency", "chassis": ["police-cruiser", "fire-truck", "ambulance"] },
-    { "id": "heavy", "name": "Heavy", "chassis": ["monster-truck", "fire-truck", "santa-camper"] }
-  ],
-  "stages": [
-    {
-      "id": "over-sea",
-      "name": "Over Sea",
-      "category": "open",
-      "capabilities": ["open-water", "sky-open"],
-      "defaultLighting": "day",
-      "allowedTopologies": "any",
-      "allowedElevations": "any",
-      "maxWidth": "wide",
-      "recommendedFinishes": ["water-splash", "photoshoot-stop", "shelf-slot", "none"],
-      "autoCameraBias": {}
-    }
-  ],
   "events": [
     {
       "id": "race",
       "name": "Pack Race",
       "topology": "sprint",
+      "tags": ["competitive", "pack", "has-finale"],
       "supportsManualDrive": true,
       "envelope": {
         "stage": "any",
@@ -123,12 +263,18 @@
         "length": "any",
         "width": "any",
         "elevation": "any",
-        "finish": "not [none]",
-        "defaultFinish": "water-splash",
+        "finale": "not [none]",
+        "defaultFinale": "water-splash",
         "carCount": "1..16"
       },
       "castGroups": [
-        { "id": "all", "visual": "any", "quota": { "mode": "rest" }, "ai": "neutral", "modifiers": ["standard"] }
+        {
+          "id": "all",
+          "visual": "any",
+          "quota": { "mode": "rest" },
+          "ai": "neutral",
+          "modifiers": ["standard"]
+        }
       ],
       "placement": "centered-grid",
       "startState": "standing",
@@ -151,6 +297,7 @@
       "id": "show",
       "name": "Spotlight Show",
       "topology": "sprint",
+      "tags": ["solo", "showcase", "has-finale"],
       "supportsManualDrive": true,
       "envelope": {
         "stage": "any",
@@ -159,12 +306,18 @@
         "length": "any",
         "width": "any",
         "elevation": "any",
-        "finish": "not [none]",
-        "defaultFinish": "water-splash",
+        "finale": "not [none]",
+        "defaultFinale": "water-splash",
         "carCount": "1..16"
       },
       "castGroups": [
-        { "id": "all", "visual": "any", "quota": { "mode": "rest" }, "ai": "neutral", "modifiers": ["standard"] }
+        {
+          "id": "all",
+          "visual": "any",
+          "quota": { "mode": "rest" },
+          "ai": "neutral",
+          "modifiers": ["no-rubber-band"]
+        }
       ],
       "placement": "centered-grid",
       "startState": "standing",
@@ -189,6 +342,7 @@
       "id": "circuit",
       "name": "Circuit Race",
       "topology": "circuit",
+      "tags": ["competitive", "pack", "laps", "has-finale"],
       "supportsManualDrive": true,
       "envelope": {
         "stage": "any",
@@ -197,12 +351,18 @@
         "length": "short..marathon",
         "width": "narrow..",
         "elevation": ["rolling", "flat"],
-        "finish": "any",
-        "defaultFinish": "water-splash",
+        "finale": "not [none]",
+        "defaultFinale": "water-splash",
         "carCount": "2..16"
       },
       "castGroups": [
-        { "id": "all", "visual": "any", "quota": { "mode": "rest" }, "ai": "overtaker", "modifiers": ["standard"] }
+        {
+          "id": "all",
+          "visual": "any",
+          "quota": { "mode": "rest" },
+          "ai": "overtaker",
+          "modifiers": ["standard"]
+        }
       ],
       "placement": "centered-grid",
       "startState": "standing",
@@ -229,20 +389,27 @@
       "id": "endless",
       "name": "Endless Run",
       "topology": "endless",
+      "tags": ["chill", "infinite"],
       "supportsManualDrive": true,
       "envelope": {
-        "stage": "any",
+        "stage": "any(unbounded)",
         "topology": "endless",
         "trackStyle": "any",
         "length": "any",
         "width": "any",
         "elevation": ["downhill", "rolling", "flat"],
-        "finish": "none",
-        "defaultFinish": "none",
+        "finale": "none",
+        "defaultFinale": "none",
         "carCount": "1..16"
       },
       "castGroups": [
-        { "id": "all", "visual": "any", "quota": { "mode": "rest" }, "ai": "neutral", "modifiers": ["standard"] }
+        {
+          "id": "all",
+          "visual": "any",
+          "quota": { "mode": "rest" },
+          "ai": "neutral",
+          "modifiers": ["standard"]
+        }
       ],
       "placement": "centered-grid",
       "startState": "standing",
@@ -262,7 +429,7 @@
       "tunables": []
     }
   ],
-  "finishes": [
+  "finales": [
     {
       "id": "water-splash",
       "name": "Water Splash",
@@ -270,16 +437,16 @@
       "traits": ["chaotic", "launch-endcap"],
       "nativeCapability": "open-water",
       "adaptiveRigId": "water-canister",
-      "defaultFinishConfig": {}
+      "defaultFinaleConfig": {}
     },
     {
       "id": "photoshoot-stop",
       "name": "Photoshoot Stop",
       "tier": "assisted",
-      "traits": ["clean-stop", "display"],
+      "traits": ["clean-stop", "display", "runway-endcap"],
       "nativeCapability": null,
       "adaptiveRigId": "photoshoot-pad",
-      "defaultFinishConfig": {}
+      "defaultFinaleConfig": {}
     },
     {
       "id": "shelf-slot",
@@ -288,16 +455,1056 @@
       "traits": ["clean-stop", "display", "launch-endcap"],
       "nativeCapability": null,
       "adaptiveRigId": "shelf-slot",
-      "defaultFinishConfig": {}
+      "defaultFinaleConfig": {}
     },
     {
       "id": "none",
-      "name": "No Finish",
+      "name": "No Finale",
       "tier": "natural",
       "traits": [],
       "nativeCapability": null,
       "adaptiveRigId": null,
-      "defaultFinishConfig": {}
+      "defaultFinaleConfig": {}
+    }
+  ],
+  "chassis": [
+    {
+      "id": "twin-mill",
+      "name": "Twin-Mill",
+      "shortLabel": "Twin-Mill",
+      "note": "Momentum",
+      "category": "racer",
+      "tags": ["racer", "muscle", "street"],
+      "physics": {
+        "mass": 1.12,
+        "drag": 0.0068,
+        "downforce": 0.01,
+        "grip": 0.96
+      },
+      "defaultSlot": {
+        "name": "Blaze Twin",
+        "chassis": "twin-mill",
+        "paintHex": "#D91E36",
+        "accentHex": "#FFFFFF",
+        "livery": "flames",
+        "wheels": "redline",
+        "emergencyGear": "none",
+        "slotMode": "fixed"
+      }
+    },
+    {
+      "id": "apex-proto",
+      "name": "Apex Proto",
+      "shortLabel": "Apex",
+      "note": "Low drag",
+      "category": "racer",
+      "tags": ["racer", "supercar", "street"],
+      "physics": {
+        "mass": 0.94,
+        "drag": 0.0056,
+        "downforce": 0.015,
+        "grip": 1.05
+      },
+      "defaultSlot": {
+        "name": "Spectra GT",
+        "chassis": "apex-proto",
+        "paintHex": "#F95316",
+        "accentHex": "#FFF1D0",
+        "livery": "rally-stripes",
+        "wheels": "aero-disc",
+        "emergencyGear": "none",
+        "slotMode": "fixed"
+      }
+    },
+    {
+      "id": "baja-gt",
+      "name": "Baja GT",
+      "shortLabel": "Baja GT",
+      "note": "High grip",
+      "category": "racer",
+      "tags": ["racer", "offroad", "street"],
+      "physics": {
+        "mass": 1.04,
+        "drag": 0.0064,
+        "downforce": 0.013,
+        "grip": 1.1
+      },
+      "defaultSlot": {
+        "name": "Solar Flare",
+        "chassis": "baja-gt",
+        "paintHex": "#FACC15",
+        "accentHex": "#1E293B",
+        "livery": "checkered",
+        "wheels": "gold-mesh",
+        "emergencyGear": "none",
+        "slotMode": "fixed"
+      }
+    },
+    {
+      "id": "police-cruiser",
+      "name": "Police Cruiser",
+      "shortLabel": "Police",
+      "note": "Fast pursuit",
+      "category": "specialty",
+      "tags": ["police", "interceptor", "emergency"],
+      "physics": {
+        "mass": 1.06,
+        "drag": 0.0059,
+        "downforce": 0.014,
+        "grip": 1.08
+      },
+      "defaultSlot": {
+        "name": "Interceptor",
+        "chassis": "police-cruiser",
+        "paintHex": "#0F172A",
+        "accentHex": "#F8FAFC",
+        "livery": "police",
+        "wheels": "chrome-5spoke",
+        "emergencyGear": "police",
+        "slotMode": "fixed"
+      }
+    },
+    {
+      "id": "fire-truck",
+      "name": "Fire Truck",
+      "shortLabel": "Fire Truck",
+      "note": "Heavy rescue",
+      "category": "specialty",
+      "tags": ["emergency", "rescue", "heavy"],
+      "physics": {
+        "mass": 1.24,
+        "drag": 0.0067,
+        "downforce": 0.013,
+        "grip": 1.02
+      },
+      "defaultSlot": {
+        "name": "Engine 7",
+        "chassis": "fire-truck",
+        "paintHex": "#DC2626",
+        "accentHex": "#FACC15",
+        "livery": "fire-rescue",
+        "wheels": "gold-mesh",
+        "emergencyGear": "fire",
+        "slotMode": "fixed"
+      }
+    },
+    {
+      "id": "ambulance",
+      "name": "Ambulance",
+      "shortLabel": "Ambulance",
+      "note": "Steady EMS",
+      "category": "specialty",
+      "tags": ["emergency", "rescue"],
+      "physics": {
+        "mass": 1.14,
+        "drag": 0.0064,
+        "downforce": 0.013,
+        "grip": 1.04
+      },
+      "defaultSlot": {
+        "name": "Medic 4",
+        "chassis": "ambulance",
+        "paintHex": "#F8FAFC",
+        "accentHex": "#EF4444",
+        "livery": "ambulance",
+        "wheels": "chrome-5spoke",
+        "emergencyGear": "ambulance",
+        "slotMode": "fixed"
+      }
+    },
+    {
+      "id": "monster-truck",
+      "name": "Monster Truck",
+      "shortLabel": "Monster",
+      "note": "Max grip",
+      "category": "specialty",
+      "tags": ["heavy", "offroad", "monster"],
+      "physics": {
+        "mass": 1.18,
+        "drag": 0.0066,
+        "downforce": 0.012,
+        "grip": 1.12
+      },
+      "defaultSlot": {
+        "name": "Crusher",
+        "chassis": "monster-truck",
+        "paintHex": "#16A34A",
+        "accentHex": "#FACC15",
+        "livery": "flames",
+        "wheels": "redline",
+        "emergencyGear": "hazard",
+        "slotMode": "fixed"
+      }
+    },
+    {
+      "id": "santa-camper",
+      "name": "Santa Camper",
+      "shortLabel": "Camper",
+      "note": "Holiday van",
+      "category": "specialty",
+      "tags": ["heavy", "seasonal", "camper"],
+      "physics": {
+        "mass": 1.12,
+        "drag": 0.0063,
+        "downforce": 0.013,
+        "grip": 1.06
+      },
+      "defaultSlot": {
+        "name": "Sleigh Camper",
+        "chassis": "santa-camper",
+        "paintHex": "#D91E36",
+        "accentHex": "#F8FAFC",
+        "livery": "clean",
+        "wheels": "gold-mesh",
+        "emergencyGear": "none",
+        "slotMode": "fixed"
+      }
+    }
+  ],
+  "carOptions": {
+    "liveries": [
+      { "id": "clean", "label": "Clean", "styled": false },
+      { "id": "rally-stripes", "label": "Rally", "styled": true },
+      { "id": "flames", "label": "Flames", "styled": true },
+      { "id": "checkered", "label": "Checkered", "styled": true },
+      { "id": "police", "label": "Police", "styled": false },
+      { "id": "fire-rescue", "label": "Fire Rescue", "styled": false },
+      { "id": "ambulance", "label": "Ambulance", "styled": false }
+    ],
+    "wheels": [
+      { "id": "chrome-5spoke", "label": "5-Spoke" },
+      { "id": "redline", "label": "Redline" },
+      { "id": "aero-disc", "label": "Aero Disc" },
+      { "id": "gold-mesh", "label": "Gold Mesh" }
+    ],
+    "emergencyGear": [
+      { "id": "none", "label": "Off", "lightbar": "none", "sirenKind": "none" },
+      { "id": "police", "label": "Police R/B", "lightbar": "police-rb", "sirenKind": "police" },
+      { "id": "fire", "label": "Fire Red", "lightbar": "fire-red", "sirenKind": "fire" },
+      { "id": "ambulance", "label": "EMS R/B/W", "lightbar": "ambulance-rbw", "sirenKind": "ambulance" },
+      { "id": "hazard", "label": "Hazard", "lightbar": "amber-hazard", "sirenKind": "none" }
+    ],
+    "slotModes": [
+      { "id": "fixed", "label": "Fixed" },
+      { "id": "random-paint", "label": "Random Paint" },
+      { "id": "random-car", "label": "Random Car" },
+      { "id": "random-racer", "label": "Random Racer" },
+      { "id": "random-emergency", "label": "Random Emergency" }
+    ],
+    "palettes": {
+      "paint": [
+        { "id": "blaze-orange", "name": "Blaze Orange", "hex": "#F95316", "accent": "#FFF1D0" },
+        { "id": "spectra-blue", "name": "Spectra Blue", "hex": "#0E72ED", "accent": "#E0F2FE" },
+        { "id": "candy-crimson", "name": "Candy Crimson", "hex": "#D91E36", "accent": "#FFE4E6" },
+        { "id": "acid-lime", "name": "Acid Lime", "hex": "#52B814", "accent": "#F0FDF4" },
+        { "id": "sunny-yellow", "name": "Sunny Yellow", "hex": "#FACC15", "accent": "#1E293B" },
+        { "id": "pearl-silver", "name": "Pearl Silver", "hex": "#CBD5E1", "accent": "#E11D48" },
+        { "id": "holly-green", "name": "Holly Green", "hex": "#15803D", "accent": "#D91E36" }
+      ],
+      "accent": [
+        { "id": "candy-red", "name": "Candy Red", "hex": "#D91E36" },
+        { "id": "snow-white", "name": "Snow White", "hex": "#F8FAFC" },
+        { "id": "holiday-gold", "name": "Holiday Gold", "hex": "#FACC15" },
+        { "id": "holly-green", "name": "Holly Green", "hex": "#15803D" },
+        { "id": "ice-blue", "name": "Ice Blue", "hex": "#38BDF8" },
+        { "id": "midnight-ink", "name": "Midnight Ink", "hex": "#1E293B" }
+      ]
+    },
+    "defaultPlayerCar": {
+      "name": "Spectra GT-1",
+      "chassis": "apex-proto",
+      "paintHex": "#0E72ED",
+      "accentHex": "#FACC15",
+      "livery": "rally-stripes",
+      "wheels": "chrome-5spoke",
+      "emergencyGear": "none"
+    },
+    "rivalCars": [
+      {
+        "name": "Blaze Twin",
+        "chassis": "twin-mill",
+        "paintHex": "#D91E36",
+        "accentHex": "#FFFFFF",
+        "livery": "flames",
+        "wheels": "redline",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Volt Wedge",
+        "chassis": "apex-proto",
+        "paintHex": "#52B814",
+        "accentHex": "#111827",
+        "livery": "rally-stripes",
+        "wheels": "aero-disc",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Sunny Bolt",
+        "chassis": "baja-gt",
+        "paintHex": "#FACC15",
+        "accentHex": "#1E293B",
+        "livery": "checkered",
+        "wheels": "gold-mesh",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Silver Bullet",
+        "chassis": "twin-mill",
+        "paintHex": "#CBD5E1",
+        "accentHex": "#E11D48",
+        "livery": "rally-stripes",
+        "wheels": "chrome-5spoke",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Solar Flare",
+        "chassis": "baja-gt",
+        "paintHex": "#F95316",
+        "accentHex": "#FFF7ED",
+        "livery": "flames",
+        "wheels": "redline",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Royal Violet",
+        "chassis": "apex-proto",
+        "paintHex": "#9333EA",
+        "accentHex": "#FDE047",
+        "livery": "rally-stripes",
+        "wheels": "gold-mesh",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Aqua Jet",
+        "chassis": "twin-mill",
+        "paintHex": "#06B6D4",
+        "accentHex": "#FFFFFF",
+        "livery": "clean",
+        "wheels": "aero-disc",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Bubblegum GT",
+        "chassis": "baja-gt",
+        "paintHex": "#EC4899",
+        "accentHex": "#FEF08A",
+        "livery": "checkered",
+        "wheels": "chrome-5spoke",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Mint Turbo",
+        "chassis": "apex-proto",
+        "paintHex": "#10B981",
+        "accentHex": "#FFFFFF",
+        "livery": "flames",
+        "wheels": "redline",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Midnight Gold",
+        "chassis": "twin-mill",
+        "paintHex": "#1E293B",
+        "accentHex": "#FACC15",
+        "livery": "rally-stripes",
+        "wheels": "gold-mesh",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Coral Comet",
+        "chassis": "baja-gt",
+        "paintHex": "#FB7185",
+        "accentHex": "#1E293B",
+        "livery": "clean",
+        "wheels": "aero-disc",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Turbo Gold",
+        "chassis": "apex-proto",
+        "paintHex": "#D97706",
+        "accentHex": "#111827",
+        "livery": "flames",
+        "wheels": "gold-mesh",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Cobalt Storm",
+        "chassis": "baja-gt",
+        "paintHex": "#2563EB",
+        "accentHex": "#FDE047",
+        "livery": "rally-stripes",
+        "wheels": "redline",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Laser Lime",
+        "chassis": "twin-mill",
+        "paintHex": "#84CC16",
+        "accentHex": "#0F172A",
+        "livery": "checkered",
+        "wheels": "aero-disc",
+        "emergencyGear": "none"
+      },
+      {
+        "name": "Crimson Nova",
+        "chassis": "apex-proto",
+        "paintHex": "#F43F5E",
+        "accentHex": "#FFFFFF",
+        "livery": "clean",
+        "wheels": "chrome-5spoke",
+        "emergencyGear": "none"
+      }
+    ],
+    "presetPools": {
+      "police": [
+        {
+          "name": "Interceptor 01",
+          "chassis": "police-cruiser",
+          "paintHex": "#111827",
+          "accentHex": "#FFFFFF",
+          "livery": "police",
+          "wheels": "chrome-5spoke",
+          "emergencyGear": "police"
+        },
+        {
+          "name": "Metro Blue Patrol",
+          "chassis": "police-cruiser",
+          "paintHex": "#1D4ED8",
+          "accentHex": "#F8FAFC",
+          "livery": "police",
+          "wheels": "aero-disc",
+          "emergencyGear": "police"
+        },
+        {
+          "name": "Highway Trooper",
+          "chassis": "police-cruiser",
+          "paintHex": "#1E293B",
+          "accentHex": "#FACC15",
+          "livery": "police",
+          "wheels": "gold-mesh",
+          "emergencyGear": "police"
+        },
+        {
+          "name": "Night Stealth Unit",
+          "chassis": "police-cruiser",
+          "paintHex": "#0F172A",
+          "accentHex": "#38BDF8",
+          "livery": "police",
+          "wheels": "redline",
+          "emergencyGear": "police"
+        }
+      ],
+      "fire": [
+        {
+          "name": "Ladder 07 Rescue",
+          "chassis": "fire-truck",
+          "paintHex": "#DC2626",
+          "accentHex": "#FACC15",
+          "livery": "fire-rescue",
+          "wheels": "chrome-5spoke",
+          "emergencyGear": "fire"
+        },
+        {
+          "name": "Chief Lime Engine",
+          "chassis": "fire-truck",
+          "paintHex": "#B91C1C",
+          "accentHex": "#A3E635",
+          "livery": "fire-rescue",
+          "wheels": "gold-mesh",
+          "emergencyGear": "fire"
+        }
+      ],
+      "ambulance": [
+        {
+          "name": "Medic 12 EMS",
+          "chassis": "ambulance",
+          "paintHex": "#F8FAFC",
+          "accentHex": "#EF4444",
+          "livery": "ambulance",
+          "wheels": "chrome-5spoke",
+          "emergencyGear": "ambulance"
+        },
+        {
+          "name": "Hi-Vis Rescue",
+          "chassis": "ambulance",
+          "paintHex": "#FDE047",
+          "accentHex": "#DC2626",
+          "livery": "ambulance",
+          "wheels": "aero-disc",
+          "emergencyGear": "ambulance"
+        }
+      ],
+      "monsterMuscle": [
+        {
+          "name": "Bigfoot Crush",
+          "chassis": "monster-truck",
+          "paintHex": "#2563EB",
+          "accentHex": "#FACC15",
+          "livery": "flames",
+          "wheels": "chrome-5spoke",
+          "emergencyGear": "hazard"
+        },
+        {
+          "name": "Neon Crusher",
+          "chassis": "monster-truck",
+          "paintHex": "#22C55E",
+          "accentHex": "#111827",
+          "livery": "checkered",
+          "wheels": "redline",
+          "emergencyGear": "none"
+        },
+        {
+          "name": "Flame Twin-Mill",
+          "chassis": "twin-mill",
+          "paintHex": "#EA580C",
+          "accentHex": "#FDE047",
+          "livery": "flames",
+          "wheels": "gold-mesh",
+          "emergencyGear": "none"
+        },
+        {
+          "name": "Cobalt Monster",
+          "chassis": "monster-truck",
+          "paintHex": "#9333EA",
+          "accentHex": "#38BDF8",
+          "livery": "rally-stripes",
+          "wheels": "gold-mesh",
+          "emergencyGear": "hazard"
+        }
+      ],
+      "santaCampers": [
+        {
+          "name": "Santa's Workshop",
+          "chassis": "santa-camper",
+          "paintHex": "#15803D",
+          "accentHex": "#D91E36",
+          "livery": "clean",
+          "wheels": "gold-mesh",
+          "emergencyGear": "none"
+        },
+        {
+          "name": "Rudolph Express",
+          "chassis": "santa-camper",
+          "paintHex": "#E11D48",
+          "accentHex": "#F8FAFC",
+          "livery": "rally-stripes",
+          "wheels": "chrome-5spoke",
+          "emergencyGear": "none"
+        },
+        {
+          "name": "Frosty Glacier",
+          "chassis": "santa-camper",
+          "paintHex": "#2563EB",
+          "accentHex": "#FACC15",
+          "livery": "clean",
+          "wheels": "aero-disc",
+          "emergencyGear": "none"
+        },
+        {
+          "name": "Gingerbread Cruise",
+          "chassis": "santa-camper",
+          "paintHex": "#EA580C",
+          "accentHex": "#F8FAFC",
+          "livery": "checkered",
+          "wheels": "redline",
+          "emergencyGear": "none"
+        },
+        {
+          "name": "Sugarplum Sleigh",
+          "chassis": "santa-camper",
+          "paintHex": "#7C3AED",
+          "accentHex": "#38BDF8",
+          "livery": "rally-stripes",
+          "wheels": "chrome-5spoke",
+          "emergencyGear": "none"
+        },
+        {
+          "name": "Starlight Gold",
+          "chassis": "santa-camper",
+          "paintHex": "#F59E0B",
+          "accentHex": "#DC2626",
+          "livery": "clean",
+          "wheels": "gold-mesh",
+          "emergencyGear": "none"
+        },
+        {
+          "name": "North Pole Mint",
+          "chassis": "santa-camper",
+          "paintHex": "#0D9488",
+          "accentHex": "#F43F5E",
+          "livery": "clean",
+          "wheels": "aero-disc",
+          "emergencyGear": "none"
+        },
+        {
+          "name": "Snowflake Special",
+          "chassis": "santa-camper",
+          "paintHex": "#F1F5F9",
+          "accentHex": "#16A34A",
+          "livery": "rally-stripes",
+          "wheels": "redline",
+          "emergencyGear": "none"
+        }
+      ]
+    }
+  },
+  "fleets": [
+    {
+      "id": "rainbow",
+      "name": "Rainbow HotWheels",
+      "subtitle": "Colorful toy-box racers",
+      "tags": ["rainbow", "racers", "colorful"],
+      "hasSirens": false,
+      "recipe": { "mode": "rival-cars" }
+    },
+    {
+      "id": "police-chase",
+      "name": "Police Chase Squad",
+      "subtitle": "Interceptors chasing speedsters",
+      "tags": ["police", "emergency", "chase", "racers"],
+      "hasSirens": true,
+      "recipe": { "mode": "interleave", "pools": ["police", "rival-cars"], "count": 12 }
+    },
+    {
+      "id": "fire-rescue",
+      "name": "Fire & Rescue",
+      "subtitle": "Fire engines and EMS squads",
+      "tags": ["fire", "ambulance", "emergency", "rescue"],
+      "hasSirens": true,
+      "recipe": { "mode": "interleave", "pools": ["fire", "ambulance"], "count": 8 }
+    },
+    {
+      "id": "emergency-mix",
+      "name": "Emergency Mix",
+      "subtitle": "Police, Fire & Ambulance",
+      "tags": ["police", "fire", "ambulance", "emergency", "rescue"],
+      "hasSirens": true,
+      "recipe": { "mode": "interleave", "pools": ["police", "fire", "ambulance"], "count": 12 }
+    },
+    {
+      "id": "muscle-monster",
+      "name": "Muscle & Monster",
+      "subtitle": "Lifted monster trucks & muscle",
+      "tags": ["monster", "muscle", "heavy"],
+      "hasSirens": false,
+      "recipe": { "mode": "pool", "pool": "monsterMuscle" }
+    },
+    {
+      "id": "all-police",
+      "name": "All Police Patrol",
+      "subtitle": "Full squad with flashing bars",
+      "tags": ["police", "emergency", "patrol"],
+      "hasSirens": true,
+      "recipe": { "mode": "pool", "pool": "police" }
+    },
+    {
+      "id": "christmas-campers",
+      "name": "Christmas Campers",
+      "subtitle": "Colorful holiday camper parade",
+      "tags": ["christmas", "holiday", "camper", "seasonal"],
+      "hasSirens": false,
+      "recipe": { "mode": "pool", "pool": "santaCampers" }
+    }
+  ],
+  "soundPacks": [
+    {
+      "id": "plastic-toy",
+      "name": "Plastic Toy Track",
+      "shortLabel": "Toy",
+      "description": "Die-cast snap-track clacks, foam flywheel boosters, and toy sirens",
+      "tags": ["toy", "playful", "default"]
+    },
+    {
+      "id": "diecast-metal",
+      "name": "Die-Cast Metal",
+      "shortLabel": "Metal",
+      "description": "Heavy zinc chassis resonance, crisp steel axles, and metallic impacts",
+      "tags": ["metal", "crisp", "diecast"]
+    },
+    {
+      "id": "real-cars",
+      "name": "Real Cars",
+      "shortLabel": "Real",
+      "description": "Exhaust growl, rubber tire road roar, turbo boost, and dual-tone sirens",
+      "tags": ["realistic", "engine", "roar"]
+    }
+  ],
+  "physicsProfiles": [
+    {
+      "id": "classic",
+      "name": "Classic Toy",
+      "description": "Balanced die-cast momentum, crisp jumps, and friendly pack racing",
+      "tags": ["balanced", "classic", "default"],
+      "values": {}
+    },
+    {
+      "id": "big-air",
+      "name": "Big Air",
+      "description": "Lower gravity and softer landings for soaring jumps and hang time",
+      "tags": ["jumps", "floaty", "stunts"],
+      "values": {
+        "gravity": 12.5,
+        "carWeight": 0.95,
+        "airDrag": 0.65,
+        "downforce": 0.9,
+        "crestGrip": 8.0,
+        "bounceRestitution": 0.22,
+        "angularDamping": 0.85,
+        "flipPrevention": 0.85,
+        "boosterStrength": 1.25,
+        "rubberBanding": 0.75,
+        "minCarSpeed": 10.5
+      }
+    },
+    {
+      "id": "glued-rails",
+      "name": "Glued Rails",
+      "description": "Slot-car precision with zero side slide and planted landings",
+      "tags": ["grip", "smooth", "chill"],
+      "values": {
+        "gravity": 18.5,
+        "carWeight": 1.3,
+        "downforce": 1.75,
+        "crestGrip": 16.0,
+        "lateralDamping": 2.2,
+        "sideSlideScale": 0.0,
+        "edgeAvoidance": 0.85,
+        "flipPrevention": 0.95,
+        "bounceRestitution": 0.14,
+        "angularDamping": 1.5,
+        "railHeight": 0.78,
+        "railVaultThreshold": 19.0,
+        "preventFallOffTrack": true,
+        "rubberBanding": 0.8
+      }
+    },
+    {
+      "id": "bouncy-chaos",
+      "name": "Bouncy Chaos",
+      "description": "Pinball collisions, loose slides, and wild tumbles",
+      "tags": ["chaotic", "bouncy", "drift"],
+      "values": {
+        "gravity": 16.5,
+        "carWeight": 1.0,
+        "bounceRestitution": 0.78,
+        "angularDamping": 0.35,
+        "lateralDamping": 0.6,
+        "sideSlideScale": 0.85,
+        "edgeAvoidance": 0.25,
+        "flipPrevention": 0.1,
+        "railHeight": 0.84,
+        "railVaultThreshold": 20.0,
+        "boosterStrength": 1.25,
+        "minCarSpeed": 10.5
+      }
+    },
+    {
+      "id": "free-physics",
+      "name": "Free Physics",
+      "description": "Raw die-cast physics with zero rubber-banding and open edges",
+      "tags": ["realistic", "raw", "open-edges"],
+      "values": {
+        "gravity": 17.0,
+        "carWeight": 0.95,
+        "downforce": 0.35,
+        "crestGrip": 2.0,
+        "lateralDamping": 0.7,
+        "sideSlideScale": 0.95,
+        "edgeAvoidance": 0.0,
+        "flipPrevention": 0.0,
+        "bounceRestitution": 0.52,
+        "angularDamping": 0.38,
+        "railHeight": 0.52,
+        "railVaultThreshold": 10.5,
+        "preventFallOffTrack": false,
+        "rubberBanding": 0.0,
+        "minCarSpeed": 0.0
+      }
+    }
+  ],
+  "lookThemes": [
+    {
+      "id": "bright-toybox",
+      "name": "Bright Toy-Box",
+      "lightingMode": "day",
+      "clearTrack": true,
+      "tags": ["day", "bright", "clear", "default"],
+      "values": {
+        "visualExposure": 1.0,
+        "visualSunIntensity": 1.55,
+        "visualAmbientIntensity": 1.5,
+        "visualReflection": 0.4,
+        "visualCarMetalness": 0.14,
+        "visualCarRoughness": 0.38,
+        "visualCarClearcoat": 0.18,
+        "visualTrackOpacity": 0.42,
+        "visualBloom": 0.0,
+        "visualTrackColor": "#E87A3E",
+        "visualOceanColor": "#35AEE0",
+        "visualSkyColor": "#9CD0F5"
+      }
+    },
+    {
+      "id": "golden-sunset",
+      "name": "Golden Sunset",
+      "lightingMode": "sunset",
+      "clearTrack": true,
+      "tags": ["sunset", "warm", "clear", "glow"],
+      "values": {
+        "visualExposure": 1.04,
+        "visualSunIntensity": 1.75,
+        "visualAmbientIntensity": 1.25,
+        "visualReflection": 0.65,
+        "visualCarMetalness": 0.25,
+        "visualCarRoughness": 0.32,
+        "visualCarClearcoat": 0.35,
+        "visualTrackOpacity": 0.44,
+        "visualBloom": 0.28,
+        "visualTrackColor": "#F06A3A",
+        "visualOceanColor": "#247BA0",
+        "visualSkyColor": "#F49D6E"
+      }
+    },
+    {
+      "id": "night-glow",
+      "name": "Night Lightbar Glow",
+      "lightingMode": "night",
+      "clearTrack": true,
+      "tags": ["night", "lightbars", "neon", "clear"],
+      "values": {
+        "visualExposure": 1.05,
+        "visualSunIntensity": 0.85,
+        "visualAmbientIntensity": 0.95,
+        "visualReflection": 0.72,
+        "visualCarMetalness": 0.32,
+        "visualCarRoughness": 0.28,
+        "visualCarClearcoat": 0.45,
+        "visualTrackOpacity": 0.48,
+        "visualBloom": 0.34,
+        "visualTrackColor": "#FF6B2B",
+        "visualOceanColor": "#0F3B5F",
+        "visualSkyColor": "#0F1B3D"
+      }
+    },
+    {
+      "id": "spectraflame",
+      "name": "Spectraflame Gloss",
+      "lightingMode": "day",
+      "clearTrack": true,
+      "tags": ["day", "gloss", "metallic", "clear"],
+      "values": {
+        "visualExposure": 1.04,
+        "visualSunIntensity": 1.85,
+        "visualAmbientIntensity": 1.3,
+        "visualReflection": 0.82,
+        "visualCarMetalness": 0.52,
+        "visualCarRoughness": 0.26,
+        "visualCarClearcoat": 0.5,
+        "visualTrackOpacity": 0.44,
+        "visualBloom": 0.2,
+        "visualTrackColor": "#E86A2A",
+        "visualOceanColor": "#249FD4",
+        "visualSkyColor": "#82C3F0"
+      }
+    },
+    {
+      "id": "cyan-crystal",
+      "name": "Cyan Crystal",
+      "lightingMode": "day",
+      "clearTrack": true,
+      "tags": ["day", "crystal", "cyan", "clear"],
+      "values": {
+        "visualExposure": 1.06,
+        "visualSunIntensity": 1.65,
+        "visualAmbientIntensity": 1.45,
+        "visualReflection": 0.6,
+        "visualCarMetalness": 0.22,
+        "visualCarRoughness": 0.32,
+        "visualCarClearcoat": 0.32,
+        "visualTrackOpacity": 0.36,
+        "visualBloom": 0.24,
+        "visualTrackColor": "#22C7E8",
+        "visualOceanColor": "#1E88E5",
+        "visualSkyColor": "#98D4FA"
+      }
+    },
+    {
+      "id": "solid-orange",
+      "name": "Classic Solid Orange",
+      "lightingMode": "day",
+      "clearTrack": false,
+      "tags": ["day", "solid", "classic", "matte"],
+      "values": {
+        "visualExposure": 1.02,
+        "visualSunIntensity": 1.48,
+        "visualAmbientIntensity": 1.55,
+        "visualReflection": 0.24,
+        "visualCarMetalness": 0.08,
+        "visualCarRoughness": 0.52,
+        "visualCarClearcoat": 0.06,
+        "visualTrackOpacity": 0.85,
+        "visualBloom": 0.0,
+        "visualTrackColor": "#EE8346",
+        "visualOceanColor": "#45BBE8",
+        "visualSkyColor": "#AED8F7"
+      }
+    },
+    {
+      "id": "holiday-crimson",
+      "name": "Holiday Crimson",
+      "lightingMode": "day",
+      "clearTrack": true,
+      "tags": ["day", "holiday", "christmas", "red"],
+      "values": {
+        "visualExposure": 1.0,
+        "visualSunIntensity": 1.55,
+        "visualAmbientIntensity": 1.5,
+        "visualReflection": 0.4,
+        "visualCarMetalness": 0.14,
+        "visualCarRoughness": 0.38,
+        "visualCarClearcoat": 0.18,
+        "visualTrackOpacity": 0.42,
+        "visualBloom": 0.0,
+        "visualTrackColor": "#D93829",
+        "visualOceanColor": "#2E9FD9",
+        "visualSkyColor": "#B3DEFA"
+      }
+    }
+  ],
+  "toyBoxes": [
+    {
+      "id": "rainbow-classic",
+      "name": "Rainbow Toy Box",
+      "description": "Colorful 6-car HotWheels pack on a wide mixed coastal track",
+      "tags": ["rainbow", "classic", "day"],
+      "trackStyleId": "mixed",
+      "length": "medium",
+      "width": "wide",
+      "elevation": "any",
+      "fleetId": "rainbow",
+      "carCount": 6,
+      "soundPackId": "plastic-toy",
+      "physicsProfileId": "classic",
+      "lookThemeId": "bright-toybox",
+      "cameraMode": "tv",
+      "sirenMode": "smart",
+      "emergencyLightsEnabled": true,
+      "simSpeed": 1.0
+    },
+    {
+      "id": "police-stunt-squad",
+      "name": "Police Stunt Squad",
+      "description": "Golden-hour interceptors blasting through multi-loop stunt parks",
+      "tags": ["police", "stunts", "sunset"],
+      "trackStyleId": "stunts",
+      "length": "medium",
+      "width": "medium",
+      "elevation": "downhill",
+      "fleetId": "police-chase",
+      "carCount": 8,
+      "soundPackId": "diecast-metal",
+      "physicsProfileId": "classic",
+      "lookThemeId": "golden-sunset",
+      "cameraMode": "auto",
+      "sirenMode": "smart",
+      "emergencyLightsEnabled": true,
+      "simSpeed": 1.0
+    },
+    {
+      "id": "rescue-hill-jumpers",
+      "name": "Rescue Hill Jumpers",
+      "description": "Emergency fleet soaring over big-air rolling hills and ski-jumps",
+      "tags": ["rescue", "emergency", "hill-jumps", "day"],
+      "trackStyleId": "hill-jumps",
+      "length": "medium",
+      "width": "medium",
+      "elevation": "downhill",
+      "fleetId": "emergency-mix",
+      "carCount": 6,
+      "soundPackId": "plastic-toy",
+      "physicsProfileId": "big-air",
+      "lookThemeId": "bright-toybox",
+      "cameraMode": "tv",
+      "sirenMode": "smart",
+      "emergencyLightsEnabled": true,
+      "simSpeed": 1.0
+    },
+    {
+      "id": "night-patrol-unit",
+      "name": "Night Patrol Unit",
+      "description": "Moonlit police squad sweeping down glowing curves with active sirens",
+      "tags": ["night", "police", "flow"],
+      "trackStyleId": "flow",
+      "length": "medium",
+      "width": "medium",
+      "elevation": "downhill",
+      "fleetId": "all-police",
+      "carCount": 6,
+      "soundPackId": "real-cars",
+      "physicsProfileId": "glued-rails",
+      "lookThemeId": "night-glow",
+      "cameraMode": "auto",
+      "sirenMode": "continuous",
+      "emergencyLightsEnabled": true,
+      "simSpeed": 1.0
+    },
+    {
+      "id": "monster-highway",
+      "name": "Monster Highway Pack",
+      "description": "10-truck stampede roaring down a marathon boosted ocean highway",
+      "tags": ["monster", "marathon", "highway", "fast"],
+      "trackStyleId": "highway",
+      "length": "marathon",
+      "width": "wide",
+      "elevation": "downhill",
+      "fleetId": "muscle-monster",
+      "carCount": 10,
+      "soundPackId": "real-cars",
+      "physicsProfileId": "classic",
+      "lookThemeId": "spectraflame",
+      "cameraMode": "auto",
+      "sirenMode": "off",
+      "emergencyLightsEnabled": true,
+      "simSpeed": 1.25
+    },
+    {
+      "id": "holiday-campers",
+      "name": "Holiday Camper Parade",
+      "description": "8 colorful Santa Campers cruising a festive crimson track",
+      "tags": ["christmas", "holiday", "camper"],
+      "trackStyleId": "mixed",
+      "length": "medium",
+      "width": "wide",
+      "elevation": "any",
+      "fleetId": "christmas-campers",
+      "carCount": 8,
+      "soundPackId": "plastic-toy",
+      "physicsProfileId": "classic",
+      "lookThemeId": "holiday-crimson",
+      "cameraMode": "tv",
+      "sirenMode": "off",
+      "emergencyLightsEnabled": true,
+      "simSpeed": 1.0
+    },
+    {
+      "id": "toddler-chill-cruise",
+      "name": "Toddler Slow-Mo Cruise",
+      "description": "Gentle slow-motion rainbow pack on wide, crystal-clear flowing curves",
+      "tags": ["chill", "toddler", "slow", "rainbow"],
+      "trackStyleId": "flow",
+      "length": "medium",
+      "width": "wide",
+      "elevation": "rolling",
+      "fleetId": "rainbow",
+      "carCount": 6,
+      "soundPackId": "plastic-toy",
+      "physicsProfileId": "glued-rails",
+      "lookThemeId": "cyan-crystal",
+      "cameraMode": "auto",
+      "sirenMode": "off",
+      "emergencyLightsEnabled": true,
+      "simSpeed": 0.5
     }
   ]
 }

@@ -1,0 +1,602 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jokjabre.github.io/Playhouse/tv-godot/assets/contracts/scene.schema.json",
+  "title": "Scene",
+  "description": "Canonical v5 Playhouse Scene contract shared by Root PWA (TypeScript/Vite) and Godot 4.4 (Android TV & Web/WASM). Composes the 4 pillars (Stage, Event, Finale, Toy Box) with interchangeable toyBox references (kit ID, kit ID + overrides, or inline sub-values) and sparse overrides.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "name",
+    "stage",
+    "event",
+    "finale",
+    "toyBox"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 5,
+      "default": 5,
+      "description": "Canonical Scene contract schema version (v5)."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Unique scene identifier."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "description": "Human-readable scene display name."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 140,
+      "description": "Short summary shown in Scene cards and community listings."
+    },
+    "builtIn": {
+      "type": "boolean",
+      "default": false,
+      "description": "True for curated built-in scenes shipped with the app."
+    },
+    "createdAt": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Creation timestamp in Unix epoch milliseconds."
+    },
+    "stage": {
+      "$ref": "#/$defs/StageRef"
+    },
+    "event": {
+      "$ref": "#/$defs/EventRef"
+    },
+    "finale": {
+      "$ref": "#/$defs/FinaleRef"
+    },
+    "toyBox": {
+      "$ref": "#/$defs/ToyBoxRef"
+    },
+    "overrides": {
+      "$ref": "#/$defs/SceneOverrides"
+    },
+    "lockedSeed": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "default": null,
+      "description": "Positive integer track RNG seed to lock layout, or null for fresh random layouts."
+    },
+    "autoVariety": {
+      "type": "boolean",
+      "default": false,
+      "description": "Automatically rotate track/scene variety between runs."
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 24
+      },
+      "description": "Searchable vibe/mood tags."
+    },
+    "thumbnailHint": {
+      "$ref": "#/$defs/ThumbnailHint"
+    }
+  },
+  "$defs": {
+    "StageRef": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "default": "over-sea",
+          "description": "Stage identifier matching scene-catalog.json stages[]."
+        },
+        "lighting": {
+          "type": "string",
+          "enum": ["day", "sunset", "night"],
+          "default": "day",
+          "description": "Time-of-day sky, sun, and ambient lighting mode."
+        }
+      }
+    },
+    "EventRef": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "default": "race",
+          "description": "Event rule identifier matching scene-catalog.json events[]."
+        },
+        "ruleConfig": {
+          "type": "object",
+          "additionalProperties": true,
+          "default": {},
+          "description": "Optional per-event rule overrides (e.g. laps, staggeredSolo). Unknown keys are preserved."
+        }
+      }
+    },
+    "FinaleRef": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "default": "water-splash",
+          "description": "Finale identifier matching scene-catalog.json finales[]."
+        },
+        "finaleConfig": {
+          "type": "object",
+          "additionalProperties": true,
+          "default": {},
+          "description": "Optional per-finale overrides (e.g. holdDurationSec, preferAdaptiveRig, shelfSlotCount). Unknown keys are preserved."
+        }
+      }
+    },
+    "ToyBoxRef": {
+      "description": "Interchangeable Toy Box reference: either a reusable toyBoxId string from scene-catalog.json toyBoxes[], an object referencing an id with sparse overrides, or a pure inline ToyBoxSpec.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        {
+          "$ref": "#/$defs/ToyBoxSpec"
+        }
+      ]
+    },
+    "ToyBoxSpec": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Inline Toy Box configuration or sparse overrides on top of a named toyBox kit.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "description": "Optional base toyBox kit ID from scene-catalog.json toyBoxes[]."
+        },
+        "trackStyleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "examples": ["mixed", "hill-jumps", "stunts", "flow", "twisty", "highway", "custom"]
+        },
+        "length": {
+          "type": "string",
+          "enum": ["short", "medium", "long", "marathon"]
+        },
+        "width": {
+          "type": "string",
+          "enum": ["single", "narrow", "medium", "wide"]
+        },
+        "elevation": {
+          "type": "string",
+          "enum": ["any", "downhill", "rolling", "flat"]
+        },
+        "fleetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "examples": [
+            "rainbow",
+            "police-chase",
+            "fire-rescue",
+            "emergency-mix",
+            "muscle-monster",
+            "all-police",
+            "christmas-campers",
+            "custom"
+          ]
+        },
+        "customFleetSlots": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/CustomFleetSlot"
+          }
+        },
+        "carCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "soundPackId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "examples": ["plastic-toy", "diecast-metal", "real-cars"]
+        },
+        "physicsProfileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "examples": ["classic", "big-air", "glued-rails", "bouncy-chaos", "free-physics"]
+        },
+        "lookThemeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "examples": [
+            "bright-toybox",
+            "golden-sunset",
+            "night-glow",
+            "spectraflame",
+            "cyan-crystal",
+            "solid-orange",
+            "holiday-crimson"
+          ]
+        },
+        "cameraMode": {
+          "type": "string",
+          "enum": ["auto", "tv", "chase", "front", "flyby", "hood", "custom"]
+        },
+        "sirenMode": {
+          "type": "string",
+          "enum": ["off", "smart", "continuous"]
+        },
+        "emergencyLightsEnabled": {
+          "type": "boolean"
+        },
+        "simSpeed": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 1.5,
+          "default": 1.0,
+          "description": "Normalized human playback speed multiplier (0.25x Toddler to 1.5x Turbo; 1.0x Normal)."
+        }
+      }
+    },
+    "SceneOverrides": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Optional fine-grained overrides applied after toyBox, physicsProfile, and lookTheme resolution.",
+      "properties": {
+        "customTrack": {
+          "$ref": "#/$defs/PartialCustomTrackConfig"
+        },
+        "customCamera": {
+          "$ref": "#/$defs/PartialCustomCameraRig"
+        },
+        "physics": {
+          "$ref": "#/$defs/PartialPhysicsConfig"
+        },
+        "customFleetSlots": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/CustomFleetSlot"
+          }
+        }
+      }
+    },
+    "CustomTrackConfig": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Procedural track piece weightings and dimensions.",
+      "required": [
+        "slopes",
+        "straights",
+        "hills",
+        "jumps",
+        "loops",
+        "turns",
+        "helixes",
+        "boosters",
+        "lengthMeters",
+        "elevationProfile"
+      ],
+      "properties": {
+        "slopes": { "type": "integer", "minimum": 0, "maximum": 10, "default": 6 },
+        "straights": { "type": "integer", "minimum": 0, "maximum": 10, "default": 5 },
+        "hills": { "type": "integer", "minimum": 0, "maximum": 10, "default": 4 },
+        "jumps": { "type": "integer", "minimum": 0, "maximum": 10, "default": 6 },
+        "loops": { "type": "integer", "minimum": 0, "maximum": 10, "default": 3 },
+        "turns": { "type": "integer", "minimum": 0, "maximum": 10, "default": 5 },
+        "helixes": { "type": "integer", "minimum": 0, "maximum": 10, "default": 2 },
+        "boosters": { "type": "integer", "minimum": 0, "maximum": 10, "default": 4 },
+        "lengthMeters": { "type": "integer", "minimum": 120, "maximum": 1000, "default": 340 },
+        "elevationProfile": {
+          "type": "string",
+          "enum": ["any", "downhill", "rolling", "flat"],
+          "default": "any"
+        }
+      }
+    },
+    "PartialCustomTrackConfig": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "slopes": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "straights": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "hills": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "jumps": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "loops": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "turns": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "helixes": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "boosters": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "lengthMeters": { "type": "integer", "minimum": 120, "maximum": 1000 },
+        "elevationProfile": {
+          "type": "string",
+          "enum": ["any", "downhill", "rolling", "flat"]
+        }
+      }
+    },
+    "CustomFleetSlot": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Individual vehicle appearance, unified emergency gear, driver pin, and slot randomization mode. Physics derive strictly from chassis; wheels are purely cosmetic.",
+      "required": [
+        "chassis",
+        "paintHex",
+        "accentHex",
+        "livery",
+        "wheels",
+        "emergencyGear"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "chassis": {
+          "type": "string",
+          "enum": [
+            "twin-mill",
+            "apex-proto",
+            "baja-gt",
+            "police-cruiser",
+            "fire-truck",
+            "ambulance",
+            "monster-truck",
+            "santa-camper"
+          ]
+        },
+        "paintHex": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "accentHex": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "livery": {
+          "type": "string",
+          "enum": [
+            "clean",
+            "rally-stripes",
+            "flames",
+            "checkered",
+            "police",
+            "fire-rescue",
+            "ambulance"
+          ]
+        },
+        "wheels": {
+          "type": "string",
+          "enum": ["chrome-5spoke", "redline", "aero-disc", "gold-mesh"],
+          "default": "chrome-5spoke",
+          "description": "Cosmetic rim style (zero physics effect)."
+        },
+        "emergencyGear": {
+          "type": "string",
+          "enum": ["none", "police", "fire", "ambulance", "hazard"],
+          "default": "none",
+          "description": "Unified roof lightbar + matching siren gear."
+        },
+        "slotMode": {
+          "type": "string",
+          "enum": ["fixed", "random-paint", "random-car", "random-racer", "random-emergency"],
+          "default": "fixed",
+          "description": "Slot randomization mode applied on round build."
+        },
+        "isDriver": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "CustomCameraRig": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "User-configurable camera rig used when cameraMode is 'custom'.",
+      "required": [
+        "anchor",
+        "motion",
+        "side",
+        "height",
+        "back",
+        "fov",
+        "orbitSpeed",
+        "lookAhead"
+      ],
+      "properties": {
+        "anchor": {
+          "type": "string",
+          "enum": ["pack", "lead-car", "player-car", "track-side"],
+          "default": "pack"
+        },
+        "motion": {
+          "type": "string",
+          "enum": ["follow", "orbit", "pass-by"],
+          "default": "follow"
+        },
+        "side": { "type": "number", "minimum": -18, "maximum": 18, "default": 8.5 },
+        "height": { "type": "number", "minimum": 1.5, "maximum": 24, "default": 7.5 },
+        "back": { "type": "number", "minimum": -16, "maximum": 24, "default": 6.5 },
+        "fov": { "type": "number", "minimum": 28, "maximum": 78, "default": 46 },
+        "orbitSpeed": { "type": "number", "minimum": -2.0, "maximum": 2.0, "default": 0.45 },
+        "lookAhead": { "type": "number", "minimum": 0, "maximum": 18, "default": 3.0 }
+      }
+    },
+    "PartialCustomCameraRig": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "anchor": { "type": "string", "enum": ["pack", "lead-car", "player-car", "track-side"] },
+        "motion": { "type": "string", "enum": ["follow", "orbit", "pass-by"] },
+        "side": { "type": "number", "minimum": -18, "maximum": 18 },
+        "height": { "type": "number", "minimum": 1.5, "maximum": 24 },
+        "back": { "type": "number", "minimum": -16, "maximum": 24 },
+        "fov": { "type": "number", "minimum": 28, "maximum": 78 },
+        "orbitSpeed": { "type": "number", "minimum": -2.0, "maximum": 2.0 },
+        "lookAhead": { "type": "number", "minimum": 0, "maximum": 18 }
+      }
+    },
+    "PhysicsConfig": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Resolved simulation physics, track width/rails, playback speed, and visual material/lighting tuning.",
+      "required": [
+        "gravity",
+        "carWeight",
+        "rollingResistance",
+        "airDrag",
+        "downforce",
+        "crestGrip",
+        "lateralDamping",
+        "sideSlideScale",
+        "edgeAvoidance",
+        "bounceRestitution",
+        "angularDamping",
+        "flipPrevention",
+        "railHeight",
+        "railVaultThreshold",
+        "preventFallOffTrack",
+        "boosterStrength",
+        "rubberBanding",
+        "minCarSpeed",
+        "trackLanes",
+        "clearTrack",
+        "simSpeed",
+        "lightingMode",
+        "visualExposure",
+        "visualSunIntensity",
+        "visualAmbientIntensity",
+        "visualReflection",
+        "visualCarMetalness",
+        "visualCarRoughness",
+        "visualCarClearcoat",
+        "visualTrackOpacity",
+        "visualBloom",
+        "visualTrackColor",
+        "visualOceanColor",
+        "visualSkyColor"
+      ],
+      "properties": {
+        "gravity": { "type": "number", "minimum": 6, "maximum": 32, "default": 19.0 },
+        "carWeight": { "type": "number", "minimum": 0.5, "maximum": 2.0, "default": 1.35 },
+        "rollingResistance": { "type": "number", "minimum": 0.1, "maximum": 2.5, "default": 0.8 },
+        "airDrag": { "type": "number", "minimum": 0.1, "maximum": 2.5, "default": 0.85 },
+        "downforce": { "type": "number", "minimum": 0.0, "maximum": 2.5, "default": 0.5 },
+        "crestGrip": { "type": "number", "minimum": 0.0, "maximum": 25.0, "default": 24.0 },
+        "lateralDamping": { "type": "number", "minimum": 0.2, "maximum": 3.0, "default": 2.0 },
+        "sideSlideScale": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0 },
+        "edgeAvoidance": { "type": "number", "minimum": 0.0, "maximum": 1.5, "default": 0.75 },
+        "bounceRestitution": { "type": "number", "minimum": 0.05, "maximum": 0.85, "default": 0.09 },
+        "angularDamping": { "type": "number", "minimum": 0.1, "maximum": 2.5, "default": 1.6 },
+        "flipPrevention": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.5 },
+        "railHeight": { "type": "number", "minimum": 0.25, "maximum": 1.0, "default": 0.87 },
+        "railVaultThreshold": { "type": "number", "minimum": 5.0, "maximum": 25.0, "default": 12.5 },
+        "preventFallOffTrack": { "type": "boolean", "default": true },
+        "boosterStrength": { "type": "number", "minimum": 0.5, "maximum": 1.6, "default": 1.35 },
+        "rubberBanding": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.9 },
+        "minCarSpeed": { "type": "number", "minimum": 0.0, "maximum": 18.0, "default": 12.5 },
+        "trackLanes": { "type": "integer", "minimum": 1, "maximum": 10, "default": 7 },
+        "clearTrack": { "type": "boolean", "default": true },
+        "simSpeed": { "type": "number", "minimum": 0.25, "maximum": 1.5, "default": 1.0 },
+        "lightingMode": { "type": "string", "enum": ["day", "sunset", "night"], "default": "day" },
+        "visualExposure": { "type": "number", "minimum": 0.7, "maximum": 1.8, "default": 1.0 },
+        "visualSunIntensity": { "type": "number", "minimum": 0.6, "maximum": 3.2, "default": 1.55 },
+        "visualAmbientIntensity": { "type": "number", "minimum": 0.5, "maximum": 2.2, "default": 1.5 },
+        "visualReflection": { "type": "number", "minimum": 0.0, "maximum": 1.5, "default": 0.4 },
+        "visualCarMetalness": { "type": "number", "minimum": 0.0, "maximum": 0.85, "default": 0.14 },
+        "visualCarRoughness": { "type": "number", "minimum": 0.12, "maximum": 0.85, "default": 0.38 },
+        "visualCarClearcoat": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.18 },
+        "visualTrackOpacity": { "type": "number", "minimum": 0.15, "maximum": 0.85, "default": 0.42 },
+        "visualBloom": { "type": "number", "minimum": 0.0, "maximum": 0.6, "default": 0.0 },
+        "visualTrackColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "default": "#E87A3E" },
+        "visualOceanColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "default": "#35AEE0" },
+        "visualSkyColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "default": "#9CD0F5" }
+      }
+    },
+    "PartialPhysicsConfig": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "gravity": { "type": "number", "minimum": 6, "maximum": 32 },
+        "carWeight": { "type": "number", "minimum": 0.5, "maximum": 2.0 },
+        "rollingResistance": { "type": "number", "minimum": 0.1, "maximum": 2.5 },
+        "airDrag": { "type": "number", "minimum": 0.1, "maximum": 2.5 },
+        "downforce": { "type": "number", "minimum": 0.0, "maximum": 2.5 },
+        "crestGrip": { "type": "number", "minimum": 0.0, "maximum": 25.0 },
+        "lateralDamping": { "type": "number", "minimum": 0.2, "maximum": 3.0 },
+        "sideSlideScale": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "edgeAvoidance": { "type": "number", "minimum": 0.0, "maximum": 1.5 },
+        "bounceRestitution": { "type": "number", "minimum": 0.05, "maximum": 0.85 },
+        "angularDamping": { "type": "number", "minimum": 0.1, "maximum": 2.5 },
+        "flipPrevention": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "railHeight": { "type": "number", "minimum": 0.25, "maximum": 1.0 },
+        "railVaultThreshold": { "type": "number", "minimum": 5.0, "maximum": 25.0 },
+        "preventFallOffTrack": { "type": "boolean" },
+        "boosterStrength": { "type": "number", "minimum": 0.5, "maximum": 1.6 },
+        "rubberBanding": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "minCarSpeed": { "type": "number", "minimum": 0.0, "maximum": 18.0 },
+        "trackLanes": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "clearTrack": { "type": "boolean" },
+        "simSpeed": { "type": "number", "minimum": 0.25, "maximum": 1.5 },
+        "lightingMode": { "type": "string", "enum": ["day", "sunset", "night"] },
+        "visualExposure": { "type": "number", "minimum": 0.7, "maximum": 1.8 },
+        "visualSunIntensity": { "type": "number", "minimum": 0.6, "maximum": 3.2 },
+        "visualAmbientIntensity": { "type": "number", "minimum": 0.5, "maximum": 2.2 },
+        "visualReflection": { "type": "number", "minimum": 0.0, "maximum": 1.5 },
+        "visualCarMetalness": { "type": "number", "minimum": 0.0, "maximum": 0.85 },
+        "visualCarRoughness": { "type": "number", "minimum": 0.12, "maximum": 0.85 },
+        "visualCarClearcoat": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "visualTrackOpacity": { "type": "number", "minimum": 0.15, "maximum": 0.85 },
+        "visualBloom": { "type": "number", "minimum": 0.0, "maximum": 0.6 },
+        "visualTrackColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "visualOceanColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "visualSkyColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+      }
+    },
+    "ThumbnailHint": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Optional visual hints for Scene cards.",
+      "properties": {
+        "accentHex": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "badgeLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    }
+  }
+}

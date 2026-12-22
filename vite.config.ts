@@ -734,6 +734,7 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
+        '@contracts': path.resolve(import.meta.dirname, 'tv-godot/assets/contracts'),
       },
     },
     build: {

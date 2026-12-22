@@ -1,0 +1,365 @@
+{
+  "schemaVersion": 5,
+  "factoryScene": {
+    "schemaVersion": 5,
+    "id": "factory-default",
+    "name": "Rainbow Ocean Splash",
+    "description": "Bright toy-box race pack with ocean splashdown",
+    "builtIn": true,
+    "stage": {
+      "id": "over-sea",
+      "lighting": "day"
+    },
+    "event": {
+      "id": "race",
+      "ruleConfig": {}
+    },
+    "finale": {
+      "id": "water-splash",
+      "finaleConfig": {}
+    },
+    "toyBox": "rainbow-classic",
+    "tags": ["day", "rainbow", "classic", "water"],
+    "thumbnailHint": {
+      "accentHex": "#E87A3E",
+      "badgeLabel": "CLASSIC",
+      "icon": "water-splash"
+    }
+  },
+  "builtinScenes": [
+    {
+      "schemaVersion": 5,
+      "id": "builtin-tv-rainbow",
+      "name": "Rainbow Ocean Splash",
+      "description": "Classic colorful 6-car coastal parade on a wide 7-lane track",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": "rainbow-classic",
+      "tags": ["day", "rainbow", "classic", "water"],
+      "thumbnailHint": {
+        "accentHex": "#E87A3E",
+        "badgeLabel": "CLASSIC",
+        "icon": "water-splash"
+      }
+    },
+    {
+      "schemaVersion": 5,
+      "id": "builtin-police-sunset",
+      "name": "Police Sunset Stunts",
+      "description": "Golden-hour interceptors blasting through multi-loop stunt parks",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "sunset"
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "id": "police-stunt-squad",
+        "simSpeed": 1.0
+      },
+      "overrides": {
+        "physics": {
+          "trackLanes": 6
+        },
+        "customTrack": {
+          "lengthMeters": 360
+        }
+      },
+      "tags": ["sunset", "police", "stunts", "water"],
+      "thumbnailHint": {
+        "accentHex": "#F06A3A",
+        "badgeLabel": "STUNTS",
+        "icon": "stunts"
+      }
+    },
+    {
+      "schemaVersion": 5,
+      "id": "builtin-one-by-one-show",
+      "name": "One-by-One Hill Show",
+      "description": "Spotlight solo runs over big-air rolling hills and ski-jumps with emergency fleet",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "event": {
+        "id": "show",
+        "ruleConfig": {
+          "staggeredSolo": true
+        }
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": "rescue-hill-jumpers",
+      "overrides": {
+        "physics": {
+          "trackLanes": 6
+        }
+      },
+      "tags": ["day", "show", "hill-jumps", "rescue", "water"],
+      "thumbnailHint": {
+        "accentHex": "#38BDF8",
+        "badgeLabel": "SHOW",
+        "icon": "hill-jumps"
+      }
+    },
+    {
+      "schemaVersion": 5,
+      "id": "builtin-night-patrol",
+      "name": "Night Patrol Flow",
+      "description": "Moonlit sweeping flow track with glowing red-and-blue lightbars",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "night"
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": "night-patrol-unit",
+      "overrides": {
+        "physics": {
+          "trackLanes": 6
+        },
+        "customTrack": {
+          "lengthMeters": 380
+        }
+      },
+      "tags": ["night", "police", "flow", "water"],
+      "thumbnailHint": {
+        "accentHex": "#3B82F6",
+        "badgeLabel": "NIGHT",
+        "icon": "police"
+      }
+    },
+    {
+      "schemaVersion": 5,
+      "id": "builtin-highway-marathon",
+      "name": "Monster Highway Marathon",
+      "description": "10-truck stampede down a 760m boosted 8-lane ocean highway",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "id": "monster-highway",
+        "carCount": 10,
+        "simSpeed": 1.25
+      },
+      "overrides": {
+        "physics": {
+          "trackLanes": 8
+        },
+        "customTrack": {
+          "lengthMeters": 760
+        }
+      },
+      "tags": ["day", "monster", "marathon", "water"],
+      "thumbnailHint": {
+        "accentHex": "#16A34A",
+        "badgeLabel": "TURBO",
+        "icon": "highway"
+      }
+    },
+    {
+      "schemaVersion": 5,
+      "id": "builtin-fire-rescue",
+      "name": "Fire & Rescue Photoshoot",
+      "description": "Fire engines and ambulances racing over sunset hills to the spotlight pad",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "sunset"
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "photoshoot-stop",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "trackStyleId": "hill-jumps",
+        "length": "medium",
+        "width": "medium",
+        "elevation": "downhill",
+        "fleetId": "fire-rescue",
+        "carCount": 6,
+        "soundPackId": "diecast-metal",
+        "physicsProfileId": "classic",
+        "lookThemeId": "golden-sunset",
+        "cameraMode": "tv",
+        "sirenMode": "smart",
+        "emergencyLightsEnabled": true,
+        "simSpeed": 1.0
+      },
+      "overrides": {
+        "physics": {
+          "trackLanes": 6
+        }
+      },
+      "tags": ["sunset", "fire", "rescue", "photoshoot"],
+      "thumbnailHint": {
+        "accentHex": "#DC2626",
+        "badgeLabel": "RESCUE",
+        "icon": "photoshoot-stop"
+      }
+    },
+    {
+      "schemaVersion": 5,
+      "id": "builtin-christmas-parade",
+      "name": "Christmas Camper Shelf",
+      "description": "8 colorful Santa Campers racing into the collector shelf display",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "shelf-slot",
+        "finaleConfig": {}
+      },
+      "toyBox": "holiday-campers",
+      "overrides": {
+        "physics": {
+          "trackLanes": 8
+        }
+      },
+      "tags": ["christmas", "holiday", "shelf"],
+      "thumbnailHint": {
+        "accentHex": "#D93829",
+        "badgeLabel": "SHELF",
+        "icon": "shelf-slot"
+      }
+    },
+    {
+      "schemaVersion": 5,
+      "id": "builtin-circuit-flow",
+      "name": "Coastal Flow Circuit",
+      "description": "3-lap closed circuit of sweeping banked curves with a splash spur finale",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "event": {
+        "id": "circuit",
+        "ruleConfig": {
+          "laps": 3
+        }
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "trackStyleId": "flow",
+        "length": "medium",
+        "width": "medium",
+        "elevation": "rolling",
+        "fleetId": "rainbow",
+        "carCount": 6,
+        "soundPackId": "plastic-toy",
+        "physicsProfileId": "glued-rails",
+        "lookThemeId": "bright-toybox",
+        "cameraMode": "auto",
+        "sirenMode": "off",
+        "emergencyLightsEnabled": true,
+        "simSpeed": 1.0
+      },
+      "overrides": {
+        "physics": {
+          "trackLanes": 6
+        },
+        "customTrack": {
+          "lengthMeters": 360
+        }
+      },
+      "tags": ["day", "circuit", "flow", "water"],
+      "thumbnailHint": {
+        "accentHex": "#0EA5E9",
+        "badgeLabel": "3 LAPS",
+        "icon": "circuit"
+      }
+    },
+    {
+      "schemaVersion": 5,
+      "id": "builtin-twisty-endless",
+      "name": "Endless Twisty Run",
+      "description": "Infinite sunset hairpins and S-chicanes at a relaxed cruising pace",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "sunset"
+      },
+      "event": {
+        "id": "endless",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "none",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "trackStyleId": "twisty",
+        "length": "medium",
+        "width": "medium",
+        "elevation": "rolling",
+        "fleetId": "rainbow",
+        "carCount": 6,
+        "soundPackId": "plastic-toy",
+        "physicsProfileId": "glued-rails",
+        "lookThemeId": "golden-sunset",
+        "cameraMode": "auto",
+        "sirenMode": "off",
+        "emergencyLightsEnabled": true,
+        "simSpeed": 0.75
+      },
+      "tags": ["sunset", "endless", "twisty", "chill"],
+      "thumbnailHint": {
+        "accentHex": "#F59E0B",
+        "badgeLabel": "CHILL",
+        "icon": "endless"
+      }
+    }
+  ]
+}
