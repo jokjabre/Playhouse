@@ -1,23 +1,23 @@
-import { RotateCcw } from 'lucide-react';
-import type { CustomTrackConfig } from '../../types';
-import { DEFAULT_CUSTOM_TRACK_CONFIG } from '../../storage';
+import { Shield, ShieldOff } from 'lucide-react';
+import { getAllowedElevations, getEventMeta, getStageMeta, SCENE_CATALOG } from '../../storage';
+import type { CustomTrackConfig, ElevationProfile } from '../../types';
 
 interface CustomTrackSlidersProps {
-  config: CustomTrackConfig;
-  onChange: (next: CustomTrackConfig) => void;
-  hideFinishControls?: boolean;
-  compact?: boolean;
+  customTrack: CustomTrackConfig;
+  trackLanes: number;
+  preventFallOffTrack: boolean;
+  stageId: string;
+  eventId: string;
+  showFeatureChips?: boolean;
+  onChangeCustomTrack: (patch: Partial<CustomTrackConfig>, forceCustom?: boolean) => void;
+  onChangeLanes: (lanes: number) => void;
+  onChangeGuardrails: (safe: boolean) => void;
 }
 
-const ELEMENT_SLIDERS: Array<{
-  key: keyof Pick<
-    CustomTrackConfig,
-    'slopes' | 'straights' | 'hills' | 'jumps' | 'loops' | 'turns' | 'helixes' | 'boosters'
-  >;
-  label: string;
-}> = [
-  { key: 'slopes', label: 'Slopes' },
-  { key: 'straights', label: 'Straights' },
+type FeatureKey = 'hills' | 'jumps' | 'loops' | 'turns' | 'helixes' | 'boosters';
+type StepLevel = 'off' | 'some' | 'lots';
+
+const FEATURE_ROWS: ReadonlyArray<{ key: FeatureKey; label: string }> = [
   { key: 'hills', label: 'Hills' },
   { key: 'jumps', label: 'Jumps' },
   { key: 'loops', label: 'Loops' },
@@ -26,147 +26,202 @@ const ELEMENT_SLIDERS: Array<{
   { key: 'boosters', label: 'Boosters' },
 ];
 
+const STEP_LEVELS: ReadonlyArray<{ id: StepLevel; label: string; value: number }> = [
+  { id: 'off', label: 'Off', value: 0 },
+  { id: 'some', label: 'Some', value: 4 },
+  { id: 'lots', label: 'Lots', value: 9 },
+];
+
+const ELEVATION_OPTIONS: ReadonlyArray<{ id: ElevationProfile; label: string }> = [
+  { id: 'any', label: 'Auto' },
+  { id: 'downhill', label: 'Downhill' },
+  { id: 'rolling', label: 'Rolling' },
+  { id: 'flat', label: 'Flat' },
+];
+
+function valueToStepLevel(val: number): StepLevel {
+  if (val <= 0) return 'off';
+  if (val <= 6) return 'some';
+  return 'lots';
+}
+
 export function CustomTrackSliders({
-  config,
-  onChange,
-  hideFinishControls = false,
-  compact = false,
+  customTrack,
+  trackLanes,
+  preventFallOffTrack,
+  stageId,
+  eventId,
+  showFeatureChips = true,
+  onChangeCustomTrack,
+  onChangeLanes,
+  onChangeGuardrails,
 }: CustomTrackSlidersProps) {
-  const updateField = <K extends keyof CustomTrackConfig>(key: K, value: CustomTrackConfig[K]) => {
-    onChange({ ...config, [key]: value });
-  };
-
-  const handleZeroElements = () => {
-    onChange({
-      ...config,
-      slopes: 0,
-      straights: 0,
-      hills: 0,
-      jumps: 0,
-      loops: 0,
-      turns: 0,
-      helixes: 0,
-      boosters: 0,
-    });
-  };
-
-  const handleResetDefaults = () => {
-    onChange({ ...DEFAULT_CUSTOM_TRACK_CONFIG });
-  };
+  const stageMeta = getStageMeta(stageId);
+  const eventMeta = getEventMeta(eventId);
+  const allowedElevations = getAllowedElevations(eventMeta, stageMeta, SCENE_CATALOG);
+  const currentElevation: ElevationProfile = customTrack.elevationProfile ?? 'any';
 
   return (
-    <div
-      className={`rounded-md border border-sky-500/35 bg-slate-900/85 ${
-        compact ? 'p-2 mt-1.5' : 'p-2.5 mt-2'
-      }`}
-      data-custom-track-sliders="true"
-    >
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <span className="text-[10px] font-display font-bold uppercase tracking-wider text-sky-300">
-          Custom Track Elements
-        </span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={handleZeroElements}
-            className="min-h-[36px] px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-300 cursor-pointer"
-          >
-            All 0
-          </button>
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            className="min-h-[36px] flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-300 cursor-pointer"
-            title="Reset custom sliders to balanced defaults"
-          >
-            <RotateCcw className="w-2.5 h-2.5" />
-            <span>Reset</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2">
-        {ELEMENT_SLIDERS.map(({ key, label }) => {
-          const val = config[key];
-          return (
-            <div key={key} className="flex flex-col">
-              <div className="flex items-center justify-between text-[10px] mb-0.5">
-                <label
-                  htmlFor={`custom-track-${key}`}
-                  className={val === 0 ? 'text-slate-500 font-medium' : 'text-slate-200 font-semibold'}
-                >
-                  {label}
-                </label>
-                <span
-                  className={`font-telemetry font-bold ${
-                    val === 0 ? 'text-slate-500' : 'text-[#FACC15]'
-                  }`}
-                >
-                  {val === 0 ? 'Off' : val}
-                </span>
-              </div>
-              <input
-                id={`custom-track-${key}`}
-                type="range"
-                min={0}
-                max={10}
-                step={1}
-                value={val}
-                onChange={(e) => updateField(key, Number(e.target.value))}
-                className="sim-slider w-full cursor-pointer"
-              />
-            </div>
-          );
-        })}
-      </div>
-
-      {!hideFinishControls && (
-        <div className="space-y-2.5 mt-2.5 pt-2.5 border-t border-slate-700/80">
-          <div className="flex flex-col">
-            <div className="flex items-center justify-between text-[10px] mb-0.5">
-              <label htmlFor="custom-track-length" className="text-slate-200 font-semibold">
-                Length
-              </label>
-              <span className="font-telemetry font-bold text-sky-300">{config.lengthMeters}m</span>
-            </div>
-            <input
-              id="custom-track-length"
-              type="range"
-              min={120}
-              max={1000}
-              step={20}
-              value={config.lengthMeters}
-              onChange={(e) => updateField('lengthMeters', Number(e.target.value))}
-              className="sim-slider w-full cursor-pointer"
-            />
+    <div className="space-y-4">
+      {/* 3-Step Custom Track Feature Chips (Off / Some / Lots) */}
+      {showFeatureChips && (
+        <div className="space-y-2">
+          <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
+            Track Pieces
           </div>
-
-          <div className="flex flex-col">
-            <div className="flex items-center justify-between text-[10px] mb-0.5">
-              <label htmlFor="custom-track-ocean-jump" className="text-slate-200 font-semibold">
-                Ocean Jump
-              </label>
-              <span
-                className={`font-telemetry font-bold ${
-                  config.oceanJump === 0 ? 'text-slate-400' : 'text-sky-300'
-                }`}
-              >
-                {config.oceanJump === 0 ? 'Chute' : `Ramp ${config.oceanJump}`}
-              </span>
-            </div>
-            <input
-              id="custom-track-ocean-jump"
-              type="range"
-              min={0}
-              max={10}
-              step={1}
-              value={config.oceanJump}
-              onChange={(e) => updateField('oceanJump', Number(e.target.value))}
-              className="sim-slider w-full cursor-pointer"
-            />
+          <div className="space-y-1.5">
+            {FEATURE_ROWS.map((row) => {
+              const currentLevel = valueToStepLevel(customTrack[row.key]);
+              return (
+                <div
+                  key={row.key}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-slate-900/70 border border-slate-800 px-3 py-1.5"
+                >
+                  <span className="text-xs font-semibold text-slate-200">{row.label}</span>
+                  <div className="grid grid-cols-3 gap-1" role="group" aria-label={row.label}>
+                    {STEP_LEVELS.map((step) => {
+                      const active = currentLevel === step.id;
+                      return (
+                        <button
+                          key={step.id}
+                          type="button"
+                          data-testid={`custom-track-${row.key}-${step.id}`}
+                          aria-pressed={active}
+                          onClick={() => onChangeCustomTrack({ [row.key]: step.value }, true)}
+                          className={`min-h-[30px] min-w-[50px] px-2 rounded-lg border text-[11px] font-display font-bold cursor-pointer transition-colors ${
+                            active
+                              ? step.id === 'off'
+                                ? 'bg-slate-700 border-slate-500 text-white'
+                                : 'bg-[#FF5A0A] border-[#FF8547] text-white'
+                              : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-white hover:bg-slate-700'
+                          }`}
+                        >
+                          {step.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
+
+      {/* Track Length (120–1000m) */}
+      <div className="space-y-1">
+        <div className="flex items-baseline justify-between text-xs">
+          <label htmlFor="workshop-track-length" className="font-semibold text-slate-200">
+            Track Length
+          </label>
+          <span className="font-telemetry font-bold text-[#FACC15]">
+            {Math.round(customTrack.lengthMeters)}m
+          </span>
+        </div>
+        <input
+          id="workshop-track-length"
+          data-testid="workshop-track-length"
+          type="range"
+          min={120}
+          max={1000}
+          step={20}
+          value={Math.max(120, Math.min(1000, customTrack.lengthMeters))}
+          onChange={(e) => onChangeCustomTrack({ lengthMeters: Number(e.target.value) }, false)}
+          className="sim-slider w-full cursor-pointer"
+        />
+      </div>
+
+      {/* Single Track Width Slider (1–10 lanes) */}
+      <div className="space-y-1">
+        <div className="flex items-baseline justify-between text-xs">
+          <label htmlFor="workshop-track-lanes" className="font-semibold text-slate-200">
+            Track Width
+          </label>
+          <span className="font-telemetry font-bold text-[#FACC15]">
+            {Math.round(trackLanes)} {Math.round(trackLanes) === 1 ? 'lane' : 'lanes'}
+          </span>
+        </div>
+        <input
+          id="workshop-track-lanes"
+          data-testid="workshop-track-lanes"
+          type="range"
+          min={1}
+          max={10}
+          step={1}
+          value={Math.max(1, Math.min(10, Math.round(trackLanes)))}
+          onChange={(e) => onChangeLanes(Number(e.target.value))}
+          className="sim-slider w-full cursor-pointer"
+        />
+      </div>
+
+      {/* Elevation Profile */}
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
+          Elevation
+        </div>
+        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Elevation profile">
+          {ELEVATION_OPTIONS.map((opt) => {
+            const active = currentElevation === opt.id;
+            const allowed = opt.id === 'any' || allowedElevations.includes(opt.id);
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`workshop-elevation-${opt.id}`}
+                aria-pressed={active}
+                disabled={!allowed}
+                onClick={() => onChangeCustomTrack({ elevationProfile: opt.id }, false)}
+                className={`min-h-[36px] rounded-xl border text-xs font-display font-bold transition-colors ${
+                  active
+                    ? 'bg-sky-600 border-sky-400 text-white cursor-pointer'
+                    : allowed
+                      ? 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700 cursor-pointer'
+                      : 'bg-slate-900/50 border-slate-800 text-slate-600 cursor-not-allowed'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Guardrails (Safe / Open) */}
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
+          Guardrails
+        </div>
+        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Guardrails">
+          <button
+            type="button"
+            data-testid="workshop-guardrails-safe"
+            aria-pressed={preventFallOffTrack}
+            onClick={() => onChangeGuardrails(true)}
+            className={`min-h-[40px] rounded-xl border text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              preventFallOffTrack
+                ? 'bg-emerald-600 border-emerald-400 text-white'
+                : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'
+            }`}
+          >
+            <Shield className="w-3.5 h-3.5 shrink-0" />
+            <span>Safe Walls</span>
+          </button>
+          <button
+            type="button"
+            data-testid="workshop-guardrails-open"
+            aria-pressed={!preventFallOffTrack}
+            onClick={() => onChangeGuardrails(false)}
+            className={`min-h-[40px] rounded-xl border text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              !preventFallOffTrack
+                ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
+                : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'
+            }`}
+          >
+            <ShieldOff className="w-3.5 h-3.5 shrink-0" />
+            <span>Open Vaults</span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

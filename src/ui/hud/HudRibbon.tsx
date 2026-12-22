@@ -23,7 +23,7 @@ import { CapturePopover } from './CapturePopover';
 import { DRIVE_META, LIGHTING_META, SIREN_LABELS, pillBtnBase } from './hudStyles';
 
 interface HudRibbonProps {
-  showName: string;
+  sceneName: string;
   cameraMode: CameraMode;
   driveMode: DriveMode;
   isPaused?: boolean;
@@ -38,7 +38,7 @@ interface HudRibbonProps {
   recorderStatus?: RecorderStatus;
   recordedSeconds?: number;
   hideBar: boolean;
-  onOpenLineup: () => void;
+  onOpenScenes: () => void;
   onTogglePause: () => void;
   onRestart?: () => void;
   onShuffleTrack: () => void;
@@ -61,11 +61,11 @@ function RibbonDivider() {
 }
 
 export function HudRibbon({
-  showName,
+  sceneName,
   cameraMode,
   driveMode,
   isPaused = false,
-  simSpeed = 0.8,
+  simSpeed = 1.0,
   lightingMode = 'day',
   hasEmergencyVehicles = false,
   sirenMode = 'smart',
@@ -76,7 +76,7 @@ export function HudRibbon({
   recorderStatus = 'idle',
   recordedSeconds = 0,
   hideBar,
-  onOpenLineup,
+  onOpenScenes,
   onTogglePause,
   onRestart,
   onShuffleTrack,
@@ -114,13 +114,13 @@ export function HudRibbon({
       <button
         type="button"
         data-testid="hud-show-badge"
-        aria-label={`Active Scene: ${showName}. Open Scene`}
-        title={`Scene: ${showName}`}
-        onClick={onOpenLineup}
+        aria-label={`Active Scene: ${sceneName}. Open Scenes`}
+        title={`Scenes: ${sceneName}`}
+        onClick={onOpenScenes}
         className={`${pillBtnBase} min-w-0 max-w-[140px] lg:max-w-[165px] xl:max-w-[190px] px-2 lg:px-2.5 bg-slate-800/75 hover:bg-slate-700/90 border border-white/10 text-white`}
       >
         <span className="w-2 h-2 rounded-full bg-[#FF5A0A] shrink-0" aria-hidden="true" />
-        <span className="truncate">{showName}</span>
+        <span className="truncate">{sceneName}</span>
         <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
       </button>
 

@@ -1,6 +1,5 @@
 import { Copy, Dices, Plus, Star, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { countRandomizedFields } from '../../entities';
 import type { CustomFleetSlot } from '../../types';
 import { getChassisShortLabel, QUICK_ADD_VEHICLES } from './garageOptions';
 
@@ -35,10 +34,10 @@ export function GarageRosterStrip({
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full rounded-xl bg-slate-900/88 backdrop-blur-md border border-white/15 px-2 py-1.5 shadow-lg">
         {slots.map((slot, idx) => {
           const active = idx === selectedSlotIndex;
-          const randomCount = countRandomizedFields(slot);
-          const paintIsRandom = slot.fieldModes?.paintHex === 'random-all';
+          const mode = slot.slotMode ?? 'fixed';
+          const isRandomized = mode !== 'fixed';
           const chassisIsRandom =
-            slot.fieldModes?.chassis !== undefined && slot.fieldModes.chassis !== 'fixed';
+            mode === 'random-car' || mode === 'random-racer' || mode === 'random-emergency';
           const label =
             slot.name?.trim() ||
             (chassisIsRandom ? 'Random' : getChassisShortLabel(slot.chassis));
@@ -60,7 +59,7 @@ export function GarageRosterStrip({
               <span
                 className="w-3 h-3 rounded-full border border-white/35 shrink-0 inline-flex items-center justify-center"
                 style={
-                  paintIsRandom
+                  isRandomized
                     ? {
                         background:
                           'conic-gradient(#EF4444, #F59E0B, #10B981, #3B82F6, #A855F7, #EF4444)',
@@ -75,14 +74,8 @@ export function GarageRosterStrip({
                   aria-label="Pinned Driver"
                 />
               )}
-              {randomCount > 0 && (
-                <span
-                  title={`${randomCount} randomized setting${randomCount === 1 ? '' : 's'}`}
-                  className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1 py-0.2 text-[10px] font-telemetry text-amber-200 shrink-0"
-                >
-                  <Dices className="w-2.5 h-2.5" />
-                  {randomCount}
-                </span>
+              {isRandomized && (
+                <Dices className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
               )}
             </button>
           );
@@ -90,7 +83,6 @@ export function GarageRosterStrip({
 
         <div className="h-5 w-px bg-white/15 mx-0.5 shrink-0" aria-hidden="true" />
 
-        {/* Add slot button */}
         <button
           type="button"
           data-testid="garage-add-slot"
@@ -107,7 +99,6 @@ export function GarageRosterStrip({
           <span>Add</span>
         </button>
 
-        {/* Duplicate active slot */}
         <button
           type="button"
           data-testid="garage-duplicate-slot"
@@ -127,7 +118,6 @@ export function GarageRosterStrip({
           <span className="hidden sm:inline">Duplicate</span>
         </button>
 
-        {/* Delete active slot */}
         <button
           type="button"
           data-testid="garage-delete-slot"
@@ -148,12 +138,11 @@ export function GarageRosterStrip({
         </button>
       </div>
 
-      {/* Inline Quick-Add Popover */}
       {addMenuOpen && canAdd && (
         <div
           role="menu"
           aria-label="Quick add vehicle"
-          className="absolute left-3 top-full mt-1.5 z-30 rounded-xl bg-slate-900/95 backdrop-blur-md border border-white/15 p-2 shadow-2xl flex flex-wrap gap-1.5 max-w-[360px]"
+          className="absolute left-3 top-full mt-1.5 z-30 rounded-xl bg-slate-900/95 backdrop-blur-md border border-white/15 p-2 shadow-2xl flex flex-wrap gap-1.5 max-w-[380px]"
         >
           {QUICK_ADD_VEHICLES.map((tpl) => (
             <button

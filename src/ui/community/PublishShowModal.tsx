@@ -1,17 +1,17 @@
 import { Check, CloudOff, Copy, Globe, UploadCloud, X } from 'lucide-react';
-import { useState } from 'react';
-import { getCloudAvailability } from '../../cloud/firebaseClient';
-import { publishCommunityShow } from '../../cloud/communityPresets';
-import type { ShowPreset } from '../../types';
+import { useMemo, useState } from 'react';
+import { getCloudAvailability, publishCommunityScene } from '../../cloud';
+import { getEventMeta, getFinaleMeta, getStageMeta, resolveScene } from '../../storage';
+import type { Scene } from '../../types';
 
 export interface PublishShowModalProps {
-  preset: ShowPreset;
+  scene: Scene;
   onClose: () => void;
   onPublished?: (id: string) => void;
 }
 
 const AUTHOR_STORAGE_KEY = 'playhouse-author-name-v1';
-const SELECTABLE_TAGS = ['police', 'sunset', 'night', 'stunts', 'toddler', 'one-by-one'] as const;
+const SELECTABLE_TAGS = ['police', 'sunset', 'night', 'stunts', 'water', 'chill'] as const;
 
 function readSavedAuthorName(): string {
   try {
@@ -34,13 +34,14 @@ function saveAuthorName(name: string): void {
   }
 }
 
-export function PublishShowModal({ preset, onClose, onPublished }: PublishShowModalProps) {
-  const [title, setTitle] = useState(preset.name);
+export function PublishShowModal({ scene, onClose, onPublished }: PublishShowModalProps) {
+  const resolved = useMemo(() => resolveScene(scene), [scene]);
+  const [title, setTitle] = useState(scene.name);
   const [authorName, setAuthorName] = useState(() => readSavedAuthorName());
-  const [description, setDescription] = useState(preset.description ?? '');
+  const [description, setDescription] = useState(scene.description ?? '');
   const [selectedTags, setSelectedTags] = useState<string[]>(() => {
     const initial = new Set<string>();
-    for (const tag of preset.tags ?? []) {
+    for (const tag of scene.tags ?? []) {
       const lower = tag.toLowerCase();
       if ((SELECTABLE_TAGS as readonly string[]).includes(lower) && initial.size < 4) {
         initial.add(lower);
@@ -76,8 +77,8 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
     }
 
     setSubmitting(true);
-    const result = await publishCommunityShow({
-      preset,
+    const result = await publishCommunityScene({
+      scene,
       title,
       authorName: trimmedAuthor,
       description,
@@ -95,7 +96,7 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
   };
 
   const shareUrl = publishedId
-    ? `${typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '/'}?show=${encodeURIComponent(publishedId)}`
+    ? `${typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '/'}?scene=${encodeURIComponent(publishedId)}`
     : '';
 
   const handleCopyShareUrl = async () => {
@@ -109,6 +110,10 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
     }
   };
 
+  const stageLabel = getStageMeta(resolved.stage.id)?.name ?? resolved.stage.id;
+  const eventLabel = getEventMeta(resolved.event.id)?.name ?? resolved.event.id;
+  const finaleLabel = getFinaleMeta(resolved.finale.id)?.name ?? resolved.finale.id;
+
   return (
     <div
       role="dialog"
@@ -118,7 +123,6 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm"
     >
       <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-white/15 text-slate-100 shadow-2xl overflow-hidden">
-        {/* Header */}
         <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Globe className="w-4 h-4 text-[#FF5A0A]" />
@@ -137,15 +141,14 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
         </div>
 
         <div className="p-4 space-y-4">
-          {/* Show Summary Strip */}
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-950/80 border border-slate-800 px-3 py-2 text-[11px] font-semibold">
-            <span className="text-sky-300">{preset.fleetId}</span>
+            <span className="text-sky-300">{stageLabel}</span>
             <span className="text-slate-600">·</span>
-            <span className="text-slate-200">{preset.trackStyleId}</span>
+            <span className="text-slate-200">{eventLabel}</span>
             <span className="text-slate-600">·</span>
-            <span className="text-amber-300 capitalize">{preset.lightingMode}</span>
+            <span className="text-amber-300">{finaleLabel}</span>
             <span className="text-slate-600">·</span>
-            <span className="text-slate-200">{preset.carCount} cars</span>
+            <span className="text-slate-200">{resolved.carCount} cars</span>
           </div>
 
           {publishedId ? (
@@ -213,7 +216,7 @@ export function PublishShowModal({ preset, onClose, onPublished }: PublishShowMo
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Sunset Police Ocean Jump"
+                  placeholder="e.g. Sunset Police Ocean Splash"
                   className="w-full min-h-[42px] rounded-xl bg-slate-950 border border-slate-700 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
                 />
               </div>

@@ -1,219 +1,303 @@
 import {
   Camera,
-  Car,
-  Gauge,
-  Palette,
-  Route,
-  SlidersHorizontal,
+  Dices,
+  Flag,
+  FlaskConical,
+  Lock,
+  Mountain,
+  Package,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
-import { DEFAULT_CUSTOM_CAMERA_RIG } from '../../storage';
-import type { ShowPreset } from '../../types';
-import { ShowSaveBar } from '../controls/ShowSaveBar';
-import type { LineupRowId } from '../lineup/NowPlayingTab';
-import { CameraDirectorTab } from './CameraDirectorTab';
-import { FleetTab } from './FleetTab';
-import { LookTab } from './LookTab';
-import { type PackNudgeKind, PhysicsTab } from './PhysicsTab';
-import { TabContextHeader } from './TabContextHeader';
-import { TrackTab } from './TrackTab';
+import { useEffect, useState } from 'react';
+import type { DriveMode, Scene } from '../../types';
+import { SceneSaveBar } from '../controls/SceneSaveBar';
+import {
+  applySurpriseMix,
+  rollPillar,
+  type WorkshopPillarId,
+} from '../scenes/surpriseMix';
+import { CameraDriveSection } from './CameraDriveSection';
+import { DevLabSection } from './DevLabSection';
+import { EventFinaleSection } from './EventFinaleSection';
+import { PillarHeader } from './PillarHeader';
+import { StageLookSection } from './StageLookSection';
+import { ToyBoxSection } from './ToyBoxSection';
 
-export type WorkshopTabId = 'track' | 'cars' | 'physics' | 'look' | 'camera';
+export type WorkshopTabId = WorkshopPillarId | 'dev';
 
-interface WorkshopDrawerProps {
-  activeShow: ShowPreset;
-  isModified?: boolean;
+export interface WorkshopDrawerProps {
+  activeScene: Scene;
+  isModified: boolean;
   initialTab?: WorkshopTabId;
-  currentSeed?: number;
-  onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
-  onSaveShow?: (name: string) => void;
+  driveMode: DriveMode;
+  currentSeed: number;
+  devMode?: boolean;
+  onChangeScene: (updater: (prev: Scene) => Scene) => void;
+  onSaveScene: (name: string) => void;
+  onSelectDriveMode: (mode: DriveMode) => void;
   onOpenGarage: (slotIndex?: number) => void;
-  onOpenLineupRow?: (rowId: LineupRowId) => void;
-  onNudgePack: (kind: PackNudgeKind) => void;
-  onToggleSeedLock?: () => void;
-  onApplySeed?: (seed: number) => void;
-  onReplaySeed?: () => void;
+  onNudgePack: (kind: 'drop' | 'rail-kick' | 'speed-pulse') => void;
+  onToggleSeedLock: () => void;
+  onApplySeed: (seed: number) => void;
+  onReplaySeed: () => void;
   onTabChange?: (tab: WorkshopTabId) => void;
   onClose: () => void;
 }
 
-const WORKSHOP_TABS: Array<{ id: WorkshopTabId; label: string }> = [
-  { id: 'track', label: 'Track' },
-  { id: 'cars', label: 'Cars' },
-  { id: 'physics', label: 'Physics' },
-  { id: 'look', label: 'Look' },
-  { id: 'camera', label: 'Camera' },
-];
-
-function WorkshopTabIcon({ id }: { id: WorkshopTabId }) {
-  if (id === 'track') return <Route className="w-3.5 h-3.5" />;
-  if (id === 'cars') return <Car className="w-3.5 h-3.5" />;
-  if (id === 'physics') return <Gauge className="w-3.5 h-3.5" />;
-  if (id === 'look') return <Palette className="w-3.5 h-3.5" />;
-  return <Camera className="w-3.5 h-3.5" />;
+interface PillarMeta {
+  id: WorkshopPillarId;
+  label: string;
+  title: string;
+  subtitle: string;
+  icon: typeof Mountain;
 }
 
+const PILLAR_TABS: readonly PillarMeta[] = [
+  {
+    id: 'stage',
+    label: 'Stage',
+    title: 'Stage & Look',
+    subtitle: 'World backdrop, time of day, and track finish.',
+    icon: Mountain,
+  },
+  {
+    id: 'event',
+    label: 'Event',
+    title: 'Event & Finale',
+    subtitle: 'Race rules, laps, and how the run ends.',
+    icon: Flag,
+  },
+  {
+    id: 'toybox',
+    label: 'Toy Box',
+    title: 'Toy Box',
+    subtitle: 'Track layout, car pack, feel, pace, and audio.',
+    icon: Package,
+  },
+  {
+    id: 'camera',
+    label: 'Camera',
+    title: 'Camera & Drive',
+    subtitle: 'Broadcast angle and auto or manual driving.',
+    icon: Camera,
+  },
+];
+
 export function WorkshopDrawer({
-  activeShow,
-  isModified = false,
-  initialTab = 'track',
-  currentSeed = 1,
-  onChangeShow,
-  onSaveShow,
+  activeScene,
+  isModified,
+  initialTab = 'stage',
+  driveMode,
+  currentSeed,
+  devMode = false,
+  onChangeScene,
+  onSaveScene,
+  onSelectDriveMode,
   onOpenGarage,
-  onOpenLineupRow,
   onNudgePack,
-  onToggleSeedLock = () => {},
-  onApplySeed = () => {},
-  onReplaySeed = () => {},
+  onToggleSeedLock,
+  onApplySeed,
+  onReplaySeed,
   onTabChange,
   onClose,
 }: WorkshopDrawerProps) {
-  const [activeTab, setActiveTab] = useState<WorkshopTabId>(initialTab);
+  const safeInitial: WorkshopTabId =
+    initialTab === 'dev' && !devMode ? 'stage' : initialTab;
+  const [activeTab, setActiveTab] = useState<WorkshopTabId>(safeInitial);
+  const [lockedPillars, setLockedPillars] = useState<Set<WorkshopPillarId>>(() => new Set());
 
-  const handleSelectTab = (tab: WorkshopTabId) => {
+  useEffect(() => {
+    setActiveTab(initialTab === 'dev' && !devMode ? 'stage' : initialTab);
+  }, [initialTab, devMode]);
+
+  const selectTab = (tab: WorkshopTabId) => {
     setActiveTab(tab);
     onTabChange?.(tab);
   };
+
+  const togglePillarLock = (pillar: WorkshopPillarId) => {
+    setLockedPillars((prev) => {
+      const next = new Set(prev);
+      if (next.has(pillar)) {
+        next.delete(pillar);
+      } else {
+        next.add(pillar);
+      }
+      return next;
+    });
+  };
+
+  const handleRollUnlocked = () => {
+    onChangeScene((prev) => applySurpriseMix(prev, lockedPillars));
+  };
+
+  const activePillarMeta = PILLAR_TABS.find((p) => p.id === activeTab);
+  const allLocked = lockedPillars.size >= PILLAR_TABS.length;
 
   return (
     <aside
       role="dialog"
       aria-label="Workshop"
       data-testid="workshop-drawer"
-      className="fixed inset-y-0 right-0 z-30 w-full md:w-[420px] md:border-l border-white/15 bg-slate-900/90 backdrop-blur-md text-slate-100 shadow-2xl flex flex-col safe-area-inset"
+      className="fixed inset-y-0 right-0 z-30 w-full sm:w-[440px] max-w-full bg-slate-900/95 backdrop-blur-md border-l border-white/15 shadow-2xl text-slate-100 flex flex-col safe-area-inset"
     >
-      {/* Compact Header */}
+      {/* Header */}
       <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
-          <h2 className="font-display font-bold text-sm tracking-wide text-white flex items-center gap-1.5">
-            <SlidersHorizontal className="w-4 h-4 text-[#FF5A0A] shrink-0" />
-            <span>Workshop</span>
+          <h2 className="font-display font-bold text-base tracking-wide text-white truncate">
+            Workshop
           </h2>
-          <p className="text-[10px] text-slate-400 truncate">{activeShow.name}</p>
+          <p className="text-[11px] text-slate-400">
+            Live preview · Instant updates
+          </p>
         </div>
 
-        <button
-          type="button"
-          data-testid="workshop-close"
-          data-tv-autofocus="true"
-          aria-label="Close Workshop"
-          title="Close Workshop"
-          onClick={onClose}
-          className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/80 flex items-center justify-center cursor-pointer text-slate-200 shrink-0"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="workshop-roll-unlocked"
+            disabled={allLocked}
+            title={
+              allLocked
+                ? 'Unlock at least one pillar to roll'
+                : 'Randomize all unlocked pillars'
+            }
+            onClick={handleRollUnlocked}
+            className="min-h-[38px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-white/15 text-xs font-display font-bold text-amber-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Dices className="w-4 h-4 shrink-0" />
+            <span>Roll Unlocked</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="workshop-close"
+            data-tv-autofocus="true"
+            aria-label="Close Workshop"
+            onClick={onClose}
+            className="min-w-[38px] min-h-[38px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/80 flex items-center justify-center cursor-pointer text-slate-200 shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
       </div>
 
-      {/* Modified Indicator & Save / Save as… */}
-      {isModified && onSaveShow && (
-        <ShowSaveBar
-          showId={activeShow.id}
-          showName={activeShow.name}
-          builtIn={Boolean(activeShow.builtIn)}
-          isModified={isModified}
-          onSaveShow={onSaveShow}
-          variant="inline"
-        />
-      )}
-
-      {/* 5-Tab Icon Rail */}
+      {/* 4-Pillar Tab Bar (+ optional Dev Lab) */}
       <div
         role="tablist"
-        aria-label="Workshop Sections"
-        className="px-3 py-2 border-b border-white/10 grid grid-cols-5 gap-1 shrink-0"
+        aria-label="Workshop pillars"
+        className={`px-3 py-2 border-b border-white/10 grid gap-1 shrink-0 ${
+          devMode ? 'grid-cols-5' : 'grid-cols-4'
+        }`}
       >
-        {WORKSHOP_TABS.map((tab) => {
-          const active = activeTab === tab.id;
+        {PILLAR_TABS.map((pillar) => {
+          const Icon = pillar.icon;
+          const active = activeTab === pillar.id;
+          const locked = lockedPillars.has(pillar.id);
           return (
             <button
-              key={tab.id}
-              id={`workshop-tab-${tab.id}`}
+              key={pillar.id}
               type="button"
               role="tab"
               aria-selected={active}
-              aria-controls={`workshop-panel-${tab.id}`}
-              data-testid={`workshop-tab-${tab.id}`}
-              onClick={() => handleSelectTab(tab.id)}
-              className={`min-h-[42px] rounded-lg px-1 py-1.5 text-[10px] font-display font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              data-testid={`workshop-tab-${pillar.id}`}
+              onClick={() => selectTab(pillar.id)}
+              className={`relative min-h-[42px] px-1.5 py-1.5 rounded-xl border text-[11px] font-display font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
                 active
-                  ? 'bg-[#FF5A0A] text-white shadow'
-                  : 'bg-slate-800/70 text-slate-300 hover:bg-slate-800 hover:text-white'
+                  ? 'bg-[#FF5A0A] border-[#FF8547] text-white shadow'
+                  : 'bg-slate-800/80 border-slate-700/90 text-slate-300 hover:bg-slate-700 hover:text-white'
               }`}
             >
-              <WorkshopTabIcon id={tab.id} />
-              <span className="truncate max-w-full">{tab.label}</span>
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span className="leading-none truncate max-w-full">{pillar.label}</span>
+              {locked && (
+                <Lock
+                  aria-label="Locked"
+                  className={`w-2.5 h-2.5 absolute top-1 right-1 ${
+                    active ? 'text-amber-100' : 'text-amber-400'
+                  }`}
+                />
+              )}
             </button>
           );
         })}
+
+        {devMode && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'dev'}
+            data-testid="workshop-tab-dev"
+            onClick={() => selectTab('dev')}
+            className={`min-h-[42px] px-1.5 py-1.5 rounded-xl border text-[11px] font-display font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              activeTab === 'dev'
+                ? 'bg-amber-600 border-amber-400 text-white shadow'
+                : 'bg-slate-800/80 border-amber-500/35 text-amber-200 hover:bg-slate-700'
+            }`}
+          >
+            <FlaskConical className="w-3.5 h-3.5 shrink-0" />
+            <span className="leading-none">Dev</span>
+          </button>
+        )}
       </div>
 
-      {/* Active Tab Body */}
-      <div
-        id={`workshop-panel-${activeTab}`}
-        role="tabpanel"
-        aria-labelledby={`workshop-tab-${activeTab}`}
-        className="flex-1 overflow-y-auto px-4 py-4"
-      >
-        {onOpenLineupRow && (
-          <TabContextHeader
-            tabId={activeTab}
-            activeShow={activeShow}
-            onOpenLineupRow={onOpenLineupRow}
+      {/* Scrollable Active Pillar Content */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-4">
+        {activePillarMeta && (
+          <PillarHeader
+            pillarId={activePillarMeta.id}
+            title={activePillarMeta.title}
+            subtitle={activePillarMeta.subtitle}
+            locked={lockedPillars.has(activePillarMeta.id)}
+            onRoll={() => onChangeScene((prev) => rollPillar(prev, activePillarMeta.id))}
+            onToggleLock={() => togglePillarLock(activePillarMeta.id)}
           />
         )}
-        {activeTab === 'track' && (
-          <TrackTab
-            activeShow={activeShow}
+
+        {activeTab === 'stage' && (
+          <StageLookSection activeScene={activeScene} onChangeScene={onChangeScene} />
+        )}
+
+        {activeTab === 'event' && (
+          <EventFinaleSection activeScene={activeScene} onChangeScene={onChangeScene} />
+        )}
+
+        {activeTab === 'toybox' && (
+          <ToyBoxSection
+            activeScene={activeScene}
             currentSeed={currentSeed}
-            onChangeShow={onChangeShow}
+            onChangeScene={onChangeScene}
+            onOpenGarage={onOpenGarage}
             onToggleSeedLock={onToggleSeedLock}
             onApplySeed={onApplySeed}
             onReplaySeed={onReplaySeed}
-            onOpenLineupRow={onOpenLineupRow}
           />
         )}
-        {activeTab === 'cars' && (
-          <FleetTab
-            activeShow={activeShow}
-            onChangeShow={onChangeShow}
-            onOpenGarage={onOpenGarage}
+
+        {activeTab === 'camera' && (
+          <CameraDriveSection
+            activeScene={activeScene}
+            driveMode={driveMode}
+            onChangeScene={onChangeScene}
+            onSelectDriveMode={onSelectDriveMode}
           />
         )}
-        {activeTab === 'physics' && (
-          <PhysicsTab
-            activeShow={activeShow}
-            onChangeShow={onChangeShow}
+
+        {activeTab === 'dev' && devMode && (
+          <DevLabSection
+            activeScene={activeScene}
+            onChangeScene={onChangeScene}
             onNudgePack={onNudgePack}
           />
         )}
-        {activeTab === 'look' && (
-          <LookTab
-            activeShow={activeShow}
-            onChangeShow={onChangeShow}
-          />
-        )}
-        {activeTab === 'camera' && (
-          <CameraDirectorTab
-            cameraMode={activeShow.cameraMode}
-            customCamera={activeShow.customCamera}
-            onSelectCameraMode={(cameraMode) =>
-              onChangeShow((prev) => ({ ...prev, cameraMode }))
-            }
-            onChangeCustomCamera={(customCamera) =>
-              onChangeShow((prev) => ({ ...prev, cameraMode: 'custom', customCamera }))
-            }
-            onResetCustomCamera={() =>
-              onChangeShow((prev) => ({
-                ...prev,
-                customCamera: { ...DEFAULT_CUSTOM_CAMERA_RIG },
-              }))
-            }
-          />
-        )}
       </div>
+
+      {/* Sticky Footer with Live Mini Visual Card Preview & Save / Save As */}
+      <SceneSaveBar
+        activeScene={activeScene}
+        isModified={isModified}
+        onSaveScene={onSaveScene}
+      />
     </aside>
   );
 }

@@ -1,70 +1,5 @@
 import { speedToScaleKmh } from '../../../entities';
-import type { PhysicsConfig, PhysicsSectionId } from '../../../types';
-
-export function summarizeSectionValues(
-  section: PhysicsSectionId,
-  values: Partial<PhysicsConfig>,
-): string {
-  if (section === 'speed') {
-    const parts: string[] = [];
-    if (values.gravity !== undefined) parts.push(`G ${values.gravity.toFixed(1)}`);
-    if (values.boosterStrength !== undefined)
-      parts.push(`Boost ${Math.round(values.boosterStrength * 100)}%`);
-    if (values.rubberBanding !== undefined)
-      parts.push(`RB ${Math.round(values.rubberBanding * 100)}%`);
-    return parts.join(' · ') || 'Speed settings';
-  }
-  if (section === 'physics') {
-    const parts: string[] = [];
-    if (values.carWeight !== undefined) parts.push(`Wt ${values.carWeight.toFixed(2)}×`);
-    if (values.bounceRestitution !== undefined)
-      parts.push(`Bounce ${Math.round(values.bounceRestitution * 100)}%`);
-    if (values.angularDamping !== undefined) parts.push(`Damp ${values.angularDamping.toFixed(2)}`);
-    return parts.join(' · ') || 'Physics settings';
-  }
-  if (section === 'grip') {
-    const parts: string[] = [];
-    if (values.flipPrevention !== undefined)
-      parts.push(`Flip ${Math.round(values.flipPrevention * 100)}%`);
-    if (values.sideSlideScale !== undefined)
-      parts.push(`Slide ${Math.round(values.sideSlideScale * 100)}%`);
-    if (values.downforce !== undefined) parts.push(`Aero ${values.downforce.toFixed(2)}×`);
-    return parts.join(' · ') || 'Grip settings';
-  }
-  if (section === 'track') {
-    const parts: string[] = [];
-    if (values.trackLanes !== undefined) parts.push(`${Math.round(values.trackLanes)} Lanes`);
-    if (values.railHeight !== undefined) parts.push(`Rail ${values.railHeight.toFixed(2)}`);
-    if (values.preventFallOffTrack) parts.push('No Fall-Off');
-    if (
-      values.transparentTrack !== undefined ||
-      values.transparentLoops !== undefined ||
-      values.transparentRails !== undefined
-    ) {
-      parts.push(
-        values.transparentTrack || values.transparentLoops || values.transparentRails
-          ? 'Clear Plastic'
-          : 'Solid Plastic',
-      );
-    }
-    return parts.join(' · ') || 'Track settings';
-  }
-  if (section === 'visuals') {
-    const parts: string[] = [];
-    if (values.visualExposure !== undefined)
-      parts.push(`Bright ${Math.round(values.visualExposure * 100)}%`);
-    if (values.visualReflection !== undefined)
-      parts.push(`Refl ${Math.round(values.visualReflection * 100)}%`);
-    if (values.visualTrackColor !== undefined) parts.push(`Track ${values.visualTrackColor}`);
-    return parts.join(' · ') || 'Visual settings';
-  }
-  const x = values.cameraSide ?? 0;
-  const y = values.cameraHeight ?? 7;
-  const z = values.cameraBack ?? 4.4;
-  const xTxt = Math.abs(x) < 0.05 ? 'Center' : x > 0 ? `R ${x.toFixed(1)}` : `L ${Math.abs(x).toFixed(1)}`;
-  const zTxt = Math.abs(z) < 0.05 ? 'Side' : z > 0 ? `Back ${z.toFixed(1)}` : `Front ${Math.abs(z).toFixed(1)}`;
-  return `X ${xTxt} · Y ${y.toFixed(1)}m · Z ${zTxt}`;
-}
+import type { PhysicsConfig } from '../../../types';
 
 export type NumericPhysicsKey = {
   [K in keyof PhysicsConfig]: PhysicsConfig[K] extends number ? K : never;
@@ -115,14 +50,15 @@ export const SPEED_SLIDERS: SliderRowDef[] = [
     min: 0,
     max: 1,
     step: 0.05,
-    format: (v) => (v <= 0.01 ? 'Off (0%)' : v >= 0.99 ? 'Clustered (100%)' : `${Math.round(v * 100)}%`),
+    format: (v) =>
+      v <= 0.01 ? 'Off (0%)' : v >= 0.99 ? 'Clustered (100%)' : `${Math.round(v * 100)}%`,
   },
   {
     key: 'simSpeed',
     label: 'Simulation Speed',
-    hint: 'Slow-mo to real-time playback',
-    min: 0.35,
-    max: 1.4,
+    hint: '0.25× toddler slow-mo to 1.50× turbo',
+    min: 0.25,
+    max: 1.5,
     step: 0.05,
     format: (v) => `${v.toFixed(2)}×`,
   },
@@ -184,7 +120,8 @@ export const GRIP_SLIDERS: SliderRowDef[] = [
     min: 0,
     max: 1,
     step: 0.05,
-    format: (v) => (v <= 0.01 ? 'Off (0%)' : v >= 0.99 ? 'Max Speed (100%)' : `${Math.round(v * 100)}%`),
+    format: (v) =>
+      v <= 0.01 ? 'Off (0%)' : v >= 0.99 ? 'Max Speed (100%)' : `${Math.round(v * 100)}%`,
   },
   {
     key: 'sideSlideScale',
@@ -235,15 +172,6 @@ export const GRIP_SLIDERS: SliderRowDef[] = [
 
 export const TRACK_SLIDERS: SliderRowDef[] = [
   {
-    key: 'trackLanes',
-    label: 'Track Width (Lanes)',
-    hint: '1 = single-file chute, 10 = mega highway',
-    min: 1,
-    max: 10,
-    step: 1,
-    format: (v) => `${Math.round(v)} ${Math.round(v) === 1 ? 'Lane' : 'Lanes'}`,
-  },
-  {
     key: 'railHeight',
     label: 'Side Rail Height',
     hint: 'Orange wall height on track',
@@ -263,3 +191,91 @@ export const TRACK_SLIDERS: SliderRowDef[] = [
   },
 ];
 
+export const VISUAL_PBR_SLIDERS: SliderRowDef[] = [
+  {
+    key: 'visualExposure',
+    label: 'Brightness',
+    hint: 'Overall scene brightness & tone exposure',
+    min: 0.7,
+    max: 1.8,
+    step: 0.02,
+    format: (v) => `${Math.round(v * 100)}%`,
+  },
+  {
+    key: 'visualSunIntensity',
+    label: 'Sunlight',
+    hint: 'Direct key sun strength across cars and track',
+    min: 0.6,
+    max: 3.2,
+    step: 0.05,
+    format: (v) => `${v.toFixed(2)}×`,
+  },
+  {
+    key: 'visualAmbientIntensity',
+    label: 'Sky & Shadow Fill',
+    hint: 'Lifts shadows and brightens shaded sides of cars',
+    min: 0.5,
+    max: 2.2,
+    step: 0.05,
+    format: (v) => `${v.toFixed(2)}×`,
+  },
+  {
+    key: 'visualReflection',
+    label: 'Reflections',
+    hint: 'Environment sheen on car paint, track, and ocean',
+    min: 0.0,
+    max: 1.5,
+    step: 0.05,
+    format: (v) => (v <= 0.01 ? 'Off' : `${Math.round(v * 100)}%`),
+  },
+  {
+    key: 'visualCarMetalness',
+    label: 'Car Paint Metallic',
+    hint: 'Low = bright enamel toy colors, high = chrome/spectraflame',
+    min: 0.0,
+    max: 0.85,
+    step: 0.02,
+    format: (v) => (v <= 0.02 ? 'Enamel (0%)' : `${Math.round(v * 100)}%`),
+  },
+  {
+    key: 'visualCarRoughness',
+    label: 'Car Matte / Gloss',
+    hint: 'Lower = sharper highlights, higher = soft satin/matte',
+    min: 0.12,
+    max: 0.85,
+    step: 0.02,
+    format: (v) =>
+      v < 0.28
+        ? `Gloss (${Math.round(v * 100)}%)`
+        : v > 0.52
+          ? `Matte (${Math.round(v * 100)}%)`
+          : `Satin (${Math.round(v * 100)}%)`,
+  },
+  {
+    key: 'visualCarClearcoat',
+    label: 'Clearcoat Sheen',
+    hint: 'Top lacquer reflection layer on die-cast bodies',
+    min: 0.0,
+    max: 1.0,
+    step: 0.05,
+    format: (v) => (v <= 0.01 ? 'Off' : `${Math.round(v * 100)}%`),
+  },
+  {
+    key: 'visualTrackOpacity',
+    label: 'Clear Track Opacity',
+    hint: 'See-through tint density when Clear Plastic Track is on',
+    min: 0.15,
+    max: 0.85,
+    step: 0.02,
+    format: (v) => `${Math.round(v * 100)}%`,
+  },
+  {
+    key: 'visualBloom',
+    label: 'Glow / Bloom',
+    hint: 'Soft highlight halo around bright sunlit accents',
+    min: 0.0,
+    max: 0.6,
+    step: 0.02,
+    format: (v) => (v <= 0.005 ? 'Off' : `${Math.round(v * 100)}%`),
+  },
+];

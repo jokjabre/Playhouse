@@ -59,7 +59,7 @@ function buildEventCueLabels(telemetry?: HudTelemetry | null): string[] {
 }
 
 export interface RaceHudProps {
-  showName?: string;
+  sceneName?: string;
   countdownNum: number;
   hudTelemetry?: HudTelemetry | null;
   driveMode: DriveMode;
@@ -83,7 +83,7 @@ export interface RaceHudProps {
   remoteRoomCode?: string | null;
   hasSavedTvCode?: boolean;
   perfWarning?: boolean;
-  lineupOpen?: boolean;
+  scenesOpen?: boolean;
   workshopOpen?: boolean;
   touchInputRef?: { current: TouchDriveInput };
   onTouchDriveChange?: () => void;
@@ -91,7 +91,7 @@ export interface RaceHudProps {
   onShuffleTrack: () => void;
   onCycleSiren?: () => void;
   onToggleMute: () => void;
-  onOpenLineup?: () => void;
+  onOpenScenes?: () => void;
   onOpenWorkshop?: () => void;
   onOpenSettings?: () => void;
   onOpenGarage?: () => void;
@@ -110,7 +110,7 @@ export interface RaceHudProps {
 
 export function RaceHud(props: RaceHudProps) {
   const {
-    showName = APP_NAME,
+    sceneName = APP_NAME,
     countdownNum,
     hudTelemetry,
     driveMode,
@@ -142,10 +142,10 @@ export function RaceHud(props: RaceHudProps) {
     props.onOpenWorkshop?.();
   };
 
-  const handleOpenLineup = () => {
+  const handleOpenScenes = () => {
     onUserInteract();
-    if (props.onOpenLineup) {
-      props.onOpenLineup();
+    if (props.onOpenScenes) {
+      props.onOpenScenes();
     } else {
       handleOpenWorkshop();
     }
@@ -183,15 +183,15 @@ export function RaceHud(props: RaceHudProps) {
       <div className="relative z-20 w-full flex flex-col items-stretch">
         <div className="w-full flex items-center justify-between gap-1.5 lg:gap-2">
           <HudLeftCorner
-            lineupOpen={props.lineupOpen ?? false}
+            scenesOpen={props.scenesOpen ?? false}
             hideBar={hideBar}
-            onOpenLineup={handleOpenLineup}
+            onOpenScenes={handleOpenScenes}
             onUserInteract={onUserInteract}
           />
 
           {isDesktop ? (
             <HudRibbon
-              showName={showName}
+              sceneName={sceneName}
               cameraMode={props.cameraMode}
               driveMode={driveMode}
               isPaused={props.isPaused}
@@ -206,7 +206,7 @@ export function RaceHud(props: RaceHudProps) {
               recorderStatus={props.recorderStatus}
               recordedSeconds={props.recordedSeconds}
               hideBar={hideBar}
-              onOpenLineup={handleOpenLineup}
+              onOpenScenes={handleOpenScenes}
               onTogglePause={handleTogglePause}
               onRestart={props.onRestart}
               onShuffleTrack={props.onShuffleTrack}
@@ -225,7 +225,7 @@ export function RaceHud(props: RaceHudProps) {
             />
           ) : (
             <HudMobileRibbon
-              showName={showName}
+              sceneName={sceneName}
               cameraMode={props.cameraMode}
               driveMode={driveMode}
               isPaused={props.isPaused}
@@ -240,7 +240,7 @@ export function RaceHud(props: RaceHudProps) {
               recorderStatus={props.recorderStatus}
               recordedSeconds={props.recordedSeconds}
               hideBar={hideBar}
-              onOpenLineup={handleOpenLineup}
+              onOpenScenes={handleOpenScenes}
               onTogglePause={handleTogglePause}
               onRestart={props.onRestart}
               onShuffleTrack={props.onShuffleTrack}

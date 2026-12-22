@@ -1,17 +1,17 @@
-import { Menu } from 'lucide-react';
+import { LayoutGrid } from 'lucide-react';
 import { toolBtnBase } from './hudStyles';
 
 interface HudLeftCornerProps {
-  lineupOpen: boolean;
+  scenesOpen: boolean;
   hideBar: boolean;
-  onOpenLineup: () => void;
+  onOpenScenes: () => void;
   onUserInteract: () => void;
 }
 
 export function HudLeftCorner({
-  lineupOpen,
+  scenesOpen,
   hideBar,
-  onOpenLineup,
+  onOpenScenes,
   onUserInteract,
 }: HudLeftCornerProps) {
   return (
@@ -27,18 +27,18 @@ export function HudLeftCorner({
     >
       <button
         type="button"
-        data-testid="hud-lineup-button"
-        aria-label={lineupOpen ? 'Close Scene' : 'Open Scene'}
-        aria-expanded={lineupOpen}
-        title="Scene"
-        onClick={onOpenLineup}
+        data-testid="hud-scenes-button"
+        aria-label={scenesOpen ? 'Close Scenes' : 'Open Scenes'}
+        aria-expanded={scenesOpen}
+        title="Scenes"
+        onClick={onOpenScenes}
         className={`${toolBtnBase} lg:px-3 lg:gap-1.5 ${
-          lineupOpen ? 'ring-2 ring-amber-300/70' : ''
+          scenesOpen ? 'ring-2 ring-amber-300/70' : ''
         }`}
       >
-        <Menu className="w-4 h-4 shrink-0" />
+        <LayoutGrid className="w-4 h-4 shrink-0" />
         <span className="hidden lg:inline font-display font-bold text-xs tracking-wide whitespace-nowrap">
-          Scene
+          Scenes
         </span>
       </button>
     </div>

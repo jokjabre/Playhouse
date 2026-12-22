@@ -1,166 +1,98 @@
-import { getRaceTypeMeta, SCENE_CATALOG } from '../../storage';
-import type { ShowPreset } from '../../types';
-import { applyRaceTypeSelection, resolveCurrentRaceTypeId } from './scenePickerHelpers';
-
-function formatTopologyLabel(topology: string): string {
-  if (topology === 'circuit' || topology === 'closed-circuit') return 'Closed circuit';
-  if (topology === 'endless') return 'Infinite stream';
-  if (topology === 'either') return 'Open or circuit';
-  return 'Point-to-point';
-}
+import { Minus, Plus } from 'lucide-react';
+import { getEventMeta, SCENE_CATALOG } from '../../storage';
 
 interface RaceTypePickerProps {
-  activeShow: ShowPreset;
-  onChangeShow: (updater: (prev: ShowPreset) => ShowPreset) => void;
-  showHeader?: boolean;
+  selectedEventId: string;
+  ruleConfig: Record<string, unknown>;
+  onSelectEvent: (eventId: string) => void;
+  onChangeTunable?: (key: string, value: unknown) => void;
 }
 
 export function RaceTypePicker({
-  activeShow,
-  onChangeShow,
-  showHeader = true,
+  selectedEventId,
+  ruleConfig,
+  onSelectEvent,
+  onChangeTunable,
 }: RaceTypePickerProps) {
-  const currentRaceTypeId = resolveCurrentRaceTypeId(activeShow);
-  const raceMeta = getRaceTypeMeta(currentRaceTypeId);
-
-  const toggleStaggeredSolo = () => {
-    onChangeShow((prev) => {
-      const currentVal = Boolean(prev.ruleConfig?.staggeredSolo ?? true);
-      return {
-        ...prev,
-        ruleConfig: {
-          ...(prev.ruleConfig ?? {}),
-          staggeredSolo: !currentVal,
-        },
-      };
-    });
-  };
-
-  const staggeredSoloEnabled = Boolean(
-    activeShow.ruleConfig?.staggeredSolo ??
-      raceMeta?.defaultRuleConfig?.staggeredSolo ??
-      true,
-  );
-
-  const metaReadout = raceMeta
-    ? `${formatTopologyLabel(raceMeta.topology)}${raceMeta.supportsManualDrive ? ' · Drive ready' : ''}`
-    : null;
+  const activeEvent = getEventMeta(selectedEventId);
+  const tunables = activeEvent?.tunables ?? [];
 
   return (
-    <div className="space-y-1.5">
-      {showHeader ? (
-        <div className="flex items-baseline justify-between gap-2 text-[11px]">
-          <span className="font-semibold text-slate-300">Event Type</span>
-          {metaReadout && <span className="text-[10px] text-slate-400">{metaReadout}</span>}
-        </div>
-      ) : (
-        metaReadout && <div className="text-[10px] text-slate-400">{metaReadout}</div>
-      )}
-
-      <div className="grid grid-cols-2 gap-1.5">
-        {SCENE_CATALOG.events.map((rt) => {
-          const active = currentRaceTypeId === rt.id;
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Event">
+        {SCENE_CATALOG.events.map((ev) => {
+          const active = selectedEventId === ev.id;
           return (
             <button
-              key={rt.id}
+              key={ev.id}
               type="button"
-              data-testid={`studio-race-type-${rt.id}`}
+              data-testid={`studio-event-${ev.id}`}
               aria-pressed={active}
-              onClick={() => onChangeShow((prev) => applyRaceTypeSelection(prev, rt.id))}
-              className={`min-h-[40px] rounded-lg border px-2.5 py-1.5 text-left text-xs font-display font-bold cursor-pointer truncate transition-colors ${
+              onClick={() => onSelectEvent(ev.id)}
+              className={`min-h-[54px] rounded-xl border px-3 py-2 text-left cursor-pointer transition-colors ${
                 active
-                  ? 'bg-[#FF5A0A]/25 border-[#FF5A0A] text-white'
+                  ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
                   : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
               }`}
             >
-              {rt.name}
+              <div className="font-display font-bold text-xs truncate">{ev.name}</div>
+              <div
+                className={`text-[10px] truncate mt-0.5 capitalize ${
+                  active ? 'text-orange-100' : 'text-slate-400'
+                }`}
+              >
+                {ev.topology}
+              </div>
             </button>
           );
         })}
       </div>
 
-      {/* Dynamic ruleConfig tunables from v4 catalog (e.g., Laps stepper for circuit) */}
-      {raceMeta?.tunables && raceMeta.tunables.length > 0 && (
-        <div className="space-y-1.5">
-          {raceMeta.tunables.map((tunable) => {
-            if (tunable.type !== 'int') return null;
-            const rawVal = Number(
-              activeShow.ruleConfig?.[tunable.key] ??
-                raceMeta.defaultRuleConfig?.[tunable.key] ??
-                tunable.default,
-            );
-            const minV = tunable.min ?? 1;
-            const maxV = tunable.max ?? 10;
-            const fallback = Number.isFinite(Number(tunable.default)) ? Number(tunable.default) : minV;
-            const val = Math.max(minV, Math.min(maxV, Math.round(Number.isFinite(rawVal) ? rawVal : fallback)));
-            const setVal = (next: number) => {
-              const clamped = Math.max(minV, Math.min(maxV, Math.round(next)));
-              onChangeShow((prev) => ({
-                ...prev,
-                ruleConfig: {
-                  ...(prev.ruleConfig ?? {}),
-                  [tunable.key]: clamped,
-                },
-              }));
-            };
-            return (
-              <div
-                key={tunable.key}
-                className="flex items-center justify-between gap-2 rounded-lg bg-slate-800/60 border border-slate-700/80 px-2.5 py-1.5"
-              >
-                <span className="text-[11px] text-slate-300">{tunable.label}</span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label={`Decrease ${tunable.label}`}
-                    data-testid={`studio-rule-${tunable.key}-dec`}
-                    disabled={val <= minV}
-                    onClick={() => setVal(val - 1)}
-                    className="min-w-[30px] min-h-[30px] rounded-md bg-slate-900 border border-slate-600 text-slate-100 text-sm font-bold disabled:opacity-40 cursor-pointer"
-                  >
-                    −
-                  </button>
-                  <span
-                    data-testid={`studio-rule-${tunable.key}-value`}
-                    className="min-w-[24px] text-center font-telemetry font-bold text-xs text-white"
-                  >
-                    {val}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`Increase ${tunable.label}`}
-                    data-testid={`studio-rule-${tunable.key}-inc`}
-                    disabled={val >= maxV}
-                    onClick={() => setVal(val + 1)}
-                    className="min-w-[30px] min-h-[30px] rounded-md bg-slate-900 border border-slate-600 text-slate-100 text-sm font-bold disabled:opacity-40 cursor-pointer"
-                  >
-                    +
-                  </button>
+      {tunables.length > 0 && onChangeTunable && (
+        <div className="space-y-2 pt-1">
+          {tunables.map((tunable) => {
+            const currentVal = ruleConfig[tunable.key] ?? tunable.default;
+            if (tunable.type === 'int') {
+              const num = typeof currentVal === 'number' ? Math.round(currentVal) : Number(tunable.default ?? 1);
+              const min = tunable.min ?? 1;
+              const max = tunable.max ?? 10;
+              return (
+                <div
+                  key={tunable.key}
+                  className="rounded-xl bg-slate-900/75 border border-slate-700/80 px-3 py-2 flex items-center justify-between gap-3"
+                >
+                  <span className="text-xs font-semibold text-slate-200">{tunable.label}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      aria-label={`Decrease ${tunable.label}`}
+                      disabled={num <= min}
+                      onClick={() => onChangeTunable(tunable.key, Math.max(min, num - 1))}
+                      className="min-w-[34px] min-h-[34px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/80 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span
+                      data-testid={`event-tunable-${tunable.key}`}
+                      className="min-w-[28px] text-center font-telemetry font-bold text-sm text-[#FACC15]"
+                    >
+                      {num}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Increase ${tunable.label}`}
+                      disabled={num >= max}
+                      onClick={() => onChangeTunable(tunable.key, Math.min(max, num + 1))}
+                      className="min-w-[34px] min-h-[34px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/80 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            );
+              );
+            }
+            return null;
           })}
-        </div>
-      )}
-
-      {/* Dynamic ruleConfig option when Show mode is selected */}
-      {currentRaceTypeId === 'show' && (
-        <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-800/60 border border-slate-700/80 px-2.5 py-1.5">
-          <span className="text-[11px] text-slate-300">Staggered Solo Launches</span>
-          <button
-            type="button"
-            role="switch"
-            data-testid="studio-rule-staggered-solo"
-            aria-checked={staggeredSoloEnabled}
-            onClick={toggleStaggeredSolo}
-            className={`min-w-[54px] min-h-[28px] rounded-md px-2 text-[11px] font-display font-bold border cursor-pointer transition-colors ${
-              staggeredSoloEnabled
-                ? 'bg-emerald-600 border-emerald-400 text-white'
-                : 'bg-slate-900 border-slate-600 text-slate-400'
-            }`}
-          >
-            {staggeredSoloEnabled ? 'ON' : 'OFF'}
-          </button>
         </div>
       )}
     </div>

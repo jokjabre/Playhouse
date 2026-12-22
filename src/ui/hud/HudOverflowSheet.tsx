@@ -23,7 +23,7 @@ import {
 } from './hudStyles';
 
 export interface HudOverflowSheetProps {
-  showName: string;
+  sceneName: string;
   driveMode: DriveMode;
   simSpeed: number;
   lightingMode: LightingMode;
@@ -34,7 +34,7 @@ export interface HudOverflowSheetProps {
   recorderSupported: boolean;
   recorderStatus: RecorderStatus;
   recordedSeconds: number;
-  onOpenLineup: () => void;
+  onOpenScenes: () => void;
   onRestart?: () => void;
   onCycleSpeed?: () => void;
   onCycleLighting?: () => void;
@@ -50,7 +50,7 @@ export interface HudOverflowSheetProps {
 }
 
 export function HudOverflowSheet({
-  showName,
+  sceneName,
   driveMode,
   simSpeed,
   lightingMode,
@@ -61,7 +61,7 @@ export function HudOverflowSheet({
   recorderSupported,
   recorderStatus,
   recordedSeconds,
-  onOpenLineup,
+  onOpenScenes,
   onRestart,
   onCycleSpeed,
   onCycleLighting,
@@ -141,24 +141,24 @@ export function HudOverflowSheet({
 
         {/* Scrollable Sheet Body */}
         <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-1 space-y-3">
-          {/* Active Scene Badge -> Scene */}
+          {/* Active Scene Badge -> Scenes */}
           <button
             type="button"
             data-testid="hud-show-badge"
-            aria-label={`Active Scene: ${showName}. Open Scene`}
+            aria-label={`Active Scene: ${sceneName}. Open Scenes`}
             onClick={() => {
               onUserInteract();
               onClose();
-              onOpenLineup();
+              onOpenScenes();
             }}
             className={`${sheetBtnBase} w-full bg-slate-800/85 hover:bg-slate-800 border-white/15 text-white`}
           >
             <span className="flex items-center gap-2 min-w-0">
               <span className="w-2.5 h-2.5 rounded-full bg-[#FF5A0A] shrink-0" aria-hidden="true" />
-              <span className="truncate">{showName}</span>
+              <span className="truncate">{sceneName}</span>
             </span>
             <span className="flex items-center gap-1 text-[11px] text-slate-400 shrink-0">
-              <span>Scene</span>
+              <span>Scenes</span>
               <ChevronRight className="w-4 h-4" />
             </span>
           </button>

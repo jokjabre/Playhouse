@@ -20,7 +20,7 @@ import { HudOverflowSheet } from './HudOverflowSheet';
 import { CAMERA_MODES } from './hudStyles';
 
 interface HudMobileRibbonProps {
-  showName: string;
+  sceneName: string;
   cameraMode: CameraMode;
   driveMode: DriveMode;
   isPaused?: boolean;
@@ -35,7 +35,7 @@ interface HudMobileRibbonProps {
   recorderStatus?: RecorderStatus;
   recordedSeconds?: number;
   hideBar: boolean;
-  onOpenLineup: () => void;
+  onOpenScenes: () => void;
   onTogglePause: () => void;
   onRestart?: () => void;
   onShuffleTrack: () => void;
@@ -57,11 +57,11 @@ const mobilePillBtn =
   'w-9 h-9 rounded-xl flex items-center justify-center shrink-0 cursor-pointer transition-all active:scale-95';
 
 export function HudMobileRibbon({
-  showName,
+  sceneName,
   cameraMode,
   driveMode,
   isPaused = false,
-  simSpeed = 0.8,
+  simSpeed = 1.0,
   lightingMode = 'day',
   hasEmergencyVehicles = false,
   sirenMode = 'smart',
@@ -72,7 +72,7 @@ export function HudMobileRibbon({
   recorderStatus = 'idle',
   recordedSeconds = 0,
   hideBar,
-  onOpenLineup,
+  onOpenScenes,
   onTogglePause,
   onRestart,
   onShuffleTrack,
@@ -207,7 +207,7 @@ export function HudMobileRibbon({
 
       {overflowOpen && !hideBar && (
         <HudOverflowSheet
-          showName={showName}
+          sceneName={sceneName}
           driveMode={driveMode}
           simSpeed={simSpeed}
           lightingMode={lightingMode}
@@ -218,7 +218,7 @@ export function HudMobileRibbon({
           recorderSupported={recorderSupported}
           recorderStatus={recorderStatus}
           recordedSeconds={recordedSeconds}
-          onOpenLineup={onOpenLineup}
+          onOpenScenes={onOpenScenes}
           onRestart={onRestart}
           onCycleSpeed={onCycleSpeed}
           onCycleLighting={onCycleLighting}

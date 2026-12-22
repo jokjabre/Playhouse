@@ -15,7 +15,7 @@ export interface GarageTopBarProps {
   isBuiltInFleet: boolean;
   garageView: GarageViewOptions;
   hasActiveSiren: boolean;
-  randomFieldCount: number;
+  isRandomizedSlot: boolean;
   onChangeView: (patch: Partial<GarageViewOptions>) => void;
   onTestSiren: () => void;
   onPreviewRoll: () => void;
@@ -27,7 +27,7 @@ export function GarageTopBar({
   isBuiltInFleet,
   garageView,
   hasActiveSiren,
-  randomFieldCount,
+  isRandomizedSlot,
   onChangeView,
   onTestSiren,
   onPreviewRoll,
@@ -40,7 +40,6 @@ export function GarageTopBar({
 
   return (
     <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 px-3 pt-3">
-      {/* Left: Primary exit/race CTA + active pack badge */}
       <div className="flex items-center gap-2 flex-wrap">
         <button
           type="button"
@@ -58,15 +57,11 @@ export function GarageTopBar({
           <span className="font-display font-bold tracking-wide text-white">
             {isBuiltInFleet ? fleetName : 'Custom Pack'}
           </span>
-          {isBuiltInFleet && (
-            <span className="text-slate-400">· Edit to customize</span>
-          )}
+          {isBuiltInFleet && <span className="text-slate-400">· Edit to customize</span>}
         </div>
       </div>
 
-      {/* Right: Showroom lighting, camera angle presets, spin, lights, siren & preview roll */}
       <div className="flex items-center gap-1.5 flex-wrap">
-        {/* Camera Presets */}
         <div
           role="group"
           aria-label="Garage camera presets"
@@ -100,12 +95,15 @@ export function GarageTopBar({
           })}
         </div>
 
-        {/* Day / Night toggle */}
         <button
           type="button"
           data-testid="garage-lighting-toggle"
           aria-pressed={lightingMode === 'night'}
-          title={lightingMode === 'night' ? 'Switch showroom to Day lighting' : 'Switch showroom to Night lighting'}
+          title={
+            lightingMode === 'night'
+              ? 'Switch showroom to Day lighting'
+              : 'Switch showroom to Night lighting'
+          }
           onClick={() =>
             onChangeView({ lightingMode: lightingMode === 'night' ? 'day' : 'night' })
           }
@@ -123,7 +121,6 @@ export function GarageTopBar({
           <span className="hidden md:inline">{lightingMode === 'night' ? 'Night' : 'Day'}</span>
         </button>
 
-        {/* Auto-Spin toggle */}
         <button
           type="button"
           data-testid="garage-spin-toggle"
@@ -140,7 +137,6 @@ export function GarageTopBar({
           <span className="hidden lg:inline">Spin</span>
         </button>
 
-        {/* Emergency Lights toggle */}
         <button
           type="button"
           data-testid="garage-lights-toggle"
@@ -157,12 +153,11 @@ export function GarageTopBar({
           <span className="hidden lg:inline">Lights</span>
         </button>
 
-        {/* Test Siren */}
         <button
           type="button"
           data-testid="garage-test-siren"
           disabled={!hasActiveSiren}
-          title={hasActiveSiren ? 'Test previewed car siren' : 'Select or roll an active siren to test'}
+          title={hasActiveSiren ? 'Test previewed car siren' : 'Select Emergency Gear with siren'}
           onClick={onTestSiren}
           className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold backdrop-blur-md shadow-lg transition-colors whitespace-nowrap ${
             hasActiveSiren
@@ -174,25 +169,21 @@ export function GarageTopBar({
           <span className="hidden sm:inline">Test Siren</span>
         </button>
 
-        {/* Preview Roll */}
         <button
           type="button"
           data-testid="garage-preview-roll"
-          title="Re-roll all Random fields on the turntable without changing saved template"
+          title="Re-roll randomized slot preview on the turntable"
           onClick={onPreviewRoll}
           className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold backdrop-blur-md shadow-lg cursor-pointer transition-colors whitespace-nowrap ${
-            randomFieldCount > 0
+            isRandomizedSlot
               ? 'bg-slate-950/90 border-amber-400/75 text-amber-200 hover:bg-slate-900'
               : 'bg-slate-950/90 border-white/20 text-slate-100 hover:bg-slate-900'
           }`}
         >
-          <Dices className={`w-3.5 h-3.5 ${randomFieldCount > 0 ? 'text-amber-300' : 'text-slate-400'}`} />
+          <Dices
+            className={`w-3.5 h-3.5 ${isRandomizedSlot ? 'text-amber-300' : 'text-slate-400'}`}
+          />
           <span>Preview Roll</span>
-          {randomFieldCount > 0 && (
-            <span className="rounded bg-amber-400/25 px-1.5 py-0.2 text-[10px] font-telemetry text-amber-200">
-              {randomFieldCount}
-            </span>
-          )}
         </button>
       </div>
     </div>

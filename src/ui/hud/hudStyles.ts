@@ -2,7 +2,7 @@ import { Car, Gauge, Moon, Sun, Sunset, Tv } from 'lucide-react';
 import type { CameraMode, DriveMode, LightingMode, SirenMode, ViewportFraming } from '../../types';
 
 export const CAMERA_MODES: Array<{ id: CameraMode; shortLabel: string }> = [
-  { id: 'auto', shortLabel: 'Mixed' },
+  { id: 'auto', shortLabel: 'Auto' },
   { id: 'tv', shortLabel: 'TV 3/4' },
   { id: 'chase', shortLabel: 'Chase' },
   { id: 'front', shortLabel: 'Front' },

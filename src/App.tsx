@@ -8,34 +8,44 @@ import { APP_NAME, isDevWebBuild } from './appMeta';
 import {
   applyLightingModeTheme,
   CAMERA_ORDER,
-  loadInitialShow,
+  loadInitialScene,
   SIREN_ORDER,
 } from './app/showHelpers';
 import { useTvRemoteBridge } from './app/useTvRemoteBridge';
 import { useViewportRecorder } from './app/useViewportRecorder';
-import { getCommunityShowById, isFirebaseConfigured } from './cloud';
-import { carToFleetSlot, FLEET_PRESETS, fleetHasEmergencyVehicles, resolveFleetSlot } from './entities';
-import type { GarageBridgeHandle } from './godot/GodotViewport';
-import { pickNextVarietyShow } from './rendering/varietyDirector';
+import { getCommunitySceneById, isFirebaseConfigured } from './cloud';
 import {
-  BUILTIN_SHOW_PRESETS,
+  carToFleetSlot,
+  FLEET_PRESETS,
+  fleetHasEmergencyVehicles,
+  resolveEmergencyGear,
+  resolveFleetBaseRoster,
+  resolveFleetSlot,
+} from './entities';
+import type { GarageBridgeHandle } from './godot/GodotViewport';
+import { pickNextVarietyScene } from './rendering/varietyDirector';
+import {
+  BUILTIN_SCENES,
   clearGraphicsQuality,
-  cloneShowPreset,
+  cloneScene,
   createFreshSeed,
-  deleteUserShowPreset,
-  loadFavoritePresetIds,
+  deleteUserScene,
+  loadFavoriteSceneIds,
   loadGraphicsQuality,
-  loadUserShowPresets,
-  resetToFactoryShowPreset,
+  loadUserScenes,
+  resetToFactoryScene,
+  resolveScene,
   saveActiveSession,
   saveGraphicsQuality,
-  saveUserShowPreset,
-  toggleFavoritePresetId,
+  saveUserScene,
+  toggleFavoriteSceneId,
+  updateSceneToyBox,
 } from './storage';
 import type {
   CameraMode,
   CustomFleetSlot,
   DriveMode,
+  FleetPresetId,
   GamePhase,
   GarageViewOptions,
   GraphicsProfileSource,
@@ -46,31 +56,30 @@ import type {
   QualityMode,
   RaceSnapshot,
   RenderDiagnostics,
-  ShowPreset,
+  Scene,
   UiTier,
   ViewportFraming,
 } from './types';
 import { ErrorBoundary } from './ui/controls/ErrorBoundary';
 import { importWithChunkRecovery } from './ui/controls/chunkRecovery';
 import { OfflineIndicator } from './ui/controls/PWAInstallButton';
+import { applySimSpeedChange } from './ui/controls/scenePickerHelpers';
 import { DevStartGate } from './ui/hud/DevStartGate';
 import { PinnedFpsBadge } from './ui/hud/PinnedFpsBadge';
 import { RaceHud, type TouchDriveInput } from './ui/hud/RaceHud';
 import { loadPinFpsPreference, savePinFpsPreference } from './ui/hud/fpsPinPreference';
 import { useLowFpsWarning } from './ui/hud/useLowFpsWarning';
 import type { DiagnosticsListener } from './ui/hud/useRenderDiagnostics';
-import type { LineupTabId } from './ui/lineup/LineupDrawer';
-import type { LineupRowId } from './ui/lineup/NowPlayingTab';
 import { isBackKey, useTvSpatialNavigation } from './ui/navigation/tvNavigation';
 import type { SettingsSectionId } from './ui/settings/SettingsModal';
 import type { WorkshopTabId } from './ui/workshop/WorkshopDrawer';
 
-const SPEED_CYCLE: readonly number[] = [0.55, 0.8, 1.05];
+const SPEED_CYCLE: readonly number[] = [0.5, 1.0, 1.5];
 const LIGHTING_ORDER: readonly LightingMode[] = ['day', 'sunset', 'night'];
 const DRIVE_ORDER: readonly DriveMode[] = ['auto', 'simple', 'expert'];
 
-function stripVolatile(show: ShowPreset): Omit<ShowPreset, 'createdAt'> {
-  const copy = { ...show };
+function stripVolatile(scene: Scene): Omit<Scene, 'createdAt'> {
+  const copy = { ...scene };
   delete copy.createdAt;
   return copy;
 }
@@ -95,13 +104,11 @@ function createSeededRng(seed: number): () => number {
   };
 }
 
-function deriveBuiltInFleetSlots(fleetId: ShowPreset['fleetId'], carCount: number): CustomFleetSlot[] {
-  const fleet = FLEET_PRESETS.find((item) => item.id === fleetId) ?? FLEET_PRESETS[0];
-  if (!fleet || fleet.cars.length === 0) return [];
+function deriveBuiltInFleetSlots(fleetId: FleetPresetId, carCount: number): CustomFleetSlot[] {
+  const cars = resolveFleetBaseRoster(fleetId === 'custom' ? 'rainbow' : fleetId);
+  if (cars.length === 0) return [];
   const count = Math.max(1, Math.min(16, Math.round(carCount)));
-  return Array.from({ length: count }, (_, idx) =>
-    carToFleetSlot(fleet.cars[idx % fleet.cars.length]),
-  );
+  return Array.from({ length: count }, (_, idx) => carToFleetSlot(cars[idx % cars.length]));
 }
 
 const GodotViewport = lazy(() =>
@@ -109,9 +116,9 @@ const GodotViewport = lazy(() =>
     import('./godot/GodotViewport').then((m) => ({ default: m.GodotViewport })),
   ),
 );
-const LineupDrawer = lazy(() =>
+const ScenesOverlay = lazy(() =>
   importWithChunkRecovery(() =>
-    import('./ui/lineup/LineupDrawer').then((m) => ({ default: m.LineupDrawer })),
+    import('./ui/scenes/ScenesOverlay').then((m) => ({ default: m.ScenesOverlay })),
   ),
 );
 const WorkshopDrawer = lazy(() =>
@@ -156,7 +163,7 @@ const RemoteControllerView = lazy(() =>
 );
 
 function RemoteRouteApp({ initialRoomCode }: { initialRoomCode: string }) {
-  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoritePresetIds());
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoriteSceneIds());
 
   useEffect(() => {
     document.body.dataset.state = 'remote';
@@ -164,7 +171,7 @@ function RemoteRouteApp({ initialRoomCode }: { initialRoomCode: string }) {
   }, []);
 
   const handleToggleFavorite = useCallback((id: string) => {
-    setFavoriteIds(toggleFavoritePresetId(id));
+    setFavoriteIds(toggleFavoriteSceneId(id));
   }, []);
 
   return (
@@ -187,27 +194,28 @@ function RemoteRouteApp({ initialRoomCode }: { initialRoomCode: string }) {
 function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const devStartGateEnabled = useMemo(() => isDevWebBuild(), []);
   const debugMode = initialParams.get('debug') === '1';
+  const devMode = initialParams.get('dev') === '1' || debugMode;
   const paramSeed = initialParams.get('seed');
-  const paramShowId = initialParams.get('show');
+  const paramSceneId = initialParams.get('scene') ?? initialParams.get('show');
 
-  const [activeShow, setActiveShow] = useState<ShowPreset>(() => loadInitialShow(initialParams));
-  const [baselineShow, setBaselineShow] = useState<ShowPreset>(() => cloneShowPreset(activeShow));
+  const [activeScene, setActiveScene] = useState<Scene>(() => loadInitialScene(initialParams));
+  const [baselineScene, setBaselineScene] = useState<Scene>(() => cloneScene(activeScene));
+  const resolvedScene = useMemo(() => resolveScene(activeScene), [activeScene]);
+
   const [uiTier, setUiTier] = useState<UiTier>('live');
-  const [workshopTab, setWorkshopTab] = useState<WorkshopTabId>('track');
-  const [lineupTab, setLineupTab] = useState<LineupTabId>('now');
-  const [lineupRow, setLineupRow] = useState<LineupRowId | null>(null);
+  const [workshopTab, setWorkshopTab] = useState<WorkshopTabId>('stage');
   const [awaitingStart, setAwaitingStart] = useState<boolean>(devStartGateEnabled);
   const [engineReady, setEngineReady] = useState<boolean>(false);
   const [isPaused, setIsPaused] = useState<boolean>(devStartGateEnabled);
   const [driveMode, setDriveMode] = useState<DriveMode>('auto');
   const autoPilot = driveMode === 'auto';
   const [cleanTvView, setCleanTvView] = useState<boolean>(true);
-  const [userShows, setUserShows] = useState<ShowPreset[]>(() => loadUserShowPresets());
-  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoritePresetIds());
+  const [userScenes, setUserScenes] = useState<Scene[]>(() => loadUserScenes());
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoriteSceneIds());
   const [garageSlotIndex, setGarageSlotIndex] = useState<number>(0);
   const [garageRollNonce, setGarageRollNonce] = useState<number>(1);
   const [garageView, setGarageView] = useState<GarageViewOptions>(() => ({
-    lightingMode: activeShow.lightingMode === 'night' ? 'night' : 'day',
+    lightingMode: resolvedScene.lightingMode === 'night' ? 'night' : 'day',
     cameraPreset: 'three-quarter',
     autoSpin: true,
     lightsActive: true,
@@ -218,13 +226,13 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('display');
   const [pairModalOpen, setPairModalOpen] = useState<boolean>(false);
-  const [publishModalOpen, setPublishModalOpen] = useState<boolean>(false);
+  const [publishTargetScene, setPublishTargetScene] = useState<Scene | null>(null);
 
   const [proceduralSeed, setProceduralSeed] = useState<number>(() => {
     if (paramSeed && Number.isFinite(Number(paramSeed))) {
       return Math.max(1, Math.abs(Math.floor(Number(paramSeed))));
     }
-    return activeShow.lockedSeed ?? createFreshSeed();
+    return resolvedScene.lockedSeed ?? createFreshSeed();
   });
   const [viewportFraming, setViewportFraming] = useState<ViewportFraming>('fill');
   const [cleanRecordingMode, setCleanRecordingMode] = useState<boolean>(false);
@@ -279,42 +287,45 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   }, []);
 
   useEffect(() => {
-    saveActiveSession(activeShow);
-  }, [activeShow]);
+    saveActiveSession(activeScene);
+  }, [activeScene]);
+
+  // Pause background simulation while browsing full-screen Scenes picker.
+  const effectivePaused = isPaused || uiTier === 'scenes';
 
   const phase: GamePhase =
     uiTier === 'garage'
       ? 'garage'
-      : isPaused
+      : effectivePaused
         ? 'paused'
         : lastSnapshot !== null
           ? 'gameover'
           : 'playing';
 
-  const allPresets = useMemo(
-    () => [...BUILTIN_SHOW_PRESETS, ...userShows],
-    [userShows],
-  );
+  const allScenes = useMemo(() => [...BUILTIN_SCENES, ...userScenes], [userScenes]);
 
   const hasEmergencyVehicles = useMemo(
-    () => fleetHasEmergencyVehicles(activeShow.fleetId, activeShow.customFleetSlots),
-    [activeShow.fleetId, activeShow.customFleetSlots],
+    () => fleetHasEmergencyVehicles(resolvedScene.fleetId, resolvedScene.customFleetSlots),
+    [resolvedScene.fleetId, resolvedScene.customFleetSlots],
   );
 
   const isBuiltInFleet =
-    activeShow.fleetId !== 'custom' || activeShow.customFleetSlots.length === 0;
+    resolvedScene.fleetId !== 'custom' || resolvedScene.customFleetSlots.length === 0;
 
   const activeFleetName = useMemo(() => {
     if (!isBuiltInFleet) return 'Custom Pack';
-    return FLEET_PRESETS.find((item) => item.id === activeShow.fleetId)?.name ?? activeShow.fleetId;
-  }, [activeShow.fleetId, isBuiltInFleet]);
+    return (
+      FLEET_PRESETS.find((item) => item.id === resolvedScene.fleetId)?.name ??
+      resolvedScene.fleetId
+    );
+  }, [resolvedScene.fleetId, isBuiltInFleet]);
 
   const garageSlots = useMemo<CustomFleetSlot[]>(() => {
-    if (activeShow.fleetId === 'custom' && activeShow.customFleetSlots.length > 0) {
-      return activeShow.customFleetSlots;
+    if (resolvedScene.fleetId === 'custom' && resolvedScene.customFleetSlots.length > 0) {
+      return resolvedScene.customFleetSlots;
     }
-    return deriveBuiltInFleetSlots(activeShow.fleetId, activeShow.carCount);
-  }, [activeShow.fleetId, activeShow.customFleetSlots, activeShow.carCount]);
+    return deriveBuiltInFleetSlots(resolvedScene.fleetId, resolvedScene.carCount);
+  }, [resolvedScene.fleetId, resolvedScene.customFleetSlots, resolvedScene.carCount]);
 
   const safeGarageSlotIndex = Math.max(0, Math.min(garageSlots.length - 1, garageSlotIndex));
 
@@ -334,8 +345,9 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   );
 
   const isModified = useMemo(
-    () => JSON.stringify(stripVolatile(activeShow)) !== JSON.stringify(stripVolatile(baselineShow)),
-    [activeShow, baselineShow],
+    () =>
+      JSON.stringify(stripVolatile(activeScene)) !== JSON.stringify(stripVolatile(baselineScene)),
+    [activeScene, baselineScene],
   );
 
   const registerDiagListener = useCallback((listener: DiagnosticsListener) => {
@@ -437,7 +449,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     };
   }, [audioNeedsUnlock, awaitingStart, handleUnlockAudio]);
 
-  // Block background viewport hotkeys while the dev-only start gate is active.
   useEffect(() => {
     if (!awaitingStart) return;
     const handleGateKeyDown = (e: KeyboardEvent) => {
@@ -452,15 +463,16 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     return () => window.removeEventListener('keydown', handleGateKeyDown, { capture: true });
   }, [awaitingStart, engineReady, handleStartRun]);
 
-  const handleChangeShow = useCallback((updater: (prev: ShowPreset) => ShowPreset) => {
-    setActiveShow((prev) => updater(prev));
+  const handleChangeScene = useCallback((updater: (prev: Scene) => Scene) => {
+    setActiveScene((prev) => updater(prev));
   }, []);
 
-  const handleSelectPreset = useCallback((preset: ShowPreset) => {
-    const cloned = cloneShowPreset(preset);
-    setActiveShow(cloned);
-    setBaselineShow(cloneShowPreset(cloned));
-    setProceduralSeed(preset.lockedSeed ?? createFreshSeed());
+  const handleSelectScene = useCallback((scene: Scene) => {
+    const cloned = cloneScene(scene);
+    const resolved = resolveScene(cloned);
+    setActiveScene(cloned);
+    setBaselineScene(cloneScene(cloned));
+    setProceduralSeed(resolved.lockedSeed ?? createFreshSeed());
     setEndlessStage(1);
     setLastSnapshot(null);
     setHudTelemetry(null);
@@ -469,52 +481,56 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   }, []);
 
   useEffect(() => {
-    if (!paramShowId) return;
+    if (!paramSceneId) return;
     let cancelled = false;
-    void getCommunityShowById(paramShowId).then((record) => {
+    void getCommunitySceneById(paramSceneId).then((record) => {
       if (!cancelled && record) {
-        handleSelectPreset(record.preset);
+        handleSelectScene(record.scene);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [paramShowId, handleSelectPreset]);
+  }, [paramSceneId, handleSelectScene]);
 
-  const handleSaveShowAs = useCallback(
+  const handleSaveSceneAs = useCallback(
     (name: string) => {
       const trimmed = name.trim();
       if (!trimmed) return;
-      const toSave: ShowPreset = {
-        ...cloneShowPreset(activeShow),
+      const toSave: Scene = {
+        ...cloneScene(activeScene),
         id:
-          !activeShow.builtIn && activeShow.name.toLowerCase() === trimmed.toLowerCase()
-            ? activeShow.id
-            : `user-show-${Date.now().toString(36)}`,
+          !activeScene.builtIn && activeScene.name.toLowerCase() === trimmed.toLowerCase()
+            ? activeScene.id
+            : `user-scene-${Date.now().toString(36)}`,
         name: trimmed,
         builtIn: false,
         createdAt: Date.now(),
       };
-      const updatedList = saveUserShowPreset(toSave);
-      setUserShows(updatedList);
-      setActiveShow(toSave);
-      setBaselineShow(cloneShowPreset(toSave));
+      const updatedList = saveUserScene(toSave);
+      setUserScenes(updatedList);
+      setActiveScene(toSave);
+      setBaselineScene(cloneScene(toSave));
     },
-    [activeShow],
+    [activeScene],
   );
 
-  const handleDeleteShow = useCallback((id: string) => {
-    setUserShows(deleteUserShowPreset(id));
+  const handleSaveImportedScene = useCallback((scene: Scene) => {
+    setUserScenes(saveUserScene(scene));
+  }, []);
+
+  const handleDeleteScene = useCallback((id: string) => {
+    setUserScenes(deleteUserScene(id));
   }, []);
 
   const handleToggleFavorite = useCallback((id: string) => {
-    setFavoriteIds(toggleFavoritePresetId(id));
+    setFavoriteIds(toggleFavoriteSceneId(id));
   }, []);
 
   const handleResetFactory = useCallback(() => {
-    const factory = resetToFactoryShowPreset();
-    setActiveShow(factory);
-    setBaselineShow(cloneShowPreset(factory));
+    const factory = resetToFactoryScene();
+    setActiveScene(factory);
+    setBaselineScene(cloneScene(factory));
     setProceduralSeed(createFreshSeed());
     setEndlessStage(1);
     setLastSnapshot(null);
@@ -523,7 +539,18 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   }, []);
 
   const handleShuffleTrack = useCallback(() => {
-    setActiveShow((prev) => (prev.lockedSeed !== null ? { ...prev, lockedSeed: null } : prev));
+    setActiveScene((prev) => {
+      if (prev.overrides?.lockedSeed === undefined || prev.overrides.lockedSeed === null) {
+        return prev;
+      }
+      return {
+        ...prev,
+        overrides: {
+          ...prev.overrides,
+          lockedSeed: null,
+        },
+      };
+    });
     setProceduralSeed(createFreshSeed());
     setEndlessStage(1);
     setLastSnapshot(null);
@@ -532,26 +559,38 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setRaceRunId((n) => n + 1);
   }, []);
 
-  const handleRestartShow = useCallback(() => {
-    if (activeShow.lockedSeed !== null) {
-      setProceduralSeed(activeShow.lockedSeed);
+  const handleRestartScene = useCallback(() => {
+    if (resolvedScene.lockedSeed !== null) {
+      setProceduralSeed(resolvedScene.lockedSeed);
     }
     setLastSnapshot(null);
     setHudTelemetry(null);
     setIsPaused(false);
     setRaceRunId((n) => n + 1);
-  }, [activeShow.lockedSeed]);
+  }, [resolvedScene.lockedSeed]);
 
   const handleToggleSeedLock = useCallback(() => {
-    setActiveShow((prev) => ({
-      ...prev,
-      lockedSeed: prev.lockedSeed !== null ? null : proceduralSeed,
-    }));
+    setActiveScene((prev) => {
+      const currentLocked = resolveScene(prev).lockedSeed;
+      return {
+        ...prev,
+        overrides: {
+          ...(prev.overrides ?? {}),
+          lockedSeed: currentLocked !== null ? null : proceduralSeed,
+        },
+      };
+    });
   }, [proceduralSeed]);
 
   const handleApplySeed = useCallback((seed: number) => {
     setProceduralSeed(seed);
-    setActiveShow((prev) => ({ ...prev, lockedSeed: seed }));
+    setActiveScene((prev) => ({
+      ...prev,
+      overrides: {
+        ...(prev.overrides ?? {}),
+        lockedSeed: seed,
+      },
+    }));
     setEndlessStage(1);
     setLastSnapshot(null);
     setIsPaused(false);
@@ -559,38 +598,40 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   }, []);
 
   const handleReplaySeed = useCallback(() => {
-    const targetSeed = activeShow.lockedSeed ?? proceduralSeed;
+    const targetSeed = resolvedScene.lockedSeed ?? proceduralSeed;
     setProceduralSeed(targetSeed);
     setLastSnapshot(null);
     setIsPaused(false);
     setRaceRunId((n) => n + 1);
-  }, [activeShow.lockedSeed, proceduralSeed]);
+  }, [resolvedScene.lockedSeed, proceduralSeed]);
 
   const handleEndlessStageAdvance = useCallback(() => {
     const nextStage = endlessStage + 1;
     setEndlessStage(nextStage);
-    setProceduralSeed(activeShow.lockedSeed ?? createFreshSeed());
-    if (activeShow.autoVariety) {
-      setActiveShow(pickNextVarietyShow(activeShow, allPresets, nextStage));
+    setProceduralSeed(resolvedScene.lockedSeed ?? createFreshSeed());
+    if (resolvedScene.autoVariety) {
+      setActiveScene(pickNextVarietyScene(activeScene, allScenes, nextStage));
     }
     setRaceRunId((n) => n + 1);
-  }, [activeShow, allPresets, endlessStage]);
+  }, [activeScene, resolvedScene.lockedSeed, resolvedScene.autoVariety, allScenes, endlessStage]);
 
   const handleCameraCycle = useCallback(() => {
-    setActiveShow((prev) => {
-      const nextMode = CAMERA_ORDER[(CAMERA_ORDER.indexOf(prev.cameraMode) + 1) % CAMERA_ORDER.length];
-      return { ...prev, cameraMode: nextMode };
+    setActiveScene((prev) => {
+      const curr = resolveScene(prev).cameraMode;
+      const nextMode = CAMERA_ORDER[(CAMERA_ORDER.indexOf(curr) + 1) % CAMERA_ORDER.length];
+      return updateSceneToyBox(prev, { cameraMode: nextMode });
     });
   }, []);
 
   const handleSelectCamera = useCallback((cameraMode: CameraMode) => {
-    setActiveShow((prev) => ({ ...prev, cameraMode }));
+    setActiveScene((prev) => updateSceneToyBox(prev, { cameraMode }));
   }, []);
 
   const handleCycleSiren = useCallback(() => {
-    setActiveShow((prev) => {
-      const idx = SIREN_ORDER.indexOf(prev.sirenMode);
-      return { ...prev, sirenMode: SIREN_ORDER[(idx + 1) % SIREN_ORDER.length] };
+    setActiveScene((prev) => {
+      const curr = resolveScene(prev).sirenMode;
+      const idx = SIREN_ORDER.indexOf(curr);
+      return updateSceneToyBox(prev, { sirenMode: SIREN_ORDER[(idx + 1) % SIREN_ORDER.length] });
     });
   }, []);
 
@@ -608,20 +649,16 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   }, [cleanRecordingMode, uiTier]);
 
   const handleCycleSpeed = useCallback(() => {
-    setActiveShow((prev) => {
-      const nextSpeed = getNextSpeed(prev.physics.simSpeed);
-      return {
-        ...prev,
-        simSpeed: nextSpeed,
-        physics: { ...prev.physics, simSpeed: nextSpeed },
-      };
+    setActiveScene((prev) => {
+      const currSpeed = resolveScene(prev).simSpeed;
+      return applySimSpeedChange(prev, getNextSpeed(currSpeed));
     });
   }, []);
 
   const handleCycleLighting = useCallback(() => {
-    setActiveShow((prev) => {
-      const nextMode =
-        LIGHTING_ORDER[(LIGHTING_ORDER.indexOf(prev.lightingMode) + 1) % LIGHTING_ORDER.length];
+    setActiveScene((prev) => {
+      const curr = resolveScene(prev).lightingMode;
+      const nextMode = LIGHTING_ORDER[(LIGHTING_ORDER.indexOf(curr) + 1) % LIGHTING_ORDER.length];
       return applyLightingModeTheme(prev, nextMode);
     });
   }, []);
@@ -684,13 +721,13 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   }, []);
 
   const tvRemote = useTvRemoteBridge({
-    activeShow,
-    isPaused,
+    activeScene,
+    isPaused: effectivePaused,
     remoteQualityMode,
-    allPresets,
-    setActiveShow,
+    allScenes,
+    setActiveScene,
     setIsPaused,
-    onSelectPreset: handleSelectPreset,
+    onSelectScene: handleSelectScene,
     onShuffleTrack: handleShuffleTrack,
     onPulseSiren: handlePulseSiren,
     onSelectGraphicsQuality: handleSelectGraphicsQuality,
@@ -703,16 +740,20 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   );
 
   const recorder = useViewportRecorder({
-    activeShowName: activeShow.name,
+    activeShowName: activeScene.name,
     onNotifyError: handleRecorderToast,
   });
 
   const hasModalOpen =
-    settingsOpen || pairModalOpen || publishModalOpen || Boolean(tvRemote.pendingTvBeam);
+    settingsOpen ||
+    pairModalOpen ||
+    publishTargetScene !== null ||
+    Boolean(tvRemote.pendingTvBeam);
 
   useTvSpatialNavigation({
-    focusScopeKey: `${uiTier}:${phase}:${settingsOpen ? 'settings' : ''}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}:${tvRemote.pendingTvBeam ? 'beam' : ''}`,
-    disabled: awaitingStart || (phase === 'playing' && uiTier === 'live' && !autoPilot && !hasModalOpen),
+    focusScopeKey: `${uiTier}:${phase}:${settingsOpen ? 'settings' : ''}:${pairModalOpen ? 'pair' : ''}:${publishTargetScene ? 'pub' : ''}:${tvRemote.pendingTvBeam ? 'beam' : ''}`,
+    disabled:
+      awaitingStart || (phase === 'playing' && uiTier === 'live' && !autoPilot && !hasModalOpen),
     onWakeHiddenHud: handleWakeHiddenHud,
   });
 
@@ -720,25 +761,20 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setUiTier((prev) => (prev === 'workshop' ? 'live' : 'workshop'));
   }, []);
 
-  const handleOpenLineup = useCallback(() => {
-    setLineupRow(null);
-    setLineupTab('now');
-    setUiTier('lineup');
-  }, []);
-
-  const handleOpenLineupRow = useCallback((rowId: LineupRowId) => {
-    setLineupRow(rowId);
-    setLineupTab('now');
-    setUiTier('lineup');
+  const handleToggleScenes = useCallback(() => {
+    setUiTier((prev) => (prev === 'scenes' ? 'live' : 'scenes'));
   }, []);
 
   const handleOpenGarage = useCallback(
     (initialSlotIndex = 0) => {
-      const targetIdx = Math.max(0, Math.min(Math.max(0, garageSlots.length - 1), initialSlotIndex));
+      const targetIdx = Math.max(
+        0,
+        Math.min(Math.max(0, garageSlots.length - 1), initialSlotIndex),
+      );
       setGarageSlotIndex(targetIdx);
       setGarageRollNonce((n) => n + 1);
       setGarageView({
-        lightingMode: activeShow.lightingMode === 'night' ? 'night' : 'day',
+        lightingMode: resolvedScene.lightingMode === 'night' ? 'night' : 'day',
         cameraPreset: 'three-quarter',
         autoSpin: true,
         lightsActive: true,
@@ -747,7 +783,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       setIsPaused(false);
       setUiTier('garage');
     },
-    [activeShow.lightingMode, garageSlots.length],
+    [resolvedScene.lightingMode, garageSlots.length],
   );
 
   const handleCloseGarage = useCallback(() => {
@@ -761,12 +797,13 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
 
   const handleGarageSlotsChange = useCallback(
     (nextSlots: CustomFleetSlot[], nextSelectedIndex?: number) => {
-      setActiveShow((prev) => ({
-        ...prev,
-        fleetId: 'custom',
-        customFleetSlots: nextSlots,
-        carCount: Math.max(1, Math.min(16, nextSlots.length)),
-      }));
+      setActiveScene((prev) =>
+        updateSceneToyBox(prev, {
+          fleetId: 'custom',
+          customFleetSlots: nextSlots,
+          carCount: Math.max(1, Math.min(16, nextSlots.length)),
+        }),
+      );
       if (typeof nextSelectedIndex === 'number') {
         setGarageSlotIndex(Math.max(0, Math.min(nextSlots.length - 1, nextSelectedIndex)));
       }
@@ -802,8 +839,9 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   );
 
   const handleGarageTestSiren = useCallback(() => {
-    garageBridgeRef.current?.pulseGarageSiren(previewCar.sirenKind);
-  }, [previewCar.sirenKind]);
+    const gear = resolveEmergencyGear(previewCar.emergencyGear);
+    garageBridgeRef.current?.pulseGarageSiren(gear.sirenKind);
+  }, [previewCar.emergencyGear]);
 
   // Synchronize Garage Showroom enter / exit lifecycle with Godot
   useEffect(() => {
@@ -845,11 +883,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     garageBridgeRef.current?.setGarageView(effectiveGarageView);
   }, [uiTier, effectiveGarageView]);
 
-  const handleEditInWorkshop = useCallback((tab: WorkshopTabId) => {
-    setWorkshopTab(tab);
-    setUiTier('workshop');
-  }, []);
-
   const handleOpenSettings = useCallback((section: SettingsSectionId = 'display') => {
     setSettingsSection(section);
     setSettingsOpen(true);
@@ -864,8 +897,8 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       setPairModalOpen(false);
       return;
     }
-    if (publishModalOpen) {
-      setPublishModalOpen(false);
+    if (publishTargetScene) {
+      setPublishTargetScene(null);
       return;
     }
     if (settingsOpen) {
@@ -875,7 +908,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setLastSnapshot(null);
     setIsPaused(false);
     setUiTier('live');
-  }, [tvRemote, pairModalOpen, publishModalOpen, settingsOpen]);
+  }, [tvRemote, pairModalOpen, publishTargetScene, settingsOpen]);
 
   // Close topmost modal before side-panel or viewport Escape listeners fire.
   useEffect(() => {
@@ -899,23 +932,23 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     >
       <Suspense fallback={null}>
         <GodotViewport
-          showPreset={activeShow}
+          scene={activeScene}
           proceduralSeed={proceduralSeed}
           raceRunId={raceRunId}
           phase={phase}
           uiTier={uiTier}
           driveMode={driveMode}
           autoPilot={autoPilot}
-          paused={isPaused}
-          cameraMode={activeShow.cameraMode}
-          customCamera={activeShow.customCamera}
-          lightingMode={activeShow.lightingMode}
-          sirenMode={activeShow.sirenMode}
-          emergencyLightsEnabled={activeShow.emergencyLightsEnabled}
-          simSpeed={activeShow.physics.simSpeed}
-          soundPack={activeShow.soundPack ?? 'plastic-toy'}
+          paused={effectivePaused}
+          cameraMode={resolvedScene.cameraMode}
+          customCamera={resolvedScene.customCamera}
+          lightingMode={resolvedScene.lightingMode}
+          sirenMode={resolvedScene.sirenMode}
+          emergencyLightsEnabled={resolvedScene.emergencyLightsEnabled}
+          simSpeed={resolvedScene.simSpeed}
+          soundPack={resolvedScene.soundPackId}
           muted={muted}
-          autoVariety={Boolean(activeShow.autoVariety)}
+          autoVariety={resolvedScene.autoVariety}
           garageView={uiTier === 'garage' ? effectiveGarageView : null}
           viewportFraming={viewportFraming}
           graphicsQuality={graphicsQuality}
@@ -944,7 +977,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onToggleCleanMode={handleHotkeyCleanToggle}
           onToggleRecord={recorder.handleToggleRecord}
           onTogglePause={handleTogglePause}
-          onRestartRequest={handleRestartShow}
+          onRestartRequest={handleRestartScene}
           onShuffleTrack={handleShuffleTrack}
           onPulseSiren={handlePulseSiren}
           onAudioUnlocked={() => setAudioNeedsUnlock(false)}
@@ -959,23 +992,23 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
 
       {!awaitingStart && !cleanRecordingMode && uiTier !== 'garage' && !lastSnapshot && (
         <RaceHud
-          showName={activeShow.name}
+          sceneName={activeScene.name}
           countdownNum={0}
           hudTelemetry={hudTelemetry}
           driveMode={driveMode}
           autoPilot={autoPilot}
-          cameraMode={activeShow.cameraMode}
+          cameraMode={resolvedScene.cameraMode}
           cleanTvView={cleanTvView}
           cleanRecordingMode={cleanRecordingMode}
           controlsVisible={hudControlsVisible}
           muted={muted}
           hasEmergencyVehicles={hasEmergencyVehicles}
-          sirenMode={activeShow.sirenMode}
+          sirenMode={resolvedScene.sirenMode}
           audioNeedsUnlock={audioNeedsUnlock}
           isRemotePaired={tvRemote.remoteRoomCode !== null}
           isPaused={isPaused}
-          simSpeed={activeShow.physics.simSpeed}
-          lightingMode={activeShow.lightingMode}
+          simSpeed={resolvedScene.simSpeed}
+          lightingMode={resolvedScene.lightingMode}
           viewportFraming={viewportFraming}
           recorderSupported={recorder.recorderSupported}
           recorderStatus={recorder.recorderStatus}
@@ -983,7 +1016,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           remoteRoomCode={tvRemote.remoteRoomCode}
           hasSavedTvCode={Boolean(tvRemote.savedTvRoomCode)}
           perfWarning={perfWarning}
-          lineupOpen={uiTier === 'lineup'}
+          scenesOpen={uiTier === 'scenes'}
           workshopOpen={uiTier === 'workshop'}
           touchInputRef={touchInputRef}
           onTouchDriveChange={handleSyncTouchDriveInput}
@@ -991,12 +1024,12 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onShuffleTrack={handleShuffleTrack}
           onCycleSiren={handleCycleSiren}
           onToggleMute={handleToggleMute}
-          onOpenLineup={handleOpenLineup}
+          onOpenScenes={handleToggleScenes}
           onOpenWorkshop={handleToggleWorkshop}
           onOpenSettings={() => handleOpenSettings()}
-          onOpenGarage={handleOpenGarage}
+          onOpenGarage={() => handleOpenGarage(0)}
           onTogglePause={handleTogglePause}
-          onRestart={handleRestartShow}
+          onRestart={handleRestartScene}
           onCycleSpeed={handleCycleSpeed}
           onCycleLighting={handleCycleLighting}
           onCycleDriveMode={handleCycleDriveMode}
@@ -1018,34 +1051,32 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
 
       <ErrorBoundary
         variant="overlay"
-        resetKey={`${uiTier}:${lastSnapshot ? 'res' : ''}:${settingsOpen ? 'settings' : ''}:${pairModalOpen ? 'pair' : ''}:${publishModalOpen ? 'pub' : ''}`}
+        resetKey={`${uiTier}:${lastSnapshot ? 'res' : ''}:${settingsOpen ? 'settings' : ''}:${pairModalOpen ? 'pair' : ''}:${publishTargetScene ? 'pub' : ''}`}
         onClose={handleCloseOverlay}
       >
-        {!cleanRecordingMode && uiTier === 'lineup' && (
+        {!cleanRecordingMode && uiTier === 'scenes' && (
           <Suspense fallback={null}>
-            <LineupDrawer
-              activeShow={activeShow}
-              isModified={isModified}
-              allPresets={allPresets}
+            <ScenesOverlay
+              activeScene={activeScene}
+              allScenes={allScenes}
               favoriteIds={favoriteIds}
-              autoVariety={Boolean(activeShow.autoVariety)}
-              driveMode={driveMode}
-              initialTab={lineupTab}
-              initialRow={lineupRow}
-              onChangeShow={handleChangeShow}
-              onShuffleTrack={handleShuffleTrack}
-              onSelectDriveMode={handleSelectDriveMode}
-              onOpenGarage={() => handleOpenGarage(0)}
-              onEditInWorkshop={handleEditInWorkshop}
-              onSelectPreset={handleSelectPreset}
-              onSaveShow={handleSaveShowAs}
-              onSaveShowAs={handleSaveShowAs}
-              onDeletePreset={handleDeleteShow}
+              autoVariety={resolvedScene.autoVariety}
+              onSelectScene={handleSelectScene}
+              onSaveImportedScene={handleSaveImportedScene}
+              onDeleteScene={handleDeleteScene}
               onToggleFavorite={handleToggleFavorite}
               onToggleAutoVariety={(value) =>
-                setActiveShow((prev) => ({ ...prev, autoVariety: value }))
+                setActiveScene((prev) => ({
+                  ...prev,
+                  overrides: {
+                    ...(prev.overrides ?? {}),
+                    autoVariety: value,
+                  },
+                }))
               }
-              onOpenPublishModal={() => setPublishModalOpen(true)}
+              onOpenWorkshop={() => setUiTier('workshop')}
+              onOpenPublishModal={(scene) => setPublishTargetScene(scene)}
+              onSendToTv={tvRemote.sendSceneToTv}
               onClose={() => setUiTier('live')}
             />
           </Suspense>
@@ -1054,14 +1085,16 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         {!cleanRecordingMode && uiTier === 'workshop' && (
           <Suspense fallback={null}>
             <WorkshopDrawer
-              activeShow={activeShow}
+              activeScene={activeScene}
               isModified={isModified}
               initialTab={workshopTab}
+              driveMode={driveMode}
               currentSeed={proceduralSeed}
-              onChangeShow={handleChangeShow}
-              onSaveShow={handleSaveShowAs}
+              devMode={devMode}
+              onChangeScene={handleChangeScene}
+              onSaveScene={handleSaveSceneAs}
+              onSelectDriveMode={handleSelectDriveMode}
               onOpenGarage={handleOpenGarage}
-              onOpenLineupRow={handleOpenLineupRow}
               onNudgePack={handleNudgePack}
               onToggleSeedLock={handleToggleSeedLock}
               onApplySeed={handleApplySeed}
@@ -1075,7 +1108,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         {!cleanRecordingMode && uiTier === 'garage' && (
           <Suspense fallback={null}>
             <GarageDrawer
-              fleetId={activeShow.fleetId}
+              fleetId={resolvedScene.fleetId}
               fleetName={activeFleetName}
               slots={garageSlots}
               isBuiltInFleet={isBuiltInFleet}
@@ -1111,7 +1144,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               onOpenGarage={() => handleOpenGarage(0)}
               onTitle={() => {
                 setLastSnapshot(null);
-                handleOpenLineup();
+                setUiTier('scenes');
               }}
             />
           </Suspense>
@@ -1123,7 +1156,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               isOpen={settingsOpen}
               initialSection={settingsSection}
               onClose={() => setSettingsOpen(false)}
-              activeShowName={activeShow.name}
+              activeShowName={activeScene.name}
               savedTvRoomCode={tvRemote.savedTvRoomCode}
               remoteRoomCode={tvRemote.remoteRoomCode}
               cleanTvView={cleanTvView}
@@ -1137,7 +1170,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               onAutoDetectGraphicsQuality={handleAutoDetectGraphicsQuality}
               onSelectDiagnosticScale={setDiagnosticScale}
               onTogglePinFps={handleTogglePinFps}
-              onSendToTv={() => tvRemote.sendPresetToTv(activeShow)}
+              onSendToTv={() => tvRemote.sendSceneToTv(activeScene)}
               onOpenPairModal={() => setPairModalOpen(true)}
               onToggleCleanTvView={(value) => setCleanTvView(value)}
               onResetFactory={handleResetFactory}
@@ -1158,11 +1191,11 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           </Suspense>
         )}
 
-        {publishModalOpen && (
+        {publishTargetScene && (
           <Suspense fallback={null}>
             <PublishShowModal
-              preset={activeShow}
-              onClose={() => setPublishModalOpen(false)}
+              scene={publishTargetScene}
+              onClose={() => setPublishTargetScene(null)}
             />
           </Suspense>
         )}

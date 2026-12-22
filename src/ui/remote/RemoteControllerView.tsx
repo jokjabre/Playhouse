@@ -32,17 +32,20 @@ import {
 import { getSavedTvRoomCode, saveTvRoomCode } from '../../cloud/remoteSession';
 import { FLEET_PRESETS } from '../../entities/fleetPresets';
 import {
-  DEFAULT_FINISH_TYPE_ID,
-  DEFAULT_LOCATION_ID,
-  DEFAULT_RACE_TYPE_ID,
+  BUILTIN_SCENES,
+  DEFAULT_EVENT_ID,
+  DEFAULT_FINALE_ID,
+  DEFAULT_STAGE_ID,
+  getAllowedFinaleIds,
+  getEventMeta,
+  getFactoryScene,
+  getFinaleMeta,
+  getStageMeta,
+  isFinaleAllowed,
+  resolveFinaleBinding,
   SCENE_CATALOG,
-  getFinishTypeMeta,
-  getLocationMeta,
-  getRaceTypeMeta,
-  resolveFinishBinding,
-} from '../../storage/sceneCatalog';
-import { getAllowedFinishIds, isFinishAllowed } from '../../storage/envelopeResolver';
-import { BUILTIN_SHOW_PRESETS, getFactoryShowPreset } from '../../storage/showPresets';
+  updateSceneToyBox,
+} from '../../storage';
 import type {
   CameraMode,
   FleetPresetId,
@@ -50,13 +53,13 @@ import type {
   LightingMode,
   QualityMode,
   RemoteRoomState,
-  ShowPreset,
+  Scene,
   SirenMode,
   SoundPackId,
 } from '../../types';
 import { CommunityBrowser } from '../community/CommunityBrowser';
 import { TvAppDownloadCard } from '../controls/TvAppDownloadCard';
-import { RemotePresetCard } from './RemotePresetCard';
+import { RemoteSceneCard } from './RemoteSceneCard';
 
 export interface RemoteControllerViewProps {
   initialRoomCode: string;
@@ -64,41 +67,36 @@ export interface RemoteControllerViewProps {
   onToggleFavorite: (id: string) => void;
 }
 
-type RemoteTabId = 'presets' | 'controls' | 'community';
+type RemoteTabId = 'scenes' | 'controls' | 'community';
 
-const SPEED_OPTIONS: Array<{ label: string; value: number }> = [
-  { label: 'Slow', value: 0.55 },
-  { label: 'Normal', value: 0.8 },
-  { label: 'Fast', value: 1.05 },
+const SPEED_OPTIONS: ReadonlyArray<{ label: string; value: number }> = [
+  { label: '0.25×', value: 0.25 },
+  { label: '0.5×', value: 0.5 },
+  { label: '1.0×', value: 1.0 },
+  { label: '1.5×', value: 1.5 },
 ];
 
-const SIREN_OPTIONS: Array<{ id: SirenMode; label: string }> = [
+const SIREN_OPTIONS: ReadonlyArray<{ id: SirenMode; label: string }> = [
   { id: 'off', label: 'Off' },
   { id: 'smart', label: 'Smart' },
   { id: 'continuous', label: 'Always' },
 ];
 
-const LIGHTING_OPTIONS: Array<{ id: LightingMode; label: string }> = [
+const LIGHTING_OPTIONS: ReadonlyArray<{ id: LightingMode; label: string }> = [
   { id: 'day', label: 'Day' },
   { id: 'sunset', label: 'Sunset' },
   { id: 'night', label: 'Night' },
 ];
 
-const SOUND_PACK_OPTIONS: Array<{ id: SoundPackId; label: string }> = [
-  { id: 'plastic-toy', label: 'Plastic Toy' },
-  { id: 'diecast-metal', label: 'Die-Cast Metal' },
-  { id: 'real-cars', label: 'Real Cars' },
-];
-
-const QUALITY_OPTIONS: Array<{ id: GraphicsQuality; label: string }> = [
+const QUALITY_OPTIONS: ReadonlyArray<{ id: GraphicsQuality; label: string }> = [
   { id: 'tv-low', label: 'Low (TV)' },
   { id: 'medium', label: 'Medium' },
   { id: 'high', label: 'High' },
 ];
 
-const CAMERA_OPTIONS: Array<{ id: CameraMode; label: string }> = [
-  { id: 'auto', label: 'Mixed' },
-  { id: 'tv', label: 'TV' },
+const CAMERA_OPTIONS: ReadonlyArray<{ id: CameraMode; label: string }> = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'tv', label: 'TV 3/4' },
   { id: 'chase', label: 'Chase' },
   { id: 'front', label: 'Front' },
   { id: 'flyby', label: 'Flyby' },
@@ -122,7 +120,7 @@ export function RemoteControllerView({
     () => resolveInitialRoomCode(initialRoomCode).length !== 6,
   );
   const [liveState, setLiveState] = useState<RemoteRoomState | null>(null);
-  const [activeTab, setActiveTab] = useState<RemoteTabId>('presets');
+  const [activeTab, setActiveTab] = useState<RemoteTabId>('scenes');
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
 
   const availability = getCloudAvailability();
@@ -181,25 +179,43 @@ export function RemoteControllerView({
     }
   };
 
-  const handleSelectFleet = (fleetId: Exclude<FleetPresetId, 'custom'>, hasSirens: boolean, label: string) => {
-    const base = getFactoryShowPreset();
-    const preset: ShowPreset = {
-      ...base,
-      id: `remote-fleet-${fleetId}`,
-      name: label,
-      fleetId,
-      lightingMode: liveState?.lightingMode ?? base.lightingMode,
-      cameraMode: liveState?.cameraMode ?? base.cameraMode,
-      simSpeed: liveState?.simSpeed ?? base.simSpeed,
-      sirenMode: hasSirens ? (liveState?.sirenMode === 'off' ? 'smart' : liveState?.sirenMode ?? 'smart') : 'off',
-      emergencyLightsEnabled: liveState?.emergencyLightsEnabled ?? true,
-      physics: {
-        ...base.physics,
-        lightingMode: liveState?.lightingMode ?? base.lightingMode,
-        simSpeed: liveState?.simSpeed ?? base.simSpeed,
+  const handleSelectFleet = (
+    fleetId: Exclude<FleetPresetId, 'custom'>,
+    hasSirens: boolean,
+    label: string,
+  ) => {
+    const base = getFactoryScene();
+    const nextLighting: LightingMode = liveState?.lightingMode ?? base.stage.lighting;
+    const scene: Scene = updateSceneToyBox(
+      {
+        ...base,
+        id: `remote-fleet-${fleetId}`,
+        name: label,
+        builtIn: false,
+        stage: {
+          id: liveState?.stageId ?? base.stage.id,
+          lighting: nextLighting,
+        },
+        event: {
+          id: liveState?.eventId ?? base.event.id,
+        },
+        finale: {
+          id: liveState?.finaleId ?? base.finale.id,
+        },
       },
-    };
-    void dispatchCommand({ type: 'load-preset', preset }, label);
+      {
+        fleetId,
+        cameraMode: liveState?.cameraMode ?? 'auto',
+        simSpeed: liveState?.simSpeed ?? 1.0,
+        sirenMode: hasSirens
+          ? liveState?.sirenMode === 'off'
+            ? 'smart'
+            : (liveState?.sirenMode ?? 'smart')
+          : 'off',
+        emergencyLightsEnabled: liveState?.emergencyLightsEnabled ?? true,
+      },
+    );
+    void dispatchCommand({ type: 'load-scene', scene }, label);
   };
 
   const handleSwitchRoom = (e: React.FormEvent) => {
@@ -225,22 +241,22 @@ export function RemoteControllerView({
   const activeLighting = liveState?.lightingMode ?? 'day';
   const activeSoundPack: SoundPackId = liveState?.soundPack ?? 'plastic-toy';
   const activeQuality: QualityMode = liveState?.graphicsQuality ?? 'auto';
-  const activeCamera = liveState?.cameraMode ?? 'tv';
-  const activeSpeed = liveState?.simSpeed ?? 0.8;
+  const activeCamera = liveState?.cameraMode ?? 'auto';
+  const activeSpeed = liveState?.simSpeed ?? 1.0;
   const activeVariety = liveState?.autoVariety ?? false;
   const isPaused = liveState?.isPaused ?? false;
-  const activeLocationId = liveState?.locationId ?? DEFAULT_LOCATION_ID;
-  const activeRaceTypeId = liveState?.raceTypeId ?? DEFAULT_RACE_TYPE_ID;
-  const activeFinishTypeId = liveState?.finishTypeId ?? DEFAULT_FINISH_TYPE_ID;
+  const activeStageId = liveState?.stageId ?? DEFAULT_STAGE_ID;
+  const activeEventId = liveState?.eventId ?? DEFAULT_EVENT_ID;
+  const activeFinaleId = liveState?.finaleId ?? DEFAULT_FINALE_ID;
 
-  const activeLocationMeta = getLocationMeta(activeLocationId);
-  const activeRaceMeta = getRaceTypeMeta(activeRaceTypeId);
-  const activeFinishMeta = getFinishTypeMeta(activeFinishTypeId);
-  const activeFinishBinding = resolveFinishBinding(activeLocationId, activeFinishTypeId);
+  const activeStageMeta = getStageMeta(activeStageId);
+  const activeEventMeta = getEventMeta(activeEventId);
+  const activeFinaleMeta = getFinaleMeta(activeFinaleId);
+  const activeFinaleBinding = resolveFinaleBinding(activeStageId, activeFinaleId);
 
   const handleMixSceneCombo = () => {
-    const locations = SCENE_CATALOG.stages;
-    const raceTypes = SCENE_CATALOG.events;
+    const stages = SCENE_CATALOG.stages;
+    const events = SCENE_CATALOG.events;
 
     const pickDistinct = <T extends { id: string }>(items: readonly T[], currentId: string): T => {
       if (items.length <= 1) return items[0];
@@ -249,23 +265,23 @@ export function RemoteControllerView({
       return items[(idx + 1) % items.length];
     };
 
-    const nextLoc = pickDistinct(locations, activeLocationId);
-    const nextRace = pickDistinct(raceTypes, activeRaceTypeId);
-    const allowedFinIds = getAllowedFinishIds(nextRace, SCENE_CATALOG);
-    const finishPool = SCENE_CATALOG.finishes.filter((f) => allowedFinIds.includes(f.id));
-    const finishes = finishPool.length > 0 ? finishPool : SCENE_CATALOG.finishes;
-    const nextFin = pickDistinct(finishes, activeFinishTypeId);
+    const nextStage = pickDistinct(stages, activeStageId);
+    const nextEvent = pickDistinct(events, activeEventId);
+    const allowedFinIds = getAllowedFinaleIds(nextEvent, SCENE_CATALOG);
+    const finalePool = SCENE_CATALOG.finales.filter((f) => allowedFinIds.includes(f.id));
+    const finales = finalePool.length > 0 ? finalePool : SCENE_CATALOG.finales;
+    const nextFinale = pickDistinct(finales, activeFinaleId);
 
     void dispatchCommand(
       {
         type: 'set-scene-combo',
-        locationId: nextLoc.id,
-        raceTypeId: nextRace.id,
-        finishTypeId: nextFin.id,
-        ruleConfig: { ...nextRace.defaultRuleConfig },
-        finishConfig: { ...nextFin.defaultFinishConfig },
+        stageId: nextStage.id,
+        eventId: nextEvent.id,
+        finaleId: nextFinale.id,
+        ruleConfig: { ...nextEvent.defaultRuleConfig },
+        finaleConfig: { ...nextFinale.defaultFinaleConfig },
       },
-      `${nextLoc.name} · ${nextRace.name} · ${nextFin.name}`,
+      `${nextStage.name} · ${nextEvent.name} · ${nextFinale.name}`,
     );
   };
 
@@ -287,7 +303,6 @@ export function RemoteControllerView({
       {/* Sticky Top Control Bar */}
       <header className="shrink-0 z-20 bg-slate-900/95 backdrop-blur-md border-b border-white/10 px-4 pb-2.5 pt-[max(10px,var(--safe-top))]">
         <div className="max-w-3xl mx-auto space-y-2">
-          {/* Top bar: Title + Live Status + Room Switch */}
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
@@ -316,7 +331,7 @@ export function RemoteControllerView({
                 />
                 <span className="truncate">
                   {liveState
-                    ? `${liveState.activePresetName} · ${activeLocationMeta?.name ?? activeLocationId} · ${activeFinishMeta?.name ?? activeFinishTypeId} · ${connectionLabel}`
+                    ? `${liveState.activeSceneName} · ${activeStageMeta?.name ?? activeStageId} · ${activeFinaleMeta?.name ?? activeFinaleId} · ${connectionLabel}`
                     : availability === 'unconfigured'
                       ? 'Offline · Configure Firebase to sync live'
                       : roomCode.length === 6
@@ -355,7 +370,7 @@ export function RemoteControllerView({
             </form>
           )}
 
-          {/* Prominent Instant Transport: Play / Pause + Next Show */}
+          {/* Prominent Instant Transport: Play / Pause + Next Scene */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -383,8 +398,8 @@ export function RemoteControllerView({
 
             <button
               type="button"
-              data-testid="remote-next-show"
-              onClick={() => void dispatchCommand({ type: 'next-show' }, 'Next Scene')}
+              data-testid="remote-next-scene"
+              onClick={() => void dispatchCommand({ type: 'next-scene' }, 'Next Scene')}
               className="min-h-[44px] rounded-xl bg-[#FF5A0A] hover:bg-[#FF7029] active:scale-[0.98] text-xs sm:text-sm font-display font-bold text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-transform shadow-md shadow-[#FF5A0A]/20"
             >
               <SkipForward className="w-4 h-4 shrink-0" />
@@ -400,7 +415,7 @@ export function RemoteControllerView({
         className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-4 pt-3.5 pb-[max(80px,calc(var(--safe-bottom)+64px))]"
       >
         <div className="max-w-3xl mx-auto space-y-5">
-          {/* 3-Tab Navigation: Presets | Live Controls | Community */}
+          {/* 3-Tab Navigation: Scenes | Live Controls | Community */}
           <div
             role="tablist"
             aria-label="Remote Sections"
@@ -409,17 +424,17 @@ export function RemoteControllerView({
             <button
               type="button"
               role="tab"
-              data-testid="remote-tab-presets"
-              aria-selected={activeTab === 'presets'}
-              onClick={() => setActiveTab('presets')}
+              data-testid="remote-tab-scenes"
+              aria-selected={activeTab === 'scenes'}
+              onClick={() => setActiveTab('scenes')}
               className={`min-h-[44px] rounded-xl px-2 text-xs font-display font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                activeTab === 'presets'
+                activeTab === 'scenes'
                   ? 'bg-slate-100 text-slate-950 shadow-sm'
                   : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-              <span>Presets</span>
+              <span>Scenes</span>
             </button>
 
             <button
@@ -454,6 +469,7 @@ export function RemoteControllerView({
               <span>Community</span>
             </button>
           </div>
+
           {availability === 'unconfigured' && activeTab !== 'community' && (
             <div className="rounded-xl bg-slate-900 border border-amber-500/40 px-3.5 py-2.5 text-xs text-amber-200 flex items-start gap-2.5">
               <CloudOff className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
@@ -464,7 +480,7 @@ export function RemoteControllerView({
             </div>
           )}
 
-          {activeTab === 'presets' && (
+          {activeTab === 'scenes' && (
             <>
               <section className="space-y-3">
                 <div className="flex items-baseline justify-between gap-2">
@@ -472,18 +488,18 @@ export function RemoteControllerView({
                     Built-In Scenes
                   </h2>
                   <span className="text-xs text-slate-400 tabular-nums">
-                    {BUILTIN_SHOW_PRESETS.length} presets
+                    {BUILTIN_SCENES.length} scenes
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {BUILTIN_SHOW_PRESETS.map((preset) => (
-                    <RemotePresetCard
-                      key={preset.id}
-                      preset={preset}
-                      active={liveState?.activePresetId === preset.id}
+                  {BUILTIN_SCENES.map((scene) => (
+                    <RemoteSceneCard
+                      key={scene.id}
+                      scene={scene}
+                      active={liveState?.activeSceneId === scene.id}
                       onSelect={(selected) =>
-                        void dispatchCommand({ type: 'load-preset', preset: selected }, selected.name)
+                        void dispatchCommand({ type: 'load-scene', scene: selected }, selected.name)
                       }
                     />
                   ))}
@@ -502,7 +518,13 @@ export function RemoteControllerView({
                       <button
                         key={fleet.id}
                         type="button"
-                        onClick={() => handleSelectFleet(fleet.id, fleet.hasSirens, fleet.name)}
+                        onClick={() =>
+                          handleSelectFleet(
+                            fleet.id as Exclude<FleetPresetId, 'custom'>,
+                            fleet.hasSirens,
+                            fleet.name,
+                          )
+                        }
                         className={`min-h-[54px] rounded-xl border px-3 py-2 text-left cursor-pointer transition-colors ${
                           active
                             ? 'bg-sky-600/25 border-sky-400 text-white'
@@ -523,7 +545,6 @@ export function RemoteControllerView({
 
           {activeTab === 'controls' && (
             <>
-              {/* Action Triggers */}
               <section className="space-y-2.5">
                 <h2 className="text-xs font-display font-bold tracking-wide text-slate-300">
                   Live Actions
@@ -569,7 +590,7 @@ export function RemoteControllerView({
                 </div>
               </section>
 
-              {/* Scene Composer (Location × Race Type × Finish Type) */}
+              {/* Scene Composer (Stage × Event × Finale) */}
               <section
                 data-testid="remote-scene-composer"
                 className="space-y-3 pt-2 border-t border-white/10"
@@ -580,10 +601,10 @@ export function RemoteControllerView({
                       Scene Composer
                     </h2>
                     <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                      {activeLocationMeta?.name ?? activeLocationId} ·{' '}
-                      {activeRaceMeta?.name ?? activeRaceTypeId} ·{' '}
-                      {activeFinishMeta?.name ?? activeFinishTypeId}
-                      {activeFinishBinding === 'adaptive' ? ' · Adaptive rig' : ''}
+                      {activeStageMeta?.name ?? activeStageId} ·{' '}
+                      {activeEventMeta?.name ?? activeEventId} ·{' '}
+                      {activeFinaleMeta?.name ?? activeFinaleId}
+                      {activeFinaleBinding === 'adaptive' ? ' · Adaptive rig' : ''}
                     </div>
                   </div>
                   <button
@@ -597,22 +618,22 @@ export function RemoteControllerView({
                   </button>
                 </div>
 
-                {/* Location */}
+                {/* Stage */}
                 <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-300">Location</div>
+                  <div className="text-xs font-semibold text-slate-300">Stage</div>
                   <div className="grid grid-cols-2 gap-2">
-                    {SCENE_CATALOG.stages.map((loc) => {
-                      const active = activeLocationId === loc.id;
+                    {SCENE_CATALOG.stages.map((stage) => {
+                      const active = activeStageId === stage.id;
                       return (
                         <button
-                          key={loc.id}
+                          key={stage.id}
                           type="button"
-                          data-testid={`remote-location-${loc.id}`}
+                          data-testid={`remote-stage-${stage.id}`}
                           aria-pressed={active}
                           onClick={() =>
                             void dispatchCommand(
-                              { type: 'set-scene-combo', locationId: loc.id },
-                              `Location: ${loc.name}`,
+                              { type: 'set-scene-combo', stageId: stage.id },
+                              `Stage: ${stage.name}`,
                             )
                           }
                           className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-display font-bold truncate cursor-pointer ${
@@ -621,33 +642,33 @@ export function RemoteControllerView({
                               : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
                           }`}
                         >
-                          {loc.name}
+                          {stage.name}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Event Type */}
+                {/* Event */}
                 <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-300">Event Type</div>
+                  <div className="text-xs font-semibold text-slate-300">Event</div>
                   <div className="grid grid-cols-2 gap-2">
-                    {SCENE_CATALOG.events.map((rt) => {
-                      const active = activeRaceTypeId === rt.id;
+                    {SCENE_CATALOG.events.map((ev) => {
+                      const active = activeEventId === ev.id;
                       return (
                         <button
-                          key={rt.id}
+                          key={ev.id}
                           type="button"
-                          data-testid={`remote-race-type-${rt.id}`}
+                          data-testid={`remote-event-${ev.id}`}
                           aria-pressed={active}
                           onClick={() =>
                             void dispatchCommand(
                               {
                                 type: 'set-scene-combo',
-                                raceTypeId: rt.id,
-                                ruleConfig: { ...rt.defaultRuleConfig },
+                                eventId: ev.id,
+                                ruleConfig: { ...ev.defaultRuleConfig },
                               },
-                              `Event: ${rt.name}`,
+                              `Event: ${ev.name}`,
                             )
                           }
                           className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-display font-bold truncate cursor-pointer ${
@@ -656,52 +677,52 @@ export function RemoteControllerView({
                               : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
                           }`}
                         >
-                          {rt.name}
+                          {ev.name}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Finish Type */}
+                {/* Finale */}
                 <div className="space-y-1.5">
                   <div className="flex items-baseline justify-between gap-2 text-xs">
-                    <span className="font-semibold text-slate-300">Finish Type</span>
+                    <span className="font-semibold text-slate-300">Finale</span>
                     <span
                       className={`text-[11px] truncate ${
-                        activeFinishBinding === 'native'
+                        activeFinaleBinding === 'native'
                           ? 'text-emerald-300'
-                          : activeFinishBinding === 'adaptive'
+                          : activeFinaleBinding === 'adaptive'
                             ? 'text-amber-300'
                             : 'text-slate-400'
                       }`}
                     >
-                      {activeFinishBinding === 'native'
+                      {activeFinaleBinding === 'native'
                         ? 'Seamless match'
-                        : activeFinishBinding === 'adaptive'
+                        : activeFinaleBinding === 'adaptive'
                           ? 'Adaptive rig'
                           : 'Continuous'}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    {SCENE_CATALOG.finishes.map((ft) => {
-                      const active = activeFinishTypeId === ft.id;
-                      const allowed = isFinishAllowed(ft, activeRaceMeta);
+                    {SCENE_CATALOG.finales.map((fin) => {
+                      const active = activeFinaleId === fin.id;
+                      const allowed = isFinaleAllowed(fin, activeEventMeta);
                       return (
                         <button
-                          key={ft.id}
+                          key={fin.id}
                           type="button"
-                          data-testid={`remote-finish-type-${ft.id}`}
+                          data-testid={`remote-finale-${fin.id}`}
                           aria-pressed={active}
                           disabled={!allowed}
                           onClick={() =>
                             void dispatchCommand(
                               {
                                 type: 'set-scene-combo',
-                                finishTypeId: ft.id,
-                                finishConfig: { ...ft.defaultFinishConfig },
+                                finaleId: fin.id,
+                                finaleConfig: { ...fin.defaultFinaleConfig },
                               },
-                              `Finish: ${ft.name}`,
+                              `Finale: ${fin.name}`,
                             )
                           }
                           className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-display font-bold truncate ${
@@ -712,7 +733,7 @@ export function RemoteControllerView({
                                 : 'bg-slate-950/60 border-slate-800 text-slate-600 cursor-not-allowed'
                           }`}
                         >
-                          {ft.name}
+                          {fin.name}
                         </button>
                       );
                     })}
@@ -720,9 +741,8 @@ export function RemoteControllerView({
                 </div>
               </section>
 
-              {/* Camera, Lighting, Speed, Sirens */}
+              {/* Camera, Lighting, Speed, Sirens, Sound Pack, Quality */}
               <section className="space-y-4 pt-2 border-t border-white/10">
-                {/* Camera */}
                 <div className="space-y-1.5">
                   <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                     <Camera className="w-3.5 h-3.5 text-slate-400" />
@@ -755,9 +775,8 @@ export function RemoteControllerView({
                   </div>
                 </div>
 
-                {/* Lighting */}
                 <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-300">Lighting</div>
+                  <div className="text-xs font-semibold text-slate-300">Time of Day</div>
                   <div className="grid grid-cols-3 gap-2">
                     {LIGHTING_OPTIONS.map((opt) => {
                       const active = activeLighting === opt.id;
@@ -788,10 +807,9 @@ export function RemoteControllerView({
                   </div>
                 </div>
 
-                {/* Speed */}
                 <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-300">Speed</div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="text-xs font-semibold text-slate-300">Playback Speed</div>
+                  <div className="grid grid-cols-4 gap-2">
                     {SPEED_OPTIONS.map((opt) => {
                       const active = Math.abs(activeSpeed - opt.value) < 0.08;
                       return (
@@ -805,7 +823,7 @@ export function RemoteControllerView({
                               `Speed: ${opt.label}`,
                             )
                           }
-                          className={`min-h-[48px] rounded-xl border text-xs font-display font-bold cursor-pointer ${
+                          className={`min-h-[48px] rounded-xl border text-xs font-telemetry font-bold cursor-pointer ${
                             active
                               ? 'bg-[#FF5A0A] border-[#FF8547] text-white'
                               : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
@@ -818,7 +836,6 @@ export function RemoteControllerView({
                   </div>
                 </div>
 
-                {/* Sirens & Emergency Lights */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-slate-300">Sirens &amp; Emergency Lights</span>
@@ -872,14 +889,13 @@ export function RemoteControllerView({
                   </div>
                 </div>
 
-                {/* Sound Pack */}
                 <div className="space-y-1.5">
                   <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                     <Volume2 className="w-3.5 h-3.5 text-amber-300" />
                     <span>Sound Pack</span>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
-                    {SOUND_PACK_OPTIONS.map((opt) => {
+                    {SCENE_CATALOG.soundPacks.map((opt) => {
                       const active = activeSoundPack === opt.id;
                       return (
                         <button
@@ -890,7 +906,7 @@ export function RemoteControllerView({
                           onClick={() =>
                             void dispatchCommand(
                               { type: 'set-sound-pack', soundPack: opt.id },
-                              `Sound: ${opt.label}`,
+                              `Sound: ${opt.name}`,
                             )
                           }
                           className={`min-h-[48px] rounded-xl border px-1.5 text-xs font-display font-bold cursor-pointer ${
@@ -899,14 +915,13 @@ export function RemoteControllerView({
                               : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
                           }`}
                         >
-                          {opt.label}
+                          {opt.shortLabel}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Graphics Quality */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <div className="font-semibold text-slate-300 flex items-center gap-1.5">
@@ -969,15 +984,14 @@ export function RemoteControllerView({
               compact
               favoriteIds={favoriteIds}
               onToggleFavorite={onToggleFavorite}
-              onPlayPreset={(preset, label) =>
-                void dispatchCommand({ type: 'load-preset', preset }, label ?? preset.name)
+              onPlayScene={(scene, label) =>
+                void dispatchCommand({ type: 'load-scene', scene }, label ?? scene.name)
               }
             />
           )}
         </div>
       </main>
 
-      {/* Bottom Feedback Toast */}
       {statusFeedback && (
         <div
           role="status"
