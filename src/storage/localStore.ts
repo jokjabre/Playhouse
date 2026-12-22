@@ -1,10 +1,10 @@
-import type { GraphicsQuality, ShowPreset } from '../types';
-import { sanitizeShowPreset } from './showPresetIo';
-import { BUILTIN_SHOW_PRESETS, cloneShowPreset, getFactoryShowPreset } from './showPresets';
+import type { GraphicsQuality, Scene } from '../types';
+import { sanitizeScene } from './sceneIo';
+import { BUILTIN_SCENES, cloneScene, getFactoryScene } from './scenes';
 
-const ACTIVE_SHOW_KEY = 'playhouse-active-show-v1';
-const USER_SHOW_PRESETS_KEY = 'playhouse-user-shows-v1';
-const FAVORITE_SHOW_IDS_KEY = 'playhouse-favorite-shows-v1';
+const ACTIVE_SCENE_KEY = 'playhouse-active-scene-v5';
+const USER_SCENES_KEY = 'playhouse-user-scenes-v5';
+const FAVORITE_SCENE_IDS_KEY = 'playhouse-favorite-scenes-v5';
 const GRAPHICS_QUALITY_KEY = 'playhouse-graphics-quality-v1';
 
 const VALID_GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['high', 'medium', 'tv-low'];
@@ -43,58 +43,58 @@ export function clearGraphicsQuality(): void {
   }
 }
 
-export function loadActiveSession(): ShowPreset {
-  const defaultShow = cloneShowPreset(BUILTIN_SHOW_PRESETS[0]);
+export function loadActiveSession(): Scene {
+  const defaultScene = cloneScene(BUILTIN_SCENES[0]);
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
-      return defaultShow;
+      return defaultScene;
     }
-    const raw = window.localStorage.getItem(ACTIVE_SHOW_KEY);
+    const raw = window.localStorage.getItem(ACTIVE_SCENE_KEY);
     if (raw) {
-      return sanitizeShowPreset(JSON.parse(raw) as Partial<ShowPreset>, defaultShow);
+      return sanitizeScene(JSON.parse(raw) as Partial<Scene>, defaultScene);
     }
-    return defaultShow;
+    return defaultScene;
   } catch {
-    return defaultShow;
+    return defaultScene;
   }
 }
 
-export function saveActiveSession(preset: ShowPreset): void {
+export function saveActiveSession(scene: Scene): void {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(ACTIVE_SHOW_KEY, JSON.stringify(sanitizeShowPreset(preset)));
+      window.localStorage.setItem(ACTIVE_SCENE_KEY, JSON.stringify(sanitizeScene(scene)));
     }
   } catch {
     // Ignore storage quota errors
   }
 }
 
-export function loadUserShowPresets(): ShowPreset[] {
+export function loadUserScenes(): Scene[] {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(USER_SHOW_PRESETS_KEY);
+    const raw = window.localStorage.getItem(USER_SCENES_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter((item): item is Partial<ShowPreset> => Boolean(item && typeof item === 'object'))
-      .map((item) => sanitizeShowPreset({ ...item, builtIn: false }))
+      .filter((item): item is Partial<Scene> => Boolean(item && typeof item === 'object'))
+      .map((item) => sanitizeScene({ ...item, builtIn: false }))
       .slice(0, 40);
   } catch {
     return [];
   }
 }
 
-export function saveUserShowPreset(preset: ShowPreset): ShowPreset[] {
-  const existing = loadUserShowPresets();
-  const clean = sanitizeShowPreset({
-    ...preset,
+export function saveUserScene(scene: Scene): Scene[] {
+  const existing = loadUserScenes();
+  const clean = sanitizeScene({
+    ...scene,
     id:
-      preset.id && !preset.builtIn
-        ? preset.id
-        : `user-show-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      scene.id && !scene.builtIn
+        ? scene.id
+        : `user-scene-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     builtIn: false,
-    createdAt: preset.createdAt ?? Date.now(),
+    createdAt: scene.createdAt ?? Date.now(),
   });
   const idx = existing.findIndex((item) => item.id === clean.id);
   const updated =
@@ -103,7 +103,7 @@ export function saveUserShowPreset(preset: ShowPreset): ShowPreset[] {
       : [clean, ...existing].slice(0, 40);
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(USER_SHOW_PRESETS_KEY, JSON.stringify(updated));
+      window.localStorage.setItem(USER_SCENES_KEY, JSON.stringify(updated));
     }
   } catch {
     // Ignore storage quota errors
@@ -111,11 +111,11 @@ export function saveUserShowPreset(preset: ShowPreset): ShowPreset[] {
   return updated;
 }
 
-export function deleteUserShowPreset(id: string): ShowPreset[] {
-  const updated = loadUserShowPresets().filter((item) => item.id !== id);
+export function deleteUserScene(id: string): Scene[] {
+  const updated = loadUserScenes().filter((item) => item.id !== id);
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(USER_SHOW_PRESETS_KEY, JSON.stringify(updated));
+      window.localStorage.setItem(USER_SCENES_KEY, JSON.stringify(updated));
     }
   } catch {
     // Ignore storage quota errors
@@ -123,10 +123,10 @@ export function deleteUserShowPreset(id: string): ShowPreset[] {
   return updated;
 }
 
-export function loadFavoritePresetIds(): string[] {
+export function loadFavoriteSceneIds(): string[] {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(FAVORITE_SHOW_IDS_KEY);
+    const raw = window.localStorage.getItem(FAVORITE_SCENE_IDS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -136,13 +136,13 @@ export function loadFavoritePresetIds(): string[] {
   }
 }
 
-export function toggleFavoritePresetId(id: string): string[] {
-  const current = loadFavoritePresetIds();
+export function toggleFavoriteSceneId(id: string): string[] {
+  const current = loadFavoriteSceneIds();
   const exists = current.includes(id);
   const updated = exists ? current.filter((item) => item !== id) : [id, ...current];
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(FAVORITE_SHOW_IDS_KEY, JSON.stringify(updated));
+      window.localStorage.setItem(FAVORITE_SCENE_IDS_KEY, JSON.stringify(updated));
     }
   } catch {
     // Ignore storage quota errors
@@ -150,6 +150,6 @@ export function toggleFavoritePresetId(id: string): string[] {
   return updated;
 }
 
-export function resetToFactoryShowPreset(): ShowPreset {
-  return getFactoryShowPreset();
+export function resetToFactoryScene(): Scene {
+  return getFactoryScene();
 }

@@ -3,14 +3,15 @@ import type {
   CarCustomization,
   CustomCameraRig,
   DriveMode,
-  FinishBindingMode,
+  FinaleBindingMode,
   GarageViewOptions,
   HudTelemetry,
   LightingMode,
   PhysicsConfig,
   QualityMode,
+  ResolvedScene,
+  Scene,
   SceneComboPatch,
-  ShowPreset,
   SirenKind,
   SirenMode,
   SoundPackId,
@@ -64,13 +65,13 @@ export interface GodotReadyPayload {
   version?: string;
   embedded?: boolean;
   renderer?: string;
-  activePresetId?: string;
-  activePresetName?: string;
+  activeSceneId?: string;
+  activeSceneName?: string;
 }
 
 export interface GodotStateChangedPayload {
-  activePresetId?: string;
-  activePresetName?: string;
+  activeSceneId?: string;
+  activeSceneName?: string;
   paused?: boolean;
   cameraMode?: CameraMode | string;
   lightingMode?: LightingMode | string;
@@ -84,10 +85,10 @@ export interface GodotStateChangedPayload {
   embedded?: boolean;
   trackShuffleCount?: number;
   sirenPulseAt?: number;
-  locationId?: string;
-  raceTypeId?: string;
-  finishTypeId?: string;
-  activeFinishBinding?: FinishBindingMode | string;
+  stageId?: string;
+  eventId?: string;
+  finaleId?: string;
+  activeFinaleBinding?: FinaleBindingMode | string;
   inGarage?: boolean;
 }
 
@@ -100,8 +101,8 @@ export interface GodotDiagnosticsPayload {
 }
 
 export interface GodotRoundFinishedPayload {
-  presetId?: string;
-  presetName?: string;
+  sceneId?: string;
+  sceneName?: string;
   elapsedSec?: number;
   winnerName?: string;
   courseId?: string;
@@ -152,9 +153,9 @@ export type GodotEventListener = (event: GodotEvent) => void;
  * Exact JS -> Godot contract exposed on `window.PlayhouseGodot` by `tv-godot/src/web/web_bridge.gd`.
  */
 export interface PlayhouseGodotWindowApi {
-  loadPreset(presetJson: string): void;
+  loadScene(sceneJson: string): void;
   setPaused(paused: boolean): void;
-  nextShow(): void;
+  nextScene(): void;
   shuffleTrack(): void;
   setCameraMode(mode: string): void;
   setCustomCamera(rigJson: string): void;
@@ -214,9 +215,9 @@ export interface GodotBridgeClient {
   readonly isReady: boolean;
   readonly baseUrl: string;
   readonly errorMessage: string | null;
-  loadPreset(preset: ShowPreset | string): void;
+  loadScene(scene: Scene | ResolvedScene | string): void;
   setPaused(paused: boolean): void;
-  nextShow(): void;
+  nextScene(): void;
   shuffleTrack(): void;
   setCameraMode(mode: CameraMode | string): void;
   setCustomCamera(rig: CustomCameraRig | string): void;
@@ -248,9 +249,9 @@ export interface GodotBridgeClient {
 }
 
 type QueuedCommand =
-  | { method: 'loadPreset'; args: [string] }
+  | { method: 'loadScene'; args: [string] }
   | { method: 'setPaused'; args: [boolean] }
-  | { method: 'nextShow'; args: [] }
+  | { method: 'nextScene'; args: [] }
   | { method: 'shuffleTrack'; args: [] }
   | { method: 'setCameraMode'; args: [string] }
   | { method: 'setCustomCamera'; args: [string] }
@@ -297,10 +298,10 @@ function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown
         version: typeof payload.version === 'string' ? payload.version : undefined,
         embedded: typeof payload.embedded === 'boolean' ? payload.embedded : undefined,
         renderer: typeof payload.renderer === 'string' ? payload.renderer : undefined,
-        activePresetId:
-          typeof payload.activePresetId === 'string' ? payload.activePresetId : undefined,
-        activePresetName:
-          typeof payload.activePresetName === 'string' ? payload.activePresetName : undefined,
+        activeSceneId:
+          typeof payload.activeSceneId === 'string' ? payload.activeSceneId : undefined,
+        activeSceneName:
+          typeof payload.activeSceneName === 'string' ? payload.activeSceneName : undefined,
       },
     };
   }
@@ -330,7 +331,11 @@ function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown
       ? payload.hud.filter((item): item is string => typeof item === 'string')
       : [];
     const groupStatus: Record<string, number> = {};
-    if (payload.groupStatus && typeof payload.groupStatus === 'object' && !Array.isArray(payload.groupStatus)) {
+    if (
+      payload.groupStatus &&
+      typeof payload.groupStatus === 'object' &&
+      !Array.isArray(payload.groupStatus)
+    ) {
       for (const [k, v] of Object.entries(payload.groupStatus as Record<string, unknown>)) {
         if (typeof v === 'number' && Number.isFinite(v)) {
           groupStatus[k] = v;
@@ -342,12 +347,30 @@ function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown
       payload: {
         hud,
         eventId: typeof payload.eventId === 'string' ? payload.eventId : undefined,
-        lapCurrent: typeof payload.lapCurrent === 'number' && Number.isFinite(payload.lapCurrent) ? payload.lapCurrent : undefined,
-        lapTotal: typeof payload.lapTotal === 'number' && Number.isFinite(payload.lapTotal) ? payload.lapTotal : undefined,
-        countdownSec: typeof payload.countdownSec === 'number' && Number.isFinite(payload.countdownSec) ? payload.countdownSec : undefined,
-        leaderScore: typeof payload.leaderScore === 'number' && Number.isFinite(payload.leaderScore) ? payload.leaderScore : undefined,
-        aliveCount: typeof payload.aliveCount === 'number' && Number.isFinite(payload.aliveCount) ? payload.aliveCount : undefined,
-        totalCount: typeof payload.totalCount === 'number' && Number.isFinite(payload.totalCount) ? payload.totalCount : undefined,
+        lapCurrent:
+          typeof payload.lapCurrent === 'number' && Number.isFinite(payload.lapCurrent)
+            ? payload.lapCurrent
+            : undefined,
+        lapTotal:
+          typeof payload.lapTotal === 'number' && Number.isFinite(payload.lapTotal)
+            ? payload.lapTotal
+            : undefined,
+        countdownSec:
+          typeof payload.countdownSec === 'number' && Number.isFinite(payload.countdownSec)
+            ? payload.countdownSec
+            : undefined,
+        leaderScore:
+          typeof payload.leaderScore === 'number' && Number.isFinite(payload.leaderScore)
+            ? payload.leaderScore
+            : undefined,
+        aliveCount:
+          typeof payload.aliveCount === 'number' && Number.isFinite(payload.aliveCount)
+            ? payload.aliveCount
+            : undefined,
+        totalCount:
+          typeof payload.totalCount === 'number' && Number.isFinite(payload.totalCount)
+            ? payload.totalCount
+            : undefined,
         groupStatus: Object.keys(groupStatus).length > 0 ? groupStatus : undefined,
       },
     };
@@ -357,8 +380,8 @@ function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown
     return {
       type: 'roundFinished',
       payload: {
-        presetId: typeof payload.presetId === 'string' ? payload.presetId : undefined,
-        presetName: typeof payload.presetName === 'string' ? payload.presetName : undefined,
+        sceneId: typeof payload.sceneId === 'string' ? payload.sceneId : undefined,
+        sceneName: typeof payload.sceneName === 'string' ? payload.sceneName : undefined,
         elapsedSec: typeof payload.elapsedSec === 'number' ? payload.elapsedSec : undefined,
         winnerName: typeof payload.winnerName === 'string' ? payload.winnerName : undefined,
         courseId: typeof payload.courseId === 'string' ? payload.courseId : undefined,
@@ -387,14 +410,14 @@ function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown
 
 function dispatchCommandToApi(api: PlayhouseGodotWindowApi, cmd: QueuedCommand): void {
   switch (cmd.method) {
-    case 'loadPreset':
-      api.loadPreset(cmd.args[0]);
+    case 'loadScene':
+      api.loadScene(cmd.args[0]);
       return;
     case 'setPaused':
       api.setPaused(cmd.args[0]);
       return;
-    case 'nextShow':
-      api.nextShow();
+    case 'nextScene':
+      api.nextScene();
       return;
     case 'shuffleTrack':
       api.shuffleTrack();
@@ -713,8 +736,6 @@ export function loadGodotWebEngine(
             isDisposed: () => disposed,
           });
         } else {
-          // Preload the subpath .pck into a clean MEMFS filename so Godot's
-          // Emscripten FS.mkdirTree never chokes on `./godot/` paths.
           await Promise.all([
             activeEngine.init(executablePath),
             activeEngine.preloadFile(packUrl, virtualPackPath),
@@ -765,15 +786,15 @@ export function loadGodotWebEngine(
     get errorMessage() {
       return errorMessage;
     },
-    loadPreset(preset: ShowPreset | string) {
-      const json = typeof preset === 'string' ? preset : JSON.stringify(preset);
-      sendOrQueue({ method: 'loadPreset', args: [json] });
+    loadScene(scene: Scene | ResolvedScene | string) {
+      const json = typeof scene === 'string' ? scene : JSON.stringify(scene);
+      sendOrQueue({ method: 'loadScene', args: [json] });
     },
     setPaused(paused: boolean) {
       sendOrQueue({ method: 'setPaused', args: [Boolean(paused)] });
     },
-    nextShow() {
-      sendOrQueue({ method: 'nextShow', args: [] });
+    nextScene() {
+      sendOrQueue({ method: 'nextScene', args: [] });
     },
     shuffleTrack() {
       sendOrQueue({ method: 'shuffleTrack', args: [] });

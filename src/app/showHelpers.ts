@@ -1,12 +1,15 @@
 import {
-  COURSE_PRESETS,
-  DEFAULT_FINISH_TYPE_ID,
-  DEFAULT_LOCATION_ID,
-  DEFAULT_RACE_TYPE_ID,
-  ENDLESS_FINISH_TYPE_ID,
+  applyLightingModeTheme,
+  clampSimSpeed,
   clampTrackLanes,
-  cloneShowPreset,
+  cloneScene,
+  getEventMeta,
+  getFinaleMeta,
+  getFleetMeta,
+  getTrackStyleMeta,
   loadActiveSession,
+  resolveScene,
+  updateSceneToyBox,
 } from '../storage';
 import type {
   CameraMode,
@@ -14,9 +17,9 @@ import type {
   LightingMode,
   QualityMode,
   RemoteRoomState,
-  ShowPreset,
+  Scene,
   SirenMode,
-  StartMode,
+  TrackStyleId,
 } from '../types';
 
 export const CAMERA_ORDER: CameraMode[] = [
@@ -31,97 +34,105 @@ export const CAMERA_ORDER: CameraMode[] = [
 
 export const SIREN_ORDER: SirenMode[] = ['off', 'smart', 'continuous'];
 
-const VALID_FLEETS: readonly FleetPresetId[] = [
-  'rainbow',
-  'police-chase',
-  'fire-rescue',
-  'emergency-mix',
-  'muscle-monster',
-  'all-police',
-  'christmas-campers',
-  'custom',
-];
-
 const VALID_LIGHTING: readonly LightingMode[] = ['day', 'sunset', 'night'];
 
 export { applyLightingModeTheme } from '../storage';
 
 export function buildRemoteRoomState(
   roomCode: string,
-  show: ShowPreset,
+  scene: Scene,
   isPaused: boolean,
   graphicsQuality: QualityMode = 'auto',
 ): RemoteRoomState {
-  const resolvedRaceTypeId =
-    show.raceTypeId ?? show.runMode ?? show.startMode ?? DEFAULT_RACE_TYPE_ID;
-  const resolvedFinishTypeId =
-    show.finishTypeId ??
-    show.finishMode ??
-    (resolvedRaceTypeId === 'endless' ? ENDLESS_FINISH_TYPE_ID : DEFAULT_FINISH_TYPE_ID);
+  const resolved = resolveScene(scene);
   return {
     roomCode,
-    activePresetName: show.name,
-    activePresetId: show.id,
-    locationId: show.locationId ?? DEFAULT_LOCATION_ID,
-    raceTypeId: resolvedRaceTypeId,
-    finishTypeId: resolvedFinishTypeId,
-    fleetId: show.fleetId,
-    cameraMode: show.cameraMode,
-    sirenMode: show.sirenMode,
-    emergencyLightsEnabled: show.emergencyLightsEnabled,
-    lightingMode: show.lightingMode,
-    soundPack: show.soundPack ?? 'plastic-toy',
+    activeSceneName: resolved.name,
+    activeSceneId: resolved.id,
+    stageId: resolved.stage.id,
+    eventId: resolved.event.id,
+    finaleId: resolved.finale.id,
+    fleetId: resolved.fleetId,
+    cameraMode: resolved.cameraMode,
+    sirenMode: resolved.sirenMode,
+    emergencyLightsEnabled: resolved.emergencyLightsEnabled,
+    lightingMode: resolved.lightingMode,
+    soundPack: resolved.soundPackId,
     graphicsQuality,
-    simSpeed: show.simSpeed,
-    autoVariety: Boolean(show.autoVariety),
+    simSpeed: resolved.simSpeed,
+    autoVariety: resolved.autoVariety,
     isPaused,
     updatedAt: Date.now(),
   };
 }
 
-export function loadInitialShow(params: URLSearchParams): ShowPreset {
+export function loadInitialScene(params: URLSearchParams): Scene {
   const loaded = loadActiveSession();
-  let next = cloneShowPreset(loaded);
+  let next = cloneScene(loaded);
 
   const paramStyle = params.get('style');
-  if (paramStyle && COURSE_PRESETS.some((p) => p.id === paramStyle)) {
-    next = { ...next, trackStyleId: paramStyle };
+  if (paramStyle && (paramStyle === 'custom' || Boolean(getTrackStyleMeta(paramStyle)))) {
+    next = updateSceneToyBox(next, { trackStyleId: paramStyle as TrackStyleId });
   }
 
   const paramCars = Number(params.get('cars'));
   if (Number.isFinite(paramCars) && paramCars >= 1) {
-    next = { ...next, carCount: Math.max(1, Math.min(16, Math.round(paramCars))) };
+    next = updateSceneToyBox(next, { carCount: Math.max(1, Math.min(16, Math.round(paramCars))) });
   }
 
   const paramLanesRaw = params.get('lanes');
   if (paramLanesRaw !== null && Number.isFinite(Number(paramLanesRaw))) {
     const safeLanes = clampTrackLanes(Number(paramLanesRaw));
-    next = { ...next, physics: { ...next.physics, trackLanes: safeLanes } };
-  }
-
-  const paramStart = params.get('start');
-  if (paramStart === 'show' || paramStart === 'race') {
     next = {
       ...next,
-      startMode: paramStart as StartMode,
-      raceTypeId: paramStart,
-      runMode: paramStart,
+      overrides: {
+        ...(next.overrides ?? {}),
+        physics: {
+          ...(next.overrides?.physics ?? {}),
+          trackLanes: safeLanes,
+        },
+      },
+    };
+  }
+
+  const paramEvent = params.get('event');
+  if (paramEvent && getEventMeta(paramEvent)) {
+    const eventMeta = getEventMeta(paramEvent)!;
+    next = {
+      ...next,
+      event: {
+        id: eventMeta.id,
+        ruleConfig: { ...eventMeta.defaultRuleConfig },
+      },
+    };
+  }
+
+  const paramFinale = params.get('finale');
+  if (paramFinale && getFinaleMeta(paramFinale)) {
+    const finaleMeta = getFinaleMeta(paramFinale)!;
+    next = {
+      ...next,
+      finale: {
+        id: finaleMeta.id,
+        finaleConfig: { ...finaleMeta.defaultFinaleConfig },
+      },
     };
   }
 
   const paramFleet = params.get('fleet');
-  if (paramFleet && VALID_FLEETS.includes(paramFleet as FleetPresetId)) {
-    next = { ...next, fleetId: paramFleet as FleetPresetId };
+  if (paramFleet && (paramFleet === 'custom' || Boolean(getFleetMeta(paramFleet)))) {
+    next = updateSceneToyBox(next, { fleetId: paramFleet as FleetPresetId });
   }
 
   const paramLighting = params.get('lighting');
   if (paramLighting && VALID_LIGHTING.includes(paramLighting as LightingMode)) {
-    const mode = paramLighting as LightingMode;
-    next = {
-      ...next,
-      lightingMode: mode,
-      physics: { ...next.physics, lightingMode: mode },
-    };
+    next = applyLightingModeTheme(next, paramLighting as LightingMode);
+  }
+
+  const paramSpeedRaw = params.get('speed');
+  if (paramSpeedRaw !== null && Number.isFinite(Number(paramSpeedRaw))) {
+    const safeSpeed = clampSimSpeed(Number(paramSpeedRaw));
+    next = updateSceneToyBox(next, { simSpeed: safeSpeed });
   }
 
   return next;

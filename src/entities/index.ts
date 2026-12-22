@@ -1,52 +1,46 @@
 export {
   ACCENT_PALETTE,
+  CHASSIS_CATALOG,
   CHASSIS_IDS,
   DEFAULT_PLAYER_CAR,
+  DEFAULT_WINDOW_TINT_HEX,
+  EMERGENCY_CHASSIS_IDS,
+  EMERGENCY_GEAR_IDS,
+  EMERGENCY_GEAR_OPTIONS,
+  getChassisIdsByTag,
   LIVERY_IDS,
+  LIVERY_OPTIONS,
   PAINT_PALETTE,
+  PRESET_POOLS,
+  RACER_CHASSIS_IDS,
+  resolveEmergencyGear,
   RIVAL_PRESETS,
+  SLOT_MODE_IDS,
+  SLOT_MODE_OPTIONS,
+  STYLED_LIVERY_IDS,
+  templateToCarCustomization,
   WHEEL_IDS,
-  WINDOW_TINT_PALETTE,
-} from "./carPresets";
+  WHEEL_OPTIONS,
+} from './carPresets';
 export {
+  BASE_ROLLING_COEFF,
   computeCarPhysicsSpec,
-  paceTimeScale,
-  randomizeCarStats,
   randomizeFullCar,
   speedToScaleKmh,
-} from "./carSpec";
+} from './carSpec';
 export {
-  AMBULANCE_PRESETS,
-  FIRE_TRUCK_PRESETS,
   FLEET_PRESETS,
   fleetHasEmergencyVehicles,
-  type FleetPresetMeta,
-  MONSTER_MUSCLE_PRESETS,
-  POLICE_CRUISER_PRESETS,
+  resolveFleetBaseRoster,
   resolveFleetRoster,
-  SANTA_CAMPER_PRESETS,
-} from "./fleetPresets";
+} from './fleetPresets';
 export {
-  ACTIVE_LIGHTBAR_IDS,
-  ACTIVE_SIREN_IDS,
-  ALL_LIGHTBAR_IDS,
-  ALL_SIREN_IDS,
   carToFleetSlot,
-  countRandomizedFields,
-  DEFAULT_SLOT_BIAS,
-  DEFAULT_SLOT_HAS_SUNROOF,
   DEFAULT_SLOT_WHEELS,
-  DEFAULT_SLOT_WINDOW_TINT_HEX,
-  EMERGENCY_CHASSIS_IDS,
   findDriverSlotIndex,
-  getFieldMode,
-  LIGHTBAR_TO_SIREN,
   normalizeFleetSlot,
   type NormalizedFleetSlot,
-  RACER_CHASSIS_IDS,
   randomFullRgbHex,
   resolveFleetSlot,
   slotHasRandomizedEmergency,
-  STYLED_LIVERY_IDS,
-} from "./carSlotResolver";
-
+} from './carSlotResolver';

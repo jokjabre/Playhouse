@@ -1,0 +1,476 @@
+import type {
+  CameraMode,
+  ChassisId,
+  CustomCameraRig,
+  CustomFleetSlot,
+  CustomTrackConfig,
+  ElevationProfile,
+  EmergencyGearId,
+  FleetPresetId,
+  LengthBucketId,
+  LightingMode,
+  LiveryId,
+  PhysicsConfig,
+  Scene,
+  SceneCatalog,
+  SceneOverrides,
+  SirenMode,
+  SlotMode,
+  SoundPackId,
+  ToyBoxRef,
+  ToyBoxSpec,
+  TrackStyleId,
+  WheelId,
+  WidthBucketId,
+} from '../types';
+import { sanitizeCustomTrackConfig, sanitizePhysicsConfig } from './physicsConfigIo';
+import {
+  clampSimSpeed,
+  getChassisMeta,
+  getEmergencyGearMeta,
+  getEventMeta,
+  getFinaleMeta,
+  getFleetMeta,
+  getLengthBucketMeta,
+  getLookThemeMeta,
+  getPhysicsProfileMeta,
+  getSoundPackMeta,
+  getStageMeta,
+  getToyBoxMeta,
+  getTrackStyleMeta,
+  getWidthBucketMeta,
+  SCENE_CATALOG,
+} from './sceneCatalog';
+import { cloneScene, DEFAULT_CUSTOM_CAMERA_RIG, getFactoryScene } from './scenes';
+
+const VALID_CAMERAS: readonly CameraMode[] = [
+  'auto',
+  'tv',
+  'chase',
+  'front',
+  'flyby',
+  'hood',
+  'custom',
+];
+const VALID_SIRENS: readonly SirenMode[] = ['off', 'smart', 'continuous'];
+const VALID_LIGHTING: readonly LightingMode[] = ['day', 'sunset', 'night'];
+
+function sanitizeHex(value: unknown, fallback: string): string {
+  return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value.trim())
+    ? value.trim().toUpperCase()
+    : fallback;
+}
+
+function sanitizeRecord(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+}
+
+export function sanitizeCustomCameraRig(
+  partial?: Partial<CustomCameraRig> | null,
+): CustomCameraRig {
+  const num = (v: unknown, fallback: number, lo: number, hi: number): number => {
+    const n = typeof v === 'number' ? v : Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(lo, Math.min(hi, n));
+  };
+  const d = DEFAULT_CUSTOM_CAMERA_RIG;
+  const p = partial ?? {};
+  return {
+    anchor:
+      p.anchor === 'pack' ||
+      p.anchor === 'lead-car' ||
+      p.anchor === 'player-car' ||
+      p.anchor === 'track-side'
+        ? p.anchor
+        : d.anchor,
+    motion:
+      p.motion === 'follow' || p.motion === 'orbit' || p.motion === 'pass-by'
+        ? p.motion
+        : d.motion,
+    side: num(p.side, d.side, -18, 18),
+    height: num(p.height, d.height, 1.5, 24),
+    back: num(p.back, d.back, -16, 24),
+    fov: num(p.fov, d.fov, 28, 78),
+    orbitSpeed: num(p.orbitSpeed, d.orbitSpeed, -2.0, 2.0),
+    lookAhead: num(p.lookAhead, d.lookAhead, 0, 18),
+  };
+}
+
+export function sanitizeCustomFleetSlot(
+  raw: unknown,
+  catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
+): CustomFleetSlot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+
+  const chassisMeta =
+    getChassisMeta(typeof obj.chassis === 'string' ? obj.chassis : undefined, catalog) ??
+    catalog.chassis[0];
+  const fallbackSlot = chassisMeta.defaultSlot;
+
+  const liveryIds = catalog.carOptions.liveries.map((l) => l.id);
+  const wheelIds = catalog.carOptions.wheels.map((w) => w.id);
+  const slotModeIds = catalog.carOptions.slotModes.map((m) => m.id);
+
+  const livery =
+    typeof obj.livery === 'string' && liveryIds.includes(obj.livery as LiveryId)
+      ? (obj.livery as LiveryId)
+      : fallbackSlot.livery;
+
+  const wheels =
+    typeof obj.wheels === 'string' && wheelIds.includes(obj.wheels as WheelId)
+      ? (obj.wheels as WheelId)
+      : (fallbackSlot.wheels ?? catalog.carOptions.wheels[0]?.id ?? 'chrome-5spoke');
+
+  const gearMeta =
+    typeof obj.emergencyGear === 'string'
+      ? getEmergencyGearMeta(obj.emergencyGear, catalog)
+      : undefined;
+  const emergencyGear: EmergencyGearId = gearMeta ? gearMeta.id : fallbackSlot.emergencyGear;
+
+  const slotMode: SlotMode =
+    typeof obj.slotMode === 'string' && slotModeIds.includes(obj.slotMode as SlotMode)
+      ? (obj.slotMode as SlotMode)
+      : 'fixed';
+
+  return {
+    ...(typeof obj.name === 'string' && obj.name.trim().length > 0
+      ? { name: obj.name.trim().slice(0, 32) }
+      : {}),
+    chassis: chassisMeta.id as ChassisId,
+    paintHex: sanitizeHex(obj.paintHex, fallbackSlot.paintHex),
+    accentHex: sanitizeHex(obj.accentHex, fallbackSlot.accentHex),
+    livery,
+    wheels,
+    emergencyGear,
+    ...(slotMode !== 'fixed' ? { slotMode } : {}),
+    ...(obj.isDriver === true ? { isDriver: true } : {}),
+  };
+}
+
+function sanitizeCustomFleetSlots(
+  rawSlots: unknown,
+  catalog: Readonly<SceneCatalog>,
+): CustomFleetSlot[] {
+  if (!Array.isArray(rawSlots)) return [];
+  const slots = rawSlots
+    .map((entry) => sanitizeCustomFleetSlot(entry, catalog))
+    .filter((entry): entry is CustomFleetSlot => entry !== null)
+    .slice(0, 16);
+
+  let foundDriver = false;
+  return slots.map((slot) => {
+    if (!slot.isDriver) return slot;
+    if (foundDriver) {
+      const { isDriver: _drop, ...rest } = slot;
+      return rest;
+    }
+    foundDriver = true;
+    return slot;
+  });
+}
+
+function sanitizeToyBoxRef(
+  rawToyBox: unknown,
+  fallback: ToyBoxRef,
+  catalog: Readonly<SceneCatalog>,
+): ToyBoxRef {
+  if (typeof rawToyBox === 'string') {
+    const trimmed = rawToyBox.trim();
+    if (getToyBoxMeta(trimmed, catalog)) {
+      return trimmed;
+    }
+    return typeof fallback === 'string' ? fallback : { ...fallback };
+  }
+
+  if (!rawToyBox || typeof rawToyBox !== 'object' || Array.isArray(rawToyBox)) {
+    return typeof fallback === 'string' ? fallback : { ...fallback };
+  }
+
+  const obj = rawToyBox as Record<string, unknown>;
+  const spec: ToyBoxSpec = {};
+
+  if (typeof obj.id === 'string' && getToyBoxMeta(obj.id.trim(), catalog)) {
+    spec.id = obj.id.trim();
+  }
+  if (
+    typeof obj.trackStyleId === 'string' &&
+    (obj.trackStyleId === 'custom' || Boolean(getTrackStyleMeta(obj.trackStyleId, catalog)))
+  ) {
+    spec.trackStyleId = obj.trackStyleId as TrackStyleId;
+  }
+  if (typeof obj.length === 'string' && getLengthBucketMeta(obj.length, catalog)) {
+    spec.length = obj.length as LengthBucketId;
+  }
+  if (typeof obj.width === 'string' && getWidthBucketMeta(obj.width, catalog)) {
+    spec.width = obj.width as WidthBucketId;
+  }
+  if (
+    obj.elevation === 'any' ||
+    obj.elevation === 'downhill' ||
+    obj.elevation === 'rolling' ||
+    obj.elevation === 'flat'
+  ) {
+    spec.elevation = obj.elevation as ElevationProfile;
+  }
+  if (
+    typeof obj.fleetId === 'string' &&
+    (obj.fleetId === 'custom' || Boolean(getFleetMeta(obj.fleetId, catalog)))
+  ) {
+    spec.fleetId = obj.fleetId as FleetPresetId;
+  }
+  if (typeof obj.carCount === 'number' && Number.isFinite(obj.carCount)) {
+    spec.carCount = Math.max(1, Math.min(16, Math.round(obj.carCount)));
+  }
+  if (typeof obj.soundPackId === 'string' && getSoundPackMeta(obj.soundPackId, catalog)) {
+    spec.soundPackId = obj.soundPackId as SoundPackId;
+  }
+  if (
+    typeof obj.physicsProfileId === 'string' &&
+    getPhysicsProfileMeta(obj.physicsProfileId, catalog)
+  ) {
+    spec.physicsProfileId = obj.physicsProfileId;
+  }
+  if (typeof obj.lookThemeId === 'string' && getLookThemeMeta(obj.lookThemeId, catalog)) {
+    spec.lookThemeId = obj.lookThemeId;
+  }
+  if (
+    typeof obj.cameraMode === 'string' &&
+    VALID_CAMERAS.includes(obj.cameraMode as CameraMode)
+  ) {
+    spec.cameraMode = obj.cameraMode as CameraMode;
+  }
+  if (typeof obj.sirenMode === 'string' && VALID_SIRENS.includes(obj.sirenMode as SirenMode)) {
+    spec.sirenMode = obj.sirenMode as SirenMode;
+  }
+  if (typeof obj.emergencyLightsEnabled === 'boolean') {
+    spec.emergencyLightsEnabled = obj.emergencyLightsEnabled;
+  }
+  if (obj.simSpeed !== undefined && Number.isFinite(Number(obj.simSpeed))) {
+    spec.simSpeed = clampSimSpeed(obj.simSpeed);
+  }
+  if (Array.isArray(obj.customFleetSlots)) {
+    spec.customFleetSlots = sanitizeCustomFleetSlots(obj.customFleetSlots, catalog);
+  }
+
+  if (Object.keys(spec).length === 0) {
+    return typeof fallback === 'string' ? fallback : { ...fallback };
+  }
+  return spec;
+}
+
+function sanitizeSparsePhysics(
+  raw: unknown,
+): Partial<PhysicsConfig> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const full = sanitizePhysicsConfig(obj as Partial<PhysicsConfig>);
+  const out: Partial<PhysicsConfig> = {};
+  for (const key of Object.keys(full) as Array<keyof PhysicsConfig>) {
+    if (Object.prototype.hasOwnProperty.call(obj, key) && obj[key] !== undefined) {
+      (out as Record<string, unknown>)[key] = full[key];
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeSparseCustomTrack(
+  raw: unknown,
+): Partial<CustomTrackConfig> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const full = sanitizeCustomTrackConfig(obj as Partial<CustomTrackConfig>);
+  const out: Partial<CustomTrackConfig> = {};
+  for (const key of Object.keys(full) as Array<keyof CustomTrackConfig>) {
+    if (Object.prototype.hasOwnProperty.call(obj, key) && obj[key] !== undefined) {
+      (out as Record<string, unknown>)[key] = full[key];
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeSparseCustomCamera(
+  raw: unknown,
+): Partial<CustomCameraRig> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const full = sanitizeCustomCameraRig(obj as Partial<CustomCameraRig>);
+  const out: Partial<CustomCameraRig> = {};
+  for (const key of Object.keys(full) as Array<keyof CustomCameraRig>) {
+    if (Object.prototype.hasOwnProperty.call(obj, key) && obj[key] !== undefined) {
+      (out as Record<string, unknown>)[key] = full[key];
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeOverrides(
+  raw: unknown,
+  catalog: Readonly<SceneCatalog>,
+): SceneOverrides | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: SceneOverrides = {};
+
+  const physics = sanitizeSparsePhysics(obj.physics);
+  if (physics) out.physics = physics;
+
+  const customTrack = sanitizeSparseCustomTrack(obj.customTrack);
+  if (customTrack) out.customTrack = customTrack;
+
+  const customCamera = sanitizeSparseCustomCamera(obj.customCamera);
+  if (customCamera) out.customCamera = customCamera;
+
+  if (Array.isArray(obj.customFleetSlots)) {
+    out.customFleetSlots = sanitizeCustomFleetSlots(obj.customFleetSlots, catalog);
+  }
+  if (obj.lockedSeed === null) {
+    out.lockedSeed = null;
+  } else if (typeof obj.lockedSeed === 'number' && Number.isFinite(obj.lockedSeed)) {
+    out.lockedSeed = Math.floor(Math.abs(obj.lockedSeed));
+  }
+  if (typeof obj.autoVariety === 'boolean') {
+    out.autoVariety = obj.autoVariety;
+  }
+
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function sanitizeScene(
+  partial?: Partial<Scene> | null,
+  fallback: Scene = getFactoryScene(),
+  catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
+): Scene {
+  const base = cloneScene(fallback);
+  if (!partial || typeof partial !== 'object') return base;
+
+  const stageObj =
+    partial.stage && typeof partial.stage === 'object' ? partial.stage : base.stage;
+  const stageMeta = getStageMeta(stageObj.id, catalog) ?? getStageMeta(base.stage.id, catalog);
+  const lighting: LightingMode =
+    typeof stageObj.lighting === 'string' &&
+    VALID_LIGHTING.includes(stageObj.lighting as LightingMode)
+      ? (stageObj.lighting as LightingMode)
+      : base.stage.lighting;
+
+  const eventObj =
+    partial.event && typeof partial.event === 'object' ? partial.event : base.event;
+  const eventMeta = getEventMeta(eventObj.id, catalog) ?? getEventMeta(base.event.id, catalog);
+
+  const finaleObj =
+    partial.finale && typeof partial.finale === 'object' ? partial.finale : base.finale;
+  const finaleMeta =
+    getFinaleMeta(finaleObj.id, catalog) ?? getFinaleMeta(base.finale.id, catalog);
+
+  const toyBox = sanitizeToyBoxRef(partial.toyBox, base.toyBox, catalog);
+  const overrides = sanitizeOverrides(partial.overrides, catalog);
+
+  const tags = Array.isArray(partial.tags)
+    ? partial.tags
+        .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+        .map((t) => t.trim().toLowerCase().slice(0, 24))
+        .slice(0, 8)
+    : base.tags;
+
+  const thumbnailHint =
+    partial.thumbnailHint && typeof partial.thumbnailHint === 'object'
+      ? {
+          ...(typeof partial.thumbnailHint.accentHex === 'string'
+            ? { accentHex: sanitizeHex(partial.thumbnailHint.accentHex, '#E87A3E') }
+            : {}),
+          ...(typeof partial.thumbnailHint.badgeLabel === 'string' &&
+          partial.thumbnailHint.badgeLabel.trim().length > 0
+            ? { badgeLabel: partial.thumbnailHint.badgeLabel.trim().slice(0, 16) }
+            : {}),
+          ...(typeof partial.thumbnailHint.icon === 'string' &&
+          partial.thumbnailHint.icon.trim().length > 0
+            ? { icon: partial.thumbnailHint.icon.trim().slice(0, 32) }
+            : {}),
+        }
+      : base.thumbnailHint;
+
+  return {
+    schemaVersion: 5,
+    id:
+      typeof partial.id === 'string' && partial.id.trim().length > 0
+        ? partial.id.trim().slice(0, 64)
+        : base.id,
+    name:
+      typeof partial.name === 'string' && partial.name.trim().length > 0
+        ? partial.name.trim().slice(0, 48)
+        : base.name,
+    ...(typeof partial.description === 'string'
+      ? { description: partial.description.trim().slice(0, 140) }
+      : base.description !== undefined
+        ? { description: base.description }
+        : {}),
+    builtIn: Boolean(partial.builtIn),
+    ...(typeof partial.createdAt === 'number' && Number.isFinite(partial.createdAt)
+      ? { createdAt: partial.createdAt }
+      : base.createdAt !== undefined
+        ? { createdAt: base.createdAt }
+        : {}),
+    stage: {
+      id: stageMeta?.id ?? catalog.defaults.scene.stage.id,
+      lighting,
+    },
+    event: {
+      id: eventMeta?.id ?? catalog.defaults.scene.event.id,
+      ruleConfig: sanitizeRecord(eventObj.ruleConfig),
+    },
+    finale: {
+      id: finaleMeta?.id ?? catalog.defaults.scene.finale.id,
+      finaleConfig: sanitizeRecord(finaleObj.finaleConfig),
+    },
+    toyBox,
+    ...(overrides ? { overrides } : {}),
+    ...(tags && tags.length > 0 ? { tags } : {}),
+    ...(thumbnailHint && Object.keys(thumbnailHint).length > 0 ? { thumbnailHint } : {}),
+  };
+}
+
+export function serializeScene(scene: Scene): string {
+  const clean = sanitizeScene(scene);
+  return JSON.stringify(
+    {
+      app: 'playhouse-scene',
+      version: 5,
+      exportedAt: new Date().toISOString(),
+      scene: clean,
+    },
+    null,
+    2,
+  );
+}
+
+export function parseSceneJson(rawText: string): { scene: Scene } | { error: string } {
+  try {
+    const parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object') {
+      return { error: 'Invalid JSON: expected an object.' };
+    }
+    const candidate = (parsed as Record<string, unknown>).scene ?? parsed;
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      return { error: 'Missing scene object in JSON file.' };
+    }
+    const obj = candidate as Record<string, unknown>;
+    if (
+      typeof obj.stage !== 'object' &&
+      typeof obj.event !== 'object' &&
+      typeof obj.finale !== 'object' &&
+      obj.toyBox === undefined
+    ) {
+      return { error: 'JSON does not look like a v5 Playhouse Scene.' };
+    }
+    const sanitized = sanitizeScene({
+      ...(obj as Partial<Scene>),
+      id: `imported-scene-${Date.now()}`,
+      builtIn: false,
+      createdAt: Date.now(),
+    });
+    return { scene: sanitized };
+  } catch {
+    return { error: 'Could not parse JSON. Check file syntax.' };
+  }
+}

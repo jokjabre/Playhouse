@@ -15,17 +15,17 @@ export type { FirestoreDocument, FirestoreValue } from './firestoreRest';
 
 export {
   COMMUNITY_CACHE_STORAGE_KEY,
-  LIKED_SHOWS_STORAGE_KEY,
+  LIKED_SCENES_STORAGE_KEY,
   clearCommunityLocalCache,
-  filterCommunityShows,
-  getCommunityShowById,
-  getLikedShowIds,
-  isCommunityShowLiked,
-  likeCommunityShow,
-  listCommunityShows,
-  publishCommunityShow,
-} from './communityPresets';
-export type { CommunityTransport, PublishCommunityShowInput } from './communityPresets';
+  filterCommunityScenes,
+  getCommunitySceneById,
+  getLikedSceneIds,
+  isCommunitySceneLiked,
+  likeCommunityScene,
+  listCommunityScenes,
+  publishCommunityScene,
+} from './communityScenes';
+export type { CommunityTransport, PublishCommunitySceneInput } from './communityScenes';
 
 export {
   REMOTE_ROOM_TTL_MS,

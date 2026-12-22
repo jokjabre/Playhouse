@@ -28,7 +28,7 @@ import type {
   LightingMode,
   QualityMode,
   RenderDiagnostics,
-  ShowPreset,
+  Scene,
   SirenKind,
   SirenMode,
   SoundPackId,
@@ -76,7 +76,7 @@ function clampNumber(value: number, min: number, max: number): number {
 }
 
 export interface GodotViewportProps {
-  showPreset: ShowPreset;
+  scene: Scene;
   proceduralSeed: number;
   raceRunId: number;
   phase: GamePhase;
@@ -102,7 +102,7 @@ export interface GodotViewportProps {
   baseUrl?: string;
   shuffleTrackSignal?: number;
   sirenPulseSignal?: number;
-  nextShowSignal?: number;
+  nextSceneSignal?: number;
   garageBridgeRef?: { current: GarageBridgeHandle | null };
   nudgePackRef?: { current: ((kind: 'drop' | 'rail-kick' | 'speed-pulse') => void) | null };
   recorderRef?: { current: ViewportRecorderHandle | null };
@@ -617,7 +617,7 @@ export function GodotViewport(props: GodotViewportProps) {
   useGodotBridgeSync({
     bridgeRef,
     bootKey,
-    showPreset: props.showPreset,
+    scene: props.scene,
     proceduralSeed: props.proceduralSeed,
     raceRunId: props.raceRunId,
     uiTier: props.uiTier,
@@ -637,7 +637,7 @@ export function GodotViewport(props: GodotViewportProps) {
     diagnosticScale: props.diagnosticScale,
     shuffleTrackSignal: props.shuffleTrackSignal,
     sirenPulseSignal: props.sirenPulseSignal,
-    nextShowSignal: props.nextShowSignal,
+    nextSceneSignal: props.nextSceneSignal,
   });
 
   const showLoadingOverlay = loadProgress.phase === 'probing' || loadProgress.phase === 'loading';

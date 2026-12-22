@@ -1,448 +1,99 @@
-import type { CarCustomization, CustomFleetSlot, FleetPresetId } from '../types';
-import { RIVAL_PRESETS } from './carPresets';
+import sceneCatalogContract from '@contracts/scene-catalog.json';
+import type {
+  CarCustomization,
+  CustomFleetSlot,
+  FleetMeta,
+  FleetPresetId,
+  SceneCatalog,
+} from '../types';
+import {
+  PRESET_POOLS,
+  RIVAL_PRESETS,
+  templateToCarCustomization,
+} from './carPresets';
 import { resolveFleetSlot, slotHasRandomizedEmergency } from './carSlotResolver';
 
-export interface FleetPresetMeta {
-  id: Exclude<FleetPresetId, 'custom'>;
-  name: string;
-  subtitle: string;
-  hasSirens: boolean;
-  cars: readonly CarCustomization[];
+const catalog = sceneCatalogContract as unknown as Readonly<SceneCatalog>;
+
+export const FLEET_PRESETS: readonly FleetMeta[] = catalog.fleets;
+
+function resolvePoolByName(poolName: string): readonly CarCustomization[] {
+  if (poolName === 'rival-cars') return RIVAL_PRESETS;
+  return PRESET_POOLS[poolName] ?? RIVAL_PRESETS;
 }
 
-export const POLICE_CRUISER_PRESETS: readonly CarCustomization[] = [
-  {
-    name: 'Interceptor 01',
-    chassis: 'police-cruiser',
-    paintHex: '#111827',
-    accentHex: '#FFFFFF',
-    livery: 'police',
-    wheels: 'chrome-5spoke',
-    windowTintHex: '#0F1B2E',
-    hasSunroof: false,
-    weightBias: 0.55,
-    gripBias: 0.62,
-    downforceBias: 0.54,
-    lightbar: 'police-rb',
-    sirenKind: 'police',
-  },
-  {
-    name: 'Metro Blue Patrol',
-    chassis: 'police-cruiser',
-    paintHex: '#1D4ED8',
-    accentHex: '#F8FAFC',
-    livery: 'police',
-    wheels: 'aero-disc',
-    windowTintHex: '#0C3B78',
-    hasSunroof: false,
-    weightBias: 0.52,
-    gripBias: 0.6,
-    downforceBias: 0.52,
-    lightbar: 'police-rb',
-    sirenKind: 'police',
-  },
-  {
-    name: 'Highway Trooper',
-    chassis: 'police-cruiser',
-    paintHex: '#1E293B',
-    accentHex: '#FACC15',
-    livery: 'police',
-    wheels: 'gold-mesh',
-    windowTintHex: '#0F1B2E',
-    hasSunroof: false,
-    weightBias: 0.58,
-    gripBias: 0.58,
-    downforceBias: 0.55,
-    lightbar: 'police-rb',
-    sirenKind: 'police',
-  },
-  {
-    name: 'Night Stealth Unit',
-    chassis: 'police-cruiser',
-    paintHex: '#0F172A',
-    accentHex: '#38BDF8',
-    livery: 'police',
-    wheels: 'redline',
-    windowTintHex: '#0F1B2E',
-    hasSunroof: false,
-    weightBias: 0.5,
-    gripBias: 0.65,
-    downforceBias: 0.58,
-    lightbar: 'police-rb',
-    sirenKind: 'police',
-  },
-];
+export function resolveFleetBaseRoster(fleetId: string): CarCustomization[] {
+  const fleet = catalog.fleets.find((f) => f.id === fleetId) ?? catalog.fleets[0];
+  if (!fleet) return [...RIVAL_PRESETS];
 
-export const FIRE_TRUCK_PRESETS: readonly CarCustomization[] = [
-  {
-    name: 'Ladder 07 Rescue',
-    chassis: 'fire-truck',
-    paintHex: '#DC2626',
-    accentHex: '#FACC15',
-    livery: 'fire-rescue',
-    wheels: 'chrome-5spoke',
-    windowTintHex: '#0F1B2E',
-    hasSunroof: false,
-    weightBias: 0.64,
-    gripBias: 0.55,
-    downforceBias: 0.52,
-    lightbar: 'fire-red',
-    sirenKind: 'fire',
-  },
-  {
-    name: 'Chief Lime Engine',
-    chassis: 'fire-truck',
-    paintHex: '#B91C1C',
-    accentHex: '#A3E635',
-    livery: 'fire-rescue',
-    wheels: 'gold-mesh',
-    windowTintHex: '#0F1B2E',
-    hasSunroof: false,
-    weightBias: 0.62,
-    gripBias: 0.58,
-    downforceBias: 0.5,
-    lightbar: 'fire-red',
-    sirenKind: 'fire',
-  },
-];
-
-export const AMBULANCE_PRESETS: readonly CarCustomization[] = [
-  {
-    name: 'Medic 12 EMS',
-    chassis: 'ambulance',
-    paintHex: '#F8FAFC',
-    accentHex: '#EF4444',
-    livery: 'ambulance',
-    wheels: 'chrome-5spoke',
-    windowTintHex: '#0C3B78',
-    hasSunroof: false,
-    weightBias: 0.56,
-    gripBias: 0.58,
-    downforceBias: 0.5,
-    lightbar: 'ambulance-rbw',
-    sirenKind: 'ambulance',
-  },
-  {
-    name: 'Hi-Vis Rescue',
-    chassis: 'ambulance',
-    paintHex: '#FDE047',
-    accentHex: '#DC2626',
-    livery: 'ambulance',
-    wheels: 'aero-disc',
-    windowTintHex: '#0F1B2E',
-    hasSunroof: false,
-    weightBias: 0.54,
-    gripBias: 0.6,
-    downforceBias: 0.52,
-    lightbar: 'ambulance-rbw',
-    sirenKind: 'ambulance',
-  },
-];
-
-export const MONSTER_MUSCLE_PRESETS: readonly CarCustomization[] = [
-  {
-    name: 'Bigfoot Crush',
-    chassis: 'monster-truck',
-    paintHex: '#2563EB',
-    accentHex: '#FACC15',
-    livery: 'flames',
-    wheels: 'chrome-5spoke',
-    windowTintHex: '#0C3B78',
-    hasSunroof: false,
-    weightBias: 0.65,
-    gripBias: 0.62,
-    downforceBias: 0.48,
-    lightbar: 'amber-hazard',
-    sirenKind: 'none',
-  },
-  {
-    name: 'Neon Crusher',
-    chassis: 'monster-truck',
-    paintHex: '#22C55E',
-    accentHex: '#111827',
-    livery: 'checkered',
-    wheels: 'redline',
-    windowTintHex: '#0D4F43',
-    hasSunroof: false,
-    weightBias: 0.62,
-    gripBias: 0.64,
-    downforceBias: 0.5,
-    lightbar: 'none',
-    sirenKind: 'none',
-  },
-  {
-    name: 'Flame Twin-Mill',
-    chassis: 'twin-mill',
-    paintHex: '#EA580C',
-    accentHex: '#FDE047',
-    livery: 'flames',
-    wheels: 'gold-mesh',
-    windowTintHex: '#7C4A0B',
-    hasSunroof: false,
-    weightBias: 0.58,
-    gripBias: 0.54,
-    downforceBias: 0.46,
-    lightbar: 'none',
-    sirenKind: 'none',
-  },
-  {
-    name: 'Cobalt Monster',
-    chassis: 'monster-truck',
-    paintHex: '#9333EA',
-    accentHex: '#38BDF8',
-    livery: 'rally-stripes',
-    wheels: 'gold-mesh',
-    windowTintHex: '#3B1C6E',
-    hasSunroof: false,
-    weightBias: 0.64,
-    gripBias: 0.6,
-    downforceBias: 0.5,
-    lightbar: 'amber-hazard',
-    sirenKind: 'none',
-  },
-];
-
-export const SANTA_CAMPER_PRESETS: readonly CarCustomization[] = [
-  {
-    name: "Santa's Workshop",
-    chassis: 'santa-camper',
-    paintHex: '#15803D',
-    accentHex: '#D91E36',
-    livery: 'clean',
-    wheels: 'gold-mesh',
-    windowTintHex: '#0F1B2E',
-    hasSunroof: false,
-    weightBias: 0.56,
-    gripBias: 0.58,
-    downforceBias: 0.52,
-    lightbar: 'none',
-    sirenKind: 'none',
-  },
-  {
-    name: 'Rudolph Express',
-    chassis: 'santa-camper',
-    paintHex: '#E11D48',
-    accentHex: '#F8FAFC',
-    livery: 'rally-stripes',
-    wheels: 'chrome-5spoke',
-    windowTintHex: '#0C3B78',
-    hasSunroof: false,
-    weightBias: 0.54,
-    gripBias: 0.6,
-    downforceBias: 0.54,
-    lightbar: 'none',
-    sirenKind: 'none',
-  },
-  {
-    name: 'Frosty Glacier',
-    chassis: 'santa-camper',
-    paintHex: '#2563EB',
-    accentHex: '#FACC15',
-    livery: 'clean',
-    wheels: 'aero-disc',
-    windowTintHex: '#0C3B78',
-    hasSunroof: true,
-    weightBias: 0.52,
-    gripBias: 0.62,
-    downforceBias: 0.55,
-    lightbar: 'none',
-    sirenKind: 'none',
-  },
-  {
-    name: 'Gingerbread Cruise',
-    chassis: 'santa-camper',
-    paintHex: '#EA580C',
-    accentHex: '#F8FAFC',
-    livery: 'checkered',
-    wheels: 'redline',
-    windowTintHex: '#7C4A0B',
-    hasSunroof: false,
-    weightBias: 0.58,
-    gripBias: 0.56,
-    downforceBias: 0.5,
-    lightbar: 'none',
-    sirenKind: 'none',
-  },
-  {
-    name: 'Sugarplum Sleigh',
-    chassis: 'santa-camper',
-    paintHex: '#7C3AED',
-    accentHex: '#38BDF8',
-    livery: 'rally-stripes',
-    wheels: 'chrome-5spoke',
-    windowTintHex: '#3B1C6E',
-    hasSunroof: true,
-    weightBias: 0.53,
-    gripBias: 0.6,
-    downforceBias: 0.54,
-    lightbar: 'none',
-    sirenKind: 'none',
-  },
-  {
-    name: 'Starlight Gold',
-    chassis: 'santa-camper',
-    paintHex: '#F59E0B',
-    accentHex: '#DC2626',
-    livery: 'clean',
-    wheels: 'gold-mesh',
-    windowTintHex: '#7C4A0B',
-    hasSunroof: false,
-    weightBias: 0.55,
-    gripBias: 0.58,
-    downforceBias: 0.52,
-    lightbar: 'none',
-    sirenKind: 'none',
-  },
-  {
-    name: 'North Pole Mint',
-    chassis: 'santa-camper',
-    paintHex: '#0D9488',
-    accentHex: '#F43F5E',
-    livery: 'clean',
-    wheels: 'aero-disc',
-    windowTintHex: '#0D4F43',
-    hasSunroof: false,
-    weightBias: 0.54,
-    gripBias: 0.61,
-    downforceBias: 0.53,
-    lightbar: 'none',
-    sirenKind: 'none',
-  },
-  {
-    name: 'Snowflake Special',
-    chassis: 'santa-camper',
-    paintHex: '#F1F5F9',
-    accentHex: '#16A34A',
-    livery: 'rally-stripes',
-    wheels: 'redline',
-    windowTintHex: '#0F1B2E',
-    hasSunroof: true,
-    weightBias: 0.52,
-    gripBias: 0.59,
-    downforceBias: 0.54,
-    lightbar: 'none',
-    sirenKind: 'none',
-  },
-];
-
-function interleaveCars(
-  groups: ReadonlyArray<readonly CarCustomization[]>,
-  targetLen: number,
-): CarCustomization[] {
-  const result: CarCustomization[] = [];
-  for (let i = 0; i < targetLen; i++) {
-    const group = groups[i % groups.length];
-    const item = group[Math.floor(i / groups.length) % group.length];
-    result.push({ ...item });
+  if (Array.isArray(fleet.cars) && fleet.cars.length > 0) {
+    return fleet.cars.map(templateToCarCustomization);
   }
-  return result;
+
+  const recipe = fleet.recipe;
+  if (!recipe || recipe.mode === 'rival-cars') {
+    return [...RIVAL_PRESETS];
+  }
+
+  if (recipe.mode === 'cars') {
+    return recipe.cars.map(templateToCarCustomization);
+  }
+
+  if (recipe.mode === 'pool') {
+    return [...resolvePoolByName(recipe.pool)];
+  }
+
+  if (recipe.mode === 'interleave') {
+    const pools = recipe.pools.map(resolvePoolByName).filter((p) => p.length > 0);
+    if (pools.length === 0) return [...RIVAL_PRESETS];
+    const total = Math.max(1, Math.min(32, Math.round(recipe.count)));
+    const result: CarCustomization[] = [];
+    for (let i = 0; i < total; i += 1) {
+      const pool = pools[i % pools.length];
+      const itemIndex = Math.floor(i / pools.length) % pool.length;
+      result.push(pool[itemIndex]);
+    }
+    return result;
+  }
+
+  return [...RIVAL_PRESETS];
 }
-
-const RAINBOW_CARS: readonly CarCustomization[] = RIVAL_PRESETS.map((car) => ({
-  ...car,
-  lightbar: 'none',
-  sirenKind: 'none',
-}));
-
-export const FLEET_PRESETS: readonly FleetPresetMeta[] = [
-  {
-    id: 'rainbow',
-    name: 'Rainbow HotWheels',
-    subtitle: 'Colorful toy-box racers',
-    hasSirens: false,
-    cars: RAINBOW_CARS,
-  },
-  {
-    id: 'police-chase',
-    name: 'Police Chase Squad',
-    subtitle: 'Interceptors chasing speedsters',
-    hasSirens: true,
-    cars: interleaveCars([POLICE_CRUISER_PRESETS, RAINBOW_CARS], 12),
-  },
-  {
-    id: 'fire-rescue',
-    name: 'Fire & Rescue',
-    subtitle: 'Fire engines and EMS squads',
-    hasSirens: true,
-    cars: interleaveCars([FIRE_TRUCK_PRESETS, AMBULANCE_PRESETS], 8),
-  },
-  {
-    id: 'emergency-mix',
-    name: 'Emergency Mix',
-    subtitle: 'Police, Fire & Ambulance',
-    hasSirens: true,
-    cars: interleaveCars([POLICE_CRUISER_PRESETS, FIRE_TRUCK_PRESETS, AMBULANCE_PRESETS], 12),
-  },
-  {
-    id: 'muscle-monster',
-    name: 'Muscle & Monster',
-    subtitle: 'Lifted monster trucks & muscle',
-    hasSirens: false,
-    cars: MONSTER_MUSCLE_PRESETS,
-  },
-  {
-    id: 'all-police',
-    name: 'All Police Patrol',
-    subtitle: 'Full squad with flashing bars',
-    hasSirens: true,
-    cars: POLICE_CRUISER_PRESETS,
-  },
-  {
-    id: 'christmas-campers',
-    name: 'Christmas Campers',
-    subtitle: 'Colorful holiday camper parade',
-    hasSirens: false,
-    cars: SANTA_CAMPER_PRESETS,
-  },
-];
 
 export function fleetHasEmergencyVehicles(
-  fleetId: FleetPresetId,
-  customSlots: CustomFleetSlot[],
+  fleetId: FleetPresetId | string,
+  customSlots: CustomFleetSlot[] = [],
 ): boolean {
   if (fleetId === 'custom') {
     return customSlots.some(
-      (s) => s.sirenKind !== 'none' || s.lightbar !== 'none' || slotHasRandomizedEmergency(s),
+      (slot) => slot.emergencyGear !== 'none' || slotHasRandomizedEmergency(slot),
     );
   }
-  const found = FLEET_PRESETS.find((f) => f.id === fleetId);
-  return found ? found.hasSirens : false;
+  const fleet = catalog.fleets.find((f) => f.id === fleetId);
+  return Boolean(fleet?.hasSirens);
 }
 
 export function resolveFleetRoster(
-  fleetId: FleetPresetId,
-  carCount: number,
-  customSlots: CustomFleetSlot[],
-  rngOrPlayerCar?: (() => number) | CarCustomization,
-  includePlayerCar?: boolean,
+  fleetId: FleetPresetId | string,
+  count: number,
+  customSlots: CustomFleetSlot[] = [],
+  rng: () => number = Math.random,
 ): CarCustomization[] {
-  const count = Math.max(1, Math.min(16, Math.round(carCount)));
-  const useCustom = fleetId === 'custom' && customSlots.length > 0;
-  const fallbackFleet = FLEET_PRESETS[0];
-  const activeFleet = FLEET_PRESETS.find((f) => f.id === fleetId) ?? fallbackFleet;
-  const rng = typeof rngOrPlayerCar === 'function' ? rngOrPlayerCar : Math.random;
+  const safeCount = Math.max(1, Math.min(16, Math.round(count)));
 
-  const roster: CarCustomization[] = [];
-  if (includePlayerCar && rngOrPlayerCar && typeof rngOrPlayerCar !== 'function') {
-    roster.push({
-      ...rngOrPlayerCar,
-      lightbar: rngOrPlayerCar.lightbar ?? 'none',
-      sirenKind: rngOrPlayerCar.sirenKind ?? 'none',
-    });
-  }
-
-  let fleetIdx = 0;
-  while (roster.length < count) {
-    if (useCustom) {
-      const slot = customSlots[fleetIdx % customSlots.length];
-      roster.push(resolveFleetSlot(slot, rng, `Unit ${fleetIdx + 1}`));
-    } else {
-      const car = activeFleet.cars[fleetIdx % activeFleet.cars.length];
-      roster.push({ ...car });
+  if (fleetId === 'custom' && customSlots.length > 0) {
+    const out: CarCustomization[] = [];
+    for (let i = 0; i < safeCount; i += 1) {
+      const slot = customSlots[i % customSlots.length];
+      out.push(resolveFleetSlot(slot, rng, `Custom Car ${i + 1}`));
     }
-    fleetIdx++;
+    return out;
   }
 
-  return roster;
+  const base = resolveFleetBaseRoster(fleetId === 'custom' ? 'rainbow' : fleetId);
+  const out: CarCustomization[] = [];
+  for (let i = 0; i < safeCount; i += 1) {
+    const item = base[i % base.length];
+    out.push({ ...item });
+  }
+  return out;
 }
-

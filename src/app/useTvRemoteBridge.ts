@@ -8,17 +8,18 @@ import {
   sendRemoteCommand,
   type TvRemoteRoomHandle,
 } from '../cloud';
-import type { GraphicsQuality, QualityMode, RemoteCommand, ShowPreset } from '../types';
+import { clampSimSpeed, resolveScene, updateSceneToyBox } from '../storage';
+import type { GraphicsQuality, QualityMode, RemoteCommand, Scene } from '../types';
 import { applyLightingModeTheme, buildRemoteRoomState } from './showHelpers';
 
 interface UseTvRemoteBridgeOptions {
-  activeShow: ShowPreset;
+  activeScene: Scene;
   isPaused: boolean;
   remoteQualityMode: QualityMode;
-  allPresets: ShowPreset[];
-  setActiveShow: React.Dispatch<React.SetStateAction<ShowPreset>>;
+  allScenes: Scene[];
+  setActiveScene: React.Dispatch<React.SetStateAction<Scene>>;
   setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
-  onSelectPreset: (preset: ShowPreset) => void;
+  onSelectScene: (scene: Scene) => void;
   onShuffleTrack: () => void;
   onPulseSiren: () => void;
   onSelectGraphicsQuality: (quality: GraphicsQuality) => void;
@@ -26,13 +27,13 @@ interface UseTvRemoteBridgeOptions {
 }
 
 export function useTvRemoteBridge({
-  activeShow,
+  activeScene,
   isPaused,
   remoteQualityMode,
-  allPresets,
-  setActiveShow,
+  allScenes,
+  setActiveScene,
   setIsPaused,
-  onSelectPreset,
+  onSelectScene,
   onShuffleTrack,
   onPulseSiren,
   onSelectGraphicsQuality,
@@ -41,22 +42,20 @@ export function useTvRemoteBridge({
   const [remoteRoomCode, setRemoteRoomCode] = useState<string | null>(null);
   const [remoteConnecting, setRemoteConnecting] = useState<boolean>(false);
   const [savedTvRoomCode, setSavedTvRoomCode] = useState<string | null>(() => getSavedTvRoomCode());
-  const [pendingTvBeam, setPendingTvBeam] = useState<{ preset: ShowPreset; label: string } | null>(
-    null,
-  );
+  const [pendingTvBeam, setPendingTvBeam] = useState<{ scene: Scene; label: string } | null>(null);
   const [tvCodeDraft, setTvCodeDraft] = useState<string>(() => getSavedTvRoomCode() ?? '');
   const [tvBeamToast, setTvBeamToast] = useState<string | null>(null);
 
   const remoteRoomRef = useRef<TvRemoteRoomHandle | null>(null);
-  const activeShowRef = useRef<ShowPreset>(activeShow);
+  const activeSceneRef = useRef<Scene>(activeScene);
   const isPausedRef = useRef<boolean>(isPaused);
   const remoteQualityModeRef = useRef<QualityMode>(remoteQualityMode);
-  const allPresetsRef = useRef<ShowPreset[]>(allPresets);
+  const allScenesRef = useRef<Scene[]>(allScenes);
   const tvToastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    activeShowRef.current = activeShow;
-  }, [activeShow]);
+    activeSceneRef.current = activeScene;
+  }, [activeScene]);
 
   useEffect(() => {
     isPausedRef.current = isPaused;
@@ -67,8 +66,8 @@ export function useTvRemoteBridge({
   }, [remoteQualityMode]);
 
   useEffect(() => {
-    allPresetsRef.current = allPresets;
-  }, [allPresets]);
+    allScenesRef.current = allScenes;
+  }, [allScenes]);
 
   const showToast = useCallback((message: string, durationMs = 2600) => {
     setTvBeamToast(message);
@@ -84,36 +83,47 @@ export function useTvRemoteBridge({
   const handleRemoteCommand = useCallback(
     (cmd: RemoteCommand) => {
       switch (cmd.type) {
-        case 'load-preset':
-          onSelectPreset(cmd.preset);
+        case 'load-scene':
+          onSelectScene(cmd.scene);
           return;
         case 'set-siren':
-          setActiveShow((prev) => ({
-            ...prev,
-            sirenMode: cmd.sirenMode,
-            emergencyLightsEnabled:
-              typeof cmd.emergencyLightsEnabled === 'boolean'
-                ? cmd.emergencyLightsEnabled
-                : prev.emergencyLightsEnabled,
-          }));
+          setActiveScene((prev) => {
+            const resolved = resolveScene(prev);
+            return updateSceneToyBox(prev, {
+              sirenMode: cmd.sirenMode,
+              emergencyLightsEnabled:
+                typeof cmd.emergencyLightsEnabled === 'boolean'
+                  ? cmd.emergencyLightsEnabled
+                  : resolved.emergencyLightsEnabled,
+            });
+          });
           return;
         case 'set-camera':
-          setActiveShow((prev) => ({ ...prev, cameraMode: cmd.cameraMode }));
+          setActiveScene((prev) => updateSceneToyBox(prev, { cameraMode: cmd.cameraMode }));
           return;
         case 'set-speed': {
-          const clamped = Math.max(0.35, Math.min(1.4, cmd.simSpeed));
-          setActiveShow((prev) => ({
-            ...prev,
-            simSpeed: clamped,
-            physics: { ...prev.physics, simSpeed: clamped },
-          }));
+          const clamped = clampSimSpeed(cmd.simSpeed);
+          setActiveScene((prev) => {
+            const next = updateSceneToyBox(prev, { simSpeed: clamped });
+            if (!next.overrides?.physics?.simSpeed) return next;
+            return {
+              ...next,
+              overrides: {
+                ...next.overrides,
+                physics: {
+                  ...next.overrides.physics,
+                  simSpeed: clamped,
+                },
+              },
+            };
+          });
           return;
         }
         case 'set-lighting':
-          setActiveShow((prev) => applyLightingModeTheme(prev, cmd.lightingMode));
+          setActiveScene((prev) => applyLightingModeTheme(prev, cmd.lightingMode));
           return;
         case 'set-sound-pack':
-          setActiveShow((prev) => ({ ...prev, soundPack: cmd.soundPack }));
+          setActiveScene((prev) => updateSceneToyBox(prev, { soundPackId: cmd.soundPack }));
           return;
         case 'set-quality':
           if (cmd.quality === 'auto') {
@@ -129,66 +139,76 @@ export function useTvRemoteBridge({
           setIsPaused((p) => !p);
           return;
         case 'toggle-variety':
-          setActiveShow((prev) => ({ ...prev, autoVariety: cmd.enabled }));
+          setActiveScene((prev) => ({
+            ...prev,
+            overrides: {
+              ...(prev.overrides ?? {}),
+              autoVariety: cmd.enabled,
+            },
+          }));
           return;
         case 'pulse-siren':
           onPulseSiren();
           return;
-        case 'next-show': {
-          const catalog = allPresetsRef.current;
+        case 'next-scene': {
+          const catalog = allScenesRef.current;
           if (catalog.length === 0) return;
-          const idx = catalog.findIndex((p) => p.id === activeShowRef.current.id);
+          const idx = catalog.findIndex((s) => s.id === activeSceneRef.current.id);
           const next = catalog[(idx + 1) % catalog.length];
-          onSelectPreset(next);
+          onSelectScene(next);
           return;
         }
         case 'set-scene-combo':
-          setActiveShow((prev) => {
-            const nextLocationId =
-              typeof cmd.locationId === 'string' && cmd.locationId.trim().length > 0
-                ? cmd.locationId.trim().slice(0, 32)
-                : prev.locationId;
-            const nextRaceTypeId =
-              typeof cmd.raceTypeId === 'string' && cmd.raceTypeId.trim().length > 0
-                ? cmd.raceTypeId.trim().slice(0, 32)
-                : (prev.raceTypeId ?? prev.runMode ?? prev.startMode);
-            const nextFinishTypeId =
-              typeof cmd.finishTypeId === 'string' && cmd.finishTypeId.trim().length > 0
-                ? cmd.finishTypeId.trim().slice(0, 32)
-                : (prev.finishTypeId ?? prev.finishMode);
-            return {
+          setActiveScene((prev) => {
+            const nextStageId =
+              typeof cmd.stageId === 'string' && cmd.stageId.trim().length > 0
+                ? cmd.stageId.trim().slice(0, 32)
+                : prev.stage.id;
+            const nextEventId =
+              typeof cmd.eventId === 'string' && cmd.eventId.trim().length > 0
+                ? cmd.eventId.trim().slice(0, 32)
+                : prev.event.id;
+            const nextFinaleId =
+              typeof cmd.finaleId === 'string' && cmd.finaleId.trim().length > 0
+                ? cmd.finaleId.trim().slice(0, 32)
+                : prev.finale.id;
+
+            let updated: Scene = {
               ...prev,
-              ...(nextLocationId ? { locationId: nextLocationId } : {}),
-              ...(nextRaceTypeId
-                ? {
-                    raceTypeId: nextRaceTypeId,
-                    runMode: nextRaceTypeId,
-                    startMode: nextRaceTypeId === 'show' ? 'show' : 'race',
-                  }
-                : {}),
-              ...(nextFinishTypeId
-                ? {
-                    finishTypeId: nextFinishTypeId,
-                    finishMode: nextFinishTypeId,
-                  }
-                : {}),
-              ...(cmd.ruleConfig && typeof cmd.ruleConfig === 'object' && !Array.isArray(cmd.ruleConfig)
-                ? { ruleConfig: { ...cmd.ruleConfig } }
-                : {}),
-              ...(cmd.finishConfig &&
-              typeof cmd.finishConfig === 'object' &&
-              !Array.isArray(cmd.finishConfig)
-                ? { finishConfig: { ...cmd.finishConfig } }
-                : {}),
+              stage: {
+                ...prev.stage,
+                id: nextStageId,
+              },
+              event: {
+                id: nextEventId,
+                ruleConfig:
+                  cmd.ruleConfig && typeof cmd.ruleConfig === 'object' && !Array.isArray(cmd.ruleConfig)
+                    ? { ...cmd.ruleConfig }
+                    : prev.event.ruleConfig,
+              },
+              finale: {
+                id: nextFinaleId,
+                finaleConfig:
+                  cmd.finaleConfig &&
+                  typeof cmd.finaleConfig === 'object' &&
+                  !Array.isArray(cmd.finaleConfig)
+                    ? { ...cmd.finaleConfig }
+                    : prev.finale.finaleConfig,
+              },
             };
+
+            if (cmd.lighting === 'day' || cmd.lighting === 'sunset' || cmd.lighting === 'night') {
+              updated = applyLightingModeTheme(updated, cmd.lighting);
+            }
+            return updated;
           });
           return;
       }
     },
     [
-      setActiveShow,
+      setActiveScene,
       setIsPaused,
-      onSelectPreset,
+      onSelectScene,
       onShuffleTrack,
       onPulseSiren,
       onAutoDetectGraphicsQuality,
@@ -196,15 +216,15 @@ export function useTvRemoteBridge({
     ],
   );
 
-  const dispatchPresetToTvCode = useCallback(
-    async (roomCode: string, preset: ShowPreset, label?: string) => {
-      const displayName = label ?? preset.name;
+  const dispatchSceneToTvCode = useCallback(
+    async (roomCode: string, scene: Scene, label?: string) => {
+      const displayName = label ?? scene.name;
       if (!isFirebaseConfigured()) {
         showToast(`Saved TV ${roomCode} (configure Firebase to beam live)`);
         return;
       }
       try {
-        await sendRemoteCommand(roomCode, { type: 'load-preset', preset });
+        await sendRemoteCommand(roomCode, { type: 'load-scene', scene });
         showToast(`Sent "${displayName}" to TV (${roomCode})`);
       } catch {
         showToast('Could not reach TV — check connection');
@@ -213,18 +233,18 @@ export function useTvRemoteBridge({
     [showToast],
   );
 
-  const sendPresetToTv = useCallback(
-    (preset: ShowPreset, label?: string) => {
+  const sendSceneToTv = useCallback(
+    (scene: Scene, label?: string) => {
       const savedCode = getSavedTvRoomCode();
       if (savedCode) {
         setSavedTvRoomCode(savedCode);
-        void dispatchPresetToTvCode(savedCode, preset, label);
+        void dispatchSceneToTvCode(savedCode, scene, label);
         return;
       }
       setTvCodeDraft('');
-      setPendingTvBeam({ preset, label: label ?? preset.name });
+      setPendingTvBeam({ scene, label: label ?? scene.name });
     },
-    [dispatchPresetToTvCode],
+    [dispatchSceneToTvCode],
   );
 
   const handleConfirmTvCode = useCallback(
@@ -239,9 +259,9 @@ export function useTvRemoteBridge({
       const target = pendingTvBeam;
       setSavedTvRoomCode(saved);
       setPendingTvBeam(null);
-      void dispatchPresetToTvCode(saved, target.preset, target.label);
+      void dispatchSceneToTvCode(saved, target.scene, target.label);
     },
-    [pendingTvBeam, tvCodeDraft, dispatchPresetToTvCode, showToast],
+    [pendingTvBeam, tvCodeDraft, dispatchSceneToTvCode, showToast],
   );
 
   const handleClearSavedTvCode = useCallback(() => {
@@ -257,7 +277,7 @@ export function useTvRemoteBridge({
     try {
       const initialState = buildRemoteRoomState(
         '',
-        activeShowRef.current,
+        activeSceneRef.current,
         isPausedRef.current,
         remoteQualityModeRef.current,
       );
@@ -277,14 +297,13 @@ export function useTvRemoteBridge({
     setRemoteRoomCode(null);
   }, []);
 
-  // Sync live TV state to Firestore room whenever activeShow, isPaused, or quality changes
   useEffect(() => {
     const room = remoteRoomRef.current;
     if (!room || !remoteRoomCode) return;
     void room
-      .updateState(buildRemoteRoomState(remoteRoomCode, activeShow, isPaused, remoteQualityMode))
+      .updateState(buildRemoteRoomState(remoteRoomCode, activeScene, isPaused, remoteQualityMode))
       .catch(() => {});
-  }, [remoteRoomCode, activeShow, isPaused, remoteQualityMode]);
+  }, [remoteRoomCode, activeScene, isPaused, remoteQualityMode]);
 
   useEffect(() => {
     return () => {
@@ -306,7 +325,7 @@ export function useTvRemoteBridge({
     setTvCodeDraft,
     tvBeamToast,
     showToast,
-    sendPresetToTv,
+    sendSceneToTv,
     handleConfirmTvCode,
     handleClearSavedTvCode,
     handleStartRemotePairing,

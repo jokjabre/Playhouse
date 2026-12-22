@@ -1,266 +1,102 @@
-import type { CarCustomization, ChassisId, LiveryId, WheelId } from "../types";
+import sceneCatalogContract from '@contracts/scene-catalog.json';
+import type {
+  AccentSwatchMeta,
+  CarCustomization,
+  CarTemplate,
+  ChassisId,
+  ChassisMeta,
+  EmergencyGearId,
+  EmergencyGearMeta,
+  LiveryId,
+  LiveryOptionMeta,
+  PaintSwatchMeta,
+  SceneCatalog,
+  SlotMode,
+  SlotModeMeta,
+  WheelId,
+  WheelOptionMeta,
+} from '../types';
 
-export const PAINT_PALETTE = [
-  { id: 'blaze-orange', name: 'Blaze Orange', hex: '#F95316', accent: '#FFF1D0' },
-  { id: 'spectra-blue', name: 'Spectra Blue', hex: '#0E72ED', accent: '#E0F2FE' },
-  { id: 'candy-crimson', name: 'Candy Crimson', hex: '#D91E36', accent: '#FFE4E6' },
-  { id: 'acid-lime', name: 'Acid Lime', hex: '#52B814', accent: '#F0FDF4' },
-  { id: 'sunny-yellow', name: 'Sunny Yellow', hex: '#FACC15', accent: '#1E293B' },
-  { id: 'pearl-silver', name: 'Pearl Silver', hex: '#CBD5E1', accent: '#E11D48' },
-  { id: 'holly-green', name: 'Holly Green', hex: '#15803D', accent: '#D91E36' },
-] as const;
+const catalog = sceneCatalogContract as unknown as Readonly<SceneCatalog>;
 
-export const ACCENT_PALETTE = [
-  { id: 'candy-red', name: 'Candy Red', hex: '#D91E36' },
-  { id: 'snow-white', name: 'Snow White', hex: '#F8FAFC' },
-  { id: 'holiday-gold', name: 'Holiday Gold', hex: '#FACC15' },
-  { id: 'holly-green', name: 'Holly Green', hex: '#15803D' },
-  { id: 'ice-blue', name: 'Ice Blue', hex: '#38BDF8' },
-  { id: 'midnight-ink', name: 'Midnight Ink', hex: '#1E293B' },
-] as const;
+export const DEFAULT_WINDOW_TINT_HEX: string = catalog.defaults.windowTintHex;
 
-export const WINDOW_TINT_PALETTE = [
-  { id: 'midnight-smoke', name: 'Midnight Smoke', hex: '#0F1B2E' },
-  { id: 'cobalt-tint', name: 'Cobalt Tint', hex: '#0C3B78' },
-  { id: 'amber-gold', name: 'Amber Gold', hex: '#7C4A0B' },
-  { id: 'emerald-tint', name: 'Emerald Tint', hex: '#0D4F43' },
-  { id: 'violet-tint', name: 'Violet Tint', hex: '#3B1C6E' },
-  { id: 'crimson-tint', name: 'Crimson Tint', hex: '#5E1324' },
-  { id: 'ice-cyan', name: 'Ice Cyan', hex: '#0F4C5C' },
-] as const;
+export const CHASSIS_CATALOG: readonly ChassisMeta[] = catalog.chassis;
+export const CHASSIS_IDS: readonly ChassisId[] = catalog.chassis.map((c) => c.id);
 
-export const DEFAULT_PLAYER_CAR: CarCustomization = {
-  name: 'Spectra GT-1',
-  chassis: 'apex-proto',
-  paintHex: '#0E72ED',
-  accentHex: '#FACC15',
-  livery: 'rally-stripes',
-  wheels: 'chrome-5spoke',
-  windowTintHex: '#0C3B78',
-  hasSunroof: true,
-  weightBias: 0.55,
-  gripBias: 0.5,
-  downforceBias: 0.5,
-  lightbar: 'none',
-  sirenKind: 'none',
-};
+export const LIVERY_OPTIONS: readonly LiveryOptionMeta[] = catalog.carOptions.liveries;
+export const LIVERY_IDS: readonly LiveryId[] = catalog.carOptions.liveries.map((l) => l.id);
+export const STYLED_LIVERY_IDS: readonly LiveryId[] = catalog.carOptions.liveries
+  .filter((l) => l.styled)
+  .map((l) => l.id);
 
-// 11 distinct vibrant toy cars so up to 12 cars look like a joyful rainbow HotWheels parade!
-export const RIVAL_PRESETS: CarCustomization[] = [
-  {
-    name: 'Blaze Twin',
-    chassis: 'twin-mill',
-    paintHex: '#D91E36',
-    accentHex: '#FFFFFF',
-    livery: 'flames',
-    wheels: 'redline',
-    windowTintHex: '#7C4A0B',
-    hasSunroof: false,
-    weightBias: 0.62,
-    gripBias: 0.48,
-    downforceBias: 0.45,
-  },
-  {
-    name: 'Volt Wedge',
-    chassis: 'apex-proto',
-    paintHex: '#52B814',
-    accentHex: '#111827',
-    livery: 'rally-stripes',
-    wheels: 'aero-disc',
-    windowTintHex: '#0D4F43',
-    hasSunroof: true,
-    weightBias: 0.46,
-    gripBias: 0.62,
-    downforceBias: 0.6,
-  },
-  {
-    name: 'Sunny Bolt',
-    chassis: 'baja-gt',
-    paintHex: '#FACC15',
-    accentHex: '#1E293B',
-    livery: 'checkered',
-    wheels: 'gold-mesh',
-    windowTintHex: '#0F1B2E',
-    hasSunroof: true,
-    weightBias: 0.58,
-    gripBias: 0.55,
-    downforceBias: 0.5,
-  },
-  {
-    name: 'Silver Bullet',
-    chassis: 'twin-mill',
-    paintHex: '#CBD5E1',
-    accentHex: '#E11D48',
-    livery: 'rally-stripes',
-    wheels: 'chrome-5spoke',
-    windowTintHex: '#5E1324',
-    hasSunroof: false,
-    weightBias: 0.42,
-    gripBias: 0.45,
-    downforceBias: 0.4,
-  },
-  {
-    name: 'Solar Flare',
-    chassis: 'baja-gt',
-    paintHex: '#F95316',
-    accentHex: '#FFF7ED',
-    livery: 'flames',
-    wheels: 'redline',
-    windowTintHex: '#0F1B2E',
-    hasSunroof: true,
-    weightBias: 0.56,
-    gripBias: 0.65,
-    downforceBias: 0.58,
-  },
-  {
-    name: 'Royal Violet',
-    chassis: 'apex-proto',
-    paintHex: '#9333EA',
-    accentHex: '#FDE047',
-    livery: 'rally-stripes',
-    wheels: 'gold-mesh',
-    windowTintHex: '#3B1C6E',
-    hasSunroof: false,
-    weightBias: 0.5,
-    gripBias: 0.55,
-    downforceBias: 0.52,
-  },
-  {
-    name: 'Aqua Jet',
-    chassis: 'twin-mill',
-    paintHex: '#06B6D4',
-    accentHex: '#FFFFFF',
-    livery: 'clean',
-    wheels: 'aero-disc',
-    windowTintHex: '#0F4C5C',
-    hasSunroof: true,
-    weightBias: 0.48,
-    gripBias: 0.52,
-    downforceBias: 0.48,
-  },
-  {
-    name: 'Bubblegum GT',
-    chassis: 'baja-gt',
-    paintHex: '#EC4899',
-    accentHex: '#FEF08A',
-    livery: 'checkered',
-    wheels: 'chrome-5spoke',
-    windowTintHex: '#3B1C6E',
-    hasSunroof: true,
-    weightBias: 0.52,
-    gripBias: 0.6,
-    downforceBias: 0.55,
-  },
-  {
-    name: 'Mint Turbo',
-    chassis: 'apex-proto',
-    paintHex: '#10B981',
-    accentHex: '#FFFFFF',
-    livery: 'flames',
-    wheels: 'redline',
-    windowTintHex: '#0C3B78',
-    hasSunroof: false,
-    weightBias: 0.45,
-    gripBias: 0.58,
-    downforceBias: 0.5,
-  },
-  {
-    name: 'Midnight Gold',
-    chassis: 'twin-mill',
-    paintHex: '#1E293B',
-    accentHex: '#FACC15',
-    livery: 'rally-stripes',
-    wheels: 'gold-mesh',
-    windowTintHex: '#7C4A0B',
-    hasSunroof: false,
-    weightBias: 0.64,
-    gripBias: 0.5,
-    downforceBias: 0.46,
-  },
-  {
-    name: 'Coral Comet',
-    chassis: 'baja-gt',
-    paintHex: '#FB7185',
-    accentHex: '#1E293B',
-    livery: 'clean',
-    wheels: 'aero-disc',
-    windowTintHex: '#5E1324',
-    hasSunroof: true,
-    weightBias: 0.54,
-    gripBias: 0.52,
-    downforceBias: 0.54,
-  },
-  {
-    name: 'Turbo Gold',
-    chassis: 'apex-proto',
-    paintHex: '#D97706',
-    accentHex: '#111827',
-    livery: 'flames',
-    wheels: 'gold-mesh',
-    windowTintHex: '#7C4A0B',
-    hasSunroof: true,
-    weightBias: 0.57,
-    gripBias: 0.54,
-    downforceBias: 0.56,
-  },
-  {
-    name: 'Cobalt Storm',
-    chassis: 'baja-gt',
-    paintHex: '#2563EB',
-    accentHex: '#FDE047',
-    livery: 'rally-stripes',
-    wheels: 'redline',
-    windowTintHex: '#0C3B78',
-    hasSunroof: false,
-    weightBias: 0.59,
-    gripBias: 0.58,
-    downforceBias: 0.52,
-  },
-  {
-    name: 'Laser Lime',
-    chassis: 'twin-mill',
-    paintHex: '#84CC16',
-    accentHex: '#0F172A',
-    livery: 'checkered',
-    wheels: 'aero-disc',
-    windowTintHex: '#0D4F43',
-    hasSunroof: false,
-    weightBias: 0.47,
-    gripBias: 0.56,
-    downforceBias: 0.5,
-  },
-  {
-    name: 'Crimson Nova',
-    chassis: 'apex-proto',
-    paintHex: '#F43F5E',
-    accentHex: '#FFFFFF',
-    livery: 'clean',
-    wheels: 'chrome-5spoke',
-    windowTintHex: '#5E1324',
-    hasSunroof: true,
-    weightBias: 0.51,
-    gripBias: 0.61,
-    downforceBias: 0.57,
-  },
-];
+export const WHEEL_OPTIONS: readonly WheelOptionMeta[] = catalog.carOptions.wheels;
+export const WHEEL_IDS: readonly WheelId[] = catalog.carOptions.wheels.map((w) => w.id);
 
-export const CHASSIS_IDS: readonly ChassisId[] = [
-  'apex-proto',
-  'twin-mill',
-  'baja-gt',
-  'police-cruiser',
-  'fire-truck',
-  'ambulance',
-  'monster-truck',
-  'santa-camper',
-];
-export const LIVERY_IDS: readonly LiveryId[] = [
-  'clean',
-  'rally-stripes',
-  'flames',
-  'checkered',
-  'police',
-  'fire-rescue',
-  'ambulance',
-];
-export const WHEEL_IDS: readonly WheelId[] = ['chrome-5spoke', 'redline', 'aero-disc', 'gold-mesh'];
+export const EMERGENCY_GEAR_OPTIONS: readonly EmergencyGearMeta[] =
+  catalog.carOptions.emergencyGear;
+export const EMERGENCY_GEAR_IDS: readonly EmergencyGearId[] = catalog.carOptions.emergencyGear.map(
+  (g) => g.id,
+);
+
+export const SLOT_MODE_OPTIONS: readonly SlotModeMeta[] = catalog.carOptions.slotModes;
+export const SLOT_MODE_IDS: readonly SlotMode[] = catalog.carOptions.slotModes.map((m) => m.id);
+
+export const PAINT_PALETTE: readonly PaintSwatchMeta[] = catalog.carOptions.palettes.paint;
+export const ACCENT_PALETTE: readonly AccentSwatchMeta[] = catalog.carOptions.palettes.accent;
+
+export function getChassisIdsByTag(tag: string): ChassisId[] {
+  const normalized = tag.trim().toLowerCase();
+  if (!normalized) return [];
+  return catalog.chassis
+    .filter((c) => c.tags.some((t) => t.toLowerCase() === normalized))
+    .map((c) => c.id);
+}
+
+export const RACER_CHASSIS_IDS: readonly ChassisId[] = getChassisIdsByTag('racer');
+export const EMERGENCY_CHASSIS_IDS: readonly ChassisId[] = getChassisIdsByTag('emergency');
+
+export function resolveEmergencyGear(gearId: EmergencyGearId | string | undefined): EmergencyGearMeta {
+  const id = typeof gearId === 'string' && gearId.trim().length > 0 ? gearId.trim() : 'none';
+  return (
+    EMERGENCY_GEAR_OPTIONS.find((g) => g.id === id) ??
+    EMERGENCY_GEAR_OPTIONS[0] ?? {
+      id: 'none',
+      label: 'Off',
+      lightbar: 'none',
+      sirenKind: 'none',
+    }
+  );
+}
+
+export function templateToCarCustomization(template: CarTemplate): CarCustomization {
+  const gear = resolveEmergencyGear(template.emergencyGear);
+  return {
+    name: template.name,
+    chassis: template.chassis,
+    paintHex: template.paintHex,
+    accentHex: template.accentHex,
+    livery: template.livery,
+    wheels: template.wheels,
+    emergencyGear: gear.id,
+    lightbar: gear.lightbar,
+    sirenKind: gear.sirenKind,
+  };
+}
+
+export const DEFAULT_PLAYER_CAR: Readonly<CarCustomization> = Object.freeze(
+  templateToCarCustomization(catalog.carOptions.defaultPlayerCar),
+);
+
+export const RIVAL_PRESETS: readonly CarCustomization[] = Object.freeze(
+  catalog.carOptions.rivalCars.map((tpl) => Object.freeze(templateToCarCustomization(tpl))),
+);
+
+export const PRESET_POOLS: Readonly<Record<string, readonly CarCustomization[]>> = Object.freeze(
+  Object.fromEntries(
+    Object.entries(catalog.carOptions.presetPools).map(([poolKey, list]) => [
+      poolKey,
+      Object.freeze(list.map((tpl) => Object.freeze(templateToCarCustomization(tpl)))),
+    ]),
+  ),
+);

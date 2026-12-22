@@ -1,23 +1,21 @@
 # Scene Unification Checkpoint
 
-- **Last Completed Task:** `T-03` (Phase 1 / Wave 1.1 complete) — Mapped `@contracts/*` → `./tv-godot/assets/contracts/*` in `tsconfig.json` and `vite.config.ts`, and updated `contracts/README.md`, `contracts/web-bridge.md`, and `contracts/remote-protocol.md` to v5 Scene & Finale terminology (`loadScene`/`load-scene`, `setSceneCombo`/`set-scene-combo`, normalized `simSpeed` `0.25..1.5`, `clearTrack`, single canonical JSON home).
-- **Modified Files (Phase 1 Total):**
-  - `tv-godot/assets/contracts/scene-catalog.json` (rewritten to v5)
-  - `tv-godot/assets/contracts/builtin-scenes.json` (created, v5)
-  - `tv-godot/assets/contracts/scene.schema.json` (created, v5)
-  - `contracts/builtin-presets.json` (deleted)
-  - `contracts/scene-catalog.json` (deleted)
-  - `contracts/show-preset.schema.json` (deleted)
-  - `tv-godot/assets/contracts/builtin-presets.json` (deleted)
-  - `tsconfig.json` (`@contracts/*` path alias added)
-  - `vite.config.ts` (`@contracts` resolve alias added)
-  - `contracts/README.md` (updated to v5)
-  - `contracts/web-bridge.md` (updated to v5)
-  - `contracts/remote-protocol.md` (updated to v5)
-  - `.planning/PLAN-REGISTRY.md` (Phase 1 / Wave 1.1 marked `finished`)
-- **Last Verification:**
-  - Node cross-reference validation of `scene-catalog.json`, `builtin-scenes.json`, and `scene.schema.json` -> **PASSED** (schemaVersion 5, 1 stage, 3 topologies, 6 trackStyles, 4 events, 4 finales, 8 chassis, 7 fleets, 3 soundPacks, 5 physicsProfiles, 7 lookThemes, 7 toyBoxes, 9 built-in scenes + factory scene exercising all 3 `toyBox` forms).
-  - `npx tsx` direct import verification of `@contracts/scene-catalog.json`, `@contracts/builtin-scenes.json`, and `@contracts/scene.schema.json` -> **PASSED**.
-  - Note: Full `npm run lint` / `npm run build` is expectedly deferred until Phase 2 migrates `src/` off the deleted legacy v4 contract JSON files.
-- **Next Task:** `T-04` (Phase 2 / Wave 2.1) — Remodel `src/types/index.ts` and `src/storage/` around v5 `Scene`, `Finale`, and `@contracts/*`.
-- **Notes / Blockers:** Paused after Phase 1 per user request to push to git and await continuation approval before starting Phase 2.
+- **Last Completed Task**: `T-06` (Phase 2 / Wave 2.1 complete) — Aligned `varietyDirector`, `communityScenes`, `remoteChannel`, `godotBridge`, `useGodotBridgeSync`, `GodotViewport`, `showHelpers`, and `useTvRemoteBridge` to v5 `Scene` and `Finale`.
+- **Modified / Created Files (Phase 2)**:
+  - `src/types/index.ts`
+  - `src/storage/sceneCatalog.ts`, `physicsConfigIo.ts`, `envelopeResolver.ts`, `sceneResolver.ts`, `scenes.ts`, `sceneIo.ts`, `localStore.ts`, `index.ts`
+  - `src/entities/carPresets.ts`, `carSpec.ts`, `carSlotResolver.ts`, `fleetPresets.ts`, `index.ts`
+  - `src/rendering/varietyDirector.ts`
+  - `src/cloud/communityScenes.ts`, `remoteChannel.ts`, `index.ts`
+  - `src/godot/godotBridge.ts`, `useGodotBridgeSync.ts`, `GodotViewport.tsx`
+  - `src/app/showHelpers.ts`, `useTvRemoteBridge.ts`
+- **Deleted Files (Phase 2)**:
+  - `src/storage/physicsPresets.ts`, `showPresets.ts`, `showPresetIo.ts`, `coursePresets.ts`
+  - `src/cloud/communityPresets.ts`
+- **Last Verification**:
+  - `npx tsc --noEmit` across `src/{types,storage,entities,rendering,cloud,godot,app}/` (excluding `*.test.ts`): `ZERO_PHASE2_TS_ERRORS`.
+  - Headless layer import audit (`src/{types,entities,storage,cloud}`, `src/godot/godotBridge.ts`): `ZERO_FORBIDDEN_IMPORTS` (zero `react` or `three`).
+  - `npx tsx` runtime smoke check (all 10 v5 scenes zero coercions, 3 interchangeable `toyBox` forms, `applyLightingModeTheme`, `resolveFinaleBinding`, stage capability & `allowedTopologies` envelope coercion, chassis-only physics, 7 fleets & 5 `SlotMode`s, variety director, JSON round-trip, dynamic community tag filtering, headless `GodotBridgeClient` queueing): `ALL_PHASE2_RUNTIME_CHECKS_PASSED`.
+  - Note: Full `npm run lint` / `npm test` / `npm run build` still have expected mid-migration errors in untouched Phase 4 (`src/ui/*`, `src/App.tsx`) and Phase 5 (`*.test.ts`) files.
+- **Next Task**: `T-07` (Phase 3 / Wave 3.1) — Upgrade Godot `SceneCatalogLoader` & replace `PresetLoader`/`PresetTypes` with `SceneLoader`/`SceneTypes` (read `tv-godot/AGENTS.md` and `.instructions/Knowledgebase.md` first).
+- **Notes / Pause State**: Paused at end of Phase 2 awaiting user GitHub push and continuation approval before Phase 3.

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { resolveScene, updateSceneToyBox } from '../storage';
 import type {
   CameraMode,
   CustomCameraRig,
@@ -7,8 +8,9 @@ import type {
   LightingMode,
   PhysicsConfig,
   QualityMode,
+  ResolvedScene,
+  Scene,
   SceneComboPatch,
-  ShowPreset,
   SirenMode,
   SoundPackId,
   UiTier,
@@ -17,47 +19,43 @@ import type { GodotBridgeClient } from './godotBridge';
 
 export const SLIDER_STRUCTURAL_DEBOUNCE_MS = 160;
 
-export function extractSceneComboPatch(showPreset: ShowPreset): SceneComboPatch {
-  const raceTypeId = showPreset.raceTypeId ?? showPreset.runMode ?? showPreset.startMode ?? 'race';
-  const finishTypeId =
-    showPreset.finishTypeId ??
-    showPreset.finishMode ??
-    (raceTypeId === 'endless' ? 'none' : 'water-splash');
+export function extractSceneComboPatch(resolved: ResolvedScene): SceneComboPatch {
   return {
-    locationId: showPreset.locationId ?? 'over-sea',
-    raceTypeId,
-    finishTypeId,
-    ruleConfig: showPreset.ruleConfig ?? {},
-    finishConfig: showPreset.finishConfig ?? {},
+    stageId: resolved.stage.id,
+    lighting: resolved.lightingMode,
+    eventId: resolved.event.id,
+    finaleId: resolved.finale.id,
+    ruleConfig: resolved.event.ruleConfig,
+    finaleConfig: resolved.finale.finaleConfig,
   };
 }
 
-export function buildSceneComboKey(showPreset: ShowPreset): string {
-  return JSON.stringify(extractSceneComboPatch(showPreset));
+export function buildSceneComboKey(resolved: ResolvedScene): string {
+  return JSON.stringify(extractSceneComboPatch(resolved));
 }
 
 export function buildImmediateStructuralKey(
-  showPreset: ShowPreset,
+  resolved: ResolvedScene,
   proceduralSeed: number,
   raceRunId: number,
 ): string {
   return JSON.stringify({
-    id: showPreset.id,
-    name: showPreset.name,
-    trackStyleId: showPreset.trackStyleId,
-    carCount: showPreset.carCount,
-    fleetId: showPreset.fleetId,
-    customFleetSlots: showPreset.fleetId === 'custom' ? showPreset.customFleetSlots : [],
+    id: resolved.id,
+    name: resolved.name,
+    trackStyleId: resolved.trackStyleId,
+    carCount: resolved.carCount,
+    fleetId: resolved.fleetId,
+    customFleetSlots: resolved.fleetId === 'custom' ? resolved.customFleetSlots : [],
     seed: proceduralSeed,
     runId: raceRunId,
   });
 }
 
-export function buildSliderStructuralKey(showPreset: ShowPreset): string {
+export function buildSliderStructuralKey(resolved: ResolvedScene): string {
   return JSON.stringify({
-    railHeight: showPreset.physics.railHeight,
-    trackLanes: showPreset.physics.trackLanes,
-    customTrack: showPreset.customTrack,
+    railHeight: resolved.physics.railHeight,
+    trackLanes: resolved.physics.trackLanes,
+    customTrack: resolved.customTrack,
   });
 }
 
@@ -68,7 +66,7 @@ export function buildPhysicsKey(physics: PhysicsConfig): string {
 
 interface PendingSliderReload {
   bridge: GodotBridgeClient;
-  preset: ShowPreset;
+  scene: Scene;
   sceneComboKey: string;
   sliderStructuralKey: string;
   physicsKey: string;
@@ -85,7 +83,7 @@ interface PendingSliderReload {
 export interface GodotBridgeSyncParams {
   bridgeRef: RefObject<GodotBridgeClient | null>;
   bootKey: string;
-  showPreset: ShowPreset;
+  scene: Scene;
   proceduralSeed: number;
   raceRunId: number;
   uiTier: UiTier;
@@ -105,7 +103,7 @@ export interface GodotBridgeSyncParams {
   diagnosticScale?: number;
   shuffleTrackSignal?: number;
   sirenPulseSignal?: number;
-  nextShowSignal?: number;
+  nextSceneSignal?: number;
 }
 
 interface SyncedBridgeSnapshot {
@@ -131,7 +129,7 @@ interface SyncedBridgeSnapshot {
 
 /**
  * Synchronizes React Studio state into `GodotBridgeClient` without causing a
- * startup command storm: on boot/retry, sends a single consolidated `loadPreset`
+ * startup command storm: on boot/retry, sends a single consolidated `loadScene`
  * payload plus only non-default runtime overrides, then streams granular deltas
  * only when individual props change.
  */
@@ -139,7 +137,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
   const {
     bridgeRef,
     bootKey,
-    showPreset,
+    scene,
     proceduralSeed,
     raceRunId,
     uiTier,
@@ -159,18 +157,19 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     diagnosticScale = 0,
     shuffleTrackSignal,
     sirenPulseSignal,
-    nextShowSignal,
+    nextSceneSignal,
   } = params;
 
   const resolvedQuality: QualityMode = qualityMode ?? graphicsQuality ?? 'auto';
+  const resolved = useMemo(() => resolveScene(scene), [scene]);
 
   const immediateStructuralKey = useMemo(
-    () => buildImmediateStructuralKey(showPreset, proceduralSeed, raceRunId),
-    [showPreset, proceduralSeed, raceRunId],
+    () => buildImmediateStructuralKey(resolved, proceduralSeed, raceRunId),
+    [resolved, proceduralSeed, raceRunId],
   );
-  const sceneComboKey = useMemo(() => buildSceneComboKey(showPreset), [showPreset]);
-  const sliderStructuralKey = useMemo(() => buildSliderStructuralKey(showPreset), [showPreset]);
-  const physicsKey = useMemo(() => buildPhysicsKey(showPreset.physics), [showPreset.physics]);
+  const sceneComboKey = useMemo(() => buildSceneComboKey(resolved), [resolved]);
+  const sliderStructuralKey = useMemo(() => buildSliderStructuralKey(resolved), [resolved]);
+  const physicsKey = useMemo(() => buildPhysicsKey(resolved.physics), [resolved.physics]);
   const customCameraKey = useMemo(() => JSON.stringify(customCamera), [customCamera]);
 
   const syncedRef = useRef<SyncedBridgeSnapshot | null>(null);
@@ -201,30 +200,39 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
 
     const prev = syncedRef.current;
     const isFreshBridge = !prev || prev.bridge !== bridge;
-    const consolidatedPreset: ShowPreset = {
-      ...showPreset,
+
+    const withToyBox = updateSceneToyBox(scene, {
       cameraMode,
-      customCamera,
-      lightingMode,
       sirenMode,
       emergencyLightsEnabled,
       simSpeed,
-      soundPack,
-      autoVariety,
-      lockedSeed: proceduralSeed,
-      physics: {
-        ...showPreset.physics,
-        simSpeed,
-        lightingMode,
+      soundPackId: soundPack,
+    });
+    const consolidatedScene: Scene = {
+      ...withToyBox,
+      schemaVersion: 5,
+      stage: {
+        ...withToyBox.stage,
+        lighting: lightingMode,
+      },
+      overrides: {
+        ...(withToyBox.overrides ?? {}),
+        customCamera,
+        lockedSeed: proceduralSeed,
+        autoVariety,
+        physics: {
+          ...(withToyBox.overrides?.physics ?? {}),
+          simSpeed,
+          lightingMode,
+        },
       },
     };
 
     if (isFreshBridge || prev.immediateStructuralKey !== immediateStructuralKey) {
       clearPendingSliderReload();
-      bridge.loadPreset(consolidatedPreset);
+      bridge.loadScene(consolidatedScene);
 
       if (isFreshBridge) {
-        // Send only non-preset overrides that differ from Godot's initial boot defaults.
         if (paused) bridge.setPaused(true);
         if (muted) bridge.setMuted(true);
         if (resolvedQuality !== 'auto') bridge.setQualityMode(resolvedQuality);
@@ -262,7 +270,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     if (sliderDirty) {
       pendingSliderPayloadRef.current = {
         bridge,
-        preset: consolidatedPreset,
+        scene: consolidatedScene,
         sceneComboKey,
         sliderStructuralKey,
         physicsKey,
@@ -283,7 +291,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
         const pending = pendingSliderPayloadRef.current;
         pendingSliderPayloadRef.current = null;
         if (!pending || bridgeRef.current !== pending.bridge) return;
-        pending.bridge.loadPreset(pending.preset);
+        pending.bridge.loadScene(pending.scene);
         const current = syncedRef.current;
         if (current && current.bridge === pending.bridge) {
           current.sceneComboKey = pending.sceneComboKey;
@@ -305,7 +313,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
 
     if (!sliderDirty && prev.sceneComboKey !== sceneComboKey) {
       prev.sceneComboKey = sceneComboKey;
-      bridge.setSceneCombo(extractSceneComboPatch(showPreset));
+      bridge.setSceneCombo(extractSceneComboPatch(resolved));
     }
 
     if (prev.autoVariety !== autoVariety) {
@@ -324,15 +332,13 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
       prev.customCameraKey = customCameraKey;
       bridge.setCustomCamera(customCamera);
     }
-    // Dispatch setLightingMode before setPhysicsConfig so Godot's visuals_changed
-    // signal receives the updated lighting_mode when a theme changes both.
     if (prev.lightingMode !== lightingMode) {
       prev.lightingMode = lightingMode;
       bridge.setLightingMode(lightingMode);
     }
     if (!sliderDirty && prev.physicsKey !== physicsKey) {
       prev.physicsKey = physicsKey;
-      bridge.setPhysicsConfig(showPreset.physics);
+      bridge.setPhysicsConfig(resolved.physics);
     }
     if (
       prev.sirenMode !== sirenMode ||
@@ -387,7 +393,8 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     diagnosticScale,
     muted,
     driveMode,
-    showPreset,
+    scene,
+    resolved,
     proceduralSeed,
     customCamera,
   ]);
@@ -411,8 +418,8 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
   }, [bridgeRef, sirenPulseSignal]);
 
   useEffect(() => {
-    if (nextShowSignal && nextShowSignal > 0) {
-      bridgeRef.current?.nextShow();
+    if (nextSceneSignal && nextSceneSignal > 0) {
+      bridgeRef.current?.nextScene();
     }
-  }, [bridgeRef, nextShowSignal]);
+  }, [bridgeRef, nextSceneSignal]);
 }

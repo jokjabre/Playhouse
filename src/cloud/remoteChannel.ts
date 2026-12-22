@@ -1,5 +1,5 @@
+import { sanitizeScene } from '../storage/sceneIo';
 import type { RemoteCommand, RemoteRoomState } from '../types';
-import { sanitizeShowPreset } from '../storage/showPresetIo';
 import { getFirebaseServices } from './firebaseClient';
 import {
   decodeFirestoreDocument,
@@ -84,11 +84,11 @@ function stripUndefinedDeep<T>(value: T): T {
 }
 
 function sanitizeIncomingCommand(cmd: RemoteCommand): RemoteCommand {
-  if (cmd.type === 'load-preset') {
+  if (cmd.type === 'load-scene') {
     return {
       id: cmd.id,
-      type: 'load-preset',
-      preset: sanitizeShowPreset(cmd.preset),
+      type: 'load-scene',
+      scene: sanitizeScene(cmd.scene),
     };
   }
   return cmd;
@@ -290,7 +290,15 @@ export async function createTvRemoteRoom(
   const seenCommandIds = new Set<string>();
   const unsubscribe = activeTransport.subscribeRoom(roomCode, (data) => {
     const cmd = data?.lastCommand;
-    if (!cmd || typeof cmd.id !== 'string' || !cmd.id || typeof cmd.type !== 'string' || !cmd.type) return;
+    if (
+      !cmd ||
+      typeof cmd.id !== 'string' ||
+      !cmd.id ||
+      typeof cmd.type !== 'string' ||
+      !cmd.type
+    ) {
+      return;
+    }
     if (seenCommandIds.has(cmd.id)) return;
     seenCommandIds.add(cmd.id);
     if (seenCommandIds.size > 200) {
@@ -360,11 +368,11 @@ export async function sendRemoteCommand(
   if (!activeTransport) return;
 
   const command: RemoteCommand =
-    cmdPayload.type === 'load-preset'
+    cmdPayload.type === 'load-scene'
       ? {
           id: createCommandId(),
-          type: 'load-preset',
-          preset: stripUndefinedDeep(sanitizeShowPreset(cmdPayload.preset)),
+          type: 'load-scene',
+          scene: stripUndefinedDeep(sanitizeScene(cmdPayload.scene)),
         }
       : stripUndefinedDeep({
           ...cmdPayload,

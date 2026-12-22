@@ -17,8 +17,11 @@ export type LiveryId =
   | 'fire-rescue'
   | 'ambulance';
 
+export type WheelId = 'chrome-5spoke' | 'gold-mesh' | 'aero-disc' | 'redline';
+export type EmergencyGearId = 'none' | 'police' | 'fire' | 'ambulance' | 'hazard';
 export type LightbarKind = 'none' | 'police-rb' | 'fire-red' | 'ambulance-rbw' | 'amber-hazard';
 export type SirenKind = 'none' | 'police' | 'fire' | 'ambulance';
+export type SlotMode = 'fixed' | 'random-paint' | 'random-car' | 'random-racer' | 'random-emergency';
 export type SirenMode = 'off' | 'smart' | 'continuous';
 export type LightingMode = 'day' | 'sunset' | 'night';
 export type SoundPackId = 'plastic-toy' | 'diecast-metal' | 'real-cars';
@@ -33,8 +36,7 @@ export type FleetPresetId =
   | 'christmas-campers'
   | 'custom';
 
-export type UiTier = 'live' | 'lineup' | 'workshop' | 'garage';
-export type WheelId = 'chrome-5spoke' | 'gold-mesh' | 'aero-disc' | 'redline';
+export type UiTier = 'live' | 'scenes' | 'workshop' | 'garage';
 export type CameraMode = 'auto' | 'tv' | 'chase' | 'front' | 'flyby' | 'hood' | 'custom';
 export type CameraAnchor = 'pack' | 'lead-car' | 'player-car' | 'track-side';
 export type CameraMotion = 'follow' | 'orbit' | 'pass-by';
@@ -57,25 +59,39 @@ export interface CustomCameraRig {
 
 export type GamePhase = 'title' | 'garage' | 'playing' | 'paused' | 'gameover';
 export type CarCountSetting = number;
-export type SimPace = 'chill' | 'gentle' | 'smooth';
 export type SimMode = 'race' | 'demo';
-export type StartMode = 'race' | 'show';
 
-export type LocationCategory = 'open' | 'enclosed' | 'semi-enclosed';
-export type TrackTopology = 'sprint' | 'circuit' | 'endless' | 'open-ended' | 'closed-circuit' | 'hybrid';
+export type StageCategory = 'open' | 'enclosed' | 'semi-enclosed';
+export type TrackTopology = 'sprint' | 'circuit' | 'endless';
 export type ElevationProfile = 'any' | 'downhill' | 'rolling' | 'flat';
 export type ConcreteElevation = 'downhill' | 'rolling' | 'flat';
 export type TrackStyleId = 'mixed' | 'hill-jumps' | 'stunts' | 'flow' | 'twisty' | 'highway' | 'custom';
-export type FinishTier = 'natural' | 'assisted' | 'scripted';
-export type FinishBindingMode = 'native' | 'adaptive' | 'none';
+export type LengthBucketId = 'short' | 'medium' | 'long' | 'marathon';
+export type WidthBucketId = 'single' | 'narrow' | 'medium' | 'wide';
+export type FinaleTier = 'natural' | 'assisted' | 'scripted';
+export type FinaleBindingMode = 'native' | 'adaptive' | 'none';
 export type FilterExpr = string | readonly string[];
 
 export interface AutoCameraBias {
   [shot: string]: number;
 }
 
+export interface StageMeta {
+  id: string;
+  name: string;
+  category: StageCategory;
+  capabilities: string[];
+  defaultLighting: LightingMode;
+  allowedTopologies?: FilterExpr;
+  allowedElevations?: FilterExpr;
+  maxWidth?: string;
+  recommendedFinales: string[];
+  autoCameraBias?: AutoCameraBias;
+  tags: string[];
+}
+
 export interface TopologyMeta {
-  id: 'sprint' | 'circuit' | 'endless' | string;
+  id: TrackTopology | string;
   name: string;
   traits: string[];
   defaultElevation: ConcreteElevation;
@@ -92,7 +108,7 @@ export interface TrackStyleMeta {
 }
 
 export interface LengthBucketMeta {
-  id: string;
+  id: LengthBucketId | string;
   name: string;
   minMeters: number;
   maxMeters: number;
@@ -100,7 +116,7 @@ export interface LengthBucketMeta {
 }
 
 export interface WidthBucketMeta {
-  id: string;
+  id: WidthBucketId | string;
   name: string;
   minLanes: number;
   maxLanes: number;
@@ -113,27 +129,6 @@ export interface ElevationMeta {
   description: string;
 }
 
-export interface ChassisTagMeta {
-  id: string;
-  name: string;
-  chassis: ChassisId[];
-}
-
-export interface LocationMeta {
-  id: string;
-  name: string;
-  category: LocationCategory;
-  capabilities: string[];
-  defaultLighting: LightingMode;
-  allowedTopologies?: FilterExpr;
-  allowedElevations?: FilterExpr;
-  maxWidth?: string;
-  recommendedFinishes: string[];
-  autoCameraBias?: AutoCameraBias;
-}
-
-export type StageMeta = LocationMeta;
-
 export interface EventEnvelope {
   stage: FilterExpr;
   topology: FilterExpr;
@@ -141,16 +136,18 @@ export interface EventEnvelope {
   length: FilterExpr;
   width: FilterExpr;
   elevation: FilterExpr;
-  finish: FilterExpr;
-  defaultFinish: string;
+  finale: FilterExpr;
+  defaultFinale: string;
   carCount: FilterExpr;
 }
+
+export type CastQuotaMode = 'count' | 'range' | 'share' | 'rest';
 
 export interface EventCastGroup {
   id: string;
   visual: FilterExpr;
   quota: {
-    mode: 'exact' | 'range' | 'share' | 'rest';
+    mode: CastQuotaMode;
     count?: number;
     min?: number;
     max?: number;
@@ -170,10 +167,11 @@ export interface EventTunable {
   options?: string[];
 }
 
-export interface RaceTypeMeta {
+export interface EventMeta {
   id: string;
   name: string;
   topology: TrackTopology;
+  tags: string[];
   supportsManualDrive: boolean;
   defaultPlayerGroup?: string;
   envelope: EventEnvelope;
@@ -196,37 +194,128 @@ export interface RaceTypeMeta {
   tunables: EventTunable[];
 }
 
-export type EventMeta = RaceTypeMeta;
-
-export interface FinishTypeMeta {
+export interface FinaleMeta {
   id: string;
   name: string;
-  tier: FinishTier;
+  tier: FinaleTier;
   traits: string[];
   nativeCapability: string | null;
   adaptiveRigId: string | null;
-  defaultFinishConfig: Record<string, unknown>;
+  defaultFinaleConfig: Record<string, unknown>;
 }
 
-export interface SceneCatalog {
-  schemaVersion: number;
-  topologies: TopologyMeta[];
-  trackStyles: TrackStyleMeta[];
-  lengthBuckets: LengthBucketMeta[];
-  widthBuckets: WidthBucketMeta[];
-  elevations: ElevationMeta[];
-  chassisTags: ChassisTagMeta[];
-  stages: StageMeta[];
-  events: EventMeta[];
-  finishes: FinishTypeMeta[];
+export interface ChassisPhysics {
+  mass: number;
+  drag: number;
+  downforce: number;
+  grip: number;
 }
 
-export interface SceneComboPatch {
-  locationId?: string;
-  raceTypeId?: string;
-  finishTypeId?: string;
-  ruleConfig?: Record<string, unknown>;
-  finishConfig?: Record<string, unknown>;
+export interface CustomFleetSlot {
+  name?: string;
+  chassis: ChassisId;
+  paintHex: string;
+  accentHex: string;
+  livery: LiveryId;
+  wheels?: WheelId;
+  emergencyGear: EmergencyGearId;
+  slotMode?: SlotMode;
+  isDriver?: boolean;
+}
+
+export interface ChassisMeta {
+  id: ChassisId;
+  name: string;
+  shortLabel: string;
+  note: string;
+  category: 'racer' | 'specialty' | string;
+  tags: string[];
+  physics: ChassisPhysics;
+  defaultSlot: CustomFleetSlot;
+}
+
+export interface LiveryOptionMeta {
+  id: LiveryId;
+  label: string;
+  styled: boolean;
+}
+
+export interface WheelOptionMeta {
+  id: WheelId;
+  label: string;
+}
+
+export interface EmergencyGearMeta {
+  id: EmergencyGearId;
+  label: string;
+  lightbar: LightbarKind;
+  sirenKind: SirenKind;
+}
+
+export interface SlotModeMeta {
+  id: SlotMode;
+  label: string;
+}
+
+export interface PaintSwatchMeta {
+  id: string;
+  name: string;
+  hex: string;
+  accent: string;
+}
+
+export interface AccentSwatchMeta {
+  id: string;
+  name: string;
+  hex: string;
+}
+
+export interface CarTemplate {
+  name: string;
+  chassis: ChassisId;
+  paintHex: string;
+  accentHex: string;
+  livery: LiveryId;
+  wheels: WheelId;
+  emergencyGear: EmergencyGearId;
+}
+
+export interface CarOptionsCatalog {
+  liveries: LiveryOptionMeta[];
+  wheels: WheelOptionMeta[];
+  emergencyGear: EmergencyGearMeta[];
+  slotModes: SlotModeMeta[];
+  palettes: {
+    paint: PaintSwatchMeta[];
+    accent: AccentSwatchMeta[];
+  };
+  defaultPlayerCar: CarTemplate;
+  rivalCars: CarTemplate[];
+  presetPools: Record<string, CarTemplate[]>;
+}
+
+export type FleetRecipe =
+  | { mode: 'rival-cars' }
+  | { mode: 'pool'; pool: string }
+  | { mode: 'interleave'; pools: string[]; count: number }
+  | { mode: 'cars'; cars: CarTemplate[] };
+
+export interface FleetMeta {
+  id: string;
+  name: string;
+  subtitle: string;
+  tags: string[];
+  hasSirens: boolean;
+  recipe?: FleetRecipe;
+  cars?: CarTemplate[];
+}
+
+export interface SoundPackMeta {
+  id: SoundPackId;
+  name: string;
+  shortLabel: string;
+  description: string;
+  tags: string[];
 }
 
 export interface CustomTrackConfig {
@@ -246,69 +335,57 @@ export interface CustomTrackConfig {
   helixes: number;
   /** Flywheel booster gates (0..10) */
   boosters: number;
-  /** Target track length in meters (100..1000) */
+  /** Target track length in meters (120..1000) */
   lengthMeters: number;
-  /** Ocean finish jump ramp height/angle (0 = chute dive, 1..10 = soaring ocean jump) */
-  oceanJump: number;
   /** Macro vertical elevation profile ('any' lets Topology/Stage decide) */
   elevationProfile?: ElevationProfile;
 }
 
 export interface PhysicsConfig {
-  /** World gravity (m/s^2), default 21.5 */
+  /** World gravity (m/s^2) */
   gravity: number;
-  /** Global car weight multiplier, default 1.0 */
+  /** Global car weight multiplier */
   carWeight: number;
-  /** Rolling friction multiplier, default 1.0 */
+  /** Rolling friction multiplier */
   rollingResistance: number;
-  /** Aerodynamic drag / momentum damping multiplier, default 1.0 */
+  /** Aerodynamic drag / momentum damping multiplier */
   airDrag: number;
-  /** Aerodynamic downforce multiplier, default 1.0 */
+  /** Aerodynamic downforce multiplier */
   downforce: number;
-  /** Extra crest/lip stickiness margin (0 = pure real-life), default 8.5 */
+  /** Extra crest/lip stickiness margin */
   crestGrip: number;
-  /** Lateral slide damping coefficient, default 1.2 */
+  /** Lateral slide damping coefficient */
   lateralDamping: number;
-  /** Sideways sliding intensity on angled/banked tracks and curves (0 = none, 1 = real-life), default 0.55 */
+  /** Sideways sliding intensity on angled/banked tracks and curves (0..1) */
   sideSlideScale: number;
-  /** Gentle self-steering away from track edges toward an open lane ahead (0 = off, 1.5 = strong), default 0.45 */
+  /** Gentle self-steering away from track edges toward an open lane ahead (0..1.5) */
   edgeAvoidance: number;
-  /** Deck & body bounce restitution (0.05..0.85), default 0.42 */
+  /** Deck & body bounce restitution (0.05..0.85) */
   bounceRestitution: number;
-  /** Mid-air & landing rotational damping, default 0.55 */
+  /** Mid-air & landing rotational damping */
   angularDamping: number;
-  /** Flip prevention & self-leveling with track slope (0 = regular physics, 1 = 100% no flipping), default 0.0 */
+  /** Flip prevention & self-leveling with track slope (0..1) */
   flipPrevention: number;
-  /** Physical orange track side rail height (0.25..1.0), default 0.62 */
+  /** Physical track side rail height (0.25..1.0) */
   railHeight: number;
-  /** Lateral impact speed needed to vault over side rails, default 13.2 */
+  /** Lateral impact speed needed to vault over side rails */
   railVaultThreshold: number;
   /** Keep cars inside track side barriers everywhere except jump gaps */
   preventFallOffTrack: boolean;
-  /** Booster target speed multiplier, default 1.0 */
+  /** Booster target speed multiplier */
   boosterStrength: number;
-  /** Pack clustering rubber-banding (0 = none at all, 1 = 100% tightly clustered), default 0.55 */
+  /** Pack clustering rubber-banding (0..1) */
   rubberBanding: number;
-  /** Minimum car speed below which catch-up speed burst fires (0 = off), default 8.0 */
+  /** Minimum car speed below which catch-up speed burst fires (0 = off) */
   minCarSpeed: number;
-  /** Track width in lanes (1..10), default 2 */
+  /** Track width in lanes (1..10) */
   trackLanes: number;
-  /** Render main track floor deck in clear translucent plastic so cars and ocean pop cleanly */
-  transparentTrack: boolean;
-  /** Render loop-the-loop decks in clear translucent plastic so cars stay visible at the top */
-  transparentLoops: boolean;
-  /** Render side guardrails/fences in clear translucent plastic so cars stay visible behind rails */
-  transparentRails: boolean;
-  /** Unified simulation speed scale (0.35..1.4), default 0.78 */
+  /** Render track decks, loops, and rails in clear translucent plastic */
+  clearTrack: boolean;
+  /** Human-normalized playback speed multiplier (0.25..1.5, default 1.0) */
   simSpeed: number;
   /** Time-of-day lighting preset */
   lightingMode: LightingMode;
-  /** Camera X-axis offset relative to track (negative = left, 0 = centered, positive = right), default 6.5 */
-  cameraSide: number;
-  /** Camera Y-axis height above cars/track (1.5..24.0 m), default 7.0 */
-  cameraHeight: number;
-  /** Camera Z-axis depth along track (positive = behind, 0 = side-on, negative = in front), default 4.4 */
-  cameraBack: number;
   /** Overall scene brightness / tone-mapping exposure (0.7..1.8) */
   visualExposure: number;
   /** Key sunlight intensity (0.6..3.2) */
@@ -317,9 +394,9 @@ export interface PhysicsConfig {
   visualAmbientIntensity: number;
   /** Environment reflection strength across cars, glass & ocean (0..1.5) */
   visualReflection: number;
-  /** Die-cast car paint metalness (0 = bright enamel, 0.85 = chrome-metallic) */
+  /** Die-cast car paint metalness (0..0.85) */
   visualCarMetalness: number;
-  /** Die-cast car paint roughness (0.12 = glossy, 0.85 = matte) */
+  /** Die-cast car paint roughness (0.12..0.85) */
   visualCarRoughness: number;
   /** Clearcoat glossy top layer on car paint (0..1) */
   visualCarClearcoat: number;
@@ -335,25 +412,209 @@ export interface PhysicsConfig {
   visualSkyColor: string;
 }
 
-export type PhysicsSectionId = 'speed' | 'physics' | 'grip' | 'track' | 'camera' | 'visuals';
-
-export interface PhysicsPreset {
+export interface PhysicsProfileMeta {
   id: string;
   name: string;
-  config: PhysicsConfig;
-  recommendedStyle?: string;
-  builtIn?: boolean;
-  savedAt?: number;
+  description: string;
+  tags: string[];
+  values: Partial<PhysicsConfig>;
 }
 
-export interface SectionPreset {
+export interface LookThemeMeta {
   id: string;
-  section: PhysicsSectionId;
   name: string;
+  lightingMode: LightingMode;
+  clearTrack: boolean;
+  tags: string[];
   values: Partial<PhysicsConfig>;
-  recommendedStyle?: string;
+}
+
+export interface StageRef {
+  id: string;
+  lighting: LightingMode;
+}
+
+export interface EventRef {
+  id: string;
+  ruleConfig?: Record<string, unknown>;
+}
+
+export interface FinaleRef {
+  id: string;
+  finaleConfig?: Record<string, unknown>;
+}
+
+export interface ToyBoxSpec {
+  id?: string;
+  trackStyleId?: TrackStyleId | string;
+  length?: LengthBucketId | string;
+  width?: WidthBucketId | string;
+  elevation?: ElevationProfile;
+  fleetId?: FleetPresetId;
+  carCount?: CarCountSetting;
+  soundPackId?: SoundPackId;
+  physicsProfileId?: string;
+  lookThemeId?: string;
+  cameraMode?: CameraMode;
+  sirenMode?: SirenMode;
+  emergencyLightsEnabled?: boolean;
+  simSpeed?: number;
+  customFleetSlots?: CustomFleetSlot[];
+}
+
+export interface ToyBoxMeta {
+  id: string;
+  name: string;
+  description: string;
+  tags: string[];
+  trackStyleId: TrackStyleId;
+  length: LengthBucketId;
+  width: WidthBucketId;
+  elevation: ElevationProfile;
+  fleetId: FleetPresetId;
+  carCount: CarCountSetting;
+  soundPackId: SoundPackId;
+  physicsProfileId: string;
+  lookThemeId: string;
+  cameraMode: CameraMode;
+  sirenMode: SirenMode;
+  emergencyLightsEnabled: boolean;
+  simSpeed: number;
+  customFleetSlots?: CustomFleetSlot[];
+}
+
+export type ToyBoxRef = string | ToyBoxSpec;
+
+export interface SceneDefaults {
+  windowTintHex: string;
+  defaultLookThemeByLighting: Record<LightingMode, string>;
+  physics: PhysicsConfig;
+  customTrack: CustomTrackConfig;
+  customCamera: CustomCameraRig;
+  scene: {
+    stage: StageRef;
+    event: EventRef;
+    finale: FinaleRef;
+    trackStyleId: TrackStyleId;
+    length: LengthBucketId;
+    width: WidthBucketId;
+    elevation: ElevationProfile;
+    fleetId: FleetPresetId;
+    carCount: CarCountSetting;
+    soundPackId: SoundPackId;
+    physicsProfileId: string;
+    lookThemeId: string;
+    cameraMode: CameraMode;
+    sirenMode: SirenMode;
+    emergencyLightsEnabled: boolean;
+    simSpeed: number;
+    lockedSeed: number | null;
+    autoVariety: boolean;
+    customFleetSlots: CustomFleetSlot[];
+  };
+}
+
+export interface SceneCatalog {
+  schemaVersion: number;
+  defaults: SceneDefaults;
+  stages: StageMeta[];
+  topologies: TopologyMeta[];
+  trackStyles: TrackStyleMeta[];
+  lengthBuckets: LengthBucketMeta[];
+  widthBuckets: WidthBucketMeta[];
+  elevations: ElevationMeta[];
+  events: EventMeta[];
+  finales: FinaleMeta[];
+  chassis: ChassisMeta[];
+  carOptions: CarOptionsCatalog;
+  fleets: FleetMeta[];
+  soundPacks: SoundPackMeta[];
+  physicsProfiles: PhysicsProfileMeta[];
+  lookThemes: LookThemeMeta[];
+  toyBoxes: ToyBoxMeta[];
+}
+
+export interface SceneOverrides {
+  physics?: Partial<PhysicsConfig>;
+  customTrack?: Partial<CustomTrackConfig>;
+  customCamera?: Partial<CustomCameraRig>;
+  customFleetSlots?: CustomFleetSlot[];
+  lockedSeed?: number | null;
+  autoVariety?: boolean;
+}
+
+export interface SceneThumbnailHint {
+  accentHex?: string;
+  badgeLabel?: string;
+  icon?: string;
+}
+
+export interface Scene {
+  schemaVersion?: number;
+  id: string;
+  name: string;
+  description?: string;
   builtIn?: boolean;
-  savedAt?: number;
+  createdAt?: number;
+  stage: StageRef;
+  event: EventRef;
+  finale: FinaleRef;
+  toyBox: ToyBoxRef;
+  overrides?: SceneOverrides;
+  tags?: string[];
+  thumbnailHint?: SceneThumbnailHint;
+}
+
+export interface ResolvedScene {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  description: string;
+  builtIn: boolean;
+  createdAt?: number;
+  stage: StageRef;
+  event: {
+    id: string;
+    ruleConfig: Record<string, unknown>;
+  };
+  finale: {
+    id: string;
+    finaleConfig: Record<string, unknown>;
+  };
+  toyBoxId: string | null;
+  topology: TrackTopology;
+  trackStyleId: TrackStyleId;
+  length: LengthBucketId;
+  width: WidthBucketId;
+  elevation: ConcreteElevation;
+  fleetId: FleetPresetId;
+  carCount: CarCountSetting;
+  soundPackId: SoundPackId;
+  physicsProfileId: string;
+  lookThemeId: string;
+  cameraMode: CameraMode;
+  sirenMode: SirenMode;
+  emergencyLightsEnabled: boolean;
+  simSpeed: number;
+  lightingMode: LightingMode;
+  physics: PhysicsConfig;
+  customTrack: CustomTrackConfig;
+  customCamera: CustomCameraRig;
+  customFleetSlots: CustomFleetSlot[];
+  lockedSeed: number | null;
+  autoVariety: boolean;
+  tags: string[];
+  thumbnailHint?: SceneThumbnailHint;
+  coercions: string[];
+}
+
+export interface SceneComboPatch {
+  stageId?: string;
+  lighting?: LightingMode;
+  eventId?: string;
+  finaleId?: string;
+  ruleConfig?: Record<string, unknown>;
+  finaleConfig?: Record<string, unknown>;
 }
 
 export interface CarCustomization {
@@ -363,57 +624,9 @@ export interface CarCustomization {
   accentHex: string;
   livery: LiveryId;
   wheels: WheelId;
-  windowTintHex: string;
-  hasSunroof: boolean;
-  /** 0..1: 0 = ultra-light, 1 = heavy die-cast */
-  weightBias: number;
-  /** 0..1: 0 = low-friction bearings, 1 = high-grip rubber */
-  gripBias: number;
-  /** 0..1: 0 = low-drag wedge, 1 = high-downforce wing */
-  downforceBias: number;
+  emergencyGear: EmergencyGearId;
   lightbar?: LightbarKind;
   sirenKind?: SirenKind;
-}
-
-export type CarFieldKey =
-  | 'chassis'
-  | 'paintHex'
-  | 'accentHex'
-  | 'windowTintHex'
-  | 'livery'
-  | 'wheels'
-  | 'hasSunroof'
-  | 'lightbar'
-  | 'sirenKind'
-  | 'weightBias'
-  | 'gripBias'
-  | 'downforceBias';
-
-export type BasicFieldMode = 'fixed' | 'random-all';
-export type ChassisFieldMode = 'fixed' | 'random-all' | 'random-racers' | 'random-emergency';
-export type LiveryFieldMode = 'fixed' | 'random-all' | 'random-styled';
-export type LightbarFieldMode = 'fixed' | 'random-all' | 'random-active';
-export type SirenFieldMode = 'fixed' | 'random-all' | 'random-active' | 'match-lightbar';
-export type CarFieldMode =
-  | BasicFieldMode
-  | ChassisFieldMode
-  | LiveryFieldMode
-  | LightbarFieldMode
-  | SirenFieldMode;
-
-export interface CarFieldModes {
-  chassis?: ChassisFieldMode;
-  paintHex?: BasicFieldMode;
-  accentHex?: BasicFieldMode;
-  windowTintHex?: BasicFieldMode;
-  livery?: LiveryFieldMode;
-  wheels?: BasicFieldMode;
-  hasSunroof?: BasicFieldMode;
-  lightbar?: LightbarFieldMode;
-  sirenKind?: SirenFieldMode;
-  weightBias?: BasicFieldMode;
-  gripBias?: BasicFieldMode;
-  downforceBias?: BasicFieldMode;
 }
 
 export type GarageCameraPreset = 'three-quarter' | 'side' | 'top' | 'rear';
@@ -428,64 +641,6 @@ export interface GarageViewOptions {
   zoomDist?: number;
   viewportBiasX?: number;
   viewportBiasY?: number;
-}
-
-export interface CustomFleetSlot {
-  chassis: ChassisId;
-  paintHex: string;
-  accentHex: string;
-  livery: LiveryId;
-  wheels?: WheelId;
-  windowTintHex?: string;
-  hasSunroof?: boolean;
-  weightBias?: number;
-  gripBias?: number;
-  downforceBias?: number;
-  lightbar: LightbarKind;
-  sirenKind: SirenKind;
-  name?: string;
-  isDriver?: boolean;
-  fieldModes?: CarFieldModes;
-}
-
-export interface ShowPresetThumbnailHint {
-  accentHex?: string;
-  badgeLabel?: string;
-  icon?: string;
-}
-
-export interface ShowPreset {
-  schemaVersion?: number;
-  id: string;
-  name: string;
-  description?: string;
-  builtIn?: boolean;
-  createdAt?: number;
-  trackStyleId: string;
-  customTrack: CustomTrackConfig;
-  carCount: CarCountSetting;
-  startMode: StartMode;
-  fleetId: FleetPresetId;
-  customFleetSlots: CustomFleetSlot[];
-  simSpeed: number;
-  sirenMode: SirenMode;
-  emergencyLightsEnabled: boolean;
-  cameraMode: CameraMode;
-  customCamera: CustomCameraRig;
-  lightingMode: LightingMode;
-  soundPack?: SoundPackId;
-  physics: PhysicsConfig;
-  lockedSeed: number | null;
-  autoVariety?: boolean;
-  tags?: string[];
-  locationId?: string;
-  raceTypeId?: string;
-  finishTypeId?: string;
-  ruleConfig?: Record<string, unknown>;
-  finishConfig?: Record<string, unknown>;
-  runMode?: string;
-  finishMode?: string;
-  thumbnailHint?: ShowPresetThumbnailHint;
 }
 
 export interface CarPhysicsSpec {
@@ -548,7 +703,7 @@ export interface RenderDiagnostics {
   maxFps: number;
 }
 
-export interface CommunityShowRecord {
+export interface CommunitySceneRecord {
   id: string;
   authorUid: string;
   authorName: string;
@@ -558,7 +713,7 @@ export interface CommunityShowRecord {
   featured: boolean;
   likes: number;
   createdAt: number;
-  preset: ShowPreset;
+  scene: Scene;
 }
 
 export interface CommunityQueryOptions {
@@ -570,7 +725,7 @@ export interface CommunityQueryOptions {
 }
 
 export type RemoteCommand =
-  | { id: string; type: 'load-preset'; preset: ShowPreset }
+  | { id: string; type: 'load-scene'; scene: Scene }
   | { id: string; type: 'set-siren'; sirenMode: SirenMode; emergencyLightsEnabled?: boolean }
   | { id: string; type: 'set-camera'; cameraMode: CameraMode }
   | { id: string; type: 'set-speed'; simSpeed: number }
@@ -579,32 +734,33 @@ export type RemoteCommand =
   | { id: string; type: 'toggle-play' }
   | { id: string; type: 'toggle-variety'; enabled: boolean }
   | { id: string; type: 'pulse-siren' }
-  | { id: string; type: 'next-show' }
+  | { id: string; type: 'next-scene' }
   | { id: string; type: 'set-sound-pack'; soundPack: SoundPackId }
   | { id: string; type: 'set-quality'; quality: QualityMode }
   | {
       id: string;
       type: 'set-scene-combo';
-      locationId?: string;
-      raceTypeId?: string;
-      finishTypeId?: string;
+      stageId?: string;
+      lighting?: LightingMode;
+      eventId?: string;
+      finaleId?: string;
       ruleConfig?: Record<string, unknown>;
-      finishConfig?: Record<string, unknown>;
+      finaleConfig?: Record<string, unknown>;
     };
 
 export interface RemoteRoomState {
   roomCode: string;
-  activePresetName: string;
-  activePresetId: string;
-  locationId?: string;
-  raceTypeId?: string;
-  finishTypeId?: string;
+  activeSceneName: string;
+  activeSceneId: string;
+  stageId: string;
+  eventId: string;
+  finaleId: string;
   fleetId: FleetPresetId;
   cameraMode: CameraMode;
   sirenMode: SirenMode;
   emergencyLightsEnabled: boolean;
   lightingMode: LightingMode;
-  soundPack?: SoundPackId;
+  soundPack: SoundPackId;
   graphicsQuality?: QualityMode;
   simSpeed: number;
   autoVariety: boolean;

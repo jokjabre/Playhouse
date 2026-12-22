@@ -29,7 +29,7 @@
 | | | | |
 | scene-unification | | | Replace ShowPresets with v5 Scenes, full `Finish → Finale` rename, single canonical JSON contracts, interchangeable `toyBox`, rabbit-hole cuts & 3-surface UI (Full-Screen `Scenes`, Live `Workshop`, `3D Garage`) |
 | | Phase 1 / Wave 1.1: Single Canonical JSON Contracts & `@contracts/*` Path Wiring | finished | v5 `scene-catalog.json`, `builtin-scenes.json`, `scene.schema.json` in `tv-godot/assets/contracts/` + `@contracts/*` alias & v5 docs |
-| | Phase 2 / Wave 2.1: TS Types, Scene Resolver, Catalog Accessors & Envelope Parity | not started | v5 `Scene`/`Finale` types, interchangeable `toyBox`, chassis-only physics, cosmetic wheels, catalog-backed entities |
+| | Phase 2 / Wave 2.1: TS Types, Scene Resolver, Catalog Accessors & Envelope Parity | finished | v5 `Scene`/`Finale` types, interchangeable `toyBox`, chassis-only physics, cosmetic wheels, catalog-backed entities, variety/cloud/bridge alignment |
 | | Phase 3 / Wave 3.1: Godot Catalog Loader, Scene Resolver & Zero-Duplication Entities | not started | v5 `SceneCatalogLoader`/`SceneLoader`, `BASE_TIME_SCALE = 0.78` (`0.25×–1.5×`), single `clear_track`, remove duplicated GDS tables |
 | | Phase 3 / Wave 3.2: Complete `Finish → Finale` Rename Across Godot Core & Rendering | not started | Rename `core/finishes` & `rendering/finishes` → `finales/` and unify all `Finale*` classes/callers |
 | | Phase 3 / Wave 3.3: Full Declarative Event Hydration & Full-Screen TV Visual Scene Picker | not started | Hydrate all `EventMeta` bricks in `ShowDirector`, unify topologies/quotas/stage filters, build TV visual `ScenePickerOverlay` |

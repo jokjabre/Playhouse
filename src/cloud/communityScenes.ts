@@ -1,5 +1,15 @@
-import type { CommunityQueryOptions, CommunityShowRecord, ShowPreset } from '../types';
-import { sanitizeShowPreset } from '../storage/showPresetIo';
+import {
+  getEventMeta,
+  getFinaleMeta,
+  getFleetMeta,
+  getLookThemeMeta,
+  getPhysicsProfileMeta,
+  getStageMeta,
+  getTrackStyleMeta,
+  resolveScene,
+  sanitizeScene,
+} from '../storage';
+import type { CommunityQueryOptions, CommunitySceneRecord, Scene } from '../types';
 import { getFirebaseServices } from './firebaseClient';
 import {
   decodeFirestoreDocument,
@@ -8,20 +18,20 @@ import {
   type FirestoreDocument,
 } from './firestoreRest';
 
-export const COMMUNITY_CACHE_STORAGE_KEY = 'playhouse-community-cache-v1';
-export const LIKED_SHOWS_STORAGE_KEY = 'playhouse-liked-shows-v1';
-const MAX_CACHED_SHOWS = 60;
-const COLLECTION_NAME = 'community_shows';
+export const COMMUNITY_CACHE_STORAGE_KEY = 'playhouse-community-cache-v5';
+export const LIKED_SCENES_STORAGE_KEY = 'playhouse-liked-scenes-v5';
+const MAX_CACHED_SCENES = 60;
+const COLLECTION_NAME = 'community_scenes';
 
 export interface CommunityTransport {
-  queryShows(opts: CommunityQueryOptions): Promise<CommunityShowRecord[]>;
-  fetchShow(id: string): Promise<CommunityShowRecord | null>;
-  createShow(record: Omit<CommunityShowRecord, 'id'>): Promise<string>;
+  queryScenes(opts: CommunityQueryOptions): Promise<CommunitySceneRecord[]>;
+  fetchScene(id: string): Promise<CommunitySceneRecord | null>;
+  createScene(record: Omit<CommunitySceneRecord, 'id'>): Promise<string>;
   incrementLike(id: string): Promise<void>;
 }
 
-export interface PublishCommunityShowInput {
-  preset: ShowPreset;
+export interface PublishCommunitySceneInput {
+  scene: Scene;
   authorName: string;
   title: string;
   description?: string;
@@ -55,11 +65,11 @@ function writeStorageItem(key: string, value: string): void {
 
 export function clearCommunityLocalCache(): void {
   memoryStorage.delete(COMMUNITY_CACHE_STORAGE_KEY);
-  memoryStorage.delete(LIKED_SHOWS_STORAGE_KEY);
+  memoryStorage.delete(LIKED_SCENES_STORAGE_KEY);
   try {
     if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
       globalThis.localStorage.removeItem(COMMUNITY_CACHE_STORAGE_KEY);
-      globalThis.localStorage.removeItem(LIKED_SHOWS_STORAGE_KEY);
+      globalThis.localStorage.removeItem(LIKED_SCENES_STORAGE_KEY);
     }
   } catch {
     // Ignore storage removal errors.
@@ -92,24 +102,22 @@ function sanitizeTags(rawTags?: unknown): string[] {
     if (!normalized || seen.has(normalized)) continue;
     seen.add(normalized);
     clean.push(normalized);
-    if (clean.length >= 4) break;
+    if (clean.length >= 6) break;
   }
   return clean;
 }
 
-function sanitizeCommunityRecord(raw: unknown, fallbackId?: string): CommunityShowRecord | null {
+function sanitizeCommunityRecord(raw: unknown, fallbackId?: string): CommunitySceneRecord | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
   const id =
-    typeof obj.id === 'string' && obj.id.trim().length > 0
-      ? obj.id.trim()
-      : fallbackId ?? '';
+    typeof obj.id === 'string' && obj.id.trim().length > 0 ? obj.id.trim() : (fallbackId ?? '');
   if (!id) return null;
 
   const title =
     typeof obj.title === 'string' && obj.title.trim().length > 0
       ? obj.title.trim().slice(0, 48)
-      : 'Untitled Show';
+      : 'Untitled Scene';
   const authorName =
     typeof obj.authorName === 'string' && obj.authorName.trim().length > 0
       ? obj.authorName.trim().slice(0, 24)
@@ -128,11 +136,11 @@ function sanitizeCommunityRecord(raw: unknown, fallbackId?: string): CommunitySh
       ? Math.floor(obj.createdAt)
       : Date.now();
 
-  const rawPreset =
-    obj.preset && typeof obj.preset === 'object' ? (obj.preset as Partial<ShowPreset>) : undefined;
-  const preset = sanitizeShowPreset({
-    ...(rawPreset ?? {}),
-    id: rawPreset?.id && rawPreset.id.trim().length > 0 ? rawPreset.id : `community-${id}`,
+  const rawScene =
+    obj.scene && typeof obj.scene === 'object' ? (obj.scene as Partial<Scene>) : undefined;
+  const scene = sanitizeScene({
+    ...(rawScene ?? {}),
+    id: rawScene?.id && rawScene.id.trim().length > 0 ? rawScene.id : `community-${id}`,
     name: title,
     description,
     builtIn: false,
@@ -149,21 +157,21 @@ function sanitizeCommunityRecord(raw: unknown, fallbackId?: string): CommunitySh
     featured,
     likes,
     createdAt,
-    preset,
+    scene,
   };
 }
 
-function readCachedShows(): CommunityShowRecord[] {
+function readCachedScenes(): CommunitySceneRecord[] {
   const raw = readStorageItem(COMMUNITY_CACHE_STORAGE_KEY);
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    const results: CommunityShowRecord[] = [];
+    const results: CommunitySceneRecord[] = [];
     for (const entry of parsed) {
       const clean = sanitizeCommunityRecord(entry);
       if (clean) results.push(clean);
-      if (results.length >= MAX_CACHED_SHOWS) break;
+      if (results.length >= MAX_CACHED_SCENES) break;
     }
     return results;
   } catch {
@@ -171,15 +179,15 @@ function readCachedShows(): CommunityShowRecord[] {
   }
 }
 
-function writeCachedShows(records: CommunityShowRecord[]): void {
-  const trimmed = records.slice(0, MAX_CACHED_SHOWS);
+function writeCachedScenes(records: CommunitySceneRecord[]): void {
+  const trimmed = records.slice(0, MAX_CACHED_SCENES);
   writeStorageItem(COMMUNITY_CACHE_STORAGE_KEY, JSON.stringify(trimmed));
 }
 
-function mergeIntoCache(incoming: CommunityShowRecord[]): void {
+function mergeIntoCache(incoming: CommunitySceneRecord[]): void {
   if (incoming.length === 0) return;
-  const byId = new Map<string, CommunityShowRecord>();
-  for (const existing of readCachedShows()) {
+  const byId = new Map<string, CommunitySceneRecord>();
+  for (const existing of readCachedScenes()) {
     byId.set(existing.id, existing);
   }
   for (const item of incoming) {
@@ -187,58 +195,94 @@ function mergeIntoCache(incoming: CommunityShowRecord[]): void {
   }
   const merged = Array.from(byId.values())
     .sort((a, b) => b.createdAt - a.createdAt)
-    .slice(0, MAX_CACHED_SHOWS);
-  writeCachedShows(merged);
+    .slice(0, MAX_CACHED_SCENES);
+  writeCachedScenes(merged);
 }
 
-function matchesCommunityTag(record: CommunityShowRecord, rawTag: string): boolean {
+function collectCatalogTagsForScene(scene: Scene): Set<string> {
+  const resolved = resolveScene(scene);
+  const tags = new Set<string>();
+
+  for (const t of resolved.tags) tags.add(t.toLowerCase());
+  tags.add(resolved.lightingMode);
+  tags.add(resolved.stage.id);
+  tags.add(resolved.event.id);
+  tags.add(resolved.finale.id);
+  tags.add(resolved.trackStyleId);
+  tags.add(resolved.fleetId);
+
+  const stageMeta = getStageMeta(resolved.stage.id);
+  stageMeta?.tags.forEach((t) => tags.add(t.toLowerCase()));
+  stageMeta?.capabilities.forEach((c) => tags.add(c.toLowerCase()));
+
+  const eventMeta = getEventMeta(resolved.event.id);
+  eventMeta?.tags.forEach((t) => tags.add(t.toLowerCase()));
+
+  const finaleMeta = getFinaleMeta(resolved.finale.id);
+  finaleMeta?.traits.forEach((t) => tags.add(t.toLowerCase()));
+  if (finaleMeta?.nativeCapability) {
+    tags.add(finaleMeta.nativeCapability.toLowerCase());
+  }
+
+  const fleetMeta = getFleetMeta(resolved.fleetId);
+  fleetMeta?.tags.forEach((t) => tags.add(t.toLowerCase()));
+
+  const styleMeta = getTrackStyleMeta(resolved.trackStyleId);
+  styleMeta?.traits.forEach((t) => tags.add(t.toLowerCase()));
+
+  const lookMeta = getLookThemeMeta(resolved.lookThemeId);
+  lookMeta?.tags.forEach((t) => tags.add(t.toLowerCase()));
+
+  const physicsMeta = getPhysicsProfileMeta(resolved.physicsProfileId);
+  physicsMeta?.tags.forEach((t) => tags.add(t.toLowerCase()));
+
+  return tags;
+}
+
+function matchesCommunityTag(record: CommunitySceneRecord, rawTag: string): boolean {
   const tag = rawTag.trim().toLowerCase();
   if (!tag || tag === 'all') return true;
   if (record.tags.some((t) => t.toLowerCase() === tag)) return true;
 
-  if (tag === 'police') {
-    return (
-      record.preset.fleetId === 'police-chase' ||
-      record.preset.fleetId === 'all-police' ||
-      record.preset.fleetId === 'emergency-mix'
-    );
-  }
-  if (tag === 'sunset' || tag === 'night') {
-    return record.preset.lightingMode === tag;
-  }
+  const catalogTags = collectCatalogTagsForScene(record.scene);
+  if (catalogTags.has(tag)) return true;
   if (tag === 'sunset-night') {
-    return record.preset.lightingMode === 'sunset' || record.preset.lightingMode === 'night';
+    return catalogTags.has('sunset') || catalogTags.has('night');
   }
-  if (tag === 'one-by-one') {
-    return record.preset.startMode === 'show';
+  if (tag === 'water') {
+    return catalogTags.has('water-splash') || catalogTags.has('open-water');
   }
   return false;
 }
 
-export function filterCommunityShows(
-  records: CommunityShowRecord[],
+export function filterCommunityScenes(
+  records: CommunitySceneRecord[],
   opts?: CommunityQueryOptions,
-): CommunityShowRecord[] {
+): CommunitySceneRecord[] {
   const search = opts?.search?.trim().toLowerCase() ?? '';
   const tag = opts?.tag?.trim().toLowerCase() ?? '';
   const featuredOnly = Boolean(opts?.featuredOnly);
   const sortBy = opts?.sortBy ?? 'newest';
   const maxItems =
     typeof opts?.limit === 'number' && Number.isFinite(opts.limit) && opts.limit > 0
-      ? Math.min(Math.floor(opts.limit), MAX_CACHED_SHOWS)
-      : MAX_CACHED_SHOWS;
+      ? Math.min(Math.floor(opts.limit), MAX_CACHED_SCENES)
+      : MAX_CACHED_SCENES;
 
   const filtered = records.filter((record) => {
     if (featuredOnly && !record.featured) return false;
     if (tag && !matchesCommunityTag(record, tag)) return false;
     if (search) {
+      const resolved = resolveScene(record.scene);
       const haystack = [
         record.title,
         record.description,
         record.authorName,
-        record.preset.fleetId,
-        record.preset.lightingMode,
-        record.preset.trackStyleId,
+        resolved.stage.id,
+        resolved.event.id,
+        resolved.finale.id,
+        resolved.fleetId,
+        resolved.lightingMode,
+        resolved.trackStyleId,
         ...record.tags,
       ]
         .join(' ')
@@ -266,9 +310,9 @@ async function createFirestoreCommunityTransport(): Promise<CommunityTransport |
   const { projectId, uid, firestoreRequest } = services;
 
   return {
-    async queryShows(opts: CommunityQueryOptions): Promise<CommunityShowRecord[]> {
+    async queryScenes(opts: CommunityQueryOptions): Promise<CommunitySceneRecord[]> {
       const orderField = opts.sortBy === 'likes' ? 'likes' : 'createdAt';
-      const maxCount = Math.min(opts.limit ?? MAX_CACHED_SHOWS, MAX_CACHED_SHOWS);
+      const maxCount = Math.min(opts.limit ?? MAX_CACHED_SCENES, MAX_CACHED_SCENES);
       const res = await firestoreRequest('documents:runQuery', {
         method: 'POST',
         requireAuth: false,
@@ -284,7 +328,7 @@ async function createFirestoreCommunityTransport(): Promise<CommunityTransport |
         throw new Error(`Community query failed (${res.status})`);
       }
       const rows = (await res.json()) as Array<{ document?: FirestoreDocument }>;
-      const items: CommunityShowRecord[] = [];
+      const items: CommunitySceneRecord[] = [];
       if (Array.isArray(rows)) {
         for (const row of rows) {
           if (!row?.document) continue;
@@ -296,20 +340,20 @@ async function createFirestoreCommunityTransport(): Promise<CommunityTransport |
       return items;
     },
 
-    async fetchShow(id: string): Promise<CommunityShowRecord | null> {
+    async fetchScene(id: string): Promise<CommunitySceneRecord | null> {
       const res = await firestoreRequest(
         `documents/${COLLECTION_NAME}/${encodeURIComponent(id)}`,
         { method: 'GET', requireAuth: false },
       );
       if (res.status === 404) return null;
       if (!res.ok) {
-        throw new Error(`Fetch show failed (${res.status})`);
+        throw new Error(`Fetch scene failed (${res.status})`);
       }
       const doc = (await res.json()) as FirestoreDocument;
       return sanitizeCommunityRecord(decodeFirestoreDocument(doc), extractDocumentId(doc.name) || id);
     },
 
-    async createShow(record: Omit<CommunityShowRecord, 'id'>): Promise<string> {
+    async createScene(record: Omit<CommunitySceneRecord, 'id'>): Promise<string> {
       const payload = stripUndefinedDeep({
         ...record,
         authorUid: uid,
@@ -319,7 +363,7 @@ async function createFirestoreCommunityTransport(): Promise<CommunityTransport |
         body: JSON.stringify(encodeFirestoreFields(payload as Record<string, unknown>)),
       });
       if (!res.ok) {
-        throw new Error(`Create show failed (${res.status})`);
+        throw new Error(`Create scene failed (${res.status})`);
       }
       const created = (await res.json()) as FirestoreDocument;
       const id = extractDocumentId(created.name);
@@ -365,47 +409,47 @@ async function resolveTransport(
   return createFirestoreCommunityTransport();
 }
 
-export async function listCommunityShows(
+export async function listCommunityScenes(
   opts: CommunityQueryOptions = {},
   transport?: CommunityTransport | null,
-): Promise<{ items: CommunityShowRecord[]; fromCache: boolean }> {
+): Promise<{ items: CommunitySceneRecord[]; fromCache: boolean }> {
   const activeTransport = await resolveTransport(transport);
   if (!activeTransport) {
     return {
-      items: filterCommunityShows(readCachedShows(), opts),
+      items: filterCommunityScenes(readCachedScenes(), opts),
       fromCache: true,
     };
   }
 
   try {
-    const rawItems = await activeTransport.queryShows(opts);
+    const rawItems = await activeTransport.queryScenes(opts);
     const sanitized = rawItems
       .map((item) => sanitizeCommunityRecord(item))
-      .filter((item): item is CommunityShowRecord => item !== null);
+      .filter((item): item is CommunitySceneRecord => item !== null);
     mergeIntoCache(sanitized);
     return {
-      items: filterCommunityShows(sanitized, opts),
+      items: filterCommunityScenes(sanitized, opts),
       fromCache: false,
     };
   } catch {
     return {
-      items: filterCommunityShows(readCachedShows(), opts),
+      items: filterCommunityScenes(readCachedScenes(), opts),
       fromCache: true,
     };
   }
 }
 
-export async function getCommunityShowById(
+export async function getCommunitySceneById(
   id: string,
   transport?: CommunityTransport | null,
-): Promise<CommunityShowRecord | null> {
+): Promise<CommunitySceneRecord | null> {
   const cleanId = id.trim();
   if (!cleanId) return null;
 
   const activeTransport = await resolveTransport(transport);
   if (activeTransport) {
     try {
-      const remote = await activeTransport.fetchShow(cleanId);
+      const remote = await activeTransport.fetchScene(cleanId);
       if (remote) {
         const sanitized = sanitizeCommunityRecord(remote, cleanId);
         if (sanitized) {
@@ -419,17 +463,17 @@ export async function getCommunityShowById(
     }
   }
 
-  const cached = readCachedShows().find((entry) => entry.id === cleanId);
+  const cached = readCachedScenes().find((entry) => entry.id === cleanId);
   return cached ? sanitizeCommunityRecord(cached, cleanId) : null;
 }
 
-export async function publishCommunityShow(
-  input: PublishCommunityShowInput,
+export async function publishCommunityScene(
+  input: PublishCommunitySceneInput,
   transport?: CommunityTransport | null,
 ): Promise<{ id: string } | { error: string }> {
   const title = input.title.trim();
   if (title.length < 2 || title.length > 48) {
-    return { error: 'Show title must be between 2 and 48 characters.' };
+    return { error: 'Scene title must be between 2 and 48 characters.' };
   }
 
   const authorName = input.authorName.trim();
@@ -440,8 +484,8 @@ export async function publishCommunityShow(
   const description = (input.description ?? '').trim().slice(0, 140);
   const tags = sanitizeTags(input.tags);
   const createdAt = Date.now();
-  const sanitizedPreset = sanitizeShowPreset({
-    ...input.preset,
+  const sanitizedScene = sanitizeScene({
+    ...input.scene,
     name: title,
     description,
     tags,
@@ -456,7 +500,7 @@ export async function publishCommunityShow(
 
   try {
     const services = transport === undefined ? await getFirebaseServices() : null;
-    const recordWithoutId: Omit<CommunityShowRecord, 'id'> = stripUndefinedDeep({
+    const recordWithoutId: Omit<CommunitySceneRecord, 'id'> = stripUndefinedDeep({
       authorUid: services?.uid ?? 'local-author',
       authorName,
       title,
@@ -465,10 +509,10 @@ export async function publishCommunityShow(
       featured: false,
       likes: 0,
       createdAt,
-      preset: sanitizedPreset,
+      scene: sanitizedScene,
     });
 
-    const id = await activeTransport.createShow(recordWithoutId);
+    const id = await activeTransport.createScene(recordWithoutId);
     mergeIntoCache([{ id, ...recordWithoutId }]);
     return { id };
   } catch {
@@ -476,8 +520,8 @@ export async function publishCommunityShow(
   }
 }
 
-export function getLikedShowIds(): string[] {
-  const raw = readStorageItem(LIKED_SHOWS_STORAGE_KEY);
+export function getLikedSceneIds(): string[] {
+  const raw = readStorageItem(LIKED_SCENES_STORAGE_KEY);
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
@@ -488,18 +532,18 @@ export function getLikedShowIds(): string[] {
   }
 }
 
-export function isCommunityShowLiked(id: string): boolean {
-  return getLikedShowIds().includes(id);
+export function isCommunitySceneLiked(id: string): boolean {
+  return getLikedSceneIds().includes(id);
 }
 
-export async function likeCommunityShow(
+export async function likeCommunityScene(
   id: string,
   transport?: CommunityTransport | null,
 ): Promise<boolean> {
   const cleanId = id.trim();
   if (!cleanId) return false;
 
-  const liked = getLikedShowIds();
+  const liked = getLikedSceneIds();
   if (liked.includes(cleanId)) {
     return false;
   }
@@ -512,13 +556,13 @@ export async function likeCommunityShow(
   try {
     await activeTransport.incrementLike(cleanId);
     const nextLiked = [...liked, cleanId];
-    writeStorageItem(LIKED_SHOWS_STORAGE_KEY, JSON.stringify(nextLiked));
+    writeStorageItem(LIKED_SCENES_STORAGE_KEY, JSON.stringify(nextLiked));
 
-    const cached = readCachedShows();
+    const cached = readCachedScenes();
     const idx = cached.findIndex((item) => item.id === cleanId);
     if (idx >= 0) {
       cached[idx] = { ...cached[idx], likes: cached[idx].likes + 1 };
-      writeCachedShows(cached);
+      writeCachedScenes(cached);
     }
     return true;
   } catch {
