@@ -17,6 +17,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_spatial_index_and_buffer_roundtrip(assert_fn)
 	_test_config_sanitization_and_gravity(assert_fn)
 	_test_prevent_fall_off_track_and_jump_gap_exception(assert_fn)
+	_test_collision_pose_sync_and_forward_separation(assert_fn)
 	_test_performance_200_ticks_10_cars(assert_fn)
 
 
@@ -902,3 +903,41 @@ func _test_prevent_fall_off_track_and_jump_gap_exception(assert_fn: Callable) ->
 			slow_fell_ocean = true
 			break
 	assert_fn.call(slow_fell_ocean, "Slow car still falls through missing track at jump gap when prevent_fall_off_track=true")
+
+
+func _test_collision_pose_sync_and_forward_separation(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
+	var base := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 2, false)
+	var a := base[0] as StartingGrid.GridRacerState
+	var b := base[1] as StartingGrid.GridRacerState
+	var smp_a := TrackGeometry.sample_track_at_s(course, 24.0)
+	var smp_b := TrackGeometry.sample_track_at_s(course, 25.0)
+	_place_car_at_sample(a, smp_a, 22.0, 0.02)
+	_place_car_at_sample(b, smp_b, 22.0, 0.02)
+	a.waiting_to_start = false
+	b.waiting_to_start = false
+
+	# Forward equal-speed longitudinal overlap: trailing car must not snap backward, and both world poses must sync.
+	Collisions.resolve_pack_collisions(
+		[a, b], PhysicsConfig.get_default_config(), null, null, null, null, null, null, course
+	)
+	assert_fn.call(absf(a.s - 24.0) < 1e-4, "Trailing car is not pushed backward on forward pack bump (even at equal speed)")
+	assert_fn.call((b.s - a.s) >= 1.449, "Longitudinal separation enforces MIN_LONGITUDINAL gap")
+	var expected_b := TrackGeometry.sample_track_at_s(course, b.s)
+	var expected_b_pos: Vector3 = expected_b.pos + expected_b.right * b.lateral + expected_b.normal * (0.02 + b.normal_offset)
+	assert_fn.call(b.pos.distance_to(expected_b_pos) < 0.05, "Leading car world pos syncs immediately after collision push")
+	assert_fn.call(absf(b.total_s - b.s) < 1e-4, "Leading car total_s stays synced after collision push")
+
+	# Low-speed overlap keeps symmetric 50/50 split and still syncs world poses.
+	var smp_c := TrackGeometry.sample_track_at_s(course, 30.0)
+	var smp_d := TrackGeometry.sample_track_at_s(course, 31.0)
+	_place_car_at_sample(a, smp_c, 0.5, 0.02)
+	_place_car_at_sample(b, smp_d, 0.5, 0.02)
+	Collisions.resolve_pack_collisions(
+		[a, b], PhysicsConfig.get_default_config(), null, null, null, null, null, null, course
+	)
+	assert_fn.call(a.s < 29.9, "Low-speed overlap keeps symmetric backward separation")
+	assert_fn.call(b.s > 31.1, "Low-speed overlap keeps symmetric forward separation")
+	var expected_a := TrackGeometry.sample_track_at_s(course, a.s)
+	var expected_a_pos: Vector3 = expected_a.pos + expected_a.right * a.lateral + expected_a.normal * (0.02 + a.normal_offset)
+	assert_fn.call(a.pos.distance_to(expected_a_pos) < 0.05, "Low-speed trailing car world pos syncs immediately")

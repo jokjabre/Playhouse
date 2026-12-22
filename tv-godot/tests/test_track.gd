@@ -330,18 +330,36 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	var low_prof := RenderQualityProfile.for_level(3, true)
 	renderer.apply_quality_profile(low_prof)
 	var rec0 := renderer._chunk_records[0]
-	var merged_fence := renderer.get_merged_fence_mesh_instance()
+	var fence_inst := renderer.get_chunk_fence_mesh_instance(0)
+	assert_fn.call(rec0.track_inst != null and rec0.track_inst.mesh != null, "Each chunk owns a pooled track MeshInstance3D")
 	assert_fn.call(rec0.fence_built_opaque == true, "Low-TV profile switches chunk fence to opaque mode")
 	assert_fn.call(
-		merged_fence != null and merged_fence.mesh != null and merged_fence.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_opaque_mat,
-		"Low-TV profile binds opaque barrier material to merged fence mesh"
+		fence_inst != null and fence_inst.mesh != null and fence_inst.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_opaque_mat,
+		"Low-TV profile binds opaque barrier material to chunk fence mesh"
 	)
 	var high_prof := RenderQualityProfile.for_level(0, false)
 	renderer.apply_quality_profile(high_prof)
 	assert_fn.call(rec0.fence_built_opaque == false, "High profile restores translucent barrier mode")
 	assert_fn.call(
-		merged_fence != null and merged_fence.mesh != null and merged_fence.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_mat,
-		"High profile binds translucent shader material to merged fence mesh"
+		fence_inst != null and fence_inst.mesh != null and fence_inst.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_mat,
+		"High profile binds translucent shader material to chunk fence mesh"
+	)
+	var initial_pylons: int = renderer._pylons_layer.active_count
+	var initial_posts: int = renderer._fence_posts_layer.active_count
+	var drop_id: int = rec0.chunk_id
+	var drop_ids := PackedInt32Array([drop_id])
+	renderer.prune_chunk_ids(drop_ids)
+	assert_fn.call(
+		renderer._pylons_layer.active_count <= initial_pylons and renderer._fence_posts_layer.active_count <= initial_posts,
+		"Pruning a chunk removes its incremental prop MultiMesh slots"
+	)
+	assert_fn.call(
+		renderer._track_inst_pool.size() >= 1,
+		"Pruning a chunk returns its track MeshInstance3D to the reuse pool"
+	)
+	assert_fn.call(
+		renderer._pylons_layer.xforms.size() == renderer._pylons_layer.active_count and renderer._pylons_layer.mm.visible_instance_count == renderer._pylons_layer.active_count,
+		"Incremental prop layer keeps CPU and MultiMesh instance counts in sync after prune"
 	)
 	renderer.teardown()
 	renderer.free()

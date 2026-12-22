@@ -54,6 +54,7 @@ class PhysicsScratch extends RefCounted:
 	var near_ds: PackedFloat32Array = PackedFloat32Array()
 	var lane_occ: PackedFloat32Array = PackedFloat32Array()
 	var lane_centers: PackedFloat32Array = PackedFloat32Array()
+	var collision_adjusted: PackedByteArray = PackedByteArray()
 	var collision_spatial_index: SpatialIndex.TrackSpatialIndex = null
 
 	## Cached config-derived constants (recomputed only when physics config values change).
@@ -74,6 +75,8 @@ class PhysicsScratch extends RefCounted:
 		near_ds.resize(16)
 		lane_occ.resize(10)
 		lane_centers.resize(10)
+		collision_adjusted.resize(16)
+		collision_adjusted.fill(0)
 		collision_spatial_index = SpatialIndex.create_track_spatial_index(16)
 
 	func sync_physics_config_cache(cfg: PresetTypes.PhysicsConfigData) -> void:
@@ -102,6 +105,11 @@ class PhysicsScratch extends RefCounted:
 		if near_lat.size() < racer_count:
 			near_lat.resize(racer_count)
 			near_ds.resize(racer_count)
+		if collision_adjusted.size() < racer_count:
+			var old_adj: int = collision_adjusted.size()
+			collision_adjusted.resize(racer_count)
+			for i in range(old_adj, racer_count):
+				collision_adjusted[i] = 0
 
 	func sync_grid_racers(racers: Array) -> Array[StartingGrid.GridRacerState]:
 		var n: int = racers.size()

@@ -408,7 +408,7 @@ static func _step_simulation_core(
 		if rule_ctx != null:
 			rule_ctx.spatial_index = post_index
 		Collisions.resolve_pack_collisions(
-			racers, cfg, post_index, sc, rule_set, rule_ctx, mod_scratch, mod_scratch_b
+			racers, cfg, post_index, sc, rule_set, rule_ctx, mod_scratch, mod_scratch_b, course
 		)
 		if has_events and rule_set != null:
 			for i in range(n):

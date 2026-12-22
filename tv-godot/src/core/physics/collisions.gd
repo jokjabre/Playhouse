@@ -166,10 +166,17 @@ static func resolve_pair_collision(
 		b.yaw_vel += sign_v * 1.1 * imp_s * flip_rot_scale
 		return maxf(side_kick, rel_lat)
 
-	var push: float = (MIN_LONGITUDINAL - absf(ds)) * 0.5
+	var total_push: float = MIN_LONGITUDINAL - absf(ds)
 	var sign_v: float = 1.0 if ds >= 0.0 else -1.0
-	a.s -= sign_v * push
-	b.s += sign_v * push
+	if a.speed > 2.0 and b.speed > 2.0:
+		if sign_v > 0.0:
+			b.s += total_push
+		else:
+			a.s += total_push
+	else:
+		var push: float = total_push * 0.5
+		a.s -= sign_v * push
+		b.s += sign_v * push
 
 	var mass_a: float = a.spec.mass if a.spec != null else 1.0
 	var mass_b: float = b.spec.mass if b.spec != null else 1.0
@@ -187,6 +194,50 @@ static func resolve_pair_collision(
 	return impact
 
 
+static func _sync_adjusted_grounded_racer(
+	racer: StartingGrid.GridRacerState,
+	racer_idx: int,
+	course: SimTypes.TrackCourseData,
+	sc: RigidBody.PhysicsScratch
+) -> void:
+	if racer == null or racer.airborne or course == null or course.samples.is_empty():
+		return
+	if course.is_closed_loop and course.total_length > 1e-4:
+		racer.s = fposmod(racer.s, course.total_length)
+		racer.total_s = float(racer.lap) * course.total_length + racer.s
+	else:
+		var max_s: float = maxf(0.2, course.total_length - 0.16)
+		racer.s = clampf(racer.s, 0.2, max_s)
+		racer.total_s = racer.s
+
+	var has_hint: bool = racer_idx >= 0 and racer_idx < sc.sample_hints.size()
+	var hint_lo: int = sc.sample_hints[racer_idx] if has_hint else -1
+	var smp := sc.updated_sample
+	var next_hint: int = RigidBody.sample_track_fast_into(course, racer.s, smp, hint_lo)
+	if has_hint:
+		sc.sample_hints[racer_idx] = next_hint
+
+	var max_lat: float = maxf(0.06, smp.half_width - 0.36)
+	racer.lateral = clampf(racer.lateral, -max_lat, max_lat)
+
+	var pitch_sin: float = absf(sin(racer.pitch_offset)) if absf(racer.pitch_offset) > 1e-5 else 0.0
+	var roll_sin: float = absf(sin(racer.roll_offset)) if absf(racer.roll_offset) > 1e-5 else 0.0
+	var body_tilt_clearance: float = minf(0.18, pitch_sin * 0.42 + roll_sin * 0.24)
+	racer.pos = (
+		smp.pos
+		+ smp.right * racer.lateral
+		+ smp.normal * (0.02 + racer.normal_offset + body_tilt_clearance)
+	)
+	racer.forward = smp.tangent
+	racer.up = smp.normal
+	racer.right = smp.right
+	racer.vel = (
+		smp.tangent * racer.speed
+		+ smp.right * racer.lateral_vel
+		+ smp.normal * racer.normal_vel
+	)
+
+
 static func resolve_pack_collisions(
 	racers: Array,
 	cfg: PresetTypes.PhysicsConfigData = null,
@@ -195,7 +246,8 @@ static func resolve_pack_collisions(
 	rule_set: EventRuleSet = null,
 	rule_ctx: RuleTypes.RuleTickContext = null,
 	mod_a: RuleTypes.PhysicsModifierData = null,
-	mod_b: RuleTypes.PhysicsModifierData = null
+	mod_b: RuleTypes.PhysicsModifierData = null,
+	course: SimTypes.TrackCourseData = null
 ) -> void:
 	var n: int = racers.size()
 	if n < 2:
@@ -206,6 +258,14 @@ static func resolve_pack_collisions(
 	var flip_rot_scale: float = 1.0 - clampf(active_cfg.flip_prevention, 0.0, 1.0) * 0.88
 
 	var grid: Array[StartingGrid.GridRacerState] = sc.grid_racers if sc.grid_ready else sc.sync_grid_racers(racers)
+	sc.ensure_racers(n)
+	var adjusted: PackedByteArray = sc.collision_adjusted
+	var any_adjusted: bool = false
+	var sync_poses: bool = course != null and not course.samples.is_empty()
+	if sync_poses:
+		for i in range(n):
+			adjusted[i] = 0
+
 	var idx: SpatialIndex.TrackSpatialIndex
 	if spatial_index != null and spatial_index.count == n:
 		idx = spatial_index
@@ -235,7 +295,8 @@ static func resolve_pack_collisions(
 			continue
 
 		for m in range(k + 1, n):
-			var b: StartingGrid.GridRacerState = grid[order[m]]
+			var idx_b: int = order[m]
+			var b: StartingGrid.GridRacerState = grid[idx_b]
 			if b == null:
 				continue
 			var ds_ab: float = b.s - a.s
@@ -250,14 +311,26 @@ static func resolve_pack_collisions(
 				rule_set.resolve_racer_modifiers(a, rule_ctx, mod_a)
 				rule_set.resolve_racer_modifiers(b, rule_ctx, mod_b)
 				pair_scale = maxf(mod_a.collision_impulse_scale, mod_b.collision_impulse_scale)
+			var was_grounded_pair: bool = not a.airborne and not b.airborne
+			var prev_as: float = a.s
+			var prev_al: float = a.lateral
+			var prev_bs: float = b.s
+			var prev_bl: float = b.lateral
 			var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len)
+			if sync_poses and was_grounded_pair and (
+				a.s != prev_as or a.lateral != prev_al or b.s != prev_bs or b.lateral != prev_bl
+			):
+				adjusted[idx_a] = 1
+				adjusted[idx_b] = 1
+				any_adjusted = true
 			if rule_set != null and impact > 0.05:
 				rule_set.on_racer_collision(a, b, impact, rule_ctx)
 
 		# Wrap-around collision check across closed-loop seam (s near loop_len vs s near 0).
 		if loop_len > COLLISION_S_WINDOW * 2.0 and (a.s + COLLISION_S_WINDOW) >= loop_len:
 			for m_wrap in range(0, k):
-				var b: StartingGrid.GridRacerState = grid[order[m_wrap]]
+				var idx_b: int = order[m_wrap]
+				var b: StartingGrid.GridRacerState = grid[idx_b]
 				if b == null:
 					continue
 				var ds_wrap: float = (b.s + loop_len) - a.s
@@ -272,9 +345,25 @@ static func resolve_pack_collisions(
 					rule_set.resolve_racer_modifiers(a, rule_ctx, mod_a)
 					rule_set.resolve_racer_modifiers(b, rule_ctx, mod_b)
 					pair_scale = maxf(mod_a.collision_impulse_scale, mod_b.collision_impulse_scale)
+				var was_grounded_pair: bool = not a.airborne and not b.airborne
+				var prev_as: float = a.s
+				var prev_al: float = a.lateral
+				var prev_bs: float = b.s
+				var prev_bl: float = b.lateral
 				var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len)
+				if sync_poses and was_grounded_pair and (
+					a.s != prev_as or a.lateral != prev_al or b.s != prev_bs or b.lateral != prev_bl
+				):
+					adjusted[idx_a] = 1
+					adjusted[idx_b] = 1
+					any_adjusted = true
 				if rule_set != null and impact > 0.05:
 					rule_set.on_racer_collision(a, b, impact, rule_ctx)
+
+	if any_adjusted:
+		for i in range(n):
+			if adjusted[i] == 1:
+				_sync_adjusted_grounded_racer(grid[i], i, course, sc)
 
 	for i in range(water_count):
 		var a: StartingGrid.GridRacerState = grid[sc.water_indices[i]]
