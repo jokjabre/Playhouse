@@ -64,13 +64,13 @@ class CameraFrameContext extends RefCounted:
 	var chase_variant: String = ""
 	var focus_mode: String = "pack-or-player"
 	var auto_camera_bias: AutoCameraBias = null
-	var custom_camera: PresetTypes.CustomCameraRigData = null
+	var custom_camera: SceneTypes.CustomCameraRigData = null
 	var course: SimTypes.TrackCourseData = null
 	var racers: Array = []
 	var sorted_now: Array = []
 	var focus_car: Variant = null
 	var active_show_car: Variant = null
-	var physics_config: PresetTypes.PhysicsConfigData = null
+	var physics_config: SceneTypes.PhysicsConfigData = null
 	var title_center: Vector3 = Vector3.ZERO
 	var title_orbit_time: float = 0.0
 	var garage_position: Vector3 = Vector3.ZERO
@@ -88,10 +88,10 @@ class CameraFrameContext extends RefCounted:
 	var dt: float = 1.0 / 60.0
 	var interp: CameraDirector.PoseInterpContext = null
 	var location_hints: LocationBlueprint.LocationCameraHints = null
-	var finish_camera_cue_active: bool = false
-	var finish_camera_pos: Vector3 = Vector3.ZERO
-	var finish_camera_look: Vector3 = Vector3.ZERO
-	var finish_camera_fov: float = 46.0
+	var finale_camera_cue_active: bool = false
+	var finale_camera_pos: Vector3 = Vector3.ZERO
+	var finale_camera_look: Vector3 = Vector3.ZERO
+	var finale_camera_fov: float = 46.0
 	var exclude_finished_racers: bool = false
 
 

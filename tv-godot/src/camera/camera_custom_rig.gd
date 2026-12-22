@@ -4,7 +4,7 @@ class_name CameraCustomRig extends RefCounted
 
 var _rig_offset: CameraTypes.CustomRigOffset = CameraTypes.CustomRigOffset.new()
 var _custom_anchor: CameraTypes.ResolvedCustomAnchor = CameraTypes.ResolvedCustomAnchor.new()
-var _default_custom_rig: PresetTypes.CustomCameraRigData = PresetTypes.CustomCameraRigData.new()
+var _default_custom_rig: SceneTypes.CustomCameraRigData = SceneTypes.CustomCameraRigData.new()
 var _scratch_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 
 var _anchor_handlers: Dictionary = {}
@@ -26,7 +26,7 @@ func _init() -> void:
 
 
 static func write_offset(
-	rig: PresetTypes.CustomCameraRigData,
+	rig: SceneTypes.CustomCameraRigData,
 	clock_sec: float,
 	pointer_orbit_rad: float,
 	zoom_offset: float,
@@ -46,7 +46,7 @@ static func write_offset(
 
 
 static func compute_offset(
-	rig: PresetTypes.CustomCameraRigData,
+	rig: SceneTypes.CustomCameraRigData,
 	clock_sec: float,
 	pointer_orbit_rad: float,
 	zoom_offset: float,
@@ -65,7 +65,7 @@ func apply_custom_camera(
 	if ctx.camera_mode != "custom":
 		return
 
-	var rig: PresetTypes.CustomCameraRigData = ctx.custom_camera if ctx.custom_camera != null else _default_custom_rig
+	var rig: SceneTypes.CustomCameraRigData = ctx.custom_camera if ctx.custom_camera != null else _default_custom_rig
 	var anchor_fn: Callable = _anchor_handlers.get(rig.anchor, _anchor_handlers["pack"])
 	anchor_fn.call(ctx, shared, rig, _custom_anchor)
 
@@ -119,7 +119,7 @@ func _resolve_stationary_track_side(
 func _resolve_anchor_pack(
 	ctx: CameraTypes.CameraFrameContext,
 	shared: CameraTypes.GameplaySharedFrame,
-	_rig: PresetTypes.CustomCameraRigData,
+	_rig: SceneTypes.CustomCameraRigData,
 	out: CameraTypes.ResolvedCustomAnchor
 ) -> void:
 	var cam_anchor := ctx.director.compute_lead_compensated_point(5.2, 1.45, 0.04)
@@ -161,7 +161,7 @@ func _write_car_anchor(
 func _resolve_anchor_lead_car(
 	ctx: CameraTypes.CameraFrameContext,
 	shared: CameraTypes.GameplaySharedFrame,
-	_rig: PresetTypes.CustomCameraRigData,
+	_rig: SceneTypes.CustomCameraRigData,
 	out: CameraTypes.ResolvedCustomAnchor
 ) -> void:
 	var target_car: Variant = (
@@ -175,7 +175,7 @@ func _resolve_anchor_lead_car(
 func _resolve_anchor_player_car(
 	ctx: CameraTypes.CameraFrameContext,
 	shared: CameraTypes.GameplaySharedFrame,
-	_rig: PresetTypes.CustomCameraRigData,
+	_rig: SceneTypes.CustomCameraRigData,
 	out: CameraTypes.ResolvedCustomAnchor
 ) -> void:
 	var target_car: Variant = ctx.focus_car if ctx.focus_car != null else shared.cam_focus
@@ -193,7 +193,7 @@ func _resolve_anchor_player_car(
 func _resolve_anchor_track_side(
 	ctx: CameraTypes.CameraFrameContext,
 	shared: CameraTypes.GameplaySharedFrame,
-	rig: PresetTypes.CustomCameraRigData,
+	rig: SceneTypes.CustomCameraRigData,
 	out: CameraTypes.ResolvedCustomAnchor
 ) -> void:
 	var dir := ctx.director
@@ -213,7 +213,7 @@ func _apply_motion_pass_by(
 	ctx: CameraTypes.CameraFrameContext,
 	pose: CameraTypes.CameraTargetPose,
 	_shared: CameraTypes.GameplaySharedFrame,
-	rig: PresetTypes.CustomCameraRigData,
+	rig: SceneTypes.CustomCameraRigData,
 	anchor: CameraTypes.ResolvedCustomAnchor
 ) -> void:
 	if not anchor.stationary:
@@ -242,7 +242,7 @@ func _apply_motion_orbit(
 	ctx: CameraTypes.CameraFrameContext,
 	pose: CameraTypes.CameraTargetPose,
 	shared: CameraTypes.GameplaySharedFrame,
-	rig: PresetTypes.CustomCameraRigData,
+	rig: SceneTypes.CustomCameraRigData,
 	anchor: CameraTypes.ResolvedCustomAnchor
 ) -> void:
 	write_offset(rig, ctx.tv_director_clock, ctx.pointer_orbit_angle, ctx.pointer_zoom_offset, _rig_offset)
@@ -271,7 +271,7 @@ func _apply_motion_follow(
 	ctx: CameraTypes.CameraFrameContext,
 	pose: CameraTypes.CameraTargetPose,
 	shared: CameraTypes.GameplaySharedFrame,
-	rig: PresetTypes.CustomCameraRigData,
+	rig: SceneTypes.CustomCameraRigData,
 	anchor: CameraTypes.ResolvedCustomAnchor
 ) -> void:
 	write_offset(rig, ctx.tv_director_clock, ctx.pointer_orbit_angle, ctx.pointer_zoom_offset, _rig_offset)

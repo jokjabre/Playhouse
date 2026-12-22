@@ -22,6 +22,7 @@ const FLAG_JUST_BOOSTED: int = 1 << 14
 const FLAG_FINISHED: int = 1 << 15
 const FLAG_OUTSIDE_BARRIER: int = 1 << 16
 
+const BASE_TIME_SCALE: float = 0.78
 const SPLASHDOWN_ALL_HOLD_SEC: float = 2.4
 const SPLASHDOWN_SAFETY_CAP_SEC: float = 11.0
 const STALL_ABORT_SEC: float = 5.5
@@ -30,7 +31,7 @@ const STALL_ABORT_SEC: float = 5.5
 class SubStepParams extends RefCounted:
 	var racers: Array = []
 	var course: SimTypes.TrackCourseData = null
-	var physics_config: PresetTypes.PhysicsConfigData = null
+	var physics_config: SceneTypes.PhysicsConfigData = null
 	var manual_drive: SimTypes.ControlInputData = null
 	var auto_pilot: bool = true
 	var drive_mode: String = "auto"
@@ -44,9 +45,10 @@ class SubStepParams extends RefCounted:
 	var state_buffer: StateBuffer = null
 	var scratch: RigidBody.PhysicsScratch = null
 	var rule_set: EventRuleSet = null
+	var rule_ctx: RuleTypes.RuleTickContext = null
 	var rule_config: Dictionary = {}
-	var finish_controller: FinishController = null
-	var finish_ctx: FinishTypes.FinishRuntimeContext = null
+	var finale_controller: FinaleController = null
+	var finale_ctx: FinaleTypes.FinaleRuntimeContext = null
 
 
 class StateBuffer extends RefCounted:
@@ -115,6 +117,7 @@ func step_sub_step(params: SubStepParams) -> SpatialIndex.TrackSpatialIndex:
 	params.state_buffer = state_buffer
 	params.scratch = scratch
 
+	var active_rule_ctx: RuleTypes.RuleTickContext = params.rule_ctx if params.rule_ctx != null else _rule_ctx
 	spatial_index = _step_simulation_core(
 		params,
 		_solo_racers,
@@ -122,7 +125,7 @@ func step_sub_step(params: SubStepParams) -> SpatialIndex.TrackSpatialIndex:
 		_default_manual,
 		_mod_scratch,
 		_mod_scratch_b,
-		_rule_ctx
+		active_rule_ctx
 	)
 	return spatial_index
 
@@ -176,7 +179,11 @@ func step_fixed(
 
 
 static func compute_sim_dt(frame_dt: float, sim_speed: float) -> float:
-	return maxf(0.0, frame_dt) * clampf(sim_speed, 0.35, 1.4)
+	return maxf(0.0, frame_dt) * BASE_TIME_SCALE * clampf(
+		sim_speed,
+		SceneCatalogLoader.SIM_SPEED_MIN,
+		SceneCatalogLoader.SIM_SPEED_MAX
+	)
 
 
 static func are_all_racers_splashed_or_stalled(racers: Array) -> bool:
@@ -193,12 +200,12 @@ static func are_all_racers_splashed_or_stalled(racers: Array) -> bool:
 
 static func is_round_splashdown_complete(
 	_racers: Array,
-	finish_hold_timer: float,
+	finale_hold_timer: float,
 	all_splashed_hold_timer: float
 ) -> bool:
 	return (
 		all_splashed_hold_timer >= SPLASHDOWN_ALL_HOLD_SEC
-		or finish_hold_timer >= SPLASHDOWN_SAFETY_CAP_SEC
+		or finale_hold_timer >= SPLASHDOWN_SAFETY_CAP_SEC
 	)
 
 
@@ -218,6 +225,7 @@ static func step_simulation_sub_step(params: SubStepParams) -> SpatialIndex.Trac
 		_static_mod_scratch_b = RuleTypes.PhysicsModifierData.new()
 	if _static_rule_ctx == null:
 		_static_rule_ctx = RuleTypes.RuleTickContext.new()
+	var active_rule_ctx: RuleTypes.RuleTickContext = params.rule_ctx if params.rule_ctx != null else _static_rule_ctx
 	return _step_simulation_core(
 		params,
 		_static_solo_racers,
@@ -225,7 +233,7 @@ static func step_simulation_sub_step(params: SubStepParams) -> SpatialIndex.Trac
 		_static_default_manual,
 		_static_mod_scratch,
 		_static_mod_scratch_b,
-		_static_rule_ctx
+		active_rule_ctx
 	)
 
 
@@ -242,7 +250,7 @@ static func _step_simulation_core(
 	var course: SimTypes.TrackCourseData = params.course
 	if course == null or course.samples.is_empty():
 		return params.spatial_index
-	var cfg: PresetTypes.PhysicsConfigData = (
+	var cfg: SceneTypes.PhysicsConfigData = (
 		params.physics_config if params.physics_config != null else PhysicsConfig.get_default_config()
 	)
 	var manual_drive: SimTypes.ControlInputData = (
@@ -269,13 +277,13 @@ static func _step_simulation_core(
 		var show_idx: int = params.show_active_index if (params.show_active_index >= 0 and params.show_active_index < n) else 0
 		active_show_car = grid[show_idx]
 
-	var finish_ctrl: FinishController = params.finish_controller
-	var finish_ctx: FinishTypes.FinishRuntimeContext = params.finish_ctx
-	if finish_ctx != null:
-		finish_ctx.course = course
-		finish_ctx.physics_config = cfg
-		finish_ctx.race_time = params.race_time
-		finish_ctx.scratch = sc
+	var finale_ctrl: FinaleController = params.finale_controller
+	var finale_ctx: FinaleTypes.FinaleRuntimeContext = params.finale_ctx
+	if finale_ctx != null:
+		finale_ctx.course = course
+		finale_ctx.physics_config = cfg
+		finale_ctx.race_time = params.race_time
+		finale_ctx.scratch = sc
 
 	if rule_set != null and rule_ctx != null:
 		rule_ctx.racers = racers
@@ -323,8 +331,8 @@ static func _step_simulation_core(
 
 		if is_show_solo:
 			solo_racers[0] = r
-			if finish_ctx != null:
-				finish_ctx.race_time = params.show_car_elapsed
+			if finale_ctx != null:
+				finale_ctx.race_time = params.show_car_elapsed
 			TrackPhysics.step_grid_racer_physics(
 				r,
 				course,
@@ -338,12 +346,12 @@ static func _step_simulation_core(
 				-1,
 				sc,
 				active_mod,
-				finish_ctrl,
-				finish_ctx
+				finale_ctrl,
+				finale_ctx
 			)
 		else:
-			if finish_ctx != null:
-				finish_ctx.race_time = params.race_time
+			if finale_ctx != null:
+				finale_ctx.race_time = params.race_time
 			TrackPhysics.step_grid_racer_physics(
 				r,
 				course,
@@ -357,16 +365,16 @@ static func _step_simulation_core(
 				i,
 				sc,
 				active_mod,
-				finish_ctrl,
-				finish_ctx
+				finale_ctrl,
+				finale_ctx
 			)
 
 		if rule_set != null:
 			if r.just_completed_lap:
 				rule_set.on_lap_completed(r, r.lap, rule_ctx)
-				if r.finished and r.on_finish_spur and (course.finish_spur == null or course.finish_spur.samples.is_empty()):
-					if finish_ctrl != null and r.post_finish_mode == FinishTypes.POST_NONE:
-						finish_ctrl.on_racer_cross_finish(r, finish_ctx)
+				if r.finished and r.on_finale_spur and (course.finale_spur == null or course.finale_spur.samples.is_empty()):
+					if finale_ctrl != null and r.post_finale_mode == FinaleTypes.POST_NONE:
+						finale_ctrl.on_racer_cross_finale(r, finale_ctx)
 			if r.just_splashed_ocean:
 				rule_set.on_racer_out_of_bounds(r, rule_ctx)
 

@@ -1,10 +1,10 @@
 class_name ShowDirector extends RefCounted
-## Top-level TV show lifecycle director coordinating active ShowPresetData, TrackCourseData,
+## Top-level TV show lifecycle director coordinating active v5 SceneData, TrackCourseData,
 ## racers, 120 Hz FixedStep physics, CameraDirector/CameraModes, EventRuleRegistry,
-## FinishControllerRegistry, EnvelopeResolver, and RemoteReceiver commands.
+## FinaleControllerRegistry, EnvelopeResolver, and RemoteReceiver commands.
 
-signal preset_loaded(preset: PresetTypes.ShowPresetData)
-signal scene_combo_changed(location_id: String, race_type_id: String, finish_type_id: String)
+signal scene_loaded(scene: SceneTypes.SceneData)
+signal scene_combo_changed(stage_id: String, event_id: String, finale_id: String)
 signal course_built(course: SimTypes.TrackCourseData, racers: Array)
 signal round_finished(snapshot: SimTypes.RaceSnapshotData)
 signal pause_changed(is_paused: bool)
@@ -17,7 +17,7 @@ signal sound_pack_changed(sound_pack: String)
 signal quality_mode_changed(quality_mode: String)
 signal drive_mode_changed(drive_mode: String)
 signal drive_camera_mode_changed(drive_camera_mode: String)
-signal visuals_changed(physics_config: PresetTypes.PhysicsConfigData, lighting_mode: String)
+signal visuals_changed(physics_config: SceneTypes.PhysicsConfigData, lighting_mode: String)
 signal garage_entered(car: SimTypes.CarCustomizationData, view_state: Dictionary)
 signal garage_car_updated(car: SimTypes.CarCustomizationData)
 signal garage_view_changed(view_state: Dictionary)
@@ -27,11 +27,11 @@ signal pack_nudged(kind: String)
 signal endless_chunks_changed()
 signal fanfare_requested(is_victory: bool)
 signal confetti_requested(world_pos: Vector3)
-signal remote_state_updated(room_state: PresetTypes.RemoteRoomStateData)
+signal remote_state_updated(room_state: SceneTypes.RemoteRoomStateData)
 
-var builtin_catalog: PresetLoader.BuiltinCatalog = null
+var builtin_catalog: SceneLoader.BuiltinCatalog = null
 var scene_catalog: SceneCatalogLoader.SceneCatalogData = null
-var active_preset: PresetTypes.ShowPresetData = null
+var active_scene: SceneTypes.SceneData = null
 var course: SimTypes.TrackCourseData = null
 var racers: Array[SimTypes.RacerStateData] = []
 var sorted_racers: Array[SimTypes.RacerStateData] = []
@@ -42,13 +42,13 @@ var camera_director: CameraDirector = CameraDirector.new()
 var camera_modes: CameraModes = CameraModes.new()
 var camera_pose: CameraModes.CameraPose = CameraModes.CameraPose.new()
 
-var finish_controller_registry: FinishControllerRegistry = FinishControllerRegistry.new()
+var finale_controller_registry: FinaleControllerRegistry = FinaleControllerRegistry.new()
 var blueprint_registry: LocationBlueprintRegistry = LocationBlueprintRegistry.new()
 var rule_registry: EventRuleRegistry = EventRuleRegistry.new()
 var active_blueprint: LocationBlueprint.LocationSpatialBlueprint = null
 var active_rule_set: EventRuleSet = null
-var active_finish_controller: FinishController = null
-var active_finish_binding: String = FinishTypes.BINDING_NATIVE
+var active_finale_controller: FinaleController = null
+var active_finale_binding: String = FinaleTypes.BINDING_NATIVE
 var active_resolved_envelope: EnvelopeResolver.ResolvedEnvelope = null
 var remote_receiver: RemoteReceiver = null
 
@@ -93,8 +93,8 @@ var _sub_step_params: SimulationStep.SubStepParams = SimulationStep.SubStepParam
 var _cam_ctx: CameraModes.CameraFrameContext = CameraModes.CameraFrameContext.new()
 var _cam_interp: CameraDirector.PoseInterpContext = CameraDirector.PoseInterpContext.new()
 var _rule_ctx: RuleTypes.RuleTickContext = RuleTypes.RuleTickContext.new()
-var _finish_runtime_ctx: FinishTypes.FinishRuntimeContext = FinishTypes.FinishRuntimeContext.new()
-var _room_state_scratch: PresetTypes.RemoteRoomStateData = PresetTypes.RemoteRoomStateData.new()
+var _finale_runtime_ctx: FinaleTypes.FinaleRuntimeContext = FinaleTypes.FinaleRuntimeContext.new()
+var _room_state_scratch: SceneTypes.RemoteRoomStateData = SceneTypes.RemoteRoomStateData.new()
 var _manual_input: SimTypes.ControlInputData = SimTypes.ControlInputData.new()
 var _course_req: RuleTypes.CourseRequest = RuleTypes.CourseRequest.new()
 var _supports_manual_drive: bool = true
@@ -107,8 +107,8 @@ var _command_handlers: Dictionary[String, Callable] = {}
 func _init(p_seed: int = 7331) -> void:
 	_rng = DeterministicRng.new(p_seed)
 	_command_handlers = {
-		"load-preset": Callable(self, &"_cmd_load_preset"),
-		"next-show": Callable(self, &"_cmd_next_show"),
+		"load-scene": Callable(self, &"_cmd_load_scene"),
+		"next-scene": Callable(self, &"_cmd_next_scene"),
 		"toggle-play": Callable(self, &"_cmd_toggle_play"),
 		"shuffle-track": Callable(self, &"_cmd_shuffle_track"),
 		"set-camera": Callable(self, &"_cmd_set_camera"),
@@ -124,22 +124,22 @@ func _init(p_seed: int = 7331) -> void:
 
 
 func initialize(
-	initial_preset: PresetTypes.ShowPresetData = null,
+	initial_scene: SceneTypes.SceneData = null,
 	p_remote_receiver: RemoteReceiver = null
 ) -> void:
-	builtin_catalog = PresetLoader.load_catalog()
 	scene_catalog = SceneCatalogLoader.load_catalog()
+	builtin_catalog = SceneLoader.load_catalog()
 	attach_remote_receiver(p_remote_receiver)
 
-	var start_preset: PresetTypes.ShowPresetData
-	if initial_preset != null:
-		start_preset = PresetLoader.sanitize_preset(initial_preset, builtin_catalog.factory_preset)
-	elif not builtin_catalog.builtin_presets.is_empty():
-		start_preset = PresetLoader.clone_preset(builtin_catalog.builtin_presets[0])
+	var start_scene: SceneTypes.SceneData
+	if initial_scene != null:
+		start_scene = SceneLoader.sanitize_scene(initial_scene, builtin_catalog.factory_scene, scene_catalog)
+	elif not builtin_catalog.builtin_scenes.is_empty():
+		start_scene = SceneLoader.clone_scene(builtin_catalog.builtin_scenes[0])
 	else:
-		start_preset = PresetLoader.clone_preset(builtin_catalog.factory_preset)
+		start_scene = SceneLoader.clone_scene(builtin_catalog.factory_scene)
 
-	load_preset(start_preset)
+	load_scene(start_scene)
 	if remote_receiver != null:
 		remote_receiver.start(get_remote_room_state())
 
@@ -152,21 +152,23 @@ func attach_remote_receiver(p_remote_receiver: RemoteReceiver) -> void:
 		remote_receiver.command_received.connect(_on_remote_command)
 
 
-func load_preset(preset_or_dict: Variant) -> void:
-	var fallback := builtin_catalog.factory_preset if builtin_catalog != null else PresetLoader.get_default_factory_preset()
-	if preset_or_dict is PresetTypes.ShowPresetData:
-		active_preset = PresetLoader.sanitize_preset(preset_or_dict as PresetTypes.ShowPresetData, fallback)
-	elif preset_or_dict is Dictionary:
-		active_preset = PresetLoader.from_dict_sanitized(preset_or_dict as Dictionary, fallback)
+func load_scene(scene_or_dict: Variant) -> void:
+	if scene_catalog == null:
+		scene_catalog = SceneCatalogLoader.load_catalog()
+	var fallback := builtin_catalog.factory_scene if builtin_catalog != null else SceneLoader.get_default_factory_scene(scene_catalog)
+	if scene_or_dict is SceneTypes.SceneData:
+		active_scene = SceneLoader.sanitize_scene(scene_or_dict as SceneTypes.SceneData, fallback, scene_catalog)
+	elif scene_or_dict is Dictionary:
+		active_scene = SceneLoader.from_dict_sanitized(scene_or_dict as Dictionary, fallback, scene_catalog)
 	else:
-		active_preset = PresetLoader.clone_preset(fallback)
+		active_scene = SceneLoader.clone_scene(fallback)
 
-	preset_loaded.emit(active_preset)
-	lighting_changed.emit(active_preset.lighting_mode)
-	siren_changed.emit(active_preset.siren_mode, active_preset.emergency_lights_enabled)
-	camera_mode_changed.emit(active_preset.camera_mode)
-	variety_changed.emit(active_preset.auto_variety)
-	sound_pack_changed.emit(active_preset.sound_pack)
+	scene_loaded.emit(active_scene)
+	lighting_changed.emit(active_scene.lighting_mode)
+	siren_changed.emit(active_scene.siren_mode, active_scene.emergency_lights_enabled)
+	camera_mode_changed.emit(active_scene.camera_mode)
+	variety_changed.emit(active_scene.auto_variety)
+	sound_pack_changed.emit(active_scene.sound_pack)
 
 	if not in_garage:
 		reset_round()
@@ -174,63 +176,79 @@ func load_preset(preset_or_dict: Variant) -> void:
 
 
 func set_scene_combo(combo_dict: Dictionary) -> bool:
-	if active_preset == null or combo_dict.is_empty():
+	if active_scene == null or combo_dict.is_empty():
 		return false
+	if scene_catalog == null:
+		scene_catalog = SceneCatalogLoader.load_catalog()
 
 	var has_valid_key := false
 	var changed := false
+	var lighting_updated := false
 
-	var raw_loc: Variant = PresetLoader._pick(combo_dict, "locationId", "location_id", null)
-	if raw_loc is String:
-		var clean_loc := PresetLoader._to_clean_string(raw_loc, "", 32)
-		if not clean_loc.is_empty():
+	var raw_stage: Variant = SceneLoader._pick(combo_dict, "stageId", "stage_id", null)
+	if raw_stage is String:
+		var clean_stage := SceneLoader._to_clean_string(raw_stage, "", 32)
+		if not clean_stage.is_empty() and scene_catalog.has_stage(clean_stage):
 			has_valid_key = true
-			if active_preset.location_id != clean_loc:
-				active_preset.location_id = clean_loc
+			if active_scene.stage_id != clean_stage:
+				active_scene.stage_id = clean_stage
 				changed = true
 
-	var raw_race: Variant = PresetLoader._pick(combo_dict, "raceTypeId", "race_type_id", null)
-	if raw_race is String:
-		var clean_race := PresetLoader._to_clean_string(raw_race, "", 32)
-		if not clean_race.is_empty():
+	var raw_lighting: Variant = SceneLoader._pick(combo_dict, "lighting", "lightingMode", null)
+	if raw_lighting is String:
+		var clean_lighting := SceneLoader._to_clean_string(raw_lighting, "", 16)
+		if clean_lighting in DomainTypes.LIGHTING_MODES:
 			has_valid_key = true
-			if active_preset.race_type_id != clean_race:
-				active_preset.race_type_id = clean_race
-				active_preset.start_mode = "show" if clean_race == "show" else "race"
+			if active_scene.lighting_mode != clean_lighting:
+				active_scene = SceneLoader.apply_lighting_mode_theme(active_scene, clean_lighting, scene_catalog)
+				changed = true
+				lighting_updated = true
+
+	var raw_event: Variant = SceneLoader._pick(combo_dict, "eventId", "event_id", null)
+	if raw_event is String:
+		var clean_event := SceneLoader._to_clean_string(raw_event, "", 32)
+		if not clean_event.is_empty() and scene_catalog.has_event(clean_event):
+			has_valid_key = true
+			if active_scene.event_id != clean_event:
+				active_scene.event_id = clean_event
 				changed = true
 
-	var raw_finish: Variant = PresetLoader._pick(combo_dict, "finishTypeId", "finish_type_id", null)
-	if raw_finish is String:
-		var clean_finish := PresetLoader._to_clean_string(raw_finish, "", 32)
-		if not clean_finish.is_empty():
+	var raw_finale: Variant = SceneLoader._pick(combo_dict, "finaleId", "finale_id", null)
+	if raw_finale is String:
+		var clean_finale := SceneLoader._to_clean_string(raw_finale, "", 32)
+		if not clean_finale.is_empty() and scene_catalog.has_finale(clean_finale):
 			has_valid_key = true
-			if active_preset.finish_type_id != clean_finish:
-				active_preset.finish_type_id = clean_finish
+			if active_scene.finale_id != clean_finale:
+				active_scene.finale_id = clean_finale
 				changed = true
 
-	var raw_rule_cfg: Variant = PresetLoader._pick(combo_dict, "ruleConfig", "rule_config", null)
+	var raw_rule_cfg: Variant = SceneLoader._pick(combo_dict, "ruleConfig", "rule_config", null)
 	if raw_rule_cfg is Dictionary:
 		has_valid_key = true
 		var next_rule_cfg := (raw_rule_cfg as Dictionary).duplicate(true)
-		if active_preset.rule_config != next_rule_cfg:
-			active_preset.rule_config = next_rule_cfg
+		if active_scene.rule_config != next_rule_cfg:
+			active_scene.rule_config = next_rule_cfg
 			changed = true
 
-	var raw_finish_cfg: Variant = PresetLoader._pick(combo_dict, "finishConfig", "finish_config", null)
-	if raw_finish_cfg is Dictionary:
+	var raw_finale_cfg: Variant = SceneLoader._pick(combo_dict, "finaleConfig", "finale_config", null)
+	if raw_finale_cfg is Dictionary:
 		has_valid_key = true
-		var next_finish_cfg := (raw_finish_cfg as Dictionary).duplicate(true)
-		if active_preset.finish_config != next_finish_cfg:
-			active_preset.finish_config = next_finish_cfg
+		var next_finale_cfg := (raw_finale_cfg as Dictionary).duplicate(true)
+		if active_scene.finale_config != next_finale_cfg:
+			active_scene.finale_config = next_finale_cfg
 			changed = true
 
 	if not has_valid_key or not changed:
 		return false
 
+	active_scene = SceneLoader.resolve_scene(active_scene, scene_catalog)
+	if lighting_updated:
+		lighting_changed.emit(active_scene.lighting_mode)
+		visuals_changed.emit(active_scene.physics, active_scene.lighting_mode)
 	scene_combo_changed.emit(
-		active_preset.location_id,
-		active_preset.race_type_id,
-		active_preset.finish_type_id
+		active_scene.stage_id,
+		active_scene.event_id,
+		active_scene.finale_id
 	)
 	if not in_garage:
 		reset_round()
@@ -238,58 +256,63 @@ func set_scene_combo(combo_dict: Dictionary) -> bool:
 	return true
 
 
-func get_active_finish_binding() -> String:
-	if active_finish_controller != null:
-		return active_finish_binding
-	if active_preset == null:
+func get_active_finale_binding() -> String:
+	if active_finale_controller != null:
+		return active_finale_binding
+	if active_scene == null:
 		return SceneCatalogLoader.BINDING_NATIVE
 	if scene_catalog == null:
 		scene_catalog = SceneCatalogLoader.load_catalog()
-	var effective_finish := finish_controller_registry.resolve_finish_id(
-		active_preset.finish_type_id,
-		active_preset,
+	var effective_finale := finale_controller_registry.resolve_finale_id(
+		active_scene.finale_id,
+		active_scene,
 		course
 	)
-	return scene_catalog.resolve_finish_binding(active_preset.location_id, effective_finish)
+	return scene_catalog.resolve_finale_binding(active_scene.stage_id, effective_finale)
 
 
-func get_active_finish_controller() -> FinishController:
-	return active_finish_controller
+func get_active_finale_controller() -> FinaleController:
+	return active_finale_controller
 
 
-func get_active_finish_pad() -> LocationBlueprint.FinishPadSlot:
-	return _finish_runtime_ctx.finish_pad
+func get_active_finale_pad() -> LocationBlueprint.FinalePadSlot:
+	return _finale_runtime_ctx.finale_pad
 
 
 func reset_round(new_seed: Variant = null) -> void:
-	if active_preset == null:
-		active_preset = PresetLoader.get_default_factory_preset()
+	if scene_catalog == null:
+		scene_catalog = SceneCatalogLoader.load_catalog()
+	if active_scene == null:
+		active_scene = SceneLoader.get_default_factory_scene(scene_catalog)
 
 	if new_seed != null:
 		current_seed = int(new_seed)
-	elif active_preset.locked_seed != null:
-		current_seed = int(active_preset.locked_seed)
+	elif active_scene.locked_seed != null:
+		current_seed = int(active_scene.locked_seed)
 	else:
 		current_seed = _rng.next_int(1, 0x7FFFFFFF)
-
-	if scene_catalog == null:
-		scene_catalog = SceneCatalogLoader.load_catalog()
 
 	_round_counter += 1
 	var grid_salt: int = (current_seed ^ (_round_counter * 0x9E3779B1)) & 0x7FFFFFFF
 	_grid_rng.set_state(grid_salt)
 
 	active_resolved_envelope = EnvelopeResolver.resolve_round_envelope(
-		active_preset,
+		active_scene,
 		scene_catalog,
 		_max_active_cars,
 		_grid_rng
 	)
 
-	var bp_id := active_preset.location_id if blueprint_registry.has_blueprint(active_preset.location_id) else active_resolved_envelope.stage_id
+	var active_event_meta := scene_catalog.get_event(active_resolved_envelope.event_id)
+	var active_stage_meta := scene_catalog.get_stage(active_resolved_envelope.stage_id)
+	var active_style_meta := scene_catalog.get_track_style(active_resolved_envelope.track_style_id)
+
+	var bp_id := active_resolved_envelope.stage_id if blueprint_registry.has_blueprint(active_resolved_envelope.stage_id) else SceneCatalogLoader.DEFAULT_STAGE_ID
 	active_blueprint = blueprint_registry.get_blueprint(bp_id)
-	active_rule_set = rule_registry.get_rule_set(active_resolved_envelope.event_id, active_preset.start_mode)
+	active_rule_set = rule_registry.get_rule_set(active_resolved_envelope.event_id, scene_catalog)
+
 	_course_req.reset()
+	_course_req.topology = active_resolved_envelope.topology
 	_course_req.min_length = active_resolved_envelope.min_length
 	_course_req.max_length = active_resolved_envelope.max_length
 	_course_req.min_lanes = active_resolved_envelope.min_lanes
@@ -298,17 +321,17 @@ func reset_round(new_seed: Variant = null) -> void:
 	_course_req.elevation_profile = active_resolved_envelope.elevation_profile
 	_course_req.resolved_style_id = active_resolved_envelope.track_style_id
 	if active_rule_set != null:
-		active_rule_set.configure_course_request(_course_req, active_preset)
+		active_rule_set.configure_course_request(_course_req, active_scene)
 
-	active_finish_controller = finish_controller_registry.get_controller(
-		active_resolved_envelope.finish_id,
-		active_preset,
+	active_finale_controller = finale_controller_registry.get_controller(
+		active_resolved_envelope.finale_id,
+		active_scene,
 		null
 	)
-	active_finish_binding = FinishControllerRegistry.resolve_binding(active_finish_controller, active_blueprint)
-	var finish_endcap: FinishTypes.FinishEndcapSpec = (
-		active_finish_controller.get_endcap_spec(active_finish_binding)
-		if active_finish_controller != null
+	active_finale_binding = FinaleControllerRegistry.resolve_binding(active_finale_controller, active_blueprint)
+	var finale_endcap: FinaleTypes.FinaleEndcapSpec = (
+		active_finale_controller.get_endcap_spec(active_finale_binding)
+		if active_finale_controller != null
 		else null
 	)
 
@@ -318,22 +341,22 @@ func reset_round(new_seed: Variant = null) -> void:
 		current_seed,
 		endless_stage,
 		active_resolved_envelope.track_lanes,
-		active_preset.custom_track,
+		active_scene.custom_track,
 		active_blueprint,
 		_course_req.topology,
-		finish_endcap,
+		finale_endcap,
 		_course_req.min_length,
 		_course_req.max_length,
 		_course_req.elevation_profile
 	)
 
-	var is_custom_fleet := active_preset.fleet_id == "custom" and not active_preset.custom_fleet_slots.is_empty()
+	var is_custom_fleet := active_scene.fleet_id == "custom" and not active_scene.custom_fleet_slots.is_empty()
 	var cast_alloc := active_resolved_envelope.cast_allocation
 	if cast_alloc != null and not cast_alloc.roster.is_empty():
 		var target_count: int = clampi(mini(active_resolved_envelope.car_count, _max_active_cars), 1, 16)
 		var driver_idx := 0
 		if is_custom_fleet:
-			var pinned_slot := CarSlotResolver.find_driver_slot_index(active_preset.custom_fleet_slots)
+			var pinned_slot := CarSlotResolver.find_driver_slot_index(active_scene.custom_fleet_slots)
 			driver_idx = (pinned_slot % target_count) if pinned_slot >= 0 else _grid_rng.next_int(0, target_count - 1)
 		else:
 			driver_idx = _grid_rng.next_int(0, target_count - 1)
@@ -344,30 +367,35 @@ func reset_round(new_seed: Variant = null) -> void:
 			not is_custom_fleet,
 			_grid_rng,
 			cast_alloc.roster,
-			active_preset.physics,
+			active_scene.physics,
 			true,
 			driver_idx
 		)
 	else:
-		racers = StartingGrid.build_starting_grid(course, active_preset, _grid_rng, null, _max_active_cars)
+		racers = StartingGrid.build_starting_grid(course, active_scene, _grid_rng, null, _max_active_cars)
 
 	if active_rule_set != null:
-		active_rule_set.prepare_grid(racers, course, active_preset.rule_config)
+		active_rule_set.prepare_grid(racers, course, active_scene.rule_config)
 
-	if cast_alloc != null and not active_rule_set.is_show_mode():
+	var show_mode := active_rule_set.is_show_mode() if active_rule_set != null else false
+	if cast_alloc != null:
 		for i in range(mini(racers.size(), cast_alloc.assignments.size())):
 			var gr := racers[i] as StartingGrid.GridRacerState
 			var asn := cast_alloc.assignments[i]
 			if gr != null and asn != null:
-				gr.role_id = asn.role_id
 				gr.team_id = asn.team_id
+				if not show_mode:
+					gr.role_id = asn.role_id
 
-	active_finish_controller = finish_controller_registry.get_controller(
-		active_resolved_envelope.finish_id,
-		active_preset,
+	# Hydrate all declarative EventMeta bricks into _rule_ctx and StartingGrid formation/startState
+	_hydrate_declarative_event_bricks(active_event_meta, cast_alloc, show_mode, is_custom_fleet)
+
+	active_finale_controller = finale_controller_registry.get_controller(
+		active_resolved_envelope.finale_id,
+		active_scene,
 		course
 	)
-	active_finish_binding = FinishControllerRegistry.resolve_binding(active_finish_controller, active_blueprint)
+	active_finale_binding = FinaleControllerRegistry.resolve_binding(active_finale_controller, active_blueprint)
 
 	_rebuild_sorted_and_interp_buffers()
 
@@ -377,10 +405,6 @@ func reset_round(new_seed: Variant = null) -> void:
 	FixedStep.capture_racer_poses_into(racers, fixed_step.prev_poses_buf)
 	_cam_interp.prev_poses = fixed_step.prev_poses_buf.data
 	_cam_interp.interp_alpha = 1.0
-
-	var active_event_meta := scene_catalog.get_event(active_resolved_envelope.event_id) if scene_catalog != null else null
-	var active_stage_meta := scene_catalog.get_stage(active_resolved_envelope.stage_id) if scene_catalog != null else null
-	var active_style_meta := scene_catalog.get_track_style(active_resolved_envelope.track_style_id) if scene_catalog != null else null
 
 	_auto_camera_bias.reset()
 	if active_style_meta != null:
@@ -405,33 +429,21 @@ func reset_round(new_seed: Variant = null) -> void:
 		_manual_input.drive_mode = "auto"
 		drive_mode_changed.emit("auto")
 
-	if cast_alloc != null and not active_rule_set.is_show_mode() and not is_custom_fleet:
-		_assign_default_player_group(_default_player_group_team_id)
-
 	camera_director.reset()
-	_rule_ctx.reset_round_timers()
-	_rule_ctx.racers = racers
-	_rule_ctx.course = course
-	_rule_ctx.rule_config = active_preset.rule_config if active_preset != null else {}
-	_rule_ctx.finish_trigger = active_event_meta.finish_trigger if (active_event_meta != null and not active_event_meta.finish_trigger.is_empty()) else "cross-line"
-	if _rule_ctx.finish_trigger == "n-laps" or _rule_ctx.finish_trigger == "laps":
-		_rule_ctx.target_laps = BuiltinRuleSets.CircuitRuleSet.resolve_target_laps(_rule_ctx.rule_config)
-	_rule_ctx.focus_mode = active_event_meta.camera_focus if (active_event_meta != null and not active_event_meta.camera_focus.is_empty()) else "pack-or-player"
 
-	var show_mode := active_rule_set.is_show_mode() if active_rule_set != null else false
-	_finish_runtime_ctx.reset_round_state()
-	_finish_runtime_ctx.finish_pad = null
-	_finish_runtime_ctx.course = course
-	_finish_runtime_ctx.blueprint = active_blueprint
-	_finish_runtime_ctx.binding = active_finish_binding
-	_finish_runtime_ctx.finish_config = active_preset.finish_config if active_preset != null else {}
-	_finish_runtime_ctx.physics_config = active_preset.physics if active_preset != null else null
-	_finish_runtime_ctx.racers = racers
-	_finish_runtime_ctx.is_show_mode = show_mode
-	_finish_runtime_ctx.endless_stage = endless_stage
-	_finish_runtime_ctx.finish_pad = FinishController.resolve_finish_pad(_finish_runtime_ctx)
-	if active_finish_controller != null:
-		active_finish_controller.prepare_round(_finish_runtime_ctx)
+	_finale_runtime_ctx.reset_round_state()
+	_finale_runtime_ctx.finale_pad = null
+	_finale_runtime_ctx.course = course
+	_finale_runtime_ctx.blueprint = active_blueprint
+	_finale_runtime_ctx.binding = active_finale_binding
+	_finale_runtime_ctx.finale_config = active_scene.finale_config if active_scene != null else {}
+	_finale_runtime_ctx.physics_config = active_scene.physics if active_scene != null else null
+	_finale_runtime_ctx.racers = racers
+	_finale_runtime_ctx.is_show_mode = show_mode
+	_finale_runtime_ctx.endless_stage = endless_stage
+	_finale_runtime_ctx.finale_pad = FinaleController.resolve_finale_pad(_finale_runtime_ctx)
+	if active_finale_controller != null:
+		active_finale_controller.prepare_round(_finale_runtime_ctx)
 
 	race_time = 0.0
 	last_race_snapshot = null
@@ -442,33 +454,188 @@ func reset_round(new_seed: Variant = null) -> void:
 	course_built.emit(course, racers)
 
 
-func shuffle_track() -> void:
-	if active_preset == null:
+static func _parse_brick_spec(raw: String, default_param: float = 0.0) -> Dictionary:
+	var trimmed := raw.strip_edges()
+	var colon_idx := trimmed.find(":")
+	if colon_idx < 0:
+		return {"mode": trimmed, "sub": "", "param": default_param}
+	var mode_str := trimmed.substr(0, colon_idx).strip_edges()
+	var rest := trimmed.substr(colon_idx + 1).strip_edges()
+	var param_val := rest.to_float() if rest.is_valid_float() else default_param
+	return {"mode": mode_str, "sub": rest, "param": param_val}
+
+
+static func _find_cast_group_team_id(cast_groups: Array, group_id: String) -> int:
+	if group_id.is_empty():
+		return 0
+	for i in range(cast_groups.size()):
+		var g: Variant = cast_groups[i]
+		if g is Dictionary and str((g as Dictionary).get("id", "")).strip_edges() == group_id:
+			return i
+	return 0
+
+
+func _hydrate_declarative_event_bricks(
+	event_meta: SceneCatalogLoader.EventMeta,
+	cast_alloc: EnvelopeResolver.CastAllocationResult,
+	show_mode: bool,
+	is_custom_fleet: bool
+) -> void:
+	_rule_ctx.reset_declarative_rules()
+	_rule_ctx.reset_round_timers()
+	_rule_ctx.racers = racers
+	_rule_ctx.course = course
+	_rule_ctx.rule_config = active_scene.rule_config if active_scene != null else {}
+
+	# Populate zero-GC per-team modifiers from CastAllocationResult (or EventMeta.cast_groups)
+	if cast_alloc != null:
+		var seen_teams: Dictionary = {}
+		for asn in cast_alloc.assignments:
+			if asn != null and not seen_teams.has(asn.team_id):
+				seen_teams[asn.team_id] = true
+				_rule_ctx.set_team_modifiers(asn.team_id, asn.modifiers)
+	elif event_meta != null:
+		for gi in range(event_meta.cast_groups.size()):
+			var g: Variant = event_meta.cast_groups[gi]
+			if g is Dictionary:
+				var mods := PackedStringArray()
+				var raw_m: Variant = (g as Dictionary).get("modifiers", [])
+				if raw_m is Array:
+					for m in raw_m as Array:
+						mods.append(str(m))
+				_rule_ctx.set_team_modifiers(gi, mods)
+
+	if event_meta == null:
 		return
-	active_preset.locked_seed = null
+
+	var cfg := _rule_ctx.rule_config
+
+	# Formation & start state
+	var placement_parsed := _parse_brick_spec(event_meta.placement, 12.0)
+	var placement_mode: String = str(placement_parsed["mode"])
+	if placement_mode.is_empty():
+		placement_mode = "centered-grid"
+	var head_start_m: float = float(cfg.get("headStartMeters", placement_parsed["param"]))
+	var start_state_parsed := _parse_brick_spec(event_meta.start_state, 14.0)
+	var start_state_mode: String = str(start_state_parsed["mode"])
+	if start_state_mode.is_empty():
+		start_state_mode = "standing"
+	var cruise_speed: float = float(cfg.get("rollingSpeed", start_state_parsed["param"] if start_state_mode == "rolling" else 14.0))
+	var drop_height: float = float(cfg.get("dropHeight", start_state_parsed["param"] if start_state_mode == "drop-in" else 2.6))
+	if placement_mode != "centered-grid" or start_state_mode != "standing":
+		StartingGrid.apply_formation_and_start_state(
+			racers,
+			course,
+			placement_mode,
+			start_state_mode,
+			head_start_m,
+			0,
+			cruise_speed,
+			drop_height
+		)
+
+	# Takeoff scheduler
+	var takeoff_parsed := _parse_brick_spec(event_meta.takeoff, 1.0)
+	var takeoff_mode: String = str(takeoff_parsed["mode"])
+	if takeoff_mode.is_empty():
+		takeoff_mode = "simultaneous"
+	_rule_ctx.takeoff_mode = takeoff_mode
+	_rule_ctx.takeoff_param_sec = maxf(0.25, float(cfg.get("takeoffDelaySec", takeoff_parsed["param"])))
+	if not show_mode:
+		if takeoff_mode == "staggered":
+			for i in range(racers.size()):
+				var gr := racers[i] as StartingGrid.GridRacerState
+				if gr != null:
+					gr.waiting_to_start = (i > 0)
+			_rule_ctx.takeoff_next_index = 1
+		elif takeoff_mode == "waves":
+			for i in range(racers.size()):
+				var gr := racers[i] as StartingGrid.GridRacerState
+				if gr != null:
+					gr.waiting_to_start = (gr.team_id > 0)
+
+	# Boundaries, OOB, Collisions
+	_rule_ctx.boundary_mode = event_meta.boundaries if not event_meta.boundaries.is_empty() else "inherit"
+	_rule_ctx.oob_mode = event_meta.oob if not event_meta.oob.is_empty() else "respawn"
+	var col_mode := event_meta.collisions if not event_meta.collisions.is_empty() else "standard-bounce"
+	_rule_ctx.collision_mode = col_mode
+	_rule_ctx.ghost_collisions = (col_mode == "ghost")
+
+	# Finish trigger & time limits / laps
+	var trig_parsed := _parse_brick_spec(event_meta.finish_trigger, 0.0)
+	var trig_mode: String = str(trig_parsed["mode"])
+	if trig_mode.is_empty():
+		trig_mode = "cross-line"
+	_rule_ctx.finish_trigger = trig_mode
+	if trig_mode == "n-laps":
+		_rule_ctx.target_laps = BuiltinRuleSets.CircuitRuleSet.resolve_target_laps(cfg)
+	elif trig_mode == "time-limit":
+		var default_t := float(trig_parsed["param"]) if float(trig_parsed["param"]) > 0.0 else 45.0
+		_rule_ctx.time_limit_sec = maxf(5.0, float(cfg.get("timeLimitSec", cfg.get("durationSec", default_t))))
+	elif cfg.has("timeLimitSec") or cfg.has("durationSec"):
+		var raw_t := float(cfg.get("timeLimitSec", cfg.get("durationSec", 0.0)))
+		if raw_t > 0.0:
+			_rule_ctx.time_limit_sec = raw_t
+
+	# Periodic elimination
+	var elim_parsed := _parse_brick_spec(event_meta.periodic_elimination, 8.0)
+	var elim_mode: String = str(elim_parsed["mode"])
+	_rule_ctx.periodic_elim_mode = elim_mode if not elim_mode.is_empty() else "none"
+	_rule_ctx.periodic_elim_param_sec = maxf(1.0, float(cfg.get("eliminationIntervalSec", elim_parsed["param"])))
+	_rule_ctx.periodic_elim_grace_sec = maxf(0.0, float(cfg.get("eliminationGraceSec", 4.0)))
+
+	# Round end condition
+	var end_parsed := _parse_brick_spec(event_meta.round_end, 0.0)
+	var end_mode: String = str(end_parsed["mode"])
+	_rule_ctx.round_end_mode = end_mode if not end_mode.is_empty() else "all-done"
+	if end_mode == "group-resolved":
+		_rule_ctx.target_group_team_id = _find_cast_group_team_id(event_meta.cast_groups, str(end_parsed["sub"]))
+
+	# Scoring mode & metric
+	var score_parsed := _parse_brick_spec(event_meta.scoring, 0.0)
+	var score_mode: String = str(score_parsed["mode"])
+	_rule_ctx.scoring_mode = score_mode if not score_mode.is_empty() else "race-order"
+	_rule_ctx.score_metric = str(score_parsed["sub"])
+
+	# Camera focus
+	_rule_ctx.focus_mode = event_meta.camera_focus if not event_meta.camera_focus.is_empty() else "pack-or-player"
+
+	# Default player group selection
+	var desired_team := _default_player_group_team_id
+	if cfg.has("defaultPlayerGroup") and cfg["defaultPlayerGroup"] is String:
+		desired_team = _find_cast_group_team_id(event_meta.cast_groups, str(cfg["defaultPlayerGroup"]))
+	if cast_alloc != null and not show_mode and not is_custom_fleet:
+		_assign_default_player_group(desired_team)
+
+
+func shuffle_track() -> void:
+	if active_scene == null:
+		return
+	active_scene.locked_seed = null
+	active_scene.overrides.erase("lockedSeed")
 	endless_stage += 1
 	round_index += 1
 	reset_round(_rng.next_int(1, 0x7FFFFFFF))
 	_publish_remote_state()
 
 
-func next_show() -> void:
+func next_scene() -> void:
 	if builtin_catalog == null:
-		builtin_catalog = PresetLoader.load_catalog()
-	if active_preset == null:
-		active_preset = PresetLoader.clone_preset(builtin_catalog.factory_preset)
+		builtin_catalog = SceneLoader.load_catalog()
+	if active_scene == null:
+		active_scene = SceneLoader.clone_scene(builtin_catalog.factory_scene)
 
 	round_index += 1
 	endless_stage += 1
 
-	var pool := builtin_catalog.builtin_presets
-	var next_preset: PresetTypes.ShowPresetData
-	if active_preset.auto_variety:
-		next_preset = PresetLoader.pick_next_variety_show(active_preset, pool, round_index, _rng)
+	var pool := builtin_catalog.builtin_scenes
+	var picked: SceneTypes.SceneData
+	if active_scene.auto_variety:
+		picked = SceneLoader.pick_next_variety_scene(active_scene, pool, round_index, _rng)
 	else:
-		next_preset = _pick_sequential_show(active_preset, pool)
+		picked = _pick_sequential_scene(active_scene, pool)
 
-	load_preset(next_preset)
+	load_scene(picked)
 
 
 func pause() -> void:
@@ -496,77 +663,86 @@ func toggle_play() -> bool:
 
 
 func set_camera_mode(mode: String) -> void:
-	if active_preset == null or not (mode in DomainTypes.CAMERA_MODES):
+	if active_scene == null or not (mode in DomainTypes.CAMERA_MODES):
 		return
-	if active_preset.camera_mode == mode:
+	if active_scene.camera_mode == mode:
 		return
-	active_preset.camera_mode = mode
+	active_scene.camera_mode = mode
 	_pause_camera_dirty = true
 	camera_mode_changed.emit(mode)
 	_publish_remote_state()
 
 
 func set_siren_mode(mode: String, lights_enabled: Variant = null) -> void:
-	if active_preset == null:
+	if active_scene == null:
 		return
 	var changed := false
-	if mode in DomainTypes.SIREN_MODES and active_preset.siren_mode != mode:
-		active_preset.siren_mode = mode
+	if mode in DomainTypes.SIREN_MODES and active_scene.siren_mode != mode:
+		active_scene.siren_mode = mode
 		changed = true
-	if lights_enabled is bool and active_preset.emergency_lights_enabled != bool(lights_enabled):
-		active_preset.emergency_lights_enabled = bool(lights_enabled)
+	if lights_enabled is bool and active_scene.emergency_lights_enabled != bool(lights_enabled):
+		active_scene.emergency_lights_enabled = bool(lights_enabled)
 		changed = true
 	if changed:
-		siren_changed.emit(active_preset.siren_mode, active_preset.emergency_lights_enabled)
+		siren_changed.emit(active_scene.siren_mode, active_scene.emergency_lights_enabled)
 		_publish_remote_state()
 
 
 func set_sim_speed(speed: float) -> void:
-	if active_preset == null or not is_finite(speed):
+	if active_scene == null or not is_finite(speed):
 		return
-	var clamped := clampf(speed, 0.35, 1.4)
-	active_preset.sim_speed = clamped
-	active_preset.physics.sim_speed = clamped
+	var clamped := SceneCatalogLoader.clamp_sim_speed(speed, active_scene.sim_speed)
+	active_scene.sim_speed = clamped
+	active_scene.physics.sim_speed = clamped
 	_publish_remote_state()
 
 
 func set_lighting_mode(mode: String) -> void:
-	if active_preset == null or not (mode in DomainTypes.LIGHTING_MODES):
+	if active_scene == null or not (mode in DomainTypes.LIGHTING_MODES):
 		return
-	if active_preset.lighting_mode == mode:
+	if active_scene.lighting_mode == mode:
 		return
-	active_preset.lighting_mode = mode
-	active_preset.physics.lighting_mode = mode
-	lighting_changed.emit(mode)
+	if scene_catalog == null:
+		scene_catalog = SceneCatalogLoader.load_catalog()
+	active_scene = SceneLoader.apply_lighting_mode_theme(active_scene, mode, scene_catalog)
+	lighting_changed.emit(active_scene.lighting_mode)
+	visuals_changed.emit(active_scene.physics, active_scene.lighting_mode)
 	_publish_remote_state()
 
 
 func set_auto_variety(enabled: bool) -> void:
-	if active_preset == null or active_preset.auto_variety == enabled:
+	if active_scene == null or active_scene.auto_variety == enabled:
 		return
-	active_preset.auto_variety = enabled
+	active_scene.auto_variety = enabled
+	active_scene.overrides["autoVariety"] = enabled
 	variety_changed.emit(enabled)
 	_publish_remote_state()
 
 
 func set_sound_pack(pack_id: String) -> void:
-	if active_preset == null:
+	if active_scene == null:
 		return
 	var normalized := pack_id.strip_edges()
-	if not (normalized in DomainTypes.SOUND_PACK_IDS):
+	var cat := SceneCatalogLoader.load_catalog()
+	var valid_packs: PackedStringArray = cat.get_sound_pack_ids() if cat != null else PackedStringArray([DomainTypes.DEFAULT_SOUND_PACK_ID])
+	if not valid_packs.has(normalized):
 		return
-	if active_preset.sound_pack == normalized:
+	if active_scene.sound_pack == normalized:
 		return
-	active_preset.sound_pack = normalized
+	active_scene.sound_pack = normalized
 	sound_pack_changed.emit(normalized)
 	_publish_remote_state()
 
 
 func cycle_sound_pack() -> String:
-	var cur := active_preset.sound_pack if active_preset != null else DomainTypes.DEFAULT_SOUND_PACK_ID
-	var idx := DomainTypes.SOUND_PACK_IDS.find(cur)
-	var next_idx := (idx + 1) % DomainTypes.SOUND_PACK_IDS.size()
-	var next_pack := DomainTypes.SOUND_PACK_IDS[next_idx]
+	var cat := SceneCatalogLoader.load_catalog()
+	var packs: PackedStringArray = cat.get_sound_pack_ids() if cat != null else PackedStringArray([DomainTypes.DEFAULT_SOUND_PACK_ID])
+	if packs.is_empty():
+		return DomainTypes.DEFAULT_SOUND_PACK_ID
+	var cur := active_scene.sound_pack if active_scene != null else DomainTypes.DEFAULT_SOUND_PACK_ID
+	var idx: int = packs.find(cur)
+	var next_idx: int = (idx + 1) % packs.size()
+	var next_pack: String = packs[next_idx]
 	set_sound_pack(next_pack)
 	return next_pack
 
@@ -652,7 +828,7 @@ func cycle_drive_camera_mode() -> String:
 func get_effective_camera_mode() -> String:
 	if use_drive_camera and is_manual_driving():
 		return "hood" if drive_camera_mode == "hood" else "chase"
-	return active_preset.camera_mode if active_preset != null else "tv"
+	return active_scene.camera_mode if active_scene != null else "auto"
 
 
 func get_effective_chase_variant() -> String:
@@ -705,16 +881,16 @@ func is_siren_pulse_active() -> bool:
 
 
 func set_physics_config(raw_phys: Dictionary) -> bool:
-	if active_preset == null or raw_phys.is_empty():
+	if active_scene == null or raw_phys.is_empty():
 		return false
-	var sanitized := PresetLoader._sanitize_physics(
-		raw_phys,
-		active_preset.physics,
-		active_preset.sim_speed,
-		active_preset.lighting_mode
-	)
-	active_preset.physics = sanitized
-	visuals_changed.emit(active_preset.physics, active_preset.lighting_mode)
+	var merged := active_scene.physics.to_dict()
+	for k in raw_phys.keys():
+		merged[k] = raw_phys[k]
+	var sanitized := PhysicsConfig.sanitize_dict(merged)
+	active_scene.physics = sanitized
+	active_scene.sim_speed = sanitized.sim_speed
+	active_scene.lighting_mode = sanitized.lighting_mode
+	visuals_changed.emit(active_scene.physics, active_scene.lighting_mode)
 	return true
 
 
@@ -745,17 +921,17 @@ func enter_garage(car_or_dict: Variant, view_dict: Dictionary = {}) -> bool:
 	if car == null:
 		return false
 
-	# Abandon active race completely (D6).
+	# Abandon active race completely.
 	racers.clear()
 	sorted_racers.clear()
 	course = null
-	active_finish_controller = null
-	_finish_runtime_ctx.reset_round_state()
+	active_finale_controller = null
+	_finale_runtime_ctx.reset_round_state()
 	_rule_ctx.reset_round_timers()
 	is_paused = false
 	in_garage = true
 	_garage_spin_angle = 0.0
-	_garage_lighting = "night" if (active_preset != null and active_preset.lighting_mode == "night") else "day"
+	_garage_lighting = "night" if (active_scene != null and active_scene.lighting_mode == "night") else "day"
 	_garage_camera_preset = "three-quarter"
 	_garage_auto_spin = true
 	_garage_lights_active = true
@@ -784,7 +960,7 @@ func update_garage_car(car_or_dict: Variant) -> bool:
 	_garage_racer.name = car.name
 	_garage_racer.spec = CarSpec.derive_car_physics_spec(
 		car,
-		active_preset.physics if active_preset != null else null
+		active_scene.physics if active_scene != null else null
 	)
 	garage_car_updated.emit(_garage_racer.customization)
 	return true
@@ -799,13 +975,16 @@ func set_garage_view(view_dict: Dictionary) -> bool:
 	return changed
 
 
-func pulse_garage_siren(siren_kind: String = "") -> bool:
+func pulse_garage_siren(emergency_gear: String = "") -> bool:
 	if not in_garage or _garage_racer == null:
 		return false
-	var kind := siren_kind.strip_edges()
-	if kind.is_empty():
-		kind = _garage_racer.customization.siren_kind
-	if kind == "none" or not (kind in DomainTypes.SIREN_KINDS):
+	var raw_gear := emergency_gear.strip_edges()
+	if raw_gear.is_empty():
+		raw_gear = _garage_racer.customization.emergency_gear
+	var cat := SceneCatalogLoader.load_catalog()
+	var gear_meta := cat.get_emergency_gear(raw_gear) if (cat != null and cat.has_emergency_gear(raw_gear)) else null
+	var kind: String = gear_meta.siren_kind if gear_meta != null else "none"
+	if kind == "none" or kind.is_empty():
 		return false
 	garage_siren_pulsed.emit(kind)
 	return true
@@ -838,7 +1017,7 @@ func _build_garage_racer(car: SimTypes.CarCustomizationData) -> StartingGrid.Gri
 	r.customization = car
 	r.spec = CarSpec.derive_car_physics_spec(
 		car,
-		active_preset.physics if active_preset != null else null
+		active_scene.physics if active_scene != null else null
 	)
 	r.pos = Vector3.ZERO
 	r.vel = Vector3.ZERO
@@ -948,36 +1127,29 @@ func get_camera_pointer_zoom() -> float:
 
 
 static func _sanitize_car_dict(d: Dictionary) -> SimTypes.CarCustomizationData:
+	var cat := SceneCatalogLoader.load_catalog()
 	var base := CarPresets.default_player_car()
 	var out := CarPresets.clone_customization(base)
-	out.name = PresetLoader._to_clean_string(d.get("name", out.name), out.name, 32)
+	out.name = SceneLoader._to_clean_string(d.get("name", out.name), out.name, 32)
 	if out.name.is_empty():
 		out.name = base.name
 	var raw_chassis: Variant = d.get("chassis", out.chassis)
-	if raw_chassis is String and str(raw_chassis) in DomainTypes.CHASSIS_IDS:
+	if raw_chassis is String and cat.has_chassis(str(raw_chassis)):
 		out.chassis = str(raw_chassis)
-	out.paint_hex = PresetLoader._sanitize_hex(d.get("paintHex", d.get("paint_hex", out.paint_hex)), out.paint_hex)
-	out.accent_hex = PresetLoader._sanitize_hex(d.get("accentHex", d.get("accent_hex", out.accent_hex)), out.accent_hex)
+	out.paint_hex = SceneLoader._sanitize_hex(d.get("paintHex", d.get("paint_hex", out.paint_hex)), out.paint_hex)
+	out.accent_hex = SceneLoader._sanitize_hex(d.get("accentHex", d.get("accent_hex", out.accent_hex)), out.accent_hex)
 	var raw_livery: Variant = d.get("livery", out.livery)
-	if raw_livery is String and str(raw_livery) in DomainTypes.LIVERY_IDS:
+	if raw_livery is String and cat.has_livery(str(raw_livery)):
 		out.livery = str(raw_livery)
 	var raw_wheels: Variant = d.get("wheels", out.wheels)
-	if raw_wheels is String and str(raw_wheels) in CarPresets.WHEEL_IDS:
+	if raw_wheels is String and cat.has_wheel(str(raw_wheels)):
 		out.wheels = str(raw_wheels)
-	out.window_tint_hex = PresetLoader._sanitize_hex(
-		d.get("windowTintHex", d.get("window_tint_hex", out.window_tint_hex)),
-		out.window_tint_hex
-	)
-	out.has_sunroof = PresetLoader._to_bool(d.get("hasSunroof", d.get("has_sunroof", out.has_sunroof)), out.has_sunroof)
-	out.weight_bias = PresetLoader._to_float(d.get("weightBias", d.get("weight_bias", out.weight_bias)), out.weight_bias, 0.0, 1.0)
-	out.grip_bias = PresetLoader._to_float(d.get("gripBias", d.get("grip_bias", out.grip_bias)), out.grip_bias, 0.0, 1.0)
-	out.downforce_bias = PresetLoader._to_float(d.get("downforceBias", d.get("downforce_bias", out.downforce_bias)), out.downforce_bias, 0.0, 1.0)
-	var raw_lb: Variant = d.get("lightbar", out.lightbar)
-	if raw_lb is String and str(raw_lb) in DomainTypes.LIGHTBAR_KINDS:
-		out.lightbar = str(raw_lb)
-	var raw_sk: Variant = d.get("sirenKind", d.get("siren_kind", out.siren_kind))
-	if raw_sk is String and str(raw_sk) in DomainTypes.SIREN_KINDS:
-		out.siren_kind = str(raw_sk)
+	var raw_gear: Variant = d.get("emergencyGear", d.get("emergency_gear", ""))
+	if raw_gear is String and cat.has_emergency_gear(str(raw_gear)):
+		var gear_meta := cat.get_emergency_gear(str(raw_gear))
+		out.emergency_gear = gear_meta.id
+		out.lightbar = gear_meta.lightbar
+		out.siren_kind = gear_meta.siren_kind
 	return out
 
 
@@ -1007,7 +1179,7 @@ func step(frame_dt: float, aspect: float = 16.0 / 9.0) -> CameraModes.CameraPose
 			_update_camera_frame(0.0, aspect)
 		return camera_pose
 
-	if active_preset != null and course != null:
+	if active_scene != null and course != null:
 		_step_active_simulation(safe_dt)
 
 	_sort_racers_in_place()
@@ -1087,7 +1259,7 @@ func get_active_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
 func get_sightline_focus_pos() -> Vector3:
 	var focus: SimTypes.RacerStateData = _rule_ctx.active_show_car
 	if focus == null:
-		if _finish_runtime_ctx.camera_exclude_finished_racers and not sorted_racers.is_empty():
+		if _finale_runtime_ctx.camera_exclude_finished_racers and not sorted_racers.is_empty():
 			focus = CameraDirector.find_first_active_racer(sorted_racers, true) as SimTypes.RacerStateData
 		if focus == null:
 			focus = _rule_ctx.focus_car
@@ -1108,9 +1280,9 @@ func get_race_snapshot() -> SimTypes.RaceSnapshotData:
 
 
 func populate_hud_telemetry(out_payload: Dictionary, out_group_status: Dictionary) -> void:
-	var event_id: String = active_resolved_envelope.event_id if active_resolved_envelope != null else SceneCatalogLoader.DEFAULT_RACE_TYPE_ID
+	var event_id: String = active_resolved_envelope.event_id if active_resolved_envelope != null else SceneCatalogLoader.DEFAULT_EVENT_ID
 	var lap_current: int = 1
-	var is_lap_event: bool = _rule_ctx.finish_trigger == "n-laps" or _rule_ctx.finish_trigger == "laps"
+	var is_lap_event: bool = _rule_ctx.finish_trigger == "n-laps"
 	var lap_total: int = maxi(0, _rule_ctx.target_laps) if is_lap_event else 0
 	var leader_score: float = 0.0
 	var alive_count: int = 0
@@ -1152,23 +1324,23 @@ func populate_hud_telemetry(out_payload: Dictionary, out_group_status: Dictionar
 	out_payload["groupStatus"] = out_group_status
 
 
-func get_remote_room_state(now_ms: int = -1) -> PresetTypes.RemoteRoomStateData:
+func get_remote_room_state(now_ms: int = -1) -> SceneTypes.RemoteRoomStateData:
 	var s := _room_state_scratch
 	s.room_code = remote_receiver.room_code if remote_receiver != null else ""
-	if active_preset != null:
-		s.active_preset_name = active_preset.name
-		s.active_preset_id = active_preset.id
-		s.location_id = active_preset.location_id
-		s.race_type_id = active_preset.race_type_id
-		s.finish_type_id = active_preset.finish_type_id
-		s.fleet_id = active_preset.fleet_id
-		s.camera_mode = active_preset.camera_mode
-		s.siren_mode = active_preset.siren_mode
-		s.emergency_lights_enabled = active_preset.emergency_lights_enabled
-		s.lighting_mode = active_preset.lighting_mode
-		s.sim_speed = active_preset.sim_speed
-		s.auto_variety = active_preset.auto_variety
-		s.sound_pack = active_preset.sound_pack
+	if active_scene != null:
+		s.active_scene_name = active_scene.name
+		s.active_scene_id = active_scene.id
+		s.stage_id = active_scene.stage_id
+		s.event_id = active_scene.event_id
+		s.finale_id = active_scene.finale_id
+		s.fleet_id = active_scene.fleet_id
+		s.camera_mode = active_scene.camera_mode
+		s.siren_mode = active_scene.siren_mode
+		s.emergency_lights_enabled = active_scene.emergency_lights_enabled
+		s.lighting_mode = active_scene.lighting_mode
+		s.sim_speed = active_scene.sim_speed
+		s.auto_variety = active_scene.auto_variety
+		s.sound_pack = active_scene.sound_pack
 	s.graphics_quality = quality_mode
 	s.is_paused = is_paused
 	var t_ms := now_ms if now_ms >= 0 else FirebaseRestClient.current_epoch_ms()
@@ -1176,7 +1348,7 @@ func get_remote_room_state(now_ms: int = -1) -> PresetTypes.RemoteRoomStateData:
 	return s
 
 
-func apply_remote_command(cmd: PresetTypes.RemoteCommandData) -> bool:
+func apply_remote_command(cmd: SceneTypes.RemoteCommandData) -> bool:
 	if cmd == null or cmd.type.is_empty():
 		return false
 	var handler: Callable = _command_handlers.get(cmd.type, Callable())
@@ -1187,7 +1359,7 @@ func apply_remote_command(cmd: PresetTypes.RemoteCommandData) -> bool:
 
 
 func _step_active_simulation(frame_dt: float) -> void:
-	var sim_dt := SimulationStep.compute_sim_dt(frame_dt, active_preset.sim_speed)
+	var sim_dt := SimulationStep.compute_sim_dt(frame_dt, active_scene.sim_speed)
 	_sync_sub_step_params()
 
 	var steps := sim_step.step_fixed(
@@ -1207,27 +1379,37 @@ func _step_active_simulation(frame_dt: float) -> void:
 	if course.is_endless_demo:
 		_step_endless_stream()
 
-	_finish_runtime_ctx.dt = frame_dt
-	_finish_runtime_ctx.active_show_car = _rule_ctx.active_show_car
-	_finish_runtime_ctx.show_active_index = _rule_ctx.show_active_index
-	_finish_runtime_ctx.is_show_mode = active_rule_set.is_show_mode() if active_rule_set != null else false
-	_finish_runtime_ctx.endless_stage = endless_stage
-	_finish_runtime_ctx.race_time = race_time
-	if active_finish_controller != null:
-		active_finish_controller.step_round_completion(_finish_runtime_ctx)
+	_finale_runtime_ctx.dt = frame_dt
+	_finale_runtime_ctx.active_show_car = _rule_ctx.active_show_car
+	_finale_runtime_ctx.show_active_index = _rule_ctx.show_active_index
+	_finale_runtime_ctx.is_show_mode = active_rule_set.is_show_mode() if active_rule_set != null else false
+	_finale_runtime_ctx.endless_stage = endless_stage
+	_finale_runtime_ctx.race_time = race_time
+	if active_finale_controller != null:
+		active_finale_controller.step_round_completion(_finale_runtime_ctx)
 	else:
-		_finish_runtime_ctx.clear_step_outputs()
+		_finale_runtime_ctx.clear_step_outputs()
 
-	if _finish_runtime_ctx.just_triggered_fanfare:
+	# Also respect declarative non-all-done roundEnd triggers (timer-expires, last-standing, group-resolved, first-finishes)
+	if (
+		not _finale_runtime_ctx.should_complete_round
+		and active_rule_set != null
+		and _rule_ctx.round_end_mode != "all-done"
+		and _rule_ctx.round_end_mode != "never"
+		and active_rule_set.evaluate_round_end(_rule_ctx)
+	):
+		_finale_runtime_ctx.should_complete_round = true
+
+	if _finale_runtime_ctx.just_triggered_fanfare:
 		fanfare_requested.emit(true)
-	if _finish_runtime_ctx.just_triggered_confetti and course != null:
-		var confetti_pos: Vector3 = _finish_runtime_ctx.celebration_world_pos
+	if _finale_runtime_ctx.just_triggered_confetti and course != null:
+		var confetti_pos: Vector3 = _finale_runtime_ctx.celebration_world_pos
 		if confetti_pos == Vector3.ZERO:
 			var c := course.splash_zone.center
 			confetti_pos = Vector3(c.x, course.floor_y + 4.2, c.z)
 		confetti_requested.emit(confetti_pos)
 
-	if _finish_runtime_ctx.should_advance_show_car:
+	if _finale_runtime_ctx.should_advance_show_car:
 		_rule_ctx.show_active_index = mini(
 			_rule_ctx.show_active_index + 1,
 			maxi(0, racers.size() - 1)
@@ -1235,20 +1417,20 @@ func _step_active_simulation(frame_dt: float) -> void:
 		_rule_ctx.show_car_elapsed = 0.0
 		_rule_ctx.show_panning_to_next = true
 		_rule_ctx.show_pan_elapsed = 0.0
-		_finish_runtime_ctx.camera_cue_active = false
+		_finale_runtime_ctx.camera_cue_active = false
 		if not racers.is_empty():
 			var next_car: SimTypes.RacerStateData = racers[_rule_ctx.show_active_index]
 			_rule_ctx.active_show_car = next_car
 			_rule_ctx.focus_car = next_car
 
-	if _finish_runtime_ctx.should_complete_round:
+	if _finale_runtime_ctx.should_complete_round:
 		var cmp := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
 		last_race_snapshot = StartingGrid.compute_standings(racers, course, cmp)
 		last_race_snapshot.scoring_mode = _rule_ctx.scoring_mode
 		round_finished.emit(last_race_snapshot)
 		if auto_loop_rounds:
-			if active_preset.auto_variety:
-				next_show()
+			if active_scene.auto_variety:
+				next_scene()
 			else:
 				endless_stage += 1
 				round_index += 1
@@ -1272,7 +1454,7 @@ func _step_endless_stream() -> void:
 func _sync_sub_step_params() -> void:
 	_sub_step_params.racers = racers
 	_sub_step_params.course = course
-	_sub_step_params.physics_config = active_preset.physics
+	_sub_step_params.physics_config = active_scene.physics
 	_manual_input.drive_mode = drive_mode
 	_manual_input.tuck = false
 	_sub_step_params.manual_drive = _manual_input
@@ -1284,9 +1466,10 @@ func _sync_sub_step_params() -> void:
 	_sub_step_params.race_time = race_time
 	_sub_step_params.show_car_elapsed = _rule_ctx.show_car_elapsed
 	_sub_step_params.rule_set = active_rule_set
-	_sub_step_params.rule_config = active_preset.rule_config if active_preset != null else {}
-	_sub_step_params.finish_controller = active_finish_controller
-	_sub_step_params.finish_ctx = _finish_runtime_ctx
+	_sub_step_params.rule_ctx = _rule_ctx
+	_sub_step_params.rule_config = active_scene.rule_config if active_scene != null else {}
+	_sub_step_params.finale_controller = active_finale_controller
+	_sub_step_params.finale_ctx = _finale_runtime_ctx
 
 
 func _update_camera_frame(dt: float, aspect: float) -> void:
@@ -1299,13 +1482,13 @@ func _update_camera_frame(dt: float, aspect: float) -> void:
 	_cam_ctx.chase_variant = get_effective_chase_variant()
 	_cam_ctx.focus_mode = _rule_ctx.focus_mode
 	_cam_ctx.auto_camera_bias = _auto_camera_bias
-	_cam_ctx.custom_camera = active_preset.custom_camera if active_preset != null else null
+	_cam_ctx.custom_camera = active_scene.custom_camera if active_scene != null else null
 	_cam_ctx.course = course
 	_cam_ctx.racers = racers
 	_cam_ctx.sorted_now = sorted_racers
 	_cam_ctx.focus_car = _rule_ctx.focus_car
 	_cam_ctx.active_show_car = _rule_ctx.active_show_car
-	_cam_ctx.physics_config = active_preset.physics if active_preset != null else null
+	_cam_ctx.physics_config = active_scene.physics if active_scene != null else null
 	_cam_ctx.tv_director_clock = tv_director_clock
 	_cam_ctx.show_panning_to_next = _rule_ctx.show_panning_to_next
 	_cam_ctx.aspect = aspect
@@ -1314,11 +1497,11 @@ func _update_camera_frame(dt: float, aspect: float) -> void:
 	_cam_ctx.pointer_orbit_angle = _pointer_orbit_angle
 	_cam_ctx.pointer_zoom_offset = _pointer_zoom_offset
 	_cam_ctx.location_hints = active_blueprint.camera_hints if active_blueprint != null else null
-	_cam_ctx.finish_camera_cue_active = _finish_runtime_ctx.camera_cue_active
-	_cam_ctx.finish_camera_pos = _finish_runtime_ctx.camera_cue_pos
-	_cam_ctx.finish_camera_look = _finish_runtime_ctx.camera_cue_look
-	_cam_ctx.finish_camera_fov = _finish_runtime_ctx.camera_cue_fov
-	_cam_ctx.exclude_finished_racers = _finish_runtime_ctx.camera_exclude_finished_racers
+	_cam_ctx.finale_camera_cue_active = _finale_runtime_ctx.camera_cue_active
+	_cam_ctx.finale_camera_pos = _finale_runtime_ctx.camera_cue_pos
+	_cam_ctx.finale_camera_look = _finale_runtime_ctx.camera_cue_look
+	_cam_ctx.finale_camera_fov = _finale_runtime_ctx.camera_cue_fov
+	_cam_ctx.exclude_finished_racers = _finale_runtime_ctx.camera_exclude_finished_racers
 
 	camera_modes.update_camera(_cam_ctx, camera_pose)
 
@@ -1347,7 +1530,7 @@ func _sort_racers_in_place() -> void:
 
 func _is_ahead_by_rule(a: SimTypes.RacerStateData, b: SimTypes.RacerStateData) -> bool:
 	if active_rule_set != null:
-		return active_rule_set.compare_standings(a, b) < 0
+		return active_rule_set.compare_standings_for_mode(a, b, _rule_ctx.scoring_mode) < 0
 	return _is_ahead(a, b)
 
 
@@ -1370,27 +1553,32 @@ static func _is_ahead(a: SimTypes.RacerStateData, b: SimTypes.RacerStateData) ->
 	return a.s > b.s
 
 
-func _pick_sequential_show(
-	current: PresetTypes.ShowPresetData,
-	pool: Array[PresetTypes.ShowPresetData]
-) -> PresetTypes.ShowPresetData:
+func _pick_sequential_scene(
+	current: SceneTypes.SceneData,
+	pool: Array[SceneTypes.SceneData]
+) -> SceneTypes.SceneData:
 	if pool.is_empty():
-		return PresetLoader.pick_next_variety_show(current, pool, round_index, _rng)
+		return SceneLoader.pick_next_variety_scene(current, pool, round_index, _rng)
 	var idx: int = -1
 	for i in range(pool.size()):
 		if pool[i] != null and pool[i].id == current.id:
 			idx = i
 			break
 	var next_idx: int = (idx + 1) % pool.size()
-	var cloned := PresetLoader.clone_preset(pool[next_idx])
+	var cloned := SceneLoader.clone_scene(pool[next_idx])
 	cloned.auto_variety = false
+	cloned.overrides["autoVariety"] = false
 	if current.siren_mode == "off":
-		cloned.siren_mode = "off"
-	cloned.emergency_lights_enabled = current.emergency_lights_enabled
+		cloned = SceneLoader.update_scene_toy_box(cloned, {"sirenMode": "off"}, scene_catalog)
+	cloned = SceneLoader.update_scene_toy_box(
+		cloned,
+		{"emergencyLightsEnabled": current.emergency_lights_enabled},
+		scene_catalog
+	)
 	return cloned
 
 
-func _on_remote_command(cmd: PresetTypes.RemoteCommandData) -> void:
+func _on_remote_command(cmd: SceneTypes.RemoteCommandData) -> void:
 	apply_remote_command(cmd)
 
 
@@ -1401,66 +1589,66 @@ func _publish_remote_state() -> void:
 		remote_receiver.publish_state(state)
 
 
-func _cmd_load_preset(cmd: PresetTypes.RemoteCommandData) -> void:
-	var raw_preset: Variant = cmd.payload.get("preset", null)
-	if raw_preset is Dictionary:
-		load_preset(raw_preset as Dictionary)
+func _cmd_load_scene(cmd: SceneTypes.RemoteCommandData) -> void:
+	var raw_scene: Variant = cmd.payload.get("scene", null)
+	if raw_scene is Dictionary:
+		load_scene(raw_scene as Dictionary)
 
 
-func _cmd_next_show(_cmd: PresetTypes.RemoteCommandData) -> void:
-	next_show()
+func _cmd_next_scene(_cmd: SceneTypes.RemoteCommandData) -> void:
+	next_scene()
 
 
-func _cmd_toggle_play(_cmd: PresetTypes.RemoteCommandData) -> void:
+func _cmd_toggle_play(_cmd: SceneTypes.RemoteCommandData) -> void:
 	toggle_play()
 
 
-func _cmd_shuffle_track(_cmd: PresetTypes.RemoteCommandData) -> void:
+func _cmd_shuffle_track(_cmd: SceneTypes.RemoteCommandData) -> void:
 	shuffle_track()
 
 
-func _cmd_set_camera(cmd: PresetTypes.RemoteCommandData) -> void:
+func _cmd_set_camera(cmd: SceneTypes.RemoteCommandData) -> void:
 	var mode_v: Variant = cmd.payload.get("cameraMode", cmd.payload.get("camera_mode", ""))
 	if mode_v is String:
 		set_camera_mode(mode_v as String)
 
 
-func _cmd_set_siren(cmd: PresetTypes.RemoteCommandData) -> void:
+func _cmd_set_siren(cmd: SceneTypes.RemoteCommandData) -> void:
 	var mode_v: Variant = cmd.payload.get("sirenMode", cmd.payload.get("siren_mode", ""))
 	var lights_v: Variant = cmd.payload.get("emergencyLightsEnabled", cmd.payload.get("emergency_lights_enabled", null))
 	if mode_v is String:
 		set_siren_mode(mode_v as String, lights_v)
 
 
-func _cmd_set_speed(cmd: PresetTypes.RemoteCommandData) -> void:
+func _cmd_set_speed(cmd: SceneTypes.RemoteCommandData) -> void:
 	var speed_v: Variant = cmd.payload.get("simSpeed", cmd.payload.get("sim_speed", null))
 	if speed_v is float or speed_v is int:
 		set_sim_speed(float(speed_v))
 
 
-func _cmd_set_lighting(cmd: PresetTypes.RemoteCommandData) -> void:
+func _cmd_set_lighting(cmd: SceneTypes.RemoteCommandData) -> void:
 	var mode_v: Variant = cmd.payload.get("lightingMode", cmd.payload.get("lighting_mode", ""))
 	if mode_v is String:
 		set_lighting_mode(mode_v as String)
 
 
-func _cmd_toggle_variety(cmd: PresetTypes.RemoteCommandData) -> void:
+func _cmd_toggle_variety(cmd: SceneTypes.RemoteCommandData) -> void:
 	var enabled_v: Variant = cmd.payload.get("enabled", null)
 	if enabled_v is bool:
 		set_auto_variety(bool(enabled_v))
 
 
-func _cmd_pulse_siren(_cmd: PresetTypes.RemoteCommandData) -> void:
+func _cmd_pulse_siren(_cmd: SceneTypes.RemoteCommandData) -> void:
 	pulse_siren()
 
 
-func _cmd_set_sound_pack(cmd: PresetTypes.RemoteCommandData) -> void:
+func _cmd_set_sound_pack(cmd: SceneTypes.RemoteCommandData) -> void:
 	var pack_v: Variant = cmd.payload.get("soundPack", cmd.payload.get("sound_pack", ""))
 	if pack_v is String:
 		set_sound_pack(pack_v as String)
 
 
-func _cmd_set_quality(cmd: PresetTypes.RemoteCommandData) -> void:
+func _cmd_set_quality(cmd: SceneTypes.RemoteCommandData) -> void:
 	var quality_v: Variant = cmd.payload.get(
 		"quality",
 		cmd.payload.get("graphicsQuality", cmd.payload.get("graphics_quality", ""))
@@ -1469,6 +1657,6 @@ func _cmd_set_quality(cmd: PresetTypes.RemoteCommandData) -> void:
 		set_quality_mode(quality_v as String)
 
 
-func _cmd_set_scene_combo(cmd: PresetTypes.RemoteCommandData) -> void:
+func _cmd_set_scene_combo(cmd: SceneTypes.RemoteCommandData) -> void:
 	if cmd != null and cmd.payload is Dictionary:
 		set_scene_combo(cmd.payload)

@@ -23,24 +23,24 @@ var _ready_payload: Dictionary = {
 	"version": WebBridge.CONTRACT_VERSION,
 	"embedded": false,
 	"renderer": "mobile",
-	"activePresetId": "",
-	"activePresetName": "",
+	"activeSceneId": "",
+	"activeSceneName": "",
 }
 var _state_payload: Dictionary = {
-	"activePresetId": "",
-	"activePresetName": "",
-	"locationId": SceneCatalogLoader.DEFAULT_LOCATION_ID,
-	"raceTypeId": SceneCatalogLoader.DEFAULT_RACE_TYPE_ID,
-	"finishTypeId": SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID,
-	"activeFinishBinding": SceneCatalogLoader.BINDING_NATIVE,
+	"activeSceneId": "",
+	"activeSceneName": "",
+	"stageId": SceneCatalogLoader.DEFAULT_STAGE_ID,
+	"eventId": SceneCatalogLoader.DEFAULT_EVENT_ID,
+	"finaleId": SceneCatalogLoader.DEFAULT_FINALE_ID,
+	"activeFinaleBinding": SceneCatalogLoader.BINDING_NATIVE,
 	"paused": false,
-	"cameraMode": "tv",
+	"cameraMode": "auto",
 	"lightingMode": "day",
 	"sirenMode": "smart",
 	"emergencyLightsEnabled": true,
-	"simSpeed": 0.78,
+	"simSpeed": SceneCatalogLoader.DEFAULT_SIM_SPEED,
 	"muted": false,
-	"soundPack": "plastic-toy",
+	"soundPack": DomainTypes.DEFAULT_SOUND_PACK_ID,
 	"qualityMode": "auto",
 	"driveMode": DomainTypes.DEFAULT_DRIVE_MODE,
 	"embedded": false,
@@ -79,10 +79,10 @@ func setup_signals() -> void:
 	if _signals_connected:
 		return
 	_signals_connected = true
-	_web_bridge.load_preset_requested.connect(_on_load_preset)
+	_web_bridge.load_scene_requested.connect(_on_load_scene)
 	_web_bridge.set_scene_combo_requested.connect(_on_set_scene_combo)
 	_web_bridge.set_paused_requested.connect(_on_set_paused)
-	_web_bridge.next_show_requested.connect(_on_next_show)
+	_web_bridge.next_scene_requested.connect(_on_next_scene)
 	_web_bridge.shuffle_track_requested.connect(_on_shuffle_track)
 	_web_bridge.set_camera_mode_requested.connect(_on_set_camera_mode)
 	_web_bridge.set_custom_camera_requested.connect(_on_set_custom_camera)
@@ -139,12 +139,12 @@ func emit_round_finished(snapshot: SimTypes.RaceSnapshotData) -> void:
 func emit_ready() -> void:
 	if _web_bridge == null or not _web_bridge.is_emit_active():
 		return
-	var preset := _director.active_preset if _director != null else null
+	var scene := _director.active_scene if _director != null else null
 	_ready_payload["version"] = WebBridge.CONTRACT_VERSION
 	_ready_payload["embedded"] = _is_embedded()
 	_ready_payload["renderer"] = _get_active_renderer_name()
-	_ready_payload["activePresetId"] = preset.id if preset != null else ""
-	_ready_payload["activePresetName"] = preset.name if preset != null else ""
+	_ready_payload["activeSceneId"] = scene.id if scene != null else ""
+	_ready_payload["activeSceneName"] = scene.name if scene != null else ""
 	_web_bridge.emit_event("ready", _ready_payload)
 
 
@@ -154,21 +154,21 @@ func emit_state_changed() -> void:
 	_state_emit_epoch += 1
 	if not _web_bridge.is_emit_active():
 		return
-	var preset := _director.active_preset
-	_state_payload["activePresetId"] = preset.id if preset != null else ""
-	_state_payload["activePresetName"] = preset.name if preset != null else ""
-	_state_payload["locationId"] = preset.location_id if preset != null else SceneCatalogLoader.DEFAULT_LOCATION_ID
-	_state_payload["raceTypeId"] = preset.race_type_id if preset != null else SceneCatalogLoader.DEFAULT_RACE_TYPE_ID
-	_state_payload["finishTypeId"] = preset.finish_type_id if preset != null else SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID
-	_state_payload["activeFinishBinding"] = _director.get_active_finish_binding()
+	var scene := _director.active_scene
+	_state_payload["activeSceneId"] = scene.id if scene != null else ""
+	_state_payload["activeSceneName"] = scene.name if scene != null else ""
+	_state_payload["stageId"] = scene.stage_id if scene != null else SceneCatalogLoader.DEFAULT_STAGE_ID
+	_state_payload["eventId"] = scene.event_id if scene != null else SceneCatalogLoader.DEFAULT_EVENT_ID
+	_state_payload["finaleId"] = scene.finale_id if scene != null else SceneCatalogLoader.DEFAULT_FINALE_ID
+	_state_payload["activeFinaleBinding"] = _director.get_active_finale_binding()
 	_state_payload["paused"] = _director.is_paused
-	_state_payload["cameraMode"] = preset.camera_mode if preset != null else "tv"
-	_state_payload["lightingMode"] = preset.lighting_mode if preset != null else "day"
-	_state_payload["sirenMode"] = preset.siren_mode if preset != null else "smart"
-	_state_payload["emergencyLightsEnabled"] = preset.emergency_lights_enabled if preset != null else true
-	_state_payload["simSpeed"] = preset.sim_speed if preset != null else 0.78
+	_state_payload["cameraMode"] = scene.camera_mode if scene != null else "auto"
+	_state_payload["lightingMode"] = scene.lighting_mode if scene != null else "day"
+	_state_payload["sirenMode"] = scene.siren_mode if scene != null else "smart"
+	_state_payload["emergencyLightsEnabled"] = scene.emergency_lights_enabled if scene != null else true
+	_state_payload["simSpeed"] = scene.sim_speed if scene != null else SceneCatalogLoader.DEFAULT_SIM_SPEED
 	_state_payload["muted"] = _sound_engine.is_muted() if _sound_engine != null else false
-	_state_payload["soundPack"] = preset.sound_pack if preset != null else DomainTypes.DEFAULT_SOUND_PACK_ID
+	_state_payload["soundPack"] = scene.sound_pack if scene != null else DomainTypes.DEFAULT_SOUND_PACK_ID
 	_state_payload["qualityMode"] = _director.quality_mode
 	_state_payload["driveMode"] = _director.drive_mode
 	_state_payload["embedded"] = _is_embedded()
@@ -237,11 +237,11 @@ func _emit_diagnostics() -> void:
 	_web_bridge.emit_event("diagnostics", _diagnostics_payload)
 
 
-func _on_load_preset(preset_dict: Dictionary) -> void:
-	if _director == null or preset_dict.is_empty():
+func _on_load_scene(scene_dict: Dictionary) -> void:
+	if _director == null or scene_dict.is_empty():
 		return
 	var epoch_before: int = _state_emit_epoch
-	_director.load_preset(preset_dict)
+	_director.load_scene(scene_dict)
 	if _state_emit_epoch == epoch_before:
 		emit_state_changed()
 
@@ -267,11 +267,11 @@ func _on_set_paused(paused: bool) -> void:
 		emit_state_changed()
 
 
-func _on_next_show() -> void:
+func _on_next_scene() -> void:
 	if _director == null:
 		return
 	var epoch_before: int = _state_emit_epoch
-	_director.next_show()
+	_director.next_scene()
 	if _state_emit_epoch == epoch_before:
 		emit_state_changed()
 
@@ -286,20 +286,11 @@ func _on_shuffle_track() -> void:
 
 
 func _on_set_camera_mode(raw_mode: String) -> void:
-	if _director == null or _director.active_preset == null:
+	if _director == null or _director.active_scene == null:
 		return
-	var migrated: Dictionary = WebBridge.resolve_camera_mode_migration(raw_mode)
-	if migrated.is_empty():
-		return
-	var canonical: String = str(migrated.get("mode", ""))
+	var canonical: String = raw_mode.strip_edges()
 	if not (canonical in DomainTypes.CAMERA_MODES):
 		return
-	if migrated.has("orbitSpeed"):
-		if _director.active_preset.custom_camera == null:
-			_director.active_preset.custom_camera = PresetTypes.CustomCameraRigData.new()
-		_director.active_preset.custom_camera.motion = str(migrated.get("motion", "orbit"))
-		_director.active_preset.custom_camera.orbit_speed = float(migrated["orbitSpeed"])
-
 	var epoch_before: int = _state_emit_epoch
 	_director.set_camera_mode(canonical)
 	if _state_emit_epoch == epoch_before:
@@ -307,12 +298,12 @@ func _on_set_camera_mode(raw_mode: String) -> void:
 
 
 func _on_set_custom_camera(rig_json: String) -> void:
-	if _director == null or _director.active_preset == null:
+	if _director == null or _director.active_scene == null:
 		return
-	var sanitized := WebBridge.sanitize_custom_camera_json(rig_json, _director.active_preset.custom_camera)
+	var sanitized := WebBridge.sanitize_custom_camera_json(rig_json, _director.active_scene.custom_camera)
 	if sanitized == null:
 		return
-	_director.active_preset.custom_camera = sanitized
+	_director.active_scene.custom_camera = sanitized
 	emit_state_changed()
 
 
@@ -448,10 +439,10 @@ func _on_set_garage_view(view_dict: Dictionary) -> void:
 	_director.set_garage_view(view_dict)
 
 
-func _on_pulse_garage_siren(siren_kind: String) -> void:
+func _on_pulse_garage_siren(emergency_gear: String) -> void:
 	if _director == null:
 		return
-	_director.pulse_garage_siren(siren_kind)
+	_director.pulse_garage_siren(emergency_gear)
 
 
 func _on_exit_garage() -> void:

@@ -1,6 +1,6 @@
 class_name LocationBlueprint extends RefCounted
 ## Pure RefCounted spatial contract describing a racing location's bounds,
-## obstacle clearance volumes, landmark anchors, finish pads, and camera hints.
+## obstacle clearance volumes, landmark anchors, finale pads, and camera hints.
 ## Consumed by TrackRouter, TrackCircuitBuilder, CameraModes, and CameraOcclusionProber.
 
 
@@ -236,8 +236,8 @@ class LandmarkAnchor extends RefCounted:
 		return a
 
 
-class FinishPadSlot extends RefCounted:
-	var id: String = "finish-pad-default"
+class FinalePadSlot extends RefCounted:
+	var id: String = "finale-pad-default"
 	var entry_pos: Vector3 = Vector3.ZERO
 	var entry_yaw: float = 0.0
 	var pad_bounds: AABB = AABB(Vector3(-8.0, 0.0, -8.0), Vector3(16.0, 12.0, 16.0))
@@ -257,8 +257,8 @@ class FinishPadSlot extends RefCounted:
 		p_local_width: float = 0.0,
 		p_local_depth: float = 0.0,
 		p_entry_gap: float = 0.0
-	) -> FinishPadSlot:
-		var slot := FinishPadSlot.new()
+	) -> FinalePadSlot:
+		var slot := FinalePadSlot.new()
 		slot.id = p_id
 		slot.entry_pos = p_entry_pos
 		slot.entry_yaw = p_entry_yaw
@@ -283,14 +283,14 @@ class LocationSpatialBlueprint extends RefCounted:
 	var obstacles: Array[ObstacleVolume] = []
 	var anchors: Array[LandmarkAnchor] = []
 	var start_anchors: Array[PoseAnchor] = []
-	var finish_pads: Array[FinishPadSlot] = []
+	var finale_pads: Array[FinalePadSlot] = []
 	var camera_hints: LocationCameraHints = LocationCameraHints.new()
 
 	func has_capability(cap: String) -> bool:
 		return capabilities.has(cap)
 
 	func uses_spatial_routing() -> bool:
-		return is_enclosed or not obstacles.is_empty() or not anchors.is_empty() or not finish_pads.is_empty()
+		return is_enclosed or not obstacles.is_empty() or not anchors.is_empty() or not finale_pads.is_empty()
 
 	func is_point_inside_bounds(p: Vector3, pad_xz: float, pad_y_top: float = 1.6) -> bool:
 		var min_p: Vector3 = world_bounds.position

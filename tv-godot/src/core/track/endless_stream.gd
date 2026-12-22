@@ -26,7 +26,7 @@ class _StreamGenContext extends RefCounted:
 	var style: String = "mixed"
 	var elevation_profile: String = "rolling"
 	var last_feature: String = ""
-	var custom_track: PresetTypes.CustomTrackData = null
+	var custom_track: SceneTypes.CustomTrackData = null
 	var rng: DeterministicRng = null
 	var weights: PackedFloat64Array = PackedFloat64Array()
 
@@ -120,7 +120,7 @@ class _StreamDispatcher extends RefCounted:
 			ctx.weights[5] *= 0.55
 
 	func _weights_custom(ctx: _StreamGenContext) -> void:
-		var cfg: PresetTypes.CustomTrackData = ctx.custom_track if ctx.custom_track != null else TrackPresets.get_fallback_custom_track()
+		var cfg: SceneTypes.CustomTrackData = ctx.custom_track if ctx.custom_track != null else TrackPresets.get_fallback_custom_track()
 		ctx.weights[0] = float(cfg.slopes) if ctx.sim_y > 22.0 else float(cfg.slopes) * 0.45
 		ctx.weights[1] = float(cfg.straights)
 		ctx.weights[2] = float(cfg.hills)
@@ -310,7 +310,7 @@ static func create_initial_endless_course(
 	p_seed: int = 12345,
 	style: String = "mixed",
 	track_lanes: int = 2,
-	custom_track: PresetTypes.CustomTrackData = null,
+	custom_track: SceneTypes.CustomTrackData = null,
 	elevation_profile: String = "rolling"
 ) -> SimTypes.TrackCourseData:
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
@@ -369,7 +369,7 @@ static func create_initial_endless_course(
 	sc.elevation_profile = effective_elev
 	sc.last_feature = ""
 	if custom_track != null:
-		var ct := PresetTypes.CustomTrackData.new()
+		var ct := SceneTypes.CustomTrackData.new()
 		ct.from_dict(custom_track.to_dict())
 		sc.custom_track = ct
 

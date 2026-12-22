@@ -1,34 +1,7 @@
 class_name CarSpec extends RefCounted
+## Chassis-only physics derivation backed by SceneCatalogLoader (wheels are 100% cosmetic).
 
-const CHASSIS_SPEC_TABLE: Dictionary = {
-	"twin-mill": {"mass": 1.12, "drag": 0.0068, "downforce": 0.01, "grip": 0.96},
-	"apex-proto": {"mass": 0.94, "drag": 0.0056, "downforce": 0.015, "grip": 1.05},
-	"baja-gt": {"mass": 1.04, "drag": 0.0064, "downforce": 0.013, "grip": 1.1},
-	"police-cruiser": {"mass": 1.06, "drag": 0.0059, "downforce": 0.014, "grip": 1.08},
-	"fire-truck": {"mass": 1.24, "drag": 0.0067, "downforce": 0.013, "grip": 1.02},
-	"ambulance": {"mass": 1.14, "drag": 0.0064, "downforce": 0.013, "grip": 1.04},
-	"monster-truck": {"mass": 1.18, "drag": 0.0066, "downforce": 0.012, "grip": 1.12},
-	"santa-camper": {"mass": 1.12, "drag": 0.0063, "downforce": 0.013, "grip": 1.06},
-}
-
-const WHEEL_SPEC_TABLE: Dictionary = {
-	"chrome-5spoke": {"roll": 0.008, "drag_delta": 0.0, "grip": 1.02},
-	"gold-mesh": {"roll": 0.0088, "drag_delta": 0.0, "grip": 1.1},
-	"aero-disc": {"roll": 0.0066, "drag_delta": -0.0004, "grip": 0.96},
-	"redline": {"roll": 0.0072, "drag_delta": 0.0, "grip": 1.0},
-}
-
-const DEFAULT_WHEEL_TUNING: Dictionary = {"roll": 0.0082, "drag_delta": 0.0, "grip": 1.0}
-
-const PACE_TIME_SCALES: Dictionary = {
-	"chill": 0.5,
-	"gentle": 0.72,
-	"smooth": 0.98,
-}
-
-
-static func pace_time_scale(pace: String) -> float:
-	return float(PACE_TIME_SCALES.get(pace, 0.98))
+const BASE_ROLLING_COEFF: float = 0.0082
 
 
 static func speed_to_scale_kmh(speed_units_per_sec: float) -> float:
@@ -37,55 +10,25 @@ static func speed_to_scale_kmh(speed_units_per_sec: float) -> float:
 
 static func derive_car_physics_spec(
 	customization: SimTypes.CarCustomizationData,
-	_physics_config: PresetTypes.PhysicsConfigData = null
+	_physics_config: SceneTypes.PhysicsConfigData = null
 ) -> SimTypes.CarPhysicsSpecData:
 	var custom := customization if customization != null else CarPresets.default_player_car()
-	var chassis_tuning: Dictionary = CHASSIS_SPEC_TABLE.get(custom.chassis, CHASSIS_SPEC_TABLE["apex-proto"])
-	var wheel_tuning: Dictionary = WHEEL_SPEC_TABLE.get(custom.wheels, DEFAULT_WHEEL_TUNING)
-
-	var base_mass: float = float(chassis_tuning["mass"])
-	var base_drag: float = float(chassis_tuning["drag"]) + float(wheel_tuning["drag_delta"])
-	var base_downforce: float = float(chassis_tuning["downforce"])
-	var base_grip: float = float(chassis_tuning["grip"])
-
-	var wheel_roll: float = float(wheel_tuning["roll"])
-	var wheel_grip: float = float(wheel_tuning["grip"])
+	var cat := SceneCatalogLoader.load_catalog()
+	var chassis_meta := cat.get_chassis(custom.chassis) if cat != null else null
+	var p := chassis_meta.physics if chassis_meta != null else SceneCatalogLoader.ChassisPhysicsMeta.new()
 
 	var spec := SimTypes.CarPhysicsSpecData.new()
-	spec.mass = base_mass * lerpf(0.84, 1.24, custom.weight_bias)
-	spec.rolling_coeff = wheel_roll * lerpf(0.75, 1.25, custom.grip_bias)
-	spec.drag_coeff = maxf(0.0038, base_drag + lerpf(-0.0008, 0.0016, custom.downforce_bias))
-	spec.downforce_coeff = base_downforce * lerpf(0.65, 1.65, custom.downforce_bias)
-	spec.lateral_grip = base_grip * wheel_grip * lerpf(0.82, 1.28, custom.grip_bias)
-	spec.booster_efficiency = lerpf(1.06, 0.95, custom.weight_bias)
+	spec.mass = p.mass
+	spec.rolling_coeff = BASE_ROLLING_COEFF
+	spec.drag_coeff = maxf(0.0038, p.drag)
+	spec.downforce_coeff = p.downforce
+	spec.lateral_grip = p.grip
+	spec.booster_efficiency = 1.0
 	return spec
 
 
 static func compute_car_physics_spec(custom: SimTypes.CarCustomizationData) -> SimTypes.CarPhysicsSpecData:
 	return derive_car_physics_spec(custom, null)
-
-
-static func randomize_car_stats(
-	custom: SimTypes.CarCustomizationData,
-	randomize_parts: bool = false,
-	rng: DeterministicRng = null
-) -> SimTypes.CarCustomizationData:
-	var local_rng := rng if rng != null else DeterministicRng.new(12345)
-	var next := CarPresets.clone_customization(custom)
-	next.weight_bias = local_rng.next_float()
-	next.grip_bias = local_rng.next_float()
-	next.downforce_bias = local_rng.next_float()
-
-	if randomize_parts:
-		var c_idx := int(floor(local_rng.next_float() * float(DomainTypes.CHASSIS_IDS.size()))) % DomainTypes.CHASSIS_IDS.size()
-		var w_idx := int(floor(local_rng.next_float() * float(CarPresets.WHEEL_IDS.size()))) % CarPresets.WHEEL_IDS.size()
-		var t_idx := int(floor(local_rng.next_float() * float(CarPresets.WINDOW_TINT_PALETTE.size()))) % CarPresets.WINDOW_TINT_PALETTE.size()
-		next.chassis = DomainTypes.CHASSIS_IDS[c_idx]
-		next.wheels = CarPresets.WHEEL_IDS[w_idx]
-		next.window_tint_hex = str(CarPresets.WINDOW_TINT_PALETTE[t_idx]["hex"])
-		next.has_sunroof = local_rng.next_float() < 0.5
-
-	return next
 
 
 static func randomize_full_car(
@@ -94,24 +37,33 @@ static func randomize_full_car(
 ) -> SimTypes.CarCustomizationData:
 	var local_rng := rng if rng != null else DeterministicRng.new(12345)
 	var next := CarPresets.clone_customization(custom)
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat == null:
+		return next
 
-	var p_idx := int(floor(local_rng.next_float() * float(CarPresets.PAINT_PALETTE.size()))) % CarPresets.PAINT_PALETTE.size()
-	var t_idx := int(floor(local_rng.next_float() * float(CarPresets.WINDOW_TINT_PALETTE.size()))) % CarPresets.WINDOW_TINT_PALETTE.size()
-	var c_idx := int(floor(local_rng.next_float() * float(DomainTypes.CHASSIS_IDS.size()))) % DomainTypes.CHASSIS_IDS.size()
-	var l_idx := int(floor(local_rng.next_float() * float(DomainTypes.LIVERY_IDS.size()))) % DomainTypes.LIVERY_IDS.size()
-	var w_idx := int(floor(local_rng.next_float() * float(CarPresets.WHEEL_IDS.size()))) % CarPresets.WHEEL_IDS.size()
+	var chassis_ids := cat.get_chassis_ids()
+	var livery_ids := cat.get_livery_ids()
+	var wheel_ids := cat.get_wheel_ids()
+	var paint_palette := cat.car_options.paint_palette
+	var accent_palette := cat.car_options.accent_palette
 
-	var paint: Dictionary = CarPresets.PAINT_PALETTE[p_idx]
-	var tint: Dictionary = CarPresets.WINDOW_TINT_PALETTE[t_idx]
+	if not chassis_ids.is_empty():
+		var c_idx := int(floor(local_rng.next_float() * float(chassis_ids.size()))) % chassis_ids.size()
+		next.chassis = chassis_ids[c_idx]
+	if not paint_palette.is_empty():
+		var p_idx := int(floor(local_rng.next_float() * float(paint_palette.size()))) % paint_palette.size()
+		next.paint_hex = str(paint_palette[p_idx].get("hex", next.paint_hex))
+	if not accent_palette.is_empty():
+		var a_idx := int(floor(local_rng.next_float() * float(accent_palette.size()))) % accent_palette.size()
+		next.accent_hex = str(accent_palette[a_idx].get("hex", next.accent_hex))
+	if not livery_ids.is_empty():
+		var l_idx := int(floor(local_rng.next_float() * float(livery_ids.size()))) % livery_ids.size()
+		next.livery = livery_ids[l_idx]
+	if not wheel_ids.is_empty():
+		var w_idx := int(floor(local_rng.next_float() * float(wheel_ids.size()))) % wheel_ids.size()
+		next.wheels = wheel_ids[w_idx]
 
-	next.chassis = DomainTypes.CHASSIS_IDS[c_idx]
-	next.paint_hex = str(paint["hex"])
-	next.accent_hex = str(paint["accent"])
-	next.livery = DomainTypes.LIVERY_IDS[l_idx]
-	next.wheels = CarPresets.WHEEL_IDS[w_idx]
-	next.window_tint_hex = str(tint["hex"])
-	next.has_sunroof = local_rng.next_float() < 0.5
-	next.weight_bias = roundf(local_rng.next_float() * 20.0) / 20.0
-	next.grip_bias = roundf(local_rng.next_float() * 20.0) / 20.0
-	next.downforce_bias = roundf(local_rng.next_float() * 20.0) / 20.0
+	var ch_meta := cat.get_chassis(next.chassis)
+	var default_gear := str(ch_meta.default_slot.get("emergencyGear", "none")) if ch_meta != null else "none"
+	next.apply_emergency_gear(default_gear)
 	return next

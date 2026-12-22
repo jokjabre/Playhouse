@@ -10,8 +10,8 @@ var _world_root: Node3D = null
 var _camera: Camera3D = null
 var _env_registry: EnvironmentRegistry = null
 var _environment: EnvironmentProvider = null
-var _finish_rig_registry: FinishRigRegistry = null
-var _finish_rig: FinishRigProvider = null
+var _finale_rig_registry: FinaleRigRegistry = null
+var _finale_rig: FinaleRigProvider = null
 var _free_body_bridge: FreeBodyBridge = null
 var _track_renderer: TrackChunkRenderer = null
 var _car_renderer: CarMeshBuilder = null
@@ -24,7 +24,7 @@ var _garage_racers_buf: Array[SimTypes.RacerStateData] = []
 var _ui_layer: CanvasLayer = null
 var _hud: PresentationHud = null
 var _perf_profiler: PerfProfilerOverlay = null
-var _preset_picker: PresetPickerOverlay = null
+var _scene_picker: ScenePickerOverlay = null
 var _qr_overlay: QrOverlay = null
 
 var _http_transport: FirebaseRestClient.GodotHttpTransport = null
@@ -42,6 +42,7 @@ var _web_bridge_ctrl: WebBridgeController = WebBridgeController.new()
 
 var _visual_elapsed: float = 0.0
 var _was_paused: bool = false
+var _paused_before_scene_picker: bool = false
 var _pause_visual_dirty: bool = true
 var _hud_telemetry_timer: float = 0.0
 var _hud_telemetry_buf: Dictionary = {}
@@ -50,7 +51,7 @@ var _last_back_press_sec: float = -100.0
 var _phone_connected: bool = false
 var _embedded_mode: bool = false
 var _restoring_device_prefs: bool = false
-var _active_location_id: String = EnvironmentRegistry.DEFAULT_LOCATION_ID
+var _active_stage_id: String = SceneCatalogLoader.DEFAULT_STAGE_ID
 var _active_quality_profile: RenderQualityProfile = null
 
 var _hotkey_handlers: Dictionary[String, Callable] = {}
@@ -266,8 +267,8 @@ func get_presentation_hud() -> PresentationHud:
 	return _hud
 
 
-func get_preset_picker_overlay() -> PresetPickerOverlay:
-	return _preset_picker
+func get_scene_picker_overlay() -> ScenePickerOverlay:
+	return _scene_picker
 
 
 func get_qr_overlay() -> QrOverlay:
@@ -338,8 +339,8 @@ func set_embedded_mode(embedded: bool) -> void:
 			_perf_profiler.disable_profiler(true)
 		if _perf_scaler != null and _perf_scaler.get_fps_cap() != TvPerfScaler.FPS_CAP_OFF:
 			_perf_scaler.set_fps_cap(TvPerfScaler.FPS_CAP_OFF)
-		if _preset_picker != null and _preset_picker.is_open():
-			_preset_picker.close()
+		if _scene_picker != null and _scene_picker.is_open():
+			_scene_picker.close()
 		if _qr_overlay != null and _qr_overlay.is_open():
 			_qr_overlay.close()
 		if _hud != null:
@@ -377,20 +378,20 @@ func set_lighting_for_preview(mode: String) -> void:
 		_director.set_lighting_mode(mode)
 
 
-func load_preset_by_id(preset_id: String) -> bool:
+func load_scene_by_id(scene_id: String) -> bool:
 	if _director == null or _director.builtin_catalog == null:
 		return false
-	for p in _director.builtin_catalog.builtin_presets:
-		if p != null and p.id == preset_id:
-			_director.load_preset(p)
+	for s in _director.builtin_catalog.builtin_scenes:
+		if s != null and s.id == scene_id:
+			_director.load_scene(s)
 			return true
 	return false
 
 
-func open_preset_picker() -> void:
+func open_scene_picker() -> void:
 	if _embedded_mode:
 		return
-	if _preset_picker == null or _director == null:
+	if _scene_picker == null or _director == null:
 		return
 	_native_input.clear_all(_director, _embedded_mode)
 	if _perf_profiler != null and _perf_profiler.is_controls_open():
@@ -400,9 +401,12 @@ func open_preset_picker() -> void:
 	if _hud != null:
 		_hud.hide_controls()
 		_hud.visible = false
-	var catalog := _director.builtin_catalog if _director.builtin_catalog != null else PresetLoader.load_catalog()
-	var active_id: String = _director.active_preset.id if _director.active_preset != null else ""
-	_preset_picker.open(catalog.builtin_presets, active_id)
+	_paused_before_scene_picker = _director.is_paused
+	if not _director.is_paused:
+		_director.pause()
+	var catalog := _director.builtin_catalog if _director.builtin_catalog != null else SceneLoader.load_catalog()
+	var active_id: String = _director.active_scene.id if _director.active_scene != null else ""
+	_scene_picker.open(catalog.builtin_scenes, active_id)
 
 
 func open_qr_overlay(phone_connected: Variant = null) -> void:
@@ -413,8 +417,8 @@ func open_qr_overlay(phone_connected: Variant = null) -> void:
 	_native_input.clear_all(_director, _embedded_mode)
 	if _perf_profiler != null and _perf_profiler.is_controls_open():
 		_perf_profiler.set_controls_open(false)
-	if _preset_picker != null and _preset_picker.is_open():
-		_preset_picker.close()
+	if _scene_picker != null and _scene_picker.is_open():
+		_scene_picker.close()
 	if _hud != null:
 		_hud.hide_controls()
 		_hud.visible = false
@@ -439,8 +443,8 @@ func _can_check_for_updates() -> bool:
 
 
 func close_overlays() -> void:
-	if _preset_picker != null and _preset_picker.is_open():
-		_preset_picker.close()
+	if _scene_picker != null and _scene_picker.is_open():
+		_scene_picker.close()
 	if _qr_overlay != null and _qr_overlay.is_open():
 		_qr_overlay.close()
 	if _hud != null and not _embedded_mode and not _is_overlay_open():
@@ -461,10 +465,10 @@ func _setup_world_nodes() -> void:
 	_world_root.add_child(_camera)
 
 	_env_registry = EnvironmentRegistry.new()
-	_environment = _env_registry.create_provider(EnvironmentRegistry.DEFAULT_LOCATION_ID)
+	_environment = _env_registry.create_provider(SceneCatalogLoader.DEFAULT_STAGE_ID)
 	_world_root.add_child(_environment)
 
-	_finish_rig_registry = FinishRigRegistry.new()
+	_finale_rig_registry = FinaleRigRegistry.new()
 
 	_track_renderer = TrackChunkRenderer.new()
 	_world_root.add_child(_track_renderer)
@@ -505,8 +509,8 @@ func _apply_quality_profile(profile: RenderQualityProfile) -> void:
 	_active_quality_profile = profile
 	if _environment != null:
 		_environment.apply_quality_profile(profile)
-	if _finish_rig != null:
-		_finish_rig.apply_quality_profile(profile)
+	if _finale_rig != null:
+		_finale_rig.apply_quality_profile(profile)
 	if _track_renderer != null:
 		_track_renderer.apply_quality_profile(profile)
 	if _car_renderer != null:
@@ -518,16 +522,25 @@ func _apply_quality_profile(profile: RenderQualityProfile) -> void:
 	if _director != null:
 		_director.set_max_physics_substeps(profile.max_physics_substeps)
 		_director.set_physics_hz(profile.physics_hz)
-		_director.set_pose_interpolation_enabled(not profile.disable_pose_interp)
 		_director.set_max_active_cars(profile.max_active_cars)
+		_sync_pose_interpolation_policy()
 	_sync_perf_profiler_state()
 
 
-func _ensure_environment_for_location(location_id: String) -> void:
+func _sync_pose_interpolation_policy() -> void:
+	if _director == null:
+		return
+	var sim_speed: float = _director.active_scene.sim_speed if _director.active_scene != null else SceneCatalogLoader.DEFAULT_SIM_SPEED
+	var profile_allows: bool = _active_quality_profile == null or not _active_quality_profile.disable_pose_interp
+	# Keep pose interpolation active during slow-motion playback (< 0.85x) so cars never judder.
+	_director.set_pose_interpolation_enabled(profile_allows or sim_speed < 0.85)
+
+
+func _ensure_environment_for_stage(stage_id: String) -> void:
 	if _env_registry == null or _world_root == null:
 		return
-	var resolved_id: String = _env_registry.resolve_location_id(location_id)
-	if _environment != null and _active_location_id == resolved_id:
+	var resolved_id: String = _env_registry.resolve_location_id(stage_id)
+	if _environment != null and _active_stage_id == resolved_id:
 		return
 	if _environment != null:
 		_environment.teardown_environment()
@@ -535,7 +548,7 @@ func _ensure_environment_for_location(location_id: String) -> void:
 			_world_root.remove_child(_environment)
 		_environment.queue_free()
 	_environment = _env_registry.create_provider(resolved_id)
-	_active_location_id = resolved_id
+	_active_stage_id = resolved_id
 	_world_root.add_child(_environment)
 	_world_root.move_child(_environment, 1)
 	if _active_quality_profile != null:
@@ -551,7 +564,7 @@ func _setup_ui_nodes() -> void:
 	_hud = PresentationHud.new()
 	_hud.pause_play_requested.connect(_on_ui_pause_play)
 	_hud.next_requested.connect(_on_ui_next)
-	_hud.presets_requested.connect(open_preset_picker)
+	_hud.scenes_requested.connect(open_scene_picker)
 	_hud.qr_requested.connect(open_qr_overlay)
 	_hud.sound_pack_cycle_requested.connect(_on_ui_sound_pack_cycle)
 	_hud.drive_mode_toggle_requested.connect(_on_ui_drive_mode_toggle)
@@ -567,11 +580,11 @@ func _setup_ui_nodes() -> void:
 	_perf_profiler.controls_bar_closed.connect(_on_perf_controls_bar_closed)
 	_ui_layer.add_child(_perf_profiler)
 
-	_preset_picker = PresetPickerOverlay.new()
-	_preset_picker.preset_chosen.connect(_on_ui_preset_chosen)
-	_preset_picker.mix_combo_requested.connect(_on_ui_mix_scene_combo)
-	_preset_picker.closed.connect(_on_overlay_closed)
-	_ui_layer.add_child(_preset_picker)
+	_scene_picker = ScenePickerOverlay.new()
+	_scene_picker.scene_chosen.connect(_on_ui_scene_chosen)
+	_scene_picker.mix_combo_requested.connect(_on_ui_mix_scene_combo)
+	_scene_picker.closed.connect(_on_scene_picker_closed)
+	_ui_layer.add_child(_scene_picker)
 
 	_qr_overlay = QrOverlay.new()
 	_qr_overlay.closed.connect(_on_overlay_closed)
@@ -597,7 +610,7 @@ func _setup_remote_and_director() -> void:
 		_update_checker.check_for_updates()
 
 	_director = ShowDirector.new()
-	_director.preset_loaded.connect(_on_preset_loaded)
+	_director.scene_loaded.connect(_on_scene_loaded)
 	_director.course_built.connect(_on_course_built)
 	_director.lighting_changed.connect(_on_lighting_changed)
 	_director.siren_changed.connect(_on_siren_changed)
@@ -667,16 +680,16 @@ func _hotkey_pause() -> void:
 
 func _hotkey_next() -> void:
 	if _director != null:
-		_director.next_show()
+		_director.next_scene()
 	if _hud != null and not _is_overlay_open():
 		_hud.show_controls(PresentationHud.BTN_NEXT)
 
 
 func _hotkey_presets() -> void:
-	if _preset_picker != null and _preset_picker.is_open():
-		_preset_picker.close()
+	if _scene_picker != null and _scene_picker.is_open():
+		_scene_picker.close()
 	else:
-		open_preset_picker()
+		open_scene_picker()
 
 
 func _hotkey_qr() -> void:
@@ -696,7 +709,7 @@ func _hotkey_perf() -> void:
 
 
 func _is_overlay_open() -> bool:
-	var picker_open: bool = _preset_picker != null and _preset_picker.is_open()
+	var picker_open: bool = _scene_picker != null and _scene_picker.is_open()
 	var qr_open: bool = _qr_overlay != null and _qr_overlay.is_open()
 	var perf_controls_open: bool = _perf_profiler != null and _perf_profiler.is_controls_open()
 	return picker_open or qr_open or perf_controls_open
@@ -713,8 +726,8 @@ func _is_dpad_wake_action(event: InputEvent) -> bool:
 
 
 func _handle_back_action() -> void:
-	if _preset_picker != null and _preset_picker.is_open():
-		_preset_picker.close()
+	if _scene_picker != null and _scene_picker.is_open():
+		_scene_picker.close()
 		_last_back_press_sec = -100.0
 		return
 	if _qr_overlay != null and _qr_overlay.is_open():
@@ -809,10 +822,10 @@ func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> voi
 			)
 		return
 
-	var preset := _director.active_preset
-	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
-	var emergency_lights: bool = preset.emergency_lights_enabled if preset != null else true
-	var sim_speed: float = preset.sim_speed if preset != null else 1.0
+	var scene := _director.active_scene
+	var lighting_mode: String = scene.lighting_mode if scene != null else "day"
+	var emergency_lights: bool = scene.emergency_lights_enabled if scene != null else true
+	var sim_speed: float = scene.sim_speed if scene != null else SceneCatalogLoader.DEFAULT_SIM_SPEED
 
 	if _environment != null:
 		_environment.update_sun_target(pose.look_at)
@@ -832,8 +845,8 @@ func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> voi
 			emergency_lights
 		)
 
-	if _finish_rig != null:
-		_finish_rig.update_rig(visual_dt)
+	if _finale_rig != null:
+		_finale_rig.update_rig(visual_dt)
 
 	if _free_body_bridge != null and _free_body_bridge.is_active():
 		_free_body_bridge.sync_to_racers(_director.racers)
@@ -842,32 +855,25 @@ func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> voi
 		_particle_pool.step(visual_dt)
 
 
-func _on_preset_loaded(preset: PresetTypes.ShowPresetData) -> void:
+func _on_scene_loaded(scene: SceneTypes.SceneData) -> void:
 	_pause_visual_dirty = true
+	_sync_pose_interpolation_policy()
 	if _hud != null:
-		_hud.set_show_info(preset, _director.is_paused)
-	if _sound_engine != null and preset != null:
-		_sound_engine.set_siren_mode(preset.siren_mode)
-		_sound_engine.set_sound_pack(preset.sound_pack)
+		_hud.set_show_info(scene, _director.is_paused)
+	if _sound_engine != null and scene != null:
+		_sound_engine.set_siren_mode(scene.siren_mode)
+		_sound_engine.set_sound_pack(scene.sound_pack)
 	_sync_perf_profiler_state()
 
 
 func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
 	_pause_visual_dirty = true
-	var preset := _director.active_preset
-	var physics_cfg: PresetTypes.PhysicsConfigData = preset.physics if preset != null else null
-	var lighting_mode: String = preset.lighting_mode if preset != null else "day"
-	var location_id: String = EnvironmentRegistry.DEFAULT_LOCATION_ID
-	if preset != null:
-		if not preset.location_id.is_empty():
-			location_id = preset.location_id
-		elif preset.extra_fields != null:
-			location_id = str(preset.extra_fields.get(
-				"locationId",
-				preset.extra_fields.get("location_id", EnvironmentRegistry.DEFAULT_LOCATION_ID)
-			))
+	var scene := _director.active_scene
+	var physics_cfg: SceneTypes.PhysicsConfigData = scene.physics if scene != null else null
+	var lighting_mode: String = scene.lighting_mode if scene != null else "day"
+	var stage_id: String = scene.stage_id if (scene != null and not scene.stage_id.is_empty()) else SceneCatalogLoader.DEFAULT_STAGE_ID
 
-	_ensure_environment_for_location(location_id)
+	_ensure_environment_for_stage(stage_id)
 	_sim_fx.refresh_emergency_siren_cache(racers)
 
 	if _environment != null:
@@ -879,55 +885,55 @@ func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
 		_car_renderer.setup_pack(racers, physics_cfg, lighting_mode)
 	if _particle_pool != null:
 		_particle_pool.clear()
-	_rebuild_finish_rig_and_physics_bridge(course, preset, lighting_mode)
-	if _hud != null and preset != null:
-		_hud.set_show_info(preset, _director.is_paused)
+	_rebuild_finale_rig_and_physics_bridge(course, scene, lighting_mode)
+	if _hud != null and scene != null:
+		_hud.set_show_info(scene, _director.is_paused)
 
 
-func _rebuild_finish_rig_and_physics_bridge(
+func _rebuild_finale_rig_and_physics_bridge(
 	course: SimTypes.TrackCourseData,
-	preset: PresetTypes.ShowPresetData,
+	scene: SceneTypes.SceneData,
 	lighting_mode: String
 ) -> void:
-	if _finish_rig != null:
-		_finish_rig.teardown_rig()
-		if _finish_rig.get_parent() == _world_root:
-			_world_root.remove_child(_finish_rig)
-		_finish_rig.queue_free()
-		_finish_rig = null
+	if _finale_rig != null:
+		_finale_rig.teardown_rig()
+		if _finale_rig.get_parent() == _world_root:
+			_world_root.remove_child(_finale_rig)
+		_finale_rig.queue_free()
+		_finale_rig = null
 
-	var ctrl: FinishController = _director.get_active_finish_controller() if _director != null else null
-	var finish_pad: LocationBlueprint.FinishPadSlot = _director.get_active_finish_pad() if _director != null else null
-	var binding: String = _director.get_active_finish_binding() if _director != null else FinishTypes.BINDING_NATIVE
-	var finish_id: String = ctrl.get_id() if ctrl != null else (preset.finish_type_id if preset != null else FinishControllerRegistry.DEFAULT_FINISH_ID)
-	var finish_cfg: Dictionary = preset.finish_config if preset != null else {}
+	var ctrl: FinaleController = _director.get_active_finale_controller() if _director != null else null
+	var finale_pad: LocationBlueprint.FinalePadSlot = _director.get_active_finale_pad() if _director != null else null
+	var binding: String = _director.get_active_finale_binding() if _director != null else FinaleTypes.BINDING_NATIVE
+	var finale_id: String = ctrl.get_id() if ctrl != null else (scene.finale_id if scene != null else FinaleControllerRegistry.DEFAULT_FINALE_ID)
+	var finale_cfg: Dictionary = scene.finale_config if scene != null else {}
 
-	if _finish_rig_registry != null and _world_root != null:
-		_finish_rig = _finish_rig_registry.create_rig(finish_id)
-		_finish_rig.name = "ActiveFinishRig"
-		_world_root.add_child(_finish_rig)
-		_finish_rig.setup_rig(course, finish_pad, binding, finish_cfg, lighting_mode)
+	if _finale_rig_registry != null and _world_root != null:
+		_finale_rig = _finale_rig_registry.create_rig(finale_id)
+		_finale_rig.name = "ActiveFinaleRig"
+		_world_root.add_child(_finale_rig)
+		_finale_rig.setup_rig(course, finale_pad, binding, finale_cfg, lighting_mode)
 		if _active_quality_profile != null:
-			_finish_rig.apply_quality_profile(_active_quality_profile)
+			_finale_rig.apply_quality_profile(_active_quality_profile)
 
 	if _free_body_bridge != null:
 		var env_needs_3d: bool = _environment != null and _environment.requires_3d_physics()
 		var needs_3d_physics: bool = (ctrl != null and ctrl.uses_3d_physics()) or env_needs_3d
-		_free_body_bridge.activate(finish_pad, needs_3d_physics)
+		_free_body_bridge.activate(finale_pad, needs_3d_physics)
 
 
 func _on_lighting_changed(lighting_mode: String) -> void:
-	var cfg: PresetTypes.PhysicsConfigData = _director.active_preset.physics if _director.active_preset != null else null
+	var cfg: SceneTypes.PhysicsConfigData = _director.active_scene.physics if _director.active_scene != null else null
 	_apply_live_visuals(cfg, lighting_mode)
-	if _hud != null and _director.active_preset != null:
-		_hud.set_show_info(_director.active_preset, _director.is_paused)
+	if _hud != null and _director.active_scene != null:
+		_hud.set_show_info(_director.active_scene, _director.is_paused)
 
 
-func _on_visuals_changed(physics_cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> void:
+func _on_visuals_changed(physics_cfg: SceneTypes.PhysicsConfigData, lighting_mode: String) -> void:
 	_apply_live_visuals(physics_cfg, lighting_mode)
 
 
-func _apply_live_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> void:
+func _apply_live_visuals(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String) -> void:
 	_pause_visual_dirty = true
 	if _environment != null:
 		_environment.apply_lighting(lighting_mode, cfg)
@@ -944,15 +950,15 @@ func _teardown_race_world() -> void:
 			_environment.get_parent().remove_child(_environment)
 		_environment.queue_free()
 		_environment = null
-		_active_location_id = ""
+		_active_stage_id = ""
 	if _track_renderer != null:
 		_track_renderer.teardown()
-	if _finish_rig != null:
-		_finish_rig.teardown_rig()
-		if _finish_rig.get_parent() != null:
-			_finish_rig.get_parent().remove_child(_finish_rig)
-		_finish_rig.queue_free()
-		_finish_rig = null
+	if _finale_rig != null:
+		_finale_rig.teardown_rig()
+		if _finale_rig.get_parent() != null:
+			_finale_rig.get_parent().remove_child(_finale_rig)
+		_finale_rig.queue_free()
+		_finale_rig = null
 	if _free_body_bridge != null:
 		_free_body_bridge.activate(null, false)
 	if _particle_pool != null:
@@ -963,8 +969,8 @@ func _teardown_race_world() -> void:
 		_sound_engine.silence_continuous()
 
 
-func _build_showroom_physics_cfg(lighting_mode: String) -> PresetTypes.PhysicsConfigData:
-	var cfg := PresetTypes.PhysicsConfigData.new()
+func _build_showroom_physics_cfg(lighting_mode: String) -> SceneTypes.PhysicsConfigData:
+	var cfg := SceneTypes.PhysicsConfigData.new()
 	cfg.lighting_mode = lighting_mode
 	cfg.visual_sun_intensity = 0.92 if lighting_mode == "day" else 0.55
 	cfg.visual_ambient_intensity = 1.05 if lighting_mode == "day" else 0.72
@@ -974,7 +980,7 @@ func _build_showroom_physics_cfg(lighting_mode: String) -> PresetTypes.PhysicsCo
 	return cfg
 
 
-func _on_garage_entered(car: SimTypes.CarCustomizationData, view_state: Dictionary) -> void:
+func _on_garage_entered(_car: SimTypes.CarCustomizationData, view_state: Dictionary) -> void:
 	_teardown_race_world()
 	var lighting_mode := str(view_state.get("lightingMode", "day"))
 
@@ -991,11 +997,10 @@ func _on_garage_entered(car: SimTypes.CarCustomizationData, view_state: Dictiona
 	if _car_renderer != null and not _garage_racers_buf.is_empty():
 		var cfg := _build_showroom_physics_cfg(lighting_mode)
 		_car_renderer.setup_pack(_garage_racers_buf, cfg, lighting_mode)
-		var tint_col := Color.from_string(car.window_tint_hex, CarMaterials.DEFAULT_GLASS_TINT_COLOR)
-		_car_renderer.set_exact_window_tint(true, tint_col)
+		_car_renderer.set_exact_window_tint(true, CarMaterials.DEFAULT_GLASS_TINT_COLOR)
 
 
-func _on_garage_car_updated(car: SimTypes.CarCustomizationData) -> void:
+func _on_garage_car_updated(_car: SimTypes.CarCustomizationData) -> void:
 	_garage_racers_buf.clear()
 	var r := _director.get_garage_racer()
 	if r != null:
@@ -1005,8 +1010,7 @@ func _on_garage_car_updated(car: SimTypes.CarCustomizationData) -> void:
 		var lighting_mode := str(vstate.get("lightingMode", "day"))
 		var cfg := _build_showroom_physics_cfg(lighting_mode)
 		_car_renderer.setup_pack(_garage_racers_buf, cfg, lighting_mode)
-		var tint_col := Color.from_string(car.window_tint_hex, CarMaterials.DEFAULT_GLASS_TINT_COLOR)
-		_car_renderer.set_exact_window_tint(true, tint_col)
+		_car_renderer.set_exact_window_tint(true, CarMaterials.DEFAULT_GLASS_TINT_COLOR)
 
 
 func _on_garage_view_changed(view_state: Dictionary) -> void:
@@ -1097,7 +1101,7 @@ func _on_remote_status_changed(_status: String, _room_code: String) -> void:
 	_sync_remote_ui()
 
 
-func _on_remote_command_received(_cmd: PresetTypes.RemoteCommandData) -> void:
+func _on_remote_command_received(_cmd: SceneTypes.RemoteCommandData) -> void:
 	_phone_connected = true
 	if _remote_receiver != null:
 		_remote_receiver.set_client_active(true)
@@ -1139,58 +1143,72 @@ func _on_ui_pause_play() -> void:
 
 func _on_ui_next() -> void:
 	if _director != null:
-		_director.next_show()
+		_director.next_scene()
 
 
-func _on_ui_preset_chosen(preset: PresetTypes.ShowPresetData) -> void:
-	if _director != null and preset != null:
-		_director.load_preset(preset)
+func _on_ui_scene_chosen(scene: SceneTypes.SceneData) -> void:
+	if _director != null and scene != null:
+		_director.load_scene(scene)
+		_director.resume()
 
 
 func _on_ui_mix_scene_combo() -> void:
 	if _director == null:
 		return
 	var catalog := SceneCatalogLoader.load_catalog()
-	var current_loc := _director.active_preset.location_id if _director.active_preset != null else SceneCatalogLoader.DEFAULT_LOCATION_ID
-	var current_race := _director.active_preset.race_type_id if _director.active_preset != null else SceneCatalogLoader.DEFAULT_RACE_TYPE_ID
-	var current_fin := _director.active_preset.finish_type_id if _director.active_preset != null else SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID
+	var active := _director.active_scene
+	var current_stage := active.stage_id if active != null else SceneCatalogLoader.DEFAULT_STAGE_ID
+	var current_event := active.event_id if active != null else SceneCatalogLoader.DEFAULT_EVENT_ID
+	var current_fin := active.finale_id if active != null else SceneCatalogLoader.DEFAULT_FINALE_ID
 
-	var fin_pool: Array[SceneCatalogLoader.FinishTypeMeta] = []
-	for ft in catalog.finish_types:
-		if ft != null and ft.id != FinishControllerRegistry.ENDLESS_FINISH_ID:
-			fin_pool.append(ft)
+	var fin_pool: Array[SceneCatalogLoader.FinaleMeta] = []
+	for fn in catalog.finales:
+		if fn != null and fn.id != SceneCatalogLoader.NONE_FINALE_ID:
+			fin_pool.append(fn)
 	if fin_pool.is_empty():
-		fin_pool = catalog.finish_types
+		fin_pool = catalog.finales
 
-	var loc_idx: int = randi() % maxi(1, catalog.locations.size())
-	var race_idx: int = randi() % maxi(1, catalog.race_types.size())
+	var event_idx: int = randi() % maxi(1, catalog.events.size())
+	var next_event := catalog.events[event_idx] if not catalog.events.is_empty() else null
+
+	var valid_stages: Array[SceneCatalogLoader.StageMeta] = []
+	for st in catalog.stages:
+		if st != null and (next_event == null or EnvelopeResolver.is_stage_allowed_for_event(st, next_event, catalog)):
+			valid_stages.append(st)
+	if valid_stages.is_empty():
+		valid_stages = catalog.stages
+
+	var stage_idx: int = randi() % maxi(1, valid_stages.size())
 	var fin_idx: int = randi() % maxi(1, fin_pool.size())
 
-	var next_loc := catalog.locations[loc_idx] if not catalog.locations.is_empty() else null
-	var next_race := catalog.race_types[race_idx] if not catalog.race_types.is_empty() else null
+	var next_stage := valid_stages[stage_idx] if not valid_stages.is_empty() else null
 	var next_fin := fin_pool[fin_idx] if not fin_pool.is_empty() else null
 
-	var next_loc_id := next_loc.id if next_loc != null else current_loc
-	var next_race_id := next_race.id if next_race != null else current_race
+	var next_stage_id := next_stage.id if next_stage != null else current_stage
+	var next_event_id := next_event.id if next_event != null else current_event
 	var next_fin_id := next_fin.id if next_fin != null else current_fin
+	if next_event != null and next_event.topology == "endless":
+		next_fin_id = SceneCatalogLoader.NONE_FINALE_ID
+		next_fin = catalog.get_finale(next_fin_id)
 
-	if next_loc_id == current_loc and next_race_id == current_race and next_fin_id == current_fin:
-		if fin_pool.size() > 1:
+	if next_stage_id == current_stage and next_event_id == current_event and next_fin_id == current_fin:
+		if next_event != null and next_event.topology != "endless" and fin_pool.size() > 1:
 			next_fin = fin_pool[(fin_idx + 1) % fin_pool.size()]
 			next_fin_id = next_fin.id
-		elif catalog.race_types.size() > 1:
-			next_race = catalog.race_types[(race_idx + 1) % catalog.race_types.size()]
-			next_race_id = next_race.id
+		elif catalog.events.size() > 1:
+			next_event = catalog.events[(event_idx + 1) % catalog.events.size()]
+			next_event_id = next_event.id
 
-	var rule_cfg: Dictionary = next_race.default_rule_config.duplicate(true) if next_race != null else {}
-	var fin_cfg: Dictionary = next_fin.default_finish_config.duplicate(true) if next_fin != null else {}
+	var rule_cfg: Dictionary = next_event.default_rule_config.duplicate(true) if next_event != null else {}
+	var fin_cfg: Dictionary = next_fin.default_finale_config.duplicate(true) if next_fin != null else {}
 	_director.set_scene_combo({
-		"locationId": next_loc_id,
-		"raceTypeId": next_race_id,
-		"finishTypeId": next_fin_id,
+		"stageId": next_stage_id,
+		"eventId": next_event_id,
+		"finaleId": next_fin_id,
 		"ruleConfig": rule_cfg,
-		"finishConfig": fin_cfg,
+		"finaleConfig": fin_cfg,
 	})
+	_director.resume()
 
 
 func _on_ui_sound_pack_cycle() -> void:
@@ -1259,13 +1277,19 @@ func _sync_perf_profiler_state() -> void:
 	var prof: RenderQualityProfile = _perf_scaler.get_quality_profile() if _perf_scaler != null else _active_quality_profile
 	var eff_scale: float = _perf_scaler.get_effective_viewport_scale(vp_size) if _perf_scaler != null else 1.0
 	var fps_cap: int = _perf_scaler.get_fps_cap() if _perf_scaler != null else TvPerfScaler.FPS_CAP_OFF
-	var preset_lbl: String = ""
-	if _director != null and _director.active_preset != null:
-		var p := _director.active_preset
-		var active_cars: int = _director.racers.size() if not _director.racers.is_empty() else p.car_count
-		preset_lbl = "%s (%dc %s)" % [p.name, active_cars, p.lighting_mode.capitalize()]
+	var scene_lbl: String = ""
+	if _director != null and _director.active_scene != null:
+		var s := _director.active_scene
+		var active_cars: int = _director.racers.size() if not _director.racers.is_empty() else s.car_count
+		scene_lbl = "%s (%dc %s)" % [s.name, active_cars, s.lighting_mode.capitalize()]
 	var phys_hz: float = _director.get_physics_hz() if _director != null else 120.0
-	_perf_profiler.sync_runtime_state(q_mode, prof, eff_scale, vp_size, preset_lbl, phys_hz, fps_cap)
+	_perf_profiler.sync_runtime_state(q_mode, prof, eff_scale, vp_size, scene_lbl, phys_hz, fps_cap)
+
+
+func _on_scene_picker_closed() -> void:
+	if _director != null and not _paused_before_scene_picker and _director.is_paused:
+		_director.resume()
+	_on_overlay_closed()
 
 
 func _on_overlay_closed() -> void:
@@ -1300,7 +1324,8 @@ func _on_camera_mode_changed(_mode: String) -> void:
 	_pause_visual_dirty = true
 
 
-func _on_director_remote_state_updated(_room_state: PresetTypes.RemoteRoomStateData) -> void:
+func _on_director_remote_state_updated(_room_state: SceneTypes.RemoteRoomStateData) -> void:
+	_sync_pose_interpolation_policy()
 	_web_bridge_ctrl.emit_state_changed()
 
 

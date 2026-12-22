@@ -1,62 +1,19 @@
 class_name DomainTypes extends RefCounted
-
-const CHASSIS_IDS: Array[String] = [
-	"twin-mill",
-	"apex-proto",
-	"baja-gt",
-	"police-cruiser",
-	"fire-truck",
-	"ambulance",
-	"monster-truck",
-	"santa-camper"
-]
-
-const LIVERY_IDS: Array[String] = [
-	"clean",
-	"rally-stripes",
-	"flames",
-	"checkered",
-	"police",
-	"fire-rescue",
-	"ambulance"
-]
-
-const LIGHTBAR_KINDS: Array[String] = [
-	"none",
-	"police-rb",
-	"fire-red",
-	"ambulance-rbw",
-	"amber-hazard"
-]
-
-const SIREN_KINDS: Array[String] = [
-	"none",
-	"police",
-	"fire",
-	"ambulance"
-]
+## Engine/UI-scoped enum constants. All catalog-backed domain IDs (chassis,
+## liveries, wheels, emergencyGear, slotModes, fleets, soundPacks, stages,
+## events, finales, trackStyles, elevations) live solely in scene-catalog.json
+## via SceneCatalogLoader.
 
 const SIREN_MODES: Array[String] = [
 	"off",
 	"smart",
-	"continuous"
+	"continuous",
 ]
 
 const LIGHTING_MODES: Array[String] = [
 	"day",
 	"sunset",
-	"night"
-]
-
-const FLEET_IDS: Array[String] = [
-	"rainbow",
-	"police-chase",
-	"fire-rescue",
-	"emergency-mix",
-	"muscle-monster",
-	"all-police",
-	"christmas-campers",
-	"custom"
+	"night",
 ]
 
 const CAMERA_MODES: Array[String] = [
@@ -66,21 +23,10 @@ const CAMERA_MODES: Array[String] = [
 	"front",
 	"flyby",
 	"hood",
-	"custom"
-]
-
-const START_MODES: Array[String] = [
-	"race",
-	"show"
+	"custom",
 ]
 
 const DEFAULT_SOUND_PACK_ID: String = "plastic-toy"
-
-const SOUND_PACK_IDS: Array[String] = [
-	"plastic-toy",
-	"diecast-metal",
-	"real-cars"
-]
 
 const DEFAULT_QUALITY_MODE: String = "auto"
 
@@ -88,7 +34,7 @@ const QUALITY_MODES: Array[String] = [
 	"auto",
 	"tv-low",
 	"medium",
-	"high"
+	"high",
 ]
 
 const DEFAULT_DRIVE_MODE: String = "simple"
@@ -96,7 +42,7 @@ const DEFAULT_DRIVE_MODE: String = "simple"
 const DRIVE_MODES: Array[String] = [
 	"auto",
 	"simple",
-	"expert"
+	"expert",
 ]
 
 const DEFAULT_DRIVE_CAMERA_MODE: String = "chase-close"
@@ -104,6 +50,5 @@ const DEFAULT_DRIVE_CAMERA_MODE: String = "chase-close"
 const DRIVE_CAMERA_MODES: Array[String] = [
 	"chase-close",
 	"chase-far",
-	"hood"
+	"hood",
 ]
-

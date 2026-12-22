@@ -7,28 +7,46 @@ class CarCustomizationData extends RefCounted:
 	var accent_hex: String = "#35AEE0"
 	var livery: String = "clean"
 	var wheels: String = "chrome-5spoke"
-	var window_tint_hex: String = "#222222"
-	var has_sunroof: bool = false
-	var weight_bias: float = 0.5
-	var grip_bias: float = 0.5
-	var downforce_bias: float = 0.5
+	var emergency_gear: String = "none"
 	var lightbar: String = "none"
 	var siren_kind: String = "none"
 
+	func apply_emergency_gear(gear_id: String) -> void:
+		var cat := SceneCatalogLoader.load_catalog()
+		var meta := cat.get_emergency_gear(gear_id) if cat != null else null
+		if meta != null:
+			emergency_gear = meta.id
+			lightbar = meta.lightbar
+			siren_kind = meta.siren_kind
+		else:
+			emergency_gear = "none"
+			lightbar = "none"
+			siren_kind = "none"
+
 	func from_dict(d: Dictionary) -> CarCustomizationData:
-		name = d.get("name", name)
-		chassis = d.get("chassis", chassis)
-		paint_hex = d.get("paintHex", d.get("paint_hex", paint_hex))
-		accent_hex = d.get("accentHex", d.get("accent_hex", accent_hex))
-		livery = d.get("livery", livery)
-		wheels = d.get("wheels", wheels)
-		window_tint_hex = d.get("windowTintHex", d.get("window_tint_hex", window_tint_hex))
-		has_sunroof = d.get("hasSunroof", d.get("has_sunroof", has_sunroof))
-		weight_bias = d.get("weightBias", d.get("weight_bias", weight_bias))
-		grip_bias = d.get("gripBias", d.get("grip_bias", grip_bias))
-		downforce_bias = d.get("downforceBias", d.get("downforce_bias", downforce_bias))
-		lightbar = d.get("lightbar", lightbar)
-		siren_kind = d.get("sirenKind", d.get("siren_kind", siren_kind))
+		name = str(d.get("name", name))
+		chassis = str(d.get("chassis", chassis))
+		paint_hex = str(d.get("paintHex", d.get("paint_hex", paint_hex)))
+		accent_hex = str(d.get("accentHex", d.get("accent_hex", accent_hex)))
+		livery = str(d.get("livery", livery))
+		wheels = str(d.get("wheels", wheels))
+		if d.has("emergencyGear") or d.has("emergency_gear"):
+			apply_emergency_gear(str(d.get("emergencyGear", d.get("emergency_gear", "none"))))
+		elif d.has("lightbar") or d.has("sirenKind") or d.has("siren_kind"):
+			var lb := str(d.get("lightbar", "none"))
+			var sr := str(d.get("sirenKind", d.get("siren_kind", "none")))
+			if lb == "police-rb" or sr == "police":
+				apply_emergency_gear("police")
+			elif lb == "fire-red" or sr == "fire":
+				apply_emergency_gear("fire")
+			elif lb == "ambulance-rbw" or sr == "ambulance":
+				apply_emergency_gear("ambulance")
+			elif lb == "amber-hazard":
+				apply_emergency_gear("hazard")
+			else:
+				apply_emergency_gear("none")
+		else:
+			apply_emergency_gear(emergency_gear)
 		return self
 
 	func to_dict() -> Dictionary:
@@ -39,13 +57,9 @@ class CarCustomizationData extends RefCounted:
 			"accentHex": accent_hex,
 			"livery": livery,
 			"wheels": wheels,
-			"windowTintHex": window_tint_hex,
-			"hasSunroof": has_sunroof,
-			"weightBias": weight_bias,
-			"gripBias": grip_bias,
-			"downforceBias": downforce_bias,
+			"emergencyGear": emergency_gear,
 			"lightbar": lightbar,
-			"sirenKind": siren_kind
+			"sirenKind": siren_kind,
 		}
 
 
@@ -277,16 +291,16 @@ class TrackCourseData extends RefCounted:
 	var is_endless_demo: bool = false
 	var seed: int = 12345
 	var is_procedural: bool = true
-	var topology: String = "open-ended" # "open-ended" | "closed-circuit"
+	var topology: String = "sprint" # "sprint" | "circuit" | "endless"
 	var is_closed_loop: bool = false
 	var lap_length: float = 0.0
-	var finish_spur: TrackCourseData = null
+	var finale_spur: TrackCourseData = null
 	var spur_branch_s: float = -1.0
-	var finish_pad: Variant = null # LocationBlueprint.FinishPadSlot
+	var finale_pad: Variant = null # LocationBlueprint.FinalePadSlot
 	var floor_y: float = 0.0
 	var out_of_bounds_y: float = -2.0
 	var location_id: String = "over-sea"
-	var finish_arch_inset: float = 3.6
+	var finale_arch_inset: float = 3.6
 	var show_ocean_buoys: bool = true
 
 	func from_dict(d: Dictionary) -> TrackCourseData:

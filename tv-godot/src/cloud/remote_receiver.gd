@@ -18,7 +18,7 @@ const STATUS_CONNECTING: String = "connecting"
 const STATUS_CONNECTED: String = "connected"
 const STATUS_OFFLINE: String = "offline"
 
-signal command_received(cmd: PresetTypes.RemoteCommandData)
+signal command_received(cmd: SceneTypes.RemoteCommandData)
 signal status_changed(status: String, room_code: String)
 
 var client: FirebaseRestClient = null
@@ -36,7 +36,7 @@ var _started: bool = false
 var _client_active: bool = false
 var _idle_elapsed: float = 0.0
 var _consecutive_failures: int = 0
-var _latest_state: PresetTypes.RemoteRoomStateData = null
+var _latest_state: SceneTypes.RemoteRoomStateData = null
 
 
 func _init(p_client: FirebaseRestClient = null) -> void:
@@ -108,7 +108,7 @@ func record_command_id(cmd_id: String) -> bool:
 
 
 func start(
-	initial_state: PresetTypes.RemoteRoomStateData = null,
+	initial_state: SceneTypes.RemoteRoomStateData = null,
 	rng: DeterministicRng = null
 ) -> void:
 	_started = true
@@ -123,10 +123,10 @@ func start(
 	room_code = candidate if candidate.length() == ROOM_CODE_LENGTH else generate_room_code(rng)
 
 	if initial_state != null:
-		_latest_state = PresetTypes.RemoteRoomStateData.new().from_dict(initial_state.to_dict())
+		_latest_state = SceneTypes.RemoteRoomStateData.new().from_dict(initial_state.to_dict())
 		_latest_state.room_code = room_code
 	else:
-		_latest_state = PresetTypes.RemoteRoomStateData.new()
+		_latest_state = SceneTypes.RemoteRoomStateData.new()
 		_latest_state.room_code = room_code
 
 	if client == null or not client.is_configured():
@@ -175,10 +175,10 @@ func step(dt: float) -> void:
 		publish_state(_latest_state)
 
 
-func publish_state(state: PresetTypes.RemoteRoomStateData) -> void:
+func publish_state(state: SceneTypes.RemoteRoomStateData) -> void:
 	if state == null:
 		return
-	_latest_state = PresetTypes.RemoteRoomStateData.new().from_dict(state.to_dict())
+	_latest_state = SceneTypes.RemoteRoomStateData.new().from_dict(state.to_dict())
 	_latest_state.room_code = room_code
 	var now_ms := FirebaseRestClient.current_epoch_ms()
 	_latest_state.updated_at = float(now_ms)
@@ -250,14 +250,14 @@ func process_room_document(doc: Dictionary, now_ms: int = -1) -> void:
 	if not record_command_id(cmd_id):
 		return
 
-	var cmd := PresetTypes.RemoteCommandData.new()
+	var cmd := SceneTypes.RemoteCommandData.new()
 	cmd.id = cmd_id
 	cmd.type = cmd_type
 	cmd.payload = cmd_dict.duplicate(true)
 
-	if cmd_type == "load-preset" and cmd.payload.get("preset") is Dictionary:
-		var sanitized := PresetLoader.from_dict_sanitized(cmd.payload["preset"] as Dictionary)
-		cmd.payload["preset"] = sanitized.to_dict()
+	if cmd_type == "load-scene" and cmd.payload.get("scene") is Dictionary:
+		var sanitized := SceneLoader.from_dict_sanitized(cmd.payload["scene"] as Dictionary)
+		cmd.payload["scene"] = sanitized.to_dict()
 
 	set_client_active(true)
 	command_received.emit(cmd)

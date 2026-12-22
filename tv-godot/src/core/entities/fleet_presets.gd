@@ -1,4 +1,7 @@
 class_name FleetPresets extends RefCounted
+## Catalog-backed fleet definitions, recipe expansion, and roster resolution.
+## Zero hardcoded car arrays: reads fleets, rivalCars, and presetPools from
+## res://assets/contracts/scene-catalog.json via SceneCatalogLoader.
 
 class FleetPresetMeta extends RefCounted:
 	var id: String = ""
@@ -8,342 +11,34 @@ class FleetPresetMeta extends RefCounted:
 	var cars: Array[SimTypes.CarCustomizationData] = []
 
 
-const POLICE_CRUISER_DICTS: Array[Dictionary] = [
-	{
-		"name": "Interceptor 01",
-		"chassis": "police-cruiser",
-		"paintHex": "#111827",
-		"accentHex": "#FFFFFF",
-		"livery": "police",
-		"wheels": "chrome-5spoke",
-		"windowTintHex": "#0F1B2E",
-		"hasSunroof": false,
-		"weightBias": 0.55,
-		"gripBias": 0.62,
-		"downforceBias": 0.54,
-		"lightbar": "police-rb",
-		"sirenKind": "police",
-	},
-	{
-		"name": "Metro Blue Patrol",
-		"chassis": "police-cruiser",
-		"paintHex": "#1D4ED8",
-		"accentHex": "#F8FAFC",
-		"livery": "police",
-		"wheels": "aero-disc",
-		"windowTintHex": "#0C3B78",
-		"hasSunroof": false,
-		"weightBias": 0.52,
-		"gripBias": 0.6,
-		"downforceBias": 0.52,
-		"lightbar": "police-rb",
-		"sirenKind": "police",
-	},
-	{
-		"name": "Highway Trooper",
-		"chassis": "police-cruiser",
-		"paintHex": "#1E293B",
-		"accentHex": "#FACC15",
-		"livery": "police",
-		"wheels": "gold-mesh",
-		"windowTintHex": "#0F1B2E",
-		"hasSunroof": false,
-		"weightBias": 0.58,
-		"gripBias": 0.58,
-		"downforceBias": 0.55,
-		"lightbar": "police-rb",
-		"sirenKind": "police",
-	},
-	{
-		"name": "Night Stealth Unit",
-		"chassis": "police-cruiser",
-		"paintHex": "#0F172A",
-		"accentHex": "#38BDF8",
-		"livery": "police",
-		"wheels": "redline",
-		"windowTintHex": "#0F1B2E",
-		"hasSunroof": false,
-		"weightBias": 0.5,
-		"gripBias": 0.65,
-		"downforceBias": 0.58,
-		"lightbar": "police-rb",
-		"sirenKind": "police",
-	},
-]
-
-const FIRE_TRUCK_DICTS: Array[Dictionary] = [
-	{
-		"name": "Ladder 07 Rescue",
-		"chassis": "fire-truck",
-		"paintHex": "#DC2626",
-		"accentHex": "#FACC15",
-		"livery": "fire-rescue",
-		"wheels": "chrome-5spoke",
-		"windowTintHex": "#0F1B2E",
-		"hasSunroof": false,
-		"weightBias": 0.64,
-		"gripBias": 0.55,
-		"downforceBias": 0.52,
-		"lightbar": "fire-red",
-		"sirenKind": "fire",
-	},
-	{
-		"name": "Chief Lime Engine",
-		"chassis": "fire-truck",
-		"paintHex": "#B91C1C",
-		"accentHex": "#A3E635",
-		"livery": "fire-rescue",
-		"wheels": "gold-mesh",
-		"windowTintHex": "#0F1B2E",
-		"hasSunroof": false,
-		"weightBias": 0.62,
-		"gripBias": 0.58,
-		"downforceBias": 0.5,
-		"lightbar": "fire-red",
-		"sirenKind": "fire",
-	},
-]
-
-const AMBULANCE_DICTS: Array[Dictionary] = [
-	{
-		"name": "Medic 12 EMS",
-		"chassis": "ambulance",
-		"paintHex": "#F8FAFC",
-		"accentHex": "#EF4444",
-		"livery": "ambulance",
-		"wheels": "chrome-5spoke",
-		"windowTintHex": "#0C3B78",
-		"hasSunroof": false,
-		"weightBias": 0.56,
-		"gripBias": 0.58,
-		"downforceBias": 0.5,
-		"lightbar": "ambulance-rbw",
-		"sirenKind": "ambulance",
-	},
-	{
-		"name": "Hi-Vis Rescue",
-		"chassis": "ambulance",
-		"paintHex": "#FDE047",
-		"accentHex": "#DC2626",
-		"livery": "ambulance",
-		"wheels": "aero-disc",
-		"windowTintHex": "#0F1B2E",
-		"hasSunroof": false,
-		"weightBias": 0.54,
-		"gripBias": 0.6,
-		"downforceBias": 0.52,
-		"lightbar": "ambulance-rbw",
-		"sirenKind": "ambulance",
-	},
-]
-
-const MONSTER_MUSCLE_DICTS: Array[Dictionary] = [
-	{
-		"name": "Bigfoot Crush",
-		"chassis": "monster-truck",
-		"paintHex": "#2563EB",
-		"accentHex": "#FACC15",
-		"livery": "flames",
-		"wheels": "chrome-5spoke",
-		"windowTintHex": "#0C3B78",
-		"hasSunroof": false,
-		"weightBias": 0.65,
-		"gripBias": 0.62,
-		"downforceBias": 0.48,
-		"lightbar": "amber-hazard",
-		"sirenKind": "none",
-	},
-	{
-		"name": "Neon Crusher",
-		"chassis": "monster-truck",
-		"paintHex": "#22C55E",
-		"accentHex": "#111827",
-		"livery": "checkered",
-		"wheels": "redline",
-		"windowTintHex": "#0D4F43",
-		"hasSunroof": false,
-		"weightBias": 0.62,
-		"gripBias": 0.64,
-		"downforceBias": 0.5,
-		"lightbar": "none",
-		"sirenKind": "none",
-	},
-	{
-		"name": "Flame Twin-Mill",
-		"chassis": "twin-mill",
-		"paintHex": "#EA580C",
-		"accentHex": "#FDE047",
-		"livery": "flames",
-		"wheels": "gold-mesh",
-		"windowTintHex": "#7C4A0B",
-		"hasSunroof": false,
-		"weightBias": 0.58,
-		"gripBias": 0.54,
-		"downforceBias": 0.46,
-		"lightbar": "none",
-		"sirenKind": "none",
-	},
-	{
-		"name": "Cobalt Monster",
-		"chassis": "monster-truck",
-		"paintHex": "#9333EA",
-		"accentHex": "#38BDF8",
-		"livery": "rally-stripes",
-		"wheels": "gold-mesh",
-		"windowTintHex": "#3B1C6E",
-		"hasSunroof": false,
-		"weightBias": 0.64,
-		"gripBias": 0.6,
-		"downforceBias": 0.5,
-		"lightbar": "amber-hazard",
-		"sirenKind": "none",
-	},
-]
-
-const SANTA_CAMPER_DICTS: Array[Dictionary] = [
-	{
-		"name": "Santa's Workshop",
-		"chassis": "santa-camper",
-		"paintHex": "#15803D",
-		"accentHex": "#D91E36",
-		"livery": "clean",
-		"wheels": "gold-mesh",
-		"windowTintHex": "#0F1B2E",
-		"hasSunroof": false,
-		"weightBias": 0.56,
-		"gripBias": 0.58,
-		"downforceBias": 0.52,
-		"lightbar": "none",
-		"sirenKind": "none",
-	},
-	{
-		"name": "Rudolph Express",
-		"chassis": "santa-camper",
-		"paintHex": "#E11D48",
-		"accentHex": "#F8FAFC",
-		"livery": "rally-stripes",
-		"wheels": "chrome-5spoke",
-		"windowTintHex": "#0C3B78",
-		"hasSunroof": false,
-		"weightBias": 0.54,
-		"gripBias": 0.6,
-		"downforceBias": 0.54,
-		"lightbar": "none",
-		"sirenKind": "none",
-	},
-	{
-		"name": "Frosty Glacier",
-		"chassis": "santa-camper",
-		"paintHex": "#2563EB",
-		"accentHex": "#FACC15",
-		"livery": "clean",
-		"wheels": "aero-disc",
-		"windowTintHex": "#0C3B78",
-		"hasSunroof": true,
-		"weightBias": 0.52,
-		"gripBias": 0.62,
-		"downforceBias": 0.55,
-		"lightbar": "none",
-		"sirenKind": "none",
-	},
-	{
-		"name": "Gingerbread Cruise",
-		"chassis": "santa-camper",
-		"paintHex": "#EA580C",
-		"accentHex": "#F8FAFC",
-		"livery": "checkered",
-		"wheels": "redline",
-		"windowTintHex": "#7C4A0B",
-		"hasSunroof": false,
-		"weightBias": 0.58,
-		"gripBias": 0.56,
-		"downforceBias": 0.5,
-		"lightbar": "none",
-		"sirenKind": "none",
-	},
-	{
-		"name": "Sugarplum Sleigh",
-		"chassis": "santa-camper",
-		"paintHex": "#7C3AED",
-		"accentHex": "#38BDF8",
-		"livery": "rally-stripes",
-		"wheels": "chrome-5spoke",
-		"windowTintHex": "#3B1C6E",
-		"hasSunroof": true,
-		"weightBias": 0.53,
-		"gripBias": 0.6,
-		"downforceBias": 0.54,
-		"lightbar": "none",
-		"sirenKind": "none",
-	},
-	{
-		"name": "Starlight Gold",
-		"chassis": "santa-camper",
-		"paintHex": "#F59E0B",
-		"accentHex": "#DC2626",
-		"livery": "clean",
-		"wheels": "gold-mesh",
-		"windowTintHex": "#7C4A0B",
-		"hasSunroof": false,
-		"weightBias": 0.55,
-		"gripBias": 0.58,
-		"downforceBias": 0.52,
-		"lightbar": "none",
-		"sirenKind": "none",
-	},
-	{
-		"name": "North Pole Mint",
-		"chassis": "santa-camper",
-		"paintHex": "#0D9488",
-		"accentHex": "#F43F5E",
-		"livery": "clean",
-		"wheels": "aero-disc",
-		"windowTintHex": "#0D4F43",
-		"hasSunroof": false,
-		"weightBias": 0.54,
-		"gripBias": 0.61,
-		"downforceBias": 0.53,
-		"lightbar": "none",
-		"sirenKind": "none",
-	},
-	{
-		"name": "Snowflake Special",
-		"chassis": "santa-camper",
-		"paintHex": "#F1F5F9",
-		"accentHex": "#16A34A",
-		"livery": "rally-stripes",
-		"wheels": "redline",
-		"windowTintHex": "#0F1B2E",
-		"hasSunroof": true,
-		"weightBias": 0.52,
-		"gripBias": 0.59,
-		"downforceBias": 0.54,
-		"lightbar": "none",
-		"sirenKind": "none",
-	},
-]
-
-
-static func _dicts_to_cars(dicts: Array[Dictionary]) -> Array[SimTypes.CarCustomizationData]:
+static func _dicts_to_cars(dicts: Array) -> Array[SimTypes.CarCustomizationData]:
 	var cars: Array[SimTypes.CarCustomizationData] = []
 	for d in dicts:
-		cars.append(SimTypes.CarCustomizationData.new().from_dict(d))
+		if d is Dictionary:
+			cars.append(SimTypes.CarCustomizationData.new().from_dict(d))
 	return cars
 
 
-static func _rainbow_cars() -> Array[SimTypes.CarCustomizationData]:
-	var cars: Array[SimTypes.CarCustomizationData] = []
-	for car in CarPresets.get_rival_presets():
-		car.lightbar = "none"
-		car.siren_kind = "none"
-		cars.append(car)
-	return cars
+static func _resolve_pool_by_name(pool_name: String) -> Array[SimTypes.CarCustomizationData]:
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat == null:
+		return []
+	if pool_name == "rival-cars":
+		return CarPresets.get_rival_presets()
+	var raw_pool: Variant = cat.car_options.preset_pools.get(pool_name, null)
+	if raw_pool is Array and not (raw_pool as Array).is_empty():
+		return _dicts_to_cars(raw_pool as Array)
+	return CarPresets.get_rival_presets()
 
 
 static func _interleave_cars(groups: Array, target_len: int) -> Array[SimTypes.CarCustomizationData]:
 	var result: Array[SimTypes.CarCustomizationData] = []
+	if groups.is_empty():
+		return result
 	for i in range(target_len):
 		var group: Array = groups[i % groups.size()]
+		if group.is_empty():
+			continue
 		@warning_ignore("integer_division")
 		var group_idx := (i / groups.size()) % group.size()
 		var item: SimTypes.CarCustomizationData = group[group_idx]
@@ -351,97 +46,99 @@ static func _interleave_cars(groups: Array, target_len: int) -> Array[SimTypes.C
 	return result
 
 
-static func _make_meta(
-	id: String,
-	meta_name: String,
-	subtitle: String,
-	has_sirens: bool,
-	cars: Array[SimTypes.CarCustomizationData]
-) -> FleetPresetMeta:
-	var meta := FleetPresetMeta.new()
-	meta.id = id
-	meta.name = meta_name
-	meta.subtitle = subtitle
-	meta.has_sirens = has_sirens
-	meta.cars = cars
-	return meta
-
-
-static func get_police_cruiser_presets() -> Array[SimTypes.CarCustomizationData]:
-	return _dicts_to_cars(POLICE_CRUISER_DICTS)
-
-
-static func get_fire_truck_presets() -> Array[SimTypes.CarCustomizationData]:
-	return _dicts_to_cars(FIRE_TRUCK_DICTS)
-
-
-static func get_ambulance_presets() -> Array[SimTypes.CarCustomizationData]:
-	return _dicts_to_cars(AMBULANCE_DICTS)
-
-
-static func get_monster_muscle_presets() -> Array[SimTypes.CarCustomizationData]:
-	return _dicts_to_cars(MONSTER_MUSCLE_DICTS)
-
-
-static func get_santa_camper_presets() -> Array[SimTypes.CarCustomizationData]:
-	return _dicts_to_cars(SANTA_CAMPER_DICTS)
+static func _expand_fleet_recipe(meta: SceneCatalogLoader.FleetMeta) -> Array[SimTypes.CarCustomizationData]:
+	if meta == null:
+		return CarPresets.get_rival_presets()
+	var recipe := meta.recipe
+	var mode := str(recipe.get("mode", "rival-cars"))
+	match mode:
+		"cars":
+			var raw_cars: Variant = recipe.get("cars", [])
+			if raw_cars is Array and not (raw_cars as Array).is_empty():
+				return _dicts_to_cars(raw_cars as Array)
+			return CarPresets.get_rival_presets()
+		"pool":
+			return _resolve_pool_by_name(str(recipe.get("pool", "rival-cars")))
+		"interleave":
+			var raw_pools: Variant = recipe.get("pools", [])
+			var groups: Array = []
+			if raw_pools is Array:
+				for p_name in raw_pools as Array:
+					var resolved := _resolve_pool_by_name(str(p_name))
+					if not resolved.is_empty():
+						groups.append(resolved)
+			if groups.is_empty():
+				return CarPresets.get_rival_presets()
+			var target_count := clampi(int(recipe.get("count", 12)), 1, 32)
+			return _interleave_cars(groups, target_count)
+		_:
+			return CarPresets.get_rival_presets()
 
 
 static func get_fleet_presets() -> Array[FleetPresetMeta]:
-	var rainbow := _rainbow_cars()
-	var police := get_police_cruiser_presets()
-	var fire := get_fire_truck_presets()
-	var ambulance := get_ambulance_presets()
-	var monster := get_monster_muscle_presets()
-	var santa_campers := get_santa_camper_presets()
-
-	return [
-		_make_meta("rainbow", "Rainbow HotWheels", "Colorful toy-box racers", false, rainbow),
-		_make_meta("police-chase", "Police Chase Squad", "Interceptors chasing speedsters", true, _interleave_cars([police, rainbow], 12)),
-		_make_meta("fire-rescue", "Fire & Rescue", "Fire engines and EMS squads", true, _interleave_cars([fire, ambulance], 8)),
-		_make_meta("emergency-mix", "Emergency Mix", "Police, Fire & Ambulance", true, _interleave_cars([police, fire, ambulance], 12)),
-		_make_meta("muscle-monster", "Muscle & Monster", "Lifted monster trucks & muscle", false, monster),
-		_make_meta("all-police", "All Police Patrol", "Full squad with flashing bars", true, police),
-		_make_meta("christmas-campers", "Christmas Campers", "Colorful holiday camper parade", false, santa_campers),
-	]
+	var result: Array[FleetPresetMeta] = []
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat == null:
+		return result
+	for fm in cat.fleets:
+		if fm == null:
+			continue
+		var out := FleetPresetMeta.new()
+		out.id = fm.id
+		out.name = fm.name
+		out.subtitle = fm.subtitle
+		out.has_sirens = fm.has_sirens
+		out.cars = _expand_fleet_recipe(fm)
+		result.append(out)
+	return result
 
 
 static func get_fleet_preset(fleet_id: String) -> FleetPresetMeta:
-	var presets := get_fleet_presets()
-	for f in presets:
-		if f.id == fleet_id:
-			return f
-	return presets[0]
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat != null:
+		var fm := cat.get_fleet(fleet_id)
+		if fm != null:
+			var out := FleetPresetMeta.new()
+			out.id = fm.id
+			out.name = fm.name
+			out.subtitle = fm.subtitle
+			out.has_sirens = fm.has_sirens
+			out.cars = _expand_fleet_recipe(fm)
+			return out
+	var fallback := FleetPresetMeta.new()
+	fallback.id = "rainbow"
+	fallback.name = "Rainbow HotWheels"
+	fallback.cars = CarPresets.get_rival_presets()
+	return fallback
 
 
 static func fleet_has_emergency_vehicles(
 	fleet_id: String,
-	custom_slots: Array[PresetTypes.CustomFleetSlotData] = []
+	custom_slots: Array[SceneTypes.CustomFleetSlotData] = []
 ) -> bool:
 	if fleet_id == "custom":
 		for s in custom_slots:
 			if s == null:
 				continue
-			if s.siren_kind != "none" or s.lightbar != "none" or CarSlotResolver.slot_has_randomized_emergency(s):
+			if s.emergency_gear != "none" or CarSlotResolver.slot_has_randomized_emergency(s):
 				return true
 		return false
 
-	var presets := get_fleet_presets()
-	for f in presets:
-		if f.id == fleet_id:
-			return f.has_sirens
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat != null and cat.has_fleet(fleet_id):
+		return cat.get_fleet(fleet_id).has_sirens
 	return false
 
 
 static func resolve_fleet_roster(
 	fleet_id: String,
 	car_count: int,
-	custom_slots: Array[PresetTypes.CustomFleetSlotData] = [],
+	custom_slots: Array[SceneTypes.CustomFleetSlotData] = [],
 	rng: DeterministicRng = null
 ) -> Array[SimTypes.CarCustomizationData]:
 	var count := clampi(car_count, 1, 16)
 	var use_custom := fleet_id == "custom" and not custom_slots.is_empty()
-	var active_fleet := get_fleet_preset(fleet_id)
+	var active_fleet := get_fleet_preset("rainbow" if fleet_id == "custom" else fleet_id)
 	var local_rng := rng if rng != null else DeterministicRng.new(4242)
 
 	var roster: Array[SimTypes.CarCustomizationData] = []
@@ -451,36 +148,44 @@ static func resolve_fleet_roster(
 			var slot := custom_slots[fleet_idx % custom_slots.size()]
 			roster.append(CarSlotResolver.resolve_slot(slot, local_rng, fleet_idx))
 		else:
-			var car := active_fleet.cars[fleet_idx % active_fleet.cars.size()]
-			roster.append(CarPresets.clone_customization(car))
+			if active_fleet.cars.is_empty():
+				roster.append(CarPresets.default_player_car())
+			else:
+				var car := active_fleet.cars[fleet_idx % active_fleet.cars.size()]
+				roster.append(CarPresets.clone_customization(car))
 		fleet_idx += 1
 
 	return roster
 
 
+static func get_all_catalog_pool_cars() -> Array[SimTypes.CarCustomizationData]:
+	var all_cars: Array[SimTypes.CarCustomizationData] = []
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat == null:
+		return all_cars
+	for pool_key in cat.car_options.preset_pools.keys():
+		var raw_pool: Variant = cat.car_options.preset_pools[pool_key]
+		if raw_pool is Array:
+			for car in _dicts_to_cars(raw_pool as Array):
+				all_cars.append(car)
+	for rival in CarPresets.get_rival_presets():
+		all_cars.append(rival)
+	return all_cars
+
+
 static func get_pool_for_chassis_tags(required_tags: PackedStringArray) -> Array[SimTypes.CarCustomizationData]:
 	if required_tags.is_empty():
-		return _rainbow_cars()
+		return CarPresets.get_rival_presets()
 	var pool: Array[SimTypes.CarCustomizationData] = []
-	var candidate_lists: Array = [
-		get_police_cruiser_presets(),
-		get_fire_truck_presets(),
-		get_ambulance_presets(),
-		get_monster_muscle_presets(),
-		get_santa_camper_presets(),
-		CarPresets.get_rival_presets(),
-	]
-	for list_v in candidate_lists:
-		for car in list_v:
-			if car == null:
-				continue
-			var car_tags := CarPresets.get_chassis_tags(car.chassis)
-			var matches_all := true
-			for req_t in required_tags:
-				if not car_tags.has(req_t):
-					matches_all = false
-					break
-			if matches_all:
-				pool.append(CarPresets.clone_customization(car))
+	for car in get_all_catalog_pool_cars():
+		if car == null:
+			continue
+		var car_tags := CarPresets.get_chassis_tags(car.chassis)
+		var matches_all := true
+		for req_t in required_tags:
+			if not car_tags.has(req_t):
+				matches_all = false
+				break
+		if matches_all:
+			pool.append(CarPresets.clone_customization(car))
 	return pool
-

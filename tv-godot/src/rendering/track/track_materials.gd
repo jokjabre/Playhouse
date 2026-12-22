@@ -57,9 +57,7 @@ var safety_barrier_mat: ShaderMaterial = null
 var safety_barrier_opaque_mat: StandardMaterial3D = null
 var fence_post_mat: StandardMaterial3D = null
 
-var _transparent_track: bool = true
-var _transparent_loops: bool = true
-var _transparent_rails: bool = true
+var _clear_track: bool = true
 var _current_lanes: int = 2
 var _last_track_hex: String = ""
 var _lighting_mode: String = "day"
@@ -71,18 +69,14 @@ var _last_animated_elapsed: float = -1.0
 func _init(
 	lanes: int = 2,
 	track_hex: String = DEFAULT_TRACK_HEX,
-	transparent_track: bool = true,
-	transparent_loops: bool = true,
-	transparent_rails: bool = true
+	clear_track: bool = true
 ) -> void:
 	_is_gl_compat_cached = _is_gl_compatibility()
 	_current_lanes = clampi(lanes, 1, 10)
-	_transparent_track = transparent_track
-	_transparent_loops = transparent_loops
-	_transparent_rails = transparent_rails
+	_clear_track = clear_track
 	_build_textures(track_hex, _current_lanes)
 	_build_materials()
-	set_transparency(transparent_track, transparent_loops, transparent_rails)
+	set_clear_track(clear_track)
 
 
 static func get_track_texture_build_count() -> int:
@@ -107,23 +101,19 @@ static func clear_texture_caches() -> void:
 	_static_tex_build_count = 0
 
 
-func set_transparency(transparent_track: bool, transparent_loops: bool, transparent_rails: bool) -> void:
-	_transparent_track = transparent_track
-	_transparent_loops = transparent_loops
-	_transparent_rails = transparent_rails
-
-	track_mat = track_clear_mat if transparent_track else track_opaque_mat
-	loop_floor_mat = loop_floor_clear_mat if transparent_loops else loop_floor_opaque_mat
-	rail_mat = rail_clear_mat if transparent_rails else rail_opaque_mat
-	var loop_rails_clear: bool = transparent_loops or transparent_rails
-	loop_rail_mat = loop_rail_clear_mat if loop_rails_clear else loop_rail_opaque_mat
+func set_clear_track(clear_track: bool) -> void:
+	_clear_track = clear_track
+	track_mat = track_clear_mat if clear_track else track_opaque_mat
+	loop_floor_mat = loop_floor_clear_mat if clear_track else loop_floor_opaque_mat
+	rail_mat = rail_clear_mat if clear_track else rail_opaque_mat
+	loop_rail_mat = loop_rail_clear_mat if clear_track else loop_rail_opaque_mat
 
 
 static func _is_gl_compatibility() -> bool:
 	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 
-func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "day", lanes: int = -1) -> void:
+func apply_visuals(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String = "day", lanes: int = -1) -> void:
 	if lighting_mode != _lighting_mode:
 		_last_animated_elapsed = -1.0
 	_lighting_mode = lighting_mode
@@ -136,7 +126,7 @@ func apply_visuals(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String = "
 		track_hex = cfg.visual_track_color if not cfg.visual_track_color.is_empty() else DEFAULT_TRACK_HEX
 		track_opacity = cfg.visual_track_opacity
 		refl = cfg.visual_reflection
-		set_transparency(cfg.transparent_track, cfg.transparent_loops, cfg.transparent_rails)
+		set_clear_track(cfg.clear_track)
 
 	var norm_hex: String = track_hex.strip_edges().to_upper()
 	if norm_hex != _last_track_hex or active_lanes != _current_lanes:

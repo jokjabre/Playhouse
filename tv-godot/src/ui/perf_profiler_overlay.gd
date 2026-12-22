@@ -55,7 +55,7 @@ var _active_msaa_text: String = "2x"
 var _active_shadows_enabled: bool = true
 var _active_3d_scale: float = 1.0
 var _active_viewport_size: Vector2 = Vector2(1920.0, 1080.0)
-var _active_preset_label: String = ""
+var _active_scene_label: String = ""
 var _active_physics_hz: float = 120.0
 var _active_fps_cap: int = TvPerfScaler.FPS_CAP_OFF
 
@@ -177,7 +177,7 @@ func sync_runtime_state(
 	profile: RenderQualityProfile,
 	effective_scale: float,
 	viewport_size: Vector2,
-	preset_label: String = "",
+	scene_label: String = "",
 	physics_hz: float = -1.0,
 	fps_cap: int = -1
 ) -> void:
@@ -198,8 +198,8 @@ func sync_runtime_state(
 	_active_3d_scale = clampf(effective_scale, 0.1, 1.0)
 	if viewport_size.x > 1.0 and viewport_size.y > 1.0:
 		_active_viewport_size = viewport_size
-	if not preset_label.is_empty():
-		_active_preset_label = preset_label
+	if not scene_label.is_empty():
+		_active_scene_label = scene_label
 	_sync_button_labels()
 
 
@@ -326,8 +326,8 @@ func _refresh_labels() -> void:
 	if _header_lbl != null:
 		var override_val: float = SCALE_PRESETS[_scale_preset_idx]
 		var mode_tag: String = "3D SCALE OVERRIDE %.2fx" % override_val if override_val > 0.0 else "BASELINE / AUTO SCALE"
-		var preset_suffix: String = "  ·  %s" % _active_preset_label if not _active_preset_label.is_empty() else ""
-		_header_lbl.text = "PERF PROFILER  [%s]%s" % [mode_tag, preset_suffix]
+		var scene_suffix: String = "  ·  %s" % _active_scene_label if not _active_scene_label.is_empty() else ""
+		_header_lbl.text = "PERF PROFILER  [%s]%s" % [mode_tag, scene_suffix]
 
 	if _fps_lbl != null:
 		if _live_snap.sample_count <= 0:

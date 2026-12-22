@@ -41,7 +41,7 @@ func _init() -> void:
 
 
 static func write_custom_rig_offset(
-	rig: PresetTypes.CustomCameraRigData,
+	rig: SceneTypes.CustomCameraRigData,
 	clock_sec: float,
 	pointer_orbit_rad: float,
 	zoom_offset: float,
@@ -51,7 +51,7 @@ static func write_custom_rig_offset(
 
 
 static func compute_custom_rig_offset(
-	rig: PresetTypes.CustomCameraRigData,
+	rig: SceneTypes.CustomCameraRigData,
 	clock_sec: float,
 	pointer_orbit_rad: float,
 	zoom_offset: float,
@@ -366,11 +366,11 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	_target_pose.use_c1_director_rig = false
 	_target_pose.snap_cut = false
 
-	if ctx.finish_camera_cue_active:
-		_target_pose.cam = ctx.finish_camera_pos
-		_target_pose.look = ctx.finish_camera_look
+	if ctx.finale_camera_cue_active:
+		_target_pose.cam = ctx.finale_camera_pos
+		_target_pose.look = ctx.finale_camera_look
 		_target_pose.up = Vector3.UP
-		_target_pose.fov = ctx.finish_camera_fov
+		_target_pose.fov = ctx.finale_camera_fov
 		_target_pose.use_c1_director_rig = true
 		_target_pose.pos_damp = 4.2
 		_target_pose.look_damp = 5.5

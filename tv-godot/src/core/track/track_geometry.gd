@@ -90,7 +90,7 @@ class StreamCursorData extends RefCounted:
 	var style: String = "mixed"
 	var elevation_profile: String = "rolling"
 	var last_feature: String = ""
-	var custom_track: PresetTypes.CustomTrackData = null
+	var custom_track: SceneTypes.CustomTrackData = null
 	var last_pruned_chunk_ids: PackedInt32Array = PackedInt32Array()
 
 
@@ -110,7 +110,7 @@ class CourseBuildConfig extends RefCounted:
 	var segments: Array[SegmentDef] = []
 	var track_lanes: int = 2
 	var start_gate_s: float = -1.0
-	var finish_lip_y: float = OCEAN_CHUTE_LIP_Y
+	var finale_lip_y: float = OCEAN_CHUTE_LIP_Y
 	var seed: int = 12345
 	var is_procedural: bool = true
 
@@ -791,7 +791,7 @@ static func build_course_from_segments(cfg: CourseBuildConfig) -> CourseData:
 	var min_sample_y: float = INF
 	for smp in course.samples:
 		min_sample_y = minf(min_sample_y, smp.pos.y)
-	var shift_y: float = maxf(cfg.finish_lip_y - end_sample.pos.y, TRACK_MIN_ELEVATION - min_sample_y)
+	var shift_y: float = maxf(cfg.finale_lip_y - end_sample.pos.y, TRACK_MIN_ELEVATION - min_sample_y)
 
 	for smp in course.samples:
 		smp.pos.y += shift_y

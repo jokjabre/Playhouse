@@ -24,7 +24,7 @@ static var _shared_ripple_tex: ImageTexture = null
 
 var _lighting_presets: LightingPresets = LightingPresets.new()
 var _current_lighting_mode: String = "day"
-var _current_physics_config: PresetTypes.PhysicsConfigData = PresetTypes.PhysicsConfigData.new()
+var _current_physics_config: SceneTypes.PhysicsConfigData = SceneTypes.PhysicsConfigData.new()
 var _current_preset: LightingPresets.LightingPresetData = null
 var _quality_profile: RenderQualityProfile = null
 
@@ -97,7 +97,7 @@ func get_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
 func setup_environment(
 	course: SimTypes.TrackCourseData,
 	lighting_mode: String = "day",
-	physics_config: PresetTypes.PhysicsConfigData = null
+	physics_config: SceneTypes.PhysicsConfigData = null
 ) -> void:
 	_ensure_scene_nodes()
 	_reset_ripple_pool()
@@ -218,14 +218,14 @@ static func get_shared_ripple_texture() -> ImageTexture:
 
 func apply_lighting(
 	lighting_mode: String = "day",
-	physics_config: PresetTypes.PhysicsConfigData = null
+	physics_config: SceneTypes.PhysicsConfigData = null
 ) -> void:
 	_ensure_scene_nodes()
 	_current_lighting_mode = _lighting_presets.normalize_mode(lighting_mode)
 	if physics_config != null:
 		_current_physics_config = physics_config
 	elif _current_physics_config == null:
-		_current_physics_config = PresetTypes.PhysicsConfigData.new()
+		_current_physics_config = SceneTypes.PhysicsConfigData.new()
 
 	_current_preset = _lighting_presets.configure_world_environment(
 		_world_env,
@@ -458,7 +458,7 @@ func _apply_ocean_lighting_uniforms() -> void:
 	if _ocean_material == null or _current_preset == null:
 		return
 
-	var cfg: PresetTypes.PhysicsConfigData = _current_physics_config
+	var cfg: SceneTypes.PhysicsConfigData = _current_physics_config
 	var water_col: Color = _lighting_presets.resolve_ocean_color(_current_lighting_mode, cfg)
 	var deep_col: Color = water_col.lerp(_current_preset.deep_ocean_color, 0.72)
 	var sky_col: Color = _lighting_presets.resolve_sky_color(_current_lighting_mode, cfg)

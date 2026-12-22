@@ -5,17 +5,21 @@ const SIM_GRAVITY: float = 19.0
 const TRACK_WALL_HEIGHT: float = 0.62
 const OCEAN_WATER_Y: float = 0.0
 
-static var _default_config: PresetTypes.PhysicsConfigData = null
+static var _default_config: SceneTypes.PhysicsConfigData = null
 
 
-static func get_default_config() -> PresetTypes.PhysicsConfigData:
+static func get_default_config() -> SceneTypes.PhysicsConfigData:
 	if _default_config == null:
-		_default_config = PresetTypes.PhysicsConfigData.new()
+		var cat := SceneCatalogLoader.load_catalog()
+		var cfg := SceneTypes.PhysicsConfigData.new()
+		if cat != null and not cat.defaults.physics.is_empty():
+			cfg.from_dict(cat.defaults.physics)
+		_default_config = sanitize_existing(cfg)
 	return _default_config
 
 
-static func clone_config(src: PresetTypes.PhysicsConfigData) -> PresetTypes.PhysicsConfigData:
-	var cfg := PresetTypes.PhysicsConfigData.new()
+static func clone_config(src: SceneTypes.PhysicsConfigData) -> SceneTypes.PhysicsConfigData:
+	var cfg := SceneTypes.PhysicsConfigData.new()
 	if src == null:
 		return cfg
 	cfg.gravity = src.gravity
@@ -37,14 +41,9 @@ static func clone_config(src: PresetTypes.PhysicsConfigData) -> PresetTypes.Phys
 	cfg.rubber_banding = src.rubber_banding
 	cfg.min_car_speed = src.min_car_speed
 	cfg.track_lanes = src.track_lanes
-	cfg.transparent_track = src.transparent_track
-	cfg.transparent_loops = src.transparent_loops
-	cfg.transparent_rails = src.transparent_rails
+	cfg.clear_track = src.clear_track
 	cfg.sim_speed = src.sim_speed
 	cfg.lighting_mode = src.lighting_mode
-	cfg.camera_side = src.camera_side
-	cfg.camera_height = src.camera_height
-	cfg.camera_back = src.camera_back
 	cfg.visual_exposure = src.visual_exposure
 	cfg.visual_sun_intensity = src.visual_sun_intensity
 	cfg.visual_ambient_intensity = src.visual_ambient_intensity
@@ -60,7 +59,7 @@ static func clone_config(src: PresetTypes.PhysicsConfigData) -> PresetTypes.Phys
 	return cfg
 
 
-static func sanitize_existing(cfg: PresetTypes.PhysicsConfigData) -> PresetTypes.PhysicsConfigData:
+static func sanitize_existing(cfg: SceneTypes.PhysicsConfigData) -> SceneTypes.PhysicsConfigData:
 	var out := clone_config(cfg)
 	out.gravity = _clamp_finite(out.gravity, 19.0, 6.0, 32.0)
 	out.car_weight = _clamp_finite(out.car_weight, 1.35, 0.5, 2.0)
@@ -80,12 +79,9 @@ static func sanitize_existing(cfg: PresetTypes.PhysicsConfigData) -> PresetTypes
 	out.rubber_banding = _clamp_finite(out.rubber_banding, 0.9, 0.0, 1.0)
 	out.min_car_speed = _clamp_finite(out.min_car_speed, 12.5, 0.0, 18.0)
 	out.track_lanes = roundi(_clamp_finite(float(out.track_lanes), 7.0, 1.0, 10.0))
-	out.sim_speed = _clamp_finite(out.sim_speed, 0.78, 0.35, 1.4)
+	out.sim_speed = SceneCatalogLoader.clamp_sim_speed(out.sim_speed, SceneCatalogLoader.DEFAULT_SIM_SPEED)
 	if not (out.lighting_mode in DomainTypes.LIGHTING_MODES):
 		out.lighting_mode = "day"
-	out.camera_side = _clamp_finite(out.camera_side, 17.5, -18.0, 18.0)
-	out.camera_height = _clamp_finite(out.camera_height, 15.0, 1.5, 24.0)
-	out.camera_back = _clamp_finite(out.camera_back, 12.0, -16.0, 24.0)
 	out.visual_exposure = _clamp_finite(out.visual_exposure, 1.0, 0.7, 1.8)
 	out.visual_sun_intensity = _clamp_finite(out.visual_sun_intensity, 1.55, 0.6, 3.2)
 	out.visual_ambient_intensity = _clamp_finite(out.visual_ambient_intensity, 1.5, 0.5, 2.2)
@@ -98,8 +94,8 @@ static func sanitize_existing(cfg: PresetTypes.PhysicsConfigData) -> PresetTypes
 	return out
 
 
-static func sanitize_dict(d: Dictionary) -> PresetTypes.PhysicsConfigData:
-	var raw := PresetTypes.PhysicsConfigData.new().from_dict(d)
+static func sanitize_dict(d: Dictionary) -> SceneTypes.PhysicsConfigData:
+	var raw := SceneTypes.PhysicsConfigData.new().from_dict(d)
 	return sanitize_existing(raw)
 
 

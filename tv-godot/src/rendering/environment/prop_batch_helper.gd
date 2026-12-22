@@ -213,7 +213,7 @@ static func build_merged_box_mesh(boxes: Array[Dictionary]) -> ArrayMesh:
 		var size: Vector3 = box.get("size", Vector3.ONE)
 		var color: Color = box.get("color", Color.WHITE)
 		var basis: Basis = box.get("basis", Basis.IDENTITY)
-		FinishRigProvider._append_oriented_box(st, center, size, color, basis)
+		FinaleRigProvider._append_oriented_box(st, center, size, color, basis)
 	return st.commit()
 
 

@@ -17,14 +17,14 @@ func get_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
 func setup_environment(
 	_course: SimTypes.TrackCourseData,
 	_lighting_mode: String = "day",
-	_physics_config: PresetTypes.PhysicsConfigData = null
+	_physics_config: SceneTypes.PhysicsConfigData = null
 ) -> void:
 	pass
 
 
 func apply_lighting(
 	_lighting_mode: String = "day",
-	_physics_config: PresetTypes.PhysicsConfigData = null
+	_physics_config: SceneTypes.PhysicsConfigData = null
 ) -> void:
 	pass
 

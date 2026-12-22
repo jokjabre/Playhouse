@@ -6,7 +6,6 @@ class_name SoundPackRegistry extends RefCounted
 
 const MIX_RATE: int = 22050
 const DEFAULT_PACK_ID: String = "plastic-toy"
-const PACK_IDS: Array[String] = ["plastic-toy", "diecast-metal", "real-cars"]
 const USER_AUDIO_DIR: String = "user://audio"
 const RES_AUDIO_DIR: String = "res://assets/audio"
 
@@ -123,6 +122,19 @@ static func _ensure_specs() -> void:
 	}
 
 
+static func get_pack_ids() -> PackedStringArray:
+	_ensure_specs()
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat != null and not cat.sound_packs.is_empty():
+		var out := PackedStringArray()
+		for sp in cat.sound_packs:
+			if sp != null and _pack_specs.has(sp.id):
+				out.append(sp.id)
+		if not out.is_empty():
+			return out
+	return PackedStringArray(["plastic-toy", "diecast-metal", "real-cars"])
+
+
 static func normalize_pack_id(raw_id: String) -> String:
 	_ensure_specs()
 	var clean := raw_id.strip_edges().to_lower()
@@ -134,23 +146,34 @@ static func normalize_pack_id(raw_id: String) -> String:
 static func get_pack_meta(pack_id: String) -> Dictionary:
 	_ensure_specs()
 	var resolved := normalize_pack_id(pack_id)
-	return (_pack_specs[resolved] as Dictionary).duplicate()
+	var meta: Dictionary = (_pack_specs[resolved] as Dictionary).duplicate()
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat != null and cat.has_sound_pack(resolved):
+		var sp := cat.get_sound_pack(resolved)
+		if sp != null:
+			meta["name"] = sp.name
+			meta["short_label"] = sp.short_label
+			meta["description"] = sp.description
+	return meta
 
 
 static func list_packs() -> Array[Dictionary]:
 	_ensure_specs()
 	var result: Array[Dictionary] = []
-	for pid in PACK_IDS:
-		result.append((_pack_specs[pid] as Dictionary).duplicate())
+	for pid in get_pack_ids():
+		result.append(get_pack_meta(pid))
 	return result
 
 
 static func cycle_next_pack(current_id: String) -> String:
+	var ids := get_pack_ids()
+	if ids.is_empty():
+		return DEFAULT_PACK_ID
 	var resolved := normalize_pack_id(current_id)
-	var idx := PACK_IDS.find(resolved)
+	var idx := ids.find(resolved)
 	if idx < 0:
 		return DEFAULT_PACK_ID
-	return PACK_IDS[(idx + 1) % PACK_IDS.size()]
+	return ids[(idx + 1) % ids.size()]
 
 
 static func clear_cache() -> void:

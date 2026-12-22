@@ -1,7 +1,7 @@
 class_name TrackRouter extends RefCounted
 ## Pure RefCounted obstacle-avoiding 3D procedural track router.
-## Routes open-ended tracks inside a LocationSpatialBlueprint from start_anchor,
-## through prioritized LandmarkAnchors, and smoothly onto a FinishPadSlot.
+## Routes sprint tracks inside a LocationSpatialBlueprint from start_anchor,
+## through prioritized LandmarkAnchors, and smoothly onto a FinalePadSlot.
 
 const SAMPLE_SPACING_M: float = 0.65
 const CLEARANCE_HEIGHT_M: float = 1.6
@@ -22,14 +22,14 @@ class _Pose extends RefCounted:
 
 static func build_routed_course(
 	blueprint: LocationBlueprint.LocationSpatialBlueprint,
-	style_id: String = "anything",
+	style_id: String = "mixed",
 	track_lanes: int = 2,
 	p_seed: int = 12345,
 	course_id: String = "",
 	course_name: String = "",
 	subtitle: String = "",
 	difficulty: String = "",
-	endcap: FinishTypes.FinishEndcapSpec = null
+	endcap: FinaleTypes.FinaleEndcapSpec = null
 ) -> SimTypes.TrackCourseData:
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
 	var half_width: float = TrackGeometry.track_half_width_for_lanes(lanes)
@@ -37,8 +37,8 @@ static func build_routed_course(
 
 	var course := TrackGeometry.CourseData.new()
 	var start_pose := _pick_start_pose(blueprint, half_width, rng)
-	var finish_pad := _pick_finish_pad(blueprint, start_pose, half_width, rng)
-	var landmarks := _select_landmarks(blueprint, start_pose, finish_pad, rng)
+	var finale_pad := _pick_finale_pad(blueprint, start_pose, half_width, rng)
+	var landmarks := _select_landmarks(blueprint, start_pose, finale_pad, rng)
 
 	var cursor := TrackGeometry.BuilderCursor.new()
 	cursor.pos = start_pose.pos
@@ -84,21 +84,21 @@ static func build_routed_course(
 			current_pose = lm_exit
 
 	# Add 1-2 deterministic procedural scenic waypoints when room permits to keep seeds varied.
-	var scenic_points := _generate_scenic_waypoints(blueprint, current_pose, finish_pad, half_width, rng, style_id)
+	var scenic_points := _generate_scenic_waypoints(blueprint, current_pose, finale_pad, half_width, rng, style_id)
 	for sp in scenic_points:
 		_route_pose_to_pose(
 			blueprint, current_pose, sp, half_width, rng, cursor, course.samples, 0
 		)
 		current_pose = sp
 
-	# 3. Dock cleanly onto the FinishPadSlot with exact entry_pos & entry_yaw.
-	var finish_pose := _Pose.make(finish_pad.entry_pos, finish_pad.entry_yaw)
+	# 3. Dock cleanly onto the FinalePadSlot with exact entry_pos & entry_yaw.
+	var finale_pose := _Pose.make(finale_pad.entry_pos, finale_pad.entry_yaw)
 	_route_pose_to_pose(
-		blueprint, current_pose, finish_pose, half_width, rng, cursor, course.samples, 0
+		blueprint, current_pose, finale_pose, half_width, rng, cursor, course.samples, 0
 	)
 
-	# Guarantee exact docking sample at finish_pad.entry_pos & finish_pad.entry_yaw.
-	_ensure_exact_finish_docking(finish_pose, half_width, cursor, course.samples)
+	# Guarantee exact docking sample at finale_pad.entry_pos & finale_pad.entry_yaw.
+	_ensure_exact_finale_docking(finale_pose, half_width, cursor, course.samples)
 
 	# 4. Curvatures, banking, and evenly spaced boosters.
 	TrackGeometry.recompute_curvatures(course.samples, 0, false)
@@ -115,10 +115,10 @@ static func build_routed_course(
 	var final_smp := course.samples[course.samples.size() - 1]
 	var entry_fwd := Vec3Math.safe_normalize(Vector3(final_smp.tangent.x, 0.0, final_smp.tangent.z), Vector3.RIGHT)
 	var splash := SimTypes.OceanSplashZoneData.new()
-	var pad_center := finish_pad.pad_bounds.get_center()
-	splash.center = Vector3(pad_center.x, finish_pad.floor_y, pad_center.z)
-	splash.radius = maxf(8.0, minf(finish_pad.pad_bounds.size.x, finish_pad.pad_bounds.size.z) * 0.5)
-	splash.water_level = finish_pad.floor_y
+	var pad_center := finale_pad.pad_bounds.get_center()
+	splash.center = Vector3(pad_center.x, finale_pad.floor_y, pad_center.z)
+	splash.radius = maxf(8.0, minf(finale_pad.pad_bounds.size.x, finale_pad.pad_bounds.size.z) * 0.5)
+	splash.water_level = finale_pad.floor_y
 	splash.entry_forward = entry_fwd
 
 	var adj: String = TrackPresets.NAME_ADJECTIVES[absi(p_seed) % TrackPresets.NAME_ADJECTIVES.size()]
@@ -141,12 +141,12 @@ static func build_routed_course(
 	course.is_procedural = true
 	if endcap != null:
 		TrackGeometry.apply_end_width_flare(course, endcap.end_width_multiplier, endcap.flare_length)
-		course.finish_arch_inset = endcap.finish_arch_inset
+		course.finale_arch_inset = endcap.finale_arch_inset
 		course.show_ocean_buoys = endcap.show_ocean_buoys
-	course.topology = "open-ended"
+	course.topology = "sprint"
 	course.is_closed_loop = false
 	course.lap_length = 0.0
-	course.finish_pad = finish_pad
+	course.finale_pad = finale_pad
 	course.floor_y = blueprint.floor_y
 	course.out_of_bounds_y = blueprint.out_of_bounds_y
 	course.location_id = blueprint.location_id
@@ -171,15 +171,15 @@ static func _pick_start_pose(
 	return _Pose.make(_nudge_clear_of_obstacles(bp, pos, half_width), 0.0)
 
 
-static func _pick_finish_pad(
+static func _pick_finale_pad(
 	bp: LocationBlueprint.LocationSpatialBlueprint,
 	start_pose: _Pose,
 	half_width: float,
 	rng: DeterministicRng
-) -> LocationBlueprint.FinishPadSlot:
-	if not bp.finish_pads.is_empty():
-		var idx: int = int(floor(rng.next_float() * float(bp.finish_pads.size()))) % bp.finish_pads.size()
-		return bp.finish_pads[idx]
+) -> LocationBlueprint.FinalePadSlot:
+	if not bp.finale_pads.is_empty():
+		var idx: int = int(floor(rng.next_float() * float(bp.finale_pads.size()))) % bp.finale_pads.size()
+		return bp.finale_pads[idx]
 	var min_p := bp.world_bounds.position
 	var max_p := bp.world_bounds.position + bp.world_bounds.size
 	var inset := half_width + 4.0
@@ -188,13 +188,13 @@ static func _pick_finish_pad(
 	entry = _nudge_clear_of_obstacles(bp, entry, half_width)
 	var yaw := atan2(entry.z - start_pose.pos.z, entry.x - start_pose.pos.x)
 	var pad_aabb := AABB(entry - Vector3(6.0, 0.0, 6.0), Vector3(12.0, 10.0, 12.0))
-	return LocationBlueprint.FinishPadSlot.make("auto-finish-pad", entry, yaw, pad_aabb, bp.floor_y, true)
+	return LocationBlueprint.FinalePadSlot.make("auto-finale-pad", entry, yaw, pad_aabb, bp.floor_y, true)
 
 
 static func _select_landmarks(
 	bp: LocationBlueprint.LocationSpatialBlueprint,
 	start_pose: _Pose,
-	finish_pad: LocationBlueprint.FinishPadSlot,
+	finale_pad: LocationBlueprint.FinalePadSlot,
 	rng: DeterministicRng
 ) -> Array[LocationBlueprint.LandmarkAnchor]:
 	var pool: Array[LocationBlueprint.LandmarkAnchor] = []
@@ -204,8 +204,8 @@ static func _select_landmarks(
 	if pool.size() <= 1:
 		return pool
 
-	# Sort by priority descending, then proximity along start->finish axis with deterministic tie-break.
-	var axis := finish_pad.entry_pos - start_pose.pos
+	# Sort by priority descending, then proximity along start->finale axis with deterministic tie-break.
+	var axis := finale_pad.entry_pos - start_pose.pos
 	var axis_len_sq := maxf(1.0, axis.length_squared())
 	var scored: Array[Dictionary] = []
 	for a in pool:
@@ -249,13 +249,13 @@ static func _compute_safe_launch_length(
 static func _generate_scenic_waypoints(
 	bp: LocationBlueprint.LocationSpatialBlueprint,
 	from_pose: _Pose,
-	finish_pad: LocationBlueprint.FinishPadSlot,
+	finale_pad: LocationBlueprint.FinalePadSlot,
 	half_width: float,
 	rng: DeterministicRng,
 	_style_id: String
 ) -> Array[_Pose]:
 	var out: Array[_Pose] = []
-	var dist := from_pose.pos.distance_to(finish_pad.entry_pos)
+	var dist := from_pose.pos.distance_to(finale_pad.entry_pos)
 	if dist < 24.0:
 		return out
 
@@ -265,8 +265,8 @@ static func _generate_scenic_waypoints(
 	if (max_p.x - min_p.x) < inset * 2.5 or (max_p.z - min_p.z) < inset * 2.5:
 		return out
 
-	var mid := from_pose.pos.lerp(finish_pad.entry_pos, 0.5)
-	var chord := finish_pad.entry_pos - from_pose.pos
+	var mid := from_pose.pos.lerp(finale_pad.entry_pos, 0.5)
+	var chord := finale_pad.entry_pos - from_pose.pos
 	var perp := Vector3(-chord.z, 0.0, chord.x)
 	if perp.length_squared() < 1e-4:
 		perp = Vector3(0.0, 0.0, 1.0)
@@ -285,7 +285,7 @@ static func _generate_scenic_waypoints(
 	candidate_pos = _nudge_clear_of_obstacles(bp, candidate_pos, half_width)
 
 	if bp.is_point_clear(candidate_pos, half_width, CLEARANCE_HEIGHT_M):
-		var yaw := atan2(finish_pad.entry_pos.z - candidate_pos.z, finish_pad.entry_pos.x - candidate_pos.x)
+		var yaw := atan2(finale_pad.entry_pos.z - candidate_pos.z, finale_pad.entry_pos.x - candidate_pos.x)
 		out.append(_Pose.make(candidate_pos, yaw))
 	return out
 
@@ -497,27 +497,27 @@ static func _append_clamped_clear_span(
 	cursor.segment_index += 1
 
 
-static func _ensure_exact_finish_docking(
-	finish_pose: _Pose,
+static func _ensure_exact_finale_docking(
+	finale_pose: _Pose,
 	half_width: float,
 	cursor: TrackGeometry.BuilderCursor,
 	samples: Array[SimTypes.TrackSampleData]
 ) -> void:
-	var target_tangent := Vector3(cos(finish_pose.yaw), 0.0, sin(finish_pose.yaw)).normalized()
+	var target_tangent := Vector3(cos(finale_pose.yaw), 0.0, sin(finale_pose.yaw)).normalized()
 	if samples.is_empty():
 		TrackGeometry._push_sample(
-			cursor, samples, half_width, finish_pose.pos, target_tangent, Vector3.UP,
+			cursor, samples, half_width, finale_pose.pos, target_tangent, Vector3.UP,
 			0.0, false, false, false, 0.0
 		)
 		return
 	var last := samples[samples.size() - 1]
-	if last.pos.distance_to(finish_pose.pos) > 0.05:
+	if last.pos.distance_to(finale_pose.pos) > 0.05:
 		TrackGeometry._push_sample(
-			cursor, samples, half_width, finish_pose.pos, target_tangent, Vector3.UP,
+			cursor, samples, half_width, finale_pose.pos, target_tangent, Vector3.UP,
 			0.0, false, false, false, 0.0
 		)
 		last = samples[samples.size() - 1]
-	last.pos = finish_pose.pos
+	last.pos = finale_pose.pos
 	last.tangent = target_tangent
 	last.normal = Vector3.UP
 	last.right = Vec3Math.safe_normalize(target_tangent.cross(Vector3.UP), Vector3.RIGHT)

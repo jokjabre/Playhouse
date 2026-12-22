@@ -124,7 +124,7 @@ static func step_ocean_finish_dive_physics(
 	_course: SimTypes.TrackCourseData,
 	dt: float,
 	race_time: float,
-	cfg: PresetTypes.PhysicsConfigData,
+	cfg: SceneTypes.PhysicsConfigData,
 	water_y: float = 0.0,
 	tank_bounds: AABB = AABB()
 ) -> void:

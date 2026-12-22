@@ -132,8 +132,8 @@ static func resolve_pair_collision(
 		or b.diving_to_ocean
 		# Scripted finishers fly/rest in world space with frozen track s/lateral; track-space
 		# collisions between them would inject phantom pitch/roll kicks every tick.
-		or a.post_finish_mode == FinishTypes.POST_SCRIPTED
-		or b.post_finish_mode == FinishTypes.POST_SCRIPTED
+		or a.post_finale_mode == FinaleTypes.POST_SCRIPTED
+		or b.post_finale_mode == FinaleTypes.POST_SCRIPTED
 	):
 		return 0.0
 
@@ -240,7 +240,7 @@ static func _sync_adjusted_grounded_racer(
 
 static func resolve_pack_collisions(
 	racers: Array,
-	cfg: PresetTypes.PhysicsConfigData = null,
+	cfg: SceneTypes.PhysicsConfigData = null,
 	spatial_index: SpatialIndex.TrackSpatialIndex = null,
 	scratch: RigidBody.PhysicsScratch = null,
 	rule_set: EventRuleSet = null,
@@ -253,7 +253,7 @@ static func resolve_pack_collisions(
 	if n < 2:
 		return
 
-	var active_cfg: PresetTypes.PhysicsConfigData = cfg if cfg != null else PhysicsConfig.get_default_config()
+	var active_cfg: SceneTypes.PhysicsConfigData = cfg if cfg != null else PhysicsConfig.get_default_config()
 	var sc: RigidBody.PhysicsScratch = scratch if scratch != null else RigidBody.get_default_scratch()
 	var flip_rot_scale: float = 1.0 - clampf(active_cfg.flip_prevention, 0.0, 1.0) * 0.88
 

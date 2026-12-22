@@ -931,15 +931,15 @@ static func build_start_and_finish_meshes(
 
 	if not course.is_endless_demo:
 		var arch_course: SimTypes.TrackCourseData = course
-		var should_draw_finish_arch: bool = true
+		var should_draw_finale_arch: bool = true
 		if course.is_closed_loop:
-			if course.finish_spur != null and not course.finish_spur.samples.is_empty():
-				arch_course = course.finish_spur
+			if course.finale_spur != null and not course.finale_spur.samples.is_empty():
+				arch_course = course.finale_spur
 			else:
-				should_draw_finish_arch = false
+				should_draw_finale_arch = false
 		var arch_hw: float = hw
-		if should_draw_finish_arch:
-			var arch_inset: float = clampf(arch_course.finish_arch_inset, 0.4, maxf(0.4, arch_course.total_length - 2.0))
+		if should_draw_finale_arch:
+			var arch_inset: float = clampf(arch_course.finale_arch_inset, 0.4, maxf(0.4, arch_course.total_length - 2.0))
 			var arch_s: float = maxf(2.0, arch_course.total_length - arch_inset)
 			TrackGeometry.sample_track_at_s_into(arch_course, arch_s, smp)
 			arch_hw = maxf(arch_course.track_half_width, smp.half_width)

@@ -4,24 +4,39 @@ class_name EventRuleSet extends RefCounted
 ## scoring, round end, focus selection, and round pacing. Zero per-tick heap allocations.
 
 
+var _event_id: String = "race"
+var _required_topology: String = "sprint"
+var _show_mode: bool = false
+
+
+func configure_from_event_meta(meta: SceneCatalogLoader.EventMeta) -> void:
+	if meta == null:
+		return
+	_event_id = meta.id
+	_required_topology = meta.topology if not meta.topology.is_empty() else "sprint"
+	_show_mode = (meta.takeoff == "one-by-one")
+
+
 func get_id() -> String:
-	return "race"
+	return _event_id
 
 
 func get_required_topology() -> String:
-	return "open-ended"
+	return _required_topology
 
 
 func is_show_mode() -> bool:
-	return false
+	return _show_mode
 
 
 func configure_course_request(
 	req: RuleTypes.CourseRequest,
-	_preset: PresetTypes.ShowPresetData
+	_scene: SceneTypes.SceneData
 ) -> void:
 	if req != null:
 		req.topology = get_required_topology()
+		if req.topology == "endless":
+			req.build_finale_spur = false
 
 
 func prepare_grid(
@@ -44,16 +59,16 @@ func prepare_grid(
 		r.elimination_reason = ""
 		r.spin_out_timer = 0.0
 		r.drift_intensity = 0.0
-		r.post_finish_mode = 0
+		r.post_finale_mode = 0
 		r.just_takedown_impact = 0.0
 		r.just_completed_lap = false
-		r.on_finish_spur = false
+		r.on_finale_spur = false
 		r.spur_s = 0.0
-		r.crossed_finish = false
-		r.finish_slot_index = -1
-		r.finish_phase_timer = 0.0
-		r.finish_settled = false
-		r.finish_free_body_active = false
+		r.crossed_finale = false
+		r.finale_slot_index = -1
+		r.finale_phase_timer = 0.0
+		r.finale_settled = false
+		r.finale_free_body_active = false
 
 
 func step_takeoff_scheduler(ctx: RuleTypes.RuleTickContext) -> void:
@@ -100,16 +115,23 @@ func step_pacing(ctx: RuleTypes.RuleTickContext) -> void:
 
 
 func resolve_racer_modifiers(
-	_racer: StartingGrid.GridRacerState,
+	racer: StartingGrid.GridRacerState,
 	ctx: RuleTypes.RuleTickContext,
 	out_mod: RuleTypes.PhysicsModifierData
 ) -> void:
 	out_mod.reset()
-	if ctx != null:
-		if ctx.boundary_mode == "walled":
-			out_mod.allow_rail_vault = 0
-		elif ctx.boundary_mode == "open-edges":
-			out_mod.allow_rail_vault = 1
+	if ctx == null:
+		return
+	if ctx.boundary_mode == "walled":
+		out_mod.allow_rail_vault = 0
+	elif ctx.boundary_mode == "open-edges":
+		out_mod.allow_rail_vault = 1
+	if racer != null and racer.team_id >= 0 and racer.team_id < ctx.team_modifiers.size():
+		var mods := ctx.team_modifiers[racer.team_id]
+		var params := ctx.team_modifier_params[racer.team_id]
+		var count := mods.size()
+		for i in range(count):
+			out_mod.apply_modifier_id(mods[i], params[i])
 
 
 func step_hazards(_ctx: RuleTypes.RuleTickContext) -> void:
@@ -218,11 +240,17 @@ func on_racer_collision(
 
 
 func on_lap_completed(
-	_racer: StartingGrid.GridRacerState,
-	_new_lap: int,
-	_ctx: RuleTypes.RuleTickContext
+	racer: StartingGrid.GridRacerState,
+	new_lap: int,
+	ctx: RuleTypes.RuleTickContext
 ) -> void:
-	pass
+	if racer == null or ctx == null:
+		return
+	if ctx.finish_trigger == "n-laps" and new_lap >= ctx.target_laps and not racer.finished:
+		racer.finished = true
+		racer.finish_time = ctx.race_time
+		if ctx.course != null and ctx.course.finale_spur != null:
+			racer.on_finale_spur = true
 
 
 func on_racer_out_of_bounds(
@@ -392,11 +420,11 @@ func evaluate_round_end(ctx: RuleTypes.RuleTickContext) -> bool:
 		if ctx.first_finisher_index >= 0 and ctx.first_finisher_index < ctx.racers.size():
 			var w := ctx.racers[ctx.first_finisher_index] as StartingGrid.GridRacerState
 			if w != null and w.finished:
-				# Never freeze other cars; wait until winner finish animation settles cleanly.
-				return w.finish_settled or w.finish_free_body_active
+				# Never freeze other cars; wait until winner finale animation settles cleanly.
+				return w.finale_settled or w.finale_free_body_active
 		for i in range(ctx.racers.size()):
 			var r := ctx.racers[i] as StartingGrid.GridRacerState
-			if r != null and r.finished and (r.finish_settled or r.finish_free_body_active):
+			if r != null and r.finished and (r.finale_settled or r.finale_free_body_active):
 				return true
 		return false
 	if mode == "last-standing":

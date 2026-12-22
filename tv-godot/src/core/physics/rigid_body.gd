@@ -79,7 +79,7 @@ class PhysicsScratch extends RefCounted:
 		collision_adjusted.fill(0)
 		collision_spatial_index = SpatialIndex.create_track_spatial_index(16)
 
-	func sync_physics_config_cache(cfg: PresetTypes.PhysicsConfigData) -> void:
+	func sync_physics_config_cache(cfg: SceneTypes.PhysicsConfigData) -> void:
 		var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
 		var ang_d: float = cfg.angular_damping
 		var grav: float = cfg.gravity

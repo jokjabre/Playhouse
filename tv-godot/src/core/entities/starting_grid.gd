@@ -63,49 +63,49 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var elimination_reason: String = ""
 	var spin_out_timer: float = 0.0
 	var drift_intensity: float = 0.0
-	var post_finish_mode: int = 0 # 0=active, 1=natural, 2=assisted, 3=scripted
+	var post_finale_mode: int = 0 # 0=active, 1=natural, 2=assisted, 3=scripted
 	var just_takedown_impact: float = 0.0
 	var just_completed_lap: bool = false
-	var on_finish_spur: bool = false
+	var on_finale_spur: bool = false
 	var spur_s: float = 0.0
 
-	# F4 3-Tier Finish System state (zero-GC flat fields)
-	var crossed_finish: bool = false
-	var finish_slot_index: int = -1
-	var finish_phase_timer: float = 0.0
-	var finish_flight_duration: float = 1.0
-	var finish_start_pos: Vector3 = Vector3.ZERO
-	var finish_start_vel: Vector3 = Vector3.ZERO
-	var finish_start_fwd: Vector3 = Vector3.FORWARD
-	var finish_start_up: Vector3 = Vector3.UP
-	var finish_target_pos: Vector3 = Vector3.ZERO
-	var finish_target_fwd: Vector3 = Vector3.FORWARD
-	var finish_target_up: Vector3 = Vector3.UP
-	var finish_settled: bool = false
-	var finish_free_body_active: bool = false
+	# F4 3-Tier Finale System state (zero-GC flat fields)
+	var crossed_finale: bool = false
+	var finale_slot_index: int = -1
+	var finale_phase_timer: float = 0.0
+	var finale_flight_duration: float = 1.0
+	var finale_start_pos: Vector3 = Vector3.ZERO
+	var finale_start_vel: Vector3 = Vector3.ZERO
+	var finale_start_fwd: Vector3 = Vector3.FORWARD
+	var finale_start_up: Vector3 = Vector3.UP
+	var finale_target_pos: Vector3 = Vector3.ZERO
+	var finale_target_fwd: Vector3 = Vector3.FORWARD
+	var finale_target_up: Vector3 = Vector3.UP
+	var finale_settled: bool = false
+	var finale_free_body_active: bool = false
 
 
 
 static func build_starting_grid(
 	course: SimTypes.TrackCourseData,
-	preset: PresetTypes.ShowPresetData,
+	scene: SceneTypes.SceneData,
 	rng: DeterministicRng = null,
 	_unused_player_override: SimTypes.CarCustomizationData = null,
 	max_cars: int = 16
 ) -> Array[SimTypes.RacerStateData]:
-	var active_preset := preset if preset != null else PresetTypes.ShowPresetData.new()
-	var target_count: int = clampi(mini(active_preset.car_count, max_cars), 1, 16)
+	var active_scene := scene if scene != null else SceneTypes.SceneData.new()
+	var target_count: int = clampi(mini(active_scene.car_count, max_cars), 1, 16)
 	var local_rng := rng if rng != null else DeterministicRng.new(course.seed if course != null else 12345)
-	var is_custom_fleet := active_preset.fleet_id == "custom" and not active_preset.custom_fleet_slots.is_empty()
+	var is_custom_fleet := active_scene.fleet_id == "custom" and not active_scene.custom_fleet_slots.is_empty()
 	var roster := FleetPresets.resolve_fleet_roster(
-		active_preset.fleet_id,
+		active_scene.fleet_id,
 		target_count,
-		active_preset.custom_fleet_slots,
+		active_scene.custom_fleet_slots,
 		local_rng
 	)
 	var driver_idx := 0
 	if is_custom_fleet:
-		var pinned_slot := CarSlotResolver.find_driver_slot_index(active_preset.custom_fleet_slots)
+		var pinned_slot := CarSlotResolver.find_driver_slot_index(active_scene.custom_fleet_slots)
 		if pinned_slot >= 0:
 			driver_idx = pinned_slot % target_count
 		else:
@@ -120,11 +120,11 @@ static func build_starting_grid(
 		not is_custom_fleet,
 		local_rng,
 		roster,
-		active_preset.physics,
+		active_scene.physics,
 		true,
 		driver_idx
 	)
-	if active_preset.start_mode == "show":
+	if active_scene.event_id == "show":
 		prepare_show_mode_grid(racers)
 	return racers
 
@@ -136,7 +136,7 @@ static func create_starting_grid(
 	randomize_stats: bool = false,
 	rng: DeterministicRng = null,
 	roster: Array[SimTypes.CarCustomizationData] = [],
-	physics_config: PresetTypes.PhysicsConfigData = null,
+	physics_config: SceneTypes.PhysicsConfigData = null,
 	preserve_player_tuning: bool = false,
 	driver_index: int = 0
 ) -> Array[SimTypes.RacerStateData]:
@@ -197,15 +197,7 @@ static func create_starting_grid(
 
 		var is_player_entry: bool = bool(entry["is_player"])
 		var base_custom: SimTypes.CarCustomizationData = entry["custom"]
-		var final_custom: SimTypes.CarCustomizationData
-		if randomize_stats and not (is_player_entry and preserve_player_tuning):
-			final_custom = CarSpec.randomize_car_stats(
-				base_custom,
-				not is_player_entry and not has_explicit_roster,
-				local_rng
-			)
-		else:
-			final_custom = CarPresets.clone_customization(base_custom)
+		var final_custom: SimTypes.CarCustomizationData = CarPresets.clone_customization(base_custom)
 
 		var racer := GridRacerState.new()
 		racer.id = str(entry["id"])

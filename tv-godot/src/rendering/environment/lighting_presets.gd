@@ -65,7 +65,7 @@ var _preset_builders: Dictionary = {}
 var _preset_cache: Dictionary = {}
 var _gl_compat_tunings: Dictionary = {}
 var _fallback_gl_tuning: GlCompatTuningData = GlCompatTuningData.new()
-var _fallback_config: PresetTypes.PhysicsConfigData = PresetTypes.PhysicsConfigData.new()
+var _fallback_config: SceneTypes.PhysicsConfigData = SceneTypes.PhysicsConfigData.new()
 
 
 func _init() -> void:
@@ -135,10 +135,10 @@ func get_preset(lighting_mode: String) -> LightingPresetData:
 func configure_world_environment(
 	world_env: WorldEnvironment,
 	lighting_mode: String,
-	physics_config: PresetTypes.PhysicsConfigData,
+	physics_config: SceneTypes.PhysicsConfigData,
 	quality_profile: RenderQualityProfile = null
 ) -> LightingPresetData:
-	var cfg: PresetTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
+	var cfg: SceneTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
 	var mode: String = normalize_mode(lighting_mode)
 	var preset: LightingPresetData = get_preset(mode)
 
@@ -207,9 +207,9 @@ func configure_world_environment(
 
 func build_sky_dome_params(
 	lighting_mode: String,
-	physics_config: PresetTypes.PhysicsConfigData
+	physics_config: SceneTypes.PhysicsConfigData
 ) -> Dictionary:
-	var cfg: PresetTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
+	var cfg: SceneTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
 	var mode: String = normalize_mode(lighting_mode)
 	var preset: LightingPresetData = get_preset(mode)
 	var sky_base: Color = resolve_sky_color(mode, cfg)
@@ -244,14 +244,14 @@ func build_sky_dome_params(
 func configure_directional_light(
 	sun_light: DirectionalLight3D,
 	lighting_mode: String,
-	physics_config: PresetTypes.PhysicsConfigData,
+	physics_config: SceneTypes.PhysicsConfigData,
 	focus_pos: Vector3 = Vector3.ZERO,
 	quality_profile: RenderQualityProfile = null
 ) -> void:
 	if sun_light == null:
 		return
 
-	var cfg: PresetTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
+	var cfg: SceneTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
 	var mode: String = normalize_mode(lighting_mode)
 	var preset: LightingPresetData = get_preset(mode)
 	var is_gl_compat: bool = is_gl_compatibility()
@@ -290,7 +290,7 @@ func compute_sun_transform(sun_offset: Vector3, focus_pos: Vector3) -> Transform
 	return Transform3D(light_basis, focus_pos + sun_offset)
 
 
-func resolve_sky_color(lighting_mode: String, physics_config: PresetTypes.PhysicsConfigData) -> Color:
+func resolve_sky_color(lighting_mode: String, physics_config: SceneTypes.PhysicsConfigData) -> Color:
 	var mode: String = normalize_mode(lighting_mode)
 	var preset: LightingPresetData = get_preset(mode)
 	if physics_config == null:
@@ -307,7 +307,7 @@ func resolve_sky_color(lighting_mode: String, physics_config: PresetTypes.Physic
 	return parsed
 
 
-func resolve_ocean_color(lighting_mode: String, physics_config: PresetTypes.PhysicsConfigData) -> Color:
+func resolve_ocean_color(lighting_mode: String, physics_config: SceneTypes.PhysicsConfigData) -> Color:
 	var mode: String = normalize_mode(lighting_mode)
 	var preset: LightingPresetData = get_preset(mode)
 	if physics_config == null:

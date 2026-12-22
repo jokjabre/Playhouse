@@ -7,7 +7,7 @@ static func create() -> LocationBlueprint.LocationSpatialBlueprint:
 	var bp := LocationBlueprint.LocationSpatialBlueprint.new()
 	bp.location_id = "over-sea"
 	bp.is_enclosed = false
-	bp.capabilities = PackedStringArray(["open-water", "sky-open"])
+	bp.capabilities = PackedStringArray(["open-water", "sky-open", "outdoor", "unbounded"])
 	bp.world_bounds = AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 400.0, 2400.0))
 	bp.floor_y = 0.0
 	bp.min_track_y = TrackGeometry.TRACK_MIN_ELEVATION

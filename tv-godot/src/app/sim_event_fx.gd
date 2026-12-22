@@ -116,8 +116,8 @@ func update_audio_continuous(
 	else:
 		sound_engine.update_rolling(0.0, false, 1.0, false, 0.0)
 
-	var preset := director.active_preset
-	var siren_mode: String = preset.siren_mode if preset != null else "off"
+	var scene := director.active_scene
+	var siren_mode: String = scene.siren_mode if scene != null else "off"
 	var pulse_active: bool = director.is_siren_pulse_active()
 	var siren_active: bool = (
 		not paused

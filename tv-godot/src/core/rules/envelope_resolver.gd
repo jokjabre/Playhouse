@@ -1,7 +1,7 @@
 class_name EnvelopeResolver extends RefCounted
 ## Pure RefCounted Universal Filter Grammar evaluator, non-destructive Event/Stage
 ## envelope coercion, Cast Group quota allocator, and fluid fleet coercer.
-## Mirrors src/storage/envelopeResolver.ts. Runs on round setup (zero per-tick allocations).
+## Mirrors src/storage/envelopeResolver.ts 1:1. Runs on round setup (zero per-tick allocations).
 
 
 class CastAssignment extends RefCounted:
@@ -24,13 +24,15 @@ class ResolvedEnvelope extends RefCounted:
 	var stage_id: String = "over-sea"
 	var event_id: String = "race"
 	var topology: String = "sprint"
-	var finish_id: String = "water-splash"
+	var finale_id: String = "water-splash"
 	var track_style_id: String = "mixed"
 	var elevation_profile: String = "downhill"
 	var length_meters: int = 340
+	var length_bucket_id: String = "medium"
 	var min_length: float = 120.0
 	var max_length: float = 1000.0
 	var track_lanes: int = 7
+	var width_bucket_id: String = "wide"
 	var min_lanes: int = 1
 	var max_lanes: int = 10
 	var car_count: int = 6
@@ -195,7 +197,7 @@ static func clamp_number_to_range(
 	return clampf(value, lo, hi)
 
 
-static func derive_custom_track_traits(custom_track: PresetTypes.CustomTrackData) -> PackedStringArray:
+static func derive_custom_track_traits(custom_track: SceneTypes.CustomTrackData) -> PackedStringArray:
 	var traits := PackedStringArray()
 	if custom_track == null:
 		traits.append("continuous-road")
@@ -216,11 +218,28 @@ static func derive_custom_track_traits(custom_track: PresetTypes.CustomTrackData
 	return traits
 
 
+static func is_stage_allowed_for_event(
+	stage_meta: SceneCatalogLoader.StageMeta,
+	event_meta: SceneCatalogLoader.EventMeta,
+	catalog: SceneCatalogLoader.SceneCatalogData
+) -> bool:
+	if stage_meta == null or event_meta == null:
+		return true
+	var stage_expr: Variant = event_meta.envelope.get("stage", "any")
+	if not matches_filter(stage_expr, stage_meta.id, stage_meta.capabilities):
+		return false
+	var topo_meta := catalog.get_topology(event_meta.topology) if catalog != null else null
+	var topo_traits := topo_meta.traits if topo_meta != null else PackedStringArray()
+	if not matches_filter(stage_meta.allowed_topologies, event_meta.topology, topo_traits):
+		return false
+	return true
+
+
 static func is_track_style_allowed(
 	style_id: String,
 	event_meta: SceneCatalogLoader.EventMeta,
 	catalog: SceneCatalogLoader.SceneCatalogData,
-	custom_track: PresetTypes.CustomTrackData = null
+	custom_track: SceneTypes.CustomTrackData = null
 ) -> bool:
 	if event_meta == null:
 		return true
@@ -234,14 +253,14 @@ static func is_track_style_allowed(
 	return matches_filter(style_expr, style_meta.id, style_meta.traits)
 
 
-static func is_finish_allowed(
-	finish_meta: SceneCatalogLoader.FinishTypeMeta,
+static func is_finale_allowed(
+	finale_meta: SceneCatalogLoader.FinaleMeta,
 	event_meta: SceneCatalogLoader.EventMeta
 ) -> bool:
-	if event_meta == null or finish_meta == null:
+	if event_meta == null or finale_meta == null:
 		return true
-	var fin_expr: Variant = event_meta.envelope.get("finish", "any")
-	return matches_filter(fin_expr, finish_meta.id, finish_meta.traits)
+	var fin_expr: Variant = event_meta.envelope.get("finale", "any")
+	return matches_filter(fin_expr, finale_meta.id, finale_meta.traits)
 
 
 static func is_elevation_allowed(
@@ -258,10 +277,11 @@ static func is_elevation_allowed(
 	return true
 
 
-## Allocates car slot counts across Cast Groups supporting:
-## - quota.mode == "count" (fixed integer `value`, clamped if exceeding remaining)
-## - quota.mode == "share" (`min` + `share` fraction of `total_cars`)
-## - quota.mode == "rest" (takes all remaining slots, split evenly across multiple "rest" groups)
+## Allocates car slot counts across Cast Groups supporting the unified quota grammar:
+## - mode == "count" (`count` or `value` fixed integer)
+## - mode == "range" (`min`..`max` clamped integer)
+## - mode == "share" (`share` fraction of total_cars, bounded by optional `min` and `max`)
+## - mode == "rest" (takes all remaining slots, split evenly across multiple "rest" groups)
 static func allocate_cast_quotas(cast_groups: Array, total_cars: int) -> PackedInt32Array:
 	var n_groups := cast_groups.size()
 	var quotas := PackedInt32Array()
@@ -281,13 +301,24 @@ static func allocate_cast_quotas(cast_groups: Array, total_cars: int) -> PackedI
 				q_dict = qv as Dictionary
 		var mode := str(q_dict.get("mode", "rest")).strip_edges().to_lower()
 		if mode == "count":
-			var want := maxi(0, int(round(float(q_dict.get("value", 1)))))
+			var raw_c: Variant = q_dict.get("count", q_dict.get("value", 1))
+			var want := maxi(0, int(round(float(raw_c))))
+			quotas[i] = want
+			assigned += want
+		elif mode == "range":
+			var min_r := maxi(0, int(round(float(q_dict.get("min", 1)))))
+			var max_r := maxi(min_r, int(round(float(q_dict.get("max", safe_total)))))
+			var raw_target: Variant = q_dict.get("count", q_dict.get("value", min_r))
+			var want := clampi(int(round(float(raw_target))), min_r, max_r)
 			quotas[i] = want
 			assigned += want
 		elif mode == "share":
 			var min_c := maxi(0, int(round(float(q_dict.get("min", 1)))))
 			var share_f := maxf(0.0, float(q_dict.get("share", 0.5)))
 			var want := maxi(min_c, int(round(float(safe_total) * share_f)))
+			if q_dict.has("max"):
+				var max_c := maxi(min_c, int(round(float(q_dict.get("max", safe_total)))))
+				want = mini(want, max_c)
 			quotas[i] = want
 			assigned += want
 		else:
@@ -330,16 +361,6 @@ static func allocate_cast_quotas(cast_groups: Array, total_cars: int) -> PackedI
 	return quotas
 
 
-static func _extract_required_tags_from_visual(visual_expr: Variant) -> PackedStringArray:
-	var tags := PackedStringArray()
-	if not (visual_expr is String):
-		return tags
-	var trimmed := (visual_expr as String).strip_edges()
-	if trimmed.begins_with("any(") and trimmed.ends_with(")"):
-		return _parse_list_items(trimmed.substr(4, trimmed.length() - 5))
-	return tags
-
-
 static func _car_matches_visual(
 	car: SimTypes.CarCustomizationData,
 	visual_expr: Variant,
@@ -353,6 +374,29 @@ static func _car_matches_visual(
 		else CarPresets.get_chassis_tags(car.chassis)
 	)
 	return matches_filter(visual_expr, car.chassis, traits)
+
+
+static func _is_open_visual_expr(visual_expr: Variant) -> bool:
+	if visual_expr == null:
+		return true
+	if visual_expr is Array:
+		return (visual_expr as Array).is_empty()
+	if visual_expr is PackedStringArray:
+		return (visual_expr as PackedStringArray).is_empty()
+	var s := str(visual_expr).strip_edges()
+	return s.is_empty() or s == "any"
+
+
+static func _get_matching_catalog_pool(
+	visual_expr: Variant,
+	catalog: SceneCatalogLoader.SceneCatalogData
+) -> Array[SimTypes.CarCustomizationData]:
+	var matched: Array[SimTypes.CarCustomizationData] = []
+	var all_cars := FleetPresets.get_all_catalog_pool_cars()
+	for car in all_cars:
+		if _car_matches_visual(car, visual_expr, catalog):
+			matched.append(car)
+	return matched
 
 
 static func build_fluid_cast_roster(
@@ -383,8 +427,8 @@ static func build_fluid_cast_roster(
 		used_user_idx[i] = false
 
 	# Two-pass allocation:
-	# 1) Prioritize matching user cars for groups with strict visual requirements so e.g.
-	#    a user's Santa Campers fleet stays as runners while only missing police slots are swapped.
+	# Pass A: strict visual filters claim matching user cars first so user cars keep their
+	#         fitting roles and only missing specialized slots are swapped.
 	var group_cars: Array = []
 	group_cars.resize(effective_groups.size())
 	var group_swapped: Array = []
@@ -393,11 +437,10 @@ static func build_fluid_cast_roster(
 		group_cars[gi] = []
 		group_swapped[gi] = []
 
-	# Pass A: strict visual filters claim matching user cars first.
 	for gi in range(effective_groups.size()):
 		var g: Dictionary = effective_groups[gi] if effective_groups[gi] is Dictionary else {}
 		var visual_expr: Variant = g.get("visual", "any")
-		if str(visual_expr).strip_edges() == "any" or str(visual_expr).strip_edges().is_empty():
+		if _is_open_visual_expr(visual_expr):
 			continue
 		var need := quotas[gi]
 		var bucket: Array = group_cars[gi]
@@ -416,7 +459,7 @@ static func build_fluid_cast_roster(
 	for gi in range(effective_groups.size()):
 		var g: Dictionary = effective_groups[gi] if effective_groups[gi] is Dictionary else {}
 		var visual_expr: Variant = g.get("visual", "any")
-		if str(visual_expr).strip_edges() != "any" and not str(visual_expr).strip_edges().is_empty():
+		if not _is_open_visual_expr(visual_expr):
 			continue
 		var need := quotas[gi]
 		var bucket: Array = group_cars[gi]
@@ -430,7 +473,7 @@ static func build_fluid_cast_roster(
 			swapped_flags.append(false)
 			used_user_idx[ui] = true
 
-	# Pass C: fill any unfilled slots (missing visual tags or short fleet) from canonical pools.
+	# Pass C: fill unfilled slots using full matches_filter against all catalog pool cars.
 	for gi in range(effective_groups.size()):
 		var g: Dictionary = effective_groups[gi] if effective_groups[gi] is Dictionary else {}
 		var visual_expr: Variant = g.get("visual", "any")
@@ -440,8 +483,12 @@ static func build_fluid_cast_roster(
 		if bucket.size() >= need:
 			continue
 
-		var req_tags := _extract_required_tags_from_visual(visual_expr)
-		var fallback_pool: Array[SimTypes.CarCustomizationData] = FleetPresets.get_pool_for_chassis_tags(req_tags)
+		var is_strict := not _is_open_visual_expr(visual_expr)
+		var fallback_pool: Array[SimTypes.CarCustomizationData] = (
+			_get_matching_catalog_pool(visual_expr, catalog)
+			if is_strict
+			else CarPresets.get_rival_presets()
+		)
 		if fallback_pool.is_empty():
 			fallback_pool = user_roster if not user_roster.is_empty() else CarPresets.get_rival_presets()
 
@@ -449,7 +496,6 @@ static func build_fluid_cast_roster(
 		while bucket.size() < need:
 			var picked := fallback_pool[pool_cursor % fallback_pool.size()]
 			pool_cursor += 1
-			var is_strict := str(visual_expr).strip_edges() != "any" and not str(visual_expr).strip_edges().is_empty()
 			bucket.append(CarPresets.clone_customization(picked))
 			swapped_flags.append(is_strict)
 			if is_strict:
@@ -483,46 +529,88 @@ static func build_fluid_cast_roster(
 	return result
 
 
-static func resolve_round_envelope(
-	preset: PresetTypes.ShowPresetData,
+## Non-destructively coerces a v5 Scene's pillars & track/fleet constraints into the
+## active Event + Stage envelope. Mirrors TS resolveSceneEnvelope 1:1.
+static func resolve_scene_envelope(
+	scene: SceneTypes.SceneData,
 	catalog: SceneCatalogLoader.SceneCatalogData = null,
-	max_active_cars: int = 16,
-	rng: DeterministicRng = null
+	max_active_cars: int = 16
 ) -> ResolvedEnvelope:
 	var active_cat := catalog if catalog != null else SceneCatalogLoader.load_catalog()
-	var active_preset := preset if preset != null else PresetLoader.get_default_factory_preset()
+	var active_scene := scene if scene != null else SceneTypes.SceneData.new()
 	var out := ResolvedEnvelope.new()
 
-	var stage := active_cat.get_stage(active_preset.location_id)
-	var event := active_cat.get_event(active_preset.race_type_id)
+	var stage := active_cat.get_stage(active_scene.stage_id)
+	if stage != null and stage.id != active_scene.stage_id and not active_scene.stage_id.is_empty():
+		out.coercions.append("stage:%s->%s" % [active_scene.stage_id, stage.id])
+
+	var event := active_cat.get_event(active_scene.event_id)
+	if event != null and event.id != active_scene.event_id and not active_scene.event_id.is_empty():
+		out.coercions.append("event:%s->%s" % [active_scene.event_id, event.id])
+
+	# Enforce stage capabilities and stage.allowedTopologies against event
+	if not is_stage_allowed_for_event(stage, event, active_cat):
+		var compatible_stage: SceneCatalogLoader.StageMeta = null
+		for s in active_cat.stages:
+			if s != null and is_stage_allowed_for_event(s, event, active_cat):
+				compatible_stage = s
+				break
+		if compatible_stage != null:
+			out.coercions.append("stage:%s->%s" % [stage.id if stage != null else "unset", compatible_stage.id])
+			stage = compatible_stage
+		else:
+			var compatible_event: SceneCatalogLoader.EventMeta = null
+			for e in active_cat.events:
+				if e != null and is_stage_allowed_for_event(stage, e, active_cat):
+					compatible_event = e
+					break
+			if compatible_event != null:
+				out.coercions.append("event:%s->%s" % [event.id if event != null else "unset", compatible_event.id])
+				event = compatible_event
+
 	var topo_id := event.topology if event != null else "sprint"
 	var topo := active_cat.get_topology(topo_id)
 
-	out.stage_id = stage.id if stage != null else SceneCatalogLoader.DEFAULT_LOCATION_ID
-	out.event_id = event.id if event != null else SceneCatalogLoader.DEFAULT_RACE_TYPE_ID
+	out.stage_id = stage.id if stage != null else SceneCatalogLoader.DEFAULT_STAGE_ID
+	out.event_id = event.id if event != null else SceneCatalogLoader.DEFAULT_EVENT_ID
 	out.topology = topo_id
 
-	# Finish coercion
-	var raw_fin_id := active_preset.finish_type_id
-	var fin_meta := active_cat.get_finish_type(raw_fin_id) if active_cat.has_finish_type(raw_fin_id) else null
-	if fin_meta == null or not is_finish_allowed(fin_meta, event):
-		var fallback_fin_id := str(event.envelope.get("defaultFinish", SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID)) if event != null else SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID
+	# Finale coercion
+	var raw_fin_id := active_scene.finale_id
+	var fin_meta := active_cat.get_finale(raw_fin_id) if active_cat.has_finale(raw_fin_id) else null
+	if fin_meta == null or not is_finale_allowed(fin_meta, event):
+		var fallback_fin_id := (
+			str(event.envelope.get("defaultFinale", SceneCatalogLoader.DEFAULT_FINALE_ID))
+			if event != null
+			else SceneCatalogLoader.DEFAULT_FINALE_ID
+		)
 		if fallback_fin_id.is_empty():
-			fallback_fin_id = SceneCatalogLoader.DEFAULT_FINISH_TYPE_ID
-		fin_meta = active_cat.get_finish_type(fallback_fin_id)
-		var chosen_fin := fin_meta.id if fin_meta != null else fallback_fin_id
-		out.coercions.append("finish:%s->%s" % [raw_fin_id, chosen_fin])
-		out.finish_id = chosen_fin
+			fallback_fin_id = SceneCatalogLoader.DEFAULT_FINALE_ID
+		var chosen_meta: SceneCatalogLoader.FinaleMeta = null
+		if active_cat.has_finale(fallback_fin_id):
+			var cand := active_cat.get_finale(fallback_fin_id)
+			if is_finale_allowed(cand, event):
+				chosen_meta = cand
+		if chosen_meta == null:
+			for f in active_cat.finales:
+				if f != null and is_finale_allowed(f, event):
+					chosen_meta = f
+					break
+		if chosen_meta == null and not active_cat.finales.is_empty():
+			chosen_meta = active_cat.finales[0]
+		var chosen_fin := chosen_meta.id if chosen_meta != null else fallback_fin_id
+		out.coercions.append("finale:%s->%s" % [raw_fin_id if not raw_fin_id.is_empty() else "unset", chosen_fin])
+		out.finale_id = chosen_fin
 	else:
-		out.finish_id = fin_meta.id
+		out.finale_id = fin_meta.id
 
 	# Track style coercion
-	var req_style := active_preset.track_style_id
+	var req_style := active_scene.track_style_id
 	var style_expr: Variant = event.envelope.get("trackStyle", "any") if event != null else "any"
 	if req_style.is_empty():
 		req_style = "mixed"
 	if req_style == "custom":
-		var custom_traits := derive_custom_track_traits(active_preset.custom_track)
+		var custom_traits := derive_custom_track_traits(active_scene.custom_track)
 		if matches_filter(style_expr, "custom", custom_traits):
 			out.track_style_id = "custom"
 		else:
@@ -539,7 +627,7 @@ static func resolve_round_envelope(
 			out.track_style_id = fallback_s
 
 	# Elevation coercion
-	var req_elev := active_preset.custom_track.elevation_profile if active_preset.custom_track != null else "any"
+	var req_elev := active_scene.custom_track.elevation_profile if active_scene.custom_track != null else "any"
 	if req_elev.is_empty():
 		req_elev = "any"
 	var allowed_elevs := PackedStringArray()
@@ -572,10 +660,12 @@ static func resolve_round_envelope(
 		max_len = 1000.0
 	out.min_length = min_len
 	out.max_length = max_len
-	var req_len := float(active_preset.custom_track.length_meters) if active_preset.custom_track != null else 340.0
+	var req_len := float(active_scene.custom_track.length_meters) if active_scene.custom_track != null else 340.0
 	out.length_meters = roundi(clampf(req_len, min_len, max_len))
 	if out.length_meters != roundi(req_len):
 		out.coercions.append("length:%d->%d" % [roundi(req_len), out.length_meters])
+	var len_bucket := active_cat.get_length_bucket_for_meters(out.length_meters)
+	out.length_bucket_id = len_bucket.id if len_bucket != null else "medium"
 
 	# Width / lane bounds coercion
 	var width_order := active_cat.get_width_order_ids()
@@ -599,25 +689,40 @@ static func resolve_round_envelope(
 		max_l = 10
 	out.min_lanes = min_l
 	out.max_lanes = max_l
-	var req_lanes := active_preset.physics.track_lanes if active_preset.physics != null else 7
+	var req_lanes := active_scene.physics.track_lanes if active_scene.physics != null else 7
 	out.track_lanes = clampi(req_lanes, min_l, max_l)
 	if out.track_lanes != req_lanes:
 		out.coercions.append("width:%d->%d" % [req_lanes, out.track_lanes])
+	var wid_bucket := active_cat.get_width_bucket_for_lanes(out.track_lanes)
+	out.width_bucket_id = wid_bucket.id if wid_bucket != null else "wide"
 
 	# Car count coercion (respects event envelope AND low-end quality-tier cap)
 	var car_expr: Variant = event.envelope.get("carCount", "1..16") if event != null else "1..16"
 	var cap := clampi(max_active_cars, 1, 16)
-	var req_cars := active_preset.car_count
+	var req_cars := active_scene.car_count
 	var env_cars := roundi(clamp_number_to_range(car_expr, float(req_cars), 1.0, float(cap)))
 	out.car_count = mini(env_cars, cap)
 	if out.car_count != req_cars:
 		out.coercions.append("carCount:%d->%d" % [req_cars, out.car_count])
 
-	# Cast group allocation & fluid fleet coercion
+	return out
+
+
+static func resolve_round_envelope(
+	scene: SceneTypes.SceneData,
+	catalog: SceneCatalogLoader.SceneCatalogData = null,
+	max_active_cars: int = 16,
+	rng: DeterministicRng = null
+) -> ResolvedEnvelope:
+	var active_cat := catalog if catalog != null else SceneCatalogLoader.load_catalog()
+	var active_scene := scene if scene != null else SceneLoader.get_default_factory_scene(active_cat)
+	var out := resolve_scene_envelope(active_scene, active_cat, max_active_cars)
+	var event := active_cat.get_event(out.event_id)
+
 	var user_roster := FleetPresets.resolve_fleet_roster(
-		active_preset.fleet_id,
+		active_scene.fleet_id,
 		out.car_count,
-		active_preset.custom_fleet_slots,
+		active_scene.custom_fleet_slots,
 		rng
 	)
 	var groups: Array = event.cast_groups if event != null else []

@@ -1,0 +1,419 @@
+class_name SceneTypes extends RefCounted
+## Pure RefCounted v5 Scene, Physics, Fleet, Custom Track/Camera, and Remote data types.
+
+
+class CustomTrackData extends RefCounted:
+	var slopes: int = 6
+	var straights: int = 5
+	var hills: int = 4
+	var jumps: int = 6
+	var loops: int = 3
+	var turns: int = 5
+	var helixes: int = 2
+	var boosters: int = 4
+	var length_meters: int = 340
+	var elevation_profile: String = "any"
+
+	func from_dict(d: Dictionary) -> CustomTrackData:
+		slopes = int(d.get("slopes", slopes))
+		straights = int(d.get("straights", straights))
+		hills = int(d.get("hills", hills))
+		jumps = int(d.get("jumps", jumps))
+		loops = int(d.get("loops", loops))
+		turns = int(d.get("turns", turns))
+		helixes = int(d.get("helixes", helixes))
+		boosters = int(d.get("boosters", boosters))
+		length_meters = int(d.get("lengthMeters", d.get("length_meters", length_meters)))
+		elevation_profile = str(d.get("elevationProfile", d.get("elevation_profile", elevation_profile)))
+		return self
+
+	func to_dict() -> Dictionary:
+		return {
+			"slopes": slopes,
+			"straights": straights,
+			"hills": hills,
+			"jumps": jumps,
+			"loops": loops,
+			"turns": turns,
+			"helixes": helixes,
+			"boosters": boosters,
+			"lengthMeters": length_meters,
+			"elevationProfile": elevation_profile,
+		}
+
+
+class CustomCameraRigData extends RefCounted:
+	var anchor: String = "pack"
+	var motion: String = "follow"
+	var side: float = 8.5
+	var height: float = 7.5
+	var back: float = 6.5
+	var fov: float = 46.0
+	var orbit_speed: float = 0.45
+	var look_ahead: float = 3.0
+
+	func from_dict(d: Dictionary) -> CustomCameraRigData:
+		anchor = str(d.get("anchor", anchor))
+		motion = str(d.get("motion", motion))
+		side = float(d.get("side", side))
+		height = float(d.get("height", height))
+		back = float(d.get("back", back))
+		fov = float(d.get("fov", fov))
+		orbit_speed = float(d.get("orbitSpeed", d.get("orbit_speed", orbit_speed)))
+		look_ahead = float(d.get("lookAhead", d.get("look_ahead", look_ahead)))
+		return self
+
+	func to_dict() -> Dictionary:
+		return {
+			"anchor": anchor,
+			"motion": motion,
+			"side": side,
+			"height": height,
+			"back": back,
+			"fov": fov,
+			"orbitSpeed": orbit_speed,
+			"lookAhead": look_ahead,
+		}
+
+
+class CustomFleetSlotData extends RefCounted:
+	var chassis: String = "twin-mill"
+	var paint_hex: String = "#D91E36"
+	var accent_hex: String = "#FFFFFF"
+	var livery: String = "clean"
+	var wheels: String = "chrome-5spoke"
+	var emergency_gear: String = "none"
+	var slot_mode: String = "fixed"
+	var name: String = ""
+	var is_driver: bool = false
+
+	func from_dict(d: Dictionary) -> CustomFleetSlotData:
+		chassis = str(d.get("chassis", chassis))
+		paint_hex = str(d.get("paintHex", d.get("paint_hex", paint_hex)))
+		accent_hex = str(d.get("accentHex", d.get("accent_hex", accent_hex)))
+		livery = str(d.get("livery", livery))
+		wheels = str(d.get("wheels", wheels))
+		emergency_gear = str(d.get("emergencyGear", d.get("emergency_gear", emergency_gear)))
+		slot_mode = str(d.get("slotMode", d.get("slot_mode", slot_mode)))
+		name = str(d.get("name", name))
+		is_driver = bool(d.get("isDriver", d.get("is_driver", is_driver)))
+		return self
+
+	func to_dict() -> Dictionary:
+		var res := {
+			"chassis": chassis,
+			"paintHex": paint_hex,
+			"accentHex": accent_hex,
+			"livery": livery,
+			"wheels": wheels,
+			"emergencyGear": emergency_gear,
+		}
+		if not slot_mode.is_empty() and slot_mode != "fixed":
+			res["slotMode"] = slot_mode
+		if not name.is_empty():
+			res["name"] = name
+		if is_driver:
+			res["isDriver"] = true
+		return res
+
+
+class PhysicsConfigData extends RefCounted:
+	var gravity: float = 19.0
+	var car_weight: float = 1.35
+	var rolling_resistance: float = 0.8
+	var air_drag: float = 0.85
+	var downforce: float = 0.5
+	var crest_grip: float = 24.0
+	var lateral_damping: float = 2.0
+	var side_slide_scale: float = 0.0
+	var edge_avoidance: float = 0.75
+	var bounce_restitution: float = 0.09
+	var angular_damping: float = 1.6
+	var flip_prevention: float = 0.5
+	var rail_height: float = 0.87
+	var rail_vault_threshold: float = 12.5
+	var prevent_fall_off_track: bool = true
+	var booster_strength: float = 1.35
+	var rubber_banding: float = 0.9
+	var min_car_speed: float = 12.5
+	var track_lanes: int = 7
+	var clear_track: bool = true
+	var sim_speed: float = 1.0
+	var lighting_mode: String = "day"
+	var visual_exposure: float = 1.0
+	var visual_sun_intensity: float = 1.55
+	var visual_ambient_intensity: float = 1.5
+	var visual_reflection: float = 0.4
+	var visual_car_metalness: float = 0.14
+	var visual_car_roughness: float = 0.38
+	var visual_car_clearcoat: float = 0.18
+	var visual_track_opacity: float = 0.42
+	var visual_bloom: float = 0.0
+	var visual_track_color: String = "#E87A3E"
+	var visual_ocean_color: String = "#35AEE0"
+	var visual_sky_color: String = "#9CD0F5"
+
+	func from_dict(d: Dictionary) -> PhysicsConfigData:
+		gravity = float(d.get("gravity", gravity))
+		car_weight = float(d.get("carWeight", d.get("car_weight", car_weight)))
+		rolling_resistance = float(d.get("rollingResistance", d.get("rolling_resistance", rolling_resistance)))
+		air_drag = float(d.get("airDrag", d.get("air_drag", air_drag)))
+		downforce = float(d.get("downforce", downforce))
+		crest_grip = float(d.get("crestGrip", d.get("crest_grip", crest_grip)))
+		lateral_damping = float(d.get("lateralDamping", d.get("lateral_damping", lateral_damping)))
+		side_slide_scale = float(d.get("sideSlideScale", d.get("side_slide_scale", side_slide_scale)))
+		edge_avoidance = float(d.get("edgeAvoidance", d.get("edge_avoidance", edge_avoidance)))
+		bounce_restitution = float(d.get("bounceRestitution", d.get("bounce_restitution", bounce_restitution)))
+		angular_damping = float(d.get("angularDamping", d.get("angular_damping", angular_damping)))
+		flip_prevention = float(d.get("flipPrevention", d.get("flip_prevention", flip_prevention)))
+		rail_height = float(d.get("railHeight", d.get("rail_height", rail_height)))
+		rail_vault_threshold = float(d.get("railVaultThreshold", d.get("rail_vault_threshold", rail_vault_threshold)))
+		prevent_fall_off_track = bool(d.get("preventFallOffTrack", d.get("prevent_fall_off_track", prevent_fall_off_track)))
+		booster_strength = float(d.get("boosterStrength", d.get("booster_strength", booster_strength)))
+		rubber_banding = float(d.get("rubberBanding", d.get("rubber_banding", rubber_banding)))
+		min_car_speed = float(d.get("minCarSpeed", d.get("min_car_speed", min_car_speed)))
+		track_lanes = int(d.get("trackLanes", d.get("track_lanes", track_lanes)))
+		clear_track = bool(d.get("clearTrack", d.get("clear_track", clear_track)))
+		sim_speed = float(d.get("simSpeed", d.get("sim_speed", sim_speed)))
+		lighting_mode = str(d.get("lightingMode", d.get("lighting_mode", lighting_mode)))
+		visual_exposure = float(d.get("visualExposure", d.get("visual_exposure", visual_exposure)))
+		visual_sun_intensity = float(d.get("visualSunIntensity", d.get("visual_sun_intensity", visual_sun_intensity)))
+		visual_ambient_intensity = float(d.get("visualAmbientIntensity", d.get("visual_ambient_intensity", visual_ambient_intensity)))
+		visual_reflection = float(d.get("visualReflection", d.get("visual_reflection", visual_reflection)))
+		visual_car_metalness = float(d.get("visualCarMetalness", d.get("visual_car_metalness", visual_car_metalness)))
+		visual_car_roughness = float(d.get("visualCarRoughness", d.get("visual_car_roughness", visual_car_roughness)))
+		visual_car_clearcoat = float(d.get("visualCarClearcoat", d.get("visual_car_clearcoat", visual_car_clearcoat)))
+		visual_track_opacity = float(d.get("visualTrackOpacity", d.get("visual_track_opacity", visual_track_opacity)))
+		visual_bloom = float(d.get("visualBloom", d.get("visual_bloom", visual_bloom)))
+		visual_track_color = str(d.get("visualTrackColor", d.get("visual_track_color", visual_track_color)))
+		visual_ocean_color = str(d.get("visualOceanColor", d.get("visual_ocean_color", visual_ocean_color)))
+		visual_sky_color = str(d.get("visualSkyColor", d.get("visual_sky_color", visual_sky_color)))
+		return self
+
+	func to_dict() -> Dictionary:
+		return {
+			"gravity": gravity,
+			"carWeight": car_weight,
+			"rollingResistance": rolling_resistance,
+			"airDrag": air_drag,
+			"downforce": downforce,
+			"crestGrip": crest_grip,
+			"lateralDamping": lateral_damping,
+			"sideSlideScale": side_slide_scale,
+			"edgeAvoidance": edge_avoidance,
+			"bounceRestitution": bounce_restitution,
+			"angularDamping": angular_damping,
+			"flipPrevention": flip_prevention,
+			"railHeight": rail_height,
+			"railVaultThreshold": rail_vault_threshold,
+			"preventFallOffTrack": prevent_fall_off_track,
+			"boosterStrength": booster_strength,
+			"rubberBanding": rubber_banding,
+			"minCarSpeed": min_car_speed,
+			"trackLanes": track_lanes,
+			"clearTrack": clear_track,
+			"simSpeed": sim_speed,
+			"lightingMode": lighting_mode,
+			"visualExposure": visual_exposure,
+			"visualSunIntensity": visual_sun_intensity,
+			"visualAmbientIntensity": visual_ambient_intensity,
+			"visualReflection": visual_reflection,
+			"visualCarMetalness": visual_car_metalness,
+			"visualCarRoughness": visual_car_roughness,
+			"visualCarClearcoat": visual_car_clearcoat,
+			"visualTrackOpacity": visual_track_opacity,
+			"visualBloom": visual_bloom,
+			"visualTrackColor": visual_track_color,
+			"visualOceanColor": visual_ocean_color,
+			"visualSkyColor": visual_sky_color,
+		}
+
+
+class SceneData extends RefCounted:
+	## Canonical v5 Scene composition + deterministically resolved runtime properties.
+	var schema_version: int = 5
+	var id: String = ""
+	var name: String = ""
+	var description: String = ""
+	var built_in: bool = false
+	var created_at: float = 0.0
+
+	# 4-Pillar composition
+	var stage_id: String = "over-sea"
+	var lighting_mode: String = "day"
+	var event_id: String = "race"
+	var rule_config: Dictionary = {}
+	var finale_id: String = "water-splash"
+	var finale_config: Dictionary = {}
+	var toy_box: Variant = "rainbow-classic" # String kit ID or Dictionary ToyBoxSpec
+	var overrides: Dictionary = {}
+	var tags: Array[String] = []
+	var thumbnail_hint: Dictionary = {}
+
+	# Resolved runtime state (populated by SceneLoader.resolve_scene)
+	var toy_box_id: String = ""
+	var topology: String = "sprint"
+	var track_style_id: String = "mixed"
+	var length_bucket_id: String = "medium"
+	var width_bucket_id: String = "wide"
+	var elevation: String = "downhill"
+	var fleet_id: String = "rainbow"
+	var car_count: int = 6
+	var sound_pack: String = "plastic-toy"
+	var physics_profile_id: String = "classic"
+	var look_theme_id: String = "bright-toybox"
+	var camera_mode: String = "auto"
+	var siren_mode: String = "smart"
+	var emergency_lights_enabled: bool = true
+	var sim_speed: float = 1.0
+	var physics: PhysicsConfigData = PhysicsConfigData.new()
+	var custom_track: CustomTrackData = CustomTrackData.new()
+	var custom_camera: CustomCameraRigData = CustomCameraRigData.new()
+	var custom_fleet_slots: Array[CustomFleetSlotData] = []
+	var locked_seed: Variant = null # int or null
+	var auto_variety: bool = false
+	var coercions: PackedStringArray = PackedStringArray()
+
+	func to_dict() -> Dictionary:
+		var stage_dict := {
+			"id": stage_id if not stage_id.is_empty() else "over-sea",
+			"lighting": lighting_mode if not lighting_mode.is_empty() else "day",
+		}
+		var event_dict := {
+			"id": event_id if not event_id.is_empty() else "race",
+			"ruleConfig": rule_config.duplicate(true),
+		}
+		var finale_dict := {
+			"id": finale_id if not finale_id.is_empty() else "water-splash",
+			"finaleConfig": finale_config.duplicate(true),
+		}
+
+		var tb_out: Variant
+		if toy_box is String and not (toy_box as String).is_empty():
+			tb_out = str(toy_box)
+		elif toy_box is Dictionary and not (toy_box as Dictionary).is_empty():
+			tb_out = (toy_box as Dictionary).duplicate(true)
+		else:
+			var inline_tb := {
+				"trackStyleId": track_style_id,
+				"length": length_bucket_id,
+				"width": width_bucket_id,
+				"elevation": custom_track.elevation_profile,
+				"fleetId": fleet_id,
+				"carCount": car_count,
+				"soundPackId": sound_pack,
+				"physicsProfileId": physics_profile_id,
+				"lookThemeId": look_theme_id,
+				"cameraMode": camera_mode,
+				"sirenMode": siren_mode,
+				"emergencyLightsEnabled": emergency_lights_enabled,
+				"simSpeed": sim_speed,
+			}
+			if not custom_fleet_slots.is_empty():
+				var slots_arr: Array = []
+				for slot in custom_fleet_slots:
+					if slot != null:
+						slots_arr.append(slot.to_dict())
+				inline_tb["customFleetSlots"] = slots_arr
+			tb_out = inline_tb
+
+		var res := {
+			"schemaVersion": 5,
+			"id": id,
+			"name": name,
+			"description": description,
+			"builtIn": built_in,
+			"stage": stage_dict,
+			"event": event_dict,
+			"finale": finale_dict,
+			"toyBox": tb_out,
+		}
+		if created_at > 0.0:
+			res["createdAt"] = created_at
+		if not overrides.is_empty():
+			res["overrides"] = overrides.duplicate(true)
+		if not tags.is_empty():
+			res["tags"] = tags.duplicate()
+		if not thumbnail_hint.is_empty():
+			res["thumbnailHint"] = thumbnail_hint.duplicate(true)
+		return res
+
+
+class RemoteCommandData extends RefCounted:
+	var id: String = ""
+	var type: String = ""
+	var payload: Dictionary = {}
+
+	func from_dict(d: Dictionary) -> RemoteCommandData:
+		id = str(d.get("id", id))
+		type = str(d.get("type", type))
+		var raw_payload: Variant = d.get("payload", null)
+		payload = (raw_payload as Dictionary).duplicate(true) if raw_payload is Dictionary else d.duplicate(true)
+		return self
+
+	func to_dict() -> Dictionary:
+		var res := payload.duplicate(true)
+		res["id"] = id
+		res["type"] = type
+		return res
+
+
+class RemoteRoomStateData extends RefCounted:
+	var room_code: String = ""
+	var active_scene_name: String = ""
+	var active_scene_id: String = ""
+	var stage_id: String = "over-sea"
+	var event_id: String = "race"
+	var finale_id: String = "water-splash"
+	var fleet_id: String = "rainbow"
+	var camera_mode: String = "auto"
+	var siren_mode: String = "smart"
+	var emergency_lights_enabled: bool = true
+	var lighting_mode: String = "day"
+	var sim_speed: float = 1.0
+	var auto_variety: bool = false
+	var sound_pack: String = "plastic-toy"
+	var graphics_quality: String = "auto"
+	var is_paused: bool = false
+	var updated_at: float = 0.0
+
+	func from_dict(d: Dictionary) -> RemoteRoomStateData:
+		room_code = str(d.get("roomCode", d.get("room_code", room_code)))
+		active_scene_name = str(d.get("activeSceneName", d.get("active_scene_name", active_scene_name)))
+		active_scene_id = str(d.get("activeSceneId", d.get("active_scene_id", active_scene_id)))
+		stage_id = str(d.get("stageId", d.get("stage_id", stage_id)))
+		event_id = str(d.get("eventId", d.get("event_id", event_id)))
+		finale_id = str(d.get("finaleId", d.get("finale_id", finale_id)))
+		fleet_id = str(d.get("fleetId", d.get("fleet_id", fleet_id)))
+		camera_mode = str(d.get("cameraMode", d.get("camera_mode", camera_mode)))
+		siren_mode = str(d.get("sirenMode", d.get("siren_mode", siren_mode)))
+		emergency_lights_enabled = bool(d.get("emergencyLightsEnabled", d.get("emergency_lights_enabled", emergency_lights_enabled)))
+		lighting_mode = str(d.get("lightingMode", d.get("lighting_mode", lighting_mode)))
+		sim_speed = float(d.get("simSpeed", d.get("sim_speed", sim_speed)))
+		auto_variety = bool(d.get("autoVariety", d.get("auto_variety", auto_variety)))
+		sound_pack = str(d.get("soundPack", d.get("sound_pack", sound_pack)))
+		graphics_quality = str(d.get("graphicsQuality", d.get("graphics_quality", graphics_quality)))
+		is_paused = bool(d.get("isPaused", d.get("is_paused", is_paused)))
+		updated_at = float(d.get("updatedAt", d.get("updated_at", updated_at)))
+		return self
+
+	func to_dict() -> Dictionary:
+		return {
+			"roomCode": room_code,
+			"activeSceneName": active_scene_name,
+			"activeSceneId": active_scene_id,
+			"stageId": stage_id,
+			"eventId": event_id,
+			"finaleId": finale_id,
+			"fleetId": fleet_id,
+			"cameraMode": camera_mode,
+			"sirenMode": siren_mode,
+			"emergencyLightsEnabled": emergency_lights_enabled,
+			"lightingMode": lighting_mode,
+			"simSpeed": sim_speed,
+			"autoVariety": auto_variety,
+			"soundPack": sound_pack,
+			"graphicsQuality": graphics_quality,
+			"isPaused": is_paused,
+			"updatedAt": updated_at,
+		}

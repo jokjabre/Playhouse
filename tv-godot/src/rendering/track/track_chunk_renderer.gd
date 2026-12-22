@@ -250,9 +250,7 @@ var _rail_height: float = 0.87
 var _elapsed: float = 0.0
 var _cached_prop_hw: float = -1.0
 var _quality_profile: RenderQualityProfile = null
-var _desired_trans_track: bool = true
-var _desired_trans_loops: bool = true
-var _desired_trans_rails: bool = true
+var _desired_clear_track: bool = true
 var _prevent_fall_off_track: bool = true
 var _fence_opaque_mode: bool = false
 
@@ -349,7 +347,7 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 
 func setup_course(
 	course: SimTypes.TrackCourseData,
-	physics_config: PresetTypes.PhysicsConfigData = null,
+	physics_config: SceneTypes.PhysicsConfigData = null,
 	lighting_mode: String = "day"
 ) -> void:
 	_clear_course_chunks()
@@ -364,28 +362,22 @@ func setup_course(
 		10
 	)
 	var track_hex: String = TrackMaterials.DEFAULT_TRACK_HEX
-	var trans_track: bool = true
-	var trans_loops: bool = true
-	var trans_rails: bool = true
+	var clear_track: bool = true
 	_rail_height = 0.87
 
 	if physics_config != null:
 		track_hex = physics_config.visual_track_color if not physics_config.visual_track_color.is_empty() else TrackMaterials.DEFAULT_TRACK_HEX
-		trans_track = physics_config.transparent_track
-		trans_loops = physics_config.transparent_loops
-		trans_rails = physics_config.transparent_rails
+		clear_track = physics_config.clear_track
 		_rail_height = clampf(physics_config.rail_height, 0.25, 1.0)
 
-	_desired_trans_track = trans_track
-	_desired_trans_loops = trans_loops
-	_desired_trans_rails = trans_rails
+	_desired_clear_track = clear_track
 	_prevent_fall_off_track = physics_config.prevent_fall_off_track if physics_config != null else true
 	_fence_opaque_mode = _quality_profile != null and _quality_profile.force_opaque_track
 
 	if _materials == null:
-		_materials = TrackMaterials.new(lanes, track_hex, trans_track, trans_loops, trans_rails)
+		_materials = TrackMaterials.new(lanes, track_hex, clear_track)
 	else:
-		_materials.set_transparency(trans_track, trans_loops, trans_rails)
+		_materials.set_clear_track(clear_track)
 	_materials.apply_visuals(physics_config, lighting_mode, lanes)
 	_sync_track_transparency_for_profile()
 
@@ -528,14 +520,12 @@ func prune_chunk_ids(ids: PackedInt32Array) -> void:
 		_chunk_records.resize(keep_idx)
 
 
-func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode: String = "day") -> void:
+func apply_visuals(physics_config: SceneTypes.PhysicsConfigData, lighting_mode: String = "day") -> void:
 	if _materials == null:
 		return
 	var next_prevent_fall: bool = _prevent_fall_off_track
 	if physics_config != null:
-		_desired_trans_track = physics_config.transparent_track
-		_desired_trans_loops = physics_config.transparent_loops
-		_desired_trans_rails = physics_config.transparent_rails
+		_desired_clear_track = physics_config.clear_track
 		next_prevent_fall = physics_config.prevent_fall_off_track
 	var lanes: int = _course.track_lanes if (_course != null and _course.track_lanes > 0) else -1
 	_materials.apply_visuals(physics_config, lighting_mode, lanes)
@@ -557,9 +547,9 @@ func _sync_track_transparency_for_profile() -> void:
 	if _materials == null:
 		return
 	if _quality_profile != null and _quality_profile.force_opaque_track:
-		_materials.set_transparency(false, false, false)
+		_materials.set_clear_track(false)
 	else:
-		_materials.set_transparency(_desired_trans_track, _desired_trans_loops, _desired_trans_rails)
+		_materials.set_clear_track(_desired_clear_track)
 
 
 func set_start_countdown_state(lit_count: int, all_green: bool = false) -> void:

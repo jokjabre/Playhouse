@@ -1,6 +1,6 @@
 class_name LocationBlueprintRegistry extends RefCounted
 ## Pure RefCounted registry mapping locationId -> LocationSpatialBlueprint factory.
-## Provides graceful fallback to "over-sea" and dynamic FinishPadSlot synthesis for open worlds.
+## Provides graceful fallback to "over-sea" and dynamic FinalePadSlot synthesis for open worlds.
 
 const DEFAULT_LOCATION_ID: String = "over-sea"
 
@@ -47,17 +47,17 @@ func list_location_ids() -> PackedStringArray:
 	return out
 
 
-## Synthesizes a FinishPadSlot directly at the end of an open-world course so
-## any finish rig (water canister, hotwheels shelf, photoshoot podium) attaches
-## directly past the finish line at the elevation and footprint declared by its FinishEndcapSpec.
-static func create_dynamic_finish_pad(
+## Synthesizes a FinalePadSlot directly at the end of an open-world course so
+## any finale rig (water canister, hotwheels shelf, photoshoot podium) attaches
+## directly past the finale line at the elevation and footprint declared by its FinaleEndcapSpec.
+static func create_dynamic_finale_pad(
 	course: SimTypes.TrackCourseData,
 	floor_y: float = 0.0,
 	supports_natural_drop: bool = true,
-	endcap: FinishTypes.FinishEndcapSpec = null
-) -> LocationBlueprint.FinishPadSlot:
-	var slot := LocationBlueprint.FinishPadSlot.new()
-	slot.id = "dynamic-finish-pad"
+	endcap: FinaleTypes.FinaleEndcapSpec = null
+) -> LocationBlueprint.FinalePadSlot:
+	var slot := LocationBlueprint.FinalePadSlot.new()
+	slot.id = "dynamic-finale-pad"
 	slot.floor_y = floor_y
 	slot.supports_natural_drop = supports_natural_drop
 	if course == null or course.samples.is_empty():
@@ -81,9 +81,9 @@ static func create_dynamic_finish_pad(
 		pad_w = maxf(endcap.pad_width, last_smp.half_width * 2.0 + 4.0)
 		pad_d = maxf(8.0, endcap.pad_depth)
 		pad_h = maxf(8.0, endcap.pad_height)
-		if endcap.pad_floor_mode == FinishTypes.PAD_FLOOR_TRACK_LIP:
+		if endcap.pad_floor_mode == FinaleTypes.PAD_FLOOR_TRACK_LIP:
 			pad_floor_y = last_smp.pos.y
-		elif endcap.pad_floor_mode == FinishTypes.PAD_FLOOR_TRACK_LIP_SHELF:
+		elif endcap.pad_floor_mode == FinaleTypes.PAD_FLOOR_TRACK_LIP_SHELF:
 			pad_floor_y = maxf(floor_y, last_smp.pos.y - 1.35)
 		else:
 			pad_floor_y = floor_y

@@ -6,7 +6,7 @@ class_name PresentationHud extends Control
 
 signal pause_play_requested()
 signal next_requested()
-signal presets_requested()
+signal scenes_requested()
 signal qr_requested()
 signal sound_pack_cycle_requested()
 signal drive_mode_toggle_requested()
@@ -19,7 +19,7 @@ const EXIT_HINT_DURATION_SEC: float = 2.0
 
 const BTN_PAUSE_PLAY: int = 0
 const BTN_NEXT: int = 1
-const BTN_PRESETS: int = 2
+const BTN_SCENES: int = 2
 const BTN_QR: int = 3
 const BTN_SOUND: int = 4
 const BTN_DRIVE: int = 5
@@ -70,7 +70,7 @@ func _init() -> void:
 		"ui_accept": Callable(self, &"_nav_accept"),
 		"tv_pause": Callable(self, &"_nav_tv_pause"),
 		"tv_next": Callable(self, &"_nav_tv_next"),
-		"tv_presets": Callable(self, &"_nav_tv_presets"),
+		"tv_presets": Callable(self, &"_nav_tv_scenes"),
 		"tv_qr": Callable(self, &"_nav_tv_qr"),
 	}
 
@@ -127,17 +127,17 @@ func step_timers(dt: float) -> void:
 			_exit_hint_pill.visible = want_hint_vis
 
 
-func set_show_info(preset: PresetTypes.ShowPresetData, paused: bool) -> void:
+func set_show_info(scene: SceneTypes.SceneData, paused: bool) -> void:
 	_is_paused = paused
-	if preset != null and _preset_title_lbl != null and _preset_meta_lbl != null:
-		_preset_title_lbl.text = preset.name
-		var track_meta := TrackPresets.find_course_preset(preset.track_style_id)
+	if scene != null and _preset_title_lbl != null and _preset_meta_lbl != null:
+		_preset_title_lbl.text = scene.name
+		var track_meta := TrackPresets.find_course_preset(scene.track_style_id)
 		_preset_meta_lbl.text = "%s · %d Cars · %s" % [
 			track_meta.name,
-			preset.car_count,
-			preset.lighting_mode.capitalize(),
+			scene.car_count,
+			scene.lighting_mode.capitalize(),
 		]
-		set_sound_pack(preset.sound_pack)
+		set_sound_pack(scene.sound_pack)
 	_badge_timer = BADGE_AUTO_HIDE_SEC
 	if _preset_badge != null:
 		_preset_badge.visible = true
@@ -148,12 +148,10 @@ func set_show_info(preset: PresetTypes.ShowPresetData, paused: bool) -> void:
 func set_sound_pack(pack_id: String) -> void:
 	if _buttons.size() <= BTN_SOUND:
 		return
-	var label := "Sound: Toy"
-	if pack_id == "diecast-metal":
-		label = "Sound: Metal"
-	elif pack_id == "real-cars":
-		label = "Sound: Real"
-	_buttons[BTN_SOUND].text = label
+	var catalog := SceneCatalogLoader.load_catalog()
+	var pack := catalog.get_sound_pack(pack_id) if catalog != null else null
+	var short_lbl: String = pack.short_label if (pack != null and not pack.short_label.is_empty()) else "Toy"
+	_buttons[BTN_SOUND].text = "Sound: %s" % short_lbl
 
 
 func set_drive_mode(mode: String) -> void:
@@ -391,8 +389,8 @@ func _nav_tv_next() -> bool:
 	return true
 
 
-func _nav_tv_presets() -> bool:
-	presets_requested.emit()
+func _nav_tv_scenes() -> bool:
+	scenes_requested.emit()
 	return true
 
 
@@ -408,8 +406,8 @@ func _activate_button(idx: int) -> void:
 		pause_play_requested.emit()
 	elif idx == BTN_NEXT:
 		next_requested.emit()
-	elif idx == BTN_PRESETS:
-		presets_requested.emit()
+	elif idx == BTN_SCENES:
+		scenes_requested.emit()
 	elif idx == BTN_QR:
 		qr_requested.emit()
 	elif idx == BTN_SOUND:
@@ -647,8 +645,8 @@ func _build_bottom_control_bar() -> void:
 
 	var labels: Array[String] = [
 		"Pause",
-		"Next Show",
-		"Presets",
+		"Next Scene",
+		"Scenes",
 		"QR Pair",
 		"Sound: Toy",
 		"Drive: Manual",

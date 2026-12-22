@@ -74,7 +74,7 @@ static func set_exact_window_tint(
 static func sync_stylized_shader_materials(
 	paint_shader_mat: ShaderMaterial,
 	wheel_shader_mat: ShaderMaterial,
-	cfg: PresetTypes.PhysicsConfigData,
+	cfg: SceneTypes.PhysicsConfigData,
 	lighting_mode: String,
 	lightbar_shader_mat: ShaderMaterial = null,
 	allow_clearcoat: bool = true

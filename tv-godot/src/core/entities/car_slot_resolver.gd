@@ -1,41 +1,21 @@
 class_name CarSlotResolver extends RefCounted
-
-const RACER_CHASSIS_IDS: Array[String] = ["twin-mill", "apex-proto", "baja-gt"]
-const EMERGENCY_CHASSIS_IDS: Array[String] = ["police-cruiser", "fire-truck", "ambulance"]
-const STYLED_LIVERY_IDS: Array[String] = [
-	"rally-stripes",
-	"flames",
-	"checkered",
-	"police",
-	"fire-rescue",
-	"ambulance",
-]
-const ACTIVE_LIGHTBAR_IDS: Array[String] = [
-	"police-rb",
-	"fire-red",
-	"ambulance-rbw",
-	"amber-hazard",
-]
-const ACTIVE_SIREN_IDS: Array[String] = ["police", "fire", "ambulance"]
-const LIGHTBAR_TO_SIREN := {
-	"police-rb": "police",
-	"fire-red": "fire",
-	"ambulance-rbw": "ambulance",
-	"amber-hazard": "none",
-	"none": "none",
-}
+## Resolves v5 CustomFleetSlotData into concrete CarCustomizationData using
+## the single slot_mode enum ("fixed" | "random-paint" | "random-car" |
+## "random-racer" | "random-emergency") and catalog-backed carOptions/chassis.
 
 
-static func _pick_from(items: Array[String], rng: DeterministicRng) -> String:
+static func _pick_from_packed(items: PackedStringArray, rng: DeterministicRng) -> String:
 	if items.is_empty():
 		return ""
 	var idx := rng.next_int(0, items.size() - 1)
 	return items[clampi(idx, 0, items.size() - 1)]
 
 
-static func _random_step_05(rng: DeterministicRng) -> float:
-	var r := clampf(rng.next_float(), 0.0, 1.0)
-	return float(roundi(r * 20.0)) / 20.0
+static func _pick_hex_from_palette(palette: Array[Dictionary], fallback: String, rng: DeterministicRng) -> String:
+	if palette.is_empty():
+		return fallback
+	var idx := rng.next_int(0, palette.size() - 1)
+	return str(palette[clampi(idx, 0, palette.size() - 1)].get("hex", fallback))
 
 
 static func random_full_rgb_hex(rng: DeterministicRng) -> String:
@@ -45,87 +25,123 @@ static func random_full_rgb_hex(rng: DeterministicRng) -> String:
 	return "#%02X%02X%02X" % [r, g, b]
 
 
-static func _resolve_chassis(slot: PresetTypes.CustomFleetSlotData, rng: DeterministicRng) -> String:
-	var mode: String = str(slot.field_modes.get("chassis", "fixed"))
-	if mode == "random-all":
-		return _pick_from(DomainTypes.CHASSIS_IDS, rng)
-	if mode == "random-racers":
-		return _pick_from(RACER_CHASSIS_IDS, rng)
-	if mode == "random-emergency":
-		return _pick_from(EMERGENCY_CHASSIS_IDS, rng)
-	return slot.chassis
-
-
-static func _resolve_livery(slot: PresetTypes.CustomFleetSlotData, rng: DeterministicRng) -> String:
-	var mode: String = str(slot.field_modes.get("livery", "fixed"))
-	if mode == "random-all":
-		return _pick_from(DomainTypes.LIVERY_IDS, rng)
-	if mode == "random-styled":
-		return _pick_from(STYLED_LIVERY_IDS, rng)
-	return slot.livery
-
-
-static func _resolve_lightbar(slot: PresetTypes.CustomFleetSlotData, rng: DeterministicRng) -> String:
-	var mode: String = str(slot.field_modes.get("lightbar", "fixed"))
-	if mode == "random-all":
-		return _pick_from(DomainTypes.LIGHTBAR_KINDS, rng)
-	if mode == "random-active":
-		return _pick_from(ACTIVE_LIGHTBAR_IDS, rng)
-	return slot.lightbar
-
-
-static func _resolve_siren_kind(
-	slot: PresetTypes.CustomFleetSlotData,
-	resolved_lightbar: String,
-	rng: DeterministicRng
-) -> String:
-	var mode: String = str(slot.field_modes.get("sirenKind", "fixed"))
-	if mode == "match-lightbar":
-		return str(LIGHTBAR_TO_SIREN.get(resolved_lightbar, "none"))
-	if mode == "random-all":
-		return _pick_from(DomainTypes.SIREN_KINDS, rng)
-	if mode == "random-active":
-		return _pick_from(ACTIVE_SIREN_IDS, rng)
-	return slot.siren_kind
-
-
-static func resolve_slot(
-	slot: PresetTypes.CustomFleetSlotData,
-	rng: DeterministicRng = null,
-	fallback_index: int = 0
+static func _build_car(
+	car_name: String,
+	chassis: String,
+	paint_hex: String,
+	accent_hex: String,
+	livery: String,
+	wheels: String,
+	emergency_gear: String
 ) -> SimTypes.CarCustomizationData:
-	var active_slot := slot if slot != null else PresetTypes.CustomFleetSlotData.new()
-	var local_rng := rng if rng != null else DeterministicRng.new(1000 + fallback_index * 7919)
-	var modes := active_slot.field_modes
-
 	var custom := SimTypes.CarCustomizationData.new()
-	custom.name = active_slot.name.strip_edges() if active_slot.name.strip_edges() != "" else ("Custom #%d" % (fallback_index + 1))
-	custom.chassis = _resolve_chassis(active_slot, local_rng)
-	custom.paint_hex = random_full_rgb_hex(local_rng) if str(modes.get("paintHex", "fixed")) == "random-all" else active_slot.paint_hex
-	custom.accent_hex = random_full_rgb_hex(local_rng) if str(modes.get("accentHex", "fixed")) == "random-all" else active_slot.accent_hex
-	custom.window_tint_hex = random_full_rgb_hex(local_rng) if str(modes.get("windowTintHex", "fixed")) == "random-all" else active_slot.window_tint_hex
-	custom.livery = _resolve_livery(active_slot, local_rng)
-	custom.wheels = _pick_from(CarPresets.WHEEL_IDS, local_rng) if str(modes.get("wheels", "fixed")) == "random-all" else active_slot.wheels
-	custom.has_sunroof = (local_rng.next_float() >= 0.5) if str(modes.get("hasSunroof", "fixed")) == "random-all" else active_slot.has_sunroof
-	custom.lightbar = _resolve_lightbar(active_slot, local_rng)
-	custom.siren_kind = _resolve_siren_kind(active_slot, custom.lightbar, local_rng)
-	custom.weight_bias = _random_step_05(local_rng) if str(modes.get("weightBias", "fixed")) == "random-all" else clampf(active_slot.weight_bias, 0.0, 1.0)
-	custom.grip_bias = _random_step_05(local_rng) if str(modes.get("gripBias", "fixed")) == "random-all" else clampf(active_slot.grip_bias, 0.0, 1.0)
-	custom.downforce_bias = _random_step_05(local_rng) if str(modes.get("downforceBias", "fixed")) == "random-all" else clampf(active_slot.downforce_bias, 0.0, 1.0)
+	custom.name = car_name
+	custom.chassis = chassis
+	custom.paint_hex = paint_hex
+	custom.accent_hex = accent_hex
+	custom.livery = livery
+	custom.wheels = wheels
+	custom.apply_emergency_gear(emergency_gear)
 	return custom
 
 
-static func slot_has_randomized_emergency(slot: PresetTypes.CustomFleetSlotData) -> bool:
+static func resolve_slot(
+	slot: SceneTypes.CustomFleetSlotData,
+	rng: DeterministicRng = null,
+	fallback_index: int = 0
+) -> SimTypes.CarCustomizationData:
+	var active_slot := slot if slot != null else SceneTypes.CustomFleetSlotData.new()
+	var local_rng := rng if rng != null else DeterministicRng.new(1000 + fallback_index * 7919)
+	var cat := SceneCatalogLoader.load_catalog()
+
+	var trimmed := active_slot.name.strip_edges()
+	var car_name := trimmed if not trimmed.is_empty() else ("Custom #%d" % (fallback_index + 1))
+	var mode := active_slot.slot_mode
+	var wheel_ids := cat.get_wheel_ids() if cat != null else PackedStringArray(["chrome-5spoke"])
+	var paint_palette := cat.car_options.paint_palette if cat != null else []
+	var accent_palette := cat.car_options.accent_palette if cat != null else []
+	var racer_liveries := PackedStringArray(["clean"])
+	if cat != null:
+		for lv in cat.get_styled_livery_ids():
+			racer_liveries.append(lv)
+
+	match mode:
+		"random-paint":
+			var paint := _pick_hex_from_palette(paint_palette, active_slot.paint_hex, local_rng)
+			var accent := _pick_hex_from_palette(accent_palette, active_slot.accent_hex, local_rng)
+			return _build_car(
+				car_name,
+				active_slot.chassis,
+				paint,
+				accent,
+				active_slot.livery,
+				active_slot.wheels,
+				active_slot.emergency_gear
+			)
+
+		"random-racer":
+			var racer_ids := cat.get_chassis_ids_for_tag("racer") if cat != null else PackedStringArray(["twin-mill"])
+			var cid := _pick_from_packed(racer_ids, local_rng)
+			if cid.is_empty():
+				cid = "twin-mill"
+			var paint := _pick_hex_from_palette(paint_palette, active_slot.paint_hex, local_rng)
+			var accent := _pick_hex_from_palette(accent_palette, active_slot.accent_hex, local_rng)
+			var livery := _pick_from_packed(racer_liveries, local_rng)
+			var wheels := _pick_from_packed(wheel_ids, local_rng)
+			return _build_car(car_name, cid, paint, accent, livery, wheels, "none")
+
+		"random-emergency":
+			var emerg_ids := cat.get_chassis_ids_for_tag("emergency") if cat != null else PackedStringArray(["police-cruiser"])
+			var cid := _pick_from_packed(emerg_ids, local_rng)
+			if cid.is_empty():
+				cid = "police-cruiser"
+			var ch_meta := cat.get_chassis(cid) if cat != null else null
+			var ds := ch_meta.default_slot if ch_meta != null else {}
+			var wheels := _pick_from_packed(wheel_ids, local_rng)
+			return _build_car(
+				car_name,
+				cid,
+				str(ds.get("paintHex", active_slot.paint_hex)),
+				str(ds.get("accentHex", active_slot.accent_hex)),
+				str(ds.get("livery", "police")),
+				wheels,
+				str(ds.get("emergencyGear", "police"))
+			)
+
+		"random-car":
+			var all_ids := cat.get_chassis_ids() if cat != null else PackedStringArray(["twin-mill"])
+			var cid := _pick_from_packed(all_ids, local_rng)
+			if cid.is_empty():
+				cid = "twin-mill"
+			var ch_meta := cat.get_chassis(cid) if cat != null else null
+			var ds := ch_meta.default_slot if ch_meta != null else {}
+			var is_emerg := ch_meta != null and ch_meta.tags.has("emergency")
+			var paint := str(ds.get("paintHex", active_slot.paint_hex)) if is_emerg else _pick_hex_from_palette(paint_palette, active_slot.paint_hex, local_rng)
+			var accent := str(ds.get("accentHex", active_slot.accent_hex)) if is_emerg else _pick_hex_from_palette(accent_palette, active_slot.accent_hex, local_rng)
+			var livery := str(ds.get("livery", "clean")) if is_emerg else _pick_from_packed(racer_liveries, local_rng)
+			var wheels := _pick_from_packed(wheel_ids, local_rng)
+			var gear := str(ds.get("emergencyGear", "none"))
+			return _build_car(car_name, cid, paint, accent, livery, wheels, gear)
+
+		_:
+			return _build_car(
+				car_name,
+				active_slot.chassis,
+				active_slot.paint_hex,
+				active_slot.accent_hex,
+				active_slot.livery,
+				active_slot.wheels,
+				active_slot.emergency_gear
+			)
+
+
+static func slot_has_randomized_emergency(slot: SceneTypes.CustomFleetSlotData) -> bool:
 	if slot == null:
 		return false
-	var lb_mode := str(slot.field_modes.get("lightbar", "fixed"))
-	if lb_mode == "random-all" or lb_mode == "random-active":
-		return true
-	var siren_mode := str(slot.field_modes.get("sirenKind", "fixed"))
-	return siren_mode == "random-all" or siren_mode == "random-active" or siren_mode == "match-lightbar"
+	return slot.slot_mode == "random-emergency" or slot.slot_mode == "random-car"
 
 
-static func find_driver_slot_index(slots: Array[PresetTypes.CustomFleetSlotData]) -> int:
+static func find_driver_slot_index(slots: Array[SceneTypes.CustomFleetSlotData]) -> int:
 	for i in range(slots.size()):
 		if slots[i] != null and slots[i].is_driver:
 			return i

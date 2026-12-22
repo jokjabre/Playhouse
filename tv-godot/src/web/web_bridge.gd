@@ -1,24 +1,17 @@
 class_name WebBridge extends RefCounted
-## Godot 4.4 Web/WASM JavaScriptBridge adapter matching contracts/web-bridge.md.
+## Godot 4.4 Web/WASM JavaScriptBridge adapter matching contracts/web-bridge.md (v5).
 ## Registers window.PlayhouseGodot command methods and emits JSON events via
 ## window.onPlayhouseGodotEvent(type, payloadJson).
 ## Guarded behind OS.has_feature("web") so Android TV and headless tests are 100% safe.
 
-const CONTRACT_VERSION: String = "1.0.0"
-const SIM_SPEED_MIN: float = 0.35
-const SIM_SPEED_MAX: float = 1.4
+const CONTRACT_VERSION: String = "5.0.0"
+const SIM_SPEED_MIN: float = SceneCatalogLoader.SIM_SPEED_MIN
+const SIM_SPEED_MAX: float = SceneCatalogLoader.SIM_SPEED_MAX
 
-const LEGACY_CAMERA_MIGRATION: Dictionary = {
-	"action": {"mode": "auto"},
-	"broadcast": {"mode": "tv"},
-	"spin": {"mode": "custom", "motion": "orbit", "orbitSpeed": 0.45},
-	"orbit": {"mode": "custom", "motion": "orbit", "orbitSpeed": 0.0},
-}
-
-signal load_preset_requested(preset_dict: Dictionary)
+signal load_scene_requested(scene_dict: Dictionary)
 signal set_scene_combo_requested(combo_dict: Dictionary)
 signal set_paused_requested(paused: bool)
-signal next_show_requested()
+signal next_scene_requested()
 signal shuffle_track_requested()
 signal set_camera_mode_requested(mode: String)
 signal set_custom_camera_requested(rig_json: String)
@@ -39,7 +32,7 @@ signal set_auto_variety_requested(enabled: bool)
 signal enter_garage_requested(car_dict: Dictionary, view_dict: Dictionary)
 signal update_garage_car_requested(car_dict: Dictionary)
 signal set_garage_view_requested(view_dict: Dictionary)
-signal pulse_garage_siren_requested(siren_kind: String)
+signal pulse_garage_siren_requested(emergency_gear: String)
 signal exit_garage_requested()
 signal nudge_pack_requested(kind: String)
 signal set_camera_pointer_requested(orbit_angle: float, zoom_offset: float)
@@ -131,8 +124,8 @@ func dispatch_command(command_name: String, args: Array = []) -> bool:
 	return bool(handler.call(args))
 
 
-static func parse_preset_dict_json(preset_json: String) -> Dictionary:
-	var trimmed := preset_json.strip_edges()
+static func parse_scene_dict_json(scene_json: String) -> Dictionary:
+	var trimmed := scene_json.strip_edges()
 	if trimmed.is_empty():
 		return {}
 
@@ -145,8 +138,8 @@ static func parse_preset_dict_json(preset_json: String) -> Dictionary:
 		return {}
 
 	var root := parsed as Dictionary
-	if root.has("preset"):
-		var wrapped: Variant = root["preset"]
+	if root.has("scene"):
+		var wrapped: Variant = root["scene"]
 		if wrapped is Dictionary:
 			return wrapped as Dictionary
 		return {}
@@ -155,8 +148,8 @@ static func parse_preset_dict_json(preset_json: String) -> Dictionary:
 
 static func sanitize_custom_camera_json(
 	rig_json: String,
-	base: PresetTypes.CustomCameraRigData = null
-) -> PresetTypes.CustomCameraRigData:
+	base: SceneTypes.CustomCameraRigData = null
+) -> SceneTypes.CustomCameraRigData:
 	var trimmed := rig_json.strip_edges()
 	if trimmed.is_empty():
 		return null
@@ -169,18 +162,7 @@ static func sanitize_custom_camera_json(
 	if not (parsed is Dictionary):
 		return null
 
-	return PresetLoader._sanitize_custom_camera(parsed as Dictionary, base)
-
-
-static func resolve_camera_mode_migration(raw_mode: String) -> Dictionary:
-	var clean := raw_mode.strip_edges()
-	if clean.is_empty():
-		return {}
-	if LEGACY_CAMERA_MIGRATION.has(clean):
-		return (LEGACY_CAMERA_MIGRATION[clean] as Dictionary).duplicate()
-	if clean in DomainTypes.CAMERA_MODES:
-		return {"mode": clean}
-	return {}
+	return SceneLoader._sanitize_custom_camera(parsed as Dictionary, base)
 
 
 static func parse_scene_combo_json(combo_json: String) -> Dictionary:
@@ -197,21 +179,22 @@ static func parse_scene_combo_json(combo_json: String) -> Dictionary:
 
 	var d := json.data as Dictionary
 	var has_combo_key := (
-		d.has("locationId") or d.has("location_id")
-		or d.has("raceTypeId") or d.has("race_type_id")
-		or d.has("finishTypeId") or d.has("finish_type_id")
+		d.has("stageId") or d.has("stage_id")
+		or d.has("lighting") or d.has("lightingMode") or d.has("lighting_mode")
+		or d.has("eventId") or d.has("event_id")
+		or d.has("finaleId") or d.has("finale_id")
 		or d.has("ruleConfig") or d.has("rule_config")
-		or d.has("finishConfig") or d.has("finish_config")
+		or d.has("finaleConfig") or d.has("finale_config")
 	)
 	return d if has_combo_key else {}
 
 
 func _setup_command_handlers() -> void:
 	_command_handlers = {
-		"loadPreset": Callable(self, &"_cmd_load_preset"),
+		"loadScene": Callable(self, &"_cmd_load_scene"),
 		"setSceneCombo": Callable(self, &"_cmd_set_scene_combo"),
 		"setPaused": Callable(self, &"_cmd_set_paused"),
-		"nextShow": Callable(self, &"_cmd_next_show"),
+		"nextScene": Callable(self, &"_cmd_next_scene"),
 		"shuffleTrack": Callable(self, &"_cmd_shuffle_track"),
 		"setCameraMode": Callable(self, &"_cmd_set_camera_mode"),
 		"setCustomCamera": Callable(self, &"_cmd_set_custom_camera"),
@@ -243,13 +226,13 @@ func _on_js_command(args: Array, command_name: String) -> void:
 	dispatch_command(command_name, args)
 
 
-func _cmd_load_preset(args: Array) -> bool:
+func _cmd_load_scene(args: Array) -> bool:
 	if args.is_empty() or not (args[0] is String):
 		return false
-	var preset_dict: Dictionary = parse_preset_dict_json(args[0] as String)
-	if preset_dict.is_empty():
+	var scene_dict: Dictionary = parse_scene_dict_json(args[0] as String)
+	if scene_dict.is_empty():
 		return false
-	load_preset_requested.emit(preset_dict)
+	load_scene_requested.emit(scene_dict)
 	return true
 
 
@@ -270,8 +253,8 @@ func _cmd_set_paused(args: Array) -> bool:
 	return true
 
 
-func _cmd_next_show(_args: Array) -> bool:
-	next_show_requested.emit()
+func _cmd_next_scene(_args: Array) -> bool:
+	next_scene_requested.emit()
 	return true
 
 
@@ -284,7 +267,7 @@ func _cmd_set_camera_mode(args: Array) -> bool:
 	if args.is_empty() or not (args[0] is String):
 		return false
 	var mode: String = (args[0] as String).strip_edges()
-	if resolve_camera_mode_migration(mode).is_empty():
+	if not (mode in DomainTypes.CAMERA_MODES):
 		return false
 	set_camera_mode_requested.emit(mode)
 	return true
@@ -352,7 +335,8 @@ func _cmd_set_sound_pack(args: Array) -> bool:
 	if args.is_empty() or not (args[0] is String):
 		return false
 	var pack_id: String = (args[0] as String).strip_edges()
-	if not (pack_id in DomainTypes.SOUND_PACK_IDS):
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat == null or not cat.has_sound_pack(pack_id):
 		return false
 	set_sound_pack_requested.emit(pack_id)
 	return true
@@ -364,7 +348,8 @@ func _cmd_load_wav_clip(args: Array) -> bool:
 	if not (args[0] is String) or not (args[1] is String) or not (args[2] is String):
 		return false
 	var pack_id: String = (args[0] as String).strip_edges()
-	if not (pack_id in DomainTypes.SOUND_PACK_IDS):
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat == null or not cat.has_sound_pack(pack_id):
 		return false
 	var clip_key: String = (args[1] as String).strip_edges()
 	if not SoundPackRegistry.ALL_CLIP_KEYS.has(clip_key):
@@ -525,10 +510,10 @@ func _cmd_set_garage_view(args: Array) -> bool:
 
 
 func _cmd_pulse_garage_siren(args: Array) -> bool:
-	var kind := ""
+	var gear := ""
 	if not args.is_empty() and args[0] is String:
-		kind = (args[0] as String).strip_edges()
-	pulse_garage_siren_requested.emit(kind)
+		gear = (args[0] as String).strip_edges()
+	pulse_garage_siren_requested.emit(gear)
 	return true
 
 

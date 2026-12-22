@@ -357,13 +357,13 @@ static func is_racer_camera_excluded(
 		return false
 	if racer is StartingGrid.GridRacerState:
 		var gr := racer as StartingGrid.GridRacerState
-		if gr.crossed_finish and FinishController.is_racer_finish_animation_done(gr):
+		if gr.crossed_finale and FinaleController.is_racer_finale_animation_done(gr):
 			return true
 		return false
-	if read_bool(racer, &"crossed_finish", false) or read_bool(racer, &"finished", false):
-		if read_bool(racer, &"finish_settled", false):
+	if read_bool(racer, &"crossed_finale", false) or read_bool(racer, &"finished", false):
+		if read_bool(racer, &"finale_settled", false):
 			return true
-		if read_bool(racer, &"in_water", false) and read_float(racer, &"water_age", 0.0) >= FinishController.WATER_ANIM_DONE_AGE_SEC:
+		if read_bool(racer, &"in_water", false) and read_float(racer, &"water_age", 0.0) >= FinaleController.WATER_ANIM_DONE_AGE_SEC:
 			return true
 	return false
 

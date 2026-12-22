@@ -89,7 +89,7 @@ static func _collide_deck_and_settle(
 	racer: StartingGrid.GridRacerState,
 	course: SimTypes.TrackCourseData,
 	track_below: SimTypes.TrackSampleData,
-	cfg: PresetTypes.PhysicsConfigData,
+	cfg: SceneTypes.PhysicsConfigData,
 	fp: float,
 	clustered_respawn_s: float,
 	scratch: RigidBody.PhysicsScratch
@@ -248,7 +248,7 @@ static func _collide_side_rails(
 	racer: StartingGrid.GridRacerState,
 	track_below: SimTypes.TrackSampleData,
 	center_rel: Vector3,
-	cfg: PresetTypes.PhysicsConfigData,
+	cfg: SceneTypes.PhysicsConfigData,
 	fp: float,
 	scratch: RigidBody.PhysicsScratch,
 	full_height_barrier: bool = false
@@ -347,17 +347,17 @@ static func step_airborne_physics(
 	racer_in: SimTypes.RacerStateData,
 	course: SimTypes.TrackCourseData,
 	dt: float,
-	cfg: PresetTypes.PhysicsConfigData = null,
+	cfg: SceneTypes.PhysicsConfigData = null,
 	pack_mean_s: float = -INF,
 	scratch: RigidBody.PhysicsScratch = null,
 	input: SimTypes.ControlInputData = null,
-	finish_controller: FinishController = null,
-	finish_ctx: FinishTypes.FinishRuntimeContext = null
+	finale_controller: FinaleController = null,
+	finale_ctx: FinaleTypes.FinaleRuntimeContext = null
 ) -> void:
 	var racer := racer_in as StartingGrid.GridRacerState
 	if racer == null or course == null or course.samples.is_empty():
 		return
-	var active_cfg: PresetTypes.PhysicsConfigData = cfg if cfg != null else PhysicsConfig.get_default_config()
+	var active_cfg: SceneTypes.PhysicsConfigData = cfg if cfg != null else PhysicsConfig.get_default_config()
 	var sc: RigidBody.PhysicsScratch = scratch if scratch != null else RigidBody.get_default_scratch()
 	var eff_pack_mean_s: float = racer.s if pack_mean_s == -INF else pack_mean_s
 
@@ -426,8 +426,8 @@ static func step_airborne_physics(
 
 	var floor_surface_y: float = course.floor_y
 	var has_open_water: bool = (
-		(finish_ctx != null and finish_ctx.blueprint != null and finish_ctx.blueprint.has_capability("open-water"))
-		or (finish_ctx == null and course.location_id == "over-sea")
+		(finale_ctx != null and finale_ctx.blueprint != null and finale_ctx.blueprint.has_capability("open-water"))
+		or (finale_ctx == null and course.location_id == "over-sea")
 	)
 
 	var rb: float = clampf(active_cfg.rubber_banding, 0.0, 1.0)
@@ -446,11 +446,11 @@ static func step_airborne_physics(
 		return
 
 	if not course.is_endless_demo and not course.is_closed_loop and racer.s >= course.total_length - 0.35:
-		racer.crossed_finish = true
-		if finish_controller != null:
-			finish_controller.on_racer_cross_finish(racer, finish_ctx)
+		racer.crossed_finale = true
+		if finale_controller != null:
+			finale_controller.on_racer_cross_finale(racer, finale_ctx)
 		else:
-			WaterSplashFinish.launch_default_splash(racer, course, sc)
+			WaterSplashFinale.launch_default_splash(racer, course, sc)
 		return
 
 	var center_rel: Vector3 = racer.pos - track_below.pos

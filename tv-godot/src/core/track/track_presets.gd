@@ -1,4 +1,5 @@
 class_name TrackPresets extends RefCounted
+## Catalog-backed track style, elevation, and fallback custom track helpers.
 
 const NAME_ADJECTIVES: Array[String] = [
 	"Skyline",
@@ -28,22 +29,6 @@ const NAME_NOUNS: Array[String] = [
 	"Splashway",
 ]
 
-const TRACK_STYLES: Array[String] = [
-	"mixed",
-	"hill-jumps",
-	"stunts",
-	"flow",
-	"twisty",
-	"highway",
-	"custom",
-]
-
-const ELEVATION_PROFILES: Array[String] = [
-	"downhill",
-	"rolling",
-	"flat",
-]
-
 const FEATURE_KINDS: PackedStringArray = [
 	"steep-plunge",
 	"long-straight",
@@ -56,19 +41,6 @@ const FEATURE_KINDS: PackedStringArray = [
 	"loop-combo",
 	"booster-straight",
 ]
-
-const STYLE_ALIASES: Dictionary = {
-	"anything": "mixed",
-	"show-jumping": "hill-jumps",
-	"jumps-slopes": "hill-jumps",
-	"sky-jump": "hill-jumps",
-	"grand-flow": "flow",
-	"alpine-drift": "flow",
-	"stunt-park": "stunts",
-	"mega-loop": "stunts",
-	"base-jump": "mixed",
-	"endless-no-finish": "mixed",
-}
 
 
 class CoursePresetMeta extends RefCounted:
@@ -84,86 +56,38 @@ class CoursePresetMeta extends RefCounted:
 		badge = p_badge
 
 
-static var _cached_presets: Array[CoursePresetMeta] = []
-
-
-static func get_fallback_custom_track() -> PresetTypes.CustomTrackData:
-	var cfg := PresetTypes.CustomTrackData.new()
-	cfg.slopes = 6
-	cfg.straights = 5
-	cfg.hills = 4
-	cfg.jumps = 6
-	cfg.loops = 3
-	cfg.turns = 5
-	cfg.helixes = 2
-	cfg.boosters = 4
-	cfg.length_meters = 340
-	cfg.ocean_jump = 4
-	cfg.elevation_profile = "downhill"
+static func get_fallback_custom_track() -> SceneTypes.CustomTrackData:
+	var cfg := SceneTypes.CustomTrackData.new()
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat != null and not cat.defaults.custom_track.is_empty():
+		cfg.from_dict(cat.defaults.custom_track)
 	return cfg
 
 
 static func get_course_presets() -> Array[CoursePresetMeta]:
-	if _cached_presets.is_empty():
-		_cached_presets = [
-			CoursePresetMeta.new(
-				"mixed",
-				"Mixed",
-				"Unscripted seed — hills, jumps, slopes, turns, helixes & loops",
-				"All-Round"
-			),
-			CoursePresetMeta.new(
-				"hill-jumps",
-				"Hill Jumps",
-				"Ski-jump downslopes, camelback hills & big air combos with zero loops",
-				"Air & Hills"
-			),
-			CoursePresetMeta.new(
-				"stunts",
-				"Stunts",
-				"Loop streaks, flywheel boosters & dramatic sky jumps",
-				"Loops"
-			),
-			CoursePresetMeta.new(
-				"flow",
-				"Flow",
-				"Smooth sweeping straights, banked curves & grand spirals with no jumps or loops",
-				"Smooth"
-			),
-			CoursePresetMeta.new(
-				"twisty",
-				"Twisty",
-				"Tight hairpins, high-banked corners & rapid S-chicanes",
-				"Drift"
-			),
-			CoursePresetMeta.new(
-				"highway",
-				"Highway",
-				"Long high-speed straights, gentle wide bends & frequent boosters",
-				"Top Speed"
-			),
-			CoursePresetMeta.new(
-				"custom",
-				"Custom Mix",
-				"Dial sliders for slopes, straights, hills, jumps, loops, curves & elevation",
-				"Sliders"
-			),
-		]
-	return _cached_presets
+	var result: Array[CoursePresetMeta] = []
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat != null:
+		for ts in cat.track_styles:
+			if ts != null:
+				result.append(CoursePresetMeta.new(ts.id, ts.name, ts.subtitle, ts.badge))
+	if result.is_empty():
+		result.append(CoursePresetMeta.new("mixed", "Mixed", "", "All-Round"))
+	return result
 
 
 static func normalize_style_id(style_id: String) -> String:
 	var trimmed := style_id.strip_edges()
-	if trimmed in TRACK_STYLES:
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat != null and cat.has_track_style(trimmed):
 		return trimmed
-	if STYLE_ALIASES.has(trimmed):
-		return str(STYLE_ALIASES[trimmed])
 	return "mixed"
 
 
 static func normalize_elevation_profile(elevation_profile: String) -> String:
 	var trimmed := elevation_profile.strip_edges()
-	if trimmed in ELEVATION_PROFILES:
+	var cat := SceneCatalogLoader.load_catalog()
+	if cat != null and cat.has_elevation(trimmed):
 		return trimmed
 	return "downhill"
 

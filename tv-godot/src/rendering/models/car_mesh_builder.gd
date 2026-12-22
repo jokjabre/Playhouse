@@ -36,7 +36,7 @@ var _flame_mat: StandardMaterial3D = null
 var _contact_shadow_mat: StandardMaterial3D = null
 
 var _quality_profile: RenderQualityProfile = null
-var _last_physics_config: PresetTypes.PhysicsConfigData = null
+var _last_physics_config: SceneTypes.PhysicsConfigData = null
 var _last_lighting_mode: String = "day"
 var _last_visual_time: float = -1.0
 
@@ -85,7 +85,8 @@ func get_lightbar_rig() -> EmergencyParts.LightbarRig:
 
 
 static func get_supported_chassis() -> PackedStringArray:
-	return PackedStringArray(DomainTypes.CHASSIS_IDS)
+	var cat := SceneCatalogLoader.load_catalog()
+	return cat.get_chassis_ids() if cat != null else PackedStringArray()
 
 
 const TINT_LUT_HEX: Array[String] = [
@@ -136,7 +137,7 @@ static func _scale_basis_local(b: Basis, s: Vector3) -> Basis:
 
 func setup_pack(
 	racers: Array,
-	physics_config: PresetTypes.PhysicsConfigData = null,
+	physics_config: SceneTypes.PhysicsConfigData = null,
 	lighting_mode: String = "day"
 ) -> void:
 	teardown()
@@ -149,12 +150,13 @@ func setup_pack(
 	_ensure_shared_materials(physics_config, lighting_mode)
 	_allocate_frame_buffers(_racer_count)
 
+	var cat := SceneCatalogLoader.load_catalog()
 	var chassis_groups: Dictionary = {}
 
 	for i in range(_racer_count):
 		var r := racers[i] as SimTypes.RacerStateData
 		var custom: SimTypes.CarCustomizationData = r.customization if (r != null and r.customization != null) else CarPresets.default_player_car()
-		var cid: String = custom.chassis if custom.chassis in DomainTypes.CHASSIS_IDS else "apex-proto"
+		var cid: String = custom.chassis if (cat != null and cat.has_chassis(custom.chassis)) else "apex-proto"
 		_racer_chassis[i] = cid
 		_racer_is_monster[i] = 1 if cid == "monster-truck" else 0
 		var paint_lin: Color = Color.from_string(custom.paint_hex, Color("#E87A3E")).srgb_to_linear()
@@ -185,8 +187,9 @@ func setup_pack(
 			var paint_col: Color = _racer_paint_lin[r_idx]
 			var accent_lin: Color = Color.from_string(custom.accent_hex, Color("#35AEE0")).srgb_to_linear()
 			var lid: int = int(CarMaterials.LIVERY_SHADER_INDEX.get(custom.livery, 0))
-			var tint_bucket: int = nearest_tint_bucket(custom.window_tint_hex)
-			var packed_alpha: float = pack_instance_flags(lid, custom.has_sunroof, tint_bucket)
+			var default_tint := cat.defaults.window_tint_hex if cat != null else SceneCatalogLoader.DEFAULT_WINDOW_TINT_HEX
+			var tint_bucket: int = nearest_tint_bucket(default_tint)
+			var packed_alpha: float = pack_instance_flags(lid, false, tint_bucket)
 			b_mm.set_instance_color(k, paint_col)
 			b_mm.set_instance_custom_data(k, Color(accent_lin.r, accent_lin.g, accent_lin.b, packed_alpha))
 		add_child(body_mm_inst)
@@ -243,7 +246,7 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 		_shadow_proxy_mm.visible = allow_shadows
 
 
-func apply_visuals(physics_config: PresetTypes.PhysicsConfigData, lighting_mode: String = "day") -> void:
+func apply_visuals(physics_config: SceneTypes.PhysicsConfigData, lighting_mode: String = "day") -> void:
 	_last_physics_config = physics_config
 	_last_lighting_mode = lighting_mode
 	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
@@ -519,7 +522,7 @@ func _allocate_frame_buffers(count: int) -> void:
 		_wheel_spins[i] = 0.0
 
 
-func _ensure_shared_materials(cfg: PresetTypes.PhysicsConfigData, lighting_mode: String) -> void:
+func _ensure_shared_materials(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String) -> void:
 	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
 
 	if _flame_mat == null:

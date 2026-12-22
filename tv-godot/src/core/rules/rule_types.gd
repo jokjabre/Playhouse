@@ -49,7 +49,7 @@ class PhysicsModifierData extends RefCounted:
 
 
 class CourseRequest extends RefCounted:
-	var topology: String = "open-ended"
+	var topology: String = "sprint"
 	var min_length: float = 120.0
 	var max_length: float = 1000.0
 	var min_length_override: float = -1.0
@@ -58,10 +58,10 @@ class CourseRequest extends RefCounted:
 	var preferred_lanes: int = -1
 	var elevation_profile: String = "downhill"
 	var resolved_style_id: String = "mixed"
-	var build_finish_spur: bool = true
+	var build_finale_spur: bool = true
 
 	func reset() -> void:
-		topology = "open-ended"
+		topology = "sprint"
 		min_length = 120.0
 		max_length = 1000.0
 		min_length_override = -1.0
@@ -70,7 +70,7 @@ class CourseRequest extends RefCounted:
 		preferred_lanes = -1
 		elevation_profile = "downhill"
 		resolved_style_id = "mixed"
-		build_finish_spur = true
+		build_finale_spur = true
 
 
 class RuleTickContext extends RefCounted:
@@ -89,7 +89,7 @@ class RuleTickContext extends RefCounted:
 	var active_show_car: SimTypes.RacerStateData = null
 	var focus_car: SimTypes.RacerStateData = null
 	var target_laps: int = 3
-	# Phase 4 reusable rule scheduler/interaction state (zero per-tick allocations)
+	# Reusable declarative rule scheduler/interaction state (zero per-tick allocations)
 	var takeoff_mode: String = "simultaneous"
 	var takeoff_param_sec: float = 1.0
 	var takeoff_next_index: int = 0
@@ -111,6 +111,58 @@ class RuleTickContext extends RefCounted:
 	var score_metric: String = ""
 	var focus_mode: String = "pack-or-player"
 	var first_finisher_index: int = -1
+	# Pre-parsed per-team physics modifiers (populated once at round setup, read zero-GC at 120 Hz)
+	var team_modifiers: Array[PackedStringArray] = []
+	var team_modifier_params: Array[PackedFloat32Array] = []
+
+	func clear_team_modifiers() -> void:
+		team_modifiers.clear()
+		team_modifier_params.clear()
+
+	func set_team_modifiers(team_id: int, raw_mods: PackedStringArray) -> void:
+		if team_id < 0:
+			return
+		while team_modifiers.size() <= team_id:
+			team_modifiers.append(PackedStringArray())
+			team_modifier_params.append(PackedFloat32Array())
+		var ids := PackedStringArray()
+		var params := PackedFloat32Array()
+		for raw_entry in raw_mods:
+			var s := raw_entry.strip_edges()
+			if s.is_empty() or s == "standard":
+				continue
+			var colon_idx := s.find(":")
+			if colon_idx >= 0:
+				var mod_name := s.substr(0, colon_idx).strip_edges()
+				var param_str := s.substr(colon_idx + 1).strip_edges()
+				var param_val := param_str.to_float() if param_str.is_valid_float() else 1.0
+				ids.append(mod_name)
+				params.append(param_val)
+			else:
+				ids.append(s)
+				params.append(1.0)
+		team_modifiers[team_id] = ids
+		team_modifier_params[team_id] = params
+
+	func reset_declarative_rules() -> void:
+		target_laps = 3
+		takeoff_mode = "simultaneous"
+		takeoff_param_sec = 1.0
+		boundary_mode = "inherit"
+		oob_mode = "respawn"
+		collision_mode = "standard-bounce"
+		ghost_collisions = false
+		finish_trigger = "cross-line"
+		time_limit_sec = 0.0
+		periodic_elim_mode = "none"
+		periodic_elim_param_sec = 8.0
+		periodic_elim_grace_sec = 4.0
+		round_end_mode = "all-done"
+		target_group_team_id = 0
+		scoring_mode = "race-order"
+		score_metric = ""
+		focus_mode = "pack-or-player"
+		clear_team_modifiers()
 
 	func reset_round_timers() -> void:
 		show_active_index = 0

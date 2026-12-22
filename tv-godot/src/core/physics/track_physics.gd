@@ -90,7 +90,7 @@ static func _compute_rubber_band_and_min_speed(
 	all_racers: Array,
 	launch_pad_s: float,
 	grav_along_tangent: float,
-	cfg: PresetTypes.PhysicsConfigData,
+	cfg: SceneTypes.PhysicsConfigData,
 	scratch: RigidBody.PhysicsScratch,
 	mod: RuleTypes.PhysicsModifierData = null
 ) -> void:
@@ -167,7 +167,7 @@ static func _compute_edge_avoidance_force(
 	max_lat_right: float,
 	launch_pad_s: float,
 	dt: float,
-	cfg: PresetTypes.PhysicsConfigData,
+	cfg: SceneTypes.PhysicsConfigData,
 	spatial_index: SpatialIndex.TrackSpatialIndex,
 	racer_idx: int,
 	scratch: RigidBody.PhysicsScratch
@@ -307,7 +307,7 @@ static func _apply_lateral_and_rail_physics(
 	max_lat_right: float,
 	launch_pad_s: float,
 	dt: float,
-	cfg: PresetTypes.PhysicsConfigData,
+	cfg: SceneTypes.PhysicsConfigData,
 	spatial_index: SpatialIndex.TrackSpatialIndex,
 	racer_idx: int,
 	scratch: RigidBody.PhysicsScratch,
@@ -440,40 +440,40 @@ static func _apply_lateral_and_rail_physics(
 			racer.normal_vel += minf(0.35, impact_lat * 0.03) if is_banked else minf(normal_kick_cap, impact_lat * (0.025 if eff_prevent_fall else 0.1))
 
 
-static func _step_finish_spur_travel(
+static func _step_finale_spur_travel(
 	racer: StartingGrid.GridRacerState,
 	course: SimTypes.TrackCourseData,
 	dt: float,
 	scratch: RigidBody.PhysicsScratch,
-	finish_controller: FinishController,
-	finish_ctx: FinishTypes.FinishRuntimeContext
+	finale_controller: FinaleController,
+	finale_ctx: FinaleTypes.FinaleRuntimeContext
 ) -> bool:
-	var spur: SimTypes.TrackCourseData = course.finish_spur
+	var spur: SimTypes.TrackCourseData = course.finale_spur
 	if spur == null or spur.samples.is_empty():
 		return false
 	var cruise_spd: float = maxf(12.0, racer.speed)
 	racer.spur_s += cruise_spd * dt
 	if racer.spur_s >= spur.total_length - 0.15:
 		racer.spur_s = spur.total_length
-		racer.crossed_finish = true
-		if finish_controller != null:
-			finish_controller.on_racer_cross_finish(racer, finish_ctx)
+		racer.crossed_finale = true
+		if finale_controller != null:
+			finale_controller.on_racer_cross_finale(racer, finale_ctx)
 		else:
-			WaterSplashFinish.launch_default_splash(racer, course, scratch)
+			WaterSplashFinale.launch_default_splash(racer, course, scratch)
 		return true
 	var smp := scratch.updated_sample
 	TrackGeometry.sample_track_at_s_into(spur, racer.spur_s, smp)
 	var min_lat_spur: float = -smp.half_width + 0.4
 	var max_lat_spur: float = smp.half_width - 0.4
-	if finish_controller != null:
-		finish_controller.step_pre_finish_approach(
+	if finale_controller != null:
+		finale_controller.step_pre_finale_approach(
 			racer,
 			maxf(0.0, spur.total_length - racer.spur_s),
 			smp,
 			null,
 			min_lat_spur,
 			max_lat_spur,
-			finish_ctx,
+			finale_ctx,
 			dt
 		)
 		cruise_spd = maxf(12.0, racer.speed)
@@ -498,7 +498,7 @@ static func _step_on_track_suspension_and_pose(
 	centrifugal_lat: float,
 	bank_grav_lat: float,
 	dt: float,
-	cfg: PresetTypes.PhysicsConfigData,
+	cfg: SceneTypes.PhysicsConfigData,
 	scratch: RigidBody.PhysicsScratch,
 	hint_lo: int,
 	mod: RuleTypes.PhysicsModifierData = null
@@ -597,13 +597,13 @@ static func step_racer_physics(
 	dt: float,
 	race_time: float,
 	allow_launch: bool,
-	cfg: PresetTypes.PhysicsConfigData = null,
+	cfg: SceneTypes.PhysicsConfigData = null,
 	spatial_index: SpatialIndex.TrackSpatialIndex = null,
 	racer_idx: int = -1,
 	scratch: RigidBody.PhysicsScratch = null,
 	mod: RuleTypes.PhysicsModifierData = null,
-	finish_controller: FinishController = null,
-	finish_ctx: FinishTypes.FinishRuntimeContext = null
+	finale_controller: FinaleController = null,
+	finale_ctx: FinaleTypes.FinaleRuntimeContext = null
 ) -> void:
 	var racer := racer_in as StartingGrid.GridRacerState
 	if racer == null:
@@ -621,8 +621,8 @@ static func step_racer_physics(
 		racer_idx,
 		scratch,
 		mod,
-		finish_controller,
-		finish_ctx
+		finale_controller,
+		finale_ctx
 	)
 
 
@@ -634,17 +634,17 @@ static func step_grid_racer_physics(
 	dt: float,
 	race_time: float,
 	allow_launch: bool,
-	cfg: PresetTypes.PhysicsConfigData = null,
+	cfg: SceneTypes.PhysicsConfigData = null,
 	spatial_index: SpatialIndex.TrackSpatialIndex = null,
 	racer_idx: int = -1,
 	scratch: RigidBody.PhysicsScratch = null,
 	mod: RuleTypes.PhysicsModifierData = null,
-	finish_controller: FinishController = null,
-	finish_ctx: FinishTypes.FinishRuntimeContext = null
+	finale_controller: FinaleController = null,
+	finale_ctx: FinaleTypes.FinaleRuntimeContext = null
 ) -> void:
 	if racer == null or course == null or course.samples.is_empty():
 		return
-	var active_cfg: PresetTypes.PhysicsConfigData = cfg if cfg != null else PhysicsConfig.get_default_config()
+	var active_cfg: SceneTypes.PhysicsConfigData = cfg if cfg != null else PhysicsConfig.get_default_config()
 	var input: SimTypes.ControlInputData = input_in if input_in != null else _get_default_input()
 	var sc: RigidBody.PhysicsScratch = scratch if scratch != null else RigidBody.get_default_scratch()
 	sc.sync_physics_config_cache(active_cfg)
@@ -664,9 +664,9 @@ static func step_grid_racer_physics(
 	if not allow_launch:
 		return
 
-	if racer.post_finish_mode != FinishTypes.POST_NONE:
-		if finish_controller != null:
-			finish_controller.step_post_finish_racer(racer, finish_ctx, dt)
+	if racer.post_finale_mode != FinaleTypes.POST_NONE:
+		if finale_controller != null:
+			finale_controller.step_post_finale_racer(racer, finale_ctx, dt)
 		elif racer.in_water:
 			WaterPhysics.step_open_ocean_finish_physics(racer, dt, course.floor_y)
 		elif racer.diving_to_ocean:
@@ -681,8 +681,8 @@ static func step_grid_racer_physics(
 	if racer.diving_to_ocean:
 		WaterPhysics.step_ocean_finish_dive_physics(racer, course, dt, race_time, active_cfg, course.floor_y)
 		return
-	if course.is_closed_loop and racer.on_finish_spur and course.finish_spur != null:
-		if _step_finish_spur_travel(racer, course, dt, sc, finish_controller, finish_ctx):
+	if course.is_closed_loop and racer.on_finale_spur and course.finale_spur != null:
+		if _step_finale_spur_travel(racer, course, dt, sc, finale_controller, finale_ctx):
 			return
 
 	var gate_s: float = course.start_gate_s if course.start_gate_s > 0.0 else 12.6
@@ -694,7 +694,7 @@ static func step_grid_racer_physics(
 
 	if racer.airborne:
 		AirbornePhysics.step_airborne_physics(
-			racer, course, dt, active_cfg, sc.pack_mean_s, sc, input, finish_controller, finish_ctx
+			racer, course, dt, active_cfg, sc.pack_mean_s, sc, input, finale_controller, finale_ctx
 		)
 		return
 	racer.outside_barrier = false
@@ -900,16 +900,16 @@ static func step_grid_racer_physics(
 	if sc.vaulted:
 		return
 
-	if finish_controller != null and not course.is_closed_loop and not course.is_endless_demo and not racer.crossed_finish:
-		var dist_to_finish: float = maxf(0.0, course.total_length - racer.s)
-		finish_controller.step_pre_finish_approach(
+	if finale_controller != null and not course.is_closed_loop and not course.is_endless_demo and not racer.crossed_finale:
+		var dist_to_finale: float = maxf(0.0, course.total_length - racer.s)
+		finale_controller.step_pre_finale_approach(
 			racer,
-			dist_to_finish,
+			dist_to_finale,
 			sample,
 			input,
 			min_lat_left,
 			max_lat_right,
-			finish_ctx,
+			finale_ctx,
 			dt
 		)
 
@@ -948,11 +948,11 @@ static func step_grid_racer_physics(
 	else:
 		racer.total_s = racer.s
 		if not course.is_endless_demo and racer.s >= course.total_length - 0.15:
-			racer.crossed_finish = true
-			if finish_controller != null:
-				finish_controller.on_racer_cross_finish(racer, finish_ctx)
+			racer.crossed_finale = true
+			if finale_controller != null:
+				finale_controller.on_racer_cross_finale(racer, finale_ctx)
 			else:
-				WaterSplashFinish.launch_default_splash(racer, course, sc)
+				WaterSplashFinale.launch_default_splash(racer, course, sc)
 			return
 
 	var next_hint: int = _step_on_track_suspension_and_pose(

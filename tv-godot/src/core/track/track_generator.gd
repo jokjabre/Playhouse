@@ -13,7 +13,7 @@ class _GenContext extends RefCounted:
 	var style: String = "mixed"
 	var elevation_profile: String = "downhill"
 	var last_feature: String = ""
-	var custom_cfg: PresetTypes.CustomTrackData = null
+	var custom_cfg: SceneTypes.CustomTrackData = null
 	var rng: DeterministicRng = null
 	var weights: PackedFloat64Array = PackedFloat64Array()
 
@@ -399,54 +399,46 @@ static func _get_dispatcher() -> _GenDispatcher:
 	return _dispatcher
 
 
-static func _append_course_finish_endcap(
+static func _append_course_finale_endcap(
 	ctx: _GenContext,
 	style: String,
-	custom_cfg: PresetTypes.CustomTrackData,
+	custom_cfg: SceneTypes.CustomTrackData,
 	blueprint: LocationBlueprint.LocationSpatialBlueprint,
-	endcap: FinishTypes.FinishEndcapSpec
+	endcap: FinaleTypes.FinaleEndcapSpec
 ) -> float:
 	var bp_floor_y: float = blueprint.floor_y if blueprint != null else 0.0
-	if endcap != null and endcap.endcap_kind == FinishTypes.ENDCAP_RUNWAY:
+	if endcap != null and endcap.endcap_kind == FinaleTypes.ENDCAP_RUNWAY:
 		var boost_spd: float = -1.0 if (style == "custom" and custom_cfg.boosters == 0) else endcap.approach_boost_speed
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0, -1.2, boost_spd, 68.0))
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(maxf(10.0, endcap.approach_length), endcap.approach_delta_y))
-		return maxf(bp_floor_y + endcap.finish_lip_y, TrackGeometry.TRACK_MIN_ELEVATION)
+		return maxf(bp_floor_y + endcap.finale_lip_y, TrackGeometry.TRACK_MIN_ELEVATION)
 
-	if endcap != null and endcap.endcap_kind == FinishTypes.ENDCAP_KICKER:
+	if endcap != null and endcap.endcap_kind == FinaleTypes.ENDCAP_KICKER:
 		var kick_boost: float = -1.0 if (style == "custom" and custom_cfg.boosters == 0) else endcap.approach_boost_speed
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(maxf(8.0, endcap.approach_length), endcap.approach_delta_y, kick_boost, 90.0))
 		ctx.push_seg(TrackGeometry.SegmentDef.make_kicker(endcap.kicker_length, endcap.kicker_rise))
-		return maxf(bp_floor_y + endcap.finish_lip_y, TrackGeometry.TRACK_MIN_ELEVATION + 1.5)
+		return maxf(bp_floor_y + endcap.finale_lip_y, TrackGeometry.TRACK_MIN_ELEVATION + 1.5)
 
-	var finish_lip_y: float = TrackGeometry.OCEAN_CHUTE_LIP_Y
-	if style == "custom" and custom_cfg.ocean_jump > 0:
-		var t: float = float(custom_cfg.ocean_jump) / 10.0
-		var boost_speed: float = (20.5 + t * 5.0) if (custom_cfg.boosters > 0 or custom_cfg.ocean_jump >= 3) else -1.0
-		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(11.0, -2.4, boost_speed, 86.0))
-		ctx.push_seg(TrackGeometry.SegmentDef.make_kicker(6.2 + t * 2.8, 0.75 + t * 2.1))
-		finish_lip_y = TrackGeometry.OCEAN_CHUTE_LIP_Y + 0.8 + t * 5.8
-	else:
-		var boost_end: float = -1.0 if (style == "custom" and custom_cfg.boosters == 0) else 18.5
-		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(12.0, -3.2, boost_end, 72.0))
-		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0, -2.4))
-	return finish_lip_y
+	var boost_end: float = -1.0 if (style == "custom" and custom_cfg.boosters == 0) else 18.5
+	ctx.push_seg(TrackGeometry.SegmentDef.make_straight(12.0, -3.2, boost_end, 72.0))
+	ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0, -2.4))
+	return TrackGeometry.OCEAN_CHUTE_LIP_Y
 
 
 static func _apply_endcap_postprocess(
 	course: SimTypes.TrackCourseData,
-	endcap: FinishTypes.FinishEndcapSpec
+	endcap: FinaleTypes.FinaleEndcapSpec
 ) -> void:
 	if course == null or endcap == null:
 		return
 	TrackGeometry.apply_end_width_flare(course, endcap.end_width_multiplier, endcap.flare_length)
-	course.finish_arch_inset = endcap.finish_arch_inset
+	course.finale_arch_inset = endcap.finale_arch_inset
 	course.show_ocean_buoys = endcap.show_ocean_buoys
 
 
 static func _compute_seed_loop_appetite(
 	style: String,
-	custom_cfg: PresetTypes.CustomTrackData,
+	custom_cfg: SceneTypes.CustomTrackData,
 	rng: DeterministicRng,
 	target_length: float = 340.0
 ) -> int:
@@ -535,7 +527,7 @@ static func _append_opening_drop(ctx: _GenContext, lanes: int) -> float:
 
 static func _compute_target_length(
 	style: String,
-	custom_cfg: PresetTypes.CustomTrackData,
+	custom_cfg: SceneTypes.CustomTrackData,
 	rng: DeterministicRng,
 	loop_budget: int,
 	min_length: float,
@@ -555,7 +547,7 @@ static func _compute_target_length(
 
 static func generate_course(
 	style_id: String = "mixed",
-	custom_track: PresetTypes.CustomTrackData = null,
+	custom_track: SceneTypes.CustomTrackData = null,
 	track_lanes: int = 2,
 	p_seed: int = 12345,
 	loop_count: Variant = "random",
@@ -564,20 +556,20 @@ static func generate_course(
 	subtitle: String = "",
 	difficulty: String = "",
 	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
-	topology: String = "open-ended",
-	endcap: FinishTypes.FinishEndcapSpec = null,
+	topology: String = "sprint",
+	endcap: FinaleTypes.FinaleEndcapSpec = null,
 	min_length: float = 0.0,
 	max_length: float = 0.0,
 	elevation_profile: String = ""
 ) -> SimTypes.TrackCourseData:
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
 	var style: String = TrackPresets.normalize_style_id(style_id)
-	var custom_cfg: PresetTypes.CustomTrackData = custom_track if custom_track != null else TrackPresets.get_fallback_custom_track()
+	var custom_cfg: SceneTypes.CustomTrackData = custom_track if custom_track != null else TrackPresets.get_fallback_custom_track()
 	var effective_elev: String = TrackPresets.normalize_elevation_profile(
 		elevation_profile if not elevation_profile.is_empty() else custom_cfg.elevation_profile
 	)
 
-	if topology == "closed-circuit" or topology == "circuit":
+	if topology == "circuit":
 		return TrackCircuitBuilder.build_circuit(
 			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty, true, endcap,
 			min_length, max_length, effective_elev
@@ -630,7 +622,7 @@ static func generate_course(
 		ctx.loops_placed += 1
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(11.0, -3.0))
 
-	var finish_lip_y: float = _append_course_finish_endcap(ctx, style, custom_cfg, blueprint, endcap)
+	var finale_lip_y: float = _append_course_finale_endcap(ctx, style, custom_cfg, blueprint, endcap)
 
 	if not (style == "custom" and custom_cfg.boosters == 0):
 		TrackGeometry.inject_mid_segment_boosters(ctx.segments, 1)
@@ -654,7 +646,7 @@ static func generate_course(
 	build_cfg.segments = ctx.segments
 	build_cfg.track_lanes = lanes
 	build_cfg.start_gate_s = start_gate_s
-	build_cfg.finish_lip_y = finish_lip_y
+	build_cfg.finale_lip_y = finale_lip_y
 	build_cfg.seed = p_seed
 	build_cfg.is_procedural = true
 	var built_course := TrackGeometry.build_course_from_segments(build_cfg)
@@ -666,7 +658,7 @@ static func generate_course(
 static func _stamp_open_blueprint_metadata(
 	course: SimTypes.TrackCourseData,
 	blueprint: LocationBlueprint.LocationSpatialBlueprint,
-	endcap: FinishTypes.FinishEndcapSpec = null
+	endcap: FinaleTypes.FinaleEndcapSpec = null
 ) -> void:
 	if course == null:
 		return
@@ -674,8 +666,8 @@ static func _stamp_open_blueprint_metadata(
 	course.location_id = bp.location_id
 	course.floor_y = bp.floor_y
 	course.out_of_bounds_y = bp.out_of_bounds_y
-	if course.finish_pad == null:
-		course.finish_pad = LocationBlueprintRegistry.create_dynamic_finish_pad(course, bp.floor_y, true, endcap)
+	if course.finale_pad == null:
+		course.finale_pad = LocationBlueprintRegistry.create_dynamic_finale_pad(course, bp.floor_y, true, endcap)
 
 
 static func get_builtin_courses() -> Array[SimTypes.TrackCourseData]:
@@ -693,10 +685,10 @@ static func resolve_course(
 	procedural_seed: int = 12345,
 	endless_stage: int = 1,
 	track_lanes: int = 2,
-	custom_track: PresetTypes.CustomTrackData = null,
+	custom_track: SceneTypes.CustomTrackData = null,
 	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
-	topology: String = "open-ended",
-	endcap: FinishTypes.FinishEndcapSpec = null,
+	topology: String = "sprint",
+	endcap: FinaleTypes.FinaleEndcapSpec = null,
 	min_length: float = 0.0,
 	max_length: float = 0.0,
 	elevation_profile: String = ""
@@ -707,7 +699,7 @@ static func resolve_course(
 		elevation_profile if not elevation_profile.is_empty() else (custom_track.elevation_profile if custom_track != null else "downhill")
 	)
 
-	if topology == "closed-circuit" or topology == "circuit":
+	if topology == "circuit":
 		return TrackCircuitBuilder.build_circuit(
 			blueprint,
 			preset.id,

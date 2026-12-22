@@ -1,17 +1,22 @@
 class_name SceneCatalogLoader extends RefCounted
-## Cached loader and lookup helper for v4 contracts/scene-catalog.json
-## (mirrored at res://assets/contracts/scene-catalog.json).
+## Cached loader and O(1) indexed lookup helper for canonical v5
+## res://assets/contracts/scene-catalog.json.
 ## Pure RefCounted — safe in headless tests, Android TV, and Web WASM.
 
 const DEFAULT_CATALOG_PATH: String = "res://assets/contracts/scene-catalog.json"
-const DEFAULT_LOCATION_ID: String = "over-sea"
-const DEFAULT_RACE_TYPE_ID: String = "race"
-const DEFAULT_FINISH_TYPE_ID: String = "water-splash"
-const ENDLESS_FINISH_TYPE_ID: String = "none"
+const DEFAULT_STAGE_ID: String = "over-sea"
+const DEFAULT_EVENT_ID: String = "race"
+const DEFAULT_FINALE_ID: String = "water-splash"
+const NONE_FINALE_ID: String = "none"
+const DEFAULT_WINDOW_TINT_HEX: String = "#0F1B2E"
 
 const BINDING_NATIVE: String = "native"
 const BINDING_ADAPTIVE: String = "adaptive"
 const BINDING_NONE: String = "none"
+
+const SIM_SPEED_MIN: float = 0.25
+const SIM_SPEED_MAX: float = 1.5
+const DEFAULT_SIM_SPEED: float = 1.0
 
 
 class TopologyMeta extends RefCounted:
@@ -53,14 +58,8 @@ class ElevationMeta extends RefCounted:
 	var description: String = ""
 
 
-class ChassisTagMeta extends RefCounted:
-	var id: String = "racer"
-	var name: String = "Racer"
-	var chassis: PackedStringArray = PackedStringArray()
-
-
-class LocationMeta extends RefCounted:
-	var id: String = DEFAULT_LOCATION_ID
+class StageMeta extends RefCounted:
+	var id: String = DEFAULT_STAGE_ID
 	var name: String = "Over Sea"
 	var category: String = "open"
 	var capabilities: PackedStringArray = PackedStringArray()
@@ -68,8 +67,9 @@ class LocationMeta extends RefCounted:
 	var allowed_topologies: Variant = "any"
 	var allowed_elevations: Variant = "any"
 	var max_width: String = "wide"
-	var recommended_finishes: PackedStringArray = PackedStringArray()
+	var recommended_finales: PackedStringArray = PackedStringArray()
 	var auto_camera_bias: Dictionary = {}
+	var tags: PackedStringArray = PackedStringArray()
 
 	func has_capability(cap: String) -> bool:
 		if cap.is_empty():
@@ -77,15 +77,11 @@ class LocationMeta extends RefCounted:
 		return cap in capabilities
 
 
-## Alias matching v4 Stage terminology cleanly.
-class StageMeta extends LocationMeta:
-	pass
-
-
-class RaceTypeMeta extends RefCounted:
-	var id: String = DEFAULT_RACE_TYPE_ID
+class EventMeta extends RefCounted:
+	var id: String = DEFAULT_EVENT_ID
 	var name: String = "Pack Race"
 	var topology: String = "sprint"
+	var tags: PackedStringArray = PackedStringArray()
 	var supports_manual_drive: bool = true
 	var envelope: Dictionary = {}
 	var cast_groups: Array = []
@@ -107,75 +103,311 @@ class RaceTypeMeta extends RefCounted:
 	var tunables: Array = []
 
 
-## Alias matching v4 Event terminology cleanly.
-class EventMeta extends RaceTypeMeta:
-	pass
-
-
-class FinishTypeMeta extends RefCounted:
-	var id: String = DEFAULT_FINISH_TYPE_ID
+class FinaleMeta extends RefCounted:
+	var id: String = DEFAULT_FINALE_ID
 	var name: String = "Water Splash"
 	var tier: String = "natural"
 	var traits: PackedStringArray = PackedStringArray()
 	var native_capability: String = ""
 	var adaptive_rig_id: String = ""
-	var default_finish_config: Dictionary = {}
+	var default_finale_config: Dictionary = {}
+
+
+class ChassisPhysicsMeta extends RefCounted:
+	var mass: float = 1.0
+	var drag: float = 0.0064
+	var downforce: float = 0.012
+	var grip: float = 1.0
+
+
+class ChassisMeta extends RefCounted:
+	var id: String = "twin-mill"
+	var name: String = "Twin-Mill"
+	var short_label: String = "Twin-Mill"
+	var note: String = ""
+	var category: String = "racer"
+	var tags: PackedStringArray = PackedStringArray()
+	var physics: ChassisPhysicsMeta = ChassisPhysicsMeta.new()
+	var default_slot: Dictionary = {}
+
+
+class LiveryMeta extends RefCounted:
+	var id: String = "clean"
+	var label: String = "Clean"
+	var styled: bool = false
+
+
+class WheelMeta extends RefCounted:
+	var id: String = "chrome-5spoke"
+	var label: String = "5-Spoke"
+
+
+class EmergencyGearMeta extends RefCounted:
+	var id: String = "none"
+	var label: String = "Off"
+	var lightbar: String = "none"
+	var siren_kind: String = "none"
+
+
+class SlotModeMeta extends RefCounted:
+	var id: String = "fixed"
+	var label: String = "Fixed"
+
+
+class CarOptionsCatalog extends RefCounted:
+	var liveries: Array[LiveryMeta] = []
+	var wheels: Array[WheelMeta] = []
+	var emergency_gear: Array[EmergencyGearMeta] = []
+	var slot_modes: Array[SlotModeMeta] = []
+	var paint_palette: Array[Dictionary] = []
+	var accent_palette: Array[Dictionary] = []
+	var default_player_car: Dictionary = {}
+	var rival_cars: Array[Dictionary] = []
+	var preset_pools: Dictionary = {}
+
+
+class FleetMeta extends RefCounted:
+	var id: String = "rainbow"
+	var name: String = "Rainbow HotWheels"
+	var subtitle: String = ""
+	var tags: PackedStringArray = PackedStringArray()
+	var has_sirens: bool = false
+	var recipe: Dictionary = {}
+
+
+class SoundPackMeta extends RefCounted:
+	var id: String = "plastic-toy"
+	var name: String = "Plastic Toy Track"
+	var short_label: String = "Toy"
+	var description: String = ""
+	var tags: PackedStringArray = PackedStringArray()
+
+
+class PhysicsProfileMeta extends RefCounted:
+	var id: String = "classic"
+	var name: String = "Classic Toy"
+	var description: String = ""
+	var tags: PackedStringArray = PackedStringArray()
+	var values: Dictionary = {}
+
+
+class LookThemeMeta extends RefCounted:
+	var id: String = "bright-toybox"
+	var name: String = "Bright Toy-Box"
+	var lighting_mode: String = "day"
+	var clear_track: bool = true
+	var tags: PackedStringArray = PackedStringArray()
+	var values: Dictionary = {}
+
+
+class ToyBoxMeta extends RefCounted:
+	var id: String = "rainbow-classic"
+	var name: String = "Rainbow Toy Box"
+	var description: String = ""
+	var tags: PackedStringArray = PackedStringArray()
+	var track_style_id: String = "mixed"
+	var length: String = "medium"
+	var width: String = "wide"
+	var elevation: String = "any"
+	var fleet_id: String = "rainbow"
+	var car_count: int = 6
+	var sound_pack_id: String = "plastic-toy"
+	var physics_profile_id: String = "classic"
+	var look_theme_id: String = "bright-toybox"
+	var camera_mode: String = "auto"
+	var siren_mode: String = "smart"
+	var emergency_lights_enabled: bool = true
+	var sim_speed: float = DEFAULT_SIM_SPEED
+	var custom_fleet_slots: Array[Dictionary] = []
+
+
+class DefaultsCatalog extends RefCounted:
+	var window_tint_hex: String = DEFAULT_WINDOW_TINT_HEX
+	var default_look_theme_by_lighting: Dictionary = {
+		"day": "bright-toybox",
+		"sunset": "golden-sunset",
+		"night": "night-glow",
+	}
+	var physics: Dictionary = {}
+	var custom_track: Dictionary = {}
+	var custom_camera: Dictionary = {}
+	var scene: Dictionary = {}
 
 
 class SceneCatalogData extends RefCounted:
-	var schema_version: int = 4
+	var schema_version: int = 5
+	var defaults: DefaultsCatalog = DefaultsCatalog.new()
+	var stages: Array[StageMeta] = []
 	var topologies: Array[TopologyMeta] = []
 	var track_styles: Array[TrackStyleMeta] = []
 	var length_buckets: Array[LengthBucketMeta] = []
 	var width_buckets: Array[WidthBucketMeta] = []
 	var elevations: Array[ElevationMeta] = []
-	var chassis_tags: Array[ChassisTagMeta] = []
-	var locations: Array[LocationMeta] = []
-	var race_types: Array[RaceTypeMeta] = []
-	var finish_types: Array[FinishTypeMeta] = []
+	var events: Array[EventMeta] = []
+	var finales: Array[FinaleMeta] = []
+	var chassis: Array[ChassisMeta] = []
+	var car_options: CarOptionsCatalog = CarOptionsCatalog.new()
+	var fleets: Array[FleetMeta] = []
+	var sound_packs: Array[SoundPackMeta] = []
+	var physics_profiles: Array[PhysicsProfileMeta] = []
+	var look_themes: Array[LookThemeMeta] = []
+	var toy_boxes: Array[ToyBoxMeta] = []
 
+	var _stages_by_id: Dictionary[String, StageMeta] = {}
 	var _topologies_by_id: Dictionary[String, TopologyMeta] = {}
 	var _styles_by_id: Dictionary[String, TrackStyleMeta] = {}
-	var _chassis_tags_by_id: Dictionary[String, ChassisTagMeta] = {}
-	var _locations_by_id: Dictionary[String, LocationMeta] = {}
-	var _race_types_by_id: Dictionary[String, RaceTypeMeta] = {}
-	var _finish_types_by_id: Dictionary[String, FinishTypeMeta] = {}
+	var _length_buckets_by_id: Dictionary[String, LengthBucketMeta] = {}
+	var _width_buckets_by_id: Dictionary[String, WidthBucketMeta] = {}
+	var _elevations_by_id: Dictionary[String, ElevationMeta] = {}
+	var _events_by_id: Dictionary[String, EventMeta] = {}
+	var _finales_by_id: Dictionary[String, FinaleMeta] = {}
+	var _chassis_by_id: Dictionary[String, ChassisMeta] = {}
+	var _chassis_ids_by_tag: Dictionary[String, PackedStringArray] = {}
+	var _liveries_by_id: Dictionary[String, LiveryMeta] = {}
+	var _wheels_by_id: Dictionary[String, WheelMeta] = {}
+	var _emergency_gear_by_id: Dictionary[String, EmergencyGearMeta] = {}
+	var _slot_modes_by_id: Dictionary[String, SlotModeMeta] = {}
+	var _fleets_by_id: Dictionary[String, FleetMeta] = {}
+	var _sound_packs_by_id: Dictionary[String, SoundPackMeta] = {}
+	var _physics_profiles_by_id: Dictionary[String, PhysicsProfileMeta] = {}
+	var _look_themes_by_id: Dictionary[String, LookThemeMeta] = {}
+	var _toy_boxes_by_id: Dictionary[String, ToyBoxMeta] = {}
 	var _length_order_ids: PackedStringArray = PackedStringArray()
 	var _width_order_ids: PackedStringArray = PackedStringArray()
+	var _chassis_ids: PackedStringArray = PackedStringArray()
+	var _livery_ids: PackedStringArray = PackedStringArray()
+	var _styled_livery_ids: PackedStringArray = PackedStringArray()
+	var _wheel_ids: PackedStringArray = PackedStringArray()
+	var _emergency_gear_ids: PackedStringArray = PackedStringArray()
+	var _slot_mode_ids: PackedStringArray = PackedStringArray()
+	var _fleet_ids: PackedStringArray = PackedStringArray()
+	var _sound_pack_ids: PackedStringArray = PackedStringArray()
 
 	func rebuild_indexes() -> void:
+		_stages_by_id.clear()
+		for st in stages:
+			if st != null and not st.id.is_empty():
+				_stages_by_id[st.id] = st
+
 		_topologies_by_id.clear()
 		for t in topologies:
 			if t != null and not t.id.is_empty():
 				_topologies_by_id[t.id] = t
+
 		_styles_by_id.clear()
 		for s in track_styles:
 			if s != null and not s.id.is_empty():
 				_styles_by_id[s.id] = s
-		_chassis_tags_by_id.clear()
-		for ct in chassis_tags:
-			if ct != null and not ct.id.is_empty():
-				_chassis_tags_by_id[ct.id] = ct
-		_locations_by_id.clear()
-		for loc in locations:
-			if loc != null and not loc.id.is_empty():
-				_locations_by_id[loc.id] = loc
-		_race_types_by_id.clear()
-		for rt in race_types:
-			if rt != null and not rt.id.is_empty():
-				_race_types_by_id[rt.id] = rt
-		_finish_types_by_id.clear()
-		for ft in finish_types:
-			if ft != null and not ft.id.is_empty():
-				_finish_types_by_id[ft.id] = ft
+
+		_length_buckets_by_id.clear()
 		_length_order_ids.clear()
 		for lb in length_buckets:
 			if lb != null and not lb.id.is_empty():
+				_length_buckets_by_id[lb.id] = lb
 				_length_order_ids.append(lb.id)
+
+		_width_buckets_by_id.clear()
 		_width_order_ids.clear()
 		for wb in width_buckets:
 			if wb != null and not wb.id.is_empty():
+				_width_buckets_by_id[wb.id] = wb
 				_width_order_ids.append(wb.id)
+
+		_elevations_by_id.clear()
+		for em in elevations:
+			if em != null and not em.id.is_empty():
+				_elevations_by_id[em.id] = em
+
+		_events_by_id.clear()
+		for ev in events:
+			if ev != null and not ev.id.is_empty():
+				_events_by_id[ev.id] = ev
+
+		_finales_by_id.clear()
+		for fn in finales:
+			if fn != null and not fn.id.is_empty():
+				_finales_by_id[fn.id] = fn
+
+		_chassis_by_id.clear()
+		_chassis_ids.clear()
+		_chassis_ids_by_tag.clear()
+		for ch in chassis:
+			if ch != null and not ch.id.is_empty():
+				_chassis_by_id[ch.id] = ch
+				_chassis_ids.append(ch.id)
+				for tag in ch.tags:
+					var bucket: PackedStringArray = _chassis_ids_by_tag.get(tag, PackedStringArray())
+					if not bucket.has(ch.id):
+						bucket.append(ch.id)
+					_chassis_ids_by_tag[tag] = bucket
+
+		_liveries_by_id.clear()
+		_livery_ids.clear()
+		_styled_livery_ids.clear()
+		for lv in car_options.liveries:
+			if lv != null and not lv.id.is_empty():
+				_liveries_by_id[lv.id] = lv
+				_livery_ids.append(lv.id)
+				if lv.styled:
+					_styled_livery_ids.append(lv.id)
+
+		_wheels_by_id.clear()
+		_wheel_ids.clear()
+		for wh in car_options.wheels:
+			if wh != null and not wh.id.is_empty():
+				_wheels_by_id[wh.id] = wh
+				_wheel_ids.append(wh.id)
+
+		_emergency_gear_by_id.clear()
+		_emergency_gear_ids.clear()
+		for eg in car_options.emergency_gear:
+			if eg != null and not eg.id.is_empty():
+				_emergency_gear_by_id[eg.id] = eg
+				_emergency_gear_ids.append(eg.id)
+
+		_slot_modes_by_id.clear()
+		_slot_mode_ids.clear()
+		for sm in car_options.slot_modes:
+			if sm != null and not sm.id.is_empty():
+				_slot_modes_by_id[sm.id] = sm
+				_slot_mode_ids.append(sm.id)
+
+		_fleets_by_id.clear()
+		_fleet_ids.clear()
+		for fl in fleets:
+			if fl != null and not fl.id.is_empty():
+				_fleets_by_id[fl.id] = fl
+				_fleet_ids.append(fl.id)
+
+		_sound_packs_by_id.clear()
+		_sound_pack_ids.clear()
+		for sp in sound_packs:
+			if sp != null and not sp.id.is_empty():
+				_sound_packs_by_id[sp.id] = sp
+				_sound_pack_ids.append(sp.id)
+
+		_physics_profiles_by_id.clear()
+		for pp in physics_profiles:
+			if pp != null and not pp.id.is_empty():
+				_physics_profiles_by_id[pp.id] = pp
+
+		_look_themes_by_id.clear()
+		for lt in look_themes:
+			if lt != null and not lt.id.is_empty():
+				_look_themes_by_id[lt.id] = lt
+
+		_toy_boxes_by_id.clear()
+		for tb in toy_boxes:
+			if tb != null and not tb.id.is_empty():
+				_toy_boxes_by_id[tb.id] = tb
+
+	func get_stage(stage_id: String) -> StageMeta:
+		if _stages_by_id.has(stage_id):
+			return _stages_by_id[stage_id]
+		return _stages_by_id.get(DEFAULT_STAGE_ID, stages[0] if not stages.is_empty() else null)
+
+	func has_stage(stage_id: String) -> bool:
+		return _stages_by_id.has(stage_id)
 
 	func get_topology(topo_id: String) -> TopologyMeta:
 		if _topologies_by_id.has(topo_id):
@@ -189,6 +421,22 @@ class SceneCatalogData extends RefCounted:
 
 	func has_track_style(style_id: String) -> bool:
 		return _styles_by_id.has(style_id)
+
+	func get_length_bucket(bucket_id: String) -> LengthBucketMeta:
+		if _length_buckets_by_id.has(bucket_id):
+			return _length_buckets_by_id[bucket_id]
+		return _length_buckets_by_id.get("medium", length_buckets[0] if not length_buckets.is_empty() else null)
+
+	func has_length_bucket(bucket_id: String) -> bool:
+		return _length_buckets_by_id.has(bucket_id)
+
+	func get_width_bucket(bucket_id: String) -> WidthBucketMeta:
+		if _width_buckets_by_id.has(bucket_id):
+			return _width_buckets_by_id[bucket_id]
+		return _width_buckets_by_id.get("wide", width_buckets[0] if not width_buckets.is_empty() else null)
+
+	func has_width_bucket(bucket_id: String) -> bool:
+		return _width_buckets_by_id.has(bucket_id)
 
 	func get_length_order_ids() -> PackedStringArray:
 		return _length_order_ids
@@ -216,75 +464,166 @@ class SceneCatalogData extends RefCounted:
 			return width_buckets[0]
 		return width_buckets[width_buckets.size() - 1]
 
-	func get_chassis_ids_for_tag(tag_id: String) -> PackedStringArray:
-		if _chassis_tags_by_id.has(tag_id):
-			return _chassis_tags_by_id[tag_id].chassis
-		return PackedStringArray()
-
-	func get_chassis_tags_for_chassis(chassis_id: String) -> PackedStringArray:
-		var out := PackedStringArray()
-		for ct in chassis_tags:
-			if ct != null and ct.chassis.has(chassis_id):
-				out.append(ct.id)
-		if out.is_empty():
-			return CarPresets.get_chassis_tags(chassis_id)
-		return out
-
-	func get_location(location_id: String) -> LocationMeta:
-		if _locations_by_id.has(location_id):
-			return _locations_by_id[location_id]
-		return _locations_by_id.get(DEFAULT_LOCATION_ID, locations[0] if not locations.is_empty() else null)
-
-	func get_stage(stage_id: String) -> StageMeta:
-		return get_location(stage_id) as StageMeta
-
-	func get_race_type(race_type_id: String) -> RaceTypeMeta:
-		if _race_types_by_id.has(race_type_id):
-			return _race_types_by_id[race_type_id]
-		return _race_types_by_id.get(DEFAULT_RACE_TYPE_ID, race_types[0] if not race_types.is_empty() else null)
+	func has_elevation(elev_id: String) -> bool:
+		return _elevations_by_id.has(elev_id)
 
 	func get_event(event_id: String) -> EventMeta:
-		return get_race_type(event_id) as EventMeta
+		if _events_by_id.has(event_id):
+			return _events_by_id[event_id]
+		return _events_by_id.get(DEFAULT_EVENT_ID, events[0] if not events.is_empty() else null)
 
-	func get_finish_type(finish_type_id: String) -> FinishTypeMeta:
-		var key := _normalize_finish_lookup_id(finish_type_id)
-		if _finish_types_by_id.has(key):
-			return _finish_types_by_id[key]
-		return _finish_types_by_id.get(DEFAULT_FINISH_TYPE_ID, finish_types[0] if not finish_types.is_empty() else null)
+	func has_event(event_id: String) -> bool:
+		return _events_by_id.has(event_id)
 
-	func get_finish(finish_id: String) -> FinishTypeMeta:
-		return get_finish_type(finish_id)
+	func get_finale(finale_id: String) -> FinaleMeta:
+		if _finales_by_id.has(finale_id):
+			return _finales_by_id[finale_id]
+		return _finales_by_id.get(DEFAULT_FINALE_ID, finales[0] if not finales.is_empty() else null)
 
-	func has_location(location_id: String) -> bool:
-		return _locations_by_id.has(location_id)
+	func has_finale(finale_id: String) -> bool:
+		return _finales_by_id.has(finale_id)
 
-	func has_race_type(race_type_id: String) -> bool:
-		return _race_types_by_id.has(race_type_id)
-
-	func has_finish_type(finish_type_id: String) -> bool:
-		return _finish_types_by_id.has(_normalize_finish_lookup_id(finish_type_id))
-
-	static func _normalize_finish_lookup_id(finish_id: String) -> String:
-		if finish_id == "ocean-splash":
-			return "water-splash"
-		if finish_id == "endless":
-			return "none"
-		return finish_id
-
-	func resolve_finish_binding(location_id: String, finish_type_id: String) -> String:
-		var fin := get_finish_type(finish_type_id)
-		if fin == null or fin.id == ENDLESS_FINISH_TYPE_ID:
+	func resolve_finale_binding(stage_id: String, finale_id: String) -> String:
+		var fin := get_finale(finale_id)
+		if fin == null or fin.id == NONE_FINALE_ID:
 			return BINDING_NONE
-		var loc := get_location(location_id)
-		if not fin.native_capability.is_empty() and loc != null and loc.has_capability(fin.native_capability):
+		var st := get_stage(stage_id)
+		if not fin.native_capability.is_empty() and st != null and st.has_capability(fin.native_capability):
 			return BINDING_NATIVE
 		if not fin.adaptive_rig_id.is_empty():
 			return BINDING_ADAPTIVE
 		return BINDING_NONE
 
+	func get_chassis(chassis_id: String) -> ChassisMeta:
+		if _chassis_by_id.has(chassis_id):
+			return _chassis_by_id[chassis_id]
+		return _chassis_by_id.get("twin-mill", chassis[0] if not chassis.is_empty() else null)
+
+	func has_chassis(chassis_id: String) -> bool:
+		return _chassis_by_id.has(chassis_id)
+
+	func get_chassis_ids() -> PackedStringArray:
+		return _chassis_ids
+
+	func get_chassis_ids_for_tag(tag_id: String) -> PackedStringArray:
+		if _chassis_ids_by_tag.has(tag_id):
+			return _chassis_ids_by_tag[tag_id]
+		return PackedStringArray()
+
+	func get_chassis_tags_for_chassis(chassis_id: String) -> PackedStringArray:
+		if _chassis_by_id.has(chassis_id):
+			return _chassis_by_id[chassis_id].tags
+		return PackedStringArray()
+
+	func get_livery(livery_id: String) -> LiveryMeta:
+		if _liveries_by_id.has(livery_id):
+			return _liveries_by_id[livery_id]
+		return _liveries_by_id.get("clean", car_options.liveries[0] if not car_options.liveries.is_empty() else null)
+
+	func has_livery(livery_id: String) -> bool:
+		return _liveries_by_id.has(livery_id)
+
+	func get_livery_ids() -> PackedStringArray:
+		return _livery_ids
+
+	func get_styled_livery_ids() -> PackedStringArray:
+		return _styled_livery_ids
+
+	func get_wheel(wheel_id: String) -> WheelMeta:
+		if _wheels_by_id.has(wheel_id):
+			return _wheels_by_id[wheel_id]
+		return _wheels_by_id.get("chrome-5spoke", car_options.wheels[0] if not car_options.wheels.is_empty() else null)
+
+	func has_wheel(wheel_id: String) -> bool:
+		return _wheels_by_id.has(wheel_id)
+
+	func get_wheel_ids() -> PackedStringArray:
+		return _wheel_ids
+
+	func get_emergency_gear(gear_id: String) -> EmergencyGearMeta:
+		if _emergency_gear_by_id.has(gear_id):
+			return _emergency_gear_by_id[gear_id]
+		return _emergency_gear_by_id.get("none", car_options.emergency_gear[0] if not car_options.emergency_gear.is_empty() else null)
+
+	func has_emergency_gear(gear_id: String) -> bool:
+		return _emergency_gear_by_id.has(gear_id)
+
+	func get_emergency_gear_ids() -> PackedStringArray:
+		return _emergency_gear_ids
+
+	func has_slot_mode(mode_id: String) -> bool:
+		return _slot_modes_by_id.has(mode_id)
+
+	func get_slot_mode_ids() -> PackedStringArray:
+		return _slot_mode_ids
+
+	func get_fleet(fleet_id: String) -> FleetMeta:
+		if _fleets_by_id.has(fleet_id):
+			return _fleets_by_id[fleet_id]
+		return _fleets_by_id.get("rainbow", fleets[0] if not fleets.is_empty() else null)
+
+	func has_fleet(fleet_id: String) -> bool:
+		return _fleets_by_id.has(fleet_id)
+
+	func get_fleet_ids() -> PackedStringArray:
+		return _fleet_ids
+
+	func get_sound_pack(pack_id: String) -> SoundPackMeta:
+		if _sound_packs_by_id.has(pack_id):
+			return _sound_packs_by_id[pack_id]
+		return _sound_packs_by_id.get("plastic-toy", sound_packs[0] if not sound_packs.is_empty() else null)
+
+	func has_sound_pack(pack_id: String) -> bool:
+		return _sound_packs_by_id.has(pack_id)
+
+	func get_sound_pack_ids() -> PackedStringArray:
+		return _sound_pack_ids
+
+	func get_physics_profile(profile_id: String) -> PhysicsProfileMeta:
+		if _physics_profiles_by_id.has(profile_id):
+			return _physics_profiles_by_id[profile_id]
+		return _physics_profiles_by_id.get("classic", physics_profiles[0] if not physics_profiles.is_empty() else null)
+
+	func has_physics_profile(profile_id: String) -> bool:
+		return _physics_profiles_by_id.has(profile_id)
+
+	func get_look_theme(theme_id: String) -> LookThemeMeta:
+		if _look_themes_by_id.has(theme_id):
+			return _look_themes_by_id[theme_id]
+		return _look_themes_by_id.get("bright-toybox", look_themes[0] if not look_themes.is_empty() else null)
+
+	func has_look_theme(theme_id: String) -> bool:
+		return _look_themes_by_id.has(theme_id)
+
+	func get_default_look_theme_for_lighting(lighting: String) -> LookThemeMeta:
+		var mapped_id := str(defaults.default_look_theme_by_lighting.get(lighting, ""))
+		if not mapped_id.is_empty() and _look_themes_by_id.has(mapped_id):
+			return _look_themes_by_id[mapped_id]
+		for lt in look_themes:
+			if lt != null and lt.lighting_mode == lighting:
+				return lt
+		return look_themes[0] if not look_themes.is_empty() else null
+
+	func get_toy_box(toy_box_id: String) -> ToyBoxMeta:
+		if _toy_boxes_by_id.has(toy_box_id):
+			return _toy_boxes_by_id[toy_box_id]
+		return null
+
+	func has_toy_box(toy_box_id: String) -> bool:
+		return _toy_boxes_by_id.has(toy_box_id)
+
 
 static var _cached_catalog: SceneCatalogData = null
 static var _cached_path: String = ""
+
+
+static func clamp_sim_speed(val: Variant, fallback: float = DEFAULT_SIM_SPEED) -> float:
+	if val is float:
+		var f := val as float
+		return clampf(f, SIM_SPEED_MIN, SIM_SPEED_MAX) if is_finite(f) else clampf(fallback, SIM_SPEED_MIN, SIM_SPEED_MAX)
+	if val is int:
+		return clampf(float(val as int), SIM_SPEED_MIN, SIM_SPEED_MAX)
+	return clampf(fallback, SIM_SPEED_MIN, SIM_SPEED_MAX)
 
 
 static func load_catalog(path: String = DEFAULT_CATALOG_PATH, use_cache: bool = true) -> SceneCatalogData:
@@ -304,155 +643,175 @@ static func load_catalog(path: String = DEFAULT_CATALOG_PATH, use_cache: bool = 
 	return catalog
 
 
-static func resolve_finish_binding(
-	location_id: String,
-	finish_type_id: String,
+static func clear_cache() -> void:
+	_cached_catalog = null
+	_cached_path = ""
+
+
+static func resolve_finale_binding(
+	stage_id: String,
+	finale_id: String,
 	catalog: SceneCatalogData = null
 ) -> String:
 	var active_catalog := catalog if catalog != null else load_catalog()
-	return active_catalog.resolve_finish_binding(location_id, finish_type_id)
+	return active_catalog.resolve_finale_binding(stage_id, finale_id)
 
 
 static func parse_catalog_dict(raw: Dictionary) -> SceneCatalogData:
 	var catalog := SceneCatalogData.new()
-	var sv: Variant = raw.get("schemaVersion", 4)
+	var sv: Variant = raw.get("schemaVersion", 5)
 	if sv is int:
 		catalog.schema_version = maxi(1, sv as int)
 	elif sv is float and is_finite(sv as float):
 		catalog.schema_version = maxi(1, roundi(sv as float))
 
-	var raw_topos: Variant = raw.get("topologies", [])
-	if raw_topos is Array:
-		for item in raw_topos as Array:
-			if item is Dictionary:
-				var t := _parse_topology(item as Dictionary)
-				if t != null:
-					catalog.topologies.append(t)
+	var raw_defaults: Variant = raw.get("defaults", null)
+	if raw_defaults is Dictionary:
+		catalog.defaults = _parse_defaults(raw_defaults as Dictionary)
 
-	var raw_styles: Variant = raw.get("trackStyles", [])
-	if raw_styles is Array:
-		for item in raw_styles as Array:
-			if item is Dictionary:
-				var s := _parse_track_style(item as Dictionary)
-				if s != null:
-					catalog.track_styles.append(s)
+	for item in _to_dict_array(raw.get("stages", [])):
+		var st := _parse_stage(item)
+		if st != null:
+			catalog.stages.append(st)
 
-	var raw_lengths: Variant = raw.get("lengthBuckets", [])
-	if raw_lengths is Array:
-		for item in raw_lengths as Array:
-			if item is Dictionary:
-				var lb := _parse_length_bucket(item as Dictionary)
-				if lb != null:
-					catalog.length_buckets.append(lb)
+	for item in _to_dict_array(raw.get("topologies", [])):
+		var t := _parse_topology(item)
+		if t != null:
+			catalog.topologies.append(t)
 
-	var raw_widths: Variant = raw.get("widthBuckets", [])
-	if raw_widths is Array:
-		for item in raw_widths as Array:
-			if item is Dictionary:
-				var wb := _parse_width_bucket(item as Dictionary)
-				if wb != null:
-					catalog.width_buckets.append(wb)
+	for item in _to_dict_array(raw.get("trackStyles", [])):
+		var s := _parse_track_style(item)
+		if s != null:
+			catalog.track_styles.append(s)
 
-	var raw_elevs: Variant = raw.get("elevations", [])
-	if raw_elevs is Array:
-		for item in raw_elevs as Array:
-			if item is Dictionary:
-				var em := _parse_elevation(item as Dictionary)
-				if em != null:
-					catalog.elevations.append(em)
+	for item in _to_dict_array(raw.get("lengthBuckets", [])):
+		var lb := _parse_length_bucket(item)
+		if lb != null:
+			catalog.length_buckets.append(lb)
 
-	var raw_ctags: Variant = raw.get("chassisTags", [])
-	if raw_ctags is Array:
-		for item in raw_ctags as Array:
-			if item is Dictionary:
-				var ct := _parse_chassis_tag(item as Dictionary)
-				if ct != null:
-					catalog.chassis_tags.append(ct)
+	for item in _to_dict_array(raw.get("widthBuckets", [])):
+		var wb := _parse_width_bucket(item)
+		if wb != null:
+			catalog.width_buckets.append(wb)
 
-	var raw_stages: Variant = raw.get("stages", raw.get("locations", []))
-	if raw_stages is Array:
-		for item in raw_stages as Array:
-			if item is Dictionary:
-				var loc := _parse_location(item as Dictionary)
-				if loc != null:
-					catalog.locations.append(loc)
+	for item in _to_dict_array(raw.get("elevations", [])):
+		var em := _parse_elevation(item)
+		if em != null:
+			catalog.elevations.append(em)
 
-	var raw_events: Variant = raw.get("events", raw.get("raceTypes", []))
-	if raw_events is Array:
-		for item in raw_events as Array:
-			if item is Dictionary:
-				var rt := _parse_race_type(item as Dictionary)
-				if rt != null:
-					catalog.race_types.append(rt)
+	for item in _to_dict_array(raw.get("events", [])):
+		var ev := _parse_event(item)
+		if ev != null:
+			catalog.events.append(ev)
 
-	var raw_finishes: Variant = raw.get("finishes", raw.get("finishTypes", []))
-	if raw_finishes is Array:
-		for item in raw_finishes as Array:
-			if item is Dictionary:
-				var ft := _parse_finish_type(item as Dictionary)
-				if ft != null:
-					catalog.finish_types.append(ft)
+	for item in _to_dict_array(raw.get("finales", [])):
+		var fn := _parse_finale(item)
+		if fn != null:
+			catalog.finales.append(fn)
 
-	var fallback := create_default_catalog()
-	if catalog.topologies.is_empty():
-		catalog.topologies = fallback.topologies
-	if catalog.track_styles.is_empty():
-		catalog.track_styles = fallback.track_styles
-	if catalog.length_buckets.is_empty():
-		catalog.length_buckets = fallback.length_buckets
-	if catalog.width_buckets.is_empty():
-		catalog.width_buckets = fallback.width_buckets
-	if catalog.elevations.is_empty():
-		catalog.elevations = fallback.elevations
-	if catalog.chassis_tags.is_empty():
-		catalog.chassis_tags = fallback.chassis_tags
-	if catalog.locations.is_empty():
-		catalog.locations = fallback.locations
-	if catalog.race_types.is_empty():
-		catalog.race_types = fallback.race_types
-	if catalog.finish_types.is_empty():
-		catalog.finish_types = fallback.finish_types
+	for item in _to_dict_array(raw.get("chassis", [])):
+		var ch := _parse_chassis(item)
+		if ch != null:
+			catalog.chassis.append(ch)
+
+	var raw_car_opts: Variant = raw.get("carOptions", null)
+	if raw_car_opts is Dictionary:
+		catalog.car_options = _parse_car_options(raw_car_opts as Dictionary)
+
+	for item in _to_dict_array(raw.get("fleets", [])):
+		var fl := _parse_fleet(item)
+		if fl != null:
+			catalog.fleets.append(fl)
+
+	for item in _to_dict_array(raw.get("soundPacks", [])):
+		var sp := _parse_sound_pack(item)
+		if sp != null:
+			catalog.sound_packs.append(sp)
+
+	for item in _to_dict_array(raw.get("physicsProfiles", [])):
+		var pp := _parse_physics_profile(item)
+		if pp != null:
+			catalog.physics_profiles.append(pp)
+
+	for item in _to_dict_array(raw.get("lookThemes", [])):
+		var lt := _parse_look_theme(item)
+		if lt != null:
+			catalog.look_themes.append(lt)
+
+	for item in _to_dict_array(raw.get("toyBoxes", [])):
+		var tb := _parse_toy_box(item)
+		if tb != null:
+			catalog.toy_boxes.append(tb)
+
+	if catalog.stages.is_empty() or catalog.events.is_empty() or catalog.finales.is_empty():
+		var fallback := create_default_catalog()
+		if catalog.stages.is_empty():
+			catalog.stages = fallback.stages
+		if catalog.topologies.is_empty():
+			catalog.topologies = fallback.topologies
+		if catalog.track_styles.is_empty():
+			catalog.track_styles = fallback.track_styles
+		if catalog.length_buckets.is_empty():
+			catalog.length_buckets = fallback.length_buckets
+		if catalog.width_buckets.is_empty():
+			catalog.width_buckets = fallback.width_buckets
+		if catalog.elevations.is_empty():
+			catalog.elevations = fallback.elevations
+		if catalog.events.is_empty():
+			catalog.events = fallback.events
+		if catalog.finales.is_empty():
+			catalog.finales = fallback.finales
+		if catalog.chassis.is_empty():
+			catalog.chassis = fallback.chassis
+		if catalog.car_options.liveries.is_empty():
+			catalog.car_options = fallback.car_options
+		if catalog.fleets.is_empty():
+			catalog.fleets = fallback.fleets
+		if catalog.sound_packs.is_empty():
+			catalog.sound_packs = fallback.sound_packs
+		if catalog.physics_profiles.is_empty():
+			catalog.physics_profiles = fallback.physics_profiles
+		if catalog.look_themes.is_empty():
+			catalog.look_themes = fallback.look_themes
+		if catalog.toy_boxes.is_empty():
+			catalog.toy_boxes = fallback.toy_boxes
 
 	catalog.rebuild_indexes()
 	return catalog
 
 
+## Minimal emergency fallback used ONLY if res://assets/contracts/scene-catalog.json
+## cannot be opened from disk. Real runtime always loads the JSON contract directly.
 static func create_default_catalog() -> SceneCatalogData:
 	var catalog := SceneCatalogData.new()
-	catalog.schema_version = 4
+	catalog.schema_version = 5
 
-	var t_sprint := TopologyMeta.new()
-	t_sprint.id = "sprint"
-	t_sprint.name = "Sprint"
-	t_sprint.traits = PackedStringArray(["ribbon", "has-finish", "single-run"])
-	t_sprint.default_elevation = "downhill"
-	catalog.topologies.append(t_sprint)
+	var over_sea := StageMeta.new()
+	over_sea.id = DEFAULT_STAGE_ID
+	over_sea.name = "Over Sea"
+	over_sea.category = "open"
+	over_sea.capabilities = PackedStringArray(["open-water", "sky-open", "outdoor", "unbounded"])
+	over_sea.default_lighting = "day"
+	over_sea.recommended_finales = PackedStringArray(["water-splash", "photoshoot-stop", "shelf-slot", "none"])
+	catalog.stages.append(over_sea)
 
-	var t_circuit := TopologyMeta.new()
-	t_circuit.id = "circuit"
-	t_circuit.name = "Circuit"
-	t_circuit.traits = PackedStringArray(["ribbon", "has-finish", "looping"])
-	t_circuit.default_elevation = "rolling"
-	catalog.topologies.append(t_circuit)
+	for tspec in [
+		["sprint", "Sprint", PackedStringArray(["ribbon", "has-finale", "single-run"]), "downhill"],
+		["circuit", "Circuit", PackedStringArray(["ribbon", "has-finale", "looping"]), "rolling"],
+		["endless", "Endless", PackedStringArray(["ribbon", "infinite"]), "rolling"],
+	]:
+		var t := TopologyMeta.new()
+		t.id = tspec[0]
+		t.name = tspec[1]
+		t.traits = tspec[2]
+		t.default_elevation = tspec[3]
+		catalog.topologies.append(t)
 
-	var t_endless := TopologyMeta.new()
-	t_endless.id = "endless"
-	t_endless.name = "Endless"
-	t_endless.traits = PackedStringArray(["ribbon", "infinite"])
-	t_endless.default_elevation = "rolling"
-	catalog.topologies.append(t_endless)
-
-	var style_mixed := TrackStyleMeta.new()
-	style_mixed.id = "mixed"
-	style_mixed.name = "Mixed"
-	style_mixed.traits = PackedStringArray(["has-jumps", "has-loops", "has-turns", "has-gaps"])
-	catalog.track_styles.append(style_mixed)
-
-	var style_flow := TrackStyleMeta.new()
-	style_flow.id = "flow"
-	style_flow.name = "Flow"
-	style_flow.traits = PackedStringArray(["has-turns", "continuous-road", "high-speed"])
-	catalog.track_styles.append(style_flow)
+	var mixed := TrackStyleMeta.new()
+	mixed.id = "mixed"
+	mixed.name = "Mixed"
+	mixed.traits = PackedStringArray(["has-jumps", "has-loops", "has-turns", "has-gaps"])
+	catalog.track_styles.append(mixed)
 
 	for spec in [
 		["short", "Short", 120, 240, 190],
@@ -488,107 +847,120 @@ static func create_default_catalog() -> SceneCatalogData:
 		em.name = id_name[1]
 		catalog.elevations.append(em)
 
-	for tag_spec in [
-		["racer", "Racer", PackedStringArray(["twin-mill", "apex-proto", "baja-gt"])],
-		["police", "Police", PackedStringArray(["police-cruiser"])],
-		["emergency", "Emergency", PackedStringArray(["police-cruiser", "fire-truck", "ambulance"])],
-		["heavy", "Heavy", PackedStringArray(["monster-truck", "fire-truck", "santa-camper"])],
-	]:
-		var ct := ChassisTagMeta.new()
-		ct.id = tag_spec[0]
-		ct.name = tag_spec[1]
-		ct.chassis = tag_spec[2]
-		catalog.chassis_tags.append(ct)
-
-	var over_sea := StageMeta.new()
-	over_sea.id = DEFAULT_LOCATION_ID
-	over_sea.name = "Over Sea"
-	over_sea.category = "open"
-	over_sea.capabilities = PackedStringArray(["open-water", "sky-open"])
-	over_sea.default_lighting = "day"
-	over_sea.recommended_finishes = PackedStringArray(["water-splash", "photoshoot-stop", "shelf-slot", "none"])
-	catalog.locations.append(over_sea)
-
 	var race := EventMeta.new()
-	race.id = "race"
+	race.id = DEFAULT_EVENT_ID
 	race.name = "Pack Race"
 	race.topology = "sprint"
-	race.envelope = {"finish": "not [none]", "defaultFinish": "water-splash", "carCount": "1..16"}
+	race.envelope = {"finale": "not [none]", "defaultFinale": DEFAULT_FINALE_ID, "carCount": "1..16"}
 	race.hud = PackedStringArray(["standard"])
-	catalog.race_types.append(race)
+	catalog.events.append(race)
 
-	var show := EventMeta.new()
-	show.id = "show"
-	show.name = "Spotlight Show"
-	show.topology = "sprint"
-	show.takeoff = "one-by-one"
-	show.camera_focus = "active-solo"
-	show.envelope = {"finish": "not [none]", "defaultFinish": "water-splash", "carCount": "1..16"}
-	show.default_rule_config = {"staggeredSolo": true}
-	show.hud = PackedStringArray(["standard"])
-	catalog.race_types.append(show)
-
-	var circuit := EventMeta.new()
-	circuit.id = "circuit"
-	circuit.name = "Circuit Race"
-	circuit.topology = "circuit"
-	circuit.finish_trigger = "n-laps"
-	circuit.envelope = {
-		"trackStyle": "any(continuous-road)",
-		"length": "short..marathon",
-		"width": "narrow..",
-		"elevation": ["rolling", "flat"],
-		"finish": "any",
-		"defaultFinish": "water-splash",
-		"carCount": "2..16",
-	}
-	circuit.default_rule_config = {"laps": 3}
-	circuit.hud = PackedStringArray(["standard", "lap-counter"])
-	catalog.race_types.append(circuit)
-
-	var endless := EventMeta.new()
-	endless.id = "endless"
-	endless.name = "Endless Run"
-	endless.topology = "endless"
-	endless.finish_trigger = "never"
-	endless.round_end = "never"
-	endless.envelope = {"finish": "none", "defaultFinish": "none", "carCount": "1..16"}
-	endless.hud = PackedStringArray(["standard"])
-	catalog.race_types.append(endless)
-
-	var splash := FinishTypeMeta.new()
-	splash.id = "water-splash"
+	var splash := FinaleMeta.new()
+	splash.id = DEFAULT_FINALE_ID
 	splash.name = "Water Splash"
 	splash.tier = "natural"
 	splash.traits = PackedStringArray(["chaotic", "launch-endcap"])
 	splash.native_capability = "open-water"
 	splash.adaptive_rig_id = "water-canister"
-	catalog.finish_types.append(splash)
+	catalog.finales.append(splash)
 
-	var photo := FinishTypeMeta.new()
-	photo.id = "photoshoot-stop"
-	photo.name = "Photoshoot Stop"
-	photo.tier = "assisted"
-	photo.traits = PackedStringArray(["clean-stop", "display"])
-	photo.adaptive_rig_id = "photoshoot-pad"
-	catalog.finish_types.append(photo)
-
-	var shelf := FinishTypeMeta.new()
-	shelf.id = "shelf-slot"
-	shelf.name = "Collector Shelf"
-	shelf.tier = "scripted"
-	shelf.traits = PackedStringArray(["clean-stop", "display", "launch-endcap"])
-	shelf.adaptive_rig_id = "shelf-slot"
-	catalog.finish_types.append(shelf)
-
-	var none_fin := FinishTypeMeta.new()
-	none_fin.id = "none"
-	none_fin.name = "No Finish"
+	var none_fin := FinaleMeta.new()
+	none_fin.id = NONE_FINALE_ID
+	none_fin.name = "No Finale"
 	none_fin.tier = "natural"
-	catalog.finish_types.append(none_fin)
+	catalog.finales.append(none_fin)
+
+	var ch := ChassisMeta.new()
+	ch.id = "twin-mill"
+	ch.name = "Twin-Mill"
+	ch.short_label = "Twin-Mill"
+	ch.tags = PackedStringArray(["racer", "muscle", "street"])
+	ch.default_slot = {
+		"name": "Blaze Twin",
+		"chassis": "twin-mill",
+		"paintHex": "#D91E36",
+		"accentHex": "#FFFFFF",
+		"livery": "flames",
+		"wheels": "redline",
+		"emergencyGear": "none",
+		"slotMode": "fixed",
+	}
+	catalog.chassis.append(ch)
+
+	var liv := LiveryMeta.new()
+	liv.id = "clean"
+	liv.label = "Clean"
+	catalog.car_options.liveries.append(liv)
+
+	var wh := WheelMeta.new()
+	wh.id = "chrome-5spoke"
+	wh.label = "5-Spoke"
+	catalog.car_options.wheels.append(wh)
+
+	var eg := EmergencyGearMeta.new()
+	eg.id = "none"
+	eg.label = "Off"
+	catalog.car_options.emergency_gear.append(eg)
+
+	var sm := SlotModeMeta.new()
+	sm.id = "fixed"
+	sm.label = "Fixed"
+	catalog.car_options.slot_modes.append(sm)
+
+	var fl := FleetMeta.new()
+	fl.id = "rainbow"
+	fl.name = "Rainbow HotWheels"
+	fl.recipe = {"mode": "rival-cars"}
+	catalog.fleets.append(fl)
+
+	var sp := SoundPackMeta.new()
+	sp.id = "plastic-toy"
+	sp.name = "Plastic Toy Track"
+	sp.short_label = "Toy"
+	catalog.sound_packs.append(sp)
+
+	var pp := PhysicsProfileMeta.new()
+	pp.id = "classic"
+	pp.name = "Classic Toy"
+	catalog.physics_profiles.append(pp)
+
+	var lt := LookThemeMeta.new()
+	lt.id = "bright-toybox"
+	lt.name = "Bright Toy-Box"
+	lt.lighting_mode = "day"
+	lt.clear_track = true
+	catalog.look_themes.append(lt)
+
+	var tb := ToyBoxMeta.new()
+	tb.id = "rainbow-classic"
+	tb.name = "Rainbow Toy Box"
+	catalog.toy_boxes.append(tb)
 
 	catalog.rebuild_indexes()
 	return catalog
+
+
+static func _parse_defaults(d: Dictionary) -> DefaultsCatalog:
+	var out := DefaultsCatalog.new()
+	var wt := _clean_str(d.get("windowTintHex", DEFAULT_WINDOW_TINT_HEX))
+	if not wt.is_empty():
+		out.window_tint_hex = wt
+	var theme_map: Variant = d.get("defaultLookThemeByLighting", null)
+	if theme_map is Dictionary:
+		out.default_look_theme_by_lighting = (theme_map as Dictionary).duplicate(true)
+	var phys: Variant = d.get("physics", null)
+	if phys is Dictionary:
+		out.physics = (phys as Dictionary).duplicate(true)
+	var ct: Variant = d.get("customTrack", null)
+	if ct is Dictionary:
+		out.custom_track = (ct as Dictionary).duplicate(true)
+	var cc: Variant = d.get("customCamera", null)
+	if cc is Dictionary:
+		out.custom_camera = (cc as Dictionary).duplicate(true)
+	var sc: Variant = d.get("scene", null)
+	if sc is Dictionary:
+		out.scene = (sc as Dictionary).duplicate(true)
+	return out
 
 
 static func _parse_topology(d: Dictionary) -> TopologyMeta:
@@ -656,86 +1028,246 @@ static func _parse_elevation(d: Dictionary) -> ElevationMeta:
 	return em
 
 
-static func _parse_chassis_tag(d: Dictionary) -> ChassisTagMeta:
+static func _parse_stage(d: Dictionary) -> StageMeta:
 	var id_str := _clean_str(d.get("id", ""))
 	if id_str.is_empty():
 		return null
-	var ct := ChassisTagMeta.new()
-	ct.id = id_str
-	ct.name = _clean_str(d.get("name", id_str))
-	ct.chassis = _to_string_array(d.get("chassis", []))
-	return ct
-
-
-static func _parse_location(d: Dictionary) -> StageMeta:
-	var id_str := _clean_str(d.get("id", ""))
-	if id_str.is_empty():
-		return null
-	var loc := StageMeta.new()
-	loc.id = id_str
-	loc.name = _clean_str(d.get("name", id_str))
-	loc.category = _clean_str(d.get("category", "open"))
-	loc.capabilities = _to_string_array(d.get("capabilities", []))
-	loc.default_lighting = _clean_str(d.get("defaultLighting", d.get("default_lighting", "day")))
-	loc.allowed_topologies = d.get("allowedTopologies", "any")
-	loc.allowed_elevations = d.get("allowedElevations", "any")
-	loc.max_width = _clean_str(d.get("maxWidth", "wide"))
-	loc.recommended_finishes = _to_string_array(d.get("recommendedFinishes", d.get("recommended_finishes", [])))
+	var st := StageMeta.new()
+	st.id = id_str
+	st.name = _clean_str(d.get("name", id_str))
+	st.category = _clean_str(d.get("category", "open"))
+	st.capabilities = _to_string_array(d.get("capabilities", []))
+	st.default_lighting = _clean_str(d.get("defaultLighting", "day"))
+	st.allowed_topologies = d.get("allowedTopologies", "any")
+	st.allowed_elevations = d.get("allowedElevations", "any")
+	st.max_width = _clean_str(d.get("maxWidth", "wide"))
+	st.recommended_finales = _to_string_array(d.get("recommendedFinales", []))
 	var bias_v: Variant = d.get("autoCameraBias", {})
-	loc.auto_camera_bias = (bias_v as Dictionary).duplicate(true) if bias_v is Dictionary else {}
-	return loc
+	st.auto_camera_bias = (bias_v as Dictionary).duplicate(true) if bias_v is Dictionary else {}
+	st.tags = _to_string_array(d.get("tags", []))
+	return st
 
 
-static func _parse_race_type(d: Dictionary) -> EventMeta:
+static func _parse_event(d: Dictionary) -> EventMeta:
 	var id_str := _clean_str(d.get("id", ""))
 	if id_str.is_empty():
 		return null
-	var rt := EventMeta.new()
-	rt.id = id_str
-	rt.name = _clean_str(d.get("name", id_str))
-	rt.topology = _clean_str(d.get("topology", "sprint"))
-	var manual_v: Variant = d.get("supportsManualDrive", d.get("supports_manual_drive", true))
-	rt.supports_manual_drive = bool(manual_v) if manual_v is bool else true
+	var ev := EventMeta.new()
+	ev.id = id_str
+	ev.name = _clean_str(d.get("name", id_str))
+	ev.topology = _clean_str(d.get("topology", "sprint"))
+	ev.tags = _to_string_array(d.get("tags", []))
+	var manual_v: Variant = d.get("supportsManualDrive", true)
+	ev.supports_manual_drive = bool(manual_v) if manual_v is bool else true
 	var env_v: Variant = d.get("envelope", {})
-	rt.envelope = (env_v as Dictionary).duplicate(true) if env_v is Dictionary else {}
+	ev.envelope = (env_v as Dictionary).duplicate(true) if env_v is Dictionary else {}
 	var cg_v: Variant = d.get("castGroups", [])
-	rt.cast_groups = (cg_v as Array).duplicate(true) if cg_v is Array else []
-	rt.placement = _clean_str(d.get("placement", "centered-grid"))
-	rt.start_state = _clean_str(d.get("startState", "standing"))
-	rt.takeoff = _clean_str(d.get("takeoff", "simultaneous"))
-	rt.boundaries = _clean_str(d.get("boundaries", "inherit"))
-	rt.oob = _clean_str(d.get("oob", "respawn"))
-	rt.collisions = _clean_str(d.get("collisions", "standard-bounce"))
-	rt.hazards = _clean_str(d.get("hazards", "none"))
-	rt.finish_trigger = _clean_str(d.get("finishTrigger", "cross-line"))
-	rt.periodic_elimination = _clean_str(d.get("periodicElimination", "none"))
-	rt.round_end = _clean_str(d.get("roundEnd", "all-done"))
-	rt.scoring = _clean_str(d.get("scoring", "race-order"))
-	rt.camera_focus = _clean_str(d.get("cameraFocus", "pack-or-player"))
+	ev.cast_groups = (cg_v as Array).duplicate(true) if cg_v is Array else []
+	ev.placement = _clean_str(d.get("placement", "centered-grid"))
+	ev.start_state = _clean_str(d.get("startState", "standing"))
+	ev.takeoff = _clean_str(d.get("takeoff", "simultaneous"))
+	ev.boundaries = _clean_str(d.get("boundaries", "inherit"))
+	ev.oob = _clean_str(d.get("oob", "respawn"))
+	ev.collisions = _clean_str(d.get("collisions", "standard-bounce"))
+	ev.hazards = _clean_str(d.get("hazards", "none"))
+	ev.finish_trigger = _clean_str(d.get("finishTrigger", "cross-line"))
+	ev.periodic_elimination = _clean_str(d.get("periodicElimination", "none"))
+	ev.round_end = _clean_str(d.get("roundEnd", "all-done"))
+	ev.scoring = _clean_str(d.get("scoring", "race-order"))
+	ev.camera_focus = _clean_str(d.get("cameraFocus", "pack-or-player"))
 	var bias_v: Variant = d.get("autoCameraBias", {})
-	rt.auto_camera_bias = (bias_v as Dictionary).duplicate(true) if bias_v is Dictionary else {}
-	rt.hud = _to_string_array(d.get("hud", ["standard"]))
-	var cfg_v: Variant = d.get("defaultRuleConfig", d.get("default_rule_config", {}))
-	rt.default_rule_config = (cfg_v as Dictionary).duplicate(true) if cfg_v is Dictionary else {}
+	ev.auto_camera_bias = (bias_v as Dictionary).duplicate(true) if bias_v is Dictionary else {}
+	ev.hud = _to_string_array(d.get("hud", ["standard"]))
+	var cfg_v: Variant = d.get("defaultRuleConfig", {})
+	ev.default_rule_config = (cfg_v as Dictionary).duplicate(true) if cfg_v is Dictionary else {}
 	var tun_v: Variant = d.get("tunables", [])
-	rt.tunables = (tun_v as Array).duplicate(true) if tun_v is Array else []
-	return rt
+	ev.tunables = (tun_v as Array).duplicate(true) if tun_v is Array else []
+	return ev
 
 
-static func _parse_finish_type(d: Dictionary) -> FinishTypeMeta:
+static func _parse_finale(d: Dictionary) -> FinaleMeta:
 	var id_str := _clean_str(d.get("id", ""))
 	if id_str.is_empty():
 		return null
-	var ft := FinishTypeMeta.new()
-	ft.id = id_str
-	ft.name = _clean_str(d.get("name", id_str))
-	ft.tier = _clean_str(d.get("tier", "natural"))
-	ft.traits = _to_string_array(d.get("traits", []))
-	ft.native_capability = _clean_str(d.get("nativeCapability", d.get("native_capability", "")))
-	ft.adaptive_rig_id = _clean_str(d.get("adaptiveRigId", d.get("adaptive_rig_id", "")))
-	var cfg_v: Variant = d.get("defaultFinishConfig", d.get("default_finish_config", {}))
-	ft.default_finish_config = (cfg_v as Dictionary).duplicate(true) if cfg_v is Dictionary else {}
-	return ft
+	var fn := FinaleMeta.new()
+	fn.id = id_str
+	fn.name = _clean_str(d.get("name", id_str))
+	fn.tier = _clean_str(d.get("tier", "natural"))
+	fn.traits = _to_string_array(d.get("traits", []))
+	fn.native_capability = _clean_str(d.get("nativeCapability", ""))
+	fn.adaptive_rig_id = _clean_str(d.get("adaptiveRigId", ""))
+	var cfg_v: Variant = d.get("defaultFinaleConfig", {})
+	fn.default_finale_config = (cfg_v as Dictionary).duplicate(true) if cfg_v is Dictionary else {}
+	return fn
+
+
+static func _parse_chassis(d: Dictionary) -> ChassisMeta:
+	var id_str := _clean_str(d.get("id", ""))
+	if id_str.is_empty():
+		return null
+	var ch := ChassisMeta.new()
+	ch.id = id_str
+	ch.name = _clean_str(d.get("name", id_str))
+	ch.short_label = _clean_str(d.get("shortLabel", ch.name))
+	ch.note = _clean_str(d.get("note", ""))
+	ch.category = _clean_str(d.get("category", "racer"))
+	ch.tags = _to_string_array(d.get("tags", []))
+	var phys_v: Variant = d.get("physics", null)
+	if phys_v is Dictionary:
+		var pd := phys_v as Dictionary
+		ch.physics.mass = float(pd.get("mass", 1.0))
+		ch.physics.drag = float(pd.get("drag", 0.0064))
+		ch.physics.downforce = float(pd.get("downforce", 0.012))
+		ch.physics.grip = float(pd.get("grip", 1.0))
+	var ds_v: Variant = d.get("defaultSlot", null)
+	if ds_v is Dictionary:
+		ch.default_slot = (ds_v as Dictionary).duplicate(true)
+	return ch
+
+
+static func _parse_car_options(d: Dictionary) -> CarOptionsCatalog:
+	var out := CarOptionsCatalog.new()
+	for item in _to_dict_array(d.get("liveries", [])):
+		var id_str := _clean_str(item.get("id", ""))
+		if id_str.is_empty():
+			continue
+		var lv := LiveryMeta.new()
+		lv.id = id_str
+		lv.label = _clean_str(item.get("label", id_str))
+		lv.styled = bool(item.get("styled", false))
+		out.liveries.append(lv)
+
+	for item in _to_dict_array(d.get("wheels", [])):
+		var id_str := _clean_str(item.get("id", ""))
+		if id_str.is_empty():
+			continue
+		var wh := WheelMeta.new()
+		wh.id = id_str
+		wh.label = _clean_str(item.get("label", id_str))
+		out.wheels.append(wh)
+
+	for item in _to_dict_array(d.get("emergencyGear", [])):
+		var id_str := _clean_str(item.get("id", ""))
+		if id_str.is_empty():
+			continue
+		var eg := EmergencyGearMeta.new()
+		eg.id = id_str
+		eg.label = _clean_str(item.get("label", id_str))
+		eg.lightbar = _clean_str(item.get("lightbar", "none"))
+		eg.siren_kind = _clean_str(item.get("sirenKind", "none"))
+		out.emergency_gear.append(eg)
+
+	for item in _to_dict_array(d.get("slotModes", [])):
+		var id_str := _clean_str(item.get("id", ""))
+		if id_str.is_empty():
+			continue
+		var sm := SlotModeMeta.new()
+		sm.id = id_str
+		sm.label = _clean_str(item.get("label", id_str))
+		out.slot_modes.append(sm)
+
+	var palettes_v: Variant = d.get("palettes", null)
+	if palettes_v is Dictionary:
+		var pd := palettes_v as Dictionary
+		out.paint_palette = _to_dict_array(pd.get("paint", []))
+		out.accent_palette = _to_dict_array(pd.get("accent", []))
+
+	var player_v: Variant = d.get("defaultPlayerCar", null)
+	if player_v is Dictionary:
+		out.default_player_car = (player_v as Dictionary).duplicate(true)
+
+	out.rival_cars = _to_dict_array(d.get("rivalCars", []))
+
+	var pools_v: Variant = d.get("presetPools", null)
+	if pools_v is Dictionary:
+		var pools_dict := pools_v as Dictionary
+		for key in pools_dict.keys():
+			out.preset_pools[str(key)] = _to_dict_array(pools_dict[key])
+
+	return out
+
+
+static func _parse_fleet(d: Dictionary) -> FleetMeta:
+	var id_str := _clean_str(d.get("id", ""))
+	if id_str.is_empty():
+		return null
+	var fl := FleetMeta.new()
+	fl.id = id_str
+	fl.name = _clean_str(d.get("name", id_str))
+	fl.subtitle = _clean_str(d.get("subtitle", ""))
+	fl.tags = _to_string_array(d.get("tags", []))
+	fl.has_sirens = bool(d.get("hasSirens", false))
+	var rec_v: Variant = d.get("recipe", {})
+	fl.recipe = (rec_v as Dictionary).duplicate(true) if rec_v is Dictionary else {}
+	return fl
+
+
+static func _parse_sound_pack(d: Dictionary) -> SoundPackMeta:
+	var id_str := _clean_str(d.get("id", ""))
+	if id_str.is_empty():
+		return null
+	var sp := SoundPackMeta.new()
+	sp.id = id_str
+	sp.name = _clean_str(d.get("name", id_str))
+	sp.short_label = _clean_str(d.get("shortLabel", sp.name))
+	sp.description = _clean_str(d.get("description", ""))
+	sp.tags = _to_string_array(d.get("tags", []))
+	return sp
+
+
+static func _parse_physics_profile(d: Dictionary) -> PhysicsProfileMeta:
+	var id_str := _clean_str(d.get("id", ""))
+	if id_str.is_empty():
+		return null
+	var pp := PhysicsProfileMeta.new()
+	pp.id = id_str
+	pp.name = _clean_str(d.get("name", id_str))
+	pp.description = _clean_str(d.get("description", ""))
+	pp.tags = _to_string_array(d.get("tags", []))
+	var val_v: Variant = d.get("values", {})
+	pp.values = (val_v as Dictionary).duplicate(true) if val_v is Dictionary else {}
+	return pp
+
+
+static func _parse_look_theme(d: Dictionary) -> LookThemeMeta:
+	var id_str := _clean_str(d.get("id", ""))
+	if id_str.is_empty():
+		return null
+	var lt := LookThemeMeta.new()
+	lt.id = id_str
+	lt.name = _clean_str(d.get("name", id_str))
+	lt.lighting_mode = _clean_str(d.get("lightingMode", "day"))
+	lt.clear_track = bool(d.get("clearTrack", true))
+	lt.tags = _to_string_array(d.get("tags", []))
+	var val_v: Variant = d.get("values", {})
+	lt.values = (val_v as Dictionary).duplicate(true) if val_v is Dictionary else {}
+	return lt
+
+
+static func _parse_toy_box(d: Dictionary) -> ToyBoxMeta:
+	var id_str := _clean_str(d.get("id", ""))
+	if id_str.is_empty():
+		return null
+	var tb := ToyBoxMeta.new()
+	tb.id = id_str
+	tb.name = _clean_str(d.get("name", id_str))
+	tb.description = _clean_str(d.get("description", ""))
+	tb.tags = _to_string_array(d.get("tags", []))
+	tb.track_style_id = _clean_str(d.get("trackStyleId", "mixed"))
+	tb.length = _clean_str(d.get("length", "medium"))
+	tb.width = _clean_str(d.get("width", "wide"))
+	tb.elevation = _clean_str(d.get("elevation", "any"))
+	tb.fleet_id = _clean_str(d.get("fleetId", "rainbow"))
+	tb.car_count = clampi(int(round(float(d.get("carCount", 6)))), 1, 16)
+	tb.sound_pack_id = _clean_str(d.get("soundPackId", "plastic-toy"))
+	tb.physics_profile_id = _clean_str(d.get("physicsProfileId", "classic"))
+	tb.look_theme_id = _clean_str(d.get("lookThemeId", "bright-toybox"))
+	tb.camera_mode = _clean_str(d.get("cameraMode", "auto"))
+	tb.siren_mode = _clean_str(d.get("sirenMode", "smart"))
+	tb.emergency_lights_enabled = bool(d.get("emergencyLightsEnabled", true))
+	tb.sim_speed = clamp_sim_speed(d.get("simSpeed", DEFAULT_SIM_SPEED))
+	tb.custom_fleet_slots = _to_dict_array(d.get("customFleetSlots", []))
+	return tb
 
 
 static func _clean_str(val: Variant) -> String:
@@ -752,6 +1284,15 @@ static func _to_string_array(val: Variant) -> PackedStringArray:
 				var s := (item as String).strip_edges()
 				if not s.is_empty():
 					out.append(s)
+	return out
+
+
+static func _to_dict_array(val: Variant) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if val is Array:
+		for item in val as Array:
+			if item is Dictionary:
+				out.append((item as Dictionary).duplicate(true))
 	return out
 
 

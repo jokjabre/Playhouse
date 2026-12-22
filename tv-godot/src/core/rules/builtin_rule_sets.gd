@@ -7,7 +7,7 @@ class RaceRuleSet extends EventRuleSet:
 		return "race"
 
 	func get_required_topology() -> String:
-		return "open-ended"
+		return "sprint"
 
 	func is_show_mode() -> bool:
 		return false
@@ -20,7 +20,7 @@ class ShowRuleSet extends EventRuleSet:
 		return "show"
 
 	func get_required_topology() -> String:
-		return "open-ended"
+		return "sprint"
 
 	func is_show_mode() -> bool:
 		return true
@@ -66,14 +66,6 @@ class ShowRuleSet extends EventRuleSet:
 
 		ctx.show_car_elapsed += maxf(0.0, ctx.dt)
 
-	func resolve_racer_modifiers(
-		_racer: StartingGrid.GridRacerState,
-		_ctx: RuleTypes.RuleTickContext,
-		out_mod: RuleTypes.PhysicsModifierData
-	) -> void:
-		out_mod.reset()
-		out_mod.rubber_band_scale = 0.0
-
 	func select_focus_racer(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateData:
 		if ctx == null:
 			return null
@@ -92,7 +84,7 @@ class CircuitRuleSet extends EventRuleSet:
 		return "circuit"
 
 	func get_required_topology() -> String:
-		return "closed-circuit"
+		return "circuit"
 
 	func is_show_mode() -> bool:
 		return false
@@ -118,12 +110,13 @@ class CircuitRuleSet extends EventRuleSet:
 			r.role_id = "racer"
 			r.lap = 0
 			r.total_s = r.s
-			r.on_finish_spur = false
+			r.on_finale_spur = false
 
 	func step_fixed_rules(ctx: RuleTypes.RuleTickContext) -> void:
 		if ctx == null:
 			return
 		ctx.target_laps = resolve_target_laps(ctx.rule_config)
+		super.step_fixed_rules(ctx)
 
 	func on_lap_completed(
 		racer: StartingGrid.GridRacerState,
@@ -137,8 +130,8 @@ class CircuitRuleSet extends EventRuleSet:
 		if new_lap >= target_laps and not racer.finished:
 			racer.finished = true
 			racer.finish_time = ctx.race_time
-			if ctx.course != null and ctx.course.finish_spur != null:
-				racer.on_finish_spur = true
+			if ctx.course != null and ctx.course.finale_spur != null:
+				racer.on_finale_spur = true
 
 	func is_event_goal_reached(ctx: RuleTypes.RuleTickContext) -> bool:
 		if ctx == null or ctx.racers.is_empty():
@@ -167,11 +160,11 @@ class EndlessRuleSet extends EventRuleSet:
 
 	func configure_course_request(
 		req: RuleTypes.CourseRequest,
-		_preset: PresetTypes.ShowPresetData
+		_scene: SceneTypes.SceneData
 	) -> void:
 		if req != null:
 			req.topology = "endless"
-			req.build_finish_spur = false
+			req.build_finale_spur = false
 
 	func is_event_goal_reached(_ctx: RuleTypes.RuleTickContext) -> bool:
 		return false
