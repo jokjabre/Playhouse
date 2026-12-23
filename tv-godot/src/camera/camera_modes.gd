@@ -384,28 +384,33 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		_target_pose.look_damp = maxf(_target_pose.look_damp, 7.6)
 
 	var hints := ctx.location_hints
+	var water_floor_min_y: float = 0.0
+	if ctx.course != null and not ctx.course.is_endless_demo and ctx.course.splash_zone != null and ctx.course.splash_zone.water_level > -50.0:
+		water_floor_min_y = ctx.course.splash_zone.water_level + 2.2
 	if hints != null:
 		_target_pose.fov += hints.fov_offset_deg
-		var min_y: float = hints.min_cam_y
+		var min_y: float = maxf(hints.min_cam_y, water_floor_min_y)
 		var max_y: float = maxf(min_y, hints.max_cam_y)
 		if not is_endless:
 			_target_pose.cam.y = clampf(_target_pose.cam.y, min_y, max_y)
 		if not hints.allow_outside_bounds and hints.camera_bounds_aabb.has_volume():
 			_target_pose.cam = _clamp_camera_to_aabb(_target_pose.cam, hints.camera_bounds_aabb, min_y, max_y)
 	elif not is_endless:
-		_target_pose.cam.y = maxf(2.2, _target_pose.cam.y)
+		_target_pose.cam.y = maxf(maxf(2.2, water_floor_min_y), _target_pose.cam.y)
 	_target_pose.fov = clampf(_target_pose.fov, 28.0, 78.0)
 
 	_apply_camera_rig_smoothing(ctx, _target_pose)
 
 	pose_out.position = dir.cam_pos
 	if hints != null:
-		var post_min_y: float = hints.min_cam_y
+		var post_min_y: float = maxf(hints.min_cam_y, water_floor_min_y)
 		var post_max_y: float = maxf(post_min_y, hints.max_cam_y)
 		if not is_endless:
 			pose_out.position.y = clampf(pose_out.position.y, post_min_y, post_max_y)
 		if not hints.allow_outside_bounds and hints.camera_bounds_aabb.has_volume():
 			pose_out.position = _clamp_camera_to_aabb(pose_out.position, hints.camera_bounds_aabb, post_min_y, post_max_y)
+	elif not is_endless:
+		pose_out.position.y = maxf(maxf(2.2, water_floor_min_y), pose_out.position.y)
 	pose_out.look_at = dir.look_pos
 	if (pose_out.look_at - pose_out.position).length_squared() < 1e-6:
 		pose_out.look_at = pose_out.position + Vector3(_shared.fwd_x, 0.0, _shared.fwd_z)

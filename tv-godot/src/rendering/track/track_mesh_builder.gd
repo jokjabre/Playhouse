@@ -910,7 +910,7 @@ static func build_start_and_finish_meshes(
 
 	# Merged dark gantry frame for start gate (+ finish arch pillars when non-endless).
 	var gantry_acc := _MeshAccum.new()
-	var slate := Color("#1E293B")
+	var slate := Color("#475569")
 	var start_s: float = course.start_gate_s if course.start_gate_s > 0.0 else 12.6
 	TrackGeometry.sample_track_at_s_into(course, start_s, smp)
 	var start_xf := Transform3D(_sample_basis(smp), smp.pos)

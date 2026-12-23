@@ -361,3 +361,32 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	)
 	renderer.teardown()
 	renderer.free()
+
+	# Elevated finale on over-sea circuit must keep global splash water at bp.floor_y
+	# and render the connecting finale_spur chunks.
+	var bp := OverSeaBlueprint.create()
+	var endcap := AssistedStopFinale.new().get_endcap_spec(FinaleTypes.BINDING_ADAPTIVE)
+	var circuit := TrackCircuitBuilder.build_circuit(
+		bp, "mixed", 6, 4242, "", "", "", "", true, endcap
+	)
+	assert_fn.call(
+		circuit.finale_spur != null and not circuit.finale_spur.samples.is_empty(),
+		"Circuit with endcap builds a non-empty finale spur"
+	)
+	assert_fn.call(
+		circuit.finale_pad != null and circuit.finale_pad.floor_y > bp.floor_y + 0.5,
+		"Assisted runway finale pad sits elevated above over-sea floor_y"
+	)
+	assert_fn.call(
+		is_equal_approx(circuit.splash_zone.water_level, bp.floor_y),
+		"Circuit splash_zone.water_level stays at bp.floor_y instead of elevated finale pad floor_y"
+	)
+	var circuit_renderer := TrackChunkRenderer.new()
+	circuit_renderer.setup_course(circuit, PhysicsConfig.get_default_config(), "day")
+	var expected_chunks: int = circuit.chunks.size() + circuit.finale_spur.chunks.size()
+	assert_fn.call(
+		circuit_renderer.get_active_chunk_count() == expected_chunks,
+		"TrackChunkRenderer renders both main circuit chunks and finale_spur chunks"
+	)
+	circuit_renderer.teardown()
+	circuit_renderer.free()

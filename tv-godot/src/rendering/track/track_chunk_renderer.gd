@@ -5,6 +5,7 @@ class_name TrackChunkRenderer extends Node3D
 
 const MIN_KEEP_CHUNKS: int = 3
 const GLOBAL_LANDMARK_CHUNK_ID: int = -1
+const SPUR_CHUNK_ID_OFFSET: int = 1_000_000
 const EMPTY_PROP_AABB: AABB = AABB(Vector3.ZERO, Vector3.ONE)
 
 
@@ -13,6 +14,7 @@ class _ChunkRecord extends RefCounted:
 	var s_start: float = 0.0
 	var s_end: float = 0.0
 	var slice: SimTypes.TrackChunkSliceData = null
+	var course: SimTypes.TrackCourseData = null
 	var track_inst: MeshInstance3D = null
 	var surface_kinds: PackedInt32Array = PackedInt32Array()
 	var fence_inst: MeshInstance3D = null
@@ -394,6 +396,16 @@ func setup_course(
 	for slice in chunks:
 		_add_chunk_internal(course, slice)
 
+	# Render the attached finale spur ramp/branch so cars visibly drive from the circuit to the finale pad.
+	if course.finale_spur != null and not course.finale_spur.samples.is_empty():
+		var spur: SimTypes.TrackCourseData = course.finale_spur
+		var spur_chunks: Array[SimTypes.TrackChunkSliceData] = TrackGeometry.get_chunks(spur)
+		if spur_chunks.is_empty():
+			spur_chunks = TrackGeometry.build_course_chunks(spur)
+			TrackGeometry.set_chunks(spur, spur_chunks)
+		for spur_slice in spur_chunks:
+			_add_chunk_internal(spur, spur_slice, SPUR_CHUNK_ID_OFFSET + spur_slice.id)
+
 	set_start_countdown_state(0, false)
 	apply_quality_profile(_quality_profile)
 
@@ -438,7 +450,7 @@ func sync_with_course(course: SimTypes.TrackCourseData, max_builds_per_call: int
 	var keep_idx: int = 0
 	for i in range(_chunk_records.size()):
 		var rec := _chunk_records[i]
-		if wanted_ids.has(rec.chunk_id):
+		if wanted_ids.has(rec.chunk_id) or rec.chunk_id >= SPUR_CHUNK_ID_OFFSET:
 			_chunk_records[keep_idx] = rec
 			keep_idx += 1
 		else:
@@ -880,21 +892,27 @@ func _upload_chunk_fence_mesh(rec: _ChunkRecord, fence_res: TrackMeshBuilder.Saf
 	inst.visible = true
 
 
-func _add_chunk_internal(course: SimTypes.TrackCourseData, slice: SimTypes.TrackChunkSliceData) -> void:
+func _add_chunk_internal(
+	course: SimTypes.TrackCourseData,
+	slice: SimTypes.TrackChunkSliceData,
+	chunk_id_override: int = -1
+) -> void:
+	var cid: int = chunk_id_override if chunk_id_override >= 0 else slice.id
 	var built: TrackMeshBuilder.ChunkBuildResult = TrackMeshBuilder.build_chunk_mesh(
 		course, slice, _materials, _rail_height, false
 	)
 
 	var rec := _ChunkRecord.new()
-	rec.chunk_id = slice.id
+	rec.chunk_id = cid
 	rec.s_start = slice.s_start
 	rec.s_end = slice.s_end
 	rec.slice = slice
+	rec.course = course
 	_chunk_records.append(rec)
-	_chunk_ids_map[slice.id] = rec
+	_chunk_ids_map[cid] = rec
 
 	_upload_chunk_track_mesh(rec, built)
-	_add_chunk_props(slice.id, built)
+	_add_chunk_props(cid, built)
 	built.surface_arrays.clear()
 
 	if _prevent_fall_off_track:
@@ -925,12 +943,13 @@ func _add_chunk_props(chunk_id: int, built: TrackMeshBuilder.ChunkBuildResult) -
 
 
 func _ensure_chunk_fence(rec: _ChunkRecord) -> void:
-	if rec == null or _course == null or rec.slice == null or _chunks_root == null:
+	var src_course: SimTypes.TrackCourseData = rec.course if (rec != null and rec.course != null) else _course
+	if rec == null or src_course == null or rec.slice == null or _chunks_root == null:
 		return
 	if rec.fence_built and rec.fence_built_opaque == _fence_opaque_mode:
 		return
 	var fence_res: TrackMeshBuilder.SafetyBarrierBuildResult = TrackMeshBuilder.build_safety_barrier_chunk(
-		_course, rec.slice, _materials, _rail_height, _fence_opaque_mode, false
+		src_course, rec.slice, _materials, _rail_height, _fence_opaque_mode, false
 	)
 	rec.fence_built = true
 	rec.fence_built_opaque = _fence_opaque_mode

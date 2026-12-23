@@ -172,8 +172,8 @@ export function createMediaRecorderEngine(
     }
     if (status !== 'idle') return;
 
-    const targetFps = options.targetFps ?? 60;
-    const videoBitsPerSecond = options.videoBitsPerSecond ?? 8_000_000;
+    const targetFps = options.targetFps ?? 30;
+    const videoBitsPerSecond = options.videoBitsPerSecond ?? 4_500_000;
     activeFileNameBase = options.fileNameBase ?? 'playhouse-recording';
     onUnexpectedStopCb = options.onUnexpectedStop ?? null;
     lastError = null;

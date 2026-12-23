@@ -156,8 +156,8 @@ func apply_visuals(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String = "d
 	var dim_glow: float = 0.28 if norm_mode == "night" else (0.22 if norm_mode == "sunset" else 0.16)
 	if is_gl_compat:
 		dim_glow *= 1.35
-	var spec_val: float = clampf(0.32 + refl * 0.42, 0.20, 0.85)
-	var opaque_spec: float = clampf(0.42 + refl * 0.40, 0.30, 0.95)
+	var spec_val: float = clampf(0.20 + refl * 0.28, 0.14, 0.52)
+	var opaque_spec: float = clampf(0.32 + refl * 0.34, 0.22, 0.72)
 	var opaque_glow: float = (0.16 if norm_mode == "night" else (0.11 if norm_mode == "sunset" else 0.07))
 
 	_apply_track_shader_params(track_opaque_mat, Color.WHITE, track_col, 1.0, opaque_glow, opaque_spec, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
@@ -343,9 +343,9 @@ func _build_materials() -> void:
 
 	gantry_mat = StandardMaterial3D.new()
 	gantry_mat.vertex_color_use_as_albedo = true
-	gantry_mat.albedo_color = Color.WHITE
-	gantry_mat.roughness = 0.54
-	gantry_mat.metallic = 0.16
+	gantry_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
+	gantry_mat.roughness = 0.62
+	gantry_mat.metallic = 0.08
 
 	checkered_mat = StandardMaterial3D.new()
 	checkered_mat.albedo_texture = checkered_tex

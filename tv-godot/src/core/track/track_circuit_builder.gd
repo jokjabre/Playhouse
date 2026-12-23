@@ -386,16 +386,7 @@ static func _attach_finale_spur(
 		is_dynamic_pad = true
 		var br := course.samples[branch_idx]
 		var fwd_xz := Vec3Math.safe_normalize(Vector3(br.tangent.x, 0.0, br.tangent.z), Vector3.RIGHT)
-		var out_right := Vec3Math.safe_normalize(Vector3(-fwd_xz.z, 0.0, fwd_xz.x), Vector3.RIGHT)
-		var spur_fwd: float = maxf(28.0, 22.0 + half_width * 6.5)
-		var spur_out: float = maxf(12.0, half_width * 2.0 + 3.0)
-		var spur_end := br.pos + fwd_xz * spur_fwd + out_right * spur_out
-		var target_y: float = maxf(bp.min_track_y, br.pos.y - 1.5)
-		if endcap != null and endcap.endcap_kind == FinaleTypes.ENDCAP_RUNWAY:
-			target_y = maxf(bp.floor_y + endcap.finale_lip_y, bp.min_track_y)
-		elif endcap != null and endcap.endcap_kind == FinaleTypes.ENDCAP_KICKER:
-			target_y = maxf(bp.floor_y + endcap.finale_lip_y, bp.min_track_y + 1.5)
-		spur_end.y = target_y
+		var spur_end := _compute_outward_spur_end(course.samples, br, fwd_xz, half_width, bp, endcap)
 		var spur_yaw := atan2(fwd_xz.z, fwd_xz.x)
 		var pad_aabb := AABB(spur_end - Vector3(8.0, 0.0, 8.0), Vector3(16.0, 12.0, 16.0))
 		target_pad = LocationBlueprint.FinalePadSlot.make("circuit-spur-pad", spur_end, spur_yaw, pad_aabb, bp.floor_y, true)
@@ -460,6 +451,57 @@ static func _attach_finale_spur(
 	course.spur_branch_s = branch_smp.s
 	course.finale_pad = target_pad
 	var pad_c := target_pad.pad_bounds.get_center()
-	course.splash_zone.center = Vector3(pad_c.x, target_pad.floor_y, pad_c.z)
-	course.splash_zone.water_level = target_pad.floor_y
+	# Keep global ocean/water surface at location floor_y (bp.floor_y) so elevated
+	# finale pads (photoshoot runway, display shelf) do not flood the circuit or pad.
+	course.splash_zone.center = Vector3(pad_c.x, bp.floor_y, pad_c.z)
+	course.splash_zone.water_level = bp.floor_y
 	course.splash_zone.entry_forward = Vector3(cos(target_pad.entry_yaw), 0.0, sin(target_pad.entry_yaw))
+
+
+static func _compute_outward_spur_end(
+	samples: Array[SimTypes.TrackSampleData],
+	branch_smp: SimTypes.TrackSampleData,
+	fwd_xz: Vector3,
+	half_width: float,
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	endcap: FinaleTypes.FinaleEndcapSpec
+) -> Vector3:
+	var centroid := Vector3.ZERO
+	var count: int = samples.size()
+	for i in range(count):
+		centroid += samples[i].pos
+	if count > 0:
+		centroid /= float(count)
+
+	var out_right := Vec3Math.safe_normalize(Vector3(-fwd_xz.z, 0.0, fwd_xz.x), Vector3.RIGHT)
+	var from_center := Vector3(branch_smp.pos.x - centroid.x, 0.0, branch_smp.pos.z - centroid.z)
+	# Branch outward away from the circuit interior so the finale spur & pad stay clear of the loop.
+	if from_center.length_squared() > 1e-4 and out_right.dot(from_center) < 0.0:
+		out_right = -out_right
+
+	var pad_clear: float = (endcap.pad_width * 0.5 if endcap != null else 10.0) + half_width + 6.0
+	var spur_fwd: float = maxf(28.0, 22.0 + half_width * 6.5)
+	var spur_out: float = maxf(16.0, half_width * 2.5 + 8.0)
+	var candidate := branch_smp.pos + fwd_xz * spur_fwd + out_right * spur_out
+
+	# Nudge outward if any main circuit sample falls too close to the finale pad center.
+	for _attempt in range(4):
+		var too_close: bool = false
+		for i in range(0, count, 2):
+			var sp := samples[i].pos
+			var dx: float = candidate.x - sp.x
+			var dz: float = candidate.z - sp.z
+			if dx * dx + dz * dz < pad_clear * pad_clear:
+				too_close = true
+				break
+		if not too_close:
+			break
+		candidate += out_right * (pad_clear * 0.65)
+
+	var target_y: float = maxf(bp.min_track_y, branch_smp.pos.y - 1.5)
+	if endcap != null and endcap.endcap_kind == FinaleTypes.ENDCAP_RUNWAY:
+		target_y = maxf(bp.floor_y + endcap.finale_lip_y, bp.min_track_y)
+	elif endcap != null and endcap.endcap_kind == FinaleTypes.ENDCAP_KICKER:
+		target_y = maxf(bp.floor_y + endcap.finale_lip_y, bp.min_track_y + 1.5)
+	candidate.y = target_y
+	return candidate

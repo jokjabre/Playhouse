@@ -270,17 +270,17 @@ func emit_confetti(pos: Vector3, count: int = 16) -> void:
 	var clamped_count := _scaled_count(mini(32, maxi(1, count)))
 	for i in range(clamped_count):
 		var p := Vector3(
-			pos.x + (randf() - 0.5) * 2.8,
+			pos.x + (randf() - 0.5) * 2.4,
 			pos.y + (randf() - 0.5) * 0.4,
-			pos.z + (randf() - 0.5) * 2.8
+			pos.z + (randf() - 0.5) * 2.4
 		)
 		var v := Vector3(
-			(randf() - 0.5) * 10.0,
-			4.0 + randf() * 8.0,
-			(randf() - 0.5) * 10.0
+			(randf() - 0.5) * 8.0,
+			3.8 + randf() * 6.5,
+			(randf() - 0.5) * 8.0
 		)
 		var col := CONFETTI_COLORS[randi() % CONFETTI_COLORS.size()]
-		_alloc_slot(p, v, 1.0 + randf() * 0.8, 10.5, 1.1 + randf() * 0.9, 1.0, col)
+		_alloc_slot(p, v, 0.9 + randf() * 0.7, 10.5, 0.48 + randf() * 0.42, 1.0, col)
 
 
 func step(dt: float) -> void:
