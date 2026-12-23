@@ -34,7 +34,7 @@ func _make_camera_ctx(
 
 func _test_location_camera_hints_scaling_and_bounds(assert_fn: Callable) -> void:
 	var course := TrackGenerator.resolve_course("speedway", "random", 104729, 1, 2, null)
-	var preset := PresetLoader.get_default_factory_preset()
+	var preset := SceneLoader.get_default_factory_scene()
 	preset.car_count = 2
 	var rng := DeterministicRng.new(104729)
 	var racers := StartingGrid.build_starting_grid(course, preset, rng, null, 2)
@@ -90,7 +90,7 @@ func _test_location_camera_hints_scaling_and_bounds(assert_fn: Callable) -> void
 
 func _test_finish_camera_cue_blending(assert_fn: Callable) -> void:
 	var course := TrackGenerator.resolve_course("speedway", "random", 104729, 1, 2, null)
-	var preset := PresetLoader.get_default_factory_preset()
+	var preset := SceneLoader.get_default_factory_scene()
 	preset.car_count = 1
 	var rng := DeterministicRng.new(104729)
 	var racers := StartingGrid.build_starting_grid(course, preset, rng, null, 1)
@@ -101,10 +101,10 @@ func _test_finish_camera_cue_blending(assert_fn: Callable) -> void:
 	var cue_pos := initial_pose.position + Vector3(12.0, 4.0, -8.0)
 	var cue_look := initial_pose.look_at + Vector3(2.0, 0.5, 1.0)
 
-	ctx.finish_camera_cue_active = true
-	ctx.finish_camera_pos = cue_pos
-	ctx.finish_camera_look = cue_look
-	ctx.finish_camera_fov = 38.0
+	ctx.finale_camera_cue_active = true
+	ctx.finale_camera_pos = cue_pos
+	ctx.finale_camera_look = cue_look
+	ctx.finale_camera_fov = 38.0
 
 	var pose := CameraTypes.CameraPose.new()
 	for _i in range(90):
@@ -167,7 +167,7 @@ func _test_camera_occlusion_prober(assert_fn: Callable) -> void:
 
 func _test_exclude_finished_racers_all_camera_modes(assert_fn: Callable) -> void:
 	var course := TrackGenerator.resolve_course("sprint", "random", 202601, 1, 2, null)
-	var preset := PresetLoader.get_default_factory_preset()
+	var preset := SceneLoader.get_default_factory_scene()
 	preset.car_count = 2
 	var rng := DeterministicRng.new(202601)
 	var racers := StartingGrid.build_starting_grid(course, preset, rng, null, 2)
@@ -184,9 +184,9 @@ func _test_exclude_finished_racers_all_camera_modes(assert_fn: Callable) -> void
 	# Car 0 is settled & splashed at finish (and is_player=true); Car 1 is actively racing far behind
 	car0.pos = smp0.pos + Vector3(0.0, 0.35, 0.0)
 	car0.forward = smp0.tangent
-	car0.crossed_finish = true
+	car0.crossed_finale = true
 	car0.finished = true
-	car0.finish_settled = true
+	car0.finale_settled = true
 	car0.in_water = true
 	car0.water_age = 1.5
 	car0.is_player = true
@@ -195,9 +195,9 @@ func _test_exclude_finished_racers_all_camera_modes(assert_fn: Callable) -> void
 
 	car1.pos = smp1.pos + Vector3(0.0, 0.35, 0.0)
 	car1.forward = smp1.tangent
-	car1.crossed_finish = false
+	car1.crossed_finale = false
 	car1.finished = false
-	car1.finish_settled = false
+	car1.finale_settled = false
 	car1.in_water = false
 	car1.is_player = false
 	car1.speed = 24.0
@@ -243,7 +243,7 @@ func _test_exclude_finished_racers_all_camera_modes(assert_fn: Callable) -> void
 		ctx.focus_car = car0
 		ctx.sorted_now = [car0, car1]
 		ctx.exclude_finished_racers = true
-		var rig := PresetTypes.CustomCameraRigData.new()
+		var rig := SceneTypes.CustomCameraRigData.new()
 		rig.anchor = anchor
 		rig.back = 12.0
 		rig.height = 5.0
@@ -267,7 +267,7 @@ func _test_mixed_auto_director_features_and_hysteresis(assert_fn: Callable) -> v
 	var twisty_course := TrackGenerator.resolve_course("twisty", "random", 55234, 1, 4, null)
 	var highway_course := TrackGenerator.resolve_course("highway", "random", 66345, 1, 4, null)
 
-	var preset := PresetLoader.get_default_factory_preset()
+	var preset := SceneLoader.get_default_factory_scene()
 	preset.car_count = 2
 	var rng := DeterministicRng.new(77456)
 
@@ -368,7 +368,7 @@ func _test_mixed_auto_director_features_and_hysteresis(assert_fn: Callable) -> v
 
 func _test_camera_focus_modes_and_exclusions(assert_fn: Callable) -> void:
 	var course := TrackGenerator.resolve_course("highway", "random", 88112, 1, 4, null)
-	var preset := PresetLoader.get_default_factory_preset()
+	var preset := SceneLoader.get_default_factory_scene()
 	preset.car_count = 3
 	var rng := DeterministicRng.new(88112)
 	var racers := StartingGrid.build_starting_grid(course, preset, rng, null, 3)

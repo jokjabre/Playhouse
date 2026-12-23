@@ -7,7 +7,7 @@
 - **Stage:** `any`
   ↳ Options: `any` | `over-sea` | `any(open-water | sky-open)` | `not [...]`
 - **Topology:** `sprint`
-  ↳ Options: `any` | `sprint` | `circuit` | `endless` | `any(ribbon | has-finish | single-run | looping | infinite)` | `not [...]`
+  ↳ Options: `any` | `sprint` | `circuit` | `endless` | `any(ribbon | has-finale | single-run | looping | infinite)` | `not [...]`
 - **Track Style:** `any`
   ↳ Options: `any` | `mixed` | `hill-jumps` | `stunts` | `flow` | `twisty` | `highway` | `any(continuous-road | has-gaps | has-jumps | has-loops | has-turns | tight-turns | high-speed)` | `not [...]`
 - **Track Length:** `any`
@@ -16,7 +16,7 @@
   ↳ Ordered options (`a..b`, `a..`, `..b`): `single` (1) | `narrow` (2–3) | `medium` (4–6) | `wide` (7–10)
 - **Elevation:** `any`
   ↳ Options: `any` | `downhill` | `rolling` | `flat` | `not [...]`
-- **Finish:** `any` *(fallback: `water-splash`)*
+- **Finale:** `any` *(fallback: `water-splash`)*
   ↳ Options: `any` | `water-splash` | `photoshoot-stop` | `shelf-slot` | `none` | `any(chaotic | clean-stop | display | launch-endcap)` | `not [...]`
 - **Car Count:** `1..16`
   ↳ Ordered range `1..16` (keep minimum `<= 8` for low-end quality-tier car caps)
@@ -67,7 +67,7 @@
 
 ## Verification, Propagation & Opt-In Checklist
 - [ ] Any `unverified` catalog bricks used above are flagged for live physics/visual testing.
-- [ ] Compatible with at least one existing Stage and Finish without soft-locking.
+- [ ] Compatible with at least one existing Stage and Finale without soft-locking.
 - [ ] Promoted any reusable `NEW:` bricks to `CATALOG.md` and updated affected `↳ Options:` rows across `docs/templates/*.template.md`.
 - [ ] Added this Event to `CATALOG.md` (Section 0) and `scene.template.md` (`Event` `↳ Options:`).
-- [ ] Checked existing Stages/Finishes with explicit allow/exclude lists for opt-in/out.
+- [ ] Checked existing Stages/Finales with explicit allow/exclude lists for opt-in/out.

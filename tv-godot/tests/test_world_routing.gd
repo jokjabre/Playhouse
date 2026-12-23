@@ -66,8 +66,8 @@ func _make_synthetic_bedroom_blueprint() -> LocationBlueprint.LocationSpatialBlu
 		),
 	]
 
-	bp.finish_pads = [
-		LocationBlueprint.FinishPadSlot.make(
+	bp.finale_pads = [
+		LocationBlueprint.FinalePadSlot.make(
 			"shelf-pad",
 			Vector3(18.0, 6.0, -26.0),
 			PI,
@@ -104,7 +104,7 @@ func _test_obstacle_volume_geometry(assert_fn: Callable) -> void:
 
 func _test_bedroom_router_25_seeds(assert_fn: Callable) -> void:
 	var bp := _make_synthetic_bedroom_blueprint()
-	var pad := bp.finish_pads[0]
+	var pad := bp.finale_pads[0]
 	var pad_dir := Vector3(cos(pad.entry_yaw), 0.0, sin(pad.entry_yaw)).normalized()
 
 	var all_inside: bool = true
@@ -155,15 +155,15 @@ func _test_bedroom_router_25_seeds(assert_fn: Callable) -> void:
 
 	assert_fn.call(all_inside, "TrackRouter keeps all samples inside enclosed bounds across 25 seeds (%s)" % first_failure)
 	assert_fn.call(all_clear_obstacles, "TrackRouter clears all AABB/cylinder obstacles across 25 seeds (%s)" % first_failure)
-	assert_fn.call(all_docked_pos, "TrackRouter docks within 0.5m of FinishPadSlot across 25 seeds (%s)" % first_failure)
-	assert_fn.call(all_docked_yaw, "TrackRouter aligns within 10 deg of FinishPadSlot yaw across 25 seeds (%s)" % first_failure)
+	assert_fn.call(all_docked_pos, "TrackRouter docks within 0.5m of FinalePadSlot across 25 seeds (%s)" % first_failure)
+	assert_fn.call(all_docked_yaw, "TrackRouter aligns within 10 deg of FinalePadSlot yaw across 25 seeds (%s)" % first_failure)
 
 
 func _test_closed_circuit_and_seam_wrap(assert_fn: Callable) -> void:
 	var bp := _make_synthetic_bedroom_blueprint()
 	var circuit := TrackCircuitBuilder.build_circuit(bp, "anything", 2, 424242, "", "", "", "", true)
 	assert_fn.call(circuit != null and circuit.is_closed_loop, "TrackCircuitBuilder sets is_closed_loop=true")
-	assert_fn.call(circuit.topology == "closed-circuit", "TrackCircuitBuilder sets topology='closed-circuit'")
+	assert_fn.call(circuit.topology == "circuit", "TrackCircuitBuilder sets topology='circuit'")
 	assert_fn.call(circuit.lap_length > 40.0, "Closed circuit has valid lap_length")
 	assert_fn.call(circuit.samples.size() >= 40, "Closed circuit has dense samples")
 
@@ -230,11 +230,11 @@ func _test_closed_circuit_and_seam_wrap(assert_fn: Callable) -> void:
 	)
 
 	# Finish spur tangent match
-	assert_fn.call(circuit.finish_spur != null and circuit.finish_spur.samples.size() >= 6, "Closed circuit builds finish_spur when requested")
-	if circuit.finish_spur != null and not circuit.finish_spur.samples.is_empty():
+	assert_fn.call(circuit.finale_spur != null and circuit.finale_spur.samples.size() >= 6, "Closed circuit builds finale_spur when requested")
+	if circuit.finale_spur != null and not circuit.finale_spur.samples.is_empty():
 		var branch_smp := SimTypes.TrackSampleData.new()
 		TrackGeometry.sample_track_at_s_into(circuit, circuit.spur_branch_s, branch_smp)
-		var spur_start := circuit.finish_spur.samples[0]
+		var spur_start: SimTypes.TrackSampleData = circuit.finale_spur.samples[0]
 		assert_fn.call(
 			branch_smp.pos.distance_to(spur_start.pos) < 0.25,
 			"Finish spur starts right at circuit branch point"
@@ -243,7 +243,7 @@ func _test_closed_circuit_and_seam_wrap(assert_fn: Callable) -> void:
 
 func _test_over_sea_legacy_parity(assert_fn: Callable) -> void:
 	var legacy := TrackGenerator.resolve_course("anything", "random", 104729, 1, 2, null)
-	var via_bp := TrackGenerator.resolve_course("anything", "random", 104729, 1, 2, null, OverSeaBlueprint.create(), "open-ended")
+	var via_bp := TrackGenerator.resolve_course("anything", "random", 104729, 1, 2, null, OverSeaBlueprint.create(), "sprint")
 	assert_fn.call(
 		legacy.samples.size() == via_bp.samples.size(),
 		"OverSeaBlueprint preserves exact sample count for locked seed"

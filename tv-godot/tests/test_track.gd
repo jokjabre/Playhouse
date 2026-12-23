@@ -17,19 +17,17 @@ func run_tests(assert_fn: Callable) -> void:
 
 func _test_presets_and_defaults(assert_fn: Callable) -> void:
 	var presets := TrackPresets.get_course_presets()
-	assert_fn.call(presets.size() == 7, "TrackPresets exposes 6 canonical styles + custom (got %d)" % presets.size())
+	assert_fn.call(presets.size() == 6, "TrackPresets exposes 6 canonical styles (got %d)" % presets.size())
 
 	var custom_defaults := TrackPresets.get_fallback_custom_track()
 	assert_fn.call(custom_defaults.slopes == 6, "CustomTrackData default slopes == 6")
 	assert_fn.call(custom_defaults.length_meters == 340, "CustomTrackData default length_meters == 340")
 	assert_fn.call(TrackPresets.normalize_style_id("stunts") == "stunts", "Canonical style ID 'stunts' preserved")
-	assert_fn.call(TrackPresets.normalize_style_id("anything") == "mixed", "Legacy 'anything' aliases to 'mixed'")
-	assert_fn.call(TrackPresets.normalize_style_id("show-jumping") == "hill-jumps", "Legacy 'show-jumping' aliases to 'hill-jumps'")
-	assert_fn.call(TrackPresets.normalize_style_id("jumps-slopes") == "hill-jumps", "Legacy 'jumps-slopes' aliases to 'hill-jumps'")
-	assert_fn.call(TrackPresets.normalize_style_id("grand-flow") == "flow", "Legacy 'grand-flow' aliases to 'flow'")
-	assert_fn.call(TrackPresets.normalize_style_id("stunt-park") == "stunts", "Legacy 'stunt-park' aliases to 'stunts'")
-	assert_fn.call(TrackPresets.normalize_style_id("base-jump") == "mixed", "Legacy 'base-jump' aliases to 'mixed'")
-	assert_fn.call(TrackPresets.normalize_style_id("endless-no-finish") == "mixed", "Legacy 'endless-no-finish' aliases to 'mixed'")
+	assert_fn.call(TrackPresets.normalize_style_id("mixed") == "mixed", "Canonical style ID 'mixed' preserved")
+	assert_fn.call(TrackPresets.normalize_style_id("hill-jumps") == "hill-jumps", "Canonical style ID 'hill-jumps' preserved")
+	assert_fn.call(TrackPresets.normalize_style_id("flow") == "flow", "Canonical style ID 'flow' preserved")
+	assert_fn.call(TrackPresets.normalize_style_id("twisty") == "twisty", "Canonical style ID 'twisty' preserved")
+	assert_fn.call(TrackPresets.normalize_style_id("highway") == "highway", "Canonical style ID 'highway' preserved")
 	assert_fn.call(TrackPresets.normalize_style_id("unknown-style") == "mixed", "Unknown style falls back to mixed")
 
 
@@ -83,13 +81,13 @@ func _test_canonical_style_invariants(assert_fn: Callable) -> void:
 
 func _test_marathon_elevation_and_widths(assert_fn: Callable) -> void:
 	var marathon := TrackGenerator.generate_course(
-		"flow", null, 4, 777123, "random", "", "", "", "", null, "open-ended", null, 650.0, 950.0, "downhill"
+		"flow", null, 4, 777123, "random", "", "", "", "", null, "sprint", null, 650.0, 950.0, "downhill"
 	)
 	assert_fn.call(marathon.total_length >= 620.0, "Marathon track exceeds 620m (got %.1f)" % marathon.total_length)
 	assert_fn.call(marathon.start_elevation < 130.0, "Marathon downhill start elevation stays reasonable (got %.1f)" % marathon.start_elevation)
 
 	var flat := TrackGenerator.generate_course(
-		"highway", null, 4, 333111, "random", "", "", "", "", null, "open-ended", null, 280.0, 380.0, "flat"
+		"highway", null, 4, 333111, "random", "", "", "", "", null, "sprint", null, 280.0, 380.0, "flat"
 	)
 	var flat_min_y: float = INF
 	var flat_max_y: float = -INF
@@ -100,7 +98,7 @@ func _test_marathon_elevation_and_widths(assert_fn: Callable) -> void:
 	assert_fn.call((flat_max_y - flat_min_y) < 12.0, "Flat track elevation range stays compact (got %.1fm)" % (flat_max_y - flat_min_y))
 
 	var rolling := TrackGenerator.generate_course(
-		"flow", null, 4, 444222, "random", "", "", "", "", null, "open-ended", null, 350.0, 480.0, "rolling"
+		"flow", null, 4, 444222, "random", "", "", "", "", null, "sprint", null, 350.0, 480.0, "rolling"
 	)
 	assert_fn.call(rolling.start_elevation < 55.0, "Rolling track keeps start elevation moderate (got %.1f)" % rolling.start_elevation)
 
@@ -121,8 +119,8 @@ func _test_circuit_styles_lengths_and_multilap(assert_fn: Callable) -> void:
 	var bp := OverSeaBlueprint.create()
 	for style_id in ["flow", "twisty", "highway"]:
 		var circuit := TrackCircuitBuilder.build_circuit(bp, style_id, 4, 55501, "", "", "", "", true, null, 240.0, 320.0, "flat")
-		assert_fn.call(circuit.topology == "closed-circuit" and circuit.is_closed_loop, "Circuit '%s' marked closed-circuit" % style_id)
-		assert_fn.call(circuit.finish_spur != null and not circuit.finish_spur.samples.is_empty(), "Circuit '%s' attaches tangent finish spur" % style_id)
+		assert_fn.call(circuit.topology == "circuit" and circuit.is_closed_loop, "Circuit '%s' marked circuit" % style_id)
+		assert_fn.call(circuit.finale_spur != null and not circuit.finale_spur.samples.is_empty(), "Circuit '%s' attaches tangent finish spur" % style_id)
 		assert_fn.call(circuit.checkpoints.size() == 4, "Circuit '%s' defines 4 anti-skip checkpoints" % style_id)
 
 		var first := circuit.samples[0]
@@ -141,12 +139,12 @@ func _test_circuit_styles_lengths_and_multilap(assert_fn: Callable) -> void:
 	assert_fn.call(marathon_c.total_length >= 580.0 and marathon_c.total_length <= 1020.0, "Marathon circuit circumference hits target range (got %.1f)" % marathon_c.total_length)
 
 	# Verify multi-lap anti-skip: jumping straight to lap end without hitting checkpoints MUST NOT increment lap.
-	var preset := PresetLoader.get_default_factory_preset()
-	preset.race_type_id = "circuit"
-	preset.rule_config = {"laps": 2}
-	var racers := StartingGrid.build_starting_grid(marathon_c, preset, DeterministicRng.new(7), null, 2)
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.event_id = "circuit"
+	scene.rule_config = {"laps": 2}
+	var racers := StartingGrid.build_starting_grid(marathon_c, scene, DeterministicRng.new(7), null, 2)
 	var rule := BuiltinRuleSets.CircuitRuleSet.new()
-	rule.prepare_grid(racers, marathon_c, preset.rule_config)
+	rule.prepare_grid(racers, marathon_c, scene.rule_config)
 	var r0 := racers[0] as StartingGrid.GridRacerState
 	r0.s = marathon_c.lap_length - 1.0
 	r0.checkpoint_index = 0
@@ -156,10 +154,10 @@ func _test_circuit_styles_lengths_and_multilap(assert_fn: Callable) -> void:
 	params.sub_dt = 1.0 / 120.0
 	params.racers = racers
 	params.course = marathon_c
-	params.physics_config = preset.physics
+	params.physics_config = scene.physics
 	params.auto_pilot = true
 	params.rule_set = rule
-	params.rule_config = preset.rule_config
+	params.rule_config = scene.rule_config
 	for i in range(15):
 		params.race_time = float(i + 1) / 120.0
 		sim.step_sub_step(params)

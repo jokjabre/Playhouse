@@ -17,10 +17,10 @@ func run_tests(assert_fn: Callable) -> void:
 
 func _test_formations_and_start_states(assert_fn: Callable) -> void:
 	var course := TrackGenerator.generate_course("flow", null, 4, 1234, 0)
-	var preset := PresetLoader.get_default_factory_preset()
-	preset.car_count = 6
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.car_count = 6
 
-	var sf := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(1), null, 6)
+	var sf := StartingGrid.build_starting_grid(course, scene, DeterministicRng.new(1), null, 6)
 	StartingGrid.apply_formation_and_start_state(sf, course, "single-file", "standing")
 	var all_centered := true
 	var ordered_s := true
@@ -31,14 +31,14 @@ func _test_formations_and_start_states(assert_fn: Callable) -> void:
 			ordered_s = false
 	assert_fn.call(all_centered and ordered_s, "single-file centers all cars in strictly descending s")
 
-	var sr := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(2), null, 6)
+	var sr := StartingGrid.build_starting_grid(course, scene, DeterministicRng.new(2), null, 6)
 	for i in range(sr.size()):
 		(sr[i] as StartingGrid.GridRacerState).team_id = 0 if i < 3 else 1
 	StartingGrid.apply_formation_and_start_state(sr, course, "split-rows", "rolling", 0.0, 0, 15.0)
 	assert_fn.call(sr[0].s > sr[3].s, "split-rows places group A ahead of group B")
 	assert_fn.call(absf(sr[0].speed - 15.0) < 1e-3 and not sr[0].airborne, "rolling start sets initial cruise speed")
 
-	var hs := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(3), null, 4)
+	var hs := StartingGrid.build_starting_grid(course, scene, DeterministicRng.new(3), null, 4)
 	for i in range(hs.size()):
 		(hs[i] as StartingGrid.GridRacerState).team_id = 0 if i < 2 else 1
 	StartingGrid.apply_formation_and_start_state(hs, course, "head-start", "drop-in", 18.0, 0, 14.0, 2.5)
@@ -49,11 +49,11 @@ func _test_formations_and_start_states(assert_fn: Callable) -> void:
 
 func _test_takeoff_schedulers(assert_fn: Callable) -> void:
 	var course := TrackGenerator.generate_course("flow", null, 4, 2222, 0)
-	var preset := PresetLoader.get_default_factory_preset()
-	preset.car_count = 4
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.car_count = 4
 	var rule := EventRuleSet.new()
 
-	var staggered := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(4), null, 4)
+	var staggered := StartingGrid.build_starting_grid(course, scene, DeterministicRng.new(4), null, 4)
 	for i in range(staggered.size()):
 		(staggered[i] as StartingGrid.GridRacerState).waiting_to_start = true
 	var ctx := RuleTypes.RuleTickContext.new()
@@ -67,7 +67,7 @@ func _test_takeoff_schedulers(assert_fn: Callable) -> void:
 	rule.step_takeoff_scheduler(ctx)
 	assert_fn.call(not (staggered[1] as StartingGrid.GridRacerState).waiting_to_start and (staggered[2] as StartingGrid.GridRacerState).waiting_to_start, "staggered releases car 1 after interval")
 
-	var waves := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(5), null, 4)
+	var waves := StartingGrid.build_starting_grid(course, scene, DeterministicRng.new(5), null, 4)
 	for i in range(waves.size()):
 		var g := waves[i] as StartingGrid.GridRacerState
 		g.team_id = 0 if i < 2 else 1
@@ -90,12 +90,12 @@ func _test_ai_roles_sprint_and_circuit(assert_fn: Callable) -> void:
 
 	var sprint := TrackGenerator.generate_course("twisty", null, 4, 3333, 0)
 	var circuit := TrackCircuitBuilder.build_circuit(OverSeaBlueprint.create(), "twisty", 4, 4444, "", "", "", "", false)
-	var preset := PresetLoader.get_default_factory_preset()
-	preset.car_count = 4
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.car_count = 4
 	var inp := SimTypes.ControlInputData.new()
 
 	for c in [sprint, circuit]:
-		var racers := StartingGrid.build_starting_grid(c, preset, DeterministicRng.new(6), null, 4)
+		var racers := StartingGrid.build_starting_grid(c, scene, DeterministicRng.new(6), null, 4)
 		var g0 := racers[0] as StartingGrid.GridRacerState
 		var g1 := racers[1] as StartingGrid.GridRacerState
 		var g2 := racers[2] as StartingGrid.GridRacerState
@@ -141,9 +141,9 @@ func _test_physics_modifiers(assert_fn: Callable) -> void:
 
 func _test_interactions_ghost_spinout_takedown_oob(assert_fn: Callable) -> void:
 	var course := TrackGenerator.generate_course("flow", null, 4, 5555, 0)
-	var preset := PresetLoader.get_default_factory_preset()
-	preset.car_count = 2
-	var racers := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(7), null, 2)
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.car_count = 2
+	var racers := StartingGrid.build_starting_grid(course, scene, DeterministicRng.new(7), null, 2)
 	var a := racers[0] as StartingGrid.GridRacerState
 	var b := racers[1] as StartingGrid.GridRacerState
 	a.s = 20.0; a.lateral = 0.0; a.speed = 22.0
@@ -153,7 +153,7 @@ func _test_interactions_ghost_spinout_takedown_oob(assert_fn: Callable) -> void:
 	var ctx := RuleTypes.RuleTickContext.new()
 	ctx.racers = racers
 	ctx.ghost_collisions = true
-	Collisions.resolve_pack_collisions(racers, preset.physics, null, null, rule, ctx)
+	Collisions.resolve_pack_collisions(racers, scene.physics, null, null, rule, ctx)
 	assert_fn.call(is_equal_approx(a.speed, 22.0) and is_equal_approx(b.speed, 14.0), "ghost_collisions skips car-car pair impulse")
 
 	ctx.ghost_collisions = false
@@ -175,9 +175,9 @@ func _test_interactions_ghost_spinout_takedown_oob(assert_fn: Callable) -> void:
 
 func _test_periodic_elims_and_scoring(assert_fn: Callable) -> void:
 	var course := TrackGenerator.generate_course("flow", null, 4, 6666, 0)
-	var preset := PresetLoader.get_default_factory_preset()
-	preset.car_count = 3
-	var racers := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(8), null, 3)
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.car_count = 3
+	var racers := StartingGrid.build_starting_grid(course, scene, DeterministicRng.new(8), null, 3)
 	var r0 := racers[0] as StartingGrid.GridRacerState
 	var r1 := racers[1] as StartingGrid.GridRacerState
 	var r2 := racers[2] as StartingGrid.GridRacerState
@@ -225,9 +225,9 @@ func _test_periodic_elims_and_scoring(assert_fn: Callable) -> void:
 
 func _test_round_ends_and_focus_modes(assert_fn: Callable) -> void:
 	var course := TrackGenerator.generate_course("flow", null, 4, 7777, 0)
-	var preset := PresetLoader.get_default_factory_preset()
-	preset.car_count = 3
-	var racers := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(9), null, 3)
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.car_count = 3
+	var racers := StartingGrid.build_starting_grid(course, scene, DeterministicRng.new(9), null, 3)
 	var r0 := racers[0] as StartingGrid.GridRacerState
 	var r1 := racers[1] as StartingGrid.GridRacerState
 	var r2 := racers[2] as StartingGrid.GridRacerState
@@ -242,10 +242,10 @@ func _test_round_ends_and_focus_modes(assert_fn: Callable) -> void:
 
 	# first-finishes waits for finish_settled (never freezes coasting racers)
 	ctx.round_end_mode = "first-finishes"
-	r0.finished = true; r0.finish_settled = false; r0.finish_free_body_active = false
+	r0.finished = true; r0.finale_settled = false; r0.finale_free_body_active = false
 	ctx.first_finisher_index = 0
 	assert_fn.call(not rule.evaluate_round_end(ctx), "first-finishes waits until winner animation settles")
-	r0.finish_settled = true
+	r0.finale_settled = true
 	assert_fn.call(rule.evaluate_round_end(ctx), "first-finishes ends once winner animation settles")
 
 	# timer-expires & never

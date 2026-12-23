@@ -55,24 +55,24 @@ func _test_headless_noop_safety(assert_fn: Callable) -> void:
 
 
 func _test_static_json_sanitizers(assert_fn: Callable) -> void:
-	# parse_preset_dict_json: raw object & envelope unwrapping & malformed inputs
-	var raw_dict := WebBridge.parse_preset_dict_json('{"id":"custom-1","name":"Neon Bay","carCount":4}')
-	assert_fn.call(raw_dict.get("id", "") == "custom-1", "parse_preset_dict_json parses raw preset JSON")
-	assert_fn.call(int(raw_dict.get("carCount", 0)) == 4, "parse_preset_dict_json preserves carCount")
+	# parse_scene_dict_json: raw object & envelope unwrapping & malformed inputs
+	var raw_dict := WebBridge.parse_scene_dict_json('{"id":"custom-1","name":"Neon Bay","toyBox":{"carCount":4}}')
+	assert_fn.call(raw_dict.get("id", "") == "custom-1", "parse_scene_dict_json parses raw scene JSON")
+	assert_fn.call(int((raw_dict.get("toyBox", {}) as Dictionary).get("carCount", 0)) == 4, "parse_scene_dict_json preserves toyBox.carCount")
 
-	var wrapped_dict := WebBridge.parse_preset_dict_json(
-		'{"app":"playhouse-show","version":1,"preset":{"id":"wrapped-1","name":"Wrapped Show"}}'
+	var wrapped_dict := WebBridge.parse_scene_dict_json(
+		'{"app":"playhouse-show","version":5,"scene":{"id":"wrapped-1","name":"Wrapped Scene"}}'
 	)
-	assert_fn.call(wrapped_dict.get("id", "") == "wrapped-1", "parse_preset_dict_json unwraps {preset:{...}} envelope")
+	assert_fn.call(wrapped_dict.get("id", "") == "wrapped-1", "parse_scene_dict_json unwraps {scene:{...}} envelope")
 
-	assert_fn.call(WebBridge.parse_preset_dict_json("").is_empty(), "Empty string yields empty preset dict")
-	assert_fn.call(WebBridge.parse_preset_dict_json("{bad json").is_empty(), "Malformed JSON yields empty preset dict")
-	assert_fn.call(WebBridge.parse_preset_dict_json("[1,2,3]").is_empty(), "Array root yields empty preset dict")
-	assert_fn.call(WebBridge.parse_preset_dict_json("null").is_empty(), "Null JSON yields empty preset dict")
-	assert_fn.call(WebBridge.parse_preset_dict_json('{"preset":"bad"}').is_empty(), "Non-object preset field yields empty dict")
+	assert_fn.call(WebBridge.parse_scene_dict_json("").is_empty(), "Empty string yields empty scene dict")
+	assert_fn.call(WebBridge.parse_scene_dict_json("{bad json").is_empty(), "Malformed JSON yields empty scene dict")
+	assert_fn.call(WebBridge.parse_scene_dict_json("[1,2,3]").is_empty(), "Array root yields empty scene dict")
+	assert_fn.call(WebBridge.parse_scene_dict_json("null").is_empty(), "Null JSON yields empty scene dict")
+	assert_fn.call(WebBridge.parse_scene_dict_json('{"scene":"bad"}').is_empty(), "Non-object scene field yields empty dict")
 
 	# sanitize_custom_camera_json: clamping, fallback merging, and invalid JSON handling
-	var base := PresetTypes.CustomCameraRigData.new()
+	var base := SceneTypes.CustomCameraRigData.new()
 	base.anchor = "lead-car"
 	base.motion = "orbit"
 	base.side = 4.0
@@ -107,8 +107,8 @@ func _test_static_json_sanitizers(assert_fn: Callable) -> void:
 	assert_fn.call(WebBridge.sanitize_custom_camera_json("123", base) == null, "Scalar camera JSON returns null")
 
 	# parse_scene_combo_json: valid object and malformed inputs
-	var combo_dict := WebBridge.parse_scene_combo_json('{"locationId":"over-sea","raceTypeId":"show","finishTypeId":"endless"}')
-	assert_fn.call(combo_dict.get("raceTypeId", "") == "show", "parse_scene_combo_json parses valid scene combo JSON")
+	var combo_dict := WebBridge.parse_scene_combo_json('{"stageId":"over-sea","eventId":"show","finaleId":"none"}')
+	assert_fn.call(combo_dict.get("eventId", "") == "show", "parse_scene_combo_json parses valid scene combo JSON")
 	assert_fn.call(WebBridge.parse_scene_combo_json("{bad").is_empty(), "Malformed scene combo JSON yields empty dict")
 	assert_fn.call(WebBridge.parse_scene_combo_json("[1,2]").is_empty(), "Array scene combo JSON yields empty dict")
 
@@ -116,10 +116,10 @@ func _test_static_json_sanitizers(assert_fn: Callable) -> void:
 func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) -> void:
 	var bridge := WebBridge.new()
 	var captured: Dictionary = {
-		"loadPreset": 0,
-		"loadPresetId": "",
+		"loadScene": 0,
+		"loadSceneId": "",
 		"setPaused": [],
-		"nextShow": 0,
+		"nextScene": 0,
 		"shuffleTrack": 0,
 		"setCameraMode": [],
 		"setCustomCamera": [],
@@ -134,15 +134,15 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 		"setSceneCombo": [],
 	}
 
-	bridge.load_preset_requested.connect(func(d: Dictionary) -> void:
-		captured["loadPreset"] = int(captured["loadPreset"]) + 1
-		captured["loadPresetId"] = str(d.get("id", ""))
+	bridge.load_scene_requested.connect(func(d: Dictionary) -> void:
+		captured["loadScene"] = int(captured["loadScene"]) + 1
+		captured["loadSceneId"] = str(d.get("id", ""))
 	)
 	bridge.set_paused_requested.connect(func(p: bool) -> void:
 		(captured["setPaused"] as Array).append(p)
 	)
-	bridge.next_show_requested.connect(func() -> void:
-		captured["nextShow"] = int(captured["nextShow"]) + 1
+	bridge.next_scene_requested.connect(func() -> void:
+		captured["nextScene"] = int(captured["nextScene"]) + 1
 	)
 	bridge.shuffle_track_requested.connect(func() -> void:
 		captured["shuffleTrack"] = int(captured["shuffleTrack"]) + 1
@@ -181,11 +181,11 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 		(captured["setSceneCombo"] as Array).append(c)
 	)
 
-	# 1. loadPreset
-	assert_fn.call(not bridge.dispatch_command("loadPreset", ["{bad"]), "Malformed loadPreset returns false")
-	assert_fn.call(not bridge.dispatch_command("loadPreset", [123]), "Non-string loadPreset returns false")
-	assert_fn.call(bridge.dispatch_command("loadPreset", ['{"id":"p-test","name":"Test"}']), "Valid loadPreset returns true")
-	assert_fn.call(int(captured["loadPreset"]) == 1 and str(captured["loadPresetId"]) == "p-test", "loadPreset emitted parsed dict")
+	# 1. loadScene
+	assert_fn.call(not bridge.dispatch_command("loadScene", ["{bad"]), "Malformed loadScene returns false")
+	assert_fn.call(not bridge.dispatch_command("loadScene", [123]), "Non-string loadScene returns false")
+	assert_fn.call(bridge.dispatch_command("loadScene", ['{"id":"s-test","name":"Test"}']), "Valid loadScene returns true")
+	assert_fn.call(int(captured["loadScene"]) == 1 and str(captured["loadSceneId"]) == "s-test", "loadScene emitted parsed dict")
 
 	# 2. setPaused
 	assert_fn.call(not bridge.dispatch_command("setPaused", ["true"]), "Non-bool setPaused ignored")
@@ -193,16 +193,17 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 	assert_fn.call(bridge.dispatch_command("setPaused", [false]), "setPaused(false) dispatched")
 	assert_fn.call((captured["setPaused"] as Array) == [true, false], "setPaused signal emitted bool values")
 
-	# 3. nextShow & 4. shuffleTrack
-	assert_fn.call(bridge.dispatch_command("nextShow", []), "nextShow dispatched")
+	# 3. nextScene & 4. shuffleTrack
+	assert_fn.call(bridge.dispatch_command("nextScene", []), "nextScene dispatched")
 	assert_fn.call(bridge.dispatch_command("shuffleTrack", []), "shuffleTrack dispatched")
-	assert_fn.call(int(captured["nextShow"]) == 1 and int(captured["shuffleTrack"]) == 1, "nextShow & shuffleTrack emitted")
+	assert_fn.call(int(captured["nextScene"]) == 1 and int(captured["shuffleTrack"]) == 1, "nextScene & shuffleTrack emitted")
 
-	# 5. setCameraMode (canonical + legacy)
+	# 5. setCameraMode (v5 canonical modes only)
 	assert_fn.call(not bridge.dispatch_command("setCameraMode", ["unknown-cam"]), "Unknown cameraMode ignored")
+	assert_fn.call(not bridge.dispatch_command("setCameraMode", ["spin"]), "Removed legacy cameraMode spin rejected")
 	assert_fn.call(bridge.dispatch_command("setCameraMode", ["chase"]), "Canonical cameraMode chase accepted")
-	assert_fn.call(bridge.dispatch_command("setCameraMode", ["spin"]), "Legacy cameraMode spin accepted")
-	assert_fn.call((captured["setCameraMode"] as Array) == ["chase", "spin"], "setCameraMode emitted expected strings")
+	assert_fn.call(bridge.dispatch_command("setCameraMode", ["flyby"]), "Canonical cameraMode flyby accepted")
+	assert_fn.call((captured["setCameraMode"] as Array) == ["chase", "flyby"], "setCameraMode emitted expected strings")
 
 	# 6. setCustomCamera
 	assert_fn.call(not bridge.dispatch_command("setCustomCamera", ["{bad"]), "Malformed setCustomCamera ignored")
@@ -237,8 +238,8 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 	assert_fn.call(bridge.dispatch_command("setSimSpeed", [0.05]), "Low setSimSpeed clamped")
 	var speeds: Array = captured["setSimSpeed"]
 	assert_fn.call(speeds.size() == 2, "Valid numeric setSimSpeed emitted twice")
-	assert_fn.call(is_equal_approx(float(speeds[0]), 1.4), "setSimSpeed(5.0) clamped to 1.4")
-	assert_fn.call(is_equal_approx(float(speeds[1]), 0.35), "setSimSpeed(0.05) clamped to 0.35")
+	assert_fn.call(is_equal_approx(float(speeds[0]), 1.5), "setSimSpeed(5.0) clamped to 1.5")
+	assert_fn.call(is_equal_approx(float(speeds[1]), 0.25), "setSimSpeed(0.05) clamped to 0.25")
 
 	# 11. setMuted & 12. setEmbeddedMode & unknown command
 	assert_fn.call(not bridge.dispatch_command("setMuted", [1]), "Non-bool setMuted ignored")
@@ -264,7 +265,7 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 	assert_fn.call(not bridge.dispatch_command("setSceneCombo", ["{bad"]), "Malformed setSceneCombo ignored")
 	assert_fn.call(not bridge.dispatch_command("setSceneCombo", [42]), "Non-string setSceneCombo ignored")
 	assert_fn.call(
-		bridge.dispatch_command("setSceneCombo", ['{"locationId":"over-sea","raceTypeId":"show","finishTypeId":"water-splash"}']),
+		bridge.dispatch_command("setSceneCombo", ['{"stageId":"over-sea","eventId":"show","finaleId":"water-splash"}']),
 		"Valid setSceneCombo accepted"
 	)
 	assert_fn.call((captured["setSceneCombo"] as Array).size() == 1, "setSceneCombo emitted parsed combo dict")
@@ -299,19 +300,19 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 	if not ready_events.is_empty():
 		var ready_payload: Dictionary = ready_events[0]["payload"]
 		assert_fn.call(ready_events[0]["parse_ok"], "ready payload is valid JSON")
-		assert_fn.call(ready_payload.get("version", "") == "1.0.0", "ready.version == '1.0.0'")
+		assert_fn.call(ready_payload.get("version", "") == WebBridge.CONTRACT_VERSION, "ready.version matches CONTRACT_VERSION")
 		assert_fn.call(ready_payload.get("embedded", true) == false, "ready.embedded is false in non-web headless")
 		assert_fn.call(not str(ready_payload.get("renderer", "")).is_empty(), "ready.renderer is non-empty")
-		assert_fn.call(not str(ready_payload.get("activePresetId", "")).is_empty(), "ready.activePresetId is non-empty")
-		assert_fn.call(not str(ready_payload.get("activePresetName", "")).is_empty(), "ready.activePresetName is non-empty")
+		assert_fn.call(not str(ready_payload.get("activeSceneId", "")).is_empty(), "ready.activeSceneId is non-empty")
+		assert_fn.call(not str(ready_payload.get("activeSceneName", "")).is_empty(), "ready.activeSceneName is non-empty")
 
 	var init_state_events := log.find_all("stateChanged")
 	assert_fn.call(init_state_events.size() == 1, "Initial stateChanged emitted once after ready")
 	if not init_state_events.is_empty():
 		var init_state: Dictionary = init_state_events[0]["payload"]
 		var expected_state_keys := [
-			"activePresetId",
-			"activePresetName",
+			"activeSceneId",
+			"activeSceneName",
 			"paused",
 			"cameraMode",
 			"lightingMode",
@@ -322,20 +323,20 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 			"simSpeed",
 			"muted",
 			"embedded",
-			"locationId",
-			"raceTypeId",
-			"finishTypeId",
-			"activeFinishBinding",
+			"stageId",
+			"eventId",
+			"finaleId",
+			"activeFinaleBinding",
 		]
 		for k in expected_state_keys:
 			assert_fn.call(init_state.has(k), "stateChanged payload includes key '%s'" % k)
-		assert_fn.call(init_state.get("locationId", "") == "over-sea", "Initial stateChanged locationId is over-sea")
-		assert_fn.call(init_state.get("activeFinishBinding", "") == "native", "Initial stateChanged activeFinishBinding is native")
+		assert_fn.call(init_state.get("stageId", "") == "over-sea", "Initial stateChanged stageId is over-sea")
+		assert_fn.call(init_state.get("activeFinaleBinding", "") == "native", "Initial stateChanged activeFinaleBinding is native")
 
 	# 2. Verify embedded mode UI suppression and restore
 	var ui_layer := main.get_node("PresentationUiLayer") as CanvasLayer
 	var hud := main.call(&"get_presentation_hud") as PresentationHud
-	var picker := main.call(&"get_preset_picker_overlay") as PresetPickerOverlay
+	var picker := main.call(&"get_scene_picker_overlay") as ScenePickerOverlay
 	var qr := main.call(&"get_qr_overlay") as QrOverlay
 	var director := main.call(&"get_show_director") as ShowDirector
 
@@ -343,13 +344,13 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 	assert_fn.call(ui_layer != null and ui_layer.visible, "PresentationUiLayer starts visible on TV")
 	assert_fn.call(hud != null and hud.visible, "PresentationHud starts visible on TV")
 
-	main.call(&"open_preset_picker")
-	assert_fn.call(picker.is_open(), "PresetPickerOverlay opens when un-embedded")
+	main.call(&"open_scene_picker")
+	assert_fn.call(picker.is_open(), "ScenePickerOverlay opens when un-embedded")
 
 	log.clear()
 	assert_fn.call(bridge.dispatch_command("setEmbeddedMode", [true]), "setEmbeddedMode(true) succeeds")
 	assert_fn.call(bool(main.call(&"is_embedded_mode")), "is_embedded_mode() becomes true")
-	assert_fn.call(not picker.is_open(), "setEmbeddedMode(true) closes PresetPickerOverlay")
+	assert_fn.call(not picker.is_open(), "setEmbeddedMode(true) closes ScenePickerOverlay")
 	assert_fn.call(not qr.is_open(), "QrOverlay stays closed when embedded")
 	assert_fn.call(not hud.visible, "PresentationHud hides when embedded")
 	assert_fn.call(not ui_layer.visible, "PresentationUiLayer hides when embedded")
@@ -358,7 +359,7 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 	assert_fn.call(emb_state.get("embedded", false) == true, "stateChanged reports embedded=true")
 
 	# Guarded TV overlays & hotkeys while embedded
-	main.call(&"open_preset_picker")
+	main.call(&"open_scene_picker")
 	main.call(&"open_qr_overlay", true)
 	assert_fn.call(not picker.is_open() and not qr.is_open(), "TV overlays cannot open while embedded")
 
@@ -378,8 +379,8 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 	assert_fn.call(ui_layer.visible, "PresentationUiLayer restores when un-embedded")
 	assert_fn.call(hud.visible, "PresentationHud restores when un-embedded")
 
-	main.call(&"open_preset_picker")
-	assert_fn.call(picker.is_open(), "PresetPickerOverlay opens again after un-embedding")
+	main.call(&"open_scene_picker")
+	assert_fn.call(picker.is_open(), "ScenePickerOverlay opens again after un-embedding")
 	main.call(&"close_overlays")
 	assert_fn.call(not picker.is_open() and hud.visible, "close_overlays restores HUD when un-embedded")
 
@@ -392,23 +393,20 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 	assert_fn.call(bridge.dispatch_command("setPaused", [false]), "setPaused(false) command")
 	assert_fn.call(not director.is_paused, "Director resumed")
 
-	# Legacy camera migrations
-	assert_fn.call(bridge.dispatch_command("setCameraMode", ["action"]), "Legacy action camera mode")
-	assert_fn.call(director.active_preset.camera_mode == "auto", "action migrated to auto")
+	# Canonical camera modes
+	assert_fn.call(bridge.dispatch_command("setCameraMode", ["auto"]), "Canonical auto camera mode")
+	assert_fn.call(director.active_scene.camera_mode == "auto", "Camera set to auto")
 
-	assert_fn.call(bridge.dispatch_command("setCameraMode", ["broadcast"]), "Legacy broadcast camera mode")
-	assert_fn.call(director.active_preset.camera_mode == "tv", "broadcast migrated to tv")
+	assert_fn.call(bridge.dispatch_command("setCameraMode", ["tv"]), "Canonical tv camera mode")
+	assert_fn.call(director.active_scene.camera_mode == "tv", "Camera set to tv")
 
-	assert_fn.call(bridge.dispatch_command("setCameraMode", ["spin"]), "Legacy spin camera mode")
-	assert_fn.call(director.active_preset.camera_mode == "custom", "spin migrated to custom")
-	assert_fn.call(director.active_preset.custom_camera.motion == "orbit", "spin sets custom_camera.motion=orbit")
-	assert_fn.call(is_equal_approx(director.active_preset.custom_camera.orbit_speed, 0.45), "spin sets orbitSpeed=0.45")
+	assert_fn.call(bridge.dispatch_command("setCameraMode", ["custom"]), "Canonical custom camera mode")
+	assert_fn.call(director.active_scene.camera_mode == "custom", "Camera set to custom")
 
-	log.clear()
-	assert_fn.call(bridge.dispatch_command("setCameraMode", ["orbit"]), "Legacy orbit camera mode")
-	assert_fn.call(director.active_preset.camera_mode == "custom", "orbit migrated to custom")
-	assert_fn.call(is_equal_approx(director.active_preset.custom_camera.orbit_speed, 0.0), "orbit sets orbitSpeed=0.0")
-	assert_fn.call(log.find_all("stateChanged").size() == 1, "orbit->custom while already custom still emits stateChanged")
+	assert_fn.call(not bridge.dispatch_command("setCameraMode", ["action"]), "Removed legacy action mode rejected")
+	assert_fn.call(not bridge.dispatch_command("setCameraMode", ["broadcast"]), "Removed legacy broadcast mode rejected")
+	assert_fn.call(not bridge.dispatch_command("setCameraMode", ["spin"]), "Removed legacy spin mode rejected")
+	assert_fn.call(not bridge.dispatch_command("setCameraMode", ["orbit"]), "Removed legacy orbit mode rejected")
 
 	# setCustomCamera clamping + partial preservation
 	log.clear()
@@ -416,37 +414,37 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 		bridge.dispatch_command("setCustomCamera", ['{"anchor":"lead-car","side":99.0,"height":0.5,"fov":100.0}']),
 		"setCustomCamera valid JSON"
 	)
-	assert_fn.call(director.active_preset.custom_camera.anchor == "lead-car", "setCustomCamera updates anchor")
-	assert_fn.call(is_equal_approx(director.active_preset.custom_camera.side, 18.0), "setCustomCamera clamps side to 18.0")
-	assert_fn.call(is_equal_approx(director.active_preset.custom_camera.height, 1.5), "setCustomCamera clamps height to 1.5")
-	assert_fn.call(is_equal_approx(director.active_preset.custom_camera.fov, 78.0), "setCustomCamera clamps fov to 78.0")
+	assert_fn.call(director.active_scene.custom_camera.anchor == "lead-car", "setCustomCamera updates anchor")
+	assert_fn.call(is_equal_approx(director.active_scene.custom_camera.side, 18.0), "setCustomCamera clamps side to 18.0")
+	assert_fn.call(is_equal_approx(director.active_scene.custom_camera.height, 1.5), "setCustomCamera clamps height to 1.5")
+	assert_fn.call(is_equal_approx(director.active_scene.custom_camera.fov, 78.0), "setCustomCamera clamps fov to 78.0")
 	assert_fn.call(log.find_all("stateChanged").size() == 1, "setCustomCamera emits stateChanged")
 
 	# setLightingMode, setSirenMode, pulseSiren, setSimSpeed, setMuted
 	assert_fn.call(bridge.dispatch_command("setLightingMode", ["night"]), "setLightingMode(night)")
-	assert_fn.call(director.active_preset.lighting_mode == "night", "Lighting updated to night")
+	assert_fn.call(director.active_scene.lighting_mode == "night", "Lighting updated to night")
 
 	assert_fn.call(bridge.dispatch_command("setSirenMode", ["continuous", false]), "setSirenMode(continuous, false)")
-	assert_fn.call(director.active_preset.siren_mode == "continuous", "Siren mode updated to continuous")
-	assert_fn.call(director.active_preset.emergency_lights_enabled == false, "Emergency lights disabled")
+	assert_fn.call(director.active_scene.siren_mode == "continuous", "Siren mode updated to continuous")
+	assert_fn.call(director.active_scene.emergency_lights_enabled == false, "Emergency lights disabled")
 
 	assert_fn.call(bridge.dispatch_command("setSirenMode", ["smart"]), "setSirenMode(smart) omits lightsEnabled")
-	assert_fn.call(director.active_preset.siren_mode == "smart", "Siren mode updated to smart")
-	assert_fn.call(director.active_preset.emergency_lights_enabled == false, "Omitted lightsEnabled preserves false")
+	assert_fn.call(director.active_scene.siren_mode == "smart", "Siren mode updated to smart")
+	assert_fn.call(director.active_scene.emergency_lights_enabled == false, "Omitted lightsEnabled preserves false")
 
 	assert_fn.call(bridge.dispatch_command("pulseSiren", []), "pulseSiren")
 	assert_fn.call(director.is_siren_pulse_active(), "Siren pulse activated")
 
 	assert_fn.call(bridge.dispatch_command("setSimSpeed", [3.0]), "setSimSpeed(3.0) clamped")
-	assert_fn.call(is_equal_approx(director.active_preset.sim_speed, 1.4), "active_preset.sim_speed clamped to 1.4")
-	assert_fn.call(is_equal_approx(director.active_preset.physics.sim_speed, 1.4), "physics.sim_speed clamped to 1.4")
+	assert_fn.call(is_equal_approx(director.active_scene.sim_speed, 1.5), "active_scene.sim_speed clamped to 1.5")
+	assert_fn.call(is_equal_approx(director.active_scene.physics.sim_speed, 1.5), "physics.sim_speed clamped to 1.5")
 
 	assert_fn.call(bridge.dispatch_command("setMuted", [true]), "setMuted(true)")
 	var muted_state: Dictionary = log.latest("stateChanged").get("payload", {})
 	assert_fn.call(muted_state.get("muted", false) == true, "stateChanged reports muted=true")
 
 	assert_fn.call(bridge.dispatch_command("setSoundPack", ["real-cars"]), "setSoundPack(real-cars)")
-	assert_fn.call(director.active_preset.sound_pack == "real-cars", "soundPack updated to real-cars")
+	assert_fn.call(director.active_scene.sound_pack == "real-cars", "soundPack updated to real-cars")
 	var sound_state: Dictionary = log.latest("stateChanged").get("payload", {})
 	assert_fn.call(sound_state.get("soundPack", "") == "real-cars", "stateChanged reports soundPack=real-cars")
 
@@ -457,21 +455,21 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 	var qual_state: Dictionary = log.latest("stateChanged").get("payload", {})
 	assert_fn.call(qual_state.get("qualityMode", "") == "tv-low", "stateChanged reports qualityMode=tv-low")
 
-	# loadPreset + invalid loadPreset resilience + nextShow + shuffleTrack
-	var load_json := '{"app":"playhouse-show","version":1,"preset":{"id":"studio-test","name":"Studio Show","carCount":5,"lightingMode":"sunset","cameraMode":"flyby"}}'
-	assert_fn.call(bridge.dispatch_command("loadPreset", [load_json]), "loadPreset valid envelope")
-	assert_fn.call(director.active_preset.id == "studio-test", "loadPreset updated active_preset.id")
-	assert_fn.call(director.active_preset.camera_mode == "flyby", "loadPreset updated camera_mode")
+	# loadScene + invalid loadScene resilience + nextScene + shuffleTrack
+	var load_json := '{"app":"playhouse-show","version":5,"scene":{"id":"studio-test","name":"Studio Show","stage":{"id":"over-sea","lighting":"sunset"},"toyBox":{"carCount":5,"cameraMode":"flyby"}}}'
+	assert_fn.call(bridge.dispatch_command("loadScene", [load_json]), "loadScene valid envelope")
+	assert_fn.call(director.active_scene.id == "studio-test", "loadScene updated active_scene.id")
+	assert_fn.call(director.active_scene.camera_mode == "flyby", "loadScene updated camera_mode")
 
-	assert_fn.call(not bridge.dispatch_command("loadPreset", ["{corrupt-json"]), "Malformed loadPreset ignored")
-	assert_fn.call(director.active_preset.id == "studio-test", "Malformed loadPreset did not alter active preset")
+	assert_fn.call(not bridge.dispatch_command("loadScene", ["{corrupt-json"]), "Malformed loadScene ignored")
+	assert_fn.call(director.active_scene.id == "studio-test", "Malformed loadScene did not alter active scene")
 
 	var prev_seed: int = director.current_seed
 	assert_fn.call(bridge.dispatch_command("shuffleTrack", []), "shuffleTrack")
 	assert_fn.call(director.current_seed != prev_seed or director.round_index >= 1, "shuffleTrack rebuilt round")
 
-	assert_fn.call(bridge.dispatch_command("nextShow", []), "nextShow")
-	assert_fn.call(director.active_preset.id != "studio-test", "nextShow switched preset")
+	assert_fn.call(bridge.dispatch_command("nextScene", []), "nextScene")
+	assert_fn.call(director.active_scene.id != "studio-test", "nextScene switched scene")
 
 	# setSceneCombo atomic live update + single rebuild + stateChanged emission
 	log.clear()
@@ -480,19 +478,18 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 		combo_rebuilds[0] = int(combo_rebuilds[0]) + 1
 	director.course_built.connect(on_combo_rebuild)
 	assert_fn.call(
-		bridge.dispatch_command("setSceneCombo", ['{"locationId":"over-sea","raceTypeId":"endless","finishTypeId":"none","ruleConfig":{}}']),
+		bridge.dispatch_command("setSceneCombo", ['{"stageId":"over-sea","eventId":"endless","finaleId":"none","ruleConfig":{}}']),
 		"setSceneCombo valid JSON"
 	)
 	director.course_built.disconnect(on_combo_rebuild)
-	assert_fn.call(director.active_preset.race_type_id == "endless", "setSceneCombo updated race_type_id to endless")
-	assert_fn.call(director.active_preset.start_mode == "race", "setSceneCombo synced start_mode to race")
-	assert_fn.call(director.active_preset.finish_type_id == "none", "setSceneCombo updated finish_type_id to none")
+	assert_fn.call(director.active_scene.event_id == "endless", "setSceneCombo updated event_id to endless")
+	assert_fn.call(director.active_scene.finale_id == "none", "setSceneCombo updated finale_id to none")
 	assert_fn.call(int(combo_rebuilds[0]) == 1, "setSceneCombo triggered single round rebuild")
 	var combo_state: Dictionary = log.latest("stateChanged").get("payload", {})
-	assert_fn.call(combo_state.get("locationId", "") == "over-sea", "stateChanged reports locationId=over-sea")
-	assert_fn.call(combo_state.get("raceTypeId", "") == "endless", "stateChanged reports raceTypeId=endless")
-	assert_fn.call(combo_state.get("finishTypeId", "") == "none", "stateChanged reports finishTypeId=none")
-	assert_fn.call(combo_state.get("activeFinishBinding", "") == "none", "stateChanged reports activeFinishBinding=none")
+	assert_fn.call(combo_state.get("stageId", "") == "over-sea", "stateChanged reports stageId=over-sea")
+	assert_fn.call(combo_state.get("eventId", "") == "endless", "stateChanged reports eventId=endless")
+	assert_fn.call(combo_state.get("finaleId", "") == "none", "stateChanged reports finaleId=none")
+	assert_fn.call(combo_state.get("activeFinaleBinding", "") == "none", "stateChanged reports activeFinaleBinding=none")
 	assert_fn.call(not bridge.dispatch_command("setSceneCombo", ["{bad-combo"]), "Malformed setSceneCombo ignored live")
 
 	# 4. Verify diagnostics emission at 0.5s interval
@@ -515,29 +512,29 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 	var before_round_idx: int = director.round_index
 	var before_course_seed: int = director.current_seed
 	assert_fn.call(
-		bridge.dispatch_command("setPhysicsConfig", ['{"gravity":14.5,"transparentTrack":false,"visualTrackColor":"#336699"}']),
+		bridge.dispatch_command("setPhysicsConfig", ['{"gravity":14.5,"clearTrack":false,"visualTrackColor":"#336699"}']),
 		"setPhysicsConfig valid JSON"
 	)
-	assert_fn.call(is_equal_approx(director.active_preset.physics.gravity, 14.5), "setPhysicsConfig updates gravity live")
-	assert_fn.call(director.active_preset.physics.transparent_track == false, "setPhysicsConfig updates transparent_track live")
-	assert_fn.call(director.active_preset.physics.visual_track_color == "#336699", "setPhysicsConfig updates visual_track_color live")
+	assert_fn.call(is_equal_approx(director.active_scene.physics.gravity, 14.5), "setPhysicsConfig updates gravity live")
+	assert_fn.call(director.active_scene.physics.clear_track == false, "setPhysicsConfig updates clear_track live")
+	assert_fn.call(director.active_scene.physics.visual_track_color == "#336699", "setPhysicsConfig updates visual_track_color live")
 	assert_fn.call(director.round_index == before_round_idx and director.current_seed == before_course_seed, "setPhysicsConfig does not restart the race")
 	assert_fn.call(not bridge.dispatch_command("setPhysicsConfig", ["{bad"]), "Malformed setPhysicsConfig ignored")
 
 	assert_fn.call(bridge.dispatch_command("setAutoVariety", [true]), "setAutoVariety(true) accepted")
-	assert_fn.call(director.active_preset.auto_variety == true, "auto_variety enabled")
+	assert_fn.call(director.active_scene.auto_variety == true, "auto_variety enabled")
 	assert_fn.call(bridge.dispatch_command("setAutoVariety", [false]), "setAutoVariety(false) accepted")
-	assert_fn.call(director.active_preset.auto_variety == false, "auto_variety disabled")
+	assert_fn.call(director.active_scene.auto_variety == false, "auto_variety disabled")
 	assert_fn.call(not bridge.dispatch_command("setAutoVariety", ["yes"]), "Non-bool setAutoVariety ignored")
 
-	var custom_car_json := '{"name":"Garage Rocket","chassis":"monster-truck","paintHex":"#12AB34","accentHex":"#FFFFFF","livery":"rally-stripes","wheels":"gold-mesh","windowTintHex":"#7C4A0B","weightBias":0.85,"gripBias":0.2,"downforceBias":0.9,"lightbar":"police-rb","sirenKind":"police"}'
+	var custom_car_json := '{"name":"Garage Rocket","chassis":"monster-truck","paintHex":"#12AB34","accentHex":"#FFFFFF","livery":"rally-stripes","wheels":"gold-mesh","emergencyGear":"police"}'
 	assert_fn.call(not bridge.dispatch_command("enterGarage", ["{bad"]), "Malformed enterGarage ignored")
 	assert_fn.call(bridge.dispatch_command("enterGarage", [custom_car_json, '{"lightingMode":"night","cameraPreset":"side","autoSpin":false}']), "enterGarage valid JSON")
 	assert_fn.call(director.in_garage, "ShowDirector enters garage mode")
 	assert_fn.call(director.racers.is_empty() and director.course == null, "enterGarage abandons active race")
 	var g_racer := director.get_garage_racer()
 	assert_fn.call(g_racer != null and g_racer.name == "Garage Rocket" and g_racer.customization.chassis == "monster-truck", "Garage showcase racer initialized")
-	assert_fn.call(bridge.dispatch_command("updateGarageCar", ['{"name":"Garage Night","chassis":"police-cruiser","paintHex":"#112233","accentHex":"#FFFFFF","livery":"police","lightbar":"police-rb","sirenKind":"police"}']), "updateGarageCar valid JSON")
+	assert_fn.call(bridge.dispatch_command("updateGarageCar", ['{"name":"Garage Night","chassis":"police-cruiser","paintHex":"#112233","accentHex":"#FFFFFF","livery":"police","emergencyGear":"police"}']), "updateGarageCar valid JSON")
 	assert_fn.call(director.get_garage_racer().customization.chassis == "police-cruiser", "updateGarageCar updates showcase chassis")
 	assert_fn.call(bridge.dispatch_command("setGarageView", ['{"lightingMode":"day","orbitYaw":1.2,"zoomDist":4.1}']), "setGarageView valid JSON")
 	assert_fn.call(director.get_garage_view_state()["lightingMode"] == "day", "setGarageView updates lightingMode")

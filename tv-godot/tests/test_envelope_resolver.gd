@@ -52,7 +52,7 @@ func _test_universal_filter_grammar(assert_fn: Callable) -> void:
 func _test_cast_quota_scaling(assert_fn: Callable) -> void:
 	# Fixed count + rest
 	var fixed_groups := [
-		{"id": "chasers", "visual": "any(police)", "quota": {"mode": "count", "value": 1}, "ai": "pursuer"},
+		{"id": "chasers", "visual": "any(police)", "quota": {"mode": "count", "count": 1}, "ai": "pursuer"},
 		{"id": "runners", "visual": "any", "quota": {"mode": "rest"}, "ai": "evader"},
 	]
 	for total in [2, 4, 8, 12, 16]:
@@ -100,22 +100,22 @@ func _test_fluid_fleet_coercion_santa_vs_police(assert_fn: Callable) -> void:
 func _test_non_destructive_envelope_coercion(assert_fn: Callable) -> void:
 	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
 
-	# Show event with finish='none' coerces to 'water-splash' without mutating preset
-	var show_preset := PresetLoader.get_default_factory_preset()
-	show_preset.race_type_id = "show"
-	show_preset.finish_type_id = "none"
-	var res_show := EnvelopeResolver.resolve_round_envelope(show_preset, catalog, 10)
-	assert_fn.call(res_show.finish_id == "water-splash", "show + finish=none coerces to water-splash")
-	assert_fn.call(show_preset.finish_type_id == "none", "Envelope coercion does not mutate saved preset")
+	# Show event with finale='none' coerces to 'water-splash' without mutating scene
+	var show_scene := SceneLoader.get_default_factory_scene()
+	show_scene.event_id = "show"
+	show_scene.finale_id = "none"
+	var res_show := EnvelopeResolver.resolve_round_envelope(show_scene, catalog, 10)
+	assert_fn.call(res_show.finale_id == "water-splash", "show + finale=none coerces to water-splash")
+	assert_fn.call(show_scene.finale_id == "none", "Envelope coercion does not mutate saved scene")
 
 	# Circuit event with downhill + stunts + 1 lane coerces to valid circuit envelope
-	var circ_preset := PresetLoader.get_default_factory_preset()
-	circ_preset.race_type_id = "circuit"
-	circ_preset.track_style_id = "stunts"
-	circ_preset.custom_track.elevation_profile = "downhill"
-	circ_preset.physics.track_lanes = 1
-	circ_preset.car_count = 12
-	var res_circ := EnvelopeResolver.resolve_round_envelope(circ_preset, catalog, 8)
+	var circ_scene := SceneLoader.get_default_factory_scene()
+	circ_scene.event_id = "circuit"
+	circ_scene.track_style_id = "stunts"
+	circ_scene.custom_track.elevation_profile = "downhill"
+	circ_scene.physics.track_lanes = 1
+	circ_scene.car_count = 12
+	var res_circ := EnvelopeResolver.resolve_round_envelope(circ_scene, catalog, 8)
 	assert_fn.call(res_circ.track_style_id == "flow", "circuit coerces stunts -> flow")
 	assert_fn.call(res_circ.elevation_profile in ["rolling", "flat"], "circuit coerces downhill -> rolling/flat")
 	assert_fn.call(res_circ.track_lanes >= 2, "circuit coerces single lane -> >=2 lanes")

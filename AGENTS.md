@@ -50,7 +50,7 @@ Root PWA (`src/`) is layered TypeScript/React; no 3D/physics logic lives there.
 ## Testing & Verification
 
 - Create/update unit tests ONLY when changes touch:
-  - `contracts/`, `src/storage/showPresets.ts`,
+  - `contracts/`, `src/storage/scenes.ts`,
     `src/godot/godotBridge.ts`, shared JSON/bridge schemas
     (where TypeScript and Godot have no shared compiler)
   - Pure-core physics/track generation in `tv-godot/`
@@ -92,9 +92,9 @@ Read the referenced file when its trigger applies.
   or changing React ↔ Godot settings wiring → `.instructions/Settings.md`
 - Building, signing, or releasing the Android TV APK, or configuring
   GitHub Actions secrets/variables → `.instructions/AndroidRelease.md`
-- Modifying finish controllers/runtime, finish track geometry,
-  Show Mode transitions, finish-camera handoff, or the splashdown
-  safety cap → `.instructions/Finish.md`
+- Modifying finale controllers/runtime, finale track geometry,
+  Show Mode transitions, finale-camera handoff, or the splashdown
+  safety cap → `.instructions/Finale.md`
 - Working outside `src/`, or need directory layout
   and contracts parity rules → `.instructions/Layout.md`
 

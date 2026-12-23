@@ -20,13 +20,13 @@ track piece, camera mode, or audio effect:
 
 - Implement once in `tv-godot/` (following `tv-godot/AGENTS.md`)
 - Expose configuration fields through:
-  - `contracts/show-preset.schema.json`
+  - `tv-godot/assets/contracts/scene.schema.json`
   - `contracts/web-bridge.md`
 - Both Android TV and the Web Studio PWA gain the feature together
 
 ## New Studio / Remote Control or Preset
 
-Add schema/preset definitions in `contracts/builtin-presets.json`
+Add schema/scene definitions in `tv-godot/assets/contracts/builtin-scenes.json`
 and `src/storage/`.
 
 Wire commands through:

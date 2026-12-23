@@ -66,7 +66,7 @@ export function ToyBoxSection({
             <span className="text-[10px] font-semibold text-amber-300">Customized</span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1" role="group" aria-label="Toy Box Kits">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Toy Box Kits">
           {SCENE_CATALOG.toyBoxes.map((kit) => {
             const active = activeToyBoxId === kit.id;
             return (

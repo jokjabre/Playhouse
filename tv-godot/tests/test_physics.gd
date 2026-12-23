@@ -43,7 +43,7 @@ func _place_car_at_sample(
 
 
 func _test_slopes_boosters_and_loop_adhesion(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("stunt-park", null, 4, 517331, 2)
+	var course := TrackGenerator.generate_course("stunts", null, 4, 517331, 2)
 	assert_fn.call(not course.loops.is_empty(), "Stunt track with loop_count=2 must contain loops")
 	assert_fn.call(not course.boosters.is_empty(), "Stunt track must contain flywheel boosters")
 
@@ -119,7 +119,7 @@ func _test_slopes_boosters_and_loop_adhesion(assert_fn: Callable) -> void:
 
 
 func _test_full_body_bumper_collision_and_bounce(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
+	var course := TrackGenerator.generate_course("hill-jumps", null, 4, 229183, 0)
 	var player := CarPresets.default_player_car()
 	var input := _make_empty_input()
 
@@ -201,7 +201,7 @@ func _test_full_body_bumper_collision_and_bounce(assert_fn: Callable) -> void:
 
 
 func _test_crest_airtime_and_rail_vault(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
+	var course := TrackGenerator.generate_course("hill-jumps", null, 4, 229183, 0)
 	var player := CarPresets.default_player_car()
 	var input := _make_empty_input()
 
@@ -241,7 +241,7 @@ func _test_crest_airtime_and_rail_vault(assert_fn: Callable) -> void:
 
 
 func _test_ocean_fall_sink_and_respawn(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("jumps-slopes", null, 2, 229183, 0)
+	var course := TrackGenerator.generate_course("hill-jumps", null, 2, 229183, 0)
 	var first_gap: SimTypes.TrackSampleData = null
 	for smp in course.samples:
 		if smp.is_gap:
@@ -282,7 +282,7 @@ func _test_ocean_fall_sink_and_respawn(assert_fn: Callable) -> void:
 
 
 func _test_flip_prevention_levels_and_caps(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("show-jumping", null, 6, 44812, 0)
+	var course := TrackGenerator.generate_course("hill-jumps", null, 6, 44812, 0)
 	var flat_spot: SimTypes.TrackSampleData = null
 	for smp in course.samples:
 		if smp.s > 30.0 and not smp.is_gap and not smp.is_loop and absf(smp.curvature_normal) < 0.04:
@@ -367,7 +367,7 @@ func _measure_air_descent(
 
 
 func _test_banked_rail_containment_and_slide_scale(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("grand-flow", null, 2, 381947, 0)
+	var course := TrackGenerator.generate_course("flow", null, 2, 381947, 0)
 	var banked: SimTypes.TrackSampleData = null
 	for smp in course.samples:
 		if smp.s > 25.0 and not smp.is_gap and not smp.is_loop and absf(smp.bank_angle) > 0.42:
@@ -404,7 +404,7 @@ func _test_banked_rail_containment_and_slide_scale(assert_fn: Callable) -> void:
 	assert_fn.call(not air_car.in_ocean, "Car caught by banked rail remains on track")
 
 	# side_slide_scale 0.0 vs 1.0 on wide 6-lane banked turn
-	var slide_course := TrackGenerator.generate_course("grand-flow", null, 6, 381947, 0)
+	var slide_course := TrackGenerator.generate_course("flow", null, 6, 381947, 0)
 	var slide_banked: SimTypes.TrackSampleData = null
 	for smp in slide_course.samples:
 		if smp.s > 25.0 and not smp.is_gap and not smp.is_loop and absf(smp.bank_angle) > 0.35:
@@ -434,7 +434,7 @@ func _test_banked_rail_containment_and_slide_scale(assert_fn: Callable) -> void:
 
 
 func _test_edge_avoidance_and_rubber_banding(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("grand-flow", null, 4, 381947, 0)
+	var course := TrackGenerator.generate_course("flow", null, 4, 381947, 0)
 	var straight: SimTypes.TrackSampleData = null
 	for smp in course.samples:
 		if (
@@ -484,7 +484,7 @@ func _test_edge_avoidance_and_rubber_banding(assert_fn: Callable) -> void:
 	assert_fn.call(spread_off > spread_clustered + 18.0, "0%% rubber_banding allows wider spread (off=%.1fm vs rb=%.1fm)" % [spread_off, spread_clustered])
 
 	# min_car_speed works inside loops from reverse even with rubber_banding=0
-	var stunt := TrackGenerator.generate_course("stunt-park", null, 4, 517331, 2)
+	var stunt := TrackGenerator.generate_course("stunts", null, 4, 517331, 2)
 	var loop_def := stunt.loops[0]
 	var entry := TrackGeometry.sample_track_at_s(stunt, loop_def.s_start + 2.5)
 	var rev_car := StartingGrid.create_starting_grid(stunt, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
@@ -546,9 +546,9 @@ func _run_rubber_band_pack(course: SimTypes.TrackCourseData, rb: float) -> float
 
 func _test_multi_car_courses_reach_ocean_finish(assert_fn: Callable) -> void:
 	var runs := [
-		{"course": TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0), "cars": 6},
-		{"course": TrackGenerator.generate_course("anything", null, 4, 104729, "random"), "cars": 8},
-		{"course": TrackGenerator.generate_course("stunt-park", null, 4, 517331, 3), "cars": 12},
+		{"course": TrackGenerator.generate_course("hill-jumps", null, 4, 229183, 0), "cars": 6},
+		{"course": TrackGenerator.generate_course("mixed", null, 4, 104729, "random"), "cars": 8},
+		{"course": TrackGenerator.generate_course("stunts", null, 4, 517331, 3), "cars": 12},
 	]
 	var sim := SimulationStep.new()
 	var params := SimulationStep.SubStepParams.new()
@@ -590,7 +590,7 @@ func _test_multi_car_courses_reach_ocean_finish(assert_fn: Callable) -> void:
 
 
 func _test_endless_stream_never_finishes(assert_fn: Callable) -> void:
-	var demo := EndlessStream.create_initial_endless_course(88421, "anything", 4)
+	var demo := EndlessStream.create_initial_endless_course(88421, "mixed", 4)
 	var racers := StartingGrid.create_starting_grid(demo, CarPresets.default_player_car(), 4, false)
 	var sim := SimulationStep.new()
 	var params := SimulationStep.SubStepParams.new()
@@ -621,7 +621,7 @@ func _test_endless_stream_never_finishes(assert_fn: Callable) -> void:
 
 
 func _test_show_mode_staggered_release_and_splashdown_cap(assert_fn: Callable) -> void:
-	var course := TrackGenerator.resolve_course("base-jump", 0, 404, 1, 2)
+	var course := TrackGenerator.resolve_course("mixed", 0, 404, 1, 2)
 	var raw_grid := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 3, false)
 	var show_grid := StartingGrid.prepare_show_mode_grid(raw_grid)
 
@@ -689,7 +689,7 @@ func _test_show_mode_staggered_release_and_splashdown_cap(assert_fn: Callable) -
 
 
 func _test_fixed_step_fps_invariance(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("jumps-slopes", null, 6, 314159, 1)
+	var course := TrackGenerator.generate_course("hill-jumps", null, 6, 314159, 1)
 	var at30 := _simulate_at_fps(course, 30)
 	var at60 := _simulate_at_fps(course, 60)
 	var at165 := _simulate_at_fps(course, 165)
@@ -721,7 +721,7 @@ func _simulate_at_fps(course: SimTypes.TrackCourseData, fps: int) -> Array[SimTy
 
 
 func _test_spatial_index_and_buffer_roundtrip(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("show-jumping", null, 8, 90210, 0)
+	var course := TrackGenerator.generate_course("hill-jumps", null, 8, 90210, 0)
 	var base := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 12, false)
 	var pack: Array = []
 	for i in range(40):
@@ -782,7 +782,7 @@ func _test_config_sanitization_and_gravity(assert_fn: Callable) -> void:
 	assert_fn.call(sanitized.rail_height == 1.0, "Sanitized rail_height clamps to 1.0")
 	assert_fn.call(PhysicsConfig.SIM_GRAVITY > 0.0, "SIM_GRAVITY constant is positive")
 
-	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
+	var course := TrackGenerator.generate_course("hill-jumps", null, 4, 229183, 0)
 	var low_g_car := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
 	var high_g_car := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
 	low_g_car.s = 12.0
@@ -803,7 +803,7 @@ func _test_config_sanitization_and_gravity(assert_fn: Callable) -> void:
 
 
 func _test_performance_200_ticks_10_cars(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("anything", null, 6, 104729, 2)
+	var course := TrackGenerator.generate_course("mixed", null, 6, 104729, 2)
 	var racers := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 10, true, DeterministicRng.new(99))
 	var sim := SimulationStep.new()
 	var params := SimulationStep.SubStepParams.new()
@@ -830,7 +830,7 @@ func _test_performance_200_ticks_10_cars(assert_fn: Callable) -> void:
 
 
 func _test_prevent_fall_off_track_and_jump_gap_exception(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
+	var course := TrackGenerator.generate_course("hill-jumps", null, 4, 229183, 0)
 	var player := CarPresets.default_player_car()
 	var input := _make_empty_input()
 	var guard_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
@@ -906,7 +906,7 @@ func _test_prevent_fall_off_track_and_jump_gap_exception(assert_fn: Callable) ->
 
 
 func _test_collision_pose_sync_and_forward_separation(assert_fn: Callable) -> void:
-	var course := TrackGenerator.generate_course("jumps-slopes", null, 4, 229183, 0)
+	var course := TrackGenerator.generate_course("hill-jumps", null, 4, 229183, 0)
 	var base := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 2, false)
 	var a := base[0] as StartingGrid.GridRacerState
 	var b := base[1] as StartingGrid.GridRacerState

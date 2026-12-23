@@ -184,7 +184,7 @@ Any change to `ChassisId` MUST update all 12 touchpoints in lockstep:
 
 **Contract**
 
-- `contracts/show-preset.schema.json`
+- `tv-godot/assets/contracts/scene.schema.json`
   — `$defs.CustomFleetSlot.properties.chassis.enum`
 
 **Web**
@@ -193,14 +193,14 @@ Any change to `ChassisId` MUST update all 12 touchpoints in lockstep:
 - `src/entities/carSpec.ts` — `CHASSIS_SPEC_TABLE`
 - `src/entities/carPresets.ts`
   — `CHASSIS_IDS` (+ `RIVAL_PRESETS` if rival)
-- `src/storage/showPresetIo.ts` — `VALID_CHASSIS`
+- `src/storage/sceneCatalog.ts` — single-source `SCENE_CATALOG` (no hardcoded `VALID_CHASSIS`)
 
 **Web UI**
 
 - `src/ui/garage/garageOptions.ts`
   — `RACER_CHASSIS_OPTIONS` / `SPECIALTY_CHASSIS_OPTIONS` /
   `QUICK_ADD_VEHICLES`
-- `src/ui/workshop/PackBuilder.tsx`
+- `src/ui/garage/GarageDrawer.tsx`
   — `CHASSIS_LABELS` (+ quick-add buttons if desired)
 
 ## 4. Build, Preview & Sandbox Quirks

@@ -20,7 +20,7 @@ import {
   buildSliderStructuralKey,
   extractSceneComboPatch,
 } from './useGodotBridgeSync';
-import { BUILTIN_SHOW_PRESETS, cloneShowPreset } from '../storage';
+import { BUILTIN_SCENES, cloneScene, resolveScene } from '../storage';
 
 function flushAsync(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 25));
@@ -28,9 +28,9 @@ function flushAsync(): Promise<void> {
 
 function createNoopApi(): PlayhouseGodotWindowApi {
   return {
-    loadPreset: () => {},
+    loadScene: () => {},
     setPaused: () => {},
-    nextShow: () => {},
+    nextScene: () => {},
     shuffleTrack: () => {},
     setCameraMode: () => {},
     setCustomCamera: () => {},
@@ -129,9 +129,9 @@ test('loadGodotWebEngine boots real Godot Engine when playhouse.js is available 
   let quitCalled = false;
 
   const fakeApi: PlayhouseGodotWindowApi = {
-    loadPreset: (json) => calls.push({ method: 'loadPreset', args: [json] }),
+    loadScene: (json) => calls.push({ method: 'loadScene', args: [json] }),
     setPaused: (p) => calls.push({ method: 'setPaused', args: [p] }),
-    nextShow: () => calls.push({ method: 'nextShow', args: [] }),
+    nextScene: () => calls.push({ method: 'nextScene', args: [] }),
     shuffleTrack: () => calls.push({ method: 'shuffleTrack', args: [] }),
     setCameraMode: (m) => calls.push({ method: 'setCameraMode', args: [m] }),
     setCustomCamera: (r) => calls.push({ method: 'setCustomCamera', args: [r] }),
@@ -210,8 +210,8 @@ test('loadGodotWebEngine boots real Godot Engine when playhouse.js is available 
   assert.equal(calls[calls.length - 1].method, 'setQualityMode');
   assert.deepEqual(calls[calls.length - 1].args, ['tv-low']);
 
-  bridge.nextShow();
-  assert.equal(calls[calls.length - 1].method, 'nextShow');
+  bridge.nextScene();
+  assert.equal(calls[calls.length - 1].method, 'nextScene');
 
   // Inbound Godot -> React events parse JSON payloads cleanly
   win.onPlayhouseGodotEvent?.(
@@ -220,12 +220,12 @@ test('loadGodotWebEngine boots real Godot Engine when playhouse.js is available 
   );
   win.onPlayhouseGodotEvent?.(
     'roundFinished',
-    JSON.stringify({ presetId: 'p1', presetName: 'Sky Loop', elapsedSec: 24.5 }),
+    JSON.stringify({ sceneId: 's1', sceneName: 'Sky Loop', elapsedSec: 24.5 }),
   );
 
   assert.ok(events.some((e) => e.type === 'ready' && e.payload.version === '4.4.1'));
   assert.ok(events.some((e) => e.type === 'diagnostics' && e.payload.drawCalls === 42));
-  assert.ok(events.some((e) => e.type === 'roundFinished' && e.payload.presetId === 'p1'));
+  assert.ok(events.some((e) => e.type === 'roundFinished' && e.payload.sceneId === 's1'));
 
   bridge.dispose();
   assert.equal(quitCalled, true);
@@ -637,11 +637,7 @@ test('live studio bridge commands (physics, variety, garage showroom, nudgePack,
     accentHex: '#FFFFFF',
     livery: 'fire-rescue' as const,
     wheels: 'gold-mesh' as const,
-    windowTintHex: '#0F1B2E',
-    hasSunroof: false,
-    weightBias: 0.7,
-    gripBias: 0.5,
-    downforceBias: 0.4,
+    emergencyGear: 'fire' as const,
     lightbar: 'fire-red' as const,
     sirenKind: 'fire' as const,
   };
@@ -655,7 +651,7 @@ test('live studio bridge commands (physics, variety, garage showroom, nudgePack,
   };
 
   // Queue before ready in FIFO order
-  bridge.setPhysicsConfig({ gravity: 15.5, transparentTrack: false });
+  bridge.setPhysicsConfig({ gravity: 15.5, clearTrack: false });
   bridge.setAutoVariety(true);
   bridge.enterGarage(sampleCar, sampleView);
   bridge.setCameraPointer(1.5, 2.0); // ignored before ready
@@ -663,7 +659,7 @@ test('live studio bridge commands (physics, variety, garage showroom, nudgePack,
   await flushAsync();
 
   assert.deepEqual(calls, [
-    { method: 'setPhysicsConfig', args: [JSON.stringify({ gravity: 15.5, transparentTrack: false })] },
+    { method: 'setPhysicsConfig', args: [JSON.stringify({ gravity: 15.5, clearTrack: false })] },
     { method: 'setAutoVariety', args: [true] },
     { method: 'enterGarage', args: [JSON.stringify(sampleCar), JSON.stringify(sampleView)] },
   ]);
@@ -694,7 +690,7 @@ test('live studio bridge commands (physics, variety, garage showroom, nudgePack,
   // Inbound stateChanged parses inGarage boolean
   win.onPlayhouseGodotEvent?.(
     'stateChanged',
-    JSON.stringify({ activePresetId: 'builtin-tv-rainbow', inGarage: true }),
+    JSON.stringify({ activeSceneId: 'builtin-tv-rainbow', inGarage: true }),
   );
   const stateEv = events.find((e) => e.type === 'stateChanged');
   assert.ok(stateEv && stateEv.type === 'stateChanged');
@@ -851,7 +847,7 @@ test('loadGodotWebEngine in production mode boots from static playhouse.wasm.gz 
 });
 
 test('buildPhysicsKey excludes simSpeed and lightingMode while tracking other physics/visual fields', () => {
-  const base = cloneShowPreset(BUILTIN_SHOW_PRESETS[0]).physics;
+  const base = resolveScene(cloneScene(BUILTIN_SCENES[0])).physics;
   const baseKey = buildPhysicsKey(base);
 
   assert.equal(
@@ -877,30 +873,38 @@ test('buildPhysicsKey excludes simSpeed and lightingMode while tracking other ph
 });
 
 test('structural bridge sync keys separate slider geometry from immediate structural fields', () => {
-  const base = cloneShowPreset(BUILTIN_SHOW_PRESETS[0]);
+  const base = resolveScene(cloneScene(BUILTIN_SCENES[0]));
   const baseImmediate = buildImmediateStructuralKey(base, 1001, 1);
   const baseSlider = buildSliderStructuralKey(base);
 
-  const sliderChanged = cloneShowPreset(base);
-  sliderChanged.physics.railHeight = base.physics.railHeight + 0.25;
+  const sliderChanged = {
+    ...base,
+    physics: { ...base.physics, railHeight: base.physics.railHeight + 0.25 },
+  };
   assert.equal(buildImmediateStructuralKey(sliderChanged, 1001, 1), baseImmediate);
   assert.notEqual(buildSliderStructuralKey(sliderChanged), baseSlider);
 
-  const lanesChanged = cloneShowPreset(base);
-  lanesChanged.physics.trackLanes = base.physics.trackLanes === 4 ? 2 : 4;
+  const lanesChanged = {
+    ...base,
+    physics: { ...base.physics, trackLanes: base.physics.trackLanes === 4 ? 2 : 4 },
+  };
   assert.equal(buildImmediateStructuralKey(lanesChanged, 1001, 1), baseImmediate);
   assert.notEqual(buildSliderStructuralKey(lanesChanged), baseSlider);
 
-  const customTrackChanged = cloneShowPreset(base);
-  customTrackChanged.customTrack = {
-    ...customTrackChanged.customTrack,
-    lengthMeters: customTrackChanged.customTrack.lengthMeters + 10,
+  const customTrackChanged = {
+    ...base,
+    customTrack: {
+      ...base.customTrack,
+      lengthMeters: base.customTrack.lengthMeters + 10,
+    },
   };
   assert.equal(buildImmediateStructuralKey(customTrackChanged, 1001, 1), baseImmediate);
   assert.notEqual(buildSliderStructuralKey(customTrackChanged), baseSlider);
 
-  const immediateChanged = cloneShowPreset(base);
-  immediateChanged.carCount = base.carCount === 8 ? 10 : 8;
+  const immediateChanged = {
+    ...base,
+    carCount: base.carCount === 8 ? 10 : 8,
+  };
   assert.notEqual(buildImmediateStructuralKey(immediateChanged, 1001, 1), baseImmediate);
   assert.equal(buildSliderStructuralKey(immediateChanged), baseSlider);
 
@@ -913,24 +917,19 @@ test('structural bridge sync keys separate slider geometry from immediate struct
       paintHex: '#112233',
       accentHex: '#FFFFFF',
       livery: 'police' as const,
-      lightbar: 'police-rb' as const,
-      sirenKind: 'police' as const,
+      emergencyGear: 'police' as const,
     },
   ];
 
-  const nonCustomFleet = cloneShowPreset(base);
-  nonCustomFleet.fleetId = 'rainbow';
-  const nonCustomSlotsChanged = cloneShowPreset(nonCustomFleet);
-  nonCustomSlotsChanged.customFleetSlots = customSlots;
+  const nonCustomFleet = { ...base, fleetId: 'rainbow' as const };
+  const nonCustomSlotsChanged = { ...nonCustomFleet, customFleetSlots: customSlots };
   assert.equal(
     buildImmediateStructuralKey(nonCustomSlotsChanged, 1001, 1),
     buildImmediateStructuralKey(nonCustomFleet, 1001, 1),
   );
 
-  const customFleet = cloneShowPreset(base);
-  customFleet.fleetId = 'custom';
-  const customSlotsChanged = cloneShowPreset(customFleet);
-  customSlotsChanged.customFleetSlots = customSlots;
+  const customFleet = { ...base, fleetId: 'custom' as const };
+  const customSlotsChanged = { ...customFleet, customFleetSlots: customSlots };
   assert.notEqual(
     buildImmediateStructuralKey(customSlotsChanged, 1001, 1),
     buildImmediateStructuralKey(customFleet, 1001, 1),
@@ -938,34 +937,37 @@ test('structural bridge sync keys separate slider geometry from immediate struct
 });
 
 test('buildSceneComboKey isolates scene composition changes from immediate structural reloads', () => {
-  const base = cloneShowPreset(BUILTIN_SHOW_PRESETS[0]);
+  const base = resolveScene(cloneScene(BUILTIN_SCENES[0]));
   const baseImmediate = buildImmediateStructuralKey(base, 1001, 1);
   const baseCombo = buildSceneComboKey(base);
 
-  const showMode = cloneShowPreset(base);
-  showMode.startMode = 'show';
-  showMode.raceTypeId = 'show';
-  showMode.runMode = 'show';
+  const showMode = {
+    ...base,
+    event: { id: 'show', ruleConfig: {} },
+  };
   assert.equal(buildImmediateStructuralKey(showMode, 1001, 1), baseImmediate);
   assert.notEqual(buildSceneComboKey(showMode), baseCombo);
 
-  const comboChanged = cloneShowPreset(base);
-  comboChanged.locationId = 'bedroom';
-  comboChanged.finishTypeId = 'endless';
-  comboChanged.ruleConfig = { laps: 3 };
-  comboChanged.finishConfig = { preferAdaptiveRig: true };
+  const comboChanged = {
+    ...base,
+    stage: { id: 'over-sea', lighting: 'sunset' as const },
+    lightingMode: 'sunset' as const,
+    event: { id: 'circuit', ruleConfig: { laps: 3 } },
+    finale: { id: 'photoshoot-stop', finaleConfig: { preferAdaptiveRig: true } },
+  };
   assert.equal(buildImmediateStructuralKey(comboChanged, 1001, 1), baseImmediate);
   assert.notEqual(buildSceneComboKey(comboChanged), baseCombo);
   assert.deepEqual(extractSceneComboPatch(comboChanged), {
-    locationId: 'bedroom',
-    raceTypeId: 'race',
-    finishTypeId: 'endless',
+    stageId: 'over-sea',
+    lighting: 'sunset',
+    eventId: 'circuit',
+    finaleId: 'photoshoot-stop',
     ruleConfig: { laps: 3 },
-    finishConfig: { preferAdaptiveRig: true },
+    finaleConfig: { preferAdaptiveRig: true },
   });
 });
 
-test('setSceneCombo queues before ready in FIFO order, dispatches post-ready, and stateChanged carries scene fields', async () => {
+test('setSceneCombo queues before ready in FIFO order, dispatches post-ready, and stateChanged carries v5 scene fields', async () => {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const events: GodotEvent[] = [];
 
@@ -1007,7 +1009,7 @@ test('setSceneCombo queues before ready in FIFO order, dispatches post-ready, an
 
   // Queue before ready
   bridge.setLightingMode('sunset');
-  bridge.setSceneCombo({ locationId: 'over-sea', raceTypeId: 'show', finishTypeId: 'endless' });
+  bridge.setSceneCombo({ stageId: 'over-sea', eventId: 'show', finaleId: 'none' });
   assert.equal(bridge.getQueuedCommandCount(), 2);
 
   await flushAsync();
@@ -1017,37 +1019,38 @@ test('setSceneCombo queues before ready in FIFO order, dispatches post-ready, an
   assert.equal(calls[0].method, 'setLightingMode');
   assert.equal(calls[1].method, 'setSceneCombo');
   assert.deepEqual(JSON.parse(calls[1].args[0] as string), {
-    locationId: 'over-sea',
-    raceTypeId: 'show',
-    finishTypeId: 'endless',
+    stageId: 'over-sea',
+    eventId: 'show',
+    finaleId: 'none',
   });
 
   // Dispatch immediately post-ready
-  bridge.setSceneCombo({ raceTypeId: 'race', finishTypeId: 'water-splash' });
+  bridge.setSceneCombo({ eventId: 'race', finaleId: 'water-splash' });
   assert.equal(calls.length, 3);
   assert.deepEqual(JSON.parse(calls[2].args[0] as string), {
-    raceTypeId: 'race',
-    finishTypeId: 'water-splash',
+    eventId: 'race',
+    finaleId: 'water-splash',
   });
 
-  // Emit stateChanged with Schema v4 scene composition fields
+  // Emit stateChanged with Schema v5 scene composition fields
   win.onPlayhouseGodotEvent?.(
     'stateChanged',
     JSON.stringify({
-      activePresetId: 'builtin-tv-rainbow',
-      locationId: 'over-sea',
-      raceTypeId: 'race',
-      finishTypeId: 'water-splash',
-      activeFinishBinding: 'native',
+      activeSceneId: 'builtin-tv-rainbow',
+      stageId: 'over-sea',
+      eventId: 'race',
+      finaleId: 'water-splash',
+      activeFinaleBinding: 'native',
     }),
   );
 
   const stateEv = events.find((e) => e.type === 'stateChanged');
   assert.ok(stateEv && stateEv.type === 'stateChanged');
-  assert.equal(stateEv.payload.locationId, 'over-sea');
-  assert.equal(stateEv.payload.raceTypeId, 'race');
-  assert.equal(stateEv.payload.finishTypeId, 'water-splash');
-  assert.equal(stateEv.payload.activeFinishBinding, 'native');
+  assert.equal(stateEv.payload.activeSceneId, 'builtin-tv-rainbow');
+  assert.equal(stateEv.payload.stageId, 'over-sea');
+  assert.equal(stateEv.payload.eventId, 'race');
+  assert.equal(stateEv.payload.finaleId, 'water-splash');
+  assert.equal(stateEv.payload.activeFinaleBinding, 'native');
 
   bridge.dispose();
 });

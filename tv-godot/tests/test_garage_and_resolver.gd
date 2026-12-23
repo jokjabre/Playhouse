@@ -10,101 +10,96 @@ func run_tests(assert_fn: Callable) -> void:
 
 
 func _test_slot_sanitization_and_driver_uniqueness(assert_fn: Callable) -> void:
-	var legacy := PresetLoader.from_dict_sanitized({
-		"fleetId": "custom",
-		"carCount": 2,
-		"customFleetSlots": [
-			{
-				"chassis": "police-cruiser",
-				"paintHex": "#102030",
-				"accentHex": "#FFFFFF",
-				"livery": "police",
-				"lightbar": "police-rb",
-				"sirenKind": "police",
-				"isDriver": true,
-				"fieldModes": {
-					"lightbar": "random-active",
-					"sirenKind": "match-lightbar",
-					"chassis": "invalid-mode"
+	var legacy := SceneLoader.from_dict_sanitized({
+		"toyBox": {
+			"fleetId": "custom",
+			"carCount": 2,
+			"customFleetSlots": [
+				{
+					"chassis": "police-cruiser",
+					"paintHex": "#102030",
+					"accentHex": "#FFFFFF",
+					"livery": "police",
+					"emergencyGear": "police",
+					"slotMode": "random-emergency",
+					"isDriver": true
+				},
+				{
+					"chassis": "twin-mill",
+					"paintHex": "#AA0000",
+					"accentHex": "#FFFF00",
+					"livery": "flames",
+					"emergencyGear": "none",
+					"isDriver": true
 				}
-			},
-			{
-				"chassis": "twin-mill",
-				"paintHex": "#AA0000",
-				"accentHex": "#FFFF00",
-				"livery": "flames",
-				"lightbar": "none",
-				"sirenKind": "none",
-				"isDriver": true
-			}
-		]
-	}, PresetLoader.get_default_factory_preset())
+			]
+		}
+	}, SceneLoader.get_default_factory_scene())
 
 	assert_fn.call(legacy.custom_fleet_slots.size() == 2, "Custom fleet slots parsed")
 	var s0 := legacy.custom_fleet_slots[0]
 	var s1 := legacy.custom_fleet_slots[1]
 	assert_fn.call(s0.wheels == "chrome-5spoke", "Legacy slot defaults wheels")
-	assert_fn.call(s0.window_tint_hex == "#0F1B2E", "Legacy slot defaults windowTintHex")
+	assert_fn.call(s0.emergency_gear == "police", "Slot preserves unified emergencyGear")
+	assert_fn.call(s0.slot_mode == "random-emergency", "Slot preserves valid slotMode")
 	assert_fn.call(s0.is_driver and not s1.is_driver, "isDriver enforces first-wins uniqueness")
-	assert_fn.call(s0.field_modes.get("lightbar", "") == "random-active", "Valid fieldMode preserved")
-	assert_fn.call(not s0.field_modes.has("chassis"), "Invalid fieldMode stripped")
 	assert_fn.call(FleetPresets.fleet_has_emergency_vehicles("custom", [s1]) == false, "Non-emergency slot reports false")
-	s1.field_modes["lightbar"] = "random-active"
-	assert_fn.call(FleetPresets.fleet_has_emergency_vehicles("custom", [s1]) == true, "Randomized lightbar reports emergency fleet true")
+	s1.slot_mode = "random-emergency"
+	assert_fn.call(FleetPresets.fleet_has_emergency_vehicles("custom", [s1]) == true, "random-emergency slotMode reports emergency fleet true")
 
 
 func _test_slot_resolver_modes(assert_fn: Callable) -> void:
-	var slot := PresetTypes.CustomFleetSlotData.new().from_dict({
+	var slot := SceneTypes.CustomFleetSlotData.new().from_dict({
 		"name": "Patrol Unit",
 		"chassis": "twin-mill",
 		"paintHex": "#112233",
 		"accentHex": "#FFFFFF",
 		"livery": "clean",
 		"wheels": "chrome-5spoke",
-		"windowTintHex": "#0F1B2E",
-		"hasSunroof": false,
-		"weightBias": 0.25,
-		"gripBias": 0.75,
-		"downforceBias": 0.5,
-		"lightbar": "none",
-		"sirenKind": "none",
-		"fieldModes": {
-			"chassis": "random-emergency",
-			"paintHex": "random-all",
-			"livery": "random-styled",
-			"lightbar": "random-active",
-			"sirenKind": "match-lightbar",
-			"weightBias": "random-all"
-		}
+		"emergencyGear": "none",
+		"slotMode": "random-emergency"
 	})
 	var rng := DeterministicRng.new(777)
 	var resolved := CarSlotResolver.resolve_slot(slot, rng, 0)
-	assert_fn.call(resolved.chassis in CarSlotResolver.EMERGENCY_CHASSIS_IDS, "random-emergency resolves emergency chassis")
-	assert_fn.call(resolved.livery in CarSlotResolver.STYLED_LIVERY_IDS, "random-styled excludes clean")
-	assert_fn.call(resolved.lightbar in CarSlotResolver.ACTIVE_LIGHTBAR_IDS, "random-active lightbar excludes none")
-	assert_fn.call(
-		resolved.siren_kind == str(CarSlotResolver.LIGHTBAR_TO_SIREN.get(resolved.lightbar, "none")),
-		"match-lightbar matches resolved lightbar"
-	)
-	assert_fn.call(resolved.paint_hex.begins_with("#") and resolved.paint_hex.length() == 7, "random-all paintHex emits valid hex")
-	assert_fn.call(is_equal_approx(resolved.grip_bias, 0.75), "fixed gripBias preserved")
+	var catalog := SceneCatalogLoader.load_catalog()
+	var emergency_ids := catalog.get_chassis_ids_for_tag("emergency")
+	assert_fn.call(emergency_ids.has(resolved.chassis), "random-emergency resolves emergency chassis")
+	assert_fn.call(resolved.emergency_gear != "none", "random-emergency assigns active emergencyGear")
+	assert_fn.call(resolved.paint_hex.begins_with("#") and resolved.paint_hex.length() == 7, "resolved paintHex emits valid hex")
+
+	var racer_slot := SceneTypes.CustomFleetSlotData.new().from_dict({
+		"name": "Racer Unit",
+		"chassis": "police-cruiser",
+		"paintHex": "#112233",
+		"accentHex": "#FFFFFF",
+		"livery": "police",
+		"wheels": "chrome-5spoke",
+		"emergencyGear": "police",
+		"slotMode": "random-racer"
+	})
+	var racer_resolved := CarSlotResolver.resolve_slot(racer_slot, rng, 1)
+	var racer_ids := catalog.get_chassis_ids_for_tag("racer")
+	assert_fn.call(racer_ids.has(racer_resolved.chassis), "random-racer resolves racer chassis")
+	assert_fn.call(racer_resolved.emergency_gear == "none", "random-racer clears emergencyGear")
 
 
 func _test_starting_grid_driver_and_tuning(assert_fn: Callable) -> void:
-	var preset := PresetLoader.from_dict_sanitized({
-		"fleetId": "custom",
-		"carCount": 3,
-		"customFleetSlots": [
-			{"chassis": "twin-mill", "paintHex": "#FF0000", "accentHex": "#FFFFFF", "livery": "clean", "lightbar": "none", "sirenKind": "none", "weightBias": 0.1},
-			{"chassis": "police-cruiser", "paintHex": "#0000FF", "accentHex": "#FFFFFF", "livery": "police", "lightbar": "police-rb", "sirenKind": "police", "weightBias": 0.9, "isDriver": true},
-			{"chassis": "baja-gt", "paintHex": "#00FF00", "accentHex": "#000000", "livery": "flames", "lightbar": "none", "sirenKind": "none"}
-		]
-	}, PresetLoader.get_default_factory_preset())
-	var course := TrackGenerator.resolve_course("loop-canyon", "random", 4242)
-	var racers := StartingGrid.build_starting_grid(course, preset, DeterministicRng.new(99))
+	var scene := SceneLoader.from_dict_sanitized({
+		"toyBox": {
+			"fleetId": "custom",
+			"carCount": 3,
+			"customFleetSlots": [
+				{"chassis": "twin-mill", "paintHex": "#FF0000", "accentHex": "#FFFFFF", "livery": "clean", "emergencyGear": "none"},
+				{"chassis": "police-cruiser", "paintHex": "#0000FF", "accentHex": "#FFFFFF", "livery": "police", "emergencyGear": "police", "isDriver": true},
+				{"chassis": "baja-gt", "paintHex": "#00FF00", "accentHex": "#000000", "livery": "flames", "emergencyGear": "none"}
+			]
+		}
+	}, SceneLoader.get_default_factory_scene())
+	var course := TrackGenerator.resolve_course("mixed", "random", 4242)
+	var racers := StartingGrid.build_starting_grid(course, scene, DeterministicRng.new(99))
 	assert_fn.call(racers.size() == 3, "Grid builds 3 racers")
 	assert_fn.call(not racers[0].is_player and racers[1].is_player and not racers[2].is_player, "Pinned slot 1 becomes is_player")
-	assert_fn.call(is_equal_approx(racers[1].customization.weight_bias, 0.9), "Custom slot fixed weightBias not overwritten by legacy randomizer")
+	assert_fn.call(racers[1].customization.chassis == "police-cruiser", "Driver chassis preserved on grid")
 
 
 func _test_garage_camera_rig(assert_fn: Callable) -> void:
@@ -134,13 +129,11 @@ func _test_garage_lifecycle(assert_fn: Callable) -> void:
 		"paintHex": "#FF5A0A",
 		"accentHex": "#FFFFFF",
 		"livery": "rally-stripes",
-		"windowTintHex": "#123456",
-		"lightbar": "none",
-		"sirenKind": "none"
+		"emergencyGear": "none"
 	}, {"lightingMode": "day"})
 	assert_fn.call(ok and director.in_garage, "enter_garage activates showroom")
 	assert_fn.call(director.racers.is_empty() and director.course == null, "enter_garage frees race state")
-	director.load_preset({"locationId": "bedroom", "fleetId": "all-police", "carCount": 4})
-	assert_fn.call(director.in_garage and director.course == null, "load_preset during garage does not rebuild race")
+	director.load_scene({"toyBox": {"fleetId": "all-police", "carCount": 4}})
+	assert_fn.call(director.in_garage and director.course == null, "load_scene during garage does not rebuild race")
 	director.exit_garage()
-	assert_fn.call(not director.in_garage and director.course != null and director.racers.size() == 4, "exit_garage rebuilds fresh race with updated preset")
+	assert_fn.call(not director.in_garage and director.course != null and director.racers.size() == 4, "exit_garage rebuilds fresh race with updated scene")

@@ -7,24 +7,25 @@ or changing React ↔ Godot settings synchronization.
 
 Each setting has one canonical home:
 
-- Picked from catalog & saved in show → **Lineup**
-  (left panel / modal)
-- Hand-tuned (sliders, builders, rigs, seeds) & saved in show →
-  **Workshop** (right docked inspector)
-- Device preference, not in preset → **Settings**
+- Picked from catalog & saved in scene → **Scenes**
+  (full-screen visual picker)
+- Hand-tuned (4 Pillars, Roll/Lock, chips, seeds) & saved in scene →
+  **Workshop** (slide-over live-preview drawer)
+- Device preference, not in scene → **Settings**
   (gear modal / TV & Devices modal)
 - Ribbon / toolbar → live shortcuts only (never the sole home)
 
 Surfaces:
 
 - **Top Toolbar:** high-frequency live controls & 1-click launchers
-- **Shows & Community Panel (Lineup):** preset discovery,
-  management, community sharing
-- **Studio Inspector / Workshop:** deep show configuration and live
-  tuning; tabs: Track, Cars (`FleetTab.tsx`), Physics, Look, Camera
+- **Full-Screen `Scenes` Picker:** visual card discovery,
+  vibe filters, community sharing, Surprise Mix
+- **Live-Preview `Workshop` Drawer:** 4-pillar configuration
+  (Stage & Look, Event & Finale, Toy Box, Camera & Drive)
+  plus `?dev=1`-gated Dev Lab
 - **Settings & TV / Devices Modal:** device preferences, remote
   pairing, Send to TV, TV Auto-Variety, Auto-Hide HUD, APK download
-- **3D Garage Showroom:** custom pack & per-car editing
+- **3D Garage Showroom:** single car & pack editor on spinning turntable
 
 Do not create a second home for an existing setting.
 Consolidate duplicates into the canonical surface instead.
@@ -37,7 +38,7 @@ Consolidate duplicates into the canonical surface instead.
     `customTrack` sliders.
   - Wiring lives in `src/godot/useGodotBridgeSync.ts`.
 - Debounce color pickers (`COLOR_PICKER_DEBOUNCE_MS = 120 ms` in
-  `src/ui/controls/VisualsControl.tsx`) before repainting
+  `src/ui/controls/VisualThemePicker.tsx`) before repainting
   track/scene textures.
   - Cap `_track_tex_cache` (max 24 entries, LRU eviction) in
     `tv-godot/src/rendering/track/track_materials.gd`.

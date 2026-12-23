@@ -13,10 +13,9 @@
 - **Default Livery & Wheels:** `clean` / `chrome-5spoke`
   ↳ Livery: `clean` | `rally-stripes` | `flames` | `checkered` | `police` | `fire-rescue` | `ambulance` | `NEW: ...`
   ↳ Wheels: `chrome-5spoke` | `gold-mesh` | `aero-disc` | `redline` | `NEW: ...`
-- **Emergency Gear:** Lightbar `none`, Siren `none`
-  ↳ Lightbar: `none` | `police-rb` | `fire-red` | `ambulance-rbw` | `amber-hazard`
-  ↳ Siren: `none` | `police` | `fire` | `ambulance`
-- **Default Physics Biases (`0..1`):** Weight `0.5`, Grip `0.5`, Downforce `0.5`
+- **Emergency Gear:** `none`
+  ↳ Options: `none` | `police` | `fire` | `ambulance` | `hazard` *(lightbar implies matching siren)*
+- **Base Chassis Physics:** `mass`, `drag`, `downforce`, `grip` *(wheels are 100% cosmetic; no per-car bias sliders)*
 - **Asset Path:** `<procedural CarMeshBuilder | external .glb import>` *(consult `.instructions/Knowledgebase.md`)*
 - **New Bricks Needed:** None
 - **Propagation & Opt-In Checklist:**
@@ -72,4 +71,23 @@
 - **New Bricks Needed:** None
 - **Propagation & Opt-In Checklist:**
   - [ ] Added sound pack ID to `CATALOG.md` (Section 0) and `scene.template.md` (`Sound Pack` `↳ Options:`).
-  - [ ] Registered in `SoundPackRegistry`, `contracts/show-preset.schema.json`, and Studio/Remote audio pickers.
+  - [ ] Registered in `SoundPackRegistry`, `tv-godot/assets/contracts/scene-catalog.json`, and Studio/Remote audio pickers.
+
+---
+
+## Option E — New Physics Profile (`<profile-id>`)
+
+- **Display Name / Short Label:** `<Name>`
+- **Sparse Delta over `defaults.physics`:** *(decoupled from playback `simSpeed`)*
+- **Tags:** `[]`
+
+## Option F — New Look Theme (`<theme-id>`)
+
+- **Display Name / Lighting Mode:** `<Name>` / `day` | `sunset` | `night`
+- **Clear Track:** `true` | `false` *(single boolean replacing legacy track/loop/rail flags)*
+- **Sparse Visual Delta over `defaults.physics`:** `visualExposure`, `visualBloom`, colors, etc.
+
+## Option G — New Toy Box Kit (`<toy-box-id>`)
+
+- **Display Name / Description / Tags:** `<Name>`
+- **Sub-Fragment IDs:** `trackStyleId`, `length`, `width`, `elevation`, `fleetId`, `carCount`, `soundPackId`, `physicsProfileId`, `lookThemeId`, `cameraMode`, `sirenMode`, `emergencyLightsEnabled`, `simSpeed`

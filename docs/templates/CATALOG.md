@@ -1,14 +1,15 @@
 # Playhouse Fragment Catalog & Vocabulary
 
-Single source of truth for the concrete building blocks, capability traits, and filter grammar shared across all 4 Playhouse pillars (**Stage**, **Event**, **Finish**, **Toy Box**) and curated **Scenes**.
+Single source of truth for the concrete building blocks, capability traits, and filter grammar shared across all 4 Playhouse pillars (**Stage**, **Event**, **Finale**, **Toy Box**) and curated **Scenes**.
+Canonical machine-readable contract: `tv-godot/assets/contracts/scene-catalog.json` (v5), imported directly by TypeScript (`@contracts/*`) and Godot (`res://assets/contracts/*`).
 
 ## Architecture Principles
 
 - **4 Orthogonal Pillars:**
   1. **Stage** (Where) — location, spatial bounds, obstacles, capabilities, lighting, camera hints.
   2. **Event** (What Happens) — rules, fluid envelope, pacing, AI/physics overrides, scoring, camera focus.
-  3. **Finish** (Visual Finale) — post-finish sequence, endcap geometry, adaptive prop rig, finish camera beat.
-  4. **Toy Box** (Cast & Flavor) — cars/chassis, themed fleet packs, track styles, audio/visual flavor.
+  3. **Finale** (Visual Finale) — post-run sequence, endcap geometry, adaptive prop rig, finale camera beat.
+  4. **Toy Box** (Cast & Flavor) — cars/chassis, themed fleet packs, track styles, sound packs, 5 physics profiles, look themes, reusable Toy Box kits.
 - **Fluid Envelope:** Events constrain only what must be true for gameplay to work. Everything inside the envelope stays free to inherit user choices or randomize.
 - **No Legacy Baggage:** Only hard constraints are **performance** (zero-GC 120 Hz physics, quality-tier car caps) and **visual identity / quality**.
 
@@ -29,7 +30,7 @@ Use these expressions anywhere a template constrains a catalog field:
 | `any` | Unrestricted (auto-adopts future additions) | `Track Style: any` |
 | `a` or `[a, b]` | Exact match(es) | `Width: single` · `Topology: [sprint, circuit]` |
 | `any(t1, t2)` | Must match all listed capability traits | `Track Style: any(has-turns, continuous-road)` |
-| `not [a, b]` | Excludes listed values (auto-adopts future additions) | `Finish: not [none]` |
+| `not [a, b]` | Excludes listed values (auto-adopts future additions) | `Finale: not [none]` |
 | `a..b` / `a..` / `..b` | Inclusive ordered range (Length, Width, Car Count) | `Length: medium..` · `Width: narrow..` |
 | `NEW: <id> — <desc>` | Escape hatch for a brick not yet in this catalog | `NEW: over-under — elevated bridge crossings` |
 
@@ -41,31 +42,37 @@ Use these expressions anywhere a template constrains a catalog field:
 
 | ID | Category | Capabilities | Default Lighting | Status |
 |---|---|---|---|---|
-| `over-sea` | `open` | `open-water`, `sky-open` | `day` | `verified` |
+| `over-sea` | `open` | `open-water`, `sky-open`, `outdoor`, `unbounded` | `day` | `verified` |
 
-*(Capabilities are traits matched by Finishes & Events. Declare new stage capabilities via `NEW:` when adding a Stage — e.g. `indoor`, `flat-floor`, `shelving-wall`, `furniture-obstacles`.)*
+*(Capabilities are traits matched by Finales & Events. Declare new stage capabilities via `NEW:` when adding a Stage — e.g. `indoor`, `flat-floor`, `shelving-wall`, `furniture-obstacles`.)*
 
 ### Registered Events
 
-| ID | Name | Topology | Status |
-|---|---|---|---|
-| `race` | Pack Race | `sprint` | `verified` |
-| `show` | Spotlight Show | `sprint` | `verified` |
-| `circuit` | Circuit Race | `circuit` | `verified` |
-| `endless` | Endless Cruise | `endless` | `verified` |
+| ID | Name | Topology | Tags | Status |
+|---|---|---|---|---|
+| `race` | Pack Race | `sprint` | `competitive`, `pack` | `verified` |
+| `show` | Spotlight Show | `sprint` | `solo`, `showcase` | `verified` |
+| `circuit` | Circuit Race | `circuit` | `competitive`, `pack`, `laps` | `verified` |
+| `endless` | Endless Run | `endless` | `chill`, `infinite` | `verified` |
 
-### Registered Fleet Packs & Sound Packs
+### Registered Toy Box Building Blocks (`verified`)
 
-- **Fleet Packs (`verified`):** `rainbow` · `police-chase` · `fire-rescue` · `emergency-mix` · `muscle-monster` · `all-police` · `christmas-campers` *(plus `custom`)*
-- **Sound Packs (`verified`):** `plastic-toy` · `diecast-metal` · `real-cars`
+- **Fleet Packs:** `rainbow` · `police-chase` · `fire-rescue` · `emergency-mix` · `muscle-monster` · `all-police` · `christmas-campers` *(plus `custom`)*
+- **Sound Packs:** `plastic-toy` · `diecast-metal` · `real-cars`
+- **Physics Profiles (5):** `classic` (*Classic Toy*) · `big-air` (*Big Air*) · `glued-rails` (*Glued Rails*) · `bouncy-chaos` (*Bouncy Chaos*) · `free-physics` (*Free Physics*)
+- **Playback Speed (`simSpeed`):** `0.25×` Toddler · `0.5×` Slow · `0.75×` Chill · `1.0×` Normal *(default)* · `1.25×` Fast · `1.5×` Turbo *(baked `BASE_TIME_SCALE = 0.78`)*
+- **Look Themes (own `clearTrack`):** `bright-toybox` · `golden-sunset` · `night-glow` · `spectraflame` · `cyan-crystal` · `solid-orange` · `holiday-crimson`
+- **Cosmetic Wheels:** 100% cosmetic (physics derives strictly from `chassis.physics` in `scene-catalog.json`).
+- **Unified Emergency Gear:** `none` · `police` · `fire` · `ambulance` · `hazard` (lightbar implies matching siren).
+- **Slot Mode:** `fixed` · `random-paint` · `random-car` · `random-racer` · `random-emergency`.
 
 ## 1. Track Topology
 
 | ID | Traits | Status | Description |
 |---|---|---|---|
-| `sprint` | `ribbon`, `has-finish`, `single-run` | `verified` | Point-to-point track from start gate to finish line. |
-| `circuit` | `ribbon`, `has-finish`, `looping` | `verified` | Closed-loop lap track with optional tangent-matched finish spur. |
-| `endless` | `ribbon`, `infinite` | `verified` | Infinite streamed track pruned behind the pack; no finish line. |
+| `sprint` | `ribbon`, `has-finale`, `single-run` | `verified` | Point-to-point track from start gate to finale line. |
+| `circuit` | `ribbon`, `has-finale`, `looping` | `verified` | Closed-loop lap track with optional tangent-matched finale spur. |
+| `endless` | `ribbon`, `infinite` | `verified` | Infinite streamed track pruned behind the pack; no finale line. |
 
 ## 2. Track Style
 
@@ -108,14 +115,14 @@ Use these expressions anywhere a template constrains a catalog field:
 | `rolling` | `verified` | Undulating ups & downs around a steady band (`circuit` / `endless` natural profile). |
 | `flat` | `verified` | Level deck with minimal verticality (drift, highway, indoor floors). |
 
-## 4. Finish Types
+## 4. Finale Types
 
 | ID | Traits | Status | Description |
 |---|---|---|---|
 | `water-splash` | `chaotic`, `launch-endcap` | `verified` *(native)* / `unverified` *(adaptive tank)* | Plunge/launch into open water (`open-water` native, verified) or adaptive splash tank (`water-canister` code exists, never tested live on a dry stage). |
-| `photoshoot-stop` | `clean-stop`, `display` | `verified` | Assisted braking onto spotlight pad with hero camera beat. |
+| `photoshoot-stop` | `clean-stop`, `display`, `runway-endcap` | `verified` | Assisted braking onto spotlight pad with hero camera beat. |
 | `shelf-slot` | `clean-stop`, `display`, `launch-endcap` | `verified` *(adaptive)* / `unverified` *(native wall)* | Scripted arc into numbered collector shelf slot (adaptive shelf verified on `over-sea`; native `shelving-wall` binding untested on an indoor stage). |
-| `none` | *(none)* | `verified` | No finish line / no finale rig (`endless` or survival-only). Use `not [none]` to require a finale. |
+| `none` | *(none)* | `verified` | No finale line / no finale rig (`endless` or survival-only). Use `not [none]` to require a finale. |
 
 ## 5. Cast (Car Count, Visual Tags & Groups)
 
@@ -210,7 +217,7 @@ Use these expressions anywhere a template constrains a catalog field:
 
 | Sub-Rule | Values & Status |
 |---|---|
-| **Camera Mode** | `auto` (`verified` — feature-aware Mixed Director using track & event shot biases) · `tv` (`verified`) · `chase` (`verified`) · `front` (`verified`) · `flyby` (`verified`) · `hood` (`verified`) · `custom` (`verified`) |
+| **Camera Mode** | `auto` (`verified` — labeled **Auto**, feature-aware Mixed Director using track & event shot biases) · `tv` (`verified`) · `chase` (`verified`) · `front` (`verified`) · `flyby` (`verified`) · `hood` (`verified`) · `custom` (`verified`) |
 | **Camera Focus** | `pack-or-player` (`verified`, default) · `active-solo` (`verified`) · `chase-pair` (`verified`) · `bubble-last` (`verified`) · `action-leader` (`verified`) |
 | **Manual Drive** | `supported` (`verified`, default; optional `default-player-group`) · `spectate-only` (`verified`) |
 | **HUD & Audio** | `standard` (`verified`, default) · `lap-counter` (`verified`) · `countdown` (`verified`) · `score-feed` (`verified`) · `group-status` (`verified`) |

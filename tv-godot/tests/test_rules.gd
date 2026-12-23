@@ -47,33 +47,32 @@ func _test_rule_registry_resolution(assert_fn: Callable) -> void:
 	assert_fn.call(reg.get_rule_set("circuit").get_id() == "circuit", "EventRuleRegistry resolves circuit")
 	assert_fn.call(reg.get_rule_set("unknown-xyz").get_id() == "race", "Unknown race_type_id falls back to race")
 
-	var show_preset := PresetLoader.get_default_factory_preset()
-	show_preset.race_type_id = ""
-	show_preset.start_mode = "show"
+	var show_scene := SceneLoader.get_default_factory_scene()
+	show_scene.event_id = "show"
 	assert_fn.call(
-		reg.get_rule_set_for_preset(show_preset).get_id() == "show",
-		"get_rule_set_for_preset respects legacy start_mode='show'"
+		reg.get_rule_set_for_scene(show_scene).get_id() == "show",
+		"get_rule_set_for_scene resolves show event"
 	)
 
-	var circuit_preset := PresetLoader.get_default_factory_preset()
-	circuit_preset.race_type_id = "circuit"
+	var circuit_scene := SceneLoader.get_default_factory_scene()
+	circuit_scene.event_id = "circuit"
 	assert_fn.call(
-		reg.get_rule_set_for_preset(circuit_preset).get_required_topology() == "closed-circuit",
-		"CircuitRuleSet requires closed-circuit topology"
+		reg.get_rule_set_for_scene(circuit_scene).get_required_topology() == "circuit",
+		"CircuitRuleSet requires circuit topology"
 	)
 
 
 func _test_modifiers_and_collision_hook(assert_fn: Callable) -> void:
 	var course := TrackGenerator.resolve_course("speedway", "random", 104729, 1, 2, null)
-	var preset := PresetLoader.get_default_factory_preset()
-	preset.car_count = 2
-	var base_side_slide: float = preset.physics.side_slide_scale
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.car_count = 2
+	var base_side_slide: float = scene.physics.side_slide_scale
 
 	# Compare lateral slip / yaw response with and without _MockDriftBrawlRuleSet
 	var rng_a := DeterministicRng.new(42)
-	var racers_base := StartingGrid.build_starting_grid(course, preset, rng_a, null, 2)
+	var racers_base := StartingGrid.build_starting_grid(course, scene, rng_a, null, 2)
 	var rng_b := DeterministicRng.new(42)
-	var racers_mod := StartingGrid.build_starting_grid(course, preset, rng_b, null, 2)
+	var racers_mod := StartingGrid.build_starting_grid(course, scene, rng_b, null, 2)
 
 	# Place the 2 cars right next to each other moving fast with closing lateral velocity
 	for list in [racers_base, racers_mod]:
@@ -96,14 +95,14 @@ func _test_modifiers_and_collision_hook(assert_fn: Callable) -> void:
 	p_base.sub_dt = 1.0 / 120.0
 	p_base.racers = racers_base
 	p_base.course = course
-	p_base.physics_config = preset.physics
+	p_base.physics_config = scene.physics
 	p_base.auto_pilot = true
 
 	var p_mod := SimulationStep.SubStepParams.new()
 	p_mod.sub_dt = 1.0 / 120.0
 	p_mod.racers = racers_mod
 	p_mod.course = course
-	p_mod.physics_config = preset.physics
+	p_mod.physics_config = scene.physics
 	p_mod.auto_pilot = true
 	p_mod.rule_set = mock_rule
 
@@ -118,7 +117,7 @@ func _test_modifiers_and_collision_hook(assert_fn: Callable) -> void:
 				max_takedown_event = maxf(max_takedown_event, ev[SimulationStep.EVENT_STRIDE + 8])
 
 	assert_fn.call(
-		absf(preset.physics.side_slide_scale - base_side_slide) < 1e-6,
+		absf(scene.physics.side_slide_scale - base_side_slide) < 1e-6,
 		"PhysicsModifierData never mutates base PhysicsConfigData"
 	)
 	assert_fn.call(
@@ -195,15 +194,15 @@ func _test_circuit_multi_lap_and_events(assert_fn: Callable) -> void:
 
 	var bp := OverSeaBlueprint.create()
 	var circuit := TrackCircuitBuilder.build_circuit(bp, "anything", 2, 91919, "", "", "", "", true)
-	var preset := PresetLoader.get_default_factory_preset()
-	preset.race_type_id = "circuit"
-	preset.car_count = 2
-	preset.rule_config = {"laps": 2}
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.event_id = "circuit"
+	scene.car_count = 2
+	scene.rule_config = {"laps": 2}
 
 	var rng := DeterministicRng.new(91919)
-	var racers := StartingGrid.build_starting_grid(circuit, preset, rng, null, 2)
+	var racers := StartingGrid.build_starting_grid(circuit, scene, rng, null, 2)
 	var circuit_rule := BuiltinRuleSets.CircuitRuleSet.new()
-	circuit_rule.prepare_grid(racers, circuit, preset.rule_config)
+	circuit_rule.prepare_grid(racers, circuit, scene.rule_config)
 
 	var lead := racers[0] as StartingGrid.GridRacerState
 	var trail := racers[1] as StartingGrid.GridRacerState
@@ -220,10 +219,10 @@ func _test_circuit_multi_lap_and_events(assert_fn: Callable) -> void:
 	params.sub_dt = 1.0 / 120.0
 	params.racers = racers
 	params.course = circuit
-	params.physics_config = preset.physics
+	params.physics_config = scene.physics
 	params.auto_pilot = true
 	params.rule_set = circuit_rule
-	params.rule_config = preset.rule_config
+	params.rule_config = scene.rule_config
 
 	var saw_lap_event: bool = false
 	for step_i in range(40):

@@ -7,9 +7,9 @@
   ↳ Stage IDs: `over-sea` | Lighting: `day` | `sunset` | `night`
 - **Event:** `race`
   ↳ Event IDs: `race` | `show` | `circuit` | `endless` (plus optional `ruleConfig` overrides, e.g., `laps: 3`)
-- **Finish:** `water-splash`
-  ↳ Finish IDs: `water-splash` | `photoshoot-stop` | `shelf-slot` | `none` (plus optional `finishConfig`)
-- **Toy Box:**
+- **Finale:** `water-splash`
+  ↳ Finale IDs: `water-splash` | `photoshoot-stop` | `shelf-slot` | `none` (plus optional `finaleConfig`)
+- **Toy Box:** *(interchangeable: `"<toyBoxId>"`, `{ id: "<toyBoxId>", ...overrides }`, or inline sub-values)*
   - **Track Style:** `mixed`
     ↳ Options: `mixed` | `hill-jumps` | `stunts` | `flow` | `twisty` | `highway` | `custom`
   - **Length:** `medium`
@@ -27,4 +27,4 @@
 - **Card Metadata (Optional):** Tags `[]`, Accent `#E87A3E`, Badge `""`
 
 ## Verification Checklist
-- [ ] Chosen Stage, Event, Finish, and Toy Box settings satisfy every envelope constraint without silent fallback surprises.
+- [ ] Chosen Stage, Event, Finale, and Toy Box settings satisfy every envelope constraint without silent fallback surprises.

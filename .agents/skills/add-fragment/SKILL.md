@@ -2,7 +2,7 @@
 name: add-fragment
 description: >-
   Use when designing or adding any Playhouse content fragment — a Stage
-  (location), Event (game/race mode), Finish (finale rig), Toy Box item
+  (location), Event (game/race mode), Finale (finale rig), Toy Box item
   (car chassis, fleet pack, or track style), or a complete Scene combining
   them — using the 4-pillar architecture and templates under docs/templates/.
 ---
@@ -23,7 +23,7 @@ Determine which fragment(s) the user is creating:
 
 - **Stage** (`docs/templates/stage.template.md`) — Location, bounds, obstacles, capabilities, lighting, camera hints
 - **Event** (`docs/templates/event.template.md`) — Rules, fluid envelope, pacing, AI/physics overrides, scoring, camera focus
-- **Finish** (`docs/templates/finish.template.md`) — Visual/physical finale, endcap geometry, native/adaptive binding, settle rule
+- **Finale** (`docs/templates/finale.template.md`) — Visual/physical finale, endcap geometry, native/adaptive binding, settle rule
 - **Toy Box** (`docs/templates/toy-box.template.md`) — Car chassis, fleet pack, or track style
 - **Scene** (`docs/templates/scene.template.md`) — Curated showcase snapping the 4 pillars together
 
@@ -53,7 +53,7 @@ Fill in the template(s) concisely:
   dormant Godot code works out of the box; include explicit live testing
   and visual tuning in the implementation plan.
 - Grill the user on any ambiguity, deadlock (e.g., `one-by-one` with
-  `Finish: none`), or missing constraint before writing code.
+  `Finale: none`), or missing constraint before writing code.
 
 Wait for user approval of the spec before implementing (unless the user
 explicitly asked to go straight to implementation).
@@ -70,7 +70,7 @@ Do **not** consider any fragment addition complete until every step below is che
 |---|---|
 | **Stage** or Stage capability | `CATALOG.md` (Section 0) · `stage.template.md` · `event.template.md` (`Stage`) · `finish.template.md` (`Native Stage Capability`) · `scene.template.md` (`Stage`) |
 | **Event** | `CATALOG.md` (Section 0) · `scene.template.md` (`Event`) |
-| **Finish** or Finish trait | `CATALOG.md` (Section 4) · `event.template.md` (`Finish`) · `finish.template.md` (`Traits`) · `scene.template.md` (`Finish`) |
+| **Finale** or Finale trait | `CATALOG.md` (Section 4) · `event.template.md` (`Finale`) · `finale.template.md` (`Traits`) · `scene.template.md` (`Finale`) |
 | **Track Style** or Style trait | `CATALOG.md` (Section 2) · `event.template.md` (`Track Style`) · `toy-box.template.md` (Option C) · `scene.template.md` (`Track Style`) |
 | **Car Chassis** or Visual Tag | `CATALOG.md` (Section 5) · `toy-box.template.md` (Options A & B) · `event.template.md` (`Cast Groups`, if new tag) |
 | **Fleet Pack** or **Sound Pack** | `CATALOG.md` (Section 0) · `scene.template.md` (`Fleet` / `Sound Pack`) |
@@ -78,7 +78,7 @@ Do **not** consider any fragment addition complete until every step below is che
 | **Postponed backlog item implemented** | Remove from `CATALOG.md` Postponed Backlog and add to its active section with accurate status tag |
 
 3. **Run the Opt-In Review against existing fragments:**
-   - Inspect existing fragments (`contracts/scene-catalog.json`, `EventRuleSet`s, `FinishController`s, `LocationBlueprint`s) for explicit allow/exclude lists or native/adaptive bindings.
+   - Inspect existing fragments (`tv-godot/assets/contracts/scene-catalog.json`, `EventRuleSet`s, `FinaleController`s, `LocationBlueprint`s) for explicit allow/exclude lists or native/adaptive bindings.
    - Present every affected existing fragment to the user and explicitly ask whether it should opt in, stay excluded, or gain a native binding.
 
 ## 5. Implementation Handoff (When Approved)
@@ -89,7 +89,7 @@ Before editing code, read the relevant `.instructions/` files per root
 - 3D / Godot / physics / camera / track / shader work → `.instructions/Godot.md`
 - Vehicle models / MultiMesh / `.glb` / shaders → `.instructions/Knowledgebase.md`
 - Cross-runtime contracts (`contracts/`, `src/godot/`, `src/storage/`) → `.instructions/Extending.md`
-- Finish rigs / endcaps / `Show` handoff → `.instructions/Finish.md`
+- Finale rigs / endcaps / `Show` handoff → `.instructions/Finale.md`
 - Studio / Remote UI controls → `.instructions/Settings.md`
 
 During implementation:

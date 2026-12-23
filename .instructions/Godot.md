@@ -73,7 +73,7 @@ When changing anything inside `tv-godot/`:
 - Rebuild the Web export:
   - `./scripts/gis-godot.sh build-web`
   - or `./docker/godot-android/build-web.sh`
-- For finish/camera/Show Mode work, review `.instructions/Finish.md`.
+- For finale/camera/Show Mode work, review `.instructions/Finale.md`.
 
 ### Essential-Only Testing Policy
 
@@ -82,7 +82,7 @@ Only create or update `tv-godot/tests/test_<module>.gd`
 when a change touches:
 
 - Cross-Runtime Contracts & Serialization Boundaries:
-  - `preset_loader.gd`
+  - `scene_loader.gd`
   - `web_bridge.gd`
   - Firestore typed-value serialization
   - `contracts/` parity

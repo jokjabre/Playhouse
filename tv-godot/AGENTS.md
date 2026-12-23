@@ -25,12 +25,12 @@ single-responsibility layers:
 | Core Physics | `src/core/physics/` | Headless simulation, driving controllers,<br>collisions, water/air/track steps | `core/types`, `core/math`,<br>`core/track`, `core/entities` |
 | Core World | `src/core/world/` | Pure location spatial blueprints,<br>anchors, obstacles & finish pad slots | `core/types`, `core/math`,<br>`core/track` |
 | Core Rules | `src/core/rules/` | Event rule sets, built-in rules,<br>and AI tactics | `core/types`, `core/math`,<br>`core/track`, `core/entities` |
-| Core Finishes | `src/core/finishes/` | Headless finish controllers, registries,<br>and kinematic slot arcs | `core/types`, `core/math`,<br>`core/track`, `core/entities`,<br>`core/world` |
+| Core Finales | `src/core/finales/` | Headless finale controllers, registries,<br>and kinematic slot arcs | `core/types`, `core/math`,<br>`core/track`, `core/entities`,<br>`core/world` |
 | Camera | `src/camera/` | Pure `RefCounted` camera math &<br>director smoothing (returns transforms/FOV;<br>`main.gd` applies to `Camera3D`) | `core/types`, `core/math`,<br>`core/track`, `core/physics` |
-| Rendering | `src/rendering/` | Godot 3D nodes, shaders,<br>`MultiMeshInstance3D`, `ArrayMesh`<br>(`environment/`, `track/`, `models/`,<br>`particles/`, `finishes/`, `garage/`) | `core/*`, `camera`,<br>Godot `Node3D` / `RenderingServer` |
+| Rendering | `src/rendering/` | Godot 3D nodes, shaders,<br>`MultiMeshInstance3D`, `ArrayMesh`<br>(`environment/`, `track/`, `models/`,<br>`particles/`, `finales/`, `garage/`) | `core/*`, `camera`,<br>Godot `Node3D` / `RenderingServer` |
 | Audio | `src/audio/` | `SoundPackRegistry` pre-baked WAV banks,<br>pooled native `AudioStreamPlayer`<br>SFX & sirens | `core/types`, `core/math`,<br>Godot Audio |
 | Cloud | `src/cloud/` | Pure `HTTPRequest` REST client for<br>Firebase Anonymous Auth &<br>Firestore `remote_rooms` | `core/types`,<br>Godot `HTTPRequest` |
-| App | `src/app/` | `show_director.gd`, `preset_loader.gd`,<br>pluggable `RunModeHandler` /<br>`FinishHandler` registries | `core/*`, `camera`,<br>`rendering`, `audio`, `cloud` |
+| App | `src/app/` | `show_director.gd`, `scene_loader.gd`,<br>pluggable `EventRuleSet` /<br>`FinaleController` registries | `core/*`, `camera`,<br>`rendering`, `audio`, `cloud` |
 | Web | `src/web/` | `JavaScriptBridge` adapter (`web_bridge.gd`)<br>and web controller matching `contracts/web-bridge.md` | `core/types`, `app`,<br>Godot `JavaScriptBridge` |
 | UI | `src/ui/` | 4K-crisp 10-foot presentation UI<br>(Pause/Next, Preset Cards, QR overlay) | `core/types`, `app`,<br>Godot `Control` |
 
@@ -38,7 +38,7 @@ single-responsibility layers:
 
 - `src/core/types/`, `src/core/math/`, `src/core/track/`,
   `src/core/entities/`, `src/core/physics/`, `src/core/world/`,
-  `src/core/rules/`, and `src/core/finishes/` MUST be
+  `src/core/rules/`, and `src/core/finales/` MUST be
   100% pure `RefCounted` GDScript.
   - Never import, extend, or reference `Node`, `SceneTree`,
     `RenderingServer`, `PhysicsServer3D`, or `AudioServer`.
@@ -104,8 +104,8 @@ Target hardware: Android TV
 Pipeline selection, required test runs, headless CLI safety,
 and testing policy live in [.instructions/Godot.md](../.instructions/Godot.md).
 
-For finish/camera/Show Mode work, also read
-[.instructions/Finish.md](../.instructions/Finish.md).
+For finale/camera/Show Mode work, also read
+[.instructions/Finale.md](../.instructions/Finale.md).
 
 For `contracts/` parity and preserving unknown JSON fields, see
 [.instructions/Layout.md](../.instructions/Layout.md).

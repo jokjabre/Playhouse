@@ -15,7 +15,7 @@ func _test_track_tex_cache_lru(assert_fn: Callable) -> void:
 	assert_fn.call(TrackMaterials._track_tex_cache_order.is_empty(), "Track texture cache order starts empty after clear")
 
 	var tm := TrackMaterials.new(2, "#000000")
-	var cfg := PresetTypes.PhysicsConfigData.new()
+	var cfg := SceneTypes.PhysicsConfigData.new()
 	var total_unique: int = 32
 	for i in range(1, total_unique):
 		cfg.visual_track_color = "#%06X" % i
@@ -82,7 +82,7 @@ func _test_car_materials_lighting_sync(assert_fn: Callable) -> void:
 	var wheel_mat := ShaderMaterial.new()
 	wheel_mat.shader = CarMaterials.CAR_WHEEL_SHADER
 
-	var cfg := PresetTypes.PhysicsConfigData.new()
+	var cfg := SceneTypes.PhysicsConfigData.new()
 	cfg.visual_sun_intensity = 0.35
 	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "day")
 	var sun_low: float = float(paint_mat.get_shader_parameter("sun_energy"))
@@ -132,11 +132,11 @@ func _test_car_materials_lighting_sync(assert_fn: Callable) -> void:
 
 func _test_car_player_tint_and_batching(assert_fn: Callable) -> void:
 	var builder := CarMeshBuilder.new()
-	var player := _make_racer("player", true, "apex-proto", "ambulance", true, "#7C4A0B")
-	var rival_same := _make_racer("rival-1", false, "apex-proto", "rally-stripes", false, "#5E1324")
-	var rival_other := _make_racer("rival-2", false, "twin-mill", "police", true, "#0D4F43")
+	var player := _make_racer("player", true, "apex-proto", "ambulance")
+	var rival_same := _make_racer("rival-1", false, "apex-proto", "rally-stripes")
+	var rival_other := _make_racer("rival-2", false, "twin-mill", "police")
 
-	builder.setup_pack([player, rival_same, rival_other], PresetTypes.PhysicsConfigData.new(), "day")
+	builder.setup_pack([player, rival_same, rival_other], SceneTypes.PhysicsConfigData.new(), "day")
 	assert_fn.call(builder.get_paint_batch_count() == 2, "Unified batching keeps 1 MultiMesh per unique chassis (2 for 3 cars)")
 	assert_fn.call(
 		is_equal_approx(float(builder._paint_shader_mat.get_shader_parameter("use_exact_window_tint")), 0.0),
@@ -178,9 +178,9 @@ func _test_car_player_tint_and_batching(assert_fn: Callable) -> void:
 
 
 func _test_santa_camper_chassis_mesh(assert_fn: Callable) -> void:
-	assert_fn.call("santa-camper" in DomainTypes.CHASSIS_IDS, "DomainTypes.CHASSIS_IDS includes santa-camper")
-	assert_fn.call(CarSpec.CHASSIS_SPEC_TABLE.has("santa-camper"), "CarSpec.CHASSIS_SPEC_TABLE includes santa-camper")
-	assert_fn.call(CarPresets.CHASSIS_METADATA.has("santa-camper"), "CarPresets.CHASSIS_METADATA includes santa-camper")
+	var catalog := SceneCatalogLoader.load_catalog()
+	assert_fn.call(catalog.get_chassis("santa-camper") != null, "SceneCatalog includes santa-camper")
+	assert_fn.call(CarSpec.compute_car_physics_spec(CarPresets.default_player_car()) != null, "CarSpec computes physics spec from catalog")
 
 	var cm := CarChassisCatalog.get_or_build_chassis_meshes("santa-camper")
 	assert_fn.call(cm != null and cm.paint_mesh != null, "santa-camper builds a unified ArrayMesh")
@@ -220,10 +220,10 @@ func _test_santa_camper_chassis_mesh(assert_fn: Callable) -> void:
 	assert_fn.call(headlight_verts > 12 and taillight_verts > 12, "santa-camper has glowing headlights, taillights, and festive bulbs")
 
 	var builder := CarMeshBuilder.new()
-	var player := _make_racer("santa-1", true, "santa-camper", "clean", true, "#0F1B2E")
+	var player := _make_racer("santa-1", true, "santa-camper", "clean")
 	player.customization.paint_hex = "#15803D"
 	player.customization.accent_hex = "#D91E36"
-	builder.setup_pack([player], PresetTypes.PhysicsConfigData.new(), "day")
+	builder.setup_pack([player], SceneTypes.PhysicsConfigData.new(), "day")
 	assert_fn.call(builder.get_paint_batch_count() == 1, "santa-camper batches into 1 MultiMesh draw call")
 	builder.teardown()
 	builder.free()
@@ -233,9 +233,7 @@ func _make_racer(
 	id: String,
 	is_player_flag: bool,
 	chassis: String,
-	livery: String,
-	has_sunroof: bool,
-	window_tint_hex: String
+	livery: String
 ) -> StartingGrid.GridRacerState:
 	var r := StartingGrid.GridRacerState.new()
 	r.id = id
@@ -243,8 +241,6 @@ func _make_racer(
 	var c := CarPresets.default_player_car()
 	c.chassis = chassis
 	c.livery = livery
-	c.has_sunroof = has_sunroof
-	c.window_tint_hex = window_tint_hex
 	r.customization = c
 	return r
 

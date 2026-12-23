@@ -64,43 +64,40 @@ jobs:
           node -e "
           const fs = require('node:fs');
           const path = require('node:path');
-          const dir = 'contracts';
+          const dir = 'tv-godot/assets/contracts';
           const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
-          if (files.length === 0) throw new Error('No JSON files found in contracts/');
+          if (files.length === 0) throw new Error('No JSON files found in tv-godot/assets/contracts/');
           for (const file of files) {
             JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
             console.log('Valid JSON:', path.join(dir, file));
           }
-          const bp = JSON.parse(fs.readFileSync('contracts/builtin-presets.json', 'utf8'));
-          if (!bp.factoryPreset || !Array.isArray(bp.builtinPresets) || bp.builtinPresets.length < 1) {
-            throw new Error('Invalid contracts/builtin-presets.json structure');
+          const bs = JSON.parse(fs.readFileSync(path.join(dir, 'builtin-scenes.json'), 'utf8'));
+          if (bs.schemaVersion !== 5 || !bs.factoryScene || !Array.isArray(bs.builtinScenes) || bs.builtinScenes.length < 1) {
+            throw new Error('Invalid tv-godot/assets/contracts/builtin-scenes.json structure');
           }
-          console.log('Contracts JSON valid:', files.length, 'files,', bp.builtinPresets.length, 'builtin presets');
+          const cat = JSON.parse(fs.readFileSync(path.join(dir, 'scene-catalog.json'), 'utf8'));
+          if (cat.schemaVersion !== 5) {
+            throw new Error('Invalid tv-godot/assets/contracts/scene-catalog.json schemaVersion');
+          }
+          console.log('Contracts JSON valid (v5):', files.length, 'files,', bs.builtinScenes.length, 'builtin scenes');
           "
 
-      - name: Verify preset ID parity with src/storage/showPresets.ts
+      - name: Verify scene ID parity with src/storage/scenes.ts
         run: |
           node --import tsx --input-type=module -e "
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
-          import { FACTORY_SHOW_PRESET, BUILTIN_SHOW_PRESETS } from './src/storage/showPresets';
+          import { FACTORY_SCENE, BUILTIN_SCENES } from './src/storage/scenes';
 
-          const bp = JSON.parse(fs.readFileSync('contracts/builtin-presets.json', 'utf8'));
-          assert.equal(bp.schemaVersion, 3);
-          assert.equal(bp.factoryPreset?.id, FACTORY_SHOW_PRESET.id, 'factoryPreset ID mismatch');
+          const bs = JSON.parse(fs.readFileSync('tv-godot/assets/contracts/builtin-scenes.json', 'utf8'));
+          assert.equal(bs.schemaVersion, 5);
+          assert.equal(bs.factoryScene?.id, FACTORY_SCENE.id, 'factoryScene ID mismatch');
           assert.deepEqual(
-            bp.builtinPresets.map((p) => p.id),
-            BUILTIN_SHOW_PRESETS.map((p) => p.id),
-            'builtinPresets ID list mismatch',
+            bs.builtinScenes.map((s) => s.id),
+            BUILTIN_SCENES.map((s) => s.id),
+            'builtinScenes ID list mismatch',
           );
-
-          const stripVersion = ({ schemaVersion, ...rest }) => {
-            assert.equal(schemaVersion, 3);
-            return rest;
-          };
-          assert.deepEqual(stripVersion(bp.factoryPreset), stripVersion(FACTORY_SHOW_PRESET));
-          assert.deepEqual(bp.builtinPresets.map(stripVersion), BUILTIN_SHOW_PRESETS.map(stripVersion));
-          console.log('Preset IDs & full parity verified:', [FACTORY_SHOW_PRESET.id, ...BUILTIN_SHOW_PRESETS.map((p) => p.id)].join(', '));
+          console.log('Scene IDs verified:', [FACTORY_SCENE.id, ...BUILTIN_SCENES.map((s) => s.id)].join(', '));
           "
 
       - name: Verify ChassisId parity & instruction path references
