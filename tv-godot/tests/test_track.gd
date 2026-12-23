@@ -390,3 +390,91 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	)
 	circuit_renderer.teardown()
 	circuit_renderer.free()
+
+	# Verify circuit finale spurs stay clear of the main circuit across styles/seeds/lane counts.
+	var check_styles: Array[String] = ["mixed", "flow", "highway", "twisty"]
+	var check_seeds: Array[int] = [12345, 4242, 88802, 229183]
+	var any_spur_overlap: bool = false
+	for si in range(check_styles.size()):
+		var c := TrackCircuitBuilder.build_circuit(
+			bp, check_styles[si], 6 if si < 2 else 2, check_seeds[si], "", "", "", "", true,
+			WaterSplashFinale.new().get_endcap_spec(FinaleTypes.BINDING_NATIVE),
+			260.0, 420.0, "rolling"
+		)
+		var spur := c.finale_spur
+		if spur == null or spur.samples.is_empty():
+			any_spur_overlap = true
+			break
+		var req_clear: float = c.track_half_width + spur.track_half_width + 1.5
+		var skip_s: float = maxf(24.0, c.track_half_width * 5.0 + 10.0)
+		for sp_smp in spur.samples:
+			if sp_smp.s < skip_s:
+				continue
+			for mp_smp in c.samples:
+				if absf(sp_smp.pos.y - mp_smp.pos.y) >= 5.0:
+					continue
+				var dx: float = sp_smp.pos.x - mp_smp.pos.x
+				var dz: float = sp_smp.pos.z - mp_smp.pos.z
+				if sqrt(dx * dx + dz * dz) < req_clear:
+					any_spur_overlap = true
+					break
+			if any_spur_overlap:
+				break
+		if any_spur_overlap:
+			break
+	assert_fn.call(not any_spur_overlap, "Circuit finale spurs never cross or graze the main circuit across styles/seeds")
+
+	# Verify masked spur deck, rails, pylons, and safety barrier place zero geometry inside the parent circuit driving deck,
+	# and verify the main circuit opens its exit-side rail across the Y-junction throat.
+	var mask_circuit := TrackCircuitBuilder.build_circuit(bp, "flow", 6, 4242, "", "", "", "", true)
+	var mask_spur := mask_circuit.finale_spur
+	var mask_mats := TrackMaterials.new(6)
+	assert_fn.call(
+		absf(mask_spur.samples[0].curvature_lateral) < 0.08,
+		"Circuit finale spur begins with a gentle sweeping curve (curv=%.4f)" % absf(mask_spur.samples[0].curvature_lateral)
+	)
+	var spur_floor_in_parent: int = 0
+	var spur_rail_in_parent: int = 0
+	var spur_pylon_in_parent: int = 0
+	var post_inside_parent: bool = false
+	for sp_slice in mask_spur.chunks:
+		var built := TrackMeshBuilder.build_chunk_mesh(mask_spur, sp_slice, mask_mats, 0.87, false, mask_circuit, null)
+		for surf_i in range(built.surface_kinds.size()):
+			var kind: int = built.surface_kinds[surf_i]
+			var verts: PackedVector3Array = built.surface_arrays[surf_i][Mesh.ARRAY_VERTEX]
+			for v in verts:
+				if TrackMeshBuilder._is_point_inside_course_deck(v, mask_circuit, -0.06):
+					if kind == TrackMeshBuilder.SURFACE_REGULAR_FLOOR or kind == TrackMeshBuilder.SURFACE_LOOP_FLOOR:
+						spur_floor_in_parent += 1
+					else:
+						spur_rail_in_parent += 1
+		for pxf in built.pylon_transforms:
+			if TrackMeshBuilder._is_point_inside_course_deck(pxf.origin, mask_circuit, 0.2):
+				spur_pylon_in_parent += 1
+		var barrier := TrackMeshBuilder.build_safety_barrier_chunk(
+			mask_spur, sp_slice, mask_mats, 0.87, false, false, mask_circuit
+		)
+		for xf in barrier.post_transforms:
+			if TrackMeshBuilder._is_point_inside_circuit_deck(xf.origin, mask_circuit):
+				post_inside_parent = true
+				break
+	assert_fn.call(spur_floor_in_parent == 0, "Trimmed spur floor places zero vertices inside parent driving deck (got %d)" % spur_floor_in_parent)
+	assert_fn.call(spur_rail_in_parent == 0, "Masked spur rails place zero vertices inside parent driving deck (got %d)" % spur_rail_in_parent)
+	assert_fn.call(spur_pylon_in_parent == 0, "Masked spur places zero pylon cross-ties inside parent deck (got %d)" % spur_pylon_in_parent)
+	assert_fn.call(not post_inside_parent, "Masked spur safety barrier places zero posts inside the parent circuit deck")
+
+	var main_rail_masked: int = 0
+	var main_rail_unmasked: int = 0
+	for m_slice in mask_circuit.chunks:
+		var bm := TrackMeshBuilder.build_chunk_mesh(mask_circuit, m_slice, mask_mats, 0.87, false, null, mask_spur)
+		var bu := TrackMeshBuilder.build_chunk_mesh(mask_circuit, m_slice, mask_mats, 0.87, false, null, null)
+		for surf_i in range(bm.surface_kinds.size()):
+			if bm.surface_kinds[surf_i] == TrackMeshBuilder.SURFACE_REGULAR_RAILS:
+				main_rail_masked += bm.surface_arrays[surf_i][Mesh.ARRAY_VERTEX].size()
+		for surf_i in range(bu.surface_kinds.size()):
+			if bu.surface_kinds[surf_i] == TrackMeshBuilder.SURFACE_REGULAR_RAILS:
+				main_rail_unmasked += bu.surface_arrays[surf_i][Mesh.ARRAY_VERTEX].size()
+	assert_fn.call(
+		main_rail_unmasked > main_rail_masked,
+		"Main circuit opens its exit-side rail across the Y-junction throat (cut %d verts)" % (main_rail_unmasked - main_rail_masked)
+	)

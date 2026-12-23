@@ -326,7 +326,13 @@ static func _apply_lateral_and_rail_physics(
 
 	var centrifugal_lat: float = -racer.speed * racer.speed * sample.curvature_lateral * 0.56 * slide_scale
 	var bank_grav_lat: float = -cfg.gravity * sample.right.y * 0.85 * slide_scale
-	var steer_force: float = (0.0 if racer.finished else input.steer) * 8.5 * racer.spec.lateral_grip * grip_scale
+	var allow_exit_steer: bool = (
+		racer.finished
+		and not racer.on_finale_spur
+		and course.is_closed_loop
+		and course.finale_spur != null
+	)
+	var steer_force: float = (input.steer if (not racer.finished or allow_exit_steer) else 0.0) * 8.5 * racer.spec.lateral_grip * grip_scale
 
 	var is_manual_drive: bool = input.drive_mode == "simple" or input.drive_mode == "expert"
 	if (
@@ -452,7 +458,10 @@ static func _step_finale_spur_travel(
 	if spur == null or spur.samples.is_empty():
 		return false
 	var cruise_spd: float = maxf(12.0, racer.speed)
-	racer.spur_s += cruise_spd * dt
+	var smp := scratch.updated_sample
+	TrackGeometry.sample_track_at_s_into(spur, racer.spur_s, smp)
+	var apex_factor: float = maxf(0.84, 1.0 - racer.lateral * smp.curvature_lateral)
+	racer.spur_s += (cruise_spd / apex_factor) * dt
 	if racer.spur_s >= spur.total_length - 0.15:
 		racer.spur_s = spur.total_length
 		racer.crossed_finale = true
@@ -461,10 +470,9 @@ static func _step_finale_spur_travel(
 		else:
 			WaterSplashFinale.launch_default_splash(racer, course, scratch)
 		return true
-	var smp := scratch.updated_sample
 	TrackGeometry.sample_track_at_s_into(spur, racer.spur_s, smp)
-	var min_lat_spur: float = -smp.half_width + 0.4
-	var max_lat_spur: float = smp.half_width - 0.4
+	var min_lat_spur: float = -smp.half_width + 0.42
+	var max_lat_spur: float = smp.half_width - 0.42
 	if finale_controller != null:
 		finale_controller.step_pre_finale_approach(
 			racer,
@@ -477,14 +485,37 @@ static func _step_finale_spur_travel(
 			dt
 		)
 		cruise_spd = maxf(12.0, racer.speed)
+	racer.lateral_vel *= exp(-6.5 * dt)
+	racer.lateral += racer.lateral_vel * dt
 	var lat_clamped: float = clampf(racer.lateral, min_lat_spur, max_lat_spur)
-	racer.lateral = lerpf(racer.lateral, lat_clamped, minf(1.0, dt * 6.0))
-	racer.pos = smp.pos + smp.right * racer.lateral + smp.normal * 0.02
-	racer.forward = smp.tangent
-	racer.up = smp.normal
-	racer.right = smp.right
+	if absf(racer.lateral - lat_clamped) > 1e-4:
+		racer.lateral = lerpf(racer.lateral, lat_clamped, minf(1.0, dt * 10.0))
+		if (racer.lateral >= max_lat_spur and racer.lateral_vel > 0.0) or (racer.lateral <= min_lat_spur and racer.lateral_vel < 0.0):
+			racer.lateral_vel *= -0.25
+	var damp_t: float = minf(1.0, dt * 9.0)
+	racer.normal_offset = lerpf(racer.normal_offset, 0.0, damp_t)
+	racer.normal_vel *= exp(-10.0 * dt)
+	var target_roll: float = clampf(-cruise_spd * cruise_spd * smp.curvature_lateral * 0.005, -0.16, 0.16)
+	var target_yaw: float = clampf(-atan2(racer.lateral_vel, maxf(6.0, cruise_spd)) * 0.45, -0.24, 0.24)
+	racer.pitch_offset = lerpf(racer.pitch_offset, 0.0, damp_t)
+	racer.roll_offset = lerpf(racer.roll_offset, target_roll, damp_t)
+	racer.yaw_offset = lerpf(racer.yaw_offset, target_yaw, damp_t)
+	racer.pitch_vel *= exp(-10.0 * dt)
+	racer.roll_vel *= exp(-10.0 * dt)
+	racer.yaw_vel *= exp(-10.0 * dt)
+	racer.pos = smp.pos + smp.right * racer.lateral + smp.normal * (0.04 + maxf(0.0, racer.normal_offset))
+	var align_t: float = minf(1.0, dt * 14.0)
+	var next_fwd: Vector3 = Vec3Math.safe_normalize(racer.forward.lerp(smp.tangent, align_t), smp.tangent)
+	var next_up: Vector3 = Vec3Math.safe_normalize(racer.up.lerp(smp.normal, align_t), smp.normal)
+	var next_right: Vector3 = Vec3Math.safe_normalize(next_fwd.cross(next_up), smp.right)
+	next_up = Vec3Math.safe_normalize(next_right.cross(next_fwd), smp.normal)
+	racer.forward = next_fwd
+	racer.right = next_right
+	racer.up = next_up
 	racer.speed = cruise_spd
-	racer.vel = smp.tangent * cruise_spd
+	racer.vel = smp.tangent * cruise_spd + smp.right * racer.lateral_vel
+	racer.s = maxf(0.0, course.spur_branch_s) + racer.spur_s
+	racer.total_s = float(racer.lap) * course.total_length + racer.spur_s
 	racer.wheel_spin += (cruise_spd / 0.2) * dt
 	return true
 
@@ -913,6 +944,7 @@ static func step_grid_racer_physics(
 			dt
 		)
 
+	var prev_s: float = racer.s
 	var apex_factor: float = maxf(0.84, 1.0 - racer.lateral * sample.curvature_lateral)
 	racer.s += (racer.speed / apex_factor) * dt
 	if not course.is_closed_loop and racer.s < 0.2:
@@ -922,10 +954,13 @@ static func step_grid_racer_physics(
 		racer.s = fposmod(racer.s, course.total_length)
 
 	if course.is_closed_loop and course.checkpoints.size() >= 3:
-		if racer.checkpoint_index < course.checkpoints.size():
+		var cp_window: float = maxf(25.0, course.total_length * 0.35)
+		while racer.checkpoint_index < course.checkpoints.size():
 			var cp_s: float = course.checkpoints[racer.checkpoint_index]
-			if racer.s >= cp_s and racer.s <= cp_s + maxf(25.0, course.total_length * 0.28):
+			if racer.s >= cp_s and racer.s <= cp_s + cp_window:
 				racer.checkpoint_index += 1
+			else:
+				break
 	else:
 		while (
 			racer.checkpoint_index < course.checkpoints.size()
@@ -936,7 +971,9 @@ static func step_grid_racer_physics(
 		racer.top_speed = racer.speed
 
 	if course.is_closed_loop and course.total_length > 1e-4:
+		var wrapped_lap: bool = false
 		if racer.s >= course.total_length:
+			wrapped_lap = true
 			var required_cp: int = maxi(0, course.checkpoints.size() - 1)
 			racer.s = fposmod(racer.s, course.total_length)
 			if course.checkpoints.size() < 3 or racer.checkpoint_index >= required_cp:
@@ -945,6 +982,24 @@ static func step_grid_racer_physics(
 				racer.checkpoint_index = 0
 			hint_lo = 0
 		racer.total_s = float(racer.lap) * course.total_length + racer.s
+		if (
+			racer.finished
+			and not racer.on_finale_spur
+			and course.finale_spur != null
+			and not course.finale_spur.samples.is_empty()
+		):
+			if racer.speed < 14.0:
+				racer.speed = 14.0
+			var br_s: float = maxf(0.0, course.spur_branch_s)
+			var crossed_branch: bool = (
+				br_s <= 1.0
+				or (not wrapped_lap and prev_s < br_s and racer.s >= br_s)
+				or (wrapped_lap and (prev_s < br_s or racer.s >= br_s))
+				or (racer.s >= br_s and racer.s <= br_s + 12.0)
+			)
+			if crossed_branch:
+				racer.on_finale_spur = true
+				racer.spur_s = maxf(0.0, racer.s - br_s)
 	else:
 		racer.total_s = racer.s
 		if not course.is_endless_demo and racer.s >= course.total_length - 0.15:

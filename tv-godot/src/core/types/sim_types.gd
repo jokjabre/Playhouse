@@ -296,6 +296,7 @@ class TrackCourseData extends RefCounted:
 	var lap_length: float = 0.0
 	var finale_spur: TrackCourseData = null
 	var spur_branch_s: float = -1.0
+	var spur_exit_side: float = 0.0
 	var finale_pad: Variant = null # LocationBlueprint.FinalePadSlot
 	var floor_y: float = 0.0
 	var out_of_bounds_y: float = -2.0
@@ -342,6 +343,7 @@ class TrackCourseData extends RefCounted:
 		is_closed_loop = bool(d.get("isClosedLoop", d.get("is_closed_loop", is_closed_loop)))
 		lap_length = float(d.get("lapLength", d.get("lap_length", lap_length)))
 		spur_branch_s = float(d.get("spurBranchS", d.get("spur_branch_s", spur_branch_s)))
+		spur_exit_side = float(d.get("spurExitSide", d.get("spur_exit_side", spur_exit_side)))
 		floor_y = float(d.get("floorY", d.get("floor_y", floor_y)))
 		out_of_bounds_y = float(d.get("outOfBoundsY", d.get("out_of_bounds_y", out_of_bounds_y)))
 		location_id = str(d.get("locationId", d.get("location_id", location_id)))
@@ -379,6 +381,7 @@ class TrackCourseData extends RefCounted:
 			"isClosedLoop": is_closed_loop,
 			"lapLength": lap_length,
 			"spurBranchS": spur_branch_s,
+			"spurExitSide": spur_exit_side,
 			"floorY": floor_y,
 			"outOfBoundsY": out_of_bounds_y,
 			"locationId": location_id

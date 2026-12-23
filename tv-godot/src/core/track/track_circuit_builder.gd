@@ -199,9 +199,10 @@ static func _build_circuit_stations(
 	var stations: Array[Vector3] = []
 	if archetype == 2:
 		var count: int = 12
-		var bridge_clear: float = minf(5.6, (bp.max_track_y - base_y) * 0.65)
+		var bridge_clear: float = minf(6.2, (bp.max_track_y - base_y) * 0.65)
 		for i in range(count):
-			var theta: float = (float(i) / float(count)) * TAU
+			# Start at the outer rim (+0.25 turn) rather than the center crossing (theta=0).
+			var theta: float = (float(i) / float(count) + 0.25) * TAU
 			var x: float = center.x + sin(theta) * rx
 			var z: float = center.z + sin(theta) * cos(theta) * rz * 1.65
 			var y: float = base_y + (0.5 + 0.5 * cos(theta)) * bridge_clear
@@ -366,9 +367,10 @@ static func _attach_finale_spur(
 
 	var target_pad: LocationBlueprint.FinalePadSlot = null
 	var is_dynamic_pad: bool = false
-	var branch_idx: int = int(floor(float(n) * 0.78))
+	var branch_idx: int = 0
 	if not bp.finale_pads.is_empty():
 		target_pad = bp.finale_pads[0]
+		branch_idx = int(floor(float(n) * 0.78))
 		var best_score: float = -INF
 		for i in range(0, n - 1, 2):
 			var smp := course.samples[i]
@@ -384,14 +386,94 @@ static func _attach_finale_spur(
 				branch_idx = i
 	else:
 		is_dynamic_pad = true
-		var br := course.samples[branch_idx]
-		var fwd_xz := Vec3Math.safe_normalize(Vector3(br.tangent.x, 0.0, br.tangent.z), Vector3.RIGHT)
-		var spur_end := _compute_outward_spur_end(course.samples, br, fwd_xz, half_width, bp, endcap)
-		var spur_yaw := atan2(fwd_xz.z, fwd_xz.x)
-		var pad_aabb := AABB(spur_end - Vector3(8.0, 0.0, 8.0), Vector3(16.0, 12.0, 16.0))
-		target_pad = LocationBlueprint.FinalePadSlot.make("circuit-spur-pad", spur_end, spur_yaw, pad_aabb, bp.floor_y, true)
+		var preferred_branch_s: float = (course.start_gate_s if course.start_gate_s > 0.0 else 12.6) + 2.2
+		var chosen := _select_clear_outward_pad(course.samples, half_width, bp, endcap, preferred_branch_s)
+		branch_idx = int(chosen["branch_idx"])
+		target_pad = chosen["pad"] as LocationBlueprint.FinalePadSlot
 
 	var branch_smp := course.samples[branch_idx]
+	var spur := _build_spur_course(course, branch_smp, target_pad, half_width, bp, endcap, is_dynamic_pad)
+
+	course.finale_spur = spur
+	course.spur_branch_s = branch_smp.s
+	course.spur_exit_side = _compute_spur_exit_side(branch_smp, spur)
+	course.finale_pad = spur.finale_pad
+	var final_pad := spur.finale_pad as LocationBlueprint.FinalePadSlot
+	if final_pad != null:
+		var pad_c := final_pad.pad_bounds.get_center()
+		# Keep global ocean/water surface at location floor_y (bp.floor_y) so elevated
+		# finale pads (photoshoot runway, display shelf) do not flood the circuit or pad.
+		course.splash_zone.center = Vector3(pad_c.x, bp.floor_y, pad_c.z)
+		course.splash_zone.water_level = bp.floor_y
+		course.splash_zone.entry_forward = Vector3(cos(final_pad.entry_yaw), 0.0, sin(final_pad.entry_yaw))
+
+
+static func _compute_spur_exit_side(
+	branch_smp: SimTypes.TrackSampleData,
+	spur: TrackGeometry.CourseData
+) -> float:
+	if branch_smp == null or spur == null or spur.samples.size() < 4:
+		return 0.0
+	var probe_idx: int = mini(spur.samples.size() - 1, maxi(3, int(spur.samples.size() / 3)))
+	var rel: Vector3 = spur.samples[probe_idx].pos - branch_smp.pos
+	var flat_right := Vec3Math.safe_normalize(Vector3(-branch_smp.tangent.z, 0.0, branch_smp.tangent.x), Vector3.RIGHT)
+	var side_dot: float = rel.dot(flat_right)
+	if absf(side_dot) < 1e-3:
+		return 1.0
+	return 1.0 if side_dot >= 0.0 else -1.0
+
+
+static func _spur_tangent_scales(dist: float, smooth_offramp: bool) -> Vector2:
+	if not smooth_offramp:
+		var s: float = TrackRouter._hermite_tangent_scale(dist)
+		return Vector2(s, s)
+	# Generous tangent handles keep initial curvature gentle (R ~ 32..48m) instead of a tight S-kink.
+	return Vector2(clampf(dist * 0.92, 8.0, 56.0), clampf(dist * 0.85, 8.0, 52.0))
+
+
+static func _append_smooth_spur_span(
+	p0: TrackRouter._Pose,
+	p1: TrackRouter._Pose,
+	half_width: float,
+	cursor: TrackGeometry.BuilderCursor,
+	samples: Array[SimTypes.TrackSampleData]
+) -> void:
+	var dist := p0.pos.distance_to(p1.pos)
+	if dist < 0.05:
+		return
+	var scales := _spur_tangent_scales(dist, true)
+	var m0 := Vector3(cos(p0.yaw), 0.0, sin(p0.yaw)) * scales.x
+	var m1 := Vector3(cos(p1.yaw), 0.0, sin(p1.yaw)) * scales.y
+	var steps: int = maxi(10, int(ceil(dist / SAMPLE_SPACING_M)))
+
+	for i in range(steps + 1):
+		if i == 0 and not samples.is_empty():
+			continue
+		var u: float = float(i) / float(steps)
+		var pos := TrackRouter._eval_hermite(p0.pos, m0, p1.pos, m1, u)
+		var deriv := TrackRouter._eval_hermite_deriv(p0.pos, m0, p1.pos, m1, u)
+		var tangent := Vec3Math.safe_normalize(deriv, Vector3(cos(p1.yaw), 0.0, sin(p1.yaw)))
+		var flat_right := Vec3Math.safe_normalize(Vector3(-tangent.z, 0.0, tangent.x), Vector3.RIGHT)
+		var normal := Vec3Math.safe_normalize(flat_right.cross(tangent), Vector3.UP)
+		TrackGeometry._push_sample(
+			cursor, samples, half_width, pos, tangent, normal,
+			0.0, false, false, false, 0.0
+		)
+
+	cursor.pos = p1.pos
+	cursor.yaw = p1.yaw
+	cursor.segment_index += 1
+
+
+static func _build_spur_course(
+	course: TrackGeometry.CourseData,
+	branch_smp: SimTypes.TrackSampleData,
+	target_pad: LocationBlueprint.FinalePadSlot,
+	half_width: float,
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	endcap: FinaleTypes.FinaleEndcapSpec,
+	is_dynamic_pad: bool
+) -> TrackGeometry.CourseData:
 	var branch_fwd_xz := Vec3Math.safe_normalize(Vector3(branch_smp.tangent.x, 0.0, branch_smp.tangent.z), Vector3.RIGHT)
 	var branch_yaw := atan2(branch_fwd_xz.z, branch_fwd_xz.x)
 
@@ -404,12 +486,15 @@ static func _attach_finale_spur(
 
 	var p0 := TrackRouter._Pose.make(branch_smp.pos, branch_yaw)
 	var p1 := TrackRouter._Pose.make(target_pad.entry_pos, target_pad.entry_yaw)
-	TrackRouter._append_hermite_span(p0, p1, half_width, spur_cursor, spur.samples, 0.0)
+	if is_dynamic_pad:
+		_append_smooth_spur_span(p0, p1, half_width, spur_cursor, spur.samples)
+	else:
+		TrackRouter._append_hermite_span(p0, p1, half_width, spur_cursor, spur.samples, 0.0)
 	TrackRouter._ensure_exact_finale_docking(p1, half_width, spur_cursor, spur.samples)
 
 	if not spur.samples.is_empty():
 		spur.samples[0].pos = branch_smp.pos
-		var taper_len: float = maxf(8.0, half_width * 2.2)
+		var taper_len: float = maxf(10.0, half_width * 2.5)
 		var s0: float = spur.samples[0].s
 		for si in range(spur.samples.size()):
 			var ss := spur.samples[si]
@@ -438,70 +523,197 @@ static func _attach_finale_spur(
 	spur.floor_y = bp.floor_y
 	spur.out_of_bounds_y = bp.out_of_bounds_y
 	spur.location_id = bp.location_id
+	var resolved_pad := target_pad
 	if endcap != null:
 		TrackGeometry.apply_end_width_flare(spur, endcap.end_width_multiplier, endcap.flare_length)
 		spur.finale_arch_inset = endcap.finale_arch_inset
 		spur.show_ocean_buoys = endcap.show_ocean_buoys
 	if is_dynamic_pad:
-		target_pad = LocationBlueprintRegistry.create_dynamic_finale_pad(spur, bp.floor_y, true, endcap)
-	spur.finale_pad = target_pad
+		resolved_pad = LocationBlueprintRegistry.create_dynamic_finale_pad(spur, bp.floor_y, true, endcap)
+	spur.finale_pad = resolved_pad
 	spur.chunks = TrackGeometry.build_course_chunks(spur)
-
-	course.finale_spur = spur
-	course.spur_branch_s = branch_smp.s
-	course.finale_pad = target_pad
-	var pad_c := target_pad.pad_bounds.get_center()
-	# Keep global ocean/water surface at location floor_y (bp.floor_y) so elevated
-	# finale pads (photoshoot runway, display shelf) do not flood the circuit or pad.
-	course.splash_zone.center = Vector3(pad_c.x, bp.floor_y, pad_c.z)
-	course.splash_zone.water_level = bp.floor_y
-	course.splash_zone.entry_forward = Vector3(cos(target_pad.entry_yaw), 0.0, sin(target_pad.entry_yaw))
+	return spur
 
 
-static func _compute_outward_spur_end(
-	samples: Array[SimTypes.TrackSampleData],
-	branch_smp: SimTypes.TrackSampleData,
-	fwd_xz: Vector3,
-	half_width: float,
-	bp: LocationBlueprint.LocationSpatialBlueprint,
-	endcap: FinaleTypes.FinaleEndcapSpec
-) -> Vector3:
+static func _compute_circuit_centroid(samples: Array[SimTypes.TrackSampleData]) -> Vector3:
 	var centroid := Vector3.ZERO
 	var count: int = samples.size()
 	for i in range(count):
 		centroid += samples[i].pos
 	if count > 0:
 		centroid /= float(count)
+	return centroid
 
-	var out_right := Vec3Math.safe_normalize(Vector3(-fwd_xz.z, 0.0, fwd_xz.x), Vector3.RIGHT)
-	var from_center := Vector3(branch_smp.pos.x - centroid.x, 0.0, branch_smp.pos.z - centroid.z)
-	# Branch outward away from the circuit interior so the finale spur & pad stay clear of the loop.
-	if from_center.length_squared() > 1e-4 and out_right.dot(from_center) < 0.0:
-		out_right = -out_right
 
-	var pad_clear: float = (endcap.pad_width * 0.5 if endcap != null else 10.0) + half_width + 6.0
-	var spur_fwd: float = maxf(28.0, 22.0 + half_width * 6.5)
-	var spur_out: float = maxf(16.0, half_width * 2.5 + 8.0)
-	var candidate := branch_smp.pos + fwd_xz * spur_fwd + out_right * spur_out
+static func _find_sample_index_near_s(samples: Array[SimTypes.TrackSampleData], target_s: float) -> int:
+	var n: int = samples.size()
+	if n < 2:
+		return 0
+	var clamped_s: float = clampf(target_s, 0.0, samples[n - 1].s * 0.45)
+	var best_idx: int = 0
+	var best_err: float = INF
+	for i in range(n - 1):
+		var err: float = absf(samples[i].s - clamped_s)
+		if err < best_err:
+			best_err = err
+			best_idx = i
+	return best_idx
 
-	# Nudge outward if any main circuit sample falls too close to the finale pad center.
-	for _attempt in range(4):
-		var too_close: bool = false
-		for i in range(0, count, 2):
-			var sp := samples[i].pos
-			var dx: float = candidate.x - sp.x
-			var dz: float = candidate.z - sp.z
-			if dx * dx + dz * dz < pad_clear * pad_clear:
-				too_close = true
-				break
-		if not too_close:
-			break
-		candidate += out_right * (pad_clear * 0.65)
 
-	var target_y: float = maxf(bp.min_track_y, branch_smp.pos.y - 1.5)
-	if endcap != null and endcap.endcap_kind == FinaleTypes.ENDCAP_RUNWAY:
-		target_y = maxf(bp.floor_y + endcap.finale_lip_y, bp.min_track_y)
-	elif endcap != null and endcap.endcap_kind == FinaleTypes.ENDCAP_KICKER:
-		target_y = maxf(bp.floor_y + endcap.finale_lip_y, bp.min_track_y + 1.5)
-	candidate.y = target_y
-	return candidate
+static func _sample_spur_min_clearance(
+	main_samples: Array[SimTypes.TrackSampleData],
+	branch_idx: int,
+	branch_pos: Vector3,
+	branch_yaw: float,
+	spur_end: Vector3,
+	spur_yaw: float,
+	half_width: float,
+	endcap: FinaleTypes.FinaleEndcapSpec
+) -> float:
+	var dist := branch_pos.distance_to(spur_end)
+	if dist < 4.0:
+		return -INF
+	var scales := _spur_tangent_scales(dist, true)
+	var m0 := Vector3(cos(branch_yaw), 0.0, sin(branch_yaw)) * scales.x
+	var m1 := Vector3(cos(spur_yaw), 0.0, sin(spur_yaw)) * scales.y
+	var end_hw: float = half_width * (endcap.end_width_multiplier if endcap != null else 1.0)
+	var flare_len: float = endcap.flare_length if endcap != null else 0.0
+	var merge_skip_dist: float = maxf(24.0, half_width * 5.0 + 10.0)
+	var main_count: int = main_samples.size()
+	var steps: int = maxi(16, int(ceil(dist / 1.5)))
+	var min_margin: float = INF
+	var prev_pt := branch_pos
+	var arc_s: float = 0.0
+
+	for step_i in range(1, steps + 1):
+		var u: float = float(step_i) / float(steps)
+		var pt := TrackRouter._eval_hermite(branch_pos, m0, spur_end, m1, u)
+		arc_s += pt.distance_to(prev_pt)
+		prev_pt = pt
+		var dist_to_end: float = maxf(0.0, dist - arc_s)
+		var flare_t: float = clampf(1.0 - dist_to_end / maxf(1.0, flare_len), 0.0, 1.0) if flare_len > 0.1 else 0.0
+		var local_hw: float = lerpf(half_width, end_hw, flare_t * flare_t * (3.0 - 2.0 * flare_t))
+		var required_clear: float = half_width + local_hw + 2.4
+		# Allow the initial smooth off-ramp merge collar next to branch_idx.
+		var in_merge_collar: bool = arc_s < merge_skip_dist
+		for mi in range(0, main_count, 2):
+			var wrap_di: int = absi(mi - branch_idx)
+			wrap_di = mini(wrap_di, main_count - wrap_di)
+			if in_merge_collar and wrap_di < 64:
+				continue
+			var mp := main_samples[mi].pos
+			var dy: float = absf(pt.y - mp.y)
+			if dy >= 5.2:
+				continue
+			var dx: float = pt.x - mp.x
+			var dz: float = pt.z - mp.z
+			var d_xz: float = sqrt(dx * dx + dz * dz)
+			var margin: float = d_xz - required_clear
+			if margin < min_margin:
+				min_margin = margin
+
+	# Also verify the finale pad footprint itself stays clear of the main circuit.
+	var pad_fwd := Vector3(cos(spur_yaw), 0.0, sin(spur_yaw))
+	var pad_clear: float = maxf(end_hw + half_width + 4.0, (endcap.pad_width * 0.5 if endcap != null else 10.0) + half_width + 2.5)
+	var pad_center := spur_end + pad_fwd * ((endcap.pad_depth * 0.5 if endcap != null else 9.0) + (endcap.pad_entry_gap if endcap != null else 2.0))
+	for mi in range(0, main_count, 2):
+		var mp := main_samples[mi].pos
+		if absf(pad_center.y - mp.y) >= 6.5:
+			continue
+		var dx: float = pad_center.x - mp.x
+		var dz: float = pad_center.z - mp.z
+		var margin: float = sqrt(dx * dx + dz * dz) - pad_clear
+		if margin < min_margin:
+			min_margin = margin
+	return min_margin
+
+
+static func _select_clear_outward_pad(
+	samples: Array[SimTypes.TrackSampleData],
+	half_width: float,
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	endcap: FinaleTypes.FinaleEndcapSpec,
+	preferred_branch_s: float = 14.8
+) -> Dictionary:
+	var count: int = samples.size()
+	var centroid := _compute_circuit_centroid(samples)
+
+	# Prefer branching cleanly right past the start/finish gantry so the starting grid
+	# and gantry stay completely free of the exit junction, with s=0 and rim points as fallbacks.
+	var preferred_idx: int = _find_sample_index_near_s(samples, preferred_branch_s)
+	var candidates: Array[int] = [preferred_idx]
+	if preferred_idx != 0:
+		candidates.append(0)
+	var rim_scored: Array[Dictionary] = []
+	var step: int = maxi(1, int(floor(float(count) / 16.0)))
+	for i in range(step, count - 1, step):
+		if i == preferred_idx:
+			continue
+		var p := samples[i].pos
+		var d_xz := Vector2(p.x - centroid.x, p.z - centroid.z).length()
+		rim_scored.append({"idx": i, "dist": d_xz})
+	rim_scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["dist"]) > float(b["dist"])
+	)
+	for entry in rim_scored:
+		candidates.append(int(entry["idx"]))
+
+	# Smooth single-arc sweeping off-ramps (no tight S-bend snap at the fork).
+	var base_fwd: float = maxf(46.0, 34.0 + half_width * 4.2)
+	var base_out: float = maxf(21.0, half_width * 3.0 + 10.0)
+	var shapes: Array[Array] = [
+		[base_fwd, base_out, 0.56],
+		[base_fwd * 1.05, base_out * 1.28, 0.68],
+		[base_fwd * 0.96, base_out * 1.55, 0.78],
+		[base_fwd * 1.15, base_out * 1.85, 0.85],
+		[base_fwd * 0.90, base_out * 2.15, 0.95],
+		[base_fwd * 1.25, base_out * 2.45, 0.90],
+	]
+
+	var best_idx: int = preferred_idx
+	var best_end := Vector3.ZERO
+	var best_yaw: float = 0.0
+	var best_margin: float = -INF
+
+	for bi in candidates:
+		var br := samples[bi]
+		var fwd_xz := Vec3Math.safe_normalize(Vector3(br.tangent.x, 0.0, br.tangent.z), Vector3.RIGHT)
+		var branch_yaw := atan2(fwd_xz.z, fwd_xz.x)
+		var out_dir := Vec3Math.safe_normalize(Vector3(-fwd_xz.z, 0.0, fwd_xz.x), Vector3.RIGHT)
+		var from_center := Vector3(br.pos.x - centroid.x, 0.0, br.pos.z - centroid.z)
+		var out_sign: float = 1.0
+		if from_center.length_squared() > 1e-4 and out_dir.dot(from_center) < 0.0:
+			out_dir = -out_dir
+			out_sign = -1.0
+
+		var target_y: float = maxf(bp.min_track_y, br.pos.y - 1.5)
+		if endcap != null and endcap.endcap_kind == FinaleTypes.ENDCAP_RUNWAY:
+			target_y = maxf(bp.floor_y + endcap.finale_lip_y, bp.min_track_y)
+		elif endcap != null and endcap.endcap_kind == FinaleTypes.ENDCAP_KICKER:
+			target_y = maxf(bp.floor_y + endcap.finale_lip_y, bp.min_track_y + 1.5)
+
+		for shape in shapes:
+			var f_dist: float = float(shape[0])
+			var o_dist: float = float(shape[1])
+			var yaw_turn: float = float(shape[2]) * out_sign
+			var end_pt := br.pos + fwd_xz * f_dist + out_dir * o_dist
+			end_pt.y = target_y
+			var end_yaw := branch_yaw + yaw_turn
+			var margin := _sample_spur_min_clearance(samples, bi, br.pos, branch_yaw, end_pt, end_yaw, half_width, endcap)
+			if margin > best_margin:
+				best_margin = margin
+				best_idx = bi
+				best_end = end_pt
+				best_yaw = end_yaw
+			if margin >= 0.0:
+				var ok_aabb := AABB(end_pt - Vector3(8.0, 0.0, 8.0), Vector3(16.0, 12.0, 16.0))
+				return {
+					"branch_idx": bi,
+					"pad": LocationBlueprint.FinalePadSlot.make("circuit-spur-pad", end_pt, end_yaw, ok_aabb, bp.floor_y, true),
+				}
+
+	var fallback_aabb := AABB(best_end - Vector3(8.0, 0.0, 8.0), Vector3(16.0, 12.0, 16.0))
+	return {
+		"branch_idx": best_idx,
+		"pad": LocationBlueprint.FinalePadSlot.make("circuit-spur-pad", best_end, best_yaw, fallback_aabb, bp.floor_y, true),
+	}

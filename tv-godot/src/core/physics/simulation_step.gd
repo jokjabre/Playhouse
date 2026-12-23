@@ -237,6 +237,59 @@ static func step_simulation_sub_step(params: SubStepParams) -> SpatialIndex.Trac
 	)
 
 
+static func _apply_pre_exit_staging_steer(
+	r: StartingGrid.GridRacerState,
+	racer_idx: int,
+	course: SimTypes.TrackCourseData,
+	rule_ctx: RuleTypes.RuleTickContext,
+	input: SimTypes.ControlInputData
+) -> void:
+	if (
+		r == null
+		or input == null
+		or course == null
+		or not course.is_closed_loop
+		or course.finale_spur == null
+		or course.finale_spur.samples.is_empty()
+		or absf(course.spur_exit_side) < 0.5
+		or r.on_finale_spur
+		or r.airborne
+		or r.in_ocean
+		or r.respawning
+		or r.in_water
+	):
+		return
+	var target_laps: int = rule_ctx.target_laps if rule_ctx != null else 0
+	var on_final_lap: bool = target_laps > 0 and r.lap >= target_laps - 1
+	if not r.finished and not on_final_lap:
+		return
+	var br_s: float = maxf(0.0, course.spur_branch_s)
+	var remaining: float = 0.0
+	if r.finished:
+		if r.s > br_s + 2.0:
+			return
+		remaining = maxf(0.0, br_s - r.s)
+	else:
+		remaining = maxf(0.0, course.total_length - r.s) + br_s
+	const STAGE_WINDOW_M: float = 65.0
+	if remaining > STAGE_WINDOW_M:
+		return
+	var hw: float = maxf(1.5, course.track_half_width)
+	var exit_side: float = 1.0 if course.spur_exit_side > 0.0 else -1.0
+	var slot_frac: float = (float(racer_idx % 3) - 1.0) * 0.24
+	var target_lat: float = clampf(
+		exit_side * hw * 0.45 + slot_frac * hw * 0.45,
+		-hw + 0.65,
+		hw - 0.65
+	)
+	var stage_w: float = clampf(1.0 - remaining / STAGE_WINDOW_M, 0.18, 1.0)
+	var stage_steer: float = clampf((target_lat - r.lateral) * (0.45 + 0.35 * stage_w), -0.68, 0.68)
+	if absf(input.steer) < 0.15:
+		input.steer = stage_steer
+	else:
+		input.steer = lerpf(input.steer, stage_steer, 0.45 * stage_w)
+
+
 static func _step_simulation_core(
 	params: SubStepParams,
 	solo_racers: Array,
@@ -322,6 +375,7 @@ static func _step_simulation_core(
 			input = Driver.compute_auto_pilot_input_into(
 				r, course, racers, params.sub_dt, spatial_idx, ai_input_scratch
 			)
+			_apply_pre_exit_staging_steer(r, i, course, rule_ctx, input)
 
 		var active_mod: RuleTypes.PhysicsModifierData = null
 		if rule_set != null and mod_scratch != null:

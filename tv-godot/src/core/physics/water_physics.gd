@@ -100,6 +100,13 @@ static func step_ocean_respawn_physics(
 		racer.just_respawned = true
 		racer.spawn_pop_timer = 0.35
 		racer.s = racer.respawn_target_s
+		if course.is_closed_loop and not course.checkpoints.is_empty():
+			var synced_cp: int = 0
+			var max_cp: int = maxi(0, course.checkpoints.size() - 1)
+			while synced_cp < max_cp and course.checkpoints[synced_cp] <= racer.s:
+				synced_cp += 1
+			racer.checkpoint_index = synced_cp
+			racer.total_s = float(racer.lap) * course.total_length + racer.s
 		racer.lateral = 0.0
 		racer.lateral_vel = 0.0
 		racer.speed = 15.5

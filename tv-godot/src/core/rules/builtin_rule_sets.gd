@@ -130,8 +130,9 @@ class CircuitRuleSet extends EventRuleSet:
 		if new_lap >= target_laps and not racer.finished:
 			racer.finished = true
 			racer.finish_time = ctx.race_time
-			if ctx.course != null and ctx.course.finale_spur != null:
+			if ctx.course != null and ctx.course.finale_spur != null and ctx.course.spur_branch_s <= 1.0:
 				racer.on_finale_spur = true
+				racer.spur_s = maxf(0.0, racer.s - maxf(0.0, ctx.course.spur_branch_s))
 
 	func is_event_goal_reached(ctx: RuleTypes.RuleTickContext) -> bool:
 		if ctx == null or ctx.racers.is_empty():

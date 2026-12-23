@@ -378,7 +378,24 @@ static func step_airborne_physics(
 	racer.g_force = 0.0
 	racer.wheel_spin += (v_mag / 0.22) * dt
 
+	var prev_s: float = racer.s
 	racer.s = RigidBody.find_nearest_track_s(course, racer.pos, racer.s, false, sc.nearest_sample)
+	if course.is_closed_loop and course.total_length > 1e-4:
+		if course.checkpoints.size() >= 3:
+			var cp_window: float = maxf(25.0, course.total_length * 0.35)
+			while racer.checkpoint_index < course.checkpoints.size():
+				var cp_s: float = course.checkpoints[racer.checkpoint_index]
+				if racer.s >= cp_s and racer.s <= cp_s + cp_window:
+					racer.checkpoint_index += 1
+				else:
+					break
+		if prev_s > course.total_length * 0.75 and racer.s < course.total_length * 0.25:
+			var required_cp: int = maxi(0, course.checkpoints.size() - 1)
+			if course.checkpoints.size() < 3 or racer.checkpoint_index >= required_cp:
+				racer.lap += 1
+				racer.just_completed_lap = true
+				racer.checkpoint_index = 0
+		racer.total_s = float(racer.lap) * course.total_length + racer.s
 
 	var is_expert: bool = input != null and input.drive_mode == "expert" and not racer.finished
 	var fp: float = 0.0 if is_expert else clampf(active_cfg.flip_prevention, 0.0, 1.0)

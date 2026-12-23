@@ -222,7 +222,9 @@ static func build_chunk_mesh(
 	slice: SimTypes.TrackChunkSliceData,
 	materials: TrackMaterials,
 	rail_height: float = 0.87,
-	commit_mesh: bool = true
+	commit_mesh: bool = true,
+	parent_circuit: SimTypes.TrackCourseData = null,
+	cutout_spur: SimTypes.TrackCourseData = null
 ) -> ChunkBuildResult:
 	var result := ChunkBuildResult.new()
 	result.chunk_id = slice.id
@@ -262,15 +264,25 @@ static func build_chunk_mesh(
 		var rail_acc: _MeshAccum = loop_rails if is_loop else reg_rails
 
 		_precompute_run_geometry(run_samples, wall_h, rg_pool, floor_under_arr, sec_ao_arr)
-		_append_closed_floor_run(floor_acc, run_samples, rg_pool, floor_under_arr, sec_ao_arr, floor_steps, cap_start, cap_end)
-		_append_closed_rails_run(rail_acc, run_samples, rg_pool, sec_ao_arr, cap_start, cap_end)
+		if parent_circuit != null:
+			_append_closed_floor_run_masked(
+				floor_acc, run_samples, rg_pool, floor_under_arr, sec_ao_arr, floor_steps, cap_end, parent_circuit
+			)
+		else:
+			_append_closed_floor_run(floor_acc, run_samples, rg_pool, floor_under_arr, sec_ao_arr, floor_steps, cap_start, cap_end)
+		if parent_circuit != null or cutout_spur != null:
+			_append_closed_rails_run_masked(
+				rail_acc, run_samples, rg_pool, sec_ao_arr, cap_start, cap_end, wall_h, course, parent_circuit, cutout_spur
+			)
+		else:
+			_append_closed_rails_run(rail_acc, run_samples, rg_pool, sec_ao_arr, cap_start, cap_end)
 
 	_commit_surface_if_nonempty(mesh, reg_floor, materials.track_mat, SURFACE_REGULAR_FLOOR, result)
 	_commit_surface_if_nonempty(mesh, loop_floor, materials.loop_floor_mat, SURFACE_LOOP_FLOOR, result)
 	_commit_surface_if_nonempty(mesh, reg_rails, materials.rail_mat, SURFACE_REGULAR_RAILS, result)
 	_commit_surface_if_nonempty(mesh, loop_rails, materials.loop_rail_mat, SURFACE_LOOP_RAILS, result)
 
-	_collect_chunk_props(course, slice, samples, s_idx0, s_idx1, result)
+	_collect_chunk_props(course, slice, samples, s_idx0, s_idx1, result, parent_circuit)
 	return result
 
 
@@ -490,6 +502,200 @@ static func _append_closed_floor_run(
 		_append_rect_end_cap(acc, run_samples[n - 1], rg_pool[n - 1], floor_under_arr[n - 1], false)
 
 
+static func _compute_trimmed_floor_span(
+	smp: SimTypes.TrackSampleData,
+	rg: TrackGeometry.TrackRailGeometry,
+	parent_circuit: SimTypes.TrackCourseData
+) -> Vector3:
+	# Returns Vector3(trim_l, trim_r, valid_flag) where valid_flag > 0.5 means visible.
+	var raw_lx: float = rg.left_wall_x - WALL_THICKNESS
+	var raw_rx: float = rg.right_wall_x + WALL_THICKNESS
+	var edge_margin: float = WALL_THICKNESS + 0.03
+	var cut_margin: float = WALL_THICKNESS - 0.01
+	var p_l: Vector3 = smp.pos + rg.flat_right * raw_lx + rg.flat_up * rg.left_floor_y
+	var p_r: Vector3 = smp.pos + rg.flat_right * raw_rx + rg.flat_up * rg.right_floor_y
+	var p_m: Vector3 = smp.pos + rg.flat_up * ((rg.left_floor_y + rg.right_floor_y) * 0.5)
+	var l_in: bool = _is_point_inside_course_deck(p_l, parent_circuit, edge_margin)
+	var r_in: bool = _is_point_inside_course_deck(p_r, parent_circuit, edge_margin)
+	if l_in and r_in:
+		return Vector3(raw_lx, raw_rx, 0.0)
+	if not l_in and not r_in:
+		if _is_point_inside_course_deck(p_m, parent_circuit, edge_margin):
+			return Vector3(raw_lx, raw_rx, 0.0)
+		return Vector3(raw_lx, raw_rx, 1.0)
+
+	# One side is outside and the other is inside the parent circuit: binary-search the exact edge.
+	var lo: float = 0.0
+	var hi: float = 1.0
+	for _iter in range(9):
+		var mid: float = (lo + hi) * 0.5
+		var mx: float = lerpf(raw_lx, raw_rx, mid)
+		var my: float = lerpf(rg.left_floor_y, rg.right_floor_y, mid)
+		var mp: Vector3 = smp.pos + rg.flat_right * mx + rg.flat_up * my
+		var mid_in: bool = _is_point_inside_course_deck(mp, parent_circuit, cut_margin)
+		if mid_in == l_in:
+			lo = mid
+		else:
+			hi = mid
+	var cut_t: float = (lo + hi) * 0.5
+	var cut_x: float = lerpf(raw_lx, raw_rx, cut_t)
+	var trim_l: float = raw_lx
+	var trim_r: float = raw_rx
+	if l_in:
+		trim_l = maxf(raw_lx, cut_x - 0.02)
+	else:
+		trim_r = minf(raw_rx, cut_x + 0.02)
+	if trim_r - trim_l < 0.05:
+		return Vector3(trim_l, trim_r, 0.0)
+	return Vector3(trim_l, trim_r, 1.0)
+
+
+static func _append_trimmed_floor_subrun(
+	acc: _MeshAccum,
+	seg_samples: Array[SimTypes.TrackSampleData],
+	seg_rgs: Array[TrackGeometry.TrackRailGeometry],
+	seg_under: PackedFloat32Array,
+	seg_ao: PackedFloat32Array,
+	seg_lx: PackedFloat32Array,
+	seg_rx: PackedFloat32Array,
+	floor_steps: int,
+	cap_end: bool
+) -> void:
+	var n: int = seg_samples.size()
+	if n < 2:
+		return
+	var cols: int = floor_steps + 1
+	var inv_steps: float = 1.0 / float(floor_steps)
+
+	# 1. Top driving surface clipped cleanly to [trim_l, trim_r] while preserving lane UV alignment.
+	var top_start: int = acc.verts.size()
+	for i in range(n):
+		var smp := seg_samples[i]
+		var rg := seg_rgs[i]
+		var sec_ao: float = seg_ao[i]
+		var v_coord: float = smp.s * 0.25
+		var tl: float = seg_lx[i]
+		var tr: float = seg_rx[i]
+		var full_span: float = maxf(1e-4, rg.right_wall_x - rg.left_wall_x)
+		for k in range(cols):
+			var local_frac: float = float(k) * inv_steps
+			var lx: float = lerpf(tl, tr, local_frac)
+			var wall_frac: float = clampf((lx - rg.left_wall_x) / full_span, 0.0, 1.0)
+			var ly: float = lerpf(rg.left_floor_y, rg.right_floor_y, wall_frac)
+			var u_coord: float = clampf(0.2 + 0.6 * ((lx - rg.left_wall_x) / full_span), 0.02, 0.98)
+			var edge_dist: float = minf(wall_frac, 1.0 - wall_frac)
+			var corner_ao: float = (0.86 if edge_dist < 0.02 else (0.94 if edge_dist < 0.24 else 1.0)) * sec_ao
+			var pt := smp.pos + rg.flat_right * lx + rg.flat_up * ly
+			acc.push_vertex(pt, rg.flat_up, Vector2(u_coord, v_coord), Color(corner_ao, corner_ao, corner_ao, 1.0))
+	_stitch_quad_strip(acc, top_start, n, cols)
+
+	# 2. Right outer edge.
+	var right_start: int = acc.verts.size()
+	for i in range(n):
+		var smp := seg_samples[i]
+		var rg := seg_rgs[i]
+		var floor_under: float = seg_under[i]
+		var sec_ao: float = seg_ao[i] * 0.86
+		var v_coord: float = smp.s * 0.25
+		var rx: float = seg_rx[i]
+		var wall_frac: float = clampf((rx - rg.left_wall_x) / maxf(1e-4, rg.right_wall_x - rg.left_wall_x), 0.0, 1.0)
+		var ry: float = lerpf(rg.left_floor_y, rg.right_floor_y, wall_frac)
+		var pt_top := smp.pos + rg.flat_right * rx + rg.flat_up * (ry - 0.005)
+		var pt_bot := smp.pos + rg.flat_right * rx + rg.flat_up * (ry - floor_under)
+		acc.push_vertex(pt_top, rg.flat_right, Vector2(0.98, v_coord), Color(sec_ao, sec_ao, sec_ao, 1.0))
+		acc.push_vertex(pt_bot, rg.flat_right, Vector2(0.98, v_coord), Color(sec_ao * 0.88, sec_ao * 0.88, sec_ao * 0.88, 1.0))
+	_stitch_quad_strip(acc, right_start, n, 2)
+
+	# 3. Bottom underside.
+	var bot_start: int = acc.verts.size()
+	for i in range(n):
+		var smp := seg_samples[i]
+		var rg := seg_rgs[i]
+		var floor_under: float = seg_under[i]
+		var sec_ao: float = seg_ao[i] * 0.78
+		var v_coord: float = smp.s * 0.25
+		var bot_col := Color(sec_ao, sec_ao, sec_ao, 1.0)
+		var lx: float = seg_lx[i]
+		var rx: float = seg_rx[i]
+		var full_span: float = maxf(1e-4, rg.right_wall_x - rg.left_wall_x)
+		var ly: float = lerpf(rg.left_floor_y, rg.right_floor_y, clampf((lx - rg.left_wall_x) / full_span, 0.0, 1.0))
+		var ry: float = lerpf(rg.left_floor_y, rg.right_floor_y, clampf((rx - rg.left_wall_x) / full_span, 0.0, 1.0))
+		var p_r := smp.pos + rg.flat_right * rx + rg.flat_up * (ry - floor_under)
+		var p_l := smp.pos + rg.flat_right * lx + rg.flat_up * (ly - floor_under)
+		acc.push_vertex(p_r, -rg.flat_up, Vector2(0.12, v_coord), bot_col)
+		acc.push_vertex(p_l, -rg.flat_up, Vector2(0.02, v_coord), bot_col)
+	_stitch_quad_strip(acc, bot_start, n, 2)
+
+	# 4. Left outer edge.
+	var left_start: int = acc.verts.size()
+	for i in range(n):
+		var smp := seg_samples[i]
+		var rg := seg_rgs[i]
+		var floor_under: float = seg_under[i]
+		var sec_ao: float = seg_ao[i] * 0.86
+		var v_coord: float = smp.s * 0.25
+		var lx: float = seg_lx[i]
+		var wall_frac: float = clampf((lx - rg.left_wall_x) / maxf(1e-4, rg.right_wall_x - rg.left_wall_x), 0.0, 1.0)
+		var ly: float = lerpf(rg.left_floor_y, rg.right_floor_y, wall_frac)
+		var pt_bot := smp.pos + rg.flat_right * lx + rg.flat_up * (ly - floor_under)
+		var pt_top := smp.pos + rg.flat_right * lx + rg.flat_up * (ly - 0.005)
+		acc.push_vertex(pt_bot, -rg.flat_right, Vector2(0.02, v_coord), Color(sec_ao * 0.88, sec_ao * 0.88, sec_ao * 0.88, 1.0))
+		acc.push_vertex(pt_top, -rg.flat_right, Vector2(0.02, v_coord), Color(sec_ao, sec_ao, sec_ao, 1.0))
+	_stitch_quad_strip(acc, left_start, n, 2)
+
+	if cap_end:
+		_append_rect_end_cap(acc, seg_samples[n - 1], seg_rgs[n - 1], seg_under[n - 1], false)
+
+
+static func _append_closed_floor_run_masked(
+	acc: _MeshAccum,
+	run_samples: Array[SimTypes.TrackSampleData],
+	rg_pool: Array[TrackGeometry.TrackRailGeometry],
+	floor_under_arr: PackedFloat32Array,
+	sec_ao_arr: PackedFloat32Array,
+	floor_steps: int,
+	cap_end: bool,
+	parent_circuit: SimTypes.TrackCourseData
+) -> void:
+	var n: int = run_samples.size()
+	var seg_samples: Array[SimTypes.TrackSampleData] = []
+	var seg_rgs: Array[TrackGeometry.TrackRailGeometry] = []
+	var seg_under := PackedFloat32Array()
+	var seg_ao := PackedFloat32Array()
+	var seg_lx := PackedFloat32Array()
+	var seg_rx := PackedFloat32Array()
+
+	for i in range(n):
+		var smp := run_samples[i]
+		var rg := rg_pool[i]
+		var span := _compute_trimmed_floor_span(smp, rg, parent_circuit)
+		if span.z > 0.5:
+			seg_samples.append(smp)
+			seg_rgs.append(rg)
+			seg_under.append(floor_under_arr[i])
+			seg_ao.append(sec_ao_arr[i])
+			seg_lx.append(span.x)
+			seg_rx.append(span.y)
+		elif seg_samples.size() >= 2:
+			_append_trimmed_floor_subrun(acc, seg_samples, seg_rgs, seg_under, seg_ao, seg_lx, seg_rx, floor_steps, false)
+			seg_samples.clear()
+			seg_rgs.clear()
+			seg_under.clear()
+			seg_ao.clear()
+			seg_lx.clear()
+			seg_rx.clear()
+		else:
+			seg_samples.clear()
+			seg_rgs.clear()
+			seg_under.clear()
+			seg_ao.clear()
+			seg_lx.clear()
+			seg_rx.clear()
+
+	if seg_samples.size() >= 2:
+		_append_trimmed_floor_subrun(acc, seg_samples, seg_rgs, seg_under, seg_ao, seg_lx, seg_rx, floor_steps, cap_end)
+
+
 static func _append_rect_end_cap(
 	acc: _MeshAccum,
 	smp: SimTypes.TrackSampleData,
@@ -526,6 +732,135 @@ static func _append_closed_rails_run(
 ) -> void:
 	_append_single_rail_run(acc, run_samples, rg_pool, sec_ao_arr, true, cap_start, cap_end)
 	_append_single_rail_run(acc, run_samples, rg_pool, sec_ao_arr, false, cap_start, cap_end)
+
+
+static func _should_mask_side_point(
+	world_p: Vector3,
+	is_left: bool,
+	course: SimTypes.TrackCourseData,
+	parent_circuit: SimTypes.TrackCourseData,
+	cutout_spur: SimTypes.TrackCourseData
+) -> bool:
+	if parent_circuit != null:
+		return _is_point_inside_course_deck(world_p, parent_circuit, WALL_THICKNESS + 0.06)
+	if cutout_spur != null and course != null:
+		var exit_side: float = course.spur_exit_side
+		var is_exit_side: bool = (is_left and exit_side < -0.5) or (not is_left and exit_side > 0.5)
+		if is_exit_side:
+			return _is_point_inside_course_deck(world_p, cutout_spur, -0.04, 0.8, 48.0)
+	return false
+
+
+static func _lerp_sample_and_rg(
+	smp_a: SimTypes.TrackSampleData,
+	smp_b: SimTypes.TrackSampleData,
+	t: float,
+	wall_h: float
+) -> Dictionary:
+	var s_mid := SimTypes.TrackSampleData.new()
+	s_mid.s = lerpf(smp_a.s, smp_b.s, t)
+	s_mid.pos = smp_a.pos.lerp(smp_b.pos, t)
+	s_mid.tangent = Vec3Math.safe_normalize(smp_a.tangent.lerp(smp_b.tangent, t), smp_a.tangent)
+	s_mid.normal = Vec3Math.safe_normalize(smp_a.normal.lerp(smp_b.normal, t), smp_a.normal)
+	s_mid.right = Vec3Math.safe_normalize(s_mid.tangent.cross(s_mid.normal), smp_a.right)
+	s_mid.half_width = lerpf(smp_a.half_width, smp_b.half_width, t)
+	s_mid.bank_angle = lerpf(smp_a.bank_angle, smp_b.bank_angle, t)
+	s_mid.is_loop = smp_a.is_loop
+	s_mid.is_booster = smp_a.is_booster
+	var rg_mid := TrackGeometry.TrackRailGeometry.new()
+	TrackGeometry.compute_track_rail_geometry_into(s_mid, wall_h, rg_mid)
+	return {"smp": s_mid, "rg": rg_mid, "ao": _sample_section_ao(s_mid)}
+
+
+static func _find_side_boundary_entry(
+	smp_a: SimTypes.TrackSampleData,
+	smp_b: SimTypes.TrackSampleData,
+	a_masked: bool,
+	is_left: bool,
+	wall_h: float,
+	use_top_y: bool,
+	course: SimTypes.TrackCourseData,
+	parent_circuit: SimTypes.TrackCourseData,
+	cutout_spur: SimTypes.TrackCourseData
+) -> Dictionary:
+	var lo: float = 0.0
+	var hi: float = 1.0
+	var best: Dictionary = {}
+	for _iter in range(6):
+		var mid: float = (lo + hi) * 0.5
+		best = _lerp_sample_and_rg(smp_a, smp_b, mid, wall_h)
+		var sm: SimTypes.TrackSampleData = best["smp"]
+		var rgm: TrackGeometry.TrackRailGeometry = best["rg"]
+		var x_pos: float = (rgm.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rgm.right_wall_x + WALL_THICKNESS * 0.5)
+		var y_pos: float = (rgm.left_top_y if is_left else rgm.right_top_y) if use_top_y else (rgm.left_floor_y if is_left else rgm.right_floor_y)
+		var wp: Vector3 = sm.pos + rgm.flat_right * x_pos + rgm.flat_up * y_pos
+		var m_masked: bool = _should_mask_side_point(wp, is_left, course, parent_circuit, cutout_spur)
+		if m_masked == a_masked:
+			lo = mid
+		else:
+			hi = mid
+	return best
+
+
+static func _append_closed_rails_run_masked(
+	acc: _MeshAccum,
+	run_samples: Array[SimTypes.TrackSampleData],
+	rg_pool: Array[TrackGeometry.TrackRailGeometry],
+	sec_ao_arr: PackedFloat32Array,
+	cap_start: bool,
+	cap_end: bool,
+	wall_h: float,
+	course: SimTypes.TrackCourseData,
+	parent_circuit: SimTypes.TrackCourseData,
+	cutout_spur: SimTypes.TrackCourseData
+) -> void:
+	for is_left in [true, false]:
+		var n: int = run_samples.size()
+		var seg_samples: Array[SimTypes.TrackSampleData] = []
+		var seg_rgs: Array[TrackGeometry.TrackRailGeometry] = []
+		var seg_ao := PackedFloat32Array()
+		var prev_masked: bool = false
+		var seg_cap_start: bool = cap_start
+
+		for i in range(n):
+			var smp := run_samples[i]
+			var rg := rg_pool[i]
+			var x_pos: float = (rg.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rg.right_wall_x + WALL_THICKNESS * 0.5)
+			var y_pos: float = rg.left_floor_y if is_left else rg.right_floor_y
+			var world_p := smp.pos + rg.flat_right * x_pos + rg.flat_up * y_pos
+			var masked: bool = _should_mask_side_point(world_p, is_left, course, parent_circuit, cutout_spur)
+
+			if not masked:
+				if i > 0 and prev_masked:
+					var bnd := _find_side_boundary_entry(
+						run_samples[i - 1], smp, true, is_left, wall_h, false, course, parent_circuit, cutout_spur
+					)
+					seg_samples.append(bnd["smp"])
+					seg_rgs.append(bnd["rg"])
+					seg_ao.append(float(bnd["ao"]))
+					seg_cap_start = true
+				elif seg_samples.is_empty():
+					seg_cap_start = cap_start and i == 0
+				seg_samples.append(smp)
+				seg_rgs.append(rg)
+				seg_ao.append(sec_ao_arr[i])
+			else:
+				if i > 0 and not prev_masked and not seg_samples.is_empty():
+					var bnd := _find_side_boundary_entry(
+						run_samples[i - 1], smp, false, is_left, wall_h, false, course, parent_circuit, cutout_spur
+					)
+					seg_samples.append(bnd["smp"])
+					seg_rgs.append(bnd["rg"])
+					seg_ao.append(float(bnd["ao"]))
+					if seg_samples.size() >= 2:
+						_append_single_rail_run(acc, seg_samples, seg_rgs, seg_ao, is_left, seg_cap_start, true)
+				seg_samples.clear()
+				seg_rgs.clear()
+				seg_ao.clear()
+			prev_masked = masked
+
+		if seg_samples.size() >= 2:
+			_append_single_rail_run(acc, seg_samples, seg_rgs, seg_ao, is_left, seg_cap_start, cap_end)
 
 
 static func _append_single_rail_run(
@@ -697,7 +1032,8 @@ static func _collect_chunk_props(
 	samples: Array[SimTypes.TrackSampleData],
 	s_idx0: int,
 	s_idx1: int,
-	result: ChunkBuildResult
+	result: ChunkBuildResult,
+	parent_circuit: SimTypes.TrackCourseData = null
 ) -> void:
 	var hw: float = course.track_half_width
 	var smp_scratch := SimTypes.TrackSampleData.new()
@@ -710,11 +1046,22 @@ static func _collect_chunk_props(
 	while s_cursor < pylon_limit_s - 1e-4:
 		TrackGeometry.sample_track_at_s_into(course, s_cursor, smp_scratch)
 		if not smp_scratch.is_gap and not smp_scratch.is_booster:
-			var b: Basis = _sample_basis(smp_scratch)
-			result.pylon_transforms.append(Transform3D(b, smp_scratch.pos))
-			var col := Color("#5C85BC") if (tie_idx % 2 == 0) else Color("#4C74AA")
-			result.pylon_colors.append(col)
-			tie_idx += 1
+			var pylon_blocked: bool = false
+			if parent_circuit != null:
+				var edge_hw: float = smp_scratch.half_width + 0.30
+				var p_l: Vector3 = smp_scratch.pos - smp_scratch.right * edge_hw
+				var p_r: Vector3 = smp_scratch.pos + smp_scratch.right * edge_hw
+				pylon_blocked = (
+					_is_point_inside_course_deck(smp_scratch.pos, parent_circuit, WALL_THICKNESS + 0.25)
+					or _is_point_inside_course_deck(p_l, parent_circuit, WALL_THICKNESS + 0.25)
+					or _is_point_inside_course_deck(p_r, parent_circuit, WALL_THICKNESS + 0.25)
+				)
+			if not pylon_blocked:
+				var b: Basis = _sample_basis(smp_scratch)
+				result.pylon_transforms.append(Transform3D(b, smp_scratch.pos))
+				var col := Color("#5C85BC") if (tie_idx % 2 == 0) else Color("#4C74AA")
+				result.pylon_colors.append(col)
+				tie_idx += 1
 		s_cursor += PYLON_SPACING_M
 
 	# 2. Motorized flywheel booster gates in this chunk.
@@ -791,8 +1138,12 @@ static func _collect_chunk_props(
 		while ps < pier_end - 1e-4:
 			TrackGeometry.sample_track_at_s_into(course, ps, smp_scratch)
 			if not smp_scratch.is_gap and not smp_scratch.is_loop:
+				var pier_blocked: bool = (
+					parent_circuit != null
+					and _is_point_inside_course_deck(smp_scratch.pos, parent_circuit, 1.8)
+				)
 				var top_y: float = smp_scratch.pos.y - FLOOR_THICKNESS - 0.26
-				if top_y >= 0.35:
+				if not pier_blocked and top_y >= 0.35:
 					var total_h: float = top_y + SEABED_DEPTH
 					var col_pos := Vector3(smp_scratch.pos.x, top_y - total_h * 0.5, smp_scratch.pos.z)
 					result.pier_transforms.append(Transform3D(Basis.from_scale(Vector3(1.0, total_h, 1.0)), col_pos))
@@ -957,11 +1308,12 @@ static func build_start_and_finish_meshes(
 			var side_x: float = -sz.entry_forward.z
 			var side_z: float = sz.entry_forward.x
 			var buoy_span: float = maxf(6.2, arch_hw + 4.8)
+			var buoy_y: float = sz.water_level
 			for side in [-1.0, 1.0]:
 				var bx: float = sz.center.x + side_x * side * buoy_span + sz.entry_forward.x * 1.5
 				var bz: float = sz.center.z + side_z * side * buoy_span + sz.entry_forward.z * 1.5
-				buoy_xforms.append(Transform3D(Basis.IDENTITY, Vector3(bx, 0.0, bz)))
-				buoy_foam_xforms.append(Transform3D(Basis.from_scale(Vector3(1.65, 1.0, 1.65)), Vector3(bx, 0.06, bz)))
+				buoy_xforms.append(Transform3D(Basis.IDENTITY, Vector3(bx, buoy_y, bz)))
+				buoy_foam_xforms.append(Transform3D(Basis.from_scale(Vector3(1.65, 1.0, 1.65)), Vector3(bx, buoy_y + 0.06, bz)))
 
 	var gantry_mesh := ArrayMesh.new()
 	gantry_acc.commit_to_mesh(gantry_mesh, materials.gantry_mat)
@@ -1076,13 +1428,140 @@ static func _append_fence_posts_at_sample(
 	out_xforms.append(Transform3D(b, smp.pos + rg.flat_right * right_x + rg.flat_up * rg.right_top_y))
 
 
+static func _is_point_inside_course_deck(
+	pt: Vector3,
+	ref_course: SimTypes.TrackCourseData,
+	lat_margin: float = 0.0,
+	min_s: float = -INF,
+	max_s: float = INF
+) -> bool:
+	if ref_course == null or ref_course.samples.is_empty():
+		return false
+	var p_samples: Array[SimTypes.TrackSampleData] = ref_course.samples
+	var n: int = p_samples.size()
+	for i in range(n):
+		var smp := p_samples[i]
+		if smp.s < min_s:
+			continue
+		if smp.s > max_s:
+			break
+		if absf(pt.y - smp.pos.y) > 2.4:
+			continue
+		var dx: float = pt.x - smp.pos.x
+		var dz: float = pt.z - smp.pos.z
+		var max_r: float = smp.half_width + maxf(0.0, lat_margin) + 1.2
+		if dx * dx + dz * dz > max_r * max_r:
+			continue
+		var rel: Vector3 = pt - smp.pos
+		var along: float = rel.dot(smp.tangent)
+		if absf(along) > 0.72:
+			continue
+		var lat: float = rel.dot(smp.right)
+		if absf(lat) <= maxf(0.05, smp.half_width + lat_margin):
+			return true
+	return false
+
+
+static func _is_point_inside_circuit_deck(
+	pt: Vector3,
+	parent_circuit: SimTypes.TrackCourseData
+) -> bool:
+	return _is_point_inside_course_deck(pt, parent_circuit, WALL_THICKNESS + 0.06)
+
+
+static func _append_fence_side_masked(
+	acc: _MeshAccum,
+	run_samples: Array[SimTypes.TrackSampleData],
+	rg_pool: Array[TrackGeometry.TrackRailGeometry],
+	is_left: bool,
+	opaque_bars_only: bool,
+	wall_h: float,
+	course: SimTypes.TrackCourseData,
+	parent_circuit: SimTypes.TrackCourseData,
+	cutout_spur: SimTypes.TrackCourseData
+) -> void:
+	var n: int = run_samples.size()
+	if n < 2:
+		return
+	if parent_circuit == null and cutout_spur == null:
+		if opaque_bars_only:
+			_append_opaque_fence_bars(acc, run_samples, rg_pool, is_left)
+		else:
+			_append_fence_ribbon_strip(acc, run_samples, rg_pool, is_left)
+		return
+
+	var seg_samples: Array[SimTypes.TrackSampleData] = []
+	var seg_rgs: Array[TrackGeometry.TrackRailGeometry] = []
+	var prev_masked: bool = false
+	for i in range(n):
+		var smp := run_samples[i]
+		var rg := rg_pool[i]
+		var x_pos: float = (rg.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rg.right_wall_x + WALL_THICKNESS * 0.5)
+		var y_base: float = rg.left_top_y if is_left else rg.right_top_y
+		var world_p := smp.pos + rg.flat_right * x_pos + rg.flat_up * y_base
+		var masked := _should_mask_side_point(world_p, is_left, course, parent_circuit, cutout_spur)
+		if not masked:
+			if i > 0 and prev_masked:
+				var bnd := _find_side_boundary_entry(
+					run_samples[i - 1], smp, true, is_left, wall_h, true, course, parent_circuit, cutout_spur
+				)
+				seg_samples.append(bnd["smp"])
+				seg_rgs.append(bnd["rg"])
+			seg_samples.append(smp)
+			seg_rgs.append(rg)
+		else:
+			if i > 0 and not prev_masked and not seg_samples.is_empty():
+				var bnd := _find_side_boundary_entry(
+					run_samples[i - 1], smp, false, is_left, wall_h, true, course, parent_circuit, cutout_spur
+				)
+				seg_samples.append(bnd["smp"])
+				seg_rgs.append(bnd["rg"])
+				if seg_samples.size() >= 2:
+					if opaque_bars_only:
+						_append_opaque_fence_bars(acc, seg_samples, seg_rgs, is_left)
+					else:
+						_append_fence_ribbon_strip(acc, seg_samples, seg_rgs, is_left)
+			seg_samples.clear()
+			seg_rgs.clear()
+		prev_masked = masked
+	if seg_samples.size() >= 2:
+		if opaque_bars_only:
+			_append_opaque_fence_bars(acc, seg_samples, seg_rgs, is_left)
+		else:
+			_append_fence_ribbon_strip(acc, seg_samples, seg_rgs, is_left)
+
+
+static func _append_fence_posts_at_sample_masked(
+	out_xforms: Array[Transform3D],
+	smp: SimTypes.TrackSampleData,
+	rg: TrackGeometry.TrackRailGeometry,
+	course: SimTypes.TrackCourseData,
+	parent_circuit: SimTypes.TrackCourseData,
+	cutout_spur: SimTypes.TrackCourseData
+) -> void:
+	if parent_circuit == null and cutout_spur == null:
+		_append_fence_posts_at_sample(out_xforms, smp, rg)
+		return
+	var b := Basis(-rg.flat_right, rg.flat_up, smp.tangent).orthonormalized()
+	var left_x: float = rg.left_wall_x - WALL_THICKNESS * 0.5
+	var right_x: float = rg.right_wall_x + WALL_THICKNESS * 0.5
+	var left_p := smp.pos + rg.flat_right * left_x + rg.flat_up * rg.left_top_y
+	var right_p := smp.pos + rg.flat_right * right_x + rg.flat_up * rg.right_top_y
+	if not _should_mask_side_point(left_p, true, course, parent_circuit, cutout_spur):
+		out_xforms.append(Transform3D(b, left_p))
+	if not _should_mask_side_point(right_p, false, course, parent_circuit, cutout_spur):
+		out_xforms.append(Transform3D(b, right_p))
+
+
 static func build_safety_barrier_chunk(
 	course: SimTypes.TrackCourseData,
 	slice: SimTypes.TrackChunkSliceData,
 	materials: TrackMaterials,
 	rail_height: float = 0.87,
 	opaque_bars_only: bool = false,
-	commit_mesh: bool = true
+	commit_mesh: bool = true,
+	parent_circuit: SimTypes.TrackCourseData = null,
+	cutout_spur: SimTypes.TrackCourseData = null
 ) -> SafetyBarrierBuildResult:
 	var result := SafetyBarrierBuildResult.new()
 	if course == null or course.samples.is_empty() or slice == null:
@@ -1110,17 +1589,13 @@ static func build_safety_barrier_chunk(
 			continue
 
 		_precompute_run_geometry(run_samples, wall_h, rg_pool, floor_under_arr, sec_ao_arr)
-		if opaque_bars_only:
-			_append_opaque_fence_bars(acc, run_samples, rg_pool, true)
-			_append_opaque_fence_bars(acc, run_samples, rg_pool, false)
-		else:
-			_append_fence_ribbon_strip(acc, run_samples, rg_pool, true)
-			_append_fence_ribbon_strip(acc, run_samples, rg_pool, false)
+		_append_fence_side_masked(acc, run_samples, rg_pool, true, opaque_bars_only, wall_h, course, parent_circuit, cutout_spur)
+		_append_fence_side_masked(acc, run_samples, rg_pool, false, opaque_bars_only, wall_h, course, parent_circuit, cutout_spur)
 
 		var s_first: float = run_samples[0].s
 		var s_last: float = run_samples[n - 1].s
 		if cap_start and not run_samples[0].is_booster:
-			_append_fence_posts_at_sample(result.post_transforms, run_samples[0], rg_pool[0])
+			_append_fence_posts_at_sample_masked(result.post_transforms, run_samples[0], rg_pool[0], course, parent_circuit, cutout_spur)
 
 		var next_post_s: float = maxf(3.0, ceil((s_first - 1e-4) / PYLON_SPACING_M) * PYLON_SPACING_M)
 		for i in range(n):
@@ -1135,10 +1610,10 @@ static func build_safety_barrier_chunk(
 				continue
 			if cap_end and s_last - smp.s < 1.2:
 				continue
-			_append_fence_posts_at_sample(result.post_transforms, smp, rg_pool[i])
+			_append_fence_posts_at_sample_masked(result.post_transforms, smp, rg_pool[i], course, parent_circuit, cutout_spur)
 
 		if cap_end and not run_samples[n - 1].is_booster:
-			_append_fence_posts_at_sample(result.post_transforms, run_samples[n - 1], rg_pool[n - 1])
+			_append_fence_posts_at_sample_masked(result.post_transforms, run_samples[n - 1], rg_pool[n - 1], course, parent_circuit, cutout_spur)
 
 	if not acc.is_empty():
 		var arrays: Array = acc.build_arrays()

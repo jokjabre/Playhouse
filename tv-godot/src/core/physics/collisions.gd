@@ -134,6 +134,7 @@ static func resolve_pair_collision(
 		# collisions between them would inject phantom pitch/roll kicks every tick.
 		or a.post_finale_mode == FinaleTypes.POST_SCRIPTED
 		or b.post_finale_mode == FinaleTypes.POST_SCRIPTED
+		or a.on_finale_spur != b.on_finale_spur
 	):
 		return 0.0
 
@@ -144,7 +145,8 @@ static func resolve_pair_collision(
 	const MIN_LONGITUDINAL: float = 1.45
 	const MIN_LATERAL: float = 0.72
 
-	var ds: float = SpatialIndex.signed_s_delta(a.s, b.s, loop_length)
+	var both_spur: bool = a.on_finale_spur and b.on_finale_spur
+	var ds: float = (b.spur_s - a.spur_s) if both_spur else SpatialIndex.signed_s_delta(a.s, b.s, loop_length)
 	var dl: float = b.lateral - a.lateral
 	if absf(ds) >= MIN_LONGITUDINAL or absf(dl) >= MIN_LATERAL:
 		return 0.0
@@ -170,11 +172,18 @@ static func resolve_pair_collision(
 	var sign_v: float = 1.0 if ds >= 0.0 else -1.0
 	if a.speed > 2.0 and b.speed > 2.0:
 		if sign_v > 0.0:
+			if both_spur:
+				b.spur_s += total_push
 			b.s += total_push
 		else:
+			if both_spur:
+				a.spur_s += total_push
 			a.s += total_push
 	else:
 		var push: float = total_push * 0.5
+		if both_spur:
+			a.spur_s -= sign_v * push
+			b.spur_s += sign_v * push
 		a.s -= sign_v * push
 		b.s += sign_v * push
 
@@ -202,20 +211,30 @@ static func _sync_adjusted_grounded_racer(
 ) -> void:
 	if racer == null or racer.airborne or course == null or course.samples.is_empty():
 		return
-	if course.is_closed_loop and course.total_length > 1e-4:
-		racer.s = fposmod(racer.s, course.total_length)
-		racer.total_s = float(racer.lap) * course.total_length + racer.s
-	else:
-		var max_s: float = maxf(0.2, course.total_length - 0.16)
-		racer.s = clampf(racer.s, 0.2, max_s)
-		racer.total_s = racer.s
-
-	var has_hint: bool = racer_idx >= 0 and racer_idx < sc.sample_hints.size()
-	var hint_lo: int = sc.sample_hints[racer_idx] if has_hint else -1
 	var smp := sc.updated_sample
-	var next_hint: int = RigidBody.sample_track_fast_into(course, racer.s, smp, hint_lo)
-	if has_hint:
-		sc.sample_hints[racer_idx] = next_hint
+	if racer.on_finale_spur and course.finale_spur != null and not course.finale_spur.samples.is_empty():
+		var spur: SimTypes.TrackCourseData = course.finale_spur
+		racer.spur_s = clampf(racer.spur_s, 0.05, maxf(0.1, spur.total_length - 0.16))
+		racer.s = maxf(0.0, course.spur_branch_s) + racer.spur_s
+		racer.total_s = float(racer.lap) * course.total_length + racer.spur_s
+		TrackGeometry.sample_track_at_s_into(spur, racer.spur_s, smp)
+	else:
+		if course.is_closed_loop and course.total_length > 1e-4:
+			# Clamp inside [0.02, total_length - 0.02] instead of wrapping with fposmod so
+			# a collision near the start/finish seam can never silently skip or double-count a lap.
+			var max_loop_s: float = maxf(0.04, course.total_length - 0.02)
+			racer.s = clampf(racer.s, 0.02, max_loop_s)
+			racer.total_s = float(racer.lap) * course.total_length + racer.s
+		else:
+			var max_s: float = maxf(0.2, course.total_length - 0.16)
+			racer.s = clampf(racer.s, 0.2, max_s)
+			racer.total_s = racer.s
+
+		var has_hint: bool = racer_idx >= 0 and racer_idx < sc.sample_hints.size()
+		var hint_lo: int = sc.sample_hints[racer_idx] if has_hint else -1
+		var next_hint: int = RigidBody.sample_track_fast_into(course, racer.s, smp, hint_lo)
+		if has_hint:
+			sc.sample_hints[racer_idx] = next_hint
 
 	var max_lat: float = maxf(0.06, smp.half_width - 0.36)
 	racer.lateral = clampf(racer.lateral, -max_lat, max_lat)
@@ -302,6 +321,8 @@ static func resolve_pack_collisions(
 			var ds_ab: float = b.s - a.s
 			if ds_ab > COLLISION_S_WINDOW:
 				break
+			if a.on_finale_spur != b.on_finale_spur:
+				continue
 			if not a.airborne and not b.airborne and (ds_ab >= 1.45 or absf(b.lateral - a.lateral) >= 0.72):
 				continue
 			var pair_scale: float = 1.0
@@ -327,11 +348,11 @@ static func resolve_pack_collisions(
 				rule_set.on_racer_collision(a, b, impact, rule_ctx)
 
 		# Wrap-around collision check across closed-loop seam (s near loop_len vs s near 0).
-		if loop_len > COLLISION_S_WINDOW * 2.0 and (a.s + COLLISION_S_WINDOW) >= loop_len:
+		if not a.on_finale_spur and loop_len > COLLISION_S_WINDOW * 2.0 and (a.s + COLLISION_S_WINDOW) >= loop_len:
 			for m_wrap in range(0, k):
 				var idx_b: int = order[m_wrap]
 				var b: StartingGrid.GridRacerState = grid[idx_b]
-				if b == null:
+				if b == null or b.on_finale_spur:
 					continue
 				var ds_wrap: float = (b.s + loop_len) - a.s
 				if ds_wrap > COLLISION_S_WINDOW:

@@ -38,6 +38,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_modifiers_and_collision_hook(assert_fn)
 	_test_ai_tactics_roles(assert_fn)
 	_test_circuit_multi_lap_and_events(assert_fn)
+	_test_circuit_exit_reliability(assert_fn)
 
 
 func _test_rule_registry_resolution(assert_fn: Callable) -> void:
@@ -252,3 +253,151 @@ func _test_circuit_multi_lap_and_events(assert_fn: Callable) -> void:
 		if lead.finished:
 			break
 	assert_fn.call(lead.lap == 2 and lead.finished, "Lead racer finishes after completing target lap 2")
+
+	# Zero-teleport handoff: when finishing on a spur circuit, next tick must move smoothly.
+	var pre_spur_pos: Vector3 = lead.pos
+	params.race_time = 11.0
+	sim.step_sub_step(params)
+	var post_spur_dist: float = lead.pos.distance_to(pre_spur_pos)
+	assert_fn.call(
+		post_spur_dist < 4.5,
+		"Entering finale spur after finishing does not teleport (moved %.2fm)" % post_spur_dist
+	)
+	if circuit.spur_branch_s <= 1.0:
+		assert_fn.call(lead.on_finale_spur, "Circuit with branch at s=0 switches finished racer immediately onto spur")
+
+	# Mid-loop branch (spur_branch_s > 1.0) must NOT teleport immediately upon finishing at s=0.
+	var mid_circuit := TrackCircuitBuilder.build_circuit(bp, "flow", 4, 51515, "", "", "", "", true)
+	mid_circuit.spur_branch_s = mid_circuit.lap_length * 0.5
+	var mid_racers := StartingGrid.build_starting_grid(mid_circuit, scene, DeterministicRng.new(51515), null, 2)
+	circuit_rule.prepare_grid(mid_racers, mid_circuit, scene.rule_config)
+	var mid_lead := mid_racers[0] as StartingGrid.GridRacerState
+	mid_lead.s = mid_circuit.lap_length - 1.0
+	mid_lead.lap = 1
+	mid_lead.checkpoint_index = 3
+	mid_lead.speed = 36.0
+	params.course = mid_circuit
+	params.racers = mid_racers
+	for step_i in range(40):
+		params.race_time = 20.0 + float(step_i + 1) / 120.0
+		sim.step_sub_step(params)
+		if mid_lead.finished:
+			break
+	assert_fn.call(
+		mid_lead.finished and not mid_lead.on_finale_spur,
+		"Mid-loop finale spur keeps finished car on main circuit until reaching spur_branch_s"
+	)
+	mid_lead.s = mid_circuit.spur_branch_s - 0.1
+	mid_lead.speed = 30.0
+	params.race_time = 21.0
+	sim.step_sub_step(params)
+	assert_fn.call(
+		mid_lead.on_finale_spur,
+		"Mid-loop finale spur switches finished car smoothly once crossing spur_branch_s"
+	)
+
+
+func _test_circuit_exit_reliability(assert_fn: Callable) -> void:
+	var bp := OverSeaBlueprint.create()
+	var circuit := TrackCircuitBuilder.build_circuit(
+		bp, "flow", 6, 148, "", "", "", "", true,
+		WaterSplashFinale.new().get_endcap_spec(FinaleTypes.BINDING_NATIVE),
+		260.0, 420.0, "rolling"
+	)
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.event_id = "circuit"
+	scene.car_count = 6
+	scene.physics.track_lanes = 6
+	scene.rule_config = {"laps": 1}
+
+	# 1. Seam collision near total_length must NEVER silently wrap s across 0 without counting a lap.
+	var seam_racers := StartingGrid.build_starting_grid(circuit, scene, DeterministicRng.new(148), null, 2)
+	var r_front := seam_racers[0] as StartingGrid.GridRacerState
+	var r_rear := seam_racers[1] as StartingGrid.GridRacerState
+	r_front.s = circuit.total_length - 0.15
+	r_rear.s = circuit.total_length - 0.65
+	r_front.lateral = 0.0
+	r_rear.lateral = 0.0
+	r_front.speed = 18.0
+	r_rear.speed = 32.0
+	var seam_idx := SpatialIndex.build_track_spatial_index(seam_racers, null, [], circuit.total_length)
+	Collisions.resolve_pack_collisions(seam_racers, scene.physics, seam_idx, null, null, null, null, null, circuit)
+	assert_fn.call(
+		r_front.s > circuit.total_length * 0.5,
+		"Rear-end collision near circuit finish seam clamps s instead of silently wrapping to 0 (s=%.2f)" % r_front.s
+	)
+
+	# 2. Colliding cars on the finale spur stay on the spur (never yanked back to main circuit).
+	var spur := circuit.finale_spur
+	r_front.on_finale_spur = true
+	r_rear.on_finale_spur = true
+	r_front.spur_s = 28.0
+	r_rear.spur_s = 27.3
+	r_front.s = circuit.spur_branch_s + r_front.spur_s
+	r_rear.s = circuit.spur_branch_s + r_rear.spur_s
+	r_front.lateral = 0.0
+	r_rear.lateral = 0.0
+	var expected_spur_smp := SimTypes.TrackSampleData.new()
+	TrackGeometry.sample_track_at_s_into(spur, r_front.spur_s, expected_spur_smp)
+	var spur_idx := SpatialIndex.build_track_spatial_index(seam_racers, null, [], circuit.total_length)
+	Collisions.resolve_pack_collisions(seam_racers, scene.physics, spur_idx, null, null, null, null, null, circuit)
+	assert_fn.call(
+		r_front.pos.distance_to(expected_spur_smp.pos) < 3.0,
+		"Spur-to-spur collision syncs pose onto course.finale_spur instead of main circuit (err=%.2fm)" % r_front.pos.distance_to(expected_spur_smp.pos)
+	)
+
+	# 3. Full 6-car circuit race: every car cleanly exits onto the finale spur and finishes with zero teleports.
+	var racers := StartingGrid.build_starting_grid(circuit, scene, DeterministicRng.new(148), null, 6)
+	var circuit_rule := BuiltinRuleSets.CircuitRuleSet.new()
+	circuit_rule.prepare_grid(racers, circuit, scene.rule_config)
+	var fin := WaterSplashFinale.new()
+	var fctx := FinaleTypes.FinaleRuntimeContext.new()
+	fctx.blueprint = bp
+	fctx.course = circuit
+	var sim := SimulationStep.new()
+	var params := SimulationStep.SubStepParams.new()
+	params.sub_dt = 1.0 / 120.0
+	params.racers = racers
+	params.course = circuit
+	params.physics_config = scene.physics
+	params.auto_pilot = true
+	params.rule_set = circuit_rule
+	params.rule_config = scene.rule_config
+	params.finale_controller = fin
+	params.finale_ctx = fctx
+
+	var prev_pos: Array[Vector3] = []
+	var prev_spur: Array[bool] = []
+	for r in racers:
+		prev_pos.append(r.pos)
+		prev_spur.append(false)
+	var spur_teleports: int = 0
+	for tick in range(3600):
+		params.race_time = float(tick + 1) / 120.0
+		sim.step_sub_step(params)
+		var all_crossed: bool = true
+		for i in range(racers.size()):
+			var r := racers[i] as StartingGrid.GridRacerState
+			if r.on_finale_spur and not r.crossed_finale and prev_spur[i]:
+				if r.pos.distance_to(prev_pos[i]) > 2.5:
+					spur_teleports += 1
+			prev_pos[i] = r.pos
+			prev_spur[i] = r.on_finale_spur and not r.crossed_finale
+			if not r.crossed_finale:
+				all_crossed = false
+		if all_crossed:
+			break
+
+	var crossed_count: int = 0
+	for r in racers:
+		if r.crossed_finale:
+			crossed_count += 1
+	assert_fn.call(
+		crossed_count == racers.size(),
+		"All 6 circuit racers cleanly take the exit spur and finish (%d/%d)" % [crossed_count, racers.size()]
+	)
+	assert_fn.call(
+		spur_teleports == 0,
+		"Zero teleport yanks while racing down the finale spur (got %d)" % spur_teleports
+	)
+

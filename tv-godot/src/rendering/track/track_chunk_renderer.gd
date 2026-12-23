@@ -898,8 +898,15 @@ func _add_chunk_internal(
 	chunk_id_override: int = -1
 ) -> void:
 	var cid: int = chunk_id_override if chunk_id_override >= 0 else slice.id
+	var is_spur_chunk: bool = course != _course and _course != null and _course.is_closed_loop
+	var parent_circuit: SimTypes.TrackCourseData = _course if is_spur_chunk else null
+	var cutout_spur: SimTypes.TrackCourseData = (
+		course.finale_spur
+		if (not is_spur_chunk and course != null and course.is_closed_loop and course.finale_spur != null and not course.finale_spur.samples.is_empty())
+		else null
+	)
 	var built: TrackMeshBuilder.ChunkBuildResult = TrackMeshBuilder.build_chunk_mesh(
-		course, slice, _materials, _rail_height, false
+		course, slice, _materials, _rail_height, false, parent_circuit, cutout_spur
 	)
 
 	var rec := _ChunkRecord.new()
@@ -912,6 +919,8 @@ func _add_chunk_internal(
 	_chunk_ids_map[cid] = rec
 
 	_upload_chunk_track_mesh(rec, built)
+	if rec.track_inst != null:
+		rec.track_inst.position = Vector3(0.0, -0.008 if is_spur_chunk else 0.0, 0.0)
 	_add_chunk_props(cid, built)
 	built.surface_arrays.clear()
 
@@ -948,8 +957,15 @@ func _ensure_chunk_fence(rec: _ChunkRecord) -> void:
 		return
 	if rec.fence_built and rec.fence_built_opaque == _fence_opaque_mode:
 		return
+	var is_spur_chunk: bool = src_course != _course and _course != null and _course.is_closed_loop
+	var parent_circuit: SimTypes.TrackCourseData = _course if is_spur_chunk else null
+	var cutout_spur: SimTypes.TrackCourseData = (
+		src_course.finale_spur
+		if (not is_spur_chunk and src_course.is_closed_loop and src_course.finale_spur != null and not src_course.finale_spur.samples.is_empty())
+		else null
+	)
 	var fence_res: TrackMeshBuilder.SafetyBarrierBuildResult = TrackMeshBuilder.build_safety_barrier_chunk(
-		src_course, rec.slice, _materials, _rail_height, _fence_opaque_mode, false
+		src_course, rec.slice, _materials, _rail_height, _fence_opaque_mode, false, parent_circuit, cutout_spur
 	)
 	rec.fence_built = true
 	rec.fence_built_opaque = _fence_opaque_mode
