@@ -106,7 +106,6 @@ func _process(delta: float) -> void:
 	var t0_us: int = Time.get_ticks_usec() if profiling else 0
 	var pose: CameraModes.CameraPose = _director.step(frame_dt, aspect)
 	_apply_camera_pose(pose)
-	_update_sightline_shader_globals(pose)
 	var t1_us: int = Time.get_ticks_usec() if profiling else 0
 
 	var paused: bool = _director.is_paused
@@ -365,7 +364,6 @@ func step_simulation_for_preview(dt: float = 1.0 / 60.0) -> void:
 	var aspect: float = _compute_viewport_aspect()
 	var pose: CameraModes.CameraPose = _director.step(dt, aspect)
 	_apply_camera_pose(pose)
-	_update_sightline_shader_globals(pose)
 	var visual_dt: float = 0.0 if _director.is_paused else maxf(0.0, dt)
 	_visual_elapsed += visual_dt
 	_update_visual_world(visual_dt, pose)
@@ -797,26 +795,6 @@ func _apply_camera_pose(pose: CameraModes.CameraPose) -> void:
 		up_vec = Vector3.UP if absf(fwd.dot(Vector3.UP)) < 0.99 else Vector3.FORWARD
 	_camera.look_at_from_position(pose.position, pose.look_at, up_vec)
 	_camera.fov = clampf(pose.fov, 28.0, 78.0)
-
-
-func _update_sightline_shader_globals(pose: CameraModes.CameraPose) -> void:
-	if pose == null or _director == null:
-		return
-	if _director.in_garage or _director.get_effective_camera_mode() == "hood":
-		RenderingServer.global_shader_parameter_set(&"u_sight_params", Vector4(0.0, 2.6, 1.8, 1.4))
-		return
-	var bp := _director.get_active_blueprint()
-	var hints := bp.camera_hints if bp != null else null
-	# 1.0 = world props + opaque tracks; 0.25 = opaque tracks & track props only (outdoor stages).
-	var enabled: float = 1.0 if (hints != null and hints.sightline_cutout_enabled) else 0.25
-	var radius: float = hints.sightline_cutout_radius if hints != null else 2.6
-	var focus_pos: Vector3 = _director.get_sightline_focus_pos()
-	RenderingServer.global_shader_parameter_set(&"u_sight_cam_pos", pose.position)
-	RenderingServer.global_shader_parameter_set(&"u_sight_focus_pos", focus_pos)
-	RenderingServer.global_shader_parameter_set(
-		&"u_sight_params",
-		Vector4(enabled, radius, 1.8, 1.4)
-	)
 
 
 func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> void:

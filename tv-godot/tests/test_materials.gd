@@ -247,58 +247,47 @@ func _make_racer(
 
 func _test_world_prop_shader_and_cutout_include(assert_fn: Callable) -> void:
 	assert_fn.call(
-		ResourceLoader.exists("res://src/rendering/shaders/sightline_cutout.gdshaderinc"),
-		"sightline_cutout.gdshaderinc exists at expected resource path"
-	)
-	var prop_shader := load("res://src/rendering/shaders/world_prop.gdshader") as Shader
-	assert_fn.call(prop_shader != null, "world_prop.gdshader loads cleanly")
-	if prop_shader != null:
-		assert_fn.call(
-			prop_shader.code.contains("sightline_cutout.gdshaderinc")
-			and prop_shader.code.contains("apply_sightline_cutout"),
-			"world_prop.gdshader includes sightline_cutout.gdshaderinc and invokes apply_sightline_cutout"
-		)
-		var mat := ShaderMaterial.new()
-		mat.shader = prop_shader
-		mat.set_shader_parameter(&"u_prop_fade", 0.42)
-		assert_fn.call(
-			absf(float(mat.get_shader_parameter(&"u_prop_fade")) - 0.42) < 0.001,
-			"world_prop ShaderMaterial binds u_prop_fade parameter"
-		)
-
-	var inc_text := FileAccess.get_file_as_string("res://src/rendering/shaders/sightline_cutout.gdshaderinc")
-	assert_fn.call(
-		inc_text.contains("global uniform vec3 u_sight_cam_pos")
-		and inc_text.contains("global uniform vec3 u_sight_focus_pos")
-		and inc_text.contains("global uniform vec4 u_sight_params"),
-		"sightline_cutout.gdshaderinc declares all 3 sightline global uniforms"
-	)
-	assert_fn.call(
-		inc_text.contains("apply_track_sightline_cutout"),
-		"sightline_cutout.gdshaderinc defines apply_track_sightline_cutout"
+		not FileAccess.file_exists("res://src/rendering/shaders/sightline_cutout.gdshaderinc"),
+		"sightline_cutout.gdshaderinc has been removed"
 	)
 
-	var opaque_track_shader := load("res://src/rendering/track/track_surface_opaque.gdshader") as Shader
-	assert_fn.call(opaque_track_shader != null, "track_surface_opaque.gdshader loads cleanly")
-	if opaque_track_shader != null:
-		assert_fn.call(
-			opaque_track_shader.code.contains("sightline_cutout.gdshaderinc")
-			and opaque_track_shader.code.contains("apply_track_sightline_cutout"),
-			"track_surface_opaque.gdshader includes sightline_cutout.gdshaderinc and invokes apply_track_sightline_cutout"
-		)
+	var shader_paths: Array[String] = [
+		"res://src/rendering/shaders/world_prop.gdshader",
+		"res://src/rendering/track/track_surface_opaque.gdshader",
+		"res://src/rendering/track/track_surface_clear.gdshader",
+		"res://src/rendering/track/track_prop_opaque.gdshader",
+	]
+	for path in shader_paths:
+		var sh := load(path) as Shader
+		assert_fn.call(sh != null, "%s loads cleanly" % path.get_file())
+		if sh != null:
+			assert_fn.call(
+				not sh.code.contains("sightline_cutout.gdshaderinc")
+				and not sh.code.contains("u_sight_")
+				and not sh.code.contains("apply_sightline_cutout")
+				and not sh.code.contains("apply_track_sightline_cutout")
+				and not sh.code.contains("discard;"),
+				"%s has no sightline cutout uniforms or discard instructions" % path.get_file()
+			)
+
+	var clear_shader := load("res://src/rendering/track/track_surface_clear.gdshader") as Shader
+	assert_fn.call(
+		clear_shader != null and clear_shader.code.contains("ALPHA ="),
+		"track_surface_clear.gdshader preserves translucency alpha blending"
+	)
 
 	var track_prop_shader := load("res://src/rendering/track/track_prop_opaque.gdshader") as Shader
-	assert_fn.call(track_prop_shader != null, "track_prop_opaque.gdshader loads cleanly")
-	if track_prop_shader != null:
-		assert_fn.call(
-			track_prop_shader.code.contains("sightline_cutout.gdshaderinc")
-			and track_prop_shader.code.contains("apply_track_sightline_cutout"),
-			"track_prop_opaque.gdshader includes sightline_cutout.gdshaderinc and invokes apply_track_sightline_cutout"
-		)
-
 	var tm := TrackMaterials.new(4)
 	assert_fn.call(
 		tm.gantry_mat is ShaderMaterial and (tm.gantry_mat as ShaderMaterial).shader == track_prop_shader,
-		"TrackMaterials gantry_mat uses sightline-aware track_prop_opaque.gdshader"
+		"TrackMaterials gantry_mat uses unshaded track_prop_opaque.gdshader"
+	)
+	assert_fn.call(
+		tm.pylon_clip_mat == tm.pier_mat
+		and tm.pier_mat == tm.booster_body_mat
+		and tm.booster_body_mat == tm.gantry_mat
+		and tm.gantry_mat == tm.buoy_mat
+		and tm.buoy_mat == tm.fence_post_mat,
+		"Vertex-colored opaque track props share a single ShaderMaterial instance"
 	)
 

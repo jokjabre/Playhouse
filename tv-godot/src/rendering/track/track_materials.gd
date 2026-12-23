@@ -45,18 +45,19 @@ var pylon_clip_mat: Material = null
 var pier_mat: Material = null
 var foam_ring_mat: StandardMaterial3D = null
 var booster_body_mat: Material = null
-var booster_glow_mat: StandardMaterial3D = null
+var booster_glow_mat: ShaderMaterial = null
 var booster_pad_mat: ShaderMaterial = null
 var booster_roller_mat: ShaderMaterial = null
-var jump_lip_mat: StandardMaterial3D = null
-var jump_beacon_mat: StandardMaterial3D = null
+var jump_lip_mat: ShaderMaterial = null
+var jump_beacon_mat: ShaderMaterial = null
 var gantry_mat: Material = null
 var checkered_mat: Material = null
 var start_light_mat: StandardMaterial3D = null
-var buoy_mat: StandardMaterial3D = null
+var buoy_mat: ShaderMaterial = null
 var safety_barrier_mat: ShaderMaterial = null
 var safety_barrier_opaque_mat: StandardMaterial3D = null
 var fence_post_mat: Material = null
+var _shared_vcol_prop_mat: ShaderMaterial = null
 
 var _clear_track: bool = true
 var _current_lanes: int = 2
@@ -171,6 +172,13 @@ func apply_visuals(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String = "d
 	_apply_track_shader_params(loop_rail_opaque_mat, loop_rail_col, loop_rail_col, 1.0, opaque_glow * 0.85, opaque_spec, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
 	_apply_track_shader_params(loop_rail_clear_mat, loop_rail_col, loop_rail_col, clear_rail_a, dim_glow * 0.9, spec_val, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
 
+	var prop_spec: float = clampf(0.18 + refl * 0.16, 0.12, 0.36)
+	_apply_prop_shader_lighting(_shared_vcol_prop_mat, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy, prop_spec)
+	_apply_prop_shader_lighting(checkered_mat as ShaderMaterial, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy, prop_spec * 1.1)
+	_apply_prop_shader_lighting(jump_lip_mat, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy, prop_spec)
+	_apply_prop_shader_lighting(booster_glow_mat, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy, 0.35)
+	_apply_prop_shader_lighting(jump_beacon_mat, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy, 0.28)
+
 	if safety_barrier_mat != null:
 		var barrier_glow: float = 1.40 if norm_mode == "night" else (1.18 if norm_mode == "sunset" else 1.0)
 		var barrier_alpha: float = 0.21 if norm_mode == "night" else (0.18 if norm_mode == "sunset" else 0.16)
@@ -239,8 +247,10 @@ func update_animated(elapsed: float) -> void:
 		booster_roller_mat.set_shader_parameter("visual_time", elapsed)
 	var em_scale: float = 0.92 if _is_gl_compat_cached else 1.0
 	var glow_boost: float = (1.9 if _lighting_mode == "night" else (1.55 if _lighting_mode == "sunset" else 1.1)) * em_scale
-	booster_glow_mat.emission_energy_multiplier = glow_boost + sin(elapsed * 4.0) * (0.35 * em_scale)
-	jump_beacon_mat.emission_energy_multiplier = (1.35 if _lighting_mode != "day" else 0.75) * em_scale + sin(elapsed * 4.5) * (0.28 * em_scale)
+	if booster_glow_mat != null:
+		booster_glow_mat.set_shader_parameter("emission_energy", glow_boost + sin(elapsed * 4.0) * (0.35 * em_scale))
+	if jump_beacon_mat != null:
+		jump_beacon_mat.set_shader_parameter("emission_energy", (1.35 if _lighting_mode != "day" else 0.75) * em_scale + sin(elapsed * 4.5) * (0.28 * em_scale))
 	foam_ring_mat.albedo_color.a = 0.40 + sin(elapsed * 2.2) * 0.12
 
 
@@ -283,8 +293,11 @@ func _build_materials() -> void:
 	loop_rail_opaque_mat = _make_rail_mat(Color(0.910, 0.463, 0.204), false, 1.0)
 	loop_rail_clear_mat = _make_rail_mat(Color(0.910, 0.463, 0.204), true, 0.58)
 
-	pylon_clip_mat = _make_track_prop_mat(0.50, 0.10, true, null)
-	pier_mat = _make_track_prop_mat(0.52, 0.08, true, null)
+	# Single shared stylized unshaded ShaderMaterial for all vertex-colored opaque props
+	# (eliminates PBR/IBL reads and collapses 6 material binds into 1).
+	_shared_vcol_prop_mat = _make_track_prop_mat(0.22, true, null)
+	pylon_clip_mat = _shared_vcol_prop_mat
+	pier_mat = _shared_vcol_prop_mat
 
 	foam_ring_mat = StandardMaterial3D.new()
 	foam_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -294,14 +307,9 @@ func _build_materials() -> void:
 	foam_ring_mat.render_priority = -3
 	foam_ring_mat.albedo_color = Color(0.96, 0.99, 1.0, 0.55)
 
-	booster_body_mat = _make_track_prop_mat(0.46, 0.16, true, null)
+	booster_body_mat = _shared_vcol_prop_mat
 
-	booster_glow_mat = StandardMaterial3D.new()
-	booster_glow_mat.albedo_color = Color("#7DD3FC")
-	booster_glow_mat.emission_enabled = true
-	booster_glow_mat.emission = Color("#0EA5E9")
-	booster_glow_mat.emission_energy_multiplier = 1.4
-	booster_glow_mat.roughness = 0.25
+	booster_glow_mat = _make_track_prop_mat(0.35, false, null, Color("#7DD3FC"), Color("#0EA5E9"), 1.4)
 
 	booster_pad_mat = ShaderMaterial.new()
 	booster_pad_mat.shader = BOOSTER_PAD_SHADER
@@ -316,32 +324,18 @@ func _build_materials() -> void:
 	booster_roller_mat.set_shader_parameter("roller_color", Color("#3C83A6"))
 	booster_roller_mat.set_shader_parameter("spin_speed", BASE_ROLLER_SPIN_SPEED)
 
-	jump_lip_mat = StandardMaterial3D.new()
-	jump_lip_mat.albedo_texture = jump_lip_tex
-	jump_lip_mat.roughness = 0.48
-	jump_lip_mat.metallic = 0.06
-	jump_lip_mat.cull_mode = BaseMaterial3D.CULL_BACK
+	jump_lip_mat = _make_track_prop_mat(0.22, false, jump_lip_tex)
+	jump_beacon_mat = _make_track_prop_mat(0.28, false, null, Color("#DFB94A"), Color("#F59E0B"), 0.85)
 
-	jump_beacon_mat = StandardMaterial3D.new()
-	jump_beacon_mat.albedo_color = Color("#DFB94A")
-	jump_beacon_mat.emission_enabled = true
-	jump_beacon_mat.emission = Color("#F59E0B")
-	jump_beacon_mat.emission_energy_multiplier = 0.85
-	jump_beacon_mat.roughness = 0.36
-
-	gantry_mat = _make_track_prop_mat(0.62, 0.08, true, null)
-	checkered_mat = _make_track_prop_mat(0.46, 0.06, false, checkered_tex)
+	gantry_mat = _shared_vcol_prop_mat
+	checkered_mat = _make_track_prop_mat(0.26, false, checkered_tex)
 
 	start_light_mat = StandardMaterial3D.new()
 	start_light_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	start_light_mat.vertex_color_use_as_albedo = true
 	start_light_mat.albedo_color = Color.WHITE
 
-	buoy_mat = StandardMaterial3D.new()
-	buoy_mat.vertex_color_use_as_albedo = true
-	buoy_mat.albedo_color = Color.WHITE
-	buoy_mat.roughness = 0.48
-	buoy_mat.metallic = 0.08
+	buoy_mat = _shared_vcol_prop_mat
 
 	safety_barrier_mat = ShaderMaterial.new()
 	safety_barrier_mat.shader = SAFETY_BARRIER_SHADER
@@ -352,7 +346,7 @@ func _build_materials() -> void:
 	safety_barrier_mat.set_shader_parameter("rail_alpha", 0.86)
 	safety_barrier_mat.set_shader_parameter("glow_boost", 1.0)
 
-	fence_post_mat = _make_track_prop_mat(0.42, 0.25, true, null)
+	fence_post_mat = _shared_vcol_prop_mat
 
 	safety_barrier_opaque_mat = StandardMaterial3D.new()
 	safety_barrier_opaque_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -391,21 +385,47 @@ func _make_rail_mat(base_col: Color, clear: bool, alpha: float) -> ShaderMateria
 
 
 func _make_track_prop_mat(
-	roughness: float,
-	metallic: float,
+	spec_strength: float,
 	use_vcol: bool,
-	tex: Texture2D
+	tex: Texture2D,
+	albedo_col: Color = Color.WHITE,
+	em_col: Color = Color.BLACK,
+	em_energy: float = 0.0
 ) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = TRACK_PROP_OPAQUE_SHADER
-	mat.set_shader_parameter("albedo_color", Color.WHITE)
-	mat.set_shader_parameter("roughness_val", roughness)
-	mat.set_shader_parameter("metallic_val", metallic)
+	mat.set_shader_parameter("albedo_color", albedo_col)
+	mat.set_shader_parameter("spec_strength", spec_strength)
+	mat.set_shader_parameter("emission_color", em_col)
+	mat.set_shader_parameter("emission_energy", em_energy)
 	mat.set_shader_parameter("use_vertex_color", 1.0 if use_vcol else 0.0)
 	mat.set_shader_parameter("use_albedo_tex", 1.0 if tex != null else 0.0)
 	if tex != null:
 		mat.set_shader_parameter("albedo_tex", tex)
 	return mat
+
+
+func _apply_prop_shader_lighting(
+	mat: ShaderMaterial,
+	sun_dir: Vector3,
+	sun_col: Color,
+	sky_col: Color,
+	ground_col: Color,
+	fog_col: Color,
+	sun_energy: float,
+	amb_energy: float,
+	spec_strength: float
+) -> void:
+	if mat == null:
+		return
+	mat.set_shader_parameter("sun_dir", sun_dir)
+	mat.set_shader_parameter("sun_color", sun_col)
+	mat.set_shader_parameter("sky_color", sky_col)
+	mat.set_shader_parameter("ground_color", ground_col)
+	mat.set_shader_parameter("fog_color", fog_col)
+	mat.set_shader_parameter("sun_energy", sun_energy)
+	mat.set_shader_parameter("ambient_energy", amb_energy)
+	mat.set_shader_parameter("spec_strength", spec_strength)
 
 
 func _repaint_track_texture(track_hex: String, lanes: int) -> void:

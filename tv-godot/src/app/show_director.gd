@@ -1256,20 +1256,6 @@ func get_active_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
 	return active_blueprint
 
 
-func get_sightline_focus_pos() -> Vector3:
-	var focus: SimTypes.RacerStateData = _rule_ctx.active_show_car
-	if focus == null:
-		if _finale_runtime_ctx.camera_exclude_finished_racers and not sorted_racers.is_empty():
-			focus = CameraDirector.find_first_active_racer(sorted_racers, true) as SimTypes.RacerStateData
-		if focus == null:
-			focus = _rule_ctx.focus_car
-	if focus == null and not sorted_racers.is_empty():
-		focus = sorted_racers[0]
-	if focus != null:
-		return focus.pos
-	return camera_pose.look_at
-
-
 func get_race_snapshot() -> SimTypes.RaceSnapshotData:
 	if last_race_snapshot != null:
 		return last_race_snapshot
