@@ -13,6 +13,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_rail_geometry_and_chunks(assert_fn)
 	_test_safety_barrier_skips_jump_gaps(assert_fn)
 	_test_endless_stream_advance_and_prune(assert_fn)
+	_test_circuit_smoothness_and_spur_weld(assert_fn)
 
 
 func _test_presets_and_defaults(assert_fn: Callable) -> void:
@@ -477,4 +478,77 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	assert_fn.call(
 		main_rail_unmasked > main_rail_masked,
 		"Main circuit opens its exit-side rail across the Y-junction throat (cut %d verts)" % (main_rail_unmasked - main_rail_masked)
+	)
+
+
+func _test_circuit_smoothness_and_spur_weld(assert_fn: Callable) -> void:
+	var bp := OverSeaBlueprint.create()
+	var styles: Array[String] = ["flow", "twisty", "highway", "mixed"]
+	var seeds: Array[int] = [12, 16, 25, 77]
+	var max_db: float = 0.0
+	var max_dedge: float = 0.0
+	var max_weld_err: float = 0.0
+	var max_spur_db: float = 0.0
+
+	for style_id in styles:
+		for sd in seeds:
+			var course := TrackCircuitBuilder.build_circuit(
+				bp, style_id, 6, sd, "", "", "", "", true, null, 280.0, 420.0, "rolling"
+			)
+			var smps := course.samples
+			var hw: float = course.track_half_width
+			for i in range(1, smps.size()):
+				var a := smps[i - 1]
+				var b := smps[i]
+				max_db = maxf(max_db, absf(b.bank_angle - a.bank_angle))
+				var al := a.pos - a.right * hw
+				var ar := a.pos + a.right * hw
+				var bl := b.pos - b.right * hw
+				var br := b.pos + b.right * hw
+				max_dedge = maxf(max_dedge, maxf(absf(bl.y - al.y), absf(br.y - ar.y)))
+
+			var spur := course.finale_spur
+			if spur == null or spur.samples.size() < 4:
+				continue
+			var sep_found: bool = false
+			for si in range(spur.samples.size()):
+				var sp := spur.samples[si]
+				if si > 0:
+					max_spur_db = maxf(max_spur_db, absf(sp.bank_angle - spur.samples[si - 1].bank_angle))
+				var best_d2: float = 1e18
+				var best_p: SimTypes.TrackSampleData = null
+				for pi in range(smps.size() - 1):
+					var ps := smps[pi]
+					var dx: float = sp.pos.x - ps.pos.x
+					var dz: float = sp.pos.z - ps.pos.z
+					var d2: float = dx * dx + dz * dz
+					if d2 < best_d2:
+						best_d2 = d2
+						best_p = ps
+				if best_p != null:
+					var lat_m: float = (sp.pos - best_p.pos).dot(best_p.right)
+					if not sep_found and absf(lat_m) < hw * 2.0:
+						var side_sign: float = 1.0 if lat_m >= 0.0 else -1.0
+						var p_edge := best_p.pos + best_p.right * (side_sign * hw)
+						var lx_on_spur: float = clampf((p_edge - sp.pos).dot(sp.right), -hw, hw)
+						var sp_at_weld := sp.pos + sp.right * lx_on_spur
+						max_weld_err = maxf(max_weld_err, absf(sp_at_weld.y - p_edge.y))
+					elif not sep_found and sp.s > 2.0:
+						sep_found = true
+
+	assert_fn.call(
+		max_db < 0.035,
+		"Circuit banking transitions smoothly without station-joint kinks (max_db=%.4f rad)" % max_db
+	)
+	assert_fn.call(
+		max_dedge < 0.25,
+		"Circuit outer deck edges stay vertically smooth on wide 6-lane tracks (max_dedge=%.3fm)" % max_dedge
+	)
+	assert_fn.call(
+		max_weld_err < 0.15,
+		"Circuit finale spur welds flush to parent outer edge height across overlap zone (max_weld_err=%.3fm)" % max_weld_err
+	)
+	assert_fn.call(
+		max_spur_db < 0.035,
+		"Circuit finale spur levels banking smoothly from parent circuit (max_spur_db=%.4f rad)" % max_spur_db
 	)

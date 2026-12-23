@@ -42,15 +42,15 @@ static func build_circuit(
 		var p1: Vector3 = stations[(seg_i + 1) % m]
 		var p_next: Vector3 = stations[(seg_i + 2) % m]
 
-		var m0: Vector3 = (p1 - p_prev) * 0.5
-		var m1: Vector3 = (p_next - p0) * 0.5
-		var seg_dist: float = maxf(2.0, p0.distance_to(p1))
+		var seg_start_pt := _eval_bspline(p_prev, p0, p1, p_next, 0.0)
+		var seg_end_pt := _eval_bspline(p_prev, p0, p1, p_next, 1.0)
+		var seg_dist: float = maxf(2.0, seg_start_pt.distance_to(seg_end_pt))
 		var steps: int = maxi(10, int(ceil(seg_dist / SAMPLE_SPACING_M)))
 
 		for step_i in range(steps):
 			var u: float = float(step_i) / float(steps)
-			var pos := TrackRouter._eval_hermite(p0, m0, p1, m1, u)
-			var deriv := TrackRouter._eval_hermite_deriv(p0, m0, p1, m1, u)
+			var pos := _eval_bspline(p_prev, p0, p1, p_next, u)
+			var deriv := _eval_bspline_deriv(p_prev, p0, p1, p_next, u)
 			var tangent := Vec3Math.safe_normalize(deriv, Vector3.RIGHT)
 			var flat_right := Vec3Math.safe_normalize(Vector3(-tangent.z, 0.0, tangent.x), Vector3.RIGHT)
 			var normal := Vec3Math.safe_normalize(flat_right.cross(tangent), Vector3.UP)
@@ -60,7 +60,7 @@ static func build_circuit(
 			)
 		cursor.segment_index += 1
 
-	# Append exact closing sample matching samples[0] for C1 periodic seam continuity.
+	# Append exact closing sample matching samples[0] for C2 periodic seam continuity.
 	if course.samples.size() >= 2:
 		var first := course.samples[0]
 		var last_before := course.samples[course.samples.size() - 1]
@@ -139,6 +139,27 @@ static func build_circuit(
 
 	course.chunks = TrackGeometry.build_course_chunks(course)
 	return course
+
+
+static func _eval_bspline(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, u: float) -> Vector3:
+	var u2: float = u * u
+	var u3: float = u2 * u
+	var om: float = 1.0 - u
+	var b0: float = om * om * om
+	var b1: float = 3.0 * u3 - 6.0 * u2 + 4.0
+	var b2: float = -3.0 * u3 + 3.0 * u2 + 3.0 * u + 1.0
+	var b3: float = u3
+	return (p0 * b0 + p1 * b1 + p2 * b2 + p3 * b3) * (1.0 / 6.0)
+
+
+static func _eval_bspline_deriv(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, u: float) -> Vector3:
+	var u2: float = u * u
+	var om: float = 1.0 - u
+	var d0: float = -3.0 * om * om
+	var d1: float = 9.0 * u2 - 12.0 * u
+	var d2: float = -9.0 * u2 + 6.0 * u + 3.0
+	var d3: float = 3.0 * u2
+	return (p0 * d0 + p1 * d1 + p2 * d2 + p3 * d3) * (1.0 / 6.0)
 
 
 static func _estimate_perimeter(stations: Array[Vector3]) -> float:
@@ -237,22 +258,23 @@ static func _build_circuit_stations(
 			stations.append(Vector3(x, y, z))
 
 	# Scale open-world circuit footprint to honor length bucket (short..marathon).
+	# Account for ~4.5% B-spline convex-hull perimeter contraction and ensure figure-8 hairpins stay wide.
+	var bspline_len_factor: float = 0.94 if archetype == 2 else 0.96
+	var min_safe_circ: float = TAU * (half_width * (4.4 if archetype == 2 else 3.6) + 8.0)
 	if is_open and max_length > 0.0:
 		var lo: float = clampf(min_length if min_length > 0.0 else 120.0, 120.0, 1000.0)
 		var hi: float = clampf(max_length, lo, 1000.0)
 		var target_circ: float = lo + rng.next_float() * (hi - lo)
-		var min_safe_circ: float = TAU * (half_width * 3.6 + 8.0)
-		var cur_perim: float = maxf(20.0, _estimate_perimeter(stations))
+		var cur_perim: float = maxf(20.0, _estimate_perimeter(stations) * bspline_len_factor)
 		var desired: float = maxf(target_circ, min_safe_circ)
 		var scale: float = clampf(desired / cur_perim, 0.45, 3.8)
 		for i in range(stations.size()):
 			var p := stations[i]
 			stations[i] = Vector3(center.x + (p.x - center.x) * scale, p.y, center.z + (p.z - center.z) * scale)
 	elif is_open:
-		var min_safe_open: float = TAU * (half_width * 3.6 + 8.0)
-		var cur_open_perim: float = maxf(20.0, _estimate_perimeter(stations))
-		if cur_open_perim < min_safe_open:
-			var up_scale: float = clampf(min_safe_open / cur_open_perim, 1.0, 3.8)
+		var cur_open_perim: float = maxf(20.0, _estimate_perimeter(stations) * bspline_len_factor)
+		if cur_open_perim < min_safe_circ:
+			var up_scale: float = clampf(min_safe_circ / cur_open_perim, 1.0, 3.8)
 			for i in range(stations.size()):
 				var p := stations[i]
 				stations[i] = Vector3(center.x + (p.x - center.x) * up_scale, p.y, center.z + (p.z - center.z) * up_scale)
@@ -312,17 +334,49 @@ static func _apply_periodic_banking(
 	half_width: float,
 	style: String
 ) -> void:
+	var n: int = samples.size()
+	if n < 3:
+		return
+	var has_dup_seam: bool = samples[0].pos.distance_squared_to(samples[n - 1].pos) < 0.09
+	var ring_n: int = (n - 1) if has_dup_seam else n
+	if ring_n < 3:
+		return
+
 	var max_deg: float = 36.0 if style == "twisty" else (18.0 if style == "highway" else 30.0)
 	var bank_gain: float = 7.4 if style == "twisty" else (4.2 if style == "highway" else 5.6)
 	var max_bank: float = minf(deg_to_rad(max_deg), atan(1.65 / maxf(1.4, half_width)))
-	for smp in samples:
-		var bank: float = clampf(-smp.curvature_lateral * bank_gain, -max_bank, max_bank)
+
+	var banks := PackedFloat32Array()
+	var scratch := PackedFloat32Array()
+	banks.resize(ring_n)
+	scratch.resize(ring_n)
+	for i in range(ring_n):
+		banks[i] = clampf(-samples[i].curvature_lateral * bank_gain, -max_bank, max_bank)
+
+	# Multi-pass periodic binomial smoothing keeps cross-track banking transitions C2-smooth
+	# so outer lanes never step or jolt cars across inflection points or bank clamps.
+	for _pass in range(12):
+		for i in range(ring_n):
+			var prev_b: float = banks[(i - 1 + ring_n) % ring_n]
+			var curr_b: float = banks[i]
+			var next_b: float = banks[(i + 1) % ring_n]
+			scratch[i] = prev_b * 0.25 + curr_b * 0.5 + next_b * 0.25
+		for i in range(ring_n):
+			banks[i] = scratch[i]
+
+	for i in range(n):
+		var smp := samples[i]
+		var bank: float = banks[0] if (has_dup_seam and i == n - 1) else banks[i % ring_n]
 		smp.bank_angle = bank
+		var flat_right := Vec3Math.safe_normalize(Vector3(-smp.tangent.z, 0.0, smp.tangent.x), Vector3.RIGHT)
+		var base_up := Vec3Math.safe_normalize(flat_right.cross(smp.tangent), Vector3.UP)
 		if absf(bank) > 1e-4:
-			var flat_right := Vec3Math.safe_normalize(Vector3(-smp.tangent.z, 0.0, smp.tangent.x), Vector3.RIGHT)
-			var base_up := Vec3Math.safe_normalize(flat_right.cross(smp.tangent), Vector3.UP)
 			smp.normal = TrackGeometry.rotate_around_axis(base_up, smp.tangent, -bank)
 			smp.right = Vec3Math.safe_normalize(smp.tangent.cross(smp.normal), Vector3.RIGHT)
+		else:
+			smp.bank_angle = 0.0
+			smp.normal = base_up
+			smp.right = flat_right
 
 
 static func _inject_circuit_boosters(
@@ -436,13 +490,19 @@ static func _append_smooth_spur_span(
 	p1: TrackRouter._Pose,
 	half_width: float,
 	cursor: TrackGeometry.BuilderCursor,
-	samples: Array[SimTypes.TrackSampleData]
+	samples: Array[SimTypes.TrackSampleData],
+	start_tangent_3d: Vector3 = Vector3.ZERO
 ) -> void:
 	var dist := p0.pos.distance_to(p1.pos)
 	if dist < 0.05:
 		return
 	var scales := _spur_tangent_scales(dist, true)
-	var m0 := Vector3(cos(p0.yaw), 0.0, sin(p0.yaw)) * scales.x
+	var m0_dir: Vector3 = (
+		start_tangent_3d.normalized()
+		if start_tangent_3d.length_squared() > 1e-4
+		else Vector3(cos(p0.yaw), 0.0, sin(p0.yaw))
+	)
+	var m0 := m0_dir * scales.x
 	var m1 := Vector3(cos(p1.yaw), 0.0, sin(p1.yaw)) * scales.y
 	var steps: int = maxi(10, int(ceil(dist / SAMPLE_SPACING_M)))
 
@@ -463,6 +523,207 @@ static func _append_smooth_spur_span(
 	cursor.pos = p1.pos
 	cursor.yaw = p1.yaw
 	cursor.segment_index += 1
+
+
+static func _project_onto_parent_circuit(
+	world_pos: Vector3,
+	parent_samples: Array[SimTypes.TrackSampleData],
+	ring_n: int,
+	hint_idx: int,
+	out_smp: SimTypes.TrackSampleData
+) -> int:
+	var best_idx: int = hint_idx % ring_n
+	var best_d2: float = INF
+	var window: int = mini(ring_n, 80)
+	var start_off: int = -10
+	for off in range(start_off, window):
+		var idx: int = (hint_idx + off + ring_n * 4) % ring_n
+		var p := parent_samples[idx].pos
+		var dx: float = world_pos.x - p.x
+		var dz: float = world_pos.z - p.z
+		var d2: float = dx * dx + dz * dz
+		if d2 < best_d2:
+			best_d2 = d2
+			best_idx = idx
+
+	var cur := parent_samples[best_idx]
+	var prev_i: int = (best_idx - 1 + ring_n) % ring_n
+	var next_i: int = (best_idx + 1) % ring_n
+	var prev := parent_samples[prev_i]
+	var nxt := parent_samples[next_i]
+
+	var seg_a := cur
+	var seg_b := nxt
+	var ab := Vector2(nxt.pos.x - cur.pos.x, nxt.pos.z - cur.pos.z)
+	var ap := Vector2(world_pos.x - cur.pos.x, world_pos.z - cur.pos.z)
+	var t_proj: float = ap.dot(ab) / maxf(1e-6, ab.length_squared())
+	if t_proj < 0.0:
+		seg_a = prev
+		seg_b = cur
+		var pb := Vector2(cur.pos.x - prev.pos.x, cur.pos.z - prev.pos.z)
+		var pp := Vector2(world_pos.x - prev.pos.x, world_pos.z - prev.pos.z)
+		t_proj = clampf(pp.dot(pb) / maxf(1e-6, pb.length_squared()), 0.0, 1.0)
+	else:
+		t_proj = clampf(t_proj, 0.0, 1.0)
+
+	out_smp.pos = seg_a.pos.lerp(seg_b.pos, t_proj)
+	out_smp.tangent = Vec3Math.safe_normalize(seg_a.tangent.lerp(seg_b.tangent, t_proj), seg_a.tangent)
+	out_smp.right = Vec3Math.safe_normalize(seg_a.right.lerp(seg_b.right, t_proj), seg_a.right)
+	out_smp.bank_angle = lerpf(seg_a.bank_angle, seg_b.bank_angle, t_proj)
+	out_smp.half_width = lerpf(seg_a.half_width, seg_b.half_width, t_proj)
+	return best_idx
+
+
+static func _conform_spur_to_parent_weld(
+	course: TrackGeometry.CourseData,
+	spur: TrackGeometry.CourseData,
+	branch_smp: SimTypes.TrackSampleData,
+	target_pad: LocationBlueprint.FinalePadSlot,
+	bp: LocationBlueprint.LocationSpatialBlueprint
+) -> void:
+	var n_spur: int = spur.samples.size()
+	var n_main: int = course.samples.size()
+	if n_spur < 4 or n_main < 4:
+		return
+
+	var has_dup_seam: bool = course.samples[0].pos.distance_squared_to(course.samples[n_main - 1].pos) < 0.09
+	var ring_n: int = (n_main - 1) if has_dup_seam else n_main
+	if ring_n < 3:
+		return
+
+	var branch_idx: int = _find_sample_index_near_s(course.samples, branch_smp.s) % ring_n
+	var exit_sign: float = _compute_spur_exit_side(branch_smp, spur)
+	if absf(exit_sign) < 0.5:
+		exit_sign = 1.0
+
+	var spur_len: float = spur.samples[n_spur - 1].s
+	var dock_s: float = maxf(spur_len * 0.68, spur_len - 2.6)
+
+	var parent_edge_arr: Array[Vector3] = []
+	var parent_bank_arr := PackedFloat32Array()
+	var lat_m_arr := PackedFloat32Array()
+	parent_edge_arr.resize(n_spur)
+	parent_bank_arr.resize(n_spur)
+	lat_m_arr.resize(n_spur)
+
+	var hint_idx: int = branch_idx
+	var proj_smp := SimTypes.TrackSampleData.new()
+	var sep_idx: int = -1
+	for i in range(n_spur):
+		var ss := spur.samples[i]
+		hint_idx = _project_onto_parent_circuit(ss.pos, course.samples, ring_n, hint_idx, proj_smp)
+		var p_flat_r := Vec3Math.safe_normalize(Vector3(-proj_smp.tangent.z, 0.0, proj_smp.tangent.x), Vector3.RIGHT)
+		var rel_xz := Vector3(ss.pos.x - proj_smp.pos.x, 0.0, ss.pos.z - proj_smp.pos.z)
+		var lat_m: float = rel_xz.dot(p_flat_r)
+		var ov_lim: float = proj_smp.half_width + ss.half_width + 0.35
+		var side_sign: float = (1.0 if lat_m >= 0.0 else -1.0) if absf(lat_m) > 0.15 else exit_sign
+		parent_edge_arr[i] = proj_smp.pos + proj_smp.right * (side_sign * proj_smp.half_width)
+		parent_bank_arr[i] = proj_smp.bank_angle
+		lat_m_arr[i] = lat_m
+		if sep_idx < 0 and absf(lat_m) >= ov_lim:
+			sep_idx = i
+
+	if sep_idx < 0:
+		sep_idx = mini(n_spur - 2, maxi(2, int(floor(float(n_spur) * 0.45))))
+	# Ensure enough remaining runway to transition smoothly to target_pad.entry_pos.y.
+	var max_sep_s: float = maxf(6.0, minf(dock_s - 4.0, spur_len * 0.72))
+	while sep_idx > 2 and spur.samples[sep_idx].s > max_sep_s:
+		sep_idx -= 1
+
+	var sep_s: float = maxf(1.0, spur.samples[sep_idx].s)
+	var min_edge_floor: float = 0.25 if bp == null else maxf(0.25, bp.floor_y + 0.25)
+
+	# Phase 1: Weld zone [0 .. sep_idx]. Keep the spur's trimmed weld seam exactly coplanar
+	# with the parent circuit's 3D outer edge while smoothly leveling banking from parent_bank to 0.
+	var weld_y := PackedFloat32Array()
+	var spur_bank := PackedFloat32Array()
+	weld_y.resize(n_spur)
+	spur_bank.resize(n_spur)
+	for i in range(n_spur):
+		var ss := spur.samples[i]
+		var u_ov: float = clampf(ss.s / sep_s, 0.0, 1.0)
+		var bank_fade: float = 1.0 - TrackGeometry.smoothstep01(u_ov)
+		var p_bank: float = parent_bank_arr[i]
+		var s_bank: float = p_bank * bank_fade
+		spur_bank[i] = s_bank
+		if i <= sep_idx:
+			var p_edge: Vector3 = parent_edge_arr[i]
+			var s_flat_r := Vec3Math.safe_normalize(Vector3(-ss.tangent.z, 0.0, ss.tangent.x), Vector3.RIGHT)
+			var delta_xz := Vector3(p_edge.x - ss.pos.x, 0.0, p_edge.z - ss.pos.z)
+			var lx_horiz: float = delta_xz.dot(s_flat_r)
+			var u_lat: float = clampf(lx_horiz / maxf(0.55, cos(s_bank)), -ss.half_width, ss.half_width)
+			var y_center: float = p_edge.y - u_lat * sin(s_bank)
+			weld_y[i] = maxf(min_edge_floor, y_center)
+		else:
+			weld_y[i] = ss.pos.y
+
+	# Phase 2: Post-separation smooth cubic Hermite transition in Y from (sep_s, y_sep, slope_sep)
+	# down/up to (dock_s, target_pad.entry_pos.y, 0.0).
+	var y_sep: float = weld_y[sep_idx]
+	var prev_idx: int = maxi(0, sep_idx - 2)
+	var ds_slope: float = maxf(0.25, spur.samples[sep_idx].s - spur.samples[prev_idx].s)
+	var slope_sep: float = clampf((weld_y[sep_idx] - weld_y[prev_idx]) / ds_slope, -0.22, 0.22)
+	var y_end: float = target_pad.entry_pos.y
+	var trans_span: float = maxf(1.0, dock_s - sep_s)
+
+	for i in range(sep_idx + 1, n_spur):
+		var s_val: float = spur.samples[i].s
+		if s_val >= dock_s:
+			weld_y[i] = y_end
+		else:
+			var u: float = clampf((s_val - sep_s) / trans_span, 0.0, 1.0)
+			var u2: float = u * u
+			var u3: float = u2 * u
+			var h00: float = 2.0 * u3 - 3.0 * u2 + 1.0
+			var h10: float = u3 - 2.0 * u2 + u
+			var h01: float = -2.0 * u3 + 3.0 * u2
+			weld_y[i] = h00 * y_sep + h10 * (slope_sep * trans_span) + h01 * y_end
+
+	# Light local smoothing right after sep_idx only (never disturbing the welded seam or docking tail).
+	var smooth_lo: int = maxi(1, sep_idx)
+	var smooth_hi: int = mini(n_spur - 2, sep_idx + 6)
+	for _pass in range(3):
+		var tmp_y := PackedFloat32Array()
+		tmp_y.resize(smooth_hi - smooth_lo + 1)
+		for idx in range(smooth_lo, smooth_hi + 1):
+			tmp_y[idx - smooth_lo] = weld_y[idx - 1] * 0.25 + weld_y[idx] * 0.5 + weld_y[idx + 1] * 0.25
+		for idx in range(smooth_lo, smooth_hi + 1):
+			weld_y[idx] = tmp_y[idx - smooth_lo]
+
+	# Apply conformed elevation and recompute arc-length s, 3D tangent, banked normal & right.
+	spur.samples[0].pos = branch_smp.pos
+	for i in range(1, n_spur):
+		spur.samples[i].pos.y = weld_y[i]
+
+	var running_s: float = 0.0
+	spur.samples[0].s = 0.0
+	for i in range(1, n_spur):
+		running_s += spur.samples[i].pos.distance_to(spur.samples[i - 1].pos)
+		spur.samples[i].s = running_s
+
+	for i in range(n_spur):
+		var ss := spur.samples[i]
+		if i == 0:
+			ss.tangent = branch_smp.tangent
+			ss.bank_angle = branch_smp.bank_angle
+			ss.normal = branch_smp.normal
+			ss.right = branch_smp.right
+			continue
+		var p_prev := spur.samples[i - 1].pos
+		var p_next := spur.samples[mini(n_spur - 1, i + 1)].pos
+		var raw_t: Vector3 = p_next - p_prev
+		ss.tangent = Vec3Math.safe_normalize(raw_t, ss.tangent)
+		var bank: float = spur_bank[i]
+		var flat_right := Vec3Math.safe_normalize(Vector3(-ss.tangent.z, 0.0, ss.tangent.x), Vector3.RIGHT)
+		var base_up := Vec3Math.safe_normalize(flat_right.cross(ss.tangent), Vector3.UP)
+		if absf(bank) > 1e-4:
+			ss.bank_angle = bank
+			ss.normal = TrackGeometry.rotate_around_axis(base_up, ss.tangent, -bank)
+			ss.right = Vec3Math.safe_normalize(ss.tangent.cross(ss.normal), Vector3.RIGHT)
+		else:
+			ss.bank_angle = 0.0
+			ss.normal = base_up
+			ss.right = flat_right
 
 
 static func _build_spur_course(
@@ -487,29 +748,13 @@ static func _build_spur_course(
 	var p0 := TrackRouter._Pose.make(branch_smp.pos, branch_yaw)
 	var p1 := TrackRouter._Pose.make(target_pad.entry_pos, target_pad.entry_yaw)
 	if is_dynamic_pad:
-		_append_smooth_spur_span(p0, p1, half_width, spur_cursor, spur.samples)
+		_append_smooth_spur_span(p0, p1, half_width, spur_cursor, spur.samples, branch_smp.tangent)
 	else:
 		TrackRouter._append_hermite_span(p0, p1, half_width, spur_cursor, spur.samples, 0.0)
 	TrackRouter._ensure_exact_finale_docking(p1, half_width, spur_cursor, spur.samples)
 
 	if not spur.samples.is_empty():
-		spur.samples[0].pos = branch_smp.pos
-		var taper_len: float = maxf(10.0, half_width * 2.5)
-		var s0: float = spur.samples[0].s
-		for si in range(spur.samples.size()):
-			var ss := spur.samples[si]
-			var ds: float = ss.s - s0
-			if ds >= taper_len:
-				break
-			var k: float = 1.0 - ds / taper_len
-			var smooth_k: float = k * k * (3.0 - 2.0 * k)
-			var bank: float = branch_smp.bank_angle * smooth_k
-			if absf(bank) > 1e-4:
-				var flat_right := Vec3Math.safe_normalize(Vector3(-ss.tangent.z, 0.0, ss.tangent.x), Vector3.RIGHT)
-				var base_up := Vec3Math.safe_normalize(flat_right.cross(ss.tangent), Vector3.UP)
-				ss.bank_angle = bank
-				ss.normal = TrackGeometry.rotate_around_axis(base_up, ss.tangent, -bank)
-				ss.right = Vec3Math.safe_normalize(ss.tangent.cross(ss.normal), Vector3.RIGHT)
+		_conform_spur_to_parent_weld(course, spur, branch_smp, target_pad, bp)
 
 	TrackGeometry.recompute_curvatures(spur.samples, 0, false)
 	var spur_len: float = spur.samples[spur.samples.size() - 1].s if not spur.samples.is_empty() else 0.0

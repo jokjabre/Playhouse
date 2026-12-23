@@ -254,7 +254,7 @@ static func build_chunk_mesh(
 	var reg_rails := _MeshAccum.new()
 	var loop_rails := _MeshAccum.new()
 
-	var sub_runs: Array[Dictionary] = _split_sample_runs(samples, s_idx0, s_idx1)
+	var sub_runs: Array[Dictionary] = _split_sample_runs(samples, s_idx0, s_idx1, course.is_closed_loop)
 	for sub in sub_runs:
 		var is_loop: bool = bool(sub["is_loop"])
 		var run_samples: Array[SimTypes.TrackSampleData] = sub["samples"]
@@ -337,11 +337,12 @@ static func _commit_surface_if_nonempty(
 static func _split_sample_runs(
 	samples: Array[SimTypes.TrackSampleData],
 	start_idx: int,
-	end_idx: int
+	end_idx: int,
+	is_closed_loop: bool = false
 ) -> Array[Dictionary]:
 	var runs: Array[Array] = []
 	var cur: Array[SimTypes.TrackSampleData] = []
-	var cur_starts_gap: bool = start_idx == 0 or samples[start_idx - 1].is_gap
+	var cur_starts_gap: bool = (start_idx == 0 and not is_closed_loop) or (start_idx > 0 and samples[start_idx - 1].is_gap)
 
 	var run_meta: Array[Dictionary] = []
 	for i in range(start_idx, end_idx + 1):
@@ -354,11 +355,11 @@ static func _split_sample_runs(
 			cur_starts_gap = true
 		else:
 			if cur.is_empty():
-				cur_starts_gap = (i == 0) or samples[i - 1].is_gap
+				cur_starts_gap = (i == 0 and not is_closed_loop) or (i > 0 and samples[i - 1].is_gap)
 			cur.append(smp)
 
 	if cur.size() >= 2:
-		var ends_at_gap: bool = (end_idx >= samples.size() - 1) or samples[end_idx + 1].is_gap
+		var ends_at_gap: bool = (end_idx >= samples.size() - 1 and not is_closed_loop) or (end_idx < samples.size() - 1 and samples[end_idx + 1].is_gap)
 		runs.append(cur)
 		run_meta.append({"cap_start": cur_starts_gap, "cap_end": ends_at_gap})
 

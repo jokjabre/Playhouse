@@ -6,6 +6,7 @@ const DEFAULT_TRACK_HEX: String = "#E87A3E"
 const MAX_TRACK_TEX_CACHE: int = 24
 const TRACK_SURFACE_OPAQUE_SHADER: Shader = preload("res://src/rendering/track/track_surface_opaque.gdshader")
 const TRACK_SURFACE_CLEAR_SHADER: Shader = preload("res://src/rendering/track/track_surface_clear.gdshader")
+const TRACK_PROP_OPAQUE_SHADER: Shader = preload("res://src/rendering/track/track_prop_opaque.gdshader")
 const BOOSTER_PAD_SHADER: Shader = preload("res://src/rendering/track/booster_pad.gdshader")
 const BOOSTER_ROLLER_SHADER: Shader = preload("res://src/rendering/track/booster_roller.gdshader")
 const SAFETY_BARRIER_SHADER: Shader = preload("res://src/rendering/track/safety_barrier.gdshader")
@@ -40,22 +41,22 @@ var loop_floor_mat: ShaderMaterial = null
 var rail_mat: ShaderMaterial = null
 var loop_rail_mat: ShaderMaterial = null
 
-var pylon_clip_mat: StandardMaterial3D = null
-var pier_mat: StandardMaterial3D = null
+var pylon_clip_mat: Material = null
+var pier_mat: Material = null
 var foam_ring_mat: StandardMaterial3D = null
-var booster_body_mat: StandardMaterial3D = null
+var booster_body_mat: Material = null
 var booster_glow_mat: StandardMaterial3D = null
 var booster_pad_mat: ShaderMaterial = null
 var booster_roller_mat: ShaderMaterial = null
 var jump_lip_mat: StandardMaterial3D = null
 var jump_beacon_mat: StandardMaterial3D = null
-var gantry_mat: StandardMaterial3D = null
-var checkered_mat: StandardMaterial3D = null
+var gantry_mat: Material = null
+var checkered_mat: Material = null
 var start_light_mat: StandardMaterial3D = null
 var buoy_mat: StandardMaterial3D = null
 var safety_barrier_mat: ShaderMaterial = null
 var safety_barrier_opaque_mat: StandardMaterial3D = null
-var fence_post_mat: StandardMaterial3D = null
+var fence_post_mat: Material = null
 
 var _clear_track: bool = true
 var _current_lanes: int = 2
@@ -282,17 +283,8 @@ func _build_materials() -> void:
 	loop_rail_opaque_mat = _make_rail_mat(Color(0.910, 0.463, 0.204), false, 1.0)
 	loop_rail_clear_mat = _make_rail_mat(Color(0.910, 0.463, 0.204), true, 0.58)
 
-	pylon_clip_mat = StandardMaterial3D.new()
-	pylon_clip_mat.vertex_color_use_as_albedo = true
-	pylon_clip_mat.albedo_color = Color.WHITE
-	pylon_clip_mat.roughness = 0.50
-	pylon_clip_mat.metallic = 0.10
-
-	pier_mat = StandardMaterial3D.new()
-	pier_mat.vertex_color_use_as_albedo = true
-	pier_mat.albedo_color = Color.WHITE
-	pier_mat.roughness = 0.52
-	pier_mat.metallic = 0.08
+	pylon_clip_mat = _make_track_prop_mat(0.50, 0.10, true, null)
+	pier_mat = _make_track_prop_mat(0.52, 0.08, true, null)
 
 	foam_ring_mat = StandardMaterial3D.new()
 	foam_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -302,11 +294,7 @@ func _build_materials() -> void:
 	foam_ring_mat.render_priority = -3
 	foam_ring_mat.albedo_color = Color(0.96, 0.99, 1.0, 0.55)
 
-	booster_body_mat = StandardMaterial3D.new()
-	booster_body_mat.vertex_color_use_as_albedo = true
-	booster_body_mat.albedo_color = Color.WHITE
-	booster_body_mat.roughness = 0.46
-	booster_body_mat.metallic = 0.16
+	booster_body_mat = _make_track_prop_mat(0.46, 0.16, true, null)
 
 	booster_glow_mat = StandardMaterial3D.new()
 	booster_glow_mat.albedo_color = Color("#7DD3FC")
@@ -341,16 +329,8 @@ func _build_materials() -> void:
 	jump_beacon_mat.emission_energy_multiplier = 0.85
 	jump_beacon_mat.roughness = 0.36
 
-	gantry_mat = StandardMaterial3D.new()
-	gantry_mat.vertex_color_use_as_albedo = true
-	gantry_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
-	gantry_mat.roughness = 0.62
-	gantry_mat.metallic = 0.08
-
-	checkered_mat = StandardMaterial3D.new()
-	checkered_mat.albedo_texture = checkered_tex
-	checkered_mat.roughness = 0.46
-	checkered_mat.metallic = 0.06
+	gantry_mat = _make_track_prop_mat(0.62, 0.08, true, null)
+	checkered_mat = _make_track_prop_mat(0.46, 0.06, false, checkered_tex)
 
 	start_light_mat = StandardMaterial3D.new()
 	start_light_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -372,11 +352,7 @@ func _build_materials() -> void:
 	safety_barrier_mat.set_shader_parameter("rail_alpha", 0.86)
 	safety_barrier_mat.set_shader_parameter("glow_boost", 1.0)
 
-	fence_post_mat = StandardMaterial3D.new()
-	fence_post_mat.vertex_color_use_as_albedo = true
-	fence_post_mat.albedo_color = Color.WHITE
-	fence_post_mat.roughness = 0.42
-	fence_post_mat.metallic = 0.25
+	fence_post_mat = _make_track_prop_mat(0.42, 0.25, true, null)
 
 	safety_barrier_opaque_mat = StandardMaterial3D.new()
 	safety_barrier_opaque_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -411,6 +387,24 @@ func _make_rail_mat(base_col: Color, clear: bool, alpha: float) -> ShaderMateria
 	mat.set_shader_parameter("spec_strength", 0.50 if clear else 0.62)
 	if clear:
 		mat.render_priority = -1
+	return mat
+
+
+func _make_track_prop_mat(
+	roughness: float,
+	metallic: float,
+	use_vcol: bool,
+	tex: Texture2D
+) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = TRACK_PROP_OPAQUE_SHADER
+	mat.set_shader_parameter("albedo_color", Color.WHITE)
+	mat.set_shader_parameter("roughness_val", roughness)
+	mat.set_shader_parameter("metallic_val", metallic)
+	mat.set_shader_parameter("use_vertex_color", 1.0 if use_vcol else 0.0)
+	mat.set_shader_parameter("use_albedo_tex", 1.0 if tex != null else 0.0)
+	if tex != null:
+		mat.set_shader_parameter("albedo_tex", tex)
 	return mat
 
 

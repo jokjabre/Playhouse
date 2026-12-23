@@ -273,4 +273,32 @@ func _test_world_prop_shader_and_cutout_include(assert_fn: Callable) -> void:
 		and inc_text.contains("global uniform vec4 u_sight_params"),
 		"sightline_cutout.gdshaderinc declares all 3 sightline global uniforms"
 	)
+	assert_fn.call(
+		inc_text.contains("apply_track_sightline_cutout"),
+		"sightline_cutout.gdshaderinc defines apply_track_sightline_cutout"
+	)
+
+	var opaque_track_shader := load("res://src/rendering/track/track_surface_opaque.gdshader") as Shader
+	assert_fn.call(opaque_track_shader != null, "track_surface_opaque.gdshader loads cleanly")
+	if opaque_track_shader != null:
+		assert_fn.call(
+			opaque_track_shader.code.contains("sightline_cutout.gdshaderinc")
+			and opaque_track_shader.code.contains("apply_track_sightline_cutout"),
+			"track_surface_opaque.gdshader includes sightline_cutout.gdshaderinc and invokes apply_track_sightline_cutout"
+		)
+
+	var track_prop_shader := load("res://src/rendering/track/track_prop_opaque.gdshader") as Shader
+	assert_fn.call(track_prop_shader != null, "track_prop_opaque.gdshader loads cleanly")
+	if track_prop_shader != null:
+		assert_fn.call(
+			track_prop_shader.code.contains("sightline_cutout.gdshaderinc")
+			and track_prop_shader.code.contains("apply_track_sightline_cutout"),
+			"track_prop_opaque.gdshader includes sightline_cutout.gdshaderinc and invokes apply_track_sightline_cutout"
+		)
+
+	var tm := TrackMaterials.new(4)
+	assert_fn.call(
+		tm.gantry_mat is ShaderMaterial and (tm.gantry_mat as ShaderMaterial).shader == track_prop_shader,
+		"TrackMaterials gantry_mat uses sightline-aware track_prop_opaque.gdshader"
+	)
 

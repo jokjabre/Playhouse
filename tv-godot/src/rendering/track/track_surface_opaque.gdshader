@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_back, depth_draw_opaque, fog_disabled;
 
 #include "res://src/rendering/track/track_surface_common.gdshaderinc"
+#include "res://src/rendering/shaders/sightline_cutout.gdshaderinc"
 
 varying highp vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -14,6 +15,8 @@ void vertex() {
 }
 
 void fragment() {
+	float cutout_edge = apply_track_sightline_cutout(v_world_pos, FRAGCOORD.xy);
 	float fresnel = 0.0;
-	ALBEDO = shade_track_plastic(v_world_pos, v_world_normal, v_color, UV, CAMERA_POSITION_WORLD, fresnel);
+	vec3 col = shade_track_plastic(v_world_pos, v_world_normal, v_color, UV, CAMERA_POSITION_WORLD, fresnel);
+	ALBEDO = col + vec3(0.10, 0.14, 0.18) * cutout_edge;
 }

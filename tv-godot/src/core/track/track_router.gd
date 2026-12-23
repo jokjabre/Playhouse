@@ -582,21 +582,41 @@ static func _nudge_clear_of_obstacles(
 static func _apply_smooth_banking(samples: Array[SimTypes.TrackSampleData], half_width: float) -> void:
 	var max_bank: float = minf(deg_to_rad(28.0), atan(1.65 / maxf(1.4, half_width)))
 	var n: int = samples.size()
+	if n < 2:
+		return
+	var banks := PackedFloat32Array()
+	var scratch := PackedFloat32Array()
+	banks.resize(n)
+	scratch.resize(n)
 	for i in range(n):
-		var smp := samples[i]
-		# Keep launch pad and finish docking flat
 		var edge_fade: float = 1.0
 		if i < 12:
 			edge_fade = TrackGeometry.smoothstep01(float(i) / 12.0)
 		elif i > n - 12:
 			edge_fade = TrackGeometry.smoothstep01(float(n - 1 - i) / 12.0)
-		var bank: float = clampf(-smp.curvature_lateral * 5.2, -max_bank, max_bank) * edge_fade
-		smp.bank_angle = bank
+		banks[i] = clampf(-samples[i].curvature_lateral * 5.2, -max_bank, max_bank) * edge_fade
+
+	for _pass in range(8):
+		scratch[0] = banks[0]
+		scratch[n - 1] = banks[n - 1]
+		for i in range(1, n - 1):
+			scratch[i] = banks[i - 1] * 0.25 + banks[i] * 0.5 + banks[i + 1] * 0.25
+		for i in range(n):
+			banks[i] = scratch[i]
+
+	for i in range(n):
+		var smp := samples[i]
+		var bank: float = banks[i]
+		var flat_right := Vec3Math.safe_normalize(Vector3(-smp.tangent.z, 0.0, smp.tangent.x), Vector3.RIGHT)
+		var base_up := Vec3Math.safe_normalize(flat_right.cross(smp.tangent), Vector3.UP)
 		if absf(bank) > 1e-4:
-			var flat_right := Vec3Math.safe_normalize(Vector3(-smp.tangent.z, 0.0, smp.tangent.x), Vector3.RIGHT)
-			var base_up := Vec3Math.safe_normalize(flat_right.cross(smp.tangent), Vector3.UP)
+			smp.bank_angle = bank
 			smp.normal = TrackGeometry.rotate_around_axis(base_up, smp.tangent, -bank)
 			smp.right = Vec3Math.safe_normalize(smp.tangent.cross(smp.normal), Vector3.RIGHT)
+		else:
+			smp.bank_angle = 0.0
+			smp.normal = base_up
+			smp.right = flat_right
 
 
 static func _inject_sample_boosters(

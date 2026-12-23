@@ -787,12 +787,13 @@ func _apply_camera_pose(pose: CameraModes.CameraPose) -> void:
 func _update_sightline_shader_globals(pose: CameraModes.CameraPose) -> void:
 	if pose == null or _director == null:
 		return
-	if _director.in_garage:
+	if _director.in_garage or _director.get_effective_camera_mode() == "hood":
 		RenderingServer.global_shader_parameter_set(&"u_sight_params", Vector4(0.0, 2.6, 1.8, 1.4))
 		return
 	var bp := _director.get_active_blueprint()
 	var hints := bp.camera_hints if bp != null else null
-	var enabled: float = 1.0 if (hints != null and hints.sightline_cutout_enabled) else 0.0
+	# 1.0 = world props + opaque tracks; 0.25 = opaque tracks & track props only (outdoor stages).
+	var enabled: float = 1.0 if (hints != null and hints.sightline_cutout_enabled) else 0.25
 	var radius: float = hints.sightline_cutout_radius if hints != null else 2.6
 	var focus_pos: Vector3 = _director.get_sightline_focus_pos()
 	RenderingServer.global_shader_parameter_set(&"u_sight_cam_pos", pose.position)
