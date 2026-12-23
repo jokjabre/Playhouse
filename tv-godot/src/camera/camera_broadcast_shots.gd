@@ -268,14 +268,14 @@ func _pick_best_auto_shot(current_idx: int, force_switch: bool) -> int:
 	return best_idx
 
 
-func _apply_auto_cut_state(dir: CameraDirector, pose: CameraTypes.CameraTargetPose, next_idx: int, prev_idx: int, focus_s: float, ctx: CameraTypes.CameraFrameContext) -> void:
+func _apply_auto_cut_state(dir: CameraDirector, pose: CameraTypes.CameraTargetPose, next_idx: int, prev_idx: int, focus_s: float, ctx: CameraTypes.CameraFrameContext, cam_focus: Variant = null) -> void:
 	var was_discrete: bool = _is_discrete_auto_shot(prev_idx)
 	var is_discrete: bool = _is_discrete_auto_shot(next_idx)
 	if was_discrete != is_discrete or (is_discrete and prev_idx != next_idx):
 		pose.snap_cut = true
 		dir.auto_last_cut_occurred = true
 		if next_idx == SHOT_FLYBY:
-			_pick_next_flyby_anchor(ctx, focus_s)
+			_pick_next_flyby_anchor(ctx, focus_s, cam_focus)
 
 
 func _select_auto_director_shot(
@@ -301,7 +301,7 @@ func _select_auto_director_shot(
 		dir.action_shot_index = initial_idx
 		dir.action_shot_id = AUTO_SHOT_IDS[initial_idx]
 		if initial_idx == SHOT_FLYBY:
-			_pick_next_flyby_anchor(ctx, shared.cam_focus_s)
+			_pick_next_flyby_anchor(ctx, shared.cam_focus_s, shared.cam_focus)
 			pose.snap_cut = true
 			dir.auto_last_cut_occurred = true
 		return initial_idx
@@ -318,7 +318,7 @@ func _select_auto_director_shot(
 			dir.action_shot_timer = 0.0
 			dir.action_shot_index = chosen_idx
 			dir.action_shot_id = AUTO_SHOT_IDS[chosen_idx]
-			_apply_auto_cut_state(dir, pose, chosen_idx, prev_idx, shared.cam_focus_s, ctx)
+			_apply_auto_cut_state(dir, pose, chosen_idx, prev_idx, shared.cam_focus_s, ctx, shared.cam_focus)
 		elif force_switch:
 			dir.action_shot_timer = 0.0
 
@@ -330,29 +330,8 @@ func _apply_auto_flyby_shot(
 	pose: CameraTypes.CameraTargetPose,
 	shared: CameraTypes.GameplaySharedFrame
 ) -> void:
-	var dir := ctx.director
-	var focus_pos := shared.cam_focus_pos
-	var focus_s: float = shared.cam_focus_s
-	var dist_sq: float = (focus_pos - dir.flyby_anchor_pos).length_squared()
-	var need_new_anchor: bool = (
-		not dir.flyby_anchor_active
-		or focus_s < dir.flyby_anchor_s - 80.0
-		or focus_s > dir.flyby_anchor_s + 16.0
-		or dist_sq > 68.0 * 68.0
-	)
-	if need_new_anchor:
-		_pick_next_flyby_anchor(ctx, focus_s)
-		pose.snap_cut = true
-		dir.auto_last_cut_occurred = true
-
-	var dist: float = (focus_pos - dir.flyby_anchor_pos).length()
-	var close_blend: float = 1.0 - clampf((dist - 6.0) / 30.0, 0.0, 1.0)
-	pose.use_c1_director_rig = true
-	pose.pos_damp = 30.0
-	pose.look_damp = 7.5
-	pose.fov = lerpf(32.0, 50.0, close_blend) + shared.mobile_portrait * 6.0
-	pose.cam = dir.flyby_anchor_pos
-	pose.look = Vector3(focus_pos.x, focus_pos.y + 0.35, focus_pos.z)
+	if _apply_flyby_shot(ctx, pose, shared):
+		ctx.director.auto_last_cut_occurred = true
 
 
 func _apply_auto_hood_shot(
@@ -686,18 +665,83 @@ static func _compute_flyby_offsets(pattern: int, half_w: float, track_y: float) 
 	return Vector2((half_w + 3.4) * side_sign, 2.6)
 
 
-func _pick_next_flyby_anchor(ctx: CameraTypes.CameraFrameContext, cam_focus_s: float) -> void:
+static func _is_on_finale_spur(ctx: CameraTypes.CameraFrameContext, cam_focus: Variant) -> bool:
+	return (
+		ctx != null
+		and ctx.course != null
+		and ctx.course.finale_spur != null
+		and not ctx.course.finale_spur.samples.is_empty()
+		and CameraDirector.read_bool(cam_focus, &"on_finale_spur", false)
+	)
+
+
+static func _is_flyby_terminal_focus(
+	active_course: SimTypes.TrackCourseData,
+	cam_focus: Variant,
+	focus_s: float
+) -> bool:
+	if (
+		CameraDirector.read_bool(cam_focus, &"crossed_finale", false)
+		or CameraDirector.read_bool(cam_focus, &"in_water", false)
+		or CameraDirector.read_bool(cam_focus, &"diving_to_ocean", false)
+	):
+		return true
+	if (
+		active_course != null
+		and not active_course.is_closed_loop
+		and not active_course.is_endless_demo
+		and (active_course.total_length - focus_s) <= 16.0
+	):
+		return true
+	return false
+
+
+func _pick_next_flyby_anchor(
+	ctx: CameraTypes.CameraFrameContext,
+	cam_focus_s: float,
+	cam_focus: Variant = null
+) -> void:
 	var dir := ctx.director
-	var total_len: float = ctx.course.total_length if ctx.course != null else 340.0
-	var half_w: float = ctx.course.track_half_width if ctx.course != null else 3.5
-	var remaining: float = maxf(0.0, total_len - cam_focus_s)
+	var on_spur: bool = _is_on_finale_spur(ctx, cam_focus)
+	var active_course: SimTypes.TrackCourseData = ctx.course.finale_spur if on_spur else ctx.course
+	var active_s: float = CameraDirector.read_float(cam_focus, &"spur_s", cam_focus_s) if on_spur else cam_focus_s
+	var total_len: float = active_course.total_length if active_course != null else 340.0
+	var half_w: float = active_course.track_half_width if active_course != null else 3.5
+	var is_terminal: bool = _is_flyby_terminal_focus(active_course, cam_focus, active_s)
+
+	if is_terminal:
+		var lip_pos := Vector3(total_len, 4.0, 0.0)
+		var lip_tangent := Vector3(1.0, 0.0, 0.0)
+		var lip_right := Vector3(0.0, 0.0, 1.0)
+		if active_course != null and not active_course.samples.is_empty():
+			var lip := TrackGeometry.sample_track_at_s_into(active_course, total_len, _scratch_sample)
+			lip_pos = lip.pos
+			lip_tangent = lip.tangent
+			lip_right = lip.right
+		var dist_scale: float = _get_dist_scale(ctx)
+		var height_scale: float = _get_height_scale(ctx)
+		var side_sign: float = 1.0 if (dir.flyby_cut_index % 2 == 0) else -1.0
+		var fwd_off: float = clampf(9.0 * dist_scale, 5.0, 14.0)
+		var side_off: float = side_sign * clampf((half_w + 5.2) * dist_scale, 4.5, 16.0)
+		var lift_y: float = maxf(3.2, 5.4 * height_scale)
+		var anchor_pt := lip_pos + lip_tangent * fwd_off + lip_right * side_off
+		anchor_pt.y = maxf(2.4, anchor_pt.y + lift_y)
+		dir.flyby_anchor_s = total_len
+		dir.flyby_anchor_pos = anchor_pt
+		dir.flyby_anchor_terminal = true
+		dir.flyby_anchor_on_spur = on_spur
+		dir.flyby_anchor_active = true
+		dir.flyby_cut_index += 1
+		return
+
+	var remaining: float = maxf(0.0, total_len - active_s)
 	var look_ahead: float = minf(remaining - 2.0, 30.0 + float(dir.flyby_cut_index % 3) * 6.0) if remaining > 12.0 else 0.0
-	var anchor_s: float = clampf(cam_focus_s + look_ahead, 0.0, total_len)
+	var anchor_s: float = clampf(active_s + look_ahead, 0.0, total_len)
 
 	var smp_pos := Vector3(anchor_s, 4.0, 0.0)
 	var smp_right := Vector3(0.0, 0.0, 1.0)
-	if ctx.course != null and not ctx.course.samples.is_empty():
-		var smp := TrackGeometry.sample_track_at_s_into(ctx.course, anchor_s, _scratch_sample)
+	if active_course != null and not active_course.samples.is_empty():
+		var smp := TrackGeometry.sample_track_at_s_into(active_course, anchor_s, _scratch_sample)
 		smp_pos = smp.pos
 		smp_right = smp.right
 
@@ -709,32 +753,43 @@ func _pick_next_flyby_anchor(ctx: CameraTypes.CameraFrameContext, cam_focus_s: f
 		maxf(2.4, smp_pos.y + offsets.y),
 		smp_pos.z + smp_right.z * offsets.x
 	)
+	dir.flyby_anchor_terminal = false
+	dir.flyby_anchor_on_spur = on_spur
 	dir.flyby_anchor_active = true
 	dir.flyby_cut_index += 1
 
 
-## Built-in Mode 5: Flyby stationary track-side pass-by hops ahead of the pack.
-func apply_flyby_camera(
+func _apply_flyby_shot(
 	ctx: CameraTypes.CameraFrameContext,
 	pose: CameraTypes.CameraTargetPose,
 	shared: CameraTypes.GameplaySharedFrame
-) -> void:
-	if ctx.camera_mode != "flyby":
-		return
-
+) -> bool:
 	var dir := ctx.director
+	var cam_focus: Variant = shared.cam_focus
 	var focus_pos := shared.cam_focus_pos
-	var focus_s: float = shared.cam_focus_s
+	var on_spur: bool = _is_on_finale_spur(ctx, cam_focus)
+	var active_course: SimTypes.TrackCourseData = ctx.course.finale_spur if on_spur else ctx.course
+	var active_s: float = CameraDirector.read_float(cam_focus, &"spur_s", shared.cam_focus_s) if on_spur else shared.cam_focus_s
+	var is_terminal: bool = _is_flyby_terminal_focus(active_course, cam_focus, active_s)
 	var dist_sq: float = (focus_pos - dir.flyby_anchor_pos).length_squared()
 
-	var need_new_anchor: bool = (
-		not dir.flyby_anchor_active
-		or focus_s < dir.flyby_anchor_s - 80.0
-		or focus_s > dir.flyby_anchor_s + 16.0
+	var need_new_anchor: bool = false
+	if not dir.flyby_anchor_active:
+		need_new_anchor = true
+	elif dir.flyby_anchor_terminal:
+		if not is_terminal and not on_spur:
+			need_new_anchor = true
+	elif is_terminal or on_spur != dir.flyby_anchor_on_spur:
+		need_new_anchor = true
+	elif (
+		active_s < dir.flyby_anchor_s - 80.0
+		or active_s > dir.flyby_anchor_s + 16.0
 		or dist_sq > 68.0 * 68.0
-	)
+	):
+		need_new_anchor = true
+
 	if need_new_anchor:
-		_pick_next_flyby_anchor(ctx, focus_s)
+		_pick_next_flyby_anchor(ctx, shared.cam_focus_s, cam_focus)
 		pose.snap_cut = true
 
 	var dist: float = (focus_pos - dir.flyby_anchor_pos).length()
@@ -745,6 +800,18 @@ func apply_flyby_camera(
 	pose.fov = lerpf(32.0, 50.0, close_blend) + shared.mobile_portrait * 6.0
 	pose.cam = dir.flyby_anchor_pos
 	pose.look = Vector3(focus_pos.x, focus_pos.y + 0.35, focus_pos.z)
+	return need_new_anchor
+
+
+## Built-in Mode 5: Flyby stationary track-side pass-by hops ahead of the pack.
+func apply_flyby_camera(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	if ctx.camera_mode != "flyby":
+		return
+	_apply_flyby_shot(ctx, pose, shared)
 
 
 ## Built-in Mode 6: Hood/bumper first-person camera attached to the focus car.

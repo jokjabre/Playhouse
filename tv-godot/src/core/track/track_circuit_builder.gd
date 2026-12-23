@@ -616,8 +616,7 @@ static func _conform_spur_to_parent_weld(
 		var rel_xz := Vector3(ss.pos.x - proj_smp.pos.x, 0.0, ss.pos.z - proj_smp.pos.z)
 		var lat_m: float = rel_xz.dot(p_flat_r)
 		var ov_lim: float = proj_smp.half_width + ss.half_width + 0.35
-		var side_sign: float = (1.0 if lat_m >= 0.0 else -1.0) if absf(lat_m) > 0.15 else exit_sign
-		parent_edge_arr[i] = proj_smp.pos + proj_smp.right * (side_sign * proj_smp.half_width)
+		parent_edge_arr[i] = proj_smp.pos + proj_smp.right * (exit_sign * proj_smp.half_width)
 		parent_bank_arr[i] = proj_smp.bank_angle
 		lat_m_arr[i] = lat_m
 		if sep_idx < 0 and absf(lat_m) >= ov_lim:

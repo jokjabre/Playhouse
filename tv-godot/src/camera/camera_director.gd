@@ -76,6 +76,8 @@ var last_loop_index: int = -1
 var flyby_anchor_s: float = 0.0
 var flyby_anchor_pos: Vector3 = Vector3.ZERO
 var flyby_anchor_active: bool = false
+var flyby_anchor_terminal: bool = false
+var flyby_anchor_on_spur: bool = false
 var flyby_cut_index: int = 0
 
 ## Custom rig stationary track-side anchor state.
@@ -128,6 +130,8 @@ func reset() -> void:
 	flyby_anchor_s = 0.0
 	flyby_anchor_pos = Vector3.ZERO
 	flyby_anchor_active = false
+	flyby_anchor_terminal = false
+	flyby_anchor_on_spur = false
 	flyby_cut_index = 0
 	custom_track_anchor_s = 0.0
 	custom_track_anchor_pos = Vector3.ZERO
