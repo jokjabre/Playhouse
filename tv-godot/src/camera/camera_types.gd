@@ -104,6 +104,7 @@ class CameraTargetPose extends RefCounted:
 	var pos_damp: float = 5.5
 	var look_damp: float = 6.5
 	var use_c1_director_rig: bool = false
+	var rigid_mount: bool = false
 	var snap_cut: bool = false
 
 

@@ -2,6 +2,8 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ViewportRecorderHandle } from '../godot/GodotViewport';
 import type { RecorderStatus } from '../rendering/recorder';
 
+export type RecordedSecondsListener = (seconds: number) => void;
+
 interface UseViewportRecorderOptions {
   activeShowName: string;
   onNotifyError: (message: string) => void;
@@ -13,7 +15,8 @@ export function useViewportRecorder({
 }: UseViewportRecorderOptions) {
   const recorderRef = useRef<ViewportRecorderHandle | null>(null);
   const [recorderStatus, setRecorderStatus] = useState<RecorderStatus>('idle');
-  const [recordedSeconds, setRecordedSeconds] = useState<number>(0);
+  const recordedSecondsRef = useRef<number>(0);
+  const secondsListenersRef = useRef<Set<RecordedSecondsListener>>(new Set());
 
   const recorderSupported = useMemo(
     () =>
@@ -23,18 +26,37 @@ export function useViewportRecorder({
     [],
   );
 
-  const handleRecorderStateChange = useCallback((status: RecorderStatus, elapsedSec: number) => {
-    setRecorderStatus(status);
-    setRecordedSeconds(elapsedSec);
+  const registerRecordedSecondsListener = useCallback((listener: RecordedSecondsListener) => {
+    secondsListenersRef.current.add(listener);
+    listener(recordedSecondsRef.current);
+    return () => {
+      secondsListenersRef.current.delete(listener);
+    };
   }, []);
+
+  const updateRecordedSeconds = useCallback((seconds: number) => {
+    if (recordedSecondsRef.current === seconds) return;
+    recordedSecondsRef.current = seconds;
+    secondsListenersRef.current.forEach((listener) => {
+      listener(seconds);
+    });
+  }, []);
+
+  const handleRecorderStateChange = useCallback(
+    (status: RecorderStatus, elapsedSec: number) => {
+      setRecorderStatus((prev) => (prev === status ? prev : status));
+      updateRecordedSeconds(elapsedSec);
+    },
+    [updateRecordedSeconds],
+  );
 
   const handleRecorderError = useCallback(
     (message: string) => {
-      setRecorderStatus('idle');
-      setRecordedSeconds(0);
+      setRecorderStatus((prev) => (prev === 'idle' ? prev : 'idle'));
+      updateRecordedSeconds(0);
       onNotifyError(message);
     },
-    [onNotifyError],
+    [onNotifyError, updateRecordedSeconds],
   );
 
   const handleStartRecord = useCallback(() => {
@@ -48,14 +70,14 @@ export function useViewportRecorder({
   const handleStopRecord = useCallback(() => {
     const handle = recorderRef.current;
     if (!handle) {
-      setRecorderStatus('idle');
-      setRecordedSeconds(0);
+      setRecorderStatus((prev) => (prev === 'idle' ? prev : 'idle'));
+      updateRecordedSeconds(0);
       return;
     }
     void handle.stopRecording().catch((err) => {
       handleRecorderError(err instanceof Error ? err.message : 'Could not save recording');
     });
-  }, [handleRecorderError]);
+  }, [handleRecorderError, updateRecordedSeconds]);
 
   const handleToggleRecord = useCallback(() => {
     const handle = recorderRef.current;
@@ -71,7 +93,7 @@ export function useViewportRecorder({
   return {
     recorderRef,
     recorderStatus,
-    recordedSeconds,
+    registerRecordedSecondsListener,
     recorderSupported,
     handleRecorderStateChange,
     handleRecorderError,

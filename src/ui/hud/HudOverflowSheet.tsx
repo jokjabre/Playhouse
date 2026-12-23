@@ -10,7 +10,8 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import type { RecordedSecondsListener } from '../../app/useViewportRecorder';
 import type { RecorderStatus } from '../../rendering/recorder/types';
 import type { DriveMode, LightingMode, SirenMode, ViewportFraming } from '../../types';
 import { isBackKey } from '../navigation/tvNavigation';
@@ -33,7 +34,7 @@ export interface HudOverflowSheetProps {
   viewportFraming: ViewportFraming;
   recorderSupported: boolean;
   recorderStatus: RecorderStatus;
-  recordedSeconds: number;
+  registerRecordedSecondsListener?: (listener: RecordedSecondsListener) => () => void;
   onOpenScenes: () => void;
   onRestart?: () => void;
   onCycleSpeed?: () => void;
@@ -60,7 +61,7 @@ export function HudOverflowSheet({
   viewportFraming,
   recorderSupported,
   recorderStatus,
-  recordedSeconds,
+  registerRecordedSecondsListener,
   onOpenScenes,
   onRestart,
   onCycleSpeed,
@@ -75,6 +76,15 @@ export function HudOverflowSheet({
   onUserInteract,
   onClose,
 }: HudOverflowSheetProps) {
+  const [recordedSeconds, setRecordedSeconds] = useState(0);
+
+  useEffect(() => {
+    if (recorderStatus !== 'recording' || !registerRecordedSecondsListener) {
+      setRecordedSeconds((prev) => (prev === 0 ? prev : 0));
+      return;
+    }
+    return registerRecordedSecondsListener(setRecordedSeconds);
+  }, [recorderStatus, registerRecordedSecondsListener]);
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || isBackKey(e)) {

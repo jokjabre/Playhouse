@@ -326,7 +326,7 @@ func get_active_chunk_ids() -> PackedInt32Array:
 
 func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	_quality_profile = profile
-	var shadows_on: bool = profile == null or profile.shadows_enabled
+	var shadows_on: bool = profile != null and profile.shadows_enabled
 	if _gantry_inst != null:
 		_gantry_inst.cast_shadow = (
 			GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -705,7 +705,11 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 
 		_gantry_inst = MeshInstance3D.new()
 		_gantry_inst.name = "GateGantries"
-		_gantry_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_gantry_inst.cast_shadow = (
+			GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			if (_quality_profile != null and _quality_profile.shadows_enabled)
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		)
 		add_child(_gantry_inst)
 
 		_banner_inst = MeshInstance3D.new()

@@ -10,6 +10,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_exclude_finished_racers_all_camera_modes(assert_fn)
 	_test_mixed_auto_director_features_and_hysteresis(assert_fn)
 	_test_camera_focus_modes_and_exclusions(assert_fn)
+	_test_hood_camera_rigid_mount_no_velocity_lag(assert_fn)
 
 
 func _make_camera_ctx(
@@ -461,5 +462,47 @@ func _test_camera_focus_modes_and_exclusions(assert_fn: Callable) -> void:
 	assert_fn.call(rule_set.select_focus_racer(rctx) == c1, "bubble-last excludes eliminated trailing racer")
 	rctx.focus_mode = "action-leader"
 	assert_fn.call(rule_set.select_focus_racer(rctx) == c1, "action-leader excludes eliminated top-score racer")
+
+
+func _test_hood_camera_rigid_mount_no_velocity_lag(assert_fn: Callable) -> void:
+	var course := TrackGenerator.resolve_course("highway", "random", 99123, 1, 2, null)
+	var preset := SceneLoader.get_default_factory_scene()
+	preset.car_count = 1
+	var rng := DeterministicRng.new(99123)
+	var racers := StartingGrid.build_starting_grid(course, preset, rng, null, 1)
+	var car0 := racers[0] as StartingGrid.GridRacerState
+	var smp := SimTypes.TrackSampleData.new()
+	car0.s = 20.0
+	TrackGeometry.sample_track_at_s_into(course, car0.s, smp)
+	car0.pos = smp.pos
+	car0.forward = smp.tangent
+	car0.up = Vector3.UP
+	car0.speed = 36.0
+	car0.vel = smp.tangent * 36.0
+
+	var modes := CameraModes.new()
+	var ctx := _make_camera_ctx(course, racers, "hood", null)
+	ctx.dt = 1.0 / 60.0
+	var pose := CameraTypes.CameraPose.new()
+
+	var max_mount_error: float = 0.0
+	for _i in range(45):
+		car0.s += car0.speed * ctx.dt
+		TrackGeometry.sample_track_at_s_into(course, car0.s, smp)
+		car0.pos = smp.pos
+		car0.forward = smp.tangent
+		car0.up = Vector3.UP
+		car0.vel = smp.tangent * car0.speed
+		modes.update_camera(ctx, pose)
+		var expected_mount: Vector3 = car0.pos + car0.forward * 0.28 + car0.up * 0.72
+		var err: float = pose.position.distance_to(expected_mount)
+		if err > max_mount_error:
+			max_mount_error = err
+
+	assert_fn.call(pose.is_valid(), "Hood camera rigid mount pose is valid at 36 m/s")
+	assert_fn.call(
+		max_mount_error <= 0.02,
+		"Hood camera stays locked within 0.02m of mount at 36 m/s (max_err=%.5fm)" % max_mount_error
+	)
 
 

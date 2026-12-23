@@ -39,6 +39,10 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_static_json_sanitizers(assert_fn)
 	_test_dispatch_all_12_commands_and_malformed_inputs(assert_fn)
 	_test_main_embedded_mode_and_events(assert_fn)
+	_test_shadows_disabled_in_race_profiles(assert_fn)
+	_test_tv_perf_scaler_one_shot_calibration(assert_fn)
+	_test_device_prefs_quality_mode(assert_fn)
+	_test_hud_telemetry_dedup(assert_fn)
 
 
 func _test_headless_noop_safety(assert_fn: Callable) -> void:
@@ -572,3 +576,107 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 
 	tree.root.remove_child(main)
 	main.free()
+
+
+func _test_shadows_disabled_in_race_profiles(assert_fn: Callable) -> void:
+	for level in [0, 1, 2, 3]:
+		var p_desktop := RenderQualityProfile.for_level(level, false)
+		var p_mobile := RenderQualityProfile.for_level(level, true)
+		assert_fn.call(
+			not p_desktop.shadows_enabled and p_desktop.directional_shadow_atlas_size == 0,
+			"Desktop race quality profile level %d disables directional shadows" % level
+		)
+		assert_fn.call(
+			not p_mobile.shadows_enabled and p_mobile.directional_shadow_atlas_size == 0,
+			"Mobile/TV race quality profile level %d disables directional shadows" % level
+		)
+	assert_fn.call(
+		is_equal_approx(RenderQualityProfile.for_level(0, false).shadow_max_distance, 0.0),
+		"Level 0 shadow_max_distance is 0.0"
+	)
+	assert_fn.call(
+		is_equal_approx(RenderQualityProfile.for_level(1, false).shadow_max_distance, 0.0),
+		"Level 1 shadow_max_distance is 0.0"
+	)
+
+
+func _test_tv_perf_scaler_one_shot_calibration(assert_fn: Callable) -> void:
+	# Healthy 60 FPS: starts at high, locks in 'high', disables processing
+	var scaler_ok := TvPerfScaler.new()
+	var locked_ok := [""]
+	scaler_ok.calibration_locked.connect(func(tier: String) -> void: locked_ok[0] = tier)
+	assert_fn.call(scaler_ok.get_quality_mode() == "auto", "TvPerfScaler starts in auto mode")
+	assert_fn.call(scaler_ok.get_level_index() == 0, "TvPerfScaler starts at level 0 (high)")
+
+	var dt_ok: float = 1.0 / 60.0
+	for _i in range(300): # 5.0s > WARMUP(2.5) + EVAL(2.0)
+		scaler_ok.step_frame_delta(dt_ok)
+
+	assert_fn.call(scaler_ok.is_calibrated(), "Healthy FPS locks calibration")
+	assert_fn.call(not scaler_ok.is_enabled(), "Healthy FPS disables scaler after lock")
+	assert_fn.call(not scaler_ok.is_processing(), "Healthy FPS calls set_process(false)")
+	assert_fn.call(locked_ok[0] == "high", "Healthy FPS locks 'high' tier (got %s)" % locked_ok[0])
+	assert_fn.call(scaler_ok.get_quality_mode() == "high", "Quality mode becomes 'high' on lock")
+	scaler_ok.free()
+
+	# Consistently low FPS (~30 FPS): steps down at most twice (high -> medium -> tv-low) and locks
+	var scaler_low := TvPerfScaler.new()
+	var locked_low := [""]
+	var transitions := [0]
+	scaler_low.calibration_locked.connect(func(tier: String) -> void: locked_low[0] = tier)
+	scaler_low.scale_changed.connect(func(_s: float) -> void: transitions[0] = int(transitions[0]) + 1)
+
+	var dt_low: float = 1.0 / 30.0
+	for _i in range(420): # 14.0s covers warmup + eval + settle + eval + settle + eval
+		scaler_low.step_frame_delta(dt_low)
+
+	assert_fn.call(scaler_low.is_calibrated(), "Low FPS locks calibration after reaching floor")
+	assert_fn.call(not scaler_low.is_processing(), "Low FPS disables _process after lock")
+	assert_fn.call(locked_low[0] == "tv-low", "Low FPS locks 'tv-low' tier (got %s)" % locked_low[0])
+	assert_fn.call(int(transitions[0]) == 2, "Low FPS steps down at most twice (got %d)" % int(transitions[0]))
+	scaler_low.free()
+
+
+func _test_device_prefs_quality_mode(assert_fn: Callable) -> void:
+	var test_path := "user://test_device_prefs_quality.json"
+	var prefs := DevicePrefs.new(test_path, true)
+	prefs.clear()
+	assert_fn.call(prefs.get_quality_mode("") == "", "Empty DevicePrefs returns fallback qualityMode")
+	assert_fn.call(not prefs.save_quality_mode("invalid-tier"), "DevicePrefs rejects invalid qualityMode")
+	assert_fn.call(prefs.save_quality_mode("medium"), "DevicePrefs saves canonical 'medium' qualityMode")
+
+	var reloaded := DevicePrefs.new(test_path, true)
+	assert_fn.call(reloaded.get_quality_mode("") == "medium", "Reloaded DevicePrefs preserves saved qualityMode")
+	assert_fn.call(reloaded.clear_quality_mode(), "DevicePrefs clears qualityMode")
+	var reloaded_after := DevicePrefs.new(test_path, true)
+	assert_fn.call(reloaded_after.get_quality_mode("") == "", "Cleared qualityMode stays empty after reload")
+	prefs.clear()
+
+
+func _test_hud_telemetry_dedup(assert_fn: Callable) -> void:
+	var ctrl := WebBridgeController.new()
+	var bridge := ctrl.get_bridge()
+	var log := EventLog.new()
+	bridge.set_mock_event_sink(Callable(log, &"record"))
+
+	var director := ShowDirector.new()
+	director.initialize(null, null)
+	ctrl.bind_runtime(null, director, null, Callable(), Callable())
+	ctrl.install_and_emit_initial()
+
+	log.clear()
+	ctrl.emit_hud_telemetry()
+	ctrl.emit_hud_telemetry()
+	var hud_events := log.find_all("hudTelemetry")
+	assert_fn.call(
+		hud_events.size() == 1,
+		"emit_hud_telemetry skips duplicate unchanged payloads (emitted=%d)" % hud_events.size()
+	)
+
+	ctrl.emit_state_changed()
+	ctrl.emit_hud_telemetry()
+	var hud_events_after := log.find_all("hudTelemetry")
+	assert_fn.call(
+		hud_events_after.size() == 2,
+		"emit_state_changed resets hudTelemetry signature cache (emitted=%d)" % hud_events_after.size()
+	)

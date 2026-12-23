@@ -257,20 +257,22 @@ func configure_directional_light(
 	var is_gl_compat: bool = is_gl_compatibility()
 	var gl_tuning: GlCompatTuningData = _get_gl_compat_tuning(mode) if is_gl_compat else _fallback_gl_tuning
 
-	var shadows_on: bool = quality_profile == null or quality_profile.shadows_enabled
-	var atlas_sz: int = quality_profile.directional_shadow_atlas_size if quality_profile != null else SHADOW_ATLAS_SIZE
-	var max_dist: float = quality_profile.shadow_max_distance if quality_profile != null else 105.0
+	var shadows_on: bool = quality_profile != null and quality_profile.shadows_enabled
+	var atlas_sz: int = quality_profile.directional_shadow_atlas_size if quality_profile != null else 0
+	var max_dist: float = quality_profile.shadow_max_distance if quality_profile != null else 0.0
 
 	if shadows_on and atlas_sz > 0:
 		RenderingServer.directional_shadow_atlas_set_size(atlas_sz, true)
 		var shadow_q := RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW if is_gl_compat else RenderingServer.SHADOW_QUALITY_HARD
 		RenderingServer.directional_soft_shadow_filter_set_quality(shadow_q)
+	else:
+		RenderingServer.directional_shadow_atlas_set_size(0, false)
 
 	sun_light.light_color = preset.sun_color
 	sun_light.light_energy = clampf(cfg.visual_sun_intensity * preset.sun_energy_mult, 0.25, 4.0) * gl_tuning.sun_energy_scale
 	sun_light.light_angular_distance = 0.6
 
-	sun_light.shadow_enabled = shadows_on
+	sun_light.shadow_enabled = shadows_on and atlas_sz > 0
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun_light.directional_shadow_max_distance = max_dist
 	sun_light.directional_shadow_fade_start = 0.85

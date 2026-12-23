@@ -1,49 +1,50 @@
 class_name TvPerfScaler extends Node
-## Adaptive 3D performance governor for Android TV & Web smoothness (60 FPS, stutter-free).
-## Leaves CanvasLayer 2D UI at native 4K/1080p while dynamically stepping RenderQualityProfile
-## across levels (1.0 -> 0.85 -> 0.75 -> 0.48) in response to sustained FPS drops OR frame-time
-## stutters/hitches, and recovering conservatively with hysteresis to avoid quality flicker.
+## One-shot 3D performance calibrator for Android TV & Web smoothness.
+## When no saved quality tier exists ("auto"), starts at High (level 0, scale 1.0),
+## waits WARMUP_SEC, evaluates a single EVAL_WINDOW_SEC window, steps down at most twice
+## (high -> medium -> tv-low) if frame rate or hitch count fails thresholds, then locks
+## in the decided tier, disables _process(false) permanently, and emits calibration_locked.
 
 const SCALE_LEVELS: PackedFloat32Array = [1.0, 0.85, 0.75, 0.48]
-const FPS_DROP_THRESHOLD: float = 52.0
-const FPS_RECOVER_THRESHOLD: float = 58.0
-const SUSTAINED_DROP_SEC: float = 2.5
-const SUSTAINED_RECOVER_SEC: float = 4.0
-const WARMUP_SEC: float = 3.0
+const CALIBRATION_TIERS: Array[String] = ["high", "medium", "tv-low"]
+const CALIBRATION_LEVELS: PackedInt32Array = [0, 1, 3]
 
-## Stutter/hitch guard: frames longer than 32ms (~31 FPS) trigger faster relief so kids
-## never endure prolonged choppy frames on older Android TV hardware.
+const WARMUP_SEC: float = 2.5
+const SETTLE_SEC: float = 1.0
+const EVAL_WINDOW_SEC: float = 2.0
+const FPS_DROP_THRESHOLD: float = 52.0
 const HITCH_DT_SEC: float = 0.032
-const HITCH_WINDOW_SEC: float = 1.6
 const HITCH_COUNT_THRESHOLD: int = 5
 const MIN_DIAGNOSTIC_SCALE: float = 0.25
 const FPS_CAP_OFF: int = 0
 const FPS_CAP_SMOOTH_30: int = 30
 const FPS_30_DROP_THRESHOLD: float = 26.0
-const FPS_30_RECOVER_THRESHOLD: float = 29.0
 const FPS_30_HITCH_DT_SEC: float = 0.050
 
 signal scale_changed(new_scale: float)
 signal quality_profile_changed(profile: RenderQualityProfile)
 signal quality_mode_changed(quality_mode: String)
+signal calibration_locked(tier: String)
 signal fps_cap_changed(fps_cap: int)
 
 var _enabled: bool = true
+var _calibrated: bool = false
+var _calibration_paused: bool = false
 var _manual_quality_mode: String = "auto"
 var _is_mobile_tv: bool = false
 var _low_end_tv_mode: bool = false
-var _start_level_index: int = 0
+var _tier_index: int = 0
 var _level_index: int = 0
-var _warmup_elapsed: float = 0.0
-var _low_fps_timer: float = 0.0
-var _high_fps_timer: float = 0.0
+var _wait_elapsed: float = 0.0
+var _wait_target: float = WARMUP_SEC
+var _eval_elapsed: float = 0.0
+var _eval_frames: int = 0
+var _hitch_count: int = 0
 var _smoothed_fps: float = 60.0
 var _current_scale: float = 1.0
 var _diagnostic_scale_override: float = 0.0
 var _last_effective_scale: float = 1.0
 var _current_profile: RenderQualityProfile = null
-var _hitch_count: int = 0
-var _hitch_window_elapsed: float = 0.0
 var _last_viewport_size: Vector2 = Vector2.ZERO
 var _fps_cap: int = FPS_CAP_OFF
 
@@ -51,28 +52,34 @@ var _fps_cap: int = FPS_CAP_OFF
 func _init() -> void:
 	_is_mobile_tv = OS.has_feature("android") or OS.has_feature("mobile")
 	_low_end_tv_mode = _is_mobile_tv and RenderQualityProfile.is_low_end_tv_hardware()
-	_start_level_index = RenderQualityProfile.recommended_start_level(_is_mobile_tv) if _low_end_tv_mode else 0
-	_level_index = _start_level_index
+	_tier_index = 0
+	_level_index = CALIBRATION_LEVELS[_tier_index]
 	_current_scale = SCALE_LEVELS[_level_index]
 	_current_profile = RenderQualityProfile.for_level(_level_index, _is_mobile_tv)
 
 
 func _ready() -> void:
+	var vp := get_viewport()
+	if vp != null and not vp.size_changed.is_connected(_on_viewport_size_changed):
+		vp.size_changed.connect(_on_viewport_size_changed)
 	_apply_profile_to_viewport()
+	set_process(_enabled and not _calibrated)
 	quality_profile_changed.emit(_current_profile)
 
 
-func _process(delta: float) -> void:
-	if not _enabled or delta <= 0.0:
-		return
-
+func _on_viewport_size_changed() -> void:
 	var vp := get_viewport()
-	if vp != null:
-		var vp_size: Vector2 = vp.get_visible_rect().size
-		if vp_size != _last_viewport_size and vp_size.x > 1.0 and vp_size.y > 1.0:
-			_last_viewport_size = vp_size
-			_apply_profile_to_viewport()
+	if vp == null:
+		return
+	var vp_size: Vector2 = vp.get_visible_rect().size
+	if vp_size != _last_viewport_size and vp_size.x > 1.0 and vp_size.y > 1.0:
+		_last_viewport_size = vp_size
+		_apply_profile_to_viewport()
 
+
+func _process(delta: float) -> void:
+	if not _enabled or _calibrated or _calibration_paused or delta <= 0.0:
+		return
 	var prev_level: int = _level_index
 	step_frame_delta(delta)
 	if _level_index != prev_level:
@@ -80,11 +87,24 @@ func _process(delta: float) -> void:
 
 
 func set_enabled(enabled: bool) -> void:
-	_enabled = enabled
+	_enabled = enabled and not _calibrated
+	set_process(_enabled)
 
 
 func is_enabled() -> bool:
 	return _enabled
+
+
+func is_calibrated() -> bool:
+	return _calibrated
+
+
+func set_calibration_paused(paused: bool) -> void:
+	_calibration_paused = paused
+
+
+func is_calibration_paused() -> bool:
+	return _calibration_paused
 
 
 static func normalize_quality_mode(raw_mode: String) -> String:
@@ -111,16 +131,25 @@ func set_quality_mode(raw_mode: String) -> String:
 	if canonical == "auto":
 		var mode_changed: bool = _manual_quality_mode != "auto"
 		_manual_quality_mode = "auto"
+		_calibrated = false
 		_enabled = true
 		reset()
+		set_process(true)
 		scale_changed.emit(_current_scale)
 		if mode_changed:
 			quality_mode_changed.emit("auto")
 		return "auto"
 
+	if _calibrated and _manual_quality_mode == canonical:
+		return _manual_quality_mode
+
 	var prev_mode: String = _manual_quality_mode
 	_manual_quality_mode = canonical
+	_calibrated = true
 	_enabled = false
+	set_process(false)
+	var tier_idx: int = CALIBRATION_TIERS.find(canonical)
+	_tier_index = tier_idx if tier_idx >= 0 else 0
 	var profile: RenderQualityProfile = RenderQualityProfile.from_tier_name(canonical, _is_mobile_tv)
 	_level_index = profile.level_index
 	_current_scale = profile.render_scale
@@ -153,10 +182,7 @@ func set_low_end_tv_mode(enabled: bool) -> void:
 	if _low_end_tv_mode == next_enabled:
 		return
 	_low_end_tv_mode = next_enabled
-	_start_level_index = 2 if _low_end_tv_mode else 0
-	if _manual_quality_mode == "auto":
-		reset()
-	elif is_inside_tree():
+	if is_inside_tree():
 		_apply_profile_to_viewport()
 
 
@@ -188,10 +214,6 @@ func set_fps_cap(cap: int) -> int:
 	if DisplayServer.get_name() != "headless":
 		Engine.max_fps = _fps_cap
 	_smoothed_fps = float(FPS_CAP_SMOOTH_30) if _fps_cap == FPS_CAP_SMOOTH_30 else 60.0
-	_low_fps_timer = 0.0
-	_high_fps_timer = 0.0
-	_hitch_count = 0
-	_hitch_window_elapsed = 0.0
 	fps_cap_changed.emit(_fps_cap)
 	return _fps_cap
 
@@ -202,10 +224,6 @@ func get_fps_cap() -> int:
 
 func _get_drop_threshold() -> float:
 	return FPS_30_DROP_THRESHOLD if _fps_cap == FPS_CAP_SMOOTH_30 else FPS_DROP_THRESHOLD
-
-
-func _get_recover_threshold() -> float:
-	return FPS_30_RECOVER_THRESHOLD if _fps_cap == FPS_CAP_SMOOTH_30 else FPS_RECOVER_THRESHOLD
 
 
 func _get_hitch_dt_threshold() -> float:
@@ -253,12 +271,13 @@ func get_effective_viewport_scale(viewport_size: Vector2) -> float:
 
 
 func reset() -> void:
-	_level_index = _start_level_index
-	_warmup_elapsed = 0.0
-	_low_fps_timer = 0.0
-	_high_fps_timer = 0.0
+	_tier_index = 0
+	_level_index = CALIBRATION_LEVELS[_tier_index]
+	_wait_elapsed = 0.0
+	_wait_target = WARMUP_SEC
+	_eval_elapsed = 0.0
+	_eval_frames = 0
 	_hitch_count = 0
-	_hitch_window_elapsed = 0.0
 	_smoothed_fps = 60.0
 	_current_scale = SCALE_LEVELS[_level_index]
 	_current_profile = RenderQualityProfile.for_level(_level_index, _is_mobile_tv)
@@ -267,70 +286,53 @@ func reset() -> void:
 	quality_profile_changed.emit(_current_profile)
 
 
-## Records a real frame delta, combining sustained FPS tracking with stutter/hitch detection.
+## Advances one-shot calibration timers and locks the winning quality tier once stable
+## or after stepping down at most twice (high -> medium -> tv-low).
 func step_frame_delta(dt: float) -> float:
-	if dt <= 0.0:
+	if _calibrated or _calibration_paused or dt <= 0.0:
 		return _current_scale
 
 	var instant_fps: float = clampf(1.0 / maxf(dt, 0.001), 1.0, 240.0)
-	step_fps_sample(instant_fps, dt)
+	var alpha: float = 1.0 - exp(-dt * 2.5)
+	_smoothed_fps += (instant_fps - _smoothed_fps) * alpha
 
-	if _warmup_elapsed < WARMUP_SEC:
+	if _wait_elapsed < _wait_target:
+		_wait_elapsed += dt
 		return _current_scale
 
-	_hitch_window_elapsed += dt
+	_eval_elapsed += dt
+	_eval_frames += 1
 	if dt >= _get_hitch_dt_threshold():
 		_hitch_count += 1
-		_high_fps_timer = 0.0
-		if _hitch_count >= HITCH_COUNT_THRESHOLD and _level_index < SCALE_LEVELS.size() - 1:
-			_level_index += 1
-			_low_fps_timer = 0.0
-			_high_fps_timer = 0.0
-			_hitch_count = 0
-			_hitch_window_elapsed = 0.0
-			_apply_scale_level()
-			return _current_scale
 
-	if _hitch_window_elapsed >= HITCH_WINDOW_SEC:
-		_hitch_window_elapsed = 0.0
-		_hitch_count = 0
+	if _eval_elapsed < EVAL_WINDOW_SEC:
+		return _current_scale
 
+	var avg_fps: float = float(_eval_frames) / maxf(_eval_elapsed, 0.001)
+	var failed: bool = avg_fps < _get_drop_threshold() or _hitch_count >= HITCH_COUNT_THRESHOLD
+	if not failed or _tier_index >= CALIBRATION_TIERS.size() - 1:
+		_lock_calibration()
+		return _current_scale
+
+	_tier_index += 1
+	_level_index = CALIBRATION_LEVELS[_tier_index]
+	_wait_elapsed = 0.0
+	_wait_target = SETTLE_SEC
+	_eval_elapsed = 0.0
+	_eval_frames = 0
+	_hitch_count = 0
+	_apply_scale_level()
 	return _current_scale
 
 
-func step_fps_sample(fps_sample: float, dt: float) -> float:
-	if dt <= 0.0:
-		return _current_scale
-
-	var clamped_fps: float = clampf(fps_sample, 1.0, 240.0)
-	var alpha: float = 1.0 - exp(-dt * 2.5)
-	_smoothed_fps += (clamped_fps - _smoothed_fps) * alpha
-
-	if _warmup_elapsed < WARMUP_SEC:
-		_warmup_elapsed += dt
-		return _current_scale
-
-	if _smoothed_fps < _get_drop_threshold():
-		_high_fps_timer = 0.0
-		_low_fps_timer += dt
-		if _low_fps_timer >= SUSTAINED_DROP_SEC and _level_index < SCALE_LEVELS.size() - 1:
-			_level_index += 1
-			_low_fps_timer = 0.0
-			_apply_scale_level()
-		return _current_scale
-
-	if _smoothed_fps > _get_recover_threshold():
-		_low_fps_timer = 0.0
-		_high_fps_timer += dt
-		if _high_fps_timer >= SUSTAINED_RECOVER_SEC and _level_index > _start_level_index:
-			_level_index -= 1
-			_high_fps_timer = 0.0
-			_apply_scale_level()
-		return _current_scale
-
-	_low_fps_timer = maxf(0.0, _low_fps_timer - dt * 0.5)
-	_high_fps_timer = maxf(0.0, _high_fps_timer - dt * 0.5)
-	return _current_scale
+func _lock_calibration() -> void:
+	var decided_tier: String = CALIBRATION_TIERS[_tier_index]
+	_calibrated = true
+	_enabled = false
+	_manual_quality_mode = decided_tier
+	set_process(false)
+	calibration_locked.emit(decided_tier)
+	quality_mode_changed.emit(decided_tier)
 
 
 func _apply_scale_level() -> void:

@@ -219,6 +219,7 @@ func setup_pack(
 
 	_shadow_proxy_mm = _create_pack_multimesh("PackShadowProxy", CarChassisCatalog.get_shadow_proxy_mesh(), null, _racer_count, false)
 	_shadow_proxy_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	_shadow_proxy_mm.visible = false
 
 	# 4. Collapsed 1-draw-call GPU-strobed emergency lightbars rig (zero OmniLight3Ds).
 	_lightbar_rig = EmergencyParts.LightbarRig.new()
@@ -233,7 +234,7 @@ func setup_pack(
 func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	_quality_profile = profile
 	var allow_cc: bool = profile == null or profile.clearcoat_enabled
-	var allow_shadows: bool = profile == null or profile.shadows_enabled
+	var allow_shadows: bool = profile != null and profile.shadows_enabled
 	CarMaterials.sync_stylized_shader_materials(
 		_paint_shader_mat,
 		_wheel_shader_mat,

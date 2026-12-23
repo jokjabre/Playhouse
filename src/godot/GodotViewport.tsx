@@ -115,6 +115,7 @@ export interface GodotViewportProps {
     autoSpin: boolean;
   }) => void;
   onGraphicsProfileResolved?: (tier: GraphicsTier, source: GraphicsProfileSource) => void;
+  onAutoQualityCalibrated?: (quality: GraphicsQuality) => void;
   onRecorderStateChange?: (status: RecorderStatus, elapsedSec: number) => void;
   onRecorderError?: (message: string) => void;
   onDiagnosticsUpdate?: (diag: RenderDiagnostics) => void;
@@ -267,6 +268,19 @@ export function GodotViewport(props: GodotViewportProps) {
         }
         return;
       }
+      if (event.type === 'stateChanged') {
+        const nextMode = event.payload.qualityMode;
+        const isConcreteQuality =
+          nextMode === 'high' || nextMode === 'medium' || nextMode === 'tv-low';
+        if (
+          isConcreteQuality &&
+          propsRef.current.graphicsQuality == null &&
+          propsRef.current.qualityMode === 'auto'
+        ) {
+          propsRef.current.onAutoQualityCalibrated?.(nextMode);
+        }
+        return;
+      }
       if (event.type === 'diagnostics') {
         const profile = graphicsProfileRef.current;
         propsRef.current.onDiagnosticsUpdate?.({
@@ -329,14 +343,16 @@ export function GodotViewport(props: GodotViewportProps) {
           });
           propsRef.current.onRecorderStateChange?.('recording', 0);
           clearRecTicker();
+          let lastReportedSec = 0;
           recTicker = window.setInterval(() => {
             if (recorderEngine.getStatus() === 'recording') {
-              propsRef.current.onRecorderStateChange?.(
-                'recording',
-                Math.floor(recorderEngine.getElapsedSec()),
-              );
+              const nextSec = Math.floor(recorderEngine.getElapsedSec());
+              if (nextSec !== lastReportedSec) {
+                lastReportedSec = nextSec;
+                propsRef.current.onRecorderStateChange?.('recording', nextSec);
+              }
             }
-          }, 250);
+          }, 500);
         },
         stopRecording: async () => {
           clearRecTicker();

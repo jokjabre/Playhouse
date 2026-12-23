@@ -496,11 +496,21 @@ func _setup_audio_and_scaler() -> void:
 	if is_mobile:
 		_perf_scaler.set_low_end_tv_mode(RenderQualityProfile.is_low_end_tv_hardware())
 	_perf_scaler.quality_profile_changed.connect(_on_quality_profile_changed)
+	_perf_scaler.calibration_locked.connect(_on_calibration_locked)
 	add_child(_perf_scaler)
 
 
 func _on_quality_profile_changed(profile: RenderQualityProfile) -> void:
 	_apply_quality_profile(profile)
+
+
+func _on_calibration_locked(tier: String) -> void:
+	if not _embedded_mode and _device_prefs != null:
+		_device_prefs.save_quality_mode(tier)
+	if _director != null and _director.quality_mode != tier:
+		_director.set_quality_mode(tier)
+	_sync_perf_profiler_state()
+	_web_bridge_ctrl.emit_state_changed()
 
 
 func _apply_quality_profile(profile: RenderQualityProfile) -> void:
@@ -642,6 +652,8 @@ func _setup_remote_and_director() -> void:
 		_director.set_max_active_cars(_perf_scaler.get_quality_profile().max_active_cars)
 	_restore_device_preferences()
 	_director.initialize(null, _remote_receiver)
+	if _perf_scaler != null:
+		_perf_scaler.set_calibration_paused(_director.is_paused or _director.in_garage)
 	if _hud != null:
 		_hud.set_drive_mode(_director.drive_mode)
 		_hud.set_drive_camera_mode(_director.drive_camera_mode)
@@ -658,6 +670,9 @@ func _restore_device_preferences() -> void:
 	var saved_cam_mode := _device_prefs.get_drive_camera_mode("")
 	if not saved_cam_mode.is_empty():
 		_director.set_drive_camera_mode(saved_cam_mode)
+	var saved_quality := _device_prefs.get_quality_mode("")
+	if not saved_quality.is_empty():
+		_director.set_quality_mode(saved_quality)
 	_restoring_device_prefs = false
 
 
@@ -982,6 +997,8 @@ func _build_showroom_physics_cfg(lighting_mode: String) -> SceneTypes.PhysicsCon
 
 
 func _on_garage_entered(_car: SimTypes.CarCustomizationData, view_state: Dictionary) -> void:
+	if _perf_scaler != null:
+		_perf_scaler.set_calibration_paused(true)
 	_teardown_race_world()
 	var lighting_mode := str(view_state.get("lightingMode", "day"))
 
@@ -1030,6 +1047,8 @@ func _on_garage_siren_pulsed(siren_kind: String) -> void:
 
 
 func _on_garage_exited() -> void:
+	if _perf_scaler != null and _director != null:
+		_perf_scaler.set_calibration_paused(_director.is_paused)
 	_garage_racers_buf.clear()
 	if _garage_showroom != null:
 		_garage_showroom.teardown_showroom()
@@ -1070,12 +1089,19 @@ func _on_sound_pack_changed(sound_pack: String) -> void:
 func _on_quality_mode_changed(quality_mode: String) -> void:
 	if _perf_scaler != null:
 		_perf_scaler.set_quality_mode(quality_mode)
+	if not _embedded_mode and not _restoring_device_prefs and _device_prefs != null:
+		if quality_mode == "auto":
+			_device_prefs.clear_quality_mode()
+		else:
+			_device_prefs.save_quality_mode(quality_mode)
 	_sync_perf_profiler_state()
 	_web_bridge_ctrl.emit_state_changed()
 
 
 func _on_pause_changed(paused: bool) -> void:
 	_pause_visual_dirty = true
+	if _perf_scaler != null and _director != null:
+		_perf_scaler.set_calibration_paused(paused or _director.in_garage)
 	if _sound_engine != null:
 		_sound_engine.set_paused(paused)
 	if _hud != null:

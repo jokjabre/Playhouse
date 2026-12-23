@@ -255,7 +255,6 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         ? resolvedGraphicsTier
         : 'auto';
   const [lastSnapshot, setLastSnapshot] = useState<RaceSnapshot | null>(null);
-  const [hudTelemetry, setHudTelemetry] = useState<HudTelemetry | null>(null);
   const [muted, setMuted] = useState<boolean>(false);
   const [audioNeedsUnlock, setAudioNeedsUnlock] = useState<boolean>(true);
   const [hudControlsVisible, setHudControlsVisible] = useState<boolean>(true);
@@ -264,6 +263,8 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
 
   const diagListenersRef = useRef<Set<DiagnosticsListener>>(new Set());
   const lastDiagRef = useRef<RenderDiagnostics | null>(null);
+  const hudTelemetryListenersRef = useRef<Set<(telemetry: HudTelemetry | null) => void>>(new Set());
+  const lastHudTelemetryRef = useRef<HudTelemetry | null>(null);
   const awaitingStartRef = useRef<boolean>(awaitingStart);
   awaitingStartRef.current = awaitingStart;
   const hudHideTimerRef = useRef<number | null>(null);
@@ -364,6 +365,24 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     lastDiagRef.current = nextDiag;
     diagListenersRef.current.forEach((listener) => {
       listener(nextDiag);
+    });
+  }, []);
+
+  const registerHudTelemetryListener = useCallback(
+    (listener: (telemetry: HudTelemetry | null) => void) => {
+      hudTelemetryListenersRef.current.add(listener);
+      listener(lastHudTelemetryRef.current);
+      return () => {
+        hudTelemetryListenersRef.current.delete(listener);
+      };
+    },
+    [],
+  );
+
+  const handleHudTelemetryUpdate = useCallback((nextTelemetry: HudTelemetry | null) => {
+    lastHudTelemetryRef.current = nextTelemetry;
+    hudTelemetryListenersRef.current.forEach((listener) => {
+      listener(nextTelemetry);
     });
   }, []);
 
@@ -475,10 +494,10 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setProceduralSeed(resolved.lockedSeed ?? createFreshSeed());
     setEndlessStage(1);
     setLastSnapshot(null);
-    setHudTelemetry(null);
+    handleHudTelemetryUpdate(null);
     setIsPaused(awaitingStartRef.current);
     setRaceRunId((n) => n + 1);
-  }, []);
+  }, [handleHudTelemetryUpdate]);
 
   useEffect(() => {
     if (!paramSceneId) return;
@@ -554,20 +573,20 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setProceduralSeed(createFreshSeed());
     setEndlessStage(1);
     setLastSnapshot(null);
-    setHudTelemetry(null);
+    handleHudTelemetryUpdate(null);
     setIsPaused(false);
     setRaceRunId((n) => n + 1);
-  }, []);
+  }, [handleHudTelemetryUpdate]);
 
   const handleRestartScene = useCallback(() => {
     if (resolvedScene.lockedSeed !== null) {
       setProceduralSeed(resolvedScene.lockedSeed);
     }
     setLastSnapshot(null);
-    setHudTelemetry(null);
+    handleHudTelemetryUpdate(null);
     setIsPaused(false);
     setRaceRunId((n) => n + 1);
-  }, [resolvedScene.lockedSeed]);
+  }, [resolvedScene.lockedSeed, handleHudTelemetryUpdate]);
 
   const handleToggleSeedLock = useCallback(() => {
     setActiveScene((prev) => {
@@ -718,6 +737,13 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     clearGraphicsQuality();
     setGraphicsQuality(null);
     setGraphicsProfileSource('auto');
+  }, []);
+
+  const handleAutoQualityCalibrated = useCallback((next: GraphicsQuality) => {
+    saveGraphicsQuality(next);
+    setGraphicsQuality(next);
+    setResolvedGraphicsTier(next);
+    setGraphicsProfileSource('saved');
   }, []);
 
   const tvRemote = useTvRemoteBridge({
@@ -963,10 +989,11 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           syncDriveInputRef={syncDriveInputRef}
           onGarageOrbitChange={handleGarageOrbitChange}
           onGraphicsProfileResolved={handleGraphicsProfileResolved}
+          onAutoQualityCalibrated={handleAutoQualityCalibrated}
           onRecorderStateChange={recorder.handleRecorderStateChange}
           onRecorderError={recorder.handleRecorderError}
           onDiagnosticsUpdate={handleDiagnosticsUpdate}
-          onHudTelemetry={setHudTelemetry}
+          onHudTelemetry={handleHudTelemetryUpdate}
           onRoundFinished={handleEndlessStageAdvance}
           onToggleDrawer={handleToggleWorkshop}
           onCloseOverlay={handleCloseOverlay}
@@ -980,7 +1007,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onRestartRequest={handleRestartScene}
           onShuffleTrack={handleShuffleTrack}
           onPulseSiren={handlePulseSiren}
-          onAudioUnlocked={() => setAudioNeedsUnlock(false)}
+          onAudioUnlocked={handleUnlockAudio}
           onCanvasTap={wakeHudControls}
           onEngineReadyChange={setEngineReady}
         />
@@ -994,7 +1021,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         <RaceHud
           sceneName={activeScene.name}
           countdownNum={0}
-          hudTelemetry={hudTelemetry}
+          registerHudTelemetryListener={registerHudTelemetryListener}
           driveMode={driveMode}
           autoPilot={autoPilot}
           cameraMode={resolvedScene.cameraMode}
@@ -1012,7 +1039,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           viewportFraming={viewportFraming}
           recorderSupported={recorder.recorderSupported}
           recorderStatus={recorder.recorderStatus}
-          recordedSeconds={recorder.recordedSeconds}
+          registerRecordedSecondsListener={recorder.registerRecordedSecondsListener}
           remoteRoomCode={tvRemote.remoteRoomCode}
           hasSavedTvCode={Boolean(tvRemote.savedTvRoomCode)}
           perfWarning={perfWarning}

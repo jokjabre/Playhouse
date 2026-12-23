@@ -1,5 +1,6 @@
 import { ChevronDown, Circle, EyeOff, Loader2, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import type { RecordedSecondsListener } from '../../app/useViewportRecorder';
 import type { RecorderStatus } from '../../rendering/recorder/types';
 import type { ViewportFraming } from '../../types';
 import { FRAMING_OPTIONS, formatDuration } from './hudStyles';
@@ -11,7 +12,7 @@ interface CapturePopoverProps {
   viewportFraming: ViewportFraming;
   recorderSupported: boolean;
   recorderStatus: RecorderStatus;
-  recordedSeconds: number;
+  registerRecordedSecondsListener?: (listener: RecordedSecondsListener) => () => void;
   onChangeFraming?: (framing: ViewportFraming) => void;
   onToggleCleanMode?: () => void;
   onStartRecord?: () => void;
@@ -26,7 +27,7 @@ export function CapturePopover({
   viewportFraming,
   recorderSupported,
   recorderStatus,
-  recordedSeconds,
+  registerRecordedSecondsListener,
   onChangeFraming,
   onToggleCleanMode,
   onStartRecord,
@@ -34,7 +35,16 @@ export function CapturePopover({
   onUserInteract,
 }: CapturePopoverProps) {
   const [captureMenuOpen, setCaptureMenuOpen] = useState(false);
+  const [recordedSeconds, setRecordedSeconds] = useState(0);
   const captureContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (recorderStatus !== 'recording' || !registerRecordedSecondsListener) {
+      setRecordedSeconds((prev) => (prev === 0 ? prev : 0));
+      return;
+    }
+    return registerRecordedSecondsListener(setRecordedSeconds);
+  }, [recorderStatus, registerRecordedSecondsListener]);
 
   useEffect(() => {
     if (!captureMenuOpen) return;

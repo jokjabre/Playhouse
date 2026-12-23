@@ -16,6 +16,7 @@ var _bridge_ready_emitted: bool = false
 var _state_emit_epoch: int = 0
 var _diagnostics_timer: float = 0.0
 var _hud_telemetry_timer: float = 0.0
+var _last_hud_telemetry_sig: String = ""
 var _signals_connected: bool = false
 
 ## Pre-allocated web bridge payloads (zero per-frame heap allocations in _process).
@@ -152,6 +153,7 @@ func emit_state_changed() -> void:
 	if not _bridge_ready_emitted or _web_bridge == null or _director == null:
 		return
 	_state_emit_epoch += 1
+	_last_hud_telemetry_sig = ""
 	if not _web_bridge.is_emit_active():
 		return
 	var scene := _director.active_scene
@@ -195,7 +197,30 @@ func emit_hud_telemetry() -> void:
 	if _web_bridge == null or _director == null or _director.in_garage or not _web_bridge.is_emit_active():
 		return
 	_director.populate_hud_telemetry(_hud_telemetry_payload, _hud_group_status)
+	var sig: String = _compute_hud_telemetry_signature(_hud_telemetry_payload)
+	if sig == _last_hud_telemetry_sig:
+		return
+	_last_hud_telemetry_sig = sig
 	_web_bridge.emit_event("hudTelemetry", _hud_telemetry_payload)
+
+
+static func _compute_hud_telemetry_signature(payload: Dictionary) -> String:
+	var tags: Variant = payload.get("hud", [])
+	var tags_str: String = ""
+	if tags is Array:
+		tags_str = ",".join(PackedStringArray(tags))
+	elif tags is PackedStringArray:
+		tags_str = ",".join(tags)
+	return "%s|%s|%d|%d|%d|%d|%d|%d" % [
+		str(payload.get("eventId", "")),
+		tags_str,
+		roundi(float(payload.get("lapCurrent", 0))),
+		roundi(float(payload.get("lapTotal", 0))),
+		int(ceilf(maxf(0.0, float(payload.get("countdownSec", 0.0))))),
+		roundi(float(payload.get("leaderScore", 0.0))),
+		int(payload.get("aliveCount", 0)),
+		int(payload.get("totalCount", 0)),
+	]
 
 
 func _is_embedded() -> bool:

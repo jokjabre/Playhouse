@@ -10,6 +10,7 @@ import {
   VolumeX,
   Wrench,
 } from 'lucide-react';
+import type { RecordedSecondsListener } from '../../app/useViewportRecorder';
 import type { RecorderStatus } from '../../rendering/recorder/types';
 import type {
   CameraMode,
@@ -36,7 +37,7 @@ interface HudRibbonProps {
   viewportFraming?: ViewportFraming;
   recorderSupported?: boolean;
   recorderStatus?: RecorderStatus;
-  recordedSeconds?: number;
+  registerRecordedSecondsListener?: (listener: RecordedSecondsListener) => () => void;
   hideBar: boolean;
   onOpenScenes: () => void;
   onTogglePause: () => void;
@@ -74,7 +75,7 @@ export function HudRibbon({
   viewportFraming = 'fill',
   recorderSupported = false,
   recorderStatus = 'idle',
-  recordedSeconds = 0,
+  registerRecordedSecondsListener,
   hideBar,
   onOpenScenes,
   onTogglePause,
@@ -299,7 +300,7 @@ export function HudRibbon({
         viewportFraming={viewportFraming}
         recorderSupported={recorderSupported}
         recorderStatus={recorderStatus}
-        recordedSeconds={recordedSeconds}
+        registerRecordedSecondsListener={registerRecordedSecondsListener}
         onChangeFraming={onChangeFraming}
         onToggleCleanMode={onToggleCleanMode}
         onStartRecord={onStartRecord}

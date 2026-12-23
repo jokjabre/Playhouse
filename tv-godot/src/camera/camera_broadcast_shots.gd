@@ -363,8 +363,9 @@ func _apply_auto_hood_shot(
 	var focus_fwd := shared.cam_focus_fwd
 	var focus_up := shared.cam_focus_up
 	pose.use_c1_director_rig = false
-	pose.pos_damp = 18.0
-	pose.look_damp = 20.0
+	pose.rigid_mount = true
+	pose.pos_damp = 0.0
+	pose.look_damp = 16.0
 	pose.fov = 58.0 + shared.mobile_portrait * 6.0 + minf(9.0, shared.cam_focus_speed * 0.25)
 	pose.cam = focus_pos + focus_fwd * 0.28 + focus_up * 0.72
 	pose.look = focus_pos + focus_fwd * 9.0 + focus_up * 0.45
@@ -758,8 +759,9 @@ func apply_hood_camera(
 	var focus_pos := shared.cam_focus_pos
 	var focus_fwd := shared.cam_focus_fwd
 	var focus_up := shared.cam_focus_up
-	pose.pos_damp = 18.0
-	pose.look_damp = 20.0
+	pose.rigid_mount = true
+	pose.pos_damp = 0.0
+	pose.look_damp = 16.0
 	pose.fov = 58.0 + shared.mobile_portrait * 6.0 + minf(9.0, shared.cam_focus_speed * 0.25)
 	pose.cam = focus_pos + focus_fwd * 0.28 + focus_up * 0.72
 	pose.look = focus_pos + focus_fwd * 9.0 + focus_up * 0.45

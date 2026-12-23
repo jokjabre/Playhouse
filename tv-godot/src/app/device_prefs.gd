@@ -6,6 +6,8 @@ class_name DevicePrefs extends RefCounted
 const DEFAULT_PATH: String = "user://device_prefs.json"
 const KEY_DRIVE_MODE: String = "driveMode"
 const KEY_DRIVE_CAMERA_MODE: String = "driveCameraMode"
+const KEY_QUALITY_MODE: String = "qualityMode"
+const VALID_QUALITY_MODES: Array[String] = ["high", "medium", "tv-low"]
 
 var file_path: String = DEFAULT_PATH
 var persistence_enabled: bool = true
@@ -43,6 +45,9 @@ func load_prefs() -> Dictionary:
 	var saved_cam := _sanitize_drive_camera_mode(str(raw.get(KEY_DRIVE_CAMERA_MODE, "")))
 	if not saved_cam.is_empty():
 		_data[KEY_DRIVE_CAMERA_MODE] = saved_cam
+	var saved_quality := _sanitize_quality_mode(str(raw.get(KEY_QUALITY_MODE, "")))
+	if not saved_quality.is_empty():
+		_data[KEY_QUALITY_MODE] = saved_quality
 	return _data.duplicate()
 
 
@@ -80,6 +85,32 @@ func save_drive_camera_mode(raw_cam: String) -> bool:
 	return _flush()
 
 
+func get_quality_mode(fallback: String = "") -> String:
+	if not _loaded:
+		load_prefs()
+	var val := _sanitize_quality_mode(str(_data.get(KEY_QUALITY_MODE, "")))
+	return val if not val.is_empty() else fallback
+
+
+func save_quality_mode(raw_mode: String) -> bool:
+	var canonical := _sanitize_quality_mode(raw_mode)
+	if canonical.is_empty():
+		return false
+	if not _loaded:
+		load_prefs()
+	_data[KEY_QUALITY_MODE] = canonical
+	return _flush()
+
+
+func clear_quality_mode() -> bool:
+	if not _loaded:
+		load_prefs()
+	if not _data.has(KEY_QUALITY_MODE):
+		return false
+	_data.erase(KEY_QUALITY_MODE)
+	return _flush()
+
+
 func clear() -> void:
 	_data.clear()
 	_loaded = false
@@ -106,3 +137,8 @@ static func _sanitize_drive_mode(raw_mode: String) -> String:
 static func _sanitize_drive_camera_mode(raw_cam: String) -> String:
 	var clean := raw_cam.strip_edges().to_lower()
 	return clean if clean in DomainTypes.DRIVE_CAMERA_MODES else ""
+
+
+static func _sanitize_quality_mode(raw_mode: String) -> String:
+	var clean := raw_mode.strip_edges().to_lower()
+	return clean if clean in VALID_QUALITY_MODES else ""

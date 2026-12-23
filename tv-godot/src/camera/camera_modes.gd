@@ -206,6 +206,33 @@ func _apply_camera_rig_smoothing(ctx: CameraFrameContext, pose: CameraTargetPose
 		dir.cam_initialized = true
 		return
 
+	if pose.rigid_mount:
+		if not dir.cam_initialized or pose.snap_cut:
+			dir.cam_pos = pose.cam
+			dir.mid_cam_pos = pose.cam
+			dir.look_pos = pose.look
+			dir.mid_look_pos = pose.look
+			dir.damp_up_and_fov(pose.up, pose.fov, 6.0, 4.5, safe_dt, true)
+			dir.initialized = true
+			dir.cam_initialized = true
+			return
+		var prev_look_offset: Vector3 = dir.look_pos - dir.cam_pos
+		var target_look_offset: Vector3 = pose.look - pose.cam
+		var smoothed_look_offset: Vector3 = CameraDirector.damp_v3(
+			prev_look_offset,
+			target_look_offset,
+			pose.look_damp,
+			safe_dt
+		)
+		dir.cam_pos = pose.cam
+		dir.mid_cam_pos = pose.cam
+		dir.look_pos = pose.cam + smoothed_look_offset
+		dir.mid_look_pos = dir.look_pos
+		dir.damp_up_and_fov(pose.up, pose.fov, 6.0, 4.5, safe_dt, false)
+		dir.initialized = true
+		dir.cam_initialized = true
+		return
+
 	if not dir.cam_initialized or pose.snap_cut:
 		dir.cam_pos = pose.cam
 		dir.mid_cam_pos = pose.cam
@@ -364,6 +391,7 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	_target_pose.pos_damp = 5.5
 	_target_pose.look_damp = 6.5
 	_target_pose.use_c1_director_rig = false
+	_target_pose.rigid_mount = false
 	_target_pose.snap_cut = false
 
 	if ctx.finale_camera_cue_active:

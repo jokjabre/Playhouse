@@ -1,5 +1,7 @@
 import { Volume2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { APP_NAME } from '../../appMeta';
+import type { RecordedSecondsListener } from '../../app/useViewportRecorder';
 import type { TouchDriveInput } from '../../rendering/inputController';
 import type { RecorderStatus } from '../../rendering/recorder/types';
 import type {
@@ -58,10 +60,53 @@ function buildEventCueLabels(telemetry?: HudTelemetry | null): string[] {
   return labels;
 }
 
+function HudEventCues({
+  registerHudTelemetryListener,
+}: {
+  registerHudTelemetryListener?: (listener: (telemetry: HudTelemetry | null) => void) => () => void;
+}) {
+  const [labels, setLabels] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!registerHudTelemetryListener) {
+      setLabels((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+    let lastKey = '';
+    return registerHudTelemetryListener((telemetry) => {
+      const next = buildEventCueLabels(telemetry);
+      const nextKey = next.join('|');
+      if (nextKey === lastKey) return;
+      lastKey = nextKey;
+      setLabels(next);
+    });
+  }, [registerHudTelemetryListener]);
+
+  if (labels.length === 0) return null;
+
+  return (
+    <div className="w-full flex justify-center mt-1.5 pointer-events-none">
+      <div
+        data-testid="hud-event-cues"
+        className="px-3 py-1 rounded-md border border-white/15 bg-slate-950/70 backdrop-blur-sm flex items-center gap-2.5 text-[11px] sm:text-xs font-telemetry font-bold tracking-wider text-slate-100 shadow"
+      >
+        {labels.map((label, idx) => (
+          <span
+            key={`${label}-${idx}`}
+            className={idx === 0 ? 'text-[#FACC15]' : 'text-slate-200'}
+          >
+            {label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export interface RaceHudProps {
   sceneName?: string;
   countdownNum: number;
-  hudTelemetry?: HudTelemetry | null;
+  registerHudTelemetryListener?: (listener: (telemetry: HudTelemetry | null) => void) => () => void;
   driveMode: DriveMode;
   autoPilot: boolean;
   cameraMode: CameraMode;
@@ -79,7 +124,7 @@ export interface RaceHudProps {
   viewportFraming?: ViewportFraming;
   recorderSupported?: boolean;
   recorderStatus?: RecorderStatus;
-  recordedSeconds?: number;
+  registerRecordedSecondsListener?: (listener: RecordedSecondsListener) => () => void;
   remoteRoomCode?: string | null;
   hasSavedTvCode?: boolean;
   perfWarning?: boolean;
@@ -112,7 +157,7 @@ export function RaceHud(props: RaceHudProps) {
   const {
     sceneName = APP_NAME,
     countdownNum,
-    hudTelemetry,
+    registerHudTelemetryListener,
     driveMode,
     autoPilot,
     cleanTvView,
@@ -159,7 +204,6 @@ export function RaceHud(props: RaceHudProps) {
   const showCountdown = !autoPilot && countdownNum > 0;
   const hideBar = cleanTvView && !controlsVisible;
   const isDrivingManual = driveMode !== 'auto';
-  const eventCueLabels = buildEventCueLabels(hudTelemetry);
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between safe-area-inset no-touch-callout">
@@ -204,7 +248,7 @@ export function RaceHud(props: RaceHudProps) {
               viewportFraming={props.viewportFraming}
               recorderSupported={props.recorderSupported}
               recorderStatus={props.recorderStatus}
-              recordedSeconds={props.recordedSeconds}
+              registerRecordedSecondsListener={props.registerRecordedSecondsListener}
               hideBar={hideBar}
               onOpenScenes={handleOpenScenes}
               onTogglePause={handleTogglePause}
@@ -238,7 +282,7 @@ export function RaceHud(props: RaceHudProps) {
               viewportFraming={props.viewportFraming}
               recorderSupported={props.recorderSupported}
               recorderStatus={props.recorderStatus}
-              recordedSeconds={props.recordedSeconds}
+              registerRecordedSecondsListener={props.registerRecordedSecondsListener}
               hideBar={hideBar}
               onOpenScenes={handleOpenScenes}
               onTogglePause={handleTogglePause}
@@ -273,23 +317,7 @@ export function RaceHud(props: RaceHudProps) {
         </div>
 
         {/* Compact Gameplay Event HUD Cues (laps, countdown, score, survival count) */}
-        {eventCueLabels.length > 0 && (
-          <div className="w-full flex justify-center mt-1.5 pointer-events-none">
-            <div
-              data-testid="hud-event-cues"
-              className="px-3 py-1 rounded-md border border-white/15 bg-slate-950/70 backdrop-blur-sm flex items-center gap-2.5 text-[11px] sm:text-xs font-telemetry font-bold tracking-wider text-slate-100 shadow"
-            >
-              {eventCueLabels.map((label, idx) => (
-                <span
-                  key={`${label}-${idx}`}
-                  className={idx === 0 ? 'text-[#FACC15]' : 'text-slate-200'}
-                >
-                  {label}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
+        <HudEventCues registerHudTelemetryListener={registerHudTelemetryListener} />
       </div>
 
       {/* Brief Manual-Drive Start Countdown */}
