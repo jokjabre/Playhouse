@@ -23,6 +23,32 @@ static func find_safe_respawn_s(
 	return safe_s
 
 
+static func find_backup_spawn_s(
+	course: SimTypes.TrackCourseData,
+	trailing_target_s: float,
+	heat: RuleTypes.PursuitHeatProfile,
+	wave_slot: int = 0,
+	scratch_sample: SimTypes.TrackSampleData = null
+) -> float:
+	var gap_behind: float = heat.backup_behind_m + float(wave_slot % 4) * 6.5
+	var raw_s: float = maxf(2.0, trailing_target_s - gap_behind)
+	if course == null or course.samples.is_empty():
+		return raw_s
+	var smp: SimTypes.TrackSampleData = (
+		scratch_sample if scratch_sample != null else RigidBody.get_default_scratch().respawn_sample
+	)
+	var safe_s: float = clampf(raw_s, 2.0, maxf(2.0, course.total_length - 12.0))
+	var guard: int = 0
+	# Prefer walking backward onto solid road so backup always arrives from behind.
+	while guard < 40 and safe_s > 2.5:
+		TrackGeometry.sample_track_at_s_into(course, safe_s, smp)
+		if not smp.is_gap and not smp.is_loop:
+			return safe_s
+		safe_s = maxf(2.0, safe_s - 1.5)
+		guard += 1
+	return find_safe_respawn_s(course, safe_s, scratch_sample)
+
+
 static func enter_ocean_for_respawn(
 	racer: StartingGrid.GridRacerState,
 	course: SimTypes.TrackCourseData,
@@ -37,13 +63,27 @@ static func enter_ocean_for_respawn(
 	racer.respawning = true
 	racer.respawn_progress = 0.0
 	racer.respawn_start_pos = racer.pos
-	racer.respawn_target_s = find_safe_respawn_s(course, target_s, scratch_sample)
+
+	if RuleTypes.is_pursuer_role(racer.role_id) and not racer.eliminated:
+		var heat := RuleTypes.get_heat_profile(racer.ai_heat_level)
+		var slot: int = maxi(0, absi(racer.id.hash()) % 3)
+		racer.ai_backup_active = true
+		racer.ai_backup_wave_slot = slot
+		racer.ai_backup_delay = heat.backup_delay_sec + float(slot) * 0.55
+		racer.respawn_target_s = find_backup_spawn_s(course, target_s, heat, slot, scratch_sample)
+	else:
+		racer.ai_backup_active = false
+		racer.ai_backup_delay = 1.32
+		racer.respawn_target_s = find_safe_respawn_s(course, target_s, scratch_sample)
+
 	racer.airborne = false
 	racer.air_time = 0.0
 	racer.bounce_count = 0
 	racer.loop_detached = false
 	racer.outside_barrier = false
 	racer.diving_to_ocean = false
+	racer.overhang_side = 0
+	racer.overhang_timer = 0.0
 	racer.normal_offset = 0.0
 	racer.normal_vel = 0.0
 	racer.vel = Vector3(
@@ -65,8 +105,9 @@ static func step_ocean_respawn_physics(
 ) -> void:
 	racer.ocean_timer += dt
 	var sink_duration: float = 0.88
-	var total_respawn_delay: float = 1.32
-	racer.respawn_progress = minf(1.0, racer.ocean_timer / total_respawn_delay)
+	var is_backup: bool = racer.ai_backup_active and RuleTypes.is_pursuer_role(racer.role_id)
+	var total_respawn_delay: float = racer.ai_backup_delay if is_backup else 1.32
+	racer.respawn_progress = minf(1.0, racer.ocean_timer / maxf(0.1, total_respawn_delay))
 
 	if racer.ocean_timer < sink_duration and racer.in_ocean:
 		var drag: float = exp(-2.8 * dt)
@@ -91,6 +132,7 @@ static func step_ocean_respawn_physics(
 		if racer.eliminated:
 			racer.hidden_for_respawn = true
 			racer.respawning = false
+			racer.ai_backup_active = false
 			return
 		var smp: SimTypes.TrackSampleData = (
 			scratch_sample if scratch_sample != null else RigidBody.get_default_scratch().respawn_sample
@@ -102,7 +144,6 @@ static func step_ocean_respawn_physics(
 		racer.respawning = false
 		racer.outside_barrier = false
 		racer.just_respawned = true
-		racer.spawn_pop_timer = 0.35
 		racer.s = racer.respawn_target_s
 		if course.is_closed_loop and not course.checkpoints.is_empty():
 			var synced_cp: int = 0
@@ -111,18 +152,33 @@ static func step_ocean_respawn_physics(
 				synced_cp += 1
 			racer.checkpoint_index = synced_cp
 			racer.total_s = float(racer.lap) * course.total_length + racer.s
-		racer.lateral = 0.0
-		racer.lateral_vel = 0.0
-		racer.speed = 15.5
-		racer.normal_offset = 0.24
-		racer.normal_vel = -1.1
+
+		if is_backup:
+			var heat := RuleTypes.get_heat_profile(racer.ai_heat_level)
+			var lane_spread: float = clampf(target_sample.half_width - 0.85, 0.0, 1.2)
+			var slot_off: float = float((racer.ai_backup_wave_slot % 3) - 1) * lane_spread
+			racer.ai_backup_active = false
+			racer.spawn_pop_timer = 0.0 # Running-start arrival, no pop-in shimmer!
+			racer.lateral = slot_off
+			racer.lateral_vel = 0.0
+			racer.speed = heat.backup_entry_speed
+			racer.normal_offset = 0.03
+			racer.normal_vel = 0.0
+		else:
+			racer.spawn_pop_timer = 0.35
+			racer.lateral = 0.0
+			racer.lateral_vel = 0.0
+			racer.speed = 15.5
+			racer.normal_offset = 0.24
+			racer.normal_vel = -1.1
+
 		racer.pitch_offset = 0.0
 		racer.roll_offset = 0.0
 		racer.yaw_offset = 0.0
 		racer.pitch_vel = 0.0
 		racer.roll_vel = 0.0
 		racer.yaw_vel = 0.0
-		racer.pos = target_sample.pos + target_sample.normal * (0.02 + racer.normal_offset)
+		racer.pos = target_sample.pos + target_sample.right * racer.lateral + target_sample.normal * (0.02 + racer.normal_offset)
 		racer.forward = target_sample.tangent
 		racer.up = target_sample.normal
 		racer.right = target_sample.right

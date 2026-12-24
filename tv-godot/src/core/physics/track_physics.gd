@@ -101,6 +101,7 @@ static func _compute_rubber_band_and_min_speed(
 
 	var rb_scale_mod: float = mod.rubber_band_scale if mod != null else 1.0
 	var speed_mult: float = clampf(mod.speed_multiplier, 0.25, 2.0) if mod != null else 1.0
+	var straight_bonus: float = clampf(mod.straight_speed_bonus, 0.8, 1.5) if mod != null else 1.0
 	var rb: float = clampf(cfg.rubber_banding * rb_scale_mod, 0.0, 1.0)
 	var rubber_band_push: float = 0.0
 	var leader_trim_drag: float = 0.0
@@ -113,25 +114,48 @@ static func _compute_rubber_band_and_min_speed(
 		and racer.s > launch_pad_s
 	):
 		var trigger_gap: float = lerpf(16.0, 1.8, rb)
-		var max_catchup_speed: float = lerpf(23.5, 36.0, rb) * speed_mult
+		var max_catchup_speed: float = lerpf(26.5, 40.0, rb) * speed_mult
 		if scratch.gap_behind_leader > trigger_gap and racer.speed < max_catchup_speed:
 			var excess_gap: float = scratch.gap_behind_leader - trigger_gap
-			var gain: float = lerpf(0.22, 2.2, rb * rb)
-			var max_boost: float = lerpf(5.5, 32.0, rb * rb)
-			rubber_band_push = minf(max_boost, excess_gap * gain + rb * rb * 3.2)
+			var gain: float = lerpf(0.28, 2.4, rb * rb)
+			var max_boost: float = lerpf(7.5, 36.0, rb * rb)
+			rubber_band_push = minf(max_boost, excess_gap * gain + rb * rb * 3.8)
 			racer.rubber_band_active = true
 
 		if rb > 0.35 and scratch.pack_count > 1:
 			var cluster_strength: float = (rb - 0.35) / 0.65
 			var lead_ahead: float = maxf(0.0, racer.s - scratch.pack_mean_s)
-			var lead_threshold: float = lerpf(16.0, 1.8, cluster_strength)
-			var min_safe_cruise: float = lerpf(15.5, 11.5, cluster_strength) * speed_mult
+			var lead_threshold: float = lerpf(18.0, 2.2, cluster_strength)
+			var min_safe_cruise: float = lerpf(21.0, 15.5, cluster_strength) * speed_mult
 			if lead_ahead > lead_threshold and racer.speed > min_safe_cruise:
-				var trim_gain: float = lerpf(0.18, 1.65, cluster_strength * cluster_strength)
-				var max_trim: float = lerpf(2.0, 18.0, cluster_strength * cluster_strength)
+				var trim_gain: float = lerpf(0.18, 1.55, cluster_strength * cluster_strength)
+				var max_trim: float = lerpf(2.0, 17.5, cluster_strength * cluster_strength)
 				leader_trim_drag = minf(max_trim, (lead_ahead - lead_threshold) * trim_gain)
 
 	var allow_auto_brake: bool = input.brake and input.drive_mode == "auto"
+	# Straight-line propulsion so flat/mild straights become thrilling high-speed runs instead of stalling.
+	# Gated on cfg.rubber_banding > 0.05 so zero-rb pure-gravity tests remain unaffected.
+	if (
+		cfg.rubber_banding > 0.05
+		and not racer.finished
+		and not allow_auto_brake
+		and not sample.is_loop
+		and racer.s > launch_pad_s
+		and input.drive_mode == "auto"
+	):
+		var straight_f: float = scratch.is_straight_factor
+		var base_target: float = lerpf(17.5, 25.8, straight_f) * speed_mult * straight_bonus
+		if input.tuck:
+			base_target += 2.6 * straight_f
+		if racer.draft_slingshot_timer > 0.0:
+			base_target += 4.2
+		if racer.speed < base_target:
+			var deficit_s: float = base_target - racer.speed
+			var cruise_gain: float = lerpf(0.75, 1.45, straight_f)
+			var cruise_cap: float = 11.5 if racer.draft_slingshot_timer <= 0.0 else 17.5
+			var cruise_push: float = minf(cruise_cap, deficit_s * cruise_gain + (4.5 if racer.draft_slingshot_timer > 0.0 else 1.2))
+			rubber_band_push = maxf(rubber_band_push, cruise_push)
+
 	var eff_min_speed: float = cfg.min_car_speed * speed_mult
 	if eff_min_speed > 0.1 and not racer.finished and not allow_auto_brake and racer.s > launch_pad_s:
 		var loop_min_speed: float = (
@@ -178,12 +202,14 @@ static func _compute_edge_avoidance_force(
 		or racer.finished
 		or sample.is_loop
 		or racer.s <= launch_pad_s
-		or absf(input.steer) >= 0.05
 		or racer.speed <= 2.5
 	):
 		scratch.edge_avoid_force = 0.0
 		scratch.edge_steering_active = false
+		scratch.hazard_avoid_force = 0.0
+		scratch.hazard_urgency = 0.0
 		return
+	var has_active_ai_steer: bool = absf(input.steer) >= 0.05
 
 	var active_left: float = sample.width_offset - sample.half_width
 	var active_right: float = sample.width_offset + sample.half_width
@@ -283,10 +309,12 @@ static func _compute_edge_avoidance_force(
 			near_count += 1
 			if ds > 0.8 and ds < 9.5 and absf(other.lateral - racer.lateral) < 0.82:
 				blocked_ahead = true
-		if edge_urgency <= 0.01 and not blocked_ahead and not funnel_ahead:
-			racer.ai_lane_target = lerpf(racer.ai_lane_target, racer.lateral, minf(1.0, dt * 2.2))
+		if edge_urgency <= 0.01 and not blocked_ahead and not funnel_ahead and not hazard_ahead:
+			racer.ai_lane_target = lerpf(racer.ai_lane_target, racer.lateral, minf(1.0, dt * 3.0))
 			scratch.edge_avoid_force = 0.0
 			scratch.edge_steering_active = false
+			scratch.hazard_avoid_force = 0.0
+			scratch.hazard_urgency = 0.0
 			return
 		var k_back: int = rank - 1
 		while k_back >= 0:
@@ -363,65 +391,116 @@ static func _compute_edge_avoidance_force(
 	if funnel_ahead:
 		best_target = clampf(best_target, funnel_min, funnel_max)
 
-	var target_blend: float = (2.8 + skill * 3.2) if (funnel_ahead or hazard_ahead) else 4.5
+	var target_blend: float = (4.8 + skill * 4.5) if (funnel_ahead or hazard_ahead) else 7.2
 	racer.ai_lane_target = lerpf(racer.ai_lane_target, best_target, minf(1.0, dt * target_blend))
 	var lat_err: float = racer.ai_lane_target - racer.lateral
-	var authority: float = maxf(edge_urgency, maxf(funnel_urgency, maxf(hazard_urgency, 0.45 if blocked_ahead else 0.0)))
-	var desired_vel: float = clampf(lat_err * 2.2, -3.4, 3.4)
-	var raw_force: float = (desired_vel - racer.lateral_vel * 0.45) * (2.6 + authority * 3.2) * cfg.edge_avoidance
-	var cap: float = 6.5 * cfg.edge_avoidance
+	var authority: float = maxf(edge_urgency, maxf(funnel_urgency, maxf(hazard_urgency, 0.58 if blocked_ahead else 0.0)))
+	var desired_vel: float = clampf(lat_err * 3.1, -5.2, 5.2)
+	var raw_force: float = (desired_vel - racer.lateral_vel * 0.42) * (3.6 + authority * 4.0) * cfg.edge_avoidance
+	var cap: float = 10.5 * cfg.edge_avoidance
+
+	if has_active_ai_steer:
+		# When an AI tactic is steering (pursuit/evasion/overtake), ONLY layer safety steering
+		# for lethal cutouts, broken edges, narrowing funnels, or near-edge protection so
+		# aggressive cars don't drive blindly off cliffs while keeping tactical intent.
+		var safety_urg: float = maxf(hazard_urgency, maxf(funnel_urgency, edge_urgency * 0.82))
+		if racer.ai_maneuver == AiTactics.MANEUVER_DIVE_BOMB:
+			safety_urg *= 0.55
+		scratch.edge_avoid_force = 0.0
+		scratch.edge_steering_active = false
+		scratch.hazard_avoid_force = clampf(raw_force * safety_urg, -cap, cap)
+		scratch.hazard_urgency = safety_urg
+		return
+
 	scratch.edge_avoid_force = clampf(raw_force, -cap, cap)
 	scratch.edge_steering_active = true
+	scratch.hazard_avoid_force = 0.0
+	scratch.hazard_urgency = hazard_urgency
 
 
 static func _apply_pothole_effect(
 	racer: StartingGrid.GridRacerState,
 	pothole: SimTypes.TrackHazardData,
 	flat_lat: float,
-	dt: float
+	dt: float,
+	wheel_bias: float = 0.0
 ) -> void:
 	var sev: float = clampf(pothole.severity, 0.35, 1.0)
 	var spd: float = racer.speed
 	if spd < 11.0:
-		racer.speed = maxf(1.5, spd * (1.0 - 0.35 * sev * dt))
+		racer.speed = maxf(1.5, spd * (1.0 - 0.52 * sev * dt))
 	elif spd < 20.0:
-		racer.speed = maxf(2.0, spd * (1.0 - 0.72 * sev * dt))
+		racer.speed = maxf(2.0, spd * (1.0 - 0.95 * sev * dt))
 	else:
-		racer.speed = maxf(3.0, spd * (1.0 - 1.15 * sev * dt))
+		racer.speed = maxf(3.0, spd * (1.0 - 1.45 * sev * dt))
 
 	if racer.hazard_hit_cooldown > 0.0:
 		return
-	racer.hazard_hit_cooldown = 0.38
+	racer.hazard_hit_cooldown = 0.30
 
 	var hole_center: float = (pothole.lat_left + pothole.lat_right) * 0.5
 	var rel_lat: float = flat_lat - hole_center
-	var kick_side: float = -1.0 if rel_lat < -0.04 else (1.0 if rel_lat > 0.04 else (-1.0 if ((pothole.edge_seed ^ absi(racer.id.hash())) & 1) == 0 else 1.0))
+	var kick_side: float = (
+		wheel_bias
+		if absf(wheel_bias) > 0.1
+		else (-1.0 if rel_lat < -0.04 else (1.0 if rel_lat > 0.04 else (-1.0 if ((pothole.edge_seed ^ absi(racer.id.hash())) & 1) == 0 else 1.0)))
+	)
 
 	if spd < 11.0:
-		# Slow: dull bump + subtle pitch nod + mild rumble.
-		racer.normal_vel -= 0.45 * sev
-		racer.pitch_vel -= 0.90 * sev
-		racer.wall_scrub = maxf(racer.wall_scrub, 0.25 * sev)
+		# Slow: crisp thud, noticeable nose dip, and mild wheel tug.
+		racer.normal_vel -= 0.72 * sev
+		racer.pitch_vel -= 1.45 * sev
+		racer.roll_vel += kick_side * 1.15 * sev
+		racer.lateral_vel += kick_side * 0.50 * sev
+		racer.wall_scrub = maxf(racer.wall_scrub, 0.38 * sev)
 	elif spd < 20.0:
-		# Medium: noticeable jolt/rebound, slight sideways tug, roll/yaw wobble.
-		racer.normal_vel += 1.05 * sev
-		racer.pitch_vel -= 1.85 * sev
-		racer.roll_vel += kick_side * 1.9 * sev
-		racer.yaw_vel += kick_side * 1.1 * sev
-		racer.lateral_vel += kick_side * 1.65 * sev
-		racer.speed *= lerpf(0.96, 0.92, sev)
-		racer.wall_scrub = maxf(racer.wall_scrub, 0.55 * sev)
+		# Medium: unmistakable suspension jolt, asymmetric roll/yaw tug, and speed bite.
+		racer.normal_vel += 1.45 * sev
+		racer.pitch_vel -= 2.45 * sev
+		racer.roll_vel += kick_side * 2.55 * sev
+		racer.yaw_vel += kick_side * 1.55 * sev
+		racer.lateral_vel += kick_side * 2.25 * sev
+		racer.speed *= lerpf(0.93, 0.88, sev)
+		racer.wall_scrub = maxf(racer.wall_scrub, 0.68 * sev)
 	else:
-		# Fast ("entire shebang"): sharp hop, heavy speed loss, swerve kick, brief spin-out risk.
-		racer.normal_vel += 2.65 * sev
-		racer.pitch_vel -= 3.2 * sev
-		racer.roll_vel += kick_side * 3.6 * sev
-		racer.yaw_vel += kick_side * 2.4 * sev
-		racer.lateral_vel += kick_side * (3.1 + 1.5 * sev)
-		racer.speed *= lerpf(0.86, 0.78, sev)
-		racer.wall_scrub = maxf(racer.wall_scrub, 0.90)
-		if sev > 0.62:
-			racer.spin_out_timer = maxf(racer.spin_out_timer, 0.28 * sev)
+		# Fast: punchy hop, heavy speed loss, sharp swerve kick, real spin-out danger.
+		racer.normal_vel += 3.15 * sev
+		racer.pitch_vel -= 3.75 * sev
+		racer.roll_vel += kick_side * 4.25 * sev
+		racer.yaw_vel += kick_side * 2.95 * sev
+		racer.lateral_vel += kick_side * (3.75 + 1.85 * sev)
+		racer.speed *= lerpf(0.83, 0.74, sev)
+		racer.wall_scrub = maxf(racer.wall_scrub, 0.96)
+		if sev > 0.56:
+			racer.spin_out_timer = maxf(racer.spin_out_timer, 0.34 * sev)
+
+
+static func _apply_overhang_drop_lean(
+	racer: StartingGrid.GridRacerState,
+	side: int,
+	dt: float,
+	input: SimTypes.ControlInputData
+) -> bool:
+	# Realistic drop-lean tug (between punishing and recoverable):
+	# leaning over a broken edge tugs the car outward, tilts the body down, and scrubs speed.
+	# Strong counter-steering can pull a brief graze back onto solid road; lingering tips off.
+	var f_side: float = float(side)
+	racer.overhang_side = side
+	racer.overhang_timer += dt
+	var esc: float = clampf(racer.overhang_timer / 0.38, 0.0, 1.0)
+	var counter_saving: bool = (input.steer * f_side) < -0.25
+	var pull_force: float = lerpf(4.8, 10.5, esc) * (0.68 if counter_saving else 1.0)
+
+	racer.lateral_vel += f_side * pull_force * dt
+	racer.roll_vel += f_side * lerpf(5.8, 11.5, esc) * dt
+	racer.yaw_vel += f_side * lerpf(2.2, 5.2, esc) * dt
+	racer.normal_vel -= lerpf(1.2, 3.0, esc) * dt
+	racer.speed = maxf(2.0, racer.speed * (1.0 - lerpf(0.55, 1.45, esc) * dt))
+	racer.wall_scrub = maxf(racer.wall_scrub, 0.45 + esc * 0.45)
+
+	var moving_out_hard: bool = (racer.lateral_vel * f_side) > 2.35 and racer.overhang_timer >= 0.14
+	var timed_out: bool = racer.overhang_timer >= (0.50 if counter_saving else 0.38)
+	return moving_out_hard or timed_out
 
 
 static func _apply_lateral_and_rail_physics(
@@ -460,7 +539,8 @@ static func _apply_lateral_and_rail_physics(
 		and course.is_closed_loop
 		and course.finale_spur != null
 	)
-	var steer_force: float = (input.steer if (not racer.finished or allow_exit_steer) else 0.0) * 8.5 * racer.spec.lateral_grip * grip_scale
+	var steer_auth: float = clampf(mod.steer_authority_scale, 0.4, 2.2) if mod != null else 1.0
+	var steer_force: float = (input.steer if (not racer.finished or allow_exit_steer) else 0.0) * 12.6 * racer.spec.lateral_grip * grip_scale * steer_auth
 
 	var is_manual_drive: bool = input.drive_mode == "simple" or input.drive_mode == "expert"
 	if (
@@ -469,7 +549,6 @@ static func _apply_lateral_and_rail_physics(
 		and not racer.finished
 		and not sample.is_loop
 		and racer.s > launch_pad_s
-		and absf(input.steer) < 0.05
 		and racer.speed > 2.5
 	):
 		_compute_edge_avoidance_force(
@@ -488,14 +567,18 @@ static func _apply_lateral_and_rail_physics(
 			scratch
 		)
 		scratch.edge_avoid_force *= edge_scale
+		scratch.hazard_avoid_force *= edge_scale
 	else:
 		scratch.edge_avoid_force = 0.0
 		scratch.edge_steering_active = false
+		scratch.hazard_avoid_force = 0.0
+		scratch.hazard_urgency = 0.0
 
-	var extra_no_slide_damp: float = 0.0 if scratch.edge_steering_active else (1.0 - slide_scale) * 1.6
+	var extra_no_slide_damp: float = 0.0 if (scratch.edge_steering_active or absf(input.steer) >= 0.05) else (1.0 - slide_scale) * 1.6
 	var lat_damping: float = -racer.lateral_vel * (cfg.lateral_damping * racer.spec.lateral_grip * grip_scale + extra_no_slide_damp)
+	var blended_avoid: float = scratch.edge_avoid_force + scratch.hazard_avoid_force
 
-	racer.lateral_vel += (steer_force + centrifugal_lat + bank_grav_lat + scratch.edge_avoid_force + lat_damping) * dt
+	racer.lateral_vel += (steer_force + centrifugal_lat + bank_grav_lat + blended_avoid + lat_damping) * dt
 	racer.lateral += racer.lateral_vel * dt
 
 	scratch.centrifugal_lat = centrifugal_lat
@@ -882,27 +965,73 @@ static func step_grid_racer_physics(
 	if has_hint:
 		sc.sample_hints[racer_idx] = hint_lo
 
+	# Track drafting exit to trigger a brief overtake slingshot burst.
+	if racer.draft_slingshot_timer > 0.0:
+		racer.draft_slingshot_timer = maxf(0.0, racer.draft_slingshot_timer - dt)
+	if racer.prev_drafting and not racer.drafting and racer.speed > 14.0 and not racer.finished:
+		racer.draft_slingshot_timer = 1.05
+	racer.prev_drafting = racer.drafting
+
+	# Compute straightness factor (0 = tight turn, 1 = fast straight) for straight-line pacing.
+	var curv_abs: float = absf(sample.curvature_lateral)
+	if not sample.is_loop and course.total_length > 10.0:
+		var look_straight_s: float = fposmod(racer.s + 10.0, course.total_length) if course.is_closed_loop else minf(course.total_length, racer.s + 10.0)
+		TrackGeometry.sample_track_at_s_into(course, look_straight_s, sc.probe_sample)
+		curv_abs = maxf(curv_abs, absf(sc.probe_sample.curvature_lateral))
+	sc.is_straight_factor = clampf(1.0 - (curv_abs - 0.008) / 0.055, 0.0, 1.0)
+
 	racer.hazard_hit_cooldown = maxf(0.0, racer.hazard_hit_cooldown - dt)
 	var hazard_cutout_hit: bool = false
+	var overhang_tip_side: int = 0
 	if not sample.is_gap and not sample.is_loop and not course.hazards.is_empty():
+		const WHEEL_HALF_TRACK: float = 0.34
 		var h_bank_eff: float = sample.bank_angle
 		var h_cos_b: float = maxf(0.55, cos(h_bank_eff))
 		var h_flat_lat: float = racer.lateral * h_cos_b
-		if TrackHazards.is_cutout_at(course.hazards, racer.s, h_flat_lat):
+		var h_left_lat: float = h_flat_lat - WHEEL_HALF_TRACK
+		var h_right_lat: float = h_flat_lat + WHEEL_HALF_TRACK
+		var cut_center: bool = TrackHazards.is_cutout_at(course.hazards, racer.s, h_flat_lat)
+		var cut_left: bool = TrackHazards.is_cutout_at(course.hazards, racer.s, h_left_lat)
+		var cut_right: bool = TrackHazards.is_cutout_at(course.hazards, racer.s, h_right_lat)
+		if cut_center or (cut_left and cut_right):
 			hazard_cutout_hit = true
+		elif cut_left or cut_right:
+			var oh_side: int = -1 if cut_left else 1
+			if _apply_overhang_drop_lean(racer, oh_side, dt, input):
+				hazard_cutout_hit = true
+				overhang_tip_side = oh_side
 		else:
+			racer.overhang_side = 0
+			racer.overhang_timer = maxf(0.0, racer.overhang_timer - dt * 3.5)
+
+		if not hazard_cutout_hit:
 			var pothole: SimTypes.TrackHazardData = TrackHazards.find_pothole_at(course.hazards, racer.s, h_flat_lat)
+			var ph_bias: float = 0.0
+			if pothole == null:
+				pothole = TrackHazards.find_pothole_at(course.hazards, racer.s, h_left_lat)
+				if pothole != null:
+					ph_bias = -1.0
+			if pothole == null:
+				pothole = TrackHazards.find_pothole_at(course.hazards, racer.s, h_right_lat)
+				if pothole != null:
+					ph_bias = 1.0
 			if pothole != null:
-				_apply_pothole_effect(racer, pothole, h_flat_lat, dt)
+				_apply_pothole_effect(racer, pothole, h_flat_lat, dt, ph_bias)
+	else:
+		racer.overhang_side = 0
+		racer.overhang_timer = 0.0
 
 	if sample.is_gap or hazard_cutout_hit:
+		var tip_f: float = float(overhang_tip_side)
 		var launch_vel: Vector3 = (
 			sample.tangent * racer.speed
-			+ sample.right * racer.lateral_vel
+			+ sample.right * (racer.lateral_vel + tip_f * 2.4)
 			+ sample.normal * maxf(0.0, racer.normal_vel)
 		)
 		var lip_pitch_kick: float = -clampf(sample.curvature_normal * racer.speed * 0.2, -1.0, 1.2)
-		var lip_roll_kick: float = clampf(racer.lateral_vel * 0.1, -1.0, 1.0)
+		var lip_roll_kick: float = clampf(racer.lateral_vel * 0.1 + tip_f * 3.4, -4.2, 4.2)
+		racer.overhang_side = 0
+		racer.overhang_timer = 0.0
 		RigidBody.launch_into_free_flight(
 			racer,
 			launch_vel,

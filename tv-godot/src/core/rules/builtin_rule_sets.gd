@@ -239,9 +239,53 @@ class PursuitRuleSet extends EventRuleSet:
 				0
 			)
 
+	func resolve_racer_modifiers(
+		racer: StartingGrid.GridRacerState,
+		ctx: RuleTypes.RuleTickContext,
+		out_mod: RuleTypes.PhysicsModifierData
+	) -> void:
+		super.resolve_racer_modifiers(racer, ctx, out_mod)
+		if racer == null or ctx == null:
+			return
+		var heat := RuleTypes.get_heat_profile(ctx.pursuit_heat_level)
+		if RuleTypes.is_pursuer_role(racer.role_id):
+			# Scale police aggressively using the active Heat profile while preserving catalog modifiers.
+			out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, heat.speed_bonus)
+			out_mod.pit_power_scale *= heat.pit_power
+			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, heat.steer_boost)
+			out_mod.max_yaw_offset = maxf(out_mod.max_yaw_offset, heat.block_yaw_cap)
+			out_mod.rubber_band_scale *= heat.catchup_scale
+			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.06 + float(heat.level) * 0.03)
+		elif racer.role_id == "evader":
+			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, 1.14)
+			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.06)
+
 	func step_fixed_rules(ctx: RuleTypes.RuleTickContext) -> void:
 		if ctx == null:
 			return
+		var max_evader_lead: float = 0.0
+		var nearest_cop_s: float = INF
+		var has_active_cop: bool = false
+		var lead_evader_s: float = -INF
+		for i in range(ctx.racers.size()):
+			var r := ctx.racers[i] as StartingGrid.GridRacerState
+			if r == null or r.eliminated or r.finished or r.waiting_to_start:
+				continue
+			if RuleTypes.is_pursuer_role(r.role_id):
+				if not r.in_ocean and not r.respawning:
+					has_active_cop = true
+					nearest_cop_s = minf(nearest_cop_s, r.s)
+			elif r.team_id == 0:
+				lead_evader_s = maxf(lead_evader_s, r.s)
+		if has_active_cop and lead_evader_s > -INF:
+			max_evader_lead = maxf(0.0, lead_evader_s - nearest_cop_s)
+		var next_heat: int = RuleTypes.resolve_auto_heat_level(ctx.race_time, max_evader_lead)
+		ctx.pursuit_heat_level = maxi(ctx.pursuit_heat_level, next_heat)
+		for i in range(ctx.racers.size()):
+			var r := ctx.racers[i] as StartingGrid.GridRacerState
+			if r != null:
+				r.ai_heat_level = ctx.pursuit_heat_level
+
 		var bust_pin_sec: float = DEFAULT_BUST_PIN_SEC
 		if ctx.rule_config != null and ctx.rule_config.has("bustPinSec"):
 			var raw_sec: Variant = ctx.rule_config.get("bustPinSec", DEFAULT_BUST_PIN_SEC)

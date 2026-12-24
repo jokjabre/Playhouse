@@ -116,7 +116,8 @@ static func resolve_pair_collision(
 	b: StartingGrid.GridRacerState,
 	flip_rot_scale: float,
 	impulse_scale: float = 1.0,
-	loop_length: float = 0.0
+	loop_length: float = 0.0,
+	pit_scale: float = 1.0
 ) -> float:
 	if (
 		a.waiting_to_start
@@ -151,6 +152,7 @@ static func resolve_pair_collision(
 		return 0.0
 
 	var imp_s: float = clampf(impulse_scale, 0.2, 4.0)
+	var ally_cops: bool = RuleTypes.are_pursuer_teammates(a, b)
 	if absf(dl) > absf(ds) * 0.45:
 		var push: float = (MIN_LATERAL - absf(dl)) * 0.52
 		var sign_v: float = 1.0 if dl >= 0.0 else -1.0
@@ -158,13 +160,31 @@ static func resolve_pair_collision(
 		b.lateral += sign_v * push
 		var avg_lat_vel: float = (a.lateral_vel + b.lateral_vel) * 0.5
 		var rel_lat: float = absf(a.lateral_vel - b.lateral_vel)
-		var side_kick: float = 1.1 * imp_s
+		var eff_imp: float = imp_s * (0.58 if ally_cops else 1.0)
+		var side_kick: float = 1.38 * eff_imp
 		a.lateral_vel = avg_lat_vel - sign_v * side_kick
 		b.lateral_vel = avg_lat_vel + sign_v * side_kick
-		a.roll_vel += sign_v * 1.8 * imp_s * flip_rot_scale
-		b.roll_vel -= sign_v * 1.8 * imp_s * flip_rot_scale
-		a.yaw_vel -= sign_v * 1.1 * imp_s * flip_rot_scale
-		b.yaw_vel += sign_v * 1.1 * imp_s * flip_rot_scale
+		var rot_mult: float = 0.45 if ally_cops else 1.0
+		a.roll_vel += sign_v * 2.25 * eff_imp * rot_mult * flip_rot_scale
+		b.roll_vel -= sign_v * 2.25 * eff_imp * rot_mult * flip_rot_scale
+		a.yaw_vel -= sign_v * 1.45 * eff_imp * rot_mult * flip_rot_scale
+		b.yaw_vel += sign_v * 1.45 * eff_imp * rot_mult * flip_rot_scale
+
+		# Rear-quarter PIT maneuver: hitting a target's trailing flank imparts strong yaw torque
+		# and triggers a brief recoverable spin-out. Never PIT fellow cops!
+		if not ally_cops and absf(ds) >= 0.36 and absf(ds) <= 1.36:
+			var striker_is_a: bool = ds > 0.0
+			var striker: StartingGrid.GridRacerState = a if striker_is_a else b
+			var victim: StartingGrid.GridRacerState = b if striker_is_a else a
+			var pit_attacker: bool = RuleTypes.is_pursuer_role(striker.role_id) or striker.role_id == "aggressive"
+			if pit_attacker and not RuleTypes.is_pursuer_role(victim.role_id) and victim.speed > 9.0:
+				var p_pow: float = clampf(pit_scale, 0.8, 3.0)
+				var pit_dir: float = sign_v if striker_is_a else -sign_v
+				victim.yaw_vel += pit_dir * (3.2 * p_pow) * maxf(0.45, flip_rot_scale)
+				victim.lateral_vel += pit_dir * (1.25 * p_pow)
+				victim.spin_out_timer = maxf(victim.spin_out_timer, clampf(0.32 * p_pow, 0.30, 0.92))
+				victim.just_takedown_impact = maxf(victim.just_takedown_impact, 2.2 * p_pow)
+				striker.just_takedown_impact = maxf(striker.just_takedown_impact, 1.1 * p_pow)
 		return maxf(side_kick, rel_lat)
 
 	var total_push: float = MIN_LONGITUDINAL - absf(ds)
@@ -340,18 +360,20 @@ static func resolve_pack_collisions(
 			if not a.airborne and not b.airborne and (ds_ab >= 1.45 or absf(b.lateral - a.lateral) >= 0.72):
 				continue
 			var pair_scale: float = 1.0
+			var pair_pit_scale: float = 1.0
 			if has_rule_mods:
 				mod_a.reset()
 				mod_b.reset()
 				rule_set.resolve_racer_modifiers(a, rule_ctx, mod_a)
 				rule_set.resolve_racer_modifiers(b, rule_ctx, mod_b)
 				pair_scale = maxf(mod_a.collision_impulse_scale, mod_b.collision_impulse_scale)
+				pair_pit_scale = maxf(mod_a.pit_power_scale, mod_b.pit_power_scale)
 			var was_grounded_pair: bool = not a.airborne and not b.airborne
 			var prev_as: float = a.s
 			var prev_al: float = a.lateral
 			var prev_bs: float = b.s
 			var prev_bl: float = b.lateral
-			var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len)
+			var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len, pair_pit_scale)
 			if sync_poses and was_grounded_pair and (
 				a.s != prev_as or a.lateral != prev_al or b.s != prev_bs or b.lateral != prev_bl
 			):
@@ -374,18 +396,20 @@ static func resolve_pack_collisions(
 				if not a.airborne and not b.airborne and (ds_wrap >= 1.45 or absf(b.lateral - a.lateral) >= 0.72):
 					continue
 				var pair_scale: float = 1.0
+				var pair_pit_scale: float = 1.0
 				if has_rule_mods:
 					mod_a.reset()
 					mod_b.reset()
 					rule_set.resolve_racer_modifiers(a, rule_ctx, mod_a)
 					rule_set.resolve_racer_modifiers(b, rule_ctx, mod_b)
 					pair_scale = maxf(mod_a.collision_impulse_scale, mod_b.collision_impulse_scale)
+					pair_pit_scale = maxf(mod_a.pit_power_scale, mod_b.pit_power_scale)
 				var was_grounded_pair: bool = not a.airborne and not b.airborne
 				var prev_as: float = a.s
 				var prev_al: float = a.lateral
 				var prev_bs: float = b.s
 				var prev_bl: float = b.lateral
-				var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len)
+				var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len, pair_pit_scale)
 				if sync_poses and was_grounded_pair and (
 					a.s != prev_as or a.lateral != prev_al or b.s != prev_bs or b.lateral != prev_bl
 				):

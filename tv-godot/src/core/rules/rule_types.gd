@@ -6,22 +6,28 @@ class_name RuleTypes extends RefCounted
 class PhysicsModifierData extends RefCounted:
 	var speed_multiplier: float = 1.0
 	var lateral_grip_scale: float = 1.0
+	var steer_authority_scale: float = 1.0
 	var side_slide_override: float = -1.0 # < 0.0 => use PhysicsConfigData.side_slide_scale
 	var max_yaw_offset: float = 0.72
 	var collision_impulse_scale: float = 1.0
+	var pit_power_scale: float = 1.0
 	var allow_rail_vault: int = -1 # -1 = use cfg, 0 = force barrier, 1 = allow knock-off
 	var rubber_band_scale: float = 1.0
 	var edge_avoidance_scale: float = 1.0
+	var straight_speed_bonus: float = 1.0
 
 	func reset() -> void:
 		speed_multiplier = 1.0
 		lateral_grip_scale = 1.0
+		steer_authority_scale = 1.0
 		side_slide_override = -1.0
 		max_yaw_offset = 0.72
 		collision_impulse_scale = 1.0
+		pit_power_scale = 1.0
 		allow_rail_vault = -1
 		rubber_band_scale = 1.0
 		edge_avoidance_scale = 1.0
+		straight_speed_bonus = 1.0
 
 	func apply_modifier_id(mod_id: String, param: float = 1.0) -> void:
 		match mod_id:
@@ -36,7 +42,8 @@ class PhysicsModifierData extends RefCounted:
 				side_slide_override = 0.12
 				edge_avoidance_scale *= 1.25
 			"heavy-impact":
-				collision_impulse_scale *= 1.75
+				collision_impulse_scale *= 1.6
+				pit_power_scale *= 1.35
 			"speed-scale":
 				speed_multiplier *= clampf(param, 0.35, 2.0)
 			"loose-edges":
@@ -46,6 +53,87 @@ class PhysicsModifierData extends RefCounted:
 				allow_rail_vault = 0
 			"open-edges":
 				allow_rail_vault = 1
+
+
+class PursuitHeatProfile extends RefCounted:
+	var level: int = 1
+	var speed_bonus: float = 1.06
+	var pit_power: float = 1.15
+	var brake_check_window: float = 2.6
+	var brake_check_duty: float = 0.18
+	var block_yaw_cap: float = 0.76
+	var dive_bomb_chance: float = 0.0
+	var catchup_scale: float = 1.25
+	var steer_boost: float = 1.12
+	var backup_delay_sec: float = 3.6
+	var backup_behind_m: float = 62.0
+	var backup_entry_speed: float = 25.5
+
+	func _init(
+		p_level: int = 1,
+		p_speed_bonus: float = 1.06,
+		p_pit_power: float = 1.15,
+		p_brake_window: float = 2.6,
+		p_brake_duty: float = 0.18,
+		p_block_yaw: float = 0.76,
+		p_dive_chance: float = 0.0,
+		p_catchup: float = 1.25,
+		p_steer: float = 1.12,
+		p_backup_delay: float = 3.6,
+		p_backup_behind: float = 62.0,
+		p_backup_speed: float = 25.5
+	) -> void:
+		level = p_level
+		speed_bonus = p_speed_bonus
+		pit_power = p_pit_power
+		brake_check_window = p_brake_window
+		brake_check_duty = p_brake_duty
+		block_yaw_cap = p_block_yaw
+		dive_bomb_chance = p_dive_chance
+		catchup_scale = p_catchup
+		steer_boost = p_steer
+		backup_delay_sec = p_backup_delay
+		backup_behind_m = p_backup_behind
+		backup_entry_speed = p_backup_speed
+
+
+static var _heat_profiles: Array[PursuitHeatProfile] = []
+
+
+static func get_heat_profile(level: int) -> PursuitHeatProfile:
+	if _heat_profiles.is_empty():
+		_heat_profiles = [
+			# Heat 1: Patrol
+			PursuitHeatProfile.new(1, 1.06, 1.15, 2.8, 0.18, 0.78, 0.00, 1.25, 1.12, 3.6, 62.0, 25.5),
+			# Heat 2: Tactical (default mid-chase)
+			PursuitHeatProfile.new(2, 1.12, 1.45, 4.4, 0.30, 0.90, 0.10, 1.50, 1.24, 3.0, 54.0, 28.0),
+			# Heat 3: Interceptor
+			PursuitHeatProfile.new(3, 1.18, 1.78, 6.0, 0.42, 1.06, 0.22, 1.80, 1.38, 2.4, 48.0, 30.5),
+			# Heat 4: Full Lockdown (tactical + splash of mayhem)
+			PursuitHeatProfile.new(4, 1.24, 2.15, 7.6, 0.54, 1.22, 0.35, 2.10, 1.52, 1.8, 42.0, 33.0),
+		]
+	return _heat_profiles[clampi(level - 1, 0, _heat_profiles.size() - 1)]
+
+
+static func resolve_auto_heat_level(race_time: float, max_evader_lead_m: float = 0.0) -> int:
+	var level: int = 1
+	if race_time >= 28.0 or max_evader_lead_m >= 52.0:
+		level = 4
+	elif race_time >= 16.0 or max_evader_lead_m >= 36.0:
+		level = 3
+	elif race_time >= 6.0 or max_evader_lead_m >= 20.0:
+		level = 2
+	return level
+
+
+static func is_pursuer_role(role_id: String) -> bool:
+	return role_id == "pursuer" or role_id == "cop"
+
+
+static func are_pursuer_teammates(a: StartingGrid.GridRacerState, b: StartingGrid.GridRacerState) -> bool:
+	if a == null or b == null:
+		return false
+	return is_pursuer_role(a.role_id) and is_pursuer_role(b.role_id)
 
 
 class CourseRequest extends RefCounted:
@@ -111,6 +199,9 @@ class RuleTickContext extends RefCounted:
 	var score_metric: String = ""
 	var focus_mode: String = "pack-or-player"
 	var first_finisher_index: int = -1
+	# Auto-escalating Pursuit heat state (1..4) & reinforcement wave counter
+	var pursuit_heat_level: int = 1
+	var next_backup_wave_slot: int = 0
 	# Pre-parsed per-team physics modifiers (populated once at round setup, read zero-GC at 120 Hz)
 	var team_modifiers: Array[PackedStringArray] = []
 	var team_modifier_params: Array[PackedFloat32Array] = []
@@ -131,16 +222,23 @@ class RuleTickContext extends RefCounted:
 			var s := raw_entry.strip_edges()
 			if s.is_empty() or s == "standard":
 				continue
+			var mod_name := s
+			var param_val := 1.0
 			var colon_idx := s.find(":")
+			var paren_open := s.find("(")
+			var paren_close := s.rfind(")")
 			if colon_idx >= 0:
-				var mod_name := s.substr(0, colon_idx).strip_edges()
+				mod_name = s.substr(0, colon_idx).strip_edges()
 				var param_str := s.substr(colon_idx + 1).strip_edges()
-				var param_val := param_str.to_float() if param_str.is_valid_float() else 1.0
-				ids.append(mod_name)
-				params.append(param_val)
-			else:
-				ids.append(s)
-				params.append(1.0)
+				if param_str.is_valid_float():
+					param_val = param_str.to_float()
+			elif paren_open >= 0 and paren_close > paren_open:
+				mod_name = s.substr(0, paren_open).strip_edges()
+				var param_str := s.substr(paren_open + 1, paren_close - paren_open - 1).strip_edges()
+				if param_str.is_valid_float():
+					param_val = param_str.to_float()
+			ids.append(mod_name)
+			params.append(param_val)
 		team_modifiers[team_id] = ids
 		team_modifier_params[team_id] = params
 
@@ -162,6 +260,8 @@ class RuleTickContext extends RefCounted:
 		scoring_mode = "race-order"
 		score_metric = ""
 		focus_mode = "pack-or-player"
+		pursuit_heat_level = 1
+		next_backup_wave_slot = 0
 		clear_team_modifiers()
 
 	func reset_round_timers() -> void:
@@ -178,3 +278,5 @@ class RuleTickContext extends RefCounted:
 		elim_timer = 0.0
 		last_elim_lap = 0
 		first_finisher_index = -1
+		pursuit_heat_level = 1
+		next_backup_wave_slot = 0

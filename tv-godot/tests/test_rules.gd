@@ -40,6 +40,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_circuit_multi_lap_and_events(assert_fn)
 	_test_circuit_exit_reliability(assert_fn)
 	_test_pursuit_event_rules(assert_fn)
+	_test_dynamic_pursuit_and_driving(assert_fn)
 
 
 func _test_rule_registry_resolution(assert_fn: Callable) -> void:
@@ -563,5 +564,159 @@ func _test_pursuit_event_rules(assert_fn: Callable) -> void:
 	w_racer1.eliminated = true
 	w_racer2.eliminated = true
 	assert_fn.call(pursuit_rule.is_event_goal_reached(win_ctx), "Pursuit goal reached when all racers eliminated (Police Win)")
+
+
+func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
+	# 1. Modifier parsing supports both colon and parenthesis syntax
+	var mod_ctx := RuleTypes.RuleTickContext.new()
+	mod_ctx.set_team_modifiers(0, PackedStringArray(["speed-scale(1.08)", "heavy-impact"]))
+	mod_ctx.set_team_modifiers(1, PackedStringArray(["speed-scale:1.15"]))
+	assert_fn.call(
+		mod_ctx.team_modifiers[0][0] == "speed-scale" and is_equal_approx(mod_ctx.team_modifier_params[0][0], 1.08),
+		"set_team_modifiers parses speed-scale(1.08) parenthesis syntax"
+	)
+	assert_fn.call(
+		mod_ctx.team_modifiers[1][0] == "speed-scale" and is_equal_approx(mod_ctx.team_modifier_params[1][0], 1.15),
+		"set_team_modifiers parses speed-scale:1.15 colon syntax"
+	)
+
+	# 2. Auto-escalating Heat scales 1 -> 2 -> 3 -> 4 by race time and evader gap
+	assert_fn.call(RuleTypes.resolve_auto_heat_level(0.0, 0.0) == 1, "Heat starts at level 1")
+	assert_fn.call(RuleTypes.resolve_auto_heat_level(8.0, 0.0) == 2, "Heat escalates to 2 by time")
+	assert_fn.call(RuleTypes.resolve_auto_heat_level(1.0, 24.0) == 2, "Heat escalates to 2 by lead gap")
+	assert_fn.call(RuleTypes.resolve_auto_heat_level(18.0, 0.0) == 3, "Heat escalates to 3 by time")
+	assert_fn.call(RuleTypes.resolve_auto_heat_level(30.0, 0.0) == 4, "Heat escalates to 4 by time")
+	assert_fn.call(RuleTypes.resolve_auto_heat_level(1.0, 56.0) == 4, "Heat escalates to 4 by large lead gap")
+
+	# 3. Cop target spreading & zero friendly fire
+	var cop_a := StartingGrid.GridRacerState.new()
+	cop_a.id = "cop-a"; cop_a.role_id = "pursuer"; cop_a.team_id = 1; cop_a.s = 30.0; cop_a.lateral = -0.35; cop_a.speed = 26.0
+	var cop_b := StartingGrid.GridRacerState.new()
+	cop_b.id = "cop-b"; cop_b.role_id = "pursuer"; cop_b.team_id = 1; cop_b.s = 30.6; cop_b.lateral = 0.25; cop_b.speed = 26.0
+	var ev_1 := StartingGrid.GridRacerState.new()
+	ev_1.id = "ev-1"; ev_1.role_id = "evader"; ev_1.team_id = 0; ev_1.s = 38.0; ev_1.lateral = -0.8; ev_1.speed = 26.0
+	var ev_2 := StartingGrid.GridRacerState.new()
+	ev_2.id = "ev-2"; ev_2.role_id = "evader"; ev_2.team_id = 0; ev_2.s = 38.0; ev_2.lateral = 0.8; ev_2.speed = 26.0
+	var ally_course := TrackGenerator.resolve_course("speedway", "random", 77, 1, 4, null)
+	var pack: Array = [cop_a, cop_b, ev_1, ev_2]
+	var sp := SpatialIndex.build_track_spatial_index(pack)
+	var inp_a := SimTypes.ControlInputData.new()
+	var inp_b := SimTypes.ControlInputData.new()
+	cop_a.ai_heat_level = 3
+	cop_b.ai_heat_level = 3
+	AiTactics.compute_input_into(cop_a, ally_course, pack, 1.0 / 60.0, sp, inp_a)
+	AiTactics.compute_input_into(cop_b, ally_course, pack, 1.0 / 60.0, sp, inp_b)
+	assert_fn.call(
+		cop_a.target_racer_index >= 2 and cop_b.target_racer_index >= 2,
+		"Pursuers only target opposing evaders, never fellow cops"
+	)
+
+	Collisions.resolve_pair_collision(cop_a, cop_b, 1.0, 1.0, 0.0, 1.8)
+	assert_fn.call(
+		cop_a.spin_out_timer == 0.0 and cop_b.spin_out_timer == 0.0,
+		"Cop-to-cop contact never triggers PIT spin-out"
+	)
+
+	# 4. Rear-quarter PIT maneuver spins out evader
+	var pit_cop := StartingGrid.GridRacerState.new()
+	pit_cop.id = "pit-cop"; pit_cop.role_id = "pursuer"; pit_cop.team_id = 1; pit_cop.s = 40.0; pit_cop.lateral = -0.35; pit_cop.speed = 28.0
+	var pit_ev := StartingGrid.GridRacerState.new()
+	pit_ev.id = "pit-ev"; pit_ev.role_id = "evader"; pit_ev.team_id = 0; pit_ev.s = 40.8; pit_ev.lateral = 0.25; pit_ev.speed = 26.0
+	Collisions.resolve_pair_collision(pit_cop, pit_ev, 1.0, 1.0, 0.0, 1.6)
+	assert_fn.call(
+		pit_ev.spin_out_timer > 0.25 and absf(pit_ev.yaw_vel) > 2.5,
+		"Rear-quarter PIT imparts strong yaw torque and spin_out_timer (timer=%.2f yv=%.2f)" % [pit_ev.spin_out_timer, pit_ev.yaw_vel]
+	)
+
+	# 5. Running-start backup stages behind target_s without spawn_pop_timer shimmer
+	var flat_c := SimTypes.TrackCourseData.new()
+	flat_c.total_length = 200.0
+	flat_c.track_half_width = 4.2
+	flat_c.track_lanes = 6
+	for k in range(101):
+		var s := SimTypes.TrackSampleData.new()
+		s.s = float(k) * 2.0
+		s.pos = Vector3(0.0, 4.0, s.s)
+		s.tangent = Vector3(0.0, 0.0, 1.0)
+		s.normal = Vector3(0.0, 1.0, 0.0)
+		s.right = Vector3(-1.0, 0.0, 0.0)
+		s.half_width = 4.2
+		flat_c.samples.append(s)
+
+	var backup_cop := StartingGrid.GridRacerState.new()
+	backup_cop.id = "backup-1"; backup_cop.role_id = "pursuer"; backup_cop.team_id = 1
+	backup_cop.ai_heat_level = 2; backup_cop.s = 120.0; backup_cop.pos = Vector3(0.0, -1.0, 120.0)
+	WaterPhysics.enter_ocean_for_respawn(backup_cop, flat_c, 120.0, false)
+	assert_fn.call(
+		backup_cop.ai_backup_active and backup_cop.respawn_target_s < 85.0,
+		"Backup cop stages well behind target_s (target=%.1f)" % backup_cop.respawn_target_s
+	)
+	assert_fn.call(
+		backup_cop.ai_backup_delay > 1.8,
+		"Backup cop delays longer than standard respawn (delay=%.2f)" % backup_cop.ai_backup_delay
+	)
+	for _t in range(400):
+		WaterPhysics.step_ocean_respawn_physics(backup_cop, flat_c, 1.0 / 60.0)
+		if backup_cop.just_respawned:
+			break
+	assert_fn.call(
+		not backup_cop.respawning and backup_cop.spawn_pop_timer == 0.0 and backup_cop.speed >= 25.0,
+		"Backup cop arrives running-start with no pop shimmer (spd=%.1f pop=%.2f)" % [backup_cop.speed, backup_cop.spawn_pop_timer]
+	)
+
+	# 6. Flat straight achieves high speed under default PhysicsConfig (rb=0.9)
+	var player_car := CarPresets.default_player_car()
+	var spd_arr := StartingGrid.create_starting_grid(flat_c, player_car, 1, false)
+	var spd_r := spd_arr[0] as StartingGrid.GridRacerState
+	spd_r.waiting_to_start = false; spd_r.s = 20.0; spd_r.speed = 13.0; spd_r.pos = Vector3(0.0, 4.02, 20.0)
+	var auto_inp := SimTypes.ControlInputData.new()
+	auto_inp.drive_mode = "auto"
+	var cfg_def := PhysicsConfig.get_default_config()
+	for step_i in range(240):
+		TrackPhysics.step_racer_physics(spd_r, flat_c, auto_inp, spd_arr, 1.0 / 60.0, float(step_i) / 60.0, true, cfg_def)
+	assert_fn.call(
+		spd_r.speed > 21.0,
+		"Flat straight accelerates auto-pilot car past 21 m/s (got %.2f m/s)" % spd_r.speed
+	)
+
+	# 7. 3-point overhang drops/leans and tips off broken edge after sustained overhang
+	var oh_course := SimTypes.TrackCourseData.new()
+	oh_course.total_length = 200.0
+	oh_course.track_half_width = 4.2
+	oh_course.track_lanes = 6
+	for k in range(101):
+		var s := SimTypes.TrackSampleData.new()
+		s.s = float(k) * 2.0
+		s.pos = Vector3(0.0, 4.0, s.s)
+		s.tangent = Vector3(0.0, 0.0, 1.0)
+		s.normal = Vector3(0.0, 1.0, 0.0)
+		s.right = Vector3(-1.0, 0.0, 0.0)
+		s.half_width = 4.2
+		oh_course.samples.append(s)
+	var brk := SimTypes.TrackHazardData.new()
+	brk.kind = "broken_right"; brk.s_start = 15.0; brk.s_end = 150.0
+	brk.lat_left = 1.6; brk.lat_right = 4.7; brk.severity = 0.9
+	oh_course.hazards.append(brk)
+
+	var oh_arr := StartingGrid.create_starting_grid(oh_course, player_car, 1, false)
+	var oh_r := oh_arr[0] as StartingGrid.GridRacerState
+	oh_r.waiting_to_start = false; oh_r.s = 30.0; oh_r.lateral = 1.50; oh_r.speed = 16.0
+	oh_r.pos = Vector3(-1.50, 4.02, 30.0)
+	var oh_inp := SimTypes.ControlInputData.new()
+	oh_inp.drive_mode = "simple"
+	var saw_overhang := false
+	var saw_tip_airborne := false
+	var cfg_oh := PhysicsConfig.clone_config(cfg_def)
+	cfg_oh.edge_avoidance = 0.0
+	for step_i in range(45):
+		TrackPhysics.step_racer_physics(oh_r, oh_course, oh_inp, oh_arr, 1.0 / 60.0, float(step_i) / 60.0, true, cfg_oh)
+		if oh_r.overhang_side == 1:
+			saw_overhang = true
+		if oh_r.airborne:
+			saw_tip_airborne = true
+			break
+	assert_fn.call(saw_overhang, "One wheel track over broken edge engages overhang lean state")
+	assert_fn.call(saw_tip_airborne, "Sustained overhang over broken edge tips car into free-fall")
+
 
 

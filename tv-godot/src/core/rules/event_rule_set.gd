@@ -71,6 +71,17 @@ func prepare_grid(
 		r.finale_free_body_active = false
 		r.bust_pin_timer = 0.0
 		r.oob_mode = ""
+		r.ai_maneuver = 0
+		r.ai_maneuver_timer = 0.0
+		r.ai_maneuver_cooldown = 0.0
+		r.ai_heat_level = 1
+		r.ai_backup_active = false
+		r.ai_backup_delay = 0.0
+		r.ai_backup_wave_slot = 0
+		r.draft_slingshot_timer = 0.0
+		r.prev_drafting = false
+		r.overhang_side = 0
+		r.overhang_timer = 0.0
 
 
 func step_takeoff_scheduler(ctx: RuleTypes.RuleTickContext) -> void:

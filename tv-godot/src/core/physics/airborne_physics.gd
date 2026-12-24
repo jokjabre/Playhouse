@@ -10,6 +10,21 @@ static func _smoothstep_range(edge0: float, edge1: float, x: float) -> float:
 	return t * t * (3.0 - 2.0 * t)
 
 
+static func _resolve_respawn_target_s(
+	racer: StartingGrid.GridRacerState,
+	course: SimTypes.TrackCourseData,
+	eff_pack_mean_s: float,
+	fallback_s: float,
+	rb: float
+) -> float:
+	if RuleTypes.is_pursuer_role(racer.role_id) and not racer.eliminated:
+		var chase_s: float = eff_pack_mean_s if rb >= 0.45 else minf(racer.s, eff_pack_mean_s)
+		return clampf(chase_s, 2.0, maxf(2.0, course.total_length - 12.0))
+	if rb >= 0.45:
+		return maxf(fallback_s, minf(course.total_length - 12.0, eff_pack_mean_s - 3.0))
+	return fallback_s
+
+
 static func _apply_flip_prevention_leveling(
 	racer: StartingGrid.GridRacerState,
 	course: SimTypes.TrackCourseData,
@@ -461,11 +476,7 @@ static func step_airborne_physics(
 	var rb: float = clampf(active_cfg.rubber_banding, 0.0, 1.0)
 	if racer.loop_detached:
 		var loop_fallback: float = maxf(1.5, racer.s - 12.0)
-		var loop_respawn: float = (
-			maxf(loop_fallback, minf(course.total_length - 12.0, eff_pack_mean_s - 3.0))
-			if rb >= 0.45
-			else loop_fallback
-		)
+		var loop_respawn: float = _resolve_respawn_target_s(racer, course, eff_pack_mean_s, loop_fallback, rb)
 		if course.is_endless_demo:
 			if racer.pos.y < track_below.pos.y - 7.5 or racer.air_time > 2.4:
 				WaterPhysics.enter_ocean_for_respawn(racer, course, loop_respawn, true, sc.respawn_sample)
@@ -506,11 +517,7 @@ static func step_airborne_physics(
 	var above_track_band: bool = center_h > -0.85 and racer.air_time > 0.035
 
 	if above_track_band:
-		var respawn_25: float = (
-			maxf(racer.s + 2.5, minf(course.total_length - 12.0, eff_pack_mean_s - 3.0))
-			if rb >= 0.45
-			else racer.s + 2.5
-		)
+		var respawn_25: float = _resolve_respawn_target_s(racer, course, eff_pack_mean_s, racer.s + 2.5, rb)
 		if _collide_deck_and_settle(racer, course, track_below, active_cfg, fp, respawn_25, sc):
 			return
 
@@ -520,11 +527,7 @@ static func step_airborne_physics(
 		_collide_side_rails(racer, track_below, center_rel, active_cfg, fp, sc, false)
 
 	var fallback_s: float = racer.s + (3.0 if course.is_endless_demo else 2.5)
-	var clustered_s: float = (
-		maxf(fallback_s, minf(course.total_length - 12.0, eff_pack_mean_s - 3.0))
-		if rb >= 0.45
-		else fallback_s
-	)
+	var clustered_s: float = _resolve_respawn_target_s(racer, course, eff_pack_mean_s, fallback_s, rb)
 	if course.is_endless_demo:
 		if center_h < -7.5 or racer.air_time > 3.2:
 			WaterPhysics.enter_ocean_for_respawn(racer, course, clustered_s, true, sc.respawn_sample)
