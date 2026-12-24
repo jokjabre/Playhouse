@@ -81,10 +81,38 @@ Do **not** consider any fragment addition complete until every step below is che
    - Inspect existing fragments (`tv-godot/assets/contracts/scene-catalog.json`, `EventRuleSet`s, `FinaleController`s, `LocationBlueprint`s) for explicit allow/exclude lists or native/adaptive bindings.
    - Present every affected existing fragment to the user and explicitly ask whether it should opt in, stay excluded, or gain a native binding.
 
-## 5. Implementation Handoff (When Approved)
+## 5. Fragment Document
 
-Before editing code, read the relevant `.instructions/` files per root
-`AGENTS.md`:
+Before planning or coding, materialize the approved spec as a standalone
+planned-fragment document based on the matching template(s):
+
+- Save each fragment as `.planning/{session-name}/{kind}-{id}.md`
+  using the fragment's kebab-case ID (e.g. `stage-harbor-night.md`,
+  `event-time-attack.md`, `finale-mega-jump.md`, `toy-box-racer.md`,
+  `scene-harbor-showcase.md`). Create a separate file per fragment when
+  the request spans multiple fragments, even of the same type.
+- Copy the matching `docs/templates/<kind>.template.md` structure and
+  fill it with the approved spec values.
+- Delete all unused `↳ Options:` helper lines.
+- Record all `NEW:` bricks and flag every `unverified` / `to-build` brick
+  used by the fragment.
+- Include the Step 4 Propagation & Opt-In decisions so each document
+  is the single reference for implementing its fragment.
+
+## 6. Implementation Handoff (When Approved)
+
+Provide the user with one of the following implementation paths:
+
+- **Plan first:** load the `/planning` skill
+  (`.agents/skills/planning/SKILL.md`) and draft an implementation plan
+  for the fragment(s) from the fragment document(s) (`.planning/{session-name}/plan.md`,
+  plus `orchestrate.md` and a `PLAN-REGISTRY.md` row). Execute the work
+  through the planning workflow.
+- **Direct implementation:** proceed straight to implementation using
+  the shared checklist below.
+
+Before editing code (or before drafting the plan), read the relevant
+`.instructions/` files per root `AGENTS.md`:
 
 - 3D / Godot / physics / camera / track / shader work → `.instructions/Godot.md`
 - Vehicle models / MultiMesh / `.glb` / shaders → `.instructions/Knowledgebase.md`
