@@ -354,7 +354,15 @@ static func is_racer_camera_excluded(
 ) -> bool:
 	if racer == null:
 		return true
-	if read_bool(racer, &"in_ocean", false) or read_bool(racer, &"hidden_for_respawn", false) or read_bool(racer, &"eliminated", false):
+	if (
+		read_bool(racer, &"in_ocean", false)
+		or read_bool(racer, &"hidden_for_respawn", false)
+		or read_bool(racer, &"eliminated", false)
+		or read_bool(racer, &"respawning", false)
+		or read_bool(racer, &"hazard_airborne", false)
+		or read_bool(racer, &"loop_detached", false)
+		or read_bool(racer, &"outside_barrier", false)
+	):
 		return true
 	if not exclude_settled_finishers:
 		return false

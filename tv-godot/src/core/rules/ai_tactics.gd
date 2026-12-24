@@ -78,7 +78,32 @@ static func compute_input_into(
 	var fn: Callable = _role_handlers.get(role, Callable())
 	if fn.is_valid():
 		fn.call(gr, course, all_racers, dt, spatial_index, res)
+	_apply_top_priority_cutout_guard(gr, course, res)
 	return res
+
+
+static func _apply_top_priority_cutout_guard(
+	racer: StartingGrid.GridRacerState,
+	course: SimTypes.TrackCourseData,
+	out_input: SimTypes.ControlInputData
+) -> void:
+	if course == null or course.hazards.is_empty():
+		return
+	var look_dist: float = clampf(16.0 + racer.speed * 0.62, 18.0, 42.0)
+	var safe_info := TrackHazards.find_safe_corridor_ahead(course, racer.s, look_dist, racer.lateral, 0.72)
+	var urgency: float = safe_info.y
+	if urgency <= 0.01:
+		return
+	var safe_lat: float = safe_info.x
+	var nearest_ds: float = safe_info.z
+	var lat_err: float = safe_lat - racer.lateral
+	var safe_steer: float = clampf(lat_err * 3.2, -1.0, 1.0)
+	# Staying on the road overrides chasing, blocking, PIT-ing, or drifting.
+	var blend_w: float = clampf(0.65 + urgency * 0.35, 0.65, 1.0)
+	out_input.steer = lerpf(out_input.steer, safe_steer, blend_w)
+	out_input.tuck = false
+	if nearest_ds < 14.0 and absf(lat_err) > 0.45 and racer.speed > 13.0:
+		out_input.brake = true
 
 
 static func _tactic_neutral(

@@ -659,7 +659,7 @@ static func generate_course(
 		custom_cfg.broken_track,
 		p_seed,
 		false,
-		start_gate_s + 16.0,
+		start_gate_s + 65.0,
 		built_course.total_length - 30.0
 	)
 	_apply_endcap_postprocess(built_course, endcap)

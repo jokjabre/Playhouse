@@ -474,6 +474,7 @@ static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.T
 	)
 	var chunk_holes: int = sc.custom_track.holes if sc.custom_track != null else 4
 	var chunk_broken: int = sc.custom_track.broken_track if sc.custom_track != null else 4
+	var chunk_hazard_start_protect: float = maxf(s_start + 6.0, 68.0 if sc.chunk_id == 0 else s_start + 6.0)
 	TrackHazards.apply_hazards(
 		cd,
 		sample_start_index,
@@ -481,7 +482,7 @@ static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.T
 		chunk_broken,
 		chunk_seed,
 		false,
-		chunk_start_protect,
+		chunk_hazard_start_protect,
 		cursor.s - 6.0
 	)
 

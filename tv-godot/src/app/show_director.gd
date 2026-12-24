@@ -1277,25 +1277,42 @@ func populate_hud_telemetry(out_payload: Dictionary, out_group_status: Dictionar
 	var lap_total: int = maxi(0, _rule_ctx.target_laps) if is_lap_event else 0
 	var leader_score: float = 0.0
 	var alive_count: int = 0
-	var total_count: int = racers.size()
+	var total_count: int = 0
 	out_group_status.clear()
+
+	var exclude_pursuers: bool = active_rule_set != null and active_rule_set.get_id() == "pursuit"
+	if not exclude_pursuers:
+		var saw_elim_target: bool = false
+		var saw_respawn_pursuer: bool = false
+		for r_chk in racers:
+			if r_chk is StartingGrid.GridRacerState:
+				var gc := r_chk as StartingGrid.GridRacerState
+				if RuleTypes.is_pursuer_role(gc.role_id) and gc.oob_mode != "eliminate":
+					saw_respawn_pursuer = true
+				elif gc.oob_mode == "eliminate":
+					saw_elim_target = true
+		exclude_pursuers = saw_elim_target and saw_respawn_pursuer
 
 	for r in racers:
 		if r == null:
 			continue
 		if r is StartingGrid.GridRacerState:
 			var gr := r as StartingGrid.GridRacerState
-			if not gr.eliminated:
-				alive_count += 1
-				if gr.team_id > 0:
-					var t_key := "Team %d" % gr.team_id
-					out_group_status[t_key] = int(out_group_status.get(t_key, 0)) + 1
+			var counted_in_left: bool = not (exclude_pursuers and RuleTypes.is_pursuer_role(gr.role_id) and gr.oob_mode != "eliminate")
+			if counted_in_left:
+				total_count += 1
+				if not gr.eliminated:
+					alive_count += 1
+			if not gr.eliminated and gr.team_id > 0:
+				var t_key := "Team %d" % gr.team_id
+				out_group_status[t_key] = int(out_group_status.get(t_key, 0)) + 1
 			var display_lap: int = gr.lap + 1
 			if display_lap > lap_current:
 				lap_current = display_lap
 			if gr.rule_score > leader_score:
 				leader_score = gr.rule_score
 		else:
+			total_count += 1
 			alive_count += 1
 
 	if lap_total > 0:

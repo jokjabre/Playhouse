@@ -161,7 +161,7 @@ static func build_circuit(
 		broken_intensity,
 		p_seed,
 		true,
-		gate_s + 16.0,
+		gate_s + 65.0,
 		total_len - 24.0,
 		avoid_spur_s,
 		avoid_spur_r

@@ -501,3 +501,107 @@ static func prune_before(hazards: Array[SimTypes.TrackHazardData], min_s: float)
 	for i in range(kept):
 		hazards[i] = hazards[i + drop_count]
 	hazards.resize(kept)
+
+
+static func is_span_cutout_clear(
+	hazards: Array[SimTypes.TrackHazardData],
+	s0: float,
+	s1: float,
+	flat_lat: float,
+	pad: float = 0.72
+) -> bool:
+	for h in hazards:
+		if not h.is_cutout():
+			continue
+		if h.s_end < s0:
+			continue
+		if h.s_start > s1:
+			break
+		if flat_lat >= h.lat_left - pad and flat_lat <= h.lat_right + pad:
+			return false
+	return true
+
+
+## Evaluates 9 candidate lateral lanes across the track over `[s, s + look_dist]`
+## (handling closed-loop wrap) and returns `Vector3(safe_lat, threat_urgency, nearest_ds)`.
+## `threat_urgency` is 0.0 when `preferred_lat` is already safely clear of every cutout.
+static func find_safe_corridor_ahead(
+	course: SimTypes.TrackCourseData,
+	s: float,
+	look_dist: float,
+	preferred_lat: float,
+	edge_margin: float = 0.56
+) -> Vector3:
+	if course == null or course.hazards.is_empty():
+		return Vector3(preferred_lat, 0.0, INF)
+	var total_len: float = course.total_length
+	var is_loop: bool = course.is_closed_loop and total_len > 1e-4
+	var cur_s: float = fposmod(s, total_len) if is_loop else clampf(s, 0.0, total_len)
+
+	var hazards := course.hazards
+	var half_w: float = maxf(0.8, course.track_half_width)
+	var min_lat: float = -half_w + edge_margin
+	var max_lat: float = half_w - edge_margin
+	if max_lat < min_lat:
+		min_lat = -0.1
+		max_lat = 0.1
+
+	const CLEAR_PAD: float = 0.88
+	var nearest_ds: float = INF
+	var any_cutout: bool = false
+	var current_blocked: bool = false
+	for h in hazards:
+		if not h.is_cutout():
+			continue
+		var ds_start: float = h.s_start - cur_s
+		if is_loop and ds_start < -total_len * 0.5:
+			ds_start += total_len
+		var ds_end: float = h.s_end - cur_s
+		if is_loop and ds_end < -total_len * 0.5:
+			ds_end += total_len
+		if ds_end < -0.25 or ds_start > look_dist:
+			continue
+		any_cutout = true
+		var eff_ds: float = maxf(0.0, ds_start)
+		if preferred_lat >= h.lat_left - CLEAR_PAD and preferred_lat <= h.lat_right + CLEAR_PAD:
+			current_blocked = true
+			if eff_ds < nearest_ds:
+				nearest_ds = eff_ds
+
+	if not any_cutout or not current_blocked:
+		return Vector3(preferred_lat, 0.0, INF)
+
+	var span: float = maxf(0.2, max_lat - min_lat)
+	var best_lat: float = clampf(preferred_lat, min_lat, max_lat)
+	var best_score: float = INF
+	for i in range(9):
+		var cand: float = min_lat + (float(i) / 8.0) * span
+		var penalty: float = absf(cand - preferred_lat) * 0.45
+		# Slight bias away from outer guardrails when lanes tie.
+		penalty += absf(cand) * 0.08
+		for h in hazards:
+			if not h.is_cutout():
+				continue
+			var ds_start: float = h.s_start - cur_s
+			if is_loop and ds_start < -total_len * 0.5:
+				ds_start += total_len
+			var ds_end: float = h.s_end - cur_s
+			if is_loop and ds_end < -total_len * 0.5:
+				ds_end += total_len
+			if ds_end < -0.25 or ds_start > look_dist:
+				continue
+			var prox_w: float = 1.0 - clampf(maxf(0.0, ds_start) / maxf(1.0, look_dist), 0.0, 1.0)
+			if cand >= h.lat_left - CLEAR_PAD and cand <= h.lat_right + CLEAR_PAD:
+				var depth: float = minf(cand - (h.lat_left - CLEAR_PAD), (h.lat_right + CLEAR_PAD) - cand)
+				penalty += (30.0 + depth * 12.0) * (0.55 + prox_w * 0.95)
+			else:
+				var edge_dist: float = minf(absf(cand - h.lat_left), absf(cand - h.lat_right))
+				if edge_dist < 1.35:
+					penalty += (1.35 - edge_dist) * (2.5 + prox_w * 3.5)
+		if penalty < best_score:
+			best_score = penalty
+			best_lat = cand
+
+	var urgency: float = clampf(1.0 - (nearest_ds - 4.0) / maxf(8.0, look_dist - 4.0), 0.42, 1.0)
+	return Vector3(best_lat, urgency, nearest_ds)
+

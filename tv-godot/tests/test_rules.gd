@@ -811,3 +811,62 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 		ev_demo.eliminated and not ev_demo.respawning and ev_demo.hidden_for_respawn,
 		"Endless-demo evader drop eliminates permanently without respawn"
 	)
+
+	# 9. Survival priority: cop steers away from an upcoming broken_right edge even when chasing an evader on the right.
+	var surv_c := SimTypes.TrackCourseData.new()
+	surv_c.total_length = 200.0
+	surv_c.track_half_width = 4.2
+	surv_c.track_lanes = 6
+	for k in range(101):
+		var ss := SimTypes.TrackSampleData.new()
+		ss.s = float(k) * 2.0
+		ss.pos = Vector3(0.0, 4.0, ss.s)
+		ss.tangent = Vector3(0.0, 0.0, 1.0)
+		ss.normal = Vector3(0.0, 1.0, 0.0)
+		ss.right = Vector3(-1.0, 0.0, 0.0)
+		ss.half_width = 4.2
+		surv_c.samples.append(ss)
+	var brk_r := SimTypes.TrackHazardData.new()
+	brk_r.kind = "broken_right"; brk_r.s_start = 42.0; brk_r.s_end = 70.0
+	brk_r.lat_left = 0.6; brk_r.lat_right = 4.7; brk_r.severity = 0.9
+	surv_c.hazards.append(brk_r)
+
+	var surv_cop := StartingGrid.GridRacerState.new()
+	surv_cop.id = "surv-cop"; surv_cop.role_id = "pursuer"; surv_cop.team_id = 1
+	surv_cop.s = 32.0; surv_cop.lateral = 1.6; surv_cop.speed = 28.0; surv_cop.target_racer_index = 1
+	var surv_ev := StartingGrid.GridRacerState.new()
+	surv_ev.id = "surv-ev"; surv_ev.role_id = "evader"; surv_ev.team_id = 0
+	surv_ev.s = 38.0; surv_ev.lateral = 3.2; surv_ev.speed = 26.0
+	var surv_pack: Array = [surv_cop, surv_ev]
+	var surv_sp := SpatialIndex.build_track_spatial_index(surv_pack)
+	var surv_inp := SimTypes.ControlInputData.new()
+	AiTactics.compute_input_into(surv_cop, surv_c, surv_pack, 1.0 / 60.0, surv_sp, surv_inp)
+	assert_fn.call(
+		surv_inp.steer < -0.1,
+		"AiTactics steers away from broken_right cutout even while pursuing target on right (steer=%.3f)" % surv_inp.steer
+	)
+
+	# 10. Pursuit standings HUD excludes non-eliminable police from aliveCount / totalCount.
+	var sd := ShowDirector.new()
+	sd.active_rule_set = BuiltinRuleSets.PursuitRuleSet.new()
+	var hud_racers: Array[StartingGrid.GridRacerState] = []
+	for i in range(6):
+		var hr := StartingGrid.GridRacerState.new()
+		hr.id = "hr-%d" % i
+		hud_racers.append(hr)
+	sd.active_rule_set.prepare_grid(hud_racers, surv_c, {})
+	sd.racers.assign(hud_racers)
+	var hud_payload := {}
+	var hud_groups := {}
+	sd.populate_hud_telemetry(hud_payload, hud_groups)
+	assert_fn.call(
+		int(hud_payload.get("totalCount", -1)) == 4 and int(hud_payload.get("aliveCount", -1)) == 4,
+		"Pursuit HUD counts only the 4 evaders, excluding 2 cops (got %s/%s)" % [str(hud_payload.get("aliveCount")), str(hud_payload.get("totalCount"))]
+	)
+	hud_racers[0].eliminated = true
+	sd.populate_hud_telemetry(hud_payload, hud_groups)
+	assert_fn.call(
+		int(hud_payload.get("totalCount", -1)) == 4 and int(hud_payload.get("aliveCount", -1)) == 3,
+		"Pursuit HUD drops to 3/4 after 1 evader elimination (got %s/%s)" % [str(hud_payload.get("aliveCount")), str(hud_payload.get("totalCount"))]
+	)
+

@@ -208,6 +208,8 @@ static func _compute_edge_avoidance_force(
 		scratch.edge_steering_active = false
 		scratch.hazard_avoid_force = 0.0
 		scratch.hazard_urgency = 0.0
+		scratch.cutout_override = false
+		scratch.cutout_brake = 0.0
 		return
 	var has_active_ai_steer: bool = absf(input.steer) >= 0.05
 
@@ -263,8 +265,19 @@ static func _compute_edge_avoidance_force(
 	var hazard_ahead: bool = false
 	var hazard_urgency: float = 0.0
 	var upcoming_hazard: SimTypes.TrackHazardData = null
+	var cutout_safe_lat: float = racer.lateral
+	var cutout_urgency: float = 0.0
+	var cutout_nearest_ds: float = INF
 	if course != null and not course.hazards.is_empty():
-		var haz_look: float = clampf(5.0 + skill * 14.0 + racer.speed * 0.20, 6.0, 24.0)
+		var cut_look: float = clampf(16.0 + racer.speed * 0.58, 18.0, 42.0)
+		var safe_info := TrackHazards.find_safe_corridor_ahead(course, racer.s, cut_look, racer.lateral, 0.72)
+		cutout_safe_lat = safe_info.x
+		cutout_urgency = safe_info.y
+		cutout_nearest_ds = safe_info.z
+		if cutout_urgency > 0.01:
+			hazard_ahead = true
+			hazard_urgency = cutout_urgency
+		var haz_look: float = clampf(8.0 + skill * 14.0 + racer.speed * 0.25, 10.0, 28.0)
 		var best_dist: float = haz_look + 1.0
 		for h in course.hazards:
 			var ds_h: float = h.s_start - racer.s
@@ -274,16 +287,16 @@ static func _compute_edge_avoidance_force(
 				continue
 			if ds_h > haz_look:
 				continue
-			var pad_h: float = 0.46 if h.is_cutout() else 0.30
+			var pad_h: float = 0.88 if h.is_cutout() else 0.34
 			if racer.lateral >= h.lat_left - pad_h and racer.lateral <= h.lat_right + pad_h:
-				var prio_dist: float = maxf(0.0, ds_h) * (0.65 if h.is_cutout() else 1.25)
+				var prio_dist: float = maxf(0.0, ds_h) * (0.55 if h.is_cutout() else 1.25)
 				if prio_dist < best_dist:
 					best_dist = prio_dist
 					upcoming_hazard = h
 					hazard_ahead = true
-		if hazard_ahead and upcoming_hazard != null:
-			var base_urg: float = 0.92 if upcoming_hazard.is_cutout() else 0.52
-			hazard_urgency = base_urg * (0.38 + skill * 0.62)
+		if hazard_ahead and upcoming_hazard != null and not upcoming_hazard.is_cutout():
+			var base_urg: float = 0.55 * (0.42 + skill * 0.58)
+			hazard_urgency = maxf(hazard_urgency, base_urg)
 
 	var n: int = all_racers.size()
 	var grid: Array[StartingGrid.GridRacerState] = scratch.grid_racers
@@ -388,24 +401,33 @@ static func _compute_edge_avoidance_force(
 				best_score = score
 				best_target = cand_lat
 
-	if funnel_ahead:
+	if cutout_urgency > 0.01:
+		best_target = cutout_safe_lat
+	elif funnel_ahead:
 		best_target = clampf(best_target, funnel_min, funnel_max)
 
-	var target_blend: float = (4.8 + skill * 4.5) if (funnel_ahead or hazard_ahead) else 7.2
-	racer.ai_lane_target = lerpf(racer.ai_lane_target, best_target, minf(1.0, dt * target_blend))
+	var target_blend: float = 16.0 if cutout_urgency > 0.01 else ((5.6 + skill * 4.8) if (funnel_ahead or hazard_ahead) else 8.2)
+	racer.ai_lane_target = cutout_safe_lat if cutout_urgency > 0.4 else lerpf(racer.ai_lane_target, best_target, minf(1.0, dt * target_blend))
 	var lat_err: float = racer.ai_lane_target - racer.lateral
-	var authority: float = maxf(edge_urgency, maxf(funnel_urgency, maxf(hazard_urgency, 0.58 if blocked_ahead else 0.0)))
-	var desired_vel: float = clampf(lat_err * 3.1, -5.2, 5.2)
-	var raw_force: float = (desired_vel - racer.lateral_vel * 0.42) * (3.6 + authority * 4.0) * cfg.edge_avoidance
-	var cap: float = 10.5 * cfg.edge_avoidance
+	var authority: float = maxf(edge_urgency, maxf(funnel_urgency, maxf(hazard_urgency, 0.62 if blocked_ahead else 0.0)))
+	var max_lat_v: float = 8.4 if cutout_urgency > 0.01 else 6.0
+	var desired_vel: float = clampf(lat_err * (4.6 if cutout_urgency > 0.01 else 3.4), -max_lat_v, max_lat_v)
+	var eff_avoid_gain: float = maxf(cfg.edge_avoidance, 0.95) if cutout_urgency > 0.01 else cfg.edge_avoidance
+	var raw_force: float = (desired_vel - racer.lateral_vel * 0.36) * (4.8 + authority * 5.6) * eff_avoid_gain
+	var cap: float = (20.5 if cutout_urgency > 0.01 else 13.0) * eff_avoid_gain
 
-	if has_active_ai_steer:
-		# When an AI tactic is steering (pursuit/evasion/overtake), ONLY layer safety steering
-		# for lethal cutouts, broken edges, narrowing funnels, or near-edge protection so
-		# aggressive cars don't drive blindly off cliffs while keeping tactical intent.
-		var safety_urg: float = maxf(hazard_urgency, maxf(funnel_urgency, edge_urgency * 0.82))
+	scratch.cutout_override = cutout_urgency > 0.35
+	scratch.cutout_brake = (
+		clampf((15.0 - cutout_nearest_ds) / 15.0, 0.25, 1.0)
+		if (cutout_urgency > 0.4 and cutout_nearest_ds < 15.0 and absf(cutout_safe_lat - racer.lateral) > 0.40)
+		else 0.0
+	)
+
+	if has_active_ai_steer and not scratch.cutout_override:
+		# Normal tactics stay in control unless a lethal cutout/broken edge demands survival override.
+		var safety_urg: float = maxf(hazard_urgency, maxf(funnel_urgency, edge_urgency * 0.85))
 		if racer.ai_maneuver == AiTactics.MANEUVER_DIVE_BOMB:
-			safety_urg *= 0.55
+			safety_urg *= 0.85
 		scratch.edge_avoid_force = 0.0
 		scratch.edge_steering_active = false
 		scratch.hazard_avoid_force = clampf(raw_force * safety_urg, -cap, cap)
@@ -538,10 +560,12 @@ static func _apply_lateral_and_rail_physics(
 		and course.is_closed_loop
 		and course.finale_spur != null
 	)
-	var steer_auth: float = clampf(mod.steer_authority_scale, 0.4, 2.2) if mod != null else 1.0
-	var steer_force: float = (input.steer if (not racer.finished or allow_exit_steer) else 0.0) * 12.6 * racer.spec.lateral_grip * grip_scale * steer_auth
+	var steer_auth: float = clampf(mod.steer_authority_scale, 0.4, 2.4) if mod != null else 1.0
+	var steer_force: float = (input.steer if (not racer.finished or allow_exit_steer) else 0.0) * 16.5 * racer.spec.lateral_grip * grip_scale * steer_auth
 
 	var is_manual_drive: bool = input.drive_mode == "simple" or input.drive_mode == "expert"
+	scratch.cutout_override = false
+	scratch.cutout_brake = 0.0
 	if (
 		not is_manual_drive
 		and (cfg.edge_avoidance * edge_scale) > 0.01
@@ -573,7 +597,13 @@ static func _apply_lateral_and_rail_physics(
 		scratch.hazard_avoid_force = 0.0
 		scratch.hazard_urgency = 0.0
 
-	var extra_no_slide_damp: float = 0.0 if (scratch.edge_steering_active or absf(input.steer) >= 0.05) else (1.0 - slide_scale) * 1.6
+	if scratch.cutout_override:
+		# Survival wins: suppress conflicting tactical steering and scrub excess speed so the car can clear the gap.
+		steer_force *= 0.2
+		if scratch.cutout_brake > 0.01 and racer.speed > 11.5:
+			racer.speed = maxf(11.5, racer.speed - (14.0 * scratch.cutout_brake) * dt)
+
+	var extra_no_slide_damp: float = 0.0 if (scratch.edge_steering_active or absf(input.steer) >= 0.05) else (1.0 - slide_scale) * 1.9
 	var lat_damping: float = -racer.lateral_vel * (cfg.lateral_damping * racer.spec.lateral_grip * grip_scale + extra_no_slide_damp)
 	var blended_avoid: float = scratch.edge_avoid_force + scratch.hazard_avoid_force
 

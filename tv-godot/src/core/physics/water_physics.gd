@@ -2,6 +2,18 @@ class_name WaterPhysics extends RefCounted
 ## Pure RefCounted ocean splashdown, underwater bobbing, and ocean-fall respawn physics.
 
 
+static func _has_safe_spawn_corridor(
+	course: SimTypes.TrackCourseData,
+	safe_s: float
+) -> bool:
+	if course.hazards.is_empty():
+		return true
+	var res := TrackHazards.find_safe_corridor_ahead(course, safe_s, 14.0, 0.0, 0.65)
+	if res.y <= 0.01:
+		return true
+	return TrackHazards.is_span_cutout_clear(course.hazards, safe_s, safe_s + 10.0, res.x, 0.62)
+
+
 static func find_safe_respawn_s(
 	course: SimTypes.TrackCourseData,
 	target_s: float,
@@ -16,17 +28,9 @@ static func find_safe_respawn_s(
 	var guard: int = 0
 	while guard < 60 and safe_s < course.total_length - 4.0:
 		TrackGeometry.sample_track_at_s_into(course, safe_s, smp)
-		if not smp.is_gap and not smp.is_loop:
-			var clear_haz: bool = (
-				course.hazards.is_empty()
-				or (
-					not TrackHazards.is_cutout_at(course.hazards, safe_s, 0.0)
-					and not TrackHazards.is_cutout_at(course.hazards, safe_s + 2.5, 0.0)
-				)
-			)
-			if clear_haz:
-				break
-		safe_s += 1.2
+		if not smp.is_gap and not smp.is_loop and _has_safe_spawn_corridor(course, safe_s):
+			break
+		safe_s += 1.4
 		guard += 1
 	return safe_s
 
@@ -47,20 +51,12 @@ static func find_backup_spawn_s(
 	)
 	var safe_s: float = clampf(raw_s, 2.0, maxf(2.0, course.total_length - 12.0))
 	var guard: int = 0
-	# Prefer walking backward onto solid, hazard-free road so backup always arrives from behind.
-	while guard < 40 and safe_s > 2.5:
+	# Prefer walking backward onto solid, cutout-free road so backup always arrives safely from behind.
+	while guard < 50 and safe_s > 2.5:
 		TrackGeometry.sample_track_at_s_into(course, safe_s, smp)
-		if not smp.is_gap and not smp.is_loop:
-			var clear_haz: bool = (
-				course.hazards.is_empty()
-				or (
-					not TrackHazards.is_cutout_at(course.hazards, safe_s, 0.0)
-					and not TrackHazards.is_cutout_at(course.hazards, safe_s + 2.5, 0.0)
-				)
-			)
-			if clear_haz:
-				return safe_s
-		safe_s = maxf(2.0, safe_s - 1.5)
+		if not smp.is_gap and not smp.is_loop and _has_safe_spawn_corridor(course, safe_s):
+			return safe_s
+		safe_s = maxf(2.0, safe_s - 1.8)
 		guard += 1
 	return find_safe_respawn_s(course, safe_s, scratch_sample)
 
@@ -213,6 +209,9 @@ static func step_ocean_respawn_physics(
 			var heat := RuleTypes.get_heat_profile(racer.ai_heat_level)
 			var lane_spread: float = clampf(target_sample.half_width - 0.85, 0.0, 1.2)
 			var slot_off: float = float((racer.ai_backup_wave_slot % 3) - 1) * lane_spread
+			if not course.hazards.is_empty():
+				var safe_info := TrackHazards.find_safe_corridor_ahead(course, racer.s, 24.0, slot_off, 0.72)
+				slot_off = safe_info.x
 			racer.ai_backup_active = false
 			racer.spawn_pop_timer = 0.0 # Running-start arrival, no pop-in shimmer!
 			racer.lateral = slot_off
@@ -221,8 +220,11 @@ static func step_ocean_respawn_physics(
 			racer.normal_offset = 0.03
 			racer.normal_vel = 0.0
 		else:
+			var safe_lat: float = 0.0
+			if not course.hazards.is_empty():
+				safe_lat = TrackHazards.find_safe_corridor_ahead(course, racer.s, 20.0, 0.0, 0.72).x
 			racer.spawn_pop_timer = 0.35
-			racer.lateral = 0.0
+			racer.lateral = safe_lat
 			racer.lateral_vel = 0.0
 			racer.speed = 15.5
 			racer.normal_offset = 0.24

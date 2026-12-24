@@ -1150,3 +1150,17 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 		r_lip.airborne and r_lip.pos.y < 5.65 and r_lip.vel.y <= -2.3,
 		"Far-lip snag below rim deflects falling car downward instead of snapping onto deck (air=%s y=%.2f vy=%.2f)" % [str(r_lip.airborne), r_lip.pos.y, r_lip.vel.y]
 	)
+
+	# Generated courses keep cutouts well past the start gate so cars have reaction room.
+	var custom_start := SceneTypes.CustomTrackData.new()
+	custom_start.holes = 3
+	custom_start.broken_track = 3
+	for start_seed in [101, 4242, 91919]:
+		var sc_gen := TrackGenerator.resolve_course("flow", "random", start_seed, 1, 6, custom_start)
+		for h in sc_gen.hazards:
+			if h.kind == "hole" or h.kind == "broken_left" or h.kind == "broken_right":
+				assert_fn.call(
+					h.s_start >= sc_gen.start_gate_s + 64.9,
+					"Seed %d cutout %s starts at %.1f >= gate+65 (%.1f)" % [start_seed, h.kind, h.s_start, sc_gen.start_gate_s + 65.0]
+				)
+

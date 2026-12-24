@@ -270,12 +270,14 @@ class PursuitRuleSet extends EventRuleSet:
 			var ev := ctx.racers[i] as StartingGrid.GridRacerState
 			if ev == null or ev.eliminated or ev.finished or ev.team_id != 0:
 				continue
+			if ev.in_ocean or ev.hidden_for_respawn or ev.respawning or ev.hazard_airborne or ev.loop_detached or ev.outside_barrier:
+				continue
 			var min_cop_dist: float = INF
 			for j in range(ctx.racers.size()):
 				var cop := ctx.racers[j] as StartingGrid.GridRacerState
 				if cop == null or cop.eliminated or cop.finished or not RuleTypes.is_pursuer_role(cop.role_id):
 					continue
-				if cop.in_ocean or cop.respawning:
+				if cop.in_ocean or cop.hidden_for_respawn or cop.respawning or cop.hazard_airborne or cop.loop_detached or cop.outside_barrier:
 					continue
 				var ds: float = SpatialIndex.signed_s_delta(cop.s, ev.s, loop_len)
 				# Slight preference when a pursuer is chasing from behind rather than far ahead.

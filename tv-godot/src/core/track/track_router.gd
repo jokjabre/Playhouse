@@ -158,7 +158,7 @@ static func build_routed_course(
 		broken_intensity,
 		p_seed,
 		false,
-		start_gate_s + 14.0,
+		start_gate_s + 65.0,
 		total_len - 22.0
 	)
 	if endcap != null:

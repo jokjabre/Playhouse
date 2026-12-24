@@ -212,6 +212,23 @@ func _test_exclude_finished_racers_all_camera_modes(assert_fn: Callable) -> void
 	assert_fn.call(not CameraDirector.is_racer_camera_excluded(car1, true), "Still-racing Car 1 is NOT camera-excluded")
 	assert_fn.call(CameraDirector.find_first_active_racer(racers, true) == car1, "find_first_active_racer picks Car 1 when excluding finishers")
 
+	# Falling/detached/out-of-barrier/respawning cars must be excluded; normal ramp jumps stay visible.
+	var state_car := StartingGrid.GridRacerState.new()
+	state_car.airborne = true
+	assert_fn.call(not CameraDirector.is_racer_camera_excluded(state_car, false), "Normal jump-ramp airborne car stays camera-eligible")
+	state_car.hazard_airborne = true
+	assert_fn.call(CameraDirector.is_racer_camera_excluded(state_car, false), "hazard_airborne falling car is camera-excluded")
+	state_car.hazard_airborne = false
+	state_car.loop_detached = true
+	assert_fn.call(CameraDirector.is_racer_camera_excluded(state_car, false), "loop_detached falling car is camera-excluded")
+	state_car.loop_detached = false
+	state_car.outside_barrier = true
+	assert_fn.call(CameraDirector.is_racer_camera_excluded(state_car, false), "outside_barrier car is camera-excluded")
+	state_car.outside_barrier = false
+	state_car.airborne = false
+	state_car.respawning = true
+	assert_fn.call(CameraDirector.is_racer_camera_excluded(state_car, false), "respawning car is camera-excluded")
+
 	# Verify all standard camera modes converge onto Car 1 rather than finished Car 0
 	for mode in ["tv", "auto", "chase", "front", "flyby", "hood"]:
 		var modes := CameraModes.new()

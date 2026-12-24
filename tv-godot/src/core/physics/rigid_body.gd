@@ -44,6 +44,8 @@ class PhysicsScratch extends RefCounted:
 	var edge_steering_active: bool = false
 	var hazard_avoid_force: float = 0.0
 	var hazard_urgency: float = 0.0
+	var cutout_override: bool = false
+	var cutout_brake: float = 0.0
 	var is_straight_factor: float = 1.0
 	var vaulted: bool = false
 	var centrifugal_lat: float = 0.0
