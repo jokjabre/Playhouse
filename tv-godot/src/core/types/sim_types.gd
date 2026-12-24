@@ -69,7 +69,6 @@ class CarPhysicsSpecData extends RefCounted:
 	var drag_coeff: float = 0.3
 	var downforce_coeff: float = 1.0
 	var lateral_grip: float = 1.0
-	var booster_efficiency: float = 1.0
 
 	func from_dict(d: Dictionary) -> CarPhysicsSpecData:
 		mass = d.get("mass", mass)
@@ -77,7 +76,6 @@ class CarPhysicsSpecData extends RefCounted:
 		drag_coeff = d.get("dragCoeff", d.get("drag_coeff", drag_coeff))
 		downforce_coeff = d.get("downforceCoeff", d.get("downforce_coeff", downforce_coeff))
 		lateral_grip = d.get("lateralGrip", d.get("lateral_grip", lateral_grip))
-		booster_efficiency = d.get("boosterEfficiency", d.get("booster_efficiency", booster_efficiency))
 		return self
 
 	func to_dict() -> Dictionary:
@@ -86,8 +84,7 @@ class CarPhysicsSpecData extends RefCounted:
 			"rollingCoeff": rolling_coeff,
 			"dragCoeff": drag_coeff,
 			"downforceCoeff": downforce_coeff,
-			"lateralGrip": lateral_grip,
-			"boosterEfficiency": booster_efficiency
+			"lateralGrip": lateral_grip
 		}
 
 
@@ -101,10 +98,11 @@ class TrackSampleData extends RefCounted:
 	var curvature_lateral: float = 0.0
 	var bank_angle: float = 0.0
 	var half_width: float = 3.5
+	var width_offset: float = 0.0
 	var is_gap: bool = false
 	var is_loop: bool = false
-	var is_booster: bool = false
-	var booster_target_speed: float = 25.0
+	## Physics-only invisible momentum floor speed (m/s) before loops, jumps, and finale approaches (0 = disabled).
+	var stunt_floor_speed: float = 0.0
 	var segment_index: int = 0
 
 	func from_dict(d: Dictionary) -> TrackSampleData:
@@ -121,10 +119,10 @@ class TrackSampleData extends RefCounted:
 		curvature_lateral = d.get("curvatureLateral", d.get("curvature_lateral", curvature_lateral))
 		bank_angle = d.get("bankAngle", d.get("bank_angle", bank_angle))
 		half_width = d.get("halfWidth", d.get("half_width", half_width))
+		width_offset = float(d.get("widthOffset", d.get("width_offset", width_offset)))
 		is_gap = d.get("isGap", d.get("is_gap", is_gap))
 		is_loop = d.get("isLoop", d.get("is_loop", is_loop))
-		is_booster = d.get("isBooster", d.get("is_booster", is_booster))
-		booster_target_speed = d.get("boosterTargetSpeed", d.get("booster_target_speed", booster_target_speed))
+		stunt_floor_speed = float(d.get("stuntFloorSpeed", d.get("stunt_floor_speed", stunt_floor_speed)))
 		segment_index = d.get("segmentIndex", d.get("segment_index", segment_index))
 		return self
 
@@ -139,39 +137,11 @@ class TrackSampleData extends RefCounted:
 			"curvatureLateral": curvature_lateral,
 			"bankAngle": bank_angle,
 			"halfWidth": half_width,
+			"widthOffset": width_offset,
 			"isGap": is_gap,
 			"isLoop": is_loop,
-			"isBooster": is_booster,
-			"boosterTargetSpeed": booster_target_speed,
+			"stuntFloorSpeed": stunt_floor_speed,
 			"segmentIndex": segment_index
-		}
-
-
-class BoosterPlacementData extends RefCounted:
-	var id: String = ""
-	var s_start: float = 0.0
-	var s_end: float = 0.0
-	var s_mid: float = 0.0
-	var target_speed: float = 30.0
-	var power: float = 1.0
-
-	func from_dict(d: Dictionary) -> BoosterPlacementData:
-		id = d.get("id", id)
-		s_start = d.get("sStart", d.get("s_start", s_start))
-		s_end = d.get("sEnd", d.get("s_end", s_end))
-		s_mid = d.get("sMid", d.get("s_mid", s_mid))
-		target_speed = d.get("targetSpeed", d.get("target_speed", target_speed))
-		power = d.get("power", power)
-		return self
-
-	func to_dict() -> Dictionary:
-		return {
-			"id": id,
-			"sStart": s_start,
-			"sEnd": s_end,
-			"sMid": s_mid,
-			"targetSpeed": target_speed,
-			"power": power
 		}
 
 
@@ -239,8 +209,6 @@ class TrackChunkSliceData extends RefCounted:
 	var s_end: float = 0.0
 	var sample_start_index: int = 0
 	var sample_end_index: int = 0
-	var booster_start_index: int = 0
-	var booster_end_index: int = 0
 	var loop_start_index: int = 0
 	var loop_end_index: int = 0
 
@@ -250,8 +218,6 @@ class TrackChunkSliceData extends RefCounted:
 		s_end = d.get("sEnd", d.get("s_end", s_end))
 		sample_start_index = d.get("sampleStartIndex", d.get("sample_start_index", sample_start_index))
 		sample_end_index = d.get("sampleEndIndex", d.get("sample_end_index", sample_end_index))
-		booster_start_index = d.get("boosterStartIndex", d.get("booster_start_index", booster_start_index))
-		booster_end_index = d.get("boosterEndIndex", d.get("booster_end_index", booster_end_index))
 		loop_start_index = d.get("loopStartIndex", d.get("loop_start_index", loop_start_index))
 		loop_end_index = d.get("loopEndIndex", d.get("loop_end_index", loop_end_index))
 		return self
@@ -263,8 +229,6 @@ class TrackChunkSliceData extends RefCounted:
 			"sEnd": s_end,
 			"sampleStartIndex": sample_start_index,
 			"sampleEndIndex": sample_end_index,
-			"boosterStartIndex": booster_start_index,
-			"boosterEndIndex": booster_end_index,
 			"loopStartIndex": loop_start_index,
 			"loopEndIndex": loop_end_index
 		}
@@ -281,7 +245,6 @@ class TrackCourseData extends RefCounted:
 	var track_lanes: int = 2
 	var start_gate_s: float = 10.0
 	var samples: Array[TrackSampleData] = []
-	var boosters: Array[BoosterPlacementData] = []
 	var loops: Array[LoopPlacementData] = []
 	var checkpoints: Array[float] = []
 	var start_elevation: float = 0.0
@@ -318,9 +281,6 @@ class TrackCourseData extends RefCounted:
 		samples.clear()
 		for smp in d.get("samples", []):
 			if smp is Dictionary: samples.append(TrackSampleData.new().from_dict(smp))
-		boosters.clear()
-		for b in d.get("boosters", []):
-			if b is Dictionary: boosters.append(BoosterPlacementData.new().from_dict(b))
 		loops.clear()
 		for l in d.get("loops", []):
 			if l is Dictionary: loops.append(LoopPlacementData.new().from_dict(l))
@@ -352,8 +312,6 @@ class TrackCourseData extends RefCounted:
 	func to_dict() -> Dictionary:
 		var s_arr = []
 		for smp in samples: s_arr.append(smp.to_dict())
-		var b_arr = []
-		for b in boosters: b_arr.append(b.to_dict())
 		var l_arr = []
 		for l in loops: l_arr.append(l.to_dict())
 		return {
@@ -367,7 +325,6 @@ class TrackCourseData extends RefCounted:
 			"trackLanes": track_lanes,
 			"startGateS": start_gate_s,
 			"samples": s_arr,
-			"boosters": b_arr,
 			"loops": l_arr,
 			"checkpoints": checkpoints,
 			"startElevation": start_elevation,

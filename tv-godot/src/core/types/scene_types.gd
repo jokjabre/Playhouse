@@ -10,7 +10,7 @@ class CustomTrackData extends RefCounted:
 	var loops: int = 3
 	var turns: int = 5
 	var helixes: int = 2
-	var boosters: int = 4
+	var narrowings: int = 4
 	var length_meters: int = 340
 	var elevation_profile: String = "any"
 
@@ -22,7 +22,7 @@ class CustomTrackData extends RefCounted:
 		loops = int(d.get("loops", loops))
 		turns = int(d.get("turns", turns))
 		helixes = int(d.get("helixes", helixes))
-		boosters = int(d.get("boosters", boosters))
+		narrowings = int(d.get("narrowings", narrowings))
 		length_meters = int(d.get("lengthMeters", d.get("length_meters", length_meters)))
 		elevation_profile = str(d.get("elevationProfile", d.get("elevation_profile", elevation_profile)))
 		return self
@@ -36,7 +36,7 @@ class CustomTrackData extends RefCounted:
 			"loops": loops,
 			"turns": turns,
 			"helixes": helixes,
-			"boosters": boosters,
+			"narrowings": narrowings,
 			"lengthMeters": length_meters,
 			"elevationProfile": elevation_profile,
 		}
@@ -133,7 +133,6 @@ class PhysicsConfigData extends RefCounted:
 	var rail_height: float = 0.87
 	var rail_vault_threshold: float = 12.5
 	var prevent_fall_off_track: bool = true
-	var booster_strength: float = 1.35
 	var rubber_banding: float = 0.9
 	var min_car_speed: float = 12.5
 	var track_lanes: int = 7
@@ -169,7 +168,6 @@ class PhysicsConfigData extends RefCounted:
 		rail_height = float(d.get("railHeight", d.get("rail_height", rail_height)))
 		rail_vault_threshold = float(d.get("railVaultThreshold", d.get("rail_vault_threshold", rail_vault_threshold)))
 		prevent_fall_off_track = bool(d.get("preventFallOffTrack", d.get("prevent_fall_off_track", prevent_fall_off_track)))
-		booster_strength = float(d.get("boosterStrength", d.get("booster_strength", booster_strength)))
 		rubber_banding = float(d.get("rubberBanding", d.get("rubber_banding", rubber_banding)))
 		min_car_speed = float(d.get("minCarSpeed", d.get("min_car_speed", min_car_speed)))
 		track_lanes = int(d.get("trackLanes", d.get("track_lanes", track_lanes)))
@@ -207,7 +205,6 @@ class PhysicsConfigData extends RefCounted:
 			"railHeight": rail_height,
 			"railVaultThreshold": rail_vault_threshold,
 			"preventFallOffTrack": prevent_fall_off_track,
-			"boosterStrength": booster_strength,
 			"rubberBanding": rubber_banding,
 			"minCarSpeed": min_car_speed,
 			"trackLanes": track_lanes,

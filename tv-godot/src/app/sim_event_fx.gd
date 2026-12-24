@@ -3,7 +3,6 @@ class_name SimEventFx extends RefCounted
 ## EnvironmentProvider impacts, and SoundEngine triggers/siren/rolling synthesis.
 
 var _spray_emit_timer: float = 0.0
-var _boost_emit_timer: float = 0.0
 var _spark_cooldown: float = 0.0
 var _has_emergency_cars: bool = false
 var _dominant_siren_kind: String = "none"
@@ -40,28 +39,19 @@ func process_simulation_events(
 	var ev_count: int = events.size()
 
 	_spray_emit_timer += dt
-	_boost_emit_timer += dt
 	if _spark_cooldown > 0.0:
 		_spark_cooldown = maxf(0.0, _spark_cooldown - dt)
 
 	var emit_spray_tick: bool = _spray_emit_timer >= 0.08
 	if emit_spray_tick:
 		_spray_emit_timer = 0.0
-	var emit_boost_tick: bool = _boost_emit_timer >= 0.06
-	if emit_boost_tick:
-		_boost_emit_timer = 0.0
 
 	for i in range(n):
 		var r := racers[i] as StartingGrid.GridRacerState
 		if r == null:
 			continue
 		var eo: int = i * SimulationStep.EVENT_STRIDE
-		if eo + 6 < ev_count:
-			if events[eo] > 0.5:
-				if sound_engine != null:
-					sound_engine.play_booster_blast()
-				if particle_pool != null:
-					particle_pool.emit_boost(r.pos, r.forward)
+		if eo + 5 < ev_count:
 			var land_impact: float = events[eo + 1]
 			if land_impact > 0.12:
 				if sound_engine != null:
@@ -85,8 +75,6 @@ func process_simulation_events(
 				if particle_pool != null:
 					var side_sign: float = 1.0 if r.lateral >= 0.0 else -1.0
 					particle_pool.emit_wall_sparks(r.pos, r.right, side_sign)
-			if events[eo + 6] > 0.5 and emit_boost_tick and particle_pool != null:
-				particle_pool.emit_boost(r.pos, r.forward)
 
 		if emit_spray_tick and r.in_water and r.speed > 5.0 and particle_pool != null:
 			particle_pool.emit_trough_spray(r.pos, r.vel)
@@ -130,20 +118,13 @@ func update_audio_continuous(
 
 func handle_pack_nudged(
 	kind: String,
-	director: ShowDirector,
+	_director: ShowDirector,
 	sound_engine: SoundEngine,
-	particle_pool: ParticlePool
+	_particle_pool: ParticlePool
 ) -> void:
 	if sound_engine != null:
 		sound_engine.unlock()
-		if kind == "speed-pulse":
-			sound_engine.play_booster_blast()
-		elif kind == "drop":
+		if kind == "drop":
 			sound_engine.play_jump_whoosh()
 		elif kind == "rail-kick":
 			sound_engine.play_landing_thump(0.75)
-	if particle_pool != null and director != null and kind == "speed-pulse":
-		for item in director.racers:
-			var r := item as StartingGrid.GridRacerState
-			if r != null and not r.waiting_to_start and not r.hidden_for_respawn and not r.in_ocean:
-				particle_pool.emit_boost(r.pos, r.forward)

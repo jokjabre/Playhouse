@@ -1,5 +1,5 @@
 class_name TrackPhysics extends RefCounted
-## Pure RefCounted on-track vehicle dynamics, flywheel boosters, rubber-banding, lateral rail physics, and suspension.
+## Pure RefCounted on-track vehicle dynamics, invisible stunt momentum floors, rubber-banding, lateral rail physics, and suspension.
 
 static var _default_input: SimTypes.ControlInputData = null
 
@@ -110,7 +110,6 @@ static func _compute_rubber_band_and_min_speed(
 		and all_racers.size() > 1
 		and not racer.finished
 		and not sample.is_loop
-		and not racer.in_booster
 		and racer.s > launch_pad_s
 	):
 		var trigger_gap: float = lerpf(16.0, 1.8, rb)
@@ -186,15 +185,48 @@ static func _compute_edge_avoidance_force(
 		scratch.edge_steering_active = false
 		return
 
-	var raw_lanes: int = course.track_lanes if course.track_lanes > 0 else roundi(sample.half_width / 0.7)
-	var lanes: int = clampi(raw_lanes, 1, 10)
-	var lane_w: float = (sample.half_width * 2.0) / float(lanes)
+	var active_left: float = sample.width_offset - sample.half_width
+	var eff_lanes: int = clampi(roundi(sample.half_width / 0.7), 1, 10)
+	var lane_w: float = (sample.half_width * 2.0) / float(eff_lanes)
 	var inner_span: float = maxf(0.2, max_lat_right - min_lat_left)
 	var edge_margin: float = minf(lane_w * 0.85, inner_span * 0.42)
 	var dist_right: float = maxf(0.0, max_lat_right - racer.lateral)
 	var dist_left: float = maxf(0.0, racer.lateral - min_lat_left)
 	var min_edge_dist: float = minf(dist_left, dist_right)
 	var edge_urgency: float = clampf(1.0 - min_edge_dist / maxf(0.14, edge_margin), 0.0, 1.0)
+
+	# Deterministic per-car anticipation skill (0.25..1.0): skilled cars merge early into
+	# bottlenecks while slower-reacting cars arrive late, scrub rails, and shuffle the pack.
+	var skill_hash: int = absi(racer.id.hash())
+	var skill: float = 0.25 + float(skill_hash % 100) / 133.0
+	var look_dist: float = clampf(5.5 + skill * 15.0 + racer.speed * 0.22, 7.0, 26.0)
+	var ahead_smp: SimTypes.TrackSampleData = scratch.pt_sample
+	var funnel_ahead: bool = false
+	var funnel_min: float = min_lat_left
+	var funnel_max: float = max_lat_right
+	var funnel_urgency: float = 0.0
+	if course != null and not course.samples.is_empty():
+		var ahead_s: float = racer.s + look_dist
+		if course.is_closed_loop and course.total_length > 1e-4:
+			ahead_s = fposmod(ahead_s, course.total_length)
+		else:
+			ahead_s = minf(ahead_s, course.total_length)
+		TrackGeometry.sample_track_at_s_into(course, ahead_s, ahead_smp)
+		if not ahead_smp.is_gap and not ahead_smp.is_loop:
+			var a_left: float = ahead_smp.width_offset - ahead_smp.half_width + 0.44
+			var a_right: float = ahead_smp.width_offset + ahead_smp.half_width - 0.44
+			if a_right < a_left:
+				var a_mid: float = ahead_smp.width_offset
+				a_left = a_mid - 0.06
+				a_right = a_mid + 0.06
+			var outside_left: float = maxf(0.0, a_left - racer.lateral)
+			var outside_right: float = maxf(0.0, racer.lateral - a_right)
+			var outside: float = maxf(outside_left, outside_right)
+			if outside > 0.05:
+				funnel_ahead = true
+				funnel_min = a_left
+				funnel_max = a_right
+				funnel_urgency = clampf(outside / 1.4, 0.25, 1.0) * (0.45 + skill * 0.55)
 
 	var n: int = all_racers.size()
 	var grid: Array[StartingGrid.GridRacerState] = scratch.grid_racers
@@ -220,7 +252,7 @@ static func _compute_edge_avoidance_force(
 			near_count += 1
 			if ds > 0.8 and ds < 9.5 and absf(other.lateral - racer.lateral) < 0.82:
 				blocked_ahead = true
-		if edge_urgency <= 0.01 and not blocked_ahead:
+		if edge_urgency <= 0.01 and not blocked_ahead and not funnel_ahead:
 			racer.ai_lane_target = lerpf(racer.ai_lane_target, racer.lateral, minf(1.0, dt * 2.2))
 			scratch.edge_avoid_force = 0.0
 			scratch.edge_steering_active = false
@@ -249,7 +281,7 @@ static func _compute_edge_avoidance_force(
 				near_count += 1
 				if ds > 0.8 and ds < 9.5 and absf(other.lateral - racer.lateral) < 0.82:
 					blocked_ahead = true
-		if edge_urgency <= 0.01 and not blocked_ahead:
+		if edge_urgency <= 0.01 and not blocked_ahead and not funnel_ahead:
 			racer.ai_lane_target = lerpf(racer.ai_lane_target, racer.lateral, minf(1.0, dt * 2.2))
 			scratch.edge_avoid_force = 0.0
 			scratch.edge_steering_active = false
@@ -257,11 +289,11 @@ static func _compute_edge_avoidance_force(
 
 	var safe_min: float = min_lat_left + minf(0.18, inner_span * 0.15)
 	var safe_max: float = max_lat_right - minf(0.18, inner_span * 0.15)
-	var best_target: float = 0.0
+	var best_target: float = sample.width_offset
 
-	if lanes > 1:
-		for l in range(lanes):
-			var raw_center: float = -sample.half_width + (float(l) + 0.5) * lane_w
+	if eff_lanes > 1:
+		for l in range(eff_lanes):
+			var raw_center: float = active_left + (float(l) + 0.5) * lane_w
 			scratch.lane_centers[l] = clampf(raw_center, safe_min, safe_max)
 			scratch.lane_occ[l] = 0.0
 
@@ -270,26 +302,36 @@ static func _compute_edge_avoidance_force(
 			var o_ds: float = scratch.near_ds[m]
 			var prox: float = 1.0 - maxf(0.0, o_ds) / 11.5
 			var prox_w: float = 4.0 + prox * 7.5
-			for l in range(lanes):
+			for l in range(eff_lanes):
 				var lat_gap: float = absf(o_lat - scratch.lane_centers[l])
 				if lat_gap < 0.95:
 					scratch.lane_occ[l] += (1.0 - lat_gap / 0.95) * prox_w
 
 		var best_score: float = INF
-		for l in range(lanes):
+		for l in range(eff_lanes):
 			var cand_lat: float = scratch.lane_centers[l]
-			var is_outer_lane: bool = lanes >= 3 and (l == 0 or l == lanes - 1)
+			var is_outer_lane: bool = eff_lanes >= 3 and (l == 0 or l == eff_lanes - 1)
 			var outer_penalty: float = 1.75 if is_outer_lane else 0.0
 			var move_penalty: float = absf(cand_lat - racer.lateral) * 0.58
-			var score: float = scratch.lane_occ[l] + outer_penalty + move_penalty
+			var funnel_penalty: float = 0.0
+			if funnel_ahead:
+				if cand_lat < funnel_min:
+					funnel_penalty = (funnel_min - cand_lat) * (4.0 + skill * 6.0)
+				elif cand_lat > funnel_max:
+					funnel_penalty = (cand_lat - funnel_max) * (4.0 + skill * 6.0)
+			var score: float = scratch.lane_occ[l] + outer_penalty + move_penalty + funnel_penalty
 			if score < best_score:
 				best_score = score
 				best_target = cand_lat
 
-	racer.ai_lane_target = lerpf(racer.ai_lane_target, best_target, minf(1.0, dt * 4.5))
+	if funnel_ahead:
+		best_target = clampf(best_target, funnel_min, funnel_max)
+
+	var target_blend: float = (2.8 + skill * 3.2) if funnel_ahead else 4.5
+	racer.ai_lane_target = lerpf(racer.ai_lane_target, best_target, minf(1.0, dt * target_blend))
 	var lat_err: float = racer.ai_lane_target - racer.lateral
-	var authority: float = maxf(edge_urgency, 0.45 if blocked_ahead else 0.0)
-	var desired_vel: float = clampf(lat_err * 2.2, -3.0, 3.0)
+	var authority: float = maxf(edge_urgency, maxf(funnel_urgency, 0.45 if blocked_ahead else 0.0))
+	var desired_vel: float = clampf(lat_err * 2.2, -3.4, 3.4)
 	var raw_force: float = (desired_vel - racer.lateral_vel * 0.45) * (2.6 + authority * 3.2) * cfg.edge_avoidance
 	var cap: float = 6.5 * cfg.edge_avoidance
 	scratch.edge_avoid_force = clampf(raw_force, -cap, cap)
@@ -599,7 +641,20 @@ static func _step_on_track_suspension_and_pose(
 		updated.normal = sample.normal
 		updated.right = sample.right
 	else:
-		next_hint = RigidBody.sample_track_frame_into(course, racer.s, updated, hint_lo)
+		next_hint = RigidBody.sample_track_fast_into(course, racer.s, updated, hint_lo)
+		if not updated.is_gap:
+			var post_body_hw: float = 0.36 + (absf(sin(racer.yaw_offset)) * 0.32 if absf(racer.yaw_offset) > 1e-5 else 0.0)
+			var post_bounds: Vector2 = TrackGeometry.compute_lateral_bounds_into(
+				updated, cfg.rail_height, post_body_hw, scratch.rail_geo
+			)
+			if racer.lateral > post_bounds.y:
+				racer.lateral = post_bounds.y
+				if racer.lateral_vel > 0.0:
+					racer.lateral_vel = 0.0
+			elif racer.lateral < post_bounds.x:
+				racer.lateral = post_bounds.x
+				if racer.lateral_vel < 0.0:
+					racer.lateral_vel = 0.0
 	var pitch_sin: float = absf(sin(racer.pitch_offset)) if absf(racer.pitch_offset) > 1e-5 else 0.0
 	var roll_sin: float = absf(sin(racer.roll_offset)) if absf(racer.roll_offset) > 1e-5 else 0.0
 	var body_tilt_clearance: float = minf(0.18, pitch_sin * 0.42 + roll_sin * 0.24)
@@ -680,7 +735,6 @@ static func step_grid_racer_physics(
 	var sc: RigidBody.PhysicsScratch = scratch if scratch != null else RigidBody.get_default_scratch()
 	sc.sync_physics_config_cache(active_cfg)
 
-	racer.just_boosted = false
 	racer.just_landed_impact = 0.0
 	racer.just_splashed = false
 	racer.just_splashed_ocean = false
@@ -805,18 +859,14 @@ static func step_grid_racer_physics(
 		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input)
 		return
 
-	var booster_accel: float = 0.0
-	var was_in_booster: bool = racer.in_booster
+	var stunt_floor_accel: float = 0.0
 	var speed_mult_mod: float = clampf(mod.speed_multiplier, 0.25, 2.0) if mod != null else 1.0
-	racer.in_booster = sample.is_booster and not racer.finished
-	if racer.in_booster:
-		var target_b: float = sample.booster_target_speed * racer.spec.booster_efficiency * active_cfg.booster_strength * speed_mult_mod
-		if racer.speed < target_b:
-			booster_accel = minf(110.0, (target_b - racer.speed) * 9.5 + 34.0)
-		racer.kinetic_charge = minf(1.0, racer.kinetic_charge + dt * 1.1)
-		if not was_in_booster:
-			racer.just_boosted = true
-			racer.pitch_vel -= 1.6
+	if sample.stunt_floor_speed > 0.0 and not racer.finished and not use_brake:
+		var target_floor: float = sample.stunt_floor_speed * speed_mult_mod
+		if racer.speed < target_floor:
+			var deficit: float = target_floor - racer.speed
+			var uphill_comp: float = maxf(0.0, -grav_along_tangent)
+			stunt_floor_accel = minf(38.0, uphill_comp + deficit * 4.5 + 6.0)
 
 	var rolling_resist: float = racer.spec.rolling_coeff * active_cfg.rolling_resistance * maxf(0.0, normal_accel)
 	var effective_drag: float = racer.spec.drag_coeff * active_cfg.air_drag
@@ -824,7 +874,6 @@ static func step_grid_racer_physics(
 		effective_drag *= 0.8
 	if racer.drafting:
 		effective_drag *= 0.78
-		racer.kinetic_charge = minf(1.0, racer.kinetic_charge + dt * 0.22)
 	var aero_drag: float = (effective_drag * racer.speed * absf(racer.speed)) / eff_mass
 
 	_compute_rubber_band_and_min_speed(
@@ -839,17 +888,11 @@ static func step_grid_racer_physics(
 		mod
 	)
 
-	var kinetic_push: float = 0.0
-	if use_tuck and racer.kinetic_charge > 0.02 and not racer.finished and not racer.in_booster:
-		var drain: float = minf(racer.kinetic_charge, dt * 0.35)
-		racer.kinetic_charge -= drain
-		kinetic_push = 3.8 * racer.spec.booster_efficiency
-
-	var boost_accel: float = 0.0
+	var manual_accel: float = 0.0
 	if is_expert and not racer.finished and not use_brake and input.throttle > 0.01:
-		var boost_val: float = clampf(input.throttle, 0.0, 1.0)
+		var throttle_val: float = clampf(input.throttle, 0.0, 1.0)
 		var speed_headroom: float = clampf(1.0 - maxf(0.0, racer.speed - 26.0) / 24.0, 0.18, 1.0)
-		boost_accel = boost_val * 18.0 * racer.spec.booster_efficiency * speed_headroom
+		manual_accel = throttle_val * 18.0 * speed_headroom
 
 	var brake_decel: float = (22.0 if is_expert else 18.0) * racer.spec.lateral_grip if (use_brake and not racer.finished) else 0.0
 	var prev_speed: float = racer.speed
@@ -857,9 +900,8 @@ static func step_grid_racer_physics(
 	var friction_sign: float = sign_vel if absf(racer.speed) > 0.05 else 0.0
 	var total_accel: float = (
 		grav_along_tangent
-		+ booster_accel
-		+ kinetic_push
-		+ boost_accel
+		+ stunt_floor_accel
+		+ manual_accel
 		+ sc.rubber_band_push
 		- sc.leader_trim_drag
 		- friction_sign * (rolling_resist + absf(aero_drag) + brake_decel)
@@ -894,22 +936,11 @@ static func step_grid_racer_physics(
 
 	var body_half_width: float = 0.36 + (absf(sin(racer.yaw_offset)) * 0.32 if absf(racer.yaw_offset) > 1e-5 else 0.0)
 	var rail_geo: TrackGeometry.TrackRailGeometry = sc.rail_geo
-	var max_lat_right: float
-	var min_lat_left: float
-	if not sample.is_loop and absf(sample.bank_angle) >= 1e-5:
-		TrackGeometry.compute_track_rail_geometry_into(sample, active_cfg.rail_height, rail_geo)
-		max_lat_right = rail_geo.max_lat_for_body(body_half_width)
-		min_lat_left = rail_geo.min_lat_for_body(body_half_width)
-	else:
-		var hw: float = sample.half_width
-		var wall_h: float = clampf(active_cfg.rail_height, 0.25, 1.0)
-		rail_geo.bank_angle = 0.0
-		rail_geo.flat_up = sample.normal
-		rail_geo.flat_right = sample.right
-		rail_geo.left_wall_height = wall_h
-		rail_geo.right_wall_height = wall_h
-		max_lat_right = maxf(0.06, hw - body_half_width)
-		min_lat_left = minf(-0.06, -hw + body_half_width)
+	var lat_bounds: Vector2 = TrackGeometry.compute_lateral_bounds_into(
+		sample, active_cfg.rail_height, body_half_width, rail_geo
+	)
+	var min_lat_left: float = lat_bounds.x
+	var max_lat_right: float = lat_bounds.y
 
 	_apply_lateral_and_rail_physics(
 		racer,

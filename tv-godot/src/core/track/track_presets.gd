@@ -39,7 +39,7 @@ const FEATURE_KINDS: PackedStringArray = [
 	"s-chicane",
 	"descending-helix",
 	"loop-combo",
-	"booster-straight",
+	"fast-straight",
 ]
 
 

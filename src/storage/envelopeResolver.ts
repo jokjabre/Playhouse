@@ -166,7 +166,7 @@ export function deriveCustomTrackTraits(customTrack: CustomTrackConfig): string[
   if (customTrack.jumps === 0 && customTrack.loops === 0) {
     traits.push('continuous-road');
   }
-  if (customTrack.straights >= 6 || customTrack.boosters >= 5) {
+  if (customTrack.straights >= 6) {
     traits.push('high-speed');
   }
   return traits;

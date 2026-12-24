@@ -38,7 +38,6 @@ class CameraRacerData extends RefCounted:
 	var diving_to_ocean: bool = false
 	var airborne: bool = false
 	var air_time: float = 0.0
-	var in_booster: bool = false
 
 
 var initialized: bool = false

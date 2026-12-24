@@ -26,15 +26,6 @@ export const SPEED_SLIDERS: SliderRowDef[] = [
     format: (v) => `${v.toFixed(1)} m/s²`,
   },
   {
-    key: 'boosterStrength',
-    label: 'Booster Power',
-    hint: 'Motorized flywheel launch speed',
-    min: 0.5,
-    max: 1.6,
-    step: 0.05,
-    format: (v) => `${Math.round(v * 100)}%`,
-  },
-  {
     key: 'minCarSpeed',
     label: 'Minimum Car Speed',
     hint: 'Triggers catch-up burst below this speed',

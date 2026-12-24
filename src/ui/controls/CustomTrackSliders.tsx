@@ -14,7 +14,7 @@ interface CustomTrackSlidersProps {
   onChangeGuardrails: (safe: boolean) => void;
 }
 
-type FeatureKey = 'hills' | 'jumps' | 'loops' | 'turns' | 'helixes' | 'boosters';
+type FeatureKey = 'hills' | 'jumps' | 'loops' | 'turns' | 'helixes';
 type StepLevel = 'off' | 'some' | 'lots';
 
 const FEATURE_ROWS: ReadonlyArray<{ key: FeatureKey; label: string }> = [
@@ -23,7 +23,6 @@ const FEATURE_ROWS: ReadonlyArray<{ key: FeatureKey; label: string }> = [
   { key: 'loops', label: 'Loops' },
   { key: 'turns', label: 'Curves' },
   { key: 'helixes', label: 'Helixes' },
-  { key: 'boosters', label: 'Boosters' },
 ];
 
 const STEP_LEVELS: ReadonlyArray<{ id: StepLevel; label: string; value: number }> = [
@@ -150,6 +149,31 @@ export function CustomTrackSliders({
           step={1}
           value={Math.max(1, Math.min(10, Math.round(trackLanes)))}
           onChange={(e) => onChangeLanes(Number(e.target.value))}
+          className="sim-slider w-full cursor-pointer"
+        />
+      </div>
+
+      {/* Road Narrowings Intensity (0 = Off .. 10) */}
+      <div className="space-y-1">
+        <div className="flex items-baseline justify-between text-xs">
+          <label htmlFor="workshop-track-narrowings" className="font-semibold text-slate-200">
+            Narrowings
+          </label>
+          <span className="font-telemetry font-bold text-[#FACC15]">
+            {Math.round(customTrack.narrowings ?? 4) <= 0
+              ? 'Off'
+              : `${Math.round(customTrack.narrowings ?? 4)}/10`}
+          </span>
+        </div>
+        <input
+          id="workshop-track-narrowings"
+          data-testid="workshop-track-narrowings"
+          type="range"
+          min={0}
+          max={10}
+          step={1}
+          value={Math.max(0, Math.min(10, Math.round(customTrack.narrowings ?? 4)))}
+          onChange={(e) => onChangeCustomTrack({ narrowings: Number(e.target.value) }, false)}
           className="sim-slider w-full cursor-pointer"
         />
       </div>

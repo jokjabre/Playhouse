@@ -335,8 +335,8 @@ export interface CustomTrackConfig {
   turns: number;
   /** Descending spiral helixes (0..10) */
   helixes: number;
-  /** Flywheel booster gates (0..10) */
-  boosters: number;
+  /** Road narrowing / bottleneck intensity (0..10, 0 = off) */
+  narrowings: number;
   /** Target track length in meters (120..1000) */
   lengthMeters: number;
   /** Macro vertical elevation profile ('any' lets Topology/Stage decide) */
@@ -374,8 +374,6 @@ export interface PhysicsConfig {
   railVaultThreshold: number;
   /** Keep cars inside track side barriers everywhere except jump gaps */
   preventFallOffTrack: boolean;
-  /** Booster target speed multiplier */
-  boosterStrength: number;
   /** Pack clustering rubber-banding (0..1) */
   rubberBanding: number;
   /** Minimum car speed below which catch-up speed burst fires (0 = off) */
@@ -651,7 +649,6 @@ export interface CarPhysicsSpec {
   dragCoeff: number;
   downforceCoeff: number;
   lateralGrip: number;
-  boosterEfficiency: number;
 }
 
 export interface RaceSnapshot {

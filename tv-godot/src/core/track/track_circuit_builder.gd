@@ -20,7 +20,8 @@ static func build_circuit(
 	endcap: FinaleTypes.FinaleEndcapSpec = null,
 	min_length: float = 0.0,
 	max_length: float = 0.0,
-	elevation_profile: String = "rolling"
+	elevation_profile: String = "rolling",
+	narrowings_intensity: int = 4
 ) -> SimTypes.TrackCourseData:
 	var bp := blueprint if blueprint != null else OverSeaBlueprint.create()
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
@@ -56,7 +57,7 @@ static func build_circuit(
 			var normal := Vec3Math.safe_normalize(flat_right.cross(tangent), Vector3.UP)
 			TrackGeometry._push_sample(
 				cursor, course.samples, half_width, pos, tangent, normal,
-				0.0, false, false, false, 0.0
+				0.0, false, false, 0.0
 			)
 		cursor.segment_index += 1
 
@@ -87,7 +88,6 @@ static func build_circuit(
 		fn.curvature_lateral = f0.curvature_lateral
 
 	var total_len: float = course.samples[course.samples.size() - 1].s if not course.samples.is_empty() else 0.0
-	_inject_circuit_boosters(course.samples, course.boosters, total_len, style)
 
 	course.checkpoints.clear()
 	course.checkpoints.append(total_len * 0.25)
@@ -136,6 +136,22 @@ static func build_circuit(
 
 	if build_finale_spur:
 		_attach_finale_spur(course, bp, half_width, endcap)
+
+	var avoid_spur_s: float = course.spur_branch_s if course.finale_spur != null else -1.0
+	var avoid_spur_r: float = (half_width * 2.5 + 14.0) if course.finale_spur != null else 0.0
+	TrackNarrowing.apply_narrowings(
+		course.samples,
+		0,
+		half_width,
+		lanes,
+		narrowings_intensity,
+		p_seed,
+		true,
+		gate_s + 14.0,
+		total_len - 22.0,
+		avoid_spur_s,
+		avoid_spur_r
+	)
 
 	course.chunks = TrackGeometry.build_course_chunks(course)
 	return course
@@ -379,36 +395,6 @@ static func _apply_periodic_banking(
 			smp.right = flat_right
 
 
-static func _inject_circuit_boosters(
-	samples: Array[SimTypes.TrackSampleData],
-	boosters: Array[SimTypes.BoosterPlacementData],
-	total_len: float,
-	style: String
-) -> void:
-	if samples.size() < 20 or total_len < 40.0:
-		return
-	var spacing: float = 75.0 if style == "highway" else (140.0 if style == "twisty" else 95.0)
-	var max_boosters: int = 8 if style == "highway" else 6
-	var booster_count: int = clampi(int(round(total_len / spacing)), 2, max_boosters)
-	var target_spd: float = 26.8 if style == "highway" else (21.5 if style == "twisty" else 23.5)
-	var power: float = 96.0 if style == "highway" else 90.0
-	var half_span: float = 3.4
-	for b_idx in range(booster_count):
-		var s_mid: float = total_len * ((float(b_idx) + 0.35) / float(booster_count))
-		var bp := SimTypes.BoosterPlacementData.new()
-		bp.id = "booster-%d" % (b_idx + 1)
-		bp.s_start = maxf(0.0, s_mid - half_span)
-		bp.s_end = minf(total_len, s_mid + half_span)
-		bp.s_mid = s_mid
-		bp.target_speed = target_spd
-		bp.power = power
-		boosters.append(bp)
-		for smp in samples:
-			if smp.s >= bp.s_start and smp.s <= bp.s_end:
-				smp.is_booster = true
-				smp.booster_target_speed = bp.target_speed
-
-
 static func _attach_finale_spur(
 	course: TrackGeometry.CourseData,
 	bp: LocationBlueprint.LocationSpatialBlueprint,
@@ -517,7 +503,7 @@ static func _append_smooth_spur_span(
 		var normal := Vec3Math.safe_normalize(flat_right.cross(tangent), Vector3.UP)
 		TrackGeometry._push_sample(
 			cursor, samples, half_width, pos, tangent, normal,
-			0.0, false, false, false, 0.0
+			0.0, false, false, 0.0
 		)
 
 	cursor.pos = p1.pos

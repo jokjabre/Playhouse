@@ -123,9 +123,11 @@ static func _collide_deck_and_settle(
 		var pt_h: float = rel_local.dot(pt_sample.normal)
 		var pt_lat: float = rel_local.dot(pt_sample.right)
 		var bank_eff: float = 0.0 if pt_sample.is_loop else pt_sample.bank_angle
-		var pt_floor_half_w: float = pt_sample.half_width / maxf(0.55, cos(bank_eff))
+		var cos_b_eff: float = maxf(0.55, cos(bank_eff))
+		var pt_floor_half_w: float = pt_sample.half_width / cos_b_eff
+		var pt_center_lat: float = pt_sample.width_offset / cos_b_eff
 
-		if absf(pt_lat) <= pt_floor_half_w + 0.06 and pt_h <= 0.035 and pt_h >= -0.62:
+		if absf(pt_lat - pt_center_lat) <= pt_floor_half_w + 0.06 and pt_h <= 0.035 and pt_h >= -0.62:
 			if i < 6:
 				bottom_touching_count += 1
 			contact_sum_x += p_world.x

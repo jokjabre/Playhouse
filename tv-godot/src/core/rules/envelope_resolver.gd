@@ -213,7 +213,7 @@ static func derive_custom_track_traits(custom_track: SceneTypes.CustomTrackData)
 		traits.append("tight-turns")
 	if custom_track.jumps == 0 and custom_track.loops == 0:
 		traits.append("continuous-road")
-	if custom_track.straights >= 6 or custom_track.boosters >= 5:
+	if custom_track.straights >= 6:
 		traits.append("high-speed")
 	return traits
 

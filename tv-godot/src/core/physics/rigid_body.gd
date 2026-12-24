@@ -229,10 +229,10 @@ static func sample_track_fast_into(
 	out_sample.curvature_lateral = lerpf(a.curvature_lateral, b.curvature_lateral, t)
 	out_sample.bank_angle = lerpf(a.bank_angle, b.bank_angle, t)
 	out_sample.half_width = lerpf(a.half_width, b.half_width, t)
+	out_sample.width_offset = lerpf(a.width_offset, b.width_offset, t)
 	out_sample.is_gap = a.is_gap if t < 0.5 else b.is_gap
 	out_sample.is_loop = a.is_loop or b.is_loop
-	out_sample.is_booster = a.is_booster or b.is_booster
-	out_sample.booster_target_speed = maxf(a.booster_target_speed, b.booster_target_speed)
+	out_sample.stunt_floor_speed = maxf(a.stunt_floor_speed, b.stunt_floor_speed)
 	out_sample.segment_index = a.segment_index
 	return lo
 
@@ -431,7 +431,6 @@ static func launch_into_free_flight(
 	racer.air_time = 0.0
 	racer.bounce_count = 0
 	racer.loop_detached = loop_detached
-	racer.in_booster = false
 	racer.normal_offset = 0.0
 	racer.normal_vel = 0.0
 	racer.pos = racer.pos + lift_offset

@@ -284,8 +284,7 @@ func _test_world_prop_shader_and_cutout_include(assert_fn: Callable) -> void:
 	)
 	assert_fn.call(
 		tm.pylon_clip_mat == tm.pier_mat
-		and tm.pier_mat == tm.booster_body_mat
-		and tm.booster_body_mat == tm.gantry_mat
+		and tm.pier_mat == tm.gantry_mat
 		and tm.gantry_mat == tm.buoy_mat
 		and tm.buoy_mat == tm.fence_post_mat,
 		"Vertex-colored opaque track props share a single ShaderMaterial instance"

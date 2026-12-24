@@ -1109,8 +1109,6 @@ func nudge_pack(kind: String) -> bool:
 			r.roll_vel -= dir * 1.4
 		elif clean == "speed-pulse":
 			r.speed = clampf(r.speed + 11.5, 16.0, 58.0)
-			r.kinetic_charge = minf(1.0, r.kinetic_charge + 0.4)
-			r.just_boosted = true
 
 	if nudged_any:
 		pack_nudged.emit(clean)

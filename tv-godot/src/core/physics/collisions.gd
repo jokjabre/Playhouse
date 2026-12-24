@@ -39,7 +39,6 @@ static func _nudge_rail_kick(r: StartingGrid.GridRacerState, idx: int) -> void:
 static func _nudge_speed_pulse(r: StartingGrid.GridRacerState, _idx: int) -> void:
 	if not r.airborne:
 		r.speed = minf(34.0, r.speed + 9.5)
-		r.just_boosted = true
 	else:
 		r.vel = r.vel + r.forward * 8.0
 
@@ -236,8 +235,18 @@ static func _sync_adjusted_grounded_racer(
 		if has_hint:
 			sc.sample_hints[racer_idx] = next_hint
 
-	var max_lat: float = maxf(0.06, smp.half_width - 0.36)
-	racer.lateral = clampf(racer.lateral, -max_lat, max_lat)
+	var body_hw: float = 0.36 + (absf(sin(racer.yaw_offset)) * 0.32 if absf(racer.yaw_offset) > 1e-5 else 0.0)
+	var lat_bounds: Vector2 = TrackGeometry.compute_lateral_bounds_into(
+		smp, 0.62, body_hw, sc.rail_geo
+	)
+	if racer.lateral > lat_bounds.y:
+		racer.lateral = lat_bounds.y
+		if racer.lateral_vel > 0.0:
+			racer.lateral_vel = 0.0
+	elif racer.lateral < lat_bounds.x:
+		racer.lateral = lat_bounds.x
+		if racer.lateral_vel < 0.0:
+			racer.lateral_vel = 0.0
 
 	var pitch_sin: float = absf(sin(racer.pitch_offset)) if absf(racer.pitch_offset) > 1e-5 else 0.0
 	var roll_sin: float = absf(sin(racer.roll_offset)) if absf(racer.roll_offset) > 1e-5 else 0.0

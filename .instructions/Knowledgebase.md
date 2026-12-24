@@ -160,6 +160,25 @@ If an external 3D model is ever required:
     - `ARRAY_COLOR`
     - `ARRAY_INDEX`
 
+### Track Sampling & Narrowing Bounds Parity
+
+- When adding or changing a field on `SimTypes.TrackSampleData`, update all
+  sampling/copy helpers together:
+  - `TrackGeometry.copy_sample_into`
+  - `TrackGeometry.sample_track_at_s_into`
+  - `RigidBody.sample_track_fast_into`
+  - `TrackMeshBuilder._lerp_sample_and_rg` (if it affects geometry)
+- `RigidBody.sample_track_fast_into` writes into reused scratch instances;
+  omitting a field leaves it zero or stale from a previous racer/tick.
+- Compute lateral wall clamp bounds through
+  `TrackGeometry.compute_lateral_bounds_into(...)` in `TrackPhysics`
+  (pre-advance and post-advance after `racer.s` moves) and in
+  `Collisions._sync_adjusted_grounded_racer`.
+- In post-advance pose sync, call `RigidBody.sample_track_fast_into` rather
+  than `sample_track_frame_into` whenever re-clamping lateral position, since
+  `sample_track_frame_into` skips `half_width`, `width_offset`, `bank_angle`,
+  and `is_loop`.
+
 ## 3. Cross-Runtime Extension Checklists
 
 ### Adding or Modifying a Vehicle Chassis ID

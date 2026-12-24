@@ -432,10 +432,6 @@ func update_rolling(
 	_scrub_gain_target = clamped_scrub * 0.32 if (clamped_scrub > 0.05 and not airborne) else 0.0
 
 
-func play_booster_blast() -> void:
-	_play_one_shot(SoundPackRegistry.CLIP_BOOSTER, 0.58, 1.0)
-
-
 func play_jump_whoosh() -> void:
 	_play_one_shot(SoundPackRegistry.CLIP_JUMP, 0.46, 1.0)
 

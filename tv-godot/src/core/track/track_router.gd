@@ -29,7 +29,8 @@ static func build_routed_course(
 	course_name: String = "",
 	subtitle: String = "",
 	difficulty: String = "",
-	endcap: FinaleTypes.FinaleEndcapSpec = null
+	endcap: FinaleTypes.FinaleEndcapSpec = null,
+	narrowings_intensity: int = 4
 ) -> SimTypes.TrackCourseData:
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
 	var half_width: float = TrackGeometry.track_half_width_for_lanes(lanes)
@@ -54,7 +55,6 @@ static func build_routed_course(
 		cursor,
 		[launch_seg],
 		course.samples,
-		course.boosters,
 		course.loops,
 		half_width
 	)
@@ -72,7 +72,7 @@ static func build_routed_course(
 			cursor.pos = lm.entry_pos
 			cursor.yaw = lm.entry_yaw
 			TrackGeometry.append_segments_to_arrays(
-				cursor, lm.required_segments, course.samples, course.boosters, course.loops, half_width
+				cursor, lm.required_segments, course.samples, course.loops, half_width
 			)
 			current_pose = _Pose.make(cursor.pos, cursor.yaw)
 		else:
@@ -100,10 +100,9 @@ static func build_routed_course(
 	# Guarantee exact docking sample at finale_pad.entry_pos & finale_pad.entry_yaw.
 	_ensure_exact_finale_docking(finale_pose, half_width, cursor, course.samples)
 
-	# 4. Curvatures, banking, and evenly spaced boosters.
+	# 4. Curvatures and banking.
 	TrackGeometry.recompute_curvatures(course.samples, 0, false)
 	_apply_smooth_banking(course.samples, half_width)
-	_inject_sample_boosters(course.samples, course.boosters, start_gate_s + 14.0)
 
 	var total_len: float = course.samples[course.samples.size() - 1].s if not course.samples.is_empty() else 0.0
 	course.checkpoints.clear()
@@ -139,6 +138,17 @@ static func build_routed_course(
 	course.is_endless_demo = false
 	course.seed = p_seed
 	course.is_procedural = true
+	TrackNarrowing.apply_narrowings(
+		course.samples,
+		0,
+		half_width,
+		lanes,
+		narrowings_intensity,
+		p_seed,
+		false,
+		start_gate_s + 12.0,
+		total_len - 20.0
+	)
 	if endcap != null:
 		TrackGeometry.apply_end_width_flare(course, endcap.end_width_multiplier, endcap.flare_length)
 		course.finale_arch_inset = endcap.finale_arch_inset
@@ -436,7 +446,7 @@ static func _append_hermite_span(
 		var normal := Vec3Math.safe_normalize(flat_right.cross(tangent), Vector3.UP)
 		TrackGeometry._push_sample(
 			cursor, samples, half_width, pos, tangent, normal,
-			0.0, false, false, false, 0.0
+			0.0, false, false, 0.0
 		)
 
 	cursor.pos = p1.pos
@@ -489,7 +499,7 @@ static func _append_clamped_clear_span(
 		var normal := Vec3Math.safe_normalize(flat_right.cross(tangent), Vector3.UP)
 		TrackGeometry._push_sample(
 			cursor, samples, half_width, pos, tangent, normal,
-			0.0, false, false, false, 0.0
+			0.0, false, false, 0.0
 		)
 
 	cursor.pos = p1.pos
@@ -507,14 +517,14 @@ static func _ensure_exact_finale_docking(
 	if samples.is_empty():
 		TrackGeometry._push_sample(
 			cursor, samples, half_width, finale_pose.pos, target_tangent, Vector3.UP,
-			0.0, false, false, false, 0.0
+			0.0, false, false, 0.0
 		)
 		return
 	var last := samples[samples.size() - 1]
 	if last.pos.distance_to(finale_pose.pos) > 0.05:
 		TrackGeometry._push_sample(
 			cursor, samples, half_width, finale_pose.pos, target_tangent, Vector3.UP,
-			0.0, false, false, false, 0.0
+			0.0, false, false, 0.0
 		)
 		last = samples[samples.size() - 1]
 	last.pos = finale_pose.pos
@@ -617,33 +627,6 @@ static func _apply_smooth_banking(samples: Array[SimTypes.TrackSampleData], half
 			smp.bank_angle = 0.0
 			smp.normal = base_up
 			smp.right = flat_right
-
-
-static func _inject_sample_boosters(
-	samples: Array[SimTypes.TrackSampleData],
-	boosters: Array[SimTypes.BoosterPlacementData],
-	first_allowed_s: float
-) -> void:
-	if samples.size() < 20:
-		return
-	var total_len: float = samples[samples.size() - 1].s
-	var spacing: float = 55.0
-	var next_s: float = maxf(first_allowed_s, 22.0)
-	var half_span: float = 3.2
-	while next_s < total_len - 18.0:
-		var bp := SimTypes.BoosterPlacementData.new()
-		bp.id = "booster-%d" % (boosters.size() + 1)
-		bp.s_start = next_s - half_span
-		bp.s_end = next_s + half_span
-		bp.s_mid = next_s
-		bp.target_speed = 23.0
-		bp.power = 88.0
-		boosters.append(bp)
-		for smp in samples:
-			if smp.s >= bp.s_start and smp.s <= bp.s_end:
-				smp.is_booster = true
-				smp.booster_target_speed = bp.target_speed
-		next_s += spacing
 
 
 static func _hermite_tangent_scale(dist: float) -> float:

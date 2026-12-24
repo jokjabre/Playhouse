@@ -3,7 +3,7 @@ class_name TestPhysics extends RefCounted
 
 
 func run_tests(assert_fn: Callable) -> void:
-	_test_slopes_boosters_and_loop_adhesion(assert_fn)
+	_test_slopes_momentum_floor_and_loop_adhesion(assert_fn)
 	_test_full_body_bumper_collision_and_bounce(assert_fn)
 	_test_crest_airtime_and_rail_vault(assert_fn)
 	_test_ocean_fall_sink_and_respawn(assert_fn)
@@ -42,16 +42,15 @@ func _place_car_at_sample(
 	car.vel = sample.tangent * speed
 
 
-func _test_slopes_boosters_and_loop_adhesion(assert_fn: Callable) -> void:
+func _test_slopes_momentum_floor_and_loop_adhesion(assert_fn: Callable) -> void:
 	var course := TrackGenerator.generate_course("stunts", null, 4, 517331, 2)
 	assert_fn.call(not course.loops.is_empty(), "Stunt track with loop_count=2 must contain loops")
-	assert_fn.call(not course.boosters.is_empty(), "Stunt track must contain flywheel boosters")
 
-	# 1. Downhill slope acceleration
+	# 1. Downhill slope acceleration (natural gravity, no stunt momentum floor)
 	var player := CarPresets.default_player_car()
 	var slope_smp: SimTypes.TrackSampleData = null
 	for smp in course.samples:
-		if smp.s > 13.5 and not smp.is_gap and not smp.is_loop and not smp.is_booster and smp.tangent.y < -0.18:
+		if smp.s > 13.5 and not smp.is_gap and not smp.is_loop and smp.stunt_floor_speed <= 0.0 and smp.tangent.y < -0.18:
 			slope_smp = smp
 			break
 	if slope_smp != null:
@@ -63,27 +62,27 @@ func _test_slopes_boosters_and_loop_adhesion(assert_fn: Callable) -> void:
 			TrackPhysics.step_racer_physics(slope_car, course, slope_input, slope_solo, 1.0 / 60.0, float(step) / 60.0, true)
 		assert_fn.call(slope_car.speed > 10.5, "Car accelerates down slope under gravity (got %.2f)" % slope_car.speed)
 
-	# 2. Flywheel booster gate acceleration
-	var booster := course.boosters[0]
-	var boost_grid := StartingGrid.create_starting_grid(course, player, 1, false)
-	var boost_car := boost_grid[0] as StartingGrid.GridRacerState
-	var pre_boost_smp := TrackGeometry.sample_track_at_s(course, maxf(2.0, booster.s_start - 2.0))
-	_place_car_at_sample(boost_car, pre_boost_smp, 14.0)
+	# 2. Invisible stunt momentum floor before loops lifts slow cars smoothly
+	var floor_smp: SimTypes.TrackSampleData = null
+	for smp in course.samples:
+		if smp.stunt_floor_speed > 15.0 and not smp.is_gap:
+			floor_smp = smp
+			break
+	assert_fn.call(floor_smp != null, "Stunt track defines invisible stunt_floor_speed approach samples before loops/jumps")
+	if floor_smp != null:
+		var floor_car := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
+		_place_car_at_sample(floor_car, floor_smp, 10.0)
+		var peak_floor_speed: float = 0.0
+		var floor_input := _make_empty_input()
+		var solo: Array = [floor_car]
+		for step in range(60):
+			TrackPhysics.step_racer_physics(floor_car, course, floor_input, solo, 1.0 / 60.0, float(step) / 60.0, true)
+			if floor_car.speed > peak_floor_speed:
+				peak_floor_speed = floor_car.speed
+		assert_fn.call(peak_floor_speed > 16.0, "Invisible stunt momentum floor accelerates slow car smoothly (peak=%.2f)" % peak_floor_speed)
 
-	var saw_boost := false
-	var peak_boost_speed: float = 0.0
+	# 3. Full 360 loop traversal under natural momentum + invisible stunt floor
 	var input := _make_empty_input()
-	var solo: Array = [boost_car]
-	for step in range(60):
-		TrackPhysics.step_racer_physics(boost_car, course, input, solo, 1.0 / 60.0, float(step) / 60.0, true)
-		if boost_car.just_boosted or boost_car.in_booster:
-			saw_boost = true
-		if boost_car.speed > peak_boost_speed:
-			peak_boost_speed = boost_car.speed
-	assert_fn.call(saw_boost, "Car should trigger flywheel booster gate")
-	assert_fn.call(peak_boost_speed > 20.0, "Booster gate should accelerate car above entry speed (peak=%.2f)" % peak_boost_speed)
-
-	# 3. Full 360 loop traversal at normal booster speed
 	var loop_def := course.loops[0]
 	var loop_entry_smp := TrackGeometry.sample_track_at_s(course, maxf(2.0, loop_def.s_start - 7.0))
 	var loop_runner := StartingGrid.create_starting_grid(course, player, 1, false)[0] as StartingGrid.GridRacerState
@@ -518,7 +517,6 @@ func _run_rubber_band_pack(course: SimTypes.TrackCourseData, rb: float) -> float
 
 	var cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
 	cfg.gravity = 15.5
-	cfg.booster_strength = 1.0
 	cfg.min_car_speed = 8.0
 	cfg.rubber_banding = rb
 	cfg.side_slide_scale = 0.1

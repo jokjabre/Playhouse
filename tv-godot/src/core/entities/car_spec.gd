@@ -23,7 +23,6 @@ static func derive_car_physics_spec(
 	spec.drag_coeff = maxf(0.0038, p.drag)
 	spec.downforce_coeff = p.downforce
 	spec.lateral_grip = p.grip
-	spec.booster_efficiency = 1.0
 	return spec
 
 

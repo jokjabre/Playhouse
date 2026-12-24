@@ -23,7 +23,6 @@
       "railHeight": 0.87,
       "railVaultThreshold": 12.5,
       "preventFallOffTrack": true,
-      "boosterStrength": 1.35,
       "rubberBanding": 0.9,
       "minCarSpeed": 12.5,
       "trackLanes": 7,
@@ -51,7 +50,7 @@
       "loops": 3,
       "turns": 5,
       "helixes": 2,
-      "boosters": 4,
+      "narrowings": 4,
       "lengthMeters": 340,
       "elevationProfile": "any"
     },
@@ -170,7 +169,7 @@
     {
       "id": "stunts",
       "name": "Stunts",
-      "subtitle": "Multi-loop streaks, flywheel boosters & dramatic sky jumps",
+      "subtitle": "Multi-loop streaks, high momentum & dramatic sky jumps",
       "badge": "Stunts",
       "traits": ["has-loops", "has-jumps", "has-gaps"],
       "autoCameraBias": {
@@ -218,7 +217,7 @@
     {
       "id": "highway",
       "name": "Highway",
-      "subtitle": "Long fast straights, gentle bends & boosters — no jumps or loops",
+      "subtitle": "Long fast straights & sweeping bends — no jumps or loops",
       "badge": "Top Speed",
       "traits": ["continuous-road", "high-speed"],
       "autoCameraBias": {
@@ -1176,7 +1175,7 @@
       "id": "plastic-toy",
       "name": "Plastic Toy Track",
       "shortLabel": "Toy",
-      "description": "Die-cast snap-track clacks, foam flywheel boosters, and toy sirens",
+      "description": "Die-cast snap-track clacks, wind rush, and toy sirens",
       "tags": ["toy", "playful", "default"]
     },
     {
@@ -1216,7 +1215,6 @@
         "bounceRestitution": 0.22,
         "angularDamping": 0.85,
         "flipPrevention": 0.85,
-        "boosterStrength": 1.25,
         "rubberBanding": 0.75,
         "minCarSpeed": 10.5
       }
@@ -1259,7 +1257,6 @@
         "flipPrevention": 0.1,
         "railHeight": 0.84,
         "railVaultThreshold": 20.0,
-        "boosterStrength": 1.25,
         "minCarSpeed": 10.5
       }
     },

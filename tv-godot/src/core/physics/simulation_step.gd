@@ -15,10 +15,8 @@ const FLAG_JUST_RESPAWNED: int = 1 << 7
 const FLAG_DIVING_TO_OCEAN: int = 1 << 8
 const FLAG_IN_WATER: int = 1 << 9
 const FLAG_JUST_SPLASHED: int = 1 << 10
-const FLAG_IN_BOOSTER: int = 1 << 11
 const FLAG_DRAFTING: int = 1 << 12
 const FLAG_RUBBER_BAND_ACTIVE: int = 1 << 13
-const FLAG_JUST_BOOSTED: int = 1 << 14
 const FLAG_FINISHED: int = 1 << 15
 const FLAG_OUTSIDE_BARRIER: int = 1 << 16
 
@@ -437,8 +435,6 @@ static func _step_simulation_core(
 
 		if has_events:
 			var eo: int = i * EVENT_STRIDE
-			if r.just_boosted:
-				buf.events[eo] = 1.0
 			if r.just_landed_impact > buf.events[eo + 1]:
 				buf.events[eo + 1] = r.just_landed_impact
 			if r.just_splashed:
@@ -449,8 +445,6 @@ static func _step_simulation_core(
 				buf.events[eo + 4] = 1.0
 			if r.wall_scrub > buf.events[eo + 5]:
 				buf.events[eo + 5] = r.wall_scrub
-			if r.in_booster and r.speed > 8.0:
-				buf.events[eo + 6] = 1.0
 			if r.drift_intensity > buf.events[eo + 7]:
 				buf.events[eo + 7] = r.drift_intensity
 			if r.just_takedown_impact > buf.events[eo + 8]:
@@ -551,10 +545,8 @@ static func pack_racers_to_buffer_into(racers: Array, buf: StateBuffer) -> State
 		if r.diving_to_ocean: mask |= FLAG_DIVING_TO_OCEAN
 		if r.in_water: mask |= FLAG_IN_WATER
 		if r.just_splashed: mask |= FLAG_JUST_SPLASHED
-		if r.in_booster: mask |= FLAG_IN_BOOSTER
 		if r.drafting: mask |= FLAG_DRAFTING
 		if r.rubber_band_active: mask |= FLAG_RUBBER_BAND_ACTIVE
-		if r.just_boosted: mask |= FLAG_JUST_BOOSTED
 		if r.finished: mask |= FLAG_FINISHED
 		if r.outside_barrier: mask |= FLAG_OUTSIDE_BARRIER
 		out.flags[i] = mask
@@ -618,10 +610,8 @@ static func unpack_racers_from_buffer(
 		r.diving_to_ocean = (mask & FLAG_DIVING_TO_OCEAN) != 0
 		r.in_water = (mask & FLAG_IN_WATER) != 0
 		r.just_splashed = (mask & FLAG_JUST_SPLASHED) != 0
-		r.in_booster = (mask & FLAG_IN_BOOSTER) != 0
 		r.drafting = (mask & FLAG_DRAFTING) != 0
 		r.rubber_band_active = (mask & FLAG_RUBBER_BAND_ACTIVE) != 0
-		r.just_boosted = (mask & FLAG_JUST_BOOSTED) != 0
 		r.finished = (mask & FLAG_FINISHED) != 0
 		r.outside_barrier = (mask & FLAG_OUTSIDE_BARRIER) != 0
 

@@ -30,14 +30,6 @@ func start(camera: Camera3D) -> void:
 	lightbar_mat.shader = CarMeshBuilder.CAR_LIGHTBAR_SHADER
 	_add_warmup_multimesh(root, tiny_quad, lightbar_mat, true, true)
 
-	var pad_mat := ShaderMaterial.new()
-	pad_mat.shader = TrackMaterials.BOOSTER_PAD_SHADER
-	_add_warmup_multimesh(root, tiny_quad, pad_mat, false, false)
-
-	var roller_mat := ShaderMaterial.new()
-	roller_mat.shader = TrackMaterials.BOOSTER_ROLLER_SHADER
-	_add_warmup_multimesh(root, tiny_quad, roller_mat, false, true)
-
 	var barrier_mat := ShaderMaterial.new()
 	barrier_mat.shader = TrackMaterials.SAFETY_BARRIER_SHADER
 	_add_warmup_mesh(root, tiny_quad, barrier_mat)

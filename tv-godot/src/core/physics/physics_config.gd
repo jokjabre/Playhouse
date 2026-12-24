@@ -37,7 +37,6 @@ static func clone_config(src: SceneTypes.PhysicsConfigData) -> SceneTypes.Physic
 	cfg.rail_height = src.rail_height
 	cfg.rail_vault_threshold = src.rail_vault_threshold
 	cfg.prevent_fall_off_track = src.prevent_fall_off_track
-	cfg.booster_strength = src.booster_strength
 	cfg.rubber_banding = src.rubber_banding
 	cfg.min_car_speed = src.min_car_speed
 	cfg.track_lanes = src.track_lanes
@@ -75,7 +74,6 @@ static func sanitize_existing(cfg: SceneTypes.PhysicsConfigData) -> SceneTypes.P
 	out.flip_prevention = _clamp_finite(out.flip_prevention, 0.5, 0.0, 1.0)
 	out.rail_height = _clamp_finite(out.rail_height, 0.87, 0.25, 1.0)
 	out.rail_vault_threshold = _clamp_finite(out.rail_vault_threshold, 12.5, 5.0, 25.0)
-	out.booster_strength = _clamp_finite(out.booster_strength, 1.35, 0.5, 1.6)
 	out.rubber_banding = _clamp_finite(out.rubber_banding, 0.9, 0.0, 1.0)
 	out.min_car_speed = _clamp_finite(out.min_car_speed, 12.5, 0.0, 18.0)
 	out.track_lanes = roundi(_clamp_finite(float(out.track_lanes), 7.0, 1.0, 10.0))

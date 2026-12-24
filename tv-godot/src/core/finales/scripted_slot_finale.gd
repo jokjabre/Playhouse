@@ -52,7 +52,7 @@ func get_endcap_spec(_binding: String = FinaleTypes.BINDING_ADAPTIVE) -> FinaleT
 	spec.endcap_kind = FinaleTypes.ENDCAP_KICKER
 	spec.approach_length = 12.0
 	spec.approach_delta_y = 0.0
-	# Safety floor booster so stalled cars still clear the jump while preserving natural speed variety across rows.
+	# Invisible momentum floor so stalled cars still clear the jump while preserving natural speed variety across rows.
 	spec.approach_boost_speed = 18.5
 	spec.kicker_length = 8.4
 	spec.kicker_rise = 2.6

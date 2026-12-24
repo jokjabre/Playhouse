@@ -155,16 +155,24 @@ static func _tactic_evader(
 	if nearest_pursuer == null:
 		return
 
-	var half_w: float = course.track_half_width if course != null else 2.8
-	var safe_limit: float = maxf(0.4, half_w - 0.55)
+	var safe_min: float = -2.25
+	var safe_max: float = 2.25
+	if course != null and not course.samples.is_empty():
+		var ev_s: float = fposmod(racer.s, course.total_length) if (course.is_closed_loop and course.total_length > 1e-4) else clampf(racer.s, 0.0, course.total_length)
+		TrackGeometry.sample_track_at_s_into(course, ev_s, _lookahead_sample)
+		var ev_hw: float = maxf(0.4, _lookahead_sample.half_width - 0.55)
+		safe_min = _lookahead_sample.width_offset - ev_hw
+		safe_max = _lookahead_sample.width_offset + ev_hw
+	var mid_lat: float = (safe_min + safe_max) * 0.5
+	var half_span: float = maxf(0.35, (safe_max - safe_min) * 0.5)
 	var away_sign: float = 1.0 if (racer.lateral >= nearest_pursuer.lateral) else -1.0
 	var desired_lat: float
 	if away_sign > 0.0:
-		desired_lat = minf(safe_limit, maxf(racer.lateral + 0.85, nearest_pursuer.lateral + 1.85))
+		desired_lat = minf(safe_max, maxf(racer.lateral + 0.85, nearest_pursuer.lateral + 1.85))
 	else:
-		desired_lat = maxf(-safe_limit, minf(racer.lateral - 0.85, nearest_pursuer.lateral - 1.85))
-	if absf(desired_lat - racer.lateral) < 0.2 and absf(racer.lateral) > safe_limit * 0.8:
-		desired_lat = -signf(racer.lateral) * safe_limit * 0.65
+		desired_lat = maxf(safe_min, minf(racer.lateral - 0.85, nearest_pursuer.lateral - 1.85))
+	if absf(desired_lat - racer.lateral) < 0.2 and absf(racer.lateral - mid_lat) > half_span * 0.8:
+		desired_lat = mid_lat - signf(racer.lateral - mid_lat) * half_span * 0.65
 	out_input.steer = clampf((desired_lat - racer.lateral) * 1.25, -1.0, 1.0)
 	out_input.tuck = best_dist < 10.0
 
@@ -184,13 +192,14 @@ static func _tactic_drifter(
 		look_s = fposmod(look_s, course.total_length)
 	TrackGeometry.sample_track_at_s_into(course, look_s, _lookahead_sample)
 	var curv: float = _lookahead_sample.curvature_lateral
-	var half_w: float = maxf(1.2, _lookahead_sample.half_width - 0.65)
+	var half_w: float = maxf(0.65, _lookahead_sample.half_width - 0.65)
+	var rel_lat: float = racer.lateral - _lookahead_sample.width_offset
 	if absf(curv) > 0.008:
 		var corner_steer: float = clampf(curv * 20.0, -1.0, 1.0)
-		var edge_guard: float = -clampf(racer.lateral / half_w, -1.0, 1.0) * 0.35
+		var edge_guard: float = -clampf(rel_lat / half_w, -1.0, 1.0) * 0.35
 		out_input.steer = clampf(corner_steer + edge_guard, -1.0, 1.0)
 	else:
-		out_input.steer = clampf(-racer.lateral * 0.35, -0.45, 0.45)
+		out_input.steer = clampf(-rel_lat * 0.35, -0.45, 0.45)
 
 
 static func _tactic_overtaker(
@@ -224,12 +233,18 @@ static func _tactic_overtaker(
 
 	out_input.tuck = true
 	if best_ds < 7.5:
-		var half_w: float = course.track_half_width if course != null else 2.8
-		var safe_limit: float = maxf(0.5, half_w - 0.55)
-		var room_right: float = safe_limit - blocker.lateral
-		var room_left: float = blocker.lateral + safe_limit
+		var safe_min: float = -2.25
+		var safe_max: float = 2.25
+		if course != null and not course.samples.is_empty():
+			var ov_s: float = fposmod(racer.s + 2.5, course.total_length) if (course.is_closed_loop and course.total_length > 1e-4) else clampf(racer.s + 2.5, 0.0, course.total_length)
+			TrackGeometry.sample_track_at_s_into(course, ov_s, _lookahead_sample)
+			var ov_hw: float = maxf(0.45, _lookahead_sample.half_width - 0.55)
+			safe_min = _lookahead_sample.width_offset - ov_hw
+			safe_max = _lookahead_sample.width_offset + ov_hw
+		var room_right: float = safe_max - blocker.lateral
+		var room_left: float = blocker.lateral - safe_min
 		var pass_dir: float = 1.0 if room_right >= room_left else -1.0
-		var target_lat: float = clampf(blocker.lateral + pass_dir * 1.45, -safe_limit, safe_limit)
+		var target_lat: float = clampf(blocker.lateral + pass_dir * 1.45, safe_min, safe_max)
 		out_input.steer = clampf((target_lat - racer.lateral) * 1.35, -1.0, 1.0)
 
 

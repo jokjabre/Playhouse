@@ -15,7 +15,6 @@ const CLIP_SCRUB: String = "scrub"
 const CLIP_SIREN_POLICE: String = "siren_police"
 const CLIP_SIREN_FIRE: String = "siren_fire"
 const CLIP_SIREN_AMBULANCE: String = "siren_ambulance"
-const CLIP_BOOSTER: String = "booster"
 const CLIP_JUMP: String = "jump"
 const CLIP_LANDING: String = "landing"
 const CLIP_SPLASH: String = "splash"
@@ -40,7 +39,6 @@ const ALL_CLIP_KEYS: Array[String] = [
 	CLIP_SIREN_POLICE,
 	CLIP_SIREN_FIRE,
 	CLIP_SIREN_AMBULANCE,
-	CLIP_BOOSTER,
 	CLIP_JUMP,
 	CLIP_LANDING,
 	CLIP_SPLASH,
@@ -66,7 +64,7 @@ static func _ensure_specs() -> void:
 			"id": "plastic-toy",
 			"name": "Plastic Toy Track",
 			"short_label": "Toy",
-			"description": "Die-cast snap-track clacks, foam flywheel boosters, and toy sirens",
+			"description": "Die-cast snap-track clacks and toy sirens",
 			"roll_body_hz": 370.0,
 			"roll_click_hz": 920.0,
 			"roll_pin_hz": 1880.0,
@@ -77,7 +75,6 @@ static func _ensure_specs() -> void:
 			"wind_fc": 740.0,
 			"scrub_style": "plastic",
 			"siren_style": "toy",
-			"booster_style": "flywheel",
 			"landing_style": "plastic",
 			"splash_style": "toy",
 		},
@@ -96,7 +93,6 @@ static func _ensure_specs() -> void:
 			"wind_fc": 640.0,
 			"scrub_style": "metal",
 			"siren_style": "metal",
-			"booster_style": "flywheel_tight",
 			"landing_style": "metal",
 			"splash_style": "toy",
 		},
@@ -104,7 +100,7 @@ static func _ensure_specs() -> void:
 			"id": "real-cars",
 			"name": "Real Cars",
 			"short_label": "Real",
-			"description": "Exhaust growl, rubber tire road roar, turbo boost, and dual-tone sirens",
+			"description": "Exhaust growl, rubber tire road roar, and dual-tone sirens",
 			"roll_body_hz": 125.0,
 			"roll_click_hz": 420.0,
 			"roll_pin_hz": 780.0,
@@ -115,7 +111,6 @@ static func _ensure_specs() -> void:
 			"wind_fc": 510.0,
 			"scrub_style": "rubber",
 			"siren_style": "real",
-			"booster_style": "turbo",
 			"landing_style": "suspension",
 			"splash_style": "ocean",
 		},
@@ -275,7 +270,6 @@ static func _ensure_clip_bakers() -> void:
 		CLIP_SIREN_POLICE: func(spec: Dictionary) -> AudioStreamWAV: return _bake_siren_loop(spec, "police"),
 		CLIP_SIREN_FIRE: func(spec: Dictionary) -> AudioStreamWAV: return _bake_siren_loop(spec, "fire"),
 		CLIP_SIREN_AMBULANCE: func(spec: Dictionary) -> AudioStreamWAV: return _bake_siren_loop(spec, "ambulance"),
-		CLIP_BOOSTER: func(spec: Dictionary) -> AudioStreamWAV: return _bake_booster_sfx(spec),
 		CLIP_JUMP: func(spec: Dictionary) -> AudioStreamWAV: return _bake_jump_sfx(spec),
 		CLIP_LANDING: func(spec: Dictionary) -> AudioStreamWAV: return _bake_landing_sfx(spec),
 		CLIP_SPLASH: func(spec: Dictionary) -> AudioStreamWAV: return _bake_splash_sfx(spec),
@@ -488,42 +482,6 @@ static func _bake_siren_loop(spec: Dictionary, kind: String) -> AudioStreamWAV:
 	# Smooth 4ms cosine end-taper across loop seam to ensure zero phase jump even when modulated.
 	_taper_loop_seam(buf, mini(96, n / 16))
 	return _encode_wav(buf, true, 0.62)
-
-
-static func _bake_booster_sfx(spec: Dictionary) -> AudioStreamWAV:
-	var dur: float = 0.40
-	var n: int = int(roundf(dur * float(MIX_RATE)))
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-
-	var rng := DeterministicRng.new(3137)
-	var style: String = String(spec["booster_style"])
-	var phase: float = 0.0
-	var sub_phase: float = 0.0
-	var lp: float = 0.0
-
-	for i in range(n):
-		var t: float = float(i) / float(MIX_RATE)
-		var u: float = t / dur
-		var freq: float
-		if style == "turbo":
-			freq = 420.0 + 1150.0 * sin(minf(1.0, u * 1.35) * (PI * 0.5))
-		elif style == "flywheel_tight":
-			freq = lerpf(280.0, 980.0, clampf(u * 2.1, 0.0, 1.0)) * (1.0 - 0.28 * maxf(0.0, u - 0.5))
-		else:
-			# Toy motorized foam flywheel ramp + rubber zip
-			freq = lerpf(230.0, 890.0, clampf(u * 2.4, 0.0, 1.0)) * (1.0 - 0.30 * maxf(0.0, u - 0.45))
-
-		phase = fposmod(phase + freq / float(MIX_RATE), 1.0)
-		sub_phase = fposmod(sub_phase + (freq * 0.5) / float(MIX_RATE), 1.0)
-		var whir: float = (2.0 * phase - 1.0) * 0.40 + (1.0 - 4.0 * absf(sub_phase - 0.5)) * 0.45
-		var snap: float = (rng.next_float() * 2.0 - 1.0) * exp(-t * 11.0)
-		lp += (snap - lp) * 0.32
-		var rubber_zip: float = sin(TAU * 135.0 * t) * exp(-t * 18.0) * 0.35
-		buf[i] = whir * 0.58 + lp * 0.45 + rubber_zip
-
-	_apply_oneshot_envelope(buf, 0.004, 0.05)
-	return _encode_wav(buf, false, 0.84)
 
 
 static func _bake_jump_sfx(spec: Dictionary) -> AudioStreamWAV:

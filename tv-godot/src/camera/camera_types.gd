@@ -116,7 +116,6 @@ class GameplaySharedFrame extends RefCounted:
 	var cam_focus_vel: Vector3 = Vector3.ZERO
 	var cam_focus_s: float = 0.0
 	var cam_focus_speed: float = 0.0
-	var cam_focus_in_booster: bool = false
 	var mobile_portrait: float = 0.0
 	var water_blend: float = 0.0
 	var width_lift: float = 0.0

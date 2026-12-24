@@ -26,7 +26,7 @@ export function sanitizeCustomTrackConfig(
     loops: clampInt(p.loops, base.loops, 0, 10),
     turns: clampInt(p.turns, base.turns, 0, 10),
     helixes: clampInt(p.helixes, base.helixes, 0, 10),
-    boosters: clampInt(p.boosters, base.boosters, 0, 10),
+    narrowings: clampInt(p.narrowings, base.narrowings ?? 4, 0, 10),
     lengthMeters: clampInt(p.lengthMeters, base.lengthMeters, minMeters, maxMeters),
     elevationProfile:
       p.elevationProfile === 'downhill' ||
@@ -72,7 +72,6 @@ export function sanitizePhysicsConfig(
     railHeight: num(p.railHeight, base.railHeight, 0.25, 1.0),
     railVaultThreshold: num(p.railVaultThreshold, base.railVaultThreshold, 5.0, 25.0),
     preventFallOffTrack: bool(p.preventFallOffTrack, base.preventFallOffTrack),
-    boosterStrength: num(p.boosterStrength, base.boosterStrength, 0.5, 1.6),
     rubberBanding: num(p.rubberBanding, base.rubberBanding, 0.0, 1.0),
     minCarSpeed: num(p.minCarSpeed, base.minCarSpeed, 0.0, 18.0),
     trackLanes: Math.round(num(p.trackLanes, base.trackLanes, minLanes, maxLanes)),

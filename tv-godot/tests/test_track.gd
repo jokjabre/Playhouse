@@ -14,6 +14,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_safety_barrier_skips_jump_gaps(assert_fn)
 	_test_endless_stream_advance_and_prune(assert_fn)
 	_test_circuit_smoothness_and_spur_weld(assert_fn)
+	_test_road_narrowings_and_pack_traversal(assert_fn)
 
 
 func _test_presets_and_defaults(assert_fn: Callable) -> void:
@@ -42,7 +43,6 @@ func _test_determinism_across_styles(assert_fn: Callable) -> void:
 		assert_fn.call(c1.loop_count == c2.loop_count, "Determinism loop_count matches for %s" % style_id)
 		assert_fn.call(c1.jump_count == c2.jump_count, "Determinism jump_count matches for %s" % style_id)
 		assert_fn.call(c1.samples.size() == c2.samples.size(), "Determinism sample count matches for %s" % style_id)
-		assert_fn.call(c1.boosters.size() == c2.boosters.size(), "Determinism booster count matches for %s" % style_id)
 		assert_fn.call(c1.splash_zone.center.is_equal_approx(c2.splash_zone.center), "Determinism splash_zone matches for %s" % style_id)
 
 		if not c1.samples.is_empty():
@@ -77,7 +77,12 @@ func _test_canonical_style_invariants(assert_fn: Callable) -> void:
 	assert_fn.call(max_lat_curv > 0.04, "twisty produces sharp corner curvature (got %.4f)" % max_lat_curv)
 
 	var highway := TrackGenerator.generate_course("highway", null, 4, 424242)
-	assert_fn.call(highway.boosters.size() >= 3, "highway includes frequent boosters (got %d)" % highway.boosters.size())
+	var highway_has_floor := false
+	for smp in highway.samples:
+		if smp.stunt_floor_speed > 0.0 and smp.s < highway.total_length - 40.0:
+			highway_has_floor = true
+			break
+	assert_fn.call(not highway_has_floor, "highway uses pure natural momentum without mid-course stunt floors")
 
 
 func _test_marathon_elevation_and_widths(assert_fn: Callable) -> void:
@@ -228,7 +233,6 @@ func _test_rail_geometry_and_chunks(assert_fn: Callable) -> void:
 
 	for chunk in chunks:
 		assert_fn.call(chunk.sample_start_index >= 0 and chunk.sample_end_index < narrow.samples.size(), "Chunk sample indices within bounds")
-		assert_fn.call(chunk.booster_start_index <= chunk.booster_end_index and chunk.booster_end_index <= narrow.boosters.size(), "Chunk booster indices valid")
 		assert_fn.call(chunk.loop_start_index <= chunk.loop_end_index and chunk.loop_end_index <= narrow.loops.size(), "Chunk loop indices valid")
 
 	var banked_smp: SimTypes.TrackSampleData = narrow.samples[0]
@@ -268,7 +272,6 @@ func _test_endless_stream_advance_and_prune(assert_fn: Callable) -> void:
 
 	for c in active_chunks:
 		assert_fn.call(c.sample_start_index >= 0 and c.sample_end_index < endless.samples.size(), "Pruned chunk sample indices stay aligned")
-		assert_fn.call(c.booster_start_index >= 0 and c.booster_end_index <= endless.boosters.size(), "Pruned chunk booster indices stay aligned")
 		assert_fn.call(c.loop_start_index >= 0 and c.loop_end_index <= endless.loops.size(), "Pruned chunk loop indices stay aligned")
 		assert_fn.call(absf(endless.samples[c.sample_start_index].s - c.s_start) < 1e-3, "Pruned chunk s_start matches sample s")
 
@@ -552,3 +555,190 @@ func _test_circuit_smoothness_and_spur_weld(assert_fn: Callable) -> void:
 		max_spur_db < 0.035,
 		"Circuit finale spur levels banking smoothly from parent circuit (max_spur_db=%.4f rad)" % max_spur_db
 	)
+
+
+func _test_road_narrowings_and_pack_traversal(assert_fn: Callable) -> void:
+	var cfg_off := TrackPresets.get_fallback_custom_track()
+	cfg_off.narrowings = 0
+	var off_course := TrackGenerator.generate_course("stunts", cfg_off, 6, 444555, 1)
+	var off_base_hw: float = off_course.track_half_width
+	var off_any_narrowed := false
+	for smp in off_course.samples:
+		if absf(smp.half_width - off_base_hw) > 1e-4 or absf(smp.width_offset) > 1e-4:
+			off_any_narrowed = true
+			break
+	assert_fn.call(not off_any_narrowed, "narrowings=0 keeps every sample at uniform full width and zero offset")
+
+	var cfg_on := TrackPresets.get_fallback_custom_track()
+	cfg_on.narrowings = 7
+	var c1 := TrackGenerator.generate_course("mixed", cfg_on, 6, 444555, 1)
+	var c2 := TrackGenerator.generate_course("mixed", cfg_on, 6, 444555, 1)
+	var base_hw: float = c1.track_half_width
+	var narrowed_count: int = 0
+	var offset_count: int = 0
+	var out_of_bounds := false
+	var protected_violated := false
+	var mismatch_det := false
+
+	for i in range(c1.samples.size()):
+		var s1 := c1.samples[i]
+		var s2 := c2.samples[i]
+		if absf(s1.half_width - s2.half_width) > 1e-5 or absf(s1.width_offset - s2.width_offset) > 1e-5:
+			mismatch_det = true
+		var is_narrow: bool = s1.half_width < base_hw - 0.05
+		if is_narrow:
+			narrowed_count += 1
+			if absf(s1.width_offset) > 0.1:
+				offset_count += 1
+			if s1.is_gap or s1.is_loop or s1.stunt_floor_speed > 0.0 or s1.s < c1.start_gate_s + 13.5 or s1.s > c1.total_length - 27.5:
+				protected_violated = true
+		if (s1.width_offset - s1.half_width) < -base_hw - 1e-3 or (s1.width_offset + s1.half_width) > base_hw + 1e-3:
+			out_of_bounds = true
+
+	assert_fn.call(not mismatch_det, "Road narrowings are deterministic across identical seeds")
+	assert_fn.call(narrowed_count > 10, "narrowings=7 on 6-lane course produces narrowing samples (got %d)" % narrowed_count)
+	assert_fn.call(offset_count > 0, "6-lane track narrowings include asymmetric off-center lane windows")
+	assert_fn.call(not out_of_bounds, "All narrowed deck edges stay strictly inside original base track bounds")
+	assert_fn.call(not protected_violated, "Protected start, loop, jump, stunt-floor, and finale zones stay full width")
+
+	# Closed circuit preserves start/finish seam width.
+	var circ := TrackGenerator.generate_course("flow", cfg_on, 6, 99123, 0, "", "", "", "", null, "circuit")
+	var f0 := circ.samples[0]
+	var fn := circ.samples[circ.samples.size() - 1]
+	assert_fn.call(
+		absf(f0.half_width - circ.track_half_width) < 1e-4 and absf(fn.half_width - circ.track_half_width) < 1e-4,
+		"Closed circuit start/finish seam stays full width when narrowings enabled"
+	)
+
+	# Multi-car pack traversal through narrowed 6-lane course stays contained inside asymmetric walls.
+	var player := CarPresets.default_player_car()
+	var racers := StartingGrid.create_starting_grid(c1, player, 6, false)
+	var input := SimTypes.ControlInputData.new()
+	var escaped_wall := false
+	var bad_state := false
+	var cfg_phys := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	var dt: float = 1.0 / 60.0
+	var pack_scratch := RigidBody.PhysicsScratch.new()
+	for step in range(240):
+		for ri in range(racers.size()):
+			var r := racers[ri] as StartingGrid.GridRacerState
+			TrackPhysics.step_racer_physics(r, c1, input, racers, dt, float(step) * dt, true, cfg_phys, null, ri, pack_scratch)
+		Collisions.resolve_pack_collisions(racers, cfg_phys, null, pack_scratch, null, null, null, null, c1)
+		for ri in range(racers.size()):
+			var r := racers[ri] as StartingGrid.GridRacerState
+			if not is_finite(r.s) or not is_finite(r.lateral) or not is_finite(r.speed):
+				bad_state = true
+			if not r.airborne and not r.in_ocean and not r.waiting_to_start:
+				var smp := TrackGeometry.sample_track_at_s(c1, r.s)
+				if r.lateral < (smp.width_offset - smp.half_width) - 0.15 or r.lateral > (smp.width_offset + smp.half_width) + 0.15:
+					escaped_wall = true
+	assert_fn.call(not bad_state, "Pack traversing narrowed 6-lane track maintains finite speed/position")
+	assert_fn.call(not escaped_wall, "On-track racers stay contained inside asymmetric narrowed walls")
+
+	# Direct regression: RigidBody.sample_track_fast_into must copy/interpolate width_offset
+	# even when reusing a scratch sample with a stale non-zero width_offset.
+	var probe_off: SimTypes.TrackSampleData = null
+	var probe_idx: int = -1
+	for i in range(1, c1.samples.size() - 1):
+		if c1.samples[i].half_width < base_hw - 0.1 and absf(c1.samples[i].width_offset) > 0.5:
+			probe_off = c1.samples[i]
+			probe_idx = i
+			break
+	assert_fn.call(probe_off != null, "Found asymmetric narrowed sample for fast-sampler regression test")
+	if probe_off != null:
+		var mid_s: float = (probe_off.s + c1.samples[probe_idx + 1].s) * 0.5
+		var ref_smp := TrackGeometry.sample_track_at_s(c1, mid_s)
+		var fast_smp := SimTypes.TrackSampleData.new()
+		fast_smp.width_offset = 99.0
+		RigidBody.sample_track_fast_into(c1, mid_s, fast_smp, -1)
+		assert_fn.call(
+			absf(fast_smp.width_offset - ref_smp.width_offset) < 1e-4,
+			"sample_track_fast_into matches sample_track_at_s width_offset (got %.4f, expected %.4f)" % [fast_smp.width_offset, ref_smp.width_offset]
+		)
+		fast_smp.width_offset = 99.0
+		RigidBody.sample_track_fast_into(c1, c1.samples[0].s - 1.0, fast_smp, -1)
+		assert_fn.call(
+			absf(fast_smp.width_offset - c1.samples[0].width_offset) < 1e-4,
+			"sample_track_fast_into copies width_offset on start-clamp branch"
+		)
+		fast_smp.width_offset = 99.0
+		RigidBody.sample_track_fast_into(c1, c1.total_length + 1.0, fast_smp, -1)
+		assert_fn.call(
+			absf(fast_smp.width_offset - c1.samples[c1.samples.size() - 1].width_offset) < 1e-4,
+			"sample_track_fast_into copies width_offset on end-clamp branch"
+		)
+
+		# High-speed car pushed hard into BOTH walls across the off-center narrowing taper.
+		var scratch_pin := RigidBody.PhysicsScratch.new()
+		var pin_start_s: float = maxf(2.0, probe_off.s - 20.0)
+		var pin_end_s: float = minf(c1.total_length - 5.0, probe_off.s + 26.0)
+		var wall_pin_escaped := false
+		var world_pin_escaped := false
+		var cfg_walled := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+		cfg_walled.prevent_fall_off_track = true
+		for side in [-1.0, 1.0]:
+			var pin_racers := StartingGrid.create_starting_grid(c1, player, 1, false)
+			var pr := pin_racers[0] as StartingGrid.GridRacerState
+			pr.waiting_to_start = false
+			pr.s = pin_start_s
+			pr.total_s = pin_start_s
+			pr.speed = 38.0
+			pr.lateral = side * (base_hw - 0.5)
+			pr.lateral_vel = side * 6.0
+			var pin_input := SimTypes.ControlInputData.new()
+			pin_input.drive_mode = "expert"
+			pin_input.throttle = true
+			pin_input.steer = side
+			for step in range(90):
+				if pr.s >= pin_end_s or pr.airborne or pr.crossed_finale:
+					break
+				TrackPhysics.step_racer_physics(pr, c1, pin_input, pin_racers, dt, float(step) * dt, true, cfg_walled, null, 0, scratch_pin)
+				var smp_now := TrackGeometry.sample_track_at_s(c1, pr.s)
+				if smp_now.is_gap:
+					continue
+				var cos_b: float = maxf(0.55, cos(0.0 if smp_now.is_loop else clampf(smp_now.bank_angle, -0.78, 0.78)))
+				var left_lim: float = (smp_now.width_offset - smp_now.half_width) / cos_b
+				var right_lim: float = (smp_now.width_offset + smp_now.half_width) / cos_b
+				if pr.lateral < left_lim - 0.02 or pr.lateral > right_lim + 0.02:
+					wall_pin_escaped = true
+				var world_lat: float = (pr.pos - smp_now.pos).dot(smp_now.right)
+				if world_lat < left_lim - 0.04 or world_lat > right_lim + 0.04:
+					world_pin_escaped = true
+		assert_fn.call(not wall_pin_escaped, "High-speed car steered hard into asymmetric narrowing stays inside wall lateral bounds")
+		assert_fn.call(not world_pin_escaped, "High-speed car world position stays inside rendered asymmetric narrowing walls")
+
+	# Two cars colliding side-by-side in an off-center 1-lane chute must remain strictly inside the chute walls.
+	var chute_course := SimTypes.TrackCourseData.new()
+	chute_course.total_length = 40.0
+	chute_course.track_half_width = 4.2
+	for k in range(21):
+		var cs := SimTypes.TrackSampleData.new()
+		cs.s = float(k) * 2.0
+		cs.pos = Vector3(0.0, 2.0, cs.s)
+		cs.tangent = Vector3(0.0, 0.0, 1.0)
+		cs.normal = Vector3(0.0, 1.0, 0.0)
+		cs.right = Vector3(-1.0, 0.0, 0.0)
+		cs.half_width = 0.7
+		cs.width_offset = 2.8
+		chute_course.samples.append(cs)
+	var chute_racers := StartingGrid.create_starting_grid(chute_course, player, 2, false)
+	var ca := chute_racers[0] as StartingGrid.GridRacerState
+	var cb := chute_racers[1] as StartingGrid.GridRacerState
+	ca.waiting_to_start = false
+	cb.waiting_to_start = false
+	ca.s = 20.0
+	cb.s = 20.1
+	ca.lateral = 2.65
+	cb.lateral = 2.95
+	ca.speed = 20.0
+	cb.speed = 20.0
+	var chute_scratch := RigidBody.PhysicsScratch.new()
+	Collisions.resolve_pack_collisions(chute_racers, cfg_phys, null, chute_scratch, null, null, null, null, chute_course)
+	var chute_left: float = 2.8 - 0.7
+	var chute_right: float = 2.8 + 0.7
+	assert_fn.call(
+		ca.lateral >= chute_left and ca.lateral <= chute_right and cb.lateral >= chute_left and cb.lateral <= chute_right,
+		"Side-by-side collision inside off-center 1-lane chute keeps both cars inside rendered walls (a=%.3f, b=%.3f, bounds=[%.2f, %.2f])" % [ca.lateral, cb.lateral, chute_left, chute_right]
+	)
+
+

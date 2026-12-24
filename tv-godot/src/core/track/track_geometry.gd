@@ -10,9 +10,8 @@ class SegmentDef extends RefCounted:
 	var kind: String = "straight"
 	var length: float = 0.0
 	var delta_y: float = 0.0
-	var has_booster: bool = false
-	var booster_target_speed: float = 0.0
-	var booster_power: float = 85.0
+	## Physics-only invisible momentum floor speed (m/s) applied on stunt/finale approaches (0 = off).
+	var stunt_floor_speed: float = 0.0
 	var radius: float = 0.0
 	var angle_deg: float = 0.0
 	var bank_deg: float = 0.0
@@ -24,15 +23,13 @@ class SegmentDef extends RefCounted:
 	var landing_drop: float = 0.0
 	var rise: float = 0.0
 
-	static func make_straight(len_m: float, dy: float = 0.0, boost_target: float = -1.0, boost_power: float = 85.0) -> SegmentDef:
+	static func make_straight(len_m: float, dy: float = 0.0, p_stunt_floor: float = -1.0) -> SegmentDef:
 		var seg := SegmentDef.new()
 		seg.kind = "straight"
 		seg.length = len_m
 		seg.delta_y = dy
-		if boost_target > 0.0:
-			seg.has_booster = true
-			seg.booster_target_speed = boost_target
-			seg.booster_power = boost_power
+		if p_stunt_floor > 0.0:
+			seg.stunt_floor_speed = p_stunt_floor
 		return seg
 
 	static func make_turn(rad: float, ang_deg: float, dy: float = 0.0, bank_d: float = 0.0) -> SegmentDef:
@@ -61,15 +58,13 @@ class SegmentDef extends RefCounted:
 		seg.landing_drop = l_drop
 		return seg
 
-	static func make_kicker(len_m: float, k_rise: float, boost_target: float = -1.0, boost_power: float = 88.0) -> SegmentDef:
+	static func make_kicker(len_m: float, k_rise: float, p_stunt_floor: float = -1.0) -> SegmentDef:
 		var seg := SegmentDef.new()
 		seg.kind = "kicker"
 		seg.length = len_m
 		seg.rise = k_rise
-		if boost_target > 0.0:
-			seg.has_booster = true
-			seg.booster_target_speed = boost_target
-			seg.booster_power = boost_power
+		if p_stunt_floor > 0.0:
+			seg.stunt_floor_speed = p_stunt_floor
 		return seg
 
 
@@ -130,16 +125,21 @@ class TrackRailGeometry extends RefCounted:
 	var left_wall_height: float = 0.62
 	var right_wall_height: float = 0.62
 	var _half_width: float = 1.4
+	var _width_offset: float = 0.0
 	var _cos_b: float = 1.0
 	var _sin_b: float = 0.0
 
 	func min_lat_for_body(body_half_width: float) -> float:
 		var num := _half_width - CAR_ROOF_H * maxf(0.0, _sin_b)
-		return minf(-0.06, -num / maxf(0.55, _cos_b) + body_half_width)
+		var left_bound: float = (_width_offset - num) / maxf(0.55, _cos_b) + body_half_width
+		var center_lat: float = _width_offset / maxf(0.55, _cos_b)
+		return minf(center_lat - 0.06, left_bound)
 
 	func max_lat_for_body(body_half_width: float) -> float:
 		var num := _half_width - CAR_ROOF_H * maxf(0.0, -_sin_b)
-		return maxf(0.06, num / maxf(0.55, _cos_b) - body_half_width)
+		var right_bound: float = (_width_offset + num) / maxf(0.55, _cos_b) - body_half_width
+		var center_lat: float = _width_offset / maxf(0.55, _cos_b)
+		return maxf(center_lat + 0.06, right_bound)
 
 
 class _SegmentDispatcher extends RefCounted:
@@ -158,20 +158,18 @@ class _SegmentDispatcher extends RefCounted:
 		seg: SegmentDef,
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
-		boosters: Array[SimTypes.BoosterPlacementData],
 		loops: Array[SimTypes.LoopPlacementData],
 		half_width: float
 	) -> int:
 		if not handlers.has(seg.kind):
 			return 0
 		var fn: Callable = handlers[seg.kind]
-		return int(fn.call(seg, cursor, samples, boosters, loops, half_width))
+		return int(fn.call(seg, cursor, samples, loops, half_width))
 
 	func _append_straight(
 		seg: SegmentDef,
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
-		boosters: Array[SimTypes.BoosterPlacementData],
 		_loops: Array[SimTypes.LoopPlacementData],
 		half_width: float
 	) -> int:
@@ -184,12 +182,7 @@ class _SegmentDispatcher extends RefCounted:
 		var len_m: float = maxf(2.0, seg.length)
 		var steps: int = maxi(8, int(ceil(len_m / 0.6)))
 		var dy: float = seg.delta_y
-		var s_start_orig: float = cursor.s
-		var is_boost: bool = seg.has_booster
-		var boost_target: float = seg.booster_target_speed if is_boost else 0.0
-		var half_boost_span: float = minf(0.36, 4.2 / len_m)
-		var u_boost_start: float = 0.5 - half_boost_span
-		var u_boost_end: float = 0.5 + half_boost_span
+		var floor_spd: float = maxf(0.0, seg.stunt_floor_speed)
 		var right_v := Vector3(right_x, 0.0, right_z)
 
 		for i in range(steps + 1):
@@ -204,19 +197,8 @@ class _SegmentDispatcher extends RefCounted:
 			var normal := Vec3Math.safe_normalize(right_v.cross(tangent), Vector3.UP)
 			TrackGeometry._push_sample(
 				cursor, samples, half_width, pos, tangent, normal,
-				0.0, false, false, is_boost and u >= u_boost_start and u <= u_boost_end, boost_target
+				0.0, false, false, floor_spd if (floor_spd > 0.0 and u >= 0.1) else 0.0
 			)
-
-		if seg.has_booster:
-			var s_end: float = cursor.s
-			var bp := SimTypes.BoosterPlacementData.new()
-			bp.id = "booster-%d" % (boosters.size() + 1)
-			bp.s_start = lerpf(s_start_orig, s_end, u_boost_start)
-			bp.s_end = lerpf(s_start_orig, s_end, u_boost_end)
-			bp.s_mid = lerpf(s_start_orig, s_end, 0.5)
-			bp.target_speed = seg.booster_target_speed
-			bp.power = seg.booster_power
-			boosters.append(bp)
 
 		cursor.pos = Vector3(start_pos.x + fwd_x * len_m, start_pos.y + dy, start_pos.z + fwd_z * len_m)
 		return 0
@@ -225,7 +207,6 @@ class _SegmentDispatcher extends RefCounted:
 		seg: SegmentDef,
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
-		_boosters: Array[SimTypes.BoosterPlacementData],
 		_loops: Array[SimTypes.LoopPlacementData],
 		half_width: float
 	) -> int:
@@ -275,7 +256,7 @@ class _SegmentDispatcher extends RefCounted:
 
 			TrackGeometry._push_sample(
 				cursor, samples, half_width, Vector3(x, y, z), tangent, banked_normal,
-				turn_sign * bank, false, false, false, 0.0
+				turn_sign * bank, false, false, 0.0
 			)
 
 		var end_theta: float = start_radial_angle + turn_sign * abs_angle
@@ -291,7 +272,6 @@ class _SegmentDispatcher extends RefCounted:
 		seg: SegmentDef,
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
-		_boosters: Array[SimTypes.BoosterPlacementData],
 		loops: Array[SimTypes.LoopPlacementData],
 		half_width: float
 	) -> int:
@@ -339,7 +319,7 @@ class _SegmentDispatcher extends RefCounted:
 			var inward := Vector3(-fwd.x * sin(phi), cos(phi), -fwd.z * sin(phi))
 			TrackGeometry._push_sample(
 				cursor, samples, half_width, pos, tangent, inward,
-				0.0, false, true, false, 0.0
+				0.0, false, true, 0.0
 			)
 
 		var lp := SimTypes.LoopPlacementData.new()
@@ -363,7 +343,6 @@ class _SegmentDispatcher extends RefCounted:
 		seg: SegmentDef,
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
-		_boosters: Array[SimTypes.BoosterPlacementData],
 		_loops: Array[SimTypes.LoopPlacementData],
 		half_width: float
 	) -> int:
@@ -383,7 +362,7 @@ class _SegmentDispatcher extends RefCounted:
 			var pos := Vector3(start_pos.x + fwd_x * h, y, start_pos.z + fwd_z * h)
 			var tangent := Vec3Math.safe_normalize(Vector3(fwd_x, dydh, fwd_z), Vector3.UP)
 			var normal := Vec3Math.safe_normalize(right_v.cross(tangent), Vector3.UP)
-			TrackGeometry._push_sample(cursor, samples, half_width, pos, tangent, normal, 0.0, false, false, false, 0.0)
+			TrackGeometry._push_sample(cursor, samples, half_width, pos, tangent, normal, 0.0, false, false, 0.0)
 
 		var lip_pos := Vector3(
 			start_pos.x + fwd_x * seg.ramp_length,
@@ -418,7 +397,7 @@ class _SegmentDispatcher extends RefCounted:
 			var pos := Vector3(lip_pos.x + fwd_x * h, arc_y, lip_pos.z + fwd_z * h)
 			var tangent := Vec3Math.safe_normalize(Vector3(fwd_x, dydh, fwd_z), Vector3.UP)
 			var normal := Vec3Math.safe_normalize(right_v.cross(tangent), Vector3.UP)
-			TrackGeometry._push_sample(cursor, samples, half_width, pos, tangent, normal, 0.0, true, false, false, 0.0)
+			TrackGeometry._push_sample(cursor, samples, half_width, pos, tangent, normal, 0.0, true, false, 0.0)
 
 		var land_start_pos := Vector3(
 			lip_pos.x + fwd_x * seg.gap_length,
@@ -439,7 +418,7 @@ class _SegmentDispatcher extends RefCounted:
 			var pos := Vector3(land_start_pos.x + fwd_x * h, y, land_start_pos.z + fwd_z * h)
 			var tangent := Vec3Math.safe_normalize(Vector3(fwd_x, dydh, fwd_z), Vector3.UP)
 			var normal := Vec3Math.safe_normalize(right_v.cross(tangent), Vector3.UP)
-			TrackGeometry._push_sample(cursor, samples, half_width, pos, tangent, normal, 0.0, false, false, false, 0.0)
+			TrackGeometry._push_sample(cursor, samples, half_width, pos, tangent, normal, 0.0, false, false, 0.0)
 
 		cursor.pos = Vector3(
 			land_start_pos.x + fwd_x * seg.landing_length,
@@ -452,7 +431,6 @@ class _SegmentDispatcher extends RefCounted:
 		seg: SegmentDef,
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
-		boosters: Array[SimTypes.BoosterPlacementData],
 		_loops: Array[SimTypes.LoopPlacementData],
 		half_width: float
 	) -> int:
@@ -464,9 +442,7 @@ class _SegmentDispatcher extends RefCounted:
 		var len_m: float = maxf(3.5, seg.length)
 		var rise: float = maxf(0.2, seg.rise)
 		var steps: int = maxi(10, int(ceil(len_m / 0.45)))
-		var s_start: float = cursor.s
-		var is_boost: bool = seg.has_booster
-		var boost_target: float = seg.booster_target_speed if is_boost else 0.0
+		var floor_spd: float = maxf(0.0, seg.stunt_floor_speed)
 
 		for i in range(steps + 1):
 			if i == 0 and not samples.is_empty():
@@ -480,19 +456,8 @@ class _SegmentDispatcher extends RefCounted:
 			var normal := Vec3Math.safe_normalize(right_v.cross(tangent), Vector3.UP)
 			TrackGeometry._push_sample(
 				cursor, samples, half_width, pos, tangent, normal,
-				0.0, false, false, is_boost and u <= 0.65, boost_target
+				0.0, false, false, floor_spd if (floor_spd > 0.0 and u <= 0.65) else 0.0
 			)
-
-		if seg.has_booster:
-			var s_end: float = cursor.s
-			var bp := SimTypes.BoosterPlacementData.new()
-			bp.id = "booster-%d" % (boosters.size() + 1)
-			bp.s_start = s_start
-			bp.s_end = lerpf(s_start, s_end, 0.65)
-			bp.s_mid = lerpf(s_start, s_end, 0.32)
-			bp.target_speed = seg.booster_target_speed
-			bp.power = seg.booster_power
-			boosters.append(bp)
 
 		cursor.pos = Vector3(start_pos.x + fwd_x * len_m, start_pos.y + rise, start_pos.z + fwd_z * len_m)
 		return 1
@@ -546,32 +511,6 @@ static func _segment_length(seg: SegmentDef) -> float:
 	return seg.ramp_length + seg.gap_length + seg.landing_length
 
 
-static func inject_mid_segment_boosters(segments: Array[SegmentDef], skip_leading_count: int = 1) -> void:
-	var dist_since_booster: float = 45.0
-	for i in range(segments.size()):
-		var seg := segments[i]
-		var seg_len: float = _segment_length(seg)
-
-		if seg.kind == "straight" and seg.has_booster:
-			dist_since_booster = 0.0
-			continue
-		if i < skip_leading_count:
-			dist_since_booster += seg_len
-			continue
-		if seg.kind == "straight":
-			var dy: float = seg.delta_y
-			var is_long_straight: bool = seg.length >= 16.5 and dist_since_booster >= 38.0
-			var is_hill_climb: bool = dy >= 1.0 and seg.length >= 7.5 and dist_since_booster >= 22.0
-			var is_long_dry_run: bool = seg.length >= 11.0 and dy > -3.2 and dist_since_booster >= 65.0
-			if is_long_straight or is_hill_climb or is_long_dry_run:
-				seg.has_booster = true
-				seg.booster_target_speed = 21.5 if is_hill_climb else 22.0
-				seg.booster_power = 88.0 if is_hill_climb else 84.0
-				dist_since_booster = 0.0
-				continue
-		dist_since_booster += seg_len
-
-
 static func _push_sample(
 	cursor: BuilderCursor,
 	samples: Array[SimTypes.TrackSampleData],
@@ -582,8 +521,7 @@ static func _push_sample(
 	bank_angle: float,
 	is_gap: bool,
 	is_loop: bool,
-	is_booster: bool,
-	booster_target_speed: float
+	stunt_floor_speed: float
 ) -> void:
 	var tangent := Vec3Math.safe_normalize(tangent_raw, Vector3.UP)
 	var n_proj: Vector3 = normal_raw - tangent * normal_raw.dot(tangent)
@@ -609,8 +547,7 @@ static func _push_sample(
 	smp.half_width = half_width
 	smp.is_gap = is_gap
 	smp.is_loop = is_loop
-	smp.is_booster = is_booster
-	smp.booster_target_speed = booster_target_speed
+	smp.stunt_floor_speed = stunt_floor_speed
 	smp.segment_index = cursor.segment_index
 	samples.append(smp)
 
@@ -619,14 +556,13 @@ static func append_segments_to_arrays(
 	cursor: BuilderCursor,
 	segments: Array[SegmentDef],
 	samples: Array[SimTypes.TrackSampleData],
-	boosters: Array[SimTypes.BoosterPlacementData],
 	loops: Array[SimTypes.LoopPlacementData],
 	half_width: float = 1.4
 ) -> int:
 	var jumps_added: int = 0
 	var dispatcher := _get_dispatcher()
 	for seg in segments:
-		jumps_added += dispatcher.dispatch(seg, cursor, samples, boosters, loops, half_width)
+		jumps_added += dispatcher.dispatch(seg, cursor, samples, loops, half_width)
 		cursor.segment_index += 1
 	return jumps_added
 
@@ -689,9 +625,7 @@ static func build_course_chunks(course: SimTypes.TrackCourseData) -> Array[SimTy
 
 	var start_idx: int = 0
 	var chunk_id: int = 0
-	var b_cursor: int = 0
 	var l_cursor: int = 0
-	var booster_count: int = course.boosters.size()
 	var loop_count: int = course.loops.size()
 
 	while start_idx < total_samples - 1:
@@ -702,17 +636,6 @@ static func build_course_chunks(course: SimTypes.TrackCourseData) -> Array[SimTy
 			end_idx += 1
 		var is_last_chunk: bool = end_idx >= total_samples - 1
 		var s_end: float = course.total_length if is_last_chunk else course.samples[end_idx].s
-
-		var b_start: int = b_cursor
-		while b_cursor < booster_count:
-			var b_mid: float = course.boosters[b_cursor].s_mid
-			if is_last_chunk:
-				if b_mid > s_end:
-					break
-			elif b_mid >= s_end:
-				break
-			b_cursor += 1
-		var b_end: int = b_cursor
 
 		var l_start: int = l_cursor
 		while l_cursor < loop_count:
@@ -731,8 +654,6 @@ static func build_course_chunks(course: SimTypes.TrackCourseData) -> Array[SimTy
 		slice.s_end = s_end
 		slice.sample_start_index = start_idx
 		slice.sample_end_index = end_idx
-		slice.booster_start_index = b_start
-		slice.booster_end_index = b_end
 		slice.loop_start_index = l_start
 		slice.loop_end_index = l_end
 		result.append(slice)
@@ -782,7 +703,7 @@ static func build_course_from_segments(cfg: CourseBuildConfig) -> CourseData:
 	cursor.segment_index = 0
 
 	var jump_count: int = append_segments_to_arrays(
-		cursor, cfg.segments, course.samples, course.boosters, course.loops, half_width
+		cursor, cfg.segments, course.samples, course.loops, half_width
 	)
 	if course.samples.is_empty():
 		return course
@@ -893,10 +814,10 @@ static func copy_sample_into(src: SimTypes.TrackSampleData, dst: SimTypes.TrackS
 	dst.curvature_lateral = src.curvature_lateral
 	dst.bank_angle = src.bank_angle
 	dst.half_width = src.half_width
+	dst.width_offset = src.width_offset
 	dst.is_gap = src.is_gap
 	dst.is_loop = src.is_loop
-	dst.is_booster = src.is_booster
-	dst.booster_target_speed = src.booster_target_speed
+	dst.stunt_floor_speed = src.stunt_floor_speed
 	dst.segment_index = src.segment_index
 
 
@@ -951,10 +872,10 @@ static func sample_track_at_s_into(
 	out_sample.curvature_lateral = lerpf(a.curvature_lateral, b.curvature_lateral, t)
 	out_sample.bank_angle = lerpf(a.bank_angle, b.bank_angle, t)
 	out_sample.half_width = lerpf(a.half_width, b.half_width, t)
+	out_sample.width_offset = lerpf(a.width_offset, b.width_offset, t)
 	out_sample.is_gap = a.is_gap if t < 0.5 else b.is_gap
 	out_sample.is_loop = a.is_loop or b.is_loop
-	out_sample.is_booster = a.is_booster or b.is_booster
-	out_sample.booster_target_speed = maxf(a.booster_target_speed, b.booster_target_speed)
+	out_sample.stunt_floor_speed = maxf(a.stunt_floor_speed, b.stunt_floor_speed)
 	out_sample.segment_index = a.segment_index
 	return out_sample
 
@@ -993,6 +914,7 @@ static func compute_track_rail_geometry_into(
 	out_geo: TrackRailGeometry
 ) -> TrackRailGeometry:
 	var hw: float = sample.half_width
+	var off: float = sample.width_offset
 	var wall_h: float = clampf(rail_height, 0.25, 1.0)
 	var raw_bank: float = 0.0 if sample.is_loop else sample.bank_angle
 	var bank_angle: float = clampf(raw_bank, -0.78, 0.78)
@@ -1006,8 +928,10 @@ static func compute_track_rail_geometry_into(
 		flat_up = sample.normal * cos_b + sample.right * sin_b
 		flat_right = sample.right * cos_b - sample.normal * sin_b
 
-	var left_floor_y: float = -hw * tan_b
-	var right_floor_y: float = hw * tan_b
+	var left_x: float = off - hw
+	var right_x: float = off + hw
+	var left_floor_y: float = left_x * tan_b
+	var right_floor_y: float = right_x * tan_b
 	var left_top_y: float = (
 		left_floor_y + wall_h + 0.15 * left_floor_y
 		if left_floor_y >= 0.0
@@ -1023,8 +947,8 @@ static func compute_track_rail_geometry_into(
 	out_geo.flat_right = flat_right
 	out_geo.flat_up = flat_up
 	out_geo.floor_half_width = hw / maxf(0.55, cos_b)
-	out_geo.left_wall_x = -hw
-	out_geo.right_wall_x = hw
+	out_geo.left_wall_x = left_x
+	out_geo.right_wall_x = right_x
 	out_geo.left_floor_y = left_floor_y
 	out_geo.right_floor_y = right_floor_y
 	out_geo.left_top_y = left_top_y
@@ -1032,6 +956,7 @@ static func compute_track_rail_geometry_into(
 	out_geo.left_wall_height = left_top_y - left_floor_y
 	out_geo.right_wall_height = right_top_y - right_floor_y
 	out_geo._half_width = hw
+	out_geo._width_offset = off
 	out_geo._cos_b = cos_b
 	out_geo._sin_b = sin_b
 	return out_geo
@@ -1039,3 +964,35 @@ static func compute_track_rail_geometry_into(
 
 static func compute_track_rail_geometry(sample: SimTypes.TrackSampleData, rail_height: float) -> TrackRailGeometry:
 	return compute_track_rail_geometry_into(sample, rail_height, TrackRailGeometry.new())
+
+
+## Computes inner lateral clamp bounds Vector2(min_lat_left, max_lat_right) matching the
+## rendered wall geometry on both flat and banked/narrowed sections, populating out_geo.
+static func compute_lateral_bounds_into(
+	sample: SimTypes.TrackSampleData,
+	rail_height: float,
+	body_half_width: float,
+	out_geo: TrackRailGeometry
+) -> Vector2:
+	if not sample.is_loop and absf(sample.bank_angle) >= 1e-5:
+		compute_track_rail_geometry_into(sample, rail_height, out_geo)
+		return Vector2(
+			out_geo.min_lat_for_body(body_half_width),
+			out_geo.max_lat_for_body(body_half_width)
+		)
+	var hw: float = sample.half_width
+	var off: float = sample.width_offset
+	var wall_h: float = clampf(rail_height, 0.25, 1.0)
+	out_geo.bank_angle = 0.0
+	out_geo.flat_up = sample.normal
+	out_geo.flat_right = sample.right
+	out_geo.left_wall_x = off - hw
+	out_geo.right_wall_x = off + hw
+	out_geo.left_wall_height = wall_h
+	out_geo.right_wall_height = wall_h
+	out_geo._half_width = hw
+	out_geo._width_offset = off
+	return Vector2(
+		minf(off - 0.06, off - hw + body_half_width),
+		maxf(off + 0.06, off + hw - body_half_width)
+	)

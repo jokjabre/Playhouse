@@ -1,19 +1,14 @@
 class_name TrackMaterials extends RefCounted
 ## Shared procedural materials and textures for stylized plastic tracks,
-## loops, guardrails, booster gates, sky piers, and start/finish arches.
+## loops, guardrails, sky piers, and start/finish arches.
 
 const DEFAULT_TRACK_HEX: String = "#E87A3E"
 const MAX_TRACK_TEX_CACHE: int = 24
 const TRACK_SURFACE_OPAQUE_SHADER: Shader = preload("res://src/rendering/track/track_surface_opaque.gdshader")
 const TRACK_SURFACE_CLEAR_SHADER: Shader = preload("res://src/rendering/track/track_surface_clear.gdshader")
 const TRACK_PROP_OPAQUE_SHADER: Shader = preload("res://src/rendering/track/track_prop_opaque.gdshader")
-const BOOSTER_PAD_SHADER: Shader = preload("res://src/rendering/track/booster_pad.gdshader")
-const BOOSTER_ROLLER_SHADER: Shader = preload("res://src/rendering/track/booster_roller.gdshader")
 const SAFETY_BARRIER_SHADER: Shader = preload("res://src/rendering/track/safety_barrier.gdshader")
-const BASE_BOOSTER_SCROLL_SPEED: float = 0.55
-const BASE_ROLLER_SPIN_SPEED: float = 11.0
 
-static var _shared_booster_pad_tex: ImageTexture = null
 static var _shared_jump_lip_tex: ImageTexture = null
 static var _shared_checkered_tex: ImageTexture = null
 static var _track_tex_cache: Dictionary = {}
@@ -23,7 +18,6 @@ static var _static_tex_build_count: int = 0
 static var _lighting_helper: LightingPresets = null
 
 var track_tex: ImageTexture = null
-var booster_pad_tex: ImageTexture = null
 var jump_lip_tex: ImageTexture = null
 var checkered_tex: ImageTexture = null
 
@@ -44,10 +38,6 @@ var loop_rail_mat: ShaderMaterial = null
 var pylon_clip_mat: Material = null
 var pier_mat: Material = null
 var foam_ring_mat: StandardMaterial3D = null
-var booster_body_mat: Material = null
-var booster_glow_mat: ShaderMaterial = null
-var booster_pad_mat: ShaderMaterial = null
-var booster_roller_mat: ShaderMaterial = null
 var jump_lip_mat: ShaderMaterial = null
 var jump_beacon_mat: ShaderMaterial = null
 var gantry_mat: Material = null
@@ -64,7 +54,6 @@ var _current_lanes: int = 2
 var _last_track_hex: String = ""
 var _lighting_mode: String = "day"
 var _is_gl_compat_cached: bool = false
-var _last_sim_scale: float = 1.0
 var _last_animated_elapsed: float = -1.0
 
 
@@ -94,7 +83,6 @@ static func get_static_texture_build_count() -> int:
 
 
 static func clear_texture_caches() -> void:
-	_shared_booster_pad_tex = null
 	_shared_jump_lip_tex = null
 	_shared_checkered_tex = null
 	_track_tex_cache.clear()
@@ -176,7 +164,6 @@ func apply_visuals(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String = "d
 	_apply_prop_shader_lighting(_shared_vcol_prop_mat, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy, prop_spec)
 	_apply_prop_shader_lighting(checkered_mat as ShaderMaterial, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy, prop_spec * 1.1)
 	_apply_prop_shader_lighting(jump_lip_mat, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy, prop_spec)
-	_apply_prop_shader_lighting(booster_glow_mat, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy, 0.35)
 	_apply_prop_shader_lighting(jump_beacon_mat, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy, 0.28)
 
 	if safety_barrier_mat != null:
@@ -226,29 +213,11 @@ func _apply_track_shader_params(
 	mat.set_shader_parameter("ambient_energy", amb_energy)
 
 
-func set_booster_sim_scale(sim_scale: float) -> void:
-	var clamped: float = maxf(0.0, sim_scale)
-	if absf(clamped - _last_sim_scale) < 0.001:
-		return
-	_last_sim_scale = clamped
-	if booster_pad_mat != null:
-		booster_pad_mat.set_shader_parameter("scroll_speed", BASE_BOOSTER_SCROLL_SPEED * clamped)
-	if booster_roller_mat != null:
-		booster_roller_mat.set_shader_parameter("spin_speed", BASE_ROLLER_SPIN_SPEED * clamped)
-
-
 func update_animated(elapsed: float) -> void:
 	if absf(elapsed - _last_animated_elapsed) < 0.0005:
 		return
 	_last_animated_elapsed = elapsed
-	if booster_pad_mat != null:
-		booster_pad_mat.set_shader_parameter("visual_time", elapsed)
-	if booster_roller_mat != null:
-		booster_roller_mat.set_shader_parameter("visual_time", elapsed)
 	var em_scale: float = 0.92 if _is_gl_compat_cached else 1.0
-	var glow_boost: float = (1.9 if _lighting_mode == "night" else (1.55 if _lighting_mode == "sunset" else 1.1)) * em_scale
-	if booster_glow_mat != null:
-		booster_glow_mat.set_shader_parameter("emission_energy", glow_boost + sin(elapsed * 4.0) * (0.35 * em_scale))
 	if jump_beacon_mat != null:
 		jump_beacon_mat.set_shader_parameter("emission_energy", (1.35 if _lighting_mode != "day" else 0.75) * em_scale + sin(elapsed * 4.5) * (0.28 * em_scale))
 	foam_ring_mat.albedo_color.a = 0.40 + sin(elapsed * 2.2) * 0.12
@@ -256,16 +225,12 @@ func update_animated(elapsed: float) -> void:
 
 func _build_textures(track_hex: String, lanes: int) -> void:
 	_repaint_track_texture(track_hex.strip_edges().to_upper(), lanes)
-	if _shared_booster_pad_tex == null:
-		_shared_booster_pad_tex = _create_booster_chevron_texture()
-		_static_tex_build_count += 1
 	if _shared_jump_lip_tex == null:
 		_shared_jump_lip_tex = _create_jump_lip_texture()
 		_static_tex_build_count += 1
 	if _shared_checkered_tex == null:
 		_shared_checkered_tex = _create_checkered_texture()
 		_static_tex_build_count += 1
-	booster_pad_tex = _shared_booster_pad_tex
 	jump_lip_tex = _shared_jump_lip_tex
 	checkered_tex = _shared_checkered_tex
 
@@ -306,23 +271,6 @@ func _build_materials() -> void:
 	foam_ring_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	foam_ring_mat.render_priority = -3
 	foam_ring_mat.albedo_color = Color(0.96, 0.99, 1.0, 0.55)
-
-	booster_body_mat = _shared_vcol_prop_mat
-
-	booster_glow_mat = _make_track_prop_mat(0.35, false, null, Color("#7DD3FC"), Color("#0EA5E9"), 1.4)
-
-	booster_pad_mat = ShaderMaterial.new()
-	booster_pad_mat.shader = BOOSTER_PAD_SHADER
-	booster_pad_mat.render_priority = 1
-	booster_pad_mat.set_shader_parameter("chevron_tex", booster_pad_tex)
-	booster_pad_mat.set_shader_parameter("alpha_scale", 0.82)
-	booster_pad_mat.set_shader_parameter("glow_boost", 1.15)
-	booster_pad_mat.set_shader_parameter("scroll_speed", BASE_BOOSTER_SCROLL_SPEED)
-
-	booster_roller_mat = ShaderMaterial.new()
-	booster_roller_mat.shader = BOOSTER_ROLLER_SHADER
-	booster_roller_mat.set_shader_parameter("roller_color", Color("#3C83A6"))
-	booster_roller_mat.set_shader_parameter("spin_speed", BASE_ROLLER_SPIN_SPEED)
 
 	jump_lip_mat = _make_track_prop_mat(0.22, false, jump_lip_tex)
 	jump_beacon_mat = _make_track_prop_mat(0.28, false, null, Color("#DFB94A"), Color("#F59E0B"), 0.85)
@@ -506,37 +454,6 @@ func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 	_track_tex_build_count += 1
 	track_tex = tex
 	_bind_track_texture_to_deck_mats()
-
-
-func _create_booster_chevron_texture() -> ImageTexture:
-	const W: int = 64
-	const H: int = 128
-	var bytes := PackedByteArray()
-	bytes.resize(W * H * 4)
-
-	for y in range(H):
-		var vy: float = float(y) / float(H - 1)
-		for x in range(W):
-			var ux: float = absf((float(x) + 0.5) / float(W) - 0.5) * 2.0
-			var front_edge: float = 0.10 + ux * 0.62
-			var back_edge: float = 0.34 + ux * 0.62
-			var inside: bool = ux <= 0.84 and vy >= front_edge and vy <= back_edge
-			var idx: int = (y * W + x) * 4
-			if inside:
-				var grad: float = 1.0 - clampf((vy - front_edge) / 0.24, 0.0, 1.0) * 0.55
-				bytes[idx] = 255
-				bytes[idx + 1] = 244
-				bytes[idx + 2] = 178
-				bytes[idx + 3] = int(grad * 230.0)
-			else:
-				bytes[idx] = 0
-				bytes[idx + 1] = 0
-				bytes[idx + 2] = 0
-				bytes[idx + 3] = 0
-
-	var img := Image.create_from_data(W, H, false, Image.FORMAT_RGBA8, bytes)
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
 
 
 func _create_jump_lip_texture() -> ImageTexture:

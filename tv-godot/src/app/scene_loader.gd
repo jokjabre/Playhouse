@@ -680,7 +680,7 @@ static func _sanitize_custom_track(
 	out.loops = _to_int(d.get("loops", ref.loops), ref.loops, 0, 10)
 	out.turns = _to_int(d.get("turns", ref.turns), ref.turns, 0, 10)
 	out.helixes = _to_int(d.get("helixes", ref.helixes), ref.helixes, 0, 10)
-	out.boosters = _to_int(d.get("boosters", ref.boosters), ref.boosters, 0, 10)
+	out.narrowings = _to_int(d.get("narrowings", ref.narrowings), ref.narrowings, 0, 10)
 	out.length_meters = _to_int(_pick(d, "lengthMeters", "length_meters", ref.length_meters), ref.length_meters, 100, 1000)
 	var raw_elev := _to_clean_string(_pick(d, "elevationProfile", "elevation_profile", ref.elevation_profile), ref.elevation_profile, 24)
 	if raw_elev == "any" or catalog.has_elevation(raw_elev):

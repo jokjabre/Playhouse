@@ -39,12 +39,9 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var g_force: float = 1.0
 	var peak_g_force: float = 1.0
 	var top_speed: float = 0.0
-	var in_booster: bool = false
 	var drafting: bool = false
 	var rubber_band_active: bool = false
-	var kinetic_charge: float = 0.35
 	var wall_scrub: float = 0.0
-	var just_boosted: bool = false
 	var just_landed_impact: float = 0.0
 	var stall_timer: float = 0.0
 	var checkpoint_index: int = 0

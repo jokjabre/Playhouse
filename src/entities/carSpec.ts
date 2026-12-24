@@ -24,7 +24,6 @@ export function computeCarPhysicsSpec(
     dragCoeff: meta.physics.drag,
     downforceCoeff: meta.physics.downforce,
     lateralGrip: meta.physics.grip,
-    boosterEfficiency: 1.0,
   };
 }
 

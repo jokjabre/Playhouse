@@ -371,7 +371,6 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	_shared.cam_focus_vel = dir._scratch_vel
 	_shared.cam_focus_s = CameraDirector.read_s(cam_focus)
 	_shared.cam_focus_speed = CameraDirector.read_speed(cam_focus)
-	_shared.cam_focus_in_booster = CameraDirector.read_bool(cam_focus, &"in_booster", false)
 	_shared.mobile_portrait = mobile_portrait
 	_shared.water_blend = dir.water_blend
 	_shared.width_lift = minf(1.6, maxf(0.0, half_w - 1.4) * 0.34)
@@ -386,7 +385,6 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		46.0
 		+ mobile_portrait * 6.0
 		+ minf(6.0, _shared.cam_focus_speed * 0.16)
-		+ (3.5 if _shared.cam_focus_in_booster else 0.0)
 	)
 	_target_pose.pos_damp = 5.5
 	_target_pose.look_damp = 6.5

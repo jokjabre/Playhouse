@@ -52,7 +52,6 @@ var _car_xforms: Array[Transform3D] = []
 var _body_xforms: Array[Transform3D] = []
 var _visible_flags: PackedByteArray = PackedByteArray()
 var _susp_offsets: PackedFloat32Array = PackedFloat32Array()
-var _boost_pitches: PackedFloat32Array = PackedFloat32Array()
 var _wheel_spins: PackedFloat32Array = PackedFloat32Array()
 
 var _hidden_xf: Transform3D = Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3(0.0, -500.0, 0.0))
@@ -300,7 +299,6 @@ func update_pack(
 	var t: float = interp_alpha if use_interp else 1.0
 	var safe_dt: float = maxf(0.0, dt)
 	var susp_blend: float = 1.0 - exp(-14.0 * safe_dt) if safe_dt > 0.0 else 1.0
-	var pitch_blend: float = 1.0 - exp(-10.0 * safe_dt) if safe_dt > 0.0 else 1.0
 
 	var wheel_mm := _wheels_mm.multimesh
 	var flame_mm := _flames_mm.multimesh
@@ -369,10 +367,8 @@ func update_pack(
 			maxf(0.0, r.g_force - 1.0) * 0.011 + (r.just_landed_impact * 0.065 if r.just_landed_impact > 0.08 else 0.0)
 		)
 		_susp_offsets[i] = lerpf(_susp_offsets[i], target_squat, susp_blend)
-		_boost_pitches[i] = lerpf(_boost_pitches[i], -0.048 if r.in_booster else 0.0, pitch_blend)
 
-		var local_body_b := Basis(Vector3.RIGHT, _boost_pitches[i])
-		_scratch_body_xf.basis = _scratch_car_xf.basis * local_body_b
+		_scratch_body_xf.basis = _scratch_car_xf.basis
 		_scratch_body_xf.origin = _scratch_car_xf * Vector3(0.0, _susp_offsets[i], 0.0)
 		_body_xforms[i] = _scratch_body_xf
 
@@ -405,8 +401,8 @@ func update_pack(
 			shadow_mm.set_instance_transform(i, _hidden_xf)
 
 		# Update exhaust flames.
-		if not r.in_water and not r.in_ocean and (r.in_booster or r.speed > 26.0):
-			var f_len: float = (1.45 if r.in_booster else 0.72) * (0.8 + sin(elapsed_visual * 34.0 + float(i) * 1.7) * 0.22)
+		if not r.in_water and not r.in_ocean and r.speed > 26.0:
+			var f_len: float = 0.72 * (0.8 + sin(elapsed_visual * 34.0 + float(i) * 1.7) * 0.22)
 			_scratch_sub_xf.basis = _scale_basis_local(_scratch_body_xf.basis, Vector3(1.0, 1.0, f_len))
 			_scratch_sub_xf.origin = _scratch_body_xf * Vector3(0.0, 0.22 if is_monster else 0.12, -0.66)
 			flame_mm.set_instance_transform(i, _scratch_sub_xf)
@@ -509,7 +505,6 @@ func _allocate_frame_buffers(count: int) -> void:
 	_body_xforms.resize(count)
 	_visible_flags.resize(count)
 	_susp_offsets.resize(count)
-	_boost_pitches.resize(count)
 	_wheel_spins.resize(count)
 	for i in range(count):
 		_car_xforms[i] = Transform3D.IDENTITY
@@ -519,7 +514,6 @@ func _allocate_frame_buffers(count: int) -> void:
 		_racer_braking_dirty[i] = 0
 		_visible_flags[i] = 0
 		_susp_offsets[i] = 0.0
-		_boost_pitches[i] = 0.0
 		_wheel_spins[i] = 0.0
 
 

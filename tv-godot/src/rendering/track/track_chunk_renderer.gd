@@ -268,9 +268,6 @@ var _fence_inst_pool: Array[MeshInstance3D] = []
 var _pylons_mm: MultiMeshInstance3D = null
 var _piers_mm: MultiMeshInstance3D = null
 var _foam_mm: MultiMeshInstance3D = null
-var _boosters_mm: MultiMeshInstance3D = null
-var _booster_pads_mm: MultiMeshInstance3D = null
-var _booster_rollers_mm: MultiMeshInstance3D = null
 var _jump_lips_mm: MultiMeshInstance3D = null
 var _jump_beacons_mm: MultiMeshInstance3D = null
 var _loop_clamps_mm: MultiMeshInstance3D = null
@@ -279,9 +276,6 @@ var _fence_posts_mm: MultiMeshInstance3D = null
 var _pylons_layer: _PropLayer = null
 var _piers_layer: _PropLayer = null
 var _foam_layer: _PropLayer = null
-var _boosters_layer: _PropLayer = null
-var _booster_pads_layer: _PropLayer = null
-var _booster_rollers_layer: _PropLayer = null
 var _jump_lips_layer: _PropLayer = null
 var _jump_beacons_layer: _PropLayer = null
 var _loop_clamps_layer: _PropLayer = null
@@ -577,14 +571,13 @@ func set_start_countdown_state(lit_count: int, all_green: bool = false) -> void:
 		mm.set_instance_color(i, col)
 
 
-func update_visuals(dt: float, sim_scale: float = 1.0) -> void:
+func update_visuals(dt: float, _sim_scale: float = 1.0) -> void:
 	if _materials == null:
 		return
 	if dt > 0.0:
 		_drain_pending_chunk_budget(1)
 	var safe_dt: float = maxf(0.0, dt)
 	_elapsed += safe_dt
-	_materials.set_booster_sim_scale(sim_scale)
 	_materials.update_animated(_elapsed)
 
 
@@ -635,9 +628,6 @@ func teardown() -> void:
 	_pylons_mm = null
 	_piers_mm = null
 	_foam_mm = null
-	_boosters_mm = null
-	_booster_pads_mm = null
-	_booster_rollers_mm = null
 	_jump_lips_mm = null
 	_jump_beacons_mm = null
 	_loop_clamps_mm = null
@@ -645,9 +635,6 @@ func teardown() -> void:
 	_pylons_layer = null
 	_piers_layer = null
 	_foam_layer = null
-	_boosters_layer = null
-	_booster_pads_layer = null
-	_booster_rollers_layer = null
 	_jump_lips_layer = null
 	_jump_beacons_layer = null
 	_loop_clamps_layer = null
@@ -672,9 +659,6 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 		_pylons_mm = _create_multimesh_node("GuardrailPylons", TrackMeshBuilder.build_pylon_clip_mesh(hw), _materials.pylon_clip_mat, true)
 		_piers_mm = _create_multimesh_node("SkyPiers", TrackMeshBuilder.build_pier_column_mesh(), _materials.pier_mat, true)
 		_foam_mm = _create_multimesh_node("PierFoamRings", TrackMeshBuilder.build_foam_ring_mesh(), _materials.foam_ring_mat, false)
-		_boosters_mm = _create_multimesh_node("BoosterGates", TrackMeshBuilder.build_booster_gate_mesh(hw, _materials), null, false)
-		_booster_pads_mm = _create_multimesh_node("BoosterPads", TrackMeshBuilder.build_booster_pad_mesh(hw), _materials.booster_pad_mat, false)
-		_booster_rollers_mm = _create_multimesh_node("BoosterRollers", TrackMeshBuilder.build_roller_mesh(), _materials.booster_roller_mat, false, true)
 		_jump_lips_mm = _create_multimesh_node("JumpLips", TrackMeshBuilder.build_jump_lip_mesh(hw), _materials.jump_lip_mat, false)
 		_jump_beacons_mm = _create_multimesh_node("JumpBeacons", TrackMeshBuilder.build_jump_beacon_mesh(), _materials.jump_beacon_mat, false)
 		_loop_clamps_mm = _create_multimesh_node("LoopClamps", TrackMeshBuilder.build_unit_box_mesh(), _materials.gantry_mat, true)
@@ -683,9 +667,6 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 		_pylons_layer = _make_prop_layer(_pylons_mm, true, false, 3.5, 192)
 		_piers_layer = _make_prop_layer(_piers_mm, true, false, 2.0, 48)
 		_foam_layer = _make_prop_layer(_foam_mm, false, false, 2.0, 48)
-		_boosters_layer = _make_prop_layer(_boosters_mm, false, false, 4.5, 16)
-		_booster_pads_layer = _make_prop_layer(_booster_pads_mm, false, false, 3.5, 16)
-		_booster_rollers_layer = _make_prop_layer(_booster_rollers_mm, false, true, 1.5, 32)
 		_jump_lips_layer = _make_prop_layer(_jump_lips_mm, false, false, 3.0, 16)
 		_jump_beacons_layer = _make_prop_layer(_jump_beacons_mm, false, false, 1.5, 32)
 		_loop_clamps_layer = _make_prop_layer(_loop_clamps_mm, true, false, 2.5, 64)
@@ -694,9 +675,6 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 			_pylons_layer,
 			_piers_layer,
 			_foam_layer,
-			_boosters_layer,
-			_booster_pads_layer,
-			_booster_rollers_layer,
 			_jump_lips_layer,
 			_jump_beacons_layer,
 			_loop_clamps_layer,
@@ -726,8 +704,6 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 	# meshes when track_half_width actually changes.
 	if absf(hw - _cached_prop_hw) > 1e-4:
 		_pylons_mm.multimesh.mesh = TrackMeshBuilder.build_pylon_clip_mesh(hw)
-		_boosters_mm.multimesh.mesh = TrackMeshBuilder.build_booster_gate_mesh(hw, _materials)
-		_booster_pads_mm.multimesh.mesh = TrackMeshBuilder.build_booster_pad_mesh(hw)
 		_jump_lips_mm.multimesh.mesh = TrackMeshBuilder.build_jump_lip_mesh(hw)
 		_cached_prop_hw = hw
 
@@ -941,12 +917,6 @@ func _add_chunk_props(chunk_id: int, built: TrackMeshBuilder.ChunkBuildResult) -
 		_piers_layer.add_instances(chunk_id, built.pier_transforms, built.pier_colors)
 	if _foam_layer != null:
 		_foam_layer.add_instances(chunk_id, built.foam_transforms)
-	if _boosters_layer != null:
-		_boosters_layer.add_instances(chunk_id, built.booster_transforms)
-	if _booster_pads_layer != null:
-		_booster_pads_layer.add_instances(chunk_id, built.booster_pad_transforms)
-	if _booster_rollers_layer != null:
-		_booster_rollers_layer.add_instances(chunk_id, built.roller_base_transforms, [], built.roller_spin_dirs)
 	if _jump_lips_layer != null:
 		_jump_lips_layer.add_instances(chunk_id, built.jump_lip_transforms)
 	if _jump_beacons_layer != null:

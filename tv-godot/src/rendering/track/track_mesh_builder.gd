@@ -31,10 +31,6 @@ class ChunkBuildResult extends RefCounted:
 	var pier_transforms: Array[Transform3D] = []
 	var pier_colors: Array[Color] = []
 	var foam_transforms: Array[Transform3D] = []
-	var booster_transforms: Array[Transform3D] = []
-	var booster_pad_transforms: Array[Transform3D] = []
-	var roller_base_transforms: Array[Transform3D] = []
-	var roller_spin_dirs: PackedFloat32Array = PackedFloat32Array()
 	var jump_lip_transforms: Array[Transform3D] = []
 	var jump_beacon_transforms: Array[Transform3D] = []
 	var loop_clamp_transforms: Array[Transform3D] = []
@@ -400,11 +396,10 @@ static func _split_sample_runs(
 
 
 static func _sample_section_ao(smp: SimTypes.TrackSampleData) -> float:
-	var canopy_ao: float = 0.92 if smp.is_booster else 1.0
 	var loop_ao: float = 1.0
 	if smp.is_loop and smp.normal.y < 0.2:
 		loop_ao = 0.94 + 0.05 * maxf(0.0, smp.normal.y + 1.0) * 0.5
-	return canopy_ao * loop_ao
+	return loop_ao
 
 
 static func _append_closed_floor_run(
@@ -765,9 +760,9 @@ static func _lerp_sample_and_rg(
 	s_mid.normal = Vec3Math.safe_normalize(smp_a.normal.lerp(smp_b.normal, t), smp_a.normal)
 	s_mid.right = Vec3Math.safe_normalize(s_mid.tangent.cross(s_mid.normal), smp_a.right)
 	s_mid.half_width = lerpf(smp_a.half_width, smp_b.half_width, t)
+	s_mid.width_offset = lerpf(smp_a.width_offset, smp_b.width_offset, t)
 	s_mid.bank_angle = lerpf(smp_a.bank_angle, smp_b.bank_angle, t)
 	s_mid.is_loop = smp_a.is_loop
-	s_mid.is_booster = smp_a.is_booster
 	var rg_mid := TrackGeometry.TrackRailGeometry.new()
 	TrackGeometry.compute_track_rail_geometry_into(s_mid, wall_h, rg_mid)
 	return {"smp": s_mid, "rg": rg_mid, "ao": _sample_section_ao(s_mid)}
@@ -1046,41 +1041,29 @@ static func _collect_chunk_props(
 	var tie_idx: int = 0
 	while s_cursor < pylon_limit_s - 1e-4:
 		TrackGeometry.sample_track_at_s_into(course, s_cursor, smp_scratch)
-		if not smp_scratch.is_gap and not smp_scratch.is_booster:
+		if not smp_scratch.is_gap:
 			var pylon_blocked: bool = false
 			if parent_circuit != null:
-				var edge_hw: float = smp_scratch.half_width + 0.30
-				var p_l: Vector3 = smp_scratch.pos - smp_scratch.right * edge_hw
-				var p_r: Vector3 = smp_scratch.pos + smp_scratch.right * edge_hw
+				var p_l: Vector3 = smp_scratch.pos + smp_scratch.right * (smp_scratch.width_offset - smp_scratch.half_width - 0.30)
+				var p_r: Vector3 = smp_scratch.pos + smp_scratch.right * (smp_scratch.width_offset + smp_scratch.half_width + 0.30)
 				pylon_blocked = (
-					_is_point_inside_course_deck(smp_scratch.pos, parent_circuit, WALL_THICKNESS + 0.25)
+					_is_point_inside_course_deck(smp_scratch.pos + smp_scratch.right * smp_scratch.width_offset, parent_circuit, WALL_THICKNESS + 0.25)
 					or _is_point_inside_course_deck(p_l, parent_circuit, WALL_THICKNESS + 0.25)
 					or _is_point_inside_course_deck(p_r, parent_circuit, WALL_THICKNESS + 0.25)
 				)
 			if not pylon_blocked:
 				var b: Basis = _sample_basis(smp_scratch)
-				result.pylon_transforms.append(Transform3D(b, smp_scratch.pos))
+				var width_ratio: float = clampf(smp_scratch.half_width / maxf(0.1, hw), 0.15, 2.5)
+				if absf(width_ratio - 1.0) > 0.01:
+					b = _scale_basis_local(b, Vector3(width_ratio, 1.0, 1.0))
+				var tie_pos: Vector3 = smp_scratch.pos + smp_scratch.right * smp_scratch.width_offset
+				result.pylon_transforms.append(Transform3D(b, tie_pos))
 				var col := Color("#5C85BC") if (tie_idx % 2 == 0) else Color("#4C74AA")
 				result.pylon_colors.append(col)
 				tie_idx += 1
 		s_cursor += PYLON_SPACING_M
 
-	# 2. Motorized flywheel booster gates in this chunk.
-	var b0: int = clampi(slice.booster_start_index, 0, course.boosters.size())
-	var b1: int = clampi(slice.booster_end_index, b0, course.boosters.size())
-	for bi in range(b0, b1):
-		var bp := course.boosters[bi]
-		TrackGeometry.sample_track_at_s_into(course, bp.s_mid, smp_scratch)
-		var b: Basis = _sample_basis(smp_scratch)
-		var base_xf := Transform3D(b, smp_scratch.pos)
-		result.booster_transforms.append(base_xf)
-		result.booster_pad_transforms.append(Transform3D(b, smp_scratch.pos + smp_scratch.normal * 0.035))
-		for side in [-1.0, 1.0]:
-			var roller_pos: Vector3 = smp_scratch.pos + b.x * (side * (hw + 0.10)) + b.y * 0.34
-			result.roller_base_transforms.append(Transform3D(b, roller_pos))
-			result.roller_spin_dirs.append(side)
-
-	# 3. Jump takeoff lip hazard markers & twin beacon posts.
+	# 2. Jump takeoff lip hazard markers & twin beacon posts.
 	for i in range(s_idx0, s_idx1):
 		if not samples[i].is_gap and samples[i + 1].is_gap:
 			var lip := samples[i]
@@ -1139,17 +1122,18 @@ static func _collect_chunk_props(
 		while ps < pier_end - 1e-4:
 			TrackGeometry.sample_track_at_s_into(course, ps, smp_scratch)
 			if not smp_scratch.is_gap and not smp_scratch.is_loop:
+				var deck_center: Vector3 = smp_scratch.pos + smp_scratch.right * smp_scratch.width_offset
 				var pier_blocked: bool = (
 					parent_circuit != null
-					and _is_point_inside_course_deck(smp_scratch.pos, parent_circuit, 1.8)
+					and _is_point_inside_course_deck(deck_center, parent_circuit, 1.8)
 				)
-				var top_y: float = smp_scratch.pos.y - FLOOR_THICKNESS - 0.26
+				var top_y: float = deck_center.y - FLOOR_THICKNESS - 0.26
 				if not pier_blocked and top_y >= 0.35:
 					var total_h: float = top_y + SEABED_DEPTH
-					var col_pos := Vector3(smp_scratch.pos.x, top_y - total_h * 0.5, smp_scratch.pos.z)
+					var col_pos := Vector3(deck_center.x, top_y - total_h * 0.5, deck_center.z)
 					result.pier_transforms.append(Transform3D(Basis.from_scale(Vector3(1.0, total_h, 1.0)), col_pos))
 					result.pier_colors.append(Color("#6B94C7"))
-					result.foam_transforms.append(Transform3D(Basis.IDENTITY, Vector3(smp_scratch.pos.x, 0.06, smp_scratch.pos.z)))
+					result.foam_transforms.append(Transform3D(Basis.IDENTITY, Vector3(deck_center.x, 0.06, deck_center.z)))
 			ps += PIER_SPACING_M
 
 
@@ -1179,41 +1163,6 @@ static func build_pier_column_mesh() -> ArrayMesh:
 static func build_foam_ring_mesh() -> ArrayMesh:
 	var acc := _MeshAccum.new()
 	acc.add_ring(0.45, 0.96, 16, Color.WHITE)
-	var mesh := ArrayMesh.new()
-	acc.commit_to_mesh(mesh, null)
-	return mesh
-
-
-static func build_booster_gate_mesh(hw: float, materials: TrackMaterials) -> ArrayMesh:
-	var body := _MeshAccum.new()
-	var gold := Color("#D4A93D")
-	var trim := Color("#1E2430")
-	for side in [-1.0, 1.0]:
-		body.add_box(Vector3(side * (hw + 0.60), 0.42, 0.0), Vector3(0.95, 1.05, 3.2), gold)
-		body.add_box(Vector3(side * (hw + 0.60), 0.72, 0.0), Vector3(0.98, 0.20, 2.8), trim)
-		body.add_box(Vector3(side * (hw + 0.75), 1.15, 0.0), Vector3(0.24, 1.15, 0.32), trim)
-	body.add_box(Vector3(0.0, 1.68, 0.0), Vector3(hw * 2.0 + 2.2, 0.24, 0.65), trim)
-
-	var glow := _MeshAccum.new()
-	glow.add_box(Vector3(0.0, 1.54, 0.0), Vector3(hw * 1.8, 0.10, 0.28), Color.WHITE)
-
-	var mesh := ArrayMesh.new()
-	body.commit_to_mesh(mesh, materials.booster_body_mat)
-	glow.commit_to_mesh(mesh, materials.booster_glow_mat)
-	return mesh
-
-
-static func build_booster_pad_mesh(hw: float) -> ArrayMesh:
-	var acc := _MeshAccum.new()
-	acc.add_plane_xz(hw * 1.72, 4.2, Color.WHITE, 0.0, false)
-	var mesh := ArrayMesh.new()
-	acc.commit_to_mesh(mesh, null)
-	return mesh
-
-
-static func build_roller_mesh() -> ArrayMesh:
-	var acc := _MeshAccum.new()
-	acc.add_cylinder(0.42, 0.42, 0.45, 12, Color.WHITE, Transform3D.IDENTITY, true)
 	var mesh := ArrayMesh.new()
 	acc.commit_to_mesh(mesh, null)
 	return mesh
@@ -1450,7 +1399,7 @@ static func _is_point_inside_course_deck(
 			continue
 		var dx: float = pt.x - smp.pos.x
 		var dz: float = pt.z - smp.pos.z
-		var max_r: float = smp.half_width + maxf(0.0, lat_margin) + 1.2
+		var max_r: float = absf(smp.width_offset) + smp.half_width + maxf(0.0, lat_margin) + 1.2
 		if dx * dx + dz * dz > max_r * max_r:
 			continue
 		var rel: Vector3 = pt - smp.pos
@@ -1458,7 +1407,7 @@ static func _is_point_inside_course_deck(
 		if absf(along) > 0.72:
 			continue
 		var lat: float = rel.dot(smp.right)
-		if absf(lat) <= maxf(0.05, smp.half_width + lat_margin):
+		if absf(lat - smp.width_offset) <= maxf(0.05, smp.half_width + lat_margin):
 			return true
 	return false
 
@@ -1595,7 +1544,7 @@ static func build_safety_barrier_chunk(
 
 		var s_first: float = run_samples[0].s
 		var s_last: float = run_samples[n - 1].s
-		if cap_start and not run_samples[0].is_booster:
+		if cap_start:
 			_append_fence_posts_at_sample_masked(result.post_transforms, run_samples[0], rg_pool[0], course, parent_circuit, cutout_spur)
 
 		var next_post_s: float = maxf(3.0, ceil((s_first - 1e-4) / PYLON_SPACING_M) * PYLON_SPACING_M)
@@ -1605,15 +1554,13 @@ static func build_safety_barrier_chunk(
 				continue
 			while next_post_s <= smp.s + 1e-4:
 				next_post_s += PYLON_SPACING_M
-			if smp.is_booster:
-				continue
 			if cap_start and smp.s - s_first < 1.2:
 				continue
 			if cap_end and s_last - smp.s < 1.2:
 				continue
 			_append_fence_posts_at_sample_masked(result.post_transforms, smp, rg_pool[i], course, parent_circuit, cutout_spur)
 
-		if cap_end and not run_samples[n - 1].is_booster:
+		if cap_end:
 			_append_fence_posts_at_sample_masked(result.post_transforms, run_samples[n - 1], rg_pool[n - 1], course, parent_circuit, cutout_spur)
 
 	if not acc.is_empty():

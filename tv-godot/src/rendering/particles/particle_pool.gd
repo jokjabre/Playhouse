@@ -12,13 +12,6 @@ const SPLASH_COLORS: Array[Color] = [
 	Color(0.220, 0.741, 0.973, 1.0),
 ]
 
-const BOOST_COLORS: Array[Color] = [
-	Color(0.220, 0.741, 0.973, 1.0),
-	Color(0.490, 0.827, 0.988, 1.0),
-	Color(0.980, 0.800, 0.082, 1.0),
-	Color(0.984, 0.573, 0.235, 1.0),
-]
-
 const SPARK_COLORS: Array[Color] = [
 	Color(0.996, 0.941, 0.541, 1.0),
 	Color(0.980, 0.800, 0.082, 1.0),
@@ -197,26 +190,6 @@ func emit_trough_spray(pos: Vector3, vel: Vector3 = Vector3.ZERO) -> void:
 		)
 		var col := SPLASH_COLORS[randi() % SPLASH_COLORS.size()]
 		_alloc_slot(p, v, 0.48 + randf() * 0.38, 13.8, 0.9 + randf() * 0.85, 1.45, col)
-
-
-func emit_boost(pos: Vector3, forward: Vector3 = Vector3.FORWARD) -> void:
-	_ensure_initialized()
-	var fwd := forward.normalized() if forward.length_squared() > 1e-6 else Vector3.FORWARD
-	var count := _scaled_count(3)
-	for i in range(count):
-		var p := Vector3(
-			pos.x - fwd.x * 0.82 + (randf() - 0.5) * 0.24,
-			pos.y + 0.15 + randf() * 0.08,
-			pos.z - fwd.z * 0.82 + (randf() - 0.5) * 0.24
-		)
-		var back_speed := 7.0 + randf() * 4.5
-		var v := Vector3(
-			-fwd.x * back_speed + (randf() - 0.5) * 1.1,
-			-fwd.y * 3.0 + 0.35 + randf() * 0.6,
-			-fwd.z * back_speed + (randf() - 0.5) * 1.1
-		)
-		var col := BOOST_COLORS[randi() % BOOST_COLORS.size()]
-		_alloc_slot(p, v, 0.16 + randf() * 0.10, -0.6, 0.28 + randf() * 0.18, 2.4, col)
 
 
 func emit_spark(pos: Vector3, normal: Vector3 = Vector3.UP) -> void:
