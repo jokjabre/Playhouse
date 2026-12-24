@@ -1,18 +1,16 @@
 class_name TrackHazardMesh extends RefCounted
 ## Zero-extra-draw-call geometry helpers rendering irregular jagged see-through
-## holes, cracked-plastic spiderweb punch-outs, snapped deck-thickness rim walls,
-## stress-whitened fracture creases, and sheared broken-side rail gaps directly
-## inside TrackMeshBuilder's existing ArrayMesh accumulators.
+## big holes, snapped deck-thickness rim walls, stress-whitened fracture creases,
+## and sheared broken-side rail gaps directly inside TrackMeshBuilder's existing
+## ArrayMesh accumulators. Dispatches per-kind geometry via HazardMeshRegistry.
 
 const WALL_THICKNESS: float = 0.13
 ## Darkened snapped cross-section wall tinted slightly frosted so it matches any track color.
 const RIM_COLOR := Color(0.28, 0.25, 0.24, 0.86)
 ## Pale stress-whitened crease lip (low alpha triggers v_stress whitening on textured floor decks).
 const STRESS_LIP_COLOR := Color(1.0, 0.97, 0.94, 0.28)
-## Dark hairline fracture core for spiderweb plastic cracks.
+## Dark hairline fracture core for snapped edge cracks.
 const CRACK_CORE_COLOR := Color(0.08, 0.07, 0.06, 1.0)
-## Hinged snapped shard color slightly shadowed to pop against the open hole behind it.
-const SHARD_COLOR := Color(0.58, 0.54, 0.51, 0.80)
 const MAX_SUBDIV_LEN_M: float = 0.72
 const MAX_SUBDIV_STEPS: int = 3
 const STRESS_BAND_M: float = 0.11
@@ -356,6 +354,10 @@ static func _emit_snapped_rim_wall(
 	_emit_quad_facing(acc, b0, b1, t1, t0, out_n, Vector2(0.04, fa.s * 0.25), Vector2(0.14, fb.s * 0.25), RIM_COLOR)
 
 
+static func _get_cutout_opening(h: SimTypes.TrackHazardData, s: float) -> Vector2:
+	return TrackHazards.get_jagged_cutout_span_at(h, s)
+
+
 static func _sample_visual_opening(
 	hazards: Array[SimTypes.TrackHazardData],
 	s: float
@@ -366,7 +368,13 @@ static func _sample_visual_opening(
 			continue
 		if h.s_start > s:
 			break
-		var sp := TrackHazards.get_jagged_cutout_span_at(h, s) if h.is_cutout() else TrackHazards.get_cracked_opening_span_at(h, s)
+		var handler: Dictionary = HazardMeshRegistry.get_handler(h.kind)
+		if handler.is_empty():
+			continue
+		var opening_fn: Callable = handler.get("get_opening_span", Callable())
+		if not opening_fn.is_valid():
+			continue
+		var sp: Vector2 = opening_fn.call(h, s)
 		if sp.x <= sp.y:
 			return [true, sp.x, sp.y, h.kind]
 	return [false, 0.0, 0.0, ""]
@@ -473,10 +481,12 @@ static func _append_all_crack_details(
 	for h in hazards:
 		if h.s_end < s_lo or h.s_start > s_hi:
 			continue
-		if h.kind == "pothole":
-			_append_cracked_plastic_web(acc, run_samples, rg_pool, h, f_tmp)
-		else:
-			_append_edge_fracture_cracks(acc, run_samples, rg_pool, h, f_tmp)
+		var handler: Dictionary = HazardMeshRegistry.get_handler(h.kind)
+		if handler.is_empty():
+			continue
+		var detail_fn: Callable = handler.get("append_details", Callable())
+		if detail_fn.is_valid():
+			detail_fn.call(acc, run_samples, rg_pool, h, f_tmp)
 
 
 static func _fill_frame_at_s(
@@ -493,57 +503,6 @@ static func _fill_frame_at_s(
 	var ds: float = s1.s - s0.s
 	var t: float = clampf((target_s - s0.s) / ds, 0.0, 1.0) if ds > 1e-4 else 0.0
 	_fill_frame_lerp(out, s0, s1, rg_pool[idx], rg_pool[idx1], 0.14, 0.14, 1.0, 1.0, t)
-
-
-static func _append_cracked_plastic_web(
-	acc: TrackMeshBuilder._MeshAccum,
-	run_samples: Array[SimTypes.TrackSampleData],
-	rg_pool: Array[TrackGeometry.TrackRailGeometry],
-	h: SimTypes.TrackHazardData,
-	f: _SliceFrame
-) -> void:
-	var s_mid: float = (h.s_start + h.s_end) * 0.5
-	_fill_frame_at_s(f, run_samples, rg_pool, s_mid)
-	var seed_mix: int = h.edge_seed if h.edge_seed != 0 else (int(h.s_start * 179.0) ^ 0x3D17B)
-	var c_lat: float = (h.lat_left + h.lat_right) * 0.5
-	var raw_w: float = maxf(0.45, h.lat_right - h.lat_left)
-	var open_hw: float = clampf(raw_w * 0.34, 0.16, 0.36)
-	var open_hs: float = maxf(0.42, (h.s_end - h.s_start) * 0.32)
-	var reach_scale: float = lerpf(1.75, 2.55, h.severity)
-
-	# 7 jagged spiderweb fracture lines radiating outward from the punched-through core.
-	const CRACKS: int = 7
-	for k in range(CRACKS):
-		var base_ang: float = (float(k) / float(CRACKS)) * TAU + (TrackHazards._hash01(seed_mix, k + 10) - 0.5) * 0.42
-		var dir_x: float = cos(base_ang)
-		var dir_s: float = sin(base_ang)
-		var start_x: float = c_lat + dir_x * open_hw * 0.72
-		var start_s: float = dir_s * open_hs * 0.72
-		var seg_len: float = (0.34 + TrackHazards._hash01(seed_mix, k + 30) * 0.48) * reach_scale * 0.5
-		_emit_jagged_crack_line(acc, f, start_x, start_s, dir_x, dir_s, seg_len, 0.036, seed_mix ^ (k * 997))
-
-	# 2 downward-bent snapped plastic flaps hanging along opposite edges of the punch-out.
-	for sh in range(2):
-		var side_sign: float = -1.0 if sh == 0 else 1.0
-		var edge_x: float = c_lat + side_sign * open_hw * 0.84
-		var s_off0: float = -open_hs * (0.35 + 0.15 * float(sh))
-		var s_off1: float = open_hs * (0.38 - 0.10 * float(sh))
-		var p_a := f.pos + f.flat_right * edge_x + f.tangent * s_off0 + f.flat_up * (_frame_floor_y(f, edge_x) + 0.002)
-		var p_b := f.pos + f.flat_right * edge_x + f.tangent * s_off1 + f.flat_up * (_frame_floor_y(f, edge_x) + 0.002)
-		var tip_x: float = edge_x - side_sign * open_hw * 0.52
-		var tip_s: float = (s_off0 + s_off1) * 0.5 + (TrackHazards._hash01(seed_mix, sh + 77) - 0.5) * 0.18
-		var drop: float = 0.065 + TrackHazards._hash01(seed_mix, sh + 91) * 0.055
-		var p_tip := f.pos + f.flat_right * tip_x + f.tangent * tip_s + f.flat_up * (_frame_floor_y(f, tip_x) - drop)
-		var i0: int = acc.push_vertex(p_a, f.flat_up, Vector2(0.08, 0.08), SHARD_COLOR)
-		var i1: int = acc.push_vertex(p_b, f.flat_up, Vector2(0.14, 0.12), SHARD_COLOR)
-		var i2: int = acc.push_vertex(p_tip, f.flat_up, Vector2(0.11, 0.18), RIM_COLOR)
-		# Double-sided tiny bent shard so it reads from both above and underneath.
-		acc.indices.append(i0)
-		acc.indices.append(i1)
-		acc.indices.append(i2)
-		acc.indices.append(i0)
-		acc.indices.append(i2)
-		acc.indices.append(i1)
 
 
 static func _append_edge_fracture_cracks(

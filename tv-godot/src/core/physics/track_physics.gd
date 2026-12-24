@@ -190,90 +190,6 @@ static func _apply_edge_steer_if_needed(
 	_scratch.hazard_urgency = 0.0
 
 
-static func _apply_pothole_effect(
-	racer: StartingGrid.GridRacerState,
-	pothole: SimTypes.TrackHazardData,
-	flat_lat: float,
-	dt: float,
-	wheel_bias: float = 0.0
-) -> void:
-	var sev: float = clampf(pothole.severity, 0.35, 1.0)
-	var spd: float = racer.speed
-	if spd < 11.0:
-		racer.speed = maxf(1.5, spd * (1.0 - 0.52 * sev * dt))
-	elif spd < 20.0:
-		racer.speed = maxf(2.0, spd * (1.0 - 0.95 * sev * dt))
-	else:
-		racer.speed = maxf(3.0, spd * (1.0 - 1.45 * sev * dt))
-
-	if racer.hazard_hit_cooldown > 0.0:
-		return
-	racer.hazard_hit_cooldown = 0.30
-
-	var hole_center: float = (pothole.lat_left + pothole.lat_right) * 0.5
-	var rel_lat: float = flat_lat - hole_center
-	var kick_side: float = (
-		wheel_bias
-		if absf(wheel_bias) > 0.1
-		else (-1.0 if rel_lat < -0.04 else (1.0 if rel_lat > 0.04 else (-1.0 if ((pothole.edge_seed ^ absi(racer.id.hash())) & 1) == 0 else 1.0)))
-	)
-
-	if spd < 11.0:
-		# Slow: crisp thud, noticeable nose dip, and mild wheel tug.
-		racer.normal_vel -= 0.72 * sev
-		racer.pitch_vel -= 1.45 * sev
-		racer.roll_vel += kick_side * 1.15 * sev
-		racer.lateral_vel += kick_side * 0.50 * sev
-		racer.wall_scrub = maxf(racer.wall_scrub, 0.38 * sev)
-	elif spd < 20.0:
-		# Medium: unmistakable suspension jolt, asymmetric roll/yaw tug, and speed bite.
-		racer.normal_vel += 1.45 * sev
-		racer.pitch_vel -= 2.45 * sev
-		racer.roll_vel += kick_side * 2.55 * sev
-		racer.yaw_vel += kick_side * 1.55 * sev
-		racer.lateral_vel += kick_side * 2.25 * sev
-		racer.speed *= lerpf(0.93, 0.88, sev)
-		racer.wall_scrub = maxf(racer.wall_scrub, 0.68 * sev)
-	else:
-		# Fast: punchy hop, heavy speed loss, sharp swerve kick, real spin-out danger.
-		racer.normal_vel += 3.15 * sev
-		racer.pitch_vel -= 3.75 * sev
-		racer.roll_vel += kick_side * 4.25 * sev
-		racer.yaw_vel += kick_side * 2.95 * sev
-		racer.lateral_vel += kick_side * (3.75 + 1.85 * sev)
-		racer.speed *= lerpf(0.83, 0.74, sev)
-		racer.wall_scrub = maxf(racer.wall_scrub, 0.96)
-		if sev > 0.56:
-			racer.spin_out_timer = maxf(racer.spin_out_timer, 0.34 * sev)
-
-
-static func _apply_overhang_drop_lean(
-	racer: StartingGrid.GridRacerState,
-	side: int,
-	dt: float,
-	input: SimTypes.ControlInputData
-) -> bool:
-	# Tight drop-lean tug: overhanging a broken edge quickly pulls the car outward,
-	# drops the unsupported side downward, and scrubs speed so cars can't cruise half-over air.
-	var f_side: float = float(side)
-	racer.overhang_side = side
-	racer.overhang_timer += dt
-	var esc: float = clampf(racer.overhang_timer / 0.14, 0.0, 1.0)
-	var counter_saving: bool = (input.steer * f_side) < -0.25
-	var pull_force: float = lerpf(8.5, 16.5, esc) * (0.78 if counter_saving else 1.0)
-
-	racer.lateral_vel += f_side * pull_force * dt
-	racer.roll_vel += f_side * lerpf(9.5, 18.0, esc) * dt
-	racer.yaw_vel += f_side * lerpf(3.5, 8.0, esc) * dt
-	racer.normal_vel -= lerpf(4.2, 8.5, esc) * dt
-	racer.speed = maxf(2.0, racer.speed * (1.0 - lerpf(1.2, 2.6, esc) * dt))
-	racer.wall_scrub = maxf(racer.wall_scrub, 0.65 + esc * 0.35)
-
-	var moving_out_hard: bool = (racer.lateral_vel * f_side) > 1.65 and racer.overhang_timer >= 0.08
-	var timed_out: bool = racer.overhang_timer >= (0.22 if counter_saving else 0.14)
-	return moving_out_hard or timed_out
-
-
 static func _apply_lateral_and_rail_physics(
 	racer: StartingGrid.GridRacerState,
 	course: SimTypes.TrackCourseData,
@@ -727,78 +643,18 @@ static func step_grid_racer_physics(
 	sc.is_straight_factor = clampf(1.0 - (curv_abs - 0.008) / 0.055, 0.0, 1.0)
 
 	racer.hazard_hit_cooldown = maxf(0.0, racer.hazard_hit_cooldown - dt)
-	var hazard_cutout_hit: bool = false
-	var overhang_tip_side: int = 0
-	if not sample.is_gap and not sample.is_loop and not course.hazards.is_empty():
-		const WHEEL_HALF_TRACK: float = 0.34
-		var h_bank_eff: float = sample.bank_angle
-		var h_cos_b: float = maxf(0.55, cos(h_bank_eff))
-		var h_flat_lat: float = racer.lateral * h_cos_b
-		var h_left_lat: float = h_flat_lat - WHEEL_HALF_TRACK
-		var h_right_lat: float = h_flat_lat + WHEEL_HALF_TRACK
-		var cut_center: bool = TrackHazards.is_cutout_at(course.hazards, racer.s, h_flat_lat)
-		var cut_left: bool = TrackHazards.is_cutout_at(course.hazards, racer.s, h_left_lat)
-		var cut_right: bool = TrackHazards.is_cutout_at(course.hazards, racer.s, h_right_lat)
-		if cut_center or (cut_left and cut_right):
-			hazard_cutout_hit = true
-		elif cut_left or cut_right:
-			var oh_side: int = -1 if cut_left else 1
-			if _apply_overhang_drop_lean(racer, oh_side, dt, input):
-				hazard_cutout_hit = true
-				overhang_tip_side = oh_side
-		else:
-			racer.overhang_side = 0
-			racer.overhang_timer = maxf(0.0, racer.overhang_timer - dt * 3.5)
-
-		if not hazard_cutout_hit:
-			var pothole: SimTypes.TrackHazardData = TrackHazards.find_pothole_at(course.hazards, racer.s, h_flat_lat)
-			var ph_bias: float = 0.0
-			if pothole == null:
-				pothole = TrackHazards.find_pothole_at(course.hazards, racer.s, h_left_lat)
-				if pothole != null:
-					ph_bias = -1.0
-			if pothole == null:
-				pothole = TrackHazards.find_pothole_at(course.hazards, racer.s, h_right_lat)
-				if pothole != null:
-					ph_bias = 1.0
-			if pothole != null:
-				_apply_pothole_effect(racer, pothole, h_flat_lat, dt, ph_bias)
-	else:
-		racer.overhang_side = 0
-		racer.overhang_timer = 0.0
+	var hazard_tip_side: int = HazardPhysics.evaluate_racer_hazards(racer, course, sample, input, dt)
+	var hazard_cutout_hit: bool = hazard_tip_side >= -1
+	var overhang_tip_side: int = hazard_tip_side if hazard_cutout_hit else 0
 
 	if sample.is_gap or hazard_cutout_hit:
+		if hazard_cutout_hit:
+			HazardPhysics.launch_cutout_drop(racer, sample, overhang_tip_side)
+			AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input)
+			return
 		var tip_f: float = float(overhang_tip_side)
 		racer.overhang_side = 0
 		racer.overhang_timer = 0.0
-		if hazard_cutout_hit:
-			# Broken track & holes drop cars down cleanly instead of popping them off the seam.
-			# Only the very fastest cars carry enough momentum to skim a short opening.
-			var fast_t: float = clampf((racer.speed - 25.0) / 9.0, 0.0, 1.0)
-			var entry_speed: float = racer.speed * lerpf(0.78, 0.90, fast_t)
-			var drop_kick: float = lerpf(4.6, 0.35, fast_t) + (1.4 if overhang_tip_side != 0 else 0.0)
-			var entry_nvel: float = minf(0.0, racer.normal_vel) - drop_kick
-			var launch_vel: Vector3 = (
-				sample.tangent * entry_speed
-				+ sample.right * (racer.lateral_vel + tip_f * 3.2)
-				+ sample.normal * entry_nvel
-			)
-			# Positive pitch_vel pitches nose downward around local left axis.
-			var drop_pitch_kick: float = lerpf(3.1, 0.35, fast_t)
-			var drop_roll_kick: float = clampf(racer.lateral_vel * 0.14 + tip_f * 4.4, -5.2, 5.2)
-			racer.speed = entry_speed
-			racer.hazard_airborne = true
-			RigidBody.launch_into_free_flight(
-				racer,
-				launch_vel,
-				Vector3.ZERO,
-				drop_pitch_kick,
-				drop_roll_kick,
-				-racer.lateral_vel * 0.06,
-				false
-			)
-			AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input)
-			return
 		var launch_vel: Vector3 = (
 			sample.tangent * racer.speed
 			+ sample.right * (racer.lateral_vel + tip_f * 2.4)

@@ -776,7 +776,7 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	var c_off := TrackGenerator.generate_course("stunts", cfg_off, 6, 881122, 1)
 	assert_fn.call(c_off.hazards.is_empty(), "holes=0 and brokenTrack=0 produce zero hazards")
 
-	# 3. Lots settings produce deterministic potholes, multi-lane holes, and broken-off sides obeying all invariants.
+	# 3. Lots settings produce deterministic big multi-lane holes and broken-off sides (no small potholes).
 	var cfg_lots := TrackPresets.get_fallback_custom_track()
 	cfg_lots.narrowings = 6
 	cfg_lots.holes = 10
@@ -785,7 +785,7 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	var c1 := TrackGenerator.generate_course("mixed", cfg_lots, 6, 314159, 1)
 	var c2 := TrackGenerator.generate_course("mixed", cfg_lots, 6, 314159, 1)
 	assert_fn.call(c1.hazards.size() == c2.hazards.size(), "Hazard count is deterministic across identical seeds")
-	var cnt_pothole: int = 0
+	var cnt_unexpected: int = 0
 	var cnt_hole: int = 0
 	var cnt_broken: int = 0
 	var violated_solid_lane := false
@@ -793,9 +793,7 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	var violated_protected := false
 	var base_hw: float = c1.track_half_width
 	for h in c1.hazards:
-		if h.kind == "pothole":
-			cnt_pothole += 1
-		elif h.kind == "hole":
+		if h.kind == "hole":
 			cnt_hole += 1
 			var left_solid: float = h.lat_left - (-base_hw)
 			var right_solid: float = base_hw - h.lat_right
@@ -806,6 +804,8 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 			var rem_w: float = (base_hw - h.lat_right) if h.kind == "broken_left" else (h.lat_left - (-base_hw))
 			if rem_w < 1.35:
 				violated_solid_lane = true
+		else:
+			cnt_unexpected += 1
 		if h.s_start < c1.start_gate_s + 15.5 or h.s_end > c1.total_length - 29.5:
 			violated_protected = true
 		if h.is_cutout():
@@ -815,74 +815,21 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 				violated_protected = true
 			if smp.half_width < base_hw - 0.05 or absf(smp.width_offset) > 0.05:
 				violated_full_width = true
-	assert_fn.call(cnt_pothole > 0, "Lots holes spawns small potholes (got %d)" % cnt_pothole)
+	assert_fn.call(cnt_unexpected == 0, "No small potholes or unknown hazard kinds spawn (got %d)" % cnt_unexpected)
 	assert_fn.call(cnt_hole > 0, "Lots holes on 6-lane course spawns multi-lane cutout holes (got %d)" % cnt_hole)
 	assert_fn.call(cnt_broken > 0, "Lots brokenTrack spawns broken-off sides (got %d)" % cnt_broken)
 	assert_fn.call(not violated_solid_lane, "Every multi-lane hole and broken side preserves >= 1 solid lane")
 	assert_fn.call(not violated_full_width, "Multi-lane holes and broken sides spawn strictly on full-width sections")
 	assert_fn.call(not violated_protected, "Hazards skip start gate, loops, gaps, stunt floors, and finale zones")
+	assert_fn.call(HazardRegistry.has_kind("hole") and HazardRegistry.has_kind("broken_left") and HazardRegistry.has_kind("broken_right"), "HazardRegistry exposes built-in big holes and broken sides")
+	assert_fn.call(not HazardRegistry.has_kind("pothole"), "HazardRegistry does not register small potholes")
 
-	# 4. Speed-tiered pothole physics (slow bump vs fast hop/swerve/speed drop).
-	var flat_course := SimTypes.TrackCourseData.new()
-	flat_course.total_length = 80.0
-	flat_course.track_half_width = 4.2
-	flat_course.track_lanes = 6
-	for k in range(41):
-		var fs := SimTypes.TrackSampleData.new()
-		fs.s = float(k) * 2.0
-		fs.pos = Vector3(0.0, 4.0, fs.s)
-		fs.tangent = Vector3(0.0, 0.0, 1.0)
-		fs.normal = Vector3(0.0, 1.0, 0.0)
-		fs.right = Vector3(-1.0, 0.0, 0.0)
-		fs.half_width = 4.2
-		flat_course.samples.append(fs)
-	var ph := SimTypes.TrackHazardData.new()
-	ph.kind = "pothole"
-	ph.s_start = 20.0
-	ph.s_end = 23.0
-	ph.lat_left = -0.6
-	ph.lat_right = 0.6
-	ph.severity = 0.9
-	ph.edge_seed = 42
-	flat_course.hazards.append(ph)
-
+	# 4. Shared fixtures for cutout drop & mesh tests.
 	var player := CarPresets.default_player_car()
 	var cfg_safe := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
 	cfg_safe.prevent_fall_off_track = true
-	var r_slow_arr := StartingGrid.create_starting_grid(flat_course, player, 1, false)
-	var r_ctrl_arr := StartingGrid.create_starting_grid(flat_course, player, 1, false)
-	var r_fast_arr := StartingGrid.create_starting_grid(flat_course, player, 1, false)
-	var r_slow := r_slow_arr[0] as StartingGrid.GridRacerState
-	var r_ctrl := r_ctrl_arr[0] as StartingGrid.GridRacerState
-	var r_fast := r_fast_arr[0] as StartingGrid.GridRacerState
-	r_slow.waiting_to_start = false
-	r_ctrl.waiting_to_start = false
-	r_fast.waiting_to_start = false
-	r_slow.s = 21.0
-	r_ctrl.s = 21.0
-	r_fast.s = 21.0
-	r_slow.lateral = 0.1
-	r_ctrl.lateral = 2.5
-	r_fast.lateral = 0.1
-	r_slow.pos = Vector3(-0.1, 4.02, 21.0)
-	r_ctrl.pos = Vector3(-2.5, 4.02, 21.0)
-	r_fast.pos = Vector3(-0.1, 4.02, 21.0)
-	r_slow.speed = 8.0
-	r_ctrl.speed = 8.0
-	r_fast.speed = 26.0
 	var inp := SimTypes.ControlInputData.new()
 	var sc_haz := RigidBody.PhysicsScratch.new()
-	TrackPhysics.step_racer_physics(r_slow, flat_course, inp, r_slow_arr, 1.0 / 60.0, 1.0, true, cfg_safe, null, 0, sc_haz)
-	TrackPhysics.step_racer_physics(r_ctrl, flat_course, inp, r_ctrl_arr, 1.0 / 60.0, 1.0, true, cfg_safe, null, 0, sc_haz)
-	TrackPhysics.step_racer_physics(r_fast, flat_course, inp, r_fast_arr, 1.0 / 60.0, 1.0, true, cfg_safe, null, 0, sc_haz)
-	assert_fn.call(
-		r_slow.speed < r_ctrl.speed and absf(r_slow.lateral_vel) < 0.5,
-		"Slow pothole hit causes mild bump/scrub without big swerve (slow=%.3f ctrl=%.3f lv=%.3f)" % [r_slow.speed, r_ctrl.speed, r_slow.lateral_vel]
-	)
-	assert_fn.call(
-		r_fast.speed < 23.5 and r_fast.normal_vel > 1.0 and absf(r_fast.lateral_vel) > 2.0,
-		"Fast pothole hit triggers hop, heavy speed loss, and sideways swerve (spd=%.2f nv=%.2f lv=%.2f)" % [r_fast.speed, r_fast.normal_vel, r_fast.lateral_vel]
-	)
 
 	# 5. Multi-lane hole & broken side launch cars airborne like jump gaps even when Safe Walls is on.
 	var hole_course := SimTypes.TrackCourseData.new()
@@ -975,8 +922,22 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 		max_bd = maxf(max_bd, bd_v)
 	assert_fn.call(max_bd - min_bd > 0.35, "Broken side depth varies jaggedly instead of being rectangular (min=%.2f max=%.2f)" % [min_bd, max_bd])
 
-	var crack_span := TrackHazards.get_cracked_opening_span_at(ph, 21.5)
-	assert_fn.call(crack_span.x < crack_span.y, "Small cracked-plastic spot exposes a see-through opening in the floor mesh")
+	# Clean course clears stale hazard cache immediately.
+	var empty_c := SimTypes.TrackCourseData.new()
+	empty_c.total_length = 80.0
+	empty_c.track_half_width = 4.2
+	for k in range(41):
+		var es := SimTypes.TrackSampleData.new()
+		es.s = float(k) * 2.0
+		es.pos = Vector3(0.0, 4.0, es.s)
+		es.tangent = Vector3(0.0, 0.0, 1.0)
+		es.normal = Vector3(0.0, 1.0, 0.0)
+		es.right = Vector3(-1.0, 0.0, 0.0)
+		es.half_width = 4.2
+		empty_c.samples.append(es)
+	TrackHazards.find_safe_corridor_ahead(hole_course, 10.0, 26.0, 0.0, 0.46)
+	var clean_res := TrackHazards.find_safe_corridor_ahead(empty_c, 10.0, 26.0, 0.0, 0.46)
+	assert_fn.call(clean_res.y == 0.0 and not TrackHazards.has_cutouts_ahead(empty_c, 10.0, 26.0), "Clean course has zero cutout urgency and clears stale hazard cache")
 
 	# 8. Shielding wall (safety barrier fence) and fence posts are omitted on the broken-off right side.
 	var fence_res := TrackMeshBuilder.build_safety_barrier_chunk(hole_course, slice, mats, 0.87, false, false)

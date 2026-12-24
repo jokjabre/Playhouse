@@ -1,0 +1,162 @@
+class_name HazardPhysics extends RefCounted
+## Pure RefCounted plug-and-play physics evaluator for track hazards.
+## Handles wheel/center cutout checks, overhang drop-lean, and extensible
+## per-hazard-kind physics effects registered via register_effect().
+## Zero per-tick heap allocations.
+
+const WHEEL_HALF_TRACK: float = 0.34
+
+## Optional non-cutout hazard physics handlers:
+##   kind -> Callable(racer, hazard, flat_lat, dt, wheel_bias) -> void
+static var _effect_handlers: Dictionary[String, Callable] = {}
+
+
+static func register_effect(kind: String, handler: Callable) -> void:
+	if kind.is_empty() or not handler.is_valid():
+		return
+	_effect_handlers[kind] = handler
+
+
+static func has_effect(kind: String) -> bool:
+	return _effect_handlers.has(kind)
+
+
+## Evaluates hazards under `racer` for this physics sub-step.
+## Returns overhang tip side (-1 = left, +1 = right, 0 = center/full drop)
+## via out-param? No — returns int bitmask-free code:
+##   -2 = no cutout hit
+##   -1 = cutout drop (tipped off left edge)
+##    0 = cutout drop (center / both wheels)
+##   +1 = cutout drop (tipped off right edge)
+static func evaluate_racer_hazards(
+	racer: StartingGrid.GridRacerState,
+	course: SimTypes.TrackCourseData,
+	sample: SimTypes.TrackSampleData,
+	input: SimTypes.ControlInputData,
+	dt: float
+) -> int:
+	if sample.is_gap or sample.is_loop or course.hazards.is_empty():
+		racer.overhang_side = 0
+		racer.overhang_timer = 0.0
+		return -2
+
+	var h_bank_eff: float = sample.bank_angle
+	var h_cos_b: float = maxf(0.55, cos(h_bank_eff))
+	var h_flat_lat: float = racer.lateral * h_cos_b
+	var h_left_lat: float = h_flat_lat - WHEEL_HALF_TRACK
+	var h_right_lat: float = h_flat_lat + WHEEL_HALF_TRACK
+
+	var cut_center: bool = TrackHazards.is_cutout_at(course.hazards, racer.s, h_flat_lat)
+	var cut_left: bool = TrackHazards.is_cutout_at(course.hazards, racer.s, h_left_lat)
+	var cut_right: bool = TrackHazards.is_cutout_at(course.hazards, racer.s, h_right_lat)
+
+	if cut_center or (cut_left and cut_right):
+		return 0
+	if cut_left or cut_right:
+		var oh_side: int = -1 if cut_left else 1
+		if _apply_overhang_drop_lean(racer, oh_side, dt, input):
+			return oh_side
+		return -2
+
+	racer.overhang_side = 0
+	racer.overhang_timer = maxf(0.0, racer.overhang_timer - dt * 3.5)
+
+	# Dispatch any custom registered non-cutout hazard effects (e.g. future oil slick, boost pad, rumble strip).
+	if not _effect_handlers.is_empty():
+		_dispatch_custom_effects(racer, course.hazards, h_flat_lat, h_left_lat, h_right_lat, dt)
+
+	return -2
+
+
+static func _dispatch_custom_effects(
+	racer: StartingGrid.GridRacerState,
+	hazards: Array[SimTypes.TrackHazardData],
+	flat_lat: float,
+	left_lat: float,
+	right_lat: float,
+	dt: float
+) -> void:
+	for h in hazards:
+		if h.s_end < racer.s:
+			continue
+		if h.s_start > racer.s:
+			break
+		if h.is_cutout():
+			continue
+		var fn: Callable = _effect_handlers.get(h.kind, Callable())
+		if not fn.is_valid():
+			continue
+		var bias: float = 0.0
+		var hit: bool = false
+		if flat_lat >= h.lat_left and flat_lat <= h.lat_right:
+			hit = true
+		elif left_lat >= h.lat_left and left_lat <= h.lat_right:
+			hit = true
+			bias = -1.0
+		elif right_lat >= h.lat_left and right_lat <= h.lat_right:
+			hit = true
+			bias = 1.0
+		if hit:
+			fn.call(racer, h, flat_lat, dt, bias)
+
+
+static func _apply_overhang_drop_lean(
+	racer: StartingGrid.GridRacerState,
+	side: int,
+	dt: float,
+	input: SimTypes.ControlInputData
+) -> bool:
+	# Tight drop-lean tug: overhanging a broken edge quickly pulls the car outward,
+	# drops the unsupported side downward, and scrubs speed so cars can't cruise half-over air.
+	var f_side: float = float(side)
+	racer.overhang_side = side
+	racer.overhang_timer += dt
+	var esc: float = clampf(racer.overhang_timer / 0.14, 0.0, 1.0)
+	var counter_saving: bool = (input.steer * f_side) < -0.25
+	var pull_force: float = lerpf(8.5, 16.5, esc) * (0.78 if counter_saving else 1.0)
+
+	racer.lateral_vel += f_side * pull_force * dt
+	racer.roll_vel += f_side * lerpf(9.5, 18.0, esc) * dt
+	racer.yaw_vel += f_side * lerpf(3.5, 8.0, esc) * dt
+	racer.normal_vel -= lerpf(4.2, 8.5, esc) * dt
+	racer.speed = maxf(2.0, racer.speed * (1.0 - lerpf(1.2, 2.6, esc) * dt))
+	racer.wall_scrub = maxf(racer.wall_scrub, 0.65 + esc * 0.35)
+
+	var moving_out_hard: bool = (racer.lateral_vel * f_side) > 1.65 and racer.overhang_timer >= 0.08
+	var timed_out: bool = racer.overhang_timer >= (0.22 if counter_saving else 0.14)
+	return moving_out_hard or timed_out
+
+
+## Launches a racer cleanly downward into a hazard cutout opening (big hole or broken side).
+static func launch_cutout_drop(
+	racer: StartingGrid.GridRacerState,
+	sample: SimTypes.TrackSampleData,
+	overhang_tip_side: int
+) -> void:
+	var tip_f: float = float(overhang_tip_side)
+	racer.overhang_side = 0
+	racer.overhang_timer = 0.0
+	# Broken track & holes drop cars down cleanly instead of popping them off the seam.
+	# Only the very fastest cars carry enough momentum to skim a short opening.
+	var fast_t: float = clampf((racer.speed - 25.0) / 9.0, 0.0, 1.0)
+	var entry_speed: float = racer.speed * lerpf(0.78, 0.90, fast_t)
+	var drop_kick: float = lerpf(4.6, 0.35, fast_t) + (1.4 if overhang_tip_side != 0 else 0.0)
+	var entry_nvel: float = minf(0.0, racer.normal_vel) - drop_kick
+	var launch_vel: Vector3 = (
+		sample.tangent * entry_speed
+		+ sample.right * (racer.lateral_vel + tip_f * 3.2)
+		+ sample.normal * entry_nvel
+	)
+	var drop_pitch_kick: float = lerpf(3.1, 0.35, fast_t)
+	var drop_roll_kick: float = clampf(racer.lateral_vel * 0.14 + tip_f * 4.4, -5.2, 5.2)
+	racer.speed = entry_speed
+	racer.hazard_airborne = true
+	RigidBody.launch_into_free_flight(
+		racer,
+		launch_vel,
+		Vector3.ZERO,
+		drop_pitch_kick,
+		drop_roll_kick,
+		-racer.lateral_vel * 0.06,
+		false
+	)

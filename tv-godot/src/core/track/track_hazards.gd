@@ -1,12 +1,20 @@
 class_name TrackHazards extends RefCounted
-## Pure RefCounted deterministic post-pass placing road holes (small potholes &
-## multi-lane fall-through openings) and sheared broken-off track sides on a course,
-## plus zero-allocation runtime queries for physics, airborne landing, mesh cutouts,
+## Pure RefCounted coordinator for plug-and-play track hazards registered in HazardRegistry.
+## Built-in hazards: big multi-lane fall-through holes ("hole") and sheared broken-off
+## track sides ("broken_left", "broken_right").
+## Provides zero-allocation runtime queries for physics, airborne landing, mesh cutouts,
 ## and AI lookahead.
 
-const MIN_SOLID_LANE_M: float = 1.42
+const MIN_SOLID_LANE_M: float = HazardDef.MIN_SOLID_LANE_M
 const HOLE_SALT: int = 0x2B917E3
 const BROKEN_SALT: int = 0x7F3D195
+
+const WHEEL_HALF_TRACK: float = 0.34
+const CUTOUT_CLEAR_PAD: float = 0.56
+const CUTOUT_SOFT_PAD: float = 1.05
+static var _corridor_sample: SimTypes.TrackSampleData = null
+static var _active_cutouts: Array[SimTypes.TrackHazardData] = []
+static var _active_cutout_ds: PackedFloat32Array = PackedFloat32Array()
 
 
 static func apply_hazards(
@@ -44,14 +52,9 @@ static func apply_hazards(
 	var base_hw: float = course.track_half_width
 	var lanes: int = TrackGeometry.clamp_track_lanes(course.track_lanes)
 	var added: int = 0
-
-	if b_int > 0 and lanes >= 2 and base_hw * 2.0 >= 2.55:
-		added += _place_broken_sides(
-			course, lo_idx, min_s, max_s, base_hw, b_int, seed_val, avoid_s, avoid_radius
-		)
-	if h_int > 0:
-		added += _place_holes_and_potholes(
-			course, lo_idx, min_s, max_s, base_hw, lanes, h_int, seed_val, avoid_s, avoid_radius
+	for def in HazardRegistry.get_all_defs():
+		added += def.place_on_course(
+			course, lo_idx, min_s, max_s, base_hw, lanes, h_int, b_int, seed_val, avoid_s, avoid_radius
 		)
 
 	if added > 0:
@@ -59,211 +62,6 @@ static func apply_hazards(
 			return a.s_start < b.s_start
 		)
 	return added
-
-
-static func _place_broken_sides(
-	course: SimTypes.TrackCourseData,
-	lo_idx: int,
-	min_s: float,
-	max_s: float,
-	base_hw: float,
-	intensity: int,
-	seed_val: int,
-	avoid_s: float,
-	avoid_radius: float
-) -> int:
-	var rng := DeterministicRng.new((seed_val ^ 0x619A4B3) & 0xFFFFFFFF)
-	var t_int: float = float(intensity - 1) / 9.0
-	var base_gap: float = lerpf(86.0, 22.0, t_int)
-	var cur_s: float = min_s + lerpf(16.0, 5.0, t_int) + rng.next_float() * 16.0
-	var placed: int = 0
-	var last_side: float = 0.0
-
-	while cur_s + 7.0 < max_s:
-		var seg_len: float = lerpf(4.8, 7.2, rng.next_float()) + rng.next_float() * lerpf(2.0, 4.8, t_int)
-		var s_end: float = cur_s + seg_len
-		if s_end > max_s:
-			break
-		if not _is_span_valid(course.samples, lo_idx, cur_s, s_end, base_hw, true, avoid_s, avoid_radius):
-			cur_s += 10.0 + rng.next_float() * 8.0
-			continue
-		if _overlaps_existing(course.hazards, cur_s - 4.0, s_end + 4.0):
-			cur_s += 10.0 + rng.next_float() * 8.0
-			continue
-
-		var max_cut: float = minf(3.6, base_hw * 2.0 - MIN_SOLID_LANE_M)
-		if max_cut < 0.95:
-			break
-		var cut_w: float = lerpf(0.95, max_cut, 0.35 + rng.next_float() * 0.65)
-		var is_left: bool = rng.next_float() < (0.72 if last_side > 0.0 else (0.28 if last_side < 0.0 else 0.5))
-		last_side = -1.0 if is_left else 1.0
-
-		var h := SimTypes.TrackHazardData.new()
-		h.kind = "broken_left" if is_left else "broken_right"
-		h.s_start = cur_s
-		h.s_end = s_end
-		if is_left:
-			h.lat_left = -base_hw - 0.5
-			h.lat_right = -base_hw + cut_w
-		else:
-			h.lat_left = base_hw - cut_w
-			h.lat_right = base_hw + 0.5
-		h.severity = clampf(0.55 + rng.next_float() * 0.45, 0.4, 1.0)
-		h.edge_seed = rng.next_int(1, 0x7FFFFFF)
-		course.hazards.append(h)
-		placed += 1
-		cur_s = s_end + base_gap * (0.65 + rng.next_float() * 0.7)
-
-	return placed
-
-
-static func _place_holes_and_potholes(
-	course: SimTypes.TrackCourseData,
-	lo_idx: int,
-	min_s: float,
-	max_s: float,
-	base_hw: float,
-	lanes: int,
-	intensity: int,
-	seed_val: int,
-	avoid_s: float,
-	avoid_radius: float
-) -> int:
-	var rng := DeterministicRng.new((seed_val ^ 0x4E81C2D) & 0xFFFFFFFF)
-	var t_int: float = float(intensity - 1) / 9.0
-	var base_gap: float = lerpf(44.0, 12.0, t_int)
-	var cur_s: float = min_s + lerpf(10.0, 3.0, t_int) + rng.next_float() * 10.0
-	var big_hole_prob: float = lerpf(0.24, 0.46, t_int) if lanes >= 3 else 0.0
-	var placed: int = 0
-	var samples := course.samples
-
-	while cur_s + 3.5 < max_s:
-		var want_big: bool = rng.next_float() < big_hole_prob
-		var seg_len: float = (
-			(3.2 + rng.next_float() * lerpf(2.2, 3.8, t_int))
-			if want_big
-			else (1.6 + rng.next_float() * 1.9)
-		)
-		var s_end: float = cur_s + seg_len
-		if s_end > max_s:
-			break
-
-		var clear_big: bool = want_big and _is_span_valid(
-			samples, lo_idx, cur_s, s_end, base_hw, true, avoid_s, avoid_radius
-		)
-		var is_big: bool = clear_big
-		if want_big and not clear_big:
-			is_big = false
-			seg_len = 1.6 + rng.next_float() * 1.8
-			s_end = cur_s + seg_len
-
-		if not _is_span_valid(samples, lo_idx, cur_s, s_end, base_hw, false, avoid_s, avoid_radius):
-			cur_s += 7.0 + rng.next_float() * 6.0
-			continue
-		var pad: float = 3.5 if is_big else 1.8
-		if _overlaps_existing(course.hazards, cur_s - pad, s_end + pad):
-			cur_s += 6.0 + rng.next_float() * 6.0
-			continue
-
-		if is_big:
-			var max_w: float = minf(3.8, base_hw * 2.0 - MIN_SOLID_LANE_M - 0.15)
-			if max_w >= 1.25:
-				var hole_w: float = lerpf(1.25, max_w, 0.35 + rng.next_float() * 0.65)
-				var inner_min: float = -base_hw + 0.30
-				var inner_max: float = base_hw - 0.30
-				var span_pos: float = maxf(0.0, (inner_max - inner_min) - hole_w)
-				var h_left: float = inner_min + rng.next_float() * span_pos
-				var h_right: float = h_left + hole_w
-				# Guarantee at least MIN_SOLID_LANE_M solid road on left OR right side.
-				var left_solid: float = h_left - (-base_hw)
-				var right_solid: float = base_hw - h_right
-				if left_solid < MIN_SOLID_LANE_M and right_solid < MIN_SOLID_LANE_M:
-					if rng.next_float() < 0.5:
-						h_left = -base_hw + MIN_SOLID_LANE_M
-						h_right = minf(base_hw - 0.25, h_left + hole_w)
-					else:
-						h_right = base_hw - MIN_SOLID_LANE_M
-						h_left = maxf(-base_hw + 0.25, h_right - hole_w)
-				if h_right - h_left >= 1.1:
-					var hh := SimTypes.TrackHazardData.new()
-					hh.kind = "hole"
-					hh.s_start = cur_s
-					hh.s_end = s_end
-					hh.lat_left = h_left
-					hh.lat_right = h_right
-					hh.severity = clampf(0.65 + rng.next_float() * 0.35, 0.5, 1.0)
-					hh.edge_seed = rng.next_int(1, 0x7FFFFFF)
-					course.hazards.append(hh)
-					placed += 1
-					cur_s = s_end + base_gap * (0.75 + rng.next_float() * 0.7)
-					continue
-
-		# Small pothole allowed anywhere clear (including 2+ lane narrowings).
-		var mid_smp := TrackGeometry.sample_track_at_s(course, (cur_s + s_end) * 0.5)
-		var act_hw: float = mid_smp.half_width
-		var act_off: float = mid_smp.width_offset
-		var max_pw: float = minf(1.28, maxf(0.55, act_hw * 1.15))
-		var pw: float = lerpf(0.55, max_pw, rng.next_float())
-		var p_min: float = (act_off - act_hw) + 0.14
-		var p_max: float = (act_off + act_hw) - 0.14
-		if p_max - p_min > pw:
-			var p_left: float = p_min + rng.next_float() * ((p_max - p_min) - pw)
-			var ph := SimTypes.TrackHazardData.new()
-			ph.kind = "pothole"
-			ph.s_start = cur_s
-			ph.s_end = s_end
-			ph.lat_left = p_left
-			ph.lat_right = p_left + pw
-			ph.severity = clampf(0.45 + rng.next_float() * 0.55, 0.4, 1.0)
-			ph.edge_seed = rng.next_int(1, 0x7FFFFFF)
-			course.hazards.append(ph)
-			placed += 1
-		cur_s = s_end + base_gap * (0.60 + rng.next_float() * 0.8)
-
-	return placed
-
-
-static func _is_span_valid(
-	samples: Array[SimTypes.TrackSampleData],
-	lo_idx: int,
-	s_start: float,
-	s_end: float,
-	base_hw: float,
-	require_full_width: bool,
-	avoid_s: float,
-	avoid_radius: float
-) -> bool:
-	var n: int = samples.size()
-	var pad_s: float = 2.5 if require_full_width else 1.2
-	var check_s0: float = s_start - pad_s
-	var check_s1: float = s_end + pad_s
-	var seen_any := false
-	for i in range(lo_idx, n):
-		var smp := samples[i]
-		if smp.s < check_s0:
-			continue
-		if smp.s > check_s1:
-			break
-		seen_any = true
-		if smp.is_gap or smp.is_loop or smp.stunt_floor_speed > 0.0:
-			return false
-		if avoid_s >= 0.0 and avoid_radius > 0.0 and absf(smp.s - avoid_s) < avoid_radius:
-			return false
-		if require_full_width:
-			if smp.half_width < base_hw - 0.05 or absf(smp.width_offset) > 0.05:
-				return false
-	return seen_any
-
-
-static func _overlaps_existing(
-	hazards: Array[SimTypes.TrackHazardData],
-	s0: float,
-	s1: float
-) -> bool:
-	for h in hazards:
-		if s1 >= h.s_start and s0 <= h.s_end:
-			return true
-	return false
 
 
 static func has_hazard_in_range(
@@ -281,98 +79,18 @@ static func has_hazard_in_range(
 
 
 static func _hash01(seed_val: int, idx: int) -> float:
-	var x: int = (seed_val ^ (idx * 0x27D4EB2D) ^ 0x165667B1) & 0x7FFFFFFF
-	x = ((x ^ (x >> 15)) * 0x2C1B3C6D) & 0x7FFFFFFF
-	x = ((x ^ (x >> 12)) * 0x297A2D39) & 0x7FFFFFFF
-	x = (x ^ (x >> 15)) & 0x7FFFFFFF
-	return float(x & 0xFFFF) / 65535.0
-
-
-static func _tooth_noise(seed_val: int, u: float, freq: float, salt: int) -> float:
-	var scaled: float = u * freq
-	var seg: int = int(floor(scaled))
-	var frac: float = scaled - float(seg)
-	var a: float = _hash01(seed_val ^ salt, seg) * 2.0 - 1.0
-	var b: float = _hash01(seed_val ^ salt, seg + 1) * 2.0 - 1.0
-	# Linear interpolation produces crisp angular plastic-snap teeth instead of soft blobs.
-	return lerpf(a, b, frac)
+	return HazardDef.hash01(seed_val, idx)
 
 
 ## Returns Vector2(lat_left, lat_right) of the irregular jagged cutout at `s`,
-## or Vector2(1.0, -1.0) (empty) if `s` is outside `[h.s_start, h.s_end]`.
+## or Vector2(1.0, -1.0) (empty) if `s` is outside `[h.s_start, h.s_end]` or unknown kind.
 static func get_jagged_cutout_span_at(h: SimTypes.TrackHazardData, s: float) -> Vector2:
 	if h == null or s < h.s_start or s > h.s_end:
 		return Vector2(1.0, -1.0)
-	var seg_len: float = maxf(0.05, h.s_end - h.s_start)
-	var u: float = clampf((s - h.s_start) / seg_len, 0.0, 1.0)
-	var seed_mix: int = h.edge_seed if h.edge_seed != 0 else (int(h.s_start * 131.0) ^ 0x51C3A9)
-
-	if h.kind == "hole":
-		var raw_w: float = h.lat_right - h.lat_left
-		if raw_w <= 0.1:
-			return Vector2(1.0, -1.0)
-		var base_c: float = (h.lat_left + h.lat_right) * 0.5
-		var base_hw: float = raw_w * 0.5
-		# Asymmetric pinched front/back points with jagged angular fracture edges.
-		var env: float = pow(maxf(0.0, sin(u * PI)), 0.48)
-		var wobble: float = _tooth_noise(seed_mix, u, 4.5, 0x1A2B) * raw_w * 0.16
-		var jag_l: float = _tooth_noise(seed_mix, u, 7.0, 0x3C4D) * base_hw * 0.34
-		var jag_r: float = _tooth_noise(seed_mix, u, 7.0, 0x5E6F) * base_hw * 0.34
-		var hw_l: float = maxf(0.06, base_hw * env + jag_l)
-		var hw_r: float = maxf(0.06, base_hw * env + jag_r)
-		var cut_l: float = base_c + wobble - hw_l
-		var cut_r: float = base_c + wobble + hw_r
-		# Clamp strictly within a small jagged overhang while keeping >= 1 solid lane elsewhere.
-		cut_l = maxf(h.lat_left - 0.18, cut_l)
-		cut_r = minf(h.lat_right + 0.18, cut_r)
-		if cut_r <= cut_l + 0.06:
-			return Vector2(1.0, -1.0)
-		return Vector2(cut_l, cut_r)
-
-	if h.kind == "broken_left" or h.kind == "broken_right":
-		var is_left: bool = h.kind == "broken_left"
-		var cut_depth: float = maxf(0.35, h.lat_right - h.lat_left - 0.5)
-		# Sharp angled tear in from the outer side, jagged teeth across the middle, torn exit.
-		var edge_ramp: float = clampf(minf(u / 0.22, (1.0 - u) / 0.22), 0.0, 1.0)
-		var core_env: float = lerpf(0.38, 1.0, pow(edge_ramp, 0.7))
-		var jag: float = _tooth_noise(seed_mix, u, 6.5, 0x71D3) * cut_depth * 0.36
-		var jag_hi: float = _tooth_noise(seed_mix, u, 13.0, 0x9F17) * cut_depth * 0.16
-		var depth_at_u: float = clampf(cut_depth * core_env + jag + jag_hi, 0.28, cut_depth + 0.14)
-		if is_left:
-			var outer_l: float = h.lat_left
-			var inner_l: float = (h.lat_right - cut_depth) + depth_at_u
-			return Vector2(outer_l, inner_l)
-		var outer_r: float = h.lat_right
-		var inner_r: float = (h.lat_left + cut_depth) - depth_at_u
-		return Vector2(inner_r, outer_r)
-
-	return Vector2(1.0, -1.0)
-
-
-## Returns a small jagged see-through cracked-plastic punch-out inside a `pothole` footprint
-## for visual rendering (physics still uses `find_pothole_at` speed-tiered jolt/swerve/hop).
-static func get_cracked_opening_span_at(h: SimTypes.TrackHazardData, s: float) -> Vector2:
-	if h == null or h.kind != "pothole":
+	var def := HazardRegistry.get_def(h.kind)
+	if def == null:
 		return Vector2(1.0, -1.0)
-	var seg_len: float = maxf(0.05, h.s_end - h.s_start)
-	var mid_s: float = (h.s_start + h.s_end) * 0.5
-	var half_open_s: float = maxf(0.45, seg_len * 0.34)
-	if s < mid_s - half_open_s or s > mid_s + half_open_s:
-		return Vector2(1.0, -1.0)
-	var u: float = clampf((s - (mid_s - half_open_s)) / (half_open_s * 2.0), 0.0, 1.0)
-	var seed_mix: int = h.edge_seed if h.edge_seed != 0 else (int(h.s_start * 179.0) ^ 0x3D17B)
-	var raw_w: float = maxf(0.45, h.lat_right - h.lat_left)
-	var base_c: float = (h.lat_left + h.lat_right) * 0.5
-	var open_hw: float = clampf(raw_w * 0.34, 0.16, 0.36)
-	var env: float = pow(maxf(0.0, sin(u * PI)), 0.52)
-	var wobble: float = _tooth_noise(seed_mix, u, 4.0, 0x2419) * open_hw * 0.25
-	var jag_l: float = _tooth_noise(seed_mix, u, 6.0, 0x51A7) * open_hw * 0.35
-	var jag_r: float = _tooth_noise(seed_mix, u, 6.0, 0x73C9) * open_hw * 0.35
-	var cut_l: float = base_c + wobble - maxf(0.03, open_hw * env + jag_l)
-	var cut_r: float = base_c + wobble + maxf(0.03, open_hw * env + jag_r)
-	if cut_r <= cut_l + 0.04:
-		return Vector2(1.0, -1.0)
-	return Vector2(cut_l, cut_r)
+	return def.get_cutout_span_at(h, s)
 
 
 static func is_cutout_at(
@@ -393,21 +111,6 @@ static func is_cutout_at(
 	return false
 
 
-static func find_pothole_at(
-	hazards: Array[SimTypes.TrackHazardData],
-	s: float,
-	flat_lat: float
-) -> SimTypes.TrackHazardData:
-	for h in hazards:
-		if h.s_end < s:
-			continue
-		if h.s_start > s:
-			break
-		if h.kind == "pothole" and flat_lat >= h.lat_left and flat_lat <= h.lat_right:
-			return h
-	return null
-
-
 static func has_broken_side_in_range(
 	hazards: Array[SimTypes.TrackHazardData],
 	s0: float,
@@ -418,7 +121,8 @@ static func has_broken_side_in_range(
 			continue
 		if h.s_start > s1:
 			break
-		if h.kind == "broken_left" or h.kind == "broken_right":
+		var def := HazardRegistry.get_def(h.kind)
+		if def != null and def.get_broken_side_bit() != 0:
 			return true
 	return false
 
@@ -433,7 +137,7 @@ static func has_hole_in_range(
 			continue
 		if h.s_start > s1:
 			break
-		if h.kind == "hole":
+		if h.kind == BigHoleHazard.HOLE_KIND:
 			return true
 	return false
 
@@ -446,7 +150,7 @@ static func find_broken_edge_s(
 	s_b: float,
 	is_left: bool
 ) -> float:
-	var target_kind: String = "broken_left" if is_left else "broken_right"
+	var target_bit: int = 1 if is_left else 2
 	var lo_s: float = minf(s_a, s_b)
 	var hi_s: float = maxf(s_a, s_b)
 	for h in hazards:
@@ -454,7 +158,8 @@ static func find_broken_edge_s(
 			continue
 		if h.s_start > hi_s:
 			break
-		if h.kind != target_kind:
+		var def := HazardRegistry.get_def(h.kind)
+		if def == null or def.get_broken_side_bit() != target_bit:
 			continue
 		if h.s_start >= lo_s and h.s_start <= hi_s:
 			return h.s_start
@@ -474,10 +179,9 @@ static func get_broken_side_mask(
 			continue
 		if h.s_start > s:
 			break
-		if h.kind == "broken_left":
-			mask |= 1
-		elif h.kind == "broken_right":
-			mask |= 2
+		var def := HazardRegistry.get_def(h.kind)
+		if def != null:
+			mask |= def.get_broken_side_bit()
 	return mask
 
 
@@ -503,19 +207,42 @@ static func prune_before(hazards: Array[SimTypes.TrackHazardData], min_s: float)
 	hazards.resize(kept)
 
 
-const WHEEL_HALF_TRACK: float = 0.34
-const CUTOUT_CLEAR_PAD: float = 0.56
-const CUTOUT_SOFT_PAD: float = 1.05
-static var _corridor_sample: SimTypes.TrackSampleData = null
-static var _active_cutouts: Array[SimTypes.TrackHazardData] = []
-static var _active_cutout_ds: PackedFloat32Array = PackedFloat32Array()
-static var _active_potholes: Array[SimTypes.TrackHazardData] = []
-
-
 static func _get_corridor_sample() -> SimTypes.TrackSampleData:
 	if _corridor_sample == null:
 		_corridor_sample = SimTypes.TrackSampleData.new()
 	return _corridor_sample
+
+
+static func clear_active_cache() -> void:
+	_active_cutouts.clear()
+	_active_cutout_ds.clear()
+
+
+## Public check for whether any cutout hazard exists within `[s, s + look_dist]` on `course`.
+## Safe across multiple courses/calls (never relies on stale cached arrays).
+static func has_cutouts_ahead(
+	course: SimTypes.TrackCourseData,
+	s: float,
+	look_dist: float
+) -> bool:
+	if course == null or course.hazards.is_empty():
+		return false
+	var total_len: float = course.total_length
+	var is_loop: bool = course.is_closed_loop and total_len > 1e-4
+	var cur_s: float = fposmod(s, total_len) if is_loop else clampf(s, 0.0, total_len)
+	for h in course.hazards:
+		if not h.is_cutout():
+			continue
+		if not is_loop:
+			if h.s_end < cur_s - 0.25:
+				continue
+			if h.s_start > cur_s + look_dist:
+				return false
+			return true
+		var ds_rng := _hazard_ds_range(h, cur_s, total_len, true)
+		if ds_rng.y >= -0.25 and ds_rng.x <= look_dist:
+			return true
+	return false
 
 
 ## Returns conservative drivable lateral bounds `(min_lat, max_lat)` across `[s, s + look_dist]`,
@@ -621,24 +348,17 @@ static func is_course_span_clear(
 	return true
 
 
-static func _collect_active_hazards(
+static func _collect_active_cutouts(
 	hazards: Array[SimTypes.TrackHazardData],
 	cur_s: float,
 	look_dist: float,
 	total_len: float,
-	is_loop: bool,
-	include_potholes: bool
+	is_loop: bool
 ) -> int:
 	_active_cutouts.clear()
 	_active_cutout_ds.clear()
-	if include_potholes:
-		_active_potholes.clear()
 	for h in hazards:
 		if not h.is_cutout():
-			if include_potholes and h.kind == "pothole":
-				var ds_p := _hazard_ds_range(h, cur_s, total_len, is_loop)
-				if ds_p.y >= -0.25 and ds_p.x <= look_dist:
-					_active_potholes.append(h)
 			continue
 		if not is_loop:
 			if h.s_end < cur_s - 0.25:
@@ -682,11 +402,12 @@ static func get_safe_interval_ahead(
 	pad: float = CUTOUT_CLEAR_PAD
 ) -> Vector2:
 	if course == null or course.hazards.is_empty():
+		clear_active_cache()
 		return Vector2(fallback_lo, fallback_hi)
 	var total_len: float = course.total_length
 	var is_loop: bool = course.is_closed_loop and total_len > 1e-4
 	var cur_s: float = fposmod(s, total_len) if is_loop else clampf(s, 0.0, total_len)
-	if _collect_active_hazards(course.hazards, cur_s, look_dist, total_len, is_loop, false) == 0:
+	if _collect_active_cutouts(course.hazards, cur_s, look_dist, total_len, is_loop) == 0:
 		return Vector2(fallback_lo, fallback_hi)
 	var env := get_envelope_ahead(course, s, look_dist, edge_margin)
 	var flat_cur: float = _project_flat_lat(course, cur_s, cur_lat)
@@ -736,20 +457,25 @@ static func find_safe_corridor_ahead(
 	edge_margin: float = 0.46
 ) -> Vector3:
 	if course == null:
+		clear_active_cache()
 		return Vector3(preferred_lat, 0.0, INF)
 	var total_len: float = course.total_length
 	var is_loop: bool = course.is_closed_loop and total_len > 1e-4
 	var cur_s: float = fposmod(s, total_len) if is_loop else clampf(s, 0.0, total_len)
-	var active_count: int = (
-		0 if course.hazards.is_empty()
-		else _collect_active_hazards(course.hazards, cur_s, look_dist, total_len, is_loop, true)
-	)
+	var active_count: int = 0
+	if course.hazards.is_empty():
+		clear_active_cache()
+	else:
+		active_count = _collect_active_cutouts(course.hazards, cur_s, look_dist, total_len, is_loop)
 	var env := get_envelope_ahead(course, s, look_dist, edge_margin)
 	var clamped_pref: float = clampf(preferred_lat, env.x, env.y)
 	var wall_blocked: bool = absf(clamped_pref - preferred_lat) > 0.06
 	if active_count == 0:
 		if wall_blocked:
-			return Vector3(clamped_pref, 0.72, look_dist * 0.5)
+			# Soft narrowing guidance urgency (proportional to overhang, not a sudden full-lock yank).
+			var wall_err: float = absf(clamped_pref - preferred_lat)
+			var soft_urgency: float = clampf(wall_err * 0.55, 0.18, 0.45)
+			return Vector3(clamped_pref, soft_urgency, look_dist * 0.65)
 		return Vector3(preferred_lat, 0.0, INF)
 
 	var flat_pref: float = _project_flat_lat(course, cur_s, preferred_lat)
@@ -778,9 +504,6 @@ static func find_safe_corridor_ahead(
 		var penalty: float = absf(cand - preferred_lat) * 0.55
 		# Avoid leaping laterally across a nearby cutout when a clear corridor sits on the current side.
 		penalty += _sweep_active_cutouts(flat_pref, flat_cand)
-		for p in _active_potholes:
-			if flat_cand >= p.lat_left - 0.30 and flat_cand <= p.lat_right + 0.30:
-				penalty += 1.4
 		for idx in range(active_count):
 			var h: SimTypes.TrackHazardData = _active_cutouts[idx]
 			var prox_w: float = 1.0 - clampf(_active_cutout_ds[idx] * inv_look, 0.0, 1.0)
@@ -799,5 +522,3 @@ static func find_safe_corridor_ahead(
 		nearest_ds = look_dist * 0.5
 	var urgency: float = clampf(1.0 - (nearest_ds - 4.0) / maxf(8.0, look_dist - 4.0), 0.55, 1.0)
 	return Vector3(best_lat, urgency, nearest_ds)
-
-

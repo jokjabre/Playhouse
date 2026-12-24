@@ -10,18 +10,17 @@ static func _has_safe_spawn_corridor(
 	safe_s: float,
 	smp: SimTypes.TrackSampleData = null
 ) -> bool:
-	if course.hazards.is_empty():
+	if not TrackHazards.has_cutouts_ahead(course, safe_s, 22.0):
 		return true
 	var res := TrackHazards.find_safe_corridor_ahead(course, safe_s, 22.0, 0.0, 0.50)
-	if TrackHazards._active_cutouts.size() > 0:
-		if not TrackHazards.is_span_cutout_clear(course.hazards, safe_s, safe_s + 18.0, res.x, 0.56):
-			return false
-		var probe: SimTypes.TrackSampleData = (
-			smp if smp != null else RigidBody.get_default_scratch().probe_sample
-		)
-		TrackGeometry.sample_track_at_s_into(course, safe_s, probe)
-		if absf(probe.curvature_lateral) > 0.016:
-			return false
+	if not TrackHazards.is_span_cutout_clear(course.hazards, safe_s, safe_s + 18.0, res.x, 0.56):
+		return false
+	var probe: SimTypes.TrackSampleData = (
+		smp if smp != null else RigidBody.get_default_scratch().probe_sample
+	)
+	TrackGeometry.sample_track_at_s_into(course, safe_s, probe)
+	if absf(probe.curvature_lateral) > 0.016:
+		return false
 	return true
 
 
@@ -232,7 +231,7 @@ static func step_ocean_respawn_physics(
 			var curv_abs: float = absf(target_sample.curvature_lateral)
 			if curv_abs > 0.012:
 				entry_speed = minf(entry_speed, sqrt(16.0 / (curv_abs * 0.56)))
-			if not course.hazards.is_empty() and TrackHazards._active_cutouts.size() > 0:
+			if TrackHazards.has_cutouts_ahead(course, racer.s, 26.0):
 				entry_speed = minf(entry_speed, 22.5)
 			racer.speed = entry_speed
 			racer.normal_offset = 0.03
@@ -254,6 +253,10 @@ static func step_ocean_respawn_physics(
 		racer.pitch_vel = 0.0
 		racer.roll_vel = 0.0
 		racer.yaw_vel = 0.0
+		racer.spin_out_timer = 0.0
+		racer.hazard_hit_cooldown = 0.0
+		racer.overhang_side = 0
+		racer.overhang_timer = 0.0
 		racer.pos = target_sample.pos + target_sample.right * racer.lateral + target_sample.normal * (0.02 + racer.normal_offset)
 		racer.forward = target_sample.tangent
 		racer.up = target_sample.normal

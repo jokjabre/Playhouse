@@ -562,7 +562,7 @@ static func step_airborne_physics(
 			gap_flat_x < gap_rg.left_wall_x - 0.20
 			or gap_flat_x > gap_rg.right_wall_x + 0.20
 			or center_h < (-0.18 if racer.hazard_airborne else -0.55)
-			or air_over_cutout
+			or (air_over_cutout and center_h < 0.35)
 		):
 			racer.outside_barrier = true
 

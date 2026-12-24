@@ -337,7 +337,7 @@ export interface CustomTrackConfig {
   helixes: number;
   /** Road narrowing / bottleneck band (0 = off, 1..4 = some, 5..8 = more, 9..10 = lots) */
   narrowings: number;
-  /** Road potholes & multi-lane hole band (0 = off, 1..4 = some, 5..8 = more, 9..10 = lots) */
+  /** Big multi-lane road holes band (0 = off, 1..4 = some, 5..8 = more, 9..10 = lots) */
   holes: number;
   /** Broken-off side deck & guardrail band (0 = off, 1..4 = some, 5..8 = more, 9..10 = lots) */
   brokenTrack: number;

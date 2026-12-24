@@ -146,8 +146,8 @@ class TrackSampleData extends RefCounted:
 
 
 class TrackHazardData extends RefCounted:
-	## "pothole" | "hole" | "broken_left" | "broken_right"
-	var kind: String = "pothole"
+	## "hole" | "broken_left" | "broken_right"
+	var kind: String = "hole"
 	var s_start: float = 0.0
 	var s_end: float = 0.0
 	## Flat deck coordinates (same space as width_offset +/- half_width).

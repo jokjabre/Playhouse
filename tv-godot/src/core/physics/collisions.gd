@@ -226,7 +226,8 @@ static func _sync_adjusted_grounded_racer(
 	racer: StartingGrid.GridRacerState,
 	racer_idx: int,
 	course: SimTypes.TrackCourseData,
-	sc: RigidBody.PhysicsScratch
+	sc: RigidBody.PhysicsScratch,
+	rail_height: float = 0.62
 ) -> void:
 	if racer == null or racer.airborne or course == null or course.samples.is_empty():
 		return
@@ -257,7 +258,7 @@ static func _sync_adjusted_grounded_racer(
 
 	var body_hw: float = 0.36 + (absf(sin(racer.yaw_offset)) * 0.32 if absf(racer.yaw_offset) > 1e-5 else 0.0)
 	var lat_bounds: Vector2 = TrackGeometry.compute_lateral_bounds_into(
-		smp, 0.62, body_hw, sc.rail_geo
+		smp, rail_height, body_hw, sc.rail_geo
 	)
 	var broken_mask: int = (
 		TrackHazards.get_broken_side_mask(course.hazards, racer.s)
@@ -422,7 +423,7 @@ static func resolve_pack_collisions(
 	if any_adjusted:
 		for i in range(n):
 			if adjusted[i] == 1:
-				_sync_adjusted_grounded_racer(grid[i], i, course, sc)
+				_sync_adjusted_grounded_racer(grid[i], i, course, sc, active_cfg.rail_height)
 
 	for i in range(water_count):
 		var a: StartingGrid.GridRacerState = grid[sc.water_indices[i]]
