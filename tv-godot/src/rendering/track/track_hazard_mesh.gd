@@ -6,13 +6,13 @@ class_name TrackHazardMesh extends RefCounted
 
 const WALL_THICKNESS: float = 0.13
 ## Darkened snapped cross-section wall tinted slightly frosted so it matches any track color.
-const RIM_COLOR := Color(0.50, 0.46, 0.44, 0.62)
+const RIM_COLOR := Color(0.28, 0.25, 0.24, 0.86)
 ## Pale stress-whitened crease lip (low alpha triggers v_stress whitening on textured floor decks).
-const STRESS_LIP_COLOR := Color(1.0, 0.97, 0.94, 0.18)
+const STRESS_LIP_COLOR := Color(1.0, 0.97, 0.94, 0.28)
 ## Dark hairline fracture core for spiderweb plastic cracks.
-const CRACK_CORE_COLOR := Color(0.14, 0.12, 0.11, 1.0)
+const CRACK_CORE_COLOR := Color(0.08, 0.07, 0.06, 1.0)
 ## Hinged snapped shard color slightly shadowed to pop against the open hole behind it.
-const SHARD_COLOR := Color(0.76, 0.72, 0.69, 0.58)
+const SHARD_COLOR := Color(0.58, 0.54, 0.51, 0.80)
 const MAX_SUBDIV_LEN_M: float = 0.72
 const MAX_SUBDIV_STEPS: int = 3
 const STRESS_BAND_M: float = 0.11

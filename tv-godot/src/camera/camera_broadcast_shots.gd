@@ -399,11 +399,11 @@ func apply_auto_camera(
 	dir.action_fov = lerpf(dir.action_fov, _auto_shot.fov, morph_alpha)
 
 	pose.use_c1_director_rig = true
-	pose.pos_damp = 4.8
-	pose.look_damp = 6.2
+	pose.pos_damp = 5.8
+	pose.look_damp = 7.4
 
-	var cam_anchor := dir.compute_lead_compensated_point(pose.pos_damp, 1.45, 0.04)
-	var look_anchor := dir.compute_lead_compensated_point(pose.look_damp, 1.55, 0.08)
+	var cam_anchor := dir.compute_lead_compensated_point(pose.pos_damp, 1.50, 0.06)
+	var look_anchor := dir.compute_lead_compensated_point(pose.look_damp, 1.62, 0.10)
 	var loc_dist_scale: float = _get_dist_scale(ctx)
 	var loc_height_scale: float = _get_height_scale(ctx)
 	var dist: float = dir.action_dist * lerpf(1.0, 0.88, shared.mobile_portrait) * loc_dist_scale
@@ -460,13 +460,14 @@ func apply_tv_camera(
 		smooth_ahead_y = smooth_ahead_smp.pos.y
 
 	pose.use_c1_director_rig = true
-	pose.pos_damp = 4.2
-	pose.look_damp = 6.0
+	pose.pos_damp = 5.2
+	pose.look_damp = 7.0
 
-	var cam_anchor := dir.compute_lead_compensated_point(pose.pos_damp, 1.45, 0.04)
-	var look_anchor := dir.compute_lead_compensated_point(pose.look_damp, 1.55, 0.08)
+	var cam_anchor := dir.compute_lead_compensated_point(pose.pos_damp, 1.50, 0.06)
+	var look_anchor := dir.compute_lead_compensated_point(pose.look_damp, 1.62, 0.10)
 	var wb: float = shared.water_blend
 	var jb: float = dir.jump_blend
+	var speed_pull: float = minf(2.4, maxf(0.0, shared.cam_focus_speed - 20.0) * 0.14)
 
 	var track_blend_y: float = lerpf(cam_anchor.y, smooth_track_y + 0.35, 0.28) if has_samples else cam_anchor.y
 	var py: float = lerpf(track_blend_y, cam_anchor.y, wb)
@@ -477,9 +478,9 @@ func apply_tv_camera(
 	var back_scale: float = lerpf(1.0, 1.18, shared.mobile_portrait) * loc_dist_scale
 	var height_scale: float = lerpf(1.0, 1.06, shared.mobile_portrait) * loc_height_scale
 
-	var side_dist: float = (9.5 + jb * 1.0 + shared.width_lift * 0.55 + shared.spread_pull * 0.32) * side_scale
-	var back_dist: float = (6.5 - jb * 0.7 + shared.width_lift * 0.45 + shared.spread_pull * 0.36) * back_scale
-	var height_lift: float = maxf(1.5, 8.5 - jb * 0.25 + shared.width_lift * 0.42 + shared.spread_pull * 0.28) * height_scale
+	var side_dist: float = (9.5 + jb * 1.0 + shared.width_lift * 0.55 + shared.spread_pull * 0.32 + speed_pull * 0.55) * side_scale
+	var back_dist: float = (6.8 - jb * 0.7 + shared.width_lift * 0.45 + shared.spread_pull * 0.36 + speed_pull * 0.75) * back_scale
+	var height_lift: float = maxf(1.5, 8.5 - jb * 0.25 + shared.width_lift * 0.42 + shared.spread_pull * 0.28 + speed_pull * 0.3) * height_scale
 
 	var safe_track_cam_y: float = CameraDirector.compute_safe_camera_height(
 		ctx.course,

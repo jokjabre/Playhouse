@@ -17,7 +17,15 @@ static func find_safe_respawn_s(
 	while guard < 60 and safe_s < course.total_length - 4.0:
 		TrackGeometry.sample_track_at_s_into(course, safe_s, smp)
 		if not smp.is_gap and not smp.is_loop:
-			break
+			var clear_haz: bool = (
+				course.hazards.is_empty()
+				or (
+					not TrackHazards.is_cutout_at(course.hazards, safe_s, 0.0)
+					and not TrackHazards.is_cutout_at(course.hazards, safe_s + 2.5, 0.0)
+				)
+			)
+			if clear_haz:
+				break
 		safe_s += 1.2
 		guard += 1
 	return safe_s
@@ -39,14 +47,37 @@ static func find_backup_spawn_s(
 	)
 	var safe_s: float = clampf(raw_s, 2.0, maxf(2.0, course.total_length - 12.0))
 	var guard: int = 0
-	# Prefer walking backward onto solid road so backup always arrives from behind.
+	# Prefer walking backward onto solid, hazard-free road so backup always arrives from behind.
 	while guard < 40 and safe_s > 2.5:
 		TrackGeometry.sample_track_at_s_into(course, safe_s, smp)
 		if not smp.is_gap and not smp.is_loop:
-			return safe_s
+			var clear_haz: bool = (
+				course.hazards.is_empty()
+				or (
+					not TrackHazards.is_cutout_at(course.hazards, safe_s, 0.0)
+					and not TrackHazards.is_cutout_at(course.hazards, safe_s + 2.5, 0.0)
+				)
+			)
+			if clear_haz:
+				return safe_s
 		safe_s = maxf(2.0, safe_s - 1.5)
 		guard += 1
 	return find_safe_respawn_s(course, safe_s, scratch_sample)
+
+
+static func should_eliminate_on_oob(racer: StartingGrid.GridRacerState) -> bool:
+	return racer != null and (racer.eliminated or racer.oob_mode == "eliminate")
+
+
+static func _mark_eliminated_oob(racer: StartingGrid.GridRacerState) -> void:
+	if not racer.eliminated:
+		racer.eliminated = true
+		racer.elimination_reason = "busted" if racer.role_id == "evader" else "oob"
+	racer.respawning = false
+	racer.ai_backup_active = false
+	racer.ai_backup_delay = 0.0
+	racer.respawn_progress = 0.0
+	racer.just_respawned = false
 
 
 static func enter_ocean_for_respawn(
@@ -56,27 +87,32 @@ static func enter_ocean_for_respawn(
 	waterless_demo: bool = false,
 	scratch_sample: SimTypes.TrackSampleData = null
 ) -> void:
+	var eliminate_permanently: bool = should_eliminate_on_oob(racer)
 	racer.in_ocean = not waterless_demo
 	racer.just_splashed_ocean = not waterless_demo
-	racer.ocean_timer = 0.88 if waterless_demo else 0.0
+	racer.ocean_timer = 0.88 if (waterless_demo and not eliminate_permanently) else 0.0
 	racer.hidden_for_respawn = waterless_demo
-	racer.respawning = true
-	racer.respawn_progress = 0.0
 	racer.respawn_start_pos = racer.pos
 
-	if RuleTypes.is_pursuer_role(racer.role_id) and not racer.eliminated:
-		var heat := RuleTypes.get_heat_profile(racer.ai_heat_level)
-		var slot: int = maxi(0, absi(racer.id.hash()) % 3)
-		racer.ai_backup_active = true
-		racer.ai_backup_wave_slot = slot
-		racer.ai_backup_delay = heat.backup_delay_sec + float(slot) * 0.55
-		racer.respawn_target_s = find_backup_spawn_s(course, target_s, heat, slot, scratch_sample)
+	if eliminate_permanently:
+		_mark_eliminated_oob(racer)
 	else:
-		racer.ai_backup_active = false
-		racer.ai_backup_delay = 1.32
-		racer.respawn_target_s = find_safe_respawn_s(course, target_s, scratch_sample)
+		racer.respawning = true
+		racer.respawn_progress = 0.0
+		if RuleTypes.is_pursuer_role(racer.role_id):
+			var heat := RuleTypes.get_heat_profile(racer.ai_heat_level)
+			var slot: int = maxi(0, absi(racer.id.hash()) % 3)
+			racer.ai_backup_active = true
+			racer.ai_backup_wave_slot = slot
+			racer.ai_backup_delay = heat.backup_delay_sec + float(slot) * 0.55
+			racer.respawn_target_s = find_backup_spawn_s(course, target_s, heat, slot, scratch_sample)
+		else:
+			racer.ai_backup_active = false
+			racer.ai_backup_delay = 1.32
+			racer.respawn_target_s = find_safe_respawn_s(course, target_s, scratch_sample)
 
 	racer.airborne = false
+	racer.hazard_airborne = false
 	racer.air_time = 0.0
 	racer.bounce_count = 0
 	racer.loop_detached = false
@@ -105,6 +141,27 @@ static func step_ocean_respawn_physics(
 ) -> void:
 	racer.ocean_timer += dt
 	var sink_duration: float = 0.88
+	var eliminate_permanently: bool = should_eliminate_on_oob(racer)
+	if eliminate_permanently:
+		_mark_eliminated_oob(racer)
+		if racer.ocean_timer < sink_duration and racer.in_ocean:
+			var e_drag: float = exp(-2.8 * dt)
+			racer.vel.x *= e_drag
+			racer.vel.z *= e_drag
+			racer.vel.y = maxf(-3.8, racer.vel.y * exp(-1.9 * dt) - 3.4 * dt)
+			racer.pos = racer.pos + racer.vel * dt
+			var e_ang_drag: float = exp(-2.2 * dt)
+			racer.pitch_vel = racer.pitch_vel * e_ang_drag + 0.5 * dt
+			racer.roll_vel *= e_ang_drag
+			racer.yaw_vel *= e_ang_drag
+			RigidBody.apply_airborne_rotation(racer, dt)
+			racer.speed = racer.vel.length()
+		else:
+			racer.hidden_for_respawn = true
+			racer.vel = Vector3.ZERO
+			racer.speed = 0.0
+		return
+
 	var is_backup: bool = racer.ai_backup_active and RuleTypes.is_pursuer_role(racer.role_id)
 	var total_respawn_delay: float = racer.ai_backup_delay if is_backup else 1.32
 	racer.respawn_progress = minf(1.0, racer.ocean_timer / maxf(0.1, total_respawn_delay))
@@ -129,10 +186,9 @@ static func step_ocean_respawn_physics(
 	if racer.ocean_timer >= total_respawn_delay:
 		if course == null or course.samples.is_empty():
 			return
-		if racer.eliminated:
+		if should_eliminate_on_oob(racer):
+			_mark_eliminated_oob(racer)
 			racer.hidden_for_respawn = true
-			racer.respawning = false
-			racer.ai_backup_active = false
 			return
 		var smp: SimTypes.TrackSampleData = (
 			scratch_sample if scratch_sample != null else RigidBody.get_default_scratch().respawn_sample

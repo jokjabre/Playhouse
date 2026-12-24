@@ -44,11 +44,11 @@ func setup_rig(
 	var st_case := SurfaceTool.new()
 	st_case.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var frame_col := Color(0.16, 0.19, 0.26) if lighting_mode != "night" else Color(0.1, 0.13, 0.2)
-	var deck_col := Color(0.26, 0.3, 0.38)
+	var frame_col := Color(0.24, 0.29, 0.37) if lighting_mode != "night" else Color(0.11, 0.14, 0.22)
+	var deck_col := Color(0.36, 0.42, 0.51) if lighting_mode != "night" else Color(0.22, 0.26, 0.34)
 	var accent_col := Color(0.95, 0.44, 0.12)
-	var pier_col := Color(0.2, 0.24, 0.3)
-	var footing_col := Color(0.32, 0.36, 0.42)
+	var pier_col := Color(0.28, 0.33, 0.42) if lighting_mode != "night" else Color(0.16, 0.20, 0.26)
+	var footing_col := Color(0.38, 0.42, 0.48) if lighting_mode != "night" else Color(0.24, 0.28, 0.34)
 
 	# Elevated base plinth directly under the collector cabinet + front jump apron.
 	var plinth_w: float = case_width + 1.6
@@ -129,14 +129,18 @@ func setup_rig(
 	var st_led := SurfaceTool.new()
 	st_led.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var led_col := Color(0.28, 0.82, 1.0)
+	var inner_led_w: float = maxf(0.65, col_step - 0.48)
 	for row in range(ScriptedSlotFinale.SLOT_ROWS):
-		var strip_y: float = bottom_y + float(row) * row_step + row_step - 0.14
-		var strip_pos := _clamp_point_in_bounds(
-			Vector3(center_xz.x, strip_y, center_xz.z) - fwd * (shelf_depth * 0.44),
-			b,
-			0.18
-		)
-		_append_oriented_box(st_led, strip_pos, Vector3(case_width - 0.45, 0.07, 0.08), led_col, basis)
+		# Place cleanly below upper deck underside (deck thickness is 0.16 -> bottom at deck_y - 0.08) to avoid z-fighting.
+		var strip_y: float = bottom_y + float(row + 1) * row_step - 0.15
+		for col_i in range(ScriptedSlotFinale.SLOT_COLS):
+			var col_x: float = (float(col_i) - (float(ScriptedSlotFinale.SLOT_COLS) - 1.0) * 0.5) * col_step
+			var strip_pos := _clamp_point_in_bounds(
+				Vector3(center_xz.x, strip_y, center_xz.z) + right * col_x - fwd * (shelf_depth * 0.40),
+				b,
+				0.18
+			)
+			_append_oriented_box(st_led, strip_pos, Vector3(inner_led_w, 0.09, 0.12), led_col, basis)
 
 	_led_mat = StandardMaterial3D.new()
 	_led_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

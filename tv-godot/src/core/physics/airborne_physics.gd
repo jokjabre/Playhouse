@@ -118,6 +118,20 @@ static func _collide_deck_and_settle(
 	var contact_sum_z: float = 0.0
 	var contact_count: int = 0
 
+	var center_rel_chk: Vector3 = racer.pos - track_below.pos
+	var center_lat_chk: float = center_rel_chk.dot(track_below.right)
+	var center_bank_eff: float = 0.0 if track_below.is_loop else track_below.bank_angle
+	var center_cos_b: float = maxf(0.55, cos(center_bank_eff))
+	var center_over_cutout: bool = (
+		not track_below.is_loop
+		and not course.hazards.is_empty()
+		and TrackHazards.is_cutout_at(course.hazards, racer.s, center_lat_chk * center_cos_b)
+	)
+	var strict_lip: bool = racer.hazard_airborne or center_over_cutout
+	var min_catch_h: float = -0.22 if strict_lip else -0.62
+	var lip_snag_hit: bool = false
+	var deepest_lip_h: float = INF
+
 	for i in range(RigidBody.CAR_BODY_POINTS.size()):
 		var bp: Vector3 = RigidBody.CAR_BODY_POINTS[i]
 		var p_world: Vector3 = RigidBody.get_car_world_point(racer, bp.x, bp.y, bp.z)
@@ -151,17 +165,32 @@ static func _collide_deck_and_settle(
 			if TrackHazards.is_cutout_at(course.hazards, pt_s, pt_lat * cos_b_eff):
 				continue
 
-		if absf(pt_lat - pt_center_lat) <= pt_floor_half_w + 0.06 and pt_h <= 0.035 and pt_h >= -0.62:
-			if i < 6:
-				bottom_touching_count += 1
-			contact_sum_x += p_world.x
-			contact_sum_y += p_world.y
-			contact_sum_z += p_world.z
-			contact_count += 1
-			if pt_h < deepest_h:
-				deepest_h = pt_h
-				has_deepest = true
-				TrackGeometry.copy_sample_into(pt_sample, deepest_sample)
+		if absf(pt_lat - pt_center_lat) <= pt_floor_half_w + 0.06:
+			if strict_lip and pt_h < min_catch_h and pt_h >= -0.78:
+				lip_snag_hit = true
+				if pt_h < deepest_lip_h:
+					deepest_lip_h = pt_h
+				continue
+			if pt_h <= 0.035 and pt_h >= min_catch_h:
+				if i < 6:
+					bottom_touching_count += 1
+				contact_sum_x += p_world.x
+				contact_sum_y += p_world.y
+				contact_sum_z += p_world.z
+				contact_count += 1
+				if pt_h < deepest_h:
+					deepest_h = pt_h
+					has_deepest = true
+					TrackGeometry.copy_sample_into(pt_sample, deepest_sample)
+
+	if strict_lip and (lip_snag_hit or (center_over_cutout and contact_count > 0)):
+		# Car clipped the far rim below deck height: deflect downward and scrub speed
+		# instead of magnet-snapping it back up onto the track surface.
+		if lip_snag_hit and racer.hazard_airborne:
+			racer.vel = Vector3(racer.vel.x * 0.58, minf(racer.vel.y, -2.4), racer.vel.z * 0.58)
+			racer.pitch_vel += 2.2
+			racer.wall_scrub = maxf(racer.wall_scrub, 0.85)
+		return false
 
 	if not has_deepest or contact_count <= 0:
 		return false
@@ -213,6 +242,7 @@ static func _collide_deck_and_settle(
 	var rot_vel_cap: float = lerpf(4.8, 7.5, fp)
 	var can_settle_on_wheels: bool = (
 		not track_below.is_gap
+		and not center_over_cutout
 		and uprightness > lerpf(0.72, 0.64, fp)
 		and bottom_touching_count >= 2
 		and post_lat >= min_lat_settle - 0.18
@@ -223,6 +253,7 @@ static func _collide_deck_and_settle(
 	)
 
 	if can_settle_on_wheels:
+		var was_hazard_air: bool = racer.hazard_airborne
 		var settle_rel: Vector3 = racer.pos - track_below.pos
 		var settle_lat: float = settle_rel.dot(track_below.right)
 		TrackGeometry.compute_track_rail_geometry_into(track_below, cfg.rail_height, scratch.rail_geo)
@@ -235,6 +266,7 @@ static func _collide_deck_and_settle(
 		var cur_deck_h: float = maxf(0.02, settle_rel.dot(track_below.normal))
 
 		racer.airborne = false
+		racer.hazard_airborne = false
 		racer.outside_barrier = false
 		racer.air_time = 0.0
 		racer.bounce_count = 0
@@ -256,6 +288,23 @@ static func _collide_deck_and_settle(
 		)
 		racer.normal_offset = clampf(cur_deck_h - 0.02 - body_tilt_clearance, 0.0, 0.24)
 		racer.normal_vel = maxf(0.0, post_normal_vel * lerpf(0.5, 0.16, fp))
+		if was_hazard_air:
+			# Even the fastest cars that clear a hole pay a heavy hindrance slamming the far edge.
+			var kick_side: float = -1.0 if racer.lateral_vel >= 0.0 else 1.0
+			racer.speed *= 0.68
+			racer.lateral_vel += kick_side * 2.4
+			racer.pitch_vel += 2.6
+			racer.roll_vel += kick_side * 3.1
+			racer.yaw_vel += kick_side * 2.2
+			racer.normal_vel = maxf(racer.normal_vel, 0.85)
+			racer.vel = (
+				track_below.tangent * racer.speed
+				+ track_below.right * racer.lateral_vel
+				+ track_below.normal * racer.normal_vel
+			)
+			racer.wall_scrub = maxf(racer.wall_scrub, 0.95)
+			racer.just_landed_impact = maxf(racer.just_landed_impact, 0.85)
+			racer.spin_out_timer = maxf(racer.spin_out_timer, 0.42)
 		racer.pos = (
 			track_below.pos
 			+ track_below.right * racer.lateral
@@ -494,7 +543,15 @@ static func step_airborne_physics(
 
 	var center_rel: Vector3 = racer.pos - track_below.pos
 	var center_h: float = center_rel.dot(track_below.normal)
-	if active_cfg.prevent_fall_off_track and track_below.is_gap:
+	var center_lat_air: float = center_rel.dot(track_below.right)
+	var air_bank_eff: float = 0.0 if track_below.is_loop else track_below.bank_angle
+	var air_cos_b: float = maxf(0.55, cos(air_bank_eff))
+	var air_over_cutout: bool = (
+		not track_below.is_loop
+		and not course.hazards.is_empty()
+		and TrackHazards.is_cutout_at(course.hazards, racer.s, center_lat_air * air_cos_b)
+	)
+	if active_cfg.prevent_fall_off_track and (track_below.is_gap or air_over_cutout or racer.hazard_airborne):
 		var gap_rg := TrackGeometry.compute_track_rail_geometry_into(
 			track_below,
 			active_cfg.rail_height,
@@ -504,15 +561,17 @@ static func step_airborne_physics(
 		if (
 			gap_flat_x < gap_rg.left_wall_x - 0.20
 			or gap_flat_x > gap_rg.right_wall_x + 0.20
-			or center_h < -0.55
+			or center_h < (-0.18 if racer.hazard_airborne else -0.55)
+			or air_over_cutout
 		):
 			racer.outside_barrier = true
 
 	var can_barrier_contain: bool = (
 		active_cfg.prevent_fall_off_track
 		and not track_below.is_gap
+		and not air_over_cutout
 		and not racer.outside_barrier
-		and center_h > -0.85
+		and center_h > (-0.18 if racer.hazard_airborne else -0.85)
 	)
 	var above_track_band: bool = center_h > -0.85 and racer.air_time > 0.035
 
@@ -523,7 +582,7 @@ static func step_airborne_physics(
 
 	if can_barrier_contain:
 		_collide_side_rails(racer, track_below, center_rel, active_cfg, fp, sc, true)
-	elif above_track_band:
+	elif above_track_band and not racer.hazard_airborne:
 		_collide_side_rails(racer, track_below, center_rel, active_cfg, fp, sc, false)
 
 	var fallback_s: float = racer.s + (3.0 if course.is_endless_demo else 2.5)
@@ -532,14 +591,4 @@ static func step_airborne_physics(
 		if center_h < -7.5 or racer.air_time > 3.2:
 			WaterPhysics.enter_ocean_for_respawn(racer, course, clustered_s, true, sc.respawn_sample)
 	elif min_body_y <= floor_surface_y + 0.05 or min_body_y <= course.out_of_bounds_y or racer.air_time > 5.5:
-		if racer.eliminated or (racer.oob_mode == "eliminate" if not racer.oob_mode.is_empty() else false):
-			if not racer.eliminated:
-				racer.eliminated = true
-				racer.elimination_reason = "busted" if racer.role_id == "evader" else "oob"
-			# Eliminated racers settle onto the location floor instead of respawning.
-			racer.pos.y = maxf(racer.pos.y, floor_surface_y + 0.05)
-			racer.vel = Vector3(racer.vel.x * 0.4, 0.0, racer.vel.z * 0.4)
-			racer.speed = racer.vel.length()
-			racer.airborne = false
-		else:
-			WaterPhysics.enter_ocean_for_respawn(racer, course, clustered_s, not has_open_water, sc.respawn_sample)
+		WaterPhysics.enter_ocean_for_respawn(racer, course, clustered_s, not has_open_water, sc.respawn_sample)

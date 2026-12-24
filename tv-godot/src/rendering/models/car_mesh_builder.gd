@@ -391,9 +391,11 @@ func update_pack(
 			_scratch_sub_xf.origin = _scratch_body_xf * Vector3(0.0, 0.34 if is_monster else 0.26, 0.0)
 			proxy_mm.set_instance_transform(i, _scratch_sub_xf)
 
-		# Update contact shadows.
-		if not r.airborne and not r.in_water and not r.in_ocean and not r.respawning:
-			_scratch_sub_xf.basis = _scratch_car_xf.basis
+		# Update contact shadows (keep softly scaled shadow briefly over small crests/hops).
+		var show_contact: bool = not r.in_water and not r.in_ocean and not r.respawning and (not r.airborne or r.air_time < 0.28)
+		if show_contact:
+			var air_scale: float = clampf(1.0 - r.air_time * 2.2, 0.38, 1.0) if r.airborne else 1.0
+			_scratch_sub_xf.basis = _scale_basis_local(_scratch_car_xf.basis, Vector3(air_scale, 1.0, air_scale)) if air_scale < 0.999 else _scratch_car_xf.basis
 			_scratch_sub_xf.origin = _scratch_car_xf * Vector3(0.0, 0.015, 0.0)
 			shadow_mm.set_instance_transform(i, _scratch_sub_xf)
 			any_contact_shadow = true

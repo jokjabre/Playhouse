@@ -249,16 +249,45 @@ class PursuitRuleSet extends EventRuleSet:
 			return
 		var heat := RuleTypes.get_heat_profile(ctx.pursuit_heat_level)
 		if RuleTypes.is_pursuer_role(racer.role_id):
-			# Scale police aggressively using the active Heat profile while preserving catalog modifiers.
-			out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, heat.speed_bonus)
+			# Keep Heat scaling hungry and tactical so cops stay tight behind evaders without running miles ahead.
+			out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, minf(heat.speed_bonus, 1.12))
 			out_mod.pit_power_scale *= heat.pit_power
 			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, heat.steer_boost)
 			out_mod.max_yaw_offset = maxf(out_mod.max_yaw_offset, heat.block_yaw_cap)
 			out_mod.rubber_band_scale *= heat.catchup_scale
-			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.06 + float(heat.level) * 0.03)
+			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.04 + float(heat.level) * 0.015)
 		elif racer.role_id == "evader":
 			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, 1.14)
-			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.06)
+			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.055)
+
+	func select_focus_racer(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateData:
+		if ctx == null or ctx.racers.is_empty():
+			return null
+		var best_evader: StartingGrid.GridRacerState = null
+		var best_score: float = INF
+		var loop_len: float = ctx.course.total_length if (ctx.course != null and ctx.course.is_closed_loop) else 0.0
+		for i in range(ctx.racers.size()):
+			var ev := ctx.racers[i] as StartingGrid.GridRacerState
+			if ev == null or ev.eliminated or ev.finished or ev.team_id != 0:
+				continue
+			var min_cop_dist: float = INF
+			for j in range(ctx.racers.size()):
+				var cop := ctx.racers[j] as StartingGrid.GridRacerState
+				if cop == null or cop.eliminated or cop.finished or not RuleTypes.is_pursuer_role(cop.role_id):
+					continue
+				if cop.in_ocean or cop.respawning:
+					continue
+				var ds: float = SpatialIndex.signed_s_delta(cop.s, ev.s, loop_len)
+				# Slight preference when a pursuer is chasing from behind rather than far ahead.
+				var weighted: float = absf(ds) + (6.0 if ds < -3.0 else 0.0)
+				if weighted < min_cop_dist:
+					min_cop_dist = weighted
+			if min_cop_dist < best_score:
+				best_score = min_cop_dist
+				best_evader = ev
+		if best_evader != null:
+			return best_evader
+		return super.select_focus_racer(ctx)
 
 	func step_fixed_rules(ctx: RuleTypes.RuleTickContext) -> void:
 		if ctx == null:

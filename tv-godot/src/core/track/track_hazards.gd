@@ -423,6 +423,21 @@ static func has_broken_side_in_range(
 	return false
 
 
+static func has_hole_in_range(
+	hazards: Array[SimTypes.TrackHazardData],
+	s0: float,
+	s1: float
+) -> bool:
+	for h in hazards:
+		if h.s_end < s0:
+			continue
+		if h.s_start > s1:
+			break
+		if h.kind == "hole":
+			return true
+	return false
+
+
 ## Finds the exact broken-side edge `s` between `s_a` and `s_b` for crisp rail/fence cuts.
 ## Returns -1.0 if none falls strictly between them.
 static func find_broken_edge_s(

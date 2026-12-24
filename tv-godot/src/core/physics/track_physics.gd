@@ -481,25 +481,24 @@ static func _apply_overhang_drop_lean(
 	dt: float,
 	input: SimTypes.ControlInputData
 ) -> bool:
-	# Realistic drop-lean tug (between punishing and recoverable):
-	# leaning over a broken edge tugs the car outward, tilts the body down, and scrubs speed.
-	# Strong counter-steering can pull a brief graze back onto solid road; lingering tips off.
+	# Tight drop-lean tug: overhanging a broken edge quickly pulls the car outward,
+	# drops the unsupported side downward, and scrubs speed so cars can't cruise half-over air.
 	var f_side: float = float(side)
 	racer.overhang_side = side
 	racer.overhang_timer += dt
-	var esc: float = clampf(racer.overhang_timer / 0.38, 0.0, 1.0)
+	var esc: float = clampf(racer.overhang_timer / 0.14, 0.0, 1.0)
 	var counter_saving: bool = (input.steer * f_side) < -0.25
-	var pull_force: float = lerpf(4.8, 10.5, esc) * (0.68 if counter_saving else 1.0)
+	var pull_force: float = lerpf(8.5, 16.5, esc) * (0.78 if counter_saving else 1.0)
 
 	racer.lateral_vel += f_side * pull_force * dt
-	racer.roll_vel += f_side * lerpf(5.8, 11.5, esc) * dt
-	racer.yaw_vel += f_side * lerpf(2.2, 5.2, esc) * dt
-	racer.normal_vel -= lerpf(1.2, 3.0, esc) * dt
-	racer.speed = maxf(2.0, racer.speed * (1.0 - lerpf(0.55, 1.45, esc) * dt))
-	racer.wall_scrub = maxf(racer.wall_scrub, 0.45 + esc * 0.45)
+	racer.roll_vel += f_side * lerpf(9.5, 18.0, esc) * dt
+	racer.yaw_vel += f_side * lerpf(3.5, 8.0, esc) * dt
+	racer.normal_vel -= lerpf(4.2, 8.5, esc) * dt
+	racer.speed = maxf(2.0, racer.speed * (1.0 - lerpf(1.2, 2.6, esc) * dt))
+	racer.wall_scrub = maxf(racer.wall_scrub, 0.65 + esc * 0.35)
 
-	var moving_out_hard: bool = (racer.lateral_vel * f_side) > 2.35 and racer.overhang_timer >= 0.14
-	var timed_out: bool = racer.overhang_timer >= (0.50 if counter_saving else 0.38)
+	var moving_out_hard: bool = (racer.lateral_vel * f_side) > 1.65 and racer.overhang_timer >= 0.08
+	var timed_out: bool = racer.overhang_timer >= (0.22 if counter_saving else 0.14)
 	return moving_out_hard or timed_out
 
 
@@ -937,6 +936,12 @@ static func step_grid_racer_physics(
 	if racer.in_ocean or racer.respawning:
 		WaterPhysics.step_ocean_respawn_physics(racer, course, dt, sc.respawn_sample)
 		return
+	if racer.eliminated and not racer.airborne:
+		# Eliminated racers never snap back onto active driving physics.
+		if not racer.hidden_for_respawn and racer.speed > 0.05:
+			racer.speed = maxf(0.0, racer.speed * exp(-4.5 * dt))
+			racer.vel = racer.vel * exp(-4.5 * dt)
+		return
 	if racer.diving_to_ocean:
 		WaterPhysics.step_ocean_finish_dive_physics(racer, course, dt, race_time, active_cfg, course.floor_y)
 		return
@@ -1023,6 +1028,36 @@ static func step_grid_racer_physics(
 
 	if sample.is_gap or hazard_cutout_hit:
 		var tip_f: float = float(overhang_tip_side)
+		racer.overhang_side = 0
+		racer.overhang_timer = 0.0
+		if hazard_cutout_hit:
+			# Broken track & holes drop cars down cleanly instead of popping them off the seam.
+			# Only the very fastest cars carry enough momentum to skim a short opening.
+			var fast_t: float = clampf((racer.speed - 25.0) / 9.0, 0.0, 1.0)
+			var entry_speed: float = racer.speed * lerpf(0.78, 0.90, fast_t)
+			var drop_kick: float = lerpf(4.6, 0.35, fast_t) + (1.4 if overhang_tip_side != 0 else 0.0)
+			var entry_nvel: float = minf(0.0, racer.normal_vel) - drop_kick
+			var launch_vel: Vector3 = (
+				sample.tangent * entry_speed
+				+ sample.right * (racer.lateral_vel + tip_f * 3.2)
+				+ sample.normal * entry_nvel
+			)
+			# Positive pitch_vel pitches nose downward around local left axis.
+			var drop_pitch_kick: float = lerpf(3.1, 0.35, fast_t)
+			var drop_roll_kick: float = clampf(racer.lateral_vel * 0.14 + tip_f * 4.4, -5.2, 5.2)
+			racer.speed = entry_speed
+			racer.hazard_airborne = true
+			RigidBody.launch_into_free_flight(
+				racer,
+				launch_vel,
+				Vector3.ZERO,
+				drop_pitch_kick,
+				drop_roll_kick,
+				-racer.lateral_vel * 0.06,
+				false
+			)
+			AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input)
+			return
 		var launch_vel: Vector3 = (
 			sample.tangent * racer.speed
 			+ sample.right * (racer.lateral_vel + tip_f * 2.4)
@@ -1030,8 +1065,7 @@ static func step_grid_racer_physics(
 		)
 		var lip_pitch_kick: float = -clampf(sample.curvature_normal * racer.speed * 0.2, -1.0, 1.2)
 		var lip_roll_kick: float = clampf(racer.lateral_vel * 0.1 + tip_f * 3.4, -4.2, 4.2)
-		racer.overhang_side = 0
-		racer.overhang_timer = 0.0
+		racer.hazard_airborne = false
 		RigidBody.launch_into_free_flight(
 			racer,
 			launch_vel,

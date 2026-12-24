@@ -1065,7 +1065,10 @@ static func _collect_chunk_props(
 					or _is_point_inside_course_deck(p_r, parent_circuit, WALL_THICKNESS + 0.25)
 				)
 			if not pylon_blocked and not course.hazards.is_empty():
-				if TrackHazards.get_broken_side_mask(course.hazards, s_cursor) != 0:
+				if (
+					TrackHazards.get_broken_side_mask(course.hazards, s_cursor) != 0
+					or TrackHazards.has_hole_in_range(course.hazards, s_cursor - 0.45, s_cursor + 0.45)
+				):
 					pylon_blocked = true
 			if not pylon_blocked:
 				var b: Basis = _sample_basis(smp_scratch)
@@ -1143,12 +1146,12 @@ static func _collect_chunk_props(
 					parent_circuit != null
 					and _is_point_inside_course_deck(deck_center, parent_circuit, 1.8)
 				)
-				var top_y: float = deck_center.y - FLOOR_THICKNESS - 0.26
+				var top_y: float = deck_center.y - FLOOR_THICKNESS - 0.28
 				if not pier_blocked and top_y >= 0.35:
 					var total_h: float = top_y + SEABED_DEPTH
 					var col_pos := Vector3(deck_center.x, top_y - total_h * 0.5, deck_center.z)
 					result.pier_transforms.append(Transform3D(Basis.from_scale(Vector3(1.0, total_h, 1.0)), col_pos))
-					result.pier_colors.append(Color("#6B94C7"))
+					result.pier_colors.append(Color("#4E739E"))
 					result.foam_transforms.append(Transform3D(Basis.IDENTITY, Vector3(deck_center.x, 0.06, deck_center.z)))
 			ps += PIER_SPACING_M
 
@@ -1170,7 +1173,9 @@ static func build_pylon_clip_mesh(hw: float) -> ArrayMesh:
 
 static func build_pier_column_mesh() -> ArrayMesh:
 	var acc := _MeshAccum.new()
-	acc.add_cylinder(0.26, 0.38, 1.0, 8, Color.WHITE, Transform3D.IDENTITY, false)
+	acc.add_cylinder(0.25, 0.37, 1.0, 8, Color.WHITE, Transform3D.IDENTITY, false)
+	# Subtle dark collar right beneath the deck so piers anchor visually instead of flaring through lanes.
+	acc.add_cylinder(0.36, 0.32, 0.045, 8, Color(0.24, 0.34, 0.46), Transform3D(Basis.IDENTITY, Vector3(0.0, 0.478, 0.0)), true)
 	var mesh := ArrayMesh.new()
 	acc.commit_to_mesh(mesh, null)
 	return mesh
@@ -1333,18 +1338,29 @@ static func _append_opaque_fence_bar_strip(
 	var n: int = run_samples.size()
 	if n < 2:
 		return
-	var start: int = acc.verts.size()
+	var start_neg: int = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
 		var rg := rg_pool[i]
 		var x_pos: float = (rg.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rg.right_wall_x + WALL_THICKNESS * 0.5)
 		var y_base: float = rg.left_top_y if is_left else rg.right_top_y
-		var nrm: Vector3 = -rg.flat_right if is_left else rg.flat_right
 		var u_coord: float = smp.s * 0.35
 		var base_p := smp.pos + rg.flat_right * x_pos
-		acc.push_vertex(base_p + rg.flat_up * (y_base + h_lo), nrm, Vector2(u_coord, 0.0), col)
-		acc.push_vertex(base_p + rg.flat_up * (y_base + h_hi), nrm, Vector2(u_coord, 1.0), col)
-	_stitch_quad_strip(acc, start, n, 2)
+		acc.push_vertex(base_p + rg.flat_up * (y_base + h_lo), -rg.flat_right, Vector2(u_coord, 0.0), col)
+		acc.push_vertex(base_p + rg.flat_up * (y_base + h_hi), -rg.flat_right, Vector2(u_coord, 1.0), col)
+	_stitch_quad_strip(acc, start_neg, n, 2)
+
+	var start_pos: int = acc.verts.size()
+	for i in range(n):
+		var smp := run_samples[i]
+		var rg := rg_pool[i]
+		var x_pos: float = (rg.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rg.right_wall_x + WALL_THICKNESS * 0.5)
+		var y_base: float = rg.left_top_y if is_left else rg.right_top_y
+		var u_coord: float = smp.s * 0.35
+		var base_p := smp.pos + rg.flat_right * x_pos
+		acc.push_vertex(base_p + rg.flat_up * (y_base + h_hi), rg.flat_right, Vector2(u_coord, 1.0), col)
+		acc.push_vertex(base_p + rg.flat_up * (y_base + h_lo), rg.flat_right, Vector2(u_coord, 0.0), col)
+	_stitch_quad_strip(acc, start_pos, n, 2)
 
 
 static func _append_opaque_fence_bars(
@@ -1367,19 +1383,45 @@ static func _append_fence_ribbon_strip(
 	var n: int = run_samples.size()
 	if n < 2:
 		return
-	var start: int = acc.verts.size()
+	# Emit both -flat_right and +flat_right CW-wound faces matching _append_single_rail_run so
+	# cull_back renders strictly the camera-facing side with zero double-blending or driver quirks.
+	var start_neg: int = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
 		var rg := rg_pool[i]
 		var x_pos: float = (rg.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rg.right_wall_x + WALL_THICKNESS * 0.5)
 		var y_bot: float = (rg.left_top_y if is_left else rg.right_top_y) - 0.02
 		var y_top: float = (rg.left_top_y if is_left else rg.right_top_y) + SAFETY_FENCE_HEIGHT
-		var nrm: Vector3 = -rg.flat_right if is_left else rg.flat_right
 		var u_coord: float = smp.s * 0.35
 		var base_p := smp.pos + rg.flat_right * x_pos
-		acc.push_vertex(base_p + rg.flat_up * y_bot, nrm, Vector2(u_coord, 0.0), Color.WHITE)
-		acc.push_vertex(base_p + rg.flat_up * y_top, nrm, Vector2(u_coord, 1.0), Color.WHITE)
-	_stitch_quad_strip(acc, start, n, 2)
+		acc.push_vertex(base_p + rg.flat_up * y_bot, -rg.flat_right, Vector2(u_coord, 0.0), Color.WHITE)
+		acc.push_vertex(base_p + rg.flat_up * y_top, -rg.flat_right, Vector2(u_coord, 1.0), Color.WHITE)
+	_stitch_quad_strip(acc, start_neg, n, 2)
+
+	var start_pos: int = acc.verts.size()
+	for i in range(n):
+		var smp := run_samples[i]
+		var rg := rg_pool[i]
+		var x_pos: float = (rg.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rg.right_wall_x + WALL_THICKNESS * 0.5)
+		var y_bot: float = (rg.left_top_y if is_left else rg.right_top_y) - 0.02
+		var y_top: float = (rg.left_top_y if is_left else rg.right_top_y) + SAFETY_FENCE_HEIGHT
+		var u_coord: float = smp.s * 0.35
+		var base_p := smp.pos + rg.flat_right * x_pos
+		acc.push_vertex(base_p + rg.flat_up * y_top, rg.flat_right, Vector2(u_coord, 1.0), Color.WHITE)
+		acc.push_vertex(base_p + rg.flat_up * y_bot, rg.flat_right, Vector2(u_coord, 0.0), Color.WHITE)
+	_stitch_quad_strip(acc, start_pos, n, 2)
+
+
+static func _append_single_fence_post(
+	out_xforms: Array[Transform3D],
+	smp: SimTypes.TrackSampleData,
+	rg: TrackGeometry.TrackRailGeometry,
+	is_left: bool
+) -> void:
+	var b := Basis(-rg.flat_right, rg.flat_up, smp.tangent).orthonormalized()
+	var x_pos: float = (rg.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rg.right_wall_x + WALL_THICKNESS * 0.5)
+	var y_top: float = rg.left_top_y if is_left else rg.right_top_y
+	out_xforms.append(Transform3D(b, smp.pos + rg.flat_right * x_pos + rg.flat_up * y_top))
 
 
 static func _append_fence_posts_at_sample(
@@ -1387,11 +1429,8 @@ static func _append_fence_posts_at_sample(
 	smp: SimTypes.TrackSampleData,
 	rg: TrackGeometry.TrackRailGeometry
 ) -> void:
-	var b := Basis(-rg.flat_right, rg.flat_up, smp.tangent).orthonormalized()
-	var left_x: float = rg.left_wall_x - WALL_THICKNESS * 0.5
-	var right_x: float = rg.right_wall_x + WALL_THICKNESS * 0.5
-	out_xforms.append(Transform3D(b, smp.pos + rg.flat_right * left_x + rg.flat_up * rg.left_top_y))
-	out_xforms.append(Transform3D(b, smp.pos + rg.flat_right * right_x + rg.flat_up * rg.right_top_y))
+	_append_single_fence_post(out_xforms, smp, rg, true)
+	_append_single_fence_post(out_xforms, smp, rg, false)
 
 
 static func _is_point_inside_course_deck(
@@ -1444,7 +1483,8 @@ static func _append_fence_side_masked(
 	wall_h: float,
 	course: SimTypes.TrackCourseData,
 	parent_circuit: SimTypes.TrackCourseData,
-	cutout_spur: SimTypes.TrackCourseData
+	cutout_spur: SimTypes.TrackCourseData,
+	out_post_xforms: Array[Transform3D]
 ) -> void:
 	var n: int = run_samples.size()
 	if n < 2:
@@ -1484,6 +1524,8 @@ static func _append_fence_side_masked(
 				if not bnd.is_empty():
 					seg_samples.append(bnd["smp"])
 					seg_rgs.append(bnd["rg"])
+					if has_broken and TrackHazards.is_side_broken_at(course.hazards, run_samples[i - 1].s, is_left):
+						_append_single_fence_post(out_post_xforms, bnd["smp"], bnd["rg"], is_left)
 			seg_samples.append(smp)
 			seg_rgs.append(rg)
 		else:
@@ -1494,6 +1536,8 @@ static func _append_fence_side_masked(
 				if not bnd.is_empty():
 					seg_samples.append(bnd["smp"])
 					seg_rgs.append(bnd["rg"])
+					if broken_here:
+						_append_single_fence_post(out_post_xforms, bnd["smp"], bnd["rg"], is_left)
 				if seg_samples.size() >= 2:
 					if opaque_bars_only:
 						_append_opaque_fence_bars(acc, seg_samples, seg_rgs, is_left)
@@ -1594,8 +1638,8 @@ static func build_safety_barrier_chunk(
 			continue
 
 		_precompute_run_geometry(run_samples, wall_h, rg_pool, floor_under_arr, sec_ao_arr)
-		_append_fence_side_masked(acc, run_samples, rg_pool, true, opaque_bars_only, wall_h, course, parent_circuit, cutout_spur)
-		_append_fence_side_masked(acc, run_samples, rg_pool, false, opaque_bars_only, wall_h, course, parent_circuit, cutout_spur)
+		_append_fence_side_masked(acc, run_samples, rg_pool, true, opaque_bars_only, wall_h, course, parent_circuit, cutout_spur, result.post_transforms)
+		_append_fence_side_masked(acc, run_samples, rg_pool, false, opaque_bars_only, wall_h, course, parent_circuit, cutout_spur, result.post_transforms)
 
 		var s_first: float = run_samples[0].s
 		var s_last: float = run_samples[n - 1].s

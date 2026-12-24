@@ -1007,6 +1007,34 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	assert_fn.call(not leaked_right_opaque, "Opaque shielding fence bars are removed on broken right side")
 	assert_fn.call(not leaked_right_post and saw_left_post, "Shielding fence posts are removed on broken right side while intact left side remains")
 
+	var tie_in_hole := false
+	for pxf in build_res.pylon_transforms:
+		if pxf.origin.z > big_h.s_start + 0.1 and pxf.origin.z < big_h.s_end - 0.1:
+			tie_in_hole = true
+	assert_fn.call(not tie_in_hole, "Under-deck cross ties are omitted inside open center hole cutouts")
+
+	var saw_start_cap_post := false
+	var saw_end_cap_post := false
+	for px in fence_res.post_transforms:
+		if px.origin.x < -2.0:
+			if absf(px.origin.z - brk_h.s_start) < 0.35:
+				saw_start_cap_post = true
+			elif absf(px.origin.z - brk_h.s_end) < 0.35:
+				saw_end_cap_post = true
+	assert_fn.call(saw_start_cap_post and saw_end_cap_post, "Broken-side fence cuts emit terminal cap posts at start and end edges")
+
+	# Double-sided CW winding emits both -flat_right and +flat_right faces for intact fence ribbons.
+	var fence_norms: PackedVector3Array = fence_res.mesh_arrays[Mesh.ARRAY_NORMAL]
+	var saw_left_neg := false
+	var saw_left_pos := false
+	for vi in range(fence_verts.size()):
+		if fence_verts[vi].z > 10.0 and fence_verts[vi].z < 18.0 and fence_verts[vi].x > 2.0:
+			if fence_norms[vi].x < -0.5:
+				saw_left_neg = true
+			elif fence_norms[vi].x > 0.5:
+				saw_left_pos = true
+	assert_fn.call(saw_left_neg and saw_left_pos, "Safety barrier emits both outward and inward CW-wound faces per side")
+
 	# 9. Measure actual chunk triangle-count overhead (Off vs Lots) on a 520m course.
 	var cfg_bench_off := TrackPresets.get_fallback_custom_track()
 	cfg_bench_off.narrowings = 0
@@ -1033,5 +1061,92 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	])
 	assert_fn.call(tris_lots > tris_off, "Lots hazard mesh adds localized cutout/crack geometry")
 
+	# 10. Holes drop normal/moderate cars straight through; only very fast cars clear short holes with high hindrance.
+	var drop_course := SimTypes.TrackCourseData.new()
+	drop_course.total_length = 120.0
+	drop_course.track_half_width = 4.2
+	drop_course.track_lanes = 6
+	drop_course.floor_y = 0.0
+	drop_course.out_of_bounds_y = -2.0
+	drop_course.location_id = "over-sea"
+	for k in range(61):
+		var ds_smp := SimTypes.TrackSampleData.new()
+		ds_smp.s = float(k) * 2.0
+		ds_smp.pos = Vector3(0.0, 6.0, ds_smp.s)
+		ds_smp.tangent = Vector3(0.0, 0.0, 1.0)
+		ds_smp.normal = Vector3(0.0, 1.0, 0.0)
+		ds_smp.right = Vector3(-1.0, 0.0, 0.0)
+		ds_smp.half_width = 4.2
+		drop_course.samples.append(ds_smp)
+	var short_h := SimTypes.TrackHazardData.new()
+	short_h.kind = "hole"
+	short_h.s_start = 20.0
+	short_h.s_end = 23.2
+	short_h.lat_left = -2.0
+	short_h.lat_right = 2.0
+	short_h.severity = 0.9
+	drop_course.hazards.append(short_h)
 
+	var cfg_drop := PhysicsConfig.clone_config(cfg_safe)
+	cfg_drop.edge_avoidance = 0.0
+	cfg_drop.rubber_banding = 0.0
+	cfg_drop.min_car_speed = 0.0
+	var inp_drop := SimTypes.ControlInputData.new()
+	inp_drop.drive_mode = "simple"
 
+	var r_med_arr := StartingGrid.create_starting_grid(drop_course, player, 1, false)
+	var r_med := r_med_arr[0] as StartingGrid.GridRacerState
+	r_med.waiting_to_start = false
+	r_med.s = 20.1
+	r_med.lateral = 0.0
+	r_med.pos = Vector3(0.0, 6.02, 20.1)
+	r_med.speed = 25.0
+	for _ms in range(45):
+		TrackPhysics.step_racer_physics(r_med, drop_course, inp_drop, r_med_arr, 1.0 / 60.0, 1.0, true, cfg_drop, null, 0, sc_haz)
+	assert_fn.call(
+		r_med.pos.y < 4.5 or r_med.in_ocean,
+		"Moderate-speed car (25 m/s) drops through 3.2m hole instead of clearing off seam (y=%.2f air=%s ocean=%s)" % [r_med.pos.y, str(r_med.airborne), str(r_med.in_ocean)]
+	)
+
+	var r_top_arr := StartingGrid.create_starting_grid(drop_course, player, 1, false)
+	var r_top := r_top_arr[0] as StartingGrid.GridRacerState
+	r_top.waiting_to_start = false
+	r_top.s = 20.1
+	r_top.lateral = 0.0
+	r_top.pos = Vector3(0.0, 6.02, 20.1)
+	r_top.speed = 36.0
+	var cleared_fast := false
+	var fast_land_speed := 36.0
+	var fast_land_spin := 0.0
+	for _fs in range(25):
+		var was_air := r_top.airborne
+		TrackPhysics.step_racer_physics(r_top, drop_course, inp_drop, r_top_arr, 1.0 / 60.0, 1.0, true, cfg_drop, null, 0, sc_haz)
+		if was_air and not r_top.airborne and not r_top.in_ocean and r_top.s > 23.2:
+			cleared_fast = true
+			fast_land_speed = r_top.speed
+			fast_land_spin = r_top.spin_out_timer
+			break
+	assert_fn.call(cleared_fast, "Fastest car (36 m/s) can still skim across a short 3.2m hole (s=%.2f y=%.2f air=%s)" % [r_top.s, r_top.pos.y, str(r_top.airborne)])
+	assert_fn.call(
+		fast_land_speed < 25.0 and fast_land_spin > 0.2,
+		"Fastest car clearing a hole suffers heavy hindrance (land_spd=%.2f spin=%.2f)" % [fast_land_speed, fast_land_spin]
+	)
+
+	# Direct far-lip snag check: hazard_airborne car dipping -0.45m into far edge deflects down, never snaps up.
+	var r_lip_arr := StartingGrid.create_starting_grid(drop_course, player, 1, false)
+	var r_lip := r_lip_arr[0] as StartingGrid.GridRacerState
+	r_lip.waiting_to_start = false
+	r_lip.airborne = true
+	r_lip.hazard_airborne = true
+	r_lip.air_time = 0.14
+	r_lip.s = 23.5
+	r_lip.pos = Vector3(0.0, 5.55, 23.5)
+	r_lip.vel = Vector3(0.0, -1.0, 20.0)
+	r_lip.forward = Vector3(0.0, 0.0, 1.0)
+	r_lip.up = Vector3(0.0, 1.0, 0.0)
+	r_lip.right = Vector3(-1.0, 0.0, 0.0)
+	AirbornePhysics.step_airborne_physics(r_lip, drop_course, 1.0 / 60.0, cfg_drop, -INF, sc_haz, inp_drop)
+	assert_fn.call(
+		r_lip.airborne and r_lip.pos.y < 5.65 and r_lip.vel.y <= -2.3,
+		"Far-lip snag below rim deflects falling car downward instead of snapping onto deck (air=%s y=%.2f vy=%.2f)" % [str(r_lip.airborne), r_lip.pos.y, r_lip.vel.y]
+	)

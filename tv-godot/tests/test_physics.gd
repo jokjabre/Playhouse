@@ -476,9 +476,14 @@ func _test_edge_avoidance_and_rubber_banding(assert_fn: Callable) -> void:
 		TrackPhysics.step_racer_physics(passive_car, course, input, [passive_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, passive_cfg)
 	assert_fn.call(steer_car.lateral < passive_car.lateral - 0.6, "edge_avoidance steers cars inward from outer rail")
 
-	# Rubber banding pack clustering
-	var spread_clustered: float = _run_rubber_band_pack(course, 1.0)
-	var spread_off: float = _run_rubber_band_pack(course, 0.0)
+	# Rubber banding pack clustering (isolated from random hole/broken-edge drops)
+	var rb_cfg := TrackPresets.get_fallback_custom_track()
+	rb_cfg.holes = 0
+	rb_cfg.broken_track = 0
+	rb_cfg.length_meters = roundi(course.total_length)
+	var rb_course := TrackGenerator.generate_course("flow", rb_cfg, 4, 381947, 0)
+	var spread_clustered: float = _run_rubber_band_pack(rb_course, 1.0)
+	var spread_off: float = _run_rubber_band_pack(rb_course, 0.0)
 	assert_fn.call(spread_clustered < 20.0, "100%% rubber_banding keeps 6-car pack tightly clustered (spread=%.1fm)" % spread_clustered)
 	assert_fn.call(spread_off > spread_clustered + 18.0, "0%% rubber_banding allows wider spread (off=%.1fm vs rb=%.1fm)" % [spread_off, spread_clustered])
 

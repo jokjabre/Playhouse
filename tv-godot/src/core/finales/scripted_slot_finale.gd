@@ -451,28 +451,62 @@ func step_post_finale_racer(
 	if racer.finale_phase_timer < dur:
 		var t: float = clampf(racer.finale_phase_timer / dur, 0.0, 1.0)
 		var prev_pos: Vector3 = racer.pos
+		var pad := resolve_finale_pad(ctx)
+		var entry_dir := (
+			Vec3Math.safe_normalize(Vector3(cos(pad.entry_yaw), 0.0, sin(pad.entry_yaw)), Vector3.RIGHT)
+			if pad != null
+			else Vec3Math.safe_normalize(
+				Vector3(racer.finale_target_pos.x - racer.finale_start_pos.x, 0.0, racer.finale_target_pos.z - racer.finale_start_pos.z),
+				Vector3.RIGHT
+			)
+		)
+		var portal_clearance: float = clampf(SHELF_DEPTH_M * 0.85, 2.2, 3.2)
+		var height_gain: float = maxf(0.0, racer.finale_target_pos.y - racer.finale_start_pos.y)
+		var apex_h: float = maxf(2.4, height_gain * 0.52 + 2.2)
 
-		# Minimal ballistic air correction toward the assigned unique cubby (no portal pause or straight-line rail).
-		racer.pos = KinematicArcHelper.evaluate_ballistic_correction_arc(
+		# Approach strictly through the open shelf front above the plinth apron lip so cars never pierce beneath.
+		var next_pos: Vector3 = KinematicArcHelper.evaluate_front_entry_slot_arc(
 			racer.finale_start_pos,
 			racer.finale_start_vel,
 			racer.finale_target_pos,
-			dur,
+			entry_dir,
+			portal_clearance,
+			apex_h,
 			t
 		)
+		# Guard against sub-lip dip while transitioning across the shelf entry apron.
+		var shelf_lip_y: float = (pad.floor_y + 1.01) if pad != null else (racer.finale_target_pos.y - 0.24)
+		var min_floor_clearance: float = lerpf(racer.finale_start_pos.y, shelf_lip_y + 0.12, smoothstep(0.15, 0.72, t))
+		if next_pos.y < min_floor_clearance:
+			next_pos.y = min_floor_clearance
+		racer.pos = next_pos
 
 		if safe_dt > 1e-5:
 			racer.vel = (racer.pos - prev_pos) / safe_dt
 			racer.speed = racer.vel.length()
 			racer.wheel_spin += (racer.speed / 0.22) * safe_dt
 
-		# Leave car orientation uncorrected in the air, with normal airborne angular damping (matching AirbornePhysics).
+		# Let launch momentum rotate naturally early, then stabilize gently upright before entering the cubby.
 		var ang_damp_rate: float = ctx.physics_config.angular_damping if (ctx != null and ctx.physics_config != null) else 1.6
-		var air_ang_damp: float = exp(-ang_damp_rate * safe_dt)
+		var air_ang_damp: float = exp(-ang_damp_rate * (1.0 + t * 2.5) * safe_dt)
 		racer.pitch_vel *= air_ang_damp
 		racer.roll_vel *= air_ang_damp
 		racer.yaw_vel *= air_ang_damp
 		RigidBody.apply_airborne_rotation(racer, safe_dt)
+		if t > 0.30:
+			var stab_u: float = clampf((t - 0.30) / 0.62, 0.0, 1.0)
+			var stab_alpha: float = clampf(safe_dt * (2.6 + 8.5 * stab_u * stab_u), 0.0, 1.0)
+			var target_fwd: Vector3 = Vec3Math.safe_normalize(racer.finale_target_fwd, entry_dir)
+			var orient := KinematicArcHelper.evaluate_basis_slerp(
+				racer.forward,
+				racer.up,
+				target_fwd,
+				Vector3.UP,
+				stab_alpha
+			)
+			racer.right = orient.x
+			racer.up = orient.y
+			racer.forward = -orient.z
 		return
 
 	# Phase B: Let the car rest naturally inside the shelf (no trap door; if it falls out, let it happen).

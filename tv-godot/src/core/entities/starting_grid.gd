@@ -81,6 +81,7 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var prev_drafting: bool = false
 	var overhang_side: int = 0 # -1=left, 0=none, +1=right
 	var overhang_timer: float = 0.0
+	var hazard_airborne: bool = false
 
 	# F4 3-Tier Finale System state (zero-GC flat fields)
 	var crossed_finale: bool = false

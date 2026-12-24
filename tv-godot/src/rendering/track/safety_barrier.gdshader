@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never;
+render_mode unshaded, cull_back, depth_draw_never, fog_disabled;
 
 // Translucent toy catch-fence & horizontal tension cables along non-gap track edges.
 // UV.x = longitudinal track coordinate (s * 0.35), UV.y = vertical height [0..1] above rail rim.

@@ -10,6 +10,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_splashdown_safety_cap_invariant(assert_fn)
 	_test_kinematic_arc_helper(assert_fn)
 	_test_photoshoot_stop_and_shelf_slot_endcaps(assert_fn)
+	_test_shelf_slot_arc_clearance_and_orientation(assert_fn)
 
 
 func _test_registries_and_bindings(assert_fn: Callable) -> void:
@@ -99,3 +100,48 @@ func _test_photoshoot_stop_and_shelf_slot_endcaps(assert_fn: Callable) -> void:
 	assert_fn.call(shelf != null, "shelf-slot controller exists")
 	var shelf_spec := shelf.get_endcap_spec(FinaleTypes.BINDING_ADAPTIVE)
 	assert_fn.call(shelf_spec != null, "shelf-slot returns endcap spec")
+
+
+func _test_shelf_slot_arc_clearance_and_orientation(assert_fn: Callable) -> void:
+	var shelf := ScriptedSlotFinale.new()
+	var pad := LocationBlueprint.FinalePadSlot.new()
+	pad.entry_pos = Vector3(0.0, 4.0, 0.0)
+	pad.entry_yaw = 0.0
+	pad.entry_gap = 6.0
+	pad.floor_y = 5.0
+	pad.local_width = 16.0
+	pad.local_depth = 12.0
+	pad.pad_bounds = AABB(Vector3(4.0, 3.0, -10.0), Vector3(20.0, 16.0, 20.0))
+
+	var ctx := FinaleTypes.FinaleRuntimeContext.new()
+	ctx.finale_pad = pad
+	ctx.physics_config = PhysicsConfig.get_default_config()
+
+	var racer := StartingGrid.GridRacerState.new()
+	racer.id = "car_shelf_test"
+	racer.pos = Vector3(0.0, 4.2, 0.0)
+	racer.vel = Vector3(22.0, 6.5, 0.0)
+	racer.speed = racer.vel.length()
+	racer.forward = Vector3(0.75, 0.66, 0.0).normalized()
+	racer.up = Vector3(-0.66, 0.75, 0.0).normalized()
+	racer.right = Vector3(0.0, 0.0, 1.0)
+	racer.pitch_vel = 1.4
+	shelf.on_racer_cross_finale(racer, ctx)
+
+	var shelf_lip_y: float = pad.floor_y + 1.01
+	var plinth_underside_y: float = shelf_lip_y - 0.54
+	var clipped_under_plinth := false
+	var dt: float = 1.0 / 60.0
+	var steps: int = int(ceil(racer.finale_flight_duration / dt))
+	for _i in range(steps):
+		shelf.step_post_finale_racer(racer, ctx, dt)
+		var t_flight: float = racer.finale_phase_timer / maxf(0.25, racer.finale_flight_duration)
+		if t_flight < 0.99 and racer.pos.x > pad.entry_pos.x + pad.entry_gap and racer.pos.y < plinth_underside_y:
+			clipped_under_plinth = true
+
+	assert_fn.call(not clipped_under_plinth, "Shelf-slot launch arc never passes underneath the plinth apron lip")
+	assert_fn.call(racer.up.y > 0.90, "Shelf-slot car stabilizes upright before landing (up.y=%.2f)" % racer.up.y)
+	assert_fn.call(
+		racer.pos.distance_to(racer.finale_target_pos) < 1.25,
+		"Shelf-slot car arrives near target cubby (dist=%.2f)" % racer.pos.distance_to(racer.finale_target_pos)
+	)

@@ -239,8 +239,9 @@ static func _tactic_pursuer(
 		_apply_cop_friendly_fire_guard(racer, all_racers, loop_len, out_input)
 		return
 
-	# 2. Rear-quarter PIT maneuver when slightly behind or alongside the target's tail.
-	if ds >= -0.35 and ds <= 2.35 and absf(lat_diff) < 2.2:
+	# 2. Rear-quarter PIT / adjacent-lane cut-off slam when evader is alongside or passing.
+	if ds >= -2.5 and ds <= 4.5 and absf(lat_diff) < 3.6:
+		var side_sign: float = 1.0 if lat_diff >= 0.0 else -1.0
 		if ally != null or target_near_wall:
 			racer.ai_maneuver = MANEUVER_BLOCK
 			var wall_side: float = 1.0 if target.lateral >= (bounds.x + bounds.y) * 0.5 else -1.0
@@ -250,15 +251,20 @@ static func _tactic_pursuer(
 			# Aim onto the target's opposite flank to pinch against the barrier or partner cruiser.
 			var pinch_lat: float = target.lateral - box_side * 0.35
 			var pinch_err: float = pinch_lat - racer.lateral
-			out_input.steer = clampf(pinch_err * 2.75 + box_side * 0.55, -1.0, 1.0)
+			out_input.steer = clampf(pinch_err * 2.85 + box_side * 0.62, -1.0, 1.0)
+		elif absf(lat_diff) >= 1.35:
+			# Evader is abreast or overtaking in an adjacent lane: immediately cut across to intercept.
+			racer.ai_maneuver = MANEUVER_BLOCK
+			var lead_cut_lat: float = clampf(target.lateral + target.lateral_vel * 0.14, bounds.x, bounds.y)
+			out_input.steer = clampf((lead_cut_lat - racer.lateral) * 2.95 + side_sign * 0.35, -1.0, 1.0)
 		else:
 			racer.ai_maneuver = MANEUVER_PIT
 			if absf(lat_diff) > 0.08:
-				out_input.steer = clampf(lat_diff * 2.65, -1.0, 1.0)
+				out_input.steer = clampf(lat_diff * 2.75, -1.0, 1.0)
 			else:
 				var push_sign: float = 1.0 if target.lateral >= (bounds.x + bounds.y) * 0.5 else -1.0
-				out_input.steer = push_sign * 0.92
-		if ds > 0.15:
+				out_input.steer = push_sign * 0.94
+		if ds > 0.05:
 			out_input.tuck = true
 		_apply_cop_friendly_fire_guard(racer, all_racers, loop_len, out_input)
 		return

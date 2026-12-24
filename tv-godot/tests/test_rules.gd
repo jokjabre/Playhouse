@@ -718,5 +718,96 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	assert_fn.call(saw_overhang, "One wheel track over broken edge engages overhang lean state")
 	assert_fn.call(saw_tip_airborne, "Sustained overhang over broken edge tips car into free-fall")
 
+	# 8. Pursuit evaders (oob_mode="eliminate") never respawn across ocean, waterless, loop, endless, or floor-fall paths.
+	var elim_course := SimTypes.TrackCourseData.new()
+	elim_course.total_length = 200.0
+	elim_course.track_half_width = 4.2
+	elim_course.track_lanes = 6
+	elim_course.floor_y = 0.0
+	elim_course.out_of_bounds_y = -2.0
+	elim_course.location_id = "over-sea"
+	for k in range(101):
+		var es := SimTypes.TrackSampleData.new()
+		es.s = float(k) * 2.0
+		es.pos = Vector3(0.0, 4.0, es.s)
+		es.tangent = Vector3(0.0, 0.0, 1.0)
+		es.normal = Vector3(0.0, 1.0, 0.0)
+		es.right = Vector3(-1.0, 0.0, 0.0)
+		es.half_width = 4.2
+		elim_course.samples.append(es)
 
+	var ev_ocean := StartingGrid.GridRacerState.new()
+	ev_ocean.id = "ev-ocean"
+	ev_ocean.role_id = "evader"
+	ev_ocean.team_id = 0
+	ev_ocean.oob_mode = "eliminate"
+	ev_ocean.s = 40.0
+	ev_ocean.pos = Vector3(0.0, 0.0, 40.0)
+	ev_ocean.vel = Vector3(0.0, -3.0, 12.0)
+	WaterPhysics.enter_ocean_for_respawn(ev_ocean, elim_course, 45.0, false)
+	for _os in range(240):
+		WaterPhysics.step_ocean_respawn_physics(ev_ocean, elim_course, 1.0 / 60.0)
+		assert_fn.call(not ev_ocean.just_respawned, "Eliminated evader never triggers just_respawned in ocean")
+	assert_fn.call(
+		ev_ocean.eliminated and not ev_ocean.respawning and ev_ocean.hidden_for_respawn,
+		"Evader falling in ocean stays eliminated and hidden permanently"
+	)
 
+	var ev_loop := StartingGrid.GridRacerState.new()
+	ev_loop.id = "ev-loop"
+	ev_loop.role_id = "evader"
+	ev_loop.team_id = 0
+	ev_loop.oob_mode = "eliminate"
+	ev_loop.s = 40.0
+	ev_loop.airborne = true
+	ev_loop.loop_detached = true
+	ev_loop.air_time = 5.0
+	ev_loop.pos = Vector3(0.0, 0.0, 40.0)
+	ev_loop.forward = Vector3(0.0, 0.0, 1.0)
+	ev_loop.up = Vector3(0.0, 1.0, 0.0)
+	ev_loop.right = Vector3(-1.0, 0.0, 0.0)
+	AirbornePhysics.step_airborne_physics(ev_loop, elim_course, 1.0 / 60.0, cfg_def)
+	for _ls in range(180):
+		TrackPhysics.step_racer_physics(ev_loop, elim_course, oh_inp, [ev_loop], 1.0 / 60.0, 1.0, true, cfg_def)
+	assert_fn.call(
+		ev_loop.eliminated and not ev_loop.respawning and not ev_loop.just_respawned and ev_loop.pos.y < 1.5,
+		"Loop-detached evader stays eliminated below track without snapping back (y=%.2f)" % ev_loop.pos.y
+	)
+
+	var ev_floor := StartingGrid.GridRacerState.new()
+	ev_floor.id = "ev-floor"
+	ev_floor.role_id = "evader"
+	ev_floor.team_id = 0
+	ev_floor.oob_mode = "eliminate"
+	ev_floor.s = 40.0
+	ev_floor.airborne = true
+	ev_floor.pos = Vector3(0.0, -0.2, 40.0)
+	ev_floor.forward = Vector3(0.0, 0.0, 1.0)
+	ev_floor.up = Vector3(0.0, 1.0, 0.0)
+	ev_floor.right = Vector3(-1.0, 0.0, 0.0)
+	AirbornePhysics.step_airborne_physics(ev_floor, elim_course, 1.0 / 60.0, cfg_def)
+	for _fs in range(60):
+		TrackPhysics.step_racer_physics(ev_floor, elim_course, oh_inp, [ev_floor], 1.0 / 60.0, 1.0, true, cfg_def)
+	assert_fn.call(
+		ev_floor.eliminated and not ev_floor.respawning and ev_floor.pos.y < 1.5,
+		"Floor-fall evader never snaps back up onto road deck (y=%.2f)" % ev_floor.pos.y
+	)
+
+	var ev_demo := StartingGrid.GridRacerState.new()
+	ev_demo.id = "ev-demo"
+	ev_demo.role_id = "evader"
+	ev_demo.team_id = 0
+	ev_demo.oob_mode = "eliminate"
+	ev_demo.s = 40.0
+	ev_demo.airborne = true
+	ev_demo.air_time = 4.0
+	ev_demo.pos = Vector3(0.0, -4.0, 40.0)
+	ev_demo.forward = Vector3(0.0, 0.0, 1.0)
+	ev_demo.up = Vector3(0.0, 1.0, 0.0)
+	ev_demo.right = Vector3(-1.0, 0.0, 0.0)
+	elim_course.is_endless_demo = true
+	AirbornePhysics.step_airborne_physics(ev_demo, elim_course, 1.0 / 60.0, cfg_def)
+	assert_fn.call(
+		ev_demo.eliminated and not ev_demo.respawning and ev_demo.hidden_for_respawn,
+		"Endless-demo evader drop eliminates permanently without respawn"
+	)
