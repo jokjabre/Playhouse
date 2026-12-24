@@ -141,7 +141,7 @@ export interface EventEnvelope {
   carCount: FilterExpr;
 }
 
-export type CastQuotaMode = 'count' | 'range' | 'share' | 'rest';
+export type CastQuotaMode = 'count' | 'range' | 'share' | 'ratio' | 'rest';
 
 export interface EventCastGroup {
   id: string;
@@ -152,9 +152,11 @@ export interface EventCastGroup {
     min?: number;
     max?: number;
     share?: number;
+    round?: 'round' | 'floor' | 'ceil';
   };
   ai: string;
   modifiers: string[];
+  oob?: string;
 }
 
 export interface EventTunable {

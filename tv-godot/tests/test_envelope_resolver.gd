@@ -10,6 +10,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_fluid_fleet_coercion_santa_vs_police(assert_fn)
 	_test_non_destructive_envelope_coercion(assert_fn)
 	_test_unified_show_rule_pacing(assert_fn)
+	_test_pursuit_envelope_resolution(assert_fn)
 
 
 func _test_universal_filter_grammar(assert_fn: Callable) -> void:
@@ -144,3 +145,40 @@ func _test_unified_show_rule_pacing(assert_fn: Callable) -> void:
 	show_rule.step_pacing(ctx)
 	assert_fn.call(not ctx.show_panning_to_next, "ShowRuleSet completes pan after PAN_ARRIVAL_SEC")
 	assert_fn.call(not r1.waiting_to_start, "ShowRuleSet activates next waiting car on pan arrival")
+
+
+func _test_pursuit_envelope_resolution(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+	assert_fn.call(catalog.has_event("pursuit"), "Catalog contains registered pursuit event")
+
+	var pursuit_meta := catalog.get_event("pursuit")
+	assert_fn.call(pursuit_meta.topology == "sprint", "Pursuit topology is sprint")
+	assert_fn.call(pursuit_meta.cast_groups.size() == 2, "Pursuit defines 2 cast groups (racers & police)")
+
+	# Coercion tests for pursuit fluid envelope
+	var pursuit_scene := SceneLoader.get_default_factory_scene()
+	pursuit_scene.event_id = "pursuit"
+	pursuit_scene.custom_track.length_meters = 150.0
+	pursuit_scene.physics.track_lanes = 1
+	pursuit_scene.car_count = 1
+	pursuit_scene.finale_id = "none"
+
+	var res := EnvelopeResolver.resolve_round_envelope(pursuit_scene, catalog, 16)
+	assert_fn.call(res.event_id == "pursuit", "Resolved envelope preserves pursuit event_id")
+	assert_fn.call(res.topology == "sprint", "Resolved topology is sprint")
+	assert_fn.call(res.length_bucket_id in ["long", "marathon"], "Pursuit coerces short length to long.. (got %s)" % res.length_bucket_id)
+	assert_fn.call(res.length_meters >= 440.0, "Pursuit length_meters >= 440m (got %.1f)" % res.length_meters)
+	assert_fn.call(res.track_lanes >= 4, "Pursuit coerces single lane to medium.. (>=4 lanes, got %d)" % res.track_lanes)
+	assert_fn.call(res.car_count >= 3, "Pursuit coerces 1 car to 3..16 (got %d)" % res.car_count)
+	assert_fn.call(res.finale_id != "none", "Pursuit coerces finale=none to valid finale (got %s)" % res.finale_id)
+
+	# Quota scaling tests with pursuit cast_groups
+	var quotas_3 := EnvelopeResolver.allocate_cast_quotas(pursuit_meta.cast_groups, 3)
+	assert_fn.call(quotas_3[0] == 2 and quotas_3[1] == 1, "Pursuit cast quota 3 cars: 2 racers, 1 police")
+	var quotas_6 := EnvelopeResolver.allocate_cast_quotas(pursuit_meta.cast_groups, 6)
+	assert_fn.call(quotas_6[0] == 4 and quotas_6[1] == 2, "Pursuit cast quota 6 cars: 4 racers, 2 police")
+	var quotas_8 := EnvelopeResolver.allocate_cast_quotas(pursuit_meta.cast_groups, 8)
+	assert_fn.call(quotas_8[0] == 6 and quotas_8[1] == 2, "Pursuit cast quota 8 cars: 6 racers, 2 police")
+	var quotas_16 := EnvelopeResolver.allocate_cast_quotas(pursuit_meta.cast_groups, 16)
+	assert_fn.call(quotas_16[0] == 11 and quotas_16[1] == 5, "Pursuit cast quota 16 cars: 11 racers, 5 police")
+

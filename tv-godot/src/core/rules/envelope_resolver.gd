@@ -312,10 +312,13 @@ static func allocate_cast_quotas(cast_groups: Array, total_cars: int) -> PackedI
 			var want := clampi(int(round(float(raw_target))), min_r, max_r)
 			quotas[i] = want
 			assigned += want
-		elif mode == "share":
+		elif mode == "share" or mode == "ratio":
 			var min_c := maxi(0, int(round(float(q_dict.get("min", 1)))))
 			var share_f := maxf(0.0, float(q_dict.get("share", 0.5)))
-			var want := maxi(min_c, int(round(float(safe_total) * share_f)))
+			var raw_c := float(safe_total) * share_f
+			var round_mode := str(q_dict.get("round", "")).strip_edges().to_lower()
+			var calc_c := int(floor(raw_c + 0.0001)) if round_mode == "floor" else (int(ceil(raw_c - 0.0001)) if round_mode == "ceil" else int(round(raw_c)))
+			var want := maxi(min_c, calc_c)
 			if q_dict.has("max"):
 				var max_c := maxi(min_c, int(round(float(q_dict.get("max", safe_total)))))
 				want = mini(want, max_c)
@@ -665,6 +668,12 @@ static func resolve_scene_envelope(
 	if out.length_meters != roundi(req_len):
 		out.coercions.append("length:%d->%d" % [roundi(req_len), out.length_meters])
 	var len_bucket := active_cat.get_length_bucket_for_meters(out.length_meters)
+	if len_bucket != null and not matches_filter(len_expr, len_bucket.id, PackedStringArray(), len_order):
+		for b in active_cat.length_buckets:
+			if b != null and matches_filter(len_expr, b.id, PackedStringArray(), len_order):
+				if out.length_meters >= float(b.min_meters) and out.length_meters <= float(b.max_meters):
+					len_bucket = b
+					break
 	out.length_bucket_id = len_bucket.id if len_bucket != null else "medium"
 
 	# Width / lane bounds coercion

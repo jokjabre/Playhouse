@@ -68,6 +68,8 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var just_completed_lap: bool = false
 	var on_finale_spur: bool = false
 	var spur_s: float = 0.0
+	var bust_pin_timer: float = 0.0
+	var oob_mode: String = "" # empty = inherit event/global oob; "respawn" | "eliminate"
 
 	# F4 3-Tier Finale System state (zero-GC flat fields)
 	var crossed_finale: bool = false

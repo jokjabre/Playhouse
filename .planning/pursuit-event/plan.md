@@ -15,7 +15,7 @@ Reference fragment spec: `.planning/pursuit-event/event-pursuit.md`
 
 ### Wave 1.1: Contract Schema, Catalog Entry & Docs Sync
 
-- [T-01] Add `pursuit` event and promoted bricks to `scene-catalog.json` - **[CLOUD] [flash]**
+- [x] [T-01] Add `pursuit` event and promoted bricks to `scene-catalog.json` - **[CLOUD] [flash]**
   Update `tv-godot/assets/contracts/scene-catalog.json` (keeping `schemaVersion: 5`):
   - Add `"pursuit"` entry to `events[]` matching `.planning/pursuit-event/event-pursuit.md`:
     - `topology: "sprint"`, `tags: ["competitive", "pack", "teams", "has-finale"]`, `supportsManualDrive: true`
@@ -27,7 +27,7 @@ Reference fragment spec: `.planning/pursuit-event/event-pursuit.md`
   - Update `tv-godot/assets/contracts/scene.schema.json` only if any new field (`oob` on castGroup or `bustPinSec`) needs schema declaration.
   - Ensure TypeScript contract types (`src/types/`) and `src/storage/scenes.ts` accept `pursuit` cleanly without breaking existing `BUILTIN_SCENES` or `FACTORY_SCENE`.
 
-- [T-02] Propagate `pursuit`, `timed-pin-bust`, and `group-oob` to `CATALOG.md` & templates - **[CLOUD] [flash-lite]**
+- [x] [T-02] Propagate `pursuit`, `timed-pin-bust`, and `group-oob` to `CATALOG.md` & templates - **[CLOUD] [flash-lite]**
   Update documentation per Step 4 of `.agents/skills/add-fragment/SKILL.md`:
   - `docs/templates/CATALOG.md`:
     - Section 0 (**Registered Events**): add `pursuit | Pursuit | sprint | competitive, pack, teams | to-build` (flip to `verified` only in T-08 after live verification).
@@ -42,7 +42,7 @@ Reference fragment spec: `.planning/pursuit-event/event-pursuit.md`
 
 ### Wave 2.1: `group-oob` & `timed-pin-bust` Core Mechanics
 
-- [T-03] Add zero-GC flat state fields & `group-oob` rule support - **[CLOUD] [flash]**
+- [x] [T-03] Add zero-GC flat state fields & `group-oob` rule support - **[CLOUD] [flash]**
   - In `tv-godot/src/core/entities/starting_grid.gd`: add flat fields on `GridRacerState`:
     - `var bust_pin_timer: float = 0.0`
     - `var oob_mode: String = ""` (empty = inherit event/global `oob`; `"respawn"` | `"eliminate"`)
@@ -51,7 +51,7 @@ Reference fragment spec: `.planning/pursuit-event/event-pursuit.md`
     - Respect `racer.oob_mode` when non-empty before falling back to the global `ctx.oob_mode`.
   - Keep 120 Hz simulation hooks strictly zero-GC (no per-tick arrays/dicts).
 
-- [T-04] Implement `timed-pin-bust` detection inside fixed-step rules - **[CLOUD] [flash]**
+- [x] [T-04] Implement `timed-pin-bust` detection inside fixed-step rules - **[CLOUD] [flash]**
   In `tv-godot/src/core/rules/event_rule_set.gd`:
   - Add helper `step_timed_pin_bust(ctx: RuleTypes.RuleTickContext, bust_pin_sec: float, target_team_id: int, pursuer_team_id: int)` (callable by any rule set that opts into `timed-pin-bust`).
   - Zero-GC loop over active, non-finished, non-eliminated `target_team_id` cars:
@@ -66,7 +66,7 @@ Reference fragment spec: `.planning/pursuit-event/event-pursuit.md`
 
 ### Wave 3.1: Rule Set Implementation & Hydration
 
-- [T-05] Implement `PursuitRuleSet` and register in `EventRuleRegistry` - **[CLOUD] [flash]**
+- [x] [T-05] Implement `PursuitRuleSet` and register in `EventRuleRegistry` - **[CLOUD] [flash]**
   - In `tv-godot/src/core/rules/builtin_rule_sets.gd`: add `class PursuitRuleSet extends EventRuleSet`:
     - `get_id() -> "pursuit"`, `get_required_topology() -> "sprint"`, `is_show_mode() -> false`.
     - `prepare_grid(racers, course, rule_config)`:
@@ -81,7 +81,7 @@ Reference fragment spec: `.planning/pursuit-event/event-pursuit.md`
       - Return `true` if **any** `team_id == 0` (`racers`) car has `finished == true` (**Racers Win**), OR if **all** `team_id == 0` cars are `eliminated == true` (**Police Win**).
   - In `tv-godot/src/core/rules/event_rule_registry.gd`: register `"pursuit"` returning `BuiltinRuleSets.PursuitRuleSet.new()`.
 
-- [T-06] Verify `EnvelopeResolver` & `ShowDirector` hydration for `pursuit` - **[CLOUD] [flash]**
+- [x] [T-06] Verify `EnvelopeResolver` & `ShowDirector` hydration for `pursuit` - **[CLOUD] [flash]**
   - Check `tv-godot/src/core/rules/envelope_resolver.gd` and `tv-godot/src/app/show_director.gd` to confirm `pursuit` hydrates cast quotas (`racers` / `police`), `startState: "rolling"`, `group-oob`, `bustPinSec`, `cameraFocus: "chase-pair"`, `autoCameraBias`, and `hud: ["group-status", "standard"]` without coercing or dropping fields.
   - Fix any mismatch cleanly so `pursuit` runs seamlessly in both Studio/Web and Android TV.
 
@@ -91,7 +91,7 @@ Reference fragment spec: `.planning/pursuit-event/event-pursuit.md`
 
 ### Wave 4.1: Headless Tests, Contract Parity & Build
 
-- [T-07] Add unit tests for `pursuit`, `timed-pin-bust`, and `group-oob` - **[CLOUD] [flash]**
+- [x] [T-07] Add unit tests for `pursuit`, `timed-pin-bust`, and `group-oob` - **[CLOUD] [flash]**
   - In `tv-godot/tests/test_rules.gd`:
     - Test `PursuitRuleSet` team distribution (`floor(n / 3)` police for `n = 3, 4, 5, 6, 8, 12, 16`).
     - Test deterministic `split-rows` vs `head-start(18)` selection from seed.
@@ -101,7 +101,7 @@ Reference fragment spec: `.planning/pursuit-event/event-pursuit.md`
   - In `tv-godot/tests/test_envelope_resolver.gd` (or `test_world_routing.gd`): verify `pursuit` resolves cleanly with `over-sea` and enforces `length: long..`, `width: medium..`, `carCount: 3..16`, `finale: not [none]`.
   - Update `src/storage/scenes.test.ts` if needed so TS tests verify `pursuit` loads and resolves from `scene-catalog.json` cleanly.
 
-- [T-08] Run full verification suite & Web export - **[CLOUD] [flash]**
+- [x] [T-08] Run full verification suite & Web export - **[CLOUD] [flash]**
   - Run `./docker/godot-android/run-tests.sh` (or `./scripts/gis-godot.sh test`) — confirm exit 0 and zero `SCRIPT ERROR` / `Parse Error` lines.
   - Run `./docker/godot-android/build-web.sh` (or `./scripts/gis-godot.sh build-web`).
   - Run `npm run lint`, `npm test`, and `npm run build` — confirm all pass.

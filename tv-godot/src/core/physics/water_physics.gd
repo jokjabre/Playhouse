@@ -88,6 +88,10 @@ static func step_ocean_respawn_physics(
 	if racer.ocean_timer >= total_respawn_delay:
 		if course == null or course.samples.is_empty():
 			return
+		if racer.eliminated:
+			racer.hidden_for_respawn = true
+			racer.respawning = false
+			return
 		var smp: SimTypes.TrackSampleData = (
 			scratch_sample if scratch_sample != null else RigidBody.get_default_scratch().respawn_sample
 		)

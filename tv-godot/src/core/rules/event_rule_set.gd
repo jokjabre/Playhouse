@@ -69,6 +69,8 @@ func prepare_grid(
 		r.finale_phase_timer = 0.0
 		r.finale_settled = false
 		r.finale_free_body_active = false
+		r.bust_pin_timer = 0.0
+		r.oob_mode = ""
 
 
 func step_takeoff_scheduler(ctx: RuleTypes.RuleTickContext) -> void:
@@ -212,6 +214,79 @@ func step_fixed_rules(ctx: RuleTypes.RuleTickContext) -> void:
 				break
 
 
+## Zero-GC fixed-step timed-pin bust detection for opposing teams.
+## Eliminates target_team_id cars when pinned against a wall or sandwiched between 2+ pursuers.
+func step_timed_pin_bust(
+	ctx: RuleTypes.RuleTickContext,
+	bust_pin_sec: float,
+	target_team_id: int = 0,
+	pursuer_team_id: int = 1
+) -> void:
+	if ctx == null or ctx.course == null:
+		return
+	var n_racers := ctx.racers.size()
+	if n_racers < 2:
+		return
+	var half_width := ctx.course.track_half_width
+	var edge_threshold := half_width - 0.95
+	var dt := maxf(0.0, ctx.dt)
+	var safe_limit := maxf(0.1, bust_pin_sec)
+	var is_loop := ctx.course.is_closed_loop
+	var total_len := ctx.course.total_length
+	var half_len := total_len * 0.5
+
+	for i in range(n_racers):
+		var r := ctx.racers[i] as StartingGrid.GridRacerState
+		if r == null or r.team_id != target_team_id or r.eliminated or r.finished or r.waiting_to_start:
+			continue
+
+		var r_lat := r.lateral
+		var r_s := r.s
+		var is_near_edge := absf(r_lat) >= edge_threshold
+		var has_near_edge_pursuer := false
+		var has_left_pursuer := false
+		var has_right_pursuer := false
+
+		for j in range(n_racers):
+			if i == j:
+				continue
+			var p := ctx.racers[j] as StartingGrid.GridRacerState
+			if p == null or p.team_id != pursuer_team_id or p.eliminated or p.finished or p.waiting_to_start:
+				continue
+
+			var ds := absf(p.s - r_s)
+			if is_loop and total_len > 0.0 and ds > half_len:
+				ds = total_len - ds
+			var d_lat := absf(p.lateral - r_lat)
+
+			# Wall-pin condition: |ds| < 3.6, |d_lat| < 2.2
+			if is_near_edge and not has_near_edge_pursuer:
+				if ds < 3.6 and d_lat < 2.2:
+					has_near_edge_pursuer = true
+
+			# Sandwich condition: |ds| < 3.8 and |d_lat| < 2.5
+			if ds < 3.8 and d_lat < 2.5:
+				if p.lateral < r_lat:
+					has_left_pursuer = true
+				elif p.lateral > r_lat:
+					has_right_pursuer = true
+
+			if (is_near_edge and has_near_edge_pursuer) or (has_left_pursuer and has_right_pursuer):
+				break
+
+		var is_pinned := (is_near_edge and has_near_edge_pursuer) or (has_left_pursuer and has_right_pursuer)
+		if is_pinned:
+			r.bust_pin_timer += dt
+			if r.bust_pin_timer >= safe_limit - 0.0001:
+				r.eliminated = true
+				r.elimination_reason = "busted"
+				r.finish_time = ctx.race_time
+				r.just_takedown_impact = maxf(r.just_takedown_impact, 6.0)
+		else:
+			r.bust_pin_timer = maxf(0.0, r.bust_pin_timer - dt * 1.5)
+
+
+
 func on_racer_collision(
 	a: StartingGrid.GridRacerState,
 	b: StartingGrid.GridRacerState,
@@ -260,9 +335,10 @@ func on_racer_out_of_bounds(
 ) -> void:
 	if racer == null or ctx == null:
 		return
-	if ctx.oob_mode == "eliminate" and not racer.eliminated and not racer.finished:
+	var eff_oob := racer.oob_mode if not racer.oob_mode.is_empty() else ctx.oob_mode
+	if eff_oob == "eliminate" and not racer.eliminated and not racer.finished:
 		racer.eliminated = true
-		racer.elimination_reason = "oob"
+		racer.elimination_reason = "busted" if racer.role_id == "evader" else "oob"
 		racer.finish_time = ctx.race_time
 
 

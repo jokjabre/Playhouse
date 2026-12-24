@@ -169,3 +169,103 @@ class EndlessRuleSet extends EventRuleSet:
 
 	func is_event_goal_reached(_ctx: RuleTypes.RuleTickContext) -> bool:
 		return false
+
+
+class PursuitRuleSet extends EventRuleSet:
+	const DEFAULT_BUST_PIN_SEC: float = 1.8
+
+	func get_id() -> String:
+		return "pursuit"
+
+	func get_required_topology() -> String:
+		return "sprint"
+
+	func is_show_mode() -> bool:
+		return false
+
+	func prepare_grid(
+		racers: Array,
+		course: SimTypes.TrackCourseData,
+		rule_config: Dictionary
+	) -> void:
+		super.prepare_grid(racers, course, rule_config)
+		var n := racers.size()
+		if n == 0:
+			return
+
+		var police_count := 0
+		if n >= 2:
+			police_count = maxi(1, int(floor(float(n) / 3.0)))
+			if police_count >= n:
+				police_count = n - 1
+		var racer_count := n - police_count
+
+		for i in range(n):
+			var r := racers[i] as StartingGrid.GridRacerState
+			if r == null:
+				continue
+			if i < racer_count:
+				r.team_id = 0
+				r.role_id = "evader"
+				r.oob_mode = "eliminate"
+			else:
+				r.team_id = 1
+				r.role_id = "pursuer"
+				r.oob_mode = "respawn"
+
+		var placement_override: String = ""
+		if rule_config != null and rule_config.has("placement"):
+			placement_override = str(rule_config.get("placement", "")).strip_edges().to_lower()
+		var chosen_placement := "split-rows"
+		var head_start_dist := 18.0
+		if placement_override == "head-start" or placement_override.begins_with("head-start"):
+			chosen_placement = "head-start"
+		elif placement_override == "split-rows":
+			chosen_placement = "split-rows"
+		else:
+			var seed_val: int = course.seed if course != null else 12345
+			if (absi(seed_val) % 2) != 0:
+				chosen_placement = "head-start"
+			else:
+				chosen_placement = "split-rows"
+
+		if course != null and not course.samples.is_empty():
+			StartingGrid.apply_formation_and_start_state(
+				racers,
+				course,
+				chosen_placement,
+				"rolling",
+				head_start_dist,
+				0
+			)
+
+	func step_fixed_rules(ctx: RuleTypes.RuleTickContext) -> void:
+		if ctx == null:
+			return
+		var bust_pin_sec: float = DEFAULT_BUST_PIN_SEC
+		if ctx.rule_config != null and ctx.rule_config.has("bustPinSec"):
+			var raw_sec: Variant = ctx.rule_config.get("bustPinSec", DEFAULT_BUST_PIN_SEC)
+			if raw_sec is int or raw_sec is float:
+				bust_pin_sec = clampf(float(raw_sec), 1.0, 4.0)
+		step_timed_pin_bust(ctx, bust_pin_sec, 0, 1)
+		super.step_fixed_rules(ctx)
+
+	func is_event_goal_reached(ctx: RuleTypes.RuleTickContext) -> bool:
+		if ctx == null or ctx.racers.is_empty():
+			return false
+		var racer_cars_found := false
+		var all_racers_eliminated := true
+		var n_racers := ctx.racers.size()
+		for i in range(n_racers):
+			var r := ctx.racers[i] as StartingGrid.GridRacerState
+			if r == null or r.team_id != 0:
+				continue
+			racer_cars_found = true
+			if r.finished:
+				return true
+			if not r.eliminated:
+				all_racers_eliminated = false
+		if racer_cars_found and all_racers_eliminated:
+			return true
+		return false
+

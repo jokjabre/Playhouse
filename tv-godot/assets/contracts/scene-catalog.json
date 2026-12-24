@@ -427,6 +427,70 @@
       "hud": ["standard"],
       "defaultRuleConfig": {},
       "tunables": []
+    },
+    {
+      "id": "pursuit",
+      "name": "Pursuit",
+      "topology": "sprint",
+      "tags": ["competitive", "pack", "teams", "has-finale"],
+      "supportsManualDrive": true,
+      "defaultPlayerGroup": "racers",
+      "envelope": {
+        "stage": "any",
+        "topology": "sprint",
+        "trackStyle": "any",
+        "length": "long..",
+        "width": "medium..",
+        "elevation": "any",
+        "finale": "not [none]",
+        "defaultFinale": "water-splash",
+        "carCount": "3..16"
+      },
+      "castGroups": [
+        {
+          "id": "racers",
+          "visual": "any(racer)",
+          "quota": { "mode": "rest" },
+          "ai": "evader",
+          "modifiers": ["loose-edges", "no-rubber-band"],
+          "oob": "eliminate"
+        },
+        {
+          "id": "police",
+          "visual": "any(police)",
+          "quota": { "mode": "share", "min": 1, "share": 0.3333333333, "round": "floor" },
+          "ai": "pursuer",
+          "modifiers": ["heavy-impact", "speed-scale(1.08)"],
+          "oob": "respawn"
+        }
+      ],
+      "placement": "split-rows",
+      "startState": "rolling",
+      "takeoff": "simultaneous",
+      "boundaries": "inherit",
+      "oob": "eliminate",
+      "collisions": "standard-bounce",
+      "hazards": "none",
+      "finishTrigger": "cross-line",
+      "periodicElimination": "none",
+      "roundEnd": "first-finishes",
+      "scoring": "group-outcome",
+      "cameraFocus": "chase-pair",
+      "autoCameraBias": { "chase": 1.35, "tv": 1.15, "flyby": 1.1 },
+      "hud": ["group-status", "standard"],
+      "defaultRuleConfig": {
+        "bustPinSec": 1.8
+      },
+      "tunables": [
+        {
+          "key": "bustPinSec",
+          "label": "Bust Pin Time",
+          "type": "float",
+          "min": 1.0,
+          "max": 4.0,
+          "default": 1.8
+        }
+      ]
     }
   ],
   "finales": [

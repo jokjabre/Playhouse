@@ -427,7 +427,11 @@ export function resolveSceneEnvelope(
   if (lengthMeters !== input.customTrack.lengthMeters) {
     coercions.push(`length:${input.customTrack.lengthMeters}->${lengthMeters}`);
   }
-  const lengthBucketId = (findLengthBucket(lengthMeters, catalog)?.id ?? 'medium') as LengthBucketId;
+  let matchedBucket = findLengthBucket(lengthMeters, catalog);
+  if (matchedBucket && !allowedLengths.some((b) => b.id === matchedBucket!.id)) {
+    matchedBucket = allowedLengths.find((b) => lengthMeters >= b.minMeters && lengthMeters <= b.maxMeters) ?? allowedLengths[0];
+  }
+  const lengthBucketId = (matchedBucket?.id ?? 'medium') as LengthBucketId;
 
   // Width coercion
   const widthOrder = getWidthOrderIds(catalog);

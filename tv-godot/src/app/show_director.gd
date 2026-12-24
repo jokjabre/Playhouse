@@ -516,6 +516,13 @@ func _hydrate_declarative_event_bricks(
 	if placement_mode.is_empty():
 		placement_mode = "centered-grid"
 	var head_start_m: float = float(cfg.get("headStartMeters", placement_parsed["param"]))
+	if active_rule_set is BuiltinRuleSets.PursuitRuleSet:
+		if cfg.has("placement"):
+			placement_mode = str(cfg["placement"]).strip_edges().to_lower()
+		else:
+			placement_mode = "head-start" if (absi(course.seed if course != null else 12345) % 2) != 0 else "split-rows"
+		if placement_mode.begins_with("head-start"):
+			head_start_m = 18.0
 	var start_state_parsed := _parse_brick_spec(event_meta.start_state, 14.0)
 	var start_state_mode: String = str(start_state_parsed["mode"])
 	if start_state_mode.is_empty():

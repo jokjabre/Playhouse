@@ -54,6 +54,7 @@ Use these expressions anywhere a template constrains a catalog field:
 | `show` | Spotlight Show | `sprint` | `solo`, `showcase` | `verified` |
 | `circuit` | Circuit Race | `circuit` | `competitive`, `pack`, `laps` | `verified` |
 | `endless` | Endless Run | `endless` | `chill`, `infinite` | `verified` |
+| `pursuit` | Pursuit | `sprint` | `competitive`, `pack`, `teams` | `unverified` |
 
 ### Registered Toy Box Building Blocks (`verified`)
 
@@ -200,8 +201,8 @@ Use these expressions anywhere a template constrains a catalog field:
 | Sub-Rule | Values & Status |
 |---|---|
 | **Boundaries** | `inherit` (`verified`, default) · `walled` (`verified`, force side barriers) · `open-edges` (`verified`, allow rail-vault/knock-off) |
-| **Out-of-Bounds** | `respawn` (`verified`, default) · `eliminate` (`verified`, no respawn) |
-| **Collisions** | `standard-bounce` (`verified`, default) · `ghost` (`verified`, pass-through) · `spinout-on-hit` (`verified`) · `takedown-on-hit` (`verified`) |
+| **Out-of-Bounds** | `respawn` (`verified`, default) · `eliminate` (`verified`, no respawn) · `group-oob` (`unverified`, per-group `out-of-bounds` override) |
+| **Collisions** | `standard-bounce` (`verified`, default) · `ghost` (`verified`, pass-through) · `spinout-on-hit` (`verified`) · `takedown-on-hit` (`verified`) · `timed-pin-bust` (`unverified`, pin against wall with 1+ pursuer or sandwiched between 2+ pursuers for `bustPinSec`, default `1.8s`, 1.5× decay when free) |
 | **Hazards** | `none` *(reserved drop-in slot — track obstacles/barrels/blockers planned post-foundation)* |
 
 ## 9. Round End, Eliminations & Scoring
@@ -233,5 +234,5 @@ Items deliberately deferred until the foundation architecture is wired and verif
 3. **Circuit stunts & jumps** — Vertical loops, ski-jumps, and gap jumps inside `circuit` track generation *(planned)*.
 4. **`uphill` elevation profile** — Net-ascending hill-climb tracks with motorized/booster propulsion.
 5. **Additional Finish Types** — `podium` (1st/2nd/3rd stepped podium), `mega-jump` (giant ramp through stunt hoop/target), `crash-pile` (launch into stack of toy blocks/barrels/pins).
-6. **Multi-hit / timed takedowns** — Vehicle health/damage hits (2–3 hits to bust) and timed-pin busts (slowed/pinned near pursuer for `N` seconds).
+6. **Multi-hit takedowns** — Vehicle health/damage hits (2–3 hits to bust; timed-pin busts promoted in `pursuit`).
 7. **Track hazards** — Placeable/procedural obstacles, cones, barrels, and moving blockers on track *(reserved `Hazards` slot in Interactions for clean drop-in)*.

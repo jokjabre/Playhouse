@@ -14,6 +14,7 @@ func _init() -> void:
 	_factories["show"] = Callable(self, &"_create_show_rule")
 	_factories["circuit"] = Callable(self, &"_create_circuit_rule")
 	_factories["endless"] = Callable(self, &"_create_endless_rule")
+	_factories["pursuit"] = Callable(self, &"_create_pursuit_rule")
 
 
 func register_rule_set(rule_id: String, factory: Callable) -> void:
@@ -116,3 +117,8 @@ func _create_circuit_rule() -> EventRuleSet:
 
 func _create_endless_rule() -> EventRuleSet:
 	return BuiltinRuleSets.EndlessRuleSet.new()
+
+
+func _create_pursuit_rule() -> EventRuleSet:
+	return BuiltinRuleSets.PursuitRuleSet.new()
+

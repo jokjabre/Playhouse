@@ -37,9 +37,9 @@
 - **Boundaries:** `inherit`
   ↳ Options: `inherit` | `walled` | `open-edges`
 - **Out-of-Bounds:** `respawn`
-  ↳ Options: `respawn` | `eliminate`
+  ↳ Options: `respawn` | `eliminate` | `group-oob`
 - **Collisions:** `standard-bounce`
-  ↳ Options: `standard-bounce` | `ghost` | `spinout-on-hit` | `takedown-on-hit`
+  ↳ Options: `standard-bounce` | `ghost` | `spinout-on-hit` | `takedown-on-hit` | `timed-pin-bust`
 - **Hazards:** `none`
   ↳ Reserved drop-in slot (`none` for foundation)
 - **Finish Trigger (Per-Car):** `cross-line`

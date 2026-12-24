@@ -39,6 +39,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_ai_tactics_roles(assert_fn)
 	_test_circuit_multi_lap_and_events(assert_fn)
 	_test_circuit_exit_reliability(assert_fn)
+	_test_pursuit_event_rules(assert_fn)
 
 
 func _test_rule_registry_resolution(assert_fn: Callable) -> void:
@@ -400,4 +401,167 @@ func _test_circuit_exit_reliability(assert_fn: Callable) -> void:
 		spur_teleports == 0,
 		"Zero teleport yanks while racing down the finale spur (got %d)" % spur_teleports
 	)
+
+
+func _test_pursuit_event_rules(assert_fn: Callable) -> void:
+	var pursuit_rule := BuiltinRuleSets.PursuitRuleSet.new()
+	assert_fn.call(pursuit_rule.get_id() == "pursuit", "PursuitRuleSet id is pursuit")
+	assert_fn.call(pursuit_rule.get_required_topology() == "sprint", "PursuitRuleSet requires sprint")
+	assert_fn.call(not pursuit_rule.is_show_mode(), "PursuitRuleSet is not show mode")
+
+	# Test team distribution across car counts: floor(n / 3) police, rest racers
+	var test_counts := [3, 4, 5, 6, 8, 12, 16]
+	var expected_police := [1, 1, 1, 2, 2, 4, 5]
+	var course := TrackGenerator.resolve_course("speedway", "random", 200, 1, 6, null)
+	for idx in range(test_counts.size()):
+		var n: int = test_counts[idx]
+		var exp_p: int = expected_police[idx]
+		var exp_r := n - exp_p
+		var racers: Array[StartingGrid.GridRacerState] = []
+		for c in range(n):
+			var gr := StartingGrid.GridRacerState.new()
+			gr.id = "car_%d" % c
+			racers.append(gr)
+		pursuit_rule.prepare_grid(racers, course, {})
+		var police_found := 0
+		var racer_found := 0
+		for i in range(n):
+			var r := racers[i]
+			if r.team_id == 1:
+				police_found += 1
+				assert_fn.call(r.role_id == "pursuer", "Police car %d has pursuer role" % i)
+				assert_fn.call(r.oob_mode == "respawn", "Police car %d has respawn oob_mode" % i)
+			elif r.team_id == 0:
+				racer_found += 1
+				assert_fn.call(r.role_id == "evader", "Racer car %d has evader role" % i)
+				assert_fn.call(r.oob_mode == "eliminate", "Racer car %d has eliminate oob_mode" % i)
+		assert_fn.call(
+			police_found == exp_p and racer_found == exp_r,
+			"Pursuit team distribution for n=%d: %d police, %d racers (expected %d, %d)" % [n, police_found, racer_found, exp_p, exp_r]
+		)
+
+	# Test deterministic split-rows vs head-start(18) selection from seed
+	var even_course := TrackGenerator.resolve_course("speedway", "random", 100, 1, 6, null)
+	even_course.seed = 100
+	var odd_course := TrackGenerator.resolve_course("speedway", "random", 101, 1, 6, null)
+	odd_course.seed = 101
+	var even_racers: Array[StartingGrid.GridRacerState] = []
+	var odd_racers: Array[StartingGrid.GridRacerState] = []
+	for c in range(6):
+		even_racers.append(StartingGrid.GridRacerState.new())
+		odd_racers.append(StartingGrid.GridRacerState.new())
+	pursuit_rule.prepare_grid(even_racers, even_course, {})
+	pursuit_rule.prepare_grid(odd_racers, odd_course, {})
+	assert_fn.call(even_racers[0].s > even_racers[5].s, "Even seed uses split-rows (racers in front row)")
+	assert_fn.call(odd_racers[0].s > odd_racers[5].s, "Odd seed gives racers head-start lead")
+
+	# Test timed-pin-bust: wall-pin accumulates and busts at bustPinSec
+	var ctx := RuleTypes.RuleTickContext.new()
+	ctx.course = course
+	ctx.dt = 0.1
+	ctx.rule_config = {"bustPinSec": 1.0}
+	var victim := StartingGrid.GridRacerState.new()
+	victim.team_id = 0
+	victim.role_id = "evader"
+	victim.s = 50.0
+	victim.lateral = course.track_half_width - 0.5
+	var pursuer1 := StartingGrid.GridRacerState.new()
+	pursuer1.team_id = 1
+	pursuer1.role_id = "pursuer"
+	pursuer1.s = 51.0
+	pursuer1.lateral = course.track_half_width - 1.0
+	ctx.racers = [victim, pursuer1]
+
+	# Step 5 ticks (0.5s): should accumulate timer to 0.5s, not yet eliminated
+	for _t in range(5):
+		pursuit_rule.step_fixed_rules(ctx)
+	assert_fn.call(not victim.eliminated, "Victim not eliminated after 0.5s wall pin")
+	assert_fn.call(is_equal_approx(victim.bust_pin_timer, 0.5), "Victim timer accumulated to 0.5s")
+
+	# Step 6 more ticks (1.1s total >= 1.0s): should bust
+	for _t in range(6):
+		pursuit_rule.step_fixed_rules(ctx)
+	assert_fn.call(victim.eliminated, "Victim busted after exceeding 1.0s wall pin")
+	assert_fn.call(victim.elimination_reason == "busted", "Victim elimination reason is busted")
+
+	# Test 2-police sandwich busts
+	var victim2 := StartingGrid.GridRacerState.new()
+	victim2.team_id = 0
+	victim2.role_id = "evader"
+	victim2.s = 80.0
+	victim2.lateral = 0.0
+	var cop_left := StartingGrid.GridRacerState.new()
+	cop_left.team_id = 1
+	cop_left.role_id = "pursuer"
+	cop_left.s = 80.5
+	cop_left.lateral = -1.2
+	var cop_right := StartingGrid.GridRacerState.new()
+	cop_right.team_id = 1
+	cop_right.role_id = "pursuer"
+	cop_right.s = 79.8
+	cop_right.lateral = 1.2
+	ctx.racers = [victim2, cop_left, cop_right]
+	ctx.rule_config = {"bustPinSec": 1.0}
+	for _t in range(11):
+		pursuit_rule.step_fixed_rules(ctx)
+	assert_fn.call(victim2.eliminated and victim2.elimination_reason == "busted", "Sandwiched victim busted between 2 police")
+
+	# Test decay at 1.5x when freed
+	var victim3 := StartingGrid.GridRacerState.new()
+	victim3.team_id = 0
+	victim3.role_id = "evader"
+	victim3.s = 100.0
+	victim3.lateral = course.track_half_width - 0.5
+	var cop_near := StartingGrid.GridRacerState.new()
+	cop_near.team_id = 1
+	cop_near.role_id = "pursuer"
+	cop_near.s = 100.5
+	cop_near.lateral = course.track_half_width - 1.0
+	ctx.racers = [victim3, cop_near]
+	ctx.rule_config = {"bustPinSec": 2.0}
+	for _t in range(4):
+		pursuit_rule.step_fixed_rules(ctx)
+	var accumulated_time: float = victim3.bust_pin_timer
+	assert_fn.call(accumulated_time > 0.35, "Victim accumulated pin time before release")
+	cop_near.s = 150.0
+	pursuit_rule.step_fixed_rules(ctx)
+	assert_fn.call(victim3.bust_pin_timer < accumulated_time, "Pin timer decays when pursuer moves away")
+	for _t in range(5):
+		pursuit_rule.step_fixed_rules(ctx)
+	assert_fn.call(victim3.bust_pin_timer == 0.0, "Pin timer decayed smoothly to 0.0")
+	assert_fn.call(not victim3.eliminated, "Victim not eliminated after escaping pin")
+
+	# Test group-oob: racer OOB eliminates (busted), police OOB respawns
+	var oob_racer := StartingGrid.GridRacerState.new()
+	oob_racer.team_id = 0
+	oob_racer.role_id = "evader"
+	oob_racer.oob_mode = "eliminate"
+	var oob_cop := StartingGrid.GridRacerState.new()
+	oob_cop.team_id = 1
+	oob_cop.role_id = "pursuer"
+	oob_cop.oob_mode = "respawn"
+	var oob_ctx := RuleTypes.RuleTickContext.new()
+	oob_ctx.oob_mode = "eliminate"
+	pursuit_rule.on_racer_out_of_bounds(oob_racer, oob_ctx)
+	pursuit_rule.on_racer_out_of_bounds(oob_cop, oob_ctx)
+	assert_fn.call(oob_racer.eliminated and oob_racer.elimination_reason == "busted", "Racer eliminated with busted on OOB")
+	assert_fn.call(not oob_cop.eliminated, "Police not eliminated on OOB (respawn mode respected)")
+
+	# Test win conditions
+	var win_ctx := RuleTypes.RuleTickContext.new()
+	var w_racer1 := StartingGrid.GridRacerState.new()
+	w_racer1.team_id = 0
+	var w_racer2 := StartingGrid.GridRacerState.new()
+	w_racer2.team_id = 0
+	var w_cop := StartingGrid.GridRacerState.new()
+	w_cop.team_id = 1
+	win_ctx.racers = [w_racer1, w_racer2, w_cop]
+	assert_fn.call(not pursuit_rule.is_event_goal_reached(win_ctx), "Pursuit goal not reached while racers are running")
+	w_racer1.finished = true
+	assert_fn.call(pursuit_rule.is_event_goal_reached(win_ctx), "Pursuit goal reached when a racer finishes (Racers Win)")
+	w_racer1.finished = false
+	w_racer1.eliminated = true
+	w_racer2.eliminated = true
+	assert_fn.call(pursuit_rule.is_event_goal_reached(win_ctx), "Pursuit goal reached when all racers eliminated (Police Win)")
+
 

@@ -518,7 +518,10 @@ static func step_airborne_physics(
 		if center_h < -7.5 or racer.air_time > 3.2:
 			WaterPhysics.enter_ocean_for_respawn(racer, course, clustered_s, true, sc.respawn_sample)
 	elif min_body_y <= floor_surface_y + 0.05 or min_body_y <= course.out_of_bounds_y or racer.air_time > 5.5:
-		if racer.eliminated:
+		if racer.eliminated or (racer.oob_mode == "eliminate" if not racer.oob_mode.is_empty() else false):
+			if not racer.eliminated:
+				racer.eliminated = true
+				racer.elimination_reason = "busted" if racer.role_id == "evader" else "oob"
 			# Eliminated racers settle onto the location floor instead of respawning.
 			racer.pos.y = maxf(racer.pos.y, floor_surface_y + 0.05)
 			racer.vel = Vector3(racer.vel.x * 0.4, 0.0, racer.vel.z * 0.4)

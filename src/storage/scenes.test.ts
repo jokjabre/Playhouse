@@ -264,8 +264,29 @@ test('EnvelopeResolver enforces stage capabilities, topology, finale, and cast q
   assert.equal(endlessCoerced.finaleId, 'none');
   assert.equal(endlessCoerced.topology, 'endless');
 
+  // Pursuit event enforces length long.., width medium.., carCount 3..16, finale not [none]
+  const pursuitCoerced = resolveSceneEnvelope(
+    {
+      stageId: 'over-sea',
+      eventId: 'pursuit',
+      finaleId: 'none',
+      trackStyleId: 'mixed',
+      carCount: 1,
+      customTrack: { ...SCENE_CATALOG.defaults.customTrack, lengthMeters: 180, elevationProfile: 'rolling' },
+      trackLanes: 1,
+    },
+    SCENE_CATALOG,
+  );
+  assert.equal(pursuitCoerced.eventId, 'pursuit');
+  assert.equal(pursuitCoerced.topology, 'sprint');
+  assert.ok(pursuitCoerced.lengthMeters >= 440, 'Pursuit length coerced to >= 440m');
+  assert.ok(pursuitCoerced.lengthBucketId === 'long' || pursuitCoerced.lengthBucketId === 'marathon');
+  assert.ok(pursuitCoerced.trackLanes >= 4, 'Pursuit width coerced to >= 4 lanes');
+  assert.ok(pursuitCoerced.carCount >= 3, 'Pursuit carCount coerced to >= 3');
+  assert.notEqual(pursuitCoerced.finaleId, 'none', 'Pursuit finale coerced away from none');
+
   // Check catalog cast quotas use unified mode grammar
-  const validModes = new Set(['count', 'range', 'share', 'rest']);
+  const validModes = new Set(['count', 'range', 'share', 'ratio', 'rest']);
   for (const event of SCENE_CATALOG.events) {
     if (!Array.isArray(event.castGroups)) continue;
     for (const group of event.castGroups) {

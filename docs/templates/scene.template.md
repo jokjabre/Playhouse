@@ -6,7 +6,7 @@
 - **Stage:** `over-sea` (`day` lighting)
   ↳ Stage IDs: `over-sea` | Lighting: `day` | `sunset` | `night`
 - **Event:** `race`
-  ↳ Event IDs: `race` | `show` | `circuit` | `endless` (plus optional `ruleConfig` overrides, e.g., `laps: 3`)
+  ↳ Event IDs: `race` | `show` | `circuit` | `endless` | `pursuit` (plus optional `ruleConfig` overrides, e.g., `laps: 3`, `bustPinSec: 1.8`)
 - **Finale:** `water-splash`
   ↳ Finale IDs: `water-splash` | `photoshoot-stop` | `shelf-slot` | `none` (plus optional `finaleConfig`)
 - **Toy Box:** *(interchangeable: `"<toyBoxId>"`, `{ id: "<toyBoxId>", ...overrides }`, or inline sub-values)*
