@@ -37,3 +37,9 @@
 | | Phase 4 / Wave 4.2: Streamlined `3D Garage` & Single Live-Preview `Workshop` Builder | finished | Catalog-driven `3D Garage` (drop 2D `PackBuilder`/Tune), unified 4-pillar `WorkshopDrawer` (per-pillar Roll/Lock, Custom Track chips, `?dev=1` Dev Lab) |
 | | Phase 5 / Wave 5.1: Unit Tests, Parity Scripts & CI Alignment | done | 38/38 TS tests, 28,859/28,859 Godot assertions (0 failures/errors), `check-parity.mjs` v5 OK, `.github/workflows/deploy.yml` updated |
 | | Phase 5 / Wave 5.2: Templates, Docs Sync & Full Live Verification | done | `finale.template.md`/`.instructions/Finale.md` created, `CATALOG.md`/docs synced, Web/WASM export + `npm run build` green; Chrome DevTools unavailable for re-run live smoke |
+| | | | |
+| pursuit-event | | | Add `pursuit` team chase event, `timed-pin-bust`, and `group-oob` bricks |
+| | Phase 1 / Wave 1.1: Contract Schema, Catalog Entry & Docs Sync | not started | T-01..T-02 (`scene-catalog.json`, `CATALOG.md`, templates) |
+| | Phase 2 / Wave 2.1: `group-oob` & `timed-pin-bust` Core Mechanics | not started | T-03..T-04 (zero-GC 120 Hz flat fields & pin detection) |
+| | Phase 3 / Wave 3.1: `PursuitRuleSet` Registration & Hydration | not started | T-05..T-06 (`PursuitRuleSet`, `EventRuleRegistry`, `EnvelopeResolver`) |
+| | Phase 4 / Wave 4.1: Headless Tests, Contract Parity & Build | not started | T-07..T-08 (Godot + TS tests, Web export, lint/build) |
