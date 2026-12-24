@@ -655,13 +655,13 @@ func apply_front_camera(
 	_apply_loop_crane_blend(ctx, pose, shared, look_anchor)
 
 
-static func _compute_flyby_offsets(pattern: int, half_w: float, track_y: float) -> Vector2:
+static func _compute_flyby_offsets(pattern: int, half_w: float, _track_y: float) -> Vector2:
 	if pattern == 2:
 		return Vector2(-(half_w + 4.0), 6.2)
-	if pattern == 1 and track_y > 4.5:
-		return Vector2(-(half_w * 0.6 + 1.5), -2.2)
-	if pattern == 3 and track_y > 4.8:
-		return Vector2(0.6, -2.0)
+	if pattern == 1:
+		return Vector2(-(half_w + 3.2), 1.8)
+	if pattern == 3:
+		return Vector2(half_w + 2.8, 3.8)
 	var side_sign: float = 1.0 if (pattern % 2 == 0) else -1.0
 	return Vector2((half_w + 3.4) * side_sign, 2.6)
 

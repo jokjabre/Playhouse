@@ -30,13 +30,17 @@ static func apply_override(
 		return true
 
 	# Cutout avoidance: critically-damped PD steering locks onto the safe lane
-	# without overshooting or launching cars sideways off nearby ramps.
-	var urgency_gain: float = lerpf(1.05, 1.55, clampf(1.0 - (nearest_ds - 4.0) / 24.0, 0.0, 1.0))
-	var max_lat_spd: float = lerpf(2.4, 3.6, clampf(1.0 - (nearest_ds - 4.0) / 24.0, 0.0, 1.0))
+	# and brakes proportionally to lateral weave distance so cars stay maneuverable
+	# through dense hole/broken-track sections without dropping into endless loops.
+	var proximity: float = clampf(1.0 - (nearest_ds - 4.0) / 26.0, 0.0, 1.0)
+	var urgency_gain: float = lerpf(1.25, 1.95, proximity)
+	var max_lat_spd: float = lerpf(2.8, 4.4, proximity)
 	var target_cut_lv: float = clampf(lat_err * urgency_gain, -max_lat_spd, max_lat_spd)
-	out_input.steer = clampf((target_cut_lv - racer.lateral_vel) * 0.55, -0.92, 0.92)
+	out_input.steer = clampf((target_cut_lv - racer.lateral_vel) * 0.65, -1.0, 1.0)
 	out_input.tuck = false
-	if nearest_ds < 18.0 and absf(lat_err) > 0.28 and racer.speed > 11.0:
+	var brake_window: float = clampf(racer.speed * 1.15, 18.0, 32.0)
+	var safe_weave_spd: float = clampf(15.5 - absf(lat_err) * 2.4, 7.5, 14.0)
+	if nearest_ds < brake_window and absf(lat_err) > 0.22 and racer.speed > safe_weave_spd:
 		out_input.brake = true
 	elif nearest_ds < 24.0 and ctx.course.samples.size() > 0:
 		TrackGeometry.sample_track_at_s_into(ctx.course, racer.s, ctx.lookahead_sample)

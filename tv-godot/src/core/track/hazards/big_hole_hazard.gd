@@ -36,8 +36,8 @@ func place_on_course(
 
 	var rng := DeterministicRng.new((seed_val ^ 0x4E81C2D) & 0xFFFFFFFF)
 	var t_int: float = float(holes_intensity - 1) / 9.0
-	var base_gap: float = lerpf(48.0, 14.0, t_int)
-	var cur_s: float = min_s + lerpf(10.0, 3.0, t_int) + rng.next_float() * 10.0
+	var base_gap: float = lerpf(42.0, 9.0, t_int)
+	var cur_s: float = min_s + lerpf(8.0, 2.0, t_int) + rng.next_float() * 8.0
 	var placed: int = 0
 	var samples := course.samples
 
@@ -50,8 +50,8 @@ func place_on_course(
 		if not HazardDef.is_span_valid(samples, lo_idx, cur_s, s_end, base_hw, true, avoid_s, avoid_radius):
 			cur_s += 7.0 + rng.next_float() * 6.0
 			continue
-		if HazardDef.overlaps_existing(course.hazards, cur_s - 3.5, s_end + 3.5):
-			cur_s += 6.0 + rng.next_float() * 6.0
+		if HazardDef.overlaps_existing(course.hazards, cur_s - 4.0, s_end + 4.0):
+			cur_s += 4.5 + rng.next_float() * 4.0
 			continue
 
 		var hole_w: float = lerpf(1.25, max_w, 0.35 + rng.next_float() * 0.65)

@@ -8,11 +8,14 @@ extends SceneTree
 ##   ... --script res://tests/ai_trace.gd -- --matrix
 ## Physics mode (Pass 2 Physics Settings sweep):
 ##   ... --script res://tests/ai_trace.gd -- --physics
+## Roles mode (Pass 3 AI Roles & Events sweep):
+##   ... --script res://tests/ai_trace.gd -- --roles
 
 const DT: float = 1.0 / 120.0
 const MAX_TICKS: int = 120 * 14 # 14 seconds of race time
 const MATRIX_TICKS: int = 120 * 10 # 10 seconds per matrix case
 const PHYSICS_TICKS: int = 120 * 14 # 14 seconds per physics sweep case
+const ROLES_TICKS: int = 120 * 16 # 16 seconds per role/event case
 
 
 func _init() -> void:
@@ -23,6 +26,10 @@ func _init() -> void:
 		return
 	if "--physics" in user_args:
 		_run_physics_sweep()
+		quit(0)
+		return
+	if "--roles" in user_args:
+		_run_roles_sweep()
 		quit(0)
 		return
 	_run_single_trace()
@@ -442,3 +449,219 @@ func _run_physics_case(
 		"spread": spread,
 		"rail_err": rail_err,
 	}
+
+
+func _run_roles_sweep() -> void:
+	print("ROLES_SWEEP_START")
+	var total_nans: int = 0
+	var total_stalls: int = 0
+	var total_reset_err: int = 0
+
+	# 1. Standard race (clean & hazard)
+	for haz_on in [false, true]:
+		var r1 := _run_role_case(
+			"race-" + ("haz" if haz_on else "clean"),
+			["neutral", "neutral", "neutral", "neutral", "neutral", "neutral"],
+			[0, 0, 0, 0, 0, 0],
+			1,
+			false,
+			haz_on,
+			false
+		)
+		total_nans += int(r1["nans"])
+		total_stalls += int(r1["stalls"])
+
+	# 2. Mixed specialty roles on hazard track (drifter, overtaker, aggressive, evader, pursuer)
+	for role in ["drifter", "overtaker", "aggressive", "evader"]:
+		var r2 := _run_role_case(
+			"role-" + role,
+			[role, role, "neutral", "neutral", role, "neutral"],
+			[1, 1, 2, 2, 1, 2],
+			2,
+			false,
+			true,
+			false
+		)
+		total_nans += int(r2["nans"])
+		total_stalls += int(r2["stalls"])
+
+	# 3. Pursuit Heat 1..4 (2 evaders vs 4 pursuers)
+	for heat in [1, 2, 3, 4]:
+		var r3 := _run_role_case(
+			"pursuit-H%d" % heat,
+			["evader", "evader", "pursuer", "pursuer", "cop", "cop"],
+			[1, 1, 2, 2, 2, 2],
+			heat,
+			false,
+			false,
+			false
+		)
+		total_nans += int(r3["nans"])
+		total_stalls += int(r3["stalls"])
+
+	# 4. Circuit multi-lap seam wrap
+	var r4 := _run_role_case(
+		"circuit-wrap",
+		["neutral", "overtaker", "drifter", "aggressive", "neutral", "overtaker"],
+		[0, 0, 0, 0, 0, 0],
+		1,
+		true,
+		false,
+		false
+	)
+	total_nans += int(r4["nans"])
+	total_stalls += int(r4["stalls"])
+
+	# 5. Show mode (staggered one-by-one launch)
+	var r5 := _run_role_case(
+		"show-solo",
+		["neutral", "neutral", "neutral", "neutral"],
+		[0, 0, 0, 0],
+		1,
+		false,
+		false,
+		true
+	)
+	total_nans += int(r5["nans"])
+	total_stalls += int(r5["stalls"])
+
+	# 6. Respawn timer reset invariant
+	total_reset_err = _check_respawn_timer_resets()
+	print("RESPWN_RESET_ERRORS=%d" % total_reset_err)
+	print("ROLES_SWEEP_DONE nans=%d stalls=%d reset_err=%d" % [total_nans, total_stalls, total_reset_err])
+
+
+func _run_role_case(
+	tag: String,
+	roles: Array,
+	teams: Array,
+	heat_level: int,
+	is_circuit: bool,
+	hazards_on: bool,
+	is_show: bool
+) -> Dictionary:
+	var custom := TrackPresets.get_fallback_custom_track()
+	custom.narrowings = 2 if hazards_on else 0
+	custom.holes = 4 if hazards_on else 0
+	custom.broken_track = 4 if hazards_on else 0
+	custom.length_meters = 260 if is_circuit else 480
+	var style: String = "flow" if is_circuit else "mixed"
+	var course := TrackGenerator.generate_course(style, custom, 6, 294312, 0)
+	if is_circuit:
+		course.is_closed_loop = true
+	var cfg := PhysicsConfig.sanitize_existing(PhysicsConfig.clone_config(PhysicsConfig.get_default_config()))
+	cfg.prevent_fall_off_track = true
+	var racers := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), roles.size(), false)
+	var sc := RigidBody.PhysicsScratch.new()
+	var spatial := SpatialIndex.create_track_spatial_index(maxi(16, racers.size()))
+	var ai_inp := SimTypes.ControlInputData.new()
+	var loop_len: float = course.total_length if course.is_closed_loop else 0.0
+
+	for i in range(racers.size()):
+		var r := racers[i] as StartingGrid.GridRacerState
+		r.role_id = String(roles[i])
+		r.team_id = int(teams[i])
+		r.ai_heat_level = heat_level
+		r.waiting_to_start = is_show and i > 0
+
+	var nans: int = 0
+	var stalls: int = 0
+	var falls: int = 0
+	var out_ticks: int = 0
+	var ally_close: int = 0
+	var maneuver_mask: int = 0
+	var max_lv: float = 0.0
+	var max_s_seen: float = 0.0
+	var laps_wrapped: int = 0
+	var prev_s := PackedFloat32Array()
+	prev_s.resize(racers.size())
+	for i in range(racers.size()):
+		prev_s[i] = (racers[i] as StartingGrid.GridRacerState).s
+
+	var ticks: int = ROLES_TICKS
+	for tick in range(ticks):
+		var t: float = float(tick) * DT
+		if is_show and tick > 0 and tick % 180 == 0:
+			var idx_launch: int = tick / 180
+			if idx_launch < racers.size():
+				(racers[idx_launch] as StartingGrid.GridRacerState).waiting_to_start = false
+
+		var grid: Array[StartingGrid.GridRacerState] = sc.sync_grid_racers(racers)
+		sc.grid_ready = true
+		spatial = SpatialIndex.build_track_spatial_index(racers, spatial, grid, loop_len)
+		for i in range(racers.size()):
+			var r := grid[i]
+			if r == null or r.finished or r.waiting_to_start:
+				continue
+			var was_ocean: bool = r.in_ocean
+			AiTactics.compute_input_into(r, course, racers, DT, spatial, ai_inp)
+			if RuleTypes.is_pursuer_role(r.role_id):
+				maneuver_mask |= (1 << clampi(r.ai_maneuver, 0, 5))
+			TrackPhysics.step_grid_racer_physics(r, course, ai_inp, racers, DT, t, true, cfg, spatial, i, sc)
+			if not is_finite(r.pos.x) or not is_finite(r.pos.y) or not is_finite(r.pos.z) \
+					or not is_finite(r.speed) or not is_finite(r.lateral) or not is_finite(r.lateral_vel):
+				nans += 1
+				continue
+			if is_circuit and prev_s[i] > course.total_length * 0.7 and r.s < course.total_length * 0.3:
+				laps_wrapped += 1
+			prev_s[i] = r.s
+			max_s_seen = maxf(max_s_seen, r.s)
+			if not was_ocean and r.in_ocean:
+				falls += 1
+			if r.outside_barrier:
+				out_ticks += 1
+			if not r.airborne and not r.in_ocean and not r.respawning:
+				max_lv = maxf(max_lv, absf(r.lateral_vel))
+				if tick > 180 and r.speed < 2.5 and not is_show:
+					stalls += 1
+		# Count close pursuer-ally lateral overlaps (proxy for friendly-fire ramming)
+		for i in range(racers.size()):
+			var a := grid[i]
+			if a == null or not RuleTypes.is_pursuer_role(a.role_id) or a.in_ocean or a.airborne:
+				continue
+			for j in range(i + 1, racers.size()):
+				var b := grid[j]
+				if b == null or not RuleTypes.are_pursuer_teammates(a, b) or b.in_ocean or b.airborne:
+					continue
+				if absf(SpatialIndex.signed_s_delta(a.s, b.s, loop_len)) < 1.8 and absf(a.lateral - b.lateral) < 0.72:
+					ally_close += 1
+		Collisions.resolve_pack_collisions(racers, cfg, spatial, sc, null, null, null, null, course)
+		sc.grid_ready = false
+
+	var man_bits: int = 0
+	for k in range(6):
+		if (maneuver_mask & (1 << k)) != 0:
+			man_bits += 1
+	print("ROLE %-14s | nan=%d stalls=%2d falls=%2d out=%3d maxLv=%4.2f maxS=%5.1f wrap=%d man=%d allyHit=%3d" % [
+		tag, nans, stalls, falls, out_ticks, max_lv, max_s_seen, laps_wrapped, man_bits, ally_close
+	])
+	return {"nans": nans, "stalls": stalls, "falls": falls}
+
+
+func _check_respawn_timer_resets() -> int:
+	var custom := TrackPresets.get_fallback_custom_track()
+	custom.length_meters = 240
+	var course := TrackGenerator.generate_course("flow", custom, 4, 12345, 0)
+	var racers := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)
+	var r := racers[0] as StartingGrid.GridRacerState
+	r.waiting_to_start = false
+	r.spin_out_timer = 1.25
+	r.hazard_hit_cooldown = 0.9
+	r.overhang_side = 1
+	r.overhang_timer = 0.65
+	var smp := TrackGeometry.sample_track_at_s(course, r.s)
+	WaterPhysics.enter_ocean_for_respawn(r, course, r.s, true, smp)
+	var errs: int = 0
+	if r.overhang_side != 0 or r.overhang_timer != 0.0:
+		errs += 1
+		print("  RESET_ERR enter_ocean overhang not cleared")
+	for _i in range(480):
+		WaterPhysics.step_ocean_respawn_physics(r, course, 1.0 / 60.0, smp)
+		if not r.in_ocean and not r.respawning:
+			break
+	if r.spin_out_timer != 0.0 or r.hazard_hit_cooldown != 0.0 or r.overhang_side != 0 or r.overhang_timer != 0.0:
+		errs += 1
+		print("  RESET_ERR post_respawn spin=%.2f haz_cd=%.2f oh_side=%d oh_t=%.2f" % [
+			r.spin_out_timer, r.hazard_hit_cooldown, r.overhang_side, r.overhang_timer
+		])
+	return errs

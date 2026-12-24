@@ -241,6 +241,8 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
           bridge.setDriveMode(driveMode);
           bridge.setDriveInput(0, 0, false, 0);
         }
+      } else if (prev.paused !== paused) {
+        bridge.setPaused(paused);
       }
 
       syncedRef.current = {
@@ -250,7 +252,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
         sliderStructuralKey,
         physicsKey,
         autoVariety,
-        paused: isFreshBridge ? paused : prev.paused,
+        paused,
         cameraMode,
         customCameraKey,
         lightingMode,

@@ -803,7 +803,12 @@ static func _find_side_boundary_entry(
 		var x_pos: float = (rgm.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rgm.right_wall_x + WALL_THICKNESS * 0.5)
 		var y_pos: float = (rgm.left_top_y if is_left else rgm.right_top_y) if use_top_y else (rgm.left_floor_y if is_left else rgm.right_floor_y)
 		var wp: Vector3 = sm.pos + rgm.flat_right * x_pos + rgm.flat_up * y_pos
-		var m_masked: bool = _should_mask_side_point(wp, is_left, course, parent_circuit, cutout_spur)
+		var broken_m: bool = (
+			course != null
+			and not course.hazards.is_empty()
+			and TrackHazards.is_side_broken_at(course.hazards, sm.s, is_left)
+		)
+		var m_masked: bool = broken_m or _should_mask_side_point(wp, is_left, course, parent_circuit, cutout_spur)
 		if m_masked == a_masked:
 			lo = mid
 		else:
@@ -837,7 +842,12 @@ static func _append_closed_rails_run_masked(
 			var x_pos: float = (rg.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rg.right_wall_x + WALL_THICKNESS * 0.5)
 			var y_pos: float = rg.left_floor_y if is_left else rg.right_floor_y
 			var world_p := smp.pos + rg.flat_right * x_pos + rg.flat_up * y_pos
-			var masked: bool = _should_mask_side_point(world_p, is_left, course, parent_circuit, cutout_spur)
+			var broken_here: bool = (
+				course != null
+				and not course.hazards.is_empty()
+				and TrackHazards.is_side_broken_at(course.hazards, smp.s, is_left)
+			)
+			var masked: bool = broken_here or _should_mask_side_point(world_p, is_left, course, parent_circuit, cutout_spur)
 
 			if not masked:
 				if i > 0 and prev_masked:
