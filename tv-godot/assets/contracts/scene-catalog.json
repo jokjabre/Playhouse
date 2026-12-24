@@ -1569,5 +1569,49 @@
       "emergencyLightsEnabled": true,
       "simSpeed": 0.5
     }
-  ]
+  ],
+  "authoring": {
+    "note": "Authoring/template metadata only; runtime reads concrete fragment IDs from the top-level catalog keys above.",
+    "statusTags": {
+      "verified": "Live in the app today and verified.",
+      "unverified": "Code exists in Godot (tv-godot/), but has never been exposed or tested live — must test and tune before relying on it.",
+      "to-build": "Planned — needs implementation."
+    },
+    "filterGrammar": {
+      "any": "Unrestricted (auto-adopts future additions)",
+      "exact": "a or [a, b]",
+      "traits": "any(t1, t2) — must match all listed capability traits",
+      "exclude": "not [a, b] — excludes listed values (auto-adopts future additions)",
+      "range": "a..b / a.. / ..b — inclusive ordered range (length, width, carCount)",
+      "newBrick": "NEW: <id> — <1-line behavior> for a brick not yet in this catalog"
+    },
+    "ruleBricks": {
+      "placement": ["centered-grid", "single-file", "split-rows", "head-start(m)"],
+      "startState": ["standing", "rolling", "drop-in"],
+      "takeoff": ["simultaneous", "one-by-one", "staggered(sec)", "waves(sec)"],
+      "aiBehaviors": ["neutral", "overtaker", "pursuer", "evader", "drifter", "aggressive"],
+      "physicsModifiers": ["standard", "no-rubber-band", "drift-slip", "high-grip", "heavy-impact", "speed-scale(x)", "loose-edges"],
+      "boundaries": ["inherit", "walled", "open-edges"],
+      "outOfBounds": ["respawn", "eliminate", "group-oob"],
+      "collisions": ["standard-bounce", "ghost", "spinout-on-hit", "takedown-on-hit", "timed-pin-bust"],
+      "hazards": ["none"],
+      "finishTriggers": ["cross-line", "n-laps(N)", "time-limit(sec)", "never"],
+      "periodicEliminations": ["none", "last-each-lap", "last-every(sec)"],
+      "roundEnds": ["all-done", "first-finishes", "last-standing", "group-resolved(group)", "timer-expires", "never"],
+      "scoring": ["race-order", "survival-order", "score(drift|airtime|takedowns|top-speed)", "group-outcome"],
+      "cameraFocus": ["pack-or-player", "active-solo", "chase-pair", "bubble-last", "action-leader"],
+      "directorShots": ["tv", "chase", "front", "flyby", "hood", "orbit", "loop-crane"],
+      "manualDrive": ["supported", "spectate-only"],
+      "hud": ["standard", "lap-counter", "countdown", "score-feed", "group-status"]
+    },
+    "postponedBacklog": [
+      "crossover topology — same-level self-intersecting loop with live crash junction(s)",
+      "hybrid topology — mixed track shapes (e.g. sprint run-in into circuit, or circuit breaking out to downhill finale)",
+      "circuit stunts & jumps — vertical loops, ski-jumps, and gap jumps inside circuit generation",
+      "uphill elevation profile — net-ascending hill-climb tracks with motorized/booster propulsion",
+      "additional finale types — podium, mega-jump, crash-pile",
+      "multi-hit takedowns — vehicle health/damage hits (2–3 hits to bust; timed-pin busts promoted in pursuit)",
+      "track hazards — placeable/procedural obstacles, cones, barrels, and moving blockers"
+    ]
+  }
 }

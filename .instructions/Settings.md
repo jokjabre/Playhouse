@@ -32,28 +32,21 @@ Consolidate duplicates into the canonical surface instead.
 
 ## Wiring & Performance Constraints
 
-- Debounce structural settings before `bridge.loadPreset()` (~160 ms).
-  - Keeps React slider UI instant while preventing rebuild storms.
-  - Structural inputs include `railHeight`, `trackLanes`, and
-    `customTrack` sliders.
-  - Wiring lives in `src/godot/useGodotBridgeSync.ts`.
-- Debounce color pickers (`COLOR_PICKER_DEBOUNCE_MS = 120 ms` in
-  `src/ui/controls/VisualThemePicker.tsx`) before repainting
-  track/scene textures.
-  - Cap `_track_tex_cache` (max 24 entries, LRU eviction) in
-    `tv-godot/src/rendering/track/track_materials.gd`.
+- Debounce structural settings before `bridge.loadPreset()` so React
+  sliders stay instant without triggering rebuild storms
+  (`src/godot/useGodotBridgeSync.ts`).
+- Debounce color pickers (`src/ui/controls/VisualThemePicker.tsx`)
+  before repainting track/scene textures, and keep `_track_tex_cache`
+  bounded with LRU eviction in
+  `tv-godot/src/rendering/track/track_materials.gd`.
 - Use one canonical bridge path per setting; avoid overlapping
-  setters back-to-back.
-  - Example: `simSpeed` and `lightingMode` must not trigger both
-    `setPhysicsConfig()` and `setSimSpeed()` / `setLightingMode()`.
+  setters back-to-back (e.g., `simSpeed` and `lightingMode` must not
+  trigger both `setPhysicsConfig()` and their dedicated setters).
 - Siren pulses have one source of truth:
-  - `sirenPulseSignal` → `bridge.pulseSiren()`
-  - Do not also call `bridge.pulseSiren()` directly.
-  - Do not mutate `activeShow.sirenMode = 'continuous'` on a
-    conflicting timer.
-- Respect quality-tier car caps:
-  - `RenderQualityProfile.max_active_cars` caps to 10 (Performance)
-    or 8 (Ultra-Low).
+  `sirenPulseSignal` → `bridge.pulseSiren()`. Do not call
+  `bridge.pulseSiren()` directly elsewhere or mutate `sirenMode` on a
+  conflicting timer.
+- Respect `RenderQualityProfile.max_active_cars` tier caps.
 - Remove obsolete legacy fields when replacing a contract cleanly
   (update `contracts/`, `src/`, and `tv-godot/` together in one change).
 
@@ -67,4 +60,4 @@ quick setups.
 - Derive car handling from chassis; avoid hidden stats on cosmetic
   parts or per-car micro-tuning sliders.
 - Keep playback speed in clean human multipliers, including
-  toddler-friendly slow motion (`0.25×`–`1.5×`).
+  toddler-friendly slow motion.

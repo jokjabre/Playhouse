@@ -44,8 +44,8 @@ and approach enclosed props from their open front:
 
 Do not mutate `SimulationStep.SPLASHDOWN_SAFETY_CAP_SEC`:
 
-- Legacy invariants in `tv-godot/tests/test_physics.gd` assert exact
-  `11.0s` splashdown cap timing.
+- Legacy invariants in `tv-godot/tests/test_physics.gd` assert its
+  exact splashdown cap timing.
 - To pace finale hold timers while trailing cars are still racing,
   scale `finale_hold_timer` accumulation inside
   `FinaleController` subclasses instead.

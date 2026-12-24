@@ -1,12 +1,18 @@
----
-name: planning
-description: >-
-  Use when creating a plan, breaking a multi-step task into
-  phases/waves, maintaining .planning/PLAN-REGISTRY.md, or
-  writing an orchestrate.md prompt for executing a plan.
----
+# Planning Reference (Phase → Wave → Task)
 
-# Planning Rules
+Companion reference for `.agents/skills/draft/SKILL.md`.
+Use when drafting a general engineering plan, breaking a multi-step task into
+phases/waves, maintaining `.planning/PLAN-REGISTRY.md`, or writing an
+`orchestrate.md` prompt.
+
+Follow `.agents/skills/draft/SKILL.md` for questioning mode (`deep` /
+`conversational`) and the Draft → Agree → Save lifecycle. Once the draft
+artifact is approved, save:
+
+- `.planning/{session-name}/plan.md`
+- `.planning/{session-name}/orchestrate.md` (or split
+  `orchestrate-local.md` / `orchestrate-cloud.md`)
+- New/updated rows in `.planning/PLAN-REGISTRY.md` (`not started`)
 
 ## Directory Layout
 
@@ -18,7 +24,8 @@ Planning documents are Markdown (`.md`) unless otherwise requested.
 ├── PLAN-REGISTRY.md
 └── {session-name}/
     ├── plan.md
-    └── orchestrate.md
+    ├── orchestrate.md
+    └── {kind}-{id}.md   # optional sibling design docs (e.g. from add-fragment.md)
 ```
 
 - `orchestrate.md` is prompt-only; may be split into
@@ -36,17 +43,19 @@ Create `.planning/PLAN-REGISTRY.md` and maintain it for every plan:
 
 Format it as a Markdown table:
 
-- Put the plan name on its own row
+- Put the plan name on its own row (`Details` may hold a one-line summary;
+  leave `Status` blank while active, or set `done`/`cancelled` when the whole
+  plan closes)
 - Then one row per phase/wave underneath it
 - Leave an empty row between plans
 
 | Plan | Phase / Wave | Status | Details |
 |---|---|---|---|
-| {plan name} | | | |
+| {plan name} | | | {optional one-line summary} |
 | | {phase or wave name} | {status} | {optional notes} |
 | | {next wave of same plan} | {status} | |
 | | | | |
-| {plan name} | | | |
+| {plan name} | | | {optional one-line summary} |
 | | {phase or wave name} | {status} | {optional notes} |
 | | {next wave of same plan} | {status} | |
 
@@ -89,8 +98,8 @@ Every task must be:
      straightforward and flash-tier models can handle it
      without design-quality trade-offs.
 3. **Model-tier tagged**
-   - Suggested tier: `pro`, `flash`, or `flash-lite`
-     (`flash_lite` also accepted).
+   - Suggested tier: `pro`, `flash`, or `flash_lite`
+     (matches `invoke_subagent`; `flash-lite` accepted if already used).
    - Default to `flash` unless the task is high-risk/high-complexity
      and truly requires `pro`.
 4. **Location tagged**
@@ -101,25 +110,26 @@ Every task must be:
 5. **Location and model-tier summary**
    - Before the task list, add a summary table of the task counts for each location and model-tier
 
-  | Location | pro | flash | flash-lite | total |
+  | Location | pro | flash | flash_lite | total |
   | :------: | :-: | :---: | :--------: | :---: |
   |  CLOUD   |  2  |   4   |     2      |  **8**  |
   |  LOCAL   |  1  |   0   |     2      |  **3**  |
 
-Example task entry (note the line breaks and one empty line between tasks):
+Example phase, wave, and task entries (one empty line between tasks):
 
+```markdown
+## Phase 1: Auth Endpoints
 
-```
-- [T-01] Implement login endpoint - **[CLOUD] [flash]** 
+### Wave 1.1: Login & Logout
+
+- [T-01] Implement login endpoint - **[CLOUD] [flash]**
   Accept POST /login, validate credentials, return JWT.
-  Test everything according to the guidelines
+  Test everything according to the guidelines.
 
-- [T-02] Implement logout endpoint - **[CLOUD] [flash]** 
-  Accept POST /logout, validate credentials, return JWT.
-  Test everything according to the guidelines
-
+- [T-02] Implement logout endpoint - **[CLOUD] [flash]**
+  Accept POST /logout, revoke/clear the session token, return 204.
+  Test everything according to the guidelines.
 ```
-
 
 ## Orchestration Prompt File (`orchestrate.md`)
 
@@ -132,15 +142,17 @@ and pasted into a new chat session (`select all → copy → paste`).
 
 It must instruct the orchestration agent to:
 
-- Read `plan.md` and execute tasks wave by wave, in order.
+- Read `plan.md` (treat it as read-only during execution) and execute
+  tasks wave by wave, in order. Track progress in `PLAN-REGISTRY.md`
+  (and `checkpoint.md` when checkpointing).
 - Use each task's suggested model tier and honor its
   `[LOCAL]` / `[CLOUD]` tag.
 - When **executing in a cloud/ephemeral sandbox** (e.g., Google AI
-  Studio, regardless of whether the task is tagged `[CLOUD]`),
-  checkpoint after each completed task. Detect using the same check
-  as `.instructions/Godot.md`
+  Studio, regardless of whether the task is tagged `[CLOUD]` or
+  `[LOCAL]`), checkpoint after each completed task. Detect using the
+  same check as `.instructions/Godot.md`
   (`command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1`
-  — if Docker is unavailable, assume a cloud sandbox;
+  — if Docker is unavailable, assume a cloud sandbox):
   - Flush all edits cleanly to disk with no partial state or stray
     scratch files.
   - Overwrite one rolling resume file

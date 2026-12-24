@@ -1,13 +1,11 @@
 # <Stage Name> (`<stage-id>`)
-<!-- Copy this template, fill in your Stage (Location), and delete the `↳ Options:` helper lines when done. Reference: docs/templates/CATALOG.md -->
+<!-- Copy this template and fill in your Stage (Location). Valid IDs, capabilities, and filter grammar: tv-godot/assets/contracts/scene-catalog.json -->
 
 <1–2 sentence visual identity and environmental vibe of this location.>
 
 ## Category & Capabilities
-- **Category:** `open`
-  ↳ Options: `open` | `semi-enclosed` | `enclosed`
-- **Capabilities:** `[sky-open]`
-  ↳ Existing capabilities: `open-water` | `sky-open` (declare new ones as `NEW: <capability>`, e.g. `indoor`, `flat-floor`, `shelving-wall`)
+- **Category:** `open` *(or `semi-enclosed` / `enclosed`)*
+- **Capabilities:** `[sky-open]` *(declare new ones as `NEW: <capability>`)*
 
 ## Spatial Bounds & Obstacles
 - **Play Volume:** `<width>m × <height>m × <depth>m` *(floor y = `0`, ceiling y = `none` or `<height>`)*
@@ -17,15 +15,11 @@
 
 ## Track Compatibility
 - **Allowed Topologies:** `any`
-  ↳ Options: `any` | `sprint` | `circuit` | `endless` | `any(ribbon | has-finale | single-run | looping | infinite)` | `not [...]`
 - **Allowed Elevations:** `any`
-  ↳ Options: `any` | `downhill` | `rolling` | `flat` | `not [...]`
 - **Recommended Max Width:** `wide`
-  ↳ Ordered options: `single` | `narrow` | `medium` | `wide`
 
 ## Atmosphere & Lighting
 - **Default Lighting:** `day`
-  ↳ Options: `day` | `sunset` | `night`
 - **Lighting Modes Feel:**
   - `day`: `<sun / sky / bounce vibe>`
   - `sunset`: `<warm golden hour vibe>`
@@ -34,21 +28,18 @@
 
 ## Camera Hints
 - **Distance / Height Scale:** `1.0` / `1.0`
-- **Bounds & Sightline Cutout:** `allow-outside-bounds: true`, `sightline-cutout: false`
-  ↳ Set `allow-outside-bounds: false` & `sightline-cutout: true` for enclosed/indoor stages.
-- **`auto` Camera Shot Bias:** `none`
-  ↳ Optional shot-weight nudges for Mixed `auto` director (e.g., tighter `chase` / `tv` indoors, lower distant `orbit`).
+- **Bounds & Sightline Cutout:** `allow-outside-bounds: true`, `sightline-cutout: false` *(set `false` / `true` for enclosed stages)*
+- **`auto` Camera Shot Bias:** `none` *(internal director shots in `authoring.ruleBricks.directorShots`)*
 
 ## Finale Pad Slots
 - **Native Finale Anchors:** `<none, or which Finale binds natively to which landmark/capability>`
-- **Adaptive Finale Pad:** `<where adaptive finales like water-canister or photoshoot-pad sit>`
+- **Adaptive Finale Pad:** `<where adaptive finales sit>`
 
 ## New Bricks Needed
-- None
-  ↳ List any `NEW:` capabilities, props, or shaders required.
+- None *(list `NEW:` capabilities, props, or shaders required)*
 
 ## Verification, Propagation & Opt-In Checklist
-- [ ] Checked existing **Finales** for native vs. adaptive binding on this Stage (flag any `unverified` adaptive/native rigs for live testing).
+- [ ] Checked existing **Finales** for native vs. adaptive binding on this Stage (flag any `unverified` rigs for live testing).
 - [ ] Checked existing **Events** with explicit Stage/Topology/Elevation rules for opt-in/out.
-- [ ] Added this Stage (and any new capabilities) to `CATALOG.md` (Section 0) and updated `↳ Options:` rows in `stage.template.md`, `event.template.md`, `finale.template.md`, and `scene.template.md`.
+- [ ] Updated `tv-godot/assets/contracts/scene-catalog.json` (`stages[]` and any promoted capabilities).
 - [ ] Performance budget checked (batched MultiMesh props, mobile/TV shader cost).

@@ -18,10 +18,11 @@ Playhouse supports URL query parameters for deep-linking into the Phone/PC Remot
 | `style` | `mixed`, `hill-jumps`, `stunts`, `flow`, `twisty`, `highway`, `custom` | Overrides `trackStyleId` from the active session. | `?style=stunts` |
 | `cars` | `1`–`16` (clamped integer) | Overrides `carCount` from the active session. | `?cars=8` |
 | `lanes` | `1`–`10` (clamped integer) | Overrides `physics.trackLanes` from the active session. | `?lanes=4` |
-| `start` | `race` \| `show` \| `circuit` \| `endless` | Overrides `startMode` / active Event. | `?start=race` |
+| `event` | `race` \| `show` \| `circuit` \| `endless` \| `pursuit` | Overrides the active Event ID (and applies its `defaultRuleConfig`). | `?event=race` |
+| `finale` | `water-splash` \| `photoshoot-stop` \| `shelf-slot` \| `none` | Overrides the active Finale ID (and applies its `defaultFinaleConfig`). | `?finale=water-splash` |
 | `fleet` | `rainbow`, `police-chase`, `fire-rescue`, `emergency-mix`, `muscle-monster`, `all-police`, `christmas-campers`, `custom` | Overrides `fleetId` from the active session. | `?fleet=police-chase` |
 | `lighting` | `day` \| `sunset` \| `night` | Overrides `lightingMode` from the active session. | `?lighting=night` |
-| `seed` | Positive integer | Sets the initial procedural track seed. | `?seed=4242` |
+| `speed` | `0.25`–`1.5` (clamped number) | Overrides `simSpeed` from the active session. | `?speed=0.75` |
 
 ## Graphics & Performance (`src/rendering/graphicsProfile.ts`)
 
@@ -31,11 +32,12 @@ Playhouse supports URL query parameters for deep-linking into the Phone/PC Remot
 | `maxfps` | `0` (uncapped) or `15`–`240` | Overrides the `requestAnimationFrame` FPS cap (ignored on software WebGL). | `?maxfps=60` |
 | `bloom` | `0` | Disables desktop selective bloom post-processing. | `?bloom=0` |
 
-## Engine, Endpoints & Debug (`src/App.tsx`, `src/godot/GodotViewport.tsx`, `src/ui/hud/FpsCounter.tsx`)
+## Engine, Endpoints & Debug (`src/App.tsx`, `src/godot/GodotViewport.tsx`, `src/ui/hud/PinnedFpsBadge.tsx`, `src/ui/hud/useRenderDiagnostics.ts`)
 
 | Parameter / Endpoint | Accepted Values | Behavior / Default | Example |
 | :--- | :--- | :--- | :--- |
-| `debug` | `1` | Shows extended Godot/WebGL2 telemetry (FPS, tier, canvas size, draw calls, triangles) in the FPS counter overlay. | `?debug=1` |
+| `debug` | `1` | Shows extended Godot/WebGL2 telemetry (FPS, tier, canvas size, draw calls, triangles) in the FPS counter overlay and enables the Dev Lab tab. | `?debug=1` |
+| `dev` | `1` | Enables the Dev Lab tab inside the Workshop drawer. | `?dev=1` |
 | `/godot/playhouse.html` | Standalone path | Loads the raw Godot 4 Web/WASM player directly without the React Studio shell. | `/godot/playhouse.html` |
 
 ---
@@ -43,7 +45,7 @@ Playhouse supports URL query parameters for deep-linking into the Phone/PC Remot
 ## Common Examples
 
 - **Smart TV browser low-power mode:** `?quality=tv`
-- **Night Police Chase:** `?fleet=police-chase&lighting=night&cars=6&seed=101`
+- **Night Police Chase:** `?fleet=police-chase&lighting=night&cars=6`
 - **Phone / PC Remote (never downloads Godot WASM):** `?remote=AB12CD`
 - **Shared Community Show:** `?show=<id>`
 

@@ -87,7 +87,7 @@ Exact fields (matching `src/types/index.ts`):
 | `activeSceneName` | `string` | e.g. `"Rainbow Ocean Splash"` | Display name of the active v5 `Scene`. |
 | `activeSceneId` | `string` | e.g. `"builtin-tv-rainbow"` | ID of the active v5 `Scene`. |
 | `stageId` | `string` | Catalog stage ID (default `"over-sea"`) | Active scene Stage ID. |
-| `eventId` | `string` | Catalog event ID (`"race"` \| `"show"` \| `"circuit"` \| `"endless"`) | Active Event ID. |
+| `eventId` | `string` | Catalog event ID (`"race"` \| `"show"` \| `"circuit"` \| `"endless"` \| `"pursuit"`) | Active Event ID. |
 | `finaleId` | `string` | Catalog finale ID (`"water-splash"` \| `"photoshoot-stop"` \| `"shelf-slot"` \| `"none"`) | Active Finale ID. |
 | `fleetId` | `string` | Catalog fleet ID or `"custom"` | Active fleet pack ID. |
 | `cameraMode` | `string` | `"auto"` \| `"tv"` \| `"chase"` \| `"front"` \| `"flyby"` \| `"hood"` \| `"custom"` | Active camera mode (`"auto"` displays as **Auto**). |

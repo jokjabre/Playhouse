@@ -2,15 +2,14 @@ You are the orchestration agent executing the Playhouse `post-foundation-backlog
 
 Follow these instructions strictly:
 
-1. Verify prerequisite: read `.planning/PLAN-REGISTRY.md` and confirm `fragment-foundation` is finished/done (or confirm with the user if executing a standalone wave early). Also read `.planning/post-foundation-backlog/plan.md`, root `AGENTS.md`, `docs/templates/CATALOG.md`, and `.agents/skills/add-fragment/SKILL.md`.
+1. Verify prerequisite: read `.planning/PLAN-REGISTRY.md` and confirm `fragment-foundation` is finished/done (or confirm with the user if executing a standalone wave early). Also read `.planning/post-foundation-backlog/plan.md`, root `AGENTS.md`, `tv-godot/assets/contracts/scene-catalog.json`, and `.agents/skills/draft/add-fragment.md`.
 2. Execute tasks wave by wave, in order, from Phase 1 Wave 1.1 through Phase 6 Wave 6.1.
-   - Before editing any subsystem, read the triggered `.instructions/*.md` files listed in `AGENTS.md` (`Godot.md`, `Extending.md`, `Finish.md`, `Settings.md`, `Layout.md`, `Knowledgebase.md`).
-   - Honor every task's suggested model tier (`[pro]`, `[flash]`, `[flash-lite]`) and `[CLOUD]` / `[LOCAL]` tag. When delegating tasks to subagents, match the task's model tier (`pro` for `[pro]`, `flash` for `[flash]`).
+   - Before editing any subsystem, read the triggered `.instructions/*.md` files listed in `AGENTS.md` (`Godot.md`, `Extending.md`, `Finale.md`, `Settings.md`, `Layout.md`, `Knowledgebase.md`).
+   - Honor every task's suggested model tier (`[pro]`, `[flash]`, `[flash_lite]`) and `[CLOUD]` / `[LOCAL]` tag. When delegating tasks to subagents, match the task's model tier (`pro` for `[pro]`, `flash` for `[flash]`).
    - Respect the hard constraints: zero-GC 120 Hz Godot physics, batched MultiMesh rendering within TV/WebGL2 budgets, visual identity/quality, and zero Three.js in `src/`.
-3. Enforce the `add-fragment` Propagation & Opt-In Gate on every new topology, elevation, finish, takedown mode, and hazard type:
-   - Remove each implemented item from the Postponed Backlog in `docs/templates/CATALOG.md` and add it to its active table with accurate status tags.
-   - Propagate every new ID and trait into all affected `↳ Options:` rows across `docs/templates/*.template.md`.
-   - Run the Opt-In Review against existing Events, Stages, and Finishes with explicit allow/exclude lists.
+3. Enforce the `add-fragment` Propagation & Opt-In Gate on every new topology, elevation, finale, takedown mode, and hazard type:
+   - Remove each implemented item from `authoring.postponedBacklog` in `tv-godot/assets/contracts/scene-catalog.json` and add it to its active table/key with accurate status tags.
+   - Run the Opt-In Review against existing Events, Stages, and Finales with explicit allow/exclude lists.
 4. Maintain `.planning/PLAN-REGISTRY.md` continuously:
    - Mark each wave `started` when you begin it.
    - Mark each wave `finished` when all its tasks pass their checks, and `done` once verified/closed (or `cancelled` if abandoned).

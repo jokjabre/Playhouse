@@ -72,4 +72,4 @@ Compiles minimal `template_release` Web & Android export templates (`optimize=si
 ./docker/godot-android/build-templates.sh --target all
 ```
 
-Once built, `build-web.sh` and `build-apk.sh` automatically mount and use them. In GitHub Actions, run the **Build Stripped Godot 4.4.1 Templates** workflow (`build-godot-templates.yml`) to publish them to the `godot-templates-4.4.1` release tag for `deploy.yml` and `build-tv-apk.yml`.
+By default, `build-web.sh` and `build-apk.sh` use the full standard Godot 4.4.1 export templates. Set `PLAYHOUSE_USE_STRIPPED_TEMPLATES=1` to mount and use the stripped templates. In GitHub Actions, run the **Build Stripped Godot 4.4.1 Templates** workflow (`build-godot-templates.yml`) to publish them to the `godot-templates-4.4.1` release tag for `deploy.yml` and `build-tv-apk.yml`.

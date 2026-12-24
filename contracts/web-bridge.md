@@ -192,7 +192,7 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
 | `activeSceneId` | `string` | Non-empty string | Active `Scene.id`. |
 | `activeSceneName` | `string` | Non-empty string | Active `Scene.name`. |
 | `stageId` | `string` | Catalog stage ID (default `"over-sea"`) | Active scene Stage ID. |
-| `eventId` | `string` | Catalog event ID (`"race"` \| `"show"` \| `"circuit"` \| `"endless"`) | Active Event ID. |
+| `eventId` | `string` | Catalog event ID (`"race"` \| `"show"` \| `"circuit"` \| `"endless"` \| `"pursuit"`) | Active Event ID. |
 | `finaleId` | `string` | Catalog finale ID (`"water-splash"` \| `"photoshoot-stop"` \| `"shelf-slot"` \| `"none"`) | Active Finale ID. |
 | `activeFinaleBinding` | `string` | `"native"` \| `"adaptive"` \| `"none"` | Resolved binding between active `stageId` capabilities and `finaleId`. |
 | `paused` | `boolean` | `true` \| `false` | Whether simulation stepping is paused. |
