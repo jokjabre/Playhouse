@@ -25,6 +25,17 @@ Target hardware is Android TV (Mobile Vulkan) and WebGL2
 low-poly and avoid shipping un-decimated high-poly models into the
 batched pack renderer.
 
+### Non-Coplanar Layering & Wheel-Arch Clearance
+
+- Derive shared lower parts (underbody rocker skirt, front splitter, rear
+  diffuser) from `body_width` and step them apart in X, Y, and Z rather
+  than reusing identical hardcoded widths or lengths — coplanar faces
+  z-fight across chassis that share the helper (`CarChassisCatalog`,
+  `EmergencyParts`).
+- Size wheel-arch flares directly from `CarMeshBuilder`'s actual wheel
+  centers and radii so inner arcs stay clear of the tire tread; omit
+  arches on low-slung bodies whose tires rise taller than the hood/deck.
+
 ## 2. Engine Quirks & Batching Architecture (`tv-godot/`)
 
 ### Unified Single-Pass MultiMesh per Chassis (`CarMeshBuilder`)
@@ -117,7 +128,9 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
   side faces cannot overdraw across the top deck on curved angles.
 - Any feature that removes a track side edge must mask all three layers
   together:
-  - Guardrails (`TrackHazardMesh.append_rails_with_hazards`)
+  - Guardrails (`TrackHazardMesh.append_rails_with_hazards` on open
+    runs, plus `TrackMeshBuilder._append_closed_rails_run_masked` and
+    `_find_side_boundary_entry` on circuits and cutout spurs)
   - Support pylons (`TrackMeshBuilder._collect_chunk_props`)
   - Upper safety barrier & posts
     (`TrackMeshBuilder._append_fence_side_masked`,
