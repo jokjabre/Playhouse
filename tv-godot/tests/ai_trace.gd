@@ -6,16 +6,23 @@ extends SceneTree
 ##     --path /workspace/tv-godot --script res://tests/ai_trace.gd
 ## Matrix mode (Pass 1 Track & Hazard sweep):
 ##   ... --script res://tests/ai_trace.gd -- --matrix
+## Physics mode (Pass 2 Physics Settings sweep):
+##   ... --script res://tests/ai_trace.gd -- --physics
 
 const DT: float = 1.0 / 120.0
 const MAX_TICKS: int = 120 * 14 # 14 seconds of race time
 const MATRIX_TICKS: int = 120 * 10 # 10 seconds per matrix case
+const PHYSICS_TICKS: int = 120 * 14 # 14 seconds per physics sweep case
 
 
 func _init() -> void:
 	var user_args := OS.get_cmdline_user_args()
 	if "--matrix" in user_args:
 		_run_matrix()
+		quit(0)
+		return
+	if "--physics" in user_args:
+		_run_physics_sweep()
 		quit(0)
 		return
 	_run_single_trace()
@@ -243,4 +250,195 @@ func _run_matrix_case(
 		"cols": cols,
 		"stalls": stalls,
 		"max_lv": max_lv,
+	}
+
+
+func _run_physics_sweep() -> void:
+	var cases: Array = [
+		{"tag": "baseline", "overrides": {}},
+		{"tag": "rubberBand=0.0", "overrides": {"rubber_banding": 0.0}},
+		{"tag": "rubberBand=0.5", "overrides": {"rubber_banding": 0.5}},
+		{"tag": "rubberBand=1.0", "overrides": {"rubber_banding": 1.0}},
+		{"tag": "sideSlide=0.0", "overrides": {"side_slide_scale": 0.0}},
+		{"tag": "sideSlide=0.5", "overrides": {"side_slide_scale": 0.5}},
+		{"tag": "sideSlide=1.0", "overrides": {"side_slide_scale": 1.0}},
+		{"tag": "flipPrev=0.0", "overrides": {"flip_prevention": 0.0}},
+		{"tag": "flipPrev=0.5", "overrides": {"flip_prevention": 0.5}},
+		{"tag": "flipPrev=1.0", "overrides": {"flip_prevention": 1.0}},
+		{"tag": "preventFall=true", "overrides": {"prevent_fall_off_track": true}},
+		{"tag": "preventFall=false", "overrides": {"prevent_fall_off_track": false}},
+		{"tag": "bounce=0.0(clmp)", "overrides": {"bounce_restitution": 0.0}},
+		{"tag": "bounce=0.5", "overrides": {"bounce_restitution": 0.5}},
+		{"tag": "bounce=1.0(clmp)", "overrides": {"bounce_restitution": 1.0}},
+		{"tag": "railH=0.25", "overrides": {"rail_height": 0.25}},
+		{"tag": "railH=0.87", "overrides": {"rail_height": 0.87}},
+		{"tag": "railH=1.00", "overrides": {"rail_height": 1.0}},
+		{"tag": "simSpeed=0.25", "overrides": {"sim_speed": 0.25}},
+		{"tag": "simSpeed=1.00", "overrides": {"sim_speed": 1.0}},
+		{"tag": "simSpeed=1.50", "overrides": {"sim_speed": 1.5}},
+		{"tag": "narrow6L-pFall=T", "overrides": {"prevent_fall_off_track": true}, "narrow": 10, "holes": 0, "broken": 0, "style": "mixed", "lanes": 6, "seed": 314159, "log_falls": true},
+	]
+	print("PHYSICS_SWEEP_START cases=%d" % cases.size())
+	var total_nans: int = 0
+	var total_stalls: int = 0
+	var total_false_out: int = 0
+	var total_rail_sync_err: int = 0
+
+	for c in cases:
+		var overrides: Dictionary = c["overrides"]
+		var raw_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+		for k in overrides.keys():
+			raw_cfg.set(String(k), overrides[k])
+		var cfg := PhysicsConfig.sanitize_existing(raw_cfg)
+		var style: String = String(c.get("style", "mixed"))
+		var lanes: int = int(c.get("lanes", 6))
+		var narrow: int = int(c.get("narrow", 2))
+		var holes: int = int(c.get("holes", 4))
+		var broken: int = int(c.get("broken", 4))
+		var seed_val: int = int(c.get("seed", 294312))
+		var log_falls: bool = bool(c.get("log_falls", false))
+		var res := _run_physics_case(String(c["tag"]), cfg, style, lanes, narrow, holes, broken, seed_val, log_falls)
+		total_nans += int(res["nans"])
+		total_stalls += int(res["stalls"])
+		if cfg.prevent_fall_off_track and holes == 0 and broken == 0:
+			total_false_out += int(res["out_ticks"])
+		total_rail_sync_err += int(res["rail_err"])
+		print("PHYS %-18s | nan=%d stalls=%2d falls=%2d out=%3d bounces=%3d flips=%2d maxLv=%4.2f maxSpd=%4.1f avgSpd=%4.1f spread=%5.1f railErr=%d" % [
+			String(c["tag"]),
+			int(res["nans"]),
+			int(res["stalls"]),
+			int(res["falls"]),
+			int(res["out_ticks"]),
+			int(res["bounces"]),
+			int(res["flips"]),
+			float(res["max_lv"]),
+			float(res["max_spd"]),
+			float(res["avg_spd"]),
+			float(res["spread"]),
+			int(res["rail_err"]),
+		])
+
+	print("PHYSICS_SWEEP_DONE nans=%d stalls=%d false_out_clean=%d rail_sync_err=%d" % [
+		total_nans, total_stalls, total_false_out, total_rail_sync_err
+	])
+
+
+func _run_physics_case(
+	tag: String,
+	cfg: SceneTypes.PhysicsConfigData,
+	style: String,
+	lanes: int,
+	narrow: int,
+	holes: int,
+	broken: int,
+	seed_val: int,
+	log_falls: bool
+) -> Dictionary:
+	var custom := TrackPresets.get_fallback_custom_track()
+	custom.narrowings = narrow
+	custom.holes = holes
+	custom.broken_track = broken
+	custom.length_meters = 480
+	var course := TrackGenerator.generate_course(style, custom, lanes, seed_val, 0)
+	var player := CarPresets.default_player_car()
+	var racers := StartingGrid.create_starting_grid(course, player, lanes, false)
+	var sc := RigidBody.PhysicsScratch.new()
+	var spatial := SpatialIndex.create_track_spatial_index(maxi(16, racers.size()))
+	var ai_inp := SimTypes.ControlInputData.new()
+	var sim_dt: float = SimulationStep.compute_sim_dt(DT, cfg.sim_speed)
+
+	for i in range(racers.size()):
+		var r := racers[i] as StartingGrid.GridRacerState
+		r.waiting_to_start = false
+
+	var nans: int = 0
+	var stalls: int = 0
+	var falls: int = 0
+	var out_ticks: int = 0
+	var bounces: int = 0
+	var flips: int = 0
+	var rail_err: int = 0
+	var max_lv: float = 0.0
+	var max_spd: float = 0.0
+	var spd_sum: float = 0.0
+	var spd_cnt: int = 0
+	var prev_bounce := PackedInt32Array()
+	prev_bounce.resize(racers.size())
+
+	for tick in range(PHYSICS_TICKS):
+		var t: float = float(tick) * sim_dt
+		var grid: Array[StartingGrid.GridRacerState] = sc.sync_grid_racers(racers)
+		sc.grid_ready = true
+		spatial = SpatialIndex.build_track_spatial_index(racers, spatial, grid, course.total_length if course.is_closed_loop else 0.0)
+		for i in range(racers.size()):
+			var r := grid[i]
+			if r == null or r.finished:
+				continue
+			var was_ocean: bool = r.in_ocean
+			var was_air: bool = r.airborne
+			var pre_y: float = r.pos.y
+			var pre_s: float = r.s
+			AiTactics.compute_input_into(r, course, racers, sim_dt, spatial, ai_inp)
+			TrackPhysics.step_grid_racer_physics(r, course, ai_inp, racers, sim_dt, t, true, cfg, spatial, i, sc)
+
+			if not is_finite(r.pos.x) or not is_finite(r.pos.y) or not is_finite(r.pos.z) \
+					or not is_finite(r.speed) or not is_finite(r.lateral) or not is_finite(r.lateral_vel):
+				nans += 1
+				continue
+
+			if not was_ocean and r.in_ocean:
+				falls += 1
+				if log_falls:
+					var smp := TrackGeometry.sample_track_at_s(course, r.s)
+					print("  FALL[%s] t=%5.2f car=%d s=%6.2f(pre=%6.2f) hw=%.2f lat=%+5.2f y=%5.2f(pre=%5.2f,trk=%5.2f) air_t=%.2f gap=%s out=%s" % [
+						tag, t, i, r.s, pre_s, smp.half_width, r.lateral, r.pos.y, pre_y, smp.pos.y, r.air_time, str(smp.is_gap), str(r.outside_barrier)
+					])
+			if r.outside_barrier:
+				out_ticks += 1
+			if r.bounce_count > prev_bounce[i]:
+				bounces += (r.bounce_count - prev_bounce[i])
+			prev_bounce[i] = r.bounce_count
+			if r.airborne and not was_air and r.air_time > 0.0:
+				pass
+			if r.airborne and r.up.y < -0.25:
+				flips += 1
+			if not r.airborne and not r.in_ocean and not r.respawning:
+				max_lv = maxf(max_lv, absf(r.lateral_vel))
+				if tick > 180 and r.speed < 2.5:
+					stalls += 1
+				spd_sum += r.speed
+				spd_cnt += 1
+			max_spd = maxf(max_spd, r.speed)
+
+			if cfg.prevent_fall_off_track and holes == 0 and broken == 0 and not r.airborne and not r.in_ocean:
+				var smp_c := TrackGeometry.sample_track_at_s(course, r.s)
+				var rg := TrackGeometry.compute_track_rail_geometry(smp_c, cfg.rail_height)
+				if r.lateral < rg.min_lat_for_body(0.36) - 0.35 or r.lateral > rg.max_lat_for_body(0.36) + 0.35:
+					rail_err += 1
+
+		Collisions.resolve_pack_collisions(racers, cfg, spatial, sc, null, null, null, null, course)
+		sc.grid_ready = false
+
+	var min_s: float = INF
+	var max_s: float = -INF
+	for i in range(racers.size()):
+		var r := racers[i] as StartingGrid.GridRacerState
+		if r == null:
+			continue
+		min_s = minf(min_s, r.s)
+		max_s = maxf(max_s, r.s)
+	var spread: float = (max_s - min_s) if is_finite(min_s) and is_finite(max_s) else 0.0
+
+	return {
+		"nans": nans,
+		"stalls": stalls,
+		"falls": falls,
+		"out_ticks": out_ticks,
+		"bounces": bounces,
+		"flips": flips,
+		"max_lv": max_lv,
+		"max_spd": max_spd,
+		"avg_spd": (spd_sum / float(spd_cnt)) if spd_cnt > 0 else 0.0,
+		"spread": spread,
+		"rail_err": rail_err,
 	}

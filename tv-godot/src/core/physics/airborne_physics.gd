@@ -272,7 +272,10 @@ static func _collide_deck_and_settle(
 		racer.bounce_count = 0
 		racer.speed = racer.vel.dot(track_below.tangent)
 		racer.lateral = clampf(settle_lat, min_settle, max_settle)
-		racer.lateral_vel = racer.vel.dot(track_below.right)
+		var slide_s: float = clampf(cfg.side_slide_scale, 0.0, 1.0)
+		var land_lv_damp: float = lerpf(0.55, 0.85, slide_s)
+		var max_land_lv: float = lerpf(6.5, 11.0, slide_s)
+		racer.lateral_vel = clampf(racer.vel.dot(track_below.right) * land_lv_damp, -max_land_lv, max_land_lv)
 		racer.pitch_offset = pitch_diff
 		racer.roll_offset = roll_diff
 		racer.yaw_offset = yaw_diff

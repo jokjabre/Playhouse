@@ -243,8 +243,7 @@ static func _apply_lateral_and_rail_physics(
 
 	if racer.lateral > max_lat_right:
 		var impact_lat: float = racer.lateral_vel
-		var base_rail_h: float = maxf(0.25, cfg.rail_height)
-		var right_vault_speed: float = cfg.rail_vault_threshold * maxf(1.0, rail_geo.right_wall_height / base_rail_h)
+		var right_vault_speed: float = cfg.rail_vault_threshold * clampf(rail_geo.right_wall_height / 0.87, 0.45, 2.0)
 		var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
 		var rail_rot_scale: float = 1.0 - fp * 0.78
 		if not eff_prevent_fall and not sample.is_loop and impact_lat > right_vault_speed and racer.s > 14.0:
@@ -278,8 +277,7 @@ static func _apply_lateral_and_rail_physics(
 			racer.normal_vel += minf(0.35, impact_lat * 0.03) if is_banked else minf(normal_kick_cap, impact_lat * (0.025 if eff_prevent_fall else 0.1))
 	elif racer.lateral < min_lat_left:
 		var impact_lat: float = -racer.lateral_vel
-		var base_rail_h: float = maxf(0.25, cfg.rail_height)
-		var left_vault_speed: float = cfg.rail_vault_threshold * maxf(1.0, rail_geo.left_wall_height / base_rail_h)
+		var left_vault_speed: float = cfg.rail_vault_threshold * clampf(rail_geo.left_wall_height / 0.87, 0.45, 2.0)
 		var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
 		var rail_rot_scale: float = 1.0 - fp * 0.78
 		if not eff_prevent_fall and not sample.is_loop and impact_lat > left_vault_speed and racer.s > 14.0:
