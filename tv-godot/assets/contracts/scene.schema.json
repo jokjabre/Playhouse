@@ -299,6 +299,8 @@
         "turns",
         "helixes",
         "narrowings",
+        "holes",
+        "brokenTrack",
         "lengthMeters",
         "elevationProfile"
       ],
@@ -311,6 +313,8 @@
         "turns": { "type": "integer", "minimum": 0, "maximum": 10, "default": 5 },
         "helixes": { "type": "integer", "minimum": 0, "maximum": 10, "default": 2 },
         "narrowings": { "type": "integer", "minimum": 0, "maximum": 10, "default": 4 },
+        "holes": { "type": "integer", "minimum": 0, "maximum": 10, "default": 4 },
+        "brokenTrack": { "type": "integer", "minimum": 0, "maximum": 10, "default": 4 },
         "lengthMeters": { "type": "integer", "minimum": 120, "maximum": 1000, "default": 340 },
         "elevationProfile": {
           "type": "string",
@@ -331,6 +335,8 @@
         "turns": { "type": "integer", "minimum": 0, "maximum": 10 },
         "helixes": { "type": "integer", "minimum": 0, "maximum": 10 },
         "narrowings": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "holes": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "brokenTrack": { "type": "integer", "minimum": 0, "maximum": 10 },
         "lengthMeters": { "type": "integer", "minimum": 120, "maximum": 1000 },
         "elevationProfile": {
           "type": "string",

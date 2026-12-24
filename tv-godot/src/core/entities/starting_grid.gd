@@ -44,6 +44,7 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var wall_scrub: float = 0.0
 	var just_landed_impact: float = 0.0
 	var stall_timer: float = 0.0
+	var hazard_hit_cooldown: float = 0.0
 	var checkpoint_index: int = 0
 	var ai_lane_target: float = 0.0
 	var ai_skill: float = 0.95

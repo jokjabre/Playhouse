@@ -11,6 +11,8 @@ class CustomTrackData extends RefCounted:
 	var turns: int = 5
 	var helixes: int = 2
 	var narrowings: int = 4
+	var holes: int = 4
+	var broken_track: int = 4
 	var length_meters: int = 340
 	var elevation_profile: String = "any"
 
@@ -23,6 +25,8 @@ class CustomTrackData extends RefCounted:
 		turns = int(d.get("turns", turns))
 		helixes = int(d.get("helixes", helixes))
 		narrowings = int(d.get("narrowings", narrowings))
+		holes = int(d.get("holes", holes))
+		broken_track = int(d.get("brokenTrack", d.get("broken_track", broken_track)))
 		length_meters = int(d.get("lengthMeters", d.get("length_meters", length_meters)))
 		elevation_profile = str(d.get("elevationProfile", d.get("elevation_profile", elevation_profile)))
 		return self
@@ -37,6 +41,8 @@ class CustomTrackData extends RefCounted:
 			"turns": turns,
 			"helixes": helixes,
 			"narrowings": narrowings,
+			"holes": holes,
+			"brokenTrack": broken_track,
 			"lengthMeters": length_meters,
 			"elevationProfile": elevation_profile,
 		}

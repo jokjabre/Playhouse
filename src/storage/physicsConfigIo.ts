@@ -27,6 +27,8 @@ export function sanitizeCustomTrackConfig(
     turns: clampInt(p.turns, base.turns, 0, 10),
     helixes: clampInt(p.helixes, base.helixes, 0, 10),
     narrowings: clampInt(p.narrowings, base.narrowings ?? 4, 0, 10),
+    holes: clampInt(p.holes, base.holes ?? 4, 0, 10),
+    brokenTrack: clampInt(p.brokenTrack, base.brokenTrack ?? 4, 0, 10),
     lengthMeters: clampInt(p.lengthMeters, base.lengthMeters, minMeters, maxMeters),
     elevationProfile:
       p.elevationProfile === 'downhill' ||

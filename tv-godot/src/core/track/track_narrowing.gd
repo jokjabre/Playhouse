@@ -4,6 +4,23 @@ class_name TrackNarrowing extends RefCounted
 ## hills, or banked turns while leaving launch gates, loops, jump gaps, and finale zones full width.
 
 
+## Maps a 0..10 setting band deterministically per seed:
+##   0 -> 0 (off)
+##   1..4 (Some) -> deterministic 1..4
+##   5..8 (More) -> deterministic 5..8
+##   9..10 (Lots) -> deterministic 9..10
+static func resolve_band_intensity(raw_val: int, seed_val: int, salt: int) -> int:
+	var v: int = clampi(raw_val, 0, 10)
+	if v <= 0:
+		return 0
+	var rng := DeterministicRng.new((seed_val ^ salt) & 0xFFFFFFFF)
+	if v <= 4:
+		return 1 + (rng.next_int(0, 3))
+	if v <= 8:
+		return 5 + (rng.next_int(0, 3))
+	return 9 + (rng.next_int(0, 1))
+
+
 static func apply_narrowings(
 	samples: Array[SimTypes.TrackSampleData],
 	sample_start_idx: int,
@@ -17,7 +34,7 @@ static func apply_narrowings(
 	avoid_s: float = -1.0,
 	avoid_radius: float = 0.0
 ) -> int:
-	var clamped_intensity: int = clampi(intensity, 0, 10)
+	var clamped_intensity: int = resolve_band_intensity(intensity, seed_val, 0x3C6EF37)
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
 	var n: int = samples.size()
 	if clamped_intensity <= 0 or lanes < 2 or n < 12 or base_half_width <= 0.72:

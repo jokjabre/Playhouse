@@ -335,8 +335,12 @@ export interface CustomTrackConfig {
   turns: number;
   /** Descending spiral helixes (0..10) */
   helixes: number;
-  /** Road narrowing / bottleneck intensity (0..10, 0 = off) */
+  /** Road narrowing / bottleneck band (0 = off, 1..4 = some, 5..8 = more, 9..10 = lots) */
   narrowings: number;
+  /** Road potholes & multi-lane hole band (0 = off, 1..4 = some, 5..8 = more, 9..10 = lots) */
+  holes: number;
+  /** Broken-off side deck & guardrail band (0 = off, 1..4 = some, 5..8 = more, 9..10 = lots) */
+  brokenTrack: number;
   /** Target track length in meters (120..1000) */
   lengthMeters: number;
   /** Macro vertical elevation profile ('any' lets Topology/Stage decide) */

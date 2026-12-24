@@ -145,6 +145,42 @@ class TrackSampleData extends RefCounted:
 		}
 
 
+class TrackHazardData extends RefCounted:
+	## "pothole" | "hole" | "broken_left" | "broken_right"
+	var kind: String = "pothole"
+	var s_start: float = 0.0
+	var s_end: float = 0.0
+	## Flat deck coordinates (same space as width_offset +/- half_width).
+	var lat_left: float = -0.5
+	var lat_right: float = 0.5
+	var severity: float = 0.7
+	var edge_seed: int = 0
+
+	func is_cutout() -> bool:
+		return kind == "hole" or kind == "broken_left" or kind == "broken_right"
+
+	func from_dict(d: Dictionary) -> TrackHazardData:
+		kind = str(d.get("kind", kind))
+		s_start = float(d.get("sStart", d.get("s_start", s_start)))
+		s_end = float(d.get("sEnd", d.get("s_end", s_end)))
+		lat_left = float(d.get("latLeft", d.get("lat_left", lat_left)))
+		lat_right = float(d.get("latRight", d.get("lat_right", lat_right)))
+		severity = float(d.get("severity", severity))
+		edge_seed = int(d.get("edgeSeed", d.get("edge_seed", edge_seed)))
+		return self
+
+	func to_dict() -> Dictionary:
+		return {
+			"kind": kind,
+			"sStart": s_start,
+			"sEnd": s_end,
+			"latLeft": lat_left,
+			"latRight": lat_right,
+			"severity": severity,
+			"edgeSeed": edge_seed,
+		}
+
+
 class LoopPlacementData extends RefCounted:
 	var s_start: float = 0.0
 	var s_end: float = 0.0
@@ -246,6 +282,7 @@ class TrackCourseData extends RefCounted:
 	var start_gate_s: float = 10.0
 	var samples: Array[TrackSampleData] = []
 	var loops: Array[LoopPlacementData] = []
+	var hazards: Array[TrackHazardData] = []
 	var checkpoints: Array[float] = []
 	var start_elevation: float = 0.0
 	var loop_count: int = 0
@@ -284,6 +321,9 @@ class TrackCourseData extends RefCounted:
 		loops.clear()
 		for l in d.get("loops", []):
 			if l is Dictionary: loops.append(LoopPlacementData.new().from_dict(l))
+		hazards.clear()
+		for h in d.get("hazards", []):
+			if h is Dictionary: hazards.append(TrackHazardData.new().from_dict(h))
 			
 		checkpoints.clear()
 		for cp in d.get("checkpoints", []):
@@ -314,6 +354,8 @@ class TrackCourseData extends RefCounted:
 		for smp in samples: s_arr.append(smp.to_dict())
 		var l_arr = []
 		for l in loops: l_arr.append(l.to_dict())
+		var h_arr = []
+		for h in hazards: h_arr.append(h.to_dict())
 		return {
 			"id": id,
 			"name": name,
@@ -326,6 +368,7 @@ class TrackCourseData extends RefCounted:
 			"startGateS": start_gate_s,
 			"samples": s_arr,
 			"loops": l_arr,
+			"hazards": h_arr,
 			"checkpoints": checkpoints,
 			"startElevation": start_elevation,
 			"loopCount": loop_count,

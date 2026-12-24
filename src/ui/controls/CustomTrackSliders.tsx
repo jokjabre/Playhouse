@@ -38,9 +38,32 @@ const ELEVATION_OPTIONS: ReadonlyArray<{ id: ElevationProfile; label: string }> 
   { id: 'flat', label: 'Flat' },
 ];
 
+type HazardKey = 'narrowings' | 'holes' | 'brokenTrack';
+type HazardBand = 'off' | 'some' | 'more' | 'lots';
+
+const HAZARD_ROWS: ReadonlyArray<{ key: HazardKey; label: string }> = [
+  { key: 'narrowings', label: 'Narrowings' },
+  { key: 'holes', label: 'Holes' },
+  { key: 'brokenTrack', label: 'Broken Track' },
+];
+
+const HAZARD_BANDS: ReadonlyArray<{ id: HazardBand; label: string; value: number }> = [
+  { id: 'off', label: 'Off', value: 0 },
+  { id: 'some', label: 'Some', value: 3 },
+  { id: 'more', label: 'More', value: 6 },
+  { id: 'lots', label: 'Lots', value: 10 },
+];
+
 function valueToStepLevel(val: number): StepLevel {
   if (val <= 0) return 'off';
   if (val <= 6) return 'some';
+  return 'lots';
+}
+
+function valueToHazardBand(val: number): HazardBand {
+  if (val <= 0) return 'off';
+  if (val <= 4) return 'some';
+  if (val <= 8) return 'more';
   return 'lots';
 }
 
@@ -153,29 +176,47 @@ export function CustomTrackSliders({
         />
       </div>
 
-      {/* Road Narrowings Intensity (0 = Off .. 10) */}
-      <div className="space-y-1">
-        <div className="flex items-baseline justify-between text-xs">
-          <label htmlFor="workshop-track-narrowings" className="font-semibold text-slate-200">
-            Narrowings
-          </label>
-          <span className="font-telemetry font-bold text-[#FACC15]">
-            {Math.round(customTrack.narrowings ?? 4) <= 0
-              ? 'Off'
-              : `${Math.round(customTrack.narrowings ?? 4)}/10`}
-          </span>
+      {/* 4-Step Road Hazard Chips (Off / Some / More / Lots) */}
+      <div className="space-y-2">
+        <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
+          Road Hazards
         </div>
-        <input
-          id="workshop-track-narrowings"
-          data-testid="workshop-track-narrowings"
-          type="range"
-          min={0}
-          max={10}
-          step={1}
-          value={Math.max(0, Math.min(10, Math.round(customTrack.narrowings ?? 4)))}
-          onChange={(e) => onChangeCustomTrack({ narrowings: Number(e.target.value) }, false)}
-          className="sim-slider w-full cursor-pointer"
-        />
+        <div className="space-y-1.5">
+          {HAZARD_ROWS.map((row) => {
+            const currentBand = valueToHazardBand(customTrack[row.key] ?? 4);
+            return (
+              <div
+                key={row.key}
+                className="flex items-center justify-between gap-2 rounded-xl bg-slate-900/70 border border-slate-800 px-3 py-1.5"
+              >
+                <span className="text-xs font-semibold text-slate-200">{row.label}</span>
+                <div className="grid grid-cols-4 gap-1" role="group" aria-label={row.label}>
+                  {HAZARD_BANDS.map((band) => {
+                    const active = currentBand === band.id;
+                    return (
+                      <button
+                        key={band.id}
+                        type="button"
+                        data-testid={`workshop-hazard-${row.key}-${band.id}`}
+                        aria-pressed={active}
+                        onClick={() => onChangeCustomTrack({ [row.key]: band.value }, false)}
+                        className={`min-h-[30px] min-w-[42px] px-1.5 rounded-lg border text-[11px] font-display font-bold cursor-pointer transition-colors ${
+                          active
+                            ? band.id === 'off'
+                              ? 'bg-slate-700 border-slate-500 text-white'
+                              : 'bg-[#FF5A0A] border-[#FF8547] text-white'
+                            : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-white hover:bg-slate-700'
+                        }`}
+                      >
+                        {band.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Elevation Profile */}

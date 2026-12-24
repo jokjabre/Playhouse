@@ -472,6 +472,18 @@ static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.T
 		chunk_start_protect,
 		cursor.s - 6.0
 	)
+	var chunk_holes: int = sc.custom_track.holes if sc.custom_track != null else 4
+	var chunk_broken: int = sc.custom_track.broken_track if sc.custom_track != null else 4
+	TrackHazards.apply_hazards(
+		cd,
+		sample_start_index,
+		chunk_holes,
+		chunk_broken,
+		chunk_seed,
+		false,
+		chunk_start_protect,
+		cursor.s - 6.0
+	)
 
 	sc.pos = cursor.pos
 	sc.yaw = cursor.yaw
@@ -562,6 +574,8 @@ static func prune_behind(course: SimTypes.TrackCourseData, min_s: float) -> Pack
 		chunk.sample_end_index -= drop_samples
 		chunk.loop_start_index -= drop_loops
 		chunk.loop_end_index -= drop_loops
+
+	TrackHazards.prune_before(cd.hazards, first_kept.s_start - 1.0)
 
 	if cd.stream_cursor != null:
 		cd.stream_cursor.last_pruned_chunk_ids = pruned_ids

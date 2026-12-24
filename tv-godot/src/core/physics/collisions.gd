@@ -239,11 +239,16 @@ static func _sync_adjusted_grounded_racer(
 	var lat_bounds: Vector2 = TrackGeometry.compute_lateral_bounds_into(
 		smp, 0.62, body_hw, sc.rail_geo
 	)
-	if racer.lateral > lat_bounds.y:
+	var broken_mask: int = (
+		TrackHazards.get_broken_side_mask(course.hazards, racer.s)
+		if (not smp.is_loop and not course.hazards.is_empty() and not racer.on_finale_spur)
+		else 0
+	)
+	if (broken_mask & 2) == 0 and racer.lateral > lat_bounds.y:
 		racer.lateral = lat_bounds.y
 		if racer.lateral_vel > 0.0:
 			racer.lateral_vel = 0.0
-	elif racer.lateral < lat_bounds.x:
+	elif (broken_mask & 1) == 0 and racer.lateral < lat_bounds.x:
 		racer.lateral = lat_bounds.x
 		if racer.lateral_vel < 0.0:
 			racer.lateral_vel = 0.0

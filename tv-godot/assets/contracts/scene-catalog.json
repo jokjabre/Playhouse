@@ -51,6 +51,8 @@
       "turns": 5,
       "helixes": 2,
       "narrowings": 4,
+      "holes": 4,
+      "brokenTrack": 4,
       "lengthMeters": 340,
       "elevationProfile": "any"
     },

@@ -30,7 +30,9 @@ static func build_routed_course(
 	subtitle: String = "",
 	difficulty: String = "",
 	endcap: FinaleTypes.FinaleEndcapSpec = null,
-	narrowings_intensity: int = 4
+	narrowings_intensity: int = 4,
+	holes_intensity: int = 4,
+	broken_intensity: int = 4
 ) -> SimTypes.TrackCourseData:
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
 	var half_width: float = TrackGeometry.track_half_width_for_lanes(lanes)
@@ -148,6 +150,16 @@ static func build_routed_course(
 		false,
 		start_gate_s + 12.0,
 		total_len - 20.0
+	)
+	TrackHazards.apply_hazards(
+		course,
+		0,
+		holes_intensity,
+		broken_intensity,
+		p_seed,
+		false,
+		start_gate_s + 14.0,
+		total_len - 22.0
 	)
 	if endcap != null:
 		TrackGeometry.apply_end_width_flare(course, endcap.end_width_multiplier, endcap.flare_length)

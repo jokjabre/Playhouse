@@ -126,6 +126,15 @@ static func _collide_deck_and_settle(
 		var cos_b_eff: float = maxf(0.55, cos(bank_eff))
 		var pt_floor_half_w: float = pt_sample.half_width / cos_b_eff
 		var pt_center_lat: float = pt_sample.width_offset / cos_b_eff
+		if not pt_sample.is_loop and not course.hazards.is_empty():
+			var pt_s_raw: float = racer.s + ds_p
+			var pt_s: float = (
+				fposmod(pt_s_raw, course.total_length)
+				if (course.is_closed_loop and course.total_length > 1e-4)
+				else clampf(pt_s_raw, 0.0, course.total_length)
+			)
+			if TrackHazards.is_cutout_at(course.hazards, pt_s, pt_lat * cos_b_eff):
+				continue
 
 		if absf(pt_lat - pt_center_lat) <= pt_floor_half_w + 0.06 and pt_h <= 0.035 and pt_h >= -0.62:
 			if i < 6:

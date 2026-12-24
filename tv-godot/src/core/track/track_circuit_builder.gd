@@ -21,7 +21,9 @@ static func build_circuit(
 	min_length: float = 0.0,
 	max_length: float = 0.0,
 	elevation_profile: String = "rolling",
-	narrowings_intensity: int = 4
+	narrowings_intensity: int = 4,
+	holes_intensity: int = 4,
+	broken_intensity: int = 4
 ) -> SimTypes.TrackCourseData:
 	var bp := blueprint if blueprint != null else OverSeaBlueprint.create()
 	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
@@ -149,6 +151,18 @@ static func build_circuit(
 		true,
 		gate_s + 14.0,
 		total_len - 22.0,
+		avoid_spur_s,
+		avoid_spur_r
+	)
+	TrackHazards.apply_hazards(
+		course,
+		0,
+		holes_intensity,
+		broken_intensity,
+		p_seed,
+		true,
+		gate_s + 16.0,
+		total_len - 24.0,
 		avoid_spur_s,
 		avoid_spur_r
 	)

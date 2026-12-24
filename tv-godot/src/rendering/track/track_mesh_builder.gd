@@ -260,15 +260,28 @@ static func build_chunk_mesh(
 		var rail_acc: _MeshAccum = loop_rails if is_loop else reg_rails
 
 		_precompute_run_geometry(run_samples, wall_h, rg_pool, floor_under_arr, sec_ao_arr)
+		var run_has_hazards: bool = (
+			not is_loop
+			and not course.hazards.is_empty()
+			and TrackHazards.has_hazard_in_range(course.hazards, run_samples[0].s, run_samples[run_samples.size() - 1].s)
+		)
 		if parent_circuit != null:
 			_append_closed_floor_run_masked(
 				floor_acc, run_samples, rg_pool, floor_under_arr, sec_ao_arr, floor_steps, cap_end, parent_circuit
+			)
+		elif run_has_hazards:
+			TrackHazardMesh.append_floor_with_hazards(
+				floor_acc, run_samples, rg_pool, floor_under_arr, sec_ao_arr, floor_steps, cap_start, cap_end, course.hazards
 			)
 		else:
 			_append_closed_floor_run(floor_acc, run_samples, rg_pool, floor_under_arr, sec_ao_arr, floor_steps, cap_start, cap_end)
 		if parent_circuit != null or cutout_spur != null:
 			_append_closed_rails_run_masked(
 				rail_acc, run_samples, rg_pool, sec_ao_arr, cap_start, cap_end, wall_h, course, parent_circuit, cutout_spur
+			)
+		elif run_has_hazards:
+			TrackHazardMesh.append_rails_with_hazards(
+				rail_acc, run_samples, rg_pool, sec_ao_arr, cap_start, cap_end, course.hazards, wall_h
 			)
 		else:
 			_append_closed_rails_run(rail_acc, run_samples, rg_pool, sec_ao_arr, cap_start, cap_end)
@@ -1051,6 +1064,9 @@ static func _collect_chunk_props(
 					or _is_point_inside_course_deck(p_l, parent_circuit, WALL_THICKNESS + 0.25)
 					or _is_point_inside_course_deck(p_r, parent_circuit, WALL_THICKNESS + 0.25)
 				)
+			if not pylon_blocked and not course.hazards.is_empty():
+				if TrackHazards.get_broken_side_mask(course.hazards, s_cursor) != 0:
+					pylon_blocked = true
 			if not pylon_blocked:
 				var b: Basis = _sample_basis(smp_scratch)
 				var width_ratio: float = clampf(smp_scratch.half_width / maxf(0.1, hw), 0.15, 2.5)
@@ -1433,7 +1449,12 @@ static func _append_fence_side_masked(
 	var n: int = run_samples.size()
 	if n < 2:
 		return
-	if parent_circuit == null and cutout_spur == null:
+	var has_broken: bool = (
+		course != null
+		and not course.hazards.is_empty()
+		and TrackHazards.has_broken_side_in_range(course.hazards, run_samples[0].s, run_samples[n - 1].s)
+	)
+	if parent_circuit == null and cutout_spur == null and not has_broken:
 		if opaque_bars_only:
 			_append_opaque_fence_bars(acc, run_samples, rg_pool, is_left)
 		else:
@@ -1449,23 +1470,30 @@ static func _append_fence_side_masked(
 		var x_pos: float = (rg.left_wall_x - WALL_THICKNESS * 0.5) if is_left else (rg.right_wall_x + WALL_THICKNESS * 0.5)
 		var y_base: float = rg.left_top_y if is_left else rg.right_top_y
 		var world_p := smp.pos + rg.flat_right * x_pos + rg.flat_up * y_base
-		var masked := _should_mask_side_point(world_p, is_left, course, parent_circuit, cutout_spur)
+		var broken_here: bool = has_broken and TrackHazards.is_side_broken_at(course.hazards, smp.s, is_left)
+		var circuit_masked: bool = (
+			(parent_circuit != null or cutout_spur != null)
+			and _should_mask_side_point(world_p, is_left, course, parent_circuit, cutout_spur)
+		)
+		var masked: bool = broken_here or circuit_masked
 		if not masked:
 			if i > 0 and prev_masked:
-				var bnd := _find_side_boundary_entry(
-					run_samples[i - 1], smp, true, is_left, wall_h, true, course, parent_circuit, cutout_spur
+				var bnd: Dictionary = _resolve_fence_boundary_entry(
+					run_samples[i - 1], smp, true, is_left, wall_h, course, parent_circuit, cutout_spur, has_broken
 				)
-				seg_samples.append(bnd["smp"])
-				seg_rgs.append(bnd["rg"])
+				if not bnd.is_empty():
+					seg_samples.append(bnd["smp"])
+					seg_rgs.append(bnd["rg"])
 			seg_samples.append(smp)
 			seg_rgs.append(rg)
 		else:
 			if i > 0 and not prev_masked and not seg_samples.is_empty():
-				var bnd := _find_side_boundary_entry(
-					run_samples[i - 1], smp, false, is_left, wall_h, true, course, parent_circuit, cutout_spur
+				var bnd: Dictionary = _resolve_fence_boundary_entry(
+					run_samples[i - 1], smp, false, is_left, wall_h, course, parent_circuit, cutout_spur, has_broken
 				)
-				seg_samples.append(bnd["smp"])
-				seg_rgs.append(bnd["rg"])
+				if not bnd.is_empty():
+					seg_samples.append(bnd["smp"])
+					seg_rgs.append(bnd["rg"])
 				if seg_samples.size() >= 2:
 					if opaque_bars_only:
 						_append_opaque_fence_bars(acc, seg_samples, seg_rgs, is_left)
@@ -1481,6 +1509,30 @@ static func _append_fence_side_masked(
 			_append_fence_ribbon_strip(acc, seg_samples, seg_rgs, is_left)
 
 
+static func _resolve_fence_boundary_entry(
+	smp_prev: SimTypes.TrackSampleData,
+	smp_cur: SimTypes.TrackSampleData,
+	prev_masked: bool,
+	is_left: bool,
+	wall_h: float,
+	course: SimTypes.TrackCourseData,
+	parent_circuit: SimTypes.TrackCourseData,
+	cutout_spur: SimTypes.TrackCourseData,
+	has_broken: bool
+) -> Dictionary:
+	if has_broken:
+		var edge_s: float = TrackHazards.find_broken_edge_s(course.hazards, smp_prev.s, smp_cur.s, is_left)
+		if edge_s >= 0.0:
+			var ds: float = smp_cur.s - smp_prev.s
+			var t: float = clampf((edge_s - smp_prev.s) / ds, 0.0, 1.0) if ds > 1e-4 else 0.5
+			return _lerp_sample_and_rg(smp_prev, smp_cur, t, wall_h)
+	if parent_circuit != null or cutout_spur != null:
+		return _find_side_boundary_entry(
+			smp_prev, smp_cur, prev_masked, is_left, wall_h, true, course, parent_circuit, cutout_spur
+		)
+	return {}
+
+
 static func _append_fence_posts_at_sample_masked(
 	out_xforms: Array[Transform3D],
 	smp: SimTypes.TrackSampleData,
@@ -1489,7 +1541,8 @@ static func _append_fence_posts_at_sample_masked(
 	parent_circuit: SimTypes.TrackCourseData,
 	cutout_spur: SimTypes.TrackCourseData
 ) -> void:
-	if parent_circuit == null and cutout_spur == null:
+	var has_broken: bool = course != null and not course.hazards.is_empty()
+	if parent_circuit == null and cutout_spur == null and not has_broken:
 		_append_fence_posts_at_sample(out_xforms, smp, rg)
 		return
 	var b := Basis(-rg.flat_right, rg.flat_up, smp.tangent).orthonormalized()
@@ -1497,9 +1550,11 @@ static func _append_fence_posts_at_sample_masked(
 	var right_x: float = rg.right_wall_x + WALL_THICKNESS * 0.5
 	var left_p := smp.pos + rg.flat_right * left_x + rg.flat_up * rg.left_top_y
 	var right_p := smp.pos + rg.flat_right * right_x + rg.flat_up * rg.right_top_y
-	if not _should_mask_side_point(left_p, true, course, parent_circuit, cutout_spur):
+	var left_broken: bool = has_broken and TrackHazards.is_side_broken_at(course.hazards, smp.s, true)
+	var right_broken: bool = has_broken and TrackHazards.is_side_broken_at(course.hazards, smp.s, false)
+	if not left_broken and not _should_mask_side_point(left_p, true, course, parent_circuit, cutout_spur):
 		out_xforms.append(Transform3D(b, left_p))
-	if not _should_mask_side_point(right_p, false, course, parent_circuit, cutout_spur):
+	if not right_broken and not _should_mask_side_point(right_p, false, course, parent_circuit, cutout_spur):
 		out_xforms.append(Transform3D(b, right_p))
 
 

@@ -31,6 +31,7 @@ vec3 shade_track_plastic(
 	vec3 vtx_color,
 	vec2 uv,
 	vec3 cam_pos,
+	float stress_amount,
 	out float out_fresnel
 ) {
 	vec3 N = track_safe_norm(world_normal, vec3(0.0, 1.0, 0.0));
@@ -41,6 +42,9 @@ vec3 shade_track_plastic(
 	vec3 base_col = albedo_color * vtx_color;
 	if (use_tex > 0.5) {
 		base_col *= texture(albedo_tex, uv).rgb;
+		if (stress_amount > 0.001) {
+			base_col = mix(base_col, vec3(0.93, 0.90, 0.87), stress_amount * 0.76);
+		}
 	}
 
 	float hemi = N.y * 0.5 + 0.5;

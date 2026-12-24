@@ -186,12 +186,18 @@ static func _compute_edge_avoidance_force(
 		return
 
 	var active_left: float = sample.width_offset - sample.half_width
+	var active_right: float = sample.width_offset + sample.half_width
+	var eff_min_b: float = maxf(min_lat_left, active_left + 0.36)
+	var eff_max_b: float = minf(max_lat_right, active_right - 0.36)
+	if eff_max_b < eff_min_b:
+		eff_min_b = sample.width_offset - 0.06
+		eff_max_b = sample.width_offset + 0.06
 	var eff_lanes: int = clampi(roundi(sample.half_width / 0.7), 1, 10)
 	var lane_w: float = (sample.half_width * 2.0) / float(eff_lanes)
-	var inner_span: float = maxf(0.2, max_lat_right - min_lat_left)
+	var inner_span: float = maxf(0.2, eff_max_b - eff_min_b)
 	var edge_margin: float = minf(lane_w * 0.85, inner_span * 0.42)
-	var dist_right: float = maxf(0.0, max_lat_right - racer.lateral)
-	var dist_left: float = maxf(0.0, racer.lateral - min_lat_left)
+	var dist_right: float = maxf(0.0, eff_max_b - racer.lateral)
+	var dist_left: float = maxf(0.0, racer.lateral - eff_min_b)
 	var min_edge_dist: float = minf(dist_left, dist_right)
 	var edge_urgency: float = clampf(1.0 - min_edge_dist / maxf(0.14, edge_margin), 0.0, 1.0)
 
@@ -227,6 +233,31 @@ static func _compute_edge_avoidance_force(
 				funnel_min = a_left
 				funnel_max = a_right
 				funnel_urgency = clampf(outside / 1.4, 0.25, 1.0) * (0.45 + skill * 0.55)
+
+	var hazard_ahead: bool = false
+	var hazard_urgency: float = 0.0
+	var upcoming_hazard: SimTypes.TrackHazardData = null
+	if course != null and not course.hazards.is_empty():
+		var haz_look: float = clampf(5.0 + skill * 14.0 + racer.speed * 0.20, 6.0, 24.0)
+		var best_dist: float = haz_look + 1.0
+		for h in course.hazards:
+			var ds_h: float = h.s_start - racer.s
+			if course.is_closed_loop and course.total_length > 1e-4 and ds_h < -course.total_length * 0.5:
+				ds_h += course.total_length
+			if h.s_end < racer.s and ds_h < 0.0:
+				continue
+			if ds_h > haz_look:
+				continue
+			var pad_h: float = 0.46 if h.is_cutout() else 0.30
+			if racer.lateral >= h.lat_left - pad_h and racer.lateral <= h.lat_right + pad_h:
+				var prio_dist: float = maxf(0.0, ds_h) * (0.65 if h.is_cutout() else 1.25)
+				if prio_dist < best_dist:
+					best_dist = prio_dist
+					upcoming_hazard = h
+					hazard_ahead = true
+		if hazard_ahead and upcoming_hazard != null:
+			var base_urg: float = 0.92 if upcoming_hazard.is_cutout() else 0.52
+			hazard_urgency = base_urg * (0.38 + skill * 0.62)
 
 	var n: int = all_racers.size()
 	var grid: Array[StartingGrid.GridRacerState] = scratch.grid_racers
@@ -281,14 +312,14 @@ static func _compute_edge_avoidance_force(
 				near_count += 1
 				if ds > 0.8 and ds < 9.5 and absf(other.lateral - racer.lateral) < 0.82:
 					blocked_ahead = true
-		if edge_urgency <= 0.01 and not blocked_ahead and not funnel_ahead:
+		if edge_urgency <= 0.01 and not blocked_ahead and not funnel_ahead and not hazard_ahead:
 			racer.ai_lane_target = lerpf(racer.ai_lane_target, racer.lateral, minf(1.0, dt * 2.2))
 			scratch.edge_avoid_force = 0.0
 			scratch.edge_steering_active = false
 			return
 
-	var safe_min: float = min_lat_left + minf(0.18, inner_span * 0.15)
-	var safe_max: float = max_lat_right - minf(0.18, inner_span * 0.15)
+	var safe_min: float = eff_min_b + minf(0.18, inner_span * 0.15)
+	var safe_max: float = eff_max_b - minf(0.18, inner_span * 0.15)
 	var best_target: float = sample.width_offset
 
 	if eff_lanes > 1:
@@ -319,7 +350,12 @@ static func _compute_edge_avoidance_force(
 					funnel_penalty = (funnel_min - cand_lat) * (4.0 + skill * 6.0)
 				elif cand_lat > funnel_max:
 					funnel_penalty = (cand_lat - funnel_max) * (4.0 + skill * 6.0)
-			var score: float = scratch.lane_occ[l] + outer_penalty + move_penalty + funnel_penalty
+			var hazard_penalty: float = 0.0
+			if hazard_ahead and upcoming_hazard != null:
+				var h_pad: float = 0.50 if upcoming_hazard.is_cutout() else 0.34
+				if cand_lat >= upcoming_hazard.lat_left - h_pad and cand_lat <= upcoming_hazard.lat_right + h_pad:
+					hazard_penalty = (24.0 if upcoming_hazard.is_cutout() else 9.0) * (0.45 + skill * 0.75)
+			var score: float = scratch.lane_occ[l] + outer_penalty + move_penalty + funnel_penalty + hazard_penalty
 			if score < best_score:
 				best_score = score
 				best_target = cand_lat
@@ -327,15 +363,65 @@ static func _compute_edge_avoidance_force(
 	if funnel_ahead:
 		best_target = clampf(best_target, funnel_min, funnel_max)
 
-	var target_blend: float = (2.8 + skill * 3.2) if funnel_ahead else 4.5
+	var target_blend: float = (2.8 + skill * 3.2) if (funnel_ahead or hazard_ahead) else 4.5
 	racer.ai_lane_target = lerpf(racer.ai_lane_target, best_target, minf(1.0, dt * target_blend))
 	var lat_err: float = racer.ai_lane_target - racer.lateral
-	var authority: float = maxf(edge_urgency, maxf(funnel_urgency, 0.45 if blocked_ahead else 0.0))
+	var authority: float = maxf(edge_urgency, maxf(funnel_urgency, maxf(hazard_urgency, 0.45 if blocked_ahead else 0.0)))
 	var desired_vel: float = clampf(lat_err * 2.2, -3.4, 3.4)
 	var raw_force: float = (desired_vel - racer.lateral_vel * 0.45) * (2.6 + authority * 3.2) * cfg.edge_avoidance
 	var cap: float = 6.5 * cfg.edge_avoidance
 	scratch.edge_avoid_force = clampf(raw_force, -cap, cap)
 	scratch.edge_steering_active = true
+
+
+static func _apply_pothole_effect(
+	racer: StartingGrid.GridRacerState,
+	pothole: SimTypes.TrackHazardData,
+	flat_lat: float,
+	dt: float
+) -> void:
+	var sev: float = clampf(pothole.severity, 0.35, 1.0)
+	var spd: float = racer.speed
+	if spd < 11.0:
+		racer.speed = maxf(1.5, spd * (1.0 - 0.35 * sev * dt))
+	elif spd < 20.0:
+		racer.speed = maxf(2.0, spd * (1.0 - 0.72 * sev * dt))
+	else:
+		racer.speed = maxf(3.0, spd * (1.0 - 1.15 * sev * dt))
+
+	if racer.hazard_hit_cooldown > 0.0:
+		return
+	racer.hazard_hit_cooldown = 0.38
+
+	var hole_center: float = (pothole.lat_left + pothole.lat_right) * 0.5
+	var rel_lat: float = flat_lat - hole_center
+	var kick_side: float = -1.0 if rel_lat < -0.04 else (1.0 if rel_lat > 0.04 else (-1.0 if ((pothole.edge_seed ^ absi(racer.id.hash())) & 1) == 0 else 1.0))
+
+	if spd < 11.0:
+		# Slow: dull bump + subtle pitch nod + mild rumble.
+		racer.normal_vel -= 0.45 * sev
+		racer.pitch_vel -= 0.90 * sev
+		racer.wall_scrub = maxf(racer.wall_scrub, 0.25 * sev)
+	elif spd < 20.0:
+		# Medium: noticeable jolt/rebound, slight sideways tug, roll/yaw wobble.
+		racer.normal_vel += 1.05 * sev
+		racer.pitch_vel -= 1.85 * sev
+		racer.roll_vel += kick_side * 1.9 * sev
+		racer.yaw_vel += kick_side * 1.1 * sev
+		racer.lateral_vel += kick_side * 1.65 * sev
+		racer.speed *= lerpf(0.96, 0.92, sev)
+		racer.wall_scrub = maxf(racer.wall_scrub, 0.55 * sev)
+	else:
+		# Fast ("entire shebang"): sharp hop, heavy speed loss, swerve kick, brief spin-out risk.
+		racer.normal_vel += 2.65 * sev
+		racer.pitch_vel -= 3.2 * sev
+		racer.roll_vel += kick_side * 3.6 * sev
+		racer.yaw_vel += kick_side * 2.4 * sev
+		racer.lateral_vel += kick_side * (3.1 + 1.5 * sev)
+		racer.speed *= lerpf(0.86, 0.78, sev)
+		racer.wall_scrub = maxf(racer.wall_scrub, 0.90)
+		if sev > 0.62:
+			racer.spin_out_timer = maxf(racer.spin_out_timer, 0.28 * sev)
 
 
 static func _apply_lateral_and_rail_physics(
@@ -647,11 +733,16 @@ static func _step_on_track_suspension_and_pose(
 			var post_bounds: Vector2 = TrackGeometry.compute_lateral_bounds_into(
 				updated, cfg.rail_height, post_body_hw, scratch.rail_geo
 			)
-			if racer.lateral > post_bounds.y:
+			var post_broken: int = (
+				TrackHazards.get_broken_side_mask(course.hazards, racer.s)
+				if (not updated.is_loop and not course.hazards.is_empty())
+				else 0
+			)
+			if (post_broken & 2) == 0 and racer.lateral > post_bounds.y:
 				racer.lateral = post_bounds.y
 				if racer.lateral_vel > 0.0:
 					racer.lateral_vel = 0.0
-			elif racer.lateral < post_bounds.x:
+			elif (post_broken & 1) == 0 and racer.lateral < post_bounds.x:
 				racer.lateral = post_bounds.x
 				if racer.lateral_vel < 0.0:
 					racer.lateral_vel = 0.0
@@ -791,7 +882,20 @@ static func step_grid_racer_physics(
 	if has_hint:
 		sc.sample_hints[racer_idx] = hint_lo
 
-	if sample.is_gap:
+	racer.hazard_hit_cooldown = maxf(0.0, racer.hazard_hit_cooldown - dt)
+	var hazard_cutout_hit: bool = false
+	if not sample.is_gap and not sample.is_loop and not course.hazards.is_empty():
+		var h_bank_eff: float = sample.bank_angle
+		var h_cos_b: float = maxf(0.55, cos(h_bank_eff))
+		var h_flat_lat: float = racer.lateral * h_cos_b
+		if TrackHazards.is_cutout_at(course.hazards, racer.s, h_flat_lat):
+			hazard_cutout_hit = true
+		else:
+			var pothole: SimTypes.TrackHazardData = TrackHazards.find_pothole_at(course.hazards, racer.s, h_flat_lat)
+			if pothole != null:
+				_apply_pothole_effect(racer, pothole, h_flat_lat, dt)
+
+	if sample.is_gap or hazard_cutout_hit:
 		var launch_vel: Vector3 = (
 			sample.tangent * racer.speed
 			+ sample.right * racer.lateral_vel
@@ -941,6 +1045,12 @@ static func step_grid_racer_physics(
 	)
 	var min_lat_left: float = lat_bounds.x
 	var max_lat_right: float = lat_bounds.y
+	if not sample.is_loop and not course.hazards.is_empty():
+		var broken_mask: int = TrackHazards.get_broken_side_mask(course.hazards, racer.s)
+		if (broken_mask & 1) != 0:
+			min_lat_left = -1e9
+		if (broken_mask & 2) != 0:
+			max_lat_right = 1e9
 
 	_apply_lateral_and_rail_physics(
 		racer,

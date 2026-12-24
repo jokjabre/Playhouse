@@ -565,7 +565,7 @@ static func generate_course(
 	if topology == "circuit":
 		return TrackCircuitBuilder.build_circuit(
 			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty, true, endcap,
-			min_length, max_length, effective_elev, custom_cfg.narrowings
+			min_length, max_length, effective_elev, custom_cfg.narrowings, custom_cfg.holes, custom_cfg.broken_track
 		)
 
 	if topology == "endless":
@@ -573,7 +573,8 @@ static func generate_course(
 
 	if blueprint != null and blueprint.uses_spatial_routing():
 		return TrackRouter.build_routed_course(
-			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty, endcap, custom_cfg.narrowings
+			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty, endcap,
+			custom_cfg.narrowings, custom_cfg.holes, custom_cfg.broken_track
 		)
 
 	var rng := DeterministicRng.new(p_seed)
@@ -651,6 +652,16 @@ static func generate_course(
 		start_gate_s + 14.0,
 		built_course.total_length - 28.0
 	)
+	TrackHazards.apply_hazards(
+		built_course,
+		0,
+		custom_cfg.holes,
+		custom_cfg.broken_track,
+		p_seed,
+		false,
+		start_gate_s + 16.0,
+		built_course.total_length - 30.0
+	)
 	_apply_endcap_postprocess(built_course, endcap)
 	_stamp_open_blueprint_metadata(built_course, blueprint, endcap)
 	return built_course
@@ -715,7 +726,9 @@ static func resolve_course(
 			min_length,
 			max_length,
 			effective_elev,
-			custom_track.narrowings if custom_track != null else 4
+			custom_track.narrowings if custom_track != null else 4,
+			custom_track.holes if custom_track != null else 4,
+			custom_track.broken_track if custom_track != null else 4
 		)
 
 	if topology == "endless":

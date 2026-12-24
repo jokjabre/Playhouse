@@ -179,6 +179,28 @@ If an external 3D model is ever required:
   `sample_track_frame_into` skips `half_width`, `width_offset`, `bank_angle`,
   and `is_loop`.
 
+### Track Surface Shading & Broken-Side Hazard Parity
+
+- On textured track floor decks (`use_tex = 1.0`), `vtx_color.rgb` multiplies
+  `albedo_tex`, and `COLOR.a` drives `v_stress = (1.0 - COLOR.a) * use_tex`
+  in `track_surface_opaque.gdshader` and `track_surface_clear.gdshader`
+  (blending toward pale bent plastic in `track_surface_common.gdshaderinc`).
+  Keep `COLOR.a = 1.0` on intact floor vertices; rails (`use_tex = 0.0`) are
+  gated off so their existing `0.44..0.65` vertex alpha stays unaffected.
+- Any feature that removes a track side edge (e.g., `broken_left` /
+  `broken_right`) must mask all three layers together:
+  - Guardrails (`TrackHazardMesh.append_rails_with_hazards`)
+  - Support pylons (`TrackMeshBuilder._collect_chunk_props`)
+  - Upper safety barrier & posts (`TrackMeshBuilder._append_fence_side_masked`
+    and `_append_fence_posts_at_sample_masked`, covering both translucent
+    ribbon and opaque-bar modes)
+- Keep boundary lookups inclusive on `[lo_s, hi_s]`
+  (`TrackHazards.find_broken_edge_s`) so cut guardrails and fences meet
+  `s_start` / `s_end` flush when a sample lands on a hazard boundary.
+- Keep `TrackHazardMesh.append_floor_with_hazards` flushing consecutive
+  intact spans through `TrackMeshBuilder._append_closed_floor_run` rather
+  than emitting unshared per-quad strips across untouched road.
+
 ## 3. Cross-Runtime Extension Checklists
 
 ### Adding or Modifying a Vehicle Chassis ID
