@@ -111,35 +111,15 @@ static func _append_part_accum(dst: EmergencyParts.PartAccum, src: EmergencyPart
 
 static func _add_sport_underbody_and_fenders(b: EmergencyParts.ChassisBuckets, body_width: float) -> void:
 	var hw := b.hardware
-	hw.add_box(Vector3(0.0, 0.125, 0.0), Vector3(0.58, 0.075, 1.32), EmergencyParts.COL_CHROME)
-	hw.add_box(Vector3(0.0, 0.095, 0.62), Vector3(0.62, 0.035, 0.16), EmergencyParts.COL_DARK_TRIM)
-	hw.add_box(Vector3(0.0, 0.11, -0.62), Vector3(0.56, 0.06, 0.14), EmergencyParts.COL_DARK_TRIM)
+	# Keep rocker skirt proud of body_width, front splitter proud of skirt, and length clear of body rear faces.
+	hw.add_box(Vector3(0.0, 0.125, 0.0), Vector3(body_width + 0.04, 0.075, 1.30), EmergencyParts.COL_CHROME)
+	hw.add_box(Vector3(0.0, 0.095, 0.62), Vector3(body_width + 0.08, 0.035, 0.16), EmergencyParts.COL_DARK_TRIM)
+	hw.add_box(Vector3(0.0, 0.11, -0.62), Vector3(body_width + 0.02, 0.06, 0.14), EmergencyParts.COL_DARK_TRIM)
 
 	var ex_xf := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
 	for side in [-1.0, 1.0]:
 		ex_xf.origin = Vector3(side * 0.14, 0.11, -0.68)
 		hw.add_cylinder(0.032, 0.032, 0.12, 8, EmergencyParts.COL_CHROME, ex_xf)
-
-	# Sculpted arched wheel-flare fenders.
-	var fender_pts := PackedVector2Array([
-		Vector2(-0.18, -0.065),
-		Vector2(-0.15, 0.02),
-		Vector2(-0.08, 0.072),
-		Vector2(0.0, 0.092),
-		Vector2(0.08, 0.072),
-		Vector2(0.15, 0.02),
-		Vector2(0.18, -0.065),
-		Vector2(0.13, -0.065),
-		Vector2(0.08, 0.018),
-		Vector2(0.0, 0.035),
-		Vector2(-0.08, 0.018),
-		Vector2(-0.13, -0.065),
-	])
-	var f_x: float = body_width * 0.5 + 0.005
-	b.paint.add_extruded_zy_profile(fender_pts, 0.085, 0.012, Color.WHITE, Vector3(-f_x, 0.225, 0.41))
-	b.paint.add_extruded_zy_profile(fender_pts, 0.085, 0.012, Color.WHITE, Vector3(f_x, 0.225, 0.41))
-	b.paint.add_extruded_zy_profile(fender_pts, 0.090, 0.012, Color.WHITE, Vector3(-(f_x + 0.01), 0.24, -0.40))
-	b.paint.add_extruded_zy_profile(fender_pts, 0.090, 0.012, Color.WHITE, Vector3(f_x + 0.01, 0.24, -0.40))
 
 
 static func _add_sport_cabin(
@@ -170,9 +150,9 @@ static func _add_sport_cabin(
 
 	var pillar_side_x: float = cabin_w * 0.5 + 0.015
 	for side in [-1.0, 1.0]:
-		var a_xf := Transform3D(Basis(Vector3.RIGHT, a_rot_x), Vector3(side * pillar_side_x, 0.385, a_z))
+		var a_xf := Transform3D(Basis(Vector3.RIGHT, -a_rot_x), Vector3(side * pillar_side_x, 0.385, a_z))
 		b.paint.add_box(Vector3.ZERO, Vector3(0.026, 0.23, 0.028), Color.WHITE, a_xf)
-		var c_xf := Transform3D(Basis(Vector3.RIGHT, c_rot_x), Vector3(side * pillar_side_x, 0.385, c_z))
+		var c_xf := Transform3D(Basis(Vector3.RIGHT, -c_rot_x), Vector3(side * pillar_side_x, 0.385, c_z))
 		b.paint.add_box(Vector3.ZERO, Vector3(0.026, 0.23, 0.028), Color.WHITE, c_xf)
 		b.hardware.add_box(Vector3(side * (pillar_side_x + 0.004), 0.39, b_z), Vector3(0.024, 0.18, 0.026), EmergencyParts.COL_DARK_TRIM)
 
@@ -238,7 +218,7 @@ static func _build_apex_proto_parts(b: EmergencyParts.ChassisBuckets) -> void:
 		Vector2(-0.44, 0.41),
 		Vector2(-0.57, 0.28),
 	])
-	_add_sport_cabin(b, cabin_pts, 0.40, 0.495, -0.10, 0.34, 0.20, 0.65, -0.41, -0.68, -0.10)
+	_add_sport_cabin(b, cabin_pts, 0.40, 0.495, -0.10, 0.34, 0.20, 0.88, -0.41, -0.96, -0.10)
 
 	# Signature dorsal shark fin + rear prototype race wing.
 	b.accent.add_box(Vector3(0.0, 0.42, -0.44), Vector3(0.03, 0.13, 0.26), Color.WHITE, Transform3D.IDENTITY, ACCENT_UV)

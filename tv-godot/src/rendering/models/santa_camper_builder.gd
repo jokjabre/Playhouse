@@ -69,6 +69,25 @@ static func _add_underbody_and_exhaust(b: EmergencyParts.ChassisBuckets) -> void
 		hw.add_cylinder(0.028, 0.028, 0.12, 8, EmergencyParts.COL_CHROME, ex_xf)
 
 
+static func _make_wheel_arch_profile(
+	inner_r: float,
+	outer_r: float,
+	half_span_deg: float,
+	segs: int
+) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var span: float = deg_to_rad(half_span_deg)
+	for i in range(segs + 1):
+		var t: float = float(i) / float(segs)
+		var ang: float = lerpf(-span, span, t)
+		pts.append(Vector2(sin(ang) * outer_r, cos(ang) * outer_r))
+	for i in range(segs, -1, -1):
+		var t: float = float(i) / float(segs)
+		var ang: float = lerpf(-span, span, t)
+		pts.append(Vector2(sin(ang) * inner_r, cos(ang) * inner_r))
+	return pts
+
+
 static func _add_main_body_and_fenders(b: EmergencyParts.ChassisBuckets) -> void:
 	# Continuous beveled ZY profile with true wheel-arch cutouts, rounded retro hood, and tall rear camper box.
 	var body_pts := PackedVector2Array([
@@ -110,26 +129,14 @@ static func _add_main_body_and_fenders(b: EmergencyParts.ChassisBuckets) -> void
 	])
 	b.paint.add_extruded_zy_profile(hood_pts, 0.36, 0.022, Color.WHITE)
 
-	# Sculpted diecast flared wheel-arch fender lips framing front & rear wheels cleanly.
-	var fender_pts := PackedVector2Array([
-		Vector2(-0.195, -0.085),
-		Vector2(-0.165, 0.015),
-		Vector2(-0.095, 0.078),
-		Vector2(0.0, 0.098),
-		Vector2(0.095, 0.078),
-		Vector2(0.165, 0.015),
-		Vector2(0.195, -0.085),
-		Vector2(0.145, -0.085),
-		Vector2(0.090, 0.020),
-		Vector2(0.0, 0.040),
-		Vector2(-0.090, 0.020),
-		Vector2(-0.145, -0.085),
-	])
+	# Sculpted diecast flared wheel-arch fender lips clearing actual front/rear tire radii.
+	var front_fender_pts := _make_wheel_arch_profile(0.177, 0.219, 82.0, 5)
+	var rear_fender_pts := _make_wheel_arch_profile(0.190, 0.232, 82.0, 5)
 	var f_x: float = BODY_W * 0.5 + 0.012
-	b.paint.add_extruded_zy_profile(fender_pts, 0.082, 0.012, Color.WHITE, Vector3(-f_x, 0.268, 0.41))
-	b.paint.add_extruded_zy_profile(fender_pts, 0.082, 0.012, Color.WHITE, Vector3(f_x, 0.268, 0.41))
-	b.paint.add_extruded_zy_profile(fender_pts, 0.088, 0.012, Color.WHITE, Vector3(-(f_x + 0.008), 0.285, -0.40))
-	b.paint.add_extruded_zy_profile(fender_pts, 0.088, 0.012, Color.WHITE, Vector3(f_x + 0.008, 0.285, -0.40))
+	b.paint.add_extruded_zy_profile(front_fender_pts, 0.082, 0.012, Color.WHITE, Vector3(-f_x, 0.165, 0.41))
+	b.paint.add_extruded_zy_profile(front_fender_pts, 0.082, 0.012, Color.WHITE, Vector3(f_x, 0.165, 0.41))
+	b.paint.add_extruded_zy_profile(rear_fender_pts, 0.088, 0.012, Color.WHITE, Vector3(-(f_x + 0.008), 0.180, -0.40))
+	b.paint.add_extruded_zy_profile(rear_fender_pts, 0.088, 0.012, Color.WHITE, Vector3(f_x + 0.008, 0.180, -0.40))
 
 	# Cab roof cap seamlessly bridging rear camper roof to front cab arch.
 	b.paint.add_box(Vector3(0.0, 0.618, 0.18), Vector3(0.58, 0.048, 0.30), Color.WHITE)

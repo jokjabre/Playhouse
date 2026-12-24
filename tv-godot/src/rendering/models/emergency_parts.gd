@@ -561,9 +561,10 @@ static func attach_standalone_lightbar(
 
 
 static func _add_underbody(hw: PartAccum, y_offset: float, width: float) -> void:
-	hw.add_box(Vector3(0.0, 0.125 + y_offset, 0.0), Vector3(width, 0.075, 1.32), COL_CHROME)
-	hw.add_box(Vector3(0.0, 0.11 + y_offset, 0.64), Vector3(width + 0.04, 0.04, 0.14), COL_DARK_TRIM)
-	hw.add_box(Vector3(0.0, 0.11 + y_offset, -0.64), Vector3(width, 0.06, 0.14), COL_DARK_TRIM)
+	# Step underbody, front splitter, and rear diffuser in X and Z so no faces are coplanar.
+	hw.add_box(Vector3(0.0, 0.125 + y_offset, 0.0), Vector3(width + 0.02, 0.075, 1.30), COL_CHROME)
+	hw.add_box(Vector3(0.0, 0.11 + y_offset, 0.63), Vector3(width + 0.06, 0.04, 0.12), COL_DARK_TRIM)
+	hw.add_box(Vector3(0.0, 0.11 + y_offset, -0.64), Vector3(width - 0.04, 0.06, 0.14), COL_DARK_TRIM)
 	var ex_xf := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
 	for side in [-1.0, 1.0]:
 		ex_xf.origin = Vector3(side * 0.15, 0.11 + y_offset, -0.69)
@@ -672,8 +673,6 @@ static func _build_monster_truck(b: ChassisBuckets) -> Dictionary:
 		b.hardware.add_cylinder(0.028, 0.028, 0.26, 8, COL_CHROME, bar_xf)
 		slant_xf.origin = Vector3(side * 0.24, 0.58, -0.34)
 		b.hardware.add_cylinder(0.028, 0.028, 0.26, 8, COL_CHROME, slant_xf)
-		b.accent.add_box(Vector3(side * 0.34, 0.37, 0.41), Vector3(0.07, 0.09, 0.36), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
-		b.accent.add_box(Vector3(side * 0.34, 0.37, -0.40), Vector3(0.07, 0.09, 0.36), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
 		b.hardware.add_box(Vector3(side * 0.35, 0.54, 0.22), Vector3(0.04, 0.06, 0.04), COL_DARK_TRIM)
 
 	var cross_xf := Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.0, 0.72, -0.24))

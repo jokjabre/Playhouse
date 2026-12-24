@@ -146,6 +146,8 @@ export function VisualThemePicker({
               {currentHex}
             </span>
             <input
+              id="studio-track-color-custom"
+              name="trackColorCustom"
               type="color"
               data-testid="studio-track-color-custom"
               aria-label="Custom track color"

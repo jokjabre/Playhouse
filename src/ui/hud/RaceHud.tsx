@@ -178,6 +178,16 @@ export function RaceHud(props: RaceHudProps) {
     onUserInteract,
   });
 
+  const hideBar = cleanTvView && !controlsVisible;
+
+  useEffect(() => {
+    if (!hideBar) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest('[data-hud-controls="true"]')) {
+      active.blur();
+    }
+  }, [hideBar]);
+
   if (cleanRecordingMode) {
     return null;
   }
@@ -202,7 +212,6 @@ export function RaceHud(props: RaceHudProps) {
   };
 
   const showCountdown = !autoPilot && countdownNum > 0;
-  const hideBar = cleanTvView && !controlsVisible;
   const isDrivingManual = driveMode !== 'auto';
 
   return (

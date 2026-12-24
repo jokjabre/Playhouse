@@ -247,6 +247,8 @@ export function GarageDrawer({
               #{safeIndex + 1}
             </span>
             <input
+              id="garage-car-name"
+              name="carName"
               type="text"
               data-testid="garage-car-name"
               aria-label="Car name"
@@ -425,6 +427,8 @@ export function GarageDrawer({
                     <Pipette className="w-3 h-3 text-slate-300 shrink-0" />
                     <span>Custom</span>
                     <input
+                      id="garage-body-paint-custom"
+                      name="bodyPaintCustom"
                       type="color"
                       aria-label="Custom body paint color"
                       value={activeSlot.paintHex}
@@ -481,6 +485,8 @@ export function GarageDrawer({
                     <Pipette className="w-3 h-3 text-slate-300 shrink-0" />
                     <span>Custom</span>
                     <input
+                      id="garage-accent-color-custom"
+                      name="accentColorCustom"
                       type="color"
                       aria-label="Custom accent color"
                       value={activeSlot.accentHex}

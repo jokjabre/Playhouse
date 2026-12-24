@@ -110,6 +110,8 @@ export function SeedLockControl({
 
       <div className="flex items-center gap-1.5">
         <input
+          id="workshop-track-seed"
+          name="trackSeed"
           type="text"
           inputMode="numeric"
           aria-label="Enter track seed"
