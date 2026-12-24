@@ -110,6 +110,11 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
   `track_surface_clear.gdshader` (rails are gated off so their
   translucency stays unaffected). Keep intact floor vertices at full
   alpha.
+- **Clear-track depth writes:** Godot ignores `depth_draw_opaque` on
+  spatial shaders that assign `ALPHA` in `fragment()`. On closed,
+  multi-sided translucent meshes like `track_surface_clear.gdshader`,
+  use `depth_draw_always` instead of `depth_draw_never` so underside and
+  side faces cannot overdraw across the top deck on curved angles.
 - Any feature that removes a track side edge must mask all three layers
   together:
   - Guardrails (`TrackHazardMesh.append_rails_with_hazards`)

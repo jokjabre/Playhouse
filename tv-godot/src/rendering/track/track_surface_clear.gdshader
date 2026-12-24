@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, cull_back, depth_draw_never, fog_disabled;
+render_mode unshaded, cull_back, depth_draw_always, fog_disabled;
 
 #include "res://src/rendering/track/track_surface_common.gdshaderinc"
 

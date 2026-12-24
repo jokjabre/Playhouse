@@ -222,7 +222,11 @@ class _SegmentDispatcher extends RefCounted:
 		var steps: int = maxi(18, int(ceil(arc_len / 0.6)))
 		var dy: float = seg.delta_y
 		var max_safe_bank_rad: float = atan(1.65 / maxf(1.4, half_width))
-		var max_bank: float = minf(deg_to_rad(seg.bank_deg), max_safe_bank_rad)
+		# Ensure short turns don't slam wide decks into steep vertical bank kinks.
+		const MIN_BANK_RAMP_M: float = 8.0
+		var ramp_frac: float = clampf(MIN_BANK_RAMP_M / arc_len, 0.22, 0.50)
+		var bank_len_scale: float = clampf((arc_len * 0.5) / MIN_BANK_RAMP_M, 0.0, 1.0)
+		var max_bank: float = minf(deg_to_rad(seg.bank_deg), max_safe_bank_rad) * bank_len_scale
 
 		var center_x: float = start_pos.x + turn_sign * right_x * effective_radius
 		var center_z: float = start_pos.z + turn_sign * right_z * effective_radius
@@ -244,10 +248,10 @@ class _SegmentDispatcher extends RefCounted:
 			var tangent := Vec3Math.safe_normalize(Vector3(tx, dyds, tz), Vector3.UP)
 
 			var bank_factor: float = 1.0
-			if u < 0.22:
-				bank_factor = TrackGeometry.smoothstep01(u / 0.22)
-			elif u > 0.78:
-				bank_factor = TrackGeometry.smoothstep01((1.0 - u) / 0.22)
+			if u < ramp_frac:
+				bank_factor = TrackGeometry.smoothstep01(u / ramp_frac)
+			elif u > 1.0 - ramp_frac:
+				bank_factor = TrackGeometry.smoothstep01((1.0 - u) / ramp_frac)
 
 			var bank: float = max_bank * bank_factor
 			var base_right := Vector3(-sin(cur_yaw), 0.0, cos(cur_yaw))
