@@ -74,36 +74,70 @@ static func compute_input_into(
 	if gr.ai_maneuver_cooldown > 0.0:
 		gr.ai_maneuver_cooldown = maxf(0.0, gr.ai_maneuver_cooldown - dt)
 
+	var look_dist: float = clampf(16.0 + racer.speed * 0.65, 18.0, 44.0)
+	# Priority 1: Survival (cutouts & road narrowings). Zero mixing with tactics.
+	if _apply_survival_override(gr, course, look_dist, res):
+		return res
+
+	# Priority 2: Role tactics (pursuit, evade, drift, traffic weaving).
 	var role: String = gr.role_id
 	var fn: Callable = _role_handlers.get(role, Callable())
 	if fn.is_valid():
 		fn.call(gr, course, all_racers, dt, spatial_index, res)
-	_apply_top_priority_cutout_guard(gr, course, res)
+
+	# Priority 3: Keep resulting tactical steering strictly inside the safe contiguous lane.
+	if TrackHazards._active_cutouts.size() > 0:
+		_clamp_steer_to_safe_interval(gr, course, look_dist, res)
 	return res
 
 
-static func _apply_top_priority_cutout_guard(
+static func _apply_survival_override(
 	racer: StartingGrid.GridRacerState,
 	course: SimTypes.TrackCourseData,
+	look_dist: float,
+	out_input: SimTypes.ControlInputData
+) -> bool:
+	if course == null:
+		return false
+	var safe_info := TrackHazards.find_safe_corridor_ahead(course, racer.s, look_dist, racer.lateral, 0.46)
+	var urgency: float = safe_info.y
+	if urgency <= 0.01:
+		return false
+	var safe_lat: float = safe_info.x
+	var nearest_ds: float = safe_info.z
+	var lat_err: float = safe_lat - racer.lateral
+	# Velocity-damped steering locks onto the safe lane without overshooting into the next edge/hole.
+	out_input.steer = clampf(lat_err * 3.4 - racer.lateral_vel * 0.28, -1.0, 1.0)
+	out_input.tuck = false
+	if nearest_ds < 18.0 and absf(lat_err) > 0.28 and racer.speed > 11.0:
+		out_input.brake = true
+	elif nearest_ds < 24.0 and course.samples.size() > 0:
+		TrackGeometry.sample_track_at_s_into(course, racer.s, _lookahead_sample)
+		var curv_abs: float = absf(_lookahead_sample.curvature_lateral)
+		if curv_abs > 0.012:
+			var max_curve_spd: float = sqrt(15.0 / (curv_abs * 0.56))
+			if racer.speed > max_curve_spd:
+				out_input.brake = true
+	return true
+
+
+static func _clamp_steer_to_safe_interval(
+	racer: StartingGrid.GridRacerState,
+	course: SimTypes.TrackCourseData,
+	look_dist: float,
 	out_input: SimTypes.ControlInputData
 ) -> void:
 	if course == null or course.hazards.is_empty():
 		return
-	var look_dist: float = clampf(16.0 + racer.speed * 0.62, 18.0, 42.0)
-	var safe_info := TrackHazards.find_safe_corridor_ahead(course, racer.s, look_dist, racer.lateral, 0.72)
-	var urgency: float = safe_info.y
-	if urgency <= 0.01:
+	if absf(out_input.steer) < 0.04 and absf(racer.lateral_vel) < 0.15:
 		return
-	var safe_lat: float = safe_info.x
-	var nearest_ds: float = safe_info.z
-	var lat_err: float = safe_lat - racer.lateral
-	var safe_steer: float = clampf(lat_err * 3.2, -1.0, 1.0)
-	# Staying on the road overrides chasing, blocking, PIT-ing, or drifting.
-	var blend_w: float = clampf(0.65 + urgency * 0.35, 0.65, 1.0)
-	out_input.steer = lerpf(out_input.steer, safe_steer, blend_w)
-	out_input.tuck = false
-	if nearest_ds < 14.0 and absf(lat_err) > 0.45 and racer.speed > 13.0:
-		out_input.brake = true
+	var pred_lat: float = racer.lateral + out_input.steer * 1.45 + racer.lateral_vel * 0.14
+	var clamped_lat: float = TrackHazards.clamp_lat_to_safe_interval(
+		course, racer.s, look_dist, racer.lateral, pred_lat, 0.46
+	)
+	if absf(clamped_lat - pred_lat) > 0.08:
+		var safe_err: float = clamped_lat - racer.lateral
+		out_input.steer = clampf(safe_err * 2.8 - racer.lateral_vel * 0.22, -1.0, 1.0)
 
 
 static func _tactic_neutral(
@@ -115,6 +149,7 @@ static func _tactic_neutral(
 	_out_input: SimTypes.ControlInputData
 ) -> void:
 	pass
+
 
 
 static func _sample_safe_bounds(
@@ -325,7 +360,7 @@ static func _tactic_pursuer(
 static func _compute_crowd_gap_steer(
 	racer: StartingGrid.GridRacerState,
 	ignore_target: StartingGrid.GridRacerState,
-	_course: SimTypes.TrackCourseData,
+	course: SimTypes.TrackCourseData,
 	all_racers: Array,
 	loop_len: float,
 	bounds: Vector2
@@ -346,13 +381,24 @@ static func _compute_crowd_gap_steer(
 	if not blocker_ahead:
 		return 0.0
 
-	# Evaluate 7 evenly-spaced lateral probes (including outer shoulders) and pick the widest clear gap.
-	var span: float = maxf(0.5, bounds.y - bounds.x)
+	var haz_look: float = clampf(16.0 + racer.speed * 0.65, 18.0, 44.0)
+	var safe_lo: float = bounds.x
+	var safe_hi: float = bounds.y
+	if course != null and not course.hazards.is_empty() and TrackHazards._active_cutouts.size() > 0:
+		var interval := TrackHazards.get_safe_interval_ahead(course, racer.s, haz_look, racer.lateral, bounds.x, bounds.y, 0.46)
+		safe_lo = interval.x
+		safe_hi = interval.y
+		if safe_hi - safe_lo < 0.15:
+			return 0.0
+
+	var span: float = maxf(0.25, safe_hi - safe_lo)
 	var best_lat: float = racer.lateral
 	var best_cost: float = INF
-	for s_idx in range(7):
-		var frac: float = float(s_idx) / 6.0
-		var probe_lat: float = bounds.x + frac * span
+	var found_clear: bool = false
+	const PROBES: int = 5
+	for s_idx in range(PROBES):
+		var frac: float = float(s_idx) / float(PROBES - 1)
+		var probe_lat: float = safe_lo + frac * span
 		var occ_cost: float = 0.0
 		for i in range(all_racers.size()):
 			var cand := all_racers[i] as StartingGrid.GridRacerState
@@ -372,7 +418,10 @@ static func _compute_crowd_gap_steer(
 		if total_cost < best_cost:
 			best_cost = total_cost
 			best_lat = probe_lat
+			found_clear = true
 
+	if not found_clear:
+		return 0.0
 	var delta: float = best_lat - racer.lateral
 	if absf(delta) < 0.08:
 		return 0.0
@@ -429,8 +478,9 @@ static func _tactic_evader(
 	else:
 		desired_lat = maxf(bounds.x, minf(racer.lateral - 1.0, nearest_pursuer.lateral - 2.15))
 	if absf(desired_lat - racer.lateral) < 0.25 and absf(racer.lateral - mid_lat) > half_span * 0.78:
-		# Cut decisively back toward open road if trapped against the barrier.
-		desired_lat = mid_lat - signf(racer.lateral - mid_lat) * half_span * 0.72
+		var escape_lat: float = mid_lat - signf(racer.lateral - mid_lat) * half_span * 0.72
+		if course == null or TrackHazards.is_course_span_clear(course, racer.s, clampf(16.0 + racer.speed * 0.65, 18.0, 44.0), escape_lat):
+			desired_lat = escape_lat
 	var evade_steer: float = clampf((desired_lat - racer.lateral) * 1.65, -1.0, 1.0)
 	if absf(crowd_steer) > 0.25 and best_dist > 3.5:
 		out_input.steer = clampf(lerpf(evade_steer, crowd_steer, 0.55), -1.0, 1.0)
@@ -454,14 +504,8 @@ static func _tactic_drifter(
 		look_s = fposmod(look_s, course.total_length)
 	TrackGeometry.sample_track_at_s_into(course, look_s, _lookahead_sample)
 	var curv: float = _lookahead_sample.curvature_lateral
-	var half_w: float = maxf(0.65, _lookahead_sample.half_width - 0.65)
-	var rel_lat: float = racer.lateral - _lookahead_sample.width_offset
 	if absf(curv) > 0.008:
-		var corner_steer: float = clampf(curv * 20.0, -1.0, 1.0)
-		var edge_guard: float = -clampf(rel_lat / half_w, -1.0, 1.0) * 0.35
-		out_input.steer = clampf(corner_steer + edge_guard, -1.0, 1.0)
-	else:
-		out_input.steer = clampf(-rel_lat * 0.35, -0.45, 0.45)
+		out_input.steer = clampf(curv * 20.0, -1.0, 1.0)
 
 
 static func _tactic_overtaker(

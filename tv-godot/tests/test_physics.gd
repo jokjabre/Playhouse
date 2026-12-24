@@ -471,10 +471,56 @@ func _test_edge_avoidance_and_rubber_banding(assert_fn: Callable) -> void:
 	passive_cfg.side_slide_scale = 0.0
 	passive_cfg.edge_avoidance = 0.0
 
+	# Clear-cut AI rule: intact outer guardrails on a clean straight do NOT push cars back toward the middle.
+	var clean_custom := TrackPresets.get_fallback_custom_track()
+	clean_custom.holes = 0
+	clean_custom.broken_track = 0
+	clean_custom.narrowings = 0
+	var clean_course := TrackGenerator.generate_course("highway", clean_custom, 4, 381947, 0)
+	var clean_smp := TrackGeometry.sample_track_at_s(clean_course, 35.0)
+	_place_car_at_sample(steer_car, clean_smp, 14.0, 0.0)
+	_place_car_at_sample(passive_car, clean_smp, 14.0, 0.0)
+	steer_car.lateral = clean_smp.half_width - 0.55
+	steer_car.ai_lane_target = steer_car.lateral
+	passive_car.lateral = clean_smp.half_width - 0.55
+	passive_car.ai_lane_target = passive_car.lateral
+	var stay_inp := SimTypes.ControlInputData.new()
 	for i in range(65):
-		TrackPhysics.step_racer_physics(steer_car, course, input, [steer_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, steer_cfg)
-		TrackPhysics.step_racer_physics(passive_car, course, input, [passive_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, passive_cfg)
-	assert_fn.call(steer_car.lateral < passive_car.lateral - 0.6, "edge_avoidance steers cars inward from outer rail")
+		AiTactics.compute_input_into(steer_car, clean_course, [steer_car], 1.0 / 60.0, null, stay_inp)
+		TrackPhysics.step_racer_physics(steer_car, clean_course, stay_inp, [steer_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, steer_cfg)
+		TrackPhysics.step_racer_physics(passive_car, clean_course, input, [passive_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, passive_cfg)
+	assert_fn.call(
+		absf(steer_car.lateral - passive_car.lateral) < 0.35,
+		"Intact outer rail does not artificially pull car toward middle (steer=%.2f passive=%.2f)" % [steer_car.lateral, passive_car.lateral]
+	)
+
+	# Safe shoulder next to a big center hole stays completely locked on the shoulder (no yank into hole).
+	var hole_c := SimTypes.TrackCourseData.new()
+	hole_c.total_length = 200.0
+	hole_c.track_half_width = 4.2
+	hole_c.track_lanes = 6
+	for k in range(101):
+		var hs := SimTypes.TrackSampleData.new()
+		hs.s = float(k) * 2.0
+		hs.pos = Vector3(0.0, 4.0, hs.s)
+		hs.tangent = Vector3(0.0, 0.0, 1.0)
+		hs.normal = Vector3(0.0, 1.0, 0.0)
+		hs.right = Vector3(-1.0, 0.0, 0.0)
+		hs.half_width = 4.2
+		hole_c.samples.append(hs)
+	var mid_hole := SimTypes.TrackHazardData.new()
+	mid_hole.kind = "hole"; mid_hole.s_start = 40.0; mid_hole.s_end = 50.0
+	mid_hole.lat_left = -2.1; mid_hole.lat_right = 1.6; mid_hole.severity = 0.9
+	hole_c.hazards.append(mid_hole)
+	var shoulder_car := StartingGrid.GridRacerState.new()
+	shoulder_car.id = "sh-1"; shoulder_car.role_id = "pursuer"; shoulder_car.team_id = 1
+	shoulder_car.s = 30.0; shoulder_car.lateral = -3.3; shoulder_car.speed = 24.0
+	var sh_inp := SimTypes.ControlInputData.new()
+	AiTactics.compute_input_into(shoulder_car, hole_c, [shoulder_car], 1.0 / 60.0, null, sh_inp)
+	assert_fn.call(
+		sh_inp.steer <= 0.05,
+		"Car on safe left shoulder next to center hole stays left instead of pulling into hole (steer=%.3f)" % sh_inp.steer
+	)
 
 	# Rubber banding pack clustering (isolated from random hole/broken-edge drops)
 	var rb_cfg := TrackPresets.get_fallback_custom_track()

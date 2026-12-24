@@ -870,3 +870,41 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 		"Pursuit HUD drops to 3/4 after 1 evader elimination (got %s/%s)" % [str(hud_payload.get("aliveCount")), str(hud_payload.get("totalCount"))]
 	)
 
+	# 11. Auto-mode braking cancels rubber band push so cars approaching hazards aren't thrust forward.
+	var rb_inp := SimTypes.ControlInputData.new()
+	rb_inp.drive_mode = "auto"
+	rb_inp.brake = true
+	var rb_scratch := RigidBody.PhysicsScratch.new()
+	rb_scratch.gap_behind_leader = 40.0
+	TrackPhysics._compute_rubber_band_and_min_speed(
+		spd_r, flat_c.samples[0], rb_inp, [spd_r, surv_ev], 10.0, 0.0, cfg_def, rb_scratch, null
+	)
+	assert_fn.call(
+		rb_scratch.rubber_band_push == 0.0,
+		"Auto-mode braking zeroes rubber_band_push completely (got %.2f)" % rb_scratch.rubber_band_push
+	)
+
+	# 12. WaterPhysics rejects sharp curve directly before a cutout for backup respawn.
+	var crv_course := SimTypes.TrackCourseData.new()
+	crv_course.total_length = 200.0
+	crv_course.track_half_width = 4.2
+	crv_course.track_lanes = 6
+	for k in range(101):
+		var cs := SimTypes.TrackSampleData.new()
+		cs.s = float(k) * 2.0
+		cs.pos = Vector3(0.0, 4.0, cs.s)
+		cs.tangent = Vector3(0.0, 0.0, 1.0)
+		cs.normal = Vector3(0.0, 1.0, 0.0)
+		cs.right = Vector3(-1.0, 0.0, 0.0)
+		cs.half_width = 4.2
+		cs.curvature_lateral = 0.025 if (cs.s >= 20.0 and cs.s <= 60.0) else 0.0
+		crv_course.samples.append(cs)
+	var crv_brk := SimTypes.TrackHazardData.new()
+	crv_brk.kind = "broken_left"; crv_brk.s_start = 35.0; crv_brk.s_end = 45.0
+	crv_brk.lat_left = -4.2; crv_brk.lat_right = -1.0; crv_brk.severity = 0.9
+	crv_course.hazards.append(crv_brk)
+	assert_fn.call(
+		not WaterPhysics._has_safe_spawn_corridor(crv_course, 30.0),
+		"_has_safe_spawn_corridor rejects sharp curve directly ahead of cutout"
+	)
+

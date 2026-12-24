@@ -334,6 +334,16 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	var cam_focus: Variant = lead_group.lead_car if use_lead_focus else resolved_focus
 	if cam_focus == null:
 		cam_focus = lead_group.lead_car
+	if (
+		ctx.active_show_car == null
+		and dir.cam_initialized
+		and CameraDirector.is_racer_camera_excluded(cam_focus, ctx.exclude_finished_racers)
+	):
+		pose_out.position = dir.cam_pos
+		pose_out.look_at = dir.look_pos
+		pose_out.up = Vec3Math.safe_normalize(dir.smooth_up, Vector3.UP)
+		pose_out.fov = clampf(dir.smooth_fov, 28.0, 78.0)
+		return pose_out
 	dir.read_racer_kinematics(cam_focus, ctx.course, ctx.interp)
 
 	var is_endless: bool = ctx.course.is_endless_demo if ctx.course != null else false

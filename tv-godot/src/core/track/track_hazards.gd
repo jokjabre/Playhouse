@@ -503,12 +503,87 @@ static func prune_before(hazards: Array[SimTypes.TrackHazardData], min_s: float)
 	hazards.resize(kept)
 
 
+const WHEEL_HALF_TRACK: float = 0.34
+const CUTOUT_CLEAR_PAD: float = 0.56
+const CUTOUT_SOFT_PAD: float = 1.05
+static var _corridor_sample: SimTypes.TrackSampleData = null
+static var _active_cutouts: Array[SimTypes.TrackHazardData] = []
+static var _active_cutout_ds: PackedFloat32Array = PackedFloat32Array()
+static var _active_potholes: Array[SimTypes.TrackHazardData] = []
+
+
+static func _get_corridor_sample() -> SimTypes.TrackSampleData:
+	if _corridor_sample == null:
+		_corridor_sample = SimTypes.TrackSampleData.new()
+	return _corridor_sample
+
+
+## Returns conservative drivable lateral bounds `(min_lat, max_lat)` across `[s, s + look_dist]`,
+## accounting for local road narrowings without adding any artificial pull toward center.
+static func get_envelope_ahead(
+	course: SimTypes.TrackCourseData,
+	s: float,
+	look_dist: float,
+	edge_margin: float = 0.46
+) -> Vector2:
+	if course == null or course.samples.is_empty():
+		return Vector2(-2.2, 2.2)
+	var total_len: float = course.total_length
+	var is_loop: bool = course.is_closed_loop and total_len > 1e-4
+	var smp := _get_corridor_sample()
+	var lo_bound: float = -INF
+	var hi_bound: float = INF
+	for k in range(2):
+		var q_s: float = s + look_dist * (0.40 if k == 0 else 0.80)
+		q_s = fposmod(q_s, total_len) if is_loop else clampf(q_s, 0.0, total_len)
+		TrackGeometry.sample_track_at_s_into(course, q_s, smp)
+		if smp.is_gap or smp.is_loop:
+			continue
+		var hw: float = maxf(0.45, smp.half_width - edge_margin)
+		lo_bound = maxf(lo_bound, smp.width_offset - hw)
+		hi_bound = minf(hi_bound, smp.width_offset + hw)
+	if lo_bound == -INF or hi_bound == INF:
+		var fallback_hw: float = maxf(0.45, course.track_half_width - edge_margin)
+		return Vector2(-fallback_hw, fallback_hw)
+	if hi_bound < lo_bound:
+		var mid: float = (lo_bound + hi_bound) * 0.5
+		return Vector2(mid - 0.08, mid + 0.08)
+	return Vector2(lo_bound, hi_bound)
+
+
+static func _hazard_ds_range(
+	h: SimTypes.TrackHazardData,
+	cur_s: float,
+	total_len: float,
+	is_loop: bool
+) -> Vector2:
+	var ds_start: float = h.s_start - cur_s
+	var ds_end: float = h.s_end - cur_s
+	if is_loop and total_len > 1e-4:
+		if ds_start < -total_len * 0.5:
+			ds_start += total_len
+		if ds_end < -total_len * 0.5:
+			ds_end += total_len
+	return Vector2(ds_start, ds_end)
+
+
+static func _project_flat_lat(course: SimTypes.TrackCourseData, s: float, lat: float) -> float:
+	if course == null or course.samples.is_empty():
+		return lat
+	var total_len: float = course.total_length
+	var is_loop: bool = course.is_closed_loop and total_len > 1e-4
+	var q_s: float = fposmod(s, total_len) if is_loop else clampf(s, 0.0, total_len)
+	var smp := _get_corridor_sample()
+	TrackGeometry.sample_track_at_s_into(course, q_s, smp)
+	return lat * maxf(0.55, cos(smp.bank_angle))
+
+
 static func is_span_cutout_clear(
 	hazards: Array[SimTypes.TrackHazardData],
 	s0: float,
 	s1: float,
 	flat_lat: float,
-	pad: float = 0.72
+	pad: float = CUTOUT_CLEAR_PAD
 ) -> bool:
 	for h in hazards:
 		if not h.is_cutout():
@@ -522,86 +597,207 @@ static func is_span_cutout_clear(
 	return true
 
 
-## Evaluates 9 candidate lateral lanes across the track over `[s, s + look_dist]`
-## (handling closed-loop wrap) and returns `Vector3(safe_lat, threat_urgency, nearest_ds)`.
-## `threat_urgency` is 0.0 when `preferred_lat` is already safely clear of every cutout.
+static func is_course_span_clear(
+	course: SimTypes.TrackCourseData,
+	s: float,
+	look_dist: float,
+	lat: float,
+	pad: float = CUTOUT_CLEAR_PAD
+) -> bool:
+	if course == null or course.hazards.is_empty():
+		return true
+	var total_len: float = course.total_length
+	var is_loop: bool = course.is_closed_loop and total_len > 1e-4
+	var cur_s: float = fposmod(s, total_len) if is_loop else clampf(s, 0.0, total_len)
+	var flat_lat: float = _project_flat_lat(course, cur_s, lat)
+	for h in course.hazards:
+		if not h.is_cutout():
+			continue
+		var ds_rng := _hazard_ds_range(h, cur_s, total_len, is_loop)
+		if ds_rng.y < -0.25 or ds_rng.x > look_dist:
+			continue
+		if flat_lat >= h.lat_left - pad and flat_lat <= h.lat_right + pad:
+			return false
+	return true
+
+
+static func _collect_active_hazards(
+	hazards: Array[SimTypes.TrackHazardData],
+	cur_s: float,
+	look_dist: float,
+	total_len: float,
+	is_loop: bool,
+	include_potholes: bool
+) -> int:
+	_active_cutouts.clear()
+	_active_cutout_ds.clear()
+	if include_potholes:
+		_active_potholes.clear()
+	for h in hazards:
+		if not h.is_cutout():
+			if include_potholes and h.kind == "pothole":
+				var ds_p := _hazard_ds_range(h, cur_s, total_len, is_loop)
+				if ds_p.y >= -0.25 and ds_p.x <= look_dist:
+					_active_potholes.append(h)
+			continue
+		if not is_loop:
+			if h.s_end < cur_s - 0.25:
+				continue
+			if h.s_start > cur_s + look_dist:
+				break
+			_active_cutouts.append(h)
+			_active_cutout_ds.append(maxf(0.0, h.s_start - cur_s))
+		else:
+			var ds_rng := _hazard_ds_range(h, cur_s, total_len, true)
+			if ds_rng.y < -0.25 or ds_rng.x > look_dist:
+				continue
+			_active_cutouts.append(h)
+			_active_cutout_ds.append(maxf(0.0, ds_rng.x))
+	return _active_cutouts.size()
+
+
+static func _sweep_active_cutouts(flat_from: float, flat_to: float) -> float:
+	var lo_x: float = minf(flat_from, flat_to)
+	var hi_x: float = maxf(flat_from, flat_to)
+	var worst: float = 0.0
+	for idx in range(_active_cutouts.size()):
+		var ds_s: float = _active_cutout_ds[idx]
+		if ds_s > 22.0:
+			continue
+		var h: SimTypes.TrackHazardData = _active_cutouts[idx]
+		if hi_x >= h.lat_left - 0.15 and lo_x <= h.lat_right + 0.15:
+			var prox: float = 1.0 - clampf(ds_s / 22.0, 0.0, 1.0)
+			worst = maxf(worst, 12.0 + prox * 26.0)
+	return worst
+
+
+static func get_safe_interval_ahead(
+	course: SimTypes.TrackCourseData,
+	s: float,
+	look_dist: float,
+	cur_lat: float,
+	fallback_lo: float,
+	fallback_hi: float,
+	edge_margin: float = 0.46,
+	pad: float = CUTOUT_CLEAR_PAD
+) -> Vector2:
+	if course == null or course.hazards.is_empty():
+		return Vector2(fallback_lo, fallback_hi)
+	var total_len: float = course.total_length
+	var is_loop: bool = course.is_closed_loop and total_len > 1e-4
+	var cur_s: float = fposmod(s, total_len) if is_loop else clampf(s, 0.0, total_len)
+	if _collect_active_hazards(course.hazards, cur_s, look_dist, total_len, is_loop, false) == 0:
+		return Vector2(fallback_lo, fallback_hi)
+	var env := get_envelope_ahead(course, s, look_dist, edge_margin)
+	var flat_cur: float = _project_flat_lat(course, cur_s, cur_lat)
+	var inv_cos: float = (cur_lat / flat_cur) if absf(flat_cur) > 0.05 else 1.0
+	var safe_lo: float = env.x
+	var safe_hi: float = env.y
+	for h in _active_cutouts:
+		var h_lo: float = (h.lat_left - pad) * inv_cos
+		var h_hi: float = (h.lat_right + pad) * inv_cos
+		if flat_cur <= h.lat_left - pad:
+			safe_hi = minf(safe_hi, h_lo)
+		elif flat_cur >= h.lat_right + pad:
+			safe_lo = maxf(safe_lo, h_hi)
+	if safe_hi < safe_lo:
+		var c: float = clampf(cur_lat, env.x, env.y)
+		return Vector2(c, c)
+	return Vector2(safe_lo, safe_hi)
+
+
+## Clamps `desired_lat` inside the contiguous cutout-clear corridor around `cur_lat`
+## so role tactics never intentionally steer across a hole or off a broken edge.
+static func clamp_lat_to_safe_interval(
+	course: SimTypes.TrackCourseData,
+	s: float,
+	look_dist: float,
+	cur_lat: float,
+	desired_lat: float,
+	edge_margin: float = 0.46,
+	pad: float = CUTOUT_CLEAR_PAD
+) -> float:
+	if course == null or course.hazards.is_empty():
+		return desired_lat
+	var interval := get_safe_interval_ahead(course, s, look_dist, cur_lat, -INF, INF, edge_margin, pad)
+	if interval.x == -INF:
+		return desired_lat
+	return clampf(desired_lat, interval.x, interval.y)
+
+
+## Evaluates 13 candidate lateral lanes across the real road envelope over `[s, s + look_dist]`
+## (with zero bias toward center) and returns `Vector3(safe_lat, threat_urgency, nearest_ds)`.
+## `threat_urgency` is 0.0 when `preferred_lat` is already safely clear of every cutout and narrowing wall.
 static func find_safe_corridor_ahead(
 	course: SimTypes.TrackCourseData,
 	s: float,
 	look_dist: float,
 	preferred_lat: float,
-	edge_margin: float = 0.56
+	edge_margin: float = 0.46
 ) -> Vector3:
-	if course == null or course.hazards.is_empty():
+	if course == null:
 		return Vector3(preferred_lat, 0.0, INF)
 	var total_len: float = course.total_length
 	var is_loop: bool = course.is_closed_loop and total_len > 1e-4
 	var cur_s: float = fposmod(s, total_len) if is_loop else clampf(s, 0.0, total_len)
+	var active_count: int = (
+		0 if course.hazards.is_empty()
+		else _collect_active_hazards(course.hazards, cur_s, look_dist, total_len, is_loop, true)
+	)
+	var env := get_envelope_ahead(course, s, look_dist, edge_margin)
+	var clamped_pref: float = clampf(preferred_lat, env.x, env.y)
+	var wall_blocked: bool = absf(clamped_pref - preferred_lat) > 0.06
+	if active_count == 0:
+		if wall_blocked:
+			return Vector3(clamped_pref, 0.72, look_dist * 0.5)
+		return Vector3(preferred_lat, 0.0, INF)
 
-	var hazards := course.hazards
-	var half_w: float = maxf(0.8, course.track_half_width)
-	var min_lat: float = -half_w + edge_margin
-	var max_lat: float = half_w - edge_margin
-	if max_lat < min_lat:
-		min_lat = -0.1
-		max_lat = 0.1
-
-	const CLEAR_PAD: float = 0.88
+	var flat_pref: float = _project_flat_lat(course, cur_s, preferred_lat)
+	var cos_b: float = (flat_pref / preferred_lat) if absf(preferred_lat) > 0.05 else _project_flat_lat(course, cur_s, 1.0)
 	var nearest_ds: float = INF
-	var any_cutout: bool = false
-	var current_blocked: bool = false
-	for h in hazards:
-		if not h.is_cutout():
-			continue
-		var ds_start: float = h.s_start - cur_s
-		if is_loop and ds_start < -total_len * 0.5:
-			ds_start += total_len
-		var ds_end: float = h.s_end - cur_s
-		if is_loop and ds_end < -total_len * 0.5:
-			ds_end += total_len
-		if ds_end < -0.25 or ds_start > look_dist:
-			continue
-		any_cutout = true
-		var eff_ds: float = maxf(0.0, ds_start)
-		if preferred_lat >= h.lat_left - CLEAR_PAD and preferred_lat <= h.lat_right + CLEAR_PAD:
+	var current_blocked: bool = wall_blocked
+	for idx in range(active_count):
+		var h: SimTypes.TrackHazardData = _active_cutouts[idx]
+		if flat_pref >= h.lat_left - CUTOUT_CLEAR_PAD and flat_pref <= h.lat_right + CUTOUT_CLEAR_PAD:
 			current_blocked = true
+			var eff_ds: float = _active_cutout_ds[idx]
 			if eff_ds < nearest_ds:
 				nearest_ds = eff_ds
 
-	if not any_cutout or not current_blocked:
+	if not current_blocked:
 		return Vector3(preferred_lat, 0.0, INF)
 
-	var span: float = maxf(0.2, max_lat - min_lat)
-	var best_lat: float = clampf(preferred_lat, min_lat, max_lat)
+	var span: float = maxf(0.2, env.y - env.x)
+	var inv_look: float = 1.0 / maxf(1.0, look_dist)
+	var best_lat: float = clamped_pref
 	var best_score: float = INF
-	for i in range(9):
-		var cand: float = min_lat + (float(i) / 8.0) * span
-		var penalty: float = absf(cand - preferred_lat) * 0.45
-		# Slight bias away from outer guardrails when lanes tie.
-		penalty += absf(cand) * 0.08
-		for h in hazards:
-			if not h.is_cutout():
-				continue
-			var ds_start: float = h.s_start - cur_s
-			if is_loop and ds_start < -total_len * 0.5:
-				ds_start += total_len
-			var ds_end: float = h.s_end - cur_s
-			if is_loop and ds_end < -total_len * 0.5:
-				ds_end += total_len
-			if ds_end < -0.25 or ds_start > look_dist:
-				continue
-			var prox_w: float = 1.0 - clampf(maxf(0.0, ds_start) / maxf(1.0, look_dist), 0.0, 1.0)
-			if cand >= h.lat_left - CLEAR_PAD and cand <= h.lat_right + CLEAR_PAD:
-				var depth: float = minf(cand - (h.lat_left - CLEAR_PAD), (h.lat_right + CLEAR_PAD) - cand)
-				penalty += (30.0 + depth * 12.0) * (0.55 + prox_w * 0.95)
+	const SAMPLES: int = 12
+	for i in range(SAMPLES + 1):
+		var cand: float = env.x + (float(i) / float(SAMPLES)) * span
+		var flat_cand: float = cand * cos_b
+		var penalty: float = absf(cand - preferred_lat) * 0.55
+		# Avoid leaping laterally across a nearby cutout when a clear corridor sits on the current side.
+		penalty += _sweep_active_cutouts(flat_pref, flat_cand)
+		for p in _active_potholes:
+			if flat_cand >= p.lat_left - 0.30 and flat_cand <= p.lat_right + 0.30:
+				penalty += 1.4
+		for idx in range(active_count):
+			var h: SimTypes.TrackHazardData = _active_cutouts[idx]
+			var prox_w: float = 1.0 - clampf(_active_cutout_ds[idx] * inv_look, 0.0, 1.0)
+			if flat_cand >= h.lat_left - CUTOUT_CLEAR_PAD and flat_cand <= h.lat_right + CUTOUT_CLEAR_PAD:
+				var depth: float = minf(flat_cand - (h.lat_left - CUTOUT_CLEAR_PAD), (h.lat_right + CUTOUT_CLEAR_PAD) - flat_cand)
+				penalty += (60.0 + depth * 18.0) * (0.6 + prox_w * 0.9)
 			else:
-				var edge_dist: float = minf(absf(cand - h.lat_left), absf(cand - h.lat_right))
-				if edge_dist < 1.35:
-					penalty += (1.35 - edge_dist) * (2.5 + prox_w * 3.5)
+				var edge_dist: float = minf(absf(flat_cand - h.lat_left), absf(flat_cand - h.lat_right))
+				if edge_dist < CUTOUT_SOFT_PAD:
+					penalty += (CUTOUT_SOFT_PAD - edge_dist) * (1.8 + prox_w * 2.2)
 		if penalty < best_score:
 			best_score = penalty
 			best_lat = cand
 
-	var urgency: float = clampf(1.0 - (nearest_ds - 4.0) / maxf(8.0, look_dist - 4.0), 0.42, 1.0)
+	if wall_blocked and nearest_ds == INF:
+		nearest_ds = look_dist * 0.5
+	var urgency: float = clampf(1.0 - (nearest_ds - 4.0) / maxf(8.0, look_dist - 4.0), 0.55, 1.0)
 	return Vector3(best_lat, urgency, nearest_ds)
+
 

@@ -94,7 +94,7 @@ static func _compute_rubber_band_and_min_speed(
 	scratch: RigidBody.PhysicsScratch,
 	mod: RuleTypes.PhysicsModifierData = null
 ) -> void:
-	if input.drive_mode == "expert" and input.brake:
+	if input.brake:
 		scratch.rubber_band_push = 0.0
 		scratch.leader_trim_drag = 0.0
 		return
@@ -180,264 +180,14 @@ static func _compute_rubber_band_and_min_speed(
 	scratch.leader_trim_drag = leader_trim_drag
 
 
-static func _compute_edge_avoidance_force(
-	racer: StartingGrid.GridRacerState,
-	course: SimTypes.TrackCourseData,
-	sample: SimTypes.TrackSampleData,
-	input: SimTypes.ControlInputData,
-	all_racers: Array,
-	min_lat_left: float,
-	max_lat_right: float,
-	launch_pad_s: float,
-	dt: float,
-	cfg: SceneTypes.PhysicsConfigData,
-	spatial_index: SpatialIndex.TrackSpatialIndex,
-	racer_idx: int,
-	scratch: RigidBody.PhysicsScratch
+static func _apply_edge_steer_if_needed(
+	_racer: StartingGrid.GridRacerState,
+	_scratch: RigidBody.PhysicsScratch
 ) -> void:
-	var is_manual_drive: bool = input.drive_mode == "simple" or input.drive_mode == "expert"
-	if (
-		is_manual_drive
-		or cfg.edge_avoidance <= 0.01
-		or racer.finished
-		or sample.is_loop
-		or racer.s <= launch_pad_s
-		or racer.speed <= 2.5
-	):
-		scratch.edge_avoid_force = 0.0
-		scratch.edge_steering_active = false
-		scratch.hazard_avoid_force = 0.0
-		scratch.hazard_urgency = 0.0
-		scratch.cutout_override = false
-		scratch.cutout_brake = 0.0
-		return
-	var has_active_ai_steer: bool = absf(input.steer) >= 0.05
-
-	var active_left: float = sample.width_offset - sample.half_width
-	var active_right: float = sample.width_offset + sample.half_width
-	var eff_min_b: float = maxf(min_lat_left, active_left + 0.36)
-	var eff_max_b: float = minf(max_lat_right, active_right - 0.36)
-	if eff_max_b < eff_min_b:
-		eff_min_b = sample.width_offset - 0.06
-		eff_max_b = sample.width_offset + 0.06
-	var eff_lanes: int = clampi(roundi(sample.half_width / 0.7), 1, 10)
-	var lane_w: float = (sample.half_width * 2.0) / float(eff_lanes)
-	var inner_span: float = maxf(0.2, eff_max_b - eff_min_b)
-	var edge_margin: float = minf(lane_w * 0.85, inner_span * 0.42)
-	var dist_right: float = maxf(0.0, eff_max_b - racer.lateral)
-	var dist_left: float = maxf(0.0, racer.lateral - eff_min_b)
-	var min_edge_dist: float = minf(dist_left, dist_right)
-	var edge_urgency: float = clampf(1.0 - min_edge_dist / maxf(0.14, edge_margin), 0.0, 1.0)
-
-	# Deterministic per-car anticipation skill (0.25..1.0): skilled cars merge early into
-	# bottlenecks while slower-reacting cars arrive late, scrub rails, and shuffle the pack.
-	var skill_hash: int = absi(racer.id.hash())
-	var skill: float = 0.25 + float(skill_hash % 100) / 133.0
-	var look_dist: float = clampf(5.5 + skill * 15.0 + racer.speed * 0.22, 7.0, 26.0)
-	var ahead_smp: SimTypes.TrackSampleData = scratch.pt_sample
-	var funnel_ahead: bool = false
-	var funnel_min: float = min_lat_left
-	var funnel_max: float = max_lat_right
-	var funnel_urgency: float = 0.0
-	if course != null and not course.samples.is_empty():
-		var ahead_s: float = racer.s + look_dist
-		if course.is_closed_loop and course.total_length > 1e-4:
-			ahead_s = fposmod(ahead_s, course.total_length)
-		else:
-			ahead_s = minf(ahead_s, course.total_length)
-		TrackGeometry.sample_track_at_s_into(course, ahead_s, ahead_smp)
-		if not ahead_smp.is_gap and not ahead_smp.is_loop:
-			var a_left: float = ahead_smp.width_offset - ahead_smp.half_width + 0.44
-			var a_right: float = ahead_smp.width_offset + ahead_smp.half_width - 0.44
-			if a_right < a_left:
-				var a_mid: float = ahead_smp.width_offset
-				a_left = a_mid - 0.06
-				a_right = a_mid + 0.06
-			var outside_left: float = maxf(0.0, a_left - racer.lateral)
-			var outside_right: float = maxf(0.0, racer.lateral - a_right)
-			var outside: float = maxf(outside_left, outside_right)
-			if outside > 0.05:
-				funnel_ahead = true
-				funnel_min = a_left
-				funnel_max = a_right
-				funnel_urgency = clampf(outside / 1.4, 0.25, 1.0) * (0.45 + skill * 0.55)
-
-	var hazard_ahead: bool = false
-	var hazard_urgency: float = 0.0
-	var upcoming_hazard: SimTypes.TrackHazardData = null
-	var cutout_safe_lat: float = racer.lateral
-	var cutout_urgency: float = 0.0
-	var cutout_nearest_ds: float = INF
-	if course != null and not course.hazards.is_empty():
-		var cut_look: float = clampf(16.0 + racer.speed * 0.58, 18.0, 42.0)
-		var safe_info := TrackHazards.find_safe_corridor_ahead(course, racer.s, cut_look, racer.lateral, 0.72)
-		cutout_safe_lat = safe_info.x
-		cutout_urgency = safe_info.y
-		cutout_nearest_ds = safe_info.z
-		if cutout_urgency > 0.01:
-			hazard_ahead = true
-			hazard_urgency = cutout_urgency
-		var haz_look: float = clampf(8.0 + skill * 14.0 + racer.speed * 0.25, 10.0, 28.0)
-		var best_dist: float = haz_look + 1.0
-		for h in course.hazards:
-			var ds_h: float = h.s_start - racer.s
-			if course.is_closed_loop and course.total_length > 1e-4 and ds_h < -course.total_length * 0.5:
-				ds_h += course.total_length
-			if h.s_end < racer.s and ds_h < 0.0:
-				continue
-			if ds_h > haz_look:
-				continue
-			var pad_h: float = 0.88 if h.is_cutout() else 0.34
-			if racer.lateral >= h.lat_left - pad_h and racer.lateral <= h.lat_right + pad_h:
-				var prio_dist: float = maxf(0.0, ds_h) * (0.55 if h.is_cutout() else 1.25)
-				if prio_dist < best_dist:
-					best_dist = prio_dist
-					upcoming_hazard = h
-					hazard_ahead = true
-		if hazard_ahead and upcoming_hazard != null and not upcoming_hazard.is_cutout():
-			var base_urg: float = 0.55 * (0.42 + skill * 0.58)
-			hazard_urgency = maxf(hazard_urgency, base_urg)
-
-	var n: int = all_racers.size()
-	var grid: Array[StartingGrid.GridRacerState] = scratch.grid_racers
-	var use_spatial: bool = (spatial_index != null and racer_idx >= 0 and spatial_index.count == n)
-
-	var blocked_ahead: bool = false
-	var near_count: int = 0
-
-	if use_spatial:
-		var rank: int = spatial_index.rank_of[racer_idx]
-		var order: Array[int] = spatial_index.order
-		var count: int = spatial_index.count
-		for k in range(rank + 1, count):
-			var other_idx: int = order[k]
-			var ds: float = spatial_index.racer_s[other_idx] - racer.s
-			if ds > 11.5:
-				break
-			var other: StartingGrid.GridRacerState = grid[other_idx]
-			if other == null or other.waiting_to_start or other.airborne or other.in_water or other.in_ocean or other.respawning:
-				continue
-			scratch.near_lat[near_count] = other.lateral
-			scratch.near_ds[near_count] = ds
-			near_count += 1
-			if ds > 0.8 and ds < 9.5 and absf(other.lateral - racer.lateral) < 0.82:
-				blocked_ahead = true
-		if edge_urgency <= 0.01 and not blocked_ahead and not funnel_ahead and not hazard_ahead:
-			racer.ai_lane_target = lerpf(racer.ai_lane_target, racer.lateral, minf(1.0, dt * 3.0))
-			scratch.edge_avoid_force = 0.0
-			scratch.edge_steering_active = false
-			scratch.hazard_avoid_force = 0.0
-			scratch.hazard_urgency = 0.0
-			return
-		var k_back: int = rank - 1
-		while k_back >= 0:
-			var other_idx: int = order[k_back]
-			var ds: float = spatial_index.racer_s[other_idx] - racer.s
-			if -ds > 1.0:
-				break
-			var other: StartingGrid.GridRacerState = grid[other_idx]
-			if other != null and not other.waiting_to_start and not other.airborne and not other.in_water and not other.in_ocean and not other.respawning:
-				scratch.near_lat[near_count] = other.lateral
-				scratch.near_ds[near_count] = ds
-				near_count += 1
-			k_back -= 1
-	else:
-		for i in range(n):
-			var other: StartingGrid.GridRacerState = grid[i]
-			if other == null or other.id == racer.id or other.waiting_to_start or other.airborne or other.in_water or other.in_ocean or other.respawning:
-				continue
-			var ds: float = other.s - racer.s
-			if ds > -1.0 and ds < 11.5:
-				scratch.near_lat[near_count] = other.lateral
-				scratch.near_ds[near_count] = ds
-				near_count += 1
-				if ds > 0.8 and ds < 9.5 and absf(other.lateral - racer.lateral) < 0.82:
-					blocked_ahead = true
-		if edge_urgency <= 0.01 and not blocked_ahead and not funnel_ahead and not hazard_ahead:
-			racer.ai_lane_target = lerpf(racer.ai_lane_target, racer.lateral, minf(1.0, dt * 2.2))
-			scratch.edge_avoid_force = 0.0
-			scratch.edge_steering_active = false
-			return
-
-	var safe_min: float = eff_min_b + minf(0.18, inner_span * 0.15)
-	var safe_max: float = eff_max_b - minf(0.18, inner_span * 0.15)
-	var best_target: float = sample.width_offset
-
-	if eff_lanes > 1:
-		for l in range(eff_lanes):
-			var raw_center: float = active_left + (float(l) + 0.5) * lane_w
-			scratch.lane_centers[l] = clampf(raw_center, safe_min, safe_max)
-			scratch.lane_occ[l] = 0.0
-
-		for m in range(near_count):
-			var o_lat: float = scratch.near_lat[m]
-			var o_ds: float = scratch.near_ds[m]
-			var prox: float = 1.0 - maxf(0.0, o_ds) / 11.5
-			var prox_w: float = 4.0 + prox * 7.5
-			for l in range(eff_lanes):
-				var lat_gap: float = absf(o_lat - scratch.lane_centers[l])
-				if lat_gap < 0.95:
-					scratch.lane_occ[l] += (1.0 - lat_gap / 0.95) * prox_w
-
-		var best_score: float = INF
-		for l in range(eff_lanes):
-			var cand_lat: float = scratch.lane_centers[l]
-			var is_outer_lane: bool = eff_lanes >= 3 and (l == 0 or l == eff_lanes - 1)
-			var outer_penalty: float = 1.75 if is_outer_lane else 0.0
-			var move_penalty: float = absf(cand_lat - racer.lateral) * 0.58
-			var funnel_penalty: float = 0.0
-			if funnel_ahead:
-				if cand_lat < funnel_min:
-					funnel_penalty = (funnel_min - cand_lat) * (4.0 + skill * 6.0)
-				elif cand_lat > funnel_max:
-					funnel_penalty = (cand_lat - funnel_max) * (4.0 + skill * 6.0)
-			var hazard_penalty: float = 0.0
-			if hazard_ahead and upcoming_hazard != null:
-				var h_pad: float = 0.50 if upcoming_hazard.is_cutout() else 0.34
-				if cand_lat >= upcoming_hazard.lat_left - h_pad and cand_lat <= upcoming_hazard.lat_right + h_pad:
-					hazard_penalty = (24.0 if upcoming_hazard.is_cutout() else 9.0) * (0.45 + skill * 0.75)
-			var score: float = scratch.lane_occ[l] + outer_penalty + move_penalty + funnel_penalty + hazard_penalty
-			if score < best_score:
-				best_score = score
-				best_target = cand_lat
-
-	if cutout_urgency > 0.01:
-		best_target = cutout_safe_lat
-	elif funnel_ahead:
-		best_target = clampf(best_target, funnel_min, funnel_max)
-
-	var target_blend: float = 16.0 if cutout_urgency > 0.01 else ((5.6 + skill * 4.8) if (funnel_ahead or hazard_ahead) else 8.2)
-	racer.ai_lane_target = cutout_safe_lat if cutout_urgency > 0.4 else lerpf(racer.ai_lane_target, best_target, minf(1.0, dt * target_blend))
-	var lat_err: float = racer.ai_lane_target - racer.lateral
-	var authority: float = maxf(edge_urgency, maxf(funnel_urgency, maxf(hazard_urgency, 0.62 if blocked_ahead else 0.0)))
-	var max_lat_v: float = 8.4 if cutout_urgency > 0.01 else 6.0
-	var desired_vel: float = clampf(lat_err * (4.6 if cutout_urgency > 0.01 else 3.4), -max_lat_v, max_lat_v)
-	var eff_avoid_gain: float = maxf(cfg.edge_avoidance, 0.95) if cutout_urgency > 0.01 else cfg.edge_avoidance
-	var raw_force: float = (desired_vel - racer.lateral_vel * 0.36) * (4.8 + authority * 5.6) * eff_avoid_gain
-	var cap: float = (20.5 if cutout_urgency > 0.01 else 13.0) * eff_avoid_gain
-
-	scratch.cutout_override = cutout_urgency > 0.35
-	scratch.cutout_brake = (
-		clampf((15.0 - cutout_nearest_ds) / 15.0, 0.25, 1.0)
-		if (cutout_urgency > 0.4 and cutout_nearest_ds < 15.0 and absf(cutout_safe_lat - racer.lateral) > 0.40)
-		else 0.0
-	)
-
-	if has_active_ai_steer and not scratch.cutout_override:
-		# Normal tactics stay in control unless a lethal cutout/broken edge demands survival override.
-		var safety_urg: float = maxf(hazard_urgency, maxf(funnel_urgency, edge_urgency * 0.85))
-		if racer.ai_maneuver == AiTactics.MANEUVER_DIVE_BOMB:
-			safety_urg *= 0.85
-		scratch.edge_avoid_force = 0.0
-		scratch.edge_steering_active = false
-		scratch.hazard_avoid_force = clampf(raw_force * safety_urg, -cap, cap)
-		scratch.hazard_urgency = safety_urg
-		return
-
-	scratch.edge_avoid_force = clampf(raw_force, -cap, cap)
-	scratch.edge_steering_active = true
-	scratch.hazard_avoid_force = 0.0
-	scratch.hazard_urgency = hazard_urgency
+	_scratch.edge_avoid_force = 0.0
+	_scratch.edge_steering_active = false
+	_scratch.hazard_avoid_force = 0.0
+	_scratch.hazard_urgency = 0.0
 
 
 static func _apply_pothole_effect(
@@ -561,53 +311,14 @@ static func _apply_lateral_and_rail_physics(
 		and course.finale_spur != null
 	)
 	var steer_auth: float = clampf(mod.steer_authority_scale, 0.4, 2.4) if mod != null else 1.0
-	var steer_force: float = (input.steer if (not racer.finished or allow_exit_steer) else 0.0) * 16.5 * racer.spec.lateral_grip * grip_scale * steer_auth
+	var steer_force: float = (input.steer if (not racer.finished or allow_exit_steer) else 0.0) * 19.5 * racer.spec.lateral_grip * grip_scale * steer_auth
 
-	var is_manual_drive: bool = input.drive_mode == "simple" or input.drive_mode == "expert"
-	scratch.cutout_override = false
-	scratch.cutout_brake = 0.0
-	if (
-		not is_manual_drive
-		and (cfg.edge_avoidance * edge_scale) > 0.01
-		and not racer.finished
-		and not sample.is_loop
-		and racer.s > launch_pad_s
-		and racer.speed > 2.5
-	):
-		_compute_edge_avoidance_force(
-			racer,
-			course,
-			sample,
-			input,
-			all_racers,
-			min_lat_left,
-			max_lat_right,
-			launch_pad_s,
-			dt,
-			cfg,
-			spatial_index,
-			racer_idx,
-			scratch
-		)
-		scratch.edge_avoid_force *= edge_scale
-		scratch.hazard_avoid_force *= edge_scale
-	else:
-		scratch.edge_avoid_force = 0.0
-		scratch.edge_steering_active = false
-		scratch.hazard_avoid_force = 0.0
-		scratch.hazard_urgency = 0.0
+	_apply_edge_steer_if_needed(racer, scratch)
 
-	if scratch.cutout_override:
-		# Survival wins: suppress conflicting tactical steering and scrub excess speed so the car can clear the gap.
-		steer_force *= 0.2
-		if scratch.cutout_brake > 0.01 and racer.speed > 11.5:
-			racer.speed = maxf(11.5, racer.speed - (14.0 * scratch.cutout_brake) * dt)
-
-	var extra_no_slide_damp: float = 0.0 if (scratch.edge_steering_active or absf(input.steer) >= 0.05) else (1.0 - slide_scale) * 1.9
+	var extra_no_slide_damp: float = 0.0 if absf(input.steer) >= 0.05 else (1.0 - slide_scale) * 2.1
 	var lat_damping: float = -racer.lateral_vel * (cfg.lateral_damping * racer.spec.lateral_grip * grip_scale + extra_no_slide_damp)
-	var blended_avoid: float = scratch.edge_avoid_force + scratch.hazard_avoid_force
 
-	racer.lateral_vel += (steer_force + centrifugal_lat + bank_grav_lat + blended_avoid + lat_damping) * dt
+	racer.lateral_vel += (steer_force + centrifugal_lat + bank_grav_lat + lat_damping) * dt
 	racer.lateral += racer.lateral_vel * dt
 
 	scratch.centrifugal_lat = centrifugal_lat

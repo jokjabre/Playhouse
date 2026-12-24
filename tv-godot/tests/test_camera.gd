@@ -229,6 +229,26 @@ func _test_exclude_finished_racers_all_camera_modes(assert_fn: Callable) -> void
 	state_car.respawning = true
 	assert_fn.call(CameraDirector.is_racer_camera_excluded(state_car, false), "respawning car is camera-excluded")
 
+	# When ALL cars drop into the ocean simultaneously, camera holds its last valid on-track view.
+	var hold_modes := CameraModes.new()
+	var hold_ctx := _make_camera_ctx(course, [car1], "tv", null)
+	hold_ctx.sorted_now = [car1]
+	hold_ctx.focus_car = car1
+	var on_track_pose := hold_modes.update_camera(hold_ctx)
+	car1.in_ocean = true
+	car1.respawning = true
+	car1.pos = Vector3(car1.pos.x, -4.0, car1.pos.z)
+	var held_pose := CameraTypes.CameraPose.new()
+	for _h in range(30):
+		hold_modes.update_camera(hold_ctx, held_pose)
+	assert_fn.call(
+		held_pose.look_at.y > on_track_pose.look_at.y - 0.25 and held_pose.position.y > on_track_pose.position.y - 0.25,
+		"Camera holds on-track view instead of diving underwater when all cars fall (held_look_y=%.2f vs track=%.2f)" % [held_pose.look_at.y, on_track_pose.look_at.y]
+	)
+	car1.in_ocean = false
+	car1.respawning = false
+	car1.pos = smp1.pos + Vector3(0.0, 0.35, 0.0)
+
 	# Verify all standard camera modes converge onto Car 1 rather than finished Car 0
 	for mode in ["tv", "auto", "chase", "front", "flyby", "hood"]:
 		var modes := CameraModes.new()

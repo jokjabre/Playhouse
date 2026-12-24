@@ -432,6 +432,8 @@ func select_focus_racer(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateDa
 		var r := ctx.racers[i] as StartingGrid.GridRacerState
 		if r == null or r.eliminated:
 			continue
+		if r.in_ocean or r.hidden_for_respawn or r.respawning or r.hazard_airborne or r.loop_detached or r.outside_barrier:
+			continue
 		if r.is_player and not r.finished:
 			return r
 		if best == null or compare_standings(r, best) < 0:
@@ -447,9 +449,13 @@ func _select_chase_pair_focus(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerS
 		var p := ctx.racers[i] as StartingGrid.GridRacerState
 		if p == null or p.eliminated or p.finished or (p.role_id != "pursuer" and p.role_id != "cop"):
 			continue
+		if p.in_ocean or p.hidden_for_respawn or p.respawning or p.hazard_airborne or p.loop_detached or p.outside_barrier:
+			continue
 		for j in range(ctx.racers.size()):
 			var t := ctx.racers[j] as StartingGrid.GridRacerState
 			if t == null or t == p or t.eliminated or t.finished or t.team_id == p.team_id:
+				continue
+			if t.in_ocean or t.hidden_for_respawn or t.respawning or t.hazard_airborne or t.loop_detached or t.outside_barrier:
 				continue
 			var d: float = absf(SpatialIndex.signed_s_delta(p.s, t.s, loop_len))
 			if d < best_dist:

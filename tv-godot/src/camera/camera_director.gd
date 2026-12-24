@@ -419,6 +419,11 @@ func compute_lead_group_target(
 			has_active = true
 			break
 
+	if not has_active and target.effective_count > 0.0:
+		# All cars are momentarily falling/respawning/eliminated: hold last valid track view.
+		target.vel = Vector3.ZERO
+		return target
+
 	var lead_s: float = read_s(lead_car)
 	var sx: float = 0.0
 	var sy: float = 0.0

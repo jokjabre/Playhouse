@@ -2,16 +2,27 @@ class_name WaterPhysics extends RefCounted
 ## Pure RefCounted ocean splashdown, underwater bobbing, and ocean-fall respawn physics.
 
 
+static var _backup_slot_counter: int = 0
+
+
 static func _has_safe_spawn_corridor(
 	course: SimTypes.TrackCourseData,
-	safe_s: float
+	safe_s: float,
+	smp: SimTypes.TrackSampleData = null
 ) -> bool:
 	if course.hazards.is_empty():
 		return true
-	var res := TrackHazards.find_safe_corridor_ahead(course, safe_s, 14.0, 0.0, 0.65)
-	if res.y <= 0.01:
-		return true
-	return TrackHazards.is_span_cutout_clear(course.hazards, safe_s, safe_s + 10.0, res.x, 0.62)
+	var res := TrackHazards.find_safe_corridor_ahead(course, safe_s, 22.0, 0.0, 0.50)
+	if TrackHazards._active_cutouts.size() > 0:
+		if not TrackHazards.is_span_cutout_clear(course.hazards, safe_s, safe_s + 18.0, res.x, 0.56):
+			return false
+		var probe: SimTypes.TrackSampleData = (
+			smp if smp != null else RigidBody.get_default_scratch().probe_sample
+		)
+		TrackGeometry.sample_track_at_s_into(course, safe_s, probe)
+		if absf(probe.curvature_lateral) > 0.016:
+			return false
+	return true
 
 
 static func find_safe_respawn_s(
@@ -97,7 +108,8 @@ static func enter_ocean_for_respawn(
 		racer.respawn_progress = 0.0
 		if RuleTypes.is_pursuer_role(racer.role_id):
 			var heat := RuleTypes.get_heat_profile(racer.ai_heat_level)
-			var slot: int = maxi(0, absi(racer.id.hash()) % 3)
+			var slot: int = _backup_slot_counter % 3
+			_backup_slot_counter += 1
 			racer.ai_backup_active = true
 			racer.ai_backup_wave_slot = slot
 			racer.ai_backup_delay = heat.backup_delay_sec + float(slot) * 0.55
@@ -210,19 +222,25 @@ static func step_ocean_respawn_physics(
 			var lane_spread: float = clampf(target_sample.half_width - 0.85, 0.0, 1.2)
 			var slot_off: float = float((racer.ai_backup_wave_slot % 3) - 1) * lane_spread
 			if not course.hazards.is_empty():
-				var safe_info := TrackHazards.find_safe_corridor_ahead(course, racer.s, 24.0, slot_off, 0.72)
+				var safe_info := TrackHazards.find_safe_corridor_ahead(course, racer.s, 26.0, slot_off, 0.50)
 				slot_off = safe_info.x
 			racer.ai_backup_active = false
 			racer.spawn_pop_timer = 0.0 # Running-start arrival, no pop-in shimmer!
 			racer.lateral = slot_off
 			racer.lateral_vel = 0.0
-			racer.speed = heat.backup_entry_speed
+			var entry_speed: float = heat.backup_entry_speed
+			var curv_abs: float = absf(target_sample.curvature_lateral)
+			if curv_abs > 0.012:
+				entry_speed = minf(entry_speed, sqrt(16.0 / (curv_abs * 0.56)))
+			if not course.hazards.is_empty() and TrackHazards._active_cutouts.size() > 0:
+				entry_speed = minf(entry_speed, 22.5)
+			racer.speed = entry_speed
 			racer.normal_offset = 0.03
 			racer.normal_vel = 0.0
 		else:
 			var safe_lat: float = 0.0
 			if not course.hazards.is_empty():
-				safe_lat = TrackHazards.find_safe_corridor_ahead(course, racer.s, 20.0, 0.0, 0.72).x
+				safe_lat = TrackHazards.find_safe_corridor_ahead(course, racer.s, 22.0, 0.0, 0.50).x
 			racer.spawn_pop_timer = 0.35
 			racer.lateral = safe_lat
 			racer.lateral_vel = 0.0
