@@ -78,7 +78,8 @@ static func sync_stylized_shader_materials(
 	cfg: SceneTypes.PhysicsConfigData,
 	lighting_mode: String,
 	lightbar_shader_mat: ShaderMaterial = null,
-	allow_clearcoat: bool = true
+	allow_clearcoat: bool = true,
+	ultra_polish: bool = false
 ) -> void:
 	if paint_shader_mat == null and wheel_shader_mat == null and lightbar_shader_mat == null:
 		return
@@ -112,6 +113,7 @@ static func sync_stylized_shader_materials(
 		paint_shader_mat.set_shader_parameter("headlight_energy", headlight_emission_energy(lighting_mode))
 		paint_shader_mat.set_shader_parameter("taillight_energy", taillight_emission_energy(lighting_mode))
 		paint_shader_mat.set_shader_parameter("is_dim_mode", is_dim)
+		paint_shader_mat.set_shader_parameter("ultra_polish", 1.0 if ultra_polish else 0.0)
 
 	if wheel_shader_mat != null:
 		wheel_shader_mat.set_shader_parameter("sun_dir", sun_dir)

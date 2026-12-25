@@ -47,6 +47,8 @@ const SMART_TV_UA_RE =
   /Tizen|Web0S|webOS|SMART-TV|SmartTV|NetCast|BRAVIA|Android TV|AFT[A-Z0-9]|CrKey|Viera|HbbTV|Opera TV|Hisense|VIDAA|MIBOX/i;
 const LOW_POWER_GPU_RE =
   /Mali-(400|450|T\d|G3\d|G5\d|G6\d|G7\d)|PowerVR|Adreno \(TM\) [3456]\d\d|Vivante|VideoCore|IMG |GC\d{4}/i;
+const HIGH_END_GPU_RE =
+  /NVIDIA|GeForce|RTX|GTX|Radeon RX|Radeon Pro|Apple M[1-4]|Intel Arc|Adreno \(TM\) [78]\d\d/i;
 
 /**
  * Legacy detection for the retired Android TV WebView wrapper (`PlayhouseAndroidTV` UA).
@@ -62,7 +64,7 @@ export function isRunningInTvApp(userAgent?: string): boolean {
   return LEGACY_TV_WEBVIEW_UA_RE.test(ua);
 }
 
-function parseMaxFpsOverride(params: URLSearchParams): number | null {
+export function parseMaxFpsOverride(params: URLSearchParams): number | null {
   const raw = params.get('maxfps');
   if (raw === null || raw.trim() === '') return null;
   const parsed = Number(raw);
@@ -87,6 +89,7 @@ export interface DetectGraphicsProfileOptions {
 
 function parseQualityOverride(params: URLSearchParams): GraphicsQuality | 'auto' | null {
   const raw = params.get('quality');
+  if (raw === 'ultra' || raw === 'ultra-gpu') return 'ultra';
   if (raw === 'high') return 'high';
   if (raw === 'medium') return 'medium';
   if (raw === 'tv' || raw === 'tv-low' || raw === 'low') return 'tv-low';
@@ -102,6 +105,9 @@ function detectAutoGraphicsTier(
 ): GraphicsQuality {
   if (SMART_TV_UA_RE.test(userAgent) || LOW_POWER_GPU_RE.test(gpuRenderer) || !isWebGl2) {
     return 'tv-low';
+  }
+  if (HIGH_END_GPU_RE.test(gpuRenderer)) {
+    return 'ultra';
   }
   // CPU core count says nothing about GPU strength (a 4-thread desktop can have a fast GPU),
   // so only touch-first devices drop to the medium tier.
@@ -152,6 +158,31 @@ function buildProfileForTier(
   maxFpsOverride: number | null = null,
   bloomDisabled = false,
 ): GraphicsProfile {
+  if (tier === 'ultra') {
+    return {
+      tier,
+      source,
+      isSoftwareGl,
+      isWebGl2,
+      gpuRenderer,
+      antialias: true,
+      precision: 'highp',
+      maxPixelRatio: 2.0,
+      minPixelRatio: 1,
+      maxRenderWidth: 0,
+      shadowsEnabled: true,
+      shadowMapSize: 2048,
+      usePhysicalCarPaint: true,
+      oceanLowPower: false,
+      carLiverySize: 512,
+      maxAnisotropy: 16,
+      maxFps: maxFpsOverride ?? 60,
+      lowDetailGeometry: false,
+      lodDistance: 50,
+      postProcessingEnabled: !bloomDisabled && isWebGl2 && !isSoftwareGl,
+    };
+  }
+
   if (tier === 'high') {
     return {
       tier,
@@ -170,7 +201,7 @@ function buildProfileForTier(
       oceanLowPower: false,
       carLiverySize: 512,
       maxAnisotropy: 16,
-      maxFps: maxFpsOverride ?? 0,
+      maxFps: maxFpsOverride ?? 60,
       lowDetailGeometry: false,
       lodDistance: 35,
       postProcessingEnabled: !bloomDisabled && isWebGl2 && !isSoftwareGl,
@@ -351,7 +382,15 @@ export function createAdaptiveQualityController(
 
   return {
     recordFrameWindow: (fps: number) => {
-      if (profile.isSoftwareGl || profile.tier === 'high' || !Number.isFinite(fps) || fps <= 0) return;
+      if (
+        profile.isSoftwareGl ||
+        profile.tier === 'high' ||
+        profile.tier === 'ultra' ||
+        !Number.isFinite(fps) ||
+        fps <= 0
+      ) {
+        return;
+      }
       sampleCount += 1;
       fpsAccum += fps;
       if (sampleCount < 3) return;

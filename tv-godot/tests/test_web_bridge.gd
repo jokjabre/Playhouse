@@ -44,6 +44,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_device_prefs_quality_mode(assert_fn)
 	_test_hud_telemetry_dedup(assert_fn)
 	_test_fps_cap_60_support(assert_fn)
+	_test_2axis_profile_matrix_and_gpu_detect(assert_fn)
 
 
 func _test_headless_noop_safety(assert_fn: Callable) -> void:
@@ -134,6 +135,7 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 		"setSimSpeed": [],
 		"setSoundPack": [],
 		"setQualityMode": [],
+		"setFpsCap": [],
 		"setMuted": [],
 		"setEmbeddedMode": [],
 		"setSceneCombo": [],
@@ -175,6 +177,9 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 	)
 	bridge.set_quality_mode_requested.connect(func(q: String) -> void:
 		(captured["setQualityMode"] as Array).append(q)
+	)
+	bridge.set_fps_cap_requested.connect(func(c: int) -> void:
+		(captured["setFpsCap"] as Array).append(c)
 	)
 	bridge.set_muted_requested.connect(func(m: bool) -> void:
 		(captured["setMuted"] as Array).append(m)
@@ -264,8 +269,17 @@ func _test_dispatch_all_12_commands_and_malformed_inputs(assert_fn: Callable) ->
 	assert_fn.call(not bridge.dispatch_command("setQualityMode", ["ultra-bogus"]), "Invalid qualityMode ignored")
 	assert_fn.call(not bridge.dispatch_command("setQualityMode", [42]), "Non-string qualityMode ignored")
 	assert_fn.call(bridge.dispatch_command("setQualityMode", ["tv-low"]), "setQualityMode(tv-low) accepted")
+	assert_fn.call(bridge.dispatch_command("setQualityMode", ["ultra"]), "setQualityMode(ultra) accepted")
 	assert_fn.call(bridge.dispatch_command("setQualityMode", ["auto"]), "setQualityMode(auto) accepted")
-	assert_fn.call((captured["setQualityMode"] as Array) == ["tv-low", "auto"], "setQualityMode emitted expected modes")
+	assert_fn.call((captured["setQualityMode"] as Array) == ["tv-low", "ultra", "auto"], "setQualityMode emitted expected modes")
+
+	assert_fn.call(not bridge.dispatch_command("setFpsCap", ["60"]), "Non-numeric setFpsCap ignored")
+	assert_fn.call(not bridge.dispatch_command("setFpsCap", [NAN]), "NAN setFpsCap ignored")
+	assert_fn.call(bridge.dispatch_command("setFpsCap", [60]), "setFpsCap(60) accepted")
+	assert_fn.call(bridge.dispatch_command("setFpsCap", [30]), "setFpsCap(30) accepted")
+	assert_fn.call(bridge.dispatch_command("setFpsCap", [0]), "setFpsCap(0) accepted")
+	assert_fn.call(bridge.dispatch_command("setFpsCap", [144]), "setFpsCap(144) normalized")
+	assert_fn.call((captured["setFpsCap"] as Array) == [60, 30, 0, 60], "setFpsCap emitted normalized values")
 
 	assert_fn.call(not bridge.dispatch_command("setSceneCombo", ["{bad"]), "Malformed setSceneCombo ignored")
 	assert_fn.call(not bridge.dispatch_command("setSceneCombo", [42]), "Non-string setSceneCombo ignored")
@@ -581,23 +595,26 @@ func _test_main_embedded_mode_and_events(assert_fn: Callable) -> void:
 
 func _test_shadows_disabled_in_race_profiles(assert_fn: Callable) -> void:
 	for level in [0, 1, 2, 3]:
-		var p_desktop := RenderQualityProfile.for_level(level, false)
 		var p_mobile := RenderQualityProfile.for_level(level, true)
-		assert_fn.call(
-			not p_desktop.shadows_enabled and p_desktop.directional_shadow_atlas_size == 0,
-			"Desktop race quality profile level %d disables directional shadows" % level
-		)
 		assert_fn.call(
 			not p_mobile.shadows_enabled and p_mobile.directional_shadow_atlas_size == 0,
 			"Mobile/TV race quality profile level %d disables directional shadows" % level
 		)
+	for level in [1, 2, 3]:
+		var p_desktop := RenderQualityProfile.for_level(level, false)
+		assert_fn.call(
+			not p_desktop.shadows_enabled and p_desktop.directional_shadow_atlas_size == 0,
+			"Desktop race quality profile level %d disables directional shadows" % level
+		)
+	var p_high := RenderQualityProfile.for_level(RenderQualityProfile.LEVEL_HIGH, false)
 	assert_fn.call(
-		is_equal_approx(RenderQualityProfile.for_level(0, false).shadow_max_distance, 0.0),
-		"Level 0 shadow_max_distance is 0.0"
+		p_high.shadows_enabled and p_high.directional_shadow_atlas_size == 1024 and is_equal_approx(p_high.shadow_max_distance, 85.0),
+		"Desktop High profile enables 1024 directional shadows at 85m"
 	)
+	var p_ultra := RenderQualityProfile.for_level(RenderQualityProfile.LEVEL_ULTRA, false)
 	assert_fn.call(
-		is_equal_approx(RenderQualityProfile.for_level(1, false).shadow_max_distance, 0.0),
-		"Level 1 shadow_max_distance is 0.0"
+		p_ultra.shadows_enabled and p_ultra.directional_shadow_atlas_size == 2048 and is_equal_approx(p_ultra.shadow_max_distance, 110.0),
+		"Desktop Ultra profile enables 2048 directional shadows at 110m"
 	)
 
 
@@ -644,6 +661,8 @@ func _test_device_prefs_quality_mode(assert_fn: Callable) -> void:
 	prefs.clear()
 	assert_fn.call(prefs.get_quality_mode("") == "", "Empty DevicePrefs returns fallback qualityMode")
 	assert_fn.call(not prefs.save_quality_mode("invalid-tier"), "DevicePrefs rejects invalid qualityMode")
+	assert_fn.call(prefs.save_quality_mode("ultra"), "DevicePrefs saves canonical 'ultra' qualityMode")
+	assert_fn.call(prefs.get_quality_mode("") == "ultra", "DevicePrefs reads back 'ultra' qualityMode")
 	assert_fn.call(prefs.save_quality_mode("medium"), "DevicePrefs saves canonical 'medium' qualityMode")
 
 	var reloaded := DevicePrefs.new(test_path, true)
@@ -698,3 +717,52 @@ func _test_fps_cap_60_support(assert_fn: Callable) -> void:
 	assert_fn.call(scaler.set_fps_cap(TvPerfScaler.FPS_CAP_OFF) == 0, "set_fps_cap(0) disables cap")
 	scaler.free()
 
+
+func _test_2axis_profile_matrix_and_gpu_detect(assert_fn: Callable) -> void:
+	# Axis separation: Ultra GPU with web-light CPU budget keeps full visuals + light sim.
+	var ultra_web := RenderQualityProfile.from_tier_name("ultra", false, RenderQualityProfile.CPU_PROFILE_WEB_LIGHT)
+	assert_fn.call(ultra_web.tier_name == RenderQualityProfile.TIER_ULTRA, "from_tier_name('ultra') resolves TIER_ULTRA")
+	assert_fn.call(ultra_web.level_index == RenderQualityProfile.LEVEL_ULTRA, "ultra uses LEVEL_ULTRA (4)")
+	assert_fn.call(ultra_web.env_detail_level == 3, "ultra sets env_detail_level == 3")
+	assert_fn.call(ultra_web.rich_shading_enabled and ultra_web.glow_enabled and ultra_web.clearcoat_enabled, "ultra enables rich shading, glow, and clearcoat")
+	assert_fn.call(is_equal_approx(ultra_web.render_scale, 1.25) and is_equal_approx(ultra_web.max_dpr, 2.0), "desktop ultra uses 1.25x scale and 2.0 max DPR")
+	assert_fn.call(ultra_web.cpu_profile == RenderQualityProfile.CPU_PROFILE_WEB_LIGHT, "ultra_web keeps web-light CPU profile")
+	assert_fn.call(is_equal_approx(ultra_web.physics_hz, 60.0) and ultra_web.max_physics_substeps == 3 and ultra_web.ai_tick_divider == 3 and ultra_web.default_fps_cap == 60, "web-light CPU budget uses 60Hz/3 sub/div 3/cap 60")
+
+	# Ultra GPU with native-full CPU budget runs full 120Hz sim.
+	var ultra_native := RenderQualityProfile.from_tier_name("ultra", false, RenderQualityProfile.CPU_PROFILE_NATIVE_FULL)
+	assert_fn.call(ultra_native.cpu_profile == RenderQualityProfile.CPU_PROFILE_NATIVE_FULL, "ultra_native keeps native-full CPU profile")
+	assert_fn.call(is_equal_approx(ultra_native.physics_hz, 120.0) and ultra_native.max_physics_substeps == 10 and ultra_native.ai_tick_divider == 2 and ultra_native.default_fps_cap == 0, "native-full CPU budget uses 120Hz/10 sub/div 2/uncapped")
+
+	# TV low stays untouched on unshaded fast path regardless of CPU profile.
+	var tv_low := RenderQualityProfile.from_tier_name("tv-low", true, RenderQualityProfile.CPU_PROFILE_NATIVE_FULL)
+	assert_fn.call(tv_low.force_opaque_track and not tv_low.shadows_enabled and not tv_low.rich_shading_enabled and tv_low.env_detail_level == 0, "tv-low remains on fast unshaded path")
+
+	# High-end / software GPU adapter auto-detection.
+	assert_fn.call(RenderQualityProfile.is_high_end_desktop_gpu("NVIDIA GeForce GTX 1060 6GB"), "GTX 1060 detected as high-end GPU")
+	assert_fn.call(RenderQualityProfile.is_high_end_desktop_gpu("Apple M3 Pro"), "Apple M3 Pro detected as high-end GPU")
+	assert_fn.call(RenderQualityProfile.is_high_end_desktop_gpu("AMD Radeon RX 6700 XT"), "Radeon RX detected as high-end GPU")
+	assert_fn.call(not RenderQualityProfile.is_high_end_desktop_gpu("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))"), "SwiftShader rejected as high-end GPU")
+	assert_fn.call(RenderQualityProfile.is_software_renderer("llvmpipe (LLVM 15.0)"), "llvmpipe detected as software renderer")
+	assert_fn.call(not RenderQualityProfile.is_high_end_desktop_gpu("Mali-G52"), "Mali-G52 not classified as high-end desktop GPU")
+
+	assert_fn.call(RenderQualityProfile.recommended_start_level(false, "NVIDIA GeForce RTX 4070", 8) == RenderQualityProfile.LEVEL_ULTRA, "Desktop RTX recommends LEVEL_ULTRA")
+	assert_fn.call(RenderQualityProfile.recommended_start_level(false, "Intel UHD Graphics 620", 8) == RenderQualityProfile.LEVEL_HIGH, "Integrated GPU recommends LEVEL_HIGH")
+	assert_fn.call(RenderQualityProfile.recommended_start_level(true, "Mali-G52", 4) == RenderQualityProfile.LEVEL_PERFORMANCE, "Low-end TV recommends LEVEL_PERFORMANCE")
+	assert_fn.call(TvPerfScaler.normalize_quality_mode("ultra") == "ultra", "TvPerfScaler normalizes 'ultra'")
+
+	# Expanded 2 Hz diagnostics payload includes rolling CPU timing & 2-axis tags.
+	var ctrl := WebBridgeController.new()
+	var diag_log := EventLog.new()
+	ctrl.get_bridge().set_mock_event_sink(Callable(diag_log, &"record"))
+	ctrl.record_frame_timing(1.5, 0.5, 2)
+	ctrl.record_frame_timing(2.5, 0.7, 2)
+	ctrl.step_diagnostics(0.6)
+	var diag_ev := diag_log.latest("diagnostics")
+	assert_fn.call(not diag_ev.is_empty() and bool(diag_ev.get("parse_ok", false)), "diagnostics event emitted and parsed")
+	if not diag_ev.is_empty():
+		var dp: Dictionary = diag_ev["payload"]
+		assert_fn.call(is_equal_approx(float(dp.get("simMs", -1.0)), 2.0), "diagnostics.simMs averages recorded frames")
+		assert_fn.call(is_equal_approx(float(dp.get("visMs", -1.0)), 0.6), "diagnostics.visMs averages recorded frames")
+		assert_fn.call(int(dp.get("substeps", -1)) == 2, "diagnostics.substeps averages recorded frames")
+		assert_fn.call(dp.has("gpuTier") and dp.has("cpuBudget"), "diagnostics includes gpuTier and cpuBudget keys")

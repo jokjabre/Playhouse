@@ -63,6 +63,7 @@ export interface PlayhouseGodotApi {
   setSoundPack(packId: string): void;
   loadWavClip(packId: string, clipKey: string, base64Wav: string): void;
   setQualityMode(quality: string): void;
+  setFpsCap(cap: number): void;
   setEmbeddedMode(embedded: boolean): void;
   setDriveMode(mode: string): void;
   setDriveInput(steer: number, throttle: number, brake: boolean, airPitch: number): void;
@@ -96,7 +97,8 @@ export interface PlayhouseGodotApi {
 | **`setMuted`** | `muted: boolean` | `true` \| `false` | Sets `SoundEngine` mute state (`SoundEngine.set_muted(muted)`) and emits `stateChanged`. |
 | **`setSoundPack`** | `packId: string` | Catalog sound pack ID (`"plastic-toy"` \| `"diecast-metal"` \| `"real-cars"`). | Switches the pre-baked WAV bank via `ShowDirector.set_sound_pack(packId)` / `SoundEngine.set_sound_pack(...)` live without rebuilding the track, and emits `stateChanged`. |
 | **`loadWavClip`** | `packId: string`, `clipKey: string`, `base64Wav: string` | Valid `packId`, clip key in `SoundPackRegistry.ALL_CLIP_KEYS`, base64-encoded PCM RIFF/WAVE bytes. | Decodes the WAV clip via `AudioStreamWAV.load_from_buffer` and swaps it live in `SoundPackRegistry` / `SoundEngine` without rebuilding the track. |
-| **`setQualityMode`** | `quality: string` | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` | Updates `ShowDirector` / `TvPerfScaler` rendering profile (`"auto"` enables adaptive scaling; explicit tiers lock the profile) and emits `stateChanged`. |
+| **`setQualityMode`** | `quality: string` | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` \| `"ultra"` | Updates `ShowDirector` / `TvPerfScaler` rendering profile (`"auto"` enables adaptive scaling; explicit tiers lock the profile) and emits `stateChanged`. |
+| **`setFpsCap`** | `cap: number` | `0` (uncapped) \| `30` \| `60` (Web defaults to `60`; values normalized via `TvPerfScaler.normalize_fps_cap`). | Sets `TvPerfScaler.set_fps_cap(cap)` / `Engine.max_fps` live to pace CPU/WASM frame rate. |
 | **`setEmbeddedMode`** | `embedded: boolean` | `true` \| `false` (**auto-enabled as `true` on Web** at startup) | When `true`, hides TV-only 10-foot UI (`PresentationHud`, `ScenePickerOverlay`, `QrOverlay`) and disables TV-only keyboard/gamepad shortcuts so React Studio owns all controls. Emits `stateChanged`. |
 | **`setDriveMode`** | `mode: string` | `"auto"` \| `"simple"` \| `"expert"` (`"simple"` is default for standalone APK) | Switches `ShowDirector.drive_mode` between AI autopilot (`"auto"`), steer-only driving (`"simple"`), and PC expert driving (`"expert"`). Clears active drive input and emits `stateChanged`. |
 | **`setDriveInput`** | `steer: number`, `throttle: number`, `brake: boolean`, `airPitch: number` | `steer` clamped to `[-1, 1]`, `throttle` clamped to `[0, 1]`, `brake` boolean, `airPitch` clamped to `[-1, 1]` | Hot-path input update writing directly into `ShowDirector`'s pre-allocated `ControlInputData` with zero allocations and without emitting `stateChanged`. |
@@ -203,7 +205,7 @@ Emitted immediately after `ready` and whenever mirrored playback or presentation
 | `simSpeed` | `number` | `0.25 .. 1.5` | Normalized playback speed multiplier (`1.0` = normal). |
 | `muted` | `boolean` | `true` \| `false` | Whether `SoundEngine` is muted. |
 | `soundPack` | `string` | Catalog sound pack ID | Active pre-baked sound pack identifier. |
-| `qualityMode` | `string` | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` | Active graphics quality setting. |
+| `qualityMode` | `string` | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` \| `"ultra"` | Active graphics quality setting. |
 | `driveMode` | `string` | `"auto"` \| `"simple"` \| `"expert"` | Active driving mode. |
 | `embedded` | `boolean` | `true` \| `false` | Whether embedded Studio UI suppression is active. |
 | `inGarage` | `boolean` | `true` \| `false` | Whether the 3D Garage Showroom scene is currently active. |
@@ -217,7 +219,12 @@ Emitted on a **~0.5 second interval (~2 Hz)** on Web:
   "drawCalls": 28,
   "triangles": 18420,
   "canvasWidth": 1280,
-  "canvasHeight": 720
+  "canvasHeight": 720,
+  "simMs": 1.4,
+  "visMs": 0.5,
+  "substeps": 1,
+  "gpuTier": "ultra",
+  "cpuBudget": "web-light"
 }
 ```
 

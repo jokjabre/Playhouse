@@ -5,8 +5,10 @@ class_name TrackMaterials extends RefCounted
 const DEFAULT_TRACK_HEX: String = "#E87A3E"
 const MAX_TRACK_TEX_CACHE: int = 24
 const TRACK_SURFACE_OPAQUE_SHADER: Shader = preload("res://src/rendering/track/track_surface_opaque.gdshader")
+const TRACK_SURFACE_OPAQUE_LIT_SHADER: Shader = preload("res://src/rendering/track/track_surface_opaque_lit.gdshader")
 const TRACK_SURFACE_CLEAR_SHADER: Shader = preload("res://src/rendering/track/track_surface_clear.gdshader")
 const TRACK_PROP_OPAQUE_SHADER: Shader = preload("res://src/rendering/track/track_prop_opaque.gdshader")
+const TRACK_PROP_OPAQUE_LIT_SHADER: Shader = preload("res://src/rendering/track/track_prop_opaque_lit.gdshader")
 const SAFETY_BARRIER_SHADER: Shader = preload("res://src/rendering/track/safety_barrier.gdshader")
 
 static var _shared_jump_lip_tex: ImageTexture = null
@@ -50,6 +52,7 @@ var fence_post_mat: Material = null
 var _shared_vcol_prop_mat: ShaderMaterial = null
 
 var _clear_track: bool = true
+var _shadow_receiving: bool = false
 var _current_lanes: int = 2
 var _last_track_hex: String = ""
 var _lighting_mode: String = "day"
@@ -97,6 +100,29 @@ func set_clear_track(clear_track: bool) -> void:
 	loop_floor_mat = loop_floor_clear_mat if clear_track else loop_floor_opaque_mat
 	rail_mat = rail_clear_mat if clear_track else rail_opaque_mat
 	loop_rail_mat = loop_rail_clear_mat if clear_track else loop_rail_opaque_mat
+
+
+func set_shadow_receiving(enabled: bool) -> void:
+	if _shadow_receiving == enabled:
+		return
+	_shadow_receiving = enabled
+	var surf_shader: Shader = TRACK_SURFACE_OPAQUE_LIT_SHADER if enabled else TRACK_SURFACE_OPAQUE_SHADER
+	var prop_shader: Shader = TRACK_PROP_OPAQUE_LIT_SHADER if enabled else TRACK_PROP_OPAQUE_SHADER
+	for mat in [track_opaque_mat, loop_floor_opaque_mat, rail_opaque_mat, loop_rail_opaque_mat]:
+		if mat != null and mat.shader != surf_shader:
+			mat.shader = surf_shader
+	for pmat in [_shared_vcol_prop_mat, jump_lip_mat, jump_beacon_mat, checkered_mat as ShaderMaterial]:
+		if pmat != null and pmat.shader != prop_shader:
+			pmat.shader = prop_shader
+	_bind_track_texture_to_deck_mats()
+	if jump_lip_mat != null and jump_lip_tex != null:
+		jump_lip_mat.set_shader_parameter("albedo_tex", jump_lip_tex)
+	if checkered_mat is ShaderMaterial and checkered_tex != null:
+		(checkered_mat as ShaderMaterial).set_shader_parameter("albedo_tex", checkered_tex)
+
+
+func is_shadow_receiving() -> bool:
+	return _shadow_receiving
 
 
 static func _is_gl_compatibility() -> bool:

@@ -24,6 +24,7 @@ signal set_muted_requested(muted: bool)
 signal set_sound_pack_requested(pack_id: String)
 signal load_wav_clip_requested(pack_id: String, clip_key: String, wav_bytes: PackedByteArray)
 signal set_quality_mode_requested(quality: String)
+signal set_fps_cap_requested(cap: int)
 signal set_diagnostic_scale_requested(scale_override: float)
 signal set_embedded_mode_requested(embedded: bool)
 signal set_drive_mode_requested(mode: String)
@@ -207,6 +208,7 @@ func _setup_command_handlers() -> void:
 		"setSoundPack": Callable(self, &"_cmd_set_sound_pack"),
 		"loadWavClip": Callable(self, &"_cmd_load_wav_clip"),
 		"setQualityMode": Callable(self, &"_cmd_set_quality_mode"),
+		"setFpsCap": Callable(self, &"_cmd_set_fps_cap"),
 		"setDiagnosticScale": Callable(self, &"_cmd_set_diagnostic_scale"),
 		"setEmbeddedMode": Callable(self, &"_cmd_set_embedded_mode"),
 		"setDriveMode": Callable(self, &"_cmd_set_drive_mode"),
@@ -372,6 +374,20 @@ func _cmd_set_quality_mode(args: Array) -> bool:
 	if normalized.is_empty():
 		return false
 	set_quality_mode_requested.emit(normalized)
+	return true
+
+
+func _cmd_set_fps_cap(args: Array) -> bool:
+	if args.is_empty():
+		return false
+	var raw: Variant = args[0]
+	if not (raw is int or raw is float):
+		return false
+	var val: float = float(raw)
+	if not is_finite(val):
+		return false
+	var normalized: int = TvPerfScaler.normalize_fps_cap(int(roundf(val)))
+	set_fps_cap_requested.emit(normalized)
 	return true
 
 

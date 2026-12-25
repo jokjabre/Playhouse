@@ -99,14 +99,15 @@ func _process(delta: float) -> void:
 		_native_input.update_drive_input(_director, _hud, _embedded_mode, _is_overlay_open())
 
 	var profiling: bool = _perf_profiler != null and _perf_profiler.is_profiler_enabled()
+	var diag_timing: bool = profiling or _web_bridge_ctrl.is_diagnostics_active()
 	# Clamp visual/sim step to 50ms so OS/GC pauses never cause multi-frame jumps or physics spirals.
 	var frame_dt: float = minf(maxf(0.0, delta), 0.05)
 	var aspect: float = _compute_viewport_aspect()
 
-	var t0_us: int = Time.get_ticks_usec() if profiling else 0
+	var t0_us: int = Time.get_ticks_usec() if diag_timing else 0
 	var pose: CameraModes.CameraPose = _director.step(frame_dt, aspect)
 	_apply_camera_pose(pose)
-	var t1_us: int = Time.get_ticks_usec() if profiling else 0
+	var t1_us: int = Time.get_ticks_usec() if diag_timing else 0
 
 	var paused: bool = _director.is_paused
 	var visual_dt: float = 0.0 if paused else frame_dt
@@ -117,22 +118,28 @@ func _process(delta: float) -> void:
 	if not paused or _director.in_garage or entering_pause or _pause_visual_dirty:
 		_pause_visual_dirty = false
 		_update_visual_world(visual_dt, pose)
-	var t2_us: int = Time.get_ticks_usec() if profiling else 0
+	var t2_us: int = Time.get_ticks_usec() if diag_timing else 0
 
 	if not paused:
 		_sim_fx.process_simulation_events(visual_dt, _director, _sound_engine, _particle_pool, _environment)
 	if not paused or entering_pause:
 		_sim_fx.update_audio_continuous(visual_dt, _director, _sound_engine)
-	if profiling:
-		var t3_us: int = Time.get_ticks_usec()
-		_perf_profiler.record_frame_sample(
-			delta * 1000.0,
-			float(t1_us - t0_us) * 0.001,
-			float(t2_us - t1_us) * 0.001,
-			float(t3_us - t2_us) * 0.001,
-			_director.get_last_sub_steps_run(),
-			delta
-		)
+	if diag_timing:
+		var sim_ms: float = float(t1_us - t0_us) * 0.001
+		var vis_ms: float = float(t2_us - t1_us) * 0.001
+		var substeps: int = _director.get_last_sub_steps_run()
+		if _web_bridge_ctrl.is_diagnostics_active():
+			_web_bridge_ctrl.record_frame_timing(sim_ms, vis_ms, substeps)
+		if profiling:
+			var t3_us: int = Time.get_ticks_usec()
+			_perf_profiler.record_frame_sample(
+				delta * 1000.0,
+				sim_ms,
+				vis_ms,
+				float(t3_us - t2_us) * 0.001,
+				substeps,
+				delta
+			)
 	if not _embedded_mode and not _director.in_garage and _hud != null:
 		_hud_telemetry_timer += maxf(0.0, delta)
 		if _hud_telemetry_timer >= 0.25:

@@ -5,7 +5,7 @@ class_name TvPerfScaler extends Node
 ## (high -> medium -> tv-low) if frame rate or hitch count fails thresholds, then locks
 ## in the decided tier, disables _process(false) permanently, and emits calibration_locked.
 
-const SCALE_LEVELS: PackedFloat32Array = [1.0, 0.85, 0.75, 0.48]
+const SCALE_LEVELS: PackedFloat32Array = [1.0, 0.85, 0.75, 0.48, 1.25]
 const CALIBRATION_TIERS: Array[String] = ["high", "medium", "tv-low"]
 const CALIBRATION_LEVELS: PackedInt32Array = [0, 1, 3]
 
@@ -118,6 +118,8 @@ static func normalize_quality_mode(raw_mode: String) -> String:
 		return "medium"
 	if clean == "high":
 		return "high"
+	if clean == "ultra" or clean == "ultra-gpu":
+		return "ultra"
 	return ""
 
 

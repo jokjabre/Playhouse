@@ -23,6 +23,7 @@ import {
   resolveFleetSlot,
 } from './entities';
 import type { GarageBridgeHandle } from './godot/GodotViewport';
+import { parseMaxFpsOverride } from './rendering/graphicsProfile';
 import { pickNextVarietyScene } from './rendering/varietyDirector';
 import {
   BUILTIN_SCENES,
@@ -31,14 +32,17 @@ import {
   createFreshSeed,
   deleteUserScene,
   loadFavoriteSceneIds,
+  loadFpsCap,
   loadGraphicsQuality,
   loadSavedCarPacks,
   loadUserScenes,
+  normalizeFpsCap,
   resetToFactoryScene,
   resolveScene,
   sanitizePackName,
   saveActiveSession,
   saveCarPack,
+  saveFpsCap,
   saveGraphicsQuality,
   saveUserScene,
   toggleFavoriteSceneId,
@@ -49,6 +53,7 @@ import type {
   CustomFleetSlot,
   DriveMode,
   FleetPresetId,
+  FpsCapSetting,
   GamePhase,
   GarageTransitionDir,
   GarageViewOptions,
@@ -269,6 +274,15 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality | null>(() =>
     loadGraphicsQuality(),
   );
+  const [fpsCap, setFpsCap] = useState<FpsCapSetting>(() => {
+    if (typeof window !== 'undefined') {
+      const override = parseMaxFpsOverride(new URLSearchParams(window.location.search));
+      if (override !== null) {
+        return normalizeFpsCap(override);
+      }
+    }
+    return loadFpsCap();
+  });
   const [diagnosticScale, setDiagnosticScale] = useState<number>(0);
   const [resolvedGraphicsTier, setResolvedGraphicsTier] = useState<GraphicsTier>(
     () => graphicsQuality ?? 'high',
@@ -771,6 +785,12 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setGraphicsProfileSource('saved');
   }, []);
 
+  const handleSelectFpsCap = useCallback((next: FpsCapSetting) => {
+    const normalized = normalizeFpsCap(next);
+    saveFpsCap(normalized);
+    setFpsCap(normalized);
+  }, []);
+
   const tvRemote = useTvRemoteBridge({
     activeScene,
     isPaused: effectivePaused,
@@ -1225,6 +1245,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           viewportFraming={viewportFraming}
           graphicsQuality={graphicsQuality}
           qualityMode={remoteQualityMode}
+          fpsCap={fpsCap}
           diagnosticScale={diagnosticScale}
           cleanRecordingMode={cleanRecordingMode}
           sirenPulseSignal={sirenPulseSignal}
@@ -1441,12 +1462,14 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               cleanTvView={cleanTvView}
               graphicsTier={resolvedGraphicsTier}
               graphicsSource={graphicsProfileSource}
+              fpsCap={fpsCap}
               diagnosticScale={diagnosticScale}
               pinFps={pinFps}
               debugMode={debugMode}
               registerDiagListener={registerDiagListener}
               onSelectGraphicsQuality={handleSelectGraphicsQuality}
               onAutoDetectGraphicsQuality={handleAutoDetectGraphicsQuality}
+              onSelectFpsCap={handleSelectFpsCap}
               onSelectDiagnosticScale={setDiagnosticScale}
               onTogglePinFps={handleTogglePinFps}
               onSendToTv={() => tvRemote.sendSceneToTv(activeScene)}

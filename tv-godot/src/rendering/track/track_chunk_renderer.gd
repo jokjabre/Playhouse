@@ -322,16 +322,28 @@ func get_active_chunk_ids() -> PackedInt32Array:
 func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	_quality_profile = profile
 	var shadows_on: bool = profile != null and profile.shadows_enabled
+	var shadow_setting := (
+		GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if shadows_on
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	)
 	if _gantry_inst != null:
-		_gantry_inst.cast_shadow = (
-			GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			if shadows_on
-			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		)
+		_gantry_inst.cast_shadow = shadow_setting
+	if _pylons_mm != null:
+		_pylons_mm.cast_shadow = shadow_setting
+	if _piers_mm != null:
+		_piers_mm.cast_shadow = shadow_setting
+	for rec in _chunk_records:
+		if rec.track_inst != null:
+			rec.track_inst.cast_shadow = shadow_setting
+	for inst in _track_inst_pool:
+		if inst != null:
+			inst.cast_shadow = shadow_setting
 	if _foam_layer != null:
 		var allow_foam: bool = profile == null or profile.env_detail_level >= 1
 		_foam_layer.set_allowed(allow_foam)
 	if _materials != null:
+		_materials.set_shadow_receiving(shadows_on)
 		_sync_track_transparency_for_profile()
 		_refresh_chunk_surface_materials()
 	var want_opaque: bool = profile != null and profile.force_opaque_track
@@ -790,7 +802,12 @@ func _acquire_pooled_mesh_inst(pool: Array[MeshInstance3D], prefix: String) -> M
 	var inst := MeshInstance3D.new()
 	inst.name = "%s_%d" % [prefix, _chunks_root.get_child_count()]
 	inst.mesh = ArrayMesh.new()
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var cast_shdw: bool = prefix == "TrackChunk" and _quality_profile != null and _quality_profile.shadows_enabled
+	inst.cast_shadow = (
+		GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if cast_shdw
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	)
 	inst.visible = false
 	_chunks_root.add_child(inst)
 	return inst

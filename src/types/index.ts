@@ -48,9 +48,10 @@ export type CameraMode = 'auto' | 'tv' | 'chase' | 'front' | 'flyby' | 'hood' | 
 export type CameraAnchor = 'pack' | 'lead-car' | 'player-car' | 'track-side';
 export type CameraMotion = 'follow' | 'orbit' | 'pass-by';
 export type ViewportFraming = 'fill' | '16:9' | '9:16';
-export type GraphicsTier = 'high' | 'medium' | 'tv-low' | 'software';
-export type GraphicsQuality = 'high' | 'medium' | 'tv-low';
+export type GraphicsTier = 'ultra' | 'high' | 'medium' | 'tv-low' | 'software';
+export type GraphicsQuality = 'ultra' | 'high' | 'medium' | 'tv-low';
 export type QualityMode = GraphicsQuality | 'auto';
+export type FpsCapSetting = 0 | 30 | 60;
 export type GraphicsProfileSource = 'url' | 'saved' | 'auto' | 'software';
 
 export interface CustomCameraRig {
@@ -740,6 +741,11 @@ export interface RenderDiagnostics {
   drawCalls: number;
   triangles: number;
   maxFps: number;
+  simMs?: number;
+  visMs?: number;
+  substeps?: number;
+  gpuTier?: string;
+  cpuBudget?: string;
 }
 
 export interface CommunitySceneRecord {

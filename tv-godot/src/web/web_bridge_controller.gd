@@ -18,6 +18,10 @@ var _diagnostics_timer: float = 0.0
 var _hud_telemetry_timer: float = 0.0
 var _last_hud_telemetry_sig: String = ""
 var _signals_connected: bool = false
+var _diag_sim_ms_accum: float = 0.0
+var _diag_vis_ms_accum: float = 0.0
+var _diag_substeps_accum: int = 0
+var _diag_sample_frames: int = 0
 
 ## Pre-allocated web bridge payloads (zero per-frame heap allocations in _process).
 var _ready_payload: Dictionary = {
@@ -53,6 +57,11 @@ var _diagnostics_payload: Dictionary = {
 	"triangles": 0,
 	"canvasWidth": 0,
 	"canvasHeight": 0,
+	"simMs": 0.0,
+	"visMs": 0.0,
+	"substeps": 0,
+	"gpuTier": "",
+	"cpuBudget": "",
 }
 var _hud_group_status: Dictionary = {}
 var _hud_telemetry_payload: Dictionary = {
@@ -95,6 +104,7 @@ func setup_signals() -> void:
 	_web_bridge.set_sound_pack_requested.connect(_on_set_sound_pack)
 	_web_bridge.load_wav_clip_requested.connect(_on_load_wav_clip)
 	_web_bridge.set_quality_mode_requested.connect(_on_set_quality_mode)
+	_web_bridge.set_fps_cap_requested.connect(_on_set_fps_cap)
 	_web_bridge.set_diagnostic_scale_requested.connect(_on_set_diagnostic_scale)
 	_web_bridge.set_embedded_mode_requested.connect(_on_set_embedded_mode)
 	_web_bridge.set_drive_mode_requested.connect(_on_set_drive_mode)
@@ -178,6 +188,17 @@ func emit_state_changed() -> void:
 	_web_bridge.emit_event("stateChanged", _state_payload)
 
 
+func is_diagnostics_active() -> bool:
+	return _web_bridge != null and _web_bridge.is_emit_active()
+
+
+func record_frame_timing(sim_ms: float, vis_ms: float, substeps: int) -> void:
+	_diag_sim_ms_accum += maxf(0.0, sim_ms)
+	_diag_vis_ms_accum += maxf(0.0, vis_ms)
+	_diag_substeps_accum += maxi(0, substeps)
+	_diag_sample_frames += 1
+
+
 func step_diagnostics(delta: float) -> void:
 	if _web_bridge == null or not _web_bridge.is_emit_active():
 		return
@@ -259,6 +280,28 @@ func _emit_diagnostics() -> void:
 	)
 	_diagnostics_payload["canvasWidth"] = canvas_w
 	_diagnostics_payload["canvasHeight"] = canvas_h
+
+	var inv_frames: float = (1.0 / float(_diag_sample_frames)) if _diag_sample_frames > 0 else 0.0
+	_diagnostics_payload["simMs"] = snappedf(_diag_sim_ms_accum * inv_frames, 0.01)
+	_diagnostics_payload["visMs"] = snappedf(_diag_vis_ms_accum * inv_frames, 0.01)
+	_diagnostics_payload["substeps"] = int(roundf(float(_diag_substeps_accum) * inv_frames))
+	_diag_sim_ms_accum = 0.0
+	_diag_vis_ms_accum = 0.0
+	_diag_substeps_accum = 0
+	_diag_sample_frames = 0
+
+	var gpu_tier: String = ""
+	var cpu_budget: String = ""
+	if _host != null and _host.has_method(&"get_perf_scaler"):
+		var scaler: TvPerfScaler = _host.call(&"get_perf_scaler") as TvPerfScaler
+		if scaler != null:
+			var prof: RenderQualityProfile = scaler.get_quality_profile()
+			if prof != null:
+				gpu_tier = prof.tier_name
+				cpu_budget = prof.cpu_profile
+	_diagnostics_payload["gpuTier"] = gpu_tier
+	_diagnostics_payload["cpuBudget"] = cpu_budget
+
 	_web_bridge.emit_event("diagnostics", _diagnostics_payload)
 
 
@@ -398,6 +441,11 @@ func _on_set_quality_mode(quality: String) -> void:
 	_director.set_quality_mode(quality)
 	if _state_emit_epoch == epoch_before:
 		emit_state_changed()
+
+
+func _on_set_fps_cap(cap: int) -> void:
+	if _host != null and _host.has_method(&"_on_perf_fps_cap_selected"):
+		_host.call(&"_on_perf_fps_cap_selected", cap)
 
 
 func _on_set_diagnostic_scale(scale_override: float) -> void:

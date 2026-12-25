@@ -19,6 +19,7 @@ import type {
   CarCustomization,
   CustomCameraRig,
   DriveMode,
+  FpsCapSetting,
   GamePhase,
   GarageCameraPreset,
   GarageViewOptions,
@@ -98,6 +99,7 @@ export interface GodotViewportProps {
   viewportFraming: ViewportFraming;
   graphicsQuality?: GraphicsQuality | null;
   qualityMode?: QualityMode;
+  fpsCap?: FpsCapSetting;
   diagnosticScale?: number;
   cleanRecordingMode?: boolean;
   baseUrl?: string;
@@ -272,7 +274,10 @@ export function GodotViewport(props: GodotViewportProps) {
       if (event.type === 'stateChanged') {
         const nextMode = event.payload.qualityMode;
         const isConcreteQuality =
-          nextMode === 'high' || nextMode === 'medium' || nextMode === 'tv-low';
+          nextMode === 'ultra' ||
+          nextMode === 'high' ||
+          nextMode === 'medium' ||
+          nextMode === 'tv-low';
         if (
           isConcreteQuality &&
           propsRef.current.graphicsQuality == null &&
@@ -296,7 +301,12 @@ export function GodotViewport(props: GodotViewportProps) {
           canvasHeight: event.payload.canvasHeight || canvas.height,
           drawCalls: event.payload.drawCalls,
           triangles: event.payload.triangles,
-          maxFps: profile.maxFps,
+          maxFps: propsRef.current.fpsCap ?? profile.maxFps,
+          simMs: event.payload.simMs,
+          visMs: event.payload.visMs,
+          substeps: event.payload.substeps,
+          gpuTier: event.payload.gpuTier,
+          cpuBudget: event.payload.cpuBudget,
         });
         return;
       }
@@ -652,6 +662,7 @@ export function GodotViewport(props: GodotViewportProps) {
     autoVariety: props.autoVariety,
     graphicsQuality: props.graphicsQuality,
     qualityMode: props.qualityMode,
+    fpsCap: props.fpsCap,
     diagnosticScale: props.diagnosticScale,
     shuffleTrackSignal: props.shuffleTrackSignal,
     sirenPulseSignal: props.sirenPulseSignal,

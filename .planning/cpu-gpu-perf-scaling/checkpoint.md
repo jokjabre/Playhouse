@@ -1,30 +1,38 @@
 # CPU/GPU Performance & Auto-Detectable Visual Scaling — Checkpoint
 
-- **Last Completed Task:** `T-07` — Default 60 FPS pacing cap on Web (`TvPerfScaler` + `main.gd`) (Wave 1.2 Complete)
+- **Last Completed Task:** `T-11` — Seamless Settings UI Toggle (Web Studio + Android TV Perf Bar) (Wave 2.2 Complete; Phase 1 & Phase 2 Complete)
 - **Summary:**
-  - **`T-04`:** Offloaded wheel spin (`INSTANCE_CUSTOM.g` angle + `.b` side sign) into `car_wheel.gdshader` and exhaust flame flicker into new `car_flame.gdshader`; updated `CarMaterials.create_flame_material()` to `ShaderMaterial`; updated `CarMeshBuilder` with quaternion `slerp` early-out, `_scale_flipped_basis_local()`, and `_slot_hidden` bitmask tracking to skip redundant hidden `MultiMesh` writes.
-  - **`T-05`:** Offloaded `ParticlePool` ballistic motion, velocity-aligned stretch, fade, and expiry collapse into new `particle_ballistic.gdshader` driven by a single `visual_time` uniform; preserved exact public emit API and reduced `ParticlePool.step(dt)` to O(1) (`0.00044 ms` at 256 active particles).
-  - **`T-06`:** Added `INITIAL_SYNC_CHUNKS = 2` (3 for short courses `<= 4` chunks) and `build_all_sync: bool = false` to `TrackChunkRenderer.setup_course()`, queuing remaining chunks into `_pending_chunk_slices` to drain progressively via `update_visuals()` (`142.83 ms -> 45.15 ms`, **-68.4%** on 5-chunk course); added progressive streaming test in `test_track.gd`.
-  - **`T-07`:** Added `FPS_CAP_60 = 60` and `normalize_fps_cap()` to `TvPerfScaler`; updated `main.gd` `set_embedded_mode(true)` to default to `FPS_CAP_60` (honoring `?maxfps=` URL query override on Web); updated `PerfProfilerOverlay.sync_runtime_state()` to preserve `60` FPS cap; added unit test in `test_web_bridge.gd`.
-- **Modified Files (Wave 1.2):**
-  - `tv-godot/src/rendering/models/car_wheel.gdshader` (`T-04`)
-  - `tv-godot/src/rendering/models/car_flame.gdshader` (new, `T-04`)
-  - `tv-godot/src/rendering/models/car_materials.gd` (`T-04`)
-  - `tv-godot/src/rendering/models/car_mesh_builder.gd` (`T-04`)
-  - `tv-godot/src/rendering/particles/particle_ballistic.gdshader` (new, `T-05`)
-  - `tv-godot/src/rendering/particles/particle_pool.gd` (`T-05`)
-  - `tv-godot/src/rendering/track/track_chunk_renderer.gd` (`T-06`)
-  - `tv-godot/tests/test_track.gd` (`T-06`)
-  - `tv-godot/src/ui/tv_perf_scaler.gd` (`T-07`)
-  - `tv-godot/src/ui/perf_profiler_overlay.gd` (`T-07`)
-  - `tv-godot/src/main.gd` (`T-07`)
-  - `tv-godot/tests/test_web_bridge.gd` (`T-07`)
+  - **`T-10`:** Extended cross-runtime contracts, storage, bridge, and 2 Hz diagnostics for the `ultra` tier, `setFpsCap` (`0 | 30 | 60`, Web default `60`), and rolling zero-allocation `simMs` / `visMs` / `substeps` / `gpuTier` / `cpuBudget` telemetry. Updated `contracts/web-bridge.md`, `src/types/index.ts`, `src/storage/localStore.ts` + `index.ts`, `src/rendering/graphicsProfile.ts`, `src/godot/godotBridge.ts`, `src/godot/useGodotBridgeSync.ts`, `tv-godot/src/app/device_prefs.gd`, `tv-godot/src/web/web_bridge.gd`, `tv-godot/src/web/web_bridge_controller.gd`, and `tv-godot/src/main.gd`. Added unit tests in `src/godot/godotBridge.test.ts` and `tv-godot/tests/test_web_bridge.gd`.
+  - **`T-11`:** Updated `GraphicsQualityControl.tsx` (`Low (TV)`, `Medium`, `High`, `Ultra GPU` + `Auto`), added the compact Frame Rate Cap selector (`60 FPS` default / `30 FPS` / `Uncapped`) in `DisplayPerformanceSection.tsx`, displayed live CPU Sim/Visual timing and CPU Budget (`Web-Light` / `Native`) inside `DiagnosticsCard.tsx`, threaded `fpsCap` through `SettingsModal.tsx`, `GodotViewport.tsx`, and `App.tsx` (persisted via `localStorage`, honoring `?maxfps=`), and updated `tv-godot/src/ui/perf_profiler_overlay.gd` with `Qual: Ultra GPU` and `60 / 30 / Off` FPS cap cycling.
+- **Modified Files (Wave 2.2):**
+  - `contracts/web-bridge.md`
+  - `src/types/index.ts`
+  - `src/storage/localStore.ts`
+  - `src/storage/index.ts`
+  - `src/rendering/graphicsProfile.ts`
+  - `src/godot/godotBridge.ts`
+  - `src/godot/useGodotBridgeSync.ts`
+  - `src/godot/GodotViewport.tsx`
+  - `src/godot/godotBridge.test.ts`
+  - `src/App.tsx`
+  - `src/ui/controls/GraphicsQualityControl.tsx`
+  - `src/ui/settings/DisplayPerformanceSection.tsx`
+  - `src/ui/settings/DiagnosticsCard.tsx`
+  - `src/ui/settings/SettingsModal.tsx`
+  - `tv-godot/src/app/device_prefs.gd`
+  - `tv-godot/src/web/web_bridge.gd`
+  - `tv-godot/src/web/web_bridge_controller.gd`
+  - `tv-godot/src/main.gd`
+  - `tv-godot/src/ui/perf_profiler_overlay.gd`
+  - `tv-godot/tests/test_web_bridge.gd`
   - `public/godot/playhouse.*` (rebuilt via `build-web`)
-  - `.planning/PLAN-REGISTRY.md` (`Phase 1 / Wave 1.2` marked `finished`)
+  - `.planning/PLAN-REGISTRY.md` (`Phase 2 / Wave 2.2` marked `finished`)
 - **Last Verification:**
-  - `bash scripts/gis-godot.sh test` — PASSED (Exit 0, 13 file(s), 30,427 assertion(s), 0 failure(s), 0 `SCRIPT ERROR` / `Parse Error` / shader errors).
-  - `bash scripts/gis-godot.sh build-web` — PASSED (`playhouse.wasm` 43,699,190 B, `playhouse.pck` 1,631,360 B, `playhouse.js` 317,142 B, `playhouse.html` 5,431 B).
-  - Headless benchmarks: `ParticlePool.step()` = `0.00044 ms` (256 active particles); `TrackChunkRenderer.setup_course()` = `142.83 ms -> 45.15 ms` (-68.4%).
-  - Live 3D/WebGL2/Android TV runtime behavior remains `unverified`.
-- **Next Task:** `T-08` (Phase 2 / Wave 2.1) — Awaiting user approval to continue to Wave 2.1.
-- **Notes / Blockers:** No Docker / no `.git` in cloud sandbox; paused after Wave 1.2 per user instruction.
+  - `npm run lint` — PASSED (0 errors).
+  - `npm test` — PASSED (39/39 tests).
+  - `npm run build` — PASSED (`dist/` built in 950 ms).
+  - `bash scripts/gis-godot.sh test` — PASSED (13 file(s), 30,465 assertion(s), 0 failure(s), 0 `SCRIPT ERROR` / `Parse Error` / `ERROR:`; physics bench: 226.95 ms / 1.081 ms/tick).
+  - `bash scripts/gis-godot.sh build-web` — PASSED (`playhouse.html` 5,431 B, `playhouse.js` 317,142 B, `playhouse.wasm` 43,699,190 B, `playhouse.pck` 1,645,984 B).
+  - Live 3D WebGL2 & Android TV runtime behavior remains **`unverified`** (requires local real-hardware run in Phase 3 / `T-12`).
+- **Next Task:** `T-12` (Phase 3 / Wave 3.1, `[LOCAL]`) — Full Web & Native Benchmark + Go/No-Go Decision Gate for Tier C.
+- **Notes / Blockers:** Stopped cleanly after Phase 1 and Phase 2 as requested. Keep this checkpoint file until Phase 3 (and Phase 4, if triggered) finishes. No Docker / no `.git` in cloud sandbox.

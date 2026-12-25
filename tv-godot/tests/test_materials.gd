@@ -290,3 +290,23 @@ func _test_world_prop_shader_and_cutout_include(assert_fn: Callable) -> void:
 		"Vertex-colored opaque track props share a single ShaderMaterial instance"
 	)
 
+	var lit_surf_shader := load("res://src/rendering/track/track_surface_opaque_lit.gdshader") as Shader
+	var lit_prop_shader := load("res://src/rendering/track/track_prop_opaque_lit.gdshader") as Shader
+	assert_fn.call(lit_surf_shader != null and not lit_surf_shader.code.contains("render_mode unshaded"), "track_surface_opaque_lit.gdshader loads as lit shader")
+	assert_fn.call(lit_prop_shader != null and not lit_prop_shader.code.contains("render_mode unshaded"), "track_prop_opaque_lit.gdshader loads as lit shader")
+	tm.set_shadow_receiving(true)
+	assert_fn.call(
+		tm.is_shadow_receiving()
+		and tm.track_opaque_mat.shader == lit_surf_shader
+		and (tm.gantry_mat as ShaderMaterial).shader == lit_prop_shader,
+		"TrackMaterials.set_shadow_receiving(true) swaps opaque track & props to lit shaders"
+	)
+	tm.set_shadow_receiving(false)
+	assert_fn.call(
+		not tm.is_shadow_receiving()
+		and tm.track_opaque_mat.shader == TrackMaterials.TRACK_SURFACE_OPAQUE_SHADER
+		and (tm.gantry_mat as ShaderMaterial).shader == track_prop_shader,
+		"TrackMaterials.set_shadow_receiving(false) restores unshaded shaders"
+	)
+
+

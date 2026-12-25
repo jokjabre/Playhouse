@@ -72,6 +72,7 @@ void fragment() {
 		vec3 rip_a = texture(ripple_tex, uv_a).rgb;
 		vec2 n_xz;
 		float rip_h;
+		float n_boost = quality_level >= 3 ? 1.12 : 0.92;
 		if (quality_level >= 2) {
 			highp vec2 p_rot = vec2(p.x * 0.7986 - p.y * 0.6018, p.x * 0.6018 + p.y * 0.7986);
 			highp vec2 uv_b = p_rot * 0.039 + vec2(-t * 0.014, t * 0.019);
@@ -82,17 +83,19 @@ void fragment() {
 				grad_b_rot.x * 0.7986 + grad_b_rot.y * 0.6018,
 				-grad_b_rot.x * 0.6018 + grad_b_rot.y * 0.7986
 			);
-			n_xz = (grad_a * 0.60 + grad_b * 0.45) * (normal_strength * 0.92 * detail_fade);
+			n_xz = (grad_a * 0.60 + grad_b * 0.45) * (normal_strength * n_boost * detail_fade);
 			rip_h = rip_a.b * 0.55 + rip_b.b * 0.45;
 		} else {
 			n_xz = (rip_a.rg - vec2(0.5)) * (normal_strength * 0.85 * detail_fade);
 			rip_h = rip_a.b;
 		}
 		world_normal = normalize(vec3(n_xz.x, 1.0, n_xz.y));
+		float caustic_mix = quality_level >= 3 ? 0.22 : 0.14;
+		float crest_mix = quality_level >= 3 ? 0.22 : 0.16;
 		float caustic = smoothstep(0.56, 0.92, rip_h) * detail_fade;
 		float crest = smoothstep(0.76, 0.97, rip_h) * detail_fade;
-		base_water = mix(base_water, water_color * 1.18, caustic * 0.14);
-		base_water = mix(base_water, foam_color, crest * 0.16);
+		base_water = mix(base_water, water_color * 1.18, caustic * caustic_mix);
+		base_water = mix(base_water, foam_color, crest * crest_mix);
 	}
 
 	if (splash_enabled > 0.5) {
@@ -120,7 +123,8 @@ void fragment() {
 	float s8 = s4 * s4;
 	float s16 = s8 * s8;
 	float s32 = s16 * s16;
-	float sparkle = (s32 * 0.62 + s8 * 0.08) * (0.14 + reflect_strength * 0.34) * spec_boost * (1.0 - horizon_fade);
+	float ultra_glint = quality_level >= 3 ? 1.45 : 1.0;
+	float sparkle = (s32 * 0.62 * ultra_glint + s8 * 0.08) * (0.14 + reflect_strength * 0.34) * spec_boost * (1.0 - horizon_fade);
 
 	ALBEDO = water_col + sun_glint_color * sparkle;
 }

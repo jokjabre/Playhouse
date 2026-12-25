@@ -4,6 +4,7 @@ import type {
   CameraMode,
   CustomCameraRig,
   DriveMode,
+  FpsCapSetting,
   GraphicsQuality,
   LightingMode,
   PhysicsConfig,
@@ -100,6 +101,7 @@ export interface GodotBridgeSyncParams {
   autoVariety?: boolean;
   graphicsQuality?: GraphicsQuality | null;
   qualityMode?: QualityMode;
+  fpsCap?: FpsCapSetting;
   diagnosticScale?: number;
   shuffleTrackSignal?: number;
   sirenPulseSignal?: number;
@@ -122,6 +124,7 @@ interface SyncedBridgeSnapshot {
   simSpeed: number;
   soundPack: SoundPackId;
   qualityMode: QualityMode;
+  fpsCap: FpsCapSetting;
   diagnosticScale: number;
   muted: boolean;
   driveMode: DriveMode;
@@ -154,6 +157,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     autoVariety = false,
     graphicsQuality,
     qualityMode,
+    fpsCap = 60,
     diagnosticScale = 0,
     shuffleTrackSignal,
     sirenPulseSignal,
@@ -236,6 +240,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
         if (paused) bridge.setPaused(true);
         if (muted) bridge.setMuted(true);
         if (resolvedQuality !== 'auto') bridge.setQualityMode(resolvedQuality);
+        if (fpsCap !== 60) bridge.setFpsCap(fpsCap);
         if (diagnosticScale > 0) bridge.setDiagnosticScale(diagnosticScale);
         bridge.setDriveMode(driveMode);
         if (driveMode !== 'auto') {
@@ -261,6 +266,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
         simSpeed,
         soundPack,
         qualityMode: isFreshBridge ? resolvedQuality : prev.qualityMode,
+        fpsCap: isFreshBridge ? fpsCap : prev.fpsCap,
         diagnosticScale: isFreshBridge ? diagnosticScale : prev.diagnosticScale,
         muted: isFreshBridge ? muted : prev.muted,
         driveMode: isFreshBridge ? driveMode : prev.driveMode,
@@ -362,6 +368,10 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
       prev.qualityMode = resolvedQuality;
       bridge.setQualityMode(resolvedQuality);
     }
+    if (prev.fpsCap !== fpsCap) {
+      prev.fpsCap = fpsCap;
+      bridge.setFpsCap(fpsCap);
+    }
     if (prev.diagnosticScale !== diagnosticScale) {
       prev.diagnosticScale = diagnosticScale;
       bridge.setDiagnosticScale(diagnosticScale);
@@ -392,6 +402,7 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
     simSpeed,
     soundPack,
     resolvedQuality,
+    fpsCap,
     diagnosticScale,
     muted,
     driveMode,

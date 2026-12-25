@@ -6,6 +6,7 @@ class_name OverSeaEnvironment extends EnvironmentProvider
 
 const LOCATION_ID: String = "over-sea"
 const OCEAN_SIZE: float = 2600.0
+const OCEAN_SUBDIVISIONS_ULTRA: int = 64
 const OCEAN_SUBDIVISIONS: int = 48
 const OCEAN_SUBDIVISIONS_MED: int = 24
 const OCEAN_SUBDIVISIONS_LOW: int = 4
@@ -161,7 +162,11 @@ func _apply_ocean_quality_detail() -> void:
 		if target_shader == OCEAN_SHADER:
 			_ocean_material.set_shader_parameter("quality_level", q_lvl)
 	if _ocean_plane_mesh != null:
-		var target_subdiv: int = OCEAN_SUBDIVISIONS_LOW if q_lvl <= 0 else (OCEAN_SUBDIVISIONS_MED if q_lvl == 1 else OCEAN_SUBDIVISIONS)
+		var target_subdiv: int = (
+			OCEAN_SUBDIVISIONS_LOW
+			if q_lvl <= 0
+			else (OCEAN_SUBDIVISIONS_MED if q_lvl == 1 else (OCEAN_SUBDIVISIONS_ULTRA if q_lvl >= 3 else OCEAN_SUBDIVISIONS))
+		)
 		if _ocean_plane_mesh.subdivide_width != target_subdiv:
 			_ocean_plane_mesh.subdivide_width = target_subdiv
 			_ocean_plane_mesh.subdivide_depth = target_subdiv

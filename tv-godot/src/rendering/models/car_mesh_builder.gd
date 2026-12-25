@@ -251,13 +251,15 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	_quality_profile = profile
 	var allow_cc: bool = profile == null or profile.clearcoat_enabled
 	var allow_shadows: bool = profile != null and profile.shadows_enabled
+	var ultra_pol: bool = profile != null and profile.rich_shading_enabled and profile.env_detail_level >= 3
 	CarMaterials.sync_stylized_shader_materials(
 		_paint_shader_mat,
 		_wheel_shader_mat,
 		_last_physics_config,
 		_last_lighting_mode,
 		_lightbar_shader_mat,
-		allow_cc
+		allow_cc,
+		ultra_pol
 	)
 	if _shadow_proxy_mm != null:
 		_shadow_proxy_mm.visible = allow_shadows
@@ -267,13 +269,15 @@ func apply_visuals(physics_config: SceneTypes.PhysicsConfigData, lighting_mode: 
 	_last_physics_config = physics_config
 	_last_lighting_mode = lighting_mode
 	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
+	var ultra_pol: bool = _quality_profile != null and _quality_profile.rich_shading_enabled and _quality_profile.env_detail_level >= 3
 	CarMaterials.sync_stylized_shader_materials(
 		_paint_shader_mat,
 		_wheel_shader_mat,
 		physics_config,
 		lighting_mode,
 		_lightbar_shader_mat,
-		allow_cc
+		allow_cc,
+		ultra_pol
 	)
 
 
@@ -299,13 +303,15 @@ func update_pack(
 		if sync_lighting:
 			_last_lighting_mode = lighting_mode
 			var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
+			var ultra_pol: bool = _quality_profile != null and _quality_profile.rich_shading_enabled and _quality_profile.env_detail_level >= 3
 			CarMaterials.sync_stylized_shader_materials(
 				_paint_shader_mat,
 				_wheel_shader_mat,
 				_last_physics_config,
 				lighting_mode,
 				_lightbar_shader_mat,
-				allow_cc
+				allow_cc,
+				ultra_pol
 			)
 
 	var active_count: int = mini(_racer_count, racers.size())
@@ -580,6 +586,7 @@ func _allocate_frame_buffers(count: int) -> void:
 
 func _ensure_shared_materials(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String) -> void:
 	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
+	var ultra_pol: bool = _quality_profile != null and _quality_profile.rich_shading_enabled and _quality_profile.env_detail_level >= 3
 
 	if _flame_mat == null:
 		_flame_mat = CarMaterials.create_flame_material()
@@ -609,7 +616,8 @@ func _ensure_shared_materials(cfg: SceneTypes.PhysicsConfigData, lighting_mode: 
 		cfg,
 		lighting_mode,
 		_lightbar_shader_mat,
-		allow_cc
+		allow_cc,
+		ultra_pol
 	)
 
 

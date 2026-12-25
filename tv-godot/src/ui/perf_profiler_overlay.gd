@@ -29,9 +29,10 @@ const SCALE_LABELS: Array[String] = [
 	"Scale: 1.00x",
 ]
 
-const QUALITY_PRESETS: Array[String] = ["auto", "high", "medium", "tv-low"]
+const QUALITY_PRESETS: Array[String] = ["auto", "ultra", "high", "medium", "tv-low"]
 const QUALITY_LABELS: Array[String] = [
 	"Qual: Auto",
+	"Qual: Ultra GPU",
 	"Qual: High",
 	"Qual: Med",
 	"Qual: TV-Low",
@@ -289,11 +290,12 @@ func _activate_button(idx: int) -> void:
 		_stats.reset()
 		_refresh_labels()
 	elif idx == BTN_FPS_CAP:
-		_active_fps_cap = (
-			TvPerfScaler.FPS_CAP_OFF
-			if _active_fps_cap == TvPerfScaler.FPS_CAP_SMOOTH_30
-			else TvPerfScaler.FPS_CAP_SMOOTH_30
-		)
+		if _active_fps_cap == TvPerfScaler.FPS_CAP_60:
+			_active_fps_cap = TvPerfScaler.FPS_CAP_SMOOTH_30
+		elif _active_fps_cap == TvPerfScaler.FPS_CAP_SMOOTH_30:
+			_active_fps_cap = TvPerfScaler.FPS_CAP_OFF
+		else:
+			_active_fps_cap = TvPerfScaler.FPS_CAP_60
 		_stats.reset()
 		_sync_button_labels()
 		fps_cap_selected.emit(_active_fps_cap)
@@ -367,7 +369,11 @@ func _refresh_labels() -> void:
 		var ren_w: int = int(roundf(_active_viewport_size.x * _active_3d_scale))
 		var ren_h: int = int(roundf(_active_viewport_size.y * _active_3d_scale))
 		var tris_k: float = float(_live_snap.triangles) * 0.001
-		var cap_tag: String = "  |  Cap 30" if _active_fps_cap == TvPerfScaler.FPS_CAP_SMOOTH_30 else ""
+		var cap_tag: String = ""
+		if _active_fps_cap == TvPerfScaler.FPS_CAP_SMOOTH_30:
+			cap_tag = "  |  Cap 30"
+		elif _active_fps_cap == TvPerfScaler.FPS_CAP_60:
+			cap_tag = "  |  Cap 60"
 		_gpu_lbl.text = "GPU  DC %d  |  Tris %.1fk  |  3D %dx%d (%.2fx)  |  %s [%s]  |  MSAA %s  |  Shdw %s%s" % [
 			_live_snap.draw_calls,
 			tris_k,
@@ -405,7 +411,12 @@ func _sync_button_labels() -> void:
 	_buttons[BTN_SCALE].text = SCALE_LABELS[_scale_preset_idx]
 	_buttons[BTN_QUALITY].text = QUALITY_LABELS[_quality_preset_idx]
 	_buttons[BTN_PIN].text = "Clear Pin A" if _stats.has_baseline() else "Pin A"
-	_buttons[BTN_FPS_CAP].text = "Cap: 30" if _active_fps_cap == TvPerfScaler.FPS_CAP_SMOOTH_30 else "Cap: 60"
+	if _active_fps_cap == TvPerfScaler.FPS_CAP_SMOOTH_30:
+		_buttons[BTN_FPS_CAP].text = "Cap: 30"
+	elif _active_fps_cap == TvPerfScaler.FPS_CAP_60:
+		_buttons[BTN_FPS_CAP].text = "Cap: 60"
+	else:
+		_buttons[BTN_FPS_CAP].text = "Cap: Off"
 
 
 func _cache_device_info() -> void:

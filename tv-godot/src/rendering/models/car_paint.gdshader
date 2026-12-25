@@ -29,6 +29,7 @@ uniform float is_dim_mode = 0.0;
 uniform float visual_time = 0.0;
 uniform float use_exact_window_tint = 0.0;
 uniform vec3 exact_window_tint : source_color = vec3(0.014, 0.036, 0.085);
+uniform float ultra_polish = 0.0;
 
 uniform sampler2D matcap_tex : filter_linear, repeat_disable;
 uniform sampler2D livery_mask_atlas : filter_linear_mipmap, repeat_disable;
@@ -177,10 +178,12 @@ void fragment() {
 			vec3 env = sample_studio_env(N, V, VIEW_MATRIX, ao, clearcoat_strength * decal_gloss);
 			vec3 diff = base_col * (amb + sun_color * ndotl * sun_energy) * ao;
 
+			float coat_boost = mix(1.0, 1.28, clamp(ultra_polish, 0.0, 1.0));
+			float fres_boost = mix(1.0, 1.22, clamp(ultra_polish, 0.0, 1.0));
 			vec3 metal_tint = mix(vec3(1.0), base_col * 1.18, clamp(metallic_strength, 0.0, 0.85));
 			vec3 broad_spec = metal_tint * sun_color * (s4 * (0.16 + 0.22 * gloss) * sun_energy);
-			vec3 coat_spec = sun_color * (s48 * (0.42 + 0.68 * clearcoat_strength * decal_gloss) * sun_energy);
-			vec3 env_refl = mix(metal_tint, vec3(1.0), 0.55) * env * ((0.10 + 0.14 * metallic_strength) + fresnel * (0.22 + 0.30 * clearcoat_strength * decal_gloss));
+			vec3 coat_spec = sun_color * (s48 * (0.42 + 0.68 * clearcoat_strength * decal_gloss) * coat_boost * sun_energy);
+			vec3 env_refl = mix(metal_tint, vec3(1.0), 0.55) * env * ((0.10 + 0.14 * metallic_strength) + fresnel * fres_boost * (0.22 + 0.30 * clearcoat_strength * decal_gloss));
 
 			ALBEDO = diff + broad_spec + coat_spec + env_refl;
 		}

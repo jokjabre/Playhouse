@@ -1,4 +1,4 @@
-import type { GraphicsQuality, Scene } from '../types';
+import type { FpsCapSetting, GraphicsQuality, Scene } from '../types';
 import { sanitizeScene } from './sceneIo';
 import { BUILTIN_SCENES, cloneScene, getFactoryScene } from './scenes';
 
@@ -6,8 +6,37 @@ const ACTIVE_SCENE_KEY = 'playhouse-active-scene-v5';
 const USER_SCENES_KEY = 'playhouse-user-scenes-v5';
 const FAVORITE_SCENE_IDS_KEY = 'playhouse-favorite-scenes-v5';
 const GRAPHICS_QUALITY_KEY = 'playhouse-graphics-quality-v1';
+const FPS_CAP_KEY = 'playhouse-fps-cap-v1';
 
-const VALID_GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['high', 'medium', 'tv-low'];
+const VALID_GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['ultra', 'high', 'medium', 'tv-low'];
+
+export function normalizeFpsCap(raw: number): FpsCapSetting {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  if (raw <= 30) return 30;
+  return 60;
+}
+
+export function loadFpsCap(): FpsCapSetting {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 60;
+    const raw = window.localStorage.getItem(FPS_CAP_KEY);
+    if (raw === null || raw.trim() === '') return 60;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? normalizeFpsCap(parsed) : 60;
+  } catch {
+    return 60;
+  }
+}
+
+export function saveFpsCap(cap: FpsCapSetting): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(FPS_CAP_KEY, String(normalizeFpsCap(cap)));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function loadGraphicsQuality(): GraphicsQuality | null {
   try {

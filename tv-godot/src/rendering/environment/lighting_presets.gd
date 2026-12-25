@@ -181,24 +181,27 @@ func configure_world_environment(
 	env.fog_sky_affect = 0.0
 
 	var allow_glow: bool = quality_profile == null or quality_profile.glow_enabled
-	var want_glow: bool = allow_glow and (preset.glow_enabled or cfg.visual_bloom > 0.01)
+	var is_ultra: bool = quality_profile != null and quality_profile.env_detail_level >= 3
+	var want_glow: bool = allow_glow and (preset.glow_enabled or cfg.visual_bloom > 0.01 or is_ultra)
 	# Avoid forcing the full-screen HDR glow/tonemap post-pass on WebGL2 gl_compatibility
 	# when bloom is off (Day mode or disabled tiers).
 	env.glow_enabled = want_glow
 	if want_glow:
+		var day_ultra_only: bool = is_ultra and not preset.glow_enabled and cfg.visual_bloom <= 0.01
 		env.glow_normalized = true
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-		env.glow_hdr_threshold = preset.glow_hdr_threshold + gl_tuning.glow_threshold_offset
-		env.glow_hdr_scale = 1.5
-		env.glow_intensity = clampf((preset.glow_intensity + cfg.visual_bloom * 0.75) * gl_tuning.glow_intensity_scale, 0.05, 1.35)
-		env.glow_strength = preset.glow_strength
-		env.glow_bloom = clampf(cfg.visual_bloom * 0.22 * gl_tuning.glow_bloom_scale, 0.0, 0.20)
+		env.glow_hdr_threshold = 1.05 if day_ultra_only else (preset.glow_hdr_threshold + gl_tuning.glow_threshold_offset)
+		env.glow_hdr_scale = 1.4 if day_ultra_only else 1.5
+		var base_glow_int: float = 0.28 if day_ultra_only else (preset.glow_intensity + cfg.visual_bloom * 0.75)
+		env.glow_intensity = clampf(base_glow_int * gl_tuning.glow_intensity_scale, 0.05, 1.35)
+		env.glow_strength = 0.72 if day_ultra_only else preset.glow_strength
+		env.glow_bloom = clampf((0.04 if day_ultra_only else cfg.visual_bloom * 0.22) * gl_tuning.glow_bloom_scale, 0.0, 0.20)
 		# Skip level 0 (half-res) and levels 4..6 for minimal bandwidth on Mali Android TV GPUs.
 		env.set_glow_level(0, 0.0)
 		env.set_glow_level(1, 0.65)
 		env.set_glow_level(2, 0.85)
-		env.set_glow_level(3, 0.35)
-		env.set_glow_level(4, 0.0)
+		env.set_glow_level(3, 0.45 if is_ultra else 0.35)
+		env.set_glow_level(4, 0.15 if is_ultra else 0.0)
 		env.set_glow_level(5, 0.0)
 		env.set_glow_level(6, 0.0)
 
@@ -263,7 +266,11 @@ func configure_directional_light(
 
 	if shadows_on and atlas_sz > 0:
 		RenderingServer.directional_shadow_atlas_set_size(atlas_sz, true)
-		var shadow_q := RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW if is_gl_compat else RenderingServer.SHADOW_QUALITY_HARD
+		var shadow_q: int
+		if is_gl_compat:
+			shadow_q = RenderingServer.SHADOW_QUALITY_SOFT_LOW if atlas_sz >= 2048 else RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW
+		else:
+			shadow_q = RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if atlas_sz >= 2048 else RenderingServer.SHADOW_QUALITY_SOFT_LOW
 		RenderingServer.directional_soft_shadow_filter_set_quality(shadow_q)
 	else:
 		RenderingServer.directional_shadow_atlas_set_size(0, false)
@@ -280,7 +287,7 @@ func configure_directional_light(
 	sun_light.directional_shadow_blend_splits = false
 	sun_light.shadow_bias = 0.03
 	sun_light.shadow_normal_bias = 1.0
-	sun_light.shadow_blur = 0.0
+	sun_light.shadow_blur = (1.25 if atlas_sz >= 2048 else 0.85) if (shadows_on and atlas_sz > 0) else 0.0
 
 	sun_light.transform = compute_sun_transform(preset.sun_offset, focus_pos)
 

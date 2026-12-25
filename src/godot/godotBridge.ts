@@ -98,6 +98,11 @@ export interface GodotDiagnosticsPayload {
   triangles: number;
   canvasWidth: number;
   canvasHeight: number;
+  simMs?: number;
+  visMs?: number;
+  substeps?: number;
+  gpuTier?: string;
+  cpuBudget?: string;
 }
 
 export interface GodotRoundFinishedPayload {
@@ -166,6 +171,7 @@ export interface PlayhouseGodotWindowApi {
   setSoundPack(packId: string): void;
   loadWavClip(packId: string, clipKey: string, base64Wav: string): void;
   setQualityMode(quality: string): void;
+  setFpsCap?(cap: number): void;
   setDiagnosticScale?(scale: number): void;
   setMuted(muted: boolean): void;
   setEmbeddedMode(embedded: boolean): void;
@@ -228,6 +234,7 @@ export interface GodotBridgeClient {
   setSoundPack(packId: SoundPackId | string): void;
   loadWavClip(packId: SoundPackId | string, clipKey: string, base64Wav: string): void;
   setQualityMode(quality: QualityMode | string): void;
+  setFpsCap(cap: number): void;
   setDiagnosticScale(scale: number): void;
   setMuted(muted: boolean): void;
   setEmbeddedMode(embedded: boolean): void;
@@ -262,6 +269,7 @@ type QueuedCommand =
   | { method: 'setSoundPack'; args: [string] }
   | { method: 'loadWavClip'; args: [string, string, string] }
   | { method: 'setQualityMode'; args: [string] }
+  | { method: 'setFpsCap'; args: [number] }
   | { method: 'setDiagnosticScale'; args: [number] }
   | { method: 'setMuted'; args: [boolean] }
   | { method: 'setEmbeddedMode'; args: [boolean] }
@@ -340,6 +348,21 @@ function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown
         triangles: Number(payload.triangles) || 0,
         canvasWidth: Number(payload.canvasWidth) || 0,
         canvasHeight: Number(payload.canvasHeight) || 0,
+        simMs:
+          typeof payload.simMs === 'number' && Number.isFinite(payload.simMs)
+            ? payload.simMs
+            : undefined,
+        visMs:
+          typeof payload.visMs === 'number' && Number.isFinite(payload.visMs)
+            ? payload.visMs
+            : undefined,
+        substeps:
+          typeof payload.substeps === 'number' && Number.isFinite(payload.substeps)
+            ? payload.substeps
+            : undefined,
+        gpuTier: typeof payload.gpuTier === 'string' && payload.gpuTier ? payload.gpuTier : undefined,
+        cpuBudget:
+          typeof payload.cpuBudget === 'string' && payload.cpuBudget ? payload.cpuBudget : undefined,
       },
     };
   }
@@ -466,6 +489,9 @@ function dispatchCommandToApi(api: PlayhouseGodotWindowApi, cmd: QueuedCommand):
       return;
     case 'setQualityMode':
       api.setQualityMode(cmd.args[0]);
+      return;
+    case 'setFpsCap':
+      api.setFpsCap?.(cmd.args[0]);
       return;
     case 'setDiagnosticScale':
       api.setDiagnosticScale?.(cmd.args[0]);
@@ -847,6 +873,10 @@ export function loadGodotWebEngine(
     },
     setQualityMode(quality: QualityMode | string) {
       sendOrQueue({ method: 'setQualityMode', args: [String(quality)] });
+    },
+    setFpsCap(cap: number) {
+      const normalized = !Number.isFinite(cap) || cap <= 0 ? 0 : cap <= 30 ? 30 : 60;
+      sendOrQueue({ method: 'setFpsCap', args: [normalized] });
     },
     setDiagnosticScale(scale: number) {
       const clamped =

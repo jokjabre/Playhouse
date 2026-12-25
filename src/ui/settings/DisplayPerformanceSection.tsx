@@ -1,18 +1,31 @@
-import { Gauge } from 'lucide-react';
-import type { GraphicsProfileSource, GraphicsQuality, GraphicsTier } from '../../types';
+import { Gauge, Timer } from 'lucide-react';
+import type {
+  FpsCapSetting,
+  GraphicsProfileSource,
+  GraphicsQuality,
+  GraphicsTier,
+} from '../../types';
 import { GraphicsQualityControl } from '../controls/GraphicsQualityControl';
 import type { DiagnosticsRegistrar } from '../hud/useRenderDiagnostics';
 import { DiagnosticsCard } from './DiagnosticsCard';
 
+const FPS_CAP_OPTIONS: readonly { value: FpsCapSetting; label: string }[] = [
+  { value: 60, label: '60 FPS' },
+  { value: 30, label: '30 FPS' },
+  { value: 0, label: 'Uncapped' },
+];
+
 export interface DisplayPerformanceSectionProps {
   graphicsTier: GraphicsTier;
   graphicsSource: GraphicsProfileSource;
+  fpsCap?: FpsCapSetting;
   diagnosticScale?: number;
   pinFps: boolean;
   debugMode?: boolean;
   registerDiagListener: DiagnosticsRegistrar;
   onSelectGraphicsQuality: (quality: GraphicsQuality) => void;
   onAutoDetectGraphicsQuality: () => void;
+  onSelectFpsCap?: (cap: FpsCapSetting) => void;
   onSelectDiagnosticScale?: (scale: number) => void;
   onTogglePinFps: (pinned: boolean) => void;
 }
@@ -20,12 +33,14 @@ export interface DisplayPerformanceSectionProps {
 export function DisplayPerformanceSection({
   graphicsTier,
   graphicsSource,
+  fpsCap = 60,
   diagnosticScale = 0,
   pinFps,
   debugMode = false,
   registerDiagListener,
   onSelectGraphicsQuality,
   onAutoDetectGraphicsQuality,
+  onSelectFpsCap,
   onSelectDiagnosticScale,
   onTogglePinFps,
 }: DisplayPerformanceSectionProps) {
@@ -46,6 +61,44 @@ export function DisplayPerformanceSection({
         onSelectQuality={onSelectGraphicsQuality}
         onAutoDetect={onAutoDetectGraphicsQuality}
       />
+
+      {onSelectFpsCap && (
+        <div
+          data-testid="settings-fps-cap"
+          className="space-y-2 rounded-xl bg-slate-800/60 border border-slate-700/80 p-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
+              <Timer className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Frame Rate Cap</span>
+            </div>
+            <span className="text-[10px] font-mono text-slate-400">
+              {fpsCap === 0 ? 'Display paced' : `${fpsCap} Hz limit`}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {FPS_CAP_OPTIONS.map((opt) => {
+              const active = fpsCap === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  data-testid={`fps-cap-${opt.value}`}
+                  aria-pressed={active}
+                  onClick={() => onSelectFpsCap(opt.value)}
+                  className={`min-h-[38px] rounded-xl border text-xs font-display font-bold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-amber-600 border-amber-400 text-white'
+                      : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <DiagnosticsCard
         registerListener={registerDiagListener}

@@ -82,6 +82,32 @@ export function DiagnosticsCard({
             {(diag.triangles / 1000).toFixed(1)}k ({diag.triangles.toLocaleString()})
           </div>
         </div>
+        <div
+          data-testid="diagnostics-cpu-timing"
+          className="rounded-lg bg-slate-900/70 border border-slate-700/60 px-2.5 py-1.5 sm:col-span-2"
+        >
+          <div className="text-[10px] text-slate-400">CPU Sim / Visual</div>
+          <div className="font-mono font-semibold text-slate-100 tabular-nums">
+            {diag.simMs !== undefined && diag.visMs !== undefined
+              ? `${diag.simMs.toFixed(2)} ms / ${diag.visMs.toFixed(2)} ms${
+                  diag.substeps ? ` (${diag.substeps} sub)` : ''
+                }`
+              : '—'}
+          </div>
+        </div>
+        <div
+          data-testid="diagnostics-cpu-budget"
+          className="rounded-lg bg-slate-900/70 border border-slate-700/60 px-2.5 py-1.5"
+        >
+          <div className="text-[10px] text-slate-400">CPU Budget</div>
+          <div className="font-mono font-semibold text-amber-300 truncate">
+            {diag.cpuBudget === 'web-light'
+              ? 'Web-Light'
+              : diag.cpuBudget === 'native-full'
+                ? 'Native'
+                : '—'}
+          </div>
+        </div>
       </div>
 
       {onSelectDiagnosticScale && (

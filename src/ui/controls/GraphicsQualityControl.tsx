@@ -12,6 +12,7 @@ const QUALITY_OPTIONS: Array<{ id: GraphicsQuality; label: string }> = [
   { id: 'tv-low', label: 'Low (TV)' },
   { id: 'medium', label: 'Medium' },
   { id: 'high', label: 'High' },
+  { id: 'ultra', label: 'Ultra GPU' },
 ];
 
 export function GraphicsQualityControl({
@@ -52,7 +53,7 @@ export function GraphicsQualityControl({
         </button>
       </div>
 
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
         {QUALITY_OPTIONS.map((opt) => {
           const active = activeTier === opt.id;
           return (

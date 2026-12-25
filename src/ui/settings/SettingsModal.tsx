@@ -8,7 +8,12 @@ import {
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
-import type { GraphicsProfileSource, GraphicsQuality, GraphicsTier } from '../../types';
+import type {
+  FpsCapSetting,
+  GraphicsProfileSource,
+  GraphicsQuality,
+  GraphicsTier,
+} from '../../types';
 import type { DiagnosticsRegistrar } from '../hud/useRenderDiagnostics';
 import { DevicesSection } from './DevicesSection';
 import { DisplayPerformanceSection } from './DisplayPerformanceSection';
@@ -28,12 +33,14 @@ export interface SettingsModalProps {
   cleanTvView: boolean;
   graphicsTier: GraphicsTier;
   graphicsSource: GraphicsProfileSource;
+  fpsCap?: FpsCapSetting;
   diagnosticScale?: number;
   pinFps: boolean;
   debugMode?: boolean;
   registerDiagListener: DiagnosticsRegistrar;
   onSelectGraphicsQuality: (quality: GraphicsQuality) => void;
   onAutoDetectGraphicsQuality: () => void;
+  onSelectFpsCap?: (cap: FpsCapSetting) => void;
   onSelectDiagnosticScale?: (scale: number) => void;
   onTogglePinFps: (pinned: boolean) => void;
   onSendToTv: () => void;
@@ -66,12 +73,14 @@ export function SettingsModal({
   cleanTvView,
   graphicsTier,
   graphicsSource,
+  fpsCap = 60,
   diagnosticScale = 0,
   pinFps,
   debugMode = false,
   registerDiagListener,
   onSelectGraphicsQuality,
   onAutoDetectGraphicsQuality,
+  onSelectFpsCap,
   onSelectDiagnosticScale,
   onTogglePinFps,
   onSendToTv,
@@ -105,12 +114,14 @@ export function SettingsModal({
       <DisplayPerformanceSection
         graphicsTier={graphicsTier}
         graphicsSource={graphicsSource}
+        fpsCap={fpsCap}
         diagnosticScale={diagnosticScale}
         pinFps={pinFps}
         debugMode={debugMode}
         registerDiagListener={registerDiagListener}
         onSelectGraphicsQuality={onSelectGraphicsQuality}
         onAutoDetectGraphicsQuality={onAutoDetectGraphicsQuality}
+        onSelectFpsCap={onSelectFpsCap}
         onSelectDiagnosticScale={onSelectDiagnosticScale}
         onTogglePinFps={onTogglePinFps}
       />

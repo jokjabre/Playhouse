@@ -216,7 +216,18 @@ test('loadGodotWebEngine boots real Godot Engine when playhouse.js is available 
   // Inbound Godot -> React events parse JSON payloads cleanly
   win.onPlayhouseGodotEvent?.(
     'diagnostics',
-    JSON.stringify({ fps: 59, drawCalls: 42, triangles: 88000, canvasWidth: 1920, canvasHeight: 1080 }),
+    JSON.stringify({
+      fps: 59,
+      drawCalls: 42,
+      triangles: 88000,
+      canvasWidth: 1920,
+      canvasHeight: 1080,
+      simMs: 1.42,
+      visMs: 0.55,
+      substeps: 2,
+      gpuTier: 'ultra',
+      cpuBudget: 'web-light',
+    }),
   );
   win.onPlayhouseGodotEvent?.(
     'roundFinished',
@@ -224,7 +235,18 @@ test('loadGodotWebEngine boots real Godot Engine when playhouse.js is available 
   );
 
   assert.ok(events.some((e) => e.type === 'ready' && e.payload.version === '4.4.1'));
-  assert.ok(events.some((e) => e.type === 'diagnostics' && e.payload.drawCalls === 42));
+  assert.ok(
+    events.some(
+      (e) =>
+        e.type === 'diagnostics' &&
+        e.payload.drawCalls === 42 &&
+        e.payload.simMs === 1.42 &&
+        e.payload.visMs === 0.55 &&
+        e.payload.substeps === 2 &&
+        e.payload.gpuTier === 'ultra' &&
+        e.payload.cpuBudget === 'web-light',
+    ),
+  );
   assert.ok(events.some((e) => e.type === 'roundFinished' && e.payload.sceneId === 's1'));
 
   bridge.dispose();
@@ -1206,6 +1228,55 @@ test('setDiagnosticScale clamps bounds and dispatches through bridge queue', asy
   await flushAsync();
 
   assert.deepEqual(calls, [0.25, 2.0, 0, 0, 1.25]);
+  bridge.dispose();
+});
+
+test('setFpsCap normalizes values and dispatches with ultra qualityMode support', async () => {
+  const capCalls: number[] = [];
+  const qualityCalls: string[] = [];
+  const win: GodotBridgeWindowLike = {
+    PlayhouseGodot: {
+      ...createNoopApi(),
+      setFpsCap: (cap) => capCalls.push(cap),
+      setQualityMode: (q) => qualityCalls.push(q),
+    },
+  };
+
+  const bridge = loadGodotWebEngine(
+    { width: 1280, height: 720 },
+    {
+      baseUrl: './godot/',
+      deps: {
+        windowObj: win,
+        fetchFn: (async () =>
+          ({
+            ok: true,
+            status: 200,
+            headers: new Headers({ 'content-type': 'application/javascript' }),
+          }) as Response) as typeof fetch,
+        loadScript: async () => {
+          win.Engine = class {
+            async startGame() {
+              win.onPlayhouseGodotEvent?.('ready', JSON.stringify({ version: '5.0.0' }));
+            }
+          };
+        },
+      },
+    },
+  );
+
+  bridge.setQualityMode('ultra');
+  bridge.setFpsCap(60);
+  bridge.setFpsCap(30);
+  bridge.setFpsCap(0);
+  bridge.setFpsCap(-15);
+  bridge.setFpsCap(144);
+  bridge.setFpsCap(Number.NaN);
+
+  await flushAsync();
+
+  assert.deepEqual(qualityCalls, ['ultra']);
+  assert.deepEqual(capCalls, [60, 30, 0, 0, 60, 0]);
   bridge.dispose();
 });
 

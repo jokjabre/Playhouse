@@ -7,7 +7,7 @@ const DEFAULT_PATH: String = "user://device_prefs.json"
 const KEY_DRIVE_MODE: String = "driveMode"
 const KEY_DRIVE_CAMERA_MODE: String = "driveCameraMode"
 const KEY_QUALITY_MODE: String = "qualityMode"
-const VALID_QUALITY_MODES: Array[String] = ["high", "medium", "tv-low"]
+const VALID_QUALITY_MODES: Array[String] = ["ultra", "high", "medium", "tv-low"]
 
 var file_path: String = DEFAULT_PATH
 var persistence_enabled: bool = true
