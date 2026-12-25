@@ -376,7 +376,12 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		else:
 			var scan_racers: Array = ctx.racers if not ctx.racers.is_empty() else sorted_pool
 			for r in scan_racers:
-				if CameraDirector.read_bool(r, &"in_water", false) or CameraDirector.read_bool(r, &"diving_to_ocean", false):
+				if r is StartingGrid.GridRacerState:
+					var gr := r as StartingGrid.GridRacerState
+					if gr.in_water or gr.diving_to_ocean:
+						any_in_water_or_diving = true
+						break
+				elif CameraDirector.read_bool(r, &"in_water", false) or CameraDirector.read_bool(r, &"diving_to_ocean", false):
 					any_in_water_or_diving = true
 					break
 
@@ -553,6 +558,21 @@ func _populate_chase_pair_pool(ctx: CameraFrameContext, pool: Array) -> bool:
 static func _read_string_prop(obj: Variant, prop: StringName) -> String:
 	if obj == null:
 		return ""
+	if obj is StartingGrid.GridRacerState:
+		var gr := obj as StartingGrid.GridRacerState
+		match prop:
+			&"role_id": return gr.role_id
+			&"id": return gr.id
+			&"name": return gr.name
+			&"oob_mode": return gr.oob_mode
+			&"elimination_reason": return gr.elimination_reason
+			_: return ""
+	if obj is SimTypes.RacerStateData:
+		var rd := obj as SimTypes.RacerStateData
+		match prop:
+			&"id": return rd.id
+			&"name": return rd.name
+			_: return ""
 	if obj is Dictionary:
 		return str((obj as Dictionary).get(String(prop), ""))
 	if obj is Object:
@@ -564,6 +584,16 @@ static func _read_string_prop(obj: Variant, prop: StringName) -> String:
 static func _read_int_prop(obj: Variant, prop: StringName, fallback: int = 0) -> int:
 	if obj == null:
 		return fallback
+	if obj is StartingGrid.GridRacerState:
+		var gr := obj as StartingGrid.GridRacerState
+		match prop:
+			&"team_id": return gr.team_id
+			&"target_racer_index": return gr.target_racer_index
+			&"lap": return gr.lap
+			&"post_finale_mode": return gr.post_finale_mode
+			&"ai_heat_level": return gr.ai_heat_level
+			&"checkpoint_index": return gr.checkpoint_index
+			_: return fallback
 	if obj is Dictionary:
 		return int((obj as Dictionary).get(String(prop), fallback))
 	if obj is Object:

@@ -194,7 +194,7 @@ func sync_runtime_state(
 	if physics_hz > 0.0:
 		_active_physics_hz = clampf(physics_hz, 30.0, 240.0)
 	if fps_cap >= 0:
-		_active_fps_cap = TvPerfScaler.FPS_CAP_SMOOTH_30 if (fps_cap > 0 and fps_cap <= TvPerfScaler.FPS_CAP_SMOOTH_30) else TvPerfScaler.FPS_CAP_OFF
+		_active_fps_cap = TvPerfScaler.normalize_fps_cap(fps_cap)
 	_active_3d_scale = clampf(effective_scale, 0.1, 1.0)
 	if viewport_size.x > 1.0 and viewport_size.y > 1.0:
 		_active_viewport_size = viewport_size

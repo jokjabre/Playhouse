@@ -327,6 +327,18 @@ func _is_hosted_by_web_studio() -> bool:
 	return bool(JavaScriptBridge.eval("typeof window.onPlayhouseGodotEvent === 'function'", true))
 
 
+func _resolve_default_web_fps_cap() -> int:
+	if OS.has_feature("web"):
+		var raw_param: Variant = JavaScriptBridge.eval(
+			"new URLSearchParams(window.location.search).get('maxfps') || ''",
+			true
+		)
+		var text: String = str(raw_param).strip_edges()
+		if not text.is_empty() and text.is_valid_int():
+			return TvPerfScaler.normalize_fps_cap(int(text))
+	return TvPerfScaler.FPS_CAP_60
+
+
 func set_embedded_mode(embedded: bool) -> void:
 	var prev: bool = _embedded_mode
 	_embedded_mode = embedded
@@ -336,8 +348,10 @@ func set_embedded_mode(embedded: bool) -> void:
 	if embedded:
 		if _perf_profiler != null and _perf_profiler.is_profiler_enabled():
 			_perf_profiler.disable_profiler(true)
-		if _perf_scaler != null and _perf_scaler.get_fps_cap() != TvPerfScaler.FPS_CAP_OFF:
-			_perf_scaler.set_fps_cap(TvPerfScaler.FPS_CAP_OFF)
+		if not prev and _perf_scaler != null:
+			var default_web_cap: int = _resolve_default_web_fps_cap()
+			if _perf_scaler.get_fps_cap() != default_web_cap:
+				_perf_scaler.set_fps_cap(default_web_cap)
 		if _scene_picker != null and _scene_picker.is_open():
 			_scene_picker.close()
 		if _qr_overlay != null and _qr_overlay.is_open():
@@ -530,6 +544,7 @@ func _apply_quality_profile(profile: RenderQualityProfile) -> void:
 	if _director != null:
 		_director.set_max_physics_substeps(profile.max_physics_substeps)
 		_director.set_physics_hz(profile.physics_hz)
+		_director.set_ai_tick_divider(profile.ai_tick_divider)
 		_director.set_max_active_cars(profile.max_active_cars)
 		_sync_pose_interpolation_policy()
 	_sync_perf_profiler_state()

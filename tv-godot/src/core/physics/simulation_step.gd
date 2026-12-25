@@ -39,6 +39,7 @@ class SubStepParams extends RefCounted:
 	var race_time: float = 0.0
 	var show_car_elapsed: float = 0.0
 	var sub_dt: float = FixedStep.FIXED_STEP_DT
+	var ai_tick_divider: int = 2
 	var spatial_index: SpatialIndex.TrackSpatialIndex = null
 	var state_buffer: StateBuffer = null
 	var scratch: RigidBody.PhysicsScratch = null
@@ -399,7 +400,8 @@ static func _step_simulation_core(
 			input = manual_drive
 		else:
 			if ai_cache != null:
-				var refresh_ai: bool = (params.sub_dt >= 0.012) or ((ai_cache._ai_tick_counter & 1) == 0)
+				var divider: int = maxi(1, params.ai_tick_divider)
+				var refresh_ai: bool = (divider <= 1) or (((ai_cache._ai_tick_counter + i) % divider) == 0)
 				if refresh_ai or ai_cache._ai_cached_valid[i] == 0 or r.just_respawned:
 					input = Driver.compute_auto_pilot_input_into(
 						r, course, racers, params.sub_dt, spatial_idx, ai_input_scratch

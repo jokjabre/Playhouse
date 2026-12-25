@@ -86,6 +86,7 @@ var _pointer_orbit_angle: float = 0.0
 var _pointer_zoom_offset: float = 0.0
 var _pause_camera_dirty: bool = false
 var _max_active_cars: int = 16
+var _ai_tick_divider: int = 2
 
 var _rng: DeterministicRng = DeterministicRng.new(7331)
 var _grid_rng: DeterministicRng = DeterministicRng.new(104729)
@@ -1254,6 +1255,14 @@ func get_physics_hz() -> float:
 	return fixed_step.get_physics_hz() if fixed_step != null else 120.0
 
 
+func set_ai_tick_divider(divider: int) -> void:
+	_ai_tick_divider = clampi(divider, 1, 8)
+
+
+func get_ai_tick_divider() -> int:
+	return _ai_tick_divider
+
+
 func set_max_active_cars(limit: int) -> void:
 	_max_active_cars = clampi(limit, 1, 16)
 
@@ -1498,6 +1507,7 @@ func _sync_sub_step_params() -> void:
 	_sub_step_params.auto_pilot = (drive_mode == "auto")
 	_sub_step_params.drive_mode = drive_mode
 	_sub_step_params.is_demo = false
+	_sub_step_params.ai_tick_divider = _ai_tick_divider
 	_sub_step_params.is_show_mode = active_rule_set.is_show_mode() if active_rule_set != null else false
 	_sub_step_params.show_active_index = _rule_ctx.show_active_index
 	_sub_step_params.race_time = race_time

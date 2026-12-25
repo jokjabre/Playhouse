@@ -1,9 +1,10 @@
 class_name ParticlePool extends Node3D
-## Single-draw-call GPU-friendly pooled particle emitter for TV hardware.
-## Uses one MultiMeshInstance3D capped at 256 instances with dense active-slot
-## packing and zero per-frame heap allocations in step(dt).
+## Single-draw-call GPU-offloaded pooled particle emitter for TV & Web.
+## Encodes ballistic spawn parameters once at emit time into a MultiMesh (capped at
+## 256 instances). step(dt) is O(1): advances visual_time and writes a single uniform.
 
 const MAX_PARTICLES: int = 256
+const PARTICLE_SHADER: Shader = preload("res://src/rendering/particles/particle_ballistic.gdshader")
 
 const SPLASH_COLORS: Array[Color] = [
 	Color(1.0, 1.0, 1.0, 1.0),
@@ -38,20 +39,13 @@ const CONFETTI_COLORS: Array[Color] = [
 var _initialized: bool = false
 var _mesh_instance: MultiMeshInstance3D = null
 var _multimesh: MultiMesh = null
+var _shader_mat: ShaderMaterial = null
 
 var _active_count: int = 0
 var _overwrite_cursor: int = 0
 var _budget_scale: float = 1.0
-
-## Pre-allocated SoA buffers (zero allocations during emit/step).
-var _pos: PackedVector3Array = PackedVector3Array()
-var _vel: PackedVector3Array = PackedVector3Array()
-var _life: PackedFloat32Array = PackedFloat32Array()
-var _max_life: PackedFloat32Array = PackedFloat32Array()
-var _gravity: PackedFloat32Array = PackedFloat32Array()
-var _size: PackedFloat32Array = PackedFloat32Array()
-var _stretch: PackedFloat32Array = PackedFloat32Array()
-var _color: PackedColorArray = PackedColorArray()
+var _visual_time: float = 0.0
+var _max_expiry_time: float = 0.0
 
 
 func _init() -> void:
@@ -67,30 +61,21 @@ func _ensure_initialized() -> void:
 		return
 	_initialized = true
 
-	_pos.resize(MAX_PARTICLES)
-	_vel.resize(MAX_PARTICLES)
-	_life.resize(MAX_PARTICLES)
-	_max_life.resize(MAX_PARTICLES)
-	_gravity.resize(MAX_PARTICLES)
-	_size.resize(MAX_PARTICLES)
-	_stretch.resize(MAX_PARTICLES)
-	_color.resize(MAX_PARTICLES)
-
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.16
 	sphere.height = 0.32
 	sphere.radial_segments = 8
 	sphere.rings = 4
 
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color.WHITE
-	sphere.material = mat
+	_shader_mat = ShaderMaterial.new()
+	_shader_mat.shader = PARTICLE_SHADER
+	_shader_mat.set_shader_parameter("visual_time", 0.0)
+	sphere.material = _shader_mat
 
 	_multimesh = MultiMesh.new()
 	_multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_multimesh.use_colors = true
+	_multimesh.use_custom_data = true
 	_multimesh.instance_count = MAX_PARTICLES
 	_multimesh.visible_instance_count = 0
 	_multimesh.mesh = sphere
@@ -108,6 +93,10 @@ func clear() -> void:
 	_ensure_initialized()
 	_active_count = 0
 	_overwrite_cursor = 0
+	_visual_time = 0.0
+	_max_expiry_time = 0.0
+	if _shader_mat != null:
+		_shader_mat.set_shader_parameter("visual_time", 0.0)
 	_multimesh.visible_instance_count = 0
 	if _mesh_instance != null:
 		_mesh_instance.visible = false
@@ -257,46 +246,13 @@ func emit_confetti(pos: Vector3, count: int = 16) -> void:
 
 
 func step(dt: float) -> void:
-	if dt <= 0.0:
+	if dt <= 0.0 or _active_count == 0:
 		return
-	if _active_count == 0:
-		if _multimesh != null and _multimesh.visible_instance_count != 0:
-			_multimesh.visible_instance_count = 0
-		if _mesh_instance != null and _mesh_instance.visible:
-			_mesh_instance.visible = false
+	_visual_time += dt
+	if _visual_time >= _max_expiry_time:
+		clear()
 		return
-
-	var i: int = 0
-	while i < _active_count:
-		var life := _life[i] + dt
-		var max_life := _max_life[i]
-		if life >= max_life:
-			_remove_slot_swap(i)
-			continue
-
-		_life[i] = life
-		var v := _vel[i]
-		v.y -= _gravity[i] * dt
-		_vel[i] = v
-
-		var p := _pos[i] + v * dt
-		_pos[i] = p
-
-		var fade := 1.0 - (life / max_life)
-		var sz := _size[i] * fade
-		var stretch := _stretch[i]
-		var basis: Basis
-		if stretch > 1.001 and v.length_squared() > 1e-4:
-			basis = _stretched_basis(v, sz * 0.55, sz * stretch)
-		else:
-			basis = Basis(Vector3(sz, 0.0, 0.0), Vector3(0.0, sz, 0.0), Vector3(0.0, 0.0, sz))
-
-		_multimesh.set_instance_transform(i, Transform3D(basis, p))
-		i += 1
-
-	_multimesh.visible_instance_count = _active_count
-	if _mesh_instance != null:
-		_mesh_instance.visible = _active_count > 0
+	_shader_mat.set_shader_parameter("visual_time", _visual_time)
 
 
 func _alloc_slot(
@@ -308,55 +264,23 @@ func _alloc_slot(
 	stretch: float,
 	col: Color
 ) -> void:
-	var idx: int
+	var idx: int = _overwrite_cursor
+	_overwrite_cursor = (_overwrite_cursor + 1) % MAX_PARTICLES
 	if _active_count < MAX_PARTICLES:
-		idx = _active_count
 		_active_count += 1
-	else:
-		idx = _overwrite_cursor
-		_overwrite_cursor = (_overwrite_cursor + 1) % MAX_PARTICLES
 
-	_pos[idx] = p
-	_vel[idx] = v
-	_life[idx] = 0.0
-	_max_life[idx] = maxf(0.02, max_life)
-	_gravity[idx] = gravity
-	_size[idx] = size
-	_stretch[idx] = stretch
-	_color[idx] = col
+	var safe_life: float = maxf(0.02, max_life)
+	var expiry: float = _visual_time + safe_life
+	if expiry > _max_expiry_time:
+		_max_expiry_time = expiry
 
-	var basis: Basis
-	if stretch > 1.001 and v.length_squared() > 1e-4:
-		basis = _stretched_basis(v, size * 0.55, size * stretch)
-	else:
-		basis = Basis(Vector3(size, 0.0, 0.0), Vector3(0.0, size, 0.0), Vector3(0.0, 0.0, size))
-
-	_multimesh.set_instance_transform(idx, Transform3D(basis, p))
+	# Encode static spawn parameters once per slot:
+	#   basis.x = v0, basis.z.z = stretch, origin = p0
+	#   custom  = (spawn_time, max_life, gravity, size)
+	var packed_basis := Basis(v, Vector3.UP, Vector3(0.0, 0.0, stretch))
+	_multimesh.set_instance_transform(idx, Transform3D(packed_basis, p))
 	_multimesh.set_instance_color(idx, col)
+	_multimesh.set_instance_custom_data(idx, Color(_visual_time, safe_life, gravity, size))
 	_multimesh.visible_instance_count = _active_count
 	if _mesh_instance != null and not _mesh_instance.visible:
 		_mesh_instance.visible = true
-
-
-func _remove_slot_swap(idx: int) -> void:
-	var last := _active_count - 1
-	if idx < last:
-		_pos[idx] = _pos[last]
-		_vel[idx] = _vel[last]
-		_life[idx] = _life[last]
-		_max_life[idx] = _max_life[last]
-		_gravity[idx] = _gravity[last]
-		_size[idx] = _size[last]
-		_stretch[idx] = _stretch[last]
-		var moved_col: Color = _color[last]
-		_color[idx] = moved_col
-		_multimesh.set_instance_color(idx, moved_col)
-	_active_count = last
-
-
-func _stretched_basis(vel: Vector3, radial_scale: float, length_scale: float) -> Basis:
-	var y_axis := vel.normalized()
-	var ref := Vector3.FORWARD if absf(y_axis.dot(Vector3.FORWARD)) < 0.99 else Vector3.RIGHT
-	var x_axis := y_axis.cross(ref).normalized()
-	var z_axis := x_axis.cross(y_axis).normalized()
-	return Basis(x_axis * radial_scale, y_axis * length_scale, z_axis * radial_scale)

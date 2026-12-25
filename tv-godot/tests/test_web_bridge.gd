@@ -43,6 +43,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_tv_perf_scaler_one_shot_calibration(assert_fn)
 	_test_device_prefs_quality_mode(assert_fn)
 	_test_hud_telemetry_dedup(assert_fn)
+	_test_fps_cap_60_support(assert_fn)
 
 
 func _test_headless_noop_safety(assert_fn: Callable) -> void:
@@ -680,3 +681,20 @@ func _test_hud_telemetry_dedup(assert_fn: Callable) -> void:
 		hud_events_after.size() == 2,
 		"emit_state_changed resets hudTelemetry signature cache (emitted=%d)" % hud_events_after.size()
 	)
+
+
+func _test_fps_cap_60_support(assert_fn: Callable) -> void:
+	assert_fn.call(TvPerfScaler.FPS_CAP_60 == 60, "TvPerfScaler defines FPS_CAP_60 == 60")
+	assert_fn.call(TvPerfScaler.normalize_fps_cap(0) == TvPerfScaler.FPS_CAP_OFF, "normalize_fps_cap(0) -> OFF")
+	assert_fn.call(TvPerfScaler.normalize_fps_cap(-10) == TvPerfScaler.FPS_CAP_OFF, "normalize_fps_cap(-10) -> OFF")
+	assert_fn.call(TvPerfScaler.normalize_fps_cap(30) == TvPerfScaler.FPS_CAP_SMOOTH_30, "normalize_fps_cap(30) -> 30")
+	assert_fn.call(TvPerfScaler.normalize_fps_cap(60) == TvPerfScaler.FPS_CAP_60, "normalize_fps_cap(60) -> 60")
+	assert_fn.call(TvPerfScaler.normalize_fps_cap(120) == TvPerfScaler.FPS_CAP_60, "normalize_fps_cap(120) clamps to 60")
+
+	var scaler := TvPerfScaler.new()
+	assert_fn.call(scaler.set_fps_cap(TvPerfScaler.FPS_CAP_60) == 60, "set_fps_cap(60) preserves 60 FPS cap")
+	assert_fn.call(scaler.get_fps_cap() == 60, "get_fps_cap returns 60")
+	assert_fn.call(scaler.set_fps_cap(TvPerfScaler.FPS_CAP_SMOOTH_30) == 30, "set_fps_cap(30) sets 30 FPS cap")
+	assert_fn.call(scaler.set_fps_cap(TvPerfScaler.FPS_CAP_OFF) == 0, "set_fps_cap(0) disables cap")
+	scaler.free()
+

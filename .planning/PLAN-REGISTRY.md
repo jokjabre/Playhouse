@@ -10,8 +10,8 @@
 | | Phase 5 / Wave 5.1: Docs, Verification & Polish | done | Reference updates, lint/test/build, mark live 3D `unverified` |
 | | | | |
 | CPU/GPU Performance & Auto-Detectable Visual Scaling | | | `.planning/cpu-gpu-perf-scaling/` — Tier A CPU cuts & GPU offload, Tier B 2-axis auto-detect + `Ultra GPU` + 60/30/Uncapped FPS cap, Phase 3 gate, Tier C C++ GDExtension contingency |
-| | Phase 1 / Wave 1.1: Hot-Loop CPU Waste (Camera, AI, Physics) | not started | `T-01`–`T-03` |
-| | Phase 1 / Wave 1.2: GPU Offload, Progressive Track & Web FPS Cap | not started | `T-04`–`T-07` |
+| | Phase 1 / Wave 1.1: Hot-Loop CPU Waste (Camera, AI, Physics) | finished | `T-01`–`T-03` |
+| | Phase 1 / Wave 1.2: GPU Offload, Progressive Track & Web FPS Cap | finished | `T-04`–`T-07` |
 | | Phase 2 / Wave 2.1: 2-Axis Profile & Ultra GPU Visuals | not started | `T-08`–`T-09` |
 | | Phase 2 / Wave 2.2: Bridge Contracts & Settings Toggle | not started | `T-10`–`T-11` |
 | | Phase 3 / Wave 3.1: Real-Hardware Profiling Gate [LOCAL] | not started | `T-12` (Go/No-Go gate for Tier C) |

@@ -14,6 +14,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_endless_stream_never_finishes(assert_fn)
 	_test_show_mode_staggered_release_and_splashdown_cap(assert_fn)
 	_test_fixed_step_fps_invariance(assert_fn)
+	_test_deterministic_ai_tick_decimation(assert_fn)
 	_test_spatial_index_and_buffer_roundtrip(assert_fn)
 	_test_config_sanitization_and_gravity(assert_fn)
 	_test_prevent_fall_off_track_and_jump_gap_exception(assert_fn)
@@ -767,6 +768,81 @@ func _simulate_at_fps(course: SimTypes.TrackCourseData, fps: int) -> Array[SimTy
 		sim.step_fixed(fixed, frame_dt, params, pose_buf)
 		params.race_time += frame_dt
 	return racers
+
+
+func _test_deterministic_ai_tick_decimation(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("mixed", null, 6, 449123, 1)
+
+	# 1. Even at 60 Hz physics (sub_dt >= 0.012), divider=3 runs deterministically and reproduces identically after reset_ai_cache().
+	var fixed_a := FixedStep.new()
+	fixed_a.set_physics_hz(60.0)
+	var sim_a := SimulationStep.new()
+	var params_a := SimulationStep.SubStepParams.new()
+	params_a.racers = StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 8, true, DeterministicRng.new(77))
+	params_a.course = course
+	params_a.physics_config = PhysicsConfig.get_default_config()
+	params_a.auto_pilot = true
+	params_a.ai_tick_divider = 3
+	for f in range(90):
+		sim_a.step_fixed(fixed_a, 1.0 / 60.0, params_a, null)
+		params_a.race_time += 1.0 / 60.0
+	assert_fn.call(sim_a._ai_tick_counter == 90, "AI tick counter advances strictly once per fixed sub-step (got %d)" % sim_a._ai_tick_counter)
+
+	var fixed_b := FixedStep.new()
+	fixed_b.set_physics_hz(60.0)
+	var sim_b := SimulationStep.new()
+	var params_b := SimulationStep.SubStepParams.new()
+	params_b.racers = StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 8, true, DeterministicRng.new(77))
+	params_b.course = course
+	params_b.physics_config = PhysicsConfig.get_default_config()
+	params_b.auto_pilot = true
+	params_b.ai_tick_divider = 3
+	for f in range(90):
+		sim_b.step_fixed(fixed_b, 1.0 / 60.0, params_b, null)
+		params_b.race_time += 1.0 / 60.0
+
+	for i in range(params_a.racers.size()):
+		var ra := params_a.racers[i] as StartingGrid.GridRacerState
+		var rb := params_b.racers[i] as StartingGrid.GridRacerState
+		assert_fn.call(absf(ra.s - rb.s) < 1e-6 and absf(ra.lateral - rb.lateral) < 1e-6, "60 Hz AI decimation (divider=3) is deterministic on racer %d" % i)
+
+	# 2. Fixed-step invariance holds when ai_tick_divider = 3 across visual frame rates (30 vs 60 FPS).
+	var racers_30 := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 6, false)
+	var fixed_30 := FixedStep.new()
+	fixed_30.set_physics_hz(60.0)
+	var sim_30 := SimulationStep.new()
+	var p30 := SimulationStep.SubStepParams.new()
+	p30.racers = racers_30
+	p30.course = course
+	p30.physics_config = PhysicsConfig.get_default_config()
+	p30.auto_pilot = true
+	p30.ai_tick_divider = 3
+	for _f in range(60):
+		sim_30.step_fixed(fixed_30, 1.0 / 30.0, p30, null)
+		p30.race_time += 1.0 / 30.0
+
+	var racers_60 := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 6, false)
+	var fixed_60 := FixedStep.new()
+	fixed_60.set_physics_hz(60.0)
+	var sim_60 := SimulationStep.new()
+	var p60 := SimulationStep.SubStepParams.new()
+	p60.racers = racers_60
+	p60.course = course
+	p60.physics_config = PhysicsConfig.get_default_config()
+	p60.auto_pilot = true
+	p60.ai_tick_divider = 3
+	for _f in range(120):
+		sim_60.step_fixed(fixed_60, 1.0 / 60.0, p60, null)
+		p60.race_time += 1.0 / 60.0
+
+	for i in range(6):
+		assert_fn.call(absf(racers_30[i].s - racers_60[i].s) < 1e-6, "AI decimation divider=3 is 30 vs 60 FPS invariant on racer %d" % i)
+
+	# 3. reset_ai_cache clears tick counter & cache validity cleanly.
+	sim_a.reset_ai_cache()
+	assert_fn.call(sim_a._ai_tick_counter == 0, "reset_ai_cache resets _ai_tick_counter to 0")
+	for k in range(sim_a._ai_cached_valid.size()):
+		assert_fn.call(sim_a._ai_cached_valid[k] == 0, "reset_ai_cache clears cached validity slot %d" % k)
 
 
 func _test_spatial_index_and_buffer_roundtrip(assert_fn: Callable) -> void:

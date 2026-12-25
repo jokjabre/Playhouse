@@ -4,6 +4,8 @@ render_mode cull_back, depth_draw_opaque, unshaded;
 // Single-draw-call stylized wheel shader for all 4*N pack wheels.
 //   COLOR.rgb         = linear rim base color
 //   INSTANCE_CUSTOM.r = wheel style id / 4.0 (0=chrome-5spoke, 1=gold-mesh, 2=aero-disc, 3=redline)
+//   INSTANCE_CUSTOM.g = normalized wheel spin angle in [0..1] (mapped to [0..TAU])
+//   INSTANCE_CUSTOM.b = side sign flag (0.0 = left +X, 1.0 = right -X flipped around Y)
 //   UV.x < 0.5        = tire rubber (UV2 = local face disc coords on sidewall, len=0 on tread)
 //   UV.x >= 0.5       = metallic rim face (UV2 = normalized [-1..1] radial rim coords)
 
@@ -46,8 +48,24 @@ float fast_atan2(float y, float x) {
 }
 
 void vertex() {
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	float spin_sign = INSTANCE_CUSTOM.b > 0.5 ? -1.0 : 1.0;
+	float spin_ang = INSTANCE_CUSTOM.g * 6.28318530718 * spin_sign;
+	float sc = cos(spin_ang);
+	float ss = sin(spin_ang);
+	vec3 pos_local = vec3(
+		VERTEX.x,
+		VERTEX.y * sc - VERTEX.z * ss,
+		VERTEX.y * ss + VERTEX.z * sc
+	);
+	vec3 nrm_local = vec3(
+		NORMAL.x,
+		NORMAL.y * sc - NORMAL.z * ss,
+		NORMAL.y * ss + NORMAL.z * sc
+	);
+	v_world_pos = (MODEL_MATRIX * vec4(pos_local, 1.0)).xyz;
+	v_world_normal = normalize((MODEL_MATRIX * vec4(nrm_local, 0.0)).xyz);
+	VERTEX = pos_local;
+	NORMAL = nrm_local;
 	v_rim_col = COLOR.rgb;
 	v_style_id = INSTANCE_CUSTOM.r * 4.0;
 }

@@ -329,7 +329,7 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	)
 
 	var renderer := TrackChunkRenderer.new()
-	renderer.setup_course(course, PhysicsConfig.get_default_config(), "day")
+	renderer.setup_course(course, PhysicsConfig.get_default_config(), "day", true)
 	var low_prof := RenderQualityProfile.for_level(3, true)
 	renderer.apply_quality_profile(low_prof)
 	var rec0 := renderer._chunk_records[0]
@@ -387,7 +387,7 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 		"Circuit splash_zone.water_level stays at bp.floor_y instead of elevated finale pad floor_y"
 	)
 	var circuit_renderer := TrackChunkRenderer.new()
-	circuit_renderer.setup_course(circuit, PhysicsConfig.get_default_config(), "day")
+	circuit_renderer.setup_course(circuit, PhysicsConfig.get_default_config(), "day", true)
 	var expected_chunks: int = circuit.chunks.size() + circuit.finale_spur.chunks.size()
 	assert_fn.call(
 		circuit_renderer.get_active_chunk_count() == expected_chunks,
@@ -395,6 +395,25 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	)
 	circuit_renderer.teardown()
 	circuit_renderer.free()
+
+	# Progressive chunk streaming on default setup_course() builds initial chunks synchronously
+	# and drains the remaining chunks via update_visuals().
+	var prog_renderer := TrackChunkRenderer.new()
+	prog_renderer.setup_course(course, PhysicsConfig.get_default_config(), "day")
+	var total_course_chunks: int = TrackGeometry.get_chunks(course).size()
+	if total_course_chunks > TrackChunkRenderer.INITIAL_SYNC_CHUNKS:
+		assert_fn.call(
+			prog_renderer.get_active_chunk_count() <= 3 and prog_renderer._pending_chunk_slices.size() > 0,
+			"Progressive setup_course builds initial chunks sync and queues remaining chunks"
+		)
+		for _step in range(total_course_chunks + 2):
+			prog_renderer.update_visuals(1.0 / 60.0)
+		assert_fn.call(
+			prog_renderer._pending_chunk_slices.is_empty() and prog_renderer.get_active_chunk_count() == total_course_chunks,
+			"Progressive chunk queue drains all remaining chunks via update_visuals"
+		)
+	prog_renderer.teardown()
+	prog_renderer.free()
 
 	# Verify circuit finale spurs stay clear of the main circuit across styles/seeds/lane counts.
 	var check_styles: Array[String] = ["mixed", "flow", "highway", "twisty"]

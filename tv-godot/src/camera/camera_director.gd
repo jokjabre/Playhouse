@@ -105,6 +105,13 @@ var _scratch_fwd: Vector3 = Vector3(1.0, 0.0, 0.0)
 var _scratch_up: Vector3 = Vector3.UP
 var _scratch_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 var _scratch_ahead_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
+var _lg_positions: PackedVector3Array = PackedVector3Array()
+var _lg_memberships: PackedFloat32Array = PackedFloat32Array()
+
+
+func _init() -> void:
+	_lg_positions.resize(16)
+	_lg_memberships.resize(16)
 
 
 func reset() -> void:
@@ -226,6 +233,42 @@ static func read_speed(racer: Variant) -> float:
 static func read_bool(racer: Variant, prop: StringName, fallback: bool = false) -> bool:
 	if racer == null:
 		return fallback
+	if racer is StartingGrid.GridRacerState:
+		var gr := racer as StartingGrid.GridRacerState
+		match prop:
+			&"in_ocean": return gr.in_ocean
+			&"hidden_for_respawn": return gr.hidden_for_respawn
+			&"eliminated": return gr.eliminated
+			&"respawning": return gr.respawning
+			&"hazard_airborne": return gr.hazard_airborne
+			&"loop_detached": return gr.loop_detached
+			&"outside_barrier": return gr.outside_barrier
+			&"crossed_finale": return gr.crossed_finale
+			&"finished": return gr.finished
+			&"finale_settled": return gr.finale_settled
+			&"in_water": return gr.in_water
+			&"airborne": return gr.airborne
+			&"diving_to_ocean": return gr.diving_to_ocean
+			&"on_finale_spur": return gr.on_finale_spur
+			&"is_player": return gr.is_player
+			&"waiting_to_start": return gr.waiting_to_start
+			_: return fallback
+	if racer is CameraRacerData:
+		var cr := racer as CameraRacerData
+		match prop:
+			&"in_ocean": return cr.in_ocean
+			&"hidden_for_respawn": return cr.hidden_for_respawn
+			&"in_water": return cr.in_water
+			&"diving_to_ocean": return cr.diving_to_ocean
+			&"airborne": return cr.airborne
+			&"is_player": return cr.is_player
+			_: return fallback
+	if racer is SimTypes.RacerStateData:
+		var rd := racer as SimTypes.RacerStateData
+		match prop:
+			&"finished": return rd.finished
+			&"is_player": return rd.is_player
+			_: return fallback
 	if racer is Dictionary:
 		return bool((racer as Dictionary).get(String(prop), fallback))
 	if racer is Object:
@@ -237,6 +280,35 @@ static func read_bool(racer: Variant, prop: StringName, fallback: bool = false) 
 static func read_float(racer: Variant, prop: StringName, fallback: float = 0.0) -> float:
 	if racer == null:
 		return fallback
+	if racer is StartingGrid.GridRacerState:
+		var gr := racer as StartingGrid.GridRacerState
+		match prop:
+			&"water_age": return gr.water_age
+			&"air_time": return gr.air_time
+			&"spur_s": return gr.spur_s
+			&"s": return gr.s
+			&"lateral": return gr.lateral
+			&"speed": return gr.speed
+			&"finish_time": return gr.finish_time
+			&"total_s": return gr.total_s
+			&"rule_score": return gr.rule_score
+			_: return fallback
+	if racer is CameraRacerData:
+		var cr := racer as CameraRacerData
+		match prop:
+			&"air_time": return cr.air_time
+			&"s": return cr.s
+			&"lateral": return cr.lateral
+			&"speed": return cr.speed
+			_: return fallback
+	if racer is SimTypes.RacerStateData:
+		var rd := racer as SimTypes.RacerStateData
+		match prop:
+			&"s": return rd.s
+			&"lateral": return rd.lateral
+			&"speed": return rd.speed
+			&"finish_time": return rd.finish_time
+			_: return fallback
 	if racer is Dictionary:
 		return float((racer as Dictionary).get(String(prop), fallback))
 	if racer is Object:
@@ -282,7 +354,13 @@ func read_racer_kinematics(
 	course: SimTypes.TrackCourseData = null,
 	interp: PoseInterpContext = null
 ) -> void:
-	if racer is CameraRacerData:
+	if racer is StartingGrid.GridRacerState:
+		var gr := racer as StartingGrid.GridRacerState
+		_scratch_pos = gr.pos
+		_scratch_vel = gr.vel
+		_scratch_fwd = Vec3Math.safe_normalize(gr.forward, Vector3(1.0, 0.0, 0.0))
+		_scratch_up = Vec3Math.safe_normalize(gr.up, Vector3.UP)
+	elif racer is CameraRacerData:
 		var cr := racer as CameraRacerData
 		_scratch_pos = cr.pos
 		_scratch_vel = cr.vel
@@ -354,6 +432,26 @@ static func is_racer_camera_excluded(
 ) -> bool:
 	if racer == null:
 		return true
+	if racer is StartingGrid.GridRacerState:
+		var gr := racer as StartingGrid.GridRacerState
+		if (
+			gr.in_ocean
+			or gr.hidden_for_respawn
+			or gr.eliminated
+			or gr.respawning
+			or gr.hazard_airborne
+			or gr.loop_detached
+			or gr.outside_barrier
+		):
+			return true
+		if not exclude_settled_finishers:
+			return false
+		if gr.crossed_finale and FinaleController.is_racer_finale_animation_done(gr):
+			return true
+		return false
+	if racer is CameraRacerData:
+		var cr := racer as CameraRacerData
+		return cr.in_ocean or cr.hidden_for_respawn
 	if (
 		read_bool(racer, &"in_ocean", false)
 		or read_bool(racer, &"hidden_for_respawn", false)
@@ -365,11 +463,6 @@ static func is_racer_camera_excluded(
 	):
 		return true
 	if not exclude_settled_finishers:
-		return false
-	if racer is StartingGrid.GridRacerState:
-		var gr := racer as StartingGrid.GridRacerState
-		if gr.crossed_finale and FinaleController.is_racer_finale_animation_done(gr):
-			return true
 		return false
 	if read_bool(racer, &"crossed_finale", false) or read_bool(racer, &"finished", false):
 		if read_bool(racer, &"finale_settled", false):
@@ -413,21 +506,14 @@ func compute_lead_group_target(
 		target.effective_count = 0.0
 		return target
 
+	var n: int = sorted_racers.size()
+	if _lg_positions.size() < n:
+		_lg_positions.resize(n)
+		_lg_memberships.resize(n)
+
 	var has_active: bool = false
-	var lead_car: Variant = sorted_racers[0]
-	for i in range(sorted_racers.size()):
-		var c: Variant = sorted_racers[i]
-		if not is_racer_camera_excluded(c, exclude_settled_finishers):
-			lead_car = c
-			has_active = true
-			break
-
-	if not has_active and target.effective_count > 0.0:
-		# All cars are momentarily falling/respawning/eliminated: hold last valid track view.
-		target.vel = Vector3.ZERO
-		return target
-
-	var lead_s: float = read_s(lead_car)
+	var lead_car: Variant = null
+	var lead_s: float = 0.0
 	var sx: float = 0.0
 	var sy: float = 0.0
 	var sz: float = 0.0
@@ -436,25 +522,31 @@ func compute_lead_group_target(
 	var vz: float = 0.0
 	var s_accum: float = 0.0
 	var w_sum: float = 0.0
+	var kept: int = 0
 
-	for i in range(sorted_racers.size()):
+	for i in range(n):
 		var c: Variant = sorted_racers[i]
-		if has_active and is_racer_camera_excluded(c, exclude_settled_finishers):
+		if is_racer_camera_excluded(c, exclude_settled_finishers):
 			continue
 		var r_s: float = read_s(c)
+		if not has_active:
+			has_active = true
+			lead_car = c
+			lead_s = r_s
 		var w: float = 0.0
+		var membership: float = 1.0
 		if pair_anchor_mode:
 			if c == lead_car:
 				w = 2.35
 			else:
 				var pair_dist: float = absf(lead_s - r_s)
-				var pair_membership: float = 1.0 - Vec3Math.smoothstep(12.0, 32.0, pair_dist)
-				if pair_membership <= 1e-4:
+				membership = 1.0 - Vec3Math.smoothstep(12.0, 32.0, pair_dist)
+				if membership <= 1e-4:
 					continue
-				w = pair_membership
+				w = membership
 		else:
 			var gap_behind: float = maxf(0.0, lead_s - r_s)
-			var membership: float = 1.0 - Vec3Math.smoothstep(10.0, 28.0, gap_behind)
+			membership = 1.0 - Vec3Math.smoothstep(10.0, 28.0, gap_behind)
 			if membership <= 1e-4:
 				continue
 			var lead_bonus: float = 0.35 * (1.0 - Vec3Math.smoothstep(0.0, 4.0, gap_behind))
@@ -468,24 +560,58 @@ func compute_lead_group_target(
 		vz += _scratch_vel.z * w
 		s_accum += r_s * w
 		w_sum += w
+		_lg_positions[kept] = _scratch_pos
+		_lg_memberships[kept] = membership
+		kept += 1
+
+	if not has_active:
+		if target.effective_count > 0.0:
+			# All cars are momentarily falling/respawning/eliminated: hold last valid track view.
+			target.vel = Vector3.ZERO
+			return target
+		lead_car = sorted_racers[0]
+		lead_s = read_s(lead_car)
+		for i in range(n):
+			var c: Variant = sorted_racers[i]
+			var r_s: float = read_s(c)
+			var w: float = 0.0
+			var membership: float = 1.0
+			if pair_anchor_mode:
+				if c == lead_car:
+					w = 2.35
+				else:
+					var pair_dist: float = absf(lead_s - r_s)
+					membership = 1.0 - Vec3Math.smoothstep(12.0, 32.0, pair_dist)
+					if membership <= 1e-4:
+						continue
+					w = membership
+			else:
+				var gap_behind: float = maxf(0.0, lead_s - r_s)
+				membership = 1.0 - Vec3Math.smoothstep(10.0, 28.0, gap_behind)
+				if membership <= 1e-4:
+					continue
+				var lead_bonus: float = 0.35 * (1.0 - Vec3Math.smoothstep(0.0, 4.0, gap_behind))
+				w = membership * (1.0 + lead_bonus)
+			_read_racer_pos_and_vel(c, course, interp)
+			sx += _scratch_pos.x * w
+			sy += _scratch_pos.y * w
+			sz += _scratch_pos.z * w
+			vx += _scratch_vel.x * w
+			vy += _scratch_vel.y * w
+			vz += _scratch_vel.z * w
+			s_accum += r_s * w
+			w_sum += w
+			_lg_positions[kept] = _scratch_pos
+			_lg_memberships[kept] = membership
+			kept += 1
 
 	var inv_w: float = 1.0 / maxf(1e-4, w_sum)
 	var centroid := Vector3(sx * inv_w, sy * inv_w, sz * inv_w)
 	var group_s: float = s_accum * inv_w
 
 	var weighted_spread: float = 0.0
-	for i in range(sorted_racers.size()):
-		var c: Variant = sorted_racers[i]
-		if has_active and is_racer_camera_excluded(c, exclude_settled_finishers):
-			continue
-		var spread_gap: float = absf(lead_s - read_s(c)) if pair_anchor_mode else maxf(0.0, lead_s - read_s(c))
-		var spread_lo: float = 12.0 if pair_anchor_mode else 10.0
-		var spread_hi: float = 32.0 if pair_anchor_mode else 28.0
-		var membership: float = 1.0 - Vec3Math.smoothstep(spread_lo, spread_hi, spread_gap)
-		if membership <= 1e-4:
-			continue
-		_read_racer_pos_and_vel(c, course, interp)
-		var dist: float = (_scratch_pos - centroid).length() * membership
+	for k in range(kept):
+		var dist: float = (_lg_positions[k] - centroid).length() * _lg_memberships[k]
 		if dist > weighted_spread:
 			weighted_spread = dist
 

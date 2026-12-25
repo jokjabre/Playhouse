@@ -1,0 +1,30 @@
+# CPU/GPU Performance & Auto-Detectable Visual Scaling — Checkpoint
+
+- **Last Completed Task:** `T-07` — Default 60 FPS pacing cap on Web (`TvPerfScaler` + `main.gd`) (Wave 1.2 Complete)
+- **Summary:**
+  - **`T-04`:** Offloaded wheel spin (`INSTANCE_CUSTOM.g` angle + `.b` side sign) into `car_wheel.gdshader` and exhaust flame flicker into new `car_flame.gdshader`; updated `CarMaterials.create_flame_material()` to `ShaderMaterial`; updated `CarMeshBuilder` with quaternion `slerp` early-out, `_scale_flipped_basis_local()`, and `_slot_hidden` bitmask tracking to skip redundant hidden `MultiMesh` writes.
+  - **`T-05`:** Offloaded `ParticlePool` ballistic motion, velocity-aligned stretch, fade, and expiry collapse into new `particle_ballistic.gdshader` driven by a single `visual_time` uniform; preserved exact public emit API and reduced `ParticlePool.step(dt)` to O(1) (`0.00044 ms` at 256 active particles).
+  - **`T-06`:** Added `INITIAL_SYNC_CHUNKS = 2` (3 for short courses `<= 4` chunks) and `build_all_sync: bool = false` to `TrackChunkRenderer.setup_course()`, queuing remaining chunks into `_pending_chunk_slices` to drain progressively via `update_visuals()` (`142.83 ms -> 45.15 ms`, **-68.4%** on 5-chunk course); added progressive streaming test in `test_track.gd`.
+  - **`T-07`:** Added `FPS_CAP_60 = 60` and `normalize_fps_cap()` to `TvPerfScaler`; updated `main.gd` `set_embedded_mode(true)` to default to `FPS_CAP_60` (honoring `?maxfps=` URL query override on Web); updated `PerfProfilerOverlay.sync_runtime_state()` to preserve `60` FPS cap; added unit test in `test_web_bridge.gd`.
+- **Modified Files (Wave 1.2):**
+  - `tv-godot/src/rendering/models/car_wheel.gdshader` (`T-04`)
+  - `tv-godot/src/rendering/models/car_flame.gdshader` (new, `T-04`)
+  - `tv-godot/src/rendering/models/car_materials.gd` (`T-04`)
+  - `tv-godot/src/rendering/models/car_mesh_builder.gd` (`T-04`)
+  - `tv-godot/src/rendering/particles/particle_ballistic.gdshader` (new, `T-05`)
+  - `tv-godot/src/rendering/particles/particle_pool.gd` (`T-05`)
+  - `tv-godot/src/rendering/track/track_chunk_renderer.gd` (`T-06`)
+  - `tv-godot/tests/test_track.gd` (`T-06`)
+  - `tv-godot/src/ui/tv_perf_scaler.gd` (`T-07`)
+  - `tv-godot/src/ui/perf_profiler_overlay.gd` (`T-07`)
+  - `tv-godot/src/main.gd` (`T-07`)
+  - `tv-godot/tests/test_web_bridge.gd` (`T-07`)
+  - `public/godot/playhouse.*` (rebuilt via `build-web`)
+  - `.planning/PLAN-REGISTRY.md` (`Phase 1 / Wave 1.2` marked `finished`)
+- **Last Verification:**
+  - `bash scripts/gis-godot.sh test` — PASSED (Exit 0, 13 file(s), 30,427 assertion(s), 0 failure(s), 0 `SCRIPT ERROR` / `Parse Error` / shader errors).
+  - `bash scripts/gis-godot.sh build-web` — PASSED (`playhouse.wasm` 43,699,190 B, `playhouse.pck` 1,631,360 B, `playhouse.js` 317,142 B, `playhouse.html` 5,431 B).
+  - Headless benchmarks: `ParticlePool.step()` = `0.00044 ms` (256 active particles); `TrackChunkRenderer.setup_course()` = `142.83 ms -> 45.15 ms` (-68.4%).
+  - Live 3D/WebGL2/Android TV runtime behavior remains `unverified`.
+- **Next Task:** `T-08` (Phase 2 / Wave 2.1) — Awaiting user approval to continue to Wave 2.1.
+- **Notes / Blockers:** No Docker / no `.git` in cloud sandbox; paused after Wave 1.2 per user instruction.

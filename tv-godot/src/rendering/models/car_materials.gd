@@ -5,6 +5,7 @@ class_name CarMaterials extends RefCounted
 const CAR_PAINT_SHADER: Shader = preload("res://src/rendering/models/car_paint.gdshader")
 const CAR_WHEEL_SHADER: Shader = preload("res://src/rendering/models/car_wheel.gdshader")
 const CAR_LIGHTBAR_SHADER: Shader = preload("res://src/rendering/models/car_lightbar.gdshader")
+const CAR_FLAME_SHADER: Shader = preload("res://src/rendering/models/car_flame.gdshader")
 
 ## Unified chassis vertex material IDs stored in Mesh.ARRAY_TEX_UV2.x.
 const MAT_PAINT: float = 0.0
@@ -151,15 +152,10 @@ static func lightbar_peak_energy(lighting_mode: String) -> float:
 	return 2.2
 
 
-static func create_flame_material() -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+static func create_flame_material() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = CAR_FLAME_SHADER
 	mat.render_priority = 2
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.88)
 	return mat
 
 

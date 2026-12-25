@@ -18,6 +18,7 @@ const HITCH_COUNT_THRESHOLD: int = 5
 const MIN_DIAGNOSTIC_SCALE: float = 0.25
 const FPS_CAP_OFF: int = 0
 const FPS_CAP_SMOOTH_30: int = 30
+const FPS_CAP_60: int = 60
 const FPS_30_DROP_THRESHOLD: float = 26.0
 const FPS_30_HITCH_DT_SEC: float = 0.050
 
@@ -206,8 +207,16 @@ func get_smoothed_fps() -> float:
 	return _smoothed_fps
 
 
+static func normalize_fps_cap(cap: int) -> int:
+	if cap <= 0:
+		return FPS_CAP_OFF
+	if cap <= FPS_CAP_SMOOTH_30:
+		return FPS_CAP_SMOOTH_30
+	return FPS_CAP_60
+
+
 func set_fps_cap(cap: int) -> int:
-	var next_cap: int = FPS_CAP_SMOOTH_30 if (cap > 0 and cap <= FPS_CAP_SMOOTH_30) else FPS_CAP_OFF
+	var next_cap: int = normalize_fps_cap(cap)
 	if _fps_cap == next_cap:
 		return _fps_cap
 	_fps_cap = next_cap

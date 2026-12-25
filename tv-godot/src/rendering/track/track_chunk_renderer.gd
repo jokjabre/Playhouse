@@ -4,6 +4,7 @@ class_name TrackChunkRenderer extends Node3D
 ## prop instances inside high-water-mark global MultiMeshInstance3Ds.
 
 const MIN_KEEP_CHUNKS: int = 3
+const INITIAL_SYNC_CHUNKS: int = 2
 const GLOBAL_LANDMARK_CHUNK_ID: int = -1
 const SPUR_CHUNK_ID_OFFSET: int = 1_000_000
 const EMPTY_PROP_AABB: AABB = AABB(Vector3.ZERO, Vector3.ONE)
@@ -344,7 +345,8 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 func setup_course(
 	course: SimTypes.TrackCourseData,
 	physics_config: SceneTypes.PhysicsConfigData = null,
-	lighting_mode: String = "day"
+	lighting_mode: String = "day",
+	build_all_sync: bool = false
 ) -> void:
 	_clear_course_chunks()
 	_course = course
@@ -387,8 +389,14 @@ func setup_course(
 		chunks = TrackGeometry.build_course_chunks(course)
 		TrackGeometry.set_chunks(course, chunks)
 
-	for slice in chunks:
-		_add_chunk_internal(course, slice)
+	var sync_limit: int = chunks.size() if build_all_sync else (3 if chunks.size() <= 4 else INITIAL_SYNC_CHUNKS)
+	for ci in range(chunks.size()):
+		var slice := chunks[ci]
+		if ci < sync_limit:
+			_add_chunk_internal(course, slice)
+		elif not _pending_chunk_ids.has(slice.id):
+			_pending_chunk_slices.append(slice)
+			_pending_chunk_ids[slice.id] = true
 
 	# Render the attached finale spur ramp/branch so cars visibly drive from the circuit to the finale pad.
 	if course.finale_spur != null and not course.finale_spur.samples.is_empty():

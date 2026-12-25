@@ -262,7 +262,7 @@ static func _apply_lateral_and_rail_physics(
 				-1.6 * rail_rot_scale,
 				false
 			)
-			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch, input)
+			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch, input, null, null, racer_idx)
 			scratch.vaulted = true
 			return
 		racer.lateral = max_lat_right
@@ -296,7 +296,7 @@ static func _apply_lateral_and_rail_physics(
 				1.6 * rail_rot_scale,
 				false
 			)
-			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch, input)
+			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch, input, null, null, racer_idx)
 			scratch.vaulted = true
 			return
 		racer.lateral = min_lat_left
@@ -468,22 +468,46 @@ static func _step_on_track_suspension_and_pose(
 		next_hint = RigidBody.sample_track_fast_into(course, racer.s, updated, hint_lo)
 		if not updated.is_gap:
 			var post_body_hw: float = 0.36 + (absf(sin(racer.yaw_offset)) * 0.32 if absf(racer.yaw_offset) > 1e-5 else 0.0)
-			var post_bounds: Vector2 = TrackGeometry.compute_lateral_bounds_into(
-				updated, cfg.rail_height, post_body_hw, scratch.rail_geo
-			)
-			var post_broken: int = (
-				TrackHazards.get_broken_side_mask(course.hazards, racer.s)
-				if (not updated.is_loop and not course.hazards.is_empty())
-				else 0
-			)
-			if (post_broken & 2) == 0 and racer.lateral > post_bounds.y:
-				racer.lateral = post_bounds.y
-				if racer.lateral_vel > 0.0:
-					racer.lateral_vel = 0.0
-			elif (post_broken & 1) == 0 and racer.lateral < post_bounds.x:
-				racer.lateral = post_bounds.x
-				if racer.lateral_vel < 0.0:
-					racer.lateral_vel = 0.0
+			var post_bounds: Vector2
+			if (
+				absf(updated.half_width - sample.half_width) < 1e-6
+				and absf(updated.width_offset - sample.width_offset) < 1e-6
+				and absf(updated.bank_angle - sample.bank_angle) < 1e-6
+				and updated.is_loop == sample.is_loop
+			):
+				if absf(post_body_hw - scratch.pre_body_hw) < 1e-6:
+					post_bounds = scratch.pre_lat_bounds
+				elif not updated.is_loop and absf(updated.bank_angle) < 1e-5:
+					post_bounds = Vector2(
+						minf(updated.width_offset - 0.06, updated.width_offset - updated.half_width + post_body_hw),
+						maxf(updated.width_offset + 0.06, updated.width_offset + updated.half_width - post_body_hw)
+					)
+				else:
+					post_bounds = TrackGeometry.compute_lateral_bounds_into(
+						updated, cfg.rail_height, post_body_hw, scratch.rail_geo
+					)
+			else:
+				post_bounds = TrackGeometry.compute_lateral_bounds_into(
+					updated, cfg.rail_height, post_body_hw, scratch.rail_geo
+				)
+
+			if racer.lateral > post_bounds.y or racer.lateral < post_bounds.x:
+				var post_broken: int = 0
+				if not updated.is_loop and not course.hazards.is_empty():
+					var s_lo_chk: float = minf(scratch.pre_s, racer.s)
+					var s_hi_chk: float = maxf(scratch.pre_s, racer.s)
+					if (s_hi_chk - s_lo_chk) < 5.0 and not TrackHazards.has_broken_side_in_range(course.hazards, s_lo_chk, s_hi_chk):
+						post_broken = scratch.pre_broken_mask
+					else:
+						post_broken = TrackHazards.get_broken_side_mask(course.hazards, racer.s)
+				if (post_broken & 2) == 0 and racer.lateral > post_bounds.y:
+					racer.lateral = post_bounds.y
+					if racer.lateral_vel > 0.0:
+						racer.lateral_vel = 0.0
+				elif (post_broken & 1) == 0 and racer.lateral < post_bounds.x:
+					racer.lateral = post_bounds.x
+					if racer.lateral_vel < 0.0:
+						racer.lateral_vel = 0.0
 	var pitch_sin: float = absf(sin(racer.pitch_offset)) if absf(racer.pitch_offset) > 1e-5 else 0.0
 	var roll_sin: float = absf(sin(racer.roll_offset)) if absf(racer.roll_offset) > 1e-5 else 0.0
 	var body_tilt_clearance: float = minf(0.18, pitch_sin * 0.42 + roll_sin * 0.24)
@@ -614,7 +638,7 @@ static func step_grid_racer_physics(
 
 	if racer.airborne:
 		AirbornePhysics.step_airborne_physics(
-			racer, course, dt, active_cfg, sc.pack_mean_s, sc, input, finale_controller, finale_ctx
+			racer, course, dt, active_cfg, sc.pack_mean_s, sc, input, finale_controller, finale_ctx, racer_idx
 		)
 		return
 	racer.outside_barrier = false
@@ -637,7 +661,7 @@ static func step_grid_racer_physics(
 	var curv_abs: float = absf(sample.curvature_lateral)
 	if not sample.is_loop and course.total_length > 10.0:
 		var look_straight_s: float = fposmod(racer.s + 10.0, course.total_length) if course.is_closed_loop else minf(course.total_length, racer.s + 10.0)
-		TrackGeometry.sample_track_scalars_at_s_into(course, look_straight_s, sc.probe_sample)
+		RigidBody.sample_track_scalars_fast_into(course, look_straight_s, sc.probe_sample, hint_lo)
 		curv_abs = maxf(curv_abs, absf(sc.probe_sample.curvature_lateral))
 	sc.is_straight_factor = clampf(1.0 - (curv_abs - 0.008) / 0.055, 0.0, 1.0)
 
@@ -649,7 +673,7 @@ static func step_grid_racer_physics(
 	if sample.is_gap or hazard_cutout_hit:
 		if hazard_cutout_hit:
 			HazardPhysics.launch_cutout_drop(racer, sample, overhang_tip_side)
-			AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input)
+			AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input, null, null, racer_idx)
 			return
 		var tip_f: float = float(overhang_tip_side)
 		racer.overhang_side = 0
@@ -671,7 +695,7 @@ static func step_grid_racer_physics(
 			-racer.lateral_vel * 0.04,
 			false
 		)
-		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input)
+		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input, null, null, racer_idx)
 		return
 
 	var is_manual_drive: bool = input.drive_mode == "simple" or input.drive_mode == "expert"
@@ -699,7 +723,7 @@ static func step_grid_racer_physics(
 	if sample.is_loop and sample.normal.y < -0.2 and normal_accel < -0.8:
 		var detach_vel: Vector3 = sample.tangent * racer.speed + sample.right * racer.lateral_vel
 		RigidBody.launch_into_free_flight(racer, detach_vel, sample.normal * 0.14, 0.8, 0.35, 0.0, true)
-		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input)
+		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input, null, null, racer_idx)
 		return
 
 	var crest_hold_margin: float = active_cfg.crest_grip
@@ -719,7 +743,7 @@ static func step_grid_racer_physics(
 			0.0,
 			false
 		)
-		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input)
+		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input, null, null, racer_idx)
 		return
 
 	var stunt_floor_accel: float = 0.0
@@ -804,12 +828,17 @@ static func step_grid_racer_physics(
 	)
 	var min_lat_left: float = lat_bounds.x
 	var max_lat_right: float = lat_bounds.y
+	var broken_mask: int = 0
 	if not sample.is_loop and not course.hazards.is_empty():
-		var broken_mask: int = TrackHazards.get_broken_side_mask(course.hazards, racer.s)
+		broken_mask = TrackHazards.get_broken_side_mask(course.hazards, racer.s)
 		if (broken_mask & 1) != 0:
 			min_lat_left = -1e9
 		if (broken_mask & 2) != 0:
 			max_lat_right = 1e9
+	sc.pre_lat_bounds = lat_bounds
+	sc.pre_body_hw = body_half_width
+	sc.pre_broken_mask = broken_mask
+	sc.pre_s = racer.s
 
 	_apply_lateral_and_rail_physics(
 		racer,
