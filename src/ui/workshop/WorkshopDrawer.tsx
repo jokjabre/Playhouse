@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { DriveMode, Scene } from '../../types';
+import type { DriveMode, SavedCarPack, Scene } from '../../types';
 import { SceneSaveBar } from '../controls/SceneSaveBar';
 import {
   applySurpriseMix,
@@ -32,9 +32,12 @@ export interface WorkshopDrawerProps {
   driveMode: DriveMode;
   currentSeed: number;
   devMode?: boolean;
+  savedPacks?: readonly SavedCarPack[];
+  activeCustomPackId?: string | null;
   onChangeScene: (updater: (prev: Scene) => Scene) => void;
   onSaveScene: (name: string) => void;
   onSelectDriveMode: (mode: DriveMode) => void;
+  onSelectSavedPack?: (pack: SavedCarPack) => void;
   onOpenGarage: (slotIndex?: number) => void;
   onNudgePack: (kind: 'drop' | 'rail-kick' | 'speed-pulse') => void;
   onToggleSeedLock: () => void;
@@ -90,9 +93,12 @@ export function WorkshopDrawer({
   driveMode,
   currentSeed,
   devMode = false,
+  savedPacks,
+  activeCustomPackId,
   onChangeScene,
   onSaveScene,
   onSelectDriveMode,
+  onSelectSavedPack,
   onOpenGarage,
   onNudgePack,
   onToggleSeedLock,
@@ -266,7 +272,10 @@ export function WorkshopDrawer({
           <ToyBoxSection
             activeScene={activeScene}
             currentSeed={currentSeed}
+            savedPacks={savedPacks}
+            activeCustomPackId={activeCustomPackId}
             onChangeScene={onChangeScene}
+            onSelectSavedPack={onSelectSavedPack}
             onOpenGarage={onOpenGarage}
             onToggleSeedLock={onToggleSeedLock}
             onApplySeed={onApplySeed}

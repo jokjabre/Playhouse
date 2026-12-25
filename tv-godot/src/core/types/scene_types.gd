@@ -89,7 +89,7 @@ class CustomFleetSlotData extends RefCounted:
 	var livery: String = "clean"
 	var wheels: String = "chrome-5spoke"
 	var emergency_gear: String = "none"
-	var slot_mode: String = "fixed"
+	var preferred_role: String = "auto"
 	var name: String = ""
 	var is_driver: bool = false
 
@@ -100,7 +100,8 @@ class CustomFleetSlotData extends RefCounted:
 		livery = str(d.get("livery", livery))
 		wheels = str(d.get("wheels", wheels))
 		emergency_gear = str(d.get("emergencyGear", d.get("emergency_gear", emergency_gear)))
-		slot_mode = str(d.get("slotMode", d.get("slot_mode", slot_mode)))
+		var raw_role := str(d.get("preferredRole", d.get("preferred_role", preferred_role))).strip_edges()
+		preferred_role = raw_role if not raw_role.is_empty() else "auto"
 		name = str(d.get("name", name))
 		is_driver = bool(d.get("isDriver", d.get("is_driver", is_driver)))
 		return self
@@ -114,8 +115,8 @@ class CustomFleetSlotData extends RefCounted:
 			"wheels": wheels,
 			"emergencyGear": emergency_gear,
 		}
-		if not slot_mode.is_empty() and slot_mode != "fixed":
-			res["slotMode"] = slot_mode
+		if not preferred_role.is_empty() and preferred_role != "auto":
+			res["preferredRole"] = preferred_role
 		if not name.is_empty():
 			res["name"] = name
 		if is_driver:

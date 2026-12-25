@@ -1,6 +1,6 @@
 class_name DomainTypes extends RefCounted
 ## Engine/UI-scoped enum constants. All catalog-backed domain IDs (chassis,
-## liveries, wheels, emergencyGear, slotModes, fleets, soundPacks, stages,
+## liveries, wheels, emergencyGear, aiRoles, fleets, soundPacks, stages,
 ## events, finales, trackStyles, elevations) live solely in scene-catalog.json
 ## via SceneCatalogLoader.
 

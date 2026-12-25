@@ -402,12 +402,46 @@ static func _get_matching_catalog_pool(
 	return matched
 
 
+static func _canonicalize_role_id(
+	raw_role: String,
+	catalog: SceneCatalogLoader.SceneCatalogData
+) -> String:
+	var clean := raw_role.strip_edges().to_lower()
+	if clean.is_empty() or clean == "auto":
+		return "auto"
+	if catalog != null:
+		var resolved := catalog.resolve_ai_role_id(clean)
+		if resolved != "auto":
+			return resolved
+	if RuleTypes.is_pursuer_role(clean):
+		return "pursuer"
+	if clean == "neutral":
+		return "racer"
+	if AiTactics.has_role(clean):
+		return clean
+	return "auto"
+
+
+static func _preferred_role_matches_group(preferred_role: String, group_ai: String) -> bool:
+	if preferred_role.is_empty() or preferred_role == "auto":
+		return false
+	var group_clean := group_ai.strip_edges().to_lower()
+	if group_clean.is_empty():
+		return false
+	if RuleTypes.is_pursuer_role(preferred_role) and RuleTypes.is_pursuer_role(group_clean):
+		return true
+	if (preferred_role == "racer" or preferred_role == "neutral") and (group_clean == "racer" or group_clean == "neutral"):
+		return true
+	return preferred_role == group_clean
+
+
 static func build_fluid_cast_roster(
 	user_roster: Array[SimTypes.CarCustomizationData],
 	cast_groups: Array,
 	total_cars: int,
 	catalog: SceneCatalogLoader.SceneCatalogData = null,
-	_rng: DeterministicRng = null
+	_rng: DeterministicRng = null,
+	user_preferred_roles: PackedStringArray = PackedStringArray()
 ) -> CastAllocationResult:
 	var result := CastAllocationResult.new()
 	var safe_total := maxi(1, total_cars)
@@ -424,21 +458,60 @@ static func build_fluid_cast_roster(
 	var quotas := allocate_cast_quotas(effective_groups, safe_total)
 	result.quotas = quotas
 
+	var user_roles := PackedStringArray()
+	user_roles.resize(user_roster.size())
+	for i in range(user_roster.size()):
+		var raw_pref := user_preferred_roles[i] if i < user_preferred_roles.size() else "auto"
+		user_roles[i] = _canonicalize_role_id(raw_pref, catalog)
+
 	var used_user_idx: Array[bool] = []
 	used_user_idx.resize(user_roster.size())
 	for i in range(user_roster.size()):
 		used_user_idx[i] = false
 
-	# Two-pass allocation:
-	# Pass A: strict visual filters claim matching user cars first so user cars keep their
+	# In non-team / open-role races (single open visual group), preserve slot order and explicit preferred roles.
+	var is_open_role_event := false
+	if effective_groups.size() == 1:
+		var sole_group: Dictionary = effective_groups[0] if effective_groups[0] is Dictionary else {}
+		is_open_role_event = _is_open_visual_expr(sole_group.get("visual", "any"))
+
+	# Multi-pass allocation:
+	# Pass 0: explicit preferred_role (!= "auto") claims matching group ai first (skipped for open-role events
+	#         so custom pack ordering and driver-slot indices stay intact).
+	# Pass A: strict visual filters claim remaining matching user cars so they keep
 	#         fitting roles and only missing specialized slots are swapped.
 	var group_cars: Array = []
 	group_cars.resize(effective_groups.size())
 	var group_swapped: Array = []
 	group_swapped.resize(effective_groups.size())
+	var group_roles: Array = []
+	group_roles.resize(effective_groups.size())
 	for gi in range(effective_groups.size()):
 		group_cars[gi] = []
 		group_swapped[gi] = []
+		group_roles[gi] = []
+
+	if not is_open_role_event:
+		for gi in range(effective_groups.size()):
+			var g: Dictionary = effective_groups[gi] if effective_groups[gi] is Dictionary else {}
+			var group_ai := str(g.get("ai", "neutral"))
+			var need := quotas[gi]
+			var bucket: Array = group_cars[gi]
+			var swapped_flags: Array = group_swapped[gi]
+			var role_overrides: Array = group_roles[gi]
+			for ui in range(user_roster.size()):
+				if bucket.size() >= need:
+					break
+				if used_user_idx[ui]:
+					continue
+				var pref := user_roles[ui]
+				if pref == "auto" or pref.is_empty():
+					continue
+				if _preferred_role_matches_group(pref, group_ai):
+					bucket.append(CarPresets.clone_customization(user_roster[ui]))
+					swapped_flags.append(false)
+					role_overrides.append(pref)
+					used_user_idx[ui] = true
 
 	for gi in range(effective_groups.size()):
 		var g: Dictionary = effective_groups[gi] if effective_groups[gi] is Dictionary else {}
@@ -448,6 +521,7 @@ static func build_fluid_cast_roster(
 		var need := quotas[gi]
 		var bucket: Array = group_cars[gi]
 		var swapped_flags: Array = group_swapped[gi]
+		var role_overrides: Array = group_roles[gi]
 		for ui in range(user_roster.size()):
 			if bucket.size() >= need:
 				break
@@ -456,6 +530,7 @@ static func build_fluid_cast_roster(
 			if _car_matches_visual(user_roster[ui], visual_expr, catalog):
 				bucket.append(CarPresets.clone_customization(user_roster[ui]))
 				swapped_flags.append(false)
+				role_overrides.append(user_roles[ui])
 				used_user_idx[ui] = true
 
 	# Pass B: open ("any") groups claim remaining user cars.
@@ -467,6 +542,7 @@ static func build_fluid_cast_roster(
 		var need := quotas[gi]
 		var bucket: Array = group_cars[gi]
 		var swapped_flags: Array = group_swapped[gi]
+		var role_overrides: Array = group_roles[gi]
 		for ui in range(user_roster.size()):
 			if bucket.size() >= need:
 				break
@@ -474,6 +550,7 @@ static func build_fluid_cast_roster(
 				continue
 			bucket.append(CarPresets.clone_customization(user_roster[ui]))
 			swapped_flags.append(false)
+			role_overrides.append(user_roles[ui])
 			used_user_idx[ui] = true
 
 	# Pass C: fill unfilled slots using full matches_filter against all catalog pool cars.
@@ -483,6 +560,7 @@ static func build_fluid_cast_roster(
 		var need := quotas[gi]
 		var bucket: Array = group_cars[gi]
 		var swapped_flags: Array = group_swapped[gi]
+		var role_overrides: Array = group_roles[gi]
 		if bucket.size() >= need:
 			continue
 
@@ -501,6 +579,7 @@ static func build_fluid_cast_roster(
 			pool_cursor += 1
 			bucket.append(CarPresets.clone_customization(picked))
 			swapped_flags.append(is_strict)
+			role_overrides.append("auto")
 			if is_strict:
 				result.swapped_count += 1
 
@@ -519,11 +598,16 @@ static func build_fluid_cast_roster(
 				mods.append(str(m))
 		var bucket: Array = group_cars[gi]
 		var swapped_flags: Array = group_swapped[gi]
+		var role_overrides: Array = group_roles[gi]
 		for bi in range(bucket.size()):
 			result.roster.append(bucket[bi] as SimTypes.CarCustomizationData)
 			var asn := CastAssignment.new()
 			asn.group_id = gid
-			asn.role_id = ai_role
+			var pref := str(role_overrides[bi])
+			if is_open_role_event and not pref.is_empty() and pref != "auto" and AiTactics.has_role(pref):
+				asn.role_id = pref
+			else:
+				asn.role_id = ai_role
 			asn.team_id = gi
 			asn.modifiers = mods
 			asn.was_swapped = bool(swapped_flags[bi])
@@ -734,8 +818,21 @@ static func resolve_round_envelope(
 		active_scene.custom_fleet_slots,
 		rng
 	)
+	var user_preferred_roles := PackedStringArray()
+	if active_scene.fleet_id == "custom" and not active_scene.custom_fleet_slots.is_empty():
+		var slot_count := active_scene.custom_fleet_slots.size()
+		for i in range(user_roster.size()):
+			var slot := active_scene.custom_fleet_slots[i % slot_count]
+			user_preferred_roles.append(CarSlotResolver.resolve_preferred_role(slot, active_cat))
 	var groups: Array = event.cast_groups if event != null else []
-	out.cast_allocation = build_fluid_cast_roster(user_roster, groups, out.car_count, active_cat, rng)
+	out.cast_allocation = build_fluid_cast_roster(
+		user_roster,
+		groups,
+		out.car_count,
+		active_cat,
+		rng,
+		user_preferred_roles
+	)
 	for c in out.cast_allocation.coercions:
 		out.coercions.append(c)
 

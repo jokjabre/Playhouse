@@ -24,15 +24,20 @@ import {
   getStageMeta,
   getToyBoxMeta,
   matchesFilter,
+  MAX_CAR_PACK_SLOTS,
   MAX_SIM_SPEED,
   MIN_SIM_SPEED,
+  parseAndSanitizeCarPackJson,
   parseSceneJson,
   resolveFinaleBinding,
   resolveScene,
   resolveSceneEnvelope,
   resolveToyBoxRef,
+  sanitizeCarPack,
+  sanitizeCustomFleetSlot,
   sanitizeScene,
   SCENE_CATALOG,
+  serializeCarPackJson,
   serializeScene,
   updateSceneToyBox,
 } from './index';
@@ -54,6 +59,12 @@ test('single-source canonical v5 contracts have matching schemaVersion and Final
   assert.deepEqual(
     SCENE_CATALOG.chassis.map((c) => c.id),
     schemaChassis,
+  );
+  const slotProps = sceneSchemaContract.$defs.CustomFleetSlot.properties;
+  assert.equal('slotMode' in slotProps, false);
+  assert.deepEqual(
+    SCENE_CATALOG.aiRoles.map((r) => r.id),
+    slotProps.preferredRole.enum,
   );
   assert.equal(SCENE_CATALOG.physicsProfiles.length, 5);
   assert.deepEqual(
@@ -325,4 +336,84 @@ test('getToyBoxMeta resolves curated kits and returns undefined for unknown IDs'
   assert.ok(first);
   assert.equal(getToyBoxMeta(first.id)?.id, first.id);
   assert.equal(getToyBoxMeta('does-not-exist'), undefined);
+});
+
+test('sanitizeCustomFleetSlot normalizes preferredRole, omits auto, and strips legacy slotMode', () => {
+  const base = {
+    chassis: 'twin-mill',
+    paintHex: '#FF0000',
+    accentHex: '#FFFFFF',
+    livery: 'clean',
+    wheels: 'chrome-5spoke',
+    emergencyGear: 'none',
+  };
+
+  const autoSlot = sanitizeCustomFleetSlot({ ...base, preferredRole: 'auto', slotMode: 'random-car' });
+  assert.ok(autoSlot);
+  assert.equal('preferredRole' in autoSlot, false);
+  assert.equal('slotMode' in autoSlot, false);
+
+  const invalidSlot = sanitizeCustomFleetSlot({ ...base, preferredRole: 'bogus-role' });
+  assert.ok(invalidSlot);
+  assert.equal('preferredRole' in invalidSlot, false);
+
+  const copSlot = sanitizeCustomFleetSlot({ ...base, preferredRole: 'cop' });
+  assert.ok(copSlot);
+  assert.equal(copSlot.preferredRole, 'pursuer');
+
+  const neutralSlot = sanitizeCustomFleetSlot({ ...base, preferredRole: 'NEUTRAL' });
+  assert.ok(neutralSlot);
+  assert.equal(neutralSlot.preferredRole, 'racer');
+
+  const drifterSlot = sanitizeCustomFleetSlot({ ...base, preferredRole: 'drifter' });
+  assert.ok(drifterSlot);
+  assert.equal(drifterSlot.preferredRole, 'drifter');
+});
+
+test('sanitizeCarPack round-trips JSON, sanitizes preferredRole, deduplicates isDriver, and caps slots', () => {
+  const manySlots = Array.from({ length: 22 }, (_, i) => ({
+    name: `Car ${i + 1}`,
+    chassis: i % 2 === 0 ? 'twin-mill' : 'police-cruiser',
+    paintHex: i % 2 === 0 ? '#FF5A0A' : '#0F172A',
+    accentHex: '#FFFFFF',
+    livery: i % 2 === 0 ? 'flames' : 'police',
+    wheels: 'redline',
+    emergencyGear: i % 2 === 0 ? 'none' : 'police',
+    preferredRole: i === 0 ? 'invalid-role' : i === 1 ? 'cop' : i === 2 ? 'drifter' : 'auto',
+    isDriver: i === 0 || i === 3,
+    extraField: 'should-be-stripped',
+  }));
+
+  const pack = sanitizeCarPack({
+    id: 'pack-test-1',
+    name: '  Midnight   Crew  ',
+    description: 'Custom pack test',
+    tags: ['POLICE', 'police', 'night', ''],
+    slots: manySlots,
+    createdAt: 1700000000000,
+    updatedAt: 1700000005000,
+    authorName: 'Tester',
+  });
+
+  assert.ok(pack);
+  assert.equal(pack.name, 'Midnight Crew');
+  assert.deepEqual(pack.tags, ['police', 'night']);
+  assert.equal(pack.slots.length, MAX_CAR_PACK_SLOTS);
+  assert.equal('preferredRole' in pack.slots[0], false);
+  assert.equal(pack.slots[1].preferredRole, 'pursuer');
+  assert.equal(pack.slots[2].preferredRole, 'drifter');
+  assert.equal('preferredRole' in pack.slots[3], false);
+  assert.equal(pack.slots[0].isDriver, true);
+  assert.equal(pack.slots[3].isDriver, undefined);
+  assert.equal('extraField' in pack.slots[0], false);
+
+  const json = serializeCarPackJson(pack);
+  const parsed = parseAndSanitizeCarPackJson(json);
+  assert.ok(parsed);
+  assert.equal(parsed.id, 'pack-test-1');
+  assert.equal(parsed.name, 'Midnight Crew');
+  assert.equal(parsed.slots.length, MAX_CAR_PACK_SLOTS);
+  assert.equal(parsed.slots[1].preferredRole, 'pursuer');
+  assert.equal(parseAndSanitizeCarPackJson('not json'), null);
+  assert.equal(sanitizeCarPack({ name: 'Empty', slots: [] }), null);
 });

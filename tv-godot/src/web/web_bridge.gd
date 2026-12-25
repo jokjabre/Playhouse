@@ -7,6 +7,7 @@ class_name WebBridge extends RefCounted
 const CONTRACT_VERSION: String = "5.0.0"
 const SIM_SPEED_MIN: float = SceneCatalogLoader.SIM_SPEED_MIN
 const SIM_SPEED_MAX: float = SceneCatalogLoader.SIM_SPEED_MAX
+const GARAGE_TRANSITION_DIRS: PackedStringArray = ["prev", "next", "none"]
 
 signal load_scene_requested(scene_dict: Dictionary)
 signal set_scene_combo_requested(combo_dict: Dictionary)
@@ -474,6 +475,25 @@ func _parse_json_dict(raw_arg: Variant) -> Variant:
 	return json.data as Dictionary
 
 
+static func _sanitize_garage_transition_fields(d: Dictionary) -> void:
+	if d.has("transitionDir"):
+		var raw_dir: Variant = d.get("transitionDir")
+		if raw_dir is String:
+			var clean_dir := (raw_dir as String).strip_edges().to_lower()
+			if GARAGE_TRANSITION_DIRS.has(clean_dir):
+				d["transitionDir"] = clean_dir
+			else:
+				d.erase("transitionDir")
+		else:
+			d.erase("transitionDir")
+	if d.has("transitionNonce"):
+		var raw_nonce: Variant = d.get("transitionNonce")
+		if (raw_nonce is int or raw_nonce is float) and is_finite(float(raw_nonce)):
+			d["transitionNonce"] = int(raw_nonce)
+		else:
+			d.erase("transitionNonce")
+
+
 func _cmd_enter_garage(args: Array) -> bool:
 	if args.is_empty():
 		return false
@@ -485,6 +505,7 @@ func _cmd_enter_garage(args: Array) -> bool:
 		var parsed_view: Variant = _parse_json_dict(args[1])
 		if parsed_view != null:
 			view_dict = parsed_view as Dictionary
+			_sanitize_garage_transition_fields(view_dict)
 	enter_garage_requested.emit(car_dict as Dictionary, view_dict)
 	return true
 
@@ -505,7 +526,9 @@ func _cmd_set_garage_view(args: Array) -> bool:
 	var view_dict: Variant = _parse_json_dict(args[0])
 	if view_dict == null:
 		return false
-	set_garage_view_requested.emit(view_dict as Dictionary)
+	var clean_view := view_dict as Dictionary
+	_sanitize_garage_transition_fields(clean_view)
+	set_garage_view_requested.emit(clean_view)
 	return true
 
 

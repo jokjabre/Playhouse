@@ -14,7 +14,7 @@ All runtime JSON contracts live **solely** in **`tv-godot/assets/contracts/`** (
 | :--- | :--- | :--- | :--- |
 | `tv-godot/assets/contracts/scene-catalog.json` | `@contracts/scene-catalog.json` | `res://assets/contracts/scene-catalog.json` | Single v5 catalog of all 4-pillar building blocks (`defaults`, `stages`, `topologies`, `trackStyles`, `lengthBuckets`, `widthBuckets`, `elevations`, `events`, `finales`, `chassis`, `carOptions`, `fleets`, `soundPacks`, `physicsProfiles`, `lookThemes`, `toyBoxes`). |
 | `tv-godot/assets/contracts/builtin-scenes.json` | `@contracts/builtin-scenes.json` | `res://assets/contracts/builtin-scenes.json` | Canonical v5 `factoryScene` and curated `builtinScenes` composed cleanly from the 4 pillars (**Stage**, **Event**, **Finale**, **Toy Box**). |
-| `tv-godot/assets/contracts/scene.schema.json` | `@contracts/scene.schema.json` | `res://assets/contracts/scene.schema.json` | JSON Schema Draft `2020-12` formalizing the v5 `Scene` contract, interchangeable `toyBox` references, simplified `CustomFleetSlot` (`emergencyGear`, `slotMode`), `clearTrack`, and normalized `simSpeed` (`0.25..1.5`). |
+| `tv-godot/assets/contracts/scene.schema.json` | `@contracts/scene.schema.json` | `res://assets/contracts/scene.schema.json` | JSON Schema Draft `2020-12` formalizing the v5 `Scene` contract, interchangeable `toyBox` references, concrete `CustomFleetSlot` (`emergencyGear`, `preferredRole`), `clearTrack`, and normalized `simSpeed` (`0.25..1.5`). |
 
 > Static JSON imports via `@contracts/*` bundle only lightweight data — `RemoteControllerView` (`/?remote=CODE`) can safely import catalog JSON without ever pulling in `GodotViewport`, `playhouse.js`, or Godot WASM/PCK assets.
 

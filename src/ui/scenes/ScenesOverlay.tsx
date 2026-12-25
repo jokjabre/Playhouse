@@ -17,7 +17,7 @@ import {
   resolveScene,
   serializeScene,
 } from '../../storage';
-import type { Scene } from '../../types';
+import type { SavedCarPack, Scene } from '../../types';
 import { CommunityBrowser } from '../community/CommunityBrowser';
 import { SceneVisualCard } from './SceneVisualCard';
 import { applySurpriseMix } from './surpriseMix';
@@ -35,6 +35,7 @@ export interface ScenesOverlayProps {
   onOpenWorkshop: () => void;
   onOpenPublishModal: (scene: Scene) => void;
   onSendToTv?: (scene: Scene, label?: string) => void;
+  onImportPack?: (saved: SavedCarPack, openInGarage: boolean) => void;
   onClose: () => void;
 }
 
@@ -141,6 +142,7 @@ export function ScenesOverlay({
   onOpenWorkshop,
   onOpenPublishModal,
   onSendToTv,
+  onImportPack,
   onClose,
 }: ScenesOverlayProps) {
   const [activeFilter, setActiveFilter] = useState<VibeFilterId>('all');
@@ -340,6 +342,7 @@ export function ScenesOverlay({
                 onClose();
               }}
               onSendToTv={onSendToTv}
+              onImportPack={onImportPack}
             />
           ) : filteredScenes.length === 0 ? (
             <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-10 text-center space-y-3">

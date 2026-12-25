@@ -78,6 +78,8 @@ var _garage_pitch: float = 0.30
 var _garage_distance: float = 3.55
 var _garage_bias_x: float = 0.0
 var _garage_bias_y: float = 0.0
+var _garage_transition_dir: String = "none"
+var _garage_transition_nonce: int = 0
 var _round_counter: int = 0
 
 var _pointer_orbit_angle: float = 0.0
@@ -384,7 +386,7 @@ func reset_round(new_seed: Variant = null) -> void:
 			var asn := cast_alloc.assignments[i]
 			if gr != null and asn != null:
 				gr.team_id = asn.team_id
-				if not show_mode:
+				if not show_mode and not asn.role_id.is_empty() and asn.role_id != "auto":
 					gr.role_id = asn.role_id
 
 	# Hydrate all declarative EventMeta bricks into _rule_ctx and StartingGrid formation/startState
@@ -920,6 +922,8 @@ func get_garage_view_state() -> Dictionary:
 		"zoomDist": _garage_distance,
 		"viewportBiasX": _garage_bias_x,
 		"viewportBiasY": _garage_bias_y,
+		"transitionDir": _garage_transition_dir,
+		"transitionNonce": _garage_transition_nonce,
 	}
 
 
@@ -948,7 +952,10 @@ func enter_garage(car_or_dict: Variant, view_dict: Dictionary = {}) -> bool:
 	_garage_distance = float(p_angles["distance"])
 	_garage_bias_x = 0.0
 	_garage_bias_y = 0.0
+	_garage_transition_dir = "none"
+	_garage_transition_nonce = 0
 	_apply_garage_view_dict(view_dict)
+	_garage_transition_dir = "none"
 
 	_garage_racer = _build_garage_racer(car)
 	camera_director.reset()
@@ -1002,6 +1009,8 @@ func exit_garage() -> bool:
 		return false
 	in_garage = false
 	_garage_racer = null
+	_garage_transition_dir = "none"
+	_garage_transition_nonce = 0
 	garage_exited.emit()
 	reset_round()
 	_publish_remote_state()
@@ -1077,6 +1086,25 @@ func _apply_garage_view_dict(d: Dictionary) -> bool:
 	if d.has("viewportBiasY") and is_finite(float(d.get("viewportBiasY"))):
 		_garage_bias_y = clampf(float(d.get("viewportBiasY")), -0.35, 0.35)
 		changed = true
+	var raw_tdir: Variant = d.get("transitionDir", null)
+	var has_valid_tdir := false
+	var next_tdir := _garage_transition_dir
+	if raw_tdir is String:
+		var clean_tdir := str(raw_tdir).strip_edges().to_lower()
+		if clean_tdir in ["prev", "next", "none"]:
+			has_valid_tdir = true
+			next_tdir = clean_tdir
+	if d.has("transitionNonce"):
+		var raw_nonce: Variant = d.get("transitionNonce")
+		if (raw_nonce is int or raw_nonce is float) and is_finite(float(raw_nonce)):
+			var next_nonce := int(raw_nonce)
+			if next_nonce != _garage_transition_nonce:
+				_garage_transition_nonce = next_nonce
+				_garage_transition_dir = next_tdir if has_valid_tdir else "none"
+				if next_nonce != 0 and (_garage_transition_dir == "prev" or _garage_transition_dir == "next"):
+					changed = true
+	elif has_valid_tdir and _garage_transition_dir != next_tdir:
+		_garage_transition_dir = next_tdir
 	return changed
 
 

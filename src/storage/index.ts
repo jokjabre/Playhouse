@@ -1,4 +1,20 @@
 export {
+  CAR_PACKS_STORAGE_KEY,
+  deleteCarPack,
+  duplicateCarPack,
+  loadSavedCarPacks,
+  MAX_CAR_PACK_SLOTS,
+  parseAndSanitizeCarPackJson,
+  renameCarPack,
+  sanitizeCarPack,
+  sanitizeCarPackSlots,
+  sanitizePackDescription,
+  sanitizePackName,
+  sanitizePackTags,
+  saveCarPack,
+  serializeCarPackJson,
+} from './carPacks';
+export {
   clearGraphicsQuality,
   deleteUserScene,
   loadActiveSession,

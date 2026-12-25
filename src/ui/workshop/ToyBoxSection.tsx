@@ -1,7 +1,7 @@
 import { Car, Gauge, Route, Volume2 } from 'lucide-react';
 import { useState } from 'react';
 import { resolveScene, SCENE_CATALOG, updateSceneToyBox } from '../../storage';
-import type { Scene } from '../../types';
+import type { SavedCarPack, Scene } from '../../types';
 import { AudioSirensControl } from '../controls/AudioSirensControl';
 import { CarCountStepper } from '../controls/CarCountStepper';
 import { CustomTrackSliders } from '../controls/CustomTrackSliders';
@@ -34,7 +34,10 @@ const TOYBOX_SUB_TABS: ReadonlyArray<{
 interface ToyBoxSectionProps {
   activeScene: Scene;
   currentSeed: number;
+  savedPacks?: readonly SavedCarPack[];
+  activeCustomPackId?: string | null;
   onChangeScene: (updater: (prev: Scene) => Scene) => void;
+  onSelectSavedPack?: (pack: SavedCarPack) => void;
   onOpenGarage: (slotIndex?: number) => void;
   onToggleSeedLock: () => void;
   onApplySeed: (seed: number) => void;
@@ -44,7 +47,10 @@ interface ToyBoxSectionProps {
 export function ToyBoxSection({
   activeScene,
   currentSeed,
+  savedPacks,
+  activeCustomPackId,
   onChangeScene,
+  onSelectSavedPack,
   onOpenGarage,
   onToggleSeedLock,
   onApplySeed,
@@ -174,9 +180,12 @@ export function ToyBoxSection({
               selectedFleetId={resolved.fleetId}
               hasCustomSlots={resolved.customFleetSlots.length > 0}
               customSlotCount={resolved.customFleetSlots.length}
+              savedPacks={savedPacks}
+              activeCustomPackId={activeCustomPackId}
               onSelectFleet={(fleetId) =>
                 onChangeScene((prev) => updateSceneToyBox(prev, { fleetId }))
               }
+              onSelectSavedPack={onSelectSavedPack}
               onOpenGarage={() => onOpenGarage(0)}
             />
           </section>

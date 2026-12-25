@@ -36,7 +36,7 @@ function pickFrom<T>(items: readonly T[], rng: () => number): T {
   return items[Math.floor(r * items.length)] ?? items[0];
 }
 
-export function randomizeFullCar(
+export function rollConcreteCarLook(
   base: CarCustomization,
   rng: () => number = Math.random,
 ): CarCustomization {
@@ -60,3 +60,5 @@ export function randomizeFullCar(
     sirenKind: gear.sirenKind,
   };
 }
+
+export const randomizeFullCar = rollConcreteCarLook;

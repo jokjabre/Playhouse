@@ -1,4 +1,5 @@
 import type {
+  AiRoleId,
   CameraMode,
   ChassisId,
   CustomCameraRig,
@@ -15,7 +16,6 @@ import type {
   SceneCatalog,
   SceneOverrides,
   SirenMode,
-  SlotMode,
   SoundPackId,
   ToyBoxRef,
   ToyBoxSpec,
@@ -97,6 +97,20 @@ export function sanitizeCustomCameraRig(
   };
 }
 
+function resolveRoleFromCatalog(
+  value: unknown,
+  catalog: Readonly<SceneCatalog>,
+): AiRoleId {
+  if (typeof value !== 'string') return 'auto';
+  const clean = value.trim().toLowerCase();
+  if (!clean) return 'auto';
+  for (const role of catalog.aiRoles) {
+    if (role.id === clean) return role.id;
+    if (role.aliases?.some((alias) => alias.toLowerCase() === clean)) return role.id;
+  }
+  return 'auto';
+}
+
 export function sanitizeCustomFleetSlot(
   raw: unknown,
   catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
@@ -111,7 +125,6 @@ export function sanitizeCustomFleetSlot(
 
   const liveryIds = catalog.carOptions.liveries.map((l) => l.id);
   const wheelIds = catalog.carOptions.wheels.map((w) => w.id);
-  const slotModeIds = catalog.carOptions.slotModes.map((m) => m.id);
 
   const livery =
     typeof obj.livery === 'string' && liveryIds.includes(obj.livery as LiveryId)
@@ -129,10 +142,7 @@ export function sanitizeCustomFleetSlot(
       : undefined;
   const emergencyGear: EmergencyGearId = gearMeta ? gearMeta.id : fallbackSlot.emergencyGear;
 
-  const slotMode: SlotMode =
-    typeof obj.slotMode === 'string' && slotModeIds.includes(obj.slotMode as SlotMode)
-      ? (obj.slotMode as SlotMode)
-      : 'fixed';
+  const preferredRole = resolveRoleFromCatalog(obj.preferredRole, catalog);
 
   return {
     ...(typeof obj.name === 'string' && obj.name.trim().length > 0
@@ -144,7 +154,7 @@ export function sanitizeCustomFleetSlot(
     livery,
     wheels,
     emergencyGear,
-    ...(slotMode !== 'fixed' ? { slotMode } : {}),
+    ...(preferredRole !== 'auto' ? { preferredRole } : {}),
     ...(obj.isDriver === true ? { isDriver: true } : {}),
   };
 }

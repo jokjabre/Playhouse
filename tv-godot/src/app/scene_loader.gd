@@ -741,8 +741,8 @@ static func _sanitize_fleet_slots(
 		var raw_gear := _to_clean_string(_pick(d, "emergencyGear", "emergency_gear", ""), "", 24)
 		slot.emergency_gear = raw_gear if catalog.has_emergency_gear(raw_gear) else str(def_slot.get("emergencyGear", "none"))
 
-		var raw_mode := _to_clean_string(_pick(d, "slotMode", "slot_mode", "fixed"), "fixed", 24)
-		slot.slot_mode = raw_mode if catalog.has_slot_mode(raw_mode) else "fixed"
+		var raw_role := _to_clean_string(_pick(d, "preferredRole", "preferred_role", "auto"), "auto", 24)
+		slot.preferred_role = catalog.resolve_ai_role_id(raw_role)
 
 		slot.name = _to_clean_string(d.get("name", ""), "", 32)
 		var want_driver := _to_bool(_pick(d, "isDriver", "is_driver", false), false)

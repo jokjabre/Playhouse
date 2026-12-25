@@ -1,9 +1,16 @@
-import { Copy, Dices, Plus, Star, Trash2 } from 'lucide-react';
+import { Copy, Plus, Star, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import type { CustomFleetSlot } from '../../types';
+import { AI_ROLE_OPTIONS } from '../../entities';
+import type { AiRoleId, CustomFleetSlot } from '../../types';
 import { getChassisShortLabel, QUICK_ADD_VEHICLES } from './garageOptions';
 
 const MAX_PACK_SLOTS = 16;
+
+function getRoleLabel(roleId: AiRoleId | undefined): string | null {
+  if (!roleId || roleId === 'auto') return null;
+  const match = AI_ROLE_OPTIONS.find((role) => role.id === roleId);
+  return match?.label ?? roleId;
+}
 
 export interface GarageRosterStripProps {
   slots: CustomFleetSlot[];
@@ -34,13 +41,8 @@ export function GarageRosterStrip({
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full rounded-xl bg-slate-900/88 backdrop-blur-md border border-white/15 px-2 py-1.5 shadow-lg">
         {slots.map((slot, idx) => {
           const active = idx === selectedSlotIndex;
-          const mode = slot.slotMode ?? 'fixed';
-          const isRandomized = mode !== 'fixed';
-          const chassisIsRandom =
-            mode === 'random-car' || mode === 'random-racer' || mode === 'random-emergency';
-          const label =
-            slot.name?.trim() ||
-            (chassisIsRandom ? 'Random' : getChassisShortLabel(slot.chassis));
+          const label = slot.name?.trim() || getChassisShortLabel(slot.chassis);
+          const roleLabel = getRoleLabel(slot.preferredRole);
 
           return (
             <button
@@ -57,15 +59,12 @@ export function GarageRosterStrip({
             >
               <span className="font-telemetry text-[10px] text-slate-400">#{idx + 1}</span>
               <span
-                className="w-3 h-3 rounded-full border border-white/35 shrink-0 inline-flex items-center justify-center"
-                style={
-                  isRandomized
-                    ? {
-                        background:
-                          'conic-gradient(#EF4444, #F59E0B, #10B981, #3B82F6, #A855F7, #EF4444)',
-                      }
-                    : { backgroundColor: slot.paintHex }
-                }
+                className="w-3 h-3 rounded-full border shrink-0 inline-block ring-1 ring-white/15"
+                style={{
+                  backgroundColor: slot.paintHex,
+                  borderColor: slot.accentHex || 'rgba(255, 255, 255, 0.35)',
+                }}
+                aria-hidden="true"
               />
               <span className="max-w-[92px] truncate">{label}</span>
               {slot.isDriver && (
@@ -74,8 +73,13 @@ export function GarageRosterStrip({
                   aria-label="Pinned Driver"
                 />
               )}
-              {isRandomized && (
-                <Dices className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
+              {roleLabel && (
+                <span
+                  data-testid={`garage-slot-role-${idx}`}
+                  className="rounded bg-white/10 border border-white/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-slate-200 shrink-0"
+                >
+                  {roleLabel}
+                </span>
               )}
             </button>
           );

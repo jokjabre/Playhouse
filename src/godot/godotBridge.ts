@@ -276,6 +276,24 @@ type QueuedCommand =
   | { method: 'pulseGarageSiren'; args: [string?] }
   | { method: 'exitGarage'; args: [] };
 
+const VALID_GARAGE_TRANSITION_DIRS = new Set<string>(['prev', 'next', 'none']);
+
+function serializeGarageViewOptions(view: GarageViewOptions | string): string {
+  if (typeof view === 'string') return view;
+  const out: GarageViewOptions = { ...view };
+  if (out.transitionDir !== undefined && !VALID_GARAGE_TRANSITION_DIRS.has(out.transitionDir)) {
+    delete out.transitionDir;
+  }
+  if (out.transitionNonce !== undefined) {
+    if (typeof out.transitionNonce === 'number' && Number.isFinite(out.transitionNonce)) {
+      out.transitionNonce = Math.trunc(out.transitionNonce);
+    } else {
+      delete out.transitionNonce;
+    }
+  }
+  return JSON.stringify(out);
+}
+
 function parseEventPayload(raw?: string | Record<string, unknown>): Record<string, unknown> {
   if (!raw) return {};
   if (typeof raw === 'object') return raw;
@@ -889,7 +907,7 @@ export function loadGodotWebEngine(
     enterGarage(car: CarCustomization | string, view?: GarageViewOptions | string) {
       const carJson = typeof car === 'string' ? car : JSON.stringify(car);
       if (view !== undefined) {
-        const viewJson = typeof view === 'string' ? view : JSON.stringify(view);
+        const viewJson = serializeGarageViewOptions(view);
         sendOrQueue({ method: 'enterGarage', args: [carJson, viewJson] });
       } else {
         sendOrQueue({ method: 'enterGarage', args: [carJson] });
@@ -900,7 +918,7 @@ export function loadGodotWebEngine(
       sendOrQueue({ method: 'updateGarageCar', args: [carJson] });
     },
     setGarageView(view: GarageViewOptions | string) {
-      const viewJson = typeof view === 'string' ? view : JSON.stringify(view);
+      const viewJson = serializeGarageViewOptions(view);
       sendOrQueue({ method: 'setGarageView', args: [viewJson] });
     },
     pulseGarageSiren(sirenKind?: SirenKind | string) {

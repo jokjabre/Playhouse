@@ -3,17 +3,17 @@ class_name TestGarageAndResolver extends RefCounted
 
 func run_tests(assert_fn: Callable) -> void:
 	_test_slot_sanitization_and_driver_uniqueness(assert_fn)
-	_test_slot_resolver_modes(assert_fn)
+	_test_slot_resolver_concrete_and_roles(assert_fn)
 	_test_starting_grid_driver_and_tuning(assert_fn)
 	_test_garage_camera_rig(assert_fn)
 	_test_garage_lifecycle(assert_fn)
 
 
 func _test_slot_sanitization_and_driver_uniqueness(assert_fn: Callable) -> void:
-	var legacy := SceneLoader.from_dict_sanitized({
+	var scene := SceneLoader.from_dict_sanitized({
 		"toyBox": {
 			"fleetId": "custom",
-			"carCount": 2,
+			"carCount": 4,
 			"customFleetSlots": [
 				{
 					"chassis": "police-cruiser",
@@ -21,7 +21,7 @@ func _test_slot_sanitization_and_driver_uniqueness(assert_fn: Callable) -> void:
 					"accentHex": "#FFFFFF",
 					"livery": "police",
 					"emergencyGear": "police",
-					"slotMode": "random-emergency",
+					"preferredRole": "cop",
 					"isDriver": true
 				},
 				{
@@ -30,57 +30,91 @@ func _test_slot_sanitization_and_driver_uniqueness(assert_fn: Callable) -> void:
 					"accentHex": "#FFFF00",
 					"livery": "flames",
 					"emergencyGear": "none",
+					"preferredRole": "drifter",
 					"isDriver": true
+				},
+				{
+					"chassis": "baja-gt",
+					"paintHex": "#00AA00",
+					"accentHex": "#FFFFFF",
+					"livery": "clean",
+					"emergencyGear": "none",
+					"preferredRole": "bogus-role"
+				},
+				{
+					"chassis": "apex-proto",
+					"paintHex": "#0000AA",
+					"accentHex": "#FFFFFF",
+					"livery": "rally-stripes",
+					"emergencyGear": "none",
+					"preferredRole": "neutral"
 				}
 			]
 		}
 	}, SceneLoader.get_default_factory_scene())
 
-	assert_fn.call(legacy.custom_fleet_slots.size() == 2, "Custom fleet slots parsed")
-	var s0 := legacy.custom_fleet_slots[0]
-	var s1 := legacy.custom_fleet_slots[1]
+	assert_fn.call(scene.custom_fleet_slots.size() == 4, "Custom fleet slots parsed")
+	var s0 := scene.custom_fleet_slots[0]
+	var s1 := scene.custom_fleet_slots[1]
+	var s2 := scene.custom_fleet_slots[2]
+	var s3 := scene.custom_fleet_slots[3]
 	assert_fn.call(s0.wheels == "chrome-5spoke", "Legacy slot defaults wheels")
 	assert_fn.call(s0.emergency_gear == "police", "Slot preserves unified emergencyGear")
-	assert_fn.call(s0.slot_mode == "random-emergency", "Slot preserves valid slotMode")
+	assert_fn.call(s0.preferred_role == "pursuer", "Slot resolves 'cop' alias to 'pursuer'")
+	assert_fn.call(s1.preferred_role == "drifter", "Slot preserves valid preferredRole 'drifter'")
+	assert_fn.call(s2.preferred_role == "auto", "Slot falls back invalid preferredRole to 'auto'")
+	assert_fn.call(s3.preferred_role == "racer", "Slot resolves 'neutral' alias to 'racer'")
+	assert_fn.call(not s2.to_dict().has("preferredRole"), "to_dict omits preferredRole when 'auto'")
+	assert_fn.call(s1.to_dict().get("preferredRole", "") == "drifter", "to_dict emits preferredRole when non-auto")
 	assert_fn.call(s0.is_driver and not s1.is_driver, "isDriver enforces first-wins uniqueness")
 	assert_fn.call(FleetPresets.fleet_has_emergency_vehicles("custom", [s1]) == false, "Non-emergency slot reports false")
-	s1.slot_mode = "random-emergency"
-	assert_fn.call(FleetPresets.fleet_has_emergency_vehicles("custom", [s1]) == true, "random-emergency slotMode reports emergency fleet true")
+	assert_fn.call(FleetPresets.fleet_has_emergency_vehicles("custom", [s0, s1]) == true, "Slot with active emergencyGear reports emergency fleet true")
 
 
-func _test_slot_resolver_modes(assert_fn: Callable) -> void:
+func _test_slot_resolver_concrete_and_roles(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog()
+	assert_fn.call(catalog.has_ai_role("auto"), "Catalog has aiRole 'auto'")
+	assert_fn.call(catalog.has_ai_role("pursuer"), "Catalog has aiRole 'pursuer'")
+	assert_fn.call(not catalog.has_ai_role("nonexistent"), "Catalog rejects unknown aiRole")
+	assert_fn.call(catalog.resolve_ai_role_id("  COP ") == "pursuer", "resolve_ai_role_id trims and resolves alias")
+	assert_fn.call(catalog.resolve_ai_role_id("unknown") == "auto", "resolve_ai_role_id defaults unknown to 'auto'")
+	assert_fn.call(catalog.get_ai_role_ids().size() >= 7, "Catalog exposes all aiRoles IDs")
+
 	var slot := SceneTypes.CustomFleetSlotData.new().from_dict({
 		"name": "Patrol Unit",
-		"chassis": "twin-mill",
-		"paintHex": "#112233",
-		"accentHex": "#FFFFFF",
-		"livery": "clean",
-		"wheels": "chrome-5spoke",
-		"emergencyGear": "none",
-		"slotMode": "random-emergency"
-	})
-	var rng := DeterministicRng.new(777)
-	var resolved := CarSlotResolver.resolve_slot(slot, rng, 0)
-	var catalog := SceneCatalogLoader.load_catalog()
-	var emergency_ids := catalog.get_chassis_ids_for_tag("emergency")
-	assert_fn.call(emergency_ids.has(resolved.chassis), "random-emergency resolves emergency chassis")
-	assert_fn.call(resolved.emergency_gear != "none", "random-emergency assigns active emergencyGear")
-	assert_fn.call(resolved.paint_hex.begins_with("#") and resolved.paint_hex.length() == 7, "resolved paintHex emits valid hex")
-
-	var racer_slot := SceneTypes.CustomFleetSlotData.new().from_dict({
-		"name": "Racer Unit",
 		"chassis": "police-cruiser",
 		"paintHex": "#112233",
 		"accentHex": "#FFFFFF",
 		"livery": "police",
-		"wheels": "chrome-5spoke",
+		"wheels": "gold-mesh",
 		"emergencyGear": "police",
-		"slotMode": "random-racer"
+		"preferredRole": "pursuer"
 	})
-	var racer_resolved := CarSlotResolver.resolve_slot(racer_slot, rng, 1)
-	var racer_ids := catalog.get_chassis_ids_for_tag("racer")
-	assert_fn.call(racer_ids.has(racer_resolved.chassis), "random-racer resolves racer chassis")
-	assert_fn.call(racer_resolved.emergency_gear == "none", "random-racer clears emergencyGear")
+	var rng := DeterministicRng.new(777)
+	var resolved := CarSlotResolver.resolve_slot(slot, rng, 0)
+	assert_fn.call(resolved.name == "Patrol Unit", "Concrete resolution preserves slot name")
+	assert_fn.call(resolved.chassis == "police-cruiser", "Concrete resolution preserves chassis")
+	assert_fn.call(resolved.paint_hex == "#112233", "Concrete resolution preserves paintHex")
+	assert_fn.call(resolved.accent_hex == "#FFFFFF", "Concrete resolution preserves accentHex")
+	assert_fn.call(resolved.livery == "police", "Concrete resolution preserves livery")
+	assert_fn.call(resolved.wheels == "gold-mesh", "Concrete resolution preserves wheels")
+	assert_fn.call(resolved.emergency_gear == "police", "Concrete resolution applies emergencyGear")
+	assert_fn.call(CarSlotResolver.resolve_preferred_role(slot, catalog) == "pursuer", "resolve_preferred_role returns canonical role")
+
+	var unnamed_slot := SceneTypes.CustomFleetSlotData.new().from_dict({
+		"chassis": "twin-mill",
+		"paintHex": "#FF0000",
+		"accentHex": "#000000",
+		"livery": "flames",
+		"wheels": "redline",
+		"emergencyGear": "none",
+		"preferredRole": ""
+	})
+	var unnamed_resolved := CarSlotResolver.resolve_slot(unnamed_slot, rng, 2)
+	assert_fn.call(unnamed_resolved.name == "Custom #3", "Empty slot name falls back to Custom #N")
+	assert_fn.call(unnamed_resolved.chassis == "twin-mill", "Unnamed slot resolves exact chassis")
+	assert_fn.call(unnamed_resolved.emergency_gear == "none", "Unnamed slot resolves emergencyGear none")
+	assert_fn.call(unnamed_slot.preferred_role == "auto", "Empty preferredRole defaults to 'auto'")
 
 
 func _test_starting_grid_driver_and_tuning(assert_fn: Callable) -> void:

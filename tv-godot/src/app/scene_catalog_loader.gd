@@ -149,16 +149,17 @@ class EmergencyGearMeta extends RefCounted:
 	var siren_kind: String = "none"
 
 
-class SlotModeMeta extends RefCounted:
-	var id: String = "fixed"
-	var label: String = "Fixed"
+class AiRoleMeta extends RefCounted:
+	var id: String = "auto"
+	var label: String = "Auto"
+	var description: String = ""
+	var aliases: PackedStringArray = PackedStringArray()
 
 
 class CarOptionsCatalog extends RefCounted:
 	var liveries: Array[LiveryMeta] = []
 	var wheels: Array[WheelMeta] = []
 	var emergency_gear: Array[EmergencyGearMeta] = []
-	var slot_modes: Array[SlotModeMeta] = []
 	var paint_palette: Array[Dictionary] = []
 	var accent_palette: Array[Dictionary] = []
 	var default_player_car: Dictionary = {}
@@ -246,6 +247,7 @@ class SceneCatalogData extends RefCounted:
 	var events: Array[EventMeta] = []
 	var finales: Array[FinaleMeta] = []
 	var chassis: Array[ChassisMeta] = []
+	var ai_roles: Array[AiRoleMeta] = []
 	var car_options: CarOptionsCatalog = CarOptionsCatalog.new()
 	var fleets: Array[FleetMeta] = []
 	var sound_packs: Array[SoundPackMeta] = []
@@ -266,7 +268,8 @@ class SceneCatalogData extends RefCounted:
 	var _liveries_by_id: Dictionary[String, LiveryMeta] = {}
 	var _wheels_by_id: Dictionary[String, WheelMeta] = {}
 	var _emergency_gear_by_id: Dictionary[String, EmergencyGearMeta] = {}
-	var _slot_modes_by_id: Dictionary[String, SlotModeMeta] = {}
+	var _ai_roles_by_id: Dictionary[String, AiRoleMeta] = {}
+	var _ai_role_aliases_by_lower: Dictionary[String, String] = {}
 	var _fleets_by_id: Dictionary[String, FleetMeta] = {}
 	var _sound_packs_by_id: Dictionary[String, SoundPackMeta] = {}
 	var _physics_profiles_by_id: Dictionary[String, PhysicsProfileMeta] = {}
@@ -279,7 +282,7 @@ class SceneCatalogData extends RefCounted:
 	var _styled_livery_ids: PackedStringArray = PackedStringArray()
 	var _wheel_ids: PackedStringArray = PackedStringArray()
 	var _emergency_gear_ids: PackedStringArray = PackedStringArray()
-	var _slot_mode_ids: PackedStringArray = PackedStringArray()
+	var _ai_role_ids: PackedStringArray = PackedStringArray()
 	var _fleet_ids: PackedStringArray = PackedStringArray()
 	var _sound_pack_ids: PackedStringArray = PackedStringArray()
 
@@ -365,12 +368,18 @@ class SceneCatalogData extends RefCounted:
 				_emergency_gear_by_id[eg.id] = eg
 				_emergency_gear_ids.append(eg.id)
 
-		_slot_modes_by_id.clear()
-		_slot_mode_ids.clear()
-		for sm in car_options.slot_modes:
-			if sm != null and not sm.id.is_empty():
-				_slot_modes_by_id[sm.id] = sm
-				_slot_mode_ids.append(sm.id)
+		_ai_roles_by_id.clear()
+		_ai_role_aliases_by_lower.clear()
+		_ai_role_ids.clear()
+		for role in ai_roles:
+			if role != null and not role.id.is_empty():
+				_ai_roles_by_id[role.id] = role
+				_ai_role_aliases_by_lower[role.id.to_lower()] = role.id
+				_ai_role_ids.append(role.id)
+				for alias in role.aliases:
+					var clean_alias := alias.strip_edges().to_lower()
+					if not clean_alias.is_empty() and not _ai_role_aliases_by_lower.has(clean_alias):
+						_ai_role_aliases_by_lower[clean_alias] = role.id
 
 		_fleets_by_id.clear()
 		_fleet_ids.clear()
@@ -551,11 +560,25 @@ class SceneCatalogData extends RefCounted:
 	func get_emergency_gear_ids() -> PackedStringArray:
 		return _emergency_gear_ids
 
-	func has_slot_mode(mode_id: String) -> bool:
-		return _slot_modes_by_id.has(mode_id)
+	func has_ai_role(role_id: String) -> bool:
+		return _ai_roles_by_id.has(role_id)
 
-	func get_slot_mode_ids() -> PackedStringArray:
-		return _slot_mode_ids
+	func resolve_ai_role_id(role_id: String) -> String:
+		var clean := role_id.strip_edges().to_lower()
+		if clean.is_empty():
+			return "auto"
+		if _ai_role_aliases_by_lower.has(clean):
+			return _ai_role_aliases_by_lower[clean]
+		return "auto"
+
+	func get_ai_role(role_id: String) -> AiRoleMeta:
+		var resolved := resolve_ai_role_id(role_id)
+		if _ai_roles_by_id.has(resolved):
+			return _ai_roles_by_id[resolved]
+		return _ai_roles_by_id.get("auto", ai_roles[0] if not ai_roles.is_empty() else null)
+
+	func get_ai_role_ids() -> PackedStringArray:
+		return _ai_role_ids
 
 	func get_fleet(fleet_id: String) -> FleetMeta:
 		if _fleets_by_id.has(fleet_id):
@@ -714,6 +737,11 @@ static func parse_catalog_dict(raw: Dictionary) -> SceneCatalogData:
 		if ch != null:
 			catalog.chassis.append(ch)
 
+	for item in _to_dict_array(raw.get("aiRoles", [])):
+		var role := _parse_ai_role(item)
+		if role != null:
+			catalog.ai_roles.append(role)
+
 	var raw_car_opts: Variant = raw.get("carOptions", null)
 	if raw_car_opts is Dictionary:
 		catalog.car_options = _parse_car_options(raw_car_opts as Dictionary)
@@ -763,6 +791,8 @@ static func parse_catalog_dict(raw: Dictionary) -> SceneCatalogData:
 			catalog.finales = fallback.finales
 		if catalog.chassis.is_empty():
 			catalog.chassis = fallback.chassis
+		if catalog.ai_roles.is_empty():
+			catalog.ai_roles = fallback.ai_roles
 		if catalog.car_options.liveries.is_empty():
 			catalog.car_options = fallback.car_options
 		if catalog.fleets.is_empty():
@@ -883,7 +913,6 @@ static func create_default_catalog() -> SceneCatalogData:
 		"livery": "flames",
 		"wheels": "redline",
 		"emergencyGear": "none",
-		"slotMode": "fixed",
 	}
 	catalog.chassis.append(ch)
 
@@ -902,10 +931,20 @@ static func create_default_catalog() -> SceneCatalogData:
 	eg.label = "Off"
 	catalog.car_options.emergency_gear.append(eg)
 
-	var sm := SlotModeMeta.new()
-	sm.id = "fixed"
-	sm.label = "Fixed"
-	catalog.car_options.slot_modes.append(sm)
+	for role_spec in [
+		["auto", "Auto", PackedStringArray()],
+		["racer", "Racer", PackedStringArray(["neutral"])],
+		["pursuer", "Pursuer", PackedStringArray(["cop"])],
+		["evader", "Evader", PackedStringArray()],
+		["drifter", "Drifter", PackedStringArray()],
+		["overtaker", "Overtaker", PackedStringArray()],
+		["aggressive", "Aggressive", PackedStringArray()],
+	]:
+		var role := AiRoleMeta.new()
+		role.id = role_spec[0]
+		role.label = role_spec[1]
+		role.aliases = role_spec[2]
+		catalog.ai_roles.append(role)
 
 	var fl := FleetMeta.new()
 	fl.id = "rainbow"
@@ -1125,6 +1164,18 @@ static func _parse_chassis(d: Dictionary) -> ChassisMeta:
 	return ch
 
 
+static func _parse_ai_role(d: Dictionary) -> AiRoleMeta:
+	var id_str := _clean_str(d.get("id", ""))
+	if id_str.is_empty():
+		return null
+	var role := AiRoleMeta.new()
+	role.id = id_str
+	role.label = _clean_str(d.get("label", id_str))
+	role.description = _clean_str(d.get("description", ""))
+	role.aliases = _to_string_array(d.get("aliases", []))
+	return role
+
+
 static func _parse_car_options(d: Dictionary) -> CarOptionsCatalog:
 	var out := CarOptionsCatalog.new()
 	for item in _to_dict_array(d.get("liveries", [])):
@@ -1156,15 +1207,6 @@ static func _parse_car_options(d: Dictionary) -> CarOptionsCatalog:
 		eg.lightbar = _clean_str(item.get("lightbar", "none"))
 		eg.siren_kind = _clean_str(item.get("sirenKind", "none"))
 		out.emergency_gear.append(eg)
-
-	for item in _to_dict_array(d.get("slotModes", [])):
-		var id_str := _clean_str(item.get("id", ""))
-		if id_str.is_empty():
-			continue
-		var sm := SlotModeMeta.new()
-		sm.id = id_str
-		sm.label = _clean_str(item.get("label", id_str))
-		out.slot_modes.append(sm)
 
 	var palettes_v: Variant = d.get("palettes", null)
 	if palettes_v is Dictionary:

@@ -799,10 +799,17 @@ func _apply_camera_pose(pose: CameraModes.CameraPose) -> void:
 
 func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> void:
 	if _director.in_garage:
+		var vstate := _director.get_garage_view_state()
 		if _garage_showroom != null:
-			_garage_showroom.update_showroom(visual_dt, _director.get_garage_spin_angle())
+			_garage_showroom.update_showroom(
+				visual_dt,
+				_director.get_garage_spin_angle(),
+				float(vstate.get("orbitYaw", 0.62))
+			)
 		if _car_renderer != null and not _garage_racers_buf.is_empty():
-			var vstate := _director.get_garage_view_state()
+			if _garage_showroom != null:
+				_car_renderer.position = _garage_showroom.get_car_slide_offset()
+				_car_renderer.rotation.y = _garage_showroom.get_car_yaw_offset()
 			var g_light := str(vstate.get("lightingMode", "day"))
 			var g_lights := bool(vstate.get("lightsActive", true))
 			_car_renderer.update_pack(
@@ -991,6 +998,8 @@ func _on_garage_entered(_car: SimTypes.CarCustomizationData, view_state: Diction
 		_garage_racers_buf.append(r)
 
 	if _car_renderer != null and not _garage_racers_buf.is_empty():
+		_car_renderer.position = Vector3.ZERO
+		_car_renderer.rotation = Vector3.ZERO
 		var cfg := _build_showroom_physics_cfg(lighting_mode)
 		_car_renderer.setup_pack(_garage_racers_buf, cfg, lighting_mode)
 		_car_renderer.set_exact_window_tint(true, CarMaterials.DEFAULT_GLASS_TINT_COLOR)
@@ -1013,6 +1022,12 @@ func _on_garage_view_changed(view_state: Dictionary) -> void:
 	var lighting_mode := str(view_state.get("lightingMode", "day"))
 	if _garage_showroom != null:
 		_garage_showroom.apply_lighting(lighting_mode)
+		var t_dir := str(view_state.get("transitionDir", "none"))
+		var t_nonce := int(view_state.get("transitionNonce", 0))
+		var g_yaw := float(view_state.get("orbitYaw", 0.62))
+		if _garage_showroom.trigger_car_transition(t_dir, t_nonce, g_yaw) and _car_renderer != null:
+			_car_renderer.position = _garage_showroom.get_car_slide_offset()
+			_car_renderer.rotation.y = _garage_showroom.get_car_yaw_offset()
 	if _car_renderer != null:
 		var cfg := _build_showroom_physics_cfg(lighting_mode)
 		_car_renderer.apply_visuals(cfg, lighting_mode)
@@ -1035,6 +1050,8 @@ func _on_garage_exited() -> void:
 		_garage_showroom.queue_free()
 		_garage_showroom = null
 	if _car_renderer != null:
+		_car_renderer.position = Vector3.ZERO
+		_car_renderer.rotation = Vector3.ZERO
 		_car_renderer.set_exact_window_tint(false)
 		_car_renderer.teardown()
 	if _sound_engine != null:

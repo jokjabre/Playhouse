@@ -6,8 +6,8 @@ import {
   normalizeFleetSlot,
   randomFullRgbHex,
   resolveFleetSlot,
-  slotHasRandomizedEmergency,
 } from './carSlotResolver';
+import { rollConcreteCarLook } from './carSpec';
 import { fleetHasEmergencyVehicles } from './fleetPresets';
 import type { CustomFleetSlot } from '../types';
 
@@ -29,16 +29,25 @@ const BASE_SLOT: CustomFleetSlot = {
   emergencyGear: 'police',
 };
 
-test('normalizeFleetSlot fills defaults and preserves concrete values', () => {
+test('normalizeFleetSlot fills defaults and preserves preferredRole', () => {
   const norm = normalizeFleetSlot(BASE_SLOT);
   assert.equal(norm.chassis, 'police-cruiser');
   assert.equal(norm.wheels, 'chrome-5spoke');
   assert.equal(norm.emergencyGear, 'police');
-  assert.equal(norm.slotMode, 'fixed');
+  assert.equal(norm.preferredRole, 'auto');
   assert.equal(norm.isDriver, false);
+
+  const withRole = normalizeFleetSlot({ ...BASE_SLOT, preferredRole: 'pursuer' });
+  assert.equal(withRole.preferredRole, 'pursuer');
+
+  const withAlias = normalizeFleetSlot({ ...BASE_SLOT, preferredRole: 'cop' as unknown as 'pursuer' });
+  assert.equal(withAlias.preferredRole, 'pursuer');
+
+  const withInvalid = normalizeFleetSlot({ ...BASE_SLOT, preferredRole: 'bogus' as unknown as 'auto' });
+  assert.equal(withInvalid.preferredRole, 'auto');
 });
 
-test('resolveFleetSlot fixed mode returns exact slot customization', () => {
+test('resolveFleetSlot always returns exact concrete slot customization', () => {
   const car = resolveFleetSlot(BASE_SLOT, makeSeededRng(123));
   assert.equal(car.chassis, 'police-cruiser');
   assert.equal(car.paintHex, '#FFFFFF');
@@ -48,51 +57,34 @@ test('resolveFleetSlot fixed mode returns exact slot customization', () => {
   assert.equal(car.sirenKind, 'police');
 });
 
-test('resolveFleetSlot random-paint preserves chassis and randomizes colors', () => {
-  const slot: CustomFleetSlot = {
-    ...BASE_SLOT,
-    slotMode: 'random-paint',
-  };
-  const car = resolveFleetSlot(slot, makeSeededRng(42));
-  assert.equal(car.chassis, 'police-cruiser');
-  assert.equal(car.emergencyGear, 'police');
-  assert.ok(car.paintHex.startsWith('#'));
-});
-
-test('resolveFleetSlot random-racer picks from racer chassis and sets emergencyGear none', () => {
-  const slot: CustomFleetSlot = {
-    ...BASE_SLOT,
-    slotMode: 'random-racer',
-  };
-  const car = resolveFleetSlot(slot, makeSeededRng(99));
-  assert.ok(['twin-mill', 'apex-proto', 'baja-gt'].includes(car.chassis));
-  assert.equal(car.emergencyGear, 'none');
-  assert.equal(car.lightbar, 'none');
-  assert.equal(car.sirenKind, 'none');
-});
-
-test('resolveFleetSlot random-emergency picks from emergency chassis and sets valid gear', () => {
-  const slot: CustomFleetSlot = {
-    ...BASE_SLOT,
-    slotMode: 'random-emergency',
-  };
-  const car = resolveFleetSlot(slot, makeSeededRng(77));
-  assert.ok(['police-cruiser', 'fire-truck', 'ambulance'].includes(car.chassis));
-  assert.ok(car.emergencyGear !== 'none');
-});
-
-test('carToFleetSlot converts CarCustomization back to CustomFleetSlot', () => {
+test('carToFleetSlot converts CarCustomization back to CustomFleetSlot and omits auto role', () => {
   const car = resolveFleetSlot(BASE_SLOT, makeSeededRng(1));
-  const slot = carToFleetSlot(car, { isDriver: true, slotMode: 'fixed' });
-  assert.equal(slot.chassis, 'police-cruiser');
-  assert.equal(slot.emergencyGear, 'police');
-  assert.equal(slot.isDriver, true);
+  const autoSlot = carToFleetSlot(car, { isDriver: true, preferredRole: 'auto' });
+  assert.equal(autoSlot.chassis, 'police-cruiser');
+  assert.equal(autoSlot.emergencyGear, 'police');
+  assert.equal(autoSlot.isDriver, true);
+  assert.equal(autoSlot.preferredRole, undefined);
+
+  const drifterSlot = carToFleetSlot(car, { preferredRole: 'drifter' });
+  assert.equal(drifterSlot.preferredRole, 'drifter');
 });
 
-test('slotHasRandomizedEmergency and fleetHasEmergencyVehicles detect emergency slots', () => {
-  assert.equal(slotHasRandomizedEmergency({ ...BASE_SLOT, slotMode: 'random-emergency' }), true);
-  assert.equal(slotHasRandomizedEmergency({ ...BASE_SLOT, slotMode: 'fixed' }), false);
+test('rollConcreteCarLook produces concrete customization deterministically with rng', () => {
+  const base = resolveFleetSlot(BASE_SLOT, makeSeededRng(1));
+  const rolled = rollConcreteCarLook(base, makeSeededRng(42));
+  assert.ok(rolled.paintHex.startsWith('#'));
+  assert.ok(rolled.accentHex.startsWith('#'));
+  assert.ok(rolled.chassis.length > 0);
+  assert.ok(rolled.livery.length > 0);
+  assert.ok(rolled.wheels.length > 0);
+});
+
+test('fleetHasEmergencyVehicles detects emergency slots', () => {
   assert.equal(fleetHasEmergencyVehicles('custom', [BASE_SLOT]), true);
+  assert.equal(
+    fleetHasEmergencyVehicles('custom', [{ ...BASE_SLOT, emergencyGear: 'none' }]),
+    false,
+  );
 });
 
 test('findDriverSlotIndex returns index of slot with isDriver true or -1', () => {

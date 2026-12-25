@@ -347,7 +347,7 @@
     "CustomFleetSlot": {
       "type": "object",
       "additionalProperties": true,
-      "description": "Individual vehicle appearance, unified emergency gear, driver pin, and slot randomization mode. Physics derive strictly from chassis; wheels are purely cosmetic.",
+      "description": "Individual vehicle appearance, unified emergency gear, optional preferred AI role, and driver pin. Physics derive strictly from chassis; wheels are purely cosmetic.",
       "required": [
         "chassis",
         "paintHex",
@@ -407,11 +407,19 @@
           "default": "none",
           "description": "Unified roof lightbar + matching siren gear."
         },
-        "slotMode": {
+        "preferredRole": {
           "type": "string",
-          "enum": ["fixed", "random-paint", "random-car", "random-racer", "random-emergency"],
-          "default": "fixed",
-          "description": "Slot randomization mode applied on round build."
+          "enum": [
+            "auto",
+            "racer",
+            "pursuer",
+            "evader",
+            "drifter",
+            "overtaker",
+            "aggressive"
+          ],
+          "default": "auto",
+          "description": "Preferred AI role matching scene-catalog.json aiRoles[]. Omitted when 'auto'."
         },
         "isDriver": {
           "type": "boolean",

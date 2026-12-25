@@ -28,6 +28,26 @@ export {
 export type { CommunityTransport, PublishCommunitySceneInput } from './communityScenes';
 
 export {
+  COMMUNITY_PACKS_CACHE_STORAGE_KEY,
+  LIKED_PACKS_STORAGE_KEY,
+  clearCommunityPacksLocalCache,
+  deleteCommunityPack,
+  filterCommunityPacks,
+  getLikedPackIds,
+  isCommunityPackLiked,
+  likeCommunityPack,
+  listCommunityPacks,
+  publishCommunityPack,
+} from './communityPacks';
+export type {
+  CommunityPackQueryOptions,
+  CommunityPacksTransport,
+  DeleteCommunityPackResult,
+  PublishCommunityPackInput,
+  PublishCommunityPackResult,
+} from './communityPacks';
+
+export {
   REMOTE_ROOM_TTL_MS,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,

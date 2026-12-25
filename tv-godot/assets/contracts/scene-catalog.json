@@ -553,8 +553,7 @@
         "accentHex": "#FFFFFF",
         "livery": "flames",
         "wheels": "redline",
-        "emergencyGear": "none",
-        "slotMode": "fixed"
+        "emergencyGear": "none"
       }
     },
     {
@@ -577,8 +576,7 @@
         "accentHex": "#FFF1D0",
         "livery": "rally-stripes",
         "wheels": "aero-disc",
-        "emergencyGear": "none",
-        "slotMode": "fixed"
+        "emergencyGear": "none"
       }
     },
     {
@@ -601,8 +599,7 @@
         "accentHex": "#1E293B",
         "livery": "checkered",
         "wheels": "gold-mesh",
-        "emergencyGear": "none",
-        "slotMode": "fixed"
+        "emergencyGear": "none"
       }
     },
     {
@@ -625,8 +622,7 @@
         "accentHex": "#F8FAFC",
         "livery": "police",
         "wheels": "chrome-5spoke",
-        "emergencyGear": "police",
-        "slotMode": "fixed"
+        "emergencyGear": "police"
       }
     },
     {
@@ -649,8 +645,7 @@
         "accentHex": "#FACC15",
         "livery": "fire-rescue",
         "wheels": "gold-mesh",
-        "emergencyGear": "fire",
-        "slotMode": "fixed"
+        "emergencyGear": "fire"
       }
     },
     {
@@ -673,8 +668,7 @@
         "accentHex": "#EF4444",
         "livery": "ambulance",
         "wheels": "chrome-5spoke",
-        "emergencyGear": "ambulance",
-        "slotMode": "fixed"
+        "emergencyGear": "ambulance"
       }
     },
     {
@@ -697,8 +691,7 @@
         "accentHex": "#FACC15",
         "livery": "flames",
         "wheels": "redline",
-        "emergencyGear": "hazard",
-        "slotMode": "fixed"
+        "emergencyGear": "hazard"
       }
     },
     {
@@ -721,9 +714,47 @@
         "accentHex": "#F8FAFC",
         "livery": "clean",
         "wheels": "gold-mesh",
-        "emergencyGear": "none",
-        "slotMode": "fixed"
+        "emergencyGear": "none"
       }
+    }
+  ],
+  "aiRoles": [
+    {
+      "id": "auto",
+      "label": "Auto",
+      "description": "Follows the event rules and car look automatically."
+    },
+    {
+      "id": "racer",
+      "label": "Racer",
+      "description": "Balanced clean racing line with steady speed.",
+      "aliases": ["neutral"]
+    },
+    {
+      "id": "pursuer",
+      "label": "Pursuer",
+      "description": "Intercepts targets with PIT, block, and ram maneuvers.",
+      "aliases": ["cop"]
+    },
+    {
+      "id": "evader",
+      "label": "Evader",
+      "description": "Weaves defensively and shakes off nearby pursuers."
+    },
+    {
+      "id": "drifter",
+      "label": "Drifter",
+      "description": "Holds wide stylish slip angles through corners."
+    },
+    {
+      "id": "overtaker",
+      "label": "Overtaker",
+      "description": "Looks for clean passing lanes around slower traffic."
+    },
+    {
+      "id": "aggressive",
+      "label": "Aggressive",
+      "description": "Races hard and fights closely for track position."
     }
   ],
   "carOptions": {
@@ -748,13 +779,6 @@
       { "id": "fire", "label": "Fire Red", "lightbar": "fire-red", "sirenKind": "fire" },
       { "id": "ambulance", "label": "EMS R/B/W", "lightbar": "ambulance-rbw", "sirenKind": "ambulance" },
       { "id": "hazard", "label": "Hazard", "lightbar": "amber-hazard", "sirenKind": "none" }
-    ],
-    "slotModes": [
-      { "id": "fixed", "label": "Fixed" },
-      { "id": "random-paint", "label": "Random Paint" },
-      { "id": "random-car", "label": "Random Car" },
-      { "id": "random-racer", "label": "Random Racer" },
-      { "id": "random-emergency", "label": "Random Emergency" }
     ],
     "palettes": {
       "paint": [

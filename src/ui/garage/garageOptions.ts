@@ -2,7 +2,6 @@ import {
   CHASSIS_CATALOG,
   EMERGENCY_GEAR_OPTIONS,
   LIVERY_OPTIONS,
-  SLOT_MODE_OPTIONS,
   WHEEL_OPTIONS,
 } from '../../entities';
 import type {
@@ -22,6 +21,22 @@ export interface ChassisOption {
   defaultSlot: CustomFleetSlot;
 }
 
+function buildConcreteSlot(slot: CustomFleetSlot): CustomFleetSlot {
+  return {
+    ...(slot.name ? { name: slot.name } : {}),
+    chassis: slot.chassis,
+    paintHex: slot.paintHex,
+    accentHex: slot.accentHex,
+    livery: slot.livery,
+    ...(slot.wheels ? { wheels: slot.wheels } : {}),
+    emergencyGear: slot.emergencyGear,
+    ...(slot.preferredRole && slot.preferredRole !== 'auto'
+      ? { preferredRole: slot.preferredRole }
+      : {}),
+    ...(slot.isDriver ? { isDriver: true } : {}),
+  };
+}
+
 function toChassisOption(meta: ChassisMeta): ChassisOption {
   return {
     id: meta.id,
@@ -29,7 +44,7 @@ function toChassisOption(meta: ChassisMeta): ChassisOption {
     shortLabel: meta.shortLabel,
     note: meta.note,
     category: meta.category,
-    defaultSlot: meta.defaultSlot,
+    defaultSlot: buildConcreteSlot(meta.defaultSlot),
   };
 }
 
@@ -43,6 +58,10 @@ export const SPECIALTY_CHASSIS_OPTIONS: readonly ChassisOption[] = ALL_CHASSIS_O
   (opt) => opt.category !== 'racer',
 );
 
+export function getChassisLabel(chassis: ChassisId): string {
+  return ALL_CHASSIS_OPTIONS.find((opt) => opt.id === chassis)?.label ?? chassis;
+}
+
 export function getChassisShortLabel(chassis: ChassisId): string {
   return ALL_CHASSIS_OPTIONS.find((opt) => opt.id === chassis)?.shortLabel ?? chassis;
 }
@@ -53,7 +72,13 @@ export function getDefaultEmergencyGearForChassis(chassis: ChassisId): Emergency
   );
 }
 
-export { EMERGENCY_GEAR_OPTIONS, LIVERY_OPTIONS, SLOT_MODE_OPTIONS, WHEEL_OPTIONS };
+/** Creates a fresh concrete default slot for a given chassis without legacy slotMode fields. */
+export function createDefaultSlotForChassis(chassis: ChassisId): CustomFleetSlot {
+  const opt = ALL_CHASSIS_OPTIONS.find((item) => item.id === chassis) ?? ALL_CHASSIS_OPTIONS[0];
+  return buildConcreteSlot(opt.defaultSlot);
+}
+
+export { EMERGENCY_GEAR_OPTIONS, LIVERY_OPTIONS, WHEEL_OPTIONS };
 
 export const CAMERA_PRESET_OPTIONS: readonly { id: GarageCameraPreset; label: string }[] = [
   { id: 'three-quarter', label: '3/4' },
@@ -69,14 +94,11 @@ export interface QuickAddVehicleTemplate {
   slot: CustomFleetSlot;
 }
 
-export const QUICK_ADD_VEHICLES: readonly QuickAddVehicleTemplate[] = CHASSIS_CATALOG.map(
-  (meta) => ({
-    id: meta.id,
-    label: meta.shortLabel,
-    swatchHex: meta.defaultSlot.paintHex,
-    slot: {
-      ...meta.defaultSlot,
-      slotMode: 'fixed',
-    },
+export const QUICK_ADD_VEHICLES: readonly QuickAddVehicleTemplate[] = ALL_CHASSIS_OPTIONS.map(
+  (opt) => ({
+    id: opt.id,
+    label: opt.shortLabel,
+    swatchHex: opt.defaultSlot.paintHex,
+    slot: buildConcreteSlot(opt.defaultSlot),
   }),
 );

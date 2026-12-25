@@ -667,6 +667,16 @@ test('live studio bridge commands (physics, variety, garage showroom, nudgePack,
   // Direct post-ready Garage commands
   bridge.updateGarageCar({ ...sampleCar, paintHex: '#2563EB' });
   bridge.setGarageView({ lightingMode: 'day', orbitYaw: 1.1, orbitPitch: 0.4, zoomDist: 3.8 });
+  bridge.setGarageView({
+    lightingMode: 'day',
+    transitionDir: 'next',
+    transitionNonce: 3.9,
+  });
+  bridge.setGarageView({
+    lightingMode: 'night',
+    transitionDir: 'invalid' as 'next',
+    transitionNonce: Number.NaN,
+  });
   bridge.pulseGarageSiren('fire');
   bridge.pulseGarageSiren();
   bridge.exitGarage();
@@ -681,11 +691,19 @@ test('live studio bridge commands (physics, variety, garage showroom, nudgePack,
     method: 'setGarageView',
     args: [JSON.stringify({ lightingMode: 'day', orbitYaw: 1.1, orbitPitch: 0.4, zoomDist: 3.8 })],
   });
-  assert.deepEqual(calls[5], { method: 'pulseGarageSiren', args: ['fire'] });
-  assert.deepEqual(calls[6], { method: 'pulseGarageSiren', args: [] });
-  assert.deepEqual(calls[7], { method: 'exitGarage', args: [] });
-  assert.deepEqual(calls[8], { method: 'nudgePack', args: ['speed-pulse'] });
-  assert.deepEqual(calls[9], { method: 'setCameraPointer', args: [0.75, -2.5] });
+  assert.deepEqual(calls[5], {
+    method: 'setGarageView',
+    args: [JSON.stringify({ lightingMode: 'day', transitionDir: 'next', transitionNonce: 3 })],
+  });
+  assert.deepEqual(calls[6], {
+    method: 'setGarageView',
+    args: [JSON.stringify({ lightingMode: 'night' })],
+  });
+  assert.deepEqual(calls[7], { method: 'pulseGarageSiren', args: ['fire'] });
+  assert.deepEqual(calls[8], { method: 'pulseGarageSiren', args: [] });
+  assert.deepEqual(calls[9], { method: 'exitGarage', args: [] });
+  assert.deepEqual(calls[10], { method: 'nudgePack', args: ['speed-pulse'] });
+  assert.deepEqual(calls[11], { method: 'setCameraPointer', args: [0.75, -2.5] });
 
   // Inbound stateChanged parses inGarage boolean
   win.onPlayhouseGodotEvent?.(

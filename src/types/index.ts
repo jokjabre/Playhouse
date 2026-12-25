@@ -21,7 +21,14 @@ export type WheelId = 'chrome-5spoke' | 'gold-mesh' | 'aero-disc' | 'redline';
 export type EmergencyGearId = 'none' | 'police' | 'fire' | 'ambulance' | 'hazard';
 export type LightbarKind = 'none' | 'police-rb' | 'fire-red' | 'ambulance-rbw' | 'amber-hazard';
 export type SirenKind = 'none' | 'police' | 'fire' | 'ambulance';
-export type SlotMode = 'fixed' | 'random-paint' | 'random-car' | 'random-racer' | 'random-emergency';
+export type AiRoleId =
+  | 'auto'
+  | 'racer'
+  | 'pursuer'
+  | 'evader'
+  | 'drifter'
+  | 'overtaker'
+  | 'aggressive';
 export type SirenMode = 'off' | 'smart' | 'continuous';
 export type LightingMode = 'day' | 'sunset' | 'night';
 export type SoundPackId = 'plastic-toy' | 'diecast-metal' | 'real-cars';
@@ -213,6 +220,13 @@ export interface ChassisPhysics {
   grip: number;
 }
 
+export interface AiRoleMeta {
+  id: AiRoleId;
+  label: string;
+  description: string;
+  aliases?: string[];
+}
+
 export interface CustomFleetSlot {
   name?: string;
   chassis: ChassisId;
@@ -221,8 +235,32 @@ export interface CustomFleetSlot {
   livery: LiveryId;
   wheels?: WheelId;
   emergencyGear: EmergencyGearId;
-  slotMode?: SlotMode;
+  preferredRole?: AiRoleId;
   isDriver?: boolean;
+}
+
+export interface SavedCarPack {
+  id: string;
+  name: string;
+  description?: string;
+  tags?: string[];
+  slots: CustomFleetSlot[];
+  createdAt: number;
+  updatedAt: number;
+  authorName?: string;
+  sourceCommunityId?: string;
+}
+
+export interface CommunityCarPackRecord {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  title: string;
+  description: string;
+  tags: string[];
+  likes: number;
+  createdAt: number;
+  slots: CustomFleetSlot[];
 }
 
 export interface ChassisMeta {
@@ -254,11 +292,6 @@ export interface EmergencyGearMeta {
   sirenKind: SirenKind;
 }
 
-export interface SlotModeMeta {
-  id: SlotMode;
-  label: string;
-}
-
 export interface PaintSwatchMeta {
   id: string;
   name: string;
@@ -286,7 +319,6 @@ export interface CarOptionsCatalog {
   liveries: LiveryOptionMeta[];
   wheels: WheelOptionMeta[];
   emergencyGear: EmergencyGearMeta[];
-  slotModes: SlotModeMeta[];
   palettes: {
     paint: PaintSwatchMeta[];
     accent: AccentSwatchMeta[];
@@ -530,6 +562,7 @@ export interface SceneCatalog {
   events: EventMeta[];
   finales: FinaleMeta[];
   chassis: ChassisMeta[];
+  aiRoles: AiRoleMeta[];
   carOptions: CarOptionsCatalog;
   fleets: FleetMeta[];
   soundPacks: SoundPackMeta[];
@@ -634,6 +667,7 @@ export interface CarCustomization {
 }
 
 export type GarageCameraPreset = 'three-quarter' | 'side' | 'top' | 'rear';
+export type GarageTransitionDir = 'prev' | 'next' | 'none';
 
 export interface GarageViewOptions {
   lightingMode?: 'day' | 'night';
@@ -645,6 +679,8 @@ export interface GarageViewOptions {
   zoomDist?: number;
   viewportBiasX?: number;
   viewportBiasY?: number;
+  transitionDir?: GarageTransitionDir;
+  transitionNonce?: number;
 }
 
 export interface CarPhysicsSpec {

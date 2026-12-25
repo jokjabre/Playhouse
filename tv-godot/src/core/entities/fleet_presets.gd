@@ -120,7 +120,7 @@ static func fleet_has_emergency_vehicles(
 		for s in custom_slots:
 			if s == null:
 				continue
-			if s.emergency_gear != "none" or CarSlotResolver.slot_has_randomized_emergency(s):
+			if s.emergency_gear != "none":
 				return true
 		return false
 

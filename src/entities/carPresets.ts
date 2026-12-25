@@ -1,6 +1,8 @@
 import sceneCatalogContract from '@contracts/scene-catalog.json';
 import type {
   AccentSwatchMeta,
+  AiRoleId,
+  AiRoleMeta,
   CarCustomization,
   CarTemplate,
   ChassisId,
@@ -11,8 +13,6 @@ import type {
   LiveryOptionMeta,
   PaintSwatchMeta,
   SceneCatalog,
-  SlotMode,
-  SlotModeMeta,
   WheelId,
   WheelOptionMeta,
 } from '../types';
@@ -39,8 +39,19 @@ export const EMERGENCY_GEAR_IDS: readonly EmergencyGearId[] = catalog.carOptions
   (g) => g.id,
 );
 
-export const SLOT_MODE_OPTIONS: readonly SlotModeMeta[] = catalog.carOptions.slotModes;
-export const SLOT_MODE_IDS: readonly SlotMode[] = catalog.carOptions.slotModes.map((m) => m.id);
+export const AI_ROLE_OPTIONS: readonly AiRoleMeta[] = catalog.aiRoles;
+export const AI_ROLE_IDS: readonly AiRoleId[] = catalog.aiRoles.map((r) => r.id);
+
+export function resolveAiRoleId(roleId: string | undefined): AiRoleId {
+  if (typeof roleId !== 'string') return 'auto';
+  const clean = roleId.trim().toLowerCase();
+  if (!clean) return 'auto';
+  for (const role of AI_ROLE_OPTIONS) {
+    if (role.id === clean) return role.id;
+    if (role.aliases?.some((a) => a.toLowerCase() === clean)) return role.id;
+  }
+  return 'auto';
+}
 
 export const PAINT_PALETTE: readonly PaintSwatchMeta[] = catalog.carOptions.palettes.paint;
 export const ACCENT_PALETTE: readonly AccentSwatchMeta[] = catalog.carOptions.palettes.accent;

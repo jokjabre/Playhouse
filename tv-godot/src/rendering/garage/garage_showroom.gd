@@ -3,7 +3,12 @@ class_name GarageShowroom extends Node3D
 ## Provides circular turntable plinth, studio floor, Day/Night WorldEnvironment,
 ## and 3-point studio lighting without any race track or map geometry.
 
+const CAR_TRANSITION_DURATION_SEC: float = 0.24
+const CAR_TRANSITION_SLIDE_M: float = 1.45
+const CAR_TRANSITION_YAW_RAD: float = 0.18
+
 var _turntable_root: Node3D = null
+var _car_mount: Node3D = null
 var _plinth_mesh_inst: MeshInstance3D = null
 var _rim_mesh_inst: MeshInstance3D = null
 var _floor_mesh_inst: MeshInstance3D = null
@@ -17,6 +22,13 @@ var _key_light: DirectionalLight3D = null
 var _fill_light: DirectionalLight3D = null
 var _rim_light: DirectionalLight3D = null
 var _lighting_mode: String = "day"
+var _last_orbit_yaw: float = 0.62
+var _last_transition_nonce: int = 0
+var _transition_active: bool = false
+var _transition_elapsed: float = 0.0
+var _transition_dir_sign: float = 0.0
+var _car_slide_offset: Vector3 = Vector3.ZERO
+var _car_yaw_offset: float = 0.0
 
 
 func _init() -> void:
@@ -32,6 +44,11 @@ func setup_showroom(
 	_turntable_root = Node3D.new()
 	_turntable_root.name = "TurntableRoot"
 	add_child(_turntable_root)
+
+	# Dedicated mount tracking lateral slide/drive-in + yaw settle on slot swaps.
+	_car_mount = Node3D.new()
+	_car_mount.name = "CarMount"
+	add_child(_car_mount)
 
 	# 1. Turntable plinth (CylinderMesh guarantees valid CCW outward winding & normals).
 	var plinth_mesh := CylinderMesh.new()
@@ -210,9 +227,73 @@ func apply_lighting(lighting_mode: String) -> void:
 			_floor_mat.albedo_color = Color(0.20, 0.23, 0.28)
 
 
-func update_showroom(_dt: float, spin_angle: float) -> void:
+func get_car_mount() -> Node3D:
+	return _car_mount
+
+
+func get_car_slide_offset() -> Vector3:
+	return _car_slide_offset
+
+
+func get_car_yaw_offset() -> float:
+	return _car_yaw_offset
+
+
+func is_car_transition_active() -> bool:
+	return _transition_active
+
+
+func trigger_car_transition(
+	transition_dir: String,
+	transition_nonce: int,
+	orbit_yaw: float = 0.62
+) -> bool:
+	if transition_nonce == 0 or transition_nonce == _last_transition_nonce:
+		return false
+	_last_transition_nonce = transition_nonce
+	var clean_dir := transition_dir.strip_edges().to_lower()
+	if clean_dir != "next" and clean_dir != "prev":
+		return false
+	# "next" enters from screen right (sliding left); "prev" reverses.
+	_transition_dir_sign = 1.0 if clean_dir == "next" else -1.0
+	_transition_elapsed = 0.0
+	_transition_active = true
+	_last_orbit_yaw = orbit_yaw
+	_apply_car_transition_pose(1.0)
+	return true
+
+
+func _apply_car_transition_pose(remaining: float) -> void:
+	var screen_right := Vector3(cos(_last_orbit_yaw), 0.0, -sin(_last_orbit_yaw))
+	_car_slide_offset = screen_right * (_transition_dir_sign * CAR_TRANSITION_SLIDE_M * remaining)
+	_car_yaw_offset = -_transition_dir_sign * CAR_TRANSITION_YAW_RAD * remaining
+	if _car_mount != null:
+		_car_mount.position = _car_slide_offset
+		_car_mount.rotation.y = _car_yaw_offset
+
+
+func update_showroom(dt: float, spin_angle: float, orbit_yaw: float = 0.62) -> void:
+	_last_orbit_yaw = orbit_yaw
 	if _turntable_root != null:
 		_turntable_root.rotation.y = spin_angle
+	if not _transition_active:
+		return
+	_transition_elapsed += maxf(0.0, dt)
+	var t: float = clampf(_transition_elapsed / CAR_TRANSITION_DURATION_SEC, 0.0, 1.0)
+	var inv: float = 1.0 - t
+	# Ease-out cubic remainder (1 - (1 - (1 - t)^3) = (1 - t)^3).
+	var remaining: float = inv * inv * inv
+	if t >= 1.0:
+		_transition_active = false
+		_transition_elapsed = 0.0
+		_transition_dir_sign = 0.0
+		_car_slide_offset = Vector3.ZERO
+		_car_yaw_offset = 0.0
+		if _car_mount != null:
+			_car_mount.position = Vector3.ZERO
+			_car_mount.rotation.y = 0.0
+		return
+	_apply_car_transition_pose(remaining)
 
 
 func teardown_showroom() -> void:
@@ -220,6 +301,7 @@ func teardown_showroom() -> void:
 		remove_child(child)
 		child.queue_free()
 	_turntable_root = null
+	_car_mount = null
 	_plinth_mesh_inst = null
 	_rim_mesh_inst = null
 	_floor_mesh_inst = null
@@ -231,3 +313,10 @@ func teardown_showroom() -> void:
 	_key_light = null
 	_fill_light = null
 	_rim_light = null
+	_last_orbit_yaw = 0.62
+	_last_transition_nonce = 0
+	_transition_active = false
+	_transition_elapsed = 0.0
+	_transition_dir_sign = 0.0
+	_car_slide_offset = Vector3.ZERO
+	_car_yaw_offset = 0.0

@@ -1,5 +1,7 @@
 export {
   ACCENT_PALETTE,
+  AI_ROLE_IDS,
+  AI_ROLE_OPTIONS,
   CHASSIS_CATALOG,
   CHASSIS_IDS,
   DEFAULT_PLAYER_CAR,
@@ -13,10 +15,9 @@ export {
   PAINT_PALETTE,
   PRESET_POOLS,
   RACER_CHASSIS_IDS,
+  resolveAiRoleId,
   resolveEmergencyGear,
   RIVAL_PRESETS,
-  SLOT_MODE_IDS,
-  SLOT_MODE_OPTIONS,
   STYLED_LIVERY_IDS,
   templateToCarCustomization,
   WHEEL_IDS,
@@ -26,6 +27,7 @@ export {
   BASE_ROLLING_COEFF,
   computeCarPhysicsSpec,
   randomizeFullCar,
+  rollConcreteCarLook,
   speedToScaleKmh,
 } from './carSpec';
 export {
@@ -42,5 +44,4 @@ export {
   type NormalizedFleetSlot,
   randomFullRgbHex,
   resolveFleetSlot,
-  slotHasRandomizedEmergency,
 } from './carSlotResolver';

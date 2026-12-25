@@ -26,8 +26,8 @@
 <1–2 sentence theme description for the pack.>
 
 - **Has Emergency Sirens:** `false`
-- **Roster Slots:** *(list themed cars; note any `slotMode` randomization from `scene-catalog.json`)*
-  1. `<Car Name>` — chassis `<id>`, paint `<#hex>`, accent `<#hex>`, livery `<id>`, `emergencyGear` `<id>`, `slotMode` `<id>`
+- **Roster Slots:** *(list concrete themed cars; note any `preferredRole` from `scene-catalog.json` `aiRoles[]`)*
+  1. `<Car Name>` — chassis `<id>`, paint `<#hex>`, accent `<#hex>`, livery `<id>`, `emergencyGear` `<id>`, `preferredRole` `<id>`
   2. `<Car Name>` — ...
 - **Propagation & Opt-In Checklist:**
   - [ ] Works cleanly at any car count (`1..16`, wraps/cycles without awkward duplicates).

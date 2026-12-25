@@ -11,7 +11,7 @@ import {
   RIVAL_PRESETS,
   templateToCarCustomization,
 } from './carPresets';
-import { resolveFleetSlot, slotHasRandomizedEmergency } from './carSlotResolver';
+import { resolveFleetSlot } from './carSlotResolver';
 
 const catalog = sceneCatalogContract as unknown as Readonly<SceneCatalog>;
 
@@ -64,9 +64,7 @@ export function fleetHasEmergencyVehicles(
   customSlots: CustomFleetSlot[] = [],
 ): boolean {
   if (fleetId === 'custom') {
-    return customSlots.some(
-      (slot) => slot.emergencyGear !== 'none' || slotHasRandomizedEmergency(slot),
-    );
+    return customSlots.some((slot) => slot.emergencyGear !== 'none');
   }
   const fleet = catalog.fleets.find((f) => f.id === fleetId);
   return Boolean(fleet?.hasSirens);

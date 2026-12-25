@@ -8,6 +8,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_universal_filter_grammar(assert_fn)
 	_test_cast_quota_scaling(assert_fn)
 	_test_fluid_fleet_coercion_santa_vs_police(assert_fn)
+	_test_preferred_role_pass0_and_open_race(assert_fn)
 	_test_non_destructive_envelope_coercion(assert_fn)
 	_test_unified_show_rule_pacing(assert_fn)
 	_test_pursuit_envelope_resolution(assert_fn)
@@ -96,6 +97,88 @@ func _test_fluid_fleet_coercion_santa_vs_police(assert_fn: Callable) -> void:
 				camper_count += 1
 	assert_fn.call(police_count == 2, "Fluid coercion injected 2 authentic police-cruiser chasers")
 	assert_fn.call(camper_count == 4, "Fluid coercion preserved 4 Santa Campers as runners")
+
+
+func _test_preferred_role_pass0_and_open_race(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+
+	# 1. Pursuit Pass 0: preferred_role claims matching group ai before visual matching, honoring quotas.
+	var custom_scene := SceneLoader.get_default_factory_scene(catalog)
+	custom_scene.event_id = "pursuit"
+	custom_scene.fleet_id = "custom"
+	custom_scene.car_count = 6
+	var specs := [
+		["police-cruiser", "evader"],
+		["santa-camper", "pursuer"],
+		["santa-camper", "cop"],
+		["twin-mill", "auto"],
+		["apex-proto", "pursuer"],
+		["baja-gt", "auto"],
+	]
+	custom_scene.custom_fleet_slots.clear()
+	for idx in range(specs.size()):
+		var slot := SceneTypes.CustomFleetSlotData.new()
+		slot.name = "Slot %d" % idx
+		slot.chassis = specs[idx][0]
+		slot.paint_hex = "#FF5500"
+		slot.accent_hex = "#FFFFFF"
+		slot.livery = "clean"
+		slot.wheels = "chrome-5spoke"
+		slot.emergency_gear = "none"
+		slot.preferred_role = specs[idx][1]
+		custom_scene.custom_fleet_slots.append(slot)
+
+	var pursuit_res := EnvelopeResolver.resolve_round_envelope(custom_scene, catalog, 16)
+	var p_alloc := pursuit_res.cast_allocation
+	assert_fn.call(p_alloc.roster.size() == 6, "Pursuit preferred-role allocation returns 6 cars")
+	assert_fn.call(p_alloc.swapped_count == 0, "Pass 0 prevents swapping campers claimed as pursuers")
+
+	var pursuer_campers := 0
+	var evader_cruisers := 0
+	var total_pursuers := 0
+	var total_evaders := 0
+	for i in range(p_alloc.roster.size()):
+		var car := p_alloc.roster[i]
+		var asn := p_alloc.assignments[i]
+		if asn.role_id == "pursuer":
+			total_pursuers += 1
+			if car.chassis == "santa-camper":
+				pursuer_campers += 1
+		elif asn.role_id == "evader":
+			total_evaders += 1
+			if car.chassis == "police-cruiser":
+				evader_cruisers += 1
+	assert_fn.call(total_pursuers == 2 and total_evaders == 4, "Pursuit quotas remain 4 evaders / 2 pursuers")
+	assert_fn.call(pursuer_campers == 2, "Pass 0 assigned both pursuer/cop campers to police group")
+	assert_fn.call(evader_cruisers == 1, "Pass 0 assigned police-cruiser with preferred_role='evader' to racers group")
+
+	# 2. Standard open-role race preserves explicit preferred roles alongside 'auto'.
+	var race_scene := SceneLoader.get_default_factory_scene(catalog)
+	race_scene.event_id = "race"
+	race_scene.fleet_id = "custom"
+	race_scene.car_count = 5
+	var race_roles := ["drifter", "aggressive", "overtaker", "racer", "auto"]
+	race_scene.custom_fleet_slots.clear()
+	for idx in range(race_roles.size()):
+		var slot := SceneTypes.CustomFleetSlotData.new()
+		slot.name = "Mix %d" % idx
+		slot.chassis = "twin-mill"
+		slot.paint_hex = "#35AEE0"
+		slot.accent_hex = "#FFFFFF"
+		slot.livery = "clean"
+		slot.wheels = "chrome-5spoke"
+		slot.emergency_gear = "none"
+		slot.preferred_role = race_roles[idx]
+		race_scene.custom_fleet_slots.append(slot)
+
+	var race_res := EnvelopeResolver.resolve_round_envelope(race_scene, catalog, 16)
+	var r_alloc := race_res.cast_allocation
+	assert_fn.call(r_alloc.assignments.size() == 5, "Open race allocation returns 5 assignments")
+	assert_fn.call(r_alloc.assignments[0].role_id == "drifter", "Open race preserves 'drifter'")
+	assert_fn.call(r_alloc.assignments[1].role_id == "aggressive", "Open race preserves 'aggressive'")
+	assert_fn.call(r_alloc.assignments[2].role_id == "overtaker", "Open race preserves 'overtaker'")
+	assert_fn.call(r_alloc.assignments[3].role_id == "racer", "Open race preserves 'racer'")
+	assert_fn.call(r_alloc.assignments[4].role_id == "neutral", "Open race keeps event default 'neutral' for 'auto'")
 
 
 func _test_non_destructive_envelope_coercion(assert_fn: Callable) -> void:
