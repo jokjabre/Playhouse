@@ -1,7 +1,7 @@
 class_name AiRoleEvader extends RefCounted
 ## Pure RefCounted evader AI role tactic.
-## Scans for nearby threats, escapes away from the nearest threat while
-## keeping within the safe corridor, and weaves around non-threat traffic.
+## Scans for nearby threats, escapes away smoothly using critically-damped steering
+## while staying comfortably inside guardrails, and weaves around non-threat traffic.
 
 
 static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> void:
@@ -9,7 +9,7 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 	var all_racers := ctx.all_racers
 	var loop_len := ctx.loop_len
 	var nearest_pursuer: StartingGrid.GridRacerState = null
-	var best_dist: float = 20.0
+	var best_dist: float = 11.5
 
 	for i in range(all_racers.size()):
 		var cand := all_racers[i] as StartingGrid.GridRacerState
@@ -29,30 +29,60 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 			best_dist = ds_abs
 			nearest_pursuer = cand
 
-	var bounds := AiSteering.sample_safe_bounds(ctx, racer.s + 2.0, 0.56)
+	var bounds := AiSteering.sample_safe_bounds(ctx, racer.s + 2.0, 0.58)
 	var crowd_steer: float = AiSteering.compute_crowd_gap_steer(ctx, null, bounds)
 
 	if nearest_pursuer == null:
-		if absf(crowd_steer) > 0.1:
+		if absf(crowd_steer) > 0.08:
 			out_input.steer = crowd_steer
 			out_input.tuck = true
 		return
 
+	var raw_dlat: float = racer.lateral - nearest_pursuer.lateral
+	var lat_gap: float = absf(raw_dlat)
+	var urg_dist: float = clampf(1.0 - (best_dist - 2.0) / 9.5, 0.0, 1.0)
+	if lat_gap > 2.4 and best_dist > 4.0:
+		if absf(crowd_steer) > 0.10:
+			out_input.steer = crowd_steer
+		out_input.tuck = best_dist < 11.5
+		return
+
+	# Keep a comfortable margin inside the guardrails so dodging never slams the wall.
 	var mid_lat: float = (bounds.x + bounds.y) * 0.5
-	var half_span: float = maxf(0.35, (bounds.y - bounds.x) * 0.5)
-	var away_sign: float = 1.0 if (racer.lateral >= nearest_pursuer.lateral) else -1.0
+	var wall_pad: float = minf(0.60, maxf(0.0, (bounds.y - bounds.x) * 0.16))
+	var inner_lo: float = bounds.x + wall_pad
+	var inner_hi: float = bounds.y - wall_pad
+
+	# Deadzone tie-break when directly in line picks the side with more room to the wall.
+	var away_sign: float = 1.0 if raw_dlat >= 0.0 else -1.0
+	if lat_gap < 0.18:
+		away_sign = 1.0 if (inner_hi - racer.lateral) >= (racer.lateral - inner_lo) else -1.0
+
+	var desired_gap: float = lerpf(1.70, 2.35, urg_dist)
 	var desired_lat: float
 	if away_sign > 0.0:
-		desired_lat = minf(bounds.y, maxf(racer.lateral + 1.0, nearest_pursuer.lateral + 2.15))
+		var target_r: float = clampf(nearest_pursuer.lateral + desired_gap, inner_lo, inner_hi)
+		desired_lat = maxf(racer.lateral, target_r)
 	else:
-		desired_lat = maxf(bounds.x, minf(racer.lateral - 1.0, nearest_pursuer.lateral - 2.15))
-	if absf(desired_lat - racer.lateral) < 0.25 and absf(racer.lateral - mid_lat) > half_span * 0.78:
-		var escape_lat: float = mid_lat - signf(racer.lateral - mid_lat) * half_span * 0.72
+		var target_l: float = clampf(nearest_pursuer.lateral - desired_gap, inner_lo, inner_hi)
+		desired_lat = minf(racer.lateral, target_l)
+
+	# When pinned near a wall by a cop in the same lane on a wide road, peel smoothly
+	# toward center instead of snapping across the track to the opposite guardrail.
+	var pinned_left: bool = (racer.lateral <= inner_lo + 0.30) and away_sign < 0.0
+	var pinned_right: bool = (racer.lateral >= inner_hi - 0.30) and away_sign > 0.0
+	var cop_same_lane: bool = lat_gap < 0.70
+	if (pinned_left or pinned_right) and cop_same_lane and best_dist < 6.5 and (bounds.y - bounds.x) > 2.4:
+		var escape_lat: float = clampf(mid_lat, inner_lo, inner_hi)
 		if ctx.course == null or TrackHazards.is_course_span_clear(ctx.course, racer.s, ctx.look_dist, escape_lat):
-			desired_lat = escape_lat
-	var evade_steer: float = clampf((desired_lat - racer.lateral) * 1.65, -1.0, 1.0)
-	if absf(crowd_steer) > 0.25 and best_dist > 3.5:
-		out_input.steer = clampf(lerpf(evade_steer, crowd_steer, 0.55), -1.0, 1.0)
+			desired_lat = lerpf(racer.lateral, escape_lat, 0.35 + 0.20 * urg_dist)
+
+	var max_lat_spd: float = lerpf(2.4, 3.6, urg_dist)
+	var max_steer: float = 0.78 if best_dist < 3.5 else lerpf(0.42, 0.68, urg_dist)
+	var kp: float = lerpf(0.95, 1.40, urg_dist)
+	var evade_steer: float = AiSteering.steer_toward_lat(racer, desired_lat, kp, 0.38, max_lat_spd, max_steer)
+	if absf(crowd_steer) > 0.22 and best_dist > 3.5:
+		out_input.steer = clampf(lerpf(evade_steer, crowd_steer, 0.48), -max_steer, max_steer)
 	else:
 		out_input.steer = evade_steer
-	out_input.tuck = best_dist < 14.0
+	out_input.tuck = best_dist < 12.0

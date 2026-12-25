@@ -231,7 +231,8 @@ static func _apply_lateral_and_rail_physics(
 
 	_apply_edge_steer_if_needed(racer, scratch)
 
-	var extra_no_slide_damp: float = 0.0 if absf(input.steer) >= 0.05 else (1.0 - slide_scale) * 2.1
+	var steer_damp_fade: float = 1.0 - clampf(absf(input.steer) / 0.25, 0.0, 1.0)
+	var extra_no_slide_damp: float = (1.0 - slide_scale) * 2.1 * steer_damp_fade
 	var lat_damping: float = -racer.lateral_vel * (cfg.lateral_damping * racer.spec.lateral_grip * grip_scale + extra_no_slide_damp)
 
 	racer.lateral_vel += (steer_force + centrifugal_lat + bank_grav_lat + lat_damping) * dt
@@ -636,7 +637,7 @@ static func step_grid_racer_physics(
 	var curv_abs: float = absf(sample.curvature_lateral)
 	if not sample.is_loop and course.total_length > 10.0:
 		var look_straight_s: float = fposmod(racer.s + 10.0, course.total_length) if course.is_closed_loop else minf(course.total_length, racer.s + 10.0)
-		TrackGeometry.sample_track_at_s_into(course, look_straight_s, sc.probe_sample)
+		TrackGeometry.sample_track_scalars_at_s_into(course, look_straight_s, sc.probe_sample)
 		curv_abs = maxf(curv_abs, absf(sc.probe_sample.curvature_lateral))
 	sc.is_straight_factor = clampf(1.0 - (curv_abs - 0.008) / 0.055, 0.0, 1.0)
 

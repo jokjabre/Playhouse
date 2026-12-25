@@ -402,6 +402,7 @@ func reset_round(new_seed: Variant = null) -> void:
 	_rebuild_sorted_and_interp_buffers()
 
 	fixed_step.reset()
+	sim_step.reset_ai_cache()
 	sim_step.ensure_capacity(racers.size())
 	sim_step.clear_events(racers.size())
 	FixedStep.capture_racer_poses_into(racers, fixed_step.prev_poses_buf)

@@ -352,10 +352,10 @@ static func find_nearest_track_s(
 		return approx_s
 
 	var closed: bool = course.is_closed_loop and course.total_length > 1e-4
+	var total_len: float = course.total_length
 	var s_min: float = (approx_s - 3.5) if closed else maxf(0.0, approx_s - 3.5)
-	var s_max: float = (approx_s + 14.0) if closed else minf(course.total_length, approx_s + 14.0)
-	var best_s: float = clampf(approx_s, s_min, s_max)
-	var best_dist_sq: float = INF
+	var s_max: float = (approx_s + 14.0) if closed else minf(total_len, approx_s + 14.0)
+	var max_cover: float = (s_max - s_min) + 2.0
 	var s_first: float = samples[0].s
 	var s_last: float = samples[n - 1].s
 	var pos_x: float = pos.x
@@ -363,90 +363,100 @@ static func find_nearest_track_s(
 	var pos_z: float = pos.z
 
 	var lo_hint: int = scratch_state.nearest_sample_lo if scratch_state != null else -1
-	var lo: int = _find_segment_lo(samples, clampf(fposmod(s_min, course.total_length) if closed else s_min, s_first, s_last), lo_hint)
-	var best_lo: int = lo
-	var coarse_step: float = 0.75
-	var s: float = s_min
-	while s <= s_max + 1e-6:
-		var s_clamped: float = fposmod(s, course.total_length) if closed else clampf(s, s_first, s_last)
-		if closed and lo > 0 and samples[lo].s > s_clamped:
-			lo = 0
-		while lo + 1 < n - 1 and samples[lo + 1].s < s_clamped:
-			lo += 1
-		var a: SimTypes.TrackSampleData = samples[lo]
-		var b: SimTypes.TrackSampleData = samples[mini(lo + 1, n - 1)]
-		if not (ignore_loop and (a.is_loop or b.is_loop)):
-			var px: float
-			var py: float
-			var pz: float
-			if s_clamped <= s_first:
-				var p0 := samples[0].pos
-				px = p0.x; py = p0.y; pz = p0.z
-			elif s_clamped >= s_last:
-				var p1 := samples[n - 1].pos
-				px = p1.x; py = p1.y; pz = p1.z
-			else:
-				var span: float = maxf(1e-6, b.s - a.s)
-				var u: float = (s_clamped - a.s) / span
-				px = a.pos.x + (b.pos.x - a.pos.x) * u
-				py = a.pos.y + (b.pos.y - a.pos.y) * u
-				pz = a.pos.z + (b.pos.z - a.pos.z) * u
-			var dx: float = pos_x - px
-			var dy: float = pos_y - py
-			var dz: float = pos_z - pz
+	var s_min_clamped: float = clampf(fposmod(s_min, total_len) if closed else s_min, s_first, s_last)
+	var idx: int = _find_segment_lo(samples, s_min_clamped, lo_hint)
+
+	var best_idx: int = -1
+	var best_dist_sq: float = INF
+	var covered: float = 0.0
+	var prev_s: float = samples[idx].s
+	var steps: int = 0
+	while steps < n:
+		var smp_i: SimTypes.TrackSampleData = samples[idx]
+		if steps > 0:
+			var ds: float = smp_i.s - prev_s
+			if closed and ds < 0.0:
+				ds += total_len
+			covered += maxf(0.0, ds)
+			prev_s = smp_i.s
+		if not (ignore_loop and smp_i.is_loop):
+			var p: Vector3 = smp_i.pos
+			var dx: float = pos_x - p.x
+			var dy: float = pos_y - p.y
+			var dz: float = pos_z - p.z
 			var d2: float = dx * dx + dy * dy + dz * dz
 			if d2 < best_dist_sq:
 				best_dist_sq = d2
-				best_s = s
-				best_lo = lo
-		s += coarse_step
+				best_idx = idx
+		if covered > max_cover:
+			break
+		steps += 1
+		if idx + 1 < n:
+			idx += 1
+		elif closed:
+			idx = 0
+		else:
+			break
 
-	var fine_min: float = maxf(s_min, best_s - coarse_step)
-	var fine_max: float = minf(s_max, best_s + coarse_step)
-	var fine_step: float = 0.15
-	lo = _find_segment_lo(samples, clampf(fposmod(fine_min, course.total_length) if closed else fine_min, s_first, s_last), best_lo)
-	s = fine_min
-	while s <= fine_max + 1e-6:
-		var s_clamped: float = fposmod(s, course.total_length) if closed else clampf(s, s_first, s_last)
-		if closed and lo > 0 and samples[lo].s > s_clamped:
-			lo = 0
-		while lo + 1 < n - 1 and samples[lo + 1].s < s_clamped:
-			lo += 1
-		var a: SimTypes.TrackSampleData = samples[lo]
-		var b: SimTypes.TrackSampleData = samples[mini(lo + 1, n - 1)]
-		if not (ignore_loop and (a.is_loop or b.is_loop)):
-			var px: float
-			var py: float
-			var pz: float
-			if s_clamped <= s_first:
-				var p0 := samples[0].pos
-				px = p0.x; py = p0.y; pz = p0.z
-			elif s_clamped >= s_last:
-				var p1 := samples[n - 1].pos
-				px = p1.x; py = p1.y; pz = p1.z
+	if best_idx < 0:
+		return fposmod(approx_s, total_len) if closed else clampf(approx_s, 0.0, total_len)
+
+	var best_s: float = samples[best_idx].s
+	var best_lo: int = best_idx
+	var best_proj_d2: float = best_dist_sq
+
+	# Analytically project onto the two segments adjacent to best_idx.
+	for seg_dir in range(2):
+		var a_idx: int
+		var b_idx: int
+		if seg_dir == 0:
+			if best_idx > 0:
+				a_idx = best_idx - 1
+				b_idx = best_idx
+			elif closed and n > 1:
+				a_idx = n - 1
+				b_idx = 0
 			else:
-				var span: float = maxf(1e-6, b.s - a.s)
-				var u: float = (s_clamped - a.s) / span
-				px = a.pos.x + (b.pos.x - a.pos.x) * u
-				py = a.pos.y + (b.pos.y - a.pos.y) * u
-				pz = a.pos.z + (b.pos.z - a.pos.z) * u
-			var dx: float = pos_x - px
-			var dy: float = pos_y - py
-			var dz: float = pos_z - pz
-			var d2: float = dx * dx + dy * dy + dz * dz
-			if d2 < best_dist_sq:
-				best_dist_sq = d2
-				best_s = s
-				best_lo = lo
-		s += fine_step
+				continue
+		else:
+			if best_idx + 1 < n:
+				a_idx = best_idx
+				b_idx = best_idx + 1
+			elif closed and n > 1:
+				a_idx = n - 1
+				b_idx = 0
+			else:
+				continue
 
-	var smp: SimTypes.TrackSampleData = scratch_sample if scratch_sample != null else get_default_scratch().nearest_sample
-	var final_lo: int = sample_track_fast_into(course, best_s, smp, best_lo)
+		var a: SimTypes.TrackSampleData = samples[a_idx]
+		var b: SimTypes.TrackSampleData = samples[b_idx]
+		if ignore_loop and (a.is_loop or b.is_loop):
+			continue
+		var ab_x: float = b.pos.x - a.pos.x
+		var ab_y: float = b.pos.y - a.pos.y
+		var ab_z: float = b.pos.z - a.pos.z
+		var ab_len_sq: float = ab_x * ab_x + ab_y * ab_y + ab_z * ab_z
+		if ab_len_sq <= 1e-8:
+			continue
+		var ap_x: float = pos_x - a.pos.x
+		var ap_y: float = pos_y - a.pos.y
+		var ap_z: float = pos_z - a.pos.z
+		var t: float = clampf((ap_x * ab_x + ap_y * ab_y + ap_z * ab_z) / ab_len_sq, 0.0, 1.0)
+		var qx: float = ap_x - ab_x * t
+		var qy: float = ap_y - ab_y * t
+		var qz: float = ap_z - ab_z * t
+		var proj_d2: float = qx * qx + qy * qy + qz * qz
+		if proj_d2 < best_proj_d2:
+			best_proj_d2 = proj_d2
+			best_lo = a_idx
+			var b_s: float = (b.s + total_len) if (closed and b.s < a.s) else b.s
+			best_s = lerpf(a.s, b_s, t)
+
 	if scratch_state != null:
-		scratch_state.nearest_sample_lo = final_lo
-	var proj: float = (pos - smp.pos).dot(smp.tangent)
-	var raw_res: float = best_s + clampf(proj, -fine_step, fine_step)
-	return fposmod(raw_res, course.total_length) if closed else clampf(raw_res, 0.0, course.total_length)
+		scratch_state.nearest_sample_lo = best_lo
+	if scratch_sample != null:
+		sample_track_fast_into(course, best_s, scratch_sample, best_lo)
+	return fposmod(best_s, total_len) if closed else clampf(best_s, 0.0, total_len)
 
 
 static func launch_into_free_flight(

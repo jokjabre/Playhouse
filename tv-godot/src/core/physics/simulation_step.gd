@@ -81,12 +81,24 @@ var _mod_scratch_b: RuleTypes.PhysicsModifierData = RuleTypes.PhysicsModifierDat
 var _rule_ctx: RuleTypes.RuleTickContext = RuleTypes.RuleTickContext.new()
 
 var _ensured_capacity: int = 0
+var _ai_tick_counter: int = 0
+var _ai_cache_course_id: int = 0
+var _ai_cached_steer: PackedFloat32Array = PackedFloat32Array()
+var _ai_cached_tuck: PackedByteArray = PackedByteArray()
+var _ai_cached_brake: PackedByteArray = PackedByteArray()
+var _ai_cached_valid: PackedByteArray = PackedByteArray()
 static var _static_solo_racers: Array = [null]
 static var _static_ai_input: SimTypes.ControlInputData = null
 static var _static_default_manual: SimTypes.ControlInputData = null
 static var _static_mod_scratch: RuleTypes.PhysicsModifierData = null
 static var _static_mod_scratch_b: RuleTypes.PhysicsModifierData = null
 static var _static_rule_ctx: RuleTypes.RuleTickContext = null
+
+
+func reset_ai_cache() -> void:
+	_ai_tick_counter = 0
+	_ai_cache_course_id = 0
+	_ai_cached_valid.fill(0)
 
 
 func ensure_capacity(racer_count: int) -> void:
@@ -96,6 +108,14 @@ func ensure_capacity(racer_count: int) -> void:
 		spatial_index = SpatialIndex.create_track_spatial_index(maxi(16, racer_count))
 	if scratch.water_indices.size() < racer_count:
 		scratch.water_indices.resize(racer_count)
+	var prev_cache_sz: int = _ai_cached_valid.size()
+	if prev_cache_sz < racer_count:
+		_ai_cached_steer.resize(racer_count)
+		_ai_cached_tuck.resize(racer_count)
+		_ai_cached_brake.resize(racer_count)
+		_ai_cached_valid.resize(racer_count)
+		for idx in range(prev_cache_sz, racer_count):
+			_ai_cached_valid[idx] = 0
 	state_buffer.ensure_racers(racer_count)
 	_ensured_capacity = maxi(_ensured_capacity, racer_count)
 
@@ -111,6 +131,11 @@ func step_sub_step(params: SubStepParams) -> SpatialIndex.TrackSpatialIndex:
 	if n > _ensured_capacity:
 		ensure_capacity(n)
 
+	if params.course != null and params.course.get_instance_id() != _ai_cache_course_id:
+		_ai_tick_counter = 0
+		_ai_cache_course_id = params.course.get_instance_id()
+		_ai_cached_valid.fill(0)
+
 	params.spatial_index = spatial_index
 	params.state_buffer = state_buffer
 	params.scratch = scratch
@@ -123,8 +148,10 @@ func step_sub_step(params: SubStepParams) -> SpatialIndex.TrackSpatialIndex:
 		_default_manual,
 		_mod_scratch,
 		_mod_scratch_b,
-		active_rule_ctx
+		active_rule_ctx,
+		self
 	)
+	_ai_tick_counter += 1
 	return spatial_index
 
 
@@ -295,7 +322,8 @@ static func _step_simulation_core(
 	default_manual: SimTypes.ControlInputData,
 	mod_scratch: RuleTypes.PhysicsModifierData,
 	mod_scratch_b: RuleTypes.PhysicsModifierData,
-	rule_ctx: RuleTypes.RuleTickContext
+	rule_ctx: RuleTypes.RuleTickContext,
+	ai_cache: SimulationStep = null
 ) -> SpatialIndex.TrackSpatialIndex:
 	var racers: Array = params.racers
 	var course: SimTypes.TrackCourseData = params.course
@@ -370,10 +398,30 @@ static func _step_simulation_core(
 				manual_drive.drive_mode = "simple"
 			input = manual_drive
 		else:
-			input = Driver.compute_auto_pilot_input_into(
-				r, course, racers, params.sub_dt, spatial_idx, ai_input_scratch
-			)
-			_apply_pre_exit_staging_steer(r, i, course, rule_ctx, input)
+			if ai_cache != null:
+				var refresh_ai: bool = (params.sub_dt >= 0.012) or ((ai_cache._ai_tick_counter & 1) == 0)
+				if refresh_ai or ai_cache._ai_cached_valid[i] == 0 or r.just_respawned:
+					input = Driver.compute_auto_pilot_input_into(
+						r, course, racers, params.sub_dt, spatial_idx, ai_input_scratch
+					)
+					_apply_pre_exit_staging_steer(r, i, course, rule_ctx, input)
+					ai_cache._ai_cached_steer[i] = input.steer
+					ai_cache._ai_cached_tuck[i] = 1 if input.tuck else 0
+					ai_cache._ai_cached_brake[i] = 1 if input.brake else 0
+					ai_cache._ai_cached_valid[i] = 1
+				else:
+					ai_input_scratch.steer = ai_cache._ai_cached_steer[i]
+					ai_input_scratch.tuck = ai_cache._ai_cached_tuck[i] != 0
+					ai_input_scratch.brake = ai_cache._ai_cached_brake[i] != 0
+					ai_input_scratch.throttle = 0.0
+					ai_input_scratch.air_pitch = 0.0
+					ai_input_scratch.drive_mode = "auto"
+					input = ai_input_scratch
+			else:
+				input = Driver.compute_auto_pilot_input_into(
+					r, course, racers, params.sub_dt, spatial_idx, ai_input_scratch
+				)
+				_apply_pre_exit_staging_steer(r, i, course, rule_ctx, input)
 
 		var active_mod: RuleTypes.PhysicsModifierData = null
 		if rule_set != null and mod_scratch != null:

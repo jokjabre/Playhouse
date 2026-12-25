@@ -271,7 +271,7 @@ static func get_envelope_ahead(
 	for k in range(2):
 		var q_s: float = s + look_dist * (0.40 if k == 0 else 0.80)
 		q_s = fposmod(q_s, total_len) if is_loop else clampf(q_s, 0.0, total_len)
-		TrackGeometry.sample_track_at_s_into(course, q_s, smp)
+		TrackGeometry.sample_track_scalars_at_s_into(course, q_s, smp)
 		if smp.is_gap or smp.is_loop:
 			continue
 		var hw: float = maxf(0.45, smp.half_width - edge_margin)
@@ -309,7 +309,7 @@ static func _project_flat_lat(course: SimTypes.TrackCourseData, s: float, lat: f
 	var is_loop: bool = course.is_closed_loop and total_len > 1e-4
 	var q_s: float = fposmod(s, total_len) if is_loop else clampf(s, 0.0, total_len)
 	var smp := _get_corridor_sample()
-	TrackGeometry.sample_track_at_s_into(course, q_s, smp)
+	TrackGeometry.sample_track_scalars_at_s_into(course, q_s, smp)
 	return lat * maxf(0.55, cos(smp.bank_angle))
 
 

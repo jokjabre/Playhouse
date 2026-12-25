@@ -825,6 +825,76 @@ static func copy_sample_into(src: SimTypes.TrackSampleData, dst: SimTypes.TrackS
 	dst.segment_index = src.segment_index
 
 
+static func sample_track_scalars_at_s_into(
+	course: SimTypes.TrackCourseData,
+	s_input: float,
+	out_sample: SimTypes.TrackSampleData
+) -> SimTypes.TrackSampleData:
+	var samples := course.samples
+	var n: int = samples.size()
+	if n == 0:
+		push_error("TrackGeometry.sample_track_scalars_at_s_into: Course has no samples")
+		return out_sample
+
+	var s: float
+	if course.is_closed_loop and course.total_length > 1e-4:
+		s = fposmod(s_input, course.total_length)
+	else:
+		s = clampf(s_input, samples[0].s, course.total_length)
+	if s <= samples[0].s:
+		var s0 := samples[0]
+		out_sample.s = s0.s
+		out_sample.curvature_normal = s0.curvature_normal
+		out_sample.curvature_lateral = s0.curvature_lateral
+		out_sample.bank_angle = s0.bank_angle
+		out_sample.half_width = s0.half_width
+		out_sample.width_offset = s0.width_offset
+		out_sample.is_gap = s0.is_gap
+		out_sample.is_loop = s0.is_loop
+		out_sample.stunt_floor_speed = s0.stunt_floor_speed
+		out_sample.segment_index = s0.segment_index
+		return out_sample
+	if s >= samples[n - 1].s:
+		var sn := samples[n - 1]
+		out_sample.s = sn.s
+		out_sample.curvature_normal = sn.curvature_normal
+		out_sample.curvature_lateral = sn.curvature_lateral
+		out_sample.bank_angle = sn.bank_angle
+		out_sample.half_width = sn.half_width
+		out_sample.width_offset = sn.width_offset
+		out_sample.is_gap = sn.is_gap
+		out_sample.is_loop = sn.is_loop
+		out_sample.stunt_floor_speed = sn.stunt_floor_speed
+		out_sample.segment_index = sn.segment_index
+		return out_sample
+
+	var lo: int = 0
+	var hi: int = n - 1
+	while hi - lo > 1:
+		var mid: int = (lo + hi) >> 1
+		if samples[mid].s <= s:
+			lo = mid
+		else:
+			hi = mid
+
+	var a := samples[lo]
+	var b := samples[hi]
+	var span: float = maxf(1e-6, b.s - a.s)
+	var t: float = (s - a.s) / span
+
+	out_sample.s = s
+	out_sample.curvature_normal = lerpf(a.curvature_normal, b.curvature_normal, t)
+	out_sample.curvature_lateral = lerpf(a.curvature_lateral, b.curvature_lateral, t)
+	out_sample.bank_angle = lerpf(a.bank_angle, b.bank_angle, t)
+	out_sample.half_width = lerpf(a.half_width, b.half_width, t)
+	out_sample.width_offset = lerpf(a.width_offset, b.width_offset, t)
+	out_sample.is_gap = a.is_gap if t < 0.5 else b.is_gap
+	out_sample.is_loop = a.is_loop or b.is_loop
+	out_sample.stunt_floor_speed = maxf(a.stunt_floor_speed, b.stunt_floor_speed)
+	out_sample.segment_index = a.segment_index
+	return out_sample
+
+
 static func sample_track_at_s_into(
 	course: SimTypes.TrackCourseData,
 	s_input: float,

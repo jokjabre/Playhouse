@@ -541,11 +541,12 @@ func step_focus(
 	var v_rate: float = lerpf(3.5, 5.0, glide_suppress)
 	var v_alpha: float = 1.0 - exp(-v_rate * safe_dt)
 	var target_vx: float = clampf(group.vel.x, -38.0, 38.0) * glide_suppress
-	var target_vy: float = clampf(group.vel.y, -24.0, 24.0) * glide_suppress
+	var target_vy: float = clampf(group.vel.y, -18.0, 18.0) * glide_suppress
 	var target_vz: float = clampf(group.vel.z, -38.0, 38.0) * glide_suppress
+	var vy_alpha: float = 1.0 - exp(-2.6 * safe_dt)
 	smooth_vel = Vector3(
 		lerpf(smooth_vel.x, target_vx, v_alpha),
-		lerpf(smooth_vel.y, target_vy, v_alpha),
+		lerpf(smooth_vel.y, target_vy, vy_alpha),
 		lerpf(smooth_vel.z, target_vz, v_alpha)
 	)
 
@@ -604,7 +605,8 @@ func step_focus(
 	return group
 
 
-## Analytical velocity feedforward cancelling steady-state lag of the cascaded C1 filter.
+## Analytical velocity feedforward cancelling steady-state lag of the cascaded C1 filter
+## without amplifying transient bumps, collisions, or landing velocity spikes.
 func compute_lead_compensated_point(
 	stage_damp: float,
 	stage1_factor: float,
@@ -612,10 +614,10 @@ func compute_lead_compensated_point(
 ) -> Vector3:
 	var focus_lag: float = 1.0 / FOCUS_POS_RATE
 	var rig_lag: float = (1.0 / stage1_factor + 1.0) / maxf(0.5, stage_damp)
-	var total_lead: float = clampf((focus_lag + rig_lag) * 0.92 + extra_lead_sec, 0.0, 0.85)
+	var total_lead: float = clampf((focus_lag + rig_lag) * 0.52 + extra_lead_sec, 0.0, 0.38)
 	return Vector3(
 		smooth_pos.x + smooth_vel.x * total_lead,
-		smooth_pos.y + smooth_vel.y * total_lead * 0.65,
+		smooth_pos.y + smooth_vel.y * total_lead * 0.25,
 		smooth_pos.z + smooth_vel.z * total_lead
 	)
 

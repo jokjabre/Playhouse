@@ -57,6 +57,7 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 	p.positional_shadow_atlas_size = 0
 
 	var is_gl_compat: bool = RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	var is_web: bool = OS.has_feature("web")
 	var disable_msaa: bool = is_mobile_tv or is_gl_compat
 
 	if clamped == 0:
@@ -71,8 +72,8 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 		p.force_opaque_track = false
 		p.env_detail_level = 1 if is_mobile_tv else 2
 		p.particle_budget_scale = 0.85 if is_mobile_tv else 1.0
-		p.max_physics_substeps = 6 if is_mobile_tv else 10
-		p.physics_hz = 120.0
+		p.max_physics_substeps = 3 if is_web else (6 if is_mobile_tv else 10)
+		p.physics_hz = 60.0 if is_web else 120.0
 		p.disable_pose_interp = false
 		p.audio_max_frames_per_tick = 768 if is_mobile_tv else 1024
 		p.max_active_cars = 16
@@ -90,8 +91,8 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 		p.force_opaque_track = false
 		p.env_detail_level = 1
 		p.particle_budget_scale = 0.72
-		p.max_physics_substeps = 6
-		p.physics_hz = 120.0
+		p.max_physics_substeps = 3 if is_web else 6
+		p.physics_hz = 60.0 if is_web else 120.0
 		p.disable_pose_interp = false
 		p.audio_max_frames_per_tick = 640
 		p.max_active_cars = 16
@@ -109,7 +110,7 @@ static func for_level(level: int, is_mobile_tv: bool = false) -> RenderQualityPr
 		p.force_opaque_track = true
 		p.env_detail_level = 0
 		p.particle_budget_scale = 0.52
-		p.max_physics_substeps = 4
+		p.max_physics_substeps = 3 if is_web else 4
 		p.physics_hz = 60.0
 		p.disable_pose_interp = false
 		p.audio_max_frames_per_tick = 512

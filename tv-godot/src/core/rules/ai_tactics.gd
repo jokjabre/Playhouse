@@ -15,6 +15,34 @@ const MANEUVER_BRAKE_CHECK: int = AiRolePursuer.MANEUVER_BRAKE_CHECK
 const MANEUVER_BLOCK: int = AiRolePursuer.MANEUVER_BLOCK
 const MANEUVER_DIVE_BOMB: int = AiRolePursuer.MANEUVER_DIVE_BOMB
 
+
+class FeatureFlags extends RefCounted:
+	## Runtime toggles to attach/detach individual AI driving layers for debugging/ablation.
+	var survival_narrowing: bool = true
+	var survival_cutout: bool = true
+	var survival_edge_clamp: bool = true
+	var role_tactics: bool = true
+	var crowd_weave: bool = true
+	var friendly_fire_guard: bool = true
+	var pursuer_brake_check: bool = true
+	var pursuer_close_quarters: bool = true
+	var pursuer_dive_bomb: bool = true
+	var pursuer_intercept: bool = true
+
+	func reset_all(enabled: bool = true) -> void:
+		survival_narrowing = enabled
+		survival_cutout = enabled
+		survival_edge_clamp = enabled
+		role_tactics = enabled
+		crowd_weave = enabled
+		friendly_fire_guard = enabled
+		pursuer_brake_check = enabled
+		pursuer_close_quarters = enabled
+		pursuer_dive_bomb = enabled
+		pursuer_intercept = enabled
+
+
+static var flags: FeatureFlags = FeatureFlags.new()
 static var _role_handlers: Dictionary[String, Callable] = {}
 static var _ctx: AiContext = null
 static var _initialized: bool = false
@@ -84,9 +112,10 @@ static func compute_input_into(
 		return res
 
 	# Layer 2: Role tactics (pursuit, evade, drift, traffic weaving).
-	var fn: Callable = _role_handlers.get(gr.role_id, Callable())
-	if fn.is_valid():
-		fn.call(_ctx, res)
+	if flags.role_tactics:
+		var fn: Callable = _role_handlers.get(gr.role_id, Callable())
+		if fn.is_valid():
+			fn.call(_ctx, res)
 
 	# Layer 3: Clamp resulting tactical steering strictly inside the safe contiguous lane.
 	AiSurvival.clamp_steer_to_safe_interval(_ctx, res)
