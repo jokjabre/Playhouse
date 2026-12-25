@@ -100,6 +100,7 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
   all sampling/copy helpers together:
   - `TrackGeometry.copy_sample_into`
   - `TrackGeometry.sample_track_at_s_into`
+  - `TrackGeometry.sample_track_scalars_at_s_into`
   - `RigidBody.sample_track_fast_into`
   - `TrackMeshBuilder._lerp_sample_and_rg` (if it affects geometry)
 - `RigidBody.sample_track_fast_into` writes into reused scratch
@@ -113,6 +114,11 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
   rather than `sample_track_frame_into` whenever re-clamping lateral
   position, since `sample_track_frame_into` skips width/bank/loop
   fields.
+- Prefer `TrackGeometry.sample_track_scalars_at_s_into` over
+  `sample_track_at_s_into` in AI, hazard, and physics queries that only
+  read scalar fields (`half_width`, `width_offset`, `bank_angle`,
+  `curvature_lateral`, `is_gap`, `is_loop`) so hot loops skip
+  unnecessary 3D frame `Vector3` interpolation and normalization.
 
 ### Track Surface Shading & Broken-Side Hazard Parity
 
@@ -161,6 +167,30 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
   `look_dist`; otherwise a narrowing further down the road shrinks
   the envelope early, erasing a safe lane next to the near cutout
   and forcing cars across the hole.
+
+### AI Lateral Steering & Tactical Stability Invariants
+
+- Route AI lateral target tracking through critically-damped velocity
+  tracking (`AiSteering.steer_toward_lat`) rather than proportional-only
+  steering; lateral steer acceleration scales with Heat
+  (`steer_authority_scale`) while passive lateral damping stays low, so
+  undamped proportional gains oscillate and launch cars into guardrails.
+- Avoid discontinuous threshold cliffs across `AiSurvival`,
+  `AiRolePursuer`, `AiRoleEvader`, and `TrackPhysics` lateral damping:
+  use smooth ramps/bumpers so layers never fight in binary limit-cycle
+  chatter or snap cars on crossing a hard distance boundary.
+- Keep `AiRolePursuer._pick_target` acyclic and lane-aware (count only
+  closer allies with a deterministic index tie-break, and include
+  lateral distance cost) so trailing pursuers never force a closer
+  pursuer to abandon its lane and weave across the track.
+- Keep `AiRoleEvader` dodge targets bounded to a clearance relative to
+  the threat rather than a moving offset from `racer.lateral`, and gate
+  `AiSteering.compute_crowd_gap_steer` on actually closing on
+  slower/bumper-close traffic to prevent unprovoked straightaway
+  weaving.
+- Use `AiTactics.flags` (`FeatureFlags`) to attach/detach individual
+  survival and role layers when isolating driving regressions
+  headlessly.
 
 ## 3. Adding or Modifying a Vehicle Chassis ID
 
@@ -214,6 +244,20 @@ Derived TS and GDScript modules read directly from
   or buffer-upload bug). Do NOT remove `MultiMesh` batching or
   `use_custom_data` to work around SwiftShader; verify rendering via
   headless tests, desktop/OpenGL3 preview renders, and real GPU checks.
+
+### Single-Threaded Web (WASM) CPU Budget & Fixed-Step Invariance
+
+- Single-threaded Godot WebAssembly executes GDScript much slower than
+  native builds; running high physics tick rates with generous
+  `max_physics_substeps` triggers a fixed-step spiral of death at
+  elevated `simSpeed` even when WebGL draw cost is negligible.
+- Keep Web profiles in `RenderQualityProfile` on lower `physics_hz` and
+  tight `max_physics_substeps`, relying on `FixedStep` +
+  `CarMeshBuilder` pose interpolation for smooth high-Hz rendering.
+- Key any AI tick decimation in `SimulationStep` strictly to the
+  deterministic fixed-step counter (never visual frame boundaries) and
+  reset it on round reset (`ShowDirector.reset_round`) so fixed-step
+  FPS invariance stays exact.
 
 ## 5. World Building Prop Pipeline & Export Templates
 
