@@ -6,6 +6,7 @@ import {
   RotateCw,
   Sun,
   Volume2,
+  X,
 } from 'lucide-react';
 import type { GarageCameraPreset, GarageViewOptions } from '../../types';
 import { CAMERA_PRESET_OPTIONS } from './garageOptions';
@@ -20,6 +21,7 @@ export interface GarageTopBarProps {
   onTestSiren: () => void;
   onPreviewRoll: () => void;
   onClose: () => void;
+  onCancel: () => void;
 }
 
 export function GarageTopBar({
@@ -32,6 +34,7 @@ export function GarageTopBar({
   onTestSiren,
   onPreviewRoll,
   onClose,
+  onCancel,
 }: GarageTopBarProps) {
   const lightingMode = garageView.lightingMode === 'night' ? 'night' : 'day';
   const autoSpin = garageView.autoSpin ?? true;
@@ -51,6 +54,17 @@ export function GarageTopBar({
         >
           <Play className="w-4 h-4 fill-current" />
           <span>Done &amp; Race</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="garage-cancel"
+          onClick={onCancel}
+          title="Leave Garage without saving changes"
+          className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/15 px-3.5 py-2 text-slate-200 hover:text-white font-display font-bold text-sm tracking-wide shadow-lg cursor-pointer whitespace-nowrap transition-colors"
+        >
+          <X className="w-4 h-4" />
+          <span>Cancel</span>
         </button>
 
         <div className="hidden sm:inline-flex items-center gap-2 rounded-xl bg-slate-900/90 backdrop-blur-md border border-white/15 px-3 py-2 text-xs text-slate-200 shadow-lg">

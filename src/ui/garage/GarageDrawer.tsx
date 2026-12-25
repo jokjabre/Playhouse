@@ -51,6 +51,7 @@ export interface GarageDrawerProps {
   onChangeView: (patch: Partial<GarageViewOptions>) => void;
   onTestSiren: () => void;
   onClose: () => void;
+  onCancel: () => void;
 }
 
 type GarageEditorTab = 'body' | 'gear';
@@ -76,6 +77,7 @@ export function GarageDrawer({
   onChangeView,
   onTestSiren,
   onClose,
+  onCancel,
 }: GarageDrawerProps) {
   const [activeTab, setActiveTab] = useState<GarageEditorTab>('body');
 
@@ -221,6 +223,7 @@ export function GarageDrawer({
           onTestSiren={onTestSiren}
           onPreviewRoll={onPreviewRoll}
           onClose={onClose}
+          onCancel={onCancel}
         />
 
         <GarageRosterStrip

@@ -791,8 +791,19 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setUiTier((prev) => (prev === 'scenes' ? 'live' : 'scenes'));
   }, []);
 
+  const garageSnapshotRef = useRef<{
+    fleetId: FleetPresetId;
+    customFleetSlots: CustomFleetSlot[];
+    carCount: number;
+  } | null>(null);
+
   const handleOpenGarage = useCallback(
     (initialSlotIndex = 0) => {
+      garageSnapshotRef.current = {
+        fleetId: resolvedScene.fleetId,
+        customFleetSlots: resolvedScene.customFleetSlots.map((slot) => ({ ...slot })),
+        carCount: resolvedScene.carCount,
+      };
       const targetIdx = Math.max(
         0,
         Math.min(Math.max(0, garageSlots.length - 1), initialSlotIndex),
@@ -809,10 +820,37 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
       setIsPaused(false);
       setUiTier('garage');
     },
-    [resolvedScene.lightingMode, garageSlots.length],
+    [
+      resolvedScene.lightingMode,
+      resolvedScene.fleetId,
+      resolvedScene.customFleetSlots,
+      resolvedScene.carCount,
+      garageSlots.length,
+    ],
   );
 
   const handleCloseGarage = useCallback(() => {
+    garageSnapshotRef.current = null;
+    setLastSnapshot(null);
+    setIsPaused(false);
+    setUiTier('live');
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, []);
+
+  const handleCancelGarage = useCallback(() => {
+    const snap = garageSnapshotRef.current;
+    garageSnapshotRef.current = null;
+    if (snap) {
+      setActiveScene((prev) =>
+        updateSceneToyBox(prev, {
+          fleetId: snap.fleetId,
+          customFleetSlots: snap.customFleetSlots,
+          carCount: snap.carCount,
+        }),
+      );
+    }
     setLastSnapshot(null);
     setIsPaused(false);
     setUiTier('live');
@@ -1151,6 +1189,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               onChangeView={handleGarageViewPatch}
               onTestSiren={handleGarageTestSiren}
               onClose={handleCloseGarage}
+              onCancel={handleCancelGarage}
             />
           </Suspense>
         )}
