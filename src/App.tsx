@@ -708,8 +708,11 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
     setDriveMode(nextMode);
     setLastSnapshot(null);
     setIsPaused(false);
-    if (nextMode !== 'auto' && document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
+    if (nextMode !== 'auto') {
+      setActiveScene((prev) => updateSceneToyBox(prev, { cameraMode: 'chase' }));
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
     }
   }, []);
 

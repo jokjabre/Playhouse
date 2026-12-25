@@ -237,8 +237,8 @@ export function useGodotBridgeSync(params: GodotBridgeSyncParams): void {
         if (muted) bridge.setMuted(true);
         if (resolvedQuality !== 'auto') bridge.setQualityMode(resolvedQuality);
         if (diagnosticScale > 0) bridge.setDiagnosticScale(diagnosticScale);
+        bridge.setDriveMode(driveMode);
         if (driveMode !== 'auto') {
-          bridge.setDriveMode(driveMode);
           bridge.setDriveInput(0, 0, false, 0);
         }
       } else if (prev.paused !== paused) {
