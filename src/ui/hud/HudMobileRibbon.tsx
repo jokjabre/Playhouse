@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { RecordedSecondsListener } from '../../app/useViewportRecorder';
-import type { RecorderStatus } from '../../rendering/recorder/types';
+import type { RecorderStatus, RecordingFormat } from '../../rendering/recorder/types';
 import type {
   CameraMode,
   DriveMode,
@@ -34,6 +34,7 @@ interface HudMobileRibbonProps {
   viewportFraming?: ViewportFraming;
   recorderSupported?: boolean;
   recorderStatus?: RecorderStatus;
+  recordingFormat?: RecordingFormat;
   registerRecordedSecondsListener?: (listener: RecordedSecondsListener) => () => void;
   hideBar: boolean;
   onOpenScenes: () => void;
@@ -48,6 +49,7 @@ interface HudMobileRibbonProps {
   onCycleSiren?: () => void;
   onToggleMute: () => void;
   onChangeFraming?: (framing: ViewportFraming) => void;
+  onChangeRecordingFormat?: (format: RecordingFormat) => void;
   onToggleCleanMode?: () => void;
   onStartRecord?: () => void;
   onStopRecord?: () => void;
@@ -71,6 +73,7 @@ export function HudMobileRibbon({
   viewportFraming = 'fill',
   recorderSupported = false,
   recorderStatus = 'idle',
+  recordingFormat = 'mp4',
   registerRecordedSecondsListener,
   hideBar,
   onOpenScenes,
@@ -85,6 +88,7 @@ export function HudMobileRibbon({
   onCycleSiren,
   onToggleMute,
   onChangeFraming,
+  onChangeRecordingFormat,
   onToggleCleanMode,
   onStartRecord,
   onStopRecord,
@@ -218,6 +222,7 @@ export function HudMobileRibbon({
           viewportFraming={viewportFraming}
           recorderSupported={recorderSupported}
           recorderStatus={recorderStatus}
+          recordingFormat={recordingFormat}
           registerRecordedSecondsListener={registerRecordedSecondsListener}
           onOpenScenes={onOpenScenes}
           onRestart={onRestart}
@@ -227,6 +232,7 @@ export function HudMobileRibbon({
           onOpenGarage={onOpenGarage}
           onCycleSiren={onCycleSiren}
           onChangeFraming={onChangeFraming}
+          onChangeRecordingFormat={onChangeRecordingFormat}
           onToggleCleanMode={onToggleCleanMode}
           onStartRecord={onStartRecord}
           onStopRecord={onStopRecord}

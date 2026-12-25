@@ -1,9 +1,15 @@
 import { ChevronDown, Circle, EyeOff, Loader2, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { RecordedSecondsListener } from '../../app/useViewportRecorder';
-import type { RecorderStatus } from '../../rendering/recorder/types';
+import { isRecordingFormatSupported } from '../../rendering/recorder';
+import type { RecorderStatus, RecordingFormat } from '../../rendering/recorder/types';
 import type { ViewportFraming } from '../../types';
 import { FRAMING_OPTIONS, formatDuration } from './hudStyles';
+
+const FORMAT_OPTIONS: readonly { id: RecordingFormat; label: string }[] = [
+  { id: 'mp4', label: 'MP4' },
+  { id: 'webm', label: 'WebM' },
+];
 
 interface CapturePopoverProps {
   embedded?: boolean;
@@ -12,8 +18,10 @@ interface CapturePopoverProps {
   viewportFraming: ViewportFraming;
   recorderSupported: boolean;
   recorderStatus: RecorderStatus;
+  recordingFormat?: RecordingFormat;
   registerRecordedSecondsListener?: (listener: RecordedSecondsListener) => () => void;
   onChangeFraming?: (framing: ViewportFraming) => void;
+  onChangeRecordingFormat?: (format: RecordingFormat) => void;
   onToggleCleanMode?: () => void;
   onStartRecord?: () => void;
   onStopRecord?: () => void;
@@ -27,8 +35,10 @@ export function CapturePopover({
   viewportFraming,
   recorderSupported,
   recorderStatus,
+  recordingFormat = 'mp4',
   registerRecordedSecondsListener,
   onChangeFraming,
+  onChangeRecordingFormat,
   onToggleCleanMode,
   onStartRecord,
   onStopRecord,
@@ -195,6 +205,52 @@ export function CapturePopover({
                       active
                         ? 'bg-sky-600 border-sky-400 text-white'
                         : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-400">
+              File Type
+            </div>
+            <div
+              role="group"
+              aria-label="Recording File Type"
+              className="grid grid-cols-2 gap-1"
+            >
+              {FORMAT_OPTIONS.map((opt) => {
+                const active = recordingFormat === opt.id;
+                const supported = !recorderSupported || isRecordingFormatSupported(opt.id);
+                const disabled = isRecording || isFinalizing || !supported;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={disabled}
+                    aria-pressed={active}
+                    data-testid={`hud-record-format-${opt.id}`}
+                    title={
+                      !supported
+                        ? `${opt.label} recording is not supported in this browser`
+                        : isRecording || isFinalizing
+                          ? 'Stop recording to change file type'
+                          : `Record as ${opt.label}`
+                    }
+                    onClick={() => {
+                      onUserInteract();
+                      onChangeRecordingFormat?.(opt.id);
+                    }}
+                    className={`min-h-[32px] rounded-lg border text-[11px] font-display font-bold transition-colors ${
+                      disabled
+                        ? 'bg-slate-800/50 border-slate-700/60 text-slate-500 cursor-not-allowed'
+                        : active
+                          ? 'bg-sky-600 border-sky-400 text-white cursor-pointer'
+                          : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700 cursor-pointer'
                     }`}
                   >
                     {opt.label}

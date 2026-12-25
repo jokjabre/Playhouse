@@ -1125,3 +1125,86 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 					"Seed %d cutout %s starts at %.1f >= gate+65 (%.1f)" % [start_seed, h.kind, h.s_start, sc_gen.start_gate_s + 65.0]
 				)
 
+	# 11. Chronological hazard avoidance: never steer across a near hole to pre-dodge a later broken side.
+	var seq_course := SimTypes.TrackCourseData.new()
+	seq_course.total_length = 80.0
+	seq_course.track_half_width = 4.2
+	seq_course.track_lanes = 6
+	for k in range(41):
+		var ss := SimTypes.TrackSampleData.new()
+		ss.s = float(k) * 2.0
+		ss.pos = Vector3(0.0, 6.0, ss.s)
+		ss.tangent = Vector3(0.0, 0.0, 1.0)
+		ss.normal = Vector3(0.0, 1.0, 0.0)
+		ss.right = Vector3(-1.0, 0.0, 0.0)
+		ss.half_width = 4.2
+		seq_course.samples.append(ss)
+	var near_hole := SimTypes.TrackHazardData.new()
+	near_hole.kind = "hole"
+	near_hole.s_start = 18.0
+	near_hole.s_end = 23.0
+	near_hole.lat_left = -1.6
+	near_hole.lat_right = 1.4
+	near_hole.severity = 0.9
+	seq_course.hazards.append(near_hole)
+	var far_broken := SimTypes.TrackHazardData.new()
+	far_broken.kind = "broken_right"
+	far_broken.s_start = 30.0
+	far_broken.s_end = 36.0
+	far_broken.lat_left = 1.1
+	far_broken.lat_right = 4.7
+	far_broken.severity = 0.9
+	seq_course.hazards.append(far_broken)
+
+	# Car in safe right lane (lat=+2.8) must NOT cross near_hole to reach left side for far_broken.
+	var right_lane_res := TrackHazards.find_safe_corridor_ahead(seq_course, 10.0, 32.0, 2.8, 0.46)
+	assert_fn.call(
+		right_lane_res.x > near_hole.lat_right + TrackHazards.CUTOUT_CLEAR_PAD - 0.01,
+		"Safe right lane avoids crossing near hole for far broken side (safe_lat=%.2f)" % right_lane_res.x
+	)
+	# Car already lined up with near_hole (lat=0.0) should still choose left around both hazards.
+	var center_res := TrackHazards.find_safe_corridor_ahead(seq_course, 10.0, 32.0, 0.0, 0.46)
+	assert_fn.call(
+		center_res.x < near_hole.lat_left - TrackHazards.CUTOUT_CLEAR_PAD + 0.01,
+		"Car lined up with near hole picks left lane to clear both hazards (safe_lat=%.2f)" % center_res.x
+	)
+
+	# 12. Car close to one escape edge of a near hole must NOT reverse back across the hole to pre-dodge a far hole.
+	var wide_course := SimTypes.TrackCourseData.new()
+	wide_course.total_length = 80.0
+	wide_course.track_half_width = 7.0
+	wide_course.track_lanes = 10
+	for k in range(41):
+		var ws := SimTypes.TrackSampleData.new()
+		ws.s = float(k) * 2.0
+		ws.pos = Vector3(0.0, 6.0, ws.s)
+		ws.tangent = Vector3(0.0, 0.0, 1.0)
+		ws.normal = Vector3(0.0, 1.0, 0.0)
+		ws.right = Vector3(-1.0, 0.0, 0.0)
+		ws.half_width = 7.0
+		wide_course.samples.append(ws)
+	var nh_wide := SimTypes.TrackHazardData.new()
+	nh_wide.kind = "hole"
+	nh_wide.s_start = 16.2
+	nh_wide.s_end = 21.0
+	nh_wide.lat_left = 2.23
+	nh_wide.lat_right = 5.38
+	nh_wide.severity = 0.9
+	wide_course.hazards.append(nh_wide)
+	var fh_wide := SimTypes.TrackHazardData.new()
+	fh_wide.kind = "hole"
+	fh_wide.s_start = 34.9
+	fh_wide.s_end = 39.5
+	fh_wide.lat_left = 3.58
+	fh_wide.lat_right = 6.69
+	fh_wide.severity = 0.9
+	wide_course.hazards.append(fh_wide)
+
+	# Car at lat=+5.72 moving right (lv=+1.44) is 0.28m from clearing right edge (6.00); must exit right, never reverse left across hole.
+	var edge_escape := TrackHazards.find_safe_corridor_ahead(wide_course, 10.0, 32.0, 5.72, 0.46, 1.44)
+	assert_fn.call(
+		edge_escape.x > nh_wide.lat_right + TrackHazards.CUTOUT_CLEAR_PAD - 0.01,
+		"Car near right escape edge exits right instead of reversing across hole (safe_lat=%.2f)" % edge_escape.x
+	)
+
+

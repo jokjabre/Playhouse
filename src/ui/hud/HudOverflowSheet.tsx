@@ -12,7 +12,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { RecordedSecondsListener } from '../../app/useViewportRecorder';
-import type { RecorderStatus } from '../../rendering/recorder/types';
+import { isRecordingFormatSupported } from '../../rendering/recorder';
+import type { RecorderStatus, RecordingFormat } from '../../rendering/recorder/types';
 import type { DriveMode, LightingMode, SirenMode, ViewportFraming } from '../../types';
 import { isBackKey } from '../navigation/tvNavigation';
 import {
@@ -22,6 +23,11 @@ import {
   SIREN_LABELS,
   formatDuration,
 } from './hudStyles';
+
+const FORMAT_OPTIONS: readonly { id: RecordingFormat; label: string }[] = [
+  { id: 'mp4', label: 'MP4' },
+  { id: 'webm', label: 'WebM' },
+];
 
 export interface HudOverflowSheetProps {
   sceneName: string;
@@ -34,6 +40,7 @@ export interface HudOverflowSheetProps {
   viewportFraming: ViewportFraming;
   recorderSupported: boolean;
   recorderStatus: RecorderStatus;
+  recordingFormat?: RecordingFormat;
   registerRecordedSecondsListener?: (listener: RecordedSecondsListener) => () => void;
   onOpenScenes: () => void;
   onRestart?: () => void;
@@ -43,6 +50,7 @@ export interface HudOverflowSheetProps {
   onOpenGarage?: () => void;
   onCycleSiren?: () => void;
   onChangeFraming?: (framing: ViewportFraming) => void;
+  onChangeRecordingFormat?: (format: RecordingFormat) => void;
   onToggleCleanMode?: () => void;
   onStartRecord?: () => void;
   onStopRecord?: () => void;
@@ -61,6 +69,7 @@ export function HudOverflowSheet({
   viewportFraming,
   recorderSupported,
   recorderStatus,
+  recordingFormat = 'mp4',
   registerRecordedSecondsListener,
   onOpenScenes,
   onRestart,
@@ -70,6 +79,7 @@ export function HudOverflowSheet({
   onOpenGarage,
   onCycleSiren,
   onChangeFraming,
+  onChangeRecordingFormat,
   onToggleCleanMode,
   onStartRecord,
   onStopRecord,
@@ -361,6 +371,36 @@ export function HudOverflowSheet({
                       active
                         ? 'bg-sky-600 border-sky-400 text-white'
                         : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div role="group" aria-label="Recording File Type" className="grid grid-cols-2 gap-1.5">
+              {FORMAT_OPTIONS.map((opt) => {
+                const active = recordingFormat === opt.id;
+                const supported = !recorderSupported || isRecordingFormatSupported(opt.id);
+                const disabled = isRecording || isFinalizing || !supported;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={disabled}
+                    aria-pressed={active}
+                    data-testid={`hud-record-format-${opt.id}`}
+                    onClick={() => {
+                      onUserInteract();
+                      onChangeRecordingFormat?.(opt.id);
+                    }}
+                    className={`min-h-[38px] rounded-xl border text-xs font-display font-bold transition-colors ${
+                      disabled
+                        ? 'bg-slate-800/50 border-slate-700/60 text-slate-500 cursor-not-allowed'
+                        : active
+                          ? 'bg-sky-600 border-sky-400 text-white cursor-pointer'
+                          : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700 cursor-pointer'
                     }`}
                   >
                     {opt.label}

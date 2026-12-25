@@ -141,6 +141,27 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
   `TrackMeshBuilder._append_closed_floor_run` rather than emitting
   unshared per-quad strips across untouched road.
 
+### Cutout Hazard Avoidance Invariants (`TrackHazards`, `AiSurvival`)
+
+- Never treat all cutouts inside `look_dist` as a flat simultaneous
+  wall: `TrackHazards.find_safe_corridor_ahead` and
+  `_sweep_active_cutouts` must prioritize clearing the nearest cutout
+  first (strong longitudinal weighting and high sweep penalty for
+  crossing any nearer/adjacent cutout the car is currently clear of).
+- When a car is already inside the nearest blocking cutout's padded
+  span and both sides have a clear lane, enforce lateral reachability
+  (accounting for `lateral_vel` via `AiSurvival`) so a far cutout
+  entering `look_dist` never causes the car to reverse back across
+  the entire near cutout instead of exiting the nearby safe edge.
+- Skip that reachability guard whenever either side of the nearest
+  cutout is blocked by the road edge, so cars pinned against a
+  wall-adjacent cutout are not trapped on the blocked side.
+- Scope the envelope query in `find_safe_corridor_ahead` to the end
+  of the nearest cutout (`first_cut_end_ds`) rather than the full
+  `look_dist`; otherwise a narrowing further down the road shrinks
+  the envelope early, erasing a safe lane next to the near cutout
+  and forcing cars across the hole.
+
 ## 3. Adding or Modifying a Vehicle Chassis ID
 
 `tv-godot/assets/contracts/scene-catalog.json` is the single source of

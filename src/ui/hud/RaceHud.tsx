@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { APP_NAME } from '../../appMeta';
 import type { RecordedSecondsListener } from '../../app/useViewportRecorder';
 import type { TouchDriveInput } from '../../rendering/inputController';
-import type { RecorderStatus } from '../../rendering/recorder/types';
+import type { RecorderStatus, RecordingFormat } from '../../rendering/recorder/types';
 import type {
   CameraMode,
   DriveMode,
@@ -124,6 +124,7 @@ export interface RaceHudProps {
   viewportFraming?: ViewportFraming;
   recorderSupported?: boolean;
   recorderStatus?: RecorderStatus;
+  recordingFormat?: RecordingFormat;
   registerRecordedSecondsListener?: (listener: RecordedSecondsListener) => () => void;
   remoteRoomCode?: string | null;
   hasSavedTvCode?: boolean;
@@ -146,6 +147,7 @@ export interface RaceHudProps {
   onCycleLighting?: () => void;
   onCycleDriveMode?: () => void;
   onChangeFraming?: (framing: ViewportFraming) => void;
+  onChangeRecordingFormat?: (format: RecordingFormat) => void;
   onToggleCleanMode?: () => void;
   onStartRecord?: () => void;
   onStopRecord?: () => void;
@@ -257,6 +259,7 @@ export function RaceHud(props: RaceHudProps) {
               viewportFraming={props.viewportFraming}
               recorderSupported={props.recorderSupported}
               recorderStatus={props.recorderStatus}
+              recordingFormat={props.recordingFormat}
               registerRecordedSecondsListener={props.registerRecordedSecondsListener}
               hideBar={hideBar}
               onOpenScenes={handleOpenScenes}
@@ -271,6 +274,7 @@ export function RaceHud(props: RaceHudProps) {
               onCycleSiren={props.onCycleSiren}
               onToggleMute={props.onToggleMute}
               onChangeFraming={props.onChangeFraming}
+              onChangeRecordingFormat={props.onChangeRecordingFormat}
               onToggleCleanMode={props.onToggleCleanMode}
               onStartRecord={props.onStartRecord}
               onStopRecord={props.onStopRecord}
@@ -291,6 +295,7 @@ export function RaceHud(props: RaceHudProps) {
               viewportFraming={props.viewportFraming}
               recorderSupported={props.recorderSupported}
               recorderStatus={props.recorderStatus}
+              recordingFormat={props.recordingFormat}
               registerRecordedSecondsListener={props.registerRecordedSecondsListener}
               hideBar={hideBar}
               onOpenScenes={handleOpenScenes}
@@ -305,6 +310,7 @@ export function RaceHud(props: RaceHudProps) {
               onCycleSiren={props.onCycleSiren}
               onToggleMute={props.onToggleMute}
               onChangeFraming={props.onChangeFraming}
+              onChangeRecordingFormat={props.onChangeRecordingFormat}
               onToggleCleanMode={props.onToggleCleanMode}
               onStartRecord={props.onStartRecord}
               onStopRecord={props.onStopRecord}

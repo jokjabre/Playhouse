@@ -1,5 +1,6 @@
 export type RecorderStatus = 'idle' | 'recording' | 'finalizing';
 export type RecorderEngineKind = 'mediarecorder' | 'webcodecs';
+export type RecordingFormat = 'mp4' | 'webm';
 
 export interface RecorderStartOptions {
   canvas: HTMLCanvasElement;
@@ -7,6 +8,7 @@ export interface RecorderStartOptions {
   targetFps?: number;
   videoBitsPerSecond?: number;
   fileNameBase?: string;
+  preferredFormat?: RecordingFormat;
   onUnexpectedStop?: (error?: Error) => void;
 }
 

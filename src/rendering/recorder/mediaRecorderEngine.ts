@@ -3,23 +3,30 @@ import type {
   RecorderStartOptions,
   RecorderStatus,
   RecorderStopResult,
+  RecordingFormat,
   VideoRecorderEngine,
 } from './types';
 
-const VIDEO_ONLY_MIME_TYPES = [
-  'video/webm;codecs=vp8',
-  'video/webm;codecs=vp9',
-  'video/webm',
+const MP4_VIDEO_ONLY_MIME_TYPES = [
   'video/mp4;codecs=avc1',
   'video/mp4',
 ] as const;
 
-const VIDEO_AUDIO_MIME_TYPES = [
+const WEBM_VIDEO_ONLY_MIME_TYPES = [
+  'video/webm;codecs=vp8',
+  'video/webm;codecs=vp9',
+  'video/webm',
+] as const;
+
+const MP4_VIDEO_AUDIO_MIME_TYPES = [
+  'video/mp4;codecs=avc1,mp4a.40.2',
+  'video/mp4',
+] as const;
+
+const WEBM_VIDEO_AUDIO_MIME_TYPES = [
   'video/webm;codecs=vp8,opus',
   'video/webm;codecs=vp9,opus',
   'video/webm',
-  'video/mp4;codecs=avc1,mp4a.40.2',
-  'video/mp4',
 ] as const;
 
 const DEFAULT_STOP_NUDGE_MS = 1500;
@@ -27,11 +34,32 @@ const DEFAULT_STOP_TIMEOUT_MS = 4000;
 const TIMESLICE_MS = 250;
 const DOWNLOAD_REVOKE_DELAY_MS = 30_000;
 
-export function pickSupportedMimeType(hasAudio = false): string {
+function getFormatCandidates(format: RecordingFormat, hasAudio: boolean): readonly string[] {
+  if (format === 'mp4') {
+    return hasAudio ? MP4_VIDEO_AUDIO_MIME_TYPES : MP4_VIDEO_ONLY_MIME_TYPES;
+  }
+  return hasAudio ? WEBM_VIDEO_AUDIO_MIME_TYPES : WEBM_VIDEO_ONLY_MIME_TYPES;
+}
+
+export function isRecordingFormatSupported(format: RecordingFormat, hasAudio = false): boolean {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return false;
+  }
+  return getFormatCandidates(format, hasAudio).some((mime) => MediaRecorder.isTypeSupported(mime));
+}
+
+export function pickSupportedMimeType(
+  hasAudio = false,
+  preferredFormat: RecordingFormat = 'mp4',
+): string {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
     return '';
   }
-  const candidates = hasAudio ? VIDEO_AUDIO_MIME_TYPES : VIDEO_ONLY_MIME_TYPES;
+  const fallbackFormat: RecordingFormat = preferredFormat === 'mp4' ? 'webm' : 'mp4';
+  const candidates = [
+    ...getFormatCandidates(preferredFormat, hasAudio),
+    ...getFormatCandidates(fallbackFormat, hasAudio),
+  ];
   for (const mime of candidates) {
     if (MediaRecorder.isTypeSupported(mime)) {
       return mime;
@@ -40,9 +68,16 @@ export function pickSupportedMimeType(hasAudio = false): string {
   return '';
 }
 
+function normalizeContainerMimeType(mimeType: string): string {
+  const base = mimeType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (base === 'video/mp4') return 'video/mp4';
+  if (base === 'video/webm') return 'video/webm';
+  return mimeType.toLowerCase().includes('mp4') ? 'video/mp4' : 'video/webm';
+}
+
 function buildSuggestedFilename(fileNameBase: string, mimeType: string): string {
   const safeBase = fileNameBase.trim().replace(/[^a-zA-Z0-9_-]+/g, '-') || 'playhouse-recording';
-  const ext = mimeType.toLowerCase().includes('mp4') ? 'mp4' : 'webm';
+  const ext = normalizeContainerMimeType(mimeType) === 'video/mp4' ? 'mp4' : 'webm';
   const now = new Date();
   const stamp = [
     now.getFullYear(),
@@ -198,7 +233,8 @@ export function createMediaRecorderEngine(
     }
 
     const combinedStream = new MediaStream(combinedTracks);
-    const mimeType = pickSupportedMimeType(hasAudio);
+    const preferredFormat = options.preferredFormat ?? 'mp4';
+    const mimeType = pickSupportedMimeType(hasAudio, preferredFormat);
 
     let instance: MediaRecorder;
     try {
@@ -278,7 +314,8 @@ export function createMediaRecorderEngine(
         settled = true;
         clearTimers();
 
-        const mimeType = activeRecorder.mimeType || activeMimeType || 'video/webm';
+        const rawMimeType = activeRecorder.mimeType || activeMimeType || 'video/webm';
+        const mimeType = normalizeContainerMimeType(rawMimeType);
         const capturedChunks = chunks;
         const blob = new Blob(capturedChunks, { type: mimeType });
         const suggestedFilename = buildSuggestedFilename(activeFileNameBase, mimeType);

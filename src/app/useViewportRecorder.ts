@@ -1,6 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ViewportRecorderHandle } from '../godot/GodotViewport';
-import type { RecorderStatus } from '../rendering/recorder';
+import {
+  isRecordingFormatSupported,
+  type RecorderStatus,
+  type RecordingFormat,
+} from '../rendering/recorder';
 
 export type RecordedSecondsListener = (seconds: number) => void;
 
@@ -15,6 +19,10 @@ export function useViewportRecorder({
 }: UseViewportRecorderOptions) {
   const recorderRef = useRef<ViewportRecorderHandle | null>(null);
   const [recorderStatus, setRecorderStatus] = useState<RecorderStatus>('idle');
+  const [recordingFormat, setRecordingFormat] = useState<RecordingFormat>(() => {
+    if (isRecordingFormatSupported('mp4')) return 'mp4';
+    return 'webm';
+  });
   const recordedSecondsRef = useRef<number>(0);
   const secondsListenersRef = useRef<Set<RecordedSecondsListener>>(new Set());
 
@@ -62,10 +70,10 @@ export function useViewportRecorder({
   const handleStartRecord = useCallback(() => {
     const handle = recorderRef.current;
     if (!handle || !handle.isSupported()) return;
-    void handle.startRecording(activeShowName).catch((err) => {
+    void handle.startRecording(activeShowName, recordingFormat).catch((err) => {
       handleRecorderError(err instanceof Error ? err.message : 'Could not start recording');
     });
-  }, [activeShowName, handleRecorderError]);
+  }, [activeShowName, handleRecorderError, recordingFormat]);
 
   const handleStopRecord = useCallback(() => {
     const handle = recorderRef.current;
@@ -93,6 +101,8 @@ export function useViewportRecorder({
   return {
     recorderRef,
     recorderStatus,
+    recordingFormat,
+    setRecordingFormat,
     registerRecordedSecondsListener,
     recorderSupported,
     handleRecorderStateChange,

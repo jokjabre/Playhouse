@@ -11,7 +11,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { RecordedSecondsListener } from '../../app/useViewportRecorder';
-import type { RecorderStatus } from '../../rendering/recorder/types';
+import type { RecorderStatus, RecordingFormat } from '../../rendering/recorder/types';
 import type {
   CameraMode,
   DriveMode,
@@ -37,6 +37,7 @@ interface HudRibbonProps {
   viewportFraming?: ViewportFraming;
   recorderSupported?: boolean;
   recorderStatus?: RecorderStatus;
+  recordingFormat?: RecordingFormat;
   registerRecordedSecondsListener?: (listener: RecordedSecondsListener) => () => void;
   hideBar: boolean;
   onOpenScenes: () => void;
@@ -51,6 +52,7 @@ interface HudRibbonProps {
   onCycleSiren?: () => void;
   onToggleMute: () => void;
   onChangeFraming?: (framing: ViewportFraming) => void;
+  onChangeRecordingFormat?: (format: RecordingFormat) => void;
   onToggleCleanMode?: () => void;
   onStartRecord?: () => void;
   onStopRecord?: () => void;
@@ -75,6 +77,7 @@ export function HudRibbon({
   viewportFraming = 'fill',
   recorderSupported = false,
   recorderStatus = 'idle',
+  recordingFormat = 'mp4',
   registerRecordedSecondsListener,
   hideBar,
   onOpenScenes,
@@ -89,6 +92,7 @@ export function HudRibbon({
   onCycleSiren,
   onToggleMute,
   onChangeFraming,
+  onChangeRecordingFormat,
   onToggleCleanMode,
   onStartRecord,
   onStopRecord,
@@ -300,8 +304,10 @@ export function HudRibbon({
         viewportFraming={viewportFraming}
         recorderSupported={recorderSupported}
         recorderStatus={recorderStatus}
+        recordingFormat={recordingFormat}
         registerRecordedSecondsListener={registerRecordedSecondsListener}
         onChangeFraming={onChangeFraming}
+        onChangeRecordingFormat={onChangeRecordingFormat}
         onToggleCleanMode={onToggleCleanMode}
         onStartRecord={onStartRecord}
         onStopRecord={onStopRecord}

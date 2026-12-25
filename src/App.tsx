@@ -1282,6 +1282,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           viewportFraming={viewportFraming}
           recorderSupported={recorder.recorderSupported}
           recorderStatus={recorder.recorderStatus}
+          recordingFormat={recorder.recordingFormat}
           registerRecordedSecondsListener={recorder.registerRecordedSecondsListener}
           remoteRoomCode={tvRemote.remoteRoomCode}
           hasSavedTvCode={Boolean(tvRemote.savedTvRoomCode)}
@@ -1304,6 +1305,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onCycleLighting={handleCycleLighting}
           onCycleDriveMode={handleCycleDriveMode}
           onChangeFraming={setViewportFraming}
+          onChangeRecordingFormat={recorder.setRecordingFormat}
           onToggleCleanMode={handleToggleCleanRecordingMode}
           onStartRecord={recorder.handleStartRecord}
           onStopRecord={recorder.handleStopRecord}

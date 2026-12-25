@@ -12,10 +12,23 @@ static func apply_override(
 		return false
 	var racer := ctx.racer
 	var safe_info := TrackHazards.find_safe_corridor_ahead(
-		ctx.course, racer.s, ctx.look_dist, racer.lateral, 0.46
+		ctx.course, racer.s, ctx.look_dist, racer.lateral, 0.46, racer.lateral_vel
 	)
 	var urgency: float = safe_info.y
 	if urgency <= 0.01:
+		# If currently clear of cutouts but sliding sideways toward one ahead, arrest the drift early
+		# before the car crosses the cutout margin and runs out of time to recover.
+		if ctx.has_cutouts_ahead and absf(racer.lateral_vel) > 0.25:
+			var lead_t: float = clampf(0.35 + racer.speed * 0.008, 0.35, 0.60)
+			var proj_lat: float = racer.lateral + racer.lateral_vel * lead_t
+			var proj_info := TrackHazards.find_safe_corridor_ahead(
+				ctx.course, racer.s, ctx.look_dist, proj_lat, 0.46, racer.lateral_vel
+			)
+			if proj_info.y > 0.01:
+				var stop_err: float = racer.lateral - proj_lat
+				out_input.steer = clampf(stop_err * 1.4 - racer.lateral_vel * 0.55, -1.0, 1.0)
+				out_input.tuck = false
+				return true
 		return false
 
 	var safe_lat: float = safe_info.x
@@ -33,13 +46,13 @@ static func apply_override(
 	# and brakes proportionally to lateral weave distance so cars stay maneuverable
 	# through dense hole/broken-track sections without dropping into endless loops.
 	var proximity: float = clampf(1.0 - (nearest_ds - 4.0) / 26.0, 0.0, 1.0)
-	var urgency_gain: float = lerpf(1.25, 1.95, proximity)
-	var max_lat_spd: float = lerpf(2.8, 4.4, proximity)
+	var urgency_gain: float = lerpf(1.6, 3.0, proximity)
+	var max_lat_spd: float = lerpf(3.4, 7.2, proximity)
 	var target_cut_lv: float = clampf(lat_err * urgency_gain, -max_lat_spd, max_lat_spd)
-	out_input.steer = clampf((target_cut_lv - racer.lateral_vel) * 0.65, -1.0, 1.0)
+	out_input.steer = clampf((target_cut_lv - racer.lateral_vel) * 0.90, -1.0, 1.0)
 	out_input.tuck = false
-	var brake_window: float = clampf(racer.speed * 1.15, 18.0, 32.0)
-	var safe_weave_spd: float = clampf(15.5 - absf(lat_err) * 2.4, 7.5, 14.0)
+	var brake_window: float = clampf(racer.speed * 1.35, 20.0, 38.0)
+	var safe_weave_spd: float = clampf(13.5 - absf(lat_err) * 2.2, 5.5, 12.0)
 	if nearest_ds < brake_window and absf(lat_err) > 0.22 and racer.speed > safe_weave_spd:
 		out_input.brake = true
 	elif nearest_ds < 24.0 and ctx.course.samples.size() > 0:

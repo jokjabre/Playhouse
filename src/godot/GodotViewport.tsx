@@ -11,6 +11,7 @@ import { createViewportInputController, type TouchDriveInput } from '../renderin
 import {
   createMediaRecorderEngine,
   type RecorderStatus,
+  type RecordingFormat,
   triggerVideoDownload,
 } from '../rendering/recorder';
 import type {
@@ -47,7 +48,7 @@ import { useGodotBridgeSync } from './useGodotBridgeSync';
 export interface ViewportRecorderHandle {
   getCanvas?: () => HTMLCanvasElement | null;
   isSupported: () => boolean;
-  startRecording: (fileNameBase?: string) => Promise<void>;
+  startRecording: (fileNameBase?: string, preferredFormat?: RecordingFormat) => Promise<void>;
   stopRecording: () => Promise<void>;
   getStatus: () => RecorderStatus;
   getElapsedSec: () => number;
@@ -324,7 +325,7 @@ export function GodotViewport(props: GodotViewportProps) {
         isSupported: () => recorderEngine.isSupported(),
         getStatus: () => recorderEngine.getStatus(),
         getElapsedSec: () => recorderEngine.getElapsedSec(),
-        startRecording: async (fileNameBase?: string) => {
+        startRecording: async (fileNameBase?: string, preferredFormat?: RecordingFormat) => {
           const activeCanvas = canvasRef.current;
           if (!activeCanvas) {
             throw new Error('Godot viewport canvas is not mounted.');
@@ -333,6 +334,7 @@ export function GodotViewport(props: GodotViewportProps) {
             canvas: activeCanvas,
             targetFps: 60,
             fileNameBase,
+            preferredFormat,
             onUnexpectedStop: (err) => {
               clearRecTicker();
               propsRef.current.onRecorderStateChange?.('idle', 0);

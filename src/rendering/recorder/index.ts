@@ -1,5 +1,6 @@
 export {
   createMediaRecorderEngine,
+  isRecordingFormatSupported,
   pickSupportedMimeType,
   triggerVideoDownload,
 } from './mediaRecorderEngine';
@@ -9,5 +10,6 @@ export type {
   RecorderStartOptions,
   RecorderStatus,
   RecorderStopResult,
+  RecordingFormat,
   VideoRecorderEngine,
 } from './types';

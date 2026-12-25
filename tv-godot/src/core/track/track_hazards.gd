@@ -10,7 +10,7 @@ const HOLE_SALT: int = 0x2B917E3
 const BROKEN_SALT: int = 0x7F3D195
 
 const WHEEL_HALF_TRACK: float = 0.34
-const CUTOUT_CLEAR_PAD: float = 0.56
+const CUTOUT_CLEAR_PAD: float = 0.62
 const CUTOUT_SOFT_PAD: float = 1.05
 static var _corridor_sample: SimTypes.TrackSampleData = null
 static var _active_cutouts: Array[SimTypes.TrackHazardData] = []
@@ -376,18 +376,32 @@ static func _collect_active_cutouts(
 	return _active_cutouts.size()
 
 
-static func _sweep_active_cutouts(flat_from: float, flat_to: float) -> float:
+static func _sweep_active_cutouts(
+	flat_from: float,
+	flat_to: float,
+	nearest_block_ds: float,
+	inv_look: float
+) -> float:
 	var lo_x: float = minf(flat_from, flat_to)
 	var hi_x: float = maxf(flat_from, flat_to)
 	var worst: float = 0.0
 	for idx in range(_active_cutouts.size()):
 		var ds_s: float = _active_cutout_ds[idx]
-		if ds_s > 22.0:
-			continue
 		var h: SimTypes.TrackHazardData = _active_cutouts[idx]
-		if hi_x >= h.lat_left - 0.15 and lo_x <= h.lat_right + 0.15:
-			var prox: float = 1.0 - clampf(ds_s / 22.0, 0.0, 1.0)
-			worst = maxf(worst, 12.0 + prox * 26.0)
+		var pad_lo: float = h.lat_left - CUTOUT_CLEAR_PAD
+		var pad_hi: float = h.lat_right + CUTOUT_CLEAR_PAD
+		# Never penalize escaping a cutout the car is already lined up with.
+		if flat_from >= pad_lo and flat_from <= pad_hi:
+			continue
+		if hi_x < pad_lo or lo_x > pad_hi:
+			continue
+		var prox: float = 1.0 - clampf(ds_s * inv_look, 0.0, 1.0)
+		# Crossing a cutout that is closer than (or alongside) the blocking hazard
+		# would steer the car straight into a near hole to dodge a later hazard.
+		if ds_s <= nearest_block_ds + 0.5:
+			worst = maxf(worst, 420.0 + prox * 280.0)
+		else:
+			worst = maxf(worst, 18.0 + prox * 42.0)
 	return worst
 
 
@@ -454,7 +468,8 @@ static func find_safe_corridor_ahead(
 	s: float,
 	look_dist: float,
 	preferred_lat: float,
-	edge_margin: float = 0.46
+	edge_margin: float = 0.46,
+	cur_lat_vel: float = 0.0
 ) -> Vector3:
 	if course == null:
 		clear_active_cache()
@@ -467,7 +482,14 @@ static func find_safe_corridor_ahead(
 		clear_active_cache()
 	else:
 		active_count = _collect_active_cutouts(course.hazards, cur_s, look_dist, total_len, is_loop)
-	var env := get_envelope_ahead(course, s, look_dist, edge_margin)
+	# Evaluate the real drivable envelope up to the nearest cutout (not polluted by a narrowing
+	# further down the road after the hole, which can erase a wide safe lane next to the hole).
+	var first_cut_end_ds: float = look_dist
+	if active_count > 0:
+		var first_h: SimTypes.TrackHazardData = _active_cutouts[0]
+		var first_rng := _hazard_ds_range(first_h, cur_s, total_len, is_loop)
+		first_cut_end_ds = clampf(first_rng.y, 2.0, look_dist)
+	var env := get_envelope_ahead(course, s, first_cut_end_ds if active_count > 0 else look_dist, edge_margin)
 	var clamped_pref: float = clampf(preferred_lat, env.x, env.y)
 	var wall_blocked: bool = absf(clamped_pref - preferred_lat) > 0.06
 	if active_count == 0:
@@ -481,6 +503,7 @@ static func find_safe_corridor_ahead(
 	var flat_pref: float = _project_flat_lat(course, cur_s, preferred_lat)
 	var cos_b: float = (flat_pref / preferred_lat) if absf(preferred_lat) > 0.05 else _project_flat_lat(course, cur_s, 1.0)
 	var nearest_ds: float = INF
+	var nearest_block_idx: int = -1
 	var current_blocked: bool = wall_blocked
 	for idx in range(active_count):
 		var h: SimTypes.TrackHazardData = _active_cutouts[idx]
@@ -489,9 +512,31 @@ static func find_safe_corridor_ahead(
 			var eff_ds: float = _active_cutout_ds[idx]
 			if eff_ds < nearest_ds:
 				nearest_ds = eff_ds
+				nearest_block_idx = idx
 
 	if not current_blocked:
 		return Vector3(preferred_lat, 0.0, INF)
+
+	# Reachability budget to laterally clear the nearest blocking cutout before reaching its lip.
+	# Prevents cars near one edge from reversing across the entire hole just to pre-dodge a later cutout.
+	var near_pad_lo: float = -INF
+	var near_pad_hi: float = INF
+	var has_near_block: bool = nearest_block_idx >= 0
+	var reach_left: float = INF
+	var reach_right: float = INF
+	if has_near_block:
+		var nh: SimTypes.TrackHazardData = _active_cutouts[nearest_block_idx]
+		near_pad_lo = nh.lat_left - CUTOUT_CLEAR_PAD
+		near_pad_hi = nh.lat_right + CUTOUT_CLEAR_PAD
+		var flat_env_lo: float = env.x * cos_b
+		var flat_env_hi: float = env.y * cos_b
+		# Only enforce the reachability guard when BOTH sides of the nearest cutout have a clear lane.
+		# Otherwise a car pressed against a wall-adjacent cutout could get trapped on the blocked side.
+		if near_pad_lo >= flat_env_lo and near_pad_hi <= flat_env_hi:
+			var base_reach: float = 0.8 + nearest_ds * 0.28
+			# Carrying lateral momentum toward an edge makes that side easier and reversing harder.
+			reach_left = maxf(0.35, base_reach - cur_lat_vel * 0.35)
+			reach_right = maxf(0.35, base_reach + cur_lat_vel * 0.35)
 
 	var span: float = maxf(0.2, env.y - env.x)
 	var inv_look: float = 1.0 / maxf(1.0, look_dist)
@@ -502,14 +547,27 @@ static func find_safe_corridor_ahead(
 		var cand: float = env.x + (float(i) / float(SAMPLES)) * span
 		var flat_cand: float = cand * cos_b
 		var penalty: float = absf(cand - preferred_lat) * 0.55
-		# Avoid leaping laterally across a nearby cutout when a clear corridor sits on the current side.
-		penalty += _sweep_active_cutouts(flat_pref, flat_cand)
+		# If exiting the nearest blocking cutout requires crossing further than the reachable
+		# lateral budget before its start edge, heavily penalize that escape side so the car
+		# takes the nearby safe edge instead of driving back across the hole.
+		if has_near_block:
+			if flat_cand < near_pad_lo:
+				var exit_left: float = maxf(0.0, flat_pref - near_pad_lo)
+				if exit_left > reach_left:
+					penalty += 420.0 + (exit_left - reach_left) * 140.0
+			elif flat_cand > near_pad_hi:
+				var exit_right: float = maxf(0.0, near_pad_hi - flat_pref)
+				if exit_right > reach_right:
+					penalty += 420.0 + (exit_right - reach_right) * 140.0
+		# Never steer across a nearer/adjacent cutout just to pre-dodge a further one.
+		penalty += _sweep_active_cutouts(flat_pref, flat_cand, nearest_ds, inv_look)
 		for idx in range(active_count):
 			var h: SimTypes.TrackHazardData = _active_cutouts[idx]
 			var prox_w: float = 1.0 - clampf(_active_cutout_ds[idx] * inv_look, 0.0, 1.0)
+			var time_priority: float = 0.25 + prox_w * prox_w * 3.0
 			if flat_cand >= h.lat_left - CUTOUT_CLEAR_PAD and flat_cand <= h.lat_right + CUTOUT_CLEAR_PAD:
 				var depth: float = minf(flat_cand - (h.lat_left - CUTOUT_CLEAR_PAD), (h.lat_right + CUTOUT_CLEAR_PAD) - flat_cand)
-				penalty += (60.0 + depth * 18.0) * (0.6 + prox_w * 0.9)
+				penalty += (60.0 + depth * 18.0) * time_priority
 			else:
 				var edge_dist: float = minf(absf(flat_cand - h.lat_left), absf(flat_cand - h.lat_right))
 				if edge_dist < CUTOUT_SOFT_PAD:
