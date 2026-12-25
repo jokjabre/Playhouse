@@ -272,7 +272,7 @@ func _test_round_ends_and_focus_modes(assert_fn: Callable) -> void:
 	ctx.focus_mode = "action-leader"
 	assert_fn.call(rule.select_focus_racer(ctx) == r1, "action-leader focuses highest rule_score active racer")
 	ctx.focus_mode = "chase-pair"
-	assert_fn.call(rule.select_focus_racer(ctx) == r1, "chase-pair frames closest opposing target of pursuer")
+	assert_fn.call(rule.select_focus_racer(ctx) == r0, "chase-pair anchors on pursuer closest to an opposing target")
 	ctx.active_show_car = r0
 	ctx.focus_mode = "active-solo"
 	assert_fn.call(rule.select_focus_racer(ctx) == r0, "active-solo focuses active_show_car")

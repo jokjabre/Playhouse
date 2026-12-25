@@ -442,7 +442,8 @@ func select_focus_racer(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateDa
 
 
 func _select_chase_pair_focus(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateData:
-	var best_pair_racer: StartingGrid.GridRacerState = null
+	var best_pursuer: StartingGrid.GridRacerState = null
+	var fallback_pursuer: StartingGrid.GridRacerState = null
 	var best_dist: float = INF
 	var loop_len: float = ctx.course.total_length if (ctx.course != null and ctx.course.is_closed_loop) else 0.0
 	for i in range(ctx.racers.size()):
@@ -451,6 +452,8 @@ func _select_chase_pair_focus(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerS
 			continue
 		if p.in_ocean or p.hidden_for_respawn or p.respawning or p.hazard_airborne or p.loop_detached or p.outside_barrier:
 			continue
+		if fallback_pursuer == null:
+			fallback_pursuer = p
 		for j in range(ctx.racers.size()):
 			var t := ctx.racers[j] as StartingGrid.GridRacerState
 			if t == null or t == p or t.eliminated or t.finished or t.team_id == p.team_id:
@@ -460,9 +463,11 @@ func _select_chase_pair_focus(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerS
 			var d: float = absf(SpatialIndex.signed_s_delta(p.s, t.s, loop_len))
 			if d < best_dist:
 				best_dist = d
-				best_pair_racer = t
-	if best_pair_racer != null:
-		return best_pair_racer
+				best_pursuer = p
+	if best_pursuer != null:
+		return best_pursuer
+	if fallback_pursuer != null:
+		return fallback_pursuer
 	return _select_action_leader_focus(ctx)
 
 

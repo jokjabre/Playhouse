@@ -9,6 +9,8 @@ const MANEUVER_BRAKE_CHECK: int = 2
 const MANEUVER_BLOCK: int = 3
 const MANEUVER_DIVE_BOMB: int = 4
 
+static var _ally_target_counts: PackedInt32Array = PackedInt32Array()
+
 
 static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> void:
 	var racer := ctx.racer
@@ -147,27 +149,32 @@ static func _pick_target(
 	loop_len: float,
 	heat: RuleTypes.PursuitHeatProfile
 ) -> StartingGrid.GridRacerState:
+	var n: int = all_racers.size()
+	if _ally_target_counts.size() < n:
+		_ally_target_counts.resize(n)
+	_ally_target_counts.fill(0)
+	for j in range(n):
+		var ally := all_racers[j] as StartingGrid.GridRacerState
+		if ally == null or ally == racer or not RuleTypes.is_pursuer_role(ally.role_id):
+			continue
+		if ally.eliminated or ally.finished or ally.in_ocean or ally.respawning or ally.waiting_to_start:
+			continue
+		var t_idx: int = ally.target_racer_index
+		if t_idx >= 0 and t_idx < n:
+			_ally_target_counts[t_idx] += 1
+
 	var crowd_penalty_m: float = 24.0 if heat.level <= 2 else (14.0 if heat.level == 3 else 7.0)
 	var best_idx: int = -1
 	var best_score: float = INF
 	var target: StartingGrid.GridRacerState = null
 
-	for i in range(all_racers.size()):
+	for i in range(n):
 		var cand := all_racers[i] as StartingGrid.GridRacerState
 		if not _is_valid_target(racer, cand):
 			continue
 		var ds_abs: float = absf(SpatialIndex.signed_s_delta(racer.s, cand.s, loop_len))
-		var assigned_cops: int = 0
-		for j in range(all_racers.size()):
-			var ally := all_racers[j] as StartingGrid.GridRacerState
-			if ally == null or ally == racer or not RuleTypes.is_pursuer_role(ally.role_id):
-				continue
-			if ally.eliminated or ally.finished or ally.in_ocean or ally.respawning or ally.waiting_to_start:
-				continue
-			if ally.target_racer_index == i:
-				assigned_cops += 1
 		var sticky_bonus: float = -6.0 if i == racer.target_racer_index else 0.0
-		var score: float = ds_abs + float(assigned_cops) * crowd_penalty_m + sticky_bonus
+		var score: float = ds_abs + float(_ally_target_counts[i]) * crowd_penalty_m + sticky_bonus
 		if score < best_score:
 			best_score = score
 			best_idx = i

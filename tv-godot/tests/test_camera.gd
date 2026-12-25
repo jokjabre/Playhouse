@@ -324,12 +324,12 @@ func _test_mixed_auto_director_features_and_hysteresis(assert_fn: Callable) -> v
 	assert_fn.call(start_pose.is_valid(), "Mixed auto initial launch pose is valid")
 	assert_fn.call(ctx_start.director.action_shot_id == "tv", "Mixed auto starts on 'tv' at launch (got %s)" % ctx_start.director.action_shot_id)
 
-	# Hysteresis: advancing < 3.0s should keep current shot even when bias strongly favors another
+	# Hysteresis: advancing < 6.5s should keep current shot even when bias strongly favors another
 	var strong_bias := CameraTypes.AutoCameraBias.new()
 	strong_bias.tv = 0.2
 	strong_bias.flyby = 5.0
 	ctx_start.auto_camera_bias = strong_bias
-	for _i in range(60): # 2.0s < 3.2s min hold
+	for _i in range(150): # 5.0s < 6.5s min hold
 		modes_start.update_camera(ctx_start, start_pose)
 		assert_fn.call(start_pose.is_valid(), "Mixed auto pose valid during min-hold window")
 	assert_fn.call(
@@ -339,7 +339,7 @@ func _test_mixed_auto_director_features_and_hysteresis(assert_fn: Callable) -> v
 
 	# Advancing past min hold switches cleanly with snap_cut into discrete flyby
 	var saw_cut := false
-	for _i in range(60): # +2.0s => 4.0s > 3.2s min hold
+	for _i in range(60): # +2.0s => 7.0s > 6.5s min hold
 		modes_start.update_camera(ctx_start, start_pose)
 		if ctx_start.director.auto_last_cut_occurred:
 			saw_cut = true
@@ -475,10 +475,10 @@ func _test_camera_focus_modes_and_exclusions(assert_fn: Callable) -> void:
 		"CameraModes action-leader tracks top action racer"
 	)
 
-	# chase-pair tracks pursuer c0 + closest opposing target c1
+	# chase-pair anchors on pursuer c0 with its closest opposing target c1
 	rctx.focus_mode = "chase-pair"
 	var cp_car := rule_set.select_focus_racer(rctx)
-	assert_fn.call(cp_car == c1, "chase-pair selects closest opposing target to pursuer")
+	assert_fn.call(cp_car == c0, "chase-pair selects pursuer closest to an opposing target")
 	var m_cp := CameraModes.new()
 	var ctx_cp := _make_camera_ctx(course, racers, "tv", null)
 	ctx_cp.focus_mode = "chase-pair"
@@ -487,10 +487,11 @@ func _test_camera_focus_modes_and_exclusions(assert_fn: Callable) -> void:
 	var pose_cp := CameraTypes.CameraPose.new()
 	for _i in range(60):
 		m_cp.update_camera(ctx_cp, pose_cp)
-	var mid_pair := (c0.pos + c1.pos) * 0.5
 	assert_fn.call(
-		pose_cp.is_valid() and pose_cp.look_at.distance_to(mid_pair) < pose_cp.look_at.distance_to(c2.pos),
-		"CameraModes chase-pair frames the pursuer+target midpoint"
+		pose_cp.is_valid()
+		and pose_cp.look_at.distance_to(c0.pos) < pose_cp.look_at.distance_to(c1.pos)
+		and pose_cp.look_at.distance_to(c0.pos) < pose_cp.look_at.distance_to(c2.pos),
+		"CameraModes chase-pair anchors on the pursuer while keeping the target nearby"
 	)
 
 	# Eliminating c2 forces bubble-last and action-leader to skip it

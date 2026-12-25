@@ -11,9 +11,16 @@ const GameplaySharedFrame = CameraTypes.GameplaySharedFrame
 const ResolvedCustomAnchor = CameraTypes.ResolvedCustomAnchor
 const AutoShotTarget = CameraTypes.AutoShotTarget
 
+const CHASE_PURSUER_MIN_HOLD_SEC: float = 6.0
+const CHASE_PURSUER_SWITCH_MARGIN: float = 12.0
+
 var last_focus_dist_to_active: float = 0.0
 var last_cam_dist_to_target: float = 0.0
 var last_look_dist_to_target: float = 0.0
+
+## Stickiness state so chase-pair cameras stay anchored on the active police car.
+var _active_chase_pursuer_id: String = ""
+var _chase_pursuer_hold_timer: float = 0.0
 
 ## Pre-allocated scratch structures and collaborators (zero per-frame allocations).
 var _pose: CameraPose = CameraPose.new()
@@ -291,16 +298,22 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		or (ctx.camera_mode == "custom" and (rig_anchor == "pack" or rig_anchor == "track-side"))
 	)
 
+	if not dir.initialized or focus_mode != "chase-pair":
+		_active_chase_pursuer_id = ""
+		_chase_pursuer_hold_timer = 0.0
+
 	var camera_pool: Array = sorted_pool
 	var override_focus_pool: bool = false
+	var pair_anchor_mode: bool = false
 	if ctx.active_show_car != null:
 		_solo_pool[0] = ctx.active_show_car
 		camera_pool = _solo_pool
 		override_focus_pool = true
 	elif focus_mode == "chase-pair" and _populate_chase_pair_pool(ctx, sorted_pool):
 		camera_pool = _pair_pool
-		resolved_focus = _pair_pool[1]
+		resolved_focus = _pair_pool[0]
 		override_focus_pool = true
+		pair_anchor_mode = true
 	elif (focus_mode == "bubble-last" or focus_mode == "action-leader") and resolved_focus != null:
 		_solo_pool[0] = resolved_focus
 		camera_pool = _solo_pool
@@ -327,7 +340,8 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		pan_slide_speed,
 		ctx.show_panning_to_next,
 		ctx.interp,
-		ctx.exclude_finished_racers and ctx.active_show_car == null
+		ctx.exclude_finished_racers and ctx.active_show_car == null,
+		pair_anchor_mode
 	)
 
 	var use_lead_focus: bool = (not override_focus_pool) and (ctx.camera_mode == "tv" or ctx.camera_mode == "auto" or ctx.camera_mode == "front")
@@ -468,8 +482,13 @@ func _populate_chase_pair_pool(ctx: CameraFrameContext, pool: Array) -> bool:
 	var best_pursuer: Variant = null
 	var best_target: Variant = null
 	var best_dist: float = INF
+	var sticky_pursuer: Variant = null
+	var sticky_target: Variant = null
+	var sticky_dist: float = INF
+	var fallback_pursuer: Variant = null
 	var loop_len: float = ctx.course.total_length if (ctx.course != null and ctx.course.is_closed_loop) else 0.0
 	var excl_fin: bool = ctx.exclude_finished_racers
+	_chase_pursuer_hold_timer += maxf(0.0, ctx.dt)
 
 	for i in range(pool.size()):
 		var p: Variant = pool[i]
@@ -478,6 +497,12 @@ func _populate_chase_pair_pool(ctx: CameraFrameContext, pool: Array) -> bool:
 		var p_role := _read_string_prop(p, &"role_id")
 		if p_role != "pursuer" and p_role != "cop":
 			continue
+		if fallback_pursuer == null:
+			fallback_pursuer = p
+		var p_id := CameraDirector.read_id(p)
+		var is_sticky: bool = not _active_chase_pursuer_id.is_empty() and p_id == _active_chase_pursuer_id
+		if is_sticky and sticky_pursuer == null:
+			sticky_pursuer = p
 		var p_team: int = _read_int_prop(p, &"team_id", 0)
 		var p_s: float = CameraDirector.read_s(p)
 		for j in range(pool.size()):
@@ -491,10 +516,36 @@ func _populate_chase_pair_pool(ctx: CameraFrameContext, pool: Array) -> bool:
 				best_dist = d
 				best_pursuer = p
 				best_target = t
+			if is_sticky and d < sticky_dist:
+				sticky_dist = d
+				sticky_pursuer = p
+				sticky_target = t
 
-	if best_pursuer != null and best_target != null:
-		_pair_pool[0] = best_pursuer
-		_pair_pool[1] = best_target
+	# Hold the current police car through brief distance fluctuations so the camera stays easy to follow.
+	var chosen_pursuer: Variant = best_pursuer
+	var chosen_target: Variant = best_target
+	if sticky_pursuer != null and sticky_target != null:
+		var hold_active: bool = _chase_pursuer_hold_timer < CHASE_PURSUER_MIN_HOLD_SEC
+		var within_margin: bool = sticky_dist <= best_dist + CHASE_PURSUER_SWITCH_MARGIN
+		if hold_active or within_margin:
+			chosen_pursuer = sticky_pursuer
+			chosen_target = sticky_target
+
+	if chosen_pursuer != null and chosen_target != null:
+		var next_id := CameraDirector.read_id(chosen_pursuer)
+		if next_id != _active_chase_pursuer_id:
+			_active_chase_pursuer_id = next_id
+			_chase_pursuer_hold_timer = 0.0
+		_pair_pool[0] = chosen_pursuer
+		_pair_pool[1] = chosen_target
+		return true
+
+	# Fallback: keep focusing on an active police car even if no opposing target is nearby.
+	var solo_cop: Variant = sticky_pursuer if sticky_pursuer != null else fallback_pursuer
+	if solo_cop != null:
+		_active_chase_pursuer_id = CameraDirector.read_id(solo_cop)
+		_pair_pool[0] = solo_cop
+		_pair_pool[1] = solo_cop
 		return true
 	return false
 

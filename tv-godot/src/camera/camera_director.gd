@@ -93,8 +93,8 @@ var action_yaw_offset: float = 0.45
 var action_dist: float = 7.5
 var action_height: float = 2.2
 var action_fov: float = 48.0
-var auto_shot_min_hold_sec: float = 3.2
-var auto_shot_max_hold_sec: float = 5.0
+var auto_shot_min_hold_sec: float = 6.5
+var auto_shot_max_hold_sec: float = 11.0
 var auto_last_cut_occurred: bool = false
 
 ## Reusable scratch storage (zero per-frame heap allocations).
@@ -143,8 +143,8 @@ func reset() -> void:
 	action_dist = 7.5
 	action_height = 2.2
 	action_fov = 48.0
-	auto_shot_min_hold_sec = 3.2
-	auto_shot_max_hold_sec = 5.0
+	auto_shot_min_hold_sec = 6.5
+	auto_shot_max_hold_sec = 11.0
 	auto_last_cut_occurred = false
 
 
@@ -393,12 +393,15 @@ static func find_first_active_racer(
 
 
 ## Computes a jitter-free weighted target for the front-most active car group.
+## When pair_anchor_mode is true, sorted_racers[0] is treated as the primary anchor (e.g. police pursuer)
+## and subsequent racers blend in up to ~30% only while nearby in either direction.
 func compute_lead_group_target(
 	sorted_racers: Array,
 	course: SimTypes.TrackCourseData = null,
 	interp: PoseInterpContext = null,
 	out_group: LeadGroupSample = null,
-	exclude_settled_finishers: bool = false
+	exclude_settled_finishers: bool = false,
+	pair_anchor_mode: bool = false
 ) -> LeadGroupSample:
 	var target: LeadGroupSample = out_group if out_group != null else _lead_group
 	if sorted_racers.is_empty():
@@ -439,12 +442,23 @@ func compute_lead_group_target(
 		if has_active and is_racer_camera_excluded(c, exclude_settled_finishers):
 			continue
 		var r_s: float = read_s(c)
-		var gap_behind: float = maxf(0.0, lead_s - r_s)
-		var membership: float = 1.0 - Vec3Math.smoothstep(10.0, 28.0, gap_behind)
-		if membership <= 1e-4:
-			continue
-		var lead_bonus: float = 0.35 * (1.0 - Vec3Math.smoothstep(0.0, 4.0, gap_behind))
-		var w: float = membership * (1.0 + lead_bonus)
+		var w: float = 0.0
+		if pair_anchor_mode:
+			if c == lead_car:
+				w = 2.35
+			else:
+				var pair_dist: float = absf(lead_s - r_s)
+				var pair_membership: float = 1.0 - Vec3Math.smoothstep(12.0, 32.0, pair_dist)
+				if pair_membership <= 1e-4:
+					continue
+				w = pair_membership
+		else:
+			var gap_behind: float = maxf(0.0, lead_s - r_s)
+			var membership: float = 1.0 - Vec3Math.smoothstep(10.0, 28.0, gap_behind)
+			if membership <= 1e-4:
+				continue
+			var lead_bonus: float = 0.35 * (1.0 - Vec3Math.smoothstep(0.0, 4.0, gap_behind))
+			w = membership * (1.0 + lead_bonus)
 		_read_racer_pos_and_vel(c, course, interp)
 		sx += _scratch_pos.x * w
 		sy += _scratch_pos.y * w
@@ -464,8 +478,10 @@ func compute_lead_group_target(
 		var c: Variant = sorted_racers[i]
 		if has_active and is_racer_camera_excluded(c, exclude_settled_finishers):
 			continue
-		var gap_behind: float = maxf(0.0, lead_s - read_s(c))
-		var membership: float = 1.0 - Vec3Math.smoothstep(10.0, 28.0, gap_behind)
+		var spread_gap: float = absf(lead_s - read_s(c)) if pair_anchor_mode else maxf(0.0, lead_s - read_s(c))
+		var spread_lo: float = 12.0 if pair_anchor_mode else 10.0
+		var spread_hi: float = 32.0 if pair_anchor_mode else 28.0
+		var membership: float = 1.0 - Vec3Math.smoothstep(spread_lo, spread_hi, spread_gap)
 		if membership <= 1e-4:
 			continue
 		_read_racer_pos_and_vel(c, course, interp)
@@ -490,9 +506,10 @@ func step_focus(
 	max_slide_speed: float = 42.0,
 	suppress_stunt_framing: bool = false,
 	interp: PoseInterpContext = null,
-	exclude_settled_finishers: bool = false
+	exclude_settled_finishers: bool = false,
+	pair_anchor_mode: bool = false
 ) -> LeadGroupSample:
-	var group := compute_lead_group_target(sorted_racers, course, interp, _lead_group, exclude_settled_finishers)
+	var group := compute_lead_group_target(sorted_racers, course, interp, _lead_group, exclude_settled_finishers, pair_anchor_mode)
 	if sorted_racers.is_empty():
 		return group
 

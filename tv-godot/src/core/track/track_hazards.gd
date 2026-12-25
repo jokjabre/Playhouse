@@ -15,6 +15,10 @@ const CUTOUT_SOFT_PAD: float = 1.05
 static var _corridor_sample: SimTypes.TrackSampleData = null
 static var _active_cutouts: Array[SimTypes.TrackHazardData] = []
 static var _active_cutout_ds: PackedFloat32Array = PackedFloat32Array()
+static var _active_cache_course_id: int = 0
+static var _active_cache_hazard_count: int = -1
+static var _active_cache_s: float = -1.0
+static var _active_cache_look: float = -1.0
 
 
 static func apply_hazards(
@@ -216,6 +220,10 @@ static func _get_corridor_sample() -> SimTypes.TrackSampleData:
 static func clear_active_cache() -> void:
 	_active_cutouts.clear()
 	_active_cutout_ds.clear()
+	_active_cache_course_id = 0
+	_active_cache_hazard_count = -1
+	_active_cache_s = -1.0
+	_active_cache_look = -1.0
 
 
 ## Public check for whether any cutout hazard exists within `[s, s + look_dist]` on `course`.
@@ -353,10 +361,23 @@ static func _collect_active_cutouts(
 	cur_s: float,
 	look_dist: float,
 	total_len: float,
-	is_loop: bool
+	is_loop: bool,
+	course_id: int = 0
 ) -> int:
+	if (
+		course_id != 0
+		and course_id == _active_cache_course_id
+		and hazards.size() == _active_cache_hazard_count
+		and absf(cur_s - _active_cache_s) < 1e-4
+		and absf(look_dist - _active_cache_look) < 1e-4
+	):
+		return _active_cutouts.size()
 	_active_cutouts.clear()
 	_active_cutout_ds.clear()
+	_active_cache_course_id = course_id
+	_active_cache_hazard_count = hazards.size()
+	_active_cache_s = cur_s
+	_active_cache_look = look_dist
 	for h in hazards:
 		if not h.is_cutout():
 			continue
@@ -421,7 +442,7 @@ static func get_safe_interval_ahead(
 	var total_len: float = course.total_length
 	var is_loop: bool = course.is_closed_loop and total_len > 1e-4
 	var cur_s: float = fposmod(s, total_len) if is_loop else clampf(s, 0.0, total_len)
-	if _collect_active_cutouts(course.hazards, cur_s, look_dist, total_len, is_loop) == 0:
+	if _collect_active_cutouts(course.hazards, cur_s, look_dist, total_len, is_loop, course.get_instance_id()) == 0:
 		return Vector2(fallback_lo, fallback_hi)
 	var env := get_envelope_ahead(course, s, look_dist, edge_margin)
 	var flat_cur: float = _project_flat_lat(course, cur_s, cur_lat)
@@ -481,7 +502,7 @@ static func find_safe_corridor_ahead(
 	if course.hazards.is_empty():
 		clear_active_cache()
 	else:
-		active_count = _collect_active_cutouts(course.hazards, cur_s, look_dist, total_len, is_loop)
+		active_count = _collect_active_cutouts(course.hazards, cur_s, look_dist, total_len, is_loop, course.get_instance_id())
 	# Evaluate the real drivable envelope up to the nearest cutout (not polluted by a narrowing
 	# further down the road after the hole, which can erase a wide safe lane next to the hole).
 	var first_cut_end_ds: float = look_dist

@@ -119,18 +119,27 @@ static func _collide_deck_and_settle(
 	var contact_count: int = 0
 
 	var center_rel_chk: Vector3 = racer.pos - track_below.pos
+	var approx_center_h: float = center_rel_chk.dot(track_below.normal)
+	# Early out when the entire car body (~0.8m max radius) is comfortably above deck contact height.
+	if approx_center_h > 1.05:
+		return false
 	var center_lat_chk: float = center_rel_chk.dot(track_below.right)
 	var center_bank_eff: float = 0.0 if track_below.is_loop else track_below.bank_angle
 	var center_cos_b: float = maxf(0.55, cos(center_bank_eff))
-	var center_over_cutout: bool = (
+	var has_cutouts_near: bool = (
 		not track_below.is_loop
 		and not course.hazards.is_empty()
+		and TrackHazards.has_hazard_in_range(course.hazards, racer.s - 1.5, racer.s + 1.5)
+	)
+	var center_over_cutout: bool = (
+		has_cutouts_near
 		and TrackHazards.is_cutout_at(course.hazards, racer.s, center_lat_chk * center_cos_b)
 	)
 	var strict_lip: bool = racer.hazard_airborne or center_over_cutout
 	var min_catch_h: float = -0.22 if strict_lip else -0.62
 	var lip_snag_hit: bool = false
 	var deepest_lip_h: float = INF
+	var pt_hint: int = scratch.nearest_sample_lo
 
 	for i in range(RigidBody.CAR_BODY_POINTS.size()):
 		var bp: Vector3 = RigidBody.CAR_BODY_POINTS[i]
@@ -139,10 +148,11 @@ static func _collide_deck_and_settle(
 		var ds_p: float = rel_p.dot(track_below.tangent)
 		var pt_sample: SimTypes.TrackSampleData = track_below
 		if absf(ds_p) > 0.25:
-			RigidBody.sample_track_fast_into(
+			pt_hint = RigidBody.sample_track_fast_into(
 				course,
 				clampf(racer.s + ds_p, 0.0, course.total_length),
-				scratch.pt_sample
+				scratch.pt_sample,
+				pt_hint
 			)
 			pt_sample = scratch.pt_sample
 		if pt_sample.is_gap:
@@ -155,7 +165,7 @@ static func _collide_deck_and_settle(
 		var cos_b_eff: float = maxf(0.55, cos(bank_eff))
 		var pt_floor_half_w: float = pt_sample.half_width / cos_b_eff
 		var pt_center_lat: float = pt_sample.width_offset / cos_b_eff
-		if not pt_sample.is_loop and not course.hazards.is_empty():
+		if has_cutouts_near and not pt_sample.is_loop:
 			var pt_s_raw: float = racer.s + ds_p
 			var pt_s: float = (
 				fposmod(pt_s_raw, course.total_length)
@@ -457,7 +467,9 @@ static func step_airborne_physics(
 	racer.wheel_spin += (v_mag / 0.22) * dt
 
 	var prev_s: float = racer.s
-	racer.s = RigidBody.find_nearest_track_s(course, racer.pos, racer.s, false, sc.nearest_sample)
+	var nearest_hint: int = sc.nearest_sample_lo
+	racer.s = RigidBody.find_nearest_track_s(course, racer.pos, racer.s, false, sc.nearest_sample, sc)
+	nearest_hint = sc.nearest_sample_lo
 	if course.is_closed_loop and course.total_length > 1e-4:
 		if course.checkpoints.size() >= 3:
 			var cp_window: float = maxf(25.0, course.total_length * 0.35)
@@ -478,7 +490,7 @@ static func step_airborne_physics(
 	var is_expert: bool = input != null and input.drive_mode == "expert" and not racer.finished
 	var fp: float = 0.0 if is_expert else clampf(active_cfg.flip_prevention, 0.0, 1.0)
 	var track_below := sc.track_below
-	RigidBody.sample_track_fast_into(course, racer.s, track_below)
+	sc.nearest_sample_lo = RigidBody.sample_track_fast_into(course, racer.s, track_below, nearest_hint)
 
 	var normal_vel_rel_track: float = racer.vel.dot(track_below.normal)
 	var climb_vel: float = maxf(racer.vel.y, normal_vel_rel_track)
@@ -552,6 +564,7 @@ static func step_airborne_physics(
 	var air_over_cutout: bool = (
 		not track_below.is_loop
 		and not course.hazards.is_empty()
+		and TrackHazards.has_hazard_in_range(course.hazards, racer.s - 0.5, racer.s + 0.5)
 		and TrackHazards.is_cutout_at(course.hazards, racer.s, center_lat_air * air_cos_b)
 	)
 	if active_cfg.prevent_fall_off_track and (track_below.is_gap or air_over_cutout or racer.hazard_airborne):

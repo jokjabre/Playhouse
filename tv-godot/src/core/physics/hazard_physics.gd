@@ -40,6 +40,11 @@ static func evaluate_racer_hazards(
 		racer.overhang_timer = 0.0
 		return -2
 
+	if not TrackHazards.has_hazard_in_range(course.hazards, racer.s, racer.s):
+		racer.overhang_side = 0
+		racer.overhang_timer = maxf(0.0, racer.overhang_timer - dt * 3.5)
+		return -2
+
 	var h_bank_eff: float = sample.bank_angle
 	var h_cos_b: float = maxf(0.55, cos(h_bank_eff))
 	var h_flat_lat: float = racer.lateral * h_cos_b

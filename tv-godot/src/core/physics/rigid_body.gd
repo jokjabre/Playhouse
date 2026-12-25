@@ -53,6 +53,7 @@ class PhysicsScratch extends RefCounted:
 	var grid_racers: Array[StartingGrid.GridRacerState] = []
 	var grid_ready: bool = false
 	var sample_hints: PackedInt32Array = PackedInt32Array()
+	var nearest_sample_lo: int = -1
 	var near_lat: PackedFloat32Array = PackedFloat32Array()
 	var near_ds: PackedFloat32Array = PackedFloat32Array()
 	var lane_occ: PackedFloat32Array = PackedFloat32Array()
@@ -342,7 +343,8 @@ static func find_nearest_track_s(
 	pos: Vector3,
 	approx_s: float,
 	ignore_loop: bool,
-	scratch_sample: SimTypes.TrackSampleData = null
+	scratch_sample: SimTypes.TrackSampleData = null,
+	scratch_state: PhysicsScratch = null
 ) -> float:
 	var samples: Array[SimTypes.TrackSampleData] = course.samples
 	var n: int = samples.size()
@@ -356,8 +358,13 @@ static func find_nearest_track_s(
 	var best_dist_sq: float = INF
 	var s_first: float = samples[0].s
 	var s_last: float = samples[n - 1].s
+	var pos_x: float = pos.x
+	var pos_y: float = pos.y
+	var pos_z: float = pos.z
 
-	var lo: int = _find_segment_lo(samples, clampf(fposmod(s_min, course.total_length) if closed else s_min, s_first, s_last), -1)
+	var lo_hint: int = scratch_state.nearest_sample_lo if scratch_state != null else -1
+	var lo: int = _find_segment_lo(samples, clampf(fposmod(s_min, course.total_length) if closed else s_min, s_first, s_last), lo_hint)
+	var best_lo: int = lo
 	var coarse_step: float = 0.75
 	var s: float = s_min
 	while s <= s_max + 1e-6:
@@ -368,26 +375,36 @@ static func find_nearest_track_s(
 			lo += 1
 		var a: SimTypes.TrackSampleData = samples[lo]
 		var b: SimTypes.TrackSampleData = samples[mini(lo + 1, n - 1)]
-		var is_lp: bool = a.is_loop or b.is_loop
-		if not (ignore_loop and is_lp):
-			var p: Vector3
+		if not (ignore_loop and (a.is_loop or b.is_loop)):
+			var px: float
+			var py: float
+			var pz: float
 			if s_clamped <= s_first:
-				p = samples[0].pos
+				var p0 := samples[0].pos
+				px = p0.x; py = p0.y; pz = p0.z
 			elif s_clamped >= s_last:
-				p = samples[n - 1].pos
+				var p1 := samples[n - 1].pos
+				px = p1.x; py = p1.y; pz = p1.z
 			else:
 				var span: float = maxf(1e-6, b.s - a.s)
-				p = a.pos.lerp(b.pos, (s_clamped - a.s) / span)
-			var d2: float = (pos - p).length_squared()
+				var u: float = (s_clamped - a.s) / span
+				px = a.pos.x + (b.pos.x - a.pos.x) * u
+				py = a.pos.y + (b.pos.y - a.pos.y) * u
+				pz = a.pos.z + (b.pos.z - a.pos.z) * u
+			var dx: float = pos_x - px
+			var dy: float = pos_y - py
+			var dz: float = pos_z - pz
+			var d2: float = dx * dx + dy * dy + dz * dz
 			if d2 < best_dist_sq:
 				best_dist_sq = d2
 				best_s = s
+				best_lo = lo
 		s += coarse_step
 
 	var fine_min: float = maxf(s_min, best_s - coarse_step)
 	var fine_max: float = minf(s_max, best_s + coarse_step)
 	var fine_step: float = 0.15
-	lo = _find_segment_lo(samples, clampf(fposmod(fine_min, course.total_length) if closed else fine_min, s_first, s_last), -1)
+	lo = _find_segment_lo(samples, clampf(fposmod(fine_min, course.total_length) if closed else fine_min, s_first, s_last), best_lo)
 	s = fine_min
 	while s <= fine_max + 1e-6:
 		var s_clamped: float = fposmod(s, course.total_length) if closed else clampf(s, s_first, s_last)
@@ -397,24 +414,36 @@ static func find_nearest_track_s(
 			lo += 1
 		var a: SimTypes.TrackSampleData = samples[lo]
 		var b: SimTypes.TrackSampleData = samples[mini(lo + 1, n - 1)]
-		var is_lp: bool = a.is_loop or b.is_loop
-		if not (ignore_loop and is_lp):
-			var p: Vector3
+		if not (ignore_loop and (a.is_loop or b.is_loop)):
+			var px: float
+			var py: float
+			var pz: float
 			if s_clamped <= s_first:
-				p = samples[0].pos
+				var p0 := samples[0].pos
+				px = p0.x; py = p0.y; pz = p0.z
 			elif s_clamped >= s_last:
-				p = samples[n - 1].pos
+				var p1 := samples[n - 1].pos
+				px = p1.x; py = p1.y; pz = p1.z
 			else:
 				var span: float = maxf(1e-6, b.s - a.s)
-				p = a.pos.lerp(b.pos, (s_clamped - a.s) / span)
-			var d2: float = (pos - p).length_squared()
+				var u: float = (s_clamped - a.s) / span
+				px = a.pos.x + (b.pos.x - a.pos.x) * u
+				py = a.pos.y + (b.pos.y - a.pos.y) * u
+				pz = a.pos.z + (b.pos.z - a.pos.z) * u
+			var dx: float = pos_x - px
+			var dy: float = pos_y - py
+			var dz: float = pos_z - pz
+			var d2: float = dx * dx + dy * dy + dz * dz
 			if d2 < best_dist_sq:
 				best_dist_sq = d2
 				best_s = s
+				best_lo = lo
 		s += fine_step
 
 	var smp: SimTypes.TrackSampleData = scratch_sample if scratch_sample != null else get_default_scratch().nearest_sample
-	sample_track_fast_into(course, best_s, smp, lo)
+	var final_lo: int = sample_track_fast_into(course, best_s, smp, best_lo)
+	if scratch_state != null:
+		scratch_state.nearest_sample_lo = final_lo
 	var proj: float = (pos - smp.pos).dot(smp.tangent)
 	var raw_res: float = best_s + clampf(proj, -fine_step, fine_step)
 	return fposmod(raw_res, course.total_length) if closed else clampf(raw_res, 0.0, course.total_length)

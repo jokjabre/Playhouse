@@ -9,7 +9,7 @@ const SHOT_FRONT: int = 2
 const SHOT_ORBIT: int = 3
 const SHOT_FLYBY: int = 4
 const SHOT_HOOD: int = 5
-const SWITCH_MARGIN_RATIO: float = 1.24
+const SWITCH_MARGIN_RATIO: float = 1.45
 
 var _auto_shot: CameraTypes.AutoShotTarget = CameraTypes.AutoShotTarget.new()
 var _scratch_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
@@ -290,8 +290,8 @@ func _select_auto_director_shot(
 	_sample_lookahead_features(ctx, shared.cam_focus_s)
 	_compute_mixed_auto_weights(ctx)
 
-	var min_hold: float = clampf(dir.auto_shot_min_hold_sec, 3.0, 5.0)
-	var max_hold: float = maxf(min_hold, clampf(dir.auto_shot_max_hold_sec, 3.0, 5.0))
+	var min_hold: float = clampf(dir.auto_shot_min_hold_sec, 3.0, 18.0)
+	var max_hold: float = maxf(min_hold, clampf(dir.auto_shot_max_hold_sec, 3.0, 18.0))
 	var prev_idx: int = clampi(dir.action_shot_index, 0, AUTO_SHOT_IDS.size() - 1)
 
 	if not dir.action_shot_started:
@@ -352,7 +352,7 @@ func _apply_auto_hood_shot(
 
 
 ## Built-in Mode 1: Mixed Auto Director (feature-aware lookahead with Stage/Style/Event biases,
-## 3.2-5.0s hold hysteresis, smooth continuous blends, and clean cuts for flyby/hood).
+## 6.5-11.0s hold hysteresis, smooth continuous blends, and clean cuts for flyby/hood).
 func apply_auto_camera(
 	ctx: CameraTypes.CameraFrameContext,
 	pose: CameraTypes.CameraTargetPose,
@@ -388,7 +388,7 @@ func apply_auto_camera(
 		_auto_shot.dist = lerpf(_auto_shot.dist, 10.8, wb)
 		_auto_shot.height = lerpf(_auto_shot.height, 5.2, wb)
 
-	var morph_alpha: float = 1.0 if pose.snap_cut else (1.0 - exp(-1.8 * safe_dt))
+	var morph_alpha: float = 1.0 if pose.snap_cut else (1.0 - exp(-1.15 * safe_dt))
 	var d_yaw: float = atan2(
 		sin(_auto_shot.yaw - dir.action_yaw_offset),
 		cos(_auto_shot.yaw - dir.action_yaw_offset)
