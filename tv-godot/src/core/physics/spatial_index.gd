@@ -7,6 +7,8 @@ class TrackSpatialIndex extends RefCounted:
 	var order: Array[int] = []
 	var rank_of: Array[int] = []
 	var racer_s: PackedFloat32Array = PackedFloat32Array()
+	var racer_lateral: PackedFloat32Array = PackedFloat32Array()
+	var racer_draft_eligible: PackedByteArray = PackedByteArray()
 	var count: int = 0
 	var pack_mean_s: float = 0.0
 	var pack_count: int = 0
@@ -31,10 +33,14 @@ static func create_track_spatial_index(capacity: int = 16) -> TrackSpatialIndex:
 	idx.order.resize(safe_cap)
 	idx.rank_of.resize(safe_cap)
 	idx.racer_s.resize(safe_cap)
+	idx.racer_lateral.resize(safe_cap)
+	idx.racer_draft_eligible.resize(safe_cap)
 	for i in range(safe_cap):
 		idx.order[i] = i
 		idx.rank_of[i] = i
 		idx.racer_s[i] = 0.0
+		idx.racer_lateral[i] = 0.0
+		idx.racer_draft_eligible[i] = 0
 	return idx
 
 
@@ -68,11 +74,41 @@ static func build_track_spatial_index(
 	if use_grid:
 		for i in range(n):
 			var gr: StartingGrid.GridRacerState = grid_racers[i]
-			idx.racer_s[i] = gr.s if gr != null else 0.0
+			if gr != null:
+				idx.racer_s[i] = gr.s
+				idx.racer_lateral[i] = gr.lateral
+				idx.racer_draft_eligible[i] = 0 if (
+					gr.airborne
+					or gr.in_water
+					or gr.in_ocean
+					or gr.respawning
+					or gr.waiting_to_start
+				) else 1
+			else:
+				idx.racer_s[i] = 0.0
+				idx.racer_lateral[i] = 0.0
+				idx.racer_draft_eligible[i] = 0
 	else:
 		for i in range(n):
 			var sr := racers[i] as SimTypes.RacerStateData
-			idx.racer_s[i] = sr.s if sr != null else 0.0
+			if sr != null:
+				idx.racer_s[i] = sr.s
+				idx.racer_lateral[i] = sr.lateral
+				var gr_fb := sr as StartingGrid.GridRacerState
+				if gr_fb != null:
+					idx.racer_draft_eligible[i] = 0 if (
+						gr_fb.airborne
+						or gr_fb.in_water
+						or gr_fb.in_ocean
+						or gr_fb.respawning
+						or gr_fb.waiting_to_start
+					) else 1
+				else:
+					idx.racer_draft_eligible[i] = 1
+			else:
+				idx.racer_s[i] = 0.0
+				idx.racer_lateral[i] = 0.0
+				idx.racer_draft_eligible[i] = 0
 
 	for i in range(1, n):
 		var key: int = order[i]

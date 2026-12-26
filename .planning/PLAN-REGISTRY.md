@@ -14,9 +14,9 @@
 | | Phase 1 / Wave 1.2: GPU Offload, Progressive Track & Web FPS Cap | finished | `T-04`–`T-07` |
 | | Phase 2 / Wave 2.1: 2-Axis Profile & Ultra GPU Visuals | finished | `T-08`–`T-09` |
 | | Phase 2 / Wave 2.2: Bridge Contracts & Settings Toggle | finished | `T-10`–`T-11` |
-| | Phase 3 / Wave 3.1: Real-Hardware Profiling Gate [LOCAL] | not started | `T-12` (Go/No-Go gate for Tier C) |
-| | Phase 4 / Wave 4.1: Tier C C++ GDExtension Spike & Core Port (Contingency) | not started | `T-13`–`T-14` (only if Phase 3 fails) |
-| | Phase 4 / Wave 4.2: Tier C Packaging, Parity & Docs (Contingency) | not started | `T-15` (only if Phase 3 fails) |
+| | Phase 3 / Wave 3.1: Real-Hardware Profiling Gate [LOCAL] | done | `T-12` PASS on GTX 1060 6GB + i5-6600K (16-car race `Ultra GPU` 7.30 ms / 92.7 FPS uncapped; pursuit 16 cars 59.3 FPS / 80.3 FPS uncapped; peak CPU core 61.8%; shuffle hitch 91 ms) |
+| | Phase 4 / Wave 4.1: Tier C C++ GDExtension Spike & Core Port (Contingency) | cancelled | Skipped — Phase 3 Go/No-Go gate passed |
+| | Phase 4 / Wave 4.2: Tier C Packaging, Parity & Docs (Contingency) | cancelled | Skipped — Phase 3 Go/No-Go gate passed |
 | | | | |
 | Single Real-Car Audio Upgrade | | | `.planning/real-audio-upgrade/` — Queued after `cpu-gpu-perf-scaling`; single real WAV bank, strip toy/metal packs, ffmpeg slice/prep script, dual-layer RPM + SFX |
 | | Phase 1 / Wave 1.1: Strip soundPack from Contracts, Loaders & Bridge | not started | `T-01`–`T-02` |

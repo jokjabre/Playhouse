@@ -797,6 +797,10 @@ func _compute_viewport_aspect() -> float:
 
 
 func _get_viewport_size_safe() -> Vector2:
+	if DisplayServer.get_name() != "headless":
+		var win_sz: Vector2i = DisplayServer.window_get_size()
+		if win_sz.x > 1 and win_sz.y > 1:
+			return Vector2(float(win_sz.x), float(win_sz.y))
 	var vp := get_viewport()
 	if vp != null:
 		var sz: Vector2 = vp.get_visible_rect().size

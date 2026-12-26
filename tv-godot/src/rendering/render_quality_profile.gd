@@ -211,7 +211,7 @@ static func _apply_cpu_budget(p: RenderQualityProfile, is_mobile_tv: bool) -> vo
 	p.default_fps_cap = 0
 	if p.level_index == LEVEL_ULTRA_LOW:
 		p.physics_hz = 60.0
-		p.max_physics_substeps = 3
+		p.max_physics_substeps = 2 if is_mobile_tv else 3
 		p.ai_tick_divider = 3
 		p.max_active_cars = 8
 	elif p.level_index == LEVEL_PERFORMANCE:
@@ -306,9 +306,11 @@ static func compute_effective_scale(
 	if max_3d_pixels <= 0 or viewport_size.x <= 1.0 or viewport_size.y <= 1.0:
 		return safe_base
 	var native_pixels: float = viewport_size.x * viewport_size.y
-	if native_pixels <= float(max_3d_pixels):
-		return safe_base
-	var cap_scale: float = sqrt(float(max_3d_pixels) / native_pixels)
+	var pixel_cap_scale: float = minf(1.0, sqrt(float(max_3d_pixels) / native_pixels))
 	if native_pixels > float(MOBILE_TV_MAX_3D_PIXELS):
-		return clampf(minf(safe_base, cap_scale * minf(safe_base, 1.0)), MIN_EFFECTIVE_SCALE, 1.0)
-	return clampf(minf(safe_base, cap_scale), MIN_EFFECTIVE_SCALE, 1.0)
+		return clampf(minf(safe_base, pixel_cap_scale * minf(safe_base, 1.0)), MIN_EFFECTIVE_SCALE, 1.0)
+	var eff: float = minf(safe_base, pixel_cap_scale)
+	var target_min_pixels: float = float(LOW_END_TV_MAX_3D_PIXELS) * 0.42
+	if safe_base < 1.0 and native_pixels * eff * eff < target_min_pixels:
+		eff = minf(pixel_cap_scale, sqrt(target_min_pixels / native_pixels))
+	return clampf(eff, MIN_EFFECTIVE_SCALE, 1.0)

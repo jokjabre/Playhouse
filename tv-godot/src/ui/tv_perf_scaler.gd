@@ -68,11 +68,19 @@ func _ready() -> void:
 	quality_profile_changed.emit(_current_profile)
 
 
+func _get_physical_viewport_size(vp: Viewport) -> Vector2:
+	if DisplayServer.get_name() != "headless":
+		var win_sz: Vector2i = DisplayServer.window_get_size()
+		if win_sz.x > 1 and win_sz.y > 1:
+			return Vector2(float(win_sz.x), float(win_sz.y))
+	return vp.get_visible_rect().size
+
+
 func _on_viewport_size_changed() -> void:
 	var vp := get_viewport()
 	if vp == null:
 		return
-	var vp_size: Vector2 = vp.get_visible_rect().size
+	var vp_size: Vector2 = _get_physical_viewport_size(vp)
 	if vp_size != _last_viewport_size and vp_size.x > 1.0 and vp_size.y > 1.0:
 		_last_viewport_size = vp_size
 		_apply_profile_to_viewport()
@@ -357,7 +365,7 @@ func _apply_profile_to_viewport() -> void:
 	var vp := get_viewport() if is_inside_tree() else null
 	if vp == null:
 		return
-	var vp_size: Vector2 = vp.get_visible_rect().size
+	var vp_size: Vector2 = _get_physical_viewport_size(vp)
 	_last_viewport_size = vp_size
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	var eff_scale: float = get_effective_viewport_scale(vp_size)

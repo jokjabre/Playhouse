@@ -19,6 +19,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_config_sanitization_and_gravity(assert_fn)
 	_test_prevent_fall_off_track_and_jump_gap_exception(assert_fn)
 	_test_collision_pose_sync_and_forward_separation(assert_fn)
+	_test_worker_thread_pool_physics_parity(assert_fn)
 	_test_performance_200_ticks_10_cars(assert_fn)
 
 
@@ -1066,3 +1067,61 @@ func _test_collision_pose_sync_and_forward_separation(assert_fn: Callable) -> vo
 	var expected_a := TrackGeometry.sample_track_at_s(course, a.s)
 	var expected_a_pos: Vector3 = expected_a.pos + expected_a.right * a.lateral + expected_a.normal * (0.02 + a.normal_offset)
 	assert_fn.call(a.pos.distance_to(expected_a_pos) < 0.05, "Low-speed trailing car world pos syncs immediately")
+
+
+func _test_worker_thread_pool_physics_parity(assert_fn: Callable) -> void:
+	var course := TrackGenerator.generate_course("mixed", null, 6, 442299, 1)
+	var player := CarPresets.default_player_car()
+	var cfg := PhysicsConfig.get_default_config()
+
+	var racers_seq := StartingGrid.create_starting_grid(course, player, 12, false)
+	var racers_par := StartingGrid.create_starting_grid(course, player, 12, false)
+	var sim_seq := SimulationStep.new()
+	var sim_par := SimulationStep.new()
+	sim_seq.parallel_physics_enabled = false
+	sim_par.parallel_physics_enabled = true
+
+	var p_seq := SimulationStep.SubStepParams.new()
+	p_seq.racers = racers_seq
+	p_seq.course = course
+	p_seq.physics_config = cfg
+	p_seq.auto_pilot = true
+	p_seq.sub_dt = 1.0 / 60.0
+	p_seq.ai_tick_divider = 2
+	p_seq.race_time = 0.0
+
+	var p_par := SimulationStep.SubStepParams.new()
+	p_par.racers = racers_par
+	p_par.course = course
+	p_par.physics_config = cfg
+	p_par.auto_pilot = true
+	p_par.sub_dt = 1.0 / 60.0
+	p_par.ai_tick_divider = 2
+	p_par.race_time = 0.0
+
+	for _tick in range(120):
+		p_seq.race_time += p_seq.sub_dt
+		p_par.race_time += p_par.sub_dt
+		sim_seq.step_sub_step(p_seq)
+		sim_par.step_sub_step(p_par)
+
+	var max_s_diff: float = 0.0
+	var max_lat_diff: float = 0.0
+	var max_spd_diff: float = 0.0
+	var max_pos_diff: float = 0.0
+	var air_mismatch: int = 0
+	for i in range(12):
+		var a := racers_seq[i] as StartingGrid.GridRacerState
+		var b := racers_par[i] as StartingGrid.GridRacerState
+		max_s_diff = maxf(max_s_diff, absf(a.s - b.s))
+		max_lat_diff = maxf(max_lat_diff, absf(a.lateral - b.lateral))
+		max_spd_diff = maxf(max_spd_diff, absf(a.speed - b.speed))
+		max_pos_diff = maxf(max_pos_diff, a.pos.distance_to(b.pos))
+		if a.airborne != b.airborne:
+			air_mismatch += 1
+
+	assert_fn.call(max_s_diff < 1e-4, "WorkerThreadPool parity s diff=%f (< 1e-4)" % max_s_diff)
+	assert_fn.call(max_lat_diff < 1e-4, "WorkerThreadPool parity lateral diff=%f (< 1e-4)" % max_lat_diff)
+	assert_fn.call(max_spd_diff < 1e-4, "WorkerThreadPool parity speed diff=%f (< 1e-4)" % max_spd_diff)
+	assert_fn.call(max_pos_diff < 1e-3, "WorkerThreadPool parity pos diff=%f (< 1e-3)" % max_pos_diff)
+	assert_fn.call(air_mismatch == 0, "WorkerThreadPool parity airborne mismatch=%d (== 0)" % air_mismatch)

@@ -31,17 +31,10 @@ static func _compute_pack_metrics(
 				var ds: float = spatial_index.racer_s[other_idx] - racer.s
 				if ds > 9.0:
 					break
-				var other: StartingGrid.GridRacerState = grid[other_idx]
-				if other == null:
-					continue
 				if (
 					ds > 1.5
-					and not other.airborne
-					and not other.in_water
-					and not other.in_ocean
-					and not other.respawning
-					and not other.waiting_to_start
-					and absf(other.lateral - racer.lateral) < 0.9
+					and spatial_index.racer_draft_eligible[other_idx] != 0
+					and absf(spatial_index.racer_lateral[other_idx] - racer.lateral) < 0.9
 				):
 					racer.drafting = true
 					break

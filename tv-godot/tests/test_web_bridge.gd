@@ -766,3 +766,17 @@ func _test_2axis_profile_matrix_and_gpu_detect(assert_fn: Callable) -> void:
 		assert_fn.call(is_equal_approx(float(dp.get("visMs", -1.0)), 0.6), "diagnostics.visMs averages recorded frames")
 		assert_fn.call(int(dp.get("substeps", -1)) == 2, "diagnostics.substeps averages recorded frames")
 		assert_fn.call(dp.has("gpuTier") and dp.has("cpuBudget"), "diagnostics includes gpuTier and cpuBudget keys")
+
+	# Physical-pixel scaling preserves crispness on 600p while capping 1080p/4K.
+	var scale_600p := RenderQualityProfile.compute_effective_scale(
+		Vector2(1024.0, 600.0), 0.48, RenderQualityProfile.LOW_END_TV_MAX_3D_PIXELS
+	)
+	var scale_1080p := RenderQualityProfile.compute_effective_scale(
+		Vector2(1920.0, 1080.0), 0.48, RenderQualityProfile.LOW_END_TV_MAX_3D_PIXELS
+	)
+	var scale_4k := RenderQualityProfile.compute_effective_scale(
+		Vector2(3840.0, 2160.0), 1.0, RenderQualityProfile.MOBILE_TV_MAX_3D_PIXELS
+	)
+	assert_fn.call(scale_600p >= 0.60 and scale_600p <= 0.72, "600p tablet tv-low scale stays balanced (0.60..0.72), got %.3f" % scale_600p)
+	assert_fn.call(absf(scale_1080p - 0.48) < 0.02, "1080p tv-low scale stays near 0.48, got %.3f" % scale_1080p)
+	assert_fn.call(scale_4k <= 0.51, "4K mobile TV caps 3D scale to <= 0.51, got %.3f" % scale_4k)

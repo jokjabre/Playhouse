@@ -259,6 +259,24 @@ Derived TS and GDScript modules read directly from
   reset it on round reset (`ShowDirector.reset_round`) so fixed-step
   FPS invariance stays exact.
 
+### Android Threading & Physical Viewport Scaling Quirks
+
+- **Android `thread_model` crash:** Godot 4.4's Android
+  `DisplayServer` does not support the separate render thread
+  (`rendering/driver/threads/thread_model=2`) and crashes on startup
+  (`SIGSEGV`). Keep the default thread model and use
+  `WorkerThreadPool` on pure `RefCounted` physics passes instead
+  (gated off on Web and single-core hosts), keeping cross-racer reads
+  isolated to snapshot arrays inside `SpatialIndex`.
+- **Physical size under `canvas_items` stretch:**
+  `Viewport.get_visible_rect().size` reports the logical base size
+  rather than the physical window buffer. When computing
+  `Viewport.scaling_3d_scale` pixel ceilings or logging 3D dimensions
+  in `TvPerfScaler` / `PerfProfilerOverlay`, use
+  `DisplayServer.window_get_size()` (when non-headless and valid) so
+  low-resolution Android devices are neither over-downscaled nor
+  misreported.
+
 ## 5. World Building Prop Pipeline & Export Templates
 
 ### Full Standard Templates During Development
