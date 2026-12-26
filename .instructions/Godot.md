@@ -32,6 +32,8 @@ Before running Godot commands, detect the environment with
   - `./docker/godot-android/render-preview.sh`
   - `./docker/godot-android/build-web.sh`
   - `./docker/godot-android/build-apk.sh`
+  - `./docker/godot-android/build-receiver-apk.sh`
+  - `./docker/godot-android/build-linux-host.sh` (uses `docker/pc-host/` image `playhouse-pc-host`)
 - No-Docker Linux Sandbox (`docker info` fails / unavailable):
   - `./scripts/gis-godot.sh setup`
   - `./scripts/gis-godot.sh test`
@@ -43,7 +45,7 @@ Before running Godot commands, detect the environment with
   `/tmp` via `XDG_DATA_HOME=/tmp/godot-xdg`.
   - Never hardcode `/tmp` paths into
     `tv-godot/export_presets.cfg`, `tv-godot/project.godot`, or `docker/`.
-- Never commit `public/godot/` or `tv-godot/.godot/`.
+- Never commit `public/godot/`, `tv-godot/.godot/`, or `tv-godot/gdext/playhouse_stream/bin/`.
 
 ### Cross-Runtime Asset Packaging
 
@@ -99,6 +101,13 @@ Skip unit testing for:
 - update checkers
 - performance budgets
 - trivial math/entity getters
+
+### Native Streaming Host (`playhouse_stream` / `StreamHostController`)
+
+- Always detach and close `libdatachannel` `PeerConnection` / `DataChannel` / `Track` objects **outside** mutexes (`DetachedSession` + `close_detached()` in `webrtc_session.cpp`) to avoid callback deadlocks on viewer replacement.
+- Match incoming Unified Plan offer `mid` values and dynamic H.264/Opus payload types (preferring Constrained Baseline `packetization-mode=1` for broad mobile HW decode) rather than hardcoding `video`/`audio` or static payload types.
+- Link `libdatachannel` statically (`LibDataChannel::LibDataChannelStatic`), set `$ORIGIN` RPATH on bundled `.so` files, and never export `LD_LIBRARY_PATH` in `run-playhouse-host.sh` so container libs do not shadow host Vulkan/GPU drivers.
+- Convert `BGRA` viewport readbacks in C++/FFmpeg `sws_scale` via `push_bgra_frame()` rather than per-pixel GDScript loops.
 
 ### Headless CLI Hang Safeguard
 

@@ -31,7 +31,7 @@
 | | Phase 1 / Wave 1.3: Native Godot Host Integration, WS Bridge & Linux Packaging | finished | `T-06`–`T-08` |
 | | Phase 1 / Wave 1.4: Thin Native Android 32/64-bit Receiver APK | finished | `T-09`–`T-11` |
 | | Phase 1 / Wave 1.5: Web Host Signaling Upgrade & Install Software Hub | finished | `T-12`–`T-13` |
-| | Phase 1 / Wave 1.6: Live Hardware Verification [LOCAL] & Interactive Relic Sweep | started | `T-14`–`T-15` |
-| | Phase 2: Unified Godot Host UI & React-Studio Retirement | not started | Deferred milestone — needs dedicated UI rethink & `/draft` before execution |
+| | Phase 1 / Wave 1.6: Live Hardware Verification [LOCAL] & Interactive Relic Sweep | done | `T-14` live GTX 1060 NVENC → K07PRO `720p60` `58.4 FPS` / `2–7 ms` RTT; `T-15` relic sweep & reference sync |
+| | Phase 2: Unified Godot Host UI & React-Studio Retirement | not started | Deferred milestone — needs dedicated UI rethink & `/draft`; borderline removal candidates kept for Phase 2 (`Vite /__stream`, Web viewport recorder, legacy Godot TV overlays) |
 | | Phase 3: Android Host Hardware Streaming | not started | Deferred milestone — Android MediaCodec HW encode in `playhouse_stream` |
 | | Phase 4: Windows PC Host CI & Packaging | not started | Deferred milestone — Windows CI/MSVC packaging when testable |

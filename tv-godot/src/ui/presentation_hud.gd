@@ -1,4 +1,6 @@
 class_name PresentationHud extends Control
+## Phase 2+ removal candidate: legacy TV overlays (presentation_hud.gd, scene_picker_overlay.gd, qr_overlay.gd)
+## may be replaced/removed when unified Godot Host UI lands in Phase 2.
 ## 4K-crisp 10-foot TV Presentation HUD:
 ## - Auto-hiding top-left preset badge
 ## - Compact top-right QR/room-code pill

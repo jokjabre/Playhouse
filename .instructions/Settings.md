@@ -24,7 +24,8 @@ Surfaces:
   (Stage & Look, Event & Finale, Toy Box, Camera & Drive)
   plus `?dev=1`-gated Dev Lab
 - **Settings & TV / Devices Modal:** device preferences, remote
-  pairing, Send to TV, TV Auto-Variety, Auto-Hide HUD, APK download
+  pairing, Send to TV, TV Auto-Variety, Auto-Hide HUD, **Install Software** hub
+  (`src/ui/settings/InstallSoftwareSection.tsx`) and local WS Studio bridge (`?host=ws://`)
 - **3D Garage Showroom:** single car & pack editor on spinning turntable
 
 Do not create a second home for an existing setting.

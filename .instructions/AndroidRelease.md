@@ -65,6 +65,10 @@ Later tags update in place.
 docker build -t playhouse-godot-android docker/godot-android
 ./docker/godot-android/run-tests.sh
 ./docker/godot-android/build-apk.sh
+./docker/godot-android/build-receiver-apk.sh
+
+docker build -t playhouse-pc-host docker/pc-host
+./docker/godot-android/build-linux-host.sh
 ```
 
 To bake Firebase Phone Remote pairing into a local build, export

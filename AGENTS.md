@@ -1,15 +1,16 @@
 # Repository Rules
 
-tv-godot/ (Godot 4.4) is the single 3D engine for Android TV and Web PWA.
+tv-godot/ (Godot 4.4) is the single 3D engine for Linux PC Host, Android TV, and Web PWA.
+apps/android-receiver/ is the isolated thin universal 32/64-bit Kotlin Android Receiver.
 Root PWA (`src/`) is layered TypeScript/React; no 3D/physics logic lives there.
 
 ## Hard Rules
 
 - Zero Three.js in `src/`. No duplicate 3D/physics in TypeScript.
 - `types/`, `entities/`, `storage/`, `cloud/`,
-  `src/godot/godotBridge.ts` must NEVER import react.
+  `src/godot/godotBridge.ts`, `src/godot/wsBridgeClient.ts` must NEVER import react.
   - Headless, testable in Node.
-- `RemoteControllerView` / `/?remote=CODE` must NEVER
+- `RemoteControllerView` / `/?remote=CODE` and `StreamReceiverView` / `/?watch` must NEVER
   import GodotViewport, load `playhouse.js`,
   or download Godot WASM/PCK assets.
 - UI (`src/ui/`) is presentation-only.
@@ -85,7 +86,7 @@ Never save without approval. Stay silent if nothing qualifies.
 Read the referenced file when its trigger applies.
 
 - Touching `tv-godot/**`, `contracts/**`, `public/godot/**`,
-  `docker/godot-android/**`, `scripts/gis-godot.sh`, `src/godot/**`,
+  `docker/godot-android/**`, `docker/pc-host/**`, `scripts/gis-godot.sh`, `src/godot/**`,
   or any 3D/vehicle/track/camera/audio/shader/export work → `.instructions/Godot.md`
 - Designing vehicles/assets, modifying `CarMeshBuilder` /
   `CarChassisCatalog` / `car_paint.gdshader` / MultiMesh batching,
@@ -95,7 +96,8 @@ Read the referenced file when its trigger applies.
   or cross-runtime schema/bridge field → `.instructions/Extending.md`
 - Adding or modifying a Studio/UI setting/control,
   or changing React ↔ Godot settings wiring → `.instructions/Settings.md`
-- Building, signing, or releasing the Android TV APK, or configuring
+- Building, signing, or releasing the Android TV APK or thin Android Receiver APK
+  (`apps/android-receiver/**`, `playhouse-receiver.apk`), or configuring
   GitHub Actions secrets/variables → `.instructions/AndroidRelease.md`
 - Modifying finale controllers/runtime, finale track geometry,
   Show Mode transitions, finale-camera handoff, or the splashdown

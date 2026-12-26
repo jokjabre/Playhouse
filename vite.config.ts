@@ -623,6 +623,7 @@ function godotStaticGzipBuildPlugin(): Plugin {
   };
 }
 
+// Phase 2+ removal candidate: kept for offline Web-to-Web dev fallback signaling (/__stream/*).
 function lanStreamSignalingPlugin(): Plugin {
   interface StreamRoom {
     code: string;

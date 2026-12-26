@@ -1,0 +1,363 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+GODOT_IMAGE="${PLAYHOUSE_GODOT_IMAGE:-playhouse-godot-android}"
+HOST_IMAGE="${PLAYHOUSE_HOST_IMAGE:-playhouse-pc-host}"
+PORT="${PORT:-3000}"
+
+BUILD_WEB=true
+BUILD_HOST=true
+BUILD_RECEIVER=true
+RUN_WEB=false
+RUN_HOST=false
+INSTALL_RECEIVER=false
+HEADLESS=false
+OPEN_BROWSER=true
+SERVER_PID=""
+
+usage() {
+  cat <<EOF
+Usage: ./scripts/rebuild [options]
+
+Rebuilds all 3 Phase 1 Playhouse targets by default:
+  1. Web App (public/godot/ + dist/)
+  2. Linux PC Host (build/linux-host/ + playhouse-host-linux-x86_64.tar.gz)
+  3. Android Receiver APK (playhouse-receiver.apk)
+
+Options:
+  --run-web            Open the Web App in the browser (connects to native Host
+                       at :9480/?host=ws://localhost:9482 when combined with
+                       --run-host; otherwise starts Vite dev server on :${PORT})
+  --run-host           Start the native Linux PC Host (run-playhouse-host.sh)
+  --install-receiver   Install playhouse-receiver.apk on connected adb device(s)
+                       (skips cleanly if adb is missing or no device is attached)
+  --no-build           Skip all builds (use with --run-* / --install-receiver)
+  --skip-web           Skip rebuilding the Web App
+  --skip-host          Skip rebuilding the Linux PC Host
+  --skip-receiver      Skip rebuilding the Android Receiver APK
+  --headless           Pass --headless to the Linux PC Host with --run-host
+  --port <port>        Port for standalone --run-web dev server (default: ${PORT})
+  --no-open            Do not automatically open the browser
+  -h, --help           Show this help message
+EOF
+}
+
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --run-web)
+        RUN_WEB=true
+        shift
+        ;;
+      --run-host)
+        RUN_HOST=true
+        shift
+        ;;
+      --install-receiver)
+        INSTALL_RECEIVER=true
+        shift
+        ;;
+      --no-build)
+        BUILD_WEB=false
+        BUILD_HOST=false
+        BUILD_RECEIVER=false
+        shift
+        ;;
+      --skip-web)
+        BUILD_WEB=false
+        shift
+        ;;
+      --skip-host)
+        BUILD_HOST=false
+        shift
+        ;;
+      --skip-receiver)
+        BUILD_RECEIVER=false
+        shift
+        ;;
+      --headless)
+        HEADLESS=true
+        shift
+        ;;
+      --port)
+        if [[ $# -lt 2 || -z "${2:-}" ]]; then
+          echo "ERROR: --port requires a value." >&2
+          exit 1
+        fi
+        PORT="$2"
+        shift 2
+        ;;
+      --no-open)
+        OPEN_BROWSER=false
+        shift
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      *)
+        echo "ERROR: Unknown option: $1" >&2
+        usage >&2
+        exit 1
+        ;;
+    esac
+  done
+}
+
+run_as_user() {
+  if [[ "${EUID}" -eq 0 && -n "${SUDO_USER:-}" ]]; then
+    sudo -u "${SUDO_USER}" -- env "PATH=${PATH}" "DISPLAY=${DISPLAY:-}" "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}" "$@"
+  else
+    "$@"
+  fi
+}
+
+fix_ownership() {
+  if [[ "${EUID}" -eq 0 && -n "${SUDO_USER:-}" ]]; then
+    local group_name
+    group_name="$(id -gn "${SUDO_USER}")"
+    for target in "$@"; do
+      if [[ -e "${target}" ]]; then
+        chown -R "${SUDO_USER}:${group_name}" "${target}"
+      fi
+    done
+  fi
+}
+
+ensure_docker_running() {
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "ERROR: docker is not installed or not on PATH." >&2
+    exit 1
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    echo "ERROR: Docker daemon is not running. Start Docker and try again." >&2
+    exit 1
+  fi
+}
+
+ensure_docker_image() {
+  local image="$1"
+  local context="$2"
+  if ! docker image inspect "${image}" >/dev/null 2>&1; then
+    echo "==> Building Docker image '${image}' from ${context}..."
+    docker build -t "${image}" "${context}"
+  fi
+}
+
+ensure_node_deps() {
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "ERROR: npm is not installed or not on PATH." >&2
+    exit 1
+  fi
+  if [[ ! -d "${REPO_ROOT}/node_modules" ]]; then
+    echo "==> Installing Node dependencies..."
+    if [[ -f "${REPO_ROOT}/package-lock.json" ]]; then
+      run_as_user npm ci
+    else
+      run_as_user npm install
+    fi
+  fi
+}
+
+open_browser_url() {
+  local url="$1"
+  if [[ "${OPEN_BROWSER}" != "true" ]]; then
+    return 0
+  fi
+  if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+    return 0
+  fi
+  if command -v xdg-open >/dev/null 2>&1; then
+    run_as_user xdg-open "${url}" >/dev/null 2>&1 &
+  fi
+}
+
+wait_for_url() {
+  local url="$1"
+  local pid="${2:-}"
+  local label="$3"
+  for _ in $(seq 1 40); do
+    if [[ -n "${pid}" ]] && ! kill -0 "${pid}" >/dev/null 2>&1; then
+      echo "ERROR: ${label} exited unexpectedly." >&2
+      return 1
+    fi
+    if command -v curl >/dev/null 2>&1 && curl -fsS -o /dev/null "${url}" 2>/dev/null; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "WARNING: Timed out waiting for ${url}; continuing anyway." >&2
+  return 0
+}
+
+build_web() {
+  echo ""
+  echo "==> [1/3] Rebuilding Web App (Godot Web export + React dist/)..."
+  ensure_docker_image "${GODOT_IMAGE}" "${REPO_ROOT}/docker/godot-android"
+  "${REPO_ROOT}/docker/godot-android/build-web.sh"
+  ensure_node_deps
+  run_as_user npm run build
+  fix_ownership "${REPO_ROOT}/public/godot" "${REPO_ROOT}/tv-godot/.godot" "${REPO_ROOT}/dist"
+}
+
+build_linux_host() {
+  echo ""
+  echo "==> [2/3] Rebuilding Linux PC Host..."
+  ensure_docker_image "${GODOT_IMAGE}" "${REPO_ROOT}/docker/godot-android"
+  ensure_docker_image "${HOST_IMAGE}" "${REPO_ROOT}/docker/pc-host"
+  "${REPO_ROOT}/docker/godot-android/build-linux-host.sh"
+  fix_ownership \
+    "${REPO_ROOT}/build/linux-host" \
+    "${REPO_ROOT}/playhouse-host-linux-x86_64.tar.gz" \
+    "${REPO_ROOT}/tv-godot/gdext/playhouse_stream/bin" \
+    "${REPO_ROOT}/tv-godot/.godot"
+}
+
+build_receiver_apk() {
+  echo ""
+  echo "==> [3/3] Rebuilding Android Receiver APK..."
+  ensure_docker_image "${GODOT_IMAGE}" "${REPO_ROOT}/docker/godot-android"
+  "${REPO_ROOT}/docker/godot-android/build-receiver-apk.sh"
+  fix_ownership "${REPO_ROOT}/playhouse-receiver.apk" "${REPO_ROOT}/apps/android-receiver/.gradle" "${REPO_ROOT}/apps/android-receiver/app/build"
+}
+
+install_receiver_if_connected() {
+  local apk="${REPO_ROOT}/playhouse-receiver.apk"
+  if [[ ! -s "${apk}" ]]; then
+    echo "ERROR: ${apk} not found. Run without --no-build/--skip-receiver first." >&2
+    exit 1
+  fi
+  if ! command -v adb >/dev/null 2>&1; then
+    echo "==> Skipping receiver install: adb not found on PATH."
+    return 0
+  fi
+
+  local devices=()
+  while IFS= read -r serial; do
+    [[ -n "${serial}" ]] && devices+=("${serial}")
+  done < <(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }')
+
+  if [[ "${#devices[@]}" -eq 0 ]]; then
+    echo "==> No connected adb devices found; skipping receiver install."
+    return 0
+  fi
+
+  for serial in "${devices[@]}"; do
+    echo "==> Installing playhouse-receiver.apk on ${serial}..."
+    local output=""
+    if output="$(adb -s "${serial}" install -r "${apk}" 2>&1)"; then
+      echo "    Installed on ${serial}."
+    elif grep -q "INSTALL_FAILED_UPDATE_INCOMPATIBLE" <<<"${output}"; then
+      echo "    Signature mismatch (temporary keystore rotated); reinstalling cleanly on ${serial}..."
+      adb -s "${serial}" uninstall com.playhouse.receiver >/dev/null 2>&1 || true
+      adb -s "${serial}" install "${apk}"
+      echo "    Reinstalled cleanly on ${serial}."
+    else
+      echo "${output}" >&2
+      echo "ERROR: Failed to install playhouse-receiver.apk on ${serial}." >&2
+      exit 1
+    fi
+  done
+}
+
+cleanup() {
+  if [[ -n "${SERVER_PID}" ]] && kill -0 "${SERVER_PID}" >/dev/null 2>&1; then
+    kill "${SERVER_PID}" >/dev/null 2>&1 || true
+    wait "${SERVER_PID}" 2>/dev/null || true
+  fi
+}
+
+run_host_process() {
+  local launcher="${REPO_ROOT}/build/linux-host/run-playhouse-host.sh"
+  if [[ ! -x "${launcher}" ]]; then
+    echo "ERROR: ${launcher} not found or not executable. Run without --no-build/--skip-host first." >&2
+    exit 1
+  fi
+
+  local host_args=()
+  if [[ "${HEADLESS}" == "true" ]]; then
+    host_args+=(--headless)
+  fi
+
+  if [[ "${RUN_WEB}" == "true" ]]; then
+    local studio_url="http://localhost:9480/?host=ws://localhost:9482"
+    local watch_url="http://localhost:9480/?watch"
+    echo ""
+    echo "==> Starting Linux PC Host (${host_args[*]:-windowed})..."
+    run_as_user "${launcher}" "${host_args[@]}" &
+    SERVER_PID=$!
+    wait_for_url "http://localhost:9480/api/stream/info" "${SERVER_PID}" "Linux PC Host"
+    echo ""
+    echo "============================================================"
+    echo "  Playhouse Native Host + Web Studio running!"
+    echo "  Studio (WS):   ${studio_url}"
+    echo "  Web Receiver:  ${watch_url}"
+    echo "  Press Ctrl+C to stop."
+    echo "============================================================"
+    echo ""
+    open_browser_url "${studio_url}"
+    wait "${SERVER_PID}"
+  else
+    echo ""
+    echo "==> Starting Linux PC Host (${host_args[*]:-windowed})..."
+    exec "${launcher}" "${host_args[@]}"
+  fi
+}
+
+run_web_dev_server() {
+  ensure_node_deps
+  local local_url="http://localhost:${PORT}"
+  echo ""
+  echo "==> Starting Vite dev server on ${local_url}..."
+  run_as_user npm run dev -- --host 0.0.0.0 --port "${PORT}" &
+  SERVER_PID=$!
+  wait_for_url "${local_url}" "${SERVER_PID}" "Vite dev server"
+  echo ""
+  echo "============================================================"
+  echo "  Playhouse Web App running!"
+  echo "  PWA Studio:        ${local_url}"
+  echo "  Godot Standalone:  ${local_url}/godot/playhouse.html"
+  echo "  Press Ctrl+C to stop."
+  echo "============================================================"
+  echo ""
+  open_browser_url "${local_url}"
+  wait "${SERVER_PID}"
+}
+
+main() {
+  parse_args "$@"
+  cd "${REPO_ROOT}"
+  trap cleanup INT TERM EXIT
+
+  if [[ "${BUILD_WEB}" == "true" || "${BUILD_HOST}" == "true" || "${BUILD_RECEIVER}" == "true" ]]; then
+    ensure_docker_running
+  fi
+
+  if [[ "${BUILD_WEB}" == "true" ]]; then
+    build_web
+  fi
+  if [[ "${BUILD_HOST}" == "true" ]]; then
+    build_linux_host
+  fi
+  if [[ "${BUILD_RECEIVER}" == "true" ]]; then
+    build_receiver_apk
+  fi
+
+  if [[ "${INSTALL_RECEIVER}" == "true" ]]; then
+    install_receiver_if_connected
+  fi
+
+  if [[ "${RUN_HOST}" == "true" ]]; then
+    run_host_process
+  elif [[ "${RUN_WEB}" == "true" ]]; then
+    run_web_dev_server
+  else
+    echo ""
+    echo "==> Done."
+  fi
+}
+
+main "$@"

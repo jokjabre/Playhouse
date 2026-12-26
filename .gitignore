@@ -51,11 +51,15 @@ temp/
 *.tmp
 *.bak
 
-# Android TV wrapper build outputs & signing keys
-android-tv/.gradle/
-android-tv/app/build/
-android-tv/local.properties
-android-tv/*.jks
+# Thin Android Receiver build outputs
+apps/android-receiver/.gradle/
+apps/android-receiver/app/build/
+apps/android-receiver/local.properties
+playhouse-receiver.apk
+
+# Linux PC Host native GDExtension & package outputs
+tv-godot/gdext/playhouse_stream/bin/
+playhouse-host-linux-x86_64.tar.gz
 
 # Godot 4 Android TV & Web build & cache artifacts
 tv-godot/.godot/

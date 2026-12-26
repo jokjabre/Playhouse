@@ -1,3 +1,4 @@
+// Phase 2+ removal candidate: Web-only canvas recording may be retired alongside React Studio.
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ViewportRecorderHandle } from '../godot/GodotViewport';
 import {
