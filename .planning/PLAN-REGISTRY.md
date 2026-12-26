@@ -32,6 +32,14 @@
 | | Phase 1 / Wave 1.4: Thin Native Android 32/64-bit Receiver APK | finished | `T-09`–`T-11` |
 | | Phase 1 / Wave 1.5: Web Host Signaling Upgrade & Install Software Hub | finished | `T-12`–`T-13` |
 | | Phase 1 / Wave 1.6: Live Hardware Verification [LOCAL] & Interactive Relic Sweep | done | `T-14` live GTX 1060 NVENC → K07PRO `720p60` `58.4 FPS` / `2–7 ms` RTT; `T-15` relic sweep & reference sync |
-| | Phase 2: Unified Godot Host UI & React-Studio Retirement | not started | Deferred milestone — needs dedicated UI rethink & `/draft`; borderline removal candidates kept for Phase 2 (`Vite /__stream`, Web viewport recorder, legacy Godot TV overlays) |
+| | Phase 2: Unified Godot Host UI & React-Studio Retirement | not started | Planned in `.planning/unified-godot-host-ui/` |
 | | Phase 3: Android Host Hardware Streaming | not started | Deferred milestone — Android MediaCodec HW encode in `playhouse_stream` |
 | | Phase 4: Windows PC Host CI & Packaging | not started | Deferred milestone — Windows CI/MSVC packaging when testable |
+| | | | |
+| Unified Godot Host UI & React-Studio Retirement | | | `.planning/unified-godot-host-ui/` — Bright Playful Toybox UI in Godot (6-group Play Deck + Deep Design Studio + gated Tuning Lab + 3D Garage + Unified Settings + `user://` Library & Community parity) & React-Studio / Bridge retirement into an ultra-thin static Web Portal |
+| | Phase 1 / Wave 1.1: Toybox Visual System, `user://` Library & Cloud Community Parity | not started | `T-01`–`T-03` |
+| | Phase 1 / Wave 1.2: Host UI Shell, Play HUD & Default Simple Mode (Toybox Deck) | not started | `T-04`–`T-06` |
+| | Phase 2 / Wave 2.1: Deep Design Studio Drawer & Settings-Gated Advanced Tuning Lab | not started | `T-07`–`T-08` |
+| | Phase 2 / Wave 2.2: Native 3D Garage Showroom, Unified Settings & Main Scene Integration | not started | `T-09`–`T-11` |
+| | Phase 3 / Wave 3.1: Ultra-Thin Static Web Portal & Legacy Retirement | not started | `T-12`–`T-13` |
+| | Phase 3 / Wave 3.2: Real-Hardware Live Verification [LOCAL] & Phase 2 Relic Sweep | not started | `T-14`–`T-15` |

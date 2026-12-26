@@ -52,7 +52,7 @@ If the user asked for a **plan** for a content fragment, follow
      settled, then produce the draft artifact.
    - In `conversational` mode, draft directly and list any open top-level
      questions.
-   - Present the draft as a reviewable artifact with `RequestFeedback: true`.
+   - Regardless of the mode, ALWAYS present the draft as a reviewable artifact with `RequestFeedback: true`.
 3. **Wait for explicit user agreement.**
    - Iterate on the draft artifact if the user requests changes or answers
      questions.
