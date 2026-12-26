@@ -167,7 +167,7 @@ std::string sanitize_dns_label(std::string_view raw) {
 // ---------------------------------------------------------------------------
 
 bool BoundedFrameRing::push(const uint8_t* rgba, size_t byte_count, int width, int height,
-                            int64_t pts_us, bool force_idr) {
+                            int64_t pts_us, bool force_idr, bool is_bgra) {
   if (!rgba || byte_count == 0 || width <= 0 || height <= 0) return false;
 
   std::lock_guard<std::mutex> lock(mutex_);
@@ -186,6 +186,7 @@ bool BoundedFrameRing::push(const uint8_t* rgba, size_t byte_count, int width, i
   slot.height = height;
   slot.pts_us = pts_us;
   slot.force_idr = force_idr || pending_idr_;
+  slot.is_bgra = is_bgra;
   slot.seq = next_seq_++;
   pending_idr_ = false;
 

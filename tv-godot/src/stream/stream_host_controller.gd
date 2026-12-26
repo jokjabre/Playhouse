@@ -420,18 +420,20 @@ func _on_async_frame_readback(
 	var expected_bytes := width * height * 4
 	if raw_data.size() < expected_bytes:
 		return
-	var rgba := raw_data
 	if is_bgra:
-		var img := Image.create_from_data(width, height, false, Image.FORMAT_RGBA8, raw_data.slice(0, expected_bytes))
-		var swapped := img.get_data()
+		if _stream_server.has_method(&"push_bgra_frame"):
+			_stream_server.call(&"push_bgra_frame", raw_data, width, height, pts_us)
+			return
+		var swapped := raw_data.slice(0, expected_bytes)
 		var idx := 0
 		while idx + 3 < swapped.size():
 			var b := swapped[idx]
 			swapped[idx] = swapped[idx + 2]
 			swapped[idx + 2] = b
 			idx += 4
-		rgba = swapped
-	_stream_server.call(&"push_rgba_frame", rgba, width, height, pts_us)
+		_stream_server.call(&"push_rgba_frame", swapped, width, height, pts_us)
+		return
+	_stream_server.call(&"push_rgba_frame", raw_data, width, height, pts_us)
 
 
 func _setup_audio_capture() -> void:
@@ -536,13 +538,16 @@ func _teardown_status_pill() -> void:
 
 
 func _detect_display_lan_ip() -> String:
+	var fallback_172 := ""
 	for raw_addr in IP.get_local_addresses():
 		var addr := str(raw_addr).strip_edges()
 		if addr.contains(":") or addr.begins_with("127.") or addr.begins_with("169.254."):
 			continue
-		if addr.begins_with("10.") or addr.begins_with("192.168.") or addr.begins_with("172."):
+		if addr.begins_with("192.168.") or addr.begins_with("10."):
 			return addr
-	return "127.0.0.1"
+		if addr.begins_with("172.") and fallback_172.is_empty():
+			fallback_172 = addr
+	return fallback_172 if not fallback_172.is_empty() else "127.0.0.1"
 
 
 func _refresh_status_pill() -> void:

@@ -8,7 +8,7 @@ APK_NAME="${RECEIVER_APK_NAME:-playhouse-receiver.apk}"
 APK_NAME="$(basename "${APK_NAME}")"
 
 # Re-exec inside Docker when gradle/java/android-sdk aren't available locally.
-if ! command -v gradle >/dev/null 2>&1 || ! command -v apksigner >/dev/null 2>&1; then
+if ! command -v gradle >/dev/null 2>&1 || [[ ! -x "${ANDROID_HOME:-/opt/android-sdk}/build-tools/34.0.0/apksigner" ]]; then
   docker_args=()
   for var in \
     ANDROID_KEYSTORE_PASS \
@@ -108,5 +108,5 @@ fi
 
 OUT_APK="/workspace/${APK_NAME}"
 cp -f "${BUILT_APK}" "${OUT_APK}"
-apksigner verify --verbose --print-certs "${OUT_APK}"
+"${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --verbose --print-certs "${OUT_APK}"
 echo "==> Built Receiver APK successfully: ${OUT_APK} ($(du -h "${OUT_APK}" | cut -f1))"

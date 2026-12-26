@@ -11,6 +11,7 @@ ARCHIVE_NAME="${HOST_ARCHIVE_NAME:-playhouse-host-linux-x86_64.tar.gz}"
 if ! command -v godot >/dev/null 2>&1 || ! command -v cmake >/dev/null 2>&1 || ! command -v patchelf >/dev/null 2>&1; then
   exec docker run --rm --init \
     -v "${REPO_ROOT}:/workspace" \
+    -v "playhouse-stream-build:/tmp/playhouse_stream_build" \
     -e "HOST_ARCHIVE_NAME=${ARCHIVE_NAME}" \
     -e "GODOT_TIMEOUT_SEC=${GODOT_TIMEOUT_SEC:-300}" \
     -e "SKIP_WEB_DIST=${SKIP_WEB_DIST:-0}" \
@@ -48,7 +49,10 @@ if [[ -z "${BUILT_SO}" ]]; then
   echo "ERROR: Failed to locate built libplayhouse_stream.linux.x86_64.so" >&2
   exit 1
 fi
-cp -f "${BUILT_SO}" "${GDEXT_BIN_DIR}/libplayhouse_stream.linux.x86_64.so"
+TARGET_SO="${GDEXT_BIN_DIR}/libplayhouse_stream.linux.x86_64.so"
+if [[ "$(readlink -f "${BUILT_SO}")" != "$(readlink -f "${TARGET_SO}")" ]]; then
+  cp -f "${BUILT_SO}" "${TARGET_SO}"
+fi
 
 echo "==> 2/5 Importing Godot project & exporting Linux PC Host..."
 rm -rf "${STAGE_DIR}"
@@ -71,7 +75,7 @@ bundle_deps() {
     local base
     base="$(basename "${dep}")"
     case "${base}" in
-      libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|libgcc_s.so*|libstdc++.so*|ld-linux*|libresolv.so*|libnsl.so*|libutil.so*|libGL*.so*|libEGL*.so*|libvulkan*.so*|libX11*.so*|libxcb*.so*|libdrm*.so*|libasound*.so*|libpulse*.so*)
+      libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|libgcc_s.so*|libstdc++.so*|ld-linux*|libresolv.so*|libnsl.so*|libutil.so*|libGL*.so*|libEGL*.so*|libvulkan*.so*|libX11*.so*|libXext*.so*|libXfixes*.so*|libxcb*.so*|libdrm*.so*|libasound*.so*|libpulse*.so*|libdbus*.so*|libsystemd*.so*|libwayland*.so*|libexpat*.so*|libzstd*.so*|libglib*.so*|libudev*.so*|libgbm*.so*|libglapi*.so*|libva*.so*|libvdpau*.so*|libnvidia*.so*|libcuda*.so*)
         continue
         ;;
     esac
@@ -85,6 +89,11 @@ bundle_deps "${STAGE_DIR}/libplayhouse_stream.linux.x86_64.so"
 if command -v patchelf >/dev/null 2>&1; then
   patchelf --set-rpath '$ORIGIN/lib:$ORIGIN' "${STAGE_DIR}/libplayhouse_stream.linux.x86_64.so"
   patchelf --set-rpath '$ORIGIN/lib:$ORIGIN' "${STAGE_DIR}/playhouse-host.x86_64" || true
+  for bundled_so in "${STAGE_LIB_DIR}"/*.so*; do
+    if [[ -f "${bundled_so}" ]]; then
+      patchelf --set-rpath '$ORIGIN' "${bundled_so}" || true
+    fi
+  done
 fi
 
 echo "==> 4/5 Bundling React dist/ & launcher wrapper..."
@@ -98,7 +107,6 @@ cat > "${STAGE_DIR}/run-playhouse-host.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export LD_LIBRARY_PATH="${DIR}/lib:${DIR}:${LD_LIBRARY_PATH:-}"
 exec "${DIR}/playhouse-host.x86_64" --host-stream --static-dir="${DIR}/dist" "$@"
 EOF
 chmod +x "${STAGE_DIR}/run-playhouse-host.sh" "${STAGE_DIR}/playhouse-host.x86_64"

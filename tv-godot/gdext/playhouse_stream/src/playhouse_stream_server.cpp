@@ -20,6 +20,8 @@ void PlayhouseStreamServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("is_running"), &PlayhouseStreamServer::is_running);
   ClassDB::bind_method(D_METHOD("push_rgba_frame", "rgba", "width", "height", "pts_us"),
                        &PlayhouseStreamServer::push_rgba_frame);
+  ClassDB::bind_method(D_METHOD("push_bgra_frame", "bgra", "width", "height", "pts_us"),
+                       &PlayhouseStreamServer::push_bgra_frame);
   ClassDB::bind_method(D_METHOD("push_audio_pcm", "stereo_f32", "sample_rate"),
                        &PlayhouseStreamServer::push_audio_pcm);
   ClassDB::bind_method(D_METHOD("set_quality_preset", "preset"),
@@ -197,7 +199,15 @@ bool PlayhouseStreamServer::is_running() const {
 void PlayhouseStreamServer::push_rgba_frame(const PackedByteArray& rgba, int width, int height,
                                             int64_t pts_us) {
   if (!running_ || rgba.is_empty() || width <= 0 || height <= 0) return;
-  video_encoder_.push_rgba(rgba.ptr(), static_cast<size_t>(rgba.size()), width, height, pts_us);
+  video_encoder_.push_rgba(rgba.ptr(), static_cast<size_t>(rgba.size()), width, height, pts_us,
+                           false);
+}
+
+void PlayhouseStreamServer::push_bgra_frame(const PackedByteArray& bgra, int width, int height,
+                                            int64_t pts_us) {
+  if (!running_ || bgra.is_empty() || width <= 0 || height <= 0) return;
+  video_encoder_.push_rgba(bgra.ptr(), static_cast<size_t>(bgra.size()), width, height, pts_us,
+                           true);
 }
 
 void PlayhouseStreamServer::push_audio_pcm(const PackedFloat32Array& stereo_f32, int sample_rate) {

@@ -7,7 +7,7 @@ import com.playhouse.receiver.model.StreamJsonCodec
 import com.playhouse.receiver.model.StreamProtocolConstants
 import java.util.UUID
 
-class ReceiverPrefs(context: Context) {
+class ReceiverPrefs(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun getOrCreateViewerId(): String {
@@ -50,7 +50,11 @@ class ReceiverPrefs(context: Context) {
     }
 
     fun getPreferredPreset(): String {
-        return StreamJsonCodec.normalizePreset(prefs.getString(KEY_PRESET, "1080p60") ?: "1080p60")
+        val stored = prefs.getString(KEY_PRESET, null)
+        if (!stored.isNullOrBlank()) return StreamJsonCodec.normalizePreset(stored)
+        val dm = context.resources.displayMetrics
+        val maxDim = maxOf(dm.widthPixels, dm.heightPixels)
+        return if (maxDim < 1440) "720p60" else "1080p60"
     }
 
     fun setPreferredPreset(preset: String) {
