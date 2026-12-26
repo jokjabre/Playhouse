@@ -30,7 +30,7 @@
 | | Phase 1 / Wave 1.2: playhouse_stream C++ GDExtension (GPU Encode, WebRTC, mDNS) | finished | `T-03`–`T-05` |
 | | Phase 1 / Wave 1.3: Native Godot Host Integration, WS Bridge & Linux Packaging | finished | `T-06`–`T-08` |
 | | Phase 1 / Wave 1.4: Thin Native Android 32/64-bit Receiver APK | finished | `T-09`–`T-11` |
-| | Phase 1 / Wave 1.5: Web Host Signaling Upgrade & Install Software Hub | not started | `T-12`–`T-13` |
+| | Phase 1 / Wave 1.5: Web Host Signaling Upgrade & Install Software Hub | finished | `T-12`–`T-13` |
 | | Phase 1 / Wave 1.6: Live Hardware Verification [LOCAL] & Interactive Relic Sweep | not started | `T-14`–`T-15` |
 | | Phase 2: Unified Godot Host UI & React-Studio Retirement | not started | Deferred milestone — needs dedicated UI rethink & `/draft` before execution |
 | | Phase 3: Android Host Hardware Streaming | not started | Deferred milestone — Android MediaCodec HW encode in `playhouse_stream` |

@@ -58,7 +58,7 @@ import type {
   SoundPackId,
 } from '../../types';
 import { CommunityBrowser } from '../community/CommunityBrowser';
-import { TvAppDownloadCard } from '../controls/TvAppDownloadCard';
+import { CompactApkInstallCard } from '../settings/InstallSoftwareSection';
 import { RemoteSceneCard } from './RemoteSceneCard';
 
 export interface RemoteControllerViewProps {
@@ -539,7 +539,7 @@ export function RemoteControllerView({
                 </div>
               </section>
 
-              <TvAppDownloadCard />
+              <CompactApkInstallCard />
             </>
           )}
 

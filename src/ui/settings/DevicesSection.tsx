@@ -1,5 +1,10 @@
 import { Radio, Send, Smartphone } from 'lucide-react';
-import type { LanStreamStats, LanStreamStatus } from '../../cloud';
+import type {
+  LanStreamStats,
+  LanStreamStatus,
+  StreamQualityPreset,
+  WebStreamSignalingKind,
+} from '../../cloud';
 import { LanStreamHostCard } from '../stream/LanStreamHostCard';
 
 export interface DevicesSectionProps {
@@ -15,6 +20,11 @@ export interface DevicesSectionProps {
     statusMessage?: string;
     stats: LanStreamStats | null;
     lanUrls: string[];
+    preset: StreamQualityPreset;
+    includeAudio: boolean;
+    transport: WebStreamSignalingKind | null;
+    onSelectPreset: (preset: StreamQualityPreset) => void;
+    onToggleIncludeAudio: (include: boolean) => void;
     onToggleStream: () => void;
   };
 }

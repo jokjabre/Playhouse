@@ -16,6 +16,7 @@ import {
   parseWsEventEnvelope,
   sanitizeStreamDriveMessage,
 } from './streamProtocol';
+import { parseDirectHostTarget, resolveStreamTarget } from './lanStream';
 
 test('stream protocol default ports and preset normalization match contract', () => {
   assert.equal(STREAM_PROTOCOL_VERSION, 1);
@@ -152,4 +153,31 @@ test('WebSocket Studio bridge envelopes round-trip and reject malformed inputs',
     error: 'unknown',
   });
   assert.equal(parseWsAckEnvelope('{"ok":true}'), null);
+});
+
+test('parseDirectHostTarget and resolveStreamTarget route native HTTP hosts vs room codes', () => {
+  assert.equal(parseDirectHostTarget('192.168.0.11'), 'http://192.168.0.11:9480');
+  assert.equal(parseDirectHostTarget('192.168.0.11:9500'), 'http://192.168.0.11:9500');
+  assert.equal(parseDirectHostTarget('http://10.0.0.5:9480/'), 'http://10.0.0.5:9480');
+  assert.equal(parseDirectHostTarget('https://host.example.com'), 'https://host.example.com');
+  assert.equal(parseDirectHostTarget('localhost:9480'), 'http://localhost:9480');
+  assert.equal(parseDirectHostTarget('K7M4'), null);
+  assert.equal(parseDirectHostTarget(''), null);
+
+  assert.deepEqual(resolveStreamTarget('K7M4'), {
+    kind: 'room-code',
+    value: 'K7M4',
+    roomCode: 'K7M4',
+  });
+  assert.deepEqual(resolveStreamTarget('192.168.0.11'), {
+    kind: 'direct-http',
+    value: 'http://192.168.0.11:9480',
+    hostUrl: 'http://192.168.0.11:9480',
+  });
+  assert.deepEqual(resolveStreamTarget('K7M4', 'http://192.168.0.22:9480'), {
+    kind: 'direct-http',
+    value: 'http://192.168.0.22:9480',
+    hostUrl: 'http://192.168.0.22:9480',
+  });
+  assert.equal(resolveStreamTarget('   '), null);
 });

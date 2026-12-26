@@ -8,7 +8,12 @@ import {
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
-import type { LanStreamStats, LanStreamStatus } from '../../cloud';
+import type {
+  LanStreamStats,
+  LanStreamStatus,
+  StreamQualityPreset,
+  WebStreamSignalingKind,
+} from '../../cloud';
 import type {
   FpsCapSetting,
   GraphicsProfileSource,
@@ -18,7 +23,7 @@ import type {
 import type { DiagnosticsRegistrar } from '../hud/useRenderDiagnostics';
 import { DevicesSection } from './DevicesSection';
 import { DisplayPerformanceSection } from './DisplayPerformanceSection';
-import { GetAppSection } from './GetAppSection';
+import { InstallSoftwareSection } from './InstallSoftwareSection';
 import { InterfaceSection } from './InterfaceSection';
 import { ResetSection } from './ResetSection';
 
@@ -55,6 +60,11 @@ export interface SettingsModalProps {
     statusMessage?: string;
     stats: LanStreamStats | null;
     lanUrls: string[];
+    preset: StreamQualityPreset;
+    includeAudio: boolean;
+    transport: WebStreamSignalingKind | null;
+    onSelectPreset: (preset: StreamQualityPreset) => void;
+    onToggleIncludeAudio: (include: boolean) => void;
     onToggleStream: () => void;
   };
 }
@@ -69,7 +79,7 @@ const SETTINGS_SECTIONS: readonly SectionMeta[] = [
   { id: 'display', label: 'Display & Performance', icon: Monitor },
   { id: 'interface', label: 'Interface', icon: SlidersHorizontal },
   { id: 'devices', label: 'Devices', icon: Tv },
-  { id: 'app', label: 'Get App', icon: Download },
+  { id: 'app', label: 'Install Software', icon: Download },
   { id: 'reset', label: 'Reset', icon: RotateCcw },
 ];
 
@@ -153,7 +163,7 @@ export function SettingsModal({
         lanStream={lanStream}
       />
     ),
-    app: () => <GetAppSection />,
+    app: () => <InstallSoftwareSection />,
     reset: () => <ResetSection onResetFactory={onResetFactory} />,
   };
 

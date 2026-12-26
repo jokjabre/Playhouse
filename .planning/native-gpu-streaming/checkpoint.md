@@ -1,30 +1,48 @@
 # Checkpoint — `native-gpu-streaming` (Phase 1)
 
-- **Last completed wave:** Wave 1.4 (`T-09`–`T-11`) — finished
-- **Last completed task ID:** `T-11`
-- **Next task ID:** `T-12` (Wave 1.5: Web Host Signaling Upgrade & Install Software Hub)
+- **Last completed wave:** Wave 1.5 (`T-12`–`T-13`) — finished
+- **Last completed task ID:** `T-13`
+- **Next task ID:** `T-14` (**[LOCAL]** — Live End-to-End Benchmark on `i5-6600K` + `GTX 1060 6GB` → `K07PRO` Android Receiver APK)
 
-## Wave 1.4 Summary (`T-09`–`T-11`)
-- **`T-09`–`T-10`:** Created standalone Kotlin Gradle Android Receiver project at `apps/android-receiver/` (`com.playhouse.receiver`, `minSdk 24`, `targetSdk 34`, `compileSdk 34`, universal `armeabi-v7a` + `arm64-v8a`, zero Godot/WebView, `io.getstream:stream-webrtc-android:1.1.3`, `usesCleartextTraffic="true"`, `LEANBACK_LAUNCHER` + `LAUNCHER`). Implemented `StreamModels.kt`, `ReceiverPrefs.kt`, `LanHostDiscovery.kt` (`NsdManager` `_playhouse._tcp.` + UDP `9481` listener with `MulticastLock`), `StreamSignalingClient.kt` (`/api/stream/{info,offer,ice,preset}` with `X-Session-Token` and `409` handling), `WebRtcPlayer.kt` (H.264 `MediaCodec` → `SurfaceViewRenderer`, low-latency audio, `control`/`drive` DataChannels, `getStats`, ICE reconnect), `HostPickerActivity.kt` (10-foot D-pad + touch host picker, Manual Connect, 1-click reconnect), and `PlayerActivity.kt` (immersive fullscreen video, auto-hiding Couch OSD, 40 Hz `drive` input, busy Replace dialog, replaced banner, toggleable stats pill).
-- **`T-11`:** Created `docker/godot-android/build-receiver-apk.sh` (Gradle 8.7 + JDK 17 + Android SDK 34 in `playhouse-godot-android` image, reuses `ANDROID_KEYSTORE_*` env vars with PKCS12 fallback, runs `apksigner verify`) and `.github/workflows/build-receiver-apk.yml` (`rx-v*` / `receiver-v*` tags + `workflow_dispatch`, publishes `playhouse-receiver.apk` to GitHub Releases).
+## Wave 1.5 Summary (`T-12`–`T-13`)
+- **`T-12`:** Upgraded `src/cloud/lanStream.ts` to match `contracts/stream-protocol.md` v1: added Direct Native Host HTTP (`http://<host-ip>:9480/api/stream/*` with `sessionToken`, `replace`, `409 busy`/`replaced`, live `/api/stream/preset`, and `control`/`drive` DataChannels), Web Host signaling via Firestore `remote_rooms` (isolated `streamOffer`/`streamAnswer`/`streamHostIce`/`streamViewerIce`/`streamMeta` fields) with local Vite `/__stream` dev fallback, quality presets (`1080p60`/`720p60`/`auto`), and optional audio track attachment. Updated `src/cloud/index.ts`, added routing tests in `src/cloud/streamProtocol.test.ts`, upgraded `src/app/useLanStreamHost.ts` (preset, optional display audio capture, transport badge, remote `drive` input forwarded to `touchInputRef` in `src/App.tsx`), `src/ui/stream/LanStreamHostCard.tsx`, and `src/ui/stream/StreamReceiverView.tsx` (zero Godot; accepts direct IP:Port or room code, preset selector, audio unmute, busy/replaced overlays, keyboard + touch Drive Mode).
+- **`T-13`:** Created `src/ui/settings/softwareDownloads.ts` and `src/ui/settings/InstallSoftwareSection.tsx` (with `CompactApkInstallCard` reused in `RemoteControllerView.tsx`): Hosts (Linux PC Host with `VITE_LINUX_HOST_URL` + copyable launch command, Android Standalone Host APK, plus Windows PC Host & Android Streaming Host marked *Planned*), Guests/Receivers (thin 32/64-bit Android Receiver APK with `VITE_RECEIVER_APK_URL`, built-in Web Receiver `./?watch`), and intact `PWAInstallButton`. Wired into `SettingsModal.tsx` (tab renamed to **Install Software**), added a subtle desktop/tablet top-bar shortcut button in `HudRightCorner.tsx` / `RaceHud.tsx` / `App.tsx`, deleted superseded `src/ui/settings/GetAppSection.tsx` and `src/ui/controls/TvAppDownloadCard.tsx`, and synced `.env.example`, `docs/android-tv-install.md`, and `.instructions/AndroidRelease.md`.
 
-## Modified / Created Files (Wave 1.4)
-- Created: `apps/android-receiver/` (`settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, `README.md`, `app/build.gradle.kts`, `app/proguard-rules.pro`, `app/src/main/AndroidManifest.xml`, 7 Kotlin source files, 13 XML resource/layout/drawable files)
-- Created: `docker/godot-android/build-receiver-apk.sh`
-- Created: `.github/workflows/build-receiver-apk.yml`
+## Modified / Created / Deleted Files (Wave 1.5)
+- Created: `src/ui/settings/softwareDownloads.ts`
+- Created: `src/ui/settings/InstallSoftwareSection.tsx`
+- Modified: `src/cloud/lanStream.ts`
+- Modified: `src/cloud/index.ts`
+- Modified: `src/cloud/streamProtocol.test.ts`
+- Modified: `src/app/useLanStreamHost.ts`
+- Modified: `src/ui/stream/LanStreamHostCard.tsx`
+- Modified: `src/ui/stream/StreamReceiverView.tsx`
+- Modified: `src/ui/settings/DevicesSection.tsx`
+- Modified: `src/ui/settings/SettingsModal.tsx`
+- Modified: `src/ui/hud/HudRightCorner.tsx`
+- Modified: `src/ui/hud/RaceHud.tsx`
+- Modified: `src/ui/remote/RemoteControllerView.tsx`
+- Modified: `src/App.tsx`
+- Modified: `.env.example`
+- Modified: `docs/android-tv-install.md`
+- Modified: `.instructions/AndroidRelease.md`
 - Modified: `.planning/PLAN-REGISTRY.md`
 - Modified: `.planning/native-gpu-streaming/checkpoint.md`
+- Deleted: `src/ui/settings/GetAppSection.tsx`
+- Deleted: `src/ui/controls/TvAppDownloadCard.tsx`
 
 ## Last Verification Results
-- `chmod +x docker/godot-android/build-receiver-apk.sh && bash -n docker/godot-android/build-receiver-apk.sh`: **PASS**
-- Python `xml.etree.ElementTree` check on `apps/android-receiver/app/src/main/**/*.xml`: **PASS** (14 XML files well-formed)
-- Static hygiene grep (`godot|WebView|playhouse\.js|\.pck|\.wasm`) in `apps/android-receiver/app/src/main/`: **PASS** (zero matches)
-- **Skipped / unverified (cloud sandbox — `DOCKER=NO`, no JDK/Gradle/Android SDK/git):**
-  - `docker/godot-android/build-receiver-apk.sh` execution (Kotlin compilation, Gradle build, APK signing & `apksigner verify`, APK size check)
-  - `.github/workflows/build-receiver-apk.yml` CI run
-  - Live Android TV / K07PRO tablet discovery, HW H.264 decode, OSD, and `drive` input runtime verification
+- `node scripts/check-parity.mjs`: **PASS**
+- `npm run lint` (`tsc --noEmit`): **PASS**
+- `npm test`: **PASS** (47/47)
+- `npm run build` (`vite build`): **PASS**
+- Static hygiene checks: `STREAM_RECEIVER_ZERO_GODOT_OK`, `CLOUD_ZERO_REACT_OK`, `NO_DANGLING_REFS_OK`
+- **Skipped / unverified (cloud sandbox — `DOCKER=NO`, no native libs/hardware/git):**
+  - Live WebRTC streaming (Direct Native Host HTTP, Firestore `remote_rooms`, Vite LAN dev)
+  - All native/Docker/CMake/Gradle/CI builds from Waves 1.1–1.4
+  - `T-14` (`[LOCAL]`) GTX 1060 NVENC → K07PRO tablet end-to-end hardware benchmark
 
 ## Notes / Blockers
 - Not a git repository in this cloud sandbox; no WIP git commit created (clean disk flush + `checkpoint.md`).
+- Stopped cleanly after Wave 1.5 and **before** `T-14` (`[LOCAL]`) as requested by the user.
 - Emitted terminal bell (`printf '\a'`) before pausing; note a cloud sandbox terminal may not reach local speakers.
-- Paused after Wave 1.4 for user push & approval before starting Wave 1.5 (`T-12`–`T-13`).

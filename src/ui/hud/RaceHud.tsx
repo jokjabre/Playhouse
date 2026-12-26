@@ -140,6 +140,7 @@ export interface RaceHudProps {
   onOpenScenes?: () => void;
   onOpenWorkshop?: () => void;
   onOpenSettings?: () => void;
+  onOpenInstallSoftware?: () => void;
   onOpenGarage?: () => void;
   onTogglePause?: () => void;
   onRestart?: () => void;
@@ -327,6 +328,7 @@ export function RaceHud(props: RaceHudProps) {
             hideBar={hideBar}
             onOpenWorkshop={handleOpenWorkshop}
             onOpenSettings={props.onOpenSettings}
+            onOpenInstallSoftware={props.onOpenInstallSoftware}
             onUserInteract={onUserInteract}
           />
         </div>

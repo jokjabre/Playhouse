@@ -76,9 +76,14 @@ export {
   createLanStreamHost,
   createLanStreamViewer,
   fetchLanStreamIps,
+  fetchNativeHostInfo,
   generateStreamCode,
+  getPresetEncodingParams,
   normalizeStreamCode,
+  parseDirectHostTarget,
   preferH264Codec,
+  requestNativeHostPreset,
+  resolveStreamTarget,
 } from './lanStream';
 export type {
   LanStreamControlAction,
@@ -88,6 +93,9 @@ export type {
   LanStreamStatus,
   LanStreamViewerHandle,
   LanStreamViewerOptions,
+  StreamTarget,
+  StreamViewerTransportKind,
+  WebStreamSignalingKind,
 } from './lanStream';
 
 export {

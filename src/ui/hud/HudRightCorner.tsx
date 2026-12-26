@@ -1,4 +1,4 @@
-import { Settings, SlidersHorizontal } from 'lucide-react';
+import { Download, Settings, SlidersHorizontal } from 'lucide-react';
 import { toolBtnBase } from './hudStyles';
 
 interface HudRightCornerProps {
@@ -10,6 +10,7 @@ interface HudRightCornerProps {
   hideBar: boolean;
   onOpenWorkshop: () => void;
   onOpenSettings?: () => void;
+  onOpenInstallSoftware?: () => void;
   onUserInteract: () => void;
 }
 
@@ -42,6 +43,7 @@ export function HudRightCorner({
   hideBar,
   onOpenWorkshop,
   onOpenSettings,
+  onOpenInstallSoftware,
   onUserInteract,
 }: HudRightCornerProps) {
   const hasTvOrRemoteActive = Boolean(remoteRoomCode || isRemotePaired || hasSavedTvCode);
@@ -75,6 +77,23 @@ export function HudRightCorner({
           Workshop
         </span>
       </button>
+
+      {/* Install Software Shortcut */}
+      {onOpenInstallSoftware && (
+        <button
+          type="button"
+          data-testid="hud-install-software-button"
+          aria-label="Install Software"
+          title="Install Software (Hosts & Receivers)"
+          onClick={() => {
+            onUserInteract();
+            onOpenInstallSoftware();
+          }}
+          className={`${toolBtnBase} hidden sm:inline-flex`}
+        >
+          <Download className="w-4 h-4 shrink-0" />
+        </button>
+      )}
 
       {/* Settings Button */}
       <button

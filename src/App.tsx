@@ -849,6 +849,12 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
         handleSelectScene(BUILTIN_SCENES[(idx + 1) % BUILTIN_SCENES.length]);
       } else if (action === 'shuffle') handleShuffleTrack();
     },
+    onDriveInput: (input) => {
+      touchInputRef.current.steer = input.steer;
+      touchInputRef.current.throttle = input.throttle;
+      touchInputRef.current.brake = input.brake;
+      touchInputRef.current.airPitch = input.airPitch;
+    },
   });
 
   const hasModalOpen =
@@ -1358,6 +1364,7 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
           onOpenScenes={handleToggleScenes}
           onOpenWorkshop={handleToggleWorkshop}
           onOpenSettings={() => handleOpenSettings()}
+          onOpenInstallSoftware={() => handleOpenSettings('app')}
           onOpenGarage={() => handleOpenGarage(0)}
           onTogglePause={handleTogglePause}
           onRestart={handleRestartScene}
@@ -1516,6 +1523,11 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
                 statusMessage: lanStream.statusMessage,
                 stats: lanStream.stats,
                 lanUrls: lanStream.lanUrls,
+                preset: lanStream.preset,
+                includeAudio: lanStream.includeAudio,
+                transport: lanStream.transport,
+                onSelectPreset: lanStream.setPreset,
+                onToggleIncludeAudio: lanStream.setIncludeAudio,
                 onToggleStream: () => lanStream.toggleStream(),
               }}
               onOpenPairModal={() => setPairModalOpen(true)}
