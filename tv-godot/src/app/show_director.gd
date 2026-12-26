@@ -6,6 +6,7 @@ class_name ShowDirector extends RefCounted
 signal scene_loaded(scene: SceneTypes.SceneData)
 signal scene_combo_changed(stage_id: String, event_id: String, finale_id: String)
 signal course_built(course: SimTypes.TrackCourseData, racers: Array)
+signal finale_results_shown(snapshot: SimTypes.RaceSnapshotData)
 signal round_finished(snapshot: SimTypes.RaceSnapshotData)
 signal pause_changed(is_paused: bool)
 signal lighting_changed(lighting_mode: String)
@@ -65,6 +66,13 @@ var drive_mode: String = DomainTypes.DEFAULT_DRIVE_MODE
 var drive_camera_mode: String = DomainTypes.DEFAULT_DRIVE_CAMERA_MODE
 var use_drive_camera: bool = true
 var last_race_snapshot: SimTypes.RaceSnapshotData = null
+
+const POST_FINALE_READ_HOLD_SEC: float = 2.2
+const FINALE_BANNER_REFRESH_SEC: float = 0.4
+var _finale_banner_emitted: bool = false
+var _finale_banner_refresh_accum: float = 0.0
+var _post_finale_hold_remaining: float = 0.0
+var _pending_round_advance: bool = false
 
 var in_garage: bool = false
 var _garage_racer: StartingGrid.GridRacerState = null
@@ -296,6 +304,10 @@ func reset_round(new_seed: Variant = null) -> void:
 		current_seed = _rng.next_int(1, 0x7FFFFFFF)
 
 	_round_counter += 1
+	_finale_banner_emitted = false
+	_finale_banner_refresh_accum = 0.0
+	_post_finale_hold_remaining = 0.0
+	_pending_round_advance = false
 	var grid_salt: int = (current_seed ^ (_round_counter * 0x9E3779B1)) & 0x7FFFFFFF
 	_grid_rng.set_state(grid_salt)
 
@@ -1469,18 +1481,48 @@ func _step_active_simulation(frame_dt: float) -> void:
 			_rule_ctx.active_show_car = next_car
 			_rule_ctx.focus_car = next_car
 
-	if _finale_runtime_ctx.should_complete_round:
-		var cmp := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
-		last_race_snapshot = StartingGrid.compute_standings(racers, course, cmp)
-		last_race_snapshot.scoring_mode = _rule_ctx.scoring_mode
-		round_finished.emit(last_race_snapshot)
-		if auto_loop_rounds:
+	if _pending_round_advance:
+		_post_finale_hold_remaining -= maxf(0.0, frame_dt)
+		_finale_banner_refresh_accum += maxf(0.0, frame_dt)
+		if _finale_banner_refresh_accum >= FINALE_BANNER_REFRESH_SEC:
+			_finale_banner_refresh_accum = 0.0
+			var cmp_hold := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
+			var hold_snap := StartingGrid.compute_standings(racers, course, cmp_hold)
+			hold_snap.scoring_mode = _rule_ctx.scoring_mode
+			last_race_snapshot = hold_snap
+			finale_results_shown.emit(hold_snap)
+		if _post_finale_hold_remaining <= 0.0:
+			_pending_round_advance = false
 			if active_scene.auto_variety:
 				next_scene()
 			else:
 				endless_stage += 1
 				round_index += 1
 				reset_round()
+		return
+
+	if _finale_runtime_ctx.finale_hold_timer > 0.0:
+		_finale_banner_refresh_accum += maxf(0.0, frame_dt)
+		if not _finale_banner_emitted or _finale_banner_refresh_accum >= FINALE_BANNER_REFRESH_SEC:
+			_finale_banner_emitted = true
+			_finale_banner_refresh_accum = 0.0
+			var cmp_live := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
+			var live_snap := StartingGrid.compute_standings(racers, course, cmp_live)
+			live_snap.scoring_mode = _rule_ctx.scoring_mode
+			last_race_snapshot = live_snap
+			finale_results_shown.emit(live_snap)
+
+	if _finale_runtime_ctx.should_complete_round:
+		var cmp := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
+		last_race_snapshot = StartingGrid.compute_standings(racers, course, cmp)
+		last_race_snapshot.scoring_mode = _rule_ctx.scoring_mode
+		_finale_banner_emitted = true
+		finale_results_shown.emit(last_race_snapshot)
+		round_finished.emit(last_race_snapshot)
+		if auto_loop_rounds:
+			_pending_round_advance = true
+			_post_finale_hold_remaining = POST_FINALE_READ_HOLD_SEC
+			_finale_banner_refresh_accum = 0.0
 
 
 func _step_endless_stream() -> void:

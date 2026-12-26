@@ -18,35 +18,24 @@ var _touch_tap_moved: bool = false
 func handle_screen_touch(
 	st: InputEventScreenTouch,
 	director: ShowDirector,
-	hud: PresentationHud,
+	host_shell: Control,
 	sound_engine: SoundEngine,
 	viewport_size: Vector2,
 	viewport: Viewport,
-	embedded_mode: bool,
+	_embedded_mode: bool,
 	overlay_open: bool
 ) -> void:
 	if sound_engine != null and st.pressed:
 		sound_engine.unlock()
 
-	if st.pressed and hud != null and hud.is_point_over_top_controls(st.position):
+	if overlay_open:
 		return
 
-	var hud_visible: bool = hud != null and hud.is_controls_visible()
 	var manual_active: bool = director != null and not director.is_paused and director.is_manual_driving()
 
-	if hud_visible:
-		if st.pressed:
-			clear_all(director, embedded_mode)
-			hud.hide_controls()
-			if viewport != null:
-				viewport.set_input_as_handled()
-		else:
-			_clear_touch_steer_finger(st.index)
-		return
-
 	if not manual_active:
-		if st.pressed and st.index == 0 and hud != null:
-			hud.toggle_controls()
+		if st.pressed and st.index == 0 and host_shell != null:
+			_toggle_hud_controls(host_shell)
 			if viewport != null:
 				viewport.set_input_as_handled()
 		return
@@ -54,7 +43,7 @@ func handle_screen_touch(
 	if st.pressed:
 		var dir: int = -1 if st.position.x < viewport_size.x * 0.5 else 1
 		_set_touch_steer_finger(st.index, dir)
-		update_drive_input(director, hud, embedded_mode, overlay_open)
+		update_drive_input(director, host_shell, false, overlay_open)
 		if _touch_tap_index == -1:
 			_touch_tap_index = st.index
 			_touch_tap_down_ms = Time.get_ticks_msec()
@@ -62,16 +51,16 @@ func handle_screen_touch(
 			_touch_tap_moved = false
 	else:
 		_clear_touch_steer_finger(st.index)
-		update_drive_input(director, hud, embedded_mode, overlay_open)
+		update_drive_input(director, host_shell, false, overlay_open)
 		if st.index == _touch_tap_index:
 			var elapsed_ms: int = Time.get_ticks_msec() - _touch_tap_down_ms
 			var in_top_band: bool = (
 				_touch_tap_down_pos.y <= viewport_size.y * TOUCH_HUD_TOP_BAND_RATIO
 				and st.position.y <= viewport_size.y * TOUCH_HUD_TOP_BAND_RATIO
 			)
-			if not _touch_tap_moved and elapsed_ms <= TOUCH_HUD_TAP_MAX_MS and in_top_band and hud != null:
-				clear_all(director, embedded_mode)
-				hud.show_controls(PresentationHud.BTN_PAUSE_PLAY)
+			if not _touch_tap_moved and elapsed_ms <= TOUCH_HUD_TAP_MAX_MS and in_top_band and host_shell != null:
+				clear_all(director, false)
+				_wake_and_focus_hud(host_shell)
 			_touch_tap_index = -1
 
 	if viewport != null:
@@ -81,53 +70,87 @@ func handle_screen_touch(
 func handle_screen_drag(
 	sd: InputEventScreenDrag,
 	director: ShowDirector,
-	hud: PresentationHud,
+	host_shell: Control,
 	viewport_size: Vector2,
 	viewport: Viewport,
-	embedded_mode: bool,
+	_embedded_mode: bool,
 	overlay_open: bool
 ) -> void:
-	if director == null or director.is_paused or not director.is_manual_driving():
-		return
-	if hud != null and hud.is_controls_visible():
+	if overlay_open or director == null or director.is_paused or not director.is_manual_driving():
 		return
 	var dir: int = -1 if sd.position.x < viewport_size.x * 0.5 else 1
 	_set_touch_steer_finger(sd.index, dir)
 	if sd.index == _touch_tap_index and sd.position.distance_to(_touch_tap_down_pos) > TOUCH_HUD_TAP_MAX_DRAG_PX:
 		_touch_tap_moved = true
-	update_drive_input(director, hud, embedded_mode, overlay_open)
+	update_drive_input(director, host_shell, false, overlay_open)
 	if viewport != null:
 		viewport.set_input_as_handled()
 
 
-func clear_all(director: ShowDirector, embedded_mode: bool) -> void:
+func clear_all(director: ShowDirector, _embedded_mode: bool = false) -> void:
 	for i in range(MAX_TOUCH_FINGERS):
 		_touch_finger_ids[i] = -1
 		_touch_finger_dirs[i] = 0
 	_touch_tap_index = -1
 	_touch_tap_moved = false
-	if director != null and not embedded_mode:
+	if director != null:
 		director.clear_manual_input()
 
 
 func update_drive_input(
 	director: ShowDirector,
-	hud: PresentationHud,
-	embedded_mode: bool,
+	host_shell: Control,
+	_embedded_mode: bool,
 	overlay_open: bool
 ) -> void:
-	if embedded_mode or director == null:
+	if director == null:
 		return
-	if (
-		overlay_open
-		or director.is_paused
-		or not director.is_manual_driving()
-		or (hud != null and hud.is_controls_visible())
-	):
+	if overlay_open or director.is_paused or not director.is_manual_driving() or _is_hud_focused(host_shell):
 		director.clear_manual_input()
 		return
 	var steer: float = clampf(_compute_touch_steer() + _compute_tv_remote_steer(), -1.0, 1.0)
 	director.set_manual_input(steer, 0.0, false, 0.0)
+
+
+func _is_hud_focused(host_shell: Control) -> bool:
+	if host_shell == null or not host_shell.is_inside_tree():
+		return false
+	var vp := host_shell.get_viewport()
+	if vp == null:
+		return false
+	var owner := vp.gui_get_focus_owner()
+	if owner == null:
+		return false
+	if host_shell.has_method(&"get_play_hud"):
+		var play_hud := host_shell.call(&"get_play_hud") as Control
+		if play_hud != null:
+			return play_hud.is_ancestor_of(owner)
+	return false
+
+
+func _toggle_hud_controls(host_shell: Control) -> void:
+	if host_shell == null:
+		return
+	var play_hud := host_shell.call(&"get_play_hud") as Control if host_shell.has_method(&"get_play_hud") else null
+	if play_hud != null and play_hud.has_method(&"are_controls_visible") and play_hud.has_method(&"set_controls_visible"):
+		var vis: bool = bool(play_hud.call(&"are_controls_visible"))
+		if vis:
+			play_hud.call(&"set_controls_visible", false)
+		elif host_shell.has_method(&"wake_hud"):
+			host_shell.call(&"wake_hud")
+	elif host_shell.has_method(&"wake_hud"):
+		host_shell.call(&"wake_hud")
+
+
+func _wake_and_focus_hud(host_shell: Control) -> void:
+	if host_shell == null:
+		return
+	if host_shell.has_method(&"wake_hud"):
+		host_shell.call(&"wake_hud")
+	if host_shell.has_method(&"get_play_hud"):
+		var play_hud := host_shell.call(&"get_play_hud") as Control
+		if play_hud != null and play_hud.has_method(&"focus_primary_button"):
+			play_hud.call(&"focus_primary_button")
 
 
 func _set_touch_steer_finger(finger_id: int, dir: int) -> void:

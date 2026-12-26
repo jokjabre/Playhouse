@@ -31,7 +31,6 @@ single-responsibility layers:
 | Audio | `src/audio/` | `SoundPackRegistry` pre-baked WAV banks,<br>pooled native `AudioStreamPlayer`<br>SFX & sirens | `core/types`, `core/math`,<br>Godot Audio |
 | Cloud | `src/cloud/` | Pure `HTTPRequest` REST client for<br>Firebase Anonymous Auth &<br>Firestore `remote_rooms` | `core/types`,<br>Godot `HTTPRequest` |
 | App | `src/app/` | `show_director.gd`, `scene_loader.gd`,<br>pluggable `EventRuleSet` /<br>`FinaleController` registries | `core/*`, `camera`,<br>`rendering`, `audio`, `cloud` |
-| Web | `src/web/` | `JavaScriptBridge` adapter (`web_bridge.gd`),<br>`ws_bridge_server.gd` local WS bridge,<br>and web controller matching `contracts/web-bridge.md`<br>and `contracts/stream-protocol.md` | `core/types`, `app`,<br>Godot `JavaScriptBridge` / `WebSocketPeer` |
 | Stream | `src/stream/` | Desktop `stream_host_controller.gd`<br>(async viewport capture, audio tap, HUD pill) | `core/types`, `app`,<br>Godot `RenderingDevice` / `AudioServer`,<br>optional `PlayhouseStreamServer` |
 | Native GDExtension | `gdext/playhouse_stream/` | Desktop-only C++ FFmpeg H.264/Opus,<br>`libdatachannel` WebRTC, HTTP signaling,<br>mDNS/UDP discovery (optional; absent on Web/Android) | `godot-cpp 4.4`, FFmpeg, Opus,<br>`libdatachannel`, OpenSSL |
 | UI | `src/ui/` | 4K-crisp 10-foot presentation UI<br>(Pause/Next, Preset Cards, QR overlay) | `core/types`, `app`,<br>Godot `Control` |

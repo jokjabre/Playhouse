@@ -1,0 +1,367 @@
+class_name ToyboxWidgets extends RefCounted
+
+class ToyButton extends Button:
+	var accent_color: Color = ToyboxTheme.ACCENT_SKY
+	var text_color_override: Color = Color.WHITE
+	var icon_name: String = ""
+	var pressed_accent: Color = Color.WHITE
+	
+	static func make(label_text: String, fill: Color = ToyboxTheme.ACCENT_SKY, p_icon_name: String = "", text_color: Color = Color.WHITE, min_h: float = 48.0) -> ToyButton:
+		var btn := ToyButton.new()
+		btn.text = label_text
+		btn.accent_color = fill
+		btn.text_color_override = text_color
+		btn.icon_name = p_icon_name
+		btn.custom_minimum_size = Vector2(0, min_h)
+		btn.flat = false
+		btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		
+		if p_icon_name != "":
+			var tex = ToyboxTheme.get_icon(p_icon_name)
+			if tex != null:
+				btn.icon = tex
+				btn.expand_icon = true
+		
+		btn._update_styles()
+		btn.pressed.connect(btn._on_pressed_effect)
+		return btn
+	
+	func _update_styles() -> void:
+		add_theme_stylebox_override("normal", ToyboxTheme.make_button_style(accent_color))
+		add_theme_stylebox_override("hover", ToyboxTheme.make_button_style(accent_color.lightened(0.1)))
+		add_theme_stylebox_override("pressed", ToyboxTheme.make_button_style(accent_color.darkened(0.15), ToyboxTheme.BORDER_INK, 16, 1, true))
+		add_theme_stylebox_override("focus", ToyboxTheme.make_focus_style())
+		add_theme_color_override("font_color", text_color_override)
+		add_theme_color_override("font_hover_color", text_color_override)
+		add_theme_color_override("font_pressed_color", text_color_override)
+		add_theme_color_override("font_focus_color", text_color_override)
+		add_theme_color_override("icon_normal_color", text_color_override)
+		add_theme_color_override("icon_hover_color", text_color_override)
+		add_theme_color_override("icon_pressed_color", text_color_override)
+		add_theme_color_override("icon_focus_color", text_color_override)
+	
+	func _on_pressed_effect() -> void:
+		pass
+
+
+class ToyCard extends Button:
+	var art_container: Control
+	var title_label: Label
+	var subtitle_label: Label
+	var badge_label: Label
+	var is_selected: bool = false
+	var bg_panel: PanelContainer
+	
+	func _init() -> void:
+		flat = true
+		custom_minimum_size = Vector2(220, 260)
+		
+		bg_panel = PanelContainer.new()
+		bg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bg_panel.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(ToyboxTheme.BG_CREAM, ToyboxTheme.BORDER_INK, 18, 3, 5))
+		bg_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(bg_panel)
+		
+		var vbox := VBoxContainer.new()
+		vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vbox.add_theme_constant_override("separation", 8)
+		vbox.offset_left = 12
+		vbox.offset_right = -12
+		vbox.offset_top = 12
+		vbox.offset_bottom = -12
+		add_child(vbox)
+		
+		art_container = Control.new()
+		art_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art_container.custom_minimum_size = Vector2(0, 130)
+		vbox.add_child(art_container)
+		
+		title_label = Label.new()
+		title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		title_label.add_theme_font_override("font", ToyboxTheme.get_font_bold())
+		title_label.add_theme_font_size_override("font_size", 20)
+		title_label.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
+		vbox.add_child(title_label)
+		
+		subtitle_label = Label.new()
+		subtitle_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		subtitle_label.add_theme_font_override("font", ToyboxTheme.get_font_semibold())
+		subtitle_label.add_theme_font_size_override("font_size", 14)
+		subtitle_label.add_theme_color_override("font_color", ToyboxTheme.INK_MUTED)
+		vbox.add_child(subtitle_label)
+		
+		focus_entered.connect(_on_focus)
+		focus_exited.connect(_on_unfocus)
+		mouse_entered.connect(_on_focus)
+		mouse_exited.connect(_on_unfocus)
+	
+	func get_art_container() -> Control:
+		return art_container
+	
+	func set_selected(selected: bool) -> void:
+		is_selected = selected
+		var border = ToyboxTheme.ACCENT_SKY if selected else ToyboxTheme.BORDER_INK
+		var width = 4 if selected else 3
+		bg_panel.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(ToyboxTheme.BG_SKY if selected else ToyboxTheme.BG_CREAM, border, 18, width, 5))
+	
+	func _on_focus() -> void:
+		bg_panel.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(ToyboxTheme.BG_SKY, ToyboxTheme.ACCENT_SKY, 18, 4, 6))
+	
+	func _on_unfocus() -> void:
+		var border = ToyboxTheme.ACCENT_SKY if is_selected else ToyboxTheme.BORDER_INK
+		bg_panel.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(ToyboxTheme.BG_CREAM, border, 18, 3, 5))
+
+
+class ToyChip extends Button:
+	var active_color: Color = ToyboxTheme.ACCENT_SKY
+	var is_active: bool = false
+	
+	static func make(label_text: String, fill: Color = ToyboxTheme.ACCENT_SKY) -> ToyChip:
+		var chip := ToyChip.new()
+		chip.text = label_text
+		chip.active_color = fill
+		chip.toggle_mode = true
+		chip.custom_minimum_size = Vector2(90, 40)
+		chip._update_style()
+		chip.toggled.connect(func(_b): chip._update_style())
+		return chip
+	
+	func set_active(active: bool) -> void:
+		button_pressed = active
+		_update_style()
+	
+	func _update_style() -> void:
+		var fill = active_color if button_pressed else Color.WHITE
+		var border = ToyboxTheme.BORDER_INK if button_pressed else ToyboxTheme.INK_MUTED
+		var text_col = Color.WHITE if button_pressed else ToyboxTheme.INK_DARK
+		
+		add_theme_stylebox_override("normal", ToyboxTheme.make_button_style(fill, border, 20, 2))
+		add_theme_stylebox_override("hover", ToyboxTheme.make_button_style(fill.lightened(0.1), border, 20, 3))
+		add_theme_stylebox_override("pressed", ToyboxTheme.make_button_style(fill, border, 20, 1, true))
+		add_theme_stylebox_override("focus", ToyboxTheme.make_focus_style(20))
+		add_theme_color_override("font_color", text_col)
+		add_theme_color_override("font_hover_color", text_col)
+		add_theme_color_override("font_pressed_color", text_col)
+		add_theme_color_override("font_focus_color", text_col)
+
+
+class ToySliderRow extends HBoxContainer:
+	signal value_changed(val: float)
+	
+	var title_label: Label
+	var val_label: Label
+	var slider: HSlider
+	var btn_minus: Button
+	var btn_plus: Button
+	
+	func _init(label_text: String, min_v: float, max_v: float, step_v: float, current_v: float) -> void:
+		add_theme_constant_override("separation", 12)
+		custom_minimum_size = Vector2(0, 50)
+		
+		title_label = Label.new()
+		title_label.text = label_text
+		title_label.custom_minimum_size = Vector2(160, 0)
+		title_label.add_theme_font_override("font", ToyboxTheme.get_font_semibold())
+		title_label.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
+		add_child(title_label)
+		
+		btn_minus = Button.new()
+		btn_minus.text = "-"
+		btn_minus.custom_minimum_size = Vector2(40, 40)
+		btn_minus.add_theme_stylebox_override("normal", ToyboxTheme.make_button_style(ToyboxTheme.INK_MUTED, ToyboxTheme.BORDER_INK, 12, 2))
+		btn_minus.pressed.connect(func(): slider.value -= step_v)
+		add_child(btn_minus)
+		
+		slider = HSlider.new()
+		slider.min_value = min_v
+		slider.max_value = max_v
+		slider.step = step_v
+		slider.value = current_v
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.value_changed.connect(_on_slider_changed)
+		add_child(slider)
+		
+		btn_plus = Button.new()
+		btn_plus.text = "+"
+		btn_plus.custom_minimum_size = Vector2(40, 40)
+		btn_plus.add_theme_stylebox_override("normal", ToyboxTheme.make_button_style(ToyboxTheme.INK_MUTED, ToyboxTheme.BORDER_INK, 12, 2))
+		btn_plus.pressed.connect(func(): slider.value += step_v)
+		add_child(btn_plus)
+		
+		val_label = Label.new()
+		val_label.text = str(current_v)
+		val_label.custom_minimum_size = Vector2(60, 0)
+		val_label.add_theme_font_override("font", ToyboxTheme.get_font_bold())
+		val_label.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
+		add_child(val_label)
+	
+	func set_value_silent(val: float) -> void:
+		slider.set_block_signals(true)
+		slider.value = val
+		slider.set_block_signals(false)
+		val_label.text = str(val)
+	
+	func _on_slider_changed(val: float) -> void:
+		val_label.text = str(val)
+		value_changed.emit(val)
+
+
+class ToyToggleRow extends HBoxContainer:
+	signal toggled(pressed: bool)
+	
+	var title_label: Label
+	var check_btn: Button
+	
+	func _init(label_text: String, initial_pressed: bool = false) -> void:
+		add_theme_constant_override("separation", 12)
+		custom_minimum_size = Vector2(0, 50)
+		
+		title_label = Label.new()
+		title_label.text = label_text
+		title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_label.add_theme_font_override("font", ToyboxTheme.get_font_semibold())
+		title_label.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
+		add_child(title_label)
+		
+		check_btn = Button.new()
+		check_btn.toggle_mode = true
+		check_btn.button_pressed = initial_pressed
+		check_btn.custom_minimum_size = Vector2(96.0, 42.0)
+		check_btn.focus_mode = Control.FOCUS_ALL
+		check_btn.expand_icon = true
+		check_btn.add_theme_font_override("font", ToyboxTheme.get_font_extrabold())
+		check_btn.add_theme_font_size_override("font_size", 15)
+		_sync_toggle_style(initial_pressed)
+		check_btn.toggled.connect(func(b: bool) -> void:
+			_sync_toggle_style(b)
+			toggled.emit(b)
+		)
+		add_child(check_btn)
+	
+	func set_pressed_silent(val: bool) -> void:
+		check_btn.set_block_signals(true)
+		check_btn.button_pressed = val
+		check_btn.set_block_signals(false)
+		_sync_toggle_style(val)
+	
+	func _sync_toggle_style(active: bool) -> void:
+		var fill: Color = ToyboxTheme.ACCENT_MINT if active else Color("#CBD5E1")
+		var border: Color = ToyboxTheme.BORDER_INK if active else ToyboxTheme.INK_MUTED
+		var text_col: Color = Color.WHITE if active else ToyboxTheme.INK_DARK
+		check_btn.text = "ON" if active else "OFF"
+		check_btn.icon = ToyboxTheme.get_icon("check") if active else null
+		check_btn.add_theme_stylebox_override("normal", ToyboxTheme.make_button_style(fill, border, 21, 2))
+		check_btn.add_theme_stylebox_override("hover", ToyboxTheme.make_button_style(fill.lightened(0.08), border, 21, 3))
+		check_btn.add_theme_stylebox_override("pressed", ToyboxTheme.make_button_style(fill.darkened(0.08), border, 21, 1, true))
+		check_btn.add_theme_stylebox_override("focus", ToyboxTheme.make_focus_style(21))
+		check_btn.add_theme_color_override("font_color", text_col)
+		check_btn.add_theme_color_override("font_hover_color", text_col)
+		check_btn.add_theme_color_override("font_pressed_color", text_col)
+		check_btn.add_theme_color_override("font_focus_color", text_col)
+		check_btn.add_theme_color_override("icon_normal_color", text_col)
+		check_btn.add_theme_color_override("icon_hover_color", text_col)
+		check_btn.add_theme_color_override("icon_pressed_color", text_col)
+		check_btn.add_theme_color_override("icon_focus_color", text_col)
+
+
+class ToyToast extends PanelContainer:
+	static func show_toast(parent_node: Node, text: String, accent: Color = ToyboxTheme.ACCENT_MINT, duration_sec: float = 2.4) -> void:
+		if parent_node == null:
+			return
+		# Replace any existing toast so pills never stack or overlap.
+		for child in parent_node.get_children():
+			if child is ToyToast:
+				parent_node.remove_child(child)
+				child.queue_free()
+
+		var toast := ToyToast.new()
+		toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sb := ToyboxTheme.make_panel_style(ToyboxTheme.BG_CREAM, accent, 18, 3, 4)
+		sb.content_margin_left = 20.0
+		sb.content_margin_right = 20.0
+		sb.content_margin_top = 10.0
+		sb.content_margin_bottom = 10.0
+		toast.add_theme_stylebox_override("panel", sb)
+
+		var lbl := Label.new()
+		lbl.text = text
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_override("font", ToyboxTheme.get_font_bold())
+		lbl.add_theme_font_size_override("font_size", 16)
+		lbl.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
+		toast.add_child(lbl)
+
+		toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		toast.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		toast.offset_top = 16.0
+		toast.offset_left = 0.0
+		toast.offset_right = 0.0
+
+		parent_node.add_child(toast)
+
+		var tw := toast.create_tween()
+		tw.tween_interval(duration_sec)
+		tw.tween_property(toast, "modulate:a", 0.0, 0.35)
+		tw.tween_callback(toast.queue_free)
+
+
+class FocusHelper extends RefCounted:
+	static func wire_horizontal_row(controls: Array, wrap: bool = true) -> void:
+		var n = controls.size()
+		for i in range(n):
+			var curr: Control = controls[i]
+			if curr == null or not curr.is_inside_tree():
+				continue
+			if i > 0 and controls[i - 1] != null and controls[i - 1].is_inside_tree():
+				curr.focus_neighbor_left = controls[i - 1].get_path()
+			elif wrap and n > 0 and controls[n - 1] != null and controls[n - 1].is_inside_tree():
+				curr.focus_neighbor_left = controls[n - 1].get_path()
+				
+			if i < n - 1 and controls[i + 1] != null and controls[i + 1].is_inside_tree():
+				curr.focus_neighbor_right = controls[i + 1].get_path()
+			elif wrap and n > 0 and controls[0] != null and controls[0].is_inside_tree():
+				curr.focus_neighbor_right = controls[0].get_path()
+
+	static func wire_grid(controls: Array, columns: int, wrap_h: bool = false) -> void:
+		var n = controls.size()
+		if columns <= 0:
+			return
+		for i in range(n):
+			var curr: Control = controls[i]
+			if curr == null or not curr.is_inside_tree():
+				continue
+			var r = i / columns
+			var c = i % columns
+			
+			# Left / Right
+			if c > 0 and controls[i - 1] != null and controls[i - 1].is_inside_tree():
+				curr.focus_neighbor_left = controls[i - 1].get_path()
+			elif wrap_h and (r * columns + (columns - 1)) < n and controls[r * columns + (columns - 1)] != null and controls[r * columns + (columns - 1)].is_inside_tree():
+				curr.focus_neighbor_left = controls[r * columns + (columns - 1)].get_path()
+				
+			if c < columns - 1 and (i + 1) < n and controls[i + 1] != null and controls[i + 1].is_inside_tree():
+				curr.focus_neighbor_right = controls[i + 1].get_path()
+			elif wrap_h and controls[r * columns] != null and controls[r * columns].is_inside_tree():
+				curr.focus_neighbor_right = controls[r * columns].get_path()
+				
+			# Up / Down
+			if r > 0 and (i - columns) >= 0 and controls[i - columns] != null and controls[i - columns].is_inside_tree():
+				curr.focus_neighbor_top = controls[i - columns].get_path()
+			if (i + columns) < n and controls[i + columns] != null and controls[i + columns].is_inside_tree():
+				curr.focus_neighbor_bottom = controls[i + columns].get_path()
+
+	static func ensure_visible_on_focus(scroll: ScrollContainer, ctrl: Control) -> void:
+		if scroll == null or ctrl == null:
+			return
+		ctrl.focus_entered.connect(func():
+			scroll.ensure_control_visible(ctrl)
+		)
+
+	static func grab_first_focus(controls: Array) -> void:
+		for c in controls:
+			if c is Control and c.visible:
+				c.grab_focus()
+				return

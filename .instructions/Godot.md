@@ -13,14 +13,13 @@ and build/preview constraints, consult `.instructions/Knowledgebase.md`.
 For APK signing, release steps, and GitHub Actions secrets/variables,
 see `.instructions/AndroidRelease.md`.
 
-## godotBridge.ts
+## Web Host Launcher (`src/godot/WebHostCanvas.tsx`)
 
-`src/godot/godotBridge.ts` must stay queue-safe and fault-tolerant.
+The React Studio and JS↔Godot bridge have been retired; `/?play` boots the unified Godot `HostUiShell` directly via `src/godot/godotWasmLoader.ts`.
 
-- FIFO buffer commands before engine ready
-- Handle malformed JSON safely
-- Report explicit load/error states
-  when `public/godot/playhouse.js` is absent
+- Probe `./godot/playhouse.js` safely before loading
+- Report explicit WebGL2, missing-asset, and runtime error states
+- Never import `WebHostCanvas.tsx` from Portal, Remote, or Receiver routes
 
 ## Godot Pipeline Auto-Detection
 
@@ -85,7 +84,6 @@ when a change touches:
 
 - Cross-Runtime Contracts & Serialization Boundaries:
   - `scene_loader.gd`
-  - `web_bridge.gd`
   - Firestore typed-value serialization
   - `contracts/` parity
 - Headless Simulation Invariants:
@@ -106,7 +104,7 @@ Skip unit testing for:
 
 - Always detach and close `libdatachannel` `PeerConnection` / `DataChannel` / `Track` objects **outside** mutexes (`DetachedSession` + `close_detached()` in `webrtc_session.cpp`) to avoid callback deadlocks on viewer replacement.
 - Match incoming Unified Plan offer `mid` values and dynamic H.264/Opus payload types (preferring Constrained Baseline `packetization-mode=1` for broad mobile HW decode) rather than hardcoding `video`/`audio` or static payload types.
-- Link `libdatachannel` statically (`LibDataChannel::LibDataChannelStatic`), set `$ORIGIN` RPATH on bundled `.so` files, and never export `LD_LIBRARY_PATH` in `run-playhouse-host.sh` so container libs do not shadow host Vulkan/GPU drivers.
+- Link `libdatachannel` statically (`LibDataChannel::LibDataChannelStatic`), set `$ORIGIN/lib:$ORIGIN` RPATH strictly on `libplayhouse_stream.linux.x86_64.so` (and `$ORIGIN` on bundled `lib/*.so*`) — **not** on `playhouse-host.x86_64` itself — and never export `LD_LIBRARY_PATH` in `run-playhouse-host.sh`, so container font/system libs do not shadow host Vulkan, GPU, glibc, or fontconfig libraries.
 - Convert `BGRA` viewport readbacks in C++/FFmpeg `sws_scale` via `push_bgra_frame()` rather than per-pixel GDScript loops.
 
 ### Headless CLI Hang Safeguard

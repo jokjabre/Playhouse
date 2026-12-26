@@ -21,20 +21,15 @@ track piece, camera mode, or audio effect:
 - Implement once in `tv-godot/` (following `tv-godot/AGENTS.md`)
 - Expose configuration fields through:
   - `tv-godot/assets/contracts/scene.schema.json`
-  - `contracts/web-bridge.md`
-- Both Android TV and the Web Studio PWA gain the feature together
+  - `tv-godot/assets/contracts/scene-catalog.json`
+- Linux PC Host, Android TV, and Web (`/?play`) all gain the feature together via the unified Godot `HostUiShell`
 
-## New Studio / Remote Control or Preset
+## New Host UI / Remote Control or Preset
 
 Add schema/scene definitions in `tv-godot/assets/contracts/builtin-scenes.json`
 and `src/storage/`.
 
-Wire commands through:
+Add Host controls directly inside `tv-godot/src/ui/` (dispatching through `ShowDirector`),
+and mirror couch/remote actions in `contracts/remote-protocol.md` and `src/ui/remote/RemoteControllerView.tsx`.
 
-- `src/godot/godotBridge.ts`
-- `tv-godot/src/web/web_bridge.gd`
-
-Add React controls in `src/ui/`.
-
-Follow `.instructions/Settings.md` for control placement,
-React ↔ Godot wiring, and performance constraints.
+Follow `.instructions/Settings.md` for control placement and performance constraints.

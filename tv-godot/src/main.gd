@@ -1,8 +1,8 @@
 extends Node3D
 ## Playhouse TV Godot 4.4 main scene controller.
 ## Coordinates ShowDirector, EnvironmentRegistry, TrackChunkRenderer, CarMeshBuilder,
-## ParticlePool, SoundEngine, RemoteReceiver, TvPerfScaler, Presentation UI, and delegates
-## shader warmup, native drive input, sim-event FX, and WebBridge wiring to focused helpers.
+## ParticlePool, SoundEngine, RemoteReceiver, TvPerfScaler, unified HostUiShell, and
+## delegates shader warmup, native drive input, and sim-event FX.
 
 const DOUBLE_BACK_EXIT_SEC: float = 2.0
 
@@ -22,10 +22,16 @@ var _garage_showroom: GarageShowroom = null
 var _garage_racers_buf: Array[SimTypes.RacerStateData] = []
 
 var _ui_layer: CanvasLayer = null
-var _hud: PresentationHud = null
+var _host_shell: HostUiShell = null
+var _toybox_deck: ToyboxDeck = null
+var _studio_drawer: DesignStudioDrawer = null
+var _garage_overlay: GarageUiOverlay = null
+var _settings_modal: SettingsModalOverlay = null
 var _perf_profiler: PerfProfilerOverlay = null
-var _scene_picker: ScenePickerOverlay = null
-var _qr_overlay: QrOverlay = null
+
+var _library_store: UserLibraryStore = null
+var _community_scenes: CommunityScenesClient = null
+var _community_packs: CommunityPacksClient = null
 
 var _http_transport: FirebaseRestClient.GodotHttpTransport = null
 var _firebase_client: FirebaseRestClient = null
@@ -38,20 +44,16 @@ var _director: ShowDirector = null
 var _shader_warmup: ShaderWarmup = ShaderWarmup.new()
 var _native_input: NativeDriveInput = NativeDriveInput.new()
 var _sim_fx: SimEventFx = SimEventFx.new()
-var _web_bridge_ctrl: WebBridgeController = WebBridgeController.new()
 var _stream_host_ctrl: StreamHostController = null
-var _ws_bridge_server: WsBridgeServer = null
 
 var _visual_elapsed: float = 0.0
 var _was_paused: bool = false
-var _paused_before_scene_picker: bool = false
 var _pause_visual_dirty: bool = true
 var _hud_telemetry_timer: float = 0.0
 var _hud_telemetry_buf: Dictionary = {}
 var _hud_group_status_buf: Dictionary = {}
 var _last_back_press_sec: float = -100.0
 var _phone_connected: bool = false
-var _embedded_mode: bool = false
 var _restoring_device_prefs: bool = false
 var _active_stage_id: String = SceneCatalogLoader.DEFAULT_STAGE_ID
 var _active_quality_profile: RenderQualityProfile = null
@@ -65,15 +67,9 @@ func _ready() -> void:
 	_setup_world_nodes()
 	_setup_audio_and_scaler()
 	_setup_ui_nodes()
-	_web_bridge_ctrl.setup_signals()
 	_setup_remote_and_director()
-	_web_bridge_ctrl.bind_runtime(
-		self,
-		_director,
-		_sound_engine,
-		Callable(self, &"set_embedded_mode"),
-		Callable(self, &"is_embedded_mode")
-	)
+	_setup_desktop_stream_host()
+	_bind_host_ui_runtime()
 	_setup_hotkey_handlers()
 
 	if _perf_scaler != null:
@@ -81,12 +77,6 @@ func _ready() -> void:
 
 	if "--smoke-exit" not in OS.get_cmdline_user_args():
 		_shader_warmup.start(_camera)
-
-	if OS.has_feature("web") and _is_hosted_by_web_studio():
-		set_embedded_mode(true)
-
-	_web_bridge_ctrl.install_and_emit_initial()
-	_setup_desktop_stream_and_ws_bridge()
 
 	if "--smoke-exit" in OS.get_cmdline_user_args():
 		get_tree().quit(0)
@@ -97,20 +87,17 @@ func _process(delta: float) -> void:
 		return
 
 	_shader_warmup.step()
-
-	if not _embedded_mode:
-		_native_input.update_drive_input(_director, _hud, _embedded_mode, _is_overlay_open())
+	_native_input.update_drive_input(_director, _host_shell, false, _is_overlay_open())
 
 	var profiling: bool = _perf_profiler != null and _perf_profiler.is_profiler_enabled()
-	var diag_timing: bool = profiling or _web_bridge_ctrl.is_diagnostics_active()
 	# Clamp visual/sim step to 50ms so OS/GC pauses never cause multi-frame jumps or physics spirals.
 	var frame_dt: float = minf(maxf(0.0, delta), 0.05)
 	var aspect: float = _compute_viewport_aspect()
 
-	var t0_us: int = Time.get_ticks_usec() if diag_timing else 0
+	var t0_us: int = Time.get_ticks_usec() if profiling else 0
 	var pose: CameraModes.CameraPose = _director.step(frame_dt, aspect)
 	_apply_camera_pose(pose)
-	var t1_us: int = Time.get_ticks_usec() if diag_timing else 0
+	var t1_us: int = Time.get_ticks_usec() if profiling else 0
 
 	var paused: bool = _director.is_paused
 	var visual_dt: float = 0.0 if paused else frame_dt
@@ -121,44 +108,40 @@ func _process(delta: float) -> void:
 	if not paused or _director.in_garage or entering_pause or _pause_visual_dirty:
 		_pause_visual_dirty = false
 		_update_visual_world(visual_dt, pose)
-	var t2_us: int = Time.get_ticks_usec() if diag_timing else 0
+	var t2_us: int = Time.get_ticks_usec() if profiling else 0
 
 	if not paused:
 		_sim_fx.process_simulation_events(visual_dt, _director, _sound_engine, _particle_pool, _environment)
 	if not paused or entering_pause:
 		_sim_fx.update_audio_continuous(visual_dt, _director, _sound_engine)
-	if diag_timing:
+	if profiling:
 		var sim_ms: float = float(t1_us - t0_us) * 0.001
 		var vis_ms: float = float(t2_us - t1_us) * 0.001
 		var substeps: int = _director.get_last_sub_steps_run()
-		if _web_bridge_ctrl.is_diagnostics_active():
-			_web_bridge_ctrl.record_frame_timing(sim_ms, vis_ms, substeps)
-		if profiling:
-			var t3_us: int = Time.get_ticks_usec()
-			_perf_profiler.record_frame_sample(
-				delta * 1000.0,
-				sim_ms,
-				vis_ms,
-				float(t3_us - t2_us) * 0.001,
-				substeps,
-				delta
-			)
-	if not _embedded_mode and not _director.in_garage and _hud != null:
-		_hud_telemetry_timer += maxf(0.0, delta)
-		if _hud_telemetry_timer >= 0.25:
-			_hud_telemetry_timer = fmod(_hud_telemetry_timer, 0.25)
-			_director.populate_hud_telemetry(_hud_telemetry_buf, _hud_group_status_buf)
-			_hud.set_hud_telemetry(_hud_telemetry_buf)
-	_web_bridge_ctrl.step_diagnostics(delta)
+		var t3_us: int = Time.get_ticks_usec()
+		_perf_profiler.record_frame_sample(
+			delta * 1000.0,
+			sim_ms,
+			vis_ms,
+			float(t3_us - t2_us) * 0.001,
+			substeps,
+			delta
+		)
+	if _host_shell != null:
+		_host_shell.step_idle(delta)
+		if not _director.in_garage:
+			_hud_telemetry_timer += maxf(0.0, delta)
+			if _hud_telemetry_timer >= 0.25:
+				_hud_telemetry_timer = fmod(_hud_telemetry_timer, 0.25)
+				_director.populate_hud_telemetry(_hud_telemetry_buf, _hud_group_status_buf)
+				_host_shell.update_telemetry(_hud_telemetry_buf)
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if _embedded_mode:
-			return
 		_handle_back_action()
 	elif what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		_native_input.clear_all(_director, _embedded_mode)
+		_native_input.clear_all(_director, false)
 
 
 func _mark_input_handled() -> void:
@@ -174,12 +157,21 @@ func _input(event: InputEvent) -> void:
 	if _sound_engine != null:
 		_sound_engine.unlock()
 
-	if _embedded_mode:
+	if event.is_action("ui_cancel"):
+		_native_input.clear_all(_director, false)
+		_handle_back_action()
+		_mark_input_handled()
 		return
 
-	if event.is_action("ui_cancel"):
-		_native_input.clear_all(_director, _embedded_mode)
-		_handle_back_action()
+	if event is InputEventKey and (event as InputEventKey).keycode == KEY_F11:
+		var mode: DisplayServer.WindowMode = DisplayServer.window_get_mode()
+		var is_fs: bool = (
+			mode == DisplayServer.WINDOW_MODE_FULLSCREEN
+			or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+		)
+		DisplayServer.window_set_mode(
+			DisplayServer.WINDOW_MODE_WINDOWED if is_fs else DisplayServer.WINDOW_MODE_FULLSCREEN
+		)
 		_mark_input_handled()
 		return
 
@@ -194,8 +186,11 @@ func _input(event: InputEvent) -> void:
 	if _is_overlay_open():
 		return
 
-	if _is_dpad_wake_action(event):
-		if _hud != null and not _hud.is_controls_visible():
+	if _is_dpad_wake_action(event) and _host_shell != null:
+		var play_hud := _host_shell.get_play_hud()
+		if play_hud == null:
+			return
+		if not play_hud.are_controls_visible():
 			if (
 				_director != null
 				and not _director.is_paused
@@ -204,28 +199,32 @@ func _input(event: InputEvent) -> void:
 			):
 				_mark_input_handled()
 				return
-			_native_input.clear_all(_director, _embedded_mode)
-			_hud.show_controls(PresentationHud.BTN_PAUSE_PLAY)
+			_native_input.clear_all(_director, false)
+			_host_shell.wake_hud()
+			play_hud.focus_primary_button()
 			_mark_input_handled()
-		elif _hud != null and _hud.is_controls_visible():
-			if event.is_action("ui_up") or event.is_action("ui_down"):
-				_hud.show_controls(_hud.get_focused_button_index())
+		elif event.is_action("ui_up") or event.is_action("ui_down"):
+			var vp := get_viewport()
+			var owner := vp.gui_get_focus_owner() if vp != null else null
+			if owner == null or not play_hud.is_ancestor_of(owner):
+				_host_shell.wake_hud()
+				play_hud.focus_primary_button()
 				_mark_input_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event == null or _embedded_mode or _is_overlay_open():
+	if event == null or _is_overlay_open():
 		return
 
 	if event is InputEventScreenTouch:
 		_native_input.handle_screen_touch(
 			event as InputEventScreenTouch,
 			_director,
-			_hud,
+			_host_shell,
 			_sound_engine,
 			_get_viewport_size_safe(),
 			get_viewport(),
-			_embedded_mode,
+			false,
 			_is_overlay_open()
 		)
 		return
@@ -234,10 +233,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_native_input.handle_screen_drag(
 			event as InputEventScreenDrag,
 			_director,
-			_hud,
+			_host_shell,
 			_get_viewport_size_safe(),
 			get_viewport(),
-			_embedded_mode,
+			false,
 			_is_overlay_open()
 		)
 		return
@@ -246,13 +245,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb.device == InputEvent.DEVICE_ID_EMULATION:
 			return
-		if not PresentationHud.is_primary_pointer_press(mb):
+		if not (mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT):
 			return
 		if _sound_engine != null:
 			_sound_engine.unlock()
-		if _hud != null:
-			_native_input.clear_all(_director, _embedded_mode)
-			_hud.toggle_controls()
+		if _host_shell != null and _host_shell.get_play_hud() != null:
+			_native_input.clear_all(_director, false)
+			var play_hud := _host_shell.get_play_hud()
+			if play_hud.are_controls_visible():
+				play_hud.set_controls_visible(false)
+			else:
+				_host_shell.wake_hud()
 			_mark_input_handled()
 
 
@@ -272,16 +275,20 @@ func get_environment_provider() -> EnvironmentProvider:
 	return _environment
 
 
-func get_presentation_hud() -> PresentationHud:
-	return _hud
+func get_host_ui_shell() -> HostUiShell:
+	return _host_shell
 
 
-func get_scene_picker_overlay() -> ScenePickerOverlay:
-	return _scene_picker
+func get_library_store() -> UserLibraryStore:
+	return _library_store
 
 
-func get_qr_overlay() -> QrOverlay:
-	return _qr_overlay
+func get_community_scenes() -> CommunityScenesClient:
+	return _community_scenes
+
+
+func get_community_packs() -> CommunityPacksClient:
+	return _community_packs
 
 
 func get_perf_scaler() -> TvPerfScaler:
@@ -292,16 +299,8 @@ func get_perf_profiler() -> PerfProfilerOverlay:
 	return _perf_profiler
 
 
-func get_web_bridge() -> WebBridge:
-	return _web_bridge_ctrl.get_bridge()
-
-
 func get_stream_host_controller() -> StreamHostController:
 	return _stream_host_ctrl
-
-
-func get_ws_bridge_server() -> WsBridgeServer:
-	return _ws_bridge_server
 
 
 func get_update_checker() -> UpdateChecker:
@@ -318,78 +317,24 @@ func get_device_prefs() -> DevicePrefs:
 
 func set_device_prefs(prefs: DevicePrefs, apply_saved: bool = true) -> void:
 	_device_prefs = prefs if prefs != null else DevicePrefs.for_runtime()
+	if _host_shell != null:
+		_bind_host_ui_runtime()
 	if apply_saved:
 		_restore_device_preferences()
 
 
 func apply_build_features(features: BuildFeatures) -> void:
 	_build_features = features if features != null else BuildFeatures.from_runtime()
-	var perf_allowed: bool = _is_perf_profiler_allowed()
-	if _hud != null:
-		_hud.set_perf_available(perf_allowed)
-	if not perf_allowed and _perf_profiler != null and _perf_profiler.is_profiler_enabled():
+	if not _is_perf_profiler_allowed() and _perf_profiler != null and _perf_profiler.is_profiler_enabled():
 		_perf_profiler.disable_profiler(true)
+	if _host_shell != null and _director != null:
+		_bind_host_ui_runtime()
+	elif _settings_modal != null:
+		_settings_modal.refresh()
 
 
 func _is_perf_profiler_allowed() -> bool:
 	return _build_features != null and _build_features.is_enabled(BuildFeatures.PERF_PROFILER)
-
-
-func is_embedded_mode() -> bool:
-	return _embedded_mode
-
-
-func _is_hosted_by_web_studio() -> bool:
-	if not OS.has_feature("web"):
-		return false
-	return bool(JavaScriptBridge.eval("typeof window.onPlayhouseGodotEvent === 'function'", true))
-
-
-func _resolve_default_web_fps_cap() -> int:
-	if OS.has_feature("web"):
-		var raw_param: Variant = JavaScriptBridge.eval(
-			"new URLSearchParams(window.location.search).get('maxfps') || ''",
-			true
-		)
-		var text: String = str(raw_param).strip_edges()
-		if not text.is_empty() and text.is_valid_int():
-			return TvPerfScaler.normalize_fps_cap(int(text))
-	return TvPerfScaler.FPS_CAP_60
-
-
-func set_embedded_mode(embedded: bool) -> void:
-	var prev: bool = _embedded_mode
-	_embedded_mode = embedded
-	if _director != null:
-		_director.auto_loop_rounds = not embedded
-		_director.use_drive_camera = not embedded
-	if embedded:
-		if _perf_profiler != null and _perf_profiler.is_profiler_enabled():
-			_perf_profiler.disable_profiler(true)
-		if not prev and _perf_scaler != null:
-			var default_web_cap: int = _resolve_default_web_fps_cap()
-			if _perf_scaler.get_fps_cap() != default_web_cap:
-				_perf_scaler.set_fps_cap(default_web_cap)
-		if _scene_picker != null and _scene_picker.is_open():
-			_scene_picker.close()
-		if _qr_overlay != null and _qr_overlay.is_open():
-			_qr_overlay.close()
-		if _hud != null:
-			_hud.hide_controls()
-			_hud.visible = false
-		if _ui_layer != null:
-			_ui_layer.visible = false
-	else:
-		if _ui_layer != null:
-			_ui_layer.visible = true
-		if _hud != null:
-			_hud.visible = not _is_overlay_open()
-
-	if _stream_host_ctrl != null:
-		_stream_host_ctrl.set_embedded_mode(_embedded_mode)
-
-	if _web_bridge_ctrl.is_ready_emitted() and prev != _embedded_mode:
-		_web_bridge_ctrl.emit_state_changed()
 
 
 func step_simulation_for_preview(dt: float = 1.0 / 60.0) -> void:
@@ -412,57 +357,29 @@ func set_lighting_for_preview(mode: String) -> void:
 
 
 func load_scene_by_id(scene_id: String) -> bool:
-	if _director == null or _director.builtin_catalog == null:
+	if _director == null:
 		return false
-	for s in _director.builtin_catalog.builtin_scenes:
-		if s != null and s.id == scene_id:
-			_director.load_scene(s)
-			return true
-	return false
+	var target := _resolve_scene_by_id(scene_id)
+	if target == null:
+		return false
+	_director.load_scene(target)
+	return true
 
 
-func open_scene_picker() -> void:
-	if _embedded_mode:
-		return
-	if _scene_picker == null or _director == null:
-		return
-	_native_input.clear_all(_director, _embedded_mode)
-	if _perf_profiler != null and _perf_profiler.is_controls_open():
-		_perf_profiler.set_controls_open(false)
-	if _qr_overlay != null and _qr_overlay.is_open():
-		_qr_overlay.close()
-	if _hud != null:
-		_hud.hide_controls()
-		_hud.visible = false
-	_paused_before_scene_picker = _director.is_paused
-	if not _director.is_paused:
-		_director.pause()
-	var catalog := _director.builtin_catalog if _director.builtin_catalog != null else SceneLoader.load_catalog()
-	var active_id: String = _director.active_scene.id if _director.active_scene != null else ""
-	_scene_picker.open(catalog.builtin_scenes, active_id)
-
-
-func open_qr_overlay(phone_connected: Variant = null) -> void:
-	if _embedded_mode:
-		return
-	if _qr_overlay == null:
-		return
-	_native_input.clear_all(_director, _embedded_mode)
-	if _perf_profiler != null and _perf_profiler.is_controls_open():
-		_perf_profiler.set_controls_open(false)
-	if _scene_picker != null and _scene_picker.is_open():
-		_scene_picker.close()
-	if _hud != null:
-		_hud.hide_controls()
-		_hud.visible = false
-	if phone_connected is bool:
-		_phone_connected = bool(phone_connected)
-	var code: String = _remote_receiver.room_code if _remote_receiver != null else "K7M9P2"
-	var url: String = _remote_receiver.get_qr_url() if _remote_receiver != null else ""
-	var status: String = _remote_receiver.status if _remote_receiver != null else RemoteReceiver.STATUS_UNCONFIGURED
-	_qr_overlay.open(code, url, status, _phone_connected)
-	if _can_check_for_updates():
-		_update_checker.check_for_updates()
+func _resolve_scene_by_id(scene_id: String) -> SceneTypes.SceneData:
+	var clean_id := scene_id.strip_edges()
+	if clean_id.is_empty():
+		return null
+	if _library_store != null:
+		var user_scene := _library_store.get_user_scene(clean_id)
+		if user_scene != null:
+			return user_scene
+	var catalog := _director.builtin_catalog if (_director != null and _director.builtin_catalog != null) else SceneLoader.load_catalog()
+	if catalog != null:
+		for s in catalog.builtin_scenes:
+			if s != null and s.id == clean_id:
+				return s
+	return null
 
 
 func _can_check_for_updates() -> bool:
@@ -473,15 +390,6 @@ func _can_check_for_updates() -> bool:
 	if _update_checker.transport == _http_transport:
 		return is_inside_tree()
 	return _update_checker.transport != null and _update_checker.transport.is_available()
-
-
-func close_overlays() -> void:
-	if _scene_picker != null and _scene_picker.is_open():
-		_scene_picker.close()
-	if _qr_overlay != null and _qr_overlay.is_open():
-		_qr_overlay.close()
-	if _hud != null and not _embedded_mode and not _is_overlay_open():
-		_hud.visible = true
 
 
 func _setup_world_nodes() -> void:
@@ -538,12 +446,11 @@ func _on_quality_profile_changed(profile: RenderQualityProfile) -> void:
 
 
 func _on_calibration_locked(tier: String) -> void:
-	if not _embedded_mode and _device_prefs != null:
+	if _device_prefs != null:
 		_device_prefs.save_quality_mode(tier)
 	if _director != null and _director.quality_mode != tier:
 		_director.set_quality_mode(tier)
 	_sync_perf_profiler_state()
-	_web_bridge_ctrl.emit_state_changed()
 
 
 func _apply_quality_profile(profile: RenderQualityProfile) -> void:
@@ -601,20 +508,32 @@ func _ensure_environment_for_stage(stage_id: String) -> void:
 
 func _setup_ui_nodes() -> void:
 	_ui_layer = CanvasLayer.new()
-	_ui_layer.name = "PresentationUiLayer"
+	_ui_layer.name = "HostUiLayer"
 	_ui_layer.layer = 10
 	add_child(_ui_layer)
 
-	_hud = PresentationHud.new()
-	_hud.pause_play_requested.connect(_on_ui_pause_play)
-	_hud.next_requested.connect(_on_ui_next)
-	_hud.scenes_requested.connect(open_scene_picker)
-	_hud.qr_requested.connect(open_qr_overlay)
-	_hud.sound_pack_cycle_requested.connect(_on_ui_sound_pack_cycle)
-	_hud.drive_mode_toggle_requested.connect(_on_ui_drive_mode_toggle)
-	_hud.drive_camera_cycle_requested.connect(_on_ui_drive_camera_cycle)
-	_hud.perf_toggle_requested.connect(_on_ui_perf_toggle)
-	_ui_layer.add_child(_hud)
+	_host_shell = HostUiShell.new()
+	_host_shell.set_external_idle_driven(true)
+	_ui_layer.add_child(_host_shell)
+
+	_toybox_deck = ToyboxDeck.new()
+	_toybox_deck.open_studio_requested.connect(_on_deck_open_studio_requested)
+	_toybox_deck.open_garage_requested.connect(_on_deck_open_garage_requested)
+	_toybox_deck.surprise_mix_requested.connect(_on_ui_mix_scene_combo)
+	_toybox_deck.toast_requested.connect(_on_ui_toast_requested)
+	_host_shell.mount_surface_panel(HostUiShell.SURFACE_TOYBOX_DECK, _toybox_deck)
+
+	_studio_drawer = DesignStudioDrawer.new()
+	_studio_drawer.open_garage_requested.connect(_on_studio_open_garage_requested)
+	_studio_drawer.toast_requested.connect(_on_ui_toast_requested)
+	_host_shell.mount_surface_panel(HostUiShell.SURFACE_DESIGN_STUDIO, _studio_drawer)
+
+	_garage_overlay = GarageUiOverlay.new()
+	_garage_overlay.toast_requested.connect(_on_ui_toast_requested)
+	_host_shell.mount_surface_panel(HostUiShell.SURFACE_GARAGE, _garage_overlay)
+
+	_settings_modal = SettingsModalOverlay.new()
+	_host_shell.mount_surface_panel(HostUiShell.SURFACE_SETTINGS, _settings_modal)
 
 	_perf_profiler = PerfProfilerOverlay.new()
 	_perf_profiler.diagnostic_scale_changed.connect(_on_perf_diagnostic_scale_changed)
@@ -623,17 +542,6 @@ func _setup_ui_nodes() -> void:
 	_perf_profiler.profiler_disabled.connect(_on_perf_profiler_disabled)
 	_perf_profiler.controls_bar_closed.connect(_on_perf_controls_bar_closed)
 	_ui_layer.add_child(_perf_profiler)
-
-	_scene_picker = ScenePickerOverlay.new()
-	_scene_picker.scene_chosen.connect(_on_ui_scene_chosen)
-	_scene_picker.mix_combo_requested.connect(_on_ui_mix_scene_combo)
-	_scene_picker.closed.connect(_on_scene_picker_closed)
-	_ui_layer.add_child(_scene_picker)
-
-	_qr_overlay = QrOverlay.new()
-	_qr_overlay.closed.connect(_on_overlay_closed)
-	_qr_overlay.update_download_requested.connect(_on_update_download_requested)
-	_ui_layer.add_child(_qr_overlay)
 
 	apply_build_features(BuildFeatures.from_runtime())
 
@@ -652,6 +560,10 @@ func _setup_remote_and_director() -> void:
 	_update_checker.update_available.connect(_on_update_available)
 	if _can_check_for_updates():
 		_update_checker.check_for_updates()
+
+	_library_store = UserLibraryStore.for_runtime()
+	_community_scenes = CommunityScenesClient.for_runtime(_firebase_client)
+	_community_packs = CommunityPacksClient.for_runtime(_firebase_client)
 
 	_director = ShowDirector.new()
 	_director.scene_loaded.connect(_on_scene_loaded)
@@ -680,21 +592,22 @@ func _setup_remote_and_director() -> void:
 
 	if _device_prefs == null:
 		_device_prefs = DevicePrefs.for_runtime()
-	_director.auto_loop_rounds = not _embedded_mode
-	_director.use_drive_camera = not _embedded_mode
+	_director.auto_loop_rounds = true
+	_director.use_drive_camera = true
 	if _perf_scaler != null and _perf_scaler.get_quality_profile() != null:
 		_director.set_max_active_cars(_perf_scaler.get_quality_profile().max_active_cars)
+
+	var initial_scene: SceneTypes.SceneData = _resolve_scene_by_id(_device_prefs.get_last_scene_id(""))
+	_restoring_device_prefs = true
+	_director.initialize(initial_scene, _remote_receiver)
+	_restoring_device_prefs = false
+
 	_restore_device_preferences()
-	_director.initialize(null, _remote_receiver)
 	if _perf_scaler != null:
 		_perf_scaler.set_calibration_paused(_director.is_paused or _director.in_garage)
-	if _hud != null:
-		_hud.set_drive_mode(_director.drive_mode)
-		_hud.set_drive_camera_mode(_director.drive_camera_mode)
-	_sync_remote_ui()
 
 
-func _setup_desktop_stream_and_ws_bridge() -> void:
+func _setup_desktop_stream_host() -> void:
 	if OS.has_feature("web") or OS.has_feature("android"):
 		return
 	if "--smoke-exit" in OS.get_cmdline_user_args():
@@ -704,26 +617,43 @@ func _setup_desktop_stream_and_ws_bridge() -> void:
 	_stream_host_ctrl.name = "StreamHostController"
 	add_child(_stream_host_ctrl)
 	_stream_host_ctrl.initialize(_director, self)
+	_stream_host_ctrl.stats_updated.connect(_on_stream_stats_updated)
 
-	var args := StreamHostController.collect_all_cmdline_args()
-	var want_ws := (
-		_stream_host_ctrl.is_host_running()
-		or StreamHostController.has_cli_flag("--host-stream", args)
-		or StreamHostController.has_cli_flag("--ws-bridge", args)
-	)
-	var ws_port := _stream_host_ctrl.get_configured_ws_port()
-	if want_ws and ws_port > 0:
-		_ws_bridge_server = WsBridgeServer.new()
-		_ws_bridge_server.name = "WsBridgeServer"
-		add_child(_ws_bridge_server)
-		_ws_bridge_server.bind_bridge(_web_bridge_ctrl.get_bridge(), _web_bridge_ctrl)
-		_ws_bridge_server.start(ws_port)
+	if _device_prefs != null:
+		var saved_preset := _device_prefs.get_stream_preset("")
+		if not saved_preset.is_empty():
+			_stream_host_ctrl.set_preset(saved_preset)
+
+
+func _bind_host_ui_runtime() -> void:
+	if _host_shell == null:
+		return
+	_host_shell.bind_runtime({
+		"director": _director,
+		"library_store": _library_store,
+		"device_prefs": _device_prefs,
+		"community_scenes": _community_scenes,
+		"community_packs": _community_packs,
+		"perf_scaler": _perf_scaler,
+		"perf_profiler": _perf_profiler,
+		"remote_receiver": _remote_receiver,
+		"update_checker": _update_checker,
+		"stream_host_ctrl": _stream_host_ctrl,
+		"build_features": _build_features,
+	})
+	_sync_remote_ui()
+	_sync_stream_ui()
 
 
 func _restore_device_preferences() -> void:
-	if _embedded_mode or _director == null or _device_prefs == null:
+	if _director == null or _device_prefs == null:
 		return
 	_restoring_device_prefs = true
+
+	var last_scene_id := _device_prefs.get_last_scene_id("")
+	if not last_scene_id.is_empty() and (_director.active_scene == null or _director.active_scene.id != last_scene_id):
+		load_scene_by_id(last_scene_id)
+
 	var saved_drive_mode := _device_prefs.get_drive_mode("")
 	if not saved_drive_mode.is_empty():
 		_director.set_drive_mode(saved_drive_mode)
@@ -733,6 +663,24 @@ func _restore_device_preferences() -> void:
 	var saved_quality := _device_prefs.get_quality_mode("")
 	if not saved_quality.is_empty():
 		_director.set_quality_mode(saved_quality)
+
+	if _perf_scaler != null:
+		_perf_scaler.set_fps_cap(_device_prefs.get_fps_cap(TvPerfScaler.FPS_CAP_60))
+
+	var cur_variety: bool = _director.active_scene.auto_variety if _director.active_scene != null else false
+	_director.set_auto_variety(_device_prefs.get_auto_variety(cur_variety))
+
+	if _stream_host_ctrl != null:
+		var saved_preset := _device_prefs.get_stream_preset("")
+		if not saved_preset.is_empty():
+			_stream_host_ctrl.set_preset(saved_preset)
+
+	if _host_shell != null:
+		_host_shell.notify_advanced_tuning_changed(_device_prefs.get_advanced_tuning_unlocked(false))
+		_host_shell.notify_prefs_changed()
+	if _settings_modal != null:
+		_settings_modal.refresh()
+
 	_restoring_device_prefs = false
 
 
@@ -749,33 +697,47 @@ func _setup_hotkey_handlers() -> void:
 func _hotkey_pause() -> void:
 	if _director != null:
 		_director.toggle_play()
-	if _hud != null and not _is_overlay_open():
-		_hud.show_controls(PresentationHud.BTN_PAUSE_PLAY)
+	if _host_shell != null and not _is_overlay_open():
+		_host_shell.wake_hud()
+		if _host_shell.get_play_hud() != null:
+			_host_shell.get_play_hud().focus_primary_button()
 
 
 func _hotkey_next() -> void:
 	if _director != null:
 		_director.next_scene()
-	if _hud != null and not _is_overlay_open():
-		_hud.show_controls(PresentationHud.BTN_NEXT)
+	if _host_shell != null and not _is_overlay_open():
+		_host_shell.wake_hud()
 
 
 func _hotkey_presets() -> void:
-	if _scene_picker != null and _scene_picker.is_open():
-		_scene_picker.close()
+	if _host_shell == null:
+		return
+	if _host_shell.get_active_surface() == HostUiShell.SURFACE_TOYBOX_DECK:
+		_host_shell.close_surface()
 	else:
-		open_scene_picker()
+		_native_input.clear_all(_director, false)
+		_host_shell.open_surface(HostUiShell.SURFACE_TOYBOX_DECK)
 
 
 func _hotkey_qr() -> void:
-	if _qr_overlay != null and _qr_overlay.is_open():
-		_qr_overlay.close()
+	if _host_shell == null:
+		return
+	if (
+		_host_shell.get_active_surface() == HostUiShell.SURFACE_SETTINGS
+		and _settings_modal != null
+		and _settings_modal.get_active_tab_id() == SettingsModalOverlay.TAB_STREAMING
+	):
+		_host_shell.close_surface()
 	else:
-		open_qr_overlay()
+		_native_input.clear_all(_director, false)
+		_host_shell.open_surface(HostUiShell.SURFACE_SETTINGS, {"tab": "streaming"})
+		if _can_check_for_updates():
+			_update_checker.check_for_updates()
 
 
 func _hotkey_perf() -> void:
-	if _embedded_mode or _perf_profiler == null or not _is_perf_profiler_allowed():
+	if _perf_profiler == null or not _is_perf_profiler_allowed():
 		return
 	if _perf_profiler.is_controls_open():
 		_perf_profiler.disable_profiler(true)
@@ -784,10 +746,9 @@ func _hotkey_perf() -> void:
 
 
 func _is_overlay_open() -> bool:
-	var picker_open: bool = _scene_picker != null and _scene_picker.is_open()
-	var qr_open: bool = _qr_overlay != null and _qr_overlay.is_open()
+	var modal_open: bool = _host_shell != null and _host_shell.is_modal_open()
 	var perf_controls_open: bool = _perf_profiler != null and _perf_profiler.is_controls_open()
-	return picker_open or qr_open or perf_controls_open
+	return modal_open or perf_controls_open
 
 
 func _is_dpad_wake_action(event: InputEvent) -> bool:
@@ -801,16 +762,11 @@ func _is_dpad_wake_action(event: InputEvent) -> bool:
 
 
 func _handle_back_action() -> void:
-	if _scene_picker != null and _scene_picker.is_open():
-		_scene_picker.close()
-		_last_back_press_sec = -100.0
-		return
-	if _qr_overlay != null and _qr_overlay.is_open():
-		_qr_overlay.close()
-		_last_back_press_sec = -100.0
-		return
 	if _perf_profiler != null and _perf_profiler.is_controls_open():
 		_perf_profiler.set_controls_open(false)
+		_last_back_press_sec = -100.0
+		return
+	if _host_shell != null and _host_shell.handle_back():
 		_last_back_press_sec = -100.0
 		return
 
@@ -820,10 +776,8 @@ func _handle_back_action() -> void:
 		return
 
 	_last_back_press_sec = now_sec
-	if _hud != null:
-		if _hud.is_controls_visible():
-			_hud.hide_controls()
-		_hud.show_exit_hint()
+	if _host_shell != null:
+		_host_shell.show_toast("Press Back again to exit", ToyboxTheme.ACCENT_SUN)
 
 
 func _compute_viewport_aspect() -> float:
@@ -925,8 +879,10 @@ func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> voi
 func _on_scene_loaded(scene: SceneTypes.SceneData) -> void:
 	_pause_visual_dirty = true
 	_sync_pose_interpolation_policy()
-	if _hud != null:
-		_hud.set_show_info(scene, _director.is_paused)
+	if not _restoring_device_prefs and _device_prefs != null and scene != null and not scene.id.is_empty():
+		_device_prefs.set_last_scene_id(scene.id)
+	if _host_shell != null:
+		_host_shell.refresh_hud()
 	if _sound_engine != null and scene != null:
 		_sound_engine.set_siren_mode(scene.siren_mode)
 		_sound_engine.set_sound_pack(scene.sound_pack)
@@ -953,8 +909,8 @@ func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
 	if _particle_pool != null:
 		_particle_pool.clear()
 	_rebuild_finale_rig_and_physics_bridge(course, scene, lighting_mode)
-	if _hud != null and scene != null:
-		_hud.set_show_info(scene, _director.is_paused)
+	if _host_shell != null:
+		_host_shell.refresh_hud()
 
 
 func _rebuild_finale_rig_and_physics_bridge(
@@ -992,8 +948,8 @@ func _rebuild_finale_rig_and_physics_bridge(
 func _on_lighting_changed(lighting_mode: String) -> void:
 	var cfg: SceneTypes.PhysicsConfigData = _director.active_scene.physics if _director.active_scene != null else null
 	_apply_live_visuals(cfg, lighting_mode)
-	if _hud != null and _director.active_scene != null:
-		_hud.set_show_info(_director.active_scene, _director.is_paused)
+	if _host_shell != null:
+		_host_shell.refresh_hud()
 
 
 func _on_visuals_changed(physics_cfg: SceneTypes.PhysicsConfigData, lighting_mode: String) -> void:
@@ -1143,20 +1099,17 @@ func _on_siren_pulsed(duration_sec: float) -> void:
 func _on_sound_pack_changed(sound_pack: String) -> void:
 	if _sound_engine != null:
 		_sound_engine.set_sound_pack(sound_pack)
-	if _hud != null:
-		_hud.set_sound_pack(sound_pack)
 
 
 func _on_quality_mode_changed(quality_mode: String) -> void:
 	if _perf_scaler != null:
 		_perf_scaler.set_quality_mode(quality_mode)
-	if not _embedded_mode and not _restoring_device_prefs and _device_prefs != null:
+	if not _restoring_device_prefs and _device_prefs != null:
 		if quality_mode == "auto":
 			_device_prefs.clear_quality_mode()
 		else:
 			_device_prefs.save_quality_mode(quality_mode)
 	_sync_perf_profiler_state()
-	_web_bridge_ctrl.emit_state_changed()
 
 
 func _on_pause_changed(paused: bool) -> void:
@@ -1165,8 +1118,6 @@ func _on_pause_changed(paused: bool) -> void:
 		_perf_scaler.set_calibration_paused(paused or _director.in_garage)
 	if _sound_engine != null:
 		_sound_engine.set_paused(paused)
-	if _hud != null:
-		_hud.set_paused(paused)
 
 
 func _on_endless_chunks_changed() -> void:
@@ -1197,47 +1148,68 @@ func _on_remote_command_received(_cmd: SceneTypes.RemoteCommandData) -> void:
 
 
 func _sync_remote_ui() -> void:
-	if _remote_receiver == null:
+	if _remote_receiver == null or _host_shell == null:
 		return
-	var code: String = _remote_receiver.room_code
-	var url: String = _remote_receiver.get_qr_url()
-	var status: String = _remote_receiver.status
-	if _hud != null:
-		_hud.set_remote_info(code, status, _phone_connected)
-	if _qr_overlay != null:
-		_qr_overlay.update_remote_status(code, url, status, _phone_connected)
+	var is_conn: bool = _remote_receiver.status == RemoteReceiver.STATUS_CONNECTED or _phone_connected
+	_host_shell.set_remote_status(is_conn, _remote_receiver.room_code)
+
+
+func _sync_stream_ui() -> void:
+	if _host_shell == null:
+		return
+	if _stream_host_ctrl == null:
+		_host_shell.set_stream_status(false, "", false)
+		return
+	var stats := _stream_host_ctrl.get_stats()
+	var text := StreamHostController.format_status_pill(
+		stats,
+		_stream_host_ctrl.get_http_port(),
+		_stream_host_ctrl.get_lan_ip(),
+		_stream_host_ctrl.is_headless_host_mode()
+	)
+	_on_stream_stats_updated(stats, text)
+
+
+func _on_stream_stats_updated(stats: Dictionary, summary_text: String) -> void:
+	if _host_shell == null:
+		return
+	var running := _stream_host_ctrl != null and _stream_host_ctrl.is_host_running()
+	var connected := bool(stats.get("connected", false))
+	_host_shell.set_stream_status(
+		StreamHostController.is_extension_available(),
+		summary_text,
+		running or connected
+	)
 
 
 func _on_update_available(info: UpdateChecker.UpdateInfo) -> void:
 	if info == null or not info.available:
 		return
-	if _qr_overlay != null:
-		_qr_overlay.set_update_info(info)
-	if _hud != null:
-		_hud.set_update_available(info.latest_version)
+	if _settings_modal != null and _settings_modal.visible:
+		_settings_modal.refresh()
+	if _host_shell != null:
+		var ver_lbl := UpdateChecker.format_version_label(info.latest_version)
+		_host_shell.show_toast("Update %s available in Settings" % ver_lbl, ToyboxTheme.ACCENT_MINT)
 
 
-func _on_update_download_requested(url: String) -> void:
-	var clean := url.strip_edges()
-	if not clean.begins_with("https://"):
-		return
-	OS.shell_open(clean)
+func _on_deck_open_studio_requested() -> void:
+	if _host_shell != null:
+		_host_shell.open_surface(HostUiShell.SURFACE_DESIGN_STUDIO)
 
 
-func _on_ui_pause_play() -> void:
-	if _director != null:
-		_director.toggle_play()
+func _on_deck_open_garage_requested(pack_id: String) -> void:
+	if _host_shell != null:
+		_host_shell.open_surface(HostUiShell.SURFACE_GARAGE, {"pack_id": pack_id})
 
 
-func _on_ui_next() -> void:
-	if _director != null:
-		_director.next_scene()
+func _on_studio_open_garage_requested() -> void:
+	if _host_shell != null:
+		_host_shell.open_surface(HostUiShell.SURFACE_GARAGE)
 
 
-func _on_ui_scene_chosen(scene: SceneTypes.SceneData) -> void:
-	if _director != null and scene != null:
-		_director.load_scene(scene)
-		_director.resume()
+func _on_ui_toast_requested(msg: String) -> void:
+	if _host_shell != null:
+		_host_shell.show_toast(msg)
 
 
 func _on_ui_mix_scene_combo() -> void:
@@ -1297,33 +1269,16 @@ func _on_ui_mix_scene_combo() -> void:
 		"finaleConfig": fin_cfg,
 	})
 	_director.resume()
-
-
-func _on_ui_sound_pack_cycle() -> void:
-	if _director != null:
-		_director.cycle_sound_pack()
-
-
-func _on_ui_drive_mode_toggle() -> void:
-	if _director == null:
-		return
-	_native_input.clear_all(_director, _embedded_mode)
-	_director.toggle_manual_drive()
-
-
-func _on_ui_drive_camera_cycle() -> void:
-	if _director == null or not _director.is_manual_driving():
-		return
-	_director.cycle_drive_camera_mode()
+	if _host_shell != null:
+		_host_shell.show_toast("Surprise Mix!", ToyboxTheme.ACCENT_TANGERINE)
 
 
 func _on_ui_perf_toggle() -> void:
-	if _embedded_mode or _perf_profiler == null or not _is_perf_profiler_allowed():
+	if _perf_profiler == null or not _is_perf_profiler_allowed():
 		return
-	_native_input.clear_all(_director, _embedded_mode)
-	if _hud != null:
-		_hud.hide_controls()
-		_hud.set_perf_enabled(true)
+	_native_input.clear_all(_director, false)
+	if _host_shell != null and _host_shell.get_play_hud() != null:
+		_host_shell.get_play_hud().set_controls_visible(false)
 	_sync_perf_profiler_state()
 	_perf_profiler.open_profiler(true)
 
@@ -1349,8 +1304,8 @@ func _on_perf_fps_cap_selected(fps_cap: int) -> void:
 
 
 func _on_perf_profiler_disabled() -> void:
-	if _hud != null:
-		_hud.set_perf_enabled(false)
+	if _settings_modal != null and _settings_modal.visible:
+		_settings_modal.refresh()
 
 
 func _on_perf_controls_bar_closed() -> void:
@@ -1374,38 +1329,15 @@ func _sync_perf_profiler_state() -> void:
 	_perf_profiler.sync_runtime_state(q_mode, prof, eff_scale, vp_size, scene_lbl, phys_hz, fps_cap)
 
 
-func _on_scene_picker_closed() -> void:
-	if _director != null and not _paused_before_scene_picker and _director.is_paused:
-		_director.resume()
-	_on_overlay_closed()
-
-
-func _on_overlay_closed() -> void:
-	if _embedded_mode:
-		if _hud != null:
-			_hud.visible = false
-		return
-	if _hud != null and not _is_overlay_open():
-		_hud.visible = true
-		if _hud.is_controls_visible():
-			_hud.focus_button(_hud.get_focused_button_index())
-
-
 func _on_drive_mode_changed(mode: String) -> void:
-	if _hud != null:
-		_hud.set_drive_mode(mode)
-	if not _embedded_mode and not _restoring_device_prefs and _device_prefs != null:
+	if not _restoring_device_prefs and _device_prefs != null:
 		_device_prefs.save_drive_mode(mode)
-	_web_bridge_ctrl.emit_state_changed()
 
 
 func _on_drive_camera_mode_changed(cam_mode: String) -> void:
 	_pause_visual_dirty = true
-	if _hud != null:
-		_hud.set_drive_camera_mode(cam_mode)
-	if not _embedded_mode and not _restoring_device_prefs and _device_prefs != null:
+	if not _restoring_device_prefs and _device_prefs != null:
 		_device_prefs.save_drive_camera_mode(cam_mode)
-	_web_bridge_ctrl.emit_state_changed()
 
 
 func _on_camera_mode_changed(_mode: String) -> void:
@@ -1414,8 +1346,8 @@ func _on_camera_mode_changed(_mode: String) -> void:
 
 func _on_director_remote_state_updated(_room_state: SceneTypes.RemoteRoomStateData) -> void:
 	_sync_pose_interpolation_policy()
-	_web_bridge_ctrl.emit_state_changed()
 
 
 func _on_round_finished(snapshot: SimTypes.RaceSnapshotData) -> void:
-	_web_bridge_ctrl.emit_round_finished(snapshot)
+	if _host_shell != null:
+		_host_shell.on_round_finished(snapshot)

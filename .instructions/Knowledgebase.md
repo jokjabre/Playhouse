@@ -214,7 +214,7 @@ Derived TS and GDScript modules read directly from
 
 ### Local Godot Web Resolution (`public/godot/`)
 
-- `src/godot/godotBridge.ts` loads WebAssembly assets from `./godot/`
+- `src/godot/godotWasmLoader.ts` / `src/godot/WebHostCanvas.tsx` load WebAssembly assets from `./godot/`
   by default (no remote fallback).
 - `public/godot/` is gitignored and absent by default, so editing
   `tv-godot/` has no visible effect in the Web preview until exported
@@ -276,6 +276,14 @@ Derived TS and GDScript modules read directly from
   `DisplayServer.window_get_size()` (when non-headless and valid) so
   low-resolution Android devices are neither over-downscaled nor
   misreported.
+- **Toybox UI font axes & focus wiring (`ToyboxTheme`, `ToyboxWidgets`):**
+  In Godot 4.4 GDScript, `TextServer.name_to_tag()` is non-static and
+  fails to parse when called on the class directly — specify variable
+  font axes in `FontVariation.variation_opentype` via integer OpenType
+  axis tags instead. Guard `Control.get_path()` calls inside
+  focus-neighbor wiring helpers (`FocusHelper`) with `is_inside_tree()`
+  so controls built during `_init()` do not emit tree errors before
+  entering the `SceneTree`.
 
 ## 5. World Building Prop Pipeline & Export Templates
 

@@ -9,12 +9,28 @@ ARCHIVE_NAME="${HOST_ARCHIVE_NAME:-playhouse-host-linux-x86_64.tar.gz}"
 
 # Re-exec inside the pc-host Docker image when running on a host without Godot/CMake toolchain.
 if ! command -v godot >/dev/null 2>&1 || ! command -v cmake >/dev/null 2>&1 || ! command -v patchelf >/dev/null 2>&1; then
+  docker_env=()
+  for var in \
+    PLAYHOUSE_FIREBASE_API_KEY \
+    PLAYHOUSE_FIREBASE_PROJECT_ID \
+    PLAYHOUSE_FIREBASE_AUTH_DOMAIN \
+    PLAYHOUSE_FIREBASE_APP_ID \
+    VITE_FIREBASE_API_KEY \
+    VITE_FIREBASE_PROJECT_ID \
+    VITE_FIREBASE_AUTH_DOMAIN \
+    VITE_FIREBASE_APP_ID \
+    PLAYHOUSE_REMOTE_BASE_URL; do
+    if [[ -n "${!var:-}" ]]; then
+      docker_env+=(-e "${var}=${!var}")
+    fi
+  done
   exec docker run --rm --init \
     -v "${REPO_ROOT}:/workspace" \
     -v "playhouse-stream-build:/tmp/playhouse_stream_build" \
     -e "HOST_ARCHIVE_NAME=${ARCHIVE_NAME}" \
     -e "GODOT_TIMEOUT_SEC=${GODOT_TIMEOUT_SEC:-300}" \
     -e "SKIP_WEB_DIST=${SKIP_WEB_DIST:-0}" \
+    "${docker_env[@]}" \
     "${IMAGE_NAME}" \
     /workspace/docker/godot-android/build-linux-host.sh "$@"
 fi
@@ -30,6 +46,61 @@ GODOT_TIMEOUT_SEC="${GODOT_TIMEOUT_SEC:-300}"
 if [[ ! -f "${PROJECT_DIR}/project.godot" ]]; then
   echo "ERROR: Godot project not found at ${PROJECT_DIR}/project.godot" >&2
   exit 1
+fi
+
+runtime_cfg_file="${PROJECT_DIR}/assets/config/runtime_config.json"
+runtime_cfg_backup=""
+cleanup() {
+  if [[ -n "${runtime_cfg_backup}" && -f "${runtime_cfg_backup}" ]]; then
+    cp "${runtime_cfg_backup}" "${runtime_cfg_file}"
+    rm -f "${runtime_cfg_backup}"
+  fi
+}
+trap cleanup EXIT
+
+fb_api_key="${PLAYHOUSE_FIREBASE_API_KEY:-${VITE_FIREBASE_API_KEY:-}}"
+fb_project_id="${PLAYHOUSE_FIREBASE_PROJECT_ID:-${VITE_FIREBASE_PROJECT_ID:-}}"
+fb_auth_domain="${PLAYHOUSE_FIREBASE_AUTH_DOMAIN:-${VITE_FIREBASE_AUTH_DOMAIN:-}}"
+fb_app_id="${PLAYHOUSE_FIREBASE_APP_ID:-${VITE_FIREBASE_APP_ID:-}}"
+remote_base_url="${PLAYHOUSE_REMOTE_BASE_URL:-}"
+if [[ -n "${fb_api_key}" || -n "${fb_project_id}" || -n "${fb_auth_domain}" || -n "${fb_app_id}" || -n "${remote_base_url}" ]]; then
+  mkdir -p "$(dirname "${runtime_cfg_file}")"
+  if [[ -f "${runtime_cfg_file}" ]]; then
+    runtime_cfg_backup="$(mktemp /tmp/playhouse-runtime-config-XXXXXX.json)"
+    cp "${runtime_cfg_file}" "${runtime_cfg_backup}"
+  fi
+  python3 - "${runtime_cfg_file}" "${fb_api_key}" "${fb_project_id}" "${fb_auth_domain}" "${fb_app_id}" "${remote_base_url}" <<'PY'
+import json
+import os
+import sys
+
+cfg_path, api_key, project_id, auth_domain, app_id, remote_url = sys.argv[1:7]
+payload = {}
+if os.path.isfile(cfg_path):
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as fh:
+            loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                payload = loaded
+    except Exception:
+        payload = {}
+
+if api_key.strip():
+    payload["firebaseApiKey"] = api_key.strip()
+if project_id.strip():
+    payload["firebaseProjectId"] = project_id.strip()
+if auth_domain.strip():
+    payload["firebaseAuthDomain"] = auth_domain.strip()
+if app_id.strip():
+    payload["firebaseAppId"] = app_id.strip()
+if remote_url.strip():
+    payload["remoteBaseUrl"] = remote_url.strip()
+
+with open(cfg_path, "w", encoding="utf-8") as fh:
+    json.dump(payload, fh, indent=2)
+    fh.write("\n")
+PY
+  echo "==> Injected Firebase/remote config into ${runtime_cfg_file} (will restore on exit)."
 fi
 
 echo "==> 1/5 Building playhouse_stream C++ GDExtension (Release)..."
@@ -87,8 +158,9 @@ bundle_deps() {
 
 bundle_deps "${STAGE_DIR}/libplayhouse_stream.linux.x86_64.so"
 if command -v patchelf >/dev/null 2>&1; then
+  # Scope bundled $ORIGIN/lib RPATH to the GDExtension only so container font/system libs
+  # do not shadow host glibc/fontconfig on the Godot host executable.
   patchelf --set-rpath '$ORIGIN/lib:$ORIGIN' "${STAGE_DIR}/libplayhouse_stream.linux.x86_64.so"
-  patchelf --set-rpath '$ORIGIN/lib:$ORIGIN' "${STAGE_DIR}/playhouse-host.x86_64" || true
   for bundled_so in "${STAGE_LIB_DIR}"/*.so*; do
     if [[ -f "${bundled_so}" ]]; then
       patchelf --set-rpath '$ORIGIN' "${bundled_so}" || true

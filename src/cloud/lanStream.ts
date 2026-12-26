@@ -1,13 +1,11 @@
 /**
- * Headless WebRTC streaming client (Web Host + Web/Native Receiver).
+ * Headless WebRTC streaming receiver client (Web Receiver for Native Host & Firestore rooms).
  * Implements `contracts/stream-protocol.md` (v1) — zero React imports.
  *
  * Supported signaling transports:
  *  1. Direct Native Host HTTP (`http://<host-ip>:9480/api/stream/*`) for watching
  *     the Linux PC native GPU Host directly from any browser.
- *  2. Web Host signaling via Firebase Firestore (`remote_rooms/{code}`) when
- *     configured (static GitHub Pages / cross-device), with local Vite `/__stream/*`
- *     middleware fallback in dev.
+ *  2. Optional Firebase Firestore (`remote_rooms/{code}`) room-code signaling.
  */
 
 import { getFirebaseServices, isFirebaseConfigured } from './firebaseClient';
@@ -18,14 +16,10 @@ import {
 } from './firestoreRest';
 import {
   STREAM_HTTP_PORT,
-  STREAM_PRESET_PROFILES,
-  type StreamControlMessage,
   type StreamDriveMessage,
   type StreamHostInfo,
   type StreamQualityPreset,
   normalizeStreamQualityPreset,
-  parseStreamControlMessage,
-  parseStreamDriveMessage,
   parseStreamHostInfo,
   sanitizeStreamDriveMessage,
 } from './streamProtocol';
@@ -42,7 +36,7 @@ export type LanStreamStatus =
 
 export type LanStreamControlAction = 'pause' | 'next' | 'shuffle';
 
-export type WebStreamSignalingKind = 'firestore' | 'vite-lan';
+export type WebStreamSignalingKind = 'firestore';
 export type StreamViewerTransportKind = WebStreamSignalingKind | 'direct-http';
 
 export interface LanStreamStats {
@@ -64,28 +58,6 @@ export interface StreamTarget {
   value: string;
   hostUrl?: string;
   roomCode?: string;
-}
-
-export interface LanStreamHostOptions {
-  roomCode: string;
-  canvas: HTMLCanvasElement;
-  audioStream?: MediaStream | null;
-  preset?: StreamQualityPreset;
-  signaling?: WebStreamSignalingKind;
-  fps?: number;
-  maxBitrateBps?: number;
-  onStatusChange?: (status: LanStreamStatus, message?: string) => void;
-  onStats?: (stats: LanStreamStats) => void;
-  onTransportReady?: (kind: WebStreamSignalingKind) => void;
-  onControlAction?: (action: LanStreamControlAction) => void;
-  onPresetChange?: (preset: StreamQualityPreset) => void;
-  onDriveInput?: (input: StreamDriveMessage) => void;
-}
-
-export interface LanStreamHostHandle {
-  roomCode: string;
-  setQualityPreset: (preset: StreamQualityPreset) => void;
-  stop: () => void;
 }
 
 export interface LanStreamViewerOptions {
@@ -149,7 +121,6 @@ interface WebStreamSignalingAdapter {
 }
 
 const STREAM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const POLL_INTERVAL_MS = 250;
 const FIRESTORE_POLL_INTERVAL_MS = 650;
 const STATS_INTERVAL_MS = 1000;
 const REMOTE_ROOMS_COLLECTION = 'remote_rooms';
@@ -224,31 +195,6 @@ export function resolveStreamTarget(raw: string, explicitHostUrl?: string): Stre
   return { kind: 'room-code', value: code, roomCode: code };
 }
 
-export function getPresetEncodingParams(preset: StreamQualityPreset): {
-  fps: number;
-  maxBitrateBps: number;
-} {
-  const profile = STREAM_PRESET_PROFILES[preset];
-  return {
-    fps: profile.fps,
-    maxBitrateBps: profile.bitrateKbps * 1000,
-  };
-}
-
-export async function fetchLanStreamIps(): Promise<string[]> {
-  try {
-    const res = await fetch('/__stream/info', { cache: 'no-store' });
-    if (!res.ok) return [];
-    const contentType = res.headers.get('content-type') || '';
-    if (!contentType.includes('json')) return [];
-    const data = (await res.json()) as { lanIps?: unknown };
-    if (!Array.isArray(data.lanIps)) return [];
-    return data.lanIps.filter((v): v is string => typeof v === 'string' && v.length > 0);
-  } catch {
-    return [];
-  }
-}
-
 export async function fetchNativeHostInfo(hostBaseUrl: string): Promise<StreamHostInfo | null> {
   try {
     const res = await fetch(`${hostBaseUrl}/api/stream/info`, { cache: 'no-store' });
@@ -278,26 +224,6 @@ export async function requestNativeHostPreset(
   } catch {
     return false;
   }
-}
-
-function createViteLanAdapter(): WebStreamSignalingAdapter {
-  return {
-    kind: 'vite-lan',
-    async getRoom(code: string): Promise<StreamRoomPayload | null> {
-      const res = await fetch(`/__stream/room/${encodeURIComponent(code)}`, {
-        cache: 'no-store',
-      });
-      if (!res.ok) return null;
-      return (await res.json()) as StreamRoomPayload;
-    },
-    async postSignal(code, role, type, payload): Promise<void> {
-      await fetch(`/__stream/room/${encodeURIComponent(code)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role, type, payload }),
-      });
-    },
-  };
 }
 
 function asCandidateList(raw: unknown): RTCIceCandidateInit[] {
@@ -465,66 +391,11 @@ async function createFirestoreAdapter(): Promise<WebStreamSignalingAdapter | nul
   };
 }
 
-function isLikelyStaticCloudHost(): boolean {
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname.toLowerCase();
-  return host.endsWith('.github.io');
-}
-
-async function resolveWebSignalingAdapter(
-  preferred?: WebStreamSignalingKind,
-): Promise<WebStreamSignalingAdapter> {
-  if (preferred === 'vite-lan') {
-    return createViteLanAdapter();
+async function resolveWebSignalingAdapter(): Promise<WebStreamSignalingAdapter | null> {
+  if (!isFirebaseConfigured()) {
+    return null;
   }
-  if (preferred === 'firestore') {
-    const fsAdapter = await createFirestoreAdapter();
-    return fsAdapter ?? createViteLanAdapter();
-  }
-
-  // On static GitHub Pages, prefer Firestore when configured.
-  if (isLikelyStaticCloudHost() && isFirebaseConfigured()) {
-    const fsAdapter = await createFirestoreAdapter();
-    if (fsAdapter) return fsAdapter;
-  }
-
-  // In local dev / LAN preview, probe `/__stream/info` first for zero-quota LAN signaling.
-  const lanIps = await fetchLanStreamIps();
-  if (lanIps.length > 0) {
-    return createViteLanAdapter();
-  }
-
-  if (isFirebaseConfigured()) {
-    const fsAdapter = await createFirestoreAdapter();
-    if (fsAdapter) return fsAdapter;
-  }
-
-  return createViteLanAdapter();
-}
-
-export function preferH264Codec(transceiver: RTCRtpTransceiver): void {
-  if (typeof RTCRtpSender === 'undefined' || typeof RTCRtpSender.getCapabilities !== 'function') {
-    return;
-  }
-  if (typeof transceiver.setCodecPreferences !== 'function') return;
-  const caps = RTCRtpSender.getCapabilities('video');
-  if (!caps?.codecs?.length) return;
-  const h264: RTCRtpCodec[] = [];
-  const rest: RTCRtpCodec[] = [];
-  for (const codec of caps.codecs) {
-    if (codec.mimeType.toLowerCase() === 'video/h264') {
-      h264.push(codec);
-    } else {
-      rest.push(codec);
-    }
-  }
-  if (h264.length > 0) {
-    try {
-      transceiver.setCodecPreferences([...h264, ...rest]);
-    } catch {
-      // Ignore if the browser rejects reordering.
-    }
-  }
+  return createFirestoreAdapter();
 }
 
 function emptyStats(): LanStreamStats {
@@ -586,27 +457,6 @@ function extractSelectedPairInfo(
   };
 }
 
-async function applySenderEncoding(
-  sender: RTCRtpSender | null,
-  fps: number,
-  maxBitrateBps: number,
-): Promise<void> {
-  if (!sender) return;
-  try {
-    const params = sender.getParameters();
-    if (!params.encodings || params.encodings.length === 0) {
-      params.encodings = [{}];
-    }
-    params.encodings[0].maxBitrate = maxBitrateBps;
-    params.encodings[0].maxFramerate = fps;
-    (params as unknown as { degradationPreference?: string }).degradationPreference =
-      'maintain-framerate';
-    await sender.setParameters(params);
-  } catch {
-    // Optional bitrate/fps hints may not be supported everywhere.
-  }
-}
-
 function defaultViewerId(): string {
   try {
     const key = 'playhouse_stream_viewer_id';
@@ -618,248 +468,6 @@ function defaultViewerId(): string {
   } catch {
     return `rx-web-${Math.random().toString(36).slice(2, 10)}`;
   }
-}
-
-export function createLanStreamHost(opts: LanStreamHostOptions): LanStreamHostHandle {
-  const code = normalizeStreamCode(opts.roomCode) || generateStreamCode();
-  let currentPreset: StreamQualityPreset = opts.preset ?? '1080p60';
-  const initialEncoding = getPresetEncodingParams(currentPreset);
-  let targetFps = Math.max(15, Math.min(60, opts.fps ?? initialEncoding.fps));
-  let maxBitrateBps = Math.max(1_000_000, opts.maxBitrateBps ?? initialEncoding.maxBitrateBps);
-
-  let stopped = false;
-  let stream: MediaStream | null = null;
-  let videoSender: RTCRtpSender | null = null;
-  let pc: RTCPeerConnection | null = null;
-  let controlChannel: RTCDataChannel | null = null;
-  let driveChannel: RTCDataChannel | null = null;
-  let adapter: WebStreamSignalingAdapter | null = null;
-  let pollTimer: number | null = null;
-  let statsTimer: number | null = null;
-  let appliedAnswerSdp = '';
-  let appliedViewerIceCount = 0;
-  let lastBytesSent = 0;
-  let lastStatsAt = 0;
-
-  const emitStatus = (status: LanStreamStatus, message?: string) => {
-    if (!stopped) opts.onStatusChange?.(status, message);
-  };
-
-  const cleanupPeer = () => {
-    if (statsTimer !== null) {
-      window.clearInterval(statsTimer);
-      statsTimer = null;
-    }
-    try {
-      controlChannel?.close();
-    } catch {
-      // Ignore close error.
-    }
-    controlChannel = null;
-    try {
-      driveChannel?.close();
-    } catch {
-      // Ignore close error.
-    }
-    driveChannel = null;
-    videoSender = null;
-    try {
-      pc?.close();
-    } catch {
-      // Ignore close error.
-    }
-    pc = null;
-    appliedAnswerSdp = '';
-    appliedViewerIceCount = 0;
-    lastBytesSent = 0;
-    lastStatsAt = 0;
-  };
-
-  const handleControlMessage = (rawData: unknown) => {
-    const msg: StreamControlMessage | null = parseStreamControlMessage(String(rawData));
-    if (!msg) return;
-    if (msg.action === 'preset') {
-      applyPreset(msg.preset);
-      opts.onPresetChange?.(msg.preset);
-      return;
-    }
-    opts.onControlAction?.(msg.action);
-  };
-
-  const applyPreset = (nextPreset: StreamQualityPreset) => {
-    currentPreset = nextPreset;
-    const enc = getPresetEncodingParams(nextPreset);
-    targetFps = enc.fps;
-    maxBitrateBps = enc.maxBitrateBps;
-    void applySenderEncoding(videoSender, targetFps, maxBitrateBps);
-  };
-
-  const sampleStats = async () => {
-    if (!pc || stopped) return;
-    try {
-      const report = await pc.getStats();
-      const next = emptyStats();
-      next.iceState = pc.iceConnectionState;
-      const pair = extractSelectedPairInfo(report, 'host');
-      next.rttMs = pair.rttMs;
-      next.candidateType = pair.candidateType;
-      const now = performance.now();
-      report.forEach((stat) => {
-        const rec = stat as unknown as Record<string, unknown>;
-        if (rec.type === 'outbound-rtp' && rec.kind === 'video') {
-          next.fps = typeof rec.framesPerSecond === 'number' ? Math.round(rec.framesPerSecond) : 0;
-          next.width = typeof rec.frameWidth === 'number' ? rec.frameWidth : 0;
-          next.height = typeof rec.frameHeight === 'number' ? rec.frameHeight : 0;
-          next.codec = extractCodecName(report, rec.codecId);
-          const bytes = typeof rec.bytesSent === 'number' ? rec.bytesSent : 0;
-          if (lastStatsAt > 0 && bytes >= lastBytesSent) {
-            const dtSec = Math.max(0.1, (now - lastStatsAt) / 1000);
-            next.bitrateKbps = Math.round(((bytes - lastBytesSent) * 8) / dtSec / 1000);
-          }
-          lastBytesSent = bytes;
-          lastStatsAt = now;
-        }
-      });
-      opts.onStats?.(next);
-    } catch {
-      // Ignore transient getStats failure.
-    }
-  };
-
-  const startPeerOffer = async () => {
-    if (stopped || !adapter) return;
-    cleanupPeer();
-    emitStatus('waiting', 'Waiting for viewer…');
-
-    try {
-      await adapter.postSignal(code, 'host', 'reset');
-      if (!stream) {
-        stream = opts.canvas.captureStream(targetFps);
-      }
-      const nextPc = new RTCPeerConnection({ iceServers: DEFAULT_ICE_SERVERS });
-      pc = nextPc;
-
-      const videoTrack = stream.getVideoTracks()[0];
-      if (!videoTrack) {
-        emitStatus('error', 'No video track from canvas.captureStream()');
-        return;
-      }
-      const sender = nextPc.addTrack(videoTrack, stream);
-      videoSender = sender;
-      const transceiver = nextPc.getTransceivers().find((t) => t.sender === sender);
-      if (transceiver) preferH264Codec(transceiver);
-      await applySenderEncoding(sender, targetFps, maxBitrateBps);
-
-      // Attach optional audio track when user opts in to audio capture.
-      if (opts.audioStream) {
-        for (const audioTrack of opts.audioStream.getAudioTracks()) {
-          nextPc.addTrack(audioTrack, opts.audioStream);
-        }
-      }
-
-      // `control` channel: ordered, reliable per contracts/stream-protocol.md §5.1.
-      const ctrl = nextPc.createDataChannel('control', { ordered: true });
-      controlChannel = ctrl;
-      ctrl.onmessage = (ev) => handleControlMessage(ev.data);
-
-      // `drive` channel: unordered, zero retransmits per contracts/stream-protocol.md §5.2.
-      const drv = nextPc.createDataChannel('drive', { ordered: false, maxRetransmits: 0 });
-      driveChannel = drv;
-      drv.onmessage = (ev) => {
-        const input = parseStreamDriveMessage(String(ev.data));
-        if (input) opts.onDriveInput?.(input);
-      };
-
-      nextPc.onicecandidate = (ev) => {
-        if (ev.candidate && !stopped && adapter) {
-          void adapter.postSignal(code, 'host', 'ice', ev.candidate.toJSON());
-        }
-      };
-
-      nextPc.oniceconnectionstatechange = () => {
-        if (stopped || pc !== nextPc) return;
-        const st = nextPc.iceConnectionState;
-        if (st === 'connected' || st === 'completed') {
-          emitStatus('live');
-        } else if (st === 'checking') {
-          emitStatus('connecting');
-        } else if (st === 'disconnected') {
-          emitStatus('reconnecting');
-        } else if (st === 'failed' || st === 'closed') {
-          void startPeerOffer();
-        }
-      };
-
-      const offer = await nextPc.createOffer();
-      await nextPc.setLocalDescription(offer);
-      await adapter.postSignal(code, 'host', 'offer', offer);
-      statsTimer = window.setInterval(() => void sampleStats(), STATS_INTERVAL_MS);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to start WebRTC stream';
-      emitStatus('error', msg);
-    }
-  };
-
-  const poll = async () => {
-    if (stopped || !pc || !adapter) return;
-    try {
-      const room = await adapter.getRoom(code);
-      if (!room || stopped || !pc) return;
-
-      if (room.answer?.sdp && room.answer.sdp !== appliedAnswerSdp) {
-        if (appliedAnswerSdp !== '') {
-          await startPeerOffer();
-          return;
-        }
-        appliedAnswerSdp = room.answer.sdp;
-        emitStatus('connecting');
-        await pc.setRemoteDescription(new RTCSessionDescription(room.answer));
-      }
-
-      if (appliedAnswerSdp && room.viewerIce.length > appliedViewerIceCount) {
-        for (let i = appliedViewerIceCount; i < room.viewerIce.length; i++) {
-          const cand = room.viewerIce[i];
-          if (cand) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-          }
-        }
-        appliedViewerIceCount = room.viewerIce.length;
-      }
-    } catch {
-      // Transient signaling poll error; retry next tick.
-    }
-  };
-
-  void resolveWebSignalingAdapter(opts.signaling).then((resolved) => {
-    if (stopped) return;
-    adapter = resolved;
-    opts.onTransportReady?.(resolved.kind);
-    void startPeerOffer();
-    const intervalMs =
-      resolved.kind === 'firestore' ? FIRESTORE_POLL_INTERVAL_MS : POLL_INTERVAL_MS;
-    pollTimer = window.setInterval(() => void poll(), intervalMs);
-  });
-
-  return {
-    roomCode: code,
-    setQualityPreset: (nextPreset: StreamQualityPreset) => {
-      applyPreset(nextPreset);
-      opts.onPresetChange?.(nextPreset);
-    },
-    stop: () => {
-      stopped = true;
-      if (pollTimer !== null) {
-        window.clearInterval(pollTimer);
-        pollTimer = null;
-      }
-      cleanupPeer();
-      if (stream) {
-        for (const track of stream.getTracks()) track.stop();
-        stream = null;
-      }
-      emitStatus('idle');
-    },
-  };
 }
 
 function attachViewerMediaHandlers(
@@ -1259,14 +867,19 @@ function createRoomCodeViewer(
   };
 
   emitStatus('waiting', `Waiting for host ${code}…`);
-  void resolveWebSignalingAdapter(opts.signaling).then((resolved) => {
+  void resolveWebSignalingAdapter().then((resolved) => {
     if (stopped) return;
+    if (!resolved) {
+      emitStatus(
+        'error',
+        'Room-code signaling requires Firebase configuration, or enter a Native Host IP:port.',
+      );
+      return;
+    }
     adapter = resolved;
     opts.onTransportReady?.(resolved.kind);
     void poll();
-    const intervalMs =
-      resolved.kind === 'firestore' ? FIRESTORE_POLL_INTERVAL_MS : POLL_INTERVAL_MS;
-    pollTimer = window.setInterval(() => void poll(), intervalMs);
+    pollTimer = window.setInterval(() => void poll(), FIRESTORE_POLL_INTERVAL_MS);
   });
 
   return {

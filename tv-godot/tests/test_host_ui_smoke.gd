@@ -1,0 +1,181 @@
+class_name TestHostUiSmoke extends RefCounted
+## Headless integration smoke test for the unified HostUiShell and all 4 surfaces:
+## ToyboxDeck, DesignStudioDrawer, GarageUiOverlay, SettingsModalOverlay,
+## navigation back-stack unwinding, Advanced Tuning Lab unlock toggle,
+## and UserLibraryStore scene/pack save + reload persistence.
+
+const TMP_DIR: String = "user://test_host_ui_smoke_tmp/"
+const TMP_PREFS_PATH: String = "user://test_host_ui_smoke_tmp/device_prefs.json"
+
+
+class MockHttpTransport extends FirebaseRestClient.HttpTransport:
+	func is_available() -> bool:
+		return false
+
+	func request(
+		_method: int,
+		_url: String,
+		_headers: PackedStringArray,
+		_body: String,
+		on_complete: Callable
+	) -> void:
+		if on_complete.is_valid():
+			on_complete.call(FirebaseRestClient.HttpResponse.make_error("offline", 0))
+
+
+func run_tests(assert_fn: Callable) -> void:
+	_cleanup_tmp_dir()
+
+	var tree := Engine.get_main_loop() as SceneTree
+	assert_fn.call(tree != null, "SceneTree available for HostUiShell smoke test")
+	if tree == null:
+		return
+
+	var director := ShowDirector.new()
+	director.initialize(null, null)
+
+	var library_store := UserLibraryStore.new(TMP_DIR, true)
+	library_store.reset_all()
+
+	var device_prefs := DevicePrefs.new(TMP_PREFS_PATH, true)
+	device_prefs.set_advanced_tuning_unlocked(false)
+
+	var mock_cfg := FirebaseRestClient.FirebaseConfig.new()
+	var mock_client := FirebaseRestClient.new(
+		mock_cfg,
+		MockHttpTransport.new()
+	)
+	var community_scenes := CommunityScenesClient.new(mock_client, TMP_DIR, true)
+	var community_packs := CommunityPacksClient.new(mock_client, TMP_DIR, true)
+
+	var shell := HostUiShell.new()
+	var deck := ToyboxDeck.new()
+	var studio := DesignStudioDrawer.new()
+	var garage := GarageUiOverlay.new()
+	var settings := SettingsModalOverlay.new()
+
+	tree.root.add_child(shell)
+	shell.mount_surface_panel(HostUiShell.SURFACE_TOYBOX_DECK, deck)
+	shell.mount_surface_panel(HostUiShell.SURFACE_DESIGN_STUDIO, studio)
+	shell.mount_surface_panel(HostUiShell.SURFACE_GARAGE, garage)
+	shell.mount_surface_panel(HostUiShell.SURFACE_SETTINGS, settings)
+
+	shell.bind_runtime({
+		"director": director,
+		"library_store": library_store,
+		"device_prefs": device_prefs,
+		"community_scenes": community_scenes,
+		"community_packs": community_packs,
+		"build_features": BuildFeatures.from_runtime(),
+	})
+
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_PLAY, "HostUiShell starts on SURFACE_PLAY")
+	assert_fn.call(not shell.is_modal_open(), "No modal open initially")
+
+	# 1. SURFACE_PLAY -> SURFACE_TOYBOX_DECK (all 6 tabs)
+	shell.open_surface(HostUiShell.SURFACE_TOYBOX_DECK)
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_TOYBOX_DECK, "Transitions to SURFACE_TOYBOX_DECK")
+	assert_fn.call(deck.visible, "ToyboxDeck is visible")
+	for tab_id in ["scenes", "events", "worlds", "packs", "tracks", "look"]:
+		deck.open_tab(tab_id)
+		assert_fn.call(deck.get_active_tab() == tab_id, "ToyboxDeck switches to '%s' tab" % tab_id)
+
+	# 2. Push SURFACE_DESIGN_STUDIO onto stack and verify Advanced Tuning Lab gating
+	shell.open_surface(HostUiShell.SURFACE_DESIGN_STUDIO)
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_DESIGN_STUDIO, "Transitions to SURFACE_DESIGN_STUDIO")
+	assert_fn.call(studio.visible and not deck.visible, "DesignStudioDrawer visible while ToyboxDeck hidden underneath")
+
+	var tuning_chip := studio._tab_buttons.get(DesignStudioDrawer.TAB_TUNING, null) as Control
+	assert_fn.call(tuning_chip != null and not tuning_chip.visible, "Tuning Lab tab hidden when advancedTuningUnlocked == false")
+	studio._select_tab(DesignStudioDrawer.TAB_TUNING)
+	assert_fn.call(studio._active_tab != DesignStudioDrawer.TAB_TUNING, "Selecting Tuning Lab falls back while locked")
+
+	device_prefs.set_advanced_tuning_unlocked(true)
+	shell.notify_advanced_tuning_changed(true)
+	assert_fn.call(tuning_chip != null and tuning_chip.visible, "Tuning Lab tab becomes visible after notify_advanced_tuning_changed(true)")
+	studio._select_tab(DesignStudioDrawer.TAB_TUNING)
+	assert_fn.call(studio._active_tab == DesignStudioDrawer.TAB_TUNING, "Tuning Lab tab selectable once unlocked")
+
+	# 3. Push SURFACE_GARAGE onto stack, edit slot, exit cleanly
+	shell.open_surface(HostUiShell.SURFACE_GARAGE)
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_GARAGE, "Transitions to SURFACE_GARAGE")
+	assert_fn.call(garage.visible and director.in_garage, "GarageUiOverlay enters ShowDirector garage mode")
+	var slots_before := garage.get_draft_slots()
+	assert_fn.call(not slots_before.is_empty(), "Garage draft slots populated")
+	var edited_slot: Dictionary = slots_before[0].duplicate(true)
+	edited_slot["name"] = "Smoke Racer X"
+	edited_slot["paintHex"] = "#FF4D3B"
+	garage._on_editor_slot_edited(edited_slot)
+	assert_fn.call(garage.is_dirty(), "Editing slot marks Garage dirty")
+	assert_fn.call(garage.get_draft_slots()[0].get("name", "") == "Smoke Racer X", "Garage draft slot name updated")
+	var garage_racer := director.get_garage_racer()
+	assert_fn.call(garage_racer != null and garage_racer.name == "Smoke Racer X", "ShowDirector garage racer updated")
+
+	# Unwind Garage -> Design Studio
+	assert_fn.call(shell.handle_back(), "handle_back pops SURFACE_GARAGE")
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_DESIGN_STUDIO, "Back from Garage returns to SURFACE_DESIGN_STUDIO")
+	assert_fn.call(not director.in_garage and not garage.visible, "Garage exited cleanly on back")
+
+	# 4. Push SURFACE_SETTINGS (all 4 tabs)
+	shell.open_surface(HostUiShell.SURFACE_SETTINGS)
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_SETTINGS, "Transitions to SURFACE_SETTINGS")
+	assert_fn.call(settings.visible, "SettingsModalOverlay visible")
+	for s_tab in [
+		SettingsModalOverlay.TAB_DISPLAY,
+		SettingsModalOverlay.TAB_STREAMING,
+		SettingsModalOverlay.TAB_INTERFACE,
+		SettingsModalOverlay.TAB_LIBRARY,
+	]:
+		settings.open_tab(s_tab)
+		assert_fn.call(settings.get_active_tab_id() == s_tab, "SettingsModalOverlay switches to '%s' tab" % s_tab)
+
+	# 5. Unwind full back stack: Settings -> Design Studio -> Toybox Deck -> Play
+	assert_fn.call(shell.handle_back(), "handle_back pops SURFACE_SETTINGS")
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_DESIGN_STUDIO, "Back unwinds to SURFACE_DESIGN_STUDIO")
+	assert_fn.call(shell.handle_back(), "handle_back pops SURFACE_DESIGN_STUDIO")
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_TOYBOX_DECK, "Back unwinds to SURFACE_TOYBOX_DECK")
+	assert_fn.call(shell.handle_back(), "handle_back pops SURFACE_TOYBOX_DECK")
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_PLAY, "Back unwinds cleanly to SURFACE_PLAY")
+	assert_fn.call(not shell.is_modal_open(), "No modal open on SURFACE_PLAY")
+	assert_fn.call(not shell.handle_back(), "handle_back returns false on SURFACE_PLAY with no banner")
+
+	# 6. Verify saving/reloading custom scene and custom pack through UserLibraryStore
+	var saved_scene := library_store.save_user_scene({
+		"name": "Smoke Custom Stunt",
+		"stage": {"id": "over-sea", "lighting": "sunset"},
+		"event": {"id": "race"},
+		"finale": {"id": "water-splash"},
+		"toyBox": "rainbow-classic",
+	})
+	assert_fn.call(saved_scene != null and not saved_scene.id.is_empty(), "Saved custom scene via UserLibraryStore")
+
+	var saved_pack := library_store.save_car_pack({
+		"name": "Smoke Squad",
+		"slots": [edited_slot],
+	})
+	assert_fn.call(not saved_pack.is_empty() and not str(saved_pack.get("id", "")).is_empty(), "Saved custom car pack via UserLibraryStore")
+
+	var reloaded_store := UserLibraryStore.new(TMP_DIR, true)
+	var reloaded_scene := reloaded_store.get_user_scene(saved_scene.id)
+	assert_fn.call(reloaded_scene != null and reloaded_scene.name == "Smoke Custom Stunt", "Reloaded custom scene from disk")
+	var reloaded_pack := reloaded_store.get_car_pack(str(saved_pack.get("id", "")))
+	assert_fn.call(not reloaded_pack.is_empty() and str(reloaded_pack.get("name", "")) == "Smoke Squad", "Reloaded custom pack from disk")
+
+	tree.root.remove_child(shell)
+	shell.free()
+	_cleanup_tmp_dir()
+
+
+func _cleanup_tmp_dir() -> void:
+	var abs_dir := ProjectSettings.globalize_path(TMP_DIR)
+	var dir := DirAccess.open(abs_dir)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var entry := dir.get_next()
+	while entry != "":
+		if not dir.current_is_dir():
+			dir.remove(entry)
+		entry = dir.get_next()
+	dir.list_dir_end()
+	DirAccess.remove_absolute(abs_dir)

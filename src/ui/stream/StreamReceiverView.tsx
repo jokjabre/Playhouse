@@ -47,7 +47,6 @@ function getStatusBadgeClass(status: LanStreamStatus): string {
 function getTransportLabel(kind: StreamViewerTransportKind | null): string {
   if (kind === 'direct-http') return 'Native Host';
   if (kind === 'firestore') return 'Firestore';
-  if (kind === 'vite-lan') return 'LAN Dev';
   return '';
 }
 

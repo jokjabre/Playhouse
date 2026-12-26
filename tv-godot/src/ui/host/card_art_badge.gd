@@ -1,0 +1,707 @@
+class_name CardArtBadge extends Control
+## Crisp procedural CanvasItem _draw() badge artwork with rounded clipping
+## and zero external image files. Supports world, pack, track, event, and look modes.
+
+const MODE_WORLD: String = "world"
+const MODE_PACK: String = "pack"
+const MODE_TRACK: String = "track"
+const MODE_EVENT: String = "event"
+const MODE_LOOK: String = "look"
+
+const CORNER_RADIUS: float = 12.0
+
+var mode: String = MODE_WORLD
+var stage_id: String = "over-sea"
+var lighting_mode: String = "day"
+var track_style_id: String = "mixed"
+var event_id: String = "race"
+var accent_color: Color = ToyboxTheme.ACCENT_SKY
+
+var sky_hex: String = ""
+var ocean_hex: String = ""
+var track_hex: String = ""
+var paint_hexes: PackedStringArray = PackedStringArray()
+var accent_hexes: PackedStringArray = PackedStringArray()
+
+var _draw_handlers: Dictionary = {}
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clip_contents = true
+	_draw_handlers = {
+		MODE_WORLD: Callable(self, &"_draw_world"),
+		MODE_PACK: Callable(self, &"_draw_pack"),
+		MODE_TRACK: Callable(self, &"_draw_track"),
+		MODE_EVENT: Callable(self, &"_draw_event"),
+		MODE_LOOK: Callable(self, &"_draw_look"),
+	}
+
+
+static func make_world(
+	p_stage_id: String,
+	p_lighting_mode: String = "day",
+	p_sky_hex: String = "",
+	p_ocean_hex: String = "",
+	p_track_hex: String = ""
+) -> CardArtBadge:
+	var badge := CardArtBadge.new()
+	badge.mode = MODE_WORLD
+	badge.stage_id = p_stage_id
+	badge.lighting_mode = p_lighting_mode
+	badge.sky_hex = p_sky_hex
+	badge.ocean_hex = p_ocean_hex
+	badge.track_hex = p_track_hex
+	badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return badge
+
+
+static func make_pack(
+	p_paint_hexes: PackedStringArray,
+	p_accent_hexes: PackedStringArray = PackedStringArray()
+) -> CardArtBadge:
+	var badge := CardArtBadge.new()
+	badge.mode = MODE_PACK
+	badge.paint_hexes = p_paint_hexes
+	badge.accent_hexes = p_accent_hexes
+	badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return badge
+
+
+static func make_track(
+	p_track_style_id: String,
+	p_track_hex: String = "#E87A3E"
+) -> CardArtBadge:
+	var badge := CardArtBadge.new()
+	badge.mode = MODE_TRACK
+	badge.track_style_id = p_track_style_id
+	badge.track_hex = p_track_hex
+	badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return badge
+
+
+static func make_event(
+	p_id: String,
+	p_color: Color = ToyboxTheme.ACCENT_SKY
+) -> CardArtBadge:
+	var badge := CardArtBadge.new()
+	badge.mode = MODE_EVENT
+	badge.event_id = p_id
+	badge.accent_color = p_color
+	badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return badge
+
+
+static func make_look(
+	p_sky_hex: String,
+	p_track_hex: String,
+	p_ocean_hex: String
+) -> CardArtBadge:
+	var badge := CardArtBadge.new()
+	badge.mode = MODE_LOOK
+	badge.sky_hex = p_sky_hex
+	badge.track_hex = p_track_hex
+	badge.ocean_hex = p_ocean_hex
+	badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return badge
+
+
+func _draw() -> void:
+	var sz: Vector2 = size
+	if sz.x < 8.0 or sz.y < 8.0:
+		return
+
+	var radius: float = minf(CORNER_RADIUS, minf(sz.x, sz.y) * 0.25)
+	var clip_poly: PackedVector2Array = _make_rounded_rect_poly(Rect2(Vector2.ZERO, sz), radius)
+
+	var handler: Callable = _draw_handlers.get(mode, _draw_handlers[MODE_WORLD])
+	if handler.is_valid():
+		handler.call(sz, clip_poly)
+
+	_draw_frame_outline(sz, clip_poly)
+
+
+# ---------------------------------------------------------------------------
+# Mode: World (sky gradient + sun/moon + hills + water + track ribbon)
+# ---------------------------------------------------------------------------
+
+func _draw_world(sz: Vector2, clip_poly: PackedVector2Array) -> void:
+	var pal: Dictionary = _resolve_world_palette()
+	var sky_top: Color = pal["sky_top"]
+	var sky_bot: Color = pal["sky_bot"]
+	var sun_col: Color = pal["sun"]
+	var hill_col: Color = pal["hill"]
+	var ocean_col: Color = pal["ocean"]
+	var track_col: Color = pal["track"]
+
+	# 3-band sky gradient
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, 0.0, sz.x, sz.y * 0.42), sky_top)
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, sz.y * 0.36, sz.x, sz.y * 0.34), sky_top.lerp(sky_bot, 0.52))
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, sz.y * 0.60, sz.x, sz.y * 0.40), sky_bot)
+
+	# Night stars
+	if lighting_mode == "night":
+		var star_pts: Array[Vector2] = [
+			Vector2(sz.x * 0.14, sz.y * 0.18),
+			Vector2(sz.x * 0.31, sz.y * 0.12),
+			Vector2(sz.x * 0.47, sz.y * 0.24),
+			Vector2(sz.x * 0.62, sz.y * 0.14),
+			Vector2(sz.x * 0.88, sz.y * 0.28),
+		]
+		for sp in star_pts:
+			draw_circle(sp, 2.2, Color(1.0, 0.98, 0.82, 0.88))
+
+	# Sun or Moon
+	var orb_pos := Vector2(sz.x * 0.78, sz.y * (0.46 if lighting_mode == "sunset" else 0.26))
+	var orb_r: float = minf(sz.x, sz.y) * 0.15
+	draw_circle(orb_pos, orb_r * 1.45, Color(sun_col, 0.24))
+	draw_circle(orb_pos, orb_r, sun_col)
+	if lighting_mode == "night":
+		draw_circle(orb_pos + Vector2(orb_r * 0.36, -orb_r * 0.18), orb_r * 0.78, sky_top)
+
+	# Stage-aware horizon hills
+	var hill_pts := PackedVector2Array()
+	hill_pts.append(Vector2(0.0, sz.y))
+	var steps: int = 10
+	var hill_base_y: float = sz.y * (0.64 if stage_id == "over-sea" else 0.56)
+	var hill_amp: float = sz.y * (0.06 if stage_id == "over-sea" else 0.12)
+	for i in range(steps + 1):
+		var t: float = float(i) / float(steps)
+		var hx: float = t * sz.x
+		var hy: float = hill_base_y - sin(t * PI * 2.2 + 0.4) * hill_amp
+		hill_pts.append(Vector2(hx, hy))
+	hill_pts.append(Vector2(sz.x, sz.y))
+	_draw_clipped_poly(clip_poly, hill_pts, hill_col)
+
+	# Ocean / water band
+	var water_y: float = sz.y * 0.68
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, water_y, sz.x, sz.y - water_y), ocean_col)
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, water_y, sz.x, 4.0), ocean_col.lightened(0.28))
+
+	# Crisp wave sparkles
+	for wi in range(3):
+		var wy: float = water_y + 10.0 + float(wi) * 10.0
+		var wx: float = sz.x * (0.16 + float(wi) * 0.28)
+		draw_line(Vector2(wx, wy), Vector2(wx + sz.x * 0.14, wy), Color(1.0, 1.0, 1.0, 0.45), 2.5, true)
+
+	# Sweeping orange toy track bridge across the stage
+	var ribbon_pts := PackedVector2Array()
+	for i in range(13):
+		var t: float = float(i) / 12.0
+		var rx: float = lerpf(8.0, sz.x - 8.0, t)
+		var ry: float = sz.y * 0.63 - sin(t * PI) * (sz.y * 0.16)
+		ribbon_pts.append(Vector2(rx, ry))
+	draw_polyline(ribbon_pts, ToyboxTheme.BORDER_INK, 10.0, true)
+	draw_polyline(ribbon_pts, track_col, 6.0, true)
+
+
+func _resolve_world_palette() -> Dictionary:
+	var palettes: Dictionary = {
+		"day": {
+			"sky_top": Color("#5EC2FF"),
+			"sky_bot": Color("#CBEFFF"),
+			"sun": Color("#FFD43B"),
+			"hill": Color("#6EE7B7"),
+			"ocean": Color("#1D9BF0"),
+			"track": Color("#FF7A2F"),
+		},
+		"sunset": {
+			"sky_top": Color("#6D4C9E"),
+			"sky_bot": Color("#FFAE6D"),
+			"sun": Color("#FFE066"),
+			"hill": Color("#5B4378"),
+			"ocean": Color("#1B6B93"),
+			"track": Color("#FF6A3D"),
+		},
+		"night": {
+			"sky_top": Color("#0B1633"),
+			"sky_bot": Color("#1E3A6D"),
+			"sun": Color("#E2E8F0"),
+			"hill": Color("#16294D"),
+			"ocean": Color("#0F3B5F"),
+			"track": Color("#FF6B2B"),
+		},
+	}
+	var base: Dictionary = (palettes.get(lighting_mode, palettes["day"]) as Dictionary).duplicate()
+	if not sky_hex.is_empty():
+		var c := _parse_color(sky_hex, base["sky_top"])
+		base["sky_top"] = c.darkened(0.08)
+		base["sky_bot"] = c.lightened(0.18)
+	if not ocean_hex.is_empty():
+		base["ocean"] = _parse_color(ocean_hex, base["ocean"])
+	if not track_hex.is_empty():
+		base["track"] = _parse_color(track_hex, base["track"])
+	return base
+
+
+# ---------------------------------------------------------------------------
+# Mode: Pack (3-4 stylized cute toy car silhouettes)
+# ---------------------------------------------------------------------------
+
+func _draw_pack(sz: Vector2, clip_poly: PackedVector2Array) -> void:
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, 0.0, sz.x, sz.y), Color("#EAF5FF"))
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, sz.y * 0.68, sz.x, sz.y * 0.32), Color("#FFE2C4"))
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, sz.y * 0.68, sz.x, 4.0), ToyboxTheme.ACCENT_TANGERINE)
+
+	var fallback_paints: PackedStringArray = PackedStringArray(["#FF4D5E", "#29A8FF", "#FFC933", "#2ECC71"])
+	var source_paints: PackedStringArray = paint_hexes if not paint_hexes.is_empty() else fallback_paints
+	var count: int = clampi(source_paints.size(), 3, 4)
+
+	var margin_x: float = sz.x * 0.08
+	var slot_w: float = (sz.x - margin_x * 2.0) / float(count)
+	var car_w: float = minf(slot_w * 0.80, 68.0)
+	var car_h: float = car_w * 0.44
+	var ground_y: float = sz.y * 0.67
+
+	for i in range(count):
+		var p_hex: String = source_paints[i % source_paints.size()]
+		var a_hex: String = accent_hexes[i % accent_hexes.size()] if not accent_hexes.is_empty() else "#FFFFFF"
+		var body_col: Color = _parse_color(p_hex, ToyboxTheme.ACCENT_SKY)
+		var acc_col: Color = _parse_color(a_hex, Color.WHITE)
+		var cx: float = margin_x + slot_w * (float(i) + 0.5)
+		var cy: float = ground_y - car_h * 0.32
+		_draw_toy_car_silhouette(Vector2(cx, cy), car_w, car_h, body_col, acc_col)
+
+
+func _draw_toy_car_silhouette(center: Vector2, w: float, h: float, body_col: Color, acc_col: Color) -> void:
+	var half_w: float = w * 0.5
+	var wheel_r: float = h * 0.32
+	var body_y: float = center.y - h * 0.45
+
+	# Soft ground shadow
+	draw_line(
+		Vector2(center.x - half_w * 0.9, center.y + wheel_r * 0.95),
+		Vector2(center.x + half_w * 0.9, center.y + wheel_r * 0.95),
+		Color(0.08, 0.14, 0.25, 0.22),
+		4.0,
+		true
+	)
+
+	# Lower chassis body
+	var body_poly := PackedVector2Array([
+		Vector2(center.x - half_w, center.y + h * 0.15),
+		Vector2(center.x - half_w * 0.95, body_y + h * 0.25),
+		Vector2(center.x - half_w * 0.45, body_y - h * 0.38),
+		Vector2(center.x + half_w * 0.28, body_y - h * 0.38),
+		Vector2(center.x + half_w * 0.92, body_y + h * 0.18),
+		Vector2(center.x + half_w, center.y + h * 0.15),
+	])
+	draw_colored_polygon(body_poly, body_col)
+	draw_polyline(_close_poly(body_poly), ToyboxTheme.BORDER_INK, 2.2, true)
+
+	# Windshield + cabin window
+	var win_poly := PackedVector2Array([
+		Vector2(center.x - half_w * 0.34, body_y + h * 0.16),
+		Vector2(center.x - half_w * 0.24, body_y - h * 0.22),
+		Vector2(center.x + half_w * 0.22, body_y - h * 0.22),
+		Vector2(center.x + half_w * 0.40, body_y + h * 0.16),
+	])
+	draw_colored_polygon(win_poly, Color("#18243A"))
+
+	# Accent racing stripe
+	draw_line(
+		Vector2(center.x - half_w * 0.78, center.y - h * 0.02),
+		Vector2(center.x + half_w * 0.78, center.y - h * 0.02),
+		acc_col,
+		2.8,
+		true
+	)
+
+	# Wheels
+	var wx_left: float = center.x - half_w * 0.52
+	var wx_right: float = center.x + half_w * 0.52
+	var wy: float = center.y + h * 0.18
+	for wx in [wx_left, wx_right]:
+		draw_circle(Vector2(wx, wy), wheel_r, ToyboxTheme.INK_DARK)
+		draw_circle(Vector2(wx, wy), wheel_r * 0.46, Color("#E2E8F0"))
+
+
+# ---------------------------------------------------------------------------
+# Mode: Track (bold curved orange track ribbon with style motifs)
+# ---------------------------------------------------------------------------
+
+func _draw_track(sz: Vector2, clip_poly: PackedVector2Array) -> void:
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, 0.0, sz.x, sz.y), Color("#EDF6FF"))
+	# Subtle blueprint grid lines
+	for gx in range(1, 5):
+		var x_pos: float = sz.x * float(gx) / 5.0
+		draw_line(Vector2(x_pos, 4.0), Vector2(x_pos, sz.y - 4.0), Color(0.16, 0.66, 1.0, 0.14), 1.5)
+	for gy in range(1, 3):
+		var y_pos: float = sz.y * float(gy) / 3.0
+		draw_line(Vector2(4.0, y_pos), Vector2(sz.x - 4.0, y_pos), Color(0.16, 0.66, 1.0, 0.14), 1.5)
+
+	var col: Color = _parse_color(track_hex, ToyboxTheme.ACCENT_TANGERINE)
+	var motif_map: Dictionary = {
+		"stunts": Callable(self, &"_draw_track_stunts"),
+		"hill-jumps": Callable(self, &"_draw_track_jumps"),
+		"flow": Callable(self, &"_draw_track_flow"),
+		"twisty": Callable(self, &"_draw_track_twisty"),
+		"highway": Callable(self, &"_draw_track_highway"),
+	}
+	var motif_fn: Callable = motif_map.get(track_style_id, Callable(self, &"_draw_track_mixed"))
+	motif_fn.call(sz, col)
+
+
+func _draw_track_ribbon(pts: PackedVector2Array, track_col: Color, width: float = 12.0) -> void:
+	if pts.size() < 2:
+		return
+	draw_polyline(pts, ToyboxTheme.BORDER_INK, width + 4.0, true)
+	draw_polyline(pts, track_col, width, true)
+	draw_polyline(pts, Color(1.0, 0.96, 0.85, 0.72), 2.2, true)
+
+
+func _draw_track_mixed(sz: Vector2, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in range(15):
+		var t: float = float(i) / 14.0
+		var x: float = lerpf(16.0, sz.x - 16.0, t)
+		var y: float = sz.y * 0.66 - sin(t * PI * 1.5) * sz.y * 0.22
+		pts.append(Vector2(x, y))
+	_draw_track_ribbon(pts, col, 11.0)
+	_draw_loop_ring(Vector2(sz.x * 0.38, sz.y * 0.44), minf(sz.x, sz.y) * 0.22, col)
+
+
+func _draw_track_stunts(sz: Vector2, col: Color) -> void:
+	var base := PackedVector2Array([
+		Vector2(16.0, sz.y * 0.76),
+		Vector2(sz.x * 0.34, sz.y * 0.72),
+		Vector2(sz.x * 0.56, sz.y * 0.72),
+		Vector2(sz.x - 18.0, sz.y * 0.48),
+	])
+	_draw_track_ribbon(base, col, 11.0)
+	_draw_loop_ring(Vector2(sz.x * 0.38, sz.y * 0.46), minf(sz.x, sz.y) * 0.26, col)
+	_draw_loop_ring(Vector2(sz.x * 0.62, sz.y * 0.48), minf(sz.x, sz.y) * 0.21, col)
+
+
+func _draw_track_jumps(sz: Vector2, col: Color) -> void:
+	var left_ramp := PackedVector2Array([
+		Vector2(16.0, sz.y * 0.76),
+		Vector2(sz.x * 0.28, sz.y * 0.68),
+		Vector2(sz.x * 0.44, sz.y * 0.42),
+	])
+	var right_ramp := PackedVector2Array([
+		Vector2(sz.x * 0.58, sz.y * 0.48),
+		Vector2(sz.x * 0.74, sz.y * 0.74),
+		Vector2(sz.x - 16.0, sz.y * 0.62),
+	])
+	_draw_track_ribbon(left_ramp, col, 11.0)
+	_draw_track_ribbon(right_ramp, col, 11.0)
+	# Dotted air arc
+	for i in range(4):
+		var t: float = float(i + 1) / 5.0
+		var ax: float = lerpf(sz.x * 0.44, sz.x * 0.58, t)
+		var ay: float = lerpf(sz.y * 0.42, sz.y * 0.48, t) - sin(t * PI) * 16.0
+		draw_circle(Vector2(ax, ay), 3.2, ToyboxTheme.ACCENT_SKY)
+
+
+func _draw_track_flow(sz: Vector2, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in range(19):
+		var t: float = float(i) / 18.0
+		var x: float = lerpf(16.0, sz.x - 16.0, t)
+		var y: float = sz.y * 0.54 + sin(t * PI * 2.0) * sz.y * 0.24
+		pts.append(Vector2(x, y))
+	_draw_track_ribbon(pts, col, 12.0)
+
+
+func _draw_track_twisty(sz: Vector2, col: Color) -> void:
+	var pts := PackedVector2Array([
+		Vector2(18.0, sz.y * 0.78),
+		Vector2(sz.x * 0.26, sz.y * 0.26),
+		Vector2(sz.x * 0.48, sz.y * 0.78),
+		Vector2(sz.x * 0.70, sz.y * 0.26),
+		Vector2(sz.x - 18.0, sz.y * 0.64),
+	])
+	_draw_track_ribbon(pts, col, 10.0)
+
+
+func _draw_track_highway(sz: Vector2, col: Color) -> void:
+	var top_lane := PackedVector2Array([
+		Vector2(16.0, sz.y * 0.42),
+		Vector2(sz.x - 16.0, sz.y * 0.36),
+	])
+	var bot_lane := PackedVector2Array([
+		Vector2(16.0, sz.y * 0.68),
+		Vector2(sz.x - 16.0, sz.y * 0.62),
+	])
+	_draw_track_ribbon(top_lane, col, 10.0)
+	_draw_track_ribbon(bot_lane, col, 10.0)
+	# Speed boost chevrons
+	for i in range(3):
+		var cx: float = sz.x * (0.28 + float(i) * 0.22)
+		var cy: float = sz.y * 0.53
+		draw_polyline(PackedVector2Array([
+			Vector2(cx - 7.0, cy - 8.0),
+			Vector2(cx + 5.0, cy),
+			Vector2(cx - 7.0, cy + 8.0),
+		]), ToyboxTheme.ACCENT_SKY, 3.5, true)
+
+
+func _draw_loop_ring(center: Vector2, r: float, col: Color) -> void:
+	draw_arc(center, r, 0.0, TAU, 28, ToyboxTheme.BORDER_INK, 12.0, true)
+	draw_arc(center, r, 0.0, TAU, 28, col, 8.0, true)
+	draw_arc(center, r, 0.0, TAU, 28, Color(1.0, 0.96, 0.85, 0.65), 2.0, true)
+
+
+# ---------------------------------------------------------------------------
+# Mode: Event (bright playful emblem per event / finale ID)
+# ---------------------------------------------------------------------------
+
+func _draw_event(sz: Vector2, clip_poly: PackedVector2Array) -> void:
+	var bg_top: Color = accent_color.lightened(0.76)
+	var bg_bot: Color = accent_color.lightened(0.58)
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, 0.0, sz.x, sz.y * 0.55), bg_top)
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, sz.y * 0.50, sz.x, sz.y * 0.50), bg_bot)
+
+	var emblem_map: Dictionary = {
+		"race": Callable(self, &"_draw_emblem_checkered"),
+		"circuit": Callable(self, &"_draw_emblem_circuit"),
+		"pursuit": Callable(self, &"_draw_emblem_pursuit"),
+		"derby": Callable(self, &"_draw_emblem_sunburst"),
+		"water-splash": Callable(self, &"_draw_emblem_splash"),
+		"show": Callable(self, &"_draw_emblem_ramp"),
+		"jump": Callable(self, &"_draw_emblem_ramp"),
+		"stunt": Callable(self, &"_draw_emblem_ramp"),
+		"endless": Callable(self, &"_draw_emblem_endless"),
+		"photoshoot-stop": Callable(self, &"_draw_emblem_photoshoot"),
+		"shelf-slot": Callable(self, &"_draw_emblem_shelf"),
+	}
+	var fn: Callable = emblem_map.get(event_id, Callable(self, &"_draw_emblem_trophy"))
+	fn.call(sz)
+
+
+func _draw_emblem_checkered(sz: Vector2) -> void:
+	var cols: int = 6
+	var rows: int = 3
+	var grid_w: float = sz.x * 0.58
+	var grid_h: float = sz.y * 0.54
+	var x0: float = (sz.x - grid_w) * 0.5
+	var y0: float = (sz.y - grid_h) * 0.5
+	var cw: float = grid_w / float(cols)
+	var ch: float = grid_h / float(rows)
+
+	draw_rect(Rect2(x0 - 4.0, y0 - 4.0, grid_w + 8.0, grid_h + 8.0), ToyboxTheme.BORDER_INK, true)
+	for r in range(rows):
+		for c in range(cols):
+			var cell_col: Color = ToyboxTheme.INK_DARK if ((r + c) % 2 == 0) else Color.WHITE
+			draw_rect(Rect2(x0 + float(c) * cw, y0 + float(r) * ch, cw, ch), cell_col, true)
+
+
+func _draw_emblem_circuit(sz: Vector2) -> void:
+	_draw_emblem_checkered(sz)
+	var center := sz * 0.5
+	var r: float = minf(sz.x, sz.y) * 0.38
+	draw_arc(center, r, -PI * 0.75, PI * 0.75, 24, ToyboxTheme.ACCENT_SKY, 5.0, true)
+	var tip := center + Vector2(cos(PI * 0.75), sin(PI * 0.75)) * r
+	draw_circle(tip, 6.0, ToyboxTheme.ACCENT_SUN)
+
+
+func _draw_emblem_pursuit(sz: Vector2) -> void:
+	var bar_w: float = sz.x * 0.28
+	var bar_h: float = sz.y * 0.28
+	var gap: float = 12.0
+	var y0: float = (sz.y - bar_h) * 0.5
+	var left_x: float = sz.x * 0.5 - gap * 0.5 - bar_w
+	var right_x: float = sz.x * 0.5 + gap * 0.5
+
+	draw_circle(Vector2(left_x + bar_w * 0.5, sz.y * 0.5), bar_h * 0.95, Color("#FF4D5E", 0.28))
+	draw_circle(Vector2(right_x + bar_w * 0.5, sz.y * 0.5), bar_h * 0.95, Color("#29A8FF", 0.28))
+
+	draw_rect(Rect2(left_x, y0, bar_w, bar_h), Color("#FF4D5E"), true)
+	draw_rect(Rect2(left_x, y0, bar_w, bar_h), ToyboxTheme.BORDER_INK, false, 3.0)
+	draw_rect(Rect2(right_x, y0, bar_w, bar_h), Color("#29A8FF"), true)
+	draw_rect(Rect2(right_x, y0, bar_w, bar_h), ToyboxTheme.BORDER_INK, false, 3.0)
+
+
+func _draw_emblem_sunburst(sz: Vector2) -> void:
+	var center := sz * 0.5
+	var spikes: int = 12
+	var outer_r: float = minf(sz.x, sz.y) * 0.40
+	var inner_r: float = outer_r * 0.54
+	var poly := PackedVector2Array()
+	for i in range(spikes * 2):
+		var ang: float = float(i) * PI / float(spikes) - PI * 0.5
+		var rad: float = outer_r if (i % 2 == 0) else inner_r
+		poly.append(center + Vector2(cos(ang), sin(ang)) * rad)
+	draw_colored_polygon(poly, ToyboxTheme.ACCENT_SUN)
+	draw_polyline(_close_poly(poly), ToyboxTheme.BORDER_INK, 2.8, true)
+	draw_circle(center, inner_r * 0.48, ToyboxTheme.ACCENT_RED)
+
+
+func _draw_emblem_splash(sz: Vector2) -> void:
+	var center := sz * 0.5
+	for row in range(2):
+		var pts := PackedVector2Array()
+		var base_y: float = center.y + float(row) * 16.0 - 4.0
+		for i in range(13):
+			var t: float = float(i) / 12.0
+			var wx: float = lerpf(sz.x * 0.16, sz.x * 0.84, t)
+			var wy: float = base_y + sin(t * TAU * 1.5) * 8.0
+			pts.append(Vector2(wx, wy))
+		draw_polyline(pts, ToyboxTheme.BORDER_INK, 8.0, true)
+		draw_polyline(pts, Color("#1D9BF0") if row == 0 else Color("#38BDF8"), 5.0, true)
+
+	# Water droplets
+	for d in [Vector2(-18.0, -24.0), Vector2(0.0, -30.0), Vector2(18.0, -22.0)]:
+		draw_circle(center + d, 5.0, Color("#38BDF8"))
+		draw_arc(center + d, 5.0, 0.0, TAU, 16, ToyboxTheme.BORDER_INK, 2.0, true)
+
+
+func _draw_emblem_ramp(sz: Vector2) -> void:
+	var center := sz * 0.5
+	var ramp := PackedVector2Array([
+		Vector2(center.x - sz.x * 0.28, center.y + sz.y * 0.22),
+		Vector2(center.x + sz.x * 0.12, center.y + sz.y * 0.22),
+		Vector2(center.x + sz.x * 0.12, center.y - sz.y * 0.08),
+	])
+	draw_colored_polygon(ramp, ToyboxTheme.ACCENT_TANGERINE)
+	draw_polyline(_close_poly(ramp), ToyboxTheme.BORDER_INK, 2.8, true)
+
+	var arrow_pts := PackedVector2Array([
+		Vector2(center.x - sz.x * 0.14, center.y - sz.y * 0.04),
+		Vector2(center.x + sz.x * 0.22, center.y - sz.y * 0.26),
+	])
+	draw_polyline(arrow_pts, ToyboxTheme.ACCENT_SUN, 6.0, true)
+	draw_circle(arrow_pts[1], 7.0, ToyboxTheme.ACCENT_SUN)
+
+
+func _draw_emblem_endless(sz: Vector2) -> void:
+	var center := sz * 0.5
+	var rx: float = minf(sz.x, sz.y) * 0.26
+	var ry: float = rx * 0.58
+	var pts := PackedVector2Array()
+	for i in range(33):
+		var t: float = float(i) / 32.0 * TAU
+		var x: float = center.x + sin(t) * rx * 1.45
+		var y: float = center.y + sin(t * 2.0) * ry
+		pts.append(Vector2(x, y))
+	draw_polyline(pts, ToyboxTheme.BORDER_INK, 10.0, true)
+	draw_polyline(pts, ToyboxTheme.ACCENT_MINT, 6.0, true)
+
+
+func _draw_emblem_photoshoot(sz: Vector2) -> void:
+	var center := sz * 0.5
+	var bw: float = sz.x * 0.36
+	var bh: float = sz.y * 0.42
+	var box := Rect2(center.x - bw * 0.5, center.y - bh * 0.5, bw, bh)
+	draw_rect(box, Color.WHITE, true)
+	draw_rect(box, ToyboxTheme.BORDER_INK, false, 3.0)
+	draw_circle(center, minf(bw, bh) * 0.28, ToyboxTheme.ACCENT_SKY)
+	draw_circle(center, minf(bw, bh) * 0.14, ToyboxTheme.INK_DARK)
+
+
+func _draw_emblem_shelf(sz: Vector2) -> void:
+	var center := sz * 0.5
+	var w: float = sz.x * 0.52
+	draw_rect(Rect2(center.x - w * 0.5, center.y + 12.0, w, 10.0), ToyboxTheme.ACCENT_TANGERINE, true)
+	draw_rect(Rect2(center.x - w * 0.5, center.y + 12.0, w, 10.0), ToyboxTheme.BORDER_INK, false, 2.5)
+	_draw_toy_car_silhouette(center - Vector2(0.0, 2.0), w * 0.72, 22.0, ToyboxTheme.ACCENT_SKY, ToyboxTheme.ACCENT_SUN)
+
+
+func _draw_emblem_trophy(sz: Vector2) -> void:
+	var center := sz * 0.5
+	var r: float = minf(sz.x, sz.y) * 0.34
+	var star := PackedVector2Array()
+	for i in range(10):
+		var ang: float = float(i) * PI / 5.0 - PI * 0.5
+		var rad: float = r if (i % 2 == 0) else r * 0.46
+		star.append(center + Vector2(cos(ang), sin(ang)) * rad)
+	draw_colored_polygon(star, ToyboxTheme.ACCENT_SUN)
+	draw_polyline(_close_poly(star), ToyboxTheme.BORDER_INK, 2.8, true)
+
+
+# ---------------------------------------------------------------------------
+# Mode: Look (3-stripe diagonal color swatch)
+# ---------------------------------------------------------------------------
+
+func _draw_look(sz: Vector2, clip_poly: PackedVector2Array) -> void:
+	var col_sky: Color = _parse_color(sky_hex, Color("#9CD0F5"))
+	var col_track: Color = _parse_color(track_hex, Color("#E87A3E"))
+	var col_ocean: Color = _parse_color(ocean_hex, Color("#35AEE0"))
+
+	var skew: float = sz.x * 0.16
+	var s1 := PackedVector2Array([
+		Vector2(-skew, 0.0),
+		Vector2(sz.x * 0.42, 0.0),
+		Vector2(sz.x * 0.26, sz.y),
+		Vector2(-skew, sz.y),
+	])
+	var s2 := PackedVector2Array([
+		Vector2(sz.x * 0.42, 0.0),
+		Vector2(sz.x * 0.74, 0.0),
+		Vector2(sz.x * 0.58, sz.y),
+		Vector2(sz.x * 0.26, sz.y),
+	])
+	var s3 := PackedVector2Array([
+		Vector2(sz.x * 0.74, 0.0),
+		Vector2(sz.x + skew, 0.0),
+		Vector2(sz.x + skew, sz.y),
+		Vector2(sz.x * 0.58, sz.y),
+	])
+	_draw_clipped_poly(clip_poly, s1, col_sky)
+	_draw_clipped_poly(clip_poly, s2, col_track)
+	_draw_clipped_poly(clip_poly, s3, col_ocean)
+
+	draw_line(Vector2(sz.x * 0.42, 2.0), Vector2(sz.x * 0.26, sz.y - 2.0), ToyboxTheme.BORDER_INK, 2.5, true)
+	draw_line(Vector2(sz.x * 0.74, 2.0), Vector2(sz.x * 0.58, sz.y - 2.0), ToyboxTheme.BORDER_INK, 2.5, true)
+
+
+# ---------------------------------------------------------------------------
+# Geometry & Rounded Clip Helpers
+# ---------------------------------------------------------------------------
+
+func _draw_frame_outline(sz: Vector2, clip_poly: PackedVector2Array) -> void:
+	draw_line(Vector2(14.0, 5.0), Vector2(sz.x - 14.0, 5.0), Color(1.0, 1.0, 1.0, 0.35), 2.5, true)
+	draw_polyline(_close_poly(clip_poly), ToyboxTheme.BORDER_INK, 2.5, true)
+
+
+func _draw_clipped_poly(clip_poly: PackedVector2Array, shape_poly: PackedVector2Array, col: Color) -> void:
+	var clipped: Array[PackedVector2Array] = Geometry2D.intersect_polygons(shape_poly, clip_poly)
+	for piece in clipped:
+		if piece.size() >= 3:
+			draw_colored_polygon(piece, col)
+
+
+static func _rect_poly(x: float, y: float, w: float, h: float) -> PackedVector2Array:
+	return PackedVector2Array([
+		Vector2(x, y),
+		Vector2(x + w, y),
+		Vector2(x + w, y + h),
+		Vector2(x, y + h),
+	])
+
+
+static func _close_poly(poly: PackedVector2Array) -> PackedVector2Array:
+	if poly.is_empty():
+		return poly
+	var closed := poly.duplicate()
+	closed.append(poly[0])
+	return closed
+
+
+static func _make_rounded_rect_poly(rect: Rect2, radius: float, segs: int = 5) -> PackedVector2Array:
+	var r: float = clampf(radius, 0.0, minf(rect.size.x, rect.size.y) * 0.5)
+	if r <= 0.5:
+		return _rect_poly(rect.position.x, rect.position.y, rect.size.x, rect.size.y)
+	var pts := PackedVector2Array()
+	var corners: Array[Dictionary] = [
+		{"c": Vector2(rect.end.x - r, rect.position.y + r), "a0": -PI * 0.5, "a1": 0.0},
+		{"c": Vector2(rect.end.x - r, rect.end.y - r), "a0": 0.0, "a1": PI * 0.5},
+		{"c": Vector2(rect.position.x + r, rect.end.y - r), "a0": PI * 0.5, "a1": PI},
+		{"c": Vector2(rect.position.x + r, rect.position.y + r), "a0": PI, "a1": PI * 1.5},
+	]
+	for corner in corners:
+		var center: Vector2 = corner["c"]
+		var a0: float = corner["a0"]
+		var a1: float = corner["a1"]
+		for i in range(segs + 1):
+			var ang: float = lerpf(a0, a1, float(i) / float(segs))
+			pts.append(center + Vector2(cos(ang), sin(ang)) * r)
+	return pts
+
+
+static func _parse_color(hex_str: String, fallback: Color) -> Color:
+	var clean: String = hex_str.strip_edges()
+	if clean.is_empty():
+		return fallback
+	return Color.from_string(clean, fallback)

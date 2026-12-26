@@ -7,7 +7,19 @@ const DEFAULT_PATH: String = "user://device_prefs.json"
 const KEY_DRIVE_MODE: String = "driveMode"
 const KEY_DRIVE_CAMERA_MODE: String = "driveCameraMode"
 const KEY_QUALITY_MODE: String = "qualityMode"
+const KEY_FPS_CAP: String = "fpsCap"
+const KEY_PIN_FPS: String = "pinFps"
+const KEY_AUTO_HIDE_HUD: String = "autoHideHud"
+const KEY_AUTO_VARIETY: String = "autoVariety"
+const KEY_TOUCH_DRIVE_MODE: String = "touchDriveMode"
+const KEY_ADVANCED_TUNING_UNLOCKED: String = "advancedTuningUnlocked"
+const KEY_LAST_SCENE_ID: String = "lastSceneId"
+const KEY_STREAM_PRESET: String = "streamPreset"
+
 const VALID_QUALITY_MODES: Array[String] = ["ultra", "high", "medium", "tv-low"]
+const VALID_FPS_CAPS: Array[int] = [0, 30, 60]
+const VALID_TOUCH_DRIVE_MODES: Array[String] = ["auto", "on", "off"]
+const VALID_STREAM_PRESETS: Array[String] = ["1080p60", "720p60", "auto"]
 
 var file_path: String = DEFAULT_PATH
 var persistence_enabled: bool = true
@@ -20,10 +32,10 @@ func _init(p_file_path: String = DEFAULT_PATH, p_persistence_enabled: bool = tru
 	persistence_enabled = p_persistence_enabled and not file_path.is_empty()
 
 
-## Creates the standard runtime store: persisted to user:// on Android TV & desktop,
-## and kept in-memory only for Web Studio embeds and headless unit tests.
+## Creates the standard runtime store: persisted to user:// on Android TV, desktop,
+## and Web WASM (IndexedDB); kept in-memory only for headless unit tests.
 static func for_runtime() -> DevicePrefs:
-	var can_persist: bool = not OS.has_feature("web") and DisplayServer.get_name() != "headless"
+	var can_persist: bool = DisplayServer.get_name() != "headless"
 	return DevicePrefs.new(DEFAULT_PATH, can_persist)
 
 
@@ -38,16 +50,26 @@ func load_prefs() -> Dictionary:
 	f.close()
 	if not (parsed is Dictionary):
 		return _data.duplicate()
-	var raw := parsed as Dictionary
-	var saved_mode := _sanitize_drive_mode(str(raw.get(KEY_DRIVE_MODE, "")))
-	if not saved_mode.is_empty():
-		_data[KEY_DRIVE_MODE] = saved_mode
-	var saved_cam := _sanitize_drive_camera_mode(str(raw.get(KEY_DRIVE_CAMERA_MODE, "")))
-	if not saved_cam.is_empty():
-		_data[KEY_DRIVE_CAMERA_MODE] = saved_cam
-	var saved_quality := _sanitize_quality_mode(str(raw.get(KEY_QUALITY_MODE, "")))
-	if not saved_quality.is_empty():
-		_data[KEY_QUALITY_MODE] = saved_quality
+	var raw: Dictionary = parsed as Dictionary
+	_data.clear()
+	_load_string_pref(raw, KEY_DRIVE_MODE, Callable(self, &"_sanitize_drive_mode"))
+	_load_string_pref(raw, KEY_DRIVE_CAMERA_MODE, Callable(self, &"_sanitize_drive_camera_mode"))
+	_load_string_pref(raw, KEY_QUALITY_MODE, Callable(self, &"_sanitize_quality_mode"))
+	_load_string_pref(raw, KEY_TOUCH_DRIVE_MODE, Callable(self, &"_sanitize_touch_drive_mode"))
+	_load_string_pref(raw, KEY_STREAM_PRESET, Callable(self, &"_sanitize_stream_preset"))
+	_load_string_pref(raw, KEY_LAST_SCENE_ID, Callable(self, &"_sanitize_scene_id"))
+
+	if raw.has(KEY_FPS_CAP):
+		var raw_cap: Variant = raw[KEY_FPS_CAP]
+		if raw_cap is int or raw_cap is float:
+			var f_cap: float = float(raw_cap)
+			if is_finite(f_cap):
+				_data[KEY_FPS_CAP] = TvPerfScaler.normalize_fps_cap(int(round(f_cap)))
+
+	for bool_key in [KEY_PIN_FPS, KEY_AUTO_HIDE_HUD, KEY_AUTO_VARIETY, KEY_ADVANCED_TUNING_UNLOCKED]:
+		if raw.has(bool_key) and raw[bool_key] is bool:
+			_data[bool_key] = bool(raw[bool_key])
+
 	return _data.duplicate()
 
 
@@ -111,6 +133,111 @@ func clear_quality_mode() -> bool:
 	return _flush()
 
 
+func get_fps_cap(fallback: int = 60) -> int:
+	if not _loaded:
+		load_prefs()
+	if not _data.has(KEY_FPS_CAP):
+		return TvPerfScaler.normalize_fps_cap(fallback)
+	return TvPerfScaler.normalize_fps_cap(int(_data[KEY_FPS_CAP]))
+
+
+func set_fps_cap(cap: int) -> bool:
+	if not _loaded:
+		load_prefs()
+	_data[KEY_FPS_CAP] = TvPerfScaler.normalize_fps_cap(cap)
+	return _flush()
+
+
+func get_pin_fps(fallback: bool = false) -> bool:
+	return _get_bool_pref(KEY_PIN_FPS, fallback)
+
+
+func set_pin_fps(enabled: bool) -> bool:
+	return _set_bool_pref(KEY_PIN_FPS, enabled)
+
+
+func get_auto_hide_hud(fallback: bool = true) -> bool:
+	return _get_bool_pref(KEY_AUTO_HIDE_HUD, fallback)
+
+
+func set_auto_hide_hud(enabled: bool) -> bool:
+	return _set_bool_pref(KEY_AUTO_HIDE_HUD, enabled)
+
+
+func get_auto_variety(fallback: bool = false) -> bool:
+	return _get_bool_pref(KEY_AUTO_VARIETY, fallback)
+
+
+func set_auto_variety(enabled: bool) -> bool:
+	return _set_bool_pref(KEY_AUTO_VARIETY, enabled)
+
+
+func get_touch_drive_mode(fallback: String = "auto") -> String:
+	if not _loaded:
+		load_prefs()
+	var val: String = _sanitize_touch_drive_mode(str(_data.get(KEY_TOUCH_DRIVE_MODE, "")))
+	if not val.is_empty():
+		return val
+	var fb_clean: String = _sanitize_touch_drive_mode(fallback)
+	return fb_clean if not fb_clean.is_empty() else "auto"
+
+
+func set_touch_drive_mode(raw_mode: String) -> bool:
+	var canonical: String = _sanitize_touch_drive_mode(raw_mode)
+	if canonical.is_empty():
+		return false
+	if not _loaded:
+		load_prefs()
+	_data[KEY_TOUCH_DRIVE_MODE] = canonical
+	return _flush()
+
+
+func get_advanced_tuning_unlocked(fallback: bool = false) -> bool:
+	return _get_bool_pref(KEY_ADVANCED_TUNING_UNLOCKED, fallback)
+
+
+func set_advanced_tuning_unlocked(unlocked: bool) -> bool:
+	return _set_bool_pref(KEY_ADVANCED_TUNING_UNLOCKED, unlocked)
+
+
+func get_last_scene_id(fallback: String = "") -> String:
+	if not _loaded:
+		load_prefs()
+	var val: String = _sanitize_scene_id(str(_data.get(KEY_LAST_SCENE_ID, "")))
+	return val if not val.is_empty() else fallback
+
+
+func set_last_scene_id(scene_id: String) -> bool:
+	if not _loaded:
+		load_prefs()
+	var clean: String = _sanitize_scene_id(scene_id)
+	if clean.is_empty():
+		_data.erase(KEY_LAST_SCENE_ID)
+	else:
+		_data[KEY_LAST_SCENE_ID] = clean
+	return _flush()
+
+
+func get_stream_preset(fallback: String = "1080p60") -> String:
+	if not _loaded:
+		load_prefs()
+	var val: String = _sanitize_stream_preset(str(_data.get(KEY_STREAM_PRESET, "")))
+	if not val.is_empty():
+		return val
+	var fb_clean: String = _sanitize_stream_preset(fallback)
+	return fb_clean if not fb_clean.is_empty() else "1080p60"
+
+
+func set_stream_preset(raw_preset: String) -> bool:
+	var canonical: String = _sanitize_stream_preset(raw_preset)
+	if canonical.is_empty():
+		return false
+	if not _loaded:
+		load_prefs()
+	_data[KEY_STREAM_PRESET] = canonical
+	return _flush()
+
+
 func clear() -> void:
 	_data.clear()
 	_loaded = false
@@ -118,9 +245,35 @@ func clear() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(file_path))
 
 
+func _load_string_pref(raw: Dictionary, key: String, sanitizer: Callable) -> void:
+	if not raw.has(key) or not (raw[key] is String):
+		return
+	var cleaned: String = str(sanitizer.call(str(raw[key])))
+	if not cleaned.is_empty():
+		_data[key] = cleaned
+
+
+func _get_bool_pref(key: String, fallback: bool) -> bool:
+	if not _loaded:
+		load_prefs()
+	if _data.has(key) and _data[key] is bool:
+		return bool(_data[key])
+	return fallback
+
+
+func _set_bool_pref(key: String, value: bool) -> bool:
+	if not _loaded:
+		load_prefs()
+	_data[key] = value
+	return _flush()
+
+
 func _flush() -> bool:
 	if not persistence_enabled:
 		return false
+	var base_dir: String = file_path.get_base_dir()
+	if not base_dir.is_empty():
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(base_dir))
 	var f := FileAccess.open(file_path, FileAccess.WRITE)
 	if f == null:
 		return false
@@ -142,3 +295,18 @@ static func _sanitize_drive_camera_mode(raw_cam: String) -> String:
 static func _sanitize_quality_mode(raw_mode: String) -> String:
 	var clean := raw_mode.strip_edges().to_lower()
 	return clean if clean in VALID_QUALITY_MODES else ""
+
+
+static func _sanitize_touch_drive_mode(raw_mode: String) -> String:
+	var clean := raw_mode.strip_edges().to_lower()
+	return clean if clean in VALID_TOUCH_DRIVE_MODES else ""
+
+
+static func _sanitize_stream_preset(raw_preset: String) -> String:
+	var clean := raw_preset.strip_edges().to_lower()
+	return clean if clean in VALID_STREAM_PRESETS else ""
+
+
+static func _sanitize_scene_id(raw_id: String) -> String:
+	var clean := raw_id.strip_edges()
+	return clean.substr(0, 64) if clean.length() > 64 else clean

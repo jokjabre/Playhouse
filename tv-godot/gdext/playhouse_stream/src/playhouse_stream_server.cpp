@@ -80,7 +80,7 @@ bool PlayhouseStreamServer::start(const Dictionary& config) {
   if (config.has("discoveryPort")) {
     config_.discovery_port = static_cast<uint16_t>(int(config["discoveryPort"]));
   }
-  if (config.has("wsPort")) config_.ws_port = static_cast<uint16_t>(int(config["wsPort"]));
+  config_.ws_port = 0;  // WS Studio bridge retired in Phase 2.
   if (config.has("preset")) {
     const std::string p = normalize_quality_preset(String(config["preset"]).utf8().get_data());
     if (!p.empty()) config_.preset = p;

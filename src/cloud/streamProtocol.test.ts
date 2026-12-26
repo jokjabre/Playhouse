@@ -4,16 +4,11 @@ import {
   STREAM_DISCOVERY_UDP_PORT,
   STREAM_HTTP_PORT,
   STREAM_PROTOCOL_VERSION,
-  STREAM_WS_BRIDGE_PORT,
-  encodeWsCommandEnvelope,
   normalizeStreamQualityPreset,
   parseStreamControlMessage,
   parseStreamDiscoveryBeacon,
   parseStreamDriveMessage,
   parseStreamHostInfo,
-  parseWsAckEnvelope,
-  parseWsCommandEnvelope,
-  parseWsEventEnvelope,
   sanitizeStreamDriveMessage,
 } from './streamProtocol';
 import { parseDirectHostTarget, resolveStreamTarget } from './lanStream';
@@ -22,7 +17,6 @@ test('stream protocol default ports and preset normalization match contract', ()
   assert.equal(STREAM_PROTOCOL_VERSION, 1);
   assert.equal(STREAM_HTTP_PORT, 9480);
   assert.equal(STREAM_DISCOVERY_UDP_PORT, 9481);
-  assert.equal(STREAM_WS_BRIDGE_PORT, 9482);
 
   assert.equal(normalizeStreamQualityPreset('1080p60'), '1080p60');
   assert.equal(normalizeStreamQualityPreset(' 720P60 '), '720p60');
@@ -122,37 +116,6 @@ test('DataChannel control and drive parsers enforce schema and clamp bounds', ()
   );
   assert.equal(parseStreamDriveMessage('{"steer":"left"}'), null);
   assert.equal(parseStreamDriveMessage('null'), null);
-});
-
-test('WebSocket Studio bridge envelopes round-trip and reject malformed inputs', () => {
-  const encoded = encodeWsCommandEnvelope('setPaused', [true], 7);
-  assert.deepEqual(parseWsCommandEnvelope(encoded), {
-    id: 7,
-    method: 'setPaused',
-    args: [true],
-  });
-  assert.deepEqual(parseWsCommandEnvelope('{"method":"nextScene"}'), {
-    method: 'nextScene',
-    args: [],
-  });
-  assert.equal(parseWsCommandEnvelope('{"method":"","args":[]}'), null);
-  assert.equal(parseWsCommandEnvelope('{"method":"nextScene","args":"bad"}'), null);
-  assert.equal(parseWsCommandEnvelope('{bad'), null);
-
-  assert.deepEqual(
-    parseWsEventEnvelope('{"event":"stateChanged","payload":{"paused":true}}'),
-    { event: 'stateChanged', payload: { paused: true } },
-  );
-  assert.equal(parseWsEventEnvelope('{"event":"ready","payload":[]}'), null);
-  assert.equal(parseWsEventEnvelope('{"payload":{}}'), null);
-
-  assert.deepEqual(parseWsAckEnvelope('{"id":7,"ok":true}'), { id: 7, ok: true });
-  assert.deepEqual(parseWsAckEnvelope('{"id":"a1","ok":false,"error":"unknown"}'), {
-    id: 'a1',
-    ok: false,
-    error: 'unknown',
-  });
-  assert.equal(parseWsAckEnvelope('{"ok":true}'), null);
 });
 
 test('parseDirectHostTarget and resolveStreamTarget route native HTTP hosts vs room codes', () => {

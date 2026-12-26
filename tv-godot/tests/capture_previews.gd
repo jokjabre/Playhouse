@@ -39,30 +39,37 @@ func _run_capture_sequence() -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
 
+	var shell: HostUiShell = _main.call(&"get_host_ui_shell") as HostUiShell
+
 	# 1. Day Race (Rainbow Ocean Splash)
-	_main.call(&"close_overlays")
-	_main.call(&"load_preset_by_id", "builtin-tv-rainbow")
+	if shell != null:
+		shell.open_surface(HostUiShell.SURFACE_PLAY)
+	_main.call(&"load_scene_by_id", "builtin-tv-rainbow")
 	await _step_and_capture("01_day_race.png", FRAMES_PER_SHOT, true)
 
 	# 2. Sunset Emergency (Police Sunset Chase)
-	_main.call(&"close_overlays")
-	_main.call(&"load_preset_by_id", "builtin-police-sunset")
+	if shell != null:
+		shell.open_surface(HostUiShell.SURFACE_PLAY)
+	_main.call(&"load_scene_by_id", "builtin-police-sunset")
 	await _step_and_capture("02_sunset_emergency.png", FRAMES_PER_SHOT, true)
 
 	# 3. Night Lightbars (Night Patrol Lights)
-	_main.call(&"close_overlays")
-	_main.call(&"load_preset_by_id", "builtin-night-patrol")
+	if shell != null:
+		shell.open_surface(HostUiShell.SURFACE_PLAY)
+	_main.call(&"load_scene_by_id", "builtin-night-patrol")
 	await _step_and_capture("03_night_lightbars.png", FRAMES_PER_SHOT, true)
 
-	# 4. Preset Picker UI over Day scene
-	_main.call(&"load_preset_by_id", "builtin-tv-rainbow")
+	# 4. Toybox Deck UI over Day scene
+	_main.call(&"load_scene_by_id", "builtin-tv-rainbow")
 	_step_frames(90)
-	_main.call(&"open_preset_picker")
+	if shell != null:
+		shell.open_surface(HostUiShell.SURFACE_TOYBOX_DECK)
 	await _capture_current_view("04_preset_picker_ui.png", false)
 
-	# 5. QR Pairing UI
-	_main.call(&"close_overlays")
-	_main.call(&"open_qr_overlay", true)
+	# 5. Settings Streaming & Pairing UI
+	if shell != null:
+		shell.open_surface(HostUiShell.SURFACE_PLAY)
+		shell.open_surface(HostUiShell.SURFACE_SETTINGS, {"tab": "streaming"})
 	await _capture_current_view("05_qr_pairing_ui.png", false)
 
 	if _audit_failed:
@@ -84,9 +91,10 @@ func _step_frames(frame_count: int) -> float:
 
 func _step_and_capture(file_name: String, frame_count: int, hide_hud_bar: bool) -> void:
 	if hide_hud_bar:
-		var hud: Variant = _main.call(&"get_presentation_hud")
-		if hud != null and hud.has_method(&"hide_controls"):
-			hud.call(&"hide_controls")
+		var shell: HostUiShell = _main.call(&"get_host_ui_shell") as HostUiShell
+		var play_hud := shell.get_play_hud() if shell != null else null
+		if play_hud != null:
+			play_hud.set_controls_visible(false)
 
 	_step_frames(WARMUP_FRAMES)
 	var avg_step_ms: float = _step_frames(frame_count)

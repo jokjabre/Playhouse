@@ -5,6 +5,7 @@ class_name FirebaseRestClient extends RefCounted
 const AUTH_SIGNUP_URL_FMT: String = "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=%s"
 const AUTH_REFRESH_URL_FMT: String = "https://securetoken.googleapis.com/v1/token?key=%s"
 const FIRESTORE_DOC_URL_FMT: String = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/remote_rooms/%s"
+const FIRESTORE_COLLECTION_BASE_FMT: String = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents"
 const DEFAULT_QR_BASE_URL: String = "https://jokjabre.github.io/Playhouse/"
 const TOKEN_REFRESH_BUFFER_MS: int = 300_000
 
@@ -399,6 +400,355 @@ func get_room_document(room_code: String, on_done: Callable) -> void:
 		if on_done.is_valid():
 			on_done.call(true, decoded, "")
 	)
+
+
+func run_query(
+	collection_id: String,
+	order_by_field: String,
+	limit: int,
+	on_done: Callable,
+	descending: bool = true
+) -> void:
+	var empty_docs: Array[Dictionary] = []
+	if not is_configured():
+		_invoke_query_cb(on_done, false, empty_docs, "unconfigured")
+		return
+	var clean_col := collection_id.strip_edges()
+	if clean_col.is_empty():
+		_invoke_query_cb(on_done, false, empty_docs, "invalid_collection")
+		return
+
+	var url := "%s:runQuery" % _firestore_root_url()
+	var structured_query := {
+		"from": [{"collectionId": clean_col}],
+		"limit": maxi(1, limit),
+	}
+	var clean_order := order_by_field.strip_edges()
+	if not clean_order.is_empty():
+		structured_query["orderBy"] = [{
+			"field": {"fieldPath": clean_order},
+			"direction": "DESCENDING" if descending else "ASCENDING",
+		}]
+
+	var headers := _build_headers(false, true)
+	var payload := JSON.stringify({"structuredQuery": structured_query})
+	transport.request(HTTPClient.METHOD_POST, url, headers, payload, func(resp: HttpResponse) -> void:
+		if resp == null or not resp.ok:
+			_invoke_query_cb(on_done, false, empty_docs, resp.error_message if resp != null else "query_failed")
+			return
+		var parsed: Variant = JSON.parse_string(resp.body)
+		if not (parsed is Array):
+			_invoke_query_cb(on_done, false, empty_docs, "invalid_firestore_json")
+			return
+		var docs: Array[Dictionary] = []
+		for row in parsed as Array:
+			if not (row is Dictionary):
+				continue
+			var doc_v: Variant = (row as Dictionary).get("document", null)
+			if doc_v is Dictionary:
+				docs.append(_decode_doc_with_id(doc_v as Dictionary))
+		_invoke_query_cb(on_done, true, docs, "")
+	)
+
+
+func list_collection(
+	collection_id: String,
+	page_size: int,
+	on_done: Callable,
+	require_auth: bool = false
+) -> void:
+	var empty_docs: Array[Dictionary] = []
+	if not is_configured():
+		_invoke_query_cb(on_done, false, empty_docs, "unconfigured")
+		return
+	if require_auth and id_token.is_empty():
+		_invoke_query_cb(on_done, false, empty_docs, "not_authenticated")
+		return
+	var clean_col := collection_id.strip_edges()
+	if clean_col.is_empty():
+		_invoke_query_cb(on_done, false, empty_docs, "invalid_collection")
+		return
+
+	var url := "%s/%s?pageSize=%d" % [_firestore_root_url(), clean_col.uri_encode(), maxi(1, page_size)]
+	var headers := _build_headers(require_auth, false)
+	transport.request(HTTPClient.METHOD_GET, url, headers, "", func(resp: HttpResponse) -> void:
+		if resp == null:
+			_invoke_query_cb(on_done, false, empty_docs, "null_response")
+			return
+		if require_auth and resp.status_code == 401:
+			id_token = ""
+			_invoke_query_cb(on_done, false, empty_docs, "unauthorized")
+			return
+		if not resp.ok:
+			_invoke_query_cb(on_done, false, empty_docs, resp.error_message)
+			return
+		var parsed: Variant = JSON.parse_string(resp.body)
+		if not (parsed is Dictionary):
+			_invoke_query_cb(on_done, false, empty_docs, "invalid_firestore_json")
+			return
+		var docs: Array[Dictionary] = []
+		var raw_docs: Variant = (parsed as Dictionary).get("documents", [])
+		if raw_docs is Array:
+			for item in raw_docs as Array:
+				if item is Dictionary:
+					docs.append(_decode_doc_with_id(item as Dictionary))
+		_invoke_query_cb(on_done, true, docs, "")
+	)
+
+
+func get_document(
+	collection_id: String,
+	doc_id: String,
+	on_done: Callable,
+	require_auth: bool = false
+) -> void:
+	if not is_configured():
+		if on_done.is_valid():
+			on_done.call(false, {}, "unconfigured")
+		return
+	if require_auth and id_token.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, {}, "not_authenticated")
+		return
+	var clean_col := collection_id.strip_edges()
+	var clean_id := doc_id.strip_edges()
+	if clean_col.is_empty() or clean_id.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, {}, "invalid_document_path")
+		return
+
+	var url := _firestore_doc_url(clean_col, clean_id)
+	var headers := _build_headers(require_auth, false)
+	transport.request(HTTPClient.METHOD_GET, url, headers, "", func(resp: HttpResponse) -> void:
+		if resp == null:
+			if on_done.is_valid():
+				on_done.call(false, {}, "null_response")
+			return
+		if resp.status_code == 404:
+			if on_done.is_valid():
+				on_done.call(true, {}, "")
+			return
+		if require_auth and resp.status_code == 401:
+			id_token = ""
+			if on_done.is_valid():
+				on_done.call(false, {}, "unauthorized")
+			return
+		if not resp.ok:
+			if on_done.is_valid():
+				on_done.call(false, {}, resp.error_message)
+			return
+		var parsed: Variant = JSON.parse_string(resp.body)
+		if not (parsed is Dictionary):
+			if on_done.is_valid():
+				on_done.call(false, {}, "invalid_firestore_json")
+			return
+		var decoded := _decode_doc_with_id(parsed as Dictionary, clean_id)
+		if on_done.is_valid():
+			on_done.call(true, decoded, "")
+	)
+
+
+func create_document(
+	collection_id: String,
+	fields_dict: Dictionary,
+	on_done: Callable
+) -> void:
+	if not is_configured() or id_token.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, "", "not_authenticated")
+		return
+	var clean_col := collection_id.strip_edges()
+	if clean_col.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, "", "invalid_collection")
+		return
+
+	var url := "%s/%s" % [_firestore_root_url(), clean_col.uri_encode()]
+	var headers := _build_headers(true, true)
+	var payload := JSON.stringify(encode_firestore_fields(fields_dict))
+	transport.request(HTTPClient.METHOD_POST, url, headers, payload, func(resp: HttpResponse) -> void:
+		if resp == null or not resp.ok:
+			if resp != null and resp.status_code == 401:
+				id_token = ""
+			if on_done.is_valid():
+				on_done.call(false, "", resp.error_message if resp != null else "create_failed")
+			return
+		var parsed: Variant = JSON.parse_string(resp.body)
+		if not (parsed is Dictionary):
+			if on_done.is_valid():
+				on_done.call(false, "", "invalid_firestore_json")
+			return
+		var doc_id := extract_document_id(str((parsed as Dictionary).get("name", "")))
+		if doc_id.is_empty():
+			if on_done.is_valid():
+				on_done.call(false, "", "missing_document_id")
+			return
+		if on_done.is_valid():
+			on_done.call(true, doc_id, "")
+	)
+
+
+func patch_document(
+	collection_id: String,
+	doc_id: String,
+	fields_dict: Dictionary,
+	field_paths: Array[String],
+	on_done: Callable
+) -> void:
+	if not is_configured() or id_token.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, "not_authenticated")
+		return
+	var clean_col := collection_id.strip_edges()
+	var clean_id := doc_id.strip_edges()
+	if clean_col.is_empty() or clean_id.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, "invalid_document_path")
+		return
+
+	var url := _firestore_doc_url(clean_col, clean_id)
+	var mask_params := PackedStringArray()
+	for fp in field_paths:
+		var clean_fp := fp.strip_edges()
+		if not clean_fp.is_empty():
+			mask_params.append("updateMask.fieldPaths=%s" % clean_fp.uri_encode())
+	if not mask_params.is_empty():
+		url += "?" + "&".join(mask_params)
+
+	var headers := _build_headers(true, true)
+	var payload := JSON.stringify(encode_firestore_fields(fields_dict))
+	transport.request(HTTPClient.METHOD_PATCH, url, headers, payload, func(resp: HttpResponse) -> void:
+		if resp == null or not resp.ok:
+			if resp != null and resp.status_code == 401:
+				id_token = ""
+			if on_done.is_valid():
+				on_done.call(false, resp.error_message if resp != null else "patch_failed")
+			return
+		if on_done.is_valid():
+			on_done.call(true, "")
+	)
+
+
+func delete_document(
+	collection_id: String,
+	doc_id: String,
+	on_done: Callable
+) -> void:
+	if not is_configured() or id_token.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, "not_authenticated")
+		return
+	var clean_col := collection_id.strip_edges()
+	var clean_id := doc_id.strip_edges()
+	if clean_col.is_empty() or clean_id.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, "invalid_document_path")
+		return
+
+	var url := _firestore_doc_url(clean_col, clean_id)
+	var headers := _build_headers(true, false)
+	transport.request(HTTPClient.METHOD_DELETE, url, headers, "", func(resp: HttpResponse) -> void:
+		if resp == null or not resp.ok:
+			if resp != null and resp.status_code == 401:
+				id_token = ""
+			if on_done.is_valid():
+				on_done.call(false, resp.error_message if resp != null else "delete_failed")
+			return
+		if on_done.is_valid():
+			on_done.call(true, "")
+	)
+
+
+func increment_field(
+	collection_id: String,
+	doc_id: String,
+	field_path: String,
+	delta: int,
+	on_done: Callable
+) -> void:
+	if not is_configured() or id_token.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, "not_authenticated")
+		return
+	var clean_col := collection_id.strip_edges()
+	var clean_id := doc_id.strip_edges()
+	var clean_field := field_path.strip_edges()
+	if clean_col.is_empty() or clean_id.is_empty() or clean_field.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, "invalid_increment_args")
+		return
+
+	var url := "%s:commit" % _firestore_root_url()
+	var doc_path := "projects/%s/databases/(default)/documents/%s/%s" % [
+		config.project_id.strip_edges(),
+		clean_col,
+		clean_id,
+	]
+	var body := {
+		"writes": [
+			{
+				"transform": {
+					"document": doc_path,
+					"fieldTransforms": [
+						{
+							"fieldPath": clean_field,
+							"increment": {"integerValue": str(delta)},
+						}
+					],
+				}
+			}
+		]
+	}
+	var headers := _build_headers(true, true)
+	transport.request(HTTPClient.METHOD_POST, url, headers, JSON.stringify(body), func(resp: HttpResponse) -> void:
+		if resp == null or not resp.ok:
+			if resp != null and resp.status_code == 401:
+				id_token = ""
+			if on_done.is_valid():
+				on_done.call(false, resp.error_message if resp != null else "increment_failed")
+			return
+		if on_done.is_valid():
+			on_done.call(true, "")
+	)
+
+
+func _firestore_root_url() -> String:
+	return FIRESTORE_COLLECTION_BASE_FMT % config.project_id.uri_encode()
+
+
+func _firestore_doc_url(collection_id: String, doc_id: String) -> String:
+	return "%s/%s/%s" % [_firestore_root_url(), collection_id.uri_encode(), doc_id.uri_encode()]
+
+
+func _build_headers(require_auth: bool, has_json_body: bool) -> PackedStringArray:
+	var headers := PackedStringArray()
+	if require_auth:
+		headers.append("Authorization: Bearer %s" % id_token)
+	if has_json_body:
+		headers.append("Content-Type: application/json")
+	return headers
+
+
+func _decode_doc_with_id(doc: Dictionary, fallback_id: String = "") -> Dictionary:
+	var decoded := decode_firestore_document(doc)
+	var extracted := extract_document_id(str(doc.get("name", "")))
+	var doc_id := extracted if not extracted.is_empty() else fallback_id.strip_edges()
+	if not doc_id.is_empty():
+		decoded["id"] = doc_id
+	return decoded
+
+
+func _invoke_query_cb(on_done: Callable, ok: bool, docs: Array[Dictionary], err: String) -> void:
+	if on_done.is_valid():
+		on_done.call(ok, docs, err)
+
+
+static func extract_document_id(doc_name: String) -> String:
+	var trimmed := doc_name.strip_edges()
+	if trimmed.is_empty():
+		return ""
+	var slash_idx := trimmed.rfind("/")
+	return trimmed.substr(slash_idx + 1) if slash_idx >= 0 else trimmed
 
 
 static func current_epoch_ms() -> int:

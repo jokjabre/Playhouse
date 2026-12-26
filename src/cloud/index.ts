@@ -73,22 +73,16 @@ export {
 } from './remoteSession';
 
 export {
-  createLanStreamHost,
   createLanStreamViewer,
-  fetchLanStreamIps,
   fetchNativeHostInfo,
   generateStreamCode,
-  getPresetEncodingParams,
   normalizeStreamCode,
   parseDirectHostTarget,
-  preferH264Codec,
   requestNativeHostPreset,
   resolveStreamTarget,
 } from './lanStream';
 export type {
   LanStreamControlAction,
-  LanStreamHostHandle,
-  LanStreamHostOptions,
   LanStreamStats,
   LanStreamStatus,
   LanStreamViewerHandle,
@@ -105,16 +99,11 @@ export {
   STREAM_PRESET_PROFILES,
   STREAM_PROTOCOL_VERSION,
   STREAM_QUALITY_PRESETS,
-  STREAM_WS_BRIDGE_PORT,
-  encodeWsCommandEnvelope,
   normalizeStreamQualityPreset,
   parseStreamControlMessage,
   parseStreamDiscoveryBeacon,
   parseStreamDriveMessage,
   parseStreamHostInfo,
-  parseWsAckEnvelope,
-  parseWsCommandEnvelope,
-  parseWsEventEnvelope,
   sanitizeStreamDriveMessage,
 } from './streamProtocol';
 export type {
@@ -124,7 +113,4 @@ export type {
   StreamHostInfo,
   StreamPresetProfile,
   StreamQualityPreset,
-  WsAckEnvelope,
-  WsCommandEnvelope,
-  WsEventEnvelope,
 } from './streamProtocol';

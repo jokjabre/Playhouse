@@ -6,7 +6,6 @@
 export const STREAM_PROTOCOL_VERSION = 1;
 export const STREAM_HTTP_PORT = 9480;
 export const STREAM_DISCOVERY_UDP_PORT = 9481;
-export const STREAM_WS_BRIDGE_PORT = 9482;
 export const MDNS_SERVICE_TYPE = '_playhouse._tcp';
 
 export const STREAM_QUALITY_PRESETS = ['1080p60', '720p60', 'auto'] as const;
@@ -72,23 +71,6 @@ export interface StreamDriveMessage {
   airPitch: number;
 }
 
-export interface WsCommandEnvelope {
-  id?: string | number;
-  method: string;
-  args: unknown[];
-}
-
-export interface WsEventEnvelope {
-  event: string;
-  payload: Record<string, unknown>;
-}
-
-export interface WsAckEnvelope {
-  id: string | number;
-  ok: boolean;
-  error?: string;
-}
-
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -146,7 +128,7 @@ export function parseStreamDiscoveryBeacon(rawJson: string, fallbackIp = ''): St
   if (!ip) return null;
 
   const httpPort = parsePort(parsed.httpPort, false, STREAM_HTTP_PORT);
-  const wsPort = parsePort(parsed.wsPort, true, STREAM_WS_BRIDGE_PORT);
+  const wsPort = parsePort(parsed.wsPort, true, 0);
   if (httpPort === null || wsPort === null) return null;
 
   const res = typeof parsed.res === 'string' && parsed.res.trim() ? parsed.res.trim() : '1920x1080';
@@ -191,7 +173,7 @@ export function parseStreamHostInfo(raw: unknown): StreamHostInfo | null {
     ? obj.lanIps.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
     : [];
   const httpPort = parsePort(obj.httpPort, false, STREAM_HTTP_PORT) ?? STREAM_HTTP_PORT;
-  const wsPort = parsePort(obj.wsPort, true, STREAM_WS_BRIDGE_PORT) ?? STREAM_WS_BRIDGE_PORT;
+  const wsPort = parsePort(obj.wsPort, true, 0) ?? 0;
   const preset = normalizeStreamQualityPreset(obj.preset) ?? '1080p60';
   const width = Math.round(clampFinite(obj.width, 160, 7680, STREAM_PRESET_PROFILES[preset].width));
   const height = Math.round(clampFinite(obj.height, 90, 4320, STREAM_PRESET_PROFILES[preset].height));
@@ -266,59 +248,4 @@ export function sanitizeStreamDriveMessage(input: StreamDriveMessage): StreamDri
     brake: Boolean(input.brake),
     airPitch: clampFinite(input.airPitch, -1, 1, 0),
   };
-}
-
-export function encodeWsCommandEnvelope(
-  method: string,
-  args: unknown[] = [],
-  id?: string | number,
-): string {
-  const envelope: Record<string, unknown> = { method, args };
-  if (id !== undefined) envelope.id = id;
-  return JSON.stringify(envelope);
-}
-
-export function parseWsCommandEnvelope(rawJson: string): WsCommandEnvelope | null {
-  const parsed = safeJsonParse(rawJson);
-  if (!isPlainObject(parsed)) return null;
-
-  const method = typeof parsed.method === 'string' ? parsed.method.trim() : '';
-  if (!method) return null;
-
-  const args = Array.isArray(parsed.args) ? parsed.args : [];
-  if (parsed.args !== undefined && !Array.isArray(parsed.args)) {
-    return null;
-  }
-
-  const out: WsCommandEnvelope = { method, args };
-  if (typeof parsed.id === 'string' || (typeof parsed.id === 'number' && Number.isFinite(parsed.id))) {
-    out.id = parsed.id;
-  }
-  return out;
-}
-
-export function parseWsEventEnvelope(rawJson: string): WsEventEnvelope | null {
-  const parsed = safeJsonParse(rawJson);
-  if (!isPlainObject(parsed)) return null;
-
-  const event = typeof parsed.event === 'string' ? parsed.event.trim() : '';
-  if (!event) return null;
-
-  if (!isPlainObject(parsed.payload)) return null;
-  return { event, payload: parsed.payload };
-}
-
-export function parseWsAckEnvelope(rawJson: string): WsAckEnvelope | null {
-  const parsed = safeJsonParse(rawJson);
-  if (!isPlainObject(parsed)) return null;
-
-  const hasId =
-    typeof parsed.id === 'string' || (typeof parsed.id === 'number' && Number.isFinite(parsed.id));
-  if (!hasId || typeof parsed.ok !== 'boolean') return null;
-
-  const ack: WsAckEnvelope = { id: parsed.id as string | number, ok: parsed.ok };
-  if (typeof parsed.error === 'string' && parsed.error.length > 0) {
-    ack.error = parsed.error;
-  }
-  return ack;
 }

@@ -8,14 +8,15 @@ Root PWA (`src/`) is layered TypeScript/React; no 3D/physics logic lives there.
 
 - Zero Three.js in `src/`. No duplicate 3D/physics in TypeScript.
 - `types/`, `entities/`, `storage/`, `cloud/`,
-  `src/godot/godotBridge.ts`, `src/godot/wsBridgeClient.ts` must NEVER import react.
+  `src/godot/godotWasmLoader.ts` must NEVER import react.
   - Headless, testable in Node.
-- `RemoteControllerView` / `/?remote=CODE` and `StreamReceiverView` / `/?watch` must NEVER
-  import GodotViewport, load `playhouse.js`,
+- `RemoteControllerView` / `/?remote=CODE`, `StreamReceiverView` / `/?watch`,
+  and `PortalHomeView` / `/` must NEVER
+  import `WebHostCanvas`, load `playhouse.js`,
   or download Godot WASM/PCK assets.
-- UI (`src/ui/`) is presentation-only.
-  - Talks to 3D only via:
-    `App.tsx → GodotViewport.tsx → window.PlayhouseGodot`
+- Root PWA (`src/`) has no 3D Studio UI or JS↔Godot bridge:
+  - `/?play` boots `WebHostCanvas.tsx` directly with the unified Godot `HostUiShell`.
+  - `/?watch` is the zero-Godot Web Receiver; `/?remote=CODE` is the zero-Godot Phone Remote.
 - Project is in active pre-release development: prefer cleaner designs
   over legacy compatibility (layers, schemas, presets, UI are all mutable).
   Optimize for **performance** and **visual identity/quality** first.
@@ -32,9 +33,8 @@ Root PWA (`src/`) is layered TypeScript/React; no 3D/physics logic lives there.
 | Entities | `src/entities/` | types |
 | Storage | `src/storage/` | types, entities |
 | Cloud | `src/cloud/` | types, storage |
-| Rendering Utils | `src/rendering/` | types, storage,<br>ui/navigation |
-| Godot Web Host | `src/godot/` | types, rendering,<br>react (`GodotViewport.tsx` only) |
-| UI | `src/ui/` | types, entities, storage,<br>cloud, rendering (types/helpers), react |
+| Godot Web Host | `src/godot/` | types, appMeta,<br>react (`WebHostCanvas.tsx` only) |
+| UI | `src/ui/` | types, entities, storage,<br>cloud, react |
 
 ## Function & File Discipline
 
@@ -57,7 +57,7 @@ Root PWA (`src/`) is layered TypeScript/React; no 3D/physics logic lives there.
 
 - Create/update unit tests ONLY when changes touch:
   - `contracts/`, `src/storage/scenes.ts`,
-    `src/godot/godotBridge.ts`, shared JSON/bridge schemas
+    shared JSON/protocol schemas
     (where TypeScript and Godot have no shared compiler)
   - Pure-core physics/track generation in `tv-godot/`
 - Skip tests for UI/navigation/mocked cloud/HTTP/browser/

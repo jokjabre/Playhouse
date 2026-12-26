@@ -165,13 +165,25 @@ func apply_visuals(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String = "d
 	var is_gl_compat: bool = _is_gl_compat_cached
 	var track_col: Color = Color.from_string(norm_hex, Color(0.91, 0.478, 0.243))
 	var loop_rail_col: Color = track_col.lerp(Color(1.0, 0.56, 0.28), 0.18)
-	var base_alpha: float = clampf(track_opacity + (0.10 if is_gl_compat else 0.0), 0.15, 0.88)
+	var base_alpha: float = (
+		clampf(track_opacity + 0.36, 0.62, 0.90)
+		if is_gl_compat
+		else clampf(track_opacity, 0.15, 0.88)
+	)
 	var clear_track_a: float = base_alpha
-	var clear_loop_a: float = maxf(0.14, clear_track_a * 0.82)
-	var clear_rail_a: float = clampf(clear_track_a * (1.36 if is_gl_compat else 1.45), 0.24, 0.90)
+	var clear_loop_a: float = (
+		maxf(0.56, clear_track_a * 0.90)
+		if is_gl_compat
+		else maxf(0.14, clear_track_a * 0.82)
+	)
+	var clear_rail_a: float = (
+		clampf(clear_track_a * 1.15, 0.72, 0.94)
+		if is_gl_compat
+		else clampf(clear_track_a * 1.45, 0.24, 0.90)
+	)
 	var dim_glow: float = 0.28 if norm_mode == "night" else (0.22 if norm_mode == "sunset" else 0.16)
 	if is_gl_compat:
-		dim_glow *= 1.35
+		dim_glow *= 1.45
 	var spec_val: float = clampf(0.20 + refl * 0.28, 0.14, 0.52)
 	var opaque_spec: float = clampf(0.32 + refl * 0.34, 0.22, 0.72)
 	var opaque_glow: float = (0.16 if norm_mode == "night" else (0.11 if norm_mode == "sunset" else 0.07))

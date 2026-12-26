@@ -1,6 +1,6 @@
 class_name TestRemoteAndScenes extends RefCounted
 ## Headless unit tests for v5 SceneCatalogLoader, SceneLoader (interchangeable toyBox),
-## BASE_TIME_SCALE = 0.78 with 0.25..1.5 sim_speed, RemoteReceiver, and ScenePickerOverlay/SceneCard.
+## BASE_TIME_SCALE = 0.78 with 0.25..1.5 sim_speed, RemoteReceiver, and ToyboxDeck/HostUiShell.
 
 
 func run_tests(assert_fn: Callable) -> void:
@@ -9,7 +9,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_interchangeable_toybox_resolution(assert_fn)
 	_test_sim_speed_and_base_time_scale(assert_fn)
 	_test_remote_receiver_sanitization(assert_fn)
-	_test_scene_picker_overlay_and_cards(assert_fn)
+	_test_toybox_deck_and_host_shell(assert_fn)
 
 
 func _test_catalog_v5_sections(assert_fn: Callable) -> void:
@@ -118,18 +118,17 @@ func _test_sim_speed_and_base_time_scale(assert_fn: Callable) -> void:
 func _test_remote_receiver_sanitization(assert_fn: Callable) -> void:
 	var receiver := RemoteReceiver.new()
 	assert_fn.call(receiver != null, "RemoteReceiver instantiates cleanly")
+	assert_fn.call(RemoteReceiver.format_room_code("k7m9p2") == "K7M-9P2", "format_room_code formats 6-char code")
+	assert_fn.call(RemoteReceiver.format_room_code("") == "------", "format_room_code formats empty code")
 
 
-func _test_scene_picker_overlay_and_cards(assert_fn: Callable) -> void:
-	var scenes := SceneLoader.load_builtin_scenes()
-	var card := SceneCard.new(scenes[0], true)
-	assert_fn.call(card != null, "SceneCard constructs with v5 scene")
-	card.free()
-
-	var overlay := ScenePickerOverlay.new()
-	overlay.set_scenes(scenes, scenes[0].id)
-	overlay.open(scenes, scenes[0].id)
-	assert_fn.call(overlay.is_open(), "ScenePickerOverlay opens cleanly")
-	overlay.close()
-	assert_fn.call(not overlay.is_open(), "ScenePickerOverlay closes cleanly")
-	overlay.free()
+func _test_toybox_deck_and_host_shell(assert_fn: Callable) -> void:
+	var shell := HostUiShell.new()
+	var deck := ToyboxDeck.new()
+	shell.mount_surface_panel(HostUiShell.SURFACE_TOYBOX_DECK, deck)
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_PLAY, "HostUiShell starts on PLAY surface")
+	shell.open_surface(HostUiShell.SURFACE_TOYBOX_DECK)
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_TOYBOX_DECK and deck.visible, "ToyboxDeck opens via HostUiShell")
+	deck.close()
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_PLAY and not deck.visible, "ToyboxDeck closes cleanly back to PLAY")
+	shell.free()

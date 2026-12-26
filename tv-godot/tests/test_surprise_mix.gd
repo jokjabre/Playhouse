@@ -1,0 +1,169 @@
+class_name TestSurpriseMix extends RefCounted
+## Headless unit tests for SurpriseMix determinism, per-pillar rolling,
+## lock handling, and Event/Stage/Finale envelope compatibility.
+
+
+func run_tests(assert_fn: Callable) -> void:
+	_test_deterministic_rolling(assert_fn)
+	_test_individual_pillar_rolls(assert_fn)
+	_test_stage_pillar_clears_color_overrides(assert_fn)
+	_test_apply_surprise_mix_locks_and_envelope(assert_fn)
+
+
+func _test_deterministic_rolling(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+	var base := SceneLoader.get_default_factory_scene(catalog)
+
+	var rng_a := DeterministicRng.new(424242)
+	var rng_b := DeterministicRng.new(424242)
+	var roll_a := SurpriseMix.apply_surprise_mix(base, {}, rng_a, catalog)
+	var roll_b := SurpriseMix.apply_surprise_mix(base, {}, rng_b, catalog)
+
+	assert_fn.call(roll_a.stage_id == roll_b.stage_id, "Deterministic stage_id matches for fixed seed")
+	assert_fn.call(roll_a.look_theme_id == roll_b.look_theme_id, "Deterministic look_theme_id matches")
+	assert_fn.call(roll_a.lighting_mode == roll_b.lighting_mode, "Deterministic lighting_mode matches")
+	assert_fn.call(roll_a.event_id == roll_b.event_id, "Deterministic event_id matches")
+	assert_fn.call(roll_a.finale_id == roll_b.finale_id, "Deterministic finale_id matches")
+	assert_fn.call(roll_a.track_style_id == roll_b.track_style_id, "Deterministic track_style_id matches")
+	assert_fn.call(roll_a.fleet_id == roll_b.fleet_id, "Deterministic fleet_id matches")
+	assert_fn.call(roll_a.physics_profile_id == roll_b.physics_profile_id, "Deterministic physics_profile_id matches")
+	assert_fn.call(roll_a.sound_pack == roll_b.sound_pack, "Deterministic sound_pack matches")
+	assert_fn.call(roll_a.camera_mode == roll_b.camera_mode, "Deterministic camera_mode matches")
+
+
+func _test_individual_pillar_rolls(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+	var base := SceneLoader.get_default_factory_scene(catalog)
+
+	# Stage pillar roll
+	var staged := SurpriseMix.roll_stage_pillar(base, DeterministicRng.new(101), catalog)
+	if catalog.look_themes.size() > 1:
+		assert_fn.call(staged.look_theme_id != base.look_theme_id, "roll_stage_pillar changes look_theme_id")
+	assert_fn.call(staged.event_id == base.event_id, "roll_stage_pillar preserves event_id")
+	assert_fn.call(staged.finale_id == base.finale_id, "roll_stage_pillar preserves finale_id")
+	assert_fn.call(staged.fleet_id == base.fleet_id, "roll_stage_pillar preserves fleet_id")
+	assert_fn.call(staged.camera_mode == base.camera_mode, "roll_stage_pillar preserves camera_mode")
+
+	# Multi-stage synthetic check
+	var multi_stage_cat := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+	var extra_stage := SceneCatalogLoader.StageMeta.new()
+	extra_stage.id = "synth-stage"
+	extra_stage.name = "Synth Stage"
+	extra_stage.capabilities = PackedStringArray(["open-water", "sky-open", "outdoor", "unbounded"])
+	multi_stage_cat.stages.append(extra_stage)
+	multi_stage_cat.rebuild_indexes()
+	var multi_staged := SurpriseMix.roll_stage_pillar(base, DeterministicRng.new(55), multi_stage_cat)
+	assert_fn.call(multi_staged.stage_id != base.stage_id, "roll_stage_pillar picks distinct stage when >1 exist")
+
+	# Event pillar roll
+	var evented := SurpriseMix.roll_event_pillar(base, DeterministicRng.new(202), catalog)
+	if catalog.events.size() > 1:
+		assert_fn.call(evented.event_id != base.event_id, "roll_event_pillar changes event_id")
+	var ev_meta := catalog.get_event(evented.event_id)
+	var fin_meta := catalog.get_finale(evented.finale_id)
+	assert_fn.call(EnvelopeResolver.is_finale_allowed(fin_meta, ev_meta), "roll_event_pillar selects compatible finale")
+	assert_fn.call(evented.fleet_id == base.fleet_id, "roll_event_pillar preserves fleet_id")
+	assert_fn.call(evented.sound_pack == base.sound_pack, "roll_event_pillar preserves sound_pack")
+	assert_fn.call(evented.camera_mode == base.camera_mode, "roll_event_pillar preserves camera_mode")
+
+	# ToyBox pillar roll
+	var boxed := SurpriseMix.roll_toybox_pillar(base, DeterministicRng.new(303), catalog)
+	if catalog.fleets.size() > 1:
+		assert_fn.call(boxed.fleet_id != base.fleet_id, "roll_toybox_pillar changes fleet_id")
+	if catalog.physics_profiles.size() > 1:
+		assert_fn.call(boxed.physics_profile_id != base.physics_profile_id, "roll_toybox_pillar changes physics_profile_id")
+	if catalog.sound_packs.size() > 1:
+		assert_fn.call(boxed.sound_pack != base.sound_pack, "roll_toybox_pillar changes sound_pack")
+	var rolled_fleet := catalog.get_fleet(boxed.fleet_id)
+	var expected_siren := "smart" if (rolled_fleet != null and rolled_fleet.has_sirens) else "off"
+	assert_fn.call(boxed.siren_mode == expected_siren, "roll_toybox_pillar syncs siren_mode with fleet.has_sirens")
+	assert_fn.call(boxed.event_id == base.event_id, "roll_toybox_pillar preserves event_id")
+	assert_fn.call(boxed.finale_id == base.finale_id, "roll_toybox_pillar preserves finale_id")
+	assert_fn.call(boxed.camera_mode == base.camera_mode, "roll_toybox_pillar preserves camera_mode")
+
+	# Camera pillar roll
+	var cammed := SurpriseMix.roll_camera_pillar(base, DeterministicRng.new(404), catalog)
+	assert_fn.call(cammed.camera_mode != base.camera_mode, "roll_camera_pillar picks distinct camera_mode")
+	assert_fn.call(cammed.camera_mode in SurpriseMix.ROLLABLE_CAMERAS, "roll_camera_pillar picks valid rollable camera")
+	assert_fn.call(cammed.event_id == base.event_id, "roll_camera_pillar preserves event_id")
+	assert_fn.call(cammed.fleet_id == base.fleet_id, "roll_camera_pillar preserves fleet_id")
+	assert_fn.call(cammed.look_theme_id == base.look_theme_id, "roll_camera_pillar preserves look_theme_id")
+
+	# Unknown pillar falls back safely
+	var unchanged := SurpriseMix.roll_pillar(base, "nonexistent", DeterministicRng.new(505), catalog)
+	assert_fn.call(unchanged.event_id == base.event_id and unchanged.camera_mode == base.camera_mode, "Unknown pillar returns resolved copy")
+
+
+func _test_stage_pillar_clears_color_overrides(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+	var base := SceneLoader.get_default_factory_scene(catalog)
+	base.overrides["physics"] = {
+		"visualTrackColor": "#123456",
+		"visualOceanColor": "#654321",
+		"visualSkyColor": "#ABCDEF",
+		"clearTrack": false,
+		"gravity": 21.0,
+	}
+	var rolled := SurpriseMix.roll_stage_pillar(base, DeterministicRng.new(777), catalog)
+	var ov_phys: Dictionary = rolled.overrides.get("physics", {})
+	assert_fn.call(not ov_phys.has("visualTrackColor"), "roll_stage_pillar clears visualTrackColor override")
+	assert_fn.call(not ov_phys.has("visualOceanColor"), "roll_stage_pillar clears visualOceanColor override")
+	assert_fn.call(not ov_phys.has("visualSkyColor"), "roll_stage_pillar clears visualSkyColor override")
+	assert_fn.call(not ov_phys.has("clearTrack"), "roll_stage_pillar clears clearTrack override")
+	assert_fn.call(is_equal_approx(float(ov_phys.get("gravity", 0.0)), 21.0), "roll_stage_pillar preserves non-color physics overrides")
+
+
+func _test_apply_surprise_mix_locks_and_envelope(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+	var base := SceneLoader.get_default_factory_scene(catalog)
+
+	# All locked: nothing changes
+	var all_locked := {
+		SurpriseMix.PILLAR_STAGE: true,
+		SurpriseMix.PILLAR_EVENT: true,
+		SurpriseMix.PILLAR_TOYBOX: true,
+		SurpriseMix.PILLAR_CAMERA: true,
+	}
+	var same := SurpriseMix.apply_surprise_mix(base, all_locked, DeterministicRng.new(999), catalog)
+	assert_fn.call(same.stage_id == base.stage_id, "All locked preserves stage_id")
+	assert_fn.call(same.look_theme_id == base.look_theme_id, "All locked preserves look_theme_id")
+	assert_fn.call(same.event_id == base.event_id, "All locked preserves event_id")
+	assert_fn.call(same.finale_id == base.finale_id, "All locked preserves finale_id")
+	assert_fn.call(same.fleet_id == base.fleet_id, "All locked preserves fleet_id")
+	assert_fn.call(same.track_style_id == base.track_style_id, "All locked preserves track_style_id")
+	assert_fn.call(same.camera_mode == base.camera_mode, "All locked preserves camera_mode")
+
+	# Lock event + camera, unlock stage + toybox
+	var partial_locked := {
+		SurpriseMix.PILLAR_EVENT: true,
+		SurpriseMix.PILLAR_CAMERA: true,
+	}
+	var mixed := SurpriseMix.apply_surprise_mix(base, partial_locked, DeterministicRng.new(1337), catalog)
+	assert_fn.call(mixed.event_id == base.event_id, "Locked event preserved during mix")
+	assert_fn.call(mixed.finale_id == base.finale_id, "Locked finale preserved during mix")
+	assert_fn.call(mixed.camera_mode == base.camera_mode, "Locked camera preserved during mix")
+	if catalog.look_themes.size() > 1:
+		assert_fn.call(mixed.look_theme_id != base.look_theme_id, "Unlocked stage pillar rolled during mix")
+	if catalog.fleets.size() > 1:
+		assert_fn.call(mixed.fleet_id != base.fleet_id, "Unlocked toybox pillar rolled during mix")
+
+	# 10 sequential unconstrained mixes always remain envelope-compatible
+	var seq_rng := DeterministicRng.new(2026)
+	var cur := base
+	for i in range(10):
+		cur = SurpriseMix.apply_surprise_mix(cur, {}, seq_rng, catalog)
+		var st_meta := catalog.get_stage(cur.stage_id)
+		var ev_meta := catalog.get_event(cur.event_id)
+		var fn_meta := catalog.get_finale(cur.finale_id)
+		assert_fn.call(
+			EnvelopeResolver.is_stage_allowed_for_event(st_meta, ev_meta, catalog),
+			"Mix step %d keeps stage allowed for event (%s / %s)" % [i, cur.stage_id, cur.event_id]
+		)
+		assert_fn.call(
+			EnvelopeResolver.is_finale_allowed(fn_meta, ev_meta),
+			"Mix step %d keeps finale allowed for event (%s / %s)" % [i, cur.finale_id, cur.event_id]
+		)
+		assert_fn.call(
+			EnvelopeResolver.is_track_style_allowed(cur.track_style_id, ev_meta, catalog, cur.custom_track),
+			"Mix step %d keeps track style allowed for event (%s / %s)" % [i, cur.track_style_id, cur.event_id]
+		)

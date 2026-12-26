@@ -65,6 +65,10 @@ jobs:
         env:
           PLAYHOUSE_HOST_IMAGE: playhouse-pc-host:ci
           HOST_ARCHIVE_NAME: playhouse-host-linux-x86_64.tar.gz
+          PLAYHOUSE_FIREBASE_API_KEY: ${{ vars.PLAYHOUSE_FIREBASE_API_KEY || secrets.PLAYHOUSE_FIREBASE_API_KEY || vars.VITE_FIREBASE_API_KEY || secrets.VITE_FIREBASE_API_KEY }}
+          PLAYHOUSE_FIREBASE_PROJECT_ID: ${{ vars.PLAYHOUSE_FIREBASE_PROJECT_ID || secrets.PLAYHOUSE_FIREBASE_PROJECT_ID || vars.VITE_FIREBASE_PROJECT_ID || secrets.VITE_FIREBASE_PROJECT_ID }}
+          PLAYHOUSE_FIREBASE_AUTH_DOMAIN: ${{ vars.PLAYHOUSE_FIREBASE_AUTH_DOMAIN || secrets.PLAYHOUSE_FIREBASE_AUTH_DOMAIN || vars.VITE_FIREBASE_AUTH_DOMAIN || secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          PLAYHOUSE_FIREBASE_APP_ID: ${{ vars.PLAYHOUSE_FIREBASE_APP_ID || secrets.PLAYHOUSE_FIREBASE_APP_ID || vars.VITE_FIREBASE_APP_ID || secrets.VITE_FIREBASE_APP_ID }}
         run: |
           chmod +x ./docker/godot-android/build-linux-host.sh
           ./docker/godot-android/build-linux-host.sh

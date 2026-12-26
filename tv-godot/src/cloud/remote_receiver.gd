@@ -84,6 +84,13 @@ static func normalize_room_code(raw: String) -> String:
 	return clean
 
 
+static func format_room_code(code: String) -> String:
+	var clean := normalize_room_code(code)
+	if clean.length() <= 3:
+		return clean if not clean.is_empty() else "------"
+	return "%s-%s" % [clean.substr(0, 3), clean.substr(3)]
+
+
 func get_qr_url() -> String:
 	var base := FirebaseRestClient.DEFAULT_QR_BASE_URL
 	if client != null and client.config != null and not client.config.qr_base_url.strip_edges().is_empty():

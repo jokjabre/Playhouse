@@ -1,11 +1,11 @@
 # Playhouse Native Streaming Protocol (`stream-protocol`) — v1
 
-This document defines the canonical LAN discovery, WebRTC signaling, media profile, `RTCDataChannel`, and local WebSocket Studio bridge protocol shared across:
+This document defines the canonical LAN discovery, WebRTC signaling, media profile, and `RTCDataChannel` protocol shared across:
 
-- **Native PC Host (`tv-godot/` + `tv-godot/gdext/playhouse_stream/`):** Godot 4.4 desktop binary with embedded FFmpeg H.264/Opus encoder, `libdatachannel` WebRTC transport, embedded HTTP signaling server, mDNS/UDP discovery, and local WebSocket Studio bridge.
+- **Native PC Host (`tv-godot/` + `tv-godot/gdext/playhouse_stream/`):** Godot 4.4 desktop binary with embedded FFmpeg H.264/Opus encoder, `libdatachannel` WebRTC transport, embedded HTTP signaling server, and mDNS/UDP discovery.
 - **Thin Android Receiver (`apps/android-receiver/`):** Universal 32/64-bit Kotlin app (`armeabi-v7a` + `arm64-v8a`) with hardware `MediaCodec` H.264 decode and low-latency Opus `AudioTrack`.
-- **Web Receiver (`/?watch`) & Web Host (`src/cloud/lanStream.ts`):** Zero-Godot browser receiver and Web-to-Web/Android streaming host.
-- **Web Studio over WebSocket (`?host=ws://<ip>:9482`):** Existing React Studio talking to a native PC Host using the same commands and events documented in [`web-bridge.md`](./web-bridge.md).
+- **Web Receiver (`/?watch`, `src/cloud/lanStream.ts`):** Zero-Godot browser receiver connecting directly to a Native PC Host (`http://<ip>:9480`) or optional Firestore room signaling.
+- **Retired — Phase 1 WS Studio Bridge (`9482`):** Previously allowed an external React Studio to drive the PC Host over WebSocket. Retired in Phase 2 once the Unified Godot Host UI moved inside Godot.
 
 ---
 
@@ -16,7 +16,7 @@ This document defines the canonical LAN discovery, WebRTC signaling, media profi
 | `STREAM_PROTOCOL_VERSION` | `1` | Integer wire protocol version (`ver` in discovery/info). |
 | `STREAM_HTTP_PORT` | `9480` | Embedded HTTP signaling & optional static Studio/Receiver host. |
 | `STREAM_DISCOVERY_UDP_PORT` | `9481` | 1 Hz LAN UDP broadcast beacon (`255.255.255.255` + subnet broadcast). |
-| `STREAM_WS_BRIDGE_PORT` | `9482` | Local WebSocket Studio bridge mirroring [`web-bridge.md`](./web-bridge.md). |
+| `STREAM_WS_BRIDGE_PORT` | `9482` | *(Retired in Phase 2)* Former local WebSocket Studio bridge port. |
 | `STREAM_WEBRTC_UDP_PORT_RANGE` | `9484-9499` | Pinned native PC Host WebRTC ICE/SRTP UDP port range (grouped with `9480–9482` for minimal LAN firewall rules). |
 | `MDNS_SERVICE_TYPE` | `_playhouse._tcp` | Advertised as `_playhouse._tcp.local.` on port `9480`. |
 | `DISCOVERY_INTERVAL_MS` | `1000` | UDP beacon transmit cadence (1 Hz). |
@@ -220,13 +220,9 @@ Response (`200 OK`):
 }
 ```
 
-### 3.3 Alternative Web Host Signaling Modes
+### 3.3 Alternative Firestore Room Signaling Mode
 
-When the Host is the **Web PWA** (not the native PC Host):
-1. **Static GitHub Pages / Cross-Device:** Uses Firebase Firestore `remote_rooms` (see [`remote-protocol.md`](./remote-protocol.md)) with an embedded WebRTC signaling sub-object (`streamOffer` / `streamAnswer` / `streamIce`).
-2. **Local Vite Dev Fallback:** Uses same-origin `/__stream/info` and `/__stream/room/:code` middleware in `vite.config.ts`.
-
-Both Web Receiver (`/?watch`) and Native Host direct HTTP mode share the exact same media profile and `RTCDataChannel` messages below.
+When connecting via a short stream code instead of a direct Native Host IP/port, the Web Receiver (`/?watch`) uses optional Firebase Firestore `remote_rooms` (see [`remote-protocol.md`](./remote-protocol.md)) with embedded WebRTC signaling fields (`streamOffer` / `streamAnswer` / `streamIce`). *(The former Vite `/__stream/*` dev middleware and Web-as-Host canvas streamer were retired in Phase 2.)*
 
 ---
 
@@ -278,7 +274,7 @@ Discrete couch OSD playback actions sent by Receiver → Host:
 
 ### 5.2 `drive` Channel (Unordered, `maxRetransmits: 0`)
 
-High-frequency manual drive input (30–60 Hz) sent by Receiver → Host when Drive Mode is active. Bounds match [`web-bridge.md` §2.2 (`setDriveInput`)](./web-bridge.md):
+High-frequency manual drive input (30–60 Hz) sent by Receiver → Host when Drive Mode is active:
 
 ```json
 {
@@ -293,18 +289,16 @@ High-frequency manual drive input (30–60 Hz) sent by Receiver → Host when Dr
 | :--- | :--- | :--- | :--- |
 | `steer` | `number` | finite, clamped to **`[-1.0, 1.0]`** (default `0.0`) | Left (`-1`) to right (`+1`). |
 | `throttle` | `number` | finite, clamped to **`[0.0, 1.0]`** (default `0.0`) | `0` idle to `1` full throttle. |
-| `brake` | `boolean` | `false` default | Canonical type is `boolean` (matching `web-bridge.md`). If a sender passes a finite number, receivers treat `>= 0.5` as `true`. |
+| `brake` | `boolean` | `false` default | Canonical type is `boolean`. If a sender passes a finite number, receivers treat `>= 0.5` as `true`. |
 | `airPitch` | `number` | finite, clamped to **`[-1.0, 1.0]`** (default `0.0`) | Mid-air pitch control. |
 
 Non-finite numbers (`NaN`, `Infinity`) and malformed payloads are discarded safely without throwing or resetting active state.
 
 ---
 
-## 6. Local WebSocket Studio Bridge Envelope (Default Port `9482`)
+## 6. Local WebSocket Studio Bridge Envelope (Port `9482` — RETIRED)
 
-Allows the existing React Studio (`src/godot/wsBridgeClient.ts`) opened with `?host=ws://<ip>:9482` (or served directly from the PC Host's HTTP server) to control the native Godot PC Host live using the exact method names, argument signatures, and event payloads defined in [`web-bridge.md`](./web-bridge.md).
-
-*(Transitional Phase 1 bridge — Phase 2 retires this once Host UI moves inside Godot.)*
+> **Status: Retired in Phase 2.** The temporary Phase 1 React Studio WebSocket bridge (`ws_bridge_server.gd`, `wsBridgeClient.ts`, `web-bridge.md`, and `--ws-bridge` / `--ws-port` CLI flags) has been removed now that the Unified Godot Host UI runs natively inside Godot on Linux PC Host, Android TV, and Web (`/?play`). The envelope format below is retained temporarily only as reference for any legacy `streamProtocol.ts` constants until final cleanup.
 
 ### 6.1 Client → Host (Command Envelope)
 
@@ -319,8 +313,8 @@ Allows the existing React Studio (`src/godot/wsBridgeClient.ts`) opened with `?h
 | Field | Type | Required | Constraints |
 | :--- | :--- | :--- | :--- |
 | `id` | `string \| number` | optional | Echoed back in optional command ack if supplied. |
-| `method` | `string` | yes | Non-empty command name matching a `PlayhouseGodotApi` method in [`web-bridge.md`](./web-bridge.md) (e.g. `loadScene`, `setPaused`, `setQualityMode`, `enterGarage`, etc.). |
-| `args` | `array` | optional | Positional arguments matching [`web-bridge.md` §2.2](./web-bridge.md); defaults to `[]` when omitted. |
+| `method` | `string` | yes | Non-empty command name (retired Phase 1 bridge API). |
+| `args` | `array` | optional | Positional arguments; defaults to `[]` when omitted. |
 
 ### 6.2 Host → Client (Event Envelope)
 
@@ -337,8 +331,8 @@ Allows the existing React Studio (`src/godot/wsBridgeClient.ts`) opened with `?h
 
 | Field | Type | Required | Constraints |
 | :--- | :--- | :--- | :--- |
-| `event` | `string` | yes | Event discriminator matching `PlayhouseGodotEventType` in [`web-bridge.md` §3](./web-bridge.md) (`ready`, `stateChanged`, `diagnostics`, `hudTelemetry`, `roundFinished`). |
-| `payload` | `object` | yes | JSON object matching the corresponding event schema in [`web-bridge.md` §3](./web-bridge.md). |
+| `event` | `string` | yes | Event discriminator (`ready`, `stateChanged`, `diagnostics`, `hudTelemetry`, `roundFinished`). |
+| `payload` | `object` | yes | JSON object matching the corresponding event schema. |
 
 ### 6.3 Host → Client (Optional Command Ack)
 

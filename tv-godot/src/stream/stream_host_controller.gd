@@ -1,12 +1,11 @@
 class_name StreamHostController extends Node
 ## Desktop PC Host streaming controller wiring PlayhouseStreamServer (C++ GDExtension)
 ## to async viewport frame capture, AudioEffectCapture master bus tap, ShowDirector controls,
-## CLI flags (--host-stream, --headless), and a non-intrusive HUD status pill.
+## CLI flags (--host-stream, --headless), and HostUiShell telemetry/status signals.
 ## Gracefully no-ops on Web/Android or when the native GDExtension is absent.
 
 const DEFAULT_HTTP_PORT: int = 9480
 const DEFAULT_DISCOVERY_PORT: int = 9481
-const DEFAULT_WS_PORT: int = 9482
 const DEFAULT_PRESET: String = "1080p60"
 const MAX_INFLIGHT_READBACKS: int = 2
 const AUDIO_CAPTURE_BUS_NAME: String = "Master"
@@ -14,19 +13,16 @@ const AUDIO_CAPTURE_BUFFER_SEC: float = 0.25
 const STATUS_REFRESH_INTERVAL_SEC: float = 0.5
 
 signal status_changed(text: String)
+signal stats_updated(stats: Dictionary, summary_text: String)
 
 var _director: ShowDirector = null
 var _ui_parent: Node = null
 var _stream_server: Node = null
-var _status_layer: CanvasLayer = null
-var _status_panel: PanelContainer = null
-var _status_label: Label = null
 
 var _available: bool = false
 var _started: bool = false
 var _headless_mode: bool = false
 var _auto_start_requested: bool = false
-var _embedded_mode: bool = false
 var _active_preset: String = DEFAULT_PRESET
 var _target_fps: int = 60
 var _capture_accum: float = 0.0
@@ -34,7 +30,6 @@ var _inflight_readbacks: int = 0
 var _status_timer: float = 0.0
 var _last_status_text: String = ""
 var _http_port: int = DEFAULT_HTTP_PORT
-var _ws_port: int = DEFAULT_WS_PORT
 var _discovery_port: int = DEFAULT_DISCOVERY_PORT
 var _host_name: String = "Playhouse PC"
 var _static_dir: String = ""
@@ -96,7 +91,6 @@ static func parse_host_config_from_args(args: PackedStringArray = PackedStringAr
 		preset = raw_preset
 
 	var http_port := _parse_port(get_cli_option_value("--http-port", "", list), DEFAULT_HTTP_PORT, false)
-	var ws_port := _parse_port(get_cli_option_value("--ws-port", "", list), DEFAULT_WS_PORT, true)
 	var discovery_port := _parse_port(
 		get_cli_option_value("--discovery-port", "", list),
 		DEFAULT_DISCOVERY_PORT,
@@ -126,7 +120,6 @@ static func parse_host_config_from_args(args: PackedStringArray = PackedStringAr
 		"name": host_name,
 		"httpPort": http_port,
 		"discoveryPort": discovery_port,
-		"wsPort": ws_port,
 		"preset": preset,
 		"staticDir": static_dir,
 		"allowReplace": not has_cli_flag("--no-replace", list),
@@ -185,7 +178,6 @@ func initialize(director: ShowDirector, ui_parent: Node = null) -> void:
 
 	var cfg := parse_host_config_from_args(args)
 	_http_port = int(cfg["httpPort"])
-	_ws_port = int(cfg["wsPort"])
 	_discovery_port = int(cfg["discoveryPort"])
 	_host_name = str(cfg["name"])
 	_active_preset = str(cfg["preset"])
@@ -207,7 +199,6 @@ func start_host(config_override: Dictionary = {}) -> bool:
 
 	var cfg := parse_host_config_from_args() if config_override.is_empty() else config_override
 	_http_port = int(cfg.get("httpPort", _http_port))
-	_ws_port = int(cfg.get("wsPort", _ws_port))
 	_discovery_port = int(cfg.get("discoveryPort", _discovery_port))
 	_host_name = str(cfg.get("name", _host_name))
 	_active_preset = str(cfg.get("preset", _active_preset))
@@ -235,11 +226,10 @@ func start_host(config_override: Dictionary = {}) -> bool:
 	if _headless_mode and _rd == null and not _warned_headless_capture:
 		_warned_headless_capture = true
 		push_warning(
-			"Running --headless without a Vulkan RenderingDevice; video frame capture is paused while audio/control/WS servers remain active."
+			"Running --headless without a Vulkan RenderingDevice; video frame capture is paused while audio/control servers remain active."
 		)
 	_setup_audio_capture()
-	_setup_status_pill()
-	_refresh_status_pill()
+	_refresh_status()
 	return true
 
 
@@ -252,9 +242,11 @@ func stop_host() -> void:
 			remove_child(_stream_server)
 		_stream_server.queue_free()
 		_stream_server = null
-	_teardown_status_pill()
 	_started = false
 	_inflight_readbacks = 0
+	_last_status_text = ""
+	stats_updated.emit({}, "")
+	status_changed.emit("")
 
 
 func is_host_running() -> bool:
@@ -265,14 +257,34 @@ func is_headless_host_mode() -> bool:
 	return _headless_mode
 
 
-func get_configured_ws_port() -> int:
-	return _ws_port
+func get_http_port() -> int:
+	return _http_port
 
 
-func set_embedded_mode(embedded: bool) -> void:
-	_embedded_mode = embedded
-	if _status_layer != null:
-		_status_layer.visible = not _embedded_mode and _started
+func get_lan_ip() -> String:
+	return _detect_display_lan_ip()
+
+
+func get_active_preset() -> String:
+	return _active_preset
+
+
+func set_preset(preset: String) -> void:
+	var clean := preset.strip_edges().to_lower()
+	if clean != "1080p60" and clean != "720p60" and clean != "auto":
+		clean = DEFAULT_PRESET
+	_active_preset = clean
+	if _stream_server != null:
+		if _stream_server.has_method(&"set_quality_preset"):
+			_stream_server.call(&"set_quality_preset", clean)
+		elif _stream_server.has_method(&"set_preset"):
+			_stream_server.call(&"set_preset", clean)
+
+
+func get_receiver_url() -> String:
+	if not is_host_running() and not is_extension_available():
+		return ""
+	return "http://%s:%d/?watch" % [get_lan_ip(), get_http_port()]
 
 
 func get_stats() -> Dictionary:
@@ -297,7 +309,7 @@ func _process(delta: float) -> void:
 	_status_timer += maxf(0.0, delta)
 	if _status_timer >= STATUS_REFRESH_INTERVAL_SEC:
 		_status_timer = fmod(_status_timer, STATUS_REFRESH_INTERVAL_SEC)
-		_refresh_status_pill()
+		_refresh_status()
 
 
 func _connect_server_signals() -> void:
@@ -314,11 +326,11 @@ func _connect_server_signals() -> void:
 
 
 func _on_viewer_connected(_info: Dictionary) -> void:
-	_refresh_status_pill()
+	_refresh_status()
 
 
 func _on_viewer_disconnected() -> void:
-	_refresh_status_pill()
+	_refresh_status()
 
 
 func _on_control_received(action: String) -> void:
@@ -333,7 +345,7 @@ func _on_control_received(action: String) -> void:
 		"shuffle":
 			_director.shuffle_track()
 		"preset":
-			_refresh_status_pill()
+			_refresh_status()
 
 
 func _on_drive_input_received(steer: float, throttle: float, brake: bool, air_pitch: float) -> void:
@@ -484,59 +496,6 @@ func _pump_audio_capture() -> void:
 	_stream_server.call(&"push_audio_pcm", _audio_pcm_buf, mix_rate)
 
 
-func _setup_status_pill() -> void:
-	if _headless_mode or _status_layer != null:
-		return
-	var parent_node: Node = _ui_parent if _ui_parent != null else self
-	_status_layer = CanvasLayer.new()
-	_status_layer.name = "StreamHostStatusLayer"
-	_status_layer.layer = 15
-	_status_layer.visible = not _embedded_mode
-	parent_node.add_child(_status_layer)
-
-	_status_panel = PanelContainer.new()
-	_status_panel.name = "StreamHostStatusPill"
-	_status_panel.anchor_left = 1.0
-	_status_panel.anchor_right = 1.0
-	_status_panel.anchor_top = 0.0
-	_status_panel.anchor_bottom = 0.0
-	_status_panel.offset_left = -360.0
-	_status_panel.offset_right = -18.0
-	_status_panel.offset_top = 14.0
-	_status_panel.offset_bottom = 44.0
-	_status_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.06, 0.08, 0.12, 0.72)
-	style.border_color = Color(1.0, 0.42, 0.12, 0.55)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 10.0
-	style.content_margin_right = 10.0
-	style.content_margin_top = 4.0
-	style.content_margin_bottom = 4.0
-	_status_panel.add_theme_stylebox_override("panel", style)
-
-	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 13)
-	_status_label.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0, 0.92))
-	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_status_panel.add_child(_status_label)
-
-	_status_layer.add_child(_status_panel)
-
-
-func _teardown_status_pill() -> void:
-	if _status_layer != null:
-		if _status_layer.get_parent() != null:
-			_status_layer.get_parent().remove_child(_status_layer)
-		_status_layer.queue_free()
-		_status_layer = null
-	_status_panel = null
-	_status_label = null
-
-
 func _detect_display_lan_ip() -> String:
 	var fallback_172 := ""
 	for raw_addr in IP.get_local_addresses():
@@ -550,12 +509,10 @@ func _detect_display_lan_ip() -> String:
 	return fallback_172 if not fallback_172.is_empty() else "127.0.0.1"
 
 
-func _refresh_status_pill() -> void:
+func _refresh_status() -> void:
 	var stats := get_stats()
-	var text := format_status_pill(stats, _http_port, _detect_display_lan_ip(), _headless_mode)
-	if text == _last_status_text:
-		return
-	_last_status_text = text
-	if _status_label != null:
-		_status_label.text = text
-	status_changed.emit(text)
+	var text := format_status_pill(stats, _http_port, get_lan_ip(), _headless_mode)
+	if text != _last_status_text:
+		_last_status_text = text
+		status_changed.emit(text)
+	stats_updated.emit(stats, text)

@@ -16,7 +16,7 @@ All runtime JSON contracts live **solely** in **`tv-godot/assets/contracts/`** (
 | `tv-godot/assets/contracts/builtin-scenes.json` | `@contracts/builtin-scenes.json` | `res://assets/contracts/builtin-scenes.json` | Canonical v5 `factoryScene` and curated `builtinScenes` composed cleanly from the 4 pillars (**Stage**, **Event**, **Finale**, **Toy Box**). |
 | `tv-godot/assets/contracts/scene.schema.json` | `@contracts/scene.schema.json` | `res://assets/contracts/scene.schema.json` | JSON Schema Draft `2020-12` formalizing the v5 `Scene` contract, interchangeable `toyBox` references, concrete `CustomFleetSlot` (`emergencyGear`, `preferredRole`), `clearTrack`, and normalized `simSpeed` (`0.25..1.5`). |
 
-> Static JSON imports via `@contracts/*` bundle only lightweight data — `RemoteControllerView` (`/?remote=CODE`) can safely import catalog JSON without ever pulling in `GodotViewport`, `playhouse.js`, or Godot WASM/PCK assets.
+> Static JSON imports via `@contracts/*` bundle only lightweight data — `RemoteControllerView` (`/?remote=CODE`) can safely import catalog JSON without ever pulling in `WebHostCanvas`, `playhouse.js`, or Godot WASM/PCK assets.
 
 ---
 
@@ -24,9 +24,10 @@ All runtime JSON contracts live **solely** in **`tv-godot/assets/contracts/`** (
 
 | File | Purpose |
 | :--- | :--- |
-| `web-bridge.md` | JS ↔ Godot Web bridge contract (`window.PlayhouseGodot` ↔ `window.onPlayhouseGodotEvent`) for v5 Scenes, Finales, Garage Showroom, and live controls. |
 | `remote-protocol.md` | Serverless Firestore `remote_rooms/{roomCode}` contract, REST auth + typed-value mapping for Godot, QR URL format, `RemoteRoomState`, `RemoteCommand`, and command deduplication rules. |
-| `stream-protocol.md` | Native GPU streaming protocol (`v1`): mDNS/UDP LAN discovery (`_playhouse._tcp` / port `9481`), HTTP signaling (`9480`), H.264/Opus WebRTC profile, `control`/`drive` DataChannels, and local WS Studio bridge envelope (`9482`). |
+| `stream-protocol.md` | Native GPU streaming protocol (`v1`): mDNS/UDP LAN discovery (`_playhouse._tcp` / port `9481`), HTTP signaling (`9480`), H.264/Opus WebRTC profile, and `control`/`drive` DataChannels (note: Phase 1 WS Studio bridge on `9482` is retired). |
+
+*(The former JS ↔ Godot Web bridge contract `web-bridge.md` has been retired — the Unified Godot Host UI now runs natively inside Godot across Linux PC Host, Android TV, and Web `/?play`.)*
 
 ---
 
