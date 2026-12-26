@@ -11,6 +11,7 @@ import {
   loadInitialScene,
   SIREN_ORDER,
 } from './app/showHelpers';
+import { useLanStreamHost } from './app/useLanStreamHost';
 import { useTvRemoteBridge } from './app/useTvRemoteBridge';
 import { useViewportRecorder } from './app/useViewportRecorder';
 import { getCommunitySceneById, isFirebaseConfigured } from './cloud';
@@ -188,6 +189,30 @@ const RemoteControllerView = lazy(() =>
     import('./ui/remote/RemoteControllerView').then((m) => ({ default: m.RemoteControllerView })),
   ),
 );
+const StreamReceiverView = lazy(() =>
+  importWithChunkRecovery(() =>
+    import('./ui/stream/StreamReceiverView').then((m) => ({ default: m.StreamReceiverView })),
+  ),
+);
+
+function StreamWatchRouteApp({ initialRoomCode }: { initialRoomCode: string }) {
+  useEffect(() => {
+    document.body.dataset.state = 'stream-watch';
+    document.title = `${APP_NAME} Stream Receiver`;
+  }, []);
+
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[100dvh] bg-black text-slate-300 flex items-center justify-center text-sm font-display">
+          Loading {APP_NAME} Stream Receiver...
+        </div>
+      }
+    >
+      <StreamReceiverView initialRoomCode={initialRoomCode} />
+    </Suspense>
+  );
+}
 
 function RemoteRouteApp({ initialRoomCode }: { initialRoomCode: string }) {
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoriteSceneIds());
@@ -813,6 +838,17 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
   const recorder = useViewportRecorder({
     activeShowName: activeScene.name,
     onNotifyError: handleRecorderToast,
+  });
+
+  const lanStream = useLanStreamHost({
+    getCanvas: () => recorder.recorderRef.current?.getCanvas?.() ?? null,
+    onControlAction: (action) => {
+      if (action === 'pause') handleTogglePause();
+      else if (action === 'next') {
+        const idx = BUILTIN_SCENES.findIndex((s) => s.id === activeScene.id);
+        handleSelectScene(BUILTIN_SCENES[(idx + 1) % BUILTIN_SCENES.length]);
+      } else if (action === 'shuffle') handleShuffleTrack();
+    },
   });
 
   const hasModalOpen =
@@ -1473,6 +1509,15 @@ function ShowHostApp({ initialParams }: { initialParams: URLSearchParams }) {
               onSelectDiagnosticScale={setDiagnosticScale}
               onTogglePinFps={handleTogglePinFps}
               onSendToTv={() => tvRemote.sendSceneToTv(activeScene)}
+              lanStream={{
+                active: lanStream.active,
+                roomCode: lanStream.roomCode,
+                status: lanStream.status,
+                statusMessage: lanStream.statusMessage,
+                stats: lanStream.stats,
+                lanUrls: lanStream.lanUrls,
+                onToggleStream: () => lanStream.toggleStream(),
+              }}
               onOpenPairModal={() => setPairModalOpen(true)}
               onToggleCleanTvView={(value) => setCleanTvView(value)}
               onResetFactory={handleResetFactory}
@@ -1539,6 +1584,10 @@ export default function App() {
 
   if (initialParams.has('remote')) {
     return <RemoteRouteApp initialRoomCode={initialParams.get('remote') ?? ''} />;
+  }
+
+  if (initialParams.has('watch')) {
+    return <StreamWatchRouteApp initialRoomCode={initialParams.get('watch') ?? ''} />;
   }
 
   return <ShowHostApp initialParams={initialParams} />;

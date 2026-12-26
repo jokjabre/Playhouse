@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
@@ -622,6 +623,190 @@ function godotStaticGzipBuildPlugin(): Plugin {
   };
 }
 
+function lanStreamSignalingPlugin(): Plugin {
+  interface StreamRoom {
+    code: string;
+    offer: unknown;
+    answer: unknown;
+    hostIce: unknown[];
+    viewerIce: unknown[];
+    seq: number;
+    hostUpdatedAt: number;
+    viewerUpdatedAt: number;
+    updatedAt: number;
+  }
+
+  const MAX_ROOMS = 32;
+  const ROOM_TTL_MS = 10 * 60 * 1000;
+  const rooms = new Map<string, StreamRoom>();
+
+  const pruneRooms = () => {
+    const now = Date.now();
+    for (const [key, room] of rooms) {
+      if (now - room.updatedAt > ROOM_TTL_MS) {
+        rooms.delete(key);
+      }
+    }
+    while (rooms.size > MAX_ROOMS) {
+      const oldestKey = rooms.keys().next().value;
+      if (!oldestKey) break;
+      rooms.delete(oldestKey);
+    }
+  };
+
+  const getLanIps = (): string[] => {
+    const ips: string[] = [];
+    const nets = os.networkInterfaces();
+    for (const list of Object.values(nets)) {
+      if (!list) continue;
+      for (const entry of list) {
+        if (entry.family === 'IPv4' && !entry.internal && !entry.address.startsWith('169.254.')) {
+          ips.push(entry.address);
+        }
+      }
+    }
+    return ips;
+  };
+
+  const makeEmptyRoom = (code: string): StreamRoom => ({
+    code,
+    offer: null,
+    answer: null,
+    hostIce: [],
+    viewerIce: [],
+    seq: 0,
+    hostUpdatedAt: 0,
+    viewerUpdatedAt: 0,
+    updatedAt: Date.now(),
+  });
+
+  const attachMiddleware = (middlewares: {
+    use: (
+      handler: (
+        req: {
+          url?: string;
+          method?: string;
+          on: (event: string, cb: (chunk: Buffer) => void) => void;
+        },
+        res: {
+          statusCode: number;
+          setHeader: (name: string, value: string | number) => void;
+          end: (chunk?: string) => void;
+        },
+        next: () => void,
+      ) => void,
+    ) => void;
+  }) => {
+    middlewares.use((req, res, next) => {
+      const rawUrl = (req.url || '').split('?')[0];
+      if (!rawUrl.startsWith('/__stream/')) {
+        next();
+        return;
+      }
+
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Cache-Control', 'no-store');
+
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204;
+        res.end();
+        return;
+      }
+
+      if (rawUrl === '/__stream/info' && req.method === 'GET') {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ lanIps: getLanIps() }));
+        return;
+      }
+
+      const match = /^\/__stream\/room\/([a-z0-9]{1,12})$/i.exec(rawUrl);
+      if (!match) {
+        res.statusCode = 404;
+        res.end('Not found');
+        return;
+      }
+
+      const code = match[1].toUpperCase();
+      pruneRooms();
+
+      if (req.method === 'GET') {
+        const room = rooms.get(code) ?? makeEmptyRoom(code);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify(room));
+        return;
+      }
+
+      if (req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk) => chunks.push(chunk));
+        req.on('end', () => {
+          let body: { role?: string; type?: string; payload?: unknown } = {};
+          try {
+            body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          } catch {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: 'Invalid JSON' }));
+            return;
+          }
+
+          const now = Date.now();
+          let room = rooms.get(code);
+          if (!room || body.type === 'reset') {
+            room = makeEmptyRoom(code);
+            rooms.set(code, room);
+          }
+
+          if (body.type === 'offer') {
+            room.offer = body.payload ?? null;
+            room.answer = null;
+            room.hostIce = [];
+            room.viewerIce = [];
+            room.hostUpdatedAt = now;
+            room.seq += 1;
+          } else if (body.type === 'answer') {
+            room.answer = body.payload ?? null;
+            room.viewerUpdatedAt = now;
+            room.seq += 1;
+          } else if (body.type === 'ice' && body.payload) {
+            if (body.role === 'host' && room.hostIce.length < 64) {
+              room.hostIce.push(body.payload);
+              room.hostUpdatedAt = now;
+              room.seq += 1;
+            } else if (body.role === 'viewer' && room.viewerIce.length < 64) {
+              room.viewerIce.push(body.payload);
+              room.viewerUpdatedAt = now;
+              room.seq += 1;
+            }
+          }
+          room.updatedAt = now;
+
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ ok: true, seq: room.seq }));
+        });
+        return;
+      }
+
+      res.statusCode = 405;
+      res.end('Method not allowed');
+    });
+  };
+
+  return {
+    name: 'playhouse-lan-stream-signaling',
+    configureServer(server) {
+      attachMiddleware(server.middlewares);
+    },
+    configurePreviewServer(server) {
+      attachMiddleware(server.middlewares);
+    },
+  };
+}
+
 export default defineConfig(() => {
   const appMeta = readAppMetadata();
   const isDevChannel = /dev-latest|playhouse-tv-dev\.apk/i.test(resolveDownloadRedirectUrl());
@@ -639,6 +824,7 @@ export default defineConfig(() => {
       godotGzipStaticPlugin(),
       godotStaticGzipBuildPlugin(),
       devAudioHotSwapPlugin(),
+      lanStreamSignalingPlugin(),
       react(),
       tailwindcss(),
       VitePWA({

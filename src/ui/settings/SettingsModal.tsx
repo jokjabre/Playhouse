@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
+import type { LanStreamStats, LanStreamStatus } from '../../cloud';
 import type {
   FpsCapSetting,
   GraphicsProfileSource,
@@ -47,6 +48,15 @@ export interface SettingsModalProps {
   onOpenPairModal: () => void;
   onToggleCleanTvView: (value: boolean) => void;
   onResetFactory: () => void;
+  lanStream?: {
+    active: boolean;
+    roomCode: string;
+    status: LanStreamStatus;
+    statusMessage?: string;
+    stats: LanStreamStats | null;
+    lanUrls: string[];
+    onToggleStream: () => void;
+  };
 }
 
 interface SectionMeta {
@@ -87,6 +97,7 @@ export function SettingsModal({
   onOpenPairModal,
   onToggleCleanTvView,
   onResetFactory,
+  lanStream,
 }: SettingsModalProps) {
   const [activeSection, setActiveSection] = useState<SettingsSectionId>(initialSection);
 
@@ -139,6 +150,7 @@ export function SettingsModal({
         remoteRoomCode={remoteRoomCode}
         onSendToTv={onSendToTv}
         onOpenPairModal={onOpenPairModal}
+        lanStream={lanStream}
       />
     ),
     app: () => <GetAppSection />,

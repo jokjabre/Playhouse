@@ -1,4 +1,6 @@
 import { Radio, Send, Smartphone } from 'lucide-react';
+import type { LanStreamStats, LanStreamStatus } from '../../cloud';
+import { LanStreamHostCard } from '../stream/LanStreamHostCard';
 
 export interface DevicesSectionProps {
   activeShowName?: string;
@@ -6,6 +8,15 @@ export interface DevicesSectionProps {
   remoteRoomCode?: string | null;
   onSendToTv: () => void;
   onOpenPairModal: () => void;
+  lanStream?: {
+    active: boolean;
+    roomCode: string;
+    status: LanStreamStatus;
+    statusMessage?: string;
+    stats: LanStreamStats | null;
+    lanUrls: string[];
+    onToggleStream: () => void;
+  };
 }
 
 export function DevicesSection({
@@ -14,6 +25,7 @@ export function DevicesSection({
   remoteRoomCode,
   onSendToTv,
   onOpenPairModal,
+  lanStream,
 }: DevicesSectionProps) {
   return (
     <div className="space-y-4">
@@ -86,6 +98,8 @@ export function DevicesSection({
           </button>
         </div>
       </div>
+
+      {lanStream && <LanStreamHostCard {...lanStream} />}
     </div>
   );
 }

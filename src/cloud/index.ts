@@ -71,3 +71,21 @@ export {
   getSavedTvRoomCode,
   saveTvRoomCode,
 } from './remoteSession';
+
+export {
+  createLanStreamHost,
+  createLanStreamViewer,
+  fetchLanStreamIps,
+  generateStreamCode,
+  normalizeStreamCode,
+  preferH264Codec,
+} from './lanStream';
+export type {
+  LanStreamControlAction,
+  LanStreamHostHandle,
+  LanStreamHostOptions,
+  LanStreamStats,
+  LanStreamStatus,
+  LanStreamViewerHandle,
+  LanStreamViewerOptions,
+} from './lanStream';
