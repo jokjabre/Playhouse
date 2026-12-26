@@ -39,6 +39,8 @@ var _shader_warmup: ShaderWarmup = ShaderWarmup.new()
 var _native_input: NativeDriveInput = NativeDriveInput.new()
 var _sim_fx: SimEventFx = SimEventFx.new()
 var _web_bridge_ctrl: WebBridgeController = WebBridgeController.new()
+var _stream_host_ctrl: StreamHostController = null
+var _ws_bridge_server: WsBridgeServer = null
 
 var _visual_elapsed: float = 0.0
 var _was_paused: bool = false
@@ -84,6 +86,7 @@ func _ready() -> void:
 		set_embedded_mode(true)
 
 	_web_bridge_ctrl.install_and_emit_initial()
+	_setup_desktop_stream_and_ws_bridge()
 
 	if "--smoke-exit" in OS.get_cmdline_user_args():
 		get_tree().quit(0)
@@ -293,6 +296,14 @@ func get_web_bridge() -> WebBridge:
 	return _web_bridge_ctrl.get_bridge()
 
 
+func get_stream_host_controller() -> StreamHostController:
+	return _stream_host_ctrl
+
+
+func get_ws_bridge_server() -> WsBridgeServer:
+	return _ws_bridge_server
+
+
 func get_update_checker() -> UpdateChecker:
 	return _update_checker
 
@@ -373,6 +384,9 @@ func set_embedded_mode(embedded: bool) -> void:
 			_ui_layer.visible = true
 		if _hud != null:
 			_hud.visible = not _is_overlay_open()
+
+	if _stream_host_ctrl != null:
+		_stream_host_ctrl.set_embedded_mode(_embedded_mode)
 
 	if _web_bridge_ctrl.is_ready_emitted() and prev != _embedded_mode:
 		_web_bridge_ctrl.emit_state_changed()
@@ -678,6 +692,32 @@ func _setup_remote_and_director() -> void:
 		_hud.set_drive_mode(_director.drive_mode)
 		_hud.set_drive_camera_mode(_director.drive_camera_mode)
 	_sync_remote_ui()
+
+
+func _setup_desktop_stream_and_ws_bridge() -> void:
+	if OS.has_feature("web") or OS.has_feature("android"):
+		return
+	if "--smoke-exit" in OS.get_cmdline_user_args():
+		return
+
+	_stream_host_ctrl = StreamHostController.new()
+	_stream_host_ctrl.name = "StreamHostController"
+	add_child(_stream_host_ctrl)
+	_stream_host_ctrl.initialize(_director, self)
+
+	var args := StreamHostController.collect_all_cmdline_args()
+	var want_ws := (
+		_stream_host_ctrl.is_host_running()
+		or StreamHostController.has_cli_flag("--host-stream", args)
+		or StreamHostController.has_cli_flag("--ws-bridge", args)
+	)
+	var ws_port := _stream_host_ctrl.get_configured_ws_port()
+	if want_ws and ws_port > 0:
+		_ws_bridge_server = WsBridgeServer.new()
+		_ws_bridge_server.name = "WsBridgeServer"
+		add_child(_ws_bridge_server)
+		_ws_bridge_server.bind_bridge(_web_bridge_ctrl.get_bridge(), _web_bridge_ctrl)
+		_ws_bridge_server.start(ws_port)
 
 
 func _restore_device_preferences() -> void:

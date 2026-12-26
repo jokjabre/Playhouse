@@ -286,7 +286,7 @@ type QueuedCommand =
 
 const VALID_GARAGE_TRANSITION_DIRS = new Set<string>(['prev', 'next', 'none']);
 
-function serializeGarageViewOptions(view: GarageViewOptions | string): string {
+export function serializeGarageViewOptions(view: GarageViewOptions | string): string {
   if (typeof view === 'string') return view;
   const out: GarageViewOptions = { ...view };
   if (out.transitionDir !== undefined && !VALID_GARAGE_TRANSITION_DIRS.has(out.transitionDir)) {
@@ -313,7 +313,7 @@ function parseEventPayload(raw?: string | Record<string, unknown>): Record<strin
   }
 }
 
-function toTypedEvent(type: string, rawPayload?: string | Record<string, unknown>): GodotEvent | null {
+export function toTypedGodotEvent(type: string, rawPayload?: string | Record<string, unknown>): GodotEvent | null {
   const payload = parseEventPayload(rawPayload);
 
   if (type === 'ready') {
@@ -635,7 +635,7 @@ export function loadGodotWebEngine(
 
   const handleBridgeEvent = (type: string, payloadJson?: string | Record<string, unknown>) => {
     if (disposed) return;
-    const event = toTypedEvent(type, payloadJson);
+    const event = toTypedGodotEvent(type, payloadJson);
     if (!event) return;
 
     if (event.type === 'ready') {

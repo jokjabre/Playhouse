@@ -1,43 +1,30 @@
 # Checkpoint — `native-gpu-streaming` (Phase 1)
 
-- **Last Completed Wave:** Wave 1.2 (`T-03`–`T-05`)
-- **Last Completed Task:** `T-05` — Implemented `webrtc_session.{hpp,cpp}` (`libdatachannel v0.22.5`, H.264/Opus RTP, `control`/`drive` DataChannels, raw LAN IPv4 ICE filtering `.local`, PLI IDR callback, single-viewer replacement), `http_signal_server.{hpp,cpp}` (embedded POSIX HTTP/1.1 `/api/stream/*` signaling + CORS + optional static `dist/`), `lan_discovery.{hpp,cpp}` (1 Hz UDP broadcast beacon port `9481` + `_playhouse._tcp.local` mDNS responder), and `tests/test_transport.cpp`.
-- **Previous Tasks in Wave:**
-  - `T-03` — Scaffolded `tv-godot/gdext/playhouse_stream/` (`CMakeLists.txt`, desktop-only `playhouse_stream.gdextension`, `playhouse_stream_server.{hpp,cpp}`, `register_types.{hpp,cpp}`), pure C++20 `stream_protocol_core.{hpp,cpp}` + `tests/test_core.cpp`, and headless GDScript smoke test `tv-godot/tests/test_stream_gdext_smoke.gd`.
-  - `T-04` — Implemented `video_encoder.{hpp,cpp}` (bounded 2-slot frame ring, `sws_scale`, FFmpeg auto-probe `h264_nvenc` → `h264_vaapi` → `h264_qsv` → `libx264`, 0 B-frames, IDR-on-demand, `auto` RTT/loss adaptation) and `audio_encoder.{hpp,cpp}` (48 kHz stereo `libopus`, `RESTRICTED_LOWDELAY`, 20 ms, 128 kbps) + `tests/test_encoders.cpp`.
+- **Last completed wave:** Wave 1.4 (`T-09`–`T-11`) — finished
+- **Last completed task ID:** `T-11`
+- **Next task ID:** `T-12` (Wave 1.5: Web Host Signaling Upgrade & Install Software Hub)
 
-## Modified / Created Files (Wave 1.2)
+## Wave 1.4 Summary (`T-09`–`T-11`)
+- **`T-09`–`T-10`:** Created standalone Kotlin Gradle Android Receiver project at `apps/android-receiver/` (`com.playhouse.receiver`, `minSdk 24`, `targetSdk 34`, `compileSdk 34`, universal `armeabi-v7a` + `arm64-v8a`, zero Godot/WebView, `io.getstream:stream-webrtc-android:1.1.3`, `usesCleartextTraffic="true"`, `LEANBACK_LAUNCHER` + `LAUNCHER`). Implemented `StreamModels.kt`, `ReceiverPrefs.kt`, `LanHostDiscovery.kt` (`NsdManager` `_playhouse._tcp.` + UDP `9481` listener with `MulticastLock`), `StreamSignalingClient.kt` (`/api/stream/{info,offer,ice,preset}` with `X-Session-Token` and `409` handling), `WebRtcPlayer.kt` (H.264 `MediaCodec` → `SurfaceViewRenderer`, low-latency audio, `control`/`drive` DataChannels, `getStats`, ICE reconnect), `HostPickerActivity.kt` (10-foot D-pad + touch host picker, Manual Connect, 1-click reconnect), and `PlayerActivity.kt` (immersive fullscreen video, auto-hiding Couch OSD, 40 Hz `drive` input, busy Replace dialog, replaced banner, toggleable stats pill).
+- **`T-11`:** Created `docker/godot-android/build-receiver-apk.sh` (Gradle 8.7 + JDK 17 + Android SDK 34 in `playhouse-godot-android` image, reuses `ANDROID_KEYSTORE_*` env vars with PKCS12 fallback, runs `apksigner verify`) and `.github/workflows/build-receiver-apk.yml` (`rx-v*` / `receiver-v*` tags + `workflow_dispatch`, publishes `playhouse-receiver.apk` to GitHub Releases).
 
-- Created: `tv-godot/gdext/playhouse_stream/CMakeLists.txt`
-- Created: `tv-godot/gdext/playhouse_stream/playhouse_stream.gdextension`
-- Created: `tv-godot/gdext/playhouse_stream/src/stream_protocol_core.{hpp,cpp}`
-- Created: `tv-godot/gdext/playhouse_stream/src/video_encoder.{hpp,cpp}`
-- Created: `tv-godot/gdext/playhouse_stream/src/audio_encoder.{hpp,cpp}`
-- Created: `tv-godot/gdext/playhouse_stream/src/webrtc_session.{hpp,cpp}`
-- Created: `tv-godot/gdext/playhouse_stream/src/http_signal_server.{hpp,cpp}`
-- Created: `tv-godot/gdext/playhouse_stream/src/lan_discovery.{hpp,cpp}`
-- Created: `tv-godot/gdext/playhouse_stream/src/playhouse_stream_server.{hpp,cpp}`
-- Created: `tv-godot/gdext/playhouse_stream/src/register_types.{hpp,cpp}`
-- Created: `tv-godot/gdext/playhouse_stream/tests/test_core.cpp`
-- Created: `tv-godot/gdext/playhouse_stream/tests/test_encoders.cpp`
-- Created: `tv-godot/gdext/playhouse_stream/tests/test_transport.cpp`
-- Created: `tv-godot/tests/test_stream_gdext_smoke.gd`
+## Modified / Created Files (Wave 1.4)
+- Created: `apps/android-receiver/` (`settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, `README.md`, `app/build.gradle.kts`, `app/proguard-rules.pro`, `app/src/main/AndroidManifest.xml`, 7 Kotlin source files, 13 XML resource/layout/drawable files)
+- Created: `docker/godot-android/build-receiver-apk.sh`
+- Created: `.github/workflows/build-receiver-apk.yml`
 - Modified: `.planning/PLAN-REGISTRY.md`
+- Modified: `.planning/native-gpu-streaming/checkpoint.md`
 
-## Last Verification Commands & Results
-
-- `g++ -std=c++20 -Wall -Wextra -Werror stream_protocol_core.cpp tests/test_core.cpp -pthread && /tmp/test_stream_core` — **PASS**
-- `g++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only http_signal_server.cpp lan_discovery.cpp` — **PASS**
-- `bash scripts/gis-godot.sh test` — **PASS** (`14 file(s), 30495 assertion(s), 0 failure(s)`; expected non-fatal `GDExtension dynamic library not found` log while `.so` is unbuilt, zero `SCRIPT ERROR` / `Parse Error`)
-- `bash scripts/gis-godot.sh build-web` — **PASS** (`public/godot/playhouse.{html,js,wasm,pck}` rebuilt; exit 0)
-- Full CMake build (`libplayhouse_stream.linux.x86_64.so`, `test_encoders`, `test_transport`) — **skipped / unverified** (cloud sandbox lacks `cmake`, FFmpeg/Opus dev libs, `godot-cpp`, and `libdatachannel`; must be built inside `docker/pc-host`)
-
-## Next Task
-
-- **Wave 1.3 / `T-06`** — Wire async viewport capture, audio tap & `--headless` Host mode in `tv-godot/` (waiting for user push & approval to continue).
+## Last Verification Results
+- `chmod +x docker/godot-android/build-receiver-apk.sh && bash -n docker/godot-android/build-receiver-apk.sh`: **PASS**
+- Python `xml.etree.ElementTree` check on `apps/android-receiver/app/src/main/**/*.xml`: **PASS** (14 XML files well-formed)
+- Static hygiene grep (`godot|WebView|playhouse\.js|\.pck|\.wasm`) in `apps/android-receiver/app/src/main/`: **PASS** (zero matches)
+- **Skipped / unverified (cloud sandbox — `DOCKER=NO`, no JDK/Gradle/Android SDK/git):**
+  - `docker/godot-android/build-receiver-apk.sh` execution (Kotlin compilation, Gradle build, APK signing & `apksigner verify`, APK size check)
+  - `.github/workflows/build-receiver-apk.yml` CI run
+  - Live Android TV / K07PRO tablet discovery, HW H.264 decode, OSD, and `drive` input runtime verification
 
 ## Notes / Blockers
-
-- Cloud sandbox has `DOCKER=NO` and no git repo, so rolling WIP commit and `docker/pc-host` CMake compilation were skipped.
-- `video_encoder.cpp`, `audio_encoder.cpp`, `webrtc_session.cpp`, `playhouse_stream_server.cpp`, `register_types.cpp`, `test_encoders.cpp`, and `test_transport.cpp` are **unverified** until compiled against FFmpeg/Opus/`libdatachannel`/`godot-cpp` in `docker/pc-host`.
-- Note for Wave 1.3 (`T-08`): exclude `gdext/playhouse_stream/src/*` and `tests/*` from Web/Android export presets so C++ sources aren't packed into Web `.pck`.
+- Not a git repository in this cloud sandbox; no WIP git commit created (clean disk flush + `checkpoint.md`).
+- Emitted terminal bell (`printf '\a'`) before pausing; note a cloud sandbox terminal may not reach local speakers.
+- Paused after Wave 1.4 for user push & approval before starting Wave 1.5 (`T-12`–`T-13`).

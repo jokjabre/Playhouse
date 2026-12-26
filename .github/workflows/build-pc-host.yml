@@ -1,0 +1,97 @@
+name: Build Linux PC Host
+
+on:
+  push:
+    tags:
+      - 'host-v*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish playhouse-host-linux-x86_64.tar.gz to GitHub Releases'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pc-host-${{ github.ref_name }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build-linux-host:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Build React Web Receiver & Studio bundle (dist/)
+        run: |
+          npm ci
+          npm run build
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build base Godot Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/godot-android
+          file: docker/godot-android/Dockerfile
+          load: true
+          tags: playhouse-godot-android:ci
+          cache-from: type=gha,scope=godot-android
+          cache-to: type=gha,scope=godot-android,mode=max
+
+      - name: Build PC Host Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/pc-host
+          file: docker/pc-host/Dockerfile
+          build-args: BASE_IMAGE=playhouse-godot-android:ci
+          load: true
+          tags: playhouse-pc-host:ci
+          cache-from: type=gha,scope=pc-host
+          cache-to: type=gha,scope=pc-host,mode=max
+
+      - name: Build & package playhouse-host-linux-x86_64.tar.gz
+        env:
+          PLAYHOUSE_HOST_IMAGE: playhouse-pc-host:ci
+          HOST_ARCHIVE_NAME: playhouse-host-linux-x86_64.tar.gz
+        run: |
+          chmod +x ./docker/godot-android/build-linux-host.sh
+          ./docker/godot-android/build-linux-host.sh
+          test -s playhouse-host-linux-x86_64.tar.gz
+          ls -lh playhouse-host-linux-x86_64.tar.gz
+
+      - name: Upload Linux PC Host artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: playhouse-host-linux-x86_64
+          path: playhouse-host-linux-x86_64.tar.gz
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/host-v') || inputs.publish_release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/host-v') && github.ref_name || 'host-latest' }}
+          name: Playhouse Linux PC Host (${{ startsWith(github.ref, 'refs/tags/host-v') && github.ref_name || 'host-latest' }})
+          prerelease: false
+          make_latest: 'false'
+          body: |
+            Self-contained native Godot 4.4 Linux (`x86_64`) PC Host with embedded FFmpeg H.264/Opus GPU streaming (`h264_nvenc` → `h264_vaapi` → `h264_qsv` → `libx264`), WebRTC LAN signaling (`9480`), UDP/mDNS discovery (`9481`), and local WebSocket Studio bridge (`9482`).
+
+            ### Quick Start
+            ```bash
+            tar -xzf playhouse-host-linux-x86_64.tar.gz
+            ./linux-host/run-playhouse-host.sh
+            ```
+            Add `--headless` for offscreen server streaming.
+          files: playhouse-host-linux-x86_64.tar.gz

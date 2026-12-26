@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Playhouse Receiver</string>
+    <string name="picker_subtitle">Choose a Playhouse Host on your Wi-Fi network</string>
+    <string name="manual_hint">Host IP:Port (e.g. 192.168.0.11:9480)</string>
+    <string name="connect_label">Connect</string>
+    <string name="reconnect_last_label">Reconnect Last Host</string>
+    <string name="scanning_label">Scanning LAN (mDNS + UDP 9481)…</string>
+    <string name="no_hosts_yet">No Hosts discovered yet. Start Playhouse PC Host on the same Wi-Fi or enter its IP above.</string>
+    <string name="status_available">Available</string>
+    <string name="status_busy">Busy</string>
+    <string name="connecting_stream">Connecting to Host…</string>
+    <string name="replaced_banner">Replaced by another viewer</string>
+    <string name="busy_title">Host is Busy</string>
+    <string name="busy_message">Another viewer is currently watching this Host. Replace the active session?</string>
+    <string name="btn_replace">Replace</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_pause">Pause</string>
+    <string name="btn_next">Next</string>
+    <string name="btn_shuffle">Shuffle</string>
+    <string name="btn_mute">Mute</string>
+    <string name="btn_unmute">Unmute</string>
+    <string name="btn_drive_off">Drive: Off</string>
+    <string name="btn_drive_on">Drive: ON</string>
+    <string name="btn_stats">Stats</string>
+    <string name="btn_switch_host">Switch Host</string>
+    <string name="btn_disconnect">Disconnect</string>
+</resources>

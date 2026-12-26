@@ -147,16 +147,43 @@ func emit_round_finished(snapshot: SimTypes.RaceSnapshotData) -> void:
 	_web_bridge.emit_event("roundFinished", snapshot.to_dict())
 
 
-func emit_ready() -> void:
-	if _web_bridge == null or not _web_bridge.is_emit_active():
-		return
+func build_ready_payload() -> Dictionary:
 	var scene := _director.active_scene if _director != null else null
 	_ready_payload["version"] = WebBridge.CONTRACT_VERSION
 	_ready_payload["embedded"] = _is_embedded()
 	_ready_payload["renderer"] = _get_active_renderer_name()
 	_ready_payload["activeSceneId"] = scene.id if scene != null else ""
 	_ready_payload["activeSceneName"] = scene.name if scene != null else ""
-	_web_bridge.emit_event("ready", _ready_payload)
+	return _ready_payload
+
+
+func build_state_payload() -> Dictionary:
+	var scene := _director.active_scene if _director != null else null
+	_state_payload["activeSceneId"] = scene.id if scene != null else ""
+	_state_payload["activeSceneName"] = scene.name if scene != null else ""
+	_state_payload["stageId"] = scene.stage_id if scene != null else SceneCatalogLoader.DEFAULT_STAGE_ID
+	_state_payload["eventId"] = scene.event_id if scene != null else SceneCatalogLoader.DEFAULT_EVENT_ID
+	_state_payload["finaleId"] = scene.finale_id if scene != null else SceneCatalogLoader.DEFAULT_FINALE_ID
+	_state_payload["activeFinaleBinding"] = _director.get_active_finale_binding() if _director != null else SceneCatalogLoader.BINDING_NATIVE
+	_state_payload["paused"] = _director.is_paused if _director != null else false
+	_state_payload["cameraMode"] = scene.camera_mode if scene != null else "auto"
+	_state_payload["lightingMode"] = scene.lighting_mode if scene != null else "day"
+	_state_payload["sirenMode"] = scene.siren_mode if scene != null else "smart"
+	_state_payload["emergencyLightsEnabled"] = scene.emergency_lights_enabled if scene != null else true
+	_state_payload["simSpeed"] = scene.sim_speed if scene != null else SceneCatalogLoader.DEFAULT_SIM_SPEED
+	_state_payload["muted"] = _sound_engine.is_muted() if _sound_engine != null else false
+	_state_payload["soundPack"] = scene.sound_pack if scene != null else DomainTypes.DEFAULT_SOUND_PACK_ID
+	_state_payload["qualityMode"] = _director.quality_mode if _director != null else "auto"
+	_state_payload["driveMode"] = _director.drive_mode if _director != null else DomainTypes.DEFAULT_DRIVE_MODE
+	_state_payload["embedded"] = _is_embedded()
+	_state_payload["inGarage"] = _director.in_garage if _director != null else false
+	return _state_payload
+
+
+func emit_ready() -> void:
+	if _web_bridge == null or not _web_bridge.is_emit_active():
+		return
+	_web_bridge.emit_event("ready", build_ready_payload())
 
 
 func emit_state_changed() -> void:
@@ -166,26 +193,7 @@ func emit_state_changed() -> void:
 	_last_hud_telemetry_sig = ""
 	if not _web_bridge.is_emit_active():
 		return
-	var scene := _director.active_scene
-	_state_payload["activeSceneId"] = scene.id if scene != null else ""
-	_state_payload["activeSceneName"] = scene.name if scene != null else ""
-	_state_payload["stageId"] = scene.stage_id if scene != null else SceneCatalogLoader.DEFAULT_STAGE_ID
-	_state_payload["eventId"] = scene.event_id if scene != null else SceneCatalogLoader.DEFAULT_EVENT_ID
-	_state_payload["finaleId"] = scene.finale_id if scene != null else SceneCatalogLoader.DEFAULT_FINALE_ID
-	_state_payload["activeFinaleBinding"] = _director.get_active_finale_binding()
-	_state_payload["paused"] = _director.is_paused
-	_state_payload["cameraMode"] = scene.camera_mode if scene != null else "auto"
-	_state_payload["lightingMode"] = scene.lighting_mode if scene != null else "day"
-	_state_payload["sirenMode"] = scene.siren_mode if scene != null else "smart"
-	_state_payload["emergencyLightsEnabled"] = scene.emergency_lights_enabled if scene != null else true
-	_state_payload["simSpeed"] = scene.sim_speed if scene != null else SceneCatalogLoader.DEFAULT_SIM_SPEED
-	_state_payload["muted"] = _sound_engine.is_muted() if _sound_engine != null else false
-	_state_payload["soundPack"] = scene.sound_pack if scene != null else DomainTypes.DEFAULT_SOUND_PACK_ID
-	_state_payload["qualityMode"] = _director.quality_mode
-	_state_payload["driveMode"] = _director.drive_mode
-	_state_payload["embedded"] = _is_embedded()
-	_state_payload["inGarage"] = _director.in_garage
-	_web_bridge.emit_event("stateChanged", _state_payload)
+	_web_bridge.emit_event("stateChanged", build_state_payload())
 
 
 func is_diagnostics_active() -> bool:

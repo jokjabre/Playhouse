@@ -1,0 +1,131 @@
+name: Build Android Receiver APK
+
+on:
+  push:
+    tags:
+      - 'rx-v*'
+      - 'receiver-v*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish playhouse-receiver.apk to GitHub Releases'
+        required: false
+        type: boolean
+        default: true
+      version_code:
+        description: 'Optional Android versionCode override (defaults to workflow run number)'
+        required: false
+        type: string
+        default: ''
+      require_persistent_keystore:
+        description: 'Fail build if persistent ANDROID_KEYSTORE_* secrets are missing'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: receiver-apk-${{ github.ref_name }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build-receiver-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Resolve version metadata
+        env:
+          INPUT_VERSION_CODE: ${{ inputs.version_code || '' }}
+        run: |
+          VERSION_CODE="${INPUT_VERSION_CODE:-${GITHUB_RUN_NUMBER}}"
+          if [[ "${GITHUB_REF}" == refs/tags/receiver-v* ]]; then
+            VERSION_NAME="${GITHUB_REF#refs/tags/receiver-v}"
+          elif [[ "${GITHUB_REF}" == refs/tags/rx-v* ]]; then
+            VERSION_NAME="${GITHUB_REF#refs/tags/rx-v}"
+          else
+            VERSION_NAME="1.0.${VERSION_CODE}"
+          fi
+          echo "ANDROID_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "ANDROID_VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Android toolchain Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/godot-android
+          file: docker/godot-android/Dockerfile
+          load: true
+          tags: playhouse-godot-android:ci
+          cache-from: type=gha,scope=godot-android
+          cache-to: type=gha,scope=godot-android,mode=max
+
+      - name: Prepare release signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+          REQUIRE_PERSISTENT: ${{ inputs.require_persistent_keystore || false }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            if [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 is set, but ANDROID_KEYSTORE_PASS or ANDROID_KEY_ALIAS is missing."
+              exit 1
+            fi
+            KEYSTORE_FILE="$RUNNER_TEMP/playhouse-receiver.jks"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KEYSTORE_FILE"
+            chmod 600 "$KEYSTORE_FILE"
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASS=${KEY_PASS:-$KEYSTORE_PASS}" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=persistent" >> "$GITHUB_ENV"
+          else
+            if [ "$REQUIRE_PERSISTENT" = "true" ]; then
+              echo "::error::require_persistent_keystore is enabled, but ANDROID_KEYSTORE_BASE64 secret is missing."
+              exit 1
+            fi
+            echo "SIGNING_MODE=temporary" >> "$GITHUB_ENV"
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret configured; using temporary signing key."
+          fi
+
+      - name: Build signed universal 32/64-bit playhouse-receiver.apk
+        env:
+          PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
+          RECEIVER_APK_NAME: playhouse-receiver.apk
+          REQUIRE_PERSISTENT_KEYSTORE: ${{ inputs.require_persistent_keystore || false }}
+        run: |
+          chmod +x ./docker/godot-android/build-receiver-apk.sh
+          ./docker/godot-android/build-receiver-apk.sh
+          test -s playhouse-receiver.apk
+          ls -lh playhouse-receiver.apk
+
+      - name: Upload Receiver APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: playhouse-receiver-apk
+          path: playhouse-receiver.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/rx-v') || startsWith(github.ref, 'refs/tags/receiver-v') || inputs.publish_release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ (startsWith(github.ref, 'refs/tags/rx-v') || startsWith(github.ref, 'refs/tags/receiver-v')) && github.ref_name || 'receiver-latest' }}
+          name: Playhouse Android Receiver (${{ (startsWith(github.ref, 'refs/tags/rx-v') || startsWith(github.ref, 'refs/tags/receiver-v')) && github.ref_name || 'receiver-latest' }})
+          prerelease: false
+          make_latest: 'false'
+          body: |
+            Thin native Kotlin Android Receiver APK (`com.playhouse.receiver`, zero Godot, zero WebView) for streaming from a Playhouse PC Host.
+
+            - **ABIs:** Universal (`armeabi-v7a` 32-bit + `arm64-v8a` 64-bit)
+            - **Version:** `${{ env.ANDROID_VERSION_NAME }}` (`versionCode ${{ env.ANDROID_VERSION_CODE }}`)
+            - **Signing:** `${{ env.SIGNING_MODE }}`
+            - **Decode:** Hardware H.264 `MediaCodec` → `SurfaceViewRenderer` + low-latency 48 kHz Opus `AudioTrack`
+            - **Discovery:** Simultaneous mDNS (`_playhouse._tcp.`) + UDP broadcast (`9481`) + Manual IP connect
+          files: playhouse-receiver.apk

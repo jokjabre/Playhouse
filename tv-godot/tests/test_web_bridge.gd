@@ -46,6 +46,8 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_fps_cap_60_support(assert_fn)
 	_test_2axis_profile_matrix_and_gpu_detect(assert_fn)
 	_test_ws_bridge_envelopes(assert_fn)
+	_test_ws_bridge_server_dispatch(assert_fn)
+	_test_stream_host_controller_safety(assert_fn)
 
 
 func _test_headless_noop_safety(assert_fn: Callable) -> void:
@@ -812,4 +814,73 @@ func _test_ws_bridge_envelopes(assert_fn: Callable) -> void:
 	assert_fn.call(ack_parser.parse(ack_json) == OK and ack_parser.data is Dictionary, "Encoded WS ack envelope is valid JSON")
 	var ack_dict := ack_parser.data as Dictionary
 	assert_fn.call(int(ack_dict.get("id", -1)) == 7 and ack_dict.get("ok", true) == false and ack_dict.get("error", "") == "unknown-or-invalid-command", "Encoded WS ack preserves id/ok/error")
+
+
+func _test_ws_bridge_server_dispatch(assert_fn: Callable) -> void:
+	var bridge := WebBridge.new()
+	var paused_calls: Array[bool] = []
+	var next_calls := [0]
+	bridge.set_paused_requested.connect(func(p: bool) -> void: paused_calls.append(p))
+	bridge.next_scene_requested.connect(func() -> void: next_calls[0] = int(next_calls[0]) + 1)
+
+	var srv := WsBridgeServer.new()
+	srv.bind_bridge(bridge, null)
+
+	# Malformed JSON & missing method safely return empty string without error.
+	assert_fn.call(srv.process_raw_command_json("{not-json") == "", "WsBridgeServer ignores malformed JSON")
+	assert_fn.call(srv.process_raw_command_json('{"args":[true]}') == "", "WsBridgeServer ignores missing method")
+	assert_fn.call(srv.process_raw_command_json("[]") == "", "WsBridgeServer ignores non-object root")
+
+	# Valid command without id dispatches and emits no ack.
+	assert_fn.call(srv.process_raw_command_json('{"method":"nextScene"}') == "", "Command without id returns empty ack")
+	assert_fn.call(int(next_calls[0]) == 1, "WsBridgeServer dispatched nextScene")
+
+	# Valid command with id returns ok=true ack.
+	var ok_ack := srv.process_raw_command_json('{"id":42,"method":"setPaused","args":[true]}')
+	var parser := JSON.new()
+	assert_fn.call(parser.parse(ok_ack) == OK and parser.data is Dictionary, "WS ok ack parses as JSON")
+	var ok_dict := parser.data as Dictionary
+	assert_fn.call(int(ok_dict.get("id", -1)) == 42 and ok_dict.get("ok", false) == true, "WS ok ack preserves id and ok=true")
+	assert_fn.call(paused_calls == [true], "WsBridgeServer dispatched setPaused(true)")
+
+	# Unknown method with id returns ok=false ack with error.
+	var err_ack := srv.process_raw_command_json('{"id":"x9","method":"noSuchMethod","args":[]}')
+	assert_fn.call(parser.parse(err_ack) == OK and parser.data is Dictionary, "WS error ack parses as JSON")
+	var err_dict := parser.data as Dictionary
+	assert_fn.call(err_dict.get("id", "") == "x9" and err_dict.get("ok", true) == false and not str(err_dict.get("error", "")).is_empty(), "WS error ack reports unknown-or-invalid-command")
+	srv.free()
+
+
+func _test_stream_host_controller_safety(assert_fn: Callable) -> void:
+	var cfg := StreamHostController.parse_host_config_from_args(PackedStringArray([
+		"--host-stream",
+		"--stream-preset=720p60",
+		"--http-port=9580",
+		"--ws-port=9582",
+		"--discovery-port=9581",
+		"--host-name=Test Rig",
+		"--no-replace",
+	]))
+	assert_fn.call(str(cfg.get("preset", "")) == "720p60", "StreamHostController parses --stream-preset")
+	assert_fn.call(int(cfg.get("httpPort", 0)) == 9580, "StreamHostController parses --http-port")
+	assert_fn.call(int(cfg.get("wsPort", 0)) == 9582, "StreamHostController parses --ws-port")
+	assert_fn.call(int(cfg.get("discoveryPort", 0)) == 9581, "StreamHostController parses --discovery-port")
+	assert_fn.call(str(cfg.get("name", "")) == "Test Rig", "StreamHostController parses --host-name")
+	assert_fn.call(bool(cfg.get("allowReplace", true)) == false, "StreamHostController parses --no-replace")
+
+	var ready_pill := StreamHostController.format_status_pill({"connected": false}, 9480, "192.168.0.11", false)
+	assert_fn.call(ready_pill == "Host Ready · 192.168.0.11:9480", "Host Ready pill matches expected format (got %s)" % ready_pill)
+
+	var stream_pill := StreamHostController.format_status_pill(
+		{"connected": true, "width": 1920, "height": 1080, "fps": 60, "encoderName": "h264_nvenc"},
+		9480,
+		"192.168.0.11",
+		false
+	)
+	assert_fn.call(stream_pill == "Streaming: 1080p60 NVENC · 192.168.0.11", "Streaming pill matches expected format (got %s)" % stream_pill)
+
+	var ctrl := StreamHostController.new()
+	assert_fn.call(not ctrl.is_host_running(), "StreamHostController starts stopped")
+	ctrl.free()
+
 

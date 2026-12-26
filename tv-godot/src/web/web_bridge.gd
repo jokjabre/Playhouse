@@ -45,6 +45,7 @@ var _js_callbacks: Array = []
 var _window: Variant = null
 var _js_api: Variant = null
 var _mock_event_sink: Callable = Callable()
+var _ws_event_sink: Callable = Callable()
 var _installed: bool = false
 
 
@@ -105,8 +106,16 @@ func has_mock_event_sink() -> bool:
 	return _mock_event_sink.is_valid()
 
 
+func set_ws_event_sink(cb: Callable) -> void:
+	_ws_event_sink = cb
+
+
+func clear_ws_event_sink() -> void:
+	_ws_event_sink = Callable()
+
+
 func is_emit_active() -> bool:
-	return OS.has_feature("web") or _mock_event_sink.is_valid()
+	return OS.has_feature("web") or _mock_event_sink.is_valid() or _ws_event_sink.is_valid()
 
 
 func emit_event(event_type: String, payload: Dictionary) -> void:
@@ -115,6 +124,8 @@ func emit_event(event_type: String, payload: Dictionary) -> void:
 	var payload_json: String = JSON.stringify(payload)
 	if _mock_event_sink.is_valid():
 		_mock_event_sink.call(event_type, payload_json)
+	if _ws_event_sink.is_valid():
+		_ws_event_sink.call(event_type, payload_json)
 	if OS.has_feature("web") and _window != null:
 		_window.__playhouseEmit(event_type, payload_json)
 

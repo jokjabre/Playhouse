@@ -44,6 +44,7 @@ import {
   loadGodotWebEngine,
   normalizeGodotBaseUrl,
 } from './godotBridge';
+import { createWsGodotBridgeClient, parseWsHostUrl } from './wsBridgeClient';
 import { useGodotBridgeSync } from './useGodotBridgeSync';
 
 export interface ViewportRecorderHandle {
@@ -182,6 +183,10 @@ export function GodotViewport(props: GodotViewportProps) {
   }, [props.garageView]);
 
   const explicitBaseUrl = useMemo(() => normalizeGodotBaseUrl(props.baseUrl), [props.baseUrl]);
+  const wsHostUrl = useMemo(
+    () => (typeof window !== 'undefined' ? parseWsHostUrl(window.location.search) : null),
+    [],
+  );
 
   const [bridgeMode, setBridgeMode] = useState<GodotBridgeMode>('loading');
   const [retryCount, setRetryCount] = useState<number>(0);
@@ -190,10 +195,12 @@ export function GodotViewport(props: GodotViewportProps) {
     loadedBytes: 0,
     totalBytes: 0,
     percent: 5,
-    message: `Initializing ${APP_NAME} Godot engine...`,
+    message: wsHostUrl
+      ? `Connecting to native Host ${wsHostUrl}...`
+      : `Initializing ${APP_NAME} Godot engine...`,
   });
 
-  const bootKey = `${explicitBaseUrl ?? ''}:${retryCount}`;
+  const bootKey = `${wsHostUrl ?? explicitBaseUrl ?? ''}:${retryCount}`;
 
   // Mount & resize the framed canvas, boot Godot bridge, wire MediaRecorder & input controller once.
   useEffect(() => {
@@ -245,20 +252,27 @@ export function GodotViewport(props: GodotViewportProps) {
     const resizeObserver = new ResizeObserver(applyFramingLayout);
     resizeObserver.observe(container);
 
-    const bridge = loadGodotWebEngine(canvas, {
-      baseUrl: explicitBaseUrl,
-      embeddedMode: true,
-      onProgress: (progress) => {
-        setLoadProgress(progress);
-        if (progress.phase === 'ready') {
-          setBridgeMode('godot');
-          propsRef.current.onEngineReadyChange?.(true);
-        } else if (progress.phase === 'error') {
-          setBridgeMode('error');
-          propsRef.current.onEngineReadyChange?.(false);
-        }
-      },
-    });
+    const onProgress = (progress: GodotLoadProgress) => {
+      setLoadProgress(progress);
+      if (progress.phase === 'ready') {
+        setBridgeMode('godot');
+        propsRef.current.onEngineReadyChange?.(true);
+      } else if (progress.phase === 'error') {
+        setBridgeMode('error');
+        propsRef.current.onEngineReadyChange?.(false);
+      }
+    };
+
+    const bridge = wsHostUrl
+      ? createWsGodotBridgeClient(wsHostUrl, {
+          embeddedMode: true,
+          onProgress,
+        })
+      : loadGodotWebEngine(canvas, {
+          baseUrl: explicitBaseUrl,
+          embeddedMode: true,
+          onProgress,
+        });
     bridgeRef.current = bridge;
 
     let detachDevAudio: (() => void) | null = null;
@@ -266,7 +280,7 @@ export function GodotViewport(props: GodotViewportProps) {
       if (event.type === 'ready') {
         setBridgeMode('godot');
         applyFramingLayout();
-        if (import.meta.hot && !detachDevAudio) {
+        if (!wsHostUrl && import.meta.hot && !detachDevAudio) {
           detachDevAudio = attachDevAudioHotSwap(bridge);
         }
         return;
@@ -607,7 +621,7 @@ export function GodotViewport(props: GodotViewportProps) {
       bridge.dispose();
       bridgeRef.current = null;
     };
-  }, [explicitBaseUrl, retryCount]);
+  }, [explicitBaseUrl, wsHostUrl, retryCount]);
 
   // Re-evaluate graphics profile and reframe canvas whenever ViewportFraming or graphicsQuality changes
   useEffect(() => {
@@ -688,6 +702,24 @@ export function GodotViewport(props: GodotViewportProps) {
         onContextMenu={(e) => e.preventDefault()}
         className="block absolute no-touch-callout"
       />
+
+      {wsHostUrl && bridgeMode === 'godot' && (
+        <div
+          data-testid="native-host-studio-banner"
+          className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/90 px-6 text-center pointer-events-none"
+        >
+          <div className="max-w-md space-y-2 rounded-2xl border border-slate-700/70 bg-slate-900/80 px-6 py-5 shadow-xl">
+            <div className="font-display text-base font-bold text-white">
+              Native PC Host Connected
+            </div>
+            <p className="text-xs font-mono text-slate-300 break-all">{wsHostUrl}</p>
+            <p className="text-xs text-slate-400">
+              Controls and Studio edits apply live to the native GPU engine. Watch video on the
+              PC Host window or open the Web Receiver.
+            </p>
+          </div>
+        </div>
+      )}
 
       {showLoadingOverlay && (
         <div
