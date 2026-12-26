@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/storage/scenes.test.ts src/entities/carSlotResolver.test.ts src/godot/godotBridge.test.ts src/cloud/firestoreRest.test.ts"
+    "test": "tsx --test src/storage/scenes.test.ts src/entities/carSlotResolver.test.ts src/godot/godotBridge.test.ts src/cloud/firestoreRest.test.ts src/cloud/streamProtocol.test.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

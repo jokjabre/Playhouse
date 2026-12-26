@@ -26,7 +26,7 @@
 | | Phase 3 / Wave 3.1: Parity, PCK Size & Live Listening Check [LOCAL] | not started | `T-07` |
 | | | | |
 | Native GPU Streaming Architecture & Unified Host Roadmap | | | `.planning/native-gpu-streaming/` — Linux PC native GPU Host (NVENC/VA-API + WebRTC + mDNS), thin 32/64-bit Kotlin Android Receiver APK, Install Software hub, Phase 1 relic sweep; Phases 2–4 deferred milestones |
-| | Phase 1 / Wave 1.1: Streaming Protocol Contract & Native Build Toolchain | not started | `T-01`–`T-02` |
+| | Phase 1 / Wave 1.1: Streaming Protocol Contract & Native Build Toolchain | finished | `T-01`–`T-02` |
 | | Phase 1 / Wave 1.2: playhouse_stream C++ GDExtension (GPU Encode, WebRTC, mDNS) | not started | `T-03`–`T-05` |
 | | Phase 1 / Wave 1.3: Native Godot Host Integration, WS Bridge & Linux Packaging | not started | `T-06`–`T-08` |
 | | Phase 1 / Wave 1.4: Thin Native Android 32/64-bit Receiver APK | not started | `T-09`–`T-11` |

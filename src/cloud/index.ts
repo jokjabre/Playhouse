@@ -89,3 +89,34 @@ export type {
   LanStreamViewerHandle,
   LanStreamViewerOptions,
 } from './lanStream';
+
+export {
+  MDNS_SERVICE_TYPE,
+  STREAM_DISCOVERY_UDP_PORT,
+  STREAM_HTTP_PORT,
+  STREAM_PRESET_PROFILES,
+  STREAM_PROTOCOL_VERSION,
+  STREAM_QUALITY_PRESETS,
+  STREAM_WS_BRIDGE_PORT,
+  encodeWsCommandEnvelope,
+  normalizeStreamQualityPreset,
+  parseStreamControlMessage,
+  parseStreamDiscoveryBeacon,
+  parseStreamDriveMessage,
+  parseStreamHostInfo,
+  parseWsAckEnvelope,
+  parseWsCommandEnvelope,
+  parseWsEventEnvelope,
+  sanitizeStreamDriveMessage,
+} from './streamProtocol';
+export type {
+  StreamControlMessage,
+  StreamDiscoveryBeacon,
+  StreamDriveMessage,
+  StreamHostInfo,
+  StreamPresetProfile,
+  StreamQualityPreset,
+  WsAckEnvelope,
+  WsCommandEnvelope,
+  WsEventEnvelope,
+} from './streamProtocol';

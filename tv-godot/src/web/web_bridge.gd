@@ -191,6 +191,51 @@ static func parse_scene_combo_json(combo_json: String) -> Dictionary:
 	return d if has_combo_key else {}
 
 
+static func parse_ws_command_envelope_json(raw_json: String) -> Dictionary:
+	var trimmed := raw_json.strip_edges()
+	if trimmed.is_empty():
+		return {}
+
+	var json := JSON.new()
+	if json.parse(trimmed) != OK:
+		return {}
+	if not (json.data is Dictionary):
+		return {}
+
+	var root := json.data as Dictionary
+	var raw_method: Variant = root.get("method", "")
+	if not (raw_method is String):
+		return {}
+	var method := (raw_method as String).strip_edges()
+	if method.is_empty():
+		return {}
+
+	var args: Array = []
+	if root.has("args"):
+		var raw_args: Variant = root["args"]
+		if not (raw_args is Array):
+			return {}
+		args = raw_args as Array
+
+	var envelope := {"method": method, "args": args}
+	if root.has("id"):
+		var raw_id: Variant = root["id"]
+		if raw_id is String or raw_id is int or (raw_id is float and is_finite(float(raw_id))):
+			envelope["id"] = raw_id
+	return envelope
+
+
+static func encode_ws_event_envelope(event_type: String, payload: Dictionary) -> String:
+	return JSON.stringify({"event": event_type, "payload": payload})
+
+
+static func encode_ws_ack_envelope(id: Variant, ok: bool, error_msg: String = "") -> String:
+	var ack := {"id": id, "ok": ok}
+	if not error_msg.is_empty():
+		ack["error"] = error_msg
+	return JSON.stringify(ack)
+
+
 func _setup_command_handlers() -> void:
 	_command_handlers = {
 		"loadScene": Callable(self, &"_cmd_load_scene"),

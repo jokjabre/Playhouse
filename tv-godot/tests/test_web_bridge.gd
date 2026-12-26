@@ -45,6 +45,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_hud_telemetry_dedup(assert_fn)
 	_test_fps_cap_60_support(assert_fn)
 	_test_2axis_profile_matrix_and_gpu_detect(assert_fn)
+	_test_ws_bridge_envelopes(assert_fn)
 
 
 func _test_headless_noop_safety(assert_fn: Callable) -> void:
@@ -780,3 +781,35 @@ func _test_2axis_profile_matrix_and_gpu_detect(assert_fn: Callable) -> void:
 	assert_fn.call(scale_600p >= 0.60 and scale_600p <= 0.72, "600p tablet tv-low scale stays balanced (0.60..0.72), got %.3f" % scale_600p)
 	assert_fn.call(absf(scale_1080p - 0.48) < 0.02, "1080p tv-low scale stays near 0.48, got %.3f" % scale_1080p)
 	assert_fn.call(scale_4k <= 0.51, "4K mobile TV caps 3D scale to <= 0.51, got %.3f" % scale_4k)
+
+
+func _test_ws_bridge_envelopes(assert_fn: Callable) -> void:
+	var valid := WebBridge.parse_ws_command_envelope_json('{"id":7,"method":"setPaused","args":[true]}')
+	assert_fn.call(not valid.is_empty(), "Valid WS command envelope parses")
+	assert_fn.call(valid.get("method", "") == "setPaused", "WS envelope preserves method")
+	assert_fn.call(int(valid.get("id", -1)) == 7, "WS envelope preserves numeric id")
+	assert_fn.call((valid.get("args", []) as Array) == [true], "WS envelope preserves args array")
+
+	var no_args := WebBridge.parse_ws_command_envelope_json('{"id":"req-1","method":"nextScene"}')
+	assert_fn.call(no_args.get("method", "") == "nextScene" and (no_args.get("args", []) as Array).is_empty(), "WS envelope defaults missing args to []")
+	assert_fn.call(no_args.get("id", "") == "req-1", "WS envelope preserves string id")
+
+	assert_fn.call(WebBridge.parse_ws_command_envelope_json("").is_empty(), "Empty WS envelope rejected")
+	assert_fn.call(WebBridge.parse_ws_command_envelope_json("{bad").is_empty(), "Malformed WS envelope rejected")
+	assert_fn.call(WebBridge.parse_ws_command_envelope_json("[]").is_empty(), "Array WS envelope rejected")
+	assert_fn.call(WebBridge.parse_ws_command_envelope_json('{"method":"","args":[]}').is_empty(), "Blank method rejected")
+	assert_fn.call(WebBridge.parse_ws_command_envelope_json('{"method":"nextScene","args":"bad"}').is_empty(), "Non-array args rejected")
+
+	var ev_json := WebBridge.encode_ws_event_envelope("stateChanged", {"paused": true})
+	var ev_parser := JSON.new()
+	assert_fn.call(ev_parser.parse(ev_json) == OK and ev_parser.data is Dictionary, "Encoded WS event envelope is valid JSON")
+	var ev_dict := ev_parser.data as Dictionary
+	assert_fn.call(ev_dict.get("event", "") == "stateChanged", "Encoded WS event preserves event name")
+	assert_fn.call(bool((ev_dict.get("payload", {}) as Dictionary).get("paused", false)), "Encoded WS event preserves payload")
+
+	var ack_json := WebBridge.encode_ws_ack_envelope(7, false, "unknown-or-invalid-command")
+	var ack_parser := JSON.new()
+	assert_fn.call(ack_parser.parse(ack_json) == OK and ack_parser.data is Dictionary, "Encoded WS ack envelope is valid JSON")
+	var ack_dict := ack_parser.data as Dictionary
+	assert_fn.call(int(ack_dict.get("id", -1)) == 7 and ack_dict.get("ok", true) == false and ack_dict.get("error", "") == "unknown-or-invalid-command", "Encoded WS ack preserves id/ok/error")
+

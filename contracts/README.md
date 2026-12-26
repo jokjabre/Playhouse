@@ -26,6 +26,7 @@ All runtime JSON contracts live **solely** in **`tv-godot/assets/contracts/`** (
 | :--- | :--- |
 | `web-bridge.md` | JS ↔ Godot Web bridge contract (`window.PlayhouseGodot` ↔ `window.onPlayhouseGodotEvent`) for v5 Scenes, Finales, Garage Showroom, and live controls. |
 | `remote-protocol.md` | Serverless Firestore `remote_rooms/{roomCode}` contract, REST auth + typed-value mapping for Godot, QR URL format, `RemoteRoomState`, `RemoteCommand`, and command deduplication rules. |
+| `stream-protocol.md` | Native GPU streaming protocol (`v1`): mDNS/UDP LAN discovery (`_playhouse._tcp` / port `9481`), HTTP signaling (`9480`), H.264/Opus WebRTC profile, `control`/`drive` DataChannels, and local WS Studio bridge envelope (`9482`). |
 
 ---
 
