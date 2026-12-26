@@ -42,7 +42,8 @@ class VideoEncoder {
   bool is_running() const { return running_.load(); }
 
   // Non-blocking enqueue into the bounded 2-slot ring.
-  void push_rgba(const uint8_t* rgba, size_t byte_count, int width, int height, int64_t pts_us);
+  void push_rgba(const uint8_t* rgba, size_t byte_count, int width, int height, int64_t pts_us,
+                 bool is_bgra = false);
 
   void set_quality_preset(const std::string& preset);
   void request_keyframe();
@@ -68,7 +69,7 @@ class VideoEncoder {
   bool open_codec(const QualityPresetSpec& spec);
   bool try_open_encoder_by_name(const char* name, const QualityPresetSpec& spec);
   void close_codec();
-  bool ensure_scaler(int src_w, int src_h, int dst_w, int dst_h, int dst_pix_fmt);
+  bool ensure_scaler(int src_w, int src_h, int src_pix_fmt, int dst_w, int dst_h, int dst_pix_fmt);
   bool encode_frame_internal(const FrameSlot& slot, std::vector<EncodedVideoUnit>& out_units);
   void drain_packets(std::vector<EncodedVideoUnit>& out_units);
 
@@ -104,6 +105,7 @@ class VideoEncoder {
   SwsContext* sws_ = nullptr;
   int sws_src_w_ = 0;
   int sws_src_h_ = 0;
+  int sws_src_fmt_ = -1;
   int sws_dst_w_ = 0;
   int sws_dst_h_ = 0;
   int sws_dst_fmt_ = -1;

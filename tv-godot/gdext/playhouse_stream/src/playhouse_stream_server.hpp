@@ -32,6 +32,7 @@ class PlayhouseStreamServer : public Node {
   bool is_running() const;
 
   void push_rgba_frame(const PackedByteArray& rgba, int width, int height, int64_t pts_us);
+  void push_bgra_frame(const PackedByteArray& bgra, int width, int height, int64_t pts_us);
   void push_audio_pcm(const PackedFloat32Array& stereo_f32, int sample_rate);
   void set_quality_preset(const String& preset);
   Dictionary get_stats() const;

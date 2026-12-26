@@ -96,10 +96,62 @@ int main() {
                     "\",\"type\":\"offer\",\"replace\":false}";
   assert(http.dispatch_request(busy_offer).status == 409);
 
+  // Replace=true with Unified Plan Android/Chrome-style offer (mid:0 PT 102, mid:1 opus 111)
+  host_rtc.set_allow_replace(true);
+  const std::string unified_offer =
+      "v=0\r\n"
+      "o=- 123456 2 IN IP4 127.0.0.1\r\n"
+      "s=-\r\n"
+      "t=0 0\r\n"
+      "a=group:BUNDLE 0 1 2\r\n"
+      "m=video 9 UDP/TLS/RTP/SAVPF 96 102\r\n"
+      "c=IN IP4 0.0.0.0\r\n"
+      "a=rtcp:9 IN IP4 0.0.0.0\r\n"
+      "a=ice-ufrag:abcd\r\n"
+      "a=ice-pwd:abcdefghijklmnopqrstuvwx\r\n"
+      "a=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\n"
+      "a=setup:actpass\r\n"
+      "a=mid:0\r\n"
+      "a=recvonly\r\n"
+      "a=rtcp-mux\r\n"
+      "a=rtpmap:96 VP8/90000\r\n"
+      "a=rtpmap:102 H264/90000\r\n"
+      "a=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\n"
+      "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
+      "c=IN IP4 0.0.0.0\r\n"
+      "a=rtcp:9 IN IP4 0.0.0.0\r\n"
+      "a=ice-ufrag:abcd\r\n"
+      "a=ice-pwd:abcdefghijklmnopqrstuvwx\r\n"
+      "a=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\n"
+      "a=setup:actpass\r\n"
+      "a=mid:1\r\n"
+      "a=recvonly\r\n"
+      "a=rtcp-mux\r\n"
+      "a=rtpmap:111 opus/48000/2\r\n"
+      "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+      "c=IN IP4 0.0.0.0\r\n"
+      "a=ice-ufrag:abcd\r\n"
+      "a=ice-pwd:abcdefghijklmnopqrstuvwx\r\n"
+      "a=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\n"
+      "a=setup:actpass\r\n"
+      "a=mid:2\r\n"
+      "a=sctp-port:5000\r\n";
+  HttpRequest replace_offer;
+  replace_offer.method = "POST";
+  replace_offer.path = "/api/stream/offer";
+  replace_offer.body = "{\"viewerId\":\"rx-3\",\"sdp\":\"" + json_escape(unified_offer) +
+                       "\",\"type\":\"offer\",\"replace\":true}";
+  const HttpResponse replace_resp = http.dispatch_request(replace_offer);
+  assert(replace_resp.status == 200);
+  const std::string replace_sdp = json_get_string(replace_resp.body, "sdp").value_or("");
+  assert(replace_sdp.find("a=mid:0") != std::string::npos);
+  assert(replace_sdp.find("a=sendonly") != std::string::npos);
+  assert(replace_sdp.find("102") != std::string::npos);
+
   http.stop();
   host_rtc.close_active_session();
 
-  std::cout << "PASS: test_transport (SDP offer/answer loopback + session token + busy 409)"
+  std::cout << "PASS: test_transport (SDP offer/answer loopback + session token + busy 409 + unified replace)"
             << std::endl;
   return 0;
 }

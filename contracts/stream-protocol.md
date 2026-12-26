@@ -17,6 +17,7 @@ This document defines the canonical LAN discovery, WebRTC signaling, media profi
 | `STREAM_HTTP_PORT` | `9480` | Embedded HTTP signaling & optional static Studio/Receiver host. |
 | `STREAM_DISCOVERY_UDP_PORT` | `9481` | 1 Hz LAN UDP broadcast beacon (`255.255.255.255` + subnet broadcast). |
 | `STREAM_WS_BRIDGE_PORT` | `9482` | Local WebSocket Studio bridge mirroring [`web-bridge.md`](./web-bridge.md). |
+| `STREAM_WEBRTC_UDP_PORT_RANGE` | `9484-9499` | Pinned native PC Host WebRTC ICE/SRTP UDP port range (grouped with `9480–9482` for minimal LAN firewall rules). |
 | `MDNS_SERVICE_TYPE` | `_playhouse._tcp` | Advertised as `_playhouse._tcp.local.` on port `9480`. |
 | `DISCOVERY_INTERVAL_MS` | `1000` | UDP beacon transmit cadence (1 Hz). |
 | `VIEWER_TIMEOUT_MS` | `15000` | Host drops an unresponsive viewer session after 15 s without ICE/keepalive. |

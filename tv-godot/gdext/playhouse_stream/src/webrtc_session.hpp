@@ -81,12 +81,24 @@ class WebRtcSession {
   SessionStats get_stats() const;
 
  private:
-  void teardown_locked(bool notify_disconnect);
+  struct DetachedSession {
+    std::shared_ptr<rtc::PeerConnection> pc;
+    std::shared_ptr<rtc::Track> video_track;
+    std::shared_ptr<rtc::Track> audio_track;
+    std::shared_ptr<rtc::DataChannel> control_dc;
+    std::shared_ptr<rtc::DataChannel> drive_dc;
+    std::shared_ptr<rtc::RtpPacketizationConfig> video_rtp_cfg;
+    std::shared_ptr<rtc::RtpPacketizationConfig> audio_rtp_cfg;
+  };
+
+  DetachedSession detach_session_locked();
+  static void close_detached(DetachedSession&& detached);
   void attach_datachannel_handlers(const std::shared_ptr<rtc::DataChannel>& dc);
 
   SessionCallbacks callbacks_;
   std::atomic<bool> allow_replace_{true};
   std::atomic<uint64_t> session_nonce_{1};
+  std::atomic<bool> logged_first_video_pkt_{false};
 
   mutable std::mutex mutex_;
   std::shared_ptr<rtc::PeerConnection> pc_;

@@ -27,6 +27,7 @@ void configure_encoder_options(AVCodecContext* ctx, const char* name) {
   if (!ctx || !ctx->priv_data || !name) return;
   const std::string enc(name);
   if (enc == "h264_nvenc") {
+    av_opt_set(ctx->priv_data, "profile", "baseline", 0);
     av_opt_set(ctx->priv_data, "preset", "p1", 0);
     av_opt_set(ctx->priv_data, "tune", "ll", 0);
     av_opt_set(ctx->priv_data, "rc", "cbr", 0);
@@ -40,6 +41,7 @@ void configure_encoder_options(AVCodecContext* ctx, const char* name) {
     av_opt_set(ctx->priv_data, "look_ahead", "0", 0);
     av_opt_set(ctx->priv_data, "bf", "0", 0);
   } else if (enc == "libx264") {
+    av_opt_set(ctx->priv_data, "profile", "baseline", 0);
     av_opt_set(ctx->priv_data, "preset", "ultrafast", 0);
     av_opt_set(ctx->priv_data, "tune", "zerolatency", 0);
     av_opt_set(ctx->priv_data, "x264-params", "bframes=0:scenecut=0:repeat-headers=1", 0);
@@ -106,9 +108,9 @@ void VideoEncoder::stop() {
 }
 
 void VideoEncoder::push_rgba(const uint8_t* rgba, size_t byte_count, int width, int height,
-                             int64_t pts_us) {
+                             int64_t pts_us, bool is_bgra) {
   if (!running_.load()) return;
-  ring_.push(rgba, byte_count, width, height, pts_us, false);
+  ring_.push(rgba, byte_count, width, height, pts_us, false, is_bgra);
   wake_cv_.notify_one();
 }
 
@@ -366,7 +368,7 @@ void VideoEncoder::close_codec() {
     sws_ = nullptr;
   }
   sws_src_w_ = sws_src_h_ = sws_dst_w_ = sws_dst_h_ = 0;
-  sws_dst_fmt_ = -1;
+  sws_src_fmt_ = sws_dst_fmt_ = -1;
 
   if (pkt_) av_packet_free(&pkt_);
   if (hw_frame_) av_frame_free(&hw_frame_);
@@ -375,8 +377,9 @@ void VideoEncoder::close_codec() {
   if (vaapi_device_) av_buffer_unref(&vaapi_device_);
 }
 
-bool VideoEncoder::ensure_scaler(int src_w, int src_h, int dst_w, int dst_h, int dst_pix_fmt) {
-  if (sws_ && sws_src_w_ == src_w && sws_src_h_ == src_h &&
+bool VideoEncoder::ensure_scaler(int src_w, int src_h, int src_pix_fmt,
+                                 int dst_w, int dst_h, int dst_pix_fmt) {
+  if (sws_ && sws_src_w_ == src_w && sws_src_h_ == src_h && sws_src_fmt_ == src_pix_fmt &&
       sws_dst_w_ == dst_w && sws_dst_h_ == dst_h && sws_dst_fmt_ == dst_pix_fmt) {
     return true;
   }
@@ -384,12 +387,13 @@ bool VideoEncoder::ensure_scaler(int src_w, int src_h, int dst_w, int dst_h, int
     sws_freeContext(sws_);
     sws_ = nullptr;
   }
-  sws_ = sws_getContext(src_w, src_h, AV_PIX_FMT_RGBA, dst_w, dst_h,
+  sws_ = sws_getContext(src_w, src_h, static_cast<AVPixelFormat>(src_pix_fmt), dst_w, dst_h,
                         static_cast<AVPixelFormat>(dst_pix_fmt), SWS_FAST_BILINEAR,
                         nullptr, nullptr, nullptr);
   if (!sws_) return false;
   sws_src_w_ = src_w;
   sws_src_h_ = src_h;
+  sws_src_fmt_ = src_pix_fmt;
   sws_dst_w_ = dst_w;
   sws_dst_h_ = dst_h;
   sws_dst_fmt_ = dst_pix_fmt;
@@ -402,7 +406,8 @@ bool VideoEncoder::encode_frame_internal(const FrameSlot& slot,
   const size_t min_bytes = static_cast<size_t>(slot.width) * static_cast<size_t>(slot.height) * 4;
   if (slot.rgba.size() < min_bytes) return false;
 
-  if (!ensure_scaler(slot.width, slot.height, sw_frame_->width, sw_frame_->height,
+  const int src_pix_fmt = slot.is_bgra ? AV_PIX_FMT_BGRA : AV_PIX_FMT_RGBA;
+  if (!ensure_scaler(slot.width, slot.height, src_pix_fmt, sw_frame_->width, sw_frame_->height,
                      sw_frame_->format)) {
     return false;
   }

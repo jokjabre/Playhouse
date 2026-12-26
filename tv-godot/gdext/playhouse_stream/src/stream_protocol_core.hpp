@@ -35,6 +35,7 @@ struct FrameSlot {
   int height = 0;
   int64_t pts_us = 0;
   bool force_idr = false;
+  bool is_bgra = false;
   uint64_t seq = 0;
 };
 
@@ -45,7 +46,7 @@ class BoundedFrameRing {
 
   // Returns true if an older unread frame was dropped to make room.
   bool push(const uint8_t* rgba, size_t byte_count, int width, int height, int64_t pts_us,
-            bool force_idr = false);
+            bool force_idr = false, bool is_bgra = false);
 
   // Pops oldest available frame (or latest if prefer_latest=true).
   std::optional<FrameSlot> pop(bool prefer_latest = true);

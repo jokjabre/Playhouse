@@ -3,6 +3,7 @@ package com.playhouse.receiver.webrtc
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import com.playhouse.receiver.model.StreamJsonCodec
 import com.playhouse.receiver.model.StreamStats
 import com.playhouse.receiver.signaling.StreamSignalingClient
@@ -108,9 +109,13 @@ class WebRtcPlayer(
             .createAudioDeviceModule()
         audioDeviceModule = adm
 
+        val decoderFactory = DefaultVideoDecoderFactory(egl.eglBaseContext)
+        val codecs = decoderFactory.supportedCodecs.joinToString(",") { "${it.name}(${it.params["profile-level-id"] ?: ""})" }
+        Log.i("PlayhouseRx", "supportedDecoders: $codecs")
+
         factory = PeerConnectionFactory.builder()
             .setAudioDeviceModule(adm)
-            .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+            .setVideoDecoderFactory(decoderFactory)
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
             .createPeerConnectionFactory()
     }
@@ -356,6 +361,7 @@ class WebRtcPlayer(
             var dropped = 0L
             var bytesReceived = 0L
             var rttMs = 0
+            var decoderImpl = ""
 
             val statsMap = report.statsMap
             for (s in statsMap.values) {
@@ -369,6 +375,7 @@ class WebRtcPlayer(
                             fps = (members["framesPerSecond"] as? Number)?.toInt() ?: fps
                             dropped = (members["framesDropped"] as? Number)?.toLong() ?: dropped
                             bytesReceived = (members["bytesReceived"] as? Number)?.toLong() ?: bytesReceived
+                            decoderImpl = members["decoderImplementation"]?.toString() ?: decoderImpl
                             val codecId = members["codecId"]?.toString()
                             if (!codecId.isNullOrBlank()) {
                                 val mime = statsMap[codecId]?.members?.get("mimeType")?.toString().orEmpty()
@@ -408,6 +415,10 @@ class WebRtcPlayer(
                 bitrateKbps = bitrateKbps,
                 droppedFrames = dropped,
                 rttMs = rttMs,
+            )
+            Log.i(
+                "PlayhouseRx",
+                "stats: ${width}x${height}@${fps}fps codec=$lastCodec impl=$decoderImpl bitrate=${bitrateKbps}kbps dropped=$dropped rtt=${rttMs}ms",
             )
             mainHandler.post { listener.onStats(snap) }
         }
