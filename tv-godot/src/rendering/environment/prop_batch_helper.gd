@@ -217,7 +217,7 @@ static func build_merged_box_mesh(boxes: Array[Dictionary]) -> ArrayMesh:
 	return st.commit()
 
 
-## Applies standardized 0 (tv-low) / 1 (medium) / 2 (high) environment detail tiers.
+## Applies standardized 0 (low) / 1 (medium) / 2 (high) environment detail tiers.
 static func apply_detail_tier(
 	detail_level: int,
 	tier1_nodes: Array[Node3D],

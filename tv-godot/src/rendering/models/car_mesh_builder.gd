@@ -44,9 +44,10 @@ var _flame_mat: ShaderMaterial = null
 var _contact_shadow_mat: StandardMaterial3D = null
 
 var _quality_profile: RenderQualityProfile = null
-var _last_physics_config: SceneTypes.PhysicsConfigData = null
+var _last_visuals: SceneTypes.VisualsConfigData = null
 var _last_lighting_mode: String = "day"
 var _last_visual_time: float = -1.0
+var _car_scale: float = 1.0
 
 var _racer_count: int = 0
 var _racer_chassis: PackedStringArray = PackedStringArray()
@@ -149,17 +150,19 @@ static func _scale_flipped_basis_local(b: Basis, s: float) -> Basis:
 
 func setup_pack(
 	racers: Array,
-	physics_config: SceneTypes.PhysicsConfigData = null,
-	lighting_mode: String = "day"
+	visuals: SceneTypes.VisualsConfigData = null,
+	lighting_mode: String = "day",
+	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
 ) -> void:
 	teardown()
-	_last_physics_config = physics_config
+	_last_visuals = visuals
 	_last_lighting_mode = lighting_mode
+	_car_scale = TrackGeometry.car_scale_for_width(car_width_meters)
 	_racer_count = racers.size()
 	if _racer_count <= 0:
 		return
 
-	_ensure_shared_materials(physics_config, lighting_mode)
+	_ensure_shared_materials(visuals, lighting_mode)
 	_allocate_frame_buffers(_racer_count)
 
 	var cat := SceneCatalogLoader.load_catalog()
@@ -255,7 +258,7 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	CarMaterials.sync_stylized_shader_materials(
 		_paint_shader_mat,
 		_wheel_shader_mat,
-		_last_physics_config,
+		_last_visuals,
 		_last_lighting_mode,
 		_lightbar_shader_mat,
 		allow_cc,
@@ -265,15 +268,15 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 		_shadow_proxy_mm.visible = allow_shadows
 
 
-func apply_visuals(physics_config: SceneTypes.PhysicsConfigData, lighting_mode: String = "day") -> void:
-	_last_physics_config = physics_config
+func apply_visuals(visuals: SceneTypes.VisualsConfigData, lighting_mode: String = "day") -> void:
+	_last_visuals = visuals
 	_last_lighting_mode = lighting_mode
 	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
 	var ultra_pol: bool = _quality_profile != null and _quality_profile.rich_shading_enabled and _quality_profile.env_detail_level >= 3
 	CarMaterials.sync_stylized_shader_materials(
 		_paint_shader_mat,
 		_wheel_shader_mat,
-		physics_config,
+		visuals,
 		lighting_mode,
 		_lightbar_shader_mat,
 		allow_cc,
@@ -307,7 +310,7 @@ func update_pack(
 			CarMaterials.sync_stylized_shader_materials(
 				_paint_shader_mat,
 				_wheel_shader_mat,
-				_last_physics_config,
+				_last_visuals,
 				lighting_mode,
 				_lightbar_shader_mat,
 				allow_cc,
@@ -384,7 +387,8 @@ func update_pack(
 
 		_wheel_spins[i] = w_spin
 		var spawn_scale: float = 0.55 + 0.45 * (1.0 - minf(1.0, r.spawn_pop_timer / 0.35)) if r.spawn_pop_timer > 0.0 else 1.0
-		_scratch_car_xf.basis = final_basis.scaled(Vector3(spawn_scale, spawn_scale, spawn_scale)) if spawn_scale < 0.999 else final_basis
+		var total_scale: float = spawn_scale * _car_scale
+		_scratch_car_xf.basis = final_basis.scaled(Vector3(total_scale, total_scale, total_scale)) if absf(total_scale - 1.0) > 0.001 else final_basis
 		_scratch_car_xf.origin = pos
 		_car_xforms[i] = _scratch_car_xf
 
@@ -584,7 +588,7 @@ func _allocate_frame_buffers(count: int) -> void:
 		_last_wheel_spins[i] = -999.0
 
 
-func _ensure_shared_materials(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String) -> void:
+func _ensure_shared_materials(visuals: SceneTypes.VisualsConfigData, lighting_mode: String) -> void:
 	var allow_cc: bool = _quality_profile == null or _quality_profile.clearcoat_enabled
 	var ultra_pol: bool = _quality_profile != null and _quality_profile.rich_shading_enabled and _quality_profile.env_detail_level >= 3
 
@@ -613,7 +617,7 @@ func _ensure_shared_materials(cfg: SceneTypes.PhysicsConfigData, lighting_mode: 
 	CarMaterials.sync_stylized_shader_materials(
 		_paint_shader_mat,
 		_wheel_shader_mat,
-		cfg,
+		visuals,
 		lighting_mode,
 		_lightbar_shader_mat,
 		allow_cc,

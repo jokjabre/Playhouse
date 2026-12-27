@@ -60,6 +60,10 @@ var _is_gl_compat_cached: bool = false
 var _last_animated_elapsed: float = -1.0
 
 
+static func derive_visual_lanes(width_meters: float) -> int:
+	return clampi(roundi(width_meters / 1.4), 1, 10)
+
+
 func _init(
 	lanes: int = 2,
 	track_hex: String = DEFAULT_TRACK_HEX,
@@ -129,20 +133,33 @@ static func _is_gl_compatibility() -> bool:
 	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 
-func apply_visuals(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String = "day", lanes: int = -1) -> void:
+func apply_visuals(
+	visuals: SceneTypes.VisualsConfigData,
+	track_config: Dictionary = {},
+	lighting_mode: String = "day",
+	lanes: int = -1
+) -> void:
 	if lighting_mode != _lighting_mode:
 		_last_animated_elapsed = -1.0
 	_lighting_mode = lighting_mode
 	var active_lanes: int = clampi(lanes, 1, 10) if lanes > 0 else _current_lanes
 	var track_hex: String = DEFAULT_TRACK_HEX
 	var track_opacity: float = 0.42
+	var clear_track: bool = _clear_track
 	var refl: float = 0.4
 
-	if cfg != null:
-		track_hex = cfg.visual_track_color if not cfg.visual_track_color.is_empty() else DEFAULT_TRACK_HEX
-		track_opacity = cfg.visual_track_opacity
-		refl = cfg.visual_reflection
-		set_clear_track(cfg.clear_track)
+	if not track_config.is_empty():
+		var raw_hex: String = str(track_config.get("trackColor", track_config.get("track_color", "")))
+		if not raw_hex.is_empty():
+			track_hex = raw_hex
+		if track_config.has("trackOpacity") or track_config.has("track_opacity"):
+			track_opacity = float(track_config.get("trackOpacity", track_config.get("track_opacity", track_opacity)))
+		if track_config.has("clearTrack") or track_config.has("clear_track"):
+			clear_track = bool(track_config.get("clearTrack", track_config.get("clear_track", clear_track)))
+		set_clear_track(clear_track)
+
+	if visuals != null:
+		refl = visuals.reflection
 
 	var norm_hex: String = track_hex.strip_edges().to_upper()
 	if norm_hex != _last_track_hex or active_lanes != _current_lanes:
@@ -154,11 +171,11 @@ func apply_visuals(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String = "d
 	var norm_mode: String = _lighting_helper.normalize_mode(lighting_mode)
 	var preset: LightingPresets.LightingPresetData = _lighting_helper.get_preset(norm_mode)
 	var sun_dir: Vector3 = preset.sun_offset.normalized()
-	var sun_int: float = clampf(cfg.visual_sun_intensity, 0.35, 3.2) if cfg != null else 1.0
+	var sun_int: float = clampf(visuals.sun_intensity, 0.35, 3.2) if visuals != null else 1.0
 	var sun_energy: float = clampf(sun_int * preset.sun_energy_mult * 1.45, 0.35, 2.35)
-	var amb_mult: float = clampf(cfg.visual_ambient_intensity / 1.5, 0.35, 1.65) if cfg != null else 1.0
+	var amb_mult: float = clampf(visuals.ambient_intensity / 1.5, 0.35, 1.65) if visuals != null else 1.0
 	var amb_energy: float = clampf(preset.ambient_energy_scale * 2.1 * amb_mult, 0.25, 1.65)
-	var sky_col: Color = _lighting_helper.resolve_sky_color(norm_mode, cfg)
+	var sky_col: Color = _lighting_helper.resolve_sky_color(norm_mode, visuals)
 	var ground_col: Color = preset.ground_bottom_color.lerp(preset.ground_horizon_color, 0.45)
 	var fog_col: Color = sky_col.lerp(preset.fog_blend_color, preset.fog_blend_amount)
 

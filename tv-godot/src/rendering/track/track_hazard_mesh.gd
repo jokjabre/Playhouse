@@ -1,7 +1,7 @@
 class_name TrackHazardMesh extends RefCounted
 ## Zero-extra-draw-call geometry helpers rendering irregular jagged see-through
 ## big holes, snapped deck-thickness rim walls, stress-whitened fracture creases,
-## and sheared broken-side rail gaps directly inside TrackMeshBuilder's existing
+## and sheared broken-side rail gaps directly inside ToyPlasticTrackProvider's
 ## ArrayMesh accumulators. Dispatches per-kind geometry via HazardMeshRegistry.
 
 const WALL_THICKNESS: float = 0.13
@@ -31,7 +31,7 @@ class _SliceFrame extends RefCounted:
 
 
 static func append_floor_with_hazards(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	run_samples: Array[SimTypes.TrackSampleData],
 	rg_pool: Array[TrackGeometry.TrackRailGeometry],
 	floor_under_arr: PackedFloat32Array,
@@ -86,15 +86,15 @@ static func append_floor_with_hazards(
 		)
 
 	if cap_start:
-		TrackMeshBuilder._append_rect_end_cap(acc, run_samples[0], rg_pool[0], floor_under_arr[0], true)
+		ToyPlasticTrackProvider.append_rect_end_cap(acc, run_samples[0], rg_pool[0], floor_under_arr[0], true)
 	if cap_end:
-		TrackMeshBuilder._append_rect_end_cap(acc, run_samples[n - 1], rg_pool[n - 1], floor_under_arr[n - 1], false)
+		ToyPlasticTrackProvider.append_rect_end_cap(acc, run_samples[n - 1], rg_pool[n - 1], floor_under_arr[n - 1], false)
 
 	_append_all_crack_details(acc, run_samples, rg_pool, hazards)
 
 
 static func _flush_intact_floor_span(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	run_samples: Array[SimTypes.TrackSampleData],
 	rg_pool: Array[TrackGeometry.TrackRailGeometry],
 	floor_under_arr: PackedFloat32Array,
@@ -114,7 +114,7 @@ static func _flush_intact_floor_span(
 		span_rgs.append(rg_pool[j])
 		span_under.append(floor_under_arr[j])
 		span_ao.append(sec_ao_arr[j])
-	TrackMeshBuilder._append_closed_floor_run(
+	ToyPlasticTrackProvider.append_closed_floor_run(
 		acc, span_samples, span_rgs, span_under, span_ao, floor_steps, false, false
 	)
 
@@ -199,7 +199,7 @@ static func _frame_deck_ao(f: _SliceFrame, lx: float) -> float:
 	return (0.86 if edge_d < 0.04 else (0.94 if edge_d < 0.25 else 1.0)) * f.ao
 
 
-static func _emit_outer_left(acc: TrackMeshBuilder._MeshAccum, fa: _SliceFrame, fb: _SliceFrame) -> void:
+static func _emit_outer_left(acc: TrackMeshUtil.MeshAccum, fa: _SliceFrame, fb: _SliceFrame) -> void:
 	var v0: float = fa.s * 0.25
 	var v1: float = fb.s * 0.25
 	var lo0 := fa.pos + fa.flat_right * (fa.left_wall_x - WALL_THICKNESS) + fa.flat_up * (fa.left_floor_y - 0.005)
@@ -214,7 +214,7 @@ static func _emit_outer_left(acc: TrackMeshBuilder._MeshAccum, fa: _SliceFrame, 
 	_emit_quad_facing(acc, lb0, lb1, lo1, lo0, -fa.flat_right, Vector2(0.02, v0), Vector2(0.02, v1), Color(ao_e, ao_e, ao_e, 1.0))
 
 
-static func _emit_outer_right(acc: TrackMeshBuilder._MeshAccum, fa: _SliceFrame, fb: _SliceFrame) -> void:
+static func _emit_outer_right(acc: TrackMeshUtil.MeshAccum, fa: _SliceFrame, fb: _SliceFrame) -> void:
 	var v0: float = fa.s * 0.25
 	var v1: float = fb.s * 0.25
 	var ri0 := fa.pos + fa.flat_right * fa.right_wall_x + fa.flat_up * fa.right_floor_y
@@ -230,7 +230,7 @@ static func _emit_outer_right(acc: TrackMeshBuilder._MeshAccum, fa: _SliceFrame,
 
 
 static func _emit_intact_slice(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	fa: _SliceFrame,
 	fb: _SliceFrame,
 	cols: int
@@ -249,7 +249,7 @@ static func _emit_intact_slice(
 
 
 static func _emit_deck_strip(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	fa: _SliceFrame,
 	fb: _SliceFrame,
 	xa0: float,
@@ -305,7 +305,7 @@ static func _normal_col(f: _SliceFrame, lx: float) -> Color:
 
 
 static func _emit_top_quad_vcol(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	fa: _SliceFrame,
 	fb: _SliceFrame,
 	xa0: float,
@@ -336,7 +336,7 @@ static func _emit_top_quad_vcol(
 
 
 static func _emit_snapped_rim_wall(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	fa: _SliceFrame,
 	fb: _SliceFrame,
 	x0: float,
@@ -381,7 +381,7 @@ static func _sample_visual_opening(
 
 
 static func _emit_hazard_slice(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	fa: _SliceFrame,
 	fb: _SliceFrame,
 	hazards: Array[SimTypes.TrackHazardData]
@@ -470,7 +470,7 @@ static func _emit_hazard_slice(
 
 
 static func _append_all_crack_details(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	run_samples: Array[SimTypes.TrackSampleData],
 	rg_pool: Array[TrackGeometry.TrackRailGeometry],
 	hazards: Array[SimTypes.TrackHazardData]
@@ -506,7 +506,7 @@ static func _fill_frame_at_s(
 
 
 static func _append_edge_fracture_cracks(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	run_samples: Array[SimTypes.TrackSampleData],
 	rg_pool: Array[TrackGeometry.TrackRailGeometry],
 	h: SimTypes.TrackHazardData,
@@ -542,7 +542,7 @@ static func _append_edge_fracture_cracks(
 
 
 static func _emit_jagged_crack_line(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	f: _SliceFrame,
 	start_x: float,
 	start_s: float,
@@ -579,7 +579,7 @@ static func _emit_jagged_crack_line(
 
 
 static func append_rails_with_hazards(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	run_samples: Array[SimTypes.TrackSampleData],
 	rg_pool: Array[TrackGeometry.TrackRailGeometry],
 	sec_ao_arr: PackedFloat32Array,
@@ -605,7 +605,7 @@ static func append_rails_with_hazards(
 					if bnd_s >= 0.0:
 						var ds: float = smp.s - run_samples[i - 1].s
 						var bt: float = clampf((bnd_s - run_samples[i - 1].s) / ds, 0.0, 1.0) if ds > 1e-4 else 0.5
-						var bnd := TrackMeshBuilder._lerp_sample_and_rg(run_samples[i - 1], smp, bt, wall_h)
+						var bnd := TrackMeshUtil.lerp_sample_and_rg(run_samples[i - 1], smp, bt, wall_h)
 						seg_samples.append(bnd["smp"])
 						seg_rgs.append(bnd["rg"])
 						seg_ao.append(float(bnd["ao"]))
@@ -621,12 +621,12 @@ static func append_rails_with_hazards(
 					if bnd_s >= 0.0:
 						var ds: float = smp.s - run_samples[i - 1].s
 						var bt: float = clampf((bnd_s - run_samples[i - 1].s) / ds, 0.0, 1.0) if ds > 1e-4 else 0.5
-						var bnd := TrackMeshBuilder._lerp_sample_and_rg(run_samples[i - 1], smp, bt, wall_h)
+						var bnd := TrackMeshUtil.lerp_sample_and_rg(run_samples[i - 1], smp, bt, wall_h)
 						seg_samples.append(bnd["smp"])
 						seg_rgs.append(bnd["rg"])
 						seg_ao.append(float(bnd["ao"]))
 					if seg_samples.size() >= 2:
-						TrackMeshBuilder._append_single_rail_run(
+						ToyPlasticTrackProvider.append_single_rail_run(
 							acc, seg_samples, seg_rgs, seg_ao, is_left, seg_cap_start, true
 						)
 				seg_samples.clear()
@@ -635,13 +635,13 @@ static func append_rails_with_hazards(
 			prev_broken = broken
 
 		if seg_samples.size() >= 2:
-			TrackMeshBuilder._append_single_rail_run(
+			ToyPlasticTrackProvider.append_single_rail_run(
 				acc, seg_samples, seg_rgs, seg_ao, is_left, seg_cap_start, cap_end
 			)
 
 
 static func _emit_quad_facing(
-	acc: TrackMeshBuilder._MeshAccum,
+	acc: TrackMeshUtil.MeshAccum,
 	p0: Vector3,
 	p1: Vector3,
 	p2: Vector3,

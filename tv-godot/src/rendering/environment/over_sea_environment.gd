@@ -25,7 +25,7 @@ static var _shared_ripple_tex: ImageTexture = null
 
 var _lighting_presets: LightingPresets = LightingPresets.new()
 var _current_lighting_mode: String = "day"
-var _current_physics_config: SceneTypes.PhysicsConfigData = SceneTypes.PhysicsConfigData.new()
+var _current_visuals: SceneTypes.VisualsConfigData = SceneTypes.VisualsConfigData.new()
 var _current_preset: LightingPresets.LightingPresetData = null
 var _quality_profile: RenderQualityProfile = null
 
@@ -98,7 +98,7 @@ func get_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
 func setup_environment(
 	course: SimTypes.TrackCourseData,
 	lighting_mode: String = "day",
-	physics_config: SceneTypes.PhysicsConfigData = null
+	visuals: SceneTypes.VisualsConfigData = null
 ) -> void:
 	_ensure_scene_nodes()
 	_reset_ripple_pool()
@@ -107,7 +107,7 @@ func setup_environment(
 	_last_ocean_snap_x = 1.0e9
 	_last_ocean_snap_z = 1.0e9
 
-	if course != null and not course.is_endless_demo and course.splash_zone != null and course.splash_zone.water_level > -50.0:
+	if course != null and not course.is_endless() and course.splash_zone != null and course.splash_zone.water_level > -50.0:
 		_splash_zone_active = true
 		_splash_center = course.splash_zone.center
 		_splash_radius = maxf(course.splash_zone.radius, 6.0)
@@ -123,7 +123,7 @@ func setup_environment(
 		_coastal_decor_visible = false
 
 	_sun_focus = _splash_center if _splash_zone_active else Vector3.ZERO
-	apply_lighting(lighting_mode, physics_config)
+	apply_lighting(lighting_mode, visuals)
 	_apply_ocean_quality_detail()
 	_sync_ocean_splash_uniforms()
 	update_environment(0.0, _sun_focus)
@@ -137,13 +137,13 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 		_current_preset = _lighting_presets.configure_world_environment(
 			_world_env,
 			_current_lighting_mode,
-			_current_physics_config,
+			_current_visuals,
 			_quality_profile
 		)
 		_lighting_presets.configure_directional_light(
 			_sun_light,
 			_current_lighting_mode,
-			_current_physics_config,
+			_current_visuals,
 			_sun_focus,
 			_quality_profile
 		)
@@ -223,25 +223,25 @@ static func get_shared_ripple_texture() -> ImageTexture:
 
 func apply_lighting(
 	lighting_mode: String = "day",
-	physics_config: SceneTypes.PhysicsConfigData = null
+	visuals: SceneTypes.VisualsConfigData = null
 ) -> void:
 	_ensure_scene_nodes()
 	_current_lighting_mode = _lighting_presets.normalize_mode(lighting_mode)
-	if physics_config != null:
-		_current_physics_config = physics_config
-	elif _current_physics_config == null:
-		_current_physics_config = SceneTypes.PhysicsConfigData.new()
+	if visuals != null:
+		_current_visuals = visuals
+	elif _current_visuals == null:
+		_current_visuals = SceneTypes.VisualsConfigData.new()
 
 	_current_preset = _lighting_presets.configure_world_environment(
 		_world_env,
 		_current_lighting_mode,
-		_current_physics_config,
+		_current_visuals,
 		_quality_profile
 	)
 	_lighting_presets.configure_directional_light(
 		_sun_light,
 		_current_lighting_mode,
-		_current_physics_config,
+		_current_visuals,
 		_sun_focus,
 		_quality_profile
 	)
@@ -463,8 +463,8 @@ func _apply_ocean_lighting_uniforms() -> void:
 	if _ocean_material == null or _current_preset == null:
 		return
 
-	var cfg: SceneTypes.PhysicsConfigData = _current_physics_config
-	var water_col: Color = _lighting_presets.resolve_ocean_color(_current_lighting_mode, cfg)
+	var cfg: SceneTypes.VisualsConfigData = _current_visuals
+	var water_col: Color = _lighting_presets.resolve_surface_color(_current_lighting_mode, cfg)
 	var deep_col: Color = water_col.lerp(_current_preset.deep_ocean_color, 0.72)
 	var sky_col: Color = _lighting_presets.resolve_sky_color(_current_lighting_mode, cfg)
 	var sky_reflect: Color = sky_col.lerp(_current_preset.fog_blend_color, _current_preset.fog_blend_amount)
@@ -475,7 +475,7 @@ func _apply_ocean_lighting_uniforms() -> void:
 	_ocean_material.set_shader_parameter("foam_color", _current_preset.foam_color)
 	_ocean_material.set_shader_parameter("sun_glint_color", _current_preset.sun_glint_color)
 	_ocean_material.set_shader_parameter("sun_dir", _current_preset.sun_offset.normalized())
-	_ocean_material.set_shader_parameter("reflect_strength", clampf(cfg.visual_reflection, 0.0, 1.5))
+	_ocean_material.set_shader_parameter("reflect_strength", clampf(cfg.reflection, 0.0, 1.5))
 	_ocean_material.set_shader_parameter("spec_boost", _current_preset.ocean_spec_boost)
 	if _ocean_material.shader == OCEAN_SHADER:
 		var q_lvl: int = _quality_profile.env_detail_level if _quality_profile != null else 2

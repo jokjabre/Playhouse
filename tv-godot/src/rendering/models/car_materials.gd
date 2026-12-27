@@ -75,7 +75,7 @@ static func set_exact_window_tint(
 static func sync_stylized_shader_materials(
 	paint_shader_mat: ShaderMaterial,
 	wheel_shader_mat: ShaderMaterial,
-	cfg: SceneTypes.PhysicsConfigData,
+	visuals: SceneTypes.VisualsConfigData,
 	lighting_mode: String,
 	lightbar_shader_mat: ShaderMaterial = null,
 	allow_clearcoat: bool = true,
@@ -87,11 +87,11 @@ static func sync_stylized_shader_materials(
 		_lighting_helper = LightingPresets.new()
 	var preset: LightingPresets.LightingPresetData = _lighting_helper.get_preset(lighting_mode)
 	var sun_dir: Vector3 = preset.sun_offset.normalized()
-	var sun_int: float = clampf(cfg.visual_sun_intensity, 0.35, 3.2) if cfg != null else 1.0
+	var sun_int: float = clampf(visuals.sun_intensity, 0.35, 3.2) if visuals != null else 1.0
 	var sun_energy: float = clampf(sun_int * preset.sun_energy_mult * 1.45, 0.35, 2.35)
-	var amb_mult: float = clampf(cfg.visual_ambient_intensity / 1.5, 0.35, 1.65) if cfg != null else 1.0
+	var amb_mult: float = clampf(visuals.ambient_intensity / 1.5, 0.35, 1.65) if visuals != null else 1.0
 	var amb_energy: float = clampf(preset.ambient_energy_scale * 2.1 * amb_mult, 0.25, 1.65)
-	var sky_col: Color = _lighting_helper.resolve_sky_color(lighting_mode, cfg)
+	var sky_col: Color = _lighting_helper.resolve_sky_color(lighting_mode, visuals)
 	var ground_col: Color = preset.ground_bottom_color.lerp(preset.ground_horizon_color, 0.45)
 	var is_dim: float = 1.0 if (lighting_mode == "sunset" or lighting_mode == "night") else 0.0
 
@@ -102,11 +102,11 @@ static func sync_stylized_shader_materials(
 		paint_shader_mat.set_shader_parameter("ground_color", ground_col)
 		paint_shader_mat.set_shader_parameter("sun_energy", sun_energy)
 		paint_shader_mat.set_shader_parameter("ambient_energy", amb_energy)
-		var cc: float = clampf(cfg.visual_car_clearcoat, 0.0, 1.0) if cfg != null else 0.85
+		var cc: float = clampf(visuals.car_clearcoat, 0.0, 1.0) if visuals != null else 0.85
 		if not allow_clearcoat:
 			cc *= 0.45
-		var met: float = clampf(cfg.visual_car_metalness, 0.0, 1.0) if cfg != null else 0.25
-		var rough: float = clampf(cfg.visual_car_roughness, 0.08, 0.95) if cfg != null else 0.26
+		var met: float = clampf(visuals.car_metalness, 0.0, 1.0) if visuals != null else 0.25
+		var rough: float = clampf(visuals.car_roughness, 0.08, 0.95) if visuals != null else 0.26
 		paint_shader_mat.set_shader_parameter("clearcoat_strength", cc)
 		paint_shader_mat.set_shader_parameter("metallic_strength", met)
 		paint_shader_mat.set_shader_parameter("roughness_val", rough)

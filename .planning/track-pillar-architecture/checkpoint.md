@@ -1,18 +1,34 @@
-# Track Pillar Architecture — Checkpoint
+# Checkpoint: 5-Pillar Track Architecture & Physical Units Standardization
 
-- **Last Completed Task:** `T-07` (Wave 2.2) — Phase 2 COMPLETE. Migrated core vehicle physics, airborne physics, collisions, AI survival/steering, and finale controllers to `course.rail_height_meters`, `course.is_endless()`, `show_water_markers`, `car_roof_h`, optional ceiling clamp, and `car_scale` proportional sizing.
-- **Modified Files (`T-07`):**
-  - `tv-godot/src/core/physics/track_physics.gd`
-  - `tv-godot/src/core/physics/collisions.gd`
-  - `tv-godot/src/core/physics/airborne_physics.gd`
-  - `tv-godot/src/core/rules/ai/ai_survival.gd`
-  - `tv-godot/src/core/rules/ai/ai_steering.gd`
-  - `tv-godot/src/core/finales/finale_types.gd`
-  - `tv-godot/src/core/finales/finale_controller_registry.gd`
-  - `tv-godot/src/core/finales/none_finale.gd`
-  - `tv-godot/src/core/finales/water_splash_finale.gd`
-  - `tv-godot/src/core/finales/assisted_stop_finale.gd`
-  - `tv-godot/src/core/finales/scripted_slot_finale.gd`
-- **Last Verification:** `grep` across `tv-godot/src/core/` for `track_lanes|is_endless_demo|show_ocean_buoys|LANE_HALF_WIDTH|CAR_ROOF_H|cfg\.rail_height\b|active_cfg\.rail_height\b` → `CLEAN_ZERO_MATCHES` (exit 0). Godot headless suite remains `skipped` until downstream callers outside `src/core/` finish migrating in Phases 3–5.
-- **Next Task:** `T-08` (Phase 3 / Wave 3.1) — Extract shared track geometry utilities and add `TrackRendererProvider` / `TrackProviderRegistry` interfaces.
-- **Notes / Blockers:** `NO_DOCKER`, non-git ephemeral sandbox. Phase 2 is complete and paused here waiting for the user to push code and request continuation to Phase 3.
+- **Last completed task:** `T-11` (Wave 3.2 — `CarMeshBuilder` scaling, `VisualsConfigData` rendering & quality mode alignment)
+- **Phase 3 status:** `finished` (Wave 3.1 `finished`, Wave 3.2 `finished`)
+- **Next task:** `T-12` (Phase 4, Wave 4.1 — `ShowDirector` & `main.gd` integration)
+- **Environment:** `NO_DOCKER`, non-git ephemeral sandbox
+- **Pause rule:** Paused after Phase 3 — waiting for user push and continuation request before starting Phase 4.
+
+## Modified / Created Files in Phase 3
+- Created:
+  - `tv-godot/src/rendering/track/track_mesh_util.gd` (`T-08`)
+  - `tv-godot/src/rendering/track/track_renderer_provider.gd` (`T-09`)
+  - `tv-godot/src/rendering/track/track_provider_registry.gd` (`T-09`)
+  - `tv-godot/src/rendering/track/types/toy_plastic_track_provider.gd` (`T-10`)
+- Modified:
+  - `tv-godot/src/rendering/track/track_materials.gd` (`T-10`)
+  - `tv-godot/src/rendering/track/track_hazard_mesh.gd` (`T-10`)
+  - `tv-godot/src/rendering/track/track_chunk_renderer.gd` (`T-10`)
+  - `tv-godot/src/rendering/track/track_mesh_builder.gd` (`T-10` thin compatibility facade until `T-19`)
+  - `tv-godot/src/rendering/models/car_mesh_builder.gd` (`T-11`)
+  - `tv-godot/src/rendering/models/car_materials.gd` (`T-11`)
+  - `tv-godot/src/rendering/environment/lighting_presets.gd` (`T-11`)
+  - `tv-godot/src/rendering/environment/environment_provider.gd` (`T-11`)
+  - `tv-godot/src/rendering/environment/over_sea_environment.gd` (`T-11`)
+  - `tv-godot/src/rendering/render_quality_profile.gd` (`T-11`)
+  - `tv-godot/src/rendering/environment/prop_batch_helper.gd` (doc comment cleanup: `tv-low` → `low`)
+
+## Last Verification
+- Static grep check across `tv-godot/src/rendering/` for retired fields (`track_lanes`, `is_endless_demo`, `show_ocean_buoys`, `tv-low`, `visual_*`, `resolve_ocean_color`, `cfg.rail_height`, `physics_config.rail_height`): 0 remaining hits after cleaning `prop_batch_helper.gd:220`.
+- Godot headless tests / Web export: `skipped` (no Docker/Godot binary in this sandbox; planned for Phase 5 / user push).
+
+## Notes / Blockers
+- `tv-godot/src/main.gd` call sites for `setup_environment`, `setup_course`, `setup_pack`, `apply_lighting`, and `apply_visuals` will be updated in `T-12` (Phase 4, Wave 4.1).
+- `tv-godot/src/rendering/track/track_mesh_builder.gd` stays as a thin compatibility facade until `T-19` migrates existing tests.

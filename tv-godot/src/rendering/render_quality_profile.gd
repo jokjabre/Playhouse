@@ -1,6 +1,6 @@
 class_name RenderQualityProfile extends RefCounted
 ## Detached, location-agnostic and mode-agnostic 2-axis quality profile.
-## Axis 1 — GPU Visual Tier (`tv-low`/`ultra-low`, `performance`, `medium`/`balanced`, `high`, `ultra`)
+## Axis 1 — GPU Visual Tier (`low`/`ultra-low`, `performance`, `medium`/`balanced`, `high`, `ultra`)
 ##          controls resolution scale, MSAA, shadows, bloom/glow, clearcoat, ocean detail, & lit shading.
 ## Axis 2 — CPU Simulation Budget (`web-light` vs `native-full`)
 ##          controls physics tick rate, max substeps, AI tick divider, active car cap, & default FPS cap.
@@ -244,11 +244,11 @@ static func from_tier_name(
 	var clean := name_str.strip_edges().to_lower()
 	if clean == "ultra" or clean == "ultra-gpu":
 		return for_level(LEVEL_ULTRA, is_mobile_tv, cpu_profile_override)
-	if clean == "ultra-low" or clean == "tv-low" or clean == "low" or clean == "software":
+	if clean == "low" or clean == "ultra-low" or clean == "software":
 		return for_level(LEVEL_ULTRA_LOW, is_mobile_tv, cpu_profile_override)
 	if clean == "performance":
 		return for_level(LEVEL_PERFORMANCE, is_mobile_tv, cpu_profile_override)
-	if clean == "balanced" or clean == "medium":
+	if clean == "medium" or clean == "balanced":
 		return for_level(LEVEL_BALANCED, is_mobile_tv, cpu_profile_override)
 	return for_level(LEVEL_HIGH, is_mobile_tv, cpu_profile_override)
 

@@ -1,13 +1,15 @@
 class_name TrackChunkRenderer extends Node3D
 ## Streams TrackChunkSliceData into per-chunk pooled ArrayMesh nodes for true
 ## frustum culling and single-chunk GPU uploads, and incrementally manages
-## prop instances inside high-water-mark global MultiMeshInstance3Ds.
+## provider-declared prop instances inside dynamic MultiMeshInstance3D layers.
+## Dispatches all track-type rendering through TrackProviderRegistry.
 
 const MIN_KEEP_CHUNKS: int = 3
 const INITIAL_SYNC_CHUNKS: int = 2
 const GLOBAL_LANDMARK_CHUNK_ID: int = -1
 const SPUR_CHUNK_ID_OFFSET: int = 1_000_000
 const EMPTY_PROP_AABB: AABB = AABB(Vector3.ZERO, Vector3.ONE)
+const FENCE_POST_LAYER_ID: String = "fence_posts"
 
 
 class _ChunkRecord extends RefCounted:
@@ -24,18 +26,22 @@ class _ChunkRecord extends RefCounted:
 
 
 class _PropLayer extends RefCounted:
+	var layer_id: String = ""
 	var inst: MultiMeshInstance3D = null
 	var mm: MultiMesh = null
 	var use_colors: bool = false
 	var use_custom_data: bool = false
 	var pad_radius: float = 3.0
 	var initial_cap: int = 16
+	var min_env_detail_level: int = 0
+	var base_cast_shadow: GeometryInstance3D.ShadowCastingSetting = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var is_static: bool = false
 	var allowed: bool = true
 
 	var active_count: int = 0
 	var xforms: Array[Transform3D] = []
 	var cols: Array[Color] = []
-	var customs: PackedFloat32Array = PackedFloat32Array()
+	var customs: Array[Color] = []
 	var slot_chunk_ids: PackedInt32Array = PackedInt32Array()
 	var slot_local_idx: PackedInt32Array = PackedInt32Array()
 	var chunk_slots: Dictionary = {}
@@ -45,17 +51,18 @@ class _PropLayer extends RefCounted:
 
 	func setup(
 		node: MultiMeshInstance3D,
-		p_use_colors: bool,
-		p_use_custom_data: bool,
-		p_pad_radius: float,
-		p_initial_cap: int
+		spec: TrackRendererProvider.PropLayerSpec
 	) -> void:
+		layer_id = spec.layer_id
 		inst = node
 		mm = node.multimesh if node != null else null
-		use_colors = p_use_colors
-		use_custom_data = p_use_custom_data
-		pad_radius = p_pad_radius
-		initial_cap = maxi(1, p_initial_cap)
+		use_colors = spec.use_colors
+		use_custom_data = spec.use_custom_data
+		pad_radius = spec.pad_radius
+		initial_cap = maxi(1, spec.initial_cap)
+		min_env_detail_level = spec.min_env_detail_level
+		base_cast_shadow = spec.cast_shadow
+		is_static = spec.is_static
 
 	func set_allowed(p_allowed: bool) -> void:
 		allowed = p_allowed
@@ -70,7 +77,7 @@ class _PropLayer extends RefCounted:
 		active_count = 0
 		xforms.clear()
 		cols.clear()
-		customs.resize(0)
+		customs.clear()
 		slot_chunk_ids.resize(0)
 		slot_local_idx.resize(0)
 		chunk_slots.clear()
@@ -87,7 +94,7 @@ class _PropLayer extends RefCounted:
 		chunk_id: int,
 		new_xfs: Array[Transform3D],
 		new_cols: Array[Color] = [],
-		new_customs: PackedFloat32Array = PackedFloat32Array()
+		new_customs: Array[Color] = []
 	) -> void:
 		if mm == null or inst == null:
 			return
@@ -128,9 +135,9 @@ class _PropLayer extends RefCounted:
 				cols[slot] = c
 				mm.set_instance_color(slot, c)
 			if use_custom_data:
-				var cv: float = new_customs[i] if has_new_customs else 0.0
+				var cv: Color = new_customs[i] if has_new_customs else Color.BLACK
 				customs[slot] = cv
-				mm.set_instance_custom_data(slot, Color(cv, 0.0, 0.0, 0.0))
+				mm.set_instance_custom_data(slot, cv)
 
 			_expand_bounds(xf)
 
@@ -178,9 +185,9 @@ class _PropLayer extends RefCounted:
 				cols[slot] = moved_col
 				mm.set_instance_color(slot, moved_col)
 			if use_custom_data:
-				var moved_cust: float = customs[last_slot]
+				var moved_cust: Color = customs[last_slot]
 				customs[slot] = moved_cust
-				mm.set_instance_custom_data(slot, Color(moved_cust, 0.0, 0.0, 0.0))
+				mm.set_instance_custom_data(slot, moved_cust)
 
 			if chunk_slots.has(moved_cid):
 				var moved_arr: PackedInt32Array = chunk_slots[moved_cid]
@@ -209,13 +216,12 @@ class _PropLayer extends RefCounted:
 		var prev_cap: int = mm.instance_count
 		var next_cap: int = maxi(needed, maxi(initial_cap, prev_cap + maxi(8, prev_cap >> 1)))
 		mm.instance_count = next_cap
-		# Resizing MultiMesh.instance_count resets the GPU buffer in Godot 4; restore live slots once.
 		for i in range(existing_count):
 			mm.set_instance_transform(i, xforms[i])
 			if use_colors:
 				mm.set_instance_color(i, cols[i])
 			if use_custom_data:
-				mm.set_instance_custom_data(i, Color(customs[i], 0.0, 0.0, 0.0))
+				mm.set_instance_custom_data(i, customs[i])
 
 	func _expand_bounds(xf: Transform3D) -> void:
 		var b: Basis = xf.basis
@@ -247,13 +253,17 @@ class _PropLayer extends RefCounted:
 		inst.custom_aabb = AABB(bounds_min, bounds_max - bounds_min)
 
 
-var _materials: TrackMaterials = null
+var _registry: TrackProviderRegistry = TrackProviderRegistry.new()
+var _blueprint_registry: LocationBlueprintRegistry = LocationBlueprintRegistry.new()
+var _active_provider: TrackRendererProvider = null
+var _active_track_type_id: String = ""
 var _course: SimTypes.TrackCourseData = null
-var _rail_height: float = 0.87
+var _blueprint: LocationBlueprint.LocationSpatialBlueprint = null
+var _rail_height_m: float = 0.87
 var _elapsed: float = 0.0
 var _cached_prop_hw: float = -1.0
+var _cached_open_water: bool = false
 var _quality_profile: RenderQualityProfile = null
-var _desired_clear_track: bool = true
 var _prevent_fall_off_track: bool = true
 var _fence_opaque_mode: bool = false
 
@@ -263,38 +273,45 @@ var _pending_chunk_slices: Array[SimTypes.TrackChunkSliceData] = []
 var _pending_chunk_ids: Dictionary = {}
 
 var _chunks_root: Node3D = null
+var _props_root: Node3D = null
 var _track_inst_pool: Array[MeshInstance3D] = []
 var _fence_inst_pool: Array[MeshInstance3D] = []
 
-var _pylons_mm: MultiMeshInstance3D = null
-var _piers_mm: MultiMeshInstance3D = null
-var _foam_mm: MultiMeshInstance3D = null
-var _jump_lips_mm: MultiMeshInstance3D = null
-var _jump_beacons_mm: MultiMeshInstance3D = null
-var _loop_clamps_mm: MultiMeshInstance3D = null
-var _fence_posts_mm: MultiMeshInstance3D = null
-
-var _pylons_layer: _PropLayer = null
-var _piers_layer: _PropLayer = null
-var _foam_layer: _PropLayer = null
-var _jump_lips_layer: _PropLayer = null
-var _jump_beacons_layer: _PropLayer = null
-var _loop_clamps_layer: _PropLayer = null
-var _fence_posts_layer: _PropLayer = null
+var _prop_layers: Dictionary[String, _PropLayer] = {}
 var _all_layers: Array[_PropLayer] = []
 
 var _gantry_inst: MeshInstance3D = null
 var _banner_inst: MeshInstance3D = null
 var _start_lamps_mm: MultiMeshInstance3D = null
-var _buoys_mm: MultiMeshInstance3D = null
 
 
 func _init() -> void:
 	name = "TrackChunkRenderer"
 
 
+func get_provider_registry() -> TrackProviderRegistry:
+	return _registry
+
+
+func get_active_provider() -> TrackRendererProvider:
+	return _active_provider
+
+
 func get_materials() -> TrackMaterials:
-	return _materials
+	if _active_provider is ToyPlasticTrackProvider:
+		return (_active_provider as ToyPlasticTrackProvider).get_materials()
+	return null
+
+
+func get_prop_layer_ids() -> PackedStringArray:
+	var ids := PackedStringArray()
+	for k in _prop_layers.keys():
+		ids.append(str(k))
+	return ids
+
+
+func has_prop_layer(layer_id: String) -> bool:
+	return _prop_layers.has(layer_id)
 
 
 func get_active_chunk_count() -> int:
@@ -329,24 +346,23 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	)
 	if _gantry_inst != null:
 		_gantry_inst.cast_shadow = shadow_setting
-	if _pylons_mm != null:
-		_pylons_mm.cast_shadow = shadow_setting
-	if _piers_mm != null:
-		_piers_mm.cast_shadow = shadow_setting
+	for layer in _all_layers:
+		if layer.inst != null:
+			layer.inst.cast_shadow = shadow_setting if layer.base_cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var allow_layer: bool = profile == null or profile.env_detail_level >= layer.min_env_detail_level
+		layer.set_allowed(allow_layer)
 	for rec in _chunk_records:
 		if rec.track_inst != null:
 			rec.track_inst.cast_shadow = shadow_setting
 	for inst in _track_inst_pool:
 		if inst != null:
 			inst.cast_shadow = shadow_setting
-	if _foam_layer != null:
-		var allow_foam: bool = profile == null or profile.env_detail_level >= 1
-		_foam_layer.set_allowed(allow_foam)
-	if _materials != null:
-		_materials.set_shadow_receiving(shadows_on)
-		_sync_track_transparency_for_profile()
-		_refresh_chunk_surface_materials()
+
 	var want_opaque: bool = profile != null and profile.force_opaque_track
+	if _active_provider != null:
+		_active_provider.set_shadow_receiving(shadows_on)
+		_active_provider.set_force_opaque(want_opaque)
+		_refresh_chunk_surface_materials()
 	if want_opaque != _fence_opaque_mode:
 		_fence_opaque_mode = want_opaque
 		if _prevent_fall_off_track:
@@ -356,9 +372,13 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 
 func setup_course(
 	course: SimTypes.TrackCourseData,
+	visuals: SceneTypes.VisualsConfigData = null,
+	track_config: Dictionary = {},
 	physics_config: SceneTypes.PhysicsConfigData = null,
 	lighting_mode: String = "day",
-	build_all_sync: bool = false
+	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
+	build_all_sync: bool = false,
+	endcap: FinaleTypes.FinaleEndcapSpec = null
 ) -> void:
 	_clear_course_chunks()
 	_course = course
@@ -366,36 +386,26 @@ func setup_course(
 		_hide_all_persistent_nodes()
 		return
 
-	var lanes: int = clampi(
-		course.track_lanes if course.track_lanes > 0 else roundi(course.track_half_width / 0.7),
-		1,
-		10
-	)
-	var track_hex: String = TrackMaterials.DEFAULT_TRACK_HEX
-	var clear_track: bool = true
-	_rail_height = 0.87
+	_blueprint = blueprint if blueprint != null else _blueprint_registry.get_blueprint(course.location_id)
+	var requested_type: String = _registry.resolve_track_type_id(course.track_type_id)
+	var provider_changed: bool = _active_provider == null or requested_type != _active_track_type_id
+	if provider_changed:
+		if _active_provider != null:
+			_active_provider.dispose()
+		_active_provider = _registry.create_provider(requested_type)
+		_active_track_type_id = _active_provider.get_track_type_id()
 
-	if physics_config != null:
-		track_hex = physics_config.visual_track_color if not physics_config.visual_track_color.is_empty() else TrackMaterials.DEFAULT_TRACK_HEX
-		clear_track = physics_config.clear_track
-		_rail_height = clampf(physics_config.rail_height, 0.25, 1.0)
-
-	_desired_clear_track = clear_track
+	var raw_rail_h: float = float(track_config.get("railHeightMeters", track_config.get("rail_height_meters", course.rail_height_meters)))
+	_rail_height_m = clampf(raw_rail_h, SceneCatalogLoader.MIN_RAIL_HEIGHT_M, SceneCatalogLoader.MAX_RAIL_HEIGHT_M)
 	_prevent_fall_off_track = physics_config.prevent_fall_off_track if physics_config != null else true
 	_fence_opaque_mode = _quality_profile != null and _quality_profile.force_opaque_track
 
-	if _materials == null:
-		_materials = TrackMaterials.new(lanes, track_hex, clear_track)
-	else:
-		_materials.set_clear_track(clear_track)
-	_materials.apply_visuals(physics_config, lighting_mode, lanes)
-	_sync_track_transparency_for_profile()
+	_active_provider.set_force_opaque(_fence_opaque_mode)
+	_active_provider.setup_materials(course, visuals, track_config, lighting_mode)
 
-	_ensure_scene_nodes(course)
-	_build_landmarks(course)
+	_ensure_scene_nodes(course, provider_changed)
+	_build_landmarks(course, endcap)
 
-	# Each spatial chunk owns a pooled MeshInstance3D so Godot frustum-culls
-	# off-screen track segments and streams single chunks with zero merge stalls.
 	var chunks: Array[SimTypes.TrackChunkSliceData] = TrackGeometry.get_chunks(course)
 	if chunks.is_empty():
 		chunks = TrackGeometry.build_course_chunks(course)
@@ -410,7 +420,6 @@ func setup_course(
 			_pending_chunk_slices.append(slice)
 			_pending_chunk_ids[slice.id] = true
 
-	# Render the attached finale spur ramp/branch so cars visibly drive from the circuit to the finale pad.
 	if course.finale_spur != null and not course.finale_spur.samples.is_empty():
 		var spur: SimTypes.TrackCourseData = course.finale_spur
 		var spur_chunks: Array[SimTypes.TrackChunkSliceData] = TrackGeometry.get_chunks(spur)
@@ -425,7 +434,7 @@ func setup_course(
 
 
 func sync_with_course(course: SimTypes.TrackCourseData, max_builds_per_call: int = -1) -> void:
-	if course == null or _materials == null:
+	if course == null or _active_provider == null:
 		return
 	_course = course
 	var chunks: Array[SimTypes.TrackChunkSliceData] = TrackGeometry.get_chunks(course)
@@ -481,7 +490,7 @@ func sync_endless_chunks(
 	min_keep_s: float = -1.0,
 	max_builds_per_call: int = -1
 ) -> void:
-	if course == null or not course.is_endless_demo:
+	if course == null or not course.is_endless():
 		return
 	EndlessStream.advance_endless_course(course, lead_s, min_keep_s)
 	sync_with_course(course, max_builds_per_call)
@@ -496,7 +505,7 @@ func _remove_pending_slice(chunk_id: int) -> void:
 
 
 func _drain_pending_chunk_budget(max_builds: int = 1) -> void:
-	if max_builds <= 0 or _pending_chunk_slices.is_empty() or _course == null or _materials == null:
+	if max_builds <= 0 or _pending_chunk_slices.is_empty() or _course == null or _active_provider == null:
 		return
 	var built: int = 0
 	while built < max_builds and not _pending_chunk_slices.is_empty():
@@ -510,7 +519,7 @@ func _drain_pending_chunk_budget(max_builds: int = 1) -> void:
 
 
 func append_chunk(course: SimTypes.TrackCourseData, slice: SimTypes.TrackChunkSliceData) -> void:
-	if course == null or slice == null or _materials == null:
+	if course == null or slice == null or _active_provider == null:
 		return
 	if _chunk_ids_map.has(slice.id):
 		return
@@ -546,16 +555,17 @@ func prune_chunk_ids(ids: PackedInt32Array) -> void:
 		_chunk_records.resize(keep_idx)
 
 
-func apply_visuals(physics_config: SceneTypes.PhysicsConfigData, lighting_mode: String = "day") -> void:
-	if _materials == null:
+func apply_visuals(
+	visuals: SceneTypes.VisualsConfigData,
+	track_config: Dictionary = {},
+	lighting_mode: String = "day",
+	physics_config: SceneTypes.PhysicsConfigData = null
+) -> void:
+	if _active_provider == null:
 		return
-	var next_prevent_fall: bool = _prevent_fall_off_track
-	if physics_config != null:
-		_desired_clear_track = physics_config.clear_track
-		next_prevent_fall = physics_config.prevent_fall_off_track
-	var lanes: int = _course.track_lanes if (_course != null and _course.track_lanes > 0) else -1
-	_materials.apply_visuals(physics_config, lighting_mode, lanes)
-	_sync_track_transparency_for_profile()
+	var next_prevent_fall: bool = physics_config.prevent_fall_off_track if physics_config != null else _prevent_fall_off_track
+	_active_provider.apply_visuals(visuals, track_config, lighting_mode, _course)
+	_active_provider.set_force_opaque(_quality_profile != null and _quality_profile.force_opaque_track)
 	_refresh_chunk_surface_materials()
 	if next_prevent_fall != _prevent_fall_off_track:
 		_prevent_fall_off_track = next_prevent_fall
@@ -563,19 +573,10 @@ func apply_visuals(physics_config: SceneTypes.PhysicsConfigData, lighting_mode: 
 			for rec in _chunk_records:
 				_ensure_chunk_fence(rec)
 		else:
-			if _fence_posts_layer != null:
-				_fence_posts_layer.clear()
+			if _prop_layers.has(FENCE_POST_LAYER_ID):
+				_prop_layers[FENCE_POST_LAYER_ID].clear()
 			for rec in _chunk_records:
 				_release_fence_inst(rec)
-
-
-func _sync_track_transparency_for_profile() -> void:
-	if _materials == null:
-		return
-	if _quality_profile != null and _quality_profile.force_opaque_track:
-		_materials.set_clear_track(false)
-	else:
-		_materials.set_clear_track(_desired_clear_track)
 
 
 func set_start_countdown_state(lit_count: int, all_green: bool = false) -> void:
@@ -592,13 +593,13 @@ func set_start_countdown_state(lit_count: int, all_green: bool = false) -> void:
 
 
 func update_visuals(dt: float, _sim_scale: float = 1.0) -> void:
-	if _materials == null:
+	if _active_provider == null:
 		return
 	if dt > 0.0:
 		_drain_pending_chunk_budget(1)
 	var safe_dt: float = maxf(0.0, dt)
 	_elapsed += safe_dt
-	_materials.update_animated(_elapsed)
+	_active_provider.update_animated(_elapsed)
 
 
 func _clear_course_chunks() -> void:
@@ -625,15 +626,15 @@ func _hide_all_persistent_nodes() -> void:
 		inst.visible = false
 	for layer in _all_layers:
 		layer.clear()
-	for inst in [_start_lamps_mm, _buoys_mm]:
-		if inst != null:
-			inst.visible = false
-			if inst.multimesh != null:
-				inst.multimesh.visible_instance_count = 0
+	if _start_lamps_mm != null:
+		_start_lamps_mm.visible = false
+		if _start_lamps_mm.multimesh != null:
+			_start_lamps_mm.multimesh.visible_instance_count = 0
 
 
 func teardown() -> void:
 	_clear_course_chunks()
+	_clear_prop_layers()
 
 	for child in get_children():
 		remove_child(child)
@@ -642,64 +643,81 @@ func teardown() -> void:
 		else:
 			child.free()
 
+	if _active_provider != null:
+		_active_provider.dispose()
+		_active_provider = null
+	_active_track_type_id = ""
 	_chunks_root = null
+	_props_root = null
 	_track_inst_pool.clear()
 	_fence_inst_pool.clear()
-	_pylons_mm = null
-	_piers_mm = null
-	_foam_mm = null
-	_jump_lips_mm = null
-	_jump_beacons_mm = null
-	_loop_clamps_mm = null
-	_fence_posts_mm = null
-	_pylons_layer = null
-	_piers_layer = null
-	_foam_layer = null
-	_jump_lips_layer = null
-	_jump_beacons_layer = null
-	_loop_clamps_layer = null
-	_fence_posts_layer = null
-	_all_layers.clear()
 	_gantry_inst = null
 	_banner_inst = null
 	_start_lamps_mm = null
-	_buoys_mm = null
-	_materials = null
 	_course = null
+	_blueprint = null
 	_cached_prop_hw = -1.0
+	_cached_open_water = false
 
 
-func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
+func _clear_prop_layers() -> void:
+	if _props_root != null:
+		for child in _props_root.get_children():
+			_props_root.remove_child(child)
+			if child.is_inside_tree():
+				child.queue_free()
+			else:
+				child.free()
+	_prop_layers.clear()
+	_all_layers.clear()
+
+
+func _rebuild_prop_layers(course: SimTypes.TrackCourseData) -> void:
+	_clear_prop_layers()
+	if _active_provider == null or _props_root == null:
+		return
+	var specs: Array[TrackRendererProvider.PropLayerSpec] = _active_provider.get_prop_layer_specs(course, _blueprint)
+	for spec in specs:
+		if spec == null or spec.layer_id.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = spec.use_colors
+		mm.use_custom_data = spec.use_custom_data
+		if spec.mesh != null:
+			mm.mesh = spec.mesh
+		mm.instance_count = 0
+
+		var inst := MultiMeshInstance3D.new()
+		inst.name = spec.node_name if not spec.node_name.is_empty() else spec.layer_id
+		inst.multimesh = mm
+		if spec.material != null:
+			inst.material_override = spec.material
+		inst.cast_shadow = spec.cast_shadow
+		inst.custom_aabb = EMPTY_PROP_AABB
+		inst.visible = false
+		_props_root.add_child(inst)
+
+		var layer := _PropLayer.new()
+		layer.setup(inst, spec)
+		_prop_layers[spec.layer_id] = layer
+		_all_layers.append(layer)
+
+	_cached_prop_hw = course.track_half_width
+	_cached_open_water = _blueprint != null and _blueprint.has_capability("open-water")
+
+
+func _ensure_scene_nodes(course: SimTypes.TrackCourseData, provider_changed: bool) -> void:
 	var hw: float = course.track_half_width
+	var is_open_water: bool = _blueprint != null and _blueprint.has_capability("open-water")
 	if _chunks_root == null:
 		_chunks_root = Node3D.new()
 		_chunks_root.name = "Chunks"
 		add_child(_chunks_root)
 
-		_pylons_mm = _create_multimesh_node("GuardrailPylons", TrackMeshBuilder.build_pylon_clip_mesh(hw), _materials.pylon_clip_mat, true)
-		_piers_mm = _create_multimesh_node("SkyPiers", TrackMeshBuilder.build_pier_column_mesh(), _materials.pier_mat, true)
-		_foam_mm = _create_multimesh_node("PierFoamRings", TrackMeshBuilder.build_foam_ring_mesh(), _materials.foam_ring_mat, false)
-		_jump_lips_mm = _create_multimesh_node("JumpLips", TrackMeshBuilder.build_jump_lip_mesh(hw), _materials.jump_lip_mat, false)
-		_jump_beacons_mm = _create_multimesh_node("JumpBeacons", TrackMeshBuilder.build_jump_beacon_mesh(), _materials.jump_beacon_mat, false)
-		_loop_clamps_mm = _create_multimesh_node("LoopClamps", TrackMeshBuilder.build_unit_box_mesh(), _materials.gantry_mat, true)
-		_fence_posts_mm = _create_multimesh_node("SafetyFencePosts", TrackMeshBuilder.build_fence_post_mesh(), _materials.fence_post_mat, false)
-
-		_pylons_layer = _make_prop_layer(_pylons_mm, true, false, 3.5, 192)
-		_piers_layer = _make_prop_layer(_piers_mm, true, false, 2.0, 48)
-		_foam_layer = _make_prop_layer(_foam_mm, false, false, 2.0, 48)
-		_jump_lips_layer = _make_prop_layer(_jump_lips_mm, false, false, 3.0, 16)
-		_jump_beacons_layer = _make_prop_layer(_jump_beacons_mm, false, false, 1.5, 32)
-		_loop_clamps_layer = _make_prop_layer(_loop_clamps_mm, true, false, 2.5, 64)
-		_fence_posts_layer = _make_prop_layer(_fence_posts_mm, false, false, 2.0, 256)
-		_all_layers = [
-			_pylons_layer,
-			_piers_layer,
-			_foam_layer,
-			_jump_lips_layer,
-			_jump_beacons_layer,
-			_loop_clamps_layer,
-			_fence_posts_layer,
-		]
+		_props_root = Node3D.new()
+		_props_root.name = "PropLayers"
+		add_child(_props_root)
 
 		_gantry_inst = MeshInstance3D.new()
 		_gantry_inst.name = "GateGantries"
@@ -715,85 +733,65 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData) -> void:
 		_banner_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_banner_inst)
 
-		_start_lamps_mm = _create_multimesh_node("StartLamps", null, _materials.start_light_mat, true)
-		_buoys_mm = _create_multimesh_node("SplashBuoys", null, _materials.buoy_mat, false)
-		_cached_prop_hw = hw
+		var lamp_mm := MultiMesh.new()
+		lamp_mm.transform_format = MultiMesh.TRANSFORM_3D
+		lamp_mm.use_colors = true
+		lamp_mm.instance_count = 0
+		_start_lamps_mm = MultiMeshInstance3D.new()
+		_start_lamps_mm.name = "StartLamps"
+		_start_lamps_mm.multimesh = lamp_mm
+		_start_lamps_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_start_lamps_mm.custom_aabb = EMPTY_PROP_AABB
+		_start_lamps_mm.visible = false
+		add_child(_start_lamps_mm)
+
+		_rebuild_prop_layers(course)
 		return
 
-	# Reuse existing MultiMeshInstance3D nodes across rounds; only regenerate width-dependent
-	# meshes when track_half_width actually changes.
-	if absf(hw - _cached_prop_hw) > 1e-4:
-		_pylons_mm.multimesh.mesh = TrackMeshBuilder.build_pylon_clip_mesh(hw)
-		_jump_lips_mm.multimesh.mesh = TrackMeshBuilder.build_jump_lip_mesh(hw)
-		_cached_prop_hw = hw
+	if provider_changed or absf(hw - _cached_prop_hw) > 1e-4 or is_open_water != _cached_open_water:
+		_rebuild_prop_layers(course)
 
 
-func _make_prop_layer(
-	node: MultiMeshInstance3D,
-	use_colors: bool,
-	use_custom_data: bool,
-	pad_radius: float,
-	initial_cap: int
-) -> _PropLayer:
-	var layer := _PropLayer.new()
-	layer.setup(node, use_colors, use_custom_data, pad_radius, initial_cap)
-	return layer
+func _build_landmarks(
+	course: SimTypes.TrackCourseData,
+	endcap: FinaleTypes.FinaleEndcapSpec = null
+) -> void:
+	var lm: TrackRendererProvider.LandmarkBuildOutput
+	if _active_provider is ToyPlasticTrackProvider:
+		lm = (_active_provider as ToyPlasticTrackProvider).build_landmarks(course, _blueprint, endcap)
+	else:
+		lm = _active_provider.build_landmarks(course, _blueprint)
 
+	_gantry_inst.mesh = lm.gantry_mesh
+	_gantry_inst.visible = lm.gantry_mesh != null
 
-func _create_multimesh_node(
-	node_name: String,
-	mesh_res: Mesh,
-	mat_override: Material,
-	use_colors: bool,
-	use_custom_data: bool = false
-) -> MultiMeshInstance3D:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = use_colors
-	mm.use_custom_data = use_custom_data
-	if mesh_res != null:
-		mm.mesh = mesh_res
-	mm.instance_count = 0
-
-	var inst := MultiMeshInstance3D.new()
-	inst.name = node_name
-	inst.multimesh = mm
-	if mat_override != null:
-		inst.material_override = mat_override
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	inst.custom_aabb = EMPTY_PROP_AABB
-	inst.visible = false
-	add_child(inst)
-	return inst
-
-
-func _build_landmarks(course: SimTypes.TrackCourseData) -> void:
-	var lm: Dictionary = TrackMeshBuilder.build_start_and_finish_meshes(course, _materials)
-	_gantry_inst.mesh = lm["gantry_mesh"] as ArrayMesh
-	_gantry_inst.visible = true
-
-	var banner_mesh: ArrayMesh = lm["banner_mesh"] as ArrayMesh
-	if banner_mesh != null:
-		_banner_inst.mesh = banner_mesh
+	if lm.banner_mesh != null:
+		_banner_inst.mesh = lm.banner_mesh
 		_banner_inst.visible = true
 	else:
 		_banner_inst.visible = false
 
-	var lamp_xforms: Array[Transform3D] = lm["lamp_xforms"]
-	if _start_lamps_mm.multimesh.mesh == null:
-		_start_lamps_mm.multimesh.mesh = lm["lamp_mesh"] as ArrayMesh
-	_fill_static_mm(_start_lamps_mm, lamp_xforms, [])
+	if _start_lamps_mm.multimesh.mesh == null or _active_track_type_id != _course.track_type_id:
+		_start_lamps_mm.multimesh.mesh = lm.lamp_mesh
+	_fill_static_mm(_start_lamps_mm, lm.lamp_xforms, [])
 
-	var buoy_xforms: Array[Transform3D] = lm["buoy_xforms"]
-	if _buoys_mm.multimesh.mesh == null:
-		_buoys_mm.multimesh.mesh = lm["buoy_mesh"] as ArrayMesh
-	_fill_static_mm(_buoys_mm, buoy_xforms, [])
+	for layer in _all_layers:
+		layer.remove_chunk(GLOBAL_LANDMARK_CHUNK_ID)
+	_apply_prop_batches(GLOBAL_LANDMARK_CHUNK_ID, lm.props_by_layer)
 
-	var buoy_foam_xforms: Array[Transform3D] = lm["buoy_foam_xforms"]
-	if _foam_layer != null:
-		_foam_layer.remove_chunk(GLOBAL_LANDMARK_CHUNK_ID)
-		if not buoy_foam_xforms.is_empty():
-			_foam_layer.add_instances(GLOBAL_LANDMARK_CHUNK_ID, buoy_foam_xforms)
+
+func _apply_prop_batches(
+	chunk_id: int,
+	props_by_layer: Dictionary[String, TrackRendererProvider.PropBatch]
+) -> void:
+	for layer_id in props_by_layer.keys():
+		if not _prop_layers.has(layer_id):
+			continue
+		var batch: TrackRendererProvider.PropBatch = props_by_layer[layer_id]
+		if batch == null or batch.is_empty():
+			continue
+		var layer := _prop_layers[layer_id]
+		layer.add_instances(chunk_id, batch.transforms, batch.colors, batch.custom_data)
 
 
 func _acquire_pooled_mesh_inst(pool: Array[MeshInstance3D], prefix: String) -> MeshInstance3D:
@@ -832,7 +830,7 @@ func _release_fence_inst(rec: _ChunkRecord) -> void:
 	_fence_inst_pool.append(inst)
 
 
-func _upload_chunk_track_mesh(rec: _ChunkRecord, built: TrackMeshBuilder.ChunkBuildResult) -> void:
+func _upload_chunk_track_mesh(rec: _ChunkRecord, built: TrackRendererProvider.ChunkBuildOutput) -> void:
 	var kinds: PackedInt32Array = built.surface_kinds
 	var arrs: Array[Array] = built.surface_arrays
 	var n_surfs: int = mini(kinds.size(), arrs.size())
@@ -862,7 +860,9 @@ func _upload_chunk_track_mesh(rec: _ChunkRecord, built: TrackMeshBuilder.ChunkBu
 			continue
 		var kind: int = kinds[i]
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		mesh.surface_set_material(surf_idx, _material_for_surface_kind(kind))
+		var mat: Material = _active_provider.get_surface_material(kind) if _active_provider != null else null
+		if mat != null:
+			mesh.surface_set_material(surf_idx, mat)
 		valid_kinds.append(kind)
 		surf_idx += 1
 
@@ -872,7 +872,7 @@ func _upload_chunk_track_mesh(rec: _ChunkRecord, built: TrackMeshBuilder.ChunkBu
 		_release_track_inst(rec)
 
 
-func _upload_chunk_fence_mesh(rec: _ChunkRecord, fence_res: TrackMeshBuilder.SafetyBarrierBuildResult) -> void:
+func _upload_chunk_fence_mesh(rec: _ChunkRecord, fence_res: TrackRendererProvider.SafetyBarrierOutput) -> void:
 	if fence_res == null or fence_res.mesh_arrays.is_empty():
 		if rec.fence_inst != null:
 			var empty_inst := rec.fence_inst
@@ -892,8 +892,9 @@ func _upload_chunk_fence_mesh(rec: _ChunkRecord, fence_res: TrackMeshBuilder.Saf
 		inst.mesh = mesh
 	mesh.clear_surfaces()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, fence_res.mesh_arrays)
-	var mat: Material = _materials.safety_barrier_opaque_mat if _fence_opaque_mode else _materials.safety_barrier_mat
-	mesh.surface_set_material(0, mat)
+	var mat: Material = _active_provider.get_safety_barrier_material(_fence_opaque_mode) if _active_provider != null else null
+	if mat != null:
+		mesh.surface_set_material(0, mat)
 	inst.visible = true
 
 
@@ -910,8 +911,8 @@ func _add_chunk_internal(
 		if (not is_spur_chunk and course != null and course.is_closed_loop and course.finale_spur != null and not course.finale_spur.samples.is_empty())
 		else null
 	)
-	var built: TrackMeshBuilder.ChunkBuildResult = TrackMeshBuilder.build_chunk_mesh(
-		course, slice, _materials, _rail_height, false, parent_circuit, cutout_spur
+	var built: TrackRendererProvider.ChunkBuildOutput = _active_provider.build_chunk(
+		course, slice, _rail_height_m, _blueprint, false, parent_circuit, cutout_spur
 	)
 
 	var rec := _ChunkRecord.new()
@@ -926,33 +927,16 @@ func _add_chunk_internal(
 	_upload_chunk_track_mesh(rec, built)
 	if rec.track_inst != null:
 		rec.track_inst.position = Vector3(0.0, -0.008 if is_spur_chunk else 0.0, 0.0)
-	_add_chunk_props(cid, built)
+	_apply_prop_batches(cid, built.props_by_layer)
 	built.surface_arrays.clear()
 
 	if _prevent_fall_off_track:
 		_ensure_chunk_fence(rec)
 
 
-func _add_chunk_props(chunk_id: int, built: TrackMeshBuilder.ChunkBuildResult) -> void:
-	if built == null:
-		return
-	if _pylons_layer != null:
-		_pylons_layer.add_instances(chunk_id, built.pylon_transforms, built.pylon_colors)
-	if _piers_layer != null:
-		_piers_layer.add_instances(chunk_id, built.pier_transforms, built.pier_colors)
-	if _foam_layer != null:
-		_foam_layer.add_instances(chunk_id, built.foam_transforms)
-	if _jump_lips_layer != null:
-		_jump_lips_layer.add_instances(chunk_id, built.jump_lip_transforms)
-	if _jump_beacons_layer != null:
-		_jump_beacons_layer.add_instances(chunk_id, built.jump_beacon_transforms)
-	if _loop_clamps_layer != null:
-		_loop_clamps_layer.add_instances(chunk_id, built.loop_clamp_transforms, built.loop_clamp_colors)
-
-
 func _ensure_chunk_fence(rec: _ChunkRecord) -> void:
 	var src_course: SimTypes.TrackCourseData = rec.course if (rec != null and rec.course != null) else _course
-	if rec == null or src_course == null or rec.slice == null or _chunks_root == null:
+	if rec == null or src_course == null or rec.slice == null or _chunks_root == null or _active_provider == null:
 		return
 	if rec.fence_built and rec.fence_built_opaque == _fence_opaque_mode:
 		return
@@ -963,15 +947,16 @@ func _ensure_chunk_fence(rec: _ChunkRecord) -> void:
 		if (not is_spur_chunk and src_course.is_closed_loop and src_course.finale_spur != null and not src_course.finale_spur.samples.is_empty())
 		else null
 	)
-	var fence_res: TrackMeshBuilder.SafetyBarrierBuildResult = TrackMeshBuilder.build_safety_barrier_chunk(
-		src_course, rec.slice, _materials, _rail_height, _fence_opaque_mode, false, parent_circuit, cutout_spur
+	var fence_res: TrackRendererProvider.SafetyBarrierOutput = _active_provider.build_safety_barrier(
+		src_course, rec.slice, _rail_height_m, _fence_opaque_mode, false, parent_circuit, cutout_spur
 	)
 	rec.fence_built = true
 	rec.fence_built_opaque = _fence_opaque_mode
 	_upload_chunk_fence_mesh(rec, fence_res)
-	if _fence_posts_layer != null:
-		_fence_posts_layer.remove_chunk(rec.chunk_id)
-		_fence_posts_layer.add_instances(rec.chunk_id, fence_res.post_transforms)
+	if _prop_layers.has(FENCE_POST_LAYER_ID):
+		var posts_layer := _prop_layers[FENCE_POST_LAYER_ID]
+		posts_layer.remove_chunk(rec.chunk_id)
+		posts_layer.add_instances(rec.chunk_id, fence_res.post_transforms)
 	fence_res.mesh_arrays.clear()
 
 
@@ -986,7 +971,7 @@ func _release_chunk_record(rec: _ChunkRecord) -> void:
 
 
 func _refresh_chunk_surface_materials() -> void:
-	if _materials == null:
+	if _active_provider == null:
 		return
 	for rec in _chunk_records:
 		if rec.track_inst == null:
@@ -996,19 +981,9 @@ func _refresh_chunk_surface_materials() -> void:
 			continue
 		var n_surfs: int = mini(mesh.get_surface_count(), rec.surface_kinds.size())
 		for s_idx in range(n_surfs):
-			mesh.surface_set_material(s_idx, _material_for_surface_kind(rec.surface_kinds[s_idx]))
-
-
-func _material_for_surface_kind(kind: int) -> Material:
-	if kind == TrackMeshBuilder.SURFACE_REGULAR_FLOOR:
-		return _materials.track_mat
-	if kind == TrackMeshBuilder.SURFACE_LOOP_FLOOR:
-		return _materials.loop_floor_mat
-	if kind == TrackMeshBuilder.SURFACE_REGULAR_RAILS:
-		return _materials.rail_mat
-	if kind == TrackMeshBuilder.SURFACE_LOOP_RAILS:
-		return _materials.loop_rail_mat
-	return _materials.track_mat
+			var mat: Material = _active_provider.get_surface_material(rec.surface_kinds[s_idx])
+			if mat != null:
+				mesh.surface_set_material(s_idx, mat)
 
 
 func _fill_static_mm(

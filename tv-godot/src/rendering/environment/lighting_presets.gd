@@ -65,7 +65,7 @@ var _preset_builders: Dictionary = {}
 var _preset_cache: Dictionary = {}
 var _gl_compat_tunings: Dictionary = {}
 var _fallback_gl_tuning: GlCompatTuningData = GlCompatTuningData.new()
-var _fallback_config: SceneTypes.PhysicsConfigData = SceneTypes.PhysicsConfigData.new()
+var _fallback_visuals: SceneTypes.VisualsConfigData = SceneTypes.VisualsConfigData.new()
 
 
 func _init() -> void:
@@ -135,10 +135,10 @@ func get_preset(lighting_mode: String) -> LightingPresetData:
 func configure_world_environment(
 	world_env: WorldEnvironment,
 	lighting_mode: String,
-	physics_config: SceneTypes.PhysicsConfigData,
+	visuals: SceneTypes.VisualsConfigData,
 	quality_profile: RenderQualityProfile = null
 ) -> LightingPresetData:
-	var cfg: SceneTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
+	var cfg: SceneTypes.VisualsConfigData = visuals if visuals != null else _fallback_visuals
 	var mode: String = normalize_mode(lighting_mode)
 	var preset: LightingPresetData = get_preset(mode)
 
@@ -159,13 +159,13 @@ func configure_world_environment(
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = fog_col
 	env.tonemap_mode = gl_tuning.tonemap_mode if is_gl_compat else Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = clampf(cfg.visual_exposure * gl_tuning.exposure_scale, 0.35, 2.2)
+	env.tonemap_exposure = clampf(cfg.exposure * gl_tuning.exposure_scale, 0.35, 2.2)
 	env.tonemap_white = gl_tuning.tonemap_white if is_gl_compat else 6.0
 
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = preset.ambient_light_color
 	env.ambient_light_energy = clampf(
-		cfg.visual_ambient_intensity * preset.ambient_energy_scale * 1.45,
+		cfg.ambient_intensity * preset.ambient_energy_scale * 1.45,
 		0.42,
 		2.6
 	) * gl_tuning.ambient_energy_scale
@@ -182,20 +182,20 @@ func configure_world_environment(
 
 	var allow_glow: bool = quality_profile == null or quality_profile.glow_enabled
 	var is_ultra: bool = quality_profile != null and quality_profile.env_detail_level >= 3
-	var want_glow: bool = allow_glow and (preset.glow_enabled or cfg.visual_bloom > 0.01 or is_ultra)
+	var want_glow: bool = allow_glow and (preset.glow_enabled or cfg.bloom > 0.01 or is_ultra)
 	# Avoid forcing the full-screen HDR glow/tonemap post-pass on WebGL2 gl_compatibility
 	# when bloom is off (Day mode or disabled tiers).
 	env.glow_enabled = want_glow
 	if want_glow:
-		var day_ultra_only: bool = is_ultra and not preset.glow_enabled and cfg.visual_bloom <= 0.01
+		var day_ultra_only: bool = is_ultra and not preset.glow_enabled and cfg.bloom <= 0.01
 		env.glow_normalized = true
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 		env.glow_hdr_threshold = 1.05 if day_ultra_only else (preset.glow_hdr_threshold + gl_tuning.glow_threshold_offset)
 		env.glow_hdr_scale = 1.4 if day_ultra_only else 1.5
-		var base_glow_int: float = 0.28 if day_ultra_only else (preset.glow_intensity + cfg.visual_bloom * 0.75)
+		var base_glow_int: float = 0.28 if day_ultra_only else (preset.glow_intensity + cfg.bloom * 0.75)
 		env.glow_intensity = clampf(base_glow_int * gl_tuning.glow_intensity_scale, 0.05, 1.35)
 		env.glow_strength = 0.72 if day_ultra_only else preset.glow_strength
-		env.glow_bloom = clampf((0.04 if day_ultra_only else cfg.visual_bloom * 0.22) * gl_tuning.glow_bloom_scale, 0.0, 0.20)
+		env.glow_bloom = clampf((0.04 if day_ultra_only else cfg.bloom * 0.22) * gl_tuning.glow_bloom_scale, 0.0, 0.20)
 		# Skip level 0 (half-res) and levels 4..6 for minimal bandwidth on Mali Android TV GPUs.
 		env.set_glow_level(0, 0.0)
 		env.set_glow_level(1, 0.65)
@@ -210,13 +210,13 @@ func configure_world_environment(
 
 func build_sky_dome_params(
 	lighting_mode: String,
-	physics_config: SceneTypes.PhysicsConfigData
+	visuals: SceneTypes.VisualsConfigData
 ) -> Dictionary:
-	var cfg: SceneTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
+	var cfg: SceneTypes.VisualsConfigData = visuals if visuals != null else _fallback_visuals
 	var mode: String = normalize_mode(lighting_mode)
 	var preset: LightingPresetData = get_preset(mode)
 	var sky_base: Color = resolve_sky_color(mode, cfg)
-	var ocean_base: Color = resolve_ocean_color(mode, cfg)
+	var ocean_base: Color = resolve_surface_color(mode, cfg)
 	var fog_col: Color = sky_base.lerp(preset.fog_blend_color, preset.fog_blend_amount)
 
 	var sky_top: Color = sky_base.lerp(preset.sky_top_color, 0.58)
@@ -247,14 +247,14 @@ func build_sky_dome_params(
 func configure_directional_light(
 	sun_light: DirectionalLight3D,
 	lighting_mode: String,
-	physics_config: SceneTypes.PhysicsConfigData,
+	visuals: SceneTypes.VisualsConfigData,
 	focus_pos: Vector3 = Vector3.ZERO,
 	quality_profile: RenderQualityProfile = null
 ) -> void:
 	if sun_light == null:
 		return
 
-	var cfg: SceneTypes.PhysicsConfigData = physics_config if physics_config != null else _fallback_config
+	var cfg: SceneTypes.VisualsConfigData = visuals if visuals != null else _fallback_visuals
 	var mode: String = normalize_mode(lighting_mode)
 	var preset: LightingPresetData = get_preset(mode)
 	var is_gl_compat: bool = is_gl_compatibility()
@@ -276,7 +276,7 @@ func configure_directional_light(
 		RenderingServer.directional_shadow_atlas_set_size(0, false)
 
 	sun_light.light_color = preset.sun_color
-	sun_light.light_energy = clampf(cfg.visual_sun_intensity * preset.sun_energy_mult, 0.25, 4.0) * gl_tuning.sun_energy_scale
+	sun_light.light_energy = clampf(cfg.sun_intensity * preset.sun_energy_mult, 0.25, 4.0) * gl_tuning.sun_energy_scale
 	sun_light.light_angular_distance = 0.6
 
 	sun_light.shadow_enabled = shadows_on and atlas_sz > 0
@@ -299,13 +299,13 @@ func compute_sun_transform(sun_offset: Vector3, focus_pos: Vector3) -> Transform
 	return Transform3D(light_basis, focus_pos + sun_offset)
 
 
-func resolve_sky_color(lighting_mode: String, physics_config: SceneTypes.PhysicsConfigData) -> Color:
+func resolve_sky_color(lighting_mode: String, visuals: SceneTypes.VisualsConfigData) -> Color:
 	var mode: String = normalize_mode(lighting_mode)
 	var preset: LightingPresetData = get_preset(mode)
-	if physics_config == null:
+	if visuals == null:
 		return preset.default_sky_color
 
-	var raw_hex: String = physics_config.visual_sky_color
+	var raw_hex: String = visuals.sky_color
 	var parsed: Color = Color.from_string(raw_hex, preset.default_sky_color)
 	if mode != "day" and raw_hex.to_upper() == DEFAULT_DAY_SKY_HEX:
 		return preset.default_sky_color
@@ -316,13 +316,13 @@ func resolve_sky_color(lighting_mode: String, physics_config: SceneTypes.Physics
 	return parsed
 
 
-func resolve_ocean_color(lighting_mode: String, physics_config: SceneTypes.PhysicsConfigData) -> Color:
+func resolve_surface_color(lighting_mode: String, visuals: SceneTypes.VisualsConfigData) -> Color:
 	var mode: String = normalize_mode(lighting_mode)
 	var preset: LightingPresetData = get_preset(mode)
-	if physics_config == null:
+	if visuals == null:
 		return preset.default_ocean_color
 
-	var raw_hex: String = physics_config.visual_ocean_color
+	var raw_hex: String = visuals.surface_color
 	var parsed: Color = Color.from_string(raw_hex, preset.default_ocean_color)
 	if mode != "day" and raw_hex.to_upper() == DEFAULT_DAY_OCEAN_HEX:
 		return preset.default_ocean_color
