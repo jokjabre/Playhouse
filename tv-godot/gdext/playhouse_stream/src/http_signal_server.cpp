@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -19,6 +20,16 @@
 namespace playhouse::stream {
 
 namespace {
+
+constexpr int kMaxConcurrentClients = 16;
+constexpr int kClientReadDeadlineMs = 3000;
+constexpr int kClientPollSliceMs = 100;
+constexpr int kClientSendTimeoutSec = 5;
+
+struct ClientCounterGuard {
+  std::atomic<int>& counter;
+  ~ClientCounterGuard() { counter.fetch_sub(1); }
+};
 
 std::string resolve_session_token(const HttpRequest& req) {
   auto it = req.headers.find("x-session-token");
@@ -102,12 +113,24 @@ void HttpSignalServer::stop() {
     listen_fd_ = -1;
   }
 #endif
+  // Wait briefly for detached client workers to exit before callbacks_ is destroyed.
+  for (int i = 0; i < 200 && active_clients_.load() > 0; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
   bound_port_.store(0);
 }
 
 HttpResponse HttpSignalServer::dispatch_request(const HttpRequest& req) const {
   if (req.method == "OPTIONS") {
     return HttpResponse{204, "No Content", "text/plain", "", {}};
+  }
+
+  if (req.method == "HEAD") {
+    HttpRequest get_req = req;
+    get_req.method = "GET";
+    HttpResponse resp = dispatch_request(get_req);
+    resp.head_only = true;
+    return resp;
   }
 
   if (req.method == "GET" && req.path == "/api/stream/info") {
@@ -258,24 +281,49 @@ void HttpSignalServer::accept_loop() {
     const int client_fd = ::accept(listen_fd_, reinterpret_cast<struct sockaddr*>(&cli), &cli_len);
     if (client_fd < 0) continue;
 
-    handle_client_fd(client_fd);
-    ::close(client_fd);
+    if (active_clients_.load() >= kMaxConcurrentClients) {
+      handle_client_fd(client_fd);
+      ::close(client_fd);
+      continue;
+    }
+
+    active_clients_.fetch_add(1);
+    std::thread([this, client_fd]() {
+      ClientCounterGuard guard{active_clients_};
+      handle_client_fd(client_fd);
+      ::close(client_fd);
+    }).detach();
   }
 #endif
 }
 
 void HttpSignalServer::handle_client_fd(int client_fd) {
 #if defined(__linux__) || defined(__APPLE__)
+  struct timeval snd_tv{};
+  snd_tv.tv_sec = kClientSendTimeoutSec;
+  snd_tv.tv_usec = 0;
+  ::setsockopt(client_fd, SOL_SOCKET, SO_SNDTIMEO, &snd_tv, sizeof(snd_tv));
+
   std::string raw;
   raw.reserve(4096);
   char buf[4096];
   size_t expected_total = 0;
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(kClientReadDeadlineMs);
 
-  while (raw.size() < 262144) {
+  while (raw.size() < 262144 && !stop_requested_.load()) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= deadline) break;
+    const auto remaining_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+    const int wait_ms = static_cast<int>(std::min<int64_t>(kClientPollSliceMs, std::max<int64_t>(1, remaining_ms)));
+
     struct pollfd pfd{};
     pfd.fd = client_fd;
     pfd.events = POLLIN;
-    if (::poll(&pfd, 1, 500) <= 0) break;
+    const int pr = ::poll(&pfd, 1, wait_ms);
+    if (pr < 0) break;
+    if (pr == 0) continue;
     const ssize_t n = ::recv(client_fd, buf, sizeof(buf), 0);
     if (n <= 0) break;
     raw.append(buf, static_cast<size_t>(n));
@@ -296,6 +344,9 @@ void HttpSignalServer::handle_client_fd(int client_fd) {
     }
     if (expected_total > 0 && raw.size() >= expected_total) break;
   }
+
+  // Silently close idle / speculative preconnect sockets that never sent bytes.
+  if (raw.empty()) return;
 
   const auto req = parse_http_request(raw);
   const HttpResponse resp = req.has_value()

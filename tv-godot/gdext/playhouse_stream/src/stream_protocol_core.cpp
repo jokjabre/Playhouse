@@ -547,7 +547,10 @@ std::string serialize_http_response(const HttpResponse& resp) {
   for (const auto& [k, v] : resp.headers) {
     oss << k << ": " << v << "\r\n";
   }
-  oss << "\r\n" << resp.body;
+  oss << "\r\n";
+  if (!resp.head_only) {
+    oss << resp.body;
+  }
   return oss.str();
 }
 

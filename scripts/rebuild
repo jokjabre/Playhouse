@@ -107,9 +107,70 @@ parse_args() {
   done
 }
 
+load_env_file() {
+  local env_file="$1"
+  if [[ ! -f "${env_file}" ]]; then
+    return 0
+  fi
+  local loaded=0
+  local raw_line="" key="" val=""
+  while IFS= read -r raw_line || [[ -n "${raw_line}" ]]; do
+    raw_line="${raw_line%$'\r'}"
+    # Skip empty lines and comments
+    if [[ -z "${raw_line//[[:space:]]/}" || "${raw_line}" =~ ^[[:space:]]*# ]]; then
+      continue
+    fi
+    # Strip optional leading "export "
+    if [[ "${raw_line}" =~ ^[[:space:]]*export[[:space:]]+(.+)$ ]]; then
+      raw_line="${BASH_REMATCH[1]}"
+    fi
+    if [[ "${raw_line}" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=(.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      val="${BASH_REMATCH[2]}"
+      # Trim leading whitespace on value
+      val="${val#"${val%%[![:space:]]*}"}"
+      # Strip matching surrounding quotes if present
+      if [[ "${#val}" -ge 2 && "${val:0:1}" == '"' && "${val: -1}" == '"' ]]; then
+        val="${val:1:${#val}-2}"
+      elif [[ "${#val}" -ge 2 && "${val:0:1}" == "'" && "${val: -1}" == "'" ]]; then
+        val="${val:1:${#val}-2}"
+      fi
+      # Keep caller's already-set non-empty environment value (shell > .env.local > .env)
+      if [[ -z "${!key:-}" && -n "${val}" ]]; then
+        export "${key}=${val}"
+        loaded=$((loaded + 1))
+      fi
+    fi
+  done < "${env_file}"
+  if [[ "${loaded}" -gt 0 ]]; then
+    echo "==> Loaded ${loaded} variable(s) from $(basename "${env_file}")."
+  fi
+}
+
+load_env_files() {
+  load_env_file "${REPO_ROOT}/.env.local"
+  load_env_file "${REPO_ROOT}/.env"
+}
+
 run_as_user() {
   if [[ "${EUID}" -eq 0 && -n "${SUDO_USER:-}" ]]; then
-    sudo -u "${SUDO_USER}" -- env "PATH=${PATH}" "DISPLAY=${DISPLAY:-}" "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}" "$@"
+    local env_args=("PATH=${PATH}" "DISPLAY=${DISPLAY:-}" "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}")
+    local var=""
+    for var in \
+      PLAYHOUSE_FIREBASE_API_KEY \
+      PLAYHOUSE_FIREBASE_PROJECT_ID \
+      PLAYHOUSE_FIREBASE_AUTH_DOMAIN \
+      PLAYHOUSE_FIREBASE_APP_ID \
+      VITE_FIREBASE_API_KEY \
+      VITE_FIREBASE_PROJECT_ID \
+      VITE_FIREBASE_AUTH_DOMAIN \
+      VITE_FIREBASE_APP_ID \
+      PLAYHOUSE_REMOTE_BASE_URL; do
+      if [[ -n "${!var:-}" ]]; then
+        env_args+=("${var}=${!var}")
+      fi
+    done
+    sudo -u "${SUDO_USER}" -- env "${env_args[@]}" "$@"
   else
     "$@"
   fi
@@ -330,6 +391,7 @@ run_web_dev_server() {
 main() {
   parse_args "$@"
   cd "${REPO_ROOT}"
+  load_env_files
   trap cleanup INT TERM EXIT
 
   if [[ "${BUILD_WEB}" == "true" || "${BUILD_HOST}" == "true" || "${BUILD_RECEIVER}" == "true" ]]; then

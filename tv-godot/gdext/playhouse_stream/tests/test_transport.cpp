@@ -10,6 +10,13 @@
 
 #include <rtc/rtc.hpp>
 
+#if defined(__linux__) || defined(__APPLE__)
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 using namespace playhouse::stream;
 
 int main() {
@@ -148,10 +155,78 @@ int main() {
   assert(replace_sdp.find("a=sendonly") != std::string::npos);
   assert(replace_sdp.find("102") != std::string::npos);
 
+  // 3) Live TCP socket tests: HEAD response & idle preconnect does not block or emit 400
+#if defined(__linux__) || defined(__APPLE__)
+  auto connect_loopback = [](uint16_t port) -> int {
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    assert(fd >= 0);
+    struct sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    assert(::connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0);
+    return fd;
+  };
+
+  auto read_all_with_timeout = [](int fd, int timeout_ms) -> std::string {
+    struct timeval tv{};
+    tv.tv_sec = timeout_ms / 1000;
+    tv.tv_usec = (timeout_ms % 1000) * 1000;
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    std::string out;
+    char buf[1024];
+    while (true) {
+      const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+      if (n <= 0) break;
+      out.append(buf, static_cast<size_t>(n));
+    }
+    return out;
+  };
+
+  const uint16_t port = http.bound_port();
+  assert(port > 0);
+
+  // HEAD /api/stream/info returns 200 OK with Content-Length and empty body
+  {
+    const int fd = connect_loopback(port);
+    const std::string req = "HEAD /api/stream/info HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    assert(::send(fd, req.data(), req.size(), 0) == static_cast<ssize_t>(req.size()));
+    const std::string resp = read_all_with_timeout(fd, 1500);
+    ::close(fd);
+    assert(resp.find("HTTP/1.1 200 OK") == 0);
+    assert(resp.find("Content-Length:") != std::string::npos);
+    const size_t body_pos = resp.find("\r\n\r\n");
+    assert(body_pos != std::string::npos);
+    assert(resp.substr(body_pos + 4).empty());
+  }
+
+  // Idle 0-byte preconnect socket must NOT block a concurrent GET /api/stream/info
+  // and must NOT receive a 400 Bad Request when closed.
+  {
+    const int idle_fd = connect_loopback(port);
+    const int get_fd = connect_loopback(port);
+    const auto t0 = std::chrono::steady_clock::now();
+    const std::string req = "GET /api/stream/info HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    assert(::send(get_fd, req.data(), req.size(), 0) == static_cast<ssize_t>(req.size()));
+    const std::string get_resp = read_all_with_timeout(get_fd, 1500);
+    const auto elapsed_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
+            .count();
+    ::close(get_fd);
+    assert(get_resp.find("HTTP/1.1 200 OK") == 0);
+    assert(get_resp.find("\"hostId\":\"ph-loop\"") != std::string::npos);
+    assert(elapsed_ms < 1000);
+
+    const std::string idle_resp = read_all_with_timeout(idle_fd, 3500);
+    ::close(idle_fd);
+    assert(idle_resp.empty());
+  }
+#endif
+
   http.stop();
   host_rtc.close_active_session();
 
-  std::cout << "PASS: test_transport (SDP offer/answer loopback + session token + busy 409 + unified replace)"
+  std::cout << "PASS: test_transport (SDP offer/answer loopback + session token + busy 409 + unified replace + concurrent HTTP/HEAD)"
             << std::endl;
   return 0;
 }

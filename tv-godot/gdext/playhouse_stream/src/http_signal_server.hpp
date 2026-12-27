@@ -46,6 +46,7 @@ class HttpSignalServer {
   std::atomic<bool> running_{false};
   std::atomic<bool> stop_requested_{false};
   std::atomic<uint16_t> bound_port_{0};
+  std::atomic<int> active_clients_{0};
   int listen_fd_ = -1;
   std::string static_dir_;
   SignalServerCallbacks callbacks_;

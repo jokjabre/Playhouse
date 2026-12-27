@@ -32,10 +32,12 @@ void configure_encoder_options(AVCodecContext* ctx, const char* name) {
     av_opt_set(ctx->priv_data, "tune", "ll", 0);
     av_opt_set(ctx->priv_data, "rc", "cbr", 0);
     av_opt_set(ctx->priv_data, "zerolatency", "1", 0);
+    av_opt_set(ctx->priv_data, "delay", "0", 0);
+    av_opt_set(ctx->priv_data, "no-scenecut", "1", 0);
     av_opt_set(ctx->priv_data, "bf", "0", 0);
     av_opt_set(ctx->priv_data, "forced-idr", "1", 0);
     av_opt_set(ctx->priv_data, "repeat-headers", "1", 0);
-    av_opt_set(ctx->priv_data, "intra-refresh", "1", 0);
+    av_opt_set(ctx->priv_data, "intra-refresh", "0", 0);
   } else if (enc == "h264_qsv") {
     av_opt_set(ctx->priv_data, "preset", "veryfast", 0);
     av_opt_set(ctx->priv_data, "look_ahead", "0", 0);
@@ -234,6 +236,9 @@ void VideoEncoder::worker_loop() {
 
     auto slot = ring_.pop(true);
     if (!slot.has_value()) continue;
+    if (need_reconfig) {
+      slot->force_idr = true;
+    }
 
     units.clear();
     if (encode_frame_internal(*slot, units) && on_packet_) {

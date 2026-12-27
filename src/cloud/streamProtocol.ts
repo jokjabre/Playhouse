@@ -359,3 +359,16 @@ export function isMixedContentHttpTarget(targetUrl: string, pageProtocol: string
     return false;
   }
 }
+
+export function getDefaultStreamPresetForViewport(
+  screenWidth: number,
+  screenHeight: number,
+  devicePixelRatio = 1,
+): StreamQualityPreset {
+  if (!Number.isFinite(screenWidth) || !Number.isFinite(screenHeight) || screenWidth <= 0 || screenHeight <= 0) {
+    return '1080p60';
+  }
+  const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 1 ? devicePixelRatio : 1;
+  const maxPhysicalDim = Math.max(screenWidth, screenHeight) * dpr;
+  return maxPhysicalDim < 1440 ? '720p60' : '1080p60';
+}

@@ -99,6 +99,7 @@ export {
   STREAM_PRESET_PROFILES,
   STREAM_PROTOCOL_VERSION,
   STREAM_QUALITY_PRESETS,
+  getDefaultStreamPresetForViewport,
   normalizeStreamQualityPreset,
   parseStreamControlMessage,
   parseStreamDiscoveryBeacon,

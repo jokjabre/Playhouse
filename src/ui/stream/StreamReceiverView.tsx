@@ -23,6 +23,7 @@ import {
   type StreamHostInfo,
   type StreamQualityPreset,
   type StreamViewerTransportKind,
+  getDefaultStreamPresetForViewport,
   resolveStreamTarget,
 } from '../../cloud';
 
@@ -56,7 +57,14 @@ export function StreamReceiverView({ initialRoomCode }: StreamReceiverViewProps)
     const parsed = resolveStreamTarget(initialRoomCode);
     return parsed ? initialRoomCode.trim() : '';
   });
-  const [preset, setPreset] = useState<StreamQualityPreset>('1080p60');
+  const [preset, setPreset] = useState<StreamQualityPreset>(() => {
+    if (typeof window === 'undefined' || !window.screen) return '1080p60';
+    return getDefaultStreamPresetForViewport(
+      window.screen.width,
+      window.screen.height,
+      window.devicePixelRatio,
+    );
+  });
   const [status, setStatus] = useState<LanStreamStatus>('idle');
   const [statusMsg, setStatusMsg] = useState('');
   const [stats, setStats] = useState<LanStreamStats | null>(null);

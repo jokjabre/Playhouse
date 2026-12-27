@@ -1,10 +1,15 @@
 #include "lan_discovery.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #if defined(__linux__) || defined(__APPLE__)
 #include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -17,6 +22,31 @@ namespace {
 
 constexpr const char* kMdnsMulticastIp = "224.0.0.251";
 constexpr uint16_t kMdnsPort = 5353;
+
+#if defined(__linux__) || defined(__APPLE__)
+std::vector<struct in_addr> collect_broadcast_ipv4_addrs() {
+  std::vector<struct in_addr> addrs;
+  struct in_addr limited{};
+  inet_pton(AF_INET, "255.255.255.255", &limited);
+  addrs.push_back(limited);
+
+  struct ifaddrs* ifaddr = nullptr;
+  if (::getifaddrs(&ifaddr) != 0) return addrs;
+  for (auto* ifa = ifaddr; ifa != nullptr; ifa = ifa->ifa_next) {
+    if (!ifa->ifa_broadaddr || ifa->ifa_broadaddr->sa_family != AF_INET) continue;
+    if ((ifa->ifa_flags & IFF_UP) == 0 || (ifa->ifa_flags & IFF_LOOPBACK) != 0) continue;
+    if ((ifa->ifa_flags & IFF_BROADCAST) == 0) continue;
+    const auto* sin = reinterpret_cast<const struct sockaddr_in*>(ifa->ifa_broadaddr);
+    if (sin->sin_addr.s_addr == 0) continue;
+    const bool exists = std::any_of(addrs.begin(), addrs.end(), [&](const struct in_addr& a) {
+      return a.s_addr == sin->sin_addr.s_addr;
+    });
+    if (!exists) addrs.push_back(sin->sin_addr);
+  }
+  ::freeifaddrs(ifaddr);
+  return addrs;
+}
+#endif
 
 } // namespace
 
@@ -88,8 +118,11 @@ void LanDiscovery::run_loop() {
       const BeaconInfo info = info_provider_();
       if (bcast_fd >= 0) {
         const std::string json = serialize_beacon_json(info);
-        ::sendto(bcast_fd, json.data(), json.size(), 0,
-                 reinterpret_cast<struct sockaddr*>(&bcast_dst), sizeof(bcast_dst));
+        for (const auto& baddr : collect_broadcast_ipv4_addrs()) {
+          bcast_dst.sin_addr = baddr;
+          ::sendto(bcast_fd, json.data(), json.size(), 0,
+                   reinterpret_cast<struct sockaddr*>(&bcast_dst), sizeof(bcast_dst));
+        }
       }
       if (mdns_fd >= 0) {
         const auto pkt = build_mdns_announce_packet(info);

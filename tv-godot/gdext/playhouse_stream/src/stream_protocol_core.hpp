@@ -114,6 +114,7 @@ struct HttpResponse {
   std::string content_type = "application/json";
   std::string body;
   std::map<std::string, std::string> headers;
+  bool head_only = false;
 };
 
 struct HostConfig {

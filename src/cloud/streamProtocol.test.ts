@@ -5,6 +5,7 @@ import {
   STREAM_HTTP_PORT,
   STREAM_PROTOCOL_VERSION,
   normalizeStreamQualityPreset,
+  getDefaultStreamPresetForViewport,
   isMixedContentHttpTarget,
   parseFirestoreStreamAnswer,
   parseFirestoreStreamHost,
@@ -211,4 +212,10 @@ test('Firestore stream signaling parsers and mixed-content helper', () => {
   assert.equal(isMixedContentHttpTarget('http://127.0.0.1:9480', 'https:'), false);
   assert.equal(isMixedContentHttpTarget('https://host.example.com', 'https:'), false);
   assert.equal(isMixedContentHttpTarget('http://192.168.0.11:9480', 'http:'), false);
+
+  assert.equal(getDefaultStreamPresetForViewport(1024, 600, 1), '720p60');
+  assert.equal(getDefaultStreamPresetForViewport(1280, 720, 1), '720p60');
+  assert.equal(getDefaultStreamPresetForViewport(1920, 1080, 1), '1080p60');
+  assert.equal(getDefaultStreamPresetForViewport(800, 480, 2), '1080p60');
+  assert.equal(getDefaultStreamPresetForViewport(Number.NaN, 0), '1080p60');
 });
