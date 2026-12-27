@@ -18,12 +18,13 @@ tail, and roof aligned to this envelope lets shared wheels, headlights,
 taillights, exhaust flames, contact shadows, and roof lightbars attach
 cleanly without per-chassis branches inside `CarMeshBuilder.update_pack()`.
 
-### Low-Poly Budget
+### Model Complexity & Host Headroom
 
-Target hardware is Android TV (Mobile Vulkan) and WebGL2
-(`gl_compatibility`) with multi-car packs. Keep per-chassis meshes
-low-poly and avoid shipping un-decimated high-poly models into the
-batched pack renderer.
+Native hosts run on capable PC and mobile hardware (streaming to thin
+TV receivers), so legacy Android TV low-poly ceilings no longer apply.
+Richer geometry, shaders, and visual effects are welcome; only avoid
+needlessly bloated, un-decimated raw meshes inside batched multi-car
+packs when they add zero visual gain.
 
 ### Non-Coplanar Layering & Wheel-Arch Clearance
 
@@ -110,8 +111,7 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
 - Require `.glb` (glTF 2.0); never rely on raw `.fbx` in Godot
   headless pipelines.
 - Pre-process external models to match the shared coordinate frame,
-  envelope, low-poly budget, `UV2` material tagging, and top/side UV
-  layout.
+  envelope, `UV2` material tagging, and top/side UV layout.
 - **Surface sanitization quirk:** Godot's glTF importer emits multiple
   surfaces, tangents, or embedded materials that conflict with
   `CarMeshBuilder`'s `MultiMesh` + `material_override` pipeline.
@@ -339,13 +339,12 @@ Derived TS and GDScript modules read directly from
 
 - Author architectural room shells and track-aligned terrain as merged
   procedural `ArrayMesh` geometry, repeated scenery/clutter as
-  `MultiMeshInstance3D` batches, and hero landmarks as low-poly `.glb`
+  `MultiMeshInstance3D` batches, and hero landmarks as `.glb`
   / `.tscn` assets under `tv-godot/assets/props/`.
 - Load hero props via `PropBatchHelper.instantiate_prop(...)` so
   imported surfaces automatically receive `world_prop.gdshader` and
   inherit camera sightline see-through cutouts.
 - Wire every `EnvironmentProvider` into `RenderQualityProfile` detail
-  tiers via `PropBatchHelper.apply_detail_tier(...)`, keep location
-  draw calls and triangle counts tight for Android TV, and avoid
+  tiers via `PropBatchHelper.apply_detail_tier(...)` and avoid
   per-frame heap allocations inside `update_environment()` /
   `update_rig()`.

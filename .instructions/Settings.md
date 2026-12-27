@@ -36,7 +36,6 @@ Consolidate duplicates into the canonical surface instead.
   setters back-to-back.
 - Siren pulses have one source of truth through `ShowDirector`. Do not mutate
   `sirenMode` on a conflicting timer.
-- Respect `RenderQualityProfile.max_active_cars` tier caps.
 - Remove obsolete legacy fields when replacing a contract cleanly
   (update `contracts/`, `src/`, and `tv-godot/` together in one change).
 

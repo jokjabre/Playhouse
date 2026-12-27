@@ -9,8 +9,8 @@ theme, or toy box kit), or a complete **Scene** combining them.
 Follow `.agents/skills/draft/SKILL.md` for questioning mode (`deep` /
 `conversational`) and the Draft → Agree → Save lifecycle.
 
-Hard constraints on every fragment: **performance** (zero-GC 120 Hz
-Godot physics, batched rendering, low-end quality-tier car caps) and
+Hard constraints on every fragment: **clean runtime hygiene** (zero-GC
+120 Hz Godot physics, sensible batching for repeated props) and
 **visual identity / quality**. Do not preserve legacy v1/v2 compatibility
 cruft if a cleaner design exists.
 

@@ -1,9 +1,8 @@
 # Playhouse TV (Godot 4.4) Engineering Rules
 
 `tv-godot/` is the single 3D engine for Linux PC Host, Android TV, and Web PWA.
-Follow these conventions so the TV client stays modular,
-deterministic, headless-testable, and smoothly runnable at 60 FPS
-on Android TV hardware.
+Follow these conventions so the host engine stays modular,
+deterministic, headless-testable, and smooth at 60 FPS.
 
 Project knowledgebase: [.instructions/Knowledgebase.md](../.instructions/Knowledgebase.md).
 Read it before designing vehicles/assets, modifying
@@ -54,28 +53,24 @@ single-responsibility layers:
   - Dispatch user actions through `src/app/`.
   - Read sanitized snapshots/HUD models.
 
-## 2. TV Performance Budget
+## 2. Rendering & Simulation Hygiene
 
-Target hardware: Android TV
-(Amlogic / MediaTek / Tegra SoCs, 1080p–4K output).
+Target host hardware: capable PC and mobile devices streaming to thin
+TV receivers (`apps/android-receiver/`) plus Web PWA. Legacy low-end
+Android TV SoC GPU/draw-call ceilings no longer constrain visual
+fidelity or effect complexity.
 
 - **Renderer:** Mobile Vulkan
   (`rendering/renderer/rendering_method = "mobile"`).
-- **Draw Calls:** Keep scene draw calls < 50 per frame.
-  - Batch repeated props, fences, pillars, trees, and particles
-    with `MultiMeshInstance3D`.
-  - Combine static track geometry into `ArrayMesh` surfaces.
-- **Anti-Aliasing & Resolution:**
-  - Default project MSAA off (`msaa_3d = 0`); let
-    `RenderQualityProfile` enable `Viewport.MSAA_2X` only on native
-    desktop `ultra`/`high`/`balanced` tiers and keep
-    `Viewport.MSAA_DISABLED` across every tier (including Ultra) on
-    mobile TV, WebGL2 `gl_compatibility`, software GPUs, and
-    `performance`/`ultra-low` tiers.
+- **Batching Hygiene:**
+  - Prefer `MultiMeshInstance3D` for large counts of repeated props,
+    fences, pillars, trees, and particles, and `ArrayMesh` for static
+    track chunks where it keeps scene trees clean.
+- **UI & Viewport Scaling:**
   - Decouple 4K-crisp UI (`canvas_items` stretch at
     1920x1080 base).
-  - Use dynamic 3D viewport resolution scaling
-    (`Viewport.scaling_3d_scale`) when frame times approach budget.
+  - Let `RenderQualityProfile` manage per-tier MSAA and resolution
+    scaling rather than hardcoding global overrides.
 - **Zero Per-Frame Allocations in Hot Loops:**
   - Do not allocate new `Array`, `Dictionary`, or `RefCounted`
     objects inside `_physics_process`, `_process`, or core

@@ -17,7 +17,7 @@
 - **Propagation & Opt-In Checklist:**
   - [ ] Tagged cleanly so Events filtering by Visual Car Tags auto-pick it when appropriate.
   - [ ] Updated `tv-godot/assets/contracts/scene-catalog.json` (`chassis[]`), `scene.schema.json`, and `src/types/index.ts` (verified by `scripts/check-parity.mjs`).
-  - [ ] Fits MultiMesh / shader batching budget.
+  - [ ] Fits the vehicle rendering pipeline (shared MultiMesh shader or dedicated model path).
 
 ---
 
@@ -59,7 +59,7 @@
 <1–2 sentence audio character and material feel.>
 
 - **Clip Set:** Pre-baked WAV bank matching `SoundPackRegistry.ALL_CLIP_KEYS`.
-- **Audio Budget:** Lightweight mono/short loops suitable for TV & Web/WASM download size.
+- **Audio Assets:** Clean WAV clips suitable for Host & Web/WASM packaging.
 - **New Bricks Needed:** None
 - **Propagation & Opt-In Checklist:**
   - [ ] Updated `tv-godot/assets/contracts/scene-catalog.json` (`soundPacks[]`).

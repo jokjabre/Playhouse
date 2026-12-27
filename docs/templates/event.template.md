@@ -11,7 +11,7 @@
 - **Track Width:** `any`
 - **Elevation:** `any`
 - **Finale:** `any` *(fallback: `water-splash`)*
-- **Car Count:** `1..16` *(keep minimum `<= 8` for low-end quality-tier car caps)*
+- **Car Count:** `1..16`
 - **Cast Groups:** `all` — Visual: `any` *(quota: `1`, `1..3`, `min 1, share 1`, or `rest`)*
 
 ## Rules (Overrides from Standard Pack Race)

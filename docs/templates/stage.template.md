@@ -42,4 +42,4 @@
 - [ ] Checked existing **Finales** for native vs. adaptive binding on this Stage (flag any `unverified` rigs for live testing).
 - [ ] Checked existing **Events** with explicit Stage/Topology/Elevation rules for opt-in/out.
 - [ ] Updated `tv-godot/assets/contracts/scene-catalog.json` (`stages[]` and any promoted capabilities).
-- [ ] Performance budget checked (batched MultiMesh props, mobile/TV shader cost).
+- [ ] Runtime hygiene checked (batched MultiMesh for repeated props, zero per-frame hot-loop allocations).
