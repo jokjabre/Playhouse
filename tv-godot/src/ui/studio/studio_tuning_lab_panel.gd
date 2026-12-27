@@ -610,10 +610,10 @@ func _add_slider_item(parent: VBoxContainer, spec: Dictionary) -> void:
 	row.title_label.custom_minimum_size = Vector2(138.0, 0.0)
 	row.title_label.add_theme_font_size_override("font_size", 13)
 	row.title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	row.title_label.tooltip_text = hint
+	ToyboxWidgets.ToyTooltip.attach(row.title_label, hint)
 	row.btn_minus.custom_minimum_size = Vector2(26.0, 28.0)
 	row.btn_plus.custom_minimum_size = Vector2(26.0, 28.0)
-	row.slider.tooltip_text = hint
+	ToyboxWidgets.ToyTooltip.attach(row.slider, hint)
 	row.val_label.custom_minimum_size = Vector2(88.0, 0.0)
 	row.val_label.add_theme_font_size_override("font_size", 12)
 	row.val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -642,8 +642,8 @@ func _add_toggle_item(parent: VBoxContainer, spec: Dictionary) -> void:
 	var row := ToyboxWidgets.ToyToggleRow.new(str(spec["label"]), def_v)
 	row.custom_minimum_size = Vector2(0.0, 40.0)
 	row.title_label.add_theme_font_size_override("font_size", 13)
-	row.title_label.tooltip_text = hint
-	row.check_btn.tooltip_text = hint
+	ToyboxWidgets.ToyTooltip.attach(row.title_label, hint)
+	ToyboxWidgets.ToyTooltip.attach(row.check_btn, hint)
 	row.toggled.connect(func(pressed: bool) -> void:
 		if _syncing:
 			return

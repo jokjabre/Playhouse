@@ -284,6 +284,19 @@ Derived TS and GDScript modules read directly from
   focus-neighbor wiring helpers (`FocusHelper`) with `is_inside_tree()`
   so controls built during `_init()` do not emit tree errors before
   entering the `SceneTree`.
+- **Web tooltips & icon glyphs (`ToyboxWidgets.ToyTooltip`, `tv-godot/assets/icons/`):**
+  In Godot 4.4 Web release builds, native `Control.tooltip_text` spawns
+  an embedded `PopupPanel` on `root:<Window>` whose teardown triggers an
+  engine-internal `tree_exited` disconnect error, and Web WASM has no
+  system fallback font for symbol glyphs missing from `Nunito[wght].ttf`.
+  Use `ToyboxWidgets.ToyTooltip.attach(...)` instead of `tooltip_text`,
+  and SVG icons in `tv-godot/assets/icons/` instead of Unicode symbols.
+- **Global hotkey guard around text inputs (`main.gd._input`):**
+  Because `main.gd._input()` runs before GUI controls consume keystrokes,
+  keep keyboard shortcut dispatch (`_hotkey_handlers`) gated on
+  `_is_text_input_focused()` (`LineEdit` / `TextEdit`) so typing in
+  search, seed, or rename inputs never triggers playback or navigation
+  shortcuts.
 
 ## 5. World Building Prop Pipeline & Export Templates
 

@@ -13,6 +13,7 @@ const KEY_AUTO_HIDE_HUD: String = "autoHideHud"
 const KEY_AUTO_VARIETY: String = "autoVariety"
 const KEY_TOUCH_DRIVE_MODE: String = "touchDriveMode"
 const KEY_ADVANCED_TUNING_UNLOCKED: String = "advancedTuningUnlocked"
+const KEY_AUDIO_MUTED: String = "audioMuted"
 const KEY_LAST_SCENE_ID: String = "lastSceneId"
 const KEY_STREAM_PRESET: String = "streamPreset"
 
@@ -66,7 +67,7 @@ func load_prefs() -> Dictionary:
 			if is_finite(f_cap):
 				_data[KEY_FPS_CAP] = TvPerfScaler.normalize_fps_cap(int(round(f_cap)))
 
-	for bool_key in [KEY_PIN_FPS, KEY_AUTO_HIDE_HUD, KEY_AUTO_VARIETY, KEY_ADVANCED_TUNING_UNLOCKED]:
+	for bool_key in [KEY_PIN_FPS, KEY_AUTO_HIDE_HUD, KEY_AUTO_VARIETY, KEY_ADVANCED_TUNING_UNLOCKED, KEY_AUDIO_MUTED]:
 		if raw.has(bool_key) and raw[bool_key] is bool:
 			_data[bool_key] = bool(raw[bool_key])
 
@@ -198,6 +199,14 @@ func get_advanced_tuning_unlocked(fallback: bool = false) -> bool:
 
 func set_advanced_tuning_unlocked(unlocked: bool) -> bool:
 	return _set_bool_pref(KEY_ADVANCED_TUNING_UNLOCKED, unlocked)
+
+
+func get_audio_muted(fallback: bool = false) -> bool:
+	return _get_bool_pref(KEY_AUDIO_MUTED, fallback)
+
+
+func set_audio_muted(muted: bool) -> bool:
+	return _set_bool_pref(KEY_AUDIO_MUTED, muted)
 
 
 func get_last_scene_id(fallback: String = "") -> String:

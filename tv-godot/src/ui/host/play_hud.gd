@@ -5,6 +5,7 @@ class_name PlayHud extends Control
 signal favorite_toggled()
 signal stream_status_pressed()
 signal remote_status_pressed()
+signal mute_toggled()
 signal fullscreen_pressed()
 signal settings_pressed()
 signal deck_pressed()
@@ -36,6 +37,7 @@ const DRIVE_SHORT_LABELS: Dictionary = {
 var _controls_visible: bool = true
 var _is_paused: bool = false
 var _is_favorite: bool = false
+var _is_muted: bool = false
 var _has_emergency: bool = false
 var _pin_fps: bool = false
 var _stream_available: bool = false
@@ -55,6 +57,7 @@ var _fps_badge: PanelContainer = null
 var _fps_label: Label = null
 var _stream_btn: ToyboxWidgets.ToyButton = null
 var _remote_btn: ToyboxWidgets.ToyButton = null
+var _mute_btn: ToyboxWidgets.ToyButton = null
 var _fullscreen_btn: ToyboxWidgets.ToyButton = null
 var _settings_btn: ToyboxWidgets.ToyButton = null
 
@@ -83,6 +86,7 @@ func _init() -> void:
 	ToyboxTheme.apply_to_control(self)
 	_build_layout()
 	_refresh_favorite_button()
+	_refresh_mute_button()
 	_refresh_pause_button()
 	_refresh_siren_visibility()
 
@@ -96,7 +100,8 @@ func update_scene_summary(
 	scene: Variant,
 	is_paused: bool,
 	is_favorite: bool,
-	has_emergency: bool
+	has_emergency: bool,
+	effective_camera_mode: String = ""
 ) -> void:
 	_is_paused = is_paused
 	_is_favorite = is_favorite
@@ -139,11 +144,19 @@ func update_scene_summary(
 	if _show_pill != null:
 		_show_pill.visible = _controls_visible or is_paused
 
+	if not effective_camera_mode.is_empty():
+		cam_mode = effective_camera_mode
+
 	_refresh_favorite_button()
 	_refresh_pause_button()
 	_refresh_camera_button(cam_mode)
 	_refresh_speed_button(sim_speed)
 	_refresh_siren_visibility()
+
+
+func set_muted(muted: bool) -> void:
+	_is_muted = muted
+	_refresh_mute_button()
 
 
 func set_drive_mode_label(drive_mode: String) -> void:
@@ -254,6 +267,10 @@ func set_controls_visible(vis: bool) -> void:
 		_show_pill.mouse_filter = Control.MOUSE_FILTER_STOP if _show_pill.visible else Control.MOUSE_FILTER_IGNORE
 	if _remote_btn != null:
 		_remote_btn.visible = vis
+	if _btn_siren != null:
+		_btn_siren.visible = vis and _has_emergency
+	if _mute_btn != null:
+		_mute_btn.visible = vis
 	if _fullscreen_btn != null:
 		_fullscreen_btn.visible = vis
 	if _settings_btn != null:
@@ -262,6 +279,8 @@ func set_controls_visible(vis: bool) -> void:
 		_stream_btn.visible = vis and _stream_available
 	if _fps_badge != null:
 		_fps_badge.visible = _pin_fps
+	if not vis:
+		ToyboxWidgets.ToyTooltip.hide_active()
 	if not vis and is_inside_tree():
 		var vp := get_viewport()
 		var owner := vp.gui_get_focus_owner() if vp != null else null
@@ -317,10 +336,15 @@ func _build_show_pill(parent_row: HBoxContainer) -> void:
 	_show_pill = PanelContainer.new()
 	_show_pill.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_show_pill.mouse_filter = Control.MOUSE_FILTER_STOP
+	_show_pill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	ToyboxWidgets.ToyTooltip.attach(_show_pill, "Open Pick & Play")
 	_show_pill.add_theme_stylebox_override(
 		"panel",
 		ToyboxTheme.make_panel_style(ToyboxTheme.BG_CREAM, ToyboxTheme.BORDER_INK, 18, 3, 5)
 	)
+	_show_pill.gui_input.connect(_on_show_pill_gui_input)
+	_show_pill.mouse_entered.connect(_on_show_pill_hover.bind(true))
+	_show_pill.mouse_exited.connect(_on_show_pill_hover.bind(false))
 	parent_row.add_child(_show_pill)
 
 	var margin := MarginContainer.new()
@@ -384,7 +408,7 @@ func _build_show_pill(parent_row: HBoxContainer) -> void:
 	_fav_btn = ToyboxWidgets.ToyButton.make("", ToyboxTheme.BG_SKY, "star", ToyboxTheme.INK_DARK, 40.0)
 	_fav_btn.custom_minimum_size = Vector2(44.0, 40.0)
 	_fav_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_fav_btn.tooltip_text = "Favorite Scene"
+	ToyboxWidgets.ToyTooltip.attach(_fav_btn, "Favorite Scene")
 	_fav_btn.pressed.connect(func() -> void: favorite_toggled.emit())
 	hbox.add_child(_fav_btn)
 
@@ -414,6 +438,7 @@ func _make_chip_badge(parent_box: HBoxContainer, initial_text: String, bg: Color
 
 func _build_status_strip(parent_row: HBoxContainer) -> void:
 	var strip := HBoxContainer.new()
+	strip.custom_minimum_size = Vector2(0.0, 46.0)
 	strip.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	strip.add_theme_constant_override("separation", 8)
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -421,7 +446,7 @@ func _build_status_strip(parent_row: HBoxContainer) -> void:
 
 	_fps_badge = PanelContainer.new()
 	_fps_badge.visible = false
-	_fps_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_fps_badge.size_flags_vertical = Control.SIZE_FILL
 	_fps_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fps_sb := ToyboxTheme.make_panel_style(ToyboxTheme.BG_CREAM, ToyboxTheme.ACCENT_MINT, 14, 3, 3)
 	fps_sb.content_margin_left = 12.0
@@ -441,29 +466,47 @@ func _build_status_strip(parent_row: HBoxContainer) -> void:
 	_fps_label.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
 	_fps_badge.add_child(_fps_label)
 
-	_stream_btn = ToyboxWidgets.ToyButton.make("Stream Ready", ToyboxTheme.ACCENT_SKY, "wifi", Color.WHITE, 42.0)
+	_stream_btn = ToyboxWidgets.ToyButton.make("Stream Ready", ToyboxTheme.ACCENT_SKY, "wifi", Color.WHITE, 46.0)
 	_stream_btn.visible = false
-	_stream_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_stream_btn.size_flags_vertical = Control.SIZE_FILL
+	_stream_btn.add_theme_font_size_override("font_size", 15)
 	_stream_btn.pressed.connect(func() -> void: stream_status_pressed.emit())
 	strip.add_child(_stream_btn)
 
-	_remote_btn = ToyboxWidgets.ToyButton.make("Remote • ------", ToyboxTheme.BG_CREAM, "tv", ToyboxTheme.INK_DARK, 42.0)
-	_remote_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_remote_btn = ToyboxWidgets.ToyButton.make("Remote • ------", ToyboxTheme.BG_CREAM, "tv", ToyboxTheme.INK_DARK, 46.0)
+	_remote_btn.size_flags_vertical = Control.SIZE_FILL
+	_remote_btn.add_theme_font_size_override("font_size", 15)
 	_remote_btn.pressed.connect(func() -> void: remote_status_pressed.emit())
 	strip.add_child(_remote_btn)
 
-	_fullscreen_btn = ToyboxWidgets.ToyButton.make("⛶", ToyboxTheme.BG_CREAM, "", ToyboxTheme.INK_DARK, 42.0)
-	_fullscreen_btn.custom_minimum_size = Vector2(46.0, 42.0)
-	_fullscreen_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_fullscreen_btn.tooltip_text = "Toggle Fullscreen (F11)"
-	_fullscreen_btn.add_theme_font_size_override("font_size", 20)
+	_btn_siren = ToyboxWidgets.ToyButton.make("", ToyboxTheme.ACCENT_RED, "siren", Color.WHITE, 46.0)
+	_btn_siren.custom_minimum_size = Vector2(46.0, 46.0)
+	_btn_siren.size_flags_vertical = Control.SIZE_FILL
+	_btn_siren.focus_mode = Control.FOCUS_ALL
+	_btn_siren.visible = false
+	ToyboxWidgets.ToyTooltip.attach(_btn_siren, "Pulse Siren")
+	_btn_siren.pressed.connect(Callable(self, &"_emit_siren"))
+	strip.add_child(_btn_siren)
+	_action_buttons_by_id["siren"] = _btn_siren
+
+	_mute_btn = ToyboxWidgets.ToyButton.make("", ToyboxTheme.BG_CREAM, "volume_on", ToyboxTheme.INK_DARK, 46.0)
+	_mute_btn.custom_minimum_size = Vector2(46.0, 46.0)
+	_mute_btn.size_flags_vertical = Control.SIZE_FILL
+	ToyboxWidgets.ToyTooltip.attach(_mute_btn, "Mute Audio")
+	_mute_btn.pressed.connect(func() -> void: mute_toggled.emit())
+	strip.add_child(_mute_btn)
+
+	_fullscreen_btn = ToyboxWidgets.ToyButton.make("", ToyboxTheme.BG_CREAM, "fullscreen", ToyboxTheme.INK_DARK, 46.0)
+	_fullscreen_btn.custom_minimum_size = Vector2(46.0, 46.0)
+	_fullscreen_btn.size_flags_vertical = Control.SIZE_FILL
+	ToyboxWidgets.ToyTooltip.attach(_fullscreen_btn, "Toggle Fullscreen (F11)")
 	_fullscreen_btn.pressed.connect(func() -> void: fullscreen_pressed.emit())
 	strip.add_child(_fullscreen_btn)
 
-	_settings_btn = ToyboxWidgets.ToyButton.make("", ToyboxTheme.BG_CREAM, "settings", ToyboxTheme.INK_DARK, 42.0)
-	_settings_btn.custom_minimum_size = Vector2(46.0, 42.0)
-	_settings_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_settings_btn.tooltip_text = "Settings"
+	_settings_btn = ToyboxWidgets.ToyButton.make("", ToyboxTheme.BG_CREAM, "settings", ToyboxTheme.INK_DARK, 46.0)
+	_settings_btn.custom_minimum_size = Vector2(46.0, 46.0)
+	_settings_btn.size_flags_vertical = Control.SIZE_FILL
+	ToyboxWidgets.ToyTooltip.attach(_settings_btn, "Settings")
 	_settings_btn.pressed.connect(func() -> void: settings_pressed.emit())
 	strip.add_child(_settings_btn)
 
@@ -518,14 +561,13 @@ func _build_bottom_action_bar() -> void:
 	_bottom_bar.add_child(hbox)
 
 	_btn_deck = _add_action_button(hbox, "deck", "Pick & Play", ToyboxTheme.ACCENT_SKY, "tv", Color.WHITE, Callable(self, &"_emit_deck"))
-	_btn_studio = _add_action_button(hbox, "studio", "Design Studio", ToyboxTheme.ACCENT_GRAPE, "studio", Color.WHITE, Callable(self, &"_emit_studio"))
 	_btn_play_pause = _add_action_button(hbox, "play_pause", "Pause", ToyboxTheme.ACCENT_SUN, "pause", ToyboxTheme.INK_DARK, Callable(self, &"_emit_pause_play"))
 	_btn_next = _add_action_button(hbox, "next", "Next", ToyboxTheme.ACCENT_TANGERINE, "next", Color.WHITE, Callable(self, &"_emit_next"))
 	_btn_shuffle = _add_action_button(hbox, "shuffle", "Shuffle", ToyboxTheme.ACCENT_SKY, "shuffle", Color.WHITE, Callable(self, &"_emit_shuffle"))
 	_btn_camera = _add_action_button(hbox, "camera", "Cam: Auto", ToyboxTheme.BG_SKY, "camera", ToyboxTheme.INK_DARK, Callable(self, &"_emit_camera"))
 	_btn_speed = _add_action_button(hbox, "speed", "1.0x", ToyboxTheme.BG_SKY, "sliders", ToyboxTheme.INK_DARK, Callable(self, &"_emit_speed"))
 	_btn_drive = _add_action_button(hbox, "drive", "Drive: Simple", ToyboxTheme.BG_SKY, "drive", ToyboxTheme.INK_DARK, Callable(self, &"_emit_drive"))
-	_btn_siren = _add_action_button(hbox, "siren", "Siren", ToyboxTheme.ACCENT_RED, "siren", Color.WHITE, Callable(self, &"_emit_siren"))
+	_btn_studio = _add_action_button(hbox, "studio", "Design Studio", ToyboxTheme.ACCENT_GRAPE, "studio", Color.WHITE, Callable(self, &"_emit_studio"))
 
 
 func _add_action_button(
@@ -575,6 +617,41 @@ func _refresh_favorite_button() -> void:
 	_fav_btn._update_styles()
 
 
+func _refresh_mute_button() -> void:
+	if _mute_btn == null:
+		return
+	if _is_muted:
+		_mute_btn.accent_color = ToyboxTheme.ACCENT_RED
+		_mute_btn.text_color_override = Color.WHITE
+		_mute_btn.icon = ToyboxTheme.get_icon("volume_off")
+		ToyboxWidgets.ToyTooltip.attach(_mute_btn, "Unmute Audio")
+	else:
+		_mute_btn.accent_color = ToyboxTheme.BG_CREAM
+		_mute_btn.text_color_override = ToyboxTheme.INK_DARK
+		_mute_btn.icon = ToyboxTheme.get_icon("volume_on")
+		ToyboxWidgets.ToyTooltip.attach(_mute_btn, "Mute Audio")
+	_mute_btn._update_styles()
+
+
+func _on_show_pill_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			deck_pressed.emit()
+			if _show_pill != null:
+				_show_pill.accept_event()
+
+
+func _on_show_pill_hover(hovered: bool) -> void:
+	if _show_pill == null:
+		return
+	var fill := ToyboxTheme.BG_SKY if hovered else ToyboxTheme.BG_CREAM
+	_show_pill.add_theme_stylebox_override(
+		"panel",
+		ToyboxTheme.make_panel_style(fill, ToyboxTheme.BORDER_INK, 18, 3, 5)
+	)
+
+
 func _refresh_pause_button() -> void:
 	if _btn_play_pause == null:
 		return
@@ -603,19 +680,23 @@ func _refresh_camera_button(cam_mode: String) -> void:
 	_btn_camera.text = "Cam: %s" % short_lbl
 
 
+static func format_speed_label(sim_speed: float) -> String:
+	var clamped := SceneCatalogLoader.clamp_sim_speed(sim_speed)
+	if is_equal_approx(clamped, roundf(clamped)) or absf(clamped * 10.0 - roundf(clamped * 10.0)) < 0.01:
+		return "%.1fx" % clamped
+	return "%.2fx" % clamped
+
+
 func _refresh_speed_button(sim_speed: float) -> void:
 	if _btn_speed == null:
 		return
-	var clamped := clampf(sim_speed, 0.25, 4.0)
-	_btn_speed.text = "%.1fx" % clamped
+	_btn_speed.text = format_speed_label(sim_speed)
 
 
 func _refresh_siren_visibility() -> void:
 	if _btn_siren == null:
 		return
-	if _btn_siren.visible != _has_emergency:
-		_btn_siren.visible = _has_emergency
-		_wire_action_bar_focus()
+	_btn_siren.visible = _controls_visible and _has_emergency
 
 
 func _resolve_stage_label(stage_id: String) -> String:

@@ -449,7 +449,7 @@ func _build_scene_card(
 		var fav_fill: Color = ToyboxTheme.ACCENT_SUN if is_fav else Color.WHITE
 		var fav_btn := ToyboxWidgets.ToyButton.make("", fav_fill, "star", ToyboxTheme.INK_DARK, 34.0)
 		fav_btn.custom_minimum_size = Vector2(38.0, 34.0)
-		fav_btn.tooltip_text = "Toggle favorite"
+		ToyboxWidgets.ToyTooltip.attach(fav_btn, "Toggle favorite")
 		fav_btn.pressed.connect(func() -> void:
 			_on_toggle_favorite(sc)
 		)
@@ -458,7 +458,7 @@ func _build_scene_card(
 	if is_user and _library_store != null:
 		var del_btn := ToyboxWidgets.ToyButton.make("", ToyboxTheme.ACCENT_RED, "trash", Color.WHITE, 34.0)
 		del_btn.custom_minimum_size = Vector2(38.0, 34.0)
-		del_btn.tooltip_text = "Delete scene"
+		ToyboxWidgets.ToyTooltip.attach(del_btn, "Delete scene")
 		del_btn.pressed.connect(func() -> void:
 			_on_delete_user_scene(sc)
 		)

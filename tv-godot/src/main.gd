@@ -175,6 +175,9 @@ func _input(event: InputEvent) -> void:
 		_mark_input_handled()
 		return
 
+	if event is InputEventKey and _is_text_input_focused():
+		return
+
 	for action_name in _hotkey_handlers.keys():
 		if event.is_action(action_name):
 			var handler: Callable = _hotkey_handlers[action_name]
@@ -630,6 +633,7 @@ func _bind_host_ui_runtime() -> void:
 		return
 	_host_shell.bind_runtime({
 		"director": _director,
+		"sound_engine": _sound_engine,
 		"library_store": _library_store,
 		"device_prefs": _device_prefs,
 		"community_scenes": _community_scenes,
@@ -669,6 +673,9 @@ func _restore_device_preferences() -> void:
 
 	var cur_variety: bool = _director.active_scene.auto_variety if _director.active_scene != null else false
 	_director.set_auto_variety(_device_prefs.get_auto_variety(cur_variety))
+
+	if _sound_engine != null:
+		_sound_engine.set_muted(_device_prefs.get_audio_muted(false))
 
 	if _stream_host_ctrl != null:
 		var saved_preset := _device_prefs.get_stream_preset("")
@@ -743,6 +750,14 @@ func _hotkey_perf() -> void:
 		_perf_profiler.disable_profiler(true)
 	else:
 		_on_ui_perf_toggle()
+
+
+func _is_text_input_focused() -> bool:
+	var vp := get_viewport()
+	if vp == null:
+		return false
+	var owner := vp.gui_get_focus_owner()
+	return owner is LineEdit or owner is TextEdit
 
 
 func _is_overlay_open() -> bool:

@@ -479,7 +479,7 @@ func _build_pack_card(entry: Dictionary) -> ToyboxWidgets.ToyCard:
 	if kind == "my_packs" and _library_store != null:
 		var del_btn := ToyboxWidgets.ToyButton.make("", ToyboxTheme.ACCENT_RED, "trash", Color.WHITE, 34.0)
 		del_btn.custom_minimum_size = Vector2(38.0, 34.0)
-		del_btn.tooltip_text = "Delete saved pack"
+		ToyboxWidgets.ToyTooltip.attach(del_btn, "Delete saved pack")
 		del_btn.pressed.connect(func() -> void:
 			_on_delete_saved_pack(pack_id, str(entry.get("name", "Pack")))
 		)
@@ -502,7 +502,7 @@ func _build_pack_card(entry: Dictionary) -> ToyboxWidgets.ToyCard:
 			var save_btn := ToyboxWidgets.ToyButton.make("Save", ToyboxTheme.ACCENT_SKY, "download", Color.WHITE, 34.0)
 			save_btn.custom_minimum_size = Vector2(88.0, 34.0)
 			save_btn.add_theme_font_size_override("font_size", 14)
-			save_btn.tooltip_text = "Save copy to My Packs"
+			ToyboxWidgets.ToyTooltip.attach(save_btn, "Save copy to My Packs")
 			save_btn.pressed.connect(func() -> void:
 				_on_save_community_copy(rec)
 			)

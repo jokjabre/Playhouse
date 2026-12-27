@@ -23,7 +23,7 @@ const VALID_SURFACES: Array[String] = [
 	SURFACE_QR_PAIRING,
 ]
 
-const SPEED_PRESETS: PackedFloat32Array = [0.5, 1.0, 1.5, 2.0]
+const SPEED_PRESETS: PackedFloat32Array = [0.25, 0.5, 1.0, 1.5]
 const HUD_AUTO_HIDE_SEC: float = 5.0
 const FPS_REFRESH_INTERVAL_SEC: float = 0.25
 
@@ -32,6 +32,7 @@ var _surface_panels: Dictionary = {}
 var _runtime_ctx: Dictionary = {}
 
 var _director: ShowDirector = null
+var _sound_engine: SoundEngine = null
 var _library_store: UserLibraryStore = null
 var _device_prefs: DevicePrefs = null
 var _community_scenes: Variant = null
@@ -103,6 +104,7 @@ func bind_runtime(ctx: Dictionary) -> void:
 	_runtime_ctx = ctx.duplicate()
 
 	_director = ctx.get("director", null) as ShowDirector
+	_sound_engine = ctx.get("sound_engine", null) as SoundEngine
 	_library_store = ctx.get("library_store", null) as UserLibraryStore
 	_device_prefs = ctx.get("device_prefs", null) as DevicePrefs
 	_community_scenes = ctx.get("community_scenes", null)
@@ -121,6 +123,7 @@ func bind_runtime(ctx: Dictionary) -> void:
 		_advanced_tuning_unlocked = _device_prefs.get_advanced_tuning_unlocked(false)
 	_sync_remote_from_receiver()
 	_sync_stream_from_controller()
+	_sync_mute_button()
 	_sync_fps_badge()
 	_sync_touch_drive_visibility()
 	refresh_hud()
@@ -164,6 +167,7 @@ func get_runtime_context() -> Dictionary:
 func open_surface(surface: String, opts: Dictionary = {}) -> void:
 	if not (surface in VALID_SURFACES):
 		return
+	ToyboxWidgets.ToyTooltip.hide_active()
 	if surface == SURFACE_PLAY:
 		_nav_stack.clear()
 		_nav_stack.append(SURFACE_PLAY)
@@ -195,6 +199,7 @@ func open_surface(surface: String, opts: Dictionary = {}) -> void:
 func close_surface() -> void:
 	if _nav_stack.size() <= 1:
 		return
+	ToyboxWidgets.ToyTooltip.hide_active()
 	var popped: String = _nav_stack.pop_back()
 	_hide_surface_panel(popped)
 
@@ -274,10 +279,12 @@ func refresh_hud() -> void:
 	if _library_store != null and scene != null and not scene.id.is_empty():
 		is_fav = _library_store.is_favorite(scene.id)
 	var has_emergency: bool = _has_emergency_vehicles(scene)
-	_play_hud.update_scene_summary(scene, paused, is_fav, has_emergency)
+	var effective_cam: String = _director.get_effective_camera_mode() if _director != null else ""
+	_play_hud.update_scene_summary(scene, paused, is_fav, has_emergency, effective_cam)
 
 	var d_mode: String = _director.drive_mode if _director != null else DomainTypes.DEFAULT_DRIVE_MODE
 	_play_hud.set_drive_mode_label(d_mode)
+	_sync_mute_button()
 	_sync_fps_badge()
 	_sync_touch_drive_visibility()
 
@@ -342,10 +349,22 @@ func notify_advanced_tuning_changed(unlocked: bool) -> void:
 
 
 func notify_prefs_changed() -> void:
+	_sync_mute_button()
 	_sync_fps_badge()
 	_sync_touch_drive_visibility()
 	if not _is_auto_hide_enabled():
 		wake_hud()
+
+
+func _sync_mute_button() -> void:
+	if _play_hud == null:
+		return
+	var muted: bool = (
+		_sound_engine.is_muted()
+		if _sound_engine != null
+		else (_device_prefs.get_audio_muted(false) if _device_prefs != null else false)
+	)
+	_play_hud.set_muted(muted)
 
 
 func _build_layers() -> void:
@@ -369,12 +388,14 @@ func _build_layers() -> void:
 	_toast_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_toast_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_toast_layer)
+	ToyboxWidgets.ToyTooltip.set_host_layer(_toast_layer)
 
 
 func _connect_child_signals() -> void:
 	_play_hud.favorite_toggled.connect(_on_hud_favorite_toggled)
 	_play_hud.stream_status_pressed.connect(_on_hud_stream_status_pressed)
 	_play_hud.remote_status_pressed.connect(_on_hud_remote_status_pressed)
+	_play_hud.mute_toggled.connect(_on_hud_mute_toggled)
 	_play_hud.fullscreen_pressed.connect(_on_hud_fullscreen_pressed)
 	_play_hud.settings_pressed.connect(_on_hud_settings_pressed)
 	_play_hud.deck_pressed.connect(_on_hud_deck_pressed)
@@ -399,6 +420,7 @@ func _connect_runtime_signals() -> void:
 		_director.course_built.connect(_on_director_course_built)
 		_director.pause_changed.connect(_on_director_pause_changed)
 		_director.camera_mode_changed.connect(_on_director_camera_mode_changed)
+		_director.drive_camera_mode_changed.connect(_on_director_camera_mode_changed)
 		_director.drive_mode_changed.connect(_on_director_drive_mode_changed)
 		_director.lighting_changed.connect(_on_director_lighting_changed)
 		_director.finale_results_shown.connect(on_round_finished)
@@ -419,6 +441,7 @@ func _disconnect_runtime_signals() -> void:
 		_safe_disconnect(_director.course_built, _on_director_course_built)
 		_safe_disconnect(_director.pause_changed, _on_director_pause_changed)
 		_safe_disconnect(_director.camera_mode_changed, _on_director_camera_mode_changed)
+		_safe_disconnect(_director.drive_camera_mode_changed, _on_director_camera_mode_changed)
 		_safe_disconnect(_director.drive_mode_changed, _on_director_drive_mode_changed)
 		_safe_disconnect(_director.lighting_changed, _on_director_lighting_changed)
 		_safe_disconnect(_director.finale_results_shown, on_round_finished)
@@ -597,6 +620,25 @@ func _on_hud_remote_status_pressed() -> void:
 		open_surface(SURFACE_SETTINGS, {"tab": "streaming"})
 
 
+func _on_hud_mute_toggled() -> void:
+	wake_hud()
+	var cur_muted: bool = (
+		_sound_engine.is_muted()
+		if _sound_engine != null
+		else (_device_prefs.get_audio_muted(false) if _device_prefs != null else false)
+	)
+	var next_muted := not cur_muted
+	if _sound_engine != null:
+		_sound_engine.set_muted(next_muted)
+	if _device_prefs != null:
+		_device_prefs.set_audio_muted(next_muted)
+	_sync_mute_button()
+	show_toast(
+		"Audio Muted" if next_muted else "Audio Unmuted",
+		ToyboxTheme.ACCENT_RED if next_muted else ToyboxTheme.ACCENT_MINT
+	)
+
+
 func _on_hud_fullscreen_pressed() -> void:
 	wake_hud()
 	var mode: DisplayServer.WindowMode = DisplayServer.window_get_mode()
@@ -653,10 +695,15 @@ func _on_hud_camera_cycle_pressed() -> void:
 	if _director == null or _director.active_scene == null:
 		return
 	var modes := DomainTypes.CAMERA_MODES
-	var idx := modes.find(_director.active_scene.camera_mode)
+	var current_mode := _director.get_effective_camera_mode()
+	var idx := modes.find(current_mode)
 	var next_mode: String = modes[(idx + 1) % modes.size()]
 	_director.set_camera_mode(next_mode)
 	refresh_hud()
+	show_toast(
+		"Camera: %s" % str(PlayHud.CAMERA_SHORT_LABELS.get(next_mode, next_mode.capitalize())),
+		ToyboxTheme.ACCENT_SKY
+	)
 
 
 func _on_hud_speed_cycle_pressed() -> void:
@@ -673,8 +720,9 @@ func _on_hud_speed_cycle_pressed() -> void:
 			next_speed = SPEED_PRESETS[(i + 1) % SPEED_PRESETS.size()]
 			break
 	_director.set_sim_speed(next_speed)
+	var applied := _director.active_scene.sim_speed
 	refresh_hud()
-	show_toast("Speed %.1fx" % next_speed, ToyboxTheme.ACCENT_TANGERINE)
+	show_toast("Speed %s" % PlayHud.format_speed_label(applied), ToyboxTheme.ACCENT_TANGERINE)
 
 
 func _on_hud_drive_toggle_pressed() -> void:

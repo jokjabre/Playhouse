@@ -637,11 +637,16 @@ func _on_visual_edited(phys_overrides: Dictionary) -> void:
 func _on_drive_changed(drive_mode: String, drive_cam: String) -> void:
 	if _director == null:
 		return
-	var applied_mode := _director.set_drive_mode(drive_mode)
-	var applied_cam := _director.set_drive_camera_mode(drive_cam)
-	if _device_prefs != null:
-		_device_prefs.save_drive_mode(applied_mode)
-		_device_prefs.save_drive_camera_mode(applied_cam)
+	var mode_diff := drive_mode != _director.drive_mode
+	var cam_diff := drive_cam != _director.drive_camera_mode
+	if mode_diff:
+		var applied_mode := _director.set_drive_mode(drive_mode)
+		if _device_prefs != null:
+			_device_prefs.save_drive_mode(applied_mode)
+	if cam_diff or not mode_diff:
+		var applied_cam := _director.set_drive_camera_mode(drive_cam)
+		if _device_prefs != null:
+			_device_prefs.save_drive_camera_mode(applied_cam)
 
 
 func _apply_non_structural_scene(next_scene: SceneTypes.SceneData) -> void:
@@ -664,7 +669,7 @@ func _apply_non_structural_scene(next_scene: SceneTypes.SceneData) -> void:
 	_director.set_physics_config(next_scene.physics.to_dict())
 	if prev_lighting != next_scene.lighting_mode:
 		_director.lighting_changed.emit(next_scene.lighting_mode)
-	if prev_cam != next_scene.camera_mode:
+	if prev_cam != next_scene.camera_mode or (_active_tab == TAB_CAMERA and _director.use_drive_camera):
 		_director.set_camera_mode(next_scene.camera_mode)
 	if prev_sound != next_scene.sound_pack:
 		_director.set_sound_pack(next_scene.sound_pack)

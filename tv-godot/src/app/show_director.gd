@@ -688,9 +688,15 @@ func toggle_play() -> bool:
 func set_camera_mode(mode: String) -> void:
 	if active_scene == null or not (mode in DomainTypes.CAMERA_MODES):
 		return
-	if active_scene.camera_mode == mode:
+	var mode_changed := active_scene.camera_mode != mode
+	var was_drive_cam := use_drive_camera
+	if not mode_changed and not was_drive_cam:
 		return
+	use_drive_camera = false
 	active_scene.camera_mode = mode
+	if is_paused:
+		camera_director.cam_initialized = false
+		camera_director.initialized = false
 	_pause_camera_dirty = true
 	camera_mode_changed.emit(mode)
 	_publish_remote_state()
@@ -813,7 +819,14 @@ func set_drive_mode(raw_mode: String) -> String:
 		canonical = "auto"
 	if drive_mode == canonical:
 		return drive_mode
+	var was_auto := (drive_mode == "auto")
 	drive_mode = canonical
+	if was_auto and is_manual_driving():
+		use_drive_camera = true
+	if is_paused:
+		camera_director.cam_initialized = false
+		camera_director.initialized = false
+	_pause_camera_dirty = true
 	_manual_input.reset_inputs()
 	_manual_input.drive_mode = drive_mode
 	drive_mode_changed.emit(drive_mode)
@@ -834,9 +847,14 @@ func set_drive_camera_mode(raw_mode: String) -> String:
 	var canonical := raw_mode.strip_edges().to_lower()
 	if not (canonical in DomainTypes.DRIVE_CAMERA_MODES):
 		return drive_camera_mode
-	if drive_camera_mode == canonical:
+	var was_using_drive_cam := use_drive_camera
+	if drive_camera_mode == canonical and (was_using_drive_cam or not is_manual_driving()):
 		return drive_camera_mode
 	drive_camera_mode = canonical
+	use_drive_camera = true
+	if is_paused:
+		camera_director.cam_initialized = false
+		camera_director.initialized = false
 	_pause_camera_dirty = true
 	drive_camera_mode_changed.emit(drive_camera_mode)
 	return drive_camera_mode
@@ -1392,7 +1410,7 @@ func get_remote_room_state(now_ms: int = -1) -> SceneTypes.RemoteRoomStateData:
 		s.event_id = active_scene.event_id
 		s.finale_id = active_scene.finale_id
 		s.fleet_id = active_scene.fleet_id
-		s.camera_mode = active_scene.camera_mode
+		s.camera_mode = get_effective_camera_mode()
 		s.siren_mode = active_scene.siren_mode
 		s.emergency_lights_enabled = active_scene.emergency_lights_enabled
 		s.lighting_mode = active_scene.lighting_mode

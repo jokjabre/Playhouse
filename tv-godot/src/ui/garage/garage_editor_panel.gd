@@ -519,7 +519,7 @@ func _populate_palette_swatches(
 		var sw_name := str(sw.get("name", hex))
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(38.0, 38.0)
-		btn.tooltip_text = sw_name
+		ToyboxWidgets.ToyTooltip.attach(btn, sw_name)
 		btn.add_theme_stylebox_override("focus", ToyboxTheme.make_focus_style(10))
 		btn.add_theme_stylebox_override("normal", _make_swatch_style(Color.from_string(hex, Color.WHITE), false))
 		btn.add_theme_stylebox_override("hover", _make_swatch_style(Color.from_string(hex, Color.WHITE), true))

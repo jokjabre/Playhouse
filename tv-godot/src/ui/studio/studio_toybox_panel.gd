@@ -19,7 +19,7 @@ const TRACK_PIECE_SLIDERS: Array[Dictionary] = [
 	{"key": "brokenTrack", "label": "Broken Track"},
 ]
 
-const PLAYBACK_SPEEDS: Array[float] = [0.25, 0.5, 1.0, 1.5, 2.0]
+const PLAYBACK_SPEEDS: Array[float] = [0.25, 0.5, 1.0, 1.5]
 
 var _scene: SceneTypes.SceneData = null
 var _catalog: SceneCatalogLoader.SceneCatalogData = null

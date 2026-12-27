@@ -27,9 +27,21 @@ class ToyButton extends Button:
 		return btn
 	
 	func _update_styles() -> void:
-		add_theme_stylebox_override("normal", ToyboxTheme.make_button_style(accent_color))
-		add_theme_stylebox_override("hover", ToyboxTheme.make_button_style(accent_color.lightened(0.1)))
-		add_theme_stylebox_override("pressed", ToyboxTheme.make_button_style(accent_color.darkened(0.15), ToyboxTheme.BORDER_INK, 16, 1, true))
+		var icon_only: bool = text.is_empty() and icon != null
+		var normal_sb := ToyboxTheme.make_button_style(accent_color)
+		var hover_sb := ToyboxTheme.make_button_style(accent_color.lightened(0.1))
+		var pressed_sb := ToyboxTheme.make_button_style(accent_color.darkened(0.15), ToyboxTheme.BORDER_INK, 16, 1, true)
+		if icon_only:
+			icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			var pad: float = 8.0 if (custom_minimum_size.y > 0.0 and custom_minimum_size.y <= 36.0) else 10.0
+			for sb in [normal_sb, hover_sb, pressed_sb]:
+				sb.content_margin_left = pad
+				sb.content_margin_right = pad
+				sb.content_margin_top = pad
+				sb.content_margin_bottom = pad
+		add_theme_stylebox_override("normal", normal_sb)
+		add_theme_stylebox_override("hover", hover_sb)
+		add_theme_stylebox_override("pressed", pressed_sb)
 		add_theme_stylebox_override("focus", ToyboxTheme.make_focus_style())
 		add_theme_color_override("font_color", text_color_override)
 		add_theme_color_override("font_hover_color", text_color_override)
@@ -266,12 +278,18 @@ class ToyToggleRow extends HBoxContainer:
 
 
 class ToyToast extends PanelContainer:
+	var _tween: Tween = null
+
 	static func show_toast(parent_node: Node, text: String, accent: Color = ToyboxTheme.ACCENT_MINT, duration_sec: float = 2.4) -> void:
 		if parent_node == null:
 			return
 		# Replace any existing toast so pills never stack or overlap.
 		for child in parent_node.get_children():
 			if child is ToyToast:
+				var old_toast := child as ToyToast
+				if old_toast._tween != null:
+					old_toast._tween.kill()
+					old_toast._tween = null
 				parent_node.remove_child(child)
 				child.queue_free()
 
@@ -303,9 +321,140 @@ class ToyToast extends PanelContainer:
 		parent_node.add_child(toast)
 
 		var tw := toast.create_tween()
+		toast._tween = tw
 		tw.tween_interval(duration_sec)
 		tw.tween_property(toast, "modulate:a", 0.0, 0.35)
 		tw.tween_callback(toast.queue_free)
+
+
+class ToyTooltip extends PanelContainer:
+	## Pure Control tooltip overlay avoiding Godot 4.4 embedded PopupPanel subwindows
+	## (which trigger 'root:<Window>' tree_exited disconnect errors in Web release builds).
+	const SHOW_DELAY_SEC: float = 0.4
+
+	static var _host_layer: Control = null
+	static var _instance: ToyTooltip = null
+
+	var _label: Label = null
+	var _timer: Timer = null
+	var _target: Control = null
+
+	static func set_host_layer(layer: Control) -> void:
+		if is_instance_valid(_instance) and _instance.get_parent() != layer:
+			var parent := _instance.get_parent()
+			if parent != null:
+				parent.remove_child(_instance)
+			_instance.queue_free()
+			_instance = null
+		_host_layer = layer
+
+	static func attach(ctrl: Control, tip: String) -> void:
+		if ctrl == null:
+			return
+		ctrl.tooltip_text = ""
+		ctrl.set_meta(&"toy_tooltip", tip)
+		if is_instance_valid(_instance) and _instance._target == ctrl and _instance.visible:
+			if tip.strip_edges().is_empty():
+				_instance.hide_tooltip()
+			else:
+				_instance._label.text = tip
+				_instance._reposition_for_target()
+		if not ctrl.has_meta(&"_toy_tooltip_wired"):
+			ctrl.set_meta(&"_toy_tooltip_wired", true)
+			ctrl.mouse_entered.connect(Callable(ToyTooltip, &"_on_target_mouse_entered").bind(ctrl))
+			ctrl.mouse_exited.connect(Callable(ToyTooltip, &"_on_target_mouse_exited").bind(ctrl))
+			ctrl.hidden.connect(Callable(ToyTooltip, &"_on_target_mouse_exited").bind(ctrl))
+			ctrl.tree_exiting.connect(Callable(ToyTooltip, &"_on_target_mouse_exited").bind(ctrl))
+			if ctrl is BaseButton:
+				(ctrl as BaseButton).pressed.connect(Callable(ToyTooltip, &"_on_target_mouse_exited").bind(ctrl))
+
+	static func hide_active() -> void:
+		if is_instance_valid(_instance):
+			_instance.hide_tooltip()
+
+	static func _on_target_mouse_entered(ctrl: Control) -> void:
+		if not is_instance_valid(ctrl) or not is_instance_valid(_host_layer) or not _host_layer.is_inside_tree():
+			return
+		var tip := str(ctrl.get_meta(&"toy_tooltip", "")).strip_edges()
+		if tip.is_empty():
+			return
+		if not is_instance_valid(_instance):
+			_instance = ToyTooltip.new()
+			_host_layer.add_child(_instance)
+		_instance.schedule_for(ctrl, tip)
+
+	static func _on_target_mouse_exited(ctrl: Control) -> void:
+		if is_instance_valid(_instance) and _instance._target == ctrl:
+			_instance.hide_tooltip()
+
+	func _init() -> void:
+		name = "ToyTooltip"
+		visible = false
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		z_index = 200
+		var sb := ToyboxTheme.make_panel_style(ToyboxTheme.INK_DARK, ToyboxTheme.BORDER_INK, 10, 2, 3)
+		sb.content_margin_left = 10.0
+		sb.content_margin_right = 10.0
+		sb.content_margin_top = 5.0
+		sb.content_margin_bottom = 5.0
+		add_theme_stylebox_override("panel", sb)
+
+		_label = Label.new()
+		_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sb_font := ToyboxTheme.get_font_semibold()
+		if sb_font != null:
+			_label.add_theme_font_override("font", sb_font)
+		_label.add_theme_font_size_override("font_size", 13)
+		_label.add_theme_color_override("font_color", Color.WHITE)
+		add_child(_label)
+
+		_timer = Timer.new()
+		_timer.one_shot = true
+		_timer.wait_time = SHOW_DELAY_SEC
+		_timer.timeout.connect(_on_delay_timeout)
+		add_child(_timer)
+
+	func schedule_for(ctrl: Control, tip: String) -> void:
+		_target = ctrl
+		_label.text = tip
+		visible = false
+		if _timer != null:
+			_timer.start(SHOW_DELAY_SEC)
+
+	func hide_tooltip() -> void:
+		_target = null
+		visible = false
+		if _timer != null:
+			_timer.stop()
+
+	func _on_delay_timeout() -> void:
+		if not is_instance_valid(_target) or not _target.is_inside_tree() or not _target.is_visible_in_tree():
+			hide_tooltip()
+			return
+		var tip := str(_target.get_meta(&"toy_tooltip", "")).strip_edges()
+		if tip.is_empty():
+			hide_tooltip()
+			return
+		_label.text = tip
+		visible = true
+		_reposition_for_target()
+
+	func _reposition_for_target() -> void:
+		if not is_instance_valid(_target) or not is_inside_tree():
+			return
+		reset_size()
+		var target_rect := _target.get_global_rect()
+		var vp := get_viewport()
+		var vp_size := vp.get_visible_rect().size if vp != null else Vector2(1920.0, 1080.0)
+		var tip_sz := get_combined_minimum_size()
+		if tip_sz.x <= 0.0 or tip_sz.y <= 0.0:
+			tip_sz = size
+		var x := target_rect.position.x + (target_rect.size.x - tip_sz.x) * 0.5
+		x = clampf(x, 8.0, maxf(8.0, vp_size.x - tip_sz.x - 8.0))
+		var y := target_rect.end.y + 8.0
+		if y + tip_sz.y > vp_size.y - 8.0:
+			y = maxf(8.0, target_rect.position.y - tip_sz.y - 8.0)
+		global_position = Vector2(x, y)
 
 
 class FocusHelper extends RefCounted:

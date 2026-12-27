@@ -116,7 +116,7 @@ func _build_ui() -> void:
 	row.add_child(divider)
 
 	_add_btn = _make_action_button("+", ToyboxTheme.ACCENT_MINT, "", Color.WHITE, 48.0, 52.0)
-	_add_btn.tooltip_text = "Add a car (max %d)" % UserLibraryStore.MAX_CAR_PACK_SLOTS
+	ToyboxWidgets.ToyTooltip.attach(_add_btn, "Add a car (max %d)" % UserLibraryStore.MAX_CAR_PACK_SLOTS)
 	_add_btn.add_theme_font_size_override("font_size", 22)
 	_add_btn.pressed.connect(func() -> void:
 		add_requested.emit()
@@ -124,7 +124,7 @@ func _build_ui() -> void:
 	row.add_child(_add_btn)
 
 	_duplicate_btn = _make_action_button("Dup", ToyboxTheme.ACCENT_SKY, "", Color.WHITE, 48.0, 66.0)
-	_duplicate_btn.tooltip_text = "Duplicate selected car"
+	ToyboxWidgets.ToyTooltip.attach(_duplicate_btn, "Duplicate selected car")
 	_duplicate_btn.add_theme_font_size_override("font_size", 14)
 	_duplicate_btn.pressed.connect(func() -> void:
 		duplicate_requested.emit()
@@ -132,7 +132,7 @@ func _build_ui() -> void:
 	row.add_child(_duplicate_btn)
 
 	_delete_btn = _make_action_button("", ToyboxTheme.ACCENT_RED, "trash", Color.WHITE, 48.0, 52.0)
-	_delete_btn.tooltip_text = "Delete selected car"
+	ToyboxWidgets.ToyTooltip.attach(_delete_btn, "Delete selected car")
 	_delete_btn.pressed.connect(func() -> void:
 		delete_requested.emit()
 	)
@@ -141,7 +141,7 @@ func _build_ui() -> void:
 
 func _make_icon_step_button(label_text: String, tip: String) -> ToyboxWidgets.ToyButton:
 	var btn := _make_action_button(label_text, ToyboxTheme.BG_SKY, "", ToyboxTheme.INK_DARK, 48.0, 44.0)
-	btn.tooltip_text = tip
+	ToyboxWidgets.ToyTooltip.attach(btn, tip)
 	btn.add_theme_font_size_override("font_size", 20)
 	return btn
 
@@ -297,7 +297,7 @@ func _build_swatch_badge(slot: Dictionary) -> Control:
 func _build_driver_star_badge() -> Control:
 	var badge := PanelContainer.new()
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.tooltip_text = "Pinned Driver"
+	ToyboxWidgets.ToyTooltip.attach(badge, "Pinned Driver")
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = ToyboxTheme.ACCENT_SUN
 	sb.border_color = ToyboxTheme.BORDER_INK

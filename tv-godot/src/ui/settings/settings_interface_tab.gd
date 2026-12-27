@@ -16,10 +16,12 @@ const TOUCH_DRIVE_OPTIONS: Array[Dictionary] = [
 ]
 
 var _director: ShowDirector = null
+var _sound_engine: SoundEngine = null
 var _device_prefs: DevicePrefs = null
 
 var _auto_hide_row: ToyboxWidgets.ToyToggleRow = null
 var _auto_variety_row: ToyboxWidgets.ToyToggleRow = null
+var _mute_audio_row: ToyboxWidgets.ToyToggleRow = null
 var _touch_chips: Dictionary = {}
 var _touch_row_controls: Array[Control] = []
 var _advanced_tuning_row: ToyboxWidgets.ToyToggleRow = null
@@ -40,6 +42,7 @@ func _notification(what: int) -> void:
 
 func bind_runtime(ctx: Dictionary) -> void:
 	_director = ctx.get("director", null) as ShowDirector
+	_sound_engine = ctx.get("sound_engine", null) as SoundEngine
 	_device_prefs = ctx.get("device_prefs", null) as DevicePrefs
 	refresh()
 
@@ -61,6 +64,14 @@ func refresh() -> void:
 			else dir_variety
 		)
 		_auto_variety_row.set_pressed_silent(variety_val)
+
+	if _mute_audio_row != null:
+		var muted_val: bool = (
+			_sound_engine.is_muted()
+			if _sound_engine != null
+			else (_device_prefs.get_audio_muted(false) if _device_prefs != null else false)
+		)
+		_mute_audio_row.set_pressed_silent(muted_val)
 
 	var touch_mode: String = (
 		_device_prefs.get_touch_drive_mode("auto")
@@ -139,6 +150,11 @@ func _build_ui() -> void:
 	_auto_variety_row.toggled.connect(_on_auto_variety_toggled)
 	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(scroll, _auto_variety_row.check_btn)
 	hud_box.add_child(_auto_variety_row)
+
+	_mute_audio_row = ToyboxWidgets.ToyToggleRow.new("Mute Audio", false)
+	_mute_audio_row.toggled.connect(_on_mute_audio_toggled)
+	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(scroll, _mute_audio_row.check_btn)
+	hud_box.add_child(_mute_audio_row)
 
 	# 2. Touch Drive Controls
 	var touch_card := _make_section_card(
@@ -242,6 +258,15 @@ func _on_auto_variety_toggled(enabled: bool) -> void:
 	toast_requested.emit("Auto-Variety enabled" if enabled else "Auto-Variety disabled")
 
 
+func _on_mute_audio_toggled(enabled: bool) -> void:
+	if _device_prefs != null:
+		_device_prefs.set_audio_muted(enabled)
+	if _sound_engine != null:
+		_sound_engine.set_muted(enabled)
+	prefs_changed.emit()
+	toast_requested.emit("Audio muted" if enabled else "Audio unmuted")
+
+
 func _on_touch_chip_pressed(mode_id: String) -> void:
 	if _device_prefs != null:
 		_device_prefs.set_touch_drive_mode(mode_id)
@@ -272,6 +297,9 @@ func _link_vertical_focus() -> void:
 	var var_btn: Control = _auto_variety_row.check_btn if _auto_variety_row != null else null
 	if var_btn != null and not var_btn.is_inside_tree():
 		var_btn = null
+	var mute_btn: Control = _mute_audio_row.check_btn if _mute_audio_row != null else null
+	if mute_btn != null and not mute_btn.is_inside_tree():
+		mute_btn = null
 	var first_touch: Control = _touch_row_controls[0] if not _touch_row_controls.is_empty() else null
 	if first_touch != null and not first_touch.is_inside_tree():
 		first_touch = null
@@ -282,12 +310,17 @@ func _link_vertical_focus() -> void:
 	if hide_btn != null and var_btn != null:
 		hide_btn.focus_neighbor_bottom = var_btn.get_path()
 		var_btn.focus_neighbor_top = hide_btn.get_path()
-	if var_btn != null and first_touch != null:
-		var_btn.focus_neighbor_bottom = first_touch.get_path()
+	if var_btn != null and mute_btn != null:
+		var_btn.focus_neighbor_bottom = mute_btn.get_path()
+		mute_btn.focus_neighbor_top = var_btn.get_path()
+	if mute_btn != null and first_touch != null:
+		mute_btn.focus_neighbor_bottom = first_touch.get_path()
 	for chip in _touch_row_controls:
 		if chip == null or not chip.is_inside_tree():
 			continue
-		if var_btn != null:
+		if mute_btn != null:
+			chip.focus_neighbor_top = mute_btn.get_path()
+		elif var_btn != null:
 			chip.focus_neighbor_top = var_btn.get_path()
 		if lab_btn != null:
 			chip.focus_neighbor_bottom = lab_btn.get_path()

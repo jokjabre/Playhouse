@@ -435,7 +435,7 @@ func _build_orbit_controls() -> Control:
 
 	_zoom_out_btn = ToyboxWidgets.ToyButton.make("-", ToyboxTheme.BG_CREAM, "", ToyboxTheme.INK_DARK, 40.0)
 	_zoom_out_btn.custom_minimum_size = Vector2(42.0, 40.0)
-	_zoom_out_btn.tooltip_text = "Zoom out"
+	ToyboxWidgets.ToyTooltip.attach(_zoom_out_btn, "Zoom out")
 	_zoom_out_btn.pressed.connect(func() -> void:
 		_adjust_zoom(ZOOM_STEP)
 	)
@@ -443,7 +443,7 @@ func _build_orbit_controls() -> Control:
 
 	_zoom_in_btn = ToyboxWidgets.ToyButton.make("+", ToyboxTheme.BG_CREAM, "", ToyboxTheme.INK_DARK, 40.0)
 	_zoom_in_btn.custom_minimum_size = Vector2(42.0, 40.0)
-	_zoom_in_btn.tooltip_text = "Zoom in"
+	ToyboxWidgets.ToyTooltip.attach(_zoom_in_btn, "Zoom in")
 	_zoom_in_btn.pressed.connect(func() -> void:
 		_adjust_zoom(-ZOOM_STEP)
 	)
