@@ -48,26 +48,12 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Build base Godot Docker image
-        uses: docker/build-push-action@v7
-        with:
-          context: docker/godot-android
-          file: docker/godot-android/Dockerfile
-          load: true
-          tags: playhouse-godot-android:ci
-          cache-from: type=gha,scope=godot-android
-          cache-to: type=gha,scope=godot-android,mode=max
-
       - name: Build PC Host Docker image
-        uses: docker/build-push-action@v7
+        uses: docker/bake-action@v7
         with:
-          context: docker/pc-host
-          file: docker/pc-host/Dockerfile
-          build-args: BASE_IMAGE=playhouse-godot-android:ci
-          load: true
-          tags: playhouse-pc-host:ci
-          cache-from: type=gha,scope=pc-host
-          cache-to: type=gha,scope=pc-host,mode=max
+          source: .
+          files: ./docker/docker-bake.hcl
+          targets: pc-host-ci
 
       - name: Build & package playhouse-host-linux-x86_64.tar.gz
         env:
