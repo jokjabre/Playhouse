@@ -193,7 +193,9 @@ jobs:
           DEFAULT_LINUX_HOST_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/host-latest/playhouse-host-linux-x86_64.tar.gz"
           DEFAULT_RECEIVER_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/receiver-latest/playhouse-receiver.apk"
           LINUX_HOST_URL="${OVERRIDE_LINUX_HOST_URL:-${DEFAULT_LINUX_HOST_URL}}"
+          LINUX_HOST_URL="${LINUX_HOST_URL//\/releases\/latest\/download\//\/releases\/download\/host-latest\/}"
           RECEIVER_APK_URL="${OVERRIDE_RECEIVER_APK_URL:-${DEFAULT_RECEIVER_APK_URL}}"
+          RECEIVER_APK_URL="${RECEIVER_APK_URL//\/releases\/latest\/download\//\/releases\/download\/receiver-latest\/}"
 
           REMOTE_URL=""
           if [ -n "${VAR_REMOTE_BASE_URL}" ]; then

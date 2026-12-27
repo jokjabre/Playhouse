@@ -7,6 +7,7 @@ const DEFAULT_RECEIVER_APK_URL =
 
 const TV_APP_UA_RE = /PlayhouseAndroidTV/i;
 const LEGACY_TV_LATEST_RE = /\/releases\/download\/tv-latest\//i;
+const LEGACY_LATEST_DOWNLOAD_RE = /\/releases\/latest\/download\//i;
 
 export const LINUX_HOST_RUN_COMMAND =
   'tar -xzf playhouse-host-linux-x86_64.tar.gz && ./linux-host/run-playhouse-host.sh';
@@ -35,7 +36,10 @@ export function getLinuxHostDownload(): SoftwareDownloadInfo {
   } catch {
     raw = '';
   }
-  const url = raw || DEFAULT_LINUX_HOST_URL;
+  const url = (raw || DEFAULT_LINUX_HOST_URL).replace(
+    LEGACY_LATEST_DOWNLOAD_RE,
+    '/releases/download/host-latest/',
+  );
   return {
     url,
     fileName: 'playhouse-host-linux-x86_64.tar.gz',
@@ -71,7 +75,10 @@ export function getAndroidReceiverApkDownload(): SoftwareDownloadInfo {
   } catch {
     raw = '';
   }
-  const url = raw || DEFAULT_RECEIVER_APK_URL;
+  const url = (raw || DEFAULT_RECEIVER_APK_URL).replace(
+    LEGACY_LATEST_DOWNLOAD_RE,
+    '/releases/download/receiver-latest/',
+  );
   return {
     url,
     fileName: 'playhouse-receiver.apk',
