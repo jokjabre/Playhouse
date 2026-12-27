@@ -24,7 +24,7 @@ func get_endcap_spec(binding: String = FinaleTypes.BINDING_NATIVE) -> FinaleType
 	spec.endcap_kind = FinaleTypes.ENDCAP_CHUTE
 	spec.finale_lip_y = TrackGeometry.OCEAN_CHUTE_LIP_Y
 	spec.finale_arch_inset = 3.2
-	spec.show_ocean_buoys = (binding == FinaleTypes.BINDING_NATIVE)
+	spec.show_water_markers = (binding == FinaleTypes.BINDING_NATIVE)
 	spec.pad_floor_mode = FinaleTypes.PAD_FLOOR_LOCATION
 	spec.pad_entry_gap = 2.0
 	spec.pad_width = 18.0
@@ -166,7 +166,7 @@ func step_round_completion(ctx: FinaleTypes.FinaleRuntimeContext) -> void:
 	if ctx == null:
 		return
 	ctx.clear_step_outputs()
-	if ctx.finale_reported or ctx.course == null or ctx.course.is_endless_demo:
+	if ctx.finale_reported or ctx.course == null or ctx.course.is_endless():
 		return
 
 	if ctx.binding == FinaleTypes.BINDING_ADAPTIVE:

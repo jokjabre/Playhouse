@@ -13,8 +13,9 @@ static func apply_override(
 	if not AiTactics.flags.survival_narrowing and not AiTactics.flags.survival_cutout:
 		return false
 	var racer := ctx.racer
+	var car_half_w: float = maxf(0.32, ctx.course.car_width_meters * 0.5 + 0.10)
 	var safe_info := TrackHazards.find_safe_corridor_ahead(
-		ctx.course, racer.s, ctx.look_dist, racer.lateral, 0.46, racer.lateral_vel
+		ctx.course, racer.s, ctx.look_dist, racer.lateral, car_half_w, racer.lateral_vel
 	)
 	if safe_info.y <= 0.01:
 		return false
@@ -81,9 +82,10 @@ static func clamp_steer_to_safe_interval(
 	var racer := ctx.racer
 	if absf(out_input.steer) < 0.03 and absf(racer.lateral_vel) < 0.15:
 		return
-	var bounds := AiSteering.sample_safe_bounds(ctx, racer.s + 2.0, 0.46)
+	var car_half_w: float = maxf(0.32, ctx.course.car_width_meters * 0.5 + 0.10) if ctx.course != null else 0.46
+	var bounds := AiSteering.sample_safe_bounds(ctx, racer.s + 2.0, car_half_w)
 	var interval := TrackHazards.get_safe_interval_ahead(
-		ctx.course, racer.s, ctx.look_dist, racer.lateral, bounds.x, bounds.y, 0.46
+		ctx.course, racer.s, ctx.look_dist, racer.lateral, bounds.x, bounds.y, car_half_w
 	)
 	var safe_lo: float = interval.x
 	var safe_hi: float = interval.y

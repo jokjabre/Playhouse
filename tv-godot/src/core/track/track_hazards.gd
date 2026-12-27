@@ -54,11 +54,11 @@ static func apply_hazards(
 		return 0
 
 	var base_hw: float = course.track_half_width
-	var lanes: int = TrackGeometry.clamp_track_lanes(course.track_lanes)
+	var car_w_m: float = TrackGeometry.clamp_car_width(course.car_width_meters)
 	var added: int = 0
 	for def in HazardRegistry.get_all_defs():
 		added += def.place_on_course(
-			course, lo_idx, min_s, max_s, base_hw, lanes, h_int, b_int, seed_val, avoid_s, avoid_radius
+			course, lo_idx, min_s, max_s, base_hw, car_w_m, h_int, b_int, seed_val, avoid_s, avoid_radius
 		)
 
 	if added > 0:
@@ -401,7 +401,8 @@ static func _sweep_active_cutouts(
 	flat_from: float,
 	flat_to: float,
 	nearest_block_ds: float,
-	inv_look: float
+	inv_look: float,
+	clear_pad: float = CUTOUT_CLEAR_PAD
 ) -> float:
 	var lo_x: float = minf(flat_from, flat_to)
 	var hi_x: float = maxf(flat_from, flat_to)
@@ -409,8 +410,8 @@ static func _sweep_active_cutouts(
 	for idx in range(_active_cutouts.size()):
 		var ds_s: float = _active_cutout_ds[idx]
 		var h: SimTypes.TrackHazardData = _active_cutouts[idx]
-		var pad_lo: float = h.lat_left - CUTOUT_CLEAR_PAD
-		var pad_hi: float = h.lat_right + CUTOUT_CLEAR_PAD
+		var pad_lo: float = h.lat_left - clear_pad
+		var pad_hi: float = h.lat_right + clear_pad
 		# Never penalize escaping a cutout the car is already lined up with.
 		if flat_from >= pad_lo and flat_from <= pad_hi:
 			continue
@@ -521,6 +522,9 @@ static func find_safe_corridor_ahead(
 			return Vector3(clamped_pref, soft_urgency, look_dist * 0.65)
 		return Vector3(preferred_lat, 0.0, INF)
 
+	var car_scale: float = TrackGeometry.car_scale_for_width(course.car_width_meters)
+	var eff_clear_pad: float = CUTOUT_CLEAR_PAD * car_scale
+	var eff_soft_pad: float = CUTOUT_SOFT_PAD * car_scale
 	var flat_pref: float = _project_flat_lat(course, cur_s, preferred_lat)
 	var cos_b: float = (flat_pref / preferred_lat) if absf(preferred_lat) > 0.05 else _project_flat_lat(course, cur_s, 1.0)
 	var nearest_ds: float = INF
@@ -528,7 +532,7 @@ static func find_safe_corridor_ahead(
 	var current_blocked: bool = wall_blocked
 	for idx in range(active_count):
 		var h: SimTypes.TrackHazardData = _active_cutouts[idx]
-		if flat_pref >= h.lat_left - CUTOUT_CLEAR_PAD and flat_pref <= h.lat_right + CUTOUT_CLEAR_PAD:
+		if flat_pref >= h.lat_left - eff_clear_pad and flat_pref <= h.lat_right + eff_clear_pad:
 			current_blocked = true
 			var eff_ds: float = _active_cutout_ds[idx]
 			if eff_ds < nearest_ds:
@@ -547,8 +551,8 @@ static func find_safe_corridor_ahead(
 	var reach_right: float = INF
 	if has_near_block:
 		var nh: SimTypes.TrackHazardData = _active_cutouts[nearest_block_idx]
-		near_pad_lo = nh.lat_left - CUTOUT_CLEAR_PAD
-		near_pad_hi = nh.lat_right + CUTOUT_CLEAR_PAD
+		near_pad_lo = nh.lat_left - eff_clear_pad
+		near_pad_hi = nh.lat_right + eff_clear_pad
 		var flat_env_lo: float = env.x * cos_b
 		var flat_env_hi: float = env.y * cos_b
 		# Only enforce the reachability guard when BOTH sides of the nearest cutout have a clear lane.
@@ -581,18 +585,18 @@ static func find_safe_corridor_ahead(
 				if exit_right > reach_right:
 					penalty += 420.0 + (exit_right - reach_right) * 140.0
 		# Never steer across a nearer/adjacent cutout just to pre-dodge a further one.
-		penalty += _sweep_active_cutouts(flat_pref, flat_cand, nearest_ds, inv_look)
+		penalty += _sweep_active_cutouts(flat_pref, flat_cand, nearest_ds, inv_look, eff_clear_pad)
 		for idx in range(active_count):
 			var h: SimTypes.TrackHazardData = _active_cutouts[idx]
 			var prox_w: float = 1.0 - clampf(_active_cutout_ds[idx] * inv_look, 0.0, 1.0)
 			var time_priority: float = 0.25 + prox_w * prox_w * 3.0
-			if flat_cand >= h.lat_left - CUTOUT_CLEAR_PAD and flat_cand <= h.lat_right + CUTOUT_CLEAR_PAD:
-				var depth: float = minf(flat_cand - (h.lat_left - CUTOUT_CLEAR_PAD), (h.lat_right + CUTOUT_CLEAR_PAD) - flat_cand)
+			if flat_cand >= h.lat_left - eff_clear_pad and flat_cand <= h.lat_right + eff_clear_pad:
+				var depth: float = minf(flat_cand - (h.lat_left - eff_clear_pad), (h.lat_right + eff_clear_pad) - flat_cand)
 				penalty += (60.0 + depth * 18.0) * time_priority
 			else:
 				var edge_dist: float = minf(absf(flat_cand - h.lat_left), absf(flat_cand - h.lat_right))
-				if edge_dist < CUTOUT_SOFT_PAD:
-					penalty += (CUTOUT_SOFT_PAD - edge_dist) * (1.8 + prox_w * 2.2)
+				if edge_dist < eff_soft_pad:
+					penalty += (eff_soft_pad - edge_dist) * (1.8 + prox_w * 2.2)
 		if penalty < best_score:
 			best_score = penalty
 			best_lat = cand

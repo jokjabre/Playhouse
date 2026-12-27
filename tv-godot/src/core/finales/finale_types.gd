@@ -39,7 +39,7 @@ class FinaleEndcapSpec extends RefCounted:
 	var flare_length: float = 12.0
 	var finale_lip_y: float = 3.2
 	var finale_arch_inset: float = 3.6
-	var show_ocean_buoys: bool = true
+	var show_water_markers: bool = true
 	var pad_floor_mode: String = PAD_FLOOR_LOCATION
 	var pad_entry_gap: float = 2.0
 	var pad_width: float = 20.0

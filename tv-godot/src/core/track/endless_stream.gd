@@ -28,6 +28,9 @@ class _StreamGenContext extends RefCounted:
 	var last_feature: String = ""
 	var custom_track: SceneTypes.CustomTrackData = null
 	var rng: DeterministicRng = null
+	var supports_loops: bool = true
+	var supports_gaps: bool = true
+	var max_bank_deg: float = 65.0
 	var weights: PackedFloat64Array = PackedFloat64Array()
 
 	func _init() -> void:
@@ -111,6 +114,12 @@ class _StreamDispatcher extends RefCounted:
 		if style_handlers.has(ctx.style):
 			var fn: Callable = style_handlers[ctx.style]
 			fn.call(ctx)
+
+		if not ctx.supports_gaps:
+			ctx.weights[3] = 0.0
+			ctx.weights[4] = 0.0
+		if not ctx.supports_loops:
+			ctx.weights[7] = 0.0
 
 		if ctx.last_feature == "loop-combo":
 			ctx.weights[7] *= 0.2
@@ -308,14 +317,32 @@ static func _get_dispatcher() -> _StreamDispatcher:
 static func create_initial_endless_course(
 	p_seed: int = 12345,
 	style: String = "mixed",
-	track_lanes: int = 2,
+	width_meters: float = 9.8,
 	custom_track: SceneTypes.CustomTrackData = null,
-	elevation_profile: String = "rolling"
+	elevation_profile: String = "rolling",
+	track_type_id: String = "toy-plastic",
+	rail_height_meters: float = 0.87,
+	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
 ) -> SimTypes.TrackCourseData:
-	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
-	var half_width: float = TrackGeometry.track_half_width_for_lanes(lanes)
-	var launch_pad_length: float = 28.5 if lanes == 1 else (15.8 if lanes == 2 else 13.0)
-	var start_gate_s: float = 27.6 if lanes == 1 else (15.4 if lanes == 2 else 12.6)
+	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
+	var half_width: float = width_m * 0.5
+	var car_w_m: float = TrackGeometry.clamp_car_width(car_width_meters)
+	var cat := SceneCatalogLoader.load_catalog()
+	var track_meta := cat.find_track_type(track_type_id) if cat != null else null
+	var eff_track_type_id: String = track_meta.id if track_meta != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
+	var eff_rail_h: float = clampf(
+		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.87),
+		SceneCatalogLoader.MIN_RAIL_HEIGHT_M,
+		SceneCatalogLoader.MAX_RAIL_HEIGHT_M
+	)
+	var eff_ceiling_h: float = maxf(0.0, track_meta.ceiling_height_meters if track_meta != null else 0.0)
+	var max_bank_deg: float = track_meta.max_bank_deg if track_meta != null else 65.0
+	var supports_loops: bool = track_meta.has_trait("supports-loops") if track_meta != null else true
+	var supports_gaps: bool = track_meta.has_trait("supports-gaps") if track_meta != null else true
+	var supports_hazards: bool = track_meta.has_trait("supports-hazards") if track_meta != null else true
+
+	var launch_pad_length: float = 28.5 if width_m <= 1.8 else (15.8 if width_m <= 3.5 else 13.0)
+	var start_gate_s: float = TrackGeometry.default_start_gate_s_for_width(width_m)
 	var rng := DeterministicRng.new(p_seed)
 
 	var effective_style: String = TrackPresets.normalize_style_id(style)
@@ -328,7 +355,7 @@ static func create_initial_endless_course(
 	cursor.s = 0.0
 	cursor.segment_index = 0
 
-	var pad_dy: float = -0.6 if effective_elev == "flat" else (-2.3 if lanes == 1 else (-1.25 if lanes == 2 else -1.0))
+	var pad_dy: float = -0.6 if effective_elev == "flat" else (-2.3 if width_m <= 1.8 else (-1.25 if width_m <= 3.5 else -1.0))
 	var opening_drop: float = -0.8 if effective_elev == "flat" else (-3.5 if effective_elev == "rolling" else -6.5)
 	var opening_segs: Array[TrackGeometry.SegmentDef] = [
 		TrackGeometry.SegmentDef.make_straight(launch_pad_length, pad_dy),
@@ -336,7 +363,7 @@ static func create_initial_endless_course(
 		TrackGeometry.SegmentDef.make_straight(10.0, -0.5 if effective_elev == "flat" else -1.5),
 	]
 	var jump_count: int = TrackGeometry.append_segments_to_arrays(
-		cursor, opening_segs, course.samples, course.loops, half_width
+		cursor, opening_segs, course.samples, course.loops, half_width, max_bank_deg
 	)
 	TrackGeometry.recompute_curvatures(course.samples, 0)
 
@@ -365,19 +392,31 @@ static func create_initial_endless_course(
 	sc.style = effective_style
 	sc.elevation_profile = effective_elev
 	sc.last_feature = ""
+	sc.track_type_id = eff_track_type_id
+	sc.rail_height_meters = eff_rail_h
+	sc.ceiling_height_meters = eff_ceiling_h
+	sc.car_width_meters = car_w_m
+	sc.supports_loops = supports_loops
+	sc.supports_gaps = supports_gaps
+	sc.supports_hazards = supports_hazards
+	sc.max_bank_deg = max_bank_deg
 	if custom_track != null:
 		var ct := SceneTypes.CustomTrackData.new()
 		ct.from_dict(custom_track.to_dict())
 		sc.custom_track = ct
 
-	course.id = "endless-%s-%d-%dL" % [effective_style, p_seed, lanes]
+	course.id = "endless-%s-%d-%.1fm" % [effective_style, p_seed, width_m]
 	course.name = "Endless Sky Coaster"
 	course.subtitle = "Infinite %s stream · %s elevation" % [effective_style, effective_elev]
 	course.difficulty = "Intermediate"
 	course.par_time_sec = 0.0
 	course.total_length = cursor.s
+	course.track_type_id = eff_track_type_id
+	course.track_width_meters = width_m
 	course.track_half_width = half_width
-	course.track_lanes = lanes
+	course.rail_height_meters = eff_rail_h
+	course.ceiling_height_meters = eff_ceiling_h
+	course.car_width_meters = car_w_m
 	course.start_gate_s = start_gate_s
 	course.checkpoints.clear()
 	course.start_elevation = 26.0
@@ -385,7 +424,6 @@ static func create_initial_endless_course(
 	course.jump_count = jump_count
 	course.splash_zone = splash
 	course.topology = "endless"
-	course.is_endless_demo = true
 	course.stream_cursor = sc
 	course.chunks.append(initial_chunk)
 	course.seed = p_seed
@@ -398,7 +436,7 @@ static func create_initial_endless_course(
 
 
 static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.TrackChunkSliceData:
-	if course == null or not course.is_endless_demo or not (course is TrackGeometry.CourseData):
+	if course == null or not course.is_endless() or not (course is TrackGeometry.CourseData):
 		return null
 	var cd := course as TrackGeometry.CourseData
 	if cd.stream_cursor == null:
@@ -422,6 +460,9 @@ static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.T
 	ctx.last_feature = sc.last_feature
 	ctx.custom_track = sc.custom_track
 	ctx.rng = rng
+	ctx.supports_loops = sc.supports_loops
+	ctx.supports_gaps = sc.supports_gaps
+	ctx.max_bank_deg = sc.max_bank_deg
 
 	if ctx.sim_y < 16.0:
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(9.0, 0.4, 24.5))
@@ -455,7 +496,7 @@ static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.T
 	cursor.segment_index = sc.segment_index
 
 	var jumps_added: int = TrackGeometry.append_segments_to_arrays(
-		cursor, ctx.segments, cd.samples, cd.loops, cd.track_half_width
+		cursor, ctx.segments, cd.samples, cd.loops, cd.track_half_width, sc.max_bank_deg
 	)
 	TrackGeometry.recompute_curvatures(cd.samples, maxi(0, sample_start_index - 2))
 	var chunk_narrowings: int = sc.custom_track.narrowings if sc.custom_track != null else 4
@@ -465,26 +506,29 @@ static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.T
 		cd.samples,
 		sample_start_index,
 		cd.track_half_width,
-		cd.track_lanes,
 		chunk_narrowings,
 		chunk_seed,
 		false,
 		chunk_start_protect,
-		cursor.s - 6.0
+		cursor.s - 6.0,
+		-1.0,
+		0.0,
+		cd.car_width_meters
 	)
-	var chunk_holes: int = sc.custom_track.holes if sc.custom_track != null else 4
-	var chunk_broken: int = sc.custom_track.broken_track if sc.custom_track != null else 4
-	var chunk_hazard_start_protect: float = maxf(s_start + 6.0, 68.0 if sc.chunk_id == 0 else s_start + 6.0)
-	TrackHazards.apply_hazards(
-		cd,
-		sample_start_index,
-		chunk_holes,
-		chunk_broken,
-		chunk_seed,
-		false,
-		chunk_hazard_start_protect,
-		cursor.s - 6.0
-	)
+	if sc.supports_hazards:
+		var chunk_holes: int = sc.custom_track.holes if sc.custom_track != null else 4
+		var chunk_broken: int = sc.custom_track.broken_track if sc.custom_track != null else 4
+		var chunk_hazard_start_protect: float = maxf(s_start + 6.0, 68.0 if sc.chunk_id == 0 else s_start + 6.0)
+		TrackHazards.apply_hazards(
+			cd,
+			sample_start_index,
+			chunk_holes,
+			chunk_broken,
+			chunk_seed,
+			false,
+			chunk_hazard_start_protect,
+			cursor.s - 6.0
+		)
 
 	sc.pos = cursor.pos
 	sc.yaw = cursor.yaw
@@ -516,7 +560,7 @@ static func advance_endless_course(
 	min_keep_s: float = -1.0
 ) -> Array[SimTypes.TrackChunkSliceData]:
 	var emitted: Array[SimTypes.TrackChunkSliceData] = []
-	if course == null or not course.is_endless_demo or not (course is TrackGeometry.CourseData):
+	if course == null or not course.is_endless() or not (course is TrackGeometry.CourseData):
 		return emitted
 
 	var guard_chunk: int = 0

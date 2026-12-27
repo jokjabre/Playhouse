@@ -183,16 +183,16 @@ static func create_starting_grid(
 			ordered.insert(mini(2, ordered.size()), player_entry)
 
 	var half_width: float = course.track_half_width if course != null else 3.5
-	var raw_lanes: int = course.track_lanes if (course != null and course.track_lanes > 0) else roundi(half_width / 0.7)
-	var lanes := clampi(raw_lanes, 1, 10)
-	var cols := mini(lanes, ordered.size())
+	var track_width: float = course.track_width_meters if (course != null and course.track_width_meters > 0.0) else (half_width * 2.0)
+	var car_width: float = TrackGeometry.clamp_car_width(course.car_width_meters if course != null else TrackGeometry.BASE_CAR_WIDTH_M)
+	var car_scale: float = TrackGeometry.car_scale_for_width(car_width)
+	var cols: int = clampi(int(floor(track_width / (car_width * SceneCatalogLoader.MIN_CAR_CLEARANCE_FACTOR))), 1, ordered.size())
 	var rows := ceili(float(ordered.size()) / float(cols))
-	var row_spacing := 1.55
-	var start_gate := course.start_gate_s if (course != null and course.start_gate_s > 0.0) else 12.6
-	var max_front_s := maxf(4.5, start_gate - 1.0)
+	var row_spacing: float = 1.55 * car_scale
+	var start_gate := course.start_gate_s if (course != null and course.start_gate_s > 0.0) else TrackGeometry.default_start_gate_s_for_width(track_width)
+	var max_front_s := maxf(4.5, start_gate - 1.0 * car_scale)
 	var front_s := minf(max_front_s, maxf(4.5, 2.2 + float(rows) * row_spacing))
-	var lane_width := (half_width * 2.0) / float(lanes)
-	var first_lane := int(floor(float(lanes - cols) / 2.0))
+	var slot_width: float = track_width / float(cols)
 
 	var racers: Array[SimTypes.RacerStateData] = []
 	for slot in range(ordered.size()):
@@ -200,11 +200,13 @@ static func create_starting_grid(
 		@warning_ignore("integer_division")
 		var row := slot / cols
 		var col := slot % cols
-		var start_s := maxf(0.7, front_s - float(row) * row_spacing)
-		var raw_lane_center := -half_width + (float(first_lane + col) + 0.5) * lane_width
+		var start_s := maxf(0.7 * car_scale, front_s - float(row) * row_spacing)
+		var raw_slot_center := -half_width + (float(col) + 0.5) * slot_width
 		var lateral := 0.0
 		if ordered.size() > 1 and cols > 1:
-			lateral = raw_lane_center * (0.89 if lanes <= 2 else 0.96)
+			var lat_margin: float = 0.89 if track_width <= 3.5 else 0.96
+			var max_lat: float = maxf(0.0, half_width - car_width * 0.55)
+			lateral = clampf(raw_slot_center * lat_margin, -max_lat, max_lat)
 
 		var sample := TrackGeometry.sample_track_at_s(course, start_s)
 		var pos := TrackGeometry.world_point_on_track(sample, lateral, 0.04)
@@ -268,17 +270,21 @@ static func apply_formation_and_start_state(
 	if racers.is_empty() or course == null or course.samples.is_empty():
 		return
 	var n: int = racers.size()
+	var track_w: float = course.track_width_meters if course.track_width_meters > 0.0 else (course.track_half_width * 2.0)
+	var car_w: float = TrackGeometry.clamp_car_width(course.car_width_meters)
+	var car_scale: float = TrackGeometry.car_scale_for_width(car_w)
+	var max_cols: int = maxi(1, int(floor(track_w / (car_w * SceneCatalogLoader.MIN_CAR_CLEARANCE_FACTOR))))
 	var start_gate: float = course.start_gate_s if course.start_gate_s > 0.0 else 12.6
 	var safe_max_s: float = maxf(start_gate, course.total_length * 0.45)
 
 	if placement == "single-file":
-		var row_gap: float = 1.9
+		var row_gap: float = 1.9 * car_scale
 		var front_s: float = minf(safe_max_s, maxf(4.5, 2.2 + float(n) * row_gap))
 		for i in range(n):
 			var gr := racers[i] as StartingGrid.GridRacerState
 			if gr == null:
 				continue
-			gr.s = maxf(0.7, front_s - float(i) * row_gap)
+			gr.s = maxf(0.7 * car_scale, front_s - float(i) * row_gap)
 			gr.total_s = gr.s
 			gr.lateral = 0.0
 			gr.ai_lane_target = 0.0
@@ -297,18 +303,21 @@ static func apply_formation_and_start_state(
 			var half: int = group_a.size() >> 1
 			group_b = group_a.slice(half)
 			group_a = group_a.slice(0, half)
-		var back_s: float = 1.2
-		var row_gap: float = 1.65
-		var gap_between: float = 2.8
-		var back_rows: int = ceili(float(group_b.size()) / maxf(1.0, float(mini(course.track_lanes, maxi(1, group_b.size())))))
+		var back_s: float = 1.2 * car_scale
+		var row_gap: float = 1.65 * car_scale
+		var gap_between: float = 2.8 * car_scale
+		var cols_b: int = maxi(1, mini(max_cols, maxi(1, group_b.size())))
+		var back_rows: int = ceili(float(group_b.size()) / float(cols_b))
 		for i in range(group_b.size()):
 			var gr := group_b[i]
-			gr.s = minf(safe_max_s, back_s + float(i % maxi(1, back_rows)) * row_gap)
+			@warning_ignore("integer_division")
+			gr.s = minf(safe_max_s, back_s + float(i / cols_b) * row_gap)
 			gr.total_s = gr.s
 		var front_base_s: float = minf(safe_max_s, back_s + float(back_rows) * row_gap + gap_between)
 		for i in range(group_a.size()):
 			var gr := group_a[i]
-			gr.s = minf(safe_max_s, front_base_s + float(i / maxi(1, course.track_lanes)) * row_gap)
+			@warning_ignore("integer_division")
+			gr.s = minf(safe_max_s, front_base_s + float(i / max_cols) * row_gap)
 			gr.total_s = gr.s
 	elif placement == "head-start":
 		var lead_bonus: float = clampf(head_start_m, 4.0, maxf(4.0, safe_max_s - 4.0))

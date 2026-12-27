@@ -1,6 +1,8 @@
 class_name TrackGeometry extends RefCounted
 
-const LANE_HALF_WIDTH: float = 0.7
+const BASE_CAR_WIDTH_M: float = 0.72
+const BASE_CAR_LENGTH_M: float = 1.45
+const BASE_CAR_HEIGHT_M: float = 0.44
 const TRACK_MIN_ELEVATION: float = 2.4
 const OCEAN_CHUTE_LIP_Y: float = 3.2
 const STATIC_CHUNK_LENGTH_M: float = 100.0
@@ -86,6 +88,14 @@ class StreamCursorData extends RefCounted:
 	var elevation_profile: String = "rolling"
 	var last_feature: String = ""
 	var custom_track: SceneTypes.CustomTrackData = null
+	var track_type_id: String = "toy-plastic"
+	var rail_height_meters: float = 0.87
+	var ceiling_height_meters: float = 0.0
+	var car_width_meters: float = BASE_CAR_WIDTH_M
+	var supports_loops: bool = true
+	var supports_gaps: bool = true
+	var supports_hazards: bool = true
+	var max_bank_deg: float = 65.0
 	var last_pruned_chunk_ids: PackedInt32Array = PackedInt32Array()
 
 
@@ -103,7 +113,12 @@ class CourseBuildConfig extends RefCounted:
 	var start_pos: Vector3 = Vector3.ZERO
 	var start_yaw_deg: float = 0.0
 	var segments: Array[SegmentDef] = []
-	var track_lanes: int = 2
+	var width_meters: float = 9.8
+	var track_type_id: String = "toy-plastic"
+	var rail_height_meters: float = 0.87
+	var ceiling_height_meters: float = 0.0
+	var car_width_meters: float = BASE_CAR_WIDTH_M
+	var max_bank_deg: float = 65.0
 	var start_gate_s: float = -1.0
 	var finale_lip_y: float = OCEAN_CHUTE_LIP_Y
 	var seed: int = 12345
@@ -111,7 +126,7 @@ class CourseBuildConfig extends RefCounted:
 
 
 class TrackRailGeometry extends RefCounted:
-	const CAR_ROOF_H: float = 0.44
+	var car_roof_h: float = BASE_CAR_HEIGHT_M
 	var bank_angle: float = 0.0
 	var flat_right: Vector3 = Vector3.RIGHT
 	var flat_up: Vector3 = Vector3.UP
@@ -130,13 +145,13 @@ class TrackRailGeometry extends RefCounted:
 	var _sin_b: float = 0.0
 
 	func min_lat_for_body(body_half_width: float) -> float:
-		var num := _half_width - CAR_ROOF_H * maxf(0.0, _sin_b)
+		var num := _half_width - car_roof_h * maxf(0.0, _sin_b)
 		var left_bound: float = (_width_offset - num) / maxf(0.55, _cos_b) + body_half_width
 		var center_lat: float = _width_offset / maxf(0.55, _cos_b)
 		return minf(center_lat - 0.06, left_bound)
 
 	func max_lat_for_body(body_half_width: float) -> float:
-		var num := _half_width - CAR_ROOF_H * maxf(0.0, -_sin_b)
+		var num := _half_width - car_roof_h * maxf(0.0, -_sin_b)
 		var right_bound: float = (_width_offset + num) / maxf(0.55, _cos_b) - body_half_width
 		var center_lat: float = _width_offset / maxf(0.55, _cos_b)
 		return maxf(center_lat + 0.06, right_bound)
@@ -159,19 +174,21 @@ class _SegmentDispatcher extends RefCounted:
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
 		loops: Array[SimTypes.LoopPlacementData],
-		half_width: float
+		half_width: float,
+		max_bank_deg: float = 65.0
 	) -> int:
 		if not handlers.has(seg.kind):
 			return 0
 		var fn: Callable = handlers[seg.kind]
-		return int(fn.call(seg, cursor, samples, loops, half_width))
+		return int(fn.call(seg, cursor, samples, loops, half_width, max_bank_deg))
 
 	func _append_straight(
 		seg: SegmentDef,
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
 		_loops: Array[SimTypes.LoopPlacementData],
-		half_width: float
+		half_width: float,
+		_max_bank_deg: float = 65.0
 	) -> int:
 		var fwd_x: float = cos(cursor.yaw)
 		var fwd_z: float = sin(cursor.yaw)
@@ -208,7 +225,8 @@ class _SegmentDispatcher extends RefCounted:
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
 		_loops: Array[SimTypes.LoopPlacementData],
-		half_width: float
+		half_width: float,
+		max_bank_deg: float = 65.0
 	) -> int:
 		var right_x: float = -sin(cursor.yaw)
 		var right_z: float = cos(cursor.yaw)
@@ -226,7 +244,8 @@ class _SegmentDispatcher extends RefCounted:
 		const MIN_BANK_RAMP_M: float = 8.0
 		var ramp_frac: float = clampf(MIN_BANK_RAMP_M / arc_len, 0.22, 0.50)
 		var bank_len_scale: float = clampf((arc_len * 0.5) / MIN_BANK_RAMP_M, 0.0, 1.0)
-		var max_bank: float = minf(deg_to_rad(seg.bank_deg), max_safe_bank_rad) * bank_len_scale
+		var clamped_bank_deg: float = minf(seg.bank_deg, maxf(0.0, max_bank_deg))
+		var max_bank: float = minf(deg_to_rad(clamped_bank_deg), max_safe_bank_rad) * bank_len_scale
 
 		var center_x: float = start_pos.x + turn_sign * right_x * effective_radius
 		var center_z: float = start_pos.z + turn_sign * right_z * effective_radius
@@ -277,7 +296,8 @@ class _SegmentDispatcher extends RefCounted:
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
 		loops: Array[SimTypes.LoopPlacementData],
-		half_width: float
+		half_width: float,
+		_max_bank_deg: float = 65.0
 	) -> int:
 		var fwd_x: float = cos(cursor.yaw)
 		var fwd_z: float = sin(cursor.yaw)
@@ -348,7 +368,8 @@ class _SegmentDispatcher extends RefCounted:
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
 		_loops: Array[SimTypes.LoopPlacementData],
-		half_width: float
+		half_width: float,
+		_max_bank_deg: float = 65.0
 	) -> int:
 		var fwd_x: float = cos(cursor.yaw)
 		var fwd_z: float = sin(cursor.yaw)
@@ -436,7 +457,8 @@ class _SegmentDispatcher extends RefCounted:
 		cursor: BuilderCursor,
 		samples: Array[SimTypes.TrackSampleData],
 		_loops: Array[SimTypes.LoopPlacementData],
-		half_width: float
+		half_width: float,
+		_max_bank_deg: float = 65.0
 	) -> int:
 		var fwd_x: float = cos(cursor.yaw)
 		var fwd_z: float = sin(cursor.yaw)
@@ -476,12 +498,24 @@ static func _get_dispatcher() -> _SegmentDispatcher:
 	return _seg_dispatcher
 
 
-static func clamp_track_lanes(lanes: int = 2) -> int:
-	return clampi(lanes, 1, 10)
+static func clamp_track_width(width_meters: float = 9.8) -> float:
+	return clampf(width_meters, SceneCatalogLoader.MIN_TRACK_WIDTH_M, SceneCatalogLoader.MAX_TRACK_WIDTH_M)
 
 
-static func track_half_width_for_lanes(lanes: int = 2) -> float:
-	return float(clamp_track_lanes(lanes)) * LANE_HALF_WIDTH
+static func clamp_car_width(car_width_meters: float = BASE_CAR_WIDTH_M) -> float:
+	return clampf(car_width_meters, SceneCatalogLoader.MIN_CAR_WIDTH_M, SceneCatalogLoader.MAX_CAR_WIDTH_M)
+
+
+static func car_scale_for_width(car_width_meters: float = BASE_CAR_WIDTH_M) -> float:
+	return clampf(car_width_meters / BASE_CAR_WIDTH_M, 0.5, 2.6)
+
+
+static func default_start_gate_s_for_width(width_meters: float) -> float:
+	if width_meters <= 1.8:
+		return 27.6
+	if width_meters <= 3.5:
+		return 15.4
+	return 12.6
 
 
 static func smoothstep01(t: float) -> float:
@@ -561,12 +595,13 @@ static func append_segments_to_arrays(
 	segments: Array[SegmentDef],
 	samples: Array[SimTypes.TrackSampleData],
 	loops: Array[SimTypes.LoopPlacementData],
-	half_width: float = 1.4
+	half_width: float = 1.4,
+	max_bank_deg: float = 65.0
 ) -> int:
 	var jumps_added: int = 0
 	var dispatcher := _get_dispatcher()
 	for seg in segments:
-		jumps_added += dispatcher.dispatch(seg, cursor, samples, loops, half_width)
+		jumps_added += dispatcher.dispatch(seg, cursor, samples, loops, half_width, max_bank_deg)
 		cursor.segment_index += 1
 	return jumps_added
 
@@ -696,8 +731,8 @@ static func set_chunks(course: SimTypes.TrackCourseData, chunks: Array[SimTypes.
 
 
 static func build_course_from_segments(cfg: CourseBuildConfig) -> CourseData:
-	var lanes: int = clamp_track_lanes(cfg.track_lanes)
-	var half_width: float = track_half_width_for_lanes(lanes)
+	var width_m: float = clamp_track_width(cfg.width_meters)
+	var half_width: float = width_m * 0.5
 	var course := CourseData.new()
 
 	var cursor := BuilderCursor.new()
@@ -707,7 +742,7 @@ static func build_course_from_segments(cfg: CourseBuildConfig) -> CourseData:
 	cursor.segment_index = 0
 
 	var jump_count: int = append_segments_to_arrays(
-		cursor, cfg.segments, course.samples, course.loops, half_width
+		cursor, cfg.segments, course.samples, course.loops, half_width, cfg.max_bank_deg
 	)
 	if course.samples.is_empty():
 		return course
@@ -758,11 +793,7 @@ static func build_course_from_segments(cfg: CourseBuildConfig) -> CourseData:
 	splash.water_level = 0.0
 	splash.entry_forward = entry_fwd
 
-	var default_gate_s: float = 12.6
-	if lanes == 1:
-		default_gate_s = 27.6
-	elif lanes == 2:
-		default_gate_s = 15.4
+	var default_gate_s: float = default_start_gate_s_for_width(width_m)
 
 	course.id = cfg.id
 	course.name = cfg.name
@@ -770,14 +801,17 @@ static func build_course_from_segments(cfg: CourseBuildConfig) -> CourseData:
 	course.difficulty = cfg.difficulty
 	course.par_time_sec = cfg.par_time_sec
 	course.total_length = total_len
+	course.track_type_id = cfg.track_type_id
+	course.track_width_meters = width_m
 	course.track_half_width = half_width
-	course.track_lanes = lanes
+	course.rail_height_meters = clampf(cfg.rail_height_meters, SceneCatalogLoader.MIN_RAIL_HEIGHT_M, SceneCatalogLoader.MAX_RAIL_HEIGHT_M)
+	course.ceiling_height_meters = maxf(0.0, cfg.ceiling_height_meters)
+	course.car_width_meters = clamp_car_width(cfg.car_width_meters)
 	course.start_gate_s = cfg.start_gate_s if cfg.start_gate_s >= 0.0 else default_gate_s
 	course.start_elevation = course.samples[0].pos.y
 	course.loop_count = course.loops.size()
 	course.jump_count = jump_count
 	course.splash_zone = splash
-	course.is_endless_demo = false
 	course.seed = cfg.seed
 	course.is_procedural = cfg.is_procedural
 	course.chunks = build_course_chunks(course)
@@ -989,7 +1023,7 @@ static func compute_track_rail_geometry_into(
 ) -> TrackRailGeometry:
 	var hw: float = sample.half_width
 	var off: float = sample.width_offset
-	var wall_h: float = clampf(rail_height, 0.25, 1.0)
+	var wall_h: float = clampf(rail_height, SceneCatalogLoader.MIN_RAIL_HEIGHT_M, SceneCatalogLoader.MAX_RAIL_HEIGHT_M)
 	var raw_bank: float = 0.0 if sample.is_loop else sample.bank_angle
 	var bank_angle: float = clampf(raw_bank, -0.78, 0.78)
 	var cos_b: float = cos(bank_angle)
@@ -1056,7 +1090,7 @@ static func compute_lateral_bounds_into(
 		)
 	var hw: float = sample.half_width
 	var off: float = sample.width_offset
-	var wall_h: float = clampf(rail_height, 0.25, 1.0)
+	var wall_h: float = clampf(rail_height, SceneCatalogLoader.MIN_RAIL_HEIGHT_M, SceneCatalogLoader.MAX_RAIL_HEIGHT_M)
 	out_geo.bank_angle = 0.0
 	out_geo.flat_up = sample.normal
 	out_geo.flat_right = sample.right

@@ -21,17 +21,21 @@ func place_on_course(
 	min_s: float,
 	max_s: float,
 	base_hw: float,
-	lanes: int,
+	car_width_meters: float,
 	holes_intensity: int,
 	_broken_intensity: int,
 	seed_val: int,
 	avoid_s: float,
 	avoid_radius: float
 ) -> int:
-	if holes_intensity <= 0 or lanes < 3:
+	var car_w: float = TrackGeometry.clamp_car_width(car_width_meters)
+	var min_solid_w: float = maxf(car_w * 1.95, MIN_SOLID_LANE_M)
+	var min_hole_w: float = maxf(car_w * 1.4, 1.1)
+	var full_w: float = base_hw * 2.0
+	if holes_intensity <= 0 or full_w < min_solid_w + min_hole_w + 0.35:
 		return 0
-	var max_w: float = minf(3.8, base_hw * 2.0 - MIN_SOLID_LANE_M - 0.15)
-	if max_w < 1.25:
+	var max_w: float = minf(maxf(3.8, car_w * 5.0), full_w - min_solid_w - 0.15)
+	if max_w < min_hole_w:
 		return 0
 
 	var rng := DeterministicRng.new((seed_val ^ 0x4E81C2D) & 0xFFFFFFFF)
@@ -54,25 +58,25 @@ func place_on_course(
 			cur_s += 4.5 + rng.next_float() * 4.0
 			continue
 
-		var hole_w: float = lerpf(1.25, max_w, 0.35 + rng.next_float() * 0.65)
+		var hole_w: float = lerpf(min_hole_w, max_w, 0.35 + rng.next_float() * 0.65)
 		var inner_min: float = -base_hw + 0.30
 		var inner_max: float = base_hw - 0.30
 		var span_pos: float = maxf(0.0, (inner_max - inner_min) - hole_w)
 		var h_left: float = inner_min + rng.next_float() * span_pos
 		var h_right: float = h_left + hole_w
 
-		# Guarantee at least MIN_SOLID_LANE_M solid road on left OR right side.
+		# Guarantee at least min_solid_w solid road on left OR right side.
 		var left_solid: float = h_left - (-base_hw)
 		var right_solid: float = base_hw - h_right
-		if left_solid < MIN_SOLID_LANE_M and right_solid < MIN_SOLID_LANE_M:
+		if left_solid < min_solid_w and right_solid < min_solid_w:
 			if rng.next_float() < 0.5:
-				h_left = -base_hw + MIN_SOLID_LANE_M
+				h_left = -base_hw + min_solid_w
 				h_right = minf(base_hw - 0.25, h_left + hole_w)
 			else:
-				h_right = base_hw - MIN_SOLID_LANE_M
+				h_right = base_hw - min_solid_w
 				h_left = maxf(-base_hw + 0.25, h_right - hole_w)
 
-		if h_right - h_left >= 1.1:
+		if h_right - h_left >= maxf(1.0, min_hole_w * 0.88):
 			var hh := SimTypes.TrackHazardData.new()
 			hh.kind = HOLE_KIND
 			hh.s_start = cur_s

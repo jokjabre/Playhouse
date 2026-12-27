@@ -10,7 +10,7 @@ const CLEARANCE_HEIGHT_M: float = 1.6
 static func build_circuit(
 	blueprint: LocationBlueprint.LocationSpatialBlueprint,
 	style_id: String = "mixed",
-	track_lanes: int = 2,
+	width_meters: float = 9.8,
 	p_seed: int = 12345,
 	course_id: String = "",
 	course_name: String = "",
@@ -23,11 +23,26 @@ static func build_circuit(
 	elevation_profile: String = "rolling",
 	narrowings_intensity: int = 4,
 	holes_intensity: int = 4,
-	broken_intensity: int = 4
+	broken_intensity: int = 4,
+	track_type_id: String = "toy-plastic",
+	rail_height_meters: float = 0.87,
+	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
 ) -> SimTypes.TrackCourseData:
 	var bp := blueprint if blueprint != null else OverSeaBlueprint.create()
-	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
-	var half_width: float = TrackGeometry.track_half_width_for_lanes(lanes)
+	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
+	var half_width: float = width_m * 0.5
+	var car_w_m: float = TrackGeometry.clamp_car_width(car_width_meters)
+	var cat := SceneCatalogLoader.load_catalog()
+	var track_meta := cat.find_track_type(track_type_id) if cat != null else null
+	var eff_track_type_id: String = track_meta.id if track_meta != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
+	var eff_rail_h: float = clampf(
+		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.87),
+		SceneCatalogLoader.MIN_RAIL_HEIGHT_M,
+		SceneCatalogLoader.MAX_RAIL_HEIGHT_M
+	)
+	var eff_ceiling_h: float = maxf(0.0, track_meta.ceiling_height_meters if track_meta != null else 0.0)
+	var max_bank_deg: float = track_meta.max_bank_deg if track_meta != null else 65.0
+	var supports_hazards: bool = track_meta.has_trait("supports-hazards") if track_meta != null else true
 	var style: String = TrackPresets.normalize_style_id(style_id)
 	var elev: String = "flat" if elevation_profile == "flat" else "rolling"
 	var rng := DeterministicRng.new(p_seed)
@@ -76,7 +91,7 @@ static func build_circuit(
 		course.samples.append(close_smp)
 
 	TrackGeometry.recompute_curvatures(course.samples, 0, true)
-	_apply_periodic_banking(course.samples, half_width, style)
+	_apply_periodic_banking(course.samples, half_width, style, max_bank_deg)
 
 	# Keep seam sample bank/normal/right synchronized with samples[0].
 	if course.samples.size() >= 2:
@@ -97,12 +112,12 @@ static func build_circuit(
 	course.checkpoints.append(total_len * 0.75)
 	course.checkpoints.append(total_len)
 
-	var default_gate_s: float = 22.0 if lanes == 1 else (15.4 if lanes == 2 else 12.6)
+	var default_gate_s: float = 22.0 if width_m <= 1.8 else (15.4 if width_m <= 3.5 else 12.6)
 	var gate_s: float = clampf(default_gate_s, 6.0, maxf(7.0, total_len * 0.22))
 
 	var adj: String = TrackPresets.NAME_ADJECTIVES[absi(p_seed) % TrackPresets.NAME_ADJECTIVES.size()]
 	var noun: String = TrackPresets.NAME_NOUNS[absi(int(floor(float(p_seed) / 7.0))) % TrackPresets.NAME_NOUNS.size()]
-	course.id = course_id if not course_id.is_empty() else ("circuit-%s-%s-%d-%dL" % [bp.location_id, style, p_seed, lanes])
+	course.id = course_id if not course_id.is_empty() else ("circuit-%s-%s-%d-%.1fm" % [bp.location_id, style, p_seed, width_m])
 	course.name = course_name if not course_name.is_empty() else ("%s Circuit" % adj if style == "mixed" else "%s %s Circuit" % [adj, noun])
 	course.subtitle = subtitle if not subtitle.is_empty() else ("Closed-loop %s · %s · %s" % [bp.location_id, style, elev])
 	course.difficulty = difficulty if not difficulty.is_empty() else ("Pro" if style == "twisty" else "Intermediate")
@@ -111,13 +126,16 @@ static func build_circuit(
 	course.lap_length = total_len
 	course.topology = "circuit"
 	course.is_closed_loop = true
+	course.track_type_id = eff_track_type_id
+	course.track_width_meters = width_m
 	course.track_half_width = half_width
-	course.track_lanes = lanes
+	course.rail_height_meters = eff_rail_h
+	course.ceiling_height_meters = eff_ceiling_h
+	course.car_width_meters = car_w_m
 	course.start_gate_s = gate_s
 	course.start_elevation = course.samples[0].pos.y if not course.samples.is_empty() else bp.min_track_y
 	course.loop_count = 0
 	course.jump_count = 0
-	course.is_endless_demo = false
 	course.seed = p_seed
 	course.is_procedural = true
 	course.floor_y = bp.floor_y
@@ -134,7 +152,6 @@ static func build_circuit(
 
 	if endcap != null:
 		course.finale_arch_inset = endcap.finale_arch_inset
-		course.show_ocean_buoys = endcap.show_ocean_buoys
 
 	if build_finale_spur:
 		_attach_finale_spur(course, bp, half_width, endcap)
@@ -145,27 +162,28 @@ static func build_circuit(
 		course.samples,
 		0,
 		half_width,
-		lanes,
 		narrowings_intensity,
 		p_seed,
 		true,
 		gate_s + 14.0,
 		total_len - 22.0,
 		avoid_spur_s,
-		avoid_spur_r
+		avoid_spur_r,
+		car_w_m
 	)
-	TrackHazards.apply_hazards(
-		course,
-		0,
-		holes_intensity,
-		broken_intensity,
-		p_seed,
-		true,
-		gate_s + 65.0,
-		total_len - 24.0,
-		avoid_spur_s,
-		avoid_spur_r
-	)
+	if supports_hazards:
+		TrackHazards.apply_hazards(
+			course,
+			0,
+			holes_intensity,
+			broken_intensity,
+			p_seed,
+			true,
+			gate_s + 65.0,
+			total_len - 24.0,
+			avoid_spur_s,
+			avoid_spur_r
+		)
 
 	course.chunks = TrackGeometry.build_course_chunks(course)
 	return course
@@ -362,7 +380,8 @@ static func _smooth_tight_stations(stations: Array[Vector3], half_width: float, 
 static func _apply_periodic_banking(
 	samples: Array[SimTypes.TrackSampleData],
 	half_width: float,
-	style: String
+	style: String,
+	max_bank_deg_limit: float = 65.0
 ) -> void:
 	var n: int = samples.size()
 	if n < 3:
@@ -372,7 +391,8 @@ static func _apply_periodic_banking(
 	if ring_n < 3:
 		return
 
-	var max_deg: float = 36.0 if style == "twisty" else (18.0 if style == "highway" else 30.0)
+	var base_max_deg: float = 36.0 if style == "twisty" else (18.0 if style == "highway" else 30.0)
+	var max_deg: float = minf(base_max_deg, maxf(0.0, max_bank_deg_limit))
 	var bank_gain: float = 7.4 if style == "twisty" else (4.2 if style == "highway" else 5.6)
 	var max_bank: float = minf(deg_to_rad(max_deg), atan(1.65 / maxf(1.4, half_width)))
 
@@ -760,8 +780,12 @@ static func _build_spur_course(
 	spur.id = "%s-spur" % course.id
 	spur.name = "%s Finale Spur" % course.name
 	spur.total_length = spur_len
+	spur.track_type_id = course.track_type_id
+	spur.track_width_meters = course.track_width_meters
 	spur.track_half_width = half_width
-	spur.track_lanes = course.track_lanes
+	spur.rail_height_meters = course.rail_height_meters
+	spur.ceiling_height_meters = course.ceiling_height_meters
+	spur.car_width_meters = course.car_width_meters
 	spur.topology = "sprint"
 	spur.is_closed_loop = false
 	spur.floor_y = bp.floor_y
@@ -771,7 +795,6 @@ static func _build_spur_course(
 	if endcap != null:
 		TrackGeometry.apply_end_width_flare(spur, endcap.end_width_multiplier, endcap.flare_length)
 		spur.finale_arch_inset = endcap.finale_arch_inset
-		spur.show_ocean_buoys = endcap.show_ocean_buoys
 	if is_dynamic_pad:
 		resolved_pad = LocationBlueprintRegistry.create_dynamic_finale_pad(spur, bp.floor_y, true, endcap)
 	spur.finale_pad = resolved_pad

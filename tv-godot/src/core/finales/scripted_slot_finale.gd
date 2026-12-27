@@ -60,7 +60,7 @@ func get_endcap_spec(_binding: String = FinaleTypes.BINDING_ADAPTIVE) -> FinaleT
 	spec.flare_length = 9.0
 	spec.finale_lip_y = 5.8
 	spec.finale_arch_inset = 1.1
-	spec.show_ocean_buoys = false
+	spec.show_water_markers = false
 	spec.pad_floor_mode = FinaleTypes.PAD_FLOOR_TRACK_LIP_SHELF
 	spec.pad_entry_gap = 9.5
 	spec.pad_width = 19.0
@@ -481,10 +481,11 @@ func step_post_finale_racer(
 			next_pos.y = min_floor_clearance
 		racer.pos = next_pos
 
+		var car_scale: float = TrackGeometry.car_scale_for_width(ctx.course.car_width_meters) if (ctx != null and ctx.course != null) else 1.0
 		if safe_dt > 1e-5:
 			racer.vel = (racer.pos - prev_pos) / safe_dt
 			racer.speed = racer.vel.length()
-			racer.wheel_spin += (racer.speed / 0.22) * safe_dt
+			racer.wheel_spin += (racer.speed / maxf(0.05, 0.22 * car_scale)) * safe_dt
 
 		# Let launch momentum rotate naturally early, then stabilize gently upright before entering the cubby.
 		var ang_damp_rate: float = ctx.physics_config.angular_damping if (ctx != null and ctx.physics_config != null) else 1.6
@@ -561,8 +562,9 @@ func _step_cubby_rest_physics(
 	var max_body_lat: float = -INF
 	var min_body_local_y: float = INF
 	var max_body_local_y: float = -INF
+	var car_scale: float = TrackGeometry.car_scale_for_width(ctx.course.car_width_meters) if (ctx != null and ctx.course != null) else 1.0
 	for i in range(RigidBody.CAR_BODY_POINTS.size()):
-		var bp: Vector3 = RigidBody.CAR_BODY_POINTS[i]
+		var bp: Vector3 = RigidBody.CAR_BODY_POINTS[i] * car_scale
 		var world_off: Vector3 = racer.right * bp.x + racer.up * bp.y + racer.forward * bp.z
 		var lf: float = world_off.dot(pad_fwd)
 		var ll: float = world_off.dot(pad_right)
@@ -580,13 +582,13 @@ func _step_cubby_rest_physics(
 		if ly > max_body_local_y:
 			max_body_local_y = ly
 	# Extra margin for wider monster-truck tires, spoilers, and bumpers.
-	const BODY_WALL_PAD_M: float = 0.18
+	var body_wall_pad_m: float = 0.18 * car_scale
 	if racer.up.y < 0.0:
-		min_body_local_y -= 0.14
+		min_body_local_y -= 0.14 * car_scale
 
-	var max_fwd: float = backwall_inner_fwd - (max_body_fwd + BODY_WALL_PAD_M)
-	var max_lat_pos: float = maxf(0.15, divider_inner_lat - (max_body_lat + BODY_WALL_PAD_M))
-	var min_lat_neg: float = minf(-0.15, -divider_inner_lat - (min_body_lat - BODY_WALL_PAD_M))
+	var max_fwd: float = backwall_inner_fwd - (max_body_fwd + body_wall_pad_m)
+	var max_lat_pos: float = maxf(0.15, divider_inner_lat - (max_body_lat + body_wall_pad_m))
+	var min_lat_neg: float = minf(-0.15, -divider_inner_lat - (min_body_lat - body_wall_pad_m))
 
 	var rel: Vector3 = racer.pos - canonical.landing_pos
 	var rel_fwd: float = rel.dot(pad_fwd)
@@ -669,7 +671,7 @@ func _step_cubby_rest_physics(
 
 	racer.normal_offset = 0.0
 	racer.speed = racer.vel.length()
-	racer.wheel_spin += (racer.speed / 0.22) * dt
+	racer.wheel_spin += (racer.speed / maxf(0.05, 0.22 * car_scale)) * dt
 	racer.drift_intensity = 0.0
 	RigidBody.apply_airborne_rotation(racer, dt)
 
@@ -696,7 +698,7 @@ func _step_cubby_rest_physics(
 		racer.up = final_up
 		racer.right = Vec3Math.safe_normalize(racer.forward.cross(final_up), pad_right)
 		racer.forward = Vec3Math.safe_normalize(final_up.cross(racer.right), pad_fwd)
-		var final_min_y: float = -0.58 if final_up.y < 0.0 else 0.0
+		var final_min_y: float = -0.58 * car_scale if final_up.y < 0.0 else 0.0
 		racer.pos.y = maxf(racer.pos.y, active_floor_y - final_min_y) if not on_floor else (active_floor_y - final_min_y)
 		racer.finale_settled = true
 

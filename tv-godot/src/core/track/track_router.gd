@@ -23,7 +23,7 @@ class _Pose extends RefCounted:
 static func build_routed_course(
 	blueprint: LocationBlueprint.LocationSpatialBlueprint,
 	style_id: String = "mixed",
-	track_lanes: int = 2,
+	width_meters: float = 9.8,
 	p_seed: int = 12345,
 	course_id: String = "",
 	course_name: String = "",
@@ -32,10 +32,25 @@ static func build_routed_course(
 	endcap: FinaleTypes.FinaleEndcapSpec = null,
 	narrowings_intensity: int = 4,
 	holes_intensity: int = 4,
-	broken_intensity: int = 4
+	broken_intensity: int = 4,
+	track_type_id: String = "toy-plastic",
+	rail_height_meters: float = 0.87,
+	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
 ) -> SimTypes.TrackCourseData:
-	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
-	var half_width: float = TrackGeometry.track_half_width_for_lanes(lanes)
+	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
+	var half_width: float = width_m * 0.5
+	var car_w_m: float = TrackGeometry.clamp_car_width(car_width_meters)
+	var cat := SceneCatalogLoader.load_catalog()
+	var track_meta := cat.find_track_type(track_type_id) if cat != null else null
+	var eff_track_type_id: String = track_meta.id if track_meta != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
+	var eff_rail_h: float = clampf(
+		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.87),
+		SceneCatalogLoader.MIN_RAIL_HEIGHT_M,
+		SceneCatalogLoader.MAX_RAIL_HEIGHT_M
+	)
+	var eff_ceiling_h: float = maxf(0.0, track_meta.ceiling_height_meters if track_meta != null else 0.0)
+	var max_bank_deg: float = track_meta.max_bank_deg if track_meta != null else 65.0
+	var supports_hazards: bool = track_meta.has_trait("supports-hazards") if track_meta != null else true
 	var rng := DeterministicRng.new(p_seed)
 
 	var course := TrackGeometry.CourseData.new()
@@ -50,7 +65,7 @@ static func build_routed_course(
 	cursor.segment_index = 0
 
 	# 1. Straight launch pad (clamped so it stays clear inside the room).
-	var desired_launch: float = 18.0 if lanes == 1 else (14.5 if lanes == 2 else 12.0)
+	var desired_launch: float = 18.0 if width_m <= 1.8 else (14.5 if width_m <= 3.5 else 12.0)
 	var launch_len: float = _compute_safe_launch_length(blueprint, start_pose, desired_launch, half_width)
 	var launch_seg := TrackGeometry.SegmentDef.make_straight(launch_len, -minf(0.8, maxf(0.0, start_pose.pos.y - blueprint.min_track_y - 0.5)))
 	TrackGeometry.append_segments_to_arrays(
@@ -58,7 +73,8 @@ static func build_routed_course(
 		[launch_seg],
 		course.samples,
 		course.loops,
-		half_width
+		half_width,
+		max_bank_deg
 	)
 	var start_gate_s: float = clampf(launch_len - 0.8, 5.0, maxf(5.5, launch_len))
 
@@ -74,7 +90,7 @@ static func build_routed_course(
 			cursor.pos = lm.entry_pos
 			cursor.yaw = lm.entry_yaw
 			TrackGeometry.append_segments_to_arrays(
-				cursor, lm.required_segments, course.samples, course.loops, half_width
+				cursor, lm.required_segments, course.samples, course.loops, half_width, max_bank_deg
 			)
 			current_pose = _Pose.make(cursor.pos, cursor.yaw)
 		else:
@@ -104,7 +120,7 @@ static func build_routed_course(
 
 	# 4. Curvatures and banking.
 	TrackGeometry.recompute_curvatures(course.samples, 0, false)
-	_apply_smooth_banking(course.samples, half_width)
+	_apply_smooth_banking(course.samples, half_width, max_bank_deg)
 
 	var total_len: float = course.samples[course.samples.size() - 1].s if not course.samples.is_empty() else 0.0
 	course.checkpoints.clear()
@@ -124,47 +140,52 @@ static func build_routed_course(
 
 	var adj: String = TrackPresets.NAME_ADJECTIVES[absi(p_seed) % TrackPresets.NAME_ADJECTIVES.size()]
 	var noun: String = TrackPresets.NAME_NOUNS[absi(int(floor(float(p_seed) / 7.0))) % TrackPresets.NAME_NOUNS.size()]
-	course.id = course_id if not course_id.is_empty() else ("routed-%s-%d-%dL" % [blueprint.location_id, p_seed, lanes])
+	course.id = course_id if not course_id.is_empty() else ("routed-%s-%d-%.1fm" % [blueprint.location_id, p_seed, width_m])
 	course.name = course_name if not course_name.is_empty() else ("%s %s" % [adj, noun])
 	course.subtitle = subtitle if not subtitle.is_empty() else ("Routed %s course" % blueprint.location_id)
 	course.difficulty = difficulty if not difficulty.is_empty() else "Intermediate"
 	course.par_time_sec = maxf(6.0, roundf((total_len / 16.0) * 10.0) / 10.0)
 	course.total_length = total_len
+	course.track_type_id = eff_track_type_id
+	course.track_width_meters = width_m
 	course.track_half_width = half_width
-	course.track_lanes = lanes
+	course.rail_height_meters = eff_rail_h
+	course.ceiling_height_meters = eff_ceiling_h
+	course.car_width_meters = car_w_m
 	course.start_gate_s = start_gate_s
 	course.start_elevation = course.samples[0].pos.y if not course.samples.is_empty() else blueprint.min_track_y
 	course.loop_count = course.loops.size()
 	course.jump_count = 0
 	course.splash_zone = splash
-	course.is_endless_demo = false
 	course.seed = p_seed
 	course.is_procedural = true
 	TrackNarrowing.apply_narrowings(
 		course.samples,
 		0,
 		half_width,
-		lanes,
 		narrowings_intensity,
 		p_seed,
 		false,
 		start_gate_s + 12.0,
-		total_len - 20.0
+		total_len - 20.0,
+		-1.0,
+		0.0,
+		car_w_m
 	)
-	TrackHazards.apply_hazards(
-		course,
-		0,
-		holes_intensity,
-		broken_intensity,
-		p_seed,
-		false,
-		start_gate_s + 65.0,
-		total_len - 22.0
-	)
+	if supports_hazards:
+		TrackHazards.apply_hazards(
+			course,
+			0,
+			holes_intensity,
+			broken_intensity,
+			p_seed,
+			false,
+			start_gate_s + 65.0,
+			total_len - 22.0
+		)
 	if endcap != null:
 		TrackGeometry.apply_end_width_flare(course, endcap.end_width_multiplier, endcap.flare_length)
 		course.finale_arch_inset = endcap.finale_arch_inset
-		course.show_ocean_buoys = endcap.show_ocean_buoys
 	course.topology = "sprint"
 	course.is_closed_loop = false
 	course.lap_length = 0.0
@@ -601,8 +622,13 @@ static func _nudge_clear_of_obstacles(
 	return out
 
 
-static func _apply_smooth_banking(samples: Array[SimTypes.TrackSampleData], half_width: float) -> void:
-	var max_bank: float = minf(deg_to_rad(28.0), atan(1.65 / maxf(1.4, half_width)))
+static func _apply_smooth_banking(
+	samples: Array[SimTypes.TrackSampleData],
+	half_width: float,
+	max_bank_deg_limit: float = 65.0
+) -> void:
+	var max_deg: float = minf(28.0, maxf(0.0, max_bank_deg_limit))
+	var max_bank: float = minf(deg_to_rad(max_deg), atan(1.65 / maxf(1.4, half_width)))
 	var n: int = samples.size()
 	if n < 2:
 		return

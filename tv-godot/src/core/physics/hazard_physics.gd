@@ -48,8 +48,9 @@ static func evaluate_racer_hazards(
 	var h_bank_eff: float = sample.bank_angle
 	var h_cos_b: float = maxf(0.55, cos(h_bank_eff))
 	var h_flat_lat: float = racer.lateral * h_cos_b
-	var h_left_lat: float = h_flat_lat - WHEEL_HALF_TRACK
-	var h_right_lat: float = h_flat_lat + WHEEL_HALF_TRACK
+	var wheel_half_track: float = WHEEL_HALF_TRACK * TrackGeometry.car_scale_for_width(course.car_width_meters)
+	var h_left_lat: float = h_flat_lat - wheel_half_track
+	var h_right_lat: float = h_flat_lat + wheel_half_track
 
 	var cut_center: bool = TrackHazards.is_cutout_at(course.hazards, racer.s, h_flat_lat)
 	var cut_left: bool = TrackHazards.is_cutout_at(course.hazards, racer.s, h_left_lat)

@@ -48,7 +48,7 @@ func resolve_finale_id(
 	scene: SceneTypes.SceneData = null,
 	course: SimTypes.TrackCourseData = null
 ) -> String:
-	if course != null and course.is_endless_demo and _factories.has(NONE_FINALE_ID):
+	if course != null and course.is_endless() and _factories.has(NONE_FINALE_ID):
 		return NONE_FINALE_ID
 	var clean := finale_id.strip_edges().to_lower()
 	if not clean.is_empty() and _factories.has(clean):

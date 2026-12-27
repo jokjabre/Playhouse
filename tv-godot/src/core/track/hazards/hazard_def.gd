@@ -28,7 +28,7 @@ func place_on_course(
 	_min_s: float,
 	_max_s: float,
 	_base_hw: float,
-	_lanes: int,
+	_car_width_meters: float,
 	_holes_intensity: int,
 	_broken_intensity: int,
 	_seed_val: int,

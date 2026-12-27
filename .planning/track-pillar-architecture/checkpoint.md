@@ -1,13 +1,18 @@
-# Checkpoint — 5-Pillar Track Architecture & Physical Units Standardization
+# Track Pillar Architecture — Checkpoint
 
-- **Environment:** `NO_DOCKER` (non-git sandbox — checkpoint file only; no git commits possible)
-- **Last Completed Task:** `T-04` — Update `SceneCatalogLoader`, `EnvelopeResolver`, `SceneLoader`, and `SurpriseMix` (**Phase 1 complete — paused for push & continuation**)
-- **Modified Files (T-04):**
-  - `tv-godot/src/app/scene_catalog_loader.gd` (schema v6, `TrackTypeMeta`, `CarSizeBucketMeta`, meter `WidthBucketMeta`, `DefaultsCatalog.visuals`/`track`/`car_width_meters`, `LookThemeMeta.track_visual_hints`, `clamp_track_width_meters`, `clamp_car_width_meters`, v6 fallback catalog)
-  - `tv-godot/src/core/rules/envelope_resolver.gd` (`ResolvedEnvelope` meter/track-type/car-width fields, `is_track_type_allowed`, `is_track_style_allowed_for_track`, updated `is_track_style_allowed`/`is_elevation_allowed`, `width_meters >= car_width_meters * 1.35` clearance invariant)
-  - `tv-godot/src/app/scene_loader.gd` (v6 5-pillar resolution pipeline, `track` pillar & `visuals`/`track`/`carWidthMeters` overrides, `update_scene_track`, `apply_lighting_mode_theme` clearing `overrides.visuals`, `clone_scene` & `pick_next_variety_scene` updates)
-  - `tv-godot/src/app/surprise_mix.gd` (`PILLAR_TRACK`, `roll_track_pillar`, updated `ALL_PILLARS`, `roll_event_pillar`, `roll_toybox_pillar`, `roll_pillar`, and `_strip_look_color_overrides`)
-- **Last Verification:** `node scripts/check-parity.mjs && npm test && npm run lint` → **exit 0** (`Parity OK (v6): 8 chassis IDs aligned, 1 track types, 9 built-in scenes valid, 13 instruction files verified.`; 26/26 tests passed; `tsc --noEmit` clean). Godot headless tests deferred until downstream callers migrate in Phases 2–5.
-- **Completed Tasks:** `T-01`, `T-02` (Wave 1.1 `finished`), `T-03`, `T-04` (Wave 1.2 `finished`)
-- **Next Task:** `T-05` — Migrate `TrackGeometry`, `TrackGenerator`, `TrackCircuitBuilder`, `TrackRouter`, and `EndlessStream` to meters & `TrackTypeMeta` (Phase 2, Wave 2.1)
-- **Notes / Blockers:** Paused after Phase 1 per user instruction. Waiting for user to push code and request continuation to Phase 2.
+- **Last Completed Task:** `T-07` (Wave 2.2) — Phase 2 COMPLETE. Migrated core vehicle physics, airborne physics, collisions, AI survival/steering, and finale controllers to `course.rail_height_meters`, `course.is_endless()`, `show_water_markers`, `car_roof_h`, optional ceiling clamp, and `car_scale` proportional sizing.
+- **Modified Files (`T-07`):**
+  - `tv-godot/src/core/physics/track_physics.gd`
+  - `tv-godot/src/core/physics/collisions.gd`
+  - `tv-godot/src/core/physics/airborne_physics.gd`
+  - `tv-godot/src/core/rules/ai/ai_survival.gd`
+  - `tv-godot/src/core/rules/ai/ai_steering.gd`
+  - `tv-godot/src/core/finales/finale_types.gd`
+  - `tv-godot/src/core/finales/finale_controller_registry.gd`
+  - `tv-godot/src/core/finales/none_finale.gd`
+  - `tv-godot/src/core/finales/water_splash_finale.gd`
+  - `tv-godot/src/core/finales/assisted_stop_finale.gd`
+  - `tv-godot/src/core/finales/scripted_slot_finale.gd`
+- **Last Verification:** `grep` across `tv-godot/src/core/` for `track_lanes|is_endless_demo|show_ocean_buoys|LANE_HALF_WIDTH|CAR_ROOF_H|cfg\.rail_height\b|active_cfg\.rail_height\b` → `CLEAN_ZERO_MATCHES` (exit 0). Godot headless suite remains `skipped` until downstream callers outside `src/core/` finish migrating in Phases 3–5.
+- **Next Task:** `T-08` (Phase 3 / Wave 3.1) — Extract shared track geometry utilities and add `TrackRendererProvider` / `TrackProviderRegistry` interfaces.
+- **Notes / Blockers:** `NO_DOCKER`, non-git ephemeral sandbox. Phase 2 is complete and paused here waiting for the user to push code and request continuation to Phase 3.

@@ -15,6 +15,9 @@ class _GenContext extends RefCounted:
 	var last_feature: String = ""
 	var custom_cfg: SceneTypes.CustomTrackData = null
 	var rng: DeterministicRng = null
+	var supports_loops: bool = true
+	var supports_gaps: bool = true
+	var max_bank_deg: float = 65.0
 	var weights: PackedFloat64Array = PackedFloat64Array()
 
 	func _init() -> void:
@@ -119,6 +122,12 @@ class _GenDispatcher extends RefCounted:
 		)
 		if force_loops and ctx.loops_remaining > 0 and remaining_length < float(ctx.loops_remaining) * 70.0 + 60.0:
 			ctx.weights[8] = maxf(ctx.weights[8], 8.0)
+
+		if not ctx.supports_gaps:
+			ctx.weights[3] = 0.0
+			ctx.weights[4] = 0.0
+		if not ctx.supports_loops:
+			ctx.weights[8] = 0.0
 
 		if ctx.last_feature == "descending-helix":
 			ctx.weights[7] *= 0.15
@@ -426,7 +435,6 @@ static func _apply_endcap_postprocess(
 		return
 	TrackGeometry.apply_end_width_flare(course, endcap.end_width_multiplier, endcap.flare_length)
 	course.finale_arch_inset = endcap.finale_arch_inset
-	course.show_ocean_buoys = endcap.show_ocean_buoys
 
 
 static func _compute_seed_loop_appetite(
@@ -456,10 +464,10 @@ static func _compute_seed_loop_appetite(
 	return 4
 
 
-static func _append_opening_drop(ctx: _GenContext, lanes: int) -> float:
-	var launch_pad_length: float = 28.5 if lanes == 1 else (15.8 if lanes == 2 else 13.0)
-	var start_gate_s: float = 27.6 if lanes == 1 else (15.4 if lanes == 2 else 12.6)
-	var pad_dy: float = -2.4 if lanes == 1 else (-1.35 if lanes == 2 else -1.1)
+static func _append_opening_drop(ctx: _GenContext, width_meters: float) -> float:
+	var launch_pad_length: float = 28.5 if width_meters <= 1.8 else (15.8 if width_meters <= 3.5 else 13.0)
+	var start_gate_s: float = TrackGeometry.default_start_gate_s_for_width(width_meters)
+	var pad_dy: float = -2.4 if width_meters <= 1.8 else (-1.35 if width_meters <= 3.5 else -1.1)
 	ctx.push_seg(TrackGeometry.SegmentDef.make_straight(launch_pad_length, pad_dy))
 
 	var r := ctx.rng
@@ -541,7 +549,7 @@ static func _compute_target_length(
 static func generate_course(
 	style_id: String = "mixed",
 	custom_track: SceneTypes.CustomTrackData = null,
-	track_lanes: int = 2,
+	width_meters: float = 9.8,
 	p_seed: int = 12345,
 	loop_count: Variant = "random",
 	course_id: String = "",
@@ -553,9 +561,26 @@ static func generate_course(
 	endcap: FinaleTypes.FinaleEndcapSpec = null,
 	min_length: float = 0.0,
 	max_length: float = 0.0,
-	elevation_profile: String = ""
+	elevation_profile: String = "",
+	track_type_id: String = "toy-plastic",
+	rail_height_meters: float = 0.87,
+	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
 ) -> SimTypes.TrackCourseData:
-	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
+	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
+	var car_w_m: float = TrackGeometry.clamp_car_width(car_width_meters)
+	var cat := SceneCatalogLoader.load_catalog()
+	var track_meta := cat.find_track_type(track_type_id) if cat != null else null
+	var eff_track_type_id: String = track_meta.id if track_meta != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
+	var eff_rail_h: float = clampf(
+		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.87),
+		SceneCatalogLoader.MIN_RAIL_HEIGHT_M,
+		SceneCatalogLoader.MAX_RAIL_HEIGHT_M
+	)
+	var eff_ceiling_h: float = maxf(0.0, track_meta.ceiling_height_meters if track_meta != null else 0.0)
+	var max_bank_deg: float = track_meta.max_bank_deg if track_meta != null else 65.0
+	var supports_loops: bool = track_meta.has_trait("supports-loops") if track_meta != null else true
+	var supports_gaps: bool = track_meta.has_trait("supports-gaps") if track_meta != null else true
+	var supports_hazards: bool = track_meta.has_trait("supports-hazards") if track_meta != null else true
 	var style: String = TrackPresets.normalize_style_id(style_id)
 	var custom_cfg: SceneTypes.CustomTrackData = custom_track if custom_track != null else TrackPresets.get_fallback_custom_track()
 	var effective_elev: String = TrackPresets.normalize_elevation_profile(
@@ -564,29 +589,37 @@ static func generate_course(
 
 	if topology == "circuit":
 		return TrackCircuitBuilder.build_circuit(
-			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty, true, endcap,
-			min_length, max_length, effective_elev, custom_cfg.narrowings, custom_cfg.holes, custom_cfg.broken_track
+			blueprint, style, width_m, p_seed, course_id, course_name, subtitle, difficulty, true, endcap,
+			min_length, max_length, effective_elev, custom_cfg.narrowings, custom_cfg.holes, custom_cfg.broken_track,
+			eff_track_type_id, eff_rail_h, car_w_m
 		)
 
 	if topology == "endless":
-		return EndlessStream.create_initial_endless_course(p_seed, style, lanes, custom_cfg, effective_elev)
+		return EndlessStream.create_initial_endless_course(
+			p_seed, style, width_m, custom_cfg, effective_elev,
+			eff_track_type_id, eff_rail_h, car_w_m
+		)
 
 	if blueprint != null and blueprint.uses_spatial_routing():
 		return TrackRouter.build_routed_course(
-			blueprint, style, lanes, p_seed, course_id, course_name, subtitle, difficulty, endcap,
-			custom_cfg.narrowings, custom_cfg.holes, custom_cfg.broken_track
+			blueprint, style, width_m, p_seed, course_id, course_name, subtitle, difficulty, endcap,
+			custom_cfg.narrowings, custom_cfg.holes, custom_cfg.broken_track,
+			eff_track_type_id, eff_rail_h, car_w_m
 		)
 
 	var rng := DeterministicRng.new(p_seed)
 	var exact_loop_target: int = -1
 	if typeof(loop_count) == TYPE_INT or typeof(loop_count) == TYPE_FLOAT:
 		exact_loop_target = clampi(int(round(float(loop_count))), 0, 8)
-	# Enforce zero loops for loop-free canonical styles unless caller passes an explicit integer override
+	# Enforce zero loops for loop-free canonical styles or non-loop track types
 	var approx_len: float = _compute_target_length(style, custom_cfg, DeterministicRng.new(p_seed), 0, min_length, max_length)
 	var seed_loop_appetite: int = _compute_seed_loop_appetite(style, custom_cfg, rng, approx_len)
 	var target_loop_budget: int = exact_loop_target if exact_loop_target >= 0 else seed_loop_appetite
 	if style in ["hill-jumps", "flow", "twisty", "highway"] and exact_loop_target < 0:
 		target_loop_budget = 0
+	if not supports_loops:
+		target_loop_budget = 0
+		exact_loop_target = -1
 
 	var ctx := _GenContext.new()
 	ctx.style = style
@@ -594,9 +627,12 @@ static func generate_course(
 	ctx.custom_cfg = custom_cfg
 	ctx.rng = rng
 	ctx.exact_loop_target = exact_loop_target
+	ctx.supports_loops = supports_loops
+	ctx.supports_gaps = supports_gaps
+	ctx.max_bank_deg = max_bank_deg
 	ctx.target_length = _compute_target_length(style, custom_cfg, rng, target_loop_budget, min_length, max_length)
 
-	var start_gate_s: float = _append_opening_drop(ctx, lanes)
+	var start_gate_s: float = _append_opening_drop(ctx, width_m)
 
 	var dispatcher := _get_dispatcher()
 	var guard_steps: int = 0
@@ -626,8 +662,9 @@ static func generate_course(
 	var default_diff: String = "Pro" if ctx.loops_placed >= 3 else ("Intermediate" if ctx.loops_placed >= 1 else "Beginner")
 	var loop_word: String = "loop" if ctx.loops_placed == 1 else "loops"
 
+	var width_tag: String = "%.1fm" % width_m
 	var build_cfg := TrackGeometry.CourseBuildConfig.new()
-	build_cfg.id = course_id if not course_id.is_empty() else ("seed-%d-%s-%dL" % [p_seed, style, lanes])
+	build_cfg.id = course_id if not course_id.is_empty() else ("seed-%d-%s-%s" % [p_seed, style, width_tag])
 	build_cfg.name = course_name if not course_name.is_empty() else default_name
 	build_cfg.subtitle = subtitle if not subtitle.is_empty() else ("%s · %s · %d %s" % [style.capitalize(), effective_elev.capitalize(), ctx.loops_placed, loop_word])
 	build_cfg.difficulty = difficulty if not difficulty.is_empty() else default_diff
@@ -635,7 +672,12 @@ static func generate_course(
 	build_cfg.start_pos = Vector3.ZERO
 	build_cfg.start_yaw_deg = 0.0
 	build_cfg.segments = ctx.segments
-	build_cfg.track_lanes = lanes
+	build_cfg.width_meters = width_m
+	build_cfg.track_type_id = eff_track_type_id
+	build_cfg.rail_height_meters = eff_rail_h
+	build_cfg.ceiling_height_meters = eff_ceiling_h
+	build_cfg.car_width_meters = car_w_m
+	build_cfg.max_bank_deg = max_bank_deg
 	build_cfg.start_gate_s = start_gate_s
 	build_cfg.finale_lip_y = finale_lip_y
 	build_cfg.seed = p_seed
@@ -645,23 +687,26 @@ static func generate_course(
 		built_course.samples,
 		0,
 		built_course.track_half_width,
-		lanes,
 		custom_cfg.narrowings,
 		p_seed,
 		false,
 		start_gate_s + 14.0,
-		built_course.total_length - 28.0
+		built_course.total_length - 28.0,
+		-1.0,
+		0.0,
+		car_w_m
 	)
-	TrackHazards.apply_hazards(
-		built_course,
-		0,
-		custom_cfg.holes,
-		custom_cfg.broken_track,
-		p_seed,
-		false,
-		start_gate_s + 65.0,
-		built_course.total_length - 30.0
-	)
+	if supports_hazards:
+		TrackHazards.apply_hazards(
+			built_course,
+			0,
+			custom_cfg.holes,
+			custom_cfg.broken_track,
+			p_seed,
+			false,
+			start_gate_s + 65.0,
+			built_course.total_length - 30.0
+		)
 	_apply_endcap_postprocess(built_course, endcap)
 	_stamp_open_blueprint_metadata(built_course, blueprint, endcap)
 	return built_course
@@ -684,10 +729,10 @@ static func _stamp_open_blueprint_metadata(
 
 static func get_builtin_courses() -> Array[SimTypes.TrackCourseData]:
 	return [
-		generate_course("mixed", null, 2, 104729, "random"),
-		generate_course("hill-jumps", null, 2, 229183, 0),
-		generate_course("flow", null, 2, 381947, 0),
-		generate_course("stunts", null, 2, 517331, 3),
+		generate_course("mixed", null, 2.8, 104729, "random"),
+		generate_course("hill-jumps", null, 2.8, 229183, 0),
+		generate_course("flow", null, 2.8, 381947, 0),
+		generate_course("stunts", null, 2.8, 517331, 3),
 	]
 
 
@@ -696,17 +741,21 @@ static func resolve_course(
 	loop_setting: Variant = "random",
 	procedural_seed: int = 12345,
 	endless_stage: int = 1,
-	track_lanes: int = 2,
+	width_meters: float = 9.8,
 	custom_track: SceneTypes.CustomTrackData = null,
 	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
 	topology: String = "sprint",
 	endcap: FinaleTypes.FinaleEndcapSpec = null,
 	min_length: float = 0.0,
 	max_length: float = 0.0,
-	elevation_profile: String = ""
+	elevation_profile: String = "",
+	track_type_id: String = "toy-plastic",
+	rail_height_meters: float = 0.87,
+	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
 ) -> SimTypes.TrackCourseData:
 	var preset := TrackPresets.find_course_preset(style_id)
-	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
+	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
+	var width_tag: String = "%.1fm" % width_m
 	var effective_elev: String = TrackPresets.normalize_elevation_profile(
 		elevation_profile if not elevation_profile.is_empty() else (custom_track.elevation_profile if custom_track != null else "downhill")
 	)
@@ -715,9 +764,9 @@ static func resolve_course(
 		return TrackCircuitBuilder.build_circuit(
 			blueprint,
 			preset.id,
-			lanes,
+			width_m,
 			procedural_seed,
-			"circuit-%d-%s-%dL" % [procedural_seed, preset.id, lanes],
+			"circuit-%d-%s-%s" % [procedural_seed, preset.id, width_tag],
 			"",
 			"",
 			"",
@@ -728,11 +777,17 @@ static func resolve_course(
 			effective_elev,
 			custom_track.narrowings if custom_track != null else 4,
 			custom_track.holes if custom_track != null else 4,
-			custom_track.broken_track if custom_track != null else 4
+			custom_track.broken_track if custom_track != null else 4,
+			track_type_id,
+			rail_height_meters,
+			car_width_meters
 		)
 
 	if topology == "endless":
-		return EndlessStream.create_initial_endless_course(procedural_seed, preset.id, lanes, custom_track, effective_elev)
+		return EndlessStream.create_initial_endless_course(
+			procedural_seed, preset.id, width_m, custom_track, effective_elev,
+			track_type_id, rail_height_meters, car_width_meters
+		)
 
 	if typeof(loop_setting) == TYPE_STRING and str(loop_setting) == "endless":
 		var stage_seed: int = (procedural_seed + (endless_stage - 1) * 7919) & 0xFFFFFFFF
@@ -741,10 +796,10 @@ static func resolve_course(
 		return generate_course(
 			stage_style,
 			custom_track,
-			lanes,
+			width_m,
 			stage_seed,
 			"random",
-			"endless-%d-%d-%dL" % [endless_stage, stage_seed, lanes],
+			"endless-%d-%d-%s" % [endless_stage, stage_seed, width_tag],
 			"",
 			"",
 			"",
@@ -753,16 +808,19 @@ static func resolve_course(
 			endcap,
 			min_length,
 			max_length,
-			effective_elev
+			effective_elev,
+			track_type_id,
+			rail_height_meters,
+			car_width_meters
 		)
 
 	return generate_course(
 		preset.id,
 		custom_track,
-		lanes,
+		width_m,
 		procedural_seed,
 		loop_setting,
-		"seed-%d-%s-%s-%dL" % [procedural_seed, preset.id, str(loop_setting), lanes],
+		"seed-%d-%s-%s-%s" % [procedural_seed, preset.id, str(loop_setting), width_tag],
 		"",
 		"",
 		"",
@@ -771,5 +829,8 @@ static func resolve_course(
 		endcap,
 		min_length,
 		max_length,
-		effective_elev
+		effective_elev,
+		track_type_id,
+		rail_height_meters,
+		car_width_meters
 	)

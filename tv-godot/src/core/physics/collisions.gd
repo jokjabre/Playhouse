@@ -63,23 +63,24 @@ static func _deterministic_jitter(a: StartingGrid.GridRacerState, b: StartingGri
 static func _resolve_airborne_pair(
 	a: StartingGrid.GridRacerState,
 	b: StartingGrid.GridRacerState,
-	flip_rot_scale: float
+	flip_rot_scale: float,
+	car_scale: float = 1.0
 ) -> void:
 	var diff: Vector3 = b.pos - a.pos
 	var dist: float = diff.length()
-	if dist <= 1e-4 or dist >= 1.6:
+	if dist <= 1e-4 or dist >= 1.6 * car_scale:
 		return
 
 	var ref_r: StartingGrid.GridRacerState = b if a.airborne else a
-	var rx: float = diff.dot(ref_r.right) / 0.72
-	var ry: float = diff.dot(ref_r.up) / 0.46
-	var rz: float = diff.dot(ref_r.forward) / 1.38
+	var rx: float = diff.dot(ref_r.right) / maxf(0.2, 0.72 * car_scale)
+	var ry: float = diff.dot(ref_r.up) / maxf(0.2, 0.46 * car_scale)
+	var rz: float = diff.dot(ref_r.forward) / maxf(0.3, 1.38 * car_scale)
 	var ellip_sq: float = rx * rx + ry * ry + rz * rz
 	if ellip_sq >= 1.0 or ellip_sq <= 1e-6:
 		return
 
 	var dir: Vector3 = diff / dist
-	var pen: float = minf(0.22, dist * (1.0 / sqrt(ellip_sq) - 1.0))
+	var pen: float = minf(0.22 * car_scale, dist * (1.0 / sqrt(ellip_sq) - 1.0))
 
 	if a.airborne and b.airborne:
 		var push: float = pen * 0.5
@@ -117,7 +118,8 @@ static func resolve_pair_collision(
 	flip_rot_scale: float,
 	impulse_scale: float = 1.0,
 	loop_length: float = 0.0,
-	pit_scale: float = 1.0
+	pit_scale: float = 1.0,
+	car_scale: float = 1.0
 ) -> float:
 	if (
 		a.waiting_to_start
@@ -139,22 +141,22 @@ static func resolve_pair_collision(
 		return 0.0
 
 	if a.airborne or b.airborne:
-		_resolve_airborne_pair(a, b, flip_rot_scale)
+		_resolve_airborne_pair(a, b, flip_rot_scale, car_scale)
 		return (b.vel - a.vel).length()
 
-	const MIN_LONGITUDINAL: float = 1.45
-	const MIN_LATERAL: float = 0.72
+	var min_longitudinal: float = 1.45 * car_scale
+	var min_lateral: float = 0.72 * car_scale
 
 	var both_spur: bool = a.on_finale_spur and b.on_finale_spur
 	var ds: float = (b.spur_s - a.spur_s) if both_spur else SpatialIndex.signed_s_delta(a.s, b.s, loop_length)
 	var dl: float = b.lateral - a.lateral
-	if absf(ds) >= MIN_LONGITUDINAL or absf(dl) >= MIN_LATERAL:
+	if absf(ds) >= min_longitudinal or absf(dl) >= min_lateral:
 		return 0.0
 
 	var imp_s: float = clampf(impulse_scale, 0.2, 4.0)
 	var ally_cops: bool = RuleTypes.are_pursuer_teammates(a, b)
 	if absf(dl) > absf(ds) * 0.45:
-		var push: float = (MIN_LATERAL - absf(dl)) * 0.52
+		var push: float = (min_lateral - absf(dl)) * 0.52
 		var sign_v: float = 1.0 if dl >= 0.0 else -1.0
 		a.lateral -= sign_v * push
 		b.lateral += sign_v * push
@@ -172,7 +174,7 @@ static func resolve_pair_collision(
 
 		# Rear-quarter PIT maneuver: hitting a target's trailing flank imparts strong yaw torque
 		# and triggers a brief recoverable spin-out. Never PIT fellow cops!
-		if not ally_cops and absf(ds) >= 0.36 and absf(ds) <= 1.36:
+		if not ally_cops and absf(ds) >= 0.36 * car_scale and absf(ds) <= 1.36 * car_scale:
 			var striker_is_a: bool = ds > 0.0
 			var striker: StartingGrid.GridRacerState = a if striker_is_a else b
 			var victim: StartingGrid.GridRacerState = b if striker_is_a else a
@@ -187,7 +189,7 @@ static func resolve_pair_collision(
 				striker.just_takedown_impact = maxf(striker.just_takedown_impact, 1.1 * p_pow)
 		return maxf(side_kick, rel_lat)
 
-	var total_push: float = MIN_LONGITUDINAL - absf(ds)
+	var total_push: float = min_longitudinal - absf(ds)
 	var sign_v: float = 1.0 if ds >= 0.0 else -1.0
 	if a.speed > 2.0 and b.speed > 2.0:
 		if sign_v > 0.0:
@@ -227,7 +229,8 @@ static func _sync_adjusted_grounded_racer(
 	racer_idx: int,
 	course: SimTypes.TrackCourseData,
 	sc: RigidBody.PhysicsScratch,
-	rail_height: float = 0.62
+	rail_height: float = 0.87,
+	car_scale: float = 1.0
 ) -> void:
 	if racer == null or racer.airborne or course == null or course.samples.is_empty():
 		return
@@ -256,7 +259,8 @@ static func _sync_adjusted_grounded_racer(
 		if has_hint:
 			sc.sample_hints[racer_idx] = next_hint
 
-	var body_hw: float = 0.36 + (absf(sin(racer.yaw_offset)) * 0.32 if absf(racer.yaw_offset) > 1e-5 else 0.0)
+	var body_hw: float = 0.36 * car_scale + (absf(sin(racer.yaw_offset)) * 0.32 * car_scale if absf(racer.yaw_offset) > 1e-5 else 0.0)
+	sc.rail_geo.car_roof_h = TrackGeometry.BASE_CAR_HEIGHT_M * car_scale
 	var lat_bounds: Vector2 = TrackGeometry.compute_lateral_bounds_into(
 		smp, rail_height, body_hw, sc.rail_geo
 	)
@@ -276,7 +280,7 @@ static func _sync_adjusted_grounded_racer(
 
 	var pitch_sin: float = absf(sin(racer.pitch_offset)) if absf(racer.pitch_offset) > 1e-5 else 0.0
 	var roll_sin: float = absf(sin(racer.roll_offset)) if absf(racer.roll_offset) > 1e-5 else 0.0
-	var body_tilt_clearance: float = minf(0.18, pitch_sin * 0.42 + roll_sin * 0.24)
+	var body_tilt_clearance: float = minf(0.18 * car_scale, (pitch_sin * 0.42 + roll_sin * 0.24) * car_scale)
 	racer.pos = (
 		smp.pos
 		+ smp.right * racer.lateral
@@ -310,6 +314,11 @@ static func resolve_pack_collisions(
 	var active_cfg: SceneTypes.PhysicsConfigData = cfg if cfg != null else PhysicsConfig.get_default_config()
 	var sc: RigidBody.PhysicsScratch = scratch if scratch != null else RigidBody.get_default_scratch()
 	var flip_rot_scale: float = 1.0 - clampf(active_cfg.flip_prevention, 0.0, 1.0) * 0.88
+	var car_scale: float = TrackGeometry.car_scale_for_width(course.car_width_meters) if course != null else 1.0
+	var eff_window: float = COLLISION_S_WINDOW * car_scale
+	var min_long: float = 1.45 * car_scale
+	var min_lat: float = 0.72 * car_scale
+	var rail_h: float = course.rail_height_meters if course != null else 0.87
 
 	var grid: Array[StartingGrid.GridRacerState] = sc.grid_racers if sc.grid_ready else sc.sync_grid_racers(racers)
 	sc.ensure_racers(n)
@@ -354,11 +363,11 @@ static func resolve_pack_collisions(
 			if b == null:
 				continue
 			var ds_ab: float = b.s - a.s
-			if ds_ab > COLLISION_S_WINDOW:
+			if ds_ab > eff_window:
 				break
 			if a.on_finale_spur != b.on_finale_spur:
 				continue
-			if not a.airborne and not b.airborne and (ds_ab >= 1.45 or absf(b.lateral - a.lateral) >= 0.72):
+			if not a.airborne and not b.airborne and (ds_ab >= min_long or absf(b.lateral - a.lateral) >= min_lat):
 				continue
 			var pair_scale: float = 1.0
 			var pair_pit_scale: float = 1.0
@@ -374,7 +383,7 @@ static func resolve_pack_collisions(
 			var prev_al: float = a.lateral
 			var prev_bs: float = b.s
 			var prev_bl: float = b.lateral
-			var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len, pair_pit_scale)
+			var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len, pair_pit_scale, car_scale)
 			if sync_poses and was_grounded_pair and (
 				a.s != prev_as or a.lateral != prev_al or b.s != prev_bs or b.lateral != prev_bl
 			):
@@ -385,16 +394,16 @@ static func resolve_pack_collisions(
 				rule_set.on_racer_collision(a, b, impact, rule_ctx)
 
 		# Wrap-around collision check across closed-loop seam (s near loop_len vs s near 0).
-		if not a.on_finale_spur and loop_len > COLLISION_S_WINDOW * 2.0 and (a.s + COLLISION_S_WINDOW) >= loop_len:
+		if not a.on_finale_spur and loop_len > eff_window * 2.0 and (a.s + eff_window) >= loop_len:
 			for m_wrap in range(0, k):
 				var idx_b: int = order[m_wrap]
 				var b: StartingGrid.GridRacerState = grid[idx_b]
 				if b == null or b.on_finale_spur:
 					continue
 				var ds_wrap: float = (b.s + loop_len) - a.s
-				if ds_wrap > COLLISION_S_WINDOW:
+				if ds_wrap > eff_window:
 					break
-				if not a.airborne and not b.airborne and (ds_wrap >= 1.45 or absf(b.lateral - a.lateral) >= 0.72):
+				if not a.airborne and not b.airborne and (ds_wrap >= min_long or absf(b.lateral - a.lateral) >= min_lat):
 					continue
 				var pair_scale: float = 1.0
 				var pair_pit_scale: float = 1.0
@@ -410,7 +419,7 @@ static func resolve_pack_collisions(
 				var prev_al: float = a.lateral
 				var prev_bs: float = b.s
 				var prev_bl: float = b.lateral
-				var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len, pair_pit_scale)
+				var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len, pair_pit_scale, car_scale)
 				if sync_poses and was_grounded_pair and (
 					a.s != prev_as or a.lateral != prev_al or b.s != prev_bs or b.lateral != prev_bl
 				):
@@ -423,8 +432,9 @@ static func resolve_pack_collisions(
 	if any_adjusted:
 		for i in range(n):
 			if adjusted[i] == 1:
-				_sync_adjusted_grounded_racer(grid[i], i, course, sc, active_cfg.rail_height)
+				_sync_adjusted_grounded_racer(grid[i], i, course, sc, rail_h, car_scale)
 
+	var water_min_dist: float = 1.25 * car_scale
 	for i in range(water_count):
 		var a: StartingGrid.GridRacerState = grid[sc.water_indices[i]]
 		if a == null:
@@ -435,9 +445,8 @@ static func resolve_pack_collisions(
 				continue
 			var diff: Vector3 = b.pos - a.pos
 			var dist: float = diff.length()
-			const MIN_DIST: float = 1.25
-			if dist < MIN_DIST and dist > 1e-4:
-				var push: float = (MIN_DIST - dist) * 0.45
+			if dist < water_min_dist and dist > 1e-4:
+				var push: float = (water_min_dist - dist) * 0.45
 				var dir: Vector3 = diff / dist
 				a.pos = a.pos - dir * push
 				b.pos = b.pos + dir * push

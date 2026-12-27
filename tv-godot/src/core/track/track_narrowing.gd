@@ -25,19 +25,21 @@ static func apply_narrowings(
 	samples: Array[SimTypes.TrackSampleData],
 	sample_start_idx: int,
 	base_half_width: float,
-	track_lanes: int,
 	intensity: int,
 	seed_val: int,
 	is_closed_loop: bool = false,
 	start_protect_s: float = 0.0,
 	end_protect_s: float = INF,
 	avoid_s: float = -1.0,
-	avoid_radius: float = 0.0
+	avoid_radius: float = 0.0,
+	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
 ) -> int:
 	var clamped_intensity: int = resolve_band_intensity(intensity, seed_val, 0x3C6EF37)
-	var lanes: int = TrackGeometry.clamp_track_lanes(track_lanes)
+	var car_w_m: float = TrackGeometry.clamp_car_width(car_width_meters)
+	var full_width: float = base_half_width * 2.0
+	var min_narrow_w: float = maxf(car_w_m * 1.6, 1.4)
 	var n: int = samples.size()
-	if clamped_intensity <= 0 or lanes < 2 or n < 12 or base_half_width <= 0.72:
+	if clamped_intensity <= 0 or n < 12 or full_width <= min_narrow_w + 0.6:
 		return 0
 
 	var lo_idx: int = clampi(sample_start_idx, 0, n - 1)
@@ -52,7 +54,6 @@ static func apply_narrowings(
 		return 0
 
 	var rng := DeterministicRng.new((seed_val ^ 0x5A17C39) & 0xFFFFFFFF)
-	var lane_w: float = (base_half_width * 2.0) / float(lanes)
 	var t_int: float = float(clamped_intensity - 1) / 9.0
 	var base_gap: float = lerpf(98.0, 20.0, t_int)
 	var initial_lead: float = lerpf(22.0, 6.0, t_int) + rng.next_float() * 18.0
@@ -61,16 +62,19 @@ static func apply_narrowings(
 	var scan_idx: int = lo_idx
 
 	while cur_s + 28.0 < max_s:
-		var target_lanes: int = _pick_target_lanes(lanes, clamped_intensity, rng)
-		var start_lane: int = _pick_window_start_lane(lanes, target_lanes, rng)
-		var lanes_dropped: int = lanes - target_lanes
-		if lanes_dropped <= 0:
+		var target_width: float = _pick_target_width_meters(full_width, min_narrow_w, car_w_m, clamped_intensity, rng)
+		var width_dropped: float = full_width - target_width
+		if width_dropped < 0.45:
 			cur_s += base_gap + rng.next_float() * 20.0
 			continue
 
-		var taper_in_len: float = maxf(10.0, float(lanes_dropped) * 4.5 + 3.0 + rng.next_float() * 6.0)
+		var max_offset: float = maxf(0.0, (full_width - target_width) * 0.5)
+		var target_off: float = _pick_window_offset_meters(full_width, max_offset, target_width, min_narrow_w, rng)
+		var target_hw: float = target_width * 0.5
+
+		var taper_in_len: float = maxf(10.0, (width_dropped / 1.4) * 4.5 + 3.0 + rng.next_float() * 6.0)
 		var hold_len: float = 8.0 + rng.next_float() * lerpf(12.0, 22.0, t_int)
-		var taper_out_len: float = maxf(9.0, float(lanes_dropped) * 4.0 + 3.0 + rng.next_float() * 5.0)
+		var taper_out_len: float = maxf(9.0, (width_dropped / 1.4) * 4.0 + 3.0 + rng.next_float() * 5.0)
 		var total_env_len: float = taper_in_len + hold_len + taper_out_len
 		var env_end_s: float = cur_s + total_env_len
 
@@ -86,11 +90,6 @@ static func apply_narrowings(
 		if not _is_span_clear(samples, lo_idx, scan_idx, end_idx, avoid_s, avoid_radius):
 			cur_s += 14.0 + rng.next_float() * 10.0
 			continue
-
-		var target_left: float = -base_half_width + float(start_lane) * lane_w
-		var target_right: float = target_left + float(target_lanes) * lane_w
-		var target_hw: float = (target_right - target_left) * 0.5
-		var target_off: float = (target_left + target_right) * 0.5
 
 		_apply_envelope_span(
 			samples,
@@ -111,26 +110,37 @@ static func apply_narrowings(
 	return placed
 
 
-static func _pick_target_lanes(lanes: int, intensity: int, rng: DeterministicRng) -> int:
-	if lanes <= 1:
-		return 1
-	var rare_one_lane_prob: float = 0.06 + float(intensity) * 0.011
-	if lanes == 2:
-		# Already 2 lanes wide; narrow to a rare 1-lane chute only occasionally.
-		return 1 if rng.next_float() < (rare_one_lane_prob * 0.85) else 2
-	if rng.next_float() < rare_one_lane_prob:
-		return 1
-	return 2
+static func _pick_target_width_meters(
+	full_width: float,
+	min_narrow_w: float,
+	car_w_m: float,
+	intensity: int,
+	rng: DeterministicRng
+) -> float:
+	var comfy_w: float = maxf(min_narrow_w, car_w_m * 3.85)
+	if full_width <= comfy_w + 0.35:
+		var rare_chute_prob: float = (0.06 + float(intensity) * 0.011) * 0.85
+		return min_narrow_w if rng.next_float() < rare_chute_prob else full_width
+	var rare_one_car_prob: float = 0.06 + float(intensity) * 0.011
+	if rng.next_float() < rare_one_car_prob:
+		return lerpf(min_narrow_w, minf(comfy_w, min_narrow_w + 0.55), rng.next_float() * 0.5)
+	var hi_w: float = minf(full_width - 0.65, maxf(comfy_w + 0.4, full_width * 0.62))
+	return lerpf(comfy_w, maxf(comfy_w, hi_w), rng.next_float() * 0.65)
 
 
-static func _pick_window_start_lane(lanes: int, target_lanes: int, rng: DeterministicRng) -> int:
-	var max_start: int = maxi(0, lanes - target_lanes)
-	if max_start == 0:
-		return 0
-	# On 2-3 lane tracks default to centered narrowing (except rare 1-lane chutes can shift slightly).
-	if lanes <= 3 and target_lanes >= 2:
-		return max_start >> 1
-	return clampi(int(floor(rng.next_float() * float(max_start + 1))), 0, max_start)
+static func _pick_window_offset_meters(
+	full_width: float,
+	max_offset: float,
+	target_width: float,
+	min_narrow_w: float,
+	rng: DeterministicRng
+) -> float:
+	if max_offset <= 0.05:
+		return 0.0
+	# On narrower tracks keep wider chutes centered; allow asymmetric shifts on wide tracks or tight chutes.
+	if full_width <= 4.6 and target_width >= min_narrow_w + 0.6:
+		return 0.0
+	return (rng.next_float() * 2.0 - 1.0) * max_offset
 
 
 static func _is_span_clear(

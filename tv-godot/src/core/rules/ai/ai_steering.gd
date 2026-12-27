@@ -52,6 +52,10 @@ static func compute_crowd_gap_steer(
 	var racer := ctx.racer
 	var all_racers := ctx.all_racers
 	var loop_len := ctx.loop_len
+	var car_scale: float = TrackGeometry.car_scale_for_width(ctx.course.car_width_meters) if ctx.course != null else 1.0
+	var car_half_w: float = maxf(0.32, ctx.course.car_width_meters * 0.5 + 0.10) if ctx.course != null else 0.46
+	var blocker_lat_thresh: float = 1.05 * car_scale
+	var probe_gap_thresh: float = 1.15 * car_scale
 	var blocker_ahead: bool = false
 	var best_blocker_ds: float = 12.0
 	for i in range(all_racers.size()):
@@ -61,7 +65,7 @@ static func compute_crowd_gap_steer(
 		if cand.waiting_to_start or cand.in_ocean or cand.in_water or cand.respawning or cand.eliminated or cand.finished:
 			continue
 		var ds: float = SpatialIndex.signed_s_delta(racer.s, cand.s, loop_len)
-		if ds > 0.6 and ds < best_blocker_ds and absf(cand.lateral - racer.lateral) < 1.05:
+		if ds > 0.6 and ds < best_blocker_ds and absf(cand.lateral - racer.lateral) < blocker_lat_thresh:
 			if ds < 4.2 or cand.speed < racer.speed - 0.8:
 				blocker_ahead = true
 				best_blocker_ds = ds
@@ -73,7 +77,7 @@ static func compute_crowd_gap_steer(
 	var safe_hi: float = bounds.y
 	if ctx.has_cutouts_ahead:
 		var interval := TrackHazards.get_safe_interval_ahead(
-			ctx.course, racer.s, ctx.look_dist, racer.lateral, bounds.x, bounds.y, 0.46
+			ctx.course, racer.s, ctx.look_dist, racer.lateral, bounds.x, bounds.y, car_half_w
 		)
 		safe_lo = interval.x
 		safe_hi = interval.y
@@ -100,9 +104,9 @@ static func compute_crowd_gap_steer(
 			if ds < -1.0 or ds > 14.5:
 				continue
 			var gap: float = absf(cand.lateral - probe_lat)
-			if gap < 1.15:
+			if gap < probe_gap_thresh:
 				var long_w: float = 1.0 - maxf(0.0, ds) / 14.5
-				occ_cost += (1.15 - gap) * (3.2 + long_w * 5.8)
+				occ_cost += (probe_gap_thresh - gap) * (3.2 + long_w * 5.8)
 		var move_delta: float = probe_lat - racer.lateral
 		var move_cost: float = absf(move_delta) * 1.15
 		# Slight hysteresis prevents snapping across the entire road on tiny blocker shifts.

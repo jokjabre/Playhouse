@@ -15,9 +15,11 @@ static func _compute_pack_metrics(
 	all_racers: Array,
 	spatial_index: SpatialIndex.TrackSpatialIndex,
 	racer_idx: int,
-	scratch: RigidBody.PhysicsScratch
+	scratch: RigidBody.PhysicsScratch,
+	car_scale: float = 1.0
 ) -> void:
 	racer.drafting = false
+	var draft_lat_m: float = 0.9 * car_scale
 	var n: int = all_racers.size()
 	var grid: Array[StartingGrid.GridRacerState] = scratch.grid_racers if scratch.grid_ready else scratch.sync_grid_racers(all_racers)
 
@@ -34,7 +36,7 @@ static func _compute_pack_metrics(
 				if (
 					ds > 1.5
 					and spatial_index.racer_draft_eligible[other_idx] != 0
-					and absf(spatial_index.racer_lateral[other_idx] - racer.lateral) < 0.9
+					and absf(spatial_index.racer_lateral[other_idx] - racer.lateral) < draft_lat_m
 				):
 					racer.drafting = true
 					break
@@ -68,7 +70,7 @@ static func _compute_pack_metrics(
 				and not other.respawning
 			):
 				var ds: float = other.s - racer.s
-				if ds > 1.5 and ds < 9.0 and absf(other.lateral - racer.lateral) < 0.9:
+				if ds > 1.5 and ds < 9.0 and absf(other.lateral - racer.lateral) < draft_lat_m:
 					racer.drafting = true
 
 	scratch.pack_mean_s = pack_sum_s / float(pack_count) if pack_count > 0 else racer.s
@@ -330,8 +332,10 @@ static func _step_finale_spur_travel(
 			WaterSplashFinale.launch_default_splash(racer, course, scratch)
 		return true
 	TrackGeometry.sample_track_at_s_into(spur, racer.spur_s, smp)
-	var min_lat_spur: float = -smp.half_width + 0.42
-	var max_lat_spur: float = smp.half_width - 0.42
+	var car_scale: float = TrackGeometry.car_scale_for_width(course.car_width_meters)
+	var spur_margin: float = 0.42 * car_scale
+	var min_lat_spur: float = -smp.half_width + spur_margin
+	var max_lat_spur: float = smp.half_width - spur_margin
 	if finale_controller != null:
 		finale_controller.step_pre_finale_approach(
 			racer,
@@ -375,7 +379,7 @@ static func _step_finale_spur_travel(
 	racer.vel = smp.tangent * cruise_spd + smp.right * racer.lateral_vel
 	racer.s = maxf(0.0, course.spur_branch_s) + racer.spur_s
 	racer.total_s = float(racer.lap) * course.total_length + racer.spur_s
-	racer.wheel_spin += (cruise_spd / 0.2) * dt
+	racer.wheel_spin += (cruise_spd / maxf(0.05, 0.2 * car_scale)) * dt
 	return true
 
 
@@ -450,6 +454,7 @@ static func _step_on_track_suspension_and_pose(
 		* clampf(racer.speed / 12.0, 0.0, 1.0)
 	)
 
+	var car_scale: float = TrackGeometry.car_scale_for_width(course.car_width_meters)
 	var updated := scratch.updated_sample
 	var next_hint: int = hint_lo
 	if absf(racer.s - sample.s) < 1e-7:
@@ -460,7 +465,8 @@ static func _step_on_track_suspension_and_pose(
 	else:
 		next_hint = RigidBody.sample_track_fast_into(course, racer.s, updated, hint_lo)
 		if not updated.is_gap:
-			var post_body_hw: float = 0.36 + (absf(sin(racer.yaw_offset)) * 0.32 if absf(racer.yaw_offset) > 1e-5 else 0.0)
+			var post_body_hw: float = 0.36 * car_scale + (absf(sin(racer.yaw_offset)) * 0.32 * car_scale if absf(racer.yaw_offset) > 1e-5 else 0.0)
+			scratch.rail_geo.car_roof_h = TrackGeometry.BASE_CAR_HEIGHT_M * car_scale
 			var post_bounds: Vector2
 			if (
 				absf(updated.half_width - sample.half_width) < 1e-6
@@ -477,11 +483,11 @@ static func _step_on_track_suspension_and_pose(
 					)
 				else:
 					post_bounds = TrackGeometry.compute_lateral_bounds_into(
-						updated, cfg.rail_height, post_body_hw, scratch.rail_geo
+						updated, course.rail_height_meters, post_body_hw, scratch.rail_geo
 					)
 			else:
 				post_bounds = TrackGeometry.compute_lateral_bounds_into(
-					updated, cfg.rail_height, post_body_hw, scratch.rail_geo
+					updated, course.rail_height_meters, post_body_hw, scratch.rail_geo
 				)
 
 			if racer.lateral > post_bounds.y or racer.lateral < post_bounds.x:
@@ -503,7 +509,13 @@ static func _step_on_track_suspension_and_pose(
 						racer.lateral_vel = 0.0
 	var pitch_sin: float = absf(sin(racer.pitch_offset)) if absf(racer.pitch_offset) > 1e-5 else 0.0
 	var roll_sin: float = absf(sin(racer.roll_offset)) if absf(racer.roll_offset) > 1e-5 else 0.0
-	var body_tilt_clearance: float = minf(0.18, pitch_sin * 0.42 + roll_sin * 0.24)
+	var body_tilt_clearance: float = minf(0.18 * car_scale, (pitch_sin * 0.42 + roll_sin * 0.24) * car_scale)
+	if course.ceiling_height_meters > 0.0:
+		var max_norm_off: float = maxf(0.0, course.ceiling_height_meters - TrackGeometry.BASE_CAR_HEIGHT_M * car_scale - body_tilt_clearance - 0.02)
+		if racer.normal_offset > max_norm_off:
+			racer.normal_offset = max_norm_off
+			if racer.normal_vel > 0.0:
+				racer.normal_vel = 0.0
 	racer.pos = (
 		updated.pos
 		+ updated.right * racer.lateral
@@ -517,7 +529,7 @@ static func _step_on_track_suspension_and_pose(
 		+ updated.right * racer.lateral_vel
 		+ updated.normal * racer.normal_vel
 	)
-	racer.wheel_spin += (racer.speed / 0.2) * dt
+	racer.wheel_spin += (racer.speed / maxf(0.05, 0.2 * car_scale)) * dt
 	return next_hint
 
 
@@ -627,7 +639,8 @@ static func step_grid_racer_physics(
 	if racer.s < launch_pad_s and racer.speed < 5.5 and not racer.finished and not racer.airborne:
 		racer.speed += 9.5 * dt
 
-	_compute_pack_metrics(racer, all_racers, spatial_index, racer_idx, sc)
+	var car_scale: float = TrackGeometry.car_scale_for_width(course.car_width_meters)
+	_compute_pack_metrics(racer, all_racers, spatial_index, racer_idx, sc, car_scale)
 
 	if racer.airborne:
 		AirbornePhysics.step_airborne_physics(
@@ -814,10 +827,11 @@ static func step_grid_racer_physics(
 	else:
 		racer.stall_timer = maxf(0.0, racer.stall_timer - dt * 0.4)
 
-	var body_half_width: float = 0.36 + (absf(sin(racer.yaw_offset)) * 0.32 if absf(racer.yaw_offset) > 1e-5 else 0.0)
+	var body_half_width: float = 0.36 * car_scale + (absf(sin(racer.yaw_offset)) * 0.32 * car_scale if absf(racer.yaw_offset) > 1e-5 else 0.0)
 	var rail_geo: TrackGeometry.TrackRailGeometry = sc.rail_geo
+	rail_geo.car_roof_h = TrackGeometry.BASE_CAR_HEIGHT_M * car_scale
 	var lat_bounds: Vector2 = TrackGeometry.compute_lateral_bounds_into(
-		sample, active_cfg.rail_height, body_half_width, rail_geo
+		sample, course.rail_height_meters, body_half_width, rail_geo
 	)
 	var min_lat_left: float = lat_bounds.x
 	var max_lat_right: float = lat_bounds.y
@@ -853,7 +867,7 @@ static func step_grid_racer_physics(
 	if sc.vaulted:
 		return
 
-	if finale_controller != null and not course.is_closed_loop and not course.is_endless_demo and not racer.crossed_finale:
+	if finale_controller != null and not course.is_closed_loop and not course.is_endless() and not racer.crossed_finale:
 		var dist_to_finale: float = maxf(0.0, course.total_length - racer.s)
 		finale_controller.step_pre_finale_approach(
 			racer,
@@ -924,7 +938,7 @@ static func step_grid_racer_physics(
 				racer.spur_s = maxf(0.0, racer.s - br_s)
 	else:
 		racer.total_s = racer.s
-		if not course.is_endless_demo and racer.s >= course.total_length - 0.15:
+		if not course.is_endless() and racer.s >= course.total_length - 0.15:
 			racer.crossed_finale = true
 			if finale_controller != null:
 				finale_controller.on_racer_cross_finale(racer, finale_ctx)

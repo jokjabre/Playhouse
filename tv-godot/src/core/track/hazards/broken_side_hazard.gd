@@ -30,7 +30,7 @@ func place_on_course(
 	min_s: float,
 	max_s: float,
 	base_hw: float,
-	lanes: int,
+	car_width_meters: float,
 	_holes_intensity: int,
 	broken_intensity: int,
 	seed_val: int,
@@ -40,7 +40,11 @@ func place_on_course(
 	# Only the left definition runs the alternating left/right placement pass once per course.
 	if not is_left_side:
 		return 0
-	if broken_intensity <= 0 or lanes < 2 or base_hw * 2.0 < 2.55:
+	var car_w: float = TrackGeometry.clamp_car_width(car_width_meters)
+	var min_solid_w: float = maxf(car_w * 1.95, MIN_SOLID_LANE_M)
+	var min_cut: float = maxf(0.95, car_w * 1.15)
+	var full_w: float = base_hw * 2.0
+	if broken_intensity <= 0 or full_w < min_solid_w + min_cut:
 		return 0
 
 	var rng := DeterministicRng.new((seed_val ^ 0x619A4B3) & 0xFFFFFFFF)
@@ -62,10 +66,10 @@ func place_on_course(
 			cur_s += 5.0 + rng.next_float() * 4.5
 			continue
 
-		var max_cut: float = minf(3.6, base_hw * 2.0 - MIN_SOLID_LANE_M)
-		if max_cut < 0.95:
+		var max_cut: float = minf(maxf(3.6, car_w * 4.5), full_w - min_solid_w)
+		if max_cut < min_cut:
 			break
-		var cut_w: float = lerpf(0.95, max_cut, 0.35 + rng.next_float() * 0.65)
+		var cut_w: float = lerpf(min_cut, max_cut, 0.35 + rng.next_float() * 0.65)
 		var choose_left: bool = rng.next_float() < (0.72 if last_side > 0.0 else (0.28 if last_side < 0.0 else 0.5))
 		last_side = -1.0 if choose_left else 1.0
 

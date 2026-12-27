@@ -37,7 +37,7 @@ func get_endcap_spec(_binding: String = FinaleTypes.BINDING_ADAPTIVE) -> FinaleT
 	spec.flare_length = 14.0
 	spec.finale_lip_y = 3.6
 	spec.finale_arch_inset = 1.1
-	spec.show_ocean_buoys = false
+	spec.show_water_markers = false
 	spec.pad_floor_mode = FinaleTypes.PAD_FLOOR_TRACK_LIP
 	spec.pad_entry_gap = 0.0
 	spec.pad_width = 24.0
@@ -55,7 +55,8 @@ func prepare_round(ctx: FinaleTypes.FinaleRuntimeContext) -> void:
 ## leaving a generous deceleration & lane-steering apron right past the finale line.
 static func compute_parking_slot(
 	pad: LocationBlueprint.FinalePadSlot,
-	slot_index: int
+	slot_index: int,
+	car_scale: float = 1.0
 ) -> FinaleTypes.FinaleSlotTransform:
 	var out := FinaleTypes.FinaleSlotTransform.new()
 	out.slot_index = slot_index
@@ -79,8 +80,9 @@ static func compute_parking_slot(
 		else Vector3(b.get_center().x, 0.0, b.get_center().z)
 	)
 
-	var max_lat_half: float = maxf(1.5, pad_w * 0.5 - PAD_EDGE_MARGIN_M)
-	var max_dep_half: float = maxf(1.5, pad_d * 0.5 - PAD_EDGE_MARGIN_M)
+	var edge_margin_m: float = PAD_EDGE_MARGIN_M * car_scale
+	var max_lat_half: float = maxf(1.5, pad_w * 0.5 - edge_margin_m)
+	var max_dep_half: float = maxf(1.5, pad_d * 0.5 - edge_margin_m)
 	var cols: int = 4
 	var col: int = slot_index % cols
 	@warning_ignore("integer_division")
@@ -90,7 +92,7 @@ static func compute_parking_slot(
 
 	# Row 0 parks deep in the hero showcase zone (~78% down the runway) so cars have plenty of
 	# runway length past the checkered flag to brake aggressively and steer cleanly onto their bay.
-	var row_pitch: float = clampf(pad_d * 0.145, 3.2, 4.6)
+	var row_pitch: float = clampf(pad_d * 0.145, 3.2 * car_scale, maxf(4.6, 4.6 * car_scale))
 	var front_row_offset: float = max_dep_half * 0.62
 	var depth_offset: float = clampf(
 		front_row_offset - float(row) * row_pitch,
@@ -105,8 +107,8 @@ static func compute_parking_slot(
 	)
 	var lo := b.position
 	var hi := b.position + b.size
-	var m_x: float = minf(PAD_EDGE_MARGIN_M, b.size.x * 0.25)
-	var m_z: float = minf(PAD_EDGE_MARGIN_M, b.size.z * 0.25)
+	var m_x: float = minf(edge_margin_m, b.size.x * 0.25)
+	var m_z: float = minf(edge_margin_m, b.size.z * 0.25)
 	raw_pos.x = clampf(raw_pos.x, lo.x + m_x, hi.x - m_x)
 	raw_pos.z = clampf(raw_pos.z, lo.z + m_z, hi.z - m_z)
 	raw_pos.y = clampf(raw_pos.y, lo.y + 0.02, hi.y - 0.5)
@@ -143,7 +145,8 @@ func on_racer_cross_finale(
 	racer.finale_slot_index = slot_idx
 
 	var pad := resolve_finale_pad(ctx)
-	var slot := compute_parking_slot(pad, slot_idx)
+	var car_scale: float = TrackGeometry.car_scale_for_width(ctx.course.car_width_meters) if (ctx != null and ctx.course != null) else 1.0
+	var slot := compute_parking_slot(pad, slot_idx, car_scale)
 	racer.finale_start_pos = racer.pos
 	racer.finale_target_pos = slot.landing_pos
 	racer.finale_target_fwd = slot.forward
@@ -267,7 +270,8 @@ func step_post_finale_racer(
 	racer.vel = Vector3(horiz_vel.x, 0.0, horiz_vel.z)
 	spd = horiz_vel.length()
 	racer.speed = spd
-	racer.wheel_spin += (spd / 0.2) * safe_dt
+	var car_scale: float = TrackGeometry.car_scale_for_width(ctx.course.car_width_meters) if (ctx != null and ctx.course != null) else 1.0
+	racer.wheel_spin += (spd / maxf(0.05, 0.2 * car_scale)) * safe_dt
 
 	# Smoothly align nose: sweep toward travel direction while braking, then snap into hero photoshoot pose.
 	var goal_fwd: Vector3 = (

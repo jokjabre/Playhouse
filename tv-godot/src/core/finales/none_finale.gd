@@ -17,7 +17,7 @@ func get_native_capability() -> String:
 func get_endcap_spec(_binding: String = FinaleTypes.BINDING_NONE) -> FinaleTypes.FinaleEndcapSpec:
 	var spec := FinaleTypes.FinaleEndcapSpec.new()
 	spec.endcap_kind = FinaleTypes.ENDCAP_NONE
-	spec.show_ocean_buoys = false
+	spec.show_water_markers = false
 	return spec
 
 
