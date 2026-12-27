@@ -43,39 +43,43 @@ Create `.planning/PLAN-REGISTRY.md` and maintain it for every plan:
 
 Format it as a Markdown table:
 
-- Put the plan name on its own row (`Details` may hold a one-line summary;
-  leave `Status` blank while active, or set `done`/`cancelled` when the whole
-  plan closes)
-- Then one row per phase/wave underneath it
-- Leave an empty row between plans
+- Put the plan name on its own row
+- Then one row for phase (leave the Plan cell empty)
+- Then one row per wave in that phase prefixed with location e.g. `[CLOUD] {wave-name}` or `[LOCAL] {wave-name}` (leave the Plan cell empty)
 
-| Plan | Phase / Wave | Status | Details |
-|---|---|---|---|
-| {plan name} | | | {optional one-line summary} |
-| | {phase or wave name} | {status} | {optional notes} |
-| | {next wave of same plan} | {status} | |
-| | | | |
-| {plan name} | | | {optional one-line summary} |
-| | {phase or wave name} | {status} | {optional notes} |
-| | {next wave of same plan} | {status} | |
+Rules:
+- Track phase/wave-level progress only (do not list individual low-level tasks)
+- Add an empty row between plans
+- Never delete rows (change their status instead)
 
-Status values (use exactly one):
+| Plan          | Phase / Wave             | Status        | Details                        |
+| ------------- | ------------------------ | ------------- | ------------------------------ |
+| {Plan 1 name} |                          | {plan-status} | {optional one-line summary}    |
+|               | {Phase 1 name}           |               |                                |
+|               | [CLOUD] {Wave 1}         | {wave-status} | {optional notes}               |
+|               | [LOCAL] {Wave 2}         | {wave-status} |                                |
+|               |                          |               |                                |
+|               | {Phase 2 name}           |               |                                |
+|               | [CLOUD] {Wave 1}         | {wave-status} | {optional notes}               |
+|               |                          |               |                                |
+| {Plan 2 name} |                          | {plan-status} | {optional one-line summary}    |
+|               | {Phase 1 name}           |               |                                |
+|               | [CLOUD] {Wave 1}         | {wave-status} | {optional notes}               |
+|               | [CLOUD] {Wave 2}         | {wave-status} |                                |
+
+Wave Status values (use exactly one):
 
 - `not started` — plan created, nothing started
 - `started` — work in progress
-- `finished` — all tasks of this phase/wave are complete
+- `finished` — all tasks of this wave are complete
 - `cancelled` — abandoned before completion
-- `done` — finished and verified/closed
 
-Rules:
+Plan status values (use exactly one):
 
-- Track phase/wave-level progress only.
-  - Do not list individual low-level tasks.
-- Write the plan name on its own row only.
-  - Later rows for another wave of the same plan leave
-    the `Plan` cell empty.
-- Leave one empty row between plans.
-- Never delete rows; change their status instead.
+- blank - not yet done, write nothing
+- `done` — all waves are finished
+- `cancelled` — abandoned before completion
+
 
 ## Session Plan File (`plan.md`)
 
