@@ -123,7 +123,7 @@ static func for_level(
 		p.tier_name = TIER_ULTRA
 		p.render_scale = 1.0 if is_mobile_tv else 1.25
 		p.max_dpr = 1.0 if is_mobile_tv else 2.0
-		p.msaa_3d = Viewport.MSAA_DISABLED if (is_mobile_tv or is_sw_gpu) else Viewport.MSAA_2X
+		p.msaa_3d = Viewport.MSAA_DISABLED if disable_msaa_std else Viewport.MSAA_2X
 		p.shadows_enabled = true
 		p.directional_shadow_atlas_size = 2048
 		p.shadow_max_distance = 110.0

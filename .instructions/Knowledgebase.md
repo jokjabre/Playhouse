@@ -80,6 +80,31 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
   overrides unless strictly required—branching inside `update_pack()`
   adds hot-loop overhead and breaks wheel-well consistency.
 
+### WebGL2 / GLES3 Shader Varying Budget, Linking & Warmup
+
+- Pack custom spatial shader varyings tightly into `vec4` channels and
+  reuse Godot's built-in `COLOR` / `UV2` varyings instead of declaring
+  separate per-field varyings; keep lit shaders free of unused
+  shader-include helpers and uniforms, and configure shadow-casting
+  `DirectionalLight3D` nodes (`LightingPresets`, `GarageShowroom`) with
+  `SHADOW_ORTHOGONAL` rather than the default multi-split cascade mode.
+  Strict ANGLE/WebGL2 backends enforce tight varying limits that
+  headless SwiftShader hides, failing with `SceneShaderGLES3` program
+  link errors.
+- **ANGLE D3D11/Metal `glLinkProgram` hazards:** Real browsers on
+  Windows/macOS translate GLSL to HLSL/MSL during `glLinkProgram` and
+  can fail with an empty `SceneShaderGLES3` link log even when
+  `glCompileShader` and headless SwiftShader succeed. In custom
+  `.gdshader` / `.gdshaderinc` files, keep material uniforms as `float`
+  (avoid `int` uniforms in `MaterialUniforms`), keep `texture()`
+  lookups in uniform control flow inside `fragment()` rather than
+  divergent branches or helper functions, and avoid `out` parameters or
+  passing `mat4` built-ins by value to helper functions.
+- Keep `ShaderWarmup.start()` in lockstep with every custom `.gdshader`
+  (including lit shadow-receiving, particle, and flame variants) so
+  preset or quality switches do not stall mid-race and WebGL2 smoke
+  checks exercise every shader link path at boot.
+
 ### External 3D Model Import Constraints (`.glb` vs `.fbx`)
 
 - Require `.glb` (glTF 2.0); never rely on raw `.fbx` in Godot

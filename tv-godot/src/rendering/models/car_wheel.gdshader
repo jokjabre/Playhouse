@@ -18,10 +18,8 @@ uniform float ambient_energy = 0.65;
 
 uniform sampler2D matcap_tex : filter_linear, repeat_disable;
 
-varying vec3 v_world_pos;
+varying vec4 v_world_pos_style;
 varying vec3 v_world_normal;
-varying vec3 v_rim_col;
-varying float v_style_id;
 
 vec3 safe_norm(vec3 v, vec3 fb) {
 	float l = length(v);
@@ -62,22 +60,21 @@ void vertex() {
 		NORMAL.y * sc - NORMAL.z * ss,
 		NORMAL.y * ss + NORMAL.z * sc
 	);
-	v_world_pos = (MODEL_MATRIX * vec4(pos_local, 1.0)).xyz;
-	v_world_normal = normalize((MODEL_MATRIX * vec4(nrm_local, 0.0)).xyz);
+	vec3 world_pos = (MODEL_MATRIX * vec4(pos_local, 1.0)).xyz;
+	v_world_pos_style = vec4(world_pos, INSTANCE_CUSTOM.r * 4.0);
+	v_world_normal = safe_norm((MODEL_MATRIX * vec4(nrm_local, 0.0)).xyz, vec3(0.0, 1.0, 0.0));
 	VERTEX = pos_local;
 	NORMAL = nrm_local;
-	v_rim_col = COLOR.rgb;
-	v_style_id = INSTANCE_CUSTOM.r * 4.0;
 }
 
 void fragment() {
 	vec3 N = safe_norm(v_world_normal, vec3(0.0, 1.0, 0.0));
-	vec3 V = safe_norm(CAMERA_POSITION_WORLD - v_world_pos, vec3(0.0, 1.0, 0.0));
+	vec3 V = safe_norm(CAMERA_POSITION_WORLD - v_world_pos_style.xyz, vec3(0.0, 1.0, 0.0));
 	vec3 L = safe_norm(sun_dir, vec3(0.498, 0.769, 0.395));
 	vec3 H = safe_norm(L + V, vec3(0.0, 1.0, 0.0));
 
 	float is_rim = step(0.5, UV.x);
-	int style = int(floor(v_style_id + 0.5));
+	int style = int(floor(v_world_pos_style.w + 0.5));
 	vec2 disc = UV2;
 	float r = length(disc);
 
@@ -95,7 +92,8 @@ void fragment() {
 	}
 
 	// Procedural anti-aliased wheel rim face patterns (4 distinct styles in 1 draw call).
-	vec3 rim_shade = v_rim_col;
+	vec3 rim_col = COLOR.rgb;
+	vec3 rim_shade = rim_col;
 	float rim_metal = 1.0;
 	if (is_rim >= 0.5 && r > 0.001) {
 		float ang = fast_atan2(disc.y, disc.x);
@@ -128,7 +126,7 @@ void fragment() {
 		float face_metal = clamp(max(spoke_mask, max(outer_lip, center_hub)), 0.0, 1.0);
 		float dish_ao = mix(0.62, 1.0, smoothstep(0.20, 0.92, r));
 		vec3 rotor_col = vec3(0.03, 0.035, 0.048);
-		rim_shade = mix(rotor_col, v_rim_col * dish_ao, face_metal);
+		rim_shade = mix(rotor_col, rim_col * dish_ao, face_metal);
 		rim_metal = face_metal;
 	}
 
@@ -153,7 +151,7 @@ void fragment() {
 	vec3 env = (sky_color * 0.45 + sun_color * 0.55) * (lut.r * 0.45 + lut.g * 0.85);
 
 	vec3 lit = base_col * (amb + sun_color * ndotl * sun_energy);
-	vec3 rim_spec = (v_rim_col * 0.55 + sun_color * 0.45) * (s16 * 0.65 * sun_energy + env * 0.36);
+	vec3 rim_spec = (rim_col * 0.55 + sun_color * 0.45) * (s16 * 0.65 * sun_energy + env * 0.36);
 	vec3 tire_spec = sun_color * (s4 * 0.055 * sun_energy);
 	ALBEDO = lit + mix(tire_spec, rim_spec, metal_w);
 }

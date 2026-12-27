@@ -132,6 +132,8 @@ func setup_showroom(
 	_key_light.name = "KeyLight"
 	_key_light.rotation_degrees = Vector3(-48.0, 38.0, 0.0)
 	_key_light.shadow_enabled = quality_profile == null or quality_profile.shadows_enabled
+	_key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	_key_light.directional_shadow_max_distance = 14.0
 	add_child(_key_light)
 
 	_fill_light = DirectionalLight3D.new()

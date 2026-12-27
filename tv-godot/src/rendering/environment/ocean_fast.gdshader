@@ -40,7 +40,7 @@ void fragment() {
 	vec3 base_water = mix(deep_color, water_color, 0.42 + 0.58 * detail_fade);
 
 	vec3 N = vec3(0.0, 1.0, 0.0);
-	if (ripple_enabled > 0.5 && detail_fade > 0.01) {
+	if (ripple_enabled > 0.5) {
 		highp vec2 uv = p * 0.032 + vec2(visual_time * 0.022, visual_time * 0.015);
 		vec3 rip = texture(ripple_tex, uv).rgb;
 		vec2 n_xz = (rip.rg - vec2(0.5)) * (normal_strength * 0.82 * detail_fade);

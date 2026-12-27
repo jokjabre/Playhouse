@@ -160,7 +160,7 @@ func _apply_ocean_quality_detail() -> void:
 		_ocean_material.set_shader_parameter("visual_time", _elapsed)
 		_last_visual_time = _elapsed
 		if target_shader == OCEAN_SHADER:
-			_ocean_material.set_shader_parameter("quality_level", q_lvl)
+			_ocean_material.set_shader_parameter("quality_level", float(q_lvl))
 	if _ocean_plane_mesh != null:
 		var target_subdiv: int = (
 			OCEAN_SUBDIVISIONS_LOW
@@ -479,7 +479,7 @@ func _apply_ocean_lighting_uniforms() -> void:
 	_ocean_material.set_shader_parameter("spec_boost", _current_preset.ocean_spec_boost)
 	if _ocean_material.shader == OCEAN_SHADER:
 		var q_lvl: int = _quality_profile.env_detail_level if _quality_profile != null else 2
-		_ocean_material.set_shader_parameter("quality_level", q_lvl)
+		_ocean_material.set_shader_parameter("quality_level", float(q_lvl))
 
 	if _sky_dome != null:
 		_sky_dome.apply_sky_params(

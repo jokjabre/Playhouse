@@ -35,15 +35,11 @@ uniform sampler2D matcap_tex : filter_linear, repeat_disable;
 uniform sampler2D livery_mask_atlas : filter_linear_mipmap, repeat_disable;
 uniform sampler2D livery_color_atlas : source_color, filter_linear_mipmap, repeat_disable;
 
-varying vec3 v_world_pos;
-varying vec3 v_world_normal;
-varying float v_local_y;
-varying vec3 v_paint_col;
-varying vec3 v_accent_col;
-varying float v_livery_id;
-varying float v_tint_bucket;
-varying float v_brake_factor;
-varying float v_mat_id;
+// Pack custom varyings into 3 vec4s (reusing built-in COLOR for paint_col/brake_factor)
+// so total active varyings stay well below WebGL2/GLES3 MAX_VARYING_VECTORS (15).
+varying vec4 v_world_pos_y;
+varying vec4 v_world_normal_mat;
+varying vec4 v_accent_flags;
 
 vec3 safe_norm(vec3 v, vec3 fb) {
 	float l = length(v);
@@ -62,25 +58,18 @@ vec3 lookup_tint_lut(int idx) {
 	return vec3(0.005, 0.011, 0.027);               // Midnight #0F1B2E
 }
 
-vec3 sample_studio_env(vec3 N, vec3 V, mat4 view_mat, float ao, float gloss_boost) {
-	vec3 R = reflect(-V, N);
-	vec3 vR = (view_mat * vec4(R, 0.0)).xyz;
-	vec2 env_uv = vec2(
-		clamp(vR.x * 0.46 + 0.5, 0.02, 0.98),
-		clamp(0.5 - R.y * 0.46, 0.02, 0.98)
-	);
-	vec3 lut = texture(matcap_tex, env_uv).rgb;
+vec3 eval_studio_env(vec3 lut, float ao, float gloss_boost) {
 	vec3 sky_env = mix(ground_color, sky_color, lut.b);
 	vec3 softbox = (sky_color * 0.45 + sun_color * 0.55) * (lut.r * 0.55 + lut.g * (0.65 + gloss_boost * 0.55));
 	return (sky_env * (0.45 + ambient_energy * 0.45) + softbox * (0.55 + sun_energy * 0.45)) * ao;
 }
 
 void vertex() {
-	int packed_flags = int(floor(clamp(INSTANCE_CUSTOM.a, 0.0, 1.0) * 256.0 + 0.5));
-	int tint_idx = clamp(packed_flags / 16, 0, 7);
-	int rem = packed_flags - tint_idx * 16;
-	float has_sunroof = rem >= 8 ? 1.0 : 0.0;
-	int lid = rem - (rem >= 8 ? 8 : 0);
+	float pf = floor(clamp(INSTANCE_CUSTOM.a, 0.0, 1.0) * 256.0 + 0.5);
+	float tint_f = clamp(floor(pf * 0.0625), 0.0, 7.0);
+	float rem = pf - tint_f * 16.0;
+	float has_sunroof = rem >= 7.5 ? 1.0 : 0.0;
+	float lid = rem - has_sunroof * 8.0;
 
 	// Collapse optional sunroof triangles to a degenerate interior point when disabled.
 	vec3 pos = VERTEX;
@@ -89,19 +78,40 @@ void vertex() {
 		VERTEX = pos;
 	}
 
-	v_local_y = pos.y;
-	v_world_pos = (MODEL_MATRIX * vec4(pos, 1.0)).xyz;
-	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	v_paint_col = COLOR.rgb;
-	v_brake_factor = COLOR.a;
-	v_accent_col = INSTANCE_CUSTOM.rgb;
-	v_livery_id = float(lid);
-	v_tint_bucket = float(tint_idx);
-	v_mat_id = UV2.x;
+	vec3 world_pos = (MODEL_MATRIX * vec4(pos, 1.0)).xyz;
+	vec3 world_nrm = safe_norm((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz, vec3(0.0, 1.0, 0.0));
+	v_world_pos_y = vec4(world_pos, pos.y);
+	v_world_normal_mat = vec4(world_nrm, UV2.x);
+	v_accent_flags = vec4(INSTANCE_CUSTOM.rgb, lid + tint_f * 8.0);
 }
 
 void fragment() {
-	int mid = int(floor(v_mat_id + 0.5));
+	vec3 world_pos = v_world_pos_y.xyz;
+	float local_y = v_world_pos_y.w;
+	vec3 N = safe_norm(v_world_normal_mat.xyz, vec3(0.0, 1.0, 0.0));
+	vec3 V = safe_norm(CAMERA_POSITION_WORLD - world_pos, vec3(0.0, 1.0, 0.0));
+
+	float packed_lt = clamp(floor(v_accent_flags.w + 0.5), 0.0, 63.0);
+	float tidx_f = floor(packed_lt * 0.125);
+	float lid_f = clamp(packed_lt - tidx_f * 8.0, 0.0, 6.0);
+
+	// Sample matcap and livery atlases in uniform control flow (outside divergent mid branches)
+	// for strict ANGLE D3D11/Metal HLSL/MSL compliance.
+	vec3 R = reflect(-V, N);
+	vec3 vR = (VIEW_MATRIX * vec4(R, 0.0)).xyz;
+	vec2 env_uv = vec2(
+		clamp(vR.x * 0.46 + 0.5, 0.02, 0.98),
+		clamp(0.5 - R.y * 0.46, 0.02, 0.98)
+	);
+	vec3 matcap_lut = texture(matcap_tex, env_uv).rgb;
+
+	float tile_u = (lid_f + mix(0.03515625, 0.96484375, clamp(UV.x, 0.0, 1.0))) * 0.125;
+	float tile_v = mix(0.03515625, 0.96484375, clamp(UV.y, 0.0, 1.0));
+	vec2 atlas_uv = vec2(tile_u, tile_v);
+	vec3 l_mask = texture(livery_mask_atlas, atlas_uv).rgb;
+	vec3 l_fixed = texture(livery_color_atlas, atlas_uv).rgb;
+
+	int mid = int(floor(v_world_normal_mat.w + 0.5));
 
 	// Fast path for emissive headlights (5) and taillights (6).
 	if (mid == 5) {
@@ -110,16 +120,15 @@ void fragment() {
 		ALBEDO = hl_col * (headlight_energy * pulse);
 	} else if (mid == 6) {
 		float base_lum = mix(0.74, 1.0, is_dim_mode);
-		float brake_boost = mix(0.85, 1.55, clamp(v_brake_factor, 0.0, 1.0));
+		float brake_boost = mix(0.85, 1.55, clamp(COLOR.a, 0.0, 1.0));
 		vec3 tl_col = vec3(1.0, 0.07, 0.11);
 		ALBEDO = tl_col * (taillight_energy * base_lum * brake_boost);
 	} else {
-		vec3 N = safe_norm(v_world_normal, vec3(0.0, 1.0, 0.0));
-		vec3 V = safe_norm(CAMERA_POSITION_WORLD - v_world_pos, vec3(0.0, 1.0, 0.0));
 		vec3 L = safe_norm(sun_dir, vec3(0.498, 0.769, 0.395));
 		vec3 H = safe_norm(L + V, vec3(0.0, 1.0, 0.0));
+		vec3 accent_col = v_accent_flags.rgb;
 
-		float ao = mix(0.72, 1.0, smoothstep(0.11, 0.34, v_local_y));
+		float ao = mix(0.72, 1.0, smoothstep(0.11, 0.34, local_y));
 		float hemi = N.y * 0.5 + 0.5;
 		vec3 amb = mix(ground_color, sky_color, hemi) * ambient_energy;
 		float ndotl = clamp(dot(N, L) * 0.82 + 0.18, 0.0, 1.0);
@@ -137,45 +146,38 @@ void fragment() {
 			// Matte/satin dark trim (splitters, B-pillars, grilles, bumpers).
 			vec3 base_col = vec3(0.016, 0.020, 0.032);
 			vec3 diff = base_col * (amb + sun_color * ndotl * sun_energy) * ao;
-			vec3 env = sample_studio_env(N, V, VIEW_MATRIX, ao, 0.0);
+			vec3 env = eval_studio_env(matcap_lut, ao, 0.0);
 			vec3 spec = sun_color * (s4 * 0.09 * sun_energy) + env * (0.06 + fresnel * 0.10);
 			ALBEDO = diff + spec;
 		} else if (mid == 3) {
 			// Polished chrome hardware (exhausts, underbody, bumpers, blowers, ladders).
 			vec3 chrome_tint = vec3(0.84, 0.88, 0.94);
-			vec3 env = sample_studio_env(N, V, VIEW_MATRIX, ao, 1.0);
+			vec3 env = eval_studio_env(matcap_lut, ao, 1.0);
 			vec3 diff = chrome_tint * (amb * 0.38 + sun_color * ndotl * sun_energy * 0.28) * ao;
 			vec3 refl = chrome_tint * env * (0.58 + fresnel * 0.38);
 			vec3 spec = sun_color * (s16 * 0.42 + s48 * 0.85) * sun_energy;
 			ALBEDO = diff + refl + spec;
 		} else if (mid == 4) {
 			// Deep tinted polycarbonate cabin & sunroof glass with crisp studio glint.
-			int tidx = clamp(int(floor(v_tint_bucket + 0.5)), 0, 7);
-			vec3 lut_tint = lookup_tint_lut(tidx);
+			vec3 lut_tint = lookup_tint_lut(int(tidx_f));
 			vec3 glass_tint = mix(lut_tint, exact_window_tint, clamp(use_exact_window_tint, 0.0, 1.0));
-			vec3 env = sample_studio_env(N, V, VIEW_MATRIX, 0.92, 0.85);
+			vec3 env = eval_studio_env(matcap_lut, 0.92, 0.85);
 			vec3 diff = glass_tint * (amb + sun_color * ndotl * sun_energy * 0.65);
 			vec3 refl = env * (0.20 + fresnel * 0.62);
 			vec3 spec = sun_color * (s48 * 1.05 * sun_energy);
 			ALBEDO = diff + refl + spec;
 		} else {
 			// Glossy clearcoat diecast paint (0 = livery paint, 1 = solid accent hardware).
-			vec3 base_col = v_accent_col;
+			vec3 base_col = accent_col;
 			float decal_gloss = 1.0;
 			if (mid == 0) {
-				float lid = clamp(floor(v_livery_id + 0.5), 0.0, 6.0);
-				float tile_u = (lid + mix(0.03515625, 0.96484375, clamp(UV.x, 0.0, 1.0))) * 0.125;
-				float tile_v = mix(0.03515625, 0.96484375, clamp(UV.y, 0.0, 1.0));
-				vec2 atlas_uv = vec2(tile_u, tile_v);
-				vec3 l_mask = texture(livery_mask_atlas, atlas_uv).rgb;
-				vec3 l_fixed = texture(livery_color_atlas, atlas_uv).rgb;
-				base_col = mix(v_paint_col, v_accent_col, l_mask.r);
+				base_col = mix(COLOR.rgb, accent_col, l_mask.r);
 				base_col = mix(base_col, l_fixed, l_mask.g);
 				decal_gloss = mix(1.0, 0.82, clamp(l_mask.b, 0.0, 1.0));
 			}
 
 			float gloss = clamp(1.0 - roughness_val, 0.2, 0.95) * decal_gloss;
-			vec3 env = sample_studio_env(N, V, VIEW_MATRIX, ao, clearcoat_strength * decal_gloss);
+			vec3 env = eval_studio_env(matcap_lut, ao, clearcoat_strength * decal_gloss);
 			vec3 diff = base_col * (amb + sun_color * ndotl * sun_energy) * ao;
 
 			float coat_boost = mix(1.0, 1.28, clamp(ultra_polish, 0.0, 1.0));

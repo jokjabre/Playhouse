@@ -19,12 +19,9 @@ uniform float peak_energy = 2.2;
 uniform float dim_energy = 0.35;
 uniform float lights_enabled = 1.0;
 
-varying vec3 v_world_pos;
-varying vec3 v_world_normal;
-varying vec3 v_left_col;
+varying vec4 v_world_pos_phase;
+varying vec4 v_world_normal_pulse;
 varying vec3 v_right_col;
-varying float v_phase;
-varying float v_double_pulse;
 
 vec3 safe_norm(vec3 v, vec3 fb) {
 	float l = length(v);
@@ -32,17 +29,16 @@ vec3 safe_norm(vec3 v, vec3 fb) {
 }
 
 void vertex() {
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	v_left_col = COLOR.rgb;
-	v_phase = COLOR.a * 6.2831853;
+	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 world_nrm = safe_norm((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz, vec3(0.0, 1.0, 0.0));
+	v_world_pos_phase = vec4(world_pos, COLOR.a * 6.2831853);
+	v_world_normal_pulse = vec4(world_nrm, INSTANCE_CUSTOM.a);
 	v_right_col = INSTANCE_CUSTOM.rgb;
-	v_double_pulse = INSTANCE_CUSTOM.a;
 }
 
 void fragment() {
-	vec3 N = safe_norm(v_world_normal, vec3(0.0, 1.0, 0.0));
-	vec3 V = safe_norm(CAMERA_POSITION_WORLD - v_world_pos, vec3(0.0, 1.0, 0.0));
+	vec3 N = safe_norm(v_world_normal_pulse.xyz, vec3(0.0, 1.0, 0.0));
+	vec3 V = safe_norm(CAMERA_POSITION_WORLD - v_world_pos_phase.xyz, vec3(0.0, 1.0, 0.0));
 	vec3 L = safe_norm(sun_dir, vec3(0.498, 0.769, 0.395));
 	vec3 H = safe_norm(L + V, vec3(0.0, 1.0, 0.0));
 
@@ -60,17 +56,19 @@ void fragment() {
 		ALBEDO = base_col * (amb + sun_color * ndotl * sun_energy) + sun_color * (s16 * 0.22 * sun_energy);
 	} else {
 		float is_right = step(0.75, UV.x);
-		vec3 lens_col = mix(v_left_col, v_right_col, is_right);
+		vec3 lens_col = mix(COLOR.rgb, v_right_col, is_right);
+		float phase = v_world_pos_phase.w;
+		float double_pulse = v_world_normal_pulse.w;
 
 		// Smooth snappy emergency strobe envelope (alternating or double-pulse).
 		float energy = 0.14;
 		if (lights_enabled > 0.5) {
-			if (v_double_pulse > 0.5) {
-				float p = sin(strobe_time * 16.0 + v_phase);
+			if (double_pulse > 0.5) {
+				float p = sin(strobe_time * 16.0 + phase);
 				float pulse = smoothstep(0.02, 0.32, p);
 				energy = mix(dim_energy, peak_energy, pulse);
 			} else {
-				float s = sin(strobe_time * 18.0 + v_phase);
+				float s = sin(strobe_time * 18.0 + phase);
 				float side_wave = mix(s, -s, is_right);
 				float pulse = smoothstep(-0.08, 0.22, side_wave);
 				energy = mix(dim_energy, peak_energy, pulse);

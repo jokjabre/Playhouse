@@ -11,8 +11,6 @@ render_mode unshaded, skip_vertex_transform;
 
 uniform float visual_time = 0.0;
 
-varying vec3 v_color;
-
 void vertex() {
 	vec3 p0 = MODEL_MATRIX[3].xyz;
 	vec3 v0 = MODEL_MATRIX[0].xyz;
@@ -26,7 +24,6 @@ void vertex() {
 	if (t < 0.0 || t >= max_life) {
 		// Collapse expired/inactive instances to a zero-area point in view space.
 		VERTEX = (VIEW_MATRIX * vec4(p0, 1.0)).xyz;
-		v_color = COLOR.rgb;
 	} else {
 		vec3 v = vec3(v0.x, v0.y - gravity * t, v0.z);
 		vec3 p = p0 + v0 * t + vec3(0.0, -0.5 * gravity * t * t, 0.0);
@@ -46,10 +43,9 @@ void vertex() {
 			world_pos = p + VERTEX * sz;
 		}
 		VERTEX = (VIEW_MATRIX * vec4(world_pos, 1.0)).xyz;
-		v_color = COLOR.rgb;
 	}
 }
 
 void fragment() {
-	ALBEDO = v_color;
+	ALBEDO = COLOR.rgb;
 }

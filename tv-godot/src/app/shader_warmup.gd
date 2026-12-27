@@ -30,6 +30,14 @@ func start(camera: Camera3D) -> void:
 	lightbar_mat.shader = CarMeshBuilder.CAR_LIGHTBAR_SHADER
 	_add_warmup_multimesh(root, tiny_quad, lightbar_mat, true, true)
 
+	var flame_mat := ShaderMaterial.new()
+	flame_mat.shader = CarMaterials.CAR_FLAME_SHADER
+	_add_warmup_multimesh(root, tiny_quad, flame_mat, true, true)
+
+	var particle_shader_mat := ShaderMaterial.new()
+	particle_shader_mat.shader = ParticlePool.PARTICLE_SHADER
+	_add_warmup_multimesh(root, tiny_quad, particle_shader_mat, true, true)
+
 	var barrier_mat := ShaderMaterial.new()
 	barrier_mat.shader = TrackMaterials.SAFETY_BARRIER_SHADER
 	_add_warmup_mesh(root, tiny_quad, barrier_mat)
@@ -44,7 +52,7 @@ func start(camera: Camera3D) -> void:
 	ocean_mat.shader = OverSeaEnvironment.OCEAN_SHADER
 	ocean_mat.set_shader_parameter("ripple_tex", OverSeaEnvironment.get_shared_ripple_texture())
 	ocean_mat.set_shader_parameter("ripple_enabled", 1.0)
-	ocean_mat.set_shader_parameter("quality_level", 2)
+	ocean_mat.set_shader_parameter("quality_level", 2.0)
 	_add_warmup_mesh(root, tiny_quad, ocean_mat)
 
 	var sky_mat := ShaderMaterial.new()
@@ -62,9 +70,21 @@ func start(camera: Camera3D) -> void:
 	track_opaque_mat.shader = TrackMaterials.TRACK_SURFACE_OPAQUE_SHADER
 	_add_warmup_mesh(root, tiny_quad, track_opaque_mat)
 
+	var track_opaque_lit_mat := ShaderMaterial.new()
+	track_opaque_lit_mat.shader = TrackMaterials.TRACK_SURFACE_OPAQUE_LIT_SHADER
+	_add_warmup_mesh(root, tiny_quad, track_opaque_lit_mat)
+
 	var track_clear_mat := ShaderMaterial.new()
 	track_clear_mat.shader = TrackMaterials.TRACK_SURFACE_CLEAR_SHADER
 	_add_warmup_mesh(root, tiny_quad, track_clear_mat)
+
+	var track_prop_opaque_mat := ShaderMaterial.new()
+	track_prop_opaque_mat.shader = TrackMaterials.TRACK_PROP_OPAQUE_SHADER
+	_add_warmup_mesh(root, tiny_quad, track_prop_opaque_mat)
+
+	var track_prop_lit_mat := ShaderMaterial.new()
+	track_prop_lit_mat.shader = TrackMaterials.TRACK_PROP_OPAQUE_LIT_SHADER
+	_add_warmup_mesh(root, tiny_quad, track_prop_lit_mat)
 
 	# Warm up core StandardMaterial3D PSO permutations (opaque vertex-color props/hardware,
 	# transparent foam/shadow, additive flame, and unshaded vertex-color particles).

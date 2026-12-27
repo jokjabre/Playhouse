@@ -24,7 +24,7 @@ uniform float reflect_strength = 0.45;
 uniform float spec_boost = 1.0;
 uniform float wave_height = 0.14;
 uniform float normal_strength = 0.55;
-uniform int quality_level = 2;
+uniform float quality_level = 2.0;
 uniform float visual_time = 0.0;
 
 varying highp vec3 v_world_pos;
@@ -40,7 +40,7 @@ vec3 safe_normalize(vec3 v, vec3 fallback) {
 
 void vertex() {
 	highp vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	if (quality_level > 0) {
+	if (quality_level > 0.5) {
 		highp vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
 		highp float cam_dist = length(cam_pos.xz - world_pos.xz);
 		float wave_atten = 1.0 - smoothstep(180.0, 520.0, cam_dist);
@@ -66,14 +66,15 @@ void fragment() {
 	vec3 world_normal = vec3(0.0, 1.0, 0.0);
 
 	// Dual counter-scrolling mipmapped ripple lookups on High; single lookup on Balanced.
-	if (ripple_enabled > 0.5 && detail_fade > 0.005) {
+	// Keep texture() inside uniform control flow (ripple_enabled / quality_level) for strict ANGLE D3D11/Metal WebGL2.
+	if (ripple_enabled > 0.5) {
 		highp float t = visual_time;
 		highp vec2 uv_a = p * 0.024 + vec2(t * 0.018, t * 0.012);
 		vec3 rip_a = texture(ripple_tex, uv_a).rgb;
 		vec2 n_xz;
 		float rip_h;
-		float n_boost = quality_level >= 3 ? 1.12 : 0.92;
-		if (quality_level >= 2) {
+		float n_boost = quality_level >= 2.5 ? 1.12 : 0.92;
+		if (quality_level >= 1.5) {
 			highp vec2 p_rot = vec2(p.x * 0.7986 - p.y * 0.6018, p.x * 0.6018 + p.y * 0.7986);
 			highp vec2 uv_b = p_rot * 0.039 + vec2(-t * 0.014, t * 0.019);
 			vec3 rip_b = texture(ripple_tex, uv_b).rgb;
@@ -90,8 +91,8 @@ void fragment() {
 			rip_h = rip_a.b;
 		}
 		world_normal = normalize(vec3(n_xz.x, 1.0, n_xz.y));
-		float caustic_mix = quality_level >= 3 ? 0.22 : 0.14;
-		float crest_mix = quality_level >= 3 ? 0.22 : 0.16;
+		float caustic_mix = quality_level >= 2.5 ? 0.22 : 0.14;
+		float crest_mix = quality_level >= 2.5 ? 0.22 : 0.16;
 		float caustic = smoothstep(0.56, 0.92, rip_h) * detail_fade;
 		float crest = smoothstep(0.76, 0.97, rip_h) * detail_fade;
 		base_water = mix(base_water, water_color * 1.18, caustic * caustic_mix);
@@ -123,7 +124,7 @@ void fragment() {
 	float s8 = s4 * s4;
 	float s16 = s8 * s8;
 	float s32 = s16 * s16;
-	float ultra_glint = quality_level >= 3 ? 1.45 : 1.0;
+	float ultra_glint = quality_level >= 2.5 ? 1.45 : 1.0;
 	float sparkle = (s32 * 0.62 * ultra_glint + s8 * 0.08) * (0.14 + reflect_strength * 0.34) * spec_boost * (1.0 - horizon_fade);
 
 	ALBEDO = water_col + sun_glint_color * sparkle;

@@ -5,20 +5,20 @@ render_mode cull_back, depth_draw_opaque;
 // when RenderQualityProfile.shadows_enabled is true so cars visibly cast shadows onto the track.
 // Low (TV) and Medium stay on the zero-overhead unshaded track_surface_opaque.gdshader path.
 
-#include "res://src/rendering/track/track_surface_common.gdshaderinc"
-
-varying float v_stress;
-
-void vertex() {
-	v_stress = (1.0 - COLOR.a) * use_tex;
-}
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform float use_tex = 0.0;
+uniform vec3 albedo_color : source_color = vec3(1.0, 1.0, 1.0);
+uniform vec3 emission_color : source_color = vec3(0.91, 0.478, 0.243);
+uniform float emission_energy = 0.12;
+uniform float spec_strength = 0.55;
 
 void fragment() {
 	vec3 base_col = albedo_color * COLOR.rgb;
 	if (use_tex > 0.5) {
 		base_col *= texture(albedo_tex, UV).rgb;
-		if (v_stress > 0.001) {
-			base_col = mix(base_col, vec3(0.93, 0.90, 0.87), v_stress * 0.76);
+		float stress = (1.0 - COLOR.a) * use_tex;
+		if (stress > 0.001) {
+			base_col = mix(base_col, vec3(0.93, 0.90, 0.87), stress * 0.76);
 		}
 	}
 	ALBEDO = base_col;
