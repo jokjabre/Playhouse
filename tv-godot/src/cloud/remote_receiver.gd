@@ -20,6 +20,7 @@ const STATUS_OFFLINE: String = "offline"
 
 signal command_received(cmd: SceneTypes.RemoteCommandData)
 signal status_changed(status: String, room_code: String)
+signal room_document_polled(doc: Dictionary)
 
 var client: FirebaseRestClient = null
 var room_code: String = ""
@@ -36,6 +37,7 @@ var _started: bool = false
 var _client_active: bool = false
 var _idle_elapsed: float = 0.0
 var _consecutive_failures: int = 0
+var _poll_interval_override_sec: float = -1.0
 var _latest_state: SceneTypes.RemoteRoomStateData = null
 
 
@@ -97,6 +99,16 @@ func get_qr_url() -> String:
 		base = client.config.qr_base_url.strip_edges()
 	var sep := "&" if base.contains("?") else "?"
 	return "%s%sremote=%s" % [base, sep, room_code.uri_encode()]
+
+
+func get_watch_url() -> String:
+	if room_code.strip_edges().is_empty():
+		return ""
+	var base := FirebaseRestClient.DEFAULT_QR_BASE_URL
+	if client != null and client.config != null and not client.config.qr_base_url.strip_edges().is_empty():
+		base = client.config.qr_base_url.strip_edges()
+	var sep := "&" if base.contains("?") else "?"
+	return "%s%swatch=%s" % [base, sep, room_code.uri_encode()]
 
 
 func is_command_seen(cmd_id: String) -> bool:
@@ -241,6 +253,8 @@ func process_room_document(doc: Dictionary, now_ms: int = -1) -> void:
 		if (exp_val is int or exp_val is float) and int(exp_val) < check_ms:
 			return
 
+	room_document_polled.emit(doc)
+
 	var raw_cmd: Variant = doc.get("lastCommand", null)
 	if not (raw_cmd is Dictionary):
 		return
@@ -283,10 +297,17 @@ func is_client_active() -> bool:
 	return _client_active
 
 
+func set_poll_interval_override(interval_sec: float) -> void:
+	_poll_interval_override_sec = interval_sec
+
+
 func get_effective_poll_interval_sec() -> float:
-	if _client_active or _idle_elapsed < IDLE_BACKOFF_AFTER_SEC:
-		return POLL_INTERVAL_SEC
-	return IDLE_POLL_INTERVAL_SEC
+	var base := POLL_INTERVAL_SEC
+	if not _client_active and _idle_elapsed >= IDLE_BACKOFF_AFTER_SEC:
+		base = IDLE_POLL_INTERVAL_SEC
+	if _poll_interval_override_sec > 0.0:
+		return minf(base, _poll_interval_override_sec)
+	return base
 
 
 func _connect_and_publish() -> void:

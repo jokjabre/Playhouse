@@ -8,6 +8,7 @@ Playhouse supports URL query parameters for deep-linking into the Phone/PC Remot
 
 | Parameter | Accepted Values | Behavior / Default | Example |
 | :--- | :--- | :--- | :--- |
+| `watch` | Empty, 6-char watch code, or `ip:port` | Opens the zero-Godot Web Receiver view. Uses Firestore WebRTC signaling over HTTPS for a 6-char watch code (direct LAN UDP media), or direct HTTP signaling for `ip:port`. | `?watch=AB12CD` |
 | `remote` | Empty or 6-char room code | Opens the Phone/PC Remote Controller view instead of the 3D show and pre-fills the room code when provided. | `?remote=AB12CD` |
 | `show` | Firestore document ID | Loads a shared Community Show preset on startup. | `?show=<id>` |
 

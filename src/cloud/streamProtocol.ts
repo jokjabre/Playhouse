@@ -249,3 +249,113 @@ export function sanitizeStreamDriveMessage(input: StreamDriveMessage): StreamDri
     airPitch: clampFinite(input.airPitch, -1, 1, 0),
   };
 }
+
+export interface FirestoreStreamIceCandidate {
+  offerId?: string;
+  candidate: string;
+  sdpMid: string;
+  sdpMLineIndex: number;
+}
+
+export interface FirestoreStreamHostState {
+  active: boolean;
+  hostId: string;
+  name: string;
+  encoder: string;
+  preset: StreamQualityPreset;
+  width: number;
+  height: number;
+  fps: number;
+  busy: boolean;
+  httpPort: number;
+  updatedAt: number;
+}
+
+export interface FirestoreStreamAnswer {
+  offerId: string;
+  ok: boolean;
+  sessionToken: string;
+  type: 'answer';
+  sdp: string;
+  preset: StreamQualityPreset;
+  busy: boolean;
+  canReplace: boolean;
+  error: string;
+  hostIce: FirestoreStreamIceCandidate[];
+  answeredAt: number;
+}
+
+export function parseFirestoreStreamHost(raw: unknown): FirestoreStreamHostState | null {
+  if (!isPlainObject(raw)) return null;
+  const preset = normalizeStreamQualityPreset(raw.preset) ?? '1080p60';
+  const width = Math.round(clampFinite(raw.width, 160, 7680, STREAM_PRESET_PROFILES[preset].width));
+  const height = Math.round(clampFinite(raw.height, 90, 4320, STREAM_PRESET_PROFILES[preset].height));
+  const fps = Math.round(clampFinite(raw.fps, 1, 120, 60));
+  const httpPort = parsePort(raw.httpPort, false, STREAM_HTTP_PORT) ?? STREAM_HTTP_PORT;
+  return {
+    active: raw.active === true,
+    hostId: typeof raw.hostId === 'string' ? raw.hostId.trim() : '',
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Playhouse PC',
+    encoder: typeof raw.encoder === 'string' ? raw.encoder : '',
+    preset,
+    width,
+    height,
+    fps,
+    busy: raw.busy === true,
+    httpPort,
+    updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0,
+  };
+}
+
+export function parseFirestoreStreamAnswer(raw: unknown): FirestoreStreamAnswer | null {
+  if (!isPlainObject(raw)) return null;
+  const offerId = typeof raw.offerId === 'string' ? raw.offerId.trim() : '';
+  if (!offerId) return null;
+  const preset = normalizeStreamQualityPreset(raw.preset) ?? '1080p60';
+  const hostIce: FirestoreStreamIceCandidate[] = [];
+  if (Array.isArray(raw.hostIce)) {
+    for (const item of raw.hostIce) {
+      if (!isPlainObject(item)) continue;
+      const candidate = typeof item.candidate === 'string' ? item.candidate.trim() : '';
+      if (!candidate) continue;
+      hostIce.push({
+        candidate,
+        sdpMid: typeof item.sdpMid === 'string' ? item.sdpMid : '0',
+        sdpMLineIndex:
+          typeof item.sdpMLineIndex === 'number' && Number.isFinite(item.sdpMLineIndex)
+            ? Math.trunc(item.sdpMLineIndex)
+            : 0,
+      });
+    }
+  }
+  return {
+    offerId,
+    ok: raw.ok === true,
+    sessionToken: typeof raw.sessionToken === 'string' ? raw.sessionToken : '',
+    type: 'answer',
+    sdp: typeof raw.sdp === 'string' ? raw.sdp : '',
+    preset,
+    busy: raw.busy === true,
+    canReplace: raw.canReplace !== false,
+    error: typeof raw.error === 'string' ? raw.error : '',
+    hostIce,
+    answeredAt:
+      typeof raw.answeredAt === 'number' && Number.isFinite(raw.answeredAt) ? raw.answeredAt : 0,
+  };
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  const clean = hostname.toLowerCase();
+  return clean === 'localhost' || clean === '127.0.0.1' || clean === '[::1]' || clean === '::1';
+}
+
+export function isMixedContentHttpTarget(targetUrl: string, pageProtocol: string): boolean {
+  if (pageProtocol.toLowerCase() !== 'https:') return false;
+  try {
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol !== 'http:') return false;
+    return !isLoopbackHostname(parsed.hostname);
+  } catch {
+    return false;
+  }
+}

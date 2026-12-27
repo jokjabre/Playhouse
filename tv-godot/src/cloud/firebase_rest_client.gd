@@ -361,6 +361,48 @@ func patch_room_state(
 	)
 
 
+func patch_room_fields(
+	room_code: String,
+	fields_dict: Dictionary,
+	on_done: Callable = Callable()
+) -> void:
+	if not is_configured() or id_token.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, "not_authenticated")
+		return
+	var clean_code := room_code.strip_edges()
+	if clean_code.is_empty() or fields_dict.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, "invalid_patch_args")
+		return
+
+	var base_url := FIRESTORE_DOC_URL_FMT % [config.project_id.uri_encode(), clean_code.uri_encode()]
+	var mask_parts := PackedStringArray()
+	for k in fields_dict.keys():
+		var key_str := str(k).strip_edges()
+		if not key_str.is_empty():
+			mask_parts.append("updateMask.fieldPaths=%s" % key_str.uri_encode())
+	if mask_parts.is_empty():
+		if on_done.is_valid():
+			on_done.call(false, "invalid_patch_args")
+		return
+
+	var url := base_url + "?" + "&".join(mask_parts)
+	var headers := _build_headers(true, true)
+	var doc_body := encode_firestore_fields(fields_dict)
+
+	transport.request(HTTPClient.METHOD_PATCH, url, headers, JSON.stringify(doc_body), func(resp: HttpResponse) -> void:
+		if resp == null or not resp.ok:
+			if resp != null and resp.status_code == 401:
+				id_token = ""
+			if on_done.is_valid():
+				on_done.call(false, resp.error_message if resp != null else "patch_failed")
+			return
+		if on_done.is_valid():
+			on_done.call(true, "")
+	)
+
+
 func get_room_document(room_code: String, on_done: Callable) -> void:
 	if not is_configured() or id_token.is_empty():
 		if on_done.is_valid():

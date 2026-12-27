@@ -17,12 +17,15 @@ signal stats_updated(stats: Dictionary, summary_text: String)
 
 var _director: ShowDirector = null
 var _ui_parent: Node = null
+var _remote_receiver: RemoteReceiver = null
+var _firestore_signaling: FirestoreStreamSignaling = null
 var _stream_server: Node = null
 
 var _available: bool = false
 var _started: bool = false
 var _headless_mode: bool = false
 var _auto_start_requested: bool = false
+var _host_id: String = ""
 var _active_preset: String = DEFAULT_PRESET
 var _target_fps: int = 60
 var _capture_accum: float = 0.0
@@ -168,15 +171,21 @@ static func _short_encoder_label(raw_encoder: String) -> String:
 	return raw_encoder.strip_edges().to_upper()
 
 
-func initialize(director: ShowDirector, ui_parent: Node = null) -> void:
+func initialize(
+	director: ShowDirector,
+	ui_parent: Node = null,
+	remote_receiver: RemoteReceiver = null
+) -> void:
 	_director = director
 	_ui_parent = ui_parent
+	_bind_remote_receiver(remote_receiver)
 	var args := collect_all_cmdline_args()
 	_headless_mode = DisplayServer.get_name() == "headless" or has_cli_flag("--headless", args)
 	_auto_start_requested = has_cli_flag("--host-stream", args)
 	_available = is_extension_available()
 
 	var cfg := parse_host_config_from_args(args)
+	_host_id = str(cfg.get("hostId", "ph-desktop"))
 	_http_port = int(cfg["httpPort"])
 	_discovery_port = int(cfg["discoveryPort"])
 	_host_name = str(cfg["name"])
@@ -198,6 +207,7 @@ func start_host(config_override: Dictionary = {}) -> bool:
 		return true
 
 	var cfg := parse_host_config_from_args() if config_override.is_empty() else config_override
+	_host_id = str(cfg.get("hostId", _host_id))
 	_http_port = int(cfg.get("httpPort", _http_port))
 	_discovery_port = int(cfg.get("discoveryPort", _discovery_port))
 	_host_name = str(cfg.get("name", _host_name))
@@ -229,11 +239,15 @@ func start_host(config_override: Dictionary = {}) -> bool:
 			"Running --headless without a Vulkan RenderingDevice; video frame capture is paused while audio/control servers remain active."
 		)
 	_setup_audio_capture()
+	if _firestore_signaling != null:
+		_firestore_signaling.activate(_build_host_info())
 	_refresh_status()
 	return true
 
 
 func stop_host() -> void:
+	if _firestore_signaling != null:
+		_firestore_signaling.deactivate(_build_host_info())
 	_teardown_audio_capture()
 	if _stream_server != null:
 		if _stream_server.has_method(&"stop"):
@@ -281,10 +295,24 @@ func set_preset(preset: String) -> void:
 			_stream_server.call(&"set_preset", clean)
 
 
+func is_https_signaling_available() -> bool:
+	return _firestore_signaling != null and _firestore_signaling.is_available()
+
+
+func get_watch_code() -> String:
+	if _firestore_signaling == null:
+		return ""
+	return _firestore_signaling.get_watch_code()
+
+
 func get_receiver_url() -> String:
+	if _firestore_signaling != null and _firestore_signaling.is_available():
+		return _firestore_signaling.get_watch_url()
 	if not is_host_running() and not is_extension_available():
 		return ""
-	return "http://%s:%d/?watch" % [get_lan_ip(), get_http_port()]
+	var lan_ip := get_lan_ip()
+	var port := get_http_port()
+	return "http://%s:%d/?watch=%s:%d" % [lan_ip, port, lan_ip, port]
 
 
 func get_stats() -> Dictionary:
@@ -297,6 +325,7 @@ func get_stats() -> Dictionary:
 
 func _exit_tree() -> void:
 	stop_host()
+	_unbind_remote_receiver()
 
 
 func _process(delta: float) -> void:
@@ -323,6 +352,85 @@ func _connect_server_signals() -> void:
 		_stream_server.connect(&"control_received", Callable(self, &"_on_control_received"))
 	if _stream_server.has_signal(&"drive_input_received"):
 		_stream_server.connect(&"drive_input_received", Callable(self, &"_on_drive_input_received"))
+	if _stream_server.has_signal(&"offer_answered"):
+		_stream_server.connect(&"offer_answered", Callable(self, &"_on_server_offer_answered"))
+
+
+func _bind_remote_receiver(remote_receiver: RemoteReceiver) -> void:
+	_unbind_remote_receiver()
+	_remote_receiver = remote_receiver
+	if _firestore_signaling == null:
+		_firestore_signaling = FirestoreStreamSignaling.new()
+		_firestore_signaling.offer_received.connect(_on_firestore_offer_received)
+		_firestore_signaling.viewer_ice_received.connect(_on_firestore_viewer_ice_received)
+	_firestore_signaling.configure(_remote_receiver)
+	if _remote_receiver != null:
+		var poll_cb := Callable(self, &"_on_remote_room_polled")
+		if not _remote_receiver.room_document_polled.is_connected(poll_cb):
+			_remote_receiver.room_document_polled.connect(poll_cb)
+		var status_cb := Callable(self, &"_on_remote_status_changed")
+		if not _remote_receiver.status_changed.is_connected(status_cb):
+			_remote_receiver.status_changed.connect(status_cb)
+
+
+func _unbind_remote_receiver() -> void:
+	if _remote_receiver != null:
+		var poll_cb := Callable(self, &"_on_remote_room_polled")
+		if _remote_receiver.room_document_polled.is_connected(poll_cb):
+			_remote_receiver.room_document_polled.disconnect(poll_cb)
+		var status_cb := Callable(self, &"_on_remote_status_changed")
+		if _remote_receiver.status_changed.is_connected(status_cb):
+			_remote_receiver.status_changed.disconnect(status_cb)
+	_remote_receiver = null
+
+
+func _on_remote_room_polled(doc: Dictionary) -> void:
+	if _firestore_signaling != null:
+		_firestore_signaling.process_room_document(doc)
+
+
+func _on_remote_status_changed(status: String, room_code: String) -> void:
+	if _firestore_signaling != null:
+		_firestore_signaling.on_remote_status_changed(status, room_code, _build_host_info())
+
+
+func _on_firestore_offer_received(offer_id: String, offer: Dictionary) -> void:
+	if not _started or _stream_server == null:
+		return
+	if _stream_server.has_method(&"submit_offer_async"):
+		_stream_server.call(&"submit_offer_async", offer_id, offer)
+
+
+func _on_firestore_viewer_ice_received(
+	session_token: String,
+	candidate: String,
+	sdp_mid: String,
+	sdp_mline_index: int
+) -> void:
+	if not _started or _stream_server == null:
+		return
+	if _stream_server.has_method(&"add_remote_ice"):
+		_stream_server.call(&"add_remote_ice", session_token, candidate, sdp_mid, sdp_mline_index)
+
+
+func _on_server_offer_answered(offer_id: String, result: Dictionary) -> void:
+	if _firestore_signaling != null:
+		_firestore_signaling.publish_answer(offer_id, result, _build_host_info())
+
+
+func _build_host_info() -> Dictionary:
+	var stats := get_stats()
+	return {
+		"hostId": str(stats.get("hostId", _host_id)),
+		"name": str(stats.get("name", _host_name)),
+		"encoder": str(stats.get("encoderName", "")),
+		"preset": _active_preset,
+		"width": int(stats.get("width", 1920)),
+		"height": int(stats.get("height", 1080)),
+		"fps": int(stats.get("fps", 60)),
+		"busy": bool(stats.get("busy", stats.get("connected", false))),
+		"httpPort": _http_port,
+	}
 
 
 func _on_viewer_connected(_info: Dictionary) -> void:
@@ -511,6 +619,9 @@ func _detect_display_lan_ip() -> String:
 
 func _refresh_status() -> void:
 	var stats := get_stats()
+	if _firestore_signaling != null and _started:
+		_firestore_signaling.sync_host_info(_build_host_info())
+		_firestore_signaling.update_poll_cadence(bool(stats.get("connected", false)))
 	var text := format_status_pill(stats, _http_port, get_lan_ip(), _headless_mode)
 	if text != _last_status_text:
 		_last_status_text = text

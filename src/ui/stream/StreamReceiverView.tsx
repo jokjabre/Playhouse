@@ -46,7 +46,7 @@ function getStatusBadgeClass(status: LanStreamStatus): string {
 
 function getTransportLabel(kind: StreamViewerTransportKind | null): string {
   if (kind === 'direct-http') return 'Native Host';
-  if (kind === 'firestore') return 'Firestore';
+  if (kind === 'firestore') return 'HTTPS · LAN WebRTC';
   return '';
 }
 
@@ -242,13 +242,13 @@ export function StreamReceiverView({ initialRoomCode }: StreamReceiverViewProps)
               <span>Playhouse Web Receiver</span>
             </div>
             <p className="text-xs text-slate-400 leading-snug">
-              Connect directly to a Native PC Host (<span className="font-mono text-slate-200">192.168.0.11:9480</span>) or enter a Web Host stream code (<span className="font-mono text-slate-200">K7M4</span>).
+              Enter the 6-character Watch Code from your PC Host (<span className="font-mono text-slate-200">K7M-9P2</span>) for HTTPS browsers, or a direct LAN address (<span className="font-mono text-slate-200">192.168.0.11:9480</span>) on HTTP/local.
             </p>
             <input
               type="text"
               value={targetDraft}
               onChange={(e) => setTargetDraft(e.target.value)}
-              placeholder="192.168.0.11:9480 or K7M4"
+              placeholder="K7M-9P2 or 192.168.0.11:9480"
               className="w-full rounded-xl border border-slate-600 bg-slate-800 px-3 py-2.5 text-center font-mono text-sm tracking-wide focus:outline-none focus:ring-2 focus:ring-sky-500"
             />
             <div className="flex items-center justify-center gap-1.5" role="group" aria-label="Preferred quality">

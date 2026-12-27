@@ -26,6 +26,11 @@ void PlayhouseStreamServer::_bind_methods() {
                        &PlayhouseStreamServer::push_audio_pcm);
   ClassDB::bind_method(D_METHOD("set_quality_preset", "preset"),
                        &PlayhouseStreamServer::set_quality_preset);
+  ClassDB::bind_method(D_METHOD("submit_offer_async", "offer_id", "offer"),
+                       &PlayhouseStreamServer::submit_offer_async);
+  ClassDB::bind_method(
+      D_METHOD("add_remote_ice", "session_token", "candidate", "sdp_mid", "sdp_mline_index"),
+      &PlayhouseStreamServer::add_remote_ice);
   ClassDB::bind_method(D_METHOD("get_stats"), &PlayhouseStreamServer::get_stats);
 
   ADD_SIGNAL(MethodInfo("viewer_connected", PropertyInfo(Variant::DICTIONARY, "info")));
@@ -36,6 +41,9 @@ void PlayhouseStreamServer::_bind_methods() {
                         PropertyInfo(Variant::FLOAT, "throttle"),
                         PropertyInfo(Variant::BOOL, "brake"),
                         PropertyInfo(Variant::FLOAT, "air_pitch")));
+  ADD_SIGNAL(MethodInfo("offer_answered",
+                        PropertyInfo(Variant::STRING, "offer_id"),
+                        PropertyInfo(Variant::DICTIONARY, "result")));
 }
 
 void PlayhouseStreamServer::_process(double /*delta*/) {
@@ -66,6 +74,31 @@ void PlayhouseStreamServer::_process(double /*delta*/) {
         emit_signal("drive_input_received", ev.drive.steer, ev.drive.throttle, ev.drive.brake,
                     ev.drive.air_pitch);
         break;
+      case PendingEvent::Kind::OfferAnswered: {
+        Dictionary result;
+        result["ok"] = ev.offer_result.ok;
+        result["busyConflict"] = ev.offer_result.busy_conflict;
+        result["error"] = String::utf8(ev.offer_result.error.c_str());
+        result["sessionToken"] = String::utf8(ev.offer_result.session_token.c_str());
+        result["type"] = "answer";
+        result["sdp"] = String::utf8(ev.offer_result.answer_sdp.c_str());
+        result["preset"] = String::utf8(ev.preset.c_str());
+        Array cands;
+        for (const auto& cand_json : ev.offer_result.ice_candidates_json) {
+          const std::string cand = json_get_string(cand_json, "candidate").value_or("");
+          if (cand.empty()) continue;
+          Dictionary cand_dict;
+          cand_dict["candidate"] = String::utf8(cand.c_str());
+          cand_dict["sdpMid"] =
+              String::utf8(json_get_string(cand_json, "sdpMid").value_or("0").c_str());
+          cand_dict["sdpMLineIndex"] =
+              static_cast<int>(json_get_number(cand_json, "sdpMLineIndex").value_or(0));
+          cands.push_back(cand_dict);
+        }
+        result["iceCandidates"] = cands;
+        emit_signal("offer_answered", String::utf8(ev.offer_id.c_str()), result);
+        break;
+      }
     }
   }
 }
@@ -174,6 +207,13 @@ bool PlayhouseStreamServer::start(const Dictionary& config) {
     return false;
   }
 
+  {
+    std::lock_guard<std::mutex> lock(signaling_mutex_);
+    pending_offers_.clear();
+    signaling_stop_ = false;
+  }
+  signaling_thread_ = std::thread(&PlayhouseStreamServer::signaling_worker_loop, this);
+
   discovery_.start(config_.discovery_port, [this]() { return build_beacon_info(); });
   running_ = true;
   return true;
@@ -182,6 +222,7 @@ bool PlayhouseStreamServer::start(const Dictionary& config) {
 void PlayhouseStreamServer::stop() {
   discovery_.stop();
   http_server_.stop();
+  stop_signaling_worker();
   webrtc_.close_active_session();
   audio_encoder_.stop();
   video_encoder_.stop();
@@ -223,10 +264,92 @@ void PlayhouseStreamServer::set_quality_preset(const String& preset) {
   video_encoder_.set_quality_preset(p);
 }
 
+void PlayhouseStreamServer::submit_offer_async(const String& offer_id, const Dictionary& offer) {
+  if (!running_) return;
+  PendingOffer pending;
+  pending.offer_id = offer_id.utf8().get_data();
+  pending.req.viewer_id =
+      offer.has("viewerId") ? String(offer["viewerId"]).utf8().get_data() : "rx-web";
+  pending.req.viewer_name =
+      offer.has("viewerName") ? String(offer["viewerName"]).utf8().get_data() : "Web Receiver";
+  pending.req.sdp = offer.has("sdp") ? String(offer["sdp"]).utf8().get_data() : "";
+  pending.req.type = offer.has("type") ? String(offer["type"]).utf8().get_data() : "offer";
+  if (offer.has("preset")) {
+    pending.req.preset = normalize_quality_preset(String(offer["preset"]).utf8().get_data());
+  }
+  pending.req.replace = offer.has("replace") ? bool(offer["replace"]) : true;
+
+  {
+    std::lock_guard<std::mutex> lock(signaling_mutex_);
+    if (signaling_stop_) return;
+    pending_offers_.push_back(std::move(pending));
+  }
+  signaling_cv_.notify_one();
+}
+
+Dictionary PlayhouseStreamServer::add_remote_ice(const String& session_token,
+                                                 const String& candidate,
+                                                 const String& sdp_mid, int sdp_mline_index) {
+  bool mismatch = false;
+  const bool ok = webrtc_.add_remote_ice(
+      session_token.utf8().get_data(),
+      candidate.utf8().get_data(),
+      sdp_mid.utf8().get_data(),
+      sdp_mline_index,
+      mismatch);
+  Dictionary out;
+  out["ok"] = ok;
+  out["mismatch"] = mismatch;
+  return out;
+}
+
+void PlayhouseStreamServer::signaling_worker_loop() {
+  while (true) {
+    PendingOffer job;
+    {
+      std::unique_lock<std::mutex> lock(signaling_mutex_);
+      signaling_cv_.wait(lock, [this]() { return signaling_stop_ || !pending_offers_.empty(); });
+      if (signaling_stop_) break;
+      job = std::move(pending_offers_.front());
+      pending_offers_.pop_front();
+    }
+
+    if (!job.req.preset.empty()) {
+      video_encoder_.set_quality_preset(job.req.preset);
+    }
+    OfferResult res = webrtc_.handle_offer(job.req);
+    if (res.ok) {
+      video_encoder_.request_keyframe();
+    }
+
+    PendingEvent ev;
+    ev.kind = PendingEvent::Kind::OfferAnswered;
+    ev.offer_id = std::move(job.offer_id);
+    ev.preset = job.req.preset.empty() ? video_encoder_.active_preset() : job.req.preset;
+    ev.offer_result = std::move(res);
+    enqueue_event(std::move(ev));
+  }
+}
+
+void PlayhouseStreamServer::stop_signaling_worker() {
+  {
+    std::lock_guard<std::mutex> lock(signaling_mutex_);
+    signaling_stop_ = true;
+    pending_offers_.clear();
+  }
+  signaling_cv_.notify_all();
+  if (signaling_thread_.joinable()) {
+    signaling_thread_.join();
+  }
+}
+
 Dictionary PlayhouseStreamServer::get_stats() const {
   const SessionStats rs = webrtc_.get_stats();
   Dictionary out;
   out["connected"] = rs.connected;
+  out["busy"] = webrtc_.is_busy();
+  out["hostId"] = String::utf8(config_.host_id.c_str());
+  out["name"] = String::utf8(config_.name.c_str());
   out["viewerIp"] = String::utf8(rs.viewer_ip.c_str());
   out["encoderName"] = String::utf8(video_encoder_.encoder_name().c_str());
   out["width"] = video_encoder_.active_width();

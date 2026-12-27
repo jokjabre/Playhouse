@@ -618,7 +618,7 @@ func _setup_desktop_stream_host() -> void:
 	_stream_host_ctrl = StreamHostController.new()
 	_stream_host_ctrl.name = "StreamHostController"
 	add_child(_stream_host_ctrl)
-	_stream_host_ctrl.initialize(_director, self)
+	_stream_host_ctrl.initialize(_director, self, _remote_receiver)
 	_stream_host_ctrl.stats_updated.connect(_on_stream_stats_updated)
 
 	if _device_prefs != null:

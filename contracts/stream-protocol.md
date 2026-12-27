@@ -220,9 +220,76 @@ Response (`200 OK`):
 }
 ```
 
-### 3.3 Alternative Firestore Room Signaling Mode
+### 3.3 Alternative Firestore Room Signaling Mode (Hosted HTTPS Web Receiver)
 
-When connecting via a short stream code instead of a direct Native Host IP/port, the Web Receiver (`/?watch`) uses optional Firebase Firestore `remote_rooms` (see [`remote-protocol.md`](./remote-protocol.md)) with embedded WebRTC signaling fields (`streamOffer` / `streamAnswer` / `streamIce`). *(The former Vite `/__stream/*` dev middleware and Web-as-Host canvas streamer were retired in Phase 2.)*
+When connecting via a 6-character Watch Code instead of a direct Native Host IP/port, the hosted HTTPS Web Receiver (`https://jokjabre.github.io/Playhouse/?watch=<CODE>`) and Linux PC Host exchange WebRTC SDP/ICE messages through the existing Firebase Firestore `remote_rooms/{roomCode}` document (`roomCode.size() == 6` per `firestore.rules`, see [`remote-protocol.md`](./remote-protocol.md)). Video, audio, and DataChannels still stream **100% direct peer-to-peer over LAN UDP (`9484-9499`)** using the Host's real LAN IPv4 host candidates.
+
+The Web Receiver acts as **offerer** (matching §3.1/§3.2) using four top-level fields on `remote_rooms/{roomCode}`:
+
+- **`streamHost`** (written by Host):
+  ```json
+  {
+    "active": true,
+    "hostId": "ph-a1b2c3d4",
+    "name": "Playhouse PC",
+    "encoder": "h264_nvenc",
+    "preset": "1080p60",
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "busy": false,
+    "httpPort": 9480,
+    "updatedAt": 1735300000000
+  }
+  ```
+- **`streamOffer`** (written by Viewer):
+  ```json
+  {
+    "offerId": "off-9f8e7d6c",
+    "viewerId": "rx-web-abcd1234",
+    "viewerName": "Web Receiver",
+    "type": "offer",
+    "sdp": "v=0\r\n...",
+    "preset": "1080p60",
+    "replace": true,
+    "createdAt": 1735300001000
+  }
+  ```
+- **`streamViewerIce`** (written by Viewer, debounced append tagged with `offerId`):
+  ```json
+  [
+    {
+      "offerId": "off-9f8e7d6c",
+      "candidate": "candidate:1 1 UDP 2122252543 192.168.0.25 54321 typ host",
+      "sdpMid": "0",
+      "sdpMLineIndex": 0
+    }
+  ]
+  ```
+- **`streamAnswer`** (written by Host):
+  ```json
+  {
+    "offerId": "off-9f8e7d6c",
+    "ok": true,
+    "sessionToken": "tok-9f8e7d6c5b4a",
+    "type": "answer",
+    "sdp": "v=0\r\n...",
+    "preset": "1080p60",
+    "busy": false,
+    "canReplace": true,
+    "error": "",
+    "hostIce": [
+      {
+        "candidate": "candidate:1 1 UDP 2122252543 192.168.0.11 9484 typ host",
+        "sdpMid": "0",
+        "sdpMLineIndex": 0
+      }
+    ],
+    "answeredAt": 1735300001500
+  }
+  ```
+
+> **Write-Mask Rule:** Every Firestore `PATCH` for stream signaling **must** specify `updateMask.fieldPaths` scoped strictly to the stream fields it updates (plus `expiresAt`/`updatedAt`) so Phone Remote fields (`state` and `lastCommand`) are never clobbered. When the Web Receiver transitions to ICE `connected`/`completed`, it stops polling Firestore (zero steady-state reads while watching). *(The former Vite `/__stream/*` dev middleware and Web-as-Host canvas streamer were retired in Phase 2.)*
 
 ---
 

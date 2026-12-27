@@ -5,6 +5,9 @@ import {
   STREAM_HTTP_PORT,
   STREAM_PROTOCOL_VERSION,
   normalizeStreamQualityPreset,
+  isMixedContentHttpTarget,
+  parseFirestoreStreamAnswer,
+  parseFirestoreStreamHost,
   parseStreamControlMessage,
   parseStreamDiscoveryBeacon,
   parseStreamDriveMessage,
@@ -143,4 +146,69 @@ test('parseDirectHostTarget and resolveStreamTarget route native HTTP hosts vs r
     hostUrl: 'http://192.168.0.22:9480',
   });
   assert.equal(resolveStreamTarget('   '), null);
+  assert.deepEqual(resolveStreamTarget('K7M-9P2'), {
+    kind: 'room-code',
+    value: 'K7M9P2',
+    roomCode: 'K7M9P2',
+  });
+});
+
+test('Firestore stream signaling parsers and mixed-content helper', () => {
+  const host = parseFirestoreStreamHost({
+    active: true,
+    hostId: 'ph-pc-1',
+    name: 'Living Room PC',
+    encoder: 'h264_nvenc',
+    preset: '1080p60',
+    width: 1920,
+    height: 1080,
+    fps: 60,
+    busy: false,
+    httpPort: 9480,
+    updatedAt: 1735300000000,
+  });
+  assert.ok(host);
+  assert.equal(host.active, true);
+  assert.equal(host.name, 'Living Room PC');
+  assert.equal(host.width, 1920);
+  assert.equal(parseFirestoreStreamHost(null), null);
+
+  const okAnswer = parseFirestoreStreamAnswer({
+    offerId: 'off-1',
+    ok: true,
+    sessionToken: 'tok-abc',
+    type: 'answer',
+    sdp: 'v=0\r\n',
+    preset: '720p60',
+    busy: false,
+    canReplace: true,
+    error: '',
+    hostIce: [
+      { candidate: 'candidate:1 1 UDP 123 192.168.0.11 9484 typ host', sdpMid: '0', sdpMLineIndex: 0 },
+      { candidate: '' },
+    ],
+    answeredAt: 1735300001000,
+  });
+  assert.ok(okAnswer);
+  assert.equal(okAnswer.offerId, 'off-1');
+  assert.equal(okAnswer.ok, true);
+  assert.equal(okAnswer.preset, '720p60');
+  assert.equal(okAnswer.hostIce.length, 1);
+
+  const busyAnswer = parseFirestoreStreamAnswer({
+    offerId: 'off-2',
+    ok: false,
+    busy: true,
+    error: 'busy',
+  });
+  assert.ok(busyAnswer);
+  assert.equal(busyAnswer.busy, true);
+  assert.equal(busyAnswer.ok, false);
+  assert.equal(parseFirestoreStreamAnswer({ ok: true }), null);
+
+  assert.equal(isMixedContentHttpTarget('http://192.168.0.11:9480', 'https:'), true);
+  assert.equal(isMixedContentHttpTarget('http://localhost:9480', 'https:'), false);
+  assert.equal(isMixedContentHttpTarget('http://127.0.0.1:9480', 'https:'), false);
+  assert.equal(isMixedContentHttpTarget('https://host.example.com', 'https:'), false);
+  assert.equal(isMixedContentHttpTarget('http://192.168.0.11:9480', 'http:'), false);
 });

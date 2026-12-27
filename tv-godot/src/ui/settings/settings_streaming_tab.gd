@@ -404,11 +404,24 @@ func _refresh_stream_section() -> void:
 
 	var lan_ip: String = _stream_host_ctrl.get_lan_ip() if _stream_host_ctrl != null else _detect_lan_ip()
 	var http_port: int = _resolve_stream_http_port()
+	var watch_code: String = _stream_host_ctrl.get_watch_code() if _stream_host_ctrl != null else ""
+	if watch_code.is_empty() and _remote_receiver != null and _remote_receiver.client != null and _remote_receiver.client.is_configured():
+		watch_code = _remote_receiver.room_code.strip_edges()
 	var receiver_url: String = _stream_host_ctrl.get_receiver_url() if _stream_host_ctrl != null else ""
+	if receiver_url.is_empty() and _remote_receiver != null and _remote_receiver.client != null and _remote_receiver.client.is_configured():
+		receiver_url = _remote_receiver.get_watch_url()
 	if receiver_url.is_empty():
-		receiver_url = "http://%s:%d/?watch" % [lan_ip, http_port]
+		receiver_url = "http://%s:%d/?watch=%s:%d" % [lan_ip, http_port, lan_ip, http_port]
 	if _stream_endpoint_lbl != null:
-		_stream_endpoint_lbl.text = "LAN Endpoint: %s:%d (%s)" % [lan_ip, http_port, "Live" if running else "Stopped"]
+		if not watch_code.is_empty():
+			_stream_endpoint_lbl.text = "Watch Code: %s  ·  LAN: %s:%d (%s)" % [
+				RemoteReceiver.format_room_code(watch_code),
+				lan_ip,
+				http_port,
+				"Live" if running else "Stopped",
+			]
+		else:
+			_stream_endpoint_lbl.text = "LAN Endpoint: %s:%d (%s)" % [lan_ip, http_port, "Live" if running else "Stopped"]
 	if _stream_url_lbl != null:
 		_stream_url_lbl.text = "Receiver URL: %s" % receiver_url
 	if _stream_qr != null:
@@ -606,6 +619,7 @@ func _on_regenerate_code_pressed() -> void:
 	next_state.room_code = ""
 	_remote_receiver.start(next_state)
 	_refresh_remote_section()
+	_refresh_stream_section()
 	toast_requested.emit("New room code: %s" % RemoteReceiver.format_room_code(_remote_receiver.room_code))
 
 
@@ -672,6 +686,7 @@ func _disconnect_runtime_signals() -> void:
 
 func _on_remote_status_changed(_status: String, _room_code: String) -> void:
 	_refresh_remote_section()
+	_refresh_stream_section()
 
 
 func _on_stream_status_changed(_text: String) -> void:

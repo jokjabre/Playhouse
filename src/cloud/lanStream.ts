@@ -15,11 +15,16 @@ import {
   type FirestoreDocument,
 } from './firestoreRest';
 import {
+  type FirestoreStreamAnswer,
+  type FirestoreStreamHostState,
+  type FirestoreStreamIceCandidate,
   STREAM_HTTP_PORT,
   type StreamDriveMessage,
   type StreamHostInfo,
   type StreamQualityPreset,
-  normalizeStreamQualityPreset,
+  isMixedContentHttpTarget,
+  parseFirestoreStreamAnswer,
+  parseFirestoreStreamHost,
   parseStreamHostInfo,
   sanitizeStreamDriveMessage,
 } from './streamProtocol';
@@ -86,16 +91,22 @@ export interface LanStreamViewerHandle {
   stop: () => void;
 }
 
+interface FirestoreStreamOfferPayload {
+  offerId: string;
+  viewerId: string;
+  viewerName: string;
+  type: 'offer';
+  sdp: string;
+  preset: StreamQualityPreset;
+  replace: boolean;
+  createdAt: number;
+}
+
 interface StreamRoomPayload {
   code: string;
-  offer: RTCSessionDescriptionInit | null;
-  answer: RTCSessionDescriptionInit | null;
-  hostIce: RTCIceCandidateInit[];
-  viewerIce: RTCIceCandidateInit[];
-  preset?: StreamQualityPreset;
-  seq: number;
-  hostUpdatedAt?: number;
-  viewerUpdatedAt?: number;
+  streamHost: FirestoreStreamHostState | null;
+  streamAnswer: FirestoreStreamAnswer | null;
+  streamViewerIce: FirestoreStreamIceCandidate[];
 }
 
 interface NativeOfferResponse {
@@ -112,21 +123,17 @@ interface NativeOfferResponse {
 interface WebStreamSignalingAdapter {
   kind: WebStreamSignalingKind;
   getRoom: (code: string) => Promise<StreamRoomPayload | null>;
-  postSignal: (
-    code: string,
-    role: 'host' | 'viewer',
-    type: 'offer' | 'answer' | 'ice' | 'reset',
-    payload?: unknown,
-  ) => Promise<void>;
+  postOffer: (code: string, offer: FirestoreStreamOfferPayload) => Promise<void>;
+  postViewerIce: (code: string, iceList: FirestoreStreamIceCandidate[]) => Promise<void>;
 }
 
 const STREAM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const FIRESTORE_POLL_INTERVAL_MS = 650;
+const ICE_FLUSH_DEBOUNCE_MS = 150;
 const STATS_INTERVAL_MS = 1000;
 const REMOTE_ROOMS_COLLECTION = 'remote_rooms';
 const STREAM_ROOM_TTL_MS = 60 * 60 * 1000;
 const MAX_ICE_CANDIDATES = 64;
-const DEFAULT_ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
 
 export function normalizeStreamCode(raw: string): string {
   return raw
@@ -226,28 +233,61 @@ export async function requestNativeHostPreset(
   }
 }
 
-function asCandidateList(raw: unknown): RTCIceCandidateInit[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((item): item is RTCIceCandidateInit => Boolean(item && typeof item === 'object'));
+function formatWatchCode(code: string): string {
+  if (code.length <= 3) return code;
+  return `${code.slice(0, 3)}-${code.slice(3)}`;
 }
 
-function asSdpInit(raw: unknown): RTCSessionDescriptionInit | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const rec = raw as { type?: unknown; sdp?: unknown };
-  if (typeof rec.sdp !== 'string' || !rec.sdp) return null;
-  const type = rec.type === 'offer' || rec.type === 'answer' ? rec.type : undefined;
-  if (!type) return null;
-  return { type, sdp: rec.sdp };
+function generateOfferId(): string {
+  return `off-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function hostStateToStreamHostInfo(host: FirestoreStreamHostState): StreamHostInfo {
+  return {
+    ver: 1,
+    hostId: host.hostId || 'pc-host',
+    name: host.name || 'Playhouse PC',
+    lanIps: [],
+    httpPort: host.httpPort,
+    wsPort: 0,
+    busy: host.busy,
+    encoder: host.encoder,
+    preset: host.preset,
+    res: `${host.width}x${host.height}`,
+    width: host.width,
+    height: host.height,
+    fps: host.fps,
+    audioCodec: 'opus',
+    videoCodec: 'h264',
+    presets: ['1080p60', '720p60', 'auto'],
+  };
+}
+
+function asViewerIceList(raw: unknown): FirestoreStreamIceCandidate[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FirestoreStreamIceCandidate[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const candidate = typeof rec.candidate === 'string' ? rec.candidate.trim() : '';
+    if (!candidate) continue;
+    out.push({
+      offerId: typeof rec.offerId === 'string' ? rec.offerId : undefined,
+      candidate,
+      sdpMid: typeof rec.sdpMid === 'string' ? rec.sdpMid : '0',
+      sdpMLineIndex:
+        typeof rec.sdpMLineIndex === 'number' && Number.isFinite(rec.sdpMLineIndex)
+          ? Math.trunc(rec.sdpMLineIndex)
+          : 0,
+    });
+  }
+  return out;
 }
 
 async function createFirestoreAdapter(): Promise<WebStreamSignalingAdapter | null> {
   const services = await getFirebaseServices();
   if (!services) return null;
   const { firestoreRequest } = services;
-
-  // Keep per-side ICE caches so host & viewer writes stay isolated on distinct fields.
-  const hostIceCache = new Map<string, RTCIceCandidateInit[]>();
-  const viewerIceCache = new Map<string, RTCIceCandidateInit[]>();
 
   return {
     kind: 'firestore',
@@ -259,134 +299,49 @@ async function createFirestoreAdapter(): Promise<WebStreamSignalingAdapter | nul
       if (res.status === 404 || !res.ok) return null;
       const doc = (await res.json()) as FirestoreDocument;
       const data = decodeFirestoreDocument(doc);
-      const offer = asSdpInit(data.streamOffer);
-      const answer = asSdpInit(data.streamAnswer);
-      const hostIce = asCandidateList(data.streamHostIce);
-      const viewerIce = asCandidateList(data.streamViewerIce);
-      const meta =
-        data.streamMeta && typeof data.streamMeta === 'object'
-          ? (data.streamMeta as Record<string, unknown>)
-          : {};
       return {
         code,
-        offer,
-        answer,
-        hostIce,
-        viewerIce,
-        preset: normalizeStreamQualityPreset(meta.preset) ?? undefined,
-        seq: typeof meta.seq === 'number' ? meta.seq : 0,
-        hostUpdatedAt: typeof meta.hostUpdatedAt === 'number' ? meta.hostUpdatedAt : 0,
-        viewerUpdatedAt: typeof meta.viewerUpdatedAt === 'number' ? meta.viewerUpdatedAt : 0,
+        streamHost: parseFirestoreStreamHost(data.streamHost),
+        streamAnswer: parseFirestoreStreamAnswer(data.streamAnswer),
+        streamViewerIce: asViewerIceList(data.streamViewerIce),
       };
     },
-    async postSignal(code, role, type, payload): Promise<void> {
+    async postOffer(code: string, offer: FirestoreStreamOfferPayload): Promise<void> {
       const now = Date.now();
       const expiresAt = now + STREAM_ROOM_TTL_MS;
       const encodedCode = encodeURIComponent(code);
-
-      if (type === 'reset') {
-        hostIceCache.set(code, []);
-        viewerIceCache.set(code, []);
-        const mask = [
-          'streamOffer',
-          'streamAnswer',
-          'streamHostIce',
-          'streamViewerIce',
-          'streamMeta',
-          'expiresAt',
-          'updatedAt',
-        ]
-          .map((f) => `updateMask.fieldPaths=${f}`)
-          .join('&');
-        await firestoreRequest(`documents/${REMOTE_ROOMS_COLLECTION}/${encodedCode}?${mask}`, {
-          method: 'PATCH',
-          body: JSON.stringify(
-            encodeFirestoreFields({
-              streamOffer: null,
-              streamAnswer: null,
-              streamHostIce: [],
-              streamViewerIce: [],
-              streamMeta: { hostUpdatedAt: now, viewerUpdatedAt: 0, seq: 1 },
-              expiresAt,
-              updatedAt: now,
-            }),
-          ),
-        });
-        return;
-      }
-
-      if (type === 'offer') {
-        hostIceCache.set(code, []);
-        const offerObj = asSdpInit(payload);
-        const mask = [
-          'streamOffer',
-          'streamAnswer',
-          'streamHostIce',
-          'streamViewerIce',
-          'streamMeta',
-          'expiresAt',
-          'updatedAt',
-        ]
-          .map((f) => `updateMask.fieldPaths=${f}`)
-          .join('&');
-        await firestoreRequest(`documents/${REMOTE_ROOMS_COLLECTION}/${encodedCode}?${mask}`, {
-          method: 'PATCH',
-          body: JSON.stringify(
-            encodeFirestoreFields({
-              streamOffer: offerObj,
-              streamAnswer: null,
-              streamHostIce: [],
-              streamViewerIce: [],
-              streamMeta: { hostUpdatedAt: now, seq: now },
-              expiresAt,
-              updatedAt: now,
-            }),
-          ),
-        });
-        return;
-      }
-
-      if (type === 'answer') {
-        viewerIceCache.set(code, []);
-        const answerObj = asSdpInit(payload);
-        const mask = ['streamAnswer', 'streamViewerIce', 'expiresAt', 'updatedAt']
-          .map((f) => `updateMask.fieldPaths=${f}`)
-          .join('&');
-        await firestoreRequest(`documents/${REMOTE_ROOMS_COLLECTION}/${encodedCode}?${mask}`, {
-          method: 'PATCH',
-          body: JSON.stringify(
-            encodeFirestoreFields({
-              streamAnswer: answerObj,
-              streamViewerIce: [],
-              expiresAt,
-              updatedAt: now,
-            }),
-          ),
-        });
-        return;
-      }
-
-      if (type === 'ice' && payload && typeof payload === 'object') {
-        const cache = role === 'host' ? hostIceCache : viewerIceCache;
-        const fieldName = role === 'host' ? 'streamHostIce' : 'streamViewerIce';
-        const list = cache.get(code) ?? [];
-        if (list.length >= MAX_ICE_CANDIDATES) return;
-        list.push(payload as RTCIceCandidateInit);
-        cache.set(code, list);
-        const mask = [fieldName, 'expiresAt', 'updatedAt']
-          .map((f) => `updateMask.fieldPaths=${f}`)
-          .join('&');
-        await firestoreRequest(`documents/${REMOTE_ROOMS_COLLECTION}/${encodedCode}?${mask}`, {
-          method: 'PATCH',
-          body: JSON.stringify(
-            encodeFirestoreFields({
-              [fieldName]: list,
-              expiresAt,
-              updatedAt: now,
-            }),
-          ),
-        });
-      }
+      const mask = ['streamOffer', 'streamViewerIce', 'expiresAt', 'updatedAt']
+        .map((f) => `updateMask.fieldPaths=${f}`)
+        .join('&');
+      await firestoreRequest(`documents/${REMOTE_ROOMS_COLLECTION}/${encodedCode}?${mask}`, {
+        method: 'PATCH',
+        body: JSON.stringify(
+          encodeFirestoreFields({
+            streamOffer: offer,
+            streamViewerIce: [],
+            expiresAt,
+            updatedAt: now,
+          }),
+        ),
+      });
+    },
+    async postViewerIce(code: string, iceList: FirestoreStreamIceCandidate[]): Promise<void> {
+      const now = Date.now();
+      const expiresAt = now + STREAM_ROOM_TTL_MS;
+      const encodedCode = encodeURIComponent(code);
+      const mask = ['streamViewerIce', 'expiresAt', 'updatedAt']
+        .map((f) => `updateMask.fieldPaths=${f}`)
+        .join('&');
+      await firestoreRequest(`documents/${REMOTE_ROOMS_COLLECTION}/${encodedCode}?${mask}`, {
+        method: 'PATCH',
+        body: JSON.stringify(
+          encodeFirestoreFields({
+            streamViewerIce: iceList.slice(0, MAX_ICE_CANDIDATES),
+            expiresAt,
+            updatedAt: now,
+          }),
+        ),
+      });
     },
   };
 }
@@ -582,6 +537,18 @@ function createDirectNativeViewer(
     if (stopped) return;
     cleanupPeer();
     opts.onTransportReady?.('direct-http');
+
+    if (
+      typeof window !== 'undefined' &&
+      isMixedContentHttpTarget(hostBaseUrl, window.location.protocol)
+    ) {
+      emitStatus(
+        'error',
+        'This browser blocks HTTP LAN requests from HTTPS. Enter the 6-character Watch Code from the PC Host instead.',
+      );
+      return;
+    }
+
     emitStatus('connecting', `Connecting to ${hostBaseUrl}…`);
 
     const info = await fetchNativeHostInfo(hostBaseUrl);
@@ -760,16 +727,34 @@ function createRoomCodeViewer(
   let driveChannel: RTCDataChannel | null = null;
   let adapter: WebStreamSignalingAdapter | null = null;
   let pollTimer: number | null = null;
+  let iceFlushTimer: number | null = null;
   let statsTimer: number | null = null;
-  let appliedOfferSdp = '';
-  let appliedHostIceCount = 0;
+  let sentOfferId = '';
+  let appliedAnswer = false;
+  let offerInFlight = false;
+  let viewerIceBuffer: FirestoreStreamIceCandidate[] = [];
   const statsPrev = { bytes: 0, at: 0 };
 
   const emitStatus = (status: LanStreamStatus, message?: string) => {
     if (!stopped) opts.onStatusChange?.(status, message);
   };
 
+  const stopPolling = () => {
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  };
+
+  const stopIceFlush = () => {
+    if (iceFlushTimer !== null) {
+      window.clearTimeout(iceFlushTimer);
+      iceFlushTimer = null;
+    }
+  };
+
   const cleanupPeer = () => {
+    stopIceFlush();
     if (statsTimer !== null) {
       window.clearInterval(statsTimer);
       statsTimer = null;
@@ -792,52 +777,164 @@ function createRoomCodeViewer(
       // Ignore close error.
     }
     pc = null;
-    appliedHostIceCount = 0;
     statsPrev.bytes = 0;
     statsPrev.at = 0;
   };
 
-  const handleOffer = async (offer: RTCSessionDescriptionInit) => {
-    if (!adapter) return;
-    cleanupPeer();
-    appliedOfferSdp = offer.sdp ?? '';
-    emitStatus('connecting');
+  const flushViewerIce = () => {
+    iceFlushTimer = null;
+    if (stopped || !adapter || !sentOfferId || viewerIceBuffer.length === 0) return;
+    void adapter.postViewerIce(code, viewerIceBuffer.slice(0, MAX_ICE_CANDIDATES)).catch(() => {});
+  };
 
-    const nextPc = new RTCPeerConnection({ iceServers: DEFAULT_ICE_SERVERS });
-    pc = nextPc;
-    attachViewerMediaHandlers(nextPc, opts.videoElement, () => stopped);
+  const scheduleViewerIceFlush = () => {
+    if (iceFlushTimer !== null || stopped) return;
+    iceFlushTimer = window.setTimeout(flushViewerIce, ICE_FLUSH_DEBOUNCE_MS);
+  };
 
-    nextPc.ondatachannel = (ev) => {
-      if (ev.channel.label === 'control') controlChannel = ev.channel;
-      else if (ev.channel.label === 'drive') driveChannel = ev.channel;
-    };
+  const verifyDisconnectReason = async (iceState: RTCIceConnectionState) => {
+    if (stopped || !adapter || !sentOfferId) return;
+    const room = await adapter.getRoom(code).catch(() => null);
+    if (stopped) return;
+    if (room?.streamAnswer && room.streamAnswer.offerId !== sentOfferId) {
+      cleanupPeer();
+      stopPolling();
+      emitStatus('replaced', 'Replaced by another viewer');
+      return;
+    }
+    if (room?.streamHost && !room.streamHost.active) {
+      cleanupPeer();
+      stopPolling();
+      emitStatus('error', 'PC Host stopped streaming');
+      return;
+    }
+    if (iceState === 'failed') {
+      emitStatus(
+        'error',
+        'WebRTC ICE failed — ensure this device is on the same Wi-Fi/LAN as the PC Host.',
+      );
+    } else {
+      emitStatus('reconnecting');
+    }
+  };
 
-    nextPc.onicecandidate = (ev) => {
-      if (ev.candidate && !stopped && adapter) {
-        void adapter.postSignal(code, 'viewer', 'ice', ev.candidate.toJSON());
-      }
-    };
-
-    nextPc.oniceconnectionstatechange = () => {
-      if (stopped || pc !== nextPc) return;
-      const st = nextPc.iceConnectionState;
-      if (st === 'connected' || st === 'completed') emitStatus('live');
-      else if (st === 'checking') emitStatus('connecting');
-      else if (st === 'disconnected') emitStatus('reconnecting');
-      else if (st === 'failed') emitStatus('error', 'WebRTC ICE failed');
-    };
+  const sendOffer = async () => {
+    if (stopped || !adapter || offerInFlight || sentOfferId) return;
+    offerInFlight = true;
+    emitStatus('connecting', `Negotiating stream ${formatWatchCode(code)}…`);
 
     try {
-      await nextPc.setRemoteDescription(new RTCSessionDescription(offer));
-      const answer = await nextPc.createAnswer();
-      await nextPc.setLocalDescription(answer);
-      await adapter.postSignal(code, 'viewer', 'answer', answer);
+      const nextPc = new RTCPeerConnection({ iceServers: [] });
+      pc = nextPc;
+      nextPc.addTransceiver('video', { direction: 'recvonly' });
+      nextPc.addTransceiver('audio', { direction: 'recvonly' });
+      attachViewerMediaHandlers(nextPc, opts.videoElement, () => stopped);
+
+      controlChannel = nextPc.createDataChannel('control', { ordered: true });
+      driveChannel = nextPc.createDataChannel('drive', { ordered: false, maxRetransmits: 0 });
+      nextPc.ondatachannel = (ev) => {
+        if (ev.channel.label === 'control') controlChannel = ev.channel;
+        else if (ev.channel.label === 'drive') driveChannel = ev.channel;
+      };
+
+      const offerId = generateOfferId();
+      sentOfferId = offerId;
+      appliedAnswer = false;
+      viewerIceBuffer = [];
+
+      nextPc.onicecandidate = (ev) => {
+        if (!ev.candidate || stopped || viewerIceBuffer.length >= MAX_ICE_CANDIDATES) return;
+        const json = ev.candidate.toJSON();
+        if (!json.candidate) return;
+        viewerIceBuffer.push({
+          offerId,
+          candidate: json.candidate,
+          sdpMid: json.sdpMid ?? '0',
+          sdpMLineIndex: typeof json.sdpMLineIndex === 'number' ? json.sdpMLineIndex : 0,
+        });
+        scheduleViewerIceFlush();
+      };
+
+      nextPc.oniceconnectionstatechange = () => {
+        if (stopped || pc !== nextPc) return;
+        const st = nextPc.iceConnectionState;
+        if (st === 'connected' || st === 'completed') {
+          stopPolling();
+          emitStatus('live');
+        } else if (st === 'checking') {
+          emitStatus('connecting');
+        } else if (st === 'disconnected' || st === 'failed') {
+          void verifyDisconnectReason(st);
+        }
+      };
+
+      const offer = await nextPc.createOffer();
+      await nextPc.setLocalDescription(offer);
+      if (!offer.sdp || stopped) return;
+
+      await adapter.postOffer(code, {
+        offerId,
+        viewerId: opts.viewerId || defaultViewerId(),
+        viewerName: opts.viewerName || 'Web Receiver',
+        type: 'offer',
+        sdp: offer.sdp,
+        preset: opts.preset ?? '1080p60',
+        replace: Boolean(opts.replace),
+        createdAt: Date.now(),
+      });
+      if (viewerIceBuffer.length > 0) {
+        scheduleViewerIceFlush();
+      }
+    } catch (err) {
+      cleanupPeer();
+      sentOfferId = '';
+      const msg = err instanceof Error ? err.message : 'Failed to send stream offer';
+      emitStatus('error', msg);
+    } finally {
+      offerInFlight = false;
+    }
+  };
+
+  const applyAnswer = async (answer: FirestoreStreamAnswer) => {
+    if (!pc || stopped || appliedAnswer) return;
+    appliedAnswer = true;
+
+    if (answer.busy) {
+      cleanupPeer();
+      stopPolling();
+      emitStatus('busy', 'Host already has an active viewer');
+      return;
+    }
+    if (!answer.ok || !answer.sdp) {
+      cleanupPeer();
+      stopPolling();
+      emitStatus('error', answer.error || 'PC Host rejected stream offer');
+      return;
+    }
+
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: answer.sdp }));
+      for (const cand of answer.hostIce) {
+        if (cand.candidate) {
+          await pc
+            .addIceCandidate(
+              new RTCIceCandidate({
+                candidate: cand.candidate,
+                sdpMid: cand.sdpMid,
+                sdpMLineIndex: cand.sdpMLineIndex,
+              }),
+            )
+            .catch(() => {});
+        }
+      }
       statsTimer = window.setInterval(
         () => void sampleViewerStats(pc, opts.videoElement, statsPrev, opts.onStats),
         STATS_INTERVAL_MS,
       );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to answer stream offer';
+      cleanupPeer();
+      stopPolling();
+      const msg = err instanceof Error ? err.message : 'Failed to apply host SDP answer';
       emitStatus('error', msg);
     }
   };
@@ -846,33 +943,51 @@ function createRoomCodeViewer(
     if (stopped || !code || !adapter) return;
     try {
       const room = await adapter.getRoom(code);
-      if (!room || stopped) return;
+      if (stopped) return;
 
-      if (room.offer?.sdp && room.offer.sdp !== appliedOfferSdp) {
-        await handleOffer(room.offer);
+      if (room?.streamHost) {
+        opts.onHostInfo?.(hostStateToStreamHostInfo(room.streamHost));
       }
 
-      if (pc && appliedOfferSdp && room.hostIce.length > appliedHostIceCount) {
-        for (let i = appliedHostIceCount; i < room.hostIce.length; i++) {
-          const cand = room.hostIce[i];
-          if (cand) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-          }
+      if (!sentOfferId) {
+        if (!room?.streamHost?.active) {
+          emitStatus('waiting', `Waiting for PC Host (${formatWatchCode(code)}) to start streaming…`);
+          return;
         }
-        appliedHostIceCount = room.hostIce.length;
+        await sendOffer();
+        return;
+      }
+
+      if (!appliedAnswer && room?.streamAnswer && room.streamAnswer.offerId === sentOfferId) {
+        await applyAnswer(room.streamAnswer);
       }
     } catch {
       // Transient signaling poll error; retry next tick.
     }
   };
 
-  emitStatus('waiting', `Waiting for host ${code}…`);
+  if (code.length !== 6) {
+    emitStatus(
+      'error',
+      'Watch Code must be 6 characters (for example K7M-9P2), or enter a Native Host IP:port.',
+    );
+    return {
+      roomCode: code,
+      target: code,
+      sendControl: () => {},
+      setQualityPreset: async () => {},
+      sendDriveInput: () => {},
+      stop: () => {},
+    };
+  }
+
+  emitStatus('waiting', `Waiting for PC Host (${formatWatchCode(code)}) to start streaming…`);
   void resolveWebSignalingAdapter().then((resolved) => {
     if (stopped) return;
     if (!resolved) {
       emitStatus(
         'error',
-        'Room-code signaling requires Firebase configuration, or enter a Native Host IP:port.',
+        'Watch-code signaling requires Firebase configuration, or enter a Native Host IP:port.',
       );
       return;
     }
@@ -902,10 +1017,7 @@ function createRoomCodeViewer(
     },
     stop: () => {
       stopped = true;
-      if (pollTimer !== null) {
-        window.clearInterval(pollTimer);
-        pollTimer = null;
-      }
+      stopPolling();
       cleanupPeer();
       opts.videoElement.srcObject = null;
     },

@@ -13,7 +13,10 @@
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
+#include <condition_variable>
+#include <deque>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 namespace godot {
@@ -35,18 +38,27 @@ class PlayhouseStreamServer : public Node {
   void push_bgra_frame(const PackedByteArray& bgra, int width, int height, int64_t pts_us);
   void push_audio_pcm(const PackedFloat32Array& stereo_f32, int sample_rate);
   void set_quality_preset(const String& preset);
+  void submit_offer_async(const String& offer_id, const Dictionary& offer);
+  Dictionary add_remote_ice(const String& session_token, const String& candidate,
+                            const String& sdp_mid, int sdp_mline_index);
   Dictionary get_stats() const;
 
  protected:
   static void _bind_methods();
 
  private:
+  struct PendingOffer {
+    std::string offer_id;
+    playhouse::stream::OfferRequest req;
+  };
+
   struct PendingEvent {
     enum class Kind {
       ViewerConnected,
       ViewerDisconnected,
       Control,
       Drive,
+      OfferAnswered,
     };
     Kind kind = Kind::Control;
     std::string viewer_ip;
@@ -54,8 +66,13 @@ class PlayhouseStreamServer : public Node {
     std::string viewer_name;
     std::string action;
     playhouse::stream::DriveMessage drive{};
+    std::string offer_id;
+    std::string preset;
+    playhouse::stream::OfferResult offer_result{};
   };
 
+  void signaling_worker_loop();
+  void stop_signaling_worker();
   void enqueue_event(PendingEvent ev);
   playhouse::stream::BeaconInfo build_beacon_info() const;
   std::string build_info_json() const;
@@ -70,6 +87,12 @@ class PlayhouseStreamServer : public Node {
 
   mutable std::mutex events_mutex_;
   std::vector<PendingEvent> pending_events_;
+
+  std::mutex signaling_mutex_;
+  std::condition_variable signaling_cv_;
+  std::deque<PendingOffer> pending_offers_;
+  bool signaling_stop_ = false;
+  std::thread signaling_thread_;
 };
 
 } // namespace godot
