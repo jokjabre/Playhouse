@@ -5,6 +5,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PROJECT_DIR="${REPO_ROOT}/tv-godot"
 
+# shellcheck source=docker/godot-android/gdext-guard.sh
+source "${REPO_ROOT}/docker/godot-android/gdext-guard.sh"
+
 GODOT_VERSION="4.4.1"
 GODOT_BIN_DIR="${GIS_GODOT_BIN_DIR:-/tmp/godot-bin}"
 GODOT_BIN="${GODOT_BIN_DIR}/godot"
@@ -66,6 +69,8 @@ cmd_setup() {
 
 cmd_test() {
   ensure_godot_binary
+  trap playhouse_restore_stream_gdext EXIT
+  playhouse_disable_stream_gdext "${PROJECT_DIR}"
   echo "==> Importing Godot project (${PROJECT_DIR})..."
   timeout --kill-after=15 "${GODOT_TIMEOUT_SEC}" \
     "${GODOT_BIN}" --headless --path "${PROJECT_DIR}" --import
@@ -77,6 +82,8 @@ cmd_test() {
 cmd_build_web() {
   ensure_godot_binary
   ensure_web_templates
+  trap playhouse_restore_stream_gdext EXIT
+  playhouse_disable_stream_gdext "${PROJECT_DIR}"
 
   local output_dir="${REPO_ROOT}/public/godot"
   local html_output="${output_dir}/playhouse.html"

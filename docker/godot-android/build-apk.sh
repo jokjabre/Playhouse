@@ -71,6 +71,9 @@ if [[ ! -f "${PROJECT_DIR}/project.godot" ]]; then
   exit 1
 fi
 
+# shellcheck source=docker/godot-android/gdext-guard.sh
+source "${SCRIPT_DIR}/gdext-guard.sh"
+
 export GODOT_ANDROID_SDK_PATH="${GODOT_ANDROID_SDK_PATH:-/opt/android-sdk}"
 export ANDROID_HOME="${ANDROID_HOME:-${GODOT_ANDROID_SDK_PATH}}"
 export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
@@ -80,6 +83,7 @@ temp_keystore_dir=""
 presets_backup=""
 project_backup=""
 cleanup() {
+  playhouse_restore_stream_gdext
   if [[ -n "${presets_backup}" && -f "${presets_backup}" ]]; then
     cp "${presets_backup}" "${PROJECT_DIR}/export_presets.cfg"
     rm -f "${presets_backup}"
@@ -355,6 +359,8 @@ if [[ ! -f /root/.local/share/godot/keystores/debug.keystore ]]; then
 fi
 
 GODOT_TIMEOUT_SEC="${GODOT_TIMEOUT_SEC:-300}"
+
+playhouse_disable_stream_gdext "${PROJECT_DIR}"
 
 echo "==> Importing Godot project (${PROJECT_DIR})..."
 timeout --kill-after=15 "${GODOT_TIMEOUT_SEC}" \

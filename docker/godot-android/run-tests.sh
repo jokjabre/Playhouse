@@ -23,7 +23,13 @@ if [[ ! -f "${PROJECT_DIR}/project.godot" ]]; then
   exit 1
 fi
 
+# shellcheck source=docker/godot-android/gdext-guard.sh
+source "${SCRIPT_DIR}/gdext-guard.sh"
+trap playhouse_restore_stream_gdext EXIT
+
 GODOT_TIMEOUT_SEC="${GODOT_TIMEOUT_SEC:-120}"
+
+playhouse_disable_stream_gdext "${PROJECT_DIR}"
 
 echo "==> Importing Godot project (${PROJECT_DIR})..."
 timeout --kill-after=10 "${GODOT_TIMEOUT_SEC}" \

@@ -106,6 +106,7 @@ Skip unit testing for:
 - Match incoming Unified Plan offer `mid` values and dynamic H.264/Opus payload types (preferring Constrained Baseline `packetization-mode=1` for broad mobile HW decode) rather than hardcoding `video`/`audio` or static payload types.
 - Link `libdatachannel` statically (`LibDataChannel::LibDataChannelStatic`), set `$ORIGIN/lib:$ORIGIN` RPATH strictly on `libplayhouse_stream.linux.x86_64.so` (and `$ORIGIN` on bundled `lib/*.so*`) — **not** on `playhouse-host.x86_64` itself — and never export `LD_LIBRARY_PATH` in `run-playhouse-host.sh`, so container font/system libs do not shadow host Vulkan, GPU, glibc, or fontconfig libraries.
 - Convert `BGRA` viewport readbacks in C++/FFmpeg `sws_scale` via `push_bgra_frame()` rather than per-pixel GDScript loops.
+- Source `docker/godot-android/gdext-guard.sh` (`playhouse_disable_stream_gdext` / `playhouse_restore_stream_gdext` on `EXIT`) in every non-PC-Host Godot CLI wrapper (`build-web.sh`, `build-apk.sh`, `run-tests.sh`, `render-preview.sh`, `scripts/gis-godot.sh`), and clear `gdext/playhouse_stream/.gdignore` before `--import` in `build-linux-host.sh`: Godot autoloads visible `.gdextension` manifests and `.godot/extension_list.cfg` on startup, so a compiled `playhouse_stream` `.so` built in `playhouse-pc-host` fails to `dlopen` in the lean `playhouse-godot-android` image or on hosts with different FFmpeg/Opus SONAMEs.
 
 ### Headless CLI Hang Safeguard
 

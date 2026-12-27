@@ -126,6 +126,7 @@ if [[ "$(readlink -f "${BUILT_SO}")" != "$(readlink -f "${TARGET_SO}")" ]]; then
 fi
 
 echo "==> 2/5 Importing Godot project & exporting Linux PC Host..."
+rm -f "${GDEXT_DIR}/.gdignore"
 rm -rf "${STAGE_DIR}"
 mkdir -p "${STAGE_DIR}" "${STAGE_LIB_DIR}"
 timeout --kill-after=15 "${GODOT_TIMEOUT_SEC}" \

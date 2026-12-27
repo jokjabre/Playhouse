@@ -59,6 +59,7 @@ playhouse-receiver.apk
 
 # Linux PC Host native GDExtension & package outputs
 tv-godot/gdext/playhouse_stream/bin/
+tv-godot/gdext/playhouse_stream/.gdignore
 playhouse-host-linux-x86_64.tar.gz
 
 # Godot 4 Android TV & Web build & cache artifacts

@@ -51,6 +51,9 @@ if [[ ! -f "${PROJECT_DIR}/project.godot" ]]; then
   exit 1
 fi
 
+# shellcheck source=docker/godot-android/gdext-guard.sh
+source "${SCRIPT_DIR}/gdext-guard.sh"
+
 OUTPUT_DIR="/workspace/public/godot"
 HTML_OUTPUT="${OUTPUT_DIR}/playhouse.html"
 
@@ -60,6 +63,7 @@ rm -f "${OUTPUT_DIR}"/playhouse.*
 runtime_cfg_file="${PROJECT_DIR}/assets/config/runtime_config.json"
 runtime_cfg_backup=""
 cleanup() {
+  playhouse_restore_stream_gdext
   if [[ -n "${runtime_cfg_backup}" && -f "${runtime_cfg_backup}" ]]; then
     cp "${runtime_cfg_backup}" "${runtime_cfg_file}"
     rm -f "${runtime_cfg_backup}"
@@ -113,6 +117,8 @@ PY
 fi
 
 GODOT_TIMEOUT_SEC="${GODOT_TIMEOUT_SEC:-300}"
+
+playhouse_disable_stream_gdext "${PROJECT_DIR}"
 
 echo "==> Importing Godot project (${PROJECT_DIR})..."
 timeout --kill-after=15 "${GODOT_TIMEOUT_SEC}" \
