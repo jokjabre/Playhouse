@@ -1,10 +1,10 @@
-# Add Fragment Reference (Playhouse 4-Pillar Workflow)
+# Add Fragment Reference (Playhouse 5-Pillar Workflow)
 
 Companion reference for `.agents/skills/draft/SKILL.md`.
 Use when designing or adding any Playhouse content fragment — a **Stage**
-(location), **Event** (game/race mode), **Finale** (finale rig), **Toy Box**
-item (car chassis, fleet pack, track style, sound pack, physics profile, look
-theme, or toy box kit), or a complete **Scene** combining them.
+(location), **Track** (track type or track style), **Event** (game/race mode),
+**Finale** (finale rig), **Toy Box** item (car chassis, fleet pack, sound pack,
+physics profile, look theme, or toy box kit), or a complete **Scene** combining them.
 
 Follow `.agents/skills/draft/SKILL.md` for questioning mode (`deep` /
 `conversational`) and the Draft → Agree → Save lifecycle.
@@ -19,20 +19,21 @@ cruft if a cleaner design exists.
 Determine which fragment(s) the user is creating:
 
 - **Stage** (`docs/templates/stage.template.md`) — Location, bounds, obstacles, capabilities, lighting, camera hints
-- **Event** (`docs/templates/event.template.md`) — Rules, fluid envelope, pacing, AI/physics overrides, scoring, camera focus
+- **Track** (`docs/templates/track.template.md`) — Track Type (Pillar #5, `TrackRendererProvider`, meter constraints, `tunables`) or Track Style (piece weights)
+- **Event** (`docs/templates/event.template.md`) — Rules, fluid envelope (including Track Type + meter width bounds), pacing, AI/physics overrides, scoring, camera focus
 - **Finale** (`docs/templates/finale.template.md`) — Visual/physical finale, endcap geometry, native/adaptive binding, settle rule
-- **Toy Box** (`docs/templates/toy-box.template.md`) — Car chassis, fleet pack, track style, sound pack, physics profile, look theme, or toy box kit
-- **Scene** (`docs/templates/scene.template.md`) — Curated showcase snapping the 4 pillars together
+- **Toy Box** (`docs/templates/toy-box.template.md`) — Car chassis, fleet pack, sound pack, physics profile, look theme, or toy box kit
+- **Scene** (`docs/templates/scene.template.md`) — Curated showcase snapping the 5 pillars together
 
 A single request may span multiple fragments (e.g., a new Stage + Track
-Style + Event + Scene). Keep each fragment cleanly decoupled from the
+Type + Event + Scene). Keep each fragment cleanly decoupled from the
 others; wire them together only in the Scene preset.
 
 ## 2. Load Single Source of Truth & Matching Template(s)
 
 Always read before drafting:
 
-- `tv-godot/assets/contracts/scene-catalog.json` — canonical v5 JSON contract
+- `tv-godot/assets/contracts/scene-catalog.json` — canonical v6 JSON contract
   containing all runtime brick IDs **and** the `authoring` block (status tags,
   filter grammar, rule bricks, internal director shots, postponed backlog)
 - The matching `docs/templates/<kind>.template.md` file(s)
@@ -69,9 +70,10 @@ checked:
 | What Was Added / Promoted | Must Update in `scene-catalog.json` |
 |---|---|
 | **Stage** or Stage capability | `stages[]` (and `authoring.statusTags` / capability notes if new) |
+| **Track Type** or Track trait | `trackTypes[]` (and register provider in `TrackProviderRegistry`) |
+| **Track Style** or Style trait | `trackStyles[]` |
 | **Event** | `events[]` |
 | **Finale** or Finale trait | `finales[]` |
-| **Track Style** or Style trait | `trackStyles[]` |
 | **Car Chassis** or Visual Tag | `chassis[]` (and `scene.schema.json` + `src/types/index.ts` per `check-parity.mjs`) |
 | **Fleet Pack** / **Sound Pack** / **Physics Profile** / **Look Theme** / **Toy Box Kit** | matching top-level array (`fleets[]`, `soundPacks[]`, `physicsProfiles[]`, `lookThemes[]`, `toyBoxes[]`) |
 | **Event rule brick** (Placement, Start, Takeoff, AI, Physics, Interaction, Scoring, Camera, HUD) | `authoring.ruleBricks` |
@@ -91,9 +93,9 @@ standalone planned-fragment document based on the matching template(s):
 
 - Save each fragment as `.planning/{session-name}/{kind}-{id}.md`
   using the fragment's kebab-case ID (e.g. `stage-harbor-night.md`,
-  `event-time-attack.md`, `finale-mega-jump.md`, `toy-box-racer.md`,
-  `scene-harbor-showcase.md`). Create a separate file per fragment when
-  the request spans multiple fragments, even of the same type.
+  `track-wooden-coaster.md`, `event-time-attack.md`, `finale-mega-jump.md`,
+  `toy-box-racer.md`, `scene-harbor-showcase.md`). Create a separate file per
+  fragment when the request spans multiple fragments, even of the same type.
 - Copy the matching `docs/templates/<kind>.template.md` structure and
   fill it with the approved spec values.
 - Record all `NEW:` bricks and flag every `unverified` / `to-build` brick

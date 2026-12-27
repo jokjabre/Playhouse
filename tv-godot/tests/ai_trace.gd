@@ -277,9 +277,6 @@ func _run_physics_sweep() -> void:
 		{"tag": "bounce=0.0(clmp)", "overrides": {"bounce_restitution": 0.0}},
 		{"tag": "bounce=0.5", "overrides": {"bounce_restitution": 0.5}},
 		{"tag": "bounce=1.0(clmp)", "overrides": {"bounce_restitution": 1.0}},
-		{"tag": "railH=0.25", "overrides": {"rail_height": 0.25}},
-		{"tag": "railH=0.87", "overrides": {"rail_height": 0.87}},
-		{"tag": "railH=1.00", "overrides": {"rail_height": 1.0}},
 		{"tag": "simSpeed=0.25", "overrides": {"sim_speed": 0.25}},
 		{"tag": "simSpeed=1.00", "overrides": {"sim_speed": 1.0}},
 		{"tag": "simSpeed=1.50", "overrides": {"sim_speed": 1.5}},
@@ -419,7 +416,7 @@ func _run_physics_case(
 
 			if cfg.prevent_fall_off_track and holes == 0 and broken == 0 and not r.airborne and not r.in_ocean:
 				var smp_c := TrackGeometry.sample_track_at_s(course, r.s)
-				var rg := TrackGeometry.compute_track_rail_geometry(smp_c, cfg.rail_height)
+				var rg := TrackGeometry.compute_track_rail_geometry(smp_c, course.rail_height_meters)
 				if r.lateral < rg.min_lat_for_body(0.36) - 0.35 or r.lateral > rg.max_lat_for_body(0.36) + 0.35:
 					rail_err += 1
 

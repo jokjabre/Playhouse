@@ -2,7 +2,7 @@
 
 | Directory | Purpose | Rules |
 |---|---|---|
-| `tv-godot/assets/contracts/` | Single canonical JSON Schema<br>(`scene.schema.json`),<br>canonical `builtin-scenes.json`,<br>and `scene-catalog.json` (v5) | Both runtimes share these directly:<br>TS via `@contracts/*` and Godot via<br>`res://assets/contracts/*`. Keep<br>`src/storage/scenes.ts` aligned. |
+| `tv-godot/assets/contracts/` | Single canonical JSON Schema<br>(`scene.schema.json`),<br>canonical `builtin-scenes.json`,<br>and `scene-catalog.json` (v6, 5 pillars, meter units) | Both runtimes share these directly:<br>TS via `@contracts/*` and Godot via<br>`res://assets/contracts/*`. Keep<br>`src/storage/scenes.ts` aligned. |
 | `contracts/` | Cross-runtime protocol docs:<br>`remote-protocol.md`,<br>`stream-protocol.md`, and `README.md` | Keep `src/cloud/streamProtocol.ts` / `lanStream.ts`<br>aligned with `contracts/stream-protocol.md`, and<br>`src/cloud/remoteChannel.ts` / `tv-godot/src/cloud/`<br>aligned with `contracts/remote-protocol.md`. |
 | `tv-godot/` | Single Godot 4.4 3D engine<br>powering the native Android TV<br>Mobile Vulkan APK, Linux PC Host,<br>and Web/WASM (`gl_compatibility`)<br>export (`public/godot/`) | Governed by its own<br>`tv-godot/AGENTS.md`. Never mix<br>GDScript or Godot assets into `src/`. |
 | `docker/godot-android/` | Zero-host-install Docker harness<br>for headless Godot tests,<br>Vulkan/OpenGL3 preview rendering,<br>Web/WASM exports (`build-web.sh`),<br>Android APK builds (`build-apk.sh`),<br>Linux PC Host packaging (`build-linux-host.sh`),<br>and thin Receiver APK builds (`build-receiver-apk.sh`) | Used for `tv-godot/` verification<br>and CI. Root PWA tasks must remain<br>testable without Docker via<br>`./scripts/gis-godot.sh`. |

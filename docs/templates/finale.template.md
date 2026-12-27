@@ -21,6 +21,8 @@
 - **Approach Length / Delta Y:** `<meters / meters>`
 - **Kicker Length / Rise:** `<meters / meters>` *(if applicable)*
 - **Pad Floor Mode:** `location` | `elevated`
+- **Water Markers (`show_water_markers`):** `false` *(true only for open-water splashdowns)*
+- **Car Width Clearance (`carWidthMeters`):** `<minimum slot/bay width scaled for 0.45m..1.80m cars>`
 
 ## 4. Animation, Settling & Camera Beat
 

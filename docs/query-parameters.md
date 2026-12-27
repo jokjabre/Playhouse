@@ -16,9 +16,9 @@ Playhouse supports URL query parameters for deep-linking into the Phone/PC Remot
 
 | Parameter | Accepted Values | Behavior / Default | Example |
 | :--- | :--- | :--- | :--- |
-| `style` | `mixed`, `hill-jumps`, `stunts`, `flow`, `twisty`, `highway`, `custom` | Overrides `trackStyleId` from the active session. | `?style=stunts` |
-| `cars` | `1`–`16` (clamped integer) | Overrides `carCount` from the active session. | `?cars=8` |
-| `lanes` | `1`–`10` (clamped integer) | Overrides `physics.trackLanes` from the active session. | `?lanes=4` |
+| `style` | `mixed`, `hill-jumps`, `stunts`, `flow`, `twisty`, `highway`, `custom` | Overrides `track.style` from the active session. | `?style=stunts` |
+| `cars` | `1`–`16` (clamped integer) | Overrides `toyBox.carCount` from the active session. | `?cars=8` |
+| `lanes` | `1`–`10` (clamped integer) | Legacy shorthand mapped to meter-based track width (`widthMeters = lanes × 1.4m`). | `?lanes=4` |
 | `event` | `race` \| `show` \| `circuit` \| `endless` \| `pursuit` | Overrides the active Event ID (and applies its `defaultRuleConfig`). | `?event=race` |
 | `finale` | `water-splash` \| `photoshoot-stop` \| `shelf-slot` \| `none` | Overrides the active Finale ID (and applies its `defaultFinaleConfig`). | `?finale=water-splash` |
 | `fleet` | `rainbow`, `police-chase`, `fire-rescue`, `emergency-mix`, `muscle-monster`, `all-police`, `christmas-campers`, `custom` | Overrides `fleetId` from the active session. | `?fleet=police-chase` |
@@ -29,7 +29,7 @@ Playhouse supports URL query parameters for deep-linking into the Phone/PC Remot
 
 | Parameter | Accepted Values | Behavior / Default | Example |
 | :--- | :--- | :--- | :--- |
-| `quality` | `high` \| `medium` \| `tv` \| `auto` | Session-only override over the saved local quality preference (`tv` selects `tv-low`, `auto` re-runs hardware detection), unless running on software WebGL. | `?quality=tv` |
+| `quality` | `auto` \| `ultra` \| `high` \| `medium` \| `low` | Session-only override over the saved local quality preference (`auto` re-runs hardware detection), unless running on software WebGL. | `?quality=low` |
 | `maxfps` | `0` (uncapped) or `15`–`240` | Overrides the `requestAnimationFrame` FPS cap (ignored on software WebGL). | `?maxfps=60` |
 | `bloom` | `0` | Disables desktop selective bloom post-processing. | `?bloom=0` |
 
@@ -45,7 +45,7 @@ Playhouse supports URL query parameters for deep-linking into the Phone/PC Remot
 
 ## Common Examples
 
-- **Smart TV browser low-power mode:** `?quality=tv`
+- **Low-power mode:** `?quality=low`
 - **Night Police Chase:** `?fleet=police-chase&lighting=night&cars=6`
 - **Phone / PC Remote (never downloads Godot WASM):** `?remote=AB12CD`
 - **Shared Community Show:** `?show=<id>`

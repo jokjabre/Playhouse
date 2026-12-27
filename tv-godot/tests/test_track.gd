@@ -109,16 +109,16 @@ func _test_marathon_elevation_and_widths(assert_fn: Callable) -> void:
 	)
 	assert_fn.call(rolling.start_elevation < 55.0, "Rolling track keeps start elevation moderate (got %.1f)" % rolling.start_elevation)
 
-	for lanes in [1, 2, 4, 6, 8, 10]:
-		var w := TrackGenerator.generate_course("flow", null, lanes, 12345)
-		assert_fn.call(w.track_lanes == lanes, "Track preserves %d lanes" % lanes)
-		assert_fn.call(absf(w.track_half_width - float(lanes) * TrackGeometry.LANE_HALF_WIDTH) < 1e-4, "Track half_width matches %d lanes" % lanes)
+	for width_m in [1.4, 2.8, 5.6, 8.4, 11.2, 14.0]:
+		var w := TrackGenerator.generate_course("flow", null, width_m, 12345)
+		assert_fn.call(absf(w.track_width_meters - width_m) < 1e-4, "Track preserves %.1fm width" % width_m)
+		assert_fn.call(absf(w.track_half_width - width_m * 0.5) < 1e-4, "Track half_width matches %.1fm width" % width_m)
 
 
 func _test_endless_topology_routing(assert_fn: Callable) -> void:
 	for style_id in ["mixed", "hill-jumps", "flow", "twisty", "highway"]:
-		var course := TrackGenerator.resolve_course(style_id, "random", 9911, 1, 4, null, null, "endless", null, 0.0, 0.0, "rolling")
-		assert_fn.call(course.is_endless_demo and course.topology == "endless", "resolve_course routes topology='endless' for style '%s'" % style_id)
+		var course := TrackGenerator.resolve_course(style_id, "random", 9911, 1, 5.6, null, null, "endless", null, 0.0, 0.0, "rolling")
+		assert_fn.call(course.is_endless() and course.topology == "endless", "resolve_course routes topology='endless' for style '%s'" % style_id)
 		assert_fn.call(course.total_length > 300.0, "Endless stream for '%s' pre-streams >300m" % style_id)
 
 
@@ -223,9 +223,9 @@ func _test_sampling_and_world_point(assert_fn: Callable) -> void:
 
 
 func _test_rail_geometry_and_chunks(assert_fn: Callable) -> void:
-	var narrow := TrackGenerator.generate_course("flow", null, 1, 381947, 0)
-	assert_fn.call(narrow.track_lanes == 1, "1-lane track clamped properly")
-	assert_fn.call(absf(narrow.track_half_width - 0.7) < 1e-4, "1-lane track half_width == 0.7")
+	var narrow := TrackGenerator.generate_course("flow", null, 1.4, 381947, 0)
+	assert_fn.call(absf(narrow.track_width_meters - 1.4) < 1e-4, "1.4m track width clamped properly")
+	assert_fn.call(absf(narrow.track_half_width - 0.7) < 1e-4, "1.4m track half_width == 0.7")
 
 	var chunks := TrackGeometry.get_chunks(narrow)
 	assert_fn.call(chunks.size() >= 2, "Procedural course splits into spatial chunks")
@@ -247,8 +247,8 @@ func _test_rail_geometry_and_chunks(assert_fn: Callable) -> void:
 
 
 func _test_endless_stream_advance_and_prune(assert_fn: Callable) -> void:
-	var endless := EndlessStream.create_initial_endless_course(88421, "mixed", 4)
-	assert_fn.call(endless.is_endless_demo == true, "Endless course marked is_endless_demo")
+	var endless := EndlessStream.create_initial_endless_course(88421, "mixed", 5.6)
+	assert_fn.call(endless.is_endless(), "Endless course marked topology='endless'")
 	assert_fn.call(endless.total_length > 350.0, "Endless course pre-streams initial chunks")
 	var initial_chunks := EndlessStream.get_chunks(endless)
 	assert_fn.call(initial_chunks.size() == 4, "Endless course starts with 1 opening + 3 pre-streamed chunks")
@@ -292,7 +292,7 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	var nearest_smp := SimTypes.TrackSampleData.new()
 
 	for slice in chunks:
-		var res := TrackMeshBuilder.build_safety_barrier_chunk(course, slice, null, 0.87)
+		var res := ToyPlasticTrackProvider.build_safety_barrier_output(course, slice, null, 0.87)
 		if res.mesh != null and res.mesh.get_surface_count() > 0:
 			any_mesh = true
 		for xf in res.post_transforms:
@@ -314,7 +314,7 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	assert_fn.call(not post_in_gap, "Safety barrier builder places zero posts on jump gap samples")
 
 	var mats := TrackMaterials.new(4)
-	var opaque_res := TrackMeshBuilder.build_safety_barrier_chunk(course, chunks[0], mats, 0.87, true)
+	var opaque_res := ToyPlasticTrackProvider.build_safety_barrier_output(course, chunks[0], mats, 0.87, true)
 	assert_fn.call(
 		opaque_res.mesh != null and opaque_res.mesh.get_surface_count() > 0,
 		"Opaque safety barrier builder produces non-empty rail mesh"
@@ -329,7 +329,7 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	)
 
 	var renderer := TrackChunkRenderer.new()
-	renderer.setup_course(course, PhysicsConfig.get_default_config(), "day", true)
+	renderer.setup_course(course, null, {}, PhysicsConfig.get_default_config(), "day", null, true)
 	var low_prof := RenderQualityProfile.for_level(3, true)
 	renderer.apply_quality_profile(low_prof)
 	var rec0 := renderer._chunk_records[0]
@@ -347,13 +347,15 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 		fence_inst != null and fence_inst.mesh != null and fence_inst.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_mat,
 		"High profile binds translucent shader material to chunk fence mesh"
 	)
-	var initial_pylons: int = renderer._pylons_layer.active_count
-	var initial_posts: int = renderer._fence_posts_layer.active_count
+	var pylons_layer: TrackChunkRenderer._PropLayer = renderer._prop_layers[ToyPlasticTrackProvider.LAYER_PYLONS]
+	var posts_layer: TrackChunkRenderer._PropLayer = renderer._prop_layers[ToyPlasticTrackProvider.LAYER_FENCE_POSTS]
+	var initial_pylons: int = pylons_layer.active_count
+	var initial_posts: int = posts_layer.active_count
 	var drop_id: int = rec0.chunk_id
 	var drop_ids := PackedInt32Array([drop_id])
 	renderer.prune_chunk_ids(drop_ids)
 	assert_fn.call(
-		renderer._pylons_layer.active_count <= initial_pylons and renderer._fence_posts_layer.active_count <= initial_posts,
+		pylons_layer.active_count <= initial_pylons and posts_layer.active_count <= initial_posts,
 		"Pruning a chunk removes its incremental prop MultiMesh slots"
 	)
 	assert_fn.call(
@@ -361,7 +363,7 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 		"Pruning a chunk returns its track MeshInstance3D to the reuse pool"
 	)
 	assert_fn.call(
-		renderer._pylons_layer.xforms.size() == renderer._pylons_layer.active_count and renderer._pylons_layer.mm.visible_instance_count == renderer._pylons_layer.active_count,
+		pylons_layer.xforms.size() == pylons_layer.active_count and pylons_layer.mm.visible_instance_count == pylons_layer.active_count,
 		"Incremental prop layer keeps CPU and MultiMesh instance counts in sync after prune"
 	)
 	renderer.teardown()
@@ -387,7 +389,7 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 		"Circuit splash_zone.water_level stays at bp.floor_y instead of elevated finale pad floor_y"
 	)
 	var circuit_renderer := TrackChunkRenderer.new()
-	circuit_renderer.setup_course(circuit, PhysicsConfig.get_default_config(), "day", true)
+	circuit_renderer.setup_course(circuit, null, {}, PhysicsConfig.get_default_config(), "day", bp, true)
 	var expected_chunks: int = circuit.chunks.size() + circuit.finale_spur.chunks.size()
 	assert_fn.call(
 		circuit_renderer.get_active_chunk_count() == expected_chunks,
@@ -399,7 +401,7 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	# Progressive chunk streaming on default setup_course() builds initial chunks synchronously
 	# and drains the remaining chunks via update_visuals().
 	var prog_renderer := TrackChunkRenderer.new()
-	prog_renderer.setup_course(course, PhysicsConfig.get_default_config(), "day")
+	prog_renderer.setup_course(course, null, {}, PhysicsConfig.get_default_config(), "day")
 	var total_course_chunks: int = TrackGeometry.get_chunks(course).size()
 	if total_course_chunks > TrackChunkRenderer.INITIAL_SYNC_CHUNKS:
 		assert_fn.call(
@@ -462,24 +464,25 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	var spur_pylon_in_parent: int = 0
 	var post_inside_parent: bool = false
 	for sp_slice in mask_spur.chunks:
-		var built := TrackMeshBuilder.build_chunk_mesh(mask_spur, sp_slice, mask_mats, 0.87, false, mask_circuit, null)
+		var built := ToyPlasticTrackProvider.build_chunk_output(mask_spur, sp_slice, mask_mats, 0.87, bp, false, mask_circuit, null)
 		for surf_i in range(built.surface_kinds.size()):
 			var kind: int = built.surface_kinds[surf_i]
 			var verts: PackedVector3Array = built.surface_arrays[surf_i][Mesh.ARRAY_VERTEX]
 			for v in verts:
-				if TrackMeshBuilder._is_point_inside_course_deck(v, mask_circuit, -0.06):
-					if kind == TrackMeshBuilder.SURFACE_REGULAR_FLOOR or kind == TrackMeshBuilder.SURFACE_LOOP_FLOOR:
+				if TrackMeshUtil.is_point_inside_course_deck(v, mask_circuit, -0.06):
+					if kind == ToyPlasticTrackProvider.SURFACE_REGULAR_FLOOR or kind == ToyPlasticTrackProvider.SURFACE_LOOP_FLOOR:
 						spur_floor_in_parent += 1
 					else:
 						spur_rail_in_parent += 1
-		for pxf in built.pylon_transforms:
-			if TrackMeshBuilder._is_point_inside_course_deck(pxf.origin, mask_circuit, 0.2):
-				spur_pylon_in_parent += 1
-		var barrier := TrackMeshBuilder.build_safety_barrier_chunk(
+		if built.props_by_layer.has(ToyPlasticTrackProvider.LAYER_PYLONS):
+			for pxf in built.props_by_layer[ToyPlasticTrackProvider.LAYER_PYLONS].transforms:
+				if TrackMeshUtil.is_point_inside_course_deck(pxf.origin, mask_circuit, 0.2):
+					spur_pylon_in_parent += 1
+		var barrier := ToyPlasticTrackProvider.build_safety_barrier_output(
 			mask_spur, sp_slice, mask_mats, 0.87, false, false, mask_circuit
 		)
 		for xf in barrier.post_transforms:
-			if TrackMeshBuilder._is_point_inside_circuit_deck(xf.origin, mask_circuit):
+			if TrackMeshUtil.is_point_inside_circuit_deck(xf.origin, mask_circuit):
 				post_inside_parent = true
 				break
 	assert_fn.call(spur_floor_in_parent == 0, "Trimmed spur floor places zero vertices inside parent driving deck (got %d)" % spur_floor_in_parent)
@@ -490,13 +493,13 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	var main_rail_masked: int = 0
 	var main_rail_unmasked: int = 0
 	for m_slice in mask_circuit.chunks:
-		var bm := TrackMeshBuilder.build_chunk_mesh(mask_circuit, m_slice, mask_mats, 0.87, false, null, mask_spur)
-		var bu := TrackMeshBuilder.build_chunk_mesh(mask_circuit, m_slice, mask_mats, 0.87, false, null, null)
+		var bm := ToyPlasticTrackProvider.build_chunk_output(mask_circuit, m_slice, mask_mats, 0.87, bp, false, null, mask_spur)
+		var bu := ToyPlasticTrackProvider.build_chunk_output(mask_circuit, m_slice, mask_mats, 0.87, bp, false, null, null)
 		for surf_i in range(bm.surface_kinds.size()):
-			if bm.surface_kinds[surf_i] == TrackMeshBuilder.SURFACE_REGULAR_RAILS:
+			if bm.surface_kinds[surf_i] == ToyPlasticTrackProvider.SURFACE_REGULAR_RAILS:
 				main_rail_masked += bm.surface_arrays[surf_i][Mesh.ARRAY_VERTEX].size()
 		for surf_i in range(bu.surface_kinds.size()):
-			if bu.surface_kinds[surf_i] == TrackMeshBuilder.SURFACE_REGULAR_RAILS:
+			if bu.surface_kinds[surf_i] == ToyPlasticTrackProvider.SURFACE_REGULAR_RAILS:
 				main_rail_unmasked += bu.surface_arrays[surf_i][Mesh.ARRAY_VERTEX].size()
 	assert_fn.call(
 		main_rail_unmasked > main_rail_masked,
@@ -854,7 +857,7 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	var hole_course := SimTypes.TrackCourseData.new()
 	hole_course.total_length = 80.0
 	hole_course.track_half_width = 4.2
-	hole_course.track_lanes = 6
+	hole_course.track_width_meters = 8.4
 	for k in range(41):
 		var hs := SimTypes.TrackSampleData.new()
 		hs.s = float(k) * 2.0
@@ -913,7 +916,7 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	slice.sample_start_index = 0
 	slice.sample_end_index = hole_course.samples.size() - 1
 	var mats := TrackMaterials.new()
-	var build_res := TrackMeshBuilder.build_chunk_mesh(hole_course, slice, mats, 0.87, false)
+	var build_res := ToyPlasticTrackProvider.build_chunk_output(hole_course, slice, mats, 0.87, OverSeaBlueprint.create(), false)
 	assert_fn.call(build_res.surface_arrays.size() >= 2, "Hazard chunk mesh builds floor and rail surfaces")
 	assert_fn.call(not build_res.surface_arrays[0].is_empty(), "Hazard chunk floor surface arrays are populated")
 	assert_fn.call(build_res.surface_arrays[0][Mesh.ARRAY_INDEX].size() > 0, "Hazard chunk floor has valid triangle indices")
@@ -959,8 +962,8 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	assert_fn.call(clean_res.y == 0.0 and not TrackHazards.has_cutouts_ahead(empty_c, 10.0, 26.0), "Clean course has zero cutout urgency and clears stale hazard cache")
 
 	# 8. Shielding wall (safety barrier fence) and fence posts are omitted on the broken-off right side.
-	var fence_res := TrackMeshBuilder.build_safety_barrier_chunk(hole_course, slice, mats, 0.87, false, false)
-	var fence_opaque_res := TrackMeshBuilder.build_safety_barrier_chunk(hole_course, slice, mats, 0.87, true, false)
+	var fence_res := ToyPlasticTrackProvider.build_safety_barrier_output(hole_course, slice, mats, 0.87, false, false)
+	var fence_opaque_res := ToyPlasticTrackProvider.build_safety_barrier_output(hole_course, slice, mats, 0.87, true, false)
 	var fence_verts: PackedVector3Array = fence_res.mesh_arrays[Mesh.ARRAY_VERTEX]
 	var opaque_verts: PackedVector3Array = fence_opaque_res.mesh_arrays[Mesh.ARRAY_VERTEX]
 	var leaked_right_fence := false
@@ -1024,14 +1027,14 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	var c_bench_off := TrackGenerator.generate_course("mixed", cfg_bench_off, 6, 314159, 1)
 	var sl_off := SimTypes.TrackChunkSliceData.new()
 	sl_off.sample_end_index = c_bench_off.samples.size() - 1
-	var br_off := TrackMeshBuilder.build_chunk_mesh(c_bench_off, sl_off, mats, 0.87, false)
+	var br_off := ToyPlasticTrackProvider.build_chunk_output(c_bench_off, sl_off, mats, 0.87, OverSeaBlueprint.create(), false)
 	var tris_off: int = 0
 	for arr in br_off.surface_arrays:
 		tris_off += arr[Mesh.ARRAY_INDEX].size() / 3
 
 	var sl_lots := SimTypes.TrackChunkSliceData.new()
 	sl_lots.sample_end_index = c1.samples.size() - 1
-	var br_lots := TrackMeshBuilder.build_chunk_mesh(c1, sl_lots, mats, 0.87, false)
+	var br_lots := ToyPlasticTrackProvider.build_chunk_output(c1, sl_lots, mats, 0.87, OverSeaBlueprint.create(), false)
 	var tris_lots: int = 0
 	for arr in br_lots.surface_arrays:
 		tris_lots += arr[Mesh.ARRAY_INDEX].size() / 3
@@ -1045,7 +1048,7 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	var drop_course := SimTypes.TrackCourseData.new()
 	drop_course.total_length = 120.0
 	drop_course.track_half_width = 4.2
-	drop_course.track_lanes = 6
+	drop_course.track_width_meters = 8.4
 	drop_course.floor_y = 0.0
 	drop_course.out_of_bounds_y = -2.0
 	drop_course.location_id = "over-sea"
@@ -1148,7 +1151,7 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	var seq_course := SimTypes.TrackCourseData.new()
 	seq_course.total_length = 80.0
 	seq_course.track_half_width = 4.2
-	seq_course.track_lanes = 6
+	seq_course.track_width_meters = 8.4
 	for k in range(41):
 		var ss := SimTypes.TrackSampleData.new()
 		ss.s = float(k) * 2.0
@@ -1192,7 +1195,7 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	var wide_course := SimTypes.TrackCourseData.new()
 	wide_course.total_length = 80.0
 	wide_course.track_half_width = 7.0
-	wide_course.track_lanes = 10
+	wide_course.track_width_meters = 14.0
 	for k in range(41):
 		var ws := SimTypes.TrackSampleData.new()
 		ws.s = float(k) * 2.0

@@ -35,22 +35,9 @@
 
 ---
 
-## Option C — New Track Style (`<style-id>`)
+## Option C — Track Types & Track Styles
 
-<1–2 sentence driving feel and visual silhouette of the track pieces.>
-
-- **Traits:** `[]`
-- **Piece Weight Profile:**
-  - **High Weight:** `<e.g., banked turns, S-chicanes, boosters>`
-  - **Medium / Low Weight:** `<e.g., rolling hills, straights>`
-  - **Zero Weight (Excluded):** `<e.g., gap jumps, vertical loops>`
-- **Topology Notes:** `<works on sprint / circuit / endless; note any special routing behavior>`
-- **`auto` Camera Shot Bias:** `<feature or section>` → boost internal director shot (`authoring.ruleBricks.directorShots`)
-- **New Bricks Needed:** None
-- **Propagation & Opt-In Checklist:**
-  - [ ] Checked existing **Events** with explicit Track Style allow/exclude lists for opt-in/out.
-  - [ ] Updated `tv-godot/assets/contracts/scene-catalog.json` (`trackStyles[]`).
-  - [ ] Distinct visual & driving identity (does not duplicate an existing Track Style).
+Track Types (Pillar #5) and Track Styles are authored in [`docs/templates/track.template.md`](./track.template.md).
 
 ---
 
@@ -80,8 +67,8 @@
 ## Option F — New Look Theme (`<theme-id>`)
 
 - **Display Name / Lighting Mode:** `<Name>` / `day` | `sunset` | `night`
-- **Clear Track:** `true` | `false` *(single boolean replacing legacy track/loop/rail flags)*
-- **Sparse Visual Delta over `defaults.physics`:** `visualExposure`, `visualBloom`, colors, etc.
+- **Sparse Visual Delta over `defaults.visuals`:** `exposure`, `sunIntensity`, `ambientIntensity`, `reflection`, `carMetalness`, `carRoughness`, `carClearcoat`, `bloom`, `surfaceColor`, `skyColor`
+- **Optional `trackVisualHints`:** `clearTrack`, `trackOpacity`, `trackColor` *(applied only when the active Track Type exposes matching traits)*
 - **Propagation & Opt-In Checklist:**
   - [ ] Updated `tv-godot/assets/contracts/scene-catalog.json` (`lookThemes[]`).
 
@@ -90,6 +77,6 @@
 ## Option G — New Toy Box Kit (`<toy-box-id>`)
 
 - **Display Name / Description / Tags:** `<Name>`
-- **Sub-Fragment IDs:** `trackStyleId`, `length`, `width`, `elevation`, `fleetId`, `carCount`, `soundPackId`, `physicsProfileId`, `lookThemeId`, `cameraMode`, `sirenMode`, `emergencyLightsEnabled`, `simSpeed`
+- **Sub-Fragment IDs:** `fleetId`, `carCount`, `carSize` (`micro` | `classic` | `big` | `giant`), `soundPackId`, `physicsProfileId`, `lookThemeId`, `cameraMode`, `sirenMode`, `emergencyLightsEnabled`, `simSpeed`
 - **Propagation & Opt-In Checklist:**
   - [ ] Updated `tv-godot/assets/contracts/scene-catalog.json` (`toyBoxes[]`) referencing only valid IDs.

@@ -224,7 +224,7 @@ func _test_community_scenes_client(assert_fn: Callable, cache_dir: String) -> vo
 			"likes": 12,
 			"createdAt": 1700000000100,
 			"scene": {
-				"schemaVersion": 5,
+				"schemaVersion": 6,
 				"id": "community-cs-1",
 				"name": "Neon Night Run",
 				"stage": {"id": "over-sea", "lighting": "night"},

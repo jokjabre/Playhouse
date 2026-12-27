@@ -3,7 +3,7 @@ name: draft
 description: >-
   Shared drafting, review, and approval workflow for Playhouse work. Use when
   the user invokes /draft or wants to draft, spec, or plan a Playhouse content
-  fragment (Stage, Event, Finale, Toy Box item, or Scene) or a general
+  fragment (Stage, Track, Event, Finale, Toy Box item, or Scene) or a general
   engineering/UI/refactor plan before saving to .planning/ or writing code.
 ---
 
@@ -35,7 +35,7 @@ Read the matching companion reference file before drafting:
 
 | What the user is drafting | Reference to read |
 |---|---|
-| Any Playhouse **content fragment** — Stage (location), Event, Finale, Toy Box item (chassis, fleet pack, track style, sound pack, physics profile, look theme, toy box kit), or Scene — **even when phrased as a plan** (e.g. "draft a plan for adding a new location") | `.agents/skills/draft/add-fragment.md` |
+| Any Playhouse **content fragment** — Stage (location), Track (track type or track style), Event, Finale, Toy Box item (chassis, fleet pack, sound pack, physics profile, look theme, toy box kit), or Scene — **even when phrased as a plan** (e.g. "draft a plan for adding a new location") | `.agents/skills/draft/add-fragment.md` |
 | Everything else — UI overhaul, refactor, tooling, architecture, bug-fix wave, or general multi-step engineering task | `.agents/skills/draft/planning.md` |
 
 If the user asked for a **plan** for a content fragment, follow

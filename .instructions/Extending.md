@@ -15,11 +15,12 @@ a task involves:
 
 ## Cross-Runtime Features
 
-For a new 3D location, run mode, finish mode, vehicle chassis,
+For a new 3D location, track type (`TrackRendererProvider` registered in
+`TrackProviderRegistry`), run mode, finish mode, vehicle chassis,
 track piece, camera mode, or audio effect:
 
 - Implement once in `tv-godot/` (following `tv-godot/AGENTS.md`)
-- Expose configuration fields through:
+- Expose configuration fields in meters (`widthMeters`, `lengthMeters`, `railHeightMeters`, `carWidthMeters`) and split `physics` vs. `visuals` through:
   - `tv-godot/assets/contracts/scene.schema.json`
   - `tv-godot/assets/contracts/scene-catalog.json`
 - Linux PC Host, Android TV, and Web (`/?play`) all gain the feature together via the unified Godot `HostUiShell`

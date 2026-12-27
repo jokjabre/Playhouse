@@ -33,5 +33,5 @@
 |                              | [CLOUD] Wave 4.3: Design Studio, Settings & Phone Remote                        | finished    | T-15..T-16                                                                                |
 |                              |                                                                                 |             |                                                                                           |
 |                              | Phase 5: Authoring Templates, Docs Sync & Full Verification                     |             |                                                                                           |
-|                              | [CLOUD] Wave 5.1: Templates, Skills & Instructions Sync                         | not started | T-17..T-18                                                                                |
-|                              | [CLOUD] Wave 5.2: Tests, Parity, Build & Visual Verification                    | not started | T-19..T-22                                                                                |
+|                              | [CLOUD] Wave 5.1: Templates, Skills & Instructions Sync                         | finished    | T-17..T-18                                                                                |
+|                              | [CLOUD] Wave 5.2: Tests, Parity, Build & Visual Verification                    | started     | T-19..T-22                                                                                |

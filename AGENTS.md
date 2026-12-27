@@ -48,7 +48,7 @@ Root PWA (`src/`) is layered TypeScript/React; no 3D/physics logic lives there.
   contract, or CI variable cited in `AGENTS.md`, `.instructions/`,
   or `docs/`, update that reference in the same change.
 - Whenever any new brick or fragment is added, renamed, or changed (Stage,
-  Event, Finale, Track Style, Chassis, Fleet, Sound Pack, Physics Profile,
+  Track Type, Track Style, Event, Finale, Chassis, Fleet, Sound Pack, Physics Profile,
   Look Theme, Toy Box Kit, rule brick, status tag, or backlog item), update
   `tv-godot/assets/contracts/scene-catalog.json` (including its `authoring`
   block when applicable) in the same change.

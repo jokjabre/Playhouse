@@ -17,6 +17,8 @@ archetype exception warrants otherwise). Keeping wheel arches, nose,
 tail, and roof aligned to this envelope lets shared wheels, headlights,
 taillights, exhaust flames, contact shadows, and roof lightbars attach
 cleanly without per-chassis branches inside `CarMeshBuilder.update_pack()`.
+Pack-level `carWidthMeters` scaling (`clampf(car_width_meters / 0.72, 0.5, 2.6)`)
+is applied uniformly in `CarMeshBuilder` without per-frame heap allocations.
 
 ### Model Complexity & Host Headroom
 
@@ -127,7 +129,7 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
   - `TrackGeometry.sample_track_at_s_into`
   - `TrackGeometry.sample_track_scalars_at_s_into`
   - `RigidBody.sample_track_fast_into`
-  - `TrackMeshBuilder._lerp_sample_and_rg` (if it affects geometry)
+  - `TrackMeshUtil.lerp_sample_and_rg` (if it affects geometry)
 - `RigidBody.sample_track_fast_into` writes into reused scratch
   instances; omitting a field leaves it zero or stale from a previous
   racer/tick.
@@ -158,19 +160,22 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
   use `depth_draw_always` instead of `depth_draw_never` so underside and
   side faces cannot overdraw across the top deck on curved angles.
 - Any feature that removes a track side edge must mask all three layers
-  together:
+  together inside the active `TrackRendererProvider` (e.g., `ToyPlasticTrackProvider`):
   - Guardrails (`TrackHazardMesh.append_rails_with_hazards` on open
-    runs, plus `TrackMeshBuilder._append_closed_rails_run_masked` and
-    `_find_side_boundary_entry` on circuits and cutout spurs)
-  - Support pylons (`TrackMeshBuilder._collect_chunk_props`)
+    runs, plus `TrackMeshUtil.append_closed_rails_run_masked` and
+    `find_side_boundary_entry` on circuits and cutout spurs)
+  - Support pylons (`TrackRendererProvider.collect_chunk_props` gated by `LocationSpatialBlueprint.floor_y` and `has_capability("open-water")`)
   - Upper safety barrier & posts
-    (`TrackMeshBuilder._append_fence_side_masked`,
-    `_append_fence_posts_at_sample_masked`)
+    (`TrackMeshUtil.append_fence_side_masked`,
+    `append_fence_posts_at_sample_masked`)
 - Keep boundary lookups inclusive (`TrackHazards.find_broken_edge_s`)
   so cut guardrails and fences meet hazard boundaries flush.
 - Flush consecutive intact floor spans through
-  `TrackMeshBuilder._append_closed_floor_run` rather than emitting
+  `TrackMeshUtil.append_closed_floor_run` rather than emitting
   unshared per-quad strips across untouched road.
+- Dispatch track rendering through `TrackProviderRegistry` (no `if / elif`
+  chains in `TrackChunkRenderer`); prop layers are instantiated dynamically
+  from `active_provider.get_prop_layer_specs(course, blueprint)`.
 
 ### Cutout Hazard Avoidance Invariants (`TrackHazards`, `AiSurvival`)
 

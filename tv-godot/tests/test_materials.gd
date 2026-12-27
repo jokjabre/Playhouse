@@ -7,6 +7,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_car_player_tint_and_batching(assert_fn)
 	_test_santa_camper_chassis_mesh(assert_fn)
 	_test_world_prop_shader_and_cutout_include(assert_fn)
+	_test_track_provider_registry_and_prop_gating(assert_fn)
 
 
 func _test_track_tex_cache_lru(assert_fn: Callable) -> void:
@@ -15,11 +16,10 @@ func _test_track_tex_cache_lru(assert_fn: Callable) -> void:
 	assert_fn.call(TrackMaterials._track_tex_cache_order.is_empty(), "Track texture cache order starts empty after clear")
 
 	var tm := TrackMaterials.new(2, "#000000")
-	var cfg := SceneTypes.PhysicsConfigData.new()
+	var vis := SceneTypes.VisualsConfigData.new()
 	var total_unique: int = 32
 	for i in range(1, total_unique):
-		cfg.visual_track_color = "#%06X" % i
-		tm.apply_visuals(cfg, "day", 2)
+		tm.apply_visuals(vis, {"trackColor": "#%06X" % i}, "day", 2)
 		assert_fn.call(
 			TrackMaterials.get_track_texture_cache_size() <= TrackMaterials.MAX_TRACK_TEX_CACHE,
 			"Track texture cache never exceeds MAX_TRACK_TEX_CACHE (step %d)" % i
@@ -41,31 +41,27 @@ func _test_track_tex_cache_lru(assert_fn: Callable) -> void:
 	# Oldest surviving key after inserting 0..31 into a 24-slot LRU is #000008.
 	# Re-accessing it must hit cache and promote it ahead of #000009.
 	var builds_before_hit: int = TrackMaterials.get_track_texture_build_count()
-	cfg.visual_track_color = "#000008"
-	tm.apply_visuals(cfg, "day", 2)
+	tm.apply_visuals(vis, {"trackColor": "#000008"}, "day", 2)
 	assert_fn.call(
 		TrackMaterials.get_track_texture_build_count() == builds_before_hit,
 		"Re-visiting oldest surviving key #000008 is a cache hit"
 	)
 
 	# Inserting a new key (#000020) should evict #000009 (the LRU key), not #000008.
-	cfg.visual_track_color = "#000020"
-	tm.apply_visuals(cfg, "day", 2)
+	tm.apply_visuals(vis, {"trackColor": "#000020"}, "day", 2)
 	assert_fn.call(
 		TrackMaterials.get_track_texture_cache_size() == TrackMaterials.MAX_TRACK_TEX_CACHE,
 		"Cache stays capped at MAX_TRACK_TEX_CACHE after inserting #000020"
 	)
 
 	var builds_after_insert: int = TrackMaterials.get_track_texture_build_count()
-	cfg.visual_track_color = "#000008"
-	tm.apply_visuals(cfg, "day", 2)
+	tm.apply_visuals(vis, {"trackColor": "#000008"}, "day", 2)
 	assert_fn.call(
 		TrackMaterials.get_track_texture_build_count() == builds_after_insert,
 		"Promoted LRU key #000008 remains cached after eviction"
 	)
 
-	cfg.visual_track_color = "#000009"
-	tm.apply_visuals(cfg, "day", 2)
+	tm.apply_visuals(vis, {"trackColor": "#000009"}, "day", 2)
 	assert_fn.call(
 		TrackMaterials.get_track_texture_build_count() == builds_after_insert + 1,
 		"Evicted LRU key #000009 triggers rebuild when requested again"
@@ -82,50 +78,50 @@ func _test_car_materials_lighting_sync(assert_fn: Callable) -> void:
 	var wheel_mat := ShaderMaterial.new()
 	wheel_mat.shader = CarMaterials.CAR_WHEEL_SHADER
 
-	var cfg := SceneTypes.PhysicsConfigData.new()
-	cfg.visual_sun_intensity = 0.35
+	var cfg := SceneTypes.VisualsConfigData.new()
+	cfg.sun_intensity = 0.35
 	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "day")
 	var sun_low: float = float(paint_mat.get_shader_parameter("sun_energy"))
 
-	cfg.visual_sun_intensity = 1.55
+	cfg.sun_intensity = 1.55
 	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "day")
 	var sun_mid: float = float(paint_mat.get_shader_parameter("sun_energy"))
 
-	cfg.visual_sun_intensity = 2.2
+	cfg.sun_intensity = 2.2
 	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "day")
 	var sun_22: float = float(paint_mat.get_shader_parameter("sun_energy"))
 
-	cfg.visual_sun_intensity = 3.2
+	cfg.sun_intensity = 3.2
 	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "day")
 	var sun_32: float = float(paint_mat.get_shader_parameter("sun_energy"))
 
-	assert_fn.call(sun_mid > sun_low, "sun_energy increases from visual_sun_intensity 0.35 to 1.55")
-	assert_fn.call(sun_22 > sun_mid, "sun_energy increases from visual_sun_intensity 1.55 to 2.2")
-	assert_fn.call(sun_32 > sun_22, "sun_energy increases from visual_sun_intensity 2.2 to 3.2 in day mode")
+	assert_fn.call(sun_mid > sun_low, "sun_energy increases from sun_intensity 0.35 to 1.55")
+	assert_fn.call(sun_22 > sun_mid, "sun_energy increases from sun_intensity 1.55 to 2.2")
+	assert_fn.call(sun_32 > sun_22, "sun_energy increases from sun_intensity 2.2 to 3.2 in day mode")
 	assert_fn.call(sun_32 <= 2.3501, "sun_energy clamps to safe upper bound 2.35 at 3.2")
 
 	var modes: Array[String] = ["day", "sunset", "night"]
 	for mode in modes:
-		cfg.visual_ambient_intensity = 0.5
+		cfg.ambient_intensity = 0.5
 		CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, mode)
 		var amb_low: float = float(paint_mat.get_shader_parameter("ambient_energy"))
 
-		cfg.visual_ambient_intensity = 1.5
+		cfg.ambient_intensity = 1.5
 		CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, mode)
 		var amb_default: float = float(paint_mat.get_shader_parameter("ambient_energy"))
 
-		cfg.visual_ambient_intensity = 2.5
+		cfg.ambient_intensity = 2.5
 		CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, mode)
 		var amb_high: float = float(paint_mat.get_shader_parameter("ambient_energy"))
 
 		assert_fn.call(amb_default > amb_low, "ambient_energy increases from 0.5 to 1.5 in %s mode" % mode)
 		assert_fn.call(amb_high > amb_default, "ambient_energy increases from 1.5 to 2.5 in %s mode" % mode)
 
-	cfg.visual_ambient_intensity = 0.0
+	cfg.ambient_intensity = 0.0
 	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "day")
 	assert_fn.call(float(paint_mat.get_shader_parameter("ambient_energy")) >= 0.2499, "ambient_energy respects lower clamp 0.25")
 
-	cfg.visual_ambient_intensity = 10.0
+	cfg.ambient_intensity = 10.0
 	CarMaterials.sync_stylized_shader_materials(paint_mat, wheel_mat, cfg, "night")
 	assert_fn.call(float(paint_mat.get_shader_parameter("ambient_energy")) <= 1.6501, "ambient_energy respects upper clamp 1.65")
 
@@ -136,7 +132,7 @@ func _test_car_player_tint_and_batching(assert_fn: Callable) -> void:
 	var rival_same := _make_racer("rival-1", false, "apex-proto", "rally-stripes")
 	var rival_other := _make_racer("rival-2", false, "twin-mill", "police")
 
-	builder.setup_pack([player, rival_same, rival_other], SceneTypes.PhysicsConfigData.new(), "day")
+	builder.setup_pack([player, rival_same, rival_other], SceneTypes.VisualsConfigData.new(), "day")
 	assert_fn.call(builder.get_paint_batch_count() == 2, "Unified batching keeps 1 MultiMesh per unique chassis (2 for 3 cars)")
 	assert_fn.call(
 		is_equal_approx(float(builder._paint_shader_mat.get_shader_parameter("use_exact_window_tint")), 0.0),
@@ -223,7 +219,7 @@ func _test_santa_camper_chassis_mesh(assert_fn: Callable) -> void:
 	var player := _make_racer("santa-1", true, "santa-camper", "clean")
 	player.customization.paint_hex = "#15803D"
 	player.customization.accent_hex = "#D91E36"
-	builder.setup_pack([player], SceneTypes.PhysicsConfigData.new(), "day")
+	builder.setup_pack([player], SceneTypes.VisualsConfigData.new(), "day")
 	assert_fn.call(builder.get_paint_batch_count() == 1, "santa-camper batches into 1 MultiMesh draw call")
 	builder.teardown()
 	builder.free()
@@ -308,5 +304,38 @@ func _test_world_prop_shader_and_cutout_include(assert_fn: Callable) -> void:
 		and (tm.gantry_mat as ShaderMaterial).shader == track_prop_shader,
 		"TrackMaterials.set_shadow_receiving(false) restores unshaded shaders"
 	)
+
+
+func _test_track_provider_registry_and_prop_gating(assert_fn: Callable) -> void:
+	var registry := TrackProviderRegistry.new()
+	assert_fn.call(registry.has_provider("toy-plastic"), "TrackProviderRegistry registers toy-plastic by default")
+	assert_fn.call(registry.resolve_track_type_id("nonexistent-type") == "toy-plastic", "Unknown track type falls back to toy-plastic")
+
+	var provider := registry.create_provider("toy-plastic")
+	assert_fn.call(provider is ToyPlasticTrackProvider, "Registry instantiates ToyPlasticTrackProvider")
+	var course := SimTypes.TrackCourseData.new()
+	course.track_width_meters = 8.4
+	course.track_half_width = 4.2
+	provider.setup_materials(course, SceneTypes.VisualsConfigData.new(), {}, "day")
+
+	var water_specs := provider.get_prop_layer_specs(course, OverSeaBlueprint.create())
+	var water_ids: PackedStringArray = PackedStringArray()
+	for s in water_specs:
+		water_ids.append(s.layer_id)
+	assert_fn.call(
+		water_ids.has(ToyPlasticTrackProvider.LAYER_FOAM) and water_ids.has(ToyPlasticTrackProvider.LAYER_BUOYS),
+		"Open-water blueprint enables foam and buoy prop layers"
+	)
+
+	var dry_bp := LocationBlueprint.LocationSpatialBlueprint.new()
+	var dry_specs := provider.get_prop_layer_specs(course, dry_bp)
+	var dry_ids: PackedStringArray = PackedStringArray()
+	for s in dry_specs:
+		dry_ids.append(s.layer_id)
+	assert_fn.call(
+		not dry_ids.has(ToyPlasticTrackProvider.LAYER_FOAM) and not dry_ids.has(ToyPlasticTrackProvider.LAYER_BUOYS),
+		"Non-open-water blueprint omits foam and buoy prop layers"
+	)
+	provider.dispose()
 
 

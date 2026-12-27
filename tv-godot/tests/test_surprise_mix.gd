@@ -97,19 +97,18 @@ func _test_individual_pillar_rolls(assert_fn: Callable) -> void:
 func _test_stage_pillar_clears_color_overrides(assert_fn: Callable) -> void:
 	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
 	var base := SceneLoader.get_default_factory_scene(catalog)
+	base.overrides["visuals"] = {
+		"surfaceColor": "#654321",
+		"skyColor": "#ABCDEF",
+	}
 	base.overrides["physics"] = {
-		"visualTrackColor": "#123456",
-		"visualOceanColor": "#654321",
-		"visualSkyColor": "#ABCDEF",
-		"clearTrack": false,
 		"gravity": 21.0,
 	}
 	var rolled := SurpriseMix.roll_stage_pillar(base, DeterministicRng.new(777), catalog)
+	var ov_vis: Dictionary = rolled.overrides.get("visuals", {})
 	var ov_phys: Dictionary = rolled.overrides.get("physics", {})
-	assert_fn.call(not ov_phys.has("visualTrackColor"), "roll_stage_pillar clears visualTrackColor override")
-	assert_fn.call(not ov_phys.has("visualOceanColor"), "roll_stage_pillar clears visualOceanColor override")
-	assert_fn.call(not ov_phys.has("visualSkyColor"), "roll_stage_pillar clears visualSkyColor override")
-	assert_fn.call(not ov_phys.has("clearTrack"), "roll_stage_pillar clears clearTrack override")
+	assert_fn.call(not ov_vis.has("surfaceColor"), "roll_stage_pillar clears surfaceColor override")
+	assert_fn.call(not ov_vis.has("skyColor"), "roll_stage_pillar clears skyColor override")
 	assert_fn.call(is_equal_approx(float(ov_phys.get("gravity", 0.0)), 21.0), "roll_stage_pillar preserves non-color physics overrides")
 
 
@@ -120,6 +119,7 @@ func _test_apply_surprise_mix_locks_and_envelope(assert_fn: Callable) -> void:
 	# All locked: nothing changes
 	var all_locked := {
 		SurpriseMix.PILLAR_STAGE: true,
+		SurpriseMix.PILLAR_TRACK: true,
 		SurpriseMix.PILLAR_EVENT: true,
 		SurpriseMix.PILLAR_TOYBOX: true,
 		SurpriseMix.PILLAR_CAMERA: true,
@@ -130,6 +130,7 @@ func _test_apply_surprise_mix_locks_and_envelope(assert_fn: Callable) -> void:
 	assert_fn.call(same.event_id == base.event_id, "All locked preserves event_id")
 	assert_fn.call(same.finale_id == base.finale_id, "All locked preserves finale_id")
 	assert_fn.call(same.fleet_id == base.fleet_id, "All locked preserves fleet_id")
+	assert_fn.call(same.track_type_id == base.track_type_id, "All locked preserves track_type_id")
 	assert_fn.call(same.track_style_id == base.track_style_id, "All locked preserves track_style_id")
 	assert_fn.call(same.camera_mode == base.camera_mode, "All locked preserves camera_mode")
 

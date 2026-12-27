@@ -87,6 +87,9 @@ fidelity or effect complexity.
     in individual handlers:
     - `EnvironmentProvider` — world/sky/lighting/water builders
       keyed by `locationId`.
+    - `TrackRendererProvider` / `TrackProviderRegistry` — track mesh,
+      material, and batched `_PropLayer` builders keyed by `track_type_id`
+      (sharing geometry helpers in `TrackMeshUtil`).
     - `RunModeHandler` — simulation loop modes
       (e.g., standard race, endless, derby) keyed by `runMode`.
     - `FinishHandler` — post-finish / podium / auto-advance

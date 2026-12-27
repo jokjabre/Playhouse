@@ -14,13 +14,16 @@ func run_tests(assert_fn: Callable) -> void:
 
 func _test_catalog_v5_sections(assert_fn: Callable) -> void:
 	var catalog := SceneCatalogLoader.load_catalog()
-	assert_fn.call(catalog != null, "SceneCatalogLoader loads v5 scene-catalog.json")
-	assert_fn.call(catalog.schema_version == 5, "scene-catalog.json schemaVersion == 5")
+	assert_fn.call(catalog != null, "SceneCatalogLoader loads v6 scene-catalog.json")
+	assert_fn.call(catalog.schema_version == 6, "scene-catalog.json schemaVersion == 6")
 	assert_fn.call(catalog.has_stage("over-sea"), "Catalog contains over-sea stage")
 	assert_fn.call(catalog.has_finale("water-splash"), "Catalog contains water-splash finale")
 	assert_fn.call(catalog.has_finale("photoshoot-stop"), "Catalog contains photoshoot-stop finale")
 	assert_fn.call(catalog.has_finale("shelf-slot"), "Catalog contains shelf-slot finale")
 	assert_fn.call(catalog.has_finale("none"), "Catalog contains none finale")
+	assert_fn.call(not catalog.track_types.is_empty(), "Catalog defines trackTypes")
+	assert_fn.call(not catalog.width_buckets.is_empty(), "Catalog defines widthBuckets")
+	assert_fn.call(not catalog.car_size_buckets.is_empty(), "Catalog defines carSizeBuckets")
 	assert_fn.call(catalog.physics_profiles.size() == 5, "Catalog defines 5 physicsProfiles")
 	assert_fn.call(not catalog.look_themes.is_empty(), "Catalog defines lookThemes")
 	assert_fn.call(not catalog.toy_boxes.is_empty(), "Catalog defines toyBoxes")
@@ -80,10 +83,10 @@ func _test_interchangeable_toybox_resolution(assert_fn: Callable) -> void:
 		"id": "tb-inline",
 		"name": "By Inline",
 		"stage": {"id": "over-sea", "lighting": "night"},
+		"track": {"id": "toy-plastic", "style": "stunts"},
 		"event": {"id": "race"},
 		"finale": {"id": "water-splash"},
 		"toyBox": {
-			"trackStyleId": "stunts",
 			"fleetId": "police-chase",
 			"carCount": 6,
 			"soundPackId": "diecast-metal",
@@ -91,7 +94,8 @@ func _test_interchangeable_toybox_resolution(assert_fn: Callable) -> void:
 			"simSpeed": 1.25,
 		},
 	}, base)
-	assert_fn.call(by_inline.track_style_id == "stunts", "Inline toyBox sets trackStyleId")
+	assert_fn.call(by_inline.track_type_id == "toy-plastic", "Inline track pillar sets track_type_id")
+	assert_fn.call(by_inline.track_style_id == "stunts", "Inline track pillar sets track_style_id")
 	assert_fn.call(by_inline.fleet_id == "police-chase", "Inline toyBox sets fleetId")
 	assert_fn.call(by_inline.sound_pack == "diecast-metal", "Inline toyBox sets soundPackId")
 	assert_fn.call(by_inline.look_theme_id == "night-glow", "Inline toyBox sets lookThemeId")

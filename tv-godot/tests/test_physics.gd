@@ -378,7 +378,7 @@ func _test_banked_rail_containment_and_slide_scale(assert_fn: Callable) -> void:
 	if banked == null:
 		return
 
-	var rail_h: float = PhysicsConfig.get_default_config().rail_height
+	var rail_h: float = course.rail_height_meters
 	var rg := TrackGeometry.compute_track_rail_geometry(banked, rail_h)
 	var low_sign: float = 1.0 if rg.right_floor_y < 0.0 else -1.0
 
@@ -500,7 +500,7 @@ func _test_edge_avoidance_and_rubber_banding(assert_fn: Callable) -> void:
 	var hole_c := SimTypes.TrackCourseData.new()
 	hole_c.total_length = 200.0
 	hole_c.track_half_width = 4.2
-	hole_c.track_lanes = 6
+	hole_c.track_width_meters = 8.4
 	for k in range(101):
 		var hs := SimTypes.TrackSampleData.new()
 		hs.s = float(k) * 2.0
@@ -899,13 +899,12 @@ func _test_config_sanitization_and_gravity(assert_fn: Callable) -> void:
 		"carWeight": -5.0,
 		"bounceRestitution": 2.0,
 		"rubberBanding": -2.0,
-		"railHeight": 5.0,
 	})
 	assert_fn.call(sanitized.gravity == 32.0, "Sanitized gravity clamps to 32.0")
 	assert_fn.call(sanitized.car_weight == 0.5, "Sanitized car_weight clamps to 0.5")
 	assert_fn.call(sanitized.bounce_restitution == 0.85, "Sanitized bounce_restitution clamps to 0.85")
 	assert_fn.call(sanitized.rubber_banding == 0.0, "Sanitized rubber_banding clamps to 0.0")
-	assert_fn.call(sanitized.rail_height == 1.0, "Sanitized rail_height clamps to 1.0")
+	assert_fn.call(SceneCatalogLoader.MAX_RAIL_HEIGHT_M == 1.5, "MAX_RAIL_HEIGHT_M is 1.5m")
 	assert_fn.call(PhysicsConfig.SIM_GRAVITY > 0.0, "SIM_GRAVITY constant is positive")
 
 	var course := TrackGenerator.generate_course("hill-jumps", null, 4, 229183, 0)

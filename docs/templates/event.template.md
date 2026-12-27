@@ -5,10 +5,11 @@
 
 ## Fluid Envelope (Constraints)
 - **Stage:** `any`
+- **Track Type:** `any` *(filter grammar over `trackTypes[]` IDs and traits)*
 - **Topology:** `sprint`
 - **Track Style:** `any`
-- **Track Length:** `any`
-- **Track Width:** `any`
+- **Track Length:** `any` *(meter bucket or `min..max` meters)*
+- **Track Width:** `any` *(meter bucket or `min..max` meters, e.g. `4.2..14.0`)*
 - **Elevation:** `any`
 - **Finale:** `any` *(fallback: `water-splash`)*
 - **Car Count:** `1..16`

@@ -14,9 +14,11 @@
 - **Track Support Props:** `<floating / pillars / plastic risers / clamps>`
 
 ## Track Compatibility
+- **Allowed Track Types:** `any` *(note any incompatible cross-sections or ceiling clearances)*
 - **Allowed Topologies:** `any`
 - **Allowed Elevations:** `any`
-- **Recommended Max Width:** `wide`
+- **Recommended Max Width:** `wide` *(meter bucket; `1.4m` single .. `14.0m` mega)*
+- **Support Floor Height (`floor_y`):** `0.0` *(used by `TrackRendererProvider` support props instead of hardcoded piers)*
 
 ## Atmosphere & Lighting
 - **Default Lighting:** `day`

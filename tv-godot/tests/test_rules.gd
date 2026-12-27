@@ -309,7 +309,7 @@ func _test_circuit_exit_reliability(assert_fn: Callable) -> void:
 	var scene := SceneLoader.get_default_factory_scene()
 	scene.event_id = "circuit"
 	scene.car_count = 6
-	scene.physics.track_lanes = 6
+	scene.custom_track.width_meters = 8.4
 	scene.rule_config = {"laps": 1}
 
 	# 1. Seam collision near total_length must NEVER silently wrap s across 0 without counting a lap.
@@ -632,7 +632,7 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	var flat_c := SimTypes.TrackCourseData.new()
 	flat_c.total_length = 200.0
 	flat_c.track_half_width = 4.2
-	flat_c.track_lanes = 6
+	flat_c.track_width_meters = 8.4
 	for k in range(101):
 		var s := SimTypes.TrackSampleData.new()
 		s.s = float(k) * 2.0
@@ -683,7 +683,7 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	var oh_course := SimTypes.TrackCourseData.new()
 	oh_course.total_length = 200.0
 	oh_course.track_half_width = 4.2
-	oh_course.track_lanes = 6
+	oh_course.track_width_meters = 8.4
 	for k in range(101):
 		var s := SimTypes.TrackSampleData.new()
 		s.s = float(k) * 2.0
@@ -722,7 +722,7 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	var elim_course := SimTypes.TrackCourseData.new()
 	elim_course.total_length = 200.0
 	elim_course.track_half_width = 4.2
-	elim_course.track_lanes = 6
+	elim_course.track_width_meters = 8.4
 	elim_course.floor_y = 0.0
 	elim_course.out_of_bounds_y = -2.0
 	elim_course.location_id = "over-sea"
@@ -805,7 +805,7 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	ev_demo.forward = Vector3(0.0, 0.0, 1.0)
 	ev_demo.up = Vector3(0.0, 1.0, 0.0)
 	ev_demo.right = Vector3(-1.0, 0.0, 0.0)
-	elim_course.is_endless_demo = true
+	elim_course.topology = "endless"
 	AirbornePhysics.step_airborne_physics(ev_demo, elim_course, 1.0 / 60.0, cfg_def)
 	assert_fn.call(
 		ev_demo.eliminated and not ev_demo.respawning and ev_demo.hidden_for_respawn,
@@ -816,7 +816,7 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	var surv_c := SimTypes.TrackCourseData.new()
 	surv_c.total_length = 200.0
 	surv_c.track_half_width = 4.2
-	surv_c.track_lanes = 6
+	surv_c.track_width_meters = 8.4
 	for k in range(101):
 		var ss := SimTypes.TrackSampleData.new()
 		ss.s = float(k) * 2.0
@@ -888,7 +888,7 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	var crv_course := SimTypes.TrackCourseData.new()
 	crv_course.total_length = 200.0
 	crv_course.track_half_width = 4.2
-	crv_course.track_lanes = 6
+	crv_course.track_width_meters = 8.4
 	for k in range(101):
 		var cs := SimTypes.TrackSampleData.new()
 		cs.s = float(k) * 2.0

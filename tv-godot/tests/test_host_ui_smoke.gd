@@ -79,6 +79,10 @@ func run_tests(assert_fn: Callable) -> void:
 	for tab_id in ["scenes", "events", "worlds", "packs", "tracks", "look"]:
 		deck.open_tab(tab_id)
 		assert_fn.call(deck.get_active_tab() == tab_id, "ToyboxDeck switches to '%s' tab" % tab_id)
+	var tracks_tab := deck.find_child("DeckTracksTab", true, false) as DeckTracksTab
+	assert_fn.call(tracks_tab != null and not tracks_tab._type_cards.is_empty(), "DeckTracksTab populates Track Type cards")
+	var packs_tab := deck.find_child("DeckPacksTab", true, false) as DeckPacksTab
+	assert_fn.call(packs_tab != null and packs_tab._car_size_chips.size() >= 4, "DeckPacksTab populates Car Size chips")
 
 	# 2. Verify Design Studio gating while designStudioEnabled == false
 	var studio_hud_btn := shell.get_play_hud().get_action_button("studio")
@@ -101,7 +105,9 @@ func run_tests(assert_fn: Callable) -> void:
 	assert_fn.call(studio.visible and not deck.visible, "DesignStudioDrawer visible while ToyboxDeck hidden underneath")
 	assert_fn.call(studio.find_child("StudioTuningLabPanel", true, false) != null, "DesignStudioDrawer mounts StudioTuningLabPanel")
 	assert_fn.call(studio.find_child("StudioTrackEventSection", true, false) != null, "DesignStudioDrawer mounts StudioTrackEventSection")
-	assert_fn.call(studio.find_child("StudioCameraExtrasSection", true, false) != null, "DesignStudioDrawer mounts StudioCameraExtrasSection")
+	var cam_extras := studio.find_child("StudioCameraExtrasSection", true, false) as StudioCameraExtrasSection
+	assert_fn.call(cam_extras != null, "DesignStudioDrawer mounts StudioCameraExtrasSection")
+	assert_fn.call(cam_extras != null and cam_extras._lock_chips.size() == 5, "StudioCameraExtrasSection renders 5 pillar lock chips")
 	assert_fn.call(studio.find_child("SeedBar", true, false) != null, "DesignStudioDrawer keeps SeedBar")
 	assert_fn.call(studio.find_child("SceneSaveBar", true, false) != null, "DesignStudioDrawer keeps SceneSaveBar")
 	assert_fn.call(_count_scroll_containers(studio) == 1, "DesignStudioDrawer has exactly 1 ScrollContainer (zero nested)")

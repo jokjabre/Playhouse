@@ -192,17 +192,17 @@ func _test_non_destructive_envelope_coercion(assert_fn: Callable) -> void:
 	assert_fn.call(res_show.finale_id == "water-splash", "show + finale=none coerces to water-splash")
 	assert_fn.call(show_scene.finale_id == "none", "Envelope coercion does not mutate saved scene")
 
-	# Circuit event with downhill + stunts + 1 lane coerces to valid circuit envelope
+	# Circuit event with downhill + stunts + 1.4m width coerces to valid circuit envelope
 	var circ_scene := SceneLoader.get_default_factory_scene()
 	circ_scene.event_id = "circuit"
 	circ_scene.track_style_id = "stunts"
 	circ_scene.custom_track.elevation_profile = "downhill"
-	circ_scene.physics.track_lanes = 1
+	circ_scene.custom_track.width_meters = 1.4
 	circ_scene.car_count = 12
 	var res_circ := EnvelopeResolver.resolve_round_envelope(circ_scene, catalog, 8)
 	assert_fn.call(res_circ.track_style_id == "flow", "circuit coerces stunts -> flow")
 	assert_fn.call(res_circ.elevation_profile in ["rolling", "flat"], "circuit coerces downhill -> rolling/flat")
-	assert_fn.call(res_circ.track_lanes >= 2, "circuit coerces single lane -> >=2 lanes")
+	assert_fn.call(res_circ.width_meters >= 2.8, "circuit coerces single-width 1.4m -> >=2.8m (got %.2f)" % res_circ.width_meters)
 	assert_fn.call(res_circ.car_count == 8, "EnvelopeResolver enforces low-end quality cap of 8 cars")
 
 
@@ -242,7 +242,7 @@ func _test_pursuit_envelope_resolution(assert_fn: Callable) -> void:
 	var pursuit_scene := SceneLoader.get_default_factory_scene()
 	pursuit_scene.event_id = "pursuit"
 	pursuit_scene.custom_track.length_meters = 150.0
-	pursuit_scene.physics.track_lanes = 1
+	pursuit_scene.custom_track.width_meters = 1.4
 	pursuit_scene.car_count = 1
 	pursuit_scene.finale_id = "none"
 
@@ -251,7 +251,7 @@ func _test_pursuit_envelope_resolution(assert_fn: Callable) -> void:
 	assert_fn.call(res.topology == "sprint", "Resolved topology is sprint")
 	assert_fn.call(res.length_bucket_id in ["long", "marathon"], "Pursuit coerces short length to long.. (got %s)" % res.length_bucket_id)
 	assert_fn.call(res.length_meters >= 440.0, "Pursuit length_meters >= 440m (got %.1f)" % res.length_meters)
-	assert_fn.call(res.track_lanes >= 4, "Pursuit coerces single lane to medium.. (>=4 lanes, got %d)" % res.track_lanes)
+	assert_fn.call(res.width_meters >= 5.0, "Pursuit coerces single-width 1.4m to medium.. (>=5.0m, got %.2f)" % res.width_meters)
 	assert_fn.call(res.car_count >= 3, "Pursuit coerces 1 car to 3..16 (got %d)" % res.car_count)
 	assert_fn.call(res.finale_id != "none", "Pursuit coerces finale=none to valid finale (got %s)" % res.finale_id)
 
