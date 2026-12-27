@@ -36,12 +36,15 @@ import {
   DEFAULT_EVENT_ID,
   DEFAULT_FINALE_ID,
   DEFAULT_STAGE_ID,
+  DEFAULT_TRACK_TYPE_ID,
   getAllowedFinaleIds,
   getEventMeta,
   getFactoryScene,
   getFinaleMeta,
   getStageMeta,
+  getTrackTypeMeta,
   isFinaleAllowed,
+  isTrackTypeAllowed,
   resolveFinaleBinding,
   SCENE_CATALOG,
   updateSceneToyBox,
@@ -89,9 +92,10 @@ const LIGHTING_OPTIONS: ReadonlyArray<{ id: LightingMode; label: string }> = [
 ];
 
 const QUALITY_OPTIONS: ReadonlyArray<{ id: GraphicsQuality; label: string }> = [
-  { id: 'tv-low', label: 'Low (TV)' },
+  { id: 'low', label: 'Low' },
   { id: 'medium', label: 'Medium' },
   { id: 'high', label: 'High' },
+  { id: 'ultra', label: 'Ultra' },
 ];
 
 const CAMERA_OPTIONS: ReadonlyArray<{ id: CameraMode; label: string }> = [
@@ -246,10 +250,12 @@ export function RemoteControllerView({
   const activeVariety = liveState?.autoVariety ?? false;
   const isPaused = liveState?.isPaused ?? false;
   const activeStageId = liveState?.stageId ?? DEFAULT_STAGE_ID;
+  const activeTrackId = liveState?.trackId ?? DEFAULT_TRACK_TYPE_ID;
   const activeEventId = liveState?.eventId ?? DEFAULT_EVENT_ID;
   const activeFinaleId = liveState?.finaleId ?? DEFAULT_FINALE_ID;
 
   const activeStageMeta = getStageMeta(activeStageId);
+  const activeTrackMeta = getTrackTypeMeta(activeTrackId);
   const activeEventMeta = getEventMeta(activeEventId);
   const activeFinaleMeta = getFinaleMeta(activeFinaleId);
   const activeFinaleBinding = resolveFinaleBinding(activeStageId, activeFinaleId);
@@ -267,6 +273,11 @@ export function RemoteControllerView({
 
     const nextStage = pickDistinct(stages, activeStageId);
     const nextEvent = pickDistinct(events, activeEventId);
+    const trackPool = SCENE_CATALOG.trackTypes.filter((t) =>
+      isTrackTypeAllowed(t, nextEvent, SCENE_CATALOG),
+    );
+    const tracks = trackPool.length > 0 ? trackPool : SCENE_CATALOG.trackTypes;
+    const nextTrack = pickDistinct(tracks, activeTrackId);
     const allowedFinIds = getAllowedFinaleIds(nextEvent, SCENE_CATALOG);
     const finalePool = SCENE_CATALOG.finales.filter((f) => allowedFinIds.includes(f.id));
     const finales = finalePool.length > 0 ? finalePool : SCENE_CATALOG.finales;
@@ -276,12 +287,13 @@ export function RemoteControllerView({
       {
         type: 'set-scene-combo',
         stageId: nextStage.id,
+        trackId: nextTrack.id,
         eventId: nextEvent.id,
         finaleId: nextFinale.id,
         ruleConfig: { ...nextEvent.defaultRuleConfig },
         finaleConfig: { ...nextFinale.defaultFinaleConfig },
       },
-      `${nextStage.name} · ${nextEvent.name} · ${nextFinale.name}`,
+      `${nextStage.name} · ${nextTrack.name} · ${nextEvent.name} · ${nextFinale.name}`,
     );
   };
 
@@ -602,6 +614,7 @@ export function RemoteControllerView({
                     </h2>
                     <div className="text-[11px] text-slate-400 truncate mt-0.5">
                       {activeStageMeta?.name ?? activeStageId} ·{' '}
+                      {activeTrackMeta?.name ?? activeTrackId} ·{' '}
                       {activeEventMeta?.name ?? activeEventId} ·{' '}
                       {activeFinaleMeta?.name ?? activeFinaleId}
                       {activeFinaleBinding === 'adaptive' ? ' · Adaptive rig' : ''}
@@ -643,6 +656,41 @@ export function RemoteControllerView({
                           }`}
                         >
                           {stage.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Track Type */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-300">Track</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {SCENE_CATALOG.trackTypes.map((tt) => {
+                      const active = activeTrackId === tt.id;
+                      const allowed = isTrackTypeAllowed(tt, activeEventMeta, SCENE_CATALOG);
+                      return (
+                        <button
+                          key={tt.id}
+                          type="button"
+                          data-testid={`remote-track-${tt.id}`}
+                          aria-pressed={active}
+                          disabled={!allowed}
+                          onClick={() =>
+                            void dispatchCommand(
+                              { type: 'set-scene-combo', trackId: tt.id },
+                              `Track: ${tt.name}`,
+                            )
+                          }
+                          className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-display font-bold truncate ${
+                            active
+                              ? 'bg-violet-600 border-violet-400 text-white cursor-pointer'
+                              : allowed
+                                ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800 cursor-pointer'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-600 cursor-not-allowed'
+                          }`}
+                        >
+                          {tt.name}
                         </button>
                       );
                     })}
@@ -948,7 +996,7 @@ export function RemoteControllerView({
                       <span>Auto</span>
                     </button>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {QUALITY_OPTIONS.map((opt) => {
                       const active = activeQuality === opt.id;
                       return (

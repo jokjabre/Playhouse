@@ -31,6 +31,8 @@ var _community_from_cache: bool = false
 
 var _filter_chips: Dictionary = {}
 var _filter_chip_list: Array[Control] = []
+var _car_size_chips: Dictionary = {}
+var _car_size_chip_list: Array[Control] = []
 var _top_controls: Array[Control] = []
 var _car_minus_btn: ToyboxWidgets.ToyButton = null
 var _car_count_label: Label = null
@@ -83,6 +85,7 @@ func bind_runtime(
 
 func refresh() -> void:
 	_update_chip_states()
+	_update_car_size_chips()
 	_update_car_count_stepper()
 	_update_community_bar_visibility()
 	if _active_filter_id == "community" and not _community_loaded and not _community_loading:
@@ -205,6 +208,7 @@ func _build_top_bar() -> PanelContainer:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
 
+	row.add_child(_build_car_size_chips())
 	row.add_child(_build_car_count_stepper())
 
 	_garage_cta_btn = ToyboxWidgets.ToyButton.make(
@@ -222,6 +226,8 @@ func _build_top_bar() -> PanelContainer:
 	_top_controls.clear()
 	for c in _filter_chip_list:
 		_top_controls.append(c)
+	for c in _car_size_chip_list:
+		_top_controls.append(c)
 	_top_controls.append(_car_minus_btn)
 	_top_controls.append(_car_plus_btn)
 	_top_controls.append(_garage_cta_btn)
@@ -229,6 +235,37 @@ func _build_top_bar() -> PanelContainer:
 		ToyboxWidgets.FocusHelper.wire_horizontal_row(_top_controls, true)
 
 	return bar
+
+
+func _build_car_size_chips() -> HBoxContainer:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+
+	var title := Label.new()
+	title.text = "Size"
+	title.add_theme_font_override("font", ToyboxTheme.get_font_extrabold())
+	title.add_theme_font_size_override("font_size", 17)
+	title.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
+	box.add_child(title)
+
+	_car_size_chips.clear()
+	_car_size_chip_list.clear()
+	var catalog := _get_catalog()
+	for cs in catalog.car_size_buckets:
+		if cs == null:
+			continue
+		var label_m := "%.2fm" % cs.width_meters if absf(cs.width_meters - snappedf(cs.width_meters, 0.1)) > 0.01 else "%.1fm" % cs.width_meters
+		var chip := ToyboxWidgets.ToyChip.make("%s %s" % [cs.name, label_m], ToyboxTheme.ACCENT_MINT)
+		chip.custom_minimum_size = Vector2(96.0, 44.0)
+		chip.add_theme_font_size_override("font_size", 13)
+		var cs_ref := cs
+		chip.pressed.connect(func() -> void:
+			_on_select_car_size(cs_ref)
+		)
+		box.add_child(chip)
+		_car_size_chips[cs.id] = chip
+		_car_size_chip_list.append(chip)
+	return box
 
 
 func _build_car_count_stepper() -> HBoxContainer:
@@ -592,6 +629,18 @@ func _apply_custom_slots(slots: Array, pack_name: String, saved_pack_id: String 
 	refresh()
 
 
+func _on_select_car_size(cs: SceneCatalogLoader.CarSizeBucketMeta) -> void:
+	if _director == null or _director.active_scene == null or cs == null:
+		return
+	var catalog := _get_catalog()
+	var next := SceneLoader.clone_scene(_director.active_scene)
+	next.overrides.erase("carWidthMeters")
+	var updated := SceneLoader.update_scene_toy_box(next, {"carSize": cs.id}, catalog)
+	_director.load_scene(updated)
+	toast_requested.emit("Car Size: %s (%.2fm)" % [cs.name, cs.width_meters])
+	refresh()
+
+
 func _on_step_car_count(delta: int) -> void:
 	if _director == null or _director.active_scene == null:
 		return
@@ -769,6 +818,14 @@ func _update_chip_states() -> void:
 		var chip := _filter_chips[fid] as ToyboxWidgets.ToyChip
 		if chip != null:
 			chip.set_active(fid == _active_filter_id)
+
+
+func _update_car_size_chips() -> void:
+	var active_size: String = _director.active_scene.car_size_bucket_id if (_director != null and _director.active_scene != null) else "classic"
+	for sid in _car_size_chips.keys():
+		var chip := _car_size_chips[sid] as ToyboxWidgets.ToyChip
+		if chip != null:
+			chip.set_active(str(sid) == active_size)
 
 
 func _update_car_count_stepper() -> void:

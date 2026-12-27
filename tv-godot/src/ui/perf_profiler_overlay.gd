@@ -2,7 +2,7 @@ class_name PerfProfilerOverlay extends Control
 ## Toggleable 10-foot Android TV Performance Profiler & Live A/B Diagnostic Bar.
 ## Hidden by default with zero runtime overhead when disabled. Lets TV users inspect
 ## FPS, frame-time percentiles, CPU/GPU breakdown, device hardware, and live A/B deltas
-## (e.g., Auto baseline vs 0.35x GPU fillrate test or TV-Low) directly on the TV screen.
+## (e.g., Auto baseline vs 0.35x GPU fillrate test or Low) directly on the TV screen.
 
 signal diagnostic_scale_changed(scale_override: float)
 signal quality_mode_selected(quality_mode: String)
@@ -29,13 +29,13 @@ const SCALE_LABELS: Array[String] = [
 	"Scale: 1.00x",
 ]
 
-const QUALITY_PRESETS: Array[String] = ["auto", "ultra", "high", "medium", "tv-low"]
+const QUALITY_PRESETS: Array[String] = ["auto", "ultra", "high", "medium", "low"]
 const QUALITY_LABELS: Array[String] = [
 	"Qual: Auto",
 	"Qual: Ultra GPU",
 	"Qual: High",
 	"Qual: Med",
-	"Qual: TV-Low",
+	"Qual: Low",
 ]
 
 var _stats: PerfProfilerStats = PerfProfilerStats.new()

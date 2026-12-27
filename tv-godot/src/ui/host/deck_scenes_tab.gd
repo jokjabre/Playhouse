@@ -405,9 +405,9 @@ func _build_scene_card(
 	var art := CardArtBadge.make_world(
 		sc.stage_id,
 		sc.lighting_mode,
-		sc.physics.visual_sky_color,
-		sc.physics.visual_ocean_color,
-		sc.physics.visual_track_color
+		sc.visuals.sky_color,
+		sc.visuals.surface_color,
+		str(sc.track_config.get("trackColor", "#E87A3E"))
 	)
 	var art_box := card.get_art_container()
 	art_box.add_child(art)

@@ -1,7 +1,7 @@
 class_name DeckTracksTab extends Control
-## ToyboxDeck Tracks tab: Length / Width / Elevation bucket chips,
-## instant Shuffle Track action, and responsive Track Styles ToyCard grid
-## with active-event compatibility badges.
+## ToyboxDeck Tracks tab: Length / Width (meters) / Elevation bucket chips,
+## instant Shuffle Track action, Track Type card grid, and responsive Track Styles
+## ToyCard grid with Event + Track Type compatibility badges.
 
 signal toast_requested(msg: String)
 
@@ -21,7 +21,9 @@ var _width_row: HFlowContainer = null
 var _elevation_row: HFlowContainer = null
 
 var _scroll: ScrollContainer = null
+var _types_grid: GridContainer = null
 var _styles_grid: GridContainer = null
+var _type_cards: Array[Control] = []
 var _style_cards: Array[Control] = []
 
 
@@ -53,12 +55,16 @@ func bind_runtime(director: ShowDirector) -> void:
 
 func refresh() -> void:
 	_sync_bucket_chips()
+	_rebuild_types_grid()
 	_rebuild_styles_grid()
 	_update_grid_columns()
 
 
 func focus_initial() -> void:
 	_wire_focus_neighbors()
+	if not _type_cards.is_empty():
+		ToyboxWidgets.FocusHelper.grab_first_focus(_type_cards)
+		return
 	if not _style_cards.is_empty():
 		ToyboxWidgets.FocusHelper.grab_first_focus(_style_cards)
 		return
@@ -77,13 +83,6 @@ func _build_ui() -> void:
 
 	root.add_child(_build_top_bar())
 
-	var header := Label.new()
-	header.text = "Track Styles"
-	header.add_theme_font_override("font", ToyboxTheme.get_font_extrabold())
-	header.add_theme_font_size_override("font_size", 24)
-	header.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
-	root.add_child(header)
-
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -98,12 +97,38 @@ func _build_ui() -> void:
 	margin.add_theme_constant_override("margin_bottom", 14)
 	_scroll.add_child(margin)
 
+	var content_vbox := VBoxContainer.new()
+	content_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_vbox.add_theme_constant_override("separation", 18)
+	margin.add_child(content_vbox)
+
+	var type_header := Label.new()
+	type_header.text = "Track Type"
+	type_header.add_theme_font_override("font", ToyboxTheme.get_font_extrabold())
+	type_header.add_theme_font_size_override("font_size", 24)
+	type_header.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
+	content_vbox.add_child(type_header)
+
+	_types_grid = GridContainer.new()
+	_types_grid.columns = MAX_COLUMNS
+	_types_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_types_grid.add_theme_constant_override("h_separation", 20)
+	_types_grid.add_theme_constant_override("v_separation", 16)
+	content_vbox.add_child(_types_grid)
+
+	var header := Label.new()
+	header.text = "Track Styles"
+	header.add_theme_font_override("font", ToyboxTheme.get_font_extrabold())
+	header.add_theme_font_size_override("font_size", 24)
+	header.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
+	content_vbox.add_child(header)
+
 	_styles_grid = GridContainer.new()
 	_styles_grid.columns = MAX_COLUMNS
 	_styles_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_styles_grid.add_theme_constant_override("h_separation", 20)
 	_styles_grid.add_theme_constant_override("v_separation", 20)
-	margin.add_child(_styles_grid)
+	content_vbox.add_child(_styles_grid)
 
 
 func _build_top_bar() -> PanelContainer:
@@ -200,8 +225,9 @@ func _populate_bucket_chips() -> void:
 	for wb in catalog.width_buckets:
 		if wb == null:
 			continue
-		var chip := ToyboxWidgets.ToyChip.make(wb.name, ToyboxTheme.ACCENT_MINT)
-		chip.custom_minimum_size = Vector2(102.0, 42.0)
+		var width_label := "%s %sm" % [wb.name, _format_meters_short(wb.default_meters)]
+		var chip := ToyboxWidgets.ToyChip.make(width_label, ToyboxTheme.ACCENT_MINT)
+		chip.custom_minimum_size = Vector2(126.0, 42.0)
 		var wb_ref := wb
 		chip.pressed.connect(func() -> void:
 			_on_select_width(wb_ref)
@@ -231,20 +257,102 @@ func _populate_bucket_chips() -> void:
 # Grid Population
 # ---------------------------------------------------------------------------
 
+func _rebuild_types_grid() -> void:
+	_clear_container(_types_grid)
+	_type_cards.clear()
+
+	var catalog := _get_catalog()
+	var active_type_id: String = _get_active_track_type_id()
+	var active_event_meta := catalog.get_event(_get_active_event_id())
+	var track_hex: String = _get_active_track_hex()
+
+	for tt in catalog.track_types:
+		if tt == null:
+			continue
+		var card := _build_track_type_card(tt, tt.id == active_type_id, active_event_meta, track_hex, catalog)
+		_types_grid.add_child(card)
+		_type_cards.append(card)
+		ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, card)
+
+	if is_inside_tree():
+		ToyboxWidgets.FocusHelper.wire_grid(_type_cards, _types_grid.columns, false)
+
+
+func _build_track_type_card(
+	tt: SceneCatalogLoader.TrackTypeMeta,
+	is_active: bool,
+	active_event_meta: SceneCatalogLoader.EventMeta,
+	track_hex: String,
+	catalog: SceneCatalogLoader.SceneCatalogData
+) -> ToyboxWidgets.ToyCard:
+	var card := ToyboxWidgets.ToyCard.new()
+	card.custom_minimum_size = Vector2(310.0, 224.0)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.set_selected(is_active)
+
+	var is_allowed: bool = EnvelopeResolver.is_track_type_allowed(tt, active_event_meta, catalog)
+	var event_name: String = active_event_meta.name if active_event_meta != null else "Event"
+
+	card.title_label.text = tt.name
+	if is_allowed:
+		card.subtitle_label.text = tt.subtitle if not tt.subtitle.is_empty() else "Track material & profile"
+	else:
+		card.subtitle_label.text = "Adapted for %s · %s" % [event_name, tt.subtitle]
+	card.subtitle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+	var art_hex: String = str(tt.default_track_config.get("trackColor", track_hex))
+	var art := CardArtBadge.make_track_type(tt.id, art_hex)
+	var art_box := card.get_art_container()
+	art_box.custom_minimum_size = Vector2(0, 118)
+	art_box.add_child(art)
+
+	var pill_margin := MarginContainer.new()
+	pill_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pill_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill_margin.add_theme_constant_override("margin_left", 10)
+	pill_margin.add_theme_constant_override("margin_right", 10)
+	pill_margin.add_theme_constant_override("margin_top", 10)
+	art_box.add_child(pill_margin)
+
+	var pill_row := HBoxContainer.new()
+	pill_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	pill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill_margin.add_child(pill_row)
+
+	if is_active:
+		pill_row.add_child(_make_pill("ACTIVE", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill_row.add_child(spacer)
+
+	if is_allowed:
+		var badge_text: String = tt.badge.to_upper() if not tt.badge.is_empty() else tt.cross_section.to_upper()
+		pill_row.add_child(_make_pill(badge_text, Color.WHITE, ToyboxTheme.INK_DARK))
+	else:
+		pill_row.add_child(_make_pill("ADAPTED (%s)" % event_name.to_upper(), ToyboxTheme.ACCENT_TANGERINE, Color.WHITE))
+
+	card.pressed.connect(func() -> void:
+		_on_select_track_type(tt)
+	)
+	return card
+
+
 func _rebuild_styles_grid() -> void:
 	_clear_container(_styles_grid)
 	_style_cards.clear()
 
 	var catalog := _get_catalog()
 	var active_style_id: String = _get_active_track_style_id()
-	var active_event_id: String = _get_active_event_id()
-	var active_event_meta := catalog.get_event(active_event_id)
+	var active_event_meta := catalog.get_event(_get_active_event_id())
+	var active_type_meta := catalog.get_track_type(_get_active_track_type_id())
 	var track_hex: String = _get_active_track_hex()
 
 	for style in catalog.track_styles:
 		if style == null:
 			continue
-		var card := _build_style_card(style, style.id == active_style_id, active_event_meta, track_hex, catalog)
+		var card := _build_style_card(style, style.id == active_style_id, active_event_meta, active_type_meta, track_hex, catalog)
 		_styles_grid.add_child(card)
 		_style_cards.append(card)
 		ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, card)
@@ -257,6 +365,7 @@ func _build_style_card(
 	style: SceneCatalogLoader.TrackStyleMeta,
 	is_active: bool,
 	active_event_meta: SceneCatalogLoader.EventMeta,
+	active_type_meta: SceneCatalogLoader.TrackTypeMeta,
 	track_hex: String,
 	catalog: SceneCatalogLoader.SceneCatalogData
 ) -> ToyboxWidgets.ToyCard:
@@ -265,14 +374,20 @@ func _build_style_card(
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.set_selected(is_active)
 
-	var is_allowed: bool = EnvelopeResolver.is_track_style_allowed(style.id, active_event_meta, catalog)
-	var event_name: String = active_event_meta.name if active_event_meta != null else "Event"
+	var event_allowed: bool = EnvelopeResolver.is_track_style_allowed(style.id, active_event_meta, catalog)
+	var type_allowed: bool = EnvelopeResolver.is_track_style_allowed_for_track(style.id, active_type_meta, catalog)
+	var is_allowed: bool = event_allowed and type_allowed
+	var blocker_name: String = ""
+	if not event_allowed:
+		blocker_name = active_event_meta.name if active_event_meta != null else "Event"
+	elif not type_allowed:
+		blocker_name = active_type_meta.name if active_type_meta != null else "Track Type"
 
 	card.title_label.text = style.name
 	if is_allowed:
 		card.subtitle_label.text = style.subtitle if not style.subtitle.is_empty() else "Track style"
 	else:
-		card.subtitle_label.text = "Coerced for %s · %s" % [event_name, style.subtitle]
+		card.subtitle_label.text = "Coerced for %s · %s" % [blocker_name, style.subtitle]
 	card.subtitle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 	var art := CardArtBadge.make_track(style.id, track_hex)
@@ -305,7 +420,7 @@ func _build_style_card(
 		var badge_text: String = style.badge.to_upper() if not style.badge.is_empty() else "COMPATIBLE"
 		pill_row.add_child(_make_pill(badge_text, Color.WHITE, ToyboxTheme.INK_DARK))
 	else:
-		pill_row.add_child(_make_pill("ADAPTED (%s)" % event_name.to_upper(), ToyboxTheme.ACCENT_TANGERINE, Color.WHITE))
+		pill_row.add_child(_make_pill("ADAPTED (%s)" % blocker_name.to_upper(), ToyboxTheme.ACCENT_TANGERINE, Color.WHITE))
 
 	card.pressed.connect(func() -> void:
 		_on_select_track_style(style)
@@ -322,8 +437,8 @@ func _on_select_length(lb: SceneCatalogLoader.LengthBucketMeta) -> void:
 		return
 	var catalog := _get_catalog()
 	var next := SceneLoader.clone_scene(_director.active_scene)
-	_erase_override_key(next, "customTrack", "lengthMeters")
-	var updated := SceneLoader.update_scene_toy_box(next, {"length": lb.id}, catalog)
+	_erase_override_key(next, "track", "lengthMeters")
+	var updated := SceneLoader.update_scene_track(next, {"length": lb.id}, catalog)
 	_director.load_scene(updated)
 	toast_requested.emit("Track Length: %s (%dm)" % [lb.name, lb.default_meters])
 	refresh()
@@ -334,10 +449,10 @@ func _on_select_width(wb: SceneCatalogLoader.WidthBucketMeta) -> void:
 		return
 	var catalog := _get_catalog()
 	var next := SceneLoader.clone_scene(_director.active_scene)
-	_erase_override_key(next, "physics", "trackLanes")
-	var updated := SceneLoader.update_scene_toy_box(next, {"width": wb.id}, catalog)
+	_erase_override_key(next, "track", "widthMeters")
+	var updated := SceneLoader.update_scene_track(next, {"width": wb.id}, catalog)
 	_director.load_scene(updated)
-	toast_requested.emit("Track Width: %s (%d lanes)" % [wb.name, wb.default_lanes])
+	toast_requested.emit("Track Width: %s (%sm)" % [wb.name, _format_meters_short(wb.default_meters)])
 	refresh()
 
 
@@ -346,10 +461,27 @@ func _on_select_elevation(em: SceneCatalogLoader.ElevationMeta) -> void:
 		return
 	var catalog := _get_catalog()
 	var next := SceneLoader.clone_scene(_director.active_scene)
-	_erase_override_key(next, "customTrack", "elevationProfile")
-	var updated := SceneLoader.update_scene_toy_box(next, {"elevation": em.id}, catalog)
+	_erase_override_key(next, "track", "elevationProfile")
+	var updated := SceneLoader.update_scene_track(next, {"elevation": em.id}, catalog)
 	_director.load_scene(updated)
 	toast_requested.emit("Elevation: %s" % em.name)
+	refresh()
+
+
+func _on_select_track_type(tt: SceneCatalogLoader.TrackTypeMeta) -> void:
+	if _director == null or _director.active_scene == null or tt == null:
+		return
+	var catalog := _get_catalog()
+	var updated := SceneLoader.update_scene_track(
+		_director.active_scene,
+		{
+			"id": tt.id,
+			"trackConfig": tt.default_track_config.duplicate(true),
+		},
+		catalog
+	)
+	_director.load_scene(updated)
+	toast_requested.emit("Track Type: %s" % tt.name)
 	refresh()
 
 
@@ -357,9 +489,9 @@ func _on_select_track_style(style: SceneCatalogLoader.TrackStyleMeta) -> void:
 	if _director == null or _director.active_scene == null or style == null:
 		return
 	var catalog := _get_catalog()
-	var updated := SceneLoader.update_scene_toy_box(
+	var updated := SceneLoader.update_scene_track(
 		_director.active_scene,
-		{"trackStyleId": style.id},
+		{"style": style.id},
 		catalog
 	)
 	_director.load_scene(updated)
@@ -422,6 +554,10 @@ func _update_grid_columns() -> void:
 	else:
 		avail_w = 1600.0
 	var cols: int = clampi(int(floor((avail_w + 20.0) / (MIN_CARD_WIDTH + 20.0))), 1, MAX_COLUMNS)
+	if _types_grid != null and _types_grid.columns != cols:
+		_types_grid.columns = cols
+		if is_inside_tree() and not _type_cards.is_empty():
+			ToyboxWidgets.FocusHelper.wire_grid(_type_cards, cols, false)
 	if _styles_grid.columns != cols:
 		_styles_grid.columns = cols
 		if is_inside_tree() and not _style_cards.is_empty():
@@ -431,6 +567,8 @@ func _update_grid_columns() -> void:
 func _wire_focus_neighbors() -> void:
 	if not is_inside_tree():
 		return
+	if _types_grid != null and not _type_cards.is_empty():
+		ToyboxWidgets.FocusHelper.wire_grid(_type_cards, _types_grid.columns, false)
 	if _styles_grid != null and not _style_cards.is_empty():
 		ToyboxWidgets.FocusHelper.wire_grid(_style_cards, _styles_grid.columns, false)
 
@@ -505,6 +643,12 @@ func _get_active_elevation_id() -> String:
 	return "downhill"
 
 
+func _get_active_track_type_id() -> String:
+	if _director != null and _director.active_scene != null and not _director.active_scene.track_type_id.is_empty():
+		return _director.active_scene.track_type_id
+	return SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
+
+
 func _get_active_track_style_id() -> String:
 	if _director != null and _director.active_scene != null:
 		return _director.active_scene.track_style_id
@@ -518,6 +662,16 @@ func _get_active_event_id() -> String:
 
 
 func _get_active_track_hex() -> String:
-	if _director != null and _director.active_scene != null and _director.active_scene.physics != null:
-		return _director.active_scene.physics.visual_track_color
+	if _director != null and _director.active_scene != null:
+		var tc: Dictionary = _director.active_scene.track_config
+		if tc.has("trackColor") and tc["trackColor"] is String:
+			var s := str(tc["trackColor"]).strip_edges()
+			if not s.is_empty():
+				return s
 	return "#E87A3E"
+
+
+static func _format_meters_short(val: float) -> String:
+	if is_equal_approx(val, roundf(val)):
+		return "%d" % int(roundf(val))
+	return "%.1f" % val

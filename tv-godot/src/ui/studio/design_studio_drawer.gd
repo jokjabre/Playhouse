@@ -422,11 +422,14 @@ func _apply_non_structural_scene(next_scene: SceneTypes.SceneData) -> void:
 	var prev_cam := cur.camera_mode
 	var prev_siren := cur.siren_mode
 	var prev_lights := cur.emergency_lights_enabled
+	var track_cfg_changed := cur.track_config != next_scene.track_config
 
 	cur.toy_box = next_scene.toy_box.duplicate(true) if next_scene.toy_box is Dictionary else next_scene.toy_box
 	cur.overrides = next_scene.overrides.duplicate(true)
 	cur.custom_camera = SceneTypes.CustomCameraRigData.new().from_dict(next_scene.custom_camera.to_dict())
 
+	if track_cfg_changed:
+		_director.set_track_config(next_scene.track_config.duplicate(true), false)
 	if prev_cam != next_scene.camera_mode or (next_scene.camera_mode == "custom" and _director.use_drive_camera):
 		_director.set_camera_mode(next_scene.camera_mode)
 	if prev_siren != next_scene.siren_mode or prev_lights != next_scene.emergency_lights_enabled:

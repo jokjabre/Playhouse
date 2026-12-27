@@ -2,11 +2,11 @@ class_name TvPerfScaler extends Node
 ## One-shot 3D performance calibrator for Android TV & Web smoothness.
 ## When no saved quality tier exists ("auto"), starts at High (level 0, scale 1.0),
 ## waits WARMUP_SEC, evaluates a single EVAL_WINDOW_SEC window, steps down at most twice
-## (high -> medium -> tv-low) if frame rate or hitch count fails thresholds, then locks
+## (high -> medium -> low) if frame rate or hitch count fails thresholds, then locks
 ## in the decided tier, disables _process(false) permanently, and emits calibration_locked.
 
 const SCALE_LEVELS: PackedFloat32Array = [1.0, 0.85, 0.75, 0.48, 1.25]
-const CALIBRATION_TIERS: Array[String] = ["high", "medium", "tv-low"]
+const CALIBRATION_TIERS: Array[String] = ["high", "medium", "low"]
 const CALIBRATION_LEVELS: PackedInt32Array = [0, 1, 3]
 
 const WARMUP_SEC: float = 2.5
@@ -120,8 +120,8 @@ static func normalize_quality_mode(raw_mode: String) -> String:
 	var clean: String = raw_mode.strip_edges().to_lower()
 	if clean == "auto":
 		return "auto"
-	if clean == "tv-low" or clean == "low" or clean == "ultra-low" or clean == "software":
-		return "tv-low"
+	if clean == "low" or clean == "ultra-low" or clean == "software":
+		return "low"
 	if clean == "medium" or clean == "balanced" or clean == "performance":
 		return "medium"
 	if clean == "high":
@@ -306,7 +306,7 @@ func reset() -> void:
 
 
 ## Advances one-shot calibration timers and locks the winning quality tier once stable
-## or after stepping down at most twice (high -> medium -> tv-low).
+## or after stepping down at most twice (high -> medium -> low).
 func step_frame_delta(dt: float) -> float:
 	if _calibrated or _calibration_paused or dt <= 0.0:
 		return _current_scale

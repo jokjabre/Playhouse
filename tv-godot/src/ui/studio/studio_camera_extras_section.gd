@@ -36,6 +36,7 @@ const CAMERA_SLIDERS: Array[Dictionary] = [
 
 const PILLAR_SPECS: Array[Dictionary] = [
 	{"id": SurpriseMix.PILLAR_STAGE, "label": "Stage", "color": ToyboxTheme.ACCENT_MINT},
+	{"id": SurpriseMix.PILLAR_TRACK, "label": "Track", "color": ToyboxTheme.ACCENT_GRAPE},
 	{"id": SurpriseMix.PILLAR_EVENT, "label": "Event", "color": ToyboxTheme.ACCENT_RED},
 	{"id": SurpriseMix.PILLAR_TOYBOX, "label": "Toy Box", "color": ToyboxTheme.ACCENT_TANGERINE},
 	{"id": SurpriseMix.PILLAR_CAMERA, "label": "Camera", "color": ToyboxTheme.ACCENT_SKY},
@@ -48,6 +49,7 @@ var _syncing: bool = false
 
 var _locked_pillars: Dictionary = {
 	SurpriseMix.PILLAR_STAGE: false,
+	SurpriseMix.PILLAR_TRACK: false,
 	SurpriseMix.PILLAR_EVENT: false,
 	SurpriseMix.PILLAR_TOYBOX: false,
 	SurpriseMix.PILLAR_CAMERA: false,

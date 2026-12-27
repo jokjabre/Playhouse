@@ -141,9 +141,9 @@ class CourseRequest extends RefCounted:
 	var min_length: float = 120.0
 	var max_length: float = 1000.0
 	var min_length_override: float = -1.0
-	var min_lanes: int = 1
-	var max_lanes: int = 10
-	var preferred_lanes: int = -1
+	var min_width_meters: float = 1.4
+	var max_width_meters: float = 16.0
+	var preferred_width_meters: float = -1.0
 	var elevation_profile: String = "downhill"
 	var resolved_style_id: String = "mixed"
 	var build_finale_spur: bool = true
@@ -153,9 +153,9 @@ class CourseRequest extends RefCounted:
 		min_length = 120.0
 		max_length = 1000.0
 		min_length_override = -1.0
-		min_lanes = 1
-		max_lanes = 10
-		preferred_lanes = -1
+		min_width_meters = 1.4
+		max_width_meters = 16.0
+		preferred_width_meters = -1.0
 		elevation_profile = "downhill"
 		resolved_style_id = "mixed"
 		build_finale_spur = true

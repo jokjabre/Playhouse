@@ -1,5 +1,5 @@
 class_name ShowDirector extends RefCounted
-## Top-level TV show lifecycle director coordinating active v5 SceneData, TrackCourseData,
+## Top-level TV show lifecycle director coordinating active v6 SceneData, TrackCourseData,
 ## racers, 120 Hz FixedStep physics, CameraDirector/CameraModes, EventRuleRegistry,
 ## FinaleControllerRegistry, EnvelopeResolver, and RemoteReceiver commands.
 
@@ -18,7 +18,7 @@ signal sound_pack_changed(sound_pack: String)
 signal quality_mode_changed(quality_mode: String)
 signal drive_mode_changed(drive_mode: String)
 signal drive_camera_mode_changed(drive_camera_mode: String)
-signal visuals_changed(physics_config: SceneTypes.PhysicsConfigData, lighting_mode: String)
+signal visuals_changed(visuals: SceneTypes.VisualsConfigData, track_config: Dictionary, lighting_mode: String)
 signal garage_entered(car: SimTypes.CarCustomizationData, view_state: Dictionary)
 signal garage_car_updated(car: SimTypes.CarCustomizationData)
 signal garage_view_changed(view_state: Dictionary)
@@ -249,13 +249,45 @@ func set_scene_combo(combo_dict: Dictionary) -> bool:
 			active_scene.finale_config = next_finale_cfg
 			changed = true
 
+	var raw_track_id: Variant = SceneLoader._pick(combo_dict, "trackId", "track_id", null)
+	if raw_track_id is String:
+		var clean_track := SceneLoader._to_clean_string(raw_track_id, "", 32)
+		if not clean_track.is_empty() and scene_catalog.has_track_type(clean_track):
+			has_valid_key = true
+			if active_scene.track_type_id != clean_track:
+				active_scene.track_type_id = clean_track
+				var tt_meta := scene_catalog.get_track_type(clean_track)
+				if tt_meta != null:
+					active_scene.track_config = tt_meta.default_track_config.duplicate(true)
+				changed = true
+
+	var raw_track_style: Variant = SceneLoader._pick(combo_dict, "trackStyleId", "track_style_id", null)
+	if raw_track_style is String:
+		var clean_style := SceneLoader._to_clean_string(raw_track_style, "", 32)
+		if not clean_style.is_empty() and (clean_style == "custom" or scene_catalog.has_track_style(clean_style)):
+			has_valid_key = true
+			if active_scene.track_style_id != clean_style:
+				active_scene.track_style_id = clean_style
+				changed = true
+
+	var raw_track_cfg: Variant = SceneLoader._pick(combo_dict, "trackConfig", "track_config", null)
+	if raw_track_cfg is Dictionary:
+		has_valid_key = true
+		var merged_tc := active_scene.track_config.duplicate(true)
+		var patch_tc := raw_track_cfg as Dictionary
+		for k in patch_tc.keys():
+			merged_tc[k] = patch_tc[k]
+		if active_scene.track_config != merged_tc:
+			active_scene.track_config = merged_tc
+			changed = true
+
 	if not has_valid_key or not changed:
 		return false
 
 	active_scene = SceneLoader.resolve_scene(active_scene, scene_catalog)
 	if lighting_updated:
 		lighting_changed.emit(active_scene.lighting_mode)
-		visuals_changed.emit(active_scene.physics, active_scene.lighting_mode)
+		visuals_changed.emit(active_scene.visuals, active_scene.track_config, active_scene.lighting_mode)
 	scene_combo_changed.emit(
 		active_scene.stage_id,
 		active_scene.event_id,
@@ -320,6 +352,7 @@ func reset_round(new_seed: Variant = null) -> void:
 
 	var active_event_meta := scene_catalog.get_event(active_resolved_envelope.event_id)
 	var active_stage_meta := scene_catalog.get_stage(active_resolved_envelope.stage_id)
+	var active_track_type_meta := scene_catalog.get_track_type(active_resolved_envelope.track_type_id)
 	var active_style_meta := scene_catalog.get_track_style(active_resolved_envelope.track_style_id)
 
 	var bp_id := active_resolved_envelope.stage_id if blueprint_registry.has_blueprint(active_resolved_envelope.stage_id) else SceneCatalogLoader.DEFAULT_STAGE_ID
@@ -330,9 +363,9 @@ func reset_round(new_seed: Variant = null) -> void:
 	_course_req.topology = active_resolved_envelope.topology
 	_course_req.min_length = active_resolved_envelope.min_length
 	_course_req.max_length = active_resolved_envelope.max_length
-	_course_req.min_lanes = active_resolved_envelope.min_lanes
-	_course_req.max_lanes = active_resolved_envelope.max_lanes
-	_course_req.preferred_lanes = active_resolved_envelope.track_lanes
+	_course_req.min_width_meters = active_resolved_envelope.min_width_meters
+	_course_req.max_width_meters = active_resolved_envelope.max_width_meters
+	_course_req.preferred_width_meters = active_resolved_envelope.width_meters
 	_course_req.elevation_profile = active_resolved_envelope.elevation_profile
 	_course_req.resolved_style_id = active_resolved_envelope.track_style_id
 	if active_rule_set != null:
@@ -350,19 +383,27 @@ func reset_round(new_seed: Variant = null) -> void:
 		else null
 	)
 
+	var resolved_rail_h: float = (
+		active_scene.custom_track.rail_height_meters
+		if active_scene.custom_track != null
+		else (active_track_type_meta.default_rail_height_meters if active_track_type_meta != null else 0.87)
+	)
 	course = TrackGenerator.resolve_course(
 		active_resolved_envelope.track_style_id,
 		"random",
 		current_seed,
 		endless_stage,
-		active_resolved_envelope.track_lanes,
+		active_resolved_envelope.width_meters,
 		active_scene.custom_track,
 		active_blueprint,
 		_course_req.topology,
 		finale_endcap,
 		_course_req.min_length,
 		_course_req.max_length,
-		_course_req.elevation_profile
+		_course_req.elevation_profile,
+		active_resolved_envelope.track_type_id,
+		resolved_rail_h,
+		active_resolved_envelope.car_width_meters
 	)
 
 	var is_custom_fleet := active_scene.fleet_id == "custom" and not active_scene.custom_fleet_slots.is_empty()
@@ -423,6 +464,8 @@ func reset_round(new_seed: Variant = null) -> void:
 	_cam_interp.interp_alpha = 1.0
 
 	_auto_camera_bias.reset()
+	if active_track_type_meta != null:
+		_auto_camera_bias.multiply_from_dict(active_track_type_meta.auto_camera_bias)
 	if active_style_meta != null:
 		_auto_camera_bias.multiply_from_dict(active_style_meta.auto_camera_bias)
 	if active_stage_meta != null:
@@ -722,7 +765,6 @@ func set_sim_speed(speed: float) -> void:
 		return
 	var clamped := SceneCatalogLoader.clamp_sim_speed(speed, active_scene.sim_speed)
 	active_scene.sim_speed = clamped
-	active_scene.physics.sim_speed = clamped
 	_publish_remote_state()
 
 
@@ -735,7 +777,7 @@ func set_lighting_mode(mode: String) -> void:
 		scene_catalog = SceneCatalogLoader.load_catalog()
 	active_scene = SceneLoader.apply_lighting_mode_theme(active_scene, mode, scene_catalog)
 	lighting_changed.emit(active_scene.lighting_mode)
-	visuals_changed.emit(active_scene.physics, active_scene.lighting_mode)
+	visuals_changed.emit(active_scene.visuals, active_scene.track_config, active_scene.lighting_mode)
 	_publish_remote_state()
 
 
@@ -927,11 +969,89 @@ func set_physics_config(raw_phys: Dictionary) -> bool:
 	var merged := active_scene.physics.to_dict()
 	for k in raw_phys.keys():
 		merged[k] = raw_phys[k]
+	var prev_prevent_fall: bool = active_scene.physics.prevent_fall_off_track
 	var sanitized := PhysicsConfig.sanitize_dict(merged)
 	active_scene.physics = sanitized
-	active_scene.sim_speed = sanitized.sim_speed
-	active_scene.lighting_mode = sanitized.lighting_mode
-	visuals_changed.emit(active_scene.physics, active_scene.lighting_mode)
+	if active_scene.overrides is Dictionary:
+		var ov_phys: Dictionary = (active_scene.overrides.get("physics", {}) as Dictionary).duplicate(true) if active_scene.overrides.get("physics", null) is Dictionary else {}
+		for k in raw_phys.keys():
+			if k in ["gravity", "carWeight", "rollingResistance", "airDrag", "downforce", "crestGrip", "lateralDamping", "sideSlideScale", "edgeAvoidance", "bounceRestitution", "angularDamping", "flipPrevention", "railVaultThreshold", "preventFallOffTrack", "rubberBanding", "minCarSpeed"]:
+				ov_phys[k] = sanitized.to_dict().get(k, raw_phys[k])
+		active_scene.overrides["physics"] = ov_phys
+	if sanitized.prevent_fall_off_track != prev_prevent_fall:
+		visuals_changed.emit(active_scene.visuals, active_scene.track_config, active_scene.lighting_mode)
+	return true
+
+
+func set_visuals_config(raw_visuals: Dictionary) -> bool:
+	if active_scene == null or raw_visuals.is_empty():
+		return false
+	var base := active_scene.visuals if active_scene.visuals != null else SceneTypes.VisualsConfigData.new()
+	var merged := base.to_dict()
+	for k in raw_visuals.keys():
+		merged[k] = raw_visuals[k]
+	var sanitized := PhysicsConfig.sanitize_visuals_dict(merged)
+	active_scene.visuals = sanitized
+	var ov_vis: Dictionary = (active_scene.overrides.get("visuals", {}) as Dictionary).duplicate(true) if active_scene.overrides.get("visuals", null) is Dictionary else {}
+	var clean_dict := sanitized.to_dict()
+	for k in raw_visuals.keys():
+		if clean_dict.has(k):
+			ov_vis[k] = clean_dict[k]
+	active_scene.overrides["visuals"] = ov_vis
+	visuals_changed.emit(active_scene.visuals, active_scene.track_config, active_scene.lighting_mode)
+	return true
+
+
+func set_track_config(raw_track: Dictionary, force_rebuild: bool = false) -> bool:
+	if active_scene == null or raw_track.is_empty():
+		return false
+	if scene_catalog == null:
+		scene_catalog = SceneCatalogLoader.load_catalog()
+
+	var structural_changed := force_rebuild
+	var visuals_dirty := false
+
+	var structural_keys := ["id", "style", "length", "width", "elevation", "widthMeters", "lengthMeters", "railHeightMeters", "elevationProfile", "slopes", "straights", "hills", "jumps", "loops", "turns", "helixes", "narrowings", "holes", "brokenTrack", "carWidthMeters"]
+	for k in raw_track.keys():
+		var ks := str(k)
+		if ks in structural_keys:
+			structural_changed = true
+		else:
+			visuals_dirty = true
+
+	var next_track_cfg := active_scene.track_config.duplicate(true)
+	var ov_track: Dictionary = (active_scene.overrides.get("track", {}) as Dictionary).duplicate(true) if active_scene.overrides.get("track", null) is Dictionary else {}
+	var pillar_patch := {}
+
+	for k in raw_track.keys():
+		var ks := str(k)
+		var v: Variant = raw_track[k]
+		if ks in ["id", "style", "length", "width", "elevation"]:
+			pillar_patch[ks] = v
+		elif ks == "carWidthMeters":
+			active_scene.overrides["carWidthMeters"] = TrackGeometry.clamp_car_width(float(v))
+		elif ks in ["widthMeters", "lengthMeters", "railHeightMeters", "elevationProfile", "slopes", "straights", "hills", "jumps", "loops", "turns", "helixes", "narrowings", "holes", "brokenTrack"]:
+			ov_track[ks] = v
+			if ks == "railHeightMeters":
+				next_track_cfg["railHeightMeters"] = clampf(float(v), SceneCatalogLoader.MIN_RAIL_HEIGHT_M, SceneCatalogLoader.MAX_RAIL_HEIGHT_M)
+		else:
+			next_track_cfg[ks] = v
+
+	active_scene.track_config = next_track_cfg
+	if not ov_track.is_empty():
+		active_scene.overrides["track"] = ov_track
+	if not pillar_patch.is_empty():
+		pillar_patch["trackConfig"] = next_track_cfg
+		active_scene = SceneLoader.update_scene_track(active_scene, pillar_patch, scene_catalog)
+	elif structural_changed:
+		active_scene = SceneLoader.resolve_scene(active_scene, scene_catalog)
+
+	if structural_changed:
+		if not in_garage:
+			reset_round()
+		_publish_remote_state()
+	elif visuals_dirty:
+		visuals_changed.emit(active_scene.visuals, active_scene.track_config, active_scene.lighting_mode)
 	return true
 
 
@@ -1407,6 +1527,7 @@ func get_remote_room_state(now_ms: int = -1) -> SceneTypes.RemoteRoomStateData:
 		s.active_scene_name = active_scene.name
 		s.active_scene_id = active_scene.id
 		s.stage_id = active_scene.stage_id
+		s.track_id = active_scene.track_type_id
 		s.event_id = active_scene.event_id
 		s.finale_id = active_scene.finale_id
 		s.fleet_id = active_scene.fleet_id
@@ -1452,7 +1573,7 @@ func _step_active_simulation(frame_dt: float) -> void:
 	if active_rule_set != null:
 		active_rule_set.step_pacing(_rule_ctx)
 
-	if course.is_endless_demo:
+	if course.is_endless():
 		_step_endless_stream()
 
 	_finale_runtime_ctx.dt = frame_dt

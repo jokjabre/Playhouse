@@ -1,4 +1,4 @@
-# Playhouse Remote Protocol (`remote_rooms/{roomCode}`) — v5
+# Playhouse Remote Protocol (`remote_rooms/{roomCode}`) — v6
 
 This document defines the serverless Firestore wire protocol shared between:
 - **TV / Display Hosts:** Root PWA (`src/cloud/remoteChannel.ts`) and Godot 4.4 Android TV app (`tv-godot/`)
@@ -77,16 +77,17 @@ Authorization: Bearer {idToken}
 
 ---
 
-## 5. `RemoteRoomState` Schema (v5)
+## 5. `RemoteRoomState` Schema (v6)
 
 Exact fields (matching `src/types/index.ts`):
 
 | Field | Type | Values / Range | Description |
 | :--- | :--- | :--- | :--- |
 | `roomCode` | `string` | 6-char uppercase code | Active room code. |
-| `activeSceneName` | `string` | e.g. `"Rainbow Ocean Splash"` | Display name of the active v5 `Scene`. |
-| `activeSceneId` | `string` | e.g. `"builtin-tv-rainbow"` | ID of the active v5 `Scene`. |
+| `activeSceneName` | `string` | e.g. `"Rainbow Ocean Splash"` | Display name of the active v6 `Scene`. |
+| `activeSceneId` | `string` | e.g. `"builtin-tv-rainbow"` | ID of the active v6 `Scene`. |
 | `stageId` | `string` | Catalog stage ID (default `"over-sea"`) | Active scene Stage ID. |
+| `trackId` | `string` *(optional)* | Catalog track type ID (default `"toy-plastic"`) | Active Track Type ID (5th pillar). |
 | `eventId` | `string` | Catalog event ID (`"race"` \| `"show"` \| `"circuit"` \| `"endless"` \| `"pursuit"`) | Active Event ID. |
 | `finaleId` | `string` | Catalog finale ID (`"water-splash"` \| `"photoshoot-stop"` \| `"shelf-slot"` \| `"none"`) | Active Finale ID. |
 | `fleetId` | `string` | Catalog fleet ID or `"custom"` | Active fleet pack ID. |
@@ -97,20 +98,20 @@ Exact fields (matching `src/types/index.ts`):
 | `simSpeed` | `number` | `0.25 .. 1.5` | Normalized playback speed multiplier (`1.0` = Normal). |
 | `autoVariety` | `boolean` | `true` \| `false` | Whether auto-variety scene/track cycling is enabled. |
 | `soundPack` | `string` *(optional)* | Catalog sound pack ID (default `"plastic-toy"`) | Active audio pack. |
-| `graphicsQuality` | `string` *(optional)* | `"auto"` \| `"tv-low"` \| `"medium"` \| `"high"` | Active graphics quality setting. |
+| `graphicsQuality` | `string` *(optional)* | `"auto"` \| `"low"` \| `"medium"` \| `"high"` \| `"ultra"` | Active graphics quality setting. |
 | `isPaused` | `boolean` | `true` \| `false` | Whether simulation playback is currently paused. |
 | `updatedAt` | `number` | Unix epoch ms | Timestamp of this state snapshot. |
 
 ---
 
-## 6. `RemoteCommand` Variants (v5)
+## 6. `RemoteCommand` Variants (v6)
 
 Every command object carries a unique non-empty `id: string` and a `type` discriminator:
 
 | `type` | Payload Fields | Description |
 | :--- | :--- | :--- |
-| `'load-scene'` | `scene: Scene` | Load a full v5 `Scene` conforming to `tv-godot/assets/contracts/scene.schema.json`. |
-| `'set-scene-combo'` | `stageId?: string`, `lighting?: "day" \| "sunset" \| "night"`, `eventId?: string`, `finaleId?: string`, `ruleConfig?: object`, `finaleConfig?: object` | Atomically update any subset of the active Scene's Stage, Event, and Finale axes and trigger a single round rebuild. |
+| `'load-scene'` | `scene: Scene` | Load a full v6 `Scene` conforming to `tv-godot/assets/contracts/scene.schema.json`. |
+| `'set-scene-combo'` | `stageId?: string`, `lighting?: "day" \| "sunset" \| "night"`, `trackId?: string`, `eventId?: string`, `finaleId?: string`, `ruleConfig?: object`, `finaleConfig?: object` | Atomically update any subset of the active Scene's Stage, Track, Event, and Finale axes and trigger a single round rebuild. |
 | `'set-siren'` | `sirenMode: "off" \| "smart" \| "continuous"`, `emergencyLightsEnabled?: boolean` | Set siren mode (and optionally toggle emergency lights). |
 | `'set-camera'` | `cameraMode: "auto" \| "tv" \| "chase" \| "front" \| "flyby" \| "hood" \| "custom"` | Switch active camera mode. |
 | `'set-speed'` | `simSpeed: number` (`0.25..1.5`) | Adjust normalized simulation playback speed (`0.25×` Toddler to `1.5×` Turbo). |
@@ -121,7 +122,7 @@ Every command object carries a unique non-empty `id: string` and a `type` discri
 | `'pulse-siren'` | *(none)* | Trigger a short emergency siren & flash burst. |
 | `'next-scene'` | *(none)* | Advance to the next scene in the TV host's catalog. |
 | `'set-sound-pack'` | `soundPack: string` | Switch the active pre-baked audio pack on the TV host. |
-| `'set-quality'` | `quality: "auto" \| "tv-low" \| "medium" \| "high"` | Switch the graphics quality profile on the TV host. |
+| `'set-quality'` | `quality: "auto" \| "low" \| "medium" \| "high" \| "ultra"` | Switch the graphics quality profile on the TV host. |
 
 ### Command Conventions
 
@@ -178,6 +179,7 @@ https://firestore.googleapis.com/v1/projects/{projectId}/databases/(default)/doc
           "activeSceneName": { "stringValue": "Rainbow Ocean Splash" },
           "activeSceneId": { "stringValue": "builtin-tv-rainbow" },
           "stageId": { "stringValue": "over-sea" },
+          "trackId": { "stringValue": "toy-plastic" },
           "eventId": { "stringValue": "race" },
           "finaleId": { "stringValue": "water-splash" },
           "fleetId": { "stringValue": "rainbow" },

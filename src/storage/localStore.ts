@@ -8,7 +8,7 @@ const FAVORITE_SCENE_IDS_KEY = 'playhouse-favorite-scenes-v5';
 const GRAPHICS_QUALITY_KEY = 'playhouse-graphics-quality-v1';
 const FPS_CAP_KEY = 'playhouse-fps-cap-v1';
 
-const VALID_GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['ultra', 'high', 'medium', 'tv-low'];
+const VALID_GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['ultra', 'high', 'medium', 'low'];
 
 export function normalizeFpsCap(raw: number): FpsCapSetting {
   if (!Number.isFinite(raw) || raw <= 0) return 0;

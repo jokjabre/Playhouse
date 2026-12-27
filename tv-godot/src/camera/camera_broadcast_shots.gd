@@ -166,8 +166,8 @@ func _sample_lookahead_features(
 		return
 
 	var total_len: float = maxf(1.0, course.total_length)
-	_feat_is_start = (not course.is_endless_demo) and focus_s < 28.0
-	_feat_is_finish_approach = (not course.is_endless_demo) and (not course.is_closed_loop) and (total_len - focus_s) < 32.0
+	_feat_is_start = (not course.is_endless()) and focus_s < 28.0
+	_feat_is_finish_approach = (not course.is_endless()) and (not course.is_closed_loop) and (total_len - focus_s) < 32.0
 
 	if ctx.director != null and ctx.director.jump_blend > 0.25:
 		_feat_has_jump = true
@@ -691,7 +691,7 @@ static func _is_flyby_terminal_focus(
 	if (
 		active_course != null
 		and not active_course.is_closed_loop
-		and not active_course.is_endless_demo
+		and not active_course.is_endless()
 		and (active_course.total_length - focus_s) <= 16.0
 	):
 		return true

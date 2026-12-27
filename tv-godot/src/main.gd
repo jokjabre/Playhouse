@@ -907,19 +907,26 @@ func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
 	_pause_visual_dirty = true
 	var scene := _director.active_scene
 	var physics_cfg: SceneTypes.PhysicsConfigData = scene.physics if scene != null else null
+	var visuals_cfg: SceneTypes.VisualsConfigData = scene.visuals if scene != null else null
+	var track_cfg: Dictionary = scene.track_config if scene != null else {}
 	var lighting_mode: String = scene.lighting_mode if scene != null else "day"
 	var stage_id: String = scene.stage_id if (scene != null and not scene.stage_id.is_empty()) else SceneCatalogLoader.DEFAULT_STAGE_ID
+	var car_width_m: float = course.car_width_meters if course != null else (scene.car_width_meters if scene != null else TrackGeometry.BASE_CAR_WIDTH_M)
+	var active_bp: LocationBlueprint.LocationSpatialBlueprint = _director.get_active_blueprint() if _director != null else null
+	var ctrl: FinaleController = _director.get_active_finale_controller() if _director != null else null
+	var binding: String = _director.get_active_finale_binding() if _director != null else FinaleTypes.BINDING_NATIVE
+	var endcap: FinaleTypes.FinaleEndcapSpec = ctrl.get_endcap_spec(binding) if ctrl != null else null
 
 	_ensure_environment_for_stage(stage_id)
 	_sim_fx.refresh_emergency_siren_cache(racers)
 
 	if _environment != null:
-		_environment.setup_environment(course, lighting_mode, physics_cfg)
+		_environment.setup_environment(course, lighting_mode, visuals_cfg)
 	if _track_renderer != null:
-		_track_renderer.setup_course(course, physics_cfg, lighting_mode)
+		_track_renderer.setup_course(course, visuals_cfg, track_cfg, physics_cfg, lighting_mode, active_bp, false, endcap)
 		_track_renderer.set_start_countdown_state(3, true)
 	if _car_renderer != null:
-		_car_renderer.setup_pack(racers, physics_cfg, lighting_mode)
+		_car_renderer.setup_pack(racers, visuals_cfg, lighting_mode, car_width_m)
 	if _particle_pool != null:
 		_particle_pool.clear()
 	_rebuild_finale_rig_and_physics_bridge(course, scene, lighting_mode)
@@ -960,24 +967,34 @@ func _rebuild_finale_rig_and_physics_bridge(
 
 
 func _on_lighting_changed(lighting_mode: String) -> void:
-	var cfg: SceneTypes.PhysicsConfigData = _director.active_scene.physics if _director.active_scene != null else null
-	_apply_live_visuals(cfg, lighting_mode)
+	var vis: SceneTypes.VisualsConfigData = _director.active_scene.visuals if _director.active_scene != null else null
+	var track_cfg: Dictionary = _director.active_scene.track_config if _director.active_scene != null else {}
+	_apply_live_visuals(vis, track_cfg, lighting_mode)
 	if _host_shell != null:
 		_host_shell.refresh_hud()
 
 
-func _on_visuals_changed(physics_cfg: SceneTypes.PhysicsConfigData, lighting_mode: String) -> void:
-	_apply_live_visuals(physics_cfg, lighting_mode)
+func _on_visuals_changed(
+	visuals: SceneTypes.VisualsConfigData,
+	track_config: Dictionary,
+	lighting_mode: String
+) -> void:
+	_apply_live_visuals(visuals, track_config, lighting_mode)
 
 
-func _apply_live_visuals(cfg: SceneTypes.PhysicsConfigData, lighting_mode: String) -> void:
+func _apply_live_visuals(
+	visuals: SceneTypes.VisualsConfigData,
+	track_config: Dictionary,
+	lighting_mode: String
+) -> void:
 	_pause_visual_dirty = true
+	var physics_cfg: SceneTypes.PhysicsConfigData = _director.active_scene.physics if (_director != null and _director.active_scene != null) else null
 	if _environment != null:
-		_environment.apply_lighting(lighting_mode, cfg)
+		_environment.apply_lighting(lighting_mode, visuals)
 	if _track_renderer != null:
-		_track_renderer.apply_visuals(cfg, lighting_mode)
+		_track_renderer.apply_visuals(visuals, track_config, lighting_mode, physics_cfg)
 	if _car_renderer != null:
-		_car_renderer.apply_visuals(cfg, lighting_mode)
+		_car_renderer.apply_visuals(visuals, lighting_mode)
 
 
 func _teardown_race_world() -> void:
@@ -1006,15 +1023,14 @@ func _teardown_race_world() -> void:
 		_sound_engine.silence_continuous()
 
 
-func _build_showroom_physics_cfg(lighting_mode: String) -> SceneTypes.PhysicsConfigData:
-	var cfg := SceneTypes.PhysicsConfigData.new()
-	cfg.lighting_mode = lighting_mode
-	cfg.visual_sun_intensity = 0.92 if lighting_mode == "day" else 0.55
-	cfg.visual_ambient_intensity = 1.05 if lighting_mode == "day" else 0.72
-	cfg.visual_car_clearcoat = 0.85
-	cfg.visual_car_metalness = 0.25
-	cfg.visual_car_roughness = 0.24
-	return cfg
+func _build_showroom_visuals(lighting_mode: String) -> SceneTypes.VisualsConfigData:
+	var vis := SceneTypes.VisualsConfigData.new()
+	vis.sun_intensity = 0.92 if lighting_mode == "day" else 0.55
+	vis.ambient_intensity = 1.05 if lighting_mode == "day" else 0.72
+	vis.car_clearcoat = 0.85
+	vis.car_metalness = 0.25
+	vis.car_roughness = 0.24
+	return vis
 
 
 func _on_garage_entered(_car: SimTypes.CarCustomizationData, view_state: Dictionary) -> void:
@@ -1036,8 +1052,8 @@ func _on_garage_entered(_car: SimTypes.CarCustomizationData, view_state: Diction
 	if _car_renderer != null and not _garage_racers_buf.is_empty():
 		_car_renderer.position = Vector3.ZERO
 		_car_renderer.rotation = Vector3.ZERO
-		var cfg := _build_showroom_physics_cfg(lighting_mode)
-		_car_renderer.setup_pack(_garage_racers_buf, cfg, lighting_mode)
+		var vis := _build_showroom_visuals(lighting_mode)
+		_car_renderer.setup_pack(_garage_racers_buf, vis, lighting_mode, TrackGeometry.BASE_CAR_WIDTH_M)
 		_car_renderer.set_exact_window_tint(true, CarMaterials.DEFAULT_GLASS_TINT_COLOR)
 
 
@@ -1049,8 +1065,8 @@ func _on_garage_car_updated(_car: SimTypes.CarCustomizationData) -> void:
 	if _car_renderer != null and not _garage_racers_buf.is_empty():
 		var vstate := _director.get_garage_view_state()
 		var lighting_mode := str(vstate.get("lightingMode", "day"))
-		var cfg := _build_showroom_physics_cfg(lighting_mode)
-		_car_renderer.setup_pack(_garage_racers_buf, cfg, lighting_mode)
+		var vis := _build_showroom_visuals(lighting_mode)
+		_car_renderer.setup_pack(_garage_racers_buf, vis, lighting_mode, TrackGeometry.BASE_CAR_WIDTH_M)
 		_car_renderer.set_exact_window_tint(true, CarMaterials.DEFAULT_GLASS_TINT_COLOR)
 
 
@@ -1065,8 +1081,8 @@ func _on_garage_view_changed(view_state: Dictionary) -> void:
 			_car_renderer.position = _garage_showroom.get_car_slide_offset()
 			_car_renderer.rotation.y = _garage_showroom.get_car_yaw_offset()
 	if _car_renderer != null:
-		var cfg := _build_showroom_physics_cfg(lighting_mode)
-		_car_renderer.apply_visuals(cfg, lighting_mode)
+		var vis := _build_showroom_visuals(lighting_mode)
+		_car_renderer.apply_visuals(vis, lighting_mode)
 
 
 func _on_garage_siren_pulsed(siren_kind: String) -> void:
@@ -1270,8 +1286,16 @@ func _on_ui_mix_scene_combo() -> void:
 
 	var rule_cfg: Dictionary = next_event.default_rule_config.duplicate(true) if next_event != null else {}
 	var fin_cfg: Dictionary = next_fin.default_finale_config.duplicate(true) if next_fin != null else {}
+	var valid_tracks: Array[SceneCatalogLoader.TrackTypeMeta] = []
+	for tt in catalog.track_types:
+		if tt != null and (next_event == null or EnvelopeResolver.is_track_type_allowed(tt, next_event, catalog)):
+			valid_tracks.append(tt)
+	var next_track_id: String = active.track_type_id if active != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
+	if not valid_tracks.is_empty():
+		next_track_id = valid_tracks[randi() % valid_tracks.size()].id
 	_director.set_scene_combo({
 		"stageId": next_stage_id,
+		"trackId": next_track_id,
 		"eventId": next_event_id,
 		"finaleId": next_fin_id,
 		"ruleConfig": rule_cfg,

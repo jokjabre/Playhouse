@@ -17,7 +17,7 @@ const KEY_AUDIO_MUTED: String = "audioMuted"
 const KEY_LAST_SCENE_ID: String = "lastSceneId"
 const KEY_STREAM_PRESET: String = "streamPreset"
 
-const VALID_QUALITY_MODES: Array[String] = ["ultra", "high", "medium", "tv-low"]
+const VALID_QUALITY_MODES: Array[String] = ["ultra", "high", "medium", "low"]
 const VALID_FPS_CAPS: Array[int] = [0, 30, 60]
 const VALID_TOUCH_DRIVE_MODES: Array[String] = ["auto", "on", "off"]
 const VALID_STREAM_PRESETS: Array[String] = ["1080p60", "720p60", "auto"]

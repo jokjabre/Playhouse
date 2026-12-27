@@ -1,34 +1,25 @@
-# Checkpoint: 5-Pillar Track Architecture & Physical Units Standardization
+# Track Pillar Architecture — Checkpoint
 
-- **Last completed task:** `T-11` (Wave 3.2 — `CarMeshBuilder` scaling, `VisualsConfigData` rendering & quality mode alignment)
-- **Phase 3 status:** `finished` (Wave 3.1 `finished`, Wave 3.2 `finished`)
-- **Next task:** `T-12` (Phase 4, Wave 4.1 — `ShowDirector` & `main.gd` integration)
+- **Status:** `paused_after_phase_4` (Phase 4 `finished`; awaiting user push before Phase 5)
 - **Environment:** `NO_DOCKER`, non-git ephemeral sandbox
-- **Pause rule:** Paused after Phase 3 — waiting for user push and continuation request before starting Phase 4.
-
-## Modified / Created Files in Phase 3
-- Created:
-  - `tv-godot/src/rendering/track/track_mesh_util.gd` (`T-08`)
-  - `tv-godot/src/rendering/track/track_renderer_provider.gd` (`T-09`)
-  - `tv-godot/src/rendering/track/track_provider_registry.gd` (`T-09`)
-  - `tv-godot/src/rendering/track/types/toy_plastic_track_provider.gd` (`T-10`)
-- Modified:
-  - `tv-godot/src/rendering/track/track_materials.gd` (`T-10`)
-  - `tv-godot/src/rendering/track/track_hazard_mesh.gd` (`T-10`)
-  - `tv-godot/src/rendering/track/track_chunk_renderer.gd` (`T-10`)
-  - `tv-godot/src/rendering/track/track_mesh_builder.gd` (`T-10` thin compatibility facade until `T-19`)
-  - `tv-godot/src/rendering/models/car_mesh_builder.gd` (`T-11`)
-  - `tv-godot/src/rendering/models/car_materials.gd` (`T-11`)
-  - `tv-godot/src/rendering/environment/lighting_presets.gd` (`T-11`)
-  - `tv-godot/src/rendering/environment/environment_provider.gd` (`T-11`)
-  - `tv-godot/src/rendering/environment/over_sea_environment.gd` (`T-11`)
-  - `tv-godot/src/rendering/render_quality_profile.gd` (`T-11`)
-  - `tv-godot/src/rendering/environment/prop_batch_helper.gd` (doc comment cleanup: `tv-low` → `low`)
-
-## Last Verification
-- Static grep check across `tv-godot/src/rendering/` for retired fields (`track_lanes`, `is_endless_demo`, `show_ocean_buoys`, `tv-low`, `visual_*`, `resolve_ocean_color`, `cfg.rail_height`, `physics_config.rail_height`): 0 remaining hits after cleaning `prop_batch_helper.gd:220`.
-- Godot headless tests / Web export: `skipped` (no Docker/Godot binary in this sandbox; planned for Phase 5 / user push).
-
-## Notes / Blockers
-- `tv-godot/src/main.gd` call sites for `setup_environment`, `setup_course`, `setup_pack`, `apply_lighting`, and `apply_visuals` will be updated in `T-12` (Phase 4, Wave 4.1).
-- `tv-godot/src/rendering/track/track_mesh_builder.gd` stays as a thin compatibility facade until `T-19` migrates existing tests.
+- **Last completed task:** `T-16` — Aligned quality tier IDs (`auto | ultra | high | medium | low`, retiring `"tv-low"`) across `SettingsDisplayTab`, `PerfProfilerOverlay`, `TvPerfScaler`, `DevicePrefs`, `src/types/index.ts`, `src/storage/localStore.ts`, `RemoteControllerView.tsx`, and `contracts/remote-protocol.md` (v6); added `Track` pillar picker and `trackId` combo mixing to `RemoteControllerView.tsx` and v6 protocol doc; replaced remaining `course.is_endless_demo` calls in `camera_broadcast_shots.gd` and `camera_modes.gd` with `is_endless()`.
+- **Modified files (Wave 4.3):**
+  - `tv-godot/src/ui/host/deck_scenes_tab.gd`
+  - `tv-godot/src/ui/studio/studio_tuning_lab_panel.gd`
+  - `tv-godot/src/ui/studio/studio_track_event_section.gd`
+  - `tv-godot/src/ui/studio/studio_camera_extras_section.gd`
+  - `tv-godot/src/ui/studio/design_studio_drawer.gd`
+  - `tv-godot/src/ui/settings/settings_display_tab.gd`
+  - `tv-godot/src/ui/perf_profiler_overlay.gd`
+  - `tv-godot/src/ui/tv_perf_scaler.gd`
+  - `tv-godot/src/app/device_prefs.gd`
+  - `tv-godot/src/camera/camera_broadcast_shots.gd`
+  - `tv-godot/src/camera/camera_modes.gd`
+  - `src/types/index.ts`
+  - `src/storage/localStore.ts`
+  - `src/ui/remote/RemoteControllerView.tsx`
+  - `contracts/remote-protocol.md`
+  - `.planning/PLAN-REGISTRY.md`
+- **Last verification:** `node scripts/check-parity.mjs && npm run lint && npm test` → PASSED (Parity OK v6, tsc clean, 26/26 tests passed). Grep across `tv-godot/src/` and `src/` for retired v5 fields found only intentional negative assertions in `src/storage/scenes.test.ts` and the 5 `is_endless_demo` camera hits which are now fixed.
+- **Next task:** `T-17` (Phase 5, Wave 5.1 — Authoring templates, `/draft` skill docs, `AGENTS.md`, `.instructions/*`, `docs/query-parameters.md`)
+- **Notes / blockers:** Paused cleanly after Phase 4 for user push before starting Phase 5. Godot headless test suite and Web export remain deferred to Phase 5 (`T-21`).

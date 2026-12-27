@@ -187,15 +187,16 @@ func _build_look_card(lt: SceneCatalogLoader.LookThemeMeta, is_active: bool) -> 
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.set_selected(is_active)
 
-	var track_style_txt: String = "Clear Track" if lt.clear_track else "Solid Track"
+	var is_clear: bool = bool(lt.track_visual_hints.get("clearTrack", true))
+	var track_style_txt: String = "Clear Track" if is_clear else "Solid Track"
 	card.title_label.text = lt.name
 	card.title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	card.subtitle_label.text = "%s · %s" % [lt.lighting_mode.capitalize(), track_style_txt]
 
-	var sky_hex: String = str(lt.values.get("visualSkyColor", "#9CD0F5"))
-	var track_hex: String = str(lt.values.get("visualTrackColor", "#E87A3E"))
-	var ocean_hex: String = str(lt.values.get("visualOceanColor", "#35AEE0"))
-	var art := CardArtBadge.make_look(sky_hex, track_hex, ocean_hex)
+	var sky_hex: String = str(lt.values.get("skyColor", "#9CD0F5"))
+	var track_hex: String = str(lt.track_visual_hints.get("trackColor", "#E87A3E"))
+	var surface_hex: String = str(lt.values.get("surfaceColor", "#35AEE0"))
+	var art := CardArtBadge.make_look(sky_hex, track_hex, surface_hex)
 	var art_box := card.get_art_container()
 	art_box.add_child(art)
 
@@ -332,8 +333,15 @@ func _on_select_look_theme(lt: SceneCatalogLoader.LookThemeMeta) -> void:
 		return
 	var catalog := _get_catalog()
 	var next := SceneLoader.clone_scene(_director.active_scene)
-	_erase_override_keys(next, "physics", SceneLoader.LOOK_THEME_VISUAL_KEYS)
+	next.overrides.erase("visuals")
 	next.lighting_mode = lt.lighting_mode
+	var tt_meta := catalog.get_track_type(next.track_type_id)
+	var supports_tint: bool = tt_meta != null and (tt_meta.has_trait("tintable") or tt_meta.has_trait("clear-plastic") or tt_meta.id == SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID)
+	if supports_tint and not lt.track_visual_hints.is_empty():
+		var next_tc := next.track_config.duplicate(true)
+		for k in lt.track_visual_hints.keys():
+			next_tc[k] = lt.track_visual_hints[k]
+		next.track_config = next_tc
 	var updated := SceneLoader.update_scene_toy_box(next, {"lookThemeId": lt.id}, catalog)
 	_director.load_scene(updated)
 	toast_requested.emit("Look Theme: %s" % lt.name)
@@ -391,12 +399,10 @@ static func _format_physics_highlight(pp: SceneCatalogLoader.PhysicsProfileMeta)
 
 static func _collect_physics_tuning_keys(catalog: SceneCatalogLoader.SceneCatalogData) -> Array[String]:
 	var keys: Array[String] = []
-	var preserve: Array[String] = ["trackLanes", "simSpeed", "lightingMode"]
 	for k in catalog.defaults.physics.keys():
 		var ks: String = str(k)
-		if (ks in SceneLoader.LOOK_THEME_VISUAL_KEYS) or (ks in preserve):
-			continue
-		keys.append(ks)
+		if not (ks in keys):
+			keys.append(ks)
 	for prof in catalog.physics_profiles:
 		if prof == null:
 			continue

@@ -5,6 +5,7 @@ class_name CardArtBadge extends Control
 const MODE_WORLD: String = "world"
 const MODE_PACK: String = "pack"
 const MODE_TRACK: String = "track"
+const MODE_TRACK_TYPE: String = "track_type"
 const MODE_EVENT: String = "event"
 const MODE_LOOK: String = "look"
 
@@ -13,6 +14,7 @@ const CORNER_RADIUS: float = 12.0
 var mode: String = MODE_WORLD
 var stage_id: String = "over-sea"
 var lighting_mode: String = "day"
+var track_type_id: String = "toy-plastic"
 var track_style_id: String = "mixed"
 var event_id: String = "race"
 var accent_color: Color = ToyboxTheme.ACCENT_SKY
@@ -33,6 +35,7 @@ func _init() -> void:
 		MODE_WORLD: Callable(self, &"_draw_world"),
 		MODE_PACK: Callable(self, &"_draw_pack"),
 		MODE_TRACK: Callable(self, &"_draw_track"),
+		MODE_TRACK_TYPE: Callable(self, &"_draw_track_type"),
 		MODE_EVENT: Callable(self, &"_draw_event"),
 		MODE_LOOK: Callable(self, &"_draw_look"),
 	}
@@ -76,6 +79,18 @@ static func make_track(
 	badge.mode = MODE_TRACK
 	badge.track_style_id = p_track_style_id
 	badge.track_hex = p_track_hex
+	badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return badge
+
+
+static func make_track_type(
+	p_track_type_id: String,
+	p_accent_hex: String = "#E87A3E"
+) -> CardArtBadge:
+	var badge := CardArtBadge.new()
+	badge.mode = MODE_TRACK_TYPE
+	badge.track_type_id = p_track_type_id
+	badge.track_hex = p_accent_hex
 	badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return badge
 
@@ -340,6 +355,43 @@ func _draw_track(sz: Vector2, clip_poly: PackedVector2Array) -> void:
 	}
 	var motif_fn: Callable = motif_map.get(track_style_id, Callable(self, &"_draw_track_mixed"))
 	motif_fn.call(sz, col)
+
+
+func _draw_track_type(sz: Vector2, clip_poly: PackedVector2Array) -> void:
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, 0.0, sz.x, sz.y), Color("#FFF5EC"))
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, sz.y * 0.66, sz.x, sz.y * 0.34), Color("#DCEEFF"))
+
+	var col: Color = _parse_color(track_hex, ToyboxTheme.ACCENT_TANGERINE)
+	var rail_col: Color = col.darkened(0.16)
+	var deck_y: float = sz.y * 0.56
+	var left_x: float = sz.x * 0.14
+	var right_x: float = sz.x * 0.86
+	var w: float = right_x - left_x
+	var deck_h: float = 16.0
+	var rail_w: float = 12.0
+	var rail_h: float = 28.0
+
+	# Support connector pylon underneath
+	var pylon_w: float = w * 0.12
+	draw_rect(Rect2(sz.x * 0.5 - pylon_w * 0.5, deck_y + deck_h, pylon_w, sz.y * 0.32), Color("#33557A"), true)
+	draw_rect(Rect2(sz.x * 0.5 - pylon_w * 0.5, deck_y + deck_h, pylon_w, sz.y * 0.32), ToyboxTheme.BORDER_INK, false, 2.2)
+
+	# Cross-section flat deck with snap grooves
+	draw_rect(Rect2(left_x, deck_y, w, deck_h), col, true)
+	draw_rect(Rect2(left_x, deck_y, w, deck_h), ToyboxTheme.BORDER_INK, false, 2.6)
+	for gi in range(1, 4):
+		var gx: float = lerpf(left_x + rail_w, right_x - rail_w, float(gi) / 4.0)
+		draw_line(Vector2(gx, deck_y + 2.0), Vector2(gx, deck_y + deck_h - 2.0), Color(1.0, 0.96, 0.85, 0.72), 2.0)
+
+	# Left & right raised side rails
+	draw_rect(Rect2(left_x, deck_y - rail_h, rail_w, rail_h + deck_h), rail_col, true)
+	draw_rect(Rect2(left_x, deck_y - rail_h, rail_w, rail_h + deck_h), ToyboxTheme.BORDER_INK, false, 2.4)
+	draw_rect(Rect2(right_x - rail_w, deck_y - rail_h, rail_w, rail_h + deck_h), rail_col, true)
+	draw_rect(Rect2(right_x - rail_w, deck_y - rail_h, rail_w, rail_h + deck_h), ToyboxTheme.BORDER_INK, false, 2.4)
+
+	# Specular highlight strip on top lip
+	draw_line(Vector2(left_x + 3.0, deck_y - rail_h + 4.0), Vector2(left_x + rail_w - 3.0, deck_y - rail_h + 4.0), Color(1.0, 1.0, 1.0, 0.55), 2.0)
+	draw_line(Vector2(right_x - rail_w + 3.0, deck_y - rail_h + 4.0), Vector2(right_x - 3.0, deck_y - rail_h + 4.0), Color(1.0, 1.0, 1.0, 0.55), 2.0)
 
 
 func _draw_track_ribbon(pts: PackedVector2Array, track_col: Color, width: float = 12.0) -> void:

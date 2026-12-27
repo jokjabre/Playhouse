@@ -10,7 +10,7 @@ const QUALITY_OPTIONS: Array[Dictionary] = [
 	{"id": "ultra", "label": "Ultra GPU"},
 	{"id": "high", "label": "High"},
 	{"id": "medium", "label": "Medium"},
-	{"id": "tv-low", "label": "TV Low"},
+	{"id": "low", "label": "Low"},
 ]
 
 const FPS_CAP_OPTIONS: Array[Dictionary] = [

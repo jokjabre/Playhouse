@@ -1,8 +1,8 @@
 class_name StudioTuningLabPanel extends VBoxContainer
 ## Core power-user tuning sections inside DesignStudioDrawer.
 ## Exposes raw physics calibration, PBR/lighting calibration + custom colors,
-## live pack nudges, and Reset Tuning to Profile, dispatching all control edits
-## through one canonical 120ms debounced ShowDirector.set_physics_config(patch) path.
+## live pack nudges, and Reset Tuning to Profile, dispatching edits through
+## canonical 120ms debounced ShowDirector.set_physics_config / set_visuals_config paths.
 
 signal toast_requested(msg: String)
 
@@ -143,17 +143,6 @@ const PHYSICS_CALIBRATION_ITEMS: Array[Dictionary] = [
 	},
 	{
 		"kind": "slider",
-		"key": "railHeight",
-		"label": "Side Rail Height",
-		"hint": "Orange wall height on track",
-		"min": 0.25,
-		"max": 1.0,
-		"step": 0.02,
-		"default": 0.87,
-		"fmt": "float2",
-	},
-	{
-		"kind": "slider",
 		"key": "railVaultThreshold",
 		"label": "Rail Vault Threshold",
 		"hint": "Sideways hit needed to jump rail",
@@ -192,31 +181,12 @@ const PHYSICS_CALIBRATION_ITEMS: Array[Dictionary] = [
 		"default": 12.5,
 		"fmt": "min_speed",
 	},
-	{
-		"kind": "slider",
-		"key": "trackLanes",
-		"label": "Track Width",
-		"hint": "Number of track lanes (1–10)",
-		"min": 1.0,
-		"max": 10.0,
-		"step": 1.0,
-		"default": 7.0,
-		"fmt": "lanes",
-		"is_int": true,
-	},
-	{
-		"kind": "toggle",
-		"key": "clearTrack",
-		"label": "Clear Plastic Track",
-		"hint": "Translucent see-through plastic track deck",
-		"default": true,
-	},
 ]
 
 const VISUAL_CALIBRATION_ITEMS: Array[Dictionary] = [
 	{
 		"kind": "slider",
-		"key": "visualExposure",
+		"key": "exposure",
 		"label": "Brightness",
 		"hint": "Overall scene brightness & tone exposure",
 		"min": 0.7,
@@ -227,7 +197,7 @@ const VISUAL_CALIBRATION_ITEMS: Array[Dictionary] = [
 	},
 	{
 		"kind": "slider",
-		"key": "visualSunIntensity",
+		"key": "sunIntensity",
 		"label": "Sunlight",
 		"hint": "Direct key sun strength across cars and track",
 		"min": 0.6,
@@ -238,7 +208,7 @@ const VISUAL_CALIBRATION_ITEMS: Array[Dictionary] = [
 	},
 	{
 		"kind": "slider",
-		"key": "visualAmbientIntensity",
+		"key": "ambientIntensity",
 		"label": "Sky & Shadow Fill",
 		"hint": "Lifts shadows and brightens shaded sides of cars",
 		"min": 0.5,
@@ -249,7 +219,7 @@ const VISUAL_CALIBRATION_ITEMS: Array[Dictionary] = [
 	},
 	{
 		"kind": "slider",
-		"key": "visualReflection",
+		"key": "reflection",
 		"label": "Reflections",
 		"hint": "Environment sheen on car paint, track, and ocean",
 		"min": 0.0,
@@ -260,7 +230,7 @@ const VISUAL_CALIBRATION_ITEMS: Array[Dictionary] = [
 	},
 	{
 		"kind": "slider",
-		"key": "visualCarMetalness",
+		"key": "carMetalness",
 		"label": "Car Paint Metallic",
 		"hint": "Low = bright enamel toy colors, high = chrome/spectraflame",
 		"min": 0.0,
@@ -271,7 +241,7 @@ const VISUAL_CALIBRATION_ITEMS: Array[Dictionary] = [
 	},
 	{
 		"kind": "slider",
-		"key": "visualCarRoughness",
+		"key": "carRoughness",
 		"label": "Car Matte / Gloss",
 		"hint": "Lower = sharper highlights, higher = soft satin/matte",
 		"min": 0.12,
@@ -282,7 +252,7 @@ const VISUAL_CALIBRATION_ITEMS: Array[Dictionary] = [
 	},
 	{
 		"kind": "slider",
-		"key": "visualCarClearcoat",
+		"key": "carClearcoat",
 		"label": "Clearcoat Sheen",
 		"hint": "Top lacquer reflection layer on die-cast bodies",
 		"min": 0.0,
@@ -293,18 +263,7 @@ const VISUAL_CALIBRATION_ITEMS: Array[Dictionary] = [
 	},
 	{
 		"kind": "slider",
-		"key": "visualTrackOpacity",
-		"label": "Clear Track Opacity",
-		"hint": "See-through tint density when Clear Plastic Track is on",
-		"min": 0.15,
-		"max": 0.85,
-		"step": 0.02,
-		"default": 0.42,
-		"fmt": "pct",
-	},
-	{
-		"kind": "slider",
-		"key": "visualBloom",
+		"key": "bloom",
 		"label": "Glow / Bloom",
 		"hint": "Soft highlight halo around bright sunlit accents",
 		"min": 0.0,
@@ -316,9 +275,8 @@ const VISUAL_CALIBRATION_ITEMS: Array[Dictionary] = [
 ]
 
 const CUSTOM_COLOR_SPECS: Array[Dictionary] = [
-	{"key": "visualTrackColor", "label": "Track Color", "fallback": "#E87A3E"},
-	{"key": "visualOceanColor", "label": "Ocean Color", "fallback": "#35AEE0"},
-	{"key": "visualSkyColor", "label": "Sky Color", "fallback": "#9CD0F5"},
+	{"key": "surfaceColor", "label": "Surface Color", "fallback": "#35AEE0"},
+	{"key": "skyColor", "label": "Sky Color", "fallback": "#9CD0F5"},
 ]
 
 const NUDGE_SPECS: Array[Dictionary] = [
@@ -330,7 +288,8 @@ const NUDGE_SPECS: Array[Dictionary] = [
 var _director: ShowDirector = null
 var _syncing: bool = false
 var _debounce_timer: Timer = null
-var _pending_patch: Dictionary = {}
+var _pending_physics_patch: Dictionary = {}
+var _pending_visuals_patch: Dictionary = {}
 
 var _scroll: ScrollContainer = null
 var _slider_entries: Dictionary = {} # key -> {row, spec}
@@ -382,11 +341,13 @@ func flush_pending_edits() -> void:
 
 
 func refresh() -> void:
-	_pending_patch.clear()
+	_pending_physics_patch.clear()
+	_pending_visuals_patch.clear()
 	if _debounce_timer != null:
 		_debounce_timer.stop()
 
 	var phys_dict := _get_current_physics_dict()
+	var vis_dict := _get_current_visuals_dict()
 	_syncing = true
 	for key in _slider_entries.keys():
 		var entry: Dictionary = _slider_entries[key]
@@ -394,7 +355,8 @@ func refresh() -> void:
 		var spec: Dictionary = entry.get("spec", {})
 		if row == null:
 			continue
-		var val := float(phys_dict.get(key, spec.get("default", 0.0)))
+		var src := vis_dict if _is_visual_key(str(key)) else phys_dict
+		var val := float(src.get(key, spec.get("default", 0.0)))
 		row.set_value_silent(val)
 		row.val_label.text = _format_value(str(spec.get("fmt", "float2")), val)
 
@@ -404,7 +366,8 @@ func refresh() -> void:
 		var spec: Dictionary = entry.get("spec", {})
 		if row == null:
 			continue
-		var pressed := bool(phys_dict.get(key, spec.get("default", true)))
+		var src := vis_dict if _is_visual_key(str(key)) else phys_dict
+		var pressed := bool(src.get(key, spec.get("default", true)))
 		row.set_pressed_silent(pressed)
 
 	for key in _color_pickers.keys():
@@ -412,7 +375,7 @@ func refresh() -> void:
 		var picker := entry.get("picker", null) as ColorPickerButton
 		var fallback := str(entry.get("fallback", "#FFFFFF"))
 		if picker != null:
-			picker.color = _safe_color(str(phys_dict.get(key, fallback)), fallback)
+			picker.color = _safe_color(str(vis_dict.get(key, fallback)), fallback)
 	_syncing = false
 
 
@@ -440,7 +403,6 @@ func _init_dispatch_maps() -> void:
 		"flip_prev": Callable(self, &"_fmt_flip_prev"),
 		"rubber_band": Callable(self, &"_fmt_rubber_band"),
 		"min_speed": Callable(self, &"_fmt_min_speed"),
-		"lanes": Callable(self, &"_fmt_lanes"),
 		"metalness": Callable(self, &"_fmt_metalness"),
 		"roughness": Callable(self, &"_fmt_roughness"),
 		"bloom": Callable(self, &"_fmt_bloom"),
@@ -718,7 +680,10 @@ func _populate_nudge_and_reset(body: VBoxContainer) -> void:
 # ---------------------------------------------------------------------------
 
 func _queue_tuning_patch(key: String, value: Variant) -> void:
-	_pending_patch[key] = value
+	if _is_visual_key(key):
+		_pending_visuals_patch[key] = value
+	else:
+		_pending_physics_patch[key] = value
 	if _debounce_timer != null:
 		_debounce_timer.start(DEBOUNCE_SEC)
 
@@ -726,20 +691,19 @@ func _queue_tuning_patch(key: String, value: Variant) -> void:
 func _flush_pending_patch() -> void:
 	if _debounce_timer != null:
 		_debounce_timer.stop()
-	if _pending_patch.is_empty():
+	if _pending_physics_patch.is_empty() and _pending_visuals_patch.is_empty():
 		return
-	var patch := _pending_patch.duplicate(true)
-	_pending_patch.clear()
+	var phys_patch := _pending_physics_patch.duplicate(true)
+	var vis_patch := _pending_visuals_patch.duplicate(true)
+	_pending_physics_patch.clear()
+	_pending_visuals_patch.clear()
 	if _director == null or _director.active_scene == null:
 		return
 
-	var ov_phys: Dictionary = {}
-	if _director.active_scene.overrides.has("physics") and _director.active_scene.overrides["physics"] is Dictionary:
-		ov_phys = (_director.active_scene.overrides["physics"] as Dictionary).duplicate(true)
-	for k in patch.keys():
-		ov_phys[k] = patch[k]
-	_director.active_scene.overrides["physics"] = ov_phys
-	_director.set_physics_config(patch)
+	if not phys_patch.is_empty():
+		_director.set_physics_config(phys_patch)
+	if not vis_patch.is_empty():
+		_director.set_visuals_config(vis_patch)
 
 
 func _on_nudge_pressed(kind: String, label_text: String) -> void:
@@ -753,7 +717,8 @@ func _on_nudge_pressed(kind: String, label_text: String) -> void:
 
 
 func _on_reset_tuning_to_profile() -> void:
-	_pending_patch.clear()
+	_pending_physics_patch.clear()
+	_pending_visuals_patch.clear()
 	if _debounce_timer != null:
 		_debounce_timer.stop()
 	if _director == null or _director.active_scene == null:
@@ -771,20 +736,21 @@ func _on_reset_tuning_to_profile() -> void:
 		_director.active_scene.overrides = resolved.overrides.duplicate(true)
 
 	_director.set_physics_config(resolved.physics.to_dict())
+	_director.set_visuals_config(resolved.visuals.to_dict())
 	refresh()
 	toast_requested.emit("Reset tuning to profile defaults")
 
 
 func _on_reset_colors_to_theme() -> void:
 	for spec in CUSTOM_COLOR_SPECS:
-		_pending_patch.erase(str(spec["key"]))
+		_pending_visuals_patch.erase(str(spec["key"]))
 	if _director == null or _director.active_scene == null:
 		toast_requested.emit("Director unavailable")
 		return
 
 	var catalog := _director.scene_catalog if _director.scene_catalog != null else SceneCatalogLoader.load_catalog()
 	var next := SceneLoader.clone_scene(_director.active_scene)
-	_erase_override_keys(next, _custom_color_keys())
+	_erase_override_keys(next, "visuals", _custom_color_keys())
 	var resolved := SceneLoader.resolve_scene(next, catalog)
 
 	if resolved.overrides.is_empty():
@@ -793,11 +759,10 @@ func _on_reset_colors_to_theme() -> void:
 		_director.active_scene.overrides = resolved.overrides.duplicate(true)
 
 	var color_patch := {
-		"visualTrackColor": resolved.physics.visual_track_color,
-		"visualOceanColor": resolved.physics.visual_ocean_color,
-		"visualSkyColor": resolved.physics.visual_sky_color,
+		"surfaceColor": resolved.visuals.surface_color,
+		"skyColor": resolved.visuals.sky_color,
 	}
-	_director.set_physics_config(color_patch)
+	_director.set_visuals_config(color_patch)
 	_syncing = true
 	for key in _color_pickers.keys():
 		var entry: Dictionary = _color_pickers[key]
@@ -810,27 +775,30 @@ func _on_reset_colors_to_theme() -> void:
 
 
 func _strip_tuning_overrides(scene: SceneTypes.SceneData) -> void:
-	var keys: Array[String] = []
+	var phys_keys: Array[String] = []
 	for spec in PHYSICS_CALIBRATION_ITEMS:
-		keys.append(str(spec["key"]))
+		phys_keys.append(str(spec["key"]))
+	_erase_override_keys(scene, "physics", phys_keys)
+
+	var vis_keys: Array[String] = []
 	for spec in VISUAL_CALIBRATION_ITEMS:
-		keys.append(str(spec["key"]))
-	_erase_override_keys(scene, keys)
+		vis_keys.append(str(spec["key"]))
+	_erase_override_keys(scene, "visuals", vis_keys)
 
 
-static func _erase_override_keys(scene: SceneTypes.SceneData, keys: Array[String]) -> void:
-	if scene == null or not scene.overrides.has("physics"):
+static func _erase_override_keys(scene: SceneTypes.SceneData, bucket: String, keys: Array[String]) -> void:
+	if scene == null or not scene.overrides.has(bucket):
 		return
-	var phys_v: Variant = scene.overrides["physics"]
-	if not (phys_v is Dictionary):
+	var bucket_v: Variant = scene.overrides[bucket]
+	if not (bucket_v is Dictionary):
 		return
-	var d := (phys_v as Dictionary).duplicate(true)
+	var d := (bucket_v as Dictionary).duplicate(true)
 	for k in keys:
 		d.erase(k)
 	if d.is_empty():
-		scene.overrides.erase("physics")
+		scene.overrides.erase(bucket)
 	else:
-		scene.overrides["physics"] = d
+		scene.overrides[bucket] = d
 
 
 static func _custom_color_keys() -> Array[String]:
@@ -838,6 +806,16 @@ static func _custom_color_keys() -> Array[String]:
 	for spec in CUSTOM_COLOR_SPECS:
 		out.append(str(spec["key"]))
 	return out
+
+
+static func _is_visual_key(key: String) -> bool:
+	for spec in VISUAL_CALIBRATION_ITEMS:
+		if str(spec["key"]) == key:
+			return true
+	for spec in CUSTOM_COLOR_SPECS:
+		if str(spec["key"]) == key:
+			return true
+	return false
 
 
 static func _safe_color(hex: String, fallback: String) -> Color:
@@ -850,6 +828,12 @@ func _get_current_physics_dict() -> Dictionary:
 	if _director != null and _director.active_scene != null and _director.active_scene.physics != null:
 		return _director.active_scene.physics.to_dict()
 	return PhysicsConfig.get_default_config().to_dict()
+
+
+func _get_current_visuals_dict() -> Dictionary:
+	if _director != null and _director.active_scene != null and _director.active_scene.visuals != null:
+		return _director.active_scene.visuals.to_dict()
+	return PhysicsConfig.get_default_visuals().to_dict()
 
 
 func _wire_focus() -> void:
@@ -934,11 +918,6 @@ func _fmt_min_speed(v: float) -> String:
 	if v <= 0.1:
 		return "Off"
 	return "%d km/h" % roundi(CarSpec.speed_to_scale_kmh(v))
-
-
-func _fmt_lanes(v: float) -> String:
-	var n := roundi(v)
-	return "%d %s" % [n, "lane" if n == 1 else "lanes"]
 
 
 func _fmt_metalness(v: float) -> String:

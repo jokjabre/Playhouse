@@ -360,7 +360,7 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		return pose_out
 	dir.read_racer_kinematics(cam_focus, ctx.course, ctx.interp)
 
-	var is_endless: bool = ctx.course.is_endless_demo if ctx.course != null else false
+	var is_endless: bool = ctx.course.is_endless() if ctx.course != null else false
 	var any_in_water_or_diving: bool = false
 	if not is_endless:
 		if ctx.active_show_car != null:
@@ -440,7 +440,7 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 
 	var hints := ctx.location_hints
 	var water_floor_min_y: float = 0.0
-	if ctx.course != null and not ctx.course.is_endless_demo and ctx.course.splash_zone != null and ctx.course.splash_zone.water_level > -50.0:
+	if ctx.course != null and not ctx.course.is_endless() and ctx.course.splash_zone != null and ctx.course.splash_zone.water_level > -50.0:
 		water_floor_min_y = ctx.course.splash_zone.water_level + 2.2
 	if hints != null:
 		_target_pose.fov += hints.fov_offset_deg
