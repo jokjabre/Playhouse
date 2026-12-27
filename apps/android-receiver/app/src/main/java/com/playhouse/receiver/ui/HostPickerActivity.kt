@@ -26,6 +26,7 @@ class HostPickerActivity : AppCompatActivity() {
 
     private lateinit var prefs: ReceiverPrefs
     private lateinit var discovery: LanHostDiscovery
+    private lateinit var updateController: UpdateDialogController
     private lateinit var hostListContainer: LinearLayout
     private lateinit var tvEmptyHosts: TextView
     private lateinit var btnReconnectLast: Button
@@ -42,6 +43,15 @@ class HostPickerActivity : AppCompatActivity() {
         btnReconnectLast = findViewById(R.id.btnReconnectLast)
         inputManualHost = findViewById(R.id.inputManualHost)
         btnManualConnect = findViewById(R.id.btnManualConnect)
+
+        updateController = UpdateDialogController(
+            activity = this,
+            btnCheckUpdate = findViewById(R.id.btnCheckUpdate),
+            updateBanner = findViewById(R.id.updateBanner),
+            tvUpdateSummary = findViewById(R.id.tvUpdateSummary),
+            btnInstallUpdate = findViewById(R.id.btnInstallUpdate),
+        )
+        updateController.initialize()
 
         discovery = LanHostDiscovery(this) { hosts -> renderHosts(hosts) }
 
@@ -69,9 +79,19 @@ class HostPickerActivity : AppCompatActivity() {
         discovery.start()
     }
 
+    override fun onResume() {
+        super.onResume()
+        updateController.onResume()
+    }
+
     override fun onStop() {
         discovery.stop()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        updateController.onDestroy()
+        super.onDestroy()
     }
 
     private fun connectManual() {
@@ -92,6 +112,12 @@ class HostPickerActivity : AppCompatActivity() {
     }
 
     private fun renderHosts(hosts: List<DiscoveredHost>) {
+        val focusedOutsideHostList = currentFocus?.let { focused ->
+            focused.isAttachedToWindow &&
+                focused.visibility == View.VISIBLE &&
+                !isDescendantOf(focused, hostListContainer)
+        } ?: false
+
         hostListContainer.removeAllViews()
         tvEmptyHosts.visibility = if (hosts.isEmpty()) View.VISIBLE else View.GONE
         val inflater = LayoutInflater.from(this)
@@ -115,10 +141,19 @@ class HostPickerActivity : AppCompatActivity() {
 
             card.setOnClickListener { openPlayer(host) }
             hostListContainer.addView(card)
-            if (idx == 0 && !inputManualHost.hasFocus() && !btnManualConnect.hasFocus()) {
+            if (idx == 0 && !focusedOutsideHostList) {
                 card.requestFocus()
             }
         }
+    }
+
+    private fun isDescendantOf(view: View, container: View): Boolean {
+        var current: android.view.ViewParent? = view.parent
+        while (current != null) {
+            if (current === container) return true
+            current = current.parent
+        }
+        return false
     }
 
     private fun openPlayer(host: DiscoveredHost) {
