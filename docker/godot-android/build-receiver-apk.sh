@@ -7,9 +7,17 @@ IMAGE_NAME="${PLAYHOUSE_GODOT_IMAGE:-playhouse-godot-android}"
 APK_NAME="${RECEIVER_APK_NAME:-playhouse-receiver.apk}"
 APK_NAME="$(basename "${APK_NAME}")"
 
-# Re-exec inside Docker when gradle/java/android-sdk aren't available locally.
-if ! command -v gradle >/dev/null 2>&1 || [[ ! -x "${ANDROID_HOME:-/opt/android-sdk}/build-tools/34.0.0/apksigner" ]]; then
-  docker_args=()
+# Re-exec inside the pinned Docker toolchain unless already inside a container (or opted into host Gradle).
+# GitHub Actions ubuntu-latest pre-installs Gradle and Android SDK, which previously bypassed Docker
+# and failed on hardcoded /workspace paths.
+in_pinned_container="0"
+if [[ "${PLAYHOUSE_IN_DOCKER:-0}" == "1" ]] || { [[ -x /opt/gradle/gradle-8.7/bin/gradle ]] && [[ -x /opt/android-sdk/build-tools/34.0.0/apksigner ]]; }; then
+  in_pinned_container="1"
+fi
+
+if [[ "${in_pinned_container}" != "1" ]] && \
+   [[ "${PLAYHOUSE_USE_HOST_GRADLE:-0}" != "1" || ! -x "$(command -v gradle 2>/dev/null || true)" || ! -x "${ANDROID_HOME:-/opt/android-sdk}/build-tools/34.0.0/apksigner" ]]; then
+  docker_args=(-e "PLAYHOUSE_IN_DOCKER=1")
   for var in \
     ANDROID_KEYSTORE_PASS \
     ANDROID_KEY_ALIAS \
@@ -44,7 +52,7 @@ export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
 export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
 export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk-amd64}"
 
-APP_DIR="/workspace/apps/android-receiver"
+APP_DIR="${REPO_ROOT}/apps/android-receiver"
 if [[ ! -f "${APP_DIR}/settings.gradle.kts" ]]; then
   echo "ERROR: Android Receiver project not found at ${APP_DIR}" >&2
   exit 1
@@ -106,7 +114,7 @@ if [[ ! -s "${BUILT_APK}" ]]; then
   exit 1
 fi
 
-OUT_APK="/workspace/${APK_NAME}"
+OUT_APK="${REPO_ROOT}/${APK_NAME}"
 cp -f "${BUILT_APK}" "${OUT_APK}"
 "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --verbose --print-certs "${OUT_APK}"
 echo "==> Built Receiver APK successfully: ${OUT_APK} ($(du -h "${OUT_APK}" | cut -f1))"
