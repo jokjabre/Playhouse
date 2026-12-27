@@ -52,7 +52,19 @@ If the user asked for a **plan** for a content fragment, follow
      settled, then produce the draft artifact.
    - In `conversational` mode, draft directly and list any open top-level
      questions.
-   - Regardless of the mode, ALWAYS present the draft as a reviewable artifact with `RequestFeedback: true`.
+   - Regardless of the mode, ALWAYS present the draft as a reviewable artifact
+     with `UserFacing: true` and `RequestFeedback: true`.
+   - **If Plan mode is active** (where `write_file` is blocked by the read-only
+     pre-tool hook): pass the complete verbatim draft markdown through
+     `exit_plan_mode` with a single-purpose hand-off instructing the execution
+     turn **only** to:
+     1. Write the draft artifact with `UserFacing: true` and
+        `RequestFeedback: true`.
+     2. Post only a brief pointer + any open questions (do not re-summarize the
+        artifact, do not write `.planning/`, and do not edit workspace code).
+   - If artifact creation fails for any other reason, you may fall back to
+     pasting the draft inline in chat, but ALWAYS report the exact tool error
+     to the user first.
 3. **Wait for explicit user agreement.**
    - Iterate on the draft artifact if the user requests changes or answers
      questions.
