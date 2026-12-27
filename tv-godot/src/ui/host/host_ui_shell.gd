@@ -5,7 +5,7 @@ class_name HostUiShell extends Control
 
 signal surface_changed(active_surface: String, opts: Dictionary)
 signal surface_mounted(surface: String, panel: Control)
-signal advanced_tuning_changed(unlocked: bool)
+signal design_studio_enabled_changed(enabled: bool)
 
 const SURFACE_PLAY: String = "play"
 const SURFACE_TOYBOX_DECK: String = "deck"
@@ -58,7 +58,7 @@ var _stream_available: bool = false
 var _stream_text: String = ""
 var _stream_active: bool = false
 var _closing_surface: bool = false
-var _advanced_tuning_unlocked: bool = false
+var _design_studio_enabled: bool = false
 var _external_idle_driven: bool = false
 
 
@@ -119,8 +119,14 @@ func bind_runtime(ctx: Dictionary) -> void:
 	_connect_runtime_signals()
 	_forward_runtime_to_mounted_panels()
 
-	if _device_prefs != null:
-		_advanced_tuning_unlocked = _device_prefs.get_advanced_tuning_unlocked(false)
+	_design_studio_enabled = (
+		_device_prefs.get_design_studio_enabled(false)
+		if _device_prefs != null
+		else false
+	)
+	if _play_hud != null:
+		_play_hud.set_studio_enabled(_design_studio_enabled)
+	_forward_design_studio_enabled(_design_studio_enabled)
 	_sync_remote_from_receiver()
 	_sync_stream_from_controller()
 	_sync_mute_button()
@@ -166,6 +172,8 @@ func get_runtime_context() -> Dictionary:
 
 func open_surface(surface: String, opts: Dictionary = {}) -> void:
 	if not (surface in VALID_SURFACES):
+		return
+	if surface == SURFACE_DESIGN_STUDIO and not _design_studio_enabled:
 		return
 	ToyboxWidgets.ToyTooltip.hide_active()
 	if surface == SURFACE_PLAY:
@@ -335,17 +343,31 @@ func get_results_banner() -> ResultsBanner:
 	return _results_banner
 
 
-func notify_advanced_tuning_changed(unlocked: bool) -> void:
-	_advanced_tuning_unlocked = unlocked
-	advanced_tuning_changed.emit(unlocked)
+func notify_design_studio_enabled_changed(enabled: bool) -> void:
+	_design_studio_enabled = enabled
+	if _play_hud != null:
+		_play_hud.set_studio_enabled(enabled)
+	_forward_design_studio_enabled(enabled)
+	if not enabled:
+		if get_active_surface() == SURFACE_DESIGN_STUDIO:
+			close_surface()
+		else:
+			var idx: int = _nav_stack.find(SURFACE_DESIGN_STUDIO)
+			if idx >= 0:
+				_nav_stack.remove_at(idx)
+			_hide_surface_panel(SURFACE_DESIGN_STUDIO)
+	design_studio_enabled_changed.emit(enabled)
+
+
+func _forward_design_studio_enabled(enabled: bool) -> void:
 	for surface_key in _surface_panels.keys():
 		var panel: Control = _surface_panels[surface_key] as Control
 		if panel == null:
 			continue
-		if panel.has_method(&"notify_advanced_tuning_changed"):
-			panel.call(&"notify_advanced_tuning_changed", unlocked)
-		elif panel.has_method(&"set_advanced_tuning_unlocked"):
-			panel.call(&"set_advanced_tuning_unlocked", unlocked)
+		if panel.has_method(&"notify_design_studio_enabled_changed"):
+			panel.call(&"notify_design_studio_enabled_changed", enabled)
+		elif panel.has_method(&"set_design_studio_enabled"):
+			panel.call(&"set_design_studio_enabled", enabled)
 
 
 func notify_prefs_changed() -> void:
@@ -663,6 +685,8 @@ func _on_hud_deck_pressed() -> void:
 
 func _on_hud_studio_pressed() -> void:
 	wake_hud()
+	if not _design_studio_enabled:
+		return
 	open_surface(SURFACE_DESIGN_STUDIO)
 
 

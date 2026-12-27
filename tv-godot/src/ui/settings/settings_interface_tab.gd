@@ -3,10 +3,10 @@ class_name SettingsInterfaceTab extends Control
 ## - Auto-Hide Play HUD (Clean TV View)
 ## - Auto-Variety (syncs DevicePrefs + ShowDirector.set_auto_variety)
 ## - Touch Drive Controls ("auto" / "on" / "off")
-## - Unlock Advanced Tuning Lab (with parent/power-user banner; emits advanced_tuning_changed)
+## - Enable Design Studio (with parent/power-user banner; emits design_studio_enabled_changed)
 
 signal prefs_changed()
-signal advanced_tuning_changed(unlocked: bool)
+signal design_studio_enabled_changed(enabled: bool)
 signal toast_requested(msg: String)
 
 const TOUCH_DRIVE_OPTIONS: Array[Dictionary] = [
@@ -24,7 +24,7 @@ var _auto_variety_row: ToyboxWidgets.ToyToggleRow = null
 var _mute_audio_row: ToyboxWidgets.ToyToggleRow = null
 var _touch_chips: Dictionary = {}
 var _touch_row_controls: Array[Control] = []
-var _advanced_tuning_row: ToyboxWidgets.ToyToggleRow = null
+var _design_studio_row: ToyboxWidgets.ToyToggleRow = null
 
 
 func _init() -> void:
@@ -83,13 +83,13 @@ func refresh() -> void:
 		if chip != null:
 			chip.set_active(str(mode_id) == touch_mode)
 
-	if _advanced_tuning_row != null:
-		var unlocked: bool = (
-			_device_prefs.get_advanced_tuning_unlocked(false)
+	if _design_studio_row != null:
+		var enabled: bool = (
+			_device_prefs.get_design_studio_enabled(false)
 			if _device_prefs != null
 			else false
 		)
-		_advanced_tuning_row.set_pressed_silent(unlocked)
+		_design_studio_row.set_pressed_silent(enabled)
 
 	wire_focus()
 
@@ -179,11 +179,11 @@ func _build_ui() -> void:
 		_touch_chips[mode_id] = chip
 		_touch_row_controls.append(chip)
 
-	# 3. Parent / Power-User Tuning Lab Unlock
+	# 3. Parent / Power-User Design Studio Toggle
 	var lab_card := _make_section_card(
 		"Parent & Power-User Controls",
 		ToyboxTheme.BG_SKY,
-		"Keep Workshop simple for kids by default, or unlock raw physics & lighting tuning."
+		"Keep the UI simple for kids by default, or enable Design Studio for raw tuning."
 	)
 	vbox.add_child(lab_card)
 	var lab_box := lab_card.get_child(0) as VBoxContainer
@@ -198,17 +198,17 @@ func _build_ui() -> void:
 	lab_box.add_child(banner)
 
 	var banner_lbl := Label.new()
-	banner_lbl.text = "Parent / Power-User Lab: Unlocking reveals the Advanced Tuning Lab tab inside Design Studio with gravity, grip, bounce, and atmosphere sliders."
+	banner_lbl.text = "Power-User Mode: Enabling Design Studio adds the Design Studio button to the bottom bar and Customize in Studio on scene cards for physics, lighting, track, camera, and rule tuning."
 	banner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	banner_lbl.add_theme_font_override("font", ToyboxTheme.get_font_semibold())
 	banner_lbl.add_theme_font_size_override("font_size", 14)
 	banner_lbl.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
 	banner.add_child(banner_lbl)
 
-	_advanced_tuning_row = ToyboxWidgets.ToyToggleRow.new("Unlock Advanced Tuning Lab", false)
-	_advanced_tuning_row.toggled.connect(_on_advanced_tuning_toggled)
-	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(scroll, _advanced_tuning_row.check_btn)
-	lab_box.add_child(_advanced_tuning_row)
+	_design_studio_row = ToyboxWidgets.ToyToggleRow.new("Enable Design Studio", false)
+	_design_studio_row.toggled.connect(_on_design_studio_toggled)
+	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(scroll, _design_studio_row.check_btn)
+	lab_box.add_child(_design_studio_row)
 
 
 func _make_section_card(title: String, bg_col: Color, subtitle: String) -> PanelContainer:
@@ -276,15 +276,15 @@ func _on_touch_chip_pressed(mode_id: String) -> void:
 	toast_requested.emit("Touch drive controls: %s" % str(label_map.get(mode_id, mode_id)))
 
 
-func _on_advanced_tuning_toggled(unlocked: bool) -> void:
+func _on_design_studio_toggled(enabled: bool) -> void:
 	if _device_prefs != null:
-		_device_prefs.set_advanced_tuning_unlocked(unlocked)
-	advanced_tuning_changed.emit(unlocked)
+		_device_prefs.set_design_studio_enabled(enabled)
+	design_studio_enabled_changed.emit(enabled)
 	prefs_changed.emit()
 	toast_requested.emit(
-		"Advanced Tuning Lab unlocked in Design Studio"
-		if unlocked
-		else "Advanced Tuning Lab locked"
+		"Design Studio enabled in bottom bar & scene cards"
+		if enabled
+		else "Design Studio hidden"
 	)
 
 
@@ -303,7 +303,7 @@ func _link_vertical_focus() -> void:
 	var first_touch: Control = _touch_row_controls[0] if not _touch_row_controls.is_empty() else null
 	if first_touch != null and not first_touch.is_inside_tree():
 		first_touch = null
-	var lab_btn: Control = _advanced_tuning_row.check_btn if _advanced_tuning_row != null else null
+	var lab_btn: Control = _design_studio_row.check_btn if _design_studio_row != null else null
 	if lab_btn != null and not lab_btn.is_inside_tree():
 		lab_btn = null
 

@@ -1,30 +1,16 @@
 class_name DesignStudioDrawer extends Control
 ## Docked right-side (~480px) Bright Playful Toybox Design Studio drawer leaving
-## the live 3D simulation clearly visible on the left. Hosts the 4 Pillar tabs
-## (Stage, Event, Toy Box, Camera), Roll/Lock per-pillar actions, conditional
-## 5th Tuning Lab tab, Seed Bar, Scene Save/Export/Publish Bar, and debounced
-## structural scene rebuilds (175ms).
+## the live 3D simulation clearly visible on the left. Hosts a single unified
+## ScrollContainer containing StudioTuningLabPanel (expanded by default),
+## StudioTrackEventSection (collapsed), and StudioCameraExtrasSection (collapsed),
+## plus the Seed Bar, Save/Save As/JSON/Publish footer, and 175ms debounced
+## structural scene rebuilds.
 
 signal closed()
-signal open_garage_requested()
 signal toast_requested(msg: String)
 
 const DRAWER_WIDTH: float = 480.0
 const REBUILD_DEBOUNCE_SEC: float = 0.175
-
-const TAB_STAGE: String = "stage"
-const TAB_EVENT: String = "event"
-const TAB_TOYBOX: String = "toybox"
-const TAB_CAMERA: String = "camera"
-const TAB_TUNING: String = "tuning"
-
-const TAB_SPECS: Array[Dictionary] = [
-	{"id": "stage", "label": "Stage", "color": ToyboxTheme.ACCENT_MINT},
-	{"id": "event", "label": "Event", "color": ToyboxTheme.ACCENT_RED},
-	{"id": "toybox", "label": "Toy Box", "color": ToyboxTheme.ACCENT_TANGERINE},
-	{"id": "camera", "label": "Camera", "color": ToyboxTheme.ACCENT_SKY},
-	{"id": "tuning", "label": "Tuning Lab", "color": ToyboxTheme.ACCENT_GRAPE},
-]
 
 var _director: ShowDirector = null
 var _library_store: UserLibraryStore = null
@@ -32,33 +18,16 @@ var _device_prefs: DevicePrefs = null
 var _community_scenes: CommunityScenesClient = null
 
 var _rng: DeterministicRng = DeterministicRng.new(7331)
-var _active_tab: String = TAB_STAGE
-var _advanced_tuning_unlocked: bool = false
-var _locked_pillars: Dictionary = {
-	SurpriseMix.PILLAR_STAGE: false,
-	SurpriseMix.PILLAR_EVENT: false,
-	SurpriseMix.PILLAR_TOYBOX: false,
-	SurpriseMix.PILLAR_CAMERA: false,
-}
-
 var _draft_scene: SceneTypes.SceneData = null
 var _pending_structural_scene: SceneTypes.SceneData = null
 var _applying_local_scene: bool = false
 var _rebuild_timer: Timer = null
 
 var _drawer_panel: PanelContainer = null
-var _tab_buttons: Dictionary = {}
-var _tab_row_controls: Array[Control] = []
-var _pillar_bar: HBoxContainer = null
-var _roll_pillar_btn: ToyboxWidgets.ToyButton = null
-var _lock_pillar_chip: ToyboxWidgets.ToyChip = null
-
-var _stage_panel: StudioStagePanel = null
-var _event_panel: StudioEventPanel = null
-var _toybox_panel: StudioToyboxPanel = null
-var _camera_panel: StudioCameraPanel = null
-var _tuning_slot: Control = null
-var _tuning_panel: Control = null
+var _body_scroll: ScrollContainer = null
+var _tuning_panel: StudioTuningLabPanel = null
+var _track_event_section: StudioTrackEventSection = null
+var _camera_extras_section: StudioCameraExtrasSection = null
 
 var _seed_label: Label = null
 var _seed_lock_chip: ToyboxWidgets.ToyChip = null
@@ -75,7 +44,6 @@ func _init() -> void:
 	visible = false
 	ToyboxTheme.apply_to_control(self)
 	_build_ui()
-	_select_tab(TAB_STAGE)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -108,56 +76,19 @@ func bind_runtime(
 		_community_scenes = community_scenes
 
 	_connect_director()
-	if _device_prefs != null:
-		set_advanced_tuning_unlocked(_device_prefs.get_advanced_tuning_unlocked(false))
-	if _tuning_panel != null and _tuning_panel.has_method(&"bind_runtime"):
-		_tuning_panel.call(&"bind_runtime", _director)
+	if _tuning_panel != null:
+		_tuning_panel.bind_runtime(_director)
 	refresh()
 
 
-func mount_tuning_lab(panel: Control) -> void:
-	if _tuning_slot == null or panel == null:
-		return
-	for child in _tuning_slot.get_children():
-		_tuning_slot.remove_child(child)
-		child.queue_free()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_tuning_slot.add_child(panel)
-	_tuning_panel = panel
-	if _tuning_panel.has_signal(&"toast_requested") and not _tuning_panel.is_connected(&"toast_requested", _relay_toast):
-		_tuning_panel.connect(&"toast_requested", _relay_toast)
-	if _director != null and _tuning_panel.has_method(&"bind_runtime"):
-		_tuning_panel.call(&"bind_runtime", _director)
-	if _active_tab == TAB_TUNING and _tuning_panel.has_method(&"refresh"):
-		_tuning_panel.call(&"refresh")
-
-
-func set_advanced_tuning_unlocked(unlocked: bool) -> void:
-	_advanced_tuning_unlocked = unlocked
-	var tuning_btn := _tab_buttons.get(TAB_TUNING, null) as Control
-	if tuning_btn != null:
-		tuning_btn.visible = unlocked
-	if not unlocked and _active_tab == TAB_TUNING:
-		_select_tab(TAB_STAGE)
-	_wire_tab_focus()
-
-
-func on_surface_opened(opts: Dictionary = {}) -> void:
+func on_surface_opened(_opts: Dictionary = {}) -> void:
 	visible = true
-	if _device_prefs != null:
-		set_advanced_tuning_unlocked(_device_prefs.get_advanced_tuning_unlocked(false))
-	var requested_tab := str(opts.get("tab", _active_tab))
-	if requested_tab == TAB_TUNING and not _advanced_tuning_unlocked:
-		requested_tab = TAB_STAGE
-	_select_tab(requested_tab)
 	refresh()
 	focus_primary_button()
 
 
 func on_surface_closed() -> void:
-	_flush_pending_structural_rebuild()
+	_flush_all_pending_edits()
 	if _publish_modal != null and _publish_modal.visible:
 		_publish_modal.close()
 	if _save_as_row != null:
@@ -188,23 +119,8 @@ func handle_back() -> bool:
 func focus_primary_button() -> void:
 	if not is_inside_tree():
 		return
-	if _active_tab == TAB_TUNING and _tuning_panel != null and _tuning_panel.has_method(&"focus_primary_button"):
-		_tuning_panel.call(&"focus_primary_button")
-		return
-	var target: Control = null
-	var focus_getters: Dictionary = {
-		TAB_STAGE: Callable(_stage_panel, &"get_primary_focus_control"),
-		TAB_EVENT: Callable(_event_panel, &"get_primary_focus_control"),
-		TAB_TOYBOX: Callable(_toybox_panel, &"get_primary_focus_control"),
-		TAB_CAMERA: Callable(_camera_panel, &"get_primary_focus_control"),
-	}
-	var getter: Callable = focus_getters.get(_active_tab, Callable())
-	if getter.is_valid():
-		target = getter.call() as Control
-	if target != null and target.visible:
-		target.grab_focus()
-		return
-	ToyboxWidgets.FocusHelper.grab_first_focus(_tab_row_controls)
+	if _tuning_panel != null:
+		_tuning_panel.focus_primary_button()
 
 
 func refresh() -> void:
@@ -212,22 +128,13 @@ func refresh() -> void:
 	var active := _get_active_scene_copy(catalog)
 	_draft_scene = active
 
-	if _stage_panel != null:
-		_stage_panel.refresh(active, catalog)
-	if _event_panel != null:
-		_event_panel.refresh(active, catalog)
-	if _toybox_panel != null:
-		var max_cars := _director.get_max_active_cars() if _director != null else 16
-		_toybox_panel.refresh(active, catalog, max_cars)
-	if _camera_panel != null:
-		var d_mode := _director.drive_mode if _director != null else DomainTypes.DEFAULT_DRIVE_MODE
+	if _tuning_panel != null:
+		_tuning_panel.refresh()
+	if _track_event_section != null:
+		_track_event_section.refresh(active, catalog)
+	if _camera_extras_section != null:
 		var d_cam := _director.drive_camera_mode if _director != null else DomainTypes.DEFAULT_DRIVE_CAMERA_MODE
-		var manual_ok := _director.is_manual_drive_supported() if _director != null else true
-		_camera_panel.refresh(active, d_mode, d_cam, manual_ok)
-	if _tuning_panel != null and _tuning_panel.has_method(&"refresh"):
-		_tuning_panel.call(&"refresh")
-
-	_refresh_pillar_sub_bar()
+		_camera_extras_section.refresh(active, d_cam)
 	_refresh_seed_bar()
 
 
@@ -273,16 +180,29 @@ func _build_ui() -> void:
 	inner.add_child(root)
 
 	root.add_child(_build_header())
-	root.add_child(_build_tab_bar())
-	_pillar_bar = _build_pillar_sub_bar()
-	root.add_child(_pillar_bar)
 	root.add_child(_make_divider())
 
-	var body_stack := Control.new()
-	body_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root.add_child(body_stack)
-	_mount_pillar_panels(body_stack)
+	_body_scroll = ScrollContainer.new()
+	_body_scroll.name = "StudioBodyScroll"
+	_body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(_body_scroll)
+
+	var body_margin := MarginContainer.new()
+	body_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_margin.add_theme_constant_override("margin_left", 2)
+	body_margin.add_theme_constant_override("margin_right", 8)
+	body_margin.add_theme_constant_override("margin_top", 2)
+	body_margin.add_theme_constant_override("margin_bottom", 10)
+	_body_scroll.add_child(body_margin)
+
+	var body_vbox := VBoxContainer.new()
+	body_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_vbox.add_theme_constant_override("separation", 10)
+	body_margin.add_child(body_vbox)
+
+	_mount_sections(body_vbox)
 
 	root.add_child(_make_divider())
 	root.add_child(_build_seed_bar())
@@ -308,11 +228,6 @@ func _build_header() -> HBoxContainer:
 	title.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
 	row.add_child(title)
 
-	var roll_all_btn := ToyboxWidgets.ToyButton.make("Roll All", ToyboxTheme.ACCENT_TANGERINE, "dice", Color.WHITE, 42.0)
-	roll_all_btn.add_theme_font_size_override("font_size", 14)
-	roll_all_btn.pressed.connect(_on_roll_all_unlocked)
-	row.add_child(roll_all_btn)
-
 	var close_btn := ToyboxWidgets.ToyButton.make("", ToyboxTheme.ACCENT_RED, "close", Color.WHITE, 42.0)
 	close_btn.custom_minimum_size = Vector2(44.0, 42.0)
 	close_btn.pressed.connect(close)
@@ -320,85 +235,28 @@ func _build_header() -> HBoxContainer:
 	return row
 
 
-func _build_tab_bar() -> HFlowContainer:
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", 6)
-	flow.add_theme_constant_override("v_separation", 6)
-	_tab_buttons.clear()
-	_tab_row_controls.clear()
+func _mount_sections(body_vbox: VBoxContainer) -> void:
+	_tuning_panel = StudioTuningLabPanel.new()
+	_tuning_panel.set_scroll_container(_body_scroll)
+	_tuning_panel.toast_requested.connect(_relay_toast)
+	body_vbox.add_child(_tuning_panel)
 
-	for spec in TAB_SPECS:
-		var tid := str(spec["id"])
-		var chip := ToyboxWidgets.ToyChip.make(str(spec["label"]), spec["color"])
-		chip.custom_minimum_size = Vector2(82.0, 38.0)
-		chip.add_theme_font_size_override("font_size", 13)
-		if tid == TAB_TUNING:
-			chip.visible = _advanced_tuning_unlocked
-		chip.pressed.connect(func() -> void:
-			_select_tab(tid)
-		)
-		flow.add_child(chip)
-		_tab_buttons[tid] = chip
-		_tab_row_controls.append(chip)
+	_track_event_section = StudioTrackEventSection.new()
+	_track_event_section.set_scroll_container(_body_scroll)
+	_track_event_section.scene_edited.connect(_on_scene_edited)
+	body_vbox.add_child(_track_event_section)
 
-	_wire_tab_focus()
-	return flow
-
-
-func _build_pillar_sub_bar() -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-
-	_roll_pillar_btn = ToyboxWidgets.ToyButton.make("Roll Pillar", ToyboxTheme.ACCENT_SKY, "dice", Color.WHITE, 38.0)
-	_roll_pillar_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_roll_pillar_btn.add_theme_font_size_override("font_size", 14)
-	_roll_pillar_btn.pressed.connect(_on_roll_active_pillar)
-	row.add_child(_roll_pillar_btn)
-
-	_lock_pillar_chip = ToyboxWidgets.ToyChip.make("Unlocked", ToyboxTheme.ACCENT_SUN)
-	_lock_pillar_chip.custom_minimum_size = Vector2(138.0, 38.0)
-	_lock_pillar_chip.add_theme_font_size_override("font_size", 14)
-	_lock_pillar_chip.pressed.connect(_on_toggle_active_pillar_lock)
-	row.add_child(_lock_pillar_chip)
-	return row
-
-
-func _mount_pillar_panels(body_stack: Control) -> void:
-	_stage_panel = StudioStagePanel.new()
-	_stage_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_stage_panel.scene_edited.connect(_on_scene_edited)
-	_stage_panel.visual_edited.connect(_on_visual_edited)
-	body_stack.add_child(_stage_panel)
-
-	_event_panel = StudioEventPanel.new()
-	_event_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_event_panel.scene_edited.connect(_on_scene_edited)
-	body_stack.add_child(_event_panel)
-
-	_toybox_panel = StudioToyboxPanel.new()
-	_toybox_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_toybox_panel.scene_edited.connect(_on_scene_edited)
-	_toybox_panel.open_garage_requested.connect(func() -> void:
-		open_garage_requested.emit()
-	)
-	body_stack.add_child(_toybox_panel)
-
-	_camera_panel = StudioCameraPanel.new()
-	_camera_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_camera_panel.scene_edited.connect(_on_scene_edited)
-	_camera_panel.drive_changed.connect(_on_drive_changed)
-	body_stack.add_child(_camera_panel)
-
-	_tuning_slot = Control.new()
-	_tuning_slot.name = "TuningLabSlot"
-	_tuning_slot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_tuning_slot.visible = false
-	body_stack.add_child(_tuning_slot)
-	mount_tuning_lab(StudioTuningLabPanel.new())
+	_camera_extras_section = StudioCameraExtrasSection.new()
+	_camera_extras_section.set_scroll_container(_body_scroll)
+	_camera_extras_section.scene_edited.connect(_on_scene_edited)
+	_camera_extras_section.drive_camera_changed.connect(_on_drive_camera_changed)
+	_camera_extras_section.roll_unlocked_requested.connect(_on_roll_unlocked_requested)
+	body_vbox.add_child(_camera_extras_section)
 
 
 func _build_seed_bar() -> PanelContainer:
 	var box := PanelContainer.new()
+	box.name = "SeedBar"
 	box.add_theme_stylebox_override(
 		"panel",
 		ToyboxTheme.make_panel_style(ToyboxTheme.BG_SKY, ToyboxTheme.BORDER_INK, 14, 2, 2)
@@ -488,6 +346,7 @@ func _build_save_as_row() -> HBoxContainer:
 
 func _build_scene_save_bar() -> HBoxContainer:
 	var row := HBoxContainer.new()
+	row.name = "SceneSaveBar"
 	row.add_theme_constant_override("separation", 6)
 
 	var save_btn := ToyboxWidgets.ToyButton.make("Save", ToyboxTheme.ACCENT_MINT, "", Color.WHITE, 42.0)
@@ -524,81 +383,7 @@ func _make_divider() -> ColorRect:
 
 
 # ---------------------------------------------------------------------------
-# Tab / Lock / Roll Handling
-# ---------------------------------------------------------------------------
-
-func _select_tab(tab_id: String) -> void:
-	var target := tab_id if _tab_buttons.has(tab_id) else TAB_STAGE
-	if target == TAB_TUNING and not _advanced_tuning_unlocked:
-		target = TAB_STAGE
-	_active_tab = target
-
-	for tid in _tab_buttons.keys():
-		var chip := _tab_buttons[tid] as ToyboxWidgets.ToyChip
-		if chip != null:
-			chip.set_active(str(tid) == target)
-
-	if _stage_panel != null:
-		_stage_panel.visible = (target == TAB_STAGE)
-	if _event_panel != null:
-		_event_panel.visible = (target == TAB_EVENT)
-	if _toybox_panel != null:
-		_toybox_panel.visible = (target == TAB_TOYBOX)
-	if _camera_panel != null:
-		_camera_panel.visible = (target == TAB_CAMERA)
-	if _tuning_slot != null:
-		_tuning_slot.visible = (target == TAB_TUNING)
-		if target == TAB_TUNING and _tuning_panel != null and _tuning_panel.has_method(&"refresh"):
-			_tuning_panel.call(&"refresh")
-
-	if _pillar_bar != null:
-		_pillar_bar.visible = (target != TAB_TUNING)
-	_refresh_pillar_sub_bar()
-
-
-func _refresh_pillar_sub_bar() -> void:
-	if _active_tab == TAB_TUNING or _lock_pillar_chip == null:
-		return
-	var locked := bool(_locked_pillars.get(_active_tab, false))
-	_lock_pillar_chip.set_active(locked)
-	_lock_pillar_chip.text = "Locked" if locked else "Unlocked"
-	var icon_tex := ToyboxTheme.get_icon("lock" if locked else "unlock")
-	if icon_tex != null:
-		_lock_pillar_chip.icon = icon_tex
-		_lock_pillar_chip.expand_icon = true
-	if _roll_pillar_btn != null:
-		_roll_pillar_btn.disabled = locked
-		_roll_pillar_btn.text = "Roll %s" % _active_tab.capitalize()
-
-
-func _on_toggle_active_pillar_lock() -> void:
-	if _active_tab == TAB_TUNING:
-		return
-	var next_locked := not bool(_locked_pillars.get(_active_tab, false))
-	_locked_pillars[_active_tab] = next_locked
-	_refresh_pillar_sub_bar()
-
-
-func _on_roll_active_pillar() -> void:
-	if _active_tab == TAB_TUNING or bool(_locked_pillars.get(_active_tab, false)):
-		return
-	var catalog := _get_catalog()
-	var base := _get_active_scene_copy(catalog)
-	var rolled := SurpriseMix.roll_pillar(base, _active_tab, _rng, catalog)
-	_commit_scene_immediately(rolled)
-	_relay_toast("Rolled %s pillar!" % _active_tab.capitalize())
-
-
-func _on_roll_all_unlocked() -> void:
-	var catalog := _get_catalog()
-	var base := _get_active_scene_copy(catalog)
-	var rolled := SurpriseMix.apply_surprise_mix(base, _locked_pillars, _rng, catalog)
-	_commit_scene_immediately(rolled)
-	_relay_toast("Rolled all unlocked pillars!")
-
-
-# ---------------------------------------------------------------------------
-# Scene Edit Application & Debounce
+# Scene Edit Application, Roll, & Debounce
 # ---------------------------------------------------------------------------
 
 func _on_scene_edited(next_scene: SceneTypes.SceneData, structural: bool) -> void:
@@ -613,70 +398,45 @@ func _on_scene_edited(next_scene: SceneTypes.SceneData, structural: bool) -> voi
 	_apply_non_structural_scene(next_scene)
 
 
-func _on_visual_edited(phys_overrides: Dictionary) -> void:
-	if _director == null or phys_overrides.is_empty():
-		return
-	if _draft_scene != null:
-		var ov_phys: Dictionary = {}
-		if _draft_scene.overrides.has("physics") and _draft_scene.overrides["physics"] is Dictionary:
-			ov_phys = (_draft_scene.overrides["physics"] as Dictionary).duplicate(true)
-		for k in phys_overrides.keys():
-			ov_phys[k] = phys_overrides[k]
-		_draft_scene.overrides["physics"] = ov_phys
-		_draft_scene = SceneLoader.resolve_scene(_draft_scene, _get_catalog())
-	if _director.active_scene != null:
-		var dir_phys: Dictionary = {}
-		if _director.active_scene.overrides.has("physics") and _director.active_scene.overrides["physics"] is Dictionary:
-			dir_phys = (_director.active_scene.overrides["physics"] as Dictionary).duplicate(true)
-		for k in phys_overrides.keys():
-			dir_phys[k] = phys_overrides[k]
-		_director.active_scene.overrides["physics"] = dir_phys
-	_director.set_physics_config(phys_overrides)
-
-
-func _on_drive_changed(drive_mode: String, drive_cam: String) -> void:
+func _on_drive_camera_changed(drive_cam: String) -> void:
 	if _director == null:
 		return
-	var mode_diff := drive_mode != _director.drive_mode
-	var cam_diff := drive_cam != _director.drive_camera_mode
-	if mode_diff:
-		var applied_mode := _director.set_drive_mode(drive_mode)
-		if _device_prefs != null:
-			_device_prefs.save_drive_mode(applied_mode)
-	if cam_diff or not mode_diff:
-		var applied_cam := _director.set_drive_camera_mode(drive_cam)
-		if _device_prefs != null:
-			_device_prefs.save_drive_camera_mode(applied_cam)
+	var applied_cam := _director.set_drive_camera_mode(drive_cam)
+	if _device_prefs != null:
+		_device_prefs.save_drive_camera_mode(applied_cam)
+
+
+func _on_roll_unlocked_requested(locked_pillars: Dictionary) -> void:
+	_flush_all_pending_edits()
+	var catalog := _get_catalog()
+	var base := _get_active_scene_copy(catalog)
+	var rolled := SurpriseMix.apply_surprise_mix(base, locked_pillars, _rng, catalog)
+	_commit_scene_immediately(rolled)
+	_relay_toast("Rolled all unlocked pillars!")
 
 
 func _apply_non_structural_scene(next_scene: SceneTypes.SceneData) -> void:
 	if _director == null or _director.active_scene == null:
 		return
 	var cur := _director.active_scene
-	var prev_lighting := cur.lighting_mode
 	var prev_cam := cur.camera_mode
-	var prev_sound := cur.sound_pack
 	var prev_siren := cur.siren_mode
 	var prev_lights := cur.emergency_lights_enabled
-	var prev_speed := cur.sim_speed
 
 	cur.toy_box = next_scene.toy_box.duplicate(true) if next_scene.toy_box is Dictionary else next_scene.toy_box
 	cur.overrides = next_scene.overrides.duplicate(true)
-	cur.look_theme_id = next_scene.look_theme_id
-	cur.physics_profile_id = next_scene.physics_profile_id
 	cur.custom_camera = SceneTypes.CustomCameraRigData.new().from_dict(next_scene.custom_camera.to_dict())
 
-	_director.set_physics_config(next_scene.physics.to_dict())
-	if prev_lighting != next_scene.lighting_mode:
-		_director.lighting_changed.emit(next_scene.lighting_mode)
-	if prev_cam != next_scene.camera_mode or (_active_tab == TAB_CAMERA and _director.use_drive_camera):
+	if prev_cam != next_scene.camera_mode or (next_scene.camera_mode == "custom" and _director.use_drive_camera):
 		_director.set_camera_mode(next_scene.camera_mode)
-	if prev_sound != next_scene.sound_pack:
-		_director.set_sound_pack(next_scene.sound_pack)
 	if prev_siren != next_scene.siren_mode or prev_lights != next_scene.emergency_lights_enabled:
 		_director.set_siren_mode(next_scene.siren_mode, next_scene.emergency_lights_enabled)
-	if not is_equal_approx(prev_speed, next_scene.sim_speed):
-		_director.set_sim_speed(next_scene.sim_speed)
+
+
+func _flush_all_pending_edits() -> void:
+	if _tuning_panel != null:
+		_tuning_panel.flush_pending_edits()
+	_flush_pending_structural_rebuild()
 
 
 func _flush_pending_structural_rebuild() -> void:
@@ -747,7 +507,7 @@ func _on_apply_custom_seed() -> void:
 		_relay_toast("Enter a valid numeric seed")
 		return
 	var parsed := clampi(raw.to_int(), 1, 0x7FFFFFFF)
-	_flush_pending_structural_rebuild()
+	_flush_all_pending_edits()
 	if _director.active_scene != null:
 		_director.active_scene.locked_seed = parsed
 		_director.active_scene.overrides["lockedSeed"] = parsed
@@ -760,7 +520,7 @@ func _on_apply_custom_seed() -> void:
 func _on_replay_seed() -> void:
 	if _director == null:
 		return
-	_flush_pending_structural_rebuild()
+	_flush_all_pending_edits()
 	_director.reset_round(_director.current_seed)
 	_refresh_seed_bar()
 	_relay_toast("Replaying seed #%d" % _director.current_seed)
@@ -771,7 +531,7 @@ func _on_replay_seed() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_save_pressed() -> void:
-	_flush_pending_structural_rebuild()
+	_flush_all_pending_edits()
 	if _library_store == null:
 		_relay_toast("Library storage unavailable")
 		return
@@ -801,7 +561,7 @@ func _on_save_as_pressed() -> void:
 
 
 func _on_confirm_save_as() -> void:
-	_flush_pending_structural_rebuild()
+	_flush_all_pending_edits()
 	if _library_store == null or _save_as_input == null:
 		_relay_toast("Library storage unavailable")
 		return
@@ -826,7 +586,7 @@ func _on_confirm_save_as() -> void:
 
 
 func _on_export_json_pressed() -> void:
-	_flush_pending_structural_rebuild()
+	_flush_all_pending_edits()
 	var scene := _get_active_scene_copy(_get_catalog())
 	var json_text := UserLibraryStore.export_scene_json(scene)
 	if json_text.is_empty():
@@ -837,7 +597,7 @@ func _on_export_json_pressed() -> void:
 
 
 func _on_publish_pressed() -> void:
-	_flush_pending_structural_rebuild()
+	_flush_all_pending_edits()
 	if _publish_modal == null:
 		return
 	_publish_modal.open_for_scene(_get_active_scene_copy(_get_catalog()), _community_scenes)
@@ -856,8 +616,7 @@ func _connect_director() -> void:
 		return
 	_director.scene_loaded.connect(_on_director_scene_loaded)
 	_director.course_built.connect(_on_director_course_built)
-	_director.drive_mode_changed.connect(_on_director_drive_changed)
-	_director.drive_camera_mode_changed.connect(_on_director_drive_changed)
+	_director.drive_camera_mode_changed.connect(_on_director_drive_camera_changed)
 
 
 func _disconnect_director() -> void:
@@ -867,10 +626,8 @@ func _disconnect_director() -> void:
 		_director.scene_loaded.disconnect(_on_director_scene_loaded)
 	if _director.course_built.is_connected(_on_director_course_built):
 		_director.course_built.disconnect(_on_director_course_built)
-	if _director.drive_mode_changed.is_connected(_on_director_drive_changed):
-		_director.drive_mode_changed.disconnect(_on_director_drive_changed)
-	if _director.drive_camera_mode_changed.is_connected(_on_director_drive_changed):
-		_director.drive_camera_mode_changed.disconnect(_on_director_drive_changed)
+	if _director.drive_camera_mode_changed.is_connected(_on_director_drive_camera_changed):
+		_director.drive_camera_mode_changed.disconnect(_on_director_drive_camera_changed)
 
 
 func _on_director_scene_loaded(_scene: SceneTypes.SceneData) -> void:
@@ -885,23 +642,10 @@ func _on_director_course_built(_course: SimTypes.TrackCourseData, _racers: Array
 		_refresh_seed_bar()
 
 
-func _on_director_drive_changed(_mode: String) -> void:
-	if visible and _camera_panel != null:
-		var d_mode := _director.drive_mode if _director != null else DomainTypes.DEFAULT_DRIVE_MODE
+func _on_director_drive_camera_changed(_mode: String) -> void:
+	if visible and _camera_extras_section != null:
 		var d_cam := _director.drive_camera_mode if _director != null else DomainTypes.DEFAULT_DRIVE_CAMERA_MODE
-		var manual_ok := _director.is_manual_drive_supported() if _director != null else true
-		_camera_panel.refresh(_get_active_scene_copy(_get_catalog()), d_mode, d_cam, manual_ok)
-
-
-func _wire_tab_focus() -> void:
-	if not is_inside_tree():
-		return
-	var visible_tabs: Array[Control] = []
-	for ctrl in _tab_row_controls:
-		if ctrl != null and ctrl.visible:
-			visible_tabs.append(ctrl)
-	if not visible_tabs.is_empty():
-		ToyboxWidgets.FocusHelper.wire_horizontal_row(visible_tabs, true)
+		_camera_extras_section.refresh(_get_active_scene_copy(_get_catalog()), d_cam)
 
 
 func _get_catalog() -> SceneCatalogLoader.SceneCatalogData:

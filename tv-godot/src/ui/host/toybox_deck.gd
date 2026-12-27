@@ -23,6 +23,7 @@ var _director: ShowDirector = null
 var _library_store: UserLibraryStore = null
 var _community_scenes: CommunityScenesClient = null
 var _community_packs: CommunityPacksClient = null
+var _device_prefs: DevicePrefs = null
 
 var _active_tab_id: String = "scenes"
 
@@ -63,7 +64,8 @@ func bind_runtime(
 	director_or_ctx: Variant,
 	library_store: UserLibraryStore = null,
 	community_scenes: CommunityScenesClient = null,
-	community_packs: CommunityPacksClient = null
+	community_packs: CommunityPacksClient = null,
+	device_prefs: DevicePrefs = null
 ) -> void:
 	if director_or_ctx is Dictionary:
 		var ctx := director_or_ctx as Dictionary
@@ -71,13 +73,21 @@ func bind_runtime(
 		_library_store = ctx.get("library_store", null) as UserLibraryStore
 		_community_scenes = ctx.get("community_scenes", null) as CommunityScenesClient
 		_community_packs = ctx.get("community_packs", null) as CommunityPacksClient
+		_device_prefs = ctx.get("device_prefs", null) as DevicePrefs
 	else:
 		_director = director_or_ctx as ShowDirector
 		_library_store = library_store
 		_community_scenes = community_scenes
 		_community_packs = community_packs
+		_device_prefs = device_prefs
 
 	if _scenes_tab != null:
+		var studio_enabled: bool = (
+			_device_prefs.get_design_studio_enabled(false)
+			if _device_prefs != null
+			else false
+		)
+		_scenes_tab.set_studio_enabled(studio_enabled)
 		_scenes_tab.bind_runtime(_director, _library_store, _community_scenes)
 	if _events_tab != null:
 		_events_tab.bind_runtime(_director)
@@ -88,6 +98,11 @@ func bind_runtime(
 		var panel := _extra_panels[tab_id] as Control
 		if panel != null:
 			_bind_extra_panel(str(tab_id), panel)
+
+
+func set_design_studio_enabled(enabled: bool) -> void:
+	if _scenes_tab != null:
+		_scenes_tab.set_studio_enabled(enabled)
 
 
 func on_surface_opened(opts: Dictionary = {}) -> void:

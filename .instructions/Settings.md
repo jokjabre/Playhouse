@@ -7,26 +7,21 @@ or changing React ↔ Godot settings synchronization.
 
 Each setting has one canonical home:
 
-- Picked from catalog & saved in scene → **Scenes**
-  (full-screen visual picker)
-- Hand-tuned (4 Pillars, Roll/Lock, chips, seeds) & saved in scene →
-  **Workshop** (slide-over live-preview drawer)
+- Picked from catalog & saved in scene → **Pick & Play**
+  (full-screen visual picker overlay, `ToyboxDeck`)
+- Raw physics, visual/lighting, custom colors, custom track pieces, event/finale rules, custom camera rig, sirens, pillar locks & seeds →
+  **Design Studio** (Settings-toggled power-user slide-over drawer, off by default via `designStudioEnabled`)
 - Device preference, not in scene → **Settings**
-  (gear modal / TV & Devices modal)
-- Ribbon / toolbar → live shortcuts only (never the sole home)
+  (gear modal / Settings & Devices modal)
+- Play HUD bottom bar → high-frequency live shortcuts only (never the sole home)
 
 Surfaces:
 
-- **Top Toolbar:** high-frequency live controls & 1-click launchers
-- **Full-Screen `Scenes` Picker:** visual card discovery,
-  vibe filters, community sharing, Surprise Mix
-- **Live-Preview `Workshop` Drawer:** 4-pillar configuration
-  (Stage & Look, Event & Finale, Toy Box, Camera & Drive)
-  plus `?dev=1`-gated Dev Lab
-- **Settings & Streaming Modal (`tv-godot/src/ui/`):** device preferences, remote
-  pairing, TV Auto-Variety, Auto-Hide HUD, and streaming status; the Web Portal's
-  **Install Software** hub lives at `src/ui/settings/InstallSoftwareSection.tsx`
-- **3D Garage Showroom:** single car & pack editor on spinning turntable
+- **Play HUD Bottom Bar (`PlayHud`):** high-frequency live controls & 1-click launchers (`Pick & Play`, `Pause`, `Next`, `Shuffle`, `Cam`, `Speed`, `Drive`, plus `Design Studio` when enabled)
+- **Full-Screen `Pick & Play` Overlay (`ToyboxDeck`):** visual card discovery across Scenes, Events, Worlds, Car Packs, Tracks, Look & Feel, vibe filters, community sharing, and Surprise Mix
+- **Power-User `Design Studio` Drawer (`DesignStudioDrawer`):** single-scroll collapsible accordion drawer toggled via `Settings → Interface → Enable Design Studio` (off by default); mounts `StudioTuningLabPanel` (Physics Calibration, Visual & Lighting Calibration + Custom Colors, Live Pack Nudge & Reset), `StudioTrackEventSection` (Custom Track Pieces, Event Rules & Finale Config), `StudioCameraExtrasSection` (Custom Camera & Drive Camera, Sirens & Emergency Lights, Pillar Locks & Roll), plus the Seed Bar and Save / Save As / JSON / Publish footer
+- **Settings & Devices Modal (`SettingsModalOverlay`):** device preferences (including `Enable Design Studio`), remote pairing, TV Auto-Variety, Auto-Hide HUD, and streaming status; the Web Portal's **Install Software** hub lives at `src/ui/settings/InstallSoftwareSection.tsx`
+- **3D Garage Showroom (`GarageUiOverlay`):** single car & pack editor on spinning turntable
 
 Do not create a second home for an existing setting.
 Consolidate duplicates into the canonical surface instead.

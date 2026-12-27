@@ -527,7 +527,6 @@ func _setup_ui_nodes() -> void:
 	_host_shell.mount_surface_panel(HostUiShell.SURFACE_TOYBOX_DECK, _toybox_deck)
 
 	_studio_drawer = DesignStudioDrawer.new()
-	_studio_drawer.open_garage_requested.connect(_on_studio_open_garage_requested)
 	_studio_drawer.toast_requested.connect(_on_ui_toast_requested)
 	_host_shell.mount_surface_panel(HostUiShell.SURFACE_DESIGN_STUDIO, _studio_drawer)
 
@@ -683,7 +682,7 @@ func _restore_device_preferences() -> void:
 			_stream_host_ctrl.set_preset(saved_preset)
 
 	if _host_shell != null:
-		_host_shell.notify_advanced_tuning_changed(_device_prefs.get_advanced_tuning_unlocked(false))
+		_host_shell.notify_design_studio_enabled_changed(_device_prefs.get_design_studio_enabled(false))
 		_host_shell.notify_prefs_changed()
 	if _settings_modal != null:
 		_settings_modal.refresh()
@@ -1215,11 +1214,6 @@ func _on_deck_open_studio_requested() -> void:
 func _on_deck_open_garage_requested(pack_id: String) -> void:
 	if _host_shell != null:
 		_host_shell.open_surface(HostUiShell.SURFACE_GARAGE, {"pack_id": pack_id})
-
-
-func _on_studio_open_garage_requested() -> void:
-	if _host_shell != null:
-		_host_shell.open_surface(HostUiShell.SURFACE_GARAGE)
 
 
 func _on_ui_toast_requested(msg: String) -> void:

@@ -27,6 +27,7 @@ var _library_store: UserLibraryStore = null
 var _community_scenes: CommunityScenesClient = null
 
 var _active_filter_id: String = "all"
+var _studio_enabled: bool = false
 var _community_sort_by: String = "newest"
 var _community_search: String = ""
 var _community_records: Array[Dictionary] = []
@@ -91,6 +92,13 @@ func focus_initial() -> void:
 		ToyboxWidgets.FocusHelper.grab_first_focus(_card_controls)
 		return
 	ToyboxWidgets.FocusHelper.grab_first_focus(_filter_chip_list)
+
+
+func set_studio_enabled(enabled: bool) -> void:
+	if _studio_enabled == enabled:
+		return
+	_studio_enabled = enabled
+	_rebuild_grid()
 
 
 func set_filter(filter_id: String) -> void:
@@ -372,7 +380,7 @@ func _build_scene_card(
 	catalog: SceneCatalogLoader.SceneCatalogData
 ) -> ToyboxWidgets.ToyCard:
 	var card := ToyboxWidgets.ToyCard.new()
-	card.custom_minimum_size = Vector2(240.0, 294.0)
+	card.custom_minimum_size = Vector2(240.0, 294.0 if _studio_enabled else 250.0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var is_active: bool = not active_id.is_empty() and sc.id == active_id
@@ -464,9 +472,9 @@ func _build_scene_card(
 		)
 		top_overlay.add_child(del_btn)
 
-	# Bottom chunky "Customize in Studio" button
+	# Bottom chunky "Customize in Studio" button (only when Design Studio is enabled)
 	var card_vbox := art_box.get_parent() as VBoxContainer
-	if card_vbox != null:
+	if _studio_enabled and card_vbox != null:
 		var studio_btn := ToyboxWidgets.ToyButton.make(
 			"Customize in Studio",
 			ToyboxTheme.ACCENT_GRAPE,
@@ -660,8 +668,13 @@ func _update_grid_columns() -> void:
 
 
 func _resolve_empty_message() -> String:
+	var my_scenes_msg: String = (
+		"No custom scenes saved yet. Click 'Customize in Studio' on any scene!"
+		if _studio_enabled
+		else "No custom scenes saved yet. Enable Design Studio in Settings → Interface to build and save scenes."
+	)
 	var msgs: Dictionary = {
-		"my_scenes": "No custom scenes saved yet. Click 'Customize in Studio' on any scene!",
+		"my_scenes": my_scenes_msg,
 		"favorites": "No favorite scenes yet. Tap the star on any scene card!",
 		"community": "No community scenes match right now." if _community_scenes != null else "Community cloud client is not connected.",
 	}

@@ -35,6 +35,7 @@ const DRIVE_SHORT_LABELS: Dictionary = {
 }
 
 var _controls_visible: bool = true
+var _studio_enabled: bool = false
 var _is_paused: bool = false
 var _is_favorite: bool = false
 var _is_muted: bool = false
@@ -269,6 +270,8 @@ func set_controls_visible(vis: bool) -> void:
 		_remote_btn.visible = vis
 	if _btn_siren != null:
 		_btn_siren.visible = vis and _has_emergency
+	if _btn_studio != null:
+		_btn_studio.visible = vis and _studio_enabled
 	if _mute_btn != null:
 		_mute_btn.visible = vis
 	if _fullscreen_btn != null:
@@ -290,6 +293,15 @@ func set_controls_visible(vis: bool) -> void:
 
 func are_controls_visible() -> bool:
 	return _controls_visible
+
+
+func set_studio_enabled(enabled: bool) -> void:
+	var changed: bool = (_studio_enabled != enabled)
+	_studio_enabled = enabled
+	if _btn_studio != null:
+		_btn_studio.visible = _controls_visible and _studio_enabled
+	if changed:
+		_wire_action_bar_focus()
 
 
 func focus_primary_button() -> void:
@@ -568,6 +580,7 @@ func _build_bottom_action_bar() -> void:
 	_btn_speed = _add_action_button(hbox, "speed", "1.0x", ToyboxTheme.BG_SKY, "sliders", ToyboxTheme.INK_DARK, Callable(self, &"_emit_speed"))
 	_btn_drive = _add_action_button(hbox, "drive", "Drive: Simple", ToyboxTheme.BG_SKY, "drive", ToyboxTheme.INK_DARK, Callable(self, &"_emit_drive"))
 	_btn_studio = _add_action_button(hbox, "studio", "Design Studio", ToyboxTheme.ACCENT_GRAPE, "studio", Color.WHITE, Callable(self, &"_emit_studio"))
+	_btn_studio.visible = false
 
 
 func _add_action_button(

@@ -253,7 +253,7 @@ func _test_expanded_device_prefs(assert_fn: Callable) -> void:
 	assert_fn.call(prefs.get_auto_hide_hud(), "Default autoHideHud is true")
 	assert_fn.call(not prefs.get_auto_variety(), "Default autoVariety is false")
 	assert_fn.call(prefs.get_touch_drive_mode() == "auto", "Default touchDriveMode is 'auto'")
-	assert_fn.call(not prefs.get_advanced_tuning_unlocked(), "Default advancedTuningUnlocked is false")
+	assert_fn.call(not prefs.get_design_studio_enabled(), "Default designStudioEnabled is false")
 	assert_fn.call(prefs.get_last_scene_id() == "", "Default lastSceneId is ''")
 	assert_fn.call(prefs.get_stream_preset() == "1080p60", "Default streamPreset is '1080p60'")
 
@@ -266,7 +266,7 @@ func _test_expanded_device_prefs(assert_fn: Callable) -> void:
 	assert_fn.call(prefs.set_auto_variety(true) and prefs.get_auto_variety(), "set_auto_variety(true) sets true")
 	assert_fn.call(not prefs.set_touch_drive_mode("invalid"), "set_touch_drive_mode rejects invalid value")
 	assert_fn.call(prefs.set_touch_drive_mode("  ON  ") and prefs.get_touch_drive_mode() == "on", "set_touch_drive_mode normalizes 'ON' -> 'on'")
-	assert_fn.call(prefs.set_advanced_tuning_unlocked(true) and prefs.get_advanced_tuning_unlocked(), "set_advanced_tuning_unlocked(true) sets true")
+	assert_fn.call(prefs.set_design_studio_enabled(true) and prefs.get_design_studio_enabled(), "set_design_studio_enabled(true) sets true")
 	assert_fn.call(prefs.set_last_scene_id("  scene-99  ") and prefs.get_last_scene_id() == "scene-99", "set_last_scene_id trims and saves")
 	assert_fn.call(not prefs.set_stream_preset("4k120"), "set_stream_preset rejects invalid preset")
 	assert_fn.call(prefs.set_stream_preset("720p60") and prefs.get_stream_preset() == "720p60", "set_stream_preset saves '720p60'")
@@ -278,7 +278,7 @@ func _test_expanded_device_prefs(assert_fn: Callable) -> void:
 	assert_fn.call(not reloaded.get_auto_hide_hud(), "Reloaded autoHideHud == false")
 	assert_fn.call(reloaded.get_auto_variety(), "Reloaded autoVariety == true")
 	assert_fn.call(reloaded.get_touch_drive_mode() == "on", "Reloaded touchDriveMode == 'on'")
-	assert_fn.call(reloaded.get_advanced_tuning_unlocked(), "Reloaded advancedTuningUnlocked == true")
+	assert_fn.call(reloaded.get_design_studio_enabled(), "Reloaded designStudioEnabled == true")
 	assert_fn.call(reloaded.get_last_scene_id() == "scene-99", "Reloaded lastSceneId == 'scene-99'")
 	assert_fn.call(reloaded.get_stream_preset() == "720p60", "Reloaded streamPreset == '720p60'")
 

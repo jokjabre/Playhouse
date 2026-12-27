@@ -5,7 +5,7 @@ class_name SettingsModalOverlay extends Control
 
 signal closed()
 signal prefs_changed()
-signal advanced_tuning_changed(unlocked: bool)
+signal design_studio_enabled_changed(enabled: bool)
 signal toast_requested(msg: String)
 
 const TAB_DISPLAY: String = "display"
@@ -268,7 +268,7 @@ func _build_ui() -> void:
 
 	_interface_tab = SettingsInterfaceTab.new()
 	_interface_tab.prefs_changed.connect(_on_child_prefs_changed)
-	_interface_tab.advanced_tuning_changed.connect(_on_child_advanced_tuning_changed)
+	_interface_tab.design_studio_enabled_changed.connect(_on_child_design_studio_enabled_changed)
 	_interface_tab.toast_requested.connect(_on_child_toast_requested)
 	_add_tab(TAB_INTERFACE, _interface_tab)
 
@@ -349,10 +349,10 @@ func _on_child_prefs_changed() -> void:
 		_host_shell.notify_prefs_changed()
 
 
-func _on_child_advanced_tuning_changed(unlocked: bool) -> void:
-	advanced_tuning_changed.emit(unlocked)
+func _on_child_design_studio_enabled_changed(enabled: bool) -> void:
+	design_studio_enabled_changed.emit(enabled)
 	if _host_shell != null:
-		_host_shell.notify_advanced_tuning_changed(unlocked)
+		_host_shell.notify_design_studio_enabled_changed(enabled)
 
 
 func _on_library_changed() -> void:

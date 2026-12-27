@@ -1,7 +1,7 @@
 class_name TestHostUiSmoke extends RefCounted
 ## Headless integration smoke test for the unified HostUiShell and all 4 surfaces:
 ## ToyboxDeck, DesignStudioDrawer, GarageUiOverlay, SettingsModalOverlay,
-## navigation back-stack unwinding, Advanced Tuning Lab unlock toggle,
+## navigation back-stack unwinding, Design Studio enable/disable gating,
 ## and UserLibraryStore scene/pack save + reload persistence.
 
 const TMP_DIR: String = "user://test_host_ui_smoke_tmp/"
@@ -38,7 +38,7 @@ func run_tests(assert_fn: Callable) -> void:
 	library_store.reset_all()
 
 	var device_prefs := DevicePrefs.new(TMP_PREFS_PATH, true)
-	device_prefs.set_advanced_tuning_unlocked(false)
+	device_prefs.set_design_studio_enabled(false)
 
 	var mock_cfg := FirebaseRestClient.FirebaseConfig.new()
 	var mock_client := FirebaseRestClient.new(
@@ -80,21 +80,31 @@ func run_tests(assert_fn: Callable) -> void:
 		deck.open_tab(tab_id)
 		assert_fn.call(deck.get_active_tab() == tab_id, "ToyboxDeck switches to '%s' tab" % tab_id)
 
-	# 2. Push SURFACE_DESIGN_STUDIO onto stack and verify Advanced Tuning Lab gating
+	# 2. Verify Design Studio gating while designStudioEnabled == false
+	var studio_hud_btn := shell.get_play_hud().get_action_button("studio")
+	assert_fn.call(studio_hud_btn != null and not studio_hud_btn.visible, "PlayHud studio button hidden when designStudioEnabled == false")
+	deck.open_tab("scenes")
+	assert_fn.call(not _has_button_with_text(deck, "Customize in Studio"), "DeckScenesTab omits 'Customize in Studio' when disabled")
 	shell.open_surface(HostUiShell.SURFACE_DESIGN_STUDIO)
-	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_DESIGN_STUDIO, "Transitions to SURFACE_DESIGN_STUDIO")
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_TOYBOX_DECK, "open_surface(SURFACE_DESIGN_STUDIO) blocked while disabled")
+	assert_fn.call(not studio.visible, "DesignStudioDrawer stays hidden while disabled")
+
+	# Enable Design Studio and verify HUD, scene cards, and unified drawer structure
+	device_prefs.set_design_studio_enabled(true)
+	shell.notify_design_studio_enabled_changed(true)
+	assert_fn.call(studio_hud_btn != null and studio_hud_btn.visible, "PlayHud studio button visible when designStudioEnabled == true")
+	deck.open_tab("scenes")
+	assert_fn.call(_has_button_with_text(deck, "Customize in Studio"), "DeckScenesTab shows 'Customize in Studio' when enabled")
+
+	shell.open_surface(HostUiShell.SURFACE_DESIGN_STUDIO)
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_DESIGN_STUDIO, "Transitions to SURFACE_DESIGN_STUDIO when enabled")
 	assert_fn.call(studio.visible and not deck.visible, "DesignStudioDrawer visible while ToyboxDeck hidden underneath")
-
-	var tuning_chip := studio._tab_buttons.get(DesignStudioDrawer.TAB_TUNING, null) as Control
-	assert_fn.call(tuning_chip != null and not tuning_chip.visible, "Tuning Lab tab hidden when advancedTuningUnlocked == false")
-	studio._select_tab(DesignStudioDrawer.TAB_TUNING)
-	assert_fn.call(studio._active_tab != DesignStudioDrawer.TAB_TUNING, "Selecting Tuning Lab falls back while locked")
-
-	device_prefs.set_advanced_tuning_unlocked(true)
-	shell.notify_advanced_tuning_changed(true)
-	assert_fn.call(tuning_chip != null and tuning_chip.visible, "Tuning Lab tab becomes visible after notify_advanced_tuning_changed(true)")
-	studio._select_tab(DesignStudioDrawer.TAB_TUNING)
-	assert_fn.call(studio._active_tab == DesignStudioDrawer.TAB_TUNING, "Tuning Lab tab selectable once unlocked")
+	assert_fn.call(studio.find_child("StudioTuningLabPanel", true, false) != null, "DesignStudioDrawer mounts StudioTuningLabPanel")
+	assert_fn.call(studio.find_child("StudioTrackEventSection", true, false) != null, "DesignStudioDrawer mounts StudioTrackEventSection")
+	assert_fn.call(studio.find_child("StudioCameraExtrasSection", true, false) != null, "DesignStudioDrawer mounts StudioCameraExtrasSection")
+	assert_fn.call(studio.find_child("SeedBar", true, false) != null, "DesignStudioDrawer keeps SeedBar")
+	assert_fn.call(studio.find_child("SceneSaveBar", true, false) != null, "DesignStudioDrawer keeps SceneSaveBar")
+	assert_fn.call(_count_scroll_containers(studio) == 1, "DesignStudioDrawer has exactly 1 ScrollContainer (zero nested)")
 
 	# 3. Push SURFACE_GARAGE onto stack, edit slot, exit cleanly
 	shell.open_surface(HostUiShell.SURFACE_GARAGE)
@@ -129,11 +139,13 @@ func run_tests(assert_fn: Callable) -> void:
 		settings.open_tab(s_tab)
 		assert_fn.call(settings.get_active_tab_id() == s_tab, "SettingsModalOverlay switches to '%s' tab" % s_tab)
 
-	# 5. Unwind full back stack: Settings -> Design Studio -> Toybox Deck -> Play
+	# 5. Disable Design Studio while Settings sits above it and verify nav-stack cleanup
+	device_prefs.set_design_studio_enabled(false)
+	shell.notify_design_studio_enabled_changed(false)
+	assert_fn.call(not studio.visible, "DesignStudioDrawer hidden after disabling beneath Settings")
+	assert_fn.call(not studio_hud_btn.visible, "PlayHud studio button hidden after disabling")
 	assert_fn.call(shell.handle_back(), "handle_back pops SURFACE_SETTINGS")
-	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_DESIGN_STUDIO, "Back unwinds to SURFACE_DESIGN_STUDIO")
-	assert_fn.call(shell.handle_back(), "handle_back pops SURFACE_DESIGN_STUDIO")
-	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_TOYBOX_DECK, "Back unwinds to SURFACE_TOYBOX_DECK")
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_TOYBOX_DECK, "Back skips stripped SURFACE_DESIGN_STUDIO straight to SURFACE_TOYBOX_DECK")
 	assert_fn.call(shell.handle_back(), "handle_back pops SURFACE_TOYBOX_DECK")
 	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_PLAY, "Back unwinds cleanly to SURFACE_PLAY")
 	assert_fn.call(not shell.is_modal_open(), "No modal open on SURFACE_PLAY")
@@ -179,3 +191,23 @@ func _cleanup_tmp_dir() -> void:
 		entry = dir.get_next()
 	dir.list_dir_end()
 	DirAccess.remove_absolute(abs_dir)
+
+
+static func _has_button_with_text(root: Node, target: String) -> bool:
+	if root == null:
+		return false
+	if root is Button and (root as Button).text == target:
+		return true
+	for child in root.get_children():
+		if _has_button_with_text(child, target):
+			return true
+	return false
+
+
+static func _count_scroll_containers(root: Node) -> int:
+	if root == null:
+		return 0
+	var count: int = 1 if root is ScrollContainer else 0
+	for child in root.get_children():
+		count += _count_scroll_containers(child)
+	return count
