@@ -208,7 +208,8 @@ function collectCatalogTagsForScene(scene: Scene): Set<string> {
   tags.add(resolved.stage.id);
   tags.add(resolved.event.id);
   tags.add(resolved.finale.id);
-  tags.add(resolved.trackStyleId);
+  tags.add(resolved.track.id);
+  tags.add(resolved.track.style);
   tags.add(resolved.fleetId);
 
   const stageMeta = getStageMeta(resolved.stage.id);
@@ -227,7 +228,7 @@ function collectCatalogTagsForScene(scene: Scene): Set<string> {
   const fleetMeta = getFleetMeta(resolved.fleetId);
   fleetMeta?.tags.forEach((t) => tags.add(t.toLowerCase()));
 
-  const styleMeta = getTrackStyleMeta(resolved.trackStyleId);
+  const styleMeta = getTrackStyleMeta(resolved.track.style);
   styleMeta?.traits.forEach((t) => tags.add(t.toLowerCase()));
 
   const lookMeta = getLookThemeMeta(resolved.lookThemeId);
@@ -282,7 +283,8 @@ export function filterCommunityScenes(
         resolved.finale.id,
         resolved.fleetId,
         resolved.lightingMode,
-        resolved.trackStyleId,
+        resolved.track.id,
+        resolved.track.style,
         ...record.tags,
       ]
         .join(' ')

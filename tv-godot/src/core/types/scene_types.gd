@@ -1,5 +1,5 @@
 class_name SceneTypes extends RefCounted
-## Pure RefCounted v5 Scene, Physics, Fleet, Custom Track/Camera, and Remote data types.
+## Pure RefCounted v6 Scene, Physics, Visuals, Fleet, Track/Camera, and Remote data types.
 
 
 class CustomTrackData extends RefCounted:
@@ -14,6 +14,8 @@ class CustomTrackData extends RefCounted:
 	var holes: int = 4
 	var broken_track: int = 4
 	var length_meters: int = 340
+	var width_meters: float = 9.8
+	var rail_height_meters: float = 0.87
 	var elevation_profile: String = "any"
 
 	func from_dict(d: Dictionary) -> CustomTrackData:
@@ -28,6 +30,8 @@ class CustomTrackData extends RefCounted:
 		holes = int(d.get("holes", holes))
 		broken_track = int(d.get("brokenTrack", d.get("broken_track", broken_track)))
 		length_meters = int(d.get("lengthMeters", d.get("length_meters", length_meters)))
+		width_meters = float(d.get("widthMeters", d.get("width_meters", width_meters)))
+		rail_height_meters = float(d.get("railHeightMeters", d.get("rail_height_meters", rail_height_meters)))
 		elevation_profile = str(d.get("elevationProfile", d.get("elevation_profile", elevation_profile)))
 		return self
 
@@ -44,6 +48,8 @@ class CustomTrackData extends RefCounted:
 			"holes": holes,
 			"brokenTrack": broken_track,
 			"lengthMeters": length_meters,
+			"widthMeters": width_meters,
+			"railHeightMeters": rail_height_meters,
 			"elevationProfile": elevation_profile,
 		}
 
@@ -124,6 +130,46 @@ class CustomFleetSlotData extends RefCounted:
 		return res
 
 
+class VisualsConfigData extends RefCounted:
+	var exposure: float = 1.0
+	var sun_intensity: float = 1.55
+	var ambient_intensity: float = 1.5
+	var reflection: float = 0.4
+	var car_metalness: float = 0.14
+	var car_roughness: float = 0.38
+	var car_clearcoat: float = 0.18
+	var bloom: float = 0.0
+	var surface_color: String = "#35AEE0"
+	var sky_color: String = "#9CD0F5"
+
+	func from_dict(d: Dictionary) -> VisualsConfigData:
+		exposure = float(d.get("exposure", exposure))
+		sun_intensity = float(d.get("sunIntensity", d.get("sun_intensity", sun_intensity)))
+		ambient_intensity = float(d.get("ambientIntensity", d.get("ambient_intensity", ambient_intensity)))
+		reflection = float(d.get("reflection", reflection))
+		car_metalness = float(d.get("carMetalness", d.get("car_metalness", car_metalness)))
+		car_roughness = float(d.get("carRoughness", d.get("car_roughness", car_roughness)))
+		car_clearcoat = float(d.get("carClearcoat", d.get("car_clearcoat", car_clearcoat)))
+		bloom = float(d.get("bloom", bloom))
+		surface_color = str(d.get("surfaceColor", d.get("surface_color", surface_color)))
+		sky_color = str(d.get("skyColor", d.get("sky_color", sky_color)))
+		return self
+
+	func to_dict() -> Dictionary:
+		return {
+			"exposure": exposure,
+			"sunIntensity": sun_intensity,
+			"ambientIntensity": ambient_intensity,
+			"reflection": reflection,
+			"carMetalness": car_metalness,
+			"carRoughness": car_roughness,
+			"carClearcoat": car_clearcoat,
+			"bloom": bloom,
+			"surfaceColor": surface_color,
+			"skyColor": sky_color,
+		}
+
+
 class PhysicsConfigData extends RefCounted:
 	var gravity: float = 19.0
 	var car_weight: float = 1.35
@@ -137,27 +183,10 @@ class PhysicsConfigData extends RefCounted:
 	var bounce_restitution: float = 0.09
 	var angular_damping: float = 1.6
 	var flip_prevention: float = 0.5
-	var rail_height: float = 0.87
 	var rail_vault_threshold: float = 12.5
 	var prevent_fall_off_track: bool = true
 	var rubber_banding: float = 0.9
 	var min_car_speed: float = 12.5
-	var track_lanes: int = 7
-	var clear_track: bool = true
-	var sim_speed: float = 1.0
-	var lighting_mode: String = "day"
-	var visual_exposure: float = 1.0
-	var visual_sun_intensity: float = 1.55
-	var visual_ambient_intensity: float = 1.5
-	var visual_reflection: float = 0.4
-	var visual_car_metalness: float = 0.14
-	var visual_car_roughness: float = 0.38
-	var visual_car_clearcoat: float = 0.18
-	var visual_track_opacity: float = 0.42
-	var visual_bloom: float = 0.0
-	var visual_track_color: String = "#E87A3E"
-	var visual_ocean_color: String = "#35AEE0"
-	var visual_sky_color: String = "#9CD0F5"
 
 	func from_dict(d: Dictionary) -> PhysicsConfigData:
 		gravity = float(d.get("gravity", gravity))
@@ -172,27 +201,10 @@ class PhysicsConfigData extends RefCounted:
 		bounce_restitution = float(d.get("bounceRestitution", d.get("bounce_restitution", bounce_restitution)))
 		angular_damping = float(d.get("angularDamping", d.get("angular_damping", angular_damping)))
 		flip_prevention = float(d.get("flipPrevention", d.get("flip_prevention", flip_prevention)))
-		rail_height = float(d.get("railHeight", d.get("rail_height", rail_height)))
 		rail_vault_threshold = float(d.get("railVaultThreshold", d.get("rail_vault_threshold", rail_vault_threshold)))
 		prevent_fall_off_track = bool(d.get("preventFallOffTrack", d.get("prevent_fall_off_track", prevent_fall_off_track)))
 		rubber_banding = float(d.get("rubberBanding", d.get("rubber_banding", rubber_banding)))
 		min_car_speed = float(d.get("minCarSpeed", d.get("min_car_speed", min_car_speed)))
-		track_lanes = int(d.get("trackLanes", d.get("track_lanes", track_lanes)))
-		clear_track = bool(d.get("clearTrack", d.get("clear_track", clear_track)))
-		sim_speed = float(d.get("simSpeed", d.get("sim_speed", sim_speed)))
-		lighting_mode = str(d.get("lightingMode", d.get("lighting_mode", lighting_mode)))
-		visual_exposure = float(d.get("visualExposure", d.get("visual_exposure", visual_exposure)))
-		visual_sun_intensity = float(d.get("visualSunIntensity", d.get("visual_sun_intensity", visual_sun_intensity)))
-		visual_ambient_intensity = float(d.get("visualAmbientIntensity", d.get("visual_ambient_intensity", visual_ambient_intensity)))
-		visual_reflection = float(d.get("visualReflection", d.get("visual_reflection", visual_reflection)))
-		visual_car_metalness = float(d.get("visualCarMetalness", d.get("visual_car_metalness", visual_car_metalness)))
-		visual_car_roughness = float(d.get("visualCarRoughness", d.get("visual_car_roughness", visual_car_roughness)))
-		visual_car_clearcoat = float(d.get("visualCarClearcoat", d.get("visual_car_clearcoat", visual_car_clearcoat)))
-		visual_track_opacity = float(d.get("visualTrackOpacity", d.get("visual_track_opacity", visual_track_opacity)))
-		visual_bloom = float(d.get("visualBloom", d.get("visual_bloom", visual_bloom)))
-		visual_track_color = str(d.get("visualTrackColor", d.get("visual_track_color", visual_track_color)))
-		visual_ocean_color = str(d.get("visualOceanColor", d.get("visual_ocean_color", visual_ocean_color)))
-		visual_sky_color = str(d.get("visualSkyColor", d.get("visual_sky_color", visual_sky_color)))
 		return self
 
 	func to_dict() -> Dictionary:
@@ -209,42 +221,31 @@ class PhysicsConfigData extends RefCounted:
 			"bounceRestitution": bounce_restitution,
 			"angularDamping": angular_damping,
 			"flipPrevention": flip_prevention,
-			"railHeight": rail_height,
 			"railVaultThreshold": rail_vault_threshold,
 			"preventFallOffTrack": prevent_fall_off_track,
 			"rubberBanding": rubber_banding,
 			"minCarSpeed": min_car_speed,
-			"trackLanes": track_lanes,
-			"clearTrack": clear_track,
-			"simSpeed": sim_speed,
-			"lightingMode": lighting_mode,
-			"visualExposure": visual_exposure,
-			"visualSunIntensity": visual_sun_intensity,
-			"visualAmbientIntensity": visual_ambient_intensity,
-			"visualReflection": visual_reflection,
-			"visualCarMetalness": visual_car_metalness,
-			"visualCarRoughness": visual_car_roughness,
-			"visualCarClearcoat": visual_car_clearcoat,
-			"visualTrackOpacity": visual_track_opacity,
-			"visualBloom": visual_bloom,
-			"visualTrackColor": visual_track_color,
-			"visualOceanColor": visual_ocean_color,
-			"visualSkyColor": visual_sky_color,
 		}
 
 
 class SceneData extends RefCounted:
-	## Canonical v5 Scene composition + deterministically resolved runtime properties.
-	var schema_version: int = 5
+	## Canonical v6 Scene composition + deterministically resolved runtime properties.
+	var schema_version: int = 6
 	var id: String = ""
 	var name: String = ""
 	var description: String = ""
 	var built_in: bool = false
 	var created_at: float = 0.0
 
-	# 4-Pillar composition
+	# 5-Pillar composition
 	var stage_id: String = "over-sea"
 	var lighting_mode: String = "day"
+	var track_type_id: String = "toy-plastic"
+	var track_style_id: String = "mixed"
+	var length_bucket_id: String = "medium"
+	var width_bucket_id: String = "wide"
+	var elevation: String = "any"
+	var track_config: Dictionary = {}
 	var event_id: String = "race"
 	var rule_config: Dictionary = {}
 	var finale_id: String = "water-splash"
@@ -257,12 +258,10 @@ class SceneData extends RefCounted:
 	# Resolved runtime state (populated by SceneLoader.resolve_scene)
 	var toy_box_id: String = ""
 	var topology: String = "sprint"
-	var track_style_id: String = "mixed"
-	var length_bucket_id: String = "medium"
-	var width_bucket_id: String = "wide"
-	var elevation: String = "downhill"
 	var fleet_id: String = "rainbow"
 	var car_count: int = 6
+	var car_size_bucket_id: String = "classic"
+	var car_width_meters: float = 0.72
 	var sound_pack: String = "plastic-toy"
 	var physics_profile_id: String = "classic"
 	var look_theme_id: String = "bright-toybox"
@@ -271,6 +270,7 @@ class SceneData extends RefCounted:
 	var emergency_lights_enabled: bool = true
 	var sim_speed: float = 1.0
 	var physics: PhysicsConfigData = PhysicsConfigData.new()
+	var visuals: VisualsConfigData = VisualsConfigData.new()
 	var custom_track: CustomTrackData = CustomTrackData.new()
 	var custom_camera: CustomCameraRigData = CustomCameraRigData.new()
 	var custom_fleet_slots: Array[CustomFleetSlotData] = []
@@ -282,6 +282,14 @@ class SceneData extends RefCounted:
 		var stage_dict := {
 			"id": stage_id if not stage_id.is_empty() else "over-sea",
 			"lighting": lighting_mode if not lighting_mode.is_empty() else "day",
+		}
+		var track_dict := {
+			"id": track_type_id if not track_type_id.is_empty() else "toy-plastic",
+			"style": track_style_id if not track_style_id.is_empty() else "mixed",
+			"length": length_bucket_id if not length_bucket_id.is_empty() else "medium",
+			"width": width_bucket_id if not width_bucket_id.is_empty() else "wide",
+			"elevation": elevation if not elevation.is_empty() else "any",
+			"trackConfig": track_config.duplicate(true),
 		}
 		var event_dict := {
 			"id": event_id if not event_id.is_empty() else "race",
@@ -299,12 +307,9 @@ class SceneData extends RefCounted:
 			tb_out = (toy_box as Dictionary).duplicate(true)
 		else:
 			var inline_tb := {
-				"trackStyleId": track_style_id,
-				"length": length_bucket_id,
-				"width": width_bucket_id,
-				"elevation": custom_track.elevation_profile,
 				"fleetId": fleet_id,
 				"carCount": car_count,
+				"carSize": car_size_bucket_id if not car_size_bucket_id.is_empty() else "classic",
 				"soundPackId": sound_pack,
 				"physicsProfileId": physics_profile_id,
 				"lookThemeId": look_theme_id,
@@ -322,12 +327,13 @@ class SceneData extends RefCounted:
 			tb_out = inline_tb
 
 		var res := {
-			"schemaVersion": 5,
+			"schemaVersion": 6,
 			"id": id,
 			"name": name,
 			"description": description,
 			"builtIn": built_in,
 			"stage": stage_dict,
+			"track": track_dict,
 			"event": event_dict,
 			"finale": finale_dict,
 			"toyBox": tb_out,
@@ -367,6 +373,7 @@ class RemoteRoomStateData extends RefCounted:
 	var active_scene_name: String = ""
 	var active_scene_id: String = ""
 	var stage_id: String = "over-sea"
+	var track_id: String = "toy-plastic"
 	var event_id: String = "race"
 	var finale_id: String = "water-splash"
 	var fleet_id: String = "rainbow"
@@ -386,6 +393,7 @@ class RemoteRoomStateData extends RefCounted:
 		active_scene_name = str(d.get("activeSceneName", d.get("active_scene_name", active_scene_name)))
 		active_scene_id = str(d.get("activeSceneId", d.get("active_scene_id", active_scene_id)))
 		stage_id = str(d.get("stageId", d.get("stage_id", stage_id)))
+		track_id = str(d.get("trackId", d.get("track_id", track_id)))
 		event_id = str(d.get("eventId", d.get("event_id", event_id)))
 		finale_id = str(d.get("finaleId", d.get("finale_id", finale_id)))
 		fleet_id = str(d.get("fleetId", d.get("fleet_id", fleet_id)))
@@ -407,6 +415,7 @@ class RemoteRoomStateData extends RefCounted:
 			"activeSceneName": active_scene_name,
 			"activeSceneId": active_scene_id,
 			"stageId": stage_id,
+			"trackId": track_id,
 			"eventId": event_id,
 			"finaleId": finale_id,
 			"fleetId": fleet_id,

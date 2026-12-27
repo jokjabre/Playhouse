@@ -1,8 +1,8 @@
 import type {
   CameraMode,
+  CarSizeBucketId,
   CustomCameraRig,
   CustomFleetSlot,
-  CustomTrackConfig,
   ElevationProfile,
   FleetPresetId,
   LengthBucketId,
@@ -15,13 +15,22 @@ import type {
   SoundPackId,
   ToyBoxRef,
   ToyBoxSpec,
+  TrackConfig,
+  TrackRef,
   TrackStyleId,
+  VisualsConfig,
   WidthBucketId,
 } from '../types';
 import { resolveSceneEnvelope } from './envelopeResolver';
-import { sanitizeCustomTrackConfig, sanitizePhysicsConfig } from './physicsConfigIo';
 import {
+  sanitizePhysicsConfig,
+  sanitizeTrackConfig,
+  sanitizeVisualsConfig,
+} from './physicsConfigIo';
+import {
+  BASE_CAR_WIDTH_M,
   clampSimSpeed,
+  getCarSizeBucketMeta,
   getDefaultLookThemeForLighting,
   getEventMeta,
   getFinaleMeta,
@@ -30,36 +39,17 @@ import {
   getPhysicsProfileMeta,
   getStageMeta,
   getToyBoxMeta,
+  getTrackTypeMeta,
   getWidthBucketMeta,
   SCENE_CATALOG,
 } from './sceneCatalog';
 
-const LOOK_THEME_VISUAL_KEYS: ReadonlyArray<keyof PhysicsConfig> = [
-  'lightingMode',
-  'clearTrack',
-  'visualExposure',
-  'visualSunIntensity',
-  'visualAmbientIntensity',
-  'visualReflection',
-  'visualCarMetalness',
-  'visualCarRoughness',
-  'visualCarClearcoat',
-  'visualTrackOpacity',
-  'visualBloom',
-  'visualTrackColor',
-  'visualOceanColor',
-  'visualSkyColor',
-];
-
 export interface ResolvedToyBoxResult {
   toyBoxId: string | null;
   explicitLookThemeId: boolean;
-  trackStyleId: TrackStyleId;
-  length: LengthBucketId;
-  width: WidthBucketId;
-  elevation: ElevationProfile;
   fleetId: FleetPresetId;
   carCount: number;
+  carSize: CarSizeBucketId;
   soundPackId: SoundPackId;
   physicsProfileId: string;
   lookThemeId: string;
@@ -74,7 +64,7 @@ export function resolveToyBoxRef(
   toyBox: ToyBoxRef | undefined | null,
   catalog: Readonly<SceneCatalog> = SCENE_CATALOG,
 ): ResolvedToyBoxResult {
-  const defaults = catalog.defaults.scene;
+  const defaults = catalog.defaults.scene.toyBox;
   const inlineSpec: ToyBoxSpec =
     typeof toyBox === 'string'
       ? { id: toyBox }
@@ -102,12 +92,9 @@ export function resolveToyBoxRef(
   return {
     toyBoxId,
     explicitLookThemeId,
-    trackStyleId: pick('trackStyleId', defaults.trackStyleId) as TrackStyleId,
-    length: pick('length', defaults.length) as LengthBucketId,
-    width: pick('width', defaults.width) as WidthBucketId,
-    elevation: pick('elevation', defaults.elevation) as ElevationProfile,
     fleetId: pick('fleetId', defaults.fleetId) as FleetPresetId,
     carCount: Math.max(1, Math.min(16, Math.round(Number(pick('carCount', defaults.carCount))))),
+    carSize: pick('carSize', defaults.carSize) as CarSizeBucketId,
     soundPackId: pick('soundPackId', defaults.soundPackId) as SoundPackId,
     physicsProfileId: String(pick('physicsProfileId', defaults.physicsProfileId)),
     lookThemeId: String(pick('lookThemeId', defaults.lookThemeId)),
@@ -153,9 +140,9 @@ function resolveCameraRig(
 }
 
 /**
- * Deterministic v5 Scene resolution pipeline:
- * catalog.defaults -> toyBoxes[id] -> inline toyBox -> physicsProfiles[id] ->
- * lookThemes[id] -> scene.overrides -> resolveSceneEnvelope.
+ * Deterministic v6 5-Pillar Scene resolution pipeline:
+ * defaults -> trackType -> toyBox -> physicsProfile ->
+ * lookTheme (gated by trackType tint/clear capabilities) -> overrides -> resolveSceneEnvelope.
  */
 export function resolveScene(
   scene: Scene,
@@ -170,6 +157,14 @@ export function resolveScene(
       ? scene.stage.lighting
       : stageMeta.defaultLighting;
 
+  const trackDefaults = defaults.scene.track;
+  const rawTrack = scene.track ?? trackDefaults;
+  const trackTypeMeta = getTrackTypeMeta(rawTrack.id, catalog) ?? catalog.trackTypes[0];
+  const requestedStyle = (rawTrack.style ?? trackDefaults.style) as TrackStyleId;
+  const requestedLength = (rawTrack.length ?? trackDefaults.length) as LengthBucketId;
+  const requestedWidth = (rawTrack.width ?? trackDefaults.width) as WidthBucketId;
+  const requestedElevation = (rawTrack.elevation ?? trackDefaults.elevation) as ElevationProfile;
+
   const toyBox = resolveToyBoxRef(scene.toyBox, catalog);
   const physicsProfile =
     getPhysicsProfileMeta(toyBox.physicsProfileId, catalog) ?? catalog.physicsProfiles[0];
@@ -178,60 +173,84 @@ export function resolveScene(
     (toyBox.explicitLookThemeId ? getLookThemeMeta(toyBox.lookThemeId, catalog) : undefined) ??
     getDefaultLookThemeForLighting(requestedLighting, catalog);
 
-  const lengthBucket = getLengthBucketMeta(toyBox.length, catalog);
-  const widthBucket = getWidthBucketMeta(toyBox.width, catalog);
+  const lengthBucket = getLengthBucketMeta(requestedLength, catalog);
+  const widthBucket = getWidthBucketMeta(requestedWidth, catalog);
+  const carSizeBucket = getCarSizeBucketMeta(toyBox.carSize, catalog);
 
   const composedPhysicsInput: Partial<PhysicsConfig> = {
     ...defaults.physics,
     ...(physicsProfile?.values ?? {}),
-    ...(resolvedLookTheme?.values ?? {}),
-    clearTrack: resolvedLookTheme?.clearTrack ?? defaults.physics.clearTrack,
-    trackLanes: widthBucket?.defaultLanes ?? defaults.physics.trackLanes,
-    simSpeed: toyBox.simSpeed,
-    lightingMode: requestedLighting,
     ...(scene.overrides?.physics ?? {}),
   };
   const basePhysics = sanitizePhysicsConfig(composedPhysicsInput, defaults.physics);
 
-  const composedCustomTrackInput: Partial<CustomTrackConfig> = {
-    ...defaults.customTrack,
-    lengthMeters: lengthBucket?.defaultMeters ?? defaults.customTrack.lengthMeters,
-    elevationProfile: toyBox.elevation,
-    ...(scene.overrides?.customTrack ?? {}),
+  const composedVisualsInput: Partial<VisualsConfig> = {
+    ...defaults.visuals,
+    ...(resolvedLookTheme?.values ?? {}),
+    ...(scene.overrides?.visuals ?? {}),
   };
-  const baseCustomTrack = sanitizeCustomTrackConfig(composedCustomTrackInput, defaults.customTrack);
+  const baseVisuals = sanitizeVisualsConfig(composedVisualsInput, defaults.visuals);
+
+  const supportsTint = trackTypeMeta.traits.includes('supports-tinting');
+  const supportsClear = trackTypeMeta.traits.includes('supports-clear');
+  const themeTrackHints = resolvedLookTheme?.trackVisualHints ?? {};
+  const resolvedTrackConfig: Record<string, unknown> = {
+    ...trackTypeMeta.defaultTrackConfig,
+  };
+  if (supportsClear && themeTrackHints.clearTrack !== undefined) {
+    resolvedTrackConfig.clearTrack = themeTrackHints.clearTrack;
+  }
+  if (supportsClear && themeTrackHints.trackOpacity !== undefined) {
+    resolvedTrackConfig.trackOpacity = themeTrackHints.trackOpacity;
+  }
+  if (supportsTint && themeTrackHints.trackColor !== undefined) {
+    resolvedTrackConfig.trackColor = themeTrackHints.trackColor;
+  }
+  if (rawTrack.trackConfig && typeof rawTrack.trackConfig === 'object') {
+    Object.assign(resolvedTrackConfig, rawTrack.trackConfig);
+  }
+
+  const composedTrackInput: Partial<TrackConfig> = {
+    ...defaults.track,
+    lengthMeters: lengthBucket?.defaultMeters ?? defaults.track.lengthMeters,
+    widthMeters: widthBucket?.defaultMeters ?? defaults.track.widthMeters,
+    railHeightMeters: trackTypeMeta.defaultRailHeightMeters ?? defaults.track.railHeightMeters,
+    elevationProfile: requestedElevation,
+    ...(scene.overrides?.track ?? {}),
+  };
+  const baseTrack = sanitizeTrackConfig(composedTrackInput, defaults.track);
+
+  const requestedCarWidth =
+    scene.overrides?.carWidthMeters ??
+    carSizeBucket?.widthMeters ??
+    defaults.carWidthMeters ??
+    BASE_CAR_WIDTH_M;
 
   const envelope = resolveSceneEnvelope(
     {
       stageId: stageMeta.id,
+      trackTypeId: trackTypeMeta.id,
       eventId: scene.event?.id ?? defaults.scene.event.id,
       finaleId: scene.finale?.id ?? defaults.scene.finale.id,
-      trackStyleId: toyBox.trackStyleId,
+      trackStyleId: requestedStyle,
       carCount: toyBox.carCount,
-      customTrack: baseCustomTrack,
-      trackLanes: basePhysics.trackLanes,
+      carWidthMeters: requestedCarWidth,
+      trackOverrides: baseTrack,
+      widthMeters: baseTrack.widthMeters,
     },
     catalog,
   );
 
+  const finalTrackTypeMeta = getTrackTypeMeta(envelope.trackTypeId, catalog) ?? trackTypeMeta;
   const finalEventMeta = getEventMeta(envelope.eventId, catalog) ?? catalog.events[0];
   const finalFinaleMeta = getFinaleMeta(envelope.finaleId, catalog) ?? catalog.finales[0];
 
-  const finalLighting: LightingMode = basePhysics.lightingMode;
-  const finalSimSpeed = clampSimSpeed(basePhysics.simSpeed, toyBox.simSpeed);
-
-  const finalPhysics: PhysicsConfig = {
-    ...basePhysics,
-    trackLanes: envelope.trackLanes,
-    simSpeed: finalSimSpeed,
-    lightingMode: finalLighting,
-  };
-
-  const finalCustomTrack: CustomTrackConfig = {
-    ...baseCustomTrack,
+  const finalTrackOverrides: TrackConfig = {
+    ...baseTrack,
     lengthMeters: envelope.lengthMeters,
+    widthMeters: envelope.widthMeters,
     elevationProfile:
-      baseCustomTrack.elevationProfile === 'any' ? 'any' : envelope.elevation,
+      baseTrack.elevationProfile === 'any' ? 'any' : envelope.elevation,
   };
 
   const customCamera = resolveCameraRig(scene.overrides?.customCamera, defaults.customCamera);
@@ -242,14 +261,18 @@ export function resolveScene(
   const lockedSeed =
     scene.overrides?.lockedSeed !== undefined
       ? scene.overrides.lockedSeed
-      : defaults.scene.lockedSeed;
+      : scene.lockedSeed !== undefined
+        ? scene.lockedSeed
+        : defaults.scene.lockedSeed;
   const autoVariety =
     scene.overrides?.autoVariety !== undefined
       ? Boolean(scene.overrides.autoVariety)
-      : defaults.scene.autoVariety;
+      : scene.autoVariety !== undefined
+        ? Boolean(scene.autoVariety)
+        : defaults.scene.autoVariety;
 
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     id: scene.id,
     name: scene.name,
     description: scene.description ?? '',
@@ -257,7 +280,19 @@ export function resolveScene(
     ...(scene.createdAt !== undefined ? { createdAt: scene.createdAt } : {}),
     stage: {
       id: envelope.stageId,
-      lighting: finalLighting,
+      lighting: requestedLighting,
+    },
+    track: {
+      id: finalTrackTypeMeta.id,
+      style: envelope.trackStyleId,
+      length: envelope.lengthBucketId,
+      width: envelope.widthBucketId,
+      elevation: envelope.elevation,
+      widthMeters: envelope.widthMeters,
+      lengthMeters: envelope.lengthMeters,
+      railHeightMeters: finalTrackOverrides.railHeightMeters,
+      ceilingHeightMeters: finalTrackTypeMeta.ceilingHeightMeters,
+      trackConfig: resolvedTrackConfig,
     },
     event: {
       id: envelope.eventId,
@@ -275,22 +310,21 @@ export function resolveScene(
     },
     toyBoxId: toyBox.toyBoxId,
     topology: envelope.topology,
-    trackStyleId: envelope.trackStyleId,
-    length: envelope.lengthBucketId,
-    width: envelope.widthBucketId,
-    elevation: envelope.elevation,
     fleetId: toyBox.fleetId,
     carCount: envelope.carCount,
+    carSize: envelope.carSizeBucketId as CarSizeBucketId,
+    carWidthMeters: envelope.carWidthMeters,
     soundPackId: toyBox.soundPackId,
-    physicsProfileId: physicsProfile?.id ?? defaults.scene.physicsProfileId,
-    lookThemeId: resolvedLookTheme?.id ?? defaults.scene.lookThemeId,
+    physicsProfileId: physicsProfile?.id ?? defaults.scene.toyBox.physicsProfileId,
+    lookThemeId: resolvedLookTheme?.id ?? defaults.scene.toyBox.lookThemeId,
     cameraMode: toyBox.cameraMode,
     sirenMode: toyBox.sirenMode,
     emergencyLightsEnabled: toyBox.emergencyLightsEnabled,
-    simSpeed: finalSimSpeed,
-    lightingMode: finalLighting,
-    physics: finalPhysics,
-    customTrack: finalCustomTrack,
+    simSpeed: toyBox.simSpeed,
+    lightingMode: requestedLighting,
+    physics: basePhysics,
+    visuals: baseVisuals,
+    trackOverrides: finalTrackOverrides,
     customCamera,
     customFleetSlots,
     lockedSeed,
@@ -298,6 +332,27 @@ export function resolveScene(
     tags: Array.isArray(scene.tags) ? [...scene.tags] : [],
     ...(scene.thumbnailHint ? { thumbnailHint: { ...scene.thumbnailHint } } : {}),
     coercions: envelope.coercions,
+  };
+}
+
+/**
+ * Helper for updating one or more fields on a Scene's `track` pillar.
+ */
+export function updateSceneTrack(scene: Scene, patch: Partial<TrackRef>): Scene {
+  return {
+    ...scene,
+    track: {
+      ...scene.track,
+      ...patch,
+      ...(patch.trackConfig !== undefined
+        ? {
+            trackConfig: {
+              ...(scene.track?.trackConfig ?? {}),
+              ...patch.trackConfig,
+            },
+          }
+        : {}),
+    },
   };
 }
 
@@ -318,7 +373,7 @@ export function updateSceneToyBox(scene: Scene, patch: Partial<ToyBoxSpec>): Sce
 
 /**
  * Switches a Scene's lighting mode and selects the matching catalog Look Theme,
- * stripping stale visual physics overrides so the new Look Theme takes clean effect.
+ * stripping stale `overrides.visuals` so the new Look Theme takes clean effect.
  */
 export function applyLightingModeTheme(
   scene: Scene,
@@ -337,22 +392,12 @@ export function applyLightingModeTheme(
     { lookThemeId: theme.id },
   );
 
-  if (!nextScene.overrides?.physics) {
+  if (!nextScene.overrides?.visuals) {
     return nextScene;
   }
 
-  const nextPhysicsOverrides: Partial<PhysicsConfig> = { ...nextScene.overrides.physics };
-  for (const key of LOOK_THEME_VISUAL_KEYS) {
-    delete nextPhysicsOverrides[key];
-  }
-
-  const hasPhysicsOverrides = Object.keys(nextPhysicsOverrides).length > 0;
   const nextOverrides = { ...nextScene.overrides };
-  if (hasPhysicsOverrides) {
-    nextOverrides.physics = nextPhysicsOverrides;
-  } else {
-    delete nextOverrides.physics;
-  }
+  delete nextOverrides.visuals;
 
   return {
     ...nextScene,

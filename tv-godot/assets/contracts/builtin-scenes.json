@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "factoryScene": {
-    "schemaVersion": 5,
+    "schemaVersion": 6,
     "id": "factory-default",
     "name": "Rainbow Ocean Splash",
     "description": "Bright toy-box race pack with ocean splashdown",
@@ -9,6 +9,14 @@
     "stage": {
       "id": "over-sea",
       "lighting": "day"
+    },
+    "track": {
+      "id": "toy-plastic",
+      "style": "mixed",
+      "length": "medium",
+      "width": "wide",
+      "elevation": "any",
+      "trackConfig": {}
     },
     "event": {
       "id": "race",
@@ -28,14 +36,22 @@
   },
   "builtinScenes": [
     {
-      "schemaVersion": 5,
+      "schemaVersion": 6,
       "id": "builtin-tv-rainbow",
       "name": "Rainbow Ocean Splash",
-      "description": "Classic colorful 6-car coastal parade on a wide 7-lane track",
+      "description": "Classic colorful 6-car coastal parade on a wide 9.8m track",
       "builtIn": true,
       "stage": {
         "id": "over-sea",
         "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "mixed",
+        "length": "medium",
+        "width": "wide",
+        "elevation": "any",
+        "trackConfig": {}
       },
       "event": {
         "id": "race",
@@ -54,7 +70,7 @@
       }
     },
     {
-      "schemaVersion": 5,
+      "schemaVersion": 6,
       "id": "builtin-police-sunset",
       "name": "Police Sunset Stunts",
       "description": "Golden-hour interceptors blasting through multi-loop stunt parks",
@@ -62,6 +78,14 @@
       "stage": {
         "id": "over-sea",
         "lighting": "sunset"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "stunts",
+        "length": "medium",
+        "width": "medium",
+        "elevation": "downhill",
+        "trackConfig": {}
       },
       "event": {
         "id": "race",
@@ -76,10 +100,8 @@
         "simSpeed": 1.0
       },
       "overrides": {
-        "physics": {
-          "trackLanes": 6
-        },
-        "customTrack": {
+        "track": {
+          "widthMeters": 8.4,
           "lengthMeters": 360
         }
       },
@@ -91,7 +113,7 @@
       }
     },
     {
-      "schemaVersion": 5,
+      "schemaVersion": 6,
       "id": "builtin-one-by-one-show",
       "name": "One-by-One Hill Show",
       "description": "Spotlight solo runs over big-air rolling hills and ski-jumps with emergency fleet",
@@ -99,6 +121,14 @@
       "stage": {
         "id": "over-sea",
         "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "hill-jumps",
+        "length": "medium",
+        "width": "medium",
+        "elevation": "downhill",
+        "trackConfig": {}
       },
       "event": {
         "id": "show",
@@ -112,8 +142,8 @@
       },
       "toyBox": "rescue-hill-jumpers",
       "overrides": {
-        "physics": {
-          "trackLanes": 6
+        "track": {
+          "widthMeters": 8.4
         }
       },
       "tags": ["day", "show", "hill-jumps", "rescue", "water"],
@@ -124,7 +154,7 @@
       }
     },
     {
-      "schemaVersion": 5,
+      "schemaVersion": 6,
       "id": "builtin-night-patrol",
       "name": "Night Patrol Flow",
       "description": "Moonlit sweeping flow track with glowing red-and-blue lightbars",
@@ -132,6 +162,14 @@
       "stage": {
         "id": "over-sea",
         "lighting": "night"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "flow",
+        "length": "medium",
+        "width": "medium",
+        "elevation": "downhill",
+        "trackConfig": {}
       },
       "event": {
         "id": "race",
@@ -143,10 +181,8 @@
       },
       "toyBox": "night-patrol-unit",
       "overrides": {
-        "physics": {
-          "trackLanes": 6
-        },
-        "customTrack": {
+        "track": {
+          "widthMeters": 8.4,
           "lengthMeters": 380
         }
       },
@@ -158,14 +194,22 @@
       }
     },
     {
-      "schemaVersion": 5,
+      "schemaVersion": 6,
       "id": "builtin-highway-marathon",
       "name": "Monster Highway Marathon",
-      "description": "10-truck stampede down a 760m boosted 8-lane ocean highway",
+      "description": "10-truck stampede down a 760m boosted 11.2m ocean highway",
       "builtIn": true,
       "stage": {
         "id": "over-sea",
         "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "highway",
+        "length": "marathon",
+        "width": "wide",
+        "elevation": "downhill",
+        "trackConfig": {}
       },
       "event": {
         "id": "race",
@@ -181,10 +225,8 @@
         "simSpeed": 1.25
       },
       "overrides": {
-        "physics": {
-          "trackLanes": 8
-        },
-        "customTrack": {
+        "track": {
+          "widthMeters": 11.2,
           "lengthMeters": 760
         }
       },
@@ -196,7 +238,7 @@
       }
     },
     {
-      "schemaVersion": 5,
+      "schemaVersion": 6,
       "id": "builtin-fire-rescue",
       "name": "Fire & Rescue Photoshoot",
       "description": "Fire engines and ambulances racing over sunset hills to the spotlight pad",
@@ -204,6 +246,14 @@
       "stage": {
         "id": "over-sea",
         "lighting": "sunset"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "hill-jumps",
+        "length": "medium",
+        "width": "medium",
+        "elevation": "downhill",
+        "trackConfig": {}
       },
       "event": {
         "id": "race",
@@ -214,12 +264,9 @@
         "finaleConfig": {}
       },
       "toyBox": {
-        "trackStyleId": "hill-jumps",
-        "length": "medium",
-        "width": "medium",
-        "elevation": "downhill",
         "fleetId": "fire-rescue",
         "carCount": 6,
+        "carSize": "classic",
         "soundPackId": "diecast-metal",
         "physicsProfileId": "classic",
         "lookThemeId": "golden-sunset",
@@ -229,8 +276,8 @@
         "simSpeed": 1.0
       },
       "overrides": {
-        "physics": {
-          "trackLanes": 6
+        "track": {
+          "widthMeters": 8.4
         }
       },
       "tags": ["sunset", "fire", "rescue", "photoshoot"],
@@ -241,7 +288,7 @@
       }
     },
     {
-      "schemaVersion": 5,
+      "schemaVersion": 6,
       "id": "builtin-christmas-parade",
       "name": "Christmas Camper Shelf",
       "description": "8 colorful Santa Campers racing into the collector shelf display",
@@ -249,6 +296,14 @@
       "stage": {
         "id": "over-sea",
         "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "mixed",
+        "length": "medium",
+        "width": "wide",
+        "elevation": "any",
+        "trackConfig": {}
       },
       "event": {
         "id": "race",
@@ -260,8 +315,8 @@
       },
       "toyBox": "holiday-campers",
       "overrides": {
-        "physics": {
-          "trackLanes": 8
+        "track": {
+          "widthMeters": 11.2
         }
       },
       "tags": ["christmas", "holiday", "shelf"],
@@ -272,7 +327,7 @@
       }
     },
     {
-      "schemaVersion": 5,
+      "schemaVersion": 6,
       "id": "builtin-circuit-flow",
       "name": "Coastal Flow Circuit",
       "description": "3-lap closed circuit of sweeping banked curves with a splash spur finale",
@@ -280,6 +335,14 @@
       "stage": {
         "id": "over-sea",
         "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "flow",
+        "length": "medium",
+        "width": "medium",
+        "elevation": "rolling",
+        "trackConfig": {}
       },
       "event": {
         "id": "circuit",
@@ -292,12 +355,9 @@
         "finaleConfig": {}
       },
       "toyBox": {
-        "trackStyleId": "flow",
-        "length": "medium",
-        "width": "medium",
-        "elevation": "rolling",
         "fleetId": "rainbow",
         "carCount": 6,
+        "carSize": "classic",
         "soundPackId": "plastic-toy",
         "physicsProfileId": "glued-rails",
         "lookThemeId": "bright-toybox",
@@ -307,10 +367,8 @@
         "simSpeed": 1.0
       },
       "overrides": {
-        "physics": {
-          "trackLanes": 6
-        },
-        "customTrack": {
+        "track": {
+          "widthMeters": 8.4,
           "lengthMeters": 360
         }
       },
@@ -322,7 +380,7 @@
       }
     },
     {
-      "schemaVersion": 5,
+      "schemaVersion": 6,
       "id": "builtin-twisty-endless",
       "name": "Endless Twisty Run",
       "description": "Infinite sunset hairpins and S-chicanes at a relaxed cruising pace",
@@ -330,6 +388,14 @@
       "stage": {
         "id": "over-sea",
         "lighting": "sunset"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "twisty",
+        "length": "medium",
+        "width": "medium",
+        "elevation": "rolling",
+        "trackConfig": {}
       },
       "event": {
         "id": "endless",
@@ -340,12 +406,9 @@
         "finaleConfig": {}
       },
       "toyBox": {
-        "trackStyleId": "twisty",
-        "length": "medium",
-        "width": "medium",
-        "elevation": "rolling",
         "fleetId": "rainbow",
         "carCount": 6,
+        "carSize": "classic",
         "soundPackId": "plastic-toy",
         "physicsProfileId": "glued-rails",
         "lookThemeId": "golden-sunset",

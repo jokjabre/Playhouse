@@ -218,11 +218,15 @@ export function SceneVisualCard({
   const eventName = getEventMeta(resolved.event.id)?.name ?? resolved.event.id;
   const finaleName = getFinaleMeta(resolved.finale.id)?.name ?? resolved.finale.id;
   const paceLabel = getPaceLabel(resolved.simSpeed);
-  const trackColor = resolved.physics.visualTrackColor || '#FF5A0A';
+  const trackColor =
+    typeof resolved.track.trackConfig.trackColor === 'string'
+      ? resolved.track.trackConfig.trackColor
+      : '#FF5A0A';
+  const clearTrack = resolved.track.trackConfig.clearTrack !== false;
   const skyBg = buildSkyBackdrop(
     resolved.lightingMode,
-    resolved.physics.visualSkyColor || '#38BDF8',
-    resolved.physics.visualOceanColor || '#0369A1',
+    resolved.visuals.skyColor || '#38BDF8',
+    resolved.visuals.surfaceColor || '#0369A1',
   );
 
   if (size === 'mini') {
@@ -238,9 +242,9 @@ export function SceneVisualCard({
           <div className="absolute inset-0 px-1 py-1">
             <TrackSilhouette
               topology={resolved.topology}
-              trackStyleId={resolved.trackStyleId}
+              trackStyleId={resolved.track.style}
               trackColor={trackColor}
-              clearTrack={resolved.physics.clearTrack}
+              clearTrack={clearTrack}
             />
           </div>
           {hasEmergency && (
@@ -285,9 +289,9 @@ export function SceneVisualCard({
         <div className="absolute inset-x-3 inset-y-2 pointer-events-none">
           <TrackSilhouette
             topology={resolved.topology}
-            trackStyleId={resolved.trackStyleId}
+            trackStyleId={resolved.track.style}
             trackColor={trackColor}
-            clearTrack={resolved.physics.clearTrack}
+            clearTrack={clearTrack}
           />
         </div>
 

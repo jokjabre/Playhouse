@@ -32,9 +32,10 @@ const DEFAULT_QUALITY_MODE: String = "auto"
 
 const QUALITY_MODES: Array[String] = [
 	"auto",
-	"tv-low",
-	"medium",
+	"ultra",
 	"high",
+	"medium",
+	"low",
 ]
 
 const DEFAULT_DRIVE_MODE: String = "simple"

@@ -1,7 +1,8 @@
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "defaults": {
     "windowTintHex": "#0F1B2E",
+    "carWidthMeters": 0.72,
     "defaultLookThemeByLighting": {
       "day": "bright-toybox",
       "sunset": "golden-sunset",
@@ -20,29 +21,24 @@
       "bounceRestitution": 0.09,
       "angularDamping": 1.6,
       "flipPrevention": 0.5,
-      "railHeight": 0.87,
       "railVaultThreshold": 12.5,
       "preventFallOffTrack": true,
       "rubberBanding": 0.9,
-      "minCarSpeed": 12.5,
-      "trackLanes": 7,
-      "clearTrack": true,
-      "simSpeed": 1.0,
-      "lightingMode": "day",
-      "visualExposure": 1.0,
-      "visualSunIntensity": 1.55,
-      "visualAmbientIntensity": 1.5,
-      "visualReflection": 0.4,
-      "visualCarMetalness": 0.14,
-      "visualCarRoughness": 0.38,
-      "visualCarClearcoat": 0.18,
-      "visualTrackOpacity": 0.42,
-      "visualBloom": 0.0,
-      "visualTrackColor": "#E87A3E",
-      "visualOceanColor": "#35AEE0",
-      "visualSkyColor": "#9CD0F5"
+      "minCarSpeed": 12.5
     },
-    "customTrack": {
+    "visuals": {
+      "exposure": 1.0,
+      "sunIntensity": 1.55,
+      "ambientIntensity": 1.5,
+      "reflection": 0.4,
+      "carMetalness": 0.14,
+      "carRoughness": 0.38,
+      "carClearcoat": 0.18,
+      "bloom": 0.0,
+      "surfaceColor": "#35AEE0",
+      "skyColor": "#9CD0F5"
+    },
+    "track": {
       "slopes": 6,
       "straights": 5,
       "hills": 4,
@@ -54,6 +50,8 @@
       "holes": 4,
       "brokenTrack": 4,
       "lengthMeters": 340,
+      "widthMeters": 9.8,
+      "railHeightMeters": 0.87,
       "elevationProfile": "any"
     },
     "customCamera": {
@@ -71,6 +69,14 @@
         "id": "over-sea",
         "lighting": "day"
       },
+      "track": {
+        "id": "toy-plastic",
+        "style": "mixed",
+        "length": "medium",
+        "width": "wide",
+        "elevation": "any",
+        "trackConfig": {}
+      },
       "event": {
         "id": "race",
         "ruleConfig": {}
@@ -79,22 +85,21 @@
         "id": "water-splash",
         "finaleConfig": {}
       },
-      "trackStyleId": "mixed",
-      "length": "medium",
-      "width": "wide",
-      "elevation": "any",
-      "fleetId": "rainbow",
-      "carCount": 6,
-      "soundPackId": "plastic-toy",
-      "physicsProfileId": "classic",
-      "lookThemeId": "bright-toybox",
-      "cameraMode": "auto",
-      "sirenMode": "smart",
-      "emergencyLightsEnabled": true,
-      "simSpeed": 1.0,
+      "toyBox": {
+        "fleetId": "rainbow",
+        "carCount": 6,
+        "carSize": "classic",
+        "soundPackId": "plastic-toy",
+        "physicsProfileId": "classic",
+        "lookThemeId": "bright-toybox",
+        "cameraMode": "auto",
+        "sirenMode": "smart",
+        "emergencyLightsEnabled": true,
+        "simSpeed": 1.0,
+        "customFleetSlots": []
+      },
       "lockedSeed": null,
-      "autoVariety": false,
-      "customFleetSlots": []
+      "autoVariety": false
     }
   },
   "stages": [
@@ -106,10 +111,52 @@
       "defaultLighting": "day",
       "allowedTopologies": "any",
       "allowedElevations": "any",
-      "maxWidth": "wide",
+      "maxWidth": "mega",
       "recommendedFinales": ["water-splash", "photoshoot-stop", "shelf-slot", "none"],
       "autoCameraBias": {},
       "tags": ["open-water", "outdoor", "coastal", "unbounded"]
+    }
+  ],
+  "trackTypes": [
+    {
+      "id": "toy-plastic",
+      "name": "Toy Plastic Track",
+      "subtitle": "Translucent snap-fit die-cast race track with raised side rails",
+      "badge": "Classic Toy",
+      "traits": [
+        "supports-hazards",
+        "supports-loops",
+        "supports-jumps",
+        "supports-gaps",
+        "supports-tinting",
+        "supports-clear"
+      ],
+      "allowedTopologies": "any",
+      "allowedTrackStyles": "any",
+      "allowedWidths": "any",
+      "allowedElevations": "any",
+      "maxBankDeg": 65,
+      "crossSection": "flat",
+      "defaultRailHeightMeters": 0.87,
+      "ceilingHeightMeters": 0.0,
+      "autoCameraBias": {},
+      "defaultTrackConfig": {
+        "clearTrack": true,
+        "trackOpacity": 0.42,
+        "trackColor": "#E87A3E"
+      },
+      "tunables": [
+        { "key": "clearTrack", "label": "Clear Plastic", "type": "bool", "default": true },
+        {
+          "key": "trackOpacity",
+          "label": "Track Opacity",
+          "type": "float",
+          "min": 0.15,
+          "max": 0.85,
+          "default": 0.42
+        },
+        { "key": "trackColor", "label": "Track Color", "type": "color", "default": "#E87A3E" }
+      ]
     }
   ],
   "topologies": [
@@ -240,10 +287,17 @@
     { "id": "marathon", "name": "Marathon", "minMeters": 650, "maxMeters": 1000, "defaultMeters": 800 }
   ],
   "widthBuckets": [
-    { "id": "single", "name": "Single", "minLanes": 1, "maxLanes": 1, "defaultLanes": 1 },
-    { "id": "narrow", "name": "Narrow", "minLanes": 2, "maxLanes": 3, "defaultLanes": 3 },
-    { "id": "medium", "name": "Medium", "minLanes": 4, "maxLanes": 6, "defaultLanes": 5 },
-    { "id": "wide", "name": "Wide", "minLanes": 7, "maxLanes": 10, "defaultLanes": 7 }
+    { "id": "single", "name": "Single", "minMeters": 1.4, "maxMeters": 2.8, "defaultMeters": 1.4 },
+    { "id": "narrow", "name": "Narrow", "minMeters": 2.8, "maxMeters": 5.0, "defaultMeters": 4.2 },
+    { "id": "medium", "name": "Medium", "minMeters": 5.0, "maxMeters": 8.4, "defaultMeters": 7.0 },
+    { "id": "wide", "name": "Wide", "minMeters": 8.4, "maxMeters": 12.6, "defaultMeters": 9.8 },
+    { "id": "mega", "name": "Mega", "minMeters": 12.6, "maxMeters": 16.0, "defaultMeters": 14.0 }
+  ],
+  "carSizeBuckets": [
+    { "id": "micro", "name": "Micro", "widthMeters": 0.5, "minMeters": 0.45, "maxMeters": 0.6 },
+    { "id": "classic", "name": "Classic", "widthMeters": 0.72, "minMeters": 0.6, "maxMeters": 0.88 },
+    { "id": "big", "name": "Big", "widthMeters": 1.05, "minMeters": 0.88, "maxMeters": 1.22 },
+    { "id": "giant", "name": "Giant", "widthMeters": 1.4, "minMeters": 1.22, "maxMeters": 1.8 }
   ],
   "elevations": [
     { "id": "downhill", "name": "Downhill", "description": "Net descending gravity run." },
@@ -259,6 +313,7 @@
       "supportsManualDrive": true,
       "envelope": {
         "stage": "any",
+        "trackType": "any",
         "topology": "sprint",
         "trackStyle": "any",
         "length": "any",
@@ -302,6 +357,7 @@
       "supportsManualDrive": true,
       "envelope": {
         "stage": "any",
+        "trackType": "any",
         "topology": "sprint",
         "trackStyle": "any",
         "length": "any",
@@ -347,6 +403,7 @@
       "supportsManualDrive": true,
       "envelope": {
         "stage": "any",
+        "trackType": "any",
         "topology": "circuit",
         "trackStyle": "any(continuous-road)",
         "length": "short..marathon",
@@ -394,6 +451,7 @@
       "supportsManualDrive": true,
       "envelope": {
         "stage": "any(unbounded)",
+        "trackType": "any",
         "topology": "endless",
         "trackStyle": "any",
         "length": "any",
@@ -438,6 +496,7 @@
       "defaultPlayerGroup": "racers",
       "envelope": {
         "stage": "any",
+        "trackType": "any",
         "topology": "sprint",
         "trackStyle": "any",
         "length": "long..",
@@ -1261,7 +1320,6 @@
         "flipPrevention": 0.95,
         "bounceRestitution": 0.14,
         "angularDamping": 1.5,
-        "railHeight": 0.78,
         "railVaultThreshold": 19.0,
         "preventFallOffTrack": true,
         "rubberBanding": 0.8
@@ -1281,7 +1339,6 @@
         "sideSlideScale": 0.85,
         "edgeAvoidance": 0.25,
         "flipPrevention": 0.1,
-        "railHeight": 0.84,
         "railVaultThreshold": 20.0,
         "minCarSpeed": 10.5
       }
@@ -1302,7 +1359,6 @@
         "flipPrevention": 0.0,
         "bounceRestitution": 0.52,
         "angularDamping": 0.38,
-        "railHeight": 0.52,
         "railVaultThreshold": 10.5,
         "preventFallOffTrack": false,
         "rubberBanding": 0.0,
@@ -1315,147 +1371,161 @@
       "id": "bright-toybox",
       "name": "Bright Toy-Box",
       "lightingMode": "day",
-      "clearTrack": true,
       "tags": ["day", "bright", "clear", "default"],
       "values": {
-        "visualExposure": 1.0,
-        "visualSunIntensity": 1.55,
-        "visualAmbientIntensity": 1.5,
-        "visualReflection": 0.4,
-        "visualCarMetalness": 0.14,
-        "visualCarRoughness": 0.38,
-        "visualCarClearcoat": 0.18,
-        "visualTrackOpacity": 0.42,
-        "visualBloom": 0.0,
-        "visualTrackColor": "#E87A3E",
-        "visualOceanColor": "#35AEE0",
-        "visualSkyColor": "#9CD0F5"
+        "exposure": 1.0,
+        "sunIntensity": 1.55,
+        "ambientIntensity": 1.5,
+        "reflection": 0.4,
+        "carMetalness": 0.14,
+        "carRoughness": 0.38,
+        "carClearcoat": 0.18,
+        "bloom": 0.0,
+        "surfaceColor": "#35AEE0",
+        "skyColor": "#9CD0F5"
+      },
+      "trackVisualHints": {
+        "clearTrack": true,
+        "trackOpacity": 0.42,
+        "trackColor": "#E87A3E"
       }
     },
     {
       "id": "golden-sunset",
       "name": "Golden Sunset",
       "lightingMode": "sunset",
-      "clearTrack": true,
       "tags": ["sunset", "warm", "clear", "glow"],
       "values": {
-        "visualExposure": 1.04,
-        "visualSunIntensity": 1.75,
-        "visualAmbientIntensity": 1.25,
-        "visualReflection": 0.65,
-        "visualCarMetalness": 0.25,
-        "visualCarRoughness": 0.32,
-        "visualCarClearcoat": 0.35,
-        "visualTrackOpacity": 0.44,
-        "visualBloom": 0.28,
-        "visualTrackColor": "#F06A3A",
-        "visualOceanColor": "#247BA0",
-        "visualSkyColor": "#F49D6E"
+        "exposure": 1.04,
+        "sunIntensity": 1.75,
+        "ambientIntensity": 1.25,
+        "reflection": 0.65,
+        "carMetalness": 0.25,
+        "carRoughness": 0.32,
+        "carClearcoat": 0.35,
+        "bloom": 0.28,
+        "surfaceColor": "#247BA0",
+        "skyColor": "#F49D6E"
+      },
+      "trackVisualHints": {
+        "clearTrack": true,
+        "trackOpacity": 0.44,
+        "trackColor": "#F06A3A"
       }
     },
     {
       "id": "night-glow",
       "name": "Night Lightbar Glow",
       "lightingMode": "night",
-      "clearTrack": true,
       "tags": ["night", "lightbars", "neon", "clear"],
       "values": {
-        "visualExposure": 1.05,
-        "visualSunIntensity": 0.85,
-        "visualAmbientIntensity": 0.95,
-        "visualReflection": 0.72,
-        "visualCarMetalness": 0.32,
-        "visualCarRoughness": 0.28,
-        "visualCarClearcoat": 0.45,
-        "visualTrackOpacity": 0.48,
-        "visualBloom": 0.34,
-        "visualTrackColor": "#FF6B2B",
-        "visualOceanColor": "#0F3B5F",
-        "visualSkyColor": "#0F1B3D"
+        "exposure": 1.05,
+        "sunIntensity": 0.85,
+        "ambientIntensity": 0.95,
+        "reflection": 0.72,
+        "carMetalness": 0.32,
+        "carRoughness": 0.28,
+        "carClearcoat": 0.45,
+        "bloom": 0.34,
+        "surfaceColor": "#0F3B5F",
+        "skyColor": "#0F1B3D"
+      },
+      "trackVisualHints": {
+        "clearTrack": true,
+        "trackOpacity": 0.48,
+        "trackColor": "#FF6B2B"
       }
     },
     {
       "id": "spectraflame",
       "name": "Spectraflame Gloss",
       "lightingMode": "day",
-      "clearTrack": true,
       "tags": ["day", "gloss", "metallic", "clear"],
       "values": {
-        "visualExposure": 1.04,
-        "visualSunIntensity": 1.85,
-        "visualAmbientIntensity": 1.3,
-        "visualReflection": 0.82,
-        "visualCarMetalness": 0.52,
-        "visualCarRoughness": 0.26,
-        "visualCarClearcoat": 0.5,
-        "visualTrackOpacity": 0.44,
-        "visualBloom": 0.2,
-        "visualTrackColor": "#E86A2A",
-        "visualOceanColor": "#249FD4",
-        "visualSkyColor": "#82C3F0"
+        "exposure": 1.04,
+        "sunIntensity": 1.85,
+        "ambientIntensity": 1.3,
+        "reflection": 0.82,
+        "carMetalness": 0.52,
+        "carRoughness": 0.26,
+        "carClearcoat": 0.5,
+        "bloom": 0.2,
+        "surfaceColor": "#249FD4",
+        "skyColor": "#82C3F0"
+      },
+      "trackVisualHints": {
+        "clearTrack": true,
+        "trackOpacity": 0.44,
+        "trackColor": "#E86A2A"
       }
     },
     {
       "id": "cyan-crystal",
       "name": "Cyan Crystal",
       "lightingMode": "day",
-      "clearTrack": true,
       "tags": ["day", "crystal", "cyan", "clear"],
       "values": {
-        "visualExposure": 1.06,
-        "visualSunIntensity": 1.65,
-        "visualAmbientIntensity": 1.45,
-        "visualReflection": 0.6,
-        "visualCarMetalness": 0.22,
-        "visualCarRoughness": 0.32,
-        "visualCarClearcoat": 0.32,
-        "visualTrackOpacity": 0.36,
-        "visualBloom": 0.24,
-        "visualTrackColor": "#22C7E8",
-        "visualOceanColor": "#1E88E5",
-        "visualSkyColor": "#98D4FA"
+        "exposure": 1.06,
+        "sunIntensity": 1.65,
+        "ambientIntensity": 1.45,
+        "reflection": 0.6,
+        "carMetalness": 0.22,
+        "carRoughness": 0.32,
+        "carClearcoat": 0.32,
+        "bloom": 0.24,
+        "surfaceColor": "#1E88E5",
+        "skyColor": "#98D4FA"
+      },
+      "trackVisualHints": {
+        "clearTrack": true,
+        "trackOpacity": 0.36,
+        "trackColor": "#22C7E8"
       }
     },
     {
       "id": "solid-orange",
       "name": "Classic Solid Orange",
       "lightingMode": "day",
-      "clearTrack": false,
       "tags": ["day", "solid", "classic", "matte"],
       "values": {
-        "visualExposure": 1.02,
-        "visualSunIntensity": 1.48,
-        "visualAmbientIntensity": 1.55,
-        "visualReflection": 0.24,
-        "visualCarMetalness": 0.08,
-        "visualCarRoughness": 0.52,
-        "visualCarClearcoat": 0.06,
-        "visualTrackOpacity": 0.85,
-        "visualBloom": 0.0,
-        "visualTrackColor": "#EE8346",
-        "visualOceanColor": "#45BBE8",
-        "visualSkyColor": "#AED8F7"
+        "exposure": 1.02,
+        "sunIntensity": 1.48,
+        "ambientIntensity": 1.55,
+        "reflection": 0.24,
+        "carMetalness": 0.08,
+        "carRoughness": 0.52,
+        "carClearcoat": 0.06,
+        "bloom": 0.0,
+        "surfaceColor": "#45BBE8",
+        "skyColor": "#AED8F7"
+      },
+      "trackVisualHints": {
+        "clearTrack": false,
+        "trackOpacity": 0.85,
+        "trackColor": "#EE8346"
       }
     },
     {
       "id": "holiday-crimson",
       "name": "Holiday Crimson",
       "lightingMode": "day",
-      "clearTrack": true,
       "tags": ["day", "holiday", "christmas", "red"],
       "values": {
-        "visualExposure": 1.0,
-        "visualSunIntensity": 1.55,
-        "visualAmbientIntensity": 1.5,
-        "visualReflection": 0.4,
-        "visualCarMetalness": 0.14,
-        "visualCarRoughness": 0.38,
-        "visualCarClearcoat": 0.18,
-        "visualTrackOpacity": 0.42,
-        "visualBloom": 0.0,
-        "visualTrackColor": "#D93829",
-        "visualOceanColor": "#2E9FD9",
-        "visualSkyColor": "#B3DEFA"
+        "exposure": 1.0,
+        "sunIntensity": 1.55,
+        "ambientIntensity": 1.5,
+        "reflection": 0.4,
+        "carMetalness": 0.14,
+        "carRoughness": 0.38,
+        "carClearcoat": 0.18,
+        "bloom": 0.0,
+        "surfaceColor": "#2E9FD9",
+        "skyColor": "#B3DEFA"
+      },
+      "trackVisualHints": {
+        "clearTrack": true,
+        "trackOpacity": 0.42,
+        "trackColor": "#D93829"
       }
     }
   ],
@@ -1463,14 +1533,11 @@
     {
       "id": "rainbow-classic",
       "name": "Rainbow Toy Box",
-      "description": "Colorful 6-car HotWheels pack on a wide mixed coastal track",
+      "description": "Colorful 6-car HotWheels pack with bright toy-box feel",
       "tags": ["rainbow", "classic", "day"],
-      "trackStyleId": "mixed",
-      "length": "medium",
-      "width": "wide",
-      "elevation": "any",
       "fleetId": "rainbow",
       "carCount": 6,
+      "carSize": "classic",
       "soundPackId": "plastic-toy",
       "physicsProfileId": "classic",
       "lookThemeId": "bright-toybox",
@@ -1482,14 +1549,11 @@
     {
       "id": "police-stunt-squad",
       "name": "Police Stunt Squad",
-      "description": "Golden-hour interceptors blasting through multi-loop stunt parks",
+      "description": "Golden-hour interceptors tuned for dramatic stunt runs",
       "tags": ["police", "stunts", "sunset"],
-      "trackStyleId": "stunts",
-      "length": "medium",
-      "width": "medium",
-      "elevation": "downhill",
       "fleetId": "police-chase",
       "carCount": 8,
+      "carSize": "classic",
       "soundPackId": "diecast-metal",
       "physicsProfileId": "classic",
       "lookThemeId": "golden-sunset",
@@ -1501,14 +1565,11 @@
     {
       "id": "rescue-hill-jumpers",
       "name": "Rescue Hill Jumpers",
-      "description": "Emergency fleet soaring over big-air rolling hills and ski-jumps",
+      "description": "Emergency fleet tuned for big-air jumps and soft landings",
       "tags": ["rescue", "emergency", "hill-jumps", "day"],
-      "trackStyleId": "hill-jumps",
-      "length": "medium",
-      "width": "medium",
-      "elevation": "downhill",
       "fleetId": "emergency-mix",
       "carCount": 6,
+      "carSize": "classic",
       "soundPackId": "plastic-toy",
       "physicsProfileId": "big-air",
       "lookThemeId": "bright-toybox",
@@ -1520,14 +1581,11 @@
     {
       "id": "night-patrol-unit",
       "name": "Night Patrol Unit",
-      "description": "Moonlit police squad sweeping down glowing curves with active sirens",
+      "description": "Moonlit police squad with active sirens and planted grip",
       "tags": ["night", "police", "flow"],
-      "trackStyleId": "flow",
-      "length": "medium",
-      "width": "medium",
-      "elevation": "downhill",
       "fleetId": "all-police",
       "carCount": 6,
+      "carSize": "classic",
       "soundPackId": "real-cars",
       "physicsProfileId": "glued-rails",
       "lookThemeId": "night-glow",
@@ -1539,14 +1597,11 @@
     {
       "id": "monster-highway",
       "name": "Monster Highway Pack",
-      "description": "10-truck stampede roaring down a marathon boosted ocean highway",
+      "description": "10-truck stampede with glossy spectraflame finish and turbo speed",
       "tags": ["monster", "marathon", "highway", "fast"],
-      "trackStyleId": "highway",
-      "length": "marathon",
-      "width": "wide",
-      "elevation": "downhill",
       "fleetId": "muscle-monster",
       "carCount": 10,
+      "carSize": "classic",
       "soundPackId": "real-cars",
       "physicsProfileId": "classic",
       "lookThemeId": "spectraflame",
@@ -1558,14 +1613,11 @@
     {
       "id": "holiday-campers",
       "name": "Holiday Camper Parade",
-      "description": "8 colorful Santa Campers cruising a festive crimson track",
+      "description": "8 colorful Santa Campers with festive crimson styling",
       "tags": ["christmas", "holiday", "camper"],
-      "trackStyleId": "mixed",
-      "length": "medium",
-      "width": "wide",
-      "elevation": "any",
       "fleetId": "christmas-campers",
       "carCount": 8,
+      "carSize": "classic",
       "soundPackId": "plastic-toy",
       "physicsProfileId": "classic",
       "lookThemeId": "holiday-crimson",
@@ -1577,14 +1629,11 @@
     {
       "id": "toddler-chill-cruise",
       "name": "Toddler Slow-Mo Cruise",
-      "description": "Gentle slow-motion rainbow pack on wide, crystal-clear flowing curves",
+      "description": "Gentle slow-motion rainbow pack with crystal-clear styling",
       "tags": ["chill", "toddler", "slow", "rainbow"],
-      "trackStyleId": "flow",
-      "length": "medium",
-      "width": "wide",
-      "elevation": "rolling",
       "fleetId": "rainbow",
       "carCount": 6,
+      "carSize": "classic",
       "soundPackId": "plastic-toy",
       "physicsProfileId": "glued-rails",
       "lookThemeId": "cyan-crystal",

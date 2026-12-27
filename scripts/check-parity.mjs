@@ -61,9 +61,16 @@ function checkCanonicalContracts() {
   const builtins = JSON.parse(fs.readFileSync(path.join(CONTRACTS_DIR, 'builtin-scenes.json'), 'utf8'));
   const schema = JSON.parse(fs.readFileSync(path.join(CONTRACTS_DIR, 'scene.schema.json'), 'utf8'));
 
-  assert.equal(catalog.schemaVersion, 5, 'scene-catalog.json must be schemaVersion 5');
-  assert.equal(builtins.schemaVersion, 5, 'builtin-scenes.json must be schemaVersion 5');
+  assert.equal(catalog.schemaVersion, 6, 'scene-catalog.json must be schemaVersion 6');
+  assert.equal(builtins.schemaVersion, 6, 'builtin-scenes.json must be schemaVersion 6');
+  assert.equal(schema.properties?.schemaVersion?.const, 6, 'scene.schema.json must be schemaVersion 6');
   assert.ok(builtins.factoryScene && Array.isArray(builtins.builtinScenes) && builtins.builtinScenes.length > 0, 'Invalid builtin-scenes.json structure');
+  assert.ok(Array.isArray(catalog.trackTypes) && catalog.trackTypes.length > 0, 'scene-catalog.json must define trackTypes[]');
+  assert.ok(Array.isArray(catalog.carSizeBuckets) && catalog.carSizeBuckets.length > 0, 'scene-catalog.json must define carSizeBuckets[]');
+  for (const wb of catalog.widthBuckets || []) {
+    assert.equal(typeof wb.defaultMeters, 'number', `widthBucket '${wb.id}' missing defaultMeters`);
+    assert.equal('defaultLanes' in wb, false, `widthBucket '${wb.id}' has stale defaultLanes`);
+  }
 
   const catalogChassisIds = catalog.chassis.map((c) => c.id);
   const schemaChassisIds = schema.$defs?.CustomFleetSlot?.properties?.chassis?.enum;
@@ -89,17 +96,27 @@ function checkCanonicalContracts() {
     assert.equal(/const CHASSIS_IDS\s*:?=/.test(text), false, 'Stale hardcoded CHASSIS_IDS in domain_types.gd');
   }
 
-  // Verify built-in scenes reference valid catalog stage/event/finale IDs
+  // Verify built-in scenes reference valid catalog stage/track/event/finale IDs and no stale trackLanes
   const stageIds = new Set(catalog.stages.map((s) => s.id));
+  const trackTypeIds = new Set(catalog.trackTypes.map((t) => t.id));
   const eventIds = new Set(catalog.events.map((e) => e.id));
   const finaleIds = new Set(catalog.finales.map((f) => f.id));
   for (const scene of [builtins.factoryScene, ...builtins.builtinScenes]) {
+    assert.equal(scene.schemaVersion, 6, `Scene '${scene.id}' must be schemaVersion 6`);
     assert.ok(stageIds.has(scene.stage?.id), `Unknown stage '${scene.stage?.id}' in scene '${scene.id}'`);
+    assert.ok(trackTypeIds.has(scene.track?.id), `Unknown track type '${scene.track?.id}' in scene '${scene.id}'`);
     assert.ok(eventIds.has(scene.event?.id), `Unknown event '${scene.event?.id}' in scene '${scene.id}'`);
     assert.ok(finaleIds.has(scene.finale?.id), `Unknown finale '${scene.finale?.id}' in scene '${scene.id}'`);
+    assert.equal(scene.overrides?.physics?.trackLanes, undefined, `Stale trackLanes override in scene '${scene.id}'`);
   }
 
-  return { chassisCount: catalogChassisIds.length, sceneCount: builtins.builtinScenes.length };
+  assert.equal('trackLanes' in (catalog.defaults?.physics || {}), false, 'Stale trackLanes in defaults.physics');
+
+  return {
+    chassisCount: catalogChassisIds.length,
+    trackTypeCount: catalog.trackTypes.length,
+    sceneCount: builtins.builtinScenes.length,
+  };
 }
 
 function isCheckablePath(candidate) {
@@ -163,8 +180,8 @@ function checkInstructionPaths() {
   return INSTRUCTION_FILES.length;
 }
 
-const { chassisCount, sceneCount } = checkCanonicalContracts();
+const { chassisCount, trackTypeCount, sceneCount } = checkCanonicalContracts();
 const checkedFiles = checkInstructionPaths();
 console.log(
-  `Parity OK (v5): ${chassisCount} chassis IDs aligned, ${sceneCount} built-in scenes valid, ${checkedFiles} instruction files verified.`,
+  `Parity OK (v6): ${chassisCount} chassis IDs aligned, ${trackTypeCount} track types, ${sceneCount} built-in scenes valid, ${checkedFiles} instruction files verified.`,
 );

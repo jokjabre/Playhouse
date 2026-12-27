@@ -1,6 +1,5 @@
 import type {
   ConcreteElevation,
-  CustomTrackConfig,
   ElevationProfile,
   EventMeta,
   FilterExpr,
@@ -9,12 +8,23 @@ import type {
   ResolvedScene,
   SceneCatalog,
   StageMeta,
+  TrackConfig,
   TrackStyleId,
   TrackStyleMeta,
   TrackTopology,
+  TrackTypeMeta,
   WidthBucketId,
 } from '../types';
-import { getLengthBucketForMeters, getWidthBucketForLanes } from './sceneCatalog';
+import {
+  BASE_CAR_WIDTH_M,
+  clampCarWidthMeters,
+  getCarSizeBucketForWidth,
+  getLengthBucketForMeters,
+  getWidthBucketForMeters,
+  MAX_TRACK_WIDTH_M,
+  MIN_CAR_CLEARANCE_FACTOR,
+  MIN_TRACK_WIDTH_M,
+} from './sceneCatalog';
 
 export interface FilterCandidate {
   id: string;
@@ -149,24 +159,24 @@ export function clampNumberToRange(
   return Math.max(lo, Math.min(hi, value));
 }
 
-export function deriveCustomTrackTraits(customTrack: CustomTrackConfig): string[] {
+export function deriveTrackTraits(trackConfig: TrackConfig): string[] {
   const traits: string[] = [];
-  if (customTrack.jumps > 0) {
+  if (trackConfig.jumps > 0) {
     traits.push('has-jumps', 'has-gaps');
   }
-  if (customTrack.loops > 0) {
+  if (trackConfig.loops > 0) {
     traits.push('has-loops');
   }
-  if (customTrack.turns > 0 || customTrack.helixes > 0) {
+  if (trackConfig.turns > 0 || trackConfig.helixes > 0) {
     traits.push('has-turns');
   }
-  if (customTrack.turns >= 7) {
+  if (trackConfig.turns >= 7) {
     traits.push('tight-turns');
   }
-  if (customTrack.jumps === 0 && customTrack.loops === 0) {
+  if (trackConfig.jumps === 0 && trackConfig.loops === 0) {
     traits.push('continuous-road');
   }
-  if (customTrack.straights >= 6) {
+  if (trackConfig.straights >= 6) {
     traits.push('high-speed');
   }
   return traits;
@@ -184,8 +194,8 @@ export function findLengthBucket(lengthMeters: number, catalog: Readonly<SceneCa
   return getLengthBucketForMeters(lengthMeters, catalog);
 }
 
-export function findWidthBucket(lanes: number, catalog: Readonly<SceneCatalog>) {
-  return getWidthBucketForLanes(lanes, catalog);
+export function findWidthBucket(widthMeters: number, catalog: Readonly<SceneCatalog>) {
+  return getWidthBucketForMeters(widthMeters, catalog);
 }
 
 export function isStageAllowedForEvent(
@@ -210,15 +220,63 @@ export function isStageAllowedForEvent(
   return true;
 }
 
+export function isTrackTypeAllowed(
+  trackTypeMeta: TrackTypeMeta | undefined,
+  eventMeta: EventMeta | undefined,
+  catalog: Readonly<SceneCatalog>,
+): boolean {
+  if (!trackTypeMeta || !eventMeta) return true;
+  if (
+    eventMeta.envelope.trackType &&
+    !matchesFilter(eventMeta.envelope.trackType, {
+      id: trackTypeMeta.id,
+      traits: trackTypeMeta.traits,
+    })
+  ) {
+    return false;
+  }
+  const topologyMeta = catalog.topologies.find((t) => t.id === eventMeta.topology);
+  if (
+    trackTypeMeta.allowedTopologies &&
+    !matchesFilter(trackTypeMeta.allowedTopologies, {
+      id: eventMeta.topology,
+      traits: topologyMeta?.traits,
+    })
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function isTrackStyleAllowedForTrack(
+  styleId: string,
+  trackTypeMeta: TrackTypeMeta | undefined,
+  catalog: Readonly<SceneCatalog>,
+  trackConfig?: TrackConfig,
+): boolean {
+  if (!trackTypeMeta || !trackTypeMeta.allowedTrackStyles) return true;
+  if (styleId === 'custom') {
+    const traits = trackConfig ? deriveTrackTraits(trackConfig) : [];
+    return matchesFilter(trackTypeMeta.allowedTrackStyles, { id: 'custom', traits });
+  }
+  const style = catalog.trackStyles.find((s) => s.id === styleId);
+  if (!style) return false;
+  return matchesFilter(trackTypeMeta.allowedTrackStyles, { id: style.id, traits: style.traits });
+}
+
 export function isTrackStyleAllowed(
   styleId: string,
   eventMeta: EventMeta | undefined,
   catalog: Readonly<SceneCatalog>,
-  customTrack?: CustomTrackConfig,
+  trackConfig?: TrackConfig,
+  trackTypeMeta?: TrackTypeMeta,
 ): boolean {
+  if (!isTrackStyleAllowedForTrack(styleId, trackTypeMeta, catalog, trackConfig)) {
+    return false;
+  }
   if (!eventMeta) return true;
   if (styleId === 'custom') {
-    const traits = customTrack ? deriveCustomTrackTraits(customTrack) : [];
+    const traits = trackConfig ? deriveTrackTraits(trackConfig) : [];
     return matchesFilter(eventMeta.envelope.trackStyle, { id: 'custom', traits });
   }
   const style = catalog.trackStyles.find((s) => s.id === styleId);
@@ -238,10 +296,14 @@ export function isElevationAllowed(
   elevation: ElevationProfile,
   eventMeta: EventMeta | undefined,
   stageMeta: StageMeta | undefined,
+  trackTypeMeta?: TrackTypeMeta,
 ): boolean {
   if (elevation === 'any') return true;
   if (eventMeta && !matchesFilter(eventMeta.envelope.elevation, { id: elevation })) return false;
   if (stageMeta && !matchesFilter(stageMeta.allowedElevations, { id: elevation })) return false;
+  if (trackTypeMeta && !matchesFilter(trackTypeMeta.allowedElevations, { id: elevation })) {
+    return false;
+  }
   return true;
 }
 
@@ -273,11 +335,10 @@ export function getAllowedFinaleIds(
 export function getAllowedTrackStyleIds(
   eventMeta: EventMeta | undefined,
   catalog: Readonly<SceneCatalog>,
+  trackTypeMeta?: TrackTypeMeta,
 ): string[] {
   return catalog.trackStyles
-    .filter(
-      (s) => !eventMeta || matchesFilter(eventMeta.envelope.trackStyle, { id: s.id, traits: s.traits }),
-    )
+    .filter((s) => isTrackStyleAllowed(s.id, eventMeta, catalog, undefined, trackTypeMeta))
     .map((s) => s.id);
 }
 
@@ -285,24 +346,28 @@ export function getAllowedElevations(
   eventMeta: EventMeta | undefined,
   stageMeta: StageMeta | undefined,
   catalog: Readonly<SceneCatalog>,
+  trackTypeMeta?: TrackTypeMeta,
 ): ConcreteElevation[] {
   return catalog.elevations
     .map((e) => e.id as ConcreteElevation)
-    .filter((id) => isElevationAllowed(id, eventMeta, stageMeta));
+    .filter((id) => isElevationAllowed(id, eventMeta, stageMeta, trackTypeMeta));
 }
 
 export interface EnvelopeInput {
   stageId: string;
+  trackTypeId: string;
   eventId: string;
   finaleId: string;
   trackStyleId: string;
   carCount: number;
-  customTrack: CustomTrackConfig;
-  trackLanes: number;
+  carWidthMeters?: number;
+  trackOverrides: TrackConfig;
+  widthMeters: number;
 }
 
 export interface CoercedEnvelopeResult {
   stageId: string;
+  trackTypeId: string;
   eventId: string;
   topology: TrackTopology;
   finaleId: string;
@@ -310,8 +375,10 @@ export interface CoercedEnvelopeResult {
   elevation: ConcreteElevation;
   lengthMeters: number;
   lengthBucketId: LengthBucketId;
-  trackLanes: number;
+  widthMeters: number;
   widthBucketId: WidthBucketId;
+  carWidthMeters: number;
+  carSizeBucketId: string;
   carCount: number;
   coercions: string[];
 }
@@ -320,19 +387,26 @@ function toEnvelopeInput(input: EnvelopeInput | ResolvedScene): EnvelopeInput {
   if ('stage' in input) {
     return {
       stageId: input.stage.id,
+      trackTypeId: input.track.id,
       eventId: input.event.id,
       finaleId: input.finale.id,
-      trackStyleId: input.trackStyleId,
+      trackStyleId: input.track.style,
       carCount: input.carCount,
-      customTrack: input.customTrack,
-      trackLanes: input.physics.trackLanes,
+      carWidthMeters: input.carWidthMeters,
+      trackOverrides: input.trackOverrides,
+      widthMeters: input.track.widthMeters,
     };
   }
   return input;
 }
 
+function roundCm(val: number): number {
+  return Math.round(val * 100) / 100;
+}
+
 /**
- * Non-destructively coerces a scene's settings into the active Event + Stage envelope.
+ * Non-destructively coerces a scene's settings into the active Event + Stage + TrackType envelope
+ * and guarantees cars always fit inside the track width (`widthMeters >= carWidthMeters * 1.35`).
  */
 export function resolveSceneEnvelope(
   rawInput: EnvelopeInput | ResolvedScene,
@@ -366,6 +440,20 @@ export function resolveSceneEnvelope(
     }
   }
 
+  // Track type coercion against event & topology
+  let trackType =
+    catalog.trackTypes.find((t) => t.id === input.trackTypeId) ?? catalog.trackTypes[0];
+  if (trackType.id !== input.trackTypeId && input.trackTypeId) {
+    coercions.push(`trackType:${input.trackTypeId}->${trackType.id}`);
+  }
+  if (!isTrackTypeAllowed(trackType, event, catalog)) {
+    const compatibleTrack = catalog.trackTypes.find((t) => isTrackTypeAllowed(t, event, catalog));
+    if (compatibleTrack) {
+      coercions.push(`trackType:${trackType.id}->${compatibleTrack.id}`);
+      trackType = compatibleTrack;
+    }
+  }
+
   const topologyMeta = catalog.topologies.find((t) => t.id === event.topology) ?? catalog.topologies[0];
 
   // Finale coercion
@@ -379,33 +467,30 @@ export function resolveSceneEnvelope(
     coercions.push(`finale:${input.finaleId || 'unset'}->${finaleMeta.id}`);
   }
 
-  // Track style coercion
-  let trackStyleId = (input.trackStyleId || catalog.defaults.scene.trackStyleId) as TrackStyleId;
+  // Track style coercion (must satisfy BOTH Event and TrackType)
+  let trackStyleId = (input.trackStyleId || catalog.defaults.scene.track.style) as TrackStyleId;
   if (trackStyleId !== 'custom') {
     const style = catalog.trackStyles.find((s) => s.id === trackStyleId);
-    if (!style || !matchesFilter(event.envelope.trackStyle, { id: style.id, traits: style.traits })) {
+    if (!style || !isTrackStyleAllowed(style.id, event, catalog, input.trackOverrides, trackType)) {
       const compatible = catalog.trackStyles.find((s) =>
-        matchesFilter(event.envelope.trackStyle, { id: s.id, traits: s.traits }),
+        isTrackStyleAllowed(s.id, event, catalog, input.trackOverrides, trackType),
       );
-      const nextId = (compatible?.id ?? catalog.defaults.scene.trackStyleId) as TrackStyleId;
+      const nextId = (compatible?.id ?? catalog.defaults.scene.track.style) as TrackStyleId;
       coercions.push(`trackStyle:${trackStyleId}->${nextId}`);
       trackStyleId = nextId;
     }
-  } else {
-    const traits = deriveCustomTrackTraits(input.customTrack);
-    if (!matchesFilter(event.envelope.trackStyle, { id: 'custom', traits })) {
-      const compatible: TrackStyleMeta | undefined = catalog.trackStyles.find((s) =>
-        matchesFilter(event.envelope.trackStyle, { id: s.id, traits: s.traits }),
-      );
-      const nextId = (compatible?.id ?? 'flow') as TrackStyleId;
-      coercions.push(`trackStyle:custom->${nextId}`);
-      trackStyleId = nextId;
-    }
+  } else if (!isTrackStyleAllowed('custom', event, catalog, input.trackOverrides, trackType)) {
+    const compatible: TrackStyleMeta | undefined = catalog.trackStyles.find((s) =>
+      isTrackStyleAllowed(s.id, event, catalog, input.trackOverrides, trackType),
+    );
+    const nextId = (compatible?.id ?? 'flow') as TrackStyleId;
+    coercions.push(`trackStyle:custom->${nextId}`);
+    trackStyleId = nextId;
   }
 
   // Elevation coercion
-  const requestedElev = (input.customTrack.elevationProfile ?? 'any') as ElevationProfile;
-  const allowedElevations = getAllowedElevations(event, stage, catalog);
+  const requestedElev = (input.trackOverrides.elevationProfile ?? 'any') as ElevationProfile;
+  const allowedElevations = getAllowedElevations(event, stage, catalog, trackType);
   let elevation: ConcreteElevation = topologyMeta.defaultElevation;
   if (requestedElev !== 'any' && allowedElevations.includes(requestedElev)) {
     elevation = requestedElev;
@@ -423,34 +508,63 @@ export function resolveSceneEnvelope(
   );
   const minLen = allowedLengths.length > 0 ? allowedLengths[0].minMeters : 120;
   const maxLen = allowedLengths.length > 0 ? allowedLengths[allowedLengths.length - 1].maxMeters : 1000;
-  const lengthMeters = Math.round(Math.max(minLen, Math.min(maxLen, input.customTrack.lengthMeters)));
-  if (lengthMeters !== input.customTrack.lengthMeters) {
-    coercions.push(`length:${input.customTrack.lengthMeters}->${lengthMeters}`);
+  const lengthMeters = Math.round(Math.max(minLen, Math.min(maxLen, input.trackOverrides.lengthMeters)));
+  if (lengthMeters !== input.trackOverrides.lengthMeters) {
+    coercions.push(`length:${input.trackOverrides.lengthMeters}->${lengthMeters}`);
   }
   let matchedBucket = findLengthBucket(lengthMeters, catalog);
   if (matchedBucket && !allowedLengths.some((b) => b.id === matchedBucket!.id)) {
-    matchedBucket = allowedLengths.find((b) => lengthMeters >= b.minMeters && lengthMeters <= b.maxMeters) ?? allowedLengths[0];
+    matchedBucket =
+      allowedLengths.find((b) => lengthMeters >= b.minMeters && lengthMeters <= b.maxMeters) ??
+      allowedLengths[0];
   }
   const lengthBucketId = (matchedBucket?.id ?? 'medium') as LengthBucketId;
 
-  // Width coercion
+  // Width coercion (meters across Event, Stage, and TrackType)
   const widthOrder = getWidthOrderIds(catalog);
   let allowedWidths = catalog.widthBuckets.filter((b) =>
     matchesFilter(event.envelope.width, { id: b.id }, widthOrder),
   );
+  if (trackType.allowedWidths) {
+    allowedWidths = allowedWidths.filter((b) =>
+      matchesFilter(trackType.allowedWidths, { id: b.id }, widthOrder),
+    );
+  }
   if (stage.maxWidth) {
     const maxIdx = widthOrder.indexOf(stage.maxWidth);
     if (maxIdx >= 0) {
       allowedWidths = allowedWidths.filter((b) => widthOrder.indexOf(b.id) <= maxIdx);
     }
   }
-  const minLanes = allowedWidths.length > 0 ? allowedWidths[0].minLanes : 1;
-  const maxLanes = allowedWidths.length > 0 ? allowedWidths[allowedWidths.length - 1].maxLanes : 10;
-  const trackLanes = Math.round(Math.max(minLanes, Math.min(maxLanes, input.trackLanes)));
-  if (trackLanes !== input.trackLanes) {
-    coercions.push(`width:${input.trackLanes}->${trackLanes}`);
+  const minWidthM = allowedWidths.length > 0 ? allowedWidths[0].minMeters : MIN_TRACK_WIDTH_M;
+  const maxWidthM =
+    allowedWidths.length > 0 ? allowedWidths[allowedWidths.length - 1].maxMeters : MAX_TRACK_WIDTH_M;
+  let widthMeters = roundCm(Math.max(minWidthM, Math.min(maxWidthM, input.widthMeters)));
+  if (Math.abs(widthMeters - input.widthMeters) > 0.005) {
+    coercions.push(`width:${roundCm(input.widthMeters)}m->${widthMeters}m`);
   }
-  const widthBucketId = (findWidthBucket(trackLanes, catalog)?.id ?? 'wide') as WidthBucketId;
+
+  // Car width coercion & minimum track clearance invariant: widthMeters >= carWidthMeters * 1.35
+  const rawCarWidth = input.carWidthMeters ?? catalog.defaults.carWidthMeters ?? BASE_CAR_WIDTH_M;
+  let carWidthMeters = clampCarWidthMeters(rawCarWidth, catalog);
+  if (Math.abs(carWidthMeters - rawCarWidth) > 0.005) {
+    coercions.push(`carWidth:${roundCm(rawCarWidth)}m->${carWidthMeters}m`);
+  }
+  const requiredWidthM = roundCm(carWidthMeters * MIN_CAR_CLEARANCE_FACTOR);
+  if (widthMeters < requiredWidthM) {
+    if (requiredWidthM <= maxWidthM) {
+      coercions.push(`width:${widthMeters}m->${requiredWidthM}m`);
+      widthMeters = requiredWidthM;
+    } else {
+      const clampedCar = roundCm(maxWidthM / MIN_CAR_CLEARANCE_FACTOR);
+      coercions.push(`carWidth:${carWidthMeters}m->${clampedCar}m`);
+      carWidthMeters = clampCarWidthMeters(clampedCar, catalog);
+      widthMeters = maxWidthM;
+    }
+  }
+
+  const widthBucketId = (findWidthBucket(widthMeters, catalog)?.id ?? 'wide') as WidthBucketId;
+  const carSizeBucketId = getCarSizeBucketForWidth(carWidthMeters, catalog)?.id ?? 'classic';
 
   // Car count coercion
   const carCount = Math.round(clampNumberToRange(event.envelope.carCount, input.carCount, 1, 16));
@@ -460,6 +574,7 @@ export function resolveSceneEnvelope(
 
   return {
     stageId: stage.id,
+    trackTypeId: trackType.id,
     eventId: event.id,
     topology: event.topology,
     finaleId: finaleMeta.id,
@@ -467,8 +582,10 @@ export function resolveSceneEnvelope(
     elevation,
     lengthMeters,
     lengthBucketId,
-    trackLanes,
+    widthMeters,
     widthBucketId,
+    carWidthMeters,
+    carSizeBucketId,
     carCount,
     coercions,
   };

@@ -1,35 +1,18 @@
 class_name SceneLoader extends RefCounted
-## Canonical v5 Scene loader, deterministic resolver, sanitizer, and variety director
+## Canonical v6 Scene loader, deterministic resolver, sanitizer, and variety director
 ## matching tv-godot/assets/contracts/builtin-scenes.json and scene.schema.json.
 ## Resolution order mirrors src/storage/sceneResolver.ts:
-## catalog.defaults -> toyBoxes[id] -> inline toyBox -> physicsProfiles[id] ->
-## lookThemes[id] -> scene.overrides -> EnvelopeResolver.
+## catalog.defaults -> trackType -> toyBox -> physicsProfile ->
+## lookTheme (gated by trackType tint/clear capabilities) -> scene.overrides -> EnvelopeResolver.
 
 const DEFAULT_BUILTIN_PATH: String = "res://assets/contracts/builtin-scenes.json"
 
 const VALID_CAMERA_ANCHORS: Array[String] = ["pack", "lead-car", "player-car", "track-side"]
 const VALID_CAMERA_MOTIONS: Array[String] = ["follow", "orbit", "pass-by"]
 
-const LOOK_THEME_VISUAL_KEYS: Array[String] = [
-	"lightingMode",
-	"clearTrack",
-	"visualExposure",
-	"visualSunIntensity",
-	"visualAmbientIntensity",
-	"visualReflection",
-	"visualCarMetalness",
-	"visualCarRoughness",
-	"visualCarClearcoat",
-	"visualTrackOpacity",
-	"visualBloom",
-	"visualTrackColor",
-	"visualOceanColor",
-	"visualSkyColor",
-]
-
 
 class BuiltinCatalog extends RefCounted:
-	var schema_version: int = 5
+	var schema_version: int = 6
 	var factory_scene: SceneTypes.SceneData = null
 	var builtin_scenes: Array[SceneTypes.SceneData] = []
 
@@ -50,7 +33,7 @@ static func load_catalog(path: String = DEFAULT_BUILTIN_PATH, use_cache: bool = 
 		catalog.builtin_scenes = [clone_scene(catalog.factory_scene)]
 		return catalog
 
-	catalog.schema_version = _to_int(parsed.get("schemaVersion", 5), 5, 1, 99)
+	catalog.schema_version = _to_int(parsed.get("schemaVersion", 6), 6, 1, 99)
 
 	var raw_factory: Variant = parsed.get("factoryScene", null)
 	if raw_factory is Dictionary:
@@ -98,13 +81,19 @@ static func get_default_factory_scene(
 ) -> SceneTypes.SceneData:
 	var active_cat := catalog if catalog != null else SceneCatalogLoader.load_catalog()
 	var scene := SceneTypes.SceneData.new()
-	scene.schema_version = 5
+	scene.schema_version = 6
 	scene.id = "factory-default"
 	scene.name = "Rainbow Ocean Splash"
 	scene.description = "Bright toy-box race pack with ocean splashdown"
 	scene.built_in = true
 	scene.stage_id = SceneCatalogLoader.DEFAULT_STAGE_ID
 	scene.lighting_mode = "day"
+	scene.track_type_id = SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
+	scene.track_style_id = "mixed"
+	scene.length_bucket_id = "medium"
+	scene.width_bucket_id = "wide"
+	scene.elevation = "any"
+	scene.track_config = {}
 	scene.event_id = SceneCatalogLoader.DEFAULT_EVENT_ID
 	scene.rule_config = {}
 	scene.finale_id = SceneCatalogLoader.DEFAULT_FINALE_ID
@@ -136,16 +125,19 @@ static func clone_scene(src: SceneTypes.SceneData) -> SceneTypes.SceneData:
 	# Preserve any live runtime overrides mutated on resolved properties
 	cloned.sim_speed = SceneCatalogLoader.clamp_sim_speed(src.sim_speed, cloned.sim_speed)
 	cloned.physics = PhysicsConfig.clone_config(src.physics)
-	cloned.physics.sim_speed = cloned.sim_speed
-	cloned.physics.lighting_mode = src.lighting_mode
+	cloned.visuals = PhysicsConfig.clone_visuals(src.visuals)
 	cloned.lighting_mode = src.lighting_mode
+	cloned.track_type_id = src.track_type_id
+	cloned.track_style_id = src.track_style_id
+	cloned.track_config = src.track_config.duplicate(true)
 	cloned.camera_mode = src.camera_mode
 	cloned.siren_mode = src.siren_mode
 	cloned.emergency_lights_enabled = src.emergency_lights_enabled
 	cloned.sound_pack = src.sound_pack
 	cloned.fleet_id = src.fleet_id
 	cloned.car_count = clampi(src.car_count, 1, 16)
-	cloned.track_style_id = src.track_style_id
+	cloned.car_size_bucket_id = src.car_size_bucket_id
+	cloned.car_width_meters = src.car_width_meters
 	cloned.stage_id = src.stage_id
 	cloned.event_id = src.event_id
 	cloned.finale_id = src.finale_id
@@ -190,7 +182,7 @@ static func from_dict_sanitized(
 		return resolve_scene(base, active_cat)
 
 	var out := SceneTypes.SceneData.new()
-	out.schema_version = 5
+	out.schema_version = 6
 	var raw_id := _to_clean_string(raw.get("id", ""), "", 64)
 	out.id = raw_id if not raw_id.is_empty() else base.id
 	var raw_name := _to_clean_string(raw.get("name", ""), "", 48)
@@ -213,6 +205,30 @@ static func from_dict_sanitized(
 		out.stage_id = flat_sid if active_cat.has_stage(flat_sid) else base.stage_id
 		var flat_sl := _to_clean_string(_pick(raw, "lightingMode", "lighting_mode", base.lighting_mode), base.lighting_mode, 16)
 		out.lighting_mode = flat_sl if flat_sl in DomainTypes.LIGHTING_MODES else base.lighting_mode
+
+	# Track pillar
+	var track_v: Variant = raw.get("track", null)
+	if track_v is Dictionary:
+		var td := track_v as Dictionary
+		var tid := _to_clean_string(td.get("id", ""), base.track_type_id, 32)
+		out.track_type_id = tid if active_cat.has_track_type(tid) else base.track_type_id
+		var tstyle := _to_clean_string(td.get("style", ""), base.track_style_id, 32)
+		out.track_style_id = tstyle if (tstyle == "custom" or active_cat.has_track_style(tstyle)) else base.track_style_id
+		var tlen := _to_clean_string(td.get("length", ""), base.length_bucket_id, 24)
+		out.length_bucket_id = tlen if active_cat.has_length_bucket(tlen) else base.length_bucket_id
+		var twid := _to_clean_string(td.get("width", ""), base.width_bucket_id, 24)
+		out.width_bucket_id = twid if active_cat.has_width_bucket(twid) else base.width_bucket_id
+		var telev := _to_clean_string(td.get("elevation", ""), base.elevation, 24)
+		out.elevation = telev if (telev == "any" or active_cat.has_elevation(telev)) else base.elevation
+		var tcfg: Variant = td.get("trackConfig", td.get("track_config", {}))
+		out.track_config = (tcfg as Dictionary).duplicate(true) if tcfg is Dictionary else {}
+	else:
+		out.track_type_id = base.track_type_id
+		out.track_style_id = base.track_style_id
+		out.length_bucket_id = base.length_bucket_id
+		out.width_bucket_id = base.width_bucket_id
+		out.elevation = base.elevation
+		out.track_config = base.track_config.duplicate(true)
 
 	# Event pillar
 	var event_v: Variant = raw.get("event", null)
@@ -257,9 +273,9 @@ static func from_dict_sanitized(
 	return resolve_scene(out, active_cat)
 
 
-## Deterministic v5 Scene resolution pipeline:
-## catalog.defaults -> toyBoxes[id] -> inline toyBox -> physicsProfiles[id] ->
-## lookThemes[id] -> scene.overrides -> EnvelopeResolver.
+## Deterministic v6 5-Pillar Scene resolution pipeline:
+## catalog.defaults -> trackType -> toyBox -> physicsProfile ->
+## lookTheme (gated by trackType tint/clear capabilities) -> scene.overrides -> EnvelopeResolver.
 static func resolve_scene(
 	scene: SceneTypes.SceneData,
 	catalog: SceneCatalogLoader.SceneCatalogData = null
@@ -267,12 +283,20 @@ static func resolve_scene(
 	var active_cat := catalog if catalog != null else SceneCatalogLoader.load_catalog()
 	var defaults := active_cat.defaults
 	var def_scene := defaults.scene
+	var def_track_ref: Dictionary = def_scene.get("track", {}) if def_scene.get("track", {}) is Dictionary else {}
+	var def_tb_ref: Dictionary = def_scene.get("toyBox", {}) if def_scene.get("toyBox", {}) is Dictionary else {}
 
 	var stage_meta := active_cat.get_stage(scene.stage_id)
 	var stage_id := stage_meta.id if stage_meta != null else SceneCatalogLoader.DEFAULT_STAGE_ID
 	var requested_lighting := scene.lighting_mode
 	if not (requested_lighting in DomainTypes.LIGHTING_MODES):
 		requested_lighting = stage_meta.default_lighting if stage_meta != null else "day"
+
+	var track_type_meta := active_cat.get_track_type(scene.track_type_id)
+	var requested_style := scene.track_style_id if not scene.track_style_id.is_empty() else str(def_track_ref.get("style", "mixed"))
+	var requested_len := scene.length_bucket_id if not scene.length_bucket_id.is_empty() else str(def_track_ref.get("length", "medium"))
+	var requested_wid := scene.width_bucket_id if not scene.width_bucket_id.is_empty() else str(def_track_ref.get("width", "wide"))
+	var requested_elev := scene.elevation if not scene.elevation.is_empty() else str(def_track_ref.get("elevation", "any"))
 
 	# 1. Resolve Toy Box reference (string ID | { id, ...overrides } | inline spec)
 	var tb := _resolve_toy_box_ref(scene.toy_box, active_cat)
@@ -287,64 +311,97 @@ static func resolve_scene(
 	else:
 		look_theme = active_cat.get_default_look_theme_for_lighting(requested_lighting)
 
-	var length_bucket := active_cat.get_length_bucket(str(tb["length"]))
-	var width_bucket := active_cat.get_width_bucket(str(tb["width"]))
+	var length_bucket := active_cat.get_length_bucket(requested_len)
+	var width_bucket := active_cat.get_width_bucket(requested_wid)
+	var car_size_bucket := active_cat.get_car_size_bucket(str(tb["carSize"]))
 
-	# 3. Compose PhysicsConfig: defaults -> physicsProfile -> lookTheme -> width/simSpeed/lighting -> overrides
+	# 3. Compose pure PhysicsConfig: defaults -> physicsProfile -> overrides.physics
 	var phys_dict := defaults.physics.duplicate(true)
 	if phys_profile != null:
 		for k in phys_profile.values.keys():
 			phys_dict[k] = phys_profile.values[k]
-	if look_theme != null:
-		for k in look_theme.values.keys():
-			phys_dict[k] = look_theme.values[k]
-		phys_dict["clearTrack"] = look_theme.clear_track
-	if width_bucket != null:
-		phys_dict["trackLanes"] = width_bucket.default_lanes
-	phys_dict["simSpeed"] = float(tb["simSpeed"])
-	phys_dict["lightingMode"] = requested_lighting
-
 	var ov_phys: Variant = scene.overrides.get("physics", null)
 	if ov_phys is Dictionary:
 		for k in (ov_phys as Dictionary).keys():
 			phys_dict[k] = (ov_phys as Dictionary)[k]
-
 	var base_physics := PhysicsConfig.sanitize_dict(phys_dict)
 
-	# 4. Compose CustomTrack: defaults -> length/elevation -> overrides
-	var track_dict := defaults.custom_track.duplicate(true)
+	# 4. Compose VisualsConfig: defaults -> lookTheme -> overrides.visuals
+	var vis_dict := defaults.visuals.duplicate(true)
+	if look_theme != null:
+		for k in look_theme.values.keys():
+			vis_dict[k] = look_theme.values[k]
+	var ov_vis: Variant = scene.overrides.get("visuals", null)
+	if ov_vis is Dictionary:
+		for k in (ov_vis as Dictionary).keys():
+			vis_dict[k] = (ov_vis as Dictionary)[k]
+	var base_visuals := PhysicsConfig.sanitize_visuals_dict(vis_dict)
+
+	# 5. Compose sparse trackConfig (trackType defaults -> gated LookTheme hints -> scene.track.trackConfig)
+	var supports_tint := track_type_meta != null and track_type_meta.has_trait("supports-tinting")
+	var supports_clear := track_type_meta != null and track_type_meta.has_trait("supports-clear")
+	var resolved_track_cfg: Dictionary = track_type_meta.default_track_config.duplicate(true) if track_type_meta != null else {}
+	if look_theme != null:
+		var hints := look_theme.track_visual_hints
+		if supports_clear and hints.has("clearTrack"):
+			resolved_track_cfg["clearTrack"] = hints["clearTrack"]
+		if supports_clear and hints.has("trackOpacity"):
+			resolved_track_cfg["trackOpacity"] = hints["trackOpacity"]
+		if supports_tint and hints.has("trackColor"):
+			resolved_track_cfg["trackColor"] = hints["trackColor"]
+	for k in scene.track_config.keys():
+		resolved_track_cfg[k] = scene.track_config[k]
+
+	# 6. Compose Track overrides: defaults.track -> bucket/type defaults -> overrides.track
+	var track_dict := defaults.track.duplicate(true)
 	if length_bucket != null:
 		track_dict["lengthMeters"] = length_bucket.default_meters
-	track_dict["elevationProfile"] = str(tb["elevation"])
-	var ov_track: Variant = scene.overrides.get("customTrack", null)
+	if width_bucket != null:
+		track_dict["widthMeters"] = width_bucket.default_meters
+	if track_type_meta != null:
+		track_dict["railHeightMeters"] = track_type_meta.default_rail_height_meters
+	track_dict["elevationProfile"] = requested_elev
+	var ov_track: Variant = scene.overrides.get("track", null)
 	if ov_track is Dictionary:
 		for k in (ov_track as Dictionary).keys():
 			track_dict[k] = (ov_track as Dictionary)[k]
 	var base_custom_track := _sanitize_custom_track(track_dict, active_cat)
 
-	# 5. Populate provisional resolved fields on scene before EnvelopeResolver runs
+	# 7. Resolve requested car width (override -> carSize bucket -> default)
+	var req_car_width: float = defaults.car_width_meters
+	if car_size_bucket != null:
+		req_car_width = car_size_bucket.width_meters
+	if scene.overrides.has("carWidthMeters"):
+		req_car_width = _to_float(scene.overrides["carWidthMeters"], req_car_width, SceneCatalogLoader.MIN_CAR_WIDTH_M, SceneCatalogLoader.MAX_CAR_WIDTH_M)
+
+	# 8. Populate provisional resolved fields before EnvelopeResolver runs
+	scene.schema_version = 6
 	scene.stage_id = stage_id
-	scene.lighting_mode = base_physics.lighting_mode
-	scene.track_style_id = str(tb["trackStyleId"])
+	scene.lighting_mode = requested_lighting
+	scene.track_type_id = track_type_meta.id if track_type_meta != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
+	scene.track_style_id = requested_style
+	scene.track_config = resolved_track_cfg
 	scene.fleet_id = str(tb["fleetId"])
 	scene.car_count = int(tb["carCount"])
+	scene.car_width_meters = req_car_width
 	scene.sound_pack = str(tb["soundPackId"])
-	scene.physics_profile_id = phys_profile.id if phys_profile != null else str(def_scene.get("physicsProfileId", "classic"))
-	scene.look_theme_id = look_theme.id if look_theme != null else str(def_scene.get("lookThemeId", "bright-toybox"))
+	scene.physics_profile_id = phys_profile.id if phys_profile != null else str(def_tb_ref.get("physicsProfileId", "classic"))
+	scene.look_theme_id = look_theme.id if look_theme != null else str(def_tb_ref.get("lookThemeId", "bright-toybox"))
 	scene.camera_mode = str(tb["cameraMode"])
 	scene.siren_mode = str(tb["sirenMode"])
 	scene.emergency_lights_enabled = bool(tb["emergencyLightsEnabled"])
-	scene.sim_speed = SceneCatalogLoader.clamp_sim_speed(base_physics.sim_speed, float(tb["simSpeed"]))
-	base_physics.sim_speed = scene.sim_speed
+	scene.sim_speed = SceneCatalogLoader.clamp_sim_speed(tb["simSpeed"])
 	scene.physics = base_physics
+	scene.visuals = base_visuals
 	scene.custom_track = base_custom_track
 
-	# 6. Envelope coercion (non-destructive)
+	# 9. Envelope coercion (non-destructive)
 	var envelope := EnvelopeResolver.resolve_scene_envelope(scene, active_cat)
 	var final_event := active_cat.get_event(envelope.event_id)
 	var final_finale := active_cat.get_finale(envelope.finale_id)
 
 	scene.stage_id = envelope.stage_id
+	scene.track_type_id = envelope.track_type_id
 	scene.event_id = envelope.event_id
 	scene.finale_id = envelope.finale_id
 	scene.topology = envelope.topology
@@ -353,8 +410,10 @@ static func resolve_scene(
 	scene.width_bucket_id = envelope.width_bucket_id
 	scene.elevation = envelope.elevation_profile
 	scene.car_count = envelope.car_count
-	scene.physics.track_lanes = envelope.track_lanes
+	scene.car_width_meters = envelope.car_width_meters
+	scene.car_size_bucket_id = envelope.car_size_bucket_id
 	scene.custom_track.length_meters = envelope.length_meters
+	scene.custom_track.width_meters = envelope.width_meters
 	if scene.custom_track.elevation_profile != "any":
 		scene.custom_track.elevation_profile = envelope.elevation_profile
 	scene.coercions = envelope.coercions.duplicate()
@@ -391,6 +450,42 @@ static func resolve_scene(
 	return scene
 
 
+static func update_scene_track(
+	scene: SceneTypes.SceneData,
+	patch: Dictionary,
+	catalog: SceneCatalogLoader.SceneCatalogData = null
+) -> SceneTypes.SceneData:
+	var active_cat := catalog if catalog != null else SceneCatalogLoader.load_catalog()
+	var next := clone_scene(scene)
+	if patch.has("id"):
+		var tid := _to_clean_string(patch["id"], next.track_type_id, 32)
+		if active_cat.has_track_type(tid):
+			next.track_type_id = tid
+	if patch.has("style"):
+		var ts := _to_clean_string(patch["style"], next.track_style_id, 32)
+		if ts == "custom" or active_cat.has_track_style(ts):
+			next.track_style_id = ts
+	if patch.has("length"):
+		var tl := _to_clean_string(patch["length"], next.length_bucket_id, 24)
+		if active_cat.has_length_bucket(tl):
+			next.length_bucket_id = tl
+	if patch.has("width"):
+		var tw := _to_clean_string(patch["width"], next.width_bucket_id, 24)
+		if active_cat.has_width_bucket(tw):
+			next.width_bucket_id = tw
+	if patch.has("elevation"):
+		var te := _to_clean_string(patch["elevation"], next.elevation, 24)
+		if te == "any" or active_cat.has_elevation(te):
+			next.elevation = te
+	if patch.has("trackConfig") and patch["trackConfig"] is Dictionary:
+		var merged := next.track_config.duplicate(true)
+		var cfg_patch := patch["trackConfig"] as Dictionary
+		for k in cfg_patch.keys():
+			merged[k] = cfg_patch[k]
+		next.track_config = merged
+	return resolve_scene(next, active_cat)
+
+
 static func update_scene_toy_box(
 	scene: SceneTypes.SceneData,
 	patch: Dictionary,
@@ -418,14 +513,7 @@ static func apply_lighting_mode_theme(
 	var theme := active_cat.get_default_look_theme_for_lighting(valid_lighting)
 	var next := clone_scene(scene)
 	next.lighting_mode = valid_lighting
-	if next.overrides.has("physics") and next.overrides["physics"] is Dictionary:
-		var ov_phys := (next.overrides["physics"] as Dictionary).duplicate(true)
-		for key in LOOK_THEME_VISUAL_KEYS:
-			ov_phys.erase(key)
-		if ov_phys.is_empty():
-			next.overrides.erase("physics")
-		else:
-			next.overrides["physics"] = ov_phys
+	next.overrides.erase("visuals")
 	var patch := {}
 	if theme != null:
 		patch["lookThemeId"] = theme.id
@@ -490,10 +578,10 @@ static func pick_next_variety_scene(
 
 	next.overrides["autoVariety"] = true
 	next = apply_lighting_mode_theme(next, next_lighting, active_cat)
+	next = update_scene_track(next, {"style": next_style}, active_cat)
 	return update_scene_toy_box(
 		next,
 		{
-			"trackStyleId": next_style,
 			"fleetId": next_fleet,
 		},
 		active_cat
@@ -509,6 +597,14 @@ static func _build_empty_base_scene(catalog: SceneCatalogLoader.SceneCatalogData
 	if def_stage is Dictionary:
 		base.stage_id = str((def_stage as Dictionary).get("id", SceneCatalogLoader.DEFAULT_STAGE_ID))
 		base.lighting_mode = str((def_stage as Dictionary).get("lighting", "day"))
+	var def_track: Variant = def_scene.get("track", {})
+	if def_track is Dictionary:
+		var td := def_track as Dictionary
+		base.track_type_id = str(td.get("id", SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID))
+		base.track_style_id = str(td.get("style", "mixed"))
+		base.length_bucket_id = str(td.get("length", "medium"))
+		base.width_bucket_id = str(td.get("width", "wide"))
+		base.elevation = str(td.get("elevation", "any"))
 	var def_event: Variant = def_scene.get("event", {})
 	if def_event is Dictionary:
 		base.event_id = str((def_event as Dictionary).get("id", SceneCatalogLoader.DEFAULT_EVENT_ID))
@@ -524,6 +620,7 @@ static func _resolve_toy_box_ref(
 	catalog: SceneCatalogLoader.SceneCatalogData
 ) -> Dictionary:
 	var def_scene := catalog.defaults.scene
+	var def_tb: Dictionary = def_scene.get("toyBox", {}) if def_scene.get("toyBox", {}) is Dictionary else {}
 	var inline_spec: Dictionary = {}
 	if toy_box is String:
 		inline_spec = {"id": (toy_box as String).strip_edges()}
@@ -534,7 +631,7 @@ static func _resolve_toy_box_ref(
 	var base_kit := catalog.get_toy_box(kit_id_raw) if not kit_id_raw.is_empty() else null
 	var explicit_look := inline_spec.has("lookThemeId") or (base_kit != null and not base_kit.look_theme_id.is_empty())
 
-	var default_slots: Array = def_scene.get("customFleetSlots", []) if def_scene.get("customFleetSlots", []) is Array else []
+	var default_slots: Array = def_tb.get("customFleetSlots", []) if def_tb.get("customFleetSlots", []) is Array else []
 	var slots_src: Variant = default_slots
 	if inline_spec.has("customFleetSlots") and inline_spec["customFleetSlots"] is Array:
 		slots_src = inline_spec["customFleetSlots"]
@@ -544,20 +641,17 @@ static func _resolve_toy_box_ref(
 	return {
 		"toyBoxId": base_kit.id if base_kit != null else "",
 		"explicitLookThemeId": explicit_look,
-		"trackStyleId": str(inline_spec.get("trackStyleId", base_kit.track_style_id if base_kit != null else def_scene.get("trackStyleId", "mixed"))),
-		"length": str(inline_spec.get("length", base_kit.length if base_kit != null else def_scene.get("length", "medium"))),
-		"width": str(inline_spec.get("width", base_kit.width if base_kit != null else def_scene.get("width", "wide"))),
-		"elevation": str(inline_spec.get("elevation", base_kit.elevation if base_kit != null else def_scene.get("elevation", "any"))),
-		"fleetId": str(inline_spec.get("fleetId", base_kit.fleet_id if base_kit != null else def_scene.get("fleetId", "rainbow"))),
-		"carCount": clampi(int(round(float(inline_spec.get("carCount", base_kit.car_count if base_kit != null else def_scene.get("carCount", 6))))), 1, 16),
-		"soundPackId": str(inline_spec.get("soundPackId", base_kit.sound_pack_id if base_kit != null else def_scene.get("soundPackId", "plastic-toy"))),
-		"physicsProfileId": str(inline_spec.get("physicsProfileId", base_kit.physics_profile_id if base_kit != null else def_scene.get("physicsProfileId", "classic"))),
-		"lookThemeId": str(inline_spec.get("lookThemeId", base_kit.look_theme_id if base_kit != null else def_scene.get("lookThemeId", "bright-toybox"))),
-		"cameraMode": str(inline_spec.get("cameraMode", base_kit.camera_mode if base_kit != null else def_scene.get("cameraMode", "auto"))),
-		"sirenMode": str(inline_spec.get("sirenMode", base_kit.siren_mode if base_kit != null else def_scene.get("sirenMode", "smart"))),
-		"emergencyLightsEnabled": bool(inline_spec.get("emergencyLightsEnabled", base_kit.emergency_lights_enabled if base_kit != null else def_scene.get("emergencyLightsEnabled", true))),
+		"fleetId": str(inline_spec.get("fleetId", base_kit.fleet_id if base_kit != null else def_tb.get("fleetId", "rainbow"))),
+		"carCount": clampi(int(round(float(inline_spec.get("carCount", base_kit.car_count if base_kit != null else def_tb.get("carCount", 6))))), 1, 16),
+		"carSize": str(inline_spec.get("carSize", base_kit.car_size if base_kit != null else def_tb.get("carSize", "classic"))),
+		"soundPackId": str(inline_spec.get("soundPackId", base_kit.sound_pack_id if base_kit != null else def_tb.get("soundPackId", "plastic-toy"))),
+		"physicsProfileId": str(inline_spec.get("physicsProfileId", base_kit.physics_profile_id if base_kit != null else def_tb.get("physicsProfileId", "classic"))),
+		"lookThemeId": str(inline_spec.get("lookThemeId", base_kit.look_theme_id if base_kit != null else def_tb.get("lookThemeId", "bright-toybox"))),
+		"cameraMode": str(inline_spec.get("cameraMode", base_kit.camera_mode if base_kit != null else def_tb.get("cameraMode", "auto"))),
+		"sirenMode": str(inline_spec.get("sirenMode", base_kit.siren_mode if base_kit != null else def_tb.get("sirenMode", "smart"))),
+		"emergencyLightsEnabled": bool(inline_spec.get("emergencyLightsEnabled", base_kit.emergency_lights_enabled if base_kit != null else def_tb.get("emergencyLightsEnabled", true))),
 		"simSpeed": SceneCatalogLoader.clamp_sim_speed(
-			inline_spec.get("simSpeed", base_kit.sim_speed if base_kit != null else def_scene.get("simSpeed", SceneCatalogLoader.DEFAULT_SIM_SPEED))
+			inline_spec.get("simSpeed", base_kit.sim_speed if base_kit != null else def_tb.get("simSpeed", SceneCatalogLoader.DEFAULT_SIM_SPEED))
 		),
 		"customFleetSlots": slots_src,
 	}
@@ -581,23 +675,14 @@ static func _sanitize_toy_box_ref(
 	var raw_id := _to_clean_string(d.get("id", ""), "", 48)
 	if not raw_id.is_empty() and catalog.has_toy_box(raw_id):
 		spec["id"] = raw_id
-	var raw_style := _to_clean_string(_pick(d, "trackStyleId", "track_style_id", ""), "", 32)
-	if raw_style == "custom" or catalog.has_track_style(raw_style):
-		spec["trackStyleId"] = raw_style
-	var raw_len := _to_clean_string(d.get("length", ""), "", 24)
-	if catalog.has_length_bucket(raw_len):
-		spec["length"] = raw_len
-	var raw_wid := _to_clean_string(d.get("width", ""), "", 24)
-	if catalog.has_width_bucket(raw_wid):
-		spec["width"] = raw_wid
-	var raw_elev := _to_clean_string(d.get("elevation", ""), "", 24)
-	if raw_elev == "any" or catalog.has_elevation(raw_elev):
-		spec["elevation"] = raw_elev
 	var raw_fleet := _to_clean_string(_pick(d, "fleetId", "fleet_id", ""), "", 32)
 	if raw_fleet == "custom" or catalog.has_fleet(raw_fleet):
 		spec["fleetId"] = raw_fleet
 	if d.has("carCount") or d.has("car_count"):
 		spec["carCount"] = _to_int(_pick(d, "carCount", "car_count", 6), 6, 1, 16)
+	var raw_size := _to_clean_string(_pick(d, "carSize", "car_size", ""), "", 24)
+	if catalog.has_car_size_bucket(raw_size):
+		spec["carSize"] = raw_size
 	var raw_sound := _to_clean_string(_pick(d, "soundPackId", "sound_pack_id", ""), "", 32)
 	if catalog.has_sound_pack(raw_sound):
 		spec["soundPackId"] = raw_sound
@@ -643,9 +728,22 @@ static func _sanitize_overrides(
 		if not pd.is_empty():
 			out["physics"] = pd.duplicate(true)
 
-	var raw_ct: Variant = _pick(d, "customTrack", "custom_track", null)
-	if raw_ct is Dictionary and not (raw_ct as Dictionary).is_empty():
-		out["customTrack"] = (raw_ct as Dictionary).duplicate(true)
+	if d.has("visuals") and d["visuals"] is Dictionary:
+		var vd := d["visuals"] as Dictionary
+		if not vd.is_empty():
+			out["visuals"] = vd.duplicate(true)
+
+	var raw_tr: Variant = d.get("track", null)
+	if raw_tr is Dictionary and not (raw_tr as Dictionary).is_empty():
+		out["track"] = (raw_tr as Dictionary).duplicate(true)
+
+	if d.has("carWidthMeters") or d.has("car_width_meters"):
+		out["carWidthMeters"] = _to_float(
+			_pick(d, "carWidthMeters", "car_width_meters", catalog.defaults.car_width_meters),
+			catalog.defaults.car_width_meters,
+			SceneCatalogLoader.MIN_CAR_WIDTH_M,
+			SceneCatalogLoader.MAX_CAR_WIDTH_M
+		)
 
 	var raw_cc: Variant = _pick(d, "customCamera", "custom_camera", null)
 	if raw_cc is Dictionary and not (raw_cc as Dictionary).is_empty():
@@ -671,7 +769,7 @@ static func _sanitize_custom_track(
 	d: Dictionary,
 	catalog: SceneCatalogLoader.SceneCatalogData
 ) -> SceneTypes.CustomTrackData:
-	var ref := SceneTypes.CustomTrackData.new().from_dict(catalog.defaults.custom_track)
+	var ref := SceneTypes.CustomTrackData.new().from_dict(catalog.defaults.track)
 	var out := SceneTypes.CustomTrackData.new()
 	out.slopes = _to_int(d.get("slopes", ref.slopes), ref.slopes, 0, 10)
 	out.straights = _to_int(d.get("straights", ref.straights), ref.straights, 0, 10)
@@ -683,7 +781,17 @@ static func _sanitize_custom_track(
 	out.narrowings = _to_int(d.get("narrowings", ref.narrowings), ref.narrowings, 0, 10)
 	out.holes = _to_int(d.get("holes", ref.holes), ref.holes, 0, 10)
 	out.broken_track = _to_int(_pick(d, "brokenTrack", "broken_track", ref.broken_track), ref.broken_track, 0, 10)
-	out.length_meters = _to_int(_pick(d, "lengthMeters", "length_meters", ref.length_meters), ref.length_meters, 100, 1000)
+	out.length_meters = _to_int(_pick(d, "lengthMeters", "length_meters", ref.length_meters), ref.length_meters, 120, 1000)
+	out.width_meters = SceneCatalogLoader.clamp_track_width_meters(
+		_to_float(_pick(d, "widthMeters", "width_meters", ref.width_meters), ref.width_meters, SceneCatalogLoader.MIN_TRACK_WIDTH_M, SceneCatalogLoader.MAX_TRACK_WIDTH_M),
+		catalog
+	)
+	out.rail_height_meters = _to_float(
+		_pick(d, "railHeightMeters", "rail_height_meters", ref.rail_height_meters),
+		ref.rail_height_meters,
+		SceneCatalogLoader.MIN_RAIL_HEIGHT_M,
+		SceneCatalogLoader.MAX_RAIL_HEIGHT_M
+	)
 	var raw_elev := _to_clean_string(_pick(d, "elevationProfile", "elevation_profile", ref.elevation_profile), ref.elevation_profile, 24)
 	if raw_elev == "any" or catalog.has_elevation(raw_elev):
 		out.elevation_profile = raw_elev

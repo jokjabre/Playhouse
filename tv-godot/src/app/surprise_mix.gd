@@ -4,19 +4,18 @@ class_name SurpriseMix extends RefCounted
 ## envelope compatibility. Zero Node / SceneTree / RenderingServer dependencies.
 
 const PILLAR_STAGE: String = "stage"
+const PILLAR_TRACK: String = "track"
 const PILLAR_EVENT: String = "event"
 const PILLAR_TOYBOX: String = "toybox"
 const PILLAR_CAMERA: String = "camera"
-const ALL_PILLARS: Array[String] = ["stage", "event", "toybox", "camera"]
+const ALL_PILLARS: Array[String] = ["stage", "track", "event", "toybox", "camera"]
 
 const ROLLABLE_CAMERAS: Array[String] = ["auto", "tv", "chase", "front", "flyby", "hood"]
 const ROLLABLE_LIGHTINGS: Array[String] = ["day", "sunset", "night"]
 
 const LOOK_COLOR_OVERRIDE_KEYS: Array[String] = [
-	"visualTrackColor",
-	"visualOceanColor",
-	"visualSkyColor",
-	"clearTrack",
+	"surfaceColor",
+	"skyColor",
 ]
 
 
@@ -61,6 +60,74 @@ static func roll_stage_pillar(
 		_strip_look_color_overrides(next)
 		next = SceneLoader.resolve_scene(next, active_cat)
 	return next
+
+
+static func roll_track_pillar(
+	prev: SceneTypes.SceneData,
+	rng: DeterministicRng,
+	catalog: SceneCatalogLoader.SceneCatalogData = null
+) -> SceneTypes.SceneData:
+	var active_cat := _resolve_catalog(catalog)
+	var resolved := _resolve_prev(prev, active_cat)
+	var event_meta := active_cat.get_event(resolved.event_id)
+	var stage_meta := active_cat.get_stage(resolved.stage_id)
+
+	var allowed_types: Array[SceneCatalogLoader.TrackTypeMeta] = []
+	for tt in active_cat.track_types:
+		if tt != null and EnvelopeResolver.is_track_type_allowed(tt, event_meta, active_cat):
+			allowed_types.append(tt)
+	var next_type := active_cat.get_track_type(resolved.track_type_id)
+	if not allowed_types.is_empty():
+		var type_idx := _find_track_type_index(allowed_types, resolved.track_type_id)
+		next_type = allowed_types[_roll_distinct_index(allowed_types.size(), type_idx, rng)]
+
+	var allowed_style_ids: Array[String] = []
+	for st in active_cat.track_styles:
+		if st != null and EnvelopeResolver.is_track_style_allowed(st.id, event_meta, active_cat, null, next_type):
+			allowed_style_ids.append(st.id)
+	var next_style_id := "mixed"
+	if not allowed_style_ids.is_empty():
+		var style_idx := allowed_style_ids.find(resolved.track_style_id)
+		next_style_id = allowed_style_ids[_roll_distinct_index(allowed_style_ids.size(), style_idx, rng)]
+
+	var width_order := active_cat.get_width_order_ids()
+	var stage_max_idx := width_order.find(stage_meta.max_width) if (stage_meta != null and not stage_meta.max_width.is_empty()) else -1
+	var width_expr: Variant = event_meta.envelope.get("width", "any") if event_meta != null else "any"
+	var allowed_width_ids: Array[String] = []
+	for wb in active_cat.width_buckets:
+		if wb == null:
+			continue
+		var w_idx := width_order.find(wb.id)
+		if stage_max_idx >= 0 and w_idx > stage_max_idx:
+			continue
+		if next_type != null and not EnvelopeResolver.matches_filter(next_type.allowed_widths, wb.id, PackedStringArray(), width_order, w_idx):
+			continue
+		if EnvelopeResolver.matches_filter(width_expr, wb.id, PackedStringArray(), width_order, w_idx):
+			allowed_width_ids.append(wb.id)
+	var next_width_id := resolved.width_bucket_id
+	if not allowed_width_ids.is_empty():
+		var width_idx := allowed_width_ids.find(resolved.width_bucket_id)
+		next_width_id = allowed_width_ids[_roll_distinct_index(allowed_width_ids.size(), width_idx, rng)]
+
+	var allowed_elevs: Array[String] = []
+	for em in active_cat.elevations:
+		if em != null and EnvelopeResolver.is_elevation_allowed(em.id, event_meta, stage_meta, next_type):
+			allowed_elevs.append(em.id)
+	var next_elev := resolved.elevation
+	if not allowed_elevs.is_empty():
+		var elev_idx := allowed_elevs.find(resolved.elevation)
+		next_elev = allowed_elevs[_roll_distinct_index(allowed_elevs.size(), elev_idx, rng)]
+
+	return SceneLoader.update_scene_track(
+		resolved,
+		{
+			"id": next_type.id if next_type != null else resolved.track_type_id,
+			"style": next_style_id,
+			"width": next_width_id,
+			"elevation": next_elev,
+		},
+		active_cat
+	)
 
 
 static func roll_event_pillar(
@@ -108,10 +175,17 @@ static func roll_event_pillar(
 		next.finale_id = final_finale.id
 		next.finale_config = final_finale.default_finale_config.duplicate(true)
 
+	next = SceneLoader.update_scene_track(
+		next,
+		{
+			"id": envelope.track_type_id,
+			"style": envelope.track_style_id,
+		},
+		active_cat
+	)
 	return SceneLoader.update_scene_toy_box(
 		next,
 		{
-			"trackStyleId": envelope.track_style_id,
 			"carCount": envelope.car_count,
 		},
 		active_cat
@@ -125,16 +199,6 @@ static func roll_toybox_pillar(
 ) -> SceneTypes.SceneData:
 	var active_cat := _resolve_catalog(catalog)
 	var resolved := _resolve_prev(prev, active_cat)
-	var event_meta := active_cat.get_event(resolved.event_id)
-
-	var allowed_style_ids: Array[String] = []
-	for st in active_cat.track_styles:
-		if st != null and EnvelopeResolver.is_track_style_allowed(st.id, event_meta, active_cat):
-			allowed_style_ids.append(st.id)
-	var next_style_id := "mixed"
-	if not allowed_style_ids.is_empty():
-		var style_idx := allowed_style_ids.find(resolved.track_style_id)
-		next_style_id = allowed_style_ids[_roll_distinct_index(allowed_style_ids.size(), style_idx, rng)]
 
 	var fleets := active_cat.fleets
 	var next_fleet: SceneCatalogLoader.FleetMeta = null
@@ -155,7 +219,6 @@ static func roll_toybox_pillar(
 		next_sound = sound_packs[_roll_distinct_index(sound_packs.size(), sound_idx, rng)]
 
 	var patch: Dictionary = {
-		"trackStyleId": next_style_id,
 		"fleetId": next_fleet.id if next_fleet != null else resolved.fleet_id,
 		"physicsProfileId": next_profile.id if next_profile != null else resolved.physics_profile_id,
 		"soundPackId": next_sound.id if next_sound != null else resolved.sound_pack,
@@ -184,6 +247,7 @@ static func roll_pillar(
 ) -> SceneTypes.SceneData:
 	var handlers: Dictionary = {
 		PILLAR_STAGE: Callable(SurpriseMix, &"roll_stage_pillar"),
+		PILLAR_TRACK: Callable(SurpriseMix, &"roll_track_pillar"),
 		PILLAR_EVENT: Callable(SurpriseMix, &"roll_event_pillar"),
 		PILLAR_TOYBOX: Callable(SurpriseMix, &"roll_toybox_pillar"),
 		PILLAR_CAMERA: Callable(SurpriseMix, &"roll_camera_pillar"),
@@ -234,18 +298,25 @@ static func _resolve_prev(
 
 
 static func _strip_look_color_overrides(scene: SceneTypes.SceneData) -> void:
-	if scene == null or not scene.overrides.has("physics"):
+	if scene == null or not scene.overrides.has("visuals"):
 		return
-	var phys_v: Variant = scene.overrides["physics"]
-	if not (phys_v is Dictionary):
+	var vis_v: Variant = scene.overrides["visuals"]
+	if not (vis_v is Dictionary):
 		return
-	var cleaned := (phys_v as Dictionary).duplicate(true)
+	var cleaned := (vis_v as Dictionary).duplicate(true)
 	for key in LOOK_COLOR_OVERRIDE_KEYS:
 		cleaned.erase(key)
 	if cleaned.is_empty():
-		scene.overrides.erase("physics")
+		scene.overrides.erase("visuals")
 	else:
-		scene.overrides["physics"] = cleaned
+		scene.overrides["visuals"] = cleaned
+
+
+static func _find_track_type_index(track_types: Array[SceneCatalogLoader.TrackTypeMeta], track_type_id: String) -> int:
+	for i in range(track_types.size()):
+		if track_types[i] != null and track_types[i].id == track_type_id:
+			return i
+	return -1
 
 
 static func _find_stage_index(stages: Array[SceneCatalogLoader.StageMeta], stage_id: String) -> int:

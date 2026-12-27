@@ -22,6 +22,7 @@ class CastAllocationResult extends RefCounted:
 
 class ResolvedEnvelope extends RefCounted:
 	var stage_id: String = "over-sea"
+	var track_type_id: String = "toy-plastic"
 	var event_id: String = "race"
 	var topology: String = "sprint"
 	var finale_id: String = "water-splash"
@@ -31,10 +32,12 @@ class ResolvedEnvelope extends RefCounted:
 	var length_bucket_id: String = "medium"
 	var min_length: float = 120.0
 	var max_length: float = 1000.0
-	var track_lanes: int = 7
+	var width_meters: float = 9.8
 	var width_bucket_id: String = "wide"
-	var min_lanes: int = 1
-	var max_lanes: int = 10
+	var min_width_meters: float = 1.4
+	var max_width_meters: float = 16.0
+	var car_width_meters: float = 0.72
+	var car_size_bucket_id: String = "classic"
 	var car_count: int = 6
 	var cast_allocation: CastAllocationResult = null
 	var coercions: PackedStringArray = PackedStringArray()
@@ -235,12 +238,50 @@ static func is_stage_allowed_for_event(
 	return true
 
 
+static func is_track_type_allowed(
+	track_type_meta: SceneCatalogLoader.TrackTypeMeta,
+	event_meta: SceneCatalogLoader.EventMeta,
+	catalog: SceneCatalogLoader.SceneCatalogData
+) -> bool:
+	if track_type_meta == null or event_meta == null:
+		return true
+	var track_type_expr: Variant = event_meta.envelope.get("trackType", "any")
+	if not matches_filter(track_type_expr, track_type_meta.id, track_type_meta.traits):
+		return false
+	var topo_meta := catalog.get_topology(event_meta.topology) if catalog != null else null
+	var topo_traits := topo_meta.traits if topo_meta != null else PackedStringArray()
+	if not matches_filter(track_type_meta.allowed_topologies, event_meta.topology, topo_traits):
+		return false
+	return true
+
+
+static func is_track_style_allowed_for_track(
+	style_id: String,
+	track_type_meta: SceneCatalogLoader.TrackTypeMeta,
+	catalog: SceneCatalogLoader.SceneCatalogData,
+	custom_track: SceneTypes.CustomTrackData = null
+) -> bool:
+	if track_type_meta == null:
+		return true
+	var style_expr: Variant = track_type_meta.allowed_track_styles
+	if style_id == "custom":
+		var custom_traits := derive_custom_track_traits(custom_track)
+		return matches_filter(style_expr, "custom", custom_traits)
+	var style_meta := catalog.get_track_style(style_id) if catalog != null else null
+	if style_meta == null or style_meta.id != style_id:
+		return false
+	return matches_filter(style_expr, style_meta.id, style_meta.traits)
+
+
 static func is_track_style_allowed(
 	style_id: String,
 	event_meta: SceneCatalogLoader.EventMeta,
 	catalog: SceneCatalogLoader.SceneCatalogData,
-	custom_track: SceneTypes.CustomTrackData = null
+	custom_track: SceneTypes.CustomTrackData = null,
+	track_type_meta: SceneCatalogLoader.TrackTypeMeta = null
 ) -> bool:
+	if not is_track_style_allowed_for_track(style_id, track_type_meta, catalog, custom_track):
+		return false
 	if event_meta == null:
 		return true
 	var style_expr: Variant = event_meta.envelope.get("trackStyle", "any")
@@ -266,13 +307,16 @@ static func is_finale_allowed(
 static func is_elevation_allowed(
 	elevation: String,
 	event_meta: SceneCatalogLoader.EventMeta,
-	stage_meta: SceneCatalogLoader.StageMeta
+	stage_meta: SceneCatalogLoader.StageMeta,
+	track_type_meta: SceneCatalogLoader.TrackTypeMeta = null
 ) -> bool:
 	if elevation.is_empty() or elevation == "any":
 		return true
 	if event_meta != null and not matches_filter(event_meta.envelope.get("elevation", "any"), elevation):
 		return false
 	if stage_meta != null and not matches_filter(stage_meta.allowed_elevations, elevation):
+		return false
+	if track_type_meta != null and not matches_filter(track_type_meta.allowed_elevations, elevation):
 		return false
 	return true
 
@@ -616,8 +660,9 @@ static func build_fluid_cast_roster(
 	return result
 
 
-## Non-destructively coerces a v5 Scene's pillars & track/fleet constraints into the
-## active Event + Stage envelope. Mirrors TS resolveSceneEnvelope 1:1.
+## Non-destructively coerces a v6 Scene's 5 pillars & track/car constraints into the
+## active Event + Stage + TrackType envelope and guarantees cars fit inside track width
+## (`width_meters >= car_width_meters * 1.35`). Mirrors TS resolveSceneEnvelope 1:1.
 static func resolve_scene_envelope(
 	scene: SceneTypes.SceneData,
 	catalog: SceneCatalogLoader.SceneCatalogData = null,
@@ -655,10 +700,25 @@ static func resolve_scene_envelope(
 				out.coercions.append("event:%s->%s" % [event.id if event != null else "unset", compatible_event.id])
 				event = compatible_event
 
+	# Track type coercion against event & topology
+	var track_type := active_cat.get_track_type(active_scene.track_type_id)
+	if track_type != null and track_type.id != active_scene.track_type_id and not active_scene.track_type_id.is_empty():
+		out.coercions.append("trackType:%s->%s" % [active_scene.track_type_id, track_type.id])
+	if not is_track_type_allowed(track_type, event, active_cat):
+		var compatible_track: SceneCatalogLoader.TrackTypeMeta = null
+		for tt in active_cat.track_types:
+			if tt != null and is_track_type_allowed(tt, event, active_cat):
+				compatible_track = tt
+				break
+		if compatible_track != null:
+			out.coercions.append("trackType:%s->%s" % [track_type.id if track_type != null else "unset", compatible_track.id])
+			track_type = compatible_track
+
 	var topo_id := event.topology if event != null else "sprint"
 	var topo := active_cat.get_topology(topo_id)
 
 	out.stage_id = stage.id if stage != null else SceneCatalogLoader.DEFAULT_STAGE_ID
+	out.track_type_id = track_type.id if track_type != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
 	out.event_id = event.id if event != null else SceneCatalogLoader.DEFAULT_EVENT_ID
 	out.topology = topo_id
 
@@ -691,27 +751,16 @@ static func resolve_scene_envelope(
 	else:
 		out.finale_id = fin_meta.id
 
-	# Track style coercion
+	# Track style coercion (must satisfy BOTH Event and TrackType)
 	var req_style := active_scene.track_style_id
-	var style_expr: Variant = event.envelope.get("trackStyle", "any") if event != null else "any"
 	if req_style.is_empty():
 		req_style = "mixed"
-	if req_style == "custom":
-		var custom_traits := derive_custom_track_traits(active_scene.custom_track)
-		if matches_filter(style_expr, "custom", custom_traits):
-			out.track_style_id = "custom"
-		else:
-			var fallback_s := _find_first_allowed_style(active_cat, style_expr)
-			out.coercions.append("trackStyle:custom->%s" % fallback_s)
-			out.track_style_id = fallback_s
+	if is_track_style_allowed(req_style, event, active_cat, active_scene.custom_track, track_type):
+		out.track_style_id = req_style
 	else:
-		var style_meta := active_cat.get_track_style(req_style) if active_cat.has_track_style(req_style) else null
-		if style_meta != null and matches_filter(style_expr, style_meta.id, style_meta.traits):
-			out.track_style_id = style_meta.id
-		else:
-			var fallback_s := _find_first_allowed_style(active_cat, style_expr)
-			out.coercions.append("trackStyle:%s->%s" % [req_style, fallback_s])
-			out.track_style_id = fallback_s
+		var fallback_s := _find_first_allowed_style(active_cat, event, track_type)
+		out.coercions.append("trackStyle:%s->%s" % [req_style, fallback_s])
+		out.track_style_id = fallback_s
 
 	# Elevation coercion
 	var req_elev := active_scene.custom_track.elevation_profile if active_scene.custom_track != null else "any"
@@ -719,7 +768,7 @@ static func resolve_scene_envelope(
 		req_elev = "any"
 	var allowed_elevs := PackedStringArray()
 	for em in active_cat.elevations:
-		if em != null and is_elevation_allowed(em.id, event, stage):
+		if em != null and is_elevation_allowed(em.id, event, stage, track_type):
 			allowed_elevs.append(em.id)
 	var default_elev := topo.default_elevation if topo != null else "downhill"
 	var resolved_elev := default_elev
@@ -760,12 +809,12 @@ static func resolve_scene_envelope(
 					break
 	out.length_bucket_id = len_bucket.id if len_bucket != null else "medium"
 
-	# Width / lane bounds coercion
+	# Width coercion (meters across Event, Stage, and TrackType)
 	var width_order := active_cat.get_width_order_ids()
 	var width_expr: Variant = event.envelope.get("width", "any") if event != null else "any"
 	var stage_max_idx := width_order.find(stage.max_width) if (stage != null and not stage.max_width.is_empty()) else -1
-	var min_l := 10
-	var max_l := 1
+	var min_w := SceneCatalogLoader.MAX_TRACK_WIDTH_M
+	var max_w := SceneCatalogLoader.MIN_TRACK_WIDTH_M
 	var found_w := false
 	for wb in active_cat.width_buckets:
 		if wb == null:
@@ -773,21 +822,44 @@ static func resolve_scene_envelope(
 		var w_idx := width_order.find(wb.id)
 		if stage_max_idx >= 0 and w_idx > stage_max_idx:
 			continue
+		if track_type != null and not matches_filter(track_type.allowed_widths, wb.id, PackedStringArray(), width_order, w_idx):
+			continue
 		if matches_filter(width_expr, wb.id, PackedStringArray(), width_order, w_idx):
-			min_l = mini(min_l, wb.min_lanes)
-			max_l = maxi(max_l, wb.max_lanes)
+			min_w = minf(min_w, wb.min_meters)
+			max_w = maxf(max_w, wb.max_meters)
 			found_w = true
 	if not found_w:
-		min_l = 1
-		max_l = 10
-	out.min_lanes = min_l
-	out.max_lanes = max_l
-	var req_lanes := active_scene.physics.track_lanes if active_scene.physics != null else 7
-	out.track_lanes = clampi(req_lanes, min_l, max_l)
-	if out.track_lanes != req_lanes:
-		out.coercions.append("width:%d->%d" % [req_lanes, out.track_lanes])
-	var wid_bucket := active_cat.get_width_bucket_for_lanes(out.track_lanes)
+		min_w = SceneCatalogLoader.MIN_TRACK_WIDTH_M
+		max_w = SceneCatalogLoader.MAX_TRACK_WIDTH_M
+	out.min_width_meters = min_w
+	out.max_width_meters = max_w
+	var req_width_m := active_scene.custom_track.width_meters if active_scene.custom_track != null else 9.8
+	var resolved_width_m := _round_cm(clampf(req_width_m, min_w, max_w))
+	if absf(resolved_width_m - req_width_m) > 0.005:
+		out.coercions.append("width:%.2fm->%.2fm" % [_round_cm(req_width_m), resolved_width_m])
+
+	# Car width coercion & minimum track clearance invariant: width_meters >= car_width_meters * 1.35
+	var raw_car_w := active_scene.car_width_meters
+	var car_width_m := SceneCatalogLoader.clamp_car_width_meters(raw_car_w, active_cat)
+	if absf(car_width_m - raw_car_w) > 0.005:
+		out.coercions.append("carWidth:%.2fm->%.2fm" % [_round_cm(raw_car_w), car_width_m])
+	var required_width_m := _round_cm(car_width_m * SceneCatalogLoader.MIN_CAR_CLEARANCE_FACTOR)
+	if resolved_width_m < required_width_m:
+		if required_width_m <= max_w:
+			out.coercions.append("width:%.2fm->%.2fm" % [resolved_width_m, required_width_m])
+			resolved_width_m = required_width_m
+		else:
+			var clamped_car := _round_cm(max_w / SceneCatalogLoader.MIN_CAR_CLEARANCE_FACTOR)
+			out.coercions.append("carWidth:%.2fm->%.2fm" % [car_width_m, clamped_car])
+			car_width_m = SceneCatalogLoader.clamp_car_width_meters(clamped_car, active_cat)
+			resolved_width_m = max_w
+
+	out.width_meters = resolved_width_m
+	out.car_width_meters = car_width_m
+	var wid_bucket := active_cat.get_width_bucket_for_meters(resolved_width_m)
 	out.width_bucket_id = wid_bucket.id if wid_bucket != null else "wide"
+	var car_bucket := active_cat.get_car_size_bucket_for_width(car_width_m)
+	out.car_size_bucket_id = car_bucket.id if car_bucket != null else "classic"
 
 	# Car count coercion (respects event envelope AND low-end quality-tier cap)
 	var car_expr: Variant = event.envelope.get("carCount", "1..16") if event != null else "1..16"
@@ -841,9 +913,14 @@ static func resolve_round_envelope(
 
 static func _find_first_allowed_style(
 	catalog: SceneCatalogLoader.SceneCatalogData,
-	style_expr: Variant
+	event_meta: SceneCatalogLoader.EventMeta,
+	track_type_meta: SceneCatalogLoader.TrackTypeMeta
 ) -> String:
 	for s in catalog.track_styles:
-		if s != null and matches_filter(style_expr, s.id, s.traits):
+		if s != null and is_track_style_allowed(s.id, event_meta, catalog, null, track_type_meta):
 			return s.id
 	return "mixed"
+
+
+static func _round_cm(val: float) -> float:
+	return roundf(val * 100.0) * 0.01

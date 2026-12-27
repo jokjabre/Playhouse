@@ -28,6 +28,10 @@ export function cloneScene(scene: Scene): Scene {
     ...(scene.builtIn !== undefined ? { builtIn: scene.builtIn } : {}),
     ...(scene.createdAt !== undefined ? { createdAt: scene.createdAt } : {}),
     stage: { ...scene.stage },
+    track: {
+      ...scene.track,
+      ...(scene.track?.trackConfig ? { trackConfig: cloneRecord(scene.track.trackConfig) } : {}),
+    },
     event: {
       id: scene.event.id,
       ...(scene.event.ruleConfig ? { ruleConfig: cloneRecord(scene.event.ruleConfig) } : {}),
@@ -43,8 +47,10 @@ export function cloneScene(scene: Scene): Scene {
       ? {
           overrides: {
             ...(scene.overrides.physics ? { physics: { ...scene.overrides.physics } } : {}),
-            ...(scene.overrides.customTrack
-              ? { customTrack: { ...scene.overrides.customTrack } }
+            ...(scene.overrides.visuals ? { visuals: { ...scene.overrides.visuals } } : {}),
+            ...(scene.overrides.track ? { track: { ...scene.overrides.track } } : {}),
+            ...(scene.overrides.carWidthMeters !== undefined
+              ? { carWidthMeters: scene.overrides.carWidthMeters }
               : {}),
             ...(scene.overrides.customCamera
               ? { customCamera: { ...scene.overrides.customCamera } }
@@ -63,6 +69,8 @@ export function cloneScene(scene: Scene): Scene {
           },
         }
       : {}),
+    ...(scene.lockedSeed !== undefined ? { lockedSeed: scene.lockedSeed } : {}),
+    ...(scene.autoVariety !== undefined ? { autoVariety: scene.autoVariety } : {}),
     ...(Array.isArray(scene.tags) ? { tags: [...scene.tags] } : {}),
     ...(scene.thumbnailHint ? { thumbnailHint: { ...scene.thumbnailHint } } : {}),
   };

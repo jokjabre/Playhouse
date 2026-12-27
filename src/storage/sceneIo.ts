@@ -1,10 +1,10 @@
 import type {
   AiRoleId,
   CameraMode,
+  CarSizeBucketId,
   ChassisId,
   CustomCameraRig,
   CustomFleetSlot,
-  CustomTrackConfig,
   ElevationProfile,
   EmergencyGearId,
   FleetPresetId,
@@ -19,13 +19,22 @@ import type {
   SoundPackId,
   ToyBoxRef,
   ToyBoxSpec,
+  TrackConfig,
+  TrackRef,
   TrackStyleId,
+  VisualsConfig,
   WheelId,
   WidthBucketId,
 } from '../types';
-import { sanitizeCustomTrackConfig, sanitizePhysicsConfig } from './physicsConfigIo';
 import {
+  sanitizePhysicsConfig,
+  sanitizeTrackConfig,
+  sanitizeVisualsConfig,
+} from './physicsConfigIo';
+import {
+  clampCarWidthMeters,
   clampSimSpeed,
+  getCarSizeBucketMeta,
   getChassisMeta,
   getEmergencyGearMeta,
   getEventMeta,
@@ -38,6 +47,7 @@ import {
   getStageMeta,
   getToyBoxMeta,
   getTrackStyleMeta,
+  getTrackTypeMeta,
   getWidthBucketMeta,
   SCENE_CATALOG,
 } from './sceneCatalog';
@@ -181,6 +191,55 @@ function sanitizeCustomFleetSlots(
   });
 }
 
+function sanitizeTrackRef(
+  rawTrack: unknown,
+  fallback: TrackRef,
+  catalog: Readonly<SceneCatalog>,
+): TrackRef {
+  const defaults = catalog.defaults.scene.track;
+  const obj =
+    rawTrack && typeof rawTrack === 'object' && !Array.isArray(rawTrack)
+      ? (rawTrack as Record<string, unknown>)
+      : {};
+
+  const trackTypeMeta =
+    getTrackTypeMeta(typeof obj.id === 'string' ? obj.id : fallback.id, catalog) ??
+    getTrackTypeMeta(defaults.id, catalog);
+
+  const style: TrackStyleId =
+    typeof obj.style === 'string' &&
+    (obj.style === 'custom' || Boolean(getTrackStyleMeta(obj.style, catalog)))
+      ? (obj.style as TrackStyleId)
+      : ((fallback.style ?? defaults.style) as TrackStyleId);
+
+  const length: LengthBucketId =
+    typeof obj.length === 'string' && getLengthBucketMeta(obj.length, catalog)
+      ? (obj.length as LengthBucketId)
+      : ((fallback.length ?? defaults.length) as LengthBucketId);
+
+  const width: WidthBucketId =
+    typeof obj.width === 'string' && getWidthBucketMeta(obj.width, catalog)
+      ? (obj.width as WidthBucketId)
+      : ((fallback.width ?? defaults.width) as WidthBucketId);
+
+  const elevation: ElevationProfile =
+    obj.elevation === 'any' ||
+    obj.elevation === 'downhill' ||
+    obj.elevation === 'rolling' ||
+    obj.elevation === 'flat'
+      ? (obj.elevation as ElevationProfile)
+      : (fallback.elevation ?? defaults.elevation);
+
+  return {
+    id: trackTypeMeta?.id ?? defaults.id,
+    style,
+    length,
+    width,
+    elevation,
+    trackConfig: sanitizeRecord(obj.trackConfig ?? fallback.trackConfig),
+  };
+}
+
 function sanitizeToyBoxRef(
   rawToyBox: unknown,
   fallback: ToyBoxRef,
@@ -205,26 +264,6 @@ function sanitizeToyBoxRef(
     spec.id = obj.id.trim();
   }
   if (
-    typeof obj.trackStyleId === 'string' &&
-    (obj.trackStyleId === 'custom' || Boolean(getTrackStyleMeta(obj.trackStyleId, catalog)))
-  ) {
-    spec.trackStyleId = obj.trackStyleId as TrackStyleId;
-  }
-  if (typeof obj.length === 'string' && getLengthBucketMeta(obj.length, catalog)) {
-    spec.length = obj.length as LengthBucketId;
-  }
-  if (typeof obj.width === 'string' && getWidthBucketMeta(obj.width, catalog)) {
-    spec.width = obj.width as WidthBucketId;
-  }
-  if (
-    obj.elevation === 'any' ||
-    obj.elevation === 'downhill' ||
-    obj.elevation === 'rolling' ||
-    obj.elevation === 'flat'
-  ) {
-    spec.elevation = obj.elevation as ElevationProfile;
-  }
-  if (
     typeof obj.fleetId === 'string' &&
     (obj.fleetId === 'custom' || Boolean(getFleetMeta(obj.fleetId, catalog)))
   ) {
@@ -232,6 +271,9 @@ function sanitizeToyBoxRef(
   }
   if (typeof obj.carCount === 'number' && Number.isFinite(obj.carCount)) {
     spec.carCount = Math.max(1, Math.min(16, Math.round(obj.carCount)));
+  }
+  if (typeof obj.carSize === 'string' && getCarSizeBucketMeta(obj.carSize, catalog)) {
+    spec.carSize = obj.carSize as CarSizeBucketId;
   }
   if (typeof obj.soundPackId === 'string' && getSoundPackMeta(obj.soundPackId, catalog)) {
     spec.soundPackId = obj.soundPackId as SoundPackId;
@@ -270,9 +312,7 @@ function sanitizeToyBoxRef(
   return spec;
 }
 
-function sanitizeSparsePhysics(
-  raw: unknown,
-): Partial<PhysicsConfig> | undefined {
+function sanitizeSparsePhysics(raw: unknown): Partial<PhysicsConfig> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   const full = sanitizePhysicsConfig(obj as Partial<PhysicsConfig>);
@@ -285,14 +325,12 @@ function sanitizeSparsePhysics(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function sanitizeSparseCustomTrack(
-  raw: unknown,
-): Partial<CustomTrackConfig> | undefined {
+function sanitizeSparseVisuals(raw: unknown): Partial<VisualsConfig> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
-  const full = sanitizeCustomTrackConfig(obj as Partial<CustomTrackConfig>);
-  const out: Partial<CustomTrackConfig> = {};
-  for (const key of Object.keys(full) as Array<keyof CustomTrackConfig>) {
+  const full = sanitizeVisualsConfig(obj as Partial<VisualsConfig>);
+  const out: Partial<VisualsConfig> = {};
+  for (const key of Object.keys(full) as Array<keyof VisualsConfig>) {
     if (Object.prototype.hasOwnProperty.call(obj, key) && obj[key] !== undefined) {
       (out as Record<string, unknown>)[key] = full[key];
     }
@@ -300,9 +338,20 @@ function sanitizeSparseCustomTrack(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function sanitizeSparseCustomCamera(
-  raw: unknown,
-): Partial<CustomCameraRig> | undefined {
+function sanitizeSparseTrack(raw: unknown): Partial<TrackConfig> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const full = sanitizeTrackConfig(obj as Partial<TrackConfig>);
+  const out: Partial<TrackConfig> = {};
+  for (const key of Object.keys(full) as Array<keyof TrackConfig>) {
+    if (Object.prototype.hasOwnProperty.call(obj, key) && obj[key] !== undefined) {
+      (out as Record<string, unknown>)[key] = full[key];
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeSparseCustomCamera(raw: unknown): Partial<CustomCameraRig> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   const full = sanitizeCustomCameraRig(obj as Partial<CustomCameraRig>);
@@ -326,8 +375,15 @@ function sanitizeOverrides(
   const physics = sanitizeSparsePhysics(obj.physics);
   if (physics) out.physics = physics;
 
-  const customTrack = sanitizeSparseCustomTrack(obj.customTrack);
-  if (customTrack) out.customTrack = customTrack;
+  const visuals = sanitizeSparseVisuals(obj.visuals);
+  if (visuals) out.visuals = visuals;
+
+  const track = sanitizeSparseTrack(obj.track);
+  if (track) out.track = track;
+
+  if (typeof obj.carWidthMeters === 'number' && Number.isFinite(obj.carWidthMeters)) {
+    out.carWidthMeters = clampCarWidthMeters(obj.carWidthMeters, catalog);
+  }
 
   const customCamera = sanitizeSparseCustomCamera(obj.customCamera);
   if (customCamera) out.customCamera = customCamera;
@@ -363,6 +419,8 @@ export function sanitizeScene(
     VALID_LIGHTING.includes(stageObj.lighting as LightingMode)
       ? (stageObj.lighting as LightingMode)
       : base.stage.lighting;
+
+  const track = sanitizeTrackRef(partial.track, base.track, catalog);
 
   const eventObj =
     partial.event && typeof partial.event === 'object' ? partial.event : base.event;
@@ -401,7 +459,7 @@ export function sanitizeScene(
       : base.thumbnailHint;
 
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     id:
       typeof partial.id === 'string' && partial.id.trim().length > 0
         ? partial.id.trim().slice(0, 64)
@@ -425,6 +483,7 @@ export function sanitizeScene(
       id: stageMeta?.id ?? catalog.defaults.scene.stage.id,
       lighting,
     },
+    track,
     event: {
       id: eventMeta?.id ?? catalog.defaults.scene.event.id,
       ruleConfig: sanitizeRecord(eventObj.ruleConfig),
@@ -445,7 +504,7 @@ export function serializeScene(scene: Scene): string {
   return JSON.stringify(
     {
       app: 'playhouse-scene',
-      version: 5,
+      version: 6,
       exportedAt: new Date().toISOString(),
       scene: clean,
     },
@@ -467,11 +526,12 @@ export function parseSceneJson(rawText: string): { scene: Scene } | { error: str
     const obj = candidate as Record<string, unknown>;
     if (
       typeof obj.stage !== 'object' &&
+      typeof obj.track !== 'object' &&
       typeof obj.event !== 'object' &&
       typeof obj.finale !== 'object' &&
       obj.toyBox === undefined
     ) {
-      return { error: 'JSON does not look like a v5 Playhouse Scene.' };
+      return { error: 'JSON does not look like a v6 Playhouse Scene.' };
     }
     const sanitized = sanitizeScene({
       ...(obj as Partial<Scene>),

@@ -1,10 +1,11 @@
 class_name SceneCatalogLoader extends RefCounted
-## Cached loader and O(1) indexed lookup helper for canonical v5
+## Cached loader and O(1) indexed lookup helper for canonical v6
 ## res://assets/contracts/scene-catalog.json.
 ## Pure RefCounted — safe in headless tests, Android TV, and Web WASM.
 
 const DEFAULT_CATALOG_PATH: String = "res://assets/contracts/scene-catalog.json"
 const DEFAULT_STAGE_ID: String = "over-sea"
+const DEFAULT_TRACK_TYPE_ID: String = "toy-plastic"
 const DEFAULT_EVENT_ID: String = "race"
 const DEFAULT_FINALE_ID: String = "water-splash"
 const NONE_FINALE_ID: String = "none"
@@ -18,6 +19,15 @@ const SIM_SPEED_MIN: float = 0.25
 const SIM_SPEED_MAX: float = 1.5
 const DEFAULT_SIM_SPEED: float = 1.0
 
+const BASE_CAR_WIDTH_M: float = 0.72
+const MIN_CAR_WIDTH_M: float = 0.45
+const MAX_CAR_WIDTH_M: float = 1.8
+const MIN_TRACK_WIDTH_M: float = 1.4
+const MAX_TRACK_WIDTH_M: float = 16.0
+const MIN_RAIL_HEIGHT_M: float = 0.25
+const MAX_RAIL_HEIGHT_M: float = 1.5
+const MIN_CAR_CLEARANCE_FACTOR: float = 1.35
+
 
 class TopologyMeta extends RefCounted:
 	var id: String = "sprint"
@@ -25,6 +35,30 @@ class TopologyMeta extends RefCounted:
 	var traits: PackedStringArray = PackedStringArray()
 	var default_elevation: String = "downhill"
 	var description: String = ""
+
+
+class TrackTypeMeta extends RefCounted:
+	var id: String = DEFAULT_TRACK_TYPE_ID
+	var name: String = "Toy Plastic Track"
+	var subtitle: String = ""
+	var badge: String = ""
+	var traits: PackedStringArray = PackedStringArray()
+	var allowed_topologies: Variant = "any"
+	var allowed_track_styles: Variant = "any"
+	var allowed_widths: Variant = "any"
+	var allowed_elevations: Variant = "any"
+	var max_bank_deg: float = 65.0
+	var cross_section: String = "flat"
+	var default_rail_height_meters: float = 0.87
+	var ceiling_height_meters: float = 0.0
+	var auto_camera_bias: Dictionary = {}
+	var default_track_config: Dictionary = {}
+	var tunables: Array = []
+
+	func has_trait(trait_id: String) -> bool:
+		if trait_id.is_empty():
+			return false
+		return trait_id in traits
 
 
 class TrackStyleMeta extends RefCounted:
@@ -47,9 +81,17 @@ class LengthBucketMeta extends RefCounted:
 class WidthBucketMeta extends RefCounted:
 	var id: String = "wide"
 	var name: String = "Wide"
-	var min_lanes: int = 7
-	var max_lanes: int = 10
-	var default_lanes: int = 7
+	var min_meters: float = 8.4
+	var max_meters: float = 12.6
+	var default_meters: float = 9.8
+
+
+class CarSizeBucketMeta extends RefCounted:
+	var id: String = "classic"
+	var name: String = "Classic"
+	var width_meters: float = BASE_CAR_WIDTH_M
+	var min_meters: float = 0.6
+	var max_meters: float = 0.88
 
 
 class ElevationMeta extends RefCounted:
@@ -196,9 +238,9 @@ class LookThemeMeta extends RefCounted:
 	var id: String = "bright-toybox"
 	var name: String = "Bright Toy-Box"
 	var lighting_mode: String = "day"
-	var clear_track: bool = true
 	var tags: PackedStringArray = PackedStringArray()
 	var values: Dictionary = {}
+	var track_visual_hints: Dictionary = {}
 
 
 class ToyBoxMeta extends RefCounted:
@@ -206,12 +248,9 @@ class ToyBoxMeta extends RefCounted:
 	var name: String = "Rainbow Toy Box"
 	var description: String = ""
 	var tags: PackedStringArray = PackedStringArray()
-	var track_style_id: String = "mixed"
-	var length: String = "medium"
-	var width: String = "wide"
-	var elevation: String = "any"
 	var fleet_id: String = "rainbow"
 	var car_count: int = 6
+	var car_size: String = "classic"
 	var sound_pack_id: String = "plastic-toy"
 	var physics_profile_id: String = "classic"
 	var look_theme_id: String = "bright-toybox"
@@ -224,25 +263,29 @@ class ToyBoxMeta extends RefCounted:
 
 class DefaultsCatalog extends RefCounted:
 	var window_tint_hex: String = DEFAULT_WINDOW_TINT_HEX
+	var car_width_meters: float = BASE_CAR_WIDTH_M
 	var default_look_theme_by_lighting: Dictionary = {
 		"day": "bright-toybox",
 		"sunset": "golden-sunset",
 		"night": "night-glow",
 	}
 	var physics: Dictionary = {}
-	var custom_track: Dictionary = {}
+	var visuals: Dictionary = {}
+	var track: Dictionary = {}
 	var custom_camera: Dictionary = {}
 	var scene: Dictionary = {}
 
 
 class SceneCatalogData extends RefCounted:
-	var schema_version: int = 5
+	var schema_version: int = 6
 	var defaults: DefaultsCatalog = DefaultsCatalog.new()
 	var stages: Array[StageMeta] = []
+	var track_types: Array[TrackTypeMeta] = []
 	var topologies: Array[TopologyMeta] = []
 	var track_styles: Array[TrackStyleMeta] = []
 	var length_buckets: Array[LengthBucketMeta] = []
 	var width_buckets: Array[WidthBucketMeta] = []
+	var car_size_buckets: Array[CarSizeBucketMeta] = []
 	var elevations: Array[ElevationMeta] = []
 	var events: Array[EventMeta] = []
 	var finales: Array[FinaleMeta] = []
@@ -256,10 +299,12 @@ class SceneCatalogData extends RefCounted:
 	var toy_boxes: Array[ToyBoxMeta] = []
 
 	var _stages_by_id: Dictionary[String, StageMeta] = {}
+	var _track_types_by_id: Dictionary[String, TrackTypeMeta] = {}
 	var _topologies_by_id: Dictionary[String, TopologyMeta] = {}
 	var _styles_by_id: Dictionary[String, TrackStyleMeta] = {}
 	var _length_buckets_by_id: Dictionary[String, LengthBucketMeta] = {}
 	var _width_buckets_by_id: Dictionary[String, WidthBucketMeta] = {}
+	var _car_size_buckets_by_id: Dictionary[String, CarSizeBucketMeta] = {}
 	var _elevations_by_id: Dictionary[String, ElevationMeta] = {}
 	var _events_by_id: Dictionary[String, EventMeta] = {}
 	var _finales_by_id: Dictionary[String, FinaleMeta] = {}
@@ -292,6 +337,11 @@ class SceneCatalogData extends RefCounted:
 			if st != null and not st.id.is_empty():
 				_stages_by_id[st.id] = st
 
+		_track_types_by_id.clear()
+		for tt in track_types:
+			if tt != null and not tt.id.is_empty():
+				_track_types_by_id[tt.id] = tt
+
 		_topologies_by_id.clear()
 		for t in topologies:
 			if t != null and not t.id.is_empty():
@@ -315,6 +365,11 @@ class SceneCatalogData extends RefCounted:
 			if wb != null and not wb.id.is_empty():
 				_width_buckets_by_id[wb.id] = wb
 				_width_order_ids.append(wb.id)
+
+		_car_size_buckets_by_id.clear()
+		for cb in car_size_buckets:
+			if cb != null and not cb.id.is_empty():
+				_car_size_buckets_by_id[cb.id] = cb
 
 		_elevations_by_id.clear()
 		for em in elevations:
@@ -418,6 +473,14 @@ class SceneCatalogData extends RefCounted:
 	func has_stage(stage_id: String) -> bool:
 		return _stages_by_id.has(stage_id)
 
+	func get_track_type(track_type_id: String) -> TrackTypeMeta:
+		if _track_types_by_id.has(track_type_id):
+			return _track_types_by_id[track_type_id]
+		return _track_types_by_id.get(DEFAULT_TRACK_TYPE_ID, track_types[0] if not track_types.is_empty() else null)
+
+	func has_track_type(track_type_id: String) -> bool:
+		return _track_types_by_id.has(track_type_id)
+
 	func get_topology(topo_id: String) -> TopologyMeta:
 		if _topologies_by_id.has(topo_id):
 			return _topologies_by_id[topo_id]
@@ -447,6 +510,14 @@ class SceneCatalogData extends RefCounted:
 	func has_width_bucket(bucket_id: String) -> bool:
 		return _width_buckets_by_id.has(bucket_id)
 
+	func get_car_size_bucket(bucket_id: String) -> CarSizeBucketMeta:
+		if _car_size_buckets_by_id.has(bucket_id):
+			return _car_size_buckets_by_id[bucket_id]
+		return _car_size_buckets_by_id.get("classic", car_size_buckets[0] if not car_size_buckets.is_empty() else null)
+
+	func has_car_size_bucket(bucket_id: String) -> bool:
+		return _car_size_buckets_by_id.has(bucket_id)
+
 	func get_length_order_ids() -> PackedStringArray:
 		return _length_order_ids
 
@@ -463,15 +534,25 @@ class SceneCatalogData extends RefCounted:
 			return length_buckets[0]
 		return length_buckets[length_buckets.size() - 1]
 
-	func get_width_bucket_for_lanes(lanes: int) -> WidthBucketMeta:
+	func get_width_bucket_for_meters(width_m: float) -> WidthBucketMeta:
 		for wb in width_buckets:
-			if wb != null and lanes >= wb.min_lanes and lanes <= wb.max_lanes:
+			if wb != null and width_m >= wb.min_meters and width_m <= wb.max_meters:
 				return wb
 		if width_buckets.is_empty():
 			return null
-		if lanes < width_buckets[0].min_lanes:
+		if width_m < width_buckets[0].min_meters:
 			return width_buckets[0]
 		return width_buckets[width_buckets.size() - 1]
+
+	func get_car_size_bucket_for_width(car_width_m: float) -> CarSizeBucketMeta:
+		for cb in car_size_buckets:
+			if cb != null and car_width_m >= cb.min_meters and car_width_m <= cb.max_meters:
+				return cb
+		if car_size_buckets.is_empty():
+			return null
+		if car_width_m < car_size_buckets[0].min_meters:
+			return car_size_buckets[0]
+		return car_size_buckets[car_size_buckets.size() - 1]
 
 	func has_elevation(elev_id: String) -> bool:
 		return _elevations_by_id.has(elev_id)
@@ -649,6 +730,34 @@ static func clamp_sim_speed(val: Variant, fallback: float = DEFAULT_SIM_SPEED) -
 	return clampf(fallback, SIM_SPEED_MIN, SIM_SPEED_MAX)
 
 
+static func clamp_track_width_meters(width_m: float, catalog: SceneCatalogData = null) -> float:
+	var min_w := MIN_TRACK_WIDTH_M
+	var max_w := MAX_TRACK_WIDTH_M
+	var fallback := 9.8
+	if catalog != null:
+		if not catalog.width_buckets.is_empty():
+			min_w = catalog.width_buckets[0].min_meters
+			max_w = catalog.width_buckets[catalog.width_buckets.size() - 1].max_meters
+		fallback = float(catalog.defaults.track.get("widthMeters", 9.8))
+	if not is_finite(width_m):
+		return fallback
+	return roundf(clampf(width_m, min_w, max_w) * 100.0) * 0.01
+
+
+static func clamp_car_width_meters(car_width_m: float, catalog: SceneCatalogData = null) -> float:
+	var min_w := MIN_CAR_WIDTH_M
+	var max_w := MAX_CAR_WIDTH_M
+	var fallback := BASE_CAR_WIDTH_M
+	if catalog != null:
+		if not catalog.car_size_buckets.is_empty():
+			min_w = catalog.car_size_buckets[0].min_meters
+			max_w = catalog.car_size_buckets[catalog.car_size_buckets.size() - 1].max_meters
+		fallback = catalog.defaults.car_width_meters
+	if not is_finite(car_width_m):
+		return fallback
+	return roundf(clampf(car_width_m, min_w, max_w) * 100.0) * 0.01
+
+
 static func load_catalog(path: String = DEFAULT_CATALOG_PATH, use_cache: bool = true) -> SceneCatalogData:
 	if use_cache and _cached_catalog != null and _cached_path == path:
 		return _cached_catalog
@@ -682,7 +791,7 @@ static func resolve_finale_binding(
 
 static func parse_catalog_dict(raw: Dictionary) -> SceneCatalogData:
 	var catalog := SceneCatalogData.new()
-	var sv: Variant = raw.get("schemaVersion", 5)
+	var sv: Variant = raw.get("schemaVersion", 6)
 	if sv is int:
 		catalog.schema_version = maxi(1, sv as int)
 	elif sv is float and is_finite(sv as float):
@@ -696,6 +805,11 @@ static func parse_catalog_dict(raw: Dictionary) -> SceneCatalogData:
 		var st := _parse_stage(item)
 		if st != null:
 			catalog.stages.append(st)
+
+	for item in _to_dict_array(raw.get("trackTypes", [])):
+		var tt := _parse_track_type(item)
+		if tt != null:
+			catalog.track_types.append(tt)
 
 	for item in _to_dict_array(raw.get("topologies", [])):
 		var t := _parse_topology(item)
@@ -716,6 +830,11 @@ static func parse_catalog_dict(raw: Dictionary) -> SceneCatalogData:
 		var wb := _parse_width_bucket(item)
 		if wb != null:
 			catalog.width_buckets.append(wb)
+
+	for item in _to_dict_array(raw.get("carSizeBuckets", [])):
+		var cb := _parse_car_size_bucket(item)
+		if cb != null:
+			catalog.car_size_buckets.append(cb)
 
 	for item in _to_dict_array(raw.get("elevations", [])):
 		var em := _parse_elevation(item)
@@ -771,10 +890,12 @@ static func parse_catalog_dict(raw: Dictionary) -> SceneCatalogData:
 		if tb != null:
 			catalog.toy_boxes.append(tb)
 
-	if catalog.stages.is_empty() or catalog.events.is_empty() or catalog.finales.is_empty():
+	if catalog.stages.is_empty() or catalog.events.is_empty() or catalog.finales.is_empty() or catalog.track_types.is_empty():
 		var fallback := create_default_catalog()
 		if catalog.stages.is_empty():
 			catalog.stages = fallback.stages
+		if catalog.track_types.is_empty():
+			catalog.track_types = fallback.track_types
 		if catalog.topologies.is_empty():
 			catalog.topologies = fallback.topologies
 		if catalog.track_styles.is_empty():
@@ -783,6 +904,8 @@ static func parse_catalog_dict(raw: Dictionary) -> SceneCatalogData:
 			catalog.length_buckets = fallback.length_buckets
 		if catalog.width_buckets.is_empty():
 			catalog.width_buckets = fallback.width_buckets
+		if catalog.car_size_buckets.is_empty():
+			catalog.car_size_buckets = fallback.car_size_buckets
 		if catalog.elevations.is_empty():
 			catalog.elevations = fallback.elevations
 		if catalog.events.is_empty():
@@ -814,7 +937,7 @@ static func parse_catalog_dict(raw: Dictionary) -> SceneCatalogData:
 ## cannot be opened from disk. Real runtime always loads the JSON contract directly.
 static func create_default_catalog() -> SceneCatalogData:
 	var catalog := SceneCatalogData.new()
-	catalog.schema_version = 5
+	catalog.schema_version = 6
 
 	var over_sea := StageMeta.new()
 	over_sea.id = DEFAULT_STAGE_ID
@@ -822,8 +945,19 @@ static func create_default_catalog() -> SceneCatalogData:
 	over_sea.category = "open"
 	over_sea.capabilities = PackedStringArray(["open-water", "sky-open", "outdoor", "unbounded"])
 	over_sea.default_lighting = "day"
+	over_sea.max_width = "mega"
 	over_sea.recommended_finales = PackedStringArray(["water-splash", "photoshoot-stop", "shelf-slot", "none"])
 	catalog.stages.append(over_sea)
+
+	var plastic := TrackTypeMeta.new()
+	plastic.id = DEFAULT_TRACK_TYPE_ID
+	plastic.name = "Toy Plastic Track"
+	plastic.subtitle = "Translucent snap-fit die-cast race track with raised side rails"
+	plastic.badge = "Classic Toy"
+	plastic.traits = PackedStringArray(["supports-hazards", "supports-loops", "supports-jumps", "supports-gaps", "supports-tinting", "supports-clear"])
+	plastic.default_rail_height_meters = 0.87
+	plastic.default_track_config = {"clearTrack": true, "trackOpacity": 0.42, "trackColor": "#E87A3E"}
+	catalog.track_types.append(plastic)
 
 	for tspec in [
 		["sprint", "Sprint", PackedStringArray(["ribbon", "has-finale", "single-run"]), "downhill"],
@@ -858,18 +992,33 @@ static func create_default_catalog() -> SceneCatalogData:
 		catalog.length_buckets.append(lb)
 
 	for spec in [
-		["single", "Single", 1, 1, 1],
-		["narrow", "Narrow", 2, 3, 3],
-		["medium", "Medium", 4, 6, 5],
-		["wide", "Wide", 7, 10, 7],
+		["single", "Single", 1.4, 2.8, 1.4],
+		["narrow", "Narrow", 2.8, 5.0, 4.2],
+		["medium", "Medium", 5.0, 8.4, 7.0],
+		["wide", "Wide", 8.4, 12.6, 9.8],
+		["mega", "Mega", 12.6, 16.0, 14.0],
 	]:
 		var wb := WidthBucketMeta.new()
 		wb.id = spec[0]
 		wb.name = spec[1]
-		wb.min_lanes = spec[2]
-		wb.max_lanes = spec[3]
-		wb.default_lanes = spec[4]
+		wb.min_meters = spec[2]
+		wb.max_meters = spec[3]
+		wb.default_meters = spec[4]
 		catalog.width_buckets.append(wb)
+
+	for spec in [
+		["micro", "Micro", 0.5, 0.45, 0.6],
+		["classic", "Classic", 0.72, 0.6, 0.88],
+		["big", "Big", 1.05, 0.88, 1.22],
+		["giant", "Giant", 1.4, 1.22, 1.8],
+	]:
+		var cb := CarSizeBucketMeta.new()
+		cb.id = spec[0]
+		cb.name = spec[1]
+		cb.width_meters = spec[2]
+		cb.min_meters = spec[3]
+		cb.max_meters = spec[4]
+		catalog.car_size_buckets.append(cb)
 
 	for id_name in [["downhill", "Downhill"], ["rolling", "Rolling"], ["flat", "Flat"]]:
 		var em := ElevationMeta.new()
@@ -967,7 +1116,7 @@ static func create_default_catalog() -> SceneCatalogData:
 	lt.id = "bright-toybox"
 	lt.name = "Bright Toy-Box"
 	lt.lighting_mode = "day"
-	lt.clear_track = true
+	lt.track_visual_hints = {"clearTrack": true}
 	catalog.look_themes.append(lt)
 
 	var tb := ToyBoxMeta.new()
@@ -984,15 +1133,21 @@ static func _parse_defaults(d: Dictionary) -> DefaultsCatalog:
 	var wt := _clean_str(d.get("windowTintHex", DEFAULT_WINDOW_TINT_HEX))
 	if not wt.is_empty():
 		out.window_tint_hex = wt
+	var cw_v: Variant = d.get("carWidthMeters", BASE_CAR_WIDTH_M)
+	if cw_v is float or cw_v is int:
+		out.car_width_meters = clampf(float(cw_v), MIN_CAR_WIDTH_M, MAX_CAR_WIDTH_M)
 	var theme_map: Variant = d.get("defaultLookThemeByLighting", null)
 	if theme_map is Dictionary:
 		out.default_look_theme_by_lighting = (theme_map as Dictionary).duplicate(true)
 	var phys: Variant = d.get("physics", null)
 	if phys is Dictionary:
 		out.physics = (phys as Dictionary).duplicate(true)
-	var ct: Variant = d.get("customTrack", null)
-	if ct is Dictionary:
-		out.custom_track = (ct as Dictionary).duplicate(true)
+	var vis: Variant = d.get("visuals", null)
+	if vis is Dictionary:
+		out.visuals = (vis as Dictionary).duplicate(true)
+	var tr: Variant = d.get("track", null)
+	if tr is Dictionary:
+		out.track = (tr as Dictionary).duplicate(true)
 	var cc: Variant = d.get("customCamera", null)
 	if cc is Dictionary:
 		out.custom_camera = (cc as Dictionary).duplicate(true)
@@ -1000,6 +1155,35 @@ static func _parse_defaults(d: Dictionary) -> DefaultsCatalog:
 	if sc is Dictionary:
 		out.scene = (sc as Dictionary).duplicate(true)
 	return out
+
+
+static func _parse_track_type(d: Dictionary) -> TrackTypeMeta:
+	var id_str := _clean_str(d.get("id", ""))
+	if id_str.is_empty():
+		return null
+	var tt := TrackTypeMeta.new()
+	tt.id = id_str
+	tt.name = _clean_str(d.get("name", id_str))
+	tt.subtitle = _clean_str(d.get("subtitle", ""))
+	tt.badge = _clean_str(d.get("badge", ""))
+	tt.traits = _to_string_array(d.get("traits", []))
+	tt.allowed_topologies = d.get("allowedTopologies", "any")
+	tt.allowed_track_styles = d.get("allowedTrackStyles", "any")
+	tt.allowed_widths = d.get("allowedWidths", "any")
+	tt.allowed_elevations = d.get("allowedElevations", "any")
+	tt.max_bank_deg = float(d.get("maxBankDeg", 65.0))
+	tt.cross_section = _clean_str(d.get("crossSection", "flat"))
+	if tt.cross_section.is_empty():
+		tt.cross_section = "flat"
+	tt.default_rail_height_meters = clampf(float(d.get("defaultRailHeightMeters", 0.87)), MIN_RAIL_HEIGHT_M, MAX_RAIL_HEIGHT_M)
+	tt.ceiling_height_meters = maxf(0.0, float(d.get("ceilingHeightMeters", 0.0)))
+	var bias_v: Variant = d.get("autoCameraBias", {})
+	tt.auto_camera_bias = (bias_v as Dictionary).duplicate(true) if bias_v is Dictionary else {}
+	var cfg_v: Variant = d.get("defaultTrackConfig", {})
+	tt.default_track_config = (cfg_v as Dictionary).duplicate(true) if cfg_v is Dictionary else {}
+	var tun_v: Variant = d.get("tunables", [])
+	tt.tunables = (tun_v as Array).duplicate(true) if tun_v is Array else []
+	return tt
 
 
 static func _parse_topology(d: Dictionary) -> TopologyMeta:
@@ -1050,10 +1234,23 @@ static func _parse_width_bucket(d: Dictionary) -> WidthBucketMeta:
 	var wb := WidthBucketMeta.new()
 	wb.id = id_str
 	wb.name = _clean_str(d.get("name", id_str))
-	wb.min_lanes = int(round(float(d.get("minLanes", 1))))
-	wb.max_lanes = int(round(float(d.get("maxLanes", 10))))
-	wb.default_lanes = int(round(float(d.get("defaultLanes", 7))))
+	wb.min_meters = float(d.get("minMeters", MIN_TRACK_WIDTH_M))
+	wb.max_meters = float(d.get("maxMeters", MAX_TRACK_WIDTH_M))
+	wb.default_meters = float(d.get("defaultMeters", 9.8))
 	return wb
+
+
+static func _parse_car_size_bucket(d: Dictionary) -> CarSizeBucketMeta:
+	var id_str := _clean_str(d.get("id", ""))
+	if id_str.is_empty():
+		return null
+	var cb := CarSizeBucketMeta.new()
+	cb.id = id_str
+	cb.name = _clean_str(d.get("name", id_str))
+	cb.width_meters = float(d.get("widthMeters", BASE_CAR_WIDTH_M))
+	cb.min_meters = float(d.get("minMeters", MIN_CAR_WIDTH_M))
+	cb.max_meters = float(d.get("maxMeters", MAX_CAR_WIDTH_M))
+	return cb
 
 
 static func _parse_elevation(d: Dictionary) -> ElevationMeta:
@@ -1279,10 +1476,11 @@ static func _parse_look_theme(d: Dictionary) -> LookThemeMeta:
 	lt.id = id_str
 	lt.name = _clean_str(d.get("name", id_str))
 	lt.lighting_mode = _clean_str(d.get("lightingMode", "day"))
-	lt.clear_track = bool(d.get("clearTrack", true))
 	lt.tags = _to_string_array(d.get("tags", []))
 	var val_v: Variant = d.get("values", {})
 	lt.values = (val_v as Dictionary).duplicate(true) if val_v is Dictionary else {}
+	var hints_v: Variant = d.get("trackVisualHints", {})
+	lt.track_visual_hints = (hints_v as Dictionary).duplicate(true) if hints_v is Dictionary else {}
 	return lt
 
 
@@ -1295,12 +1493,11 @@ static func _parse_toy_box(d: Dictionary) -> ToyBoxMeta:
 	tb.name = _clean_str(d.get("name", id_str))
 	tb.description = _clean_str(d.get("description", ""))
 	tb.tags = _to_string_array(d.get("tags", []))
-	tb.track_style_id = _clean_str(d.get("trackStyleId", "mixed"))
-	tb.length = _clean_str(d.get("length", "medium"))
-	tb.width = _clean_str(d.get("width", "wide"))
-	tb.elevation = _clean_str(d.get("elevation", "any"))
 	tb.fleet_id = _clean_str(d.get("fleetId", "rainbow"))
 	tb.car_count = clampi(int(round(float(d.get("carCount", 6)))), 1, 16)
+	tb.car_size = _clean_str(d.get("carSize", "classic"))
+	if tb.car_size.is_empty():
+		tb.car_size = "classic"
 	tb.sound_pack_id = _clean_str(d.get("soundPackId", "plastic-toy"))
 	tb.physics_profile_id = _clean_str(d.get("physicsProfileId", "classic"))
 	tb.look_theme_id = _clean_str(d.get("lookThemeId", "bright-toybox"))

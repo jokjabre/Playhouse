@@ -277,8 +277,12 @@ class TrackCourseData extends RefCounted:
 	var difficulty: String = "Beginner"
 	var par_time_sec: float = 60.0
 	var total_length: float = 340.0
-	var track_half_width: float = 3.5
-	var track_lanes: int = 2
+	var track_type_id: String = "toy-plastic"
+	var track_width_meters: float = 9.8
+	var track_half_width: float = 4.9
+	var rail_height_meters: float = 0.87
+	var ceiling_height_meters: float = 0.0
+	var car_width_meters: float = 0.72
 	var start_gate_s: float = 10.0
 	var samples: Array[TrackSampleData] = []
 	var loops: Array[LoopPlacementData] = []
@@ -288,7 +292,6 @@ class TrackCourseData extends RefCounted:
 	var loop_count: int = 0
 	var jump_count: int = 0
 	var splash_zone: OceanSplashZoneData = OceanSplashZoneData.new()
-	var is_endless_demo: bool = false
 	var seed: int = 12345
 	var is_procedural: bool = true
 	var topology: String = "sprint" # "sprint" | "circuit" | "endless"
@@ -302,7 +305,9 @@ class TrackCourseData extends RefCounted:
 	var out_of_bounds_y: float = -2.0
 	var location_id: String = "over-sea"
 	var finale_arch_inset: float = 3.6
-	var show_ocean_buoys: bool = true
+
+	func is_endless() -> bool:
+		return topology == "endless"
 
 	func from_dict(d: Dictionary) -> TrackCourseData:
 		id = d.get("id", id)
@@ -311,8 +316,12 @@ class TrackCourseData extends RefCounted:
 		difficulty = d.get("difficulty", difficulty)
 		par_time_sec = d.get("parTimeSec", d.get("par_time_sec", par_time_sec))
 		total_length = d.get("totalLength", d.get("total_length", total_length))
-		track_half_width = d.get("trackHalfWidth", d.get("track_half_width", track_half_width))
-		track_lanes = d.get("trackLanes", d.get("track_lanes", track_lanes))
+		track_type_id = str(d.get("trackTypeId", d.get("track_type_id", track_type_id)))
+		track_width_meters = float(d.get("trackWidthMeters", d.get("track_width_meters", track_width_meters)))
+		track_half_width = float(d.get("trackHalfWidth", d.get("track_half_width", track_width_meters * 0.5)))
+		rail_height_meters = float(d.get("railHeightMeters", d.get("rail_height_meters", rail_height_meters)))
+		ceiling_height_meters = float(d.get("ceilingHeightMeters", d.get("ceiling_height_meters", ceiling_height_meters)))
+		car_width_meters = float(d.get("carWidthMeters", d.get("car_width_meters", car_width_meters)))
 		start_gate_s = d.get("startGateS", d.get("start_gate_s", start_gate_s))
 		
 		samples.clear()
@@ -336,7 +345,6 @@ class TrackCourseData extends RefCounted:
 		if d.has("splashZone"): splash_zone = OceanSplashZoneData.new().from_dict(d["splashZone"])
 		elif d.has("splash_zone"): splash_zone = OceanSplashZoneData.new().from_dict(d["splash_zone"])
 		
-		is_endless_demo = d.get("isEndlessDemo", d.get("is_endless_demo", is_endless_demo))
 		seed = d.get("seed", seed)
 		is_procedural = d.get("isProcedural", d.get("is_procedural", is_procedural))
 		topology = str(d.get("topology", topology))
@@ -363,8 +371,12 @@ class TrackCourseData extends RefCounted:
 			"difficulty": difficulty,
 			"parTimeSec": par_time_sec,
 			"totalLength": total_length,
+			"trackTypeId": track_type_id,
+			"trackWidthMeters": track_width_meters,
 			"trackHalfWidth": track_half_width,
-			"trackLanes": track_lanes,
+			"railHeightMeters": rail_height_meters,
+			"ceilingHeightMeters": ceiling_height_meters,
+			"carWidthMeters": car_width_meters,
 			"startGateS": start_gate_s,
 			"samples": s_arr,
 			"loops": l_arr,
@@ -374,7 +386,6 @@ class TrackCourseData extends RefCounted:
 			"loopCount": loop_count,
 			"jumpCount": jump_count,
 			"splashZone": splash_zone.to_dict(),
-			"isEndlessDemo": is_endless_demo,
 			"seed": seed,
 			"isProcedural": is_procedural,
 			"topology": topology,

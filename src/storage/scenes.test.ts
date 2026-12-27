@@ -5,12 +5,14 @@ import sceneCatalogContract from '@contracts/scene-catalog.json';
 import sceneSchemaContract from '@contracts/scene.schema.json';
 import {
   applyLightingModeTheme,
+  BASE_CAR_WIDTH_M,
   BUILTIN_SCENES,
   clampSimSpeed,
   cloneScene,
   DEFAULT_FINALE_ID,
   DEFAULT_SIM_SPEED,
   DEFAULT_STAGE_ID,
+  DEFAULT_TRACK_TYPE_ID,
   FACTORY_SCENE,
   getChassisIdsForTag,
   getChassisMeta,
@@ -23,6 +25,7 @@ import {
   getSoundPackMeta,
   getStageMeta,
   getToyBoxMeta,
+  getTrackTypeMeta,
   matchesFilter,
   MAX_CAR_PACK_SLOTS,
   MAX_SIM_SPEED,
@@ -40,13 +43,25 @@ import {
   serializeCarPackJson,
   serializeScene,
   updateSceneToyBox,
+  updateSceneTrack,
 } from './index';
 import type { Scene } from '../types';
 
-test('single-source canonical v5 contracts have matching schemaVersion and Finale terminology', () => {
-  assert.equal(sceneCatalogContract.schemaVersion, 5);
-  assert.equal(builtinScenesContract.schemaVersion, 5);
+test('single-source canonical v6 contracts have matching schemaVersion, 5 pillars, and meter units', () => {
+  assert.equal(sceneCatalogContract.schemaVersion, 6);
+  assert.equal(builtinScenesContract.schemaVersion, 6);
+  assert.equal(sceneSchemaContract.properties.schemaVersion.const, 6);
   assert.equal(sceneSchemaContract.title, 'Scene');
+
+  assert.ok(Array.isArray(SCENE_CATALOG.trackTypes) && SCENE_CATALOG.trackTypes.length >= 1);
+  assert.ok(getTrackTypeMeta('toy-plastic'));
+  assert.equal(DEFAULT_TRACK_TYPE_ID, 'toy-plastic');
+  assert.ok(SCENE_CATALOG.carSizeBuckets.length === 4);
+  assert.equal(BASE_CAR_WIDTH_M, 0.72);
+  assert.equal('trackLanes' in (SCENE_CATALOG.defaults.physics as unknown as Record<string, unknown>), false);
+  assert.equal('visualOceanColor' in (SCENE_CATALOG.defaults.physics as unknown as Record<string, unknown>), false);
+  assert.equal(typeof SCENE_CATALOG.defaults.visuals.surfaceColor, 'string');
+  assert.equal(typeof SCENE_CATALOG.defaults.track.widthMeters, 'number');
 
   assert.ok(Array.isArray(SCENE_CATALOG.finales) && SCENE_CATALOG.finales.length >= 4);
   assert.ok(getFinaleMeta('water-splash'));
@@ -79,22 +94,27 @@ test('FACTORY_SCENE and all BUILTIN_SCENES resolve cleanly with zero unexpected 
 
   for (const scene of allScenes) {
     assert.ok(getStageMeta(scene.stage.id), `Unknown stage in ${scene.id}`);
+    assert.ok(getTrackTypeMeta(scene.track.id), `Unknown trackType in ${scene.id}`);
     assert.ok(getEventMeta(scene.event.id), `Unknown event in ${scene.id}`);
     assert.ok(getFinaleMeta(scene.finale.id), `Unknown finale in ${scene.id}`);
 
     const resolved = resolveScene(scene);
-    assert.equal(resolved.schemaVersion, 5);
+    assert.equal(resolved.schemaVersion, 6);
     assert.equal(resolved.coercions.length, 0, `${scene.id} coerced: ${resolved.coercions.join(', ')}`);
     assert.ok(resolved.simSpeed >= MIN_SIM_SPEED && resolved.simSpeed <= MAX_SIM_SPEED);
+    assert.ok(resolved.track.widthMeters >= 1.4 && resolved.track.widthMeters <= 16.0);
+    assert.ok(resolved.carWidthMeters >= 0.45 && resolved.carWidthMeters <= 1.8);
+    assert.ok(resolved.track.widthMeters >= resolved.carWidthMeters * 1.35);
     assert.ok(getSoundPackMeta(resolved.soundPackId));
     assert.ok(getFleetMeta(resolved.fleetId));
     assert.ok(getPhysicsProfileMeta(resolved.physicsProfileId));
     assert.ok(getLookThemeMeta(resolved.lookThemeId));
-    assert.equal(typeof resolved.physics.clearTrack, 'boolean');
+    assert.equal(typeof resolved.track.trackConfig.clearTrack, 'boolean');
+    assert.equal(typeof resolved.visuals.surfaceColor, 'string');
   }
 });
 
-test('interchangeable toyBox resolution supports string ID, ID + overrides, and pure inline specs', () => {
+test('interchangeable toyBox and track pillar resolution support string ID, overrides, and inline specs', () => {
   const kit = SCENE_CATALOG.toyBoxes[0];
   assert.ok(kit);
 
@@ -105,63 +125,56 @@ test('interchangeable toyBox resolution supports string ID, ID + overrides, and 
   };
   const resolvedString = resolveScene(byString);
   assert.equal(resolvedString.toyBoxId, kit.id);
-  assert.equal(resolvedString.trackStyleId, kit.trackStyleId);
   assert.equal(resolvedString.fleetId, kit.fleetId);
+  assert.equal(resolvedString.carSize, kit.carSize);
+  assert.equal(resolvedString.track.id, 'toy-plastic');
 
   const byIdOverride: Scene = {
     ...cloneScene(FACTORY_SCENE),
     id: 'tb-override',
+    track: {
+      ...FACTORY_SCENE.track,
+      style: 'stunts',
+      width: 'mega',
+    },
     toyBox: {
       id: kit.id,
       carCount: 6,
+      carSize: 'giant',
       physicsProfileId: 'big-air',
       simSpeed: 0.5,
     },
   };
   const resolvedOverride = resolveScene(byIdOverride);
   assert.equal(resolvedOverride.toyBoxId, kit.id);
+  assert.equal(resolvedOverride.track.style, 'stunts');
+  assert.equal(resolvedOverride.track.width, 'mega');
   assert.equal(resolvedOverride.carCount, 6);
+  assert.equal(resolvedOverride.carSize, 'giant');
+  assert.equal(resolvedOverride.carWidthMeters, 1.4);
   assert.equal(resolvedOverride.physicsProfileId, 'big-air');
   assert.equal(resolvedOverride.simSpeed, 0.5);
-
-  const byInline: Scene = {
-    ...cloneScene(FACTORY_SCENE),
-    id: 'tb-inline',
-    toyBox: {
-      trackStyleId: 'stunts',
-      fleetId: 'police-chase',
-      carCount: 5,
-      soundPackId: 'diecast-metal',
-      physicsProfileId: 'bouncy-chaos',
-      lookThemeId: 'night-glow',
-      cameraMode: 'chase',
-      sirenMode: 'continuous',
-      emergencyLightsEnabled: true,
-      simSpeed: 1.25,
-    },
-  };
-  const resolvedInline = resolveScene(byInline);
-  assert.equal(resolvedInline.toyBoxId, null);
-  assert.equal(resolvedInline.trackStyleId, 'stunts');
-  assert.equal(resolvedInline.fleetId, 'police-chase');
-  assert.equal(resolvedInline.carCount, 5);
-  assert.equal(resolvedInline.soundPackId, 'diecast-metal');
-  assert.equal(resolvedInline.physicsProfileId, 'bouncy-chaos');
-  assert.equal(resolvedInline.lookThemeId, 'night-glow');
-  assert.equal(resolvedInline.simSpeed, 1.25);
 
   const ref = resolveToyBoxRef(byString.toyBox);
   assert.equal(ref.toyBoxId, kit.id);
 
-  const patched = updateSceneToyBox(byString, { carCount: 4 });
+  const patched = updateSceneToyBox(byString, { carCount: 4, carSize: 'micro' });
   assert.equal(typeof patched.toyBox, 'object');
   if (typeof patched.toyBox === 'object') {
     assert.equal(patched.toyBox.id, kit.id);
     assert.equal(patched.toyBox.carCount, 4);
+    assert.equal(patched.toyBox.carSize, 'micro');
   }
+
+  const patchedTrack = updateSceneTrack(byString, {
+    style: 'highway',
+    trackConfig: { clearTrack: false },
+  });
+  assert.equal(patchedTrack.track.style, 'highway');
+  assert.equal(patchedTrack.track.trackConfig?.clearTrack, false);
 });
 
-test('physicsProfile, lookTheme, clearTrack, and lighting switches layer cleanly', () => {
+test('physicsProfile, lookTheme, visuals override split, and lighting switches layer cleanly', () => {
   const base = cloneScene(FACTORY_SCENE);
   const nightScene = applyLightingModeTheme(
     {
@@ -169,24 +182,25 @@ test('physicsProfile, lookTheme, clearTrack, and lighting switches layer cleanly
       overrides: {
         physics: {
           gravity: 12.3,
-          clearTrack: false,
-          visualBloom: 0.9,
+        },
+        visuals: {
+          bloom: 0.55,
+          surfaceColor: '#123456',
         },
       },
     },
     'night',
   );
   assert.equal(nightScene.stage.lighting, 'night');
-  // Non-visual override preserved, stale visual overrides stripped so Look Theme takes effect
+  // Pure physics override preserved; visuals override cleared so Look Theme takes clean effect
   assert.equal(nightScene.overrides?.physics?.gravity, 12.3);
-  assert.equal(nightScene.overrides?.physics?.visualBloom, undefined);
-  assert.equal(nightScene.overrides?.physics?.clearTrack, undefined);
+  assert.equal(nightScene.overrides?.visuals, undefined);
 
   const resolvedNight = resolveScene(nightScene);
   assert.equal(resolvedNight.lightingMode, 'night');
-  assert.equal(resolvedNight.physics.lightingMode, 'night');
-  assert.equal(typeof resolvedNight.physics.clearTrack, 'boolean');
   assert.equal(resolvedNight.physics.gravity, 12.3);
+  assert.equal(resolvedNight.visuals.surfaceColor, '#0F3B5F');
+  assert.equal(typeof resolvedNight.track.trackConfig.clearTrack, 'boolean');
 
   const bigAir = resolveScene(updateSceneToyBox(base, { physicsProfileId: 'big-air' }));
   const glued = resolveScene(updateSceneToyBox(base, { physicsProfileId: 'glued-rails' }));
@@ -227,7 +241,7 @@ test('simSpeed clamps strictly to 0.25..1.5 with default 1.0', () => {
   assert.equal(clampSimSpeed(Number.NaN), 1.0);
 });
 
-test('EnvelopeResolver enforces stage capabilities, topology, finale, and cast quota contracts', () => {
+test('EnvelopeResolver enforces stage capabilities, trackType rules, meter width & carWidthMeters clearance', () => {
   const overSea = getStageMeta('over-sea');
   assert.ok(overSea);
   assert.ok(overSea.capabilities.includes('open-water'));
@@ -247,44 +261,68 @@ test('EnvelopeResolver enforces stage capabilities, topology, finale, and cast q
   const circuitCoerced = resolveSceneEnvelope(
     {
       stageId: 'over-sea',
+      trackTypeId: 'toy-plastic',
       eventId: 'circuit',
       finaleId: 'none',
       trackStyleId: 'flow',
       carCount: 6,
-      customTrack: { ...SCENE_CATALOG.defaults.customTrack, lengthMeters: 300, elevationProfile: 'rolling' },
-      trackLanes: 6,
+      carWidthMeters: 0.72,
+      trackOverrides: { ...SCENE_CATALOG.defaults.track, lengthMeters: 300, elevationProfile: 'rolling' },
+      widthMeters: 8.4,
     },
     SCENE_CATALOG,
   );
   assert.notEqual(circuitCoerced.finaleId, 'none');
   assert.ok(circuitCoerced.coercions.some((c) => c.startsWith('finale:none->')));
 
+  // Car width clearance invariant: giant car (1.4m) on single track (1.4m) bumps width up to >= 1.89m
+  const clearanceCoerced = resolveSceneEnvelope(
+    {
+      stageId: 'over-sea',
+      trackTypeId: 'toy-plastic',
+      eventId: 'race',
+      finaleId: 'water-splash',
+      trackStyleId: 'mixed',
+      carCount: 2,
+      carWidthMeters: 1.4,
+      trackOverrides: { ...SCENE_CATALOG.defaults.track, lengthMeters: 300, elevationProfile: 'rolling' },
+      widthMeters: 1.4,
+    },
+    SCENE_CATALOG,
+  );
+  assert.ok(clearanceCoerced.widthMeters >= clearanceCoerced.carWidthMeters * 1.35);
+  assert.ok(clearanceCoerced.coercions.some((c) => c.startsWith('width:')));
+
   // Endless event forces `none` finale
   const endlessCoerced = resolveSceneEnvelope(
     {
       stageId: 'over-sea',
+      trackTypeId: 'toy-plastic',
       eventId: 'endless',
       finaleId: 'water-splash',
       trackStyleId: 'highway',
       carCount: 6,
-      customTrack: { ...SCENE_CATALOG.defaults.customTrack, lengthMeters: 300, elevationProfile: 'rolling' },
-      trackLanes: 6,
+      carWidthMeters: 0.72,
+      trackOverrides: { ...SCENE_CATALOG.defaults.track, lengthMeters: 300, elevationProfile: 'rolling' },
+      widthMeters: 8.4,
     },
     SCENE_CATALOG,
   );
   assert.equal(endlessCoerced.finaleId, 'none');
   assert.equal(endlessCoerced.topology, 'endless');
 
-  // Pursuit event enforces length long.., width medium.., carCount 3..16, finale not [none]
+  // Pursuit event enforces length long.., width medium.. (>= 5.0m), carCount 3..16, finale not [none]
   const pursuitCoerced = resolveSceneEnvelope(
     {
       stageId: 'over-sea',
+      trackTypeId: 'toy-plastic',
       eventId: 'pursuit',
       finaleId: 'none',
       trackStyleId: 'mixed',
       carCount: 1,
-      customTrack: { ...SCENE_CATALOG.defaults.customTrack, lengthMeters: 180, elevationProfile: 'rolling' },
-      trackLanes: 1,
+      carWidthMeters: 0.72,
+      trackOverrides: { ...SCENE_CATALOG.defaults.track, lengthMeters: 180, elevationProfile: 'rolling' },
+      widthMeters: 1.4,
     },
     SCENE_CATALOG,
   );
@@ -292,9 +330,39 @@ test('EnvelopeResolver enforces stage capabilities, topology, finale, and cast q
   assert.equal(pursuitCoerced.topology, 'sprint');
   assert.ok(pursuitCoerced.lengthMeters >= 440, 'Pursuit length coerced to >= 440m');
   assert.ok(pursuitCoerced.lengthBucketId === 'long' || pursuitCoerced.lengthBucketId === 'marathon');
-  assert.ok(pursuitCoerced.trackLanes >= 4, 'Pursuit width coerced to >= 4 lanes');
+  assert.ok(pursuitCoerced.widthMeters >= 5.0, 'Pursuit width coerced to >= 5.0m');
   assert.ok(pursuitCoerced.carCount >= 3, 'Pursuit carCount coerced to >= 3');
   assert.notEqual(pursuitCoerced.finaleId, 'none', 'Pursuit finale coerced away from none');
+
+  // TrackType allowedTrackStyles / allowedWidths coercion
+  const constrainedCatalog = {
+    ...SCENE_CATALOG,
+    trackTypes: [
+      {
+        ...SCENE_CATALOG.trackTypes[0],
+        id: 'restricted-test',
+        allowedTrackStyles: ['flow', 'highway'],
+        allowedWidths: 'medium..wide',
+      },
+    ],
+  };
+  const trackCoerced = resolveSceneEnvelope(
+    {
+      stageId: 'over-sea',
+      trackTypeId: 'restricted-test',
+      eventId: 'race',
+      finaleId: 'water-splash',
+      trackStyleId: 'stunts',
+      carCount: 4,
+      carWidthMeters: 0.72,
+      trackOverrides: { ...SCENE_CATALOG.defaults.track, lengthMeters: 300, elevationProfile: 'rolling' },
+      widthMeters: 2.0,
+    },
+    constrainedCatalog,
+  );
+  assert.equal(trackCoerced.trackStyleId, 'flow');
+  assert.ok(trackCoerced.widthMeters >= 5.0);
+  assert.ok(trackCoerced.coercions.some((c) => c.startsWith('trackStyle:stunts->flow')));
 
   // Check catalog cast quotas use unified mode grammar
   const validModes = new Set(['count', 'range', 'share', 'ratio', 'rest']);
@@ -311,10 +379,17 @@ test('Scene JSON serialize/parse/sanitize round-trips cleanly', () => {
   original.id = 'custom-roundtrip';
   original.name = 'Night Sirens';
   original.builtIn = false;
+  original.track = {
+    ...original.track,
+    style: 'twisty',
+    width: 'mega',
+    trackConfig: { clearTrack: false, trackColor: '#22C7E8' },
+  };
   original.toyBox = {
     id: SCENE_CATALOG.toyBoxes[0].id,
     simSpeed: 0.75,
     carCount: 7,
+    carSize: 'big',
   };
 
   const json = serializeScene(original);
@@ -322,13 +397,18 @@ test('Scene JSON serialize/parse/sanitize round-trips cleanly', () => {
   assert.ok('scene' in parsed, `Expected parsed scene, got error: ${'error' in parsed ? parsed.error : ''}`);
   assert.ok(parsed.scene.id.startsWith('imported-scene-'));
   assert.equal(parsed.scene.name, 'Night Sirens');
+  assert.equal(parsed.scene.track.style, 'twisty');
+  assert.equal(parsed.scene.track.width, 'mega');
   assert.equal(parsed.scene.finale.id, original.finale.id);
 
   const sanitized = sanitizeScene(parsed.scene);
-  assert.equal(sanitized.schemaVersion, 5);
+  assert.equal(sanitized.schemaVersion, 6);
   const resolved = resolveScene(sanitized);
   assert.equal(resolved.simSpeed, 0.75);
   assert.equal(resolved.carCount, 7);
+  assert.equal(resolved.carSize, 'big');
+  assert.equal(resolved.carWidthMeters, 1.05);
+  assert.equal(resolved.track.trackConfig.clearTrack, false);
 });
 
 test('getToyBoxMeta resolves curated kits and returns undefined for unknown IDs', () => {

@@ -75,7 +75,8 @@ export type ElevationProfile = 'any' | 'downhill' | 'rolling' | 'flat';
 export type ConcreteElevation = 'downhill' | 'rolling' | 'flat';
 export type TrackStyleId = 'mixed' | 'hill-jumps' | 'stunts' | 'flow' | 'twisty' | 'highway' | 'custom';
 export type LengthBucketId = 'short' | 'medium' | 'long' | 'marathon';
-export type WidthBucketId = 'single' | 'narrow' | 'medium' | 'wide';
+export type WidthBucketId = 'single' | 'narrow' | 'medium' | 'wide' | 'mega';
+export type CarSizeBucketId = 'micro' | 'classic' | 'big' | 'giant';
 export type FinaleTier = 'natural' | 'assisted' | 'scripted';
 export type FinaleBindingMode = 'native' | 'adaptive' | 'none';
 export type FilterExpr = string | readonly string[];
@@ -96,6 +97,35 @@ export interface StageMeta {
   recommendedFinales: string[];
   autoCameraBias?: AutoCameraBias;
   tags: string[];
+}
+
+export interface TrackTypeTunable {
+  key: string;
+  label: string;
+  type: 'bool' | 'int' | 'float' | 'color' | 'enum';
+  min?: number;
+  max?: number;
+  default: unknown;
+  options?: string[];
+}
+
+export interface TrackTypeMeta {
+  id: string;
+  name: string;
+  subtitle: string;
+  badge: string;
+  traits: string[];
+  allowedTopologies?: FilterExpr;
+  allowedTrackStyles?: FilterExpr;
+  allowedWidths?: FilterExpr;
+  allowedElevations?: FilterExpr;
+  maxBankDeg: number;
+  crossSection: string;
+  defaultRailHeightMeters: number;
+  ceilingHeightMeters: number;
+  autoCameraBias: AutoCameraBias;
+  defaultTrackConfig: Record<string, unknown>;
+  tunables: TrackTypeTunable[];
 }
 
 export interface TopologyMeta {
@@ -126,9 +156,17 @@ export interface LengthBucketMeta {
 export interface WidthBucketMeta {
   id: WidthBucketId | string;
   name: string;
-  minLanes: number;
-  maxLanes: number;
-  defaultLanes: number;
+  minMeters: number;
+  maxMeters: number;
+  defaultMeters: number;
+}
+
+export interface CarSizeBucketMeta {
+  id: CarSizeBucketId | string;
+  name: string;
+  widthMeters: number;
+  minMeters: number;
+  maxMeters: number;
 }
 
 export interface ElevationMeta {
@@ -139,6 +177,7 @@ export interface ElevationMeta {
 
 export interface EventEnvelope {
   stage: FilterExpr;
+  trackType?: FilterExpr;
   topology: FilterExpr;
   trackStyle: FilterExpr;
   length: FilterExpr;
@@ -353,7 +392,7 @@ export interface SoundPackMeta {
   tags: string[];
 }
 
-export interface CustomTrackConfig {
+export interface TrackConfig {
   /** Steep downhill slopes / plunges (0..10) */
   slopes: number;
   /** Fast straightaways (0..10) */
@@ -376,8 +415,35 @@ export interface CustomTrackConfig {
   brokenTrack: number;
   /** Target track length in meters (120..1000) */
   lengthMeters: number;
+  /** Physical track width in meters (1.4..16.0) */
+  widthMeters: number;
+  /** Physical track side rail height in meters (0.25..1.5) */
+  railHeightMeters: number;
   /** Macro vertical elevation profile ('any' lets Topology/Stage decide) */
   elevationProfile?: ElevationProfile;
+}
+
+export interface VisualsConfig {
+  /** Overall scene brightness / tone-mapping exposure (0.7..1.8) */
+  exposure: number;
+  /** Key sunlight intensity (0.6..3.2) */
+  sunIntensity: number;
+  /** Sky & bounce fill brightness (0.5..2.2) */
+  ambientIntensity: number;
+  /** Environment reflection strength across cars, glass & surfaces (0..1.5) */
+  reflection: number;
+  /** Die-cast car paint metalness (0..0.85) */
+  carMetalness: number;
+  /** Die-cast car paint roughness (0.12..0.85) */
+  carRoughness: number;
+  /** Clearcoat glossy top layer on car paint (0..1) */
+  carClearcoat: number;
+  /** Selective glow/bloom intensity on lights & flames (0..0.6) */
+  bloom: number;
+  /** Primary ground/ocean surface hex tint */
+  surfaceColor: string;
+  /** Daylight sky & horizon hex tint */
+  skyColor: string;
 }
 
 export interface PhysicsConfig {
@@ -405,8 +471,6 @@ export interface PhysicsConfig {
   angularDamping: number;
   /** Flip prevention & self-leveling with track slope (0..1) */
   flipPrevention: number;
-  /** Physical track side rail height (0.25..1.0) */
-  railHeight: number;
   /** Lateral impact speed needed to vault over side rails */
   railVaultThreshold: number;
   /** Keep cars inside track side barriers everywhere except jump gaps */
@@ -415,38 +479,6 @@ export interface PhysicsConfig {
   rubberBanding: number;
   /** Minimum car speed below which catch-up speed burst fires (0 = off) */
   minCarSpeed: number;
-  /** Track width in lanes (1..10) */
-  trackLanes: number;
-  /** Render track decks, loops, and rails in clear translucent plastic */
-  clearTrack: boolean;
-  /** Human-normalized playback speed multiplier (0.25..1.5, default 1.0) */
-  simSpeed: number;
-  /** Time-of-day lighting preset */
-  lightingMode: LightingMode;
-  /** Overall scene brightness / tone-mapping exposure (0.7..1.8) */
-  visualExposure: number;
-  /** Key sunlight intensity (0.6..3.2) */
-  visualSunIntensity: number;
-  /** Sky & bounce fill brightness (0.5..2.2) */
-  visualAmbientIntensity: number;
-  /** Environment reflection strength across cars, glass & ocean (0..1.5) */
-  visualReflection: number;
-  /** Die-cast car paint metalness (0..0.85) */
-  visualCarMetalness: number;
-  /** Die-cast car paint roughness (0.12..0.85) */
-  visualCarRoughness: number;
-  /** Clearcoat glossy top layer on car paint (0..1) */
-  visualCarClearcoat: number;
-  /** Translucent clear-plastic track deck opacity (0.15..0.85) */
-  visualTrackOpacity: number;
-  /** Selective glow/bloom intensity on lights & flames (0..0.6) */
-  visualBloom: number;
-  /** Track deck & guardrail hex tint */
-  visualTrackColor: string;
-  /** Ocean water surface hex tint */
-  visualOceanColor: string;
-  /** Daylight sky & horizon hex tint */
-  visualSkyColor: string;
 }
 
 export interface PhysicsProfileMeta {
@@ -457,18 +489,34 @@ export interface PhysicsProfileMeta {
   values: Partial<PhysicsConfig>;
 }
 
+export interface TrackVisualHints {
+  clearTrack?: boolean;
+  trackOpacity?: number;
+  trackColor?: string;
+  [key: string]: unknown;
+}
+
 export interface LookThemeMeta {
   id: string;
   name: string;
   lightingMode: LightingMode;
-  clearTrack: boolean;
   tags: string[];
-  values: Partial<PhysicsConfig>;
+  values: Partial<VisualsConfig>;
+  trackVisualHints?: TrackVisualHints;
 }
 
 export interface StageRef {
   id: string;
   lighting: LightingMode;
+}
+
+export interface TrackRef {
+  id: string;
+  style?: TrackStyleId | string;
+  length?: LengthBucketId | string;
+  width?: WidthBucketId | string;
+  elevation?: ElevationProfile;
+  trackConfig?: Record<string, unknown>;
 }
 
 export interface EventRef {
@@ -483,12 +531,9 @@ export interface FinaleRef {
 
 export interface ToyBoxSpec {
   id?: string;
-  trackStyleId?: TrackStyleId | string;
-  length?: LengthBucketId | string;
-  width?: WidthBucketId | string;
-  elevation?: ElevationProfile;
   fleetId?: FleetPresetId;
   carCount?: CarCountSetting;
+  carSize?: CarSizeBucketId | string;
   soundPackId?: SoundPackId;
   physicsProfileId?: string;
   lookThemeId?: string;
@@ -504,12 +549,9 @@ export interface ToyBoxMeta {
   name: string;
   description: string;
   tags: string[];
-  trackStyleId: TrackStyleId;
-  length: LengthBucketId;
-  width: WidthBucketId;
-  elevation: ElevationProfile;
   fleetId: FleetPresetId;
   carCount: CarCountSetting;
+  carSize: CarSizeBucketId;
   soundPackId: SoundPackId;
   physicsProfileId: string;
   lookThemeId: string;
@@ -524,30 +566,32 @@ export type ToyBoxRef = string | ToyBoxSpec;
 
 export interface SceneDefaults {
   windowTintHex: string;
+  carWidthMeters: number;
   defaultLookThemeByLighting: Record<LightingMode, string>;
   physics: PhysicsConfig;
-  customTrack: CustomTrackConfig;
+  visuals: VisualsConfig;
+  track: TrackConfig;
   customCamera: CustomCameraRig;
   scene: {
     stage: StageRef;
+    track: Required<TrackRef>;
     event: EventRef;
     finale: FinaleRef;
-    trackStyleId: TrackStyleId;
-    length: LengthBucketId;
-    width: WidthBucketId;
-    elevation: ElevationProfile;
-    fleetId: FleetPresetId;
-    carCount: CarCountSetting;
-    soundPackId: SoundPackId;
-    physicsProfileId: string;
-    lookThemeId: string;
-    cameraMode: CameraMode;
-    sirenMode: SirenMode;
-    emergencyLightsEnabled: boolean;
-    simSpeed: number;
+    toyBox: {
+      fleetId: FleetPresetId;
+      carCount: CarCountSetting;
+      carSize: CarSizeBucketId;
+      soundPackId: SoundPackId;
+      physicsProfileId: string;
+      lookThemeId: string;
+      cameraMode: CameraMode;
+      sirenMode: SirenMode;
+      emergencyLightsEnabled: boolean;
+      simSpeed: number;
+      customFleetSlots: CustomFleetSlot[];
+    };
     lockedSeed: number | null;
     autoVariety: boolean;
-    customFleetSlots: CustomFleetSlot[];
   };
 }
 
@@ -555,10 +599,12 @@ export interface SceneCatalog {
   schemaVersion: number;
   defaults: SceneDefaults;
   stages: StageMeta[];
+  trackTypes: TrackTypeMeta[];
   topologies: TopologyMeta[];
   trackStyles: TrackStyleMeta[];
   lengthBuckets: LengthBucketMeta[];
   widthBuckets: WidthBucketMeta[];
+  carSizeBuckets: CarSizeBucketMeta[];
   elevations: ElevationMeta[];
   events: EventMeta[];
   finales: FinaleMeta[];
@@ -574,7 +620,9 @@ export interface SceneCatalog {
 
 export interface SceneOverrides {
   physics?: Partial<PhysicsConfig>;
-  customTrack?: Partial<CustomTrackConfig>;
+  visuals?: Partial<VisualsConfig>;
+  track?: Partial<TrackConfig>;
+  carWidthMeters?: number;
   customCamera?: Partial<CustomCameraRig>;
   customFleetSlots?: CustomFleetSlot[];
   lockedSeed?: number | null;
@@ -595,12 +643,28 @@ export interface Scene {
   builtIn?: boolean;
   createdAt?: number;
   stage: StageRef;
+  track: TrackRef;
   event: EventRef;
   finale: FinaleRef;
   toyBox: ToyBoxRef;
   overrides?: SceneOverrides;
+  lockedSeed?: number | null;
+  autoVariety?: boolean;
   tags?: string[];
   thumbnailHint?: SceneThumbnailHint;
+}
+
+export interface ResolvedTrack {
+  id: string;
+  style: TrackStyleId;
+  length: LengthBucketId;
+  width: WidthBucketId;
+  elevation: ConcreteElevation;
+  widthMeters: number;
+  lengthMeters: number;
+  railHeightMeters: number;
+  ceilingHeightMeters: number;
+  trackConfig: Record<string, unknown>;
 }
 
 export interface ResolvedScene {
@@ -611,6 +675,7 @@ export interface ResolvedScene {
   builtIn: boolean;
   createdAt?: number;
   stage: StageRef;
+  track: ResolvedTrack;
   event: {
     id: string;
     ruleConfig: Record<string, unknown>;
@@ -621,12 +686,10 @@ export interface ResolvedScene {
   };
   toyBoxId: string | null;
   topology: TrackTopology;
-  trackStyleId: TrackStyleId;
-  length: LengthBucketId;
-  width: WidthBucketId;
-  elevation: ConcreteElevation;
   fleetId: FleetPresetId;
   carCount: CarCountSetting;
+  carSize: CarSizeBucketId;
+  carWidthMeters: number;
   soundPackId: SoundPackId;
   physicsProfileId: string;
   lookThemeId: string;
@@ -636,7 +699,8 @@ export interface ResolvedScene {
   simSpeed: number;
   lightingMode: LightingMode;
   physics: PhysicsConfig;
-  customTrack: CustomTrackConfig;
+  visuals: VisualsConfig;
+  trackOverrides: TrackConfig;
   customCamera: CustomCameraRig;
   customFleetSlots: CustomFleetSlot[];
   lockedSeed: number | null;
@@ -649,6 +713,9 @@ export interface ResolvedScene {
 export interface SceneComboPatch {
   stageId?: string;
   lighting?: LightingMode;
+  trackId?: string;
+  trackStyleId?: TrackStyleId;
+  trackConfig?: Record<string, unknown>;
   eventId?: string;
   finaleId?: string;
   ruleConfig?: Record<string, unknown>;
@@ -786,6 +853,7 @@ export type RemoteCommand =
       id: string;
       type: 'set-scene-combo';
       stageId?: string;
+      trackId?: string;
       lighting?: LightingMode;
       eventId?: string;
       finaleId?: string;
@@ -798,6 +866,7 @@ export interface RemoteRoomState {
   activeSceneName: string;
   activeSceneId: string;
   stageId: string;
+  trackId?: string;
   eventId: string;
   finaleId: string;
   fleetId: FleetPresetId;
