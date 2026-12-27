@@ -88,9 +88,9 @@ Add under **GitHub → Settings → Secrets and variables → Actions**
 | `PLAYHOUSE_FIREBASE_API_KEY`<br>(or `VITE_FIREBASE_API_KEY`) | Enables TV ↔ Phone Remote sync<br>inside the APK and web app |
 | `PLAYHOUSE_FIREBASE_PROJECT_ID`<br>(or `VITE_FIREBASE_PROJECT_ID`) | Firebase project ID for<br>Firestore `remote_rooms` |
 | `PLAYHOUSE_REMOTE_BASE_URL` | Repository **variable only** (`vars.`); base URL encoded in the TV QR code<br>(defaults to `https://jokjabre.github.io/Playhouse/`) |
-| `VITE_TV_APK_URL` | Overrides the **Android Standalone Host** APK (`playhouse-tv.apk`)<br>link in **Install Software** & Phone Remote |
-| `VITE_LINUX_HOST_URL` | Overrides the **Linux PC Host** (`playhouse-host-linux-x86_64.tar.gz`)<br>link in **Install Software** (`build-pc-host.yml`, `host-v*` tags) |
-| `VITE_RECEIVER_APK_URL` | Overrides the thin 32/64-bit **Android Receiver** (`playhouse-receiver.apk`)<br>link in **Install Software** & Phone Remote (`build-receiver-apk.yml`, `rx-v*`/`receiver-v*` tags) |
+| `VITE_TV_APK_URL` | Overrides the **Android Standalone Host** APK (`playhouse-tv.apk`)<br>link in **Install Software** & Phone Remote (defaults to `releases/latest/download/playhouse-tv.apk`) |
+| `VITE_LINUX_HOST_URL` | Overrides the **Linux PC Host** (`playhouse-host-linux-x86_64.tar.gz`)<br>link in **Install Software** (`build-pc-host.yml`, `host-v*` tags synced to `host-latest`) |
+| `VITE_RECEIVER_APK_URL` | Overrides the thin 32/64-bit **Android Receiver** (`playhouse-receiver.apk`)<br>link in **Install Software** & Phone Remote (`build-receiver-apk.yml`, `rx-v*`/`receiver-v*` tags synced to `receiver-latest`) |
 | `VITE_FIREBASE_AUTH_DOMAIN` | Firebase Auth domain for the<br>GitHub Pages web app |
 | `VITE_FIREBASE_APP_ID` | Firebase Web App ID for the<br>GitHub Pages web app |
 

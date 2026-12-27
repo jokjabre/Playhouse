@@ -25,10 +25,10 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build template builder image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: docker/godot-android/stripped-templates
           file: docker/godot-android/stripped-templates/Dockerfile
@@ -47,7 +47,7 @@ jobs:
           ls -lh out-web
 
       - name: Upload Web template artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stripped-web-template
           path: |
@@ -63,10 +63,10 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build template builder image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: docker/godot-android/stripped-templates
           file: docker/godot-android/stripped-templates/Dockerfile
@@ -85,7 +85,7 @@ jobs:
           ls -lh out-android
 
       - name: Upload Android template artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stripped-android-template
           path: |
@@ -99,7 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download built templates
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: templates-out
           merge-multiple: true

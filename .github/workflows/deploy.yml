@@ -104,22 +104,24 @@ jobs:
         run: node scripts/check-parity.mjs
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build Godot Android Docker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: docker/godot-android
           file: docker/godot-android/Dockerfile
           load: true
           tags: playhouse-godot-android:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=godot-android
+          cache-to: type=gha,scope=godot-android,mode=max
 
       - name: Run Godot headless tests
         env:
           PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
-        run: ./docker/godot-android/run-tests.sh
+        run: |
+          chmod +x ./docker/godot-android/run-tests.sh ./docker/godot-android/gdext-guard.sh
+          ./docker/godot-android/run-tests.sh
 
       - name: Download stripped Web export template (if available)
         env:
@@ -136,6 +138,7 @@ jobs:
         env:
           PLAYHOUSE_GODOT_IMAGE: playhouse-godot-android:ci
         run: |
+          chmod +x ./docker/godot-android/build-web.sh ./docker/godot-android/gdext-guard.sh
           ./docker/godot-android/build-web.sh
           test -s public/godot/playhouse.js && test -s public/godot/playhouse.wasm && test -s public/godot/playhouse.pck
 
@@ -146,6 +149,9 @@ jobs:
     env:
       USE_CACHED_STABLE: ''
       RESOLVED_TV_APK_URL: ''
+      RESOLVED_LINUX_HOST_URL: ''
+      RESOLVED_RECEIVER_APK_URL: ''
+      RESOLVED_REMOTE_BASE_URL: ''
       WEB_ARCHIVE_NAME: ''
     steps:
       - name: Checkout
@@ -156,6 +162,10 @@ jobs:
         env:
           INPUT_CHANNEL: ${{ inputs.channel || '' }}
           INPUT_USE_CACHED_STABLE: ${{ inputs.use_cached_stable == true && 'true' || 'false' }}
+          OVERRIDE_TV_APK_URL: ${{ vars.VITE_TV_APK_URL || secrets.VITE_TV_APK_URL || '' }}
+          OVERRIDE_LINUX_HOST_URL: ${{ vars.VITE_LINUX_HOST_URL || secrets.VITE_LINUX_HOST_URL || '' }}
+          OVERRIDE_RECEIVER_APK_URL: ${{ vars.VITE_RECEIVER_APK_URL || secrets.VITE_RECEIVER_APK_URL || '' }}
+          VAR_REMOTE_BASE_URL: ${{ vars.PLAYHOUSE_REMOTE_BASE_URL || '' }}
         run: |
           if [ "${INPUT_USE_CACHED_STABLE}" = "true" ] && [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             USE_CACHED="true"
@@ -172,18 +182,37 @@ jobs:
           fi
 
           if [ "$CHANNEL" = "stable" ]; then
-            APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/playhouse-tv.apk"
+            DEFAULT_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/playhouse-tv.apk"
+            APK_URL="${OVERRIDE_TV_APK_URL:-${DEFAULT_APK_URL}}"
             ARCHIVE_NAME="web-stable.tar.gz"
           else
             APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/dev-latest/playhouse-tv-dev.apk"
             ARCHIVE_NAME="web-dev.tar.gz"
           fi
 
+          DEFAULT_LINUX_HOST_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/host-latest/playhouse-host-linux-x86_64.tar.gz"
+          DEFAULT_RECEIVER_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/receiver-latest/playhouse-receiver.apk"
+          LINUX_HOST_URL="${OVERRIDE_LINUX_HOST_URL:-${DEFAULT_LINUX_HOST_URL}}"
+          RECEIVER_APK_URL="${OVERRIDE_RECEIVER_APK_URL:-${DEFAULT_RECEIVER_APK_URL}}"
+
+          REMOTE_URL=""
+          if [ -n "${VAR_REMOTE_BASE_URL}" ]; then
+            BASE_REMOTE="${VAR_REMOTE_BASE_URL%/}"
+            if [ "$CHANNEL" = "stable" ]; then
+              REMOTE_URL="${BASE_REMOTE}/"
+            else
+              REMOTE_URL="${BASE_REMOTE}/dev/"
+            fi
+          fi
+
           echo "USE_CACHED_STABLE=${USE_CACHED}" >> "$GITHUB_ENV"
           echo "RELEASE_CHANNEL=${CHANNEL}" >> "$GITHUB_ENV"
           echo "RESOLVED_TV_APK_URL=${APK_URL}" >> "$GITHUB_ENV"
+          echo "RESOLVED_LINUX_HOST_URL=${LINUX_HOST_URL}" >> "$GITHUB_ENV"
+          echo "RESOLVED_RECEIVER_APK_URL=${RECEIVER_APK_URL}" >> "$GITHUB_ENV"
+          echo "RESOLVED_REMOTE_BASE_URL=${REMOTE_URL}" >> "$GITHUB_ENV"
           echo "WEB_ARCHIVE_NAME=${ARCHIVE_NAME}" >> "$GITHUB_ENV"
-          echo "Resolved Pages channel: ${CHANNEL} (cached=${USE_CACHED}, APK URL: ${APK_URL})"
+          echo "Resolved Pages channel: ${CHANNEL} (cached=${USE_CACHED}, APK URL: ${APK_URL}, Linux Host URL: ${LINUX_HOST_URL}, Receiver URL: ${RECEIVER_APK_URL})"
 
       - name: Setup Node
         if: env.USE_CACHED_STABLE != 'true'
@@ -206,18 +235,18 @@ jobs:
 
       - name: Set up Docker Buildx
         if: env.USE_CACHED_STABLE != 'true'
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build Godot Android Docker image
         if: env.USE_CACHED_STABLE != 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: docker/godot-android
           file: docker/godot-android/Dockerfile
           load: true
           tags: playhouse-godot-android:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=godot-android
+          cache-to: type=gha,scope=godot-android,mode=max
 
       - name: Download stripped Web export template (if available)
         if: env.USE_CACHED_STABLE != 'true'
@@ -239,7 +268,10 @@ jobs:
           PLAYHOUSE_FIREBASE_PROJECT_ID: ${{ vars.PLAYHOUSE_FIREBASE_PROJECT_ID || secrets.PLAYHOUSE_FIREBASE_PROJECT_ID || vars.VITE_FIREBASE_PROJECT_ID || secrets.VITE_FIREBASE_PROJECT_ID }}
           PLAYHOUSE_FIREBASE_AUTH_DOMAIN: ${{ vars.PLAYHOUSE_FIREBASE_AUTH_DOMAIN || secrets.PLAYHOUSE_FIREBASE_AUTH_DOMAIN || vars.VITE_FIREBASE_AUTH_DOMAIN || secrets.VITE_FIREBASE_AUTH_DOMAIN }}
           PLAYHOUSE_FIREBASE_APP_ID: ${{ vars.PLAYHOUSE_FIREBASE_APP_ID || secrets.PLAYHOUSE_FIREBASE_APP_ID || vars.VITE_FIREBASE_APP_ID || secrets.VITE_FIREBASE_APP_ID }}
-        run: ./docker/godot-android/build-web.sh
+          PLAYHOUSE_REMOTE_BASE_URL: ${{ env.RESOLVED_REMOTE_BASE_URL }}
+        run: |
+          chmod +x ./docker/godot-android/build-web.sh ./docker/godot-android/gdext-guard.sh
+          ./docker/godot-android/build-web.sh
 
       - name: Build production bundle
         if: env.USE_CACHED_STABLE != 'true'
@@ -249,6 +281,8 @@ jobs:
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID || secrets.VITE_FIREBASE_PROJECT_ID }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID || secrets.VITE_FIREBASE_APP_ID }}
           VITE_TV_APK_URL: ${{ env.RESOLVED_TV_APK_URL }}
+          VITE_LINUX_HOST_URL: ${{ env.RESOLVED_LINUX_HOST_URL }}
+          VITE_RECEIVER_APK_URL: ${{ env.RESOLVED_RECEIVER_APK_URL }}
         run: npm run build
 
       - name: Verify Godot Web bundle artifacts
@@ -300,19 +334,19 @@ jobs:
 
           if [ "$RELEASE_CHANNEL" = "stable" ]; then
             if [ "$USE_CACHED_STABLE" = "true" ]; then
-              gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-stable.tar.gz -D "$RUNNER_TEMP"
+              gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-stable.tar.gz -D "$RUNNER_TEMP" --clobber
               tar -xzf "$RUNNER_TEMP/web-stable.tar.gz" -C site
               echo "Loaded stable / site from pages-cache."
             else
               cp -a dist/. site/
             fi
-            if gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-dev.tar.gz -D "$RUNNER_TEMP" 2>/dev/null; then
+            if gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-dev.tar.gz -D "$RUNNER_TEMP" --clobber 2>/dev/null; then
               mkdir -p site/dev
               tar -xzf "$RUNNER_TEMP/web-dev.tar.gz" -C site/dev
               echo "Preserved existing /dev/ site from pages-cache."
             fi
           else
-            if gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-stable.tar.gz -D "$RUNNER_TEMP" 2>/dev/null; then
+            if gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-stable.tar.gz -D "$RUNNER_TEMP" --clobber 2>/dev/null; then
               tar -xzf "$RUNNER_TEMP/web-stable.tar.gz" -C site
               echo "Preserved existing stable / site from pages-cache."
             else

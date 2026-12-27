@@ -65,8 +65,8 @@ In your GitHub repository, open **Settings → Secrets and variables → Actions
 | `PLAYHOUSE_FIREBASE_PROJECT_ID` *(or `VITE_FIREBASE_PROJECT_ID`)* | `<project-id>` | Firebase project ID for Firestore `remote_rooms` |
 | `PLAYHOUSE_REMOTE_BASE_URL` | `https://<owner>.github.io/Playhouse/` | Base URL encoded in the TV QR code (defaults to `https://jokjabre.github.io/Playhouse/`) |
 | `VITE_TV_APK_URL` | `https://github.com/<owner>/<repo>/releases/latest/download/playhouse-tv.apk` | Overrides the **Android Standalone Host** APK download link in **Install Software** & Phone Remote |
-| `VITE_LINUX_HOST_URL` | `https://github.com/<owner>/<repo>/releases/latest/download/playhouse-host-linux-x86_64.tar.gz` | Overrides the **Linux PC Host** archive download link in **Install Software** (built by `build-pc-host.yml` on `host-v*` tags) |
-| `VITE_RECEIVER_APK_URL` | `https://github.com/<owner>/<repo>/releases/latest/download/playhouse-receiver.apk` | Overrides the thin 32/64-bit **Android Receiver** APK download link in **Install Software** & Phone Remote (built by `build-receiver-apk.yml` on `rx-v*` / `receiver-v*` tags) |
+| `VITE_LINUX_HOST_URL` | `https://github.com/<owner>/<repo>/releases/download/host-latest/playhouse-host-linux-x86_64.tar.gz` | Overrides the **Linux PC Host** archive download link in **Install Software** (built by `build-pc-host.yml` on `host-v*` tags and synced to `host-latest`) |
+| `VITE_RECEIVER_APK_URL` | `https://github.com/<owner>/<repo>/releases/download/receiver-latest/playhouse-receiver.apk` | Overrides the thin 32/64-bit **Android Receiver** APK download link in **Install Software** & Phone Remote (built by `build-receiver-apk.yml` on `rx-v*` / `receiver-v*` tags and synced to `receiver-latest`) |
 | `VITE_FIREBASE_AUTH_DOMAIN` | `<project>.firebaseapp.com` | Firebase Auth domain for the GitHub Pages web app |
 | `VITE_FIREBASE_APP_ID` | `1:...:web:...` | Firebase Web App ID for the GitHub Pages web app |
 

@@ -24,7 +24,12 @@ const KNOWN_ROOT_PREFIXES = [
   '.github/',
 ];
 
-const IGNORED_PATH_PREFIXES = ['public/godot/', 'tv-godot/.godot/', 'dist/'];
+const IGNORED_PATH_PREFIXES = [
+  'public/godot/',
+  'tv-godot/.godot/',
+  'tv-godot/gdext/playhouse_stream/bin/',
+  'dist/',
+];
 
 function listMarkdownFiles(dir, recursive = false) {
   const absDir = path.join(REPO_ROOT, dir);

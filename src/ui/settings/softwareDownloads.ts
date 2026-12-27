@@ -1,15 +1,15 @@
 const DEFAULT_LINUX_HOST_URL =
-  'https://github.com/JokJaBre/Playhouse/releases/latest/download/playhouse-host-linux-x86_64.tar.gz';
+  'https://github.com/JokJaBre/Playhouse/releases/download/host-latest/playhouse-host-linux-x86_64.tar.gz';
 const DEFAULT_TV_APK_URL =
   'https://github.com/JokJaBre/Playhouse/releases/latest/download/playhouse-tv.apk';
 const DEFAULT_RECEIVER_APK_URL =
-  'https://github.com/JokJaBre/Playhouse/releases/latest/download/playhouse-receiver.apk';
+  'https://github.com/JokJaBre/Playhouse/releases/download/receiver-latest/playhouse-receiver.apk';
 
 const TV_APP_UA_RE = /PlayhouseAndroidTV/i;
 const LEGACY_TV_LATEST_RE = /\/releases\/download\/tv-latest\//i;
 
 export const LINUX_HOST_RUN_COMMAND =
-  'tar -xzf playhouse-host-linux-x86_64.tar.gz && ./playhouse-host/playhouse-host --host-stream';
+  'tar -xzf playhouse-host-linux-x86_64.tar.gz && ./linux-host/run-playhouse-host.sh';
 
 export interface SoftwareDownloadInfo {
   url: string;
