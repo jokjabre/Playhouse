@@ -463,7 +463,7 @@ func _build_ui() -> void:
 	var phys_sec := _make_accordion_section(
 		"Physics Calibration",
 		ToyboxTheme.ACCENT_SKY,
-		true
+		false
 	)
 	add_child(phys_sec["panel"])
 	_populate_items(phys_sec["body"], PHYSICS_CALIBRATION_ITEMS)
@@ -471,7 +471,7 @@ func _build_ui() -> void:
 	var vis_sec := _make_accordion_section(
 		"Visual & Lighting Calibration",
 		ToyboxTheme.ACCENT_GRAPE,
-		true
+		false
 	)
 	add_child(vis_sec["panel"])
 	_populate_items(vis_sec["body"], VISUAL_CALIBRATION_ITEMS)
@@ -480,7 +480,7 @@ func _build_ui() -> void:
 	var nudge_sec := _make_accordion_section(
 		"Live Pack Nudge & Reset",
 		ToyboxTheme.ACCENT_TANGERINE,
-		true
+		false
 	)
 	add_child(nudge_sec["panel"])
 	_populate_nudge_and_reset(nudge_sec["body"])
@@ -581,18 +581,9 @@ func _add_slider_item(parent: VBoxContainer, spec: Dictionary) -> void:
 	var hint := str(spec.get("hint", ""))
 
 	var row := ToyboxWidgets.ToySliderRow.new(str(spec["label"]), min_v, max_v, step_v, def_v)
-	row.custom_minimum_size = Vector2(0.0, 38.0)
-	row.add_theme_constant_override("separation", 5)
-	row.title_label.custom_minimum_size = Vector2(138.0, 0.0)
-	row.title_label.add_theme_font_size_override("font_size", 13)
-	row.title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	ToyboxWidgets.ToyTooltip.attach(row.title_label, hint)
-	row.btn_minus.custom_minimum_size = Vector2(26.0, 28.0)
-	row.btn_plus.custom_minimum_size = Vector2(26.0, 28.0)
 	ToyboxWidgets.ToyTooltip.attach(row.slider, hint)
-	row.val_label.custom_minimum_size = Vector2(88.0, 0.0)
 	row.val_label.add_theme_font_size_override("font_size", 12)
-	row.val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.val_label.text = _format_value(fmt, def_v)
 
 	row.value_changed.connect(func(raw_v: float) -> void:

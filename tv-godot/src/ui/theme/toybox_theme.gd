@@ -21,6 +21,7 @@ static var _font_semibold_cache: Font = null
 static var _font_bold_cache: Font = null
 static var _font_extrabold_cache: Font = null
 static var _icon_cache: Dictionary = {}
+static var _slider_grabber_cache: Dictionary = {}
 static var _theme_cache: Theme = null
 
 static func _load_font_variation(weight: float) -> Font:
@@ -76,6 +77,71 @@ static func get_icon(icon_name: String) -> Texture2D:
 			_icon_cache[icon_name] = tex
 			return tex
 	return null
+
+static func make_slider_track_style(fill: Color, border: Color = BORDER_INK, height: float = 12.0, border_w: int = 2) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = border
+	sb.set_corner_radius_all(int(ceil(height * 0.5)))
+	sb.set_border_width_all(border_w)
+	sb.content_margin_left = 0.0
+	sb.content_margin_right = 0.0
+	sb.content_margin_top = height * 0.5
+	sb.content_margin_bottom = height * 0.5
+	return sb
+
+static func get_slider_grabber_icon(state: String = "normal") -> Texture2D:
+	if _slider_grabber_cache.has(state):
+		return _slider_grabber_cache[state]
+	var fill := Color.WHITE
+	var border := BORDER_INK
+	var ring := Color(0, 0, 0, 0)
+	var center_dot := ACCENT_SKY
+	if state == "highlight":
+		ring = Color(FOCUS_GOLD, 0.95)
+		center_dot = ACCENT_SKY.lightened(0.08)
+	elif state == "disabled":
+		fill = Color("#CBD5E1")
+		border = INK_MUTED
+		center_dot = INK_MUTED
+	var tex := _build_slider_grabber_texture(24, fill, border, center_dot, ring)
+	_slider_grabber_cache[state] = tex
+	return tex
+
+static func _build_slider_grabber_texture(
+	px: int,
+	fill: Color,
+	border: Color,
+	center_dot: Color,
+	ring: Color
+) -> ImageTexture:
+	var img := Image.create_empty(px, px, false, Image.FORMAT_RGBA8)
+	var c := (float(px) - 1.0) * 0.5
+	var outer_r := float(px) * 0.5 - 0.5
+	var ring_thick := 2.2 if ring.a > 0.0 else 0.0
+	var border_outer := outer_r - ring_thick
+	var border_inner := border_outer - 2.3
+	var dot_r := maxf(2.5, border_inner * 0.42)
+	for y in range(px):
+		for x in range(px):
+			var dx := float(x) - c
+			var dy := float(y) - c
+			var dist := sqrt(dx * dx + dy * dy)
+			var col := Color(0, 0, 0, 0)
+			if ring.a > 0.0:
+				var a_ring := clampf(outer_r - dist + 0.5, 0.0, 1.0)
+				col = Color(ring.r, ring.g, ring.b, ring.a * a_ring)
+			var a_border := clampf(border_outer - dist + 0.5, 0.0, 1.0)
+			if a_border > 0.0:
+				col = col.blend(Color(border.r, border.g, border.b, a_border))
+			var a_fill := clampf(border_inner - dist + 0.5, 0.0, 1.0)
+			if a_fill > 0.0:
+				col = col.blend(Color(fill.r, fill.g, fill.b, a_fill))
+			var a_dot := clampf(dot_r - dist + 0.5, 0.0, 1.0)
+			if a_dot > 0.0:
+				col = col.blend(Color(center_dot.r, center_dot.g, center_dot.b, a_dot))
+			img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
 
 static func make_panel_style(bg: Color = BG_CREAM, border: Color = BORDER_INK, radius: int = 18, border_w: int = 3, shadow_y: int = 5) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -150,6 +216,15 @@ static func create_theme() -> Theme:
 	
 	# CheckButton
 	t.set_color("font_color", "CheckButton", INK_DARK)
+	
+	# HSlider
+	t.set_stylebox("slider", "HSlider", make_slider_track_style(Color("#DCE6F2"), BORDER_INK, 12.0, 2))
+	t.set_stylebox("grabber_area", "HSlider", make_slider_track_style(ACCENT_SKY, BORDER_INK, 12.0, 2))
+	t.set_stylebox("grabber_area_highlight", "HSlider", make_slider_track_style(ACCENT_SKY.lightened(0.08), BORDER_INK, 12.0, 2))
+	t.set_icon("grabber", "HSlider", get_slider_grabber_icon("normal"))
+	t.set_icon("grabber_highlight", "HSlider", get_slider_grabber_icon("highlight"))
+	t.set_icon("grabber_disabled", "HSlider", get_slider_grabber_icon("disabled"))
+	t.set_constant("center_grabber", "HSlider", 0)
 	
 	_theme_cache = t
 	return t

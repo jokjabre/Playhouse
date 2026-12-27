@@ -1,7 +1,7 @@
 class_name DesignStudioDrawer extends Control
 ## Docked right-side (~480px) Bright Playful Toybox Design Studio drawer leaving
 ## the live 3D simulation clearly visible on the left. Hosts a single unified
-## ScrollContainer containing StudioTuningLabPanel (expanded by default),
+## ScrollContainer containing StudioTuningLabPanel (collapsed by default),
 ## StudioTrackEventSection (collapsed), and StudioCameraExtrasSection (collapsed),
 ## plus the Seed Bar, Save/Save As/JSON/Publish footer, and 175ms debounced
 ## structural scene rebuilds.

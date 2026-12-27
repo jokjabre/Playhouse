@@ -158,7 +158,7 @@ class ToyChip extends Button:
 		add_theme_color_override("font_focus_color", text_col)
 
 
-class ToySliderRow extends HBoxContainer:
+class ToySliderRow extends VBoxContainer:
 	signal value_changed(val: float)
 	
 	var title_label: Label
@@ -168,45 +168,83 @@ class ToySliderRow extends HBoxContainer:
 	var btn_plus: Button
 	
 	func _init(label_text: String, min_v: float, max_v: float, step_v: float, current_v: float) -> void:
-		add_theme_constant_override("separation", 12)
-		custom_minimum_size = Vector2(0, 50)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		add_theme_constant_override("separation", 3)
+		
+		var header_row := HBoxContainer.new()
+		header_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		header_row.add_theme_constant_override("separation", 8)
+		add_child(header_row)
 		
 		title_label = Label.new()
 		title_label.text = label_text
-		title_label.custom_minimum_size = Vector2(160, 0)
+		title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		title_label.add_theme_font_override("font", ToyboxTheme.get_font_semibold())
+		title_label.add_theme_font_size_override("font_size", 13)
 		title_label.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
-		add_child(title_label)
+		header_row.add_child(title_label)
 		
-		btn_minus = Button.new()
-		btn_minus.text = "-"
-		btn_minus.custom_minimum_size = Vector2(40, 40)
-		btn_minus.add_theme_stylebox_override("normal", ToyboxTheme.make_button_style(ToyboxTheme.INK_MUTED, ToyboxTheme.BORDER_INK, 12, 2))
-		btn_minus.pressed.connect(func(): slider.value -= step_v)
-		add_child(btn_minus)
+		val_label = Label.new()
+		val_label.text = str(current_v)
+		val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		val_label.size_flags_horizontal = Control.SIZE_SHRINK_END
+		val_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		val_label.add_theme_font_override("font", ToyboxTheme.get_font_bold())
+		val_label.add_theme_font_size_override("font_size", 13)
+		val_label.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
+		header_row.add_child(val_label)
+		
+		var control_row := HBoxContainer.new()
+		control_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		control_row.custom_minimum_size = Vector2(0.0, 32.0)
+		control_row.add_theme_constant_override("separation", 8)
+		add_child(control_row)
+		
+		btn_minus = _make_step_button("-", func() -> void: slider.value -= step_v)
+		control_row.add_child(btn_minus)
 		
 		slider = HSlider.new()
 		slider.min_value = min_v
 		slider.max_value = max_v
 		slider.step = step_v
 		slider.value = current_v
+		slider.custom_minimum_size = Vector2(0.0, 30.0)
 		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		slider.value_changed.connect(_on_slider_changed)
-		add_child(slider)
+		control_row.add_child(slider)
 		
-		btn_plus = Button.new()
-		btn_plus.text = "+"
-		btn_plus.custom_minimum_size = Vector2(40, 40)
-		btn_plus.add_theme_stylebox_override("normal", ToyboxTheme.make_button_style(ToyboxTheme.INK_MUTED, ToyboxTheme.BORDER_INK, 12, 2))
-		btn_plus.pressed.connect(func(): slider.value += step_v)
-		add_child(btn_plus)
-		
-		val_label = Label.new()
-		val_label.text = str(current_v)
-		val_label.custom_minimum_size = Vector2(60, 0)
-		val_label.add_theme_font_override("font", ToyboxTheme.get_font_bold())
-		val_label.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
-		add_child(val_label)
+		btn_plus = _make_step_button("+", func() -> void: slider.value += step_v)
+		control_row.add_child(btn_plus)
+	
+	static func _make_step_button(glyph: String, on_press: Callable) -> Button:
+		var btn := Button.new()
+		btn.text = glyph
+		btn.custom_minimum_size = Vector2(32.0, 30.0)
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		btn.add_theme_font_override("font", ToyboxTheme.get_font_extrabold())
+		btn.add_theme_font_size_override("font_size", 18)
+		btn.add_theme_stylebox_override("normal", _make_step_style(ToyboxTheme.INK_MUTED, false))
+		btn.add_theme_stylebox_override("hover", _make_step_style(ToyboxTheme.INK_MUTED.lightened(0.14), false))
+		btn.add_theme_stylebox_override("pressed", _make_step_style(ToyboxTheme.INK_MUTED, true))
+		btn.add_theme_stylebox_override("focus", ToyboxTheme.make_focus_style(8))
+		btn.add_theme_color_override("font_color", Color.WHITE)
+		btn.add_theme_color_override("font_hover_color", Color.WHITE)
+		btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+		btn.add_theme_color_override("font_focus_color", Color.WHITE)
+		btn.pressed.connect(on_press)
+		return btn
+	
+	static func _make_step_style(fill: Color, pressed: bool) -> StyleBoxFlat:
+		var sb := ToyboxTheme.make_button_style(fill, ToyboxTheme.BORDER_INK, 8, 2, pressed)
+		sb.set_border_width_all(2)
+		sb.content_margin_left = 0.0
+		sb.content_margin_right = 0.0
+		sb.content_margin_top = 0.0
+		sb.content_margin_bottom = 0.0
+		return sb
 	
 	func set_value_silent(val: float) -> void:
 		slider.set_block_signals(true)

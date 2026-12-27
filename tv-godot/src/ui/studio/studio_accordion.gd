@@ -80,21 +80,13 @@ static func make_compact_slider(
 	step_v: float,
 	current_v: float,
 	fmt: String,
-	title_width: float = 122.0,
-	val_width: float = 56.0,
-	row_height: float = 38.0
+	_title_width: float = 122.0,
+	_val_width: float = 56.0,
+	_row_height: float = 38.0
 ) -> ToyboxWidgets.ToySliderRow:
 	var row := ToyboxWidgets.ToySliderRow.new(label_text, min_v, max_v, step_v, current_v)
-	row.custom_minimum_size = Vector2(0.0, row_height)
-	row.add_theme_constant_override("separation", 6)
-	row.title_label.custom_minimum_size = Vector2(title_width, 0.0)
 	row.title_label.add_theme_font_size_override("font_size", 14)
-	row.title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	row.btn_minus.custom_minimum_size = Vector2(28.0, 30.0)
-	row.btn_plus.custom_minimum_size = Vector2(28.0, 30.0)
-	row.val_label.custom_minimum_size = Vector2(val_width, 0.0)
 	row.val_label.add_theme_font_size_override("font_size", 13)
-	row.val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.val_label.text = fmt % current_v
 	row.value_changed.connect(func(v: float) -> void:
 		row.val_label.text = fmt % v
