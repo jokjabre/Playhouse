@@ -442,9 +442,18 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	var water_floor_min_y: float = 0.0
 	if ctx.course != null and not ctx.course.is_endless() and ctx.course.splash_zone != null and ctx.course.splash_zone.water_level > -50.0:
 		water_floor_min_y = ctx.course.splash_zone.water_level + 2.2
+	var enclosed_deck_min_y: float = 0.0
+	if (
+		hints != null
+		and not hints.allow_outside_bounds
+		and not ctx.finale_camera_cue_active
+		and ctx.camera_mode != "hood"
+		and ctx.camera_mode != "custom"
+	):
+		enclosed_deck_min_y = _shared.cam_focus_pos.y + 1.8
 	if hints != null:
 		_target_pose.fov += hints.fov_offset_deg
-		var min_y: float = maxf(hints.min_cam_y, water_floor_min_y)
+		var min_y: float = maxf(maxf(hints.min_cam_y, water_floor_min_y), enclosed_deck_min_y)
 		var max_y: float = maxf(min_y, hints.max_cam_y)
 		if not is_endless:
 			_target_pose.cam.y = clampf(_target_pose.cam.y, min_y, max_y)
@@ -458,7 +467,7 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 
 	pose_out.position = dir.cam_pos
 	if hints != null:
-		var post_min_y: float = maxf(hints.min_cam_y, water_floor_min_y)
+		var post_min_y: float = maxf(maxf(hints.min_cam_y, water_floor_min_y), enclosed_deck_min_y)
 		var post_max_y: float = maxf(post_min_y, hints.max_cam_y)
 		if not is_endless:
 			pose_out.position.y = clampf(pose_out.position.y, post_min_y, post_max_y)

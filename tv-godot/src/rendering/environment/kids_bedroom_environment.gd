@@ -28,15 +28,15 @@ const INDOOR_AMBIENT_COLORS: Dictionary = {
 }
 
 const INDOOR_AMBIENT_ENERGIES: Dictionary = {
-	"day": 0.92,
-	"sunset": 0.72,
-	"night": 0.56,
+	"day": 0.64,
+	"sunset": 0.56,
+	"night": 0.50,
 }
 
 const WINDOW_SUN_ENERGIES: Dictionary = {
-	"day": 1.38,
-	"sunset": 1.45,
-	"night": 0.88,
+	"day": 1.48,
+	"sunset": 1.52,
+	"night": 0.92,
 }
 
 var _blueprint: LocationBlueprint.LocationSpatialBlueprint = null
@@ -274,7 +274,11 @@ func _ensure_scene_nodes() -> void:
 			inst.name = "Prop_%s" % str(obs_id)
 			inst.mesh = mesh_res
 			inst.material_override = mat
-			inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			inst.cast_shadow = (
+				GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				if (obs_id == "bed-mattress" or obs_id == "study-desk-top")
+				else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			)
 			add_child(inst)
 			_occludable_nodes[obs_id] = inst
 			_occludable_mats[obs_id] = mat

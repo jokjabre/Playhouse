@@ -438,7 +438,7 @@
         "id": "toy-plastic",
         "style": "mixed",
         "length": "medium",
-        "width": "wide",
+        "width": "medium",
         "elevation": "downhill",
         "trackConfig": {}
       },
@@ -453,6 +453,11 @@
       "toyBox": {
         "id": "rainbow-classic",
         "cameraMode": "auto"
+      },
+      "overrides": {
+        "track": {
+          "widthMeters": 6.4
+        }
       },
       "tags": ["day", "bedroom", "indoor", "rainbow", "shelf"],
       "thumbnailHint": {

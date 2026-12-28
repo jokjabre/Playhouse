@@ -81,76 +81,93 @@ static func build_routed_course(
 	cursor.s = 0.0
 	cursor.segment_index = 0
 
-	# 1. Straight launch pad (clamped so it stays clear inside the room).
-	var desired_launch: float = 18.0 if width_m <= 1.8 else (14.5 if width_m <= 3.5 else 12.0)
-	var launch_len: float = _compute_safe_launch_length(blueprint, start_pose, desired_launch, half_width)
-	var launch_seg := TrackGeometry.SegmentDef.make_straight(launch_len, -minf(0.8, maxf(0.0, start_pose.pos.y - blueprint.min_track_y - 0.5)))
-	TrackGeometry.append_segments_to_arrays(
-		cursor,
-		[launch_seg],
-		course.samples,
-		course.loops,
-		half_width,
-		max_bank_deg
-	)
-	var start_gate_s: float = clampf(launch_len - 0.8, 5.0, maxf(5.5, launch_len))
-
-	# 2. Build ordered waypoint sequence: launch end -> landmarks -> optional scenic mid-waypoint -> finish pad.
-	var current_pose := _Pose.make(cursor.pos, cursor.yaw)
-
-	for lm in landmarks:
-		var lm_entry := _Pose.make(lm.entry_pos, lm.entry_yaw)
-		_route_pose_to_pose(
-			blueprint, current_pose, lm_entry, half_width, rng, cursor, course.samples, 0
-		)
-		if not lm.required_segments.is_empty():
-			cursor.pos = lm.entry_pos
-			cursor.yaw = lm.entry_yaw
-			TrackGeometry.append_segments_to_arrays(
-				cursor, lm.required_segments, course.samples, course.loops, half_width, max_bank_deg
-			)
-			current_pose = _Pose.make(cursor.pos, cursor.yaw)
-		else:
-			var lm_exit := _Pose.make(lm.exit_pos, lm.exit_yaw)
-			if lm.entry_pos.distance_squared_to(lm.exit_pos) > 0.25:
-				_append_hermite_span(
-					lm_entry, lm_exit, half_width, cursor, course.samples, 0.0
-				)
-			current_pose = lm_exit
-
-	# Add 1-2 deterministic procedural scenic waypoints when room permits to keep seeds varied.
-	var scenic_points := _generate_scenic_waypoints(blueprint, current_pose, finale_pad, half_width, rng, style_id)
-	for sp in scenic_points:
-		_route_pose_to_pose(
-			blueprint, current_pose, sp, half_width, rng, cursor, course.samples, 0
-		)
-		current_pose = sp
-
-	# Multi-pass vertical indoor routing when a length budget requires longer runs (e.g. Pursuit 440m+).
-	var target_length: float = _compute_target_length(min_length, max_length, rng)
-	if target_length > 0.0:
-		current_pose = _append_multipass_length_loops(
+	var start_gate_s: float = 11.2
+	if KidsBedroomRoutes.handles_blueprint(blueprint):
+		start_gate_s = KidsBedroomRoutes.build_sprint_samples(
 			blueprint,
-			current_pose,
-			endcap_plan.approach_pose,
-			endcap_plan.total_len,
-			target_length,
+			finale_pad,
+			endcap_plan.approach_pose.pos,
+			endcap_plan.approach_pose.yaw,
 			half_width,
 			elevation_profile,
+			min_length,
+			max_length,
 			rng,
 			cursor,
-			course.samples
+			course.samples,
+			style_id
 		)
-
-	# 3. Smooth pre-approach alignment + endcap shaping docking cleanly onto finale_pad.
-	if endcap_plan.use_straight_approach:
-		current_pose = _route_pre_approach_lead_in(
-			blueprint, current_pose, endcap_plan.approach_pose, half_width, rng, cursor, course.samples
+	else:
+		# 1. Straight launch pad (clamped so it stays clear inside the room).
+		var desired_launch: float = 18.0 if width_m <= 1.8 else (14.5 if width_m <= 3.5 else 12.0)
+		var launch_len: float = _compute_safe_launch_length(blueprint, start_pose, desired_launch, half_width)
+		var launch_seg := TrackGeometry.SegmentDef.make_straight(launch_len, -minf(0.8, maxf(0.0, start_pose.pos.y - blueprint.min_track_y - 0.5)))
+		TrackGeometry.append_segments_to_arrays(
+			cursor,
+			[launch_seg],
+			course.samples,
+			course.loops,
+			half_width,
+			max_bank_deg
 		)
+		start_gate_s = clampf(launch_len - 0.8, 5.0, maxf(5.5, launch_len))
 
-	_route_pose_to_pose(
-		blueprint, current_pose, endcap_plan.approach_pose, half_width, rng, cursor, course.samples, 0
-	)
+		# 2. Build ordered waypoint sequence: launch end -> landmarks -> optional scenic mid-waypoint -> finish pad.
+		var current_pose := _Pose.make(cursor.pos, cursor.yaw)
+
+		for lm in landmarks:
+			var lm_entry := _Pose.make(lm.entry_pos, lm.entry_yaw)
+			_route_pose_to_pose(
+				blueprint, current_pose, lm_entry, half_width, rng, cursor, course.samples, 0
+			)
+			if not lm.required_segments.is_empty():
+				cursor.pos = lm.entry_pos
+				cursor.yaw = lm.entry_yaw
+				TrackGeometry.append_segments_to_arrays(
+					cursor, lm.required_segments, course.samples, course.loops, half_width, max_bank_deg
+				)
+				current_pose = _Pose.make(cursor.pos, cursor.yaw)
+			else:
+				var lm_exit := _Pose.make(lm.exit_pos, lm.exit_yaw)
+				if lm.entry_pos.distance_squared_to(lm.exit_pos) > 0.25:
+					_append_hermite_span(
+						lm_entry, lm_exit, half_width, cursor, course.samples, 0.0
+					)
+				current_pose = lm_exit
+
+		# Add 1-2 deterministic procedural scenic waypoints when room permits to keep seeds varied.
+		var scenic_points := _generate_scenic_waypoints(blueprint, current_pose, finale_pad, half_width, rng, style_id)
+		for sp in scenic_points:
+			_route_pose_to_pose(
+				blueprint, current_pose, sp, half_width, rng, cursor, course.samples, 0
+			)
+			current_pose = sp
+
+		# Multi-pass vertical indoor routing when a length budget requires longer runs (e.g. Pursuit 440m+).
+		var target_length: float = _compute_target_length(min_length, max_length, rng)
+		if target_length > 0.0:
+			current_pose = _append_multipass_length_loops(
+				blueprint,
+				current_pose,
+				endcap_plan.approach_pose,
+				endcap_plan.total_len,
+				target_length,
+				half_width,
+				elevation_profile,
+				rng,
+				cursor,
+				course.samples
+			)
+
+		# 3. Smooth pre-approach alignment + endcap shaping docking cleanly onto finale_pad.
+		if endcap_plan.use_straight_approach:
+			current_pose = _route_pre_approach_lead_in(
+				blueprint, current_pose, endcap_plan.approach_pose, half_width, rng, cursor, course.samples
+			)
+
+		_route_pose_to_pose(
+			blueprint, current_pose, endcap_plan.approach_pose, half_width, rng, cursor, course.samples, 0
+		)
 
 	if not endcap_plan.segments.is_empty():
 		cursor.pos = endcap_plan.approach_pose.pos
@@ -363,7 +380,7 @@ static func _build_endcap_plan(
 		return plan
 
 	if endcap.endcap_kind == FinaleTypes.ENDCAP_RUNWAY:
-		var desired_runway: float = clampf(endcap.approach_length, 10.0, 16.0)
+		var desired_runway: float = 6.0 if bp.is_enclosed else clampf(endcap.approach_length, 10.0, 16.0)
 		var runway_len: float = _compute_safe_reverse_len(bp, finale_pad.entry_pos, back_dir, desired_runway, half_width)
 		if runway_len >= 4.0:
 			var runway_start := finale_pad.entry_pos + back_dir * runway_len
@@ -386,7 +403,8 @@ static func _build_endcap_plan(
 
 		const CHUTE_DESIRED_LEN: float = 12.0
 		const CHUTE_SLOPE: float = 0.22
-		var chute_len: float = _compute_safe_reverse_len(bp, dock_pos, back_dir, CHUTE_DESIRED_LEN, half_width, CHUTE_SLOPE)
+		var desired_chute: float = 6.0 if bp.is_enclosed else CHUTE_DESIRED_LEN
+		var chute_len: float = _compute_safe_reverse_len(bp, dock_pos, back_dir, desired_chute, half_width, CHUTE_SLOPE)
 		if chute_len >= 4.0:
 			var max_start_y: float = minf(bp.world_bounds.position.y + bp.world_bounds.size.y - CLEARANCE_HEIGHT_M - 0.5, bp.max_track_y - 2.0)
 			var start_y: float = clampf(dock_pos.y + chute_len * CHUTE_SLOPE, dock_pos.y, max_start_y)
@@ -921,13 +939,24 @@ static func _append_clamped_clear_span(
 		var u: float = float(i) / float(steps)
 		var pt := _eval_hermite(p0.pos, m0, p1.pos, m1, u)
 		if i > 0 and i < steps:
+			var orig_pt := pt
 			pt = _clamp_to_safe_point(bp, pt, half_width)
 			pt = _nudge_clear_of_obstacles(bp, pt, half_width)
 			pt = _clamp_to_safe_point(bp, pt, half_width)
+			# Prevent adjacent samples from snapping to opposite sides of wide furniture.
+			var prev_pt := raw_pts[i - 1]
+			var step_vec := pt - prev_pt
+			var max_step: float = maxf(1.8, SAMPLE_SPACING_M * 2.8)
+			if step_vec.length() > max_step:
+				var kept := prev_pt + step_vec.normalized() * max_step
+				if bp.is_point_clear(kept, half_width, CLEARANCE_HEIGHT_M):
+					pt = kept
+				else:
+					pt = _clamp_to_safe_point(bp, prev_pt.lerp(orig_pt, 0.25), half_width)
 		raw_pts[i] = pt
 
-	# One light Laplacian smoothing pass on interior points (accepting only if still clear)
-	for _pass in range(2):
+	# Smooth interior points to suppress zigzags while staying clear of obstacles.
+	for _pass in range(4):
 		for i in range(1, steps):
 			var smoothed := (raw_pts[i - 1] + raw_pts[i] * 2.0 + raw_pts[i + 1]) * 0.25
 			if bp.is_point_clear(smoothed, half_width, CLEARANCE_HEIGHT_M):

@@ -283,6 +283,39 @@ func set_scene_combo(combo_dict: Dictionary) -> bool:
 				active_scene.track_style_id = clean_style
 				changed = true
 
+	var raw_elev: Variant = SceneLoader._pick(combo_dict, "elevation", "elevationProfile", null)
+	if raw_elev is String:
+		var clean_elev := SceneLoader._to_clean_string(raw_elev, "", 24)
+		if not clean_elev.is_empty() and (clean_elev == "any" or scene_catalog.has_elevation(clean_elev)):
+			has_valid_key = true
+			if active_scene.elevation != clean_elev:
+				active_scene.elevation = clean_elev
+				if active_scene.custom_track != null:
+					active_scene.custom_track.elevation_profile = clean_elev
+				changed = true
+
+	var raw_len: Variant = SceneLoader._pick(combo_dict, "length", "lengthBucketId", null)
+	if raw_len is String:
+		var clean_len := SceneLoader._to_clean_string(raw_len, "", 24)
+		if not clean_len.is_empty() and scene_catalog.has_length_bucket(clean_len):
+			has_valid_key = true
+			if active_scene.length_bucket_id != clean_len:
+				active_scene.length_bucket_id = clean_len
+				if active_scene.overrides.has("track") and active_scene.overrides["track"] is Dictionary:
+					(active_scene.overrides["track"] as Dictionary).erase("lengthMeters")
+				changed = true
+
+	var raw_width: Variant = SceneLoader._pick(combo_dict, "width", "widthBucketId", null)
+	if raw_width is String:
+		var clean_width := SceneLoader._to_clean_string(raw_width, "", 24)
+		if not clean_width.is_empty() and scene_catalog.has_width_bucket(clean_width):
+			has_valid_key = true
+			if active_scene.width_bucket_id != clean_width:
+				active_scene.width_bucket_id = clean_width
+				if active_scene.overrides.has("track") and active_scene.overrides["track"] is Dictionary:
+					(active_scene.overrides["track"] as Dictionary).erase("widthMeters")
+				changed = true
+
 	var raw_track_cfg: Variant = SceneLoader._pick(combo_dict, "trackConfig", "track_config", null)
 	if raw_track_cfg is Dictionary:
 		has_valid_key = true

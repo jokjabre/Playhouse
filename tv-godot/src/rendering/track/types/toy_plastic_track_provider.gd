@@ -914,12 +914,41 @@ static func _collect_chunk_props(
 				)
 				var top_y: float = deck_center.y - FLOOR_THICKNESS - 0.28
 				if not pier_blocked and top_y >= base_floor_y + 0.35:
+					pier_blocked = _is_pier_column_blocked_by_lower_deck(
+						deck_center, top_y, base_floor_y, course, ps
+					)
+				if not pier_blocked and top_y >= base_floor_y + 0.35:
 					var total_h: float = top_y - pier_foot_y
 					var col_pos := Vector3(deck_center.x, top_y - total_h * 0.5, deck_center.z)
 					piers.append_item(Transform3D(Basis.from_scale(Vector3(1.0, total_h, 1.0)), col_pos), Color("#4E739E"), true)
 					if foam != null:
 						foam.append_item(Transform3D(Basis.IDENTITY, Vector3(deck_center.x, base_floor_y + 0.06, deck_center.z)))
 			ps += PIER_SPACING_M
+
+
+static func _is_pier_column_blocked_by_lower_deck(
+	deck_center: Vector3,
+	top_y: float,
+	floor_y: float,
+	course: SimTypes.TrackCourseData,
+	self_s: float
+) -> bool:
+	if course == null or course.samples.is_empty():
+		return false
+	var all_samples: Array[SimTypes.TrackSampleData] = course.samples
+	var n: int = all_samples.size()
+	for i in range(0, n, 2):
+		var smp := all_samples[i]
+		if absf(smp.s - self_s) < 10.0:
+			continue
+		if smp.is_gap or smp.pos.y >= top_y - 0.05 or smp.pos.y <= floor_y - 0.6:
+			continue
+		var dx: float = deck_center.x - smp.pos.x
+		var dz: float = deck_center.z - smp.pos.z
+		var max_r: float = absf(smp.width_offset) + smp.half_width + 1.35
+		if dx * dx + dz * dz <= max_r * max_r:
+			return true
+	return false
 
 
 static func build_pylon_clip_mesh(hw: float) -> ArrayMesh:

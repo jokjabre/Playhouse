@@ -22,6 +22,7 @@ const ROW_IDEAL_SPEEDS: Array[float] = [18.5, 22.5, 27.0, 32.0]
 ## Zero-GC fixed-size ownership table for slots 0..15 (stores racer id or empty string).
 var _slot_owners: PackedStringArray = PackedStringArray()
 var _overflow_slot_cursor: int = 0
+var _confetti_phase_fired: int = 0
 
 
 func _init() -> void:
@@ -72,6 +73,7 @@ func get_endcap_spec(_binding: String = FinaleTypes.BINDING_ADAPTIVE) -> FinaleT
 func prepare_round(ctx: FinaleTypes.FinaleRuntimeContext) -> void:
 	super.prepare_round(ctx)
 	_reset_slot_owners()
+	_confetti_phase_fired = 0
 	if ctx != null:
 		for i in range(ctx.racers.size()):
 			var r := ctx.racers[i] as StartingGrid.GridRacerState
@@ -462,7 +464,7 @@ func step_post_finale_racer(
 		)
 		var portal_clearance: float = clampf(SHELF_DEPTH_M * 0.85, 2.2, 3.2)
 		var height_gain: float = maxf(0.0, racer.finale_target_pos.y - racer.finale_start_pos.y)
-		var apex_h: float = maxf(2.4, height_gain * 0.52 + 2.2)
+		var apex_h: float = maxf(3.0, height_gain * 0.56 + 2.8)
 
 		# Approach strictly through the open shelf front above the plinth apron lip so cars never pierce beneath.
 		var next_pos: Vector3 = KinematicArcHelper.evaluate_front_entry_slot_arc(
@@ -475,8 +477,9 @@ func step_post_finale_racer(
 			t
 		)
 		# Guard against sub-lip dip while transitioning across the shelf entry apron.
-		var shelf_lip_y: float = (pad.floor_y + 1.01) if pad != null else (racer.finale_target_pos.y - 0.24)
-		var min_floor_clearance: float = lerpf(racer.finale_start_pos.y, shelf_lip_y + 0.12, smoothstep(0.15, 0.72, t))
+		var shelf_lip_y: float = (pad.floor_y + 1.25) if pad != null else (racer.finale_target_pos.y)
+		var launch_floor_y: float = maxf(racer.finale_start_pos.y, shelf_lip_y - 0.15)
+		var min_floor_clearance: float = lerpf(launch_floor_y, shelf_lip_y + 0.25, smoothstep(0.08, 0.65, t))
 		if next_pos.y < min_floor_clearance:
 			next_pos.y = min_floor_clearance
 		racer.pos = next_pos
@@ -783,18 +786,31 @@ func step_round_completion(ctx: FinaleTypes.FinaleRuntimeContext) -> void:
 		ctx.camera_cue_pos = pad_center - pad_fwd * 18.0 + pad_right * 8.6 + Vector3(0.0, 5.0, 0.0)
 		ctx.camera_cue_fov = 46.0
 
+	var any_settled: bool = false
+	for i in range(ctx.racers.size()):
+		var rs := ctx.racers[i] as StartingGrid.GridRacerState
+		if rs != null and rs.crossed_finale and rs.finale_settled:
+			any_settled = true
+			break
+
 	if ctx.finale_hold_timer == 0.0:
 		var leader := find_leading_racer(ctx.racers)
 		ctx.just_triggered_fanfare = true
-		ctx.just_triggered_confetti = true
 		ctx.stage_transition_banner = "Display Shelf Filled! %s Claims Slot #1!" % (
 			leader.name if leader != null else "Leader"
 		)
 
 	var safe_dt: float = maxf(0.0, ctx.dt)
+	var prev_all_finished_hold: float = ctx.all_finished_hold_timer
 	ctx.finale_hold_timer += safe_dt if show_finale_cam else (safe_dt * 0.35)
+	if any_settled and _confetti_phase_fired == 0:
+		ctx.just_triggered_confetti = true
+		_confetti_phase_fired = 1
 	if all_settled:
 		ctx.all_finished_hold_timer += safe_dt
+		if prev_all_finished_hold == 0.0 and _confetti_phase_fired < 2:
+			ctx.just_triggered_confetti = true
+			_confetti_phase_fired = 2
 
 	if ctx.all_finished_hold_timer >= SCRIPTED_HOLD_AFTER_SETTLE_SEC or ctx.finale_hold_timer >= SCRIPTED_SAFETY_CAP_SEC:
 		ctx.finale_reported = true

@@ -44,8 +44,8 @@ const STUDY_DESK_LEG_HALF: Vector3 = Vector3(1.0, 5.5, 8.0)
 const STUDY_DESK_PEDESTAL_CENTER: Vector3 = Vector3(39.5, 5.5, -28.0)
 const STUDY_DESK_PEDESTAL_HALF: Vector3 = Vector3(4.5, 5.5, 8.0)
 
-const STUDY_CHAIR_CENTER: Vector3 = Vector3(9.5, 6.75, -10.5)
-const STUDY_CHAIR_HALF: Vector3 = Vector3(3.5, 6.75, 3.5)
+const STUDY_CHAIR_CENTER: Vector3 = Vector3(34.0, 6.75, -14.5)
+const STUDY_CHAIR_HALF: Vector3 = Vector3(3.2, 6.75, 3.2)
 
 const BOOKSHELF_UNIT_CENTER: Vector3 = Vector3(42.5, 14.0, -10.0)
 const BOOKSHELF_UNIT_HALF: Vector3 = Vector3(4.5, 14.0, 8.0)
@@ -59,10 +59,10 @@ const TOY_CHEST_HALF: Vector3 = Vector3(10.0, 4.25, 5.0)
 const COLLECTOR_SHELF_WALL_CENTER: Vector3 = Vector3(44.15, 10.95, 14.0)
 const COLLECTOR_SHELF_WALL_HALF: Vector3 = Vector3(3.65, 6.55, 9.5)
 
-const FLOOR_BLOCKS_A_CENTER: Vector3 = Vector3(-10.0, 2.8, 12.0)
+const FLOOR_BLOCKS_A_CENTER: Vector3 = Vector3(-41.0, 2.8, 33.5)
 const FLOOR_BLOCKS_A_HALF: Vector3 = Vector3(2.5, 2.8, 2.5)
 
-const FLOOR_BLOCKS_B_CENTER: Vector3 = Vector3(12.0, 3.0, -2.0)
+const FLOOR_BLOCKS_B_CENTER: Vector3 = Vector3(-24.5, 3.0, -33.5)
 const FLOOR_BLOCKS_B_RADIUS: float = 2.4
 const FLOOR_BLOCKS_B_HALF_HEIGHT: float = 3.0
 

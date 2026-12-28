@@ -366,3 +366,120 @@ func _test_kids_bedroom_routing_and_circuits(assert_fn: Callable) -> void:
 		circuit != null and circuit.finale_pad != null and circuit.finale_pad.id == KidsBedroomBlueprint.PAD_NATIVE_SHELF_ID,
 		"kids-bedroom circuit shelf-slot targets bedroom-native-shelf-pad"
 	)
+
+	# 5. Smoothness & zero same-level self-overlap regression invariants at medium width (6.4m)
+	var medium_w: float = 6.4
+	var smooth_ok: bool = true
+	var smooth_err: String = ""
+	for seed_val in [77, 101, 202, 303, 404]:
+		var dh_med := TrackRouter.build_routed_course(
+			bp, "mixed", medium_w, seed_val, "kb-dh-med-%d" % seed_val, "KB", "", "medium",
+			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 220.0, 360.0, "downhill", "shelf-slot"
+		)
+		smooth_err = _check_kids_bedroom_route_invariants("dh_shelf[%d]" % seed_val, dh_med, bp, medium_w)
+		if not smooth_err.is_empty():
+			smooth_ok = false
+			break
+	if smooth_ok:
+		var flat_med := TrackRouter.build_routed_course(
+			bp, "mixed", medium_w, 77, "kb-flat-med", "KB", "", "medium",
+			photo_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 180.0, 320.0, "flat", "photoshoot-stop"
+		)
+		smooth_err = _check_kids_bedroom_route_invariants("flat_photo[77]", flat_med, bp, medium_w)
+		smooth_ok = smooth_err.is_empty()
+	if smooth_ok:
+		var long_photo_med := TrackRouter.build_routed_course(
+			bp, "mixed", medium_w, 77, "kb-lp-photo", "KB", "", "long",
+			photo_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 440.0, 620.0, "rolling", "photoshoot-stop"
+		)
+		smooth_err = _check_kids_bedroom_route_invariants("long_photo[77]", long_photo_med, bp, medium_w)
+		smooth_ok = smooth_err.is_empty()
+	if smooth_ok:
+		var long_shelf_med := TrackRouter.build_routed_course(
+			bp, "mixed", medium_w, 77, "kb-lp-shelf", "KB", "", "long",
+			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 440.0, 620.0, "downhill", "shelf-slot"
+		)
+		smooth_err = _check_kids_bedroom_route_invariants("long_shelf[77]", long_shelf_med, bp, medium_w)
+		smooth_ok = smooth_err.is_empty()
+	assert_fn.call(
+		smooth_ok,
+		"kids-bedroom 6.4m routes have zero teleports, zero kinks, zero obstacle hits, and zero same-level overlaps (%s)" % smooth_err
+	)
+
+	# 6. Elevation & seed variety invariants even when native shelf-slot finale is selected
+	var flat_shelf_starts: Dictionary = {}
+	var flat_shelf_ok: bool = true
+	var flat_shelf_err: String = ""
+	for seed_val in [1, 7, 13, 42, 77, 101]:
+		var fs := TrackRouter.build_routed_course(
+			bp, "mixed", medium_w, seed_val, "kb-flat-shelf-%d" % seed_val, "KB Flat", "", "medium",
+			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 240.0, 440.0, "flat", "shelf-slot"
+		)
+		var inv_err := _check_kids_bedroom_route_invariants("flat_shelf[%d]" % seed_val, fs, bp, medium_w)
+		if not inv_err.is_empty():
+			flat_shelf_ok = false
+			flat_shelf_err = inv_err
+			break
+		var s0: Vector3 = fs.samples[0].pos
+		if s0.y >= 3.5:
+			flat_shelf_ok = false
+			flat_shelf_err = "flat_shelf[%d] start not grounded (y=%.2f)" % [seed_val, s0.y]
+			break
+		flat_shelf_starts["%d,%d" % [int(round(s0.x)), int(round(s0.z))]] = true
+	assert_fn.call(
+		flat_shelf_ok and flat_shelf_starts.size() >= 2,
+		"kids-bedroom flat + shelf-slot stays grounded and varies across seeds (starts=%d %s)" % [flat_shelf_starts.size(), flat_shelf_err]
+	)
+
+	var roll_shelf := TrackRouter.build_routed_course(
+		bp, "hill-jumps", medium_w, 77, "kb-roll-shelf", "KB Roll", "", "medium",
+		shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 240.0, 440.0, "rolling", "shelf-slot"
+	)
+	var roll_max_y: float = -10.0
+	for smp in roll_shelf.samples:
+		roll_max_y = maxf(roll_max_y, smp.pos.y)
+	assert_fn.call(
+		_check_kids_bedroom_route_invariants("roll_shelf[77]", roll_shelf, bp, medium_w).is_empty()
+		and roll_shelf.samples[0].pos.y < 3.5
+		and roll_max_y >= 6.5,
+		"kids-bedroom rolling + shelf-slot starts grounded and creates hills (max_y=%.2f)" % roll_max_y
+	)
+
+
+func _check_kids_bedroom_route_invariants(
+	label: String,
+	course: SimTypes.TrackCourseData,
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	track_width: float
+) -> String:
+	if course == null or course.samples.size() < 24:
+		return "%s produced too few samples" % label
+	var min_p := bp.world_bounds.position
+	var max_p := bp.world_bounds.position + bp.world_bounds.size
+	var smps := course.samples
+	var n: int = smps.size()
+	for i in range(n):
+		var p: Vector3 = smps[i].pos
+		if p.x < min_p.x or p.x > max_p.x or p.y < min_p.y or p.y > max_p.y or p.z < min_p.z or p.z > max_p.z:
+			return "%s sample %d out of bounds %s" % [label, i, str(p)]
+		for obs in bp.obstacles:
+			if obs.contains_point(p, 0.0, 0.0, 0.0):
+				return "%s sample %d hit obstacle %s" % [label, i, obs.id]
+		if i > 0:
+			var d: float = smps[i - 1].pos.distance_to(p)
+			if d > 1.2:
+				return "%s teleport step %.2fm at i=%d" % [label, d, i]
+			var t0 := Vector2(smps[i - 1].tangent.x, smps[i - 1].tangent.z)
+			var t1 := Vector2(smps[i].tangent.x, smps[i].tangent.z)
+			if t0.length() > 0.01 and t1.length() > 0.01:
+				var ang: float = absf(acos(clampf(t0.normalized().dot(t1.normalized()), -1.0, 1.0)))
+				if ang > 0.25:
+					return "%s kink %.3frad at i=%d" % [label, ang, i]
+	for i in range(n):
+		for j in range(i + 24, n):
+			var dx: float = smps[i].pos.x - smps[j].pos.x
+			var dz: float = smps[i].pos.z - smps[j].pos.z
+			var hdist: float = sqrt(dx * dx + dz * dz)
+			if hdist < (track_width + 1.0) and absf(smps[i].pos.y - smps[j].pos.y) < 3.5:
+				return "%s self-overlap i=%d vs j=%d (h=%.2f dy=%.2f)" % [label, i, j, hdist, absf(smps[i].pos.y - smps[j].pos.y)]
+	return ""

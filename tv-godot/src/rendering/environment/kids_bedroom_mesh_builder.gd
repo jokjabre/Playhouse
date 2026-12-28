@@ -4,18 +4,18 @@ class_name KidsBedroomMeshBuilder extends RefCounted
 ## furniture, window aperture, and the permanent East-wall Collector Shelf match
 ## collision volumes and ScriptedSlotFinale.compute_slot_transform() 1:1.
 
-# Palette anchors (slightly lower saturation than cars so racers always pop first)
-const COL_WALL_CREAM := Color(0.957, 0.922, 0.863)
-const COL_WALL_ACCENT := Color(0.895, 0.855, 0.790)
-const COL_TRIM_WHITE := Color(0.980, 0.969, 0.941)
-const COL_CEILING := Color(0.975, 0.960, 0.930)
-const COL_FLOOR_OAK_A := Color(0.769, 0.545, 0.329)
-const COL_FLOOR_OAK_B := Color(0.720, 0.498, 0.295)
-const COL_FLOOR_OAK_C := Color(0.805, 0.585, 0.365)
-const COL_RUG_BLUE := Color(0.231, 0.510, 0.769)
-const COL_RUG_GOLD := Color(0.910, 0.659, 0.220)
-const COL_RUG_CORAL := Color(0.851, 0.357, 0.263)
-const COL_RUG_CREAM := Color(0.950, 0.925, 0.870)
+# Palette anchors (slightly lower saturation & deeper value than track/cars so racers always pop first)
+const COL_WALL_CREAM := Color(0.845, 0.795, 0.725)
+const COL_WALL_ACCENT := Color(0.755, 0.710, 0.650)
+const COL_TRIM_WHITE := Color(0.910, 0.890, 0.855)
+const COL_CEILING := Color(0.865, 0.845, 0.810)
+const COL_FLOOR_OAK_A := Color(0.625, 0.425, 0.250)
+const COL_FLOOR_OAK_B := Color(0.575, 0.382, 0.222)
+const COL_FLOOR_OAK_C := Color(0.665, 0.460, 0.278)
+const COL_RUG_BLUE := Color(0.185, 0.415, 0.640)
+const COL_RUG_GOLD := Color(0.785, 0.555, 0.180)
+const COL_RUG_CORAL := Color(0.725, 0.295, 0.215)
+const COL_RUG_CREAM := Color(0.825, 0.785, 0.720)
 
 const COL_BIRCH := Color(0.855, 0.725, 0.555)
 const COL_BIRCH_DARK := Color(0.690, 0.560, 0.400)
@@ -323,8 +323,6 @@ static func build_occludable_furniture_meshes() -> Dictionary:
 		"study-desk-top": _build_study_desk_mesh(),
 		"study-chair": _build_study_chair_mesh(),
 		"bookshelf-unit": _build_bookshelf_mesh(),
-		"floor-blocks-a": _build_floor_blocks_a_mesh(),
-		"floor-blocks-b": _build_floor_blocks_b_mesh(),
 	}
 
 
@@ -385,18 +383,20 @@ static func _build_study_desk_mesh() -> ArrayMesh:
 		_append_box(st, Vector3(pc.x, dy, pc.z + ps.z * 0.5 + 0.16), Vector3(ps.x - 1.2, 2.5, 0.35), COL_WALL_CREAM)
 		_append_box(st, Vector3(pc.x, dy, pc.z + ps.z * 0.5 + 0.45), Vector3(1.8, 0.45, 0.35), COL_BIRCH_DARK)
 
-	# Desk surface props (monitor, stacked books, pencil cup) above desktop y = 13.0
+	# Desk surface props (monitor, stacked books, pencil cup) tucked along the back north edge
+	# (Z <= -33.4) so the downhill starting lane along Z = -28.0 stays completely clear.
 	var top_y: float = tc.y + KidsBedroomBlueprint.STUDY_DESK_TOP_HALF.y
-	_append_box(st, Vector3(tc.x + 2.0, top_y + 0.35, tc.z - 2.6), Vector3(4.5, 0.7, 3.0), COL_DARK_METAL)
-	_append_box(st, Vector3(tc.x + 2.0, top_y + 2.0, tc.z - 3.2), Vector3(1.1, 2.8, 0.9), COL_DARK_METAL)
-	_append_box(st, Vector3(tc.x + 2.0, top_y + 5.2, tc.z - 3.0), Vector3(10.5, 6.2, 0.9), COL_DARK_METAL)
-	_append_box(st, Vector3(tc.x + 2.0, top_y + 5.2, tc.z - 2.48), Vector3(9.4, 5.2, 0.15), COL_MONITOR_SCREEN)
-	# Colorful book stack
-	_append_box(st, Vector3(tc.x - 9.0, top_y + 0.6, tc.z - 1.5), Vector3(4.8, 1.2, 3.6), Color(0.84, 0.31, 0.27))
-	_append_box(st, Vector3(tc.x - 8.7, top_y + 1.65, tc.z - 1.3), Vector3(4.2, 0.9, 3.2), Color(0.24, 0.52, 0.78))
-	_append_box(st, Vector3(tc.x - 9.2, top_y + 2.45, tc.z - 1.6), Vector3(3.6, 0.7, 2.8), Color(0.92, 0.71, 0.22))
-	# Pencil cup
-	_append_box(st, Vector3(tc.x + 11.0, top_y + 1.2, tc.z + 1.0), Vector3(1.8, 2.4, 1.8), Color(0.32, 0.68, 0.58))
+	var back_z: float = tc.z - 6.5
+	_append_box(st, Vector3(tc.x + 1.5, top_y + 0.35, back_z + 0.1), Vector3(4.5, 0.7, 1.8), COL_DARK_METAL)
+	_append_box(st, Vector3(tc.x + 1.5, top_y + 2.0, back_z - 0.1), Vector3(1.1, 2.8, 0.8), COL_DARK_METAL)
+	_append_box(st, Vector3(tc.x + 1.5, top_y + 5.2, back_z - 0.1), Vector3(10.5, 6.2, 0.8), COL_DARK_METAL)
+	_append_box(st, Vector3(tc.x + 1.5, top_y + 5.2, back_z + 0.35), Vector3(9.4, 5.2, 0.15), COL_MONITOR_SCREEN)
+	# Colorful book stack tucked at back-left corner
+	_append_box(st, Vector3(tc.x - 11.2, top_y + 0.6, back_z + 0.1), Vector3(4.4, 1.2, 2.2), Color(0.84, 0.31, 0.27))
+	_append_box(st, Vector3(tc.x - 10.9, top_y + 1.65, back_z + 0.05), Vector3(3.9, 0.9, 2.0), Color(0.24, 0.52, 0.78))
+	_append_box(st, Vector3(tc.x - 11.4, top_y + 2.45, back_z + 0.0), Vector3(3.4, 0.7, 1.8), Color(0.92, 0.71, 0.22))
+	# Pencil cup tucked at back-right corner
+	_append_box(st, Vector3(tc.x + 12.8, top_y + 1.2, back_z + 0.3), Vector3(1.6, 2.4, 1.6), Color(0.32, 0.68, 0.58))
 
 	return st.commit()
 
@@ -457,10 +457,7 @@ static func _build_bookshelf_mesh() -> ArrayMesh:
 	return st.commit()
 
 
-static func _build_floor_blocks_a_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
+static func _append_floor_blocks_a(st: SurfaceTool) -> void:
 	var c: Vector3 = KidsBedroomBlueprint.FLOOR_BLOCKS_A_CENTER
 	var colors: Array[Color] = [
 		Color(0.88, 0.34, 0.28),
@@ -474,13 +471,8 @@ static func _build_floor_blocks_a_mesh() -> ArrayMesh:
 	_append_oriented_box(st, Vector3(c.x + 0.9, 1.05, c.z + 1.1), Vector3(2.1, 2.1, 2.1), colors[2], Basis(Vector3.UP, 0.45))
 	_append_oriented_box(st, Vector3(c.x - 0.1, 3.35, c.z + 0.1), Vector3(2.1, 2.1, 2.1), colors[3], Basis(Vector3.UP, 0.12))
 
-	return st.commit()
 
-
-static func _build_floor_blocks_b_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
+static func _append_floor_blocks_b(st: SurfaceTool) -> void:
 	var c: Vector3 = KidsBedroomBlueprint.FLOOR_BLOCKS_B_CENTER
 	var ring_cols: Array[Color] = [
 		Color(0.87, 0.33, 0.27),
@@ -497,8 +489,6 @@ static func _build_floor_blocks_b_mesh() -> ArrayMesh:
 		_append_oriented_box(st, Vector3(c.x, ry, c.z), Vector3(rw, 0.82, rw), ring_cols[ri], Basis(Vector3.UP, float(ri) * 0.38))
 	# Rounded-feel wooden finial cap
 	_append_box(st, Vector3(c.x, 5.65, c.z), Vector3(1.5, 1.1, 1.5), Color(0.78, 0.28, 0.42))
-
-	return st.commit()
 
 
 ## Builds non-occluding wall-flush furniture & decor (nightstand, toy-chest, framed posters).
@@ -528,6 +518,10 @@ static func build_static_decor_mesh() -> ArrayMesh:
 	_append_wall_poster(st, Vector3(-47.65, 25.0, 4.0), Vector3(0.5, 11.0, 15.0), Color(0.24, 0.52, 0.80), Color(0.95, 0.55, 0.22))
 	_append_wall_poster(st, Vector3(-16.0, 24.0, 39.65), Vector3(13.0, 10.0, 0.5), Color(0.86, 0.39, 0.30), Color(0.96, 0.82, 0.34))
 	_append_wall_poster(st, Vector3(14.0, 24.0, 39.65), Vector3(11.0, 12.0, 0.5), Color(0.30, 0.66, 0.52), Color(0.95, 0.92, 0.84))
+
+	# Far-corner wooden toy blocks batched here to avoid extra per-prop draw calls & shadow passes.
+	_append_floor_blocks_a(st)
+	_append_floor_blocks_b(st)
 
 	return st.commit()
 
