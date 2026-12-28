@@ -6,6 +6,7 @@ const BASE_CAR_HEIGHT_M: float = 0.44
 const TRACK_MIN_ELEVATION: float = 2.4
 const OCEAN_CHUTE_LIP_Y: float = 3.2
 const STATIC_CHUNK_LENGTH_M: float = 100.0
+const MAX_OPEN_YAW_DEG: float = 76.0
 
 
 class SegmentDef extends RefCounted:
@@ -534,6 +535,25 @@ static func rotate_around_axis(v: Vector3, axis: Vector3, angle: float) -> Vecto
 	var k_dot_v: float = axis.dot(v)
 	var k_cross_v: Vector3 = axis.cross(v)
 	return v * c + k_cross_v * s + axis * k_dot_v * (1.0 - c)
+
+
+## Clamps a requested turn angle so open sprint/endless tracks keep forward heading
+## within [-max_abs_yaw_deg, +max_abs_yaw_deg] and never twist back onto themselves.
+static func clamp_turn_angle_for_heading(
+	current_yaw_deg: float,
+	turn_dir: float,
+	desired_abs_deg: float,
+	max_abs_yaw_deg: float = MAX_OPEN_YAW_DEG,
+	min_abs_deg: float = 18.0
+) -> float:
+	var dir: float = 1.0 if turn_dir >= 0.0 else -1.0
+	var headroom: float = (max_abs_yaw_deg - current_yaw_deg) if dir > 0.0 else (current_yaw_deg + max_abs_yaw_deg)
+	if headroom < min_abs_deg:
+		dir = -dir
+		headroom = (max_abs_yaw_deg - current_yaw_deg) if dir > 0.0 else (current_yaw_deg + max_abs_yaw_deg)
+	if headroom < 1.0:
+		return 0.0
+	return dir * minf(absf(desired_abs_deg), headroom)
 
 
 static func _segment_length(seg: SegmentDef) -> float:
