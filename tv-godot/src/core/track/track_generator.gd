@@ -564,7 +564,8 @@ static func generate_course(
 	elevation_profile: String = "",
 	track_type_id: String = "toy-plastic",
 	rail_height_meters: float = 0.87,
-	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
+	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M,
+	finale_id: String = ""
 ) -> SimTypes.TrackCourseData:
 	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
 	var car_w_m: float = TrackGeometry.clamp_car_width(car_width_meters)
@@ -591,7 +592,7 @@ static func generate_course(
 		return TrackCircuitBuilder.build_circuit(
 			blueprint, style, width_m, p_seed, course_id, course_name, subtitle, difficulty, true, endcap,
 			min_length, max_length, effective_elev, custom_cfg.narrowings, custom_cfg.holes, custom_cfg.broken_track,
-			eff_track_type_id, eff_rail_h, car_w_m
+			eff_track_type_id, eff_rail_h, car_w_m, finale_id
 		)
 
 	if topology == "endless":
@@ -604,7 +605,8 @@ static func generate_course(
 		return TrackRouter.build_routed_course(
 			blueprint, style, width_m, p_seed, course_id, course_name, subtitle, difficulty, endcap,
 			custom_cfg.narrowings, custom_cfg.holes, custom_cfg.broken_track,
-			eff_track_type_id, eff_rail_h, car_w_m
+			eff_track_type_id, eff_rail_h, car_w_m,
+			min_length, max_length, effective_elev, finale_id
 		)
 
 	var rng := DeterministicRng.new(p_seed)
@@ -751,7 +753,8 @@ static func resolve_course(
 	elevation_profile: String = "",
 	track_type_id: String = "toy-plastic",
 	rail_height_meters: float = 0.87,
-	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
+	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M,
+	finale_id: String = ""
 ) -> SimTypes.TrackCourseData:
 	var preset := TrackPresets.find_course_preset(style_id)
 	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
@@ -780,7 +783,8 @@ static func resolve_course(
 			custom_track.broken_track if custom_track != null else 4,
 			track_type_id,
 			rail_height_meters,
-			car_width_meters
+			car_width_meters,
+			finale_id
 		)
 
 	if topology == "endless":
@@ -811,7 +815,8 @@ static func resolve_course(
 			effective_elev,
 			track_type_id,
 			rail_height_meters,
-			car_width_meters
+			car_width_meters,
+			finale_id
 		)
 
 	return generate_course(
@@ -832,5 +837,6 @@ static func resolve_course(
 		effective_elev,
 		track_type_id,
 		rail_height_meters,
-		car_width_meters
+		car_width_meters,
+		finale_id
 	)

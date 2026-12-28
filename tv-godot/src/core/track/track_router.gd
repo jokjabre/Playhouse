@@ -20,6 +20,15 @@ class _Pose extends RefCounted:
 		return p
 
 
+class _EndcapPlan extends RefCounted:
+	var approach_pose: _Pose = null
+	var dock_pose: _Pose = null
+	var segments: Array[TrackGeometry.SegmentDef] = []
+	var use_straight_approach: bool = false
+	var preserve_dock_pitch: bool = false
+	var total_len: float = 0.0
+
+
 static func build_routed_course(
 	blueprint: LocationBlueprint.LocationSpatialBlueprint,
 	style_id: String = "mixed",
@@ -35,7 +44,11 @@ static func build_routed_course(
 	broken_intensity: int = 4,
 	track_type_id: String = "toy-plastic",
 	rail_height_meters: float = 0.87,
-	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
+	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M,
+	min_length: float = 0.0,
+	max_length: float = 0.0,
+	elevation_profile: String = "",
+	finale_id: String = ""
 ) -> SimTypes.TrackCourseData:
 	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
 	var half_width: float = width_m * 0.5
@@ -54,9 +67,13 @@ static func build_routed_course(
 	var rng := DeterministicRng.new(p_seed)
 
 	var course := TrackGeometry.CourseData.new()
-	var start_pose := _pick_start_pose(blueprint, half_width, rng)
-	var finale_pad := _pick_finale_pad(blueprint, start_pose, half_width, rng)
-	var landmarks := _select_landmarks(blueprint, start_pose, finale_pad, rng)
+	var start_pose := _pick_start_pose(blueprint, half_width, rng, elevation_profile)
+	var finale_pad := _pick_finale_pad(blueprint, start_pose, half_width, rng, finale_id)
+	var endcap_plan := _build_endcap_plan(blueprint, finale_pad, endcap, half_width)
+	var landmarks := _select_landmarks(
+		blueprint, start_pose, finale_pad, rng,
+		endcap_plan.approach_pose if endcap_plan.use_straight_approach else null
+	)
 
 	var cursor := TrackGeometry.BuilderCursor.new()
 	cursor.pos = start_pose.pos
@@ -109,14 +126,43 @@ static func build_routed_course(
 		)
 		current_pose = sp
 
-	# 3. Dock cleanly onto the FinalePadSlot with exact entry_pos & entry_yaw.
-	var finale_pose := _Pose.make(finale_pad.entry_pos, finale_pad.entry_yaw)
+	# Multi-pass vertical indoor routing when a length budget requires longer runs (e.g. Pursuit 440m+).
+	var target_length: float = _compute_target_length(min_length, max_length, rng)
+	if target_length > 0.0:
+		current_pose = _append_multipass_length_loops(
+			blueprint,
+			current_pose,
+			endcap_plan.approach_pose,
+			endcap_plan.total_len,
+			target_length,
+			half_width,
+			elevation_profile,
+			rng,
+			cursor,
+			course.samples
+		)
+
+	# 3. Smooth pre-approach alignment + endcap shaping docking cleanly onto finale_pad.
+	if endcap_plan.use_straight_approach:
+		current_pose = _route_pre_approach_lead_in(
+			blueprint, current_pose, endcap_plan.approach_pose, half_width, rng, cursor, course.samples
+		)
+
 	_route_pose_to_pose(
-		blueprint, current_pose, finale_pose, half_width, rng, cursor, course.samples, 0
+		blueprint, current_pose, endcap_plan.approach_pose, half_width, rng, cursor, course.samples, 0
 	)
 
-	# Guarantee exact docking sample at finale_pad.entry_pos & finale_pad.entry_yaw.
-	_ensure_exact_finale_docking(finale_pose, half_width, cursor, course.samples)
+	if not endcap_plan.segments.is_empty():
+		cursor.pos = endcap_plan.approach_pose.pos
+		cursor.yaw = endcap_plan.approach_pose.yaw
+		TrackGeometry.append_segments_to_arrays(
+			cursor, endcap_plan.segments, course.samples, course.loops, half_width, max_bank_deg
+		)
+
+	# Guarantee exact docking sample at endcap_plan.dock_pose (preserving kicker launch pitch when applicable).
+	_ensure_exact_finale_docking(
+		endcap_plan.dock_pose, half_width, cursor, course.samples, endcap_plan.preserve_dock_pitch
+	)
 
 	# 4. Curvatures and banking.
 	TrackGeometry.recompute_curvatures(course.samples, 0, false)
@@ -200,11 +246,13 @@ static func build_routed_course(
 static func _pick_start_pose(
 	bp: LocationBlueprint.LocationSpatialBlueprint,
 	half_width: float,
-	rng: DeterministicRng
+	rng: DeterministicRng,
+	elevation_profile: String = ""
 ) -> _Pose:
-	if not bp.start_anchors.is_empty():
-		var idx: int = int(floor(rng.next_float() * float(bp.start_anchors.size()))) % bp.start_anchors.size()
-		var anchor := bp.start_anchors[idx]
+	var matching := bp.pick_matching_start_anchors(elevation_profile)
+	if not matching.is_empty():
+		var idx: int = int(floor(rng.next_float() * float(matching.size()))) % matching.size()
+		var anchor := matching[idx]
 		return _Pose.make(_clamp_to_safe_point(bp, anchor.pos, half_width), anchor.yaw)
 	var min_p := bp.world_bounds.position
 	var max_p := bp.world_bounds.position + bp.world_bounds.size
@@ -218,11 +266,13 @@ static func _pick_finale_pad(
 	bp: LocationBlueprint.LocationSpatialBlueprint,
 	start_pose: _Pose,
 	half_width: float,
-	rng: DeterministicRng
+	rng: DeterministicRng,
+	finale_id: String = ""
 ) -> LocationBlueprint.FinalePadSlot:
-	if not bp.finale_pads.is_empty():
-		var idx: int = int(floor(rng.next_float() * float(bp.finale_pads.size()))) % bp.finale_pads.size()
-		return bp.finale_pads[idx]
+	var matching := bp.pick_matching_finale_pads(finale_id)
+	if not matching.is_empty():
+		var idx: int = int(floor(rng.next_float() * float(matching.size()))) % matching.size()
+		return matching[idx]
 	var min_p := bp.world_bounds.position
 	var max_p := bp.world_bounds.position + bp.world_bounds.size
 	var inset := half_width + 4.0
@@ -234,16 +284,348 @@ static func _pick_finale_pad(
 	return LocationBlueprint.FinalePadSlot.make("auto-finale-pad", entry, yaw, pad_aabb, bp.floor_y, true)
 
 
+static func _compute_target_length(min_length: float, max_length: float, rng: DeterministicRng) -> float:
+	if max_length <= 0.0:
+		return 0.0
+	var lo: float = clampf(min_length if min_length > 0.0 else 120.0, 100.0, 1000.0)
+	var hi: float = clampf(max_length, lo, 1000.0)
+	return clampf(lo + rng.next_float() * (hi - lo), lo, hi)
+
+
+static func _compute_safe_reverse_len(
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	origin: Vector3,
+	back_dir_xz: Vector3,
+	desired_len: float,
+	half_width: float,
+	slope_up_per_m: float = 0.0
+) -> float:
+	var max_y: float = minf(bp.world_bounds.position.y + bp.world_bounds.size.y - CLEARANCE_HEIGHT_M - 0.5, bp.max_track_y - 2.0)
+	var safe_len: float = 0.0
+	var d: float = 1.0
+	while d <= desired_len + 0.01:
+		var cand_y: float = clampf(origin.y + d * slope_up_per_m, bp.min_track_y + 0.1, max_y)
+		var pt := Vector3(origin.x + back_dir_xz.x * d, cand_y, origin.z + back_dir_xz.z * d)
+		if not bp.is_point_clear(pt, half_width, CLEARANCE_HEIGHT_M):
+			break
+		safe_len = d
+		d += 1.0
+	return safe_len
+
+
+static func _build_endcap_plan(
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	finale_pad: LocationBlueprint.FinalePadSlot,
+	endcap: FinaleTypes.FinaleEndcapSpec,
+	half_width: float
+) -> _EndcapPlan:
+	var plan := _EndcapPlan.new()
+	var finale_fwd := Vec3Math.safe_normalize(
+		Vector3(cos(finale_pad.entry_yaw), 0.0, sin(finale_pad.entry_yaw)),
+		Vector3.RIGHT
+	)
+	var back_dir := -finale_fwd
+	plan.dock_pose = _Pose.make(finale_pad.entry_pos, finale_pad.entry_yaw)
+	plan.approach_pose = plan.dock_pose
+
+	if endcap == null or endcap.endcap_kind == FinaleTypes.ENDCAP_NONE:
+		return plan
+
+	if endcap.endcap_kind == FinaleTypes.ENDCAP_KICKER:
+		var kicker_len: float = maxf(3.5, endcap.kicker_length)
+		var kicker_rise: float = maxf(0.2, endcap.kicker_rise)
+		var kicker_start_y: float = clampf(
+			finale_pad.entry_pos.y - kicker_rise,
+			bp.min_track_y + 0.2,
+			finale_pad.entry_pos.y - 0.2
+		)
+		var actual_rise: float = maxf(0.2, finale_pad.entry_pos.y - kicker_start_y)
+		var kicker_start := Vector3(
+			finale_pad.entry_pos.x + back_dir.x * kicker_len,
+			kicker_start_y,
+			finale_pad.entry_pos.z + back_dir.z * kicker_len
+		)
+		var kicker_clear := bp.is_point_clear(kicker_start, half_width, CLEARANCE_HEIGHT_M)
+		if kicker_clear:
+			var desired_app: float = clampf(endcap.approach_length, 12.0, 16.0)
+			var app_len: float = _compute_safe_reverse_len(bp, kicker_start, back_dir, desired_app, half_width)
+			if app_len >= 4.0:
+				var app_start := kicker_start + back_dir * app_len
+				plan.approach_pose = _Pose.make(app_start, finale_pad.entry_yaw)
+				plan.segments.append(TrackGeometry.SegmentDef.make_straight(app_len, 0.0, endcap.approach_boost_speed))
+				plan.total_len += app_len
+			else:
+				plan.approach_pose = _Pose.make(kicker_start, finale_pad.entry_yaw)
+			plan.segments.append(TrackGeometry.SegmentDef.make_kicker(kicker_len, actual_rise))
+			plan.total_len += sqrt(kicker_len * kicker_len + actual_rise * actual_rise)
+			plan.use_straight_approach = true
+			plan.preserve_dock_pitch = true
+		return plan
+
+	if endcap.endcap_kind == FinaleTypes.ENDCAP_RUNWAY:
+		var desired_runway: float = clampf(endcap.approach_length, 10.0, 16.0)
+		var runway_len: float = _compute_safe_reverse_len(bp, finale_pad.entry_pos, back_dir, desired_runway, half_width)
+		if runway_len >= 4.0:
+			var runway_start := finale_pad.entry_pos + back_dir * runway_len
+			plan.approach_pose = _Pose.make(runway_start, finale_pad.entry_yaw)
+			plan.segments.append(TrackGeometry.SegmentDef.make_straight(runway_len, 0.0, endcap.approach_boost_speed))
+			plan.total_len = runway_len
+			plan.use_straight_approach = true
+		return plan
+
+	if endcap.endcap_kind == FinaleTypes.ENDCAP_CHUTE:
+		var lip_y: float = finale_pad.entry_pos.y
+		if finale_pad.pad_bounds.has_volume():
+			var b: AABB = finale_pad.pad_bounds
+			var water_y: float = b.position.y + clampf(b.size.y * 0.45, 1.4, 4.2)
+			var rim_y: float = water_y + 1.6
+			lip_y = clampf(maxf(finale_pad.entry_pos.y, rim_y + 0.6), bp.min_track_y + 0.4, bp.max_track_y - 2.0)
+		var dock_pos := Vector3(finale_pad.entry_pos.x, lip_y, finale_pad.entry_pos.z)
+		plan.dock_pose = _Pose.make(dock_pos, finale_pad.entry_yaw)
+		plan.approach_pose = plan.dock_pose
+
+		const CHUTE_DESIRED_LEN: float = 12.0
+		const CHUTE_SLOPE: float = 0.22
+		var chute_len: float = _compute_safe_reverse_len(bp, dock_pos, back_dir, CHUTE_DESIRED_LEN, half_width, CHUTE_SLOPE)
+		if chute_len >= 4.0:
+			var max_start_y: float = minf(bp.world_bounds.position.y + bp.world_bounds.size.y - CLEARANCE_HEIGHT_M - 0.5, bp.max_track_y - 2.0)
+			var start_y: float = clampf(dock_pos.y + chute_len * CHUTE_SLOPE, dock_pos.y, max_start_y)
+			var chute_start := Vector3(
+				dock_pos.x + back_dir.x * chute_len,
+				start_y,
+				dock_pos.z + back_dir.z * chute_len
+			)
+			var dy: float = dock_pos.y - start_y
+			plan.approach_pose = _Pose.make(chute_start, finale_pad.entry_yaw)
+			plan.segments.append(TrackGeometry.SegmentDef.make_straight(chute_len, dy, endcap.approach_boost_speed))
+			plan.total_len = sqrt(chute_len * chute_len + dy * dy)
+			plan.use_straight_approach = true
+		return plan
+
+	return plan
+
+
+static func _build_vertical_tiers(
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	elevation_profile: String
+) -> Array[float]:
+	var lo_y: float = clampf(bp.min_track_y + 0.9, bp.world_bounds.position.y + 0.6, bp.max_track_y - CLEARANCE_HEIGHT_M - 0.4)
+	var hi_y: float = minf(bp.world_bounds.position.y + bp.world_bounds.size.y - CLEARANCE_HEIGHT_M - 0.6, bp.max_track_y - CLEARANCE_HEIGHT_M - 0.4)
+	var tiers: Array[float] = []
+	if hi_y <= lo_y + 0.5:
+		tiers.append(lo_y)
+		return tiers
+
+	var step: float = maxf(SELF_CROSS_MIN_DZ_M + 0.8, 3.6)
+	var raw: Array[float] = []
+	var y: float = lo_y
+	while y <= hi_y + 0.05:
+		raw.append(minf(y, hi_y))
+		y += step
+	if raw.is_empty():
+		raw.append(hi_y)
+	elif raw[raw.size() - 1] < hi_y - 2.2:
+		raw.append(hi_y)
+
+	# Order tiers to favor clear upper lanes on downhill and alternating high/low tiers otherwise.
+	var low_idx: int = 0
+	var high_idx: int = raw.size() - 1
+	var take_high: bool = (elevation_profile != "flat")
+	while low_idx <= high_idx:
+		if take_high:
+			tiers.append(raw[high_idx])
+			high_idx -= 1
+		else:
+			tiers.append(raw[low_idx])
+			low_idx += 1
+		take_high = not take_high
+	return tiers
+
+
+static func _pick_best_ring_tier(
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	tiers: Array[float],
+	ring_corners_xz: Array[Vector2],
+	half_width: float,
+	prev_tier_y: float
+) -> float:
+	var best_y: float = tiers[0]
+	var best_score: float = -1000.0
+	for tier_idx in range(tiers.size()):
+		var ty: float = tiers[tier_idx]
+		var clear_count: int = 0
+		for c in ring_corners_xz:
+			if bp.is_point_clear(Vector3(c.x, ty, c.y), half_width, CLEARANCE_HEIGHT_M):
+				clear_count += 1
+		var dz_sep: float = absf(ty - prev_tier_y)
+		var sep_bonus: float = 2.0 if (prev_tier_y < -1e4 or dz_sep >= SELF_CROSS_MIN_DZ_M) else -4.0
+		var score: float = float(clear_count) * 3.0 + sep_bonus - float(tier_idx) * 0.15
+		if score > best_score:
+			best_score = score
+			best_y = ty
+	return best_y
+
+
+static func _append_multipass_length_loops(
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	start_pose: _Pose,
+	approach_pose: _Pose,
+	endcap_len: float,
+	target_length: float,
+	half_width: float,
+	elevation_profile: String,
+	rng: DeterministicRng,
+	cursor: TrackGeometry.BuilderCursor,
+	samples: Array[SimTypes.TrackSampleData]
+) -> _Pose:
+	const MAX_EXTRA_PASSES: int = 6
+	var current_pose := start_pose
+	if cursor.s + current_pose.pos.distance_to(approach_pose.pos) + endcap_len >= target_length:
+		return current_pose
+
+	var pad_xz: float = half_width + 3.5
+	var min_p := bp.world_bounds.position
+	var max_p := bp.world_bounds.position + bp.world_bounds.size
+	var rx_min: float = min_p.x + pad_xz
+	var rx_max: float = max_p.x - pad_xz
+	var rz_min: float = min_p.z + pad_xz
+	var rz_max: float = max_p.z - pad_xz
+	var room_w: float = rx_max - rx_min
+	var room_d: float = rz_max - rz_min
+	if room_w < 16.0 or room_d < 16.0:
+		return current_pose
+
+	var room_center := Vector2((rx_min + rx_max) * 0.5, (rz_min + rz_max) * 0.5)
+	var tiers := _build_vertical_tiers(bp, elevation_profile)
+	var prev_tier_y: float = -1e5
+
+	# Pick consistent winding direction matching current heading to avoid U-turn kinks.
+	var rel := Vector2(current_pose.pos.x - room_center.x, current_pose.pos.z - room_center.y)
+	var fwd := Vector2(cos(current_pose.yaw), sin(current_pose.yaw))
+	var cross_y: float = rel.x * fwd.y - rel.y * fwd.x
+	var winding: float = 1.0 if cross_y >= 0.0 else -1.0
+
+	var radius_scales: Array[float] = [0.68, 0.58, 0.74, 0.52, 0.64, 0.78]
+	for pass_idx in range(MAX_EXTRA_PASSES):
+		if cursor.s + current_pose.pos.distance_to(approach_pose.pos) + endcap_len >= target_length:
+			break
+
+		var scale_f: float = radius_scales[pass_idx % radius_scales.size()]
+		var hx: float = clampf(room_w * 0.5 * scale_f, 8.0, room_w * 0.5 - 1.5)
+		var hz: float = clampf(room_d * 0.5 * scale_f, 8.0, room_d * 0.5 - 1.5)
+		var shift_x: float = (rng.next_float() - 0.5) * minf(6.0, room_w * 0.5 - hx)
+		var shift_z: float = (rng.next_float() - 0.5) * minf(6.0, room_d * 0.5 - hz)
+		var cx: float = clampf(room_center.x + shift_x, rx_min + hx, rx_max - hx)
+		var cz: float = clampf(room_center.y + shift_z, rz_min + hz, rz_max - hz)
+
+		var base_corners: Array[Vector2] = [
+			Vector2(cx + hx, cz - hz),
+			Vector2(cx + hx, cz + hz),
+			Vector2(cx - hx, cz + hz),
+			Vector2(cx - hx, cz - hz),
+		]
+		if winding < 0.0:
+			base_corners.reverse()
+
+		var tier_y: float = _pick_best_ring_tier(bp, tiers, base_corners, half_width, prev_tier_y)
+		# Pick the starting corner closest to current_pose so entering the loop flows forward.
+		var start_corner_idx: int = 0
+		var best_dist_sq: float = INF
+		for ci in range(4):
+			var c := base_corners[ci]
+			var d_sq: float = Vector2(current_pose.pos.x - c.x, current_pose.pos.z - c.y).length_squared()
+			if d_sq < best_dist_sq:
+				best_dist_sq = d_sq
+				start_corner_idx = ci
+
+		var ring_poses: Array[_Pose] = []
+		for step_i in range(4):
+			var cur_c := base_corners[(start_corner_idx + step_i) % 4]
+			var nxt_c := base_corners[(start_corner_idx + step_i + 1) % 4]
+			var pt := _clamp_to_safe_point(bp, Vector3(cur_c.x, tier_y, cur_c.y), half_width)
+			if not bp.is_point_clear(pt, half_width, CLEARANCE_HEIGHT_M):
+				pt = _nudge_clear_of_obstacles(bp, pt, half_width)
+				pt = _clamp_to_safe_point(bp, pt, half_width)
+			if not bp.is_point_clear(pt, half_width, CLEARANCE_HEIGHT_M):
+				continue
+			var tan_yaw := atan2(nxt_c.y - cur_c.y, nxt_c.x - cur_c.x)
+			ring_poses.append(_Pose.make(pt, tan_yaw))
+
+		if ring_poses.size() < 3:
+			prev_tier_y = tier_y
+			continue
+
+		for rp in ring_poses:
+			if cursor.s + current_pose.pos.distance_to(approach_pose.pos) + endcap_len >= target_length:
+				break
+			_route_pose_to_pose(bp, current_pose, rp, half_width, rng, cursor, samples, 0)
+			current_pose = rp
+		prev_tier_y = tier_y
+
+	return current_pose
+
+
+static func _route_pre_approach_lead_in(
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	current_pose: _Pose,
+	approach_pose: _Pose,
+	half_width: float,
+	rng: DeterministicRng,
+	cursor: TrackGeometry.BuilderCursor,
+	samples: Array[SimTypes.TrackSampleData]
+) -> _Pose:
+	var to_app := Vector3(approach_pose.pos.x - current_pose.pos.x, 0.0, approach_pose.pos.z - current_pose.pos.z)
+	var dist_xz := to_app.length()
+	var app_fwd := Vector3(cos(approach_pose.yaw), 0.0, sin(approach_pose.yaw))
+	var cur_fwd := Vector3(cos(current_pose.yaw), 0.0, sin(current_pose.yaw))
+	var needs_align: bool = dist_xz >= 4.0 and to_app.normalized().dot(app_fwd) < -0.15
+	var needs_clearance: bool = dist_xz < 8.0 and cur_fwd.dot(app_fwd) < 0.6
+	if not needs_align and not needs_clearance:
+		return current_pose
+
+	var perp := Vector3(-app_fwd.z, 0.0, app_fwd.x)
+	var lead_y: float = lerpf(current_pose.pos.y, approach_pose.pos.y, 0.65)
+	var best_pose: _Pose = null
+	var best_dist: float = INF
+	var back_offsets: Array[float] = [6.0, 2.0, -4.0]
+	for back_off in back_offsets:
+		for side_val in [1.0, -1.0]:
+			var raw_pt := Vector3(
+				approach_pose.pos.x - app_fwd.x * back_off + perp.x * float(side_val) * 14.0,
+				lead_y,
+				approach_pose.pos.z - app_fwd.z * back_off + perp.z * float(side_val) * 14.0
+			)
+			var pt := _clamp_to_safe_point(bp, raw_pt, half_width)
+			if not bp.is_point_clear(pt, half_width, CLEARANCE_HEIGHT_M):
+				continue
+			var d := pt.distance_to(current_pose.pos)
+			if d < best_dist:
+				best_dist = d
+				var lead_yaw := atan2(approach_pose.pos.z - pt.z, approach_pose.pos.x - pt.x)
+				best_pose = _Pose.make(pt, lead_yaw)
+		if best_pose != null:
+			break
+
+	if best_pose != null:
+		_route_pose_to_pose(bp, current_pose, best_pose, half_width, rng, cursor, samples, 0)
+		return best_pose
+	return current_pose
+
+
 static func _select_landmarks(
 	bp: LocationBlueprint.LocationSpatialBlueprint,
 	start_pose: _Pose,
 	finale_pad: LocationBlueprint.FinalePadSlot,
-	rng: DeterministicRng
+	rng: DeterministicRng,
+	approach_pose: _Pose = null
 ) -> Array[LocationBlueprint.LandmarkAnchor]:
 	var pool: Array[LocationBlueprint.LandmarkAnchor] = []
 	for a in bp.anchors:
-		if a != null:
-			pool.append(a)
+		if a == null:
+			continue
+		if approach_pose != null and a.exit_pos.distance_to(approach_pose.pos) < 6.5:
+			continue
+		pool.append(a)
 	if pool.size() <= 1:
 		return pool
 
@@ -354,6 +736,10 @@ static func _route_pose_to_pose(
 
 	if depth < MAX_DETOUR_DEPTH:
 		var candidates := _build_detour_candidates(bp, p0, p1, blocker, half_width, rng)
+		var best_half_clear: _Pose = null
+		var best_half_score: float = INF
+		var best_any: _Pose = null
+		var best_any_score: float = INF
 		for mid_pose in candidates:
 			var b1 := _find_span_blocker(bp, p0, mid_pose, half_width)
 			var b2 := _find_span_blocker(bp, mid_pose, p1, half_width)
@@ -361,11 +747,22 @@ static func _route_pose_to_pose(
 				_append_hermite_span(p0, mid_pose, half_width, cursor, samples, 0.0)
 				_append_hermite_span(mid_pose, p1, half_width, cursor, samples, 0.0)
 				return
-		# Try recursive split through the cleanest candidate
-		if not candidates.is_empty():
-			var best_mid := candidates[0]
-			_route_pose_to_pose(bp, p0, best_mid, half_width, rng, cursor, samples, depth + 1)
-			_route_pose_to_pose(bp, best_mid, p1, half_width, rng, cursor, samples, depth + 1)
+			var d1 := p0.pos.distance_to(mid_pose.pos)
+			var d2 := mid_pose.pos.distance_to(p1.pos)
+			if d1 < 1.5 or d2 < 1.5:
+				continue
+			var total_d := d1 + d2
+			if (b1.is_empty() or b2.is_empty()) and total_d < best_half_score:
+				best_half_score = total_d
+				best_half_clear = mid_pose
+			if total_d < best_any_score:
+				best_any_score = total_d
+				best_any = mid_pose
+		# Prefer a candidate where at least one half is already completely clear, keeping shortest detour.
+		var chosen_mid: _Pose = best_half_clear if best_half_clear != null else best_any
+		if chosen_mid != null and depth < 2:
+			_route_pose_to_pose(bp, p0, chosen_mid, half_width, rng, cursor, samples, depth + 1)
+			_route_pose_to_pose(bp, chosen_mid, p1, half_width, rng, cursor, samples, depth + 1)
 			return
 
 	# Final guaranteed-clear fallback: sample Hermite and project every sample clear of walls & obstacles.
@@ -430,15 +827,31 @@ static func _build_detour_candidates(
 			)
 			bypass_pos = _clamp_to_safe_point(bp, bypass_pos, half_width)
 			if bp.is_point_clear(bypass_pos, half_width, CLEARANCE_HEIGHT_M):
+				var yaw_in := atan2(bypass_pos.z - p0.pos.z, bypass_pos.x - p0.pos.x)
 				var yaw_to_end := atan2(p1.pos.z - bypass_pos.z, p1.pos.x - bypass_pos.x)
-				candidates.append(_Pose.make(bypass_pos, lerpf_angle(base_yaw, yaw_to_end, 0.5)))
+				candidates.append(_Pose.make(bypass_pos, lerpf_angle(yaw_in, yaw_to_end, 0.5)))
+
+		# Under-obstacle pass whenever obstacle leaves enough vertical clearance underneath
+		if obs.get_bottom_y() >= bp.min_track_y + CLEARANCE_HEIGHT_M + 0.6:
+			var under_y: float = clampf(
+				bp.min_track_y + 0.6,
+				bp.min_track_y + 0.2,
+				obs.get_bottom_y() - CLEARANCE_HEIGHT_M - 0.35
+			)
+			var under_pos := _clamp_to_safe_point(bp, Vector3(obs.center.x, under_y, obs.center.z), half_width)
+			if bp.is_point_clear(under_pos, half_width, CLEARANCE_HEIGHT_M):
+				var u_yaw_in := atan2(under_pos.z - p0.pos.z, under_pos.x - p0.pos.x)
+				var u_yaw_out := atan2(p1.pos.z - under_pos.z, p1.pos.x - under_pos.x)
+				candidates.append(_Pose.make(under_pos, lerpf_angle(u_yaw_in, u_yaw_out, 0.5)))
 
 		# Elevated bridge over the obstacle if ceiling permits
 		var over_y: float = obs.get_top_y() + 2.4
 		if over_y <= bp.max_track_y - CLEARANCE_HEIGHT_M - 0.2:
 			var over_pos := _clamp_to_safe_point(bp, Vector3(obs.center.x, over_y, obs.center.z), half_width)
 			if bp.is_point_clear(over_pos, half_width, CLEARANCE_HEIGHT_M):
-				candidates.append(_Pose.make(over_pos, base_yaw))
+				var o_yaw_in := atan2(over_pos.z - p0.pos.z, over_pos.x - p0.pos.x)
+				var o_yaw_out := atan2(p1.pos.z - over_pos.z, p1.pos.x - over_pos.x)
+				candidates.append(_Pose.make(over_pos, lerpf_angle(o_yaw_in, o_yaw_out, 0.5)))
 	else:
 		# Bounds hit: pull midpoint cleanly toward room center
 		var center := bp.world_bounds.get_center()
@@ -446,8 +859,9 @@ static func _build_detour_candidates(
 		pulled = _clamp_to_safe_point(bp, pulled, half_width)
 		pulled = _nudge_clear_of_obstacles(bp, pulled, half_width)
 		if bp.is_point_clear(pulled, half_width, CLEARANCE_HEIGHT_M):
+			var p_yaw_in := atan2(pulled.z - p0.pos.z, pulled.x - p0.pos.x)
 			var yaw_pull := atan2(p1.pos.z - pulled.z, p1.pos.x - pulled.x)
-			candidates.append(_Pose.make(pulled, yaw_pull))
+			candidates.append(_Pose.make(pulled, lerpf_angle(p_yaw_in, yaw_pull, 0.5)))
 
 	return candidates
 
@@ -525,9 +939,11 @@ static func _append_clamped_clear_span(
 		var pos := raw_pts[i]
 		var prev_p := raw_pts[maxi(0, i - 1)]
 		var next_p := raw_pts[mini(steps, i + 1)]
-		var tangent := Vec3Math.safe_normalize(next_p - prev_p, Vector3(cos(p1.yaw), 0.0, sin(p1.yaw)))
-		if i == steps:
-			tangent = Vector3(cos(p1.yaw), 0.0, sin(p1.yaw))
+		var delta := next_p - prev_p
+		var fallback_tan := Vector3(cos(p1.yaw), 0.0, sin(p1.yaw))
+		if i > 0 and not samples.is_empty():
+			fallback_tan = samples[samples.size() - 1].tangent
+		var tangent := Vec3Math.safe_normalize(delta, fallback_tan)
 		var flat_right := Vec3Math.safe_normalize(Vector3(-tangent.z, 0.0, tangent.x), Vector3.RIGHT)
 		var normal := Vec3Math.safe_normalize(flat_right.cross(tangent), Vector3.UP)
 		TrackGeometry._push_sample(
@@ -544,7 +960,8 @@ static func _ensure_exact_finale_docking(
 	finale_pose: _Pose,
 	half_width: float,
 	cursor: TrackGeometry.BuilderCursor,
-	samples: Array[SimTypes.TrackSampleData]
+	samples: Array[SimTypes.TrackSampleData],
+	preserve_pitch: bool = false
 ) -> void:
 	var target_tangent := Vector3(cos(finale_pose.yaw), 0.0, sin(finale_pose.yaw)).normalized()
 	if samples.is_empty():
@@ -555,15 +972,18 @@ static func _ensure_exact_finale_docking(
 		return
 	var last := samples[samples.size() - 1]
 	if last.pos.distance_to(finale_pose.pos) > 0.05:
+		var push_tan := last.tangent if preserve_pitch else target_tangent
+		var push_norm := last.normal if preserve_pitch else Vector3.UP
 		TrackGeometry._push_sample(
-			cursor, samples, half_width, finale_pose.pos, target_tangent, Vector3.UP,
+			cursor, samples, half_width, finale_pose.pos, push_tan, push_norm,
 			0.0, false, false, 0.0
 		)
 		last = samples[samples.size() - 1]
 	last.pos = finale_pose.pos
-	last.tangent = target_tangent
-	last.normal = Vector3.UP
-	last.right = Vec3Math.safe_normalize(target_tangent.cross(Vector3.UP), Vector3.RIGHT)
+	if not preserve_pitch:
+		last.tangent = target_tangent
+		last.normal = Vector3.UP
+		last.right = Vec3Math.safe_normalize(target_tangent.cross(Vector3.UP), Vector3.RIGHT)
 
 
 static func _clamp_to_safe_point(
@@ -594,7 +1014,8 @@ static func _nudge_clear_of_obstacles(
 ) -> Vector3:
 	var out := p
 	var pad_xz: float = half_width + 0.85
-	for _iter in range(4):
+	var max_safe_y: float = minf(bp.world_bounds.position.y + bp.world_bounds.size.y - CLEARANCE_HEIGHT_M - 0.1, bp.max_track_y - 0.1)
+	for _iter in range(6):
 		var obs := bp.find_blocking_obstacle(out, half_width, CLEARANCE_HEIGHT_M)
 		if obs == null:
 			break
@@ -608,17 +1029,50 @@ static func _nudge_clear_of_obstacles(
 				push_dir = Vector2(1.0, 0.0)
 		push_dir = push_dir.normalized()
 		var target_r: float = obs.get_bounding_radius_xz() + pad_xz + 0.6
-		var pushed := Vector3(obs.center.x + push_dir.x * target_r, out.y, obs.center.z + push_dir.y * target_r)
+
+		# Prefer a fully clear candidate before falling back to bounds-only nudges.
+		var alt_candidates: Array[Vector3] = [
+			Vector3(obs.center.x + push_dir.x * target_r, out.y, obs.center.z + push_dir.y * target_r),
+			Vector3(obs.center.x - push_dir.x * target_r, out.y, obs.center.z - push_dir.y * target_r),
+			Vector3(obs.center.x - push_dir.y * target_r, out.y, obs.center.z + push_dir.x * target_r),
+			Vector3(obs.center.x + push_dir.y * target_r, out.y, obs.center.z - push_dir.x * target_r),
+		]
+		if obs.get_bottom_y() >= bp.min_track_y + CLEARANCE_HEIGHT_M + 0.6:
+			var under_y: float = clampf(
+				bp.min_track_y + 0.6,
+				bp.min_track_y + 0.2,
+				obs.get_bottom_y() - CLEARANCE_HEIGHT_M - 0.35
+			)
+			alt_candidates.append(Vector3(out.x, under_y, out.z))
+		var over_y: float = obs.get_top_y() + CLEARANCE_HEIGHT_M + 0.5
+		if over_y <= max_safe_y:
+			alt_candidates.append(Vector3(out.x, over_y, out.z))
+
+		var found_clear := false
+		for cand in alt_candidates:
+			var clamped := _clamp_to_safe_point(bp, cand, half_width)
+			if bp.is_point_clear(clamped, half_width, CLEARANCE_HEIGHT_M):
+				out = clamped
+				found_clear = true
+				break
+		if found_clear:
+			break
+
+		var pushed := alt_candidates[0]
+		var opp := alt_candidates[1]
 		if bp.is_point_inside_bounds(pushed, half_width + 1.0, CLEARANCE_HEIGHT_M):
 			out = pushed
+		elif bp.is_point_inside_bounds(opp, half_width + 1.0, CLEARANCE_HEIGHT_M):
+			out = opp
+		elif obs.get_bottom_y() >= bp.min_track_y + CLEARANCE_HEIGHT_M + 0.6:
+			var under_fb: float = clampf(
+				bp.min_track_y + 0.6,
+				bp.min_track_y + 0.2,
+				obs.get_bottom_y() - CLEARANCE_HEIGHT_M - 0.35
+			)
+			out = _clamp_to_safe_point(bp, Vector3(out.x, under_fb, out.z), half_width)
 		else:
-			# Try pushing opposite or elevating over obstacle
-			var opp := Vector3(obs.center.x - push_dir.x * target_r, out.y, obs.center.z - push_dir.y * target_r)
-			if bp.is_point_inside_bounds(opp, half_width + 1.0, CLEARANCE_HEIGHT_M):
-				out = opp
-			else:
-				var over_y := obs.get_top_y() + CLEARANCE_HEIGHT_M + 0.5
-				out.y = minf(bp.max_track_y - CLEARANCE_HEIGHT_M - 0.1, over_y)
+			out.y = minf(max_safe_y, over_y)
 	return out
 
 
@@ -668,7 +1122,7 @@ static func _apply_smooth_banking(
 
 
 static func _hermite_tangent_scale(dist: float) -> float:
-	return clampf(dist * 0.44, 3.0, 26.0)
+	return clampf(dist * 0.42, 0.25, 26.0)
 
 
 static func _eval_hermite(p0: Vector3, m0: Vector3, p1: Vector3, m1: Vector3, u: float) -> Vector3:

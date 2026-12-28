@@ -115,6 +115,27 @@
       "recommendedFinales": ["water-splash", "photoshoot-stop", "shelf-slot", "none"],
       "autoCameraBias": {},
       "tags": ["open-water", "outdoor", "coastal", "unbounded"]
+    },
+    {
+      "id": "kids-bedroom",
+      "name": "Kid's Bedroom",
+      "category": "enclosed",
+      "capabilities": ["indoor", "ceiling", "aperture-lit", "under-obstacle", "collector-shelf"],
+      "defaultLighting": "day",
+      "allowedTopologies": ["sprint", "circuit"],
+      "allowedElevations": ["downhill", "rolling", "flat"],
+      "maxWidth": "wide",
+      "recommendedFinales": ["shelf-slot", "photoshoot-stop", "water-splash", "none"],
+      "autoCameraBias": {
+        "tv": 1.15,
+        "chase": 1.25,
+        "front": 0.9,
+        "flyby": 1.1,
+        "hood": 1.15,
+        "orbit": 0.75,
+        "loop-crane": 0.65
+      },
+      "tags": ["indoor", "bedroom", "enclosed", "aperture-lit", "cozy", "toy-scale"]
     }
   ],
   "trackTypes": [
@@ -577,7 +598,7 @@
       "name": "Collector Shelf",
       "tier": "scripted",
       "traits": ["clean-stop", "display", "launch-endcap"],
-      "nativeCapability": null,
+      "nativeCapability": "collector-shelf",
       "adaptiveRigId": "shelf-slot",
       "defaultFinaleConfig": {}
     },

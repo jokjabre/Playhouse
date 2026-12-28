@@ -403,7 +403,8 @@ func reset_round(new_seed: Variant = null) -> void:
 		_course_req.elevation_profile,
 		active_resolved_envelope.track_type_id,
 		resolved_rail_h,
-		active_resolved_envelope.car_width_meters
+		active_resolved_envelope.car_width_meters,
+		active_resolved_envelope.finale_id
 	)
 
 	var is_custom_fleet := active_scene.fleet_id == "custom" and not active_scene.custom_fleet_slots.is_empty()

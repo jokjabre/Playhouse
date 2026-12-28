@@ -15,6 +15,8 @@ func setup_rig(
 ) -> void:
 	super.setup_rig(course, finale_pad, binding, finale_config, lighting_mode)
 	_led_mat = null
+	if binding == FinaleTypes.BINDING_NATIVE:
+		return
 	if finale_pad == null:
 		return
 

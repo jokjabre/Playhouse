@@ -12,6 +12,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_non_destructive_envelope_coercion(assert_fn)
 	_test_unified_show_rule_pacing(assert_fn)
 	_test_pursuit_envelope_resolution(assert_fn)
+	_test_kids_bedroom_stage_and_builtin(assert_fn)
 
 
 func _test_universal_filter_grammar(assert_fn: Callable) -> void:
@@ -264,4 +265,72 @@ func _test_pursuit_envelope_resolution(assert_fn: Callable) -> void:
 	assert_fn.call(quotas_8[0] == 6 and quotas_8[1] == 2, "Pursuit cast quota 8 cars: 6 racers, 2 police")
 	var quotas_16 := EnvelopeResolver.allocate_cast_quotas(pursuit_meta.cast_groups, 16)
 	assert_fn.call(quotas_16[0] == 11 and quotas_16[1] == 5, "Pursuit cast quota 16 cars: 11 racers, 5 police")
+
+
+func _test_kids_bedroom_stage_and_builtin(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+	assert_fn.call(catalog.has_stage("kids-bedroom"), "Catalog contains kids-bedroom stage")
+
+	var bedroom := catalog.get_stage("kids-bedroom")
+	assert_fn.call(bedroom != null and bedroom.id == "kids-bedroom", "get_stage returns kids-bedroom")
+	assert_fn.call(bedroom.category == "enclosed", "kids-bedroom category is enclosed")
+	assert_fn.call(bedroom.max_width == "wide", "kids-bedroom max_width is wide")
+	for cap in ["indoor", "ceiling", "aperture-lit", "under-obstacle", "collector-shelf"]:
+		assert_fn.call(bedroom.has_capability(cap), "kids-bedroom has capability %s" % cap)
+
+	# Finale binding checks
+	assert_fn.call(
+		catalog.resolve_finale_binding("kids-bedroom", "shelf-slot") == "native",
+		"shelf-slot binds natively on kids-bedroom"
+	)
+	assert_fn.call(
+		catalog.resolve_finale_binding("over-sea", "shelf-slot") == "adaptive",
+		"shelf-slot binds adaptively on over-sea"
+	)
+	assert_fn.call(
+		catalog.resolve_finale_binding("kids-bedroom", "water-splash") == "adaptive",
+		"water-splash binds adaptively on kids-bedroom"
+	)
+
+	# Event allowance checks: endless excluded, pursuit/circuit/race/show allowed
+	assert_fn.call(
+		not EnvelopeResolver.is_stage_allowed_for_event(bedroom, catalog.get_event("endless"), catalog),
+		"endless event is excluded on kids-bedroom"
+	)
+	for event_id in ["pursuit", "circuit", "race", "show"]:
+		assert_fn.call(
+			EnvelopeResolver.is_stage_allowed_for_event(bedroom, catalog.get_event(event_id), catalog),
+			"%s event is allowed on kids-bedroom" % event_id
+		)
+
+	# Endless event on kids-bedroom coerces stage -> over-sea
+	var endless_scene := SceneLoader.get_default_factory_scene(catalog)
+	endless_scene.stage_id = "kids-bedroom"
+	endless_scene.event_id = "endless"
+	endless_scene.finale_id = "none"
+	var endless_env := EnvelopeResolver.resolve_scene_envelope(endless_scene, catalog, 16)
+	assert_fn.call(endless_env.stage_id == "over-sea", "endless on kids-bedroom coerces stage to over-sea")
+
+	# Mega width (14.0m) on kids-bedroom coerces to <= 12.6m (wide)
+	var wide_scene := SceneLoader.get_default_factory_scene(catalog)
+	wide_scene.stage_id = "kids-bedroom"
+	wide_scene.event_id = "race"
+	wide_scene.finale_id = "shelf-slot"
+	wide_scene.custom_track.width_meters = 14.0
+	var wide_env := EnvelopeResolver.resolve_scene_envelope(wide_scene, catalog, 16)
+	assert_fn.call(wide_env.width_meters <= 12.6, "mega 14.0m on kids-bedroom coerces to <= 12.6m (got %.2f)" % wide_env.width_meters)
+	assert_fn.call(wide_env.width_bucket_id == "wide", "mega 14.0m on kids-bedroom coerces to wide bucket (got %s)" % wide_env.width_bucket_id)
+
+	# builtin-bedroom-shelf resolves with zero coercions
+	var builtins := SceneLoader.load_builtin_scenes()
+	var bedroom_builtin: SceneTypes.SceneData = null
+	for sc in builtins:
+		if sc != null and sc.id == "builtin-bedroom-shelf":
+			bedroom_builtin = sc
+			break
+	assert_fn.call(bedroom_builtin != null, "builtin-bedroom-shelf exists in SceneLoader.load_builtin_scenes()")
+	if bedroom_builtin != null:
+		assert_fn.call(bedroom_builtin.stage_id == "kids-bedroom", "builtin-bedroom-shelf stage is kids-bedroom")
+		assert_fn.call(bedroom_builtin.finale_id == "shelf-slot", "builtin-bedroom-shelf finale is shelf-slot")
+		assert_fn.call(bedroom_builtin.coercions.is_empty(), "builtin-bedroom-shelf resolves with zero coercions")
 

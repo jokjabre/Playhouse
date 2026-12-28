@@ -423,6 +423,43 @@
         "badgeLabel": "CHILL",
         "icon": "endless"
       }
+    },
+    {
+      "schemaVersion": 6,
+      "id": "builtin-bedroom-shelf",
+      "name": "Bedroom Shelf Dash",
+      "description": "Six bright die-cast racers launch from the bedroom shelf ledge, duck under the bed and desk, and vault into the wall Collector Shelf",
+      "builtIn": true,
+      "stage": {
+        "id": "kids-bedroom",
+        "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "mixed",
+        "length": "medium",
+        "width": "wide",
+        "elevation": "downhill",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "shelf-slot",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "id": "rainbow-classic",
+        "cameraMode": "auto"
+      },
+      "tags": ["day", "bedroom", "indoor", "rainbow", "shelf"],
+      "thumbnailHint": {
+        "accentHex": "#F59E0B",
+        "badgeLabel": "BEDROOM",
+        "icon": "shelf-slot"
+      }
     }
   ]
 }

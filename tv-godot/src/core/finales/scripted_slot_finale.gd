@@ -44,7 +44,7 @@ func get_tier() -> String:
 
 
 func get_native_capability() -> String:
-	return ""
+	return "collector-shelf"
 
 
 func get_endcap_spec(_binding: String = FinaleTypes.BINDING_ADAPTIVE) -> FinaleTypes.FinaleEndcapSpec:

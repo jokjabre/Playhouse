@@ -197,13 +197,29 @@ class PoseAnchor extends RefCounted:
 	var id: String = ""
 	var pos: Vector3 = Vector3.ZERO
 	var yaw: float = 0.0 # Radians, consistent with TrackGeometry.BuilderCursor (cos(yaw), 0, sin(yaw))
+	var elevation_tags: PackedStringArray = PackedStringArray()
 
-	static func make(p_id: String, p_pos: Vector3, p_yaw: float = 0.0) -> PoseAnchor:
+	static func make(
+		p_id: String,
+		p_pos: Vector3,
+		p_yaw: float = 0.0,
+		p_elevation_tags: PackedStringArray = PackedStringArray()
+	) -> PoseAnchor:
 		var a := PoseAnchor.new()
 		a.id = p_id
 		a.pos = p_pos
 		a.yaw = p_yaw
+		a.elevation_tags = p_elevation_tags
 		return a
+
+	func matches_elevation(elevation_profile: String) -> bool:
+		if elevation_tags.is_empty() or elevation_profile.is_empty() or elevation_profile == "any":
+			return true
+		if elevation_profile == "downhill":
+			return elevation_tags.has("elevated")
+		if elevation_profile == "flat" or elevation_profile == "rolling":
+			return elevation_tags.has("grounded")
+		return elevation_tags.has(elevation_profile)
 
 
 class LandmarkAnchor extends RefCounted:
@@ -246,6 +262,7 @@ class FinalePadSlot extends RefCounted:
 	var local_width: float = 0.0
 	var local_depth: float = 0.0
 	var entry_gap: float = 0.0
+	var preferred_finale_ids: PackedStringArray = PackedStringArray()
 
 	static func make(
 		p_id: String,
@@ -256,7 +273,8 @@ class FinalePadSlot extends RefCounted:
 		p_supports_natural_drop: bool = true,
 		p_local_width: float = 0.0,
 		p_local_depth: float = 0.0,
-		p_entry_gap: float = 0.0
+		p_entry_gap: float = 0.0,
+		p_preferred_finale_ids: PackedStringArray = PackedStringArray()
 	) -> FinalePadSlot:
 		var slot := FinalePadSlot.new()
 		slot.id = p_id
@@ -268,7 +286,13 @@ class FinalePadSlot extends RefCounted:
 		slot.local_width = p_local_width
 		slot.local_depth = p_local_depth
 		slot.entry_gap = p_entry_gap
+		slot.preferred_finale_ids = p_preferred_finale_ids
 		return slot
+
+	func matches_finale(finale_id: String) -> bool:
+		if preferred_finale_ids.is_empty() or finale_id.is_empty():
+			return true
+		return preferred_finale_ids.has(finale_id)
 
 
 class LocationSpatialBlueprint extends RefCounted:
@@ -327,3 +351,21 @@ class LocationSpatialBlueprint extends RefCounted:
 			if vol.contains_point(p, pad_xz, 0.35, clearance_h):
 				return vol
 		return null
+
+	func pick_matching_start_anchors(elevation_profile: String) -> Array[PoseAnchor]:
+		var matched: Array[PoseAnchor] = []
+		for a in start_anchors:
+			if a != null and a.matches_elevation(elevation_profile):
+				matched.append(a)
+		if not matched.is_empty():
+			return matched
+		return start_anchors.duplicate()
+
+	func pick_matching_finale_pads(finale_id: String) -> Array[FinalePadSlot]:
+		var matched: Array[FinalePadSlot] = []
+		for p in finale_pads:
+			if p != null and p.matches_finale(finale_id):
+				matched.append(p)
+		if not matched.is_empty():
+			return matched
+		return finale_pads.duplicate()
