@@ -24,7 +24,7 @@ Options:
   --port <port>      Port for the local web server (default: ${PORT})
   --release          Build production PWA bundle (dist/) and serve with vite preview
   --dev              Serve with Vite dev server with HMR (default)
-  --with-apk         Also build the Android TV APK (playhouse-tv.apk) via Docker
+  --with-apk         Also build the Android TV APK (.temp/artifacts/playhouse-tv.apk) via Docker
   --with-tests       Run Godot GDScript tests, TypeScript lint, and Node tests
   --no-build         Skip Docker builds (Godot Web export / APK / image)
   --rebuild-image    Force rebuild of the ${IMAGE_NAME} Docker image
@@ -209,7 +209,7 @@ else
   if [[ "${WITH_APK}" == "true" ]]; then
     echo "==> Building Android TV APK in Docker..."
     "${REPO_ROOT}/docker/godot-android/build-apk.sh"
-    fix_ownership "${REPO_ROOT}/playhouse-tv.apk"
+    fix_ownership "${REPO_ROOT}/.temp/artifacts/playhouse-tv.apk" "${REPO_ROOT}/.temp/artifacts/playhouse-tv.apk.idsig"
   fi
 fi
 
@@ -222,7 +222,7 @@ if [[ "${RUN_TESTS}" == "true" ]]; then
 fi
 
 if [[ "${SERVE_MODE}" == "preview" ]]; then
-  echo "==> Building PWA production bundle (dist/)..."
+  echo "==> Building PWA production bundle (.temp/dist/)..."
   run_as_user npm run build
 fi
 

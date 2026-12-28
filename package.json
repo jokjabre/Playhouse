@@ -7,9 +7,11 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist",
+    "clean": "rm -rf .temp/dist",
+    "clean:temp": "rm -rf .temp",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/storage/scenes.test.ts src/entities/carSlotResolver.test.ts src/cloud/firestoreRest.test.ts src/cloud/streamProtocol.test.ts"
+    "test": "tsx --test src/storage/scenes.test.ts src/entities/carSlotResolver.test.ts src/cloud/firestoreRest.test.ts src/cloud/streamProtocol.test.ts",
+    "verify": "bash scripts/verify.sh"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

@@ -290,16 +290,18 @@ jobs:
       - name: Verify Godot Web bundle artifacts
         if: env.USE_CACHED_STABLE != 'true'
         run: |
-          test -s dist/godot/playhouse.js
-          test -s dist/godot/playhouse.wasm.gz
-          test ! -e dist/godot/playhouse.wasm
-          test -s dist/godot/playhouse.pck.gz
-          test ! -e dist/godot/playhouse.pck
-          test -s dist/download/index.html
+          test -s .temp/dist/godot/playhouse.js
+          test -s .temp/dist/godot/playhouse.wasm.gz
+          test ! -e .temp/dist/godot/playhouse.wasm
+          test -s .temp/dist/godot/playhouse.pck.gz
+          test ! -e .temp/dist/godot/playhouse.pck
+          test -s .temp/dist/download/index.html
 
       - name: Archive channel bundle
         if: env.USE_CACHED_STABLE != 'true'
-        run: tar -czf "${WEB_ARCHIVE_NAME}" -C dist .
+        run: |
+          mkdir -p .temp/artifacts
+          tar -czf ".temp/artifacts/${WEB_ARCHIVE_NAME}" -C .temp/dist .
 
       - name: Update Pages channel cache
         if: env.USE_CACHED_STABLE != 'true'
@@ -311,7 +313,7 @@ jobs:
           make_latest: 'false'
           body: |
             Internal cache holding the latest `web-stable.tar.gz` and `web-dev.tar.gz` bundles so GitHub Pages serves stable at `/` and dev at `/dev/` without overwriting each other.
-          files: ${{ env.WEB_ARCHIVE_NAME }}
+          files: .temp/artifacts/${{ env.WEB_ARCHIVE_NAME }}
 
       - name: Dispatch GitHub Pages deploy from default branch for tag build
         if: startsWith(github.ref, 'refs/tags/')
@@ -331,47 +333,47 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rm -rf site
-          mkdir -p site
+          rm -rf .temp/site
+          mkdir -p .temp/site
 
           if [ "$RELEASE_CHANNEL" = "stable" ]; then
             if [ "$USE_CACHED_STABLE" = "true" ]; then
               gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-stable.tar.gz -D "$RUNNER_TEMP" --clobber
-              tar -xzf "$RUNNER_TEMP/web-stable.tar.gz" -C site
+              tar -xzf "$RUNNER_TEMP/web-stable.tar.gz" -C .temp/site
               echo "Loaded stable / site from pages-cache."
             else
-              cp -a dist/. site/
+              cp -a .temp/dist/. .temp/site/
             fi
             if gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-dev.tar.gz -D "$RUNNER_TEMP" --clobber 2>/dev/null; then
-              mkdir -p site/dev
-              tar -xzf "$RUNNER_TEMP/web-dev.tar.gz" -C site/dev
+              mkdir -p .temp/site/dev
+              tar -xzf "$RUNNER_TEMP/web-dev.tar.gz" -C .temp/site/dev
               echo "Preserved existing /dev/ site from pages-cache."
             fi
           else
             if gh release download pages-cache -R "${GITHUB_REPOSITORY}" -p web-stable.tar.gz -D "$RUNNER_TEMP" --clobber 2>/dev/null; then
-              tar -xzf "$RUNNER_TEMP/web-stable.tar.gz" -C site
+              tar -xzf "$RUNNER_TEMP/web-stable.tar.gz" -C .temp/site
               echo "Preserved existing stable / site from pages-cache."
             else
               echo "No cached stable build yet; seeding root / with stable /download redirect."
-              cp -a dist/. site/
+              cp -a .temp/dist/. .temp/site/
               STABLE_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/playhouse-tv.apk"
               DEV_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/dev-latest/playhouse-tv-dev.apk"
-              mkdir -p site/download
+              mkdir -p .temp/site/download
               sed \
                 -e "s|${DEV_APK_URL}|${STABLE_APK_URL}|g" \
                 -e "s|Dev Android TV|Android TV|g" \
-                dist/download/index.html > site/download/index.html
+                .temp/dist/download/index.html > .temp/site/download/index.html
             fi
-            rm -rf site/dev
-            mkdir -p site/dev
-            cp -a dist/. site/dev/
+            rm -rf .temp/site/dev
+            mkdir -p .temp/site/dev
+            cp -a .temp/dist/. .temp/site/dev/
           fi
 
-          test -s site/index.html
-          test -s site/download/index.html
+          test -s .temp/site/index.html
+          test -s .temp/site/download/index.html
           if [ "$RELEASE_CHANNEL" = "dev" ]; then
-            test -s site/dev/index.html
-            test -s site/dev/download/index.html
+            test -s .temp/site/dev/index.html
+            test -s .temp/site/dev/download/index.html
           fi
 
       - name: Setup Pages
@@ -382,7 +384,7 @@ jobs:
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: .temp/site
 
   deploy:
     needs: build

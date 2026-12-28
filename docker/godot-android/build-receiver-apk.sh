@@ -114,7 +114,9 @@ if [[ ! -s "${BUILT_APK}" ]]; then
   exit 1
 fi
 
-OUT_APK="${REPO_ROOT}/${APK_NAME}"
+ARTIFACTS_DIR="${REPO_ROOT}/.temp/artifacts"
+mkdir -p "${ARTIFACTS_DIR}"
+OUT_APK="${ARTIFACTS_DIR}/${APK_NAME}"
 cp -f "${BUILT_APK}" "${OUT_APK}"
 "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --verbose --print-certs "${OUT_APK}"
 echo "==> Built Receiver APK successfully: ${OUT_APK} ($(du -h "${OUT_APK}" | cut -f1))"

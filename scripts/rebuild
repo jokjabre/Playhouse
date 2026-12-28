@@ -23,9 +23,9 @@ usage() {
 Usage: ./scripts/rebuild [options]
 
 Rebuilds all 3 Phase 1 Playhouse targets by default:
-  1. Web App (public/godot/ + dist/)
-  2. Linux PC Host (build/linux-host/ + playhouse-host-linux-x86_64.tar.gz)
-  3. Android Receiver APK (playhouse-receiver.apk)
+  1. Web App (public/godot/ + .temp/dist/)
+  2. Linux PC Host (.temp/build/linux-host/ + .temp/artifacts/playhouse-host-linux-x86_64.tar.gz)
+  3. Android Receiver APK (.temp/artifacts/playhouse-receiver.apk)
 
 Options:
   --run-web            Open the Web App in the browser (connects to native Host
@@ -261,7 +261,7 @@ build_web() {
   "${REPO_ROOT}/docker/godot-android/build-web.sh"
   ensure_node_deps
   run_as_user npm run build
-  fix_ownership "${REPO_ROOT}/public/godot" "${REPO_ROOT}/tv-godot/.godot" "${REPO_ROOT}/dist"
+  fix_ownership "${REPO_ROOT}/public/godot" "${REPO_ROOT}/tv-godot/.godot" "${REPO_ROOT}/.temp/dist"
 }
 
 build_linux_host() {
@@ -271,8 +271,8 @@ build_linux_host() {
   ensure_docker_image "${HOST_IMAGE}" "${REPO_ROOT}/docker/pc-host"
   "${REPO_ROOT}/docker/godot-android/build-linux-host.sh"
   fix_ownership \
-    "${REPO_ROOT}/build/linux-host" \
-    "${REPO_ROOT}/playhouse-host-linux-x86_64.tar.gz" \
+    "${REPO_ROOT}/.temp/build/linux-host" \
+    "${REPO_ROOT}/.temp/artifacts/playhouse-host-linux-x86_64.tar.gz" \
     "${REPO_ROOT}/tv-godot/gdext/playhouse_stream/bin" \
     "${REPO_ROOT}/tv-godot/.godot"
 }
@@ -282,11 +282,11 @@ build_receiver_apk() {
   echo "==> [3/3] Rebuilding Android Receiver APK..."
   ensure_docker_image "${GODOT_IMAGE}" "${REPO_ROOT}/docker/godot-android"
   "${REPO_ROOT}/docker/godot-android/build-receiver-apk.sh"
-  fix_ownership "${REPO_ROOT}/playhouse-receiver.apk" "${REPO_ROOT}/apps/android-receiver/.gradle" "${REPO_ROOT}/apps/android-receiver/app/build"
+  fix_ownership "${REPO_ROOT}/.temp/artifacts/playhouse-receiver.apk" "${REPO_ROOT}/apps/android-receiver/.gradle" "${REPO_ROOT}/apps/android-receiver/app/build"
 }
 
 install_receiver_if_connected() {
-  local apk="${REPO_ROOT}/playhouse-receiver.apk"
+  local apk="${REPO_ROOT}/.temp/artifacts/playhouse-receiver.apk"
   if [[ ! -s "${apk}" ]]; then
     echo "ERROR: ${apk} not found. Run without --no-build/--skip-receiver first." >&2
     exit 1
@@ -332,7 +332,7 @@ cleanup() {
 }
 
 run_host_process() {
-  local launcher="${REPO_ROOT}/build/linux-host/run-playhouse-host.sh"
+  local launcher="${REPO_ROOT}/.temp/build/linux-host/run-playhouse-host.sh"
   if [[ ! -x "${launcher}" ]]; then
     echo "ERROR: ${launcher} not found or not executable. Run without --no-build/--skip-host first." >&2
     exit 1

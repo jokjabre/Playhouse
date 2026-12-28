@@ -58,6 +58,12 @@ Before running Godot commands, detect the environment with
 
 ## Required Verification
 
+For single-line verification across all checks (writing full details and
+failure highlights to the gitignored `.temp/logs/verify.log`), prefer:
+
+- `./scripts/verify.sh` (or `--quick` for tests/parity only, `--all` for
+  Linux PC Host & Receiver APK too)
+
 Before concluding any task in `tv-godot/`, run the headless test suite
 for your environment:
 

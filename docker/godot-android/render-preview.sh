@@ -51,7 +51,8 @@ if [[ -z "${VK_ICD_FILENAMES:-}" ]]; then
   fi
 fi
 
-PREVIEWS_DIR="${PROJECT_DIR}/.previews"
+PREVIEWS_DIR="/workspace/.temp/previews"
+export PLAYHOUSE_PREVIEW_DIR="${PREVIEWS_DIR}"
 mkdir -p "${PREVIEWS_DIR}"
 
 GODOT_TIMEOUT_SEC="${GODOT_TIMEOUT_SEC:-180}"

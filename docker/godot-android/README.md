@@ -34,7 +34,7 @@ All helper scripts automatically invoke `docker run --rm --init` when `godot` is
 
 ### Render Headless PNG Previews
 
-Uses Xvfb (`1280x720x24`) + Mesa `lavapipe` Vulkan by default and writes PNGs under `tv-godot/.previews/`:
+Uses Xvfb (`1280x720x24`) + Mesa `lavapipe` Vulkan by default and writes PNGs under `.temp/previews/`:
 
 ```bash
 ./docker/godot-android/render-preview.sh
@@ -46,7 +46,7 @@ Optional overrides:
 
 ### Export Signed Android TV Release APK
 
-Exports `/workspace/playhouse-tv.apk` (at repo root on the host):
+Exports `/workspace/.temp/artifacts/playhouse-tv.apk` (under `.temp/artifacts/` at repo root on the host):
 
 ```bash
 ./docker/godot-android/build-apk.sh

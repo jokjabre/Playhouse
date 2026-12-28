@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 IMAGE_NAME="${PLAYHOUSE_HOST_IMAGE:-playhouse-pc-host}"
-OUT_DIR="${REPO_ROOT}/build/linux-host"
+OUT_DIR="${REPO_ROOT}/.temp/build/linux-host"
 ARCHIVE_NAME="${HOST_ARCHIVE_NAME:-playhouse-host-linux-x86_64.tar.gz}"
 
 # Re-exec inside the pc-host Docker image when running on a host without Godot/CMake toolchain.
@@ -39,8 +39,9 @@ PROJECT_DIR="/workspace/tv-godot"
 GDEXT_DIR="${PROJECT_DIR}/gdext/playhouse_stream"
 GDEXT_BUILD_DIR="/tmp/playhouse_stream_build"
 GDEXT_BIN_DIR="${GDEXT_DIR}/bin"
-STAGE_DIR="/workspace/build/linux-host"
+STAGE_DIR="/workspace/.temp/build/linux-host"
 STAGE_LIB_DIR="${STAGE_DIR}/lib"
+ARTIFACTS_DIR="/workspace/.temp/artifacts"
 GODOT_TIMEOUT_SEC="${GODOT_TIMEOUT_SEC:-300}"
 
 if [[ ! -f "${PROJECT_DIR}/project.godot" ]]; then
@@ -169,11 +170,11 @@ if command -v patchelf >/dev/null 2>&1; then
   done
 fi
 
-echo "==> 4/5 Bundling React dist/ & launcher wrapper..."
-if [[ "${SKIP_WEB_DIST:-0}" != "1" && -d /workspace/dist ]]; then
-  cp -r /workspace/dist "${STAGE_DIR}/dist"
+echo "==> 4/5 Bundling React .temp/dist/ & launcher wrapper..."
+if [[ "${SKIP_WEB_DIST:-0}" != "1" && -d /workspace/.temp/dist ]]; then
+  cp -r /workspace/.temp/dist "${STAGE_DIR}/dist"
 elif [[ "${SKIP_WEB_DIST:-0}" != "1" ]]; then
-  echo "WARN: /workspace/dist not found; run 'npm run build' on the host before packaging to embed Web Receiver/Studio assets." >&2
+  echo "WARN: /workspace/.temp/dist not found; run 'npm run build' on the host before packaging to embed Web Receiver/Studio assets." >&2
 fi
 
 cat > "${STAGE_DIR}/run-playhouse-host.sh" <<'EOF'
@@ -184,7 +185,8 @@ exec "${DIR}/playhouse-host.x86_64" --host-stream --static-dir="${DIR}/dist" "$@
 EOF
 chmod +x "${STAGE_DIR}/run-playhouse-host.sh" "${STAGE_DIR}/playhouse-host.x86_64"
 
-echo "==> 5/5 Packaging ${ARCHIVE_NAME}..."
-rm -f "/workspace/${ARCHIVE_NAME}"
-tar -C "${STAGE_DIR}/.." -czf "/workspace/${ARCHIVE_NAME}" "$(basename "${STAGE_DIR}")"
-echo "==> Packaged Linux PC Host successfully: /workspace/${ARCHIVE_NAME} ($(du -h "/workspace/${ARCHIVE_NAME}" | cut -f1))"
+echo "==> 5/5 Packaging .temp/artifacts/${ARCHIVE_NAME}..."
+mkdir -p "${ARTIFACTS_DIR}"
+rm -f "${ARTIFACTS_DIR}/${ARCHIVE_NAME}"
+tar -C "${STAGE_DIR}/.." -czf "${ARTIFACTS_DIR}/${ARCHIVE_NAME}" "$(basename "${STAGE_DIR}")"
+echo "==> Packaged Linux PC Host successfully: ${ARTIFACTS_DIR}/${ARCHIVE_NAME} ($(du -h "${ARTIFACTS_DIR}/${ARCHIVE_NAME}" | cut -f1))"

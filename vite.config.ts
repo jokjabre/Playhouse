@@ -6,6 +6,8 @@ import zlib from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const DIST_OUT_DIR = '.temp/dist';
+
 const GODOT_ASSET_MIME: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.wasm': 'application/wasm',
@@ -452,7 +454,7 @@ function downloadRedirectPlugin(): Plugin {
       const label = isDev ? `${meta.name} Dev Android TV` : `${meta.name} Android TV`;
       const safeUrl = escapeHtmlAttr(targetUrl);
       const safeLabel = escapeHtmlAttr(label);
-      const outDir = path.resolve(import.meta.dirname, 'dist', 'download');
+      const outDir = path.resolve(import.meta.dirname, DIST_OUT_DIR, 'download');
       fs.mkdirSync(outDir, { recursive: true });
       fs.writeFileSync(
         path.join(outDir, 'index.html'),
@@ -484,7 +486,7 @@ function godotStaticGzipBuildPlugin(): Plugin {
     name: 'playhouse-godot-static-gzip-build',
     apply: 'build',
     closeBundle() {
-      const distGodotDir = path.resolve(import.meta.dirname, 'dist', 'godot');
+      const distGodotDir = path.resolve(import.meta.dirname, DIST_OUT_DIR, 'godot');
       if (!fs.existsSync(distGodotDir)) return;
 
       const wasmPath = path.join(distGodotDir, 'playhouse.wasm');
@@ -636,6 +638,8 @@ export default defineConfig(() => {
       },
     },
     build: {
+      outDir: DIST_OUT_DIR,
+      emptyOutDir: true,
       rollupOptions: {
         output: {
           manualChunks: (id) => {

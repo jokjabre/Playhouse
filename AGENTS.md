@@ -68,6 +68,11 @@ Root PWA (`src/`) is layered TypeScript/React; no 3D/physics logic lives there.
   - `npm run lint`
   - `npm test`
   - `npm run build`
+- For low-noise local runs across PWA, parity, Godot tests, and builds,
+  run `./scripts/verify.sh` (or `--quick` / `--pwa` / `--godot` / `--all`).
+  It prints a single `PASS`/`FAIL` line to stdout and overwrites the
+  gitignored `.temp/logs/verify.log` with a summary table, failure highlights, and
+  full step logs for fast investigation.
 
 ## Knowledge Capture Nudge
 

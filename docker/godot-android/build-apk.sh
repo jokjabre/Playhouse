@@ -342,8 +342,10 @@ fi
 
 apk_name="${APK_OUTPUT_NAME:-playhouse-tv.apk}"
 apk_name="$(basename "${apk_name}")"
-APK_OUTPUT="/workspace/${apk_name}"
-rm -f "${APK_OUTPUT}"
+ARTIFACTS_DIR="/workspace/.temp/artifacts"
+mkdir -p "${ARTIFACTS_DIR}"
+APK_OUTPUT="${ARTIFACTS_DIR}/${apk_name}"
+rm -f "${APK_OUTPUT}" "${APK_OUTPUT}.idsig"
 
 if [[ ! -f /root/.local/share/godot/keystores/debug.keystore ]]; then
   mkdir -p /root/.local/share/godot/keystores

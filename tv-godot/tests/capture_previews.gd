@@ -1,24 +1,31 @@
 extends SceneTree
 ## Headless/Xvfb preview capture & performance audit script for Playhouse TV.
 ## Boots res://src/main.tscn, steps 60 frames per shot, logs draw calls and
-## average simulation tick ms, and saves 5 PNGs under res://.previews/.
+## average simulation tick ms, and saves 5 PNGs under .temp/previews/.
 
-const PREVIEW_DIR: String = "res://.previews"
 const STEP_DT: float = 1.0 / 60.0
 const WARMUP_FRAMES: int = 120
 const FRAMES_PER_SHOT: int = 60
 
 var _main: Node = null
 var _audit_failed: bool = false
+var _preview_dir: String = ""
 
 
 func _initialize() -> void:
 	call_deferred(&"_run_capture_sequence")
 
 
+func _resolve_preview_dir() -> String:
+	var env_dir: String = OS.get_environment("PLAYHOUSE_PREVIEW_DIR").strip_edges()
+	if not env_dir.is_empty():
+		return env_dir
+	return ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir().path_join(".temp/previews")
+
+
 func _run_capture_sequence() -> void:
-	var abs_dir: String = ProjectSettings.globalize_path(PREVIEW_DIR)
-	DirAccess.make_dir_recursive_absolute(abs_dir)
+	_preview_dir = _resolve_preview_dir()
+	DirAccess.make_dir_recursive_absolute(_preview_dir)
 
 	var main_scene := load("res://src/main.tscn") as PackedScene
 	if main_scene == null:
@@ -127,7 +134,7 @@ func _capture_current_view(file_name: String, is_3d_audit: bool, avg_step_ms: fl
 		quit(1)
 		return
 
-	var out_path := "%s/%s" % [PREVIEW_DIR, file_name]
+	var out_path: String = _preview_dir.path_join(file_name)
 	var err := img.save_png(out_path)
 	if err != OK:
 		printerr("ERROR: Failed to save PNG %s (err=%d)" % [out_path, err])
