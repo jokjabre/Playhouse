@@ -222,20 +222,20 @@ static func build_routed_course(
 	course.splash_zone = splash
 	course.seed = p_seed
 	course.is_procedural = true
-	TrackNarrowing.apply_narrowings(
-		course.samples,
-		0,
-		half_width,
-		narrowings_intensity,
-		p_seed,
-		false,
-		start_gate_s + 12.0,
-		total_len - 20.0,
-		-1.0,
-		0.0,
-		car_w_m
-	)
 	if supports_hazards:
+		TrackNarrowing.apply_narrowings(
+			course.samples,
+			0,
+			half_width,
+			narrowings_intensity,
+			p_seed,
+			false,
+			start_gate_s + 12.0,
+			total_len - 20.0,
+			-1.0,
+			0.0,
+			car_w_m
+		)
 		TrackHazards.apply_hazards(
 			course,
 			0,

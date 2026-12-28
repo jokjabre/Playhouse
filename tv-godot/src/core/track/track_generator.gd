@@ -685,20 +685,20 @@ static func generate_course(
 	build_cfg.seed = p_seed
 	build_cfg.is_procedural = true
 	var built_course := TrackGeometry.build_course_from_segments(build_cfg)
-	TrackNarrowing.apply_narrowings(
-		built_course.samples,
-		0,
-		built_course.track_half_width,
-		custom_cfg.narrowings,
-		p_seed,
-		false,
-		start_gate_s + 14.0,
-		built_course.total_length - 28.0,
-		-1.0,
-		0.0,
-		car_w_m
-	)
 	if supports_hazards:
+		TrackNarrowing.apply_narrowings(
+			built_course.samples,
+			0,
+			built_course.track_half_width,
+			custom_cfg.narrowings,
+			p_seed,
+			false,
+			start_gate_s + 14.0,
+			built_course.total_length - 28.0,
+			-1.0,
+			0.0,
+			car_w_m
+		)
 		TrackHazards.apply_hazards(
 			built_course,
 			0,

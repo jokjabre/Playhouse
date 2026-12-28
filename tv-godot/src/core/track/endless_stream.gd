@@ -499,23 +499,23 @@ static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.T
 		cursor, ctx.segments, cd.samples, cd.loops, cd.track_half_width, sc.max_bank_deg
 	)
 	TrackGeometry.recompute_curvatures(cd.samples, maxi(0, sample_start_index - 2))
-	var chunk_narrowings: int = sc.custom_track.narrowings if sc.custom_track != null else 4
-	var chunk_seed: int = (cd.seed + sc.chunk_id * 1973) & 0xFFFFFFFF
-	var chunk_start_protect: float = maxf(s_start + 6.0, 28.0 if sc.chunk_id == 0 else s_start + 6.0)
-	TrackNarrowing.apply_narrowings(
-		cd.samples,
-		sample_start_index,
-		cd.track_half_width,
-		chunk_narrowings,
-		chunk_seed,
-		false,
-		chunk_start_protect,
-		cursor.s - 6.0,
-		-1.0,
-		0.0,
-		cd.car_width_meters
-	)
 	if sc.supports_hazards:
+		var chunk_narrowings: int = sc.custom_track.narrowings if sc.custom_track != null else 4
+		var chunk_seed: int = (cd.seed + sc.chunk_id * 1973) & 0xFFFFFFFF
+		var chunk_start_protect: float = maxf(s_start + 6.0, 28.0 if sc.chunk_id == 0 else s_start + 6.0)
+		TrackNarrowing.apply_narrowings(
+			cd.samples,
+			sample_start_index,
+			cd.track_half_width,
+			chunk_narrowings,
+			chunk_seed,
+			false,
+			chunk_start_protect,
+			cursor.s - 6.0,
+			-1.0,
+			0.0,
+			cd.car_width_meters
+		)
 		var chunk_holes: int = sc.custom_track.holes if sc.custom_track != null else 4
 		var chunk_broken: int = sc.custom_track.broken_track if sc.custom_track != null else 4
 		var chunk_hazard_start_protect: float = maxf(s_start + 6.0, 68.0 if sc.chunk_id == 0 else s_start + 6.0)

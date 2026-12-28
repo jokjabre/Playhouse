@@ -7,18 +7,28 @@ signal toast_requested(msg: String)
 
 const MIN_CARD_WIDTH: float = 260.0
 const MAX_COLUMNS: int = 3
+const HAZARD_SPECS: Array[Dictionary] = [
+	{"key": "narrowings", "label": "Narrowings", "color": "tangerine"},
+	{"key": "holes", "label": "Holes", "color": "red"},
+	{"key": "brokenTrack", "label": "Broken Track", "color": "grape"},
+]
 
 var _director: ShowDirector = null
 
 var _length_chips: Dictionary = {}
 var _width_chips: Dictionary = {}
 var _elevation_chips: Dictionary = {}
+var _hazard_chips: Dictionary = {}
+var _hazard_note_label: Label = null
+var _hazard_controls: Array[Control] = []
 var _top_controls: Array[Control] = []
 var _shuffle_btn: ToyboxWidgets.ToyButton = null
 
-var _length_row: HFlowContainer = null
-var _width_row: HFlowContainer = null
-var _elevation_row: HFlowContainer = null
+var _param_cards_grid: GridContainer = null
+var _length_grid: GridContainer = null
+var _width_grid: GridContainer = null
+var _elevation_grid: GridContainer = null
+var _hazard_grid: GridContainer = null
 
 var _scroll: ScrollContainer = null
 var _types_grid: GridContainer = null
@@ -56,6 +66,7 @@ func bind_runtime(director: ShowDirector) -> void:
 func refresh() -> void:
 	_sync_bucket_chips()
 	_rebuild_types_grid()
+	_sync_hazard_chips()
 	_rebuild_styles_grid()
 	_update_grid_columns()
 
@@ -64,6 +75,8 @@ func focus_initial() -> void:
 	_wire_focus_neighbors()
 	if not _type_cards.is_empty():
 		ToyboxWidgets.FocusHelper.grab_first_focus(_type_cards)
+		if _scroll != null:
+			_scroll.call_deferred("set", "scroll_vertical", 0)
 		return
 	if not _style_cards.is_empty():
 		ToyboxWidgets.FocusHelper.grab_first_focus(_style_cards)
@@ -133,30 +146,34 @@ func _build_ui() -> void:
 
 func _build_top_bar() -> PanelContainer:
 	var panel := PanelContainer.new()
+	panel.name = "TrackParamsBar"
 	panel.add_theme_stylebox_override(
 		"panel",
 		ToyboxTheme.make_panel_style(ToyboxTheme.BG_SKY, ToyboxTheme.BORDER_INK, 16, 3, 4)
 	)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 16)
-	margin.add_theme_constant_override("margin_right", 16)
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 12)
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
 	panel.add_child(margin)
 
 	var outer_hbox := HBoxContainer.new()
-	outer_hbox.add_theme_constant_override("separation", 18)
+	outer_hbox.add_theme_constant_override("separation", 12)
 	margin.add_child(outer_hbox)
 
-	var buckets_vbox := VBoxContainer.new()
-	buckets_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	buckets_vbox.add_theme_constant_override("separation", 10)
-	outer_hbox.add_child(buckets_vbox)
+	_param_cards_grid = GridContainer.new()
+	_param_cards_grid.columns = 4
+	_param_cards_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_param_cards_grid.add_theme_constant_override("h_separation", 10)
+	_param_cards_grid.add_theme_constant_override("v_separation", 10)
+	outer_hbox.add_child(_param_cards_grid)
 
-	_length_row = _make_bucket_row("Length", buckets_vbox)
-	_width_row = _make_bucket_row("Width", buckets_vbox)
-	_elevation_row = _make_bucket_row("Elevation", buckets_vbox)
+	_length_grid = _make_param_card("Length", ToyboxTheme.ACCENT_SKY, _param_cards_grid, false, 2, 1.0)
+	_width_grid = _make_param_card("Width", ToyboxTheme.ACCENT_MINT, _param_cards_grid, false, 3, 1.45)
+	_elevation_grid = _make_param_card("Elevation", ToyboxTheme.ACCENT_GRAPE, _param_cards_grid, false, 2, 1.0)
+	_hazard_grid = _make_param_card("Hazards", ToyboxTheme.ACCENT_TANGERINE, _param_cards_grid, true, 2, 1.0)
 
 	var right_center := CenterContainer.new()
 	outer_hbox.add_child(right_center)
@@ -166,10 +183,10 @@ func _build_top_bar() -> PanelContainer:
 		ToyboxTheme.ACCENT_TANGERINE,
 		"shuffle",
 		Color.WHITE,
-		58.0
+		62.0
 	)
-	_shuffle_btn.custom_minimum_size = Vector2(210.0, 58.0)
-	_shuffle_btn.add_theme_font_size_override("font_size", 20)
+	_shuffle_btn.custom_minimum_size = Vector2(184.0, 62.0)
+	_shuffle_btn.add_theme_font_size_override("font_size", 18)
 	_shuffle_btn.pressed.connect(_on_shuffle_track)
 	right_center.add_child(_shuffle_btn)
 
@@ -177,34 +194,94 @@ func _build_top_bar() -> PanelContainer:
 	return panel
 
 
-func _make_bucket_row(label_text: String, parent_vbox: VBoxContainer) -> HFlowContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	parent_vbox.add_child(row)
+func _make_param_card(
+	title_text: String,
+	accent: Color,
+	parent_grid: GridContainer,
+	with_note_label: bool,
+	grid_cols: int = 2,
+	stretch_ratio: float = 1.0
+) -> GridContainer:
+	var card := PanelContainer.new()
+	card.name = "ParamCard_%s" % title_text
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.size_flags_stretch_ratio = stretch_ratio
+	card.add_theme_stylebox_override(
+		"panel",
+		ToyboxTheme.make_panel_style(Color.WHITE, Color(ToyboxTheme.BORDER_INK, 0.35), 12, 2, 2)
+	)
+	parent_grid.add_child(card)
+
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 12)
+	pad.add_theme_constant_override("margin_right", 12)
+	pad.add_theme_constant_override("margin_top", 10)
+	pad.add_theme_constant_override("margin_bottom", 10)
+	card.add_child(pad)
+
+	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 8)
+	pad.add_child(vbox)
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 7)
+	vbox.add_child(hdr)
+
+	var dot := PanelContainer.new()
+	dot.custom_minimum_size = Vector2(12.0, 12.0)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dot.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(accent, ToyboxTheme.BORDER_INK, 6, 1, 0))
+	hdr.add_child(dot)
 
 	var lbl := Label.new()
-	lbl.text = label_text
-	lbl.custom_minimum_size = Vector2(100.0, 0.0)
+	lbl.text = title_text
 	lbl.add_theme_font_override("font", ToyboxTheme.get_font_extrabold())
-	lbl.add_theme_font_size_override("font_size", 17)
+	lbl.add_theme_font_size_override("font_size", 16)
 	lbl.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
-	row.add_child(lbl)
+	hdr.add_child(lbl)
 
-	var flow := HFlowContainer.new()
-	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	flow.add_theme_constant_override("h_separation", 8)
-	flow.add_theme_constant_override("v_separation", 6)
-	row.add_child(flow)
-	return flow
+	if with_note_label:
+		_hazard_note_label = Label.new()
+		_hazard_note_label.visible = false
+		_hazard_note_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_hazard_note_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_hazard_note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_hazard_note_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_hazard_note_label.add_theme_font_override("font", ToyboxTheme.get_font_semibold())
+		_hazard_note_label.add_theme_font_size_override("font_size", 13)
+		_hazard_note_label.add_theme_color_override("font_color", ToyboxTheme.INK_MUTED)
+		hdr.add_child(_hazard_note_label)
+
+	var grid := GridContainer.new()
+	grid.columns = grid_cols
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	vbox.add_child(grid)
+	return grid
+
+
+func _make_compact_chip(label_text: String, fill: Color) -> ToyboxWidgets.ToyChip:
+	var chip := ToyboxWidgets.ToyChip.make(label_text, fill)
+	chip.custom_minimum_size = Vector2(0.0, 38.0)
+	chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chip.add_theme_font_size_override("font_size", 16)
+	chip.clip_text = false
+	return chip
 
 
 func _populate_bucket_chips() -> void:
-	_clear_container(_length_row)
-	_clear_container(_width_row)
-	_clear_container(_elevation_row)
+	_clear_container(_length_grid)
+	_clear_container(_width_grid)
+	_clear_container(_elevation_grid)
+	_clear_container(_hazard_grid)
 	_length_chips.clear()
 	_width_chips.clear()
 	_elevation_chips.clear()
+	_hazard_chips.clear()
+	_hazard_controls.clear()
 	_top_controls.clear()
 
 	var catalog := _get_catalog()
@@ -212,13 +289,12 @@ func _populate_bucket_chips() -> void:
 	for lb in catalog.length_buckets:
 		if lb == null:
 			continue
-		var chip := ToyboxWidgets.ToyChip.make(lb.name, ToyboxTheme.ACCENT_SKY)
-		chip.custom_minimum_size = Vector2(102.0, 42.0)
+		var chip := _make_compact_chip(lb.name, ToyboxTheme.ACCENT_SKY)
 		var lb_ref := lb
 		chip.pressed.connect(func() -> void:
 			_on_select_length(lb_ref)
 		)
-		_length_row.add_child(chip)
+		_length_grid.add_child(chip)
 		_length_chips[lb.id] = chip
 		_top_controls.append(chip)
 
@@ -226,29 +302,41 @@ func _populate_bucket_chips() -> void:
 		if wb == null:
 			continue
 		var width_label := "%s %sm" % [wb.name, _format_meters_short(wb.default_meters)]
-		var chip := ToyboxWidgets.ToyChip.make(width_label, ToyboxTheme.ACCENT_MINT)
-		chip.custom_minimum_size = Vector2(126.0, 42.0)
+		var chip := _make_compact_chip(width_label, ToyboxTheme.ACCENT_MINT)
 		var wb_ref := wb
 		chip.pressed.connect(func() -> void:
 			_on_select_width(wb_ref)
 		)
-		_width_row.add_child(chip)
+		_width_grid.add_child(chip)
 		_width_chips[wb.id] = chip
 		_top_controls.append(chip)
 
 	for em in catalog.elevations:
 		if em == null:
 			continue
-		var chip := ToyboxWidgets.ToyChip.make(em.name, ToyboxTheme.ACCENT_GRAPE)
-		chip.custom_minimum_size = Vector2(108.0, 42.0)
+		var chip := _make_compact_chip(em.name, ToyboxTheme.ACCENT_GRAPE)
 		var em_ref := em
 		chip.pressed.connect(func() -> void:
 			_on_select_elevation(em_ref)
 		)
-		_elevation_row.add_child(chip)
+		_elevation_grid.add_child(chip)
 		_elevation_chips[em.id] = chip
 		_top_controls.append(chip)
 
+	for spec in HAZARD_SPECS:
+		var key: String = str(spec["key"])
+		var chip := _make_compact_chip(str(spec["label"]), _resolve_hazard_color(str(spec["color"])))
+		chip.name = "HazardChip_%s" % key
+		var spec_ref: Dictionary = spec
+		chip.pressed.connect(func() -> void:
+			_on_toggle_hazard(spec_ref)
+		)
+		_hazard_grid.add_child(chip)
+		_hazard_chips[key] = chip
+		_hazard_controls.append(chip)
+		_top_controls.append(chip)
+
+	_sync_hazard_chips()
 	if _shuffle_btn != null:
 		_top_controls.append(_shuffle_btn)
 
@@ -499,6 +587,23 @@ func _on_select_track_style(style: SceneCatalogLoader.TrackStyleMeta) -> void:
 	refresh()
 
 
+func _on_toggle_hazard(spec: Dictionary) -> void:
+	if _director == null or _director.active_scene == null:
+		return
+	var key: String = str(spec["key"])
+	var catalog := _get_catalog()
+	var active_type_meta := catalog.get_track_type(_get_active_track_type_id())
+	if not is_hazard_allowed_for_track_type(key, active_type_meta):
+		return
+	var cur_val: int = _get_hazard_value(key)
+	var default_val: int = _get_hazard_default(key, catalog)
+	var next_val: int = 0 if cur_val > 0 else default_val
+	_director.set_track_config({key: next_val})
+	var state_label: String = "On" if next_val > 0 else "Off"
+	toast_requested.emit("%s: %s" % [str(spec["label"]), state_label])
+	refresh()
+
+
 func _on_shuffle_track() -> void:
 	if _director == null:
 		return
@@ -541,6 +646,77 @@ func _sync_bucket_chips() -> void:
 			chip.set_active(str(id_key) == active_elev)
 
 
+func _sync_hazard_chips() -> void:
+	var catalog := _get_catalog()
+	var active_type_meta := catalog.get_track_type(_get_active_track_type_id())
+	var blocked_count: int = 0
+	for spec in HAZARD_SPECS:
+		var key: String = str(spec["key"])
+		var chip := _hazard_chips.get(key, null) as ToyboxWidgets.ToyChip
+		if chip == null:
+			continue
+		var allowed: bool = is_hazard_allowed_for_track_type(key, active_type_meta)
+		chip.disabled = not allowed
+		chip.focus_mode = Control.FOCUS_ALL if allowed else Control.FOCUS_NONE
+		if allowed:
+			chip.tooltip_text = ""
+			chip.set_active(_get_hazard_value(key) > 0)
+		else:
+			blocked_count += 1
+			chip.tooltip_text = "Unavailable for %s" % (active_type_meta.name if active_type_meta != null else "this track type")
+			chip.set_active(false)
+
+	if _hazard_note_label != null:
+		if blocked_count == HAZARD_SPECS.size() and active_type_meta != null:
+			_hazard_note_label.text = "(Unavailable for %s)" % active_type_meta.name
+			_hazard_note_label.visible = true
+		elif blocked_count > 0 and active_type_meta != null:
+			_hazard_note_label.text = "(Some unavailable for %s)" % active_type_meta.name
+			_hazard_note_label.visible = true
+		else:
+			_hazard_note_label.visible = false
+
+
+static func is_hazard_allowed_for_track_type(
+	_hazard_key: String,
+	track_type: SceneCatalogLoader.TrackTypeMeta
+) -> bool:
+	if track_type == null:
+		return true
+	return track_type.has_trait("supports-hazards")
+
+
+static func _resolve_hazard_color(color_name: String) -> Color:
+	match color_name:
+		"red":
+			return ToyboxTheme.ACCENT_RED
+		"grape":
+			return ToyboxTheme.ACCENT_GRAPE
+		_:
+			return ToyboxTheme.ACCENT_TANGERINE
+
+
+func _get_hazard_value(key: String) -> int:
+	if _director == null or _director.active_scene == null or _director.active_scene.custom_track == null:
+		return 0
+	var ct := _director.active_scene.custom_track
+	match key:
+		"narrowings":
+			return ct.narrowings
+		"holes":
+			return ct.holes
+		"brokenTrack":
+			return ct.broken_track
+		_:
+			return 0
+
+
+func _get_hazard_default(key: String, catalog: SceneCatalogLoader.SceneCatalogData) -> int:
+	if catalog != null and catalog.defaults != null and catalog.defaults.track is Dictionary:
+		return maxi(1, int(catalog.defaults.track.get(key, 4)))
+	return 4
+
+
 func _update_grid_columns() -> void:
 	if _styles_grid == null:
 		return
@@ -554,6 +730,10 @@ func _update_grid_columns() -> void:
 	else:
 		avail_w = 1600.0
 	var cols: int = clampi(int(floor((avail_w + 20.0) / (MIN_CARD_WIDTH + 20.0))), 1, MAX_COLUMNS)
+	if _param_cards_grid != null:
+		var param_cols: int = 4 if avail_w >= 960.0 else 2
+		if _param_cards_grid.columns != param_cols:
+			_param_cards_grid.columns = param_cols
 	if _types_grid != null and _types_grid.columns != cols:
 		_types_grid.columns = cols
 		if is_inside_tree() and not _type_cards.is_empty():

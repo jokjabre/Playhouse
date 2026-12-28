@@ -81,6 +81,18 @@ func run_tests(assert_fn: Callable) -> void:
 		assert_fn.call(deck.get_active_tab() == tab_id, "ToyboxDeck switches to '%s' tab" % tab_id)
 	var tracks_tab := deck.find_child("DeckTracksTab", true, false) as DeckTracksTab
 	assert_fn.call(tracks_tab != null and not tracks_tab._type_cards.is_empty(), "DeckTracksTab populates Track Type cards")
+	assert_fn.call(tracks_tab != null and tracks_tab._hazard_chips.size() == 3, "DeckTracksTab populates 3 Hazard toggle chips")
+	if tracks_tab != null:
+		var holes_chip := tracks_tab._hazard_chips.get("holes", null) as ToyboxWidgets.ToyChip
+		assert_fn.call(holes_chip != null and not holes_chip.disabled and holes_chip.button_pressed, "Holes hazard chip enabled and active by default for toy-plastic")
+		tracks_tab._on_toggle_hazard(DeckTracksTab.HAZARD_SPECS[1])
+		assert_fn.call(director.active_scene.custom_track.holes == 0 and holes_chip != null and not holes_chip.button_pressed, "Toggling Holes off sets custom_track.holes = 0")
+		tracks_tab._on_toggle_hazard(DeckTracksTab.HAZARD_SPECS[1])
+		assert_fn.call(director.active_scene.custom_track.holes > 0 and holes_chip != null and holes_chip.button_pressed, "Toggling Holes back on restores default intensity")
+		var no_haz_tt := SceneCatalogLoader.TrackTypeMeta.new()
+		no_haz_tt.id = "future-smooth"
+		no_haz_tt.traits = PackedStringArray(["supports-loops"])
+		assert_fn.call(not DeckTracksTab.is_hazard_allowed_for_track_type("holes", no_haz_tt), "Hazard gating blocks hazards when track type omits supports-hazards")
 	var packs_tab := deck.find_child("DeckPacksTab", true, false) as DeckPacksTab
 	assert_fn.call(packs_tab != null and packs_tab._car_size_chips.size() >= 4, "DeckPacksTab populates Car Size chips")
 

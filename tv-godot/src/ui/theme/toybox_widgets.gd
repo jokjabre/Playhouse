@@ -147,15 +147,20 @@ class ToyChip extends Button:
 		var fill = active_color if button_pressed else Color.WHITE
 		var border = ToyboxTheme.BORDER_INK if button_pressed else ToyboxTheme.INK_MUTED
 		var text_col = Color.WHITE if button_pressed else ToyboxTheme.INK_DARK
+		var dis_fill := Color("#E6EAF0")
+		var dis_border := Color(ToyboxTheme.INK_MUTED, 0.45)
+		var dis_text := Color(ToyboxTheme.INK_MUTED, 0.65)
 		
 		add_theme_stylebox_override("normal", ToyboxTheme.make_button_style(fill, border, 20, 2))
 		add_theme_stylebox_override("hover", ToyboxTheme.make_button_style(fill.lightened(0.1), border, 20, 3))
 		add_theme_stylebox_override("pressed", ToyboxTheme.make_button_style(fill, border, 20, 1, true))
+		add_theme_stylebox_override("disabled", ToyboxTheme.make_panel_style(dis_fill, dis_border, 20, 2, 0))
 		add_theme_stylebox_override("focus", ToyboxTheme.make_focus_style(20))
 		add_theme_color_override("font_color", text_col)
 		add_theme_color_override("font_hover_color", text_col)
 		add_theme_color_override("font_pressed_color", text_col)
 		add_theme_color_override("font_focus_color", text_col)
+		add_theme_color_override("font_disabled_color", dis_text)
 
 
 class ToySliderRow extends VBoxContainer:

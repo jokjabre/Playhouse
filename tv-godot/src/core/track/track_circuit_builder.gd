@@ -159,20 +159,20 @@ static func build_circuit(
 
 	var avoid_spur_s: float = course.spur_branch_s if course.finale_spur != null else -1.0
 	var avoid_spur_r: float = (half_width * 2.5 + 14.0) if course.finale_spur != null else 0.0
-	TrackNarrowing.apply_narrowings(
-		course.samples,
-		0,
-		half_width,
-		narrowings_intensity,
-		p_seed,
-		true,
-		gate_s + 14.0,
-		total_len - 22.0,
-		avoid_spur_s,
-		avoid_spur_r,
-		car_w_m
-	)
 	if supports_hazards:
+		TrackNarrowing.apply_narrowings(
+			course.samples,
+			0,
+			half_width,
+			narrowings_intensity,
+			p_seed,
+			true,
+			gate_s + 14.0,
+			total_len - 22.0,
+			avoid_spur_s,
+			avoid_spur_r,
+			car_w_m
+		)
 		TrackHazards.apply_hazards(
 			course,
 			0,
