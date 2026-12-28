@@ -139,7 +139,7 @@ func _test_modifiers_and_collision_hook(assert_fn: Callable) -> void:
 
 
 func _test_ai_tactics_roles(assert_fn: Callable) -> void:
-	var course := TrackGenerator.resolve_course("canyon-sweep", "random", 7777, 1, 2, null)
+	var course := TrackGenerator.resolve_course("canyon-sweep", "random", 7777, 1, 2.8, null)
 	var cop := StartingGrid.GridRacerState.new()
 	cop.id = "cop-1"
 	cop.role_id = "cop"

@@ -110,3 +110,7 @@ For finale/camera/Show Mode work, also read
 
 For `contracts/` parity and preserving unknown JSON fields, see
 [.instructions/Layout.md](../.instructions/Layout.md).
+
+- In GDScript 4.4, annotate variables explicitly whenever initializing
+  with a conditional expression that can return `null`
+  (avoid `var x := obj.method() if obj != null else null`).

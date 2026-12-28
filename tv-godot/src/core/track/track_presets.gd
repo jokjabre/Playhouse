@@ -59,8 +59,8 @@ class CoursePresetMeta extends RefCounted:
 static func get_fallback_custom_track() -> SceneTypes.CustomTrackData:
 	var cfg := SceneTypes.CustomTrackData.new()
 	var cat := SceneCatalogLoader.load_catalog()
-	if cat != null and not cat.defaults.custom_track.is_empty():
-		cfg.from_dict(cat.defaults.custom_track)
+	if cat != null and not cat.defaults.track.is_empty():
+		cfg.from_dict(cat.defaults.track)
 	return cfg
 
 

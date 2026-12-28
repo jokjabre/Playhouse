@@ -88,8 +88,12 @@ func _test_ai_roles_sprint_and_circuit(assert_fn: Callable) -> void:
 	for role_id in ["neutral", "pursuer", "cop", "evader", "drifter", "overtaker", "aggressive"]:
 		assert_fn.call(AiTactics.has_role(role_id), "AiTactics registers role '%s'" % role_id)
 
-	var sprint := TrackGenerator.generate_course("twisty", null, 4, 3333, 0)
-	var circuit := TrackCircuitBuilder.build_circuit(OverSeaBlueprint.create(), "twisty", 4, 4444, "", "", "", "", false)
+	var clean_cfg := TrackPresets.get_fallback_custom_track()
+	clean_cfg.narrowings = 0
+	clean_cfg.holes = 0
+	clean_cfg.broken_track = 0
+	var sprint := TrackGenerator.generate_course("twisty", clean_cfg, 5.6, 3333, 0)
+	var circuit := TrackCircuitBuilder.build_circuit(OverSeaBlueprint.create(), "twisty", 5.6, 4444, "", "", "", "", false, null, 0.0, 0.0, "rolling", 0, 0, 0)
 	var scene := SceneLoader.get_default_factory_scene()
 	scene.car_count = 4
 	var inp := SimTypes.ControlInputData.new()

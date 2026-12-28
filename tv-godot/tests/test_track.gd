@@ -991,9 +991,10 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	assert_fn.call(not leaked_right_post and saw_left_post, "Shielding fence posts are removed on broken right side while intact left side remains")
 
 	var tie_in_hole := false
-	for pxf in build_res.pylon_transforms:
-		if pxf.origin.z > big_h.s_start + 0.1 and pxf.origin.z < big_h.s_end - 0.1:
-			tie_in_hole = true
+	if build_res.props_by_layer.has(ToyPlasticTrackProvider.LAYER_PYLONS):
+		for pxf in build_res.props_by_layer[ToyPlasticTrackProvider.LAYER_PYLONS].transforms:
+			if pxf.origin.z > big_h.s_start + 0.1 and pxf.origin.z < big_h.s_end - 0.1:
+				tie_in_hole = true
 	assert_fn.call(not tie_in_hole, "Under-deck cross ties are omitted inside open center hole cutouts")
 
 	var saw_start_cap_post := false
