@@ -14,6 +14,7 @@ import {
   DEFAULT_STAGE_ID,
   DEFAULT_TRACK_TYPE_ID,
   FACTORY_SCENE,
+  getAllowedEventIdsForStage,
   getChassisIdsForTag,
   getChassisMeta,
   getEmergencyGearMeta,
@@ -251,11 +252,103 @@ test('EnvelopeResolver enforces stage capabilities, trackType rules, meter width
   assert.equal(resolveFinaleBinding('over-sea', 'shelf-slot'), 'adaptive');
   assert.equal(resolveFinaleBinding('over-sea', 'none'), 'none');
 
+  const kidsBedroom = getStageMeta('kids-bedroom');
+  assert.ok(kidsBedroom);
+  assert.equal(kidsBedroom.category, 'enclosed');
+  assert.deepEqual(kidsBedroom.capabilities, [
+    'indoor',
+    'ceiling',
+    'aperture-lit',
+    'under-obstacle',
+    'collector-shelf',
+  ]);
+  assert.equal(resolveFinaleBinding('kids-bedroom', 'shelf-slot'), 'native');
+  assert.equal(resolveFinaleBinding('kids-bedroom', 'water-splash'), 'adaptive');
+  assert.equal(resolveFinaleBinding('kids-bedroom', 'photoshoot-stop'), 'adaptive');
+  assert.equal(resolveFinaleBinding('kids-bedroom', 'none'), 'none');
+
   // Filter grammar
   assert.equal(matchesFilter('any(open-water, unbounded)', { id: 'over-sea', traits: overSea.capabilities }), true);
   assert.equal(matchesFilter('any(indoor)', { id: 'over-sea', traits: overSea.capabilities }), false);
+  assert.equal(matchesFilter('any(unbounded)', { id: 'kids-bedroom', traits: kidsBedroom.capabilities }), false);
   assert.equal(matchesFilter('not [none]', { id: 'water-splash' }), true);
   assert.equal(matchesFilter('not [none]', { id: 'none' }), false);
+
+  // kids-bedroom allowed events exclude endless (no unbounded), include race/show/circuit/pursuit
+  const bedroomAllowedEvents = getAllowedEventIdsForStage(kidsBedroom, SCENE_CATALOG);
+  assert.equal(bedroomAllowedEvents.includes('endless'), false);
+  for (const evId of ['race', 'show', 'circuit', 'pursuit']) {
+    assert.equal(bedroomAllowedEvents.includes(evId), true, `Expected ${evId} allowed on kids-bedroom`);
+  }
+
+  // Attempting endless on kids-bedroom coerces stage to over-sea (event-first contract)
+  const endlessOnBedroom = resolveSceneEnvelope(
+    {
+      stageId: 'kids-bedroom',
+      trackTypeId: 'toy-plastic',
+      eventId: 'endless',
+      finaleId: 'water-splash',
+      trackStyleId: 'mixed',
+      carCount: 6,
+      carWidthMeters: 0.72,
+      trackOverrides: { ...SCENE_CATALOG.defaults.track, lengthMeters: 340, elevationProfile: 'downhill' },
+      widthMeters: 9.8,
+    },
+    SCENE_CATALOG,
+  );
+  assert.equal(endlessOnBedroom.stageId, 'over-sea');
+  assert.ok(endlessOnBedroom.coercions.some((c) => c.startsWith('stage:kids-bedroom->over-sea')));
+
+  // kids-bedroom caps mega width (14.0m) down to wide (<= 12.6m)
+  const bedroomWidthCoerced = resolveSceneEnvelope(
+    {
+      stageId: 'kids-bedroom',
+      trackTypeId: 'toy-plastic',
+      eventId: 'race',
+      finaleId: 'shelf-slot',
+      trackStyleId: 'mixed',
+      carCount: 6,
+      carWidthMeters: 0.72,
+      trackOverrides: { ...SCENE_CATALOG.defaults.track, lengthMeters: 340, elevationProfile: 'downhill' },
+      widthMeters: 14.0,
+    },
+    SCENE_CATALOG,
+  );
+  assert.equal(bedroomWidthCoerced.stageId, 'kids-bedroom');
+  assert.ok(bedroomWidthCoerced.widthMeters <= 12.6, `Expected bedroom width <= 12.6m, got ${bedroomWidthCoerced.widthMeters}`);
+  assert.ok(bedroomWidthCoerced.coercions.some((c) => c.startsWith('width:')));
+
+  // kids-bedroom allows pursuit, circuit, race, and show
+  for (const allowedEventId of ['race', 'show', 'circuit', 'pursuit']) {
+    const allowedRes = resolveSceneEnvelope(
+      {
+        stageId: 'kids-bedroom',
+        trackTypeId: 'toy-plastic',
+        eventId: allowedEventId,
+        finaleId: 'shelf-slot',
+        trackStyleId: allowedEventId === 'circuit' ? 'flow' : 'mixed',
+        carCount: 6,
+        carWidthMeters: 0.72,
+        trackOverrides: {
+          ...SCENE_CATALOG.defaults.track,
+          lengthMeters: allowedEventId === 'pursuit' ? 540 : 340,
+          elevationProfile: allowedEventId === 'circuit' ? 'rolling' : 'downhill',
+        },
+        widthMeters: 9.8,
+      },
+      SCENE_CATALOG,
+    );
+    assert.equal(allowedRes.eventId, allowedEventId);
+    assert.equal(allowedRes.coercions.length, 0, `${allowedEventId} coerced: ${allowedRes.coercions.join(', ')}`);
+  }
+
+  // builtin-bedroom-shelf resolves with zero coercions
+  const bedroomBuiltin = BUILTIN_SCENES.find((s) => s.id === 'builtin-bedroom-shelf');
+  assert.ok(bedroomBuiltin);
+  const resolvedBedroomBuiltin = resolveScene(bedroomBuiltin);
+  assert.equal(resolvedBedroomBuiltin.coercions.length, 0);
+  assert.equal(resolvedBedroomBuiltin.stage.id, 'kids-bedroom');
+  assert.equal(resolvedBedroomBuiltin.finale.id, 'shelf-slot');
 
   // Circuit event coerces finale `none` -> non-none default finale
   const circuitCoerced = resolveSceneEnvelope(

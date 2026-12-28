@@ -1,0 +1,24 @@
+# Checkpoint: kids-bedroom-stage
+
+- **Last completed task:** T-06 (Native `shelf-slot` binding & finale camera bounds audit)
+  - T-04: Wired `finale_id` from `ShowDirector` → `TrackGenerator` → `TrackRouter`, elevation-tagged start anchors, finale-pad selection, AABB face/under-obstacle detours, multi-pass vertical length loops, and endcap approach shaping.
+  - T-05: Upgraded `TrackCircuitBuilder` with `finale_id` pad selection, blueprint-driven landmark-anchored enclosed circuit stations, iterative B-spline + per-sample clearance repair, obstacle-aware finale spur routing via `TrackRouter._route_pose_to_pose`, and kicker-rise preservation in `_conform_spur_to_parent_weld`.
+  - T-06: Set `ScriptedSlotFinale.get_native_capability()` to `"collector-shelf"`, made `ShelfSlotFinaleRig.setup_rig()` emit 0 geometry (`_draw_call_estimate = 0`) for `BINDING_NATIVE`, and audited `ScriptedSlotFinale`, `AssistedStopFinale`, and `WaterSplashFinale` camera cues against `KidsBedroomBlueprint.camera_hints.camera_bounds_aabb` (all strictly inside).
+- **Modified files (cumulative through T-06):**
+  - `tv-godot/assets/contracts/scene-catalog.json`
+  - `tv-godot/assets/contracts/builtin-scenes.json`
+  - `src/storage/scenes.test.ts`
+  - `tv-godot/tests/test_envelope_resolver.gd`
+  - `tv-godot/src/core/world/location_blueprint.gd`
+  - `tv-godot/src/core/world/kids_bedroom_blueprint.gd`
+  - `tv-godot/src/core/world/location_blueprint_registry.gd`
+  - `tv-godot/src/app/show_director.gd`
+  - `tv-godot/src/core/track/track_generator.gd`
+  - `tv-godot/src/core/track/track_router.gd`
+  - `tv-godot/src/core/track/track_circuit_builder.gd`
+  - `tv-godot/src/core/finales/scripted_slot_finale.gd`
+  - `tv-godot/src/rendering/finales/shelf_slot_finale_rig.gd`
+  - `.planning/PLAN-REGISTRY.md`
+- **Last verification:** `node scripts/check-parity.mjs && npm run lint && npm test && npm run build` (passed after T-01; Godot headless suite queued for Phase 4).
+- **Next task:** T-07 (Bayer sightline cutout in `world_prop.gdshader` & `CameraOcclusionProber` wiring in `environment_provider.gd` / `main.gd`).
+- **Notes / blockers:** No Docker in this environment (`./scripts/gis-godot.sh` available for Godot test/export). Not a git repository.
