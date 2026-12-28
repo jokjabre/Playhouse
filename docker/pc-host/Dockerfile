@@ -13,9 +13,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake \
     g++ \
     libavcodec-dev \
+    libavformat-dev \
     libavutil-dev \
     libopus-dev \
     libssl-dev \
+    libswresample-dev \
     libswscale-dev \
     ninja-build \
     patchelf \
@@ -50,7 +52,7 @@ RUN godot --version && \
     cmake --version | head -n 1 && \
     ninja --version && \
     g++ --version | head -n 1 && \
-    pkg-config --modversion libavcodec libswscale libavutil opus openssl && \
+    pkg-config --modversion libavcodec libavformat libswresample libswscale libavutil opus openssl && \
     test -x "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/linux_release.x86_64" && \
     test -x "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/linux_debug.x86_64" && \
     test -f "${GODOT_CPP_DIR}/CMakeLists.txt" && \

@@ -45,6 +45,7 @@ var _shader_warmup: ShaderWarmup = ShaderWarmup.new()
 var _native_input: NativeDriveInput = NativeDriveInput.new()
 var _sim_fx: SimEventFx = SimEventFx.new()
 var _stream_host_ctrl: StreamHostController = null
+var _viewport_recorder: ViewportRecorderController = null
 
 var _visual_elapsed: float = 0.0
 var _was_paused: bool = false
@@ -69,6 +70,7 @@ func _ready() -> void:
 	_setup_ui_nodes()
 	_setup_remote_and_director()
 	_setup_desktop_stream_host()
+	_setup_viewport_recorder()
 	_bind_host_ui_runtime()
 	_setup_hotkey_handlers()
 
@@ -254,11 +256,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_sound_engine.unlock()
 		if _host_shell != null and _host_shell.get_play_hud() != null:
 			_native_input.clear_all(_director, false)
-			var play_hud := _host_shell.get_play_hud()
-			if play_hud.are_controls_visible():
-				play_hud.set_controls_visible(false)
+			if _host_shell.is_clean_mode():
+				_host_shell.set_clean_mode(false)
 			else:
-				_host_shell.wake_hud()
+				var play_hud := _host_shell.get_play_hud()
+				if play_hud.are_controls_visible():
+					play_hud.set_controls_visible(false)
+				else:
+					_host_shell.wake_hud()
 			_mark_input_handled()
 
 
@@ -304,6 +309,10 @@ func get_perf_profiler() -> PerfProfilerOverlay:
 
 func get_stream_host_controller() -> StreamHostController:
 	return _stream_host_ctrl
+
+
+func get_viewport_recorder() -> ViewportRecorderController:
+	return _viewport_recorder
 
 
 func get_update_checker() -> UpdateChecker:
@@ -627,6 +636,14 @@ func _setup_desktop_stream_host() -> void:
 			_stream_host_ctrl.set_preset(saved_preset)
 
 
+func _setup_viewport_recorder() -> void:
+	if "--smoke-exit" in OS.get_cmdline_user_args():
+		return
+	_viewport_recorder = ViewportRecorderController.new()
+	_viewport_recorder.name = "ViewportRecorderController"
+	add_child(_viewport_recorder)
+
+
 func _bind_host_ui_runtime() -> void:
 	if _host_shell == null:
 		return
@@ -642,6 +659,7 @@ func _bind_host_ui_runtime() -> void:
 		"remote_receiver": _remote_receiver,
 		"update_checker": _update_checker,
 		"stream_host_ctrl": _stream_host_ctrl,
+		"viewport_recorder": _viewport_recorder,
 		"build_features": _build_features,
 	})
 	_sync_remote_ui()
@@ -681,6 +699,11 @@ func _restore_device_preferences() -> void:
 		if not saved_preset.is_empty():
 			_stream_host_ctrl.set_preset(saved_preset)
 
+	if _viewport_recorder != null:
+		_viewport_recorder.set_format(_device_prefs.get_recording_format("mp4"))
+		_viewport_recorder.set_framing(_device_prefs.get_viewport_framing("fill"))
+		_viewport_recorder.set_save_dir(_device_prefs.get_recording_save_dir(""))
+
 	if _host_shell != null:
 		_host_shell.notify_design_studio_enabled_changed(_device_prefs.get_design_studio_enabled(false))
 		_host_shell.notify_prefs_changed()
@@ -697,6 +720,8 @@ func _setup_hotkey_handlers() -> void:
 		"tv_presets": Callable(self, &"_hotkey_presets"),
 		"tv_qr": Callable(self, &"_hotkey_qr"),
 		"tv_perf": Callable(self, &"_hotkey_perf"),
+		"tv_record": Callable(self, &"_hotkey_record"),
+		"tv_clean_mode": Callable(self, &"_hotkey_clean_mode"),
 	}
 
 
@@ -751,6 +776,21 @@ func _hotkey_perf() -> void:
 		_on_ui_perf_toggle()
 
 
+func _hotkey_record() -> void:
+	if _viewport_recorder == null or not _viewport_recorder.is_supported():
+		return
+	var scene_name: String = "playhouse"
+	if _director != null and _director.active_scene != null and not _director.active_scene.name.is_empty():
+		scene_name = _director.active_scene.name
+	_viewport_recorder.toggle_recording(scene_name)
+
+
+func _hotkey_clean_mode() -> void:
+	if _host_shell == null or _is_overlay_open():
+		return
+	_host_shell.toggle_clean_mode()
+
+
 func _is_text_input_focused() -> bool:
 	var vp := get_viewport()
 	if vp == null:
@@ -799,6 +839,8 @@ func _compute_viewport_aspect() -> float:
 	if vp == null:
 		return 16.0 / 9.0
 	var sz: Vector2 = vp.get_visible_rect().size
+	if not OS.has_feature("web") and _viewport_recorder != null:
+		return ViewportRecorderController.compute_framed_aspect(sz, _viewport_recorder.get_framing())
 	if sz.y <= 1.0:
 		return 16.0 / 9.0
 	return clampf(sz.x / sz.y, 0.5, 4.0)

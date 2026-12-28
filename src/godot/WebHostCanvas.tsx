@@ -14,6 +14,7 @@ import {
   type GodotWebEngineConstructor,
   type GodotWebEngineInstance,
 } from './godotWasmLoader';
+import { installWebRecorderHost } from './webRecorderHost';
 
 export interface WebHostCanvasProps {
   baseUrl?: string;
@@ -121,6 +122,7 @@ export function WebHostCanvas({ baseUrl }: WebHostCanvasProps) {
     let disposed = false;
     let activeEngine: GodotWebEngineInstance | null = null;
     const win = window as unknown as GodotHostWindow;
+    const disposeRecorderHost = installWebRecorderHost(container, canvas);
 
     const handleContextLost = (event: Event) => {
       event.preventDefault();
@@ -202,7 +204,7 @@ export function WebHostCanvas({ baseUrl }: WebHostCanvasProps) {
         activeEngine = new EngineCtor({
           canvas,
           executable: executablePath,
-          canvasResizePolicy: 2,
+          canvasResizePolicy: 0,
           focusCanvas: true,
           onProgress: handleEngineProgress,
         });
@@ -291,6 +293,7 @@ export function WebHostCanvas({ baseUrl }: WebHostCanvasProps) {
     return () => {
       disposed = true;
       canvas.removeEventListener('webglcontextlost', handleContextLost);
+      disposeRecorderHost();
       try {
         activeEngine?.requestQuit?.();
       } catch {
@@ -316,7 +319,7 @@ export function WebHostCanvas({ baseUrl }: WebHostCanvasProps) {
         id="playhouse-web-host-canvas"
         data-testid="web-host-canvas"
         onContextMenu={(e) => e.preventDefault()}
-        className="block h-full w-full no-touch-callout"
+        className="absolute block no-touch-callout"
       />
 
       {showLoading && (

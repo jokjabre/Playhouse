@@ -1,6 +1,7 @@
 #include "register_types.hpp"
 
 #include "playhouse_stream_server.hpp"
+#include "playhouse_video_recorder.hpp"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/core/defs.hpp>
@@ -13,6 +14,7 @@ void initialize_playhouse_stream_module(ModuleInitializationLevel p_level) {
     return;
   }
   GDREGISTER_CLASS(PlayhouseStreamServer);
+  GDREGISTER_CLASS(PlayhouseVideoRecorder);
 }
 
 void uninitialize_playhouse_stream_module(ModuleInitializationLevel p_level) {

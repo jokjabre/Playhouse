@@ -28,21 +28,26 @@ add_library(playhouse_stream_core STATIC
 target_include_directories(playhouse_stream_core PUBLIC src)
 target_link_libraries(playhouse_stream_core PUBLIC Threads::Threads)
 
-# FFmpeg + Opus media encoders
+# FFmpeg + Opus media encoders & file recorder
 pkg_check_modules(AVCODEC REQUIRED IMPORTED_TARGET libavcodec)
+pkg_check_modules(AVFORMAT REQUIRED IMPORTED_TARGET libavformat)
 pkg_check_modules(AVUTIL REQUIRED IMPORTED_TARGET libavutil)
+pkg_check_modules(SWRESAMPLE REQUIRED IMPORTED_TARGET libswresample)
 pkg_check_modules(SWSCALE REQUIRED IMPORTED_TARGET libswscale)
 pkg_check_modules(OPUS REQUIRED IMPORTED_TARGET opus)
 
 add_library(playhouse_stream_media STATIC
   src/video_encoder.cpp
+  src/video_file_recorder.cpp
   src/audio_encoder.cpp
 )
 target_include_directories(playhouse_stream_media PUBLIC src)
 target_link_libraries(playhouse_stream_media PUBLIC
   playhouse_stream_core
   PkgConfig::AVCODEC
+  PkgConfig::AVFORMAT
   PkgConfig::AVUTIL
+  PkgConfig::SWRESAMPLE
   PkgConfig::SWSCALE
   PkgConfig::OPUS
   Threads::Threads
@@ -82,6 +87,7 @@ if(PLAYHOUSE_BUILD_GDEXT)
 
   add_library(playhouse_stream SHARED
     src/playhouse_stream_server.cpp
+    src/playhouse_video_recorder.cpp
     src/register_types.cpp
   )
   target_include_directories(playhouse_stream PRIVATE src)
@@ -111,6 +117,10 @@ if(PLAYHOUSE_BUILD_TESTS)
   add_executable(test_encoders tests/test_encoders.cpp)
   target_link_libraries(test_encoders PRIVATE playhouse_stream_media)
   add_test(NAME stream_encoders COMMAND test_encoders)
+
+  add_executable(test_recorder tests/test_recorder.cpp)
+  target_link_libraries(test_recorder PRIVATE playhouse_stream_media)
+  add_test(NAME stream_recorder COMMAND test_recorder)
 
   add_executable(test_transport tests/test_transport.cpp)
   target_link_libraries(test_transport PRIVATE playhouse_stream_transport)

@@ -16,11 +16,16 @@ const KEY_DESIGN_STUDIO_ENABLED: String = "designStudioEnabled"
 const KEY_AUDIO_MUTED: String = "audioMuted"
 const KEY_LAST_SCENE_ID: String = "lastSceneId"
 const KEY_STREAM_PRESET: String = "streamPreset"
+const KEY_RECORDING_FORMAT: String = "recordingFormat"
+const KEY_VIEWPORT_FRAMING: String = "viewportFraming"
+const KEY_RECORDING_SAVE_DIR: String = "recordingSaveDir"
 
 const VALID_QUALITY_MODES: Array[String] = ["ultra", "high", "medium", "low"]
 const VALID_FPS_CAPS: Array[int] = [0, 30, 60]
 const VALID_TOUCH_DRIVE_MODES: Array[String] = ["auto", "on", "off"]
 const VALID_STREAM_PRESETS: Array[String] = ["1080p60", "720p60", "auto"]
+const VALID_RECORDING_FORMATS: Array[String] = ["mp4", "webm"]
+const VALID_VIEWPORT_FRAMINGS: Array[String] = ["fill", "16:9", "9:16"]
 
 var file_path: String = DEFAULT_PATH
 var persistence_enabled: bool = true
@@ -58,6 +63,9 @@ func load_prefs() -> Dictionary:
 	_load_string_pref(raw, KEY_QUALITY_MODE, Callable(self, &"_sanitize_quality_mode"))
 	_load_string_pref(raw, KEY_TOUCH_DRIVE_MODE, Callable(self, &"_sanitize_touch_drive_mode"))
 	_load_string_pref(raw, KEY_STREAM_PRESET, Callable(self, &"_sanitize_stream_preset"))
+	_load_string_pref(raw, KEY_RECORDING_FORMAT, Callable(self, &"_sanitize_recording_format"))
+	_load_string_pref(raw, KEY_VIEWPORT_FRAMING, Callable(self, &"_sanitize_viewport_framing"))
+	_load_string_pref(raw, KEY_RECORDING_SAVE_DIR, Callable(self, &"_sanitize_recording_save_dir"))
 	_load_string_pref(raw, KEY_LAST_SCENE_ID, Callable(self, &"_sanitize_scene_id"))
 
 	if raw.has(KEY_FPS_CAP):
@@ -247,6 +255,64 @@ func set_stream_preset(raw_preset: String) -> bool:
 	return _flush()
 
 
+func get_recording_format(fallback: String = "mp4") -> String:
+	if not _loaded:
+		load_prefs()
+	var val: String = _sanitize_recording_format(str(_data.get(KEY_RECORDING_FORMAT, "")))
+	if not val.is_empty():
+		return val
+	var fb_clean: String = _sanitize_recording_format(fallback)
+	return fb_clean if not fb_clean.is_empty() else "mp4"
+
+
+func set_recording_format(raw_format: String) -> bool:
+	var canonical: String = _sanitize_recording_format(raw_format)
+	if canonical.is_empty():
+		return false
+	if not _loaded:
+		load_prefs()
+	_data[KEY_RECORDING_FORMAT] = canonical
+	return _flush()
+
+
+func get_viewport_framing(fallback: String = "fill") -> String:
+	if not _loaded:
+		load_prefs()
+	var val: String = _sanitize_viewport_framing(str(_data.get(KEY_VIEWPORT_FRAMING, "")))
+	if not val.is_empty():
+		return val
+	var fb_clean: String = _sanitize_viewport_framing(fallback)
+	return fb_clean if not fb_clean.is_empty() else "fill"
+
+
+func set_viewport_framing(raw_framing: String) -> bool:
+	var canonical: String = _sanitize_viewport_framing(raw_framing)
+	if canonical.is_empty():
+		return false
+	if not _loaded:
+		load_prefs()
+	_data[KEY_VIEWPORT_FRAMING] = canonical
+	return _flush()
+
+
+func get_recording_save_dir(fallback: String = "") -> String:
+	if not _loaded:
+		load_prefs()
+	var val: String = _sanitize_recording_save_dir(str(_data.get(KEY_RECORDING_SAVE_DIR, "")))
+	return val if not val.is_empty() else fallback
+
+
+func set_recording_save_dir(raw_dir: String) -> bool:
+	var canonical: String = _sanitize_recording_save_dir(raw_dir)
+	if not _loaded:
+		load_prefs()
+	if canonical.is_empty():
+		_data.erase(KEY_RECORDING_SAVE_DIR)
+	else:
+		_data[KEY_RECORDING_SAVE_DIR] = canonical
+	return _flush()
+
+
 func clear() -> void:
 	_data.clear()
 	_loaded = false
@@ -314,6 +380,23 @@ static func _sanitize_touch_drive_mode(raw_mode: String) -> String:
 static func _sanitize_stream_preset(raw_preset: String) -> String:
 	var clean := raw_preset.strip_edges().to_lower()
 	return clean if clean in VALID_STREAM_PRESETS else ""
+
+
+static func _sanitize_recording_format(raw_format: String) -> String:
+	var clean := raw_format.strip_edges().to_lower()
+	return clean if clean in VALID_RECORDING_FORMATS else ""
+
+
+static func _sanitize_viewport_framing(raw_framing: String) -> String:
+	var clean := raw_framing.strip_edges().to_lower()
+	return clean if clean in VALID_VIEWPORT_FRAMINGS else ""
+
+
+static func _sanitize_recording_save_dir(raw_dir: String) -> String:
+	var clean := raw_dir.strip_edges()
+	if clean.is_empty() or clean.length() > 512:
+		return ""
+	return clean
 
 
 static func _sanitize_scene_id(raw_id: String) -> String:

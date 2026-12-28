@@ -42,6 +42,7 @@ var _perf_profiler: PerfProfilerOverlay = null
 var _remote_receiver: RemoteReceiver = null
 var _update_checker: Variant = null
 var _stream_host_ctrl: StreamHostController = null
+var _viewport_recorder: ViewportRecorderController = null
 var _build_features: BuildFeatures = null
 
 var _play_hud: PlayHud = null
@@ -60,6 +61,9 @@ var _stream_active: bool = false
 var _closing_surface: bool = false
 var _design_studio_enabled: bool = false
 var _external_idle_driven: bool = false
+var _clean_mode: bool = false
+var _save_file_dialog: FileDialog = null
+var _pending_staged_recording_path: String = ""
 
 
 func _init() -> void:
@@ -114,6 +118,7 @@ func bind_runtime(ctx: Dictionary) -> void:
 	_remote_receiver = ctx.get("remote_receiver", null) as RemoteReceiver
 	_update_checker = ctx.get("update_checker", null)
 	_stream_host_ctrl = ctx.get("stream_host_ctrl", null) as StreamHostController
+	_viewport_recorder = ctx.get("viewport_recorder", null) as ViewportRecorderController
 	_build_features = ctx.get("build_features", null) as BuildFeatures
 
 	_connect_runtime_signals()
@@ -129,6 +134,7 @@ func bind_runtime(ctx: Dictionary) -> void:
 	_forward_design_studio_enabled(_design_studio_enabled)
 	_sync_remote_from_receiver()
 	_sync_stream_from_controller()
+	_sync_recorder_from_controller()
 	_sync_mute_button()
 	_sync_fps_badge()
 	_sync_touch_drive_visibility()
@@ -223,6 +229,14 @@ func close_surface() -> void:
 
 
 func handle_back() -> bool:
+	if _play_hud != null and _play_hud.is_record_menu_open():
+		_play_hud.close_record_menu()
+		return true
+
+	if _clean_mode:
+		set_clean_mode(false)
+		return true
+
 	if is_modal_open():
 		var active := get_active_surface()
 		var panel: Control = _surface_panels.get(active, null) as Control
@@ -250,15 +264,38 @@ func is_modal_open() -> bool:
 
 
 func wake_hud() -> void:
+	if _clean_mode:
+		return
 	_hud_idle_timer = HUD_AUTO_HIDE_SEC
 	if _play_hud != null and not _play_hud.are_controls_visible():
 		_play_hud.set_controls_visible(true)
 
 
+func set_clean_mode(enabled: bool) -> void:
+	_clean_mode = enabled
+	if enabled and _results_banner != null:
+		_results_banner.dismiss()
+	if _play_hud != null:
+		_play_hud.set_clean_mode(enabled)
+	if not enabled:
+		wake_hud()
+	_sync_touch_drive_visibility()
+
+
+func toggle_clean_mode() -> void:
+	set_clean_mode(not _clean_mode)
+
+
+func is_clean_mode() -> bool:
+	return _clean_mode
+
+
 func step_idle(dt: float) -> void:
 	if dt <= 0.0:
 		return
-	if is_modal_open() or not _is_auto_hide_enabled():
+	if _clean_mode or is_modal_open() or not _is_auto_hide_enabled():
+		return
+	if _play_hud != null and _play_hud.is_record_menu_open():
 		return
 	if _director != null and _director.is_paused:
 		return
@@ -303,7 +340,7 @@ func update_telemetry(telemetry: Dictionary) -> void:
 
 
 func on_round_finished(snapshot: SimTypes.RaceSnapshotData) -> void:
-	if is_modal_open():
+	if _clean_mode or is_modal_open():
 		return
 	if _results_banner != null:
 		_results_banner.show_snapshot(snapshot)
@@ -429,6 +466,10 @@ func _connect_child_signals() -> void:
 	_play_hud.speed_cycle_pressed.connect(_on_hud_speed_cycle_pressed)
 	_play_hud.drive_toggle_pressed.connect(_on_hud_drive_toggle_pressed)
 	_play_hud.siren_pulse_pressed.connect(_on_hud_siren_pulse_pressed)
+	_play_hud.record_toggle_pressed.connect(_on_hud_record_toggle_pressed)
+	_play_hud.record_framing_selected.connect(_on_hud_record_framing_selected)
+	_play_hud.record_format_selected.connect(_on_hud_record_format_selected)
+	_play_hud.clean_mode_toggled.connect(_on_hud_clean_mode_toggled)
 
 	_touch_drive_overlay.input_changed.connect(_on_touch_drive_input_changed)
 
@@ -455,6 +496,14 @@ func _connect_runtime_signals() -> void:
 	if _stream_host_ctrl != null:
 		_stream_host_ctrl.status_changed.connect(_on_stream_ctrl_status_changed)
 
+	if _viewport_recorder != null:
+		_viewport_recorder.status_changed.connect(_on_recorder_status_changed)
+		_viewport_recorder.recording_ready_to_save.connect(_on_recorder_ready_to_save)
+		_viewport_recorder.recording_saved.connect(_on_recorder_saved)
+		_viewport_recorder.recording_failed.connect(_on_recorder_failed)
+		_viewport_recorder.framing_changed.connect(_on_recorder_framing_changed)
+		_viewport_recorder.format_changed.connect(_on_recorder_format_changed)
+
 
 func _disconnect_runtime_signals() -> void:
 	if _director != null:
@@ -475,6 +524,14 @@ func _disconnect_runtime_signals() -> void:
 
 	if _stream_host_ctrl != null:
 		_safe_disconnect(_stream_host_ctrl.status_changed, _on_stream_ctrl_status_changed)
+
+	if _viewport_recorder != null:
+		_safe_disconnect(_viewport_recorder.status_changed, _on_recorder_status_changed)
+		_safe_disconnect(_viewport_recorder.recording_ready_to_save, _on_recorder_ready_to_save)
+		_safe_disconnect(_viewport_recorder.recording_saved, _on_recorder_saved)
+		_safe_disconnect(_viewport_recorder.recording_failed, _on_recorder_failed)
+		_safe_disconnect(_viewport_recorder.framing_changed, _on_recorder_framing_changed)
+		_safe_disconnect(_viewport_recorder.format_changed, _on_recorder_format_changed)
 
 
 static func _safe_disconnect(sig: Signal, handler: Callable) -> void:
@@ -568,7 +625,7 @@ func _step_fps_badge(delta: float) -> void:
 func _sync_touch_drive_visibility() -> void:
 	if _touch_drive_overlay == null:
 		return
-	if is_modal_open():
+	if _clean_mode or is_modal_open():
 		_touch_drive_overlay.visible = false
 		return
 	var d_mode := _director.drive_mode if _director != null else DomainTypes.DEFAULT_DRIVE_MODE
@@ -594,6 +651,23 @@ func _sync_stream_from_controller() -> void:
 	var viewer_connected := bool(stats.get("connected", false))
 	var label := "Streaming" if viewer_connected else ("Stream Ready" if running else "Stream Off")
 	set_stream_status(avail, label, running or viewer_connected)
+
+
+func _sync_recorder_from_controller() -> void:
+	if _play_hud == null:
+		return
+	if _viewport_recorder == null:
+		_play_hud.set_recording_supported(false)
+		return
+	_play_hud.set_recording_supported(_viewport_recorder.is_supported())
+	_play_hud.set_recording_state(_viewport_recorder.get_status(), _viewport_recorder.get_elapsed_sec())
+	_play_hud.set_recording_options(
+		_viewport_recorder.get_framing(),
+		_viewport_recorder.get_format(),
+		_viewport_recorder.is_format_supported(ViewportRecorderController.FORMAT_MP4),
+		_viewport_recorder.is_format_supported(ViewportRecorderController.FORMAT_WEBM),
+		_viewport_recorder.get_save_label()
+	)
 
 
 func _is_hud_wake_event(event: InputEvent) -> bool:
@@ -772,6 +846,114 @@ func _on_hud_siren_pulse_pressed() -> void:
 	if _director == null:
 		return
 	_director.pulse_siren()
+
+
+func _on_hud_record_toggle_pressed() -> void:
+	wake_hud()
+	if _viewport_recorder == null:
+		return
+	var scene_name: String = "playhouse"
+	if _director != null and _director.active_scene != null and not _director.active_scene.name.is_empty():
+		scene_name = _director.active_scene.name
+	_viewport_recorder.toggle_recording(scene_name)
+
+
+func _on_hud_record_framing_selected(framing: String) -> void:
+	wake_hud()
+	if _viewport_recorder == null:
+		return
+	var applied: String = _viewport_recorder.set_framing(framing)
+	if _device_prefs != null:
+		_device_prefs.set_viewport_framing(applied)
+	_sync_recorder_from_controller()
+
+
+func _on_hud_record_format_selected(fmt: String) -> void:
+	wake_hud()
+	if _viewport_recorder == null:
+		return
+	var applied: String = _viewport_recorder.set_format(fmt)
+	if _device_prefs != null:
+		_device_prefs.set_recording_format(applied)
+	_sync_recorder_from_controller()
+
+
+func _on_hud_clean_mode_toggled() -> void:
+	toggle_clean_mode()
+
+
+func _on_recorder_status_changed(status: String, elapsed_sec: float) -> void:
+	if _play_hud != null:
+		_play_hud.set_recording_state(status, elapsed_sec)
+
+
+func _on_recorder_ready_to_save(
+	temp_path: String,
+	suggested_filename: String,
+	default_dir: String,
+	fmt: String
+) -> void:
+	if _clean_mode:
+		set_clean_mode(false)
+	_pending_staged_recording_path = temp_path
+	if _save_file_dialog == null:
+		_save_file_dialog = FileDialog.new()
+		_save_file_dialog.name = "RecordingSaveDialog"
+		_save_file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+		_save_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_save_file_dialog.use_native_dialog = true
+		_save_file_dialog.title = "Save Recording"
+		_save_file_dialog.file_selected.connect(_on_save_dialog_file_selected)
+		_save_file_dialog.canceled.connect(_on_save_dialog_canceled)
+		add_child(_save_file_dialog)
+	var filter_str: String = (
+		"*.webm ; WebM Video"
+		if fmt == ViewportRecorderController.FORMAT_WEBM
+		else "*.mp4 ; MP4 Video"
+	)
+	_save_file_dialog.filters = PackedStringArray([filter_str])
+	_save_file_dialog.current_dir = default_dir
+	_save_file_dialog.current_file = suggested_filename
+	_save_file_dialog.popup_centered_ratio(0.6)
+
+
+func _on_save_dialog_file_selected(target_path: String) -> void:
+	var temp_path: String = _pending_staged_recording_path
+	_pending_staged_recording_path = ""
+	if temp_path.is_empty() or _viewport_recorder == null:
+		return
+	if _viewport_recorder.commit_staged_recording(temp_path, target_path):
+		if _device_prefs != null:
+			_device_prefs.set_recording_save_dir(_viewport_recorder.get_save_dir())
+		_sync_recorder_from_controller()
+
+
+func _on_save_dialog_canceled() -> void:
+	var temp_path: String = _pending_staged_recording_path
+	_pending_staged_recording_path = ""
+	if _viewport_recorder != null:
+		_viewport_recorder.discard_staged_recording(temp_path)
+	show_toast("Recording discarded", ToyboxTheme.INK_MUTED)
+
+
+func _on_recorder_saved(display_name: String, full_path: String) -> void:
+	if not full_path.is_empty() and full_path != display_name:
+		var folder: String = ViewportRecorderController.abbreviate_path(full_path.get_base_dir())
+		show_toast("Saved %s in %s" % [display_name, folder], ToyboxTheme.ACCENT_MINT)
+	else:
+		show_toast("Saved %s" % display_name, ToyboxTheme.ACCENT_MINT)
+
+
+func _on_recorder_failed(error_message: String) -> void:
+	show_toast(error_message, ToyboxTheme.ACCENT_RED)
+
+
+func _on_recorder_framing_changed(_framing: String) -> void:
+	_sync_recorder_from_controller()
+
+
+func _on_recorder_format_changed(_fmt: String) -> void:
+	_sync_recorder_from_controller()
 
 
 func _on_touch_drive_input_changed(

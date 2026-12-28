@@ -19,6 +19,7 @@ The React Studio and JS↔Godot bridge have been retired; `/?play` boots the uni
 
 - Probe `./godot/playhouse.js` safely before loading
 - Report explicit WebGL2, missing-asset, and runtime error states
+- Install the headless `src/godot/webRecorderHost.ts` adapter (`window.__playhouseWebRecorder`) before `playhouse.js` loads so Godot's Record menu drives `MediaRecorder`, `Fill` / `16:9` / `9:16` canvas framing (`canvasResizePolicy: 0`), and WebAudio master tapping
 - Never import `WebHostCanvas.tsx` from Portal, Remote, or Receiver routes
 
 ## Godot Pipeline Auto-Detection
@@ -106,6 +107,7 @@ Skip unit testing for:
 - Match incoming Unified Plan offer `mid` values and dynamic H.264/Opus payload types (preferring Constrained Baseline `packetization-mode=1` for broad mobile HW decode) rather than hardcoding `video`/`audio` or static payload types.
 - Link `libdatachannel` statically (`LibDataChannel::LibDataChannelStatic`), set `$ORIGIN/lib:$ORIGIN` RPATH strictly on `libplayhouse_stream.linux.x86_64.so` (and `$ORIGIN` on bundled `lib/*.so*`) — **not** on `playhouse-host.x86_64` itself — and never export `LD_LIBRARY_PATH` in `run-playhouse-host.sh`, so container font/system libs do not shadow host Vulkan, GPU, glibc, or fontconfig libraries.
 - Convert `BGRA` viewport readbacks in C++/FFmpeg `sws_scale` via `push_bgra_frame()` rather than per-pixel GDScript loops.
+- `PlayhouseVideoRecorder` (in `tv-godot/gdext/playhouse_stream/`) provides native desktop FFmpeg file recording (`MP4` H.264+AAC / `WebM` VP8/VP9+Opus, cropped in `sws_scale` for `Fill` / `16:9` / `9:16`) driven by `ViewportRecorderController` to `~/Videos/Playhouse/`, guarded behind `ClassDB.class_exists(&"PlayhouseVideoRecorder")`.
 - Source `docker/godot-android/gdext-guard.sh` (`playhouse_disable_stream_gdext` / `playhouse_restore_stream_gdext` on `EXIT`) in every non-PC-Host Godot CLI wrapper (`build-web.sh`, `build-apk.sh`, `run-tests.sh`, `render-preview.sh`, `scripts/gis-godot.sh`), and clear `gdext/playhouse_stream/.gdignore` before `--import` in `build-linux-host.sh`: Godot autoloads visible `.gdextension` manifests and `.godot/extension_list.cfg` on startup, so a compiled `playhouse_stream` `.so` built in `playhouse-pc-host` fails to `dlopen` in the lean `playhouse-godot-android` image or on hosts with different FFmpeg/Opus SONAMEs.
 
 ### Headless CLI Hang Safeguard

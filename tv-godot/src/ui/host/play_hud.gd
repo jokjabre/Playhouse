@@ -17,6 +17,10 @@ signal camera_cycle_pressed()
 signal speed_cycle_pressed()
 signal drive_toggle_pressed()
 signal siren_pulse_pressed()
+signal record_toggle_pressed()
+signal record_framing_selected(framing: String)
+signal record_format_selected(format: String)
+signal clean_mode_toggled()
 
 const CAMERA_SHORT_LABELS: Dictionary = {
 	"auto": "Auto",
@@ -35,6 +39,7 @@ const DRIVE_SHORT_LABELS: Dictionary = {
 }
 
 var _controls_visible: bool = true
+var _clean_mode: bool = false
 var _studio_enabled: bool = false
 var _is_paused: bool = false
 var _is_favorite: bool = false
@@ -45,6 +50,14 @@ var _stream_available: bool = false
 var _stream_active: bool = false
 var _remote_connected: bool = false
 var _drive_mode: String = DomainTypes.DEFAULT_DRIVE_MODE
+var _recording_supported: bool = false
+var _recording_status: String = ViewportRecorderController.STATUS_IDLE
+var _recording_elapsed_sec: float = 0.0
+var _recording_framing: String = ViewportRecorderController.FRAMING_FILL
+var _recording_format: String = ViewportRecorderController.FORMAT_MP4
+var _mp4_supported: bool = false
+var _webm_supported: bool = false
+var _recording_save_label: String = "Downloads"
 
 var _show_pill: PanelContainer = null
 var _title_label: Label = null
@@ -58,9 +71,20 @@ var _fps_badge: PanelContainer = null
 var _fps_label: Label = null
 var _stream_btn: ToyboxWidgets.ToyButton = null
 var _remote_btn: ToyboxWidgets.ToyButton = null
+var _record_split: HBoxContainer = null
+var _record_btn: ToyboxWidgets.ToyButton = null
+var _record_menu_btn: ToyboxWidgets.ToyButton = null
+var _record_popover: RecordPopover = null
 var _mute_btn: ToyboxWidgets.ToyButton = null
 var _fullscreen_btn: ToyboxWidgets.ToyButton = null
 var _settings_btn: ToyboxWidgets.ToyButton = null
+
+var _frame_matte_root: Control = null
+var _matte_top: ColorRect = null
+var _matte_bottom: ColorRect = null
+var _matte_left: ColorRect = null
+var _matte_right: ColorRect = null
+var _matte_border: ReferenceRect = null
 
 var _telemetry_pill: PanelContainer = null
 var _telemetry_label: Label = null
@@ -95,6 +119,9 @@ func _init() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_READY:
 		_wire_action_bar_focus()
+		_update_frame_matte()
+	elif what == NOTIFICATION_RESIZED:
+		_update_frame_matte()
 
 
 func update_scene_summary(
@@ -143,7 +170,7 @@ func update_scene_summary(
 	if _paused_tag != null:
 		_paused_tag.visible = is_paused
 	if _show_pill != null:
-		_show_pill.visible = _controls_visible or is_paused
+		_show_pill.visible = (not _clean_mode) and (_controls_visible or is_paused)
 
 	if not effective_camera_mode.is_empty():
 		cam_mode = effective_camera_mode
@@ -219,13 +246,13 @@ func set_hud_telemetry(telemetry: Dictionary) -> void:
 		return
 
 	_telemetry_label.text = "  •  ".join(parts)
-	_telemetry_pill.visible = true
+	_telemetry_pill.visible = not _clean_mode
 
 
 func set_fps_badge(visible_flag: bool, fps: int) -> void:
 	_pin_fps = visible_flag
 	if _fps_badge != null:
-		_fps_badge.visible = visible_flag
+		_fps_badge.visible = visible_flag and not _clean_mode
 	if _fps_label != null:
 		_fps_label.text = "%d FPS" % maxi(0, fps)
 
@@ -235,7 +262,7 @@ func set_stream_status(available: bool, text: String, active: bool) -> void:
 	_stream_active = active
 	if _stream_btn == null:
 		return
-	_stream_btn.visible = available and _controls_visible
+	_stream_btn.visible = available and _controls_visible and not _clean_mode
 	var clean_text := text.strip_edges()
 	_stream_btn.text = clean_text if not clean_text.is_empty() else ("Streaming" if active else "Stream Ready")
 	_stream_btn.accent_color = ToyboxTheme.ACCENT_MINT if active else ToyboxTheme.ACCENT_SKY
@@ -260,31 +287,35 @@ func set_remote_status(connected: bool, room_code: String) -> void:
 
 func set_controls_visible(vis: bool) -> void:
 	_controls_visible = vis
+	var eff: bool = vis and not _clean_mode
 	if _bottom_bar != null:
-		_bottom_bar.visible = vis
-		_bottom_bar.mouse_filter = Control.MOUSE_FILTER_STOP if vis else Control.MOUSE_FILTER_IGNORE
+		_bottom_bar.visible = eff
+		_bottom_bar.mouse_filter = Control.MOUSE_FILTER_STOP if eff else Control.MOUSE_FILTER_IGNORE
 	if _show_pill != null:
-		_show_pill.visible = vis or _is_paused
+		_show_pill.visible = (not _clean_mode) and (vis or _is_paused)
 		_show_pill.mouse_filter = Control.MOUSE_FILTER_STOP if _show_pill.visible else Control.MOUSE_FILTER_IGNORE
 	if _remote_btn != null:
-		_remote_btn.visible = vis
+		_remote_btn.visible = eff
+	if _record_split != null:
+		_record_split.visible = eff and _recording_supported
 	if _btn_siren != null:
-		_btn_siren.visible = vis and _has_emergency
+		_btn_siren.visible = eff and _has_emergency
 	if _btn_studio != null:
-		_btn_studio.visible = vis and _studio_enabled
+		_btn_studio.visible = eff and _studio_enabled
 	if _mute_btn != null:
-		_mute_btn.visible = vis
+		_mute_btn.visible = eff
 	if _fullscreen_btn != null:
-		_fullscreen_btn.visible = vis
+		_fullscreen_btn.visible = eff
 	if _settings_btn != null:
-		_settings_btn.visible = vis
+		_settings_btn.visible = eff
 	if _stream_btn != null:
-		_stream_btn.visible = vis and _stream_available
+		_stream_btn.visible = eff and _stream_available
 	if _fps_badge != null:
-		_fps_badge.visible = _pin_fps
-	if not vis:
+		_fps_badge.visible = _pin_fps and not _clean_mode
+	if not eff:
+		close_record_menu()
 		ToyboxWidgets.ToyTooltip.hide_active()
-	if not vis and is_inside_tree():
+	if not eff and is_inside_tree():
 		var vp := get_viewport()
 		var owner := vp.gui_get_focus_owner() if vp != null else null
 		if owner != null and is_ancestor_of(owner):
@@ -292,7 +323,64 @@ func set_controls_visible(vis: bool) -> void:
 
 
 func are_controls_visible() -> bool:
-	return _controls_visible
+	return _controls_visible and not _clean_mode
+
+
+func set_clean_mode(enabled: bool) -> void:
+	_clean_mode = enabled
+	if enabled:
+		close_record_menu()
+		ToyboxWidgets.ToyTooltip.hide_active()
+		if _telemetry_pill != null:
+			_telemetry_pill.visible = false
+	elif _telemetry_pill != null and _telemetry_label != null and not _telemetry_label.text.is_empty():
+		_telemetry_pill.visible = true
+	set_controls_visible(_controls_visible)
+	_sync_record_popover()
+
+
+func is_clean_mode() -> bool:
+	return _clean_mode
+
+
+func is_record_menu_open() -> bool:
+	return _record_popover != null and _record_popover.is_open()
+
+
+func close_record_menu() -> void:
+	if _record_popover != null:
+		_record_popover.close()
+
+
+func set_recording_supported(supported: bool) -> void:
+	_recording_supported = supported
+	if _record_split != null:
+		_record_split.visible = supported and _controls_visible and not _clean_mode
+	if not supported:
+		close_record_menu()
+
+
+func set_recording_state(status: String, elapsed_sec: float) -> void:
+	_recording_status = status
+	_recording_elapsed_sec = maxf(0.0, elapsed_sec)
+	_refresh_record_buttons()
+	_sync_record_popover()
+
+
+func set_recording_options(
+	framing: String,
+	fmt: String,
+	mp4_ok: bool,
+	webm_ok: bool,
+	save_label: String
+) -> void:
+	_recording_framing = framing
+	_recording_format = fmt
+	_mp4_supported = mp4_ok
+	_webm_supported = webm_ok
+	_recording_save_label = save_label
+	_update_frame_matte()
+	_sync_record_popover()
 
 
 func set_studio_enabled(enabled: bool) -> void:
@@ -318,9 +406,82 @@ func get_action_button(id: String) -> ToyboxWidgets.ToyButton:
 
 
 func _build_layout() -> void:
+	_build_frame_matte()
 	_build_top_bar()
 	_build_telemetry_pill()
 	_build_bottom_action_bar()
+	_build_record_popover()
+
+
+func _build_frame_matte() -> void:
+	_frame_matte_root = Control.new()
+	_frame_matte_root.name = "FrameMatte"
+	_frame_matte_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_frame_matte_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frame_matte_root.visible = false
+	add_child(_frame_matte_root)
+
+	var matte_color := Color(0.05, 0.08, 0.14, 0.62)
+	_matte_top = _make_matte_rect(matte_color)
+	_matte_bottom = _make_matte_rect(matte_color)
+	_matte_left = _make_matte_rect(matte_color)
+	_matte_right = _make_matte_rect(matte_color)
+
+	_matte_border = ReferenceRect.new()
+	_matte_border.editor_only = false
+	_matte_border.border_color = Color(1.0, 1.0, 1.0, 0.65)
+	_matte_border.border_width = 2.0
+	_matte_border.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frame_matte_root.add_child(_matte_border)
+
+
+func _make_matte_rect(col: Color) -> ColorRect:
+	var r := ColorRect.new()
+	r.color = col
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frame_matte_root.add_child(r)
+	return r
+
+
+func _update_frame_matte() -> void:
+	if _frame_matte_root == null:
+		return
+	if OS.has_feature("web") or _recording_framing == ViewportRecorderController.FRAMING_FILL:
+		_frame_matte_root.visible = false
+		return
+	var sz: Vector2 = size
+	if sz.x <= 2.0 or sz.y <= 2.0:
+		_frame_matte_root.visible = false
+		return
+	var crop: Rect2i = ViewportRecorderController.compute_crop_rect(
+		Vector2i(int(roundf(sz.x)), int(roundf(sz.y))),
+		_recording_framing
+	)
+	var x0: float = float(crop.position.x)
+	var y0: float = float(crop.position.y)
+	var w: float = float(crop.size.x)
+	var h: float = float(crop.size.y)
+
+	_matte_top.position = Vector2(0.0, 0.0)
+	_matte_top.size = Vector2(sz.x, maxf(0.0, y0))
+	_matte_bottom.position = Vector2(0.0, y0 + h)
+	_matte_bottom.size = Vector2(sz.x, maxf(0.0, sz.y - (y0 + h)))
+	_matte_left.position = Vector2(0.0, y0)
+	_matte_left.size = Vector2(maxf(0.0, x0), h)
+	_matte_right.position = Vector2(x0 + w, y0)
+	_matte_right.size = Vector2(maxf(0.0, sz.x - (x0 + w)), h)
+	_matte_border.position = Vector2(x0, y0)
+	_matte_border.size = Vector2(w, h)
+	_frame_matte_root.visible = true
+
+
+func _build_record_popover() -> void:
+	_record_popover = RecordPopover.new()
+	_record_popover.framing_selected.connect(func(f: String) -> void: record_framing_selected.emit(f))
+	_record_popover.format_selected.connect(func(t: String) -> void: record_format_selected.emit(t))
+	_record_popover.clean_mode_requested.connect(func() -> void: clean_mode_toggled.emit())
+	add_child(_record_popover)
+	_sync_record_popover()
 
 
 func _build_top_bar() -> void:
@@ -500,6 +661,27 @@ func _build_status_strip(parent_row: HBoxContainer) -> void:
 	_btn_siren.pressed.connect(Callable(self, &"_emit_siren"))
 	strip.add_child(_btn_siren)
 	_action_buttons_by_id["siren"] = _btn_siren
+
+	_record_split = HBoxContainer.new()
+	_record_split.visible = _recording_supported
+	_record_split.size_flags_vertical = Control.SIZE_FILL
+	_record_split.add_theme_constant_override("separation", 2)
+	_record_split.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip.add_child(_record_split)
+
+	_record_btn = ToyboxWidgets.ToyButton.make("Rec", ToyboxTheme.BG_CREAM, "record", ToyboxTheme.ACCENT_RED, 46.0)
+	_record_btn.size_flags_vertical = Control.SIZE_FILL
+	_record_btn.add_theme_font_size_override("font_size", 15)
+	ToyboxWidgets.ToyTooltip.attach(_record_btn, "Start Recording (J)")
+	_record_btn.pressed.connect(func() -> void: record_toggle_pressed.emit())
+	_record_split.add_child(_record_btn)
+
+	_record_menu_btn = ToyboxWidgets.ToyButton.make("", ToyboxTheme.BG_CREAM, "chevron_down", ToyboxTheme.INK_DARK, 46.0)
+	_record_menu_btn.custom_minimum_size = Vector2(38.0, 46.0)
+	_record_menu_btn.size_flags_vertical = Control.SIZE_FILL
+	ToyboxWidgets.ToyTooltip.attach(_record_menu_btn, "Capture & Framing Options")
+	_record_menu_btn.pressed.connect(_on_record_menu_btn_pressed)
+	_record_split.add_child(_record_menu_btn)
 
 	_mute_btn = ToyboxWidgets.ToyButton.make("", ToyboxTheme.BG_CREAM, "volume_on", ToyboxTheme.INK_DARK, 46.0)
 	_mute_btn.custom_minimum_size = Vector2(46.0, 46.0)
@@ -767,6 +949,66 @@ func _emit_speed() -> void:
 
 func _emit_drive() -> void:
 	drive_toggle_pressed.emit()
+
+
+func _on_record_menu_btn_pressed() -> void:
+	if _record_popover == null:
+		return
+	if _record_popover.is_open():
+		_record_popover.close()
+	else:
+		_sync_record_popover()
+		_record_popover.open()
+
+
+func _refresh_record_buttons() -> void:
+	if _record_btn == null:
+		return
+	if _recording_status == ViewportRecorderController.STATUS_RECORDING:
+		_record_btn.text = _format_elapsed_clock(_recording_elapsed_sec)
+		_record_btn.accent_color = ToyboxTheme.ACCENT_RED
+		_record_btn.text_color_override = Color.WHITE
+		_record_btn.icon = ToyboxTheme.get_icon("stop")
+		_record_btn.disabled = false
+		ToyboxWidgets.ToyTooltip.attach(_record_btn, "Stop Recording (J)")
+	elif _recording_status == ViewportRecorderController.STATUS_FINALIZING:
+		_record_btn.text = "Saving..."
+		_record_btn.accent_color = ToyboxTheme.ACCENT_SUN
+		_record_btn.text_color_override = ToyboxTheme.INK_DARK
+		_record_btn.icon = ToyboxTheme.get_icon("stop")
+		_record_btn.disabled = true
+		ToyboxWidgets.ToyTooltip.attach(_record_btn, "Saving recording...")
+	else:
+		_record_btn.text = "Rec"
+		_record_btn.accent_color = ToyboxTheme.BG_CREAM
+		_record_btn.text_color_override = ToyboxTheme.ACCENT_RED
+		_record_btn.icon = ToyboxTheme.get_icon("record")
+		_record_btn.disabled = false
+		ToyboxWidgets.ToyTooltip.attach(_record_btn, "Start Recording (J)")
+	_record_btn._update_styles()
+
+
+func _sync_record_popover() -> void:
+	if _record_popover == null:
+		return
+	var busy: bool = (
+		_recording_status == ViewportRecorderController.STATUS_RECORDING
+		or _recording_status == ViewportRecorderController.STATUS_FINALIZING
+	)
+	_record_popover.sync_state(
+		_recording_framing,
+		_recording_format,
+		_mp4_supported,
+		_webm_supported,
+		busy,
+		_clean_mode,
+		_recording_save_label
+	)
+
+
+static func _format_elapsed_clock(sec: float) -> String:
+	var whole: int = maxi(0, int(floorf(sec)))
+	return "%d:%02d" % [whole / 60, whole % 60]
 
 
 func _emit_siren() -> void:
