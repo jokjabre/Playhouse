@@ -300,8 +300,6 @@ func set_controls_visible(vis: bool) -> void:
 		_record_split.visible = eff and _recording_supported
 	if _btn_siren != null:
 		_btn_siren.visible = eff and _has_emergency
-	if _btn_studio != null:
-		_btn_studio.visible = eff and _studio_enabled
 	if _mute_btn != null:
 		_mute_btn.visible = eff
 	if _fullscreen_btn != null:
@@ -387,7 +385,7 @@ func set_studio_enabled(enabled: bool) -> void:
 	var changed: bool = (_studio_enabled != enabled)
 	_studio_enabled = enabled
 	if _btn_studio != null:
-		_btn_studio.visible = _controls_visible and _studio_enabled
+		_btn_studio.visible = _studio_enabled
 	if changed:
 		_wire_action_bar_focus()
 
@@ -734,12 +732,18 @@ func _build_telemetry_pill() -> void:
 
 
 func _build_bottom_action_bar() -> void:
+	var bar_anchor := HBoxContainer.new()
+	bar_anchor.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bar_anchor.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bar_anchor.offset_top = -94.0
+	bar_anchor.offset_bottom = -18.0
+	bar_anchor.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bar_anchor)
+
 	_bottom_bar = PanelContainer.new()
-	_bottom_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_bottom_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_bottom_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_bottom_bar.offset_top = -94.0
-	_bottom_bar.offset_bottom = -18.0
+	_bottom_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_bottom_bar.size_flags_vertical = Control.SIZE_FILL
 	_bottom_bar.mouse_filter = Control.MOUSE_FILTER_STOP
 	var bar_sb := ToyboxTheme.make_panel_style(ToyboxTheme.BG_CREAM, ToyboxTheme.BORDER_INK, 22, 3, 6)
 	bar_sb.content_margin_left = 14.0
@@ -747,7 +751,7 @@ func _build_bottom_action_bar() -> void:
 	bar_sb.content_margin_top = 10.0
 	bar_sb.content_margin_bottom = 10.0
 	_bottom_bar.add_theme_stylebox_override("panel", bar_sb)
-	add_child(_bottom_bar)
+	bar_anchor.add_child(_bottom_bar)
 
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 8)
