@@ -33,6 +33,10 @@ func update_environment(_dt: float, _camera_pos: Vector3) -> void:
 	pass
 
 
+func update_camera_occlusion(_dt: float, _cam_pos: Vector3, _focus_pos: Vector3) -> void:
+	pass
+
+
 func teardown_environment() -> void:
 	pass
 

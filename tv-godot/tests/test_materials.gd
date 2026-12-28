@@ -257,14 +257,24 @@ func _test_world_prop_shader_and_cutout_include(assert_fn: Callable) -> void:
 		var sh := load(path) as Shader
 		assert_fn.call(sh != null, "%s loads cleanly" % path.get_file())
 		if sh != null:
-			assert_fn.call(
+			var no_legacy_cutout: bool = (
 				not sh.code.contains("sightline_cutout.gdshaderinc")
 				and not sh.code.contains("u_sight_")
 				and not sh.code.contains("apply_sightline_cutout")
 				and not sh.code.contains("apply_track_sightline_cutout")
-				and not sh.code.contains("discard;"),
-				"%s has no sightline cutout uniforms or discard instructions" % path.get_file()
 			)
+			if path.ends_with("world_prop.gdshader"):
+				assert_fn.call(
+					no_legacy_cutout
+					and sh.code.contains("u_prop_fade")
+					and sh.code.contains("discard;"),
+					"%s uses u_prop_fade Bayer dither discard without legacy sightline_cutout" % path.get_file()
+				)
+			else:
+				assert_fn.call(
+					no_legacy_cutout and not sh.code.contains("discard;"),
+					"%s has no sightline cutout uniforms or discard instructions" % path.get_file()
+				)
 
 	var clear_shader := load("res://src/rendering/track/track_surface_clear.gdshader") as Shader
 	assert_fn.call(

@@ -18,6 +18,19 @@ void fragment() {
 		base_col *= COLOR.rgb;
 	}
 
+	if (u_prop_fade < 0.995) {
+		int bx = int(floor(FRAGCOORD.x)) & 3;
+		int by = int(floor(FRAGCOORD.y)) & 3;
+		int b_idx = (((bx ^ by) & 1) << 3)
+			| ((by & 1) << 2)
+			| ((((bx >> 1) ^ (by >> 1)) & 1) << 1)
+			| ((by >> 1) & 1);
+		float threshold = (float(b_idx) + 0.5) / 16.0;
+		if (u_prop_fade < threshold) {
+			discard;
+		}
+	}
+
 	ALBEDO = base_col;
 	ROUGHNESS = roughness_val;
 	METALLIC = metallic_val;

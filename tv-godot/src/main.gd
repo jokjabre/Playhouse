@@ -865,6 +865,7 @@ func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> voi
 	if _environment != null:
 		_environment.update_sun_target(pose.look_at)
 		_environment.update_environment(visual_dt, pose.position)
+		_environment.update_camera_occlusion(visual_dt, pose.position, pose.look_at)
 
 	if _track_renderer != null:
 		_track_renderer.update_visuals(visual_dt, sim_speed)

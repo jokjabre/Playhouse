@@ -235,10 +235,19 @@ func _on_select_lighting(mode_id: String, label_text: String) -> void:
 func _on_select_stage(st: SceneCatalogLoader.StageMeta) -> void:
 	if st == null:
 		return
+	var prev_event_id: String = _director.active_scene.event_id if (_director != null and _director.active_scene != null) else ""
+	var did_change: bool = false
 	if _director != null:
-		_director.set_scene_combo({"stageId": st.id})
-	toast_requested.emit("World: %s" % st.name)
-	refresh()
+		did_change = _director.set_scene_combo({"stageId": st.id})
+	var next_event_id: String = _director.active_scene.event_id if (_director != null and _director.active_scene != null) else prev_event_id
+	if did_change and next_event_id != prev_event_id:
+		var ev_meta := _get_catalog().get_event(next_event_id)
+		var ev_name: String = ev_meta.name if ev_meta != null else next_event_id.capitalize()
+		toast_requested.emit("World: %s (Event: %s)" % [st.name, ev_name])
+	else:
+		toast_requested.emit("World: %s" % st.name)
+	if not did_change:
+		refresh()
 
 
 func _on_director_changed(_scene: SceneTypes.SceneData) -> void:

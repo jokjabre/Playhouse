@@ -11,6 +11,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_prop_batch_helper_and_detail_tiers(assert_fn)
 	_test_environment_provider_f6_extensions(assert_fn)
 	_test_scene_catalog_and_variety_rotation(assert_fn)
+	_test_kids_bedroom_environment_and_occlusion(assert_fn)
 	_test_combinatorial_world_matrix(assert_fn)
 
 
@@ -157,6 +158,57 @@ func _test_scene_catalog_and_variety_rotation(assert_fn: Callable) -> void:
 	for sc in scenes:
 		seen_finales[sc.finale_id] = true
 	assert_fn.call(seen_finales.size() >= 2, "Built-in scenes cover multiple finales")
+
+
+func _test_kids_bedroom_environment_and_occlusion(assert_fn: Callable) -> void:
+	var env_reg := EnvironmentRegistry.new()
+	assert_fn.call(env_reg.has_provider("kids-bedroom"), "EnvironmentRegistry registers kids-bedroom")
+	var env := env_reg.create_provider("kids-bedroom")
+	assert_fn.call(env is KidsBedroomEnvironment, "EnvironmentRegistry instantiates KidsBedroomEnvironment")
+	var kb_env := env as KidsBedroomEnvironment
+
+	var native_course := SimTypes.TrackCourseData.new()
+	native_course.finale_pad = KidsBedroomBlueprint.create_native_shelf_pad()
+	kb_env.setup_environment(native_course, "day", null)
+	var bg_toys_native := kb_env.get_node_or_null("CollectorShelfBackgroundToys") as Node3D
+	assert_fn.call(bg_toys_native != null and not bg_toys_native.visible, "Background shelf toys hidden when native shelf-slot is active")
+
+	var floor_course := SimTypes.TrackCourseData.new()
+	floor_course.finale_pad = KidsBedroomBlueprint.create_floor_pad()
+	kb_env.setup_environment(floor_course, "night", null)
+	var bg_toys_floor := kb_env.get_node_or_null("CollectorShelfBackgroundToys") as Node3D
+	assert_fn.call(bg_toys_floor != null and bg_toys_floor.visible, "Background shelf toys shown when adaptive floor finale is active")
+	var night_emissive := kb_env.get_node_or_null("NightEmissiveAccents") as Node3D
+	assert_fn.call(night_emissive != null and night_emissive.visible, "Night emissive accents visible in night mode")
+
+	kb_env.apply_lighting("sunset", null)
+	kb_env.apply_lighting("day", null)
+	assert_fn.call(night_emissive != null and not night_emissive.visible, "Night emissive accents hidden in day mode")
+
+	# Occlusion prober fades bed-mattress when camera sightline crosses it, restores when clear
+	var prober := kb_env.get_occlusion_prober()
+	assert_fn.call(prober != null and prober.get_tracked_count() >= 5, "CameraOcclusionProber tracks occludable bedroom furniture")
+	var hits_bed := prober.update_occlusion(Vector3(-30.0, 9.5, -24.0), Vector3(-30.0, 9.5, 28.0), 0.25)
+	assert_fn.call(hits_bed >= 1 and prober.get_prop_fade("bed-mattress") < 0.99, "CameraOcclusionProber fades bed-mattress on intersecting sightline")
+	var hits_desk := prober.update_occlusion(Vector3(28.0, 12.0, -39.0), Vector3(28.0, 12.0, -10.0), 0.25)
+	assert_fn.call(hits_desk >= 1 and prober.get_prop_fade("study-desk-top") < 0.99, "CameraOcclusionProber fades study-desk-top on intersecting sightline")
+	for _i in range(25):
+		prober.update_occlusion(Vector3(0.0, 18.0, 32.0), Vector3(0.0, 2.0, 18.0), 0.1)
+	assert_fn.call(prober.get_prop_fade("bed-mattress") > 0.99, "CameraOcclusionProber restores bed-mattress when sightline clears")
+
+	kb_env.teardown_environment()
+	kb_env.free()
+
+	# Explicit stage selection from endless must switch event -> compatible (race) rather than reverting to over-sea
+	var director := ShowDirector.new(4242)
+	var endless_sc := SceneLoader.get_default_factory_scene()
+	endless_sc.stage_id = "over-sea"
+	endless_sc.event_id = "endless"
+	endless_sc.finale_id = "none"
+	director.load_scene(endless_sc)
+	var switched: bool = director.set_scene_combo({"stageId": "kids-bedroom"})
+	assert_fn.call(switched and director.active_scene.stage_id == "kids-bedroom", "set_scene_combo(kids-bedroom) from endless switches stage to kids-bedroom")
+	assert_fn.call(director.active_scene.event_id == "race", "set_scene_combo(kids-bedroom) from endless coerces event to race (got %s)" % director.active_scene.event_id)
 
 
 func _test_combinatorial_world_matrix(assert_fn: Callable) -> void:

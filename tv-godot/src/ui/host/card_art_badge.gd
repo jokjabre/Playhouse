@@ -26,6 +26,7 @@ var paint_hexes: PackedStringArray = PackedStringArray()
 var accent_hexes: PackedStringArray = PackedStringArray()
 
 var _draw_handlers: Dictionary = {}
+var _world_draw_handlers: Dictionary[String, Callable] = {}
 
 
 func _init() -> void:
@@ -38,6 +39,10 @@ func _init() -> void:
 		MODE_TRACK_TYPE: Callable(self, &"_draw_track_type"),
 		MODE_EVENT: Callable(self, &"_draw_event"),
 		MODE_LOOK: Callable(self, &"_draw_look"),
+	}
+	_world_draw_handlers = {
+		"over-sea": Callable(self, &"_draw_world_over_sea"),
+		"kids-bedroom": Callable(self, &"_draw_world_kids_bedroom"),
 	}
 
 
@@ -141,6 +146,12 @@ func _draw() -> void:
 # ---------------------------------------------------------------------------
 
 func _draw_world(sz: Vector2, clip_poly: PackedVector2Array) -> void:
+	var handler: Callable = _world_draw_handlers.get(stage_id, _world_draw_handlers["over-sea"])
+	if handler.is_valid():
+		handler.call(sz, clip_poly)
+
+
+func _draw_world_over_sea(sz: Vector2, clip_poly: PackedVector2Array) -> void:
 	var pal: Dictionary = _resolve_world_palette()
 	var sky_top: Color = pal["sky_top"]
 	var sky_bot: Color = pal["sky_bot"]
@@ -208,6 +219,105 @@ func _draw_world(sz: Vector2, clip_poly: PackedVector2Array) -> void:
 		ribbon_pts.append(Vector2(rx, ry))
 	draw_polyline(ribbon_pts, ToyboxTheme.BORDER_INK, 10.0, true)
 	draw_polyline(ribbon_pts, track_col, 6.0, true)
+
+
+func _draw_world_kids_bedroom(sz: Vector2, clip_poly: PackedVector2Array) -> void:
+	var pal: Dictionary = _resolve_world_palette()
+	var sky_top: Color = pal["sky_top"]
+	var sky_bot: Color = pal["sky_bot"]
+	var sun_col: Color = pal["sun"]
+	var track_col: Color = pal["track"]
+
+	var is_night: bool = (lighting_mode == "night")
+	var is_sunset: bool = (lighting_mode == "sunset")
+	var wall_col: Color = Color("#343E57") if is_night else (Color("#EED4BC") if is_sunset else Color("#F4EBDC"))
+	var floor_col: Color = Color("#5A4234") if is_night else (Color("#A87344") if is_sunset else Color("#C48B54"))
+	var trim_col: Color = Color("#5B6478") if is_night else Color("#FAF7F0")
+	var bed_col: Color = Color("#2C4563") if is_night else Color("#4670A0")
+	var wood_col: Color = Color("#6B5139") if is_night else Color("#C9A276")
+	var beam_col: Color = (
+		Color(0.66, 0.78, 1.0, 0.18) if is_night
+		else (Color(1.0, 0.72, 0.42, 0.24) if is_sunset else Color(1.0, 0.96, 0.86, 0.22))
+	)
+
+	# Cozy bedroom wall + honey-oak floor + baseboard
+	var floor_y: float = sz.y * 0.70
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, 0.0, sz.x, floor_y), wall_col)
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, floor_y, sz.x, sz.y - floor_y), floor_col)
+	_draw_clipped_poly(clip_poly, _rect_poly(0.0, floor_y - 5.0, sz.x, 5.0), trim_col)
+
+	# Play rug swatch
+	_draw_clipped_poly(clip_poly, _rect_poly(sz.x * 0.26, floor_y + 4.0, sz.x * 0.46, sz.y * 0.18), Color("#3B82C4"))
+	_draw_clipped_poly(clip_poly, _rect_poly(sz.x * 0.48, floor_y + 4.0, sz.x * 0.18, sz.y * 0.12), Color("#E8A838"))
+
+	# Framed background double-casement window revealing day/sunset/night sky
+	var win_x: float = sz.x * 0.30
+	var win_y: float = sz.y * 0.13
+	var win_w: float = sz.x * 0.40
+	var win_h: float = sz.y * 0.38
+	var win_rect := Rect2(win_x, win_y, win_w, win_h)
+	draw_rect(win_rect, sky_top, true)
+	draw_rect(Rect2(win_x, win_y + win_h * 0.52, win_w, win_h * 0.48), sky_bot, true)
+
+	if is_night:
+		draw_circle(Vector2(win_x + win_w * 0.24, win_y + win_h * 0.28), 2.0, Color(1.0, 0.98, 0.82, 0.92))
+		draw_circle(Vector2(win_x + win_w * 0.42, win_y + win_h * 0.18), 1.6, Color(1.0, 0.98, 0.82, 0.85))
+		draw_circle(Vector2(win_x + win_w * 0.72, win_y + win_h * 0.24), 1.8, Color(1.0, 0.98, 0.82, 0.88))
+
+	var orb_r: float = minf(win_w, win_h) * 0.20
+	var orb_pos := Vector2(win_x + win_w * 0.74, win_y + win_h * (0.64 if is_sunset else 0.32))
+	draw_circle(orb_pos, orb_r * 1.35, Color(sun_col, 0.25))
+	draw_circle(orb_pos, orb_r, sun_col)
+	if is_night:
+		draw_circle(orb_pos + Vector2(orb_r * 0.36, -orb_r * 0.18), orb_r * 0.76, sky_top)
+
+	# Window frame & mullions
+	draw_rect(win_rect, trim_col, false, 4.0)
+	draw_line(Vector2(win_x + win_w * 0.5, win_y), Vector2(win_x + win_w * 0.5, win_y + win_h), trim_col, 3.0)
+	draw_line(Vector2(win_x, win_y + win_h * 0.54), Vector2(win_x + win_w, win_y + win_h * 0.54), trim_col, 2.5)
+	draw_rect(win_rect, ToyboxTheme.BORDER_INK, false, 1.8)
+
+	# Diagonal translucent sunbeam / moonbeam shaft across floor
+	var shaft := PackedVector2Array([
+		Vector2(win_x, win_y + win_h),
+		Vector2(win_x + win_w, win_y + win_h),
+		Vector2(sz.x * 0.84, sz.y),
+		Vector2(sz.x * 0.34, sz.y),
+	])
+	_draw_clipped_poly(clip_poly, shaft, beam_col)
+
+	# Lofted bed silhouette (left side) with open under-bed tunnel gap
+	var bed_x: float = sz.x * 0.04
+	var bed_w: float = sz.x * 0.28
+	var bed_top_y: float = sz.y * 0.50
+	draw_rect(Rect2(bed_x + 3.0, bed_top_y + 12.0, 5.0, floor_y - bed_top_y - 6.0), wood_col, true)
+	draw_rect(Rect2(bed_x + bed_w - 8.0, bed_top_y + 12.0, 5.0, floor_y - bed_top_y - 6.0), wood_col, true)
+	draw_rect(Rect2(bed_x, bed_top_y, bed_w, 16.0), bed_col, true)
+	draw_rect(Rect2(bed_x, bed_top_y - 3.0, bed_w * 0.34, 7.0), Color("#FAF7F0"), true)
+	draw_rect(Rect2(bed_x, bed_top_y, bed_w, 16.0), ToyboxTheme.BORDER_INK, false, 2.0)
+
+	# East-wall Collector Shelf silhouette (right side)
+	var sh_x: float = sz.x * 0.77
+	var sh_y: float = sz.y * 0.28
+	var sh_w: float = sz.x * 0.19
+	var sh_h: float = sz.y * 0.34
+	draw_rect(Rect2(sh_x, sh_y, sh_w, sh_h), Color("#2B3445"), true)
+	for ri in range(1, 4):
+		var ry: float = sh_y + sh_h * (float(ri) / 4.0)
+		draw_line(Vector2(sh_x + 2.0, ry), Vector2(sh_x + sh_w - 2.0, ry), Color("#5CE1E6"), 1.8)
+	draw_rect(Rect2(sh_x, sh_y, sh_w, sh_h), ToyboxTheme.BORDER_INK, false, 2.0)
+
+	# Sweeping orange toy track ribbon ducking under the bed toward the wall shelf
+	var ribbon_pts := PackedVector2Array([
+		Vector2(6.0, sz.y * 0.74),
+		Vector2(sz.x * 0.18, sz.y * 0.71),
+		Vector2(sz.x * 0.34, sz.y * 0.76),
+		Vector2(sz.x * 0.54, sz.y * 0.78),
+		Vector2(sz.x * 0.70, sz.y * 0.62),
+		Vector2(sz.x * 0.78, sz.y * 0.52),
+	])
+	draw_polyline(ribbon_pts, ToyboxTheme.BORDER_INK, 9.0, true)
+	draw_polyline(ribbon_pts, track_col, 5.2, true)
 
 
 func _resolve_world_palette() -> Dictionary:

@@ -197,10 +197,12 @@ func set_scene_combo(combo_dict: Dictionary) -> bool:
 	var lighting_updated := false
 
 	var raw_stage: Variant = SceneLoader._pick(combo_dict, "stageId", "stage_id", null)
+	var explicit_stage: bool = false
 	if raw_stage is String:
 		var clean_stage := SceneLoader._to_clean_string(raw_stage, "", 32)
 		if not clean_stage.is_empty() and scene_catalog.has_stage(clean_stage):
 			has_valid_key = true
+			explicit_stage = true
 			if active_scene.stage_id != clean_stage:
 				active_scene.stage_id = clean_stage
 				changed = true
@@ -216,12 +218,23 @@ func set_scene_combo(combo_dict: Dictionary) -> bool:
 				lighting_updated = true
 
 	var raw_event: Variant = SceneLoader._pick(combo_dict, "eventId", "event_id", null)
+	var explicit_event: bool = false
 	if raw_event is String:
 		var clean_event := SceneLoader._to_clean_string(raw_event, "", 32)
 		if not clean_event.is_empty() and scene_catalog.has_event(clean_event):
 			has_valid_key = true
+			explicit_event = true
 			if active_scene.event_id != clean_event:
 				active_scene.event_id = clean_event
+				changed = true
+
+	if explicit_stage and not explicit_event:
+		var target_stage := scene_catalog.get_stage(active_scene.stage_id)
+		var cur_event := scene_catalog.get_event(active_scene.event_id)
+		if not EnvelopeResolver.is_stage_allowed_for_event(target_stage, cur_event, scene_catalog):
+			var compatible_event := _pick_compatible_event_for_stage(target_stage)
+			if compatible_event != null and active_scene.event_id != compatible_event.id:
+				active_scene.event_id = compatible_event.id
 				changed = true
 
 	var raw_finale: Variant = SceneLoader._pick(combo_dict, "finaleId", "finale_id", null)
@@ -297,6 +310,18 @@ func set_scene_combo(combo_dict: Dictionary) -> bool:
 		reset_round()
 	_publish_remote_state()
 	return true
+
+
+func _pick_compatible_event_for_stage(stage_meta: SceneCatalogLoader.StageMeta) -> SceneCatalogLoader.EventMeta:
+	if scene_catalog == null or stage_meta == null:
+		return null
+	var default_ev := scene_catalog.get_event(SceneCatalogLoader.DEFAULT_EVENT_ID)
+	if default_ev != null and EnvelopeResolver.is_stage_allowed_for_event(stage_meta, default_ev, scene_catalog):
+		return default_ev
+	for ev in scene_catalog.events:
+		if ev != null and EnvelopeResolver.is_stage_allowed_for_event(stage_meta, ev, scene_catalog):
+			return ev
+	return null
 
 
 func get_active_finale_binding() -> String:

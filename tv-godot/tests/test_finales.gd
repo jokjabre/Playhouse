@@ -52,6 +52,31 @@ func _test_registries_and_bindings(assert_fn: Callable) -> void:
 		"NoneFinale binds as none"
 	)
 
+	var kids_bedroom := KidsBedroomBlueprint.create()
+	assert_fn.call(
+		FinaleControllerRegistry.resolve_binding(shelf_ctrl, kids_bedroom) == FinaleTypes.BINDING_NATIVE,
+		"shelf-slot binds natively on kids-bedroom stage"
+	)
+	assert_fn.call(
+		FinaleControllerRegistry.resolve_binding(water_ctrl, kids_bedroom) == FinaleTypes.BINDING_ADAPTIVE,
+		"water-splash binds adaptively on kids-bedroom stage"
+	)
+
+	var shelf_rig := ShelfSlotFinaleRig.new()
+	var native_pad := KidsBedroomBlueprint.create_native_shelf_pad()
+	shelf_rig.setup_rig(null, native_pad, FinaleTypes.BINDING_NATIVE, {}, "day")
+	assert_fn.call(
+		shelf_rig.get_child_count() == 0 and shelf_rig.get_draw_call_estimate() == 0,
+		"ShelfSlotFinaleRig emits 0 duplicate geometry/draw calls when BINDING_NATIVE"
+	)
+	shelf_rig.setup_rig(null, native_pad, FinaleTypes.BINDING_ADAPTIVE, {}, "day")
+	assert_fn.call(
+		shelf_rig.get_child_count() > 0 and shelf_rig.get_draw_call_estimate() == 2,
+		"ShelfSlotFinaleRig builds 2 draw calls when BINDING_ADAPTIVE"
+	)
+	shelf_rig.teardown_rig()
+	shelf_rig.free()
+
 
 func _test_runtime_context_clear_step_outputs(assert_fn: Callable) -> void:
 	var ctx := FinaleTypes.FinaleRuntimeContext.new()

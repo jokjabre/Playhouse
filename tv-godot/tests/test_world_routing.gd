@@ -9,6 +9,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_closed_circuit_and_seam_wrap(assert_fn)
 	_test_over_sea_legacy_parity(assert_fn)
 	_test_blueprint_registry_fallback(assert_fn)
+	_test_kids_bedroom_routing_and_circuits(assert_fn)
 
 
 func _make_synthetic_bedroom_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
@@ -261,5 +262,107 @@ func _test_over_sea_legacy_parity(assert_fn: Callable) -> void:
 func _test_blueprint_registry_fallback(assert_fn: Callable) -> void:
 	var reg := LocationBlueprintRegistry.new()
 	assert_fn.call(reg.has_blueprint("over-sea"), "LocationBlueprintRegistry registers built-in over-sea")
+	assert_fn.call(reg.has_blueprint("kids-bedroom"), "LocationBlueprintRegistry registers built-in kids-bedroom")
 	var bp := reg.get_blueprint("non-existent-location")
 	assert_fn.call(bp != null and bp.location_id == "over-sea", "Unknown location falls back to over-sea blueprint")
+
+
+func _test_kids_bedroom_routing_and_circuits(assert_fn: Callable) -> void:
+	var bp := KidsBedroomBlueprint.create()
+	var min_p := bp.world_bounds.position
+	var max_p := bp.world_bounds.position + bp.world_bounds.size
+	var shelf_ctrl := ScriptedSlotFinale.new()
+	var shelf_endcap := shelf_ctrl.get_endcap_spec(FinaleTypes.BINDING_NATIVE)
+	var photo_ctrl := AssistedStopFinale.new()
+	var photo_endcap := photo_ctrl.get_endcap_spec(FinaleTypes.BINDING_ADAPTIVE)
+	var water_ctrl := WaterSplashFinale.new()
+	var water_endcap := water_ctrl.get_endcap_spec(FinaleTypes.BINDING_ADAPTIVE)
+
+	# 1. Downhill sprint -> elevated start, docks on bedroom-native-shelf-pad
+	var all_sprint_ok: bool = true
+	var sprint_fail: String = ""
+	var saw_under_obstacle: bool = false
+	for seed_val in [101, 2027, 4242, 8888, 12345]:
+		var course := TrackRouter.build_routed_course(
+			bp, "mixed", 9.8, seed_val, "kb-dh-%d" % seed_val, "KB", "", "medium",
+			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 220.0, 360.0, "downhill", "shelf-slot"
+		)
+		if course == null or course.samples.size() < 20:
+			all_sprint_ok = false
+			sprint_fail = "seed %d empty course" % seed_val
+			break
+		if course.samples[0].pos.y < 10.0:
+			all_sprint_ok = false
+			sprint_fail = "seed %d downhill start not elevated (y=%.2f)" % [seed_val, course.samples[0].pos.y]
+		if course.finale_pad == null or course.finale_pad.id != KidsBedroomBlueprint.PAD_NATIVE_SHELF_ID:
+			all_sprint_ok = false
+			sprint_fail = "seed %d shelf-slot did not select native shelf pad" % seed_val
+		for smp in course.samples:
+			if smp.pos.x < min_p.x or smp.pos.x > max_p.x or smp.pos.z < min_p.z or smp.pos.z > max_p.z or smp.pos.y < min_p.y or smp.pos.y > max_p.y:
+				all_sprint_ok = false
+				sprint_fail = "seed %d sample out of bounds %s" % [seed_val, str(smp.pos)]
+				break
+			for obs in bp.obstacles:
+				if obs.contains_point(smp.pos, 0.0, 0.0, 0.0):
+					all_sprint_ok = false
+					sprint_fail = "seed %d sample hit obstacle %s at %s" % [seed_val, obs.id, str(smp.pos)]
+					break
+			if smp.pos.y < 6.0 and smp.pos.x > -44.0 and smp.pos.x < -16.0 and smp.pos.z > -16.0 and smp.pos.z < 24.0:
+				saw_under_obstacle = true
+			if smp.pos.y < 10.0 and smp.pos.x > 12.0 and smp.pos.x < 44.0 and smp.pos.z > -36.0 and smp.pos.z < -20.0:
+				saw_under_obstacle = true
+
+	assert_fn.call(all_sprint_ok, "kids-bedroom downhill shelf-slot sprints stay clear inside bounds (%s)" % sprint_fail)
+	assert_fn.call(saw_under_obstacle, "kids-bedroom routes route underneath bed-mattress or study-desk-top")
+
+	# 2. Grounded flat sprint with adaptive photoshoot-stop & water-splash -> bedroom-floor-pad
+	var flat_photo := TrackRouter.build_routed_course(
+		bp, "mixed", 9.8, 31415, "kb-photo", "KB Photo", "", "medium",
+		photo_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 180.0, 320.0, "flat", "photoshoot-stop"
+	)
+	assert_fn.call(
+		flat_photo != null and flat_photo.samples[0].pos.y < 5.0 and flat_photo.finale_pad != null and flat_photo.finale_pad.id == KidsBedroomBlueprint.PAD_FLOOR_ID,
+		"kids-bedroom flat photoshoot-stop uses grounded start and bedroom-floor-pad"
+	)
+	var flat_water := TrackRouter.build_routed_course(
+		bp, "mixed", 9.8, 27182, "kb-water", "KB Water", "", "medium",
+		water_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 180.0, 320.0, "flat", "water-splash"
+	)
+	assert_fn.call(
+		flat_water != null and flat_water.finale_pad != null and flat_water.finale_pad.id == KidsBedroomBlueprint.PAD_FLOOR_ID,
+		"kids-bedroom water-splash selects bedroom-floor-pad"
+	)
+
+	# 3. Long pursuit sprint (440m+) at wide width (9.8m)
+	var long_pursuit := TrackRouter.build_routed_course(
+		bp, "mixed", 9.8, 55555, "kb-pursuit", "KB Pursuit", "", "long",
+		photo_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 440.0, 620.0, "rolling", "photoshoot-stop"
+	)
+	assert_fn.call(
+		long_pursuit != null and long_pursuit.total_length >= 360.0 and long_pursuit.samples.size() > 40,
+		"kids-bedroom long pursuit generates extended indoor route (len=%.1fm)" % (long_pursuit.total_length if long_pursuit != null else 0.0)
+	)
+
+	# 4. Enclosed circuit with native shelf-slot spur
+	var circuit := TrackCircuitBuilder.build_circuit(
+		bp, "flow", 9.8, 77777, "kb-circuit", "KB Circuit", "", "medium", true,
+		shelf_endcap, 180.0, 340.0, "rolling", 0, 0, 0, "toy-plastic", 0.87, 0.72, "shelf-slot"
+	)
+	var circ_ok: bool = circuit != null and circuit.is_closed_loop and circuit.samples.size() >= 40
+	var circ_err: String = ""
+	if circ_ok:
+		for smp in circuit.samples:
+			if smp.pos.x < min_p.x or smp.pos.x > max_p.x or smp.pos.z < min_p.z or smp.pos.z > max_p.z:
+				circ_ok = false
+				circ_err = "circuit sample outside bounds %s" % str(smp.pos)
+				break
+			for obs in bp.obstacles:
+				if obs.contains_point(smp.pos, 0.0, 0.0, 0.0):
+					circ_ok = false
+					circ_err = "circuit sample hit %s at %s" % [obs.id, str(smp.pos)]
+					break
+	assert_fn.call(circ_ok, "kids-bedroom closed circuit stays clear of all room obstacles (%s)" % circ_err)
+	assert_fn.call(
+		circuit != null and circuit.finale_pad != null and circuit.finale_pad.id == KidsBedroomBlueprint.PAD_NATIVE_SHELF_ID,
+		"kids-bedroom circuit shelf-slot targets bedroom-native-shelf-pad"
+	)
