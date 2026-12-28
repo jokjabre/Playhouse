@@ -233,7 +233,7 @@ static func _build_circuit_stations(
 	finale_id: String = ""
 ) -> Array[Vector3]:
 	if bp.uses_spatial_routing():
-		return _build_enclosed_circuit_stations(bp, half_width, rng, style, elev, endcap, finale_id)
+		return _build_enclosed_circuit_stations(bp, half_width, rng, style, elev, endcap, finale_id, min_length, max_length)
 
 	var min_p := bp.world_bounds.position
 	var max_p := bp.world_bounds.position + bp.world_bounds.size
@@ -593,8 +593,18 @@ static func _build_enclosed_circuit_stations(
 	style: String,
 	elev: String,
 	endcap: FinaleTypes.FinaleEndcapSpec = null,
-	finale_id: String = ""
+	finale_id: String = "",
+	min_length: float = 0.0,
+	max_length: float = 0.0
 ) -> Array[Vector3]:
+	if KidsBedroomRoutes.handles_blueprint(bp):
+		var kb_stations := KidsBedroomRoutes.build_circuit_stations(
+			bp, half_width, rng, style, elev, min_length, max_length
+		)
+		if finale_id != "shelf-slot":
+			_rotate_stations_for_finale_exit(bp, kb_stations, half_width, endcap, finale_id)
+		return kb_stations
+
 	var floor_y_lo: float = maxf(bp.world_bounds.position.y, bp.min_track_y) + 0.1
 	var ceil_y_hi: float = minf(
 		bp.world_bounds.position.y + bp.world_bounds.size.y - CLEARANCE_HEIGHT_M - 0.1,

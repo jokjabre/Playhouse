@@ -13,7 +13,7 @@ const ROOM_SIZE: Vector3 = Vector3(96.0, 42.0, 80.0)
 const FLOOR_Y: float = 0.0
 const CEILING_Y: float = 42.0
 const MIN_TRACK_Y: float = 0.8
-const MAX_TRACK_Y: float = 26.0
+const MAX_TRACK_Y: float = 32.0
 const OUT_OF_BOUNDS_Y: float = -2.0
 
 # Window aperture on -Z wall (z = -40.0)
@@ -173,9 +173,9 @@ static func create() -> LocationBlueprint.LocationSpatialBlueprint:
 	hints.distance_scale = 0.78
 	hints.height_scale = 0.75
 	hints.min_cam_y = 1.8
-	hints.max_cam_y = 35.0
+	hints.max_cam_y = 37.0
 	hints.allow_outside_bounds = false
-	hints.camera_bounds_aabb = AABB(Vector3(-45.5, 1.8, -37.5), Vector3(91.0, 37.0, 75.0))
+	hints.camera_bounds_aabb = AABB(Vector3(-45.5, 1.8, -37.5), Vector3(91.0, 38.0, 75.0))
 	hints.sightline_cutout_enabled = true
 	hints.sightline_cutout_radius = 3.0
 	bp.camera_hints = hints

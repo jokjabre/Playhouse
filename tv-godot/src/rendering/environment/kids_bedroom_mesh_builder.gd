@@ -675,10 +675,10 @@ static func build_clutter_multimesh() -> MultiMeshInstance3D:
 	var spots: Array[Vector2] = [
 		Vector2(-38.0, 26.0), Vector2(-41.0, 12.0), Vector2(-14.0, 28.0),
 		Vector2(-6.0, 32.0), Vector2(36.0, 32.0), Vector2(40.0, 28.0),
-		Vector2(-12.0, -32.0), Vector2(-2.0, -34.0), Vector2(6.0, -30.0),
+		Vector2(-38.0, -34.0), Vector2(-34.0, -35.0), Vector2(18.0, 34.0),
 		Vector2(-40.0, -20.0), Vector2(32.0, -14.0), Vector2(28.0, 34.0),
 		Vector2(-16.0, 22.0), Vector2(16.0, 34.0), Vector2(4.0, 35.0),
-		Vector2(-24.0, -34.0), Vector2(-4.0, -28.0), Vector2(10.0, -35.0),
+		Vector2(-24.0, -34.0), Vector2(-36.0, 34.0), Vector2(10.0, -35.0),
 	]
 	for i in range(spots.size()):
 		var sp: Vector2 = spots[i]

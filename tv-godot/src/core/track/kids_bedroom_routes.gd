@@ -36,7 +36,8 @@ static func build_sprint_samples(
 		style = "mixed"
 
 	var target_len: float = _pick_target_length(min_length, max_length, rng)
-	var is_long: bool = (min_length >= 420.0 or target_len >= 435.0)
+	var is_marathon: bool = (min_length >= 600.0)
+	var is_long: bool = (not is_marathon and min_length >= 420.0)
 	var is_short: bool = (max_length > 0.0 and max_length <= 250.0)
 	var is_shelf: bool = (finale_pad != null and finale_pad.id == KidsBedroomBlueprint.PAD_NATIVE_SHELF_ID)
 
@@ -46,10 +47,15 @@ static func build_sprint_samples(
 
 	var app_fwd := Vector3(cos(approach_yaw), 0.0, sin(approach_yaw))
 	var raw_pts: Array[Vector3]
-	if is_long and elev != "flat":
+	if is_marathon and elev != "flat":
+		raw_pts = _build_marathon_waypoints(approach_pos, app_fwd, is_shelf, elev, style)
+	elif is_long and elev != "flat":
 		raw_pts = _build_long_pursuit_waypoints(approach_pos, app_fwd, is_shelf, elev, style, archetype)
 	elif elev == "flat":
-		raw_pts = _build_flat_waypoints(approach_pos, app_fwd, is_shelf, archetype, style, is_short, jz)
+		if is_long or is_marathon:
+			raw_pts = _build_flat_long_waypoints(approach_pos, app_fwd, is_shelf, style)
+		else:
+			raw_pts = _build_flat_waypoints(approach_pos, app_fwd, is_shelf, archetype, style, is_short, jz)
 	elif elev == "rolling":
 		raw_pts = _build_rolling_waypoints(approach_pos, app_fwd, is_shelf, archetype, style, is_short, jz)
 	else:
@@ -85,21 +91,38 @@ static func _build_flat_waypoints(
 	var chicane: float = _style_chicane_offset(style)
 
 	if is_shelf:
-		if archetype == 1:
-			# Start under the study desk -> open rug -> gentle shelf ramp.
+		if is_short:
+			# Compact grounded dash (~82m) from desk edge across the open rug onto the shelf.
 			return [
-				Vector3(24.5, 1.6, -32.0),
-				Vector3(24.5, 1.6, -21.0),
-				Vector3(22.0, 1.6, -12.0),
-				Vector3(12.0, 1.6, -8.5 + chicane * 0.4),
-				Vector3(-1.5, 1.6, -7.5 - chicane * 0.5),
-				Vector3(-11.5, 1.6, -1.5 + chicane * 0.4),
-				Vector3(-14.5, 2.0, 6.5),
-				Vector3(-11.8, 3.6, 13.0),
+				Vector3(24.5, 1.6, -24.0),
+				Vector3(22.5, 1.6, -15.0),
+				Vector3(14.5, 1.6, -10.0),
+				Vector3(2.5, 1.6, -8.5 + chicane * 0.3),
+				Vector3(-9.5, 1.6, -3.5 - chicane * 0.3),
+				Vector3(-13.5, 2.0, 5.5),
+				Vector3(-9.5, 2.9, 13.0),
 				pre_app,
 				approach_pos,
 			]
-		if archetype == 2 and not is_short:
+		if archetype == 1:
+			# Start under the study desk -> open rug -> north of bed leg -> under-bed -> shelf ramp (~142m).
+			return [
+				Vector3(24.5, 1.6, -32.0),
+				Vector3(24.5, 1.6, -21.0),
+				Vector3(21.5, 1.6, -11.5),
+				Vector3(11.0, 1.6, -8.5 + chicane * 0.35),
+				Vector3(-2.0, 1.6, -12.0 - chicane * 0.35),
+				Vector3(-12.5, 1.6, -19.5),
+				Vector3(-23.0, 1.6, -20.5),
+				Vector3(-29.5, 1.6, -12.0),
+				Vector3(-29.5, 1.6, 2.0),
+				Vector3(-25.5, 1.6, 12.5),
+				Vector3(-16.0, 2.1, 15.0),
+				Vector3(-9.0, 2.9, 14.5),
+				pre_app,
+				approach_pos,
+			]
+		if archetype == 2:
 			# Reverse under-bed tunnel (South -> North) -> window arc -> rug -> shelf ramp.
 			return [
 				Vector3(-29.5, 1.6, 25.0),
@@ -205,17 +228,34 @@ static func _build_rolling_waypoints(
 	var boost: float = _style_hill_boost(style)
 
 	if is_shelf:
+		if is_short:
+			# Compact undulating rug hop (~83m) strictly shorter than medium rolling routes.
+			return [
+				Vector3(24.5, 1.8, -24.0),
+				Vector3(22.5, 3.0 + boost * 0.25, -15.0),
+				Vector3(14.5, 4.8 + boost * 0.45, -10.0),
+				Vector3(2.5, 2.2, -8.5 + chicane * 0.3),
+				Vector3(-9.5, 4.5 + boost * 0.4, -3.5 - chicane * 0.3),
+				Vector3(-13.5, 2.8, 5.5),
+				Vector3(-9.5, 3.2, 13.0),
+				pre_app,
+				approach_pos,
+			]
 		if archetype == 1:
-			# Under-desk grounded start -> double roller over open rug -> elevated east bank -> shelf.
+			# Under-desk grounded start -> rolling rug loop north of bed leg -> under-bed -> shelf (~148m).
 			return [
 				Vector3(24.5, 1.8, -32.0),
 				Vector3(24.5, 1.8, -21.0),
-				Vector3(21.0, 4.2 + boost * 0.5, -11.5),
-				Vector3(10.0, 2.0, -9.0 + chicane * 0.4),
-				Vector3(-3.0, 6.4 + boost, -7.5 - chicane * 0.5),
-				Vector3(-13.0, 3.0, -1.0 + chicane * 0.4),
-				Vector3(-14.5, 5.2 + boost * 0.5, 7.5),
-				Vector3(-11.8, 4.2, 13.5),
+				Vector3(21.5, 4.2 + boost * 0.45, -11.5),
+				Vector3(11.0, 2.2, -8.5 + chicane * 0.35),
+				Vector3(-2.0, 6.2 + boost * 0.85, -12.0 - chicane * 0.35),
+				Vector3(-12.5, 3.2, -19.5),
+				Vector3(-23.0, 2.0, -20.5),
+				Vector3(-29.5, 1.8, -12.0),
+				Vector3(-29.5, 1.8, 2.0),
+				Vector3(-25.5, 2.6, 12.5),
+				Vector3(-16.0, 4.2 + boost * 0.3, 15.0),
+				Vector3(-9.0, 3.6, 14.5),
 				pre_app,
 				approach_pos,
 			]
@@ -404,7 +444,68 @@ static func _build_downhill_waypoints(
 	]
 
 
-## Extended two-tier indoor grand prix / pursuit course (~403m) with generous vertical
+static func _build_flat_long_waypoints(
+	approach_pos: Vector3,
+	app_fwd: Vector3,
+	is_shelf: bool,
+	style: String
+) -> Array[Vector3]:
+	var pre_app: Vector3 = approach_pos - app_fwd * 4.5
+	var app_y: float = approach_pos.y
+	var chicane: float = _style_chicane_offset(style)
+	if is_shelf:
+		# N->S under-bed tunnel -> sweeping floor loop clear of collector shelf apron (Z=14, X=0..23) -> shelf.
+		return [
+			Vector3(4.0, 1.6, -24.0),
+			Vector3(-4.0, 1.6, -24.0),
+			Vector3(-12.0, 1.6, -24.0),
+			Vector3(-20.0, 1.6, -24.0),
+			Vector3(-28.0, 1.6, -18.0),
+			Vector3(-30.0, 1.6, -5.0),
+			Vector3(-29.5, 1.6, 10.0),
+			Vector3(-23.0, 1.6, 22.0),
+			Vector3(-10.0, 1.6, 29.0),
+			Vector3(8.0, 1.6, 31.0),
+			Vector3(25.0, 1.6, 29.0),
+			Vector3(34.0, 1.6, 21.0),
+			Vector3(34.0, 1.6, 8.0),
+			Vector3(28.0, 1.6, -3.0 + chicane * 0.3),
+			Vector3(16.0, 1.6, -9.0),
+			Vector3(2.0, 1.6, -9.0 - chicane * 0.3),
+			Vector3(-10.0, 1.6, -3.0),
+			Vector3(-14.0, 2.0, 6.5),
+			Vector3(-10.0, 2.9, 13.5),
+			pre_app,
+			approach_pos,
+		]
+	return [
+		Vector3(4.0, 1.6, -24.0),
+		Vector3(-4.0, 1.6, -24.0),
+		Vector3(-12.0, 1.6, -24.0),
+		Vector3(-20.0, 1.6, -24.0),
+		Vector3(-28.0, 1.6, -18.0),
+		Vector3(-30.0, 1.6, -5.0),
+		Vector3(-29.5, 1.6, 10.0),
+		Vector3(-23.0, 1.6, 22.0),
+		Vector3(-10.0, 1.6, 28.0),
+		Vector3(6.0, 1.6, 28.0),
+		Vector3(14.0, 1.6, 21.0),
+		Vector3(12.0, 1.6, 11.0 + chicane * 0.3),
+		Vector3(2.0, 1.6, 8.0),
+		Vector3(-8.0, 1.6, 4.0 - chicane * 0.3),
+		Vector3(-9.0, 1.6, -6.0),
+		Vector3(0.0, 1.6, -11.0),
+		Vector3(13.0, 1.6, -10.0),
+		Vector3(24.0, 1.6, -3.0),
+		Vector3(32.0, 1.6, 8.0),
+		Vector3(36.0, lerpf(1.6, app_y, 0.55), 20.0),
+		Vector3(33.5, lerpf(1.3, app_y, 0.85), 26.0),
+		pre_app,
+		approach_pos,
+	]
+
+
+## Extended two-tier indoor grand prix / pursuit course (~403..445m) with generous vertical
 ## separation between the lower floor lap, outer climb, and upper sky-deck lap.
 static func _build_long_pursuit_waypoints(
 	approach_pos: Vector3,
@@ -416,8 +517,9 @@ static func _build_long_pursuit_waypoints(
 ) -> Array[Vector3]:
 	var pre_app: Vector3 = approach_pos - app_fwd * 4.5
 	var app_y: float = approach_pos.y
-	var is_grounded: bool = (elev == "rolling" or archetype == 1)
+	var is_grounded: bool = (elev == "rolling")
 	var boost: float = _style_hill_boost(style) * 0.45
+	var chicane: float = _style_chicane_offset(style)
 	var pts: Array[Vector3] = []
 	if is_grounded:
 		pts = [
@@ -462,8 +564,8 @@ static func _build_long_pursuit_waypoints(
 	pts.append_array([
 		Vector3(-12.5, 15.6, 13.5),
 		Vector3(-13.5, 18.8, -1.0),
-		Vector3(-3.0, 21.8 + boost, -14.5),
-		Vector3(14.0, 22.4 + boost, -15.0),
+		Vector3(-3.0, 21.8 + boost, -14.5 + chicane * 0.4),
+		Vector3(14.0, 22.4 + boost, -15.0 - chicane * 0.4),
 		Vector3(28.5, 22.0, -5.5),
 		Vector3(31.5, 21.4, 9.5),
 		Vector3(23.0, 20.4, 23.0),
@@ -493,20 +595,220 @@ static func _build_long_pursuit_waypoints(
 	return pts
 
 
+## Three-tier indoor marathon grand prix (~560..625m) honoring downhill vs rolling starts.
+static func _build_marathon_waypoints(
+	approach_pos: Vector3,
+	app_fwd: Vector3,
+	is_shelf: bool,
+	elev: String,
+	style: String
+) -> Array[Vector3]:
+	var pre_app: Vector3 = approach_pos - app_fwd * 4.5
+	var app_y: float = approach_pos.y
+	var is_grounded: bool = (elev == "rolling")
+	var boost: float = _style_hill_boost(style) * 0.4
+	var chicane: float = _style_chicane_offset(style)
+	var pts: Array[Vector3] = []
+	if is_grounded:
+		pts = [
+			Vector3(4.0, 1.8, -24.0),
+			Vector3(-4.0, 1.8, -24.0),
+			Vector3(-12.0, 1.8, -24.0),
+			Vector3(-20.0, 1.8, -24.0),
+			Vector3(-27.0, 1.8, -15.0),
+			Vector3(-27.0, 1.8, -2.0),
+		]
+	else:
+		pts = [
+			Vector3(32.0, 14.2, -28.0),
+			Vector3(18.0, 14.2, -28.0),
+			Vector3(3.0, 13.2, -27.5),
+			Vector3(-11.0, 10.8, -25.5),
+			Vector3(-23.0, 6.4, -21.0),
+			Vector3(-27.0, 2.2, -13.0),
+			Vector3(-27.0, 1.8, -2.0),
+		]
+	pts.append_array([
+		Vector3(-21.5, 1.8, 5.2),
+		Vector3(-15.0, 1.8, 2.5),
+		Vector3(-8.0, 1.8 + boost * 0.35, -3.5 + chicane * 0.35),
+		Vector3(3.5, 1.8, -7.0 - chicane * 0.3),
+		Vector3(18.0, 2.4, -7.0),
+		Vector3(28.5, 4.8, 0.0),
+		Vector3(34.5, 7.4, 10.0),
+		Vector3(32.0, 9.2, 20.0),
+		Vector3(19.0, 10.6, 24.5),
+		Vector3(2.0, 12.2, 22.8),
+		# Mid sky-deck lap (Y=15.6..22.4)
+		Vector3(-12.5, 15.6, 13.5),
+		Vector3(-13.5, 18.8, -1.0),
+		Vector3(-3.0, 21.8 + boost * 0.25, -14.5),
+		Vector3(14.0, 22.4 + boost * 0.25, -15.0),
+		Vector3(28.5, 22.0, -5.5),
+		Vector3(31.5, 21.4, 9.5),
+		Vector3(23.0, 20.4, 21.5),
+		Vector3(8.0, 19.6, 21.0),
+		# Crown sky lap (Y=25.6..30.0) cleanly separated above mid lap with wide SW descent
+		Vector3(-8.0, 21.6, 20.0),
+		Vector3(-23.0, 25.6, 18.0),
+		Vector3(-28.5, 28.8, 4.0),
+		Vector3(-23.5, 29.8, -13.0),
+		Vector3(-7.0, 30.0, -24.0),
+		Vector3(14.0, 30.0, -21.0),
+		Vector3(29.0, 29.8, -7.0),
+		Vector3(28.5, 29.2, 13.0),
+		Vector3(16.0, 28.2, 27.5),
+		Vector3(0.0, 25.8, 32.5),
+		Vector3(-10.5, 21.2, 32.5),
+		Vector3(-13.5, 14.0, 28.5),
+		Vector3(-12.5, 6.8, 21.5),
+	])
+	if is_shelf:
+		pts.append_array([
+			Vector3(-10.5, 3.8, 15.5),
+			Vector3(-6.5, 3.4, 14.2),
+			pre_app,
+			approach_pos,
+		])
+	else:
+		pts.append_array([
+			Vector3(-6.5, 2.8, 10.5),
+			Vector3(4.0, 2.0, 9.5),
+			Vector3(18.0, 2.0, 9.5),
+			Vector3(32.0, 2.0, 13.5),
+			Vector3(36.0, lerpf(1.8, app_y, 0.55), 21.0),
+			Vector3(33.5, lerpf(1.3, app_y, 0.85), 26.0),
+			pre_app,
+			approach_pos,
+		])
+	return pts
+
+
+## Clean, smooth periodic B-spline closed-loop circuit control stations for kids-bedroom.
+## Keeps the north start straight razor-sharp so the start gantry sits square and level.
+static func build_circuit_stations(
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	_half_width: float,
+	rng: DeterministicRng,
+	style: String,
+	elev: String,
+	min_length: float,
+	max_length: float
+) -> Array[Vector3]:
+	var is_flat: bool = (elev == "flat")
+	var is_short: bool = (max_length > 0.0 and max_length <= 250.0)
+	var is_long: bool = (min_length >= 420.0)
+	var boost: float = _style_hill_boost(style) * 0.45
+	var chicane: float = _style_chicane_offset(style) * 0.4
+	var _unused_roll: float = rng.next_float()
+
+	var pts: Array[Vector3] = []
+	if is_long and not is_flat:
+		# Two-tier rolling circuit (~315m) with generous vertical clearance and straight north start.
+		pts = [
+			Vector3(6.0, 1.8, -24.0),
+			Vector3(-6.0, 1.8, -24.0),
+			Vector3(-18.0, 1.8, -24.0),
+			Vector3(-28.0, 1.8, -16.0),
+			Vector3(-30.0, 1.8, -4.0),
+			Vector3(-30.0, 1.8, 10.0),
+			Vector3(-27.0, 2.0, 22.0),
+			Vector3(-16.0, 2.4, 27.0),
+			Vector3(2.0, 4.5, 28.0),
+			Vector3(20.0, 8.2, 26.0),
+			Vector3(32.0, 12.2, 18.0),
+			Vector3(33.0, 16.0, 4.0),
+			Vector3(26.0, 19.2, -9.0),
+			Vector3(12.0, 21.0 + boost, -14.0),
+			Vector3(-6.0, 21.4 + boost, -13.0 + chicane),
+			Vector3(-22.0, 20.6, -4.0),
+			Vector3(-22.0, 19.6, 10.0),
+			Vector3(-12.0, 18.2, 20.0),
+			Vector3(4.0, 15.6, 21.0),
+			Vector3(20.0, 12.2, 16.0),
+			Vector3(24.0, 8.2, 4.0),
+			Vector3(20.0, 4.6, -8.0),
+			Vector3(12.0, 2.4, -18.0),
+		]
+	elif is_short:
+		# Compact open-rug oval (~126m) clearing all bed/desk/shelf obstacles.
+		var y_hill: float = 0.0 if is_flat else (3.6 + boost)
+		pts = [
+			Vector3(12.0, 1.8, -12.0),
+			Vector3(4.0, 1.8, -12.0),
+			Vector3(-4.0, 1.8, -12.0),
+			Vector3(-10.0, 1.8, -4.0),
+			Vector3(-10.0, 1.8 + y_hill * 0.65, 12.0),
+			Vector3(-4.0, 1.8 + y_hill, 24.0),
+			Vector3(10.0, 1.8 + y_hill * 0.75, 26.0),
+			Vector3(24.0, 1.8 + y_hill * 0.25, 24.0),
+			Vector3(31.0, 1.8, 12.0),
+			Vector3(29.0, 1.8 + y_hill * 0.5, -2.0),
+			Vector3(22.0, 1.8, -10.0),
+		]
+	else:
+		# Medium/flat-long sweeping floor circuit under the bed (~188m) with straight north start.
+		var y_hill: float = 0.0 if is_flat else (5.2 + boost)
+		pts = [
+			Vector3(4.0, 1.8, -24.0),
+			Vector3(-8.0, 1.8, -24.0),
+			Vector3(-20.0, 1.8, -24.0),
+			Vector3(-29.0, 1.8, -16.0),
+			Vector3(-30.0, 1.8, -4.0),
+			Vector3(-30.0, 1.8, 10.0),
+			Vector3(-28.0, 1.8 + y_hill * 0.2, 22.0),
+			Vector3(-19.0, 1.8 + y_hill * 0.6, 28.0),
+			Vector3(-4.0, 1.8 + y_hill, 28.0),
+			Vector3(12.0, 1.8 + y_hill * 0.85, 26.0),
+			Vector3(27.0, 1.8 + y_hill * 0.4, 23.0),
+			Vector3(33.0, 1.8, 10.0),
+			Vector3(31.0, 1.8 + y_hill * 0.35, -4.0 + chicane),
+			Vector3(22.0, 1.8 + y_hill * 0.5, -10.0),
+			Vector3(10.0, 1.8 + y_hill * 0.2, -12.0 - chicane),
+			Vector3(6.0, 1.8, -19.0),
+		]
+
+	var lo_y: float = bp.min_track_y + 0.6
+	var hi_y: float = bp.max_track_y - 2.0
+	for i in range(pts.size()):
+		pts[i].y = clampf(pts[i].y, lo_y, hi_y)
+	return pts
+
+
 static func _style_chicane_offset(style: String) -> float:
-	if style == "twisty":
-		return 2.6
-	if style == "highway" or style == "flow":
-		return -1.0
-	return 0.0
+	match style:
+		"twisty":
+			return 2.8
+		"stunts":
+			return 1.6
+		"mixed":
+			return 0.4
+		"hill-jumps":
+			return -0.3
+		"flow":
+			return -0.8
+		"highway":
+			return -1.6
+		_:
+			return 0.0
 
 
 static func _style_hill_boost(style: String) -> float:
-	if style == "hill-jumps" or style == "stunts":
-		return 3.2
-	if style == "highway":
-		return -1.0
-	return 0.0
+	match style:
+		"stunts":
+			return 4.2
+		"hill-jumps":
+			return 3.2
+		"mixed":
+			return 0.8
+		"twisty":
+			return 0.6
+		"flow":
+			return 0.0
+		"highway":
+			return -1.2
+		_:
+			return 0.0
 
 
 static func _pick_target_length(min_length: float, max_length: float, rng: DeterministicRng) -> float:

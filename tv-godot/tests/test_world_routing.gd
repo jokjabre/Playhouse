@@ -10,6 +10,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_over_sea_legacy_parity(assert_fn)
 	_test_blueprint_registry_fallback(assert_fn)
 	_test_kids_bedroom_routing_and_circuits(assert_fn)
+	_test_kids_bedroom_options_matrix(assert_fn)
 
 
 func _make_synthetic_bedroom_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
@@ -482,4 +483,196 @@ func _check_kids_bedroom_route_invariants(
 			var hdist: float = sqrt(dx * dx + dz * dz)
 			if hdist < (track_width + 1.0) and absf(smps[i].pos.y - smps[j].pos.y) < 3.5:
 				return "%s self-overlap i=%d vs j=%d (h=%.2f dy=%.2f)" % [label, i, j, hdist, absf(smps[i].pos.y - smps[j].pos.y)]
+	return ""
+
+
+func _test_kids_bedroom_options_matrix(assert_fn: Callable) -> void:
+	var bp := KidsBedroomBlueprint.create()
+	var shelf_endcap := ScriptedSlotFinale.new().get_endcap_spec(FinaleTypes.BINDING_NATIVE)
+	var photo_endcap := AssistedStopFinale.new().get_endcap_spec(FinaleTypes.BINDING_ADAPTIVE)
+	var med_w: float = 7.0
+
+	# 1. All 6 track styles on rolling + shelf-slot (invariants + style differentiation)
+	var style_max_y: Dictionary = {}
+	var style_err: String = ""
+	for sty in ["mixed", "flow", "hill-jumps", "stunts", "twisty", "highway"]:
+		var c := TrackRouter.build_routed_course(
+			bp, sty, med_w, 12345, "kb-sty-%s" % sty, "KB Style", "", "medium",
+			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 250.0, 420.0, "rolling", "shelf-slot"
+		)
+		var inv := _check_kids_bedroom_route_invariants("style[%s]" % sty, c, bp, med_w)
+		if not inv.is_empty():
+			style_err = inv
+			break
+		var my: float = -10.0
+		for smp in c.samples:
+			my = maxf(my, smp.pos.y)
+		style_max_y[sty] = my
+	assert_fn.call(
+		style_err.is_empty() and style_max_y.size() == 6,
+		"kids-bedroom all 6 track styles pass smoothness/clearance/overlap invariants (%s)" % style_err
+	)
+	if style_max_y.size() == 6:
+		assert_fn.call(
+			float(style_max_y["stunts"]) > float(style_max_y["hill-jumps"])
+			and float(style_max_y["hill-jumps"]) > float(style_max_y["highway"]) + 1.0,
+			"kids-bedroom stunts/hill-jumps crest higher than highway on rolling (stunts=%.1f hj=%.1f hwy=%.1f)" % [
+				float(style_max_y["stunts"]), float(style_max_y["hill-jumps"]), float(style_max_y["highway"])
+			]
+		)
+
+	# 2. All 4 length buckets across downhill, rolling, and flat (strict monotonic order + marathon 3-tier invariants)
+	var len_buckets := [
+		{"id": "short", "min": 120.0, "max": 250.0},
+		{"id": "medium", "min": 250.0, "max": 420.0},
+		{"id": "long", "min": 420.0, "max": 600.0},
+		{"id": "marathon", "min": 600.0, "max": 1000.0},
+	]
+	for elev in ["downhill", "rolling", "flat"]:
+		var lengths: Array[float] = []
+		var err: String = ""
+		var mar_max_y: float = 0.0
+		var count: int = 3 if elev == "flat" else 4
+		for bi in range(count):
+			var b: Dictionary = len_buckets[bi]
+			var c := TrackRouter.build_routed_course(
+				bp, "mixed", med_w, 12345, "kb-len-%s-%s" % [elev, str(b["id"])], "KB Len", "", str(b["id"]),
+				shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72,
+				float(b["min"]), float(b["max"]), elev, "shelf-slot"
+			)
+			var inv := _check_kids_bedroom_route_invariants("%s_%s" % [elev, str(b["id"])], c, bp, med_w)
+			if not inv.is_empty():
+				err = inv
+				break
+			lengths.append(c.total_length)
+			if str(b["id"]) == "marathon":
+				for smp in c.samples:
+					mar_max_y = maxf(mar_max_y, smp.pos.y)
+		var ordered: bool = err.is_empty() and lengths.size() == count
+		if ordered:
+			for k in range(1, lengths.size()):
+				if lengths[k] <= lengths[k - 1] + 20.0:
+					ordered = false
+					err = "non-monotonic lengths %s" % str(lengths)
+					break
+		assert_fn.call(
+			ordered,
+			"kids-bedroom %s length buckets ordered cleanly with zero defects (%s | %s)" % [elev, str(lengths), err]
+		)
+		if elev != "flat":
+			assert_fn.call(
+				mar_max_y >= 26.0,
+				"kids-bedroom %s marathon reaches 3rd sky tier (max_y=%.1f)" % [elev, mar_max_y]
+			)
+
+	# 3. All 4 supported width buckets (single, narrow, medium, wide)
+	var wid_ok: bool = true
+	var wid_err: String = ""
+	for wid in [1.4, 4.2, 7.0, 9.8]:
+		var c := TrackRouter.build_routed_course(
+			bp, "mixed", wid, 12345, "kb-wid-%.1f" % wid, "KB Wid", "", "medium",
+			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 250.0, 420.0, "downhill", "shelf-slot"
+		)
+		var min_gap: int = int(ceil(maxf(wid * 2.5, 15.6) / 0.65))
+		var inv := _check_course_smooth_and_clear("wid[%.1f]" % wid, c, bp, wid, min_gap, false)
+		if not inv.is_empty():
+			wid_ok = false
+			wid_err = inv
+			break
+		if absf(c.track_width_meters - wid) > 0.05:
+			wid_ok = false
+			wid_err = "expected width %.1f got %.1f" % [wid, c.track_width_meters]
+			break
+	assert_fn.call(wid_ok, "kids-bedroom single/narrow/medium/wide widths preserve width & clear room (%s)" % wid_err)
+
+	# 4. Closed-loop circuits across flat/rolling and short/medium/long + styles
+	var circ_configs := [
+		{"id": "short_flat", "sty": "flow", "elev": "flat", "min": 120.0, "max": 250.0},
+		{"id": "med_roll", "sty": "flow", "elev": "rolling", "min": 250.0, "max": 420.0},
+		{"id": "long_roll", "sty": "twisty", "elev": "rolling", "min": 420.0, "max": 600.0},
+	]
+	var circ_lens: Dictionary = {}
+	var circ_max_y: Dictionary = {}
+	var circ_err: String = ""
+	for cfg in circ_configs:
+		var cc := TrackCircuitBuilder.build_circuit(
+			bp, str(cfg["sty"]), med_w, 12345, "kb-circ-%s" % str(cfg["id"]), "KB Circ", "", "medium", true,
+			shelf_endcap, float(cfg["min"]), float(cfg["max"]), str(cfg["elev"]), 0, 0, 0,
+			"toy-plastic", 0.87, 0.72, "shelf-slot"
+		)
+		var inv := _check_course_smooth_and_clear("circ[%s]" % str(cfg["id"]), cc, bp, med_w, 28, true)
+		if not inv.is_empty():
+			circ_err = inv
+			break
+		var first_s := cc.samples[0]
+		var last_s := cc.samples[cc.samples.size() - 1]
+		if first_s.pos.distance_to(last_s.pos) > 0.08:
+			circ_err = "circ[%s] C0 seam error %.3f" % [str(cfg["id"]), first_s.pos.distance_to(last_s.pos)]
+			break
+		circ_lens[str(cfg["id"])] = cc.total_length
+		var cmy: float = -10.0
+		for smp in cc.samples:
+			cmy = maxf(cmy, smp.pos.y)
+		circ_max_y[str(cfg["id"])] = cmy
+	assert_fn.call(
+		circ_err.is_empty()
+		and float(circ_lens["short_flat"]) < float(circ_lens["med_roll"])
+		and float(circ_lens["med_roll"]) < float(circ_lens["long_roll"])
+		and float(circ_max_y["med_roll"]) > float(circ_max_y["short_flat"]) + 2.0,
+		"kids-bedroom circuits scale short<medium<long, honor flat vs rolling, and have zero defects (%s | lens=%s)" % [circ_err, str(circ_lens)]
+	)
+
+	# 5. Floor-pad flat long route (no shelf apron overlap)
+	var fl_long := TrackRouter.build_routed_course(
+		bp, "mixed", med_w, 12345, "kb-fl-long-photo", "KB Flat Long", "", "long",
+		photo_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 420.0, 600.0, "flat", "photoshoot-stop"
+	)
+	var fl_err := _check_course_smooth_and_clear("fl_long_photo", fl_long, bp, med_w, 28, false)
+	assert_fn.call(
+		fl_err.is_empty() and fl_long.total_length >= 220.0,
+		"kids-bedroom flat long photoshoot-stop route stays clear and extended (len=%.1f %s)" % [
+			fl_long.total_length if fl_long != null else 0.0, fl_err
+		]
+	)
+
+
+func _check_course_smooth_and_clear(
+	label: String,
+	course: SimTypes.TrackCourseData,
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	track_width: float,
+	min_gap: int,
+	is_closed: bool
+) -> String:
+	if course == null or course.samples.size() < 24:
+		return "%s produced too few samples" % label
+	var min_p := bp.world_bounds.position
+	var max_p := bp.world_bounds.position + bp.world_bounds.size
+	var smps := course.samples
+	var n: int = smps.size()
+	for i in range(n):
+		var p: Vector3 = smps[i].pos
+		if p.x < min_p.x or p.x > max_p.x or p.y < min_p.y or p.y > max_p.y or p.z < min_p.z or p.z > max_p.z:
+			return "%s sample %d out of bounds %s" % [label, i, str(p)]
+		for obs in bp.obstacles:
+			if obs.contains_point(p, 0.0, 0.0, 0.0):
+				return "%s sample %d hit obstacle %s" % [label, i, obs.id]
+		if i > 0:
+			var t0 := Vector2(smps[i - 1].tangent.x, smps[i - 1].tangent.z)
+			var t1 := Vector2(smps[i].tangent.x, smps[i].tangent.z)
+			if t0.length() > 0.01 and t1.length() > 0.01:
+				var ang: float = absf(acos(clampf(t0.normalized().dot(t1.normalized()), -1.0, 1.0)))
+				if ang > 0.25:
+					return "%s kink %.3frad at i=%d" % [label, ang, i]
+	var thr: float = maxf(track_width * 0.85, 2.0)
+	for i in range(0, n, 2):
+		for j in range(i + min_gap, n, 2):
+			if is_closed and (n - (j - i)) < min_gap:
+				continue
+			if absf(smps[i].pos.y - smps[j].pos.y) < 3.6:
+				var dx: float = smps[i].pos.x - smps[j].pos.x
+				var dz: float = smps[i].pos.z - smps[j].pos.z
+				var hdist: float = sqrt(dx * dx + dz * dz)
+				if hdist < thr:
+					return "%s self-overlap i=%d vs j=%d (h=%.2f dy=%.2f)" % [label, i, j, hdist, absf(smps[i].pos.y - smps[j].pos.y)]
 	return ""

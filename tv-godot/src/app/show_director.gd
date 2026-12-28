@@ -301,6 +301,9 @@ func set_scene_combo(combo_dict: Dictionary) -> bool:
 			has_valid_key = true
 			if active_scene.length_bucket_id != clean_len:
 				active_scene.length_bucket_id = clean_len
+				var lb_meta := scene_catalog.get_length_bucket(clean_len)
+				if lb_meta != null and active_scene.custom_track != null:
+					active_scene.custom_track.length_meters = lb_meta.default_meters
 				if active_scene.overrides.has("track") and active_scene.overrides["track"] is Dictionary:
 					(active_scene.overrides["track"] as Dictionary).erase("lengthMeters")
 				changed = true
@@ -312,6 +315,9 @@ func set_scene_combo(combo_dict: Dictionary) -> bool:
 			has_valid_key = true
 			if active_scene.width_bucket_id != clean_width:
 				active_scene.width_bucket_id = clean_width
+				var wb_meta := scene_catalog.get_width_bucket(clean_width)
+				if wb_meta != null and active_scene.custom_track != null:
+					active_scene.custom_track.width_meters = wb_meta.default_meters
 				if active_scene.overrides.has("track") and active_scene.overrides["track"] is Dictionary:
 					(active_scene.overrides["track"] as Dictionary).erase("widthMeters")
 				changed = true
@@ -417,10 +423,20 @@ func reset_round(new_seed: Variant = null) -> void:
 	active_blueprint = blueprint_registry.get_blueprint(bp_id)
 	active_rule_set = rule_registry.get_rule_set(active_resolved_envelope.event_id, scene_catalog)
 
+	var req_min_len: float = active_resolved_envelope.min_length
+	var req_max_len: float = active_resolved_envelope.max_length
+	var active_len_bucket := scene_catalog.get_length_bucket(active_resolved_envelope.length_bucket_id)
+	if active_len_bucket != null:
+		req_min_len = maxf(req_min_len, float(active_len_bucket.min_meters))
+		req_max_len = minf(req_max_len, float(active_len_bucket.max_meters))
+		if req_min_len > req_max_len:
+			req_min_len = active_resolved_envelope.min_length
+			req_max_len = active_resolved_envelope.max_length
+
 	_course_req.reset()
 	_course_req.topology = active_resolved_envelope.topology
-	_course_req.min_length = active_resolved_envelope.min_length
-	_course_req.max_length = active_resolved_envelope.max_length
+	_course_req.min_length = req_min_len
+	_course_req.max_length = req_max_len
 	_course_req.min_width_meters = active_resolved_envelope.min_width_meters
 	_course_req.max_width_meters = active_resolved_envelope.max_width_meters
 	_course_req.preferred_width_meters = active_resolved_envelope.width_meters
