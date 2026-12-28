@@ -304,63 +304,85 @@ class _GenDispatcher extends RefCounted:
 	func _feat_sweeping_turn(ctx: _GenContext) -> void:
 		var r := ctx.rng
 		var turn_dir: float = 1.0 if r.next_float() < 0.5 else -1.0
-		if ctx.yaw_deg > 115.0:
+		if ctx.yaw_deg > 28.0:
 			turn_dir = -1.0
-		elif ctx.yaw_deg < -115.0:
+		elif ctx.yaw_deg < -28.0:
 			turn_dir = 1.0
 
 		if ctx.style == "twisty":
 			# Tight high-banked hairpin / switchback
-			var ang_tw: float = 70.0 + float(round(r.next_float() * 75.0))
+			var raw_ang_tw: float = 70.0 + float(round(r.next_float() * 75.0))
+			var ang_tw: float = TrackGeometry.clamp_turn_angle_for_heading(ctx.yaw_deg, turn_dir, raw_ang_tw)
+			if absf(ang_tw) < 1.0:
+				return
 			var rad_tw: float = 11.5 + r.next_float() * 5.5
-			var drop_tw: float = -(3.4 + (ang_tw / 90.0) * 3.8)
+			var drop_tw: float = -(3.4 + (absf(ang_tw) / 90.0) * 3.8)
 			var bank_tw: float = 30.0 + float(round(r.next_float() * 10.0))
-			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad_tw, turn_dir * ang_tw, drop_tw, bank_tw))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad_tw, ang_tw, drop_tw, bank_tw))
 			return
 
 		if ctx.style == "highway":
 			# Gentle wide high-speed sweeper
-			var ang_hw: float = 20.0 + float(round(r.next_float() * 28.0))
+			var ang_hw: float = TrackGeometry.clamp_turn_angle_for_heading(
+				ctx.yaw_deg, turn_dir, 20.0 + float(round(r.next_float() * 28.0))
+			)
+			if absf(ang_hw) < 1.0:
+				return
 			var rad_hw: float = 38.0 + r.next_float() * 26.0
 			var drop_hw: float = -(2.4 + r.next_float() * 2.0)
 			var bank_hw: float = 12.0 + float(round(r.next_float() * 8.0))
-			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad_hw, turn_dir * ang_hw, drop_hw, bank_hw))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad_hw, ang_hw, drop_hw, bank_hw))
 			return
 
-		var angle: float = 35.0 + float(round(r.next_float() * 75.0))
+		var angle: float = TrackGeometry.clamp_turn_angle_for_heading(
+			ctx.yaw_deg, turn_dir, 35.0 + float(round(r.next_float() * 75.0))
+		)
+		if absf(angle) < 1.0:
+			return
 		var radius: float = 18.0 + r.next_float() * 16.0
-		var drop: float = -(3.8 + (angle / 90.0) * 5.2 + r.next_float() * 2.0)
+		var drop: float = -(3.8 + (absf(angle) / 90.0) * 5.2 + r.next_float() * 2.0)
 		var bank_deg: float = 22.0 + float(round(r.next_float() * 16.0))
-		ctx.push_seg(TrackGeometry.SegmentDef.make_turn(radius, turn_dir * angle, drop, bank_deg))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_turn(radius, angle, drop, bank_deg))
 
 	func _feat_s_chicane(ctx: _GenContext) -> void:
 		var r := ctx.rng
 		var turn_dir: float = 1.0 if r.next_float() < 0.5 else -1.0
+		if ctx.yaw_deg > 28.0:
+			turn_dir = -1.0
+		elif ctx.yaw_deg < -28.0:
+			turn_dir = 1.0
 		var bends: int = 3 if (ctx.style == "twisty" or r.next_float() < 0.4) else 2
 		for _b in range(bends):
-			var ang: float = (
+			var raw_ang: float = (
 				44.0 + float(round(r.next_float() * 34.0))
 				if ctx.style == "twisty"
 				else 32.0 + float(round(r.next_float() * 32.0))
 			)
+			var ang: float = TrackGeometry.clamp_turn_angle_for_heading(ctx.yaw_deg, turn_dir, raw_ang)
+			if absf(ang) < 1.0:
+				continue
 			var rad: float = 12.0 + r.next_float() * 5.0 if ctx.style == "twisty" else 17.0 + r.next_float() * 9.0
 			var bank: float = 30.0 + float(round(r.next_float() * 8.0)) if ctx.style == "twisty" else 24.0 + float(round(r.next_float() * 10.0))
-			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad, turn_dir * ang, -(3.2 + r.next_float() * 2.2), bank))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad, ang, -(3.2 + r.next_float() * 2.2), bank))
 			if r.next_float() < (0.25 if ctx.style == "twisty" else 0.45):
 				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(6.0 + r.next_float() * 6.0, -1.6))
-			turn_dir = -turn_dir
+			turn_dir = -1.0 if ang > 0.0 else 1.0
 
 	func _feat_descending_helix(ctx: _GenContext) -> void:
+		# Keep open sprint tracks non-overlapping using banked switchback sweeps
+		# until intentional self-looping crossings are implemented.
 		var r := ctx.rng
-		var turn_dir: float = 1.0 if r.next_float() < 0.5 else -1.0
-		var ang: float = 210.0 + float(round(r.next_float() * 110.0))
+		var turn_dir: float = -1.0 if ctx.yaw_deg > 18.0 else (1.0 if ctx.yaw_deg < -18.0 else (1.0 if r.next_float() < 0.5 else -1.0))
 		var radius: float = 15.0 + r.next_float() * 6.0 if ctx.style == "twisty" else 19.0 + r.next_float() * 8.0
-		ctx.push_seg(TrackGeometry.SegmentDef.make_turn(
-			radius,
-			turn_dir * ang,
-			-(15.5 + r.next_float() * 7.5),
-			34.0 + float(round(r.next_float() * 6.0))
-		))
+		var bank_deg: float = 32.0 + float(round(r.next_float() * 6.0))
+		var first_ang: float = TrackGeometry.clamp_turn_angle_for_heading(ctx.yaw_deg, turn_dir, 95.0 + float(round(r.next_float() * 45.0)))
+		if absf(first_ang) >= 1.0:
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(radius, first_ang, -(7.5 + r.next_float() * 3.5), bank_deg))
+			var next_dir: float = -1.0 if first_ang > 0.0 else 1.0
+			var second_ang: float = TrackGeometry.clamp_turn_angle_for_heading(ctx.yaw_deg, next_dir, 95.0 + float(round(r.next_float() * 45.0)))
+			if absf(second_ang) >= 1.0:
+				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(6.0 + r.next_float() * 4.0, -1.8))
+				ctx.push_seg(TrackGeometry.SegmentDef.make_turn(radius, second_ang, -(7.5 + r.next_float() * 3.5), bank_deg))
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(12.0 + r.next_float() * 8.0, -3.2))
 
 	func _feat_loop_combo(ctx: _GenContext) -> void:
@@ -477,8 +499,11 @@ static func _append_opening_drop(ctx: _GenContext, width_meters: float) -> float
 
 	if ctx.style == "twisty":
 		var td: float = 1.0 if r.next_float() < 0.5 else -1.0
+		var open_ang_tw: float = TrackGeometry.clamp_turn_angle_for_heading(
+			ctx.yaw_deg, td, 55.0 + float(round(r.next_float() * 35.0))
+		)
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0, -3.0))
-		ctx.push_seg(TrackGeometry.SegmentDef.make_turn(14.5 + r.next_float() * 4.5, td * (55.0 + float(round(r.next_float() * 35.0))), -4.5, 30.0))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_turn(14.5 + r.next_float() * 4.5, open_ang_tw, -4.5, 30.0))
 		return start_gate_s
 
 	if ctx.style == "custom":
@@ -487,10 +512,13 @@ static func _append_opening_drop(ctx: _GenContext, width_meters: float) -> float
 		var open_roll: float = r.next_float()
 		if can_open_turn and open_roll < 0.34:
 			var turn_dir: float = 1.0 if r.next_float() < 0.5 else -1.0
+			var open_ang_c: float = TrackGeometry.clamp_turn_angle_for_heading(
+				ctx.yaw_deg, turn_dir, 38.0 + float(round(r.next_float() * 38.0))
+			)
 			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(9.0 + r.next_float() * 5.0, -3.4))
 			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(
 				20.0 + r.next_float() * 10.0,
-				turn_dir * (38.0 + float(round(r.next_float() * 38.0))),
+				open_ang_c,
 				-(5.2 + r.next_float() * 3.2),
 				25.0 + float(round(r.next_float() * 10.0))
 			))
@@ -512,10 +540,13 @@ static func _append_opening_drop(ctx: _GenContext, width_meters: float) -> float
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(18.0 + r.next_float() * 14.0, -(7.5 + r.next_float() * 5.0)))
 	elif open_style < 0.72:
 		var turn_dir: float = 1.0 if r.next_float() < 0.5 else -1.0
+		var open_ang_m: float = TrackGeometry.clamp_turn_angle_for_heading(
+			ctx.yaw_deg, turn_dir, 40.0 + float(round(r.next_float() * 40.0))
+		)
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0 + r.next_float() * 6.0, -3.5))
 		ctx.push_seg(TrackGeometry.SegmentDef.make_turn(
 			20.0 + r.next_float() * 10.0,
-			turn_dir * (40.0 + float(round(r.next_float() * 40.0))),
+			open_ang_m,
 			-(5.5 + r.next_float() * 3.5),
 			26.0 + float(round(r.next_float() * 10.0))
 		))

@@ -258,36 +258,55 @@ class _StreamDispatcher extends RefCounted:
 	func _feat_sweeping_turn(ctx: _StreamGenContext) -> void:
 		var r := ctx.rng
 		var turn_dir: float = 1.0 if r.next_float() < 0.5 else -1.0
-		if ctx.yaw_deg > 75.0:
+		if ctx.yaw_deg > 28.0:
 			turn_dir = -1.0
-		elif ctx.yaw_deg < -75.0:
+		elif ctx.yaw_deg < -28.0:
 			turn_dir = 1.0
 		if ctx.style == "twisty":
-			var ang_tw: float = 65.0 + float(round(r.next_float() * 65.0))
+			var ang_tw: float = TrackGeometry.clamp_turn_angle_for_heading(
+				ctx.yaw_deg, turn_dir, 65.0 + float(round(r.next_float() * 65.0))
+			)
+			if absf(ang_tw) < 1.0:
+				return
 			var dy_tw: float = 0.5 if ctx.sim_y < 20.0 else -2.8
-			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(11.5 + r.next_float() * 5.0, turn_dir * ang_tw, dy_tw, 32.0))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(11.5 + r.next_float() * 5.0, ang_tw, dy_tw, 32.0))
 			return
 		if ctx.style == "highway":
-			var ang_hw: float = 18.0 + float(round(r.next_float() * 24.0))
+			var ang_hw: float = TrackGeometry.clamp_turn_angle_for_heading(
+				ctx.yaw_deg, turn_dir, 18.0 + float(round(r.next_float() * 24.0))
+			)
+			if absf(ang_hw) < 1.0:
+				return
 			var dy_hw: float = 0.5 if ctx.sim_y < 20.0 else -1.8
-			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(38.0 + r.next_float() * 24.0, turn_dir * ang_hw, dy_hw, 14.0))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(38.0 + r.next_float() * 24.0, ang_hw, dy_hw, 14.0))
 			return
-		var angle: float = 35.0 + float(round(r.next_float() * 55.0))
+		var angle: float = TrackGeometry.clamp_turn_angle_for_heading(
+			ctx.yaw_deg, turn_dir, 35.0 + float(round(r.next_float() * 55.0))
+		)
+		if absf(angle) < 1.0:
+			return
 		var radius: float = 19.0 + r.next_float() * 14.0
 		var dy: float = 0.5 if ctx.sim_y < 20.0 else -(3.2 + r.next_float() * 3.0)
 		var bank_deg: float = 24.0 + float(round(r.next_float() * 14.0))
-		ctx.push_seg(TrackGeometry.SegmentDef.make_turn(radius, turn_dir * angle, dy, bank_deg))
+		ctx.push_seg(TrackGeometry.SegmentDef.make_turn(radius, angle, dy, bank_deg))
 
 	func _feat_s_chicane(ctx: _StreamGenContext) -> void:
 		var r := ctx.rng
 		var turn_dir: float = 1.0 if r.next_float() < 0.5 else -1.0
+		if ctx.yaw_deg > 28.0:
+			turn_dir = -1.0
+		elif ctx.yaw_deg < -28.0:
+			turn_dir = 1.0
 		var bends: int = 3 if ctx.style == "twisty" else 2
 		for _b in range(bends):
-			var ang: float = (42.0 + float(round(r.next_float() * 30.0))) if ctx.style == "twisty" else (34.0 + float(round(r.next_float() * 28.0)))
+			var raw_ang: float = (42.0 + float(round(r.next_float() * 30.0))) if ctx.style == "twisty" else (34.0 + float(round(r.next_float() * 28.0)))
+			var ang: float = TrackGeometry.clamp_turn_angle_for_heading(ctx.yaw_deg, turn_dir, raw_ang)
+			if absf(ang) < 1.0:
+				continue
 			var rad: float = (12.0 + r.next_float() * 5.0) if ctx.style == "twisty" else (18.0 + r.next_float() * 8.0)
 			var bank: float = 32.0 if ctx.style == "twisty" else (24.0 + float(round(r.next_float() * 10.0)))
-			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad, turn_dir * ang, -(2.4 + r.next_float() * 1.8), bank))
-			turn_dir = -turn_dir
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad, ang, -(2.4 + r.next_float() * 1.8), bank))
+			turn_dir = -1.0 if ang > 0.0 else 1.0
 
 	func _feat_loop_combo(ctx: _StreamGenContext) -> void:
 		var r := ctx.rng
@@ -454,7 +473,7 @@ static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.T
 
 	var ctx := _StreamGenContext.new()
 	ctx.sim_y = sc.pos.y
-	ctx.yaw_deg = rad_to_deg(sc.yaw)
+	ctx.yaw_deg = wrapf(rad_to_deg(sc.yaw), -180.0, 180.0)
 	ctx.style = effective_style
 	ctx.elevation_profile = effective_elev
 	ctx.last_feature = sc.last_feature

@@ -16,6 +16,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_circuit_smoothness_and_spur_weld(assert_fn)
 	_test_road_narrowings_and_pack_traversal(assert_fn)
 	_test_holes_and_broken_track(assert_fn)
+	_test_open_and_endless_no_self_overlap(assert_fn)
 
 
 func _test_presets_and_defaults(assert_fn: Callable) -> void:
@@ -1231,3 +1232,86 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	)
 
 
+func _find_same_level_self_overlap(course: SimTypes.TrackCourseData) -> String:
+	var smps := course.samples
+	var n: int = smps.size()
+	var width_m: float = course.track_width_meters
+	var min_hdist: float = width_m + 0.6
+	var min_hdist_sq: float = min_hdist * min_hdist
+	var min_s_gap: float = maxf(width_m * 2.5, 18.0)
+	var grid: Dictionary = {}
+	var max_yaw_limit: float = TrackGeometry.MAX_OPEN_YAW_DEG + 0.5
+	for i in range(0, n, 3):
+		var a := smps[i]
+		if a.is_loop:
+			continue
+		var yaw_deg: float = rad_to_deg(atan2(a.tangent.z, a.tangent.x))
+		if absf(yaw_deg) > max_yaw_limit:
+			return "heading %.1f deg exceeded limit at s=%.1f" % [yaw_deg, a.s]
+		var cx: int = int(floor(a.pos.x / min_hdist))
+		var cz: int = int(floor(a.pos.z / min_hdist))
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				var key := Vector2i(cx + dx, cz + dz)
+				if not grid.has(key):
+					continue
+				var bucket: Array = grid[key]
+				for bi in bucket:
+					var b := smps[bi]
+					if (a.s - b.s) < min_s_gap:
+						continue
+					var ddx: float = a.pos.x - b.pos.x
+					var ddz: float = a.pos.z - b.pos.z
+					var h2: float = ddx * ddx + ddz * ddz
+					if h2 < min_hdist_sq and absf(a.pos.y - b.pos.y) < 3.5:
+						return "s=%.1f vs s=%.1f (h=%.2f dy=%.2f)" % [b.s, a.s, sqrt(h2), absf(a.pos.y - b.pos.y)]
+		var self_key := Vector2i(cx, cz)
+		if not grid.has(self_key):
+			grid[self_key] = [i]
+		else:
+			grid[self_key].append(i)
+	return ""
+
+
+func _test_open_and_endless_no_self_overlap(assert_fn: Callable) -> void:
+	var endless_err: String = ""
+	for style_id in ["twisty", "flow", "mixed", "stunts", "highway"]:
+		for width_m in [7.0, 14.0]:
+			for elev in ["rolling", "flat", "downhill"]:
+				for seed_i in range(4):
+					var p_seed: int = 1000 + seed_i * 7919
+					var course := EndlessStream.create_initial_endless_course(p_seed, style_id, width_m, null, elev)
+					for _step in range(8):
+						var err := _find_same_level_self_overlap(course)
+						if not err.is_empty():
+							endless_err = "endless %s w=%.1f %s seed=%d: %s" % [style_id, width_m, elev, p_seed, err]
+							break
+						EndlessStream.advance_endless_course(course, course.total_length - 40.0)
+					if not endless_err.is_empty():
+						break
+				if not endless_err.is_empty():
+					break
+			if not endless_err.is_empty():
+				break
+		if not endless_err.is_empty():
+			break
+	assert_fn.call(endless_err.is_empty(), "Endless streams keep forward heading and never self-overlap (%s)" % endless_err)
+
+	var sprint_err: String = ""
+	for style_id in ["twisty", "flow", "mixed", "stunts", "hill-jumps", "highway"]:
+		for elev in ["rolling", "flat", "downhill"]:
+			for seed_i in range(5):
+				var p_seed: int = 2000 + seed_i * 7919
+				var course := TrackGenerator.generate_course(
+					style_id, null, 7.0, p_seed, "random", "", "", "", "", null,
+					"sprint", null, 300.0, 520.0, elev
+				)
+				var err := _find_same_level_self_overlap(course)
+				if not err.is_empty():
+					sprint_err = "sprint %s %s seed=%d: %s" % [style_id, elev, p_seed, err]
+					break
+			if not sprint_err.is_empty():
+				break
+		if not sprint_err.is_empty():
+			break
+	assert_fn.call(sprint_err.is_empty(), "Open sprint courses keep forward heading and never self-overlap (%s)" % sprint_err)
