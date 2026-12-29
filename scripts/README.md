@@ -10,6 +10,7 @@ Quick reference for all scripts in `scripts/`, companion Docker harness wrappers
 | [`rebuild`](#rebuild) | Rebuild and optionally launch Web App, Linux PC Host, and Android Receiver APK | Docker |
 | [`run-local`](#run-local) | Build & serve the Web App locally (with optional Android TV APK & tests) | Docker |
 | [`check-parity.mjs`](#check-paritymjs) | Verify cross-runtime contract, schema, and instruction-doc parity (`v6`) | Node.js |
+| [`persona-snapshot.mjs`](#persona-snapshotmjs) | Auto-generate roadmap-blind game snapshot + headless screenshots/race clip for `.personas/` panels | Node.js + Docker / Cloud Xvfb / None |
 | [`gis-godot.sh`](#gis-godotsh) | Ephemeral `/tmp` Godot 4.4.1 runner for no-Docker Linux sandboxes | Linux (no Docker) |
 | [`setup-cloud-env.sh`](#setup-cloud-envsh) | Bootstrap Xvfb + Mesa OpenGL3/Vulkan + Godot in `/tmp/localroot` | Linux (no root/Docker) |
 | [`generate-android-keystore.sh`](#generate-android-keystoresh) | Generate a persistent PKCS12 Android release keystore outside the repo | JDK `keytool` or Docker |
@@ -103,6 +104,17 @@ Validates cross-runtime `v6` contract alignment across `tv-godot/assets/contract
 
 ```bash
 node scripts/check-parity.mjs
+```
+
+---
+
+### `persona-snapshot.mjs`
+Builds a roadmap-blind factual `game-snapshot.md` from live contracts and UI surfaces under `.personas/sessions/<id>/` (gitignored), and optionally renders headless Godot screenshots plus a stitched `race_clip.mp4` via `tv-godot/tests/capture_persona_snapshot.gd`. Auto-detects Docker (`playhouse-godot-android`), cloud sandboxes (`/tmp/localroot/xvfb-godot.sh` from `scripts/setup-cloud-env.sh`), native Godot, or text-only fallback.
+
+```bash
+node scripts/persona-snapshot.mjs --slug baseline                 # Auto-detect renderer + capture media
+node scripts/persona-snapshot.mjs --slug cloud --setup-cloud      # Bootstrap cloud Xvfb/OpenGL3 + capture
+node scripts/persona-snapshot.mjs --slug quick --no-media         # Fast text-only snapshot
 ```
 
 ---

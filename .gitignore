@@ -85,3 +85,9 @@ docker/godot-android/.stripped-templates/
 *.base64.txt
 public/godot/
 public/assets/
+
+# Persona panel ephemeral session artifacts (keep README, roster/, and final reports/)
+.personas/*
+!.personas/README.md
+!.personas/roster/
+!.personas/reports/
