@@ -16,8 +16,8 @@ uniform vec3 fog_color : source_color = vec3(0.80, 0.91, 0.98);
 uniform float sun_energy = 1.0;
 uniform float ambient_energy = 0.65;
 uniform float spec_strength = 0.22;
-uniform float fog_begin = 260.0;
-uniform float fog_end = 1050.0;
+uniform float fog_begin = 140.0;
+uniform float fog_end = 680.0;
 
 varying highp vec3 v_world_pos;
 varying vec3 v_world_normal;

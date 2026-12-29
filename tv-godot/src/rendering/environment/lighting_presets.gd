@@ -219,9 +219,9 @@ func configure_world_environment(
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = fog_col
 	env.fog_density = preset.fog_density
-	env.fog_depth_begin = 260.0
-	env.fog_depth_end = 1050.0
-	env.fog_depth_curve = 1.0
+	env.fog_depth_begin = 140.0
+	env.fog_depth_end = 680.0
+	env.fog_depth_curve = 1.15
 	env.fog_sky_affect = 0.0
 
 	var allow_glow: bool = quality_profile == null or quality_profile.glow_enabled

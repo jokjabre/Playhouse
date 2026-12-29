@@ -120,8 +120,8 @@ void fragment() {
 		ALBEDO = hl_col * (headlight_energy * pulse);
 	} else if (mid == 6) {
 		float brake_v = clamp(COLOR.a, 0.0, 1.0);
-		float base_lum = mix(0.74, 1.0, is_dim_mode);
-		float brake_boost = mix(0.75, 2.15, brake_v);
+		float base_lum = mix(0.88, 1.12, is_dim_mode);
+		float brake_boost = mix(0.92, 2.35, brake_v);
 		vec3 tl_col = mix(vec3(1.0, 0.07, 0.11), vec3(1.0, 0.20, 0.07), brake_v * 0.38);
 		ALBEDO = tl_col * (taillight_energy * base_lum * brake_boost);
 	} else {
@@ -180,6 +180,9 @@ void fragment() {
 			float gloss = clamp(1.0 - roughness_val, 0.2, 0.95) * decal_gloss;
 			vec3 env = eval_studio_env(matcap_lut, ao, clearcoat_strength * decal_gloss);
 			vec3 diff = base_col * (amb + sun_color * ndotl * sun_energy) * ao;
+			float side_bounce = clamp(0.45 - N.y * 0.55, 0.0, 1.0) * smoothstep(0.05, 0.34, local_y);
+			vec3 warm_bounce = mix(ground_color, vec3(0.96, 0.62, 0.38), 0.35 * (1.0 - is_dim_mode * 0.65));
+			vec3 bounce_fill = base_col * warm_bounce * (side_bounce * 0.18 * ambient_energy * ao);
 
 			float coat_boost = mix(1.0, 1.28, clamp(ultra_polish, 0.0, 1.0));
 			float fres_boost = mix(1.0, 1.22, clamp(ultra_polish, 0.0, 1.0));
@@ -194,7 +197,7 @@ void fragment() {
 			float f_raw = fract(sin(dot(fp, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 			vec3 flake_glint = mix(base_col, vec3(1.0), 0.5) * (smoothstep(0.90, 0.995, f_raw) * flake_mask * 0.10 * sun_energy);
 
-			ALBEDO = diff + broad_spec + coat_spec + env_refl + flake_glint;
+			ALBEDO = diff + bounce_fill + broad_spec + coat_spec + env_refl + flake_glint;
 		}
 	}
 }

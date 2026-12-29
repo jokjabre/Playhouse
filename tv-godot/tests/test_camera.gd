@@ -11,6 +11,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_mixed_auto_director_features_and_hysteresis(assert_fn)
 	_test_camera_focus_modes_and_exclusions(assert_fn)
 	_test_opaque_track_occlusion_lift(assert_fn)
+	_test_chase_camera_kinetics(assert_fn)
 
 
 func _make_camera_ctx(
@@ -539,5 +540,53 @@ func _test_opaque_track_occlusion_lift(assert_fn: Callable) -> void:
 		dir.smooth_occlusion_lift < 0.25,
 		"Opaque track occlusion decays smoothly back toward zero when unblocked (got %.3f)" % dir.smooth_occlusion_lift
 	)
+
+
+func _test_chase_camera_kinetics(assert_fn: Callable) -> void:
+	var course := SimTypes.TrackCourseData.new()
+	course.total_length = 80.0
+	course.track_half_width = 3.5
+	course.track_width_meters = 7.0
+	var bank_rad: float = 0.52
+	var nrm := Vector3(sin(bank_rad), cos(bank_rad), 0.0).normalized()
+	var rgt := Vector3(cos(bank_rad), -sin(bank_rad), 0.0).normalized()
+	for k in range(41):
+		var s: float = float(k) * 2.0
+		var smp := SimTypes.TrackSampleData.new()
+		smp.s = s
+		smp.pos = Vector3(0.0, 8.0, s)
+		smp.tangent = Vector3(0.0, 0.0, 1.0)
+		smp.normal = nrm
+		smp.right = rgt
+		smp.half_width = 3.5
+		smp.bank_angle = bank_rad
+		course.samples.append(smp)
+
+	var car := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	car.s = 20.0
+	car.pos = Vector3(0.0, 8.0, 20.0)
+	car.forward = Vector3(0.0, 0.0, 1.0)
+	car.up = nrm
+	car.right = rgt
+	car.speed = 8.0
+	car.booster_fx_timer = 0.0
+
+	var modes_low := CameraModes.new()
+	var ctx_low := _make_camera_ctx(course, [car], "chase", null)
+	var pose_low := modes_low.update_camera(ctx_low)
+
+	car.speed = 32.0
+	var modes_high := CameraModes.new()
+	var ctx_high := _make_camera_ctx(course, [car], "chase", null)
+	var pose_high := modes_high.update_camera(ctx_high)
+
+	car.booster_fx_timer = 0.8
+	var modes_boost := CameraModes.new()
+	var ctx_boost := _make_camera_ctx(course, [car], "chase", null)
+	var pose_boost := modes_boost.update_camera(ctx_boost)
+
+	assert_fn.call(pose_high.fov > pose_low.fov + 4.0, "Chase camera FOV expands at high speed (low=%.2f high=%.2f)" % [pose_low.fov, pose_high.fov])
+	assert_fn.call(pose_boost.fov > pose_high.fov + 2.0, "Chase camera FOV punches further on booster hit (high=%.2f boost=%.2f)" % [pose_high.fov, pose_boost.fov])
+	assert_fn.call(pose_high.up.is_normalized() and absf(pose_high.up.x) > 0.01 and pose_high.up.y >= 0.88, "Chase camera subtly rolls into banked corners (up=%s)" % str(pose_high.up))
 
 

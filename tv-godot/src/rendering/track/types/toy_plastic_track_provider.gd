@@ -1114,44 +1114,42 @@ static func _collect_chunk_props(
 		var top_p := smp_scratch.pos + b.x * (local_shift * 0.5) + b.y * (lp.radius * 2.0 + 0.24)
 		loop_clamps.append_item(Transform3D(top_b, top_p), Color("#F59E0B"), true)
 
-		if not course.is_endless():
-			var pier_top_y: float = smp_scratch.pos.y - 0.35
-			if pier_top_y > base_floor_y + 0.2:
-				var pier_h: float = maxf(0.5, pier_top_y - pier_foot_y)
-				var pier_p := Vector3(
-					smp_scratch.pos.x + b.x.x * (local_shift * 0.5),
-					pier_top_y - pier_h * 0.5,
-					smp_scratch.pos.z + b.x.z * (local_shift * 0.5)
-				)
-				piers.append_item(Transform3D(Basis.from_scale(Vector3(1.15, pier_h, 1.15)), pier_p), Color("#3C689C"), true)
-				if foam != null:
-					foam.append_item(Transform3D(Basis.from_scale(Vector3(1.4, 1.0, 1.4)), Vector3(pier_p.x, base_floor_y + 0.06, pier_p.z)))
+		var pier_top_y: float = smp_scratch.pos.y - 0.35
+		if pier_top_y > base_floor_y + 0.2:
+			var pier_h: float = maxf(0.5, pier_top_y - pier_foot_y)
+			var pier_p := Vector3(
+				smp_scratch.pos.x + b.x.x * (local_shift * 0.5),
+				pier_top_y - pier_h * 0.5,
+				smp_scratch.pos.z + b.x.z * (local_shift * 0.5)
+			)
+			piers.append_item(Transform3D(Basis.from_scale(Vector3(1.15, pier_h, 1.15)), pier_p), Color("#3C689C"), true)
+			if foam != null:
+				foam.append_item(Transform3D(Basis.from_scale(Vector3(1.4, 1.0, 1.4)), Vector3(pier_p.x, base_floor_y + 0.06, pier_p.z)))
 
 	# 4. Support piers driven by blueprint.floor_y (foam rings gated on open-water capability).
-	if not course.is_endless():
-		var first_pier_s: float = maxf(3.0, ceil((slice.s_start - 1e-4) / PIER_SPACING_M) * PIER_SPACING_M)
-		var pier_end: float = minf(slice.s_end, course.total_length - 12.0)
-		var ps: float = first_pier_s
-		while ps < pier_end - 1e-4:
-			TrackGeometry.sample_track_at_s_into(course, ps, smp_scratch)
-			if not smp_scratch.is_gap and not smp_scratch.is_loop:
-				var deck_center: Vector3 = smp_scratch.pos + smp_scratch.right * smp_scratch.width_offset
-				var pier_blocked: bool = (
-					parent_circuit != null
-					and TrackMeshUtil.is_point_inside_course_deck(deck_center, parent_circuit, 1.8)
+	var first_pier_s: float = maxf(3.0, ceil((slice.s_start - 1e-4) / PIER_SPACING_M) * PIER_SPACING_M)
+	var pier_end: float = slice.s_end - 0.5 if course.is_endless() else minf(slice.s_end, course.total_length - 12.0)
+	var ps: float = first_pier_s
+	while ps < pier_end - 1e-4:
+		TrackGeometry.sample_track_at_s_into(course, ps, smp_scratch)
+		if not smp_scratch.is_gap and not smp_scratch.is_loop:
+			var deck_center: Vector3 = smp_scratch.pos + smp_scratch.right * smp_scratch.width_offset
+			var pier_blocked: bool = (
+				parent_circuit != null
+				and TrackMeshUtil.is_point_inside_course_deck(deck_center, parent_circuit, 1.8)
+			)
+			var top_y: float = deck_center.y - FLOOR_THICKNESS - 0.28
+			if not pier_blocked and top_y >= base_floor_y + 0.35:
+				pier_blocked = _is_pier_column_blocked_by_lower_deck(
+					deck_center, top_y, base_floor_y, course, ps
 				)
-				var top_y: float = deck_center.y - FLOOR_THICKNESS - 0.28
-				if not pier_blocked and top_y >= base_floor_y + 0.35:
-					pier_blocked = _is_pier_column_blocked_by_lower_deck(
-						deck_center, top_y, base_floor_y, course, ps
-					)
-				if not pier_blocked and top_y >= base_floor_y + 0.35:
-					var total_h: float = top_y - pier_foot_y
-					var col_pos := Vector3(deck_center.x, top_y - total_h * 0.5, deck_center.z)
-					piers.append_item(Transform3D(Basis.from_scale(Vector3(1.0, total_h, 1.0)), col_pos), Color("#4E739E"), true)
-					if foam != null:
-						foam.append_item(Transform3D(Basis.IDENTITY, Vector3(deck_center.x, base_floor_y + 0.06, deck_center.z)))
-			ps += PIER_SPACING_M
+			if not pier_blocked and top_y >= base_floor_y + 0.35:
+				var total_h: float = top_y - pier_foot_y
+				var col_pos := Vector3(deck_center.x, top_y - total_h * 0.5, deck_center.z)
+				piers.append_item(Transform3D(Basis.from_scale(Vector3(1.0, total_h, 1.0)), col_pos), Color("#4E739E"), true)
+				if foam != null:
+					foam.append_item(Transform3D(Basis.IDENTITY, Vector3(deck_center.x, base_floor_y + 0.06, deck_center.z)))
+		ps += PIER_SPACING_M
 
 
 static func _is_pier_column_blocked_by_lower_deck(
@@ -1283,27 +1281,26 @@ static func build_lane_booster_gate_mesh() -> ArrayMesh:
 	var led_gold := Color("#FACC15")
 
 	# Outer clip-on motor housing & under-rail clamp jaw.
-	acc.add_box(Vector3(0.44, 0.38, 0.0), Vector3(0.66, 0.76, 2.35), body_blue)
-	acc.add_box(Vector3(0.44, 0.82, 0.0), Vector3(0.52, 0.14, 1.98), cap_amber)
-	acc.add_box(Vector3(0.76, 0.44, 0.0), Vector3(0.08, 0.16, 1.80), trim_cyan)
-	acc.add_box(Vector3(0.18, -0.03, 0.0), Vector3(0.78, 0.34, 2.10), pod_slate)
+	acc.add_box(Vector3(0.42, 0.34, 0.0), Vector3(0.62, 0.68, 2.25), body_blue)
+	acc.add_box(Vector3(0.42, 0.72, 0.0), Vector3(0.48, 0.10, 1.88), cap_amber)
+	acc.add_box(Vector3(0.73, 0.42, 0.0), Vector3(0.06, 0.12, 1.72), trim_cyan)
+	acc.add_box(Vector3(0.18, -0.03, 0.0), Vector3(0.76, 0.32, 2.04), pod_slate)
+	# Outer cooling vent slats for tactile mechanical silhouette.
+	for vz in [-0.56, 0.0, 0.56]:
+		acc.add_box(Vector3(0.73, 0.24, vz), Vector3(0.06, 0.18, 0.30), pod_slate)
 
-	# Twin spinning-style foam flywheel rollers peeking into the rail slot.
+	# Twin spinning-style flywheel drums peeking into the rail slot.
 	for rz in [-0.52, 0.52]:
-		acc.add_cylinder(0.26, 0.26, 0.48, 12, cap_amber, Transform3D(Basis.IDENTITY, Vector3(0.08, 0.34, rz)), true)
-		acc.add_cylinder(0.29, 0.29, 0.10, 12, pod_slate, Transform3D(Basis.IDENTITY, Vector3(0.08, 0.56, rz)), true)
+		acc.add_cylinder(0.28, 0.28, 0.46, 12, cap_amber, Transform3D(Basis.IDENTITY, Vector3(0.06, 0.32, rz)), true)
+		acc.add_cylinder(0.30, 0.30, 0.08, 12, trim_cyan, Transform3D(Basis.IDENTITY, Vector3(0.06, 0.52, rz)), true)
 
-	# Overhead 1-lane cantilever speed-gate arch (clears monster trucks; open over adjacent lanes).
-	acc.add_box(Vector3(0.36, 1.04, 0.0), Vector3(0.22, 0.60, 0.54), body_blue)
-	acc.add_box(Vector3(-0.49, 1.32, 0.0), Vector3(1.70, 0.16, 0.56), body_blue)
-	acc.add_box(Vector3(-0.49, 1.22, 0.0), Vector3(1.52, 0.06, 0.24), trim_cyan)
-	acc.add_box(Vector3(-0.49, 1.21, 0.0), Vector3(1.36, 0.04, 0.08), led_gold)
-	acc.add_box(Vector3(-1.34, 1.32, 0.0), Vector3(0.14, 0.22, 0.62), cap_amber)
-
-	# Low-profile inner lane curb guide framing the 1-lane chute cleanly.
-	acc.add_box(Vector3(-1.42, 0.02, 0.0), Vector3(0.09, 0.04, 4.6), pod_slate)
-	for tz in [-2.05, 2.05]:
-		acc.add_box(Vector3(-1.42, 0.025, tz), Vector3(0.13, 0.05, 0.45), cap_amber)
+	# Sleek lower overhead cantilever speed-gate arch (clears monster trucks; open over adjacent lanes).
+	acc.add_box(Vector3(0.34, 0.90, 0.0), Vector3(0.20, 0.44, 0.46), body_blue)
+	acc.add_box(Vector3(-0.48, 1.14, 0.0), Vector3(1.66, 0.14, 0.48), body_blue)
+	acc.add_box(Vector3(-0.48, 1.22, 0.0), Vector3(1.48, 0.05, 0.28), cap_amber)
+	acc.add_box(Vector3(-0.48, 1.06, 0.0), Vector3(1.48, 0.05, 0.22), trim_cyan)
+	acc.add_box(Vector3(-0.48, 1.05, 0.0), Vector3(1.32, 0.035, 0.07), led_gold)
+	acc.add_box(Vector3(-1.31, 1.14, 0.0), Vector3(0.12, 0.18, 0.54), cap_amber)
 
 	var mesh := ArrayMesh.new()
 	acc.commit_to_mesh(mesh, null)

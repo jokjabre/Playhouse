@@ -296,6 +296,7 @@ static func read_float(racer: Variant, prop: StringName, fallback: float = 0.0) 
 			&"finish_time": return gr.finish_time
 			&"total_s": return gr.total_s
 			&"rule_score": return gr.rule_score
+			&"booster_fx_timer": return gr.booster_fx_timer
 			_: return fallback
 	if racer is CameraRacerData:
 		var cr := racer as CameraRacerData

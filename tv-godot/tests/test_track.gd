@@ -291,6 +291,17 @@ func _test_endless_stream_advance_and_prune(assert_fn: Callable) -> void:
 	var far_sample := TrackGeometry.sample_track_at_s(endless, endless.total_length - 25.0)
 	assert_fn.call(absf(far_sample.tangent.length() - 1.0) < 1e-4, "Sample near streamed end remains valid orthonormal")
 
+	var pier_test_course := EndlessStream.create_initial_endless_course(88421, "mixed", 5.6)
+	var pier_chunks := EndlessStream.get_chunks(pier_test_course)
+	var pier_mats := TrackMaterials.new()
+	var total_endless_piers: int = 0
+	for p_slice in pier_chunks:
+		var out := ToyPlasticTrackProvider.build_chunk_output(pier_test_course, p_slice, pier_mats, 0.36, OverSeaBlueprint.create(), false)
+		var pier_batch: TrackRendererProvider.PropBatch = out.props_by_layer.get(ToyPlasticTrackProvider.LAYER_PIERS, null)
+		if pier_batch != null:
+			total_endless_piers += pier_batch.transforms.size()
+	assert_fn.call(total_endless_piers > 0, "Endless track chunks emit support piers (got %d)" % total_endless_piers)
+
 
 func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	var course := TrackGenerator.generate_course("hill-jumps", null, 4, 229183, 0)

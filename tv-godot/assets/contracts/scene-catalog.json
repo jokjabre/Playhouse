@@ -1392,7 +1392,7 @@
     {
       "id": "free-physics",
       "name": "Free Physics",
-      "description": "Raw die-cast physics with zero rubber-banding and open edges",
+      "description": "Raw engine-driven physics with zero rubber-banding and open edges",
       "tags": ["realistic", "raw", "open-edges"],
       "values": {
         "gravity": 17.0,

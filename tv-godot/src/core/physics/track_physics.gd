@@ -129,11 +129,10 @@ static func _compute_rubber_band_and_min_speed(
 				leader_trim_drag = minf(max_trim, (lead_ahead - lead_threshold) * trim_gain)
 
 	var allow_auto_brake: bool = input.brake and input.drive_mode == "auto"
-	# Straight-line propulsion so flat/mild straights become thrilling high-speed runs instead of stalling.
-	# Gated on cfg.rubber_banding > 0.05 so zero-rb pure-gravity tests remain unaffected.
+	# Straight-line / auto engine propulsion so every preset (including free-physics with rb=0)
+	# drives with real engine power and climbs steep hills without stalling dead.
 	if (
-		cfg.rubber_banding > 0.05
-		and not racer.finished
+		not racer.finished
 		and not allow_auto_brake
 		and not sample.is_loop
 		and racer.s > launch_pad_s
@@ -157,10 +156,16 @@ static func _compute_rubber_band_and_min_speed(
 			base_target += 5.0
 			leader_trim_drag *= 0.25
 		if racer.speed < base_target:
+			var uphill_load: float = maxf(0.0, -grav_along_tangent)
 			var deficit_s: float = base_target - racer.speed
 			var cruise_gain: float = lerpf(0.75, 1.45, straight_f)
 			var cruise_cap: float = 11.5 if racer.draft_slingshot_timer <= 0.0 else 17.5
-			var cruise_push: float = minf(cruise_cap, deficit_s * cruise_gain + (4.5 if racer.draft_slingshot_timer > 0.0 else 1.2))
+			var raw_push: float = deficit_s * cruise_gain + (4.5 if racer.draft_slingshot_timer > 0.0 else 1.2)
+			if cfg.min_car_speed <= 0.1 and uphill_load > 1.5 and racer.speed < 13.5:
+				var climb_reserve: float = minf(12.5, uphill_load * 0.88)
+				cruise_cap += climb_reserve
+				raw_push += uphill_load * 0.55 + maxf(0.0, 13.5 - racer.speed) * 0.85
+			var cruise_push: float = minf(cruise_cap, raw_push)
 			rubber_band_push = maxf(rubber_band_push, cruise_push)
 
 	var eff_min_speed: float = cfg.min_car_speed * speed_mult

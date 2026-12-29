@@ -85,6 +85,15 @@ void fragment() {
 	int mid = int(floor(v_local_pos_mat.w + 0.5));
 	float ao = mix(0.76, 1.0, smoothstep(0.10, 0.34, local_y));
 
+	vec3 n_view = normalize(NORMAL);
+	vec3 v_view = normalize(VIEW);
+	float f1 = 1.0 - clamp(dot(n_view, v_view), 0.0, 1.0);
+	float rim_fres = f1 * f1 * f1;
+	vec3 world_n = normalize((INV_VIEW_MATRIX * vec4(n_view, 0.0)).xyz);
+	float side_bounce = clamp(0.45 - world_n.y * 0.55, 0.0, 1.0) * smoothstep(0.05, 0.34, local_y);
+	vec3 warm_track_bounce = mix(ground_color, vec3(0.96, 0.62, 0.38), 0.38 * (1.0 - is_dim_mode * 0.65));
+	float fill_scale = clamp(ambient_energy * 0.22, 0.04, 0.28) * ao;
+
 	if (mid == 5) {
 		float pulse = 1.0 + sin(visual_time * 3.0) * 0.06;
 		vec3 hl_col = vec3(1.0, 0.96, 0.84);
@@ -96,8 +105,8 @@ void fragment() {
 		EMISSION = hl_col * (headlight_energy * pulse);
 	} else if (mid == 6) {
 		float brake_v = clamp(COLOR.a, 0.0, 1.0);
-		float base_lum = mix(0.62, 1.0, is_dim_mode);
-		float brake_boost = mix(0.75, 2.65, brake_v);
+		float base_lum = mix(0.86, 1.12, is_dim_mode);
+		float brake_boost = mix(0.92, 2.75, brake_v);
 		vec3 tl_col = mix(vec3(0.95, 0.05, 0.08), vec3(1.0, 0.18, 0.06), brake_v * 0.45);
 		ALBEDO = tl_col * 0.7;
 		ROUGHNESS = 0.14;
@@ -113,6 +122,7 @@ void fragment() {
 		SPECULAR = 0.35;
 		CLEARCOAT = 0.0;
 		AO = ao;
+		EMISSION = (sky_color * rim_fres * 0.10 + warm_track_bounce * side_bounce * 0.08) * fill_scale;
 	} else if (mid == 3) {
 		// Polished chrome hardware (exhausts, bumpers, twin-mill blowers, ladders, searchlights).
 		ALBEDO = vec3(0.88, 0.91, 0.96);
@@ -122,6 +132,7 @@ void fragment() {
 		CLEARCOAT = 0.35;
 		CLEARCOAT_ROUGHNESS = 0.05;
 		AO = ao;
+		EMISSION = (sky_color * (0.14 + rim_fres * 0.36) + warm_track_bounce * side_bounce * 0.22) * fill_scale;
 	} else if (mid == 4) {
 		// Deep tinted polycarbonate cabin & sunroof glass with sharp Fresnel sky reflection.
 		vec3 lut_tint = lookup_tint_lut(int(tidx_f));
@@ -163,6 +174,8 @@ void fragment() {
 		CLEARCOAT = clamp(clearcoat_strength * accent_scale * decal_gloss * mix(1.0, 1.15, clamp(ultra_polish, 0.0, 1.0)), 0.0, 1.0);
 		CLEARCOAT_ROUGHNESS = mix(0.06, 0.15, clamp(roughness_val, 0.0, 1.0));
 		AO = ao;
-		EMISSION = mix(base_col, vec3(1.0), 0.45) * (flake * 0.10 * max(0.15, sun_energy * 0.45));
+		vec3 paint_fill = base_col * (warm_track_bounce * side_bounce * 0.42 + sky_color * 0.10) * fill_scale
+			+ sky_color * (rim_fres * (0.12 + 0.14 * clearcoat_strength * decal_gloss) * fill_scale);
+		EMISSION = paint_fill + mix(base_col, vec3(1.0), 0.45) * (flake * 0.10 * max(0.15, sun_energy * 0.45));
 	}
 }

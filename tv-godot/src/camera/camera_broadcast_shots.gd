@@ -117,10 +117,13 @@ func _compute_auto_shot_chase(
 	shared: CameraTypes.GameplaySharedFrame,
 	out_shot: CameraTypes.AutoShotTarget
 ) -> void:
+	var speed_t: float = clampf((shared.cam_focus_speed - 10.0) / 26.0, 0.0, 1.0)
+	var boost_fx: float = CameraDirector.read_float(shared.cam_focus, &"booster_fx_timer", 0.0)
+	var boost_t: float = clampf(boost_fx * 1.4, 0.0, 1.0)
 	out_shot.yaw = 0.22
 	out_shot.dist = 6.2 + shared.width_lift * 0.35
 	out_shot.height = 2.6 + shared.width_lift * 0.25
-	out_shot.fov = 48.0 + shared.mobile_portrait * 6.0 + minf(4.0, shared.cam_focus_speed * 0.08)
+	out_shot.fov = 47.0 + shared.mobile_portrait * 6.0 + speed_t * speed_t * 7.5 + boost_t * 3.5
 
 
 func _compute_auto_shot_front(
@@ -506,6 +509,7 @@ func apply_chase_camera(
 	var focus_vel := shared.cam_focus_vel
 	var ahead_pos := focus_pos + focus_fwd * 14.0
 	var smp_right := Vector3(-shared.fwd_z, 0.0, shared.fwd_x)
+	var smp_normal := Vector3.UP
 
 	if has_samples:
 		var smp := TrackGeometry.sample_track_at_s_into(ctx.course, shared.cam_focus_s, _scratch_sample)
@@ -516,6 +520,7 @@ func apply_chase_camera(
 		)
 		ahead_pos = ahead_smp.pos
 		smp_right = smp.right
+		smp_normal = smp.normal
 
 	pose.pos_damp = 7.5
 	pose.look_damp = 10.0
@@ -535,15 +540,20 @@ func apply_chase_camera(
 		base_fov = 45.0
 		clearance_cap = 3.2
 
+	var speed_t: float = clampf((shared.cam_focus_speed - 10.0) / 26.0, 0.0, 1.0)
+	var boost_fx: float = CameraDirector.read_float(shared.cam_focus, &"booster_fx_timer", 0.0)
+	var boost_t: float = clampf(boost_fx * 1.4, 0.0, 1.0)
+	chase_back += speed_t * 0.65 + boost_t * 0.45
+
 	var loc_dist_scale: float = _get_dist_scale(ctx)
 	var loc_height_scale: float = _get_height_scale(ctx)
 	chase_back *= loc_dist_scale
 	chase_height *= loc_height_scale
 
-	pose.fov = base_fov + shared.mobile_portrait * 7.0 + minf(6.0, shared.cam_focus_speed * 0.16)
+	pose.fov = base_fov + shared.mobile_portrait * 7.0 + speed_t * speed_t * 9.5 + boost_t * 4.5
 	var lead_pos := Vector3(
 		focus_pos.x + focus_vel.x * (0.9 / pose.pos_damp),
-		focus_pos.y + focus_vel.y * (0.6 / pose.pos_damp),
+		focus_pos.y + focus_vel.y * (0.42 / pose.pos_damp),
 		focus_pos.z + focus_vel.z * (0.9 / pose.pos_damp)
 	)
 
@@ -554,7 +564,7 @@ func apply_chase_camera(
 		maxf(1.35, minf(clearance_cap, chase_height * 0.65))
 	)
 	var ocean_chase_y: float = maxf(2.2, lead_pos.y + chase_height)
-	var chase_ahead_blend: float = lerpf(0.34, 0.0, shared.water_blend)
+	var chase_ahead_blend: float = lerpf(0.32 + speed_t * 0.12, 0.0, shared.water_blend)
 
 	pose.cam = Vector3(
 		lead_pos.x - shared.fwd_x * chase_back,
@@ -584,6 +594,14 @@ func apply_chase_camera(
 			lerpf(1.0, focus_up.y, 0.2 * lb),
 			lerpf(0.0, focus_up.z, 0.2 * lb)
 		)
+	elif has_samples and shared.water_blend < 0.85:
+		var bank_w: float = 0.22 * (1.0 - shared.water_blend)
+		var rolled_up := Vector3(
+			smp_normal.x * bank_w,
+			maxf(0.90, lerpf(1.0, smp_normal.y, bank_w)),
+			smp_normal.z * bank_w
+		)
+		pose.up = rolled_up.normalized()
 
 
 ## Built-in Mode 4: Front 3/4 reverse hero angle looking back at oncoming cars.

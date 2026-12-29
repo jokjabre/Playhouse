@@ -24,6 +24,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_booster_gate_physics(assert_fn)
 	_test_oil_slick_physics(assert_fn)
 	_test_sweeper_gate_physics(assert_fn)
+	_test_free_physics_hill_climb(assert_fn)
 	_test_performance_200_ticks_10_cars(assert_fn)
 
 
@@ -1216,7 +1217,9 @@ func _test_chassis_physics_differentiation(assert_fn: Callable) -> void:
 	# 3. Verify TrackPhysics actually consumes mass/drag/grip for distinct motion outcomes
 	var start_smp := TrackGeometry.sample_track_at_s(flat_course, 20.0)
 	var coast_inp := SimTypes.ControlInputData.new()
+	coast_inp.drive_mode = "expert"
 	var steer_inp := SimTypes.ControlInputData.new()
+	steer_inp.drive_mode = "expert"
 	steer_inp.steer = 0.65
 
 	for r in [apex, twin, monster]:
@@ -1404,3 +1407,60 @@ func _test_sweeper_gate_physics(assert_fn: Callable) -> void:
 	miss_car.lateral = arm_right_c
 	TrackPhysics.step_racer_physics(miss_car, course, inp, [miss_car], 1.0 / 60.0, t_left, true, cfg)
 	assert_fn.call(miss_car.just_sweeper_hit == 0.0, "Car passes untouched when sweeper arm has moved to opposite side")
+
+
+func _test_free_physics_hill_climb(assert_fn: Callable) -> void:
+	var course := SimTypes.TrackCourseData.new()
+	course.total_length = 140.0
+	course.track_half_width = 3.5
+	course.track_width_meters = 7.0
+	var climb_t := Vector3(0.0, 0.5, 0.8660254)
+	var climb_n := Vector3(0.0, 0.8660254, -0.5)
+	var cur_pos := Vector3(0.0, 6.0, 0.0)
+	for k in range(71):
+		var s: float = float(k) * 2.0
+		var ss := SimTypes.TrackSampleData.new()
+		ss.s = s
+		if s <= 24.0:
+			ss.pos = Vector3(0.0, 6.0, s)
+			ss.tangent = Vector3(0.0, 0.0, 1.0)
+			ss.normal = Vector3(0.0, 1.0, 0.0)
+			cur_pos = ss.pos
+		else:
+			cur_pos += climb_t * 2.0
+			ss.pos = cur_pos
+			ss.tangent = climb_t
+			ss.normal = climb_n
+		ss.right = Vector3(-1.0, 0.0, 0.0)
+		ss.half_width = 3.5
+		course.samples.append(ss)
+
+	var cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	cfg.gravity = 17.0
+	cfg.rubber_banding = 0.0
+	cfg.min_car_speed = 0.0
+	cfg.car_weight = 0.95
+	cfg.downforce = 0.35
+	cfg.rolling_resistance = 1.0
+	cfg.air_drag = 1.0
+	cfg = PhysicsConfig.sanitize_existing(cfg)
+
+	var racer := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	racer.waiting_to_start = false
+	var start_smp := TrackGeometry.sample_track_at_s(course, 26.0)
+	_place_car_at_sample(racer, start_smp, 18.0, 0.0)
+
+	var inp := _make_empty_input()
+	inp.drive_mode = "auto"
+	var min_speed_seen: float = racer.speed
+	var any_rb_active: bool = false
+	for step in range(240):
+		TrackPhysics.step_racer_physics(racer, course, inp, [racer], 1.0 / 60.0, float(step) / 60.0, true, cfg)
+		min_speed_seen = minf(min_speed_seen, racer.speed)
+		if racer.rubber_band_active:
+			any_rb_active = true
+
+	assert_fn.call(min_speed_seen >= 7.0, "Free physics car climbs 30-deg uphill without stalling (min_speed=%.2f)" % min_speed_seen)
+	assert_fn.call(racer.stall_timer < 0.25, "Free physics hill climb does not trigger stall recovery (stall_timer=%.3f)" % racer.stall_timer)
+	assert_fn.call(racer.s > 70.0, "Free physics car progresses steadily up 30-deg hill (s=%.1f)" % racer.s)
+	assert_fn.call(not any_rb_active, "Free physics engine drive does not activate rubber_band_active")

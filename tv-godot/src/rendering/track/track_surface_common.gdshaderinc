@@ -17,8 +17,8 @@ uniform float sun_energy = 1.0;
 uniform float ambient_energy = 0.65;
 uniform float emission_energy = 0.12;
 uniform float spec_strength = 0.55;
-uniform float fog_begin = 260.0;
-uniform float fog_end = 1050.0;
+uniform float fog_begin = 140.0;
+uniform float fog_end = 680.0;
 
 vec3 track_safe_norm(vec3 v, vec3 fb) {
 	float l = length(v);
@@ -52,13 +52,14 @@ vec4 shade_track_plastic(
 	float s4 = s2 * s2;
 	float s8 = s4 * s4;
 	float s16 = s8 * s8;
+	float s32 = s16 * s16;
 
 	float f1 = 1.0 - clamp(abs(dot(N, V)), 0.0, 1.0);
 	float fresnel = f1 * f1 * f1;
 
 	vec3 lit = base_col * (amb + sun_color * ndotl * sun_energy);
-	vec3 spec = sun_color * (s16 * spec_strength * sun_energy);
-	vec3 rim = mix(sky_color, emission_color, 0.45) * (fresnel * 0.22);
+	vec3 spec = sun_color * min(s32 * spec_strength * sun_energy * 0.42, 0.36);
+	vec3 rim = mix(sky_color, emission_color, 0.45) * (fresnel * 0.14);
 	vec3 glow = emission_color * emission_energy;
 
 	vec3 col = lit + spec + rim + glow;

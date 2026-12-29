@@ -537,9 +537,11 @@ static func _append_open_edge_details(
 	if s_hi <= s_lo + 0.15:
 		return
 
-	# 1. Alternating yellow/dark hazard shoulder strip running along the open edge.
-	const STRIPE_LEN_M: float = 0.65
-	const STRIP_WIDTH_M: float = 0.24
+	# 1. Crisp red/cream motorsport rumble curb running along the open edge.
+	const STRIPE_LEN_M: float = 0.55
+	const STRIP_WIDTH_M: float = 0.15
+	const CURB_RED := Color(0.82, 0.18, 0.14, 1.0)
+	const CURB_CREAM := Color(0.96, 0.94, 0.88, 1.0)
 	var cur_s: float = s_lo
 	var stripe_idx: int = 0
 	var f_next := _SliceFrame.new()
@@ -555,7 +557,7 @@ static func _append_open_edge_details(
 		var ax1: float = edge_a + STRIP_WIDTH_M if is_left else edge_a
 		var bx0: float = edge_b if is_left else edge_b - STRIP_WIDTH_M
 		var bx1: float = edge_b + STRIP_WIDTH_M if is_left else edge_b
-		var scol: Color = HAZARD_WARN_AMBER if (stripe_idx & 1) == 0 else HAZARD_WARN_DARK
+		var scol: Color = CURB_RED if (stripe_idx & 1) == 0 else CURB_CREAM
 		var p0 := f.pos + f.flat_right * ax0 + f.flat_up * (_frame_floor_y(f, ax0) + 0.012)
 		var p1 := f.pos + f.flat_right * ax1 + f.flat_up * (_frame_floor_y(f, ax1) + 0.012)
 		var p2 := f_next.pos + f_next.flat_right * bx1 + f_next.flat_up * (_frame_floor_y(f_next, bx1) + 0.012)
@@ -564,29 +566,7 @@ static func _append_open_edge_details(
 		cur_s = nxt_s
 		stripe_idx += 1
 
-	# 2. Upstream lead-in chevron warning marker (~0.85m before h.s_start on the open side).
-	var warn_s: float = maxf(run_samples[0].s + 0.15, h.s_start - 0.85)
-	if warn_s < h.s_start - 0.12:
-		_fill_frame_at_s(f, run_samples, rg_pool, warn_s)
-		var full_w: float = f.right_wall_x - f.left_wall_x
-		var band_w: float = maxf(1.0, full_w * 0.35)
-		var x0: float = f.left_wall_x + 0.14 if is_left else f.right_wall_x - 0.14 - band_w
-		var x1: float = f.left_wall_x + 0.14 + band_w if is_left else f.right_wall_x - 0.14
-		const STRIPES: int = 4
-		var sw: float = (x1 - x0) / float(STRIPES)
-		for st_i in range(STRIPES):
-			var sx0: float = x0 + float(st_i) * sw
-			var sx1: float = sx0 + sw
-			var wcol: Color = HAZARD_WARN_AMBER if (st_i & 1) == 0 else HAZARD_WARN_DARK
-			var y0: float = _frame_floor_y(f, sx0) + 0.014
-			var y1: float = _frame_floor_y(f, sx1) + 0.014
-			var q0 := f.pos + f.flat_right * sx0 + f.tangent * (-0.22) + f.flat_up * y0
-			var q1 := f.pos + f.flat_right * sx1 + f.tangent * (-0.22) + f.flat_up * y1
-			var q2 := f.pos + f.flat_right * sx1 + f.tangent * 0.22 + f.flat_up * y1
-			var q3 := f.pos + f.flat_right * sx0 + f.tangent * 0.22 + f.flat_up * y0
-			_emit_quad_facing(acc, q0, q1, q2, q3, f.flat_up, Vector2(0.06, 0.06), Vector2(0.10, 0.10), wcol)
-
-	# 3. Clean snapped plastic rail end-caps at s_start and s_end on the missing-rail side.
+	# 2. Clean snapped plastic rail end-caps at s_start and s_end on the missing-rail side.
 	for cap_s in [h.s_start, h.s_end]:
 		if cap_s < run_samples[0].s or cap_s > run_samples[run_samples.size() - 1].s:
 			continue
@@ -601,9 +581,9 @@ static func _append_open_edge_details(
 		var c2 := c1 + f.flat_up * rail_h
 		var c3 := c0 + f.flat_up * rail_h
 		var d_off := f.tangent * (stub_len * dir_s)
-		_emit_quad_facing(acc, c0, c1, c2, c3, -f.tangent * dir_s, Vector2(0.04, 0.04), Vector2(0.10, 0.10), HAZARD_WARN_AMBER)
+		_emit_quad_facing(acc, c0, c1, c2, c3, -f.tangent * dir_s, Vector2(0.04, 0.04), Vector2(0.10, 0.10), RIM_COLOR)
 		_emit_quad_facing(acc, c0 + d_off, c1 + d_off, c2 + d_off, c3 + d_off, f.tangent * dir_s, Vector2(0.04, 0.04), Vector2(0.10, 0.10), RIM_COLOR)
-		_emit_quad_facing(acc, c3, c2, c2 + d_off, c3 + d_off, f.flat_up, Vector2(0.04, 0.04), Vector2(0.10, 0.10), HAZARD_WARN_AMBER)
+		_emit_quad_facing(acc, c3, c2, c2 + d_off, c3 + d_off, f.flat_up, Vector2(0.04, 0.04), Vector2(0.10, 0.10), CURB_CREAM)
 
 
 static func _emit_jagged_crack_line(

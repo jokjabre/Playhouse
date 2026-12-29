@@ -41,17 +41,17 @@ void fragment() {
 		+ cos(p.y * 3.6 - p.x * 2.4 + v_seed * 0.7 - visual_time * 0.22) * 0.35;
 	float film_phase = ndotv * 1.85 + swirl * 0.55 + r * 0.65;
 	vec3 irid = 0.5 + 0.5 * cos(film_phase * 6.2831853 + vec3(0.15, 2.25, 4.35));
-	irid = mix(vec3(0.08, 0.10, 0.16), irid, 0.72);
+	irid = mix(vec3(0.04, 0.05, 0.08), irid * 0.52, 0.58);
 
 	vec3 l_dir = normalize(sun_dir);
 	vec3 half_v = normalize(l_dir + view_dir);
-	float spec = pow(max(dot(nrm, half_v), 0.0), 48.0) * 1.35 * sheen_boost;
+	float spec = pow(max(dot(nrm, half_v), 0.0), 96.0) * 0.95 * sheen_boost;
 
-	vec3 oil_body = vec3(0.032, 0.036, 0.056);
-	vec3 col = mix(oil_body, irid, clamp((0.28 + 0.52 * fresnel) * sheen_boost, 0.0, 0.92));
-	col += vec3(0.16, 0.20, 0.26) * (meniscus * 0.14);
+	vec3 oil_body = vec3(0.016, 0.018, 0.026);
+	vec3 col = mix(oil_body, irid, clamp((0.08 + 0.58 * fresnel) * sheen_boost, 0.0, 0.62));
+	col = mix(col, oil_body * 0.7, meniscus * 0.35);
 	col += vec3(0.95, 0.97, 1.0) * spec;
 
 	ALBEDO = col;
-	ALPHA = clamp(mask * (0.86 - meniscus * 0.14), 0.0, 0.94);
+	ALPHA = clamp(mask * 0.90, 0.0, 0.92);
 }

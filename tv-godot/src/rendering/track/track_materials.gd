@@ -226,7 +226,7 @@ func apply_visuals(
 	if is_gl_compat:
 		dim_glow *= 1.45
 	var spec_val: float = clampf(0.20 + refl * 0.28, 0.14, 0.52)
-	var opaque_spec: float = clampf(0.32 + refl * 0.34, 0.22, 0.72)
+	var opaque_spec: float = clampf(0.20 + refl * 0.22, 0.14, 0.42)
 	var opaque_glow: float = (0.16 if norm_mode == "night" else (0.11 if norm_mode == "sunset" else 0.07))
 
 	_apply_track_shader_params(track_opaque_mat, Color.WHITE, track_col, 1.0, opaque_glow, opaque_spec, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
@@ -543,8 +543,8 @@ func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 			margin_shade = 0.84 + 0.16 * ((float(W) - fx) / rail_px)
 		else:
 			var edge_d: float = minf(fx - floor_left, (floor_left + floor_w) - fx)
-			if edge_d < 10.0:
-				margin_shade = 0.90 + 0.10 * (edge_d / 10.0)
+			if edge_d < 16.0:
+				margin_shade = 0.80 + 0.20 * (edge_d / 16.0)
 			var u_floor: float = (fx - floor_left) / maxf(1.0, floor_w)
 			var tire_u: float = absf(fposmod(u_floor * float(lanes), 1.0) - 0.5) * 2.0
 			var tire_scuff: float = (1.0 - smoothstep(0.18, 0.58, tire_u)) * 0.045

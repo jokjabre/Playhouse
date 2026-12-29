@@ -55,18 +55,21 @@ void fragment() {
 		}
 	}
 
-	float base_rough = clamp(0.42 - spec_strength * 0.20, 0.26, 0.48);
+	float base_rough = clamp(0.56 - spec_strength * 0.14, 0.42, 0.62);
 	if (use_tex > 0.5 && use_detail_maps > 0.5) {
-		base_rough = clamp(sampled_rough * 0.85 + 0.16, 0.26, 0.68);
+		base_rough = clamp(sampled_rough * 0.72 + 0.34, 0.44, 0.76);
 	}
 	base_rough = mix(base_rough, 0.78, clamp(stress * 0.85, 0.0, 1.0));
 
 	ALBEDO = base_col;
 	ROUGHNESS = base_rough;
 	METALLIC = 0.03;
-	SPECULAR = clamp(0.22 + spec_strength * 0.16, 0.18, 0.36);
-	CLEARCOAT = clamp(clearcoat_strength * (1.0 - stress * 0.9), 0.0, 0.22);
-	CLEARCOAT_ROUGHNESS = 0.46;
-	BACKLIGHT = base_col * clamp(backlight_strength, 0.0, 0.25);
-	EMISSION = emission_color * (emission_energy * 0.42);
+	SPECULAR = clamp(0.14 + spec_strength * 0.10, 0.12, 0.24);
+	float cc_raw = use_tex > 0.5
+		? clamp(clearcoat_strength * 0.22 * (1.0 - stress * 0.9), 0.0, 0.06)
+		: clamp(clearcoat_strength * 0.55, 0.0, 0.14);
+	CLEARCOAT = cc_raw;
+	CLEARCOAT_ROUGHNESS = 0.58;
+	BACKLIGHT = base_col * clamp(backlight_strength, 0.0, 0.16);
+	EMISSION = emission_color * (emission_energy * 0.32);
 }
