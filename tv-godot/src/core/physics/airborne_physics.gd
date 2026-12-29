@@ -440,8 +440,8 @@ static func _collide_side_rails(
 			cfg.car_weight,
 			fp
 		)
-		if hit_spd > 0.4:
-			racer.wall_scrub = minf(1.0, hit_spd * 0.25)
+		racer.wall_scrub_side = 1
+		racer.wall_scrub = maxf(racer.wall_scrub, clampf(hit_spd * 0.28 + 0.28, 0.28, 1.0))
 		if full_height_barrier:
 			var out_v: float = racer.vel.dot(below_rail_geo.flat_right)
 			if out_v > 0.0:
@@ -458,8 +458,8 @@ static func _collide_side_rails(
 			cfg.car_weight,
 			fp
 		)
-		if hit_spd > 0.4:
-			racer.wall_scrub = minf(1.0, hit_spd * 0.25)
+		racer.wall_scrub_side = -1
+		racer.wall_scrub = maxf(racer.wall_scrub, clampf(hit_spd * 0.28 + 0.28, 0.28, 1.0))
 		if full_height_barrier:
 			var out_v: float = racer.vel.dot(below_rail_geo.flat_right)
 			if out_v < 0.0:

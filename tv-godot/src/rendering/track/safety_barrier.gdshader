@@ -1,12 +1,12 @@
 shader_type spatial;
-render_mode unshaded, cull_back, depth_draw_never, blend_add, fog_disabled;
+render_mode unshaded, cull_back, depth_draw_never, blend_mix, fog_disabled;
 
 // Impact-reactive force-field containment shield above low Hot Wheels rails.
-// Virtually invisible at rest (whisper-faint grazing lip strictly along the bottom 14%);
-// blooms localized expanding energy ripples + crisp micro-hex shimmer on rail contact.
+// Virtually invisible at rest (whisper-faint grazing lip strictly along the bottom 12%);
+// blooms vivid expanding energy ripples + crisp micro-hex shimmer on left/right/airborne hits.
 // Strictly WebGL2/ANGLE safe: float/vec3/vec4 uniforms only, zero int uniforms, 2 vec4 varyings.
 
-uniform vec3 rail_color : source_color = vec3(0.55, 0.92, 1.0);
+uniform vec3 rail_color : source_color = vec3(0.72, 0.96, 1.0);
 uniform vec3 field_color : source_color = vec3(0.18, 0.78, 1.0);
 uniform float rest_alpha = 0.024;
 uniform float glow_boost = 1.0;
@@ -35,7 +35,7 @@ float hex_grid_edge(vec2 p) {
 	float cb = step(2.0, v);
 	vec2 ma = step(pf.xy, pf.yx);
 	float e = dot(ma, 1.0 - pf.yx + ca * (pf.x + pf.y - 1.0) + cb * (pf.yx - 2.0 * pf.xy));
-	return 1.0 - smoothstep(0.0, 0.11, e);
+	return 1.0 - smoothstep(0.0, 0.12, e);
 }
 
 float eval_impact_pulse(vec3 wpos, vec4 imp, float age) {
@@ -43,11 +43,11 @@ float eval_impact_pulse(vec3 wpos, vec4 imp, float age) {
 		return 0.0;
 	}
 	float dist = length(wpos - imp.xyz);
-	float max_r = 0.45 + age * 3.1;
+	float max_r = 1.35 + age * 2.8;
 	float falloff = 1.0 - smoothstep(0.0, max_r, dist);
-	float ring_r = 0.25 + age * 2.35;
-	float ring = exp(-pow((dist - ring_r) * 2.6, 2.0));
-	return (falloff * 0.55 + ring * 0.95) * imp.w;
+	float ring_r = 0.18 + age * 2.2;
+	float ring = exp(-pow((dist - ring_r) * 2.2, 2.0));
+	return (falloff * 0.72 + ring * 1.05) * imp.w;
 }
 
 void vertex() {
@@ -65,10 +65,10 @@ void fragment() {
 	float y = clamp(v_world_nrm_v.w, 0.0, 1.0);
 	vec3 n = v_world_nrm_v.xyz;
 	vec3 v_dir = normalize(CAMERA_POSITION_WORLD - wpos);
-	float fresnel = pow(1.0 - clamp(abs(dot(n, v_dir)), 0.0, 1.0), 2.5);
+	float fresnel = pow(1.0 - clamp(abs(dot(n, v_dir)), 0.0, 1.0), 2.2);
 
-	// Whisper-faint energy lip strictly near the bottom rail collar at rest; upper 86% is invisible.
-	float lip_mask = (1.0 - smoothstep(0.0, 0.14, y));
+	// Whisper-faint energy lip strictly near the bottom rail collar at rest; upper 88% is invisible.
+	float lip_mask = 1.0 - smoothstep(0.0, 0.12, y);
 	float lip_shimmer = 0.78 + 0.22 * sin(u_long * 6.0 - visual_time * 2.8);
 	float rest_energy = lip_mask * rest_alpha * (0.65 + fresnel * 1.45) * lip_shimmer;
 
@@ -80,19 +80,22 @@ void fragment() {
 	pulse += eval_impact_pulse(wpos, impact_3, impact_ages_1.x);
 	pulse += eval_impact_pulse(wpos, impact_4, impact_ages_1.y);
 	pulse += eval_impact_pulse(wpos, impact_5, impact_ages_1.z);
-	pulse = clamp(pulse, 0.0, 1.5);
+	pulse = clamp(pulse, 0.0, 1.6);
 
 	// Soft vertical fade so the energy pulse dissolves cleanly at the top edge.
-	float top_fade = 1.0 - smoothstep(0.68, 1.0, y);
-	float hex_edge = hex_grid_edge(vec2(u_long * 2.4, y * 1.6));
-	float impact_energy = pulse * top_fade * (0.28 + hex_edge * 0.85);
+	float top_fade = 1.0 - smoothstep(0.76, 1.0, y);
+	float hex_edge = hex_grid_edge(vec2(u_long * 2.4, y * 1.8));
+	float impact_energy = clamp(pulse * top_fade * (0.42 + hex_edge * 0.90), 0.0, 0.94);
 
-	float total = clamp(rest_energy + impact_energy, 0.0, 0.96);
+	float total = clamp(rest_energy + impact_energy, 0.0, 0.94);
 	if (total < 0.002) {
 		discard;
 	}
 
-	vec3 col = mix(field_color, rail_color, clamp(hex_edge * 0.7 + pulse * 0.35, 0.0, 1.0)) * glow_boost;
-	ALBEDO = col * (0.85 + pulse * 0.95);
+	// Electric-blue outer halo -> bright cyan body -> crisp white-cyan hex edges (readable in Day & Night).
+	vec3 outer_halo = vec3(0.06, 0.48, 0.95);
+	vec3 mid_col = mix(outer_halo, field_color, clamp(pulse * 0.75, 0.0, 1.0));
+	vec3 col = mix(mid_col, rail_color, clamp(hex_edge * 0.8 + pulse * 0.25, 0.0, 1.0)) * glow_boost;
+	ALBEDO = col;
 	ALPHA = total;
 }

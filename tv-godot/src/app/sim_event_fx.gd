@@ -77,9 +77,11 @@ func process_simulation_events(
 					var side_sign: float = 1.0 if r.lateral >= 0.0 else -1.0
 					particle_pool.emit_wall_sparks(r.pos, r.right, side_sign)
 
-		if track_renderer != null and not r.airborne and not r.in_ocean and not r.in_water and r.wall_scrub > 0.08:
+		var scrub_val: float = maxf(r.wall_scrub, events[eo + 5] if eo + 5 < ev_count else 0.0)
+		if track_renderer != null and not r.in_ocean and not r.in_water and scrub_val > 0.08:
 			var scrub_side: float = float(r.wall_scrub_side) if r.wall_scrub_side != 0 else (1.0 if r.lateral >= 0.0 else -1.0)
-			track_renderer.notify_barrier_impact(r.pos, scrub_side, r.wall_scrub)
+			var hit_pos: Vector3 = r.pos + r.right * (scrub_side * 0.48) + (Vector3.ZERO if r.airborne else r.up * 0.45)
+			track_renderer.notify_barrier_impact(hit_pos, scrub_side, scrub_val)
 
 		if emit_spray_tick and r.in_water and r.speed > 5.0 and particle_pool != null:
 			particle_pool.emit_trough_spray(r.pos, r.vel)

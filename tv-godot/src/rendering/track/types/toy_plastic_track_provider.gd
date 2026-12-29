@@ -29,9 +29,9 @@ const RIM_HEIGHT: float = 0.065
 const PYLON_SPACING_M: float = 5.25
 const PIER_SPACING_M: float = 18.0
 const PIER_FOOT_DEPTH: float = 5.5
-const SAFETY_FENCE_HEIGHT: float = 1.05
+const SAFETY_FENCE_HEIGHT: float = 1.65
 const MAX_BARRIER_IMPACTS: int = 6
-const BARRIER_IMPACT_DECAY_SEC: float = 0.55
+const BARRIER_IMPACT_DECAY_SEC: float = 0.65
 
 var _materials: TrackMaterials = null
 var _desired_clear_track: bool = false
