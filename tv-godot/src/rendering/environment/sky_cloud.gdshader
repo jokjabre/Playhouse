@@ -40,6 +40,6 @@ void fragment() {
 	// Warm/cool sun rim highlight along sunlit edges.
 	float rim = pow(clamp(dot(N, L), 0.0, 1.0), 2.5) * 0.26;
 	base_c += sun_color * rim;
-	float fog_t = smoothstep(520.0, 1180.0, v_dist);
-	ALBEDO = mix(base_c, horizon_color, fog_t * 0.72);
+	float fog_t = smoothstep(480.0, 1060.0, v_dist);
+	ALBEDO = mix(base_c, horizon_color, fog_t * 0.88);
 }

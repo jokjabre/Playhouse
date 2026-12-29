@@ -275,6 +275,78 @@ static func generate_sailboat_placements(
 	return out
 
 
+static func generate_endless_sailboat_placements(
+	ocean_y: float,
+	tile_size: float = 640.0,
+	boat_count: int = 14
+) -> Array[Dictionary]:
+	var rng := DeterministicRng.new(55219)
+	var out: Array[Dictionary] = []
+	const GRID_SIDE: int = 4
+	var cell_size: float = tile_size / float(GRID_SIDE)
+	var half_tile: float = tile_size * 0.5
+	var jitter: float = cell_size * 0.24
+	var target_count: int = mini(boat_count, GRID_SIDE * GRID_SIDE)
+
+	# Build stratified cells across [-half_tile, half_tile] so wrapped boats never clump.
+	for gy in range(GRID_SIDE):
+		for gx in range(GRID_SIDE):
+			if out.size() >= target_count:
+				break
+			# Skip two opposite inner corners to break grid regularity.
+			if (gx == 1 and gy == 1) or (gx == 2 and gy == 2):
+				continue
+			var cx: float = -half_tile + (float(gx) + 0.5) * cell_size
+			var cz: float = -half_tile + (float(gy) + 0.5) * cell_size
+			var bx: float = cx + (rng.next_float() * 2.0 - 1.0) * jitter
+			var bz: float = cz + (rng.next_float() * 2.0 - 1.0) * jitter
+			out.append({
+				"pos": Vector3(bx, ocean_y - 0.15, bz),
+				"yaw": rng.next_float() * TAU,
+				"scale": 0.95 + rng.next_float() * 0.55,
+				"phase": rng.next_float() * TAU,
+				"color": BOAT_HULL_COLORS[out.size() % BOAT_HULL_COLORS.size()],
+			})
+	return out
+
+
+static func generate_cloud_placements(
+	total_count: int = 34,
+	horizon_count: int = 20
+) -> Array[Dictionary]:
+	var rng := DeterministicRng.new(99107)
+	var out: Array[Dictionary] = []
+	var clamped_horizon: int = clampi(horizon_count, 1, maxi(1, total_count - 1))
+	var upper_count: int = maxi(1, total_count - clamped_horizon)
+	for i in range(total_count):
+		var is_horizon_band: bool = i < clamped_horizon
+		var ca: float
+		var cd: float
+		var cy: float
+		var cs: float
+		var c_scale: Vector3
+		if is_horizon_band:
+			ca = (float(i) / float(clamped_horizon)) * TAU + (rng.next_float() - 0.5) * 0.24
+			cd = 420.0 + rng.next_float() * 460.0
+			cy = 34.0 + rng.next_float() * 50.0
+			cs = 1.55 + rng.next_float() * 1.95
+			c_scale = Vector3(cs * 1.9, cs * 0.65, cs * 1.2)
+		else:
+			var ui: int = i - clamped_horizon
+			ca = (float(ui) / float(upper_count)) * TAU + 0.17 + (rng.next_float() - 0.5) * 0.26
+			cd = 340.0 + rng.next_float() * 440.0
+			cy = 115.0 + rng.next_float() * 80.0
+			cs = 1.6 + rng.next_float() * 2.2
+			c_scale = Vector3(cs * 1.45, cs * 0.85, cs)
+		out.append({
+			"pos": Vector3(cos(ca) * cd, cy, sin(ca) * cd),
+			"scale": c_scale,
+			"yaw": rng.next_float() * TAU,
+			"custom": Color(rng.next_float(), 0.65 + rng.next_float() * 0.7, rng.next_float(), 0.0),
+		})
+	return out
+
+
 static func build_cloud_cluster_mesh() -> ArrayMesh:
 	var acc := EmergencyParts.PartAccum.new()
 	var puffs: Array[Vector4] = [

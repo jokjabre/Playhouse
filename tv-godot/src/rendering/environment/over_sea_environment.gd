@@ -22,8 +22,18 @@ const OCEAN_FAST_SHADER: Shader = preload("res://src/rendering/environment/ocean
 const SKY_CLOUD_SHADER: Shader = preload("res://src/rendering/environment/sky_cloud.gdshader")
 const LIGHTHOUSE_BEAM_SHADER: Shader = preload("res://src/rendering/environment/lighthouse_beam.gdshader")
 const RIPPLE_TEX_SIZE: int = 128
-const CLOUD_COUNT: int = 26
+const CLOUD_COUNT: int = 34
+const CLOUD_HORIZON_COUNT: int = 20
 const SEAGULL_COUNT: int = 14
+const ENDLESS_HORIZON_SAFE_RADIUS: float = 400.0
+const ENDLESS_BOAT_TILE_SIZE: float = 640.0
+const ENDLESS_BOAT_HALF_TILE: float = 320.0
+const ENDLESS_BOAT_SAFE_BUFFER: float = 92.0
+const ENDLESS_BOAT_DEFLECT_RADIUS: float = 142.0
+const ENDLESS_GULL_TILE_SIZE: float = 520.0
+const ENDLESS_GULL_HALF_TILE: float = 260.0
+const ENDLESS_GULL_SAFE_BUFFER: float = 64.0
+const ENDLESS_GULL_DEFLECT_RADIUS: float = 104.0
 
 static var _shared_ripple_tex: ImageTexture = null
 
@@ -64,6 +74,8 @@ var _gull_speeds: PackedFloat32Array = PackedFloat32Array()
 var _gull_phases: PackedFloat32Array = PackedFloat32Array()
 var _course_center: Vector3 = Vector3.ZERO
 var _course_safe_radius: float = 120.0
+var _is_endless_course: bool = false
+var _lighthouse_beacon_local_origin: Vector3 = Vector3.ZERO
 
 var _elapsed: float = 0.0
 var _last_visual_time: float = -1.0
@@ -134,7 +146,9 @@ func setup_environment(
 	_last_ocean_snap_x = 1.0e9
 	_last_ocean_snap_z = 1.0e9
 
-	if course != null and not course.is_endless() and course.splash_zone != null and course.splash_zone.water_level > -50.0:
+	_is_endless_course = course != null and course.is_endless()
+
+	if course != null and not _is_endless_course and course.splash_zone != null and course.splash_zone.water_level > -50.0:
 		_splash_zone_active = true
 		_splash_center = course.splash_zone.center
 		_splash_radius = maxf(course.splash_zone.radius, 6.0)
@@ -147,7 +161,7 @@ func setup_environment(
 		_splash_radius = 1.0
 		_splash_water_level = 0.0
 		_ocean_y = 0.0
-		_coastal_decor_visible = false
+		_coastal_decor_visible = _is_endless_course
 
 	_sun_focus = _splash_center if _splash_zone_active else Vector3.ZERO
 	_build_maritime_diorama(course)
@@ -293,10 +307,12 @@ func update_environment(dt: float, camera_pos: Vector3) -> void:
 		_cloud_mat.set_shader_parameter("visual_time", _elapsed)
 	if _clouds_mmi != null and _clouds_mmi.visible:
 		_clouds_mmi.position = Vector3(camera_pos.x, _ocean_y, camera_pos.z)
+	if _is_endless_course:
+		_update_endless_horizon_anchors(camera_pos)
 	if _lighthouse_beacon_inst != null and _lighthouse_beacon_inst.visible:
 		_lighthouse_beacon_inst.rotation.y += safe_dt * 0.65
-	_update_sailboats_bobbing()
-	_update_seagulls_orbit()
+	_update_sailboats_bobbing(camera_pos)
+	_update_seagulls_orbit(camera_pos)
 
 	if _ocean_visible:
 		var snap_x: float = snappedf(camera_pos.x, OCEAN_GRID_SNAP)
@@ -647,9 +663,13 @@ func _dispose_child_node(node: Node) -> void:
 
 func _build_maritime_diorama(course: SimTypes.TrackCourseData) -> void:
 	_teardown_maritime_diorama()
-	var fp: Dictionary = OverSeaDioramaBuilder.compute_course_footprint(course)
-	_course_center = fp["center"] as Vector3
-	_course_safe_radius = float(fp["radius"])
+	if _is_endless_course:
+		_course_center = Vector3.ZERO
+		_course_safe_radius = ENDLESS_HORIZON_SAFE_RADIUS
+	else:
+		var fp: Dictionary = OverSeaDioramaBuilder.compute_course_footprint(course)
+		_course_center = fp["center"] as Vector3
+		_course_safe_radius = float(fp["radius"])
 
 	# 1. Coastal islands & sea-stacks ringing the horizon.
 	_islands_inst = MeshInstance3D.new()
@@ -670,17 +690,22 @@ func _build_maritime_diorama(course: SimTypes.TrackCourseData) -> void:
 
 	_lighthouse_beam_mat = ShaderMaterial.new()
 	_lighthouse_beam_mat.shader = LIGHTHOUSE_BEAM_SHADER
+	_lighthouse_beacon_local_origin = lh["beacon_origin"] as Vector3
 	_lighthouse_beacon_inst = MeshInstance3D.new()
 	_lighthouse_beacon_inst.name = "LighthouseBeacon"
 	_lighthouse_beacon_inst.mesh = lh["beacon_mesh"] as ArrayMesh
 	_lighthouse_beacon_inst.material_override = _lighthouse_beam_mat
-	_lighthouse_beacon_inst.position = lh["beacon_origin"] as Vector3
+	_lighthouse_beacon_inst.position = _lighthouse_beacon_local_origin
 	_lighthouse_beacon_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_lighthouse_beacon_inst)
 
 	# 3. Stylized bobbing sailboats placed clear of track & splashdown zone.
-	var boat_specs := OverSeaDioramaBuilder.generate_sailboat_placements(
-		course, _course_center, _course_safe_radius, _ocean_y, _splash_center, _splash_radius
+	var boat_specs: Array[Dictionary] = (
+		OverSeaDioramaBuilder.generate_endless_sailboat_placements(_ocean_y, ENDLESS_BOAT_TILE_SIZE)
+		if _is_endless_course
+		else OverSeaDioramaBuilder.generate_sailboat_placements(
+			course, _course_center, _course_safe_radius, _ocean_y, _splash_center, _splash_radius
+		)
 	)
 	var b_count: int = boat_specs.size()
 	_boat_positions.resize(b_count)
@@ -707,26 +732,28 @@ func _build_maritime_diorama(course: SimTypes.TrackCourseData) -> void:
 		PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.45, 0.08),
 		"CoastalSailboats"
 	)
-	_sailboats_mmi.custom_aabb = AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 200.0, 2400.0))
+	_sailboats_mmi.custom_aabb = (
+		AABB(Vector3(-420.0, -50.0, -420.0), Vector3(840.0, 200.0, 840.0))
+		if _is_endless_course
+		else AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 200.0, 2400.0))
+	)
 	add_child(_sailboats_mmi)
 
-	# 4. Layered GPU-drifted cumulus cloud ring following camera XZ.
+	# 4. Two-layer GPU-drifted cumulus cloud ring following camera XZ:
+	#    Lower horizon cumulus band (~60%) visible in Chase cam + upper sky band (~40%) for high angles.
 	_cloud_mat = ShaderMaterial.new()
 	_cloud_mat.shader = SKY_CLOUD_SHADER
+	var cloud_specs := OverSeaDioramaBuilder.generate_cloud_placements(CLOUD_COUNT, CLOUD_HORIZON_COUNT)
 	var cloud_mm := MultiMesh.new()
 	cloud_mm.transform_format = MultiMesh.TRANSFORM_3D
 	cloud_mm.use_custom_data = true
 	cloud_mm.mesh = OverSeaDioramaBuilder.build_cloud_cluster_mesh()
-	cloud_mm.instance_count = CLOUD_COUNT
-	var c_rng := DeterministicRng.new(99107)
-	for i in range(CLOUD_COUNT):
-		var ca: float = (float(i) / float(CLOUD_COUNT)) * TAU + (c_rng.next_float() - 0.5) * 0.22
-		var cd: float = 340.0 + c_rng.next_float() * 480.0
-		var cy: float = 115.0 + c_rng.next_float() * 95.0
-		var cs: float = 1.6 + c_rng.next_float() * 2.2
-		var cb := Basis(Vector3.UP, c_rng.next_float() * TAU).scaled(Vector3(cs * 1.45, cs * 0.85, cs))
-		cloud_mm.set_instance_transform(i, Transform3D(cb, Vector3(cos(ca) * cd, cy, sin(ca) * cd)))
-		cloud_mm.set_instance_custom_data(i, Color(c_rng.next_float(), 0.65 + c_rng.next_float() * 0.7, c_rng.next_float(), 0.0))
+	cloud_mm.instance_count = cloud_specs.size()
+	for i in range(cloud_specs.size()):
+		var csp: Dictionary = cloud_specs[i]
+		var cb := Basis(Vector3.UP, float(csp["yaw"])).scaled(csp["scale"] as Vector3)
+		cloud_mm.set_instance_transform(i, Transform3D(cb, csp["pos"] as Vector3))
+		cloud_mm.set_instance_custom_data(i, csp["custom"] as Color)
 	_clouds_mmi = MultiMeshInstance3D.new()
 	_clouds_mmi.name = "SkyClouds"
 	_clouds_mmi.multimesh = cloud_mm
@@ -746,11 +773,21 @@ func _build_maritime_diorama(course: SimTypes.TrackCourseData) -> void:
 	_gull_phases.resize(SEAGULL_COUNT)
 	var g_rng := DeterministicRng.new(44109)
 	for i in range(SEAGULL_COUNT):
-		var flock_ang: float = float(i % 3) * (TAU / 3.0) + 0.4
-		var flock_dist: float = _course_safe_radius * 0.65 + 45.0
+		var flock_idx: int = i % 3
+		var flock_ang: float = float(flock_idx) * (TAU / 3.0) + 0.4
+		var flock_dist: float = (
+			135.0 + float(flock_idx) * 32.0
+			if _is_endless_course
+			else _course_safe_radius * 0.65 + 45.0
+		)
+		var base_y: float = (
+			_ocean_y + 34.0 + g_rng.next_float() * 22.0
+			if _is_endless_course
+			else _ocean_y + 38.0 + g_rng.next_float() * 24.0
+		)
 		_gull_centers[i] = Vector3(
 			_course_center.x + cos(flock_ang) * flock_dist,
-			_ocean_y + 38.0 + g_rng.next_float() * 24.0,
+			base_y,
 			_course_center.z + sin(flock_ang) * flock_dist
 		)
 		_gull_radii[i] = 18.0 + g_rng.next_float() * 22.0
@@ -762,7 +799,11 @@ func _build_maritime_diorama(course: SimTypes.TrackCourseData) -> void:
 	_seagulls_mmi.multimesh = gull_mm
 	_seagulls_mmi.material_override = PropBatchHelper.create_world_prop_material(Color(0.96, 0.97, 0.99), null, false, 0.72, 0.0)
 	_seagulls_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_seagulls_mmi.custom_aabb = AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 300.0, 2400.0))
+	_seagulls_mmi.custom_aabb = (
+		AABB(Vector3(-360.0, -50.0, -360.0), Vector3(720.0, 260.0, 720.0))
+		if _is_endless_course
+		else AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 300.0, 2400.0))
+	)
 	add_child(_seagulls_mmi)
 
 	_tier1_nodes.clear()
@@ -774,8 +815,8 @@ func _build_maritime_diorama(course: SimTypes.TrackCourseData) -> void:
 	_tier2_nodes.append(_sailboats_mmi)
 	_tier2_nodes.append(_seagulls_mmi)
 	_apply_diorama_detail_tiers()
-	_update_sailboats_bobbing()
-	_update_seagulls_orbit()
+	_update_sailboats_bobbing(_sun_focus)
+	_update_seagulls_orbit(_sun_focus)
 
 
 func _teardown_maritime_diorama() -> void:
@@ -830,11 +871,57 @@ func _apply_diorama_lighting(horizon_col: Color) -> void:
 	_apply_diorama_detail_tiers()
 
 
-func _update_sailboats_bobbing() -> void:
+func _update_endless_horizon_anchors(camera_pos: Vector3) -> void:
+	var anchor := Vector3(camera_pos.x, 0.0, camera_pos.z)
+	if _islands_inst != null:
+		_islands_inst.position = anchor
+	if _lighthouse_inst != null:
+		_lighthouse_inst.position = anchor
+	if _lighthouse_beacon_inst != null:
+		_lighthouse_beacon_inst.position = Vector3(
+			camera_pos.x + _lighthouse_beacon_local_origin.x,
+			_lighthouse_beacon_local_origin.y,
+			camera_pos.z + _lighthouse_beacon_local_origin.z
+		)
+
+
+func _wrap_endless_xz(
+	base_x: float,
+	base_z: float,
+	cam_x: float,
+	cam_z: float,
+	half_tile: float,
+	safe_r: float,
+	deflect_r: float,
+	side_sign: float,
+	fallback_angle: float
+) -> Vector2:
+	var dx: float = wrapf(base_x - cam_x, -half_tile, half_tile)
+	var dz: float = wrapf(base_z - cam_z, -half_tile, half_tile)
+	var dist_sq: float = dx * dx + dz * dz
+	if dist_sq >= deflect_r * deflect_r:
+		return Vector2(dx, dz)
+	var d: float = sqrt(dist_sq)
+	var dir_x: float = dx / d if d > 0.001 else cos(fallback_angle)
+	var dir_z: float = dz / d if d > 0.001 else sin(fallback_angle)
+	var u: float = d / deflect_r
+	var target_r: float = lerpf(safe_r, deflect_r, u * u)
+	var deflect_ang: float = side_sign * (1.0 - u) * (1.0 - u) * 0.42
+	var ca: float = cos(deflect_ang)
+	var sa: float = sin(deflect_ang)
+	return Vector2(
+		(dir_x * ca - dir_z * sa) * target_r,
+		(dir_x * sa + dir_z * ca) * target_r
+	)
+
+
+func _update_sailboats_bobbing(camera_pos: Vector3) -> void:
 	if _sailboats_mmi == null or not _sailboats_mmi.visible or _sailboats_mmi.multimesh == null:
 		return
 	var mm := _sailboats_mmi.multimesh
 	var t: float = _elapsed
+	if _is_endless_course:
+		_sailboats_mmi.position = Vector3(camera_pos.x, 0.0, camera_pos.z)
 	for i in range(_boat_positions.size()):
 		var ph: float = _boat_phases[i]
 		var bp: Vector3 = _boat_positions[i]
@@ -842,22 +929,46 @@ func _update_sailboats_bobbing() -> void:
 		var heel: float = sin(t * 0.85 + ph * 1.3) * 0.065
 		var pitch: float = cos(t * 1.05 + ph * 0.7) * 0.035
 		var sc: float = _boat_scales[i]
+		var bx: float = bp.x
+		var bz: float = bp.z
+		if _is_endless_course:
+			var side_sign: float = 1.0 if (i % 2 == 0) else -1.0
+			var wrapped := _wrap_endless_xz(
+				bp.x, bp.z, camera_pos.x, camera_pos.z,
+				ENDLESS_BOAT_HALF_TILE, ENDLESS_BOAT_SAFE_BUFFER, ENDLESS_BOAT_DEFLECT_RADIUS,
+				side_sign, ph
+			)
+			bx = wrapped.x
+			bz = wrapped.y
 		_scratch_basis = Basis.from_euler(Vector3(pitch, _boat_yaws[i], heel), EULER_ORDER_YXZ).scaled(Vector3(sc, sc, sc))
-		_scratch_xform = Transform3D(_scratch_basis, Vector3(bp.x, bp.y + bob_y, bp.z))
+		_scratch_xform = Transform3D(_scratch_basis, Vector3(bx, bp.y + bob_y, bz))
 		mm.set_instance_transform(i, _scratch_xform)
 
 
-func _update_seagulls_orbit() -> void:
+func _update_seagulls_orbit(camera_pos: Vector3) -> void:
 	if _seagulls_mmi == null or not _seagulls_mmi.visible or _seagulls_mmi.multimesh == null:
 		return
 	var mm := _seagulls_mmi.multimesh
 	var t: float = _elapsed
+	if _is_endless_course:
+		_seagulls_mmi.position = Vector3(camera_pos.x, 0.0, camera_pos.z)
 	for i in range(_gull_centers.size()):
 		var c: Vector3 = _gull_centers[i]
+		var cx: float = c.x
+		var cz: float = c.z
+		if _is_endless_course:
+			var side_sign: float = 1.0 if (i % 2 == 0) else -1.0
+			var wrapped := _wrap_endless_xz(
+				c.x, c.z, camera_pos.x, camera_pos.z,
+				ENDLESS_GULL_HALF_TILE, ENDLESS_GULL_SAFE_BUFFER, ENDLESS_GULL_DEFLECT_RADIUS,
+				side_sign, _gull_phases[i]
+			)
+			cx = wrapped.x
+			cz = wrapped.y
 		var r: float = _gull_radii[i]
 		var ang: float = t * _gull_speeds[i] + _gull_phases[i]
-		var gx: float = c.x + cos(ang) * r
-		var gz: float = c.z + sin(ang) * r
+		var gx: float = cx + cos(ang) * r
+		var gz: float = cz + sin(ang) * r
 		var gy: float = c.y + sin(t * 1.6 + _gull_phases[i] * 2.0) * 1.8
 		_scratch_basis = Basis.from_euler(Vector3(0.0, -ang, 0.22), EULER_ORDER_YXZ)
 		_scratch_xform = Transform3D(_scratch_basis, Vector3(gx, gy, gz))

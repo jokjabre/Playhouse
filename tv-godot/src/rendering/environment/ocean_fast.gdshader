@@ -63,7 +63,7 @@ void fragment() {
 	float f1 = 1.0 - clamp(dot(N, V), 0.0, 1.0);
 	float fresnel = f1 * f1 * f1;
 	float sky_mix = fresnel * clamp(0.12 + reflect_strength * 0.26, 0.10, 0.48);
-	float horizon_fade = smoothstep(660.0, 1280.0, dist_cam);
+	float horizon_fade = smoothstep(360.0, 1060.0, dist_cam);
 	vec3 water_col = mix(base_water, sky_reflect_color, max(sky_mix, horizon_fade));
 
 	vec3 H = safe_normalize(sun_dir + V, vec3(0.0, 1.0, 0.0));

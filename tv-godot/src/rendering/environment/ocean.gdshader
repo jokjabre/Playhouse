@@ -65,12 +65,24 @@ void fragment() {
 	vec3 base_water = mix(deep_color * 0.84, water_color, 0.36 + 0.64 * detail_fade);
 	vec3 world_normal = vec3(0.0, 1.0, 0.0);
 
-	// Dual counter-scrolling mipmapped ripple lookups on High; single lookup on Balanced.
+	// Multi-octave counter-scrolling mipmapped ripple lookups:
+	// fine detail + rotated cross-swell (High) + low-frequency rotated macro-swell to eliminate visible tiling.
 	// Keep texture() inside uniform control flow (ripple_enabled / quality_level) for strict ANGLE D3D11/Metal WebGL2.
 	if (ripple_enabled > 0.5) {
 		highp float t = visual_time;
 		highp vec2 uv_a = p * 0.024 + vec2(t * 0.018, t * 0.012);
 		vec3 rip_a = texture(ripple_tex, uv_a).rgb;
+		// Low-frequency macro-swell rotated by ~-37 deg (-0.645 rad) to break up periodic grid repetition.
+		highp vec2 p_macro = vec2(p.x * 0.7991 + p.y * 0.6012, -p.x * 0.6012 + p.y * 0.7991);
+		highp vec2 uv_macro = p_macro * 0.0042 + vec2(t * 0.0031, -t * 0.0024);
+		vec3 rip_m = texture(ripple_tex, uv_macro).rgb;
+		vec2 grad_m_rot = rip_m.rg - vec2(0.5);
+		vec2 grad_m = vec2(
+			grad_m_rot.x * 0.7991 - grad_m_rot.y * 0.6012,
+			grad_m_rot.x * 0.6012 + grad_m_rot.y * 0.7991
+		);
+		float macro_fade = 1.0 - smoothstep(160.0, 720.0, dist_cam);
+
 		vec2 n_xz;
 		float rip_h;
 		float n_boost = quality_level >= 2.5 ? 1.18 : 0.95;
@@ -90,7 +102,14 @@ void fragment() {
 			n_xz = (rip_a.rg - vec2(0.5)) * (normal_strength * 0.85 * detail_fade);
 			rip_h = rip_a.b;
 		}
+		n_xz += grad_m * (normal_strength * 0.42 * macro_fade);
+		rip_h = rip_h * 0.80 + rip_m.b * 0.20;
 		world_normal = normalize(vec3(n_xz.x, 1.0, n_xz.y));
+
+		float macro_patch = smoothstep(0.18, 0.84, rip_m.b);
+		vec3 macro_col = mix(deep_color * 0.86, mix(water_color, vec3(0.08, 0.78, 0.76), 0.34), macro_patch);
+		base_water = mix(base_water, macro_col, 0.34 * macro_fade);
+
 		float caustic_mix = quality_level >= 2.5 ? 0.28 : 0.16;
 		float crest_mix = quality_level >= 2.5 ? 0.26 : 0.18;
 		float subsurface = smoothstep(0.45, 0.85, rip_h) * detail_fade;
@@ -117,7 +136,7 @@ void fragment() {
 	float f1 = 1.0 - clamp(dot(world_normal, V), 0.0, 1.0);
 	float fresnel = f1 * f1 * f1;
 	float sky_mix = fresnel * clamp(0.14 + reflect_strength * 0.28, 0.12, 0.50);
-	float horizon_fade = smoothstep(680.0, 1340.0, dist_cam);
+	float horizon_fade = smoothstep(360.0, 1060.0, dist_cam);
 	vec3 water_col = mix(base_water, sky_reflect_color, max(sky_mix, horizon_fade));
 
 	vec3 L = safe_normalize(sun_dir, vec3(0.0, 1.0, 0.0));

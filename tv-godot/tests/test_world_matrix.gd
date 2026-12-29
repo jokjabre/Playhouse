@@ -10,6 +10,7 @@ extends RefCounted
 func run_tests(assert_fn: Callable) -> void:
 	_test_prop_batch_helper_and_detail_tiers(assert_fn)
 	_test_environment_provider_f6_extensions(assert_fn)
+	_test_over_sea_endless_atmosphere(assert_fn)
 	_test_scene_catalog_and_variety_rotation(assert_fn)
 	_test_kids_bedroom_environment_and_occlusion(assert_fn)
 	_test_combinatorial_world_matrix(assert_fn)
@@ -162,6 +163,107 @@ func _test_environment_provider_f6_extensions(assert_fn: Callable) -> void:
 	assert_fn.call(islands_low != null and islands_low.visible, "CoastalIslands visible on tier 2")
 	env.teardown_environment()
 	assert_fn.call(env.get_node_or_null("CoastalIslands") == null, "OverSeaEnvironment cleans up CoastalIslands on teardown")
+	env.free()
+
+
+func _test_over_sea_endless_atmosphere(assert_fn: Callable) -> void:
+	for sh in [OverSeaEnvironment.OCEAN_SHADER, OverSeaEnvironment.OCEAN_FAST_SHADER, OverSeaEnvironment.SKY_CLOUD_SHADER]:
+		assert_fn.call(sh != null and not sh.code.contains("uniform int "), "OverSea shader complies with WebGL2 (no int uniforms)")
+
+	var endless_course := SimTypes.TrackCourseData.new()
+	endless_course.topology = "endless"
+	endless_course.location_id = "over-sea"
+	endless_course.splash_zone = null
+	assert_fn.call(endless_course.is_endless(), "Synthetic endless TrackCourseData reports is_endless() == true")
+
+	var env := OverSeaEnvironment.new()
+	env.apply_quality_profile(RenderQualityProfile.for_level(RenderQualityProfile.LEVEL_HIGH))
+	env.setup_environment(endless_course, "day", null)
+
+	var islands := env.get_node_or_null("CoastalIslands") as Node3D
+	var lighthouse := env.get_node_or_null("CoastalLighthouse") as Node3D
+	var beacon := env.get_node_or_null("LighthouseBeacon") as Node3D
+	var clouds := env.get_node_or_null("SkyClouds") as MultiMeshInstance3D
+	var sailboats := env.get_node_or_null("CoastalSailboats") as MultiMeshInstance3D
+	var seagulls := env.get_node_or_null("CoastalSeagulls") as MultiMeshInstance3D
+	var splash_rings := env.get_node_or_null("SplashRings") as MultiMeshInstance3D
+
+	assert_fn.call(islands != null and islands.visible, "Endless OverSeaEnvironment builds and keeps CoastalIslands active")
+	assert_fn.call(lighthouse != null and lighthouse.visible and beacon != null and beacon.visible, "Endless OverSeaEnvironment builds and keeps CoastalLighthouse + beacon active")
+	assert_fn.call(clouds != null and clouds.visible and clouds.multimesh != null, "Endless OverSeaEnvironment builds and keeps SkyClouds active")
+	assert_fn.call(sailboats != null and sailboats.visible and sailboats.multimesh != null, "Endless OverSeaEnvironment builds and keeps CoastalSailboats active")
+	assert_fn.call(seagulls != null and seagulls.visible and seagulls.multimesh != null, "Endless OverSeaEnvironment builds and keeps CoastalSeagulls active")
+	assert_fn.call(splash_rings != null and not splash_rings.visible, "Endless OverSeaEnvironment keeps SplashRings disabled when splash zone is inactive")
+
+	# Verify two-layer cloud placement: lower horizon band (34..84m) + upper sky band (115..195m).
+	var cloud_specs := OverSeaDioramaBuilder.generate_cloud_placements(
+		OverSeaEnvironment.CLOUD_COUNT,
+		OverSeaEnvironment.CLOUD_HORIZON_COUNT
+	)
+	var low_clouds: int = 0
+	var high_clouds: int = 0
+	for csp in cloud_specs:
+		var cy: float = (csp["pos"] as Vector3).y
+		if cy >= 34.0 and cy <= 85.0:
+			low_clouds += 1
+		elif cy >= 115.0 and cy <= 196.0:
+			high_clouds += 1
+	assert_fn.call(clouds.multimesh.instance_count == OverSeaEnvironment.CLOUD_COUNT and low_clouds >= 18 and high_clouds >= 12, "SkyClouds splits into lower horizon (%d) and upper sky (%d) layers" % [low_clouds, high_clouds])
+
+	var initial_beacon_pos: Vector3 = beacon.position
+	var cam_target := Vector3(1200.0, 25.0, 900.0)
+	env.update_environment(0.016, cam_target)
+
+	assert_fn.call(islands.visible and clouds.visible and sailboats.visible and seagulls.visible, "Endless OverSeaEnvironment keeps all maritime layers active after distant camera update")
+	assert_fn.call(islands.position.is_finite() and Vector2(islands.position.x - cam_target.x, islands.position.z - cam_target.z).length() < 1.0, "Endless CoastalIslands tracks distant camera XZ")
+	assert_fn.call(lighthouse.position.is_finite() and Vector2(lighthouse.position.x - cam_target.x, lighthouse.position.z - cam_target.z).length() < 1.0, "Endless CoastalLighthouse tracks distant camera XZ")
+	assert_fn.call(beacon.position.is_finite() and Vector2(beacon.position.x - (initial_beacon_pos.x + cam_target.x), beacon.position.z - (initial_beacon_pos.z + cam_target.z)).length() < 1.0, "Endless LighthouseBeacon tracks lighthouse headland cleanly")
+	assert_fn.call(clouds.position.is_finite() and Vector2(clouds.position.x - cam_target.x, clouds.position.z - cam_target.z).length() < 1.0, "Endless SkyClouds tracks distant camera XZ")
+	assert_fn.call(sailboats.position.is_finite() and Vector2(sailboats.position.x - cam_target.x, sailboats.position.z - cam_target.z).length() < 1.0, "Endless CoastalSailboats re-anchors tile around camera XZ")
+	assert_fn.call(seagulls.position.is_finite() and Vector2(seagulls.position.x - cam_target.x, seagulls.position.z - cam_target.z).length() < 1.0, "Endless CoastalSeagulls re-anchors tile around camera XZ")
+
+	# Verify coarse XZ tile wrapping keeps all boats (including direct camera overlap) outside the safe lateral buffer.
+	var boats_clear: bool = env._boat_positions.size() >= 12
+	for bi in range(env._boat_positions.size()):
+		var bp: Vector3 = env._boat_positions[bi]
+		var wrapped := env._wrap_endless_xz(
+			bp.x, bp.z, cam_target.x, cam_target.z,
+			OverSeaEnvironment.ENDLESS_BOAT_HALF_TILE,
+			OverSeaEnvironment.ENDLESS_BOAT_SAFE_BUFFER,
+			OverSeaEnvironment.ENDLESS_BOAT_DEFLECT_RADIUS,
+			1.0 if (bi % 2 == 0) else -1.0,
+			env._boat_phases[bi]
+		)
+		if not wrapped.is_finite() or wrapped.length() < OverSeaEnvironment.ENDLESS_BOAT_SAFE_BUFFER - 0.5:
+			boats_clear = false
+			break
+	var bullseye := env._wrap_endless_xz(
+		cam_target.x, cam_target.z, cam_target.x, cam_target.z,
+		OverSeaEnvironment.ENDLESS_BOAT_HALF_TILE,
+		OverSeaEnvironment.ENDLESS_BOAT_SAFE_BUFFER,
+		OverSeaEnvironment.ENDLESS_BOAT_DEFLECT_RADIUS,
+		1.0, 0.5
+	)
+	boats_clear = boats_clear and bullseye.is_finite() and bullseye.length() >= OverSeaEnvironment.ENDLESS_BOAT_SAFE_BUFFER - 0.5
+	assert_fn.call(boats_clear, "Endless CoastalSailboats remain finite and outside safe lateral buffer")
+
+	var gulls_clear: bool = env._gull_centers.size() == OverSeaEnvironment.SEAGULL_COUNT
+	for gi in range(env._gull_centers.size()):
+		var gc: Vector3 = env._gull_centers[gi]
+		var wrapped_g := env._wrap_endless_xz(
+			gc.x, gc.z, cam_target.x, cam_target.z,
+			OverSeaEnvironment.ENDLESS_GULL_HALF_TILE,
+			OverSeaEnvironment.ENDLESS_GULL_SAFE_BUFFER,
+			OverSeaEnvironment.ENDLESS_GULL_DEFLECT_RADIUS,
+			1.0 if (gi % 2 == 0) else -1.0,
+			env._gull_phases[gi]
+		)
+		if not wrapped_g.is_finite() or wrapped_g.length() < OverSeaEnvironment.ENDLESS_GULL_SAFE_BUFFER - 0.5:
+			gulls_clear = false
+			break
+	assert_fn.call(gulls_clear, "Endless CoastalSeagulls remain finite and outside safe lateral buffer after distant tile wrap")
+
+	env.teardown_environment()
 	env.free()
 
 
