@@ -677,6 +677,30 @@
       }
     },
     {
+      "id": "viviva-auto",
+      "name": "Viviva Auto",
+      "shortLabel": "Viviva",
+      "note": "Blower Muscle",
+      "category": "racer",
+      "tags": ["racer", "muscle", "street"],
+      "physics": {
+        "mass": 1.08,
+        "drag": 0.0062,
+        "downforce": 0.013,
+        "grip": 1.02
+      },
+      "defaultSlot": {
+        "name": "Viviva Auto",
+        "chassis": "viviva-auto",
+        "paintHex": "#D91E36",
+        "accentHex": "#FACC15",
+        "livery": "clean",
+        "wheels": "toy-6spoke",
+        "wheelSize": "staggered",
+        "emergencyGear": "none"
+      }
+    },
+    {
       "id": "police-cruiser",
       "name": "Police Cruiser",
       "shortLabel": "Police",
@@ -845,7 +869,14 @@
       { "id": "chrome-5spoke", "label": "5-Spoke" },
       { "id": "redline", "label": "Redline" },
       { "id": "aero-disc", "label": "Aero Disc" },
-      { "id": "gold-mesh", "label": "Gold Mesh" }
+      { "id": "gold-mesh", "label": "Gold Mesh" },
+      { "id": "toy-6spoke", "label": "Toy 6-Spoke" }
+    ],
+    "wheelSizes": [
+      { "id": "stock", "label": "Stock" },
+      { "id": "equal", "label": "Equal" },
+      { "id": "staggered", "label": "Big Rear" },
+      { "id": "oversized", "label": "Big All" }
     ],
     "emergencyGear": [
       { "id": "none", "label": "Off", "lightbar": "none", "sirenKind": "none" },

@@ -6,6 +6,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_car_materials_lighting_sync(assert_fn)
 	_test_car_player_tint_and_batching(assert_fn)
 	_test_santa_camper_chassis_mesh(assert_fn)
+	_test_viviva_auto_chassis_and_wheel_sizing(assert_fn)
 	_test_world_prop_shader_and_cutout_include(assert_fn)
 	_test_track_provider_registry_and_prop_gating(assert_fn)
 	_test_slice3_cars_and_vfx(assert_fn)
@@ -222,6 +223,74 @@ func _test_santa_camper_chassis_mesh(assert_fn: Callable) -> void:
 	player.customization.accent_hex = "#D91E36"
 	builder.setup_pack([player], SceneTypes.VisualsConfigData.new(), "day")
 	assert_fn.call(builder.get_paint_batch_count() == 1, "santa-camper batches into 1 MultiMesh draw call")
+	builder.teardown()
+	builder.free()
+
+
+func _test_viviva_auto_chassis_and_wheel_sizing(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog()
+	assert_fn.call(catalog.get_chassis("viviva-auto") != null, "SceneCatalog includes viviva-auto")
+	assert_fn.call(catalog.has_wheel("toy-6spoke"), "SceneCatalog includes toy-6spoke wheel style")
+	assert_fn.call(catalog.has_wheel_size("stock") and catalog.has_wheel_size("staggered") and catalog.has_wheel_size("equal") and catalog.has_wheel_size("oversized"), "SceneCatalog includes all 4 wheelSize options")
+	assert_fn.call(CarMaterials.WHEEL_STYLE_INDEX.has("toy-6spoke"), "CarMaterials registers toy-6spoke shader index")
+	assert_fn.call(CarMaterials.RIM_COLOR_MAP.has("toy-6spoke"), "CarMaterials registers toy-6spoke rim color")
+
+	var cm := CarChassisCatalog.get_or_build_chassis_meshes("viviva-auto")
+	assert_fn.call(cm != null and cm.paint_mesh != null, "viviva-auto builds a unified ArrayMesh")
+	assert_fn.call(cm.paint_mesh.get_surface_count() == 1, "viviva-auto uses a single unified surface (1 draw call)")
+
+	var arrays: Array = cm.paint_mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uv2s: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	@warning_ignore("integer_division")
+	var tri_count: int = indices.size() / 3
+	assert_fn.call(verts.size() > 120 and tri_count > 120, "viviva-auto mesh has sculpted geometry (%d tris)" % tri_count)
+	assert_fn.call(tri_count <= 2600, "viviva-auto stays within low-poly diecast triangle budget (%d <= 2600)" % tri_count)
+
+	var paint_verts: int = 0
+	var accent_verts: int = 0
+	var trim_verts: int = 0
+	var glass_verts: int = 0
+	var headlight_verts: int = 0
+	var taillight_verts: int = 0
+	for uv2 in uv2s:
+		var mid: int = int(roundf(uv2.x))
+		if mid == int(CarMaterials.MAT_PAINT):
+			paint_verts += 1
+		elif mid == int(CarMaterials.MAT_ACCENT):
+			accent_verts += 1
+		elif mid == int(CarMaterials.MAT_DARK_TRIM):
+			trim_verts += 1
+		elif mid == int(CarMaterials.MAT_GLASS):
+			glass_verts += 1
+		elif mid == int(CarMaterials.MAT_HEADLIGHT):
+			headlight_verts += 1
+		elif mid == int(CarMaterials.MAT_TAILLIGHT):
+			taillight_verts += 1
+	assert_fn.call(paint_verts > 60, "viviva-auto has customizable MAT_PAINT body vertices")
+	assert_fn.call(accent_verts > 60, "viviva-auto has customizable MAT_ACCENT supercharger blower vertices")
+	assert_fn.call(trim_verts > 60 and glass_verts > 20, "viviva-auto has dark trim wing/diffuser/hood bay and glass vertices")
+	assert_fn.call(headlight_verts >= 16 and taillight_verts >= 32, "viviva-auto has headlights and twin-bar taillight clusters")
+
+	var viviva_stock := CarMeshBuilder.resolve_wheel_profile("viviva-auto", "stock")
+	assert_fn.call(float(viviva_stock["r_scale"]) > float(viviva_stock["f_scale"]) + 0.25, "viviva-auto stock stance is prominently staggered")
+	var apex_equal := CarMeshBuilder.resolve_wheel_profile("apex-proto", "equal")
+	assert_fn.call(is_equal_approx(float(apex_equal["f_scale"]), float(apex_equal["r_scale"])), "equal wheelSize matches front and rear scales")
+	var apex_stag := CarMeshBuilder.resolve_wheel_profile("apex-proto", "staggered")
+	assert_fn.call(float(apex_stag["r_scale"]) > float(apex_stag["f_scale"]) + 0.25 and float(apex_stag["body_pitch"]) > 0.0, "staggered wheelSize enlarges rear wheels with rake on standard cars")
+	var apex_big := CarMeshBuilder.resolve_wheel_profile("apex-proto", "oversized")
+	assert_fn.call(float(apex_big["f_scale"]) > 1.2 and float(apex_big["body_y"]) > 0.03, "oversized wheelSize enlarges all wheels with clearance lift")
+
+	var builder := CarMeshBuilder.new()
+	var viviva := _make_racer("viviva-1", true, "viviva-auto", "clean")
+	viviva.customization.paint_hex = "#D91E36"
+	viviva.customization.accent_hex = "#FACC15"
+	viviva.customization.wheels = "toy-6spoke"
+	viviva.customization.wheel_size = "staggered"
+	builder.setup_pack([viviva], SceneTypes.VisualsConfigData.new(), "day")
+	assert_fn.call(builder.get_paint_batch_count() == 1, "viviva-auto batches into 1 MultiMesh draw call")
+	assert_fn.call(is_equal_approx(builder._racer_style_r[0], 4.0 / 8.0), "toy-6spoke packs style index 4 into /8 wheel shader channel")
 	builder.teardown()
 	builder.free()
 

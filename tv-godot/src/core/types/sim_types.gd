@@ -7,6 +7,7 @@ class CarCustomizationData extends RefCounted:
 	var accent_hex: String = "#35AEE0"
 	var livery: String = "clean"
 	var wheels: String = "chrome-5spoke"
+	var wheel_size: String = "stock"
 	var emergency_gear: String = "none"
 	var lightbar: String = "none"
 	var siren_kind: String = "none"
@@ -30,6 +31,8 @@ class CarCustomizationData extends RefCounted:
 		accent_hex = str(d.get("accentHex", d.get("accent_hex", accent_hex)))
 		livery = str(d.get("livery", livery))
 		wheels = str(d.get("wheels", wheels))
+		var raw_ws := str(d.get("wheelSize", d.get("wheel_size", wheel_size))).strip_edges().to_lower()
+		wheel_size = raw_ws if not raw_ws.is_empty() else "stock"
 		if d.has("emergencyGear") or d.has("emergency_gear"):
 			apply_emergency_gear(str(d.get("emergencyGear", d.get("emergency_gear", "none"))))
 		elif d.has("lightbar") or d.has("sirenKind") or d.has("siren_kind"):
@@ -50,7 +53,7 @@ class CarCustomizationData extends RefCounted:
 		return self
 
 	func to_dict() -> Dictionary:
-		return {
+		var res := {
 			"name": name,
 			"chassis": chassis,
 			"paintHex": paint_hex,
@@ -61,6 +64,9 @@ class CarCustomizationData extends RefCounted:
 			"lightbar": lightbar,
 			"sirenKind": siren_kind,
 		}
+		if not wheel_size.is_empty() and wheel_size != "stock":
+			res["wheelSize"] = wheel_size
+		return res
 
 
 class CarPhysicsSpecData extends RefCounted:

@@ -3,7 +3,7 @@ render_mode cull_back, depth_draw_opaque, unshaded;
 
 // Single-draw-call stylized wheel shader for all 4*N pack wheels.
 //   COLOR.rgb         = linear rim base color
-//   INSTANCE_CUSTOM.r = wheel style id / 4.0 (0=chrome-5spoke, 1=gold-mesh, 2=aero-disc, 3=redline)
+//   INSTANCE_CUSTOM.r = wheel style id / 8.0 (0=chrome-5spoke, 1=gold-mesh, 2=aero-disc, 3=redline, 4=toy-6spoke)
 //   INSTANCE_CUSTOM.g = normalized wheel spin angle in [0..1] (mapped to [0..TAU])
 //   INSTANCE_CUSTOM.b = side sign flag (0.0 = left +X, 1.0 = right -X flipped around Y)
 //   UV.x < 0.5        = tire rubber (UV2 = local face disc coords on sidewall, len=0 on tread)
@@ -61,7 +61,7 @@ void vertex() {
 		NORMAL.y * ss + NORMAL.z * sc
 	);
 	vec3 world_pos = (MODEL_MATRIX * vec4(pos_local, 1.0)).xyz;
-	v_world_pos_style = vec4(world_pos, INSTANCE_CUSTOM.r * 4.0);
+	v_world_pos_style = vec4(world_pos, INSTANCE_CUSTOM.r * 8.0);
 	v_world_normal = safe_norm((MODEL_MATRIX * vec4(nrm_local, 0.0)).xyz, vec3(0.0, 1.0, 0.0));
 	VERTEX = pos_local;
 	NORMAL = nrm_local;
@@ -91,7 +91,7 @@ void fragment() {
 		}
 	}
 
-	// Procedural anti-aliased wheel rim face patterns (4 distinct styles in 1 draw call).
+	// Procedural anti-aliased wheel rim face patterns (5 distinct styles in 1 draw call).
 	vec3 rim_col = COLOR.rgb;
 	vec3 rim_shade = rim_col;
 	float rim_metal = 1.0;
@@ -116,28 +116,41 @@ void fragment() {
 			float blades = smoothstep(-0.2, 0.45, sin(ang * 8.0 + r * 3.8));
 			float ring = 1.0 - smoothstep(0.04, 0.09, abs(r - 0.58));
 			spoke_mask = clamp(0.42 + blades * 0.58 + ring * 0.4, 0.0, 1.0);
-		} else {
+		} else if (style == 3) {
 			// redline: deep-dish 5-hole hot-rod mag wheel
 			float hole_ring = 1.0 - smoothstep(0.14, 0.22, abs(r - 0.54));
 			float holes = smoothstep(0.50, 0.78, cos(ang * 5.0));
 			spoke_mask = 1.0 - hole_ring * holes * 0.85;
+		} else {
+			// toy-6spoke: chunky molded 6-spoke toybox wheel with wide hub and deep rim lip
+			float s6 = cos(ang * 6.0);
+			spoke_mask = smoothstep(0.16, 0.44, s6);
+			outer_lip = smoothstep(0.78, 0.88, r);
+			center_hub = 1.0 - smoothstep(0.24, 0.33, r);
 		}
 
 		// Lug-nut ring around center hub.
 		float lug_r = 1.0 - smoothstep(0.028, 0.052, abs(r - 0.26));
-		float lug_ang = smoothstep(0.76, 0.94, cos(ang * 5.0));
+		float lug_ang = smoothstep(0.76, 0.94, cos(ang * ((style == 4) ? 6.0 : 5.0)));
 		float lug_mask = lug_r * lug_ang;
 
 		float face_metal = clamp(max(spoke_mask, max(outer_lip, max(center_hub, lug_mask))), 0.0, 1.0);
-		float dish_ao = mix(0.62, 1.0, smoothstep(0.20, 0.92, r));
-		float rotor_ring = smoothstep(0.32, 0.36, r) * (1.0 - smoothstep(0.72, 0.78, r));
-		vec3 rotor_col = mix(vec3(0.03, 0.035, 0.048), vec3(0.14, 0.15, 0.18), rotor_ring);
-		float caliper_arc = rotor_ring * smoothstep(0.70, 0.88, cos(ang - 0.55));
-		vec3 caliper_col = (style == 1) ? vec3(0.88, 0.58, 0.08) : vec3(0.82, 0.10, 0.10);
-		vec3 backing_col = mix(rotor_col, caliper_col, caliper_arc * 0.85);
-		vec3 spoke_col = mix(rim_col * dish_ao, vec3(0.92, 0.94, 0.98), lug_mask * 0.45);
-		rim_shade = mix(backing_col, spoke_col, face_metal);
-		rim_metal = mix(mix(0.45, 0.15, caliper_arc), 1.0, face_metal);
+		float dish_ao = mix((style == 4) ? 0.76 : 0.62, 1.0, smoothstep(0.20, 0.92, r));
+		if (style == 4) {
+			vec3 toy_backing = vec3(0.028, 0.032, 0.044);
+			vec3 hub_accent = mix(rim_col * dish_ao, rim_col * 0.72, lug_mask * 0.42);
+			rim_shade = mix(toy_backing, hub_accent, face_metal);
+			rim_metal = mix(0.12, 0.48, face_metal);
+		} else {
+			float rotor_ring = smoothstep(0.32, 0.36, r) * (1.0 - smoothstep(0.72, 0.78, r));
+			vec3 rotor_col = mix(vec3(0.03, 0.035, 0.048), vec3(0.14, 0.15, 0.18), rotor_ring);
+			float caliper_arc = rotor_ring * smoothstep(0.70, 0.88, cos(ang - 0.55));
+			vec3 caliper_col = (style == 1) ? vec3(0.88, 0.58, 0.08) : vec3(0.82, 0.10, 0.10);
+			vec3 backing_col = mix(rotor_col, caliper_col, caliper_arc * 0.85);
+			vec3 spoke_col = mix(rim_col * dish_ao, vec3(0.92, 0.94, 0.98), lug_mask * 0.45);
+			rim_shade = mix(backing_col, spoke_col, face_metal);
+			rim_metal = mix(mix(0.45, 0.15, caliper_arc), 1.0, face_metal);
+		}
 	}
 
 	vec3 base_col = mix(tire_col, rim_shade, is_rim);

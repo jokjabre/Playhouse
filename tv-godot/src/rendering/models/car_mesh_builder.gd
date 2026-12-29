@@ -67,6 +67,14 @@ var _grounded_flags: PackedByteArray = PackedByteArray()
 var _slot_hidden: PackedByteArray = PackedByteArray()
 var _racer_style_r: PackedFloat32Array = PackedFloat32Array()
 var _racer_hl_y_offset: PackedFloat32Array = PackedFloat32Array()
+var _racer_wheel_f_scale: PackedFloat32Array = PackedFloat32Array()
+var _racer_wheel_r_scale: PackedFloat32Array = PackedFloat32Array()
+var _racer_wheel_f_x: PackedFloat32Array = PackedFloat32Array()
+var _racer_wheel_r_x: PackedFloat32Array = PackedFloat32Array()
+var _racer_wheel_f_y: PackedFloat32Array = PackedFloat32Array()
+var _racer_wheel_r_y: PackedFloat32Array = PackedFloat32Array()
+var _racer_body_y_offset: PackedFloat32Array = PackedFloat32Array()
+var _racer_body_pitch_offset: PackedFloat32Array = PackedFloat32Array()
 var _susp_offsets: PackedFloat32Array = PackedFloat32Array()
 var _susp_pitch: PackedFloat32Array = PackedFloat32Array()
 var _susp_roll: PackedFloat32Array = PackedFloat32Array()
@@ -157,6 +165,86 @@ static func _scale_flipped_basis_local(b: Basis, s: float) -> Basis:
 	return Basis(-b.x * s, b.y * s, -b.z * s)
 
 
+static func resolve_wheel_profile(chassis_id: String, wheel_size: String = "stock") -> Dictionary:
+	var is_monster: bool = chassis_id == "monster-truck"
+	var is_viviva: bool = chassis_id == "viviva-auto"
+	var ws: String = wheel_size.strip_edges()
+	if ws.is_empty():
+		ws = "stock"
+
+	if ws == "equal":
+		if is_monster:
+			return {
+				"f_scale": 1.42, "r_scale": 1.42,
+				"f_x": 0.435, "r_x": 0.435,
+				"f_y": 0.2343, "r_y": 0.2343,
+				"body_y": 0.0, "body_pitch": 0.0,
+			}
+		return {
+			"f_scale": 1.04, "r_scale": 1.04,
+			"f_x": 0.318, "r_x": 0.322 if is_viviva else 0.318,
+			"f_y": 0.1716, "r_y": 0.1716,
+			"body_y": 0.014 if is_viviva else 0.0,
+			"body_pitch": -0.024 if is_viviva else 0.0,
+		}
+
+	if ws == "staggered" or (ws == "stock" and is_viviva):
+		if is_monster:
+			return {
+				"f_scale": 1.18, "r_scale": 1.54,
+				"f_x": 0.375, "r_x": 0.468,
+				"f_y": 0.1947, "r_y": 0.2541,
+				"body_y": 0.0, "body_pitch": 0.036,
+			}
+		if is_viviva:
+			return {
+				"f_scale": 0.90, "r_scale": 1.24,
+				"f_x": 0.305, "r_x": 0.340,
+				"f_y": 0.1485, "r_y": 0.2046,
+				"body_y": 0.0, "body_pitch": 0.0,
+			}
+		return {
+			"f_scale": 0.90, "r_scale": 1.22,
+			"f_x": 0.304, "r_x": 0.345,
+			"f_y": 0.1485, "r_y": 0.2013,
+			"body_y": 0.022, "body_pitch": 0.040,
+		}
+
+	if ws == "oversized":
+		if is_monster:
+			return {
+				"f_scale": 1.48, "r_scale": 1.58,
+				"f_x": 0.455, "r_x": 0.480,
+				"f_y": 0.2442, "r_y": 0.2607,
+				"body_y": 0.025, "body_pitch": 0.0,
+			}
+		if is_viviva:
+			return {
+				"f_scale": 1.22, "r_scale": 1.32,
+				"f_x": 0.346, "r_x": 0.358,
+				"f_y": 0.2013, "r_y": 0.2178,
+				"body_y": 0.042, "body_pitch": 0.0,
+			}
+		return {
+			"f_scale": 1.24, "r_scale": 1.30,
+			"f_x": 0.352, "r_x": 0.360,
+			"f_y": 0.2046, "r_y": 0.2145,
+			"body_y": 0.055, "body_pitch": 0.0,
+		}
+
+	# Stock default for monster-truck and standard chassis (preserves exact legacy proportions).
+	var w_mult: float = 1.38 if is_monster else 1.0
+	var f_s: float = 1.0 * w_mult
+	var r_s: float = 1.08 * w_mult
+	return {
+		"f_scale": f_s, "r_scale": r_s,
+		"f_x": WHEEL_HALF_TRACK_X * f_s, "r_x": WHEEL_HALF_TRACK_X * r_s,
+		"f_y": 0.225 if is_monster else 0.165,
+		"r_y": 0.235 if is_monster else 0.180,
+		"body_y": 0.0, "body_pitch": 0.0,
+	}
+
+
 func setup_pack(
 	racers: Array,
 	visuals: SceneTypes.VisualsConfigData = null,
@@ -183,6 +271,15 @@ func setup_pack(
 		var cid: String = custom.chassis if (cat != null and cat.has_chassis(custom.chassis)) else "apex-proto"
 		_racer_chassis[i] = cid
 		_racer_is_monster[i] = 1 if cid == "monster-truck" else 0
+		var wp: Dictionary = resolve_wheel_profile(cid, custom.wheel_size)
+		_racer_wheel_f_scale[i] = float(wp["f_scale"])
+		_racer_wheel_r_scale[i] = float(wp["r_scale"])
+		_racer_wheel_f_x[i] = float(wp["f_x"])
+		_racer_wheel_r_x[i] = float(wp["r_x"])
+		_racer_wheel_f_y[i] = float(wp["f_y"])
+		_racer_wheel_r_y[i] = float(wp["r_y"])
+		_racer_body_y_offset[i] = float(wp["body_y"])
+		_racer_body_pitch_offset[i] = float(wp["body_pitch"])
 		var hl_pair: Array = EmergencyParts.get_headlight_offsets(cid)
 		_racer_hl_y_offset[i] = ((hl_pair[0] as Vector3).y - 0.20) if not hl_pair.is_empty() else 0.0
 		var paint_lin: Color = Color.from_string(custom.paint_hex, Color("#E87A3E")).srgb_to_linear()
@@ -226,7 +323,7 @@ func setup_pack(
 		cb.racer_indices = c_indices
 		_chassis_batches.append(cb)
 
-	# 2. Single-surface MultiMeshInstance3D for ALL 4 * N wheels (4 rim styles in 1 draw call!).
+	# 2. Single-surface MultiMeshInstance3D for ALL 4 * N wheels (5 rim styles in 1 draw call!).
 	var wheel_mesh := CarChassisCatalog.get_wheel_mesh()
 	_wheels_mm = _create_pack_multimesh("PackWheels", wheel_mesh, _wheel_shader_mat, _racer_count * 4, true, true)
 	for i in range(_racer_count):
@@ -234,7 +331,7 @@ func setup_pack(
 		var wheel_id: String = r.customization.wheels if (r != null and r.customization != null) else "chrome-5spoke"
 		var rim_col: Color = (CarMaterials.RIM_COLOR_MAP.get(wheel_id, CarMaterials.RIM_COLOR_MAP["chrome-5spoke"]) as Color).srgb_to_linear()
 		var style_id: int = int(CarMaterials.WHEEL_STYLE_INDEX.get(wheel_id, 0))
-		var style_r: float = float(style_id) / 4.0
+		var style_r: float = float(style_id) / 8.0
 		_racer_style_r[i] = style_r
 		for w in range(4):
 			var side_flag: float = 1.0 if ((w & 1) == 1) else 0.0
@@ -440,9 +537,8 @@ func update_pack(
 
 		var is_monster: bool = _racer_is_monster[i] == 1
 		var is_tall: bool = is_monster or _racer_chassis[i] == "santa-camper"
-		var w_mult: float = 1.38 if is_monster else 1.0
-		var front_y: float = 0.225 if is_monster else 0.165
-		var rear_y: float = 0.235 if is_monster else 0.180
+		var front_y: float = _racer_wheel_f_y[i]
+		var rear_y: float = _racer_wheel_r_y[i]
 		var h_flags: int = _slot_hidden[i]
 
 		# Dynamic suspension squat/dive (pitch) & cornering body roll (kept planted on wheels).
@@ -459,12 +555,13 @@ func update_pack(
 			target_roll = clampf(-r.steer_visual_angle * 0.13 - r.lateral_vel * 0.010, -0.095, 0.095) * roll_mult
 		_susp_pitch[i] = lerpf(_susp_pitch[i], target_pitch, susp_blend)
 		_susp_roll[i] = lerpf(_susp_roll[i], target_roll, susp_blend)
-		if absf(_susp_pitch[i]) > 0.0005 or absf(_susp_roll[i]) > 0.0005:
-			_scratch_susp_basis = Basis.from_euler(Vector3(_susp_pitch[i], 0.0, _susp_roll[i]), EULER_ORDER_YXZ)
+		var total_pitch: float = _susp_pitch[i] + _racer_body_pitch_offset[i]
+		if absf(total_pitch) > 0.0005 or absf(_susp_roll[i]) > 0.0005:
+			_scratch_susp_basis = Basis.from_euler(Vector3(total_pitch, 0.0, _susp_roll[i]), EULER_ORDER_YXZ)
 			_scratch_body_xf.basis = _scratch_car_xf.basis * _scratch_susp_basis
 		else:
 			_scratch_body_xf.basis = _scratch_car_xf.basis
-		_scratch_body_xf.origin = _scratch_car_xf * Vector3(0.0, _susp_offsets[i], 0.0)
+		_scratch_body_xf.origin = _scratch_car_xf * Vector3(0.0, _susp_offsets[i] + _racer_body_y_offset[i], 0.0)
 		_body_xforms[i] = _scratch_body_xf
 
 		# Real continuous brake light intensity (quantized 0..10 to minimize instance-color uploads).
@@ -519,10 +616,10 @@ func update_pack(
 			h_flags |= HIDDEN_HEADLIGHT
 
 		# Update all 4 wheels in-place inside single 4*N MultiMeshInstance3D (spin runs in car_wheel.gdshader).
-		var f_scale: float = 1.0 * w_mult
-		var r_scale: float = 1.08 * w_mult
-		var f_x: float = WHEEL_HALF_TRACK_X * f_scale
-		var r_x: float = WHEEL_HALF_TRACK_X * r_scale
+		var f_scale: float = _racer_wheel_f_scale[i]
+		var r_scale: float = _racer_wheel_r_scale[i]
+		var f_x: float = _racer_wheel_f_x[i]
+		var r_x: float = _racer_wheel_r_x[i]
 		var car_b: Basis = _scratch_car_xf.basis
 		var base_w: int = i * 4
 		var steer_ang: float = clampf(r.steer_visual_angle, -0.45, 0.45) if is_grounded else 0.0
@@ -658,6 +755,14 @@ func _allocate_frame_buffers(count: int) -> void:
 	_slot_hidden.resize(count)
 	_racer_style_r.resize(count)
 	_racer_hl_y_offset.resize(count)
+	_racer_wheel_f_scale.resize(count)
+	_racer_wheel_r_scale.resize(count)
+	_racer_wheel_f_x.resize(count)
+	_racer_wheel_r_x.resize(count)
+	_racer_wheel_f_y.resize(count)
+	_racer_wheel_r_y.resize(count)
+	_racer_body_y_offset.resize(count)
+	_racer_body_pitch_offset.resize(count)
 	_susp_offsets.resize(count)
 	_susp_pitch.resize(count)
 	_susp_roll.resize(count)
@@ -674,6 +779,14 @@ func _allocate_frame_buffers(count: int) -> void:
 		_slot_hidden[i] = HIDDEN_ALL
 		_racer_style_r[i] = 0.0
 		_racer_hl_y_offset[i] = 0.0
+		_racer_wheel_f_scale[i] = 1.0
+		_racer_wheel_r_scale[i] = 1.08
+		_racer_wheel_f_x[i] = WHEEL_HALF_TRACK_X
+		_racer_wheel_r_x[i] = WHEEL_HALF_TRACK_X * 1.08
+		_racer_wheel_f_y[i] = 0.165
+		_racer_wheel_r_y[i] = 0.180
+		_racer_body_y_offset[i] = 0.0
+		_racer_body_pitch_offset[i] = 0.0
 		_susp_offsets[i] = 0.0
 		_susp_pitch[i] = 0.0
 		_susp_roll[i] = 0.0

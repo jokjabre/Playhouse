@@ -61,6 +61,8 @@ var _livery_chips: Dictionary = {}
 # Wheels & Gear + Showroom View controls
 var _wheels_grid: GridContainer = null
 var _wheel_chips: Dictionary = {}
+var _wheel_size_grid: GridContainer = null
+var _wheel_size_chips: Dictionary = {}
 var _gear_flow: HFlowContainer = null
 var _gear_chips: Dictionary = {}
 var _test_siren_btn: ToyboxWidgets.ToyButton = null
@@ -329,6 +331,13 @@ func _build_gear_tab(scroll: ScrollContainer) -> void:
 	_wheels_grid.add_theme_constant_override("v_separation", 8)
 	vbox.add_child(_wheels_grid)
 
+	vbox.add_child(_make_section_label("Wheel Size"))
+	_wheel_size_grid = GridContainer.new()
+	_wheel_size_grid.columns = 2
+	_wheel_size_grid.add_theme_constant_override("h_separation", 8)
+	_wheel_size_grid.add_theme_constant_override("v_separation", 8)
+	vbox.add_child(_wheel_size_grid)
+
 	vbox.add_child(_make_section_label("Emergency Gear"))
 	_gear_flow = _make_flow()
 	vbox.add_child(_gear_flow)
@@ -425,6 +434,7 @@ func _populate_catalog_controls() -> void:
 	_populate_palette_swatches(_accent_swatches_row, _accent_swatch_btns, _catalog.car_options.accent_palette, false)
 	_populate_livery_chips()
 	_populate_wheel_chips()
+	_populate_wheel_size_chips()
 	_populate_emergency_gear_chips()
 	_populate_role_cards()
 	_wire_focus()
@@ -570,6 +580,24 @@ func _populate_wheel_chips() -> void:
 		_wheel_chips[wh_id] = chip
 
 
+func _populate_wheel_size_chips() -> void:
+	_clear_children(_wheel_size_grid)
+	_wheel_size_chips.clear()
+	for ws in _catalog.car_options.wheel_sizes:
+		if ws == null:
+			continue
+		var chip := ToyboxWidgets.ToyChip.make(ws.label, ToyboxTheme.ACCENT_SKY)
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chip.custom_minimum_size = Vector2(0.0, 40.0)
+		chip.add_theme_font_size_override("font_size", 14)
+		var ws_id := ws.id
+		chip.pressed.connect(func() -> void:
+			_on_wheel_size_selected(ws_id)
+		)
+		_wheel_size_grid.add_child(chip)
+		_wheel_size_chips[ws_id] = chip
+
+
 func _populate_emergency_gear_chips() -> void:
 	_clear_children(_gear_flow)
 	_gear_chips.clear()
@@ -696,6 +724,7 @@ func _refresh_slot_ui() -> void:
 	var accent_hex := str(_slot.get("accentHex", _slot.get("accent_hex", "#FFFFFF"))).to_upper()
 	var livery_id := str(_slot.get("livery", "clean"))
 	var wheels_id := str(_slot.get("wheels", "chrome-5spoke"))
+	var wheel_size_id := _catalog.resolve_wheel_size_id(str(_slot.get("wheelSize", _slot.get("wheel_size", "stock")))) if _catalog != null else "stock"
 	var gear_id := str(_slot.get("emergencyGear", _slot.get("emergency_gear", "none")))
 	var role_id := _catalog.resolve_ai_role_id(str(_slot.get("preferredRole", _slot.get("preferred_role", "auto")))) if _catalog != null else "auto"
 	var is_driver := bool(_slot.get("isDriver", _slot.get("is_driver", false)))
@@ -727,6 +756,7 @@ func _refresh_slot_ui() -> void:
 
 	_sync_chip_map(_livery_chips, livery_id)
 	_sync_chip_map(_wheel_chips, wheels_id)
+	_sync_chip_map(_wheel_size_chips, wheel_size_id)
 	_sync_chip_map(_gear_chips, gear_id)
 
 	if _test_siren_btn != null:
@@ -854,6 +884,19 @@ func _on_accent_picker_changed(color: Color) -> void:
 	_update_slot_field("accentHex", _color_to_hex(color))
 
 
+func _on_wheel_size_selected(ws_id: String) -> void:
+	if _suppress_events:
+		return
+	if ws_id == "stock":
+		_slot.erase("wheelSize")
+		_slot.erase("wheel_size")
+	else:
+		_slot["wheelSize"] = ws_id
+		_slot.erase("wheel_size")
+	_refresh_slot_ui()
+	slot_edited.emit(_slot.duplicate(true))
+
+
 func _on_role_selected(role_id: String) -> void:
 	if _suppress_events:
 		return
@@ -879,6 +922,7 @@ func _on_roll_look_pressed() -> void:
 	var wheel_id := str(ch.default_slot.get("wheels", "chrome-5spoke"))
 	if not _catalog.car_options.wheels.is_empty():
 		wheel_id = _catalog.car_options.wheels[_rng.randi_range(0, _catalog.car_options.wheels.size() - 1)].id
+	var wheel_size_id := _catalog.resolve_wheel_size_id(str(ch.default_slot.get("wheelSize", "stock")))
 	var gear_id := str(ch.default_slot.get("emergencyGear", "none")) if is_emergency else "none"
 
 	_slot["chassis"] = ch.id
@@ -886,6 +930,12 @@ func _on_roll_look_pressed() -> void:
 	_slot["accentHex"] = accent_hex
 	_slot["livery"] = livery_id
 	_slot["wheels"] = wheel_id
+	if wheel_size_id == "stock":
+		_slot.erase("wheelSize")
+		_slot.erase("wheel_size")
+	else:
+		_slot["wheelSize"] = wheel_size_id
+		_slot.erase("wheel_size")
 	_slot["emergencyGear"] = gear_id
 	if str(_slot.get("name", "")).strip_edges().is_empty():
 		var def_name := str(ch.default_slot.get("name", ch.name)).strip_edges()

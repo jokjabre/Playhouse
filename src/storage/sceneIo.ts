@@ -134,6 +134,7 @@ export function sanitizeCustomFleetSlot(
 
   const liveryIds = catalog.carOptions.liveries.map((l) => l.id);
   const wheelIds = catalog.carOptions.wheels.map((w) => w.id);
+  const wheelSizeIds = (catalog.carOptions.wheelSizes ?? []).map((ws) => ws.id);
 
   const livery =
     typeof obj.livery === 'string' && liveryIds.includes(obj.livery as LiveryId)
@@ -144,6 +145,12 @@ export function sanitizeCustomFleetSlot(
     typeof obj.wheels === 'string' && wheelIds.includes(obj.wheels as WheelId)
       ? (obj.wheels as WheelId)
       : (fallbackSlot.wheels ?? catalog.carOptions.wheels[0]?.id ?? 'chrome-5spoke');
+
+  const rawWheelSize = typeof obj.wheelSize === 'string' ? obj.wheelSize.trim().toLowerCase() : '';
+  const wheelSize =
+    rawWheelSize && wheelSizeIds.includes(rawWheelSize as NonNullable<CustomFleetSlot['wheelSize']>)
+      ? (rawWheelSize as NonNullable<CustomFleetSlot['wheelSize']>)
+      : 'stock';
 
   const gearMeta =
     typeof obj.emergencyGear === 'string'
@@ -162,6 +169,7 @@ export function sanitizeCustomFleetSlot(
     accentHex: sanitizeHex(obj.accentHex, fallbackSlot.accentHex),
     livery,
     wheels,
+    ...(wheelSize !== 'stock' ? { wheelSize } : {}),
     emergencyGear,
     ...(preferredRole !== 'auto' ? { preferredRole } : {}),
     ...(obj.isDriver === true ? { isDriver: true } : {}),

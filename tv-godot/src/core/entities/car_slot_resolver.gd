@@ -17,6 +17,7 @@ static func _build_car(
 	accent_hex: String,
 	livery: String,
 	wheels: String,
+	wheel_size: String,
 	emergency_gear: String
 ) -> SimTypes.CarCustomizationData:
 	var custom := SimTypes.CarCustomizationData.new()
@@ -26,6 +27,7 @@ static func _build_car(
 	custom.accent_hex = accent_hex
 	custom.livery = livery
 	custom.wheels = wheels
+	custom.wheel_size = wheel_size if not wheel_size.is_empty() else "stock"
 	custom.apply_emergency_gear(emergency_gear)
 	return custom
 
@@ -45,6 +47,7 @@ static func resolve_slot(
 		active_slot.accent_hex,
 		active_slot.livery,
 		active_slot.wheels,
+		active_slot.wheel_size,
 		active_slot.emergency_gear
 	)
 
@@ -74,6 +77,7 @@ static func normalize_slot(
 	out.accent_hex = src.accent_hex
 	out.livery = src.livery if (cat == null or cat.has_livery(src.livery)) else "clean"
 	out.wheels = src.wheels if (cat == null or cat.has_wheel(src.wheels)) else "chrome-5spoke"
+	out.wheel_size = cat.resolve_wheel_size_id(src.wheel_size) if cat != null else "stock"
 	out.emergency_gear = src.emergency_gear if (cat == null or cat.has_emergency_gear(src.emergency_gear)) else "none"
 	out.preferred_role = cat.resolve_ai_role_id(src.preferred_role) if cat != null else "auto"
 	out.is_driver = src.is_driver

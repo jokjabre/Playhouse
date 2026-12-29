@@ -115,6 +115,24 @@ func _test_slot_resolver_concrete_and_roles(assert_fn: Callable) -> void:
 	assert_fn.call(unnamed_resolved.chassis == "twin-mill", "Unnamed slot resolves exact chassis")
 	assert_fn.call(unnamed_resolved.emergency_gear == "none", "Unnamed slot resolves emergencyGear none")
 	assert_fn.call(unnamed_slot.preferred_role == "auto", "Empty preferredRole defaults to 'auto'")
+	assert_fn.call(not unnamed_slot.to_dict().has("wheelSize"), "to_dict omits wheelSize when 'stock'")
+
+	var viviva_slot := SceneTypes.CustomFleetSlotData.new().from_dict({
+		"name": "Viviva Auto",
+		"chassis": "viviva-auto",
+		"paintHex": "#D91E36",
+		"accentHex": "#FACC15",
+		"livery": "clean",
+		"wheels": "toy-6spoke",
+		"wheelSize": "staggered",
+		"emergencyGear": "none",
+	})
+	var viviva_resolved := CarSlotResolver.resolve_slot(viviva_slot, rng, 0)
+	assert_fn.call(viviva_resolved.chassis == "viviva-auto", "Resolver preserves viviva-auto chassis")
+	assert_fn.call(viviva_resolved.wheels == "toy-6spoke", "Resolver preserves toy-6spoke wheels")
+	assert_fn.call(viviva_resolved.wheel_size == "staggered", "Resolver preserves staggered wheelSize")
+	assert_fn.call(viviva_slot.to_dict().get("wheelSize", "") == "staggered", "to_dict emits non-stock wheelSize")
+	assert_fn.call(catalog.resolve_wheel_size_id("bogus-size") == "stock", "Unknown wheelSize resolves back to stock")
 
 
 func _test_starting_grid_driver_and_tuning(assert_fn: Callable) -> void:

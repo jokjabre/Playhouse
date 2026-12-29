@@ -15,6 +15,8 @@ import type {
   SceneCatalog,
   WheelId,
   WheelOptionMeta,
+  WheelSizeId,
+  WheelSizeOptionMeta,
 } from '../types';
 
 const catalog = sceneCatalogContract as unknown as Readonly<SceneCatalog>;
@@ -32,6 +34,24 @@ export const STYLED_LIVERY_IDS: readonly LiveryId[] = catalog.carOptions.liverie
 
 export const WHEEL_OPTIONS: readonly WheelOptionMeta[] = catalog.carOptions.wheels;
 export const WHEEL_IDS: readonly WheelId[] = catalog.carOptions.wheels.map((w) => w.id);
+
+export const WHEEL_SIZE_OPTIONS: readonly WheelSizeOptionMeta[] = catalog.carOptions.wheelSizes ?? [
+  { id: 'stock', label: 'Stock' },
+  { id: 'equal', label: 'Equal' },
+  { id: 'staggered', label: 'Big Rear' },
+  { id: 'oversized', label: 'Big All' },
+];
+export const WHEEL_SIZE_IDS: readonly WheelSizeId[] = WHEEL_SIZE_OPTIONS.map((w) => w.id);
+
+export function resolveWheelSizeId(sizeId: string | undefined): WheelSizeId {
+  if (typeof sizeId !== 'string') return 'stock';
+  const clean = sizeId.trim().toLowerCase();
+  if (!clean) return 'stock';
+  for (const ws of WHEEL_SIZE_OPTIONS) {
+    if (ws.id === clean) return ws.id;
+  }
+  return 'stock';
+}
 
 export const EMERGENCY_GEAR_OPTIONS: readonly EmergencyGearMeta[] =
   catalog.carOptions.emergencyGear;
@@ -82,6 +102,7 @@ export function resolveEmergencyGear(gearId: EmergencyGearId | string | undefine
 
 export function templateToCarCustomization(template: CarTemplate): CarCustomization {
   const gear = resolveEmergencyGear(template.emergencyGear);
+  const wheelSize = resolveWheelSizeId(template.wheelSize);
   return {
     name: template.name,
     chassis: template.chassis,
@@ -89,6 +110,7 @@ export function templateToCarCustomization(template: CarTemplate): CarCustomizat
     accentHex: template.accentHex,
     livery: template.livery,
     wheels: template.wheels,
+    ...(wheelSize !== 'stock' ? { wheelSize } : {}),
     emergencyGear: gear.id,
     lightbar: gear.lightbar,
     sirenKind: gear.sirenKind,

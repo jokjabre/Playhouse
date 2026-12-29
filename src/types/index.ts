@@ -2,6 +2,7 @@ export type ChassisId =
   | 'twin-mill'
   | 'apex-proto'
   | 'baja-gt'
+  | 'viviva-auto'
   | 'police-cruiser'
   | 'fire-truck'
   | 'ambulance'
@@ -17,7 +18,8 @@ export type LiveryId =
   | 'fire-rescue'
   | 'ambulance';
 
-export type WheelId = 'chrome-5spoke' | 'gold-mesh' | 'aero-disc' | 'redline';
+export type WheelId = 'chrome-5spoke' | 'gold-mesh' | 'aero-disc' | 'redline' | 'toy-6spoke';
+export type WheelSizeId = 'stock' | 'equal' | 'staggered' | 'oversized';
 export type EmergencyGearId = 'none' | 'police' | 'fire' | 'ambulance' | 'hazard';
 export type LightbarKind = 'none' | 'police-rb' | 'fire-red' | 'ambulance-rbw' | 'amber-hazard';
 export type SirenKind = 'none' | 'police' | 'fire' | 'ambulance';
@@ -275,6 +277,7 @@ export interface CustomFleetSlot {
   accentHex: string;
   livery: LiveryId;
   wheels?: WheelId;
+  wheelSize?: WheelSizeId;
   emergencyGear: EmergencyGearId;
   preferredRole?: AiRoleId;
   isDriver?: boolean;
@@ -326,6 +329,11 @@ export interface WheelOptionMeta {
   label: string;
 }
 
+export interface WheelSizeOptionMeta {
+  id: WheelSizeId;
+  label: string;
+}
+
 export interface EmergencyGearMeta {
   id: EmergencyGearId;
   label: string;
@@ -353,12 +361,14 @@ export interface CarTemplate {
   accentHex: string;
   livery: LiveryId;
   wheels: WheelId;
+  wheelSize?: WheelSizeId;
   emergencyGear: EmergencyGearId;
 }
 
 export interface CarOptionsCatalog {
   liveries: LiveryOptionMeta[];
   wheels: WheelOptionMeta[];
+  wheelSizes: WheelSizeOptionMeta[];
   emergencyGear: EmergencyGearMeta[];
   palettes: {
     paint: PaintSwatchMeta[];
@@ -730,6 +740,7 @@ export interface CarCustomization {
   accentHex: string;
   livery: LiveryId;
   wheels: WheelId;
+  wheelSize?: WheelSizeId;
   emergencyGear: EmergencyGearId;
   lightbar?: LightbarKind;
   sirenKind?: SirenKind;

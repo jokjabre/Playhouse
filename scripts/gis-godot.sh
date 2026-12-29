@@ -82,14 +82,15 @@ cmd_test() {
 cmd_build_web() {
   ensure_godot_binary
   ensure_web_templates
-  trap playhouse_restore_stream_gdext EXIT
-  playhouse_disable_stream_gdext "${PROJECT_DIR}"
 
   local output_dir="${REPO_ROOT}/public/godot"
-  local html_output="${output_dir}/playhouse.html"
-
   mkdir -p "${output_dir}"
-  rm -f "${output_dir}"/playhouse.*
+  local stage_dir
+  stage_dir="$(mktemp -d "${output_dir}/.staging.XXXXXX")"
+  local html_output="${stage_dir}/playhouse.html"
+
+  trap 'rm -rf "${stage_dir}"; playhouse_restore_stream_gdext' EXIT
+  playhouse_disable_stream_gdext "${PROJECT_DIR}"
 
   echo "==> Importing Godot project (${PROJECT_DIR})..."
   timeout --kill-after=15 "${GODOT_TIMEOUT_SEC}" \
@@ -101,12 +102,20 @@ cmd_build_web() {
 
   local required_files=("playhouse.html" "playhouse.js" "playhouse.wasm" "playhouse.pck")
   for artifact in "${required_files[@]}"; do
-    local artifact_path="${output_dir}/${artifact}"
+    local artifact_path="${stage_dir}/${artifact}"
     if [[ ! -s "${artifact_path}" ]]; then
       echo "ERROR: Export completed but ${artifact_path} is missing or empty." >&2
       exit 1
     fi
   done
+
+  # Swap staged artifacts into public/godot atomically per file so a running dev server
+  # never serves 404/500 while Godot is still exporting.
+  local exported_file
+  for exported_file in "${stage_dir}"/playhouse.*; do
+    mv -f "${exported_file}" "${output_dir}/$(basename "${exported_file}")"
+  done
+  rm -rf "${stage_dir}"
 
   echo "==> Built Web export successfully in ${output_dir}:"
   for artifact in "${required_files[@]}"; do

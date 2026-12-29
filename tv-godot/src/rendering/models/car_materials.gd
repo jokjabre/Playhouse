@@ -36,6 +36,7 @@ const WHEEL_STYLE_INDEX: Dictionary = {
 	"gold-mesh": 1,
 	"aero-disc": 2,
 	"redline": 3,
+	"toy-6spoke": 4,
 }
 
 const RIM_COLOR_MAP: Dictionary = {
@@ -43,6 +44,7 @@ const RIM_COLOR_MAP: Dictionary = {
 	"gold-mesh": Color("#F4B942"),
 	"aero-disc": Color("#38BDF8"),
 	"redline": Color("#E5ECF4"),
+	"toy-6spoke": Color("#FACC15"),
 }
 
 static var _lighting_helper: LightingPresets = null

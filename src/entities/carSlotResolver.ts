@@ -7,6 +7,7 @@ import type {
 import {
   resolveAiRoleId,
   resolveEmergencyGear,
+  resolveWheelSizeId,
   WHEEL_IDS,
 } from './carPresets';
 
@@ -24,6 +25,7 @@ export function randomFullRgbHex(rng: () => number = Math.random): string {
 export function normalizeFleetSlot(slot: CustomFleetSlot): NormalizedFleetSlot {
   const gear = resolveEmergencyGear(slot.emergencyGear);
   const preferredRole = resolveAiRoleId(slot.preferredRole);
+  const wheelSize = resolveWheelSizeId(slot.wheelSize);
   return {
     ...(slot.name ? { name: slot.name } : {}),
     chassis: slot.chassis,
@@ -31,6 +33,7 @@ export function normalizeFleetSlot(slot: CustomFleetSlot): NormalizedFleetSlot {
     accentHex: slot.accentHex,
     livery: slot.livery,
     wheels: slot.wheels ?? DEFAULT_SLOT_WHEELS,
+    wheelSize,
     emergencyGear: gear.id,
     preferredRole,
     isDriver: Boolean(slot.isDriver),
@@ -43,6 +46,7 @@ export function carToFleetSlot(
 ): CustomFleetSlot {
   const gear = resolveEmergencyGear(car.emergencyGear);
   const preferredRole: AiRoleId = resolveAiRoleId(extra?.preferredRole);
+  const wheelSize = resolveWheelSizeId(car.wheelSize);
   return {
     ...(car.name?.trim() ? { name: car.name.trim().slice(0, 32) } : {}),
     chassis: car.chassis,
@@ -50,6 +54,7 @@ export function carToFleetSlot(
     accentHex: car.accentHex,
     livery: car.livery,
     wheels: car.wheels ?? DEFAULT_SLOT_WHEELS,
+    ...(wheelSize !== 'stock' ? { wheelSize } : {}),
     emergencyGear: gear.id,
     ...(preferredRole !== 'auto' ? { preferredRole } : {}),
     ...(extra?.isDriver ? { isDriver: true } : {}),
@@ -70,6 +75,7 @@ export function resolveFleetSlot(
     accentHex: norm.accentHex,
     livery: norm.livery,
     wheels: norm.wheels,
+    ...(norm.wheelSize !== 'stock' ? { wheelSize: norm.wheelSize } : {}),
     emergencyGear: gear.id,
     lightbar: gear.lightbar,
     sirenKind: gear.sirenKind,

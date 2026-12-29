@@ -32,6 +32,7 @@ static func _ensure_chassis_builders() -> void:
 		"twin-mill": Callable(CarChassisCatalog, "_build_twin_mill_parts"),
 		"apex-proto": Callable(CarChassisCatalog, "_build_apex_proto_parts"),
 		"baja-gt": Callable(CarChassisCatalog, "_build_baja_gt_parts"),
+		"viviva-auto": Callable(CarChassisCatalog, "_build_viviva_auto_parts"),
 		"santa-camper": Callable(CarChassisCatalog, "_build_santa_camper_parts"),
 	}
 
@@ -59,7 +60,13 @@ static func get_or_build_chassis_meshes(chassis_id: String) -> ChassisMeshes:
 	# 2. Bake per-chassis headlights and twin/blade taillight clusters directly into the unified mesh.
 	var lights := EmergencyParts.PartAccum.new()
 	var hl_pair: Array = EmergencyParts.get_headlight_offsets(chassis_id)
-	var hl_size: Vector3 = Vector3(0.085, 0.085, 0.032) if chassis_id == "santa-camper" else (Vector3(0.135, 0.036, 0.036) if chassis_id == "apex-proto" else Vector3(0.13, 0.055, 0.04))
+	var hl_size: Vector3 = Vector3(0.13, 0.055, 0.04)
+	if chassis_id == "santa-camper":
+		hl_size = Vector3(0.085, 0.085, 0.032)
+	elif chassis_id == "apex-proto":
+		hl_size = Vector3(0.135, 0.036, 0.036)
+	elif chassis_id == "viviva-auto":
+		hl_size = Vector3(0.122, 0.028, 0.024)
 	for h_side in range(mini(2, hl_pair.size())):
 		var hl_off: Vector3 = hl_pair[h_side] as Vector3
 		lights.add_box(
@@ -101,6 +108,8 @@ static func get_or_build_chassis_meshes(chassis_id: String) -> ChassisMeshes:
 				Vector2(0.5, 0.5),
 				Vector2(CarMaterials.MAT_TAILLIGHT, 0.0)
 			)
+	elif chassis_id == "viviva-auto":
+		VivivaAutoBuilder.build_viviva_auto_lights(lights)
 	elif chassis_id == "santa-camper":
 		lights.add_box(
 			Vector3(0.0, tail_y, -0.66),
@@ -391,6 +400,10 @@ static func _build_baja_gt_parts(b: EmergencyParts.ChassisBuckets) -> void:
 		# Visible rally rear roll-cage diagonal truss bars.
 		cage_xf.origin = Vector3(side * 0.16, 0.43, -0.34)
 		b.hardware.add_cylinder(0.014, 0.014, 0.28, 6, EmergencyParts.COL_CHROME, cage_xf)
+
+
+static func _build_viviva_auto_parts(b: EmergencyParts.ChassisBuckets) -> void:
+	VivivaAutoBuilder.build_viviva_auto(b)
 
 
 static func _build_santa_camper_parts(b: EmergencyParts.ChassisBuckets) -> void:

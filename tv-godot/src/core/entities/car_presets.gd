@@ -7,6 +7,7 @@ const CHASSIS_LIGHTBAR_ANCHORS: Dictionary = {
 	"twin-mill": Vector3(0.0, 0.48, 0.0),
 	"apex-proto": Vector3(0.0, 0.44, 0.0),
 	"baja-gt": Vector3(0.0, 0.50, 0.0),
+	"viviva-auto": Vector3(0.0, 0.53, -0.08),
 	"police-cruiser": Vector3(0.0, 0.555, -0.04),
 	"fire-truck": Vector3(0.0, 0.675, 0.36),
 	"ambulance": Vector3(0.0, 0.63, 0.18),
@@ -18,6 +19,11 @@ const CHASSIS_LIGHTBAR_ANCHORS: Dictionary = {
 static func get_wheel_ids() -> PackedStringArray:
 	var cat := SceneCatalogLoader.load_catalog()
 	return cat.get_wheel_ids() if cat != null else PackedStringArray(["chrome-5spoke"])
+
+
+static func get_wheel_size_ids() -> PackedStringArray:
+	var cat := SceneCatalogLoader.load_catalog()
+	return cat.get_wheel_size_ids() if cat != null else PackedStringArray(["stock"])
 
 
 static func get_paint_palette() -> Array[Dictionary]:
@@ -81,6 +87,7 @@ static func clone_customization(src: SimTypes.CarCustomizationData) -> SimTypes.
 	copy.accent_hex = src.accent_hex
 	copy.livery = src.livery
 	copy.wheels = src.wheels
+	copy.wheel_size = src.wheel_size if not src.wheel_size.is_empty() else "stock"
 	copy.emergency_gear = src.emergency_gear if not src.emergency_gear.is_empty() else "none"
 	copy.lightbar = src.lightbar if not src.lightbar.is_empty() else "none"
 	copy.siren_kind = src.siren_kind if not src.siren_kind.is_empty() else "none"
@@ -104,5 +111,6 @@ static func build_customization_for_slot(
 	custom.accent_hex = slot.accent_hex
 	custom.livery = slot.livery if (cat != null and cat.has_livery(slot.livery)) else "clean"
 	custom.wheels = slot.wheels if (cat != null and cat.has_wheel(slot.wheels)) else "chrome-5spoke"
+	custom.wheel_size = cat.resolve_wheel_size_id(slot.wheel_size) if cat != null else "stock"
 	custom.apply_emergency_gear(slot.emergency_gear)
 	return custom

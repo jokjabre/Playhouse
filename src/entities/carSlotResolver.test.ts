@@ -69,6 +69,32 @@ test('carToFleetSlot converts CarCustomization back to CustomFleetSlot and omits
   assert.equal(drifterSlot.preferredRole, 'drifter');
 });
 
+test('viviva-auto, toy-6spoke, and wheelSize normalize and serialize cleanly', () => {
+  const slot: CustomFleetSlot = {
+    name: 'Viviva Auto',
+    chassis: 'viviva-auto',
+    paintHex: '#D91E36',
+    accentHex: '#FACC15',
+    livery: 'clean',
+    wheels: 'toy-6spoke',
+    wheelSize: 'staggered',
+    emergencyGear: 'none',
+  };
+  const norm = normalizeFleetSlot(slot);
+  assert.equal(norm.chassis, 'viviva-auto');
+  assert.equal(norm.wheels, 'toy-6spoke');
+  assert.equal(norm.wheelSize, 'staggered');
+
+  const resolved = resolveFleetSlot(slot, makeSeededRng(7));
+  assert.equal(resolved.wheelSize, 'staggered');
+  assert.equal(carToFleetSlot(resolved).wheelSize, 'staggered');
+
+  const stockNorm = normalizeFleetSlot({ ...BASE_SLOT, wheelSize: 'bogus' as unknown as 'stock' });
+  assert.equal(stockNorm.wheelSize, 'stock');
+  const stockCar = resolveFleetSlot(stockNorm, makeSeededRng(8));
+  assert.equal(carToFleetSlot(stockCar).wheelSize, undefined);
+});
+
 test('rollConcreteCarLook produces concrete customization deterministically with rng', () => {
   const base = resolveFleetSlot(BASE_SLOT, makeSeededRng(1));
   const rolled = rollConcreteCarLook(base, makeSeededRng(42));

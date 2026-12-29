@@ -104,6 +104,7 @@ class CustomFleetSlotData extends RefCounted:
 	var accent_hex: String = "#FFFFFF"
 	var livery: String = "clean"
 	var wheels: String = "chrome-5spoke"
+	var wheel_size: String = "stock"
 	var emergency_gear: String = "none"
 	var preferred_role: String = "auto"
 	var name: String = ""
@@ -115,6 +116,8 @@ class CustomFleetSlotData extends RefCounted:
 		accent_hex = str(d.get("accentHex", d.get("accent_hex", accent_hex)))
 		livery = str(d.get("livery", livery))
 		wheels = str(d.get("wheels", wheels))
+		var raw_ws := str(d.get("wheelSize", d.get("wheel_size", wheel_size))).strip_edges().to_lower()
+		wheel_size = raw_ws if not raw_ws.is_empty() else "stock"
 		emergency_gear = str(d.get("emergencyGear", d.get("emergency_gear", emergency_gear)))
 		var raw_role := str(d.get("preferredRole", d.get("preferred_role", preferred_role))).strip_edges()
 		preferred_role = raw_role if not raw_role.is_empty() else "auto"
@@ -131,6 +134,8 @@ class CustomFleetSlotData extends RefCounted:
 			"wheels": wheels,
 			"emergencyGear": emergency_gear,
 		}
+		if not wheel_size.is_empty() and wheel_size != "stock":
+			res["wheelSize"] = wheel_size
 		if not preferred_role.is_empty() and preferred_role != "auto":
 			res["preferredRole"] = preferred_role
 		if not name.is_empty():

@@ -660,6 +660,8 @@ static func _sanitize_fleet_slot(
 	var clean_wh: String = _sanitize_id(slot.wheels, 32)
 	slot.wheels = clean_wh if catalog.has_wheel(clean_wh) else str(def_slot.get("wheels", "chrome-5spoke"))
 
+	slot.wheel_size = catalog.resolve_wheel_size_id(slot.wheel_size)
+
 	var clean_gear: String = _sanitize_id(slot.emergency_gear, 24)
 	slot.emergency_gear = clean_gear if catalog.has_emergency_gear(clean_gear) else str(def_slot.get("emergencyGear", "none"))
 

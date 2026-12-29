@@ -190,6 +190,11 @@ class WheelMeta extends RefCounted:
 	var label: String = "5-Spoke"
 
 
+class WheelSizeMeta extends RefCounted:
+	var id: String = "stock"
+	var label: String = "Stock"
+
+
 class EmergencyGearMeta extends RefCounted:
 	var id: String = "none"
 	var label: String = "Off"
@@ -207,6 +212,7 @@ class AiRoleMeta extends RefCounted:
 class CarOptionsCatalog extends RefCounted:
 	var liveries: Array[LiveryMeta] = []
 	var wheels: Array[WheelMeta] = []
+	var wheel_sizes: Array[WheelSizeMeta] = []
 	var emergency_gear: Array[EmergencyGearMeta] = []
 	var paint_palette: Array[Dictionary] = []
 	var accent_palette: Array[Dictionary] = []
@@ -318,6 +324,7 @@ class SceneCatalogData extends RefCounted:
 	var _chassis_ids_by_tag: Dictionary[String, PackedStringArray] = {}
 	var _liveries_by_id: Dictionary[String, LiveryMeta] = {}
 	var _wheels_by_id: Dictionary[String, WheelMeta] = {}
+	var _wheel_sizes_by_id: Dictionary[String, WheelSizeMeta] = {}
 	var _emergency_gear_by_id: Dictionary[String, EmergencyGearMeta] = {}
 	var _ai_roles_by_id: Dictionary[String, AiRoleMeta] = {}
 	var _ai_role_aliases_by_lower: Dictionary[String, String] = {}
@@ -332,6 +339,7 @@ class SceneCatalogData extends RefCounted:
 	var _livery_ids: PackedStringArray = PackedStringArray()
 	var _styled_livery_ids: PackedStringArray = PackedStringArray()
 	var _wheel_ids: PackedStringArray = PackedStringArray()
+	var _wheel_size_ids: PackedStringArray = PackedStringArray()
 	var _emergency_gear_ids: PackedStringArray = PackedStringArray()
 	var _ai_role_ids: PackedStringArray = PackedStringArray()
 	var _fleet_ids: PackedStringArray = PackedStringArray()
@@ -421,6 +429,13 @@ class SceneCatalogData extends RefCounted:
 			if wh != null and not wh.id.is_empty():
 				_wheels_by_id[wh.id] = wh
 				_wheel_ids.append(wh.id)
+
+		_wheel_sizes_by_id.clear()
+		_wheel_size_ids.clear()
+		for ws in car_options.wheel_sizes:
+			if ws != null and not ws.id.is_empty():
+				_wheel_sizes_by_id[ws.id] = ws
+				_wheel_size_ids.append(ws.id)
 
 		_emergency_gear_by_id.clear()
 		_emergency_gear_ids.clear()
@@ -635,6 +650,24 @@ class SceneCatalogData extends RefCounted:
 
 	func get_wheel_ids() -> PackedStringArray:
 		return _wheel_ids
+
+	func get_wheel_size(size_id: String) -> WheelSizeMeta:
+		var clean := size_id.strip_edges().to_lower()
+		if _wheel_sizes_by_id.has(clean):
+			return _wheel_sizes_by_id[clean]
+		return _wheel_sizes_by_id.get("stock", car_options.wheel_sizes[0] if not car_options.wheel_sizes.is_empty() else null)
+
+	func has_wheel_size(size_id: String) -> bool:
+		return _wheel_sizes_by_id.has(size_id.strip_edges().to_lower())
+
+	func resolve_wheel_size_id(size_id: String) -> String:
+		var clean := size_id.strip_edges().to_lower()
+		if not clean.is_empty() and _wheel_sizes_by_id.has(clean):
+			return clean
+		return "stock"
+
+	func get_wheel_size_ids() -> PackedStringArray:
+		return _wheel_size_ids
 
 	func get_emergency_gear(gear_id: String) -> EmergencyGearMeta:
 		if _emergency_gear_by_id.has(gear_id):
@@ -1082,6 +1115,12 @@ static func create_default_catalog() -> SceneCatalogData:
 	wh.label = "5-Spoke"
 	catalog.car_options.wheels.append(wh)
 
+	for ws_spec in [["stock", "Stock"], ["equal", "Equal"], ["staggered", "Big Rear"], ["oversized", "Big All"]]:
+		var ws := WheelSizeMeta.new()
+		ws.id = ws_spec[0]
+		ws.label = ws_spec[1]
+		catalog.car_options.wheel_sizes.append(ws)
+
 	var eg := EmergencyGearMeta.new()
 	eg.id = "none"
 	eg.label = "Off"
@@ -1401,6 +1440,21 @@ static func _parse_car_options(d: Dictionary) -> CarOptionsCatalog:
 		wh.id = id_str
 		wh.label = _clean_str(item.get("label", id_str))
 		out.wheels.append(wh)
+
+	for item in _to_dict_array(d.get("wheelSizes", [])):
+		var id_str := _clean_str(item.get("id", "")).to_lower()
+		if id_str.is_empty():
+			continue
+		var ws := WheelSizeMeta.new()
+		ws.id = id_str
+		ws.label = _clean_str(item.get("label", id_str))
+		out.wheel_sizes.append(ws)
+	if out.wheel_sizes.is_empty():
+		for ws_spec in [["stock", "Stock"], ["equal", "Equal"], ["staggered", "Big Rear"], ["oversized", "Big All"]]:
+			var ws := WheelSizeMeta.new()
+			ws.id = ws_spec[0]
+			ws.label = ws_spec[1]
+			out.wheel_sizes.append(ws)
 
 	for item in _to_dict_array(d.get("emergencyGear", [])):
 		var id_str := _clean_str(item.get("id", ""))

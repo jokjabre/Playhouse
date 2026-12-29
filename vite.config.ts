@@ -329,11 +329,13 @@ function godotGzipStaticPlugin(): Plugin {
       try {
         stat = fs.statSync(filePath);
         if (!stat.isFile()) {
-          next();
+          res.statusCode = 404;
+          res.end('Not found');
           return;
         }
       } catch {
-        next();
+        res.statusCode = 404;
+        res.end('Not found');
         return;
       }
 

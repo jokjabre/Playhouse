@@ -427,6 +427,7 @@
             "twin-mill",
             "apex-proto",
             "baja-gt",
+            "viviva-auto",
             "police-cruiser",
             "fire-truck",
             "ambulance",
@@ -456,9 +457,15 @@
         },
         "wheels": {
           "type": "string",
-          "enum": ["chrome-5spoke", "redline", "aero-disc", "gold-mesh"],
+          "enum": ["chrome-5spoke", "redline", "aero-disc", "gold-mesh", "toy-6spoke"],
           "default": "chrome-5spoke",
           "description": "Cosmetic rim style (zero physics effect)."
+        },
+        "wheelSize": {
+          "type": "string",
+          "enum": ["stock", "equal", "staggered", "oversized"],
+          "default": "stock",
+          "description": "Cosmetic wheel sizing profile (zero physics effect). Omitted when 'stock'."
         },
         "emergencyGear": {
           "type": "string",

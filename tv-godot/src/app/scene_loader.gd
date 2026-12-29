@@ -855,6 +855,9 @@ static func _sanitize_fleet_slots(
 		var raw_wh := _to_clean_string(d.get("wheels", ""), "", 32)
 		slot.wheels = raw_wh if catalog.has_wheel(raw_wh) else str(def_slot.get("wheels", "chrome-5spoke"))
 
+		var raw_ws := _to_clean_string(_pick(d, "wheelSize", "wheel_size", "stock"), "stock", 24)
+		slot.wheel_size = catalog.resolve_wheel_size_id(raw_ws)
+
 		var raw_gear := _to_clean_string(_pick(d, "emergencyGear", "emergency_gear", ""), "", 24)
 		slot.emergency_gear = raw_gear if catalog.has_emergency_gear(raw_gear) else str(def_slot.get("emergencyGear", "none"))
 

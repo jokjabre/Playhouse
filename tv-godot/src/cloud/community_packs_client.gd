@@ -408,6 +408,9 @@ static func _sanitize_slots(raw_slots: Variant) -> Array[SceneTypes.CustomFleetS
 		var raw_wh := str(d.get("wheels", "")).strip_edges().substr(0, 32)
 		slot.wheels = raw_wh if catalog.has_wheel(raw_wh) else str(def_slot.get("wheels", "chrome-5spoke"))
 
+		var raw_ws := str(_pick(d, "wheelSize", "wheel_size", "stock")).strip_edges().substr(0, 24)
+		slot.wheel_size = catalog.resolve_wheel_size_id(raw_ws)
+
 		var raw_gear := str(_pick(d, "emergencyGear", "emergency_gear", "")).strip_edges().substr(0, 24)
 		slot.emergency_gear = raw_gear if catalog.has_emergency_gear(raw_gear) else str(def_slot.get("emergencyGear", "none"))
 

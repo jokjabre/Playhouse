@@ -210,7 +210,7 @@ test('physicsProfile, lookTheme, visuals override split, and lighting switches l
 
 test('chassis-only physics, cosmetic wheels, and unified emergencyGear catalog metadata', () => {
   const racerIds = getChassisIdsForTag('racer');
-  assert.deepEqual(racerIds, ['twin-mill', 'apex-proto', 'baja-gt']);
+  assert.deepEqual(racerIds, ['twin-mill', 'apex-proto', 'baja-gt', 'viviva-auto']);
   const emergencyIds = getChassisIdsForTag('emergency');
   assert.deepEqual(emergencyIds, ['police-cruiser', 'fire-truck', 'ambulance']);
 
@@ -228,6 +228,10 @@ test('chassis-only physics, cosmetic wheels, and unified emergencyGear catalog m
     assert.equal('gripBonus' in wheel, false);
     assert.equal('rollingResistance' in wheel, false);
   }
+  assert.deepEqual(
+    SCENE_CATALOG.carOptions.wheelSizes.map((w) => w.id),
+    ['stock', 'equal', 'staggered', 'oversized'],
+  );
 });
 
 test('simSpeed clamps strictly to 0.25..1.5 with default 1.0', () => {

@@ -3,7 +3,7 @@ render_mode cull_back, depth_draw_opaque;
 
 // Single-draw-call lit PBR wheel shader for all 4*N pack wheels.
 // Receives directional shadows & Sky IBL while keeping the same vertex spin contract
-// and 4 procedural rim styles (with lug nuts, brushed rotors, and brake calipers).
+// and 5 procedural rim styles (with lug nuts, brushed rotors, and brake calipers).
 
 uniform vec3 sun_dir = vec3(0.498, 0.769, 0.395);
 uniform vec3 sun_color : source_color = vec3(1.0, 0.969, 0.902);
@@ -51,7 +51,7 @@ void vertex() {
 		NORMAL.y * sc - NORMAL.z * ss,
 		NORMAL.y * ss + NORMAL.z * sc
 	);
-	v_style_info = vec4(INSTANCE_CUSTOM.r * 4.0, spin_ang, pos_local.z, pos_local.y);
+	v_style_info = vec4(INSTANCE_CUSTOM.r * 8.0, spin_ang, pos_local.z, pos_local.y);
 	VERTEX = pos_local;
 	NORMAL = nrm_local;
 }
@@ -87,6 +87,7 @@ void fragment() {
 	vec3 rim_shade = rim_col;
 	float rim_metal = 0.92;
 	float rim_rough = 0.18;
+	float rim_clearcoat = 0.28;
 	if (is_rim >= 0.5 && r > 0.001) {
 		float ang = fast_atan2(disc.y, disc.x);
 		float outer_lip = smoothstep(0.80, 0.90, r);
@@ -104,37 +105,53 @@ void fragment() {
 			float blades = smoothstep(-0.2, 0.45, sin(ang * 8.0 + r * 3.8));
 			float ring = 1.0 - smoothstep(0.04, 0.09, abs(r - 0.58));
 			spoke_mask = clamp(0.42 + blades * 0.58 + ring * 0.4, 0.0, 1.0);
-		} else {
+		} else if (style == 3) {
 			float hole_ring = 1.0 - smoothstep(0.14, 0.22, abs(r - 0.54));
 			float holes = smoothstep(0.50, 0.78, cos(ang * 5.0));
 			spoke_mask = 1.0 - hole_ring * holes * 0.85;
+		} else {
+			// toy-6spoke: chunky molded 6-spoke toybox wheel with wide hub and deep rim lip
+			float s6 = cos(ang * 6.0);
+			spoke_mask = smoothstep(0.16, 0.44, s6);
+			outer_lip = smoothstep(0.78, 0.88, r);
+			center_hub = 1.0 - smoothstep(0.24, 0.33, r);
 		}
 
 		// Lug-nut ring around center hub.
 		float lug_r = 1.0 - smoothstep(0.028, 0.052, abs(r - 0.26));
-		float lug_ang = smoothstep(0.76, 0.94, cos(ang * 5.0));
+		float lug_ang = smoothstep(0.76, 0.94, cos(ang * ((style == 4) ? 6.0 : 5.0)));
 		float lug_mask = lug_r * lug_ang;
 
-		// Visible brushed metallic brake rotor & sporty caliper glimpse behind open spokes.
-		float rotor_ring = smoothstep(0.32, 0.36, r) * (1.0 - smoothstep(0.72, 0.78, r));
-		float rotor_sheen = 0.22 + 0.08 * sin(r * 62.0);
-		vec3 rotor_col = mix(vec3(0.05, 0.055, 0.07), vec3(rotor_sheen, rotor_sheen * 1.04, rotor_sheen * 1.12), rotor_ring);
-		float caliper_arc = rotor_ring * smoothstep(0.70, 0.88, cos(ang - 0.55));
-		vec3 caliper_col = (style == 1) ? vec3(0.92, 0.62, 0.08) : vec3(0.84, 0.12, 0.10);
-		vec3 backing_col = mix(rotor_col, caliper_col, caliper_arc * 0.9);
-
 		float face_metal = clamp(max(spoke_mask, max(outer_lip, max(center_hub, lug_mask))), 0.0, 1.0);
-		float dish_ao = mix(0.68, 1.0, smoothstep(0.20, 0.92, r));
-		vec3 spoke_col = mix(rim_col * dish_ao, vec3(0.92, 0.94, 0.98), lug_mask * 0.45);
-		rim_shade = mix(backing_col, spoke_col, face_metal);
-		rim_metal = mix(mix(0.65, 0.18, caliper_arc), 0.94, face_metal);
-		rim_rough = mix(mix(0.38, 0.30, caliper_arc), mix(0.16, 0.24, dish_ao), face_metal);
+		if (style == 4) {
+			float dish_ao = mix(0.78, 1.0, smoothstep(0.20, 0.92, r));
+			vec3 toy_backing = vec3(0.032, 0.036, 0.048);
+			vec3 toy_spoke = mix(rim_col * dish_ao, rim_col * 0.74, lug_mask * 0.40);
+			rim_shade = mix(toy_backing, toy_spoke, face_metal);
+			rim_metal = mix(0.10, 0.14, face_metal);
+			rim_rough = mix(0.46, 0.24, face_metal);
+			rim_clearcoat = mix(0.10, 0.65, face_metal);
+		} else {
+			// Visible brushed metallic brake rotor & sporty caliper glimpse behind open spokes.
+			float rotor_ring = smoothstep(0.32, 0.36, r) * (1.0 - smoothstep(0.72, 0.78, r));
+			float rotor_sheen = 0.22 + 0.08 * sin(r * 62.0);
+			vec3 rotor_col = mix(vec3(0.05, 0.055, 0.07), vec3(rotor_sheen, rotor_sheen * 1.04, rotor_sheen * 1.12), rotor_ring);
+			float caliper_arc = rotor_ring * smoothstep(0.70, 0.88, cos(ang - 0.55));
+			vec3 caliper_col = (style == 1) ? vec3(0.92, 0.62, 0.08) : vec3(0.84, 0.12, 0.10);
+			vec3 backing_col = mix(rotor_col, caliper_col, caliper_arc * 0.9);
+
+			float dish_ao = mix(0.68, 1.0, smoothstep(0.20, 0.92, r));
+			vec3 spoke_col = mix(rim_col * dish_ao, vec3(0.92, 0.94, 0.98), lug_mask * 0.45);
+			rim_shade = mix(backing_col, spoke_col, face_metal);
+			rim_metal = mix(mix(0.65, 0.18, caliper_arc), 0.94, face_metal);
+			rim_rough = mix(mix(0.38, 0.30, caliper_arc), mix(0.16, 0.24, dish_ao), face_metal);
+		}
 	}
 
 	ALBEDO = mix(tire_col, rim_shade, is_rim);
 	METALLIC = mix(0.02, rim_metal, is_rim);
 	ROUGHNESS = mix(tire_rough, rim_rough, is_rim);
 	SPECULAR = mix(0.28, 0.78, is_rim);
-	CLEARCOAT = is_rim * 0.28;
+	CLEARCOAT = is_rim * rim_clearcoat;
 	CLEARCOAT_ROUGHNESS = 0.12;
 }
