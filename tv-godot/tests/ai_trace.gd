@@ -397,8 +397,11 @@ func _run_physics_sweep() -> void:
 
 	for c in cases:
 		var overrides: Dictionary = c["overrides"]
+		var sim_speed_val: float = float(overrides.get("sim_speed", 1.0))
 		var raw_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
 		for k in overrides.keys():
+			if String(k) == "sim_speed":
+				continue
 			raw_cfg.set(String(k), overrides[k])
 		var cfg := PhysicsConfig.sanitize_existing(raw_cfg)
 		var style: String = String(c.get("style", "mixed"))
@@ -408,7 +411,7 @@ func _run_physics_sweep() -> void:
 		var broken: int = int(c.get("broken", 4))
 		var seed_val: int = int(c.get("seed", 294312))
 		var log_falls: bool = bool(c.get("log_falls", false))
-		var res := _run_physics_case(String(c["tag"]), cfg, style, lanes, narrow, holes, broken, seed_val, log_falls)
+		var res := _run_physics_case(String(c["tag"]), cfg, style, lanes, narrow, holes, broken, seed_val, log_falls, sim_speed_val)
 		total_nans += int(res["nans"])
 		total_stalls += int(res["stalls"])
 		if cfg.prevent_fall_off_track and holes == 0 and broken == 0:
@@ -444,7 +447,8 @@ func _run_physics_case(
 	holes: int,
 	broken: int,
 	seed_val: int,
-	log_falls: bool
+	log_falls: bool,
+	sim_speed_val: float = 1.0
 ) -> Dictionary:
 	var custom := TrackPresets.get_fallback_custom_track()
 	custom.narrowings = narrow
@@ -457,7 +461,7 @@ func _run_physics_case(
 	var sc := RigidBody.PhysicsScratch.new()
 	var spatial := SpatialIndex.create_track_spatial_index(maxi(16, racers.size()))
 	var ai_inp := SimTypes.ControlInputData.new()
-	var sim_dt: float = SimulationStep.compute_sim_dt(DT, cfg.sim_speed)
+	var sim_dt: float = SimulationStep.compute_sim_dt(DT, sim_speed_val)
 
 	for i in range(racers.size()):
 		var r := racers[i] as StartingGrid.GridRacerState
@@ -594,15 +598,15 @@ func _run_roles_sweep() -> void:
 		total_nans += int(r2["nans"])
 		total_stalls += int(r2["stalls"])
 
-	# 3. Pursuit Heat 1..4 (2 evaders vs 4 pursuers)
-	for heat in [1, 2, 3, 4]:
+	# 3. Pursuit (full aggression from tick 0: clean & hazard)
+	for haz_on in [false, true]:
 		var r3 := _run_role_case(
-			"pursuit-H%d" % heat,
+			"pursuit-" + ("haz" if haz_on else "clean"),
 			["evader", "evader", "pursuer", "pursuer", "cop", "cop"],
 			[1, 1, 2, 2, 2, 2],
-			heat,
+			4,
 			false,
-			false,
+			haz_on,
 			false
 		)
 		total_nans += int(r3["nans"])
@@ -678,6 +682,10 @@ func _run_role_case(
 	var falls: int = 0
 	var out_ticks: int = 0
 	var ally_close: int = 0
+	var pit_spins: int = 0
+	var busted_count: int = 0
+	var prev_spin := PackedByteArray()
+	prev_spin.resize(racers.size())
 	var maneuver_mask: int = 0
 	var max_lv: float = 0.0
 	var max_s_seen: float = 0.0
@@ -688,6 +696,12 @@ func _run_role_case(
 		prev_s[i] = (racers[i] as StartingGrid.GridRacerState).s
 
 	var ticks: int = ROLES_TICKS
+	var is_pursuit: bool = tag.begins_with("pursuit-")
+	var p_rule := BuiltinRuleSets.PursuitRuleSet.new()
+	var p_ctx := RuleTypes.RuleTickContext.new()
+	p_ctx.course = course
+	p_ctx.dt = DT
+	p_ctx.rule_config = {}
 	var telemetry := RaceTelemetry.new(racers.size())
 	telemetry.record(racers)
 	for tick in range(ticks):
@@ -700,7 +714,7 @@ func _run_role_case(
 		var grid: Array[StartingGrid.GridRacerState] = sc.sync_grid_racers(racers)
 		sc.grid_ready = true
 		spatial = SpatialIndex.build_track_spatial_index(racers, spatial, grid, loop_len)
-		for i in range(racers.size()):
+		for i in range(grid.size()):
 			var r := grid[i]
 			if r == null or r.finished or r.waiting_to_start:
 				continue
@@ -723,29 +737,45 @@ func _run_role_case(
 				out_ticks += 1
 			if not r.airborne and not r.in_ocean and not r.respawning:
 				max_lv = maxf(max_lv, absf(r.lateral_vel))
-				if tick > 180 and r.speed < 2.5 and not is_show:
+				if tick > 180 and r.speed < 2.5 and not is_show and not r.eliminated:
 					stalls += 1
 		# Count close pursuer-ally lateral overlaps (proxy for friendly-fire ramming)
-		for i in range(racers.size()):
+		for i in range(grid.size()):
 			var a := grid[i]
-			if a == null or not RuleTypes.is_pursuer_role(a.role_id) or a.in_ocean or a.airborne:
+			if a == null or not RuleTypes.is_pursuer_role(a.role_id) or a.in_ocean or a.airborne or a.eliminated:
 				continue
-			for j in range(i + 1, racers.size()):
+			for j in range(i + 1, grid.size()):
 				var b := grid[j]
-				if b == null or not RuleTypes.are_pursuer_teammates(a, b) or b.in_ocean or b.airborne:
+				if b == null or not RuleTypes.are_pursuer_teammates(a, b) or b.in_ocean or b.airborne or b.eliminated:
 					continue
 				if absf(SpatialIndex.signed_s_delta(a.s, b.s, loop_len)) < 1.8 and absf(a.lateral - b.lateral) < 0.72:
 					ally_close += 1
 		Collisions.resolve_pack_collisions(racers, cfg, spatial, sc, null, null, null, null, course)
+		if is_pursuit:
+			p_ctx.racers = racers
+			p_ctx.race_time = t
+			p_rule.step_timed_pin_bust(p_ctx, BuiltinRuleSets.PursuitRuleSet.DEFAULT_BUST_PIN_SEC, 1, 2)
+		for i in range(grid.size()):
+			var r := grid[i]
+			if r == null:
+				continue
+			var spinning: bool = r.spin_out_timer > 0.05
+			if spinning and prev_spin[i] == 0:
+				pit_spins += 1
+			prev_spin[i] = 1 if spinning else 0
 		telemetry.record(grid)
 		sc.grid_ready = false
 
+	for i in range(racers.size()):
+		var r := racers[i] as StartingGrid.GridRacerState
+		if r != null and r.eliminated and r.elimination_reason == "busted":
+			busted_count += 1
 	var man_bits: int = 0
 	for k in range(6):
 		if (maneuver_mask & (1 << k)) != 0:
 			man_bits += 1
-	print("ROLE %-14s | nan=%d stalls=%2d falls=%2d out=%3d maxLv=%4.2f maxS=%5.1f wrap=%d man=%d allyHit=%3d | %s" % [
-		tag, nans, stalls, falls, out_ticks, max_lv, max_s_seen, laps_wrapped, man_bits, ally_close, telemetry.format_summary()
+	print("ROLE %-14s | nan=%d stalls=%2d falls=%2d out=%3d maxLv=%4.2f maxS=%5.1f wrap=%d man=%d allyHit=%3d pits=%2d bust=%d | %s" % [
+		tag, nans, stalls, falls, out_ticks, max_lv, max_s_seen, laps_wrapped, man_bits, ally_close, pit_spins, busted_count, telemetry.format_summary()
 	])
 	return {"nans": nans, "stalls": stalls, "falls": falls}
 

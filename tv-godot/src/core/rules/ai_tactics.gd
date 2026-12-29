@@ -22,6 +22,7 @@ class FeatureFlags extends RefCounted:
 	var survival_cutout: bool = true
 	var survival_edge_clamp: bool = true
 	var role_tactics: bool = true
+	var racer_line_and_passing: bool = true
 	var crowd_weave: bool = true
 	var friendly_fire_guard: bool = true
 	var pursuer_brake_check: bool = true
@@ -34,6 +35,7 @@ class FeatureFlags extends RefCounted:
 		survival_cutout = enabled
 		survival_edge_clamp = enabled
 		role_tactics = enabled
+		racer_line_and_passing = enabled
 		crowd_weave = enabled
 		friendly_fire_guard = enabled
 		pursuer_brake_check = enabled
@@ -54,14 +56,14 @@ static func _ensure_initialized() -> void:
 	_initialized = true
 	_ctx = AiContext.new()
 	_role_handlers = {
-		"racer": Callable(AiRoleStandard, &"evaluate_neutral"),
-		"show-solo": Callable(AiRoleStandard, &"evaluate_neutral"),
-		"neutral": Callable(AiRoleStandard, &"evaluate_neutral"),
+		"racer": Callable(AiRoleRacer, &"evaluate"),
+		"show-solo": Callable(AiRoleRacer, &"evaluate_show_solo"),
+		"neutral": Callable(AiRoleRacer, &"evaluate"),
 		"pursuer": Callable(AiRolePursuer, &"evaluate"),
 		"cop": Callable(AiRolePursuer, &"evaluate"), # Legacy alias
 		"evader": Callable(AiRoleEvader, &"evaluate"),
 		"drifter": Callable(AiRoleStandard, &"evaluate_drifter"),
-		"overtaker": Callable(AiRoleStandard, &"evaluate_overtaker"),
+		"overtaker": Callable(AiRoleRacer, &"evaluate_overtaker"),
 		"aggressive": Callable(AiRoleStandard, &"evaluate_aggressive"),
 	}
 
@@ -104,6 +106,10 @@ static func compute_input_into(
 		gr.ai_maneuver_timer = maxf(0.0, gr.ai_maneuver_timer - dt)
 	if gr.ai_maneuver_cooldown > 0.0:
 		gr.ai_maneuver_cooldown = maxf(0.0, gr.ai_maneuver_cooldown - dt)
+	if gr.ai_overtake_commit_timer > 0.0:
+		gr.ai_overtake_commit_timer = maxf(0.0, gr.ai_overtake_commit_timer - dt)
+		if gr.ai_overtake_commit_timer <= 0.0:
+			gr.ai_overtake_side = 0
 
 	_ctx.populate(gr, course, all_racers, dt, spatial_index)
 

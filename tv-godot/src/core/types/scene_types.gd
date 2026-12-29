@@ -178,14 +178,14 @@ class PhysicsConfigData extends RefCounted:
 	var downforce: float = 0.5
 	var crest_grip: float = 24.0
 	var lateral_damping: float = 2.0
-	var side_slide_scale: float = 0.0
+	var side_slide_scale: float = 0.36
 	var edge_avoidance: float = 0.75
 	var bounce_restitution: float = 0.09
 	var angular_damping: float = 1.6
 	var flip_prevention: float = 0.5
 	var rail_vault_threshold: float = 12.5
 	var prevent_fall_off_track: bool = true
-	var rubber_banding: float = 0.9
+	var rubber_banding: float = 0.55
 	var min_car_speed: float = 12.5
 
 	func from_dict(d: Dictionary) -> PhysicsConfigData:

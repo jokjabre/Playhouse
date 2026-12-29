@@ -19,7 +19,7 @@ static func _compute_pack_metrics(
 	car_scale: float = 1.0
 ) -> void:
 	racer.drafting = false
-	var draft_lat_m: float = 0.9 * car_scale
+	var draft_lat_m: float = 1.05 * car_scale
 	var n: int = all_racers.size()
 	var grid: Array[StartingGrid.GridRacerState] = scratch.grid_racers if scratch.grid_ready else scratch.sync_grid_racers(all_racers)
 
@@ -31,7 +31,7 @@ static func _compute_pack_metrics(
 			for k in range(rank + 1, count):
 				var other_idx: int = order[k]
 				var ds: float = spatial_index.racer_s[other_idx] - racer.s
-				if ds > 9.0:
+				if ds > 11.5:
 					break
 				if (
 					ds > 1.5
@@ -70,7 +70,7 @@ static func _compute_pack_metrics(
 				and not other.respawning
 			):
 				var ds: float = other.s - racer.s
-				if ds > 1.5 and ds < 9.0 and absf(other.lateral - racer.lateral) < draft_lat_m:
+				if ds > 1.5 and ds < 11.5 and absf(other.lateral - racer.lateral) < draft_lat_m:
 					racer.drafting = true
 
 	scratch.pack_mean_s = pack_sum_s / float(pack_count) if pack_count > 0 else racer.s
@@ -85,6 +85,7 @@ static func _compute_rubber_band_and_min_speed(
 	all_racers: Array,
 	launch_pad_s: float,
 	grav_along_tangent: float,
+	race_time: float,
 	cfg: SceneTypes.PhysicsConfigData,
 	scratch: RigidBody.PhysicsScratch,
 	mod: RuleTypes.PhysicsModifierData = null
@@ -108,7 +109,7 @@ static func _compute_rubber_band_and_min_speed(
 		and not sample.is_loop
 		and racer.s > launch_pad_s
 	):
-		var trigger_gap: float = lerpf(16.0, 1.8, rb)
+		var trigger_gap: float = lerpf(18.0, 2.2, rb)
 		var max_catchup_speed: float = lerpf(26.5, 40.0, rb) * speed_mult
 		if scratch.gap_behind_leader > trigger_gap and racer.speed < max_catchup_speed:
 			var excess_gap: float = scratch.gap_behind_leader - trigger_gap
@@ -139,7 +140,15 @@ static func _compute_rubber_band_and_min_speed(
 		and input.drive_mode == "auto"
 	):
 		var straight_f: float = scratch.is_straight_factor
-		var base_target: float = lerpf(17.5, 25.8, straight_f) * speed_mult * straight_bonus
+		var pace_wave: float = sin(race_time * racer.ai_pace_freq + racer.ai_pace_phase) * 0.72 + sin(race_time * racer.ai_pace_freq * 1.73 + racer.ai_pace_phase * 2.1) * 0.28
+		var skill_bias: float = (racer.ai_skill - 0.95) * 0.45
+		var wave_amp: float = lerpf(0.038, 0.068, racer.ai_aggression)
+		var aero_edge: float = clampf((0.0064 - racer.spec.drag_coeff) * 18.0, -0.025, 0.035) * straight_f
+		var corner_edge: float = clampf((racer.spec.lateral_grip - 1.02) * 0.22, -0.02, 0.03) * (1.0 - straight_f)
+		var driver_pace_mult: float = 1.0 + skill_bias + pace_wave * wave_amp + aero_edge + corner_edge
+		var base_target: float = lerpf(17.5, 25.8, straight_f) * speed_mult * straight_bonus * driver_pace_mult
+		if racer.drafting:
+			base_target += 1.4 * straight_f
 		if input.tuck:
 			base_target += 2.6 * straight_f
 		if racer.draft_slingshot_timer > 0.0:
@@ -662,8 +671,8 @@ static func step_grid_racer_physics(
 	# Track drafting exit to trigger a brief overtake slingshot burst.
 	if racer.draft_slingshot_timer > 0.0:
 		racer.draft_slingshot_timer = maxf(0.0, racer.draft_slingshot_timer - dt)
-	if racer.prev_drafting and not racer.drafting and racer.speed > 14.0 and not racer.finished:
-		racer.draft_slingshot_timer = 1.05
+	if racer.prev_drafting and not racer.drafting and racer.speed > 13.5 and not racer.finished:
+		racer.draft_slingshot_timer = 1.35
 	racer.prev_drafting = racer.drafting
 
 	# Compute straightness factor (0 = tight turn, 1 = fast straight) for straight-line pacing.
@@ -779,6 +788,7 @@ static func step_grid_racer_physics(
 		all_racers,
 		launch_pad_s,
 		grav_along_tangent,
+		race_time,
 		active_cfg,
 		sc,
 		mod

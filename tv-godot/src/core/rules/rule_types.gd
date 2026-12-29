@@ -97,33 +97,16 @@ class PursuitHeatProfile extends RefCounted:
 		backup_entry_speed = p_backup_speed
 
 
-static var _heat_profiles: Array[PursuitHeatProfile] = []
+static var _pursuit_profile: PursuitHeatProfile = null
 
 
-static func get_heat_profile(level: int) -> PursuitHeatProfile:
-	if _heat_profiles.is_empty():
-		_heat_profiles = [
-			# Heat 1: Patrol
-			PursuitHeatProfile.new(1, 1.06, 1.15, 2.8, 0.18, 0.78, 0.00, 1.25, 1.12, 3.6, 62.0, 25.5),
-			# Heat 2: Tactical (default mid-chase)
-			PursuitHeatProfile.new(2, 1.12, 1.45, 4.4, 0.30, 0.90, 0.10, 1.50, 1.24, 3.0, 54.0, 28.0),
-			# Heat 3: Interceptor
-			PursuitHeatProfile.new(3, 1.18, 1.78, 6.0, 0.42, 1.06, 0.22, 1.80, 1.38, 2.4, 48.0, 30.5),
-			# Heat 4: Full Lockdown (tactical + splash of mayhem)
-			PursuitHeatProfile.new(4, 1.24, 2.15, 7.6, 0.54, 1.22, 0.35, 2.10, 1.52, 1.8, 42.0, 33.0),
-		]
-	return _heat_profiles[clampi(level - 1, 0, _heat_profiles.size() - 1)]
-
-
-static func resolve_auto_heat_level(race_time: float, max_evader_lead_m: float = 0.0) -> int:
-	var level: int = 1
-	if race_time >= 28.0 or max_evader_lead_m >= 52.0:
-		level = 4
-	elif race_time >= 16.0 or max_evader_lead_m >= 36.0:
-		level = 3
-	elif race_time >= 6.0 or max_evader_lead_m >= 20.0:
-		level = 2
-	return level
+static func get_heat_profile(_level: int = 4) -> PursuitHeatProfile:
+	if _pursuit_profile == null:
+		# Single unified full-aggression tactical profile from tick 0 (no gradual heat ramp).
+		_pursuit_profile = PursuitHeatProfile.new(
+			4, 1.22, 2.05, 5.5, 0.48, 1.18, 0.28, 2.00, 1.48, 2.1, 44.0, 31.5
+		)
+	return _pursuit_profile
 
 
 static func is_pursuer_role(role_id: String) -> bool:
@@ -200,7 +183,7 @@ class RuleTickContext extends RefCounted:
 	var focus_mode: String = "pack-or-player"
 	var first_finisher_index: int = -1
 	# Auto-escalating Pursuit heat state (1..4) & reinforcement wave counter
-	var pursuit_heat_level: int = 1
+	var pursuit_heat_level: int = 4
 	var next_backup_wave_slot: int = 0
 	# Pre-parsed per-team physics modifiers (populated once at round setup, read zero-GC at 120 Hz)
 	var team_modifiers: Array[PackedStringArray] = []
@@ -260,7 +243,7 @@ class RuleTickContext extends RefCounted:
 		scoring_mode = "race-order"
 		score_metric = ""
 		focus_mode = "pack-or-player"
-		pursuit_heat_level = 1
+		pursuit_heat_level = 4
 		next_backup_wave_slot = 0
 		clear_team_modifiers()
 
@@ -278,5 +261,5 @@ class RuleTickContext extends RefCounted:
 		elim_timer = 0.0
 		last_elim_lap = 0
 		first_finisher_index = -1
-		pursuit_heat_level = 1
+		pursuit_heat_level = 4
 		next_backup_wave_slot = 0

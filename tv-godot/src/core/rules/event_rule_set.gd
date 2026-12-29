@@ -74,7 +74,9 @@ func prepare_grid(
 		r.ai_maneuver = 0
 		r.ai_maneuver_timer = 0.0
 		r.ai_maneuver_cooldown = 0.0
-		r.ai_heat_level = 1
+		r.ai_overtake_side = 0
+		r.ai_overtake_commit_timer = 0.0
+		r.ai_heat_level = 4
 		r.ai_backup_active = false
 		r.ai_backup_delay = 0.0
 		r.ai_backup_wave_slot = 0
@@ -239,7 +241,7 @@ func step_timed_pin_bust(
 	if n_racers < 2:
 		return
 	var half_width := ctx.course.track_half_width
-	var edge_threshold := half_width - 0.95
+	var edge_threshold := half_width - 1.15
 	var dt := maxf(0.0, ctx.dt)
 	var safe_limit := maxf(0.1, bust_pin_sec)
 	var is_loop := ctx.course.is_closed_loop
@@ -288,13 +290,16 @@ func step_timed_pin_bust(
 		var is_pinned := (is_near_edge and has_near_edge_pursuer) or (has_left_pursuer and has_right_pursuer)
 		if is_pinned:
 			r.bust_pin_timer += dt
+			if r.spin_out_timer > 0.05 and is_near_edge and has_near_edge_pursuer:
+				r.bust_pin_timer += dt * 1.35
+			r.speed = maxf(6.0, r.speed * (1.0 - 0.85 * dt))
 			if r.bust_pin_timer >= safe_limit - 0.0001:
 				r.eliminated = true
 				r.elimination_reason = "busted"
 				r.finish_time = ctx.race_time
 				r.just_takedown_impact = maxf(r.just_takedown_impact, 6.0)
 		else:
-			r.bust_pin_timer = maxf(0.0, r.bust_pin_timer - dt * 1.5)
+			r.bust_pin_timer = maxf(0.0, r.bust_pin_timer - dt * 0.85)
 
 
 

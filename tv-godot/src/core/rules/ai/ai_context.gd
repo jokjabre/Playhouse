@@ -33,5 +33,8 @@ func populate(
 		loop_len = course.total_length
 	else:
 		loop_len = 0.0
-	look_dist = clampf(16.0 + p_racer.speed * 0.65, 18.0, 44.0)
+	var skill_norm: float = clampf((p_racer.ai_skill - 0.88) / 0.14, 0.0, 1.0)
+	var caution: float = clampf(0.55 * skill_norm + 0.45 * (1.0 - p_racer.ai_aggression), 0.0, 1.0)
+	var sight_scale: float = lerpf(0.68, 1.32, caution)
+	look_dist = clampf((18.0 + p_racer.speed * 0.72) * sight_scale, 15.0, 54.0)
 	has_cutouts_ahead = TrackHazards.has_cutouts_ahead(course, p_racer.s, look_dist)

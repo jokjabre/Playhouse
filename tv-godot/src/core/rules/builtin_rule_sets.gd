@@ -172,7 +172,7 @@ class EndlessRuleSet extends EventRuleSet:
 
 
 class PursuitRuleSet extends EventRuleSet:
-	const DEFAULT_BUST_PIN_SEC: float = 1.8
+	const DEFAULT_BUST_PIN_SEC: float = 1.1
 
 	func get_id() -> String:
 		return "pursuit"
@@ -247,18 +247,18 @@ class PursuitRuleSet extends EventRuleSet:
 		super.resolve_racer_modifiers(racer, ctx, out_mod)
 		if racer == null or ctx == null:
 			return
-		var heat := RuleTypes.get_heat_profile(ctx.pursuit_heat_level)
+		var heat := RuleTypes.get_heat_profile(4)
 		if RuleTypes.is_pursuer_role(racer.role_id):
-			# Keep Heat scaling hungry and tactical so cops stay tight behind evaders without running miles ahead.
-			out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, minf(heat.speed_bonus, 1.12))
+			out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, heat.speed_bonus)
 			out_mod.pit_power_scale *= heat.pit_power
 			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, heat.steer_boost)
 			out_mod.max_yaw_offset = maxf(out_mod.max_yaw_offset, heat.block_yaw_cap)
 			out_mod.rubber_band_scale *= heat.catchup_scale
-			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.04 + float(heat.level) * 0.015)
+			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.12)
+			out_mod.collision_impulse_scale *= 1.35
 		elif racer.role_id == "evader":
-			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, 1.14)
-			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.055)
+			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, 1.12)
+			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.01)
 
 	func select_focus_racer(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateData:
 		if ctx == null or ctx.racers.is_empty():
@@ -294,34 +294,17 @@ class PursuitRuleSet extends EventRuleSet:
 	func step_fixed_rules(ctx: RuleTypes.RuleTickContext) -> void:
 		if ctx == null:
 			return
-		var max_evader_lead: float = 0.0
-		var nearest_cop_s: float = INF
-		var has_active_cop: bool = false
-		var lead_evader_s: float = -INF
-		for i in range(ctx.racers.size()):
-			var r := ctx.racers[i] as StartingGrid.GridRacerState
-			if r == null or r.eliminated or r.finished or r.waiting_to_start:
-				continue
-			if RuleTypes.is_pursuer_role(r.role_id):
-				if not r.in_ocean and not r.respawning:
-					has_active_cop = true
-					nearest_cop_s = minf(nearest_cop_s, r.s)
-			elif r.team_id == 0:
-				lead_evader_s = maxf(lead_evader_s, r.s)
-		if has_active_cop and lead_evader_s > -INF:
-			max_evader_lead = maxf(0.0, lead_evader_s - nearest_cop_s)
-		var next_heat: int = RuleTypes.resolve_auto_heat_level(ctx.race_time, max_evader_lead)
-		ctx.pursuit_heat_level = maxi(ctx.pursuit_heat_level, next_heat)
+		ctx.pursuit_heat_level = 4
 		for i in range(ctx.racers.size()):
 			var r := ctx.racers[i] as StartingGrid.GridRacerState
 			if r != null:
-				r.ai_heat_level = ctx.pursuit_heat_level
+				r.ai_heat_level = 4
 
 		var bust_pin_sec: float = DEFAULT_BUST_PIN_SEC
 		if ctx.rule_config != null and ctx.rule_config.has("bustPinSec"):
 			var raw_sec: Variant = ctx.rule_config.get("bustPinSec", DEFAULT_BUST_PIN_SEC)
 			if raw_sec is int or raw_sec is float:
-				bust_pin_sec = clampf(float(raw_sec), 1.0, 4.0)
+				bust_pin_sec = clampf(float(raw_sec), 0.6, 4.0)
 		step_timed_pin_bust(ctx, bust_pin_sec, 0, 1)
 		super.step_fixed_rules(ctx)
 

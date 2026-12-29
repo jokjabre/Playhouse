@@ -127,6 +127,8 @@ static func enter_ocean_for_respawn(
 	racer.diving_to_ocean = false
 	racer.overhang_side = 0
 	racer.overhang_timer = 0.0
+	racer.ai_overtake_side = 0
+	racer.ai_overtake_commit_timer = 0.0
 	racer.normal_offset = 0.0
 	racer.normal_vel = 0.0
 	racer.vel = Vector3(
@@ -257,6 +259,8 @@ static func step_ocean_respawn_physics(
 		racer.hazard_hit_cooldown = 0.0
 		racer.overhang_side = 0
 		racer.overhang_timer = 0.0
+		racer.ai_overtake_side = 0
+		racer.ai_overtake_commit_timer = 0.0
 		racer.pos = target_sample.pos + target_sample.right * racer.lateral + target_sample.normal * (0.02 + racer.normal_offset)
 		racer.forward = target_sample.tangent
 		racer.up = target_sample.normal

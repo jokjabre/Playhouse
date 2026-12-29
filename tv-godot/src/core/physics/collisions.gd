@@ -162,11 +162,26 @@ static func resolve_pair_collision(
 		b.lateral += sign_v * push
 		var avg_lat_vel: float = (a.lateral_vel + b.lateral_vel) * 0.5
 		var rel_lat: float = absf(a.lateral_vel - b.lateral_vel)
-		var eff_imp: float = imp_s * (0.58 if ally_cops else 1.0)
+		var a_is_cop: bool = RuleTypes.is_pursuer_role(a.role_id)
+		var b_is_cop: bool = RuleTypes.is_pursuer_role(b.role_id)
+		var eff_imp: float = imp_s * (0.28 if ally_cops else 1.0)
 		var side_kick: float = 1.38 * eff_imp
-		a.lateral_vel = avg_lat_vel - sign_v * side_kick
-		b.lateral_vel = avg_lat_vel + sign_v * side_kick
-		var rot_mult: float = 0.45 if ally_cops else 1.0
+		if a_is_cop != b_is_cop:
+			# Wall-pin clamp: cop barely bounces back while evader is shoved firmly outward and scrubbed.
+			var cop_kick: float = side_kick * 0.28
+			var ev_kick: float = side_kick * 1.25
+			if a_is_cop:
+				a.lateral_vel = avg_lat_vel - sign_v * cop_kick
+				b.lateral_vel = avg_lat_vel + sign_v * ev_kick
+				b.speed *= 0.94
+			else:
+				a.lateral_vel = avg_lat_vel - sign_v * ev_kick
+				b.lateral_vel = avg_lat_vel + sign_v * cop_kick
+				a.speed *= 0.94
+		else:
+			a.lateral_vel = avg_lat_vel - sign_v * side_kick
+			b.lateral_vel = avg_lat_vel + sign_v * side_kick
+		var rot_mult: float = 0.15 if ally_cops else 1.0
 		a.roll_vel += sign_v * 2.25 * eff_imp * rot_mult * flip_rot_scale
 		b.roll_vel -= sign_v * 2.25 * eff_imp * rot_mult * flip_rot_scale
 		a.yaw_vel -= sign_v * 1.45 * eff_imp * rot_mult * flip_rot_scale
@@ -174,7 +189,7 @@ static func resolve_pair_collision(
 
 		# Rear-quarter PIT maneuver: hitting a target's trailing flank imparts strong yaw torque
 		# and triggers a brief recoverable spin-out. Never PIT fellow cops!
-		if not ally_cops and absf(ds) >= 0.36 * car_scale and absf(ds) <= 1.36 * car_scale:
+		if not ally_cops and absf(ds) >= 0.28 * car_scale and absf(ds) <= 1.40 * car_scale:
 			var striker_is_a: bool = ds > 0.0
 			var striker: StartingGrid.GridRacerState = a if striker_is_a else b
 			var victim: StartingGrid.GridRacerState = b if striker_is_a else a
@@ -182,11 +197,12 @@ static func resolve_pair_collision(
 			if pit_attacker and not RuleTypes.is_pursuer_role(victim.role_id) and victim.speed > 9.0:
 				var p_pow: float = clampf(pit_scale, 0.8, 3.0)
 				var pit_dir: float = sign_v if striker_is_a else -sign_v
-				victim.yaw_vel += pit_dir * (3.2 * p_pow) * maxf(0.45, flip_rot_scale)
-				victim.lateral_vel += pit_dir * (1.25 * p_pow)
-				victim.spin_out_timer = maxf(victim.spin_out_timer, clampf(0.32 * p_pow, 0.30, 0.92))
-				victim.just_takedown_impact = maxf(victim.just_takedown_impact, 2.2 * p_pow)
-				striker.just_takedown_impact = maxf(striker.just_takedown_impact, 1.1 * p_pow)
+				victim.yaw_vel += pit_dir * (4.2 * p_pow) * maxf(0.55, flip_rot_scale)
+				victim.lateral_vel += pit_dir * (2.1 * p_pow)
+				victim.spin_out_timer = maxf(victim.spin_out_timer, clampf(0.55 * p_pow, 0.55, 1.15))
+				victim.speed *= 0.86
+				victim.just_takedown_impact = maxf(victim.just_takedown_impact, 2.6 * p_pow)
+				striker.just_takedown_impact = maxf(striker.just_takedown_impact, 1.3 * p_pow)
 		return maxf(side_kick, rel_lat)
 
 	var total_push: float = min_longitudinal - absf(ds)
@@ -214,9 +230,24 @@ static func resolve_pair_collision(
 	var va: float = a.speed
 	var vb: float = b.speed
 	var restitution: float = clampf(0.76 * imp_s, 0.25, 1.35)
-	a.speed = (mass_a * va + mass_b * vb + mass_b * restitution * (vb - va)) / total_m
-	b.speed = (mass_b * vb + mass_a * va + mass_a * restitution * (va - vb)) / total_m
 	var impact: float = absf(va - vb) * imp_s
+	var rear_striker: StartingGrid.GridRacerState = a if ds > 0.0 else b
+	var rear_victim: StartingGrid.GridRacerState = b if ds > 0.0 else a
+	if (
+		not ally_cops
+		and RuleTypes.is_pursuer_role(rear_striker.role_id)
+		and not RuleTypes.is_pursuer_role(rear_victim.role_id)
+	):
+		# Rear ramming unsettles the evader instead of catapulting them ahead.
+		var p_pow: float = clampf(pit_scale, 0.8, 3.0)
+		var push_dir: float = 1.0 if rear_victim.lateral >= 0.0 else -1.0
+		rear_victim.speed = minf(rear_victim.speed, maxf(8.0, rear_striker.speed * 0.92))
+		rear_victim.yaw_vel += push_dir * 2.2 * p_pow
+		rear_victim.lateral_vel += push_dir * 1.35
+		rear_striker.speed = maxf(rear_striker.speed * 0.96, rear_victim.speed + 0.8)
+	else:
+		a.speed = (mass_a * va + mass_b * vb + mass_b * restitution * (vb - va)) / total_m
+		b.speed = (mass_b * vb + mass_a * va + mass_a * restitution * (va - vb)) / total_m
 	a.pitch_vel -= sign_v * minf(2.8 * imp_s, impact * 0.35) * flip_rot_scale
 	b.pitch_vel += sign_v * minf(2.8 * imp_s, impact * 0.35) * flip_rot_scale
 	a.normal_vel += minf(0.8 * imp_s, impact * 0.08) * flip_rot_scale

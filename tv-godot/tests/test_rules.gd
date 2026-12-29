@@ -41,6 +41,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_circuit_exit_reliability(assert_fn)
 	_test_pursuit_event_rules(assert_fn)
 	_test_dynamic_pursuit_and_driving(assert_fn)
+	_test_ai_racer_lines_and_overtaking(assert_fn)
 
 
 func _test_rule_registry_resolution(assert_fn: Callable) -> void:
@@ -580,13 +581,12 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 		"set_team_modifiers parses speed-scale:1.15 colon syntax"
 	)
 
-	# 2. Auto-escalating Heat scales 1 -> 2 -> 3 -> 4 by race time and evader gap
-	assert_fn.call(RuleTypes.resolve_auto_heat_level(0.0, 0.0) == 1, "Heat starts at level 1")
-	assert_fn.call(RuleTypes.resolve_auto_heat_level(8.0, 0.0) == 2, "Heat escalates to 2 by time")
-	assert_fn.call(RuleTypes.resolve_auto_heat_level(1.0, 24.0) == 2, "Heat escalates to 2 by lead gap")
-	assert_fn.call(RuleTypes.resolve_auto_heat_level(18.0, 0.0) == 3, "Heat escalates to 3 by time")
-	assert_fn.call(RuleTypes.resolve_auto_heat_level(30.0, 0.0) == 4, "Heat escalates to 4 by time")
-	assert_fn.call(RuleTypes.resolve_auto_heat_level(1.0, 56.0) == 4, "Heat escalates to 4 by large lead gap")
+	# 2. Unified full-aggression tactical Pursuit profile from tick 0 (no gradual heat ramp).
+	var full_prof := RuleTypes.get_heat_profile(1)
+	assert_fn.call(
+		full_prof.level == 4 and full_prof.pit_power >= 1.8 and full_prof.dive_bomb_chance > 0.2,
+		"Pursuit starts immediately at full tactical aggression (lvl=%d pit=%.2f dive=%.2f)" % [full_prof.level, full_prof.pit_power, full_prof.dive_bomb_chance]
+	)
 
 	# 3. Cop target spreading & zero friendly fire
 	var cop_a := StartingGrid.GridRacerState.new()
@@ -877,7 +877,7 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	var rb_scratch := RigidBody.PhysicsScratch.new()
 	rb_scratch.gap_behind_leader = 40.0
 	TrackPhysics._compute_rubber_band_and_min_speed(
-		spd_r, flat_c.samples[0], rb_inp, [spd_r, surv_ev], 10.0, 0.0, cfg_def, rb_scratch, null
+		spd_r, flat_c.samples[0], rb_inp, [spd_r, surv_ev], 10.0, 0.0, 0.0, cfg_def, rb_scratch, null
 	)
 	assert_fn.call(
 		rb_scratch.rubber_band_push == 0.0,
@@ -907,4 +907,268 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 		not WaterPhysics._has_safe_spawn_corridor(crv_course, 30.0),
 		"_has_safe_spawn_corridor rejects sharp curve directly ahead of cutout"
 	)
+
+
+func _test_ai_racer_lines_and_overtaking(assert_fn: Callable) -> void:
+	# 1. Corner apex carving: racer entering a curved turn from outside steers toward inside apex.
+	var curve_c := SimTypes.TrackCourseData.new()
+	curve_c.total_length = 240.0
+	curve_c.track_half_width = 4.2
+	curve_c.track_width_meters = 8.4
+	curve_c.car_width_meters = TrackGeometry.BASE_CAR_WIDTH_M
+	for k in range(121):
+		var s := SimTypes.TrackSampleData.new()
+		s.s = float(k) * 2.0
+		s.pos = Vector3(0.0, 4.0, s.s)
+		s.tangent = Vector3(0.0, 0.0, 1.0)
+		s.normal = Vector3(0.0, 1.0, 0.0)
+		s.right = Vector3(-1.0, 0.0, 0.0)
+		s.half_width = 4.2
+		s.curvature_lateral = 0.032 if (s.s >= 20.0 and s.s <= 90.0) else 0.0
+		curve_c.samples.append(s)
+
+	var apex_car := StartingGrid.GridRacerState.new()
+	apex_car.id = "apex-car"; apex_car.role_id = "racer"
+	apex_car.s = 30.0; apex_car.lateral = -2.2; apex_car.speed = 24.0
+	apex_car.ai_skill = 0.96; apex_car.ai_preferred_line = 0.0
+	var inp := SimTypes.ControlInputData.new()
+	AiTactics.compute_input_into(apex_car, curve_c, [apex_car], 1.0 / 60.0, null, inp)
+	assert_fn.call(
+		inp.steer > 0.10,
+		"AiRoleRacer steers toward inside right apex on right-hand curve (steer=%.3f)" % inp.steer
+	)
+
+	# 2. Slipstream -> committed overtake: faster racer behind slower blocker locks side & tucks.
+	var flat_c := SimTypes.TrackCourseData.new()
+	flat_c.total_length = 400.0
+	flat_c.track_half_width = 4.2
+	flat_c.track_width_meters = 8.4
+	flat_c.car_width_meters = TrackGeometry.BASE_CAR_WIDTH_M
+	for k in range(201):
+		var s := SimTypes.TrackSampleData.new()
+		s.s = float(k) * 2.0
+		s.pos = Vector3(0.0, 4.0, s.s)
+		s.tangent = Vector3(0.0, 0.0, 1.0)
+		s.normal = Vector3(0.0, 1.0, 0.0)
+		s.right = Vector3(-1.0, 0.0, 0.0)
+		s.half_width = 4.2
+		flat_c.samples.append(s)
+
+	var chaser := StartingGrid.GridRacerState.new()
+	chaser.id = "chaser"; chaser.role_id = "racer"
+	chaser.s = 40.0; chaser.lateral = 0.0; chaser.speed = 26.0
+	chaser.ai_aggression = 0.7; chaser.ai_preferred_line = 0.0
+	var slow := StartingGrid.GridRacerState.new()
+	slow.id = "slow"; slow.role_id = "racer"
+	slow.s = 45.0; slow.lateral = 0.0; slow.speed = 21.0
+	var pass_pack: Array = [chaser, slow]
+	var pass_sp := SpatialIndex.build_track_spatial_index(pass_pack)
+	AiTactics.compute_input_into(chaser, flat_c, pass_pack, 1.0 / 60.0, pass_sp, inp)
+	assert_fn.call(
+		chaser.ai_overtake_side != 0 and chaser.ai_overtake_commit_timer > 0.0 and inp.tuck and absf(inp.steer) > 0.1,
+		"AiRoleRacer commits to overtake side with hysteresis and tucks (side=%d t=%.2f steer=%.3f)" % [chaser.ai_overtake_side, chaser.ai_overtake_commit_timer, inp.steer]
+	)
+
+	# 3. Side-by-side racing room: two overlapped racers hold space without steering into each other.
+	var left_r := StartingGrid.GridRacerState.new()
+	left_r.id = "left-r"; left_r.role_id = "racer"
+	left_r.s = 60.0; left_r.lateral = -0.45; left_r.speed = 24.0
+	left_r.ai_preferred_line = 0.8 # wants right, but right_r is alongside
+	var right_r := StartingGrid.GridRacerState.new()
+	right_r.id = "right-r"; right_r.role_id = "racer"
+	right_r.s = 60.4; right_r.lateral = 0.45; right_r.speed = 24.0
+	right_r.ai_preferred_line = -0.8 # wants left, but left_r is alongside
+	var sbs_pack: Array = [left_r, right_r]
+	var sbs_sp := SpatialIndex.build_track_spatial_index(sbs_pack)
+	var inp_l := SimTypes.ControlInputData.new()
+	var inp_r := SimTypes.ControlInputData.new()
+	AiTactics.compute_input_into(left_r, flat_c, sbs_pack, 1.0 / 60.0, sbs_sp, inp_l)
+	AiTactics.compute_input_into(right_r, flat_c, sbs_pack, 1.0 / 60.0, sbs_sp, inp_r)
+	assert_fn.call(
+		inp_l.steer <= 0.05 and inp_r.steer >= -0.05,
+		"Side-by-side racers respect wheel-to-wheel room (steerL=%.3f steerR=%.3f)" % [inp_l.steer, inp_r.steer]
+	)
+
+	# 4. show-solo cleanliness: carves corners without triggering overtake commitment.
+	var solo := StartingGrid.GridRacerState.new()
+	solo.id = "solo-1"; solo.role_id = "show-solo"
+	solo.s = 40.0; solo.lateral = 0.0; solo.speed = 26.0
+	var solo_pack: Array = [solo, slow]
+	AiTactics.compute_input_into(solo, flat_c, solo_pack, 1.0 / 60.0, SpatialIndex.build_track_spatial_index(solo_pack), inp)
+	assert_fn.call(
+		solo.ai_overtake_side == 0 and solo.ai_overtake_commit_timer == 0.0,
+		"show-solo never commits to overtaking"
+	)
+	solo.s = 30.0; solo.lateral = -2.2
+	AiTactics.compute_input_into(solo, curve_c, [solo], 1.0 / 60.0, null, inp)
+	assert_fn.call(
+		inp.steer > 0.05,
+		"show-solo still carves smoothly toward inside apex (steer=%.3f)" % inp.steer
+	)
+
+	# 5. 6-car Pack Race simulation on clean flow track (12s) produces real spread & overtakes.
+	var flow_cfg := TrackPresets.get_fallback_custom_track()
+	flow_cfg.narrowings = 0
+	flow_cfg.holes = 0
+	flow_cfg.broken_track = 0
+	flow_cfg.length_meters = 520
+	var flow_course := TrackGenerator.generate_course("flow", flow_cfg, 6, 70707, 0)
+	var cfg := PhysicsConfig.sanitize_existing(PhysicsConfig.clone_config(PhysicsConfig.get_default_config()))
+	cfg.prevent_fall_off_track = true
+	var racers := StartingGrid.create_starting_grid(flow_course, CarPresets.default_player_car(), 6, true, DeterministicRng.new(70707))
+	for r_base in racers:
+		var gr := r_base as StartingGrid.GridRacerState
+		gr.role_id = "racer"
+		gr.waiting_to_start = false
+	var sc := RigidBody.PhysicsScratch.new()
+	var sp := SpatialIndex.create_track_spatial_index(16)
+	var ai_inp := SimTypes.ControlInputData.new()
+	var nans: int = 0
+	var stalls: int = 0
+	var falls: int = 0
+	var lat_spread_sum: float = 0.0
+	var lat_spread_n: int = 0
+	var overtakes: int = 0
+	var prev_s := PackedFloat32Array()
+	prev_s.resize(racers.size())
+	for i in range(racers.size()):
+		prev_s[i] = racers[i].s
+	const DT_SIM: float = 1.0 / 60.0
+	for tick in range(60 * 12):
+		var t: float = float(tick) * DT_SIM
+		var grid: Array[StartingGrid.GridRacerState] = sc.sync_grid_racers(racers)
+		sc.grid_ready = true
+		sp = SpatialIndex.build_track_spatial_index(racers, sp, grid, 0.0)
+		var min_lat: float = INF
+		var max_lat: float = -INF
+		for i in range(grid.size()):
+			var gr := grid[i]
+			if gr.finished:
+				continue
+			AiTactics.compute_input_into(gr, flow_course, racers, DT_SIM, sp, ai_inp)
+			TrackPhysics.step_grid_racer_physics(gr, flow_course, ai_inp, racers, DT_SIM, t, true, cfg, sp, i, sc)
+			if not is_finite(gr.s) or not is_finite(gr.lateral) or not is_finite(gr.speed):
+				nans += 1
+				continue
+			if gr.in_ocean:
+				falls += 1
+			if tick > 120 and gr.speed < 2.5 and not gr.finished:
+				stalls += 1
+			min_lat = minf(min_lat, gr.lateral)
+			max_lat = maxf(max_lat, gr.lateral)
+		Collisions.resolve_pack_collisions(racers, cfg, sp, sc, null, null, null, null, flow_course)
+		if is_finite(min_lat) and is_finite(max_lat):
+			lat_spread_sum += (max_lat - min_lat)
+			lat_spread_n += 1
+		if tick > 0:
+			for i in range(grid.size()):
+				for j in range(i + 1, grid.size()):
+					var pd: float = prev_s[i] - prev_s[j]
+					var cd: float = grid[i].s - grid[j].s
+					if (pd > 0.0 and cd < 0.0) or (pd < 0.0 and cd > 0.0):
+						overtakes += 1
+		for i in range(grid.size()):
+			prev_s[i] = grid[i].s
+		sc.grid_ready = false
+	var mean_lat_spread: float = lat_spread_sum / float(lat_spread_n) if lat_spread_n > 0 else 0.0
+	assert_fn.call(nans == 0, "6-car Pack Race has zero NaNs (got %d)" % nans)
+	assert_fn.call(stalls == 0, "6-car Pack Race has zero stalls (got %d)" % stalls)
+	assert_fn.call(falls == 0, "6-car clean Pack Race has zero falls (got %d)" % falls)
+	assert_fn.call(mean_lat_spread > 1.2, "6-car Pack Race uses width naturally (mean_lat_spread=%.2fm)" % mean_lat_spread)
+	assert_fn.call(overtakes >= 2, "6-car Pack Race generates real overtakes (got %d)" % overtakes)
+
+	# 6. Hazard individuality: cautious driver spots hazards much earlier than aggressive driver
+	#    and does not slam brakes 30m out from a hole.
+	var haz_c := SimTypes.TrackCourseData.new()
+	haz_c.total_length = 240.0
+	haz_c.track_half_width = 4.2
+	haz_c.track_width_meters = 8.4
+	haz_c.car_width_meters = TrackGeometry.BASE_CAR_WIDTH_M
+	for k in range(121):
+		var hs := SimTypes.TrackSampleData.new()
+		hs.s = float(k) * 2.0
+		hs.pos = Vector3(0.0, 4.0, hs.s)
+		hs.tangent = Vector3(0.0, 0.0, 1.0)
+		hs.normal = Vector3(0.0, 1.0, 0.0)
+		hs.right = Vector3(-1.0, 0.0, 0.0)
+		hs.half_width = 4.2
+		haz_c.samples.append(hs)
+	var mid_h := SimTypes.TrackHazardData.new()
+	mid_h.kind = "hole"; mid_h.s_start = 60.0; mid_h.s_end = 70.0
+	mid_h.lat_left = -1.6; mid_h.lat_right = 1.6; mid_h.severity = 0.9
+	haz_c.hazards.append(mid_h)
+	var cautious := StartingGrid.GridRacerState.new()
+	cautious.id = "cautious"; cautious.role_id = "racer"
+	cautious.s = 30.0; cautious.lateral = 0.0; cautious.speed = 24.0
+	cautious.ai_aggression = 0.10; cautious.ai_skill = 0.99
+	var agg := StartingGrid.GridRacerState.new()
+	agg.id = "agg"; agg.role_id = "racer"
+	agg.s = 30.0; agg.lateral = 0.0; agg.speed = 24.0
+	agg.ai_aggression = 0.95; agg.ai_skill = 0.90
+	var ctx_c := AiContext.new()
+	var ctx_a := AiContext.new()
+	ctx_c.populate(cautious, haz_c, [cautious], 1.0 / 60.0, null)
+	ctx_a.populate(agg, haz_c, [agg], 1.0 / 60.0, null)
+	assert_fn.call(
+		ctx_c.look_dist > ctx_a.look_dist + 12.0,
+		"Cautious driver spots hazards much earlier than aggressive driver (%.1fm vs %.1fm)" % [ctx_c.look_dist, ctx_a.look_dist]
+	)
+	AiTactics.compute_input_into(cautious, haz_c, [cautious], 1.0 / 60.0, null, inp)
+	assert_fn.call(
+		not inp.brake and absf(inp.steer) > 0.05,
+		"Cautious driver glides smoothly around hole 30m ahead without slamming brakes (steer=%.3f brake=%s)" % [inp.steer, str(inp.brake)]
+	)
+
+	# 7. Live 6-car Pursuit on clean flow track (prevent_fall_off_track=true): real PITs, on-track busts, low allyHit.
+	var pursuit_cfg := TrackPresets.get_fallback_custom_track()
+	pursuit_cfg.narrowings = 0
+	pursuit_cfg.holes = 0
+	pursuit_cfg.broken_track = 0
+	pursuit_cfg.length_meters = 580
+	var pursuit_course := TrackGenerator.generate_course("flow", pursuit_cfg, 6, 424242, 0)
+	var p_phys := PhysicsConfig.sanitize_existing(PhysicsConfig.clone_config(PhysicsConfig.get_default_config()))
+	p_phys.prevent_fall_off_track = true
+	var p_rule := BuiltinRuleSets.PursuitRuleSet.new()
+	var p_racers := StartingGrid.create_starting_grid(pursuit_course, CarPresets.default_player_car(), 6, true, DeterministicRng.new(424242))
+	p_rule.prepare_grid(p_racers, pursuit_course, {})
+	var p_sim := SimulationStep.new()
+	var p_params := SimulationStep.SubStepParams.new()
+	p_params.racers = p_racers
+	p_params.course = pursuit_course
+	p_params.physics_config = p_phys
+	p_params.auto_pilot = true
+	p_params.rule_set = p_rule
+	p_params.rule_config = {}
+	p_params.sub_dt = 1.0 / 120.0
+	var pit_spins: int = 0
+	var ally_close: int = 0
+	var prev_spin := PackedByteArray()
+	prev_spin.resize(p_racers.size())
+	for tick in range(120 * 16):
+		p_params.race_time = float(tick + 1) * p_params.sub_dt
+		p_sim.step_sub_step(p_params)
+		for i in range(p_racers.size()):
+			var gr := p_racers[i] as StartingGrid.GridRacerState
+			var spinning: bool = gr.spin_out_timer > 0.05
+			if spinning and prev_spin[i] == 0:
+				pit_spins += 1
+			prev_spin[i] = 1 if spinning else 0
+		for i in range(p_racers.size()):
+			var a := p_racers[i] as StartingGrid.GridRacerState
+			if not RuleTypes.is_pursuer_role(a.role_id) or a.in_ocean or a.airborne:
+				continue
+			for j in range(i + 1, p_racers.size()):
+				var b := p_racers[j] as StartingGrid.GridRacerState
+				if not RuleTypes.are_pursuer_teammates(a, b) or b.in_ocean or b.airborne:
+					continue
+				if absf(a.s - b.s) < 1.8 and absf(a.lateral - b.lateral) < 0.72:
+					ally_close += 1
+	var busted_count: int = 0
+	for i in range(p_racers.size()):
+		var gr := p_racers[i] as StartingGrid.GridRacerState
+		if gr.eliminated and gr.elimination_reason == "busted":
+			busted_count += 1
+	assert_fn.call(pit_spins >= 1, "Live Pursuit triggers real PIT spin-outs (got %d)" % pit_spins)
+	assert_fn.call(busted_count >= 1, "Live Pursuit busts evaders on track without falling (got %d)" % busted_count)
+	assert_fn.call(ally_close < 20, "Live Pursuit minimizes cop-on-cop overlaps (ally_close=%d)" % ally_close)
 

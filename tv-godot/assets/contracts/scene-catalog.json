@@ -16,14 +16,14 @@
       "downforce": 0.5,
       "crestGrip": 24,
       "lateralDamping": 2,
-      "sideSlideScale": 0,
+      "sideSlideScale": 0.36,
       "edgeAvoidance": 0.75,
       "bounceRestitution": 0.09,
       "angularDamping": 1.6,
       "flipPrevention": 0.5,
       "railVaultThreshold": 12.5,
       "preventFallOffTrack": true,
-      "rubberBanding": 0.9,
+      "rubberBanding": 0.55,
       "minCarSpeed": 12.5
     },
     "visuals": {
@@ -561,16 +561,16 @@
       "autoCameraBias": { "chase": 1.35, "tv": 1.15, "flyby": 1.1 },
       "hud": ["group-status", "standard"],
       "defaultRuleConfig": {
-        "bustPinSec": 1.8
+        "bustPinSec": 1.1
       },
       "tunables": [
         {
           "key": "bustPinSec",
           "label": "Bust Pin Time",
           "type": "float",
-          "min": 1.0,
+          "min": 0.6,
           "max": 4.0,
-          "default": 1.8
+          "default": 1.1
         }
       ]
     }
@@ -808,7 +808,7 @@
     {
       "id": "racer",
       "label": "Racer",
-      "description": "Balanced clean racing line with steady speed.",
+      "description": "Individual racing AI with apex lines, slipstream drafting, and overtaking.",
       "aliases": ["neutral"]
     },
     {

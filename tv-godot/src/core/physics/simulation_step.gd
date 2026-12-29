@@ -637,6 +637,112 @@ static func _step_simulation_core(
 				any_respawned = true
 			if has_events:
 				_record_racer_events(r, i, buf)
+	elif ai_cache != null:
+		for i in range(n):
+			var r: StartingGrid.GridRacerState = grid[i]
+			if r == null or r.waiting_to_start:
+				continue
+			active_count += 1
+			var is_show_solo: bool = params.is_show_mode and r == active_show_car
+			var is_manually_driven: bool = (
+				not params.auto_pilot
+				and not params.is_demo
+				and (is_show_solo if params.is_show_mode else r.is_player)
+			)
+			var w_in: SimTypes.ControlInputData = ai_cache._worker_inputs[i]
+			if is_manually_driven:
+				w_in.steer = manual_drive.steer
+				w_in.throttle = manual_drive.throttle
+				w_in.air_pitch = manual_drive.air_pitch
+				w_in.tuck = manual_drive.tuck
+				w_in.brake = manual_drive.brake
+				if params.drive_mode == "simple" or params.drive_mode == "expert":
+					w_in.drive_mode = params.drive_mode
+				elif manual_drive.drive_mode == "auto":
+					w_in.drive_mode = "simple"
+				else:
+					w_in.drive_mode = manual_drive.drive_mode
+			else:
+				var divider: int = maxi(1, params.ai_tick_divider)
+				var refresh_ai: bool = (divider <= 1) or (((ai_cache._ai_tick_counter + i) % divider) == 0)
+				if refresh_ai or ai_cache._ai_cached_valid[i] == 0 or r.just_respawned:
+					Driver.compute_auto_pilot_input_into(
+						r, course, racers, params.sub_dt, spatial_idx, w_in
+					)
+					_apply_pre_exit_staging_steer(r, i, course, rule_ctx, w_in)
+					ai_cache._ai_cached_steer[i] = w_in.steer
+					ai_cache._ai_cached_tuck[i] = 1 if w_in.tuck else 0
+					ai_cache._ai_cached_brake[i] = 1 if w_in.brake else 0
+					ai_cache._ai_cached_valid[i] = 1
+				else:
+					w_in.steer = ai_cache._ai_cached_steer[i]
+					w_in.tuck = ai_cache._ai_cached_tuck[i] != 0
+					w_in.brake = ai_cache._ai_cached_brake[i] != 0
+					w_in.throttle = 0.0
+					w_in.air_pitch = 0.0
+					w_in.drive_mode = "auto"
+
+		for i in range(n):
+			var r: StartingGrid.GridRacerState = grid[i]
+			if r == null or r.waiting_to_start:
+				continue
+			var is_show_solo: bool = params.is_show_mode and r == active_show_car
+			var active_mod: RuleTypes.PhysicsModifierData = null
+			if rule_set != null and mod_scratch != null:
+				mod_scratch.reset()
+				rule_set.resolve_racer_modifiers(r, rule_ctx, mod_scratch)
+				active_mod = mod_scratch
+			if is_show_solo:
+				solo_racers[0] = r
+				if finale_ctx != null:
+					finale_ctx.race_time = params.show_car_elapsed
+				TrackPhysics.step_grid_racer_physics(
+					r,
+					course,
+					ai_cache._worker_inputs[i],
+					solo_racers,
+					params.sub_dt,
+					params.show_car_elapsed,
+					true,
+					cfg,
+					null,
+					-1,
+					sc,
+					active_mod,
+					finale_ctrl,
+					finale_ctx
+				)
+			else:
+				if finale_ctx != null:
+					finale_ctx.race_time = params.race_time
+				TrackPhysics.step_grid_racer_physics(
+					r,
+					course,
+					ai_cache._worker_inputs[i],
+					racers,
+					params.sub_dt,
+					params.race_time,
+					true,
+					cfg,
+					spatial_idx,
+					i,
+					sc,
+					active_mod,
+					finale_ctrl,
+					finale_ctx
+				)
+			if rule_set != null:
+				if r.just_completed_lap:
+					rule_set.on_lap_completed(r, r.lap, rule_ctx)
+					if r.finished and r.on_finale_spur and (course.finale_spur == null or course.finale_spur.samples.is_empty()):
+						if finale_ctrl != null and r.post_finale_mode == FinaleTypes.POST_NONE:
+							finale_ctrl.on_racer_cross_finale(r, finale_ctx)
+				if r.just_splashed_ocean:
+					rule_set.on_racer_out_of_bounds(r, rule_ctx)
+			if r.just_respawned:
+				any_respawned = true
+			if has_events:
+				_record_racer_events(r, i, buf)
 	else:
 		for i in range(n):
 			var r: StartingGrid.GridRacerState = grid[i]

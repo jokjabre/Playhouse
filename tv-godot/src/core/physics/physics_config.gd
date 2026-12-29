@@ -78,13 +78,13 @@ static func sanitize_existing(cfg: SceneTypes.PhysicsConfigData) -> SceneTypes.P
 	out.downforce = _clamp_finite(out.downforce, 0.5, 0.0, 2.5)
 	out.crest_grip = _clamp_finite(out.crest_grip, 24.0, 0.0, 25.0)
 	out.lateral_damping = _clamp_finite(out.lateral_damping, 2.0, 0.2, 3.0)
-	out.side_slide_scale = _clamp_finite(out.side_slide_scale, 0.0, 0.0, 1.0)
+	out.side_slide_scale = _clamp_finite(out.side_slide_scale, 0.36, 0.0, 1.0)
 	out.edge_avoidance = _clamp_finite(out.edge_avoidance, 0.75, 0.0, 1.5)
 	out.bounce_restitution = _clamp_finite(out.bounce_restitution, 0.09, 0.05, 0.85)
 	out.angular_damping = _clamp_finite(out.angular_damping, 1.6, 0.1, 2.5)
 	out.flip_prevention = _clamp_finite(out.flip_prevention, 0.5, 0.0, 1.0)
 	out.rail_vault_threshold = _clamp_finite(out.rail_vault_threshold, 12.5, 5.0, 25.0)
-	out.rubber_banding = _clamp_finite(out.rubber_banding, 0.9, 0.0, 1.0)
+	out.rubber_banding = _clamp_finite(out.rubber_banding, 0.55, 0.0, 1.0)
 	out.min_car_speed = _clamp_finite(out.min_car_speed, 12.5, 0.0, 18.0)
 	return out
 
