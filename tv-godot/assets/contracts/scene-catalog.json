@@ -151,7 +151,7 @@
         "supports-tinting",
         "supports-clear"
       ],
-      "supportedHazards": ["open_edge", "booster_gate", "oil_slick"],
+      "supportedHazards": ["open_edge", "booster_gate", "oil_slick", "sweeper_gate"],
       "allowedTopologies": "any",
       "allowedTrackStyles": "any",
       "allowedWidths": "any",

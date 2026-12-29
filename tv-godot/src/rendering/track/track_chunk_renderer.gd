@@ -261,6 +261,7 @@ var _course: SimTypes.TrackCourseData = null
 var _blueprint: LocationBlueprint.LocationSpatialBlueprint = null
 var _rail_height_m: float = 0.36
 var _elapsed: float = 0.0
+var _last_sim_time: float = 0.0
 var _cached_prop_hw: float = -1.0
 var _cached_open_water: bool = false
 var _quality_profile: RenderQualityProfile = null
@@ -603,15 +604,40 @@ func step_barrier_effects(dt: float) -> void:
 		_active_provider.step_barrier_effects(maxf(0.0, dt))
 
 
-func update_visuals(dt: float, _sim_scale: float = 1.0) -> void:
+func update_visuals(dt: float, _sim_scale: float = 1.0, sim_time: float = -1.0) -> void:
 	if _active_provider == null:
 		return
 	if dt > 0.0:
 		_drain_pending_chunk_budget(1)
 	var safe_dt: float = maxf(0.0, dt)
 	_elapsed += safe_dt
+	_last_sim_time = sim_time if sim_time >= 0.0 else _elapsed
 	_active_provider.update_animated(_elapsed)
 	_active_provider.step_barrier_effects(safe_dt)
+	_update_sweeper_arms(_last_sim_time)
+
+
+func compute_sweeper_arm_transform(idx: int, sim_time: float) -> Transform3D:
+	var layer: _PropLayer = _prop_layers.get(ToyPlasticTrackProvider.LAYER_SWEEPER_ARMS, null)
+	if layer == null or idx < 0 or idx >= layer.active_count or idx >= layer.customs.size():
+		return Transform3D.IDENTITY
+	var base_xf: Transform3D = layer.xforms[idx]
+	var meta: Color = layer.customs[idx]
+	var lat: float = SweeperGateHazard.compute_center_lat(meta.r, meta.g, meta.b, sim_time)
+	# base_xf.basis.x == -smp.right, so -base_xf.basis.x shifts along +smp.right.
+	var shifted_origin: Vector3 = base_xf.origin - base_xf.basis.x * lat
+	var arm_basis := Basis(base_xf.basis.x * meta.a, base_xf.basis.y, base_xf.basis.z)
+	return Transform3D(arm_basis, shifted_origin)
+
+
+func _update_sweeper_arms(sim_time: float) -> void:
+	var layer: _PropLayer = _prop_layers.get(ToyPlasticTrackProvider.LAYER_SWEEPER_ARMS, null)
+	if layer == null or layer.mm == null or layer.active_count <= 0:
+		return
+	var mm: MultiMesh = layer.mm
+	var count: int = mini(layer.active_count, layer.customs.size())
+	for i in range(count):
+		mm.set_instance_transform(i, compute_sweeper_arm_transform(i, sim_time))
 
 
 func _clear_course_chunks() -> void:
@@ -625,6 +651,7 @@ func _clear_course_chunks() -> void:
 	for layer in _all_layers:
 		layer.clear()
 	_elapsed = 0.0
+	_last_sim_time = 0.0
 
 
 func _hide_all_persistent_nodes() -> void:
@@ -804,6 +831,8 @@ func _apply_prop_batches(
 			continue
 		var layer := _prop_layers[layer_id]
 		layer.add_instances(chunk_id, batch.transforms, batch.colors, batch.custom_data)
+	if props_by_layer.has(ToyPlasticTrackProvider.LAYER_SWEEPER_ARMS):
+		_update_sweeper_arms(_last_sim_time)
 
 
 func _acquire_pooled_mesh_inst(pool: Array[MeshInstance3D], prefix: String) -> MeshInstance3D:

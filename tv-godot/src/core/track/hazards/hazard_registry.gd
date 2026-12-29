@@ -14,6 +14,7 @@ static func _ensure_initialized() -> void:
 	register(OpenEdgeHazard.new())
 	register(BoosterGateHazard.new())
 	register(OilSlickHazard.new())
+	register(SweeperGateHazard.new())
 
 
 static func register(def: HazardDef) -> void:

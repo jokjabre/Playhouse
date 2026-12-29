@@ -87,7 +87,8 @@ static func compute_input_into(
 	all_racers: Array,
 	dt: float,
 	spatial_index: SpatialIndex.TrackSpatialIndex,
-	out_input: SimTypes.ControlInputData
+	out_input: SimTypes.ControlInputData,
+	sim_time: float = 0.0
 ) -> SimTypes.ControlInputData:
 	_ensure_initialized()
 	var res := out_input if out_input != null else SimTypes.ControlInputData.new()
@@ -111,7 +112,7 @@ static func compute_input_into(
 		if gr.ai_overtake_commit_timer <= 0.0:
 			gr.ai_overtake_side = 0
 
-	_ctx.populate(gr, course, all_racers, dt, spatial_index)
+	_ctx.populate(gr, course, all_racers, dt, spatial_index, sim_time)
 
 	# Layer 1: Survival (cutouts & road narrowings). Zero mixing with tactics.
 	if AiSurvival.apply_override(_ctx, res):

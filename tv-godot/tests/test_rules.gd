@@ -1273,3 +1273,47 @@ func _test_ai_racer_lines_and_overtaking(assert_fn: Callable) -> void:
 		"Open-edge survival overrides left oil_slick escape toward right side (steer=%.3f)" % os_inp.steer
 	)
 
+	# 10. Sweeper arrival-time gap splitting: two cars arriving half a period apart split opposite ways.
+	var sw_course := SimTypes.TrackCourseData.new()
+	sw_course.total_length = 90.0
+	sw_course.track_half_width = 3.5
+	sw_course.track_width_meters = 7.0
+	for k in range(46):
+		var ss := SimTypes.TrackSampleData.new()
+		ss.s = float(k) * 2.0
+		ss.pos = Vector3(0.0, 6.0, ss.s)
+		ss.tangent = Vector3(0.0, 0.0, 1.0)
+		ss.normal = Vector3(0.0, 1.0, 0.0)
+		ss.right = Vector3(-1.0, 0.0, 0.0)
+		ss.half_width = 3.5
+		sw_course.samples.append(ss)
+	var sw_hz := SimTypes.TrackHazardData.new()
+	sw_hz.kind = SweeperGateHazard.KIND
+	sw_hz.s_start = 30.0
+	sw_hz.s_end = 31.15
+	sw_hz.lat_left = -3.38
+	sw_hz.lat_right = 3.38
+	sw_hz.severity = 0.6
+	sw_hz.phase = 0.0
+	sw_course.hazards.append(sw_hz)
+
+	var sw_racer := StartingGrid.create_starting_grid(sw_course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	sw_racer.waiting_to_start = false
+	sw_racer.role_id = "racer"
+	sw_racer.s = 10.0
+	sw_racer.speed = 20.0
+	sw_racer.lateral = 0.0
+	sw_racer.ai_skill = 1.0
+	var sw_fr: float = SweeperGateHazard.get_freq(sw_hz)
+	var travel_t: float = 20.0 / 20.0
+	var sim_block_right: float = asin(0.35) / sw_fr - travel_t
+	var sim_block_left: float = asin(-0.35) / sw_fr - travel_t
+	var sw_inp_r := SimTypes.ControlInputData.new()
+	var sw_inp_l := SimTypes.ControlInputData.new()
+	AiTactics.compute_input_into(sw_racer, sw_course, [sw_racer], 1.0 / 60.0, null, sw_inp_r, sim_block_right)
+	AiTactics.compute_input_into(sw_racer, sw_course, [sw_racer], 1.0 / 60.0, null, sw_inp_l, sim_block_left)
+	assert_fn.call(
+		sw_inp_r.steer < -0.05 and sw_inp_l.steer > 0.05,
+		"Sweeper arrival-time prediction splits cars left/right (block_right=%.3f block_left=%.3f)" % [sw_inp_r.steer, sw_inp_l.steer]
+	)
+

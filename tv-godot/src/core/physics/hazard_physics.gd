@@ -18,6 +18,7 @@ static func _ensure_defaults() -> void:
 	_defaults_registered = true
 	register_effect(BoosterGateHazard.KIND, Callable(HazardPhysics, &"_apply_booster_gate_effect"))
 	register_effect(OilSlickHazard.KIND, Callable(HazardPhysics, &"_apply_oil_slick_effect"))
+	register_effect(SweeperGateHazard.KIND, Callable(HazardPhysics, &"_apply_sweeper_gate_effect"))
 
 
 static func register_effect(kind: String, handler: Callable) -> void:
@@ -43,7 +44,8 @@ static func evaluate_racer_hazards(
 	course: SimTypes.TrackCourseData,
 	sample: SimTypes.TrackSampleData,
 	input: SimTypes.ControlInputData,
-	dt: float
+	dt: float,
+	sim_time: float = 0.0
 ) -> int:
 	_ensure_defaults()
 	if sample.is_gap or sample.is_loop or course.hazards.is_empty():
@@ -80,7 +82,7 @@ static func evaluate_racer_hazards(
 
 	# Dispatch any custom registered non-cutout hazard effects (e.g. future oil slick, boost pad, rumble strip).
 	if not _effect_handlers.is_empty():
-		_dispatch_custom_effects(racer, course.hazards, h_flat_lat, h_left_lat, h_right_lat, dt)
+		_dispatch_custom_effects(racer, course.hazards, h_flat_lat, h_left_lat, h_right_lat, dt, sim_time)
 
 	return -2
 
@@ -91,7 +93,8 @@ static func _dispatch_custom_effects(
 	flat_lat: float,
 	left_lat: float,
 	right_lat: float,
-	dt: float
+	dt: float,
+	sim_time: float = 0.0
 ) -> void:
 	for h in hazards:
 		if h.s_end < racer.s:
@@ -114,7 +117,7 @@ static func _dispatch_custom_effects(
 			hit = true
 			bias = 1.0
 		if hit:
-			fn.call(racer, h, flat_lat, dt, bias)
+			fn.call(racer, h, flat_lat, dt, bias, sim_time)
 
 
 static func _apply_booster_gate_effect(
@@ -122,7 +125,8 @@ static func _apply_booster_gate_effect(
 	hazard: SimTypes.TrackHazardData,
 	flat_lat: float,
 	_dt: float,
-	_wheel_bias: float
+	_wheel_bias: float,
+	_sim_time: float = 0.0
 ) -> void:
 	if racer.booster_cooldown > 0.0 or racer.finished or racer.eliminated or racer.airborne:
 		return
@@ -144,7 +148,8 @@ static func _apply_oil_slick_effect(
 	hazard: SimTypes.TrackHazardData,
 	_flat_lat: float,
 	_dt: float,
-	wheel_bias: float
+	wheel_bias: float,
+	_sim_time: float = 0.0
 ) -> void:
 	if racer.finished or racer.eliminated or racer.airborne:
 		return
@@ -166,6 +171,34 @@ static func _apply_oil_slick_effect(
 	racer.speed *= lerpf(0.95, 0.91, sev)
 	racer.slip_intensity = maxf(racer.slip_intensity, 0.92)
 	racer.just_oil_slipped = clampf(sev * 1.1, 0.65, 1.30)
+
+
+static func _apply_sweeper_gate_effect(
+	racer: StartingGrid.GridRacerState,
+	hazard: SimTypes.TrackHazardData,
+	flat_lat: float,
+	_dt: float,
+	_wheel_bias: float,
+	sim_time: float = 0.0
+) -> void:
+	if racer.sweeper_cooldown > 0.0 or racer.finished or racer.eliminated or racer.airborne:
+		return
+	var arm_span := SweeperGateHazard.get_arm_span_at(hazard, sim_time)
+	if flat_lat + WHEEL_HALF_TRACK < arm_span.x or flat_lat - WHEEL_HALF_TRACK > arm_span.y:
+		return
+	var c_lat: float = (arm_span.x + arm_span.y) * 0.5
+	var arm_vel: float = SweeperGateHazard.get_velocity_lat_at(hazard, sim_time)
+	var punt_dir: float = signf(arm_vel) if absf(arm_vel) > 0.6 else (1.0 if flat_lat >= c_lat else -1.0)
+	var sev: float = clampf(hazard.severity, 0.25, 1.0)
+	racer.lateral_vel += punt_dir * lerpf(5.8, 8.2, sev)
+	racer.yaw_vel += punt_dir * lerpf(4.8, 7.2, sev)
+	racer.roll_vel -= punt_dir * 2.4
+	racer.spin_out_timer = maxf(racer.spin_out_timer, 0.42)
+	racer.speed = maxf(10.0, racer.speed * 0.84)
+	racer.sweeper_cooldown = 0.75
+	racer.just_sweeper_hit = clampf(0.85 + 0.45 * sev, 0.75, 1.35)
+	racer.sweeper_hit_fx = maxf(racer.sweeper_hit_fx, racer.just_sweeper_hit)
+	racer.sweeper_hit_dir = punt_dir
 
 
 static func _apply_overhang_drop_lean(

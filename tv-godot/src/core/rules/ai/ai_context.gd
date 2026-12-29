@@ -8,6 +8,7 @@ var racer: StartingGrid.GridRacerState = null
 var course: SimTypes.TrackCourseData = null
 var all_racers: Array = []
 var dt: float = 0.0
+var sim_time: float = 0.0
 var spatial_index: SpatialIndex.TrackSpatialIndex = null
 var loop_len: float = 0.0
 var look_dist: float = 18.0
@@ -20,12 +21,14 @@ func populate(
 	p_course: SimTypes.TrackCourseData,
 	p_all_racers: Array,
 	p_dt: float,
-	p_spatial_index: SpatialIndex.TrackSpatialIndex
+	p_spatial_index: SpatialIndex.TrackSpatialIndex,
+	p_sim_time: float = 0.0
 ) -> void:
 	racer = p_racer
 	course = p_course
 	all_racers = p_all_racers
 	dt = p_dt
+	sim_time = p_sim_time
 	spatial_index = p_spatial_index
 	if spatial_index != null:
 		loop_len = spatial_index.loop_length

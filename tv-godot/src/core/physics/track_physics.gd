@@ -613,6 +613,7 @@ static func step_grid_racer_physics(
 	racer.just_landed_impact = 0.0
 	racer.just_boosted = 0.0
 	racer.just_oil_slipped = 0.0
+	racer.just_sweeper_hit = 0.0
 	racer.just_splashed = false
 	racer.just_splashed_ocean = false
 	racer.just_respawned = false
@@ -696,7 +697,8 @@ static func step_grid_racer_physics(
 	racer.booster_fx_timer = maxf(0.0, racer.booster_fx_timer - dt)
 	racer.slick_timer = maxf(0.0, racer.slick_timer - dt)
 	racer.slick_cooldown = maxf(0.0, racer.slick_cooldown - dt)
-	var hazard_tip_side: int = HazardPhysics.evaluate_racer_hazards(racer, course, sample, input, dt)
+	racer.sweeper_cooldown = maxf(0.0, racer.sweeper_cooldown - dt)
+	var hazard_tip_side: int = HazardPhysics.evaluate_racer_hazards(racer, course, sample, input, dt, race_time)
 	var hazard_cutout_hit: bool = hazard_tip_side >= -1
 	var overhang_tip_side: int = hazard_tip_side if hazard_cutout_hit else 0
 

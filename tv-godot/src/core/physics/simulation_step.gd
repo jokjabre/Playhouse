@@ -524,7 +524,7 @@ static func _step_simulation_core(
 				var refresh_ai: bool = (divider <= 1) or (((ai_cache._ai_tick_counter + i) % divider) == 0)
 				if refresh_ai or ai_cache._ai_cached_valid[i] == 0 or r.just_respawned:
 					Driver.compute_auto_pilot_input_into(
-						r, course, racers, params.sub_dt, spatial_idx, w_in
+						r, course, racers, params.sub_dt, spatial_idx, w_in, params.race_time
 					)
 					_apply_pre_exit_staging_steer(r, i, course, rule_ctx, w_in)
 					ai_cache._ai_cached_steer[i] = w_in.steer
@@ -671,7 +671,7 @@ static func _step_simulation_core(
 				var refresh_ai: bool = (divider <= 1) or (((ai_cache._ai_tick_counter + i) % divider) == 0)
 				if refresh_ai or ai_cache._ai_cached_valid[i] == 0 or r.just_respawned:
 					Driver.compute_auto_pilot_input_into(
-						r, course, racers, params.sub_dt, spatial_idx, w_in
+						r, course, racers, params.sub_dt, spatial_idx, w_in, params.race_time
 					)
 					_apply_pre_exit_staging_steer(r, i, course, rule_ctx, w_in)
 					ai_cache._ai_cached_steer[i] = w_in.steer
@@ -773,7 +773,7 @@ static func _step_simulation_core(
 					var refresh_ai: bool = (divider <= 1) or (((ai_cache._ai_tick_counter + i) % divider) == 0)
 					if refresh_ai or ai_cache._ai_cached_valid[i] == 0 or r.just_respawned:
 						input = Driver.compute_auto_pilot_input_into(
-							r, course, racers, params.sub_dt, spatial_idx, ai_input_scratch
+							r, course, racers, params.sub_dt, spatial_idx, ai_input_scratch, params.race_time
 						)
 						_apply_pre_exit_staging_steer(r, i, course, rule_ctx, input)
 						ai_cache._ai_cached_steer[i] = input.steer
@@ -790,7 +790,7 @@ static func _step_simulation_core(
 						input = ai_input_scratch
 				else:
 					input = Driver.compute_auto_pilot_input_into(
-						r, course, racers, params.sub_dt, spatial_idx, ai_input_scratch
+						r, course, racers, params.sub_dt, spatial_idx, ai_input_scratch, params.race_time
 					)
 					_apply_pre_exit_staging_steer(r, i, course, rule_ctx, input)
 

@@ -18,6 +18,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_open_edge_hazards(assert_fn)
 	_test_booster_gate_hazards(assert_fn)
 	_test_oil_slick_hazards(assert_fn)
+	_test_sweeper_gate_hazards(assert_fn)
 	_test_open_and_endless_no_self_overlap(assert_fn)
 
 
@@ -847,6 +848,8 @@ func _test_open_edge_hazards(assert_fn: Callable) -> void:
 			pass
 		elif h.kind == OilSlickHazard.KIND:
 			pass
+		elif h.kind == SweeperGateHazard.KIND:
+			pass
 		else:
 			cnt_unexpected += 1
 		if h.s_start < c1.start_gate_s + 15.5 or h.s_end > c1.total_length - 29.5:
@@ -1053,9 +1056,9 @@ func _test_open_edge_hazards(assert_fn: Callable) -> void:
 
 	var cfg_dis_all := TrackPresets.get_fallback_custom_track()
 	cfg_dis_all.hazards = 10
-	cfg_dis_all.disabled_hazards = PackedStringArray([OpenEdgeHazard.KIND, BoosterGateHazard.KIND, OilSlickHazard.KIND])
+	cfg_dis_all.disabled_hazards = PackedStringArray([OpenEdgeHazard.KIND, BoosterGateHazard.KIND, OilSlickHazard.KIND, SweeperGateHazard.KIND])
 	var c_dis_all := TrackGenerator.generate_course("mixed", cfg_dis_all, 6, 314159, 1)
-	assert_fn.call(c_dis_all.hazards.is_empty(), "disabled_hazards=['open_edge','booster_gate','oil_slick'] suppresses all spawns")
+	assert_fn.call(c_dis_all.hazards.is_empty(), "disabled_hazards suppresses all toy-plastic spawns")
 
 	# 12. Chronological hazard avoidance: never steer across a near open edge to pre-dodge a later one.
 	var seq_course := SimTypes.TrackCourseData.new()
@@ -1352,3 +1355,88 @@ func _test_oil_slick_hazards(assert_fn: Callable) -> void:
 	if oil_surf_idx >= 0:
 		var oil_indices: PackedInt32Array = oil_built.surface_arrays[oil_surf_idx][Mesh.ARRAY_INDEX]
 		assert_fn.call(oil_indices.size() >= 12, "SURFACE_OIL_SLICK has valid triangles (got %d indices)" % oil_indices.size())
+
+
+func _test_sweeper_gate_hazards(assert_fn: Callable) -> void:
+	assert_fn.call(HazardRegistry.has_kind(SweeperGateHazard.KIND), "HazardRegistry exposes sweeper_gate")
+	var def := HazardRegistry.get_def(SweeperGateHazard.KIND)
+	assert_fn.call(def != null, "SweeperGateHazard def is non-null")
+	if def != null:
+		assert_fn.call(def.get_archetype() == "mover", "SweeperGateHazard archetype is mover")
+		assert_fn.call(not def.is_cutout(), "SweeperGateHazard is non-cutout")
+		assert_fn.call(def.get_display_label() == "Sweepers", "SweeperGateHazard label is 'Sweepers'")
+
+	var cfg := TrackPresets.get_fallback_custom_track()
+	cfg.hazards = 10
+	cfg.length_meters = 520
+	var course := TrackGenerator.generate_course("mixed", cfg, 6, 551199, 1)
+	var sweeper_count: int = 0
+	var valid_motion := true
+	var no_overlap := true
+	for i in range(course.hazards.size()):
+		var h := course.hazards[i]
+		if h.kind != SweeperGateHazard.KIND:
+			continue
+		sweeper_count += 1
+		if h.is_cutout():
+			valid_motion = false
+		var c0: float = SweeperGateHazard.get_center_lat_at(h, 0.0)
+		var c1: float = SweeperGateHazard.get_center_lat_at(h, 0.85)
+		if is_equal_approx(c0, c1) or c0 < h.lat_left or c0 > h.lat_right or c1 < h.lat_left or c1 > h.lat_right:
+			valid_motion = false
+		for j in range(course.hazards.size()):
+			if i == j:
+				continue
+			var o := course.hazards[j]
+			if h.s_end >= o.s_start and h.s_start <= o.s_end:
+				no_overlap = false
+	assert_fn.call(sweeper_count > 0, "Lots hazards spawns sweeper_gate hazards (got %d)" % sweeper_count)
+	assert_fn.call(valid_motion, "Every sweeper_gate is non-cutout and oscillates cleanly within its corridor")
+	assert_fn.call(no_overlap, "No sweeper_gate overlaps another hazard")
+
+	# Verify gantry & arm MultiMesh emission + live sim_time animation in TrackChunkRenderer.
+	var sc := SimTypes.TrackCourseData.new()
+	sc.total_length = 60.0
+	sc.track_half_width = 3.5
+	sc.track_width_meters = 7.0
+	for k in range(31):
+		var ss := SimTypes.TrackSampleData.new()
+		ss.s = float(k) * 2.0
+		ss.pos = Vector3(0.0, 6.0, ss.s)
+		ss.tangent = Vector3(0.0, 0.0, 1.0)
+		ss.normal = Vector3(0.0, 1.0, 0.0)
+		ss.right = Vector3(-1.0, 0.0, 0.0)
+		ss.half_width = 3.5
+		sc.samples.append(ss)
+	var sh := SimTypes.TrackHazardData.new()
+	sh.kind = SweeperGateHazard.KIND
+	sh.s_start = 20.0
+	sh.s_end = 20.0 + SweeperGateHazard.SLAB_DEPTH_M
+	sh.lat_left = -3.38
+	sh.lat_right = 3.38
+	sh.severity = 0.65
+	sh.phase = 0.0
+	sc.hazards.append(sh)
+
+	var slice := SimTypes.TrackChunkSliceData.new()
+	slice.s_start = 0.0
+	slice.s_end = 60.0
+	slice.sample_start_index = 0
+	slice.sample_end_index = sc.samples.size() - 1
+	var mats := TrackMaterials.new()
+	var built: TrackRendererProvider.ChunkBuildOutput = ToyPlasticTrackProvider.build_chunk_output(sc, slice, mats, 0.36, null, false)
+	var gantry_batch: TrackRendererProvider.PropBatch = built.get_or_create_batch(ToyPlasticTrackProvider.LAYER_SWEEPER_GANTRIES)
+	var arm_batch: TrackRendererProvider.PropBatch = built.get_or_create_batch(ToyPlasticTrackProvider.LAYER_SWEEPER_ARMS)
+	assert_fn.call(gantry_batch.transforms.size() == 1, "ToyPlasticTrackProvider emits 1 sweeper gantry")
+	assert_fn.call(arm_batch.transforms.size() == 1 and arm_batch.custom_data.size() == 1, "ToyPlasticTrackProvider emits 1 sweeper arm with custom motion metadata")
+
+	var renderer := TrackChunkRenderer.new()
+	renderer.setup_course(sc, null, {}, null, "day")
+	renderer.update_visuals(0.016, 1.0, 0.0)
+	var arm_layer := renderer._prop_layers.get(ToyPlasticTrackProvider.LAYER_SWEEPER_ARMS, null) as TrackChunkRenderer._PropLayer
+	if arm_layer != null and arm_layer.mm != null and arm_layer.active_count > 0:
+		var x0: float = renderer.compute_sweeper_arm_transform(0, 0.0).origin.x
+		var x1: float = renderer.compute_sweeper_arm_transform(0, 0.75).origin.x
+		assert_fn.call(absf(x1 - x0) > 0.25, "TrackChunkRenderer animates sweeper arm transform across sim_time (x0=%.3f x1=%.3f)" % [x0, x1])
+	renderer.teardown()
+	renderer.free()

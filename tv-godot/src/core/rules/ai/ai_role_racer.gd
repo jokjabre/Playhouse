@@ -294,6 +294,12 @@ static func _evaluate_racer(
 	# 4c. Personality-varied oil_slick routing (runs before side-by-side pack pushing)
 	target_lat = _try_route_around_oil_slick(ctx, target_lat, safe_lo, safe_hi, car_scale)
 
+	# 4d. Arrival-time gap prediction around oscillating sweeper_gate bumpers
+	var sw_res := _try_dodge_sweeper_gate(ctx, target_lat, safe_lo, safe_hi, car_scale)
+	if sw_res.y > 0.0:
+		target_lat = lerpf(target_lat, sw_res.x, sw_res.y)
+		assertive = assertive or sw_res.y > 0.6
+
 	# 5. Side-by-side wheel-to-wheel room enforcement
 	if side_left != null and side_right != null:
 		target_lat = clampf((side_left.lateral + side_right.lateral) * 0.5, safe_lo, safe_hi)
@@ -454,3 +460,53 @@ static func _try_route_around_oil_slick(
 		return target_lat
 	var prox: float = clampf(1.0 - (maxf(0.0, oh.s_start - racer.s) - 4.0) / 22.0, 0.45, 1.0)
 	return lerpf(target_lat, escape_lat, prox)
+
+
+static func _try_dodge_sweeper_gate(
+	ctx: AiContext,
+	target_lat: float,
+	safe_lo: float,
+	safe_hi: float,
+	car_scale: float
+) -> Vector2:
+	var racer := ctx.racer
+	if ctx.course.hazards.is_empty():
+		return Vector2.ZERO
+	var look_d: float = clampf(maxf(8.0, racer.speed) * 1.55, 16.0, 42.0)
+	var sh := TrackHazards.find_next_hazard_of_kind(ctx.course, racer.s, look_d, SweeperGateHazard.KIND)
+	if sh == null:
+		return Vector2.ZERO
+	var ds: float = sh.s_start - racer.s
+	if ctx.loop_len > 0.0 and ds < -1.5:
+		ds += ctx.loop_len
+	if ds < -0.5:
+		return Vector2.ZERO
+	var t_arrive: float = ctx.sim_time + maxf(0.0, ds) / maxf(racer.speed, 8.0)
+	var skill_norm: float = clampf((racer.ai_skill - 0.88) / 0.14, 0.0, 1.0)
+	var err_mag: float = lerpf(0.22, 0.02, skill_norm)
+	var jitter: float = (AiSteering.deterministic_roll01(racer, int(sh.s_start) ^ 0x5EED) * 2.0 - 1.0) * err_mag
+	var span := SweeperGateHazard.get_arm_span_at(sh, t_arrive + jitter)
+	var pad: float = 0.50 * car_scale
+	if target_lat <= span.x - pad or target_lat >= span.y + pad:
+		return Vector2.ZERO
+	var left_room: float = (span.x - pad) - safe_lo
+	var right_room: float = safe_hi - (span.y + pad)
+	var min_gap: float = 0.35 * car_scale
+	var can_left: bool = left_room >= min_gap
+	var can_right: bool = right_room >= min_gap
+	if not can_left and not can_right:
+		return Vector2.ZERO
+	var left_lat: float = clampf(minf(span.x - pad - 0.25, (safe_lo + span.x - pad) * 0.5), safe_lo, span.x - pad)
+	var right_lat: float = clampf(maxf(span.y + pad + 0.25, (span.y + pad + safe_hi) * 0.5), span.y + pad, safe_hi)
+	var chosen_lat: float = left_lat
+	if can_left and can_right:
+		var d_left: float = absf(racer.lateral - left_lat)
+		var d_right: float = absf(racer.lateral - right_lat)
+		if absf(d_left - d_right) < 0.25:
+			chosen_lat = left_lat if left_room >= right_room else right_lat
+		else:
+			chosen_lat = left_lat if d_left <= d_right else right_lat
+	elif can_right:
+		chosen_lat = right_lat
+	var urgency: float = clampf(1.0 - (ds - 5.0) / 26.0, 0.45, 1.0)
+	return Vector2(chosen_lat, urgency)

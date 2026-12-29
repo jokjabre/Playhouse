@@ -21,6 +21,8 @@ const LAYER_BOOSTERS: String = "boosters"
 const LAYER_BOOSTER_ARROWS: String = "booster_arrows"
 const LAYER_LANE_BOOSTERS: String = "lane_boosters"
 const LAYER_LANE_BOOSTER_ARROWS: String = "lane_booster_arrows"
+const LAYER_SWEEPER_GANTRIES: String = "sweeper_gantries"
+const LAYER_SWEEPER_ARMS: String = "sweeper_arms"
 const LAYER_MERGERS: String = "mergers"
 const LAYER_LOOP_CLAMPS: String = "loop_clamps"
 const LAYER_FENCE_POSTS: String = "fence_posts"
@@ -231,6 +233,8 @@ func get_prop_layer_specs(
 		PropLayerSpec.make(LAYER_BOOSTER_ARROWS, "BoosterChevrons", build_booster_chevron_mesh(hw), _materials.booster_chevron_mat, false, false, 3.0, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
 		PropLayerSpec.make(LAYER_LANE_BOOSTERS, "LaneBoosterGates", build_lane_booster_gate_mesh(), _materials.gantry_mat, true, false, 3.0, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
 		PropLayerSpec.make(LAYER_LANE_BOOSTER_ARROWS, "LaneBoosterChevrons", build_unit_chevron_mesh(), _materials.booster_chevron_mat, false, false, 3.0, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
+		PropLayerSpec.make(LAYER_SWEEPER_GANTRIES, "SweeperGantries", build_sweeper_gantry_mesh(hw), _materials.gantry_mat, true, false, 4.0, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
+		PropLayerSpec.make(LAYER_SWEEPER_ARMS, "SweeperArms", build_sweeper_arm_mesh(), _materials.gantry_mat, false, true, 5.0, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
 		PropLayerSpec.make(LAYER_MERGERS, "TrackMergers", build_merger_collar_mesh(), _materials.gantry_mat, true, false, 2.5, 24, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
 		PropLayerSpec.make(LAYER_LOOP_CLAMPS, "LoopClamps", build_unit_box_mesh(), _materials.gantry_mat, true, false, 2.5, 64, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
 	]
@@ -950,6 +954,8 @@ static func _collect_chunk_props(
 	var booster_arrows := result.get_or_create_batch(LAYER_BOOSTER_ARROWS)
 	var lane_boosters := result.get_or_create_batch(LAYER_LANE_BOOSTERS)
 	var lane_booster_arrows := result.get_or_create_batch(LAYER_LANE_BOOSTER_ARROWS)
+	var sweeper_gantries := result.get_or_create_batch(LAYER_SWEEPER_GANTRIES)
+	var sweeper_arms := result.get_or_create_batch(LAYER_SWEEPER_ARMS)
 	var mergers := result.get_or_create_batch(LAYER_MERGERS)
 	var loop_clamps := result.get_or_create_batch(LAYER_LOOP_CLAMPS)
 
@@ -1043,6 +1049,28 @@ static func _collect_chunk_props(
 		var chev_b: Basis = TrackMeshUtil.scale_basis_local(gb, Vector3(lane_w * 0.86, 1.0, seg_len * 0.90))
 		var chev_pos: Vector3 = smp_scratch.pos + smp_scratch.right * lat_center + smp_scratch.normal * 0.028
 		lane_booster_arrows.append_item(Transform3D(chev_b, chev_pos))
+
+	# 2b-iii. Plug-and-play deterministic playset sweeper_gate gantries & oscillating bumper arms.
+	for h in course.hazards:
+		if h.kind != SweeperGateHazard.KIND:
+			continue
+		var s_mid: float = (h.s_start + h.s_end) * 0.5
+		if s_mid < slice.s_start or s_mid >= slice.s_end:
+			continue
+		TrackGeometry.sample_track_at_s_into(course, s_mid, smp_scratch)
+		if smp_scratch.is_gap or smp_scratch.is_loop:
+			continue
+		var sb: Basis = TrackMeshUtil.sample_basis(smp_scratch)
+		var deck_center: Vector3 = smp_scratch.pos + smp_scratch.right * smp_scratch.width_offset
+		var g_ratio: float = clampf(smp_scratch.half_width / maxf(0.1, hw), 0.35, 2.2)
+		var gantry_b: Basis = TrackMeshUtil.scale_basis_local(sb, Vector3(g_ratio, 1.0, 1.0)) if absf(g_ratio - 1.0) > 0.01 else sb
+		sweeper_gantries.append_item(Transform3D(gantry_b, deck_center), Color("#1D4ED8"), true)
+		var ht: float = SweeperGateHazard.get_half_travel(h)
+		var freq: float = SweeperGateHazard.get_freq(h)
+		var arm_w: float = SweeperGateHazard.get_arm_width(h)
+		var corridor_mid: float = (h.lat_left + h.lat_right) * 0.5
+		var arm_base_pos: Vector3 = deck_center + smp_scratch.right * corridor_mid
+		sweeper_arms.append_item(Transform3D(sb, arm_base_pos), Color.WHITE, false, Color(ht, freq, h.phase, arm_w), true)
 
 	# 2c. Molded Y-merger / choke bumper collars at narrowing transition entries & exits.
 	var last_merger_s: float = -999.0
@@ -1277,6 +1305,51 @@ static func build_lane_booster_gate_mesh() -> ArrayMesh:
 	for tz in [-2.05, 2.05]:
 		acc.add_box(Vector3(-1.42, 0.025, tz), Vector3(0.13, 0.05, 0.45), cap_amber)
 
+	var mesh := ArrayMesh.new()
+	acc.commit_to_mesh(mesh, null)
+	return mesh
+
+
+static func build_sweeper_gantry_mesh(hw: float) -> ArrayMesh:
+	# Overhead playset gantry straddling outside both track rails for oscillating sweeper arms.
+	var acc := TrackMeshUtil.MeshAccum.new()
+	var body_blue := Color("#1D4ED8")
+	var pod_slate := Color("#0F172A")
+	var warn_yellow := Color("#FACC15")
+	var beacon_red := Color("#EF4444")
+	var beam_span: float = (hw + 0.48) * 2.0
+	for side in [-1.0, 1.0]:
+		var sx: float = side * (hw + 0.36)
+		acc.add_box(Vector3(sx, -0.05, 0.0), Vector3(0.56, 0.34, 0.90), pod_slate)
+		acc.add_box(Vector3(sx, 0.86, 0.0), Vector3(0.36, 1.72, 0.48), body_blue)
+		acc.add_box(Vector3(sx, 1.74, 0.0), Vector3(0.46, 0.14, 0.56), warn_yellow)
+		acc.add_box(Vector3(sx, 1.88, 0.0), Vector3(0.28, 0.18, 0.32), beacon_red)
+	# Overhead slide rail beam + yellow caution trim strip.
+	acc.add_box(Vector3(0.0, 1.66, 0.0), Vector3(beam_span, 0.22, 0.38), pod_slate)
+	acc.add_box(Vector3(0.0, 1.80, 0.0), Vector3(beam_span - 0.16, 0.06, 0.26), warn_yellow)
+	var mesh := ArrayMesh.new()
+	acc.commit_to_mesh(mesh, null)
+	return mesh
+
+
+static func build_sweeper_arm_mesh() -> ArrayMesh:
+	# Unit-width (1.0 along X) striped red/yellow playset bumper suspended from the gantry slide rail.
+	var acc := TrackMeshUtil.MeshAccum.new()
+	var warn_red := Color("#EF4444")
+	var warn_yellow := Color("#FACC15")
+	var pod_slate := Color("#1E293B")
+	# Five alternating bright vertical warning stripes across X = [-0.5..+0.5].
+	for st in range(5):
+		var sx: float = -0.40 + float(st) * 0.20
+		var col: Color = warn_red if (st & 1) == 0 else warn_yellow
+		acc.add_box(Vector3(sx, 0.43, 0.0), Vector3(0.20, 0.70, 0.58), col)
+	# Dark rubber end caps framing bumper silhouette.
+	for side in [-1.0, 1.0]:
+		acc.add_box(Vector3(side * 0.51, 0.43, 0.0), Vector3(0.04, 0.62, 0.52), pod_slate)
+	# Suspension post & overhead trolley carriage anchored to the gantry rail at y = 1.66.
+	acc.add_box(Vector3(0.0, 1.14, 0.0), Vector3(0.18, 0.76, 0.22), pod_slate)
+	acc.add_box(Vector3(0.0, 1.58, 0.0), Vector3(0.42, 0.18, 0.44), pod_slate)
+	acc.add_box(Vector3(0.0, 1.49, 0.0), Vector3(0.44, 0.05, 0.46), warn_yellow)
 	var mesh := ArrayMesh.new()
 	acc.commit_to_mesh(mesh, null)
 	return mesh

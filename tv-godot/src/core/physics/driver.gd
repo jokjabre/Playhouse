@@ -48,7 +48,8 @@ static func compute_auto_pilot_input_into(
 	all_racers: Array,
 	dt: float,
 	spatial_index: SpatialIndex.TrackSpatialIndex = null,
-	out_input: SimTypes.ControlInputData = null
+	out_input: SimTypes.ControlInputData = null,
+	sim_time: float = 0.0
 ) -> SimTypes.ControlInputData:
 	return AiTactics.compute_input_into(
 		racer,
@@ -56,7 +57,8 @@ static func compute_auto_pilot_input_into(
 		all_racers,
 		dt,
 		spatial_index,
-		out_input
+		out_input,
+		sim_time
 	)
 
 

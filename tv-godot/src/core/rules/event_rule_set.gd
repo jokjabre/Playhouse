@@ -89,6 +89,10 @@ func prepare_grid(
 		r.slick_timer = 0.0
 		r.slick_cooldown = 0.0
 		r.just_oil_slipped = 0.0
+		r.sweeper_cooldown = 0.0
+		r.just_sweeper_hit = 0.0
+		r.sweeper_hit_fx = 0.0
+		r.sweeper_hit_dir = 1.0
 		r.overhang_side = 0
 		r.overhang_timer = 0.0
 

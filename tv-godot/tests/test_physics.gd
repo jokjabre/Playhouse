@@ -23,6 +23,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_chassis_physics_differentiation(assert_fn)
 	_test_booster_gate_physics(assert_fn)
 	_test_oil_slick_physics(assert_fn)
+	_test_sweeper_gate_physics(assert_fn)
 	_test_performance_200_ticks_10_cars(assert_fn)
 
 
@@ -1349,3 +1350,57 @@ func _test_oil_slick_physics(assert_fn: Callable) -> void:
 		TrackPhysics.step_racer_physics(dry, course, inp, [dry], 1.0 / 60.0, float(st) / 60.0, true, cfg)
 		TrackPhysics.step_racer_physics(slick, course, inp, [slick], 1.0 / 60.0, float(st) / 60.0, true, cfg)
 	assert_fn.call(slick.lateral > dry.lateral + 0.05, "Oil slick lowers lateral grip so car drifts further (slick=%.3f dry=%.3f)" % [slick.lateral, dry.lateral])
+
+
+func _test_sweeper_gate_physics(assert_fn: Callable) -> void:
+	var course := SimTypes.TrackCourseData.new()
+	course.total_length = 80.0
+	course.track_half_width = 3.5
+	course.track_width_meters = 7.0
+	for k in range(41):
+		var ss := SimTypes.TrackSampleData.new()
+		ss.s = float(k) * 2.0
+		ss.pos = Vector3(0.0, 6.0, ss.s)
+		ss.tangent = Vector3(0.0, 0.0, 1.0)
+		ss.normal = Vector3(0.0, 1.0, 0.0)
+		ss.right = Vector3(-1.0, 0.0, 0.0)
+		ss.half_width = 3.5
+		course.samples.append(ss)
+
+	var sh := SimTypes.TrackHazardData.new()
+	sh.kind = SweeperGateHazard.KIND
+	sh.side = 0
+	sh.s_start = 20.0
+	sh.s_end = 22.0
+	sh.lat_left = -3.38
+	sh.lat_right = 3.38
+	sh.severity = 0.6
+	sh.phase = 0.0
+	course.hazards.append(sh)
+
+	var cfg := PhysicsConfig.sanitize_existing(PhysicsConfig.clone_config(PhysicsConfig.get_default_config()))
+	var inp := _make_empty_input()
+
+	var fr: float = SweeperGateHazard.get_freq(sh)
+	var t_right: float = (PI * 0.5) / fr
+	var t_left: float = (PI * 1.5) / fr
+	var arm_right_c: float = SweeperGateHazard.get_center_lat_at(sh, t_right)
+
+	var hit_car := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	hit_car.waiting_to_start = false
+	_place_car_at_sample(hit_car, course.samples[10], 22.0, 0.0)
+	hit_car.lateral = arm_right_c
+	TrackPhysics.step_racer_physics(hit_car, course, inp, [hit_car], 1.0 / 60.0, t_right, true, cfg)
+	assert_fn.call(hit_car.just_sweeper_hit > 0.5 and hit_car.sweeper_hit_fx > 0.5, "Sweeper arm collision triggers hit & latched FX")
+	assert_fn.call(absf(hit_car.lateral_vel) > 3.0 and absf(hit_car.yaw_vel) > 3.0, "Sweeper arm delivers kinetic lateral punt and yaw kick")
+	assert_fn.call(hit_car.spin_out_timer > 0.2 and hit_car.speed >= 10.0, "Sweeper hit causes recoverable spinout, never a dead stop")
+
+	TrackPhysics.step_racer_physics(hit_car, course, inp, [hit_car], 1.0 / 60.0, t_right + 1.0 / 60.0, true, cfg)
+	assert_fn.call(hit_car.just_sweeper_hit == 0.0, "Sweeper cooldown prevents double-firing on next substep")
+
+	var miss_car := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	miss_car.waiting_to_start = false
+	_place_car_at_sample(miss_car, course.samples[10], 22.0, 0.0)
+	miss_car.lateral = arm_right_c
+	TrackPhysics.step_racer_physics(miss_car, course, inp, [miss_car], 1.0 / 60.0, t_left, true, cfg)
+	assert_fn.call(miss_car.just_sweeper_hit == 0.0, "Car passes untouched when sweeper arm has moved to opposite side")

@@ -11,6 +11,7 @@ var _spark_cooldown: float = 0.0
 var _impact_spark_cooldown: float = 0.0
 var _booster_sfx_cooldown: float = 0.0
 var _oil_sfx_cooldown: float = 0.0
+var _sweeper_sfx_cooldown: float = 0.0
 var _tire_smoke_cooldowns: PackedFloat32Array = PackedFloat32Array()
 var _slipstream_cooldowns: PackedFloat32Array = PackedFloat32Array()
 var _has_emergency_cars: bool = false
@@ -57,6 +58,8 @@ func process_simulation_events(
 		_booster_sfx_cooldown = maxf(0.0, _booster_sfx_cooldown - dt)
 	if _oil_sfx_cooldown > 0.0:
 		_oil_sfx_cooldown = maxf(0.0, _oil_sfx_cooldown - dt)
+	if _sweeper_sfx_cooldown > 0.0:
+		_sweeper_sfx_cooldown = maxf(0.0, _sweeper_sfx_cooldown - dt)
 
 	if _tire_smoke_cooldowns.size() < n:
 		var prev_sz: int = _tire_smoke_cooldowns.size()
@@ -81,6 +84,15 @@ func process_simulation_events(
 			_tire_smoke_cooldowns[i] = maxf(0.0, _tire_smoke_cooldowns[i] - dt)
 		if _slipstream_cooldowns[i] > 0.0:
 			_slipstream_cooldowns[i] = maxf(0.0, _slipstream_cooldowns[i] - dt)
+		if r.sweeper_hit_fx > 0.1:
+			var hit_int: float = r.sweeper_hit_fx
+			var hit_dir: float = r.sweeper_hit_dir
+			r.sweeper_hit_fx = 0.0
+			if particle_pool != null:
+				particle_pool.emit_sweeper_hit(r.pos, r.right * hit_dir + r.up * 0.35, r.vel, hit_int)
+			if sound_engine != null and _sweeper_sfx_cooldown <= 0.0:
+				_sweeper_sfx_cooldown = 0.14
+				sound_engine.play_sweeper_bonk(hit_int)
 		var eo: int = i * SimulationStep.EVENT_STRIDE
 		if eo < ev_count and events[eo + 0] > 0.1:
 			var oil_int: float = events[eo + 0]
