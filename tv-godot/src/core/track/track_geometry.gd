@@ -137,10 +137,10 @@ class TrackRailGeometry extends RefCounted:
 	var right_wall_x: float = 1.4
 	var left_floor_y: float = 0.0
 	var right_floor_y: float = 0.0
-	var left_top_y: float = 0.62
-	var right_top_y: float = 0.62
-	var left_wall_height: float = 0.62
-	var right_wall_height: float = 0.62
+	var left_top_y: float = 0.36
+	var right_top_y: float = 0.36
+	var left_wall_height: float = 0.36
+	var right_wall_height: float = 0.36
 	var _half_width: float = 1.4
 	var _width_offset: float = 0.0
 	var _cos_b: float = 1.0
@@ -1061,16 +1061,8 @@ static func compute_track_rail_geometry_into(
 	var right_x: float = off + hw
 	var left_floor_y: float = left_x * tan_b
 	var right_floor_y: float = right_x * tan_b
-	var left_top_y: float = (
-		left_floor_y + wall_h + 0.15 * left_floor_y
-		if left_floor_y >= 0.0
-		else maxf(wall_h, left_floor_y + wall_h)
-	)
-	var right_top_y: float = (
-		right_floor_y + wall_h + 0.15 * right_floor_y
-		if right_floor_y >= 0.0
-		else maxf(wall_h, right_floor_y + wall_h)
-	)
+	var left_top_y: float = left_floor_y + wall_h
+	var right_top_y: float = right_floor_y + wall_h
 
 	out_geo.bank_angle = bank_angle
 	out_geo.flat_right = flat_right

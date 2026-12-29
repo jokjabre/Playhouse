@@ -283,6 +283,14 @@ static func _evaluate_racer(
 			):
 				out_input.tuck = true
 
+	# 4b. Personality-weighted 1-lane booster_gate contesting
+	if racer.ai_overtake_commit_timer <= 0.0:
+		var boost_res := _try_contest_booster(ctx, safe_lo, safe_hi, blocker, draft_target, is_overtaker, car_scale)
+		if boost_res.y > 0.0:
+			target_lat = lerpf(target_lat, boost_res.x, boost_res.y)
+			out_input.tuck = true
+			assertive = true
+
 	# 5. Side-by-side wheel-to-wheel room enforcement
 	if side_left != null and side_right != null:
 		target_lat = clampf((side_left.lateral + side_right.lateral) * 0.5, safe_lo, safe_hi)
@@ -368,3 +376,39 @@ static func _choose_overtake_side(
 			best_side = side
 
 	return best_side
+
+
+static func _try_contest_booster(
+	ctx: AiContext,
+	safe_lo: float,
+	safe_hi: float,
+	blocker: StartingGrid.GridRacerState,
+	draft_target: StartingGrid.GridRacerState,
+	is_overtaker: bool,
+	car_scale: float
+) -> Vector2:
+	var racer := ctx.racer
+	if racer.booster_cooldown > 0.0 or ctx.course.hazards.is_empty():
+		return Vector2.ZERO
+	var look_d: float = clampf(maxf(8.0, racer.speed) * 1.45, 16.0, 36.0)
+	var bh := TrackHazards.find_next_hazard_of_kind(ctx.course, racer.s, look_d, BoosterGateHazard.KIND)
+	if bh == null:
+		return Vector2.ZERO
+	var boost_lat: float = (bh.lat_left + bh.lat_right) * 0.5
+	if boost_lat < safe_lo - 0.15 or boost_lat > safe_hi + 0.15:
+		return Vector2.ZERO
+	boost_lat = clampf(boost_lat, safe_lo, safe_hi)
+	var lat_dist: float = absf(boost_lat - racer.lateral)
+	var want: float = (
+		0.42
+		+ 0.68 * racer.ai_aggression
+		+ (0.24 if (is_overtaker or blocker != null or draft_target != null) else 0.0)
+		- lat_dist * 0.08
+	)
+	if blocker != null and absf(blocker.lateral - boost_lat) < 0.85 * car_scale and racer.ai_aggression < 0.45:
+		want -= 0.45
+	var roll: float = AiSteering.deterministic_roll01(racer, int(bh.s_start) ^ 0xB057)
+	if roll > want:
+		return Vector2.ZERO
+	var prox: float = clampf(1.0 - (maxf(0.0, bh.s_start - racer.s) - 6.0) / 26.0, 0.35, 1.0)
+	return Vector2(boost_lat, prox)

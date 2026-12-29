@@ -961,7 +961,7 @@ static func create_default_catalog() -> SceneCatalogData:
 	plastic.subtitle = "Translucent snap-fit die-cast race track with raised side rails"
 	plastic.badge = "Classic Toy"
 	plastic.traits = PackedStringArray(["supports-hazards", "supports-loops", "supports-jumps", "supports-gaps", "supports-tinting", "supports-clear"])
-	plastic.supported_hazards = PackedStringArray(["open_edge"])
+	plastic.supported_hazards = PackedStringArray(["open_edge", "booster_gate"])
 	plastic.default_rail_height_meters = 0.36
 	plastic.default_track_config = {"clearTrack": false, "trackOpacity": 0.42, "trackColor": "#E87A3E"}
 	catalog.track_types.append(plastic)

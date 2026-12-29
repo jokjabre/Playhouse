@@ -450,7 +450,12 @@ func update_pack(
 		var target_roll: float = 0.0
 		if is_grounded:
 			var roll_mult: float = 1.45 if is_tall else 1.0
-			target_pitch = r.brake_intensity * 0.048 - r.throttle_intensity * 0.022 - (0.024 if r.draft_slingshot_timer > 0.0 else 0.0)
+			target_pitch = (
+				r.brake_intensity * 0.048
+				- r.throttle_intensity * 0.022
+				- (0.024 if r.draft_slingshot_timer > 0.0 else 0.0)
+				- (0.032 if r.booster_fx_timer > 0.05 else 0.0)
+			)
 			target_roll = clampf(-r.steer_visual_angle * 0.13 - r.lateral_vel * 0.010, -0.095, 0.095) * roll_mult
 		_susp_pitch[i] = lerpf(_susp_pitch[i], target_pitch, susp_blend)
 		_susp_roll[i] = lerpf(_susp_roll[i], target_roll, susp_blend)
@@ -492,7 +497,7 @@ func update_pack(
 			h_flags |= HIDDEN_CONTACT
 
 		# Update exhaust flames (length flicker runs inside car_flame.gdshader).
-		if not r.in_water and not r.in_ocean and r.speed > 26.0:
+		if not r.in_water and not r.in_ocean and (r.speed > 26.0 or r.booster_fx_timer > 0.05):
 			_scratch_sub_xf.basis = _scratch_body_xf.basis
 			_scratch_sub_xf.origin = _scratch_body_xf * Vector3(0.0, 0.22 if is_monster else 0.12, -0.66)
 			flame_mm.set_instance_transform(i, _scratch_sub_xf)

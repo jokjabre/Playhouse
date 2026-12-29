@@ -58,11 +58,11 @@ Before running Godot commands, detect the environment with
 
 ## Required Verification
 
-For single-line verification across all checks (writing full details and
-failure highlights to the gitignored `.temp/logs/verify.log`), prefer:
-
-- `./scripts/verify.sh` (or `--quick` for tests/parity only, `--all` for
-  Linux PC Host & Receiver APK too)
+For single-line verification across checks (writing full details and
+failure highlights to the gitignored `.temp/logs/verify.log`), prefer
+`./scripts/verify.sh --quick` by default (tests and parity only, without
+rebuilding exports). Use `./scripts/verify.sh` or `--all` only when an export
+or native host build is explicitly needed.
 
 Before concluding any task in `tv-godot/`, run the headless test suite
 for your environment:
@@ -78,9 +78,10 @@ assertions passed.
 
 When changing anything inside `tv-godot/`:
 
-- Rebuild the Web export:
-  - `./scripts/gis-godot.sh build-web`
-  - or `./docker/godot-android/build-web.sh`
+- Do **not** rebuild Godot exports (`build-web.sh`, `build-linux-host.sh`,
+  `build-apk.sh`, `build-receiver-apk.sh`, or `scripts/gis-godot.sh build-web`)
+  unless the export itself is required to test the change or the user explicitly
+  asks; the user rebuilds exports manually when needed.
 - For finale/camera/Show Mode work, review `.instructions/Finale.md`.
 
 ### Essential-Only Testing Policy

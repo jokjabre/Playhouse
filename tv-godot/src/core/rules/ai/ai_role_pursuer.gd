@@ -174,6 +174,12 @@ static func _evaluate_intercept(
 	var racer := ctx.racer
 	racer.ai_maneuver = MANEUVER_INTERCEPT
 	var pred_lat: float = clampf(target.lateral + target.lateral_vel * clampf(ds * 0.022, 0.0, 0.24), bounds.x, bounds.y)
+	if ds > 7.0 and racer.booster_cooldown <= 0.0 and ctx.course != null and not ctx.course.hazards.is_empty():
+		var bh := TrackHazards.find_next_hazard_of_kind(ctx.course, racer.s, 28.0, BoosterGateHazard.KIND)
+		if bh != null:
+			var b_lat: float = (bh.lat_left + bh.lat_right) * 0.5
+			if b_lat >= bounds.x and b_lat <= bounds.y and absf(b_lat - pred_lat) < 2.6:
+				pred_lat = lerpf(pred_lat, b_lat, 0.65)
 	var far_scale: float = clampf(1.0 - (ds - 14.0) / 36.0, 0.45, 1.0)
 	var max_lat: float = 3.6 * far_scale
 	var max_st: float = 0.80 * far_scale

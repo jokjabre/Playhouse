@@ -599,3 +599,35 @@ static func find_safe_corridor_ahead(
 		nearest_ds = look_dist * 0.5
 	var urgency: float = clampf(1.0 - (nearest_ds - 4.0) / maxf(8.0, look_dist - 4.0), 0.55, 1.0)
 	return Vector3(best_lat, urgency, nearest_ds)
+
+
+## Zero-allocation lookup for the nearest hazard of `kind` within `look_dist` ahead of `s`.
+static func find_next_hazard_of_kind(
+	course: SimTypes.TrackCourseData,
+	s: float,
+	look_dist: float,
+	kind: String
+) -> SimTypes.TrackHazardData:
+	if course == null or course.hazards.is_empty() or kind.is_empty():
+		return null
+	var loop_len: float = course.total_length if course.is_closed_loop and course.total_length > 1e-4 else 0.0
+	var best: SimTypes.TrackHazardData = null
+	var best_ds: float = INF
+	for h in course.hazards:
+		if h.kind != kind:
+			continue
+		var h_len: float = maxf(0.5, h.s_end - h.s_start)
+		var ds: float = h.s_start - s
+		if loop_len > 0.0:
+			if ds < -h_len:
+				ds += loop_len
+			elif ds > loop_len * 0.5:
+				ds -= loop_len
+		elif h.s_end <= s:
+			continue
+		if ds < -h_len * 0.5 or ds > look_dist:
+			continue
+		if ds < best_ds:
+			best_ds = ds
+			best = h
+	return best

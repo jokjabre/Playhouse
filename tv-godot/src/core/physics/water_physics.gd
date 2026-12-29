@@ -5,6 +5,10 @@ class_name WaterPhysics extends RefCounted
 static var _backup_slot_counter: int = 0
 
 
+static func reset_backup_counter() -> void:
+	_backup_slot_counter = 0
+
+
 static func _has_safe_spawn_corridor(
 	course: SimTypes.TrackCourseData,
 	safe_s: float,
@@ -257,6 +261,9 @@ static func step_ocean_respawn_physics(
 		racer.yaw_vel = 0.0
 		racer.spin_out_timer = 0.0
 		racer.hazard_hit_cooldown = 0.0
+		racer.booster_cooldown = 0.0
+		racer.booster_fx_timer = 0.0
+		racer.just_boosted = 0.0
 		racer.overhang_side = 0
 		racer.overhang_timer = 0.0
 		racer.ai_overtake_side = 0

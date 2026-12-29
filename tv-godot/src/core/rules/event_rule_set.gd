@@ -44,6 +44,7 @@ func prepare_grid(
 	_course: SimTypes.TrackCourseData,
 	_rule_config: Dictionary
 ) -> void:
+	WaterPhysics.reset_backup_counter()
 	for i in range(racers.size()):
 		var r := racers[i] as StartingGrid.GridRacerState
 		if r == null:
@@ -82,6 +83,9 @@ func prepare_grid(
 		r.ai_backup_wave_slot = 0
 		r.draft_slingshot_timer = 0.0
 		r.prev_drafting = false
+		r.booster_cooldown = 0.0
+		r.booster_fx_timer = 0.0
+		r.just_boosted = 0.0
 		r.overhang_side = 0
 		r.overhang_timer = 0.0
 

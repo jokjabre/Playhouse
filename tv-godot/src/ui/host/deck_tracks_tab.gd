@@ -739,6 +739,12 @@ static func _resolve_hazard_color(color_name: String) -> Color:
 			return ToyboxTheme.ACCENT_RED
 		"grape":
 			return ToyboxTheme.ACCENT_GRAPE
+		"sky":
+			return ToyboxTheme.ACCENT_SKY
+		"mint":
+			return ToyboxTheme.ACCENT_MINT
+		"sun":
+			return ToyboxTheme.ACCENT_SUN
 		_:
 			return ToyboxTheme.ACCENT_TANGERINE
 

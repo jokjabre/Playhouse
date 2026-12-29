@@ -9,6 +9,14 @@ const WHEEL_HALF_TRACK: float = 0.34
 ## Optional non-cutout hazard physics handlers:
 ##   kind -> Callable(racer, hazard, flat_lat, dt, wheel_bias) -> void
 static var _effect_handlers: Dictionary[String, Callable] = {}
+static var _defaults_registered: bool = false
+
+
+static func _ensure_defaults() -> void:
+	if _defaults_registered:
+		return
+	_defaults_registered = true
+	register_effect(BoosterGateHazard.KIND, Callable(HazardPhysics, &"_apply_booster_gate_effect"))
 
 
 static func register_effect(kind: String, handler: Callable) -> void:
@@ -18,6 +26,7 @@ static func register_effect(kind: String, handler: Callable) -> void:
 
 
 static func has_effect(kind: String) -> bool:
+	_ensure_defaults()
 	return _effect_handlers.has(kind)
 
 
@@ -35,6 +44,7 @@ static func evaluate_racer_hazards(
 	input: SimTypes.ControlInputData,
 	dt: float
 ) -> int:
+	_ensure_defaults()
 	if sample.is_gap or sample.is_loop or course.hazards.is_empty():
 		racer.overhang_side = 0
 		racer.overhang_timer = 0.0
@@ -104,6 +114,28 @@ static func _dispatch_custom_effects(
 			bias = 1.0
 		if hit:
 			fn.call(racer, h, flat_lat, dt, bias)
+
+
+static func _apply_booster_gate_effect(
+	racer: StartingGrid.GridRacerState,
+	hazard: SimTypes.TrackHazardData,
+	flat_lat: float,
+	_dt: float,
+	_wheel_bias: float
+) -> void:
+	if racer.booster_cooldown > 0.0 or racer.finished or racer.eliminated or racer.airborne:
+		return
+	var mid_lat: float = (hazard.lat_left + hazard.lat_right) * 0.5
+	var half_span: float = maxf(0.25, (hazard.lat_right - hazard.lat_left) * 0.5)
+	var center_t: float = 1.0 - clampf(absf(flat_lat - mid_lat) / half_span, 0.0, 1.0)
+	var kick: float = lerpf(8.5, 11.5, clampf(hazard.severity, 0.0, 1.0)) * lerpf(0.84, 1.0, center_t)
+	var boost_cap: float = minf(44.0, maxf(racer.speed + 5.0, 38.5))
+	racer.speed = minf(boost_cap, racer.speed + kick)
+	racer.booster_cooldown = 0.85
+	racer.booster_fx_timer = 0.70
+	racer.draft_slingshot_timer = maxf(racer.draft_slingshot_timer, 0.85)
+	racer.pitch_vel -= 1.35
+	racer.just_boosted = clampf(kick / 9.5, 0.75, 1.35)
 
 
 static func _apply_overhang_drop_lean(

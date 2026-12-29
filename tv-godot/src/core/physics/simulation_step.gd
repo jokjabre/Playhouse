@@ -221,6 +221,8 @@ static func _record_racer_events(
 		buf.events[eo + 4] = 1.0
 	if r.wall_scrub > buf.events[eo + 5]:
 		buf.events[eo + 5] = r.wall_scrub
+	if r.just_boosted > buf.events[eo + 6]:
+		buf.events[eo + 6] = r.just_boosted
 	if r.drift_intensity > buf.events[eo + 7]:
 		buf.events[eo + 7] = r.drift_intensity
 	if r.just_takedown_impact > buf.events[eo + 8]:

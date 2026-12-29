@@ -29,6 +29,8 @@ class _SliceFrame extends RefCounted:
 	var right_wall_x: float = 0.0
 	var left_floor_y: float = 0.0
 	var right_floor_y: float = 0.0
+	var left_wall_height: float = 0.36
+	var right_wall_height: float = 0.36
 	var floor_under: float = 0.14
 	var ao: float = 1.0
 
@@ -134,6 +136,8 @@ static func _find_segment_hazard(
 			continue
 		if h.s_start > pad_s1:
 			break
+		if not h.is_cutout():
+			continue
 		return h
 	return null
 
@@ -154,6 +158,8 @@ static func _fill_frame_direct(
 	out.right_wall_x = rg.right_wall_x
 	out.left_floor_y = rg.left_floor_y
 	out.right_floor_y = rg.right_floor_y
+	out.left_wall_height = rg.left_wall_height
+	out.right_wall_height = rg.right_wall_height
 	out.floor_under = floor_under
 	out.ao = ao
 
@@ -179,6 +185,8 @@ static func _fill_frame_lerp(
 	out.right_wall_x = lerpf(rg0.right_wall_x, rg1.right_wall_x, t)
 	out.left_floor_y = lerpf(rg0.left_floor_y, rg1.left_floor_y, t)
 	out.right_floor_y = lerpf(rg0.right_floor_y, rg1.right_floor_y, t)
+	out.left_wall_height = lerpf(rg0.left_wall_height, rg1.left_wall_height, t)
+	out.right_wall_height = lerpf(rg0.right_wall_height, rg1.right_wall_height, t)
 	out.floor_under = lerpf(u0, u1, t)
 	out.ao = lerpf(ao0, ao1, t)
 
@@ -585,7 +593,7 @@ static func _append_open_edge_details(
 		_fill_frame_at_s(f, run_samples, rg_pool, cap_s)
 		var outer_x: float = f.left_wall_x - WALL_THICKNESS * 0.5 if is_left else f.right_wall_x + WALL_THICKNESS * 0.5
 		var base_y: float = _frame_floor_y(f, f.left_wall_x if is_left else f.right_wall_x)
-		var rail_h: float = 0.24
+		var rail_h: float = (f.left_wall_height if is_left else f.right_wall_height) + 0.04
 		var stub_len: float = 0.18
 		var dir_s: float = -1.0 if cap_s <= h.s_start + 0.01 else 1.0
 		var c0 := f.pos + f.flat_right * (outer_x - WALL_THICKNESS * 0.5) + f.flat_up * (base_y - 0.04)

@@ -18,6 +18,8 @@ const LAYER_JUMP_LIPS: String = "jump_lips"
 const LAYER_JUMP_BEACONS: String = "jump_beacons"
 const LAYER_BOOSTERS: String = "boosters"
 const LAYER_BOOSTER_ARROWS: String = "booster_arrows"
+const LAYER_LANE_BOOSTERS: String = "lane_boosters"
+const LAYER_LANE_BOOSTER_ARROWS: String = "lane_booster_arrows"
 const LAYER_MERGERS: String = "mergers"
 const LAYER_LOOP_CLAMPS: String = "loop_clamps"
 const LAYER_FENCE_POSTS: String = "fence_posts"
@@ -224,6 +226,8 @@ func get_prop_layer_specs(
 		PropLayerSpec.make(LAYER_JUMP_BEACONS, "JumpBeacons", build_jump_beacon_mesh(), _materials.jump_beacon_mat, false, false, 1.5, 32, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
 		PropLayerSpec.make(LAYER_BOOSTERS, "MotorizedBoosters", build_booster_housing_mesh(hw), _materials.gantry_mat, true, false, 3.5, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
 		PropLayerSpec.make(LAYER_BOOSTER_ARROWS, "BoosterChevrons", build_booster_chevron_mesh(hw), _materials.booster_chevron_mat, false, false, 3.0, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
+		PropLayerSpec.make(LAYER_LANE_BOOSTERS, "LaneBoosterGates", build_lane_booster_gate_mesh(), _materials.gantry_mat, true, false, 3.0, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
+		PropLayerSpec.make(LAYER_LANE_BOOSTER_ARROWS, "LaneBoosterChevrons", build_unit_chevron_mesh(), _materials.booster_chevron_mat, false, false, 3.0, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
 		PropLayerSpec.make(LAYER_MERGERS, "TrackMergers", build_merger_collar_mesh(), _materials.gantry_mat, true, false, 2.5, 24, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
 		PropLayerSpec.make(LAYER_LOOP_CLAMPS, "LoopClamps", build_unit_box_mesh(), _materials.gantry_mat, true, false, 2.5, 64, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
 	]
@@ -936,6 +940,8 @@ static func _collect_chunk_props(
 	var jump_beacons := result.get_or_create_batch(LAYER_JUMP_BEACONS)
 	var boosters := result.get_or_create_batch(LAYER_BOOSTERS)
 	var booster_arrows := result.get_or_create_batch(LAYER_BOOSTER_ARROWS)
+	var lane_boosters := result.get_or_create_batch(LAYER_LANE_BOOSTERS)
+	var lane_booster_arrows := result.get_or_create_batch(LAYER_LANE_BOOSTER_ARROWS)
 	var mergers := result.get_or_create_batch(LAYER_MERGERS)
 	var loop_clamps := result.get_or_create_batch(LAYER_LOOP_CLAMPS)
 
@@ -1005,6 +1011,30 @@ static func _collect_chunk_props(
 				boosters.append_item(Transform3D(bb, bp), Color("#2563EB"), true)
 				booster_arrows.append_item(Transform3D(bb, bp + cur_s.normal * 0.032))
 				last_booster_s = cur_s.s
+
+	# 2b-ii. Plug-and-play 1-lane clip-on booster_gate hazards.
+	for h in course.hazards:
+		if h.kind != BoosterGateHazard.KIND or h.side == 0:
+			continue
+		var s_mid: float = (h.s_start + h.s_end) * 0.5
+		if s_mid < slice.s_start or s_mid >= slice.s_end:
+			continue
+		TrackGeometry.sample_track_at_s_into(course, s_mid, smp_scratch)
+		if smp_scratch.is_gap or smp_scratch.is_loop:
+			continue
+		var gb: Basis = TrackMeshUtil.sample_basis(smp_scratch)
+		var lane_w: float = maxf(0.8, h.lat_right - h.lat_left)
+		var seg_len: float = maxf(1.0, h.s_end - h.s_start)
+		var lat_center: float = (h.lat_left + h.lat_right) * 0.5
+		var gate_b: Basis = gb if h.side < 0 else Basis(-gb.x, gb.y, -gb.z)
+		var x_sc: float = clampf(lane_w / 1.45, 0.85, 1.20)
+		gate_b = TrackMeshUtil.scale_basis_local(gate_b, Vector3(x_sc, 1.0, 1.0))
+		var edge_lat: float = (smp_scratch.width_offset - smp_scratch.half_width) if h.side < 0 else (smp_scratch.width_offset + smp_scratch.half_width)
+		var rail_edge_pos: Vector3 = smp_scratch.pos + smp_scratch.right * edge_lat
+		lane_boosters.append_item(Transform3D(gate_b, rail_edge_pos), Color("#2563EB"), true)
+		var chev_b: Basis = TrackMeshUtil.scale_basis_local(gb, Vector3(lane_w * 0.86, 1.0, seg_len * 0.90))
+		var chev_pos: Vector3 = smp_scratch.pos + smp_scratch.right * lat_center + smp_scratch.normal * 0.028
+		lane_booster_arrows.append_item(Transform3D(chev_b, chev_pos))
 
 	# 2c. Molded Y-merger / choke bumper collars at narrowing transition entries & exits.
 	var last_merger_s: float = -999.0
@@ -1192,6 +1222,53 @@ static func build_booster_housing_mesh(hw: float) -> ArrayMesh:
 static func build_booster_chevron_mesh(hw: float) -> ArrayMesh:
 	var acc := TrackMeshUtil.MeshAccum.new()
 	acc.add_plane_xz(hw * 1.45, 3.8, Color.WHITE, 0.0, false)
+	var mesh := ArrayMesh.new()
+	acc.commit_to_mesh(mesh, null)
+	return mesh
+
+
+static func build_unit_chevron_mesh() -> ArrayMesh:
+	var acc := TrackMeshUtil.MeshAccum.new()
+	acc.add_plane_xz(1.0, 1.0, Color.WHITE, 0.0, false)
+	var mesh := ArrayMesh.new()
+	acc.commit_to_mesh(mesh, null)
+	return mesh
+
+
+static func build_lane_booster_gate_mesh() -> ArrayMesh:
+	# 1-lane clip-on Hot Wheels motorized booster gate.
+	# Origin sits at the outer rail edge: +X outside rail, -X inward across the boost lane.
+	# Symmetric front-to-back in Z so 180-deg Y rotation (det = +1) mirrors cleanly onto either rail.
+	var acc := TrackMeshUtil.MeshAccum.new()
+	var body_blue := Color("#1D4ED8")
+	var pod_slate := Color("#0F172A")
+	var cap_amber := Color("#F59E0B")
+	var trim_cyan := Color("#38BDF8")
+	var led_gold := Color("#FACC15")
+
+	# Outer clip-on motor housing & under-rail clamp jaw.
+	acc.add_box(Vector3(0.44, 0.38, 0.0), Vector3(0.66, 0.76, 2.35), body_blue)
+	acc.add_box(Vector3(0.44, 0.82, 0.0), Vector3(0.52, 0.14, 1.98), cap_amber)
+	acc.add_box(Vector3(0.76, 0.44, 0.0), Vector3(0.08, 0.16, 1.80), trim_cyan)
+	acc.add_box(Vector3(0.18, -0.03, 0.0), Vector3(0.78, 0.34, 2.10), pod_slate)
+
+	# Twin spinning-style foam flywheel rollers peeking into the rail slot.
+	for rz in [-0.52, 0.52]:
+		acc.add_cylinder(0.26, 0.26, 0.48, 12, cap_amber, Transform3D(Basis.IDENTITY, Vector3(0.08, 0.34, rz)), true)
+		acc.add_cylinder(0.29, 0.29, 0.10, 12, pod_slate, Transform3D(Basis.IDENTITY, Vector3(0.08, 0.56, rz)), true)
+
+	# Overhead 1-lane cantilever speed-gate arch (clears monster trucks; open over adjacent lanes).
+	acc.add_box(Vector3(0.36, 1.04, 0.0), Vector3(0.22, 0.60, 0.54), body_blue)
+	acc.add_box(Vector3(-0.49, 1.32, 0.0), Vector3(1.70, 0.16, 0.56), body_blue)
+	acc.add_box(Vector3(-0.49, 1.22, 0.0), Vector3(1.52, 0.06, 0.24), trim_cyan)
+	acc.add_box(Vector3(-0.49, 1.21, 0.0), Vector3(1.36, 0.04, 0.08), led_gold)
+	acc.add_box(Vector3(-1.34, 1.32, 0.0), Vector3(0.14, 0.22, 0.62), cap_amber)
+
+	# Low-profile inner lane curb guide framing the 1-lane chute cleanly.
+	acc.add_box(Vector3(-1.42, 0.02, 0.0), Vector3(0.09, 0.04, 4.6), pod_slate)
+	for tz in [-2.05, 2.05]:
+		acc.add_box(Vector3(-1.42, 0.025, tz), Vector3(0.13, 0.05, 0.45), cap_amber)
+
 	var mesh := ArrayMesh.new()
 	acc.commit_to_mesh(mesh, null)
 	return mesh

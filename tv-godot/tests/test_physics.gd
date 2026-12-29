@@ -21,6 +21,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_collision_pose_sync_and_forward_separation(assert_fn)
 	_test_worker_thread_pool_physics_parity(assert_fn)
 	_test_chassis_physics_differentiation(assert_fn)
+	_test_booster_gate_physics(assert_fn)
 	_test_performance_200_ticks_10_cars(assert_fn)
 
 
@@ -1245,3 +1246,46 @@ func _test_chassis_physics_differentiation(assert_fn: Callable) -> void:
 		monster.lateral > apex.lateral + 0.01 and apex.lateral > twin.lateral + 0.01,
 		"TrackPhysics lateral grip yields distinct cornering response (monster=%.4f > apex=%.4f > twin=%.4f)" % [monster.lateral, apex.lateral, twin.lateral]
 	)
+
+
+func _test_booster_gate_physics(assert_fn: Callable) -> void:
+	var course := SimTypes.TrackCourseData.new()
+	course.total_length = 80.0
+	course.track_half_width = 3.5
+	course.track_width_meters = 7.0
+	for k in range(41):
+		var ss := SimTypes.TrackSampleData.new()
+		ss.s = float(k) * 2.0
+		ss.pos = Vector3(0.0, 6.0, ss.s)
+		ss.tangent = Vector3(0.0, 0.0, 1.0)
+		ss.normal = Vector3(0.0, 1.0, 0.0)
+		ss.right = Vector3(-1.0, 0.0, 0.0)
+		ss.half_width = 3.5
+		course.samples.append(ss)
+
+	var bh := SimTypes.TrackHazardData.new()
+	bh.kind = BoosterGateHazard.KIND
+	bh.side = 1
+	bh.s_start = 20.0
+	bh.s_end = 25.2
+	bh.lat_left = 1.9
+	bh.lat_right = 3.45
+	bh.severity = 0.85
+	course.hazards.append(bh)
+
+	var racer := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	racer.waiting_to_start = false
+	_place_car_at_sample(racer, course.samples[11], 20.0, 0.0)
+	racer.lateral = 2.65
+	var cfg := PhysicsConfig.sanitize_existing(PhysicsConfig.clone_config(PhysicsConfig.get_default_config()))
+	var inp := _make_empty_input()
+
+	var before_spd: float = racer.speed
+	TrackPhysics.step_racer_physics(racer, course, inp, [racer], 1.0 / 60.0, 0.0, true, cfg)
+	assert_fn.call(racer.speed > before_spd + 5.0, "Booster gate grants forward speed impulse (before=%.2f after=%.2f)" % [before_spd, racer.speed])
+	assert_fn.call(racer.booster_cooldown > 0.5, "Booster gate sets cooldown > 0.5s (got %.3f)" % racer.booster_cooldown)
+	assert_fn.call(racer.booster_fx_timer > 0.5, "Booster gate sets fx timer > 0.5s (got %.3f)" % racer.booster_fx_timer)
+	assert_fn.call(racer.just_boosted > 0.5, "Booster gate sets just_boosted > 0.5 (got %.3f)" % racer.just_boosted)
+
+	TrackPhysics.step_racer_physics(racer, course, inp, [racer], 1.0 / 60.0, 1.0 / 60.0, true, cfg)
+	assert_fn.call(racer.just_boosted == 0.0, "Booster gate cooldown prevents double-firing on next substep")

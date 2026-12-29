@@ -1170,3 +1170,55 @@ func _test_ai_racer_lines_and_overtaking(assert_fn: Callable) -> void:
 	assert_fn.call(busted_count >= 1, "Live Pursuit busts evaders on track without falling (got %d)" % busted_count)
 	assert_fn.call(ally_close < 20, "Live Pursuit minimizes cop-on-cop overlaps (ally_close=%d)" % ally_close)
 
+	# 8. Booster gate contesting: aggressive racer pulls toward unblocked booster, open_edge survival still wins.
+	var bg_course := SimTypes.TrackCourseData.new()
+	bg_course.total_length = 90.0
+	bg_course.track_half_width = 3.5
+	bg_course.track_width_meters = 7.0
+	for k in range(46):
+		var bs := SimTypes.TrackSampleData.new()
+		bs.s = float(k) * 2.0
+		bs.pos = Vector3(0.0, 6.0, bs.s)
+		bs.tangent = Vector3(0.0, 0.0, 1.0)
+		bs.normal = Vector3(0.0, 1.0, 0.0)
+		bs.right = Vector3(-1.0, 0.0, 0.0)
+		bs.half_width = 3.5
+		bg_course.samples.append(bs)
+	var b_hz := SimTypes.TrackHazardData.new()
+	b_hz.kind = BoosterGateHazard.KIND
+	b_hz.side = 1
+	b_hz.s_start = 24.0
+	b_hz.s_end = 29.2
+	b_hz.lat_left = 1.9
+	b_hz.lat_right = 3.45
+	bg_course.hazards.append(b_hz)
+
+	var bg_agg := StartingGrid.create_starting_grid(bg_course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	bg_agg.waiting_to_start = false
+	bg_agg.role_id = "racer"
+	bg_agg.s = 10.0
+	bg_agg.speed = 22.0
+	bg_agg.lateral = 1.6
+	bg_agg.ai_aggression = 0.98
+	var b_inp := SimTypes.ControlInputData.new()
+	AiTactics.compute_input_into(bg_agg, bg_course, [bg_agg], 1.0 / 60.0, null, b_inp)
+	assert_fn.call(
+		b_inp.steer > 0.05 and b_inp.tuck,
+		"Aggressive racer contests unblocked right booster_gate (steer=%.3f tuck=%s)" % [b_inp.steer, str(b_inp.tuck)]
+	)
+
+	var oe_hz := SimTypes.TrackHazardData.new()
+	oe_hz.kind = OpenEdgeHazard.KIND
+	oe_hz.side = 1
+	oe_hz.s_start = 20.0
+	oe_hz.s_end = 30.0
+	oe_hz.lat_left = 2.0
+	oe_hz.lat_right = 15.5
+	bg_course.hazards.push_front(oe_hz)
+	var s_inp := SimTypes.ControlInputData.new()
+	AiTactics.compute_input_into(bg_agg, bg_course, [bg_agg], 1.0 / 60.0, null, s_inp)
+	assert_fn.call(
+		s_inp.steer <= 0.0,
+		"Open-edge survival overrides booster contesting on blocked right lane (steer=%.3f)" % s_inp.steer
+	)
+

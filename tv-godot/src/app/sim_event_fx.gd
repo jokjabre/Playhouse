@@ -9,6 +9,7 @@ const SLIPSTREAM_COOLDOWN_SEC: float = 0.07
 var _spray_emit_timer: float = 0.0
 var _spark_cooldown: float = 0.0
 var _impact_spark_cooldown: float = 0.0
+var _booster_sfx_cooldown: float = 0.0
 var _tire_smoke_cooldowns: PackedFloat32Array = PackedFloat32Array()
 var _slipstream_cooldowns: PackedFloat32Array = PackedFloat32Array()
 var _has_emergency_cars: bool = false
@@ -51,6 +52,8 @@ func process_simulation_events(
 		_spark_cooldown = maxf(0.0, _spark_cooldown - dt)
 	if _impact_spark_cooldown > 0.0:
 		_impact_spark_cooldown = maxf(0.0, _impact_spark_cooldown - dt)
+	if _booster_sfx_cooldown > 0.0:
+		_booster_sfx_cooldown = maxf(0.0, _booster_sfx_cooldown - dt)
 
 	if _tire_smoke_cooldowns.size() < n:
 		var prev_sz: int = _tire_smoke_cooldowns.size()
@@ -100,6 +103,13 @@ func process_simulation_events(
 				if particle_pool != null:
 					var side_sign: float = 1.0 if r.lateral >= 0.0 else -1.0
 					particle_pool.emit_wall_sparks(r.pos, r.right, side_sign, r.vel)
+		if eo + 6 < ev_count and events[eo + 6] > 0.1:
+			var boost_int: float = events[eo + 6]
+			if particle_pool != null:
+				particle_pool.emit_booster_burst(r.pos, r.forward, r.right, r.up, r.vel, boost_int)
+			if sound_engine != null and _booster_sfx_cooldown <= 0.0:
+				_booster_sfx_cooldown = 0.14
+				sound_engine.play_booster_whoosh(boost_int)
 		if eo + 8 < ev_count and events[eo + 8] > 0.15 and _impact_spark_cooldown <= 0.0:
 			_impact_spark_cooldown = 0.06
 			if particle_pool != null:
@@ -131,12 +141,14 @@ func process_simulation_events(
 			and not r.in_ocean
 			and not r.in_water
 			and r.speed > 16.0
-			and (r.drafting or r.draft_slingshot_timer > 0.0)
+			and (r.drafting or r.draft_slingshot_timer > 0.0 or r.booster_fx_timer > 0.0)
 			and _slipstream_cooldowns[i] <= 0.0
 		):
 			_slipstream_cooldowns[i] = SLIPSTREAM_COOLDOWN_SEC
 			if particle_pool != null:
-				particle_pool.emit_slipstream_ribbon(r.pos, r.forward, r.right, r.up, r.speed, r.draft_slingshot_timer > 0.0)
+				particle_pool.emit_slipstream_ribbon(
+					r.pos, r.forward, r.right, r.up, r.speed, r.draft_slingshot_timer > 0.0 or r.booster_fx_timer > 0.0
+				)
 
 
 func update_audio_continuous(

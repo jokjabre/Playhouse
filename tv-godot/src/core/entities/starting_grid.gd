@@ -79,6 +79,9 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var ai_backup_wave_slot: int = 0
 	var draft_slingshot_timer: float = 0.0
 	var prev_drafting: bool = false
+	var booster_cooldown: float = 0.0
+	var booster_fx_timer: float = 0.0
+	var just_boosted: float = 0.0
 	var overhang_side: int = 0 # -1=left, 0=none, +1=right
 	var overhang_timer: float = 0.0
 	var hazard_airborne: bool = false

@@ -16,6 +16,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_circuit_smoothness_and_spur_weld(assert_fn)
 	_test_road_narrowings_and_pack_traversal(assert_fn)
 	_test_open_edge_hazards(assert_fn)
+	_test_booster_gate_hazards(assert_fn)
 	_test_open_and_endless_no_self_overlap(assert_fn)
 
 
@@ -244,6 +245,14 @@ func _test_rail_geometry_and_chunks(assert_fn: Callable) -> void:
 			break
 	var rg := TrackGeometry.compute_track_rail_geometry(banked_smp, 0.87)
 	assert_fn.call(rg.left_wall_height > 0.0 and rg.right_wall_height > 0.0, "Rail geometry heights positive")
+	assert_fn.call(
+		absf(rg.left_wall_height - 0.87) < 1e-4 and absf(rg.right_wall_height - 0.87) < 1e-4,
+		"Banked left and right wall heights match uniform rail_height"
+	)
+	assert_fn.call(
+		absf((rg.left_top_y - rg.left_floor_y) - (rg.right_top_y - rg.right_floor_y)) < 1e-4,
+		"Banked left and right wall offsets above deck are equal"
+	)
 	assert_fn.call(rg.min_lat_for_body(0.36) < 0.0 and rg.max_lat_for_body(0.36) > 0.0, "Body lateral bounds stay non-inverted")
 
 
@@ -833,6 +842,8 @@ func _test_open_edge_hazards(assert_fn: Callable) -> void:
 			var rem_w: float = (base_hw * 2.0) - lip_bite
 			if rem_w < (base_hw * 2.0) * 0.85:
 				violated_shallow_lip = true
+		elif h.kind == BoosterGateHazard.KIND and (h.side == -1 or h.side == 1):
+			pass
 		else:
 			cnt_unexpected += 1
 		if h.s_start < c1.start_gate_s + 15.5 or h.s_end > c1.total_length - 29.5:
@@ -920,6 +931,8 @@ func _test_open_edge_hazards(assert_fn: Callable) -> void:
 	var on_curve_outside: int = 0
 	var on_curve_total: int = 0
 	for h in c_crv.hazards:
+		if h.kind != OpenEdgeHazard.KIND:
+			continue
 		var mid_s: float = (h.s_start + h.s_end) * 0.5
 		var avg_c: float = OpenEdgeHazard._avg_span_curvature(c_crv.samples, 0, h.s_start, h.s_end)
 		if absf(avg_c) >= OpenEdgeHazard.CURVE_OUTSIDE_THRESH:
@@ -1024,12 +1037,22 @@ func _test_open_edge_hazards(assert_fn: Callable) -> void:
 					"Seed %d cutout %s starts at %.1f >= gate+65 (%.1f)" % [start_seed, h.kind, h.s_start, sc_gen.start_gate_s + 65.0]
 				)
 
-	# 11. disabled_hazards filtering disables open_edge cleanly.
+	# 11. disabled_hazards filtering disables open_edge cleanly (leaving booster_gate), and disabling both yields empty.
 	var cfg_dis := TrackPresets.get_fallback_custom_track()
 	cfg_dis.hazards = 10
 	cfg_dis.disabled_hazards = PackedStringArray([OpenEdgeHazard.KIND])
 	var c_dis := TrackGenerator.generate_course("mixed", cfg_dis, 6, 314159, 1)
-	assert_fn.call(c_dis.hazards.is_empty(), "disabled_hazards=['open_edge'] suppresses all open_edge spawns")
+	var dis_open_count: int = 0
+	for h in c_dis.hazards:
+		if h.kind == OpenEdgeHazard.KIND:
+			dis_open_count += 1
+	assert_fn.call(dis_open_count == 0, "disabled_hazards=['open_edge'] suppresses all open_edge spawns")
+
+	var cfg_dis_all := TrackPresets.get_fallback_custom_track()
+	cfg_dis_all.hazards = 10
+	cfg_dis_all.disabled_hazards = PackedStringArray([OpenEdgeHazard.KIND, BoosterGateHazard.KIND])
+	var c_dis_all := TrackGenerator.generate_course("mixed", cfg_dis_all, 6, 314159, 1)
+	assert_fn.call(c_dis_all.hazards.is_empty(), "disabled_hazards=['open_edge','booster_gate'] suppresses all spawns")
 
 	# 12. Chronological hazard avoidance: never steer across a near open edge to pre-dodge a later one.
 	var seq_course := SimTypes.TrackCourseData.new()
@@ -1161,3 +1184,88 @@ func _test_open_and_endless_no_self_overlap(assert_fn: Callable) -> void:
 		if not sprint_err.is_empty():
 			break
 	assert_fn.call(sprint_err.is_empty(), "Open sprint courses keep forward heading and never self-overlap (%s)" % sprint_err)
+
+
+func _test_booster_gate_hazards(assert_fn: Callable) -> void:
+	assert_fn.call(HazardRegistry.has_kind(BoosterGateHazard.KIND), "HazardRegistry exposes booster_gate")
+	var def := HazardRegistry.get_def(BoosterGateHazard.KIND)
+	assert_fn.call(def != null, "BoosterGateHazard def is non-null")
+	if def != null:
+		assert_fn.call(def.get_archetype() == "surface_zone", "BoosterGateHazard archetype is surface_zone")
+		assert_fn.call(not def.is_cutout(), "BoosterGateHazard is non-cutout")
+		assert_fn.call(def.get_display_label() == "Boosters", "BoosterGateHazard label is 'Boosters'")
+
+	var cfg := TrackPresets.get_fallback_custom_track()
+	cfg.hazards = 10
+	cfg.length_meters = 520
+	var course := TrackGenerator.generate_course("mixed", cfg, 6, 773311, 1)
+	var full_w: float = course.track_half_width * 2.0
+	var booster_count: int = 0
+	var valid_width := true
+	var valid_side := true
+	var no_overlap := true
+	for i in range(course.hazards.size()):
+		var h := course.hazards[i]
+		if h.kind != BoosterGateHazard.KIND:
+			continue
+		booster_count += 1
+		if h.is_cutout():
+			valid_width = false
+		if (h.lat_right - h.lat_left) > full_w * 0.46:
+			valid_width = false
+		if h.side != -1 and h.side != 1:
+			valid_side = false
+		for j in range(course.hazards.size()):
+			if i == j:
+				continue
+			var o := course.hazards[j]
+			if o.kind == OpenEdgeHazard.KIND and h.s_end >= o.s_start and h.s_start <= o.s_end:
+				no_overlap = false
+	assert_fn.call(booster_count > 0, "Lots hazards spawns booster_gate hazards (got %d)" % booster_count)
+	assert_fn.call(valid_width, "Every booster_gate is non-cutout and spans <= 46% of deck width")
+	assert_fn.call(valid_side, "Every booster_gate has side -1 or +1")
+	assert_fn.call(no_overlap, "No booster_gate overlaps an open_edge cutout")
+
+	# Verify ToyPlasticTrackProvider emits valid det > 0 prop transforms for both left and right gates.
+	var prop_course := SimTypes.TrackCourseData.new()
+	prop_course.total_length = 80.0
+	prop_course.track_half_width = 3.5
+	prop_course.track_width_meters = 7.0
+	for k in range(41):
+		var ss := SimTypes.TrackSampleData.new()
+		ss.s = float(k) * 2.0
+		ss.pos = Vector3(0.0, 6.0, ss.s)
+		ss.tangent = Vector3(0.0, 0.0, 1.0)
+		ss.normal = Vector3(0.0, 1.0, 0.0)
+		ss.right = Vector3(-1.0, 0.0, 0.0)
+		ss.half_width = 3.5
+		prop_course.samples.append(ss)
+	for side_val in [-1, 1]:
+		var bh := SimTypes.TrackHazardData.new()
+		bh.kind = BoosterGateHazard.KIND
+		bh.side = side_val
+		bh.s_start = 18.0 if side_val < 0 else 44.0
+		bh.s_end = bh.s_start + BoosterGateHazard.SEG_LEN_M
+		bh.lat_left = -3.46 if side_val < 0 else 1.96
+		bh.lat_right = -1.96 if side_val < 0 else 3.46
+		prop_course.hazards.append(bh)
+
+	var slice := SimTypes.TrackChunkSliceData.new()
+	slice.s_start = 0.0
+	slice.s_end = 80.0
+	slice.sample_start_index = 0
+	slice.sample_end_index = prop_course.samples.size() - 1
+	var mats := TrackMaterials.new()
+	var built: TrackRendererProvider.ChunkBuildOutput = ToyPlasticTrackProvider.build_chunk_output(prop_course, slice, mats, 0.36, null, false)
+	var gate_batch: TrackRendererProvider.PropBatch = built.get_or_create_batch(ToyPlasticTrackProvider.LAYER_LANE_BOOSTERS)
+	var arrow_batch: TrackRendererProvider.PropBatch = built.get_or_create_batch(ToyPlasticTrackProvider.LAYER_LANE_BOOSTER_ARROWS)
+	assert_fn.call(gate_batch.transforms.size() == 2, "ToyPlasticTrackProvider emits 2 lane booster gate housings (got %d)" % gate_batch.transforms.size())
+	assert_fn.call(arrow_batch.transforms.size() == 2, "ToyPlasticTrackProvider emits 2 lane booster chevron strips (got %d)" % arrow_batch.transforms.size())
+	var all_det_pos := true
+	for xf in gate_batch.transforms:
+		if not xf.basis.determinant() > 0.0 or not is_finite(xf.origin.x):
+			all_det_pos = false
+	for xf in arrow_batch.transforms:
+		if not xf.basis.determinant() > 0.0 or not is_finite(xf.origin.x):
+			all_det_pos = false
+	assert_fn.call(all_det_pos, "All lane booster gate and chevron transforms are finite with det > 0")

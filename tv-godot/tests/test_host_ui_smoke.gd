@@ -81,10 +81,12 @@ func run_tests(assert_fn: Callable) -> void:
 		assert_fn.call(deck.get_active_tab() == tab_id, "ToyboxDeck switches to '%s' tab" % tab_id)
 	var tracks_tab := deck.find_child("DeckTracksTab", true, false) as DeckTracksTab
 	assert_fn.call(tracks_tab != null and not tracks_tab._type_cards.is_empty(), "DeckTracksTab populates Track Type cards")
-	assert_fn.call(tracks_tab != null and tracks_tab._hazard_chips.size() == 2, "DeckTracksTab populates dynamic Hazard toggle chips (Narrowings + Open Edges)")
+	assert_fn.call(tracks_tab != null and tracks_tab._hazard_chips.size() == 3, "DeckTracksTab populates dynamic Hazard toggle chips (Narrowings + Open Edges + Boosters)")
 	if tracks_tab != null:
 		var edge_chip := tracks_tab._hazard_chips.get(OpenEdgeHazard.KIND, null) as ToyboxWidgets.ToyChip
+		var boost_chip := tracks_tab._hazard_chips.get(BoosterGateHazard.KIND, null) as ToyboxWidgets.ToyChip
 		assert_fn.call(edge_chip != null and not edge_chip.disabled and edge_chip.button_pressed, "Open Edges hazard chip enabled and active by default for toy-plastic")
+		assert_fn.call(boost_chip != null and not boost_chip.disabled and boost_chip.button_pressed, "Boosters hazard chip enabled and active by default for toy-plastic")
 		tracks_tab._on_toggle_hazard({"key": OpenEdgeHazard.KIND, "label": "Open Edges", "color": "grape"})
 		assert_fn.call(director.active_scene.custom_track.disabled_hazards.has(OpenEdgeHazard.KIND), "Toggling Open Edges off adds it to disabled_hazards")
 		tracks_tab._on_toggle_hazard({"key": OpenEdgeHazard.KIND, "label": "Open Edges", "color": "grape"})

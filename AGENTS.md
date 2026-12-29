@@ -73,6 +73,11 @@ Root PWA (`src/`) is layered TypeScript/React; no 3D/physics logic lives there.
   It prints a single `PASS`/`FAIL` line to stdout and overwrites the
   gitignored `.temp/logs/verify.log` with a summary table, failure highlights, and
   full step logs for fast investigation.
+- Do NOT rebuild Godot exports (Web `public/godot/`, Linux PC Host, Android APK,
+  or Receiver APK) unless strictly required to test the change itself (e.g., export
+  script/bundling work or live Web host verification) or explicitly requested; the
+  user rebuilds exports manually when needed. Prefer `./scripts/verify.sh --quick`
+  for tests and parity only.
 
 ## Knowledge Capture Nudge
 

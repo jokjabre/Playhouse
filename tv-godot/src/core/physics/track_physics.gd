@@ -153,6 +153,9 @@ static func _compute_rubber_band_and_min_speed(
 			base_target += 2.6 * straight_f
 		if racer.draft_slingshot_timer > 0.0:
 			base_target += 4.2
+		if racer.booster_fx_timer > 0.0:
+			base_target += 5.0
+			leader_trim_drag *= 0.25
 		if racer.speed < base_target:
 			var deficit_s: float = base_target - racer.speed
 			var cruise_gain: float = lerpf(0.75, 1.45, straight_f)
@@ -605,6 +608,7 @@ static func step_grid_racer_physics(
 	sc.sync_physics_config_cache(active_cfg)
 
 	racer.just_landed_impact = 0.0
+	racer.just_boosted = 0.0
 	racer.just_splashed = false
 	racer.just_splashed_ocean = false
 	racer.just_respawned = false
@@ -684,6 +688,8 @@ static func step_grid_racer_physics(
 	sc.is_straight_factor = clampf(1.0 - (curv_abs - 0.008) / 0.055, 0.0, 1.0)
 
 	racer.hazard_hit_cooldown = maxf(0.0, racer.hazard_hit_cooldown - dt)
+	racer.booster_cooldown = maxf(0.0, racer.booster_cooldown - dt)
+	racer.booster_fx_timer = maxf(0.0, racer.booster_fx_timer - dt)
 	var hazard_tip_side: int = HazardPhysics.evaluate_racer_hazards(racer, course, sample, input, dt)
 	var hazard_cutout_hit: bool = hazard_tip_side >= -1
 	var overhang_tip_side: int = hazard_tip_side if hazard_cutout_hit else 0
