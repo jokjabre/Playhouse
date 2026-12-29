@@ -95,12 +95,31 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
+	if event is InputEventKey:
+		var kev := event as InputEventKey
+		if kev.pressed and not kev.echo and kev.keycode == KEY_F9:
+			if toggle_design_studio_shortcut():
+				var vp_f9 := get_viewport()
+				if vp_f9 != null:
+					vp_f9.set_input_as_handled()
+				return
 	if event.is_action_pressed(&"ui_cancel"):
-		if is_modal_open() or (_results_banner != null and _results_banner.is_shown()):
+		var has_hud_popover: bool = _play_hud != null and (_play_hud.is_more_menu_open() or _play_hud.is_record_menu_open())
+		if has_hud_popover or _clean_mode or is_modal_open() or (_results_banner != null and _results_banner.is_shown()):
 			if handle_back():
 				var vp := get_viewport()
 				if vp != null:
 					vp.set_input_as_handled()
+
+
+func toggle_design_studio_shortcut() -> bool:
+	if not _surface_panels.has(SURFACE_DESIGN_STUDIO):
+		return false
+	if get_active_surface() == SURFACE_DESIGN_STUDIO:
+		close_surface()
+		return true
+	open_surface(SURFACE_DESIGN_STUDIO, {"from_shortcut": true})
+	return true
 
 
 func bind_runtime(ctx: Dictionary) -> void:
@@ -179,9 +198,13 @@ func get_runtime_context() -> Dictionary:
 func open_surface(surface: String, opts: Dictionary = {}) -> void:
 	if not (surface in VALID_SURFACES):
 		return
-	if surface == SURFACE_DESIGN_STUDIO and not _design_studio_enabled:
+	var allow_shortcut_studio: bool = surface == SURFACE_DESIGN_STUDIO and bool(opts.get("from_shortcut", false))
+	if surface == SURFACE_DESIGN_STUDIO and not _design_studio_enabled and not allow_shortcut_studio:
 		return
 	ToyboxWidgets.ToyTooltip.hide_active()
+	if _play_hud != null:
+		_play_hud.close_more_menu()
+		_play_hud.close_record_menu()
 	if surface == SURFACE_PLAY:
 		_nav_stack.clear()
 		_nav_stack.append(SURFACE_PLAY)
@@ -229,6 +252,10 @@ func close_surface() -> void:
 
 
 func handle_back() -> bool:
+	if _play_hud != null and _play_hud.is_more_menu_open():
+		_play_hud.close_more_menu(true)
+		return true
+
 	if _play_hud != null and _play_hud.is_record_menu_open():
 		_play_hud.close_record_menu()
 		return true
@@ -295,7 +322,7 @@ func step_idle(dt: float) -> void:
 		return
 	if _clean_mode or is_modal_open() or not _is_auto_hide_enabled():
 		return
-	if _play_hud != null and _play_hud.is_record_menu_open():
+	if _play_hud != null and (_play_hud.is_record_menu_open() or _play_hud.is_more_menu_open()):
 		return
 	if _director != null and _director.is_paused:
 		return

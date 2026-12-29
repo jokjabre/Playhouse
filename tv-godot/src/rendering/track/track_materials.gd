@@ -196,9 +196,9 @@ func apply_visuals(
 	var preset: LightingPresets.LightingPresetData = _lighting_helper.get_preset(norm_mode)
 	var sun_dir: Vector3 = preset.sun_offset.normalized()
 	var sun_int: float = clampf(visuals.sun_intensity, 0.35, 3.2) if visuals != null else 1.0
-	var sun_energy: float = clampf(sun_int * preset.sun_energy_mult * 1.45, 0.35, 2.35)
+	var sun_energy: float = clampf(sun_int * preset.sun_energy_mult * 1.28, 0.35, 1.75)
 	var amb_mult: float = clampf(visuals.ambient_intensity / 1.5, 0.35, 1.65) if visuals != null else 1.0
-	var amb_energy: float = clampf(preset.ambient_energy_scale * 2.1 * amb_mult, 0.25, 1.65)
+	var amb_energy: float = clampf(preset.ambient_energy_scale * 2.0 * amb_mult, 0.25, 1.55)
 	var sky_col: Color = _lighting_helper.resolve_sky_color(norm_mode, visuals)
 	var ground_col: Color = preset.ground_bottom_color.lerp(preset.ground_horizon_color, 0.45)
 	var fog_col: Color = sky_col.lerp(preset.fog_blend_color, preset.fog_blend_amount)
@@ -222,12 +222,12 @@ func apply_visuals(
 		if is_gl_compat
 		else clampf(clear_track_a * 1.45, 0.24, 0.90)
 	)
-	var dim_glow: float = 0.28 if norm_mode == "night" else (0.22 if norm_mode == "sunset" else 0.16)
+	var dim_glow: float = 0.26 if norm_mode == "night" else (0.18 if norm_mode == "sunset" else 0.13)
 	if is_gl_compat:
-		dim_glow *= 1.45
-	var spec_val: float = clampf(0.20 + refl * 0.28, 0.14, 0.52)
-	var opaque_spec: float = clampf(0.20 + refl * 0.22, 0.14, 0.42)
-	var opaque_glow: float = (0.16 if norm_mode == "night" else (0.11 if norm_mode == "sunset" else 0.07))
+		dim_glow *= 1.24
+	var spec_val: float = clampf(0.14 + refl * 0.20, 0.10, 0.34)
+	var opaque_spec: float = clampf(0.14 + refl * 0.16, 0.10, 0.28)
+	var opaque_glow: float = (0.15 if norm_mode == "night" else (0.09 if norm_mode == "sunset" else 0.05))
 
 	_apply_track_shader_params(track_opaque_mat, Color.WHITE, track_col, 1.0, opaque_glow, opaque_spec, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
 	_apply_track_shader_params(loop_floor_opaque_mat, Color.WHITE, track_col, 1.0, opaque_glow, opaque_spec, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy)
@@ -427,8 +427,8 @@ func _make_deck_mat(clear: bool, alpha: float) -> ShaderMaterial:
 	mat.set_shader_parameter("albedo_color", Color.WHITE)
 	mat.set_shader_parameter("emission_color", Color(0.91, 0.478, 0.243))
 	mat.set_shader_parameter("alpha_val", alpha if clear else 1.0)
-	mat.set_shader_parameter("emission_energy", 0.16 if clear else 0.07)
-	mat.set_shader_parameter("spec_strength", 0.50 if clear else 0.62)
+	mat.set_shader_parameter("emission_energy", 0.13 if clear else 0.05)
+	mat.set_shader_parameter("spec_strength", 0.30 if clear else 0.34)
 	if clear:
 		mat.render_priority = -2
 	return mat
@@ -441,8 +441,8 @@ func _make_rail_mat(base_col: Color, clear: bool, alpha: float) -> ShaderMateria
 	mat.set_shader_parameter("albedo_color", base_col)
 	mat.set_shader_parameter("emission_color", base_col)
 	mat.set_shader_parameter("alpha_val", alpha if clear else 1.0)
-	mat.set_shader_parameter("emission_energy", 0.14 if clear else 0.06)
-	mat.set_shader_parameter("spec_strength", 0.50 if clear else 0.62)
+	mat.set_shader_parameter("emission_energy", 0.12 if clear else 0.05)
+	mat.set_shader_parameter("spec_strength", 0.30 if clear else 0.34)
 	if clear:
 		mat.render_priority = -1
 	return mat

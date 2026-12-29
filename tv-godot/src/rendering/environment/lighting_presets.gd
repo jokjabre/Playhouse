@@ -75,9 +75,9 @@ func _init() -> void:
 		"night": Callable(self, &"_build_night_preset")
 	}
 	_gl_compat_tunings = {
-		"day": _make_gl_tuning(Environment.TONE_MAPPER_FILMIC, 4.8, 0.48, 0.82, 1.05, 1.05, 1.12, 0.0, 0.0, 2.5),
-		"sunset": _make_gl_tuning(Environment.TONE_MAPPER_FILMIC, 5.2, 0.46, 0.78, 1.00, 0.98, 1.06, 0.85, 0.74, 0.10),
-		"night": _make_gl_tuning(Environment.TONE_MAPPER_FILMIC, 5.6, 0.56, 0.78, 0.90, 0.90, 0.96, 0.94, 0.82, 0.12),
+		"day": _make_gl_tuning(Environment.TONE_MAPPER_FILMIC, 5.8, 0.46, 0.80, 1.02, 1.02, 1.03, 0.0, 0.0, 2.5),
+		"sunset": _make_gl_tuning(Environment.TONE_MAPPER_FILMIC, 5.8, 0.45, 0.78, 0.98, 0.96, 1.01, 0.82, 0.72, 0.12),
+		"night": _make_gl_tuning(Environment.TONE_MAPPER_FILMIC, 5.8, 0.56, 0.78, 0.90, 0.90, 0.96, 0.94, 0.82, 0.12),
 	}
 
 

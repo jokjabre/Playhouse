@@ -107,7 +107,12 @@ test('FACTORY_SCENE and all BUILTIN_SCENES resolve cleanly with zero unexpected 
     assert.ok(resolved.carWidthMeters >= 0.45 && resolved.carWidthMeters <= 1.8);
     assert.ok(resolved.track.widthMeters >= resolved.carWidthMeters * 1.35);
     assert.ok(getSoundPackMeta(resolved.soundPackId));
-    assert.ok(getFleetMeta(resolved.fleetId));
+    assert.ok(
+      resolved.fleetId === 'custom'
+        ? resolved.customFleetSlots.length > 0
+        : Boolean(getFleetMeta(resolved.fleetId)),
+      `Invalid fleet '${resolved.fleetId}' in ${scene.id}`,
+    );
     assert.ok(getPhysicsProfileMeta(resolved.physicsProfileId));
     assert.ok(getLookThemeMeta(resolved.lookThemeId));
     assert.equal(typeof resolved.track.trackConfig.clearTrack, 'boolean');

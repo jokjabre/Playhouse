@@ -3,6 +3,7 @@ class_name CardArtBadge extends Control
 ## and zero external image files. Supports world, pack, track, event, and look modes.
 
 const MODE_WORLD: String = "world"
+const MODE_SCENE: String = "scene"
 const MODE_PACK: String = "pack"
 const MODE_TRACK: String = "track"
 const MODE_TRACK_TYPE: String = "track_type"
@@ -18,6 +19,7 @@ var track_type_id: String = "toy-plastic"
 var track_style_id: String = "mixed"
 var event_id: String = "race"
 var accent_color: Color = ToyboxTheme.ACCENT_SKY
+var show_emergency_beacon: bool = false
 
 var sky_hex: String = ""
 var ocean_hex: String = ""
@@ -34,6 +36,7 @@ func _init() -> void:
 	clip_contents = true
 	_draw_handlers = {
 		MODE_WORLD: Callable(self, &"_draw_world"),
+		MODE_SCENE: Callable(self, &"_draw_scene"),
 		MODE_PACK: Callable(self, &"_draw_pack"),
 		MODE_TRACK: Callable(self, &"_draw_track"),
 		MODE_TRACK_TYPE: Callable(self, &"_draw_track_type"),
@@ -60,6 +63,32 @@ static func make_world(
 	badge.sky_hex = p_sky_hex
 	badge.ocean_hex = p_ocean_hex
 	badge.track_hex = p_track_hex
+	badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return badge
+
+
+static func make_scene(
+	p_stage_id: String,
+	p_lighting_mode: String,
+	p_sky_hex: String,
+	p_ocean_hex: String,
+	p_track_hex: String,
+	p_paint_hexes: PackedStringArray,
+	p_accent_hexes: PackedStringArray = PackedStringArray(),
+	p_track_style_id: String = "mixed",
+	p_show_emergency_beacon: bool = false
+) -> CardArtBadge:
+	var badge := CardArtBadge.new()
+	badge.mode = MODE_SCENE
+	badge.stage_id = p_stage_id
+	badge.lighting_mode = p_lighting_mode
+	badge.sky_hex = p_sky_hex
+	badge.ocean_hex = p_ocean_hex
+	badge.track_hex = p_track_hex
+	badge.paint_hexes = p_paint_hexes
+	badge.accent_hexes = p_accent_hexes
+	badge.track_style_id = p_track_style_id
+	badge.show_emergency_beacon = p_show_emergency_beacon
 	badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return badge
 
@@ -149,6 +178,61 @@ func _draw_world(sz: Vector2, clip_poly: PackedVector2Array) -> void:
 	var handler: Callable = _world_draw_handlers.get(stage_id, _world_draw_handlers["over-sea"])
 	if handler.is_valid():
 		handler.call(sz, clip_poly)
+
+
+func _draw_scene(sz: Vector2, clip_poly: PackedVector2Array) -> void:
+	_draw_world(sz, clip_poly)
+
+	var pal: Dictionary = _resolve_world_palette()
+	var track_col: Color = pal["track"]
+
+	# Subtle track-style motif so stunts, jumps, highway, and drift read at 10 feet
+	if track_style_id == "stunts":
+		_draw_loop_ring(Vector2(sz.x * 0.50, sz.y * 0.36), minf(sz.x, sz.y) * 0.20, track_col)
+	elif track_style_id == "hill-jumps":
+		for i in range(4):
+			var t: float = float(i + 1) / 5.0
+			var ax: float = lerpf(sz.x * 0.36, sz.x * 0.64, t)
+			var ay: float = sz.y * 0.44 - sin(t * PI) * 18.0
+			draw_circle(Vector2(ax, ay), 3.2, Color(1.0, 0.96, 0.78, 0.92))
+	elif track_style_id == "highway":
+		for i in range(3):
+			var cx: float = sz.x * (0.34 + float(i) * 0.16)
+			var cy: float = sz.y * 0.43
+			draw_polyline(PackedVector2Array([
+				Vector2(cx - 6.0, cy - 6.0),
+				Vector2(cx + 4.0, cy),
+				Vector2(cx - 6.0, cy + 6.0),
+			]), Color(1.0, 0.95, 0.75, 0.85), 3.0, true)
+
+	# Miniature fleet silhouettes riding along the foreground ribbon
+	var fallback_paints: PackedStringArray = PackedStringArray(["#FF4D5E", "#29A8FF", "#FFC933"])
+	var source_paints: PackedStringArray = paint_hexes if not paint_hexes.is_empty() else fallback_paints
+	var count: int = clampi(source_paints.size(), 2, 3)
+	var car_w: float = clampf(sz.x * 0.18, 44.0, 66.0)
+	var car_h: float = car_w * 0.44
+	var x_fracs: Array[float] = [0.27, 0.52, 0.76] if count == 3 else [0.34, 0.66]
+
+	for i in range(count):
+		var frac: float = x_fracs[i]
+		var cx: float = sz.x * frac
+		var ribbon_y: float = (
+			sz.y * 0.72 - sin(frac * PI) * (sz.y * 0.05)
+			if stage_id == "kids-bedroom"
+			else sz.y * 0.63 - sin(frac * PI) * (sz.y * 0.15)
+		)
+		var cy: float = ribbon_y - car_h * 0.46
+		var p_hex: String = source_paints[i % source_paints.size()]
+		var a_hex: String = accent_hexes[i % accent_hexes.size()] if not accent_hexes.is_empty() else "#FFFFFF"
+		var body_col: Color = _parse_color(p_hex, ToyboxTheme.ACCENT_SKY)
+		var acc_col: Color = _parse_color(a_hex, Color.WHITE)
+		_draw_toy_car_silhouette(Vector2(cx, cy), car_w, car_h, body_col, acc_col)
+		if show_emergency_beacon and i == count - 1:
+			var roof_pos := Vector2(cx - car_w * 0.05, cy - car_h * 0.88)
+			draw_circle(roof_pos - Vector2(5.0, 0.0), 8.5, Color("#FF4D5E", 0.34))
+			draw_circle(roof_pos + Vector2(5.0, 0.0), 8.5, Color("#38BDF8", 0.34))
+			draw_circle(roof_pos - Vector2(4.0, 0.0), 3.4, Color("#FF4D5E"))
+			draw_circle(roof_pos + Vector2(4.0, 0.0), 3.4, Color("#38BDF8"))
 
 
 func _draw_world_over_sea(sz: Vector2, clip_poly: PackedVector2Array) -> void:

@@ -172,12 +172,17 @@ static func make_button_style(fill: Color, border: Color = BORDER_INK, radius: i
 
 static func make_focus_style(radius: int = 16) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0, 0, 0, 0)
+	sb.bg_color = Color(1.0, 0.97, 0.80, 0.18)
 	sb.border_color = FOCUS_GOLD
-	sb.set_corner_radius_all(radius)
-	sb.set_border_width_all(4)
-	sb.shadow_color = Color(FOCUS_GOLD, 0.5)
-	sb.shadow_size = 6
+	sb.set_corner_radius_all(radius + 2)
+	sb.set_border_width_all(5)
+	sb.expand_margin_left = 3.0
+	sb.expand_margin_right = 3.0
+	sb.expand_margin_top = 3.0
+	sb.expand_margin_bottom = 3.0
+	sb.shadow_color = Color(BORDER_INK, 0.55)
+	sb.shadow_size = 8
+	sb.shadow_offset = Vector2(0, 3)
 	return sb
 
 static func create_theme() -> Theme:

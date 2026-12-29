@@ -16,27 +16,27 @@ const WINDOW_SUN_OFFSETS: Dictionary = {
 }
 
 const WINDOW_SUN_COLORS: Dictionary = {
-	"day": Color(1.0, 0.965, 0.898),
-	"sunset": Color(1.0, 0.690, 0.420),
+	"day": Color(1.0, 0.942, 0.845),
+	"sunset": Color(1.0, 0.675, 0.405),
 	"night": Color(0.659, 0.780, 1.0),
 }
 
 const INDOOR_AMBIENT_COLORS: Dictionary = {
-	"day": Color(0.851, 0.910, 0.969),
-	"sunset": Color(0.965, 0.765, 0.635),
-	"night": Color(0.285, 0.365, 0.560),
+	"day": Color(0.955, 0.892, 0.802),
+	"sunset": Color(0.960, 0.742, 0.585),
+	"night": Color(0.295, 0.370, 0.555),
 }
 
 const INDOOR_AMBIENT_ENERGIES: Dictionary = {
-	"day": 0.64,
-	"sunset": 0.56,
-	"night": 0.50,
+	"day": 0.50,
+	"sunset": 0.46,
+	"night": 0.44,
 }
 
 const WINDOW_SUN_ENERGIES: Dictionary = {
-	"day": 1.48,
-	"sunset": 1.52,
-	"night": 0.92,
+	"day": 1.04,
+	"sunset": 1.12,
+	"night": 0.78,
 }
 
 var _blueprint: LocationBlueprint.LocationSpatialBlueprint = null
@@ -145,14 +145,15 @@ func apply_lighting(
 	# Preserve Sky IBL reflection source and SSAO configured by LightingPresets.
 	if _world_env != null and _world_env.environment != null:
 		var env: Environment = _world_env.environment
-		var gl_scale: float = 0.90 if LightingPresets.is_gl_compatibility() else 1.0
+		var gl_scale: float = 0.88 if LightingPresets.is_gl_compatibility() else 1.0
 		var use_ibl: bool = _quality_profile != null and _quality_profile.ibl_enabled
 		if use_ibl and env.sky != null:
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 			env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-			env.ambient_light_sky_contribution = 0.45
+			env.ambient_light_sky_contribution = 0.22
 		env.ambient_light_color = INDOOR_AMBIENT_COLORS.get(_current_lighting_mode, INDOOR_AMBIENT_COLORS["day"])
-		env.ambient_light_energy = float(INDOOR_AMBIENT_ENERGIES.get(_current_lighting_mode, 0.92)) * gl_scale
+		env.ambient_light_energy = float(INDOOR_AMBIENT_ENERGIES.get(_current_lighting_mode, 0.50)) * gl_scale
+		env.tonemap_exposure = minf(env.tonemap_exposure, 1.02)
 		env.fog_depth_begin = 115.0
 		env.fog_depth_end = 360.0
 		env.fog_density = 0.45
@@ -168,10 +169,10 @@ func apply_lighting(
 	if _sun_light != null:
 		var win_offset: Vector3 = WINDOW_SUN_OFFSETS.get(_current_lighting_mode, WINDOW_SUN_OFFSETS["day"])
 		var sun_col: Color = WINDOW_SUN_COLORS.get(_current_lighting_mode, WINDOW_SUN_COLORS["day"])
-		var base_energy: float = float(WINDOW_SUN_ENERGIES.get(_current_lighting_mode, 1.38))
-		var gl_sun_s: float = 0.72 if LightingPresets.is_gl_compatibility() else 1.0
+		var base_energy: float = float(WINDOW_SUN_ENERGIES.get(_current_lighting_mode, 1.04))
+		var gl_sun_s: float = 0.70 if LightingPresets.is_gl_compatibility() else 1.0
 		_sun_light.light_color = sun_col
-		_sun_light.light_energy = clampf(_current_visuals.sun_intensity * base_energy, 0.35, 3.2) * gl_sun_s
+		_sun_light.light_energy = clampf(_current_visuals.sun_intensity * base_energy, 0.35, 2.25) * gl_sun_s
 		_sun_light.directional_shadow_max_distance = 140.0
 		_sun_light.transform = _lighting_presets.compute_sun_transform(win_offset, _sun_focus)
 
@@ -288,7 +289,7 @@ func _ensure_scene_nodes() -> void:
 		_room_shell_inst = MeshInstance3D.new()
 		_room_shell_inst.name = "BedroomShell"
 		_room_shell_inst.mesh = KidsBedroomMeshBuilder.build_room_shell_mesh()
-		_room_shell_inst.material_override = PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.86, 0.02, 3.0)
+		_room_shell_inst.material_override = PropBatchHelper.create_world_prop_material(Color(0.935, 0.892, 0.832), null, true, 0.92, 0.0, 3.0)
 		_room_shell_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(_room_shell_inst)
 
@@ -316,7 +317,7 @@ func _ensure_scene_nodes() -> void:
 		_reflection_probe.box_projection = true
 		_reflection_probe.interior = true
 		_reflection_probe.update_mode = ReflectionProbe.UPDATE_ONCE
-		_reflection_probe.intensity = 0.85
+		_reflection_probe.intensity = 0.62
 		_reflection_probe.visible = (_quality_profile != null and _quality_profile.ibl_enabled)
 		add_child(_reflection_probe)
 

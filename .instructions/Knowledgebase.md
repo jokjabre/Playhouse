@@ -320,6 +320,12 @@ Derived TS and GDScript modules read directly from
   focus-neighbor wiring helpers (`FocusHelper`) with `is_inside_tree()`
   so controls built during `_init()` do not emit tree errors before
   entering the `SceneTree`.
+- **Deferred deck refreshes & scroll-on-focus (`ToyboxDeck`, `FocusHelper`):**
+  Defer `ScrollContainer.ensure_control_visible` inside focus-follow
+  helpers (`FocusHelper.ensure_visible_on_focus`), reset scroll to the
+  top when rebuilding card grids, and re-run `focus_initial()` after
+  any `call_deferred` post-open refresh so pre-layout header shifts do
+  not clip the top card row or wipe the initial TV focus ring.
 - **Web tooltips & icon glyphs (`ToyboxWidgets.ToyTooltip`, `tv-godot/assets/icons/`):**
   In Godot 4.4 Web release builds, native `Control.tooltip_text` spawns
   an embedded `PopupPanel` on `root:<Window>` whose teardown triggers an

@@ -34,5 +34,521 @@
       "icon": "water-splash"
     }
   },
-  "builtinScenes": []
+  "builtinScenes": [
+    {
+      "schemaVersion": 6,
+      "id": "builtin-ocean-splash",
+      "name": "Ocean Splash",
+      "description": "Sunny rainbow pack race with loops, jumps, and an ocean splashdown.",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "mixed",
+        "length": "medium",
+        "width": "wide",
+        "elevation": "any",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": "rainbow-classic",
+      "tags": ["day", "classic", "water", "rainbow"],
+      "thumbnailHint": {
+        "accentHex": "#E87A3E",
+        "badgeLabel": "SPLASH",
+        "icon": "water-splash"
+      }
+    },
+    {
+      "schemaVersion": 6,
+      "id": "builtin-midnight-duel",
+      "name": "Midnight Cop Duel",
+      "description": "Moonlit evader-vs-police pursuit with flashing lightbars and tight takedowns.",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "night"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "flow",
+        "length": "long",
+        "width": "wide",
+        "elevation": "any",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "pursuit",
+        "ruleConfig": {
+          "bustPinSec": 1.1
+        }
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "fleetId": "custom",
+        "carCount": 3,
+        "carSize": "classic",
+        "soundPackId": "real-cars",
+        "physicsProfileId": "glued-rails",
+        "lookThemeId": "night-glow",
+        "cameraMode": "chase",
+        "sirenMode": "smart",
+        "emergencyLightsEnabled": true,
+        "simSpeed": 1.0,
+        "customFleetSlots": [
+          {
+            "name": "Midnight Apex",
+            "chassis": "apex-proto",
+            "paintHex": "#F95316",
+            "accentHex": "#FDE047",
+            "livery": "rally-stripes",
+            "wheels": "aero-disc",
+            "emergencyGear": "none",
+            "preferredRole": "evader"
+          },
+          {
+            "name": "Neon Twin",
+            "chassis": "twin-mill",
+            "paintHex": "#06B6D4",
+            "accentHex": "#F8FAFC",
+            "livery": "flames",
+            "wheels": "redline",
+            "emergencyGear": "none",
+            "preferredRole": "evader"
+          },
+          {
+            "name": "Night Interceptor",
+            "chassis": "police-cruiser",
+            "paintHex": "#0F172A",
+            "accentHex": "#38BDF8",
+            "livery": "police",
+            "wheels": "chrome-5spoke",
+            "emergencyGear": "police",
+            "preferredRole": "pursuer"
+          }
+        ]
+      },
+      "tags": ["night", "police", "chase", "duel"],
+      "thumbnailHint": {
+        "accentHex": "#38BDF8",
+        "badgeLabel": "PURSUIT",
+        "icon": "police-chase"
+      }
+    },
+    {
+      "schemaVersion": 6,
+      "id": "builtin-sunset-drift",
+      "name": "Sunset Drift Circuit",
+      "description": "Golden-hour hairpin circuit with tail-out drifters and a spotlight finish.",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "sunset"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "twisty",
+        "length": "medium",
+        "width": "wide",
+        "elevation": "rolling",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "circuit",
+        "ruleConfig": {
+          "laps": 3
+        }
+      },
+      "finale": {
+        "id": "photoshoot-stop",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "id": "rainbow-classic",
+        "fleetId": "rainbow",
+        "carCount": 6,
+        "carSize": "classic",
+        "soundPackId": "diecast-metal",
+        "physicsProfileId": "classic",
+        "lookThemeId": "golden-sunset",
+        "cameraMode": "chase",
+        "sirenMode": "off",
+        "emergencyLightsEnabled": false,
+        "simSpeed": 1.0,
+        "fleetAiRole": "drifter"
+      },
+      "tags": ["sunset", "drift", "circuit", "twisty"],
+      "thumbnailHint": {
+        "accentHex": "#F97316",
+        "badgeLabel": "DRIFT",
+        "icon": "photoshoot-stop"
+      }
+    },
+    {
+      "schemaVersion": 6,
+      "id": "builtin-stunt-park",
+      "name": "Sky Stunt Park",
+      "description": "High-flying multi-loop stunt park with the Police Stunt Squad.",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "stunts",
+        "length": "long",
+        "width": "wide",
+        "elevation": "downhill",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "id": "police-stunt-squad",
+        "lookThemeId": "bright-toybox"
+      },
+      "tags": ["day", "stunts", "loops", "police"],
+      "thumbnailHint": {
+        "accentHex": "#0EA5E9",
+        "badgeLabel": "STUNTS",
+        "icon": "stunts"
+      }
+    },
+    {
+      "schemaVersion": 6,
+      "id": "builtin-monster-jumps",
+      "name": "Monster Jumps",
+      "description": "Oversized monster trucks launching for big air over rolling coastal hills.",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "hill-jumps",
+        "length": "long",
+        "width": "mega",
+        "elevation": "downhill",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "id": "monster-highway",
+        "carCount": 8,
+        "carSize": "big",
+        "physicsProfileId": "big-air"
+      },
+      "tags": ["day", "monster", "jumps", "big-air"],
+      "thumbnailHint": {
+        "accentHex": "#22C55E",
+        "badgeLabel": "BIG AIR",
+        "icon": "hill-jumps"
+      }
+    },
+    {
+      "schemaVersion": 6,
+      "id": "builtin-viviva-highway",
+      "name": "Viviva Speed Demons",
+      "description": "Blower-muscle Viviva Auto pack tearing down boosted sunset straights.",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "sunset"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "highway",
+        "length": "long",
+        "width": "wide",
+        "elevation": "downhill",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "fleetId": "custom",
+        "carCount": 6,
+        "carSize": "classic",
+        "soundPackId": "real-cars",
+        "physicsProfileId": "glued-rails",
+        "lookThemeId": "golden-sunset",
+        "cameraMode": "auto",
+        "sirenMode": "off",
+        "emergencyLightsEnabled": false,
+        "simSpeed": 1.25,
+        "customFleetSlots": [
+          {
+            "name": "Viviva Crimson",
+            "chassis": "viviva-auto",
+            "paintHex": "#D91E36",
+            "accentHex": "#FACC15",
+            "livery": "clean",
+            "wheels": "toy-6spoke",
+            "wheelSize": "staggered",
+            "emergencyGear": "none"
+          },
+          {
+            "name": "Viviva Cobalt",
+            "chassis": "viviva-auto",
+            "paintHex": "#0E72ED",
+            "accentHex": "#F8FAFC",
+            "livery": "rally-stripes",
+            "wheels": "toy-6spoke",
+            "wheelSize": "staggered",
+            "emergencyGear": "none"
+          },
+          {
+            "name": "Viviva Solar",
+            "chassis": "viviva-auto",
+            "paintHex": "#F95316",
+            "accentHex": "#1E293B",
+            "livery": "flames",
+            "wheels": "gold-mesh",
+            "wheelSize": "staggered",
+            "emergencyGear": "none"
+          },
+          {
+            "name": "Viviva Acid",
+            "chassis": "viviva-auto",
+            "paintHex": "#52B814",
+            "accentHex": "#FACC15",
+            "livery": "checkered",
+            "wheels": "redline",
+            "wheelSize": "staggered",
+            "emergencyGear": "none"
+          },
+          {
+            "name": "Viviva Pearl",
+            "chassis": "viviva-auto",
+            "paintHex": "#CBD5E1",
+            "accentHex": "#D91E36",
+            "livery": "rally-stripes",
+            "wheels": "chrome-5spoke",
+            "wheelSize": "staggered",
+            "emergencyGear": "none"
+          },
+          {
+            "name": "Viviva Gold",
+            "chassis": "viviva-auto",
+            "paintHex": "#FACC15",
+            "accentHex": "#1E293B",
+            "livery": "clean",
+            "wheels": "toy-6spoke",
+            "wheelSize": "staggered",
+            "emergencyGear": "none"
+          }
+        ]
+      },
+      "overrides": {
+        "track": {
+          "straights": 9,
+          "hazards": 6,
+          "disabledHazards": ["open_edge", "oil_slick", "sweeper_gate"]
+        }
+      },
+      "tags": ["sunset", "highway", "speed", "muscle"],
+      "thumbnailHint": {
+        "accentHex": "#D91E36",
+        "badgeLabel": "SPEED",
+        "icon": "highway"
+      }
+    },
+    {
+      "schemaVersion": 6,
+      "id": "builtin-bedroom-shelf",
+      "name": "Bedroom Shelf",
+      "description": "Indoor bedroom track threading past furniture into the Collector Shelf.",
+      "builtIn": true,
+      "stage": {
+        "id": "kids-bedroom",
+        "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "mixed",
+        "length": "medium",
+        "width": "wide",
+        "elevation": "downhill",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "shelf-slot",
+        "finaleConfig": {}
+      },
+      "toyBox": "rainbow-classic",
+      "tags": ["day", "indoor", "bedroom", "shelf"],
+      "thumbnailHint": {
+        "accentHex": "#F59E0B",
+        "badgeLabel": "SHELF",
+        "icon": "shelf-slot"
+      }
+    },
+    {
+      "schemaVersion": 6,
+      "id": "builtin-bedtime-calm",
+      "name": "Bedtime Calm",
+      "description": "Gentle sunset cruise with zero sirens and endless sweeping curves.",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "sunset"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "flow",
+        "length": "medium",
+        "width": "wide",
+        "elevation": "rolling",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "endless",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "none",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "id": "toddler-chill-cruise",
+        "lookThemeId": "golden-sunset",
+        "sirenMode": "off",
+        "emergencyLightsEnabled": false,
+        "simSpeed": 0.75
+      },
+      "tags": ["chill", "calm", "sunset"],
+      "thumbnailHint": {
+        "accentHex": "#F49D6E",
+        "badgeLabel": "CALM",
+        "icon": "calm"
+      }
+    },
+    {
+      "schemaVersion": 6,
+      "id": "builtin-chaos-lab",
+      "name": "Chaos Physics Lab",
+      "description": "Narrow 4.2m stunt track loaded with hazards and raw free-physics chaos.",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "stunts",
+        "length": "medium",
+        "width": "narrow",
+        "elevation": "downhill",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {
+          "packCatchUp": false
+        }
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "id": "rainbow-classic",
+        "carCount": 6,
+        "soundPackId": "diecast-metal",
+        "physicsProfileId": "free-physics",
+        "lookThemeId": "spectraflame",
+        "cameraMode": "auto",
+        "sirenMode": "off",
+        "emergencyLightsEnabled": false,
+        "simSpeed": 1.0
+      },
+      "overrides": {
+        "track": {
+          "widthMeters": 4.2,
+          "hazards": 10,
+          "disabledHazards": []
+        }
+      },
+      "tags": ["stunts", "chaos"],
+      "thumbnailHint": {
+        "accentHex": "#A855F7",
+        "badgeLabel": "CHAOS",
+        "icon": "chaos"
+      }
+    },
+    {
+      "schemaVersion": 6,
+      "id": "builtin-hill-show",
+      "name": "Spotlight Show",
+      "description": "One-by-one rescue jump showcase ending on the Photoshoot Stop pad.",
+      "builtIn": true,
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "hill-jumps",
+        "length": "medium",
+        "width": "wide",
+        "elevation": "downhill",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "show",
+        "ruleConfig": {
+          "staggeredSolo": true
+        }
+      },
+      "finale": {
+        "id": "photoshoot-stop",
+        "finaleConfig": {}
+      },
+      "toyBox": "rescue-hill-jumpers",
+      "tags": ["day", "show", "rescue", "jumps"],
+      "thumbnailHint": {
+        "accentHex": "#EF4444",
+        "badgeLabel": "SHOW",
+        "icon": "photoshoot-stop"
+      }
+    }
+  ]
 }

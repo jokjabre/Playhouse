@@ -1,7 +1,7 @@
 class_name DeckScenesTab extends Control
-## ToyboxDeck Scenes tab: vibe filter chips, community search/sort/refresh bar,
-## responsive 4-column ToyCard grid with procedural CardArtBadge, favorite/delete/like
-## controls, Customize in Studio action, and immediate load-on-select.
+## ToyboxDeck Scenes tab: dynamic vibe filter chips (hiding empty filters),
+## community search/sort/refresh bar, bold 10-foot-readable picture cards with
+## Stage + Lighting + Fleet palette art, mood/finale pill, and instant launch.
 
 signal scene_selected(scene: SceneTypes.SceneData)
 signal open_studio_requested()
@@ -15,11 +15,11 @@ const FILTERS: Array[Dictionary] = [
 	{"id": "stunts", "label": "Stunts", "color": ToyboxTheme.ACCENT_TANGERINE},
 	{"id": "water", "label": "Water", "color": ToyboxTheme.ACCENT_SKY},
 	{"id": "night", "label": "Night", "color": ToyboxTheme.ACCENT_GRAPE},
-	{"id": "chill", "label": "Chill", "color": ToyboxTheme.ACCENT_MINT},
+	{"id": "chill", "label": "Calm", "color": ToyboxTheme.ACCENT_MINT},
 	{"id": "community", "label": "Community", "color": ToyboxTheme.ACCENT_TANGERINE},
 ]
 
-const MIN_CARD_WIDTH: float = 260.0
+const MIN_CARD_WIDTH: float = 300.0
 const MAX_COLUMNS: int = 4
 
 var _director: ShowDirector = null
@@ -80,6 +80,7 @@ func bind_runtime(
 
 
 func refresh() -> void:
+	_update_filter_chip_visibility()
 	_update_chip_states()
 	_update_community_bar_visibility()
 	if _active_filter_id == "community" and not _community_loaded and not _community_loading:
@@ -90,6 +91,8 @@ func refresh() -> void:
 func focus_initial() -> void:
 	if not _card_controls.is_empty():
 		ToyboxWidgets.FocusHelper.grab_first_focus(_card_controls)
+		if _scroll != null:
+			_scroll.call_deferred("set", "scroll_vertical", 0)
 		return
 	ToyboxWidgets.FocusHelper.grab_first_focus(_filter_chip_list)
 
@@ -149,8 +152,8 @@ func _build_ui() -> void:
 	_grid = GridContainer.new()
 	_grid.columns = MAX_COLUMNS
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_grid.add_theme_constant_override("h_separation", 18)
-	_grid.add_theme_constant_override("v_separation", 18)
+	_grid.add_theme_constant_override("h_separation", 20)
+	_grid.add_theme_constant_override("v_separation", 20)
 	content_vbox.add_child(_grid)
 
 	_empty_label = Label.new()
@@ -176,6 +179,8 @@ func _build_filter_bar() -> Control:
 		var label_text: String = str(spec["label"])
 		var col: Color = spec["color"]
 		var chip := ToyboxWidgets.ToyChip.make(label_text, col)
+		chip.custom_minimum_size = Vector2(88.0, 44.0)
+		chip.add_theme_font_size_override("font_size", 17)
 		chip.pressed.connect(func() -> void:
 			set_filter(fid)
 		)
@@ -234,40 +239,45 @@ func _build_community_toolbar() -> PanelContainer:
 # Data Collection & Filtering
 # ---------------------------------------------------------------------------
 
-func _collect_entries() -> Array[Dictionary]:
-	if _active_filter_id == "community":
-		return _collect_community_entries()
-
+func _collect_local_pool(include_community_cached: bool = false) -> Array[Dictionary]:
 	var catalog := _get_scene_catalog()
 	var pool: Array[Dictionary] = []
 	var seen_ids: Dictionary = {}
 
-	# 1. My Scenes first
 	if _library_store != null:
 		for usc in _library_store.list_user_scenes():
 			if usc != null and not seen_ids.has(usc.id):
 				seen_ids[usc.id] = true
 				pool.append({"scene": usc, "is_user": true, "community_record": {}})
 
-	# 2. Built-ins (and cached favorites when on favorites filter)
-	if _active_filter_id != "my_scenes":
-		var builtins: Array[SceneTypes.SceneData] = _get_builtin_scenes()
-		for sc in builtins:
-			if sc != null and not seen_ids.has(sc.id):
-				seen_ids[sc.id] = true
-				pool.append({"scene": sc, "is_user": false, "community_record": {}})
+	var builtins: Array[SceneTypes.SceneData] = _get_builtin_scenes()
+	for sc in builtins:
+		if sc != null and not seen_ids.has(sc.id):
+			seen_ids[sc.id] = true
+			pool.append({"scene": sc, "is_user": false, "community_record": {}})
 
-	if _active_filter_id == "favorites" and _community_scenes != null:
+	if include_community_cached and _community_scenes != null:
 		for rec in _community_records:
 			var sc := _resolve_community_scene(rec, catalog)
 			if sc != null and not seen_ids.has(sc.id):
 				seen_ids[sc.id] = true
 				pool.append({"scene": sc, "is_user": false, "community_record": rec})
 
+	return pool
+
+
+func _collect_entries() -> Array[Dictionary]:
+	if _active_filter_id == "community":
+		return _collect_community_entries()
+
+	var pool := _collect_local_pool(_active_filter_id == "favorites")
 	var filtered: Array[Dictionary] = []
 	for entry in pool:
 		var sc := entry["scene"] as SceneTypes.SceneData
-		if _matches_active_filter(sc, bool(entry["is_user"])):
+		var is_user := bool(entry["is_user"])
+		if _active_filter_id == "my_scenes" and not is_user:
+			continue
+		if _matches_filter(_active_filter_id, sc, is_user):
 			filtered.append(entry)
 
 	# Unified ordering: My Scenes -> Starred Favorites -> Rest (preserving relative order per tier)
@@ -306,16 +316,59 @@ func _collect_community_entries() -> Array[Dictionary]:
 	return out
 
 
-func _matches_active_filter(sc: SceneTypes.SceneData, is_user: bool) -> bool:
+func _count_matches_for_filter(filter_id: String, pool: Array[Dictionary]) -> int:
+	if filter_id == "all":
+		return pool.size()
+	if filter_id == "community":
+		if not _community_records.is_empty():
+			return _community_records.size()
+		var online_ready: bool = (
+			_community_scenes != null
+			and _community_scenes.client != null
+			and _community_scenes.client.is_configured()
+		)
+		return 1 if (online_ready and not _community_loaded) else 0
+
+	var count: int = 0
+	for entry in pool:
+		var sc := entry["scene"] as SceneTypes.SceneData
+		if _matches_filter(filter_id, sc, bool(entry["is_user"])):
+			count += 1
+	return count
+
+
+func _update_filter_chip_visibility() -> void:
+	var pool := _collect_local_pool(true)
+	var visible_chips: Array[Control] = []
+
+	for spec in FILTERS:
+		var fid: String = str(spec["id"])
+		var chip := _filter_chips.get(fid, null) as ToyboxWidgets.ToyChip
+		if chip == null:
+			continue
+		var has_matches: bool = (fid == "all") or (_count_matches_for_filter(fid, pool) > 0)
+		chip.visible = has_matches
+		if has_matches:
+			visible_chips.append(chip)
+
+	var active_chip := _filter_chips.get(_active_filter_id, null) as ToyboxWidgets.ToyChip
+	if active_chip == null or not active_chip.visible:
+		_active_filter_id = "all"
+
+	if not visible_chips.is_empty():
+		ToyboxWidgets.FocusHelper.wire_horizontal_row(visible_chips, true)
+
+
+func _matches_filter(filter_id: String, sc: SceneTypes.SceneData, is_user: bool) -> bool:
 	if sc == null:
 		return false
-	if _active_filter_id == "all":
+	if filter_id == "all":
 		return true
-	if _active_filter_id == "my_scenes":
+	if filter_id == "my_scenes":
 		return is_user
-	if _active_filter_id == "favorites":
+	if filter_id == "favorites":
 		return _library_store != null and _library_store.is_favorite(sc.id)
-	var pred: Callable = _filter_predicates.get(_active_filter_id, Callable())
+	var pred: Callable = _filter_predicates.get(filter_id, Callable())
 	if pred.is_valid():
 		return bool(pred.call(sc))
 	return true
@@ -336,8 +389,8 @@ func _matches_stunts(sc: SceneTypes.SceneData) -> bool:
 
 
 func _matches_water(sc: SceneTypes.SceneData) -> bool:
-	if sc.finale_id == "water-splash" or sc.stage_id == "over-sea":
-		return _has_any_tag(sc, ["water", "water-splash", "open-water"]) or sc.finale_id == "water-splash"
+	if sc.finale_id == "water-splash":
+		return true
 	return _has_any_tag(sc, ["water", "water-splash", "open-water"])
 
 
@@ -346,9 +399,12 @@ func _matches_night(sc: SceneTypes.SceneData) -> bool:
 
 
 func _matches_chill(sc: SceneTypes.SceneData) -> bool:
+	# Calm / Chill must never surface noisy siren packs
+	if sc.siren_mode != "off":
+		return false
 	if sc.event_id == "endless" or sc.sim_speed < 0.9:
 		return true
-	return _has_any_tag(sc, ["chill", "toddler", "slow"])
+	return _has_any_tag(sc, ["chill", "calm", "toddler", "slow"])
 
 
 static func _has_any_tag(sc: SceneTypes.SceneData, targets: Array[String]) -> bool:
@@ -359,7 +415,7 @@ static func _has_any_tag(sc: SceneTypes.SceneData, targets: Array[String]) -> bo
 
 
 # ---------------------------------------------------------------------------
-# Grid & Card Building
+# Grid & Picture Card Building
 # ---------------------------------------------------------------------------
 
 func _rebuild_grid() -> void:
@@ -390,6 +446,8 @@ func _rebuild_grid() -> void:
 		ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, card)
 
 	ToyboxWidgets.FocusHelper.wire_grid(_card_controls, _grid.columns, false)
+	if _scroll != null:
+		_scroll.scroll_vertical = 0
 
 
 func _build_scene_card(
@@ -400,58 +458,75 @@ func _build_scene_card(
 	catalog: SceneCatalogLoader.SceneCatalogData
 ) -> ToyboxWidgets.ToyCard:
 	var card := ToyboxWidgets.ToyCard.new()
-	card.custom_minimum_size = Vector2(240.0, 294.0 if _studio_enabled else 250.0)
+	card.custom_minimum_size = Vector2(280.0, 320.0 if _studio_enabled else 274.0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var is_active: bool = not active_id.is_empty() and sc.id == active_id
 	card.set_selected(is_active)
 
 	var stage_meta := catalog.get_stage(sc.stage_id)
-	var event_meta := catalog.get_event(sc.event_id)
 	var stage_name: String = stage_meta.name if stage_meta != null else sc.stage_id
-	var event_name: String = event_meta.name if event_meta != null else sc.event_id
+	var lighting_label: String = sc.lighting_mode.capitalize()
 
 	card.title_label.text = sc.name
+	card.title_label.add_theme_font_override("font", ToyboxTheme.get_font_extrabold())
+	card.title_label.add_theme_font_size_override("font_size", 22)
 	card.title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
-	var sub_text: String = "%s · %s · %d cars" % [stage_name, event_name, sc.car_count]
+	var sub_text: String = "%s · %s · %d cars" % [stage_name, lighting_label, sc.car_count]
 	if not sc.locks.is_empty():
 		sub_text = SurpriseMix.format_lock_summary(sc, catalog)
 	if not community_rec.is_empty():
 		var author: String = str(community_rec.get("authorName", "Community"))
 		sub_text = "%s · by %s" % [sub_text, author]
 	card.subtitle_label.text = sub_text
+	card.subtitle_label.add_theme_font_size_override("font_size", 15)
 	card.subtitle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
-	# Procedural art badge
-	var art := CardArtBadge.make_world(
+	# Prominent picture-card art reflecting Stage + Lighting + Track Style + Fleet palette
+	var art_box := card.get_art_container()
+	art_box.custom_minimum_size = Vector2(0.0, 174.0)
+	var palette := _resolve_scene_fleet_palette(sc)
+	var show_beacon: bool = (
+		sc.emergency_lights_enabled
+		and FleetPresets.fleet_has_emergency_vehicles(sc.fleet_id, sc.custom_fleet_slots)
+	)
+	var art := CardArtBadge.make_scene(
 		sc.stage_id,
 		sc.lighting_mode,
 		sc.visuals.sky_color,
 		sc.visuals.surface_color,
-		str(sc.track_config.get("trackColor", "#E87A3E"))
+		str(sc.track_config.get("trackColor", "#E87A3E")),
+		palette["paints"],
+		palette["accents"],
+		sc.track_style_id,
+		show_beacon
 	)
-	var art_box := card.get_art_container()
 	art_box.add_child(art)
 
-	# Top overlay bar inside art container: active pill + star / delete / like buttons
+	# Overlay stack inside art container: top status/actions + bottom-left mood/finale pill
 	var overlay_margin := MarginContainer.new()
 	overlay_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay_margin.add_theme_constant_override("margin_left", 8)
-	overlay_margin.add_theme_constant_override("margin_right", 8)
-	overlay_margin.add_theme_constant_override("margin_top", 8)
-	overlay_margin.add_theme_constant_override("margin_bottom", 8)
+	overlay_margin.add_theme_constant_override("margin_left", 10)
+	overlay_margin.add_theme_constant_override("margin_right", 10)
+	overlay_margin.add_theme_constant_override("margin_top", 10)
+	overlay_margin.add_theme_constant_override("margin_bottom", 10)
 	art_box.add_child(overlay_margin)
+
+	var overlay_vbox := VBoxContainer.new()
+	overlay_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overlay_margin.add_child(overlay_vbox)
 
 	var top_overlay := HBoxContainer.new()
 	top_overlay.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	top_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_overlay.add_theme_constant_override("separation", 6)
-	overlay_margin.add_child(top_overlay)
+	overlay_vbox.add_child(top_overlay)
 
 	if is_active:
-		top_overlay.add_child(_make_status_pill("ACTIVE", ToyboxTheme.ACCENT_MINT))
+		top_overlay.add_child(_make_status_pill("PLAYING", ToyboxTheme.ACCENT_MINT))
 	elif is_user:
 		top_overlay.add_child(_make_status_pill("MY SCENE", ToyboxTheme.ACCENT_SKY))
 
@@ -494,6 +569,18 @@ func _build_scene_card(
 		)
 		top_overlay.add_child(del_btn)
 
+	var v_spacer := Control.new()
+	v_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay_vbox.add_child(v_spacer)
+
+	var mood_info := _resolve_mood_pill(sc, catalog)
+	var bottom_overlay := HBoxContainer.new()
+	bottom_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_overlay.size_flags_vertical = Control.SIZE_SHRINK_END
+	bottom_overlay.add_child(_make_status_pill(str(mood_info["label"]), mood_info["color"]))
+	overlay_vbox.add_child(bottom_overlay)
+
 	# Bottom chunky "Customize in Studio" button (only when Design Studio is enabled)
 	var card_vbox := art_box.get_parent() as VBoxContainer
 	if _studio_enabled and card_vbox != null:
@@ -516,23 +603,53 @@ func _build_scene_card(
 	return card
 
 
+func _resolve_scene_fleet_palette(sc: SceneTypes.SceneData) -> Dictionary:
+	var paints := PackedStringArray()
+	var accents := PackedStringArray()
+	var sample_count: int = clampi(sc.car_count, 2, 3)
+	var roster := FleetPresets.resolve_fleet_roster(sc.fleet_id, sample_count, sc.custom_fleet_slots)
+	for car in roster:
+		if car == null:
+			continue
+		paints.append(car.paint_hex)
+		accents.append(car.accent_hex)
+	return {"paints": paints, "accents": accents}
+
+
+func _resolve_mood_pill(sc: SceneTypes.SceneData, catalog: SceneCatalogLoader.SceneCatalogData) -> Dictionary:
+	var hint_label := str(sc.thumbnail_hint.get("badgeLabel", "")).strip_edges()
+	var hint_hex := str(sc.thumbnail_hint.get("accentHex", "")).strip_edges()
+	var accent_col: Color = Color.from_string(hint_hex, ToyboxTheme.INK_DARK) if not hint_hex.is_empty() else ToyboxTheme.INK_DARK
+	if not hint_label.is_empty():
+		return {"label": hint_label.to_upper(), "color": accent_col}
+
+	var finale_meta := catalog.get_finale(sc.finale_id)
+	if finale_meta != null and sc.finale_id != SceneCatalogLoader.NONE_FINALE_ID:
+		return {"label": finale_meta.name.to_upper(), "color": ToyboxTheme.ACCENT_TANGERINE}
+	var event_meta := catalog.get_event(sc.event_id)
+	if event_meta != null:
+		return {"label": event_meta.name.to_upper(), "color": ToyboxTheme.ACCENT_SKY}
+	return {"label": "RACE", "color": ToyboxTheme.ACCENT_SKY}
+
+
 func _make_status_pill(text: String, fill: Color) -> PanelContainer:
 	var pill := PanelContainer.new()
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pill.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(fill, ToyboxTheme.BORDER_INK, 10, 2, 1))
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 8)
-	margin.add_theme_constant_override("margin_right", 8)
-	margin.add_theme_constant_override("margin_top", 2)
-	margin.add_theme_constant_override("margin_bottom", 2)
+	margin.add_theme_constant_override("margin_left", 10)
+	margin.add_theme_constant_override("margin_right", 10)
+	margin.add_theme_constant_override("margin_top", 3)
+	margin.add_theme_constant_override("margin_bottom", 3)
 	pill.add_child(margin)
 	var lbl := Label.new()
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.text = text
 	lbl.add_theme_font_override("font", ToyboxTheme.get_font_extrabold())
-	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.add_theme_color_override("font_color", Color.WHITE)
+	lbl.add_theme_font_size_override("font_size", 13)
+	var lum: float = fill.get_luminance()
+	lbl.add_theme_color_override("font_color", ToyboxTheme.INK_DARK if lum > 0.65 else Color.WHITE)
 	margin.add_child(lbl)
 	return pill
 
@@ -546,8 +663,9 @@ func _on_select_scene(sc: SceneTypes.SceneData) -> void:
 		return
 	if _director != null:
 		_director.apply_mix_scene_template(sc)
+		_director.resume()
 	scene_selected.emit(sc)
-	toast_requested.emit("Loaded: %s" % sc.name)
+	toast_requested.emit("Now Playing: %s" % sc.name)
 	_rebuild_grid()
 
 
@@ -556,7 +674,6 @@ func _on_customize_in_studio(sc: SceneTypes.SceneData) -> void:
 		var active_id: String = _director.active_scene.id if _director.active_scene != null else ""
 		if active_id != sc.id:
 			_director.load_scene(sc)
-			scene_selected.emit(sc)
 	open_studio_requested.emit()
 
 
@@ -565,7 +682,7 @@ func _on_toggle_favorite(sc: SceneTypes.SceneData) -> void:
 		return
 	var is_now_fav: bool = _library_store.toggle_favorite(sc.id)
 	toast_requested.emit("Added to Favorites" if is_now_fav else "Removed from Favorites")
-	_rebuild_grid()
+	refresh()
 
 
 func _on_delete_user_scene(sc: SceneTypes.SceneData) -> void:
@@ -573,7 +690,7 @@ func _on_delete_user_scene(sc: SceneTypes.SceneData) -> void:
 		return
 	if _library_store.delete_user_scene(sc.id):
 		toast_requested.emit("Deleted: %s" % sc.name)
-		_rebuild_grid()
+		refresh()
 
 
 func _on_like_community_scene(record_id: String) -> void:
@@ -614,6 +731,8 @@ func _fetch_community_scenes() -> void:
 		_community_records.clear()
 		_community_loaded = true
 		_community_from_cache = true
+		_update_filter_chip_visibility()
+		_update_chip_states()
 		_update_status_label()
 		_rebuild_grid()
 		return
@@ -629,8 +748,11 @@ func _fetch_community_scenes() -> void:
 			_community_from_cache = from_cache
 			if not is_inside_tree():
 				return
+			_update_filter_chip_visibility()
+			_update_chip_states()
 			_update_status_label()
-			if _active_filter_id == "community" or _active_filter_id == "favorites":
+			_update_community_bar_visibility()
+			if _active_filter_id == "community" or _active_filter_id == "favorites" or _active_filter_id == "all":
 				_rebuild_grid()
 	)
 
@@ -661,11 +783,11 @@ func _update_status_label() -> void:
 	if _status_label == null:
 		return
 	if _community_scenes == null:
-		_status_label.text = "Cloud unavailable"
+		_status_label.text = "Offline"
 	elif _community_loading:
 		_status_label.text = "Loading..."
 	elif _community_from_cache:
-		_status_label.text = "Offline cache (%d)" % _community_records.size()
+		_status_label.text = "Saved offline (%d)" % _community_records.size()
 	else:
 		_status_label.text = "Online (%d)" % _community_records.size()
 
@@ -682,7 +804,7 @@ func _update_grid_columns() -> void:
 		avail_w = get_viewport_rect().size.x - 96.0
 	else:
 		avail_w = 1600.0
-	var cols: int = clampi(int(floor((avail_w + 18.0) / (MIN_CARD_WIDTH + 18.0))), 1, MAX_COLUMNS)
+	var cols: int = clampi(int(floor((avail_w + 20.0) / (MIN_CARD_WIDTH + 20.0))), 1, MAX_COLUMNS)
 	if _grid.columns != cols:
 		_grid.columns = cols
 		if not _card_controls.is_empty():
@@ -690,12 +812,12 @@ func _update_grid_columns() -> void:
 
 
 func _resolve_empty_message() -> String:
-	var my_scenes_msg: String = "No saved scenes yet. Lock any combo in Pick & Play and tap 'Save Mix' above!"
+	var my_scenes_msg: String = "No saved scenes yet. Pick any combo in Mix Your Own and save it!"
 	var msgs: Dictionary = {
 		"all": my_scenes_msg,
 		"my_scenes": my_scenes_msg,
 		"favorites": "No favorite scenes yet. Tap the star on any scene card!",
-		"community": "No community scenes match right now." if _community_scenes != null else "Community cloud client is not connected.",
+		"community": "No community scenes available right now.",
 	}
 	return str(msgs.get(_active_filter_id, "No scenes match this filter."))
 

@@ -26,5 +26,5 @@ void fragment() {
 		v_world_pos_stress.w
 	);
 	ALBEDO = shaded.rgb;
-	ALPHA = clamp(alpha_val + shaded.a * 0.14, 0.0, 0.96);
+	ALPHA = clamp(alpha_val + shaded.a * 0.10, 0.0, 0.94);
 }

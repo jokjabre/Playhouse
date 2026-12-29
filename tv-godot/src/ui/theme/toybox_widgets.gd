@@ -103,9 +103,10 @@ class ToyCard extends Button:
 		subtitle_label.add_theme_color_override("font_color", ToyboxTheme.INK_MUTED)
 		vbox.add_child(subtitle_label)
 		
+		add_theme_stylebox_override("focus", ToyboxTheme.make_focus_style(18))
 		focus_entered.connect(_on_focus)
 		focus_exited.connect(_on_unfocus)
-		mouse_entered.connect(_on_focus)
+		mouse_entered.connect(_on_hover_enter)
 		mouse_exited.connect(_on_unfocus)
 	
 	func get_art_container() -> Control:
@@ -113,16 +114,28 @@ class ToyCard extends Button:
 	
 	func set_selected(selected: bool) -> void:
 		is_selected = selected
-		var border = ToyboxTheme.ACCENT_SKY if selected else ToyboxTheme.BORDER_INK
-		var width = 4 if selected else 3
-		bg_panel.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(ToyboxTheme.BG_SKY if selected else ToyboxTheme.BG_CREAM, border, 18, width, 5))
+		_refresh_card_panel()
 	
 	func _on_focus() -> void:
-		bg_panel.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(ToyboxTheme.BG_SKY, ToyboxTheme.ACCENT_SKY, 18, 4, 6))
+		var bg := ToyboxTheme.BG_SKY.lerp(Color(1.0, 0.985, 0.90), 0.35)
+		bg_panel.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(bg, ToyboxTheme.FOCUS_GOLD, 18, 5, 8))
+	
+	func _on_hover_enter() -> void:
+		if has_focus():
+			return
+		bg_panel.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(ToyboxTheme.BG_SKY, ToyboxTheme.ACCENT_SKY, 18, 4, 7))
 	
 	func _on_unfocus() -> void:
-		var border = ToyboxTheme.ACCENT_SKY if is_selected else ToyboxTheme.BORDER_INK
-		bg_panel.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(ToyboxTheme.BG_CREAM, border, 18, 3, 5))
+		if has_focus():
+			_on_focus()
+			return
+		_refresh_card_panel()
+	
+	func _refresh_card_panel() -> void:
+		var border := ToyboxTheme.ACCENT_SKY if is_selected else ToyboxTheme.BORDER_INK
+		var width := 4 if is_selected else 3
+		var fill := ToyboxTheme.BG_SKY if is_selected else ToyboxTheme.BG_CREAM
+		bg_panel.add_theme_stylebox_override("panel", ToyboxTheme.make_panel_style(fill, border, 18, width, 5))
 
 
 class ToyChip extends Button:
@@ -549,7 +562,8 @@ class FocusHelper extends RefCounted:
 		if scroll == null or ctrl == null:
 			return
 		ctrl.focus_entered.connect(func():
-			scroll.ensure_control_visible(ctrl)
+			if is_instance_valid(scroll) and is_instance_valid(ctrl):
+				scroll.ensure_control_visible.call_deferred(ctrl)
 		)
 
 	static func grab_first_focus(controls: Array) -> void:

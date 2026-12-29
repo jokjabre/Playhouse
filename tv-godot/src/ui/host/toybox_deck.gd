@@ -42,6 +42,7 @@ var _tracks_tab: DeckTracksTab = null
 var _look_tab: DeckLookTab = null
 
 var _mix_strip: PanelContainer = null
+var _scenes_mix_cue: HBoxContainer = null
 var _mix_chips_flow: HFlowContainer = null
 var _surprise_btn: ToyboxWidgets.ToyButton = null
 var _pin_setup_btn: ToyboxWidgets.ToyButton = null
@@ -126,7 +127,14 @@ func set_design_studio_enabled(enabled: bool) -> void:
 func on_surface_opened(opts: Dictionary = {}) -> void:
 	var target_tab: String = str(opts.get("tab", _active_tab_id))
 	open_tab(target_tab)
-	call_deferred(&"refresh_active_tab")
+	call_deferred(&"_deferred_post_open_refresh")
+
+
+func _deferred_post_open_refresh() -> void:
+	if not visible:
+		return
+	refresh_active_tab()
+	focus_initial()
 
 
 func on_surface_closed() -> void:
@@ -272,6 +280,7 @@ func _build_ui() -> void:
 	inner_margin.add_child(root_vbox)
 
 	root_vbox.add_child(_build_header_bar())
+	root_vbox.add_child(_build_scenes_mix_cue())
 	root_vbox.add_child(_build_live_mix_strip())
 
 	var divider := ColorRect.new()
@@ -329,6 +338,36 @@ func _build_header_bar() -> HBoxContainer:
 
 	ToyboxWidgets.FocusHelper.wire_horizontal_row(_header_controls, true)
 	return row
+
+
+func _build_scenes_mix_cue() -> HBoxContainer:
+	_scenes_mix_cue = HBoxContainer.new()
+	_scenes_mix_cue.name = "ScenesMixCue"
+	_scenes_mix_cue.add_theme_constant_override("separation", 12)
+
+	var cue_lbl := Label.new()
+	cue_lbl.text = "Pick a ready-made show to start right away"
+	cue_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cue_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cue_lbl.add_theme_font_override("font", ToyboxTheme.get_font_semibold())
+	cue_lbl.add_theme_font_size_override("font_size", 16)
+	cue_lbl.add_theme_color_override("font_color", ToyboxTheme.INK_MUTED)
+	_scenes_mix_cue.add_child(cue_lbl)
+
+	var mix_cue_btn := ToyboxWidgets.ToyButton.make(
+		"Mix Your Own →",
+		Color.WHITE,
+		"",
+		ToyboxTheme.INK_DARK,
+		38.0
+	)
+	mix_cue_btn.custom_minimum_size = Vector2(170.0, 38.0)
+	mix_cue_btn.add_theme_font_size_override("font_size", 15)
+	mix_cue_btn.pressed.connect(func() -> void:
+		open_tab("events")
+	)
+	_scenes_mix_cue.add_child(mix_cue_btn)
+	return _scenes_mix_cue
 
 
 func _build_live_mix_strip() -> PanelContainer:
@@ -461,6 +500,13 @@ func _build_live_mix_strip() -> PanelContainer:
 
 
 func _refresh_mix_strip() -> void:
+	var on_scenes_tab: bool = (_active_tab_id == "scenes")
+	if _scenes_mix_cue != null:
+		_scenes_mix_cue.visible = on_scenes_tab
+	if _mix_strip != null:
+		_mix_strip.visible = not on_scenes_tab
+	if on_scenes_tab and _save_mix_row != null:
+		_save_mix_row.visible = false
 	if _mix_chips_flow == null:
 		return
 	for child in _mix_chips_flow.get_children():
@@ -534,6 +580,7 @@ func _make_strip_badge(text: String, fill: Color, text_col: Color) -> PanelConta
 func _mount_builtin_tabs(body_stack: Control) -> void:
 	_scenes_tab = DeckScenesTab.new()
 	_scenes_tab.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_scenes_tab.scene_selected.connect(_on_scene_selected_from_deck)
 	_scenes_tab.open_studio_requested.connect(func() -> void:
 		open_studio_requested.emit()
 	)
@@ -768,3 +815,7 @@ func _relay_open_garage(pack_id: String) -> void:
 
 func _relay_open_studio() -> void:
 	open_studio_requested.emit()
+
+
+func _on_scene_selected_from_deck(_scene: SceneTypes.SceneData) -> void:
+	close()

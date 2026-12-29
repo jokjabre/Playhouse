@@ -66,6 +66,7 @@ var _stream_host_ctrl: StreamHostController = null
 
 var _stats_timer: float = 0.0
 var _checking_updates: bool = false
+var _user_triggered_update_check: bool = false
 
 var _stream_section: PanelContainer = null
 var _stream_toggle_btn: ToyboxWidgets.ToyButton = null
@@ -285,7 +286,7 @@ func _build_ui() -> void:
 	_remote_status_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	status_pill.add_child(_remote_status_dot)
 
-	_remote_status_lbl = _make_info_label("Local Mode", 16, ToyboxTheme.INK_DARK, true)
+	_remote_status_lbl = _make_info_label("Phone Remote unavailable offline", 16, ToyboxTheme.INK_DARK, true)
 	status_pill.add_child(_remote_status_lbl)
 
 	_remote_url_lbl = _make_info_label("", 13, ToyboxTheme.INK_MUTED, false)
@@ -324,7 +325,7 @@ func _build_ui() -> void:
 	upd_hbox.add_theme_constant_override("separation", 12)
 	_update_row.add_child(upd_hbox)
 
-	_update_lbl = _make_info_label("Checking version...", 15, ToyboxTheme.INK_DARK, true)
+	_update_lbl = _make_info_label("App Version", 15, ToyboxTheme.INK_DARK, true)
 	_update_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_update_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	upd_hbox.add_child(_update_lbl)
@@ -470,25 +471,25 @@ func _refresh_remote_section() -> void:
 	if _remote_code_lbl != null:
 		_remote_code_lbl.text = RemoteReceiver.format_room_code(code)
 	if _remote_url_lbl != null:
-		_remote_url_lbl.text = qr_url if not qr_url.is_empty() else "Remote URL unavailable"
+		_remote_url_lbl.text = qr_url if not qr_url.is_empty() else "Connect online to pair a phone remote"
 	if _remote_qr != null:
 		_remote_qr.set_qr_text(qr_url)
 
 	var dot_color: Color = ToyboxTheme.INK_MUTED
-	var status_text: String = "Local Mode (Remote Unconfigured)"
+	var status_text: String = "Phone Remote unavailable offline"
 	if _remote_receiver != null:
 		if _remote_receiver.is_client_active():
 			dot_color = ToyboxTheme.ACCENT_MINT
 			status_text = "Phone Connected"
 		elif _remote_receiver.status == RemoteReceiver.STATUS_CONNECTED:
 			dot_color = ToyboxTheme.ACCENT_MINT
-			status_text = "Room Live · Ready for Phone"
+			status_text = "Ready for Phone Remote"
 		elif _remote_receiver.status == RemoteReceiver.STATUS_CONNECTING:
 			dot_color = ToyboxTheme.ACCENT_SUN
-			status_text = "Connecting Room..."
+			status_text = "Connecting Phone Remote..."
 		elif _remote_receiver.status == RemoteReceiver.STATUS_OFFLINE:
-			dot_color = ToyboxTheme.ACCENT_RED
-			status_text = "Offline · Retrying"
+			dot_color = ToyboxTheme.ACCENT_SUN
+			status_text = "Phone Remote offline · Retrying"
 
 	if _remote_status_dot != null:
 		var dot_sb := StyleBoxFlat.new()
@@ -532,15 +533,15 @@ func _refresh_update_section() -> void:
 		return
 
 	if _checking_updates:
-		_update_lbl.text = "App Version: %s · Checking GitHub..." % ver_tag
+		_update_lbl.text = "App Version: %s · Checking for updates..." % ver_tag
 		_update_action_btn.text = "Checking..."
 		_update_action_btn.disabled = true
 		return
 
-	if info != null and info.checked and info.error_message.is_empty():
+	if _user_triggered_update_check and info != null and info.checked and info.error_message.is_empty():
 		_update_lbl.text = "App Version: %s · Up to date" % ver_tag
-	elif info != null and not info.error_message.is_empty():
-		_update_lbl.text = "App Version: %s · Check failed" % ver_tag
+	elif _user_triggered_update_check and info != null and not info.error_message.is_empty():
+		_update_lbl.text = "App Version: %s · Offline — try again later" % ver_tag
 	else:
 		_update_lbl.text = "App Version: %s" % ver_tag
 
@@ -648,6 +649,7 @@ func _on_update_action_pressed() -> void:
 			return
 	if _checking_updates:
 		return
+	_user_triggered_update_check = true
 	_checking_updates = true
 	_refresh_update_section()
 	if _update_checker.has_method(&"check_for_updates"):

@@ -72,16 +72,35 @@ func run_tests(assert_fn: Callable) -> void:
 	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_PLAY, "HostUiShell starts on SURFACE_PLAY")
 	assert_fn.call(not shell.is_modal_open(), "No modal open initially")
 
-	# 1. SURFACE_PLAY -> SURFACE_TOYBOX_DECK (all 6 tabs + LiveMixStrip)
-	assert_fn.call(shell.get_play_hud().get_action_button("prev") != null, "PlayHud exposes Prev button")
-	assert_fn.call(shell.get_play_hud().get_action_button("replay") != null, "PlayHud exposes Replay button")
+	# 1. SURFACE_PLAY -> 4-button PlayHud + More popover + Remote pill gating + ToyboxDeck
+	var play_hud := shell.get_play_hud()
+	for primary_id in ["deck", "play_pause", "next", "mute", "more"]:
+		assert_fn.call(play_hud.get_action_button(primary_id) != null, "PlayHud exposes '%s' primary button" % primary_id)
+	assert_fn.call(play_hud.get_action_button("prev") != null, "PlayHud exposes Prev button in More popover")
+	assert_fn.call(play_hud.get_action_button("replay") != null, "PlayHud exposes Replay button in More popover")
+	assert_fn.call(play_hud._remote_btn != null and not play_hud._remote_btn.visible, "PlayHud hides Remote pill when unconfigured/offline")
+	play_hud.set_remote_status(true, "ABC123")
+	assert_fn.call(play_hud._remote_btn.visible, "PlayHud shows Remote pill when remote signaling is active")
+	play_hud.set_remote_status(false, "ABC123")
+	assert_fn.call(not play_hud._remote_btn.visible, "PlayHud hides Remote pill again when offline")
+	play_hud.open_more_menu()
+	assert_fn.call(play_hud.is_more_menu_open(), "PlayHud opens More popover")
+	assert_fn.call(shell.handle_back(), "handle_back closes PlayHud More popover")
+	assert_fn.call(not play_hud.is_more_menu_open(), "PlayHud More popover closed after handle_back")
+
 	shell.open_surface(HostUiShell.SURFACE_TOYBOX_DECK)
 	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_TOYBOX_DECK, "Transitions to SURFACE_TOYBOX_DECK")
 	assert_fn.call(deck.visible, "ToyboxDeck is visible")
-	assert_fn.call(deck.find_child("LiveMixStrip", true, false) != null, "ToyboxDeck mounts LiveMixStrip")
+	var live_mix := deck.find_child("LiveMixStrip", true, false) as Control
+	assert_fn.call(live_mix != null, "ToyboxDeck mounts LiveMixStrip")
 	for tab_id in ["scenes", "events", "worlds", "packs", "tracks", "look"]:
 		deck.open_tab(tab_id)
 		assert_fn.call(deck.get_active_tab() == tab_id, "ToyboxDeck switches to '%s' tab" % tab_id)
+		if live_mix != null:
+			if tab_id == "scenes":
+				assert_fn.call(not live_mix.visible, "LiveMixStrip hidden on Scenes tab")
+			else:
+				assert_fn.call(live_mix.visible, "LiveMixStrip visible on '%s' builder tab" % tab_id)
 	var tracks_tab := deck.find_child("DeckTracksTab", true, false) as DeckTracksTab
 	assert_fn.call(tracks_tab != null and not tracks_tab._type_cards.is_empty(), "DeckTracksTab populates Track Type cards")
 	assert_fn.call(tracks_tab != null and tracks_tab._hazard_chips.size() == 5, "DeckTracksTab populates dynamic Hazard toggle chips (Narrowings + Open Edges + Boosters + Oil Slicks + Sweepers)")
@@ -122,6 +141,11 @@ func run_tests(assert_fn: Callable) -> void:
 	shell.open_surface(HostUiShell.SURFACE_DESIGN_STUDIO)
 	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_TOYBOX_DECK, "open_surface(SURFACE_DESIGN_STUDIO) blocked while disabled")
 	assert_fn.call(not studio.visible, "DesignStudioDrawer stays hidden while disabled")
+	assert_fn.call(shell.toggle_design_studio_shortcut(), "F9 desktop shortcut opens Design Studio quietly while designStudioEnabled == false")
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_DESIGN_STUDIO and studio.visible, "Design Studio opens via shortcut")
+	assert_fn.call(not studio_hud_btn.visible, "Shortcut does not expose Studio button on PlayHud")
+	assert_fn.call(shell.toggle_design_studio_shortcut(), "F9 desktop shortcut closes Design Studio")
+	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_TOYBOX_DECK, "Closing shortcut returns to prior surface")
 
 	# Enable Design Studio and verify HUD, scene cards, and unified drawer structure
 	device_prefs.set_design_studio_enabled(true)
