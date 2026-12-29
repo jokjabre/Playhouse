@@ -96,6 +96,7 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var brake_intensity: float = 0.0 # 0.0..1.0 smoothed from input.brake
 	var throttle_intensity: float = 0.0 # 0.0..1.0
 	var slip_intensity: float = 0.0 # 0.0..1.0 derived from lateral velocity / cornering slip
+	var prev_slip_intensity: float = 0.0 # previous tick slip_intensity for zero-GC smoke onset detection
 	var wall_scrub_side: int = 0 # -1=left rail, 0=none, +1=right rail
 
 	# F4 3-Tier Finale System state (zero-GC flat fields)

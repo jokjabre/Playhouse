@@ -20,6 +20,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_prevent_fall_off_track_and_jump_gap_exception(assert_fn)
 	_test_collision_pose_sync_and_forward_separation(assert_fn)
 	_test_worker_thread_pool_physics_parity(assert_fn)
+	_test_chassis_physics_differentiation(assert_fn)
 	_test_performance_200_ticks_10_cars(assert_fn)
 
 
@@ -1124,3 +1125,125 @@ func _test_worker_thread_pool_physics_parity(assert_fn: Callable) -> void:
 	assert_fn.call(max_spd_diff < 1e-4, "WorkerThreadPool parity speed diff=%f (< 1e-4)" % max_spd_diff)
 	assert_fn.call(max_pos_diff < 1e-3, "WorkerThreadPool parity pos diff=%f (< 1e-3)" % max_pos_diff)
 	assert_fn.call(air_mismatch == 0, "WorkerThreadPool parity airborne mismatch=%d (== 0)" % air_mismatch)
+
+
+func _test_chassis_physics_differentiation(assert_fn: Callable) -> void:
+	var flat_course := SimTypes.TrackCourseData.new()
+	flat_course.id = "chassis-sanity-flat"
+	flat_course.total_length = 260.0
+	flat_course.track_half_width = 6.0
+	flat_course.track_width_meters = 12.0
+	flat_course.car_width_meters = TrackGeometry.BASE_CAR_WIDTH_M
+	flat_course.rail_height_meters = 0.6
+	flat_course.start_gate_s = 12.0
+	for k in range(131):
+		var smp := SimTypes.TrackSampleData.new()
+		smp.s = float(k) * 2.0
+		smp.pos = Vector3(0.0, 2.0, smp.s)
+		smp.tangent = Vector3(0.0, 0.0, 1.0)
+		smp.normal = Vector3(0.0, 1.0, 0.0)
+		smp.right = Vector3(-1.0, 0.0, 0.0)
+		smp.half_width = 6.0
+		flat_course.samples.append(smp)
+
+	var chassis_ids: Array[String] = ["apex-proto", "twin-mill", "monster-truck"]
+	var scene := SceneTypes.SceneData.new()
+	scene.fleet_id = "custom"
+	scene.car_count = chassis_ids.size()
+	for i in range(chassis_ids.size()):
+		var slot := SceneTypes.CustomFleetSlotData.new()
+		slot.name = chassis_ids[i]
+		slot.chassis = chassis_ids[i]
+		slot.is_driver = (i == 0)
+		scene.custom_fleet_slots.append(slot)
+
+	var cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	cfg.rubber_banding = 0.0
+	cfg.min_car_speed = 0.0
+	cfg.rolling_resistance = 0.0
+	cfg.air_drag = 1.0
+	cfg.side_slide_scale = 0.0
+	cfg.edge_avoidance = 0.0
+	scene.physics = cfg
+
+	var grid := StartingGrid.build_starting_grid(flat_course, scene, DeterministicRng.new(77))
+	assert_fn.call(grid.size() == 3, "Chassis test grid builds 3 racers")
+
+	var by_chassis: Dictionary = {}
+	for r_base in grid:
+		var r := r_base as StartingGrid.GridRacerState
+		by_chassis[r.customization.chassis] = r
+
+	for cid in chassis_ids:
+		assert_fn.call(by_chassis.has(cid), "StartingGrid.build_starting_grid includes chassis %s" % cid)
+	if by_chassis.size() != 3:
+		return
+
+	var cat := SceneCatalogLoader.load_catalog()
+	var apex := by_chassis["apex-proto"] as StartingGrid.GridRacerState
+	var twin := by_chassis["twin-mill"] as StartingGrid.GridRacerState
+	var monster := by_chassis["monster-truck"] as StartingGrid.GridRacerState
+
+	# 1. Verify catalog physics values flow intact into racer.spec
+	for cid in chassis_ids:
+		var r := by_chassis[cid] as StartingGrid.GridRacerState
+		var meta := cat.get_chassis(cid)
+		assert_fn.call(meta != null, "Catalog contains chassis %s" % cid)
+		if meta == null:
+			continue
+		assert_fn.call(absf(r.spec.mass - meta.physics.mass) < 1e-6, "%s spec.mass matches catalog (%.3f)" % [cid, r.spec.mass])
+		assert_fn.call(absf(r.spec.drag_coeff - maxf(0.0038, meta.physics.drag)) < 1e-6, "%s spec.drag_coeff matches catalog (%.5f)" % [cid, r.spec.drag_coeff])
+		assert_fn.call(absf(r.spec.lateral_grip - meta.physics.grip) < 1e-6, "%s spec.lateral_grip matches catalog (%.3f)" % [cid, r.spec.lateral_grip])
+
+	# 2. Verify distinct effective mass, drag, and lateral grip values across all three
+	var apex_eff_mass: float = apex.spec.mass * cfg.car_weight
+	var twin_eff_mass: float = twin.spec.mass * cfg.car_weight
+	var monster_eff_mass: float = monster.spec.mass * cfg.car_weight
+	assert_fn.call(
+		apex_eff_mass < twin_eff_mass and twin_eff_mass < monster_eff_mass,
+		"Effective mass differentiates apex-proto (%.3f) < twin-mill (%.3f) < monster-truck (%.3f)" % [apex_eff_mass, twin_eff_mass, monster_eff_mass]
+	)
+	assert_fn.call(
+		apex.spec.drag_coeff < monster.spec.drag_coeff and monster.spec.drag_coeff < twin.spec.drag_coeff,
+		"Drag differentiates apex-proto (%.5f) < monster-truck (%.5f) < twin-mill (%.5f)" % [apex.spec.drag_coeff, monster.spec.drag_coeff, twin.spec.drag_coeff]
+	)
+	assert_fn.call(
+		twin.spec.lateral_grip < apex.spec.lateral_grip and apex.spec.lateral_grip < monster.spec.lateral_grip,
+		"Lateral grip differentiates twin-mill (%.3f) < apex-proto (%.3f) < monster-truck (%.3f)" % [twin.spec.lateral_grip, apex.spec.lateral_grip, monster.spec.lateral_grip]
+	)
+
+	# 3. Verify TrackPhysics actually consumes mass/drag/grip for distinct motion outcomes
+	var start_smp := TrackGeometry.sample_track_at_s(flat_course, 20.0)
+	var coast_inp := SimTypes.ControlInputData.new()
+	var steer_inp := SimTypes.ControlInputData.new()
+	steer_inp.steer = 0.65
+
+	for r in [apex, twin, monster]:
+		r.waiting_to_start = false
+		_place_car_at_sample(r, start_smp, 26.0, 0.0)
+
+	for step in range(90):
+		var t: float = float(step) / 60.0
+		TrackPhysics.step_racer_physics(apex, flat_course, coast_inp, [apex], 1.0 / 60.0, t, true, cfg)
+		TrackPhysics.step_racer_physics(twin, flat_course, coast_inp, [twin], 1.0 / 60.0, t, true, cfg)
+		TrackPhysics.step_racer_physics(monster, flat_course, coast_inp, [monster], 1.0 / 60.0, t, true, cfg)
+
+	# Drag / eff_mass order: monster-truck (0.00559) < apex-proto (0.00596) < twin-mill (0.00607)
+	assert_fn.call(
+		monster.speed > apex.speed + 0.05 and apex.speed > twin.speed + 0.01,
+		"TrackPhysics aero drag/mass yields distinct coast speeds (monster=%.3f > apex=%.3f > twin=%.3f)" % [monster.speed, apex.speed, twin.speed]
+	)
+
+	for r in [apex, twin, monster]:
+		_place_car_at_sample(r, start_smp, 22.0, 0.0)
+
+	for step in range(20):
+		var t: float = float(step) / 60.0
+		TrackPhysics.step_racer_physics(apex, flat_course, steer_inp, [apex], 1.0 / 60.0, t, true, cfg)
+		TrackPhysics.step_racer_physics(twin, flat_course, steer_inp, [twin], 1.0 / 60.0, t, true, cfg)
+		TrackPhysics.step_racer_physics(monster, flat_course, steer_inp, [monster], 1.0 / 60.0, t, true, cfg)
+
+	assert_fn.call(
+		monster.lateral > apex.lateral + 0.01 and apex.lateral > twin.lateral + 0.01,
+		"TrackPhysics lateral grip yields distinct cornering response (monster=%.4f > apex=%.4f > twin=%.4f)" % [monster.lateral, apex.lateral, twin.lateral]
+	)

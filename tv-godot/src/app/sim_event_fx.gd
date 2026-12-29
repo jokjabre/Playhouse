@@ -2,8 +2,12 @@ class_name SimEventFx extends RefCounted
 ## Translates simulation step events and continuous telemetry into ParticlePool bursts,
 ## EnvironmentProvider impacts, and SoundEngine triggers/siren/rolling synthesis.
 
+const TIRE_SMOKE_SLIP_THRESHOLD: float = 0.45
+const TIRE_SMOKE_COOLDOWN_SEC: float = 0.08
+
 var _spray_emit_timer: float = 0.0
 var _spark_cooldown: float = 0.0
+var _tire_smoke_cooldowns: PackedFloat32Array = PackedFloat32Array()
 var _has_emergency_cars: bool = false
 var _dominant_siren_kind: String = "none"
 
@@ -43,6 +47,12 @@ func process_simulation_events(
 	if _spark_cooldown > 0.0:
 		_spark_cooldown = maxf(0.0, _spark_cooldown - dt)
 
+	if _tire_smoke_cooldowns.size() < n:
+		var prev_sz: int = _tire_smoke_cooldowns.size()
+		_tire_smoke_cooldowns.resize(n)
+		for k in range(prev_sz, n):
+			_tire_smoke_cooldowns[k] = 0.0
+
 	var emit_spray_tick: bool = _spray_emit_timer >= 0.08
 	if emit_spray_tick:
 		_spray_emit_timer = 0.0
@@ -51,6 +61,8 @@ func process_simulation_events(
 		var r := racers[i] as StartingGrid.GridRacerState
 		if r == null:
 			continue
+		if _tire_smoke_cooldowns[i] > 0.0:
+			_tire_smoke_cooldowns[i] = maxf(0.0, _tire_smoke_cooldowns[i] - dt)
 		var eo: int = i * SimulationStep.EVENT_STRIDE
 		if eo + 5 < ev_count:
 			var land_impact: float = events[eo + 1]
@@ -85,6 +97,20 @@ func process_simulation_events(
 
 		if emit_spray_tick and r.in_water and r.speed > 5.0 and particle_pool != null:
 			particle_pool.emit_trough_spray(r.pos, r.vel)
+
+		if (
+			not r.airborne
+			and not r.in_ocean
+			and not r.in_water
+			and r.slip_intensity > TIRE_SMOKE_SLIP_THRESHOLD
+			and _tire_smoke_cooldowns[i] <= 0.0
+		):
+			_tire_smoke_cooldowns[i] = TIRE_SMOKE_COOLDOWN_SEC
+			var _slip_onset: bool = r.prev_slip_intensity <= TIRE_SMOKE_SLIP_THRESHOLD
+			# Slice 3 hook: emit rear-tire smoke here (actual particle rendering lands in Slice 3).
+			# if particle_pool != null:
+			# 	particle_pool.emit_tire_smoke(r.pos, r.forward, r.right, r.up, r.slip_intensity)
+		r.prev_slip_intensity = r.slip_intensity
 
 
 func update_audio_continuous(

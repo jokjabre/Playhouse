@@ -18,6 +18,106 @@ const PHYSICS_TICKS: int = 120 * 14 # 14 seconds per physics sweep case
 const ROLES_TICKS: int = 120 * 16 # 16 seconds per role/event case
 
 
+class RaceTelemetry extends RefCounted:
+	var unique_leaders: int = 0
+	var overtakes: int = 0
+	var min_long_gap: float = INF
+	var max_long_gap: float = 0.0
+	var _lat_spread_sum: float = 0.0
+	var _lat_spread_ticks: int = 0
+	var _has_prev: bool = false
+	var _seen_leader: PackedByteArray = PackedByteArray()
+	var _prev_prog: PackedFloat32Array = PackedFloat32Array()
+	var _cur_prog: PackedFloat32Array = PackedFloat32Array()
+	var _prev_active: PackedByteArray = PackedByteArray()
+	var _cur_active: PackedByteArray = PackedByteArray()
+
+	func _init(count: int) -> void:
+		_seen_leader.resize(count)
+		_prev_prog.resize(count)
+		_cur_prog.resize(count)
+		_prev_active.resize(count)
+		_cur_active.resize(count)
+		for i in range(count):
+			_seen_leader[i] = 0
+			_prev_active[i] = 0
+			_cur_active[i] = 0
+
+	func record(racers: Array) -> void:
+		var n: int = racers.size()
+		if _cur_prog.size() < n:
+			return
+		var leader_idx: int = -1
+		var leader_prog: float = -INF
+		var min_prog: float = INF
+		var max_prog: float = -INF
+		var active_prog_count: int = 0
+		var min_lat: float = INF
+		var max_lat: float = -INF
+		var active_lat_count: int = 0
+
+		for i in range(n):
+			var r := racers[i] as StartingGrid.GridRacerState
+			if r == null or r.waiting_to_start:
+				_cur_active[i] = 0
+				_cur_prog[i] = 0.0
+				continue
+			var prog: float = r.total_s if (r.lap > 0 or r.total_s > 0.0) else r.s
+			_cur_active[i] = 1
+			_cur_prog[i] = prog
+			active_prog_count += 1
+			if prog > leader_prog:
+				leader_prog = prog
+				leader_idx = i
+			min_prog = minf(min_prog, prog)
+			max_prog = maxf(max_prog, prog)
+			if not r.in_ocean and not r.respawning:
+				min_lat = minf(min_lat, r.lateral)
+				max_lat = maxf(max_lat, r.lateral)
+				active_lat_count += 1
+
+		if leader_idx >= 0 and _seen_leader[leader_idx] == 0:
+			_seen_leader[leader_idx] = 1
+			unique_leaders += 1
+
+		if active_prog_count >= 2:
+			var gap: float = max_prog - min_prog
+			min_long_gap = minf(min_long_gap, gap)
+			max_long_gap = maxf(max_long_gap, gap)
+
+		if active_lat_count >= 2:
+			_lat_spread_sum += (max_lat - min_lat)
+			_lat_spread_ticks += 1
+
+		if _has_prev:
+			for i in range(n):
+				if _prev_active[i] == 0 or _cur_active[i] == 0:
+					continue
+				for j in range(i + 1, n):
+					if _prev_active[j] == 0 or _cur_active[j] == 0:
+						continue
+					var pd: float = _prev_prog[i] - _prev_prog[j]
+					var cd: float = _cur_prog[i] - _cur_prog[j]
+					if (pd > 0.0 and cd < 0.0) or (pd < 0.0 and cd > 0.0):
+						overtakes += 1
+
+		for i in range(n):
+			_prev_prog[i] = _cur_prog[i]
+			_prev_active[i] = _cur_active[i]
+		_has_prev = true
+
+	func mean_lateral_spread() -> float:
+		return (_lat_spread_sum / float(_lat_spread_ticks)) if _lat_spread_ticks > 0 else 0.0
+
+	func resolved_min_gap() -> float:
+		return min_long_gap if is_finite(min_long_gap) else 0.0
+
+	func format_summary() -> String:
+		return "leaders=%d ovt=%d latSpr=%.2f gap=%.1f..%.1f" % [
+			unique_leaders, overtakes, mean_lateral_spread(), resolved_min_gap(), max_long_gap
+		]
+
+
 func _init() -> void:
 	var user_args := OS.get_cmdline_user_args()
 	if "--matrix" in user_args:
@@ -70,6 +170,8 @@ func _run_single_trace() -> void:
 		print("  START car=%d role=%s team=%d s=%.2f lat=%+.2f" % [i, r.role_id, r.team_id, r.s, r.lateral])
 
 	var events_printed: int = 0
+	var telemetry := RaceTelemetry.new(racers.size())
+	telemetry.record(racers)
 	for tick in range(MAX_TICKS):
 		var t: float = float(tick) * DT
 		var grid: Array[StartingGrid.GridRacerState] = sc.sync_grid_racers(racers)
@@ -112,9 +214,10 @@ func _run_single_trace() -> void:
 					t, i, r.s, r.lateral, r.lateral_vel, c_dlv, r.speed
 				])
 				events_printed += 1
+		telemetry.record(grid)
 		sc.grid_ready = false
 
-	print("TRACE_DONE events=%d" % events_printed)
+	print("TRACE_DONE events=%d %s" % [events_printed, telemetry.format_summary()])
 
 
 func _run_matrix() -> void:
@@ -151,10 +254,10 @@ func _run_matrix() -> void:
 				total_out_clean += int(res["out_ticks"])
 				total_falls_clean += int(res["falls"])
 				total_kicks_clean += int(res["kicks"])
-			print("CASE %-11s %-13s len=%5.1f haz=%2d bad=%d | falls=%2d out=%3d kicks=%3d col=%3d stalls=%2d maxLv=%4.2f" % [
+			print("CASE %-11s %-13s len=%5.1f haz=%2d bad=%d | falls=%2d out=%3d kicks=%3d col=%3d stalls=%2d maxLv=%4.2f | %s" % [
 				style, str(p["tag"]), float(res["len"]), int(res["haz"]), int(res["bad_haz"]),
 				int(res["falls"]), int(res["out_ticks"]), int(res["kicks"]), int(res["cols"]),
-				int(res["stalls"]), float(res["max_lv"])
+				int(res["stalls"]), float(res["max_lv"]), str(res["telemetry"])
 			])
 
 	print("MATRIX_DONE bad_haz=%d clean_out=%d clean_falls=%d clean_kicks=%d total_stalls=%d" % [
@@ -212,6 +315,8 @@ func _run_matrix_case(
 	var cols: int = 0
 	var stalls: int = 0
 	var max_lv: float = 0.0
+	var telemetry := RaceTelemetry.new(racers.size())
+	telemetry.record(racers)
 
 	for tick in range(MATRIX_TICKS):
 		var t: float = float(tick) * DT
@@ -245,6 +350,7 @@ func _run_matrix_case(
 				continue
 			if absf(r.lateral_vel - pre_col_lv[i]) > 0.65:
 				cols += 1
+		telemetry.record(grid)
 		sc.grid_ready = false
 
 	return {
@@ -257,6 +363,7 @@ func _run_matrix_case(
 		"cols": cols,
 		"stalls": stalls,
 		"max_lv": max_lv,
+		"telemetry": telemetry.format_summary(),
 	}
 
 
@@ -307,7 +414,7 @@ func _run_physics_sweep() -> void:
 		if cfg.prevent_fall_off_track and holes == 0 and broken == 0:
 			total_false_out += int(res["out_ticks"])
 		total_rail_sync_err += int(res["rail_err"])
-		print("PHYS %-18s | nan=%d stalls=%2d falls=%2d out=%3d bounces=%3d flips=%2d maxLv=%4.2f maxSpd=%4.1f avgSpd=%4.1f spread=%5.1f railErr=%d" % [
+		print("PHYS %-18s | nan=%d stalls=%2d falls=%2d out=%3d bounces=%3d flips=%2d maxLv=%4.2f maxSpd=%4.1f avgSpd=%4.1f spread=%5.1f railErr=%d | %s" % [
 			String(c["tag"]),
 			int(res["nans"]),
 			int(res["stalls"]),
@@ -320,6 +427,7 @@ func _run_physics_sweep() -> void:
 			float(res["avg_spd"]),
 			float(res["spread"]),
 			int(res["rail_err"]),
+			str(res["telemetry"]),
 		])
 
 	print("PHYSICS_SWEEP_DONE nans=%d stalls=%d false_out_clean=%d rail_sync_err=%d" % [
@@ -368,6 +476,8 @@ func _run_physics_case(
 	var spd_cnt: int = 0
 	var prev_bounce := PackedInt32Array()
 	prev_bounce.resize(racers.size())
+	var telemetry := RaceTelemetry.new(racers.size())
+	telemetry.record(racers)
 
 	for tick in range(PHYSICS_TICKS):
 		var t: float = float(tick) * sim_dt
@@ -421,6 +531,7 @@ func _run_physics_case(
 					rail_err += 1
 
 		Collisions.resolve_pack_collisions(racers, cfg, spatial, sc, null, null, null, null, course)
+		telemetry.record(grid)
 		sc.grid_ready = false
 
 	var min_s: float = INF
@@ -445,6 +556,7 @@ func _run_physics_case(
 		"avg_spd": (spd_sum / float(spd_cnt)) if spd_cnt > 0 else 0.0,
 		"spread": spread,
 		"rail_err": rail_err,
+		"telemetry": telemetry.format_summary(),
 	}
 
 
@@ -576,6 +688,8 @@ func _run_role_case(
 		prev_s[i] = (racers[i] as StartingGrid.GridRacerState).s
 
 	var ticks: int = ROLES_TICKS
+	var telemetry := RaceTelemetry.new(racers.size())
+	telemetry.record(racers)
 	for tick in range(ticks):
 		var t: float = float(tick) * DT
 		if is_show and tick > 0 and tick % 180 == 0:
@@ -623,14 +737,15 @@ func _run_role_case(
 				if absf(SpatialIndex.signed_s_delta(a.s, b.s, loop_len)) < 1.8 and absf(a.lateral - b.lateral) < 0.72:
 					ally_close += 1
 		Collisions.resolve_pack_collisions(racers, cfg, spatial, sc, null, null, null, null, course)
+		telemetry.record(grid)
 		sc.grid_ready = false
 
 	var man_bits: int = 0
 	for k in range(6):
 		if (maneuver_mask & (1 << k)) != 0:
 			man_bits += 1
-	print("ROLE %-14s | nan=%d stalls=%2d falls=%2d out=%3d maxLv=%4.2f maxS=%5.1f wrap=%d man=%d allyHit=%3d" % [
-		tag, nans, stalls, falls, out_ticks, max_lv, max_s_seen, laps_wrapped, man_bits, ally_close
+	print("ROLE %-14s | nan=%d stalls=%2d falls=%2d out=%3d maxLv=%4.2f maxS=%5.1f wrap=%d man=%d allyHit=%3d | %s" % [
+		tag, nans, stalls, falls, out_ticks, max_lv, max_s_seen, laps_wrapped, man_bits, ally_close, telemetry.format_summary()
 	])
 	return {"nans": nans, "stalls": stalls, "falls": falls}
 
