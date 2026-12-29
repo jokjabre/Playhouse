@@ -476,8 +476,7 @@ func _test_edge_avoidance_and_rubber_banding(assert_fn: Callable) -> void:
 
 	# Clear-cut AI rule: intact outer guardrails on a clean straight do NOT push cars back toward the middle.
 	var clean_custom := TrackPresets.get_fallback_custom_track()
-	clean_custom.holes = 0
-	clean_custom.broken_track = 0
+	clean_custom.hazards = 0
 	clean_custom.narrowings = 0
 	var clean_course := TrackGenerator.generate_course("highway", clean_custom, 4, 381947, 0)
 	var clean_smp := TrackGeometry.sample_track_at_s(clean_course, 35.0)
@@ -527,8 +526,7 @@ func _test_edge_avoidance_and_rubber_banding(assert_fn: Callable) -> void:
 
 	# Rubber banding pack clustering (isolated from random hole/broken-edge drops)
 	var rb_cfg := TrackPresets.get_fallback_custom_track()
-	rb_cfg.holes = 0
-	rb_cfg.broken_track = 0
+	rb_cfg.hazards = 0
 	rb_cfg.length_meters = roundi(course.total_length)
 	var rb_course := TrackGenerator.generate_course("flow", rb_cfg, 4, 381947, 0)
 	var spread_clustered: float = _run_rubber_band_pack(rb_course, 1.0)

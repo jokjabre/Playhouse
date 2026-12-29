@@ -52,8 +52,16 @@ export function sanitizeTrackConfig(
     turns: clampInt(p.turns, base.turns, 0, 10),
     helixes: clampInt(p.helixes, base.helixes, 0, 10),
     narrowings: clampInt(p.narrowings, base.narrowings ?? 4, 0, 10),
-    holes: clampInt(p.holes, base.holes ?? 4, 0, 10),
-    brokenTrack: clampInt(p.brokenTrack, base.brokenTrack ?? 4, 0, 10),
+    hazards: clampInt(p.hazards, base.hazards ?? 4, 0, 10),
+    disabledHazards: Array.isArray(p.disabledHazards)
+      ? Array.from(
+          new Set(
+            p.disabledHazards
+              .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+              .map((x) => x.trim()),
+          ),
+        )
+      : [...(base.disabledHazards ?? [])],
     lengthMeters: clampInt(p.lengthMeters, base.lengthMeters, minMeters, maxMeters),
     widthMeters: Math.round(clampNum(p.widthMeters, base.widthMeters, minWidth, maxWidth) * 100) / 100,
     railHeightMeters:

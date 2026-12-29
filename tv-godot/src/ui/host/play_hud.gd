@@ -28,7 +28,6 @@ const CAMERA_SHORT_LABELS: Dictionary = {
 	"chase": "Chase",
 	"front": "Front",
 	"flyby": "Flyby",
-	"hood": "Hood",
 	"custom": "Custom",
 }
 

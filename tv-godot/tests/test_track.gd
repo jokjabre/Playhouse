@@ -15,7 +15,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_endless_stream_advance_and_prune(assert_fn)
 	_test_circuit_smoothness_and_spur_weld(assert_fn)
 	_test_road_narrowings_and_pack_traversal(assert_fn)
-	_test_holes_and_broken_track(assert_fn)
+	_test_open_edge_hazards(assert_fn)
 	_test_open_and_endless_no_self_overlap(assert_fn)
 
 
@@ -778,7 +778,7 @@ func _test_road_narrowings_and_pack_traversal(assert_fn: Callable) -> void:
 	)
 
 
-func _test_holes_and_broken_track(assert_fn: Callable) -> void:
+func _test_open_edge_hazards(assert_fn: Callable) -> void:
 	# 1. Seed-randomized band intensity resolution (0 = off, 1..4 = Some, 5..8 = More, 9..10 = Lots).
 	var saw_ten := false
 	var saw_some_min := false
@@ -806,39 +806,33 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 
 	# 2. Off settings produce zero hazards.
 	var cfg_off := TrackPresets.get_fallback_custom_track()
-	cfg_off.holes = 0
-	cfg_off.broken_track = 0
+	cfg_off.hazards = 0
 	var c_off := TrackGenerator.generate_course("stunts", cfg_off, 6, 881122, 1)
-	assert_fn.call(c_off.hazards.is_empty(), "holes=0 and brokenTrack=0 produce zero hazards")
+	assert_fn.call(c_off.hazards.is_empty(), "hazards=0 produces zero hazards")
 
-	# 3. Lots settings produce deterministic big multi-lane holes and broken-off sides (no small potholes).
+	# 3. Lots settings produce deterministic shallow-lip open_edge hazards preserving >=85% deck width.
 	var cfg_lots := TrackPresets.get_fallback_custom_track()
 	cfg_lots.narrowings = 6
-	cfg_lots.holes = 10
-	cfg_lots.broken_track = 10
+	cfg_lots.hazards = 10
 	cfg_lots.length_meters = 520
 	var c1 := TrackGenerator.generate_course("mixed", cfg_lots, 6, 314159, 1)
 	var c2 := TrackGenerator.generate_course("mixed", cfg_lots, 6, 314159, 1)
 	assert_fn.call(c1.hazards.size() == c2.hazards.size(), "Hazard count is deterministic across identical seeds")
 	var cnt_unexpected: int = 0
-	var cnt_hole: int = 0
-	var cnt_broken: int = 0
-	var violated_solid_lane := false
+	var cnt_open_edge: int = 0
+	var violated_shallow_lip := false
 	var violated_full_width := false
 	var violated_protected := false
 	var base_hw: float = c1.track_half_width
 	for h in c1.hazards:
-		if h.kind == "hole":
-			cnt_hole += 1
-			var left_solid: float = h.lat_left - (-base_hw)
-			var right_solid: float = base_hw - h.lat_right
-			if left_solid < 1.35 and right_solid < 1.35:
-				violated_solid_lane = true
-		elif h.kind == "broken_left" or h.kind == "broken_right":
-			cnt_broken += 1
-			var rem_w: float = (base_hw - h.lat_right) if h.kind == "broken_left" else (h.lat_left - (-base_hw))
-			if rem_w < 1.35:
-				violated_solid_lane = true
+		if h.kind == OpenEdgeHazard.KIND and h.side != 0:
+			cnt_open_edge += 1
+			var lip_bite: float = (h.lat_right - (-base_hw)) if h.side < 0 else (base_hw - h.lat_left)
+			if lip_bite > 0.30 or lip_bite < 0.0:
+				violated_shallow_lip = true
+			var rem_w: float = (base_hw * 2.0) - lip_bite
+			if rem_w < (base_hw * 2.0) * 0.85:
+				violated_shallow_lip = true
 		else:
 			cnt_unexpected += 1
 		if h.s_start < c1.start_gate_s + 15.5 or h.s_end > c1.total_length - 29.5:
@@ -850,27 +844,27 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 				violated_protected = true
 			if smp.half_width < base_hw - 0.05 or absf(smp.width_offset) > 0.05:
 				violated_full_width = true
-	assert_fn.call(cnt_unexpected == 0, "No small potholes or unknown hazard kinds spawn (got %d)" % cnt_unexpected)
-	assert_fn.call(cnt_hole > 0, "Lots holes on 6-lane course spawns multi-lane cutout holes (got %d)" % cnt_hole)
-	assert_fn.call(cnt_broken > 0, "Lots brokenTrack spawns broken-off sides (got %d)" % cnt_broken)
-	assert_fn.call(not violated_solid_lane, "Every multi-lane hole and broken side preserves >= 1 solid lane")
-	assert_fn.call(not violated_full_width, "Multi-lane holes and broken sides spawn strictly on full-width sections")
+	assert_fn.call(cnt_unexpected == 0, "No legacy hole/broken/unknown hazard kinds spawn (got %d)" % cnt_unexpected)
+	assert_fn.call(cnt_open_edge > 0, "Lots hazards spawns open_edge hazards (got %d)" % cnt_open_edge)
+	assert_fn.call(not violated_shallow_lip, "Every open_edge has shallow lip <= 0.30m preserving >= 85% deck width")
+	assert_fn.call(not violated_full_width, "Open edges spawn strictly on full-width sections")
 	assert_fn.call(not violated_protected, "Hazards skip start gate, loops, gaps, stunt floors, and finale zones")
-	assert_fn.call(HazardRegistry.has_kind("hole") and HazardRegistry.has_kind("broken_left") and HazardRegistry.has_kind("broken_right"), "HazardRegistry exposes built-in big holes and broken sides")
-	assert_fn.call(not HazardRegistry.has_kind("pothole"), "HazardRegistry does not register small potholes")
+	assert_fn.call(HazardRegistry.has_kind(OpenEdgeHazard.KIND), "HazardRegistry exposes open_edge")
+	assert_fn.call(not HazardRegistry.has_kind("hole") and not HazardRegistry.has_kind("pothole"), "HazardRegistry does not register hole or pothole")
 
-	# 4. Shared fixtures for cutout drop & mesh tests.
+	# 4. Shared fixtures for open-edge drop & mesh tests.
 	var player := CarPresets.default_player_car()
 	var cfg_safe := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
 	cfg_safe.prevent_fall_off_track = true
 	var inp := SimTypes.ControlInputData.new()
 	var sc_haz := RigidBody.PhysicsScratch.new()
 
-	# 5. Multi-lane hole & broken side launch cars airborne like jump gaps even when Safe Walls is on.
-	var hole_course := SimTypes.TrackCourseData.new()
-	hole_course.total_length = 80.0
-	hole_course.track_half_width = 4.2
-	hole_course.track_width_meters = 8.4
+	# 5. Open edge drops car airborne when shoved over the edge even when Safe Walls is on,
+	#    and outer bound safety covers cars far past ±5.0m outside the edge.
+	var edge_course := SimTypes.TrackCourseData.new()
+	edge_course.total_length = 80.0
+	edge_course.track_half_width = 4.2
+	edge_course.track_width_meters = 8.4
 	for k in range(41):
 		var hs := SimTypes.TrackSampleData.new()
 		hs.s = float(k) * 2.0
@@ -879,83 +873,63 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 		hs.normal = Vector3(0.0, 1.0, 0.0)
 		hs.right = Vector3(-1.0, 0.0, 0.0)
 		hs.half_width = 4.2
-		hole_course.samples.append(hs)
-	var big_h := SimTypes.TrackHazardData.new()
-	big_h.kind = "hole"
-	big_h.s_start = 20.0
-	big_h.s_end = 28.0
-	big_h.lat_left = -1.5
-	big_h.lat_right = 1.5
-	big_h.severity = 0.9
-	hole_course.hazards.append(big_h)
+		edge_course.samples.append(hs)
 
 	var brk_h := SimTypes.TrackHazardData.new()
-	brk_h.kind = "broken_right"
+	brk_h.kind = OpenEdgeHazard.KIND
+	brk_h.side = 1
 	brk_h.s_start = 42.0
 	brk_h.s_end = 54.0
-	brk_h.lat_left = 1.6
-	brk_h.lat_right = 4.7
+	brk_h.lat_left = 4.02
+	brk_h.lat_right = 4.2 + OpenEdgeHazard.OUTER_SAFE_BOUND
 	brk_h.severity = 0.9
-	hole_course.hazards.append(brk_h)
+	edge_course.hazards.append(brk_h)
 
-	var r_hole_arr := StartingGrid.create_starting_grid(hole_course, player, 1, false)
-	var rh := r_hole_arr[0] as StartingGrid.GridRacerState
-	rh.waiting_to_start = false
-	rh.s = 23.0
-	rh.lateral = 0.0
-	rh.pos = Vector3(0.0, 6.02, 23.0)
-	rh.speed = 14.0
-	TrackPhysics.step_racer_physics(rh, hole_course, inp, r_hole_arr, 1.0 / 60.0, 1.0, true, cfg_safe, null, 0, sc_haz)
-	assert_fn.call(rh.airborne, "Car entering multi-lane hole launches airborne like a jump gap")
-	for _st in range(10):
-		TrackPhysics.step_racer_physics(rh, hole_course, inp, r_hole_arr, 1.0 / 60.0, 1.0, true, cfg_safe, null, 0, sc_haz)
-	assert_fn.call(rh.airborne and rh.pos.y < 5.95, "Falling car does not falsely snap back onto missing hole deck (air=%s y=%.3f s=%.2f)" % [str(rh.airborne), rh.pos.y, rh.s])
+	var sp_far := TrackHazards.get_jagged_cutout_span_at(brk_h, 48.0)
+	assert_fn.call(sp_far.y >= 4.2 + 5.0, "OpenEdgeHazard outer bound catches fast cars shoved well past the edge (hi=%.1f)" % sp_far.y)
+	assert_fn.call(TrackHazards.is_cutout_at(edge_course.hazards, 48.0, 9.2), "is_cutout_at returns true 5.0m outside open right edge")
 
-	var r_brk_arr := StartingGrid.create_starting_grid(hole_course, player, 1, false)
+	var r_brk_arr := StartingGrid.create_starting_grid(edge_course, player, 1, false)
 	var rb := r_brk_arr[0] as StartingGrid.GridRacerState
 	rb.waiting_to_start = false
 	rb.s = 46.0
-	rb.lateral = 2.8
-	rb.pos = Vector3(-2.8, 6.02, 46.0)
+	rb.lateral = 4.35
+	rb.pos = Vector3(-4.35, 6.02, 46.0)
 	rb.speed = 16.0
-	TrackPhysics.step_racer_physics(rb, hole_course, inp, r_brk_arr, 1.0 / 60.0, 1.0, true, cfg_safe, null, 0, sc_haz)
-	assert_fn.call(rb.airborne, "Broken-off side drops car airborne even when Safe Walls is on")
+	TrackPhysics.step_racer_physics(rb, edge_course, inp, r_brk_arr, 1.0 / 60.0, 1.0, true, cfg_safe, null, 0, sc_haz)
+	assert_fn.call(rb.airborne, "Open edge drops car airborne even when Safe Walls is on")
 
-	# 6. Mesh builder produces valid cutout geometry for chunk containing hole & broken side.
+	# 6. Mesh builder produces valid cutout + shoulder strip + end-cap geometry.
 	var slice := SimTypes.TrackChunkSliceData.new()
 	slice.id = 0
 	slice.s_start = 0.0
 	slice.s_end = 80.0
 	slice.sample_start_index = 0
-	slice.sample_end_index = hole_course.samples.size() - 1
+	slice.sample_end_index = edge_course.samples.size() - 1
 	var mats := TrackMaterials.new()
-	var build_res := ToyPlasticTrackProvider.build_chunk_output(hole_course, slice, mats, 0.87, OverSeaBlueprint.create(), false)
+	var build_res := ToyPlasticTrackProvider.build_chunk_output(edge_course, slice, mats, 0.87, OverSeaBlueprint.create(), false)
 	assert_fn.call(build_res.surface_arrays.size() >= 2, "Hazard chunk mesh builds floor and rail surfaces")
 	assert_fn.call(not build_res.surface_arrays[0].is_empty(), "Hazard chunk floor surface arrays are populated")
 	assert_fn.call(build_res.surface_arrays[0][Mesh.ARRAY_INDEX].size() > 0, "Hazard chunk floor has valid triangle indices")
 
-	# 7. Irregular jagged silhouette & cracked-plastic punch-out checks.
-	var hole_widths: Array[float] = []
-	for ws in [20.5, 22.0, 24.0, 26.0, 27.5]:
-		var sp := TrackHazards.get_jagged_cutout_span_at(big_h, ws)
-		hole_widths.append(sp.y - sp.x)
-	var min_hw: float = hole_widths[0]
-	var max_hw: float = hole_widths[0]
-	for hw_v in hole_widths:
-		min_hw = minf(min_hw, hw_v)
-		max_hw = maxf(max_hw, hw_v)
-	assert_fn.call(max_hw - min_hw > 0.35, "Multi-lane hole width varies jaggedly instead of being rectangular (min=%.2f max=%.2f)" % [min_hw, max_hw])
-
-	var brk_depths: Array[float] = []
-	for bs in [42.5, 45.0, 48.0, 51.0, 53.5]:
-		var bsp := TrackHazards.get_jagged_cutout_span_at(brk_h, bs)
-		brk_depths.append(bsp.y - bsp.x)
-	var min_bd: float = brk_depths[0]
-	var max_bd: float = brk_depths[0]
-	for bd_v in brk_depths:
-		min_bd = minf(min_bd, bd_v)
-		max_bd = maxf(max_bd, bd_v)
-	assert_fn.call(max_bd - min_bd > 0.35, "Broken side depth varies jaggedly instead of being rectangular (min=%.2f max=%.2f)" % [min_bd, max_bd])
+	# 7. Open-edge curve-outside preference on twisty courses.
+	var cfg_crv := TrackPresets.get_fallback_custom_track()
+	cfg_crv.hazards = 10
+	cfg_crv.length_meters = 520
+	var c_crv := TrackGenerator.generate_course("twisty", cfg_crv, 6, 445566, 0)
+	var on_curve_outside: int = 0
+	var on_curve_total: int = 0
+	for h in c_crv.hazards:
+		var mid_s: float = (h.s_start + h.s_end) * 0.5
+		var avg_c: float = OpenEdgeHazard._avg_span_curvature(c_crv.samples, 0, h.s_start, h.s_end)
+		if absf(avg_c) >= OpenEdgeHazard.CURVE_OUTSIDE_THRESH:
+			on_curve_total += 1
+			var expected_side: int = -1 if avg_c > 0.0 else 1
+			if h.side == expected_side:
+				on_curve_outside += 1
+		assert_fn.call(mid_s >= c_crv.start_gate_s + 64.9, "Twisty open_edge starts past start gate protect zone")
+	if on_curve_total > 0:
+		assert_fn.call(on_curve_outside == on_curve_total, "Curved open_edge hazards always sit on the outside of curves (%d/%d)" % [on_curve_outside, on_curve_total])
 
 	# Clean course clears stale hazard cache immediately.
 	var empty_c := SimTypes.TrackCourseData.new()
@@ -970,13 +944,13 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 		es.right = Vector3(-1.0, 0.0, 0.0)
 		es.half_width = 4.2
 		empty_c.samples.append(es)
-	TrackHazards.find_safe_corridor_ahead(hole_course, 10.0, 26.0, 0.0, 0.46)
+	TrackHazards.find_safe_corridor_ahead(edge_course, 10.0, 26.0, 0.0, 0.46)
 	var clean_res := TrackHazards.find_safe_corridor_ahead(empty_c, 10.0, 26.0, 0.0, 0.46)
 	assert_fn.call(clean_res.y == 0.0 and not TrackHazards.has_cutouts_ahead(empty_c, 10.0, 26.0), "Clean course has zero cutout urgency and clears stale hazard cache")
 
-	# 8. Shielding wall (safety barrier fence) and fence posts are omitted on the broken-off right side.
-	var fence_res := ToyPlasticTrackProvider.build_safety_barrier_output(hole_course, slice, mats, 0.87, false, false)
-	var fence_opaque_res := ToyPlasticTrackProvider.build_safety_barrier_output(hole_course, slice, mats, 0.87, true, false)
+	# 8. Shielding wall (safety barrier fence) is omitted on the open right side while intact left remains.
+	var fence_res := ToyPlasticTrackProvider.build_safety_barrier_output(edge_course, slice, mats, 0.87, false, false)
+	var fence_opaque_res := ToyPlasticTrackProvider.build_safety_barrier_output(edge_course, slice, mats, 0.87, true, false)
 	var fence_verts: PackedVector3Array = fence_res.mesh_arrays[Mesh.ARRAY_VERTEX]
 	var opaque_verts: PackedVector3Array = fence_opaque_res.mesh_arrays[Mesh.ARRAY_VERTEX]
 	var leaked_right_fence := false
@@ -991,30 +965,15 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	for ov in opaque_verts:
 		if ov.z > 43.0 and ov.z < 53.0 and ov.x < -2.0:
 			leaked_right_opaque = true
-	var leaked_right_post := false
-	var saw_left_post := false
-	for px in fence_res.post_transforms:
-		if px.origin.z > 43.0 and px.origin.z < 53.0:
-			if px.origin.x < -2.0:
-				leaked_right_post = true
-			elif px.origin.x > 2.0:
-				saw_left_post = true
-	assert_fn.call(not leaked_right_fence and saw_left_fence, "Translucent shielding fence is removed on broken right side while intact left side remains")
-	assert_fn.call(not leaked_right_opaque, "Opaque shielding fence bars are removed on broken right side")
-	assert_fn.call(not leaked_right_post and fence_res.post_transforms.is_empty(), "Force-field barrier emits zero fence posts on broken-side course")
-
-	var tie_in_hole := false
-	if build_res.props_by_layer.has(ToyPlasticTrackProvider.LAYER_PYLONS):
-		for pxf in build_res.props_by_layer[ToyPlasticTrackProvider.LAYER_PYLONS].transforms:
-			if pxf.origin.z > big_h.s_start + 0.1 and pxf.origin.z < big_h.s_end - 0.1:
-				tie_in_hole = true
-	assert_fn.call(not tie_in_hole, "Under-deck cross ties are omitted inside open center hole cutouts")
+	assert_fn.call(not leaked_right_fence and saw_left_fence, "Translucent shielding fence is removed on open right side while intact left side remains")
+	assert_fn.call(not leaked_right_opaque, "Opaque shielding fence bars are removed on open right side")
+	assert_fn.call(fence_res.post_transforms.is_empty(), "Force-field barrier emits zero fence posts on open-edge course")
 
 	var saw_cut_boundary := false
 	for fv in fence_verts:
 		if fv.x < -2.0 and (absf(fv.z - brk_h.s_start) < 0.35 or absf(fv.z - brk_h.s_end) < 0.35):
 			saw_cut_boundary = true
-	assert_fn.call(saw_cut_boundary and fence_res.post_transforms.is_empty(), "Broken-side force-field cuts flush at hazard boundaries with zero posts")
+	assert_fn.call(saw_cut_boundary and fence_res.post_transforms.is_empty(), "Open-edge force-field cuts flush at hazard boundaries with zero posts")
 
 	# Double-sided CW winding emits both -flat_right and +flat_right faces for intact fence ribbons.
 	var fence_norms: PackedVector3Array = fence_res.mesh_arrays[Mesh.ARRAY_NORMAL]
@@ -1031,8 +990,7 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 	# 9. Measure actual chunk triangle-count overhead (Off vs Lots) on a 520m course.
 	var cfg_bench_off := TrackPresets.get_fallback_custom_track()
 	cfg_bench_off.narrowings = 0
-	cfg_bench_off.holes = 0
-	cfg_bench_off.broken_track = 0
+	cfg_bench_off.hazards = 0
 	cfg_bench_off.length_meters = 520
 	var c_bench_off := TrackGenerator.generate_course("mixed", cfg_bench_off, 6, 314159, 1)
 	var sl_off := SimTypes.TrackChunkSliceData.new()
@@ -1052,112 +1010,28 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 		c1.hazards.size(), tris_off, tris_lots, tris_lots - tris_off,
 		100.0 * float(tris_lots - tris_off) / maxf(1.0, float(tris_off))
 	])
-	assert_fn.call(tris_lots > tris_off, "Lots hazard mesh adds localized cutout/crack geometry")
+	assert_fn.call(tris_lots != tris_off and tris_lots < tris_off + 4000, "Lots open_edge mesh modifies track geometry with low triangle overhead (delta=%d)" % (tris_lots - tris_off))
 
-	# 10. Holes drop normal/moderate cars straight through; only very fast cars clear short holes with high hindrance.
-	var drop_course := SimTypes.TrackCourseData.new()
-	drop_course.total_length = 120.0
-	drop_course.track_half_width = 4.2
-	drop_course.track_width_meters = 8.4
-	drop_course.floor_y = 0.0
-	drop_course.out_of_bounds_y = -2.0
-	drop_course.location_id = "over-sea"
-	for k in range(61):
-		var ds_smp := SimTypes.TrackSampleData.new()
-		ds_smp.s = float(k) * 2.0
-		ds_smp.pos = Vector3(0.0, 6.0, ds_smp.s)
-		ds_smp.tangent = Vector3(0.0, 0.0, 1.0)
-		ds_smp.normal = Vector3(0.0, 1.0, 0.0)
-		ds_smp.right = Vector3(-1.0, 0.0, 0.0)
-		ds_smp.half_width = 4.2
-		drop_course.samples.append(ds_smp)
-	var short_h := SimTypes.TrackHazardData.new()
-	short_h.kind = "hole"
-	short_h.s_start = 20.0
-	short_h.s_end = 23.2
-	short_h.lat_left = -2.0
-	short_h.lat_right = 2.0
-	short_h.severity = 0.9
-	drop_course.hazards.append(short_h)
-
-	var cfg_drop := PhysicsConfig.clone_config(cfg_safe)
-	cfg_drop.edge_avoidance = 0.0
-	cfg_drop.rubber_banding = 0.0
-	cfg_drop.min_car_speed = 0.0
-	var inp_drop := SimTypes.ControlInputData.new()
-	inp_drop.drive_mode = "simple"
-
-	var r_med_arr := StartingGrid.create_starting_grid(drop_course, player, 1, false)
-	var r_med := r_med_arr[0] as StartingGrid.GridRacerState
-	r_med.waiting_to_start = false
-	r_med.s = 20.1
-	r_med.lateral = 0.0
-	r_med.pos = Vector3(0.0, 6.02, 20.1)
-	r_med.speed = 25.0
-	for _ms in range(45):
-		TrackPhysics.step_racer_physics(r_med, drop_course, inp_drop, r_med_arr, 1.0 / 60.0, 1.0, true, cfg_drop, null, 0, sc_haz)
-	assert_fn.call(
-		r_med.pos.y < 4.5 or r_med.in_ocean,
-		"Moderate-speed car (25 m/s) drops through 3.2m hole instead of clearing off seam (y=%.2f air=%s ocean=%s)" % [r_med.pos.y, str(r_med.airborne), str(r_med.in_ocean)]
-	)
-
-	var r_top_arr := StartingGrid.create_starting_grid(drop_course, player, 1, false)
-	var r_top := r_top_arr[0] as StartingGrid.GridRacerState
-	r_top.waiting_to_start = false
-	r_top.s = 20.1
-	r_top.lateral = 0.0
-	r_top.pos = Vector3(0.0, 6.02, 20.1)
-	r_top.speed = 36.0
-	var cleared_fast := false
-	var fast_land_speed := 36.0
-	var fast_land_spin := 0.0
-	for _fs in range(25):
-		var was_air := r_top.airborne
-		TrackPhysics.step_racer_physics(r_top, drop_course, inp_drop, r_top_arr, 1.0 / 60.0, 1.0, true, cfg_drop, null, 0, sc_haz)
-		if was_air and not r_top.airborne and not r_top.in_ocean and r_top.s > 23.2:
-			cleared_fast = true
-			fast_land_speed = r_top.speed
-			fast_land_spin = r_top.spin_out_timer
-			break
-	assert_fn.call(cleared_fast, "Fastest car (36 m/s) can still skim across a short 3.2m hole (s=%.2f y=%.2f air=%s)" % [r_top.s, r_top.pos.y, str(r_top.airborne)])
-	assert_fn.call(
-		fast_land_speed < 25.0 and fast_land_spin > 0.2,
-		"Fastest car clearing a hole suffers heavy hindrance (land_spd=%.2f spin=%.2f)" % [fast_land_speed, fast_land_spin]
-	)
-
-	# Direct far-lip snag check: hazard_airborne car dipping -0.45m into far edge deflects down, never snaps up.
-	var r_lip_arr := StartingGrid.create_starting_grid(drop_course, player, 1, false)
-	var r_lip := r_lip_arr[0] as StartingGrid.GridRacerState
-	r_lip.waiting_to_start = false
-	r_lip.airborne = true
-	r_lip.hazard_airborne = true
-	r_lip.air_time = 0.14
-	r_lip.s = 23.5
-	r_lip.pos = Vector3(0.0, 5.55, 23.5)
-	r_lip.vel = Vector3(0.0, -1.0, 20.0)
-	r_lip.forward = Vector3(0.0, 0.0, 1.0)
-	r_lip.up = Vector3(0.0, 1.0, 0.0)
-	r_lip.right = Vector3(-1.0, 0.0, 0.0)
-	AirbornePhysics.step_airborne_physics(r_lip, drop_course, 1.0 / 60.0, cfg_drop, -INF, sc_haz, inp_drop)
-	assert_fn.call(
-		r_lip.airborne and r_lip.pos.y < 5.65 and r_lip.vel.y <= -2.3,
-		"Far-lip snag below rim deflects falling car downward instead of snapping onto deck (air=%s y=%.2f vy=%.2f)" % [str(r_lip.airborne), r_lip.pos.y, r_lip.vel.y]
-	)
-
-	# Generated courses keep cutouts well past the start gate so cars have reaction room.
+	# 10. Generated courses keep cutouts well past the start gate so cars have reaction room.
 	var custom_start := SceneTypes.CustomTrackData.new()
-	custom_start.holes = 3
-	custom_start.broken_track = 3
+	custom_start.hazards = 3
 	for start_seed in [101, 4242, 91919]:
 		var sc_gen := TrackGenerator.resolve_course("flow", "random", start_seed, 1, 6, custom_start)
 		for h in sc_gen.hazards:
-			if h.kind == "hole" or h.kind == "broken_left" or h.kind == "broken_right":
+			if h.kind == OpenEdgeHazard.KIND:
 				assert_fn.call(
 					h.s_start >= sc_gen.start_gate_s + 64.9,
 					"Seed %d cutout %s starts at %.1f >= gate+65 (%.1f)" % [start_seed, h.kind, h.s_start, sc_gen.start_gate_s + 65.0]
 				)
 
-	# 11. Chronological hazard avoidance: never steer across a near hole to pre-dodge a later broken side.
+	# 11. disabled_hazards filtering disables open_edge cleanly.
+	var cfg_dis := TrackPresets.get_fallback_custom_track()
+	cfg_dis.hazards = 10
+	cfg_dis.disabled_hazards = PackedStringArray([OpenEdgeHazard.KIND])
+	var c_dis := TrackGenerator.generate_course("mixed", cfg_dis, 6, 314159, 1)
+	assert_fn.call(c_dis.hazards.is_empty(), "disabled_hazards=['open_edge'] suppresses all open_edge spawns")
+
+	# 12. Chronological hazard avoidance: never steer across a near open edge to pre-dodge a later one.
 	var seq_course := SimTypes.TrackCourseData.new()
 	seq_course.total_length = 80.0
 	seq_course.track_half_width = 4.2
@@ -1172,71 +1046,35 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 		ss.half_width = 4.2
 		seq_course.samples.append(ss)
 	var near_hole := SimTypes.TrackHazardData.new()
-	near_hole.kind = "hole"
+	near_hole.kind = OpenEdgeHazard.KIND
+	near_hole.side = -1
 	near_hole.s_start = 18.0
 	near_hole.s_end = 23.0
-	near_hole.lat_left = -1.6
-	near_hole.lat_right = 1.4
+	near_hole.lat_left = -4.2 - OpenEdgeHazard.OUTER_SAFE_BOUND
+	near_hole.lat_right = -4.02
 	near_hole.severity = 0.9
 	seq_course.hazards.append(near_hole)
 	var far_broken := SimTypes.TrackHazardData.new()
-	far_broken.kind = "broken_right"
+	far_broken.kind = OpenEdgeHazard.KIND
+	far_broken.side = 1
 	far_broken.s_start = 30.0
 	far_broken.s_end = 36.0
-	far_broken.lat_left = 1.1
-	far_broken.lat_right = 4.7
+	far_broken.lat_left = 4.02
+	far_broken.lat_right = 4.2 + OpenEdgeHazard.OUTER_SAFE_BOUND
 	far_broken.severity = 0.9
 	seq_course.hazards.append(far_broken)
 
-	# Car in safe right lane (lat=+2.8) must NOT cross near_hole to reach left side for far_broken.
+	# Car in safe right lane (lat=+2.8) must stay clear of both outer edges.
 	var right_lane_res := TrackHazards.find_safe_corridor_ahead(seq_course, 10.0, 32.0, 2.8, 0.46)
 	assert_fn.call(
 		right_lane_res.x > near_hole.lat_right + TrackHazards.CUTOUT_CLEAR_PAD - 0.01,
-		"Safe right lane avoids crossing near hole for far broken side (safe_lat=%.2f)" % right_lane_res.x
+		"Safe right lane stays clear of near open edge (safe_lat=%.2f)" % right_lane_res.x
 	)
-	# Car already lined up with near_hole (lat=0.0) should still choose left around both hazards.
-	var center_res := TrackHazards.find_safe_corridor_ahead(seq_course, 10.0, 32.0, 0.0, 0.46)
+	# Car crowded near left edge moves back inside safe corridor.
+	var center_res := TrackHazards.find_safe_corridor_ahead(seq_course, 10.0, 32.0, -3.9, 0.46)
 	assert_fn.call(
-		center_res.x < near_hole.lat_left - TrackHazards.CUTOUT_CLEAR_PAD + 0.01,
-		"Car lined up with near hole picks left lane to clear both hazards (safe_lat=%.2f)" % center_res.x
-	)
-
-	# 12. Car close to one escape edge of a near hole must NOT reverse back across the hole to pre-dodge a far hole.
-	var wide_course := SimTypes.TrackCourseData.new()
-	wide_course.total_length = 80.0
-	wide_course.track_half_width = 7.0
-	wide_course.track_width_meters = 14.0
-	for k in range(41):
-		var ws := SimTypes.TrackSampleData.new()
-		ws.s = float(k) * 2.0
-		ws.pos = Vector3(0.0, 6.0, ws.s)
-		ws.tangent = Vector3(0.0, 0.0, 1.0)
-		ws.normal = Vector3(0.0, 1.0, 0.0)
-		ws.right = Vector3(-1.0, 0.0, 0.0)
-		ws.half_width = 7.0
-		wide_course.samples.append(ws)
-	var nh_wide := SimTypes.TrackHazardData.new()
-	nh_wide.kind = "hole"
-	nh_wide.s_start = 16.2
-	nh_wide.s_end = 21.0
-	nh_wide.lat_left = 2.23
-	nh_wide.lat_right = 5.38
-	nh_wide.severity = 0.9
-	wide_course.hazards.append(nh_wide)
-	var fh_wide := SimTypes.TrackHazardData.new()
-	fh_wide.kind = "hole"
-	fh_wide.s_start = 34.9
-	fh_wide.s_end = 39.5
-	fh_wide.lat_left = 3.58
-	fh_wide.lat_right = 6.69
-	fh_wide.severity = 0.9
-	wide_course.hazards.append(fh_wide)
-
-	# Car at lat=+5.72 moving right (lv=+1.44) is 0.28m from clearing right edge (6.00); must exit right, never reverse left across hole.
-	var edge_escape := TrackHazards.find_safe_corridor_ahead(wide_course, 10.0, 32.0, 5.72, 0.46, 1.44)
-	assert_fn.call(
-		edge_escape.x > nh_wide.lat_right + TrackHazards.CUTOUT_CLEAR_PAD - 0.01,
-		"Car near right escape edge exits right instead of reversing across hole (safe_lat=%.2f)" % edge_escape.x
+		center_res.x > near_hole.lat_right + TrackHazards.CUTOUT_CLEAR_PAD - 0.01,
+		"Car near left open edge steers right into safe lane (safe_lat=%.2f)" % center_res.x
 	)
 
 

@@ -146,18 +146,31 @@ class TrackSampleData extends RefCounted:
 
 
 class TrackHazardData extends RefCounted:
-	## "hole" | "broken_left" | "broken_right"
-	var kind: String = "hole"
+	## Hazard kind ID (e.g. "open_edge").
+	var kind: String = "open_edge"
 	var s_start: float = 0.0
 	var s_end: float = 0.0
 	## Flat deck coordinates (same space as width_offset +/- half_width).
 	var lat_left: float = -0.5
 	var lat_right: float = 0.5
+	## Side sign for edge hazards (-1 = left, +1 = right, 0 = center/symmetric).
+	var side: int = 0
 	var severity: float = 0.7
 	var edge_seed: int = 0
+	## Deterministic phase offset for animated/kinetic hazards.
+	var phase: float = 0.0
 
 	func is_cutout() -> bool:
-		return kind == "hole" or kind == "broken_left" or kind == "broken_right"
+		return kind == "open_edge"
+
+	func get_broken_side_bit() -> int:
+		if kind != "open_edge":
+			return 0
+		if side < 0:
+			return 1
+		if side > 0:
+			return 2
+		return 0
 
 	func from_dict(d: Dictionary) -> TrackHazardData:
 		kind = str(d.get("kind", kind))
@@ -165,8 +178,10 @@ class TrackHazardData extends RefCounted:
 		s_end = float(d.get("sEnd", d.get("s_end", s_end)))
 		lat_left = float(d.get("latLeft", d.get("lat_left", lat_left)))
 		lat_right = float(d.get("latRight", d.get("lat_right", lat_right)))
+		side = int(d.get("side", side))
 		severity = float(d.get("severity", severity))
 		edge_seed = int(d.get("edgeSeed", d.get("edge_seed", edge_seed)))
+		phase = float(d.get("phase", phase))
 		return self
 
 	func to_dict() -> Dictionary:
@@ -176,8 +191,10 @@ class TrackHazardData extends RefCounted:
 			"sEnd": s_end,
 			"latLeft": lat_left,
 			"latRight": lat_right,
+			"side": side,
 			"severity": severity,
 			"edgeSeed": edge_seed,
+			"phase": phase,
 		}
 
 

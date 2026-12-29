@@ -104,7 +104,6 @@ const CAMERA_OPTIONS: ReadonlyArray<{ id: CameraMode; label: string }> = [
   { id: 'chase', label: 'Chase' },
   { id: 'front', label: 'Front' },
   { id: 'flyby', label: 'Flyby' },
-  { id: 'hood', label: 'Hood' },
 ];
 
 function resolveInitialRoomCode(raw: string): string {

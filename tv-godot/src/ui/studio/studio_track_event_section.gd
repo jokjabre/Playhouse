@@ -13,8 +13,7 @@ const TRACK_PIECE_SLIDERS: Array[Dictionary] = [
 	{"key": "turns", "label": "Turns"},
 	{"key": "helixes", "label": "Helixes"},
 	{"key": "narrowings", "label": "Narrowings"},
-	{"key": "holes", "label": "Holes"},
-	{"key": "brokenTrack", "label": "Broken Track"},
+	{"key": "hazards", "label": "Hazards"},
 ]
 
 var _scene: SceneTypes.SceneData = null
@@ -219,11 +218,9 @@ func _sync_custom_track_controls() -> void:
 		_car_width_slider.set_value_silent(cw_v)
 		_car_width_slider.val_label.text = "%.2fm" % cw_v
 	var tt_meta: SceneCatalogLoader.TrackTypeMeta = _catalog.get_track_type(_scene.track_type_id) if _catalog != null else null
-	var supports_hole: bool = tt_meta == null or tt_meta.supports_hazard(BigHoleHazard.HOLE_KIND)
-	var supports_broken: bool = (
+	var supports_hazards: bool = (
 		tt_meta == null
-		or tt_meta.supports_hazard(BrokenSideHazard.LEFT_KIND)
-		or tt_meta.supports_hazard(BrokenSideHazard.RIGHT_KIND)
+		or (tt_meta.has_trait("supports-hazards") and not tt_meta.supported_hazards.is_empty())
 	)
 	for spec in TRACK_PIECE_SLIDERS:
 		var key: String = str(spec["key"])
@@ -232,11 +229,7 @@ func _sync_custom_track_controls() -> void:
 			var val: float = float(ct.get(key, 4))
 			row.set_value_silent(val)
 			row.val_label.text = "%d" % int(round(val))
-			var enabled: bool = true
-			if key == "holes":
-				enabled = supports_hole
-			elif key == "brokenTrack":
-				enabled = supports_broken
+			var enabled: bool = supports_hazards if key == "hazards" else true
 			row.visible = enabled
 			row.slider.editable = enabled
 	if _length_slider != null:

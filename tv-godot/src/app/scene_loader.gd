@@ -779,8 +779,17 @@ static func _sanitize_custom_track(
 	out.turns = _to_int(d.get("turns", ref.turns), ref.turns, 0, 10)
 	out.helixes = _to_int(d.get("helixes", ref.helixes), ref.helixes, 0, 10)
 	out.narrowings = _to_int(d.get("narrowings", ref.narrowings), ref.narrowings, 0, 10)
-	out.holes = _to_int(d.get("holes", ref.holes), ref.holes, 0, 10)
-	out.broken_track = _to_int(_pick(d, "brokenTrack", "broken_track", ref.broken_track), ref.broken_track, 0, 10)
+	out.hazards = _to_int(d.get("hazards", ref.hazards), ref.hazards, 0, 10)
+	var raw_dis: Variant = _pick(d, "disabledHazards", "disabled_hazards", null)
+	if raw_dis is Array or raw_dis is PackedStringArray:
+		var next_dis := PackedStringArray()
+		for item in raw_dis:
+			var s := str(item).strip_edges()
+			if not s.is_empty() and not next_dis.has(s):
+				next_dis.append(s)
+		out.disabled_hazards = next_dis
+	else:
+		out.disabled_hazards = ref.disabled_hazards.duplicate()
 	out.length_meters = _to_int(_pick(d, "lengthMeters", "length_meters", ref.length_meters), ref.length_meters, 120, 1000)
 	out.width_meters = SceneCatalogLoader.clamp_track_width_meters(
 		_to_float(_pick(d, "widthMeters", "width_meters", ref.width_meters), ref.width_meters, SceneCatalogLoader.MIN_TRACK_WIDTH_M, SceneCatalogLoader.MAX_TRACK_WIDTH_M),

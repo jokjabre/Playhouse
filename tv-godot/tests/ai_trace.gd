@@ -223,11 +223,11 @@ func _run_single_trace() -> void:
 func _run_matrix() -> void:
 	var styles: Array[String] = ["mixed", "hill-jumps", "stunts", "flow", "twisty", "highway"]
 	var presets: Array = [
-		{"tag": "clean-6L-0p", "lanes": 6, "narrow": 0, "holes": 0, "broken": 0, "loops": 0},
-		{"tag": "clean-2L-0p", "lanes": 2, "narrow": 0, "holes": 0, "broken": 0, "loops": 0},
-		{"tag": "narrow-6L-0p", "lanes": 6, "narrow": 10, "holes": 0, "broken": 0, "loops": 0},
-		{"tag": "lots-6L-2p", "lanes": 6, "narrow": 10, "holes": 10, "broken": 10, "loops": 2},
-		{"tag": "lots-2L-2p", "lanes": 2, "narrow": 10, "holes": 10, "broken": 10, "loops": 2},
+		{"tag": "clean-6L-0p", "lanes": 6, "narrow": 0, "hazards": 0, "loops": 0},
+		{"tag": "clean-2L-0p", "lanes": 2, "narrow": 0, "hazards": 0, "loops": 0},
+		{"tag": "narrow-6L-0p", "lanes": 6, "narrow": 10, "hazards": 0, "loops": 0},
+		{"tag": "lots-6L-2p", "lanes": 6, "narrow": 10, "hazards": 10, "loops": 2},
+		{"tag": "lots-2L-2p", "lanes": 2, "narrow": 10, "hazards": 10, "loops": 2},
 	]
 	print("MATRIX_START cases=%d" % (styles.size() * presets.size()))
 	var total_bad_haz: int = 0
@@ -242,12 +242,11 @@ func _run_matrix() -> void:
 				style,
 				int(p["lanes"]),
 				int(p["narrow"]),
-				int(p["holes"]),
-				int(p["broken"]),
+				int(p["hazards"]),
 				int(p["loops"]),
 				314159
 			)
-			var is_clean: bool = (int(p["holes"]) == 0 and int(p["broken"]) == 0)
+			var is_clean: bool = int(p["hazards"]) == 0
 			total_bad_haz += int(res["bad_haz"])
 			total_stalls += int(res["stalls"])
 			if is_clean:
@@ -269,31 +268,24 @@ func _run_matrix_case(
 	style: String,
 	lanes: int,
 	narrow: int,
-	holes: int,
-	broken: int,
+	hazards_int: int,
 	loops: int,
 	seed_val: int
 ) -> Dictionary:
 	var custom := TrackPresets.get_fallback_custom_track()
 	custom.narrowings = narrow
-	custom.holes = holes
-	custom.broken_track = broken
+	custom.hazards = hazards_int
 	custom.length_meters = 480
 	var course := TrackGenerator.generate_course(style, custom, lanes, seed_val, loops)
 
 	var bad_haz: int = 0
 	var base_hw: float = course.track_half_width
 	for h in course.hazards:
-		if h.kind != "hole" and h.kind != "broken_left" and h.kind != "broken_right":
+		if h.kind != OpenEdgeHazard.KIND:
 			bad_haz += 1
-		if h.kind == "hole":
-			var left_solid: float = h.lat_left - (-base_hw)
-			var right_solid: float = base_hw - h.lat_right
-			if left_solid < 1.35 and right_solid < 1.35:
-				bad_haz += 1
-		elif h.kind == "broken_left" or h.kind == "broken_right":
-			var rem_w: float = (base_hw - h.lat_right) if h.kind == "broken_left" else (h.lat_left - (-base_hw))
-			if rem_w < 1.35:
+		else:
+			var lip_bite: float = (h.lat_right - (-base_hw)) if h.side < 0 else (base_hw - h.lat_left)
+			if lip_bite > 0.30 or h.side == 0:
 				bad_haz += 1
 
 	var cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
@@ -387,7 +379,7 @@ func _run_physics_sweep() -> void:
 		{"tag": "simSpeed=0.25", "overrides": {"sim_speed": 0.25}},
 		{"tag": "simSpeed=1.00", "overrides": {"sim_speed": 1.0}},
 		{"tag": "simSpeed=1.50", "overrides": {"sim_speed": 1.5}},
-		{"tag": "narrow6L-pFall=T", "overrides": {"prevent_fall_off_track": true}, "narrow": 10, "holes": 0, "broken": 0, "style": "mixed", "lanes": 6, "seed": 314159, "log_falls": true},
+		{"tag": "narrow6L-pFall=T", "overrides": {"prevent_fall_off_track": true}, "narrow": 10, "hazards": 0, "style": "mixed", "lanes": 6, "seed": 314159, "log_falls": true},
 	]
 	print("PHYSICS_SWEEP_START cases=%d" % cases.size())
 	var total_nans: int = 0
@@ -407,14 +399,13 @@ func _run_physics_sweep() -> void:
 		var style: String = String(c.get("style", "mixed"))
 		var lanes: int = int(c.get("lanes", 6))
 		var narrow: int = int(c.get("narrow", 2))
-		var holes: int = int(c.get("holes", 4))
-		var broken: int = int(c.get("broken", 4))
+		var hazards_int: int = int(c.get("hazards", 4))
 		var seed_val: int = int(c.get("seed", 294312))
 		var log_falls: bool = bool(c.get("log_falls", false))
-		var res := _run_physics_case(String(c["tag"]), cfg, style, lanes, narrow, holes, broken, seed_val, log_falls, sim_speed_val)
+		var res := _run_physics_case(String(c["tag"]), cfg, style, lanes, narrow, hazards_int, seed_val, log_falls, sim_speed_val)
 		total_nans += int(res["nans"])
 		total_stalls += int(res["stalls"])
-		if cfg.prevent_fall_off_track and holes == 0 and broken == 0:
+		if cfg.prevent_fall_off_track and hazards_int == 0:
 			total_false_out += int(res["out_ticks"])
 		total_rail_sync_err += int(res["rail_err"])
 		print("PHYS %-18s | nan=%d stalls=%2d falls=%2d out=%3d bounces=%3d flips=%2d maxLv=%4.2f maxSpd=%4.1f avgSpd=%4.1f spread=%5.1f railErr=%d | %s" % [
@@ -444,16 +435,14 @@ func _run_physics_case(
 	style: String,
 	lanes: int,
 	narrow: int,
-	holes: int,
-	broken: int,
+	hazards_int: int,
 	seed_val: int,
 	log_falls: bool,
 	sim_speed_val: float = 1.0
 ) -> Dictionary:
 	var custom := TrackPresets.get_fallback_custom_track()
 	custom.narrowings = narrow
-	custom.holes = holes
-	custom.broken_track = broken
+	custom.hazards = hazards_int
 	custom.length_meters = 480
 	var course := TrackGenerator.generate_course(style, custom, lanes, seed_val, 0)
 	var player := CarPresets.default_player_car()
@@ -528,7 +517,7 @@ func _run_physics_case(
 				spd_cnt += 1
 			max_spd = maxf(max_spd, r.speed)
 
-			if cfg.prevent_fall_off_track and holes == 0 and broken == 0 and not r.airborne and not r.in_ocean:
+			if cfg.prevent_fall_off_track and hazards_int == 0 and not r.airborne and not r.in_ocean:
 				var smp_c := TrackGeometry.sample_track_at_s(course, r.s)
 				var rg := TrackGeometry.compute_track_rail_geometry(smp_c, course.rail_height_meters)
 				if r.lateral < rg.min_lat_for_body(0.36) - 0.35 or r.lateral > rg.max_lat_for_body(0.36) + 0.35:
@@ -655,8 +644,7 @@ func _run_role_case(
 ) -> Dictionary:
 	var custom := TrackPresets.get_fallback_custom_track()
 	custom.narrowings = 2 if hazards_on else 0
-	custom.holes = 4 if hazards_on else 0
-	custom.broken_track = 4 if hazards_on else 0
+	custom.hazards = 4 if hazards_on else 0
 	custom.length_meters = 260 if is_circuit else 480
 	var style: String = "flow" if is_circuit else "mixed"
 	var course := TrackGenerator.generate_course(style, custom, 6, 294312, 0)

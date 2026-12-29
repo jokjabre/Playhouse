@@ -1,14 +1,13 @@
 class_name CameraBroadcastShots extends RefCounted
-## Built-in gameplay camera compositions: auto, tv, chase, front, flyby, hood, and loop crane blending.
+## Built-in gameplay camera compositions: auto, tv, chase, front, flyby, and loop crane blending.
 ## Zero per-frame heap allocations.
 
-const AUTO_SHOT_IDS: Array[String] = ["tv", "chase", "front", "orbit", "flyby", "hood"]
+const AUTO_SHOT_IDS: Array[String] = ["tv", "chase", "front", "orbit", "flyby"]
 const SHOT_TV: int = 0
 const SHOT_CHASE: int = 1
 const SHOT_FRONT: int = 2
 const SHOT_ORBIT: int = 3
 const SHOT_FLYBY: int = 4
-const SHOT_HOOD: int = 5
 const SWITCH_MARGIN_RATIO: float = 1.45
 
 var _auto_shot: CameraTypes.AutoShotTarget = CameraTypes.AutoShotTarget.new()
@@ -148,7 +147,7 @@ func _compute_auto_shot_orbit(
 
 
 static func _is_discrete_auto_shot(shot_idx: int) -> bool:
-	return shot_idx == SHOT_FLYBY or shot_idx == SHOT_HOOD
+	return shot_idx == SHOT_FLYBY
 
 
 func _sample_lookahead_features(
@@ -222,13 +221,12 @@ func _sample_lookahead_features(
 
 
 func _compute_mixed_auto_weights(ctx: CameraTypes.CameraFrameContext) -> void:
-	# Base neutral weights: [tv, chase, front, orbit, flyby, hood]
+	# Base neutral weights: [tv, chase, front, orbit, flyby]
 	_auto_weights[SHOT_TV] = 1.0
 	_auto_weights[SHOT_CHASE] = 1.0
 	_auto_weights[SHOT_FRONT] = 0.72
 	_auto_weights[SHOT_ORBIT] = 0.85
 	_auto_weights[SHOT_FLYBY] = 0.45
-	_auto_weights[SHOT_HOOD] = 0.35
 
 	if _feat_is_start:
 		_auto_weights[SHOT_TV] += 1.65
@@ -237,7 +235,6 @@ func _compute_mixed_auto_weights(ctx: CameraTypes.CameraFrameContext) -> void:
 		_auto_weights[SHOT_ORBIT] += 0.35
 	if _feat_is_curvy:
 		_auto_weights[SHOT_CHASE] += 1.35
-		_auto_weights[SHOT_HOOD] += 1.15
 	if _feat_is_straight:
 		_auto_weights[SHOT_ORBIT] += 1.25
 		_auto_weights[SHOT_FRONT] += 1.05
@@ -251,7 +248,6 @@ func _compute_mixed_auto_weights(ctx: CameraTypes.CameraFrameContext) -> void:
 		_auto_weights[SHOT_CHASE] *= bias.chase
 		_auto_weights[SHOT_FRONT] *= bias.front
 		_auto_weights[SHOT_FLYBY] *= bias.flyby
-		_auto_weights[SHOT_HOOD] *= bias.hood
 		_auto_weights[SHOT_ORBIT] *= bias.orbit
 
 
@@ -336,25 +332,8 @@ func _apply_auto_flyby_shot(
 		ctx.director.auto_last_cut_occurred = true
 
 
-func _apply_auto_hood_shot(
-	pose: CameraTypes.CameraTargetPose,
-	shared: CameraTypes.GameplaySharedFrame
-) -> void:
-	var focus_pos := shared.cam_focus_pos
-	var focus_fwd := shared.cam_focus_fwd
-	var focus_up := shared.cam_focus_up
-	pose.use_c1_director_rig = false
-	pose.rigid_mount = true
-	pose.pos_damp = 0.0
-	pose.look_damp = 16.0
-	pose.fov = 58.0 + shared.mobile_portrait * 6.0 + minf(9.0, shared.cam_focus_speed * 0.25)
-	pose.cam = focus_pos + focus_fwd * 0.28 + focus_up * 0.72
-	pose.look = focus_pos + focus_fwd * 9.0 + focus_up * 0.45
-	pose.up = focus_up
-
-
 ## Built-in Mode 1: Mixed Auto Director (feature-aware lookahead with Stage/Style/Event biases,
-## 6.5-11.0s hold hysteresis, smooth continuous blends, and clean cuts for flyby/hood).
+## 6.5-11.0s hold hysteresis, smooth continuous blends, and clean cuts for flyby).
 func apply_auto_camera(
 	ctx: CameraTypes.CameraFrameContext,
 	pose: CameraTypes.CameraTargetPose,
@@ -370,9 +349,6 @@ func apply_auto_camera(
 
 	if active_shot == SHOT_FLYBY:
 		_apply_auto_flyby_shot(ctx, pose, shared)
-		return
-	if active_shot == SHOT_HOOD:
-		_apply_auto_hood_shot(pose, shared)
 		return
 
 	var shot_fn: Callable = _auto_shot_handlers.get(active_shot, _auto_shot_handlers[SHOT_TV])
@@ -820,24 +796,3 @@ func apply_flyby_camera(
 	if ctx.camera_mode != "flyby":
 		return
 	_apply_flyby_shot(ctx, pose, shared)
-
-
-## Built-in Mode 6: Hood/bumper first-person camera attached to the focus car.
-func apply_hood_camera(
-	ctx: CameraTypes.CameraFrameContext,
-	pose: CameraTypes.CameraTargetPose,
-	shared: CameraTypes.GameplaySharedFrame
-) -> void:
-	if ctx.camera_mode != "hood":
-		return
-
-	var focus_pos := shared.cam_focus_pos
-	var focus_fwd := shared.cam_focus_fwd
-	var focus_up := shared.cam_focus_up
-	pose.rigid_mount = true
-	pose.pos_damp = 0.0
-	pose.look_damp = 16.0
-	pose.fov = 58.0 + shared.mobile_portrait * 6.0 + minf(9.0, shared.cam_focus_speed * 0.25)
-	pose.cam = focus_pos + focus_fwd * 0.28 + focus_up * 0.72
-	pose.look = focus_pos + focus_fwd * 9.0 + focus_up * 0.45
-	pose.up = focus_up

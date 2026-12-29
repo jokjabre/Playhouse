@@ -1,6 +1,6 @@
 class_name HazardRegistry extends RefCounted
 ## Plug-and-play registry mapping hazard kind IDs to HazardDef instances.
-## Built-in hazards: "hole" (big multi-lane fall-through), "broken_left", "broken_right".
+## Built-in hazards: "open_edge" (missing guardrail with shallow snapped lip).
 
 static var _defs: Dictionary[String, HazardDef] = {}
 static var _ordered_defs: Array[HazardDef] = []
@@ -11,9 +11,7 @@ static func _ensure_initialized() -> void:
 	if _initialized:
 		return
 	_initialized = true
-	register(BrokenSideHazard.new(true))
-	register(BrokenSideHazard.new(false))
-	register(BigHoleHazard.new())
+	register(OpenEdgeHazard.new())
 
 
 static func register(def: HazardDef) -> void:

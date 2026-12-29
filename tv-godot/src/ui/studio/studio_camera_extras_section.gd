@@ -22,7 +22,6 @@ const MOTION_LABELS: Dictionary = {
 const DRIVE_CAM_LABELS: Dictionary = {
 	"chase-close": "Close",
 	"chase-far": "Far",
-	"hood": "Hood",
 }
 
 const CAMERA_SLIDERS: Array[Dictionary] = [

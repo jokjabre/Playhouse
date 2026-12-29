@@ -99,7 +99,7 @@ if(PLAYHOUSE_BUILD_GDEXT)
   )
   set_target_properties(playhouse_stream PROPERTIES
     PREFIX "lib"
-    OUTPUT_NAME "playhouse_stream.linux.x86_64"
+    OUTPUT_NAME "playhouse_stream.linux.${GODOTCPP_TARGET}.x86_64"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bin"
     BUILD_RPATH "$ORIGIN/lib"
     INSTALL_RPATH "$ORIGIN/lib"

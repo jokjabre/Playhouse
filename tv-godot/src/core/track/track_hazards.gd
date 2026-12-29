@@ -1,17 +1,15 @@
 class_name TrackHazards extends RefCounted
 ## Pure RefCounted coordinator for plug-and-play track hazards registered in HazardRegistry.
-## Built-in hazards: big multi-lane fall-through holes ("hole") and sheared broken-off
-## track sides ("broken_left", "broken_right").
+## Built-in hazards: true open-edge / missing-guardrail ("open_edge").
 ## Provides zero-allocation runtime queries for physics, airborne landing, mesh cutouts,
 ## and AI lookahead.
 
 const MIN_SOLID_LANE_M: float = HazardDef.MIN_SOLID_LANE_M
-const HOLE_SALT: int = 0x2B917E3
-const BROKEN_SALT: int = 0x7F3D195
+const HAZARD_SALT: int = 0x7F3D195
 
 const WHEEL_HALF_TRACK: float = 0.34
-const CUTOUT_CLEAR_PAD: float = 0.62
-const CUTOUT_SOFT_PAD: float = 1.05
+const CUTOUT_CLEAR_PAD: float = 0.46
+const CUTOUT_SOFT_PAD: float = 0.88
 static var _corridor_sample: SimTypes.TrackSampleData = null
 static var _active_cutouts: Array[SimTypes.TrackHazardData] = []
 static var _active_cutout_ds: PackedFloat32Array = PackedFloat32Array()
@@ -21,11 +19,23 @@ static var _active_cache_s: float = -1.0
 static var _active_cache_look: float = -1.0
 
 
+static func filter_allowed_hazards(
+	supported: PackedStringArray,
+	disabled: PackedStringArray
+) -> PackedStringArray:
+	if disabled.is_empty():
+		return supported
+	var out := PackedStringArray()
+	for id in supported:
+		if not disabled.has(id):
+			out.append(id)
+	return out
+
+
 static func apply_hazards(
 	course: SimTypes.TrackCourseData,
 	sample_start_idx: int,
-	holes_intensity: int,
-	broken_intensity: int,
+	hazards_intensity: int,
 	seed_val: int,
 	is_closed_loop: bool = false,
 	start_protect_s: float = 0.0,
@@ -36,9 +46,8 @@ static func apply_hazards(
 ) -> int:
 	if course == null or course.samples.size() < 12:
 		return 0
-	var h_int: int = TrackNarrowing.resolve_band_intensity(holes_intensity, seed_val, HOLE_SALT)
-	var b_int: int = TrackNarrowing.resolve_band_intensity(broken_intensity, seed_val, BROKEN_SALT)
-	if h_int <= 0 and b_int <= 0:
+	var h_int: int = TrackNarrowing.resolve_band_intensity(hazards_intensity, seed_val, HAZARD_SALT)
+	if h_int <= 0:
 		return 0
 
 	var samples: Array[SimTypes.TrackSampleData] = course.samples
@@ -57,30 +66,13 @@ static func apply_hazards(
 	var base_hw: float = course.track_half_width
 	var car_w_m: float = TrackGeometry.clamp_car_width(course.car_width_meters)
 	var filter_active: bool = not allowed_hazard_ids.is_empty()
-	var prev_count: int = course.hazards.size()
 	var added: int = 0
 	for def in HazardRegistry.get_all_defs():
-		if filter_active:
-			var allowed_def: bool = allowed_hazard_ids.has(def.id)
-			# BrokenSideHazard(left) hosts the shared alternating placer for both left and right sides.
-			if not allowed_def and def.id == BrokenSideHazard.LEFT_KIND and allowed_hazard_ids.has(BrokenSideHazard.RIGHT_KIND):
-				allowed_def = true
-			if not allowed_def:
-				continue
+		if filter_active and not allowed_hazard_ids.has(def.id):
+			continue
 		added += def.place_on_course(
-			course, lo_idx, min_s, max_s, base_hw, car_w_m, h_int, b_int, seed_val, avoid_s, avoid_radius
+			course, lo_idx, min_s, max_s, base_hw, car_w_m, h_int, seed_val, avoid_s, avoid_radius
 		)
-
-	if filter_active and course.hazards.size() > prev_count:
-		var write_idx: int = prev_count
-		for read_idx in range(prev_count, course.hazards.size()):
-			var hz := course.hazards[read_idx]
-			if allowed_hazard_ids.has(hz.kind):
-				course.hazards[write_idx] = hz
-				write_idx += 1
-		if write_idx < course.hazards.size():
-			course.hazards.resize(write_idx)
-		added = write_idx - prev_count
 
 	if added > 0:
 		course.hazards.sort_custom(func(a: SimTypes.TrackHazardData, b: SimTypes.TrackHazardData) -> bool:
@@ -146,23 +138,7 @@ static func has_broken_side_in_range(
 			continue
 		if h.s_start > s1:
 			break
-		var def := HazardRegistry.get_def(h.kind)
-		if def != null and def.get_broken_side_bit() != 0:
-			return true
-	return false
-
-
-static func has_hole_in_range(
-	hazards: Array[SimTypes.TrackHazardData],
-	s0: float,
-	s1: float
-) -> bool:
-	for h in hazards:
-		if h.s_end < s0:
-			continue
-		if h.s_start > s1:
-			break
-		if h.kind == BigHoleHazard.HOLE_KIND:
+		if h.get_broken_side_bit() != 0:
 			return true
 	return false
 
@@ -183,8 +159,7 @@ static func find_broken_edge_s(
 			continue
 		if h.s_start > hi_s:
 			break
-		var def := HazardRegistry.get_def(h.kind)
-		if def == null or def.get_broken_side_bit() != target_bit:
+		if h.get_broken_side_bit() != target_bit:
 			continue
 		if h.s_start >= lo_s and h.s_start <= hi_s:
 			return h.s_start
@@ -204,9 +179,7 @@ static func get_broken_side_mask(
 			continue
 		if h.s_start > s:
 			break
-		var def := HazardRegistry.get_def(h.kind)
-		if def != null:
-			mask |= def.get_broken_side_bit()
+		mask |= h.get_broken_side_bit()
 	return mask
 
 

@@ -985,7 +985,7 @@ func cycle_drive_camera_mode() -> String:
 
 func get_effective_camera_mode() -> String:
 	if use_drive_camera and is_manual_driving():
-		return "hood" if drive_camera_mode == "hood" else "chase"
+		return "chase"
 	return active_scene.camera_mode if active_scene != null else "auto"
 
 
@@ -1086,7 +1086,7 @@ func set_track_config(raw_track: Dictionary, force_rebuild: bool = false) -> boo
 	var structural_changed := force_rebuild
 	var visuals_dirty := false
 
-	var structural_keys := ["id", "style", "length", "width", "elevation", "widthMeters", "lengthMeters", "railHeightMeters", "elevationProfile", "slopes", "straights", "hills", "jumps", "loops", "turns", "helixes", "narrowings", "holes", "brokenTrack", "carWidthMeters"]
+	var structural_keys := ["id", "style", "length", "width", "elevation", "widthMeters", "lengthMeters", "railHeightMeters", "elevationProfile", "slopes", "straights", "hills", "jumps", "loops", "turns", "helixes", "narrowings", "hazards", "disabledHazards", "carWidthMeters"]
 	for k in raw_track.keys():
 		var ks := str(k)
 		if ks in structural_keys:
@@ -1105,7 +1105,7 @@ func set_track_config(raw_track: Dictionary, force_rebuild: bool = false) -> boo
 			pillar_patch[ks] = v
 		elif ks == "carWidthMeters":
 			active_scene.overrides["carWidthMeters"] = TrackGeometry.clamp_car_width(float(v))
-		elif ks in ["widthMeters", "lengthMeters", "railHeightMeters", "elevationProfile", "slopes", "straights", "hills", "jumps", "loops", "turns", "helixes", "narrowings", "holes", "brokenTrack"]:
+		elif ks in ["widthMeters", "lengthMeters", "railHeightMeters", "elevationProfile", "slopes", "straights", "hills", "jumps", "loops", "turns", "helixes", "narrowings", "hazards", "disabledHazards"]:
 			ov_track[ks] = v
 			if ks == "railHeightMeters":
 				next_track_cfg["railHeightMeters"] = clampf(float(v), SceneCatalogLoader.MIN_RAIL_HEIGHT_M, SceneCatalogLoader.MAX_RAIL_HEIGHT_M)

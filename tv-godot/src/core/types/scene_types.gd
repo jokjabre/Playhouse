@@ -11,8 +11,8 @@ class CustomTrackData extends RefCounted:
 	var turns: int = 5
 	var helixes: int = 2
 	var narrowings: int = 4
-	var holes: int = 4
-	var broken_track: int = 4
+	var hazards: int = 4
+	var disabled_hazards: PackedStringArray = PackedStringArray()
 	var length_meters: int = 340
 	var width_meters: float = 9.8
 	var rail_height_meters: float = 0.36
@@ -27,8 +27,15 @@ class CustomTrackData extends RefCounted:
 		turns = int(d.get("turns", turns))
 		helixes = int(d.get("helixes", helixes))
 		narrowings = int(d.get("narrowings", narrowings))
-		holes = int(d.get("holes", holes))
-		broken_track = int(d.get("brokenTrack", d.get("broken_track", broken_track)))
+		hazards = int(d.get("hazards", hazards))
+		var raw_dis: Variant = d.get("disabledHazards", d.get("disabled_hazards", null))
+		if raw_dis is Array or raw_dis is PackedStringArray:
+			var next_dis := PackedStringArray()
+			for item in raw_dis:
+				var s := str(item).strip_edges()
+				if not s.is_empty() and not next_dis.has(s):
+					next_dis.append(s)
+			disabled_hazards = next_dis
 		length_meters = int(d.get("lengthMeters", d.get("length_meters", length_meters)))
 		width_meters = float(d.get("widthMeters", d.get("width_meters", width_meters)))
 		rail_height_meters = float(d.get("railHeightMeters", d.get("rail_height_meters", rail_height_meters)))
@@ -36,6 +43,9 @@ class CustomTrackData extends RefCounted:
 		return self
 
 	func to_dict() -> Dictionary:
+		var dis_arr: Array[String] = []
+		for s in disabled_hazards:
+			dis_arr.append(s)
 		return {
 			"slopes": slopes,
 			"straights": straights,
@@ -45,8 +55,8 @@ class CustomTrackData extends RefCounted:
 			"turns": turns,
 			"helixes": helixes,
 			"narrowings": narrowings,
-			"holes": holes,
-			"brokenTrack": broken_track,
+			"hazards": hazards,
+			"disabledHazards": dis_arr,
 			"lengthMeters": length_meters,
 			"widthMeters": width_meters,
 			"railHeightMeters": rail_height_meters,

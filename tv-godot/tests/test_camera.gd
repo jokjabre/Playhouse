@@ -10,7 +10,6 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_exclude_finished_racers_all_camera_modes(assert_fn)
 	_test_mixed_auto_director_features_and_hysteresis(assert_fn)
 	_test_camera_focus_modes_and_exclusions(assert_fn)
-	_test_hood_camera_rigid_mount_no_velocity_lag(assert_fn)
 	_test_opaque_track_occlusion_lift(assert_fn)
 
 
@@ -251,7 +250,7 @@ func _test_exclude_finished_racers_all_camera_modes(assert_fn: Callable) -> void
 	car1.pos = smp1.pos + Vector3(0.0, 0.35, 0.0)
 
 	# Verify all standard camera modes converge onto Car 1 rather than finished Car 0
-	for mode in ["tv", "auto", "chase", "front", "flyby", "hood"]:
+	for mode in ["tv", "auto", "chase", "front", "flyby"]:
 		var modes := CameraModes.new()
 		var ctx := _make_camera_ctx(course, racers, mode, null)
 		ctx.focus_car = car0
@@ -375,7 +374,7 @@ func _test_mixed_auto_director_features_and_hysteresis(assert_fn: Callable) -> v
 			"Mixed auto picks 'flyby' when approaching a gap jump (got %s)" % j_ctx.director.action_shot_id
 		)
 
-	# Verify twisty bias + curvy segment selects chase or hood (not flyby)
+	# Verify twisty bias + curvy segment selects chase (not flyby)
 	var tw_s: float = 40.0
 	var max_curv: float = -1.0
 	for i in range(twisty_course.samples.size()):
@@ -392,7 +391,7 @@ func _test_mixed_auto_director_features_and_hysteresis(assert_fn: Callable) -> v
 	tw0.pos = tsmp.pos
 	tw0.forward = tsmp.tangent
 	var tw_bias := CameraTypes.AutoCameraBias.new()
-	tw_bias.multiply_from_dict({"tv": 0.9, "chase": 1.35, "front": 0.85, "flyby": 0.5, "hood": 1.25, "orbit": 0.85, "loop-crane": 0.0})
+	tw_bias.multiply_from_dict({"tv": 0.9, "chase": 1.35, "front": 0.85, "flyby": 0.5, "orbit": 0.85, "loop-crane": 0.0})
 	var tw_modes := CameraModes.new()
 	var tw_ctx := _make_camera_ctx(twisty_course, tw_racers, "auto", null)
 	tw_ctx.auto_camera_bias = tw_bias
@@ -400,8 +399,8 @@ func _test_mixed_auto_director_features_and_hysteresis(assert_fn: Callable) -> v
 	var tw_pose := tw_modes.update_camera(tw_ctx)
 	assert_fn.call(tw_pose.is_valid(), "Mixed auto pose valid on twisty curve")
 	assert_fn.call(
-		tw_ctx.director.action_shot_id == "chase" or tw_ctx.director.action_shot_id == "hood",
-		"Mixed auto selects 'chase' or 'hood' on twisty curve (got %s)" % tw_ctx.director.action_shot_id
+		tw_ctx.director.action_shot_id == "chase",
+		"Mixed auto selects 'chase' on twisty curve (got %s)" % tw_ctx.director.action_shot_id
 	)
 
 
@@ -501,48 +500,6 @@ func _test_camera_focus_modes_and_exclusions(assert_fn: Callable) -> void:
 	assert_fn.call(rule_set.select_focus_racer(rctx) == c1, "bubble-last excludes eliminated trailing racer")
 	rctx.focus_mode = "action-leader"
 	assert_fn.call(rule_set.select_focus_racer(rctx) == c1, "action-leader excludes eliminated top-score racer")
-
-
-func _test_hood_camera_rigid_mount_no_velocity_lag(assert_fn: Callable) -> void:
-	var course := TrackGenerator.resolve_course("highway", "random", 99123, 1, 2, null)
-	var preset := SceneLoader.get_default_factory_scene()
-	preset.car_count = 1
-	var rng := DeterministicRng.new(99123)
-	var racers := StartingGrid.build_starting_grid(course, preset, rng, null, 1)
-	var car0 := racers[0] as StartingGrid.GridRacerState
-	var smp := SimTypes.TrackSampleData.new()
-	car0.s = 20.0
-	TrackGeometry.sample_track_at_s_into(course, car0.s, smp)
-	car0.pos = smp.pos
-	car0.forward = smp.tangent
-	car0.up = Vector3.UP
-	car0.speed = 36.0
-	car0.vel = smp.tangent * 36.0
-
-	var modes := CameraModes.new()
-	var ctx := _make_camera_ctx(course, racers, "hood", null)
-	ctx.dt = 1.0 / 60.0
-	var pose := CameraTypes.CameraPose.new()
-
-	var max_mount_error: float = 0.0
-	for _i in range(45):
-		car0.s += car0.speed * ctx.dt
-		TrackGeometry.sample_track_at_s_into(course, car0.s, smp)
-		car0.pos = smp.pos
-		car0.forward = smp.tangent
-		car0.up = Vector3.UP
-		car0.vel = smp.tangent * car0.speed
-		modes.update_camera(ctx, pose)
-		var expected_mount: Vector3 = car0.pos + car0.forward * 0.28 + car0.up * 0.72
-		var err: float = pose.position.distance_to(expected_mount)
-		if err > max_mount_error:
-			max_mount_error = err
-
-	assert_fn.call(pose.is_valid(), "Hood camera rigid mount pose is valid at 36 m/s")
-	assert_fn.call(
-		max_mount_error <= 0.02,
-		"Hood camera stays locked within 0.02m of mount at 36 m/s (max_err=%.5fm)" % max_mount_error
-	)
 
 
 func _test_opaque_track_occlusion_lift(assert_fn: Callable) -> void:

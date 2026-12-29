@@ -22,7 +22,6 @@ const CAMERA_MODES: Array[String] = [
 	"chase",
 	"front",
 	"flyby",
-	"hood",
 	"custom",
 ]
 
@@ -51,5 +50,4 @@ const DEFAULT_DRIVE_CAMERA_MODE: String = "chase-close"
 const DRIVE_CAMERA_MODES: Array[String] = [
 	"chase-close",
 	"chase-far",
-	"hood",
 ]

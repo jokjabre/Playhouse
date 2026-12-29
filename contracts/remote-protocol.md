@@ -91,7 +91,7 @@ Exact fields (matching `src/types/index.ts`):
 | `eventId` | `string` | Catalog event ID (`"race"` \| `"show"` \| `"circuit"` \| `"endless"` \| `"pursuit"`) | Active Event ID. |
 | `finaleId` | `string` | Catalog finale ID (`"water-splash"` \| `"photoshoot-stop"` \| `"shelf-slot"` \| `"none"`) | Active Finale ID. |
 | `fleetId` | `string` | Catalog fleet ID or `"custom"` | Active fleet pack ID. |
-| `cameraMode` | `string` | `"auto"` \| `"tv"` \| `"chase"` \| `"front"` \| `"flyby"` \| `"hood"` \| `"custom"` | Active camera mode (`"auto"` displays as **Auto**). |
+| `cameraMode` | `string` | `"auto"` \| `"tv"` \| `"chase"` \| `"front"` \| `"flyby"` \| `"custom"` | Active camera mode (`"auto"` displays as **Auto**). |
 | `sirenMode` | `string` | `"off"` \| `"smart"` \| `"continuous"` | Active siren mode. |
 | `emergencyLightsEnabled` | `boolean` | `true` \| `false` | Whether emergency lightbars are active. |
 | `lightingMode` | `string` | `"day"` \| `"sunset"` \| `"night"` | Active lighting mode. |
@@ -113,7 +113,7 @@ Every command object carries a unique non-empty `id: string` and a `type` discri
 | `'load-scene'` | `scene: Scene` | Load a full v6 `Scene` conforming to `tv-godot/assets/contracts/scene.schema.json`. |
 | `'set-scene-combo'` | `stageId?: string`, `lighting?: "day" \| "sunset" \| "night"`, `trackId?: string`, `eventId?: string`, `finaleId?: string`, `ruleConfig?: object`, `finaleConfig?: object` | Atomically update any subset of the active Scene's Stage, Track, Event, and Finale axes and trigger a single round rebuild. |
 | `'set-siren'` | `sirenMode: "off" \| "smart" \| "continuous"`, `emergencyLightsEnabled?: boolean` | Set siren mode (and optionally toggle emergency lights). |
-| `'set-camera'` | `cameraMode: "auto" \| "tv" \| "chase" \| "front" \| "flyby" \| "hood" \| "custom"` | Switch active camera mode. |
+| `'set-camera'` | `cameraMode: "auto" \| "tv" \| "chase" \| "front" \| "flyby" \| "custom"` | Switch active camera mode. |
 | `'set-speed'` | `simSpeed: number` (`0.25..1.5`) | Adjust normalized simulation playback speed (`0.25×` Toddler to `1.5×` Turbo). |
 | `'set-lighting'` | `lightingMode: "day" \| "sunset" \| "night"` | Switch sky/sun lighting mode. |
 | `'shuffle-track'` | *(none)* | Generate a new procedural track layout immediately. |

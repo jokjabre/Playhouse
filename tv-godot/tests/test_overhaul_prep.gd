@@ -35,100 +35,62 @@ func _test_hazard_archetypes_and_filtering(assert_fn: Callable) -> void:
 	var base_def := HazardDef.new()
 	assert_fn.call(base_def.get_archetype() == "cutout", "Base HazardDef archetype defaults to cutout")
 
-	var hole_def := BigHoleHazard.new()
-	assert_fn.call(hole_def.get_archetype() == "cutout", "BigHoleHazard archetype is cutout")
-	assert_fn.call(hole_def.is_cutout(), "BigHoleHazard remains a cutout")
-
-	var brk_left := BrokenSideHazard.new(true)
-	var brk_right := BrokenSideHazard.new(false)
-	assert_fn.call(brk_left.get_archetype() == "open_edge", "BrokenSideHazard(left) archetype is open_edge")
-	assert_fn.call(brk_right.get_archetype() == "open_edge", "BrokenSideHazard(right) archetype is open_edge")
-	assert_fn.call(brk_left.is_cutout() and brk_right.is_cutout(), "BrokenSideHazard keeps is_cutout() == true")
+	var edge_def := OpenEdgeHazard.new()
+	assert_fn.call(edge_def.get_archetype() == "open_edge", "OpenEdgeHazard archetype is open_edge")
+	assert_fn.call(edge_def.is_cutout(), "OpenEdgeHazard keeps is_cutout() == true")
 
 	var catalog := SceneCatalogLoader.load_catalog()
 	var plastic_meta := catalog.get_track_type("toy-plastic")
 	assert_fn.call(plastic_meta != null, "Catalog defines toy-plastic TrackTypeMeta")
 	if plastic_meta != null:
-		assert_fn.call(plastic_meta.supports_hazard("hole"), "toy-plastic supports hole")
-		assert_fn.call(plastic_meta.supports_hazard("broken_left"), "toy-plastic supports broken_left")
-		assert_fn.call(plastic_meta.supports_hazard("broken_right"), "toy-plastic supports broken_right")
+		assert_fn.call(plastic_meta.supports_hazard("open_edge"), "toy-plastic supports open_edge")
+		assert_fn.call(not plastic_meta.supports_hazard("hole"), "toy-plastic rejects retired hole hazard")
 		assert_fn.call(not plastic_meta.supports_hazard("lava_pool"), "toy-plastic rejects unknown hazard")
 
-	var course := TrackGenerator.generate_course("mixed", null, 6, 424242, 0)
-	course.hazards.clear()
+	var filtered := TrackHazards.filter_allowed_hazards(
+		PackedStringArray(["open_edge", "oil_slick"]),
+		PackedStringArray(["open_edge"])
+	)
+	assert_fn.call(filtered.size() == 1 and filtered[0] == "oil_slick", "filter_allowed_hazards removes disabled IDs")
+
 	var cfg := TrackPresets.get_fallback_custom_track()
-	cfg.holes = 10
-	cfg.broken_track = 10
-
-	var course_hole_only := TrackGenerator.generate_course("mixed", cfg, 6, 424242, 0)
-	course_hole_only.hazards.clear()
+	cfg.hazards = 10
+	var course_edge := TrackGenerator.generate_course("mixed", cfg, 6, 424242, 0)
+	course_edge.hazards.clear()
 	TrackHazards.apply_hazards(
-		course_hole_only,
+		course_edge,
 		0,
-		cfg.holes,
-		cfg.broken_track,
+		cfg.hazards,
 		777,
 		false,
 		0.0,
 		INF,
 		-1.0,
 		0.0,
-		PackedStringArray(["hole"])
+		PackedStringArray(["open_edge"])
 	)
-	assert_fn.call(not course_hole_only.hazards.is_empty(), "Filtering to ['hole'] still spawns holes")
-	var hole_only_ok := true
-	for h in course_hole_only.hazards:
-		if h.kind != "hole":
-			hole_only_ok = false
-	assert_fn.call(hole_only_ok, "Filtering to ['hole'] excludes broken_left and broken_right")
+	assert_fn.call(not course_edge.hazards.is_empty(), "Filtering to ['open_edge'] spawns open_edge hazards")
+	var all_open_edge := true
+	for h in course_edge.hazards:
+		if h.kind != "open_edge":
+			all_open_edge = false
+	assert_fn.call(all_open_edge, "Filtering to ['open_edge'] only emits open_edge hazards")
 
-	var course_right_only := TrackGenerator.generate_course("mixed", cfg, 6, 424242, 0)
-	course_right_only.hazards.clear()
+	var course_other := TrackGenerator.generate_course("mixed", cfg, 6, 424242, 0)
+	course_other.hazards.clear()
 	TrackHazards.apply_hazards(
-		course_right_only,
+		course_other,
 		0,
-		cfg.holes,
-		cfg.broken_track,
+		cfg.hazards,
 		777,
 		false,
 		0.0,
 		INF,
 		-1.0,
 		0.0,
-		PackedStringArray(["broken_right"])
+		PackedStringArray(["lava_pool"])
 	)
-	var right_only_ok := true
-	for h in course_right_only.hazards:
-		if h.kind != "broken_right":
-			right_only_ok = false
-	assert_fn.call(
-		not course_right_only.hazards.is_empty() and right_only_ok,
-		"Filtering to ['broken_right'] only emits broken_right hazards"
-	)
-
-	var course_left_only := TrackGenerator.generate_course("mixed", cfg, 6, 424242, 0)
-	course_left_only.hazards.clear()
-	TrackHazards.apply_hazards(
-		course_left_only,
-		0,
-		cfg.holes,
-		cfg.broken_track,
-		777,
-		false,
-		0.0,
-		INF,
-		-1.0,
-		0.0,
-		PackedStringArray(["broken_left"])
-	)
-	var left_only_ok := true
-	for h in course_left_only.hazards:
-		if h.kind != "broken_left":
-			left_only_ok = false
-	assert_fn.call(
-		not course_left_only.hazards.is_empty() and left_only_ok,
-		"Filtering to ['broken_left'] only emits broken_left hazards"
-	)
+	assert_fn.call(course_other.hazards.is_empty(), "Filtering to unsupported hazard emits zero hazards")
 
 
 static func _stub_span_global(_h: SimTypes.TrackHazardData, _s: float) -> Vector2:

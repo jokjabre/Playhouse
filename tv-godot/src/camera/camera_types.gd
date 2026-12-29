@@ -31,7 +31,6 @@ class AutoCameraBias extends RefCounted:
 	var chase: float = 1.0
 	var front: float = 1.0
 	var flyby: float = 1.0
-	var hood: float = 1.0
 	var orbit: float = 1.0
 	var loop_crane: float = 1.0
 
@@ -40,7 +39,6 @@ class AutoCameraBias extends RefCounted:
 		chase = 1.0
 		front = 1.0
 		flyby = 1.0
-		hood = 1.0
 		orbit = 1.0
 		loop_crane = 1.0
 
@@ -51,7 +49,6 @@ class AutoCameraBias extends RefCounted:
 		chase *= maxf(0.0, float(d.get("chase", 1.0)))
 		front *= maxf(0.0, float(d.get("front", 1.0)))
 		flyby *= maxf(0.0, float(d.get("flyby", 1.0)))
-		hood *= maxf(0.0, float(d.get("hood", 1.0)))
 		orbit *= maxf(0.0, float(d.get("orbit", 1.0)))
 		var lc_val: Variant = d.get("loop-crane", d.get("loop_crane", 1.0))
 		loop_crane *= maxf(0.0, float(lc_val))
@@ -104,7 +101,6 @@ class CameraTargetPose extends RefCounted:
 	var pos_damp: float = 5.5
 	var look_damp: float = 6.5
 	var use_c1_director_rig: bool = false
-	var rigid_mount: bool = false
 	var snap_cut: bool = false
 
 

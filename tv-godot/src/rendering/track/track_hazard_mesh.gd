@@ -369,7 +369,7 @@ static func _sample_visual_opening(
 	hazards: Array[SimTypes.TrackHazardData],
 	s: float
 ) -> Array:
-	# Returns [active_bool, cut_left, cut_right, hazard_kind] for any opening at `s`.
+	# Returns [active_bool, cut_left, cut_right, hazard_kind, hazard_side] for any opening at `s`.
 	for h in hazards:
 		if h.s_end < s:
 			continue
@@ -383,8 +383,8 @@ static func _sample_visual_opening(
 			continue
 		var sp: Vector2 = opening_fn.call(h, s)
 		if sp.x <= sp.y:
-			return [true, sp.x, sp.y, h.kind]
-	return [false, 0.0, 0.0, ""]
+			return [true, sp.x, sp.y, h.kind, h.side]
+	return [false, 0.0, 0.0, "", 0]
 
 
 static func _emit_hazard_slice(
@@ -407,6 +407,8 @@ static func _emit_hazard_slice(
 		return
 
 	var kind: String = str(om[3] if m_on else (oa[3] if a_on else ob[3]))
+	var side: int = int(om[4] if m_on else (oa[4] if a_on else ob[4]))
+	var is_open_edge: bool = kind == OpenEdgeHazard.KIND
 	var la: float = float(oa[1])
 	var ra: float = float(oa[2])
 	var lb: float = float(ob[1])
@@ -414,10 +416,10 @@ static func _emit_hazard_slice(
 
 	# Smoothly taper opening to a sharp fracture point when entering/exiting a hazard span.
 	if not a_on and b_on:
-		if kind == "broken_left":
+		if is_open_edge and side < 0:
 			la = fa.left_wall_x - WALL_THICKNESS
 			ra = fa.left_wall_x
-		elif kind == "broken_right":
+		elif is_open_edge and side > 0:
 			la = fa.right_wall_x
 			ra = fa.right_wall_x + WALL_THICKNESS
 		else:
@@ -425,10 +427,10 @@ static func _emit_hazard_slice(
 			la = pt_a
 			ra = pt_a
 	elif a_on and not b_on:
-		if kind == "broken_left":
+		if is_open_edge and side < 0:
 			lb = fb.left_wall_x - WALL_THICKNESS
 			rb = fb.left_wall_x
-		elif kind == "broken_right":
+		elif is_open_edge and side > 0:
 			lb = fb.right_wall_x
 			rb = fb.right_wall_x + WALL_THICKNESS
 		else:
@@ -445,8 +447,8 @@ static func _emit_hazard_slice(
 		rb = mid_pt
 
 	# Clamp cutouts cleanly against the active deck span at each end.
-	var left_broken: bool = kind == "broken_left" and (a_on or b_on)
-	var right_broken: bool = kind == "broken_right" and (a_on or b_on)
+	var left_broken: bool = is_open_edge and side < 0 and (a_on or b_on)
+	var right_broken: bool = is_open_edge and side > 0 and (a_on or b_on)
 
 	if not left_broken:
 		_emit_outer_left(acc, fa, fb)
@@ -464,7 +466,7 @@ static func _emit_hazard_slice(
 		_emit_deck_strip(acc, fa, fb, fa.left_wall_x, inner_a, fb.left_wall_x, inner_b, false, true)
 		_emit_snapped_rim_wall(acc, fa, fb, inner_a, inner_b, 1.0)
 	else:
-		# Interior jagged hole or cracked-plastic punch-out: solid left deck + solid right deck + 2 snapped rim walls.
+		# Interior cutout fallback for future custom track hazards.
 		var cl_a: float = clampf(la, fa.left_wall_x + 0.08, fa.right_wall_x - 0.08)
 		var cr_a: float = clampf(ra, cl_a, fa.right_wall_x - 0.08)
 		var cl_b: float = clampf(lb, fb.left_wall_x + 0.08, fb.right_wall_x - 0.08)
@@ -512,63 +514,88 @@ static func _fill_frame_at_s(
 	_fill_frame_lerp(out, s0, s1, rg_pool[idx], rg_pool[idx1], 0.14, 0.14, 1.0, 1.0, t)
 
 
-static func _append_edge_fracture_cracks(
+static func _append_open_edge_details(
 	acc: TrackMeshUtil.MeshAccum,
 	run_samples: Array[SimTypes.TrackSampleData],
 	rg_pool: Array[TrackGeometry.TrackRailGeometry],
 	h: SimTypes.TrackHazardData,
 	f: _SliceFrame
 ) -> void:
-	var seed_mix: int = h.edge_seed if h.edge_seed != 0 else (int(h.s_start * 131.0) ^ 0x51C3A9)
-	const CRACKS: int = 5
-	for k in range(CRACKS):
-		var u: float = lerpf(0.12, 0.88, float(k) / float(CRACKS - 1))
-		var cs: float = lerpf(h.s_start, h.s_end, u)
-		_fill_frame_at_s(f, run_samples, rg_pool, cs)
-		var span := TrackHazards.get_jagged_cutout_span_at(h, cs)
-		if span.x > span.y:
-			continue
-		var dir_x: float = 0.0
-		var start_x: float = 0.0
-		if h.kind == "broken_left":
-			start_x = clampf(span.y, f.left_wall_x, f.right_wall_x - 0.15)
-			dir_x = 1.0
-		elif h.kind == "broken_right":
-			start_x = clampf(span.x, f.left_wall_x + 0.15, f.right_wall_x)
-			dir_x = -1.0
-		else:
-			var on_right: bool = (k & 1) == 0
-			start_x = clampf(span.y if on_right else span.x, f.left_wall_x + 0.08, f.right_wall_x - 0.08)
-			dir_x = 1.0 if on_right else -1.0
-		var dir_s: float = (TrackHazards._hash01(seed_mix, k + 50) - 0.5) * 1.4
-		var dlen: float = maxf(1e-4, sqrt(dir_x * dir_x + dir_s * dir_s))
-		dir_x /= dlen
-		dir_s /= dlen
-		var seg_len: float = 0.42 + TrackHazards._hash01(seed_mix, k + 80) * 0.52
-		_emit_jagged_crack_line(acc, f, start_x, 0.0, dir_x, dir_s, seg_len, 0.032, seed_mix ^ (k * 613))
-	# Paint a crisp alternating warning marker ~0.85m upstream of the hazard so fast cars read it on opaque tracks.
+	if h.side == 0:
+		return
+	var is_left: bool = h.side < 0
+	var s_lo: float = maxf(run_samples[0].s, h.s_start)
+	var s_hi: float = minf(run_samples[run_samples.size() - 1].s, h.s_end)
+	if s_hi <= s_lo + 0.15:
+		return
+
+	# 1. Alternating yellow/dark hazard shoulder strip running along the open edge.
+	const STRIPE_LEN_M: float = 0.65
+	const STRIP_WIDTH_M: float = 0.24
+	var cur_s: float = s_lo
+	var stripe_idx: int = 0
+	var f_next := _SliceFrame.new()
+	while cur_s < s_hi - 0.05:
+		var nxt_s: float = minf(s_hi, cur_s + STRIPE_LEN_M)
+		_fill_frame_at_s(f, run_samples, rg_pool, cur_s)
+		_fill_frame_at_s(f_next, run_samples, rg_pool, nxt_s)
+		var span_a := TrackHazards.get_jagged_cutout_span_at(h, cur_s)
+		var span_b := TrackHazards.get_jagged_cutout_span_at(h, nxt_s)
+		var edge_a: float = clampf(span_a.y, f.left_wall_x, f.right_wall_x - 0.30) if is_left else clampf(span_a.x, f.left_wall_x + 0.30, f.right_wall_x)
+		var edge_b: float = clampf(span_b.y, f_next.left_wall_x, f_next.right_wall_x - 0.30) if is_left else clampf(span_b.x, f_next.left_wall_x + 0.30, f_next.right_wall_x)
+		var ax0: float = edge_a if is_left else edge_a - STRIP_WIDTH_M
+		var ax1: float = edge_a + STRIP_WIDTH_M if is_left else edge_a
+		var bx0: float = edge_b if is_left else edge_b - STRIP_WIDTH_M
+		var bx1: float = edge_b + STRIP_WIDTH_M if is_left else edge_b
+		var scol: Color = HAZARD_WARN_AMBER if (stripe_idx & 1) == 0 else HAZARD_WARN_DARK
+		var p0 := f.pos + f.flat_right * ax0 + f.flat_up * (_frame_floor_y(f, ax0) + 0.012)
+		var p1 := f.pos + f.flat_right * ax1 + f.flat_up * (_frame_floor_y(f, ax1) + 0.012)
+		var p2 := f_next.pos + f_next.flat_right * bx1 + f_next.flat_up * (_frame_floor_y(f_next, bx1) + 0.012)
+		var p3 := f_next.pos + f_next.flat_right * bx0 + f_next.flat_up * (_frame_floor_y(f_next, bx0) + 0.012)
+		_emit_quad_facing(acc, p0, p1, p2, p3, f.flat_up, Vector2(0.06, 0.06), Vector2(0.10, 0.10), scol)
+		cur_s = nxt_s
+		stripe_idx += 1
+
+	# 2. Upstream lead-in chevron warning marker (~0.85m before h.s_start on the open side).
 	var warn_s: float = maxf(run_samples[0].s + 0.15, h.s_start - 0.85)
 	if warn_s < h.s_start - 0.12:
 		_fill_frame_at_s(f, run_samples, rg_pool, warn_s)
-		var x0: float = f.left_wall_x + 0.16
-		var x1: float = f.right_wall_x - 0.16
-		if h.kind == "broken_left":
-			x1 = minf(x1, f.left_wall_x + maxf(1.2, (f.right_wall_x - f.left_wall_x) * 0.45))
-		elif h.kind == "broken_right":
-			x0 = maxf(x0, f.right_wall_x - maxf(1.2, (f.right_wall_x - f.left_wall_x) * 0.45))
+		var full_w: float = f.right_wall_x - f.left_wall_x
+		var band_w: float = maxf(1.0, full_w * 0.35)
+		var x0: float = f.left_wall_x + 0.14 if is_left else f.right_wall_x - 0.14 - band_w
+		var x1: float = f.left_wall_x + 0.14 + band_w if is_left else f.right_wall_x - 0.14
 		const STRIPES: int = 4
 		var sw: float = (x1 - x0) / float(STRIPES)
 		for st_i in range(STRIPES):
 			var sx0: float = x0 + float(st_i) * sw
 			var sx1: float = sx0 + sw
-			var scol: Color = HAZARD_WARN_AMBER if (st_i & 1) == 0 else HAZARD_WARN_DARK
-			var y0: float = _frame_floor_y(f, sx0) + 0.012
-			var y1: float = _frame_floor_y(f, sx1) + 0.012
-			var p0 := f.pos + f.flat_right * sx0 + f.tangent * (-0.18) + f.flat_up * y0
-			var p1 := f.pos + f.flat_right * sx1 + f.tangent * (-0.18) + f.flat_up * y1
-			var p2 := f.pos + f.flat_right * sx1 + f.tangent * 0.18 + f.flat_up * y1
-			var p3 := f.pos + f.flat_right * sx0 + f.tangent * 0.18 + f.flat_up * y0
-			_emit_quad_facing(acc, p0, p1, p2, p3, f.flat_up, Vector2(0.06, 0.06), Vector2(0.10, 0.10), scol)
+			var wcol: Color = HAZARD_WARN_AMBER if (st_i & 1) == 0 else HAZARD_WARN_DARK
+			var y0: float = _frame_floor_y(f, sx0) + 0.014
+			var y1: float = _frame_floor_y(f, sx1) + 0.014
+			var q0 := f.pos + f.flat_right * sx0 + f.tangent * (-0.22) + f.flat_up * y0
+			var q1 := f.pos + f.flat_right * sx1 + f.tangent * (-0.22) + f.flat_up * y1
+			var q2 := f.pos + f.flat_right * sx1 + f.tangent * 0.22 + f.flat_up * y1
+			var q3 := f.pos + f.flat_right * sx0 + f.tangent * 0.22 + f.flat_up * y0
+			_emit_quad_facing(acc, q0, q1, q2, q3, f.flat_up, Vector2(0.06, 0.06), Vector2(0.10, 0.10), wcol)
+
+	# 3. Clean snapped plastic rail end-caps at s_start and s_end on the missing-rail side.
+	for cap_s in [h.s_start, h.s_end]:
+		if cap_s < run_samples[0].s or cap_s > run_samples[run_samples.size() - 1].s:
+			continue
+		_fill_frame_at_s(f, run_samples, rg_pool, cap_s)
+		var outer_x: float = f.left_wall_x - WALL_THICKNESS * 0.5 if is_left else f.right_wall_x + WALL_THICKNESS * 0.5
+		var base_y: float = _frame_floor_y(f, f.left_wall_x if is_left else f.right_wall_x)
+		var rail_h: float = 0.24
+		var stub_len: float = 0.18
+		var dir_s: float = -1.0 if cap_s <= h.s_start + 0.01 else 1.0
+		var c0 := f.pos + f.flat_right * (outer_x - WALL_THICKNESS * 0.5) + f.flat_up * (base_y - 0.04)
+		var c1 := f.pos + f.flat_right * (outer_x + WALL_THICKNESS * 0.5) + f.flat_up * (base_y - 0.04)
+		var c2 := c1 + f.flat_up * rail_h
+		var c3 := c0 + f.flat_up * rail_h
+		var d_off := f.tangent * (stub_len * dir_s)
+		_emit_quad_facing(acc, c0, c1, c2, c3, -f.tangent * dir_s, Vector2(0.04, 0.04), Vector2(0.10, 0.10), HAZARD_WARN_AMBER)
+		_emit_quad_facing(acc, c0 + d_off, c1 + d_off, c2 + d_off, c3 + d_off, f.tangent * dir_s, Vector2(0.04, 0.04), Vector2(0.10, 0.10), RIM_COLOR)
+		_emit_quad_facing(acc, c3, c2, c2 + d_off, c3 + d_off, f.flat_up, Vector2(0.04, 0.04), Vector2(0.10, 0.10), HAZARD_WARN_AMBER)
 
 
 static func _emit_jagged_crack_line(

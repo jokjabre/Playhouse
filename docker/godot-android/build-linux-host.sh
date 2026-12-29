@@ -37,8 +37,9 @@ fi
 
 PROJECT_DIR="/workspace/tv-godot"
 GDEXT_DIR="${PROJECT_DIR}/gdext/playhouse_stream"
-GDEXT_BUILD_DIR="/tmp/playhouse_stream_build"
+GDEXT_BUILD_DIR="/tmp/playhouse_stream_build/release"
 GDEXT_BIN_DIR="${GDEXT_DIR}/bin"
+GDEXT_SO_NAME="libplayhouse_stream.linux.template_release.x86_64.so"
 STAGE_DIR="/workspace/.temp/build/linux-host"
 STAGE_LIB_DIR="${STAGE_DIR}/lib"
 ARTIFACTS_DIR="/workspace/.temp/artifacts"
@@ -108,6 +109,7 @@ echo "==> 1/5 Building playhouse_stream C++ GDExtension (Release)..."
 mkdir -p "${GDEXT_BUILD_DIR}" "${GDEXT_BIN_DIR}"
 cmake -S "${GDEXT_DIR}" -B "${GDEXT_BUILD_DIR}" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
+  -DGODOTCPP_TARGET=template_release \
   -DGODOT_CPP_DIR="${GODOT_CPP_DIR:-/opt/deps/godot-cpp}" \
   -DLIBDATACHANNEL_DIR="${LIBDATACHANNEL_DIR:-/opt/deps/libdatachannel}" \
   -DPLAYHOUSE_BUILD_TESTS=ON
@@ -116,12 +118,13 @@ cmake --build "${GDEXT_BUILD_DIR}" --parallel
 echo "==> Running C++ GDExtension tests..."
 ctest --test-dir "${GDEXT_BUILD_DIR}" --output-on-failure
 
-BUILT_SO="$(find "${GDEXT_BUILD_DIR}" "${GDEXT_BIN_DIR}" -maxdepth 3 -name 'libplayhouse_stream*.so' -type f | head -n 1 || true)"
+rm -f "${GDEXT_BIN_DIR}/libplayhouse_stream.linux.x86_64.so"
+BUILT_SO="$(find "${GDEXT_BUILD_DIR}" "${GDEXT_BIN_DIR}" -maxdepth 3 -name "${GDEXT_SO_NAME}" -type f | head -n 1 || true)"
 if [[ -z "${BUILT_SO}" ]]; then
-  echo "ERROR: Failed to locate built libplayhouse_stream.linux.x86_64.so" >&2
+  echo "ERROR: Failed to locate built ${GDEXT_SO_NAME}" >&2
   exit 1
 fi
-TARGET_SO="${GDEXT_BIN_DIR}/libplayhouse_stream.linux.x86_64.so"
+TARGET_SO="${GDEXT_BIN_DIR}/${GDEXT_SO_NAME}"
 if [[ "$(readlink -f "${BUILT_SO}")" != "$(readlink -f "${TARGET_SO}")" ]]; then
   cp -f "${BUILT_SO}" "${TARGET_SO}"
 fi
@@ -139,7 +142,7 @@ if [[ ! -s "${STAGE_DIR}/playhouse-host.x86_64" || ! -s "${STAGE_DIR}/playhouse-
   echo "ERROR: Linux PC Host export missing binary or .pck in ${STAGE_DIR}" >&2
   exit 1
 fi
-cp -f "${GDEXT_BIN_DIR}/libplayhouse_stream.linux.x86_64.so" "${STAGE_DIR}/libplayhouse_stream.linux.x86_64.so"
+cp -f "${GDEXT_BIN_DIR}/${GDEXT_SO_NAME}" "${STAGE_DIR}/${GDEXT_SO_NAME}"
 
 echo "==> 3/5 Bundling non-glibc shared libraries with \$ORIGIN/lib RPATH..."
 bundle_deps() {
@@ -158,11 +161,11 @@ bundle_deps() {
   done
 }
 
-bundle_deps "${STAGE_DIR}/libplayhouse_stream.linux.x86_64.so"
+bundle_deps "${STAGE_DIR}/${GDEXT_SO_NAME}"
 if command -v patchelf >/dev/null 2>&1; then
   # Scope bundled $ORIGIN/lib RPATH to the GDExtension only so container font/system libs
   # do not shadow host glibc/fontconfig on the Godot host executable.
-  patchelf --set-rpath '$ORIGIN/lib:$ORIGIN' "${STAGE_DIR}/libplayhouse_stream.linux.x86_64.so"
+  patchelf --set-rpath '$ORIGIN/lib:$ORIGIN' "${STAGE_DIR}/${GDEXT_SO_NAME}"
   for bundled_so in "${STAGE_LIB_DIR}"/*.so*; do
     if [[ -f "${bundled_so}" ]]; then
       patchelf --set-rpath '$ORIGIN' "${bundled_so}" || true

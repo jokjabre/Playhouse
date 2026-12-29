@@ -570,7 +570,7 @@ func _setup_remote_and_director() -> void:
 	_update_checker = UpdateChecker.new(_http_transport)
 	_update_checker.update_available.connect(_on_update_available)
 	if _can_check_for_updates():
-		_update_checker.check_for_updates()
+		_update_checker.check_for_updates.call_deferred()
 
 	_library_store = UserLibraryStore.for_runtime()
 	_community_scenes = CommunityScenesClient.for_runtime(_firebase_client)

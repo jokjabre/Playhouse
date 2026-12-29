@@ -7,11 +7,7 @@ signal toast_requested(msg: String)
 
 const MIN_CARD_WIDTH: float = 260.0
 const MAX_COLUMNS: int = 3
-const HAZARD_SPECS: Array[Dictionary] = [
-	{"key": "narrowings", "label": "Narrowings", "color": "tangerine"},
-	{"key": "holes", "label": "Holes", "color": "red"},
-	{"key": "brokenTrack", "label": "Broken Track", "color": "grape"},
-]
+var _hazard_specs: Array[Dictionary] = []
 
 var _director: ShowDirector = null
 
@@ -66,7 +62,7 @@ func bind_runtime(director: ShowDirector) -> void:
 func refresh() -> void:
 	_sync_bucket_chips()
 	_rebuild_types_grid()
-	_sync_hazard_chips()
+	_populate_hazard_chips()
 	_rebuild_styles_grid()
 	_update_grid_columns()
 
@@ -323,7 +319,32 @@ func _populate_bucket_chips() -> void:
 		_elevation_chips[em.id] = chip
 		_top_controls.append(chip)
 
-	for spec in HAZARD_SPECS:
+	_populate_hazard_chips()
+	if _shuffle_btn != null:
+		_top_controls.append(_shuffle_btn)
+
+
+func _populate_hazard_chips() -> void:
+	_clear_container(_hazard_grid)
+	_hazard_chips.clear()
+	_hazard_controls.clear()
+	_hazard_specs.clear()
+
+	_hazard_specs.append({"key": "narrowings", "label": "Narrowings", "color": "tangerine"})
+	var catalog := _get_catalog()
+	var active_type_meta: SceneCatalogLoader.TrackTypeMeta = catalog.get_track_type(_get_active_track_type_id()) if catalog != null else null
+	if active_type_meta != null and active_type_meta.has_trait("supports-hazards"):
+		for hid in active_type_meta.supported_hazards:
+			var def := HazardRegistry.get_def(hid)
+			if def == null:
+				continue
+			_hazard_specs.append({
+				"key": hid,
+				"label": def.get_display_label(),
+				"color": def.get_chip_color(),
+			})
+
+	for spec in _hazard_specs:
 		var key: String = str(spec["key"])
 		var chip := _make_compact_chip(str(spec["label"]), _resolve_hazard_color(str(spec["color"])))
 		chip.name = "HazardChip_%s" % key
@@ -337,8 +358,6 @@ func _populate_bucket_chips() -> void:
 		_top_controls.append(chip)
 
 	_sync_hazard_chips()
-	if _shuffle_btn != null:
-		_top_controls.append(_shuffle_btn)
 
 
 # ---------------------------------------------------------------------------
@@ -595,12 +614,34 @@ func _on_toggle_hazard(spec: Dictionary) -> void:
 	var active_type_meta := catalog.get_track_type(_get_active_track_type_id())
 	if not is_hazard_allowed_for_track_type(key, active_type_meta):
 		return
-	var cur_val: int = _get_hazard_value(key)
-	var default_val: int = _get_hazard_default(key, catalog)
-	var next_val: int = 0 if cur_val > 0 else default_val
-	_director.set_track_config({key: next_val})
-	var state_label: String = "On" if next_val > 0 else "Off"
-	toast_requested.emit("%s: %s" % [str(spec["label"]), state_label])
+	if key == "narrowings":
+		var cur_val: int = _get_hazard_value(key)
+		var default_val: int = _get_hazard_default(key, catalog)
+		var next_val: int = 0 if cur_val > 0 else default_val
+		_director.set_track_config({key: next_val})
+		toast_requested.emit("%s: %s" % [str(spec["label"]), "On" if next_val > 0 else "Off"])
+		refresh()
+		return
+	var ct := _director.active_scene.custom_track
+	var cur_dis: PackedStringArray = ct.disabled_hazards.duplicate() if ct != null else PackedStringArray()
+	var is_on: bool = ct != null and ct.hazards > 0 and not cur_dis.has(key)
+	var next_arr: Array[String] = []
+	var patch: Dictionary = {}
+	if is_on:
+		for s in cur_dis:
+			next_arr.append(s)
+		if not next_arr.has(key):
+			next_arr.append(key)
+		patch["disabledHazards"] = next_arr
+	else:
+		for s in cur_dis:
+			if s != key:
+				next_arr.append(s)
+		patch["disabledHazards"] = next_arr
+		if ct == null or ct.hazards <= 0:
+			patch["hazards"] = _get_hazard_default("hazards", catalog)
+	_director.set_track_config(patch)
+	toast_requested.emit("%s: %s" % [str(spec["label"]), "Off" if is_on else "On"])
 	refresh()
 
 
@@ -650,7 +691,8 @@ func _sync_hazard_chips() -> void:
 	var catalog := _get_catalog()
 	var active_type_meta := catalog.get_track_type(_get_active_track_type_id())
 	var blocked_count: int = 0
-	for spec in HAZARD_SPECS:
+	var ct := _director.active_scene.custom_track if (_director != null and _director.active_scene != null) else null
+	for spec in _hazard_specs:
 		var key: String = str(spec["key"])
 		var chip := _hazard_chips.get(key, null) as ToyboxWidgets.ToyChip
 		if chip == null:
@@ -660,14 +702,17 @@ func _sync_hazard_chips() -> void:
 		chip.focus_mode = Control.FOCUS_ALL if allowed else Control.FOCUS_NONE
 		if allowed:
 			chip.tooltip_text = ""
-			chip.set_active(_get_hazard_value(key) > 0)
+			if key == "narrowings":
+				chip.set_active(_get_hazard_value(key) > 0)
+			else:
+				chip.set_active(ct != null and ct.hazards > 0 and not ct.disabled_hazards.has(key))
 		else:
 			blocked_count += 1
 			chip.tooltip_text = "Unavailable for %s" % (active_type_meta.name if active_type_meta != null else "this track type")
 			chip.set_active(false)
 
 	if _hazard_note_label != null:
-		if blocked_count == HAZARD_SPECS.size() and active_type_meta != null:
+		if blocked_count == _hazard_specs.size() and active_type_meta != null:
 			_hazard_note_label.text = "(Unavailable for %s)" % active_type_meta.name
 			_hazard_note_label.visible = true
 		elif blocked_count > 0 and active_type_meta != null:
@@ -678,12 +723,14 @@ func _sync_hazard_chips() -> void:
 
 
 static func is_hazard_allowed_for_track_type(
-	_hazard_key: String,
+	hazard_key: String,
 	track_type: SceneCatalogLoader.TrackTypeMeta
 ) -> bool:
 	if track_type == null:
 		return true
-	return track_type.has_trait("supports-hazards")
+	if hazard_key == "narrowings":
+		return track_type.has_trait("supports-hazards")
+	return track_type.has_trait("supports-hazards") and track_type.supports_hazard(hazard_key)
 
 
 static func _resolve_hazard_color(color_name: String) -> Color:
@@ -703,10 +750,8 @@ func _get_hazard_value(key: String) -> int:
 	match key:
 		"narrowings":
 			return ct.narrowings
-		"holes":
-			return ct.holes
-		"brokenTrack":
-			return ct.broken_track
+		"hazards":
+			return ct.hazards
 		_:
 			return 0
 

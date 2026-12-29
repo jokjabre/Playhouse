@@ -245,8 +245,8 @@ func start_host(config_override: Dictionary = {}) -> bool:
 	return true
 
 
-func stop_host() -> void:
-	if _firestore_signaling != null:
+func stop_host(notify_signaling: bool = true) -> void:
+	if _firestore_signaling != null and notify_signaling and is_inside_tree():
 		_firestore_signaling.deactivate(_build_host_info())
 	_teardown_audio_capture()
 	if _stream_server != null:
@@ -324,7 +324,7 @@ func get_stats() -> Dictionary:
 
 
 func _exit_tree() -> void:
-	stop_host()
+	stop_host(false)
 	_unbind_remote_receiver()
 
 

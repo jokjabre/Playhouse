@@ -286,7 +286,7 @@ func _test_kids_bedroom_routing_and_circuits(assert_fn: Callable) -> void:
 	for seed_val in [101, 2027, 4242, 8888, 12345]:
 		var course := TrackRouter.build_routed_course(
 			bp, "mixed", 9.8, seed_val, "kb-dh-%d" % seed_val, "KB", "", "medium",
-			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 220.0, 360.0, "downhill", "shelf-slot"
+			shelf_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 220.0, 360.0, "downhill", "shelf-slot"
 		)
 		if course == null or course.samples.size() < 20:
 			all_sprint_ok = false
@@ -319,7 +319,7 @@ func _test_kids_bedroom_routing_and_circuits(assert_fn: Callable) -> void:
 	# 2. Grounded flat sprint with adaptive photoshoot-stop & water-splash -> bedroom-floor-pad
 	var flat_photo := TrackRouter.build_routed_course(
 		bp, "mixed", 9.8, 31415, "kb-photo", "KB Photo", "", "medium",
-		photo_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 180.0, 320.0, "flat", "photoshoot-stop"
+		photo_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 180.0, 320.0, "flat", "photoshoot-stop"
 	)
 	assert_fn.call(
 		flat_photo != null and flat_photo.samples[0].pos.y < 5.0 and flat_photo.finale_pad != null and flat_photo.finale_pad.id == KidsBedroomBlueprint.PAD_FLOOR_ID,
@@ -327,7 +327,7 @@ func _test_kids_bedroom_routing_and_circuits(assert_fn: Callable) -> void:
 	)
 	var flat_water := TrackRouter.build_routed_course(
 		bp, "mixed", 9.8, 27182, "kb-water", "KB Water", "", "medium",
-		water_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 180.0, 320.0, "flat", "water-splash"
+		water_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 180.0, 320.0, "flat", "water-splash"
 	)
 	assert_fn.call(
 		flat_water != null and flat_water.finale_pad != null and flat_water.finale_pad.id == KidsBedroomBlueprint.PAD_FLOOR_ID,
@@ -337,7 +337,7 @@ func _test_kids_bedroom_routing_and_circuits(assert_fn: Callable) -> void:
 	# 3. Long pursuit sprint (440m+) at wide width (9.8m)
 	var long_pursuit := TrackRouter.build_routed_course(
 		bp, "mixed", 9.8, 55555, "kb-pursuit", "KB Pursuit", "", "long",
-		photo_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 440.0, 620.0, "rolling", "photoshoot-stop"
+		photo_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 440.0, 620.0, "rolling", "photoshoot-stop"
 	)
 	assert_fn.call(
 		long_pursuit != null and long_pursuit.total_length >= 360.0 and long_pursuit.samples.size() > 40,
@@ -347,7 +347,7 @@ func _test_kids_bedroom_routing_and_circuits(assert_fn: Callable) -> void:
 	# 4. Enclosed circuit with native shelf-slot spur
 	var circuit := TrackCircuitBuilder.build_circuit(
 		bp, "flow", 9.8, 77777, "kb-circuit", "KB Circuit", "", "medium", true,
-		shelf_endcap, 180.0, 340.0, "rolling", 0, 0, 0, "toy-plastic", 0.87, 0.72, "shelf-slot"
+		shelf_endcap, 180.0, 340.0, "rolling", 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, "shelf-slot"
 	)
 	var circ_ok: bool = circuit != null and circuit.is_closed_loop and circuit.samples.size() >= 40
 	var circ_err: String = ""
@@ -375,7 +375,7 @@ func _test_kids_bedroom_routing_and_circuits(assert_fn: Callable) -> void:
 	for seed_val in [77, 101, 202, 303, 404]:
 		var dh_med := TrackRouter.build_routed_course(
 			bp, "mixed", medium_w, seed_val, "kb-dh-med-%d" % seed_val, "KB", "", "medium",
-			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 220.0, 360.0, "downhill", "shelf-slot"
+			shelf_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 220.0, 360.0, "downhill", "shelf-slot"
 		)
 		smooth_err = _check_kids_bedroom_route_invariants("dh_shelf[%d]" % seed_val, dh_med, bp, medium_w)
 		if not smooth_err.is_empty():
@@ -384,21 +384,21 @@ func _test_kids_bedroom_routing_and_circuits(assert_fn: Callable) -> void:
 	if smooth_ok:
 		var flat_med := TrackRouter.build_routed_course(
 			bp, "mixed", medium_w, 77, "kb-flat-med", "KB", "", "medium",
-			photo_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 180.0, 320.0, "flat", "photoshoot-stop"
+			photo_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 180.0, 320.0, "flat", "photoshoot-stop"
 		)
 		smooth_err = _check_kids_bedroom_route_invariants("flat_photo[77]", flat_med, bp, medium_w)
 		smooth_ok = smooth_err.is_empty()
 	if smooth_ok:
 		var long_photo_med := TrackRouter.build_routed_course(
 			bp, "mixed", medium_w, 77, "kb-lp-photo", "KB", "", "long",
-			photo_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 440.0, 620.0, "rolling", "photoshoot-stop"
+			photo_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 440.0, 620.0, "rolling", "photoshoot-stop"
 		)
 		smooth_err = _check_kids_bedroom_route_invariants("long_photo[77]", long_photo_med, bp, medium_w)
 		smooth_ok = smooth_err.is_empty()
 	if smooth_ok:
 		var long_shelf_med := TrackRouter.build_routed_course(
 			bp, "mixed", medium_w, 77, "kb-lp-shelf", "KB", "", "long",
-			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 440.0, 620.0, "downhill", "shelf-slot"
+			shelf_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 440.0, 620.0, "downhill", "shelf-slot"
 		)
 		smooth_err = _check_kids_bedroom_route_invariants("long_shelf[77]", long_shelf_med, bp, medium_w)
 		smooth_ok = smooth_err.is_empty()
@@ -414,7 +414,7 @@ func _test_kids_bedroom_routing_and_circuits(assert_fn: Callable) -> void:
 	for seed_val in [1, 7, 13, 42, 77, 101]:
 		var fs := TrackRouter.build_routed_course(
 			bp, "mixed", medium_w, seed_val, "kb-flat-shelf-%d" % seed_val, "KB Flat", "", "medium",
-			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 240.0, 440.0, "flat", "shelf-slot"
+			shelf_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 240.0, 440.0, "flat", "shelf-slot"
 		)
 		var inv_err := _check_kids_bedroom_route_invariants("flat_shelf[%d]" % seed_val, fs, bp, medium_w)
 		if not inv_err.is_empty():
@@ -434,7 +434,7 @@ func _test_kids_bedroom_routing_and_circuits(assert_fn: Callable) -> void:
 
 	var roll_shelf := TrackRouter.build_routed_course(
 		bp, "hill-jumps", medium_w, 77, "kb-roll-shelf", "KB Roll", "", "medium",
-		shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 240.0, 440.0, "rolling", "shelf-slot"
+		shelf_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 240.0, 440.0, "rolling", "shelf-slot"
 	)
 	var roll_max_y: float = -10.0
 	for smp in roll_shelf.samples:
@@ -498,7 +498,7 @@ func _test_kids_bedroom_options_matrix(assert_fn: Callable) -> void:
 	for sty in ["mixed", "flow", "hill-jumps", "stunts", "twisty", "highway"]:
 		var c := TrackRouter.build_routed_course(
 			bp, sty, med_w, 12345, "kb-sty-%s" % sty, "KB Style", "", "medium",
-			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 250.0, 420.0, "rolling", "shelf-slot"
+			shelf_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 250.0, 420.0, "rolling", "shelf-slot"
 		)
 		var inv := _check_kids_bedroom_route_invariants("style[%s]" % sty, c, bp, med_w)
 		if not inv.is_empty():
@@ -537,7 +537,7 @@ func _test_kids_bedroom_options_matrix(assert_fn: Callable) -> void:
 			var b: Dictionary = len_buckets[bi]
 			var c := TrackRouter.build_routed_course(
 				bp, "mixed", med_w, 12345, "kb-len-%s-%s" % [elev, str(b["id"])], "KB Len", "", str(b["id"]),
-				shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72,
+				shelf_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72,
 				float(b["min"]), float(b["max"]), elev, "shelf-slot"
 			)
 			var inv := _check_kids_bedroom_route_invariants("%s_%s" % [elev, str(b["id"])], c, bp, med_w)
@@ -571,7 +571,7 @@ func _test_kids_bedroom_options_matrix(assert_fn: Callable) -> void:
 	for wid in [1.4, 4.2, 7.0, 9.8]:
 		var c := TrackRouter.build_routed_course(
 			bp, "mixed", wid, 12345, "kb-wid-%.1f" % wid, "KB Wid", "", "medium",
-			shelf_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 250.0, 420.0, "downhill", "shelf-slot"
+			shelf_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 250.0, 420.0, "downhill", "shelf-slot"
 		)
 		var min_gap: int = int(ceil(maxf(wid * 2.5, 15.6) / 0.65))
 		var inv := _check_course_smooth_and_clear("wid[%.1f]" % wid, c, bp, wid, min_gap, false)
@@ -597,7 +597,7 @@ func _test_kids_bedroom_options_matrix(assert_fn: Callable) -> void:
 	for cfg in circ_configs:
 		var cc := TrackCircuitBuilder.build_circuit(
 			bp, str(cfg["sty"]), med_w, 12345, "kb-circ-%s" % str(cfg["id"]), "KB Circ", "", "medium", true,
-			shelf_endcap, float(cfg["min"]), float(cfg["max"]), str(cfg["elev"]), 0, 0, 0,
+			shelf_endcap, float(cfg["min"]), float(cfg["max"]), str(cfg["elev"]), 0, 0, PackedStringArray(),
 			"toy-plastic", 0.87, 0.72, "shelf-slot"
 		)
 		var inv := _check_course_smooth_and_clear("circ[%s]" % str(cfg["id"]), cc, bp, med_w, 28, true)
@@ -625,7 +625,7 @@ func _test_kids_bedroom_options_matrix(assert_fn: Callable) -> void:
 	# 5. Floor-pad flat long route (no shelf apron overlap)
 	var fl_long := TrackRouter.build_routed_course(
 		bp, "mixed", med_w, 12345, "kb-fl-long-photo", "KB Flat Long", "", "long",
-		photo_endcap, 0, 0, 0, "toy-plastic", 0.87, 0.72, 420.0, 600.0, "flat", "photoshoot-stop"
+		photo_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.87, 0.72, 420.0, 600.0, "flat", "photoshoot-stop"
 	)
 	var fl_err := _check_course_smooth_and_clear("fl_long_photo", fl_long, bp, med_w, 28, false)
 	assert_fn.call(

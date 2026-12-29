@@ -283,7 +283,7 @@
         },
         "cameraMode": {
           "type": "string",
-          "enum": ["auto", "tv", "chase", "front", "flyby", "hood", "custom"]
+          "enum": ["auto", "tv", "chase", "front", "flyby", "custom"]
         },
         "sirenMode": {
           "type": "string",
@@ -346,8 +346,7 @@
         "turns",
         "helixes",
         "narrowings",
-        "holes",
-        "brokenTrack",
+        "hazards",
         "lengthMeters",
         "widthMeters",
         "railHeightMeters",
@@ -362,8 +361,12 @@
         "turns": { "type": "integer", "minimum": 0, "maximum": 10, "default": 5 },
         "helixes": { "type": "integer", "minimum": 0, "maximum": 10, "default": 2 },
         "narrowings": { "type": "integer", "minimum": 0, "maximum": 10, "default": 4 },
-        "holes": { "type": "integer", "minimum": 0, "maximum": 10, "default": 4 },
-        "brokenTrack": { "type": "integer", "minimum": 0, "maximum": 10, "default": 4 },
+        "hazards": { "type": "integer", "minimum": 0, "maximum": 10, "default": 4 },
+        "disabledHazards": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        },
         "lengthMeters": { "type": "integer", "minimum": 120, "maximum": 1000, "default": 340 },
         "widthMeters": { "type": "number", "minimum": 1.4, "maximum": 16.0, "default": 9.8 },
         "railHeightMeters": { "type": "number", "minimum": 0.2, "maximum": 1.5, "default": 0.36 },
@@ -386,8 +389,11 @@
         "turns": { "type": "integer", "minimum": 0, "maximum": 10 },
         "helixes": { "type": "integer", "minimum": 0, "maximum": 10 },
         "narrowings": { "type": "integer", "minimum": 0, "maximum": 10 },
-        "holes": { "type": "integer", "minimum": 0, "maximum": 10 },
-        "brokenTrack": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "hazards": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "disabledHazards": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "lengthMeters": { "type": "integer", "minimum": 120, "maximum": 1000 },
         "widthMeters": { "type": "number", "minimum": 1.4, "maximum": 16.0 },
         "railHeightMeters": { "type": "number", "minimum": 0.25, "maximum": 1.5 },

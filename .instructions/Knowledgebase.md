@@ -54,10 +54,15 @@ regardless of car count, color, livery, sunroof, or lighting).
   `UV2` so the shader can branch or collapse optional geometry without
   splitting draw calls.
 
-### `car_paint.gdshader` & Shared Atlas Contract
+### Car Paint Shaders (`car_paint_lit.gdshader` / `car_paint.gdshader`) & Shared Atlas Contract
 
-`car_paint.gdshader` is `unshaded` and reads a studio MatCap LUT plus
-shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
+`CarMeshBuilder` and `CarMaterials` swap between lit PBR shaders
+(`car_paint_lit.gdshader`, `car_wheel_lit.gdshader`) when
+`RenderQualityProfile.pbr_cars_enabled` is active and unshaded fallbacks
+(`car_paint.gdshader` using a studio MatCap LUT, `car_wheel.gdshader`),
+sharing mipmapped livery mask/color atlases from `CarLiveryAtlas`. Keep
+uniforms and per-instance data packing identical across each
+lit/unshaded pair so runtime quality swaps remain seamless.
 
 - **Per-instance data** carries base paint, dynamic brake glow factor,
   accent color, and packed livery / sunroof / window-tint bucket fields
@@ -75,7 +80,7 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
 ### Pack-Wide Shared Wheels & Emergency Lightbars
 
 - All wheels across the pack render in one `MultiMeshInstance3D` using
-  `car_wheel.gdshader` with per-instance rim color and wheel style ID.
+  `car_wheel_lit.gdshader` / `car_wheel.gdshader` with per-instance rim color and wheel style ID.
 - All emergency roof lightbars render in one `MultiMeshInstance3D`
   using GPU-strobed `car_lightbar.gdshader` with per-instance lens
   colors, phase offset, and strobe pattern flag.
@@ -89,8 +94,9 @@ shared mipmapped livery mask/color atlases from `CarLiveryAtlas`.
   reuse Godot's built-in `COLOR` / `UV2` varyings instead of declaring
   separate per-field varyings; keep lit shaders free of unused
   shader-include helpers and uniforms, and configure shadow-casting
-  `DirectionalLight3D` nodes (`LightingPresets`, `GarageShowroom`) with
-  `SHADOW_ORTHOGONAL` rather than the default multi-split cascade mode.
+  `DirectionalLight3D` nodes with `SHADOW_ORTHOGONAL` on WebGL2/GLES3
+  (`gl_compatibility` in `LightingPresets`) and in `GarageShowroom`
+  (capable Vulkan tiers in `LightingPresets` use cascaded splits).
   Strict ANGLE/WebGL2 backends enforce tight varying limits that
   headless SwiftShader hides, failing with `SceneShaderGLES3` program
   link errors.
@@ -327,6 +333,16 @@ Derived TS and GDScript modules read directly from
   `_is_text_input_focused()` (`LineEdit` / `TextEdit`) so typing in
   search, seed, or rename inputs never triggers playback or navigation
   shortcuts.
+- **SceneTree lifecycle & `HTTPRequest` guards (`StreamHostController`, `GodotHttpTransport`, `main.gd`):**
+  Never spawn `HTTPRequest` children or fire async network teardown
+  calls inside `_exit_tree()` (pass `notify_signaling = false` to
+  `StreamHostController.stop_host()` on tree exit) — Godot locks parent
+  nodes while tearing down children, causing `add_child()` failures and
+  `ERR_UNCONFIGURED` (`!is_inside_tree()`). Keep `GodotHttpTransport`
+  (`firebase_rest_client.gd`) guarded on `is_inside_tree()` and
+  `not is_queued_for_deletion()` (freeing rejected request nodes), and
+  defer startup HTTP calls (such as update checks in `main.gd`) out of
+  `_ready()`.
 
 ## 5. World Building Prop Pipeline & Export Templates
 

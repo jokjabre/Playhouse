@@ -622,7 +622,7 @@ static func generate_course(
 	if topology == "circuit":
 		return TrackCircuitBuilder.build_circuit(
 			blueprint, style, width_m, p_seed, course_id, course_name, subtitle, difficulty, true, endcap,
-			min_length, max_length, effective_elev, custom_cfg.narrowings, custom_cfg.holes, custom_cfg.broken_track,
+			min_length, max_length, effective_elev, custom_cfg.narrowings, custom_cfg.hazards, custom_cfg.disabled_hazards,
 			eff_track_type_id, eff_rail_h, car_w_m, finale_id
 		)
 
@@ -635,7 +635,7 @@ static func generate_course(
 	if blueprint != null and blueprint.uses_spatial_routing():
 		return TrackRouter.build_routed_course(
 			blueprint, style, width_m, p_seed, course_id, course_name, subtitle, difficulty, endcap,
-			custom_cfg.narrowings, custom_cfg.holes, custom_cfg.broken_track,
+			custom_cfg.narrowings, custom_cfg.hazards, custom_cfg.disabled_hazards,
 			eff_track_type_id, eff_rail_h, car_w_m,
 			min_length, max_length, effective_elev, finale_id
 		)
@@ -730,20 +730,23 @@ static func generate_course(
 			0.0,
 			car_w_m
 		)
-		var allowed_hazards: PackedStringArray = track_meta.supported_hazards if track_meta != null else PackedStringArray()
-		TrackHazards.apply_hazards(
-			built_course,
-			0,
-			custom_cfg.holes,
-			custom_cfg.broken_track,
-			p_seed,
-			false,
-			start_gate_s + 65.0,
-			built_course.total_length - 30.0,
-			-1.0,
-			0.0,
-			allowed_hazards
+		var allowed_hazards := TrackHazards.filter_allowed_hazards(
+			track_meta.supported_hazards if track_meta != null else PackedStringArray(),
+			custom_cfg.disabled_hazards
 		)
+		if track_meta == null or not allowed_hazards.is_empty():
+			TrackHazards.apply_hazards(
+				built_course,
+				0,
+				custom_cfg.hazards,
+				p_seed,
+				false,
+				start_gate_s + 65.0,
+				built_course.total_length - 30.0,
+				-1.0,
+				0.0,
+				allowed_hazards
+			)
 	_apply_endcap_postprocess(built_course, endcap)
 	_stamp_open_blueprint_metadata(built_course, blueprint, endcap)
 	return built_course
@@ -814,8 +817,8 @@ static func resolve_course(
 			max_length,
 			effective_elev,
 			custom_track.narrowings if custom_track != null else 4,
-			custom_track.holes if custom_track != null else 4,
-			custom_track.broken_track if custom_track != null else 4,
+			custom_track.hazards if custom_track != null else 4,
+			custom_track.disabled_hazards if custom_track != null else PackedStringArray(),
 			track_type_id,
 			rail_height_meters,
 			car_width_meters,

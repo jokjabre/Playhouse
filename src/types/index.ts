@@ -44,7 +44,7 @@ export type FleetPresetId =
   | 'custom';
 
 export type UiTier = 'live' | 'scenes' | 'workshop' | 'garage';
-export type CameraMode = 'auto' | 'tv' | 'chase' | 'front' | 'flyby' | 'hood' | 'custom';
+export type CameraMode = 'auto' | 'tv' | 'chase' | 'front' | 'flyby' | 'custom';
 export type CameraAnchor = 'pack' | 'lead-car' | 'player-car' | 'track-side';
 export type CameraMotion = 'follow' | 'orbit' | 'pass-by';
 export type ViewportFraming = 'fill' | '16:9' | '9:16';
@@ -410,10 +410,10 @@ export interface TrackConfig {
   helixes: number;
   /** Road narrowing / bottleneck band (0 = off, 1..4 = some, 5..8 = more, 9..10 = lots) */
   narrowings: number;
-  /** Big multi-lane road holes band (0 = off, 1..4 = some, 5..8 = more, 9..10 = lots) */
-  holes: number;
-  /** Broken-off side deck & guardrail band (0 = off, 1..4 = some, 5..8 = more, 9..10 = lots) */
-  brokenTrack: number;
+  /** Overall hazard density band (0 = off, 1..4 = light, 5..8 = lively, 9..10 = chaotic) */
+  hazards: number;
+  /** Optional list of hazard IDs disabled for this scene */
+  disabledHazards?: string[];
   /** Target track length in meters (120..1000) */
   lengthMeters: number;
   /** Physical track width in meters (1.4..16.0) */

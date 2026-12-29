@@ -957,10 +957,7 @@ static func _collect_chunk_props(
 					or TrackMeshUtil.is_point_inside_course_deck(p_r, parent_circuit, WALL_THICKNESS + 0.25)
 				)
 			if not pylon_blocked and not course.hazards.is_empty():
-				if (
-					TrackHazards.get_broken_side_mask(course.hazards, s_cursor) != 0
-					or TrackHazards.has_hole_in_range(course.hazards, s_cursor - 0.45, s_cursor + 0.45)
-				):
+				if TrackHazards.get_broken_side_mask(course.hazards, s_cursor) != 0:
 					pylon_blocked = true
 			if not pylon_blocked:
 				var b: Basis = TrackMeshUtil.sample_basis(smp_scratch)
@@ -998,10 +995,7 @@ static func _collect_chunk_props(
 			continue
 		var prev_has_floor: bool = i > 0 and samples[i - 1].stunt_floor_speed > 0.0
 		if not prev_has_floor and cur_s.s - last_booster_s >= 22.0 and cur_s.s > 8.0:
-			var blocked: bool = not course.hazards.is_empty() and (
-				TrackHazards.get_broken_side_mask(course.hazards, cur_s.s) != 0
-				or TrackHazards.has_hole_in_range(course.hazards, cur_s.s - 2.2, cur_s.s + 2.2)
-			)
+			var blocked: bool = not course.hazards.is_empty() and TrackHazards.get_broken_side_mask(course.hazards, cur_s.s) != 0
 			if not blocked:
 				var bb: Basis = TrackMeshUtil.sample_basis(cur_s)
 				var w_ratio: float = clampf(cur_s.half_width / maxf(0.1, hw), 0.35, 2.2)

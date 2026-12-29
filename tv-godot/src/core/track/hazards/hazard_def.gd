@@ -22,7 +22,15 @@ func is_cutout() -> bool:
 	return true
 
 
-func get_broken_side_bit() -> int:
+func get_display_label() -> String:
+	return id.capitalize()
+
+
+func get_chip_color() -> String:
+	return "tangerine"
+
+
+func get_broken_side_bit(_h: SimTypes.TrackHazardData = null) -> int:
 	return 0
 
 
@@ -33,8 +41,7 @@ func place_on_course(
 	_max_s: float,
 	_base_hw: float,
 	_car_width_meters: float,
-	_holes_intensity: int,
-	_broken_intensity: int,
+	_hazard_intensity: int,
 	_seed_val: int,
 	_avoid_s: float,
 	_avoid_radius: float

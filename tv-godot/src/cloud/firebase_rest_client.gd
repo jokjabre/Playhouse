@@ -140,7 +140,12 @@ class GodotHttpTransport extends HttpTransport:
 		_parent = parent_node
 
 	func is_available() -> bool:
-		return _parent != null and is_instance_valid(_parent)
+		return (
+			_parent != null
+			and is_instance_valid(_parent)
+			and _parent.is_inside_tree()
+			and not _parent.is_queued_for_deletion()
+		)
 
 	func request(
 		method: int,
@@ -176,6 +181,12 @@ class GodotHttpTransport extends HttpTransport:
 				resp.error_message = "HTTP %d" % response_code
 			cb.call(resp)
 
+		if not req.is_inside_tree():
+			_busy[req] = false
+			if on_complete.is_valid():
+				on_complete.call(HttpResponse.make_error("HTTPRequest not inside SceneTree"))
+			return
+
 		req.request_completed.connect(handler, CONNECT_ONE_SHOT)
 		var err := req.request(url, headers, method as HTTPClient.Method, body)
 		if err != OK:
@@ -194,6 +205,9 @@ class GodotHttpTransport extends HttpTransport:
 		var created := HTTPRequest.new()
 		created.timeout = REQUEST_TIMEOUT_SEC
 		_parent.add_child(created)
+		if not created.is_inside_tree():
+			created.free()
+			return null
 		_pool.append(created)
 		_busy[created] = false
 		return created

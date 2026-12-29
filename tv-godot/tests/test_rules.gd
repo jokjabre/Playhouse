@@ -694,8 +694,8 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 		s.half_width = 4.2
 		oh_course.samples.append(s)
 	var brk := SimTypes.TrackHazardData.new()
-	brk.kind = "broken_right"; brk.s_start = 15.0; brk.s_end = 150.0
-	brk.lat_left = 1.6; brk.lat_right = 4.7; brk.severity = 0.9
+	brk.kind = OpenEdgeHazard.KIND; brk.side = 1; brk.s_start = 15.0; brk.s_end = 150.0
+	brk.lat_left = 1.6; brk.lat_right = 4.2 + OpenEdgeHazard.OUTER_SAFE_BOUND; brk.severity = 0.9
 	oh_course.hazards.append(brk)
 
 	var oh_arr := StartingGrid.create_starting_grid(oh_course, player_car, 1, false)
@@ -812,7 +812,7 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 		"Endless-demo evader drop eliminates permanently without respawn"
 	)
 
-	# 9. Survival priority: cop steers away from an upcoming broken_right edge even when chasing an evader on the right.
+	# 9. Survival priority: cop steers away from an upcoming open_edge (right) even when chasing an evader on the right.
 	var surv_c := SimTypes.TrackCourseData.new()
 	surv_c.total_length = 200.0
 	surv_c.track_half_width = 4.2
@@ -827,8 +827,8 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 		ss.half_width = 4.2
 		surv_c.samples.append(ss)
 	var brk_r := SimTypes.TrackHazardData.new()
-	brk_r.kind = "broken_right"; brk_r.s_start = 42.0; brk_r.s_end = 70.0
-	brk_r.lat_left = 0.6; brk_r.lat_right = 4.7; brk_r.severity = 0.9
+	brk_r.kind = OpenEdgeHazard.KIND; brk_r.side = 1; brk_r.s_start = 42.0; brk_r.s_end = 70.0
+	brk_r.lat_left = 0.6; brk_r.lat_right = 4.2 + OpenEdgeHazard.OUTER_SAFE_BOUND; brk_r.severity = 0.9
 	surv_c.hazards.append(brk_r)
 
 	var surv_cop := StartingGrid.GridRacerState.new()
@@ -843,7 +843,7 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	AiTactics.compute_input_into(surv_cop, surv_c, surv_pack, 1.0 / 60.0, surv_sp, surv_inp)
 	assert_fn.call(
 		surv_inp.steer < -0.1,
-		"AiTactics steers away from broken_right cutout even while pursuing target on right (steer=%.3f)" % surv_inp.steer
+		"AiTactics steers away from right open_edge cutout even while pursuing target on right (steer=%.3f)" % surv_inp.steer
 	)
 
 	# 10. Pursuit standings HUD excludes non-eliminable police from aliveCount / totalCount.
@@ -900,8 +900,8 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 		cs.curvature_lateral = 0.025 if (cs.s >= 20.0 and cs.s <= 60.0) else 0.0
 		crv_course.samples.append(cs)
 	var crv_brk := SimTypes.TrackHazardData.new()
-	crv_brk.kind = "broken_left"; crv_brk.s_start = 35.0; crv_brk.s_end = 45.0
-	crv_brk.lat_left = -4.2; crv_brk.lat_right = -1.0; crv_brk.severity = 0.9
+	crv_brk.kind = OpenEdgeHazard.KIND; crv_brk.side = -1; crv_brk.s_start = 35.0; crv_brk.s_end = 45.0
+	crv_brk.lat_left = -4.2 - OpenEdgeHazard.OUTER_SAFE_BOUND; crv_brk.lat_right = -1.0; crv_brk.severity = 0.9
 	crv_course.hazards.append(crv_brk)
 	assert_fn.call(
 		not WaterPhysics._has_safe_spawn_corridor(crv_course, 30.0),
@@ -1009,8 +1009,7 @@ func _test_ai_racer_lines_and_overtaking(assert_fn: Callable) -> void:
 	# 5. 6-car Pack Race simulation on clean flow track (12s) produces real spread & overtakes.
 	var flow_cfg := TrackPresets.get_fallback_custom_track()
 	flow_cfg.narrowings = 0
-	flow_cfg.holes = 0
-	flow_cfg.broken_track = 0
+	flow_cfg.hazards = 0
 	flow_cfg.length_meters = 520
 	var flow_course := TrackGenerator.generate_course("flow", flow_cfg, 6, 70707, 0)
 	var cfg := PhysicsConfig.sanitize_existing(PhysicsConfig.clone_config(PhysicsConfig.get_default_config()))
@@ -1094,16 +1093,16 @@ func _test_ai_racer_lines_and_overtaking(assert_fn: Callable) -> void:
 		hs.half_width = 4.2
 		haz_c.samples.append(hs)
 	var mid_h := SimTypes.TrackHazardData.new()
-	mid_h.kind = "hole"; mid_h.s_start = 60.0; mid_h.s_end = 70.0
-	mid_h.lat_left = -1.6; mid_h.lat_right = 1.6; mid_h.severity = 0.9
+	mid_h.kind = OpenEdgeHazard.KIND; mid_h.side = 1; mid_h.s_start = 60.0; mid_h.s_end = 70.0
+	mid_h.lat_left = 4.02; mid_h.lat_right = 4.2 + OpenEdgeHazard.OUTER_SAFE_BOUND; mid_h.severity = 0.9
 	haz_c.hazards.append(mid_h)
 	var cautious := StartingGrid.GridRacerState.new()
 	cautious.id = "cautious"; cautious.role_id = "racer"
-	cautious.s = 30.0; cautious.lateral = 0.0; cautious.speed = 24.0
+	cautious.s = 30.0; cautious.lateral = 3.8; cautious.speed = 24.0
 	cautious.ai_aggression = 0.10; cautious.ai_skill = 0.99
 	var agg := StartingGrid.GridRacerState.new()
 	agg.id = "agg"; agg.role_id = "racer"
-	agg.s = 30.0; agg.lateral = 0.0; agg.speed = 24.0
+	agg.s = 30.0; agg.lateral = 3.8; agg.speed = 24.0
 	agg.ai_aggression = 0.95; agg.ai_skill = 0.90
 	var ctx_c := AiContext.new()
 	var ctx_a := AiContext.new()
@@ -1116,14 +1115,13 @@ func _test_ai_racer_lines_and_overtaking(assert_fn: Callable) -> void:
 	AiTactics.compute_input_into(cautious, haz_c, [cautious], 1.0 / 60.0, null, inp)
 	assert_fn.call(
 		not inp.brake and absf(inp.steer) > 0.05,
-		"Cautious driver glides smoothly around hole 30m ahead without slamming brakes (steer=%.3f brake=%s)" % [inp.steer, str(inp.brake)]
+		"Cautious driver glides smoothly around open_edge 30m ahead without slamming brakes (steer=%.3f brake=%s)" % [inp.steer, str(inp.brake)]
 	)
 
 	# 7. Live 6-car Pursuit on clean flow track (prevent_fall_off_track=true): real PITs, on-track busts, low allyHit.
 	var pursuit_cfg := TrackPresets.get_fallback_custom_track()
 	pursuit_cfg.narrowings = 0
-	pursuit_cfg.holes = 0
-	pursuit_cfg.broken_track = 0
+	pursuit_cfg.hazards = 0
 	pursuit_cfg.length_meters = 580
 	var pursuit_course := TrackGenerator.generate_course("flow", pursuit_cfg, 6, 424242, 0)
 	var p_phys := PhysicsConfig.sanitize_existing(PhysicsConfig.clone_config(PhysicsConfig.get_default_config()))

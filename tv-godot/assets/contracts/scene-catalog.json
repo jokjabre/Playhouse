@@ -47,8 +47,8 @@
       "turns": 5,
       "helixes": 2,
       "narrowings": 4,
-      "holes": 4,
-      "brokenTrack": 4,
+      "hazards": 4,
+      "disabledHazards": [],
       "lengthMeters": 340,
       "widthMeters": 9.8,
       "railHeightMeters": 0.36,
@@ -131,7 +131,6 @@
         "chase": 1.25,
         "front": 0.9,
         "flyby": 1.1,
-        "hood": 1.15,
         "orbit": 0.75,
         "loop-crane": 0.65
       },
@@ -152,7 +151,7 @@
         "supports-tinting",
         "supports-clear"
       ],
-      "supportedHazards": ["hole", "broken_left", "broken_right"],
+      "supportedHazards": ["open_edge"],
       "allowedTopologies": "any",
       "allowedTrackStyles": "any",
       "allowedWidths": "any",
@@ -216,7 +215,6 @@
         "chase": 1.0,
         "front": 0.9,
         "flyby": 1.1,
-        "hood": 0.85,
         "orbit": 0.95,
         "loop-crane": 1.15
       }
@@ -232,7 +230,6 @@
         "chase": 0.9,
         "front": 0.85,
         "flyby": 1.35,
-        "hood": 0.75,
         "orbit": 1.05,
         "loop-crane": 0.0
       }
@@ -248,7 +245,6 @@
         "chase": 0.95,
         "front": 0.8,
         "flyby": 1.25,
-        "hood": 0.9,
         "orbit": 1.0,
         "loop-crane": 1.4
       }
@@ -264,7 +260,6 @@
         "chase": 1.2,
         "front": 0.95,
         "flyby": 0.65,
-        "hood": 1.05,
         "orbit": 1.2,
         "loop-crane": 0.0
       }
@@ -280,7 +275,6 @@
         "chase": 1.35,
         "front": 0.85,
         "flyby": 0.5,
-        "hood": 1.25,
         "orbit": 0.85,
         "loop-crane": 0.0
       }
@@ -296,7 +290,6 @@
         "chase": 1.1,
         "front": 1.2,
         "flyby": 0.75,
-        "hood": 1.15,
         "orbit": 1.3,
         "loop-crane": 0.0
       }
@@ -456,7 +449,7 @@
       "roundEnd": "all-done",
       "scoring": "race-order",
       "cameraFocus": "pack-or-player",
-      "autoCameraBias": { "chase": 1.25, "orbit": 1.15, "hood": 1.1 },
+      "autoCameraBias": { "chase": 1.25, "orbit": 1.15 },
       "hud": ["standard", "lap-counter"],
       "defaultRuleConfig": {
         "laps": 3
@@ -1695,7 +1688,7 @@
       "roundEnds": ["all-done", "first-finishes", "last-standing", "group-resolved(group)", "timer-expires", "never"],
       "scoring": ["race-order", "survival-order", "score(drift|airtime|takedowns|top-speed)", "group-outcome"],
       "cameraFocus": ["pack-or-player", "active-solo", "chase-pair", "bubble-last", "action-leader"],
-      "directorShots": ["tv", "chase", "front", "flyby", "hood", "orbit", "loop-crane"],
+      "directorShots": ["tv", "chase", "front", "flyby", "orbit", "loop-crane"],
       "manualDrive": ["supported", "spectate-only"],
       "hud": ["standard", "lap-counter", "countdown", "score-feed", "group-status"]
     },

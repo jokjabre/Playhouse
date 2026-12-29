@@ -10,7 +10,7 @@ const PILLAR_TOYBOX: String = "toybox"
 const PILLAR_CAMERA: String = "camera"
 const ALL_PILLARS: Array[String] = ["stage", "track", "event", "toybox", "camera"]
 
-const ROLLABLE_CAMERAS: Array[String] = ["auto", "tv", "chase", "front", "flyby", "hood"]
+const ROLLABLE_CAMERAS: Array[String] = ["auto", "tv", "chase", "front", "flyby"]
 const ROLLABLE_LIGHTINGS: Array[String] = ["day", "sunset", "night"]
 
 const LOOK_COLOR_OVERRIDE_KEYS: Array[String] = [

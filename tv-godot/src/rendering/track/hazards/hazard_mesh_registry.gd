@@ -18,23 +18,9 @@ static func _ensure_initialized() -> void:
 		return
 	_initialized = true
 	register(
-		BigHoleHazard.HOLE_KIND,
+		OpenEdgeHazard.KIND,
 		Callable(TrackHazardMesh, &"_get_cutout_opening"),
-		Callable(TrackHazardMesh, &"_append_edge_fracture_cracks"),
-		false,
-		false
-	)
-	register(
-		BrokenSideHazard.LEFT_KIND,
-		Callable(TrackHazardMesh, &"_get_cutout_opening"),
-		Callable(TrackHazardMesh, &"_append_edge_fracture_cracks"),
-		true,
-		true
-	)
-	register(
-		BrokenSideHazard.RIGHT_KIND,
-		Callable(TrackHazardMesh, &"_get_cutout_opening"),
-		Callable(TrackHazardMesh, &"_append_edge_fracture_cracks"),
+		Callable(TrackHazardMesh, &"_append_open_edge_details"),
 		true,
 		false
 	)

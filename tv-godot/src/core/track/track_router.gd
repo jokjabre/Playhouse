@@ -40,8 +40,8 @@ static func build_routed_course(
 	difficulty: String = "",
 	endcap: FinaleTypes.FinaleEndcapSpec = null,
 	narrowings_intensity: int = 4,
-	holes_intensity: int = 4,
-	broken_intensity: int = 4,
+	hazards_intensity: int = 4,
+	disabled_hazards: PackedStringArray = PackedStringArray(),
 	track_type_id: String = "toy-plastic",
 	rail_height_meters: float = 0.36,
 	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M,
@@ -236,20 +236,23 @@ static func build_routed_course(
 			0.0,
 			car_w_m
 		)
-		var allowed_hazards: PackedStringArray = track_meta.supported_hazards if track_meta != null else PackedStringArray()
-		TrackHazards.apply_hazards(
-			course,
-			0,
-			holes_intensity,
-			broken_intensity,
-			p_seed,
-			false,
-			start_gate_s + 65.0,
-			total_len - 22.0,
-			-1.0,
-			0.0,
-			allowed_hazards
+		var allowed_hazards := TrackHazards.filter_allowed_hazards(
+			track_meta.supported_hazards if track_meta != null else PackedStringArray(),
+			disabled_hazards
 		)
+		if track_meta == null or not allowed_hazards.is_empty():
+			TrackHazards.apply_hazards(
+				course,
+				0,
+				hazards_intensity,
+				p_seed,
+				false,
+				start_gate_s + 65.0,
+				total_len - 22.0,
+				-1.0,
+				0.0,
+				allowed_hazards
+			)
 	if endcap != null:
 		TrackGeometry.apply_end_width_flare(course, endcap.end_width_multiplier, endcap.flare_length)
 		course.finale_arch_inset = endcap.finale_arch_inset

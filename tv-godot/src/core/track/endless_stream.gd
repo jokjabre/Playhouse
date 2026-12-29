@@ -536,22 +536,23 @@ static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.T
 			0.0,
 			cd.car_width_meters
 		)
-		var chunk_holes: int = sc.custom_track.holes if sc.custom_track != null else 4
-		var chunk_broken: int = sc.custom_track.broken_track if sc.custom_track != null else 4
+		var chunk_hazards: int = sc.custom_track.hazards if sc.custom_track != null else 4
+		var chunk_disabled: PackedStringArray = sc.custom_track.disabled_hazards if sc.custom_track != null else PackedStringArray()
+		var allowed_hazards := TrackHazards.filter_allowed_hazards(sc.supported_hazards, chunk_disabled)
 		var chunk_hazard_start_protect: float = maxf(s_start + 6.0, 68.0 if sc.chunk_id == 0 else s_start + 6.0)
-		TrackHazards.apply_hazards(
-			cd,
-			sample_start_index,
-			chunk_holes,
-			chunk_broken,
-			chunk_seed,
-			false,
-			chunk_hazard_start_protect,
-			cursor.s - 6.0,
-			-1.0,
-			0.0,
-			sc.supported_hazards
-		)
+		if sc.supported_hazards.is_empty() or not allowed_hazards.is_empty():
+			TrackHazards.apply_hazards(
+				cd,
+				sample_start_index,
+				chunk_hazards,
+				chunk_seed,
+				false,
+				chunk_hazard_start_protect,
+				cursor.s - 6.0,
+				-1.0,
+				0.0,
+				allowed_hazards
+			)
 
 	sc.pos = cursor.pos
 	sc.yaw = cursor.yaw
