@@ -10,6 +10,7 @@ var _spray_emit_timer: float = 0.0
 var _spark_cooldown: float = 0.0
 var _impact_spark_cooldown: float = 0.0
 var _booster_sfx_cooldown: float = 0.0
+var _oil_sfx_cooldown: float = 0.0
 var _tire_smoke_cooldowns: PackedFloat32Array = PackedFloat32Array()
 var _slipstream_cooldowns: PackedFloat32Array = PackedFloat32Array()
 var _has_emergency_cars: bool = false
@@ -54,6 +55,8 @@ func process_simulation_events(
 		_impact_spark_cooldown = maxf(0.0, _impact_spark_cooldown - dt)
 	if _booster_sfx_cooldown > 0.0:
 		_booster_sfx_cooldown = maxf(0.0, _booster_sfx_cooldown - dt)
+	if _oil_sfx_cooldown > 0.0:
+		_oil_sfx_cooldown = maxf(0.0, _oil_sfx_cooldown - dt)
 
 	if _tire_smoke_cooldowns.size() < n:
 		var prev_sz: int = _tire_smoke_cooldowns.size()
@@ -79,6 +82,13 @@ func process_simulation_events(
 		if _slipstream_cooldowns[i] > 0.0:
 			_slipstream_cooldowns[i] = maxf(0.0, _slipstream_cooldowns[i] - dt)
 		var eo: int = i * SimulationStep.EVENT_STRIDE
+		if eo < ev_count and events[eo + 0] > 0.1:
+			var oil_int: float = events[eo + 0]
+			if particle_pool != null:
+				particle_pool.emit_oil_spray(r.pos, r.forward, r.right, r.up, r.vel, oil_int)
+			if sound_engine != null and _oil_sfx_cooldown <= 0.0:
+				_oil_sfx_cooldown = 0.18
+				sound_engine.play_oil_skid(oil_int)
 		if eo + 5 < ev_count:
 			var land_impact: float = events[eo + 1]
 			if land_impact > 0.12:
@@ -127,6 +137,7 @@ func process_simulation_events(
 		var want_smoke: bool = (
 			r.slip_intensity > TIRE_SMOKE_SLIP_THRESHOLD
 			or r.spin_out_timer > 0.05
+			or r.slick_timer > 0.05
 			or (r.brake_intensity > 0.65 and r.speed > 14.0)
 		)
 		if not r.airborne and not r.in_ocean and not r.in_water and want_smoke and _tire_smoke_cooldowns[i] <= 0.0:

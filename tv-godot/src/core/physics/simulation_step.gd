@@ -211,6 +211,8 @@ static func _record_racer_events(
 	buf: StateBuffer
 ) -> void:
 	var eo: int = racer_idx * EVENT_STRIDE
+	if r.just_oil_slipped > buf.events[eo + 0]:
+		buf.events[eo + 0] = r.just_oil_slipped
 	if r.just_landed_impact > buf.events[eo + 1]:
 		buf.events[eo + 1] = r.just_landed_impact
 	if r.just_splashed:

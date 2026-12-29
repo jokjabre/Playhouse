@@ -217,6 +217,9 @@ static func _apply_lateral_and_rail_physics(
 	var raw_slide: float = mod.side_slide_override if (mod != null and mod.side_slide_override >= 0.0) else cfg.side_slide_scale
 	var slide_scale: float = clampf(raw_slide, 0.0, 1.0)
 	var grip_scale: float = maxf(0.1, mod.lateral_grip_scale) if mod != null else 1.0
+	if racer.slick_timer > 0.0:
+		var slick_t: float = clampf(racer.slick_timer / 1.1, 0.0, 1.0)
+		grip_scale *= lerpf(1.0, 0.36, slick_t)
 	var edge_scale: float = clampf(mod.edge_avoidance_scale, 0.0, 2.0) if mod != null else 1.0
 	var eff_prevent_fall: bool = cfg.prevent_fall_off_track
 	if mod != null:
@@ -609,6 +612,7 @@ static func step_grid_racer_physics(
 
 	racer.just_landed_impact = 0.0
 	racer.just_boosted = 0.0
+	racer.just_oil_slipped = 0.0
 	racer.just_splashed = false
 	racer.just_splashed_ocean = false
 	racer.just_respawned = false
@@ -690,6 +694,8 @@ static func step_grid_racer_physics(
 	racer.hazard_hit_cooldown = maxf(0.0, racer.hazard_hit_cooldown - dt)
 	racer.booster_cooldown = maxf(0.0, racer.booster_cooldown - dt)
 	racer.booster_fx_timer = maxf(0.0, racer.booster_fx_timer - dt)
+	racer.slick_timer = maxf(0.0, racer.slick_timer - dt)
+	racer.slick_cooldown = maxf(0.0, racer.slick_cooldown - dt)
 	var hazard_tip_side: int = HazardPhysics.evaluate_racer_hazards(racer, course, sample, input, dt)
 	var hazard_cutout_hit: bool = hazard_tip_side >= -1
 	var overhang_tip_side: int = hazard_tip_side if hazard_cutout_hit else 0
@@ -978,6 +984,8 @@ static func step_grid_racer_physics(
 	racer.throttle_intensity = lerpf(racer.throttle_intensity, throttle_target, minf(1.0, dt * 10.0))
 	var lat_ratio: float = clampf(absf(racer.lateral_vel) / maxf(4.0, absf(racer.speed) * 0.35), 0.0, 1.0)
 	var slip_target: float = maxf(racer.drift_intensity, lat_ratio * clampf(racer.speed / 10.0, 0.0, 1.0))
+	if racer.slick_timer > 0.0:
+		slip_target = maxf(slip_target, clampf(racer.slick_timer / 1.1, 0.28, 0.95))
 	racer.slip_intensity = lerpf(racer.slip_intensity, slip_target, minf(1.0, dt * 10.0))
 
 	var next_hint: int = _step_on_track_suspension_and_pose(

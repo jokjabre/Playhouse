@@ -45,6 +45,7 @@ func _test_hazard_archetypes_and_filtering(assert_fn: Callable) -> void:
 	if plastic_meta != null:
 		assert_fn.call(plastic_meta.supports_hazard("open_edge"), "toy-plastic supports open_edge")
 		assert_fn.call(plastic_meta.supports_hazard("booster_gate"), "toy-plastic supports booster_gate")
+		assert_fn.call(plastic_meta.supports_hazard("oil_slick"), "toy-plastic supports oil_slick")
 		assert_fn.call(not plastic_meta.supports_hazard("hole"), "toy-plastic rejects retired hole hazard")
 		assert_fn.call(not plastic_meta.supports_hazard("lava_pool"), "toy-plastic rejects unknown hazard")
 

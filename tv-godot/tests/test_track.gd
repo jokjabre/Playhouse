@@ -17,6 +17,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_road_narrowings_and_pack_traversal(assert_fn)
 	_test_open_edge_hazards(assert_fn)
 	_test_booster_gate_hazards(assert_fn)
+	_test_oil_slick_hazards(assert_fn)
 	_test_open_and_endless_no_self_overlap(assert_fn)
 
 
@@ -844,6 +845,8 @@ func _test_open_edge_hazards(assert_fn: Callable) -> void:
 				violated_shallow_lip = true
 		elif h.kind == BoosterGateHazard.KIND and (h.side == -1 or h.side == 1):
 			pass
+		elif h.kind == OilSlickHazard.KIND:
+			pass
 		else:
 			cnt_unexpected += 1
 		if h.s_start < c1.start_gate_s + 15.5 or h.s_end > c1.total_length - 29.5:
@@ -1050,9 +1053,9 @@ func _test_open_edge_hazards(assert_fn: Callable) -> void:
 
 	var cfg_dis_all := TrackPresets.get_fallback_custom_track()
 	cfg_dis_all.hazards = 10
-	cfg_dis_all.disabled_hazards = PackedStringArray([OpenEdgeHazard.KIND, BoosterGateHazard.KIND])
+	cfg_dis_all.disabled_hazards = PackedStringArray([OpenEdgeHazard.KIND, BoosterGateHazard.KIND, OilSlickHazard.KIND])
 	var c_dis_all := TrackGenerator.generate_course("mixed", cfg_dis_all, 6, 314159, 1)
-	assert_fn.call(c_dis_all.hazards.is_empty(), "disabled_hazards=['open_edge','booster_gate'] suppresses all spawns")
+	assert_fn.call(c_dis_all.hazards.is_empty(), "disabled_hazards=['open_edge','booster_gate','oil_slick'] suppresses all spawns")
 
 	# 12. Chronological hazard avoidance: never steer across a near open edge to pre-dodge a later one.
 	var seq_course := SimTypes.TrackCourseData.new()
@@ -1269,3 +1272,83 @@ func _test_booster_gate_hazards(assert_fn: Callable) -> void:
 		if not xf.basis.determinant() > 0.0 or not is_finite(xf.origin.x):
 			all_det_pos = false
 	assert_fn.call(all_det_pos, "All lane booster gate and chevron transforms are finite with det > 0")
+
+
+func _test_oil_slick_hazards(assert_fn: Callable) -> void:
+	assert_fn.call(HazardRegistry.has_kind(OilSlickHazard.KIND), "HazardRegistry exposes oil_slick")
+	var def := HazardRegistry.get_def(OilSlickHazard.KIND)
+	assert_fn.call(def != null, "OilSlickHazard def is non-null")
+	if def != null:
+		assert_fn.call(def.get_archetype() == "surface_zone", "OilSlickHazard archetype is surface_zone")
+		assert_fn.call(not def.is_cutout(), "OilSlickHazard is non-cutout")
+		assert_fn.call(def.get_display_label() == "Oil Slicks", "OilSlickHazard label is 'Oil Slicks'")
+
+	var cfg := TrackPresets.get_fallback_custom_track()
+	cfg.hazards = 10
+	cfg.length_meters = 520
+	var course := TrackGenerator.generate_course("mixed", cfg, 6, 882244, 1)
+	var full_w: float = course.track_half_width * 2.0
+	var oil_count: int = 0
+	var leaves_dry_lane := true
+	var non_cutout := true
+	var no_overlap := true
+	for i in range(course.hazards.size()):
+		var h := course.hazards[i]
+		if h.kind != OilSlickHazard.KIND:
+			continue
+		oil_count += 1
+		if h.is_cutout():
+			non_cutout = false
+		if (h.lat_right - h.lat_left) > full_w * 0.58:
+			leaves_dry_lane = false
+		for j in range(course.hazards.size()):
+			if i == j:
+				continue
+			var o := course.hazards[j]
+			if h.s_end >= o.s_start and h.s_start <= o.s_end:
+				no_overlap = false
+	assert_fn.call(oil_count > 0, "Lots hazards spawns oil_slick hazards (got %d)" % oil_count)
+	assert_fn.call(non_cutout, "Every oil_slick is non-cutout")
+	assert_fn.call(leaves_dry_lane, "Every oil_slick leaves >= 42% dry track width")
+	assert_fn.call(no_overlap, "No oil_slick overlaps another hazard")
+
+	# Verify SURFACE_OIL_SLICK surface emission with and without oil_slick hazards.
+	var mesh_course := SimTypes.TrackCourseData.new()
+	mesh_course.total_length = 60.0
+	mesh_course.track_half_width = 3.5
+	mesh_course.track_width_meters = 7.0
+	for k in range(31):
+		var ss := SimTypes.TrackSampleData.new()
+		ss.s = float(k) * 2.0
+		ss.pos = Vector3(0.0, 6.0, ss.s)
+		ss.tangent = Vector3(0.0, 0.0, 1.0)
+		ss.normal = Vector3(0.0, 1.0, 0.0)
+		ss.right = Vector3(-1.0, 0.0, 0.0)
+		ss.half_width = 3.5
+		mesh_course.samples.append(ss)
+	var slice := SimTypes.TrackChunkSliceData.new()
+	slice.s_start = 0.0
+	slice.s_end = 60.0
+	slice.sample_start_index = 0
+	slice.sample_end_index = mesh_course.samples.size() - 1
+	var mats := TrackMaterials.new()
+	assert_fn.call(mats.oil_slick_mat != null, "TrackMaterials initializes oil_slick_mat")
+
+	var clean_built: TrackRendererProvider.ChunkBuildOutput = ToyPlasticTrackProvider.build_chunk_output(mesh_course, slice, mats, 0.36, null, false)
+	assert_fn.call(not clean_built.surface_kinds.has(ToyPlasticTrackProvider.SURFACE_OIL_SLICK), "Clean chunk omits SURFACE_OIL_SLICK")
+
+	var oh := SimTypes.TrackHazardData.new()
+	oh.kind = OilSlickHazard.KIND
+	oh.side = 0
+	oh.s_start = 18.0
+	oh.s_end = 24.0
+	oh.lat_left = -1.2
+	oh.lat_right = 1.2
+	oh.edge_seed = 42
+	mesh_course.hazards.append(oh)
+	var oil_built: TrackRendererProvider.ChunkBuildOutput = ToyPlasticTrackProvider.build_chunk_output(mesh_course, slice, mats, 0.36, null, false)
+	var oil_surf_idx: int = oil_built.surface_kinds.find(ToyPlasticTrackProvider.SURFACE_OIL_SLICK)
+	assert_fn.call(oil_surf_idx >= 0, "Oil slick chunk emits SURFACE_OIL_SLICK")
+	if oil_surf_idx >= 0:
+		var oil_indices: PackedInt32Array = oil_built.surface_arrays[oil_surf_idx][Mesh.ARRAY_INDEX]
+		assert_fn.call(oil_indices.size() >= 12, "SURFACE_OIL_SLICK has valid triangles (got %d indices)" % oil_indices.size())

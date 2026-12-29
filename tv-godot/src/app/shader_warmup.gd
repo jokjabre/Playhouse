@@ -70,6 +70,10 @@ func start(camera: Camera3D) -> void:
 	booster_mat.shader = TrackMaterials.BOOSTER_CHEVRON_SHADER
 	_add_warmup_mesh(root, tiny_quad, booster_mat)
 
+	var oil_mat := ShaderMaterial.new()
+	oil_mat.shader = TrackMaterials.OIL_SLICK_SHADER
+	_add_warmup_mesh(root, tiny_quad, oil_mat)
+
 	var ocean_fast_mat := ShaderMaterial.new()
 	ocean_fast_mat.shader = OverSeaEnvironment.OCEAN_FAST_SHADER
 	ocean_fast_mat.set_shader_parameter("ripple_tex", OverSeaEnvironment.get_shared_ripple_texture())

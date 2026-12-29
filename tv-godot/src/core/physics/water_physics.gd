@@ -264,6 +264,9 @@ static func step_ocean_respawn_physics(
 		racer.booster_cooldown = 0.0
 		racer.booster_fx_timer = 0.0
 		racer.just_boosted = 0.0
+		racer.slick_timer = 0.0
+		racer.slick_cooldown = 0.0
+		racer.just_oil_slipped = 0.0
 		racer.overhang_side = 0
 		racer.overhang_timer = 0.0
 		racer.ai_overtake_side = 0

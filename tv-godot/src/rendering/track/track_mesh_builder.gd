@@ -7,6 +7,7 @@ const SURFACE_REGULAR_FLOOR: int = ToyPlasticTrackProvider.SURFACE_REGULAR_FLOOR
 const SURFACE_LOOP_FLOOR: int = ToyPlasticTrackProvider.SURFACE_LOOP_FLOOR
 const SURFACE_REGULAR_RAILS: int = ToyPlasticTrackProvider.SURFACE_REGULAR_RAILS
 const SURFACE_LOOP_RAILS: int = ToyPlasticTrackProvider.SURFACE_LOOP_RAILS
+const SURFACE_OIL_SLICK: int = ToyPlasticTrackProvider.SURFACE_OIL_SLICK
 
 const WALL_THICKNESS: float = TrackMeshUtil.WALL_THICKNESS
 const FLOOR_THICKNESS: float = TrackMeshUtil.FLOOR_THICKNESS

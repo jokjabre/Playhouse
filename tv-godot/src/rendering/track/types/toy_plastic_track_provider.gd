@@ -10,6 +10,7 @@ const SURFACE_REGULAR_FLOOR: int = 0
 const SURFACE_LOOP_FLOOR: int = 1
 const SURFACE_REGULAR_RAILS: int = 2
 const SURFACE_LOOP_RAILS: int = 3
+const SURFACE_OIL_SLICK: int = 4
 
 const LAYER_PYLONS: String = "pylons"
 const LAYER_PIERS: String = "piers"
@@ -138,6 +139,8 @@ func get_surface_material(surface_kind: int) -> Material:
 		return _materials.rail_mat
 	if surface_kind == SURFACE_LOOP_RAILS:
 		return _materials.loop_rail_mat
+	if surface_kind == SURFACE_OIL_SLICK:
+		return _materials.oil_slick_mat
 	return _materials.track_mat
 
 
@@ -319,6 +322,7 @@ static func build_chunk_output(
 	var loop_floor := TrackMeshUtil.MeshAccum.new()
 	var reg_rails := TrackMeshUtil.MeshAccum.new()
 	var loop_rails := TrackMeshUtil.MeshAccum.new()
+	var oil_acc := TrackMeshUtil.MeshAccum.new()
 
 	var sub_runs: Array[Dictionary] = TrackMeshUtil.split_sample_runs(samples, s_idx0, s_idx1, course.is_closed_loop)
 	for sub in sub_runs:
@@ -345,6 +349,8 @@ static func build_chunk_output(
 			)
 		else:
 			append_closed_floor_run(floor_acc, run_samples, rg_pool, floor_under_arr, sec_ao_arr, floor_steps, cap_start, cap_end)
+		if run_has_hazards:
+			TrackHazardMesh.append_oil_slick_strips(oil_acc, run_samples, rg_pool, course.hazards)
 		if parent_circuit != null or cutout_spur != null:
 			_append_closed_rails_run_masked(
 				rail_acc, run_samples, rg_pool, sec_ao_arr, cap_start, cap_end, wall_h, course, parent_circuit, cutout_spur
@@ -360,10 +366,12 @@ static func build_chunk_output(
 	var mat_loop_f: Material = materials.loop_floor_mat if materials != null else null
 	var mat_reg_r: Material = materials.rail_mat if materials != null else null
 	var mat_loop_r: Material = materials.loop_rail_mat if materials != null else null
+	var mat_oil: Material = materials.oil_slick_mat if materials != null else null
 	_commit_surface_if_nonempty(mesh, reg_floor, mat_reg_f, SURFACE_REGULAR_FLOOR, result)
 	_commit_surface_if_nonempty(mesh, loop_floor, mat_loop_f, SURFACE_LOOP_FLOOR, result)
 	_commit_surface_if_nonempty(mesh, reg_rails, mat_reg_r, SURFACE_REGULAR_RAILS, result)
 	_commit_surface_if_nonempty(mesh, loop_rails, mat_loop_r, SURFACE_LOOP_RAILS, result)
+	_commit_surface_if_nonempty(mesh, oil_acc, mat_oil, SURFACE_OIL_SLICK, result)
 
 	_collect_chunk_props(course, slice, samples, s_idx0, s_idx1, result, blueprint, parent_circuit)
 	return result

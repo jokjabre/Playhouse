@@ -13,6 +13,7 @@ static func _ensure_initialized() -> void:
 	_initialized = true
 	register(OpenEdgeHazard.new())
 	register(BoosterGateHazard.new())
+	register(OilSlickHazard.new())
 
 
 static func register(def: HazardDef) -> void:

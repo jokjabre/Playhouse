@@ -86,6 +86,9 @@ func prepare_grid(
 		r.booster_cooldown = 0.0
 		r.booster_fx_timer = 0.0
 		r.just_boosted = 0.0
+		r.slick_timer = 0.0
+		r.slick_cooldown = 0.0
+		r.just_oil_slipped = 0.0
 		r.overhang_side = 0
 		r.overhang_timer = 0.0
 

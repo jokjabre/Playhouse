@@ -731,6 +731,63 @@ static func _emit_quad_facing(
 		acc.push_quad_cw(i0, i3, i2, i1)
 
 
+## Appends deck-conforming iridescent oil_slick puddle strips into a dedicated MeshAccum.
+## Uses U across [0..1], V along [0..1], and COLOR.r as per-puddle organic shape seed.
+static func append_oil_slick_strips(
+	acc: TrackMeshUtil.MeshAccum,
+	run_samples: Array[SimTypes.TrackSampleData],
+	rg_pool: Array[TrackGeometry.TrackRailGeometry],
+	hazards: Array[SimTypes.TrackHazardData]
+) -> void:
+	if run_samples.size() < 2 or hazards.is_empty():
+		return
+	var s_lo_run: float = run_samples[0].s
+	var s_hi_run: float = run_samples[run_samples.size() - 1].s
+	var fa := _SliceFrame.new()
+	var fb := _SliceFrame.new()
+
+	for h in hazards:
+		if h.kind != OilSlickHazard.KIND:
+			continue
+		var s0: float = maxf(s_lo_run, h.s_start)
+		var s1: float = minf(s_hi_run, h.s_end)
+		if s1 <= s0 + 0.12:
+			continue
+		var total_len: float = maxf(0.1, h.s_end - h.s_start)
+		var seed_col := Color(float(h.edge_seed & 0xFF) / 255.0, 1.0, 1.0, 1.0)
+		var steps: int = maxi(2, int(ceil((s1 - s0) / 0.80)))
+		for st in range(steps):
+			var cur_s: float = lerpf(s0, s1, float(st) / float(steps))
+			var nxt_s: float = lerpf(s0, s1, float(st + 1) / float(steps))
+			_fill_frame_at_s(fa, run_samples, rg_pool, cur_s)
+			_fill_frame_at_s(fb, run_samples, rg_pool, nxt_s)
+			var la: float = clampf(h.lat_left, fa.left_wall_x + 0.04, fa.right_wall_x - 0.12)
+			var ra: float = clampf(h.lat_right, la + 0.08, fa.right_wall_x - 0.04)
+			var lb: float = clampf(h.lat_left, fb.left_wall_x + 0.04, fb.right_wall_x - 0.12)
+			var rb: float = clampf(h.lat_right, lb + 0.08, fb.right_wall_x - 0.04)
+			var p0 := fa.pos + fa.flat_right * la + fa.flat_up * (_frame_floor_y(fa, la) + 0.018)
+			var p1 := fa.pos + fa.flat_right * ra + fa.flat_up * (_frame_floor_y(fa, ra) + 0.018)
+			var p2 := fb.pos + fb.flat_right * rb + fb.flat_up * (_frame_floor_y(fb, rb) + 0.018)
+			var p3 := fb.pos + fb.flat_right * lb + fb.flat_up * (_frame_floor_y(fb, lb) + 0.018)
+			var v0: float = clampf((cur_s - h.s_start) / total_len, 0.0, 1.0)
+			var v1: float = clampf((nxt_s - h.s_start) / total_len, 0.0, 1.0)
+			var nrm: Vector3 = (p1 - p0).cross(p3 - p0)
+			if nrm.length_squared() < 1e-8:
+				nrm = fa.flat_up
+			else:
+				nrm = nrm.normalized()
+				if nrm.dot(fa.flat_up) < 0.0:
+					nrm = -nrm
+			var i0: int = acc.push_vertex(p0, nrm, Vector2(0.0, v0), seed_col)
+			var i1: int = acc.push_vertex(p1, nrm, Vector2(1.0, v0), seed_col)
+			var i2: int = acc.push_vertex(p2, nrm, Vector2(1.0, v1), seed_col)
+			var i3: int = acc.push_vertex(p3, nrm, Vector2(0.0, v1), seed_col)
+			if (p1 - p0).cross(p2 - p0).dot(nrm) <= 0.0:
+				acc.push_quad_cw(i0, i1, i2, i3)
+			else:
+				acc.push_quad_cw(i0, i3, i2, i1)
+
+
 static func _find_nearest_idx(samples: Array[SimTypes.TrackSampleData], target_s: float) -> int:
 	var lo: int = 0
 	var hi: int = samples.size() - 1

@@ -291,6 +291,9 @@ static func _evaluate_racer(
 			out_input.tuck = true
 			assertive = true
 
+	# 4c. Personality-varied oil_slick routing (runs before side-by-side pack pushing)
+	target_lat = _try_route_around_oil_slick(ctx, target_lat, safe_lo, safe_hi, car_scale)
+
 	# 5. Side-by-side wheel-to-wheel room enforcement
 	if side_left != null and side_right != null:
 		target_lat = clampf((side_left.lateral + side_right.lateral) * 0.5, safe_lo, safe_hi)
@@ -412,3 +415,42 @@ static func _try_contest_booster(
 		return Vector2.ZERO
 	var prox: float = clampf(1.0 - (maxf(0.0, bh.s_start - racer.s) - 6.0) / 26.0, 0.35, 1.0)
 	return Vector2(boost_lat, prox)
+
+
+static func _try_route_around_oil_slick(
+	ctx: AiContext,
+	target_lat: float,
+	safe_lo: float,
+	safe_hi: float,
+	car_scale: float
+) -> float:
+	var racer := ctx.racer
+	if ctx.course.hazards.is_empty() or racer.slick_timer > 0.0:
+		return target_lat
+	var look_d: float = clampf(maxf(8.0, racer.speed) * 1.35, 14.0, 32.0)
+	var oh := TrackHazards.find_next_hazard_of_kind(ctx.course, racer.s, look_d, OilSlickHazard.KIND)
+	if oh == null:
+		return target_lat
+	var pad: float = 0.42 * car_scale
+	if target_lat < oh.lat_left - pad or target_lat > oh.lat_right + pad:
+		return target_lat
+	var skill_norm: float = clampf((racer.ai_skill - 0.88) / 0.14, 0.0, 1.0)
+	var avoid_prob: float = clampf(0.95 - 0.52 * racer.ai_aggression + 0.14 * skill_norm, 0.30, 1.0)
+	var roll: float = AiSteering.deterministic_roll01(racer, int(oh.s_start) ^ 0x0115)
+	if roll > avoid_prob:
+		return target_lat
+	var left_lat: float = oh.lat_left - pad
+	var right_lat: float = oh.lat_right + pad
+	var can_left: bool = left_lat >= safe_lo
+	var can_right: bool = right_lat <= safe_hi
+	var escape_lat: float = target_lat
+	if can_left and can_right:
+		escape_lat = left_lat if absf(racer.lateral - left_lat) <= absf(racer.lateral - right_lat) else right_lat
+	elif can_left:
+		escape_lat = left_lat
+	elif can_right:
+		escape_lat = right_lat
+	else:
+		return target_lat
+	var prox: float = clampf(1.0 - (maxf(0.0, oh.s_start - racer.s) - 4.0) / 22.0, 0.45, 1.0)
+	return lerpf(target_lat, escape_lat, prox)

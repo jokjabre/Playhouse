@@ -1,6 +1,6 @@
 # Hazard Overhaul Plan
 
-> **Status:** Phase 1 done. Phase 2 (`booster_gate`) implemented & verified — paused for user playtest before Phase 3. Proceed one phase at a time with explicit pauses between phases for user verification and bug fixing.
+> **Status:** Phases 1–2 done. Phase 3 (`oil_slick`) implemented & verified — paused for user playtest before Phase 4. Proceed one phase at a time with explicit pauses between phases for user verification and bug fixing.
 
 ## Core Philosophy
 

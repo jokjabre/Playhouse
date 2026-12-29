@@ -17,6 +17,7 @@ static func _ensure_defaults() -> void:
 		return
 	_defaults_registered = true
 	register_effect(BoosterGateHazard.KIND, Callable(HazardPhysics, &"_apply_booster_gate_effect"))
+	register_effect(OilSlickHazard.KIND, Callable(HazardPhysics, &"_apply_oil_slick_effect"))
 
 
 static func register_effect(kind: String, handler: Callable) -> void:
@@ -136,6 +137,35 @@ static func _apply_booster_gate_effect(
 	racer.draft_slingshot_timer = maxf(racer.draft_slingshot_timer, 0.85)
 	racer.pitch_vel -= 1.35
 	racer.just_boosted = clampf(kick / 9.5, 0.75, 1.35)
+
+
+static func _apply_oil_slick_effect(
+	racer: StartingGrid.GridRacerState,
+	hazard: SimTypes.TrackHazardData,
+	_flat_lat: float,
+	_dt: float,
+	wheel_bias: float
+) -> void:
+	if racer.finished or racer.eliminated or racer.airborne:
+		return
+	racer.slick_timer = maxf(racer.slick_timer, 0.55)
+	if racer.slick_cooldown > 0.0 or racer.speed <= 7.5:
+		return
+	var kick_dir: float = 0.0
+	if absf(wheel_bias) > 0.5:
+		kick_dir = wheel_bias
+	elif absf(racer.lateral_vel) > 0.35:
+		kick_dir = signf(racer.lateral_vel)
+	else:
+		kick_dir = -1.0 if ((hazard.edge_seed ^ int(absi(racer.id.hash()))) & 1) == 0 else 1.0
+	var sev: float = clampf(hazard.severity, 0.5, 1.0)
+	racer.slick_timer = lerpf(1.05, 1.50, sev)
+	racer.slick_cooldown = 1.65
+	racer.yaw_vel += kick_dir * lerpf(2.8, 4.4, sev)
+	racer.lateral_vel += kick_dir * lerpf(1.8, 3.0, sev)
+	racer.speed *= lerpf(0.95, 0.91, sev)
+	racer.slip_intensity = maxf(racer.slip_intensity, 0.92)
+	racer.just_oil_slipped = clampf(sev * 1.1, 0.65, 1.30)
 
 
 static func _apply_overhang_drop_lean(

@@ -358,6 +358,7 @@ func _test_slice3_cars_and_vfx(assert_fn: Callable) -> void:
 		CarMaterials.CAR_SIREN_GLOW_SHADER,
 		ParticlePool.PARTICLE_ADDITIVE_SHADER,
 		ParticlePool.PARTICLE_SOFT_SHADER,
+		TrackMaterials.OIL_SLICK_SHADER,
 	]
 	for sh in new_shaders:
 		assert_fn.call(sh != null, "Slice 3 shader loads cleanly")

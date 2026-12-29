@@ -1222,3 +1222,54 @@ func _test_ai_racer_lines_and_overtaking(assert_fn: Callable) -> void:
 		"Open-edge survival overrides booster contesting on blocked right lane (steer=%.3f)" % s_inp.steer
 	)
 
+	# 9. Oil slick routing: cautious driver steers onto dry lane, while open_edge survival still dominates.
+	var oil_course := SimTypes.TrackCourseData.new()
+	oil_course.total_length = 90.0
+	oil_course.track_half_width = 3.5
+	oil_course.track_width_meters = 7.0
+	for k in range(46):
+		var os := SimTypes.TrackSampleData.new()
+		os.s = float(k) * 2.0
+		os.pos = Vector3(0.0, 6.0, os.s)
+		os.tangent = Vector3(0.0, 0.0, 1.0)
+		os.normal = Vector3(0.0, 1.0, 0.0)
+		os.right = Vector3(-1.0, 0.0, 0.0)
+		os.half_width = 3.5
+		oil_course.samples.append(os)
+	var o_hz := SimTypes.TrackHazardData.new()
+	o_hz.kind = OilSlickHazard.KIND
+	o_hz.side = 0
+	o_hz.s_start = 24.0
+	o_hz.s_end = 30.0
+	o_hz.lat_left = -0.8
+	o_hz.lat_right = 1.6
+	oil_course.hazards.append(o_hz)
+	var oil_cautious := StartingGrid.create_starting_grid(oil_course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	oil_cautious.waiting_to_start = false
+	oil_cautious.role_id = "racer"
+	oil_cautious.s = 10.0
+	oil_cautious.speed = 22.0
+	oil_cautious.lateral = 0.0
+	oil_cautious.ai_aggression = 0.05
+	oil_cautious.ai_skill = 0.99
+	var o_inp := SimTypes.ControlInputData.new()
+	AiTactics.compute_input_into(oil_cautious, oil_course, [oil_cautious], 1.0 / 60.0, null, o_inp)
+	assert_fn.call(
+		absf(o_inp.steer) > 0.05,
+		"Cautious driver routes around upcoming oil_slick onto dry lane (steer=%.3f)" % o_inp.steer
+	)
+	var oil_edge := SimTypes.TrackHazardData.new()
+	oil_edge.kind = OpenEdgeHazard.KIND
+	oil_edge.side = -1
+	oil_edge.s_start = 20.0
+	oil_edge.s_end = 32.0
+	oil_edge.lat_left = -15.5
+	oil_edge.lat_right = -1.0
+	oil_course.hazards.push_front(oil_edge)
+	var os_inp := SimTypes.ControlInputData.new()
+	AiTactics.compute_input_into(oil_cautious, oil_course, [oil_cautious], 1.0 / 60.0, null, os_inp)
+	assert_fn.call(
+		os_inp.steer >= 0.0,
+		"Open-edge survival overrides left oil_slick escape toward right side (steer=%.3f)" % os_inp.steer
+	)
+

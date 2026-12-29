@@ -22,6 +22,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_worker_thread_pool_physics_parity(assert_fn)
 	_test_chassis_physics_differentiation(assert_fn)
 	_test_booster_gate_physics(assert_fn)
+	_test_oil_slick_physics(assert_fn)
 	_test_performance_200_ticks_10_cars(assert_fn)
 
 
@@ -1289,3 +1290,62 @@ func _test_booster_gate_physics(assert_fn: Callable) -> void:
 
 	TrackPhysics.step_racer_physics(racer, course, inp, [racer], 1.0 / 60.0, 1.0 / 60.0, true, cfg)
 	assert_fn.call(racer.just_boosted == 0.0, "Booster gate cooldown prevents double-firing on next substep")
+
+
+func _test_oil_slick_physics(assert_fn: Callable) -> void:
+	var course := SimTypes.TrackCourseData.new()
+	course.total_length = 80.0
+	course.track_half_width = 3.5
+	course.track_width_meters = 7.0
+	for k in range(41):
+		var ss := SimTypes.TrackSampleData.new()
+		ss.s = float(k) * 2.0
+		ss.pos = Vector3(0.0, 6.0, ss.s)
+		ss.tangent = Vector3(0.0, 0.0, 1.0)
+		ss.normal = Vector3(0.0, 1.0, 0.0)
+		ss.right = Vector3(-1.0, 0.0, 0.0)
+		ss.half_width = 3.5
+		course.samples.append(ss)
+
+	var oh := SimTypes.TrackHazardData.new()
+	oh.kind = OilSlickHazard.KIND
+	oh.side = 0
+	oh.s_start = 20.0
+	oh.s_end = 26.0
+	oh.lat_left = -1.2
+	oh.lat_right = 1.2
+	oh.severity = 0.85
+	oh.edge_seed = 19
+	course.hazards.append(oh)
+
+	var racer := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	racer.waiting_to_start = false
+	_place_car_at_sample(racer, course.samples[11], 22.0, 0.0)
+	racer.lateral = 0.0
+	var cfg := PhysicsConfig.sanitize_existing(PhysicsConfig.clone_config(PhysicsConfig.get_default_config()))
+	var inp := _make_empty_input()
+
+	TrackPhysics.step_racer_physics(racer, course, inp, [racer], 1.0 / 60.0, 0.0, true, cfg)
+	assert_fn.call(racer.slick_timer > 0.5, "Oil slick sets slick_timer > 0.5s (got %.3f)" % racer.slick_timer)
+	assert_fn.call(racer.slick_cooldown > 1.0, "Oil slick sets slick_cooldown > 1.0s (got %.3f)" % racer.slick_cooldown)
+	assert_fn.call(racer.just_oil_slipped > 0.5, "Oil slick sets just_oil_slipped > 0.5 (got %.3f)" % racer.just_oil_slipped)
+	assert_fn.call(absf(racer.yaw_vel) > 1.0 and absf(racer.lateral_vel) > 1.0, "Oil slick imparts non-zero yaw and lateral kick")
+	assert_fn.call(not racer.airborne and racer.speed > 10.0, "Oil slick is non-lethal (stays grounded & moving)")
+
+	TrackPhysics.step_racer_physics(racer, course, inp, [racer], 1.0 / 60.0, 1.0 / 60.0, true, cfg)
+	assert_fn.call(racer.just_oil_slipped == 0.0, "Oil slick cooldown prevents double-firing on next substep")
+
+	# Compare lateral damping: car with slick_timer drifts further laterally than dry car.
+	var dry := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	var slick := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	dry.waiting_to_start = false
+	slick.waiting_to_start = false
+	_place_car_at_sample(dry, course.samples[2], 22.0, 0.0)
+	_place_car_at_sample(slick, course.samples[2], 22.0, 0.0)
+	dry.lateral_vel = 4.5
+	slick.lateral_vel = 4.5
+	slick.slick_timer = 1.2
+	for st in range(15):
+		TrackPhysics.step_racer_physics(dry, course, inp, [dry], 1.0 / 60.0, float(st) / 60.0, true, cfg)
+		TrackPhysics.step_racer_physics(slick, course, inp, [slick], 1.0 / 60.0, float(st) / 60.0, true, cfg)
+	assert_fn.call(slick.lateral > dry.lateral + 0.05, "Oil slick lowers lateral grip so car drifts further (slick=%.3f dry=%.3f)" % [slick.lateral, dry.lateral])

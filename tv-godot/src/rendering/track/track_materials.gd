@@ -10,6 +10,7 @@ const TRACK_SURFACE_CLEAR_SHADER: Shader = preload("res://src/rendering/track/tr
 const TRACK_PROP_OPAQUE_SHADER: Shader = preload("res://src/rendering/track/track_prop_opaque.gdshader")
 const TRACK_PROP_OPAQUE_LIT_SHADER: Shader = preload("res://src/rendering/track/track_prop_opaque_lit.gdshader")
 const BOOSTER_CHEVRON_SHADER: Shader = preload("res://src/rendering/track/booster_chevron.gdshader")
+const OIL_SLICK_SHADER: Shader = preload("res://src/rendering/track/oil_slick.gdshader")
 const SAFETY_BARRIER_SHADER: Shader = preload("res://src/rendering/track/safety_barrier.gdshader")
 
 static var _shared_jump_lip_tex: ImageTexture = null
@@ -48,6 +49,7 @@ var foam_ring_mat: StandardMaterial3D = null
 var jump_lip_mat: ShaderMaterial = null
 var jump_beacon_mat: ShaderMaterial = null
 var booster_chevron_mat: ShaderMaterial = null
+var oil_slick_mat: ShaderMaterial = null
 var gantry_mat: Material = null
 var checkered_mat: Material = null
 var start_light_mat: StandardMaterial3D = null
@@ -251,6 +253,9 @@ func apply_visuals(
 		safety_barrier_mat.set_shader_parameter("rest_alpha", 0.032 if norm_mode == "night" else 0.024)
 	if booster_chevron_mat != null:
 		booster_chevron_mat.set_shader_parameter("intensity", 1.55 if norm_mode == "night" else (1.30 if norm_mode == "sunset" else 1.05))
+	if oil_slick_mat != null:
+		oil_slick_mat.set_shader_parameter("sun_dir", sun_dir)
+		oil_slick_mat.set_shader_parameter("sheen_boost", 1.45 if norm_mode == "night" else (1.22 if norm_mode == "sunset" else 1.0))
 	if safety_barrier_opaque_mat != null:
 		if norm_mode == "night":
 			safety_barrier_opaque_mat.albedo_color = Color(0.76, 0.96, 1.0, 1.0)
@@ -300,6 +305,8 @@ func update_animated(elapsed: float) -> void:
 		jump_beacon_mat.set_shader_parameter("emission_energy", (1.35 if _lighting_mode != "day" else 0.75) * em_scale + sin(elapsed * 4.5) * (0.28 * em_scale))
 	if booster_chevron_mat != null:
 		booster_chevron_mat.set_shader_parameter("visual_time", elapsed)
+	if oil_slick_mat != null:
+		oil_slick_mat.set_shader_parameter("visual_time", elapsed)
 	if safety_barrier_mat != null:
 		safety_barrier_mat.set_shader_parameter("visual_time", elapsed)
 	foam_ring_mat.albedo_color.a = 0.40 + sin(elapsed * 2.2) * 0.12
@@ -377,6 +384,12 @@ func _build_materials() -> void:
 	booster_chevron_mat.set_shader_parameter("accent_color", Color(1.0, 0.85, 0.25))
 	booster_chevron_mat.set_shader_parameter("intensity", 1.15)
 	booster_chevron_mat.set_shader_parameter("visual_time", 0.0)
+
+	oil_slick_mat = ShaderMaterial.new()
+	oil_slick_mat.shader = OIL_SLICK_SHADER
+	oil_slick_mat.render_priority = 1
+	oil_slick_mat.set_shader_parameter("visual_time", 0.0)
+	oil_slick_mat.set_shader_parameter("sheen_boost", 1.0)
 
 	gantry_mat = _shared_vcol_prop_mat
 	checkered_mat = _make_track_prop_mat(0.28, false, checkered_tex)
