@@ -13,7 +13,7 @@
     "test": "tsx --test src/storage/scenes.test.ts src/entities/carSlotResolver.test.ts src/cloud/firestoreRest.test.ts src/cloud/streamProtocol.test.ts",
     "verify": "bash scripts/verify.sh",
     "host": "./scripts/rebuild --no-build --run-host",
-    "host:rebuild": "./scripts/rebuild --run-host"
+    "host:rebuild": "./scripts/rebuild --skip-web --skip-receiver --run-host"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

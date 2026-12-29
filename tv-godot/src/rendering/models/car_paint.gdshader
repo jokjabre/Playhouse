@@ -105,8 +105,8 @@ void fragment() {
 	);
 	vec3 matcap_lut = texture(matcap_tex, env_uv).rgb;
 
-	float tile_u = (lid_f + mix(0.03515625, 0.96484375, clamp(UV.x, 0.0, 1.0))) * 0.125;
-	float tile_v = mix(0.03515625, 0.96484375, clamp(UV.y, 0.0, 1.0));
+	float tile_u = (lid_f + mix(0.033203125, 0.966796875, clamp(UV.x, 0.0, 1.0))) * 0.125;
+	float tile_v = mix(0.033203125, 0.966796875, clamp(UV.y, 0.0, 1.0));
 	vec2 atlas_uv = vec2(tile_u, tile_v);
 	vec3 l_mask = texture(livery_mask_atlas, atlas_uv).rgb;
 	vec3 l_fixed = texture(livery_color_atlas, atlas_uv).rgb;
@@ -119,9 +119,10 @@ void fragment() {
 		vec3 hl_col = vec3(1.0, 0.96, 0.82);
 		ALBEDO = hl_col * (headlight_energy * pulse);
 	} else if (mid == 6) {
+		float brake_v = clamp(COLOR.a, 0.0, 1.0);
 		float base_lum = mix(0.74, 1.0, is_dim_mode);
-		float brake_boost = mix(0.85, 1.55, clamp(COLOR.a, 0.0, 1.0));
-		vec3 tl_col = vec3(1.0, 0.07, 0.11);
+		float brake_boost = mix(0.75, 2.15, brake_v);
+		vec3 tl_col = mix(vec3(1.0, 0.07, 0.11), vec3(1.0, 0.20, 0.07), brake_v * 0.38);
 		ALBEDO = tl_col * (taillight_energy * base_lum * brake_boost);
 	} else {
 		vec3 L = safe_norm(sun_dir, vec3(0.498, 0.769, 0.395));
@@ -187,7 +188,13 @@ void fragment() {
 			vec3 coat_spec = sun_color * (s48 * (0.42 + 0.68 * clearcoat_strength * decal_gloss) * coat_boost * sun_energy);
 			vec3 env_refl = mix(metal_tint, vec3(1.0), 0.55) * env * ((0.10 + 0.14 * metallic_strength) + fresnel * fres_boost * (0.22 + 0.30 * clearcoat_strength * decal_gloss));
 
-			ALBEDO = diff + broad_spec + coat_spec + env_refl;
+			// Subtle Spectraflame micro-flake glint on metallic glossy finishes.
+			float flake_mask = clamp(metallic_strength, 0.0, 1.0) * clamp(clearcoat_strength, 0.0, 1.0) * decal_gloss * clamp(1.0 - roughness_val * 1.1, 0.0, 1.0);
+			vec3 fp = floor(world_pos * 180.0 + V * 2.5);
+			float f_raw = fract(sin(dot(fp, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+			vec3 flake_glint = mix(base_col, vec3(1.0), 0.5) * (smoothstep(0.90, 0.995, f_raw) * flake_mask * 0.10 * sun_energy);
+
+			ALBEDO = diff + broad_spec + coat_spec + env_refl + flake_glint;
 		}
 	}
 }

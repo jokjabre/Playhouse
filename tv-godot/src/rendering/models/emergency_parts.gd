@@ -23,7 +23,7 @@ const LIGHTBAR_SPECS: Dictionary = {
 
 const HEADLIGHT_OFFSETS: Dictionary = {
 	"twin-mill": [Vector3(0.20, 0.20, 0.66), Vector3(-0.20, 0.20, 0.66)],
-	"apex-proto": [Vector3(0.20, 0.20, 0.66), Vector3(-0.20, 0.20, 0.66)],
+	"apex-proto": [Vector3(0.20, 0.182, 0.666), Vector3(-0.20, 0.182, 0.666)],
 	"baja-gt": [Vector3(0.20, 0.20, 0.66), Vector3(-0.20, 0.20, 0.66)],
 	"police-cruiser": [Vector3(0.22, 0.23, 0.68), Vector3(-0.22, 0.23, 0.68)],
 	"fire-truck": [Vector3(0.24, 0.26, 0.675), Vector3(-0.24, 0.26, 0.675)],
@@ -340,9 +340,12 @@ class ChassisBuckets extends RefCounted:
 
 
 class LightbarRig extends Node3D:
-	## Collapsed 1-draw-call emergency lightbar rig powered by car_lightbar.gdshader.
+	## Collapsed 1-draw-call emergency lightbar rig powered by car_lightbar.gdshader,
+	## plus an optional batched ground-bounce siren wash via car_siren_glow.gdshader.
 	var _lightbars_mm: MultiMeshInstance3D = null
+	var _siren_glow_mm: MultiMeshInstance3D = null
 	var _shader_mat: ShaderMaterial = null
+	var _siren_glow_mat: ShaderMaterial = null
 	var _all_racer_indices: PackedInt32Array = PackedInt32Array()
 	var _all_anchors: Array[Vector3] = []
 	var _last_lighting_mode: String = ""
@@ -356,6 +359,9 @@ class LightbarRig extends Node3D:
 
 	func get_multimesh_instance() -> MultiMeshInstance3D:
 		return _lightbars_mm
+
+	func get_siren_glow_instance() -> MultiMeshInstance3D:
+		return _siren_glow_mm
 
 	func setup(racers: Array, shared_shader_mat: ShaderMaterial = null) -> void:
 		teardown()
@@ -380,6 +386,7 @@ class LightbarRig extends Node3D:
 		if _shader_mat == null:
 			_shader_mat = ShaderMaterial.new()
 			_shader_mat.shader = CarMaterials.CAR_LIGHTBAR_SHADER
+		_siren_glow_mat = CarMaterials.create_siren_glow_material()
 
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -388,15 +395,27 @@ class LightbarRig extends Node3D:
 		mm.mesh = EmergencyParts._get_shared_lightbar_mesh()
 		mm.instance_count = active_count
 
+		var g_mm := MultiMesh.new()
+		g_mm.transform_format = MultiMesh.TRANSFORM_3D
+		g_mm.use_colors = true
+		g_mm.use_custom_data = true
+		g_mm.mesh = CarChassisCatalog.get_siren_glow_mesh()
+		g_mm.instance_count = active_count
+
 		for k in range(active_count):
 			var spec: Dictionary = specs_list[k]
 			var left_lin: Color = (spec["left"] as Color).srgb_to_linear()
 			var right_lin: Color = (spec["right"] as Color).srgb_to_linear()
 			var phase_norm: float = fposmod(float(k) * 0.29, 1.0)
 			var dbl: float = 1.0 if bool(spec.get("double_pulse", false)) else 0.0
+			var c_col := Color(left_lin.r, left_lin.g, left_lin.b, phase_norm)
+			var d_col := Color(right_lin.r, right_lin.g, right_lin.b, dbl)
 			mm.set_instance_transform(k, _hidden_xf)
-			mm.set_instance_color(k, Color(left_lin.r, left_lin.g, left_lin.b, phase_norm))
-			mm.set_instance_custom_data(k, Color(right_lin.r, right_lin.g, right_lin.b, dbl))
+			mm.set_instance_color(k, c_col)
+			mm.set_instance_custom_data(k, d_col)
+			g_mm.set_instance_transform(k, _hidden_xf)
+			g_mm.set_instance_color(k, c_col)
+			g_mm.set_instance_custom_data(k, d_col)
 
 		_lightbars_mm = MultiMeshInstance3D.new()
 		_lightbars_mm.name = "PackLightbars"
@@ -405,6 +424,14 @@ class LightbarRig extends Node3D:
 		_lightbars_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_lightbars_mm.custom_aabb = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
 		add_child(_lightbars_mm)
+
+		_siren_glow_mm = MultiMeshInstance3D.new()
+		_siren_glow_mm.name = "PackSirenGlow"
+		_siren_glow_mm.multimesh = g_mm
+		_siren_glow_mm.material_override = _siren_glow_mat
+		_siren_glow_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_siren_glow_mm.custom_aabb = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
+		add_child(_siren_glow_mm)
 		_last_lighting_mode = ""
 
 	func update(
@@ -412,38 +439,66 @@ class LightbarRig extends Node3D:
 		body_xforms: Array[Transform3D],
 		visible_flags: PackedByteArray,
 		lighting_mode: String,
-		emergency_lights_enabled: bool
+		emergency_lights_enabled: bool,
+		car_xforms: Array[Transform3D] = [],
+		grounded_flags: PackedByteArray = PackedByteArray()
 	) -> void:
 		if _lightbars_mm == null or _all_racer_indices.is_empty():
 			return
 
+		var glow_int: float = CarMaterials.siren_glow_intensity(lighting_mode)
 		if _shader_mat != null:
 			_shader_mat.set_shader_parameter("strobe_time", elapsed)
-			if lighting_mode != _last_lighting_mode:
-				_last_lighting_mode = lighting_mode
-				var is_dim: bool = lighting_mode == "sunset" or lighting_mode == "night"
+		if _siren_glow_mat != null:
+			_siren_glow_mat.set_shader_parameter("strobe_time", elapsed)
+		if lighting_mode != _last_lighting_mode:
+			_last_lighting_mode = lighting_mode
+			var is_dim: bool = lighting_mode == "sunset" or lighting_mode == "night"
+			if _shader_mat != null:
 				_shader_mat.set_shader_parameter("peak_energy", CarMaterials.lightbar_peak_energy(lighting_mode))
 				_shader_mat.set_shader_parameter("dim_energy", 0.25 if is_dim else 0.35)
-			if emergency_lights_enabled != _last_lights_enabled:
-				_last_lights_enabled = emergency_lights_enabled
-				_shader_mat.set_shader_parameter("lights_enabled", 1.0 if emergency_lights_enabled else 0.0)
+			if _siren_glow_mat != null:
+				_siren_glow_mat.set_shader_parameter("glow_intensity", glow_int)
+		if emergency_lights_enabled != _last_lights_enabled:
+			_last_lights_enabled = emergency_lights_enabled
+			var en_f: float = 1.0 if emergency_lights_enabled else 0.0
+			if _shader_mat != null:
+				_shader_mat.set_shader_parameter("lights_enabled", en_f)
+			if _siren_glow_mat != null:
+				_siren_glow_mat.set_shader_parameter("lights_enabled", en_f)
 
 		var mm := _lightbars_mm.multimesh
+		var g_mm: MultiMesh = _siren_glow_mm.multimesh if _siren_glow_mm != null else null
+		var use_car_xf: bool = not car_xforms.is_empty()
+		var any_glow: bool = false
 		for k in range(_all_racer_indices.size()):
 			var r_idx: int = _all_racer_indices[k]
 			if r_idx >= visible_flags.size() or visible_flags[r_idx] == 0:
 				mm.set_instance_transform(k, _hidden_xf)
+				if g_mm != null:
+					g_mm.set_instance_transform(k, _hidden_xf)
 				continue
 			var body_xf: Transform3D = body_xforms[r_idx]
 			var anc: Vector3 = _all_anchors[k]
 			_scratch_xf.basis = body_xf.basis
 			_scratch_xf.origin = body_xf * anc
 			mm.set_instance_transform(k, _scratch_xf)
+			if g_mm != null:
+				var is_grounded: bool = grounded_flags.is_empty() or (r_idx < grounded_flags.size() and grounded_flags[r_idx] == 1)
+				if emergency_lights_enabled and is_grounded and glow_int > 0.01:
+					g_mm.set_instance_transform(k, car_xforms[r_idx] if (use_car_xf and r_idx < car_xforms.size()) else body_xf)
+					any_glow = true
+				else:
+					g_mm.set_instance_transform(k, _hidden_xf)
+		if _siren_glow_mm != null:
+			_siren_glow_mm.visible = any_glow
 
 	func teardown() -> void:
 		_all_racer_indices.resize(0)
 		_all_anchors.clear()
 		_lightbars_mm = null
+		_siren_glow_mm = null
+		_siren_glow_mat = null
 		_last_lighting_mode = ""
 		_last_lights_enabled = true
 		for child in get_children():
@@ -595,16 +650,24 @@ static func _build_police_cruiser(b: ChassisBuckets) -> Dictionary:
 	b.hardware.add_extruded_zy_profile(cabin_pts, 0.48, 0.018, COL_GLASS)
 	b.paint.add_box(Vector3(0.0, 0.525, -0.05), Vector3(0.51, 0.045, 0.47), Color.WHITE)
 
-	# Heavy front push-bar bumper + side mirrors.
-	b.hardware.add_box(Vector3(0.0, 0.25, 0.72), Vector3(0.42, 0.035, 0.06), COL_DARK_TRIM)
-	b.hardware.add_box(Vector3(0.0, 0.16, 0.72), Vector3(0.42, 0.035, 0.06), COL_DARK_TRIM)
+	# Flared arches, V-angled interceptor push-bar bullbar, A-pillar spotlights, grille, & mirrors.
+	CarChassisCatalog.add_wheel_arch_flares(b.paint, 0.30, false, Color.WHITE)
+	b.hardware.add_box(Vector3(0.0, 0.24, 0.695), Vector3(0.32, 0.078, 0.036), COL_DARK_TRIM)
+	b.hardware.add_box(Vector3(0.0, 0.26, 0.728), Vector3(0.42, 0.034, 0.056), COL_DARK_TRIM)
+	b.hardware.add_box(Vector3(0.0, 0.16, 0.728), Vector3(0.42, 0.034, 0.056), COL_DARK_TRIM)
+	b.hardware.add_box(Vector3(0.0, 0.23, -0.672), Vector3(0.22, 0.048, 0.028), COL_DARK_TRIM)
 	for side in [-1.0, 1.0]:
-		b.hardware.add_box(Vector3(side * 0.17, 0.21, 0.70), Vector3(0.045, 0.17, 0.08), COL_DARK_TRIM)
+		b.hardware.add_box(Vector3(side * 0.17, 0.21, 0.708), Vector3(0.045, 0.175, 0.082), COL_DARK_TRIM)
+		# Headlight wrap guards.
+		b.hardware.add_box(Vector3(side * 0.255, 0.266, 0.712), Vector3(0.11, 0.018, 0.026), COL_DARK_TRIM)
+		# Twin A-pillar chrome searchlight spotlights.
+		b.hardware.add_box(Vector3(side * 0.295, 0.375, 0.26), Vector3(0.024, 0.065, 0.024), COL_DARK_TRIM)
+		b.hardware.add_cylinder(0.030, 0.026, 0.052, 8, COL_CHROME, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(side * 0.312, 0.405, 0.28)))
 		b.paint.add_box(Vector3(side * 0.345, 0.34, 0.18), Vector3(0.055, 0.038, 0.048), Color.WHITE)
 		b.hardware.add_box(Vector3(side * 0.335, 0.28, -0.08), Vector3(0.025, 0.018, 0.068), COL_CHROME)
 
 	b.hardware.add_box(Vector3(0.0, 0.555, -0.04), Vector3(0.44, 0.028, 0.12), COL_DARK_TRIM)
-	b.accent.add_box(Vector3(0.0, 0.345, -0.58), Vector3(0.56, 0.022, 0.09), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
+	b.accent.add_box(Vector3(0.0, 0.348, -0.585), Vector3(0.57, 0.024, 0.095), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
 	return {"y": 0.54, "z": -0.05}
 
 
@@ -619,19 +682,30 @@ static func _build_fire_truck(b: ChassisBuckets) -> Dictionary:
 		b.hardware.add_box(Vector3(side * 0.33, 0.33, -0.38), Vector3(0.025, 0.22, 0.26), COL_CHROME)
 		b.hardware.add_box(Vector3(side * 0.35, 0.49, 0.55), Vector3(0.04, 0.09, 0.04), COL_DARK_TRIM)
 
-	# Chrome grille & bumper.
-	b.hardware.add_box(Vector3(0.0, 0.28, 0.67), Vector3(0.46, 0.16, 0.04), COL_CHROME)
-	b.hardware.add_box(Vector3(0.0, 0.165, 0.68), Vector3(0.68, 0.085, 0.09), COL_CHROME)
+	# Chrome grille, bumper with tow hooks, twin roof air horns, hose reels, deck gun & 9-rung ladder.
+	b.hardware.add_box(Vector3(0.0, 0.28, 0.672), Vector3(0.46, 0.16, 0.04), COL_CHROME)
+	b.hardware.add_box(Vector3(0.0, 0.165, 0.684), Vector3(0.68, 0.088, 0.092), COL_CHROME)
+	var horn_xf := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
+	for side in [-1.0, 1.0]:
+		b.hardware.add_box(Vector3(side * 0.18, 0.165, 0.735), Vector3(0.04, 0.04, 0.03), COL_DARK_TRIM)
+		horn_xf.origin = Vector3(side * 0.20, 0.655, 0.50)
+		b.hardware.add_cylinder(0.018, 0.028, 0.14, 8, COL_CHROME, horn_xf)
+		# Side-mounted hose reels.
+		b.hardware.add_cylinder(0.068, 0.068, 0.046, 10, COL_CHROME, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(side * 0.342, 0.48, -0.10)))
 
-	# Rear rescue box + roof chrome ladder rails & rungs.
+	# Rear rescue box + roof chrome ladder rails & 9 rungs.
 	b.paint.add_box(Vector3(0.0, 0.39, -0.26), Vector3(0.65, 0.42, 0.86), Color.WHITE)
 	for side in [-1.0, 1.0]:
 		b.hardware.add_box(Vector3(side * 0.16, 0.66, -0.18), Vector3(0.04, 0.075, 0.96), COL_CHROME)
-	for i in range(6):
-		var rz: float = -0.58 + (float(i) / 5.0) * 0.80
-		b.hardware.add_box(Vector3(0.0, 0.665, rz), Vector3(0.30, 0.024, 0.026), COL_CHROME)
+	for i in range(9):
+		var rz: float = -0.60 + (float(i) / 8.0) * 0.84
+		b.hardware.add_box(Vector3(0.0, 0.665, rz), Vector3(0.30, 0.022, 0.024), COL_CHROME)
 
-	b.accent.add_box(Vector3(0.0, 0.25, -0.26), Vector3(0.66, 0.055, 0.88), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
+	# Roof deck-gun water turret.
+	b.hardware.add_cylinder(0.048, 0.058, 0.08, 8, COL_CHROME, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.64, 0.14)))
+	b.hardware.add_cylinder(0.024, 0.032, 0.16, 8, COL_CHROME, Transform3D(Basis(Vector3.RIGHT, 1.25), Vector3(0.0, 0.69, 0.18)))
+
+	b.accent.add_box(Vector3(0.0, 0.25, -0.26), Vector3(0.66, 0.055, 0.85), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
 	b.hardware.add_box(Vector3(0.0, 0.64, -0.58), Vector3(0.22, 0.12, 0.16), COL_CHROME)
 	return {"y": 0.64, "z": 0.42}
 
@@ -643,16 +717,22 @@ static func _build_ambulance(b: ChassisBuckets) -> Dictionary:
 	b.hardware.add_box(Vector3.ZERO, Vector3(0.54, 0.21, 0.22), COL_GLASS, glass_xf)
 	b.paint.add_box(Vector3(0.0, 0.56, 0.25), Vector3(0.58, 0.06, 0.26), Color.WHITE)
 
-	# Tall boxy EMS patient module.
+	# Tall boxy EMS patient module + roof AC unit + rear step bumper + slatted grille.
 	b.paint.add_box(Vector3(0.0, 0.425, -0.26), Vector3(0.66, 0.49, 0.82), Color.WHITE)
 	b.accent.add_box(Vector3(0.0, 0.38, -0.26), Vector3(0.675, 0.085, 0.83), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
 	b.accent.add_box(Vector3(0.0, 0.675, -0.26), Vector3(0.44, 0.03, 0.44), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
+	b.hardware.add_box(Vector3(0.0, 0.695, -0.46), Vector3(0.28, 0.048, 0.22), COL_CHROME)
+	b.hardware.add_box(Vector3(0.0, 0.26, 0.672), Vector3(0.38, 0.11, 0.024), COL_DARK_TRIM)
+	for g_idx in range(3):
+		b.hardware.add_box(Vector3(0.0, 0.225 + float(g_idx) * 0.034, 0.684), Vector3(0.34, 0.014, 0.014), COL_CHROME)
 
 	for side in [-1.0, 1.0]:
 		b.hardware.add_box(Vector3(side * 0.15, 0.51, -0.665), Vector3(0.22, 0.16, 0.03), COL_GLASS)
 		b.hardware.add_box(Vector3(side * 0.335, 0.62, -0.26), Vector3(0.025, 0.05, 0.24), COL_DARK_TRIM)
+		b.hardware.add_box(Vector3(side * 0.346, 0.62, -0.26), Vector3(0.014, 0.032, 0.18), COL_CHROME)
 		b.hardware.add_box(Vector3(side * 0.34, 0.44, 0.42), Vector3(0.045, 0.08, 0.035), COL_DARK_TRIM)
-	b.hardware.add_box(Vector3(0.0, 0.17, 0.67), Vector3(0.62, 0.07, 0.08), COL_CHROME)
+	b.hardware.add_box(Vector3(0.0, 0.17, 0.674), Vector3(0.62, 0.07, 0.08), COL_CHROME)
+	b.hardware.add_box(Vector3(0.0, 0.155, -0.685), Vector3(0.66, 0.055, 0.075), COL_CHROME)
 	return {"y": 0.67, "z": -0.24}
 
 
@@ -660,11 +740,18 @@ static func _build_monster_truck(b: ChassisBuckets) -> Dictionary:
 	_add_underbody(b.hardware, 0.11, 0.56)
 	b.hardware.add_box(Vector3(0.0, 0.24, 0.0), Vector3(0.44, 0.10, 0.96), COL_DARK_TRIM)
 
-	# Raised muscular pickup body + cab + open bed.
+	# Raised muscular pickup body + cab + open bed + solid axles + coil-over shocks + vertical stacks.
 	b.paint.add_box(Vector3(0.0, 0.40, 0.0), Vector3(0.64, 0.21, 1.32), Color.WHITE)
 	b.hardware.add_box(Vector3(0.0, 0.58, 0.04), Vector3(0.54, 0.19, 0.44), COL_GLASS)
 	b.paint.add_box(Vector3(0.0, 0.68, 0.04), Vector3(0.57, 0.055, 0.42), Color.WHITE)
 	b.hardware.add_box(Vector3(0.0, 0.505, -0.40), Vector3(0.52, 0.04, 0.42), COL_DARK_TRIM)
+
+	# Solid front/rear axle housings & center differential pumpkins.
+	var axle_xf := Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3.ZERO)
+	for az in [-0.40, 0.41]:
+		axle_xf.origin = Vector3(0.0, 0.225, az)
+		b.hardware.add_cylinder(0.036, 0.036, 0.68, 8, COL_DARK_TRIM, axle_xf)
+		b.hardware.add_box(Vector3(0.0, 0.225, az), Vector3(0.14, 0.13, 0.14), COL_DARK_TRIM)
 
 	var bar_xf := Transform3D.IDENTITY
 	var slant_xf := Transform3D(Basis(Vector3.RIGHT, 0.55), Vector3.ZERO)
@@ -674,9 +761,21 @@ static func _build_monster_truck(b: ChassisBuckets) -> Dictionary:
 		slant_xf.origin = Vector3(side * 0.24, 0.58, -0.34)
 		b.hardware.add_cylinder(0.028, 0.028, 0.26, 8, COL_CHROME, slant_xf)
 		b.hardware.add_box(Vector3(side * 0.35, 0.54, 0.22), Vector3(0.04, 0.06, 0.04), COL_DARK_TRIM)
+		# Vertical chrome exhaust stacks behind cab.
+		bar_xf.origin = Vector3(side * 0.295, 0.58, -0.18)
+		b.hardware.add_cylinder(0.024, 0.024, 0.34, 8, COL_CHROME, bar_xf)
+		# Lifted coil-over shock absorbers (accent colored).
+		for sz in [-0.36, 0.37]:
+			bar_xf.origin = Vector3(side * 0.22, 0.29, sz)
+			b.accent.add_cylinder(0.026, 0.026, 0.18, 6, Color.WHITE, bar_xf, CarChassisCatalog.ACCENT_UV)
+		# Lower 4-link ladder bars.
+		b.hardware.add_box(Vector3(side * 0.18, 0.21, 0.0), Vector3(0.032, 0.032, 0.78), COL_DARK_TRIM)
 
 	var cross_xf := Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.0, 0.72, -0.24))
 	b.hardware.add_cylinder(0.028, 0.028, 0.52, 8, COL_CHROME, cross_xf)
-	b.hardware.add_box(Vector3(0.0, 0.34, 0.67), Vector3(0.58, 0.12, 0.06), COL_CHROME)
-	b.hardware.add_box(Vector3(0.0, 0.54, 0.42), Vector3(0.22, 0.10, 0.22), COL_CHROME)
+	# Front bullbar & skid plate + hood supercharger scoop.
+	b.hardware.add_box(Vector3(0.0, 0.34, 0.676), Vector3(0.58, 0.12, 0.065), COL_CHROME)
+	b.hardware.add_box(Vector3(0.0, 0.26, 0.62), Vector3(0.42, 0.04, 0.18), COL_CHROME)
+	b.hardware.add_box(Vector3(0.0, 0.54, 0.42), Vector3(0.24, 0.11, 0.24), COL_CHROME)
+	b.accent.add_box(Vector3(0.0, 0.58, 0.48), Vector3(0.18, 0.055, 0.14), Color.WHITE, Transform3D.IDENTITY, CarChassisCatalog.ACCENT_UV)
 	return {"y": 0.71, "z": 0.04}

@@ -64,9 +64,9 @@ void fragment() {
 	ALBEDO = base_col;
 	ROUGHNESS = base_rough;
 	METALLIC = 0.03;
-	SPECULAR = clamp(0.32 + spec_strength * 0.22, 0.24, 0.52);
-	CLEARCOAT = clamp(clearcoat_strength * (1.0 - stress * 0.9), 0.0, 0.42);
-	CLEARCOAT_ROUGHNESS = 0.30;
+	SPECULAR = clamp(0.22 + spec_strength * 0.16, 0.18, 0.36);
+	CLEARCOAT = clamp(clearcoat_strength * (1.0 - stress * 0.9), 0.0, 0.22);
+	CLEARCOAT_ROUGHNESS = 0.46;
 	BACKLIGHT = base_col * clamp(backlight_strength, 0.0, 0.25);
 	EMISSION = emission_color * (emission_energy * 0.42);
 }

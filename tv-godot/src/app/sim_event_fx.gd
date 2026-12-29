@@ -4,10 +4,13 @@ class_name SimEventFx extends RefCounted
 
 const TIRE_SMOKE_SLIP_THRESHOLD: float = 0.45
 const TIRE_SMOKE_COOLDOWN_SEC: float = 0.08
+const SLIPSTREAM_COOLDOWN_SEC: float = 0.07
 
 var _spray_emit_timer: float = 0.0
 var _spark_cooldown: float = 0.0
+var _impact_spark_cooldown: float = 0.0
 var _tire_smoke_cooldowns: PackedFloat32Array = PackedFloat32Array()
+var _slipstream_cooldowns: PackedFloat32Array = PackedFloat32Array()
 var _has_emergency_cars: bool = false
 var _dominant_siren_kind: String = "none"
 
@@ -46,12 +49,19 @@ func process_simulation_events(
 	_spray_emit_timer += dt
 	if _spark_cooldown > 0.0:
 		_spark_cooldown = maxf(0.0, _spark_cooldown - dt)
+	if _impact_spark_cooldown > 0.0:
+		_impact_spark_cooldown = maxf(0.0, _impact_spark_cooldown - dt)
 
 	if _tire_smoke_cooldowns.size() < n:
 		var prev_sz: int = _tire_smoke_cooldowns.size()
 		_tire_smoke_cooldowns.resize(n)
 		for k in range(prev_sz, n):
 			_tire_smoke_cooldowns[k] = 0.0
+	if _slipstream_cooldowns.size() < n:
+		var prev_ss: int = _slipstream_cooldowns.size()
+		_slipstream_cooldowns.resize(n)
+		for k in range(prev_ss, n):
+			_slipstream_cooldowns[k] = 0.0
 
 	var emit_spray_tick: bool = _spray_emit_timer >= 0.08
 	if emit_spray_tick:
@@ -63,6 +73,8 @@ func process_simulation_events(
 			continue
 		if _tire_smoke_cooldowns[i] > 0.0:
 			_tire_smoke_cooldowns[i] = maxf(0.0, _tire_smoke_cooldowns[i] - dt)
+		if _slipstream_cooldowns[i] > 0.0:
+			_slipstream_cooldowns[i] = maxf(0.0, _slipstream_cooldowns[i] - dt)
 		var eo: int = i * SimulationStep.EVENT_STRIDE
 		if eo + 5 < ev_count:
 			var land_impact: float = events[eo + 1]
@@ -84,10 +96,14 @@ func process_simulation_events(
 				if environment != null:
 					environment.trigger_surface_impact(r.pos, 1.0)
 			if events[eo + 5] > 0.25 and _spark_cooldown <= 0.0:
-				_spark_cooldown = 0.06
+				_spark_cooldown = 0.055
 				if particle_pool != null:
 					var side_sign: float = 1.0 if r.lateral >= 0.0 else -1.0
-					particle_pool.emit_wall_sparks(r.pos, r.right, side_sign)
+					particle_pool.emit_wall_sparks(r.pos, r.right, side_sign, r.vel)
+		if eo + 8 < ev_count and events[eo + 8] > 0.15 and _impact_spark_cooldown <= 0.0:
+			_impact_spark_cooldown = 0.06
+			if particle_pool != null:
+				particle_pool.emit_impact_sparks(r.pos, r.up, r.vel, events[eo + 8])
 
 		var scrub_val: float = maxf(r.wall_scrub, events[eo + 5] if eo + 5 < ev_count else 0.0)
 		if track_renderer != null and not r.in_ocean and not r.in_water and scrub_val > 0.08:
@@ -98,19 +114,29 @@ func process_simulation_events(
 		if emit_spray_tick and r.in_water and r.speed > 5.0 and particle_pool != null:
 			particle_pool.emit_trough_spray(r.pos, r.vel)
 
+		var want_smoke: bool = (
+			r.slip_intensity > TIRE_SMOKE_SLIP_THRESHOLD
+			or r.spin_out_timer > 0.05
+			or (r.brake_intensity > 0.65 and r.speed > 14.0)
+		)
+		if not r.airborne and not r.in_ocean and not r.in_water and want_smoke and _tire_smoke_cooldowns[i] <= 0.0:
+			_tire_smoke_cooldowns[i] = TIRE_SMOKE_COOLDOWN_SEC
+			if particle_pool != null:
+				var smoke_int: float = maxf(r.slip_intensity, 0.9 if r.spin_out_timer > 0.05 else 0.65)
+				particle_pool.emit_tire_smoke(r.pos, r.forward, r.right, r.up, r.vel, smoke_int)
+		r.prev_slip_intensity = r.slip_intensity
+
 		if (
 			not r.airborne
 			and not r.in_ocean
 			and not r.in_water
-			and r.slip_intensity > TIRE_SMOKE_SLIP_THRESHOLD
-			and _tire_smoke_cooldowns[i] <= 0.0
+			and r.speed > 16.0
+			and (r.drafting or r.draft_slingshot_timer > 0.0)
+			and _slipstream_cooldowns[i] <= 0.0
 		):
-			_tire_smoke_cooldowns[i] = TIRE_SMOKE_COOLDOWN_SEC
-			var _slip_onset: bool = r.prev_slip_intensity <= TIRE_SMOKE_SLIP_THRESHOLD
-			# Slice 3 hook: emit rear-tire smoke here (actual particle rendering lands in Slice 3).
-			# if particle_pool != null:
-			# 	particle_pool.emit_tire_smoke(r.pos, r.forward, r.right, r.up, r.slip_intensity)
-		r.prev_slip_intensity = r.slip_intensity
+			_slipstream_cooldowns[i] = SLIPSTREAM_COOLDOWN_SEC
+			if particle_pool != null:
+				particle_pool.emit_slipstream_ribbon(r.pos, r.forward, r.right, r.up, r.speed, r.draft_slingshot_timer > 0.0)
 
 
 func update_audio_continuous(

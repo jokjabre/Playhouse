@@ -21,6 +21,7 @@ var _sky_dome: SkyDome = null
 var _key_light: DirectionalLight3D = null
 var _fill_light: DirectionalLight3D = null
 var _rim_light: DirectionalLight3D = null
+var _use_ibl: bool = false
 var _lighting_mode: String = "day"
 var _last_orbit_yaw: float = 0.62
 var _last_transition_nonce: int = 0
@@ -114,10 +115,12 @@ func setup_showroom(
 	_sky_dome.update_position(Vector3.ZERO)
 	add_child(_sky_dome)
 
+	_use_ibl = quality_profile != null and quality_profile.ibl_enabled
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.sky = null
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = quality_profile == null or quality_profile.glow_enabled
 	env.glow_intensity = 0.35
@@ -157,6 +160,35 @@ func apply_lighting(lighting_mode: String) -> void:
 		return
 
 	var env := _world_env.environment
+	if _use_ibl:
+		var sky_res: Sky = env.sky
+		if sky_res == null:
+			sky_res = Sky.new()
+		var p_sky := sky_res.sky_material as ProceduralSkyMaterial
+		if p_sky == null:
+			p_sky = ProceduralSkyMaterial.new()
+			sky_res.sky_material = p_sky
+		if _lighting_mode == "night":
+			p_sky.sky_top_color = Color(0.05, 0.07, 0.14)
+			p_sky.sky_horizon_color = Color(0.14, 0.18, 0.30)
+			p_sky.ground_bottom_color = Color(0.03, 0.04, 0.06)
+			p_sky.ground_horizon_color = Color(0.08, 0.11, 0.18)
+			p_sky.sky_energy_multiplier = 0.85
+		else:
+			p_sky.sky_top_color = Color(0.76, 0.82, 0.90)
+			p_sky.sky_horizon_color = Color(0.92, 0.94, 0.98)
+			p_sky.ground_bottom_color = Color(0.18, 0.21, 0.26)
+			p_sky.ground_horizon_color = Color(0.42, 0.46, 0.54)
+			p_sky.sky_energy_multiplier = 1.05
+		env.sky = sky_res
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		env.ambient_light_sky_contribution = 0.72
+	else:
+		env.sky = null
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+
 	if _lighting_mode == "night":
 		var horizon := Color(0.075, 0.095, 0.165)
 		env.background_color = horizon

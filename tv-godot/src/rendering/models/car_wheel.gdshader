@@ -123,11 +123,21 @@ void fragment() {
 			spoke_mask = 1.0 - hole_ring * holes * 0.85;
 		}
 
-		float face_metal = clamp(max(spoke_mask, max(outer_lip, center_hub)), 0.0, 1.0);
+		// Lug-nut ring around center hub.
+		float lug_r = 1.0 - smoothstep(0.028, 0.052, abs(r - 0.26));
+		float lug_ang = smoothstep(0.76, 0.94, cos(ang * 5.0));
+		float lug_mask = lug_r * lug_ang;
+
+		float face_metal = clamp(max(spoke_mask, max(outer_lip, max(center_hub, lug_mask))), 0.0, 1.0);
 		float dish_ao = mix(0.62, 1.0, smoothstep(0.20, 0.92, r));
-		vec3 rotor_col = vec3(0.03, 0.035, 0.048);
-		rim_shade = mix(rotor_col, rim_col * dish_ao, face_metal);
-		rim_metal = face_metal;
+		float rotor_ring = smoothstep(0.32, 0.36, r) * (1.0 - smoothstep(0.72, 0.78, r));
+		vec3 rotor_col = mix(vec3(0.03, 0.035, 0.048), vec3(0.14, 0.15, 0.18), rotor_ring);
+		float caliper_arc = rotor_ring * smoothstep(0.70, 0.88, cos(ang - 0.55));
+		vec3 caliper_col = (style == 1) ? vec3(0.88, 0.58, 0.08) : vec3(0.82, 0.10, 0.10);
+		vec3 backing_col = mix(rotor_col, caliper_col, caliper_arc * 0.85);
+		vec3 spoke_col = mix(rim_col * dish_ao, vec3(0.92, 0.94, 0.98), lug_mask * 0.45);
+		rim_shade = mix(backing_col, spoke_col, face_metal);
+		rim_metal = mix(mix(0.45, 0.15, caliper_arc), 1.0, face_metal);
 	}
 
 	vec3 base_col = mix(tire_col, rim_shade, is_rim);

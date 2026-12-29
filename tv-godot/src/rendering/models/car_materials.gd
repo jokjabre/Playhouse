@@ -3,9 +3,13 @@ class_name CarMaterials extends RefCounted
 ## for CarMeshBuilder's unified single-pass pack renderer.
 
 const CAR_PAINT_SHADER: Shader = preload("res://src/rendering/models/car_paint.gdshader")
+const CAR_PAINT_LIT_SHADER: Shader = preload("res://src/rendering/models/car_paint_lit.gdshader")
 const CAR_WHEEL_SHADER: Shader = preload("res://src/rendering/models/car_wheel.gdshader")
+const CAR_WHEEL_LIT_SHADER: Shader = preload("res://src/rendering/models/car_wheel_lit.gdshader")
 const CAR_LIGHTBAR_SHADER: Shader = preload("res://src/rendering/models/car_lightbar.gdshader")
 const CAR_FLAME_SHADER: Shader = preload("res://src/rendering/models/car_flame.gdshader")
+const CAR_LIGHT_POOL_SHADER: Shader = preload("res://src/rendering/models/car_light_pool.gdshader")
+const CAR_SIREN_GLOW_SHADER: Shader = preload("res://src/rendering/models/car_siren_glow.gdshader")
 
 ## Unified chassis vertex material IDs stored in Mesh.ARRAY_TEX_UV2.x.
 const MAT_PAINT: float = 0.0
@@ -59,6 +63,24 @@ static func bind_shared_textures(
 		paint_shader_mat.set_shader_parameter("livery_color_atlas", CarLiveryAtlas.get_livery_color_atlas())
 	if wheel_shader_mat != null:
 		wheel_shader_mat.set_shader_parameter("matcap_tex", matcap)
+
+
+static func set_pbr_car_mode(
+	paint_shader_mat: ShaderMaterial,
+	wheel_shader_mat: ShaderMaterial,
+	enabled: bool
+) -> void:
+	var target_paint: Shader = CAR_PAINT_LIT_SHADER if enabled else CAR_PAINT_SHADER
+	var target_wheel: Shader = CAR_WHEEL_LIT_SHADER if enabled else CAR_WHEEL_SHADER
+	var rebound: bool = false
+	if paint_shader_mat != null and paint_shader_mat.shader != target_paint:
+		paint_shader_mat.shader = target_paint
+		rebound = true
+	if wheel_shader_mat != null and wheel_shader_mat.shader != target_wheel:
+		wheel_shader_mat.shader = target_wheel
+		rebound = true
+	if rebound:
+		bind_shared_textures(paint_shader_mat, wheel_shader_mat)
 
 
 static func set_exact_window_tint(
@@ -136,9 +158,9 @@ static func sync_stylized_shader_materials(
 
 static func headlight_emission_energy(lighting_mode: String) -> float:
 	if lighting_mode == "night":
-		return 3.8
+		return 2.65
 	if lighting_mode == "sunset":
-		return 2.7
+		return 2.2
 	return 1.25
 
 
@@ -152,6 +174,36 @@ static func lightbar_peak_energy(lighting_mode: String) -> float:
 	if lighting_mode == "sunset":
 		return 4.0
 	return 2.2
+
+
+static func headlight_pool_intensity(lighting_mode: String) -> float:
+	if lighting_mode == "night":
+		return 0.62
+	if lighting_mode == "sunset":
+		return 0.24
+	return 0.0
+
+
+static func siren_glow_intensity(lighting_mode: String) -> float:
+	if lighting_mode == "night":
+		return 0.78
+	if lighting_mode == "sunset":
+		return 0.38
+	return 0.18
+
+
+static func create_light_pool_material() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = CAR_LIGHT_POOL_SHADER
+	mat.render_priority = 1
+	return mat
+
+
+static func create_siren_glow_material() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = CAR_SIREN_GLOW_SHADER
+	mat.render_priority = 1
+	return mat
 
 
 static func create_flame_material() -> ShaderMaterial:

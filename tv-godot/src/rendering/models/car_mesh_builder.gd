@@ -20,7 +20,8 @@ const HIDDEN_FLAME: int = 2
 const HIDDEN_CONTACT: int = 4
 const HIDDEN_PROXY: int = 8
 const HIDDEN_BODY: int = 16
-const HIDDEN_ALL: int = 31
+const HIDDEN_HEADLIGHT: int = 32
+const HIDDEN_ALL: int = 63
 const INV_TAU: float = 1.0 / TAU
 
 
@@ -34,6 +35,7 @@ var _chassis_batches: Array[_ChassisBatch] = []
 var _wheels_mm: MultiMeshInstance3D = null
 var _flames_mm: MultiMeshInstance3D = null
 var _contact_shadows_mm: MultiMeshInstance3D = null
+var _headlight_cones_mm: MultiMeshInstance3D = null
 var _shadow_proxy_mm: MultiMeshInstance3D = null
 var _lightbar_rig: EmergencyParts.LightbarRig = null
 
@@ -41,6 +43,7 @@ var _paint_shader_mat: ShaderMaterial = null
 var _wheel_shader_mat: ShaderMaterial = null
 var _lightbar_shader_mat: ShaderMaterial = null
 var _flame_mat: ShaderMaterial = null
+var _light_pool_mat: ShaderMaterial = null
 var _contact_shadow_mat: StandardMaterial3D = null
 
 var _quality_profile: RenderQualityProfile = null
@@ -60,15 +63,21 @@ var _racer_braking_dirty: PackedByteArray = PackedByteArray()
 var _car_xforms: Array[Transform3D] = []
 var _body_xforms: Array[Transform3D] = []
 var _visible_flags: PackedByteArray = PackedByteArray()
+var _grounded_flags: PackedByteArray = PackedByteArray()
 var _slot_hidden: PackedByteArray = PackedByteArray()
 var _racer_style_r: PackedFloat32Array = PackedFloat32Array()
+var _racer_hl_y_offset: PackedFloat32Array = PackedFloat32Array()
 var _susp_offsets: PackedFloat32Array = PackedFloat32Array()
+var _susp_pitch: PackedFloat32Array = PackedFloat32Array()
+var _susp_roll: PackedFloat32Array = PackedFloat32Array()
 var _wheel_spins: PackedFloat32Array = PackedFloat32Array()
 var _last_wheel_spins: PackedFloat32Array = PackedFloat32Array()
 
 var _hidden_xf: Transform3D = Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3(0.0, -500.0, 0.0))
 var _scratch_basis_curr: Basis = Basis.IDENTITY
 var _scratch_basis_prev: Basis = Basis.IDENTITY
+var _scratch_steer_basis: Basis = Basis.IDENTITY
+var _scratch_susp_basis: Basis = Basis.IDENTITY
 var _scratch_quat_curr: Quaternion = Quaternion.IDENTITY
 var _scratch_quat_prev: Quaternion = Quaternion.IDENTITY
 var _scratch_quat_interp: Quaternion = Quaternion.IDENTITY
@@ -174,6 +183,8 @@ func setup_pack(
 		var cid: String = custom.chassis if (cat != null and cat.has_chassis(custom.chassis)) else "apex-proto"
 		_racer_chassis[i] = cid
 		_racer_is_monster[i] = 1 if cid == "monster-truck" else 0
+		var hl_pair: Array = EmergencyParts.get_headlight_offsets(cid)
+		_racer_hl_y_offset[i] = ((hl_pair[0] as Vector3).y - 0.20) if not hl_pair.is_empty() else 0.0
 		var paint_lin: Color = Color.from_string(custom.paint_hex, Color("#E87A3E")).srgb_to_linear()
 		_racer_paint_lin[i] = Color(paint_lin.r, paint_lin.g, paint_lin.b, 0.0)
 		_racer_braking[i] = 0
@@ -235,6 +246,10 @@ func setup_pack(
 	for i in range(_racer_count):
 		_flames_mm.multimesh.set_instance_custom_data(i, Color(float(i) / 32.0, 0.0, 0.0, 0.0))
 	_contact_shadows_mm = _create_pack_multimesh("PackContactShadows", CarChassisCatalog.get_shadow_disc_mesh(), _contact_shadow_mat, _racer_count, false)
+	_headlight_cones_mm = _create_pack_multimesh("PackHeadlightCones", CarChassisCatalog.get_headlight_beam_mesh(), _light_pool_mat, _racer_count, true)
+	for i in range(_racer_count):
+		_headlight_cones_mm.multimesh.set_instance_color(i, Color.WHITE)
+	_headlight_cones_mm.visible = false
 
 	_shadow_proxy_mm = _create_pack_multimesh("PackShadowProxy", CarChassisCatalog.get_shadow_proxy_mesh(), null, _racer_count, false)
 	_shadow_proxy_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
@@ -254,7 +269,9 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 	_quality_profile = profile
 	var allow_cc: bool = profile == null or profile.clearcoat_enabled
 	var allow_shadows: bool = profile != null and profile.shadows_enabled
+	var use_pbr: bool = profile != null and profile.pbr_cars_enabled
 	var ultra_pol: bool = profile != null and profile.rich_shading_enabled and profile.env_detail_level >= 3
+	CarMaterials.set_pbr_car_mode(_paint_shader_mat, _wheel_shader_mat, use_pbr)
 	CarMaterials.sync_stylized_shader_materials(
 		_paint_shader_mat,
 		_wheel_shader_mat,
@@ -264,8 +281,22 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 		allow_cc,
 		ultra_pol
 	)
+	var body_cast: GeometryInstance3D.ShadowCastingSetting = (
+		GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if (allow_shadows and use_pbr)
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	)
+	for cb in _chassis_batches:
+		if cb.multimesh_inst != null:
+			cb.multimesh_inst.cast_shadow = body_cast
+	if _wheels_mm != null:
+		_wheels_mm.cast_shadow = (
+			GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			if (allow_shadows and use_pbr and profile != null and profile.env_detail_level >= 3)
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		)
 	if _shadow_proxy_mm != null:
-		_shadow_proxy_mm.visible = allow_shadows
+		_shadow_proxy_mm.visible = allow_shadows and not use_pbr
 
 
 func apply_visuals(visuals: SceneTypes.VisualsConfigData, lighting_mode: String = "day") -> void:
@@ -331,19 +362,28 @@ func update_pack(
 	var wheel_mm := _wheels_mm.multimesh
 	var flame_mm := _flames_mm.multimesh
 	var shadow_mm := _contact_shadows_mm.multimesh
+	var hl_mm: MultiMesh = _headlight_cones_mm.multimesh if _headlight_cones_mm != null else null
+	var hl_int: float = CarMaterials.headlight_pool_intensity(lighting_mode)
+	if _light_pool_mat != null:
+		_light_pool_mat.set_shader_parameter("pool_intensity", hl_int)
+	var use_hl_cones: bool = hl_mm != null and hl_int > 0.01
 	var proxy_active: bool = _shadow_proxy_mm != null and _shadow_proxy_mm.visible
 	var proxy_mm: MultiMesh = _shadow_proxy_mm.multimesh if proxy_active else null
 	var any_flame: bool = false
 	var any_contact_shadow: bool = false
+	var any_hl_cone: bool = false
 
 	for i in range(active_count):
 		var r := racers[i] as StartingGrid.GridRacerState
 		if r == null or r.hidden_for_respawn:
 			_visible_flags[i] = 0
-			_hide_shared_slots(i, wheel_mm, flame_mm, shadow_mm, proxy_mm)
+			_grounded_flags[i] = 0
+			_hide_shared_slots(i, wheel_mm, flame_mm, shadow_mm, proxy_mm, hl_mm)
 			continue
 
 		_visible_flags[i] = 1
+		var is_grounded: bool = not r.airborne and not r.in_ocean and not r.in_water and not r.respawning
+		_grounded_flags[i] = 1 if is_grounded else 0
 		var pos: Vector3 = r.pos
 		var w_spin: float = r.wheel_spin
 
@@ -398,23 +438,38 @@ func update_pack(
 		)
 		_susp_offsets[i] = lerpf(_susp_offsets[i], target_squat, susp_blend)
 
-		_scratch_body_xf.basis = _scratch_car_xf.basis
-		_scratch_body_xf.origin = _scratch_car_xf * Vector3(0.0, _susp_offsets[i], 0.0)
-		_body_xforms[i] = _scratch_body_xf
-
 		var is_monster: bool = _racer_is_monster[i] == 1
+		var is_tall: bool = is_monster or _racer_chassis[i] == "santa-camper"
 		var w_mult: float = 1.38 if is_monster else 1.0
 		var front_y: float = 0.225 if is_monster else 0.165
 		var rear_y: float = 0.235 if is_monster else 0.180
 		var h_flags: int = _slot_hidden[i]
 
-		# Track braking flag for unified taillight HDR glow (written only on state transition).
-		var braking_now: int = 1 if (r.just_landed_impact > 0.1 or r.g_force > 2.2) else 0
-		if _racer_braking[i] != braking_now:
-			_racer_braking[i] = braking_now
+		# Dynamic suspension squat/dive (pitch) & cornering body roll (kept planted on wheels).
+		var target_pitch: float = 0.0
+		var target_roll: float = 0.0
+		if is_grounded:
+			var roll_mult: float = 1.45 if is_tall else 1.0
+			target_pitch = r.brake_intensity * 0.048 - r.throttle_intensity * 0.022 - (0.024 if r.draft_slingshot_timer > 0.0 else 0.0)
+			target_roll = clampf(-r.steer_visual_angle * 0.13 - r.lateral_vel * 0.010, -0.095, 0.095) * roll_mult
+		_susp_pitch[i] = lerpf(_susp_pitch[i], target_pitch, susp_blend)
+		_susp_roll[i] = lerpf(_susp_roll[i], target_roll, susp_blend)
+		if absf(_susp_pitch[i]) > 0.0005 or absf(_susp_roll[i]) > 0.0005:
+			_scratch_susp_basis = Basis.from_euler(Vector3(_susp_pitch[i], 0.0, _susp_roll[i]), EULER_ORDER_YXZ)
+			_scratch_body_xf.basis = _scratch_car_xf.basis * _scratch_susp_basis
+		else:
+			_scratch_body_xf.basis = _scratch_car_xf.basis
+		_scratch_body_xf.origin = _scratch_car_xf * Vector3(0.0, _susp_offsets[i], 0.0)
+		_body_xforms[i] = _scratch_body_xf
+
+		# Real continuous brake light intensity (quantized 0..10 to minimize instance-color uploads).
+		var brake_val: float = clampf(maxf(r.brake_intensity, 0.85 if r.just_landed_impact > 0.15 else 0.0), 0.0, 1.0)
+		var brake_q: int = roundi(brake_val * 10.0)
+		if _racer_braking[i] != brake_q:
+			_racer_braking[i] = brake_q
 			_racer_braking_dirty[i] = 1
 			var pc: Color = _racer_paint_lin[i]
-			_racer_paint_lin[i] = Color(pc.r, pc.g, pc.b, 1.0 if braking_now == 1 else 0.0)
+			_racer_paint_lin[i] = Color(pc.r, pc.g, pc.b, float(brake_q) * 0.1)
 
 		# Update shadow caster proxy only when directional shadows are active.
 		if proxy_mm != null:
@@ -447,6 +502,17 @@ func update_pack(
 			flame_mm.set_instance_transform(i, _hidden_xf)
 			h_flags |= HIDDEN_FLAME
 
+		# Update twin volumetric 3D headlight cones anchored directly to car body & lens height.
+		if use_hl_cones and not r.in_ocean and not r.in_water and not r.respawning:
+			_scratch_sub_xf.basis = _scratch_body_xf.basis
+			_scratch_sub_xf.origin = _scratch_body_xf * Vector3(0.0, _racer_hl_y_offset[i], 0.0)
+			hl_mm.set_instance_transform(i, _scratch_sub_xf)
+			h_flags &= ~HIDDEN_HEADLIGHT
+			any_hl_cone = true
+		elif hl_mm != null and (h_flags & HIDDEN_HEADLIGHT) == 0:
+			hl_mm.set_instance_transform(i, _hidden_xf)
+			h_flags |= HIDDEN_HEADLIGHT
+
 		# Update all 4 wheels in-place inside single 4*N MultiMeshInstance3D (spin runs in car_wheel.gdshader).
 		var f_scale: float = 1.0 * w_mult
 		var r_scale: float = 1.08 * w_mult
@@ -454,14 +520,20 @@ func update_pack(
 		var r_x: float = WHEEL_HALF_TRACK_X * r_scale
 		var car_b: Basis = _scratch_car_xf.basis
 		var base_w: int = i * 4
+		var steer_ang: float = clampf(r.steer_visual_angle, -0.45, 0.45) if is_grounded else 0.0
+		if absf(steer_ang) > 0.002:
+			# Local +X is -r.right (left), +Z is forward -> positive right-turn steers around +Y by -steer_ang.
+			_scratch_steer_basis = car_b * Basis(Vector3.UP, -steer_ang)
+		else:
+			_scratch_steer_basis = car_b
 
 		# 0: Front-Left (+X)
-		_scratch_sub_xf.basis = _scale_basis_local(car_b, Vector3(f_scale, f_scale, f_scale))
+		_scratch_sub_xf.basis = _scale_basis_local(_scratch_steer_basis, Vector3(f_scale, f_scale, f_scale))
 		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(f_x, front_y, WHEEL_FRONT_Z)
 		wheel_mm.set_instance_transform(base_w, _scratch_sub_xf)
 
 		# 1: Front-Right (-X, flipped around Y so rim face faces outward)
-		_scratch_sub_xf.basis = _scale_flipped_basis_local(car_b, f_scale)
+		_scratch_sub_xf.basis = _scale_flipped_basis_local(_scratch_steer_basis, f_scale)
 		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(-f_x, front_y, WHEEL_FRONT_Z)
 		wheel_mm.set_instance_transform(base_w + 1, _scratch_sub_xf)
 
@@ -490,10 +562,13 @@ func update_pack(
 	# Hide any trailing unused slots if active_count < _racer_count.
 	for i in range(active_count, _racer_count):
 		_visible_flags[i] = 0
-		_hide_shared_slots(i, wheel_mm, flame_mm, shadow_mm, proxy_mm)
+		_grounded_flags[i] = 0
+		_hide_shared_slots(i, wheel_mm, flame_mm, shadow_mm, proxy_mm, hl_mm)
 
 	_flames_mm.visible = any_flame
 	_contact_shadows_mm.visible = any_contact_shadow
+	if _headlight_cones_mm != null:
+		_headlight_cones_mm.visible = any_hl_cone
 
 	# Update unified per-chassis body batches (1 transform write per car instead of 5!).
 	for bi in range(_chassis_batches.size()):
@@ -513,7 +588,7 @@ func update_pack(
 				_racer_braking_dirty[r_idx] = 0
 
 	if _lightbar_rig != null:
-		_lightbar_rig.update(elapsed_visual, _body_xforms, _visible_flags, lighting_mode, emergency_lights_enabled)
+		_lightbar_rig.update(elapsed_visual, _body_xforms, _visible_flags, lighting_mode, emergency_lights_enabled, _car_xforms, _grounded_flags)
 
 
 func teardown() -> void:
@@ -521,6 +596,7 @@ func teardown() -> void:
 	_wheels_mm = null
 	_flames_mm = null
 	_contact_shadows_mm = null
+	_headlight_cones_mm = null
 	_shadow_proxy_mm = null
 	_lightbar_rig = null
 	_racer_count = 0
@@ -540,7 +616,8 @@ func _hide_shared_slots(
 	wheel_mm: MultiMesh,
 	flame_mm: MultiMesh,
 	shadow_mm: MultiMesh,
-	proxy_mm: MultiMesh
+	proxy_mm: MultiMesh,
+	hl_mm: MultiMesh = null
 ) -> void:
 	var h_flags: int = _slot_hidden[i]
 	if (h_flags & HIDDEN_WHEEL) == 0:
@@ -554,6 +631,9 @@ func _hide_shared_slots(
 	if (h_flags & HIDDEN_CONTACT) == 0:
 		shadow_mm.set_instance_transform(i, _hidden_xf)
 		h_flags |= HIDDEN_CONTACT
+	if hl_mm != null and (h_flags & HIDDEN_HEADLIGHT) == 0:
+		hl_mm.set_instance_transform(i, _hidden_xf)
+		h_flags |= HIDDEN_HEADLIGHT
 	if proxy_mm != null and (h_flags & HIDDEN_PROXY) == 0:
 		proxy_mm.set_instance_transform(i, _hidden_xf)
 		h_flags |= HIDDEN_PROXY
@@ -569,9 +649,13 @@ func _allocate_frame_buffers(count: int) -> void:
 	_car_xforms.resize(count)
 	_body_xforms.resize(count)
 	_visible_flags.resize(count)
+	_grounded_flags.resize(count)
 	_slot_hidden.resize(count)
 	_racer_style_r.resize(count)
+	_racer_hl_y_offset.resize(count)
 	_susp_offsets.resize(count)
+	_susp_pitch.resize(count)
+	_susp_roll.resize(count)
 	_wheel_spins.resize(count)
 	_last_wheel_spins.resize(count)
 	for i in range(count):
@@ -581,9 +665,13 @@ func _allocate_frame_buffers(count: int) -> void:
 		_racer_braking[i] = 0
 		_racer_braking_dirty[i] = 0
 		_visible_flags[i] = 0
+		_grounded_flags[i] = 0
 		_slot_hidden[i] = HIDDEN_ALL
 		_racer_style_r[i] = 0.0
+		_racer_hl_y_offset[i] = 0.0
 		_susp_offsets[i] = 0.0
+		_susp_pitch[i] = 0.0
+		_susp_roll[i] = 0.0
 		_wheel_spins[i] = 0.0
 		_last_wheel_spins[i] = -999.0
 
@@ -594,6 +682,9 @@ func _ensure_shared_materials(visuals: SceneTypes.VisualsConfigData, lighting_mo
 
 	if _flame_mat == null:
 		_flame_mat = CarMaterials.create_flame_material()
+
+	if _light_pool_mat == null:
+		_light_pool_mat = CarMaterials.create_light_pool_material()
 
 	if _contact_shadow_mat == null:
 		_contact_shadow_mat = CarMaterials.create_contact_shadow_material()

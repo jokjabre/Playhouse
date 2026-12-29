@@ -8,6 +8,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_santa_camper_chassis_mesh(assert_fn)
 	_test_world_prop_shader_and_cutout_include(assert_fn)
 	_test_track_provider_registry_and_prop_gating(assert_fn)
+	_test_slice3_cars_and_vfx(assert_fn)
 
 
 func _test_track_tex_cache_lru(assert_fn: Callable) -> void:
@@ -347,5 +348,73 @@ func _test_track_provider_registry_and_prop_gating(assert_fn: Callable) -> void:
 		"Non-open-water blueprint omits foam and buoy prop layers"
 	)
 	provider.dispose()
+
+
+func _test_slice3_cars_and_vfx(assert_fn: Callable) -> void:
+	var new_shaders: Array[Shader] = [
+		CarMaterials.CAR_PAINT_LIT_SHADER,
+		CarMaterials.CAR_WHEEL_LIT_SHADER,
+		CarMaterials.CAR_LIGHT_POOL_SHADER,
+		CarMaterials.CAR_SIREN_GLOW_SHADER,
+		ParticlePool.PARTICLE_ADDITIVE_SHADER,
+		ParticlePool.PARTICLE_SOFT_SHADER,
+	]
+	for sh in new_shaders:
+		assert_fn.call(sh != null, "Slice 3 shader loads cleanly")
+		if sh != null:
+			assert_fn.call(not sh.code.contains("uniform int "), "Slice 3 shader avoids int uniforms (ANGLE safe)")
+	assert_fn.call(not CarMaterials.CAR_PAINT_LIT_SHADER.code.contains("render_mode unshaded"), "car_paint_lit.gdshader is lit PBR")
+	assert_fn.call(not CarMaterials.CAR_WHEEL_LIT_SHADER.code.contains("render_mode unshaded"), "car_wheel_lit.gdshader is lit PBR")
+
+	# All 8 catalog chassis build clean single-surface meshes with paint/headlight/taillight tags.
+	var cat := SceneCatalogLoader.load_catalog()
+	var chassis_ids := cat.get_chassis_ids()
+	assert_fn.call(chassis_ids.size() >= 8, "Catalog defines at least 8 chassis")
+	for cid in chassis_ids:
+		var cm := CarChassisCatalog.get_or_build_chassis_meshes(str(cid))
+		assert_fn.call(cm != null and cm.paint_mesh != null and cm.paint_mesh.get_surface_count() == 1, "%s builds 1-surface ArrayMesh" % cid)
+		var arr: Array = cm.paint_mesh.surface_get_arrays(0)
+		var uv2s: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV2]
+		var has_p := false
+		var has_hl := false
+		var has_tl := false
+		for uv2 in uv2s:
+			var m := int(roundf(uv2.x))
+			if m == int(CarMaterials.MAT_PAINT): has_p = true
+			elif m == int(CarMaterials.MAT_HEADLIGHT): has_hl = true
+			elif m == int(CarMaterials.MAT_TAILLIGHT): has_tl = true
+		assert_fn.call(has_p and has_hl and has_tl, "%s has paint, headlight & taillight tags" % cid)
+
+	# PBR toggle switches shaders & preserves exact window tint override.
+	var builder := CarMeshBuilder.new()
+	var player := _make_racer("p-s3", true, "apex-proto", "rally-stripes")
+	builder.setup_pack([player], SceneTypes.VisualsConfigData.new(), "night")
+	builder.set_exact_window_tint(true, Color("#0C3B78"))
+	var pbr_prof := RenderQualityProfile.for_level(RenderQualityProfile.LEVEL_ULTRA)
+	pbr_prof.pbr_cars_enabled = true
+	builder.apply_quality_profile(pbr_prof)
+	assert_fn.call(builder._paint_shader_mat.shader == CarMaterials.CAR_PAINT_LIT_SHADER, "pbr_cars_enabled=true activates car_paint_lit.gdshader")
+	assert_fn.call(builder._wheel_shader_mat.shader == CarMaterials.CAR_WHEEL_LIT_SHADER, "pbr_cars_enabled=true activates car_wheel_lit.gdshader")
+	assert_fn.call(is_equal_approx(float(builder._paint_shader_mat.get_shader_parameter("use_exact_window_tint")), 1.0), "PBR swap preserves exact window tint")
+	var low_prof := RenderQualityProfile.for_level(RenderQualityProfile.LEVEL_PERFORMANCE)
+	builder.apply_quality_profile(low_prof)
+	assert_fn.call(builder._paint_shader_mat.shader == CarMaterials.CAR_PAINT_SHADER, "pbr_cars_enabled=false restores car_paint.gdshader")
+	assert_fn.call(builder._wheel_shader_mat.shader == CarMaterials.CAR_WHEEL_SHADER, "pbr_cars_enabled=false restores car_wheel.gdshader")
+	builder.teardown()
+	builder.free()
+
+	# 3-layer ParticlePool emits and auto-clears cleanly.
+	var pool := ParticlePool.new()
+	pool.emit_spark(Vector3.ZERO, Vector3.UP, Vector3(0.0, 0.0, 20.0))
+	pool.emit_impact_sparks(Vector3.ZERO, Vector3.UP, Vector3.ZERO, 1.0)
+	pool.emit_tire_smoke(Vector3.ZERO, Vector3.FORWARD, Vector3.RIGHT, Vector3.UP, Vector3(0.0, 0.0, 15.0), 1.0)
+	pool.emit_slipstream_ribbon(Vector3.ZERO, Vector3.FORWARD, Vector3.RIGHT, Vector3.UP, 28.0, true)
+	pool.emit_splash(Vector3.ZERO, 1.0)
+	pool.emit_landing_dust(Vector3.ZERO, Vector3.UP, Vector3.RIGHT, 1.0)
+	assert_fn.call(pool.get_active_count() > 30, "3-layer ParticlePool tracks emitted particles across all layers")
+	pool.step(2.5)
+	assert_fn.call(pool.get_active_count() == 0, "ParticlePool auto-clears expired particles across all layers")
+	pool.free()
+
 
 

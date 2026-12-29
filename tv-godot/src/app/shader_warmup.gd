@@ -26,9 +26,25 @@ func start(camera: Camera3D) -> void:
 	_add_warmup_multimesh(root, tiny_quad, paint_mat, true, true)
 	_add_warmup_multimesh(root, tiny_quad, wheel_mat, true, true)
 
+	var paint_lit_mat := ShaderMaterial.new()
+	paint_lit_mat.shader = CarMaterials.CAR_PAINT_LIT_SHADER
+	var wheel_lit_mat := ShaderMaterial.new()
+	wheel_lit_mat.shader = CarMaterials.CAR_WHEEL_LIT_SHADER
+	CarMaterials.bind_shared_textures(paint_lit_mat, wheel_lit_mat)
+	_add_warmup_multimesh(root, tiny_quad, paint_lit_mat, true, true)
+	_add_warmup_multimesh(root, tiny_quad, wheel_lit_mat, true, true)
+
 	var lightbar_mat := ShaderMaterial.new()
 	lightbar_mat.shader = CarMeshBuilder.CAR_LIGHTBAR_SHADER
 	_add_warmup_multimesh(root, tiny_quad, lightbar_mat, true, true)
+
+	var light_pool_mat := ShaderMaterial.new()
+	light_pool_mat.shader = CarMaterials.CAR_LIGHT_POOL_SHADER
+	_add_warmup_multimesh(root, tiny_quad, light_pool_mat, true, false)
+
+	var siren_glow_mat := ShaderMaterial.new()
+	siren_glow_mat.shader = CarMaterials.CAR_SIREN_GLOW_SHADER
+	_add_warmup_multimesh(root, tiny_quad, siren_glow_mat, true, true)
 
 	var flame_mat := ShaderMaterial.new()
 	flame_mat.shader = CarMaterials.CAR_FLAME_SHADER
@@ -37,6 +53,14 @@ func start(camera: Camera3D) -> void:
 	var particle_shader_mat := ShaderMaterial.new()
 	particle_shader_mat.shader = ParticlePool.PARTICLE_SHADER
 	_add_warmup_multimesh(root, tiny_quad, particle_shader_mat, true, true)
+
+	var particle_add_mat := ShaderMaterial.new()
+	particle_add_mat.shader = ParticlePool.PARTICLE_ADDITIVE_SHADER
+	_add_warmup_multimesh(root, tiny_quad, particle_add_mat, true, true)
+
+	var particle_soft_mat := ShaderMaterial.new()
+	particle_soft_mat.shader = ParticlePool.PARTICLE_SOFT_SHADER
+	_add_warmup_multimesh(root, tiny_quad, particle_soft_mat, true, true)
 
 	var barrier_mat := ShaderMaterial.new()
 	barrier_mat.shader = TrackMaterials.SAFETY_BARRIER_SHADER
