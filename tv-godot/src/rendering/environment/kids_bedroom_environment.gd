@@ -46,13 +46,22 @@ var _current_visuals: SceneTypes.VisualsConfigData = SceneTypes.VisualsConfigDat
 var _quality_profile: RenderQualityProfile = null
 var _occlusion_prober: CameraOcclusionProber = CameraOcclusionProber.new()
 
+const DUST_MOTE_SHADER: Shader = preload("res://src/rendering/environment/dust_mote.gdshader")
+
 var _world_env: WorldEnvironment = null
 var _sun_light: DirectionalLight3D = null
 var _sky_dome: SkyDome = null
 var _room_shell_inst: MeshInstance3D = null
+var _floor_inst: MeshInstance3D = null
+var _rug_inst: MeshInstance3D = null
 var _exterior_vista_inst: MeshInstance3D = null
 var _static_decor_inst: MeshInstance3D = null
 var _clutter_mmi: MultiMeshInstance3D = null
+var _dust_motes_mmi: MultiMeshInstance3D = null
+var _dust_motes_mat: ShaderMaterial = null
+var _reflection_probe: ReflectionProbe = null
+var _nightstand_light: OmniLight3D = null
+var _desk_lamp_light: OmniLight3D = null
 var _shelf_cabinet_inst: MeshInstance3D = null
 var _shelf_led_inst: MeshInstance3D = null
 var _shelf_led_mat: StandardMaterial3D = null
@@ -182,12 +191,25 @@ func apply_lighting(
 	if _shelf_led_mat != null:
 		var led_b: float = 1.0 if is_night else 0.85
 		_shelf_led_mat.albedo_color = Color(0.28 * led_b, 0.84 * led_b, 1.0 * led_b, 1.0)
+	if _reflection_probe != null:
+		_reflection_probe.visible = (_quality_profile != null and _quality_profile.ibl_enabled)
+	if _dust_motes_mat != null:
+		_dust_motes_mat.set_shader_parameter("mote_color", Color(0.72, 0.84, 1.0) if is_night else (Color(1.0, 0.82, 0.56) if is_sunset else Color(1.0, 0.96, 0.84)))
+		_dust_motes_mat.set_shader_parameter("mote_intensity", 0.36 if is_night else (0.62 if is_sunset else 0.52))
+	if _nightstand_light != null:
+		_nightstand_light.visible = (is_night or is_sunset)
+		_nightstand_light.light_energy = 2.55 if is_night else 1.05
+	if _desk_lamp_light != null:
+		_desk_lamp_light.visible = (is_night or is_sunset)
+		_desk_lamp_light.light_energy = 2.15 if is_night else 0.90
 
 
 func update_environment(dt: float, camera_pos: Vector3) -> void:
 	if _sky_dome != null:
 		_sky_dome.update_position(camera_pos)
 	_elapsed += maxf(0.0, dt)
+	if _dust_motes_mat != null:
+		_dust_motes_mat.set_shader_parameter("visual_time", _elapsed)
 	if _shelf_led_mat != null:
 		var glow: float = (0.86 if _current_lighting_mode == "night" else 0.76) + 0.14 * sin(_elapsed * 2.4)
 		_shelf_led_mat.albedo_color = Color(0.28 * glow, 0.84 * glow, 1.0 * glow, 1.0)
@@ -225,9 +247,16 @@ func teardown_environment() -> void:
 	_sun_light = null
 	_sky_dome = null
 	_room_shell_inst = null
+	_floor_inst = null
+	_rug_inst = null
 	_exterior_vista_inst = null
 	_static_decor_inst = null
 	_clutter_mmi = null
+	_dust_motes_mmi = null
+	_dust_motes_mat = null
+	_reflection_probe = null
+	_nightstand_light = null
+	_desk_lamp_light = null
 	_shelf_cabinet_inst = null
 	_shelf_led_inst = null
 	_shelf_led_mat = null
@@ -259,9 +288,62 @@ func _ensure_scene_nodes() -> void:
 		_room_shell_inst = MeshInstance3D.new()
 		_room_shell_inst.name = "BedroomShell"
 		_room_shell_inst.mesh = KidsBedroomMeshBuilder.build_room_shell_mesh()
-		_room_shell_inst.material_override = PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.80, 0.02)
+		_room_shell_inst.material_override = PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.86, 0.02, 3.0)
 		_room_shell_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(_room_shell_inst)
+
+	if _floor_inst == null or not is_instance_valid(_floor_inst):
+		_floor_inst = MeshInstance3D.new()
+		_floor_inst.name = "BedroomHardwoodFloor"
+		_floor_inst.mesh = KidsBedroomMeshBuilder.build_hardwood_floor_mesh()
+		_floor_inst.material_override = PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.44, 0.04, 1.0)
+		_floor_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_floor_inst)
+
+	if _rug_inst == null or not is_instance_valid(_rug_inst):
+		_rug_inst = MeshInstance3D.new()
+		_rug_inst.name = "BedroomPlayRug"
+		_rug_inst.mesh = KidsBedroomMeshBuilder.build_play_rug_mesh()
+		_rug_inst.material_override = PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.94, 0.0, 2.0)
+		_rug_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_rug_inst)
+
+	if _reflection_probe == null or not is_instance_valid(_reflection_probe):
+		_reflection_probe = ReflectionProbe.new()
+		_reflection_probe.name = "BedroomReflectionProbe"
+		_reflection_probe.position = Vector3(0.0, 21.0, 0.0)
+		_reflection_probe.size = Vector3(96.0, 42.0, 80.0)
+		_reflection_probe.box_projection = true
+		_reflection_probe.interior = true
+		_reflection_probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		_reflection_probe.intensity = 0.85
+		_reflection_probe.visible = (_quality_profile != null and _quality_profile.ibl_enabled)
+		add_child(_reflection_probe)
+
+	if _nightstand_light == null or not is_instance_valid(_nightstand_light):
+		var nc: Vector3 = KidsBedroomBlueprint.NIGHTSTAND_CENTER
+		_nightstand_light = OmniLight3D.new()
+		_nightstand_light.name = "NightstandLampLight"
+		_nightstand_light.position = Vector3(nc.x - 0.8, nc.y + KidsBedroomBlueprint.NIGHTSTAND_HALF.y + 4.8, nc.z - 0.8)
+		_nightstand_light.light_color = Color(1.0, 0.78, 0.48)
+		_nightstand_light.omni_range = 38.0
+		_nightstand_light.omni_attenuation = 1.4
+		_nightstand_light.shadow_enabled = false
+		_nightstand_light.visible = false
+		add_child(_nightstand_light)
+
+	if _desk_lamp_light == null or not is_instance_valid(_desk_lamp_light):
+		var dc: Vector3 = KidsBedroomBlueprint.STUDY_DESK_TOP_CENTER
+		var d_top_y: float = dc.y + KidsBedroomBlueprint.STUDY_DESK_TOP_HALF.y
+		_desk_lamp_light = OmniLight3D.new()
+		_desk_lamp_light.name = "DeskLampLight"
+		_desk_lamp_light.position = Vector3(dc.x - 9.0, d_top_y + 7.2, -33.5)
+		_desk_lamp_light.light_color = Color(1.0, 0.86, 0.62)
+		_desk_lamp_light.omni_range = 34.0
+		_desk_lamp_light.omni_attenuation = 1.45
+		_desk_lamp_light.shadow_enabled = false
+		_desk_lamp_light.visible = false
+		add_child(_desk_lamp_light)
 
 	if _exterior_vista_inst == null or not is_instance_valid(_exterior_vista_inst):
 		_exterior_vista_inst = MeshInstance3D.new()
@@ -275,7 +357,8 @@ func _ensure_scene_nodes() -> void:
 		var furniture_meshes: Dictionary = KidsBedroomMeshBuilder.build_occludable_furniture_meshes()
 		for obs_id in furniture_meshes.keys():
 			var mesh_res: ArrayMesh = furniture_meshes[obs_id] as ArrayMesh
-			var mat := PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.68, 0.04)
+			var mat_style: float = 4.0 if obs_id == "bed-mattress" else (5.0 if (obs_id == "study-desk-top" or obs_id == "bookshelf-unit") else 0.0)
+			var mat := PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.68, 0.04, mat_style)
 			var inst := MeshInstance3D.new()
 			inst.name = "Prop_%s" % str(obs_id)
 			inst.mesh = mesh_res
@@ -301,6 +384,12 @@ func _ensure_scene_nodes() -> void:
 	if _clutter_mmi == null or not is_instance_valid(_clutter_mmi):
 		_clutter_mmi = KidsBedroomMeshBuilder.build_clutter_multimesh()
 		add_child(_clutter_mmi)
+
+	if _dust_motes_mmi == null or not is_instance_valid(_dust_motes_mmi):
+		_dust_motes_mat = ShaderMaterial.new()
+		_dust_motes_mat.shader = DUST_MOTE_SHADER
+		_dust_motes_mmi = KidsBedroomMeshBuilder.build_dust_motes_multimesh(_dust_motes_mat)
+		add_child(_dust_motes_mmi)
 
 	if _night_emissive_inst == null or not is_instance_valid(_night_emissive_inst):
 		_night_emissive_mat = StandardMaterial3D.new()
@@ -331,7 +420,7 @@ func _rebuild_collector_shelf(lighting_mode: String) -> void:
 	if _shelf_cabinet_inst == null or not is_instance_valid(_shelf_cabinet_inst):
 		_shelf_cabinet_inst = MeshInstance3D.new()
 		_shelf_cabinet_inst.name = "PermanentCollectorShelf"
-		_shelf_cabinet_inst.material_override = PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.45, 0.22)
+		_shelf_cabinet_inst.material_override = PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.36, 0.32, 6.0)
 		_shelf_cabinet_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_shelf_cabinet_inst)
 	_shelf_cabinet_inst.mesh = shelf_data["cabinet_mesh"] as ArrayMesh
@@ -397,6 +486,8 @@ func _refresh_tier_lists() -> void:
 		_tier1_nodes.append(_exterior_vista_inst)
 	if _light_shafts_inst != null and is_instance_valid(_light_shafts_inst):
 		_tier1_nodes.append(_light_shafts_inst)
+	if _dust_motes_mmi != null and is_instance_valid(_dust_motes_mmi):
+		_tier2_nodes.append(_dust_motes_mmi)
 	if _clutter_mmi != null and is_instance_valid(_clutter_mmi):
 		_clutter_batches.append(_clutter_mmi)
 

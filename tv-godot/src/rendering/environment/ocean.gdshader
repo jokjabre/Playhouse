@@ -62,7 +62,7 @@ void fragment() {
 	highp float dist_cam = length(cam_pos.xz - p);
 	float detail_fade = 1.0 - smoothstep(45.0, 260.0, dist_cam);
 
-	vec3 base_water = mix(deep_color, water_color, 0.44 + 0.56 * detail_fade);
+	vec3 base_water = mix(deep_color * 0.84, water_color, 0.36 + 0.64 * detail_fade);
 	vec3 world_normal = vec3(0.0, 1.0, 0.0);
 
 	// Dual counter-scrolling mipmapped ripple lookups on High; single lookup on Balanced.
@@ -73,7 +73,7 @@ void fragment() {
 		vec3 rip_a = texture(ripple_tex, uv_a).rgb;
 		vec2 n_xz;
 		float rip_h;
-		float n_boost = quality_level >= 2.5 ? 1.12 : 0.92;
+		float n_boost = quality_level >= 2.5 ? 1.18 : 0.95;
 		if (quality_level >= 1.5) {
 			highp vec2 p_rot = vec2(p.x * 0.7986 - p.y * 0.6018, p.x * 0.6018 + p.y * 0.7986);
 			highp vec2 uv_b = p_rot * 0.039 + vec2(-t * 0.014, t * 0.019);
@@ -91,28 +91,32 @@ void fragment() {
 			rip_h = rip_a.b;
 		}
 		world_normal = normalize(vec3(n_xz.x, 1.0, n_xz.y));
-		float caustic_mix = quality_level >= 2.5 ? 0.22 : 0.14;
-		float crest_mix = quality_level >= 2.5 ? 0.22 : 0.16;
+		float caustic_mix = quality_level >= 2.5 ? 0.28 : 0.16;
+		float crest_mix = quality_level >= 2.5 ? 0.26 : 0.18;
+		float subsurface = smoothstep(0.45, 0.85, rip_h) * detail_fade;
 		float caustic = smoothstep(0.56, 0.92, rip_h) * detail_fade;
 		float crest = smoothstep(0.76, 0.97, rip_h) * detail_fade;
-		base_water = mix(base_water, water_color * 1.18, caustic * caustic_mix);
+		base_water = mix(base_water, mix(water_color, vec3(0.08, 0.78, 0.76), 0.35), subsurface * 0.22);
+		base_water = mix(base_water, water_color * 1.22, caustic * caustic_mix);
 		base_water = mix(base_water, foam_color, crest * crest_mix);
 	}
 
 	if (splash_enabled > 0.5) {
 		float d_splash = length(p - splash_center.xz);
 		float safe_rad = max(splash_radius, 1.0);
-		float zone_t = 1.0 - smoothstep(0.0, safe_rad * 1.28, d_splash);
+		float zone_t = 1.0 - smoothstep(0.0, safe_rad * 1.38, d_splash);
 		if (zone_t > 0.001) {
-			float ring_band = smoothstep(0.34, 0.94, sin(d_splash * 0.88 - visual_time * 2.3) * 0.5 + 0.5) * zone_t * 0.22;
-			base_water = mix(base_water, mix(water_color * 1.16, foam_color, 0.36), zone_t * 0.16 + ring_band);
+			float ring_band = smoothstep(0.32, 0.94, sin(d_splash * 0.92 - visual_time * 2.5) * 0.5 + 0.5) * zone_t * 0.32;
+			float inner_glow = (1.0 - smoothstep(0.0, safe_rad * 0.85, d_splash)) * 0.26;
+			vec3 froth_col = mix(vec3(0.18, 0.86, 0.92), foam_color, 0.45);
+			base_water = mix(base_water, froth_col, clamp(zone_t * 0.20 + inner_glow + ring_band, 0.0, 0.82));
 		}
 	}
 
 	vec3 V = safe_normalize(cam_pos - v_world_pos, vec3(0.0, 1.0, 0.0));
 	float f1 = 1.0 - clamp(dot(world_normal, V), 0.0, 1.0);
 	float fresnel = f1 * f1 * f1;
-	float sky_mix = fresnel * clamp(0.12 + reflect_strength * 0.26, 0.10, 0.46);
+	float sky_mix = fresnel * clamp(0.14 + reflect_strength * 0.28, 0.12, 0.50);
 	float horizon_fade = smoothstep(680.0, 1340.0, dist_cam);
 	vec3 water_col = mix(base_water, sky_reflect_color, max(sky_mix, horizon_fade));
 
@@ -124,8 +128,10 @@ void fragment() {
 	float s8 = s4 * s4;
 	float s16 = s8 * s8;
 	float s32 = s16 * s16;
-	float ultra_glint = quality_level >= 2.5 ? 1.45 : 1.0;
-	float sparkle = (s32 * 0.62 * ultra_glint + s8 * 0.08) * (0.14 + reflect_strength * 0.34) * spec_boost * (1.0 - horizon_fade);
+	float s64 = s32 * s32;
+	float ultra_glint = quality_level >= 2.5 ? 1.55 : 1.05;
+	// Crisp sun-path/moon-path glitter column across wave crests + warm shimmer ribbon.
+	float sparkle = (s64 * 0.95 * ultra_glint + s16 * 0.22 + s8 * 0.06) * (0.14 + reflect_strength * 0.36) * spec_boost * (1.0 - horizon_fade);
 
 	ALBEDO = water_col + sun_glint_color * sparkle;
 }

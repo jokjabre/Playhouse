@@ -79,6 +79,12 @@ func _run_capture_sequence() -> void:
 		shell.open_surface(HostUiShell.SURFACE_SETTINGS, {"tab": "streaming"})
 	await _capture_current_view("05_qr_pairing_ui.png", false)
 
+	# 6. Kid's Bedroom Collector Shelf (Slice 4 world identity audit)
+	if shell != null:
+		shell.open_surface(HostUiShell.SURFACE_PLAY)
+	_main.call(&"load_scene_by_id", "builtin-bedroom-shelf")
+	await _step_and_capture("06_bedroom_shelf.png", FRAMES_PER_SHOT, true)
+
 	if _audit_failed:
 		printerr("ERROR: Draw call audit failed (>= 120 draw calls on a 3D scene).")
 		quit(1)

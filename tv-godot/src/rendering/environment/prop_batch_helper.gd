@@ -43,7 +43,8 @@ static func create_world_prop_material(
 	albedo_tex: Texture2D = null,
 	use_vertex_color: bool = false,
 	roughness_val: float = 0.65,
-	metallic_val: float = 0.05
+	metallic_val: float = 0.05,
+	material_style: float = 0.0
 ) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = get_world_prop_shader()
@@ -56,6 +57,7 @@ static func create_world_prop_material(
 	mat.set_shader_parameter(&"use_vertex_color", 1.0 if use_vertex_color else 0.0)
 	mat.set_shader_parameter(&"roughness_val", clampf(roughness_val, 0.0, 1.0))
 	mat.set_shader_parameter(&"metallic_val", clampf(metallic_val, 0.0, 1.0))
+	mat.set_shader_parameter(&"material_style", material_style)
 	mat.set_shader_parameter(&"u_prop_fade", 1.0)
 	return mat
 

@@ -112,12 +112,29 @@ static func build_room_shell_mesh() -> ArrayMesh:
 	# Double-casement window frame, deep interior sill, and mullions (casts crisp shadow grid!)
 	_append_window_frame(st, lo.z, wx0, wx1, wy0, wy1)
 
-	# Planked honey-oak hardwood floor at y = 0.0
+	return st.commit()
+
+
+## Separate planked honey-oak hardwood floor mesh (material_style = 1.0 in world_prop.gdshader).
+static func build_hardwood_floor_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lo: Vector3 = KidsBedroomBlueprint.ROOM_MIN
+	var hi: Vector3 = lo + KidsBedroomBlueprint.ROOM_SIZE
 	_append_planked_floor(st, lo, hi)
+	return st.commit()
 
-	# Central woven color-block play rug at y = 0.03
+
+## Separate woven color-block play rug mesh with edge fringes (material_style = 2.0).
+static func build_play_rug_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_append_play_rug(st)
-
+	# Soft woven cream fringe tassels along the -Z and +Z rug ends.
+	for fx in range(13):
+		var x_pos: float = -10.8 + float(fx) * 2.15
+		_append_oriented_quad(st, Vector3(x_pos - 0.35, 0.032, -19.2), Vector3(x_pos + 0.35, 0.032, -19.2), Vector3(x_pos + 0.35, 0.032, -18.0), Vector3(x_pos - 0.35, 0.032, -18.0), Vector3.UP, COL_RUG_CREAM)
+		_append_oriented_quad(st, Vector3(x_pos - 0.35, 0.032, 16.0), Vector3(x_pos + 0.35, 0.032, 16.0), Vector3(x_pos + 0.35, 0.032, 17.2), Vector3(x_pos - 0.35, 0.032, 17.2), Vector3.UP, COL_RUG_CREAM)
 	return st.commit()
 
 
@@ -514,10 +531,28 @@ static func build_static_decor_mesh() -> ArrayMesh:
 	_append_box(st, Vector3(tc.x, ts.y - 0.4, tc.z), Vector3(ts.x + 0.8, 0.8, ts.z + 0.8), Color(0.92, 0.68, 0.22))
 	_append_box(st, Vector3(tc.x, tc.y, tc.z - ts.z * 0.5 - 0.18), Vector3(ts.x - 2.6, 2.0, 0.35), Color(0.95, 0.92, 0.86))
 
-	# Framed playful race posters on West (-X) and South (+Z) walls
+	# Framed playful race/space posters on West (-X) and South (+Z) walls + corkboard near desk.
 	_append_wall_poster(st, Vector3(-47.65, 25.0, 4.0), Vector3(0.5, 11.0, 15.0), Color(0.24, 0.52, 0.80), Color(0.95, 0.55, 0.22))
 	_append_wall_poster(st, Vector3(-16.0, 24.0, 39.65), Vector3(13.0, 10.0, 0.5), Color(0.86, 0.39, 0.30), Color(0.96, 0.82, 0.34))
-	_append_wall_poster(st, Vector3(14.0, 24.0, 39.65), Vector3(11.0, 12.0, 0.5), Color(0.30, 0.66, 0.52), Color(0.95, 0.92, 0.84))
+	_append_wall_poster(st, Vector3(14.0, 24.0, 39.65), Vector3(11.0, 12.0, 0.5), Color(0.14, 0.22, 0.38), Color(0.96, 0.84, 0.36))
+	# Checkered flag stripe accent on the South racing poster.
+	for ci in range(4):
+		var cx: float = -19.0 + float(ci) * 2.0
+		_append_box(st, Vector3(cx, 25.6, 39.28), Vector3(1.0, 1.0, 0.14), Color(0.96, 0.96, 0.96))
+		_append_box(st, Vector3(cx + 1.0, 24.6, 39.28), Vector3(1.0, 1.0, 0.14), Color(0.12, 0.14, 0.18))
+	# Corkboard with colorful pinned notes beside the study desk on East wall (+X).
+	_append_box(st, Vector3(47.65, 23.0, -24.0), Vector3(0.5, 8.5, 11.0), COL_BIRCH_DARK)
+	_append_box(st, Vector3(47.42, 23.0, -24.0), Vector3(0.28, 7.3, 9.8), Color(0.72, 0.52, 0.33))
+	_append_box(st, Vector3(47.22, 24.4, -26.2), Vector3(0.12, 2.2, 2.2), Color(0.98, 0.90, 0.44))
+	_append_box(st, Vector3(47.22, 23.8, -22.2), Vector3(0.12, 2.6, 2.4), Color(0.42, 0.78, 0.96))
+	_append_box(st, Vector3(47.22, 21.2, -24.6), Vector3(0.12, 2.0, 2.8), Color(0.96, 0.56, 0.52))
+
+	# Sculpted architect desk lamp base & arm tucked at back-left corner (Z <= -34.0, clear of starting lane).
+	var dc: Vector3 = KidsBedroomBlueprint.STUDY_DESK_TOP_CENTER
+	var d_top_y: float = dc.y + KidsBedroomBlueprint.STUDY_DESK_TOP_HALF.y
+	_append_box(st, Vector3(dc.x - 12.6, d_top_y + 0.35, -34.4), Vector3(2.8, 0.7, 2.8), COL_DARK_METAL)
+	_append_oriented_box(st, Vector3(dc.x - 12.4, d_top_y + 3.2, -34.4), Vector3(0.55, 5.4, 0.55), COL_DARK_METAL, Basis(Vector3.FORWARD, -0.22))
+	_append_oriented_box(st, Vector3(dc.x - 10.6, d_top_y + 6.4, -34.2), Vector3(0.5, 4.4, 0.5), COL_DARK_METAL, Basis(Vector3.FORWARD, 0.65))
 
 	# Far-corner wooden toy blocks batched here to avoid extra per-prop draw calls & shadow passes.
 	_append_floor_blocks_a(st)
@@ -591,6 +626,11 @@ static func build_permanent_collector_shelf_meshes(
 	var plinth_center_xz: Vector3 = Vector3(center_xz.x, 0.0, center_xz.z) - fwd * 0.35
 	_append_oriented_box(st_cab, Vector3(plinth_center_xz.x, bottom_y - plinth_h * 0.5 - 0.08, plinth_center_xz.z), Vector3(plinth_w, plinth_h, plinth_d), frame_col, basis)
 	_append_oriented_box(st_cab, Vector3(plinth_center_xz.x, bottom_y - 0.06, plinth_center_xz.z) - fwd * (plinth_d * 0.5 - 0.16), Vector3(plinth_w, 0.16, 0.32), COL_SHELF_ACCENT, basis)
+	# Subtle front glass-lip display rail along bottom edge of each row.
+	for row_lip in range(ScriptedSlotFinale.SLOT_ROWS):
+		var lip_y: float = bottom_y + float(row_lip) * row_step + 0.16
+		var lip_pos: Vector3 = FinaleRigProvider._clamp_point_in_bounds(Vector3(center_xz.x, lip_y, center_xz.z) - fwd * (shelf_depth * 0.46), b, 0.18)
+		_append_oriented_box(st_cab, lip_pos, Vector3(case_width - 0.4, 0.09, 0.06), Color(0.62, 0.78, 0.90), basis)
 
 	# Heavy-duty wall mounting brackets anchoring shelf solidly to the East wall (x = 48.0)
 	for side_z in [-6.0, 6.0]:
@@ -762,6 +802,22 @@ static func build_night_emissive_mesh() -> ArrayMesh:
 	var lamp_y: float = nc.y + KidsBedroomBlueprint.NIGHTSTAND_HALF.y + 4.4
 	_append_box(st, Vector3(nc.x - 0.8, lamp_y, nc.z - 0.8), Vector3(5.2, 3.6, 5.2), lamp_glow)
 
+	# Glowing architect study-desk lamp shade & warm bulb.
+	var dc: Vector3 = KidsBedroomBlueprint.STUDY_DESK_TOP_CENTER
+	var d_top_y: float = dc.y + KidsBedroomBlueprint.STUDY_DESK_TOP_HALF.y
+	_append_box(st, Vector3(dc.x - 9.0, d_top_y + 7.4, -34.0), Vector3(2.8, 1.4, 2.8), Color(1.0, 0.86, 0.56))
+
+	# 28 phosphor-green / pale-cyan glow-in-the-dark ceiling stars & crescent moon (Night cozy diorama).
+	var star_rng := DeterministicRng.new(88211)
+	var star_a := Color(0.56, 0.96, 0.72)
+	var star_b := Color(0.68, 0.92, 1.0)
+	for si in range(28):
+		var sx: float = -38.0 + star_rng.next_float() * 76.0
+		var sz: float = -32.0 + star_rng.next_float() * 64.0
+		var s_sz: float = 0.75 + star_rng.next_float() * 0.85
+		_append_box(st, Vector3(sx, KidsBedroomBlueprint.CEILING_Y - 0.12, sz), Vector3(s_sz, 0.14, s_sz), star_a if (si % 2 == 0) else star_b)
+	_append_box(st, Vector3(-12.0, KidsBedroomBlueprint.CEILING_Y - 0.14, -8.0), Vector3(2.8, 0.16, 2.8), Color(0.92, 0.98, 0.78))
+
 	# Fairy string bulbs draped across the top of the window casing
 	var wz: float = KidsBedroomBlueprint.ROOM_MIN.z + 2.8
 	for i in range(9):
@@ -790,6 +846,37 @@ static func build_night_emissive_mesh() -> ArrayMesh:
 		_append_box(st, ws, Vector3(2.8, 3.0, 0.4), Color(1.0, 0.84, 0.52))
 
 	return st.commit()
+
+
+## 72 floating dust motes drifting lazily through the -Z window light shafts (GPU animated).
+static func build_dust_motes_multimesh(mote_mat: ShaderMaterial) -> MultiMeshInstance3D:
+	const MOTE_COUNT: int = 72
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = quad
+	mm.instance_count = MOTE_COUNT
+	var rng := DeterministicRng.new(61243)
+	for i in range(MOTE_COUNT):
+		var px: float = -22.0 + rng.next_float() * 44.0
+		var py: float = 4.0 + rng.next_float() * 26.0
+		var pz: float = -38.0 + rng.next_float() * 50.0
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(px, py, pz)))
+		mm.set_instance_custom_data(i, Color(
+			rng.next_float(),
+			0.55 + rng.next_float() * 0.9,
+			0.9 + rng.next_float() * 1.4,
+			0.22 + rng.next_float() * 0.24
+		))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "BedroomDustMotes"
+	mmi.multimesh = mm
+	mmi.material_override = mote_mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.custom_aabb = AABB(Vector3(-48.0, 0.0, -40.0), Vector3(96.0, 42.0, 80.0))
+	return mmi
 
 
 # ---------------------------------------------------------------------------

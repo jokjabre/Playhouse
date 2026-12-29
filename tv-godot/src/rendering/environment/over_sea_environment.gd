@@ -19,7 +19,11 @@ const DYNAMIC_RIPPLE_DURATION: float = 1.45
 
 const OCEAN_SHADER: Shader = preload("res://src/rendering/environment/ocean.gdshader")
 const OCEAN_FAST_SHADER: Shader = preload("res://src/rendering/environment/ocean_fast.gdshader")
+const SKY_CLOUD_SHADER: Shader = preload("res://src/rendering/environment/sky_cloud.gdshader")
+const LIGHTHOUSE_BEAM_SHADER: Shader = preload("res://src/rendering/environment/lighthouse_beam.gdshader")
 const RIPPLE_TEX_SIZE: int = 128
+const CLOUD_COUNT: int = 26
+const SEAGULL_COUNT: int = 14
 
 static var _shared_ripple_tex: ImageTexture = null
 
@@ -37,6 +41,29 @@ var _ocean_plane_mesh: PlaneMesh = null
 var _ocean_material: ShaderMaterial = null
 var _rings_multimesh_inst: MultiMeshInstance3D = null
 var _rings_multimesh: MultiMesh = null
+
+# Slice 4 maritime diorama nodes & zero-GC animation buffers.
+var _islands_inst: MeshInstance3D = null
+var _lighthouse_inst: MeshInstance3D = null
+var _lighthouse_beacon_inst: MeshInstance3D = null
+var _lighthouse_beam_mat: ShaderMaterial = null
+var _sailboats_mmi: MultiMeshInstance3D = null
+var _clouds_mmi: MultiMeshInstance3D = null
+var _cloud_mat: ShaderMaterial = null
+var _seagulls_mmi: MultiMeshInstance3D = null
+
+var _tier1_nodes: Array[Node3D] = []
+var _tier2_nodes: Array[Node3D] = []
+var _boat_positions: PackedVector3Array = PackedVector3Array()
+var _boat_yaws: PackedFloat32Array = PackedFloat32Array()
+var _boat_scales: PackedFloat32Array = PackedFloat32Array()
+var _boat_phases: PackedFloat32Array = PackedFloat32Array()
+var _gull_centers: PackedVector3Array = PackedVector3Array()
+var _gull_radii: PackedFloat32Array = PackedFloat32Array()
+var _gull_speeds: PackedFloat32Array = PackedFloat32Array()
+var _gull_phases: PackedFloat32Array = PackedFloat32Array()
+var _course_center: Vector3 = Vector3.ZERO
+var _course_safe_radius: float = 120.0
 
 var _elapsed: float = 0.0
 var _last_visual_time: float = -1.0
@@ -123,6 +150,7 @@ func setup_environment(
 		_coastal_decor_visible = false
 
 	_sun_focus = _splash_center if _splash_zone_active else Vector3.ZERO
+	_build_maritime_diorama(course)
 	apply_lighting(lighting_mode, visuals)
 	_apply_ocean_quality_detail()
 	_sync_ocean_splash_uniforms()
@@ -170,6 +198,7 @@ func _apply_ocean_quality_detail() -> void:
 		if _ocean_plane_mesh.subdivide_width != target_subdiv:
 			_ocean_plane_mesh.subdivide_width = target_subdiv
 			_ocean_plane_mesh.subdivide_depth = target_subdiv
+	_apply_diorama_detail_tiers()
 	_static_rings_dirty = true
 
 
@@ -260,6 +289,14 @@ func update_environment(dt: float, camera_pos: Vector3) -> void:
 	if _ocean_material != null and absf(_elapsed - _last_visual_time) >= 0.0005:
 		_last_visual_time = _elapsed
 		_ocean_material.set_shader_parameter("visual_time", _elapsed)
+	if _cloud_mat != null:
+		_cloud_mat.set_shader_parameter("visual_time", _elapsed)
+	if _clouds_mmi != null and _clouds_mmi.visible:
+		_clouds_mmi.position = Vector3(camera_pos.x, _ocean_y, camera_pos.z)
+	if _lighthouse_beacon_inst != null and _lighthouse_beacon_inst.visible:
+		_lighthouse_beacon_inst.rotation.y += safe_dt * 0.65
+	_update_sailboats_bobbing()
+	_update_seagulls_orbit()
 
 	if _ocean_visible:
 		var snap_x: float = snappedf(camera_pos.x, OCEAN_GRID_SNAP)
@@ -281,6 +318,8 @@ func teardown_environment() -> void:
 	_dispose_child_node(_rings_multimesh_inst)
 	_rings_multimesh_inst = null
 	_rings_multimesh = null
+
+	_teardown_maritime_diorama()
 
 	_dispose_child_node(_ocean_mesh)
 	_ocean_mesh = null
@@ -486,6 +525,7 @@ func _apply_ocean_lighting_uniforms() -> void:
 			_lighting_presets.build_sky_dome_params(_current_lighting_mode, cfg)
 		)
 
+	_apply_diorama_lighting(sky_reflect)
 	_ring_base_color = _current_preset.foam_color
 
 
@@ -603,3 +643,222 @@ func _dispose_child_node(node: Node) -> void:
 		node.queue_free()
 	else:
 		node.free()
+
+
+func _build_maritime_diorama(course: SimTypes.TrackCourseData) -> void:
+	_teardown_maritime_diorama()
+	var fp: Dictionary = OverSeaDioramaBuilder.compute_course_footprint(course)
+	_course_center = fp["center"] as Vector3
+	_course_safe_radius = float(fp["radius"])
+
+	# 1. Coastal islands & sea-stacks ringing the horizon.
+	_islands_inst = MeshInstance3D.new()
+	_islands_inst.name = "CoastalIslands"
+	_islands_inst.mesh = OverSeaDioramaBuilder.build_coastal_islands_mesh(_course_center, _course_safe_radius, _ocean_y)
+	_islands_inst.material_override = PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.84, 0.02)
+	_islands_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_islands_inst)
+
+	# 2. Coastal headland, striped lighthouse & twin rotating volumetric beacon cones.
+	var lh: Dictionary = OverSeaDioramaBuilder.build_lighthouse_headland(_course_center, _course_safe_radius, _ocean_y)
+	_lighthouse_inst = MeshInstance3D.new()
+	_lighthouse_inst.name = "CoastalLighthouse"
+	_lighthouse_inst.mesh = lh["static_mesh"] as ArrayMesh
+	_lighthouse_inst.material_override = PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.58, 0.08)
+	_lighthouse_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_lighthouse_inst)
+
+	_lighthouse_beam_mat = ShaderMaterial.new()
+	_lighthouse_beam_mat.shader = LIGHTHOUSE_BEAM_SHADER
+	_lighthouse_beacon_inst = MeshInstance3D.new()
+	_lighthouse_beacon_inst.name = "LighthouseBeacon"
+	_lighthouse_beacon_inst.mesh = lh["beacon_mesh"] as ArrayMesh
+	_lighthouse_beacon_inst.material_override = _lighthouse_beam_mat
+	_lighthouse_beacon_inst.position = lh["beacon_origin"] as Vector3
+	_lighthouse_beacon_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_lighthouse_beacon_inst)
+
+	# 3. Stylized bobbing sailboats placed clear of track & splashdown zone.
+	var boat_specs := OverSeaDioramaBuilder.generate_sailboat_placements(
+		course, _course_center, _course_safe_radius, _ocean_y, _splash_center, _splash_radius
+	)
+	var b_count: int = boat_specs.size()
+	_boat_positions.resize(b_count)
+	_boat_yaws.resize(b_count)
+	_boat_scales.resize(b_count)
+	_boat_phases.resize(b_count)
+	var b_xforms: Array[Transform3D] = []
+	var b_colors := PackedColorArray()
+	for i in range(b_count):
+		var sp: Dictionary = boat_specs[i]
+		var bp: Vector3 = sp["pos"] as Vector3
+		var byaw: float = float(sp["yaw"])
+		var bsc: float = float(sp["scale"])
+		_boat_positions[i] = bp
+		_boat_yaws[i] = byaw
+		_boat_scales[i] = bsc
+		_boat_phases[i] = float(sp["phase"])
+		b_xforms.append(Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3(bsc, bsc, bsc)), bp))
+		b_colors.append(sp["color"] as Color)
+	_sailboats_mmi = PropBatchHelper.create_multimesh_batch(
+		OverSeaDioramaBuilder.build_sailboat_mesh(),
+		b_xforms,
+		b_colors,
+		PropBatchHelper.create_world_prop_material(Color.WHITE, null, true, 0.45, 0.08),
+		"CoastalSailboats"
+	)
+	_sailboats_mmi.custom_aabb = AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 200.0, 2400.0))
+	add_child(_sailboats_mmi)
+
+	# 4. Layered GPU-drifted cumulus cloud ring following camera XZ.
+	_cloud_mat = ShaderMaterial.new()
+	_cloud_mat.shader = SKY_CLOUD_SHADER
+	var cloud_mm := MultiMesh.new()
+	cloud_mm.transform_format = MultiMesh.TRANSFORM_3D
+	cloud_mm.use_custom_data = true
+	cloud_mm.mesh = OverSeaDioramaBuilder.build_cloud_cluster_mesh()
+	cloud_mm.instance_count = CLOUD_COUNT
+	var c_rng := DeterministicRng.new(99107)
+	for i in range(CLOUD_COUNT):
+		var ca: float = (float(i) / float(CLOUD_COUNT)) * TAU + (c_rng.next_float() - 0.5) * 0.22
+		var cd: float = 340.0 + c_rng.next_float() * 480.0
+		var cy: float = 115.0 + c_rng.next_float() * 95.0
+		var cs: float = 1.6 + c_rng.next_float() * 2.2
+		var cb := Basis(Vector3.UP, c_rng.next_float() * TAU).scaled(Vector3(cs * 1.45, cs * 0.85, cs))
+		cloud_mm.set_instance_transform(i, Transform3D(cb, Vector3(cos(ca) * cd, cy, sin(ca) * cd)))
+		cloud_mm.set_instance_custom_data(i, Color(c_rng.next_float(), 0.65 + c_rng.next_float() * 0.7, c_rng.next_float(), 0.0))
+	_clouds_mmi = MultiMeshInstance3D.new()
+	_clouds_mmi.name = "SkyClouds"
+	_clouds_mmi.multimesh = cloud_mm
+	_clouds_mmi.material_override = _cloud_mat
+	_clouds_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_clouds_mmi.custom_aabb = AABB(Vector3(-1400.0, -50.0, -1400.0), Vector3(2800.0, 500.0, 2800.0))
+	add_child(_clouds_mmi)
+
+	# 5. Wheeling coastal seagulls orbiting in 3 flocks (Day & Sunset only).
+	var gull_mm := MultiMesh.new()
+	gull_mm.transform_format = MultiMesh.TRANSFORM_3D
+	gull_mm.mesh = OverSeaDioramaBuilder.build_seagull_mesh()
+	gull_mm.instance_count = SEAGULL_COUNT
+	_gull_centers.resize(SEAGULL_COUNT)
+	_gull_radii.resize(SEAGULL_COUNT)
+	_gull_speeds.resize(SEAGULL_COUNT)
+	_gull_phases.resize(SEAGULL_COUNT)
+	var g_rng := DeterministicRng.new(44109)
+	for i in range(SEAGULL_COUNT):
+		var flock_ang: float = float(i % 3) * (TAU / 3.0) + 0.4
+		var flock_dist: float = _course_safe_radius * 0.65 + 45.0
+		_gull_centers[i] = Vector3(
+			_course_center.x + cos(flock_ang) * flock_dist,
+			_ocean_y + 38.0 + g_rng.next_float() * 24.0,
+			_course_center.z + sin(flock_ang) * flock_dist
+		)
+		_gull_radii[i] = 18.0 + g_rng.next_float() * 22.0
+		_gull_speeds[i] = 0.28 + g_rng.next_float() * 0.22
+		_gull_phases[i] = g_rng.next_float() * TAU
+		gull_mm.set_instance_transform(i, Transform3D.IDENTITY)
+	_seagulls_mmi = MultiMeshInstance3D.new()
+	_seagulls_mmi.name = "CoastalSeagulls"
+	_seagulls_mmi.multimesh = gull_mm
+	_seagulls_mmi.material_override = PropBatchHelper.create_world_prop_material(Color(0.96, 0.97, 0.99), null, false, 0.72, 0.0)
+	_seagulls_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_seagulls_mmi.custom_aabb = AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 300.0, 2400.0))
+	add_child(_seagulls_mmi)
+
+	_tier1_nodes.clear()
+	_tier2_nodes.clear()
+	_tier1_nodes.append(_islands_inst)
+	_tier1_nodes.append(_lighthouse_inst)
+	_tier1_nodes.append(_lighthouse_beacon_inst)
+	_tier1_nodes.append(_clouds_mmi)
+	_tier2_nodes.append(_sailboats_mmi)
+	_tier2_nodes.append(_seagulls_mmi)
+	_apply_diorama_detail_tiers()
+	_update_sailboats_bobbing()
+	_update_seagulls_orbit()
+
+
+func _teardown_maritime_diorama() -> void:
+	_tier1_nodes.clear()
+	_tier2_nodes.clear()
+	_dispose_child_node(_islands_inst)
+	_islands_inst = null
+	_dispose_child_node(_lighthouse_inst)
+	_lighthouse_inst = null
+	_dispose_child_node(_lighthouse_beacon_inst)
+	_lighthouse_beacon_inst = null
+	_lighthouse_beam_mat = null
+	_dispose_child_node(_sailboats_mmi)
+	_sailboats_mmi = null
+	_dispose_child_node(_clouds_mmi)
+	_clouds_mmi = null
+	_cloud_mat = null
+	_dispose_child_node(_seagulls_mmi)
+	_seagulls_mmi = null
+	_boat_positions.resize(0)
+	_boat_yaws.resize(0)
+	_boat_scales.resize(0)
+	_boat_phases.resize(0)
+	_gull_centers.resize(0)
+	_gull_radii.resize(0)
+	_gull_speeds.resize(0)
+	_gull_phases.resize(0)
+
+
+func _apply_diorama_detail_tiers() -> void:
+	var q_lvl: int = _quality_profile.env_detail_level if _quality_profile != null else 2
+	PropBatchHelper.apply_detail_tier(q_lvl, _tier1_nodes, _tier2_nodes)
+	if _seagulls_mmi != null and _current_lighting_mode == "night":
+		_seagulls_mmi.visible = false
+
+
+func _apply_diorama_lighting(horizon_col: Color) -> void:
+	var is_night: bool = _current_lighting_mode == "night"
+	var is_sunset: bool = _current_lighting_mode == "sunset"
+	if _cloud_mat != null and _current_preset != null:
+		var c_top: Color = Color(0.24, 0.30, 0.44) if is_night else (Color(1.0, 0.80, 0.62) if is_sunset else Color(1.0, 0.99, 0.97))
+		var c_shd: Color = Color(0.11, 0.14, 0.24) if is_night else (Color(0.58, 0.40, 0.50) if is_sunset else Color(0.68, 0.80, 0.92))
+		_cloud_mat.set_shader_parameter("cloud_top_color", c_top)
+		_cloud_mat.set_shader_parameter("cloud_shadow_color", c_shd)
+		_cloud_mat.set_shader_parameter("horizon_color", horizon_col)
+		_cloud_mat.set_shader_parameter("sun_color", _current_preset.sun_color)
+		_cloud_mat.set_shader_parameter("sun_dir", _current_preset.sun_offset.normalized())
+	if _lighthouse_beam_mat != null:
+		var b_int: float = 0.95 if is_night else (0.62 if is_sunset else 0.10)
+		_lighthouse_beam_mat.set_shader_parameter("beam_color", Color(1.0, 0.90, 0.60) if not is_night else Color(1.0, 0.94, 0.72))
+		_lighthouse_beam_mat.set_shader_parameter("beam_intensity", b_int)
+	_apply_diorama_detail_tiers()
+
+
+func _update_sailboats_bobbing() -> void:
+	if _sailboats_mmi == null or not _sailboats_mmi.visible or _sailboats_mmi.multimesh == null:
+		return
+	var mm := _sailboats_mmi.multimesh
+	var t: float = _elapsed
+	for i in range(_boat_positions.size()):
+		var ph: float = _boat_phases[i]
+		var bp: Vector3 = _boat_positions[i]
+		var bob_y: float = sin(t * 1.15 + ph) * 0.22
+		var heel: float = sin(t * 0.85 + ph * 1.3) * 0.065
+		var pitch: float = cos(t * 1.05 + ph * 0.7) * 0.035
+		var sc: float = _boat_scales[i]
+		_scratch_basis = Basis.from_euler(Vector3(pitch, _boat_yaws[i], heel), EULER_ORDER_YXZ).scaled(Vector3(sc, sc, sc))
+		_scratch_xform = Transform3D(_scratch_basis, Vector3(bp.x, bp.y + bob_y, bp.z))
+		mm.set_instance_transform(i, _scratch_xform)
+
+
+func _update_seagulls_orbit() -> void:
+	if _seagulls_mmi == null or not _seagulls_mmi.visible or _seagulls_mmi.multimesh == null:
+		return
+	var mm := _seagulls_mmi.multimesh
+	var t: float = _elapsed
+	for i in range(_gull_centers.size()):
+		var c: Vector3 = _gull_centers[i]
+		var r: float = _gull_radii[i]
+		var ang: float = t * _gull_speeds[i] + _gull_phases[i]
+		var gx: float = c.x + cos(ang) * r
+		var gz: float = c.z + sin(ang) * r
+		var gy: float = c.y + sin(t * 1.6 + _gull_phases[i] * 2.0) * 1.8
+		_scratch_basis = Basis.from_euler(Vector3(0.0, -ang, 0.22), EULER_ORDER_YXZ)
+		_scratch_xform = Transform3D(_scratch_basis, Vector3(gx, gy, gz))
+		mm.set_instance_transform(i, _scratch_xform)

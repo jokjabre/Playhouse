@@ -87,6 +87,18 @@ func start(camera: Camera3D) -> void:
 	sky_mat.shader = SkyDome.SKY_DOME_SHADER
 	_add_warmup_mesh(root, tiny_quad, sky_mat)
 
+	var cloud_mat := ShaderMaterial.new()
+	cloud_mat.shader = OverSeaEnvironment.SKY_CLOUD_SHADER
+	_add_warmup_multimesh(root, tiny_quad, cloud_mat, false, true)
+
+	var lh_beam_mat := ShaderMaterial.new()
+	lh_beam_mat.shader = OverSeaEnvironment.LIGHTHOUSE_BEAM_SHADER
+	_add_warmup_mesh(root, tiny_quad, lh_beam_mat)
+
+	var dust_mote_mat := ShaderMaterial.new()
+	dust_mote_mat.shader = KidsBedroomEnvironment.DUST_MOTE_SHADER
+	_add_warmup_multimesh(root, tiny_quad, dust_mote_mat, false, true)
+
 	var world_prop_shader := load("res://src/rendering/shaders/world_prop.gdshader") as Shader
 	if world_prop_shader != null:
 		var world_prop_mat := ShaderMaterial.new()

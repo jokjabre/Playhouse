@@ -142,6 +142,26 @@ func _test_environment_provider_f6_extensions(assert_fn: Callable) -> void:
 	var high_prof := RenderQualityProfile.for_level(0, false)
 	env.apply_quality_profile(high_prof)
 	assert_fn.call(env.get_detail_tier() == high_prof.env_detail_level, "OverSeaEnvironment.apply_quality_profile syncs base EnvironmentProvider detail_tier (high)")
+
+	# Slice 4 maritime diorama nodes & shaders
+	var slice4_shaders: Array[Shader] = [
+		OverSeaEnvironment.SKY_CLOUD_SHADER,
+		OverSeaEnvironment.LIGHTHOUSE_BEAM_SHADER,
+		KidsBedroomEnvironment.DUST_MOTE_SHADER,
+	]
+	for sh in slice4_shaders:
+		assert_fn.call(sh != null and not sh.code.contains("uniform int "), "Slice 4 shader loads cleanly without int uniforms")
+
+	env.setup_environment(null, "sunset", null)
+	for node_name in ["CoastalIslands", "CoastalLighthouse", "LighthouseBeacon", "CoastalSailboats", "SkyClouds", "CoastalSeagulls"]:
+		assert_fn.call(env.get_node_or_null(node_name) != null, "OverSeaEnvironment builds %s" % node_name)
+	env.apply_quality_profile(RenderQualityProfile.for_level(RenderQualityProfile.LEVEL_PERFORMANCE))
+	var islands_low := env.get_node_or_null("CoastalIslands") as Node3D
+	assert_fn.call(islands_low != null and not islands_low.visible, "CoastalIslands hides on tier 0")
+	env.apply_quality_profile(RenderQualityProfile.for_level(RenderQualityProfile.LEVEL_HIGH))
+	assert_fn.call(islands_low != null and islands_low.visible, "CoastalIslands visible on tier 2")
+	env.teardown_environment()
+	assert_fn.call(env.get_node_or_null("CoastalIslands") == null, "OverSeaEnvironment cleans up CoastalIslands on teardown")
 	env.free()
 
 
@@ -181,9 +201,16 @@ func _test_kids_bedroom_environment_and_occlusion(assert_fn: Callable) -> void:
 	var night_emissive := kb_env.get_node_or_null("NightEmissiveAccents") as Node3D
 	assert_fn.call(night_emissive != null and night_emissive.visible, "Night emissive accents visible in night mode")
 
+	for node_name in ["BedroomHardwoodFloor", "BedroomPlayRug", "BedroomDustMotes", "NightstandLampLight", "DeskLampLight"]:
+		assert_fn.call(kb_env.get_node_or_null(node_name) != null, "KidsBedroomEnvironment builds %s" % node_name)
+	var ns_light := kb_env.get_node_or_null("NightstandLampLight") as OmniLight3D
+	var desk_light := kb_env.get_node_or_null("DeskLampLight") as OmniLight3D
+	assert_fn.call(ns_light != null and ns_light.visible and desk_light != null and desk_light.visible, "Indoor lamp lights visible in night mode")
+
 	kb_env.apply_lighting("sunset", null)
 	kb_env.apply_lighting("day", null)
 	assert_fn.call(night_emissive != null and not night_emissive.visible, "Night emissive accents hidden in day mode")
+	assert_fn.call(ns_light != null and not ns_light.visible and desk_light != null and not desk_light.visible, "Indoor lamp lights hidden in day mode")
 
 	# Occlusion prober fades bed-mattress when camera sightline crosses it, restores when clear
 	var prober := kb_env.get_occlusion_prober()
