@@ -125,7 +125,7 @@ func _populate_custom_track_body(body: VBoxContainer) -> void:
 	body.add_child(_width_slider)
 	_register_static_focus(_width_slider.slider)
 
-	_rail_height_slider = StudioAccordion.make_compact_slider("Side Rail Height", 0.25, 1.5, 0.02, 0.87, "%.2fm", 122.0, 58.0, 38.0)
+	_rail_height_slider = StudioAccordion.make_compact_slider("Side Rail Height", 0.20, 1.5, 0.02, 0.36, "%.2fm", 122.0, 58.0, 38.0)
 	_rail_height_slider.value_changed.connect(func(v: float) -> void:
 		_on_custom_track_edited("railHeightMeters", snappedf(v, 0.02))
 	)
@@ -211,7 +211,7 @@ func _sync_custom_track_controls() -> void:
 		_width_slider.set_value_silent(w_v)
 		_width_slider.val_label.text = "%.1fm" % w_v
 	if _rail_height_slider != null:
-		var rh_v: float = clampf(float(_scene.custom_track.rail_height_meters), 0.25, 1.5)
+		var rh_v: float = clampf(float(_scene.custom_track.rail_height_meters), 0.20, 1.5)
 		_rail_height_slider.set_value_silent(rh_v)
 		_rail_height_slider.val_label.text = "%.2fm" % rh_v
 	if _car_width_slider != null:

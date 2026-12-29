@@ -51,7 +51,7 @@
       "brokenTrack": 4,
       "lengthMeters": 340,
       "widthMeters": 9.8,
-      "railHeightMeters": 0.87,
+      "railHeightMeters": 0.36,
       "elevationProfile": "any"
     },
     "customCamera": {
@@ -159,7 +159,7 @@
       "allowedElevations": "any",
       "maxBankDeg": 65,
       "crossSection": "flat",
-      "defaultRailHeightMeters": 0.87,
+      "defaultRailHeightMeters": 0.36,
       "ceilingHeightMeters": 0.0,
       "autoCameraBias": {},
       "defaultTrackConfig": {
@@ -1407,7 +1407,7 @@
         "skyColor": "#9CD0F5"
       },
       "trackVisualHints": {
-        "clearTrack": true,
+        "clearTrack": false,
         "trackOpacity": 0.42,
         "trackColor": "#E87A3E"
       }
@@ -1430,7 +1430,7 @@
         "skyColor": "#F49D6E"
       },
       "trackVisualHints": {
-        "clearTrack": true,
+        "clearTrack": false,
         "trackOpacity": 0.44,
         "trackColor": "#F06A3A"
       }
@@ -1453,7 +1453,7 @@
         "skyColor": "#0F1B3D"
       },
       "trackVisualHints": {
-        "clearTrack": true,
+        "clearTrack": false,
         "trackOpacity": 0.48,
         "trackColor": "#FF6B2B"
       }
@@ -1476,7 +1476,7 @@
         "skyColor": "#82C3F0"
       },
       "trackVisualHints": {
-        "clearTrack": true,
+        "clearTrack": false,
         "trackOpacity": 0.44,
         "trackColor": "#E86A2A"
       }
@@ -1499,7 +1499,7 @@
         "skyColor": "#98D4FA"
       },
       "trackVisualHints": {
-        "clearTrack": true,
+        "clearTrack": false,
         "trackOpacity": 0.36,
         "trackColor": "#22C7E8"
       }
@@ -1545,7 +1545,7 @@
         "skyColor": "#B3DEFA"
       },
       "trackVisualHints": {
-        "clearTrack": true,
+        "clearTrack": false,
         "trackOpacity": 0.42,
         "trackColor": "#D93829"
       }

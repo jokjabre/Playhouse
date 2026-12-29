@@ -460,7 +460,7 @@ func reset_round(new_seed: Variant = null) -> void:
 	var resolved_rail_h: float = (
 		active_scene.custom_track.rail_height_meters
 		if active_scene.custom_track != null
-		else (active_track_type_meta.default_rail_height_meters if active_track_type_meta != null else 0.87)
+		else (active_track_type_meta.default_rail_height_meters if active_track_type_meta != null else 0.36)
 	)
 	course = TrackGenerator.resolve_course(
 		active_resolved_envelope.track_style_id,

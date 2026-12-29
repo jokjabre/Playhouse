@@ -90,7 +90,7 @@ class StreamCursorData extends RefCounted:
 	var last_feature: String = ""
 	var custom_track: SceneTypes.CustomTrackData = null
 	var track_type_id: String = "toy-plastic"
-	var rail_height_meters: float = 0.87
+	var rail_height_meters: float = 0.36
 	var ceiling_height_meters: float = 0.0
 	var car_width_meters: float = BASE_CAR_WIDTH_M
 	var supports_loops: bool = true
@@ -117,7 +117,7 @@ class CourseBuildConfig extends RefCounted:
 	var segments: Array[SegmentDef] = []
 	var width_meters: float = 9.8
 	var track_type_id: String = "toy-plastic"
-	var rail_height_meters: float = 0.87
+	var rail_height_meters: float = 0.36
 	var ceiling_height_meters: float = 0.0
 	var car_width_meters: float = BASE_CAR_WIDTH_M
 	var max_bank_deg: float = 65.0

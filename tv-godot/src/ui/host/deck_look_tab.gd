@@ -187,8 +187,8 @@ func _build_look_card(lt: SceneCatalogLoader.LookThemeMeta, is_active: bool) -> 
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.set_selected(is_active)
 
-	var is_clear: bool = bool(lt.track_visual_hints.get("clearTrack", true))
-	var track_style_txt: String = "Clear Track" if is_clear else "Solid Track"
+	var is_clear: bool = bool(lt.track_visual_hints.get("clearTrack", false))
+	var track_style_txt: String = "Clear Plastic" if is_clear else "Glossy Solid"
 	card.title_label.text = lt.name
 	card.title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	card.subtitle_label.text = "%s · %s" % [lt.lighting_mode.capitalize(), track_style_txt]

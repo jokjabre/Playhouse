@@ -259,7 +259,7 @@ var _active_provider: TrackRendererProvider = null
 var _active_track_type_id: String = ""
 var _course: SimTypes.TrackCourseData = null
 var _blueprint: LocationBlueprint.LocationSpatialBlueprint = null
-var _rail_height_m: float = 0.87
+var _rail_height_m: float = 0.36
 var _elapsed: float = 0.0
 var _cached_prop_hw: float = -1.0
 var _cached_open_water: bool = false
@@ -359,8 +359,9 @@ func apply_quality_profile(profile: RenderQualityProfile) -> void:
 			inst.cast_shadow = shadow_setting
 
 	var want_opaque: bool = profile != null and profile.force_opaque_track
+	var use_pbr: bool = profile != null and (profile.pbr_track_enabled or profile.shadows_enabled)
 	if _active_provider != null:
-		_active_provider.set_shadow_receiving(shadows_on)
+		_active_provider.set_shadow_receiving(use_pbr)
 		_active_provider.set_force_opaque(want_opaque)
 		_refresh_chunk_surface_materials()
 	if want_opaque != _fence_opaque_mode:

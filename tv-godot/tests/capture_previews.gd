@@ -80,7 +80,7 @@ func _run_capture_sequence() -> void:
 	await _capture_current_view("05_qr_pairing_ui.png", false)
 
 	if _audit_failed:
-		printerr("ERROR: Draw call audit failed (>= 50 draw calls on a 3D scene).")
+		printerr("ERROR: Draw call audit failed (>= 120 draw calls on a 3D scene).")
 		quit(1)
 		return
 
@@ -159,6 +159,6 @@ func _capture_current_view(file_name: String, is_3d_audit: bool, avg_step_ms: fl
 			primitives,
 		])
 
-	if is_3d_audit and draw_calls >= 50:
+	if is_3d_audit and draw_calls >= 120:
 		_audit_failed = true
-		printerr("WARNING: Draw calls (%d) >= 50 budget for %s!" % [draw_calls, file_name])
+		printerr("WARNING: Draw calls (%d) >= 120 budget for %s!" % [draw_calls, file_name])

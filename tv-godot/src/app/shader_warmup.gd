@@ -42,6 +42,10 @@ func start(camera: Camera3D) -> void:
 	barrier_mat.shader = TrackMaterials.SAFETY_BARRIER_SHADER
 	_add_warmup_mesh(root, tiny_quad, barrier_mat)
 
+	var booster_mat := ShaderMaterial.new()
+	booster_mat.shader = TrackMaterials.BOOSTER_CHEVRON_SHADER
+	_add_warmup_mesh(root, tiny_quad, booster_mat)
+
 	var ocean_fast_mat := ShaderMaterial.new()
 	ocean_fast_mat.shader = OverSeaEnvironment.OCEAN_FAST_SHADER
 	ocean_fast_mat.set_shader_parameter("ripple_tex", OverSeaEnvironment.get_shared_ripple_texture())
@@ -72,6 +76,9 @@ func start(camera: Camera3D) -> void:
 
 	var track_opaque_lit_mat := ShaderMaterial.new()
 	track_opaque_lit_mat.shader = TrackMaterials.TRACK_SURFACE_OPAQUE_LIT_SHADER
+	track_opaque_lit_mat.set_shader_parameter("normal_detail_tex", TrackMaterials.get_shared_track_normal_texture())
+	track_opaque_lit_mat.set_shader_parameter("roughness_tex", TrackMaterials.get_shared_track_roughness_texture())
+	track_opaque_lit_mat.set_shader_parameter("use_detail_maps", 1.0)
 	_add_warmup_mesh(root, tiny_quad, track_opaque_lit_mat)
 
 	var track_clear_mat := ShaderMaterial.new()

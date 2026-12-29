@@ -311,8 +311,15 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 			if best_smp != null and best_smp.is_gap:
 				post_in_gap = true
 	assert_fn.call(any_mesh, "Safety barrier builder produces non-empty ribbon mesh")
-	assert_fn.call(total_posts > 0, "Safety barrier builder places stanchion posts")
+	assert_fn.call(total_posts == 0, "ToyPlasticTrackProvider omits physical stanchion posts for force-field barrier")
 	assert_fn.call(not post_in_gap, "Safety barrier builder places zero posts on jump gap samples")
+
+	var test_prov := ToyPlasticTrackProvider.new()
+	assert_fn.call(not test_prov.uses_barrier_posts(), "ToyPlasticTrackProvider reports uses_barrier_posts() == false")
+	test_prov.notify_barrier_impact(Vector3(1.0, 2.0, 3.0), 1.0, 0.85)
+	assert_fn.call(test_prov._impact_pos_int[0].w > 0.8, "notify_barrier_impact populates ring buffer slot")
+	test_prov.step_barrier_effects(0.6)
+	assert_fn.call(test_prov._impact_pos_int[0].w <= 0.002, "step_barrier_effects decays impact pulse cleanly")
 
 	var mats := TrackMaterials.new(4)
 	var opaque_res := ToyPlasticTrackProvider.build_safety_barrier_output(course, chunks[0], mats, 0.87, true)
@@ -343,20 +350,25 @@ func _test_safety_barrier_skips_jump_gaps(assert_fn: Callable) -> void:
 	)
 	var high_prof := RenderQualityProfile.for_level(0, false)
 	renderer.apply_quality_profile(high_prof)
+	assert_fn.call(renderer.has_prop_layer(ToyPlasticTrackProvider.LAYER_BOOSTERS), "TrackChunkRenderer registers motorized booster prop layer")
+	assert_fn.call(renderer.has_prop_layer(ToyPlasticTrackProvider.LAYER_BOOSTER_ARROWS), "TrackChunkRenderer registers booster chevron prop layer")
+	assert_fn.call(not renderer.has_prop_layer(ToyPlasticTrackProvider.LAYER_FENCE_POSTS), "ToyPlasticTrackProvider omits fence_posts prop layer")
+	var block_pier := ToyPlasticTrackProvider.build_indoor_block_pier_mesh()
+	var marine_pier := ToyPlasticTrackProvider.build_marine_truss_pier_mesh()
+	assert_fn.call(block_pier != null and block_pier.get_surface_count() > 0, "Indoor block pier mesh builds cleanly")
+	assert_fn.call(marine_pier != null and marine_pier.get_surface_count() > 0, "Marine truss pier mesh builds cleanly")
 	assert_fn.call(rec0.fence_built_opaque == false, "High profile restores translucent barrier mode")
 	assert_fn.call(
 		fence_inst != null and fence_inst.mesh != null and fence_inst.mesh.surface_get_material(0) == renderer.get_materials().safety_barrier_mat,
 		"High profile binds translucent shader material to chunk fence mesh"
 	)
 	var pylons_layer: TrackChunkRenderer._PropLayer = renderer._prop_layers[ToyPlasticTrackProvider.LAYER_PYLONS]
-	var posts_layer: TrackChunkRenderer._PropLayer = renderer._prop_layers[ToyPlasticTrackProvider.LAYER_FENCE_POSTS]
 	var initial_pylons: int = pylons_layer.active_count
-	var initial_posts: int = posts_layer.active_count
 	var drop_id: int = rec0.chunk_id
 	var drop_ids := PackedInt32Array([drop_id])
 	renderer.prune_chunk_ids(drop_ids)
 	assert_fn.call(
-		pylons_layer.active_count <= initial_pylons and posts_layer.active_count <= initial_posts,
+		pylons_layer.active_count <= initial_pylons,
 		"Pruning a chunk removes its incremental prop MultiMesh slots"
 	)
 	assert_fn.call(
@@ -989,7 +1001,7 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 				saw_left_post = true
 	assert_fn.call(not leaked_right_fence and saw_left_fence, "Translucent shielding fence is removed on broken right side while intact left side remains")
 	assert_fn.call(not leaked_right_opaque, "Opaque shielding fence bars are removed on broken right side")
-	assert_fn.call(not leaked_right_post and saw_left_post, "Shielding fence posts are removed on broken right side while intact left side remains")
+	assert_fn.call(not leaked_right_post and fence_res.post_transforms.is_empty(), "Force-field barrier emits zero fence posts on broken-side course")
 
 	var tie_in_hole := false
 	if build_res.props_by_layer.has(ToyPlasticTrackProvider.LAYER_PYLONS):
@@ -998,15 +1010,11 @@ func _test_holes_and_broken_track(assert_fn: Callable) -> void:
 				tie_in_hole = true
 	assert_fn.call(not tie_in_hole, "Under-deck cross ties are omitted inside open center hole cutouts")
 
-	var saw_start_cap_post := false
-	var saw_end_cap_post := false
-	for px in fence_res.post_transforms:
-		if px.origin.x < -2.0:
-			if absf(px.origin.z - brk_h.s_start) < 0.35:
-				saw_start_cap_post = true
-			elif absf(px.origin.z - brk_h.s_end) < 0.35:
-				saw_end_cap_post = true
-	assert_fn.call(saw_start_cap_post and saw_end_cap_post, "Broken-side fence cuts emit terminal cap posts at start and end edges")
+	var saw_cut_boundary := false
+	for fv in fence_verts:
+		if fv.x < -2.0 and (absf(fv.z - brk_h.s_start) < 0.35 or absf(fv.z - brk_h.s_end) < 0.35):
+			saw_cut_boundary = true
+	assert_fn.call(saw_cut_boundary and fence_res.post_transforms.is_empty(), "Broken-side force-field cuts flush at hazard boundaries with zero posts")
 
 	# Double-sided CW winding emits both -flat_right and +flat_right faces for intact fence ribbons.
 	var fence_norms: PackedVector3Array = fence_res.mesh_arrays[Mesh.ARRAY_NORMAL]

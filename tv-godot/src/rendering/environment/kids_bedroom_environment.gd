@@ -133,9 +133,15 @@ func apply_lighting(
 		_quality_profile
 	)
 	# Tune indoor ambient & fog so walls stay crisp and shaded under-furniture stays readable.
+	# Preserve Sky IBL reflection source and SSAO configured by LightingPresets.
 	if _world_env != null and _world_env.environment != null:
 		var env: Environment = _world_env.environment
 		var gl_scale: float = 0.90 if LightingPresets.is_gl_compatibility() else 1.0
+		var use_ibl: bool = _quality_profile != null and _quality_profile.ibl_enabled
+		if use_ibl and env.sky != null:
+			env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+			env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+			env.ambient_light_sky_contribution = 0.45
 		env.ambient_light_color = INDOOR_AMBIENT_COLORS.get(_current_lighting_mode, INDOOR_AMBIENT_COLORS["day"])
 		env.ambient_light_energy = float(INDOOR_AMBIENT_ENERGIES.get(_current_lighting_mode, 0.92)) * gl_scale
 		env.fog_depth_begin = 115.0

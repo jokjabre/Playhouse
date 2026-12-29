@@ -11,6 +11,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_mixed_auto_director_features_and_hysteresis(assert_fn)
 	_test_camera_focus_modes_and_exclusions(assert_fn)
 	_test_hood_camera_rigid_mount_no_velocity_lag(assert_fn)
+	_test_opaque_track_occlusion_lift(assert_fn)
 
 
 func _make_camera_ctx(
@@ -541,6 +542,45 @@ func _test_hood_camera_rigid_mount_no_velocity_lag(assert_fn: Callable) -> void:
 	assert_fn.call(
 		max_mount_error <= 0.02,
 		"Hood camera stays locked within 0.02m of mount at 36 m/s (max_err=%.5fm)" % max_mount_error
+	)
+
+
+func _test_opaque_track_occlusion_lift(assert_fn: Callable) -> void:
+	var course := SimTypes.TrackCourseData.new()
+	course.track_half_width = 3.5
+	course.total_length = 120.0
+	for i in range(41):
+		var s := float(i) * 3.0
+		var smp := SimTypes.TrackSampleData.new()
+		smp.s = s
+		# Elevated solid overpass segment crossing at z=10, y=5.0.
+		smp.pos = Vector3(s - 60.0, 5.0, 10.0)
+		smp.tangent = Vector3(1.0, 0.0, 0.0)
+		smp.normal = Vector3(0.0, 1.0, 0.0)
+		smp.right = Vector3(0.0, 0.0, 1.0)
+		smp.half_width = 4.0
+		course.samples.append(smp)
+
+	var dir := CameraDirector.new()
+	var look_pt := Vector3(0.0, 4.5, 0.0)
+	var blocked_cam := Vector3(0.0, 5.2, 20.0)
+	var lifted_cam := blocked_cam
+	for _i in range(45):
+		lifted_cam = dir.resolve_opaque_track_occlusion(course, blocked_cam, look_pt, 10.0, 1.0 / 60.0)
+
+	assert_fn.call(not is_nan(lifted_cam.y) and not is_inf(lifted_cam.y), "Opaque track occlusion lift stays finite")
+	assert_fn.call(
+		lifted_cam.y > blocked_cam.y + 1.5,
+		"Opaque track occlusion lifts blocked camera cleanly above overpass deck (got %.2f)" % lifted_cam.y
+	)
+
+	var clear_cam := Vector3(0.0, 14.0, 20.0)
+	var settled := clear_cam
+	for _i in range(90):
+		settled = dir.resolve_opaque_track_occlusion(course, clear_cam, look_pt, 10.0, 1.0 / 60.0)
+	assert_fn.call(
+		dir.smooth_occlusion_lift < 0.25,
+		"Opaque track occlusion decays smoothly back toward zero when unblocked (got %.3f)" % dir.smooth_occlusion_lift
 	)
 
 

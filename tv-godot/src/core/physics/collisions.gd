@@ -229,7 +229,7 @@ static func _sync_adjusted_grounded_racer(
 	racer_idx: int,
 	course: SimTypes.TrackCourseData,
 	sc: RigidBody.PhysicsScratch,
-	rail_height: float = 0.87,
+	rail_height: float = 0.36,
 	car_scale: float = 1.0
 ) -> void:
 	if racer == null or racer.airborne or course == null or course.samples.is_empty():
@@ -318,7 +318,7 @@ static func resolve_pack_collisions(
 	var eff_window: float = COLLISION_S_WINDOW * car_scale
 	var min_long: float = 1.45 * car_scale
 	var min_lat: float = 0.72 * car_scale
-	var rail_h: float = course.rail_height_meters if course != null else 0.87
+	var rail_h: float = course.rail_height_meters if course != null else 0.36
 
 	var grid: Array[StartingGrid.GridRacerState] = sc.grid_racers if sc.grid_ready else sc.sync_grid_racers(racers)
 	sc.ensure_racers(n)

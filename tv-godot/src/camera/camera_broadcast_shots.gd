@@ -70,18 +70,20 @@ func _apply_loop_crane_blend(
 		0.0,
 		1.0
 	)
-	var nx: float = loop_obj.normal_axis.x
-	var nz: float = loop_obj.normal_axis.z
+	# Always place loop-crane on the open visibility side of an opaque loop.
+	var open_side_sign: float = -1.0 if loop_obj.lateral_shift > 0.05 else 1.0
+	var nx: float = loop_obj.normal_axis.x * open_side_sign
+	var nz: float = loop_obj.normal_axis.z * open_side_sign
 	var ltx: float = loop_obj.tangent_entry.x
 	var ltz: float = loop_obj.tangent_entry.z
 	var sweep_angle: float = (u_loop - 0.5) * 1.05
 	var side_radius: float = (
-		(11.6 + shared.width_lift * 0.9 + minf(2.4, shared.spread_pull * 0.3))
+		(12.2 + shared.width_lift * 0.9 + minf(2.4, shared.spread_pull * 0.3))
 		* lerpf(1.0, 0.88, shared.mobile_portrait)
 	)
 	var side_comp: float = cos(sweep_angle) * side_radius
 	var fwd_comp: float = sin(sweep_angle) * side_radius * 0.68
-	var loop_h: float = 1.6 + sin(u_loop * PI) * 2.0 + shared.width_lift * 0.45
+	var loop_h: float = 2.8 + sin(u_loop * PI) * 2.2 + shared.width_lift * 0.45
 
 	var loop_cam := Vector3(
 		loop_obj.center.x + nx * side_comp + ltx * fwd_comp,
@@ -432,6 +434,7 @@ func apply_auto_camera(
 		look_anchor.y + 0.3,
 		look_anchor.z + shared.fwd_z * look_fwd_shift
 	)
+	pose.cam = dir.resolve_opaque_track_occlusion(ctx.course, pose.cam, pose.look, dir.smooth_s, safe_dt)
 
 	_apply_loop_crane_blend(ctx, pose, shared, look_anchor)
 
@@ -506,6 +509,7 @@ func apply_tv_camera(
 		look_anchor.z + shared.fwd_z * look_fwd_shift
 	)
 	pose.fov = 43.0 + shared.mobile_portrait * 8.0 + minf(4.5, dir.smooth_spread * 0.24)
+	pose.cam = dir.resolve_opaque_track_occlusion(ctx.course, pose.cam, pose.look, dir.smooth_s, maxf(0.0, ctx.dt))
 
 	_apply_loop_crane_blend(ctx, pose, shared, look_anchor)
 
@@ -571,7 +575,7 @@ func apply_chase_camera(
 		ctx.course,
 		shared.cam_focus_s,
 		lead_pos.y + chase_height,
-		maxf(0.85, minf(clearance_cap, chase_height * 0.6))
+		maxf(1.35, minf(clearance_cap, chase_height * 0.65))
 	)
 	var ocean_chase_y: float = maxf(2.2, lead_pos.y + chase_height)
 	var chase_ahead_blend: float = lerpf(0.34, 0.0, shared.water_blend)
@@ -586,6 +590,7 @@ func apply_chase_camera(
 		lerpf(lead_pos.y + 0.35, ahead_pos.y + 0.25, chase_ahead_blend),
 		lerpf(lead_pos.z, ahead_pos.z, chase_ahead_blend)
 	)
+	pose.cam = ctx.director.resolve_opaque_track_occlusion(ctx.course, pose.cam, pose.look, shared.cam_focus_s, maxf(0.0, ctx.dt))
 
 	var lb: float = ctx.director.loop_blend
 	if lb > 0.005:
@@ -635,7 +640,7 @@ func apply_front_camera(
 		ctx.course,
 		minf(total_len, dir.smooth_s + 8.0),
 		cam_anchor.y + height_lift,
-		1.8
+		2.3
 	)
 	var ocean_cam_y: float = maxf(2.2, cam_anchor.y + height_lift)
 
@@ -652,6 +657,7 @@ func apply_front_camera(
 		look_anchor.z - shared.fwd_z * look_back_shift
 	)
 	pose.fov = 42.0 + shared.mobile_portrait * 7.0 + minf(4.0, dir.smooth_spread * 0.22)
+	pose.cam = dir.resolve_opaque_track_occlusion(ctx.course, pose.cam, pose.look, dir.smooth_s, maxf(0.0, ctx.dt))
 
 	_apply_loop_crane_blend(ctx, pose, shared, look_anchor)
 
@@ -752,7 +758,7 @@ func _pick_next_flyby_anchor(
 	dir.flyby_anchor_s = anchor_s
 	dir.flyby_anchor_pos = Vector3(
 		smp_pos.x + smp_right.x * offsets.x,
-		maxf(2.4, smp_pos.y + offsets.y),
+		maxf(2.4, smp_pos.y + maxf(2.6, offsets.y + 0.8)),
 		smp_pos.z + smp_right.z * offsets.x
 	)
 	dir.flyby_anchor_terminal = false
@@ -800,8 +806,8 @@ func _apply_flyby_shot(
 	pose.pos_damp = 30.0
 	pose.look_damp = 7.5
 	pose.fov = lerpf(32.0, 50.0, close_blend) + shared.mobile_portrait * 6.0
-	pose.cam = dir.flyby_anchor_pos
 	pose.look = Vector3(focus_pos.x, focus_pos.y + 0.35, focus_pos.z)
+	pose.cam = dir.resolve_opaque_track_occlusion(ctx.course, dir.flyby_anchor_pos, pose.look, shared.cam_focus_s, maxf(0.0, ctx.dt))
 	return need_new_anchor
 
 

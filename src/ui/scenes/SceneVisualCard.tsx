@@ -222,7 +222,7 @@ export function SceneVisualCard({
     typeof resolved.track.trackConfig.trackColor === 'string'
       ? resolved.track.trackConfig.trackColor
       : '#FF5A0A';
-  const clearTrack = resolved.track.trackConfig.clearTrack !== false;
+  const clearTrack = resolved.track.trackConfig.clearTrack === true;
   const skyBg = buildSkyBackdrop(
     resolved.lightingMode,
     resolved.visuals.skyColor || '#38BDF8',

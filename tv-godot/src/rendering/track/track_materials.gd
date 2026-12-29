@@ -9,10 +9,13 @@ const TRACK_SURFACE_OPAQUE_LIT_SHADER: Shader = preload("res://src/rendering/tra
 const TRACK_SURFACE_CLEAR_SHADER: Shader = preload("res://src/rendering/track/track_surface_clear.gdshader")
 const TRACK_PROP_OPAQUE_SHADER: Shader = preload("res://src/rendering/track/track_prop_opaque.gdshader")
 const TRACK_PROP_OPAQUE_LIT_SHADER: Shader = preload("res://src/rendering/track/track_prop_opaque_lit.gdshader")
+const BOOSTER_CHEVRON_SHADER: Shader = preload("res://src/rendering/track/booster_chevron.gdshader")
 const SAFETY_BARRIER_SHADER: Shader = preload("res://src/rendering/track/safety_barrier.gdshader")
 
 static var _shared_jump_lip_tex: ImageTexture = null
 static var _shared_checkered_tex: ImageTexture = null
+static var _shared_track_normal_tex: ImageTexture = null
+static var _shared_track_roughness_tex: ImageTexture = null
 static var _track_tex_cache: Dictionary = {}
 static var _track_tex_cache_order: Array[String] = []
 static var _track_tex_build_count: int = 0
@@ -20,6 +23,8 @@ static var _static_tex_build_count: int = 0
 static var _lighting_helper: LightingPresets = null
 
 var track_tex: ImageTexture = null
+var track_normal_tex: ImageTexture = null
+var track_roughness_tex: ImageTexture = null
 var jump_lip_tex: ImageTexture = null
 var checkered_tex: ImageTexture = null
 
@@ -42,6 +47,7 @@ var pier_mat: Material = null
 var foam_ring_mat: StandardMaterial3D = null
 var jump_lip_mat: ShaderMaterial = null
 var jump_beacon_mat: ShaderMaterial = null
+var booster_chevron_mat: ShaderMaterial = null
 var gantry_mat: Material = null
 var checkered_mat: Material = null
 var start_light_mat: StandardMaterial3D = null
@@ -89,9 +95,25 @@ static func get_static_texture_build_count() -> int:
 	return _static_tex_build_count
 
 
+static func get_shared_track_normal_texture() -> ImageTexture:
+	if _shared_track_normal_tex == null:
+		_shared_track_normal_tex = _create_track_normal_texture()
+		_static_tex_build_count += 1
+	return _shared_track_normal_tex
+
+
+static func get_shared_track_roughness_texture() -> ImageTexture:
+	if _shared_track_roughness_tex == null:
+		_shared_track_roughness_tex = _create_track_roughness_texture()
+		_static_tex_build_count += 1
+	return _shared_track_roughness_tex
+
+
 static func clear_texture_caches() -> void:
 	_shared_jump_lip_tex = null
 	_shared_checkered_tex = null
+	_shared_track_normal_tex = null
+	_shared_track_roughness_tex = null
 	_track_tex_cache.clear()
 	_track_tex_cache_order.clear()
 	_track_tex_build_count = 0
@@ -222,12 +244,13 @@ func apply_visuals(
 	_apply_prop_shader_lighting(jump_beacon_mat, sun_dir, preset.sun_color, sky_col, ground_col, fog_col, sun_energy, amb_energy, 0.28)
 
 	if safety_barrier_mat != null:
-		var barrier_glow: float = 1.40 if norm_mode == "night" else (1.18 if norm_mode == "sunset" else 1.0)
-		var barrier_alpha: float = 0.21 if norm_mode == "night" else (0.18 if norm_mode == "sunset" else 0.16)
+		var barrier_glow: float = 1.45 if norm_mode == "night" else (1.22 if norm_mode == "sunset" else 1.0)
 		if is_gl_compat:
 			barrier_glow *= 1.08
 		safety_barrier_mat.set_shader_parameter("glow_boost", barrier_glow)
-		safety_barrier_mat.set_shader_parameter("field_alpha", barrier_alpha)
+		safety_barrier_mat.set_shader_parameter("rest_alpha", 0.032 if norm_mode == "night" else 0.024)
+	if booster_chevron_mat != null:
+		booster_chevron_mat.set_shader_parameter("intensity", 1.55 if norm_mode == "night" else (1.30 if norm_mode == "sunset" else 1.05))
 	if safety_barrier_opaque_mat != null:
 		if norm_mode == "night":
 			safety_barrier_opaque_mat.albedo_color = Color(0.76, 0.96, 1.0, 1.0)
@@ -275,6 +298,10 @@ func update_animated(elapsed: float) -> void:
 	var em_scale: float = 0.92 if _is_gl_compat_cached else 1.0
 	if jump_beacon_mat != null:
 		jump_beacon_mat.set_shader_parameter("emission_energy", (1.35 if _lighting_mode != "day" else 0.75) * em_scale + sin(elapsed * 4.5) * (0.28 * em_scale))
+	if booster_chevron_mat != null:
+		booster_chevron_mat.set_shader_parameter("visual_time", elapsed)
+	if safety_barrier_mat != null:
+		safety_barrier_mat.set_shader_parameter("visual_time", elapsed)
 	foam_ring_mat.albedo_color.a = 0.40 + sin(elapsed * 2.2) * 0.12
 
 
@@ -286,19 +313,32 @@ func _build_textures(track_hex: String, lanes: int) -> void:
 	if _shared_checkered_tex == null:
 		_shared_checkered_tex = _create_checkered_texture()
 		_static_tex_build_count += 1
+	track_normal_tex = get_shared_track_normal_texture()
+	track_roughness_tex = get_shared_track_roughness_texture()
 	jump_lip_tex = _shared_jump_lip_tex
 	checkered_tex = _shared_checkered_tex
 
 
 func _bind_track_texture_to_deck_mats() -> void:
-	if track_opaque_mat != null:
-		track_opaque_mat.set_shader_parameter("albedo_tex", track_tex)
-	if track_clear_mat != null:
-		track_clear_mat.set_shader_parameter("albedo_tex", track_tex)
-	if loop_floor_opaque_mat != null:
-		loop_floor_opaque_mat.set_shader_parameter("albedo_tex", track_tex)
-	if loop_floor_clear_mat != null:
-		loop_floor_clear_mat.set_shader_parameter("albedo_tex", track_tex)
+	for mat in [track_opaque_mat, track_clear_mat, loop_floor_opaque_mat, loop_floor_clear_mat]:
+		if mat == null:
+			continue
+		mat.set_shader_parameter("albedo_tex", track_tex)
+		if mat.shader == TRACK_SURFACE_OPAQUE_LIT_SHADER:
+			if track_normal_tex != null:
+				mat.set_shader_parameter("normal_detail_tex", track_normal_tex)
+			if track_roughness_tex != null:
+				mat.set_shader_parameter("roughness_tex", track_roughness_tex)
+			mat.set_shader_parameter("use_detail_maps", 1.0)
+	for r_mat in [rail_opaque_mat, loop_rail_opaque_mat]:
+		if r_mat == null or r_mat.shader != TRACK_SURFACE_OPAQUE_LIT_SHADER:
+			continue
+		if track_normal_tex != null:
+			r_mat.set_shader_parameter("normal_detail_tex", track_normal_tex)
+		if track_roughness_tex != null:
+			r_mat.set_shader_parameter("roughness_tex", track_roughness_tex)
+		r_mat.set_shader_parameter("use_detail_maps", 1.0)
+		r_mat.set_shader_parameter("normal_strength", 0.25)
 
 
 func _build_materials() -> void:
@@ -327,11 +367,19 @@ func _build_materials() -> void:
 	foam_ring_mat.render_priority = -3
 	foam_ring_mat.albedo_color = Color(0.96, 0.99, 1.0, 0.55)
 
-	jump_lip_mat = _make_track_prop_mat(0.22, false, jump_lip_tex)
-	jump_beacon_mat = _make_track_prop_mat(0.28, false, null, Color("#DFB94A"), Color("#F59E0B"), 0.85)
+	jump_lip_mat = _make_track_prop_mat(0.24, false, jump_lip_tex)
+	jump_beacon_mat = _make_track_prop_mat(0.32, false, null, Color("#DFB94A"), Color("#F59E0B"), 0.95)
+
+	booster_chevron_mat = ShaderMaterial.new()
+	booster_chevron_mat.shader = BOOSTER_CHEVRON_SHADER
+	booster_chevron_mat.render_priority = 1
+	booster_chevron_mat.set_shader_parameter("arrow_color", Color(0.18, 0.92, 1.0))
+	booster_chevron_mat.set_shader_parameter("accent_color", Color(1.0, 0.85, 0.25))
+	booster_chevron_mat.set_shader_parameter("intensity", 1.15)
+	booster_chevron_mat.set_shader_parameter("visual_time", 0.0)
 
 	gantry_mat = _shared_vcol_prop_mat
-	checkered_mat = _make_track_prop_mat(0.26, false, checkered_tex)
+	checkered_mat = _make_track_prop_mat(0.28, false, checkered_tex)
 
 	start_light_mat = StandardMaterial3D.new()
 	start_light_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -342,12 +390,12 @@ func _build_materials() -> void:
 
 	safety_barrier_mat = ShaderMaterial.new()
 	safety_barrier_mat.shader = SAFETY_BARRIER_SHADER
-	safety_barrier_mat.render_priority = 1
-	safety_barrier_mat.set_shader_parameter("rail_color", Color(0.49, 0.85, 1.0))
-	safety_barrier_mat.set_shader_parameter("field_color", Color(0.22, 0.76, 0.98))
-	safety_barrier_mat.set_shader_parameter("field_alpha", 0.16)
-	safety_barrier_mat.set_shader_parameter("rail_alpha", 0.86)
+	safety_barrier_mat.render_priority = 2
+	safety_barrier_mat.set_shader_parameter("rail_color", Color(0.55, 0.92, 1.0))
+	safety_barrier_mat.set_shader_parameter("field_color", Color(0.18, 0.78, 1.0))
+	safety_barrier_mat.set_shader_parameter("rest_alpha", 0.024)
 	safety_barrier_mat.set_shader_parameter("glow_boost", 1.0)
+	safety_barrier_mat.set_shader_parameter("visual_time", 0.0)
 
 	fence_post_mat = _shared_vcol_prop_mat
 
@@ -441,8 +489,8 @@ func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 		_bind_track_texture_to_deck_mats()
 		return
 
-	const W: int = 128
-	const H: int = 64
+	const W: int = 512
+	const H: int = 256
 	var base: Color = Color.from_string(track_hex, Color(0.91, 0.478, 0.243))
 	var bytes := PackedByteArray()
 	bytes.resize(W * H * 3)
@@ -451,49 +499,74 @@ func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 	var floor_left: float = float(W) * 0.20
 	var floor_w: float = float(W) * 0.60
 	var lane_px: float = floor_w / float(lanes)
-	var half_div: float = clampf(lane_px * 0.045, 0.85, 1.9)
+	var half_div: float = clampf(lane_px * 0.032, 1.6, 4.2)
 
 	var line_ranges: Array[Vector2] = []
 	for l in range(1, lanes):
 		var lx: float = floor_left + float(l) * lane_px
 		line_ranges.append(Vector2(lx - half_div, lx + half_div))
 
-	# Precompute x-only lane divider mask and edge margin shading once.
-	var is_line_x := PackedByteArray()
-	is_line_x.resize(W)
+	# Precompute x-only molded guide grooves, subtle lane dividers, and outer rail-base AO.
+	var lane_mask_x := PackedFloat32Array()
+	lane_mask_x.resize(W)
 	var margin_x := PackedFloat32Array()
 	margin_x.resize(W)
+	var groove_x := PackedFloat32Array()
+	groove_x.resize(W)
 	for x in range(W):
 		var fx: float = float(x) + 0.5
-		var is_line: int = 0
+		var lm: float = 0.0
 		for lr in line_ranges:
 			if fx >= lr.x and fx <= lr.y:
-				is_line = 1
+				var center: float = (lr.x + lr.y) * 0.5
+				var half_w: float = maxf(0.5, (lr.y - lr.x) * 0.5)
+				lm = 1.0 - smoothstep(0.45, 1.0, absf(fx - center) / half_w)
 				break
-		is_line_x[x] = is_line
+		lane_mask_x[x] = lm
 		var margin_shade: float = 1.0
 		if fx < rail_px:
-			margin_shade = 0.88 + 0.12 * (fx / rail_px)
+			margin_shade = 0.84 + 0.16 * (fx / rail_px)
 		elif fx > float(W) - rail_px:
-			margin_shade = 0.88 + 0.12 * ((float(W) - fx) / rail_px)
+			margin_shade = 0.84 + 0.16 * ((float(W) - fx) / rail_px)
+		else:
+			var edge_d: float = minf(fx - floor_left, (floor_left + floor_w) - fx)
+			if edge_d < 10.0:
+				margin_shade = 0.90 + 0.10 * (edge_d / 10.0)
+			var u_floor: float = (fx - floor_left) / maxf(1.0, floor_w)
+			var tire_u: float = absf(fposmod(u_floor * float(lanes), 1.0) - 0.5) * 2.0
+			var tire_scuff: float = (1.0 - smoothstep(0.18, 0.58, tire_u)) * 0.045
+			margin_shade -= tire_scuff
 		margin_x[x] = margin_shade
+		groove_x[x] = sin((fx / float(W)) * TAU * 44.0) * 0.016
 
 	var br: float = base.r * 255.0
 	var bg: float = base.g * 255.0
 	var bb: float = base.b * 255.0
+	# Subtle warmer/brighter recessed lane pinstripe (reads as molded Hot Wheels plastic, not harsh white).
+	var stripe_r: float = lerpf(br, 255.0, 0.62)
+	var stripe_g: float = lerpf(bg, 244.0, 0.58)
+	var stripe_b: float = lerpf(bb, 224.0, 0.52)
 	for y in range(H):
-		var v_wave: float = sin((float(y) / float(H)) * TAU * 2.0) * 0.015
+		var v_frac: float = float(y) / float(H)
+		var v_wave: float = sin(v_frac * TAU * 2.0) * 0.008
+		# Transverse modular track-piece seam band aligned to tiling period.
+		var seam_dist: float = minf(v_frac, 1.0 - v_frac)
+		var seam_shade: float = 0.80 if seam_dist < 0.008 else (0.92 if seam_dist < 0.018 else 1.0)
 		var row_off: int = y * W * 3
 		var y_seed: int = y * 149
 		for x in range(W):
 			var idx: int = row_off + x * 3
-			if is_line_x[x] == 1:
-				bytes[idx] = 255
-				bytes[idx + 1] = 255
-				bytes[idx + 2] = 255
+			var grain: float = float(((x * 73 + y_seed) & 31) - 16) * 0.0012 + v_wave + groove_x[x]
+			var shade: float = clampf((margin_x[x] + grain) * seam_shade, 0.72, 1.08)
+			var lm: float = lane_mask_x[x]
+			if lm > 0.01:
+				var mix_r: float = lerpf(br, stripe_r, lm) * shade
+				var mix_g: float = lerpf(bg, stripe_g, lm) * shade
+				var mix_b: float = lerpf(bb, stripe_b, lm) * shade
+				bytes[idx] = mini(255, int(mix_r))
+				bytes[idx + 1] = mini(255, int(mix_g))
+				bytes[idx + 2] = mini(255, int(mix_b))
 			else:
-				var grain: float = float(((x * 73 + y_seed) & 31) - 16) * 0.0018 + v_wave
-				var shade: float = clampf(margin_x[x] + grain, 0.78, 1.08)
 				bytes[idx] = mini(255, int(br * shade))
 				bytes[idx + 1] = mini(255, int(bg * shade))
 				bytes[idx + 2] = mini(255, int(bb * shade))
@@ -509,6 +582,73 @@ func _repaint_track_texture(track_hex: String, lanes: int) -> void:
 	_track_tex_build_count += 1
 	track_tex = tex
 	_bind_track_texture_to_deck_mats()
+
+
+static func _create_track_normal_texture() -> ImageTexture:
+	const W: int = 256
+	const H: int = 256
+	var bytes := PackedByteArray()
+	bytes.resize(W * H * 3)
+	for y in range(H):
+		var v_frac: float = float(y) / float(H)
+		# Crisp bevel normal across modular track-piece seam at v=0/1.
+		var seam_dy: float = 0.0
+		if v_frac < 0.016:
+			seam_dy = -0.65 * (1.0 - v_frac / 0.016)
+		elif v_frac > 0.984:
+			seam_dy = 0.65 * (1.0 - (1.0 - v_frac) / 0.016)
+		var row_off: int = y * W * 3
+		for x in range(W):
+			var u_frac: float = float(x) / float(W)
+			# Fine longitudinal molded guide ridges across driving surface.
+			var dx: float = cos(u_frac * TAU * 44.0) * 0.24
+			# Subtle rail-edge bevel groove.
+			if u_frac > 0.18 and u_frac < 0.22:
+				dx += -0.45 * sin(((u_frac - 0.18) / 0.04) * PI)
+			elif u_frac > 0.78 and u_frac < 0.82:
+				dx += 0.45 * sin(((u_frac - 0.78) / 0.04) * PI)
+			var dy: float = seam_dy
+			var n := Vector3(dx, dy, 1.0).normalized()
+			var idx: int = row_off + x * 3
+			bytes[idx] = clampi(int((n.x * 0.5 + 0.5) * 255.0), 0, 255)
+			bytes[idx + 1] = clampi(int((n.y * 0.5 + 0.5) * 255.0), 0, 255)
+			bytes[idx + 2] = clampi(int((n.z * 0.5 + 0.5) * 255.0), 0, 255)
+	var img := Image.create_from_data(W, H, false, Image.FORMAT_RGB8, bytes)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+static func _create_track_roughness_texture() -> ImageTexture:
+	const W: int = 256
+	const H: int = 256
+	var bytes := PackedByteArray()
+	bytes.resize(W * H * 3)
+	for y in range(H):
+		var v_frac: float = float(y) / float(H)
+		var seam_dist: float = minf(v_frac, 1.0 - v_frac)
+		var seam_rough: float = 0.52 if seam_dist < 0.015 else 0.0
+		var row_off: int = y * W * 3
+		for x in range(W):
+			var u_frac: float = float(x) / float(W)
+			var r_val: float = 0.22
+			if u_frac < 0.20 or u_frac > 0.80:
+				r_val = 0.17 # Glossy molded rail faces/beads
+			else:
+				var f_u: float = (u_frac - 0.20) / 0.60
+				var band: float = absf(fposmod(f_u * 4.0, 1.0) - 0.5) * 2.0
+				var tire_wear: float = (1.0 - smoothstep(0.16, 0.58, band)) * 0.14
+				var ridge: float = (sin(u_frac * TAU * 44.0) * 0.5 + 0.5) * 0.04
+				r_val = 0.23 + tire_wear + ridge
+			if seam_rough > 0.0:
+				r_val = maxf(r_val, seam_rough)
+			var b: int = clampi(int(r_val * 255.0), 0, 255)
+			var idx: int = row_off + x * 3
+			bytes[idx] = b
+			bytes[idx + 1] = b
+			bytes[idx + 2] = b
+	var img := Image.create_from_data(W, H, false, Image.FORMAT_RGB8, bytes)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 func _create_jump_lip_texture() -> ImageTexture:

@@ -43,7 +43,7 @@ static func build_routed_course(
 	holes_intensity: int = 4,
 	broken_intensity: int = 4,
 	track_type_id: String = "toy-plastic",
-	rail_height_meters: float = 0.87,
+	rail_height_meters: float = 0.36,
 	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M,
 	min_length: float = 0.0,
 	max_length: float = 0.0,
@@ -57,7 +57,7 @@ static func build_routed_course(
 	var track_meta: SceneCatalogLoader.TrackTypeMeta = cat.get_track_type(track_type_id) if cat != null else null
 	var eff_track_type_id: String = track_meta.id if track_meta != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
 	var eff_rail_h: float = clampf(
-		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.87),
+		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.36),
 		SceneCatalogLoader.MIN_RAIL_HEIGHT_M,
 		SceneCatalogLoader.MAX_RAIL_HEIGHT_M
 	)

@@ -4,7 +4,7 @@ class_name CameraDirector extends RefCounted
 
 const FOCUS_POS_RATE: float = 6.5
 const POSE_STRIDE: int = 16
-const SAFE_HEIGHT_OFFSETS: Array[float] = [-10.0, -7.5, -5.0, -2.5, 0.0, 2.5, 5.0]
+const SAFE_HEIGHT_OFFSETS: Array[float] = [-14.0, -10.0, -6.0, -3.0, 0.0, 3.0, 6.0, 10.0]
 
 
 class LeadGroupSample extends RefCounted:
@@ -71,6 +71,9 @@ var smooth_fov: float = 46.0
 ## Last active loop index so loop crane fade-out remains smooth after exiting.
 var last_loop_index: int = -1
 
+## Smoothed vertical lift keeping cameras cleanly above opaque decks/overpasses blocking sightlines.
+var smooth_occlusion_lift: float = 0.0
+
 ## Flyby stationary track-side anchor state.
 var flyby_anchor_s: float = 0.0
 var flyby_anchor_pos: Vector3 = Vector3.ZERO
@@ -133,6 +136,7 @@ func reset() -> void:
 	smooth_up = Vector3.UP
 	smooth_fov = 46.0
 	last_loop_index = -1
+	smooth_occlusion_lift = 0.0
 	flyby_anchor_s = 0.0
 	flyby_anchor_pos = Vector3.ZERO
 	flyby_anchor_active = false
@@ -797,6 +801,57 @@ static func compute_safe_camera_height(
 	if not found:
 		return desired_cam_y
 	return maxf(desired_cam_y, highest_local_deck_y + min_deck_clearance)
+
+
+## Smoothly lifts the camera above any solid opaque track deck or overpass intersecting
+## the sightline segment between `look_pos` and `cam_pos`. Zero heap allocations.
+func resolve_opaque_track_occlusion(
+	course: SimTypes.TrackCourseData,
+	target_cam: Vector3,
+	look_target: Vector3,
+	focus_s: float,
+	dt: float
+) -> Vector3:
+	if course == null or course.samples.is_empty():
+		smooth_occlusion_lift = damp_f(smooth_occlusion_lift, 0.0, 2.8, dt)
+		return target_cam + Vector3(0.0, smooth_occlusion_lift, 0.0)
+
+	var samples := course.samples
+	var n: int = samples.size()
+	var needed_lift: float = 0.0
+	var seg := target_cam - look_target
+
+	# Probe 3 interior points along look -> cam against non-gap track decks.
+	# Coarse stride-4 scan catches figure-8 overpasses & helixes without per-frame allocations.
+	for probe_i in range(3):
+		var frac: float = 0.28 + float(probe_i) * 0.24
+		var p := look_target + seg * frac
+		for si in range(0, n, 4):
+			var smp := samples[si]
+			if smp.is_gap:
+				continue
+			# Skip samples immediately around the focus car so normal chase shots never self-occlude.
+			if absf(smp.s - focus_s) < 6.0:
+				continue
+			var rel := p - smp.pos
+			var lat_dist: float = absf(rel.dot(smp.right) - smp.width_offset)
+			var half_pad: float = smp.half_width + 0.55
+			if lat_dist > half_pad:
+				continue
+			var along_dist: float = absf(rel.dot(smp.tangent))
+			if along_dist > 3.2:
+				continue
+			var vert_rel: float = rel.dot(smp.normal)
+			if vert_rel > -0.90 and vert_rel < 0.95:
+				var deck_clear_y: float = smp.pos.y + 1.65
+				var lift: float = maxf(0.0, deck_clear_y - p.y) / maxf(0.35, frac)
+				if lift > needed_lift:
+					needed_lift = lift
+
+	needed_lift = minf(needed_lift, 8.5)
+	var damp_rate: float = 7.5 if needed_lift > smooth_occlusion_lift else 2.4
+	smooth_occlusion_lift = damp_f(smooth_occlusion_lift, needed_lift, damp_rate, dt)
+	return target_cam + Vector3(0.0, smooth_occlusion_lift, 0.0)
 
 
 ## 2-stage cascaded C1 exponential smoothing eliminating micro-jitter and velocity kinks.

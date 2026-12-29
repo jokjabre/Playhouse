@@ -152,24 +152,68 @@ func configure_world_environment(
 
 	var is_gl_compat: bool = is_gl_compatibility()
 	var gl_tuning: GlCompatTuningData = _get_gl_compat_tuning(mode) if is_gl_compat else _fallback_gl_tuning
+	var use_ibl: bool = quality_profile != null and quality_profile.ibl_enabled
 
-	# Use BG_COLOR + spatial SkyDome mesh instead of BG_SKY (ProceduralSkyMaterial),
-	# which fails with black output on several MediaTek/Mali/PowerVR Android TV drivers.
-	env.sky = null
+	# Use BG_COLOR + spatial SkyDome mesh for visible sky (reliable across all drivers),
+	# while supplying ProceduralSkyMaterial as an IBL reflection/ambient source on capable tiers.
+	if use_ibl:
+		var sky_res: Sky = env.sky
+		if sky_res == null:
+			sky_res = Sky.new()
+		var p_sky := sky_res.sky_material as ProceduralSkyMaterial
+		if p_sky == null:
+			p_sky = ProceduralSkyMaterial.new()
+			sky_res.sky_material = p_sky
+		var sky_top: Color = sky_base.lerp(preset.sky_top_color, 0.58)
+		p_sky.sky_top_color = sky_top
+		p_sky.sky_horizon_color = fog_col
+		p_sky.sky_curve = preset.sky_curve
+		p_sky.sky_energy_multiplier = preset.sky_energy_base
+		p_sky.ground_bottom_color = preset.ground_bottom_color
+		p_sky.ground_horizon_color = preset.ground_horizon_color
+		p_sky.ground_curve = preset.ground_curve
+		p_sky.ground_energy_multiplier = preset.ground_energy_base
+		p_sky.sun_angle_max = preset.sun_angle_max
+		p_sky.sun_curve = preset.sun_curve
+		env.sky = sky_res
+	else:
+		env.sky = null
+
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = fog_col
 	env.tonemap_mode = gl_tuning.tonemap_mode if is_gl_compat else Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = clampf(cfg.exposure * gl_tuning.exposure_scale, 0.35, 2.2)
 	env.tonemap_white = gl_tuning.tonemap_white if is_gl_compat else 6.0
 
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = preset.ambient_light_color
-	env.ambient_light_energy = clampf(
-		cfg.ambient_intensity * preset.ambient_energy_scale * 1.45,
-		0.42,
-		2.6
-	) * gl_tuning.ambient_energy_scale
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	if use_ibl:
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_color = preset.ambient_light_color
+		env.ambient_light_sky_contribution = preset.ambient_sky_contribution
+		env.ambient_light_energy = clampf(
+			cfg.ambient_intensity * preset.ambient_energy_scale * 1.15,
+			0.35,
+			2.0
+		) * gl_tuning.ambient_energy_scale
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	else:
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = preset.ambient_light_color
+		env.ambient_light_energy = clampf(
+			cfg.ambient_intensity * preset.ambient_energy_scale * 1.45,
+			0.42,
+			2.6
+		) * gl_tuning.ambient_energy_scale
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+
+	var use_ssao: bool = quality_profile != null and quality_profile.ssao_enabled
+	env.ssao_enabled = use_ssao
+	if use_ssao:
+		env.ssao_radius = 0.85
+		env.ssao_intensity = 1.15
+		env.ssao_power = 1.4
+		env.ssao_detail = 0.5
+		env.ssao_horizon = 0.08
+		env.ssao_sharpness = 0.95
 
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
@@ -181,21 +225,22 @@ func configure_world_environment(
 	env.fog_sky_affect = 0.0
 
 	var allow_glow: bool = quality_profile == null or quality_profile.glow_enabled
+	var is_high_or_ultra: bool = quality_profile != null and quality_profile.env_detail_level >= 2
 	var is_ultra: bool = quality_profile != null and quality_profile.env_detail_level >= 3
-	var want_glow: bool = allow_glow and (preset.glow_enabled or cfg.bloom > 0.01 or is_ultra)
+	var want_glow: bool = allow_glow and (preset.glow_enabled or cfg.bloom > 0.01 or is_high_or_ultra)
 	# Avoid forcing the full-screen HDR glow/tonemap post-pass on WebGL2 gl_compatibility
 	# when bloom is off (Day mode or disabled tiers).
 	env.glow_enabled = want_glow
 	if want_glow:
-		var day_ultra_only: bool = is_ultra and not preset.glow_enabled and cfg.bloom <= 0.01
+		var day_selective_only: bool = is_high_or_ultra and not preset.glow_enabled and cfg.bloom <= 0.01
 		env.glow_normalized = true
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-		env.glow_hdr_threshold = 1.05 if day_ultra_only else (preset.glow_hdr_threshold + gl_tuning.glow_threshold_offset)
-		env.glow_hdr_scale = 1.4 if day_ultra_only else 1.5
-		var base_glow_int: float = 0.28 if day_ultra_only else (preset.glow_intensity + cfg.bloom * 0.75)
+		env.glow_hdr_threshold = (1.35 if is_ultra else 1.42) if day_selective_only else (preset.glow_hdr_threshold + gl_tuning.glow_threshold_offset)
+		env.glow_hdr_scale = 1.4 if day_selective_only else 1.5
+		var base_glow_int: float = (0.14 if is_ultra else 0.10) if day_selective_only else (preset.glow_intensity + cfg.bloom * 0.75)
 		env.glow_intensity = clampf(base_glow_int * gl_tuning.glow_intensity_scale, 0.05, 1.35)
-		env.glow_strength = 0.72 if day_ultra_only else preset.glow_strength
-		env.glow_bloom = clampf((0.04 if day_ultra_only else cfg.bloom * 0.22) * gl_tuning.glow_bloom_scale, 0.0, 0.20)
+		env.glow_strength = 0.72 if day_selective_only else preset.glow_strength
+		env.glow_bloom = clampf((0.04 if day_selective_only else cfg.bloom * 0.22) * gl_tuning.glow_bloom_scale, 0.0, 0.20)
 		# Skip level 0 (half-res) and levels 4..6 for minimal bandwidth on Mali Android TV GPUs.
 		env.set_glow_level(0, 0.0)
 		env.set_glow_level(1, 0.65)
@@ -280,13 +325,33 @@ func configure_directional_light(
 	sun_light.light_angular_distance = 0.6
 
 	sun_light.shadow_enabled = shadows_on and atlas_sz > 0
-	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	var use_csm: bool = (
+		shadows_on
+		and atlas_sz > 0
+		and quality_profile != null
+		and quality_profile.cascaded_shadows_enabled
+		and not is_gl_compat
+	)
+	if use_csm:
+		sun_light.directional_shadow_mode = (
+			DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			if atlas_sz >= 2048
+			else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		)
+		sun_light.directional_shadow_split_1 = 0.10
+		sun_light.directional_shadow_split_2 = 0.28
+		sun_light.directional_shadow_split_3 = 0.58
+		sun_light.directional_shadow_blend_splits = true
+		sun_light.shadow_bias = 0.08
+		sun_light.shadow_normal_bias = 2.0
+	else:
+		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun_light.directional_shadow_blend_splits = false
+		sun_light.shadow_bias = 0.03
+		sun_light.shadow_normal_bias = 1.0
 	sun_light.directional_shadow_max_distance = max_dist
 	sun_light.directional_shadow_fade_start = 0.85
 	sun_light.directional_shadow_pancake_size = 20.0
-	sun_light.directional_shadow_blend_splits = false
-	sun_light.shadow_bias = 0.03
-	sun_light.shadow_normal_bias = 1.0
 	sun_light.shadow_blur = (1.25 if atlas_sz >= 2048 else 0.85) if (shadows_on and atlas_sz > 0) else 0.0
 
 	sun_light.transform = compute_sun_transform(preset.sun_offset, focus_pos)

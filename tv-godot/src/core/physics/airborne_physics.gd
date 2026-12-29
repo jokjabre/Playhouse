@@ -358,7 +358,7 @@ static func _collide_side_rails(
 	fp: float,
 	scratch: RigidBody.PhysicsScratch,
 	full_height_barrier: bool = false,
-	rail_height_meters: float = 0.87,
+	rail_height_meters: float = 0.36,
 	car_scale: float = 1.0
 ) -> void:
 	if track_below.is_gap:

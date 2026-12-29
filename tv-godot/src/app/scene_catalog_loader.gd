@@ -24,7 +24,7 @@ const MIN_CAR_WIDTH_M: float = 0.45
 const MAX_CAR_WIDTH_M: float = 1.8
 const MIN_TRACK_WIDTH_M: float = 1.4
 const MAX_TRACK_WIDTH_M: float = 16.0
-const MIN_RAIL_HEIGHT_M: float = 0.25
+const MIN_RAIL_HEIGHT_M: float = 0.20
 const MAX_RAIL_HEIGHT_M: float = 1.5
 const MIN_CAR_CLEARANCE_FACTOR: float = 1.35
 
@@ -50,7 +50,7 @@ class TrackTypeMeta extends RefCounted:
 	var allowed_elevations: Variant = "any"
 	var max_bank_deg: float = 65.0
 	var cross_section: String = "flat"
-	var default_rail_height_meters: float = 0.87
+	var default_rail_height_meters: float = 0.36
 	var ceiling_height_meters: float = 0.0
 	var auto_camera_bias: Dictionary = {}
 	var default_track_config: Dictionary = {}
@@ -962,7 +962,7 @@ static func create_default_catalog() -> SceneCatalogData:
 	plastic.badge = "Classic Toy"
 	plastic.traits = PackedStringArray(["supports-hazards", "supports-loops", "supports-jumps", "supports-gaps", "supports-tinting", "supports-clear"])
 	plastic.supported_hazards = PackedStringArray(["hole", "broken_left", "broken_right"])
-	plastic.default_rail_height_meters = 0.87
+	plastic.default_rail_height_meters = 0.36
 	plastic.default_track_config = {"clearTrack": false, "trackOpacity": 0.42, "trackColor": "#E87A3E"}
 	catalog.track_types.append(plastic)
 
@@ -1123,7 +1123,7 @@ static func create_default_catalog() -> SceneCatalogData:
 	lt.id = "bright-toybox"
 	lt.name = "Bright Toy-Box"
 	lt.lighting_mode = "day"
-	lt.track_visual_hints = {"clearTrack": true}
+	lt.track_visual_hints = {"clearTrack": false}
 	catalog.look_themes.append(lt)
 
 	var tb := ToyBoxMeta.new()
@@ -1183,7 +1183,7 @@ static func _parse_track_type(d: Dictionary) -> TrackTypeMeta:
 	tt.cross_section = _clean_str(d.get("crossSection", "flat"))
 	if tt.cross_section.is_empty():
 		tt.cross_section = "flat"
-	tt.default_rail_height_meters = clampf(float(d.get("defaultRailHeightMeters", 0.87)), MIN_RAIL_HEIGHT_M, MAX_RAIL_HEIGHT_M)
+	tt.default_rail_height_meters = clampf(float(d.get("defaultRailHeightMeters", 0.36)), MIN_RAIL_HEIGHT_M, MAX_RAIL_HEIGHT_M)
 	tt.ceiling_height_meters = maxf(0.0, float(d.get("ceilingHeightMeters", 0.0)))
 	var bias_v: Variant = d.get("autoCameraBias", {})
 	tt.auto_camera_bias = (bias_v as Dictionary).duplicate(true) if bias_v is Dictionary else {}

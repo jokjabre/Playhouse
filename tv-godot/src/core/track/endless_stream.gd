@@ -340,7 +340,7 @@ static func create_initial_endless_course(
 	custom_track: SceneTypes.CustomTrackData = null,
 	elevation_profile: String = "rolling",
 	track_type_id: String = "toy-plastic",
-	rail_height_meters: float = 0.87,
+	rail_height_meters: float = 0.36,
 	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
 ) -> SimTypes.TrackCourseData:
 	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
@@ -350,7 +350,7 @@ static func create_initial_endless_course(
 	var track_meta: SceneCatalogLoader.TrackTypeMeta = cat.get_track_type(track_type_id) if cat != null else null
 	var eff_track_type_id: String = track_meta.id if track_meta != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
 	var eff_rail_h: float = clampf(
-		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.87),
+		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.36),
 		SceneCatalogLoader.MIN_RAIL_HEIGHT_M,
 		SceneCatalogLoader.MAX_RAIL_HEIGHT_M
 	)

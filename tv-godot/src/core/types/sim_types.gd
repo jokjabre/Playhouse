@@ -280,7 +280,7 @@ class TrackCourseData extends RefCounted:
 	var track_type_id: String = "toy-plastic"
 	var track_width_meters: float = 9.8
 	var track_half_width: float = 4.9
-	var rail_height_meters: float = 0.87
+	var rail_height_meters: float = 0.36
 	var ceiling_height_meters: float = 0.0
 	var car_width_meters: float = 0.72
 	var start_gate_s: float = 10.0

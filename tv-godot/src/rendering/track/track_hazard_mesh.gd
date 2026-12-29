@@ -6,14 +6,17 @@ class_name TrackHazardMesh extends RefCounted
 
 const WALL_THICKNESS: float = 0.13
 ## Darkened snapped cross-section wall tinted slightly frosted so it matches any track color.
-const RIM_COLOR := Color(0.28, 0.25, 0.24, 0.86)
+const RIM_COLOR := Color(0.22, 0.19, 0.18, 0.92)
 ## Pale stress-whitened crease lip (low alpha triggers v_stress whitening on textured floor decks).
-const STRESS_LIP_COLOR := Color(1.0, 0.97, 0.94, 0.28)
+const STRESS_LIP_COLOR := Color(1.0, 0.97, 0.94, 0.24)
 ## Dark hairline fracture core for snapped edge cracks.
 const CRACK_CORE_COLOR := Color(0.08, 0.07, 0.06, 1.0)
+## High-contrast amber warning chevron painted upstream of major dropouts for readability at speed.
+const HAZARD_WARN_AMBER := Color(0.96, 0.72, 0.14, 1.0)
+const HAZARD_WARN_DARK := Color(0.14, 0.16, 0.22, 1.0)
 const MAX_SUBDIV_LEN_M: float = 0.72
 const MAX_SUBDIV_STEPS: int = 3
-const STRESS_BAND_M: float = 0.11
+const STRESS_BAND_M: float = 0.12
 
 
 class _SliceFrame extends RefCounted:
@@ -352,6 +355,10 @@ static func _emit_snapped_rim_wall(
 	if out_n.is_zero_approx():
 		out_n = fa.flat_right * face_sign
 	_emit_quad_facing(acc, b0, b1, t1, t0, out_n, Vector2(0.04, fa.s * 0.25), Vector2(0.14, fb.s * 0.25), RIM_COLOR)
+	# Subtle dark underside stiffening-rib bevel lip inside the broken rim so holes read with real depth.
+	var rib_a := b0 + fa.flat_right * (0.045 * face_sign)
+	var rib_b := b1 + fb.flat_right * (0.045 * face_sign)
+	_emit_quad_facing(acc, rib_a, rib_b, b1, b0, -fa.flat_up, Vector2(0.02, fa.s * 0.25), Vector2(0.12, fb.s * 0.25), CRACK_CORE_COLOR)
 
 
 static func _get_cutout_opening(h: SimTypes.TrackHazardData, s: float) -> Vector2:
@@ -539,6 +546,29 @@ static func _append_edge_fracture_cracks(
 		dir_s /= dlen
 		var seg_len: float = 0.42 + TrackHazards._hash01(seed_mix, k + 80) * 0.52
 		_emit_jagged_crack_line(acc, f, start_x, 0.0, dir_x, dir_s, seg_len, 0.032, seed_mix ^ (k * 613))
+	# Paint a crisp alternating warning marker ~0.85m upstream of the hazard so fast cars read it on opaque tracks.
+	var warn_s: float = maxf(run_samples[0].s + 0.15, h.s_start - 0.85)
+	if warn_s < h.s_start - 0.12:
+		_fill_frame_at_s(f, run_samples, rg_pool, warn_s)
+		var x0: float = f.left_wall_x + 0.16
+		var x1: float = f.right_wall_x - 0.16
+		if h.kind == "broken_left":
+			x1 = minf(x1, f.left_wall_x + maxf(1.2, (f.right_wall_x - f.left_wall_x) * 0.45))
+		elif h.kind == "broken_right":
+			x0 = maxf(x0, f.right_wall_x - maxf(1.2, (f.right_wall_x - f.left_wall_x) * 0.45))
+		const STRIPES: int = 4
+		var sw: float = (x1 - x0) / float(STRIPES)
+		for st_i in range(STRIPES):
+			var sx0: float = x0 + float(st_i) * sw
+			var sx1: float = sx0 + sw
+			var scol: Color = HAZARD_WARN_AMBER if (st_i & 1) == 0 else HAZARD_WARN_DARK
+			var y0: float = _frame_floor_y(f, sx0) + 0.012
+			var y1: float = _frame_floor_y(f, sx1) + 0.012
+			var p0 := f.pos + f.flat_right * sx0 + f.tangent * (-0.18) + f.flat_up * y0
+			var p1 := f.pos + f.flat_right * sx1 + f.tangent * (-0.18) + f.flat_up * y1
+			var p2 := f.pos + f.flat_right * sx1 + f.tangent * 0.18 + f.flat_up * y1
+			var p3 := f.pos + f.flat_right * sx0 + f.tangent * 0.18 + f.flat_up * y0
+			_emit_quad_facing(acc, p0, p1, p2, p3, f.flat_up, Vector2(0.06, 0.06), Vector2(0.10, 0.10), scol)
 
 
 static func _emit_jagged_crack_line(
@@ -586,7 +616,7 @@ static func append_rails_with_hazards(
 	cap_start: bool,
 	cap_end: bool,
 	hazards: Array[SimTypes.TrackHazardData],
-	wall_h: float = 0.87
+	wall_h: float = 0.36
 ) -> void:
 	var n: int = run_samples.size()
 	for is_left in [true, false]:

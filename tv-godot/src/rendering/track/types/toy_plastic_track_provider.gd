@@ -16,22 +16,41 @@ const LAYER_PIERS: String = "piers"
 const LAYER_FOAM: String = "foam"
 const LAYER_JUMP_LIPS: String = "jump_lips"
 const LAYER_JUMP_BEACONS: String = "jump_beacons"
+const LAYER_BOOSTERS: String = "boosters"
+const LAYER_BOOSTER_ARROWS: String = "booster_arrows"
+const LAYER_MERGERS: String = "mergers"
 const LAYER_LOOP_CLAMPS: String = "loop_clamps"
 const LAYER_FENCE_POSTS: String = "fence_posts"
 const LAYER_BUOYS: String = "buoys"
 
 const WALL_THICKNESS: float = TrackMeshUtil.WALL_THICKNESS
 const FLOOR_THICKNESS: float = TrackMeshUtil.FLOOR_THICKNESS
-const RIM_HEIGHT: float = 0.055
+const RIM_HEIGHT: float = 0.065
 const PYLON_SPACING_M: float = 5.25
 const PIER_SPACING_M: float = 18.0
 const PIER_FOOT_DEPTH: float = 5.5
-const SAFETY_FENCE_HEIGHT: float = 1.65
+const SAFETY_FENCE_HEIGHT: float = 1.05
+const MAX_BARRIER_IMPACTS: int = 6
+const BARRIER_IMPACT_DECAY_SEC: float = 0.55
 
 var _materials: TrackMaterials = null
 var _desired_clear_track: bool = false
 var _force_opaque: bool = false
 var _shadow_receiving: bool = false
+
+# Zero-GC 6-slot barrier impact ring buffer driving safety_barrier.gdshader ripples.
+var _impact_pos_int: Array[Vector4] = []
+var _impact_age: PackedFloat32Array = PackedFloat32Array()
+var _impact_cursor: int = 0
+var _impacts_dirty: bool = false
+
+
+func _init() -> void:
+	_impact_pos_int.resize(MAX_BARRIER_IMPACTS)
+	_impact_age.resize(MAX_BARRIER_IMPACTS)
+	for i in range(MAX_BARRIER_IMPACTS):
+		_impact_pos_int[i] = Vector4(0.0, -9999.0, 0.0, 0.0)
+		_impact_age[i] = 0.0
 
 
 func get_track_type_id() -> String:
@@ -126,6 +145,64 @@ func get_safety_barrier_material(opaque_bars_only: bool) -> Material:
 	return _materials.safety_barrier_opaque_mat if opaque_bars_only else _materials.safety_barrier_mat
 
 
+func uses_barrier_posts() -> bool:
+	return false
+
+
+func notify_barrier_impact(world_pos: Vector3, _side_sign: float, intensity: float) -> void:
+	var clamped_int: float = clampf(intensity, 0.0, 1.0)
+	if clamped_int <= 0.05:
+		return
+	# Coalesce nearby scrapes into the same slot so continuous rail rubs pulse smoothly.
+	var best_idx: int = -1
+	for i in range(MAX_BARRIER_IMPACTS):
+		var cur: Vector4 = _impact_pos_int[i]
+		if cur.w <= 0.002:
+			continue
+		var dx: float = cur.x - world_pos.x
+		var dy: float = cur.y - world_pos.y
+		var dz: float = cur.z - world_pos.z
+		if dx * dx + dy * dy + dz * dz <= 4.84:
+			best_idx = i
+			break
+	if best_idx < 0:
+		best_idx = _impact_cursor
+		_impact_cursor = (_impact_cursor + 1) % MAX_BARRIER_IMPACTS
+		_impact_age[best_idx] = 0.0
+	else:
+		_impact_age[best_idx] = minf(_impact_age[best_idx], 0.12)
+	_impact_pos_int[best_idx] = Vector4(world_pos.x, world_pos.y, world_pos.z, maxf(_impact_pos_int[best_idx].w, clamped_int))
+	_impacts_dirty = true
+
+
+func step_barrier_effects(dt: float) -> void:
+	var safe_dt: float = maxf(0.0, dt)
+	var decay_step: float = safe_dt / BARRIER_IMPACT_DECAY_SEC
+	var any_changed: bool = _impacts_dirty
+	for i in range(MAX_BARRIER_IMPACTS):
+		var cur: Vector4 = _impact_pos_int[i]
+		if cur.w <= 0.0:
+			continue
+		_impact_age[i] += safe_dt
+		var next_w: float = maxf(0.0, cur.w - decay_step)
+		if next_w <= 0.002:
+			next_w = 0.0
+			_impact_age[i] = 0.0
+		_impact_pos_int[i] = Vector4(cur.x, cur.y, cur.z, next_w)
+		any_changed = true
+	if any_changed and _materials != null and _materials.safety_barrier_mat != null:
+		var bmat: ShaderMaterial = _materials.safety_barrier_mat
+		bmat.set_shader_parameter("impact_0", _impact_pos_int[0])
+		bmat.set_shader_parameter("impact_1", _impact_pos_int[1])
+		bmat.set_shader_parameter("impact_2", _impact_pos_int[2])
+		bmat.set_shader_parameter("impact_3", _impact_pos_int[3])
+		bmat.set_shader_parameter("impact_4", _impact_pos_int[4])
+		bmat.set_shader_parameter("impact_5", _impact_pos_int[5])
+		bmat.set_shader_parameter("impact_ages_0", Vector3(_impact_age[0], _impact_age[1], _impact_age[2]))
+		bmat.set_shader_parameter("impact_ages_1", Vector3(_impact_age[3], _impact_age[4], _impact_age[5]))
+		_impacts_dirty = false
+
+
 func get_prop_layer_specs(
 	course: SimTypes.TrackCourseData,
 	blueprint: LocationBlueprint.LocationSpatialBlueprint
@@ -134,13 +211,21 @@ func get_prop_layer_specs(
 		return []
 	var hw: float = course.track_half_width
 	var is_open_water: bool = blueprint != null and blueprint.has_capability("open-water")
+	var support_style: String = blueprint.support_style if blueprint != null else "default"
+	var pier_mesh: ArrayMesh = (
+		build_indoor_block_pier_mesh()
+		if support_style == "indoor-blocks"
+		else build_marine_truss_pier_mesh()
+	)
 	var specs: Array[PropLayerSpec] = [
 		PropLayerSpec.make(LAYER_PYLONS, "GuardrailPylons", build_pylon_clip_mesh(hw), _materials.pylon_clip_mat, true, false, 3.5, 192, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
-		PropLayerSpec.make(LAYER_PIERS, "SkyPiers", build_pier_column_mesh(), _materials.pier_mat, true, false, 2.0, 48, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
+		PropLayerSpec.make(LAYER_PIERS, "SkyPiers", pier_mesh, _materials.pier_mat, true, false, 2.0, 48, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
 		PropLayerSpec.make(LAYER_JUMP_LIPS, "JumpLips", build_jump_lip_mesh(hw), _materials.jump_lip_mat, false, false, 3.0, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
 		PropLayerSpec.make(LAYER_JUMP_BEACONS, "JumpBeacons", build_jump_beacon_mesh(), _materials.jump_beacon_mat, false, false, 1.5, 32, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
+		PropLayerSpec.make(LAYER_BOOSTERS, "MotorizedBoosters", build_booster_housing_mesh(hw), _materials.gantry_mat, true, false, 3.5, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
+		PropLayerSpec.make(LAYER_BOOSTER_ARROWS, "BoosterChevrons", build_booster_chevron_mesh(hw), _materials.booster_chevron_mat, false, false, 3.0, 16, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
+		PropLayerSpec.make(LAYER_MERGERS, "TrackMergers", build_merger_collar_mesh(), _materials.gantry_mat, true, false, 2.5, 24, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0, false),
 		PropLayerSpec.make(LAYER_LOOP_CLAMPS, "LoopClamps", build_unit_box_mesh(), _materials.gantry_mat, true, false, 2.5, 64, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
-		PropLayerSpec.make(LAYER_FENCE_POSTS, "SafetyFencePosts", build_fence_post_mesh(), _materials.fence_post_mat, false, false, 2.0, 256, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0, false),
 	]
 	if is_open_water:
 		specs.append(
@@ -196,7 +281,7 @@ static func build_chunk_output(
 	course: SimTypes.TrackCourseData,
 	slice: SimTypes.TrackChunkSliceData,
 	materials: TrackMaterials,
-	rail_height_m: float = 0.87,
+	rail_height_m: float = 0.36,
 	blueprint: LocationBlueprint.LocationSpatialBlueprint = null,
 	commit_mesh: bool = true,
 	parent_circuit: SimTypes.TrackCourseData = null,
@@ -674,52 +759,73 @@ static func append_single_rail_run(
 	cap_end: bool
 ) -> void:
 	var n: int = run_samples.size()
+	var sgn: float = -1.0 if is_left else 1.0
+	const FLANGE_OUT: float = 0.042
+	const CHANNEL_IN: float = 0.018
+	const BEAD_OUT: float = 0.022
 
-	# Outer vertical face.
+	# Outer sculpted Hot Wheels wall: bottom snap-flange skirt -> recessed channel -> rounded top bead.
 	var outer_start: int = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
 		var rg := rg_pool[i]
 		var sec_ao: float = sec_ao_arr[i]
-		var x_outer: float = (rg.left_wall_x - WALL_THICKNESS) if is_left else (rg.right_wall_x + WALL_THICKNESS)
+		var x_base: float = (rg.left_wall_x - WALL_THICKNESS) if is_left else (rg.right_wall_x + WALL_THICKNESS)
 		var y_bot: float = rg.left_floor_y if is_left else rg.right_floor_y
 		var y_top: float = rg.left_top_y if is_left else rg.right_top_y
-		var y_rim: float = maxf(y_bot + 0.04, y_top - RIM_HEIGHT)
-		var nrm: Vector3 = -rg.flat_right if is_left else rg.flat_right
+		var h: float = maxf(0.08, y_top - y_bot)
+		var y_flange: float = y_bot + h * 0.24
+		var y_channel: float = y_bot + h * 0.62
+		var y_bead: float = maxf(y_bot + 0.04, y_top - minf(RIM_HEIGHT, h * 0.26))
+		var nrm: Vector3 = rg.flat_right * sgn
 		var v_coord: float = smp.s * 0.25
 
-		var wall_col := Color(0.90 * sec_ao, 0.90 * sec_ao, 0.90 * sec_ao, 0.44)
-		var rim_col := Color(0.95 * sec_ao, 0.88 * sec_ao, 0.82 * sec_ao, 1.0)
-		var base_p := smp.pos + rg.flat_right * x_outer
+		var skirt_col := Color(0.84 * sec_ao, 0.84 * sec_ao, 0.84 * sec_ao, 1.0)
+		var chan_col := Color(0.76 * sec_ao, 0.76 * sec_ao, 0.76 * sec_ao, 1.0)
+		var bead_col := Color(1.0 * minf(1.0, sec_ao * 1.05), 0.94 * minf(1.0, sec_ao * 1.05), 0.88 * minf(1.0, sec_ao * 1.05), 1.0)
 
+		var p0 := smp.pos + rg.flat_right * (x_base + sgn * FLANGE_OUT) + rg.flat_up * y_bot
+		var p1 := smp.pos + rg.flat_right * (x_base + sgn * FLANGE_OUT) + rg.flat_up * y_flange
+		var p2 := smp.pos + rg.flat_right * (x_base - sgn * CHANNEL_IN) + rg.flat_up * y_channel
+		var p3 := smp.pos + rg.flat_right * (x_base + sgn * BEAD_OUT) + rg.flat_up * y_bead
+		var p4 := smp.pos + rg.flat_right * (x_base + sgn * (BEAD_OUT * 0.45)) + rg.flat_up * y_top
+
+		var n_chan := (nrm + rg.flat_up * 0.14).normalized()
+		var n_bead := (nrm + rg.flat_up * 0.36).normalized()
 		if is_left:
-			acc.push_vertex(base_p + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
-			acc.push_vertex(base_p + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
-			acc.push_vertex(base_p + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
+			acc.push_vertex(p0, nrm, Vector2(0.0, v_coord), skirt_col)
+			acc.push_vertex(p1, nrm, Vector2(0.24, v_coord), skirt_col)
+			acc.push_vertex(p2, n_chan, Vector2(0.58, v_coord), chan_col)
+			acc.push_vertex(p3, n_bead, Vector2(0.84, v_coord), bead_col)
+			acc.push_vertex(p4, n_bead, Vector2(1.0, v_coord), bead_col)
 		else:
-			acc.push_vertex(base_p + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
-			acc.push_vertex(base_p + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
-			acc.push_vertex(base_p + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
-	TrackMeshUtil.stitch_quad_strip(acc, outer_start, n, 3)
+			acc.push_vertex(p4, n_bead, Vector2(1.0, v_coord), bead_col)
+			acc.push_vertex(p3, n_bead, Vector2(0.84, v_coord), bead_col)
+			acc.push_vertex(p2, n_chan, Vector2(0.58, v_coord), chan_col)
+			acc.push_vertex(p1, nrm, Vector2(0.24, v_coord), skirt_col)
+			acc.push_vertex(p0, nrm, Vector2(0.0, v_coord), skirt_col)
+	TrackMeshUtil.stitch_quad_strip(acc, outer_start, n, 5)
 
-	# Top rim crest.
+	# Rounded top bead crest (catches continuous glossy specular ribbon along curves & loops).
 	var top_start: int = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
 		var rg := rg_pool[i]
 		var sec_ao: float = sec_ao_arr[i]
-		var x_l: float = (rg.left_wall_x - WALL_THICKNESS) if is_left else rg.right_wall_x
-		var x_r: float = rg.left_wall_x if is_left else (rg.right_wall_x + WALL_THICKNESS)
+		var x_l: float = (rg.left_wall_x - WALL_THICKNESS - BEAD_OUT * 0.45) if is_left else (rg.right_wall_x - BEAD_OUT * 0.35)
+		var x_r: float = (rg.left_wall_x + BEAD_OUT * 0.35) if is_left else (rg.right_wall_x + WALL_THICKNESS + BEAD_OUT * 0.45)
 		var y_top: float = rg.left_top_y if is_left else rg.right_top_y
-		var rim_ao: float = minf(1.0, sec_ao * 1.04)
-		var rim_col := Color(1.0 * rim_ao, 0.93 * rim_ao, 0.87 * rim_ao, 1.0)
+		var x_mid: float = (x_l + x_r) * 0.5
+		var rim_ao: float = minf(1.0, sec_ao * 1.06)
+		var rim_col := Color(1.0 * rim_ao, 0.94 * rim_ao, 0.89 * rim_ao, 1.0)
 		var v_coord: float = smp.s * 0.25
 		var top_off := smp.pos + rg.flat_up * y_top
-		acc.push_vertex(top_off + rg.flat_right * x_l, rg.flat_up, Vector2(0.0, v_coord), rim_col)
-		acc.push_vertex(top_off + rg.flat_right * x_r, rg.flat_up, Vector2(1.0, v_coord), rim_col)
-	TrackMeshUtil.stitch_quad_strip(acc, top_start, n, 2)
+		acc.push_vertex(top_off + rg.flat_right * x_l, (rg.flat_up - rg.flat_right * 0.28).normalized(), Vector2(0.0, v_coord), rim_col)
+		acc.push_vertex(top_off + rg.flat_right * x_mid + rg.flat_up * 0.022, rg.flat_up, Vector2(0.5, v_coord), rim_col)
+		acc.push_vertex(top_off + rg.flat_right * x_r, (rg.flat_up + rg.flat_right * 0.28).normalized(), Vector2(1.0, v_coord), rim_col)
+	TrackMeshUtil.stitch_quad_strip(acc, top_start, n, 3)
 
-	# Inner vertical face.
+	# Inner guide wall: subtle deck cove fillet -> smooth angled wall -> flared inner bead lip.
 	var inner_start: int = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
@@ -728,34 +834,46 @@ static func append_single_rail_run(
 		var x_inner: float = rg.left_wall_x if is_left else rg.right_wall_x
 		var y_bot: float = rg.left_floor_y if is_left else rg.right_floor_y
 		var y_top: float = rg.left_top_y if is_left else rg.right_top_y
-		var y_rim: float = maxf(y_bot + 0.04, y_top - RIM_HEIGHT)
-		var nrm: Vector3 = rg.flat_right if is_left else -rg.flat_right
+		var h: float = maxf(0.08, y_top - y_bot)
+		var y_cove: float = y_bot + minf(0.06, h * 0.22)
+		var y_rim: float = maxf(y_cove + 0.02, y_top - minf(RIM_HEIGHT, h * 0.26))
+		var in_sgn: float = -sgn
+		var nrm: Vector3 = rg.flat_right * in_sgn
 		var v_coord: float = smp.s * 0.25
 
-		var wall_col := Color(0.92 * sec_ao, 0.92 * sec_ao, 0.92 * sec_ao, 0.44)
-		var rim_col := Color(0.95 * sec_ao, 0.88 * sec_ao, 0.82 * sec_ao, 1.0)
-		var base_p := smp.pos + rg.flat_right * x_inner
+		var cove_col := Color(0.84 * sec_ao, 0.84 * sec_ao, 0.84 * sec_ao, 1.0)
+		var wall_col := Color(0.94 * sec_ao, 0.94 * sec_ao, 0.94 * sec_ao, 1.0)
+		var rim_col := Color(1.0 * minf(1.0, sec_ao * 1.04), 0.93 * minf(1.0, sec_ao * 1.04), 0.87 * minf(1.0, sec_ao * 1.04), 1.0)
+
+		var b0 := smp.pos + rg.flat_right * (x_inner + in_sgn * 0.030) + rg.flat_up * y_bot
+		var b1 := smp.pos + rg.flat_right * x_inner + rg.flat_up * y_cove
+		var b2 := smp.pos + rg.flat_right * x_inner + rg.flat_up * y_rim
+		var b3 := smp.pos + rg.flat_right * (x_inner + in_sgn * (BEAD_OUT * 0.35)) + rg.flat_up * y_top
+		var n_cove := (nrm + rg.flat_up * 0.50).normalized()
+		var n_lip := (nrm + rg.flat_up * 0.22).normalized()
 
 		if is_left:
-			acc.push_vertex(base_p + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
-			acc.push_vertex(base_p + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
-			acc.push_vertex(base_p + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
+			acc.push_vertex(b3, n_lip, Vector2(1.0, v_coord), rim_col)
+			acc.push_vertex(b2, nrm, Vector2(0.78, v_coord), wall_col)
+			acc.push_vertex(b1, n_cove, Vector2(0.22, v_coord), cove_col)
+			acc.push_vertex(b0, n_cove, Vector2(0.0, v_coord), cove_col)
 		else:
-			acc.push_vertex(base_p + rg.flat_up * y_bot, nrm, Vector2(0.0, v_coord), wall_col)
-			acc.push_vertex(base_p + rg.flat_up * y_rim, nrm, Vector2(0.8, v_coord), wall_col)
-			acc.push_vertex(base_p + rg.flat_up * y_top, nrm, Vector2(1.0, v_coord), rim_col)
-	TrackMeshUtil.stitch_quad_strip(acc, inner_start, n, 3)
+			acc.push_vertex(b0, n_cove, Vector2(0.0, v_coord), cove_col)
+			acc.push_vertex(b1, n_cove, Vector2(0.22, v_coord), cove_col)
+			acc.push_vertex(b2, nrm, Vector2(0.78, v_coord), wall_col)
+			acc.push_vertex(b3, n_lip, Vector2(1.0, v_coord), rim_col)
+	TrackMeshUtil.stitch_quad_strip(acc, inner_start, n, 4)
 
-	# Bottom edge.
+	# Bottom edge sealing the snap-flange skirt to the floor deck.
 	var bot_start: int = acc.verts.size()
 	for i in range(n):
 		var smp := run_samples[i]
 		var rg := rg_pool[i]
 		var sec_ao: float = sec_ao_arr[i] * 0.78
-		var x_l: float = (rg.left_wall_x - WALL_THICKNESS) if is_left else rg.right_wall_x
-		var x_r: float = rg.left_wall_x if is_left else (rg.right_wall_x + WALL_THICKNESS)
+		var x_l: float = (rg.left_wall_x - WALL_THICKNESS - FLANGE_OUT) if is_left else rg.right_wall_x
+		var x_r: float = rg.left_wall_x if is_left else (rg.right_wall_x + WALL_THICKNESS + FLANGE_OUT)
 		var y_bot: float = rg.left_floor_y if is_left else rg.right_floor_y
-		var bot_col := Color(sec_ao, sec_ao, sec_ao, 0.50)
+		var bot_col := Color(sec_ao, sec_ao, sec_ao, 1.0)
 		var v_coord: float = smp.s * 0.25
 		var bot_off := smp.pos + rg.flat_up * y_bot
 		acc.push_vertex(bot_off + rg.flat_right * x_r, -rg.flat_up, Vector2(1.0, v_coord), bot_col)
@@ -816,6 +934,9 @@ static func _collect_chunk_props(
 	var foam := result.get_or_create_batch(LAYER_FOAM) if is_open_water else null
 	var jump_lips := result.get_or_create_batch(LAYER_JUMP_LIPS)
 	var jump_beacons := result.get_or_create_batch(LAYER_JUMP_BEACONS)
+	var boosters := result.get_or_create_batch(LAYER_BOOSTERS)
+	var booster_arrows := result.get_or_create_batch(LAYER_BOOSTER_ARROWS)
+	var mergers := result.get_or_create_batch(LAYER_MERGERS)
 	var loop_clamps := result.get_or_create_batch(LAYER_LOOP_CLAMPS)
 
 	# 1. Guardrail support pylons / snap-connector ties (half-open [s_start, s_end)).
@@ -852,7 +973,7 @@ static func _collect_chunk_props(
 				tie_idx += 1
 		s_cursor += PYLON_SPACING_M
 
-	# 2. Jump takeoff lip hazard markers & twin beacon posts.
+	# 2. Jump takeoff lip hazard markers, twin beacon posts, and landing catch-guide beacons.
 	for i in range(s_idx0, s_idx1):
 		if not samples[i].is_gap and samples[i + 1].is_gap:
 			var lip := samples[i]
@@ -862,8 +983,53 @@ static func _collect_chunk_props(
 			for side in [-1.0, 1.0]:
 				var post_pos: Vector3 = lip.pos + lip.right * (side * (hw + 0.24)) + lip.normal * 0.42 - lip.tangent * 0.35
 				jump_beacons.append_item(Transform3D(b, post_pos))
+		elif samples[i].is_gap and not samples[i + 1].is_gap:
+			var land := samples[i + 1]
+			var lb: Basis = TrackMeshUtil.sample_basis(land)
+			for side in [-1.0, 1.0]:
+				var land_post: Vector3 = land.pos + land.right * (side * (land.half_width + 0.30)) + land.normal * 0.36 + land.tangent * 0.55
+				jump_beacons.append_item(Transform3D(lb, land_post))
 
-	# 3. Loop base clamps & vertical struts (batched into single unit-box MultiMesh).
+	# 2b. Motorized twin-wheel boosters placed at stunt_floor_speed entry zones.
+	var last_booster_s: float = -999.0
+	for i in range(s_idx0, s_idx1):
+		var cur_s := samples[i]
+		if cur_s.is_gap or cur_s.is_loop or cur_s.stunt_floor_speed <= 0.0:
+			continue
+		var prev_has_floor: bool = i > 0 and samples[i - 1].stunt_floor_speed > 0.0
+		if not prev_has_floor and cur_s.s - last_booster_s >= 22.0 and cur_s.s > 8.0:
+			var blocked: bool = not course.hazards.is_empty() and (
+				TrackHazards.get_broken_side_mask(course.hazards, cur_s.s) != 0
+				or TrackHazards.has_hole_in_range(course.hazards, cur_s.s - 2.2, cur_s.s + 2.2)
+			)
+			if not blocked:
+				var bb: Basis = TrackMeshUtil.sample_basis(cur_s)
+				var w_ratio: float = clampf(cur_s.half_width / maxf(0.1, hw), 0.35, 2.2)
+				if absf(w_ratio - 1.0) > 0.02:
+					bb = TrackMeshUtil.scale_basis_local(bb, Vector3(w_ratio, 1.0, 1.0))
+				var bp: Vector3 = cur_s.pos + cur_s.right * cur_s.width_offset
+				boosters.append_item(Transform3D(bb, bp), Color("#2563EB"), true)
+				booster_arrows.append_item(Transform3D(bb, bp + cur_s.normal * 0.032))
+				last_booster_s = cur_s.s
+
+	# 2c. Molded Y-merger / choke bumper collars at narrowing transition entries & exits.
+	var last_merger_s: float = -999.0
+	for i in range(s_idx0 + 1, s_idx1):
+		var prev_s := samples[i - 1]
+		var cur_s := samples[i]
+		if cur_s.is_gap or cur_s.is_loop or prev_s.is_gap:
+			continue
+		var ds_m: float = maxf(0.05, cur_s.s - prev_s.s)
+		var taper_rate: float = absf(cur_s.half_width - prev_s.half_width) / ds_m
+		if taper_rate > 0.08 and cur_s.s - last_merger_s >= 14.0:
+			var mb: Basis = TrackMeshUtil.sample_basis(cur_s)
+			var mp: Vector3 = cur_s.pos + cur_s.right * cur_s.width_offset
+			for side in [-1.0, 1.0]:
+				var edge_p: Vector3 = mp + cur_s.right * (side * (cur_s.half_width + 0.14)) + cur_s.normal * 0.16
+				mergers.append_item(Transform3D(mb, edge_p), Color("#F59E0B"), true)
+			last_merger_s = cur_s.s
+
+	# 3. Sculpted loop base cradles, twin angled A-frame struts & apex clamp collar.
 	var l0: int = clampi(slice.loop_start_index, 0, course.loops.size())
 	var l1: int = clampi(slice.loop_end_index, l0, course.loops.size())
 	for li in range(l0, l1):
@@ -871,20 +1037,22 @@ static func _collect_chunk_props(
 		TrackGeometry.sample_track_at_s_into(course, lp.s_start, smp_scratch)
 		var b: Basis = TrackMeshUtil.sample_basis(smp_scratch)
 		var local_shift: float = -lp.lateral_shift
-		var span_x: float = absf(local_shift) + hw * 2.0 + 1.4
+		var span_x: float = absf(local_shift) + hw * 2.0 + 1.8
 
-		var base_b := TrackMeshUtil.scale_basis_local(b, Vector3(span_x, 0.28, 3.4))
-		var base_p := smp_scratch.pos + b.x * (local_shift * 0.5) + b.y * (-0.28)
-		loop_clamps.append_item(Transform3D(base_b, base_p), Color("#3C689C"), true)
+		var base_b := TrackMeshUtil.scale_basis_local(b, Vector3(span_x, 0.34, 3.8))
+		var base_p := smp_scratch.pos + b.x * (local_shift * 0.5) + b.y * (-0.30)
+		loop_clamps.append_item(Transform3D(base_b, base_p), Color("#1E3A8A"), true)
 
-		var strut_h: float = lp.radius * 2.0 + 0.28
-		var strut_b := TrackMeshUtil.scale_basis_local(b, Vector3(0.32, strut_h, 0.32))
-		var strut_p := smp_scratch.pos + b.x * (local_shift * 0.5) + b.y * (lp.radius - 0.1)
-		loop_clamps.append_item(Transform3D(strut_b, strut_p), Color("#3C689C"), true)
+		var strut_h: float = lp.radius * 2.0 + 0.32
+		for brace_z in [-0.75, 0.75]:
+			var tilt := Basis(Vector3.RIGHT, 0.09 if brace_z < 0.0 else -0.09)
+			var strut_b := TrackMeshUtil.scale_basis_local(b * tilt, Vector3(0.28, strut_h, 0.28))
+			var strut_p: Vector3 = smp_scratch.pos + b.x * (local_shift * 0.5) + b.y * (lp.radius - 0.08) + b.z * brace_z
+			loop_clamps.append_item(Transform3D(strut_b, strut_p), Color("#2563EB"), true)
 
-		var top_b := TrackMeshUtil.scale_basis_local(b, Vector3(absf(local_shift) + 0.85, 0.24, 0.65))
-		var top_p := smp_scratch.pos + b.x * (local_shift * 0.5) + b.y * (lp.radius * 2.0 + 0.22)
-		loop_clamps.append_item(Transform3D(top_b, top_p), Color("#D4A93D"), true)
+		var top_b := TrackMeshUtil.scale_basis_local(b, Vector3(absf(local_shift) + 1.15, 0.30, 0.95))
+		var top_p := smp_scratch.pos + b.x * (local_shift * 0.5) + b.y * (lp.radius * 2.0 + 0.24)
+		loop_clamps.append_item(Transform3D(top_b, top_p), Color("#F59E0B"), true)
 
 		if not course.is_endless():
 			var pier_top_y: float = smp_scratch.pos.y - 0.35
@@ -952,22 +1120,95 @@ static func _is_pier_column_blocked_by_lower_deck(
 
 
 static func build_pylon_clip_mesh(hw: float) -> ArrayMesh:
+	# Authentic chunky Hot Wheels snap-fit C-clamp track joiner with latch tabs.
 	var acc := TrackMeshUtil.MeshAccum.new()
-	var clip_col := Color("#5C85BC")
-	var brace_col := Color("#476E9E")
-	acc.add_box(Vector3(0.0, -0.17, 0.0), Vector3(hw * 2.0 + 0.38, 0.16, 0.44), clip_col)
+	var clip_blue := Color("#1D4ED8")
+	var jaw_dark := Color("#1E3A8A")
+	var latch_accent := Color("#38BDF8")
+	acc.add_box(Vector3(0.0, -0.19, 0.0), Vector3(hw * 2.0 + 0.48, 0.15, 0.58), clip_blue)
+	acc.add_box(Vector3(0.0, -0.27, 0.0), Vector3(hw * 1.4, 0.06, 0.36), jaw_dark)
 	for side in [-1.0, 1.0]:
-		acc.add_box(Vector3(side * (hw + 0.19), 0.16, 0.0), Vector3(0.11, 0.54, 0.24), brace_col)
-		acc.add_box(Vector3(side * (hw + 0.24), -0.05, 0.0), Vector3(0.16, 0.18, 0.34), clip_col)
+		acc.add_box(Vector3(side * (hw + 0.22), 0.04, 0.0), Vector3(0.16, 0.36, 0.44), clip_blue)
+		acc.add_box(Vector3(side * (hw + 0.28), 0.12, 0.0), Vector3(0.10, 0.22, 0.26), latch_accent)
+		acc.add_box(Vector3(side * (hw + 0.20), -0.09, 0.0), Vector3(0.22, 0.14, 0.52), jaw_dark)
 	var mesh := ArrayMesh.new()
 	acc.commit_to_mesh(mesh, null)
 	return mesh
 
 
 static func build_pier_column_mesh() -> ArrayMesh:
+	return build_marine_truss_pier_mesh()
+
+
+static func build_marine_truss_pier_mesh() -> ArrayMesh:
+	# Structured marine truss pylon with structural collar bands, cross-bracing & pontoon foot.
 	var acc := TrackMeshUtil.MeshAccum.new()
-	acc.add_cylinder(0.25, 0.37, 1.0, 8, Color.WHITE, Transform3D.IDENTITY, false)
-	acc.add_cylinder(0.36, 0.32, 0.045, 8, Color(0.24, 0.34, 0.46), Transform3D(Basis.IDENTITY, Vector3(0.0, 0.478, 0.0)), true)
+	var steel := Color("#4E739E")
+	var collar := Color("#1E3A5F")
+	var cap := Color("#64748B")
+	acc.add_cylinder(0.24, 0.36, 1.0, 8, steel, Transform3D.IDENTITY, false)
+	for h_off in [-0.30, 0.0, 0.30]:
+		acc.add_box(Vector3(0.0, h_off, 0.0), Vector3(0.68, 0.045, 0.68), collar)
+	acc.add_cylinder(0.46, 0.38, 0.06, 8, cap, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.47, 0.0)), true)
+	acc.add_cylinder(0.56, 0.62, 0.08, 8, collar, Transform3D(Basis.IDENTITY, Vector3(0.0, -0.46, 0.0)), true)
+	var mesh := ArrayMesh.new()
+	acc.commit_to_mesh(mesh, null)
+	return mesh
+
+
+static func build_indoor_block_pier_mesh() -> ArrayMesh:
+	# Charming toy-scale stacked wooden alphabet/building blocks + track clamp cradle for indoor rooms.
+	var acc := TrackMeshUtil.MeshAccum.new()
+	var birch := Color("#E2C396")
+	var red_block := Color("#D94A3D")
+	var blue_block := Color("#2B6CB0")
+	var yellow_block := Color("#EAB308")
+	var cradle := Color("#1D4ED8")
+	acc.add_box(Vector3(0.0, -0.375, 0.0), Vector3(0.86, 0.25, 0.86), red_block)
+	acc.add_box(Vector3(0.0, -0.125, 0.0), Vector3(0.76, 0.25, 0.76), birch)
+	acc.add_box(Vector3(0.0, 0.125, 0.0), Vector3(0.70, 0.25, 0.70), blue_block)
+	acc.add_box(Vector3(0.0, 0.34, 0.0), Vector3(0.64, 0.18, 0.64), yellow_block)
+	acc.add_box(Vector3(0.0, 0.465, 0.0), Vector3(0.78, 0.07, 0.56), cradle)
+	var mesh := ArrayMesh.new()
+	acc.commit_to_mesh(mesh, null)
+	return mesh
+
+
+static func build_booster_housing_mesh(hw: float) -> ArrayMesh:
+	# Iconic Hot Wheels twin-wheel motorized power booster pods straddling the rails.
+	var acc := TrackMeshUtil.MeshAccum.new()
+	var body_blue := Color("#1D4ED8")
+	var pod_slate := Color("#1E293B")
+	var roller_foam := Color("#F59E0B")
+	var trim_cyan := Color("#38BDF8")
+	for side in [-1.0, 1.0]:
+		var sx: float = side * (hw + 0.42)
+		acc.add_box(Vector3(sx, 0.42, 0.0), Vector3(0.68, 0.82, 2.25), body_blue)
+		acc.add_box(Vector3(sx, 0.86, 0.0), Vector3(0.54, 0.14, 1.95), trim_cyan)
+		acc.add_box(Vector3(sx - side * 0.24, 0.34, 0.0), Vector3(0.30, 0.58, 1.35), pod_slate)
+		# Spinning foam booster roller silhouette inside housing.
+		acc.add_cylinder(0.28, 0.28, 0.52, 12, roller_foam, Transform3D(Basis.IDENTITY, Vector3(sx - side * 0.32, 0.34, 0.0)), true)
+	# Sleek low side stabilizer beam underneath track.
+	acc.add_box(Vector3(0.0, -0.26, 0.0), Vector3(hw * 2.0 + 1.45, 0.18, 1.60), pod_slate)
+	var mesh := ArrayMesh.new()
+	acc.commit_to_mesh(mesh, null)
+	return mesh
+
+
+static func build_booster_chevron_mesh(hw: float) -> ArrayMesh:
+	var acc := TrackMeshUtil.MeshAccum.new()
+	acc.add_plane_xz(hw * 1.45, 3.8, Color.WHITE, 0.0, false)
+	var mesh := ArrayMesh.new()
+	acc.commit_to_mesh(mesh, null)
+	return mesh
+
+
+static func build_merger_collar_mesh() -> ArrayMesh:
+	var acc := TrackMeshUtil.MeshAccum.new()
+	var amber := Color("#F59E0B")
+	var dark := Color("#1E293B")
+	acc.add_box(Vector3(0.0, 0.18, 0.0), Vector3(0.28, 0.44, 0.92), amber)
+	acc.add_box(Vector3(0.0, 0.43, 0.0), Vector3(0.32, 0.09, 0.96), dark)
 	var mesh := ArrayMesh.new()
 	acc.commit_to_mesh(mesh, null)
 	return mesh
@@ -983,7 +1224,10 @@ static func build_foam_ring_mesh() -> ArrayMesh:
 
 static func build_jump_lip_mesh(hw: float) -> ArrayMesh:
 	var acc := TrackMeshUtil.MeshAccum.new()
-	acc.add_plane_xz(hw * 1.85, 1.35, Color.WHITE, 0.0, false)
+	acc.add_plane_xz(hw * 1.92, 1.55, Color.WHITE, 0.0, false)
+	# Molded side wing flares framing the stunt launch lip.
+	for side in [-1.0, 1.0]:
+		acc.add_box(Vector3(side * (hw + 0.14), 0.16, 0.0), Vector3(0.22, 0.34, 1.65), Color("#F59E0B"))
 	var mesh := ArrayMesh.new()
 	acc.commit_to_mesh(mesh, null)
 	return mesh
@@ -1029,18 +1273,26 @@ static func build_landmark_output(
 	var hw: float = course.track_half_width
 	var smp := SimTypes.TrackSampleData.new()
 	var gantry_acc := TrackMeshUtil.MeshAccum.new()
-	var slate := Color("#475569")
+	var slate := Color("#334155")
+	var accent_blue := Color("#1D4ED8")
+	var accent_orange := Color("#F97316")
+	var trim_silver := Color("#CBD5E1")
 	var start_s: float = course.start_gate_s if course.start_gate_s > 0.0 else 12.6
 	TrackGeometry.sample_track_at_s_into(course, start_s, smp)
 	var start_xf := Transform3D(TrackMeshUtil.sample_basis(smp), smp.pos)
 
+	# Chunky Hot Wheels spring-loaded drop-gate launcher towers & recessed light pod bar.
 	for side in [-1.0, 1.0]:
-		gantry_acc.add_box(Vector3(side * (hw + 0.30), 1.25, 0.0), Vector3(0.32, 2.7, 0.40), slate, start_xf)
-	gantry_acc.add_box(Vector3(0.0, 2.55, 0.0), Vector3(hw * 2.0 + 0.90, 0.60, 0.46), slate, start_xf)
+		gantry_acc.add_box(Vector3(side * (hw + 0.38), 0.18, 0.0), Vector3(0.62, 0.38, 0.78), accent_blue, start_xf)
+		gantry_acc.add_box(Vector3(side * (hw + 0.32), 1.35, 0.0), Vector3(0.36, 2.55, 0.46), slate, start_xf)
+		gantry_acc.add_box(Vector3(side * (hw + 0.48), 1.45, 0.0), Vector3(0.10, 2.05, 0.28), accent_orange, start_xf)
+	gantry_acc.add_box(Vector3(0.0, 2.55, 0.0), Vector3(hw * 2.0 + 1.15, 0.68, 0.56), slate, start_xf)
+	gantry_acc.add_box(Vector3(0.0, 2.93, 0.0), Vector3(hw * 2.0 + 1.25, 0.14, 0.64), accent_orange, start_xf)
+	gantry_acc.add_box(Vector3(0.0, 2.22, 0.0), Vector3(hw * 2.0 + 0.52, 0.10, 0.36), trim_silver, start_xf)
 
 	var lamp_spacing: float = minf(0.85, maxf(0.45, hw * 0.45))
 	for l in range(3):
-		var local_p := Vector3(float(l - 1) * lamp_spacing, 2.55, -0.25)
+		var local_p := Vector3(float(l - 1) * lamp_spacing, 2.55, -0.30)
 		out.lamp_xforms.append(Transform3D(start_xf.basis, start_xf * local_p))
 
 	var is_open_water: bool = blueprint != null and blueprint.has_capability("open-water")
@@ -1062,7 +1314,11 @@ static func build_landmark_output(
 			arch_hw = maxf(arch_course.track_half_width, smp.half_width)
 			var arch_xf := Transform3D(TrackMeshUtil.sample_basis(smp), smp.pos)
 			for side in [-1.0, 1.0]:
-				gantry_acc.add_box(Vector3(side * (arch_hw + 0.34), 1.60, 0.0), Vector3(0.36, 3.4, 0.44), slate, arch_xf)
+				gantry_acc.add_box(Vector3(side * (arch_hw + 0.42), 0.20, 0.0), Vector3(0.68, 0.42, 0.84), accent_blue, arch_xf)
+				gantry_acc.add_box(Vector3(side * (arch_hw + 0.36), 1.65, 0.0), Vector3(0.40, 3.35, 0.50), slate, arch_xf)
+				gantry_acc.add_box(Vector3(side * (arch_hw + 0.58), 3.35, 0.0), Vector3(0.18, 0.72, 0.56), accent_orange, arch_xf)
+			gantry_acc.add_box(Vector3(0.0, 3.58, 0.0), Vector3(arch_hw * 2.0 + 1.35, 0.16, 0.62), trim_silver, arch_xf)
+			gantry_acc.add_box(Vector3(0.0, 2.42, 0.0), Vector3(arch_hw * 2.0 + 1.15, 0.14, 0.58), accent_orange, arch_xf)
 
 			var banner_acc := TrackMeshUtil.MeshAccum.new()
 			banner_acc.add_box(Vector3(0.0, 3.0, 0.0), Vector3(arch_hw * 2.0 + 1.05, 1.02, 0.48), Color.WHITE, arch_xf)
@@ -1148,9 +1404,8 @@ static func _append_opaque_fence_bars(
 	rg_pool: Array[TrackGeometry.TrackRailGeometry],
 	is_left: bool
 ) -> void:
-	_append_opaque_fence_bar_strip(acc, run_samples, rg_pool, is_left, SAFETY_FENCE_HEIGHT - 0.11, SAFETY_FENCE_HEIGHT, Color(0.88, 0.96, 1.0, 1.0))
-	_append_opaque_fence_bar_strip(acc, run_samples, rg_pool, is_left, SAFETY_FENCE_HEIGHT * 0.66 - 0.032, SAFETY_FENCE_HEIGHT * 0.66 + 0.032, Color(0.68, 0.90, 1.0, 1.0))
-	_append_opaque_fence_bar_strip(acc, run_samples, rg_pool, is_left, SAFETY_FENCE_HEIGHT * 0.33 - 0.032, SAFETY_FENCE_HEIGHT * 0.33 + 0.032, Color(0.62, 0.86, 0.98, 1.0))
+	# Sleek single low top lip bar in ultra-low opaque fallback mode (no 3-wire cage).
+	_append_opaque_fence_bar_strip(acc, run_samples, rg_pool, is_left, 0.0, 0.09, Color(0.54, 0.88, 1.0, 1.0))
 
 
 static func _append_fence_ribbon_strip(
@@ -1342,7 +1597,7 @@ static func build_safety_barrier_output(
 	course: SimTypes.TrackCourseData,
 	slice: SimTypes.TrackChunkSliceData,
 	materials: TrackMaterials,
-	rail_height_m: float = 0.87,
+	rail_height_m: float = 0.36,
 	opaque_bars_only: bool = false,
 	commit_mesh: bool = true,
 	parent_circuit: SimTypes.TrackCourseData = null,
@@ -1377,26 +1632,8 @@ static func build_safety_barrier_output(
 		_append_fence_side_masked(acc, run_samples, rg_pool, true, opaque_bars_only, wall_h, course, parent_circuit, cutout_spur, result.post_transforms)
 		_append_fence_side_masked(acc, run_samples, rg_pool, false, opaque_bars_only, wall_h, course, parent_circuit, cutout_spur, result.post_transforms)
 
-		var s_first: float = run_samples[0].s
-		var s_last: float = run_samples[n - 1].s
-		if cap_start:
-			_append_fence_posts_at_sample_masked(result.post_transforms, run_samples[0], rg_pool[0], course, parent_circuit, cutout_spur)
-
-		var next_post_s: float = maxf(3.0, ceil((s_first - 1e-4) / PYLON_SPACING_M) * PYLON_SPACING_M)
-		for i in range(n):
-			var smp := run_samples[i]
-			if smp.s + 1e-4 < next_post_s:
-				continue
-			while next_post_s <= smp.s + 1e-4:
-				next_post_s += PYLON_SPACING_M
-			if cap_start and smp.s - s_first < 1.2:
-				continue
-			if cap_end and s_last - smp.s < 1.2:
-				continue
-			_append_fence_posts_at_sample_masked(result.post_transforms, smp, rg_pool[i], course, parent_circuit, cutout_spur)
-
-		if cap_end:
-			_append_fence_posts_at_sample_masked(result.post_transforms, run_samples[n - 1], rg_pool[n - 1], course, parent_circuit, cutout_spur)
+	# ToyPlasticTrackProvider uses an impact-reactive force field without stanchion posts.
+	result.post_transforms.clear()
 
 	if not acc.is_empty():
 		var arrays: Array = acc.build_arrays()

@@ -1,31 +1,98 @@
 shader_type spatial;
-render_mode unshaded, cull_back, depth_draw_never, fog_disabled;
+render_mode unshaded, cull_back, depth_draw_never, blend_add, fog_disabled;
 
-// Translucent toy catch-fence & horizontal tension cables along non-gap track edges.
-// UV.x = longitudinal track coordinate (s * 0.35), UV.y = vertical height [0..1] above rail rim.
+// Impact-reactive force-field containment shield above low Hot Wheels rails.
+// Virtually invisible at rest (whisper-faint grazing lip strictly along the bottom 14%);
+// blooms localized expanding energy ripples + crisp micro-hex shimmer on rail contact.
+// Strictly WebGL2/ANGLE safe: float/vec3/vec4 uniforms only, zero int uniforms, 2 vec4 varyings.
 
-uniform vec3 rail_color : source_color = vec3(0.49, 0.85, 1.0);
-uniform vec3 field_color : source_color = vec3(0.22, 0.76, 0.98);
-uniform float field_alpha = 0.16;
-uniform float rail_alpha = 0.86;
+uniform vec3 rail_color : source_color = vec3(0.55, 0.92, 1.0);
+uniform vec3 field_color : source_color = vec3(0.18, 0.78, 1.0);
+uniform float rest_alpha = 0.024;
 uniform float glow_boost = 1.0;
+uniform float visual_time = 0.0;
+
+// Up to 6 simultaneous decaying barrier impacts: xyz = world_pos, w = intensity [0..1].
+uniform vec4 impact_0 = vec4(0.0, -9999.0, 0.0, 0.0);
+uniform vec4 impact_1 = vec4(0.0, -9999.0, 0.0, 0.0);
+uniform vec4 impact_2 = vec4(0.0, -9999.0, 0.0, 0.0);
+uniform vec4 impact_3 = vec4(0.0, -9999.0, 0.0, 0.0);
+uniform vec4 impact_4 = vec4(0.0, -9999.0, 0.0, 0.0);
+uniform vec4 impact_5 = vec4(0.0, -9999.0, 0.0, 0.0);
+uniform vec3 impact_ages_0 = vec3(0.0, 0.0, 0.0);
+uniform vec3 impact_ages_1 = vec3(0.0, 0.0, 0.0);
+
+varying vec4 v_world_pos_u;
+varying vec4 v_world_nrm_v;
+
+float hex_grid_edge(vec2 p) {
+	p *= 3.8;
+	vec2 q = vec2(p.x * 1.1547005, p.y + p.x * 0.5773503);
+	vec2 pi = floor(q);
+	vec2 pf = fract(q);
+	float v = mod(pi.x + pi.y, 3.0);
+	float ca = step(1.0, v);
+	float cb = step(2.0, v);
+	vec2 ma = step(pf.xy, pf.yx);
+	float e = dot(ma, 1.0 - pf.yx + ca * (pf.x + pf.y - 1.0) + cb * (pf.yx - 2.0 * pf.xy));
+	return 1.0 - smoothstep(0.0, 0.11, e);
+}
+
+float eval_impact_pulse(vec3 wpos, vec4 imp, float age) {
+	if (imp.w <= 0.002) {
+		return 0.0;
+	}
+	float dist = length(wpos - imp.xyz);
+	float max_r = 0.45 + age * 3.1;
+	float falloff = 1.0 - smoothstep(0.0, max_r, dist);
+	float ring_r = 0.25 + age * 2.35;
+	float ring = exp(-pow((dist - ring_r) * 2.6, 2.0));
+	return (falloff * 0.55 + ring * 0.95) * imp.w;
+}
+
+void vertex() {
+	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 world_nrm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	float n_len = length(world_nrm);
+	world_nrm = n_len > 0.0001 ? world_nrm / n_len : vec3(0.0, 1.0, 0.0);
+	v_world_pos_u = vec4(world_pos, UV.x);
+	v_world_nrm_v = vec4(world_nrm, UV.y);
+}
 
 void fragment() {
-	float y = clamp(UV.y, 0.0, 1.0);
-	float fw = max(fwidth(y), 0.008);
+	vec3 wpos = v_world_pos_u.xyz;
+	float u_long = v_world_pos_u.w;
+	float y = clamp(v_world_nrm_v.w, 0.0, 1.0);
+	vec3 n = v_world_nrm_v.xyz;
+	vec3 v_dir = normalize(CAMERA_POSITION_WORLD - wpos);
+	float fresnel = pow(1.0 - clamp(abs(dot(n, v_dir)), 0.0, 1.0), 2.5);
 
-	// Top rail + two horizontal tension wires + subtle bottom collar.
-	float top_rail = smoothstep(0.92 - fw, 0.92 + fw, y);
-	float mid_hi = 1.0 - smoothstep(0.018, 0.018 + fw * 1.4, abs(y - 0.66));
-	float mid_lo = 1.0 - smoothstep(0.018, 0.018 + fw * 1.4, abs(y - 0.33));
-	float bot_collar = 1.0 - smoothstep(0.04, 0.04 + fw * 1.5, y);
+	// Whisper-faint energy lip strictly near the bottom rail collar at rest; upper 86% is invisible.
+	float lip_mask = (1.0 - smoothstep(0.0, 0.14, y));
+	float lip_shimmer = 0.78 + 0.22 * sin(u_long * 6.0 - visual_time * 2.8);
+	float rest_energy = lip_mask * rest_alpha * (0.65 + fresnel * 1.45) * lip_shimmer;
 
-	float wire_mask = clamp(top_rail + max(mid_hi, mid_lo) * 0.78 + bot_collar * 0.55, 0.0, 1.0);
+	// Accumulate localized impact ripples across the 6-slot ring buffer.
+	float pulse = 0.0;
+	pulse += eval_impact_pulse(wpos, impact_0, impact_ages_0.x);
+	pulse += eval_impact_pulse(wpos, impact_1, impact_ages_0.y);
+	pulse += eval_impact_pulse(wpos, impact_2, impact_ages_0.z);
+	pulse += eval_impact_pulse(wpos, impact_3, impact_ages_1.x);
+	pulse += eval_impact_pulse(wpos, impact_4, impact_ages_1.y);
+	pulse += eval_impact_pulse(wpos, impact_5, impact_ages_1.z);
+	pulse = clamp(pulse, 0.0, 1.5);
 
-	float glass_band = field_alpha * (0.75 + 0.25 * (1.0 - abs(y - 0.5) * 1.6));
-	float alpha = clamp(max(glass_band, wire_mask * rail_alpha), 0.0, 0.95);
-	vec3 col = mix(field_color, rail_color, wire_mask) * glow_boost;
+	// Soft vertical fade so the energy pulse dissolves cleanly at the top edge.
+	float top_fade = 1.0 - smoothstep(0.68, 1.0, y);
+	float hex_edge = hex_grid_edge(vec2(u_long * 2.4, y * 1.6));
+	float impact_energy = pulse * top_fade * (0.28 + hex_edge * 0.85);
 
-	ALBEDO = col;
-	ALPHA = alpha;
+	float total = clamp(rest_energy + impact_energy, 0.0, 0.96);
+	if (total < 0.002) {
+		discard;
+	}
+
+	vec3 col = mix(field_color, rail_color, clamp(hex_edge * 0.7 + pulse * 0.35, 0.0, 1.0)) * glow_boost;
+	ALBEDO = col * (0.85 + pulse * 0.95);
+	ALPHA = total;
 }

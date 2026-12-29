@@ -15,7 +15,7 @@ class CustomTrackData extends RefCounted:
 	var broken_track: int = 4
 	var length_meters: int = 340
 	var width_meters: float = 9.8
-	var rail_height_meters: float = 0.87
+	var rail_height_meters: float = 0.36
 	var elevation_profile: String = "any"
 
 	func from_dict(d: Dictionary) -> CustomTrackData:
