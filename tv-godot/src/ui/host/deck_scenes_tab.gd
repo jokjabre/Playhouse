@@ -242,18 +242,20 @@ func _collect_entries() -> Array[Dictionary]:
 	var pool: Array[Dictionary] = []
 	var seen_ids: Dictionary = {}
 
+	# 1. My Scenes first
+	if _library_store != null:
+		for usc in _library_store.list_user_scenes():
+			if usc != null and not seen_ids.has(usc.id):
+				seen_ids[usc.id] = true
+				pool.append({"scene": usc, "is_user": true, "community_record": {}})
+
+	# 2. Built-ins (and cached favorites when on favorites filter)
 	if _active_filter_id != "my_scenes":
 		var builtins: Array[SceneTypes.SceneData] = _get_builtin_scenes()
 		for sc in builtins:
 			if sc != null and not seen_ids.has(sc.id):
 				seen_ids[sc.id] = true
 				pool.append({"scene": sc, "is_user": false, "community_record": {}})
-
-	if _library_store != null:
-		for usc in _library_store.list_user_scenes():
-			if usc != null:
-				seen_ids[usc.id] = true
-				pool.append({"scene": usc, "is_user": true, "community_record": {}})
 
 	if _active_filter_id == "favorites" and _community_scenes != null:
 		for rec in _community_records:
@@ -267,7 +269,25 @@ func _collect_entries() -> Array[Dictionary]:
 		var sc := entry["scene"] as SceneTypes.SceneData
 		if _matches_active_filter(sc, bool(entry["is_user"])):
 			filtered.append(entry)
-	return filtered
+
+	# Unified ordering: My Scenes -> Starred Favorites -> Rest (preserving relative order per tier)
+	var tier_my: Array[Dictionary] = []
+	var tier_fav: Array[Dictionary] = []
+	var tier_rest: Array[Dictionary] = []
+	for entry in filtered:
+		var sc := entry["scene"] as SceneTypes.SceneData
+		if bool(entry["is_user"]):
+			tier_my.append(entry)
+		elif _library_store != null and sc != null and _library_store.is_favorite(sc.id):
+			tier_fav.append(entry)
+		else:
+			tier_rest.append(entry)
+
+	var ordered: Array[Dictionary] = []
+	ordered.append_array(tier_my)
+	ordered.append_array(tier_fav)
+	ordered.append_array(tier_rest)
+	return ordered
 
 
 func _collect_community_entries() -> Array[Dictionary]:
@@ -395,6 +415,8 @@ func _build_scene_card(
 	card.title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 	var sub_text: String = "%s · %s · %d cars" % [stage_name, event_name, sc.car_count]
+	if not sc.locks.is_empty():
+		sub_text = SurpriseMix.format_lock_summary(sc, catalog)
 	if not community_rec.is_empty():
 		var author: String = str(community_rec.get("authorName", "Community"))
 		sub_text = "%s · by %s" % [sub_text, author]
@@ -523,7 +545,7 @@ func _on_select_scene(sc: SceneTypes.SceneData) -> void:
 	if sc == null:
 		return
 	if _director != null:
-		_director.load_scene(sc)
+		_director.apply_mix_scene_template(sc)
 	scene_selected.emit(sc)
 	toast_requested.emit("Loaded: %s" % sc.name)
 	_rebuild_grid()
@@ -668,12 +690,9 @@ func _update_grid_columns() -> void:
 
 
 func _resolve_empty_message() -> String:
-	var my_scenes_msg: String = (
-		"No custom scenes saved yet. Click 'Customize in Studio' on any scene!"
-		if _studio_enabled
-		else "No custom scenes saved yet. Enable Design Studio in Settings → Interface to build and save scenes."
-	)
+	var my_scenes_msg: String = "No saved scenes yet. Lock any combo in Pick & Play and tap 'Save Mix' above!"
 	var msgs: Dictionary = {
+		"all": my_scenes_msg,
 		"my_scenes": my_scenes_msg,
 		"favorites": "No favorite scenes yet. Tap the star on any scene card!",
 		"community": "No community scenes match right now." if _community_scenes != null else "Community cloud client is not connected.",

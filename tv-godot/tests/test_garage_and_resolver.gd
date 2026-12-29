@@ -7,6 +7,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_starting_grid_driver_and_tuning(assert_fn)
 	_test_garage_camera_rig(assert_fn)
 	_test_garage_lifecycle(assert_fn)
+	_test_random_fields_and_fleet_overrides(assert_fn)
 
 
 func _test_slot_sanitization_and_driver_uniqueness(assert_fn: Callable) -> void:
@@ -189,3 +190,45 @@ func _test_garage_lifecycle(assert_fn: Callable) -> void:
 	assert_fn.call(director.in_garage and director.course == null, "load_scene during garage does not rebuild race")
 	director.exit_garage()
 	assert_fn.call(not director.in_garage and director.course != null and director.racers.size() == 4, "exit_garage rebuilds fresh race with updated scene")
+
+
+func _test_random_fields_and_fleet_overrides(assert_fn: Callable) -> void:
+	var slot := SceneTypes.CustomFleetSlotData.new().from_dict({
+		"name": "Wild Paint",
+		"chassis": "monster-truck",
+		"paintHex": "#123456",
+		"accentHex": "#FFFFFF",
+		"livery": "flames",
+		"wheels": "gold-mesh",
+		"emergencyGear": "none",
+		"preferredRole": "drifter",
+		"randomFields": ["paint", "wheels", "bogus", "paint"],
+	})
+	assert_fn.call(slot.random_fields.size() == 2, "randomFields deduplicates and drops unknown fields")
+	assert_fn.call(slot.is_field_random("paint") and slot.is_field_random("wheels"), "randomFields preserves valid keys")
+	assert_fn.call(not slot.is_field_random("chassis"), "Non-random field stays locked")
+	var exported := slot.to_dict()
+	assert_fn.call(exported.has("randomFields"), "to_dict emits non-empty randomFields")
+
+	var r_a := CarSlotResolver.resolve_slot(slot, DeterministicRng.new(101), 0)
+	var r_b := CarSlotResolver.resolve_slot(slot, DeterministicRng.new(101), 0)
+	assert_fn.call(r_a.chassis == "monster-truck", "Locked chassis preserved when paint/wheels are random")
+	assert_fn.call(r_a.livery == "flames", "Locked livery preserved when paint/wheels are random")
+	assert_fn.call(r_a.paint_hex == r_b.paint_hex and r_a.wheels == r_b.wheels, "Random fields resolve deterministically for identical seed")
+
+	var override_scene := SceneLoader.from_dict_sanitized({
+		"toyBox": {
+			"fleetId": "rainbow",
+			"carCount": 4,
+			"fleetChassis": "police-cruiser",
+			"fleetAiRole": "pursuer",
+		}
+	}, SceneLoader.get_default_factory_scene())
+	assert_fn.call(override_scene.fleet_chassis == "police-cruiser", "SceneLoader parses fleetChassis")
+	assert_fn.call(override_scene.fleet_ai_role == "pursuer", "SceneLoader parses fleetAiRole")
+	var course := TrackGenerator.resolve_course("mixed", "random", 7777)
+	var racers := StartingGrid.build_starting_grid(course, override_scene, DeterministicRng.new(55))
+	assert_fn.call(racers.size() == 4, "Grid builds 4 racers with fleet overrides")
+	for racer in racers:
+		assert_fn.call(racer.customization.chassis == "police-cruiser", "fleetChassis override applied to every racer")
+

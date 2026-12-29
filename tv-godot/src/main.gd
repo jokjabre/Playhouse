@@ -600,6 +600,9 @@ func _setup_remote_and_director() -> void:
 	_director.endless_chunks_changed.connect(_on_endless_chunks_changed)
 	_director.fanfare_requested.connect(_on_fanfare_requested)
 	_director.confetti_requested.connect(_on_confetti_requested)
+	_director.mix_state_changed.connect(_on_mix_state_changed)
+	_director.replay_pin_changed.connect(_on_replay_pin_changed)
+	_director.set_user_packs_provider(Callable(_library_store, &"list_car_packs"))
 
 	if _device_prefs == null:
 		_device_prefs = DevicePrefs.for_runtime()
@@ -608,7 +611,10 @@ func _setup_remote_and_director() -> void:
 	if _perf_scaler != null and _perf_scaler.get_quality_profile() != null:
 		_director.set_max_active_cars(_perf_scaler.get_quality_profile().max_active_cars)
 
-	var initial_scene: SceneTypes.SceneData = _resolve_scene_by_id(_device_prefs.get_last_scene_id(""))
+	var saved_recipe: Dictionary = _device_prefs.get_mix_recipe()
+	var initial_scene: SceneTypes.SceneData = null
+	if saved_recipe.is_empty():
+		initial_scene = _resolve_scene_by_id(_device_prefs.get_last_scene_id(""))
 	_restoring_device_prefs = true
 	_director.initialize(initial_scene, _remote_receiver)
 	_restoring_device_prefs = false
@@ -671,9 +677,15 @@ func _restore_device_preferences() -> void:
 		return
 	_restoring_device_prefs = true
 
-	var last_scene_id := _device_prefs.get_last_scene_id("")
-	if not last_scene_id.is_empty() and (_director.active_scene == null or _director.active_scene.id != last_scene_id):
-		load_scene_by_id(last_scene_id)
+	var saved_recipe: Dictionary = _device_prefs.get_mix_recipe()
+	var saved_pinned: bool = _device_prefs.get_replay_pinned(false)
+	if not saved_recipe.is_empty():
+		_director.restore_mix_recipe(saved_recipe, saved_pinned)
+	else:
+		var last_scene_id := _device_prefs.get_last_scene_id("")
+		if not last_scene_id.is_empty() and (_director.active_scene == null or _director.active_scene.id != last_scene_id):
+			load_scene_by_id(last_scene_id)
+		_director.set_replay_pinned(saved_pinned)
 
 	var saved_drive_mode := _device_prefs.get_drive_mode("")
 	if not saved_drive_mode.is_empty():
@@ -1280,73 +1292,25 @@ func _on_ui_toast_requested(msg: String) -> void:
 		_host_shell.show_toast(msg)
 
 
+func _on_mix_state_changed() -> void:
+	if _restoring_device_prefs or _device_prefs == null or _director == null or _director.mix_recipe == null:
+		return
+	_device_prefs.save_mix_recipe(_director.mix_recipe.to_dict())
+
+
+func _on_replay_pin_changed(pinned: bool) -> void:
+	if _restoring_device_prefs or _device_prefs == null:
+		return
+	_device_prefs.set_replay_pinned(pinned)
+
+
 func _on_ui_mix_scene_combo() -> void:
 	if _director == null:
 		return
-	var catalog := SceneCatalogLoader.load_catalog()
-	var active := _director.active_scene
-	var current_stage := active.stage_id if active != null else SceneCatalogLoader.DEFAULT_STAGE_ID
-	var current_event := active.event_id if active != null else SceneCatalogLoader.DEFAULT_EVENT_ID
-	var current_fin := active.finale_id if active != null else SceneCatalogLoader.DEFAULT_FINALE_ID
-
-	var fin_pool: Array[SceneCatalogLoader.FinaleMeta] = []
-	for fn in catalog.finales:
-		if fn != null and fn.id != SceneCatalogLoader.NONE_FINALE_ID:
-			fin_pool.append(fn)
-	if fin_pool.is_empty():
-		fin_pool = catalog.finales
-
-	var event_idx: int = randi() % maxi(1, catalog.events.size())
-	var next_event := catalog.events[event_idx] if not catalog.events.is_empty() else null
-
-	var valid_stages: Array[SceneCatalogLoader.StageMeta] = []
-	for st in catalog.stages:
-		if st != null and (next_event == null or EnvelopeResolver.is_stage_allowed_for_event(st, next_event, catalog)):
-			valid_stages.append(st)
-	if valid_stages.is_empty():
-		valid_stages = catalog.stages
-
-	var stage_idx: int = randi() % maxi(1, valid_stages.size())
-	var fin_idx: int = randi() % maxi(1, fin_pool.size())
-
-	var next_stage := valid_stages[stage_idx] if not valid_stages.is_empty() else null
-	var next_fin := fin_pool[fin_idx] if not fin_pool.is_empty() else null
-
-	var next_stage_id := next_stage.id if next_stage != null else current_stage
-	var next_event_id := next_event.id if next_event != null else current_event
-	var next_fin_id := next_fin.id if next_fin != null else current_fin
-	if next_event != null and next_event.topology == "endless":
-		next_fin_id = SceneCatalogLoader.NONE_FINALE_ID
-		next_fin = catalog.get_finale(next_fin_id)
-
-	if next_stage_id == current_stage and next_event_id == current_event and next_fin_id == current_fin:
-		if next_event != null and next_event.topology != "endless" and fin_pool.size() > 1:
-			next_fin = fin_pool[(fin_idx + 1) % fin_pool.size()]
-			next_fin_id = next_fin.id
-		elif catalog.events.size() > 1:
-			next_event = catalog.events[(event_idx + 1) % catalog.events.size()]
-			next_event_id = next_event.id
-
-	var rule_cfg: Dictionary = next_event.default_rule_config.duplicate(true) if next_event != null else {}
-	var fin_cfg: Dictionary = next_fin.default_finale_config.duplicate(true) if next_fin != null else {}
-	var valid_tracks: Array[SceneCatalogLoader.TrackTypeMeta] = []
-	for tt in catalog.track_types:
-		if tt != null and (next_event == null or EnvelopeResolver.is_track_type_allowed(tt, next_event, catalog)):
-			valid_tracks.append(tt)
-	var next_track_id: String = active.track_type_id if active != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
-	if not valid_tracks.is_empty():
-		next_track_id = valid_tracks[randi() % valid_tracks.size()].id
-	_director.set_scene_combo({
-		"stageId": next_stage_id,
-		"trackId": next_track_id,
-		"eventId": next_event_id,
-		"finaleId": next_fin_id,
-		"ruleConfig": rule_cfg,
-		"finaleConfig": fin_cfg,
-	})
+	_director.next_round()
 	_director.resume()
 	if _host_shell != null:
-		_host_shell.show_toast("Surprise Mix!", ToyboxTheme.ACCENT_TANGERINE)
+		_host_shell.show_toast("Rolled unlocked options!", ToyboxTheme.ACCENT_TANGERINE)
 
 
 func _on_ui_perf_toggle() -> void:

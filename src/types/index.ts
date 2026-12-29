@@ -31,6 +31,16 @@ export type AiRoleId =
   | 'drifter'
   | 'overtaker'
   | 'aggressive';
+export type FleetAiRoleId = AiRoleId | 'random';
+export type CarSlotRandomField =
+  | 'chassis'
+  | 'paint'
+  | 'accent'
+  | 'livery'
+  | 'wheels'
+  | 'wheelSize'
+  | 'emergencyGear'
+  | 'preferredRole';
 export type SirenMode = 'off' | 'smart' | 'continuous';
 export type LightingMode = 'day' | 'sunset' | 'night';
 export type SoundPackId = 'plastic-toy' | 'diecast-metal' | 'real-cars';
@@ -281,6 +291,7 @@ export interface CustomFleetSlot {
   emergencyGear: EmergencyGearId;
   preferredRole?: AiRoleId;
   isDriver?: boolean;
+  randomFields?: CarSlotRandomField[];
 }
 
 export interface SavedCarPack {
@@ -545,6 +556,8 @@ export interface ToyBoxSpec {
   fleetId?: FleetPresetId;
   carCount?: CarCountSetting;
   carSize?: CarSizeBucketId | string;
+  fleetChassis?: ChassisId | '';
+  fleetAiRole?: FleetAiRoleId;
   soundPackId?: SoundPackId;
   physicsProfileId?: string;
   lookThemeId?: string;
@@ -663,6 +676,7 @@ export interface Scene {
   autoVariety?: boolean;
   tags?: string[];
   thumbnailHint?: SceneThumbnailHint;
+  locks?: Record<string, boolean>;
 }
 
 export interface ResolvedTrack {
@@ -701,6 +715,8 @@ export interface ResolvedScene {
   carCount: CarCountSetting;
   carSize: CarSizeBucketId;
   carWidthMeters: number;
+  fleetChassis?: ChassisId | '';
+  fleetAiRole?: FleetAiRoleId;
   soundPackId: SoundPackId;
   physicsProfileId: string;
   lookThemeId: string;
@@ -718,6 +734,7 @@ export interface ResolvedScene {
   autoVariety: boolean;
   tags: string[];
   thumbnailHint?: SceneThumbnailHint;
+  locks?: Record<string, boolean>;
   coercions: string[];
 }
 
@@ -855,6 +872,10 @@ export type RemoteCommand =
   | { id: string; type: 'set-speed'; simSpeed: number }
   | { id: string; type: 'set-lighting'; lightingMode: LightingMode }
   | { id: string; type: 'shuffle-track' }
+  | { id: string; type: 'replay-track' }
+  | { id: string; type: 'prev-round' }
+  | { id: string; type: 'toggle-replay-pin' }
+  | { id: string; type: 'unlock-all-mix' }
   | { id: string; type: 'toggle-play' }
   | { id: string; type: 'toggle-variety'; enabled: boolean }
   | { id: string; type: 'pulse-siren' }
@@ -891,6 +912,9 @@ export interface RemoteRoomState {
   simSpeed: number;
   autoVariety: boolean;
   isPaused: boolean;
+  canPrev?: boolean;
+  replayPinned?: boolean;
+  lockedDims?: string[];
   updatedAt: number;
 }
 

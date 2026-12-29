@@ -8,6 +8,7 @@ const MIN_CARD_WIDTH: float = 260.0
 const MAX_COLUMNS: int = 3
 
 const LIGHTING_OPTIONS: Array[Dictionary] = [
+	{"id": "__random__", "label": "Random", "color": ToyboxTheme.ACCENT_SKY, "text_color": Color.WHITE},
 	{"id": "day", "label": "Day", "color": ToyboxTheme.ACCENT_SUN, "text_color": ToyboxTheme.INK_DARK},
 	{"id": "sunset", "label": "Sunset", "color": ToyboxTheme.ACCENT_TANGERINE, "text_color": Color.WHITE},
 	{"id": "night", "label": "Night", "color": ToyboxTheme.ACCENT_GRAPE, "text_color": Color.WHITE},
@@ -160,11 +161,17 @@ func _rebuild_stages_grid() -> void:
 	var catalog := _get_catalog()
 	var active_stage_id: String = _get_active_stage_id()
 	var active_lighting: String = _get_active_lighting()
+	var stage_locked: bool = _is_dim_locked(SurpriseMix.DIM_STAGE)
+
+	var rand_card := _build_random_stage_card(not stage_locked, active_stage_id, active_lighting, catalog)
+	_stages_grid.add_child(rand_card)
+	_stage_cards.append(rand_card)
+	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, rand_card)
 
 	for st in catalog.stages:
 		if st == null:
 			continue
-		var card := _build_stage_card(st, st.id == active_stage_id, active_lighting)
+		var card := _build_stage_card(st, st.id == active_stage_id, stage_locked, active_lighting)
 		_stages_grid.add_child(card)
 		_stage_cards.append(card)
 		ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, card)
@@ -172,15 +179,57 @@ func _rebuild_stages_grid() -> void:
 	ToyboxWidgets.FocusHelper.wire_grid(_stage_cards, _stages_grid.columns, false)
 
 
+func _build_random_stage_card(
+	is_random_active: bool,
+	active_stage_id: String,
+	active_lighting: String,
+	catalog: SceneCatalogLoader.SceneCatalogData
+) -> ToyboxWidgets.ToyCard:
+	var card := ToyboxWidgets.ToyCard.new()
+	card.custom_minimum_size = Vector2(320.0, 270.0)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.set_selected(is_random_active)
+
+	var st_meta := catalog.get_stage(active_stage_id)
+	var cur_name: String = st_meta.name if st_meta != null else active_stage_id.capitalize()
+	card.title_label.text = "Random World"
+	card.subtitle_label.text = "Rolls a fresh world each race · Now: %s" % cur_name
+	card.subtitle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+	var art := CardArtBadge.make_world(active_stage_id, active_lighting)
+	var art_box := card.get_art_container()
+	art_box.custom_minimum_size = Vector2(0, 150)
+	art_box.add_child(art)
+
+	var pill_margin := MarginContainer.new()
+	pill_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pill_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill_margin.add_theme_constant_override("margin_left", 10)
+	pill_margin.add_theme_constant_override("margin_right", 10)
+	pill_margin.add_theme_constant_override("margin_top", 10)
+	art_box.add_child(pill_margin)
+
+	var pill_row := HBoxContainer.new()
+	pill_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	pill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill_margin.add_child(pill_row)
+	if is_random_active:
+		pill_row.add_child(_make_pill("RANDOM", ToyboxTheme.ACCENT_TANGERINE, Color.WHITE))
+
+	card.pressed.connect(_on_unlock_stage)
+	return card
+
+
 func _build_stage_card(
 	st: SceneCatalogLoader.StageMeta,
 	is_active: bool,
+	stage_locked: bool,
 	active_lighting: String
 ) -> ToyboxWidgets.ToyCard:
 	var card := ToyboxWidgets.ToyCard.new()
 	card.custom_minimum_size = Vector2(320.0, 270.0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.set_selected(is_active)
+	card.set_selected(is_active and stage_locked)
 
 	var tags_text: String = ", ".join(st.tags) if not st.tags.is_empty() else st.category.capitalize()
 	card.title_label.text = st.name
@@ -206,7 +255,10 @@ func _build_stage_card(
 	pill_margin.add_child(pill_row)
 
 	if is_active:
-		pill_row.add_child(_make_pill("ACTIVE", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		if stage_locked:
+			pill_row.add_child(_make_pill("LOCKED", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		else:
+			pill_row.add_child(_make_pill("ROLLED", ToyboxTheme.ACCENT_SKY, Color.WHITE))
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -227,8 +279,19 @@ func _build_stage_card(
 
 func _on_select_lighting(mode_id: String, label_text: String) -> void:
 	if _director != null:
-		_director.set_scene_combo({"lighting": mode_id})
-	toast_requested.emit("Time of Day: %s" % label_text)
+		if mode_id == "__random__":
+			_director.apply_mix_pick(SurpriseMix.DIM_LIGHTING, null, false)
+			toast_requested.emit("Time of Day: Random each race")
+		else:
+			_director.apply_mix_pick(SurpriseMix.DIM_LIGHTING, mode_id, true)
+			toast_requested.emit("Locked Time of Day: %s" % label_text)
+	refresh()
+
+
+func _on_unlock_stage() -> void:
+	if _director != null:
+		_director.apply_mix_pick(SurpriseMix.DIM_STAGE, null, false)
+	toast_requested.emit("World: Random each race")
 	refresh()
 
 
@@ -236,18 +299,16 @@ func _on_select_stage(st: SceneCatalogLoader.StageMeta) -> void:
 	if st == null:
 		return
 	var prev_event_id: String = _director.active_scene.event_id if (_director != null and _director.active_scene != null) else ""
-	var did_change: bool = false
 	if _director != null:
-		did_change = _director.set_scene_combo({"stageId": st.id})
+		_director.apply_mix_pick(SurpriseMix.DIM_STAGE, st.id, true)
 	var next_event_id: String = _director.active_scene.event_id if (_director != null and _director.active_scene != null) else prev_event_id
-	if did_change and next_event_id != prev_event_id:
+	if next_event_id != prev_event_id:
 		var ev_meta := _get_catalog().get_event(next_event_id)
 		var ev_name: String = ev_meta.name if ev_meta != null else next_event_id.capitalize()
-		toast_requested.emit("World: %s (Event: %s)" % [st.name, ev_name])
+		toast_requested.emit("Locked World: %s (Event: %s)" % [st.name, ev_name])
 	else:
-		toast_requested.emit("World: %s" % st.name)
-	if not did_change:
-		refresh()
+		toast_requested.emit("Locked World: %s" % st.name)
+	refresh()
 
 
 func _on_director_changed(_scene: SceneTypes.SceneData) -> void:
@@ -267,12 +328,13 @@ func _on_combo_changed(_stage_id: String, _event_id: String, _finale_id: String)
 
 func _update_lighting_buttons() -> void:
 	var active_lighting: String = _get_active_lighting()
+	var lighting_locked: bool = _is_dim_locked(SurpriseMix.DIM_LIGHTING)
 	for opt in LIGHTING_OPTIONS:
 		var mode_id: String = str(opt["id"])
 		var btn := _lighting_buttons.get(mode_id, null) as ToyboxWidgets.ToyButton
 		if btn == null:
 			continue
-		var is_active: bool = (mode_id == active_lighting)
+		var is_active: bool = (not lighting_locked) if mode_id == "__random__" else (lighting_locked and mode_id == active_lighting)
 		var base_col: Color = opt["color"]
 		var fill: Color = base_col if is_active else Color.WHITE
 		var txt_col: Color = opt["text_color"] if is_active else ToyboxTheme.INK_DARK
@@ -282,6 +344,10 @@ func _update_lighting_buttons() -> void:
 		btn.add_theme_color_override("font_color", txt_col)
 		btn.add_theme_color_override("font_hover_color", txt_col)
 		btn.add_theme_color_override("font_focus_color", txt_col)
+
+
+func _is_dim_locked(dim: String) -> bool:
+	return _director != null and _director.is_dim_locked(dim)
 
 
 func _update_grid_columns() -> void:

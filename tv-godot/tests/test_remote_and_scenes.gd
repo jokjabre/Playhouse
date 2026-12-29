@@ -10,6 +10,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_sim_speed_and_base_time_scale(assert_fn)
 	_test_remote_receiver_sanitization(assert_fn)
 	_test_toybox_deck_and_host_shell(assert_fn)
+	_test_show_director_mix_history_and_replay_pin(assert_fn)
 
 
 func _test_catalog_v5_sections(assert_fn: Callable) -> void:
@@ -33,9 +34,14 @@ func _test_builtin_scenes_zero_coercions(assert_fn: Callable) -> void:
 	var catalog := SceneCatalogLoader.load_catalog()
 	var factory := SceneLoader.get_default_factory_scene()
 	assert_fn.call(factory != null and not factory.id.is_empty(), "Factory scene loads cleanly")
+	var factory_env := EnvelopeResolver.resolve_round_envelope(factory, catalog, 10)
+	assert_fn.call(
+		factory_env.coercions.is_empty(),
+		"Factory scene resolves with 0 coercions (got %s)" % str(factory_env.coercions)
+	)
 
 	var scenes := SceneLoader.load_builtin_scenes()
-	assert_fn.call(scenes.size() >= 1, "Built-in scenes list is non-empty")
+	assert_fn.call(scenes is Array, "Built-in scenes list loads cleanly")
 
 	for sc in scenes:
 		var env := EnvelopeResolver.resolve_round_envelope(sc, catalog, 10)
@@ -136,3 +142,73 @@ func _test_toybox_deck_and_host_shell(assert_fn: Callable) -> void:
 	deck.close()
 	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_PLAY and not deck.visible, "ToyboxDeck closes cleanly back to PLAY")
 	shell.free()
+
+
+func _test_show_director_mix_history_and_replay_pin(assert_fn: Callable) -> void:
+	var director := ShowDirector.new()
+	director.initialize(null, null)
+
+	assert_fn.call(not director.can_step_prev(), "Initial round has no previous history")
+	assert_fn.call(not director.replay_pinned, "Replay pin starts off")
+
+	# Auto-lock fleet and carCount via apply_mix_pick
+	director.apply_mix_pick(SurpriseMix.DIM_FLEET, "police-chase", true)
+	director.apply_mix_pick(SurpriseMix.DIM_CAR_COUNT, 7, true)
+	assert_fn.call(director.get_locked_dims().has(SurpriseMix.DIM_FLEET), "apply_mix_pick auto-locks fleet")
+	assert_fn.call(director.active_scene.fleet_id == "police-chase", "apply_mix_pick updates active fleet_id")
+	assert_fn.call(director.active_scene.car_count == 7, "apply_mix_pick updates active car_count")
+
+	var first_seed: int = director.current_seed
+	var first_stage: String = director.active_scene.stage_id
+
+	# Next pushes history and keeps locked dims
+	director.next_round()
+	assert_fn.call(director.can_step_prev(), "next_round enables prev_round")
+	assert_fn.call(director.active_scene.fleet_id == "police-chase", "next_round preserves locked fleet")
+	assert_fn.call(director.active_scene.car_count == 7, "next_round preserves locked car_count")
+
+	# Replay keeps current setup on a fresh track seed
+	var pre_replay_stage: String = director.active_scene.stage_id
+	var pre_replay_event: String = director.active_scene.event_id
+	var pre_replay_seed: int = director.current_seed
+	director.replay_round()
+	assert_fn.call(director.active_scene.stage_id == pre_replay_stage, "replay_round keeps current stage")
+	assert_fn.call(director.active_scene.event_id == pre_replay_event, "replay_round keeps current event")
+	assert_fn.call(director.current_seed != pre_replay_seed, "replay_round rolls a fresh track seed")
+
+	# Toggle Replay Pin on + verify state serialization
+	var pinned := director.toggle_replay_pinned()
+	assert_fn.call(pinned and director.replay_pinned, "toggle_replay_pinned enables replay_pinned")
+	var state := director.get_remote_room_state(1000)
+	var state_dict := state.to_dict()
+	assert_fn.call(state_dict.has("canPrev") and state_dict.has("replayPinned") and state_dict.has("lockedDims"), "RemoteRoomState exports canPrev, replayPinned, lockedDims")
+	assert_fn.call(bool(state_dict.get("replayPinned", false)), "RemoteRoomState reflects replayPinned == true")
+
+	# Remote commands
+	var cmd_unpin := SceneTypes.RemoteCommandData.new().from_dict({"id": "c1", "type": "toggle-replay-pin"})
+	assert_fn.call(director.apply_remote_command(cmd_unpin), "Remote toggle-replay-pin applies")
+	assert_fn.call(not director.replay_pinned, "Remote toggle-replay-pin toggles off")
+
+	var cmd_unlock := SceneTypes.RemoteCommandData.new().from_dict({"id": "c2", "type": "unlock-all-mix"})
+	assert_fn.call(director.apply_remote_command(cmd_unlock), "Remote unlock-all-mix applies")
+	assert_fn.call(director.get_locked_dims().is_empty(), "Remote unlock-all-mix clears all locks")
+
+	var cmd_replay := SceneTypes.RemoteCommandData.new().from_dict({"id": "c3", "type": "replay-track"})
+	assert_fn.call(director.apply_remote_command(cmd_replay), "Remote replay-track applies")
+
+	# Prev steps back through history
+	var stepped := director.prev_round()
+	assert_fn.call(stepped, "prev_round returns true when history exists")
+
+	var cmd_prev := SceneTypes.RemoteCommandData.new().from_dict({"id": "c4", "type": "prev-round"})
+	assert_fn.call(director.apply_remote_command(cmd_prev), "Remote prev-round applies")
+
+	# Cap history at 15 rounds
+	for _i in range(20):
+		director.next_round()
+	var back_count: int = 0
+	while director.prev_round():
+		back_count += 1
+	assert_fn.call(back_count <= 15 and back_count >= 10, "History buffer caps around 15 rounds (stepped back %d)" % back_count)
+	assert_fn.call(first_seed >= 0 and not first_stage.is_empty(), "Initial round captured valid seed and stage")
+

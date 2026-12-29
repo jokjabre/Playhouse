@@ -15,6 +15,7 @@ var _length_chips: Dictionary = {}
 var _width_chips: Dictionary = {}
 var _elevation_chips: Dictionary = {}
 var _hazard_chips: Dictionary = {}
+var _random_param_chips: Dictionary = {}
 var _hazard_note_label: Label = null
 var _hazard_controls: Array[Control] = []
 var _top_controls: Array[Control] = []
@@ -175,14 +176,15 @@ func _build_top_bar() -> PanelContainer:
 	outer_hbox.add_child(right_center)
 
 	_shuffle_btn = ToyboxWidgets.ToyButton.make(
-		"Shuffle Track",
+		"New Track Seed",
 		ToyboxTheme.ACCENT_TANGERINE,
 		"shuffle",
 		Color.WHITE,
 		62.0
 	)
-	_shuffle_btn.custom_minimum_size = Vector2(184.0, 62.0)
-	_shuffle_btn.add_theme_font_size_override("font_size", 18)
+	_shuffle_btn.custom_minimum_size = Vector2(188.0, 62.0)
+	_shuffle_btn.add_theme_font_size_override("font_size", 17)
+	ToyboxWidgets.ToyTooltip.attach(_shuffle_btn, "Keep current cars & setup, generate a new track layout")
 	_shuffle_btn.pressed.connect(_on_shuffle_track)
 	right_center.add_child(_shuffle_btn)
 
@@ -277,10 +279,19 @@ func _populate_bucket_chips() -> void:
 	_width_chips.clear()
 	_elevation_chips.clear()
 	_hazard_chips.clear()
+	_random_param_chips.clear()
 	_hazard_controls.clear()
 	_top_controls.clear()
 
 	var catalog := _get_catalog()
+
+	var len_rand := _make_compact_chip("Random", ToyboxTheme.ACCENT_TANGERINE)
+	len_rand.pressed.connect(func() -> void:
+		_on_unlock_dim(SurpriseMix.DIM_LENGTH, "Track Length")
+	)
+	_length_grid.add_child(len_rand)
+	_random_param_chips[SurpriseMix.DIM_LENGTH] = len_rand
+	_top_controls.append(len_rand)
 
 	for lb in catalog.length_buckets:
 		if lb == null:
@@ -294,6 +305,14 @@ func _populate_bucket_chips() -> void:
 		_length_chips[lb.id] = chip
 		_top_controls.append(chip)
 
+	var wid_rand := _make_compact_chip("Random", ToyboxTheme.ACCENT_TANGERINE)
+	wid_rand.pressed.connect(func() -> void:
+		_on_unlock_dim(SurpriseMix.DIM_WIDTH, "Track Width")
+	)
+	_width_grid.add_child(wid_rand)
+	_random_param_chips[SurpriseMix.DIM_WIDTH] = wid_rand
+	_top_controls.append(wid_rand)
+
 	for wb in catalog.width_buckets:
 		if wb == null:
 			continue
@@ -306,6 +325,14 @@ func _populate_bucket_chips() -> void:
 		_width_grid.add_child(chip)
 		_width_chips[wb.id] = chip
 		_top_controls.append(chip)
+
+	var elev_rand := _make_compact_chip("Random", ToyboxTheme.ACCENT_TANGERINE)
+	elev_rand.pressed.connect(func() -> void:
+		_on_unlock_dim(SurpriseMix.DIM_ELEVATION, "Elevation")
+	)
+	_elevation_grid.add_child(elev_rand)
+	_random_param_chips[SurpriseMix.DIM_ELEVATION] = elev_rand
+	_top_controls.append(elev_rand)
 
 	for em in catalog.elevations:
 		if em == null:
@@ -329,6 +356,15 @@ func _populate_hazard_chips() -> void:
 	_hazard_chips.clear()
 	_hazard_controls.clear()
 	_hazard_specs.clear()
+
+	var haz_rand := _make_compact_chip("Random", ToyboxTheme.ACCENT_TANGERINE)
+	haz_rand.pressed.connect(func() -> void:
+		_on_unlock_dim(SurpriseMix.DIM_HAZARDS, "Hazards")
+	)
+	_hazard_grid.add_child(haz_rand)
+	_random_param_chips[SurpriseMix.DIM_HAZARDS] = haz_rand
+	_hazard_controls.append(haz_rand)
+	_top_controls.append(haz_rand)
 
 	_hazard_specs.append({"key": "narrowings", "label": "Narrowings", "color": "tangerine"})
 	var catalog := _get_catalog()
@@ -372,11 +408,27 @@ func _rebuild_types_grid() -> void:
 	var active_type_id: String = _get_active_track_type_id()
 	var active_event_meta := catalog.get_event(_get_active_event_id())
 	var track_hex: String = _get_active_track_hex()
+	var type_locked: bool = _is_dim_locked(SurpriseMix.DIM_TRACK_TYPE)
+
+	var cur_tt := catalog.get_track_type(active_type_id)
+	var cur_tt_name: String = cur_tt.name if cur_tt != null else active_type_id.capitalize()
+	var rand_tt_card := _build_random_track_card(
+		"Random Track Type",
+		"Rolls a compatible track type each race · Now: %s" % cur_tt_name,
+		CardArtBadge.make_track_type(active_type_id, track_hex),
+		not type_locked,
+		Vector2(310.0, 224.0),
+		118.0,
+		func() -> void: _on_unlock_dim(SurpriseMix.DIM_TRACK_TYPE, "Track Type")
+	)
+	_types_grid.add_child(rand_tt_card)
+	_type_cards.append(rand_tt_card)
+	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, rand_tt_card)
 
 	for tt in catalog.track_types:
 		if tt == null:
 			continue
-		var card := _build_track_type_card(tt, tt.id == active_type_id, active_event_meta, track_hex, catalog)
+		var card := _build_track_type_card(tt, tt.id == active_type_id, type_locked, active_event_meta, track_hex, catalog)
 		_types_grid.add_child(card)
 		_type_cards.append(card)
 		ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, card)
@@ -385,9 +437,50 @@ func _rebuild_types_grid() -> void:
 		ToyboxWidgets.FocusHelper.wire_grid(_type_cards, _types_grid.columns, false)
 
 
+func _build_random_track_card(
+	title_text: String,
+	sub_text: String,
+	art: Control,
+	is_random_active: bool,
+	card_min_size: Vector2,
+	art_height: float,
+	handler: Callable
+) -> ToyboxWidgets.ToyCard:
+	var card := ToyboxWidgets.ToyCard.new()
+	card.custom_minimum_size = card_min_size
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.set_selected(is_random_active)
+	card.title_label.text = title_text
+	card.subtitle_label.text = sub_text
+	card.subtitle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+	var art_box := card.get_art_container()
+	art_box.custom_minimum_size = Vector2(0, art_height)
+	art_box.add_child(art)
+
+	var pill_margin := MarginContainer.new()
+	pill_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pill_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill_margin.add_theme_constant_override("margin_left", 10)
+	pill_margin.add_theme_constant_override("margin_right", 10)
+	pill_margin.add_theme_constant_override("margin_top", 10)
+	art_box.add_child(pill_margin)
+
+	var pill_row := HBoxContainer.new()
+	pill_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	pill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill_margin.add_child(pill_row)
+	if is_random_active:
+		pill_row.add_child(_make_pill("RANDOM", ToyboxTheme.ACCENT_TANGERINE, Color.WHITE))
+
+	card.pressed.connect(handler)
+	return card
+
+
 func _build_track_type_card(
 	tt: SceneCatalogLoader.TrackTypeMeta,
 	is_active: bool,
+	type_locked: bool,
 	active_event_meta: SceneCatalogLoader.EventMeta,
 	track_hex: String,
 	catalog: SceneCatalogLoader.SceneCatalogData
@@ -395,7 +488,7 @@ func _build_track_type_card(
 	var card := ToyboxWidgets.ToyCard.new()
 	card.custom_minimum_size = Vector2(310.0, 224.0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.set_selected(is_active)
+	card.set_selected(is_active and type_locked)
 
 	var is_allowed: bool = EnvelopeResolver.is_track_type_allowed(tt, active_event_meta, catalog)
 	var event_name: String = active_event_meta.name if active_event_meta != null else "Event"
@@ -427,7 +520,10 @@ func _build_track_type_card(
 	pill_margin.add_child(pill_row)
 
 	if is_active:
-		pill_row.add_child(_make_pill("ACTIVE", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		if type_locked:
+			pill_row.add_child(_make_pill("LOCKED", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		else:
+			pill_row.add_child(_make_pill("ROLLED", ToyboxTheme.ACCENT_SKY, Color.WHITE))
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -455,11 +551,27 @@ func _rebuild_styles_grid() -> void:
 	var active_event_meta := catalog.get_event(_get_active_event_id())
 	var active_type_meta := catalog.get_track_type(_get_active_track_type_id())
 	var track_hex: String = _get_active_track_hex()
+	var style_locked: bool = _is_dim_locked(SurpriseMix.DIM_TRACK_STYLE)
+
+	var cur_st := catalog.get_track_style(active_style_id)
+	var cur_st_name: String = cur_st.name if cur_st != null else active_style_id.capitalize()
+	var rand_st_card := _build_random_track_card(
+		"Random Track Style",
+		"Rolls a fresh track layout each race · Now: %s" % cur_st_name,
+		CardArtBadge.make_track(active_style_id, track_hex),
+		not style_locked,
+		Vector2(310.0, 268.0),
+		145.0,
+		func() -> void: _on_unlock_dim(SurpriseMix.DIM_TRACK_STYLE, "Track Style")
+	)
+	_styles_grid.add_child(rand_st_card)
+	_style_cards.append(rand_st_card)
+	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, rand_st_card)
 
 	for style in catalog.track_styles:
 		if style == null:
 			continue
-		var card := _build_style_card(style, style.id == active_style_id, active_event_meta, active_type_meta, track_hex, catalog)
+		var card := _build_style_card(style, style.id == active_style_id, style_locked, active_event_meta, active_type_meta, track_hex, catalog)
 		_styles_grid.add_child(card)
 		_style_cards.append(card)
 		ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, card)
@@ -471,6 +583,7 @@ func _rebuild_styles_grid() -> void:
 func _build_style_card(
 	style: SceneCatalogLoader.TrackStyleMeta,
 	is_active: bool,
+	style_locked: bool,
 	active_event_meta: SceneCatalogLoader.EventMeta,
 	active_type_meta: SceneCatalogLoader.TrackTypeMeta,
 	track_hex: String,
@@ -479,7 +592,7 @@ func _build_style_card(
 	var card := ToyboxWidgets.ToyCard.new()
 	card.custom_minimum_size = Vector2(310.0, 268.0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.set_selected(is_active)
+	card.set_selected(is_active and style_locked)
 
 	var event_allowed: bool = EnvelopeResolver.is_track_style_allowed(style.id, active_event_meta, catalog)
 	var type_allowed: bool = EnvelopeResolver.is_track_style_allowed_for_track(style.id, active_type_meta, catalog)
@@ -516,7 +629,10 @@ func _build_style_card(
 	pill_margin.add_child(pill_row)
 
 	if is_active:
-		pill_row.add_child(_make_pill("ACTIVE", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		if style_locked:
+			pill_row.add_child(_make_pill("LOCKED", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		else:
+			pill_row.add_child(_make_pill("ROLLED", ToyboxTheme.ACCENT_SKY, Color.WHITE))
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -539,70 +655,50 @@ func _build_style_card(
 # Actions
 # ---------------------------------------------------------------------------
 
+func _on_unlock_dim(dim: String, label_text: String) -> void:
+	if _director != null:
+		_director.apply_mix_pick(dim, null, false)
+	toast_requested.emit("%s: Random each race" % label_text)
+	refresh()
+
+
 func _on_select_length(lb: SceneCatalogLoader.LengthBucketMeta) -> void:
-	if _director == null or _director.active_scene == null or lb == null:
+	if _director == null or lb == null:
 		return
-	var catalog := _get_catalog()
-	var next := SceneLoader.clone_scene(_director.active_scene)
-	_erase_override_key(next, "track", "lengthMeters")
-	var updated := SceneLoader.update_scene_track(next, {"length": lb.id}, catalog)
-	_director.load_scene(updated)
-	toast_requested.emit("Track Length: %s (%dm)" % [lb.name, lb.default_meters])
+	_director.apply_mix_pick(SurpriseMix.DIM_LENGTH, lb.id, true)
+	toast_requested.emit("Locked Track Length: %s (%dm)" % [lb.name, lb.default_meters])
 	refresh()
 
 
 func _on_select_width(wb: SceneCatalogLoader.WidthBucketMeta) -> void:
-	if _director == null or _director.active_scene == null or wb == null:
+	if _director == null or wb == null:
 		return
-	var catalog := _get_catalog()
-	var next := SceneLoader.clone_scene(_director.active_scene)
-	_erase_override_key(next, "track", "widthMeters")
-	var updated := SceneLoader.update_scene_track(next, {"width": wb.id}, catalog)
-	_director.load_scene(updated)
-	toast_requested.emit("Track Width: %s (%sm)" % [wb.name, _format_meters_short(wb.default_meters)])
+	_director.apply_mix_pick(SurpriseMix.DIM_WIDTH, wb.id, true)
+	toast_requested.emit("Locked Track Width: %s (%sm)" % [wb.name, _format_meters_short(wb.default_meters)])
 	refresh()
 
 
 func _on_select_elevation(em: SceneCatalogLoader.ElevationMeta) -> void:
-	if _director == null or _director.active_scene == null or em == null:
+	if _director == null or em == null:
 		return
-	var catalog := _get_catalog()
-	var next := SceneLoader.clone_scene(_director.active_scene)
-	_erase_override_key(next, "track", "elevationProfile")
-	var updated := SceneLoader.update_scene_track(next, {"elevation": em.id}, catalog)
-	_director.load_scene(updated)
-	toast_requested.emit("Elevation: %s" % em.name)
+	_director.apply_mix_pick(SurpriseMix.DIM_ELEVATION, em.id, true)
+	toast_requested.emit("Locked Elevation: %s" % em.name)
 	refresh()
 
 
 func _on_select_track_type(tt: SceneCatalogLoader.TrackTypeMeta) -> void:
-	if _director == null or _director.active_scene == null or tt == null:
+	if _director == null or tt == null:
 		return
-	var catalog := _get_catalog()
-	var updated := SceneLoader.update_scene_track(
-		_director.active_scene,
-		{
-			"id": tt.id,
-			"trackConfig": tt.default_track_config.duplicate(true),
-		},
-		catalog
-	)
-	_director.load_scene(updated)
-	toast_requested.emit("Track Type: %s" % tt.name)
+	_director.apply_mix_pick(SurpriseMix.DIM_TRACK_TYPE, tt.id, true)
+	toast_requested.emit("Locked Track Type: %s" % tt.name)
 	refresh()
 
 
 func _on_select_track_style(style: SceneCatalogLoader.TrackStyleMeta) -> void:
-	if _director == null or _director.active_scene == null or style == null:
+	if _director == null or style == null:
 		return
-	var catalog := _get_catalog()
-	var updated := SceneLoader.update_scene_track(
-		_director.active_scene,
-		{"style": style.id},
-		catalog
-	)
-	_director.load_scene(updated)
-	toast_requested.emit("Track Style: %s" % style.name)
+	_director.apply_mix_pick(SurpriseMix.DIM_TRACK_STYLE, style.id, true)
+	toast_requested.emit("Locked Track Style: %s" % style.name)
 	refresh()
 
 
@@ -618,8 +714,8 @@ func _on_toggle_hazard(spec: Dictionary) -> void:
 		var cur_val: int = _get_hazard_value(key)
 		var default_val: int = _get_hazard_default(key, catalog)
 		var next_val: int = 0 if cur_val > 0 else default_val
-		_director.set_track_config({key: next_val})
-		toast_requested.emit("%s: %s" % [str(spec["label"]), "On" if next_val > 0 else "Off"])
+		_director.apply_mix_pick(SurpriseMix.DIM_HAZARDS, {"narrowings": next_val}, true)
+		toast_requested.emit("Locked %s: %s" % [str(spec["label"]), "On" if next_val > 0 else "Off"])
 		refresh()
 		return
 	var ct := _director.active_scene.custom_track
@@ -640,16 +736,16 @@ func _on_toggle_hazard(spec: Dictionary) -> void:
 		patch["disabledHazards"] = next_arr
 		if ct == null or ct.hazards <= 0:
 			patch["hazards"] = _get_hazard_default("hazards", catalog)
-	_director.set_track_config(patch)
-	toast_requested.emit("%s: %s" % [str(spec["label"]), "Off" if is_on else "On"])
+	_director.apply_mix_pick(SurpriseMix.DIM_HAZARDS, patch, true)
+	toast_requested.emit("Locked %s: %s" % [str(spec["label"]), "Off" if is_on else "On"])
 	refresh()
 
 
 func _on_shuffle_track() -> void:
 	if _director == null:
 		return
-	_director.shuffle_track()
-	toast_requested.emit("Shuffled track!")
+	_director.replay_round()
+	toast_requested.emit("New track seed (same setup)!")
 
 
 func _on_director_changed(_scene: SceneTypes.SceneData) -> void:
@@ -670,24 +766,42 @@ func _sync_bucket_chips() -> void:
 	var active_len: String = _get_active_length_id()
 	var active_wid: String = _get_active_width_id()
 	var active_elev: String = _get_active_elevation_id()
+	var len_locked: bool = _is_dim_locked(SurpriseMix.DIM_LENGTH)
+	var wid_locked: bool = _is_dim_locked(SurpriseMix.DIM_WIDTH)
+	var elev_locked: bool = _is_dim_locked(SurpriseMix.DIM_ELEVATION)
+
+	var len_rand := _random_param_chips.get(SurpriseMix.DIM_LENGTH, null) as ToyboxWidgets.ToyChip
+	if len_rand != null:
+		len_rand.set_active(not len_locked)
+	var wid_rand := _random_param_chips.get(SurpriseMix.DIM_WIDTH, null) as ToyboxWidgets.ToyChip
+	if wid_rand != null:
+		wid_rand.set_active(not wid_locked)
+	var elev_rand := _random_param_chips.get(SurpriseMix.DIM_ELEVATION, null) as ToyboxWidgets.ToyChip
+	if elev_rand != null:
+		elev_rand.set_active(not elev_locked)
 
 	for id_key in _length_chips.keys():
 		var chip := _length_chips[id_key] as ToyboxWidgets.ToyChip
 		if chip != null:
-			chip.set_active(str(id_key) == active_len)
+			chip.set_active(len_locked and str(id_key) == active_len)
 
 	for id_key in _width_chips.keys():
 		var chip := _width_chips[id_key] as ToyboxWidgets.ToyChip
 		if chip != null:
-			chip.set_active(str(id_key) == active_wid)
+			chip.set_active(wid_locked and str(id_key) == active_wid)
 
 	for id_key in _elevation_chips.keys():
 		var chip := _elevation_chips[id_key] as ToyboxWidgets.ToyChip
 		if chip != null:
-			chip.set_active(str(id_key) == active_elev)
+			chip.set_active(elev_locked and str(id_key) == active_elev)
 
 
 func _sync_hazard_chips() -> void:
+	var haz_locked: bool = _is_dim_locked(SurpriseMix.DIM_HAZARDS)
+	var haz_rand := _random_param_chips.get(SurpriseMix.DIM_HAZARDS, null) as ToyboxWidgets.ToyChip
+	if haz_rand != null:
+		haz_rand.set_active(not haz_locked)
+
 	var catalog := _get_catalog()
 	var active_type_meta := catalog.get_track_type(_get_active_track_type_id())
 	var blocked_count: int = 0
@@ -720,6 +834,10 @@ func _sync_hazard_chips() -> void:
 			_hazard_note_label.visible = true
 		else:
 			_hazard_note_label.visible = false
+
+
+func _is_dim_locked(dim: String) -> bool:
+	return _director != null and _director.is_dim_locked(dim)
 
 
 static func is_hazard_allowed_for_track_type(

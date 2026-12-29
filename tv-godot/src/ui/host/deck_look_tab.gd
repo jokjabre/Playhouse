@@ -168,11 +168,19 @@ func _rebuild_look_grid() -> void:
 
 	var catalog := _get_catalog()
 	var active_look_id: String = _get_active_look_theme_id()
+	var look_locked: bool = _is_dim_locked(SurpriseMix.DIM_LOOK_THEME)
+
+	var cur_lt := catalog.get_look_theme(active_look_id)
+	var cur_name: String = cur_lt.name if cur_lt != null else active_look_id.capitalize()
+	var rand_card := _build_random_look_card(not look_locked, cur_name, cur_lt)
+	_look_grid.add_child(rand_card)
+	_look_cards.append(rand_card)
+	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, rand_card)
 
 	for lt in catalog.look_themes:
 		if lt == null:
 			continue
-		var card := _build_look_card(lt, lt.id == active_look_id)
+		var card := _build_look_card(lt, lt.id == active_look_id, look_locked)
 		_look_grid.add_child(card)
 		_look_cards.append(card)
 		ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, card)
@@ -181,11 +189,40 @@ func _rebuild_look_grid() -> void:
 		ToyboxWidgets.FocusHelper.wire_grid(_look_cards, _look_grid.columns, false)
 
 
-func _build_look_card(lt: SceneCatalogLoader.LookThemeMeta, is_active: bool) -> ToyboxWidgets.ToyCard:
+func _build_random_look_card(
+	is_random_active: bool,
+	cur_name: String,
+	cur_lt: SceneCatalogLoader.LookThemeMeta
+) -> ToyboxWidgets.ToyCard:
 	var card := ToyboxWidgets.ToyCard.new()
 	card.custom_minimum_size = Vector2(280.0, 244.0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.set_selected(is_active)
+	card.set_selected(is_random_active)
+	card.title_label.text = "Random Look"
+	card.subtitle_label.text = "Rolls a fresh theme each race · Now: %s" % cur_name
+	card.subtitle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+	var sky_hex: String = str(cur_lt.values.get("skyColor", "#9CD0F5")) if cur_lt != null else "#9CD0F5"
+	var track_hex: String = str(cur_lt.track_visual_hints.get("trackColor", "#E87A3E")) if cur_lt != null else "#E87A3E"
+	var surface_hex: String = str(cur_lt.values.get("surfaceColor", "#35AEE0")) if cur_lt != null else "#35AEE0"
+	var art := CardArtBadge.make_look(sky_hex, track_hex, surface_hex)
+	var art_box := card.get_art_container()
+	art_box.add_child(art)
+
+	var pill_row := _attach_badge_row(art_box)
+	if is_random_active:
+		pill_row.add_child(_make_pill("RANDOM", ToyboxTheme.ACCENT_TANGERINE, Color.WHITE))
+	card.pressed.connect(func() -> void:
+		_on_unlock_dim(SurpriseMix.DIM_LOOK_THEME, "Look Theme")
+	)
+	return card
+
+
+func _build_look_card(lt: SceneCatalogLoader.LookThemeMeta, is_active: bool, look_locked: bool) -> ToyboxWidgets.ToyCard:
+	var card := ToyboxWidgets.ToyCard.new()
+	card.custom_minimum_size = Vector2(280.0, 244.0)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.set_selected(is_active and look_locked)
 
 	var is_clear: bool = bool(lt.track_visual_hints.get("clearTrack", false))
 	var track_style_txt: String = "Clear Plastic" if is_clear else "Glossy Solid"
@@ -202,7 +239,10 @@ func _build_look_card(lt: SceneCatalogLoader.LookThemeMeta, is_active: bool) -> 
 
 	var pill_row := _attach_badge_row(art_box)
 	if is_active:
-		pill_row.add_child(_make_pill("ACTIVE", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		if look_locked:
+			pill_row.add_child(_make_pill("LOCKED", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		else:
+			pill_row.add_child(_make_pill("ROLLED", ToyboxTheme.ACCENT_SKY, Color.WHITE))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -221,11 +261,19 @@ func _rebuild_physics_grid() -> void:
 
 	var catalog := _get_catalog()
 	var active_phys_id: String = _get_active_physics_profile_id()
+	var phys_locked: bool = _is_dim_locked(SurpriseMix.DIM_PHYSICS_PROFILE)
+
+	var cur_pp := catalog.get_physics_profile(active_phys_id)
+	var cur_pp_name: String = cur_pp.name if cur_pp != null else active_phys_id.capitalize()
+	var rand_pp_card := _build_random_physics_card(not phys_locked, cur_pp_name)
+	_physics_grid.add_child(rand_pp_card)
+	_physics_cards.append(rand_pp_card)
+	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, rand_pp_card)
 
 	for pp in catalog.physics_profiles:
 		if pp == null:
 			continue
-		var card := _build_physics_card(pp, pp.id == active_phys_id)
+		var card := _build_physics_card(pp, pp.id == active_phys_id, phys_locked)
 		_physics_grid.add_child(card)
 		_physics_cards.append(card)
 		ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, card)
@@ -234,11 +282,54 @@ func _rebuild_physics_grid() -> void:
 		ToyboxWidgets.FocusHelper.wire_grid(_physics_cards, _physics_grid.columns, false)
 
 
-func _build_physics_card(pp: SceneCatalogLoader.PhysicsProfileMeta, is_active: bool) -> ToyboxWidgets.ToyCard:
+func _build_random_physics_card(is_random_active: bool, cur_name: String) -> ToyboxWidgets.ToyCard:
 	var card := ToyboxWidgets.ToyCard.new()
 	card.custom_minimum_size = Vector2(280.0, 232.0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.set_selected(is_active)
+	card.set_selected(is_random_active)
+	card.title_label.text = "Random Physics"
+	card.subtitle_label.text = "Rolls gravity & grip each race · Now: %s" % cur_name
+	card.subtitle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+	var art_box := card.get_art_container()
+	art_box.custom_minimum_size = Vector2(0, 108)
+	var swatch := PanelContainer.new()
+	swatch.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	swatch.add_theme_stylebox_override(
+		"panel",
+		ToyboxTheme.make_panel_style(ToyboxTheme.ACCENT_TANGERINE, ToyboxTheme.BORDER_INK, 12, 3, 2)
+	)
+	art_box.add_child(swatch)
+
+	var vbox := VBoxContainer.new()
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	swatch.add_child(vbox)
+
+	var lbl := Label.new()
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.text = "SURPRISE PHYSICS"
+	lbl.add_theme_font_override("font", ToyboxTheme.get_font_extrabold())
+	lbl.add_theme_font_size_override("font_size", 18)
+	lbl.add_theme_color_override("font_color", Color.WHITE)
+	vbox.add_child(lbl)
+
+	var pill_row := _attach_badge_row(art_box)
+	if is_random_active:
+		pill_row.add_child(_make_pill("RANDOM", ToyboxTheme.ACCENT_SUN, ToyboxTheme.INK_DARK))
+	card.pressed.connect(func() -> void:
+		_on_unlock_dim(SurpriseMix.DIM_PHYSICS_PROFILE, "Physics")
+	)
+	return card
+
+
+func _build_physics_card(pp: SceneCatalogLoader.PhysicsProfileMeta, is_active: bool, phys_locked: bool) -> ToyboxWidgets.ToyCard:
+	var card := ToyboxWidgets.ToyCard.new()
+	card.custom_minimum_size = Vector2(280.0, 232.0)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.set_selected(is_active and phys_locked)
 
 	card.title_label.text = pp.name
 	card.title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -275,7 +366,10 @@ func _build_physics_card(pp: SceneCatalogLoader.PhysicsProfileMeta, is_active: b
 
 	var pill_row := _attach_badge_row(art_box)
 	if is_active:
-		pill_row.add_child(_make_pill("ACTIVE", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		if phys_locked:
+			pill_row.add_child(_make_pill("LOCKED", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		else:
+			pill_row.add_child(_make_pill("ROLLED", ToyboxTheme.ACCENT_SKY, Color.WHITE))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -295,7 +389,19 @@ func _rebuild_sound_packs() -> void:
 
 	var catalog := _get_catalog()
 	var active_sound_id: String = _get_active_sound_pack_id()
+	var sound_locked: bool = _is_dim_locked(SurpriseMix.DIM_SOUND_PACK)
 	var active_desc: String = ""
+
+	var rand_chip := ToyboxWidgets.ToyChip.make("Random Sound", ToyboxTheme.ACCENT_TANGERINE)
+	rand_chip.custom_minimum_size = Vector2(210.0, 56.0)
+	rand_chip.add_theme_font_size_override("font_size", 18)
+	rand_chip.set_active(not sound_locked)
+	rand_chip.pressed.connect(func() -> void:
+		_on_unlock_dim(SurpriseMix.DIM_SOUND_PACK, "Sound Pack")
+	)
+	_sound_flow.add_child(rand_chip)
+	_sound_chips.append(rand_chip)
+	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, rand_chip)
 
 	for i in range(catalog.sound_packs.size()):
 		var sp := catalog.sound_packs[i]
@@ -309,7 +415,7 @@ func _rebuild_sound_packs() -> void:
 		var chip := ToyboxWidgets.ToyChip.make(sp.name, col)
 		chip.custom_minimum_size = Vector2(230.0, 56.0)
 		chip.add_theme_font_size_override("font_size", 18)
-		chip.set_active(is_active)
+		chip.set_active(sound_locked and is_active)
 		var sp_ref := sp
 		chip.pressed.connect(func() -> void:
 			_on_select_sound_pack(sp_ref)
@@ -321,43 +427,36 @@ func _rebuild_sound_packs() -> void:
 	if is_inside_tree():
 		ToyboxWidgets.FocusHelper.wire_horizontal_row(_sound_chips, true)
 	if _sound_desc_label != null:
-		_sound_desc_label.text = active_desc
+		if not sound_locked:
+			_sound_desc_label.text = "Random Sound Pack each race · Currently: %s" % active_desc
+		else:
+			_sound_desc_label.text = active_desc
 
 
 # ---------------------------------------------------------------------------
 # Actions
 # ---------------------------------------------------------------------------
 
+func _on_unlock_dim(dim: String, label_text: String) -> void:
+	if _director != null:
+		_director.apply_mix_pick(dim, null, false)
+	toast_requested.emit("%s: Random each race" % label_text)
+	refresh()
+
+
 func _on_select_look_theme(lt: SceneCatalogLoader.LookThemeMeta) -> void:
-	if _director == null or _director.active_scene == null or lt == null:
+	if _director == null or lt == null:
 		return
-	var catalog := _get_catalog()
-	var next := SceneLoader.clone_scene(_director.active_scene)
-	next.overrides.erase("visuals")
-	next.lighting_mode = lt.lighting_mode
-	var tt_meta := catalog.get_track_type(next.track_type_id)
-	var supports_tint: bool = tt_meta != null and (tt_meta.has_trait("tintable") or tt_meta.has_trait("clear-plastic") or tt_meta.id == SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID)
-	if supports_tint and not lt.track_visual_hints.is_empty():
-		var next_tc := next.track_config.duplicate(true)
-		for k in lt.track_visual_hints.keys():
-			next_tc[k] = lt.track_visual_hints[k]
-		next.track_config = next_tc
-	var updated := SceneLoader.update_scene_toy_box(next, {"lookThemeId": lt.id}, catalog)
-	_director.load_scene(updated)
-	toast_requested.emit("Look Theme: %s" % lt.name)
+	_director.apply_mix_pick(SurpriseMix.DIM_LOOK_THEME, lt.id, true)
+	toast_requested.emit("Locked Look Theme: %s" % lt.name)
 	refresh()
 
 
 func _on_select_physics_profile(pp: SceneCatalogLoader.PhysicsProfileMeta) -> void:
-	if _director == null or _director.active_scene == null or pp == null:
+	if _director == null or pp == null:
 		return
-	var catalog := _get_catalog()
-	var next := SceneLoader.clone_scene(_director.active_scene)
-	var tuning_keys: Array[String] = _collect_physics_tuning_keys(catalog)
-	_erase_override_keys(next, "physics", tuning_keys)
-	var updated := SceneLoader.update_scene_toy_box(next, {"physicsProfileId": pp.id}, catalog)
-	_director.load_scene(updated)
-	toast_requested.emit("Physics: %s" % pp.name)
+	_director.apply_mix_pick(SurpriseMix.DIM_PHYSICS_PROFILE, pp.id, true)
+	toast_requested.emit("Locked Physics: %s" % pp.name)
 	refresh()
 
 
@@ -365,9 +464,13 @@ func _on_select_sound_pack(sp: SceneCatalogLoader.SoundPackMeta) -> void:
 	if sp == null:
 		return
 	if _director != null:
-		_director.set_sound_pack(sp.id)
-	toast_requested.emit("Sound Pack: %s" % sp.name)
+		_director.apply_mix_pick(SurpriseMix.DIM_SOUND_PACK, sp.id, true)
+	toast_requested.emit("Locked Sound Pack: %s" % sp.name)
 	refresh()
+
+
+func _is_dim_locked(dim: String) -> bool:
+	return _director != null and _director.is_dim_locked(dim)
 
 
 func _on_director_changed(_scene: SceneTypes.SceneData) -> void:

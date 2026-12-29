@@ -7,6 +7,7 @@ class_name UserLibraryStore extends RefCounted
 const SCENES_FILENAME: String = "user_scenes.json"
 const CAR_PACKS_FILENAME: String = "car_packs.json"
 const FAVORITES_FILENAME: String = "favorites.json"
+const PACK_FAVORITES_FILENAME: String = "pack_favorites.json"
 const MAX_CAR_PACK_SLOTS: int = 16
 
 const KNOWN_SCENE_KEYS: Array[String] = [
@@ -36,6 +37,7 @@ const KNOWN_SCENE_KEYS: Array[String] = [
 	"toyBox",
 	"toy_box",
 	"overrides",
+	"locks",
 	"tags",
 	"thumbnailHint",
 	"thumbnail_hint",
@@ -64,10 +66,12 @@ var persistence_enabled: bool = true
 var _user_scenes_raw: Array[Dictionary] = []
 var _car_packs: Array[Dictionary] = []
 var _favorites: Array[String] = []
+var _pack_favorites: Array[String] = []
 
 var _scenes_loaded: bool = false
 var _packs_loaded: bool = false
 var _favorites_loaded: bool = false
+var _pack_favorites_loaded: bool = false
 
 
 func _init(p_root_dir: String = "user://", p_persistence_enabled: bool = true) -> void:
@@ -361,6 +365,55 @@ func set_favorite(scene_id: String, enabled: bool) -> void:
 
 
 # ---------------------------------------------------------------------------
+# Car Pack Favorites
+# ---------------------------------------------------------------------------
+
+func list_pack_favorites() -> Array[String]:
+	_ensure_pack_favorites_loaded()
+	var out: Array[String] = []
+	for pack_id in _pack_favorites:
+		out.append(pack_id)
+	return out
+
+
+func is_pack_favorite(pack_id: String) -> bool:
+	var clean_id: String = pack_id.strip_edges()
+	if clean_id.is_empty():
+		return false
+	_ensure_pack_favorites_loaded()
+	return clean_id in _pack_favorites
+
+
+func toggle_pack_favorite(pack_id: String) -> bool:
+	var clean_id: String = pack_id.strip_edges()
+	if clean_id.is_empty():
+		return false
+	_ensure_pack_favorites_loaded()
+	var idx: int = _pack_favorites.find(clean_id)
+	if idx >= 0:
+		_pack_favorites.remove_at(idx)
+		_flush_pack_favorites()
+		return false
+	_pack_favorites.append(clean_id)
+	_flush_pack_favorites()
+	return true
+
+
+func set_pack_favorite(pack_id: String, enabled: bool) -> void:
+	var clean_id: String = pack_id.strip_edges()
+	if clean_id.is_empty():
+		return
+	_ensure_pack_favorites_loaded()
+	var idx: int = _pack_favorites.find(clean_id)
+	if enabled and idx < 0:
+		_pack_favorites.append(clean_id)
+		_flush_pack_favorites()
+	elif not enabled and idx >= 0:
+		_pack_favorites.remove_at(idx)
+		_flush_pack_favorites()
+
+
+# ---------------------------------------------------------------------------
 # JSON Import / Export
 # ---------------------------------------------------------------------------
 
@@ -457,12 +510,14 @@ func reset_all() -> void:
 	_user_scenes_raw.clear()
 	_car_packs.clear()
 	_favorites.clear()
+	_pack_favorites.clear()
 	_scenes_loaded = true
 	_packs_loaded = true
 	_favorites_loaded = true
+	_pack_favorites_loaded = true
 	if not persistence_enabled:
 		return
-	for filename in [SCENES_FILENAME, CAR_PACKS_FILENAME, FAVORITES_FILENAME]:
+	for filename in [SCENES_FILENAME, CAR_PACKS_FILENAME, FAVORITES_FILENAME, PACK_FAVORITES_FILENAME]:
 		var path: String = _path_for(filename)
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
@@ -532,6 +587,24 @@ func _ensure_favorites_loaded() -> void:
 				_favorites.append(clean)
 
 
+func _ensure_pack_favorites_loaded() -> void:
+	if _pack_favorites_loaded:
+		return
+	_pack_favorites_loaded = true
+	_pack_favorites.clear()
+	var parsed: Variant = _read_json_variant(_path_for(PACK_FAVORITES_FILENAME))
+	var items: Array = []
+	if parsed is Array:
+		items = parsed as Array
+	elif parsed is Dictionary and (parsed as Dictionary).get("favorites", null) is Array:
+		items = (parsed as Dictionary)["favorites"] as Array
+	for item in items:
+		if item is String:
+			var clean: String = (item as String).strip_edges()
+			if not clean.is_empty() and not (clean in _pack_favorites):
+				_pack_favorites.append(clean)
+
+
 func _flush_scenes() -> bool:
 	var out: Array = []
 	for entry in _user_scenes_raw:
@@ -551,6 +624,13 @@ func _flush_favorites() -> bool:
 	for fav in _favorites:
 		out.append(fav)
 	return _write_json_variant(_path_for(FAVORITES_FILENAME), out)
+
+
+func _flush_pack_favorites() -> bool:
+	var out: Array = []
+	for fav in _pack_favorites:
+		out.append(fav)
+	return _write_json_variant(_path_for(PACK_FAVORITES_FILENAME), out)
 
 
 func _read_json_variant(path: String) -> Variant:

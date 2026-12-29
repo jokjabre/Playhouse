@@ -76,6 +76,9 @@ var _cam_preset_chips: Dictionary = {}
 var _role_list: VBoxContainer = null
 var _role_buttons: Dictionary = {}
 
+# Per-attribute Lock / Random Each Race chips keyed by randomFields name
+var _field_lock_chips: Dictionary = {}
+
 
 func _init() -> void:
 	name = "GarageEditorPanel"
@@ -230,8 +233,8 @@ func _build_header() -> VBoxContainer:
 	hint_lbl.add_theme_color_override("font_color", ToyboxTheme.INK_MUTED)
 	roll_row.add_child(hint_lbl)
 
-	_roll_look_btn = ToyboxWidgets.ToyButton.make("Roll Look", ToyboxTheme.ACCENT_TANGERINE, "dice", Color.WHITE, 38.0)
-	_roll_look_btn.custom_minimum_size = Vector2(134.0, 38.0)
+	_roll_look_btn = ToyboxWidgets.ToyButton.make("Roll Unlocked", ToyboxTheme.ACCENT_TANGERINE, "dice", Color.WHITE, 38.0)
+	_roll_look_btn.custom_minimum_size = Vector2(150.0, 38.0)
 	_roll_look_btn.add_theme_font_size_override("font_size", 14)
 	_roll_look_btn.pressed.connect(_on_roll_look_pressed)
 	roll_row.add_child(_roll_look_btn)
@@ -273,7 +276,7 @@ func _build_body_tab(scroll: ScrollContainer) -> void:
 	var vbox := _make_tab_vbox()
 	scroll.add_child(vbox)
 
-	vbox.add_child(_make_section_label("Racers"))
+	vbox.add_child(_make_lockable_section_header("Chassis · Racers", "chassis"))
 	_racer_grid = GridContainer.new()
 	_racer_grid.columns = 3
 	_racer_grid.add_theme_constant_override("h_separation", 6)
@@ -287,7 +290,7 @@ func _build_body_tab(scroll: ScrollContainer) -> void:
 	_specialty_grid.add_theme_constant_override("v_separation", 6)
 	vbox.add_child(_specialty_grid)
 
-	vbox.add_child(_make_section_label("Body Paint"))
+	vbox.add_child(_make_lockable_section_header("Body Paint", "paint"))
 	_paint_swatches_row = _make_flow()
 	vbox.add_child(_paint_swatches_row)
 
@@ -301,7 +304,7 @@ func _build_body_tab(scroll: ScrollContainer) -> void:
 	paint_custom_row.add_child(_paint_picker)
 	vbox.add_child(paint_custom_row)
 
-	vbox.add_child(_make_section_label("Accent & Trim"))
+	vbox.add_child(_make_lockable_section_header("Accent & Trim", "accent"))
 	_accent_swatches_row = _make_flow()
 	vbox.add_child(_accent_swatches_row)
 
@@ -315,7 +318,7 @@ func _build_body_tab(scroll: ScrollContainer) -> void:
 	accent_custom_row.add_child(_accent_picker)
 	vbox.add_child(accent_custom_row)
 
-	vbox.add_child(_make_section_label("Body Livery"))
+	vbox.add_child(_make_lockable_section_header("Body Livery", "livery"))
 	_livery_flow = _make_flow()
 	vbox.add_child(_livery_flow)
 
@@ -324,21 +327,21 @@ func _build_gear_tab(scroll: ScrollContainer) -> void:
 	var vbox := _make_tab_vbox()
 	scroll.add_child(vbox)
 
-	vbox.add_child(_make_section_label("Wheels"))
+	vbox.add_child(_make_lockable_section_header("Wheels", "wheels"))
 	_wheels_grid = GridContainer.new()
 	_wheels_grid.columns = 2
 	_wheels_grid.add_theme_constant_override("h_separation", 8)
 	_wheels_grid.add_theme_constant_override("v_separation", 8)
 	vbox.add_child(_wheels_grid)
 
-	vbox.add_child(_make_section_label("Wheel Size"))
+	vbox.add_child(_make_lockable_section_header("Wheel Size", "wheelSize"))
 	_wheel_size_grid = GridContainer.new()
 	_wheel_size_grid.columns = 2
 	_wheel_size_grid.add_theme_constant_override("h_separation", 8)
 	_wheel_size_grid.add_theme_constant_override("v_separation", 8)
 	vbox.add_child(_wheel_size_grid)
 
-	vbox.add_child(_make_section_label("Emergency Gear"))
+	vbox.add_child(_make_lockable_section_header("Emergency Gear", "emergencyGear"))
 	_gear_flow = _make_flow()
 	vbox.add_child(_gear_flow)
 
@@ -408,7 +411,7 @@ func _build_role_tab(scroll: ScrollContainer) -> void:
 	var vbox := _make_tab_vbox()
 	scroll.add_child(vbox)
 
-	vbox.add_child(_make_section_label("Preferred AI Role"))
+	vbox.add_child(_make_lockable_section_header("Preferred AI Role", "preferredRole"))
 	var note := Label.new()
 	note.text = "Pick how this car drives under AI control, or leave on Auto to follow event rules."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -768,6 +771,8 @@ func _refresh_slot_ui() -> void:
 		var rbtn := _role_buttons[rid] as Button
 		_style_role_card(rbtn, str(rid) == role_id)
 
+	_refresh_field_lock_chips()
+
 	_suppress_events = false
 
 
@@ -862,6 +867,7 @@ func _on_chassis_selected(ch_id: String) -> void:
 	if _suppress_events:
 		return
 	_slot["chassis"] = ch_id
+	_set_field_random_in_slot("chassis", false)
 	if _catalog != null and _catalog.has_chassis(ch_id):
 		var meta := _catalog.get_chassis(ch_id)
 		var def_gear := str(meta.default_slot.get("emergencyGear", "none"))
@@ -893,6 +899,7 @@ func _on_wheel_size_selected(ws_id: String) -> void:
 	else:
 		_slot["wheelSize"] = ws_id
 		_slot.erase("wheel_size")
+	_set_field_random_in_slot("wheelSize", false)
 	_refresh_slot_ui()
 	slot_edited.emit(_slot.duplicate(true))
 
@@ -905,6 +912,7 @@ func _on_role_selected(role_id: String) -> void:
 		_slot.erase("preferred_role")
 	else:
 		_slot["preferredRole"] = role_id
+	_set_field_random_in_slot("preferredRole", false)
 	_refresh_slot_ui()
 	slot_edited.emit(_slot.duplicate(true))
 
@@ -912,32 +920,55 @@ func _on_role_selected(role_id: String) -> void:
 func _on_roll_look_pressed() -> void:
 	if _catalog == null or _catalog.chassis.is_empty():
 		return
-	var ch := _catalog.chassis[_rng.randi_range(0, _catalog.chassis.size() - 1)]
-	var paint_hex := _pick_palette_hex(_catalog.car_options.paint_palette, str(ch.default_slot.get("paintHex", "#0E72ED")))
-	var accent_hex := _pick_palette_hex(_catalog.car_options.accent_palette, str(ch.default_slot.get("accentHex", "#FFFFFF")))
-	var is_emergency := "emergency" in ch.tags
-	var livery_id := str(ch.default_slot.get("livery", "clean"))
-	if not is_emergency and not _catalog.car_options.liveries.is_empty():
-		livery_id = _catalog.car_options.liveries[_rng.randi_range(0, _catalog.car_options.liveries.size() - 1)].id
-	var wheel_id := str(ch.default_slot.get("wheels", "chrome-5spoke"))
-	if not _catalog.car_options.wheels.is_empty():
-		wheel_id = _catalog.car_options.wheels[_rng.randi_range(0, _catalog.car_options.wheels.size() - 1)].id
-	var wheel_size_id := _catalog.resolve_wheel_size_id(str(ch.default_slot.get("wheelSize", "stock")))
-	var gear_id := str(ch.default_slot.get("emergencyGear", "none")) if is_emergency else "none"
+	var rand_fields := _get_random_fields_from_slot()
+	var roll_all := rand_fields.is_empty()
 
-	_slot["chassis"] = ch.id
-	_slot["paintHex"] = paint_hex
-	_slot["accentHex"] = accent_hex
-	_slot["livery"] = livery_id
-	_slot["wheels"] = wheel_id
-	if wheel_size_id == "stock":
-		_slot.erase("wheelSize")
-		_slot.erase("wheel_size")
-	else:
-		_slot["wheelSize"] = wheel_size_id
-		_slot.erase("wheel_size")
-	_slot["emergencyGear"] = gear_id
-	if str(_slot.get("name", "")).strip_edges().is_empty():
+	var ch: SceneCatalogLoader.ChassisMeta = _catalog.get_chassis(str(_slot.get("chassis", "twin-mill")))
+	if roll_all or ("chassis" in rand_fields):
+		ch = _catalog.chassis[_rng.randi_range(0, _catalog.chassis.size() - 1)]
+		_slot["chassis"] = ch.id
+	if ch == null:
+		ch = _catalog.chassis[0]
+
+	var is_emergency := "emergency" in ch.tags
+	if roll_all or ("paint" in rand_fields):
+		_slot["paintHex"] = _pick_palette_hex(_catalog.car_options.paint_palette, str(ch.default_slot.get("paintHex", "#0E72ED")))
+	if roll_all or ("accent" in rand_fields):
+		_slot["accentHex"] = _pick_palette_hex(_catalog.car_options.accent_palette, str(ch.default_slot.get("accentHex", "#FFFFFF")))
+	if roll_all or ("livery" in rand_fields):
+		var livery_id := str(ch.default_slot.get("livery", "clean"))
+		if not is_emergency and not _catalog.car_options.liveries.is_empty():
+			livery_id = _catalog.car_options.liveries[_rng.randi_range(0, _catalog.car_options.liveries.size() - 1)].id
+		_slot["livery"] = livery_id
+	if roll_all or ("wheels" in rand_fields):
+		var wheel_id := str(ch.default_slot.get("wheels", "chrome-5spoke"))
+		if not _catalog.car_options.wheels.is_empty():
+			wheel_id = _catalog.car_options.wheels[_rng.randi_range(0, _catalog.car_options.wheels.size() - 1)].id
+		_slot["wheels"] = wheel_id
+	if roll_all or ("wheelSize" in rand_fields):
+		var wheel_size_id := _catalog.resolve_wheel_size_id(str(ch.default_slot.get("wheelSize", "stock")))
+		if not roll_all and not _catalog.car_options.wheel_sizes.is_empty():
+			wheel_size_id = _catalog.car_options.wheel_sizes[_rng.randi_range(0, _catalog.car_options.wheel_sizes.size() - 1)].id
+		if wheel_size_id == "stock":
+			_slot.erase("wheelSize")
+			_slot.erase("wheel_size")
+		else:
+			_slot["wheelSize"] = wheel_size_id
+			_slot.erase("wheel_size")
+	if roll_all or ("emergencyGear" in rand_fields):
+		var gear_id := str(ch.default_slot.get("emergencyGear", "none")) if is_emergency else "none"
+		if not roll_all and not _catalog.car_options.emergency_gear.is_empty():
+			gear_id = _catalog.car_options.emergency_gear[_rng.randi_range(0, _catalog.car_options.emergency_gear.size() - 1)].id
+		_slot["emergencyGear"] = gear_id
+	if not roll_all and ("preferredRole" in rand_fields):
+		var role_pool: Array[String] = []
+		for r in _catalog.ai_roles:
+			if r != null and r.id != "auto":
+				role_pool.append(r.id)
+		if not role_pool.is_empty():
+			_slot["preferredRole"] = role_pool[_rng.randi_range(0, role_pool.size() - 1)]
+
+	if (roll_all or ("chassis" in rand_fields)) and str(_slot.get("name", "")).strip_edges().is_empty():
 		var def_name := str(ch.default_slot.get("name", ch.name)).strip_edges()
 		if not def_name.is_empty():
 			_slot["name"] = def_name
@@ -949,8 +980,101 @@ func _update_slot_field(key: String, value: Variant) -> void:
 	if _suppress_events:
 		return
 	_slot[key] = value
+	var rf_key := _slot_key_to_random_field(key)
+	if not rf_key.is_empty():
+		_set_field_random_in_slot(rf_key, false)
 	_refresh_slot_ui()
 	slot_edited.emit(_slot.duplicate(true))
+
+
+func _make_lockable_section_header(title_text: String, field_name: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+
+	var lbl := _make_section_label(title_text)
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(lbl)
+
+	var chip := ToyboxWidgets.ToyChip.make("Locked", ToyboxTheme.ACCENT_GRAPE)
+	chip.custom_minimum_size = Vector2(118.0, 26.0)
+	chip.add_theme_font_size_override("font_size", 11)
+	var fname := field_name
+	chip.pressed.connect(func() -> void:
+		_on_field_random_toggled(fname)
+	)
+	ToyboxWidgets.ToyTooltip.attach(chip, "Toggle whether this trait stays locked or rolls fresh each race")
+	row.add_child(chip)
+	_field_lock_chips[fname] = chip
+	return row
+
+
+func _on_field_random_toggled(field_name: String) -> void:
+	if _suppress_events:
+		return
+	var cur_rand := field_name in _get_random_fields_from_slot()
+	_set_field_random_in_slot(field_name, not cur_rand)
+	_refresh_slot_ui()
+	slot_edited.emit(_slot.duplicate(true))
+
+
+func _refresh_field_lock_chips() -> void:
+	var rand_fields := _get_random_fields_from_slot()
+	for fname in _field_lock_chips.keys():
+		var chip := _field_lock_chips[fname] as ToyboxWidgets.ToyChip
+		if chip == null:
+			continue
+		var is_rand := str(fname) in rand_fields
+		chip.set_active(is_rand)
+		chip.text = "Random Race" if is_rand else "Locked"
+	if _roll_look_btn != null:
+		_roll_look_btn.text = "Roll Unlocked" if not rand_fields.is_empty() else "Roll All"
+
+
+func _get_random_fields_from_slot() -> Array[String]:
+	var out: Array[String] = []
+	var raw: Variant = _slot.get("randomFields", _slot.get("random_fields", []))
+	if raw is Array or raw is PackedStringArray:
+		for item in raw:
+			var s := str(item).strip_edges()
+			if s in SceneTypes.CustomFleetSlotData.VALID_RANDOM_FIELDS and not (s in out):
+				out.append(s)
+	return out
+
+
+func _set_field_random_in_slot(field_name: String, is_rand: bool) -> void:
+	var cur := _get_random_fields_from_slot()
+	var idx := cur.find(field_name)
+	if is_rand and idx < 0:
+		cur.append(field_name)
+	elif not is_rand and idx >= 0:
+		cur.remove_at(idx)
+	_slot.erase("random_fields")
+	if cur.is_empty():
+		_slot.erase("randomFields")
+	else:
+		_slot["randomFields"] = cur
+
+
+static func _slot_key_to_random_field(key: String) -> String:
+	match key:
+		"chassis":
+			return "chassis"
+		"paintHex", "paint_hex":
+			return "paint"
+		"accentHex", "accent_hex":
+			return "accent"
+		"livery":
+			return "livery"
+		"wheels":
+			return "wheels"
+		"wheelSize", "wheel_size":
+			return "wheelSize"
+		"emergencyGear", "emergency_gear":
+			return "emergencyGear"
+		"preferredRole", "preferred_role":
+			return "preferredRole"
+	return ""
 
 
 func _emit_view_patch(patch: Dictionary) -> void:

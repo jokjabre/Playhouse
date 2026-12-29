@@ -890,12 +890,30 @@ static func resolve_round_envelope(
 		active_scene.custom_fleet_slots,
 		rng
 	)
+	if not active_scene.fleet_chassis.is_empty() and active_cat.has_chassis(active_scene.fleet_chassis):
+		for car in user_roster:
+			if car != null:
+				car.chassis = active_scene.fleet_chassis
+
 	var user_preferred_roles := PackedStringArray()
-	if active_scene.fleet_id == "custom" and not active_scene.custom_fleet_slots.is_empty():
+	var fleet_role := active_scene.fleet_ai_role.strip_edges().to_lower()
+	if not fleet_role.is_empty() and fleet_role != "auto":
+		var non_auto_roles := PackedStringArray()
+		for r_id in active_cat.get_ai_role_ids():
+			if r_id != "auto" and not r_id.is_empty():
+				non_auto_roles.append(r_id)
+		for i in range(user_roster.size()):
+			if fleet_role == "random" and not non_auto_roles.is_empty():
+				var roll_f: float = clampf(rng.next_float() if rng != null else randf(), 0.0, 0.999999)
+				user_preferred_roles.append(non_auto_roles[int(floorf(roll_f * float(non_auto_roles.size())))])
+			else:
+				user_preferred_roles.append(active_cat.resolve_ai_role_id(fleet_role))
+	elif active_scene.fleet_id == "custom" and not active_scene.custom_fleet_slots.is_empty():
 		var slot_count := active_scene.custom_fleet_slots.size()
 		for i in range(user_roster.size()):
 			var slot := active_scene.custom_fleet_slots[i % slot_count]
-			user_preferred_roles.append(CarSlotResolver.resolve_preferred_role(slot, active_cat))
+			user_preferred_roles.append(CarSlotResolver.resolve_preferred_role(slot, active_cat, rng))
+
 	var groups: Array = event.cast_groups if event != null else []
 	out.cast_allocation = build_fluid_cast_roster(
 		user_roster,

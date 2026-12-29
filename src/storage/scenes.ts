@@ -10,11 +10,18 @@ function cloneRecord(record?: Record<string, unknown>): Record<string, unknown> 
   return JSON.parse(JSON.stringify(record)) as Record<string, unknown>;
 }
 
+function cloneFleetSlot(slot: NonNullable<ToyBoxSpec['customFleetSlots']>[number]) {
+  return {
+    ...slot,
+    ...(Array.isArray(slot.randomFields) ? { randomFields: [...slot.randomFields] } : {}),
+  };
+}
+
 function cloneToyBoxRef(toyBox: Scene['toyBox']): Scene['toyBox'] {
   if (typeof toyBox === 'string') return toyBox;
   const copy: ToyBoxSpec = { ...toyBox };
   if (Array.isArray(toyBox.customFleetSlots)) {
-    copy.customFleetSlots = toyBox.customFleetSlots.map((slot) => ({ ...slot }));
+    copy.customFleetSlots = toyBox.customFleetSlots.map(cloneFleetSlot);
   }
   return copy;
 }
@@ -57,7 +64,7 @@ export function cloneScene(scene: Scene): Scene {
               : {}),
             ...(Array.isArray(scene.overrides.customFleetSlots)
               ? {
-                  customFleetSlots: scene.overrides.customFleetSlots.map((slot) => ({ ...slot })),
+                  customFleetSlots: scene.overrides.customFleetSlots.map(cloneFleetSlot),
                 }
               : {}),
             ...(scene.overrides.lockedSeed !== undefined
@@ -73,6 +80,7 @@ export function cloneScene(scene: Scene): Scene {
     ...(scene.autoVariety !== undefined ? { autoVariety: scene.autoVariety } : {}),
     ...(Array.isArray(scene.tags) ? { tags: [...scene.tags] } : {}),
     ...(scene.thumbnailHint ? { thumbnailHint: { ...scene.thumbnailHint } } : {}),
+    ...(scene.locks && typeof scene.locks === 'object' ? { locks: { ...scene.locks } } : {}),
   };
 }
 

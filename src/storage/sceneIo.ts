@@ -2,11 +2,13 @@ import type {
   AiRoleId,
   CameraMode,
   CarSizeBucketId,
+  CarSlotRandomField,
   ChassisId,
   CustomCameraRig,
   CustomFleetSlot,
   ElevationProfile,
   EmergencyGearId,
+  FleetAiRoleId,
   FleetPresetId,
   LengthBucketId,
   LightingMode,
@@ -63,6 +65,42 @@ const VALID_CAMERAS: readonly CameraMode[] = [
 ];
 const VALID_SIRENS: readonly SirenMode[] = ['off', 'smart', 'continuous'];
 const VALID_LIGHTING: readonly LightingMode[] = ['day', 'sunset', 'night'];
+const VALID_RANDOM_FIELDS: readonly CarSlotRandomField[] = [
+  'chassis',
+  'paint',
+  'accent',
+  'livery',
+  'wheels',
+  'wheelSize',
+  'emergencyGear',
+  'preferredRole',
+];
+
+function sanitizeRandomFields(raw: unknown): CarSlotRandomField[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<CarSlotRandomField>();
+  const out: CarSlotRandomField[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim() as CarSlotRandomField;
+    if (VALID_RANDOM_FIELDS.includes(trimmed) && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+function sanitizeLocks(raw: unknown): Record<string, boolean> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, boolean> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = key.trim().slice(0, 32);
+    if (!cleanKey || typeof value !== 'boolean') continue;
+    out[cleanKey] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 
 function sanitizeHex(value: unknown, fallback: string): string {
   return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value.trim())
@@ -159,6 +197,7 @@ export function sanitizeCustomFleetSlot(
   const emergencyGear: EmergencyGearId = gearMeta ? gearMeta.id : fallbackSlot.emergencyGear;
 
   const preferredRole = resolveRoleFromCatalog(obj.preferredRole, catalog);
+  const randomFields = sanitizeRandomFields(obj.randomFields);
 
   return {
     ...(typeof obj.name === 'string' && obj.name.trim().length > 0
@@ -173,6 +212,7 @@ export function sanitizeCustomFleetSlot(
     emergencyGear,
     ...(preferredRole !== 'auto' ? { preferredRole } : {}),
     ...(obj.isDriver === true ? { isDriver: true } : {}),
+    ...(randomFields.length > 0 ? { randomFields } : {}),
   };
 }
 
@@ -281,6 +321,23 @@ function sanitizeToyBoxRef(
   }
   if (typeof obj.carSize === 'string' && getCarSizeBucketMeta(obj.carSize, catalog)) {
     spec.carSize = obj.carSize as CarSizeBucketId;
+  }
+  if (typeof obj.fleetChassis === 'string' && obj.fleetChassis.trim().length > 0) {
+    const chassisMeta = getChassisMeta(obj.fleetChassis.trim(), catalog);
+    if (chassisMeta) {
+      spec.fleetChassis = chassisMeta.id as ChassisId;
+    }
+  }
+  if (typeof obj.fleetAiRole === 'string') {
+    const cleanRole = obj.fleetAiRole.trim().toLowerCase();
+    if (cleanRole === 'random') {
+      spec.fleetAiRole = 'random' as FleetAiRoleId;
+    } else {
+      const resolvedRole = resolveRoleFromCatalog(cleanRole, catalog);
+      if (resolvedRole !== 'auto') {
+        spec.fleetAiRole = resolvedRole;
+      }
+    }
   }
   if (typeof obj.soundPackId === 'string' && getSoundPackMeta(obj.soundPackId, catalog)) {
     spec.soundPackId = obj.soundPackId as SoundPackId;
@@ -465,6 +522,13 @@ export function sanitizeScene(
         }
       : base.thumbnailHint;
 
+  const locks =
+    partial.locks !== undefined
+      ? sanitizeLocks(partial.locks)
+      : base.locks
+        ? sanitizeLocks(base.locks)
+        : undefined;
+
   return {
     schemaVersion: 6,
     id:
@@ -503,6 +567,7 @@ export function sanitizeScene(
     ...(overrides ? { overrides } : {}),
     ...(tags && tags.length > 0 ? { tags } : {}),
     ...(thumbnailHint && Object.keys(thumbnailHint).length > 0 ? { thumbnailHint } : {}),
+    ...(locks ? { locks } : {}),
   };
 }
 

@@ -8,6 +8,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_individual_pillar_rolls(assert_fn)
 	_test_stage_pillar_clears_color_overrides(assert_fn)
 	_test_apply_surprise_mix_locks_and_envelope(assert_fn)
+	_test_granular_roll_unlocked_mix(assert_fn)
 
 
 func _test_deterministic_rolling(assert_fn: Callable) -> void:
@@ -168,3 +169,42 @@ func _test_apply_surprise_mix_locks_and_envelope(assert_fn: Callable) -> void:
 			EnvelopeResolver.is_track_style_allowed(cur.track_style_id, ev_meta, catalog, cur.custom_track),
 			"Mix step %d keeps track style allowed for event (%s / %s)" % [i, cur.track_style_id, cur.event_id]
 		)
+
+
+func _test_granular_roll_unlocked_mix(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+	var recipe := SceneLoader.get_default_factory_scene(catalog)
+	recipe = SceneLoader.update_scene_toy_box(recipe, {
+		"fleetId": "police-chase",
+		"fleetChassis": "monster-truck",
+		"fleetAiRole": "drifter",
+		"carCount": 9,
+		"carSize": "big",
+		"physicsProfileId": "big-air",
+	}, catalog)
+	recipe.locks = {
+		SurpriseMix.DIM_FLEET: true,
+		SurpriseMix.DIM_FLEET_CHASSIS: true,
+		SurpriseMix.DIM_FLEET_AI_ROLE: true,
+		SurpriseMix.DIM_CAR_COUNT: true,
+		SurpriseMix.DIM_CAR_SIZE: true,
+		SurpriseMix.DIM_PHYSICS_PROFILE: true,
+	}
+
+	var rng := DeterministicRng.new(90909)
+	var prev: SceneTypes.SceneData = SceneLoader.clone_scene(recipe)
+	for i in range(6):
+		var rolled := SurpriseMix.roll_unlocked_mix(recipe, prev, rng, catalog)
+		assert_fn.call(rolled.fleet_id == "police-chase", "roll_unlocked_mix[%d] keeps locked fleet_id" % i)
+		assert_fn.call(rolled.fleet_chassis == "monster-truck", "roll_unlocked_mix[%d] keeps locked fleet_chassis" % i)
+		assert_fn.call(rolled.fleet_ai_role == "drifter", "roll_unlocked_mix[%d] keeps locked fleet_ai_role" % i)
+		assert_fn.call(rolled.car_count == 9, "roll_unlocked_mix[%d] keeps locked car_count" % i)
+		assert_fn.call(rolled.car_size_bucket_id == "big", "roll_unlocked_mix[%d] keeps locked car_size_bucket_id" % i)
+		assert_fn.call(rolled.physics_profile_id == "big-air", "roll_unlocked_mix[%d] keeps locked physics_profile_id" % i)
+		var env := EnvelopeResolver.resolve_round_envelope(rolled, catalog, 10)
+		assert_fn.call(env.stage_id == rolled.stage_id, "roll_unlocked_mix[%d] keeps stage envelope-compatible" % i)
+		prev = rolled
+
+	var summary := SurpriseMix.format_lock_summary(recipe, catalog)
+	assert_fn.call(not summary.is_empty(), "format_lock_summary produces non-empty text for locked recipe")
+

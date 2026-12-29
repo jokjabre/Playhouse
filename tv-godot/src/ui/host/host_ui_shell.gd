@@ -329,6 +329,8 @@ func refresh_hud() -> void:
 
 	var d_mode: String = _director.drive_mode if _director != null else DomainTypes.DEFAULT_DRIVE_MODE
 	_play_hud.set_drive_mode_label(d_mode)
+	_play_hud.set_can_prev(_director.can_step_prev() if _director != null else false)
+	_play_hud.set_replay_pinned(_director.replay_pinned if _director != null else false)
 	_sync_mute_button()
 	_sync_fps_badge()
 	_sync_touch_drive_visibility()
@@ -460,8 +462,10 @@ func _connect_child_signals() -> void:
 	_play_hud.deck_pressed.connect(_on_hud_deck_pressed)
 	_play_hud.studio_pressed.connect(_on_hud_studio_pressed)
 	_play_hud.pause_play_pressed.connect(_on_hud_pause_play_pressed)
+	_play_hud.prev_pressed.connect(_on_hud_prev_pressed)
 	_play_hud.next_pressed.connect(_on_hud_next_pressed)
 	_play_hud.shuffle_pressed.connect(_on_hud_shuffle_pressed)
+	_play_hud.replay_pin_toggled.connect(_on_hud_replay_pin_toggled)
 	_play_hud.camera_cycle_pressed.connect(_on_hud_camera_cycle_pressed)
 	_play_hud.speed_cycle_pressed.connect(_on_hud_speed_cycle_pressed)
 	_play_hud.drive_toggle_pressed.connect(_on_hud_drive_toggle_pressed)
@@ -489,6 +493,9 @@ func _connect_runtime_signals() -> void:
 		_director.finale_results_shown.connect(on_round_finished)
 		_director.garage_entered.connect(_on_director_garage_entered)
 		_director.garage_exited.connect(_on_director_garage_exited)
+		_director.mix_state_changed.connect(_on_director_mix_state_changed)
+		_director.history_changed.connect(_on_director_history_changed)
+		_director.replay_pin_changed.connect(_on_director_replay_pin_changed)
 
 	if _remote_receiver != null:
 		_remote_receiver.status_changed.connect(_on_remote_receiver_status_changed)
@@ -518,6 +525,9 @@ func _disconnect_runtime_signals() -> void:
 		_safe_disconnect(_director.finale_results_shown, on_round_finished)
 		_safe_disconnect(_director.garage_entered, _on_director_garage_entered)
 		_safe_disconnect(_director.garage_exited, _on_director_garage_exited)
+		_safe_disconnect(_director.mix_state_changed, _on_director_mix_state_changed)
+		_safe_disconnect(_director.history_changed, _on_director_history_changed)
+		_safe_disconnect(_director.replay_pin_changed, _on_director_replay_pin_changed)
 
 	if _remote_receiver != null:
 		_safe_disconnect(_remote_receiver.status_changed, _on_remote_receiver_status_changed)
@@ -772,11 +782,19 @@ func _on_hud_pause_play_pressed() -> void:
 	refresh_hud()
 
 
+func _on_hud_prev_pressed() -> void:
+	wake_hud()
+	if _director == null:
+		return
+	if _director.prev_round():
+		refresh_hud()
+
+
 func _on_hud_next_pressed() -> void:
 	wake_hud()
 	if _director == null:
 		return
-	_director.next_scene()
+	_director.next_round()
 	refresh_hud()
 
 
@@ -784,8 +802,20 @@ func _on_hud_shuffle_pressed() -> void:
 	wake_hud()
 	if _director == null:
 		return
-	_director.shuffle_track()
+	_director.replay_round()
 	refresh_hud()
+
+
+func _on_hud_replay_pin_toggled() -> void:
+	wake_hud()
+	if _director == null:
+		return
+	var pinned := _director.toggle_replay_pinned()
+	refresh_hud()
+	show_toast(
+		"Setup Pinned — rounds replay this matchup" if pinned else "Setup Unpinned — unlocked options will roll",
+		ToyboxTheme.ACCENT_SUN if pinned else ToyboxTheme.ACCENT_SKY
+	)
 
 
 func _on_hud_camera_cycle_pressed() -> void:
@@ -1036,6 +1066,20 @@ func _on_director_drive_mode_changed(_mode: String) -> void:
 
 func _on_director_lighting_changed(_mode: String) -> void:
 	refresh_hud()
+
+
+func _on_director_mix_state_changed() -> void:
+	refresh_hud()
+
+
+func _on_director_history_changed(_can_prev: bool, _can_forward: bool) -> void:
+	if _play_hud != null and _director != null:
+		_play_hud.set_can_prev(_director.can_step_prev())
+
+
+func _on_director_replay_pin_changed(pinned: bool) -> void:
+	if _play_hud != null:
+		_play_hud.set_replay_pinned(pinned)
 
 
 func _on_director_garage_entered(car: SimTypes.CarCustomizationData, view_state: Dictionary) -> void:

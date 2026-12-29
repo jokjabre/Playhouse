@@ -32,35 +32,97 @@ static func _build_car(
 	return custom
 
 
+const RANDOM_BODY_PALETTE: Array[String] = [
+	"#D91E36", "#FF5A0A", "#FACC15", "#16A34A", "#0E72ED", "#7C3AED",
+	"#EC4899", "#06B6D4", "#F97316", "#22C55E", "#3B82F6", "#A855F7",
+	"#E11D48", "#14B8A6", "#EAB308", "#1D4ED8", "#FFFFFF", "#1E293B",
+]
+
+const RANDOM_ACCENT_PALETTE: Array[String] = [
+	"#FFFFFF", "#FACC15", "#111827", "#06B6D4", "#FF5A0A", "#E11D48", "#22C55E", "#F8FAFC",
+]
+
+
+static func _pick_from_array(items: Array, rng: DeterministicRng, fallback: Variant) -> Variant:
+	if items.is_empty():
+		return fallback
+	var roll: float = clampf(rng.next_float() if rng != null else randf(), 0.0, 0.999999)
+	return items[int(floorf(roll * float(items.size())))]
+
+
+static func _pick_from_packed(items: PackedStringArray, rng: DeterministicRng, fallback: String) -> String:
+	if items.is_empty():
+		return fallback
+	var roll: float = clampf(rng.next_float() if rng != null else randf(), 0.0, 0.999999)
+	return items[int(floorf(roll * float(items.size())))]
+
+
 static func resolve_slot(
 	slot: SceneTypes.CustomFleetSlotData,
-	_rng: DeterministicRng = null,
+	rng: DeterministicRng = null,
 	fallback_index: int = 0
 ) -> SimTypes.CarCustomizationData:
 	var active_slot := slot if slot != null else SceneTypes.CustomFleetSlotData.new()
 	var trimmed := active_slot.name.strip_edges()
 	var car_name := trimmed if not trimmed.is_empty() else ("Custom #%d" % (fallback_index + 1))
+
+	var chassis := active_slot.chassis
+	var paint_hex := active_slot.paint_hex
+	var accent_hex := active_slot.accent_hex
+	var livery := active_slot.livery
+	var wheels := active_slot.wheels
+	var wheel_size := active_slot.wheel_size
+	var emergency_gear := active_slot.emergency_gear
+
+	if not active_slot.random_fields.is_empty():
+		var active_rng := rng if rng != null else DeterministicRng.new(104729 + fallback_index * 7919)
+		var cat := SceneCatalogLoader.load_catalog()
+		if active_slot.is_field_random("chassis") and cat != null and not cat.chassis.is_empty():
+			var picked_ch := _pick_from_array(cat.chassis, active_rng, null) as SceneCatalogLoader.ChassisMeta
+			if picked_ch != null:
+				chassis = picked_ch.id
+		if active_slot.is_field_random("paint"):
+			paint_hex = str(_pick_from_array(RANDOM_BODY_PALETTE, active_rng, paint_hex))
+		if active_slot.is_field_random("accent"):
+			accent_hex = str(_pick_from_array(RANDOM_ACCENT_PALETTE, active_rng, accent_hex))
+		if active_slot.is_field_random("livery") and cat != null:
+			livery = _pick_from_packed(cat.get_livery_ids(), active_rng, livery)
+		if active_slot.is_field_random("wheels") and cat != null:
+			wheels = _pick_from_packed(cat.get_wheel_ids(), active_rng, wheels)
+		if active_slot.is_field_random("wheelSize") and cat != null:
+			wheel_size = _pick_from_packed(cat.get_wheel_size_ids(), active_rng, wheel_size)
+		if active_slot.is_field_random("emergencyGear") and cat != null:
+			emergency_gear = _pick_from_packed(cat.get_emergency_gear_ids(), active_rng, emergency_gear)
+
 	return _build_car(
 		car_name,
-		active_slot.chassis,
-		active_slot.paint_hex,
-		active_slot.accent_hex,
-		active_slot.livery,
-		active_slot.wheels,
-		active_slot.wheel_size,
-		active_slot.emergency_gear
+		chassis,
+		paint_hex,
+		accent_hex,
+		livery,
+		wheels,
+		wheel_size,
+		emergency_gear
 	)
 
 
 static func resolve_preferred_role(
 	slot: SceneTypes.CustomFleetSlotData,
-	catalog: SceneCatalogLoader.SceneCatalogData = null
+	catalog: SceneCatalogLoader.SceneCatalogData = null,
+	rng: DeterministicRng = null
 ) -> String:
 	if slot == null:
 		return "auto"
 	var cat := catalog if catalog != null else SceneCatalogLoader.load_catalog()
 	if cat == null:
 		return "auto"
+	if slot.is_field_random("preferredRole"):
+		var role_pool := PackedStringArray()
+		for r_id in cat.get_ai_role_ids():
+			if r_id != "auto" and not r_id.is_empty():
+				role_pool.append(r_id)
+		if not role_pool.is_empty():
+			return _pick_from_packed(role_pool, rng, "racer")
 	return cat.resolve_ai_role_id(slot.preferred_role)
 
 
@@ -81,6 +143,11 @@ static func normalize_slot(
 	out.emergency_gear = src.emergency_gear if (cat == null or cat.has_emergency_gear(src.emergency_gear)) else "none"
 	out.preferred_role = cat.resolve_ai_role_id(src.preferred_role) if cat != null else "auto"
 	out.is_driver = src.is_driver
+	var rf := PackedStringArray()
+	for field_name in src.random_fields:
+		if field_name in SceneTypes.CustomFleetSlotData.VALID_RANDOM_FIELDS and not rf.has(field_name):
+			rf.append(field_name)
+	out.random_fields = rf
 	return out
 
 

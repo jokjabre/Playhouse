@@ -891,18 +891,16 @@ func _apply_draft_to_active_scene() -> void:
 		return
 	var max_cars := _director.get_max_active_cars()
 	var target_count := clampi(sanitized_slots.size(), 1, max_cars)
-	var next := SceneLoader.clone_scene(_director.active_scene)
-	next.overrides.erase("customFleetSlots")
-	var updated := SceneLoader.update_scene_toy_box(
-		next,
+	_director.apply_mix_pick(
+		SurpriseMix.DIM_FLEET,
 		{
 			"fleetId": "custom",
 			"customFleetSlots": sanitized_slots,
 			"carCount": target_count,
 		},
-		catalog
+		true
 	)
-	_director.load_scene(updated)
+	_director.apply_mix_pick(SurpriseMix.DIM_CAR_COUNT, target_count, true)
 
 
 # ---------------------------------------------------------------------------

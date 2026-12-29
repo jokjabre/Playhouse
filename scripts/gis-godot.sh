@@ -89,7 +89,7 @@ cmd_build_web() {
   stage_dir="$(mktemp -d "${output_dir}/.staging.XXXXXX")"
   local html_output="${stage_dir}/playhouse.html"
 
-  trap 'rm -rf "${stage_dir}"; playhouse_restore_stream_gdext' EXIT
+  trap '[[ -n "${stage_dir:-}" ]] && rm -rf "${stage_dir}"; playhouse_restore_stream_gdext' EXIT
   playhouse_disable_stream_gdext "${PROJECT_DIR}"
 
   echo "==> Importing Godot project (${PROJECT_DIR})..."

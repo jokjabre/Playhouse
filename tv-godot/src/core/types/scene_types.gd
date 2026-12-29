@@ -99,6 +99,17 @@ class CustomCameraRigData extends RefCounted:
 
 
 class CustomFleetSlotData extends RefCounted:
+	const VALID_RANDOM_FIELDS: Array[String] = [
+		"chassis",
+		"paint",
+		"accent",
+		"livery",
+		"wheels",
+		"wheelSize",
+		"emergencyGear",
+		"preferredRole",
+	]
+
 	var chassis: String = "twin-mill"
 	var paint_hex: String = "#D91E36"
 	var accent_hex: String = "#FFFFFF"
@@ -109,6 +120,19 @@ class CustomFleetSlotData extends RefCounted:
 	var preferred_role: String = "auto"
 	var name: String = ""
 	var is_driver: bool = false
+	var random_fields: PackedStringArray = PackedStringArray()
+
+	func is_field_random(field_name: String) -> bool:
+		return random_fields.has(field_name)
+
+	func set_field_random(field_name: String, is_rand: bool) -> void:
+		if not (field_name in VALID_RANDOM_FIELDS):
+			return
+		var idx := random_fields.find(field_name)
+		if is_rand and idx < 0:
+			random_fields.append(field_name)
+		elif not is_rand and idx >= 0:
+			random_fields.remove_at(idx)
 
 	func from_dict(d: Dictionary) -> CustomFleetSlotData:
 		chassis = str(d.get("chassis", chassis))
@@ -123,6 +147,14 @@ class CustomFleetSlotData extends RefCounted:
 		preferred_role = raw_role if not raw_role.is_empty() else "auto"
 		name = str(d.get("name", name))
 		is_driver = bool(d.get("isDriver", d.get("is_driver", is_driver)))
+		var raw_rf: Variant = d.get("randomFields", d.get("random_fields", null))
+		var next_rf := PackedStringArray()
+		if raw_rf is Array or raw_rf is PackedStringArray:
+			for item in raw_rf:
+				var s := str(item).strip_edges()
+				if s in VALID_RANDOM_FIELDS and not next_rf.has(s):
+					next_rf.append(s)
+		random_fields = next_rf
 		return self
 
 	func to_dict() -> Dictionary:
@@ -142,6 +174,11 @@ class CustomFleetSlotData extends RefCounted:
 			res["name"] = name
 		if is_driver:
 			res["isDriver"] = true
+		if not random_fields.is_empty():
+			var rf_arr: Array[String] = []
+			for rf in random_fields:
+				rf_arr.append(rf)
+			res["randomFields"] = rf_arr
 		return res
 
 
@@ -269,11 +306,14 @@ class SceneData extends RefCounted:
 	var overrides: Dictionary = {}
 	var tags: Array[String] = []
 	var thumbnail_hint: Dictionary = {}
+	var locks: Dictionary = {} # String dimension -> bool (true = locked)
 
 	# Resolved runtime state (populated by SceneLoader.resolve_scene)
 	var toy_box_id: String = ""
 	var topology: String = "sprint"
 	var fleet_id: String = "rainbow"
+	var fleet_chassis: String = ""
+	var fleet_ai_role: String = "auto"
 	var car_count: int = 6
 	var car_size_bucket_id: String = "classic"
 	var car_width_meters: float = 0.72
@@ -333,6 +373,10 @@ class SceneData extends RefCounted:
 				"emergencyLightsEnabled": emergency_lights_enabled,
 				"simSpeed": sim_speed,
 			}
+			if not fleet_chassis.is_empty():
+				inline_tb["fleetChassis"] = fleet_chassis
+			if not fleet_ai_role.is_empty() and fleet_ai_role != "auto":
+				inline_tb["fleetAiRole"] = fleet_ai_role
 			if not custom_fleet_slots.is_empty():
 				var slots_arr: Array = []
 				for slot in custom_fleet_slots:
@@ -361,6 +405,13 @@ class SceneData extends RefCounted:
 			res["tags"] = tags.duplicate()
 		if not thumbnail_hint.is_empty():
 			res["thumbnailHint"] = thumbnail_hint.duplicate(true)
+		if not locks.is_empty():
+			var clean_locks: Dictionary = {}
+			for k in locks.keys():
+				if bool(locks[k]):
+					clean_locks[str(k)] = true
+			if not clean_locks.is_empty():
+				res["locks"] = clean_locks
 		return res
 
 
@@ -401,6 +452,9 @@ class RemoteRoomStateData extends RefCounted:
 	var sound_pack: String = "plastic-toy"
 	var graphics_quality: String = "auto"
 	var is_paused: bool = false
+	var can_prev: bool = false
+	var replay_pinned: bool = false
+	var locked_dims: PackedStringArray = PackedStringArray()
 	var updated_at: float = 0.0
 
 	func from_dict(d: Dictionary) -> RemoteRoomStateData:
@@ -421,10 +475,23 @@ class RemoteRoomStateData extends RefCounted:
 		sound_pack = str(d.get("soundPack", d.get("sound_pack", sound_pack)))
 		graphics_quality = str(d.get("graphicsQuality", d.get("graphics_quality", graphics_quality)))
 		is_paused = bool(d.get("isPaused", d.get("is_paused", is_paused)))
+		can_prev = bool(d.get("canPrev", d.get("can_prev", can_prev)))
+		replay_pinned = bool(d.get("replayPinned", d.get("replay_pinned", replay_pinned)))
+		var raw_ld: Variant = d.get("lockedDims", d.get("locked_dims", null))
+		if raw_ld is Array or raw_ld is PackedStringArray:
+			var next_ld := PackedStringArray()
+			for item in raw_ld:
+				var s := str(item).strip_edges()
+				if not s.is_empty() and not next_ld.has(s):
+					next_ld.append(s)
+			locked_dims = next_ld
 		updated_at = float(d.get("updatedAt", d.get("updated_at", updated_at)))
 		return self
 
 	func to_dict() -> Dictionary:
+		var ld_arr: Array[String] = []
+		for d_id in locked_dims:
+			ld_arr.append(d_id)
 		return {
 			"roomCode": room_code,
 			"activeSceneName": active_scene_name,
@@ -443,5 +510,8 @@ class RemoteRoomStateData extends RefCounted:
 			"soundPack": sound_pack,
 			"graphicsQuality": graphics_quality,
 			"isPaused": is_paused,
+			"canPrev": can_prev,
+			"replayPinned": replay_pinned,
+			"lockedDims": ld_arr,
 			"updatedAt": updated_at,
 		}

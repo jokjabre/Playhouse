@@ -274,12 +274,17 @@ func _test_scene_catalog_and_variety_rotation(assert_fn: Callable) -> void:
 	assert_fn.call(catalog.has_finale("shelf-slot"), "Scene catalog includes shelf-slot")
 	assert_fn.call(catalog.has_finale("none"), "Scene catalog includes none")
 
-	# Verify built-in variety scenes span multiple finales
-	var scenes := SceneLoader.load_builtin_scenes()
+	# Verify unlocked Live Mix rotation spans multiple finales
+	var recipe := SceneLoader.get_default_factory_scene(catalog)
+	recipe.locks = {}
+	var prev: SceneTypes.SceneData = SceneLoader.clone_scene(recipe)
+	var rng := DeterministicRng.new(12345)
 	var seen_finales: Dictionary[String, bool] = {}
-	for sc in scenes:
-		seen_finales[sc.finale_id] = true
-	assert_fn.call(seen_finales.size() >= 2, "Built-in scenes cover multiple finales")
+	for _i in range(12):
+		var rolled := SurpriseMix.roll_unlocked_mix(recipe, prev, rng, catalog)
+		seen_finales[rolled.finale_id] = true
+		prev = rolled
+	assert_fn.call(seen_finales.size() >= 2, "Unlocked Live Mix covers multiple finales")
 
 
 func _test_kids_bedroom_environment_and_occlusion(assert_fn: Callable) -> void:

@@ -91,7 +91,7 @@ test('single-source canonical v6 contracts have matching schemaVersion, 5 pillar
 
 test('FACTORY_SCENE and all BUILTIN_SCENES resolve cleanly with zero unexpected envelope coercions', () => {
   const allScenes: Scene[] = [cloneScene(FACTORY_SCENE), ...BUILTIN_SCENES.map(cloneScene)];
-  assert.ok(allScenes.length >= 2);
+  assert.ok(allScenes.length >= 1);
 
   for (const scene of allScenes) {
     assert.ok(getStageMeta(scene.stage.id), `Unknown stage in ${scene.id}`);
@@ -440,13 +440,18 @@ test('kids-bedroom stage capabilities, event/width envelope rules, collector-she
   assert.equal(widthCoerced.widthBucketId, 'wide');
   assert.ok(widthCoerced.coercions.some((c) => c.startsWith('width:14')));
 
-  // builtin-bedroom-shelf resolves with zero coercions
-  const bedroomBuiltin = BUILTIN_SCENES.find((s) => s.id === 'builtin-bedroom-shelf');
-  assert.ok(bedroomBuiltin, 'builtin-bedroom-shelf exists in BUILTIN_SCENES');
-  const resolvedBuiltin = resolveScene(cloneScene(bedroomBuiltin));
-  assert.equal(resolvedBuiltin.stage.id, 'kids-bedroom');
-  assert.equal(resolvedBuiltin.finale.id, 'shelf-slot');
-  assert.deepEqual(resolvedBuiltin.coercions, []);
+  // kids-bedroom + shelf-slot scene resolves with zero coercions
+  const bedroomScene: Scene = {
+    ...cloneScene(FACTORY_SCENE),
+    id: 'test-bedroom-shelf',
+    name: 'Bedroom Shelf',
+    stage: { id: 'kids-bedroom', lighting: 'day' },
+    finale: { id: 'shelf-slot' },
+  };
+  const resolvedBedroom = resolveScene(bedroomScene);
+  assert.equal(resolvedBedroom.stage.id, 'kids-bedroom');
+  assert.equal(resolvedBedroom.finale.id, 'shelf-slot');
+  assert.deepEqual(resolvedBedroom.coercions, []);
 });
 
 test('Scene JSON serialize/parse/sanitize round-trips cleanly', () => {
@@ -571,4 +576,65 @@ test('sanitizeCarPack round-trips JSON, sanitizes preferredRole, deduplicates is
   assert.equal(parsed.slots[1].preferredRole, 'pursuer');
   assert.equal(parseAndSanitizeCarPackJson('not json'), null);
   assert.equal(sanitizeCarPack({ name: 'Empty', slots: [] }), null);
+});
+
+test('Scene locks, fleetChassis, fleetAiRole, and CustomFleetSlot.randomFields round-trip and resolve cleanly', () => {
+  const scene: Scene = {
+    ...cloneScene(FACTORY_SCENE),
+    id: 'mix-recipe-test',
+    name: 'Locked Fleet Mix',
+    builtIn: false,
+    locks: {
+      fleet: true,
+      fleetChassis: true,
+      fleetAiRole: true,
+      carCount: true,
+    },
+    toyBox: {
+      fleetId: 'custom',
+      carCount: 6,
+      carSize: 'big',
+      fleetChassis: 'monster-truck',
+      fleetAiRole: 'drifter',
+      customFleetSlots: [
+        {
+          name: 'Slot 1',
+          chassis: 'twin-mill',
+          paintHex: '#FF5A0A',
+          accentHex: '#FFFFFF',
+          livery: 'flames',
+          wheels: 'redline',
+          emergencyGear: 'none',
+          randomFields: ['paint', 'wheels', 'preferredRole'],
+        },
+      ],
+    },
+  };
+
+  const json = serializeScene(scene);
+  const parsed = parseSceneJson(json);
+  assert.ok('scene' in parsed);
+  assert.deepEqual(parsed.scene.locks, scene.locks);
+
+  const resolved = resolveScene(parsed.scene);
+  assert.equal(resolved.fleetChassis, 'monster-truck');
+  assert.equal(resolved.fleetAiRole, 'drifter');
+  assert.deepEqual(resolved.locks, scene.locks);
+  assert.deepEqual(resolved.customFleetSlots[0]?.randomFields, [
+    'paint',
+    'wheels',
+    'preferredRole',
+  ]);
+
+  const sanitizedSlot = sanitizeCustomFleetSlot({
+    chassis: 'baja-gt',
+    paintHex: '#00AAFF',
+    accentHex: '#FFFFFF',
+    livery: 'clean',
+    wheels: 'chrome-5spoke',
+    emergencyGear: 'none',
+    randomFields: ['chassis', 'chassis', 'bogusField', 'livery'],
+  });
+  assert.ok(sanitizedSlot);
+  assert.deepEqual(sanitizedSlot.randomFields, ['chassis', 'livery']);
 });

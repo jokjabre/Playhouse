@@ -72,10 +72,13 @@ func run_tests(assert_fn: Callable) -> void:
 	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_PLAY, "HostUiShell starts on SURFACE_PLAY")
 	assert_fn.call(not shell.is_modal_open(), "No modal open initially")
 
-	# 1. SURFACE_PLAY -> SURFACE_TOYBOX_DECK (all 6 tabs)
+	# 1. SURFACE_PLAY -> SURFACE_TOYBOX_DECK (all 6 tabs + LiveMixStrip)
+	assert_fn.call(shell.get_play_hud().get_action_button("prev") != null, "PlayHud exposes Prev button")
+	assert_fn.call(shell.get_play_hud().get_action_button("replay") != null, "PlayHud exposes Replay button")
 	shell.open_surface(HostUiShell.SURFACE_TOYBOX_DECK)
 	assert_fn.call(shell.get_active_surface() == HostUiShell.SURFACE_TOYBOX_DECK, "Transitions to SURFACE_TOYBOX_DECK")
 	assert_fn.call(deck.visible, "ToyboxDeck is visible")
+	assert_fn.call(deck.find_child("LiveMixStrip", true, false) != null, "ToyboxDeck mounts LiveMixStrip")
 	for tab_id in ["scenes", "events", "worlds", "packs", "tracks", "look"]:
 		deck.open_tab(tab_id)
 		assert_fn.call(deck.get_active_tab() == tab_id, "ToyboxDeck switches to '%s' tab" % tab_id)
@@ -103,6 +106,15 @@ func run_tests(assert_fn: Callable) -> void:
 	assert_fn.call(packs_tab != null and packs_tab._car_size_chips.size() >= 4, "DeckPacksTab populates Car Size chips")
 
 	# 2. Verify Design Studio gating while designStudioEnabled == false
+	library_store.save_user_scene({
+		"id": "smoke-seed-scene",
+		"name": "Seeded Mix",
+		"stage": {"id": "over-sea", "lighting": "day"},
+		"event": {"id": "race"},
+		"finale": {"id": "water-splash"},
+		"toyBox": "rainbow-classic",
+		"locks": {"stage": true, "fleet": true},
+	})
 	var studio_hud_btn := shell.get_play_hud().get_action_button("studio")
 	assert_fn.call(studio_hud_btn != null and not studio_hud_btn.visible, "PlayHud studio button hidden when designStudioEnabled == false")
 	deck.open_tab("scenes")
@@ -125,7 +137,6 @@ func run_tests(assert_fn: Callable) -> void:
 	assert_fn.call(studio.find_child("StudioTrackEventSection", true, false) != null, "DesignStudioDrawer mounts StudioTrackEventSection")
 	var cam_extras := studio.find_child("StudioCameraExtrasSection", true, false) as StudioCameraExtrasSection
 	assert_fn.call(cam_extras != null, "DesignStudioDrawer mounts StudioCameraExtrasSection")
-	assert_fn.call(cam_extras != null and cam_extras._lock_chips.size() == 5, "StudioCameraExtrasSection renders 5 pillar lock chips")
 	assert_fn.call(studio.find_child("SeedBar", true, false) != null, "DesignStudioDrawer keeps SeedBar")
 	assert_fn.call(studio.find_child("SceneSaveBar", true, false) != null, "DesignStudioDrawer keeps SceneSaveBar")
 	assert_fn.call(_count_scroll_containers(studio) == 1, "DesignStudioDrawer has exactly 1 ScrollContainer (zero nested)")

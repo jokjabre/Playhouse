@@ -1,9 +1,11 @@
 import type {
   CameraMode,
   CarSizeBucketId,
+  ChassisId,
   CustomCameraRig,
   CustomFleetSlot,
   ElevationProfile,
+  FleetAiRoleId,
   FleetPresetId,
   LengthBucketId,
   LightingMode,
@@ -50,6 +52,8 @@ export interface ResolvedToyBoxResult {
   fleetId: FleetPresetId;
   carCount: number;
   carSize: CarSizeBucketId;
+  fleetChassis: ChassisId | '';
+  fleetAiRole: FleetAiRoleId;
   soundPackId: SoundPackId;
   physicsProfileId: string;
   lookThemeId: string;
@@ -95,6 +99,8 @@ export function resolveToyBoxRef(
     fleetId: pick('fleetId', defaults.fleetId) as FleetPresetId,
     carCount: Math.max(1, Math.min(16, Math.round(Number(pick('carCount', defaults.carCount))))),
     carSize: pick('carSize', defaults.carSize) as CarSizeBucketId,
+    fleetChassis: (inlineSpec.fleetChassis ?? '') as ChassisId | '',
+    fleetAiRole: (inlineSpec.fleetAiRole ?? 'auto') as FleetAiRoleId,
     soundPackId: pick('soundPackId', defaults.soundPackId) as SoundPackId,
     physicsProfileId: String(pick('physicsProfileId', defaults.physicsProfileId)),
     lookThemeId: String(pick('lookThemeId', defaults.lookThemeId)),
@@ -104,7 +110,10 @@ export function resolveToyBoxRef(
       pick('emergencyLightsEnabled', defaults.emergencyLightsEnabled),
     ),
     simSpeed: clampSimSpeed(pick('simSpeed', defaults.simSpeed), defaults.simSpeed),
-    customFleetSlots: customSlotsSource.map((slot) => ({ ...slot })),
+    customFleetSlots: customSlotsSource.map((slot) => ({
+      ...slot,
+      ...(Array.isArray(slot.randomFields) ? { randomFields: [...slot.randomFields] } : {}),
+    })),
   };
 }
 
@@ -256,7 +265,10 @@ export function resolveScene(
   const customCamera = resolveCameraRig(scene.overrides?.customCamera, defaults.customCamera);
   const customFleetSlots = (
     scene.overrides?.customFleetSlots ?? toyBox.customFleetSlots
-  ).map((slot) => ({ ...slot }));
+  ).map((slot) => ({
+    ...slot,
+    ...(Array.isArray(slot.randomFields) ? { randomFields: [...slot.randomFields] } : {}),
+  }));
 
   const lockedSeed =
     scene.overrides?.lockedSeed !== undefined
@@ -314,6 +326,10 @@ export function resolveScene(
     carCount: envelope.carCount,
     carSize: envelope.carSizeBucketId as CarSizeBucketId,
     carWidthMeters: envelope.carWidthMeters,
+    ...(toyBox.fleetChassis ? { fleetChassis: toyBox.fleetChassis } : {}),
+    ...(toyBox.fleetAiRole && toyBox.fleetAiRole !== 'auto'
+      ? { fleetAiRole: toyBox.fleetAiRole }
+      : {}),
     soundPackId: toyBox.soundPackId,
     physicsProfileId: physicsProfile?.id ?? defaults.scene.toyBox.physicsProfileId,
     lookThemeId: resolvedLookTheme?.id ?? defaults.scene.toyBox.lookThemeId,
@@ -331,6 +347,7 @@ export function resolveScene(
     autoVariety,
     tags: Array.isArray(scene.tags) ? [...scene.tags] : [],
     ...(scene.thumbnailHint ? { thumbnailHint: { ...scene.thumbnailHint } } : {}),
+    ...(scene.locks && Object.keys(scene.locks).length > 0 ? { locks: { ...scene.locks } } : {}),
     coercions: envelope.coercions,
   };
 }

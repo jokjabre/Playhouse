@@ -73,7 +73,8 @@ export function clearGraphicsQuality(): void {
 }
 
 export function loadActiveSession(): Scene {
-  const defaultScene = cloneScene(BUILTIN_SCENES[0]);
+  const defaultScene =
+    BUILTIN_SCENES.length > 0 ? cloneScene(BUILTIN_SCENES[0]) : getFactoryScene();
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
       return defaultScene;

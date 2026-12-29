@@ -4,19 +4,23 @@ import {
   Dices,
   Globe,
   LayoutGrid,
+  Lock,
   Monitor,
   Moon,
   Pause,
+  Pin,
   Play,
   Radio,
   RotateCcw,
   Shuffle,
   Siren,
+  SkipBack,
   SkipForward,
   SlidersHorizontal,
   Sparkles,
   Sun,
   Sunset,
+  Unlock,
   Volume2,
   Zap,
 } from 'lucide-react';
@@ -248,6 +252,9 @@ export function RemoteControllerView({
   const activeSpeed = liveState?.simSpeed ?? 1.0;
   const activeVariety = liveState?.autoVariety ?? false;
   const isPaused = liveState?.isPaused ?? false;
+  const canPrev = liveState?.canPrev ?? false;
+  const replayPinned = liveState?.replayPinned ?? false;
+  const lockedDims = liveState?.lockedDims ?? [];
   const activeStageId = liveState?.stageId ?? DEFAULT_STAGE_ID;
   const activeTrackId = liveState?.trackId ?? DEFAULT_TRACK_TYPE_ID;
   const activeEventId = liveState?.eventId ?? DEFAULT_EVENT_ID;
@@ -381,8 +388,23 @@ export function RemoteControllerView({
             </form>
           )}
 
-          {/* Prominent Instant Transport: Play / Pause + Next Scene */}
-          <div className="grid grid-cols-2 gap-2">
+          {/* Prominent Instant Transport: Prev · Play/Pause · Replay · Next */}
+          <div className="grid grid-cols-4 gap-1.5">
+            <button
+              type="button"
+              data-testid="remote-prev-round"
+              disabled={!canPrev}
+              onClick={() => void dispatchCommand({ type: 'prev-round' }, 'Previous Round')}
+              className={`min-h-[44px] rounded-xl border text-xs font-display font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-transform ${
+                canPrev
+                  ? 'bg-slate-800 hover:bg-slate-700 active:scale-[0.98] border-slate-600 text-white cursor-pointer'
+                  : 'bg-slate-900/70 border-slate-800 text-slate-600 cursor-not-allowed'
+              }`}
+            >
+              <SkipBack className="w-4 h-4 shrink-0" />
+              <span>Prev</span>
+            </button>
+
             <button
               type="button"
               data-testid="remote-play-pause"
@@ -392,7 +414,7 @@ export function RemoteControllerView({
                   isPaused ? 'Resume Scene' : 'Pause Scene',
                 )
               }
-              className="min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] border border-slate-600 text-xs sm:text-sm font-display font-bold text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-transform"
+              className="min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] border border-slate-600 text-xs font-display font-bold text-white flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-transform"
             >
               {isPaused ? (
                 <>
@@ -409,13 +431,72 @@ export function RemoteControllerView({
 
             <button
               type="button"
+              data-testid="remote-replay-track"
+              onClick={() =>
+                void dispatchCommand({ type: 'replay-track' }, 'Replay (New Track)')
+              }
+              className="min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] border border-sky-500/50 text-xs font-display font-bold text-sky-300 flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-transform"
+            >
+              <RotateCcw className="w-4 h-4 shrink-0" />
+              <span>Replay</span>
+            </button>
+
+            <button
+              type="button"
               data-testid="remote-next-scene"
-              onClick={() => void dispatchCommand({ type: 'next-scene' }, 'Next Scene')}
-              className="min-h-[44px] rounded-xl bg-[#FF5A0A] hover:bg-[#FF7029] active:scale-[0.98] text-xs sm:text-sm font-display font-bold text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-transform shadow-md shadow-[#FF5A0A]/20"
+              onClick={() => void dispatchCommand({ type: 'next-scene' }, 'Next Mix')}
+              className="min-h-[44px] rounded-xl bg-[#FF5A0A] hover:bg-[#FF7029] active:scale-[0.98] text-xs font-display font-bold text-white flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-transform shadow-md shadow-[#FF5A0A]/20"
             >
               <SkipForward className="w-4 h-4 shrink-0" />
-              <span>Next Scene</span>
+              <span>Next</span>
             </button>
+          </div>
+
+          {/* Live Mix Lock & Pin Strip */}
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-slate-300">
+              <Lock className={`w-3.5 h-3.5 shrink-0 ${lockedDims.length > 0 ? 'text-amber-300' : 'text-slate-500'}`} />
+              <span className="truncate">
+                {lockedDims.length > 0
+                  ? `${lockedDims.length} locked (${lockedDims.slice(0, 3).join(', ')}${lockedDims.length > 3 ? '…' : ''})`
+                  : 'Everything Random'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-testid="remote-replay-pin"
+                aria-pressed={replayPinned}
+                onClick={() =>
+                  void dispatchCommand(
+                    { type: 'toggle-replay-pin' },
+                    replayPinned ? 'Unpin Setup' : 'Pin Setup',
+                  )
+                }
+                className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-display font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                  replayPinned
+                    ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                    : 'bg-slate-800/90 border-slate-700 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                <Pin className="w-3 h-3 shrink-0" />
+                <span>{replayPinned ? 'Pinned' : 'Pin Setup'}</span>
+              </button>
+
+              {lockedDims.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="remote-unlock-all"
+                  onClick={() =>
+                    void dispatchCommand({ type: 'unlock-all-mix' }, 'Unlock All')
+                  }
+                  className="min-h-[34px] px-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-[11px] font-display font-bold text-slate-200 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <Unlock className="w-3 h-3 shrink-0" />
+                  <span>Unlock All</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -496,25 +577,63 @@ export function RemoteControllerView({
               <section className="space-y-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <h2 className="text-xs font-display font-bold tracking-wide text-slate-300">
-                    Built-In Scenes
+                    {BUILTIN_SCENES.length > 0 ? 'Built-In Scenes' : 'Live Mix'}
                   </h2>
-                  <span className="text-xs text-slate-400 tabular-nums">
-                    {BUILTIN_SCENES.length} scenes
-                  </span>
+                  {BUILTIN_SCENES.length > 0 && (
+                    <span className="text-xs text-slate-400 tabular-nums">
+                      {BUILTIN_SCENES.length} scenes
+                    </span>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {BUILTIN_SCENES.map((scene) => (
-                    <RemoteSceneCard
-                      key={scene.id}
-                      scene={scene}
-                      active={liveState?.activeSceneId === scene.id}
-                      onSelect={(selected) =>
-                        void dispatchCommand({ type: 'load-scene', scene: selected }, selected.name)
-                      }
-                    />
-                  ))}
-                </div>
+                {BUILTIN_SCENES.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {BUILTIN_SCENES.map((scene) => (
+                      <RemoteSceneCard
+                        key={scene.id}
+                        scene={scene}
+                        active={liveState?.activeSceneId === scene.id}
+                        onSelect={(selected) =>
+                          void dispatchCommand(
+                            { type: 'load-scene', scene: selected },
+                            selected.name,
+                          )
+                        }
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3">
+                    <div className="space-y-1">
+                      <div className="font-display font-bold text-sm text-white">
+                        Everything Random by Default
+                      </div>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        Tap <span className="text-slate-200 font-semibold">Next</span> to roll unlocked options,{' '}
+                        <span className="text-slate-200 font-semibold">Replay</span> to keep this crew on a fresh track,
+                        or pick a Quick Fleet Swap or Community Scene below.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void dispatchCommand({ type: 'next-scene' }, 'Roll Next Mix')}
+                        className="min-h-[42px] rounded-xl bg-[#FF5A0A] hover:bg-[#FF7029] text-xs font-display font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Dices className="w-4 h-4 shrink-0" />
+                        <span>Roll New Mix</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void dispatchCommand({ type: 'replay-track' }, 'Replay Track')}
+                        className="min-h-[42px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-display font-bold text-sky-300 flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4 shrink-0" />
+                        <span>Same Crew, New Track</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </section>
 
               <section className="space-y-3 pt-2 border-t border-white/10">
@@ -573,7 +692,7 @@ export function RemoteControllerView({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => void dispatchCommand({ type: 'shuffle-track' }, 'New Track')}
+                    onClick={() => void dispatchCommand({ type: 'replay-track' }, 'Replay (New Track)')}
                     className="min-h-[48px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-display font-bold text-sky-300 flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Shuffle className="w-4 h-4" />
@@ -586,7 +705,7 @@ export function RemoteControllerView({
                     onClick={() =>
                       void dispatchCommand(
                         { type: 'toggle-variety', enabled: !activeVariety },
-                        activeVariety ? 'Auto-Variety Off' : 'Auto-Variety On',
+                        activeVariety ? 'Auto-Roll Off' : 'Auto-Roll On',
                       )
                     }
                     className={`min-h-[48px] rounded-xl border text-xs font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
@@ -596,7 +715,7 @@ export function RemoteControllerView({
                     }`}
                   >
                     <Sparkles className="w-4 h-4" />
-                    <span>Auto-Variety: {activeVariety ? 'On' : 'Off'}</span>
+                    <span>Auto-Roll: {activeVariety ? 'On' : 'Off'}</span>
                   </button>
                 </div>
               </section>

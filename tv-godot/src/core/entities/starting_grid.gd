@@ -143,6 +143,12 @@ static func build_starting_grid(
 		active_scene.custom_fleet_slots,
 		local_rng
 	)
+	if not active_scene.fleet_chassis.is_empty():
+		var catalog := SceneCatalogLoader.load_catalog()
+		if catalog != null and catalog.has_chassis(active_scene.fleet_chassis):
+			for car in roster:
+				if car != null:
+					car.chassis = active_scene.fleet_chassis
 	var driver_idx := 0
 	if is_custom_fleet:
 		var pinned_slot := CarSlotResolver.find_driver_slot_index(active_scene.custom_fleet_slots)

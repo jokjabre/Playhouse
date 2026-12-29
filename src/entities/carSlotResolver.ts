@@ -13,8 +13,10 @@ import {
 
 export const DEFAULT_SLOT_WHEELS: WheelId = WHEEL_IDS[0] ?? 'chrome-5spoke';
 
-export type NormalizedFleetSlot = Required<Omit<CustomFleetSlot, 'name' | 'isDriver'>> &
-  Pick<CustomFleetSlot, 'name' | 'isDriver'>;
+export type NormalizedFleetSlot = Required<
+  Omit<CustomFleetSlot, 'name' | 'isDriver' | 'randomFields'>
+> &
+  Pick<CustomFleetSlot, 'name' | 'isDriver' | 'randomFields'>;
 
 export function randomFullRgbHex(rng: () => number = Math.random): string {
   const r = Math.max(0, Math.min(0.99999999, Number.isFinite(rng()) ? rng() : 0));
@@ -37,6 +39,9 @@ export function normalizeFleetSlot(slot: CustomFleetSlot): NormalizedFleetSlot {
     emergencyGear: gear.id,
     preferredRole,
     isDriver: Boolean(slot.isDriver),
+    ...(Array.isArray(slot.randomFields) && slot.randomFields.length > 0
+      ? { randomFields: [...slot.randomFields] }
+      : {}),
   };
 }
 

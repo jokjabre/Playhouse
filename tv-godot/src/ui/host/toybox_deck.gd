@@ -1,6 +1,8 @@
 class_name ToyboxDeck extends Control
 ## Full-height playful Toybox Deck overlay mounting all 6 Simple Mode tabs:
-## Scenes, Events, Worlds, Car Packs, Tracks, and Look & Feel.
+## Scenes, Events, Worlds, Car Packs, Tracks, and Look & Feel,
+## plus the Live Mix Strip showing active locks, Roll Unlocked, Pin Setup,
+## Unlock All, and Save Mix.
 
 signal closed()
 signal open_studio_requested()
@@ -38,7 +40,15 @@ var _worlds_tab: DeckWorldsTab = null
 var _packs_tab: DeckPacksTab = null
 var _tracks_tab: DeckTracksTab = null
 var _look_tab: DeckLookTab = null
+
+var _mix_strip: PanelContainer = null
+var _mix_chips_flow: HFlowContainer = null
 var _surprise_btn: ToyboxWidgets.ToyButton = null
+var _pin_setup_btn: ToyboxWidgets.ToyButton = null
+var _unlock_all_btn: ToyboxWidgets.ToyButton = null
+var _save_mix_btn: ToyboxWidgets.ToyButton = null
+var _save_mix_row: HBoxContainer = null
+var _save_mix_input: LineEdit = null
 var _close_btn: ToyboxWidgets.ToyButton = null
 
 
@@ -57,6 +67,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
+		if _save_mix_row != null and _save_mix_row.visible:
+			_save_mix_row.visible = false
+			return
 		close()
 
 
@@ -67,6 +80,7 @@ func bind_runtime(
 	community_packs: CommunityPacksClient = null,
 	device_prefs: DevicePrefs = null
 ) -> void:
+	_disconnect_director_signals()
 	if director_or_ctx is Dictionary:
 		var ctx := director_or_ctx as Dictionary
 		_director = ctx.get("director", null) as ShowDirector
@@ -80,6 +94,8 @@ func bind_runtime(
 		_community_scenes = community_scenes
 		_community_packs = community_packs
 		_device_prefs = device_prefs
+
+	_connect_director_signals()
 
 	if _scenes_tab != null:
 		var studio_enabled: bool = (
@@ -99,6 +115,8 @@ func bind_runtime(
 		if panel != null:
 			_bind_extra_panel(str(tab_id), panel)
 
+	_refresh_mix_strip()
+
 
 func set_design_studio_enabled(enabled: bool) -> void:
 	if _scenes_tab != null:
@@ -112,6 +130,8 @@ func on_surface_opened(opts: Dictionary = {}) -> void:
 
 
 func on_surface_closed() -> void:
+	if _save_mix_row != null:
+		_save_mix_row.visible = false
 	visible = false
 
 
@@ -154,6 +174,7 @@ func open_tab(tab_id: String) -> void:
 			slot.visible = (str(id_key) == target)
 
 	_refresh_tab_buttons()
+	_refresh_mix_strip()
 	refresh_active_tab()
 	focus_initial()
 
@@ -161,6 +182,8 @@ func open_tab(tab_id: String) -> void:
 func close() -> void:
 	if not visible:
 		return
+	if _save_mix_row != null:
+		_save_mix_row.visible = false
 	visible = false
 	closed.emit()
 
@@ -170,6 +193,7 @@ func get_active_tab() -> String:
 
 
 func refresh_active_tab() -> void:
+	_refresh_mix_strip()
 	var tab_refresh_map: Dictionary = {
 		"scenes": Callable(self, &"_refresh_scenes_tab"),
 		"events": Callable(self, &"_refresh_events_tab"),
@@ -220,8 +244,8 @@ func _build_ui() -> void:
 	outer_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	outer_margin.add_theme_constant_override("margin_left", 44)
 	outer_margin.add_theme_constant_override("margin_right", 44)
-	outer_margin.add_theme_constant_override("margin_top", 28)
-	outer_margin.add_theme_constant_override("margin_bottom", 28)
+	outer_margin.add_theme_constant_override("margin_top", 24)
+	outer_margin.add_theme_constant_override("margin_bottom", 24)
 	add_child(outer_margin)
 
 	var frame := PanelContainer.new()
@@ -237,17 +261,18 @@ func _build_ui() -> void:
 	inner_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	inner_margin.add_theme_constant_override("margin_left", 24)
 	inner_margin.add_theme_constant_override("margin_right", 24)
-	inner_margin.add_theme_constant_override("margin_top", 20)
-	inner_margin.add_theme_constant_override("margin_bottom", 20)
+	inner_margin.add_theme_constant_override("margin_top", 18)
+	inner_margin.add_theme_constant_override("margin_bottom", 18)
 	frame.add_child(inner_margin)
 
 	var root_vbox := VBoxContainer.new()
 	root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vbox.add_theme_constant_override("separation", 18)
+	root_vbox.add_theme_constant_override("separation", 12)
 	inner_margin.add_child(root_vbox)
 
 	root_vbox.add_child(_build_header_bar())
+	root_vbox.add_child(_build_live_mix_strip())
 
 	var divider := ColorRect.new()
 	divider.custom_minimum_size = Vector2(0, 3)
@@ -275,9 +300,9 @@ func _build_header_bar() -> HBoxContainer:
 		var label_text: String = str(spec["label"])
 		var fill: Color = spec["color"]
 		var txt_col: Color = spec["text_color"]
-		var btn := ToyboxWidgets.ToyButton.make(label_text, fill, "", txt_col, 54.0)
+		var btn := ToyboxWidgets.ToyButton.make(label_text, fill, "", txt_col, 52.0)
 		btn.add_theme_font_size_override("font_size", 19)
-		btn.custom_minimum_size = Vector2(138.0, 54.0)
+		btn.custom_minimum_size = Vector2(138.0, 52.0)
 		btn.pressed.connect(func() -> void:
 			open_tab(tab_id)
 		)
@@ -289,29 +314,14 @@ func _build_header_bar() -> HBoxContainer:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
 
-	_surprise_btn = ToyboxWidgets.ToyButton.make(
-		"Surprise Mix!",
-		ToyboxTheme.ACCENT_TANGERINE,
-		"dice",
-		Color.WHITE,
-		56.0
-	)
-	_surprise_btn.custom_minimum_size = Vector2(210.0, 56.0)
-	_surprise_btn.add_theme_font_size_override("font_size", 20)
-	_surprise_btn.pressed.connect(func() -> void:
-		surprise_mix_requested.emit()
-	)
-	row.add_child(_surprise_btn)
-	_header_controls.append(_surprise_btn)
-
 	_close_btn = ToyboxWidgets.ToyButton.make(
 		"Close",
 		ToyboxTheme.ACCENT_RED,
 		"close",
 		Color.WHITE,
-		56.0
+		52.0
 	)
-	_close_btn.custom_minimum_size = Vector2(126.0, 56.0)
+	_close_btn.custom_minimum_size = Vector2(126.0, 52.0)
 	_close_btn.add_theme_font_size_override("font_size", 19)
 	_close_btn.pressed.connect(close)
 	row.add_child(_close_btn)
@@ -319,6 +329,206 @@ func _build_header_bar() -> HBoxContainer:
 
 	ToyboxWidgets.FocusHelper.wire_horizontal_row(_header_controls, true)
 	return row
+
+
+func _build_live_mix_strip() -> PanelContainer:
+	_mix_strip = PanelContainer.new()
+	_mix_strip.name = "LiveMixStrip"
+	_mix_strip.add_theme_stylebox_override(
+		"panel",
+		ToyboxTheme.make_panel_style(ToyboxTheme.BG_SKY, ToyboxTheme.BORDER_INK, 16, 2, 3)
+	)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 8)
+	_mix_strip.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	var main_row := HBoxContainer.new()
+	main_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(main_row)
+
+	var strip_title := Label.new()
+	strip_title.text = "Live Mix"
+	strip_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	strip_title.add_theme_font_override("font", ToyboxTheme.get_font_extrabold())
+	strip_title.add_theme_font_size_override("font_size", 17)
+	strip_title.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
+	main_row.add_child(strip_title)
+
+	_mix_chips_flow = HFlowContainer.new()
+	_mix_chips_flow.name = "MixLocksFlow"
+	_mix_chips_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mix_chips_flow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_mix_chips_flow.add_theme_constant_override("h_separation", 6)
+	_mix_chips_flow.add_theme_constant_override("v_separation", 6)
+	main_row.add_child(_mix_chips_flow)
+
+	var actions := HBoxContainer.new()
+	actions.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	actions.add_theme_constant_override("separation", 8)
+	main_row.add_child(actions)
+
+	_surprise_btn = ToyboxWidgets.ToyButton.make(
+		"Roll Unlocked",
+		ToyboxTheme.ACCENT_TANGERINE,
+		"dice",
+		Color.WHITE,
+		42.0
+	)
+	_surprise_btn.custom_minimum_size = Vector2(166.0, 42.0)
+	_surprise_btn.add_theme_font_size_override("font_size", 15)
+	ToyboxWidgets.ToyTooltip.attach(_surprise_btn, "Keep locked options and roll everything else")
+	_surprise_btn.pressed.connect(_on_roll_unlocked_pressed)
+	actions.add_child(_surprise_btn)
+
+	_pin_setup_btn = ToyboxWidgets.ToyButton.make(
+		"Pin Setup",
+		Color.WHITE,
+		"lock",
+		ToyboxTheme.INK_DARK,
+		42.0
+	)
+	_pin_setup_btn.custom_minimum_size = Vector2(132.0, 42.0)
+	_pin_setup_btn.add_theme_font_size_override("font_size", 15)
+	ToyboxWidgets.ToyTooltip.attach(_pin_setup_btn, "Keep replaying this exact rolled combo on fresh tracks")
+	_pin_setup_btn.pressed.connect(_on_pin_setup_pressed)
+	actions.add_child(_pin_setup_btn)
+
+	_unlock_all_btn = ToyboxWidgets.ToyButton.make(
+		"Unlock All",
+		Color.WHITE,
+		"unlock",
+		ToyboxTheme.INK_DARK,
+		42.0
+	)
+	_unlock_all_btn.custom_minimum_size = Vector2(132.0, 42.0)
+	_unlock_all_btn.add_theme_font_size_override("font_size", 15)
+	ToyboxWidgets.ToyTooltip.attach(_unlock_all_btn, "Clear all locks back to Everything Random")
+	_unlock_all_btn.pressed.connect(_on_unlock_all_pressed)
+	actions.add_child(_unlock_all_btn)
+
+	_save_mix_btn = ToyboxWidgets.ToyButton.make(
+		"Save Mix",
+		ToyboxTheme.ACCENT_MINT,
+		"plus",
+		Color.WHITE,
+		42.0
+	)
+	_save_mix_btn.custom_minimum_size = Vector2(128.0, 42.0)
+	_save_mix_btn.add_theme_font_size_override("font_size", 15)
+	ToyboxWidgets.ToyTooltip.attach(_save_mix_btn, "Save current locks & setup to My Scenes")
+	_save_mix_btn.pressed.connect(_on_save_mix_toggle)
+	actions.add_child(_save_mix_btn)
+
+	_save_mix_row = HBoxContainer.new()
+	_save_mix_row.visible = false
+	_save_mix_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(_save_mix_row)
+
+	_save_mix_input = LineEdit.new()
+	_save_mix_input.placeholder_text = "Name this Mix (saves locked options + random slots)..."
+	_save_mix_input.max_length = 48
+	_save_mix_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_save_mix_input.custom_minimum_size = Vector2(260.0, 38.0)
+	_save_mix_input.text_submitted.connect(func(_t: String) -> void:
+		_on_confirm_save_mix()
+	)
+	_save_mix_row.add_child(_save_mix_input)
+
+	var confirm_btn := ToyboxWidgets.ToyButton.make("Save", ToyboxTheme.ACCENT_MINT, "check", Color.WHITE, 38.0)
+	confirm_btn.custom_minimum_size = Vector2(96.0, 38.0)
+	confirm_btn.add_theme_font_size_override("font_size", 14)
+	confirm_btn.pressed.connect(_on_confirm_save_mix)
+	_save_mix_row.add_child(confirm_btn)
+
+	var cancel_btn := ToyboxWidgets.ToyButton.make("Cancel", ToyboxTheme.INK_MUTED, "", Color.WHITE, 38.0)
+	cancel_btn.custom_minimum_size = Vector2(88.0, 38.0)
+	cancel_btn.add_theme_font_size_override("font_size", 14)
+	cancel_btn.pressed.connect(func() -> void:
+		_save_mix_row.visible = false
+	)
+	_save_mix_row.add_child(cancel_btn)
+
+	_refresh_mix_strip()
+	return _mix_strip
+
+
+func _refresh_mix_strip() -> void:
+	if _mix_chips_flow == null:
+		return
+	for child in _mix_chips_flow.get_children():
+		_mix_chips_flow.remove_child(child)
+		child.queue_free()
+
+	var catalog := _director.scene_catalog if (_director != null and _director.scene_catalog != null) else SceneCatalogLoader.load_catalog()
+	var locked_dims: PackedStringArray = _director.get_locked_dims() if _director != null else PackedStringArray()
+	var pinned: bool = _director.replay_pinned if _director != null else false
+	var recipe: SceneTypes.SceneData = _director.mix_recipe if _director != null else null
+	var active: SceneTypes.SceneData = _director.active_scene if _director != null else recipe
+
+	if pinned:
+		var pin_pill := _make_strip_badge("PINNED COMBO", ToyboxTheme.ACCENT_SUN, ToyboxTheme.INK_DARK)
+		_mix_chips_flow.add_child(pin_pill)
+
+	if locked_dims.is_empty():
+		var msg := "Everything Random (tap any option below to lock it)" if not pinned else "Replaying current rolled setup each round"
+		_mix_chips_flow.add_child(_make_strip_badge(msg, Color.WHITE, ToyboxTheme.INK_MUTED))
+	else:
+		for dim in locked_dims:
+			var dim_label: String = str(SurpriseMix.DIM_LABELS.get(dim, dim))
+			var val_label: String = SurpriseMix.format_dim_value(active if active != null else recipe, dim, catalog)
+			var chip := ToyboxWidgets.ToyChip.make("%s: %s  ×" % [dim_label, val_label], ToyboxTheme.ACCENT_SKY)
+			chip.set_active(true)
+			chip.custom_minimum_size = Vector2(0.0, 34.0)
+			chip.add_theme_font_size_override("font_size", 13)
+			var lock_tex := ToyboxTheme.get_icon("lock")
+			if lock_tex != null:
+				chip.icon = lock_tex
+				chip.expand_icon = true
+			ToyboxWidgets.ToyTooltip.attach(chip, "Click to unlock %s (returns to Random)" % dim_label)
+			var d := dim
+			chip.pressed.connect(func() -> void:
+				_on_unlock_single_dim(d, dim_label)
+			)
+			_mix_chips_flow.add_child(chip)
+
+	if _pin_setup_btn != null:
+		_pin_setup_btn.text = "Pinned" if pinned else "Pin Setup"
+		_pin_setup_btn.accent_color = ToyboxTheme.ACCENT_SUN if pinned else Color.WHITE
+		_pin_setup_btn.text_color_override = ToyboxTheme.INK_DARK
+		_pin_setup_btn._update_styles()
+
+	if _unlock_all_btn != null:
+		_unlock_all_btn.disabled = locked_dims.is_empty() and not pinned
+		_unlock_all_btn._update_styles()
+
+	if _save_mix_btn != null:
+		_save_mix_btn.visible = _library_store != null
+
+
+func _make_strip_badge(text: String, fill: Color, text_col: Color) -> PanelContainer:
+	var pill := PanelContainer.new()
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := ToyboxTheme.make_panel_style(fill, Color(ToyboxTheme.BORDER_INK, 0.35), 10, 2, 1)
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_top = 5.0
+	sb.content_margin_bottom = 5.0
+	pill.add_theme_stylebox_override("panel", sb)
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_font_override("font", ToyboxTheme.get_font_bold())
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", text_col)
+	pill.add_child(lbl)
+	return pill
 
 
 func _mount_builtin_tabs(body_stack: Control) -> void:
@@ -366,8 +576,120 @@ func _mount_extra_slots(body_stack: Control) -> void:
 
 
 # ---------------------------------------------------------------------------
+# Live Mix Strip Actions
+# ---------------------------------------------------------------------------
+
+func _on_roll_unlocked_pressed() -> void:
+	if _director != null:
+		_director.next_round()
+		_director.resume()
+		toast_requested.emit("Rolled unlocked options!")
+		refresh_active_tab()
+		return
+	surprise_mix_requested.emit()
+
+
+func _on_pin_setup_pressed() -> void:
+	if _director == null:
+		return
+	var pinned := _director.toggle_replay_pinned()
+	toast_requested.emit(
+		"Setup Pinned — rounds replay this matchup"
+		if pinned
+		else "Setup Unpinned — unlocked options will roll"
+	)
+	_refresh_mix_strip()
+
+
+func _on_unlock_all_pressed() -> void:
+	if _director == null:
+		return
+	_director.unlock_all_mix()
+	toast_requested.emit("All options unlocked (Everything Random)")
+	refresh_active_tab()
+
+
+func _on_unlock_single_dim(dim: String, dim_label: String) -> void:
+	if _director == null:
+		return
+	_director.set_dim_locked(dim, false)
+	toast_requested.emit("Unlocked %s (now Random)" % dim_label)
+	refresh_active_tab()
+
+
+func _on_save_mix_toggle() -> void:
+	if _save_mix_row == null or _save_mix_input == null:
+		return
+	_save_mix_row.visible = not _save_mix_row.visible
+	if _save_mix_row.visible:
+		var default_name := "My Mix"
+		if _director != null and _director.active_scene != null and not _director.active_scene.name.is_empty():
+			if _director.active_scene.name != "Live Mix":
+				default_name = _director.active_scene.name
+		_save_mix_input.text = default_name
+		if is_inside_tree():
+			_save_mix_input.grab_focus()
+			_save_mix_input.select_all()
+
+
+func _on_confirm_save_mix() -> void:
+	if _director == null or _library_store == null or _save_mix_input == null:
+		return
+	var custom_name := _save_mix_input.text.strip_edges()
+	if custom_name.is_empty():
+		toast_requested.emit("Enter a name for your mix")
+		return
+	var to_save := _director.export_mix_recipe_for_save(custom_name)
+	var saved := _library_store.save_user_scene(to_save)
+	if saved == null:
+		toast_requested.emit("Could not save mix")
+		return
+	_save_mix_row.visible = false
+	toast_requested.emit("Saved \"%s\" to My Scenes!" % saved.name)
+	if _scenes_tab != null:
+		_scenes_tab.refresh()
+
+
+# ---------------------------------------------------------------------------
 # Internal Helpers
 # ---------------------------------------------------------------------------
+
+func _connect_director_signals() -> void:
+	if _director == null:
+		return
+	if not _director.mix_state_changed.is_connected(_on_director_mix_changed):
+		_director.mix_state_changed.connect(_on_director_mix_changed)
+	if not _director.replay_pin_changed.is_connected(_on_director_pin_changed):
+		_director.replay_pin_changed.connect(_on_director_pin_changed)
+	if not _director.scene_loaded.is_connected(_on_director_scene_loaded):
+		_director.scene_loaded.connect(_on_director_scene_loaded)
+
+
+func _disconnect_director_signals() -> void:
+	if _director == null:
+		return
+	if _director.mix_state_changed.is_connected(_on_director_mix_changed):
+		_director.mix_state_changed.disconnect(_on_director_mix_changed)
+	if _director.replay_pin_changed.is_connected(_on_director_pin_changed):
+		_director.replay_pin_changed.disconnect(_on_director_pin_changed)
+	if _director.scene_loaded.is_connected(_on_director_scene_loaded):
+		_director.scene_loaded.disconnect(_on_director_scene_loaded)
+
+
+func _on_director_mix_changed() -> void:
+	if visible:
+		refresh_active_tab()
+
+
+func _on_director_pin_changed(_pinned: bool) -> void:
+	if visible:
+		_refresh_mix_strip()
+
+
+func _on_director_scene_loaded(_scene: SceneTypes.SceneData) -> void:
+	if visible:
+		_refresh_mix_strip()
+
 
 func _refresh_tab_buttons() -> void:
 	for spec in TAB_SPECS:

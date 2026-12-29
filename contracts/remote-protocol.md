@@ -100,6 +100,9 @@ Exact fields (matching `src/types/index.ts`):
 | `soundPack` | `string` *(optional)* | Catalog sound pack ID (default `"plastic-toy"`) | Active audio pack. |
 | `graphicsQuality` | `string` *(optional)* | `"auto"` \| `"low"` \| `"medium"` \| `"high"` \| `"ultra"` | Active graphics quality setting. |
 | `isPaused` | `boolean` | `true` \| `false` | Whether simulation playback is currently paused. |
+| `canPrev` | `boolean` *(optional)* | `true` \| `false` | Whether the host has a previous rolled round in its 15-round history buffer. |
+| `replayPinned` | `boolean` *(optional)* | `true` \| `false` | Whether constant replay lock is pinned (round-end auto-advance keeps the exact rolled combo on a fresh track seed). |
+| `lockedDims` | `string[]` *(optional)* | Array of Mix Recipe lock keys | List of currently locked Live Mix dimensions on the TV host (empty = Everything Random). |
 | `updatedAt` | `number` | Unix epoch ms | Timestamp of this state snapshot. |
 
 ---
@@ -116,11 +119,15 @@ Every command object carries a unique non-empty `id: string` and a `type` discri
 | `'set-camera'` | `cameraMode: "auto" \| "tv" \| "chase" \| "front" \| "flyby" \| "custom"` | Switch active camera mode. |
 | `'set-speed'` | `simSpeed: number` (`0.25..1.5`) | Adjust normalized simulation playback speed (`0.25×` Toddler to `1.5×` Turbo). |
 | `'set-lighting'` | `lightingMode: "day" \| "sunset" \| "night"` | Switch sky/sun lighting mode. |
-| `'shuffle-track'` | *(none)* | Generate a new procedural track layout immediately. |
+| `'shuffle-track'` | *(none)* | Alias for `'replay-track'` — keep the current rolled combo on a freshly generated track seed. |
+| `'replay-track'` | *(none)* | Replay the current rolled setup (cars, world, lighting, physics) on a fresh procedural track seed. |
+| `'prev-round'` | *(none)* | Step back to the previous rolled round in the host's history buffer (up to 15 rounds). |
+| `'toggle-replay-pin'` | *(none)* | Toggle constant Replay Pin lock (`replayPinned`) so auto-advance replays the current rolled combo on fresh tracks until unpinned. |
+| `'unlock-all-mix'` | *(none)* | Clear all active Live Mix dimension locks and unpin replay lock (return to Everything Random). |
 | `'toggle-play'` | *(none)* | Toggle simulation pause/resume state. |
-| `'toggle-variety'` | `enabled: boolean` | Enable or disable auto-variety cycling. |
+| `'toggle-variety'` | `enabled: boolean` | Enable or disable Auto-Roll between rounds. |
 | `'pulse-siren'` | *(none)* | Trigger a short emergency siren & flash burst. |
-| `'next-scene'` | *(none)* | Advance to the next scene in the TV host's catalog. |
+| `'next-scene'` | *(none)* | Roll all unlocked Live Mix dimensions while preserving locked ones (or replay on a fresh track if Replay Pin is active). |
 | `'set-sound-pack'` | `soundPack: string` | Switch the active pre-baked audio pack on the TV host. |
 | `'set-quality'` | `quality: "auto" \| "low" \| "medium" \| "high" \| "ultra"` | Switch the graphics quality profile on the TV host. |
 

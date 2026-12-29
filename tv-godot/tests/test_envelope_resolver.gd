@@ -321,16 +321,14 @@ func _test_kids_bedroom_stage_and_builtin(assert_fn: Callable) -> void:
 	assert_fn.call(wide_env.width_meters <= 12.6, "mega 14.0m on kids-bedroom coerces to <= 12.6m (got %.2f)" % wide_env.width_meters)
 	assert_fn.call(wide_env.width_bucket_id == "wide", "mega 14.0m on kids-bedroom coerces to wide bucket (got %s)" % wide_env.width_bucket_id)
 
-	# builtin-bedroom-shelf resolves with zero coercions
-	var builtins := SceneLoader.load_builtin_scenes()
-	var bedroom_builtin: SceneTypes.SceneData = null
-	for sc in builtins:
-		if sc != null and sc.id == "builtin-bedroom-shelf":
-			bedroom_builtin = sc
-			break
-	assert_fn.call(bedroom_builtin != null, "builtin-bedroom-shelf exists in SceneLoader.load_builtin_scenes()")
-	if bedroom_builtin != null:
-		assert_fn.call(bedroom_builtin.stage_id == "kids-bedroom", "builtin-bedroom-shelf stage is kids-bedroom")
-		assert_fn.call(bedroom_builtin.finale_id == "shelf-slot", "builtin-bedroom-shelf finale is shelf-slot")
-		assert_fn.call(bedroom_builtin.coercions.is_empty(), "builtin-bedroom-shelf resolves with zero coercions")
+	# kids-bedroom + shelf-slot resolves with zero coercions
+	var bedroom_scene := SceneLoader.from_dict_sanitized({
+		"id": "test-bedroom-shelf",
+		"name": "Bedroom Shelf",
+		"stage": {"id": "kids-bedroom", "lighting": "day"},
+		"finale": {"id": "shelf-slot"},
+	}, SceneLoader.get_default_factory_scene(catalog), catalog)
+	assert_fn.call(bedroom_scene.stage_id == "kids-bedroom", "bedroom-shelf stage is kids-bedroom")
+	assert_fn.call(bedroom_scene.finale_id == "shelf-slot", "bedroom-shelf finale is shelf-slot")
+	assert_fn.call(bedroom_scene.coercions.is_empty(), "bedroom-shelf resolves with zero coercions")
 

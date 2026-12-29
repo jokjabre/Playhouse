@@ -215,7 +215,10 @@ export function duplicateCarPack(id: string): SavedCarPack | null {
     name: `${source.name} Copy`.slice(0, 48),
     description: source.description,
     tags: source.tags,
-    slots: source.slots.map((s) => ({ ...s })),
+    slots: source.slots.map((s) => ({
+      ...s,
+      ...(Array.isArray(s.randomFields) ? { randomFields: [...s.randomFields] } : {}),
+    })),
     authorName: source.authorName,
   });
 }

@@ -146,7 +146,7 @@ func _build_ui() -> void:
 	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(scroll, _auto_hide_row.check_btn)
 	hud_box.add_child(_auto_hide_row)
 
-	_auto_variety_row = ToyboxWidgets.ToyToggleRow.new("Auto-Variety (Mix Worlds & Events Between Rounds)", false)
+	_auto_variety_row = ToyboxWidgets.ToyToggleRow.new("Auto-Roll Between Rounds (Mix Unlocked Options)", true)
 	_auto_variety_row.toggled.connect(_on_auto_variety_toggled)
 	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(scroll, _auto_variety_row.check_btn)
 	hud_box.add_child(_auto_variety_row)
@@ -255,7 +255,11 @@ func _on_auto_variety_toggled(enabled: bool) -> void:
 	if _director != null:
 		_director.set_auto_variety(enabled)
 	prefs_changed.emit()
-	toast_requested.emit("Auto-Variety enabled" if enabled else "Auto-Variety disabled")
+	toast_requested.emit(
+		"Auto-Roll enabled: unlocked options mix each round"
+		if enabled
+		else "Auto-Roll disabled: rounds repeat same setup"
+	)
 
 
 func _on_mute_audio_toggled(enabled: bool) -> void:

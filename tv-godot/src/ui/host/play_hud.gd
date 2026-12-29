@@ -11,7 +11,10 @@ signal settings_pressed()
 signal deck_pressed()
 signal studio_pressed()
 signal pause_play_pressed()
+signal prev_pressed()
 signal next_pressed()
+signal replay_pressed()
+signal replay_pin_toggled()
 signal shuffle_pressed()
 signal camera_cycle_pressed()
 signal speed_cycle_pressed()
@@ -37,6 +40,8 @@ const DRIVE_SHORT_LABELS: Dictionary = {
 	"expert": "Expert",
 }
 
+const REPLAY_HOLD_PIN_SEC: float = 0.55
+
 var _controls_visible: bool = true
 var _clean_mode: bool = false
 var _studio_enabled: bool = false
@@ -44,6 +49,10 @@ var _is_paused: bool = false
 var _is_favorite: bool = false
 var _is_muted: bool = false
 var _has_emergency: bool = false
+var _can_prev: bool = false
+var _replay_pinned: bool = false
+var _replay_hold_fired: bool = false
+var _replay_hold_timer: Timer = null
 var _pin_fps: bool = false
 var _stream_available: bool = false
 var _stream_active: bool = false
@@ -64,6 +73,7 @@ var _stage_chip_lbl: Label = null
 var _cars_chip_lbl: Label = null
 var _time_chip_lbl: Label = null
 var _paused_tag: PanelContainer = null
+var _pinned_tag: PanelContainer = null
 var _fav_btn: ToyboxWidgets.ToyButton = null
 
 var _fps_badge: PanelContainer = null
@@ -91,6 +101,7 @@ var _telemetry_label: Label = null
 var _bottom_bar: PanelContainer = null
 var _btn_deck: ToyboxWidgets.ToyButton = null
 var _btn_studio: ToyboxWidgets.ToyButton = null
+var _btn_prev: ToyboxWidgets.ToyButton = null
 var _btn_play_pause: ToyboxWidgets.ToyButton = null
 var _btn_next: ToyboxWidgets.ToyButton = null
 var _btn_shuffle: ToyboxWidgets.ToyButton = null
@@ -112,6 +123,8 @@ func _init() -> void:
 	_refresh_favorite_button()
 	_refresh_mute_button()
 	_refresh_pause_button()
+	_refresh_prev_button()
+	_refresh_replay_button()
 	_refresh_siren_visibility()
 
 
@@ -184,6 +197,18 @@ func update_scene_summary(
 func set_muted(muted: bool) -> void:
 	_is_muted = muted
 	_refresh_mute_button()
+
+
+func set_can_prev(can_prev: bool) -> void:
+	_can_prev = can_prev
+	_refresh_prev_button()
+
+
+func set_replay_pinned(pinned: bool) -> void:
+	_replay_pinned = pinned
+	if _pinned_tag != null:
+		_pinned_tag.visible = _replay_pinned
+	_refresh_replay_button()
 
 
 func set_drive_mode_label(drive_mode: String) -> void:
@@ -403,6 +428,13 @@ func get_action_button(id: String) -> ToyboxWidgets.ToyButton:
 
 
 func _build_layout() -> void:
+	_replay_hold_timer = Timer.new()
+	_replay_hold_timer.name = "ReplayHoldTimer"
+	_replay_hold_timer.one_shot = true
+	_replay_hold_timer.wait_time = REPLAY_HOLD_PIN_SEC
+	_replay_hold_timer.timeout.connect(_on_replay_hold_timeout)
+	add_child(_replay_hold_timer)
+
 	_build_frame_matte()
 	_build_top_bar()
 	_build_telemetry_pill()
@@ -574,6 +606,27 @@ func _build_show_pill(parent_row: HBoxContainer) -> void:
 	paused_lbl.add_theme_font_size_override("font_size", 14)
 	paused_lbl.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
 	_paused_tag.add_child(paused_lbl)
+
+	_pinned_tag = PanelContainer.new()
+	_pinned_tag.visible = false
+	_pinned_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pinned_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pinned_sb := ToyboxTheme.make_panel_style(ToyboxTheme.ACCENT_TANGERINE, ToyboxTheme.BORDER_INK, 10, 2, 2)
+	pinned_sb.content_margin_left = 10.0
+	pinned_sb.content_margin_right = 10.0
+	pinned_sb.content_margin_top = 4.0
+	pinned_sb.content_margin_bottom = 4.0
+	_pinned_tag.add_theme_stylebox_override("panel", pinned_sb)
+	hbox.add_child(_pinned_tag)
+
+	var pinned_lbl := Label.new()
+	pinned_lbl.text = "PINNED"
+	pinned_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if eb_font != null:
+		pinned_lbl.add_theme_font_override("font", eb_font)
+	pinned_lbl.add_theme_font_size_override("font_size", 14)
+	pinned_lbl.add_theme_color_override("font_color", Color.WHITE)
+	_pinned_tag.add_child(pinned_lbl)
 
 	_fav_btn = ToyboxWidgets.ToyButton.make("", ToyboxTheme.BG_SKY, "star", ToyboxTheme.INK_DARK, 40.0)
 	_fav_btn.custom_minimum_size = Vector2(44.0, 40.0)
@@ -758,9 +811,15 @@ func _build_bottom_action_bar() -> void:
 	_bottom_bar.add_child(hbox)
 
 	_btn_deck = _add_action_button(hbox, "deck", "Pick & Play", ToyboxTheme.ACCENT_SKY, "tv", Color.WHITE, Callable(self, &"_emit_deck"))
+	_btn_prev = _add_action_button(hbox, "prev", "Prev", ToyboxTheme.BG_SKY, "back", ToyboxTheme.INK_DARK, Callable(self, &"_emit_prev"))
+	ToyboxWidgets.ToyTooltip.attach(_btn_prev, "Previous Race")
 	_btn_play_pause = _add_action_button(hbox, "play_pause", "Pause", ToyboxTheme.ACCENT_SUN, "pause", ToyboxTheme.INK_DARK, Callable(self, &"_emit_pause_play"))
 	_btn_next = _add_action_button(hbox, "next", "Next", ToyboxTheme.ACCENT_TANGERINE, "next", Color.WHITE, Callable(self, &"_emit_next"))
-	_btn_shuffle = _add_action_button(hbox, "shuffle", "Shuffle", ToyboxTheme.ACCENT_SKY, "shuffle", Color.WHITE, Callable(self, &"_emit_shuffle"))
+	ToyboxWidgets.ToyTooltip.attach(_btn_next, "Roll Unlocked Options (Next Race)")
+	_btn_shuffle = _add_action_button(hbox, "shuffle", "Replay", ToyboxTheme.ACCENT_SKY, "shuffle", Color.WHITE, Callable(self, &"_emit_shuffle"))
+	_action_buttons_by_id["replay"] = _btn_shuffle
+	_btn_shuffle.button_down.connect(_on_replay_button_down)
+	_btn_shuffle.button_up.connect(_on_replay_button_up)
 	_btn_camera = _add_action_button(hbox, "camera", "Cam: Auto", ToyboxTheme.BG_SKY, "camera", ToyboxTheme.INK_DARK, Callable(self, &"_emit_camera"))
 	_btn_speed = _add_action_button(hbox, "speed", "1.0x", ToyboxTheme.BG_SKY, "sliders", ToyboxTheme.INK_DARK, Callable(self, &"_emit_speed"))
 	_btn_drive = _add_action_button(hbox, "drive", "Drive: Simple", ToyboxTheme.BG_SKY, "drive", ToyboxTheme.INK_DARK, Callable(self, &"_emit_drive"))
@@ -870,6 +929,41 @@ func _refresh_pause_button() -> void:
 	_btn_play_pause._update_styles()
 
 
+func _refresh_prev_button() -> void:
+	if _btn_prev == null:
+		return
+	_btn_prev.disabled = not _can_prev
+	_btn_prev._update_styles()
+
+
+func _refresh_replay_button() -> void:
+	if _btn_shuffle == null:
+		return
+	if _replay_pinned:
+		_btn_shuffle.text = "Pinned"
+		_btn_shuffle.accent_color = ToyboxTheme.ACCENT_SUN
+		_btn_shuffle.text_color_override = ToyboxTheme.INK_DARK
+		var lock_tex := ToyboxTheme.get_icon("lock")
+		if lock_tex != null:
+			_btn_shuffle.icon = lock_tex
+		ToyboxWidgets.ToyTooltip.attach(
+			_btn_shuffle,
+			"Setup Pinned — Tap: Replay new track · Hold: Unpin"
+		)
+	else:
+		_btn_shuffle.text = "Replay"
+		_btn_shuffle.accent_color = ToyboxTheme.ACCENT_SKY
+		_btn_shuffle.text_color_override = Color.WHITE
+		var shuf_tex := ToyboxTheme.get_icon("shuffle")
+		if shuf_tex != null:
+			_btn_shuffle.icon = shuf_tex
+		ToyboxWidgets.ToyTooltip.attach(
+			_btn_shuffle,
+			"Tap: Same setup, new track · Hold: Pin setup"
+		)
+	_btn_shuffle._update_styles()
+
+
 func _refresh_camera_button(cam_mode: String) -> void:
 	if _btn_camera == null:
 		return
@@ -934,11 +1028,35 @@ func _emit_pause_play() -> void:
 	pause_play_pressed.emit()
 
 
+func _emit_prev() -> void:
+	prev_pressed.emit()
+
+
 func _emit_next() -> void:
 	next_pressed.emit()
 
 
+func _on_replay_button_down() -> void:
+	_replay_hold_fired = false
+	if _replay_hold_timer != null and is_inside_tree():
+		_replay_hold_timer.start(REPLAY_HOLD_PIN_SEC)
+
+
+func _on_replay_button_up() -> void:
+	if _replay_hold_timer != null:
+		_replay_hold_timer.stop()
+
+
+func _on_replay_hold_timeout() -> void:
+	_replay_hold_fired = true
+	replay_pin_toggled.emit()
+
+
 func _emit_shuffle() -> void:
+	if _replay_hold_fired:
+		_replay_hold_fired = false
+		return
+	replay_pressed.emit()
 	shuffle_pressed.emit()
 
 

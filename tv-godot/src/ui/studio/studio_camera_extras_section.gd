@@ -1,10 +1,9 @@
 class_name StudioCameraExtrasSection extends VBoxContainer
-## Collapsed-by-default Design Studio sections for Custom Camera & Drive Camera,
-## Sirens & Emergency Lights, and Pillar Locks & Roll.
+## Collapsed-by-default Design Studio sections for Custom Camera & Drive Camera
+## and Sirens & Emergency Lights.
 
 signal scene_edited(next_scene: SceneTypes.SceneData, structural: bool)
 signal drive_camera_changed(drive_cam: String)
-signal roll_unlocked_requested(locked_pillars: Dictionary)
 
 const ANCHOR_LABELS: Dictionary = {
 	"pack": "Pack",
@@ -33,26 +32,10 @@ const CAMERA_SLIDERS: Array[Dictionary] = [
 	{"key": "lookAhead", "label": "Look Ahead", "min": 0.0, "max": 18.0, "step": 0.5, "fmt": "%.1f"},
 ]
 
-const PILLAR_SPECS: Array[Dictionary] = [
-	{"id": SurpriseMix.PILLAR_STAGE, "label": "Stage", "color": ToyboxTheme.ACCENT_MINT},
-	{"id": SurpriseMix.PILLAR_TRACK, "label": "Track", "color": ToyboxTheme.ACCENT_GRAPE},
-	{"id": SurpriseMix.PILLAR_EVENT, "label": "Event", "color": ToyboxTheme.ACCENT_RED},
-	{"id": SurpriseMix.PILLAR_TOYBOX, "label": "Toy Box", "color": ToyboxTheme.ACCENT_TANGERINE},
-	{"id": SurpriseMix.PILLAR_CAMERA, "label": "Camera", "color": ToyboxTheme.ACCENT_SKY},
-]
-
 var _scene: SceneTypes.SceneData = null
 var _drive_cam: String = DomainTypes.DEFAULT_DRIVE_CAMERA_MODE
 var _scroll: ScrollContainer = null
 var _syncing: bool = false
-
-var _locked_pillars: Dictionary = {
-	SurpriseMix.PILLAR_STAGE: false,
-	SurpriseMix.PILLAR_TRACK: false,
-	SurpriseMix.PILLAR_EVENT: false,
-	SurpriseMix.PILLAR_TOYBOX: false,
-	SurpriseMix.PILLAR_CAMERA: false,
-}
 
 var _anchor_chips: Dictionary = {}
 var _motion_chips: Dictionary = {}
@@ -60,8 +43,6 @@ var _axis_sliders: Dictionary = {}
 var _drive_cam_chips: Dictionary = {}
 var _siren_chips: Dictionary = {}
 var _lights_toggle: ToyboxWidgets.ToyToggleRow = null
-var _lock_chips: Dictionary = {}
-var _roll_btn: ToyboxWidgets.ToyButton = null
 var _focus_targets: Array[Control] = []
 
 
@@ -116,16 +97,6 @@ func _build_ui() -> void:
 	_register_focus(siren_sec["header"] as Control)
 	add_child(siren_sec["panel"])
 	_populate_siren_body(siren_sec["body"] as VBoxContainer)
-
-	var lock_sec := StudioAccordion.make_section(
-		"Pillar Locks & Roll",
-		ToyboxTheme.ACCENT_SUN,
-		false,
-		_scroll
-	)
-	_register_focus(lock_sec["header"] as Control)
-	add_child(lock_sec["panel"])
-	_populate_locks_body(lock_sec["body"] as VBoxContainer)
 
 
 func _populate_camera_body(body: VBoxContainer) -> void:
@@ -235,31 +206,6 @@ func _populate_siren_body(body: VBoxContainer) -> void:
 	_register_focus(_lights_toggle.check_btn)
 
 
-func _populate_locks_body(body: VBoxContainer) -> void:
-	body.add_child(StudioAccordion.make_sub_label("Lock pillars to keep them when rolling unlocked ones."))
-	var lock_flow := StudioAccordion.make_flow()
-	for spec in PILLAR_SPECS:
-		var pid: String = str(spec["id"])
-		var chip := ToyboxWidgets.ToyChip.make(str(spec["label"]), spec["color"])
-		chip.custom_minimum_size = Vector2(96.0, 38.0)
-		chip.add_theme_font_size_override("font_size", 13)
-		chip.pressed.connect(func() -> void:
-			_on_toggle_pillar_lock(pid)
-		)
-		lock_flow.add_child(chip)
-		_lock_chips[pid] = chip
-		_register_focus(chip)
-	body.add_child(lock_flow)
-
-	_roll_btn = ToyboxWidgets.ToyButton.make("Roll Unlocked", ToyboxTheme.ACCENT_TANGERINE, "dice", Color.WHITE, 42.0)
-	_roll_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_roll_btn.add_theme_font_size_override("font_size", 14)
-	_roll_btn.pressed.connect(_on_roll_unlocked_pressed)
-	body.add_child(_roll_btn)
-	_register_focus(_roll_btn)
-	_sync_lock_controls()
-
-
 # ---------------------------------------------------------------------------
 # Sync
 # ---------------------------------------------------------------------------
@@ -285,26 +231,6 @@ func _sync_all() -> void:
 	_sync_chip_map(_siren_chips, active_siren)
 	if _lights_toggle != null:
 		_lights_toggle.set_pressed_silent(_scene.emergency_lights_enabled if _scene != null else true)
-
-	_sync_lock_controls()
-
-
-func _sync_lock_controls() -> void:
-	var any_unlocked: bool = false
-	for spec in PILLAR_SPECS:
-		var pid: String = str(spec["id"])
-		var locked: bool = bool(_locked_pillars.get(pid, false))
-		if not locked:
-			any_unlocked = true
-		var chip := _lock_chips.get(pid, null) as ToyboxWidgets.ToyChip
-		if chip != null:
-			chip.set_active(locked)
-			var icon_tex := ToyboxTheme.get_icon("lock" if locked else "unlock")
-			if icon_tex != null:
-				chip.icon = icon_tex
-				chip.expand_icon = true
-	if _roll_btn != null:
-		_roll_btn.disabled = not any_unlocked
 
 
 static func _sync_chip_map(chips: Dictionary, active_id: String) -> void:
@@ -376,15 +302,6 @@ func _on_toggle_emergency_lights(enabled: bool) -> void:
 	var next := SceneLoader.update_scene_toy_box(_scene, {"emergencyLightsEnabled": enabled})
 	_scene = next
 	scene_edited.emit(next, false)
-
-
-func _on_toggle_pillar_lock(pillar_id: String) -> void:
-	_locked_pillars[pillar_id] = not bool(_locked_pillars.get(pillar_id, false))
-	_sync_lock_controls()
-
-
-func _on_roll_unlocked_pressed() -> void:
-	roll_unlocked_requested.emit(_locked_pillars.duplicate())
 
 
 func _register_focus(ctrl: Control) -> void:

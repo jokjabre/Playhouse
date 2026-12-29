@@ -9,6 +9,28 @@ const DEFAULT_BUILTIN_PATH: String = "res://assets/contracts/builtin-scenes.json
 
 const VALID_CAMERA_ANCHORS: Array[String] = ["pack", "lead-car", "player-car", "track-side"]
 const VALID_CAMERA_MOTIONS: Array[String] = ["follow", "orbit", "pass-by"]
+const VALID_LOCK_DIMS: Array[String] = [
+	"stage",
+	"lighting",
+	"lookTheme",
+	"event",
+	"finale",
+	"trackType",
+	"trackStyle",
+	"length",
+	"width",
+	"elevation",
+	"hazards",
+	"fleet",
+	"carCount",
+	"carSize",
+	"fleetChassis",
+	"fleetAiRole",
+	"physicsProfile",
+	"soundPack",
+	"cameraMode",
+	"simSpeed",
+]
 
 
 class BuiltinCatalog extends RefCounted:
@@ -30,7 +52,6 @@ static func load_catalog(path: String = DEFAULT_BUILTIN_PATH, use_cache: bool = 
 	var scene_catalog := SceneCatalogLoader.load_catalog()
 	if parsed.is_empty():
 		catalog.factory_scene = get_default_factory_scene(scene_catalog)
-		catalog.builtin_scenes = [clone_scene(catalog.factory_scene)]
 		return catalog
 
 	catalog.schema_version = _to_int(parsed.get("schemaVersion", 6), 6, 1, 99)
@@ -48,9 +69,6 @@ static func load_catalog(path: String = DEFAULT_BUILTIN_PATH, use_cache: bool = 
 				catalog.builtin_scenes.append(
 					from_dict_sanitized(item as Dictionary, catalog.factory_scene, scene_catalog)
 				)
-
-	if catalog.builtin_scenes.is_empty():
-		catalog.builtin_scenes.append(clone_scene(catalog.factory_scene))
 
 	if use_cache:
 		_cached_catalog = catalog
@@ -135,6 +153,8 @@ static func clone_scene(src: SceneTypes.SceneData) -> SceneTypes.SceneData:
 	cloned.emergency_lights_enabled = src.emergency_lights_enabled
 	cloned.sound_pack = src.sound_pack
 	cloned.fleet_id = src.fleet_id
+	cloned.fleet_chassis = src.fleet_chassis
+	cloned.fleet_ai_role = src.fleet_ai_role
 	cloned.car_count = clampi(src.car_count, 1, 16)
 	cloned.car_size_bucket_id = src.car_size_bucket_id
 	cloned.car_width_meters = src.car_width_meters
@@ -157,6 +177,7 @@ static func clone_scene(src: SceneTypes.SceneData) -> SceneTypes.SceneData:
 	cloned.elevation = src.elevation
 	cloned.physics_profile_id = src.physics_profile_id
 	cloned.look_theme_id = src.look_theme_id
+	cloned.locks = src.locks.duplicate(true)
 	cloned.coercions = src.coercions.duplicate()
 	return cloned
 
@@ -265,6 +286,10 @@ static func from_dict_sanitized(
 	# Sparse overrides
 	var ov_raw: Variant = raw.get("overrides", null)
 	out.overrides = _sanitize_overrides(ov_raw, active_cat)
+
+	# Dimension lock mask (optional — omitted/empty means all unlocked)
+	var locks_raw: Variant = raw.get("locks", null)
+	out.locks = sanitize_locks(locks_raw) if locks_raw != null else base.locks.duplicate(true)
 
 	out.tags = _sanitize_tags(raw.get("tags", null), base.tags)
 	var th_raw: Variant = _pick(raw, "thumbnailHint", "thumbnail_hint", null)
@@ -382,6 +407,8 @@ static func resolve_scene(
 	scene.track_style_id = requested_style
 	scene.track_config = resolved_track_cfg
 	scene.fleet_id = str(tb["fleetId"])
+	scene.fleet_chassis = str(tb.get("fleetChassis", ""))
+	scene.fleet_ai_role = str(tb.get("fleetAiRole", "auto"))
 	scene.car_count = int(tb["carCount"])
 	scene.car_width_meters = req_car_width
 	scene.sound_pack = str(tb["soundPackId"])
@@ -498,7 +525,13 @@ static func update_scene_toy_box(
 	elif next.toy_box is Dictionary:
 		next_tb = (next.toy_box as Dictionary).duplicate(true)
 	for k in patch.keys():
-		next_tb[k] = patch[k]
+		var val: Variant = patch[k]
+		if k == "fleetChassis" and val is String and (val as String).strip_edges().is_empty():
+			next_tb.erase("fleetChassis")
+		elif k == "fleetAiRole" and val is String and ((val as String).strip_edges().is_empty() or (val as String).strip_edges() == "auto"):
+			next_tb.erase("fleetAiRole")
+		else:
+			next_tb[k] = val
 	next.toy_box = next_tb
 	return resolve_scene(next, catalog)
 
@@ -638,10 +671,17 @@ static func _resolve_toy_box_ref(
 	elif base_kit != null and not base_kit.custom_fleet_slots.is_empty():
 		slots_src = base_kit.custom_fleet_slots
 
+	var raw_fc := _to_clean_string(_pick(inline_spec, "fleetChassis", "fleet_chassis", ""), "", 32)
+	var fleet_chassis_val := raw_fc if (not raw_fc.is_empty() and catalog.has_chassis(raw_fc)) else ""
+	var raw_far := _to_clean_string(_pick(inline_spec, "fleetAiRole", "fleet_ai_role", "auto"), "auto", 24)
+	var fleet_ai_role_val := "random" if raw_far == "random" else catalog.resolve_ai_role_id(raw_far)
+
 	return {
 		"toyBoxId": base_kit.id if base_kit != null else "",
 		"explicitLookThemeId": explicit_look,
 		"fleetId": str(inline_spec.get("fleetId", base_kit.fleet_id if base_kit != null else def_tb.get("fleetId", "rainbow"))),
+		"fleetChassis": fleet_chassis_val,
+		"fleetAiRole": fleet_ai_role_val,
 		"carCount": clampi(int(round(float(inline_spec.get("carCount", base_kit.car_count if base_kit != null else def_tb.get("carCount", 6))))), 1, 16),
 		"carSize": str(inline_spec.get("carSize", base_kit.car_size if base_kit != null else def_tb.get("carSize", "classic"))),
 		"soundPackId": str(inline_spec.get("soundPackId", base_kit.sound_pack_id if base_kit != null else def_tb.get("soundPackId", "plastic-toy"))),
@@ -655,6 +695,18 @@ static func _resolve_toy_box_ref(
 		),
 		"customFleetSlots": slots_src,
 	}
+
+
+static func sanitize_locks(raw: Variant) -> Dictionary:
+	var out: Dictionary = {}
+	if not (raw is Dictionary):
+		return out
+	var d := raw as Dictionary
+	for k in d.keys():
+		var ks := str(k).strip_edges()
+		if ks in VALID_LOCK_DIMS and bool(d[k]):
+			out[ks] = true
+	return out
 
 
 static func _sanitize_toy_box_ref(
@@ -678,6 +730,14 @@ static func _sanitize_toy_box_ref(
 	var raw_fleet := _to_clean_string(_pick(d, "fleetId", "fleet_id", ""), "", 32)
 	if raw_fleet == "custom" or catalog.has_fleet(raw_fleet):
 		spec["fleetId"] = raw_fleet
+	var raw_fc := _to_clean_string(_pick(d, "fleetChassis", "fleet_chassis", ""), "", 32)
+	if not raw_fc.is_empty() and catalog.has_chassis(raw_fc):
+		spec["fleetChassis"] = raw_fc
+	var raw_far := _to_clean_string(_pick(d, "fleetAiRole", "fleet_ai_role", ""), "", 24)
+	if not raw_far.is_empty():
+		var resolved_far := "random" if raw_far == "random" else catalog.resolve_ai_role_id(raw_far)
+		if resolved_far != "auto":
+			spec["fleetAiRole"] = resolved_far
 	if d.has("carCount") or d.has("car_count"):
 		spec["carCount"] = _to_int(_pick(d, "carCount", "car_count", 6), 6, 1, 16)
 	var raw_size := _to_clean_string(_pick(d, "carSize", "car_size", ""), "", 24)
@@ -871,6 +931,15 @@ static func _sanitize_fleet_slots(
 			seen_driver = true
 		else:
 			slot.is_driver = false
+
+		var raw_rf: Variant = _pick(d, "randomFields", "random_fields", null)
+		if raw_rf is Array or raw_rf is PackedStringArray:
+			var next_rf := PackedStringArray()
+			for rf_item in raw_rf:
+				var rf_s := str(rf_item).strip_edges()
+				if rf_s in SceneTypes.CustomFleetSlotData.VALID_RANDOM_FIELDS and not next_rf.has(rf_s):
+					next_rf.append(rf_s)
+			slot.random_fields = next_rf
 
 		out.append(slot)
 		if out.size() >= 16:

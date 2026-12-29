@@ -131,11 +131,23 @@ func _rebuild_events_grid() -> void:
 
 	var catalog := _get_catalog()
 	var active_event_id: String = _get_active_event_id()
+	var event_locked: bool = _is_dim_locked(SurpriseMix.DIM_EVENT)
+
+	var rand_card := _build_random_card(
+		"Random Event",
+		"Rolls a fresh event each race · Now: %s" % _resolve_event_name(active_event_id, catalog),
+		active_event_id,
+		not event_locked,
+		Callable(self, &"_on_unlock_event")
+	)
+	_events_grid.add_child(rand_card)
+	_event_cards.append(rand_card)
+	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, rand_card)
 
 	for ev in catalog.events:
 		if ev == null:
 			continue
-		var card := _build_event_card(ev, ev.id == active_event_id, catalog)
+		var card := _build_event_card(ev, ev.id == active_event_id, event_locked, catalog)
 		_events_grid.add_child(card)
 		_event_cards.append(card)
 		ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, card)
@@ -152,11 +164,23 @@ func _rebuild_finales_grid() -> void:
 	var active_event_id: String = _get_active_event_id()
 	var active_finale_id: String = _get_active_finale_id()
 	var active_event_meta := catalog.get_event(active_event_id)
+	var finale_locked: bool = _is_dim_locked(SurpriseMix.DIM_FINALE)
+
+	var rand_card := _build_random_card(
+		"Random Finale",
+		"Rolls a matching finale each race · Now: %s" % _resolve_finale_name(active_finale_id, catalog),
+		active_finale_id,
+		not finale_locked,
+		Callable(self, &"_on_unlock_finale")
+	)
+	_finales_grid.add_child(rand_card)
+	_finale_cards.append(rand_card)
+	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, rand_card)
 
 	for fin in catalog.finales:
 		if fin == null:
 			continue
-		var card := _build_finale_card(fin, fin.id == active_finale_id, active_stage_id, active_event_meta, catalog)
+		var card := _build_finale_card(fin, fin.id == active_finale_id, finale_locked, active_stage_id, active_event_meta, catalog)
 		_finales_grid.add_child(card)
 		_finale_cards.append(card)
 		ToyboxWidgets.FocusHelper.ensure_visible_on_focus(_scroll, card)
@@ -164,15 +188,42 @@ func _rebuild_finales_grid() -> void:
 	ToyboxWidgets.FocusHelper.wire_grid(_finale_cards, _finales_grid.columns, false)
 
 
+func _build_random_card(
+	title_text: String,
+	sub_text: String,
+	art_id: String,
+	is_random_active: bool,
+	handler: Callable
+) -> ToyboxWidgets.ToyCard:
+	var card := ToyboxWidgets.ToyCard.new()
+	card.custom_minimum_size = Vector2(280.0, 250.0)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.set_selected(is_random_active)
+	card.title_label.text = title_text
+	card.subtitle_label.text = sub_text
+	card.subtitle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+	var art := CardArtBadge.make_event(art_id, ToyboxTheme.ACCENT_TANGERINE)
+	var art_box := card.get_art_container()
+	art_box.add_child(art)
+
+	var pill_row := _attach_badge_row(art_box)
+	if is_random_active:
+		pill_row.add_child(_make_badge_pill("RANDOM", ToyboxTheme.ACCENT_TANGERINE, Color.WHITE))
+	card.pressed.connect(handler)
+	return card
+
+
 func _build_event_card(
 	ev: SceneCatalogLoader.EventMeta,
 	is_active: bool,
+	event_locked: bool,
 	catalog: SceneCatalogLoader.SceneCatalogData
 ) -> ToyboxWidgets.ToyCard:
 	var card := ToyboxWidgets.ToyCard.new()
 	card.custom_minimum_size = Vector2(280.0, 250.0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.set_selected(is_active)
+	card.set_selected(is_active and event_locked)
 
 	var topo_meta := catalog.get_topology(ev.topology)
 	var topo_name: String = topo_meta.name if topo_meta != null else ev.topology.capitalize()
@@ -188,7 +239,10 @@ func _build_event_card(
 
 	var pill_row := _attach_badge_row(art_box)
 	if is_active:
-		pill_row.add_child(_make_badge_pill("ACTIVE", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		if event_locked:
+			pill_row.add_child(_make_badge_pill("LOCKED", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		else:
+			pill_row.add_child(_make_badge_pill("ROLLED", ToyboxTheme.ACCENT_SKY, Color.WHITE))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -204,6 +258,7 @@ func _build_event_card(
 func _build_finale_card(
 	fin: SceneCatalogLoader.FinaleMeta,
 	is_active: bool,
+	finale_locked: bool,
 	active_stage_id: String,
 	active_event_meta: SceneCatalogLoader.EventMeta,
 	catalog: SceneCatalogLoader.SceneCatalogData
@@ -211,7 +266,7 @@ func _build_finale_card(
 	var card := ToyboxWidgets.ToyCard.new()
 	card.custom_minimum_size = Vector2(280.0, 250.0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.set_selected(is_active)
+	card.set_selected(is_active and finale_locked)
 
 	var is_allowed: bool = EnvelopeResolver.is_finale_allowed(fin, active_event_meta)
 	var binding: String = catalog.resolve_finale_binding(active_stage_id, fin.id)
@@ -227,7 +282,10 @@ func _build_finale_card(
 
 	var pill_row := _attach_badge_row(art_box)
 	if is_active:
-		pill_row.add_child(_make_badge_pill("ACTIVE", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		if finale_locked:
+			pill_row.add_child(_make_badge_pill("LOCKED", ToyboxTheme.ACCENT_MINT, Color.WHITE))
+		else:
+			pill_row.add_child(_make_badge_pill("ROLLED", ToyboxTheme.ACCENT_SKY, Color.WHITE))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -287,12 +345,26 @@ func _describe_finale_compat(
 # Actions
 # ---------------------------------------------------------------------------
 
+func _on_unlock_event() -> void:
+	if _director != null:
+		_director.apply_mix_pick(SurpriseMix.DIM_EVENT, null, false)
+	toast_requested.emit("Event: Random each race")
+	refresh()
+
+
+func _on_unlock_finale() -> void:
+	if _director != null:
+		_director.apply_mix_pick(SurpriseMix.DIM_FINALE, null, false)
+	toast_requested.emit("Finale: Random each race")
+	refresh()
+
+
 func _on_select_event(ev: SceneCatalogLoader.EventMeta) -> void:
 	if ev == null:
 		return
 	if _director != null:
-		_director.set_scene_combo({"eventId": ev.id})
-	toast_requested.emit("Event: %s" % ev.name)
+		_director.apply_mix_pick(SurpriseMix.DIM_EVENT, ev.id, true)
+	toast_requested.emit("Locked Event: %s" % ev.name)
 	refresh()
 
 
@@ -300,8 +372,8 @@ func _on_select_finale(fin: SceneCatalogLoader.FinaleMeta) -> void:
 	if fin == null:
 		return
 	if _director != null:
-		_director.set_scene_combo({"finaleId": fin.id})
-	toast_requested.emit("Finale: %s" % fin.name)
+		_director.apply_mix_pick(SurpriseMix.DIM_FINALE, fin.id, true)
+	toast_requested.emit("Locked Finale: %s" % fin.name)
 	refresh()
 
 
@@ -406,3 +478,17 @@ func _get_active_finale_id() -> String:
 	if _director != null and _director.active_scene != null:
 		return _director.active_scene.finale_id
 	return SceneCatalogLoader.DEFAULT_FINALE_ID
+
+
+func _is_dim_locked(dim: String) -> bool:
+	return _director != null and _director.is_dim_locked(dim)
+
+
+static func _resolve_event_name(event_id: String, catalog: SceneCatalogLoader.SceneCatalogData) -> String:
+	var ev := catalog.get_event(event_id) if catalog != null else null
+	return ev.name if ev != null else event_id.capitalize()
+
+
+static func _resolve_finale_name(finale_id: String, catalog: SceneCatalogLoader.SceneCatalogData) -> String:
+	var fin := catalog.get_finale(finale_id) if catalog != null else null
+	return fin.name if fin != null else finale_id.capitalize()

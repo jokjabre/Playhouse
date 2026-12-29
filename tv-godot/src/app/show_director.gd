@@ -29,13 +29,25 @@ signal endless_chunks_changed()
 signal fanfare_requested(is_victory: bool)
 signal confetti_requested(world_pos: Vector3)
 signal remote_state_updated(room_state: SceneTypes.RemoteRoomStateData)
+signal mix_state_changed()
+signal history_changed(can_prev: bool, can_forward: bool)
+signal replay_pin_changed(pinned: bool)
 
 var builtin_catalog: SceneLoader.BuiltinCatalog = null
 var scene_catalog: SceneCatalogLoader.SceneCatalogData = null
 var active_scene: SceneTypes.SceneData = null
+var mix_recipe: SceneTypes.SceneData = null
+var replay_pinned: bool = false
 var course: SimTypes.TrackCourseData = null
 var racers: Array[SimTypes.RacerStateData] = []
 var sorted_racers: Array[SimTypes.RacerStateData] = []
+
+const MAX_ROUND_HISTORY: int = 15
+var _round_history: Array[Dictionary] = []
+var _history_cursor: int = -1
+var _skip_history_push: bool = false
+var _loading_from_mix_roll: bool = false
+var _user_packs_provider: Callable = Callable()
 
 var fixed_step: FixedStep = FixedStep.new()
 var sim_step: SimulationStep = SimulationStep.new()
@@ -120,8 +132,12 @@ func _init(p_seed: int = 7331) -> void:
 	_command_handlers = {
 		"load-scene": Callable(self, &"_cmd_load_scene"),
 		"next-scene": Callable(self, &"_cmd_next_scene"),
+		"prev-round": Callable(self, &"_cmd_prev_round"),
 		"toggle-play": Callable(self, &"_cmd_toggle_play"),
 		"shuffle-track": Callable(self, &"_cmd_shuffle_track"),
+		"replay-track": Callable(self, &"_cmd_shuffle_track"),
+		"toggle-replay-pin": Callable(self, &"_cmd_toggle_replay_pin"),
+		"unlock-all-mix": Callable(self, &"_cmd_unlock_all_mix"),
 		"set-camera": Callable(self, &"_cmd_set_camera"),
 		"set-siren": Callable(self, &"_cmd_set_siren"),
 		"set-speed": Callable(self, &"_cmd_set_speed"),
@@ -134,6 +150,10 @@ func _init(p_seed: int = 7331) -> void:
 	}
 
 
+func set_user_packs_provider(provider: Callable) -> void:
+	_user_packs_provider = provider
+
+
 func initialize(
 	initial_scene: SceneTypes.SceneData = null,
 	p_remote_receiver: RemoteReceiver = null
@@ -142,15 +162,33 @@ func initialize(
 	builtin_catalog = SceneLoader.load_catalog()
 	attach_remote_receiver(p_remote_receiver)
 
-	var start_scene: SceneTypes.SceneData
 	if initial_scene != null:
-		start_scene = SceneLoader.sanitize_scene(initial_scene, builtin_catalog.factory_scene, scene_catalog)
+		var start_scene := SceneLoader.sanitize_scene(initial_scene, builtin_catalog.factory_scene, scene_catalog)
+		load_scene(start_scene)
 	elif not builtin_catalog.builtin_scenes.is_empty():
-		start_scene = SceneLoader.clone_scene(builtin_catalog.builtin_scenes[0])
+		load_scene(SceneLoader.clone_scene(builtin_catalog.builtin_scenes[0]))
 	else:
-		start_scene = SceneLoader.clone_scene(builtin_catalog.factory_scene)
+		# Clean zero-preset boot: Everything Random Live Mix!
+		var fresh_recipe := SceneLoader.clone_scene(builtin_catalog.factory_scene)
+		fresh_recipe.id = "live-mix"
+		fresh_recipe.name = "Live Mix"
+		fresh_recipe.built_in = false
+		fresh_recipe.locks = {}
+		fresh_recipe.auto_variety = true
+		fresh_recipe.overrides["autoVariety"] = true
+		mix_recipe = fresh_recipe
+		var rolled := SurpriseMix.roll_unlocked_mix(
+			mix_recipe,
+			mix_recipe,
+			_rng,
+			scene_catalog,
+			_get_user_packs()
+		)
+		_loading_from_mix_roll = true
+		load_scene(rolled)
+		_loading_from_mix_roll = false
+		mix_state_changed.emit()
 
-	load_scene(start_scene)
 	if remote_receiver != null:
 		remote_receiver.start(get_remote_room_state())
 
@@ -174,6 +212,9 @@ func load_scene(scene_or_dict: Variant) -> void:
 	else:
 		active_scene = SceneLoader.clone_scene(fallback)
 
+	if not _loading_from_mix_roll:
+		mix_recipe = SceneLoader.clone_scene(active_scene)
+
 	scene_loaded.emit(active_scene)
 	lighting_changed.emit(active_scene.lighting_mode)
 	siren_changed.emit(active_scene.siren_mode, active_scene.emergency_lights_enabled)
@@ -183,6 +224,8 @@ func load_scene(scene_or_dict: Variant) -> void:
 
 	if not in_garage:
 		reset_round()
+	if not _loading_from_mix_roll:
+		mix_state_changed.emit()
 	_publish_remote_state()
 
 
@@ -585,6 +628,8 @@ func reset_round(new_seed: Variant = null) -> void:
 	_sync_sub_step_params()
 	_update_camera_frame(0.0, 16.0 / 9.0)
 	_pause_camera_dirty = false
+	if not _skip_history_push:
+		_push_round_history(active_scene, current_seed)
 	course_built.emit(course, racers)
 
 
@@ -749,7 +794,38 @@ func _hydrate_declarative_event_bricks(
 		_assign_default_player_group(desired_team)
 
 
-func shuffle_track() -> void:
+func can_step_prev() -> bool:
+	return _history_cursor > 0 and _round_history.size() > 1
+
+
+func can_step_forward() -> bool:
+	return _history_cursor >= 0 and _history_cursor < _round_history.size() - 1
+
+
+func get_round_history_size() -> int:
+	return _round_history.size()
+
+
+func get_round_history_cursor() -> int:
+	return _history_cursor
+
+
+func prev_round() -> bool:
+	if not can_step_prev():
+		return false
+	_history_cursor -= 1
+	var entry: Dictionary = _round_history[_history_cursor]
+	var snap_scene := entry.get("scene", null) as SceneTypes.SceneData
+	var snap_seed: int = int(entry.get("seed", current_seed))
+	if snap_scene == null:
+		return false
+	_restore_history_snapshot(snap_scene, snap_seed)
+	history_changed.emit(can_step_prev(), can_step_forward())
+	_publish_remote_state()
+	return true
+
+
+func replay_round() -> void:
 	if active_scene == null:
 		return
 	active_scene.locked_seed = null
@@ -760,23 +836,571 @@ func shuffle_track() -> void:
 	_publish_remote_state()
 
 
-func next_scene() -> void:
+func shuffle_track() -> void:
+	replay_round()
+
+
+func set_replay_pinned(pinned: bool) -> void:
+	if replay_pinned == pinned:
+		return
+	replay_pinned = pinned
+	replay_pin_changed.emit(replay_pinned)
+	mix_state_changed.emit()
+	_publish_remote_state()
+
+
+func toggle_replay_pinned() -> bool:
+	set_replay_pinned(not replay_pinned)
+	return replay_pinned
+
+
+func next_round() -> void:
+	if can_step_forward():
+		_history_cursor += 1
+		var entry: Dictionary = _round_history[_history_cursor]
+		var snap_scene := entry.get("scene", null) as SceneTypes.SceneData
+		var snap_seed: int = int(entry.get("seed", current_seed))
+		if snap_scene != null:
+			_restore_history_snapshot(snap_scene, snap_seed)
+			history_changed.emit(can_step_prev(), can_step_forward())
+			_publish_remote_state()
+			return
+
+	if scene_catalog == null:
+		scene_catalog = SceneCatalogLoader.load_catalog()
 	if builtin_catalog == null:
 		builtin_catalog = SceneLoader.load_catalog()
 	if active_scene == null:
 		active_scene = SceneLoader.clone_scene(builtin_catalog.factory_scene)
+	_ensure_mix_recipe()
+
+	if replay_pinned:
+		replay_pinned = false
+		replay_pin_changed.emit(false)
 
 	round_index += 1
 	endless_stage += 1
 
-	var pool := builtin_catalog.builtin_scenes
-	var picked: SceneTypes.SceneData
-	if active_scene.auto_variety:
-		picked = SceneLoader.pick_next_variety_scene(active_scene, pool, round_index, _rng)
-	else:
-		picked = _pick_sequential_scene(active_scene, pool)
+	var rolled := SurpriseMix.roll_unlocked_mix(
+		mix_recipe,
+		active_scene,
+		_rng,
+		scene_catalog,
+		_get_user_packs()
+	)
+	_loading_from_mix_roll = true
+	load_scene(rolled)
+	_loading_from_mix_roll = false
+	mix_state_changed.emit()
 
-	load_scene(picked)
+
+func next_scene() -> void:
+	next_round()
+
+
+func is_dim_locked(dim: String) -> bool:
+	if mix_recipe == null:
+		return false
+	return bool(mix_recipe.locks.get(dim, false))
+
+
+func get_locked_dims() -> PackedStringArray:
+	var out := PackedStringArray()
+	if mix_recipe == null:
+		return out
+	for dim in SurpriseMix.ALL_MIX_DIMS:
+		if bool(mix_recipe.locks.get(dim, false)):
+			out.append(dim)
+	return out
+
+
+func set_dim_locked(dim: String, locked: bool) -> bool:
+	if not (dim in SurpriseMix.ALL_MIX_DIMS):
+		return false
+	_ensure_mix_recipe()
+	var was_locked := bool(mix_recipe.locks.get(dim, false))
+	if locked:
+		mix_recipe.locks[dim] = true
+		if active_scene != null:
+			_sync_dim_from_active_to_recipe(dim)
+	else:
+		mix_recipe.locks.erase(dim)
+		if dim == SurpriseMix.DIM_FLEET_CHASSIS and active_scene != null and not active_scene.fleet_chassis.is_empty():
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, {"fleetChassis": ""}, scene_catalog)
+			active_scene = SceneLoader.update_scene_toy_box(active_scene, {"fleetChassis": ""}, scene_catalog)
+			if not in_garage:
+				reset_round()
+		elif dim == SurpriseMix.DIM_FLEET_AI_ROLE and active_scene != null and active_scene.fleet_ai_role != "auto":
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, {"fleetAiRole": "auto"}, scene_catalog)
+			active_scene = SceneLoader.update_scene_toy_box(active_scene, {"fleetAiRole": "auto"}, scene_catalog)
+			if not in_garage:
+				reset_round()
+	if active_scene != null:
+		active_scene.locks = mix_recipe.locks.duplicate(true)
+	if was_locked != locked:
+		mix_state_changed.emit()
+		_publish_remote_state()
+	return true
+
+
+func unlock_all_mix() -> void:
+	_ensure_mix_recipe()
+	var had_locks := not mix_recipe.locks.is_empty()
+	var had_overrides := (
+		active_scene != null
+		and (not active_scene.fleet_chassis.is_empty() or active_scene.fleet_ai_role != "auto")
+	)
+	mix_recipe.locks.clear()
+	mix_recipe = SceneLoader.update_scene_toy_box(
+		mix_recipe,
+		{"fleetChassis": "", "fleetAiRole": "auto"},
+		scene_catalog
+	)
+	if active_scene != null:
+		active_scene.locks.clear()
+		if had_overrides:
+			active_scene = SceneLoader.update_scene_toy_box(
+				active_scene,
+				{"fleetChassis": "", "fleetAiRole": "auto"},
+				scene_catalog
+			)
+	if replay_pinned:
+		replay_pinned = false
+		replay_pin_changed.emit(false)
+	if had_overrides and not in_garage:
+		reset_round()
+	if had_locks or had_overrides:
+		mix_state_changed.emit()
+		_publish_remote_state()
+
+
+func apply_mix_pick(dim: String, value: Variant, lock_dim: bool = true) -> bool:
+	if not (dim in SurpriseMix.ALL_MIX_DIMS):
+		return false
+	if scene_catalog == null:
+		scene_catalog = SceneCatalogLoader.load_catalog()
+	_ensure_mix_recipe()
+	if active_scene == null:
+		active_scene = SceneLoader.clone_scene(mix_recipe)
+
+	if not lock_dim:
+		return set_dim_locked(dim, false)
+
+	mix_recipe.locks[dim] = true
+	var needs_rebuild := _apply_dim_value_to_scene(mix_recipe, dim, value)
+	var active_needs_rebuild := _apply_dim_value_to_scene(active_scene, dim, value)
+	mix_recipe = SceneLoader.resolve_scene(mix_recipe, scene_catalog)
+	active_scene = SceneLoader.resolve_scene(active_scene, scene_catalog)
+	active_scene.locks = mix_recipe.locks.duplicate(true)
+
+	# Emit focused change signals
+	match dim:
+		SurpriseMix.DIM_LIGHTING, SurpriseMix.DIM_LOOK_THEME:
+			lighting_changed.emit(active_scene.lighting_mode)
+			visuals_changed.emit(active_scene.visuals, active_scene.track_config, active_scene.lighting_mode)
+		SurpriseMix.DIM_SOUND_PACK:
+			sound_pack_changed.emit(active_scene.sound_pack)
+		SurpriseMix.DIM_CAMERA_MODE:
+			use_drive_camera = false
+			_pause_camera_dirty = true
+			camera_mode_changed.emit(active_scene.camera_mode)
+		SurpriseMix.DIM_STAGE, SurpriseMix.DIM_EVENT, SurpriseMix.DIM_FINALE:
+			scene_combo_changed.emit(active_scene.stage_id, active_scene.event_id, active_scene.finale_id)
+
+	if (needs_rebuild or active_needs_rebuild) and not in_garage:
+		reset_round()
+	mix_state_changed.emit()
+	_publish_remote_state()
+	return true
+
+
+func apply_mix_scene_template(scene_or_dict: Variant) -> void:
+	if scene_catalog == null:
+		scene_catalog = SceneCatalogLoader.load_catalog()
+	var fallback := builtin_catalog.factory_scene if builtin_catalog != null else SceneLoader.get_default_factory_scene(scene_catalog)
+	var template: SceneTypes.SceneData
+	if scene_or_dict is SceneTypes.SceneData:
+		template = SceneLoader.sanitize_scene(scene_or_dict as SceneTypes.SceneData, fallback, scene_catalog)
+	elif scene_or_dict is Dictionary:
+		template = SceneLoader.from_dict_sanitized(scene_or_dict as Dictionary, fallback, scene_catalog)
+	else:
+		return
+
+	if replay_pinned:
+		replay_pinned = false
+		replay_pin_changed.emit(false)
+
+	mix_recipe = SceneLoader.clone_scene(template)
+	var target_scene: SceneTypes.SceneData
+	if mix_recipe.locks.is_empty():
+		target_scene = SceneLoader.clone_scene(mix_recipe)
+	else:
+		target_scene = SurpriseMix.roll_unlocked_mix(
+			mix_recipe,
+			active_scene if active_scene != null else mix_recipe,
+			_rng,
+			scene_catalog,
+			_get_user_packs()
+		)
+	_loading_from_mix_roll = true
+	load_scene(target_scene)
+	_loading_from_mix_roll = false
+	mix_state_changed.emit()
+
+
+func export_mix_recipe_for_save(custom_name: String = "") -> SceneTypes.SceneData:
+	_ensure_mix_recipe()
+	var base := SceneLoader.clone_scene(active_scene if active_scene != null else mix_recipe)
+	base.built_in = false
+	var clean_name := custom_name.strip_edges()
+	if not clean_name.is_empty():
+		base.name = clean_name
+		base.id = ""
+	if replay_pinned:
+		var all_locks: Dictionary = {}
+		for dim in SurpriseMix.CREATIVE_MIX_DIMS:
+			all_locks[dim] = true
+		if not base.fleet_chassis.is_empty():
+			all_locks[SurpriseMix.DIM_FLEET_CHASSIS] = true
+		if base.fleet_ai_role != "auto":
+			all_locks[SurpriseMix.DIM_FLEET_AI_ROLE] = true
+		base.locks = all_locks
+	else:
+		base.locks = mix_recipe.locks.duplicate(true)
+	return base
+
+
+func restore_mix_recipe(recipe_dict: Dictionary, pinned: bool = false) -> void:
+	if recipe_dict.is_empty():
+		return
+	if scene_catalog == null:
+		scene_catalog = SceneCatalogLoader.load_catalog()
+	var fallback := builtin_catalog.factory_scene if builtin_catalog != null else SceneLoader.get_default_factory_scene(scene_catalog)
+	var restored := SceneLoader.from_dict_sanitized(recipe_dict, fallback, scene_catalog)
+	mix_recipe = SceneLoader.clone_scene(restored)
+	replay_pinned = pinned
+	var target: SceneTypes.SceneData
+	if replay_pinned:
+		target = SceneLoader.clone_scene(mix_recipe)
+	else:
+		target = SurpriseMix.roll_unlocked_mix(
+			mix_recipe,
+			mix_recipe,
+			_rng,
+			scene_catalog,
+			_get_user_packs()
+		)
+	_loading_from_mix_roll = true
+	load_scene(target)
+	_loading_from_mix_roll = false
+	replay_pin_changed.emit(replay_pinned)
+	mix_state_changed.emit()
+
+
+func _ensure_mix_recipe() -> void:
+	if mix_recipe != null:
+		return
+	if active_scene != null:
+		mix_recipe = SceneLoader.clone_scene(active_scene)
+	elif builtin_catalog != null and builtin_catalog.factory_scene != null:
+		mix_recipe = SceneLoader.clone_scene(builtin_catalog.factory_scene)
+	else:
+		mix_recipe = SceneLoader.get_default_factory_scene(scene_catalog)
+
+
+func _get_user_packs() -> Array[Dictionary]:
+	if _user_packs_provider.is_valid():
+		var res: Variant = _user_packs_provider.call()
+		if res is Array:
+			var typed: Array[Dictionary] = []
+			for item in res as Array:
+				if item is Dictionary:
+					typed.append(item as Dictionary)
+			return typed
+	return []
+
+
+func _push_round_history(scene: SceneTypes.SceneData, seed_val: int) -> void:
+	if scene == null:
+		return
+	if _history_cursor >= 0 and _history_cursor < _round_history.size() - 1:
+		_round_history.resize(_history_cursor + 1)
+	_round_history.append({
+		"scene": SceneLoader.clone_scene(scene),
+		"seed": seed_val,
+	})
+	while _round_history.size() > MAX_ROUND_HISTORY:
+		_round_history.remove_at(0)
+	_history_cursor = _round_history.size() - 1
+	history_changed.emit(can_step_prev(), can_step_forward())
+
+
+func _restore_history_snapshot(snap_scene: SceneTypes.SceneData, snap_seed: int) -> void:
+	active_scene = SceneLoader.clone_scene(snap_scene)
+	scene_loaded.emit(active_scene)
+	lighting_changed.emit(active_scene.lighting_mode)
+	siren_changed.emit(active_scene.siren_mode, active_scene.emergency_lights_enabled)
+	camera_mode_changed.emit(active_scene.camera_mode)
+	variety_changed.emit(active_scene.auto_variety)
+	sound_pack_changed.emit(active_scene.sound_pack)
+	visuals_changed.emit(active_scene.visuals, active_scene.track_config, active_scene.lighting_mode)
+	if not in_garage:
+		_skip_history_push = true
+		reset_round(snap_seed)
+		_skip_history_push = false
+
+
+func _sync_dim_from_active_to_recipe(dim: String) -> void:
+	if mix_recipe == null or active_scene == null:
+		return
+	match dim:
+		SurpriseMix.DIM_STAGE:
+			mix_recipe.stage_id = active_scene.stage_id
+		SurpriseMix.DIM_LIGHTING:
+			mix_recipe.lighting_mode = active_scene.lighting_mode
+		SurpriseMix.DIM_LOOK_THEME:
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, {"lookThemeId": active_scene.look_theme_id}, scene_catalog)
+		SurpriseMix.DIM_EVENT:
+			mix_recipe.event_id = active_scene.event_id
+			mix_recipe.rule_config = active_scene.rule_config.duplicate(true)
+		SurpriseMix.DIM_FINALE:
+			mix_recipe.finale_id = active_scene.finale_id
+			mix_recipe.finale_config = active_scene.finale_config.duplicate(true)
+		SurpriseMix.DIM_TRACK_TYPE:
+			mix_recipe.track_type_id = active_scene.track_type_id
+			mix_recipe.track_config = active_scene.track_config.duplicate(true)
+		SurpriseMix.DIM_TRACK_STYLE:
+			mix_recipe.track_style_id = active_scene.track_style_id
+		SurpriseMix.DIM_LENGTH:
+			mix_recipe.length_bucket_id = active_scene.length_bucket_id
+		SurpriseMix.DIM_WIDTH:
+			mix_recipe.width_bucket_id = active_scene.width_bucket_id
+		SurpriseMix.DIM_ELEVATION:
+			mix_recipe.elevation = active_scene.elevation
+		SurpriseMix.DIM_HAZARDS:
+			if active_scene.custom_track != null:
+				var ov_t: Dictionary = (mix_recipe.overrides.get("track", {}) as Dictionary).duplicate(true) if mix_recipe.overrides.get("track", null) is Dictionary else {}
+				ov_t["hazards"] = active_scene.custom_track.hazards
+				ov_t["narrowings"] = active_scene.custom_track.narrowings
+				var dis_arr: Array[String] = []
+				for d in active_scene.custom_track.disabled_hazards:
+					dis_arr.append(d)
+				ov_t["disabledHazards"] = dis_arr
+				mix_recipe.overrides["track"] = ov_t
+		SurpriseMix.DIM_FLEET:
+			var fp: Dictionary = {"fleetId": active_scene.fleet_id}
+			if active_scene.fleet_id == "custom":
+				var sl_arr: Array = []
+				for sl in active_scene.custom_fleet_slots:
+					if sl != null:
+						sl_arr.append(sl.to_dict())
+				fp["customFleetSlots"] = sl_arr
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, fp, scene_catalog)
+		SurpriseMix.DIM_CAR_COUNT:
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, {"carCount": active_scene.car_count}, scene_catalog)
+		SurpriseMix.DIM_CAR_SIZE:
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, {"carSize": active_scene.car_size_bucket_id}, scene_catalog)
+		SurpriseMix.DIM_FLEET_CHASSIS:
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, {"fleetChassis": active_scene.fleet_chassis}, scene_catalog)
+		SurpriseMix.DIM_FLEET_AI_ROLE:
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, {"fleetAiRole": active_scene.fleet_ai_role}, scene_catalog)
+		SurpriseMix.DIM_PHYSICS_PROFILE:
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, {"physicsProfileId": active_scene.physics_profile_id}, scene_catalog)
+		SurpriseMix.DIM_SOUND_PACK:
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, {"soundPackId": active_scene.sound_pack}, scene_catalog)
+		SurpriseMix.DIM_CAMERA_MODE:
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, {"cameraMode": active_scene.camera_mode}, scene_catalog)
+		SurpriseMix.DIM_SIM_SPEED:
+			mix_recipe = SceneLoader.update_scene_toy_box(mix_recipe, {"simSpeed": active_scene.sim_speed}, scene_catalog)
+
+
+func _apply_dim_value_to_scene(target: SceneTypes.SceneData, dim: String, value: Variant) -> bool:
+	if target == null:
+		return false
+	match dim:
+		SurpriseMix.DIM_STAGE:
+			var sid := str(value).strip_edges()
+			if scene_catalog.has_stage(sid):
+				target.stage_id = sid
+				var st_meta := scene_catalog.get_stage(sid)
+				var ev_meta := scene_catalog.get_event(target.event_id)
+				if not EnvelopeResolver.is_stage_allowed_for_event(st_meta, ev_meta, scene_catalog):
+					var compat := _pick_compatible_event_for_stage(st_meta)
+					if compat != null:
+						target.event_id = compat.id
+				return true
+		SurpriseMix.DIM_LIGHTING:
+			var lmode := str(value).strip_edges()
+			if lmode in DomainTypes.LIGHTING_MODES:
+				target.lighting_mode = lmode
+				target.overrides.erase("visuals")
+				if not bool(mix_recipe.locks.get(SurpriseMix.DIM_LOOK_THEME, false)):
+					var theme := scene_catalog.get_default_look_theme_for_lighting(lmode)
+					if theme != null:
+						var tb := _ensure_toy_box_dict(target)
+						tb["lookThemeId"] = theme.id
+				return false
+		SurpriseMix.DIM_LOOK_THEME:
+			var lid := str(value).strip_edges()
+			if scene_catalog.has_look_theme(lid):
+				var tb := _ensure_toy_box_dict(target)
+				tb["lookThemeId"] = lid
+				target.overrides.erase("visuals")
+				var lt_meta := scene_catalog.get_look_theme(lid)
+				if lt_meta != null and not bool(mix_recipe.locks.get(SurpriseMix.DIM_LIGHTING, false)) and lt_meta.lighting_mode in DomainTypes.LIGHTING_MODES:
+					target.lighting_mode = lt_meta.lighting_mode
+				return false
+		SurpriseMix.DIM_EVENT:
+			var eid := str(value).strip_edges()
+			if scene_catalog.has_event(eid):
+				target.event_id = eid
+				var em := scene_catalog.get_event(eid)
+				if em != null:
+					target.rule_config = em.default_rule_config.duplicate(true)
+				return true
+		SurpriseMix.DIM_FINALE:
+			var fid := str(value).strip_edges()
+			if scene_catalog.has_finale(fid):
+				target.finale_id = fid
+				var fm := scene_catalog.get_finale(fid)
+				if fm != null:
+					target.finale_config = fm.default_finale_config.duplicate(true)
+				return true
+		SurpriseMix.DIM_TRACK_TYPE:
+			var tid := str(value).strip_edges()
+			if scene_catalog.has_track_type(tid):
+				target.track_type_id = tid
+				var tt := scene_catalog.get_track_type(tid)
+				if tt != null:
+					target.track_config = tt.default_track_config.duplicate(true)
+				return true
+		SurpriseMix.DIM_TRACK_STYLE:
+			var ts := str(value).strip_edges()
+			if ts == "custom" or scene_catalog.has_track_style(ts):
+				target.track_style_id = ts
+				return true
+		SurpriseMix.DIM_LENGTH:
+			var lb := str(value).strip_edges()
+			if scene_catalog.has_length_bucket(lb):
+				target.length_bucket_id = lb
+				if target.overrides.has("track") and target.overrides["track"] is Dictionary:
+					(target.overrides["track"] as Dictionary).erase("lengthMeters")
+				return true
+		SurpriseMix.DIM_WIDTH:
+			var wb := str(value).strip_edges()
+			if scene_catalog.has_width_bucket(wb):
+				target.width_bucket_id = wb
+				if target.overrides.has("track") and target.overrides["track"] is Dictionary:
+					(target.overrides["track"] as Dictionary).erase("widthMeters")
+				return true
+		SurpriseMix.DIM_ELEVATION:
+			var el := str(value).strip_edges()
+			if el == "any" or scene_catalog.has_elevation(el):
+				target.elevation = el
+				if target.custom_track != null:
+					target.custom_track.elevation_profile = el
+				var ov_tr: Dictionary = (target.overrides.get("track", {}) as Dictionary).duplicate(true) if target.overrides.get("track", null) is Dictionary else {}
+				ov_tr["elevationProfile"] = el
+				target.overrides["track"] = ov_tr
+				return true
+		SurpriseMix.DIM_HAZARDS:
+			var ov_tr: Dictionary = (target.overrides.get("track", {}) as Dictionary).duplicate(true) if target.overrides.get("track", null) is Dictionary else {}
+			if value is int or value is float:
+				ov_tr["hazards"] = clampi(int(value), 0, 10)
+			elif value is Dictionary:
+				var hd := value as Dictionary
+				if hd.has("hazards"):
+					ov_tr["hazards"] = clampi(int(hd["hazards"]), 0, 10)
+				if hd.has("narrowings"):
+					ov_tr["narrowings"] = clampi(int(hd["narrowings"]), 0, 10)
+				if hd.has("disabledHazards"):
+					ov_tr["disabledHazards"] = hd["disabledHazards"]
+			target.overrides["track"] = ov_tr
+			return true
+		SurpriseMix.DIM_FLEET:
+			var tb := _ensure_toy_box_dict(target)
+			target.overrides.erase("customFleetSlots")
+			if value is String:
+				var fl := str(value).strip_edges()
+				if scene_catalog.has_fleet(fl):
+					tb["fleetId"] = fl
+					tb.erase("customFleetSlots")
+					var fm := scene_catalog.get_fleet(fl)
+					if fm != null and target.siren_mode != "off":
+						tb["sirenMode"] = "smart" if fm.has_sirens else "off"
+					return true
+			elif value is Dictionary:
+				var fd := value as Dictionary
+				var fl := str(fd.get("fleetId", "custom")).strip_edges()
+				tb["fleetId"] = fl
+				if fd.has("customFleetSlots") and fd["customFleetSlots"] is Array:
+					tb["customFleetSlots"] = (fd["customFleetSlots"] as Array).duplicate(true)
+				if fd.has("carCount") and not bool(mix_recipe.locks.get(SurpriseMix.DIM_CAR_COUNT, false)):
+					tb["carCount"] = clampi(int(fd["carCount"]), 1, 16)
+				return true
+		SurpriseMix.DIM_CAR_COUNT:
+			var tb := _ensure_toy_box_dict(target)
+			tb["carCount"] = clampi(int(value), 1, 16)
+			return true
+		SurpriseMix.DIM_CAR_SIZE:
+			var sz := str(value).strip_edges()
+			if scene_catalog.has_car_size_bucket(sz):
+				var tb := _ensure_toy_box_dict(target)
+				tb["carSize"] = sz
+				target.overrides.erase("carWidthMeters")
+				return true
+		SurpriseMix.DIM_FLEET_CHASSIS:
+			var ch := str(value).strip_edges()
+			var tb := _ensure_toy_box_dict(target)
+			if ch.is_empty():
+				tb.erase("fleetChassis")
+				return true
+			if scene_catalog.has_chassis(ch):
+				tb["fleetChassis"] = ch
+				return true
+		SurpriseMix.DIM_FLEET_AI_ROLE:
+			var ar := str(value).strip_edges()
+			var tb := _ensure_toy_box_dict(target)
+			if ar.is_empty() or ar == "auto":
+				tb.erase("fleetAiRole")
+				return true
+			if ar == "random" or scene_catalog.has_ai_role(ar):
+				tb["fleetAiRole"] = ar
+				return true
+		SurpriseMix.DIM_PHYSICS_PROFILE:
+			var pp := str(value).strip_edges()
+			if scene_catalog.has_physics_profile(pp):
+				var tb := _ensure_toy_box_dict(target)
+				tb["physicsProfileId"] = pp
+				target.overrides.erase("physics")
+				return true
+		SurpriseMix.DIM_SOUND_PACK:
+			var sp := str(value).strip_edges()
+			if scene_catalog.has_sound_pack(sp):
+				var tb := _ensure_toy_box_dict(target)
+				tb["soundPackId"] = sp
+				return false
+		SurpriseMix.DIM_CAMERA_MODE:
+			var cm := str(value).strip_edges()
+			if cm in DomainTypes.CAMERA_MODES:
+				var tb := _ensure_toy_box_dict(target)
+				tb["cameraMode"] = cm
+				return false
+		SurpriseMix.DIM_SIM_SPEED:
+			var tb := _ensure_toy_box_dict(target)
+			tb["simSpeed"] = SceneCatalogLoader.clamp_sim_speed(float(value), target.sim_speed)
+			return false
+	return false
+
+
+static func _ensure_toy_box_dict(target: SceneTypes.SceneData) -> Dictionary:
+	if target.toy_box is Dictionary:
+		return target.toy_box as Dictionary
+	var next_tb: Dictionary = {}
+	if target.toy_box is String and not (target.toy_box as String).is_empty():
+		next_tb["id"] = str(target.toy_box)
+	target.toy_box = next_tb
+	return next_tb
 
 
 func pause() -> void:
@@ -1615,6 +2239,9 @@ func get_remote_room_state(now_ms: int = -1) -> SceneTypes.RemoteRoomStateData:
 		s.sound_pack = active_scene.sound_pack
 	s.graphics_quality = quality_mode
 	s.is_paused = is_paused
+	s.can_prev = can_step_prev()
+	s.replay_pinned = replay_pinned
+	s.locked_dims = get_locked_dims()
 	var t_ms := now_ms if now_ms >= 0 else FirebaseRestClient.current_epoch_ms()
 	s.updated_at = float(t_ms)
 	return s
@@ -1707,12 +2334,10 @@ func _step_active_simulation(frame_dt: float) -> void:
 			finale_results_shown.emit(hold_snap)
 		if _post_finale_hold_remaining <= 0.0:
 			_pending_round_advance = false
-			if active_scene.auto_variety:
-				next_scene()
+			if replay_pinned or not active_scene.auto_variety:
+				replay_round()
 			else:
-				endless_stage += 1
-				round_index += 1
-				reset_round()
+				next_round()
 		return
 
 	if _finale_runtime_ctx.finale_hold_timer > 0.0:
@@ -1899,7 +2524,11 @@ func _cmd_load_scene(cmd: SceneTypes.RemoteCommandData) -> void:
 
 
 func _cmd_next_scene(_cmd: SceneTypes.RemoteCommandData) -> void:
-	next_scene()
+	next_round()
+
+
+func _cmd_prev_round(_cmd: SceneTypes.RemoteCommandData) -> void:
+	prev_round()
 
 
 func _cmd_toggle_play(_cmd: SceneTypes.RemoteCommandData) -> void:
@@ -1907,7 +2536,19 @@ func _cmd_toggle_play(_cmd: SceneTypes.RemoteCommandData) -> void:
 
 
 func _cmd_shuffle_track(_cmd: SceneTypes.RemoteCommandData) -> void:
-	shuffle_track()
+	replay_round()
+
+
+func _cmd_toggle_replay_pin(cmd: SceneTypes.RemoteCommandData) -> void:
+	var pinned_v: Variant = cmd.payload.get("pinned", null) if cmd != null else null
+	if pinned_v is bool:
+		set_replay_pinned(bool(pinned_v))
+	else:
+		toggle_replay_pinned()
+
+
+func _cmd_unlock_all_mix(_cmd: SceneTypes.RemoteCommandData) -> void:
+	unlock_all_mix()
 
 
 func _cmd_set_camera(cmd: SceneTypes.RemoteCommandData) -> void:

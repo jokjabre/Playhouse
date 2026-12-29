@@ -64,7 +64,7 @@ function checkCanonicalContracts() {
   assert.equal(catalog.schemaVersion, 6, 'scene-catalog.json must be schemaVersion 6');
   assert.equal(builtins.schemaVersion, 6, 'builtin-scenes.json must be schemaVersion 6');
   assert.equal(schema.properties?.schemaVersion?.const, 6, 'scene.schema.json must be schemaVersion 6');
-  assert.ok(builtins.factoryScene && Array.isArray(builtins.builtinScenes) && builtins.builtinScenes.length > 0, 'Invalid builtin-scenes.json structure');
+  assert.ok(builtins.factoryScene && Array.isArray(builtins.builtinScenes), 'Invalid builtin-scenes.json structure');
   assert.ok(Array.isArray(catalog.trackTypes) && catalog.trackTypes.length > 0, 'scene-catalog.json must define trackTypes[]');
   for (const tt of catalog.trackTypes) {
     assert.ok(Array.isArray(tt.supportedHazards), `trackType '${tt.id}' must define supportedHazards array`);

@@ -19,6 +19,8 @@ const KEY_STREAM_PRESET: String = "streamPreset"
 const KEY_RECORDING_FORMAT: String = "recordingFormat"
 const KEY_VIEWPORT_FRAMING: String = "viewportFraming"
 const KEY_RECORDING_SAVE_DIR: String = "recordingSaveDir"
+const KEY_MIX_RECIPE: String = "mixRecipe"
+const KEY_REPLAY_PINNED: String = "replayPinned"
 
 const VALID_QUALITY_MODES: Array[String] = ["ultra", "high", "medium", "low"]
 const VALID_FPS_CAPS: Array[int] = [0, 30, 60]
@@ -75,9 +77,12 @@ func load_prefs() -> Dictionary:
 			if is_finite(f_cap):
 				_data[KEY_FPS_CAP] = TvPerfScaler.normalize_fps_cap(int(round(f_cap)))
 
-	for bool_key in [KEY_PIN_FPS, KEY_AUTO_HIDE_HUD, KEY_AUTO_VARIETY, KEY_DESIGN_STUDIO_ENABLED, KEY_AUDIO_MUTED]:
+	for bool_key in [KEY_PIN_FPS, KEY_AUTO_HIDE_HUD, KEY_AUTO_VARIETY, KEY_DESIGN_STUDIO_ENABLED, KEY_AUDIO_MUTED, KEY_REPLAY_PINNED]:
 		if raw.has(bool_key) and raw[bool_key] is bool:
 			_data[bool_key] = bool(raw[bool_key])
+
+	if raw.has(KEY_MIX_RECIPE) and raw[KEY_MIX_RECIPE] is Dictionary:
+		_data[KEY_MIX_RECIPE] = (raw[KEY_MIX_RECIPE] as Dictionary).duplicate(true)
 
 	return _data.duplicate()
 
@@ -311,6 +316,40 @@ func set_recording_save_dir(raw_dir: String) -> bool:
 	else:
 		_data[KEY_RECORDING_SAVE_DIR] = canonical
 	return _flush()
+
+
+func get_mix_recipe() -> Dictionary:
+	if not _loaded:
+		load_prefs()
+	var val: Variant = _data.get(KEY_MIX_RECIPE, null)
+	return (val as Dictionary).duplicate(true) if val is Dictionary else {}
+
+
+func save_mix_recipe(recipe_dict: Dictionary) -> bool:
+	if not _loaded:
+		load_prefs()
+	if recipe_dict.is_empty():
+		_data.erase(KEY_MIX_RECIPE)
+	else:
+		_data[KEY_MIX_RECIPE] = recipe_dict.duplicate(true)
+	return _flush()
+
+
+func clear_mix_recipe() -> bool:
+	if not _loaded:
+		load_prefs()
+	if not _data.has(KEY_MIX_RECIPE):
+		return false
+	_data.erase(KEY_MIX_RECIPE)
+	return _flush()
+
+
+func get_replay_pinned(fallback: bool = false) -> bool:
+	return _get_bool_pref(KEY_REPLAY_PINNED, fallback)
+
+
+func set_replay_pinned(pinned: bool) -> bool:
+	return _set_bool_pref(KEY_REPLAY_PINNED, pinned)
 
 
 func clear() -> void:

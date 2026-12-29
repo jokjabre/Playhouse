@@ -38,6 +38,7 @@ func _test_user_scenes_crud_and_unknown_fields(assert_fn: Callable) -> void:
 		"event": {"id": "race"},
 		"finale": {"id": "water-splash"},
 		"toyBox": "rainbow-classic",
+		"locks": {"stage": true, "fleet": true},
 		"futureSchemaTag": "v6-alpha",
 		"futureMeta": {"tier": 7, "flags": ["x"]},
 	})
@@ -46,6 +47,7 @@ func _test_user_scenes_crud_and_unknown_fields(assert_fn: Callable) -> void:
 	assert_fn.call(saved.name == "Neon Jump", "save_user_scene trims name")
 	assert_fn.call(not saved.built_in, "save_user_scene forces built_in = false")
 	assert_fn.call(saved.lighting_mode == "night", "save_user_scene preserves lighting")
+	assert_fn.call(bool(saved.locks.get("stage", false)) and bool(saved.locks.get("fleet", false)), "save_user_scene preserves locks")
 
 	var auto_id_scene := store.save_user_scene({
 		"name": "Auto ID Scene",
@@ -64,6 +66,7 @@ func _test_user_scenes_crud_and_unknown_fields(assert_fn: Callable) -> void:
 	assert_fn.call(loaded_scene != null, "Reloaded store retrieves persisted user scene")
 	assert_fn.call(loaded_scene != null and loaded_scene.name == "Neon Jump", "Reloaded user scene keeps name")
 	assert_fn.call(loaded_scene != null and not loaded_scene.built_in, "Reloaded user scene stays built_in = false")
+	assert_fn.call(loaded_scene != null and bool(loaded_scene.locks.get("fleet", false)), "Reloaded user scene keeps locks")
 
 	# Rename and re-save via SceneData, ensuring unknown fields still survive on disk
 	assert_fn.call(not reloaded.rename_user_scene("missing", "Nope"), "rename_user_scene returns false for missing id")
@@ -174,6 +177,18 @@ func _test_favorites_toggle_and_persistence(assert_fn: Callable) -> void:
 	reloaded.set_favorite("scene-b", false)
 	assert_fn.call(reloaded.list_favorites().is_empty(), "Favorites empty after removing all")
 
+	# Car Pack favorites CRUD + persistence
+	assert_fn.call(store.list_pack_favorites().is_empty(), "Pack favorites start empty")
+	assert_fn.call(store.toggle_pack_favorite("police-chase"), "toggle_pack_favorite turns on police-chase")
+	store.set_pack_favorite("fire-rescue", true)
+	store.set_pack_favorite("fire-rescue", true)
+	assert_fn.call(store.list_pack_favorites().size() == 2, "list_pack_favorites deduplicates entries")
+	var reloaded_packs := UserLibraryStore.new(TMP_DIR, true)
+	assert_fn.call(reloaded_packs.is_pack_favorite("police-chase") and reloaded_packs.is_pack_favorite("fire-rescue"), "Pack favorites persist across reload")
+	assert_fn.call(not reloaded_packs.toggle_pack_favorite("police-chase"), "toggle_pack_favorite turns off police-chase")
+	reloaded_packs.set_pack_favorite("fire-rescue", false)
+	assert_fn.call(reloaded_packs.list_pack_favorites().is_empty(), "Pack favorites empty after removing all")
+
 
 func _test_json_import_export(assert_fn: Callable) -> void:
 	var scene_dict := {
@@ -229,14 +244,17 @@ func _test_reset_all(assert_fn: Callable) -> void:
 	})
 	store.save_car_pack({"name": "Temp Pack", "slots": [{"chassis": "twin-mill"}]})
 	store.set_favorite("temp-reset", true)
+	store.set_pack_favorite("rainbow", true)
 
 	store.reset_all()
 	assert_fn.call(store.list_user_scenes().is_empty(), "reset_all clears user scenes")
 	assert_fn.call(store.list_car_packs().is_empty(), "reset_all clears car packs")
 	assert_fn.call(store.list_favorites().is_empty(), "reset_all clears favorites")
+	assert_fn.call(store.list_pack_favorites().is_empty(), "reset_all clears pack favorites")
 	assert_fn.call(not FileAccess.file_exists(TMP_DIR + UserLibraryStore.SCENES_FILENAME), "reset_all deletes user_scenes.json")
 	assert_fn.call(not FileAccess.file_exists(TMP_DIR + UserLibraryStore.CAR_PACKS_FILENAME), "reset_all deletes car_packs.json")
 	assert_fn.call(not FileAccess.file_exists(TMP_DIR + UserLibraryStore.FAVORITES_FILENAME), "reset_all deletes favorites.json")
+	assert_fn.call(not FileAccess.file_exists(TMP_DIR + UserLibraryStore.PACK_FAVORITES_FILENAME), "reset_all deletes pack_favorites.json")
 
 
 func _test_expanded_device_prefs(assert_fn: Callable) -> void:
@@ -270,6 +288,8 @@ func _test_expanded_device_prefs(assert_fn: Callable) -> void:
 	assert_fn.call(prefs.set_last_scene_id("  scene-99  ") and prefs.get_last_scene_id() == "scene-99", "set_last_scene_id trims and saves")
 	assert_fn.call(not prefs.set_stream_preset("4k120"), "set_stream_preset rejects invalid preset")
 	assert_fn.call(prefs.set_stream_preset("720p60") and prefs.get_stream_preset() == "720p60", "set_stream_preset saves '720p60'")
+	assert_fn.call(prefs.save_mix_recipe({"id": "mix-live", "locks": {"fleet": true}}) and bool((prefs.get_mix_recipe().get("locks", {}) as Dictionary).get("fleet", false)), "save_mix_recipe saves mix recipe")
+	assert_fn.call(prefs.set_replay_pinned(true) and prefs.get_replay_pinned(), "set_replay_pinned saves true")
 
 	# Persistence roundtrip
 	var reloaded := DevicePrefs.new(TMP_PREFS_PATH, true)
@@ -281,6 +301,8 @@ func _test_expanded_device_prefs(assert_fn: Callable) -> void:
 	assert_fn.call(reloaded.get_design_studio_enabled(), "Reloaded designStudioEnabled == true")
 	assert_fn.call(reloaded.get_last_scene_id() == "scene-99", "Reloaded lastSceneId == 'scene-99'")
 	assert_fn.call(reloaded.get_stream_preset() == "720p60", "Reloaded streamPreset == '720p60'")
+	assert_fn.call(bool((reloaded.get_mix_recipe().get("locks", {}) as Dictionary).get("fleet", false)), "Reloaded mixRecipe preserves locks")
+	assert_fn.call(reloaded.get_replay_pinned(), "Reloaded replayPinned == true")
 
 	# Corrupted file sanitization
 	var f := FileAccess.open(TMP_PREFS_PATH, FileAccess.WRITE)

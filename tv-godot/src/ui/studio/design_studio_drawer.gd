@@ -250,7 +250,6 @@ func _mount_sections(body_vbox: VBoxContainer) -> void:
 	_camera_extras_section.set_scroll_container(_body_scroll)
 	_camera_extras_section.scene_edited.connect(_on_scene_edited)
 	_camera_extras_section.drive_camera_changed.connect(_on_drive_camera_changed)
-	_camera_extras_section.roll_unlocked_requested.connect(_on_roll_unlocked_requested)
 	body_vbox.add_child(_camera_extras_section)
 
 
@@ -406,15 +405,6 @@ func _on_drive_camera_changed(drive_cam: String) -> void:
 		_device_prefs.save_drive_camera_mode(applied_cam)
 
 
-func _on_roll_unlocked_requested(locked_pillars: Dictionary) -> void:
-	_flush_all_pending_edits()
-	var catalog := _get_catalog()
-	var base := _get_active_scene_copy(catalog)
-	var rolled := SurpriseMix.apply_surprise_mix(base, locked_pillars, _rng, catalog)
-	_commit_scene_immediately(rolled)
-	_relay_toast("Rolled all unlocked pillars!")
-
-
 func _apply_non_structural_scene(next_scene: SceneTypes.SceneData) -> void:
 	if _director == null or _director.active_scene == null:
 		return
@@ -539,6 +529,8 @@ func _on_save_pressed() -> void:
 		_relay_toast("Library storage unavailable")
 		return
 	var scene := _get_active_scene_copy(_get_catalog())
+	if _director != null and _director.mix_recipe != null:
+		scene.locks = _director.mix_recipe.locks.duplicate(true)
 	if scene.built_in or scene.id.is_empty():
 		_on_save_as_pressed()
 		return
@@ -573,6 +565,8 @@ func _on_confirm_save_as() -> void:
 		_relay_toast("Enter a scene name first")
 		return
 	var scene := _get_active_scene_copy(_get_catalog())
+	if _director != null and _director.mix_recipe != null:
+		scene.locks = _director.mix_recipe.locks.duplicate(true)
 	scene.id = ""
 	scene.name = new_name.substr(0, 48)
 	scene.built_in = false
