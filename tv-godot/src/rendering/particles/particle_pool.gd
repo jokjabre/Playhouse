@@ -47,6 +47,33 @@ const CONFETTI_COLORS: Array[Color] = [
 	Color(0.659, 0.333, 0.969, 1.0),
 ]
 
+const BOOSTER_COLORS: Array[Color] = [
+	Color(0.22, 0.92, 1.0, 1.0),
+	Color(0.58, 0.98, 1.0, 0.95),
+	Color(1.0, 0.72, 0.16, 1.0),
+	Color(1.0, 0.42, 0.08, 0.95),
+]
+
+const OIL_DROPLET_COLORS: Array[Color] = [
+	Color(0.06, 0.12, 0.14, 1.0),
+	Color(0.11, 0.08, 0.18, 1.0),
+	Color(0.08, 0.09, 0.11, 1.0),
+	Color(0.07, 0.22, 0.24, 1.0),
+]
+
+const OIL_MIST_COLORS: Array[Color] = [
+	Color(0.14, 0.22, 0.24, 0.46),
+	Color(0.20, 0.15, 0.26, 0.40),
+	Color(0.16, 0.18, 0.20, 0.36),
+]
+
+const SWEEPER_CHIP_COLORS: Array[Color] = [
+	Color(1.0, 0.82, 0.08, 1.0),
+	Color(0.96, 0.20, 0.14, 1.0),
+	Color(1.0, 0.56, 0.10, 1.0),
+	Color(0.95, 0.92, 0.82, 1.0),
+]
+
 const GLOBAL_AABB: AABB = AABB(Vector3(-5000.0, -5000.0, -5000.0), Vector3(10000.0, 10000.0, 10000.0))
 
 var _initialized: bool = false
@@ -427,6 +454,112 @@ func emit_confetti(pos: Vector3, count: int = 16) -> void:
 		var v := Vector3((randf() - 0.5) * 8.0, 3.8 + randf() * 6.5, (randf() - 0.5) * 8.0)
 		var col := CONFETTI_COLORS[randi() % CONFETTI_COLORS.size()]
 		_alloc_slot(p, v, 0.9 + randf() * 0.7, 10.5, 0.48 + randf() * 0.42, 1.0, col)
+
+
+func emit_booster_burst(
+	pos: Vector3,
+	forward: Vector3,
+	right: Vector3,
+	up: Vector3,
+	vel: Vector3 = Vector3.ZERO,
+	intensity: float = 1.0
+) -> void:
+	_ensure_initialized()
+	var fwd := forward.normalized() if forward.length_squared() > 1e-6 else Vector3.FORWARD
+	var rgt := right.normalized() if right.length_squared() > 1e-6 else Vector3.RIGHT
+	var up_n := up.normalized() if up.length_squared() > 1e-6 else Vector3.UP
+	var pwr := clampf(intensity, 0.4, 1.8)
+	var base_v := vel * 0.25
+
+	var streak_count := _scaled_count(mini(22, maxi(8, roundi(14.0 * pwr))))
+	for i in range(streak_count):
+		var side_spread := (randf() - 0.5) * 1.15
+		var height_spread := 0.14 + randf() * 0.48
+		var p := pos - fwd * (0.45 + randf() * 0.35) + rgt * side_spread + up_n * height_spread
+		var back_spd := (10.0 + randf() * 11.5) * pwr
+		var out_spd := side_spread * (2.6 + randf() * 2.2)
+		var v := base_v - fwd * back_spd + rgt * out_spd + up_n * (0.6 + randf() * 1.6)
+		var col := BOOSTER_COLORS[randi() % BOOSTER_COLORS.size()]
+		_alloc_additive(p, v, 0.20 + randf() * 0.16, 0.8, 0.24 + randf() * 0.18, 5.2, col)
+
+	var spark_count := _scaled_count(mini(10, maxi(4, roundi(6.0 * pwr))))
+	for i in range(spark_count):
+		var side_sign := -1.0 if (i % 2 == 0) else 1.0
+		var p := pos - fwd * 0.55 + rgt * (side_sign * (0.28 + randf() * 0.22)) + up_n * (0.16 + randf() * 0.18)
+		var v := base_v - fwd * ((7.5 + randf() * 7.0) * pwr) + rgt * (side_sign * (2.0 + randf() * 3.0)) + up_n * (1.8 + randf() * 3.2)
+		var col := SPARK_COLORS[randi() % SPARK_COLORS.size()]
+		_alloc_additive(p, v, 0.22 + randf() * 0.14, 10.5, 0.26 + randf() * 0.16, 3.8, col)
+
+
+func emit_oil_spray(
+	pos: Vector3,
+	forward: Vector3,
+	right: Vector3,
+	up: Vector3,
+	vel: Vector3 = Vector3.ZERO,
+	intensity: float = 1.0
+) -> void:
+	_ensure_initialized()
+	var fwd := forward.normalized() if forward.length_squared() > 1e-6 else Vector3.FORWARD
+	var rgt := right.normalized() if right.length_squared() > 1e-6 else Vector3.RIGHT
+	var up_n := up.normalized() if up.length_squared() > 1e-6 else Vector3.UP
+	var pwr := clampf(intensity, 0.4, 1.8)
+	var base_v := vel * 0.28
+
+	var drops_per_wheel := _scaled_count(mini(8, maxi(3, roundi(5.0 * pwr))))
+	var puffs_per_wheel := _scaled_count(1 if pwr < 0.9 else 2)
+	for side_val in [-1.0, 1.0]:
+		var side_sign: float = float(side_val)
+		var wheel_p: Vector3 = pos - fwd * 0.42 + rgt * (side_sign * 0.34) + up_n * 0.12
+		for i in range(drops_per_wheel):
+			var p := wheel_p + rgt * ((randf() - 0.5) * 0.14) - fwd * (randf() * 0.18)
+			var back_spd := (2.6 + randf() * 4.4) * pwr
+			var out_spd := side_sign * (1.4 + randf() * 2.8) * pwr
+			var v := base_v - fwd * back_spd + rgt * out_spd + up_n * (2.8 + randf() * 4.2) * pwr
+			var col := OIL_DROPLET_COLORS[randi() % OIL_DROPLET_COLORS.size()]
+			_alloc_slot(p, v, 0.36 + randf() * 0.28, 14.5, 0.42 + randf() * 0.34, 1.35, col)
+
+		for i in range(puffs_per_wheel):
+			var p := wheel_p + Vector3((randf() - 0.5) * 0.14, 0.04, (randf() - 0.5) * 0.14)
+			var v := vel * 0.16 - fwd * (0.8 + randf() * 1.4) + rgt * (side_sign * (0.5 + randf() * 0.9)) + up_n * (0.7 + randf() * 0.9)
+			var m_col := OIL_MIST_COLORS[randi() % OIL_MIST_COLORS.size()]
+			m_col.a = clampf(m_col.a * (0.7 + 0.3 * pwr), 0.18, 0.58)
+			_alloc_soft(p, v, 0.44 + randf() * 0.24, -0.25, (0.45 + randf() * 0.25) * pwr, 2.8, m_col)
+
+
+func emit_sweeper_hit(
+	pos: Vector3,
+	normal: Vector3 = Vector3.UP,
+	vel: Vector3 = Vector3.ZERO,
+	intensity: float = 1.0
+) -> void:
+	_ensure_initialized()
+	var nrm := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.UP
+	var ref_axis := Vector3.UP if absf(nrm.y) < 0.92 else Vector3.RIGHT
+	var tangent := nrm.cross(ref_axis).normalized()
+	var bitangent := tangent.cross(nrm).normalized()
+	var pwr := clampf(intensity, 0.4, 1.8)
+	var base_v := vel * 0.38
+
+	var spark_count := _scaled_count(mini(18, maxi(6, roundi(12.0 * pwr))))
+	for i in range(spark_count):
+		var spread_a := (randf() - 0.5) * 2.0
+		var spread_b := (randf() - 0.5) * 2.0
+		var p := pos + nrm * 0.16 + tangent * (spread_a * 0.16) + bitangent * (spread_b * 0.16)
+		var kick := (4.2 + randf() * 6.4) * pwr
+		var v := base_v + nrm * kick + tangent * (spread_a * 4.4) + bitangent * (spread_b * 3.6) + Vector3.UP * (1.8 + randf() * 2.8)
+		var col := SPARK_COLORS[randi() % SPARK_COLORS.size()]
+		_alloc_additive(p, v, 0.20 + randf() * 0.18, 13.8, 0.32 + randf() * 0.24, 4.0, col)
+
+	var chip_count := _scaled_count(mini(12, maxi(4, roundi(7.0 * pwr))))
+	for i in range(chip_count):
+		var spread_a := (randf() - 0.5) * 2.0
+		var spread_b := (randf() - 0.5) * 2.0
+		var p := pos + nrm * 0.18 + tangent * (spread_a * 0.18) + bitangent * (spread_b * 0.18)
+		var kick := (3.2 + randf() * 5.2) * pwr
+		var v := base_v + nrm * kick + tangent * (spread_a * 4.2) + bitangent * (spread_b * 3.4) + Vector3.UP * (2.6 + randf() * 4.4)
+		var col := SWEEPER_CHIP_COLORS[randi() % SWEEPER_CHIP_COLORS.size()]
+		_alloc_slot(p, v, 0.48 + randf() * 0.38, 15.0, 0.46 + randf() * 0.32, 1.15, col)
 
 
 func step(dt: float) -> void:

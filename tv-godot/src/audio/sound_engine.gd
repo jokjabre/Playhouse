@@ -455,6 +455,24 @@ func play_finish_fanfare(won: bool = true) -> void:
 	_play_one_shot(key, 0.55, 1.0)
 
 
+func play_booster_whoosh(intensity: float = 1.0) -> void:
+	var clamped: float = clampf(intensity, 0.4, 1.5)
+	var t: float = (clamped - 0.4) / 1.1
+	_play_one_shot(SoundPackRegistry.CLIP_BOOSTER_WHOOSH, 0.56 * clamped, lerpf(0.95, 1.14, t))
+
+
+func play_oil_skid(intensity: float = 1.0) -> void:
+	var clamped: float = clampf(intensity, 0.4, 1.5)
+	var t: float = (clamped - 0.4) / 1.1
+	_play_one_shot(SoundPackRegistry.CLIP_OIL_SKID, 0.48 * clamped, lerpf(0.92, 1.10, t))
+
+
+func play_sweeper_bonk(intensity: float = 1.0) -> void:
+	var clamped: float = clampf(intensity, 0.4, 1.5)
+	var t: float = (clamped - 0.4) / 1.1
+	_play_one_shot(SoundPackRegistry.CLIP_SWEEPER_BONK, 0.58 * clamped, lerpf(0.90, 1.12, t))
+
+
 func _play_one_shot(clip_key: String, gain: float, pitch: float) -> void:
 	if _muted or _paused:
 		return

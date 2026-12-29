@@ -22,6 +22,9 @@ const CLIP_COUNTDOWN_TICK: String = "countdown_tick"
 const CLIP_COUNTDOWN_GO: String = "countdown_go"
 const CLIP_FANFARE_WIN: String = "fanfare_win"
 const CLIP_FANFARE_LOSE: String = "fanfare_lose"
+const CLIP_BOOSTER_WHOOSH: String = "booster_whoosh"
+const CLIP_OIL_SKID: String = "oil_skid"
+const CLIP_SWEEPER_BONK: String = "sweeper_bonk"
 
 const LOOPING_CLIP_KEYS: Array[String] = [
 	CLIP_ROLLING,
@@ -46,6 +49,9 @@ const ALL_CLIP_KEYS: Array[String] = [
 	CLIP_COUNTDOWN_GO,
 	CLIP_FANFARE_WIN,
 	CLIP_FANFARE_LOSE,
+	CLIP_BOOSTER_WHOOSH,
+	CLIP_OIL_SKID,
+	CLIP_SWEEPER_BONK,
 ]
 
 static var _cached_banks: Dictionary = {}
@@ -277,6 +283,9 @@ static func _ensure_clip_bakers() -> void:
 		CLIP_COUNTDOWN_GO: func(_spec: Dictionary) -> AudioStreamWAV: return _bake_countdown_sfx(true),
 		CLIP_FANFARE_WIN: func(_spec: Dictionary) -> AudioStreamWAV: return _bake_fanfare_sfx(true),
 		CLIP_FANFARE_LOSE: func(_spec: Dictionary) -> AudioStreamWAV: return _bake_fanfare_sfx(false),
+		CLIP_BOOSTER_WHOOSH: func(spec: Dictionary) -> AudioStreamWAV: return _bake_booster_whoosh_sfx(spec),
+		CLIP_OIL_SKID: func(spec: Dictionary) -> AudioStreamWAV: return _bake_oil_skid_sfx(spec),
+		CLIP_SWEEPER_BONK: func(spec: Dictionary) -> AudioStreamWAV: return _bake_sweeper_bonk_sfx(spec),
 	}
 
 
@@ -641,6 +650,146 @@ static func _bake_fanfare_sfx(won: bool) -> AudioStreamWAV:
 	return _encode_wav(buf, false, 0.78)
 
 
+static func _bake_booster_whoosh_sfx(spec: Dictionary) -> AudioStreamWAV:
+	var dur: float = 0.42
+	var n: int = int(roundf(dur * float(MIX_RATE)))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+
+	var rng := DeterministicRng.new(7307)
+	var pack_id: String = String(spec["id"])
+	var is_real: bool = pack_id == "real-cars"
+	var is_metal: bool = pack_id == "diecast-metal"
+
+	var f_start: float = 280.0 if is_real else (520.0 if is_metal else 460.0)
+	var f_end: float = 1080.0 if is_real else (1820.0 if is_metal else 1480.0)
+	var harm_ratio: float = 2.02 if is_real else (2.48 if is_metal else 1.98)
+	var noise_fc_lo: float = 420.0 if is_real else (780.0 if is_metal else 680.0)
+	var noise_fc_hi: float = 1650.0 if is_real else (2850.0 if is_metal else 2400.0)
+	var sub_gain: float = 0.34 if is_real else (0.12 if is_metal else 0.16)
+
+	var phase_a: float = 0.0
+	var phase_b: float = 0.0
+	var phase_sub: float = 0.0
+	var hp: float = 0.0
+	var hp_prev: float = 0.0
+	var lp: float = 0.0
+
+	for i in range(n):
+		var t: float = float(i) / float(MIX_RATE)
+		var u: float = t / dur
+		var sweep_u: float = 1.0 - (1.0 - u) * (1.0 - u)
+
+		# Motorized twin-wheel spin-up whine sweeping upward.
+		var freq: float = lerpf(f_start, f_end, sweep_u)
+		phase_a = fposmod(phase_a + freq / float(MIX_RATE), 1.0)
+		phase_b = fposmod(phase_b + (freq * harm_ratio) / float(MIX_RATE), 1.0)
+		phase_sub = fposmod(phase_sub + lerpf(110.0, 210.0, u) / float(MIX_RATE), 1.0)
+		var whir_env: float = sin(clampf(u * 1.15, 0.0, 1.0) * PI) * exp(-t * 2.4)
+		var whir: float = (sin(phase_a * TAU) * 0.56 + sin(phase_b * TAU) * (0.28 if is_metal else 0.20)) * whir_env
+		var punch: float = sin(phase_sub * TAU) * exp(-t * 8.5) * sub_gain
+
+		# Punchy air/launch whoosh tail.
+		var white: float = rng.next_float() * 2.0 - 1.0
+		hp = 0.86 * (hp + white - hp_prev)
+		hp_prev = white
+		var fc: float = lerpf(noise_fc_lo, noise_fc_hi, clampf(u * 1.35, 0.0, 1.0)) * lerpf(1.0, 0.55, maxf(0.0, u - 0.45) / 0.55)
+		var alpha: float = 1.0 - exp(-TAU * fc / float(MIX_RATE))
+		lp += (hp - lp) * alpha
+		var whoosh_env: float = minf(1.0, u * 4.5) * exp(-maxf(0.0, t - 0.08) * 5.2)
+		buf[i] = whir + punch + lp * whoosh_env * 0.85
+
+	_apply_oneshot_envelope(buf, 0.005, 0.06)
+	return _encode_wav(buf, false, 0.80)
+
+
+static func _bake_oil_skid_sfx(spec: Dictionary) -> AudioStreamWAV:
+	var dur: float = 0.40
+	var n: int = int(roundf(dur * float(MIX_RATE)))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+
+	var rng := DeterministicRng.new(8419)
+	var style: String = String(spec["scrub_style"])
+	var is_metal: bool = style == "metal"
+	var is_plastic: bool = style == "plastic"
+
+	var chirp_hi: float = 1380.0 if is_metal else (1120.0 if is_plastic else 780.0)
+	var chirp_lo: float = 920.0 if is_metal else (760.0 if is_plastic else 490.0)
+	var hiss_fc_hi: float = 2750.0 if is_metal else (2100.0 if is_plastic else 1650.0)
+	var hiss_fc_lo: float = 1450.0 if is_metal else (1150.0 if is_plastic else 880.0)
+	var wobble_hz: float = 21.0 if is_metal else (17.0 if is_plastic else 13.0)
+
+	var phase: float = 0.0
+	var hp: float = 0.0
+	var hp_prev: float = 0.0
+	var lp: float = 0.0
+
+	for i in range(n):
+		var t: float = float(i) / float(MIX_RATE)
+		var u: float = t / dur
+
+		# Slippery resonant chirp with slight wet pitch wobble.
+		var wobble: float = sin(t * TAU * wobble_hz) * 55.0
+		var chirp_freq: float = maxf(180.0, lerpf(chirp_hi, chirp_lo, u) + wobble)
+		phase = fposmod(phase + chirp_freq / float(MIX_RATE), 1.0)
+		var chirp_env: float = minf(1.0, t * 40.0) * exp(-t * 5.6)
+		var chirp: float = (sin(phase * TAU) * 0.62 + sin(phase * 2.0 * TAU) * 0.24) * chirp_env
+
+		# High-passed wet hiss / wax slosh decay.
+		var white: float = rng.next_float() * 2.0 - 1.0
+		hp = 0.89 * (hp + white - hp_prev)
+		hp_prev = white
+		var fc: float = lerpf(hiss_fc_hi, hiss_fc_lo, u)
+		var alpha: float = 1.0 - exp(-TAU * fc / float(MIX_RATE))
+		lp += (hp - lp) * alpha
+		var slosh_lfo: float = 0.72 + 0.28 * sin(t * TAU * 9.5)
+		var hiss_env: float = exp(-t * 4.4) * slosh_lfo
+		buf[i] = chirp * (0.48 if is_plastic else 0.42) + lp * hiss_env * 0.76
+
+	_apply_oneshot_envelope(buf, 0.006, 0.07)
+	return _encode_wav(buf, false, 0.74)
+
+
+static func _bake_sweeper_bonk_sfx(spec: Dictionary) -> AudioStreamWAV:
+	var dur: float = 0.28
+	var n: int = int(roundf(dur * float(MIX_RATE)))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+
+	var rng := DeterministicRng.new(9533)
+	var style: String = String(spec["landing_style"])
+	var is_plastic: bool = style == "plastic"
+	var is_metal: bool = style == "metal"
+
+	var f_hi: float = 340.0 if is_plastic else (260.0 if is_metal else 195.0)
+	var f_lo: float = 115.0 if is_plastic else (110.0 if is_metal else 58.0)
+	var body_decay: float = 19.0 if is_plastic else (14.0 if is_metal else 15.0)
+	var phase: float = 0.0
+
+	for i in range(n):
+		var t: float = float(i) / float(MIX_RATE)
+		var drop_u: float = clampf(t * 14.0, 0.0, 1.0)
+		var body_freq: float = lerpf(f_hi, f_lo, drop_u)
+		phase = fposmod(phase + body_freq / float(MIX_RATE), 1.0)
+		var body: float = sin(phase * TAU) * exp(-t * body_decay) * 0.78
+
+		var white: float = rng.next_float() * 2.0 - 1.0
+		var click: float = white * exp(-t * 135.0) * 0.34
+		var detail: float = 0.0
+		if is_plastic:
+			detail = sin(TAU * 680.0 * t) * exp(-t * 48.0) * 0.38 + sin(TAU * 1240.0 * t) * exp(-t * 82.0) * 0.18
+		elif is_metal:
+			detail = sin(TAU * 740.0 * t) * exp(-t * 24.0) * 0.34 + sin(TAU * 1560.0 * t) * exp(-t * 34.0) * 0.24
+		else:
+			detail = sin(TAU * 320.0 * t) * exp(-t * 36.0) * 0.30 + white * exp(-t * 52.0) * 0.18
+
+		buf[i] = body + detail + click
+
+	_apply_oneshot_envelope(buf, 0.002, 0.045)
+	return _encode_wav(buf, false, 0.86)
+
+
 static func _crossfade_loop_overlap(buf: PackedFloat32Array, loop_len: int, overlap: int) -> void:
 	if overlap <= 0 or buf.size() < loop_len + overlap:
 		return
@@ -678,7 +827,10 @@ static func _encode_wav(samples: PackedFloat32Array, loop_enabled: bool, norm_pe
 	var n: int = samples.size()
 	var peak: float = 0.0001
 	for i in range(n):
-		var av: float = absf(samples[i])
+		var raw: float = samples[i]
+		if not is_finite(raw):
+			continue
+		var av: float = absf(raw)
 		if av > peak:
 			peak = av
 
@@ -686,7 +838,9 @@ static func _encode_wav(samples: PackedFloat32Array, loop_enabled: bool, norm_pe
 	var bytes := PackedByteArray()
 	bytes.resize(n * 2)
 	for i in range(n):
-		var s: float = clampf(samples[i] * gain, -1.0, 1.0)
+		var raw: float = samples[i]
+		var safe: float = raw if is_finite(raw) else 0.0
+		var s: float = clampf(safe * gain, -1.0, 1.0)
 		var pcm16: int = int(clampf(s * 32767.0, -32768.0, 32767.0))
 		bytes.encode_s16(i * 2, pcm16)
 
