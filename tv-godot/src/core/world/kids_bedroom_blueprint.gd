@@ -100,6 +100,7 @@ static func create_floor_pad() -> LocationBlueprint.FinalePadSlot:
 static func create() -> LocationBlueprint.LocationSpatialBlueprint:
 	var bp := LocationBlueprint.LocationSpatialBlueprint.new()
 	bp.location_id = LOCATION_ID
+	bp.support_style = "indoor-blocks"
 	bp.is_enclosed = true
 	bp.capabilities = PackedStringArray(["indoor", "ceiling", "aperture-lit", "under-obstacle", "collector-shelf"])
 	bp.world_bounds = AABB(ROOM_MIN, ROOM_SIZE)

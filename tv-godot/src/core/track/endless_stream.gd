@@ -418,6 +418,7 @@ static func create_initial_endless_course(
 	sc.supports_loops = supports_loops
 	sc.supports_gaps = supports_gaps
 	sc.supports_hazards = supports_hazards
+	sc.supported_hazards = track_meta.supported_hazards.duplicate() if track_meta != null else PackedStringArray()
 	sc.max_bank_deg = max_bank_deg
 	if custom_track != null:
 		var ct := SceneTypes.CustomTrackData.new()
@@ -546,7 +547,10 @@ static func append_endless_chunk(course: SimTypes.TrackCourseData) -> SimTypes.T
 			chunk_seed,
 			false,
 			chunk_hazard_start_protect,
-			cursor.s - 6.0
+			cursor.s - 6.0,
+			-1.0,
+			0.0,
+			sc.supported_hazards
 		)
 
 	sc.pos = cursor.pos

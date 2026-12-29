@@ -6,6 +6,7 @@ class_name OverSeaBlueprint extends RefCounted
 static func create() -> LocationBlueprint.LocationSpatialBlueprint:
 	var bp := LocationBlueprint.LocationSpatialBlueprint.new()
 	bp.location_id = "over-sea"
+	bp.support_style = "marine-pier"
 	bp.is_enclosed = false
 	bp.capabilities = PackedStringArray(["open-water", "sky-open", "outdoor", "unbounded"])
 	bp.world_bounds = AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 400.0, 2400.0))

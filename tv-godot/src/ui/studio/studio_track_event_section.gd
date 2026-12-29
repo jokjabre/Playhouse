@@ -218,6 +218,13 @@ func _sync_custom_track_controls() -> void:
 		var cw_v: float = clampf(float(_scene.car_width_meters), 0.45, 1.80)
 		_car_width_slider.set_value_silent(cw_v)
 		_car_width_slider.val_label.text = "%.2fm" % cw_v
+	var tt_meta: SceneCatalogLoader.TrackTypeMeta = _catalog.get_track_type(_scene.track_type_id) if _catalog != null else null
+	var supports_hole: bool = tt_meta == null or tt_meta.supports_hazard(BigHoleHazard.HOLE_KIND)
+	var supports_broken: bool = (
+		tt_meta == null
+		or tt_meta.supports_hazard(BrokenSideHazard.LEFT_KIND)
+		or tt_meta.supports_hazard(BrokenSideHazard.RIGHT_KIND)
+	)
 	for spec in TRACK_PIECE_SLIDERS:
 		var key: String = str(spec["key"])
 		var row := _piece_sliders.get(key, null) as ToyboxWidgets.ToySliderRow
@@ -225,6 +232,13 @@ func _sync_custom_track_controls() -> void:
 			var val: float = float(ct.get(key, 4))
 			row.set_value_silent(val)
 			row.val_label.text = "%d" % int(round(val))
+			var enabled: bool = true
+			if key == "holes":
+				enabled = supports_hole
+			elif key == "brokenTrack":
+				enabled = supports_broken
+			row.visible = enabled
+			row.slider.editable = enabled
 	if _length_slider != null:
 		var len_v: float = float(_scene.custom_track.length_meters)
 		_length_slider.set_value_silent(len_v)
@@ -239,12 +253,15 @@ func _rebuild_track_config() -> void:
 	if tt_meta == null or tt_meta.tunables.is_empty():
 		_track_config_box.add_child(StudioAccordion.make_sub_label("No extra track-type options."))
 		return
+	var is_clear: bool = bool(_scene.track_config.get("clearTrack", false))
 	for raw_t in tt_meta.tunables:
 		if not (raw_t is Dictionary):
 			continue
 		var t := raw_t as Dictionary
 		var key: String = str(t.get("key", "")).strip_edges()
 		if key.is_empty():
+			continue
+		if key == "trackOpacity" and not is_clear:
 			continue
 		var t_type: String = str(t.get("type", "float")).strip_edges().to_lower()
 		var builder: Callable = _tunable_builders.get(t_type, Callable())
@@ -535,6 +552,10 @@ func _on_config_edited(key: String, value: Variant, target_kind: String) -> void
 	if target_kind == "track":
 		next.track_config[key] = value
 		_scene = next
+		if key == "clearTrack":
+			_syncing = true
+			_rebuild_track_config()
+			_syncing = false
 		scene_edited.emit(next, false)
 		return
 	if target_kind == "rule":

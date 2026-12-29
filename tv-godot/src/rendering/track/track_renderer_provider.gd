@@ -188,5 +188,17 @@ func get_safety_barrier_material(_opaque_bars_only: bool) -> Material:
 	return null
 
 
+func notify_barrier_impact(_world_pos: Vector3, _side_sign: float, _intensity: float) -> void:
+	pass
+
+
+func step_barrier_effects(_dt: float) -> void:
+	pass
+
+
+func uses_barrier_posts() -> bool:
+	return true
+
+
 func dispose() -> void:
 	pass

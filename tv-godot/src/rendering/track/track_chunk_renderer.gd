@@ -573,7 +573,7 @@ func apply_visuals(
 			for rec in _chunk_records:
 				_ensure_chunk_fence(rec)
 		else:
-			if _prop_layers.has(FENCE_POST_LAYER_ID):
+			if _active_provider.uses_barrier_posts() and _prop_layers.has(FENCE_POST_LAYER_ID):
 				_prop_layers[FENCE_POST_LAYER_ID].clear()
 			for rec in _chunk_records:
 				_release_fence_inst(rec)
@@ -592,6 +592,16 @@ func set_start_countdown_state(lit_count: int, all_green: bool = false) -> void:
 		mm.set_instance_color(i, col)
 
 
+func notify_barrier_impact(world_pos: Vector3, side_sign: float, intensity: float) -> void:
+	if _active_provider != null:
+		_active_provider.notify_barrier_impact(world_pos, side_sign, intensity)
+
+
+func step_barrier_effects(dt: float) -> void:
+	if _active_provider != null:
+		_active_provider.step_barrier_effects(maxf(0.0, dt))
+
+
 func update_visuals(dt: float, _sim_scale: float = 1.0) -> void:
 	if _active_provider == null:
 		return
@@ -600,6 +610,7 @@ func update_visuals(dt: float, _sim_scale: float = 1.0) -> void:
 	var safe_dt: float = maxf(0.0, dt)
 	_elapsed += safe_dt
 	_active_provider.update_animated(_elapsed)
+	_active_provider.step_barrier_effects(safe_dt)
 
 
 func _clear_course_chunks() -> void:
@@ -953,7 +964,7 @@ func _ensure_chunk_fence(rec: _ChunkRecord) -> void:
 	rec.fence_built = true
 	rec.fence_built_opaque = _fence_opaque_mode
 	_upload_chunk_fence_mesh(rec, fence_res)
-	if _prop_layers.has(FENCE_POST_LAYER_ID):
+	if _active_provider.uses_barrier_posts() and _prop_layers.has(FENCE_POST_LAYER_ID):
 		var posts_layer := _prop_layers[FENCE_POST_LAYER_ID]
 		posts_layer.remove_chunk(rec.chunk_id)
 		posts_layer.add_instances(rec.chunk_id, fence_res.post_transforms)

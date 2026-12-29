@@ -115,6 +115,7 @@ export interface TrackTypeMeta {
   subtitle: string;
   badge: string;
   traits: string[];
+  supportedHazards: string[];
   allowedTopologies?: FilterExpr;
   allowedTrackStyles?: FilterExpr;
   allowedWidths?: FilterExpr;

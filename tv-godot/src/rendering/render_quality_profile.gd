@@ -80,6 +80,11 @@ var glow_enabled: bool = true
 var clearcoat_enabled: bool = true
 var rich_shading_enabled: bool = false
 var force_opaque_track: bool = false
+var ibl_enabled: bool = false
+var cascaded_shadows_enabled: bool = false
+var ssao_enabled: bool = false
+var pbr_track_enabled: bool = false
+var pbr_cars_enabled: bool = false
 ## Generic 0..3 environment shader/decor detail level (0=fast, 1=balanced, 2=full, 3=ultra).
 var env_detail_level: int = 2
 var particle_budget_scale: float = 1.0
@@ -119,6 +124,9 @@ static func for_level(
 	var is_sw_gpu: bool = is_software_renderer(adapter_lower)
 	var disable_msaa_std: bool = is_mobile_tv or is_gl_compat or is_sw_gpu
 
+	var can_use_pbr: bool = not is_sw_gpu
+	var can_use_csm: bool = not is_gl_compat and not (is_mobile_tv and is_low_end_tv_hardware(adapter_lower))
+
 	if clamped == LEVEL_ULTRA:
 		p.tier_name = TIER_ULTRA
 		p.render_scale = 1.0 if is_mobile_tv else 1.25
@@ -131,6 +139,11 @@ static func for_level(
 		p.clearcoat_enabled = true
 		p.rich_shading_enabled = true
 		p.force_opaque_track = false
+		p.ibl_enabled = can_use_pbr
+		p.cascaded_shadows_enabled = can_use_csm
+		p.ssao_enabled = not is_gl_compat
+		p.pbr_track_enabled = can_use_pbr
+		p.pbr_cars_enabled = can_use_pbr
 		p.env_detail_level = 3
 		p.particle_budget_scale = 1.0
 		p.audio_max_frames_per_tick = 1024
@@ -146,6 +159,11 @@ static func for_level(
 		p.clearcoat_enabled = not is_mobile_tv
 		p.rich_shading_enabled = not is_mobile_tv
 		p.force_opaque_track = false
+		p.ibl_enabled = can_use_pbr
+		p.cascaded_shadows_enabled = can_use_csm
+		p.ssao_enabled = false
+		p.pbr_track_enabled = can_use_pbr
+		p.pbr_cars_enabled = can_use_pbr
 		p.env_detail_level = 1 if is_mobile_tv else 2
 		p.particle_budget_scale = 0.85 if is_mobile_tv else 1.0
 		p.audio_max_frames_per_tick = 768 if is_mobile_tv else 1024
@@ -161,6 +179,11 @@ static func for_level(
 		p.clearcoat_enabled = false
 		p.rich_shading_enabled = false
 		p.force_opaque_track = false
+		p.ibl_enabled = can_use_pbr
+		p.cascaded_shadows_enabled = false
+		p.ssao_enabled = false
+		p.pbr_track_enabled = can_use_pbr
+		p.pbr_cars_enabled = can_use_pbr
 		p.env_detail_level = 1
 		p.particle_budget_scale = 0.72
 		p.audio_max_frames_per_tick = 640
@@ -176,6 +199,11 @@ static func for_level(
 		p.clearcoat_enabled = false
 		p.rich_shading_enabled = false
 		p.force_opaque_track = true
+		p.ibl_enabled = false
+		p.cascaded_shadows_enabled = false
+		p.ssao_enabled = false
+		p.pbr_track_enabled = false
+		p.pbr_cars_enabled = false
 		p.env_detail_level = 0
 		p.particle_budget_scale = 0.52
 		p.audio_max_frames_per_tick = 512
@@ -191,6 +219,11 @@ static func for_level(
 		p.clearcoat_enabled = false
 		p.rich_shading_enabled = false
 		p.force_opaque_track = true
+		p.ibl_enabled = false
+		p.cascaded_shadows_enabled = false
+		p.ssao_enabled = false
+		p.pbr_track_enabled = false
+		p.pbr_cars_enabled = false
 		p.env_detail_level = 0
 		p.particle_budget_scale = 0.35
 		p.audio_max_frames_per_tick = 448

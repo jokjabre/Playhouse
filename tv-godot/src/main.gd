@@ -113,7 +113,7 @@ func _process(delta: float) -> void:
 	var t2_us: int = Time.get_ticks_usec() if profiling else 0
 
 	if not paused:
-		_sim_fx.process_simulation_events(visual_dt, _director, _sound_engine, _particle_pool, _environment)
+		_sim_fx.process_simulation_events(visual_dt, _director, _sound_engine, _particle_pool, _environment, _track_renderer)
 	if not paused or entering_pause:
 		_sim_fx.update_audio_continuous(visual_dt, _director, _sound_engine)
 	if profiling:
@@ -360,7 +360,7 @@ func step_simulation_for_preview(dt: float = 1.0 / 60.0) -> void:
 	_visual_elapsed += visual_dt
 	_update_visual_world(visual_dt, pose)
 	if not _director.is_paused:
-		_sim_fx.process_simulation_events(visual_dt, _director, _sound_engine, _particle_pool, _environment)
+		_sim_fx.process_simulation_events(visual_dt, _director, _sound_engine, _particle_pool, _environment, _track_renderer)
 
 
 func set_lighting_for_preview(mode: String) -> void:

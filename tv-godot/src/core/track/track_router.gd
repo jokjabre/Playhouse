@@ -236,6 +236,7 @@ static func build_routed_course(
 			0.0,
 			car_w_m
 		)
+		var allowed_hazards: PackedStringArray = track_meta.supported_hazards if track_meta != null else PackedStringArray()
 		TrackHazards.apply_hazards(
 			course,
 			0,
@@ -244,7 +245,10 @@ static func build_routed_course(
 			p_seed,
 			false,
 			start_gate_s + 65.0,
-			total_len - 22.0
+			total_len - 22.0,
+			-1.0,
+			0.0,
+			allowed_hazards
 		)
 	if endcap != null:
 		TrackGeometry.apply_end_width_flare(course, endcap.end_width_multiplier, endcap.flare_length)

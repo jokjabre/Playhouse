@@ -83,6 +83,21 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var overhang_timer: float = 0.0
 	var hazard_airborne: bool = false
 
+	# AI driver personality & tactical state (zero-GC flat scalars)
+	var ai_preferred_line: float = 0.0 # normalized -1.0..+1.0 lane bias
+	var ai_aggression: float = 0.5 # 0.0..1.0
+	var ai_pace_phase: float = 0.0 # radians 0..TAU
+	var ai_pace_freq: float = 0.25 # rad/sec
+	var ai_overtake_side: int = 0 # -1=left, 0=none, +1=right
+	var ai_overtake_commit_timer: float = 0.0
+
+	# Dynamic vehicle visual state (zero-GC flat scalars, populated in TrackPhysics)
+	var steer_visual_angle: float = 0.0 # smoothed radians (-0.45..+0.45)
+	var brake_intensity: float = 0.0 # 0.0..1.0 smoothed from input.brake
+	var throttle_intensity: float = 0.0 # 0.0..1.0
+	var slip_intensity: float = 0.0 # 0.0..1.0 derived from lateral velocity / cornering slip
+	var wall_scrub_side: int = 0 # -1=left rail, 0=none, +1=right rail
+
 	# F4 3-Tier Finale System state (zero-GC flat fields)
 	var crossed_finale: bool = false
 	var finale_slot_index: int = -1
@@ -240,6 +255,10 @@ static func create_starting_grid(
 			racer.ai_skill = 0.90 + local_rng.next_float() * 0.10
 		else:
 			racer.ai_skill = 0.93 + float(slot % 3) * 0.035
+		racer.ai_preferred_line = lerpf(-0.65, 0.65, local_rng.next_float())
+		racer.ai_aggression = local_rng.next_float()
+		racer.ai_pace_phase = local_rng.next_float() * TAU
+		racer.ai_pace_freq = lerpf(0.16, 0.36, local_rng.next_float())
 		racer.ai_lane_timer = 0.6 + float(slot) * 0.25
 
 		racers.append(racer)

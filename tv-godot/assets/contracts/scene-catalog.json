@@ -152,6 +152,7 @@
         "supports-tinting",
         "supports-clear"
       ],
+      "supportedHazards": ["hole", "broken_left", "broken_right"],
       "allowedTopologies": "any",
       "allowedTrackStyles": "any",
       "allowedWidths": "any",
@@ -162,12 +163,12 @@
       "ceilingHeightMeters": 0.0,
       "autoCameraBias": {},
       "defaultTrackConfig": {
-        "clearTrack": true,
+        "clearTrack": false,
         "trackOpacity": 0.42,
         "trackColor": "#E87A3E"
       },
       "tunables": [
-        { "key": "clearTrack", "label": "Clear Plastic", "type": "bool", "default": true },
+        { "key": "clearTrack", "label": "Clear Plastic", "type": "bool", "default": false },
         {
           "key": "trackOpacity",
           "label": "Track Opacity",

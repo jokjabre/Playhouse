@@ -297,6 +297,7 @@ class FinalePadSlot extends RefCounted:
 
 class LocationSpatialBlueprint extends RefCounted:
 	var location_id: String = "over-sea"
+	var support_style: String = "default"
 	var is_enclosed: bool = false
 	var capabilities: PackedStringArray = PackedStringArray()
 	var world_bounds: AABB = AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 400.0, 2400.0))

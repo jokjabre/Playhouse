@@ -15,6 +15,10 @@ func _init(p_is_left: bool = true) -> void:
 	soft_pad = 1.05
 
 
+func get_archetype() -> String:
+	return "open_edge"
+
+
 func is_cutout() -> bool:
 	return true
 

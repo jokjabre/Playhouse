@@ -173,6 +173,7 @@ static func build_circuit(
 			avoid_spur_r,
 			car_w_m
 		)
+		var allowed_hazards: PackedStringArray = track_meta.supported_hazards if track_meta != null else PackedStringArray()
 		TrackHazards.apply_hazards(
 			course,
 			0,
@@ -183,7 +184,8 @@ static func build_circuit(
 			gate_s + 65.0,
 			total_len - 24.0,
 			avoid_spur_s,
-			avoid_spur_r
+			avoid_spur_r,
+			allowed_hazards
 		)
 
 	course.chunks = TrackGeometry.build_course_chunks(course)

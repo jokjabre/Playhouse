@@ -114,3 +114,7 @@ For `contracts/` parity and preserving unknown JSON fields, see
 - In GDScript 4.4, annotate variables explicitly whenever initializing
   with a conditional expression that can return `null`
   (avoid `var x := obj.method() if obj != null else null`).
+- Do not store anonymous GDScript lambdas in `static var` registries or
+  dictionaries; they can outlive `SceneTree.quit()` and trigger a
+  headless shutdown heap abort. Use static method `Callable`s (e.g.,
+  `Callable(MyClass, &"method_name")`) instead.

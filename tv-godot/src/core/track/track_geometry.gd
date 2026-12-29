@@ -96,6 +96,7 @@ class StreamCursorData extends RefCounted:
 	var supports_loops: bool = true
 	var supports_gaps: bool = true
 	var supports_hazards: bool = true
+	var supported_hazards: PackedStringArray = PackedStringArray()
 	var max_bank_deg: float = 65.0
 	var last_pruned_chunk_ids: PackedInt32Array = PackedInt32Array()
 

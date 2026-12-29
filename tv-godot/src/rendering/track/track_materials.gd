@@ -51,7 +51,7 @@ var safety_barrier_opaque_mat: StandardMaterial3D = null
 var fence_post_mat: Material = null
 var _shared_vcol_prop_mat: ShaderMaterial = null
 
-var _clear_track: bool = true
+var _clear_track: bool = false
 var _shadow_receiving: bool = false
 var _current_lanes: int = 2
 var _last_track_hex: String = ""
@@ -67,7 +67,7 @@ static func derive_visual_lanes(width_meters: float) -> int:
 func _init(
 	lanes: int = 2,
 	track_hex: String = DEFAULT_TRACK_HEX,
-	clear_track: bool = true
+	clear_track: bool = false
 ) -> void:
 	_is_gl_compat_cached = _is_gl_compatibility()
 	_current_lanes = clampi(lanes, 1, 10)

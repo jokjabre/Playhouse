@@ -14,6 +14,10 @@ var clear_pad: float = 0.56
 var soft_pad: float = 1.05
 
 
+func get_archetype() -> String:
+	return "cutout"
+
+
 func is_cutout() -> bool:
 	return true
 

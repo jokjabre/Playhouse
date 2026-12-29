@@ -9,6 +9,7 @@ class_name HazardMeshRegistry extends RefCounted
 ##   "append_details": Callable(acc, run_samples, rg_pool, h, frame_tmp) -> void
 
 static var _handlers: Dictionary = {}
+static var _track_handlers: Dictionary = {}
 static var _initialized: bool = false
 
 
@@ -57,6 +58,37 @@ static func register(
 	}
 
 
+static func register_for_track(
+	track_type_id: String,
+	kind: String,
+	get_opening_span: Callable,
+	append_details: Callable,
+	is_broken_side: bool = false,
+	is_left_broken: bool = false
+) -> void:
+	_ensure_initialized()
+	if track_type_id.is_empty() or kind.is_empty():
+		return
+	if not _track_handlers.has(track_type_id):
+		_track_handlers[track_type_id] = {}
+	var per_track := _track_handlers[track_type_id] as Dictionary
+	per_track[kind] = {
+		"get_opening_span": get_opening_span,
+		"append_details": append_details,
+		"is_broken_side": is_broken_side,
+		"is_left_broken": is_left_broken,
+	}
+
+
 static func get_handler(kind: String) -> Dictionary:
 	_ensure_initialized()
+	return _handlers.get(kind, {})
+
+
+static func get_handler_for_track(track_type_id: String, kind: String) -> Dictionary:
+	_ensure_initialized()
+	if not track_type_id.is_empty() and _track_handlers.has(track_type_id):
+		var per_track := _track_handlers[track_type_id] as Dictionary
+		if per_track.has(kind):
+			return per_track[kind]
 	return _handlers.get(kind, {})

@@ -265,6 +265,7 @@ static func _apply_lateral_and_rail_physics(
 			var wall_bounce_e: float = clampf(0.15 + cfg.bounce_restitution * 0.88, 0.15, 0.85)
 			var is_banked: bool = absf(rail_geo.bank_angle) > 0.05
 			racer.wall_scrub = minf(1.0, impact_lat * 0.35 + 0.12)
+			racer.wall_scrub_side = 1
 			racer.lateral_vel = -impact_lat * wall_bounce_e
 			racer.speed *= maxf(0.88, 1.0 - impact_lat * 0.013)
 			racer.roll_vel -= minf(3.8, impact_lat * 0.55) * rail_rot_scale
@@ -299,6 +300,7 @@ static func _apply_lateral_and_rail_physics(
 			var wall_bounce_e: float = clampf(0.15 + cfg.bounce_restitution * 0.88, 0.15, 0.85)
 			var is_banked: bool = absf(rail_geo.bank_angle) > 0.05
 			racer.wall_scrub = minf(1.0, impact_lat * 0.35 + 0.12)
+			racer.wall_scrub_side = -1
 			racer.lateral_vel = impact_lat * wall_bounce_e
 			racer.speed *= maxf(0.88, 1.0 - impact_lat * 0.013)
 			racer.roll_vel += minf(3.8, impact_lat * 0.55) * rail_rot_scale
@@ -600,6 +602,7 @@ static func step_grid_racer_physics(
 	racer.just_takedown_impact = 0.0
 	racer.just_completed_lap = false
 	racer.wall_scrub = 0.0
+	racer.wall_scrub_side = 0
 	racer.rubber_band_active = false
 
 	if racer.spawn_pop_timer > 0.0:
@@ -945,6 +948,21 @@ static func step_grid_racer_physics(
 			else:
 				WaterSplashFinale.launch_default_splash(racer, course, sc)
 			return
+
+	var steer_target: float = clampf(input.steer, -1.0, 1.0) * 0.45
+	racer.steer_visual_angle = lerpf(racer.steer_visual_angle, steer_target, minf(1.0, dt * 12.0))
+	var brake_target: float = 1.0 if use_brake else 0.0
+	racer.brake_intensity = lerpf(racer.brake_intensity, brake_target, minf(1.0, dt * 14.0))
+	var throttle_target: float = 0.0
+	if not use_brake:
+		if is_expert:
+			throttle_target = clampf(input.throttle, 0.0, 1.0)
+		else:
+			throttle_target = clampf(racer.speed / 24.0, 0.0, 1.0)
+	racer.throttle_intensity = lerpf(racer.throttle_intensity, throttle_target, minf(1.0, dt * 10.0))
+	var lat_ratio: float = clampf(absf(racer.lateral_vel) / maxf(4.0, absf(racer.speed) * 0.35), 0.0, 1.0)
+	var slip_target: float = maxf(racer.drift_intensity, lat_ratio * clampf(racer.speed / 10.0, 0.0, 1.0))
+	racer.slip_intensity = lerpf(racer.slip_intensity, slip_target, minf(1.0, dt * 10.0))
 
 	var next_hint: int = _step_on_track_suspension_and_pose(
 		racer,

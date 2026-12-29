@@ -66,6 +66,12 @@ function checkCanonicalContracts() {
   assert.equal(schema.properties?.schemaVersion?.const, 6, 'scene.schema.json must be schemaVersion 6');
   assert.ok(builtins.factoryScene && Array.isArray(builtins.builtinScenes) && builtins.builtinScenes.length > 0, 'Invalid builtin-scenes.json structure');
   assert.ok(Array.isArray(catalog.trackTypes) && catalog.trackTypes.length > 0, 'scene-catalog.json must define trackTypes[]');
+  for (const tt of catalog.trackTypes) {
+    assert.ok(Array.isArray(tt.supportedHazards), `trackType '${tt.id}' must define supportedHazards array`);
+    for (const hid of tt.supportedHazards) {
+      assert.ok(typeof hid === 'string' && hid.length > 0, `trackType '${tt.id}' has invalid supportedHazards entry`);
+    }
+  }
   assert.ok(Array.isArray(catalog.carSizeBuckets) && catalog.carSizeBuckets.length > 0, 'scene-catalog.json must define carSizeBuckets[]');
   for (const wb of catalog.widthBuckets || []) {
     assert.equal(typeof wb.defaultMeters, 'number', `widthBucket '${wb.id}' missing defaultMeters`);

@@ -31,7 +31,8 @@ static func apply_hazards(
 	start_protect_s: float = 0.0,
 	end_protect_s: float = INF,
 	avoid_s: float = -1.0,
-	avoid_radius: float = 0.0
+	avoid_radius: float = 0.0,
+	allowed_hazard_ids: PackedStringArray = PackedStringArray()
 ) -> int:
 	if course == null or course.samples.size() < 12:
 		return 0
@@ -55,11 +56,31 @@ static func apply_hazards(
 
 	var base_hw: float = course.track_half_width
 	var car_w_m: float = TrackGeometry.clamp_car_width(course.car_width_meters)
+	var filter_active: bool = not allowed_hazard_ids.is_empty()
+	var prev_count: int = course.hazards.size()
 	var added: int = 0
 	for def in HazardRegistry.get_all_defs():
+		if filter_active:
+			var allowed_def: bool = allowed_hazard_ids.has(def.id)
+			# BrokenSideHazard(left) hosts the shared alternating placer for both left and right sides.
+			if not allowed_def and def.id == BrokenSideHazard.LEFT_KIND and allowed_hazard_ids.has(BrokenSideHazard.RIGHT_KIND):
+				allowed_def = true
+			if not allowed_def:
+				continue
 		added += def.place_on_course(
 			course, lo_idx, min_s, max_s, base_hw, car_w_m, h_int, b_int, seed_val, avoid_s, avoid_radius
 		)
+
+	if filter_active and course.hazards.size() > prev_count:
+		var write_idx: int = prev_count
+		for read_idx in range(prev_count, course.hazards.size()):
+			var hz := course.hazards[read_idx]
+			if allowed_hazard_ids.has(hz.kind):
+				course.hazards[write_idx] = hz
+				write_idx += 1
+		if write_idx < course.hazards.size():
+			course.hazards.resize(write_idx)
+		added = write_idx - prev_count
 
 	if added > 0:
 		course.hazards.sort_custom(func(a: SimTypes.TrackHazardData, b: SimTypes.TrackHazardData) -> bool:

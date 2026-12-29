@@ -43,6 +43,7 @@ class TrackTypeMeta extends RefCounted:
 	var subtitle: String = ""
 	var badge: String = ""
 	var traits: PackedStringArray = PackedStringArray()
+	var supported_hazards: PackedStringArray = PackedStringArray()
 	var allowed_topologies: Variant = "any"
 	var allowed_track_styles: Variant = "any"
 	var allowed_widths: Variant = "any"
@@ -59,6 +60,11 @@ class TrackTypeMeta extends RefCounted:
 		if trait_id.is_empty():
 			return false
 		return trait_id in traits
+
+	func supports_hazard(hazard_id: String) -> bool:
+		if hazard_id.is_empty():
+			return false
+		return hazard_id in supported_hazards
 
 
 class TrackStyleMeta extends RefCounted:
@@ -955,8 +961,9 @@ static func create_default_catalog() -> SceneCatalogData:
 	plastic.subtitle = "Translucent snap-fit die-cast race track with raised side rails"
 	plastic.badge = "Classic Toy"
 	plastic.traits = PackedStringArray(["supports-hazards", "supports-loops", "supports-jumps", "supports-gaps", "supports-tinting", "supports-clear"])
+	plastic.supported_hazards = PackedStringArray(["hole", "broken_left", "broken_right"])
 	plastic.default_rail_height_meters = 0.87
-	plastic.default_track_config = {"clearTrack": true, "trackOpacity": 0.42, "trackColor": "#E87A3E"}
+	plastic.default_track_config = {"clearTrack": false, "trackOpacity": 0.42, "trackColor": "#E87A3E"}
 	catalog.track_types.append(plastic)
 
 	for tspec in [
@@ -1167,6 +1174,7 @@ static func _parse_track_type(d: Dictionary) -> TrackTypeMeta:
 	tt.subtitle = _clean_str(d.get("subtitle", ""))
 	tt.badge = _clean_str(d.get("badge", ""))
 	tt.traits = _to_string_array(d.get("traits", []))
+	tt.supported_hazards = _to_string_array(d.get("supportedHazards", []))
 	tt.allowed_topologies = d.get("allowedTopologies", "any")
 	tt.allowed_track_styles = d.get("allowedTrackStyles", "any")
 	tt.allowed_widths = d.get("allowedWidths", "any")

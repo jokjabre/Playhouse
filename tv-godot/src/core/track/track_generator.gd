@@ -730,6 +730,7 @@ static func generate_course(
 			0.0,
 			car_w_m
 		)
+		var allowed_hazards: PackedStringArray = track_meta.supported_hazards if track_meta != null else PackedStringArray()
 		TrackHazards.apply_hazards(
 			built_course,
 			0,
@@ -738,7 +739,10 @@ static func generate_course(
 			p_seed,
 			false,
 			start_gate_s + 65.0,
-			built_course.total_length - 30.0
+			built_course.total_length - 30.0,
+			-1.0,
+			0.0,
+			allowed_hazards
 		)
 	_apply_endcap_postprocess(built_course, endcap)
 	_stamp_open_blueprint_metadata(built_course, blueprint, endcap)

@@ -29,7 +29,7 @@ const PIER_FOOT_DEPTH: float = 5.5
 const SAFETY_FENCE_HEIGHT: float = 1.65
 
 var _materials: TrackMaterials = null
-var _desired_clear_track: bool = true
+var _desired_clear_track: bool = false
 var _force_opaque: bool = false
 var _shadow_receiving: bool = false
 
@@ -53,7 +53,7 @@ func setup_materials(
 	var track_hex: String = str(track_config.get("trackColor", track_config.get("track_color", TrackMaterials.DEFAULT_TRACK_HEX)))
 	if track_hex.is_empty():
 		track_hex = TrackMaterials.DEFAULT_TRACK_HEX
-	var clear_track: bool = bool(track_config.get("clearTrack", track_config.get("clear_track", true)))
+	var clear_track: bool = bool(track_config.get("clearTrack", track_config.get("clear_track", false)))
 	_desired_clear_track = clear_track
 
 	if _materials == null:
