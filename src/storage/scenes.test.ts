@@ -727,3 +727,54 @@ test('event ruleConfig packCatchUp defaults, explicit overrides, invalid fallbac
   assert.equal(resolvedPreserved.event.ruleConfig.packCatchUp, true);
   assert.equal(resolvedPreserved.event.ruleConfig.customRuleTag, 'cloned-tag');
 });
+
+test('thumbnailHint.imageData sanitization allows valid raster data URIs and rejects unsafe or oversized strings', () => {
+  const validJpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/';
+  const validWebp = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+
+  const preservedJpeg = sanitizeScene({
+    ...cloneScene(FACTORY_SCENE),
+    thumbnailHint: {
+      accentHex: '#112233',
+      badgeLabel: 'STUNTS',
+      imageData: validJpeg,
+    },
+  });
+  assert.equal(preservedJpeg.thumbnailHint?.imageData, validJpeg);
+  assert.equal(cloneScene(preservedJpeg).thumbnailHint?.imageData, validJpeg);
+
+  const preservedWebp = sanitizeScene({
+    ...cloneScene(FACTORY_SCENE),
+    thumbnailHint: {
+      accentHex: '#112233',
+      badgeLabel: 'LOOP',
+      imageData: validWebp,
+    },
+  });
+  assert.equal(preservedWebp.thumbnailHint?.imageData, validWebp);
+
+  const rejectedCases = [
+    'javascript:alert(1)',
+    'https://example.com/thumb.jpg',
+    'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    'data:text/html;base64,PGgxPkhlbGxvPC9oMT4=',
+    `data:image/jpeg;base64,${'A'.repeat(120001)}`,
+  ];
+
+  for (const bad of rejectedCases) {
+    const sanitized = sanitizeScene({
+      ...cloneScene(FACTORY_SCENE),
+      thumbnailHint: {
+        accentHex: '#112233',
+        badgeLabel: 'STUNTS',
+        imageData: bad,
+      },
+    });
+    assert.equal(
+      sanitized.thumbnailHint?.imageData,
+      undefined,
+      `Expected unsafe/oversized imageData to be stripped: ${bad.slice(0, 40)}`,
+    );
+  }
+});
+

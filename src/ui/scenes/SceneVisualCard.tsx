@@ -17,6 +17,7 @@ import {
   resolveScene,
 } from '../../storage';
 import type { LightingMode, ResolvedScene, Scene } from '../../types';
+import { resolveSceneThumbnailUrl } from './sceneThumbnails';
 
 export interface SceneVisualCardProps {
   scene: Scene;
@@ -206,6 +207,7 @@ export function SceneVisualCard({
   footerActions,
 }: SceneVisualCardProps) {
   const resolved = useMemo(() => resolveScene(scene), [scene]);
+  const thumbnailUrl = useMemo(() => resolveSceneThumbnailUrl(scene), [scene]);
   const swatches = useMemo(() => getFleetSwatches(resolved), [resolved]);
   const hasEmergency = useMemo(
     () =>
@@ -237,16 +239,25 @@ export function SceneVisualCard({
       >
         <div
           className="relative w-16 h-11 rounded-lg overflow-hidden shrink-0 border border-white/15"
-          style={{ background: skyBg }}
+          style={thumbnailUrl ? undefined : { background: skyBg }}
         >
-          <div className="absolute inset-0 px-1 py-1">
-            <TrackSilhouette
-              topology={resolved.topology}
-              trackStyleId={resolved.track.style}
-              trackColor={trackColor}
-              clearTrack={clearTrack}
+          {thumbnailUrl ? (
+            <img
+              src={thumbnailUrl}
+              alt=""
+              loading="lazy"
+              className="absolute inset-0 w-full h-full object-cover"
             />
-          </div>
+          ) : (
+            <div className="absolute inset-0 px-1 py-1">
+              <TrackSilhouette
+                topology={resolved.topology}
+                trackStyleId={resolved.track.style}
+                trackColor={trackColor}
+                clearTrack={clearTrack}
+              />
+            </div>
+          )}
           {hasEmergency && (
             <div className="absolute top-1 right-1 flex items-center gap-0.5" aria-hidden="true">
               <span className="w-1.5 h-1.5 rounded-full bg-red-500 shadow-[0_0_6px_#EF4444]" />
@@ -269,31 +280,52 @@ export function SceneVisualCard({
 
   const cardBody = (
     <>
-      {/* Auto-composed visual hero banner */}
+      {/* Real rendered 3D race snapshot with procedural illustration fallback */}
       <div
         className={`relative w-full ${bannerHeight} overflow-hidden`}
-        style={{ background: skyBg }}
+        style={thumbnailUrl ? undefined : { background: skyBg }}
       >
-        {/* Subtle atmospheric horizon glow */}
-        <div
-          className="absolute inset-x-0 bottom-0 h-1/2 pointer-events-none"
-          style={{
-            background:
-              resolved.lightingMode === 'night'
-                ? 'linear-gradient(to top, rgba(2,6,23,0.88), transparent)'
-                : 'linear-gradient(to top, rgba(15,23,42,0.72), transparent)',
-          }}
-        />
+        {thumbnailUrl ? (
+          <>
+            <img
+              src={thumbnailUrl}
+              alt=""
+              loading="lazy"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+            <div
+              className="absolute inset-x-0 top-0 h-1/2 pointer-events-none"
+              style={{ background: 'linear-gradient(to bottom, rgba(2,6,23,0.48), transparent)' }}
+            />
+            <div
+              className="absolute inset-x-0 bottom-0 h-1/2 pointer-events-none"
+              style={{ background: 'linear-gradient(to top, rgba(2,6,23,0.72), transparent)' }}
+            />
+          </>
+        ) : (
+          <>
+            {/* Subtle atmospheric horizon glow */}
+            <div
+              className="absolute inset-x-0 bottom-0 h-1/2 pointer-events-none"
+              style={{
+                background:
+                  resolved.lightingMode === 'night'
+                    ? 'linear-gradient(to top, rgba(2,6,23,0.88), transparent)'
+                    : 'linear-gradient(to top, rgba(15,23,42,0.72), transparent)',
+              }}
+            />
 
-        {/* Stylized track silhouette */}
-        <div className="absolute inset-x-3 inset-y-2 pointer-events-none">
-          <TrackSilhouette
-            topology={resolved.topology}
-            trackStyleId={resolved.track.style}
-            trackColor={trackColor}
-            clearTrack={clearTrack}
-          />
-        </div>
+            {/* Stylized track silhouette */}
+            <div className="absolute inset-x-3 inset-y-2 pointer-events-none">
+              <TrackSilhouette
+                topology={resolved.topology}
+                trackStyleId={resolved.track.style}
+                trackColor={trackColor}
+                clearTrack={clearTrack}
+              />
+            </div>
+          </>
+        )}
 
         {/* Top-left: Lighting + Finale emblem */}
         <div className="absolute top-2 left-2.5 flex items-center gap-1.5 text-[11px] font-semibold text-white/95 drop-shadow">

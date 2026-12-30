@@ -657,6 +657,7 @@ export interface SceneThumbnailHint {
   accentHex?: string;
   badgeLabel?: string;
   icon?: string;
+  imageData?: string;
 }
 
 export interface Scene {

@@ -4,6 +4,7 @@ class_name CardArtBadge extends Control
 
 const MODE_WORLD: String = "world"
 const MODE_SCENE: String = "scene"
+const MODE_SCENE_PHOTO: String = "scene_photo"
 const MODE_PACK: String = "pack"
 const MODE_TRACK: String = "track"
 const MODE_TRACK_TYPE: String = "track_type"
@@ -26,6 +27,7 @@ var ocean_hex: String = ""
 var track_hex: String = ""
 var paint_hexes: PackedStringArray = PackedStringArray()
 var accent_hexes: PackedStringArray = PackedStringArray()
+var photo_texture: Texture2D = null
 
 var _draw_handlers: Dictionary = {}
 var _world_draw_handlers: Dictionary[String, Callable] = {}
@@ -37,6 +39,7 @@ func _init() -> void:
 	_draw_handlers = {
 		MODE_WORLD: Callable(self, &"_draw_world"),
 		MODE_SCENE: Callable(self, &"_draw_scene"),
+		MODE_SCENE_PHOTO: Callable(self, &"_draw_scene_photo"),
 		MODE_PACK: Callable(self, &"_draw_pack"),
 		MODE_TRACK: Callable(self, &"_draw_track"),
 		MODE_TRACK_TYPE: Callable(self, &"_draw_track_type"),
@@ -89,6 +92,14 @@ static func make_scene(
 	badge.accent_hexes = p_accent_hexes
 	badge.track_style_id = p_track_style_id
 	badge.show_emergency_beacon = p_show_emergency_beacon
+	badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return badge
+
+
+static func make_scene_photo(p_texture: Texture2D) -> CardArtBadge:
+	var badge := CardArtBadge.new()
+	badge.mode = MODE_SCENE_PHOTO
+	badge.photo_texture = p_texture
 	badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return badge
 
@@ -237,6 +248,60 @@ func _draw_scene(sz: Vector2, clip_poly: PackedVector2Array) -> void:
 			draw_circle(roof_pos + Vector2(5.0, 0.0), 8.5, Color("#38BDF8", 0.34))
 			draw_circle(roof_pos - Vector2(4.0, 0.0), 3.4, Color("#FF4D5E"))
 			draw_circle(roof_pos + Vector2(4.0, 0.0), 3.4, Color("#38BDF8"))
+
+
+func _draw_scene_photo(sz: Vector2, clip_poly: PackedVector2Array) -> void:
+	if photo_texture == null:
+		_draw_scene(sz, clip_poly)
+		return
+
+	var tex_sz: Vector2 = photo_texture.get_size()
+	if tex_sz.x <= 1.0 or tex_sz.y <= 1.0 or sz.x <= 1.0 or sz.y <= 1.0:
+		_draw_scene(sz, clip_poly)
+		return
+
+	# Aspect-fill center-crop UVs mapped onto the rounded clip polygon
+	var rect_ar: float = sz.x / sz.y
+	var tex_ar: float = tex_sz.x / tex_sz.y
+	var u0: float = 0.0
+	var u1: float = 1.0
+	var v0: float = 0.0
+	var v1: float = 1.0
+	if tex_ar > rect_ar:
+		var visible_u: float = rect_ar / tex_ar
+		u0 = 0.5 * (1.0 - visible_u)
+		u1 = 1.0 - u0
+	else:
+		var visible_v: float = tex_ar / rect_ar
+		v0 = 0.5 * (1.0 - visible_v)
+		v1 = 1.0 - v0
+
+	var uvs := PackedVector2Array()
+	var colors := PackedColorArray()
+	uvs.resize(clip_poly.size())
+	colors.resize(clip_poly.size())
+	for i in range(clip_poly.size()):
+		var pt: Vector2 = clip_poly[i]
+		uvs[i] = Vector2(
+			lerpf(u0, u1, clampf(pt.x / sz.x, 0.0, 1.0)),
+			lerpf(v0, v1, clampf(pt.y / sz.y, 0.0, 1.0))
+		)
+		colors[i] = Color.WHITE
+	draw_polygon(clip_poly, colors, uvs, photo_texture)
+
+	# Subtle top and bottom edge scrims so overlaid status pills & action buttons pop cleanly
+	var top_cols := PackedColorArray()
+	var bot_cols := PackedColorArray()
+	top_cols.resize(clip_poly.size())
+	bot_cols.resize(clip_poly.size())
+	for i in range(clip_poly.size()):
+		var ny: float = clampf(clip_poly[i].y / sz.y, 0.0, 1.0)
+		var top_a: float = clampf(1.0 - (ny / 0.36), 0.0, 1.0) * 0.32
+		var bot_a: float = clampf((ny - 0.62) / 0.38, 0.0, 1.0) * 0.40
+		top_cols[i] = Color(0.05, 0.09, 0.16, top_a)
+		bot_cols[i] = Color(0.05, 0.09, 0.16, bot_a)
+	draw_polygon(clip_poly, top_cols)
+	draw_polygon(clip_poly, bot_cols)
 
 
 func _draw_world_over_sea(sz: Vector2, clip_poly: PackedVector2Array) -> void:

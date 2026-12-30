@@ -704,6 +704,12 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64
+        },
+        "imageData": {
+          "type": "string",
+          "pattern": "^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$",
+          "maxLength": 120000,
+          "description": "Optional embedded base64 data-URI thumbnail (480x270 JPEG/WebP) captured from a rendered race of this scene."
         }
       }
     }

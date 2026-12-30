@@ -46,6 +46,7 @@ var _native_input: NativeDriveInput = NativeDriveInput.new()
 var _sim_fx: SimEventFx = SimEventFx.new()
 var _stream_host_ctrl: StreamHostController = null
 var _viewport_recorder: ViewportRecorderController = null
+var _thumbnail_capturer: SceneThumbnailCapturer = null
 
 var _visual_elapsed: float = 0.0
 var _was_paused: bool = false
@@ -71,6 +72,7 @@ func _ready() -> void:
 	_setup_remote_and_director()
 	_setup_desktop_stream_host()
 	_setup_viewport_recorder()
+	_setup_thumbnail_capturer()
 	_bind_host_ui_runtime()
 	_setup_hotkey_handlers()
 
@@ -82,6 +84,11 @@ func _ready() -> void:
 
 	if "--smoke-exit" in OS.get_cmdline_user_args():
 		get_tree().quit(0)
+
+
+func _exit_tree() -> void:
+	SceneThumbnailCache.clear_cache()
+
 
 
 func _process(delta: float) -> void:
@@ -313,6 +320,10 @@ func get_stream_host_controller() -> StreamHostController:
 
 func get_viewport_recorder() -> ViewportRecorderController:
 	return _viewport_recorder
+
+
+func get_thumbnail_capturer() -> SceneThumbnailCapturer:
+	return _thumbnail_capturer
 
 
 func get_update_checker() -> UpdateChecker:
@@ -650,6 +661,20 @@ func _setup_viewport_recorder() -> void:
 	add_child(_viewport_recorder)
 
 
+func _setup_thumbnail_capturer() -> void:
+	_thumbnail_capturer = SceneThumbnailCapturer.new()
+	_thumbnail_capturer.name = "SceneThumbnailCapturer"
+	add_child(_thumbnail_capturer)
+	_thumbnail_capturer.bind_scene_runtime(
+		self,
+		_director,
+		_camera,
+		_environment,
+		_car_renderer,
+		_host_shell
+	)
+
+
 func _bind_host_ui_runtime() -> void:
 	if _host_shell == null:
 		return
@@ -666,6 +691,7 @@ func _bind_host_ui_runtime() -> void:
 		"update_checker": _update_checker,
 		"stream_host_ctrl": _stream_host_ctrl,
 		"viewport_recorder": _viewport_recorder,
+		"thumbnail_capturer": _thumbnail_capturer,
 		"build_features": _build_features,
 	})
 	_sync_remote_ui()

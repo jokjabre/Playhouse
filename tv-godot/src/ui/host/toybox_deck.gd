@@ -26,6 +26,7 @@ var _library_store: UserLibraryStore = null
 var _community_scenes: CommunityScenesClient = null
 var _community_packs: CommunityPacksClient = null
 var _device_prefs: DevicePrefs = null
+var _thumbnail_capturer: SceneThumbnailCapturer = null
 
 var _active_tab_id: String = "scenes"
 
@@ -89,12 +90,14 @@ func bind_runtime(
 		_community_scenes = ctx.get("community_scenes", null) as CommunityScenesClient
 		_community_packs = ctx.get("community_packs", null) as CommunityPacksClient
 		_device_prefs = ctx.get("device_prefs", null) as DevicePrefs
+		_thumbnail_capturer = ctx.get("thumbnail_capturer", null) as SceneThumbnailCapturer
 	else:
 		_director = director_or_ctx as ShowDirector
 		_library_store = library_store
 		_community_scenes = community_scenes
 		_community_packs = community_packs
 		_device_prefs = device_prefs
+		_thumbnail_capturer = null
 
 	_connect_director_signals()
 
@@ -687,11 +690,24 @@ func _on_confirm_save_mix() -> void:
 		toast_requested.emit("Enter a name for your mix")
 		return
 	var to_save := _director.export_mix_recipe_for_save(custom_name)
+	_save_mix_row.visible = false
+	if _thumbnail_capturer != null and _thumbnail_capturer.can_capture():
+		_thumbnail_capturer.capture_current_scene_thumbnail(func(image_data: String) -> void:
+			_finalize_save_mix(to_save, image_data)
+		)
+		return
+	_finalize_save_mix(to_save, "")
+
+
+func _finalize_save_mix(to_save: SceneTypes.SceneData, image_data: String) -> void:
+	if _library_store == null or to_save == null:
+		return
+	if not image_data.is_empty():
+		to_save.thumbnail_hint["imageData"] = image_data
 	var saved := _library_store.save_user_scene(to_save)
 	if saved == null:
 		toast_requested.emit("Could not save mix")
 		return
-	_save_mix_row.visible = false
 	toast_requested.emit("Saved \"%s\" to My Scenes!" % saved.name)
 	if _scenes_tab != null:
 		_scenes_tab.refresh()

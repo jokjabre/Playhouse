@@ -513,6 +513,18 @@ export function sanitizeScene(
         .slice(0, 8)
     : base.tags;
 
+  const rawImageData =
+    partial.thumbnailHint && typeof partial.thumbnailHint === 'object'
+      ? (partial.thumbnailHint as { imageData?: unknown }).imageData
+      : undefined;
+  const sanitizedImageData =
+    typeof rawImageData === 'string' &&
+    rawImageData.length > 0 &&
+    rawImageData.length <= 120000 &&
+    /^data:image\/(?:jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(rawImageData.trim())
+      ? rawImageData.trim()
+      : undefined;
+
   const thumbnailHint =
     partial.thumbnailHint && typeof partial.thumbnailHint === 'object'
       ? {
@@ -527,6 +539,7 @@ export function sanitizeScene(
           partial.thumbnailHint.icon.trim().length > 0
             ? { icon: partial.thumbnailHint.icon.trim().slice(0, 32) }
             : {}),
+          ...(sanitizedImageData ? { imageData: sanitizedImageData } : {}),
         }
       : base.thumbnailHint;
 

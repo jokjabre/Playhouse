@@ -972,6 +972,9 @@ static func _sanitize_rule_config(raw: Variant) -> Dictionary:
 	return out
 
 
+const MAX_THUMBNAIL_IMAGE_DATA_LEN: int = 120000
+
+
 static func _sanitize_thumbnail_hint(raw: Variant, fallback: Dictionary) -> Dictionary:
 	if not (raw is Dictionary):
 		return fallback.duplicate(true)
@@ -987,7 +990,29 @@ static func _sanitize_thumbnail_hint(raw: Variant, fallback: Dictionary) -> Dict
 		var ic := _to_clean_string(d["icon"], "", 32)
 		if not ic.is_empty():
 			out["icon"] = ic
+	var raw_img: Variant = _pick(d, "imageData", "image_data", "")
+	if raw_img is String:
+		var clean_img := _sanitize_thumbnail_image_data(raw_img as String)
+		if not clean_img.is_empty():
+			out["imageData"] = clean_img
 	return out
+
+
+static func _sanitize_thumbnail_image_data(raw: String) -> String:
+	var s := raw.strip_edges()
+	if s.is_empty() or s.length() > MAX_THUMBNAIL_IMAGE_DATA_LEN:
+		return ""
+	var valid_prefix := (
+		s.begins_with("data:image/jpeg;base64,")
+		or s.begins_with("data:image/webp;base64,")
+		or s.begins_with("data:image/png;base64,")
+	)
+	if not valid_prefix:
+		return ""
+	var comma_idx := s.find(",")
+	if comma_idx < 0 or comma_idx >= s.length() - 1:
+		return ""
+	return s
 
 
 static func _read_json_dict(path: String) -> Dictionary:

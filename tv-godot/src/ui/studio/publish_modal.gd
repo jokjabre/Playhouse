@@ -17,6 +17,7 @@ var _scene: SceneTypes.SceneData = null
 var _pack_dict: Dictionary = {}
 var _community_scenes: CommunityScenesClient = null
 var _community_packs: CommunityPacksClient = null
+var _thumbnail_capturer: SceneThumbnailCapturer = null
 var _submitting: bool = false
 
 var _heading_label: Label = null
@@ -48,12 +49,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		close()
 
 
-func open_for_scene(scene: SceneTypes.SceneData, community_scenes: CommunityScenesClient) -> void:
+func open_for_scene(
+	scene: SceneTypes.SceneData,
+	community_scenes: CommunityScenesClient,
+	thumbnail_capturer: SceneThumbnailCapturer = null
+) -> void:
 	_mode = MODE_SCENE
 	_scene = SceneLoader.clone_scene(scene) if scene != null else SceneLoader.get_default_factory_scene()
 	_pack_dict = {}
 	_community_scenes = community_scenes
 	_community_packs = null
+	_thumbnail_capturer = thumbnail_capturer
 	_submitting = false
 
 	_heading_label.text = "Publish Community Scene"
@@ -263,6 +269,21 @@ func _submit_scene(title: String, author_name: String, description: String, tags
 
 	_error_label.text = ""
 	_set_submitting_state(true)
+	var existing_img := str(_scene.thumbnail_hint.get("imageData", "")).strip_edges()
+	if existing_img.is_empty() and _thumbnail_capturer != null and _thumbnail_capturer.can_capture():
+		_thumbnail_capturer.capture_current_scene_thumbnail(func(image_data: String) -> void:
+			if not image_data.is_empty() and _scene != null:
+				_scene.thumbnail_hint["imageData"] = image_data
+			_dispatch_publish_scene(title, author_name, description, tags)
+		)
+		return
+	_dispatch_publish_scene(title, author_name, description, tags)
+
+
+func _dispatch_publish_scene(title: String, author_name: String, description: String, tags: Array[String]) -> void:
+	if _scene == null or _community_scenes == null:
+		_set_submitting_state(false)
+		return
 	var payload := {
 		"title": title,
 		"authorName": author_name,

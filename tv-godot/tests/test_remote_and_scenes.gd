@@ -11,6 +11,8 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_remote_receiver_sanitization(assert_fn)
 	_test_toybox_deck_and_host_shell(assert_fn)
 	_test_show_director_mix_history_and_replay_pin(assert_fn)
+	_test_thumbnail_hint_and_framing(assert_fn)
+
 
 
 func _test_catalog_v5_sections(assert_fn: Callable) -> void:
@@ -211,4 +213,107 @@ func _test_show_director_mix_history_and_replay_pin(assert_fn: Callable) -> void
 		back_count += 1
 	assert_fn.call(back_count <= 15 and back_count >= 10, "History buffer caps around 15 rounds (stepped back %d)" % back_count)
 	assert_fn.call(first_seed >= 0 and not first_stage.is_empty(), "Initial round captured valid seed and stage")
+
+
+func _test_thumbnail_hint_and_framing(assert_fn: Callable) -> void:
+	var base := SceneLoader.get_default_factory_scene()
+	var valid_uri := "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/"
+	var sanitized_ok := SceneLoader.from_dict_sanitized({
+		"id": "thumb-ok",
+		"name": "Thumb OK",
+		"stage": {"id": "over-sea", "lighting": "day"},
+		"event": {"id": "race"},
+		"finale": {"id": "water-splash"},
+		"thumbnailHint": {
+			"accentHex": "#112233",
+			"badgeLabel": "STUNTS",
+			"imageData": valid_uri,
+		},
+	}, base)
+	assert_fn.call(
+		str(sanitized_ok.thumbnail_hint.get("imageData", "")) == valid_uri,
+		"SceneLoader preserves valid thumbnailHint.imageData"
+	)
+
+	var invalid_uris: Array[String] = [
+		"javascript:alert(1)",
+		"https://example.com/thumb.jpg",
+		"data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+		"data:image/jpeg;base64," + "A".repeat(120001),
+	]
+	for bad_uri in invalid_uris:
+		var sanitized_bad := SceneLoader.from_dict_sanitized({
+			"id": "thumb-bad",
+			"name": "Thumb Bad",
+			"stage": {"id": "over-sea", "lighting": "day"},
+			"event": {"id": "race"},
+			"finale": {"id": "water-splash"},
+			"thumbnailHint": {
+				"accentHex": "#112233",
+				"badgeLabel": "STUNTS",
+				"imageData": bad_uri,
+			},
+		}, base)
+		assert_fn.call(
+			not sanitized_bad.thumbnail_hint.has("imageData"),
+			"SceneLoader strips invalid/oversized thumbnailHint.imageData"
+		)
+
+	# Pure headless ThumbnailFraming solver across Over-Sea (loops/stunts) and Kid's Bedroom
+	var director := ShowDirector.new()
+	director.initialize(null, null)
+	var builtins := SceneLoader.load_builtin_scenes()
+	var stunt_scene: SceneTypes.SceneData = null
+	var bedroom_scene: SceneTypes.SceneData = null
+	for sc in builtins:
+		if sc.id == "builtin-stunt-park":
+			stunt_scene = sc
+		elif sc.id == "builtin-bedroom-shelf":
+			bedroom_scene = sc
+
+	assert_fn.call(stunt_scene != null and bedroom_scene != null, "Built-in stunt-park and bedroom-shelf scenes found")
+	if stunt_scene == null or bedroom_scene == null:
+		return
+
+	director.load_scene(stunt_scene)
+	var stunt_win := ThumbnailFraming.find_best_feature_window(director.course, false)
+	var s_start: float = float(stunt_win.get("s_start", 0.0))
+	var s_end: float = float(stunt_win.get("s_end", 0.0))
+	assert_fn.call(s_end > s_start + 20.0, "Over-Sea feature window spans > 20m")
+	assert_fn.call(float(stunt_win.get("score", 0.0)) > 10.0, "Stunt park feature window yields positive feature score")
+
+	# Non-destructive racer staging: verify live racers are untouched
+	var live_s_before: float = director.racers[0].s if not director.racers.is_empty() else -1.0
+	var staged := ThumbnailFraming.build_staged_racers_for_window(director.course, director.racers, s_start, s_end)
+	assert_fn.call(staged.size() == director.racers.size() and not staged.is_empty(), "Staged racers match live count")
+	assert_fn.call(
+		is_equal_approx(director.racers[0].s, live_s_before),
+		"build_staged_racers_for_window does not mutate live racers"
+	)
+
+	var hero_pts := ThumbnailFraming.collect_hero_points(director.course, staged, s_start, s_end)
+	assert_fn.call(hero_pts.size() > 10, "collect_hero_points gathers track and racer envelope points")
+	var oversea_pose := ThumbnailFraming.solve_fusion_horizon_camera(hero_pts, false)
+	assert_fn.call(
+		oversea_pose.position.is_finite() and oversea_pose.look_at.is_finite() and oversea_pose.fov > 20.0 and oversea_pose.fov < 60.0,
+		"Over-Sea Fusion Horizon camera pose is finite with valid FOV"
+	)
+	assert_fn.call(
+		oversea_pose.position.y > oversea_pose.look_at.y,
+		"Over-Sea Fusion Horizon camera sits elevated above track look point"
+	)
+
+	# Kid's Bedroom room-bound clamping check
+	director.load_scene(bedroom_scene)
+	var bed_win := ThumbnailFraming.find_best_feature_window(director.course, true)
+	var bed_s0: float = float(bed_win.get("s_start", 0.0))
+	var bed_s1: float = float(bed_win.get("s_end", 0.0))
+	var bed_staged := ThumbnailFraming.build_staged_racers_for_window(director.course, director.racers, bed_s0, bed_s1)
+	var bed_pts := ThumbnailFraming.collect_hero_points(director.course, bed_staged, bed_s0, bed_s1)
+	var bed_pose := ThumbnailFraming.solve_fusion_horizon_camera(bed_pts, true)
+	assert_fn.call(
+		bed_pose.position.is_finite() and absf(bed_pose.position.x) <= 45.0 and absf(bed_pose.position.z) <= 37.0 and bed_pose.position.y <= 39.0,
+		"Bedroom Fusion Horizon camera stays inside room bounds (got %s)" % str(bed_pose.position)
+	)
+
 

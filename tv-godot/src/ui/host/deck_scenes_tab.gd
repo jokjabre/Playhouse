@@ -483,25 +483,30 @@ func _build_scene_card(
 	card.subtitle_label.add_theme_font_size_override("font_size", 15)
 	card.subtitle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
-	# Prominent picture-card art reflecting Stage + Lighting + Track Style + Fleet palette
+	# Prominent picture-card art: real Fusion Horizon 3D render with procedural fallback
 	var art_box := card.get_art_container()
 	art_box.custom_minimum_size = Vector2(0.0, 174.0)
-	var palette := _resolve_scene_fleet_palette(sc)
-	var show_beacon: bool = (
-		sc.emergency_lights_enabled
-		and FleetPresets.fleet_has_emergency_vehicles(sc.fleet_id, sc.custom_fleet_slots)
-	)
-	var art := CardArtBadge.make_scene(
-		sc.stage_id,
-		sc.lighting_mode,
-		sc.visuals.sky_color,
-		sc.visuals.surface_color,
-		str(sc.track_config.get("trackColor", "#E87A3E")),
-		palette["paints"],
-		palette["accents"],
-		sc.track_style_id,
-		show_beacon
-	)
+	var thumb_tex: Texture2D = SceneThumbnailCache.resolve_texture(sc)
+	var art: CardArtBadge = null
+	if thumb_tex != null:
+		art = CardArtBadge.make_scene_photo(thumb_tex)
+	else:
+		var palette := _resolve_scene_fleet_palette(sc)
+		var show_beacon: bool = (
+			sc.emergency_lights_enabled
+			and FleetPresets.fleet_has_emergency_vehicles(sc.fleet_id, sc.custom_fleet_slots)
+		)
+		art = CardArtBadge.make_scene(
+			sc.stage_id,
+			sc.lighting_mode,
+			sc.visuals.sky_color,
+			sc.visuals.surface_color,
+			str(sc.track_config.get("trackColor", "#E87A3E")),
+			palette["paints"],
+			palette["accents"],
+			sc.track_style_id,
+			show_beacon
+		)
 	art_box.add_child(art)
 
 	# Overlay stack inside art container: top status/actions + bottom-left mood/finale pill

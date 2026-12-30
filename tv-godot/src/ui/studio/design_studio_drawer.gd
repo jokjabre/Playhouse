@@ -16,6 +16,7 @@ var _director: ShowDirector = null
 var _library_store: UserLibraryStore = null
 var _device_prefs: DevicePrefs = null
 var _community_scenes: CommunityScenesClient = null
+var _thumbnail_capturer: SceneThumbnailCapturer = null
 
 var _rng: DeterministicRng = DeterministicRng.new(7331)
 var _draft_scene: SceneTypes.SceneData = null
@@ -69,11 +70,13 @@ func bind_runtime(
 		_library_store = ctx.get("library_store", null) as UserLibraryStore
 		_device_prefs = ctx.get("device_prefs", null) as DevicePrefs
 		_community_scenes = ctx.get("community_scenes", null) as CommunityScenesClient
+		_thumbnail_capturer = ctx.get("thumbnail_capturer", null) as SceneThumbnailCapturer
 	else:
 		_director = director_or_ctx as ShowDirector
 		_library_store = library_store
 		_device_prefs = device_prefs
 		_community_scenes = community_scenes
+		_thumbnail_capturer = null
 
 	_connect_director()
 	if _tuning_panel != null:
@@ -534,15 +537,7 @@ func _on_save_pressed() -> void:
 	if scene.built_in or scene.id.is_empty():
 		_on_save_as_pressed()
 		return
-	var saved := _library_store.save_user_scene(scene)
-	if saved == null:
-		_relay_toast("Could not save scene")
-		return
-	if _director != null:
-		_applying_local_scene = true
-		_director.active_scene = saved
-		_applying_local_scene = false
-	_relay_toast("Saved \"%s\"" % saved.name)
+	_save_scene_with_thumbnail(scene, "Saved \"%s\"")
 
 
 func _on_save_as_pressed() -> void:
@@ -570,16 +565,33 @@ func _on_confirm_save_as() -> void:
 	scene.id = ""
 	scene.name = new_name.substr(0, 48)
 	scene.built_in = false
+	_save_as_row.visible = false
+	_save_scene_with_thumbnail(scene, "Saved as \"%s\"")
+
+
+func _save_scene_with_thumbnail(scene: SceneTypes.SceneData, toast_fmt: String) -> void:
+	if _thumbnail_capturer != null and _thumbnail_capturer.can_capture():
+		_thumbnail_capturer.capture_current_scene_thumbnail(func(image_data: String) -> void:
+			_finalize_studio_save(scene, image_data, toast_fmt)
+		)
+		return
+	_finalize_studio_save(scene, "", toast_fmt)
+
+
+func _finalize_studio_save(scene: SceneTypes.SceneData, image_data: String, toast_fmt: String) -> void:
+	if _library_store == null or scene == null:
+		return
+	if not image_data.is_empty():
+		scene.thumbnail_hint["imageData"] = image_data
 	var saved := _library_store.save_user_scene(scene)
 	if saved == null:
 		_relay_toast("Could not save scene")
 		return
-	_save_as_row.visible = false
 	if _director != null:
 		_applying_local_scene = true
 		_director.active_scene = saved
 		_applying_local_scene = false
-	_relay_toast("Saved as \"%s\"" % saved.name)
+	_relay_toast(toast_fmt % saved.name)
 
 
 func _on_export_json_pressed() -> void:
@@ -597,7 +609,7 @@ func _on_publish_pressed() -> void:
 	_flush_all_pending_edits()
 	if _publish_modal == null:
 		return
-	_publish_modal.open_for_scene(_get_active_scene_copy(_get_catalog()), _community_scenes)
+	_publish_modal.open_for_scene(_get_active_scene_copy(_get_catalog()), _community_scenes, _thumbnail_capturer)
 
 
 func _on_scene_published(_kind: String, _result: Variant) -> void:
