@@ -91,3 +91,7 @@ public/assets/
 !.personas/README.md
 !.personas/roster/
 !.personas/reports/
+
+# Local 3D model source drops & Python cache
+.models/
+__pycache__/

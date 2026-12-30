@@ -13,6 +13,9 @@ const CHASSIS_LIGHTBAR_ANCHORS: Dictionary = {
 	"ambulance": Vector3(0.0, 0.63, 0.18),
 	"monster-truck": Vector3(0.0, 0.725, 0.04),
 	"santa-camper": Vector3(0.0, 0.65, -0.06),
+	"apollo-gt": Vector3(0.0, 0.356, -0.04),
+	"phoenix-71": Vector3(0.0, 0.446, -0.06),
+	"saba-v12": Vector3(0.0, 0.444, -0.06),
 }
 
 

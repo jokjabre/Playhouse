@@ -13,6 +13,9 @@ const LIGHTBAR_ANCHORS: Dictionary = {
 	"ambulance": Vector3(0.0, 0.635, 0.18),
 	"monster-truck": Vector3(0.0, 0.725, 0.04),
 	"santa-camper": Vector3(0.0, 0.65, -0.06),
+	"apollo-gt": Vector3(0.0, 0.356, -0.04),
+	"phoenix-71": Vector3(0.0, 0.446, -0.06),
+	"saba-v12": Vector3(0.0, 0.444, -0.06),
 }
 
 const LIGHTBAR_SPECS: Dictionary = {
@@ -32,6 +35,9 @@ const HEADLIGHT_OFFSETS: Dictionary = {
 	"ambulance": [Vector3(0.21, 0.26, 0.675), Vector3(-0.21, 0.26, 0.675)],
 	"monster-truck": [Vector3(0.22, 0.42, 0.67), Vector3(-0.22, 0.42, 0.67)],
 	"santa-camper": [Vector3(0.215, 0.288, 0.684), Vector3(-0.215, 0.288, 0.684)],
+	"apollo-gt": [Vector3(0.22, 0.21, 0.62), Vector3(-0.22, 0.21, 0.62)],
+	"phoenix-71": [Vector3(0.22, 0.23, 0.66), Vector3(-0.22, 0.23, 0.66)],
+	"saba-v12": [Vector3(0.22, 0.22, 0.66), Vector3(-0.22, 0.22, 0.66)],
 }
 
 const COL_DARK_TRIM: Color = Color(0.07, 0.08, 0.11, 1.0)
@@ -351,7 +357,7 @@ class LightbarRig extends Node3D:
 	var _all_racer_indices: PackedInt32Array = PackedInt32Array()
 	var _all_anchors: Array[Vector3] = []
 	var _last_lighting_mode: String = ""
-	var _last_lights_enabled: bool = true
+	var _last_lights_enabled: int = -1
 
 	var _scratch_xf: Transform3D = Transform3D.IDENTITY
 	var _hidden_xf: Transform3D = Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3(0.0, -500.0, 0.0))
@@ -435,6 +441,7 @@ class LightbarRig extends Node3D:
 		_siren_glow_mm.custom_aabb = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
 		add_child(_siren_glow_mm)
 		_last_lighting_mode = ""
+		_last_lights_enabled = -1
 
 	func update(
 		elapsed: float,
@@ -461,9 +468,10 @@ class LightbarRig extends Node3D:
 				_shader_mat.set_shader_parameter("dim_energy", 0.25 if is_dim else 0.35)
 			if _siren_glow_mat != null:
 				_siren_glow_mat.set_shader_parameter("glow_intensity", glow_int)
-		if emergency_lights_enabled != _last_lights_enabled:
-			_last_lights_enabled = emergency_lights_enabled
-			var en_f: float = 1.0 if emergency_lights_enabled else 0.0
+		var en_state: int = 1 if emergency_lights_enabled else 0
+		if en_state != _last_lights_enabled:
+			_last_lights_enabled = en_state
+			var en_f: float = float(en_state)
 			if _shader_mat != null:
 				_shader_mat.set_shader_parameter("lights_enabled", en_f)
 			if _siren_glow_mat != null:
@@ -502,7 +510,7 @@ class LightbarRig extends Node3D:
 		_siren_glow_mm = null
 		_siren_glow_mat = null
 		_last_lighting_mode = ""
-		_last_lights_enabled = true
+		_last_lights_enabled = -1
 		for child in get_children():
 			remove_child(child)
 			if child.is_inside_tree():

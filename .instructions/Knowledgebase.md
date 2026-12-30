@@ -126,6 +126,13 @@ lit/unshaded pair so runtime quality swaps remain seamless.
   Always rebuild a clean single-surface `ArrayMesh` containing only
   the vertex attributes the shader expects (`VERTEX`, `NORMAL`, `UV`,
   `UV2`, `COLOR`, `INDEX`).
+- **Exported PCK `.glb` loading quirk:** Load `.glb` assets at runtime
+  via `ResourceLoader.load()` first (`PackedScene` / `Mesh`), falling
+  back to `FileAccess` + `GLTFDocument` only for unimported loose files.
+  Godot's export packer bundles imported `.scn` resources into `.pck`
+  and omits the raw `.glb`, so `FileAccess.file_exists()` silently fails
+  in exported Linux Host, Android, and Web builds (see
+  `GlbChassisLoader`).
 
 ### Track Sampling & Narrowing Bounds Parity
 

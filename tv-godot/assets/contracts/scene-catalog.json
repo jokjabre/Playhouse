@@ -919,6 +919,75 @@
         "wheels": "gold-mesh",
         "emergencyGear": "none"
       }
+    },
+    {
+      "id": "apollo-gt",
+      "name": "Apollo GT",
+      "shortLabel": "Apollo",
+      "note": "Track Wing",
+      "category": "racer",
+      "tags": ["racer", "supercar", "street"],
+      "physics": {
+        "mass": 0.94,
+        "drag": 0.0055,
+        "downforce": 0.016,
+        "grip": 1.08
+      },
+      "defaultSlot": {
+        "name": "Apollo GT",
+        "chassis": "apollo-gt",
+        "paintHex": "#F95316",
+        "accentHex": "#1E293B",
+        "livery": "clean",
+        "wheels": "aero-disc",
+        "emergencyGear": "none"
+      }
+    },
+    {
+      "id": "phoenix-71",
+      "name": "Phoenix 71",
+      "shortLabel": "Phoenix",
+      "note": "Classic Muscle",
+      "category": "racer",
+      "tags": ["racer", "muscle", "street"],
+      "physics": {
+        "mass": 1.1,
+        "drag": 0.0064,
+        "downforce": 0.012,
+        "grip": 1.0
+      },
+      "defaultSlot": {
+        "name": "Phoenix 71",
+        "chassis": "phoenix-71",
+        "paintHex": "#D91E36",
+        "accentHex": "#F8FAFC",
+        "livery": "rally-stripes",
+        "wheels": "redline",
+        "emergencyGear": "none"
+      }
+    },
+    {
+      "id": "saba-v12",
+      "name": "Saba V12",
+      "shortLabel": "Saba V12",
+      "note": "Exotic V12",
+      "category": "racer",
+      "tags": ["racer", "supercar", "street"],
+      "physics": {
+        "mass": 0.98,
+        "drag": 0.0057,
+        "downforce": 0.015,
+        "grip": 1.06
+      },
+      "defaultSlot": {
+        "name": "Saba V12",
+        "chassis": "saba-v12",
+        "paintHex": "#0E72ED",
+        "accentHex": "#FACC15",
+        "livery": "clean",
+        "wheels": "gold-mesh",
+        "emergencyGear": "none"
+      }
     }
   ],
   "aiRoles": [

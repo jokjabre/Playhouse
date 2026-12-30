@@ -7,7 +7,10 @@ export type ChassisId =
   | 'fire-truck'
   | 'ambulance'
   | 'monster-truck'
-  | 'santa-camper';
+  | 'santa-camper'
+  | 'apollo-gt'
+  | 'phoenix-71'
+  | 'saba-v12';
 
 export type LiveryId =
   | 'clean'

@@ -13,6 +13,12 @@ class ChassisMeshes extends RefCounted:
 	var sunroof_mesh: ArrayMesh = null
 
 
+const GLB_CHASSIS_PATHS: Dictionary = {
+	"apollo-gt": "res://assets/models/apollo-gt.glb",
+	"phoenix-71": "res://assets/models/phoenix-71.glb",
+	"saba-v12": "res://assets/models/saba-v12.glb",
+}
+
 static var _chassis_cache: Dictionary = {}
 static var _chassis_builders: Dictionary = {}
 static var _wheel_mesh: ArrayMesh = null
@@ -40,6 +46,16 @@ static func _ensure_chassis_builders() -> void:
 static func get_or_build_chassis_meshes(chassis_id: String) -> ChassisMeshes:
 	if _chassis_cache.has(chassis_id):
 		return _chassis_cache[chassis_id] as ChassisMeshes
+
+	if GLB_CHASSIS_PATHS.has(chassis_id):
+		var glb_mesh := GlbChassisLoader.load_chassis_mesh(str(GLB_CHASSIS_PATHS[chassis_id]))
+		if glb_mesh != null:
+			var glb_cm := ChassisMeshes.new()
+			glb_cm.paint_mesh = glb_mesh
+			glb_cm.hardware_mesh = null
+			glb_cm.sunroof_mesh = null
+			_chassis_cache[chassis_id] = glb_cm
+			return glb_cm
 
 	var buckets := EmergencyParts.ChassisBuckets.new()
 	if EmergencyParts.is_emergency_chassis(chassis_id):

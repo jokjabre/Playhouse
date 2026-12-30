@@ -55,6 +55,11 @@ from `.agents/skills/draft/SKILL.md`:
   testing and visual tuning in the implementation plan.
 - Check for deadlocks (e.g., `one-by-one` with `Finale: none`), ambiguities,
   or missing constraints before finalizing the draft artifact.
+- Use faceless, generic IDs and names for reusable fragments, track
+  types/styles, rule bricks, and director shots (e.g. `side-lineup`,
+  `under-track`, `finale-side` rather than theme-tied names), and avoid
+  adding new Stage capabilities when `LocationBlueprint.support_style`,
+  `PoseAnchor` tags, or spatial clearance checks suffice.
 
 ## 4. Mandatory Opt-In Review & Propagation Gate
 

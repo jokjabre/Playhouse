@@ -232,6 +232,30 @@ static func resolve_wheel_profile(chassis_id: String, wheel_size: String = "stoc
 			"body_y": 0.055, "body_pitch": 0.0,
 		}
 
+	# Stock wheel tuck profiles for imported .glb chassis.
+	if ws == "stock":
+		if chassis_id == "apollo-gt":
+			return {
+				"f_scale": 0.72, "r_scale": 0.74,
+				"f_x": 0.268, "r_x": 0.272,
+				"f_y": 0.119, "r_y": 0.122,
+				"body_y": 0.0, "body_pitch": 0.0,
+			}
+		if chassis_id == "phoenix-71":
+			return {
+				"f_scale": 0.74, "r_scale": 0.76,
+				"f_x": 0.262, "r_x": 0.266,
+				"f_y": 0.122, "r_y": 0.125,
+				"body_y": 0.0, "body_pitch": 0.0,
+			}
+		if chassis_id == "saba-v12":
+			return {
+				"f_scale": 0.72, "r_scale": 0.78,
+				"f_x": 0.242, "r_x": 0.252,
+				"f_y": 0.119, "r_y": 0.129,
+				"body_y": 0.0, "body_pitch": 0.0,
+			}
+
 	# Stock default for monster-truck and standard chassis (preserves exact legacy proportions).
 	var w_mult: float = 1.38 if is_monster else 1.0
 	var f_s: float = 1.0 * w_mult
