@@ -113,6 +113,14 @@ function sanitizeRecord(value: unknown): Record<string, unknown> {
   return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
 }
 
+function sanitizeRuleConfig(raw: unknown): Record<string, unknown> {
+  const out = sanitizeRecord(raw);
+  if ('packCatchUp' in out && typeof out.packCatchUp !== 'boolean') {
+    delete out.packCatchUp;
+  }
+  return out;
+}
+
 export function sanitizeCustomCameraRig(
   partial?: Partial<CustomCameraRig> | null,
 ): CustomCameraRig {
@@ -557,7 +565,7 @@ export function sanitizeScene(
     track,
     event: {
       id: eventMeta?.id ?? catalog.defaults.scene.event.id,
-      ruleConfig: sanitizeRecord(eventObj.ruleConfig),
+      ruleConfig: sanitizeRuleConfig(eventObj.ruleConfig),
     },
     finale: {
       id: finaleMeta?.id ?? catalog.defaults.scene.finale.id,

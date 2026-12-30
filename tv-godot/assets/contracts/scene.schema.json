@@ -179,7 +179,12 @@
           "type": "object",
           "additionalProperties": true,
           "default": {},
-          "description": "Optional per-event rule overrides (e.g. laps, staggeredSolo). Unknown keys are preserved."
+          "description": "Optional per-event rule overrides (e.g. laps, staggeredSolo, packCatchUp). Unknown keys are preserved.",
+          "properties": {
+            "packCatchUp": {
+              "type": "boolean"
+            }
+          }
         }
       }
     },

@@ -643,3 +643,80 @@ test('Scene locks, fleetChassis, fleetAiRole, and CustomFleetSlot.randomFields r
   assert.ok(sanitizedSlot);
   assert.deepEqual(sanitizedSlot.randomFields, ['chassis', 'livery']);
 });
+
+test('event ruleConfig packCatchUp defaults, explicit overrides, invalid fallback, and unknown key preservation', () => {
+  const expectedDefaults: Record<string, boolean> = {
+    race: true,
+    circuit: true,
+    pursuit: true,
+    show: false,
+    endless: false,
+  };
+
+  for (const [eventId, expected] of Object.entries(expectedDefaults)) {
+    const resolved = resolveScene({
+      ...cloneScene(FACTORY_SCENE),
+      event: { id: eventId, ruleConfig: {} },
+    });
+    assert.equal(
+      resolved.event.ruleConfig.packCatchUp,
+      expected,
+      `Expected ${eventId} default packCatchUp=${expected}`,
+    );
+  }
+
+  const chaosLab = BUILTIN_SCENES.find((s) => s.id === 'builtin-chaos-lab');
+  assert.ok(chaosLab, 'Expected builtin-chaos-lab in BUILTIN_SCENES');
+  const resolvedChaosLab = resolveScene(chaosLab);
+  assert.equal(resolvedChaosLab.event.id, 'race');
+  assert.equal(resolvedChaosLab.event.ruleConfig.packCatchUp, false);
+
+  const invalidSanitized = sanitizeScene({
+    ...cloneScene(FACTORY_SCENE),
+    event: {
+      id: 'race',
+      ruleConfig: {
+        packCatchUp: 'yes' as unknown as boolean,
+        customRuleTag: 'keep-me',
+      },
+    },
+  });
+  assert.equal('packCatchUp' in (invalidSanitized.event.ruleConfig ?? {}), false);
+  assert.equal(invalidSanitized.event.ruleConfig?.customRuleTag, 'keep-me');
+
+  const invalidResolved = resolveScene({
+    ...cloneScene(FACTORY_SCENE),
+    event: {
+      id: 'race',
+      ruleConfig: {
+        packCatchUp: 123 as unknown as boolean,
+        customRuleTag: 'keep-me',
+        nestedExtra: { flag: true },
+      },
+    },
+  });
+  assert.equal(invalidResolved.event.ruleConfig.packCatchUp, true);
+  assert.equal(invalidResolved.event.ruleConfig.customRuleTag, 'keep-me');
+  assert.deepEqual(invalidResolved.event.ruleConfig.nestedExtra, { flag: true });
+
+  const cloned = cloneScene({
+    ...cloneScene(FACTORY_SCENE),
+    event: {
+      id: 'show',
+      ruleConfig: {
+        packCatchUp: true,
+        customRuleTag: 'cloned-tag',
+      },
+    },
+  });
+  assert.equal(cloned.event.ruleConfig?.packCatchUp, true);
+  assert.equal(cloned.event.ruleConfig?.customRuleTag, 'cloned-tag');
+
+  const sanitizedPreserved = sanitizeScene(cloned);
+  assert.equal(sanitizedPreserved.event.ruleConfig?.packCatchUp, true);
+  assert.equal(sanitizedPreserved.event.ruleConfig?.customRuleTag, 'cloned-tag');
+
+  const resolvedPreserved = resolveScene(sanitizedPreserved);
+  assert.equal(resolvedPreserved.event.ruleConfig.packCatchUp, true);
+  assert.equal(resolvedPreserved.event.ruleConfig.customRuleTag, 'cloned-tag');
+});

@@ -24,6 +24,11 @@ var _feat_is_straight: bool = false
 var _feat_is_start: bool = false
 var _feat_is_finish_approach: bool = false
 
+## Pack action signal outputs computed per auto-camera tick (zero allocations).
+var _pack_battle_active: bool = false
+var _pack_hazard_active: bool = false
+var _pack_nearby_count: int = 0
+
 
 func _init() -> void:
 	_auto_weights.resize(AUTO_SHOT_IDS.size())
@@ -245,6 +250,15 @@ func _compute_mixed_auto_weights(ctx: CameraTypes.CameraFrameContext) -> void:
 		_auto_weights[SHOT_TV] += 1.4
 		_auto_weights[SHOT_FLYBY] += 0.8
 
+	var lane: String = "calm" if ctx.camera_pacing_lane == "calm" else "action"
+	if lane == "action":
+		if _pack_battle_active:
+			_auto_weights[SHOT_CHASE] += 0.35
+			_auto_weights[SHOT_TV] += 0.25
+		if _pack_hazard_active:
+			_auto_weights[SHOT_FLYBY] += 0.45
+			_auto_weights[SHOT_CHASE] += 0.25
+
 	var bias := ctx.auto_camera_bias
 	if bias != null:
 		_auto_weights[SHOT_TV] *= bias.tv
@@ -252,6 +266,12 @@ func _compute_mixed_auto_weights(ctx: CameraTypes.CameraFrameContext) -> void:
 		_auto_weights[SHOT_FRONT] *= bias.front
 		_auto_weights[SHOT_FLYBY] *= bias.flyby
 		_auto_weights[SHOT_ORBIT] *= bias.orbit
+
+	if lane == "calm":
+		_auto_weights[SHOT_FLYBY] = 0.0
+		_auto_weights[SHOT_TV] *= 1.3
+		_auto_weights[SHOT_ORBIT] *= 1.25
+		_auto_weights[SHOT_FRONT] *= 0.65
 
 
 func _pick_best_auto_shot(current_idx: int, force_switch: bool) -> int:
@@ -291,8 +311,14 @@ func _select_auto_director_shot(
 	_sample_lookahead_features(ctx, shared.cam_focus_s)
 	_compute_mixed_auto_weights(ctx)
 
-	var min_hold: float = clampf(dir.auto_shot_min_hold_sec, 3.0, 18.0)
-	var max_hold: float = maxf(min_hold, clampf(dir.auto_shot_max_hold_sec, 3.0, 18.0))
+	var lane: String = "calm" if ctx.camera_pacing_lane == "calm" else "action"
+	var min_hold: float = clampf(dir.auto_shot_min_hold_sec, 3.0, 22.0)
+	var max_hold: float = maxf(min_hold, clampf(dir.auto_shot_max_hold_sec, 3.0, 30.0))
+	if lane == "calm":
+		min_hold = maxf(dir.auto_shot_min_hold_sec, 14.0)
+		max_hold = maxf(min_hold, maxf(dir.auto_shot_max_hold_sec, 22.0))
+	elif (_pack_hazard_active or (_pack_battle_active and not _feat_is_start)):
+		min_hold = minf(min_hold, 4.2)
 	var prev_idx: int = clampi(dir.action_shot_index, 0, AUTO_SHOT_IDS.size() - 1)
 
 	if not dir.action_shot_started:
@@ -306,6 +332,12 @@ func _select_auto_director_shot(
 			pose.snap_cut = true
 			dir.auto_last_cut_occurred = true
 		return initial_idx
+
+	if lane == "calm" and (prev_idx == SHOT_FLYBY or dir.action_shot_id == "flyby"):
+		dir.action_shot_index = SHOT_TV
+		dir.action_shot_id = AUTO_SHOT_IDS[SHOT_TV]
+		dir.action_shot_timer = 0.0
+		return SHOT_TV
 
 	dir.action_shot_timer += safe_dt
 	var chosen_idx: int = prev_idx
@@ -335,6 +367,52 @@ func _apply_auto_flyby_shot(
 		ctx.director.auto_last_cut_occurred = true
 
 
+func _compute_pack_action_signals(
+	ctx: CameraTypes.CameraFrameContext,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	_pack_battle_active = false
+	_pack_hazard_active = false
+	_pack_nearby_count = 0
+
+	var scan_racers: Array = ctx.sorted_now if not ctx.sorted_now.is_empty() else ctx.racers
+	if scan_racers.is_empty():
+		return
+
+	var loop_len: float = (
+		ctx.course.total_length
+		if (ctx.course != null and ctx.course.is_closed_loop and ctx.course.total_length > 1e-4)
+		else 0.0
+	)
+	var focus_s: float = shared.cam_focus_s
+
+	for i in range(scan_racers.size()):
+		var c: Variant = scan_racers[i]
+		if CameraDirector.is_racer_camera_excluded(c, ctx.exclude_finished_racers):
+			continue
+		var r_s: float = CameraDirector.read_s(c)
+		var dist: float = (
+			absf(SpatialIndex.signed_s_delta(focus_s, r_s, loop_len))
+			if loop_len > 0.0
+			else absf(focus_s - r_s)
+		)
+		if dist <= 7.5:
+			_pack_nearby_count += 1
+		if dist <= 18.0 and not _pack_hazard_active:
+			if c is StartingGrid.GridRacerState:
+				var gr := c as StartingGrid.GridRacerState
+				if gr.sweeper_hit_fx > 0.2 or gr.slick_timer > 0.2 or gr.booster_fx_timer > 0.2:
+					_pack_hazard_active = true
+			elif (
+				CameraDirector.read_float(c, &"sweeper_hit_fx", 0.0) > 0.2
+				or CameraDirector.read_float(c, &"slick_timer", 0.0) > 0.2
+				or CameraDirector.read_float(c, &"booster_fx_timer", 0.0) > 0.2
+			):
+				_pack_hazard_active = true
+
+	_pack_battle_active = (_pack_nearby_count >= 2)
+
+
 ## Built-in Mode 1: Mixed Auto Director (feature-aware lookahead with Stage/Style/Event biases,
 ## 6.5-11.0s hold hysteresis, smooth continuous blends, and clean cuts for flyby).
 func apply_auto_camera(
@@ -346,6 +424,18 @@ func apply_auto_camera(
 		return
 
 	var dir := ctx.director
+	var lane: String = "calm" if ctx.camera_pacing_lane == "calm" else "action"
+	if dir.camera_pacing_lane != lane:
+		dir.camera_pacing_lane = lane
+		if lane == "calm":
+			dir.auto_shot_min_hold_sec = 14.0
+			dir.auto_shot_max_hold_sec = 22.0
+		else:
+			dir.auto_shot_min_hold_sec = 6.5
+			dir.auto_shot_max_hold_sec = 11.0
+
+	_compute_pack_action_signals(ctx, shared)
+
 	var t: float = ctx.tv_director_clock
 	var safe_dt: float = maxf(0.0, ctx.dt)
 	var active_shot: int = _select_auto_director_shot(ctx, pose, shared)
@@ -369,7 +459,8 @@ func apply_auto_camera(
 		_auto_shot.dist = lerpf(_auto_shot.dist, 10.8, wb)
 		_auto_shot.height = lerpf(_auto_shot.height, 5.2, wb)
 
-	var morph_alpha: float = 1.0 if pose.snap_cut else (1.0 - exp(-1.15 * safe_dt))
+	var morph_rate: float = 0.62 if lane == "calm" else 1.15
+	var morph_alpha: float = 1.0 if pose.snap_cut else (1.0 - exp(-morph_rate * safe_dt))
 	var d_yaw: float = atan2(
 		sin(_auto_shot.yaw - dir.action_yaw_offset),
 		cos(_auto_shot.yaw - dir.action_yaw_offset)
@@ -380,8 +471,8 @@ func apply_auto_camera(
 	dir.action_fov = lerpf(dir.action_fov, _auto_shot.fov, morph_alpha)
 
 	pose.use_c1_director_rig = true
-	pose.pos_damp = 5.0
-	pose.look_damp = 6.6
+	pose.pos_damp = 3.8 if lane == "calm" else 5.0
+	pose.look_damp = 5.0 if lane == "calm" else 6.6
 
 	var cam_anchor := dir.compute_lead_compensated_point(pose.pos_damp, 1.50, 0.04)
 	var look_anchor := cam_anchor

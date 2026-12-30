@@ -42,6 +42,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_pursuit_event_rules(assert_fn)
 	_test_dynamic_pursuit_and_driving(assert_fn)
 	_test_ai_racer_lines_and_overtaking(assert_fn)
+	_test_pack_catch_up_rule_defaults_and_modifiers(assert_fn)
 
 
 func _test_rule_registry_resolution(assert_fn: Callable) -> void:
@@ -1315,5 +1316,83 @@ func _test_ai_racer_lines_and_overtaking(assert_fn: Callable) -> void:
 	assert_fn.call(
 		sw_inp_r.steer < -0.05 and sw_inp_l.steer > 0.05,
 		"Sweeper arrival-time prediction splits cars left/right (block_right=%.3f block_left=%.3f)" % [sw_inp_r.steer, sw_inp_l.steer]
+	)
+
+
+func _test_pack_catch_up_rule_defaults_and_modifiers(assert_fn: Callable) -> void:
+	var cat := SceneCatalogLoader.load_catalog()
+	var expected_defaults := {
+		"race": true,
+		"circuit": true,
+		"pursuit": true,
+		"show": false,
+		"endless": false,
+	}
+	for ev_id in expected_defaults.keys():
+		var expected: bool = expected_defaults[ev_id]
+		var ev_meta := cat.get_event(ev_id)
+		assert_fn.call(ev_meta != null, "Catalog defines event '%s'" % ev_id)
+		if ev_meta != null:
+			assert_fn.call(
+				ev_meta.default_rule_config.get("packCatchUp", null) == expected,
+				"Catalog event '%s' default_rule_config.packCatchUp == %s" % [ev_id, str(expected)]
+			)
+		var sc := SceneLoader.get_default_factory_scene(cat)
+		sc.event_id = ev_id
+		sc.rule_config = {}
+		var resolved := SceneLoader.resolve_scene(sc, cat)
+		assert_fn.call(
+			resolved.rule_config.get("packCatchUp", null) == expected,
+			"SceneLoader.resolve_scene resolves '%s' packCatchUp == %s" % [ev_id, str(expected)]
+		)
+
+	var chaos_lab: SceneTypes.SceneData = null
+	for sc in SceneLoader.load_builtin_scenes():
+		if sc != null and sc.id == "builtin-chaos-lab":
+			chaos_lab = sc
+			break
+	assert_fn.call(chaos_lab != null, "Builtin scenes include 'builtin-chaos-lab'")
+	if chaos_lab != null:
+		assert_fn.call(
+			chaos_lab.rule_config.get("packCatchUp", null) == false,
+			"builtin-chaos-lab resolves rule_config.packCatchUp == false"
+		)
+
+	var rule := EventRuleSet.new()
+	var normal_racer := StartingGrid.GridRacerState.new()
+	normal_racer.id = "racer-1"
+	normal_racer.team_id = 0
+	var out_mod := RuleTypes.PhysicsModifierData.new()
+	var ctx := RuleTypes.RuleTickContext.new()
+
+	ctx.pack_catch_up = false
+	ctx.rule_config = {}
+	rule.resolve_racer_modifiers(normal_racer, ctx, out_mod)
+	assert_fn.call(
+		out_mod.rubber_band_scale == 0.0,
+		"resolve_racer_modifiers sets rubber_band_scale=0.0 when ctx.pack_catch_up=false"
+	)
+
+	ctx.pack_catch_up = true
+	ctx.rule_config = {"packCatchUp": false}
+	rule.resolve_racer_modifiers(normal_racer, ctx, out_mod)
+	assert_fn.call(
+		out_mod.rubber_band_scale == 0.0,
+		"resolve_racer_modifiers sets rubber_band_scale=0.0 when ctx.rule_config.packCatchUp=false"
+	)
+
+	ctx.pack_catch_up = true
+	ctx.rule_config = {"packCatchUp": true}
+	rule.resolve_racer_modifiers(normal_racer, ctx, out_mod)
+	assert_fn.call(
+		out_mod.rubber_band_scale > 0.0,
+		"resolve_racer_modifiers preserves rubber_band_scale > 0.0 when packCatchUp=true (got %.2f)" % out_mod.rubber_band_scale
+	)
+
+	ctx.set_team_modifiers(0, PackedStringArray(["no-rubber-band"]))
+	rule.resolve_racer_modifiers(normal_racer, ctx, out_mod)
+	assert_fn.call(
+		out_mod.rubber_band_scale == 0.0,
+		"no-rubber-band modifier still forces rubber_band_scale=0.0 even when packCatchUp=true"
 	)
 

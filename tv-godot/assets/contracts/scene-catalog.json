@@ -361,8 +361,12 @@
       "cameraFocus": "pack-or-player",
       "autoCameraBias": {},
       "hud": ["standard"],
-      "defaultRuleConfig": {},
-      "tunables": []
+      "defaultRuleConfig": {
+        "packCatchUp": true
+      },
+      "tunables": [
+        { "key": "packCatchUp", "label": "Pack Catch-Up", "type": "bool", "default": true }
+      ]
     },
     {
       "id": "show",
@@ -406,9 +410,12 @@
       "autoCameraBias": { "tv": 1.15, "flyby": 1.2 },
       "hud": ["standard"],
       "defaultRuleConfig": {
-        "staggeredSolo": true
+        "staggeredSolo": true,
+        "packCatchUp": false
       },
-      "tunables": []
+      "tunables": [
+        { "key": "packCatchUp", "label": "Pack Catch-Up", "type": "bool", "default": false }
+      ]
     },
     {
       "id": "circuit",
@@ -452,10 +459,12 @@
       "autoCameraBias": { "chase": 1.25, "orbit": 1.15 },
       "hud": ["standard", "lap-counter"],
       "defaultRuleConfig": {
-        "laps": 3
+        "laps": 3,
+        "packCatchUp": true
       },
       "tunables": [
-        { "key": "laps", "label": "Laps", "type": "int", "min": 1, "max": 10, "default": 3 }
+        { "key": "laps", "label": "Laps", "type": "int", "min": 1, "max": 10, "default": 3 },
+        { "key": "packCatchUp", "label": "Pack Catch-Up", "type": "bool", "default": true }
       ]
     },
     {
@@ -499,8 +508,12 @@
       "cameraFocus": "pack-or-player",
       "autoCameraBias": { "chase": 1.1, "orbit": 1.1, "flyby": 1.0 },
       "hud": ["standard"],
-      "defaultRuleConfig": {},
-      "tunables": []
+      "defaultRuleConfig": {
+        "packCatchUp": false
+      },
+      "tunables": [
+        { "key": "packCatchUp", "label": "Pack Catch-Up", "type": "bool", "default": false }
+      ]
     },
     {
       "id": "pursuit",
@@ -554,7 +567,8 @@
       "autoCameraBias": { "chase": 1.35, "tv": 1.15, "flyby": 1.1 },
       "hud": ["group-status", "standard"],
       "defaultRuleConfig": {
-        "bustPinSec": 1.1
+        "bustPinSec": 1.1,
+        "packCatchUp": true
       },
       "tunables": [
         {
@@ -564,7 +578,8 @@
           "min": 0.6,
           "max": 4.0,
           "default": 1.1
-        }
+        },
+        { "key": "packCatchUp", "label": "Pack Catch-Up", "type": "bool", "default": true }
       ]
     }
   ],

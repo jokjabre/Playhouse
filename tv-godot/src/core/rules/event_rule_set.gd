@@ -95,6 +95,8 @@ func prepare_grid(
 		r.sweeper_hit_dir = 1.0
 		r.overhang_side = 0
 		r.overhang_timer = 0.0
+		r.wall_scrub_timer = 0.0
+		r.hazard_recovery_timer = 0.0
 
 
 func step_takeoff_scheduler(ctx: RuleTypes.RuleTickContext) -> void:
@@ -158,6 +160,11 @@ func resolve_racer_modifiers(
 		var count := mods.size()
 		for i in range(count):
 			out_mod.apply_modifier_id(mods[i], params[i])
+	var catch_up_enabled: bool = ctx.pack_catch_up
+	if ctx.rule_config != null and ctx.rule_config.has("packCatchUp"):
+		catch_up_enabled = bool(ctx.rule_config["packCatchUp"])
+	if not catch_up_enabled:
+		out_mod.rubber_band_scale = 0.0
 
 
 func step_hazards(_ctx: RuleTypes.RuleTickContext) -> void:

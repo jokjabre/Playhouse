@@ -25,6 +25,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_oil_slick_physics(assert_fn)
 	_test_sweeper_gate_physics(assert_fn)
 	_test_free_physics_hill_climb(assert_fn)
+	_test_pack_catch_up_and_rail_scrub_recovery(assert_fn)
 	_test_performance_200_ticks_10_cars(assert_fn)
 
 
@@ -1464,3 +1465,182 @@ func _test_free_physics_hill_climb(assert_fn: Callable) -> void:
 	assert_fn.call(racer.stall_timer < 0.25, "Free physics hill climb does not trigger stall recovery (stall_timer=%.3f)" % racer.stall_timer)
 	assert_fn.call(racer.s > 70.0, "Free physics car progresses steadily up 30-deg hill (s=%.1f)" % racer.s)
 	assert_fn.call(not any_rb_active, "Free physics engine drive does not activate rubber_band_active")
+
+
+func _test_pack_catch_up_and_rail_scrub_recovery(assert_fn: Callable) -> void:
+	var straight := SimTypes.TrackCourseData.new()
+	straight.total_length = 400.0
+	straight.track_half_width = 3.5
+	straight.track_width_meters = 7.0
+	straight.car_width_meters = TrackGeometry.BASE_CAR_WIDTH_M
+	straight.rail_height_meters = 0.36
+	for k in range(201):
+		var ss := SimTypes.TrackSampleData.new()
+		ss.s = float(k) * 2.0
+		ss.pos = Vector3(0.0, 6.0, ss.s)
+		ss.tangent = Vector3(0.0, 0.0, 1.0)
+		ss.normal = Vector3(0.0, 1.0, 0.0)
+		ss.right = Vector3(-1.0, 0.0, 0.0)
+		ss.half_width = 3.5
+		straight.samples.append(ss)
+
+	var cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	cfg.rubber_banding = 0.9
+	cfg.min_car_speed = 12.5
+	cfg.prevent_fall_off_track = true
+	cfg = PhysicsConfig.sanitize_existing(cfg)
+
+	var race_rule := BuiltinRuleSets.RaceRuleSet.new()
+
+	# (1) packCatchUp == false purity
+	var racers_off := StartingGrid.create_starting_grid(straight, CarPresets.default_player_car(), 2, false)
+	var lead_off := racers_off[0] as StartingGrid.GridRacerState
+	var trail_off := racers_off[1] as StartingGrid.GridRacerState
+	lead_off.is_player = false
+	trail_off.is_player = true
+	lead_off.waiting_to_start = false
+	trail_off.waiting_to_start = false
+	_place_car_at_sample(lead_off, TrackGeometry.sample_track_at_s(straight, 65.0), 20.0, 0.0)
+	_place_car_at_sample(trail_off, TrackGeometry.sample_track_at_s(straight, 30.0), 18.0, 0.0)
+
+	var manual_off := SimTypes.ControlInputData.new()
+	manual_off.drive_mode = "expert"
+	manual_off.throttle = 1.0
+	manual_off.steer = 0.0
+
+	var sim_off := SimulationStep.new()
+	var params_off := SimulationStep.SubStepParams.new()
+	params_off.sub_dt = 1.0 / 60.0
+	params_off.racers = racers_off
+	params_off.course = straight
+	params_off.physics_config = cfg
+	params_off.auto_pilot = false
+	params_off.drive_mode = "expert"
+	params_off.manual_drive = manual_off
+	params_off.pack_catch_up = false
+	params_off.rule_set = race_rule
+	params_off.rule_config = {"packCatchUp": false}
+
+	var rb_activated_when_disabled := false
+	for tick in range(90):
+		params_off.race_time = float(tick + 1) / 60.0
+		sim_off.step_sub_step(params_off)
+		if trail_off.rubber_band_active:
+			rb_activated_when_disabled = true
+	assert_fn.call(
+		not rb_activated_when_disabled,
+		"packCatchUp=false keeps rubber_band_active=false on every tick above min_car_speed"
+	)
+
+	# (2) packCatchUp == true post-hazard regroup
+	var racers_on := StartingGrid.create_starting_grid(straight, CarPresets.default_player_car(), 2, false)
+	var lead_on := racers_on[0] as StartingGrid.GridRacerState
+	var trail_on := racers_on[1] as StartingGrid.GridRacerState
+	lead_on.waiting_to_start = false
+	trail_on.waiting_to_start = false
+	_place_car_at_sample(lead_on, TrackGeometry.sample_track_at_s(straight, 60.0), 22.0, 0.0)
+	_place_car_at_sample(trail_on, TrackGeometry.sample_track_at_s(straight, 32.0), 13.0, 0.0)
+	trail_on.hazard_recovery_timer = 1.85
+
+	var init_gap: float = lead_on.s - trail_on.s
+	var sim_on := SimulationStep.new()
+	var params_on := SimulationStep.SubStepParams.new()
+	params_on.sub_dt = 1.0 / 60.0
+	params_on.racers = racers_on
+	params_on.course = straight
+	params_on.physics_config = cfg
+	params_on.auto_pilot = true
+	params_on.pack_catch_up = true
+	params_on.rule_set = race_rule
+	params_on.rule_config = {"packCatchUp": true}
+
+	var saw_rb_active := false
+	var max_step_disp: float = 0.0
+	var prev_trail_pos: Vector3 = trail_on.pos
+	for tick in range(240):
+		params_on.race_time = float(tick + 1) / 60.0
+		sim_on.step_sub_step(params_on)
+		if trail_on.rubber_band_active:
+			saw_rb_active = true
+		var step_disp: float = trail_on.pos.distance_to(prev_trail_pos)
+		if step_disp > max_step_disp:
+			max_step_disp = step_disp
+		prev_trail_pos = trail_on.pos
+
+	var gap_closed: float = init_gap - (lead_on.s - trail_on.s)
+	assert_fn.call(saw_rb_active, "packCatchUp=true activates rubber_band_active for trailing car")
+	assert_fn.call(
+		gap_closed >= 8.0,
+		"packCatchUp=true shrinks 28m post-hazard gap by >= 8.0m in 4s (closed=%.2fm)" % gap_closed
+	)
+	assert_fn.call(
+		max_step_disp < 2.5,
+		"packCatchUp=true regroups smoothly without teleporting (max_step_disp=%.3fm)" % max_step_disp
+	)
+
+	# (3) Sustained left & right rail-scrub recovery
+	var ref_smp := TrackGeometry.sample_track_at_s(straight, 30.0)
+	var car_scale: float = TrackGeometry.car_scale_for_width(straight.car_width_meters)
+	var rail_geo := TrackGeometry.TrackRailGeometry.new()
+	rail_geo.car_roof_h = TrackGeometry.BASE_CAR_HEIGHT_M * car_scale
+	var lat_bounds: Vector2 = TrackGeometry.compute_lateral_bounds_into(
+		ref_smp, straight.rail_height_meters, 0.36 * car_scale, rail_geo
+	)
+	var min_lat_left: float = lat_bounds.x
+	var max_lat_right: float = lat_bounds.y
+
+	var rail_racers := StartingGrid.create_starting_grid(straight, CarPresets.default_player_car(), 2, false)
+	var right_car := rail_racers[0] as StartingGrid.GridRacerState
+	var left_car := rail_racers[1] as StartingGrid.GridRacerState
+	right_car.waiting_to_start = false
+	left_car.waiting_to_start = false
+	_place_car_at_sample(right_car, ref_smp, 20.0, 0.0)
+	_place_car_at_sample(left_car, ref_smp, 20.0, 0.0)
+	right_car.lateral = max_lat_right
+	right_car.lateral_vel = 3.5
+	left_car.lateral = min_lat_left
+	left_car.lateral_vel = -3.5
+
+	# Push both racers into sustained rail scrub (0.45s outward steer) so wall_scrub_timer >= 0.12,
+	# then release to neutral input (steer = 0.0, drive_mode = "auto") for 180 ticks (3.0s at 60Hz).
+	var push_right_inp := _make_empty_input()
+	push_right_inp.steer = 0.55
+	push_right_inp.drive_mode = "auto"
+	var push_left_inp := _make_empty_input()
+	push_left_inp.steer = -0.55
+	push_left_inp.drive_mode = "auto"
+
+	for tick in range(27):
+		var t: float = float(tick) / 60.0
+		TrackPhysics.step_racer_physics(right_car, straight, push_right_inp, [right_car], 1.0 / 60.0, t, true, cfg)
+		TrackPhysics.step_racer_physics(left_car, straight, push_left_inp, [left_car], 1.0 / 60.0, t, true, cfg)
+
+	assert_fn.call(
+		right_car.wall_scrub_timer >= 0.12 and left_car.wall_scrub_timer >= 0.12,
+		"Sustained outward push enters rail-scrub state (R=%.3f, L=%.3f)" % [right_car.wall_scrub_timer, left_car.wall_scrub_timer]
+	)
+
+	var neutral_inp := _make_empty_input()
+	neutral_inp.steer = 0.0
+	neutral_inp.drive_mode = "auto"
+
+	for tick in range(180):
+		var t: float = float(tick + 27) / 60.0
+		TrackPhysics.step_racer_physics(right_car, straight, neutral_inp, [right_car], 1.0 / 60.0, t, true, cfg)
+		TrackPhysics.step_racer_physics(left_car, straight, neutral_inp, [left_car], 1.0 / 60.0, t, true, cfg)
+
+	for label_car in [["right", right_car], ["left", left_car]]:
+		var side_name: String = label_car[0]
+		var r := label_car[1] as StartingGrid.GridRacerState
+		assert_fn.call(
+			absf(r.lateral) < max_lat_right - 0.25,
+			"%s rail-scrub racer recovers inward off rail (lat=%.3f, max=%.3f)" % [side_name, r.lateral, max_lat_right]
+		)
+		assert_fn.call(
+			r.speed > 10.0 and r.stall_timer < 0.5,
+			"%s rail-scrub racer maintains speed without stalling (speed=%.2f, stall=%.3f)" % [side_name, r.speed, r.stall_timer]
+		)
+		assert_fn.call(
+			not r.in_ocean and not r.airborne and r.pos.is_finite(),
+			"%s rail-scrub racer stays grounded on deck with finite pos" % side_name
+		)

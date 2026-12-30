@@ -46,6 +46,7 @@ class SubStepParams extends RefCounted:
 	var rule_set: EventRuleSet = null
 	var rule_ctx: RuleTypes.RuleTickContext = null
 	var rule_config: Dictionary = {}
+	var pack_catch_up: bool = true
 	var finale_controller: FinaleController = null
 	var finale_ctx: FinaleTypes.FinaleRuntimeContext = null
 
@@ -104,6 +105,7 @@ var _wt_cfg: SceneTypes.PhysicsConfigData = null
 var _wt_spatial_idx: SpatialIndex.TrackSpatialIndex = null
 var _wt_sub_dt: float = FixedStep.FIXED_STEP_DT
 var _wt_race_time: float = 0.0
+var _wt_pack_catch_up: bool = true
 static var _static_solo_racers: Array = [null]
 static var _static_ai_input: SimTypes.ControlInputData = null
 static var _static_default_manual: SimTypes.ControlInputData = null
@@ -201,7 +203,8 @@ func _parallel_physics_worker(task_idx: int) -> void:
 		_worker_scratches[i],
 		mod,
 		null,
-		null
+		null,
+		_wt_pack_catch_up
 	)
 
 
@@ -477,6 +480,12 @@ static func _step_simulation_core(
 		finale_ctx.race_time = params.race_time
 		finale_ctx.scratch = sc
 
+	var eff_pack_catch_up: bool = params.pack_catch_up
+	if params.rule_config != null and params.rule_config.has("packCatchUp") and params.rule_config["packCatchUp"] is bool:
+		eff_pack_catch_up = bool(params.rule_config["packCatchUp"])
+	if rule_ctx != null:
+		rule_ctx.pack_catch_up = eff_pack_catch_up
+
 	if rule_set != null and rule_ctx != null:
 		rule_ctx.racers = racers
 		rule_ctx.grid_racers = grid
@@ -566,6 +575,7 @@ static func _step_simulation_core(
 		ai_cache._wt_spatial_idx = spatial_idx
 		ai_cache._wt_sub_dt = params.sub_dt
 		ai_cache._wt_race_time = params.race_time
+		ai_cache._wt_pack_catch_up = eff_pack_catch_up
 		if ai_cache._parallel_count >= 4:
 			var group_id: int = WorkerThreadPool.add_group_task(
 				Callable(ai_cache, &"_parallel_physics_worker"),
@@ -603,7 +613,8 @@ static func _step_simulation_core(
 					sc,
 					active_mod,
 					finale_ctrl,
-					finale_ctx
+					finale_ctx,
+					eff_pack_catch_up
 				)
 			else:
 				if finale_ctx != null:
@@ -622,7 +633,8 @@ static func _step_simulation_core(
 					sc,
 					active_mod,
 					finale_ctrl,
-					finale_ctx
+					finale_ctx,
+					eff_pack_catch_up
 				)
 
 		for i in range(n):
@@ -714,7 +726,8 @@ static func _step_simulation_core(
 					sc,
 					active_mod,
 					finale_ctrl,
-					finale_ctx
+					finale_ctx,
+					eff_pack_catch_up
 				)
 			else:
 				if finale_ctx != null:
@@ -733,7 +746,8 @@ static func _step_simulation_core(
 					sc,
 					active_mod,
 					finale_ctrl,
-					finale_ctx
+					finale_ctx,
+					eff_pack_catch_up
 				)
 			if rule_set != null:
 				if r.just_completed_lap:
@@ -818,7 +832,8 @@ static func _step_simulation_core(
 					sc,
 					active_mod,
 					finale_ctrl,
-					finale_ctx
+					finale_ctx,
+					eff_pack_catch_up
 				)
 			else:
 				if finale_ctx != null:
@@ -837,7 +852,8 @@ static func _step_simulation_core(
 					sc,
 					active_mod,
 					finale_ctrl,
-					finale_ctx
+					finale_ctx,
+					eff_pack_catch_up
 				)
 
 			if rule_set != null:

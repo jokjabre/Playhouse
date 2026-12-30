@@ -258,12 +258,12 @@ static func from_dict_sanitized(
 		var eid := _to_clean_string(ed.get("id", ""), base.event_id, 32)
 		out.event_id = eid if active_cat.has_event(eid) else base.event_id
 		var rcfg: Variant = ed.get("ruleConfig", ed.get("rule_config", {}))
-		out.rule_config = (rcfg as Dictionary).duplicate(true) if rcfg is Dictionary else {}
+		out.rule_config = _sanitize_rule_config(rcfg)
 	else:
 		var flat_eid := _to_clean_string(_pick(raw, "eventId", "event_id", base.event_id), base.event_id, 32)
 		out.event_id = flat_eid if active_cat.has_event(flat_eid) else base.event_id
 		var flat_rcfg: Variant = _pick(raw, "ruleConfig", "rule_config", base.rule_config)
-		out.rule_config = (flat_rcfg as Dictionary).duplicate(true) if flat_rcfg is Dictionary else {}
+		out.rule_config = _sanitize_rule_config(flat_rcfg)
 
 	# Finale pillar
 	var finale_v: Variant = raw.get("finale", null)
@@ -449,6 +449,9 @@ static func resolve_scene(
 	var merged_rule_cfg := final_event.default_rule_config.duplicate(true) if final_event != null else {}
 	for k in scene.rule_config.keys():
 		merged_rule_cfg[k] = scene.rule_config[k]
+	var default_pack_catch_up := bool(final_event.default_rule_config.get("packCatchUp", false)) if final_event != null else false
+	var raw_pack_catch_up: Variant = merged_rule_cfg.get("packCatchUp", null)
+	merged_rule_cfg["packCatchUp"] = raw_pack_catch_up if raw_pack_catch_up is bool else default_pack_catch_up
 	scene.rule_config = merged_rule_cfg
 
 	var merged_finale_cfg := final_finale.default_finale_config.duplicate(true) if final_finale != null else {}
@@ -944,6 +947,22 @@ static func _sanitize_fleet_slots(
 		out.append(slot)
 		if out.size() >= 16:
 			break
+	return out
+
+
+static func _sanitize_rule_config(raw: Variant) -> Dictionary:
+	if not (raw is Dictionary):
+		return {}
+	var out := (raw as Dictionary).duplicate(true)
+	var has_camel := out.has("packCatchUp")
+	var has_snake := out.has("pack_catch_up")
+	if has_camel or has_snake:
+		var raw_val: Variant = out["packCatchUp"] if has_camel else out["pack_catch_up"]
+		out.erase("pack_catch_up")
+		if raw_val is bool:
+			out["packCatchUp"] = raw_val
+		else:
+			out.erase("packCatchUp")
 	return out
 
 

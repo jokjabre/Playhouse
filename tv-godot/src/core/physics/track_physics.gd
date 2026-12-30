@@ -88,7 +88,8 @@ static func _compute_rubber_band_and_min_speed(
 	race_time: float,
 	cfg: SceneTypes.PhysicsConfigData,
 	scratch: RigidBody.PhysicsScratch,
-	mod: RuleTypes.PhysicsModifierData = null
+	mod: RuleTypes.PhysicsModifierData = null,
+	pack_catch_up: bool = true
 ) -> void:
 	if input.brake:
 		scratch.rubber_band_push = 0.0
@@ -99,11 +100,12 @@ static func _compute_rubber_band_and_min_speed(
 	var speed_mult: float = clampf(mod.speed_multiplier, 0.25, 2.0) if mod != null else 1.0
 	var straight_bonus: float = clampf(mod.straight_speed_bonus, 0.8, 1.5) if mod != null else 1.0
 	var rb: float = clampf(cfg.rubber_banding * rb_scale_mod, 0.0, 1.0)
+	var rb_enabled: bool = pack_catch_up and rb > 0.01
 	var rubber_band_push: float = 0.0
 	var leader_trim_drag: float = 0.0
 
 	if (
-		rb > 0.01
+		rb_enabled
 		and all_racers.size() > 1
 		and not racer.finished
 		and not sample.is_loop
@@ -160,6 +162,10 @@ static func _compute_rubber_band_and_min_speed(
 			var deficit_s: float = base_target - racer.speed
 			var cruise_gain: float = lerpf(0.75, 1.45, straight_f)
 			var cruise_cap: float = 11.5 if racer.draft_slingshot_timer <= 0.0 else 17.5
+			if racer.hazard_recovery_timer > 0.0:
+				var rec_t: float = clampf(racer.hazard_recovery_timer / 1.0, 0.0, 1.0)
+				cruise_gain *= lerpf(1.0, 1.55, rec_t)
+				cruise_cap += 6.0 * rec_t
 			var raw_push: float = deficit_s * cruise_gain + (4.5 if racer.draft_slingshot_timer > 0.0 else 1.2)
 			if cfg.min_car_speed <= 0.1 and uphill_load > 1.5 and racer.speed < 13.5:
 				var climb_reserve: float = minf(12.5, uphill_load * 0.88)
@@ -176,7 +182,8 @@ static func _compute_rubber_band_and_min_speed(
 			else eff_min_speed
 		)
 		if racer.speed < loop_min_speed:
-			var rb_scale: float = lerpf(0.85, 1.8, rb)
+			var rb_for_min: float = rb if pack_catch_up else 0.0
+			var rb_scale: float = lerpf(0.85, 1.8, rb_for_min)
 			var deficit: float = loop_min_speed - racer.speed
 			var uphill_comp: float = maxf(0.0, -grav_along_tangent)
 			var base_burst: float = minf(11.0 * rb_scale, (2.6 + deficit * 1.15) * rb_scale)
@@ -257,76 +264,96 @@ static func _apply_lateral_and_rail_physics(
 	scratch.bank_grav_lat = bank_grav_lat
 	scratch.vaulted = false
 
-	if racer.lateral > max_lat_right:
+	if racer.lateral > max_lat_right or (racer.lateral >= max_lat_right - 0.025 and racer.lateral_vel >= -0.20):
 		var impact_lat: float = racer.lateral_vel
-		var right_vault_speed: float = cfg.rail_vault_threshold * clampf(rail_geo.right_wall_height / 0.36, 0.45, 2.0)
 		var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
 		var rail_rot_scale: float = 1.0 - fp * 0.78
-		if not eff_prevent_fall and not sample.is_loop and impact_lat > right_vault_speed and racer.s > 14.0:
-			var vault_vel: Vector3 = (
-				sample.tangent * (racer.speed * 0.88)
-				+ sample.right * (impact_lat * 0.78)
-				+ rail_geo.flat_up * (2.8 + (impact_lat - right_vault_speed) * 0.35)
-			)
-			RigidBody.launch_into_free_flight(
-				racer,
-				vault_vel,
-				rail_geo.flat_up * 0.06,
-				0.5 * rail_rot_scale,
-				4.0 * rail_rot_scale,
-				-1.6 * rail_rot_scale,
-				false
-			)
-			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch, input, null, null, racer_idx)
-			scratch.vaulted = true
-			return
-		racer.lateral = max_lat_right
+		if racer.lateral > max_lat_right:
+			var right_vault_speed: float = cfg.rail_vault_threshold * clampf(rail_geo.right_wall_height / 0.36, 0.45, 2.0)
+			if not eff_prevent_fall and not sample.is_loop and impact_lat > right_vault_speed and racer.s > 14.0:
+				var vault_vel: Vector3 = (
+					sample.tangent * (racer.speed * 0.88)
+					+ sample.right * (impact_lat * 0.78)
+					+ rail_geo.flat_up * (2.8 + (impact_lat - right_vault_speed) * 0.35)
+				)
+				RigidBody.launch_into_free_flight(
+					racer,
+					vault_vel,
+					rail_geo.flat_up * 0.06,
+					0.5 * rail_rot_scale,
+					4.0 * rail_rot_scale,
+					-1.6 * rail_rot_scale,
+					false
+				)
+				AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch, input, null, null, racer_idx)
+				scratch.vaulted = true
+				return
+		racer.lateral = minf(racer.lateral, max_lat_right)
+		racer.wall_scrub = maxf(racer.wall_scrub, clampf(0.18 + maxf(0.0, impact_lat) * 0.32, 0.18, 1.0))
+		racer.wall_scrub_side = 1
+		racer.wall_scrub_timer = minf(2.0, racer.wall_scrub_timer + dt)
 		if impact_lat > 0.05:
 			var wall_bounce_e: float = clampf(0.15 + cfg.bounce_restitution * 0.88, 0.15, 0.85)
 			var is_banked: bool = absf(rail_geo.bank_angle) > 0.05
-			racer.wall_scrub = minf(1.0, impact_lat * 0.35 + 0.12)
-			racer.wall_scrub_side = 1
 			racer.lateral_vel = -impact_lat * wall_bounce_e
-			racer.speed *= maxf(0.88, 1.0 - impact_lat * 0.013)
+			if impact_lat > 1.2:
+				racer.speed *= maxf(0.92, 1.0 - (impact_lat - 1.2) * 0.011)
 			racer.roll_vel -= minf(3.8, impact_lat * 0.55) * rail_rot_scale
 			racer.yaw_vel += minf(3.0, impact_lat * 0.38) * rail_rot_scale
 			var normal_kick_cap: float = 0.25 if eff_prevent_fall else 0.9
 			racer.normal_vel += minf(0.35, impact_lat * 0.03) if is_banked else minf(normal_kick_cap, impact_lat * (0.025 if eff_prevent_fall else 0.1))
-	elif racer.lateral < min_lat_left:
+		if racer.wall_scrub_timer >= 0.12:
+			var scrub_t: float = clampf((racer.wall_scrub_timer - 0.12) / 0.40, 0.0, 1.0)
+			racer.lateral_vel -= lerpf(5.5, 13.5, scrub_t) * dt
+			if input.steer <= 0.35:
+				racer.lateral_vel = minf(racer.lateral_vel, -lerpf(0.85, 2.2, scrub_t))
+			racer.yaw_vel -= 2.4 * rail_rot_scale * dt
+	elif racer.lateral < min_lat_left or (racer.lateral <= min_lat_left + 0.025 and racer.lateral_vel <= 0.20):
 		var impact_lat: float = -racer.lateral_vel
-		var left_vault_speed: float = cfg.rail_vault_threshold * clampf(rail_geo.left_wall_height / 0.36, 0.45, 2.0)
 		var fp: float = clampf(cfg.flip_prevention, 0.0, 1.0)
 		var rail_rot_scale: float = 1.0 - fp * 0.78
-		if not eff_prevent_fall and not sample.is_loop and impact_lat > left_vault_speed and racer.s > 14.0:
-			var vault_vel: Vector3 = (
-				sample.tangent * (racer.speed * 0.88)
-				+ sample.right * (-impact_lat * 0.78)
-				+ rail_geo.flat_up * (2.8 + (impact_lat - left_vault_speed) * 0.35)
-			)
-			RigidBody.launch_into_free_flight(
-				racer,
-				vault_vel,
-				rail_geo.flat_up * 0.06,
-				0.5 * rail_rot_scale,
-				-4.0 * rail_rot_scale,
-				1.6 * rail_rot_scale,
-				false
-			)
-			AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch, input, null, null, racer_idx)
-			scratch.vaulted = true
-			return
-		racer.lateral = min_lat_left
+		if racer.lateral < min_lat_left:
+			var left_vault_speed: float = cfg.rail_vault_threshold * clampf(rail_geo.left_wall_height / 0.36, 0.45, 2.0)
+			if not eff_prevent_fall and not sample.is_loop and impact_lat > left_vault_speed and racer.s > 14.0:
+				var vault_vel: Vector3 = (
+					sample.tangent * (racer.speed * 0.88)
+					+ sample.right * (-impact_lat * 0.78)
+					+ rail_geo.flat_up * (2.8 + (impact_lat - left_vault_speed) * 0.35)
+				)
+				RigidBody.launch_into_free_flight(
+					racer,
+					vault_vel,
+					rail_geo.flat_up * 0.06,
+					0.5 * rail_rot_scale,
+					-4.0 * rail_rot_scale,
+					1.6 * rail_rot_scale,
+					false
+				)
+				AirbornePhysics.step_airborne_physics(racer, course, dt, cfg, scratch.pack_mean_s, scratch, input, null, null, racer_idx)
+				scratch.vaulted = true
+				return
+		racer.lateral = maxf(racer.lateral, min_lat_left)
+		racer.wall_scrub = maxf(racer.wall_scrub, clampf(0.18 + maxf(0.0, impact_lat) * 0.32, 0.18, 1.0))
+		racer.wall_scrub_side = -1
+		racer.wall_scrub_timer = minf(2.0, racer.wall_scrub_timer + dt)
 		if impact_lat > 0.05:
 			var wall_bounce_e: float = clampf(0.15 + cfg.bounce_restitution * 0.88, 0.15, 0.85)
 			var is_banked: bool = absf(rail_geo.bank_angle) > 0.05
-			racer.wall_scrub = minf(1.0, impact_lat * 0.35 + 0.12)
-			racer.wall_scrub_side = -1
 			racer.lateral_vel = impact_lat * wall_bounce_e
-			racer.speed *= maxf(0.88, 1.0 - impact_lat * 0.013)
+			if impact_lat > 1.2:
+				racer.speed *= maxf(0.92, 1.0 - (impact_lat - 1.2) * 0.011)
 			racer.roll_vel += minf(3.8, impact_lat * 0.55) * rail_rot_scale
 			racer.yaw_vel -= minf(3.0, impact_lat * 0.38) * rail_rot_scale
 			var normal_kick_cap: float = 0.25 if eff_prevent_fall else 0.9
 			racer.normal_vel += minf(0.35, impact_lat * 0.03) if is_banked else minf(normal_kick_cap, impact_lat * (0.025 if eff_prevent_fall else 0.1))
+		if racer.wall_scrub_timer >= 0.12:
+			var scrub_t: float = clampf((racer.wall_scrub_timer - 0.12) / 0.40, 0.0, 1.0)
+			racer.lateral_vel += lerpf(5.5, 13.5, scrub_t) * dt
+			if input.steer >= -0.35:
+				racer.lateral_vel = maxf(racer.lateral_vel, lerpf(0.85, 2.2, scrub_t))
+			racer.yaw_vel += 2.4 * rail_rot_scale * dt
+	elif racer.lateral < max_lat_right - 0.025 and racer.lateral > min_lat_left + 0.025:
+		racer.wall_scrub_timer = maxf(0.0, racer.wall_scrub_timer - dt * 3.5)
 
 
 static func _step_finale_spur_travel(
@@ -569,7 +596,8 @@ static func step_racer_physics(
 	scratch: RigidBody.PhysicsScratch = null,
 	mod: RuleTypes.PhysicsModifierData = null,
 	finale_controller: FinaleController = null,
-	finale_ctx: FinaleTypes.FinaleRuntimeContext = null
+	finale_ctx: FinaleTypes.FinaleRuntimeContext = null,
+	pack_catch_up: bool = true
 ) -> void:
 	var racer := racer_in as StartingGrid.GridRacerState
 	if racer == null:
@@ -588,7 +616,8 @@ static func step_racer_physics(
 		scratch,
 		mod,
 		finale_controller,
-		finale_ctx
+		finale_ctx,
+		pack_catch_up
 	)
 
 
@@ -606,7 +635,8 @@ static func step_grid_racer_physics(
 	scratch: RigidBody.PhysicsScratch = null,
 	mod: RuleTypes.PhysicsModifierData = null,
 	finale_controller: FinaleController = null,
-	finale_ctx: FinaleTypes.FinaleRuntimeContext = null
+	finale_ctx: FinaleTypes.FinaleRuntimeContext = null,
+	pack_catch_up: bool = true
 ) -> void:
 	if racer == null or course == null or course.samples.is_empty():
 		return
@@ -703,6 +733,7 @@ static func step_grid_racer_physics(
 	racer.slick_timer = maxf(0.0, racer.slick_timer - dt)
 	racer.slick_cooldown = maxf(0.0, racer.slick_cooldown - dt)
 	racer.sweeper_cooldown = maxf(0.0, racer.sweeper_cooldown - dt)
+	racer.hazard_recovery_timer = maxf(0.0, racer.hazard_recovery_timer - dt)
 	var hazard_tip_side: int = HazardPhysics.evaluate_racer_hazards(racer, course, sample, input, dt, race_time)
 	var hazard_cutout_hit: bool = hazard_tip_side >= -1
 	var overhang_tip_side: int = hazard_tip_side if hazard_cutout_hit else 0
@@ -810,7 +841,8 @@ static func step_grid_racer_physics(
 		race_time,
 		active_cfg,
 		sc,
-		mod
+		mod,
+		pack_catch_up
 	)
 
 	var manual_accel: float = 0.0

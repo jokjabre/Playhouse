@@ -171,6 +171,7 @@ static func _apply_oil_slick_effect(
 	racer.speed *= lerpf(0.95, 0.91, sev)
 	racer.slip_intensity = maxf(racer.slip_intensity, 0.92)
 	racer.just_oil_slipped = clampf(sev * 1.1, 0.65, 1.30)
+	racer.hazard_recovery_timer = maxf(racer.hazard_recovery_timer, 1.35)
 
 
 static func _apply_sweeper_gate_effect(
@@ -190,11 +191,12 @@ static func _apply_sweeper_gate_effect(
 	var arm_vel: float = SweeperGateHazard.get_velocity_lat_at(hazard, sim_time)
 	var punt_dir: float = signf(arm_vel) if absf(arm_vel) > 0.6 else (1.0 if flat_lat >= c_lat else -1.0)
 	var sev: float = clampf(hazard.severity, 0.25, 1.0)
-	racer.lateral_vel += punt_dir * lerpf(5.8, 8.2, sev)
-	racer.yaw_vel += punt_dir * lerpf(4.8, 7.2, sev)
+	racer.lateral_vel += punt_dir * lerpf(4.8, 6.8, sev)
+	racer.yaw_vel += punt_dir * lerpf(4.2, 6.2, sev)
 	racer.roll_vel -= punt_dir * 2.4
-	racer.spin_out_timer = maxf(racer.spin_out_timer, 0.42)
-	racer.speed = maxf(10.0, racer.speed * 0.84)
+	racer.spin_out_timer = maxf(racer.spin_out_timer, 0.32)
+	racer.speed = maxf(12.0, racer.speed * 0.88)
+	racer.hazard_recovery_timer = maxf(racer.hazard_recovery_timer, 1.85)
 	racer.sweeper_cooldown = 0.75
 	racer.just_sweeper_hit = clampf(0.85 + 0.45 * sev, 0.75, 1.35)
 	racer.sweeper_hit_fx = maxf(racer.sweeper_hit_fx, racer.just_sweeper_hit)

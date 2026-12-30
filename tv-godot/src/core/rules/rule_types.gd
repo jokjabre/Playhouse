@@ -169,6 +169,7 @@ class RuleTickContext extends RefCounted:
 	var oob_mode: String = "respawn"
 	var collision_mode: String = "standard-bounce"
 	var ghost_collisions: bool = false
+	var pack_catch_up: bool = true
 	var finish_trigger: String = "cross-line"
 	var time_limit_sec: float = 0.0
 	var periodic_elim_mode: String = "none"
@@ -233,6 +234,7 @@ class RuleTickContext extends RefCounted:
 		oob_mode = "respawn"
 		collision_mode = "standard-bounce"
 		ghost_collisions = false
+		pack_catch_up = true
 		finish_trigger = "cross-line"
 		time_limit_sec = 0.0
 		periodic_elim_mode = "none"

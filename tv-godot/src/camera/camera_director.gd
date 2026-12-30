@@ -5,6 +5,9 @@ class_name CameraDirector extends RefCounted
 const FOCUS_POS_RATE: float = 6.5
 const POSE_STRIDE: int = 16
 const SAFE_HEIGHT_OFFSETS: Array[float] = [-14.0, -10.0, -6.0, -3.0, 0.0, 3.0, 6.0, 10.0]
+const PACK_CLUSTER_RADIUS_M: float = 18.0
+const PACK_CLUSTER_MIN_HOLD_SEC: float = 3.2
+const PACK_CLUSTER_SWITCH_MARGIN: float = 0.55
 
 
 class LeadGroupSample extends RefCounted:
@@ -99,6 +102,11 @@ var action_fov: float = 48.0
 var auto_shot_min_hold_sec: float = 6.5
 var auto_shot_max_hold_sec: float = 11.0
 var auto_last_cut_occurred: bool = false
+var camera_pacing_lane: String = "action"
+
+## Pack-cluster focus hysteresis state.
+var _focus_cluster_anchor_id: String = ""
+var _focus_cluster_hold_timer: float = 0.0
 
 ## Reusable scratch storage (zero per-frame heap allocations).
 var _lead_group: LeadGroupSample = LeadGroupSample.new()
@@ -110,11 +118,19 @@ var _scratch_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 var _scratch_ahead_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 var _lg_positions: PackedVector3Array = PackedVector3Array()
 var _lg_memberships: PackedFloat32Array = PackedFloat32Array()
+var _cluster_indices: PackedInt32Array = PackedInt32Array()
+var _cluster_s: PackedFloat32Array = PackedFloat32Array()
+var _cluster_scores: PackedFloat32Array = PackedFloat32Array()
+var _cluster_neighbors: PackedInt32Array = PackedInt32Array()
 
 
 func _init() -> void:
 	_lg_positions.resize(16)
 	_lg_memberships.resize(16)
+	_cluster_indices.resize(16)
+	_cluster_s.resize(16)
+	_cluster_scores.resize(16)
+	_cluster_neighbors.resize(16)
 
 
 func reset() -> void:
@@ -157,6 +173,9 @@ func reset() -> void:
 	auto_shot_min_hold_sec = 6.5
 	auto_shot_max_hold_sec = 11.0
 	auto_last_cut_occurred = false
+	camera_pacing_lane = "action"
+	_focus_cluster_anchor_id = ""
+	_focus_cluster_hold_timer = 0.0
 
 
 static func damp_f(current: float, target: float, lambda: float, dt: float) -> float:
@@ -490,7 +509,157 @@ static func find_first_active_racer(
 	return sorted_racers[0]
 
 
-## Computes a jitter-free weighted target for the front-most active car group.
+func _ensure_cluster_capacity(min_size: int) -> void:
+	if _cluster_indices.size() < min_size:
+		_cluster_indices.resize(min_size)
+		_cluster_s.resize(min_size)
+		_cluster_scores.resize(min_size)
+		_cluster_neighbors.resize(min_size)
+
+
+func _select_pack_cluster_slot(
+	sorted_racers: Array,
+	eligible_count: int,
+	loop_len: float
+) -> int:
+	var best_k: int = 0
+	var best_score: float = -INF
+	var current_k: int = -1
+	var inv_eligible: float = 1.0 / float(eligible_count)
+
+	for k in range(eligible_count):
+		var s_k: float = _cluster_s[k]
+		var density_sum: float = 0.0
+		var neighbors: int = 0
+		var tight_battles: int = 0
+		for m in range(eligible_count):
+			var s_m: float = _cluster_s[m]
+			var dist: float = (
+				absf(SpatialIndex.signed_s_delta(s_k, s_m, loop_len))
+				if loop_len > 0.0
+				else absf(s_k - s_m)
+			)
+			if dist <= PACK_CLUSTER_RADIUS_M:
+				density_sum += 1.0 - Vec3Math.smoothstep(4.0, PACK_CLUSTER_RADIUS_M, dist)
+				neighbors += 1
+				if dist <= 6.5:
+					tight_battles += 1
+
+		var score: float = density_sum * 2.2
+		if neighbors >= 2:
+			score += 2.6
+		if tight_battles >= 2:
+			score += 0.45
+		score += (1.0 - float(k) * inv_eligible) * 0.85
+		_cluster_scores[k] = score
+		_cluster_neighbors[k] = neighbors
+
+		if score > best_score:
+			best_score = score
+			best_k = k
+		if (
+			current_k < 0
+			and not _focus_cluster_anchor_id.is_empty()
+			and read_id(sorted_racers[_cluster_indices[k]]) == _focus_cluster_anchor_id
+		):
+			current_k = k
+
+	var chosen_k: int = best_k
+	if current_k >= 0 and current_k != best_k:
+		var cur_score: float = _cluster_scores[current_k]
+		var cur_neighbors: int = _cluster_neighbors[current_k]
+		var best_neighbors: int = _cluster_neighbors[best_k]
+		var can_switch_held: bool = (
+			_focus_cluster_hold_timer >= PACK_CLUSTER_MIN_HOLD_SEC
+			and best_score >= cur_score + PACK_CLUSTER_SWITCH_MARGIN
+		)
+		var can_switch_from_solo: bool = (
+			cur_neighbors < 2
+			and best_neighbors >= 2
+			and best_score >= cur_score + PACK_CLUSTER_SWITCH_MARGIN * 1.35
+		)
+		if not can_switch_held and not can_switch_from_solo:
+			chosen_k = current_k
+
+	var chosen_anchor_id: String = read_id(sorted_racers[_cluster_indices[chosen_k]])
+	if chosen_anchor_id != _focus_cluster_anchor_id:
+		_focus_cluster_anchor_id = chosen_anchor_id
+		_focus_cluster_hold_timer = 0.0
+	return chosen_k
+
+
+func _compute_pack_cluster_target(
+	sorted_racers: Array,
+	eligible_count: int,
+	loop_len: float,
+	course: SimTypes.TrackCourseData,
+	interp: PoseInterpContext,
+	target: LeadGroupSample
+) -> void:
+	var chosen_k: int = _select_pack_cluster_slot(sorted_racers, eligible_count, loop_len)
+	var chosen_anchor: Variant = sorted_racers[_cluster_indices[chosen_k]]
+	var anchor_s: float = _cluster_s[chosen_k]
+
+	var sx: float = 0.0
+	var sy: float = 0.0
+	var sz: float = 0.0
+	var vx: float = 0.0
+	var vy: float = 0.0
+	var vz: float = 0.0
+	var s_accum: float = 0.0
+	var w_sum: float = 0.0
+	var kept: int = 0
+
+	for m in range(eligible_count):
+		var c: Variant = sorted_racers[_cluster_indices[m]]
+		var r_s: float = _cluster_s[m]
+		var s_delta: float = (
+			SpatialIndex.signed_s_delta(anchor_s, r_s, loop_len)
+			if loop_len > 0.0
+			else (r_s - anchor_s)
+		)
+		var dist_to_anchor: float = absf(s_delta)
+		if dist_to_anchor > 26.0:
+			continue
+		var membership: float = 1.0 - Vec3Math.smoothstep(10.0, 26.0, dist_to_anchor)
+		if membership <= 1e-4:
+			continue
+		var w: float = membership + (0.25 if m == chosen_k else 0.0)
+		_read_racer_pos_and_vel(c, course, interp)
+		sx += _scratch_pos.x * w
+		sy += _scratch_pos.y * w
+		sz += _scratch_pos.z * w
+		vx += _scratch_vel.x * w
+		vy += _scratch_vel.y * w
+		vz += _scratch_vel.z * w
+		s_accum += (anchor_s + s_delta) * w
+		w_sum += w
+		_lg_positions[kept] = _scratch_pos
+		_lg_memberships[kept] = membership
+		kept += 1
+
+	var inv_w: float = 1.0 / maxf(1e-4, w_sum)
+	var centroid := Vector3(sx * inv_w, sy * inv_w, sz * inv_w)
+	var group_s: float = s_accum * inv_w
+	if loop_len > 0.0:
+		group_s = fposmod(group_s, loop_len)
+
+	var weighted_spread: float = 0.0
+	for k in range(kept):
+		var dist: float = (_lg_positions[k] - centroid).length() * _lg_memberships[k]
+		if dist > weighted_spread:
+			weighted_spread = dist
+
+	target.pos = centroid
+	target.vel = Vector3(vx * inv_w, vy * inv_w, vz * inv_w)
+	target.s = group_s
+	target.spread = minf(14.0, weighted_spread)
+	target.lead_car = chosen_anchor
+	target.effective_count = w_sum
+
+
+## Computes a jitter-free weighted target for the tightest active pack cluster (or lead anchor
+## when pair_anchor_mode is true or fewer than 2 eligible active racers exist).
 ## When pair_anchor_mode is true, sorted_racers[0] is treated as the primary anchor (e.g. police pursuer)
 ## and subsequent racers blend in up to ~30% only while nearby in either direction.
 func compute_lead_group_target(
@@ -515,6 +684,25 @@ func compute_lead_group_target(
 	if _lg_positions.size() < n:
 		_lg_positions.resize(n)
 		_lg_memberships.resize(n)
+
+	if not pair_anchor_mode:
+		_ensure_cluster_capacity(n)
+		var eligible_count: int = 0
+		for i in range(n):
+			var c: Variant = sorted_racers[i]
+			if is_racer_camera_excluded(c, exclude_settled_finishers):
+				continue
+			_cluster_indices[eligible_count] = i
+			_cluster_s[eligible_count] = read_s(c)
+			eligible_count += 1
+		if eligible_count >= 2:
+			var loop_len: float = (
+				course.total_length
+				if (course != null and course.is_closed_loop and course.total_length > 1e-4)
+				else 0.0
+			)
+			_compute_pack_cluster_target(sorted_racers, eligible_count, loop_len, course, interp, target)
+			return target
 
 	var has_active: bool = false
 	var lead_car: Variant = null
@@ -640,6 +828,7 @@ func step_focus(
 	exclude_settled_finishers: bool = false,
 	pair_anchor_mode: bool = false
 ) -> LeadGroupSample:
+	_focus_cluster_hold_timer += maxf(0.0, dt)
 	var group := compute_lead_group_target(sorted_racers, course, interp, _lead_group, exclude_settled_finishers, pair_anchor_mode)
 	if sorted_racers.is_empty():
 		return group

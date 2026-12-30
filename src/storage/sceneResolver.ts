@@ -283,6 +283,21 @@ export function resolveScene(
         ? Boolean(scene.autoVariety)
         : defaults.scene.autoVariety;
 
+  const rawRuleConfig =
+    scene.event?.ruleConfig &&
+    typeof scene.event.ruleConfig === 'object' &&
+    !Array.isArray(scene.event.ruleConfig)
+      ? scene.event.ruleConfig
+      : {};
+  const mergedRuleConfig: Record<string, unknown> = {
+    ...finalEventMeta.defaultRuleConfig,
+    ...rawRuleConfig,
+  };
+  mergedRuleConfig.packCatchUp =
+    typeof mergedRuleConfig.packCatchUp === 'boolean'
+      ? mergedRuleConfig.packCatchUp
+      : Boolean(finalEventMeta.defaultRuleConfig?.packCatchUp);
+
   return {
     schemaVersion: 6,
     id: scene.id,
@@ -308,10 +323,7 @@ export function resolveScene(
     },
     event: {
       id: envelope.eventId,
-      ruleConfig: {
-        ...finalEventMeta.defaultRuleConfig,
-        ...(scene.event?.ruleConfig ?? {}),
-      },
+      ruleConfig: mergedRuleConfig,
     },
     finale: {
       id: envelope.finaleId,

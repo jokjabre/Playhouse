@@ -1,8 +1,8 @@
 class_name ResultsBanner extends Control
-## Compact, buttonless, non-blocking Bright Toybox celebration card shown only
-## when a race finishes (during the finale animation + brief read hold).
+## Bold, 10-foot readable, buttonless, non-blocking Bright Toybox celebration card shown
+## when a competitive race finishes (after finale settle/splash + read hold).
 ## Anchored top-right below the status strip so it never overlaps cars, corner pills,
-## or the bottom action bar.
+## or the bottom Play HUD action bar.
 
 signal dismissed()
 
@@ -12,6 +12,8 @@ var _is_shown: bool = false
 
 var _card: PanelContainer = null
 var _course_label: Label = null
+var _winner_swatch: PanelContainer = null
+var _winner_swatch_style: StyleBoxFlat = null
 var _winner_label: Label = null
 var _standings_box: VBoxContainer = null
 
@@ -58,12 +60,18 @@ func _populate_snapshot(snapshot: SimTypes.RaceSnapshotData) -> void:
 
 	_clear_standings()
 	if snapshot == null or snapshot.standings.is_empty():
+		if _winner_swatch != null:
+			_winner_swatch.visible = false
 		if _winner_label != null:
 			_winner_label.text = "Finish!"
 		return
 
 	var winner: Dictionary = snapshot.standings[0]
 	var winner_name := str(winner.get("name", "Winner"))
+	if _winner_swatch != null:
+		_winner_swatch.visible = true
+		if _winner_swatch_style != null:
+			_winner_swatch_style.bg_color = Color.from_string(str(winner.get("paintHex", "#29A8FF")), Color("#29A8FF"))
 	if _winner_label != null:
 		_winner_label.text = "%s Wins!" % winner_name
 
@@ -81,44 +89,53 @@ func _clear_standings() -> void:
 		child.queue_free()
 
 
+static func _podium_colors(rank: int) -> Array[Color]:
+	match rank:
+		1:
+			return [ToyboxTheme.BG_SKY, ToyboxTheme.ACCENT_SUN]
+		2:
+			return [Color(0.95, 0.97, 1.0), ToyboxTheme.ACCENT_SKY]
+		_:
+			return [Color.WHITE, Color(ToyboxTheme.ACCENT_TANGERINE, 0.72)]
+
+
 func _add_standing_row(rank: int, entry: Dictionary, scoring_mode: String) -> void:
 	var row_panel := PanelContainer.new()
 	row_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bg := ToyboxTheme.BG_SKY if rank == 1 else Color.WHITE
-	var border := ToyboxTheme.ACCENT_SUN if rank == 1 else ToyboxTheme.INK_MUTED
-	var sb := ToyboxTheme.make_panel_style(bg, border, 10, 2, 1)
-	sb.content_margin_left = 10.0
-	sb.content_margin_right = 10.0
-	sb.content_margin_top = 4.0
-	sb.content_margin_bottom = 4.0
+	var colors := _podium_colors(rank)
+	var sb := ToyboxTheme.make_panel_style(colors[0], colors[1], 12, 2, 1)
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 12.0
+	sb.content_margin_top = 8.0
+	sb.content_margin_bottom = 8.0
 	row_panel.add_theme_stylebox_override("panel", sb)
 	_standings_box.add_child(row_panel)
 
 	var hbox := HBoxContainer.new()
 	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hbox.add_theme_constant_override("separation", 8)
+	hbox.add_theme_constant_override("separation", 10)
 	row_panel.add_child(hbox)
 
 	var rank_lbl := Label.new()
 	rank_lbl.text = "#%d" % rank
-	rank_lbl.custom_minimum_size = Vector2(28.0, 0.0)
+	rank_lbl.custom_minimum_size = Vector2(36.0, 0.0)
 	rank_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var eb_font := ToyboxTheme.get_font_extrabold()
 	if eb_font != null:
 		rank_lbl.add_theme_font_override("font", eb_font)
-	rank_lbl.add_theme_font_size_override("font_size", 14)
+	rank_lbl.add_theme_font_size_override("font_size", 18)
 	rank_lbl.add_theme_color_override("font_color", ToyboxTheme.ACCENT_TANGERINE if rank == 1 else ToyboxTheme.INK_MUTED)
 	hbox.add_child(rank_lbl)
 
 	var swatch := PanelContainer.new()
-	swatch.custom_minimum_size = Vector2(12.0, 12.0)
+	swatch.custom_minimum_size = Vector2(16.0, 16.0)
 	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sw_sb := StyleBoxFlat.new()
-	sw_sb.bg_color = Color.html(str(entry.get("paintHex", "#29A8FF")))
+	sw_sb.bg_color = Color.from_string(str(entry.get("paintHex", "#29A8FF")), Color("#29A8FF"))
 	sw_sb.border_color = ToyboxTheme.BORDER_INK
-	sw_sb.set_border_width_all(1)
-	sw_sb.set_corner_radius_all(6)
+	sw_sb.set_border_width_all(2)
+	sw_sb.set_corner_radius_all(8)
 	swatch.add_theme_stylebox_override("panel", sw_sb)
 	hbox.add_child(swatch)
 
@@ -130,7 +147,7 @@ func _add_standing_row(rank: int, entry: Dictionary, scoring_mode: String) -> vo
 	var b_font := ToyboxTheme.get_font_bold()
 	if b_font != null:
 		name_lbl.add_theme_font_override("font", b_font)
-	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.add_theme_font_size_override("font_size", 17)
 	name_lbl.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
 	hbox.add_child(name_lbl)
 
@@ -140,7 +157,7 @@ func _add_standing_row(rank: int, entry: Dictionary, scoring_mode: String) -> vo
 	var sb_font := ToyboxTheme.get_font_semibold()
 	if sb_font != null:
 		metric_lbl.add_theme_font_override("font", sb_font)
-	metric_lbl.add_theme_font_size_override("font_size", 13)
+	metric_lbl.add_theme_font_size_override("font_size", 15)
 	metric_lbl.add_theme_color_override("font_color", ToyboxTheme.INK_MUTED)
 	hbox.add_child(metric_lbl)
 
@@ -168,52 +185,52 @@ func _build_layout() -> void:
 	_card.anchor_right = 1.0
 	_card.anchor_top = 0.0
 	_card.anchor_bottom = 0.0
-	_card.offset_left = -358.0
-	_card.offset_right = -18.0
-	_card.offset_top = 74.0
-	_card.custom_minimum_size = Vector2(340.0, 0.0)
+	_card.offset_left = -472.0
+	_card.offset_right = -20.0
+	_card.offset_top = 78.0
+	_card.custom_minimum_size = Vector2(452.0, 0.0)
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card.add_theme_stylebox_override(
 		"panel",
-		ToyboxTheme.make_panel_style(Color(ToyboxTheme.BG_CREAM, 0.94), ToyboxTheme.ACCENT_SUN, 18, 3, 5)
+		ToyboxTheme.make_panel_style(Color(ToyboxTheme.BG_CREAM, 0.96), ToyboxTheme.ACCENT_SUN, 22, 4, 7)
 	)
 	add_child(_card)
 
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 14)
-	margin.add_theme_constant_override("margin_right", 14)
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 12)
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 16)
 	_card.add_child(margin)
 
 	var vbox := VBoxContainer.new()
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 10)
 	margin.add_child(vbox)
 
 	var header_row := HBoxContainer.new()
 	header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header_row.add_theme_constant_override("separation", 8)
+	header_row.add_theme_constant_override("separation", 10)
 	vbox.add_child(header_row)
 
 	var badge := PanelContainer.new()
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var badge_sb := ToyboxTheme.make_panel_style(ToyboxTheme.ACCENT_SUN, ToyboxTheme.BORDER_INK, 10, 2, 1)
-	badge_sb.content_margin_left = 8.0
-	badge_sb.content_margin_right = 8.0
-	badge_sb.content_margin_top = 2.0
-	badge_sb.content_margin_bottom = 2.0
+	badge_sb.content_margin_left = 10.0
+	badge_sb.content_margin_right = 10.0
+	badge_sb.content_margin_top = 3.0
+	badge_sb.content_margin_bottom = 3.0
 	badge.add_theme_stylebox_override("panel", badge_sb)
 	header_row.add_child(badge)
 
 	var badge_lbl := Label.new()
-	badge_lbl.text = "FINISH"
+	badge_lbl.text = "WINNER"
 	badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var eb_font := ToyboxTheme.get_font_extrabold()
 	if eb_font != null:
 		badge_lbl.add_theme_font_override("font", eb_font)
-	badge_lbl.add_theme_font_size_override("font_size", 11)
+	badge_lbl.add_theme_font_size_override("font_size", 14)
 	badge_lbl.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
 	badge.add_child(badge_lbl)
 
@@ -225,21 +242,39 @@ func _build_layout() -> void:
 	var sb_font := ToyboxTheme.get_font_semibold()
 	if sb_font != null:
 		_course_label.add_theme_font_override("font", sb_font)
-	_course_label.add_theme_font_size_override("font_size", 13)
+	_course_label.add_theme_font_size_override("font_size", 16)
 	_course_label.add_theme_color_override("font_color", ToyboxTheme.INK_MUTED)
 	header_row.add_child(_course_label)
 
+	var winner_row := HBoxContainer.new()
+	winner_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	winner_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(winner_row)
+
+	_winner_swatch = PanelContainer.new()
+	_winner_swatch.custom_minimum_size = Vector2(24.0, 24.0)
+	_winner_swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_winner_swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_winner_swatch_style = StyleBoxFlat.new()
+	_winner_swatch_style.bg_color = Color("#29A8FF")
+	_winner_swatch_style.border_color = ToyboxTheme.BORDER_INK
+	_winner_swatch_style.set_border_width_all(2)
+	_winner_swatch_style.set_corner_radius_all(12)
+	_winner_swatch.add_theme_stylebox_override("panel", _winner_swatch_style)
+	winner_row.add_child(_winner_swatch)
+
 	_winner_label = Label.new()
 	_winner_label.text = "Winner!"
+	_winner_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_winner_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_winner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if eb_font != null:
 		_winner_label.add_theme_font_override("font", eb_font)
-	_winner_label.add_theme_font_size_override("font_size", 20)
+	_winner_label.add_theme_font_size_override("font_size", 28)
 	_winner_label.add_theme_color_override("font_color", ToyboxTheme.INK_DARK)
-	vbox.add_child(_winner_label)
+	winner_row.add_child(_winner_label)
 
 	_standings_box = VBoxContainer.new()
 	_standings_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_standings_box.add_theme_constant_override("separation", 5)
+	_standings_box.add_theme_constant_override("separation", 6)
 	vbox.add_child(_standings_box)

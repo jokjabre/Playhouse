@@ -92,6 +92,8 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var overhang_side: int = 0 # -1=left, 0=none, +1=right
 	var overhang_timer: float = 0.0
 	var hazard_airborne: bool = false
+	var wall_scrub_timer: float = 0.0
+	var hazard_recovery_timer: float = 0.0
 
 	# AI driver personality & tactical state (zero-GC flat scalars)
 	var ai_preferred_line: float = 0.0 # normalized -1.0..+1.0 lane bias

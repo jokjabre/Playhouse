@@ -12,6 +12,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_camera_focus_modes_and_exclusions(assert_fn)
 	_test_opaque_track_occlusion_lift(assert_fn)
 	_test_chase_camera_kinetics(assert_fn)
+	_test_pack_cluster_focus_and_pacing_lanes(assert_fn)
 
 
 func _make_camera_ctx(
@@ -588,5 +589,120 @@ func _test_chase_camera_kinetics(assert_fn: Callable) -> void:
 	assert_fn.call(pose_high.fov > pose_low.fov + 4.0, "Chase camera FOV expands at high speed (low=%.2f high=%.2f)" % [pose_low.fov, pose_high.fov])
 	assert_fn.call(pose_boost.fov > pose_high.fov + 2.0, "Chase camera FOV punches further on booster hit (high=%.2f boost=%.2f)" % [pose_high.fov, pose_boost.fov])
 	assert_fn.call(pose_high.up.is_normalized() and absf(pose_high.up.x) > 0.01 and pose_high.up.y >= 0.88, "Chase camera subtly rolls into banked corners (up=%s)" % str(pose_high.up))
+
+
+func _test_pack_cluster_focus_and_pacing_lanes(assert_fn: Callable) -> void:
+	# 1. Pack-cluster focus: 1 solo leader at s=180 + 3 tightly packed cars at s=120, 123, 126
+	var course := TrackGenerator.resolve_course("highway", "random", 99123, 1, 4, null)
+	var preset := SceneLoader.get_default_factory_scene()
+	preset.car_count = 4
+	var rng := DeterministicRng.new(99123)
+	var racers := StartingGrid.build_starting_grid(course, preset, rng, null, 4)
+	var smp := SimTypes.TrackSampleData.new()
+	var s_positions: Array[float] = [180.0, 126.0, 123.0, 120.0]
+	for i in range(4):
+		var gr := racers[i] as StartingGrid.GridRacerState
+		gr.s = s_positions[i]
+		TrackGeometry.sample_track_at_s_into(course, gr.s, smp)
+		gr.pos = smp.pos
+		gr.forward = smp.tangent
+		gr.speed = 20.0
+		gr.vel = smp.tangent * 20.0
+
+	var dir := CameraDirector.new()
+	var group := dir.compute_lead_group_target(racers, course, null, null, true)
+	assert_fn.call(
+		absf(group.s - 123.0) < 6.0,
+		"Pack-cluster focus targets 3-car cluster around s=123 instead of solo leader at s=180 (got s=%.2f)" % group.s
+	)
+
+	# Hysteresis: advancing < PACK_CLUSTER_MIN_HOLD_SEC holds current cluster even if another cluster slightly edges ahead
+	var solo_leader := racers[0] as StartingGrid.GridRacerState
+	var c1 := racers[1] as StartingGrid.GridRacerState
+	var c2 := racers[2] as StartingGrid.GridRacerState
+	var c3 := racers[3] as StartingGrid.GridRacerState
+	var cluster_b_a := StartingGrid.GridRacerState.new()
+	var cluster_b_b := StartingGrid.GridRacerState.new()
+	cluster_b_a.id = "cb_a"
+	cluster_b_b.id = "cb_b"
+	cluster_b_a.s = 181.0
+	cluster_b_b.s = 182.0
+	for r in [cluster_b_a, cluster_b_b]:
+		TrackGeometry.sample_track_at_s_into(course, r.s, smp)
+		r.pos = smp.pos
+		r.forward = smp.tangent
+		r.speed = 20.0
+		r.vel = smp.tangent * 20.0
+	var contested := [cluster_b_b, cluster_b_a, solo_leader, c1, c2, c3]
+	dir.step_focus(course, contested, 0.5, 42.0, false, null, true)
+	var held_group := dir.compute_lead_group_target(contested, course, null, null, true)
+	assert_fn.call(
+		absf(held_group.s - 123.0) < 6.0,
+		"Pack-cluster focus holds initial cluster before PACK_CLUSTER_MIN_HOLD_SEC (got s=%.2f)" % held_group.s
+	)
+
+	# Settled finishers are still excluded
+	for finished_car in [c1, c2, c3]:
+		finished_car.crossed_finale = true
+		finished_car.finished = true
+		finished_car.finale_settled = true
+	var solo_only := [solo_leader, c1, c2, c3]
+	var dir_fin := CameraDirector.new()
+	var active_group := dir_fin.compute_lead_group_target(solo_only, course, null, null, true)
+	assert_fn.call(
+		absf(active_group.s - 180.0) < 2.0 and active_group.lead_car == solo_leader,
+		"Pack-cluster focus excludes settled finishers and falls back to active solo leader (got s=%.2f)" % active_group.s
+	)
+
+	# 2. Pacing lanes helper
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.event_id = "endless"
+	scene.tags = []
+	assert_fn.call(ShowDirector.resolve_camera_pacing_lane(scene) == "calm", "Endless event resolves to 'calm' pacing lane")
+
+	scene.event_id = "race"
+	scene.tags = ["chill"]
+	assert_fn.call(ShowDirector.resolve_camera_pacing_lane(scene) == "calm", "Tag 'chill' resolves to 'calm' pacing lane")
+
+	scene.tags = ["Calm"]
+	assert_fn.call(ShowDirector.resolve_camera_pacing_lane(scene) == "calm", "Tag 'Calm' resolves to 'calm' pacing lane")
+
+	for competitive_event in ["race", "circuit", "pursuit"]:
+		scene.event_id = competitive_event
+		scene.tags = []
+		assert_fn.call(
+			ShowDirector.resolve_camera_pacing_lane(scene) == "action",
+			"Competitive event '%s' resolves to 'action' pacing lane" % competitive_event
+		)
+
+	# 3. Calm lane behavior: >=14s min hold, never flyby, never snap-cut even with strong flyby bias
+	for r in racers:
+		var gr := r as StartingGrid.GridRacerState
+		gr.crossed_finale = false
+		gr.finished = false
+		gr.finale_settled = false
+	var modes_calm := CameraModes.new()
+	var ctx_calm := _make_camera_ctx(course, racers, "auto", null)
+	ctx_calm.camera_pacing_lane = "calm"
+	ctx_calm.dt = 1.0 / 30.0
+	var calm_bias := CameraTypes.AutoCameraBias.new()
+	calm_bias.tv = 0.1
+	calm_bias.flyby = 10.0
+	ctx_calm.auto_camera_bias = calm_bias
+
+	var calm_pose := CameraTypes.CameraPose.new()
+	var any_cut := false
+	for _step in range(320):
+		modes_calm.update_camera(ctx_calm, calm_pose)
+		assert_fn.call(calm_pose.is_valid(), "Calm auto pose remains valid")
+		assert_fn.call(ctx_calm.director.action_shot_id != "flyby", "Calm auto never selects 'flyby' (got %s)" % ctx_calm.director.action_shot_id)
+		if ctx_calm.director.auto_last_cut_occurred:
+			any_cut = true
+	assert_fn.call(
+		ctx_calm.director.auto_shot_min_hold_sec >= 14.0,
+		"Calm auto sets auto_shot_min_hold_sec >= 14.0 (got %.2f)" % ctx_calm.director.auto_shot_min_hold_sec
+	)
+	assert_fn.call(not any_cut, "Calm auto never triggers a discrete snap cut")
+	assert_fn.call(ctx_calm.director.action_shot_id != "flyby", "Calm auto ends outside 'flyby'")
 
 

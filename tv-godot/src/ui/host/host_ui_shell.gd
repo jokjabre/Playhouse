@@ -369,6 +369,10 @@ func update_telemetry(telemetry: Dictionary) -> void:
 
 
 func on_round_finished(snapshot: SimTypes.RaceSnapshotData) -> void:
+	if _director != null and not ShowDirector.should_show_results_banner(_director.active_scene):
+		if _results_banner != null:
+			_results_banner.dismiss()
+		return
 	if _clean_mode or is_modal_open():
 		return
 	if _results_banner != null:

@@ -90,6 +90,7 @@ class CameraFrameContext extends RefCounted:
 	var finale_camera_look: Vector3 = Vector3.ZERO
 	var finale_camera_fov: float = 46.0
 	var exclude_finished_racers: bool = false
+	var camera_pacing_lane: String = "action"
 
 
 

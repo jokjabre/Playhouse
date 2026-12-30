@@ -79,7 +79,7 @@ var drive_camera_mode: String = DomainTypes.DEFAULT_DRIVE_CAMERA_MODE
 var use_drive_camera: bool = true
 var last_race_snapshot: SimTypes.RaceSnapshotData = null
 
-const POST_FINALE_READ_HOLD_SEC: float = 2.2
+const POST_FINALE_READ_HOLD_SEC: float = 2.6
 const FINALE_BANNER_REFRESH_SEC: float = 0.4
 var _finale_banner_emitted: bool = false
 var _finale_banner_refresh_accum: float = 0.0
@@ -654,6 +654,19 @@ static func _find_cast_group_team_id(cast_groups: Array, group_id: String) -> in
 	return 0
 
 
+static func resolve_pack_catch_up(
+	scene: SceneTypes.SceneData,
+	event_meta: SceneCatalogLoader.EventMeta = null
+) -> bool:
+	if scene != null and scene.rule_config != null and scene.rule_config.has("packCatchUp"):
+		var raw_v: Variant = scene.rule_config["packCatchUp"]
+		if raw_v is bool:
+			return bool(raw_v)
+	if event_meta != null and event_meta.default_rule_config.has("packCatchUp"):
+		return bool(event_meta.default_rule_config["packCatchUp"])
+	return true
+
+
 func _hydrate_declarative_event_bricks(
 	event_meta: SceneCatalogLoader.EventMeta,
 	cast_alloc: EnvelopeResolver.CastAllocationResult,
@@ -665,6 +678,7 @@ func _hydrate_declarative_event_bricks(
 	_rule_ctx.racers = racers
 	_rule_ctx.course = course
 	_rule_ctx.rule_config = active_scene.rule_config if active_scene != null else {}
+	_rule_ctx.pack_catch_up = resolve_pack_catch_up(active_scene, event_meta)
 
 	# Populate zero-GC per-team modifiers from CastAllocationResult (or EventMeta.cast_groups)
 	if cast_alloc != null:
@@ -2299,9 +2313,10 @@ func _step_active_simulation(frame_dt: float) -> void:
 	):
 		_finale_runtime_ctx.should_complete_round = true
 
-	if _finale_runtime_ctx.just_triggered_fanfare:
+	var show_celebration: bool = should_show_results_banner(active_scene)
+	if show_celebration and _finale_runtime_ctx.just_triggered_fanfare:
 		fanfare_requested.emit(true)
-	if _finale_runtime_ctx.just_triggered_confetti and course != null:
+	if show_celebration and _finale_runtime_ctx.just_triggered_confetti and course != null:
 		var confetti_pos: Vector3 = _finale_runtime_ctx.celebration_world_pos
 		if confetti_pos == Vector3.ZERO:
 			var c := course.splash_zone.center
@@ -2327,11 +2342,12 @@ func _step_active_simulation(frame_dt: float) -> void:
 		_finale_banner_refresh_accum += maxf(0.0, frame_dt)
 		if _finale_banner_refresh_accum >= FINALE_BANNER_REFRESH_SEC:
 			_finale_banner_refresh_accum = 0.0
-			var cmp_hold := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
-			var hold_snap := StartingGrid.compute_standings(racers, course, cmp_hold)
-			hold_snap.scoring_mode = _rule_ctx.scoring_mode
-			last_race_snapshot = hold_snap
-			finale_results_shown.emit(hold_snap)
+			if show_celebration:
+				var cmp_hold := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
+				var hold_snap := StartingGrid.compute_standings(racers, course, cmp_hold)
+				hold_snap.scoring_mode = _rule_ctx.scoring_mode
+				last_race_snapshot = hold_snap
+				finale_results_shown.emit(hold_snap)
 		if _post_finale_hold_remaining <= 0.0:
 			_pending_round_advance = false
 			if replay_pinned or not active_scene.auto_variety:
@@ -2340,23 +2356,25 @@ func _step_active_simulation(frame_dt: float) -> void:
 				next_round()
 		return
 
-	if _finale_runtime_ctx.finale_hold_timer > 0.0:
-		_finale_banner_refresh_accum += maxf(0.0, frame_dt)
-		if not _finale_banner_emitted or _finale_banner_refresh_accum >= FINALE_BANNER_REFRESH_SEC:
-			_finale_banner_emitted = true
-			_finale_banner_refresh_accum = 0.0
-			var cmp_live := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
-			var live_snap := StartingGrid.compute_standings(racers, course, cmp_live)
-			live_snap.scoring_mode = _rule_ctx.scoring_mode
-			last_race_snapshot = live_snap
-			finale_results_shown.emit(live_snap)
+	if show_celebration and _finale_runtime_ctx.finale_hold_timer > 0.0:
+		if _finale_banner_emitted or _has_completed_finale_animation():
+			_finale_banner_refresh_accum += maxf(0.0, frame_dt)
+			if not _finale_banner_emitted or _finale_banner_refresh_accum >= FINALE_BANNER_REFRESH_SEC:
+				_finale_banner_emitted = true
+				_finale_banner_refresh_accum = 0.0
+				var cmp_live := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
+				var live_snap := StartingGrid.compute_standings(racers, course, cmp_live)
+				live_snap.scoring_mode = _rule_ctx.scoring_mode
+				last_race_snapshot = live_snap
+				finale_results_shown.emit(live_snap)
 
 	if _finale_runtime_ctx.should_complete_round:
 		var cmp := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
 		last_race_snapshot = StartingGrid.compute_standings(racers, course, cmp)
 		last_race_snapshot.scoring_mode = _rule_ctx.scoring_mode
-		_finale_banner_emitted = true
-		finale_results_shown.emit(last_race_snapshot)
+		if show_celebration:
+			_finale_banner_emitted = true
+			finale_results_shown.emit(last_race_snapshot)
 		round_finished.emit(last_race_snapshot)
 		if auto_loop_rounds:
 			_pending_round_advance = true
@@ -2393,11 +2411,50 @@ func _sync_sub_step_params() -> void:
 	_sub_step_params.show_active_index = _rule_ctx.show_active_index
 	_sub_step_params.race_time = race_time
 	_sub_step_params.show_car_elapsed = _rule_ctx.show_car_elapsed
+	var ev_id: String = active_resolved_envelope.event_id if active_resolved_envelope != null else (active_scene.event_id if active_scene != null else "")
+	var ev_meta: SceneCatalogLoader.EventMeta = scene_catalog.get_event(ev_id) if (scene_catalog != null and not ev_id.is_empty()) else null
+	var eff_pack_catch_up: bool = resolve_pack_catch_up(active_scene, ev_meta)
+	_rule_ctx.pack_catch_up = eff_pack_catch_up
 	_sub_step_params.rule_set = active_rule_set
 	_sub_step_params.rule_ctx = _rule_ctx
 	_sub_step_params.rule_config = active_scene.rule_config if active_scene != null else {}
+	_sub_step_params.pack_catch_up = eff_pack_catch_up
 	_sub_step_params.finale_controller = active_finale_controller
 	_sub_step_params.finale_ctx = _finale_runtime_ctx
+
+
+static func should_show_results_banner(scene: SceneTypes.SceneData) -> bool:
+	if scene == null:
+		return false
+	if scene.event_id == "endless":
+		return false
+	for raw_tag in scene.tags:
+		var tag: String = str(raw_tag).strip_edges().to_lower()
+		if tag == "chill" or tag == "calm":
+			return false
+	return true
+
+
+func _has_completed_finale_animation() -> bool:
+	for i in range(racers.size()):
+		var r := racers[i] as StartingGrid.GridRacerState
+		if r == null:
+			continue
+		if (r.crossed_finale or r.finished) and FinaleController.is_racer_finale_animation_done(r):
+			return true
+	return false
+
+
+static func resolve_camera_pacing_lane(scene: SceneTypes.SceneData) -> String:
+	if scene == null:
+		return "action"
+	if scene.event_id == "endless":
+		return "calm"
+	for raw_tag in scene.tags:
+		var tag: String = str(raw_tag).strip_edges().to_lower()
+		if tag == "chill" or tag == "calm":
+			return "calm"
+	return "action"
 
 
 func _update_camera_frame(dt: float, aspect: float) -> void:
@@ -2430,6 +2487,7 @@ func _update_camera_frame(dt: float, aspect: float) -> void:
 	_cam_ctx.finale_camera_look = _finale_runtime_ctx.camera_cue_look
 	_cam_ctx.finale_camera_fov = _finale_runtime_ctx.camera_cue_fov
 	_cam_ctx.exclude_finished_racers = _finale_runtime_ctx.camera_exclude_finished_racers
+	_cam_ctx.camera_pacing_lane = resolve_camera_pacing_lane(active_scene)
 
 	camera_modes.update_camera(_cam_ctx, camera_pose)
 
