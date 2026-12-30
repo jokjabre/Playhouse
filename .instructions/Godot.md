@@ -24,20 +24,21 @@ The React Studio and JS↔Godot bridge have been retired; `/?play` boots the uni
 
 ## Godot Pipeline Auto-Detection
 
-Before running Godot commands, detect the environment with
-`command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1`:
+Run `./scripts/detect-env.sh` to separate **host environment** (`PLAYHOUSE_ENV`: `local | ci | cloud`)
+from **Docker daemon state** (`PLAYHOUSE_DOCKER`: `running | stopped | missing`):
 
-- Local / GitHub Actions (Docker), `docker info` succeeds:
+- `PLAYHOUSE_GODOT_PIPELINE=docker` (`PLAYHOUSE_DOCKER=running`):
   - `./docker/godot-android/run-tests.sh`
   - `./docker/godot-android/render-preview.sh`
   - `./docker/godot-android/build-web.sh`
   - `./docker/godot-android/build-apk.sh`
   - `./docker/godot-android/build-receiver-apk.sh`
   - `./docker/godot-android/build-linux-host.sh` (uses `docker/pc-host/` image `playhouse-pc-host`)
-- No-Docker Linux Sandbox (`docker info` fails / unavailable):
+- `PLAYHOUSE_GODOT_PIPELINE=gis-godot` (`PLAYHOUSE_DOCKER=stopped` on a local machine, or `missing` in a cloud sandbox):
   - `./scripts/gis-godot.sh setup`
   - `./scripts/gis-godot.sh test`
   - `./scripts/gis-godot.sh build-web`
+- A local workstation with Docker stopped is still `PLAYHOUSE_ENV=local` — **not** a cloud sandbox. Do not trigger cloud checkpointing or `scripts/setup-cloud-env.sh` unless `PLAYHOUSE_ENV=cloud`.
 
 ### Zero-Clash Guardrails (`scripts/gis-godot.sh`)
 

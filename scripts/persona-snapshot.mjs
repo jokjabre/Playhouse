@@ -8,12 +8,13 @@
  *
  * Works across:
  *   1. Local Docker (`playhouse-godot-android` via docker/godot-android/render-preview.sh)
- *   2. Cloud sandboxes like Google AI Studio (`/tmp/localroot/xvfb-godot.sh` via scripts/setup-cloud-env.sh)
- *   3. Native host (`godot` + `xvfb-run`)
- *   4. Text-only fallback (`--no-media` or when no renderer is available)
+ *   2. Native host with `xvfb-run` (godot or /tmp/godot-bin/godot)
+ *   3. Local desktop display (`DISPLAY` / `WAYLAND_DISPLAY` + godot or /tmp/godot-bin/godot)
+ *   4. Cloud sandboxes like Google AI Studio (`/tmp/localroot/xvfb-godot.sh` via scripts/setup-cloud-env.sh)
+ *   5. Text-only fallback (`--no-media` or when no renderer is available)
  *
  * Usage:
- *   node scripts/persona-snapshot.mjs [--slug <name>] [--no-media] [--setup-cloud] [--backend auto|docker|cloud|native|none]
+ *   node scripts/persona-snapshot.mjs [--slug <name>] [--no-media] [--setup-cloud] [--backend auto|docker|native-xvfb|native-display|cloud|native|none]
  */
 
 import fs from 'node:fs';
@@ -70,7 +71,7 @@ function printHelp() {
       '  --slug <name>          Session suffix (default: panel)',
       '  --no-media             Skip headless Godot screenshot & race clip capture',
       '  --setup-cloud          Run scripts/setup-cloud-env.sh if cloud Xvfb wrapper is missing',
-      '  --backend <mode>       auto | docker | cloud | native | none (default: auto)',
+      '  --backend <mode>       auto | docker | native-xvfb | native-display | cloud | native | none (default: auto)',
       '  --race-frames <n>      Number of race keyframes to capture (default: 36, 0 to skip video)',
       '  -h, --help             Show this help message',
     ].join('\n'),
@@ -96,15 +97,62 @@ function hasDockerImage(imageName) {
   return out.length > 0;
 }
 
-function detectBackend(opts) {
-  if (opts.noMedia || opts.backend === 'none') return 'none';
-  if (opts.backend !== 'auto') return opts.backend;
-
+function detectHostEnv() {
+  const detectScript = path.join(REPO_ROOT, 'scripts/detect-env.sh');
+  if (fs.existsSync(detectScript)) {
+    const out = safeExec('bash', [detectScript, '--json']);
+    if (out) {
+      try {
+        return JSON.parse(out);
+      } catch {
+        // Fall through to manual fallback below
+      }
+    }
+  }
+  const hasDisplay = Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
   const imageName = process.env.PLAYHOUSE_GODOT_IMAGE || 'playhouse-godot-android';
-  if (hasDockerImage(imageName)) return 'docker';
-  if (fs.existsSync(CLOUD_WRAPPER)) return 'cloud';
-  if (opts.setupCloud) return 'cloud';
-  if (cmdExists('godot') && cmdExists('xvfb-run')) return 'native';
+  const dockerRunning = hasDockerImage(imageName);
+  return {
+    PLAYHOUSE_ENV: 'local',
+    PLAYHOUSE_DOCKER: dockerRunning ? 'running' : cmdExists('docker') ? 'stopped' : 'missing',
+    PLAYHOUSE_GODOT_PIPELINE: dockerRunning ? 'docker' : 'gis-godot',
+    PLAYHOUSE_RENDER_BACKEND: dockerRunning
+      ? 'docker'
+      : cmdExists('xvfb-run') && (cmdExists('godot') || fs.existsSync(CLOUD_GODOT_BIN))
+        ? 'native-xvfb'
+        : hasDisplay && (cmdExists('godot') || fs.existsSync(CLOUD_GODOT_BIN))
+          ? 'native-display'
+          : fs.existsSync(CLOUD_WRAPPER)
+            ? 'cloud-xvfb'
+            : 'none',
+    PLAYHOUSE_DISTRO_FAMILY: fs.existsSync('/var/lib/dpkg/status') ? 'debian' : 'other',
+  };
+}
+
+function resolveGodotBin() {
+  if (cmdExists('godot')) return 'godot';
+  if (fs.existsSync(CLOUD_GODOT_BIN)) return CLOUD_GODOT_BIN;
+  return null;
+}
+
+function detectBackend(opts, envInfo) {
+  if (opts.noMedia || opts.backend === 'none') return 'none';
+  if (opts.backend !== 'auto') {
+    return opts.backend === 'native' ? 'native-xvfb' : opts.backend;
+  }
+
+  const detected = envInfo.PLAYHOUSE_RENDER_BACKEND;
+  if (detected === 'docker') return 'docker';
+  if (detected === 'native-xvfb') return 'native-xvfb';
+  if (detected === 'native-display') return 'native-display';
+  if (detected === 'cloud-xvfb') return 'cloud';
+
+  if (opts.setupCloud) {
+    if (envInfo.PLAYHOUSE_DISTRO_FAMILY === 'debian') return 'cloud';
+    if (envInfo.PLAYHOUSE_ENV === 'local' && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
+      return 'native-display';
+    }
+  }
   return 'none';
 }
 
@@ -197,27 +245,45 @@ function runCloudCapture(mediaDir, opts) {
   return { ok: true, note: `Captured via cloud Xvfb/OpenGL3 wrapper (${CLOUD_WRAPPER}).` };
 }
 
-function runNativeCapture(mediaDir, opts) {
+function runNativeCapture(mediaDir, opts, useXvfb = true) {
+  const godotBin = resolveGodotBin();
+  if (!godotBin) {
+    return {
+      ok: false,
+      note: `Godot binary not found (checked PATH 'godot' and ${CLOUD_GODOT_BIN}). Run './scripts/gis-godot.sh setup' or start Docker.`,
+    };
+  }
+  if (useXvfb && !cmdExists('xvfb-run')) {
+    return {
+      ok: false,
+      note: 'xvfb-run not found on host; use --backend native-display on a local desktop or start Docker.',
+    };
+  }
+
   const env = {
     ...process.env,
     PLAYHOUSE_SNAPSHOT_DIR: mediaDir,
     PLAYHOUSE_RACE_FRAMES: String(opts.raceFrames),
     PLAYHOUSE_RACE_STEP_TICKS: String(opts.raceStepTicks),
   };
+  const renderCmd = useXvfb
+    ? `xvfb-run -a -s "-screen 0 1280x720x24" "${godotBin}" --audio-driver Dummy --path tv-godot --script res://tests/capture_persona_snapshot.gd`
+    : `"${godotBin}" --audio-driver Dummy --resolution 1280x720 --path tv-godot --script res://tests/capture_persona_snapshot.gd`;
   const shellCmd = [
     'set -euo pipefail',
     'source docker/godot-android/gdext-guard.sh',
     'trap "playhouse_restore_stream_gdext" EXIT',
     'playhouse_disable_stream_gdext tv-godot',
-    'godot --headless --path tv-godot --import',
-    'xvfb-run -a -s "-screen 0 1280x720x24" godot --audio-driver Dummy --path tv-godot --script res://tests/capture_persona_snapshot.gd',
+    `"${godotBin}" --headless --path tv-godot --import`,
+    renderCmd,
   ].join('\n');
 
   const res = spawnSync('bash', ['-c', shellCmd], { cwd: REPO_ROOT, stdio: 'inherit', env });
+  const modeLabel = useXvfb ? 'native host Godot + xvfb-run' : 'native local display Godot';
   if (res.status !== 0) {
-    return { ok: false, note: `Native Godot capture failed (exit=${res.status ?? 'unknown'}).` };
+    return { ok: false, note: `Capture failed via ${modeLabel} (exit=${res.status ?? 'unknown'}).` };
   }
-  return { ok: true, note: 'Captured via native host Godot + xvfb-run.' };
+  return { ok: true, note: `Captured via ${modeLabel} (${godotBin}).` };
 }
 
 function copyDirContents(srcDir, dstDir) {
@@ -468,14 +534,17 @@ function main() {
   fs.mkdirSync(soloDir, { recursive: true });
   fs.mkdirSync(REPORTS_DIR, { recursive: true });
 
-  const backend = detectBackend(opts);
+  const envInfo = detectHostEnv();
+  const backend = detectBackend(opts, envInfo);
   let captureStatus = { ok: false, note: 'Skipped (--no-media or no renderer detected).' };
   if (backend === 'docker') {
     captureStatus = runDockerCapture(mediaDir);
   } else if (backend === 'cloud') {
     captureStatus = runCloudCapture(mediaDir, opts);
-  } else if (backend === 'native') {
-    captureStatus = runNativeCapture(mediaDir, opts);
+  } else if (backend === 'native-xvfb' || backend === 'native') {
+    captureStatus = runNativeCapture(mediaDir, opts, true);
+  } else if (backend === 'native-display') {
+    captureStatus = runNativeCapture(mediaDir, opts, false);
   }
 
   const videoResult = captureStatus.ok ? assembleRaceClip(mediaDir) : { video: null, keyframes: [] };
@@ -505,6 +574,8 @@ function main() {
     createdAt: new Date().toISOString(),
     gitSha,
     gitBranch,
+    hostEnv: envInfo.PLAYHOUSE_ENV,
+    dockerState: envInfo.PLAYHOUSE_DOCKER,
     backend,
     captureOk: captureStatus.ok,
     captureNote: captureStatus.note,

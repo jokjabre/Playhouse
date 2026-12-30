@@ -153,10 +153,10 @@ It must instruct the orchestration agent to:
   `[LOCAL]` / `[CLOUD]` tag.
 - When **executing in a cloud/ephemeral sandbox** (e.g., Google AI
   Studio, regardless of whether the task is tagged `[CLOUD]` or
-  `[LOCAL]`), checkpoint after each completed task. Detect using the
-  same check as `.instructions/Godot.md`
-  (`command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1`
-  — if Docker is unavailable, assume a cloud sandbox):
+  `[LOCAL]`), checkpoint after each completed task. Detect using
+  `./scripts/detect-env.sh --value PLAYHOUSE_ENV` (trigger **only**
+  when it prints `cloud` — a local workstation with Docker stopped is
+  `local`, not `cloud`):
   - Flush all edits cleanly to disk with no partial state or stray
     scratch files.
   - Overwrite one rolling resume file

@@ -53,10 +53,13 @@ model control.
 Run the automated snapshot generator first:
 
 ```bash
-# Local Docker or pre-configured cloud sandbox (auto-detects backend)
+# Local Docker, native display / xvfb-run, or pre-configured cloud sandbox (auto-detects via scripts/detect-env.sh)
 node scripts/persona-snapshot.mjs --slug <slug>
 
-# Cloud sandbox like Google AI Studio (bootstraps Xvfb + Mesa OpenGL3 + Godot 4.4.1 if needed)
+# Explicitly pick a backend when needed
+# --backend auto|docker|native-xvfb|native-display|cloud|none
+
+# Debian cloud sandbox like Google AI Studio (bootstraps Xvfb + Mesa OpenGL3 + Godot 4.4.1 if needed)
 node scripts/persona-snapshot.mjs --slug <slug> --setup-cloud
 
 # Fast text-only run (when user asks for quick/no-media)

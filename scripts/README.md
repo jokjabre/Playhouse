@@ -11,8 +11,9 @@ Quick reference for all scripts in `scripts/`, companion Docker harness wrappers
 | [`run-local`](#run-local) | Build & serve the Web App locally (with optional Android TV APK & tests) | Docker |
 | [`check-parity.mjs`](#check-paritymjs) | Verify cross-runtime contract, schema, and instruction-doc parity (`v6`) | Node.js |
 | [`persona-snapshot.mjs`](#persona-snapshotmjs) | Auto-generate roadmap-blind game snapshot + headless screenshots/race clip for `.personas/` panels | Node.js + Docker / Cloud Xvfb / None |
-| [`gis-godot.sh`](#gis-godotsh) | Ephemeral `/tmp` Godot 4.4.1 runner for no-Docker Linux sandboxes | Linux (no Docker) |
-| [`setup-cloud-env.sh`](#setup-cloud-envsh) | Bootstrap Xvfb + Mesa OpenGL3/Vulkan + Godot in `/tmp/localroot` | Linux (no root/Docker) |
+| [`detect-env.sh`](#detect-envsh) | Detect `PLAYHOUSE_ENV` (`local \| ci \| cloud`), `PLAYHOUSE_DOCKER`, pipeline & render backend | Bash |
+| [`gis-godot.sh`](#gis-godotsh) | Ephemeral `/tmp` Godot 4.4.1 runner for cloud sandboxes & local hosts when Docker is stopped | Linux |
+| [`setup-cloud-env.sh`](#setup-cloud-envsh) | Bootstrap Xvfb + Mesa OpenGL3/Vulkan + Godot in `/tmp/localroot` | Debian cloud sandbox |
 | [`generate-android-keystore.sh`](#generate-android-keystoresh) | Generate a persistent PKCS12 Android release keystore outside the repo | JDK `keytool` or Docker |
 
 ---
@@ -115,6 +116,17 @@ Builds a roadmap-blind factual `game-snapshot.md` from live contracts and UI sur
 node scripts/persona-snapshot.mjs --slug baseline                 # Auto-detect renderer + capture media
 node scripts/persona-snapshot.mjs --slug cloud --setup-cloud      # Bootstrap cloud Xvfb/OpenGL3 + capture
 node scripts/persona-snapshot.mjs --slug quick --no-media         # Fast text-only snapshot
+```
+
+---
+
+### `detect-env.sh`
+Deterministically separates host environment (`PLAYHOUSE_ENV`: `local | ci | cloud`) from Docker daemon state (`PLAYHOUSE_DOCKER`: `running | stopped | missing`), and reports `PLAYHOUSE_GODOT_PIPELINE`, `PLAYHOUSE_RENDER_BACKEND`, and `PLAYHOUSE_DISTRO_FAMILY`.
+
+```bash
+./scripts/detect-env.sh                      # KEY=value lines
+./scripts/detect-env.sh --json               # JSON object
+./scripts/detect-env.sh --value PLAYHOUSE_ENV
 ```
 
 ---

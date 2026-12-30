@@ -88,12 +88,22 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Auto-detect Docker & playhouse-pc-host image
-HAS_DOCKER=false
+# Detect host environment & Docker daemon state via scripts/detect-env.sh
+HOST_ENV="local"
+DOCKER_STATE="missing"
 PIPELINE="gis-godot"
-if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  HAS_DOCKER=true
+HAS_DOCKER=false
+if [[ -x "${SCRIPT_DIR}/detect-env.sh" ]]; then
+  eval "$("${SCRIPT_DIR}/detect-env.sh")"
+  HOST_ENV="${PLAYHOUSE_ENV:-local}"
+  DOCKER_STATE="${PLAYHOUSE_DOCKER:-missing}"
+  PIPELINE="${PLAYHOUSE_GODOT_PIPELINE:-gis-godot}"
+elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  DOCKER_STATE="running"
   PIPELINE="docker"
+fi
+if [[ "${DOCKER_STATE}" == "running" ]]; then
+  HAS_DOCKER=true
 fi
 
 HAS_PC_HOST_IMAGE=false
@@ -170,6 +180,8 @@ write_report() {
     echo "Timestamp : ${now_iso}"
     echo "Branch    : ${branch} (${head_sha})"
     echo "Mode      : ${MODE}"
+    echo "Host Env  : ${HOST_ENV}"
+    echo "Docker    : ${DOCKER_STATE}"
     echo "Pipeline  : ${PIPELINE}"
     echo "Duration  : ${total_elapsed}s"
     if "${INTERRUPTED}"; then

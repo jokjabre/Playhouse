@@ -112,6 +112,12 @@ ensure_web_templates() {
 }
 
 install_graphics_deps() {
+  if [[ ! -f /var/lib/dpkg/status ]] || ! command -v apt-get >/dev/null 2>&1 || ! command -v dpkg-deb >/dev/null 2>&1; then
+    echo "ERROR: scripts/setup-cloud-env.sh only supports Debian/Ubuntu no-Docker cloud sandboxes (requires /var/lib/dpkg/status, apt-get, and dpkg-deb)." >&2
+    echo "On a local Linux workstation, either start Docker or render using native display / xvfb-run (see ./scripts/detect-env.sh)." >&2
+    exit 1
+  fi
+
   if [[ "${FORCE}" -eq 0 && -x "${LOCALROOT}/usr/bin/Xvfb" && -f "${LOCALROOT}/usr/lib/x86_64-linux-gnu/libGLX_mesa.so.0" ]]; then
     echo "==> Xvfb and Mesa libs already installed in ${LOCALROOT}"
     return 0

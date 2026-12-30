@@ -211,7 +211,11 @@ func _draw_scene(sz: Vector2, clip_poly: PackedVector2Array) -> void:
 	var count: int = clampi(source_paints.size(), 2, 3)
 	var car_w: float = clampf(sz.x * 0.18, 44.0, 66.0)
 	var car_h: float = car_w * 0.44
-	var x_fracs: Array[float] = [0.27, 0.52, 0.76] if count == 3 else [0.34, 0.66]
+	var x_fracs: PackedFloat32Array = (
+		PackedFloat32Array([0.27, 0.52, 0.76])
+		if count == 3
+		else PackedFloat32Array([0.34, 0.66])
+	)
 
 	for i in range(count):
 		var frac: float = x_fracs[i]
