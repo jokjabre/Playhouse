@@ -27,6 +27,16 @@ Gate finale camera handoff and Show Mode countdown on
   across every camera mode (including custom anchors and
   `water_blend`), so finished cars never hijack follow cameras.
 
+## Showcase Events in Auto Camera Mode
+
+Spotlight/showcase sprint events with auto camera mode:
+
+- Bypass `use_drive_camera` defaults for AI cars so the 4-beat showcase
+  Auto-Director sequence (`launch-reveal`, `chute-ride`, `under-track`,
+  `finale-side`) executes instead of getting forced into player chase camera.
+- Retain manual control when the player provides explicit driving input,
+  but ensure unsteered AI showcase runs never inherit chase cameras.
+
 ## Finale Track Geometry
 
 Shape finale track geometry via `FinaleController.get_endcap_spec()`

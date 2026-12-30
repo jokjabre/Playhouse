@@ -4,6 +4,12 @@ class_name WaterPhysics extends RefCounted
 
 static var _backup_slot_counter: int = 0
 
+const TANK_FLOOR_CLEARANCE_M: float = 0.40
+const TANK_SURFACE_MARGIN_M: float = 0.24
+const TANK_BASE_RADIUS_XZ_M: float = 0.62
+const TANK_BASE_STACK_HEIGHT_M: float = 0.52
+const TANK_NUDGE_MAX_IMPULSE: float = 2.4
+
 
 static func reset_backup_counter() -> void:
 	_backup_slot_counter = 0
@@ -352,11 +358,139 @@ static func step_ocean_finish_dive_physics(
 		racer.g_force = 1.5
 
 
+static func _clamp_racer_to_tank_xz(
+	racer: StartingGrid.GridRacerState,
+	lo: Vector3,
+	hi: Vector3
+) -> void:
+	if racer.pos.x < lo.x:
+		racer.pos.x = lo.x
+		if racer.vel.x < 0.0:
+			racer.vel.x *= -0.35
+	elif racer.pos.x > hi.x:
+		racer.pos.x = hi.x
+		if racer.vel.x > 0.0:
+			racer.vel.x *= -0.35
+	if racer.pos.z < lo.z:
+		racer.pos.z = lo.z
+		if racer.vel.z < 0.0:
+			racer.vel.z *= -0.35
+	elif racer.pos.z > hi.z:
+		racer.pos.z = hi.z
+		if racer.vel.z > 0.0:
+			racer.vel.z *= -0.35
+
+
+## Zero-GC bounded water-tank car-to-car pile-up resolver.
+## Keeps all submerged cars strictly inside `tank_bounds`, prevents same-layer interpenetration,
+## supports vertical stacking with playful lean/slide-off, and gently nudges settled cars on impact.
+static func resolve_tank_pileup_for_racer(
+	racer: StartingGrid.GridRacerState,
+	all_racers: Array,
+	tank_bounds: AABB,
+	water_y: float,
+	car_width_meters: float,
+	dt: float
+) -> bool:
+	if racer == null or all_racers.is_empty() or not tank_bounds.has_volume():
+		return false
+
+	var lo := tank_bounds.position
+	var hi := tank_bounds.position + tank_bounds.size
+	var floor_y: float = maxf(lo.y + TANK_FLOOR_CLEARANCE_M, water_y - 4.4)
+	var ceil_y: float = maxf(floor_y + 0.1, water_y - TANK_SURFACE_MARGIN_M)
+	var scale_factor: float = maxf(0.75, car_width_meters / TrackGeometry.BASE_CAR_WIDTH_M)
+	var min_sep_xz: float = TANK_BASE_RADIUS_XZ_M * 2.0 * scale_factor
+	var min_sep_xz_sq: float = min_sep_xz * min_sep_xz
+	var stack_h: float = TANK_BASE_STACK_HEIGHT_M * scale_factor
+	var supported_on_car: bool = false
+	var count: int = all_racers.size()
+
+	for i in range(count):
+		var other := all_racers[i] as StartingGrid.GridRacerState
+		if other == null or other == racer:
+			continue
+		if not other.in_water or other.waiting_to_start or other.hidden_for_respawn:
+			continue
+
+		var dx: float = racer.pos.x - other.pos.x
+		var dz: float = racer.pos.z - other.pos.z
+		var dist_xz_sq: float = dx * dx + dz * dz
+		if dist_xz_sq >= min_sep_xz_sq:
+			continue
+
+		var dist_xz: float = sqrt(dist_xz_sq)
+		var nx: float = 1.0
+		var nz: float = 0.0
+		if dist_xz > 0.001:
+			nx = dx / dist_xz
+			nz = dz / dist_xz
+		else:
+			var seed_idx: int = maxi(0, racer.finale_slot_index) + i + 1
+			var ang: float = float(seed_idx) * 2.3999632
+			nx = cos(ang)
+			nz = sin(ang)
+
+		var dy: float = racer.pos.y - other.pos.y
+		var can_stack_on_other: bool = (
+			dy >= stack_h * 0.22
+			and dist_xz < min_sep_xz * 0.85
+			and other.pos.y + stack_h <= ceil_y
+		)
+		if can_stack_on_other:
+			var support_y: float = other.pos.y + stack_h
+			if racer.pos.y < support_y:
+				racer.pos.y = support_y
+				if racer.vel.y < -0.15:
+					var impact_nudge: float = clampf(absf(racer.vel.y) * 0.28, 0.20, TANK_NUDGE_MAX_IMPULSE)
+					other.vel.x -= nx * impact_nudge * 0.42
+					other.vel.z -= nz * impact_nudge * 0.42
+					other.roll_offset = clampf(other.roll_offset - nx * 0.14, -0.42, 0.42)
+					racer.vel.y = maxf(0.0, -racer.vel.y * 0.10)
+				elif racer.vel.y < 0.0:
+					racer.vel.y = 0.0
+			if racer.pos.y <= support_y + 0.08:
+				supported_on_car = true
+				var rest_drag: float = exp(-3.4 * dt)
+				racer.vel.x *= rest_drag
+				racer.vel.z *= rest_drag
+				if dist_xz > min_sep_xz * 0.52:
+					var slide_push: float = minf(1.4, (dist_xz / min_sep_xz) * 1.45)
+					racer.vel.x += nx * slide_push * dt
+					racer.vel.z += nz * slide_push * dt
+				var lean_t: float = minf(1.0, dt * 5.0)
+				racer.roll_offset = lerpf(racer.roll_offset, clampf(nx * 0.24, -0.36, 0.36), lean_t)
+				racer.pitch_offset = lerpf(racer.pitch_offset, clampf(nz * 0.20, -0.32, 0.32), lean_t)
+			continue
+
+		if absf(dy) < stack_h * 0.88:
+			var overlap: float = min_sep_xz - dist_xz
+			racer.pos.x += nx * (overlap * 0.56)
+			racer.pos.z += nz * (overlap * 0.56)
+			other.pos.x -= nx * (overlap * 0.44)
+			other.pos.z -= nz * (overlap * 0.44)
+			_clamp_racer_to_tank_xz(other, lo, hi)
+
+			var rel_vn: float = (racer.vel.x - other.vel.x) * nx + (racer.vel.z - other.vel.z) * nz
+			if rel_vn < 0.0:
+				var impulse: float = clampf(-rel_vn * 0.55 + 0.25, 0.0, TANK_NUDGE_MAX_IMPULSE)
+				racer.vel.x += nx * impulse * 0.50
+				racer.vel.z += nz * impulse * 0.50
+				other.vel.x -= nx * impulse * 0.50
+				other.vel.z -= nz * impulse * 0.50
+
+	_clamp_racer_to_tank_xz(racer, lo, hi)
+	racer.pos.y = clampf(racer.pos.y, floor_y, ceil_y)
+	return supported_on_car
+
+
 static func step_open_ocean_finish_physics(
 	racer: StartingGrid.GridRacerState,
 	dt: float,
 	water_y: float = 0.0,
-	tank_bounds: AABB = AABB()
+	tank_bounds: AABB = AABB(),
+	all_racers: Array = [],
+	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
 ) -> void:
 	racer.water_age += dt
 
@@ -373,26 +507,16 @@ static func step_open_ocean_finish_physics(
 	if tank_bounds.has_volume():
 		var lo := tank_bounds.position
 		var hi := tank_bounds.position + tank_bounds.size
-		min_bottom_y = maxf(lo.y + 0.25, water_y - 4.4)
-		if racer.pos.x < lo.x:
-			racer.pos.x = lo.x
-			if racer.vel.x < 0.0:
-				racer.vel.x *= -0.35
-		elif racer.pos.x > hi.x:
-			racer.pos.x = hi.x
-			if racer.vel.x > 0.0:
-				racer.vel.x *= -0.35
-		if racer.pos.z < lo.z:
-			racer.pos.z = lo.z
-			if racer.vel.z < 0.0:
-				racer.vel.z *= -0.35
-		elif racer.pos.z > hi.z:
-			racer.pos.z = hi.z
-			if racer.vel.z > 0.0:
-				racer.vel.z *= -0.35
+		min_bottom_y = maxf(lo.y + TANK_FLOOR_CLEARANCE_M, water_y - 4.4)
+		_clamp_racer_to_tank_xz(racer, lo, hi)
 
-	if racer.pos.y > water_y - 0.15:
-		racer.pos.y = water_y - 0.15
+	var top_water_y: float = (
+		water_y - TANK_SURFACE_MARGIN_M
+		if tank_bounds.has_volume()
+		else water_y - 0.15
+	)
+	if racer.pos.y > top_water_y:
+		racer.pos.y = top_water_y
 		if racer.vel.y > 0.0:
 			racer.vel.y *= -0.25
 	if racer.pos.y < min_bottom_y:
@@ -403,15 +527,22 @@ static func step_open_ocean_finish_physics(
 		racer.vel.x *= bottom_drag
 		racer.vel.z *= bottom_drag
 
+	var supported_on_car: bool = false
+	if tank_bounds.has_volume() and not all_racers.is_empty():
+		supported_on_car = resolve_tank_pileup_for_racer(
+			racer, all_racers, tank_bounds, water_y, car_width_meters, dt
+		)
+
 	var flat_fwd: Vector3 = Vec3Math.safe_normalize(Vector3(racer.forward.x, 0.0, racer.forward.z), Vector3.UP)
 	racer.forward = Vec3Math.safe_normalize(racer.forward.lerp(flat_fwd, minf(1.0, dt * 1.8)), Vector3.UP)
 	racer.right = Vec3Math.safe_normalize(racer.forward.cross(Vector3.UP), Vector3.UP)
 	racer.up = Vec3Math.safe_normalize(racer.right.cross(racer.forward), Vector3.UP)
 
-	var bob_amp: float = 0.2 if racer.pos.y > min_bottom_y + 0.4 else 0.04
-	var t_bob: float = minf(1.0, dt * 3.0)
-	racer.pitch_offset = lerpf(racer.pitch_offset, sin(racer.water_age * 2.1) * bob_amp, t_bob)
-	racer.roll_offset = lerpf(racer.roll_offset, cos(racer.water_age * 1.8) * bob_amp, t_bob)
+	if not supported_on_car:
+		var bob_amp: float = 0.2 if racer.pos.y > min_bottom_y + 0.4 else 0.04
+		var t_bob: float = minf(1.0, dt * 3.0)
+		racer.pitch_offset = lerpf(racer.pitch_offset, sin(racer.water_age * 2.1) * bob_amp, t_bob)
+		racer.roll_offset = lerpf(racer.roll_offset, cos(racer.water_age * 1.8) * bob_amp, t_bob)
 	racer.speed = racer.vel.length()
 	racer.g_force = 0.4
 

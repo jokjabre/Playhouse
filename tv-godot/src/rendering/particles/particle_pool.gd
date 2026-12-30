@@ -19,6 +19,13 @@ const SPLASH_COLORS: Array[Color] = [
 	Color(0.220, 0.741, 0.973, 1.0),
 ]
 
+const BUBBLE_COLORS: Array[Color] = [
+	Color(0.98, 1.0, 1.0, 1.0),
+	Color(0.88, 0.97, 1.0, 1.0),
+	Color(0.74, 0.94, 1.0, 1.0),
+	Color(1.0, 1.0, 1.0, 1.0),
+]
+
 const SPARK_COLORS: Array[Color] = [
 	Color(1.0, 0.95, 0.62, 1.0),
 	Color(1.0, 0.78, 0.16, 1.0),
@@ -307,6 +314,65 @@ func emit_splash(pos: Vector3, intensity: float = 1.0) -> void:
 		var v := Vector3(cos(ang) * spd, (3.2 + randf() * 3.8) * power, sin(ang) * spd)
 		var m_col := Color(0.92, 0.98, 1.0, 0.58) if (i % 2 == 0) else Color(0.56, 0.90, 0.98, 0.48)
 		_alloc_soft(p, v, 0.65 + randf() * 0.45, 1.8, 1.15 + randf() * 0.85, 2.2, m_col)
+
+
+func emit_underwater_bubbles(
+	pos: Vector3,
+	vel: Vector3 = Vector3.ZERO,
+	water_y: float = 4.5,
+	intensity: float = 1.0
+) -> void:
+	_ensure_initialized()
+	var power := clampf(intensity, 0.35, 2.0)
+	var base_headroom := water_y - pos.y
+	if base_headroom <= 0.08:
+		return
+
+	# Layer 1 buoyant crisp white-cyan bubble spheres (negative gravity = upward buoyancy,
+	# exact quadratic lifetime so bubbles pop cleanly at water_y without floating into air).
+	var bubble_count := _scaled_count(mini(22, maxi(4, roundi(10.0 * power))))
+	for i in range(bubble_count):
+		var ang := randf() * TAU
+		var spread := (0.14 + randf() * 0.52) * clampf(power, 0.7, 1.4)
+		var spawn_y := minf(water_y - 0.12, pos.y + (randf() - 0.35) * 0.42)
+		var p := Vector3(pos.x + cos(ang) * spread, spawn_y, pos.z + sin(ang) * spread)
+		var headroom := maxf(0.10, water_y - spawn_y)
+		var buoyancy := 2.4 + randf() * 2.2
+		var vy := 0.85 + randf() * 1.45 + maxf(0.0, -vel.y) * 0.12
+		var drift_spd := 0.25 + randf() * 0.65
+		var v := Vector3(
+			vel.x * 0.12 + cos(ang) * drift_spd,
+			vy,
+			vel.z * 0.12 + sin(ang) * drift_spd
+		)
+		var t_surface := (-vy + sqrt(vy * vy + 2.0 * buoyancy * headroom)) / buoyancy
+		var life := clampf(t_surface * (0.86 + randf() * 0.14), 0.16, 1.75)
+		var size := (0.34 + randf() * 0.56) * clampf(0.8 + power * 0.22, 0.75, 1.25)
+		var col := BUBBLE_COLORS[randi() % BUBBLE_COLORS.size()]
+		_alloc_slot(p, v, life, -buoyancy, size, 1.0, col)
+
+	# Layer 3 soft frothy underwater wake puffs rising behind the plunging car (0 extra draw calls).
+	var foam_count := _scaled_count(mini(8, maxi(2, roundi(3.5 * power))))
+	for i in range(foam_count):
+		var ang := randf() * TAU
+		var spawn_y := minf(water_y - 0.18, pos.y + randf() * 0.35)
+		var p := Vector3(
+			pos.x + cos(ang) * (0.22 + randf() * 0.40),
+			spawn_y,
+			pos.z + sin(ang) * (0.22 + randf() * 0.40)
+		)
+		var headroom := maxf(0.12, water_y - spawn_y)
+		var buoyancy := 1.4 + randf() * 0.8
+		var vy := 0.65 + randf() * 0.85
+		var v := Vector3(
+			vel.x * 0.10 + cos(ang) * 0.45,
+			vy,
+			vel.z * 0.10 + sin(ang) * 0.45
+		)
+		var t_surface := (-vy + sqrt(vy * vy + 2.0 * buoyancy * headroom)) / buoyancy
+		var life := clampf(t_surface * 0.85, 0.22, 1.35)
+		var f_col := Color(0.95, 0.99, 1.0, 0.46) if (i % 2 == 0) else Color(0.76, 0.95, 1.0, 0.38)
+		_alloc_soft(p, v, life, -buoyancy, (0.48 + randf() * 0.42) * clampf(power, 0.75, 1.3), 2.6, f_col)
 
 
 func emit_trough_spray(pos: Vector3, vel: Vector3 = Vector3.ZERO) -> void:

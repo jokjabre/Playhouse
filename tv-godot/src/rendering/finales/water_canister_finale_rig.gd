@@ -108,12 +108,12 @@ func setup_rig(
 	_append_oriented_box(st_glass, glass_c + axis_x * (half_w - 0.14), Vector3(0.08, glass_h, tank_d - 0.5), glass_col, tank_basis)
 
 	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.62, 0.88, 0.98, 0.24)
+	glass_mat.albedo_color = Color(0.68, 0.92, 1.0, 0.16)
 	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	glass_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	glass_mat.roughness = 0.08
-	glass_mat.metallic = 0.1
+	glass_mat.roughness = 0.06
+	glass_mat.metallic = 0.12
 
 	var glass_inst := MeshInstance3D.new()
 	glass_inst.name = "WaterCanisterGlass"
@@ -129,9 +129,10 @@ func setup_rig(
 	water_plane.subdivide_depth = 4
 
 	var water_mat := StandardMaterial3D.new()
-	water_mat.albedo_color = Color(0.08, 0.62, 0.86, 0.68) if lighting_mode != "night" else Color(0.05, 0.38, 0.64, 0.72)
+	water_mat.albedo_color = Color(0.10, 0.66, 0.90, 0.56) if lighting_mode != "night" else Color(0.06, 0.42, 0.68, 0.64)
 	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	water_mat.roughness = 0.12
+	water_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	water_mat.roughness = 0.10
 	water_mat.metallic = 0.06
 	water_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 

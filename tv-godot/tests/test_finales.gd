@@ -11,6 +11,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_kinematic_arc_helper(assert_fn)
 	_test_photoshoot_stop_and_shelf_slot_endcaps(assert_fn)
 	_test_shelf_slot_arc_clearance_and_orientation(assert_fn)
+	_test_adaptive_water_tank_pileup_and_drain_reset(assert_fn)
 
 
 func _test_registries_and_bindings(assert_fn: Callable) -> void:
@@ -170,3 +171,157 @@ func _test_shelf_slot_arc_clearance_and_orientation(assert_fn: Callable) -> void
 		racer.pos.distance_to(racer.finale_target_pos) < 1.25,
 		"Shelf-slot car arrives near target cubby (dist=%.2f)" % racer.pos.distance_to(racer.finale_target_pos)
 	)
+
+
+func _test_adaptive_water_tank_pileup_and_drain_reset(assert_fn: Callable) -> void:
+	var ctrl_reg := FinaleControllerRegistry.new()
+	var water_ctrl := ctrl_reg.get_controller("water-splash") as WaterSplashFinale
+	assert_fn.call(water_ctrl != null, "water-splash resolves to WaterSplashFinale")
+
+	var backyard := BackyardBlueprint.create()
+	assert_fn.call(
+		FinaleControllerRegistry.resolve_binding(water_ctrl, backyard) == FinaleTypes.BINDING_ADAPTIVE,
+		"water-splash binds adaptively on backyard stage"
+	)
+
+	var pad := BackyardBlueprint.create_patio_pad()
+	var rig := WaterCanisterFinaleRig.new()
+	rig.setup_rig(null, pad, FinaleTypes.BINDING_ADAPTIVE, {}, "day")
+	assert_fn.call(
+		rig.get_child_count() == 3 and rig.get_draw_call_estimate() == 3,
+		"WaterCanisterFinaleRig stays at exactly 3 draw calls on backyard patio pad"
+	)
+	rig.teardown_rig()
+	rig.free()
+
+	var tank_bounds := WaterSplashFinale.compute_adaptive_tank_bounds(pad)
+	var water_y := WaterSplashFinale.compute_adaptive_water_y(pad)
+	var floor_y := maxf(tank_bounds.position.y + WaterPhysics.TANK_FLOOR_CLEARANCE_M, water_y - 4.4)
+	assert_fn.call(tank_bounds.has_volume(), "Backyard adaptive tank has valid inner volume")
+	assert_fn.call(water_y > floor_y + 2.5, "Backyard adaptive tank provides deep plunge water column")
+
+	var ctx := FinaleTypes.FinaleRuntimeContext.new()
+	ctx.binding = FinaleTypes.BINDING_ADAPTIVE
+	ctx.finale_pad = pad
+	ctx.physics_config = PhysicsConfig.get_default_config()
+
+	var racers: Array[SimTypes.RacerStateData] = []
+	var center := pad.pad_bounds.get_center()
+	for i in range(12):
+		var r := StartingGrid.GridRacerState.new()
+		r.id = "tank_car_%d" % i
+		r.name = "Tank Car %d" % i
+		r.pos = Vector3(center.x - 1.5, water_y + 1.4, center.z)
+		r.vel = Vector3(5.0, -2.0, 0.0)
+		r.speed = r.vel.length()
+		r.forward = Vector3(1.0, 0.0, 0.0)
+		r.up = Vector3.UP
+		r.right = Vector3(0.0, 0.0, 1.0)
+		r.airborne = true
+		racers.append(r)
+	ctx.racers = racers
+	water_ctrl.prepare_round(ctx)
+
+	# Plunge 12 cars sequentially (0.35s stagger) at 120 Hz and let the pile settle.
+	var dt: float = 1.0 / 120.0
+	var launched_count: int = 0
+	var total_steps: int = 120 * 7
+	for step_idx in range(total_steps):
+		var t_now: float = float(step_idx) * dt
+		ctx.race_time = t_now
+		ctx.dt = dt
+		while launched_count < racers.size() and t_now >= float(launched_count) * 0.35:
+			var r_launch := racers[launched_count] as StartingGrid.GridRacerState
+			water_ctrl.on_racer_cross_finale(r_launch, ctx)
+			launched_count += 1
+		for j in range(launched_count):
+			var r_step := racers[j] as StartingGrid.GridRacerState
+			water_ctrl.step_post_finale_racer(r_step, ctx, dt)
+
+	var lo := tank_bounds.position
+	var hi := tank_bounds.position + tank_bounds.size
+	var min_sep_xz := WaterPhysics.TANK_BASE_RADIUS_XZ_M * 2.0
+	var stack_h := WaterPhysics.TANK_BASE_STACK_HEIGHT_M
+	var all_inside := true
+	var all_settled := true
+	var max_car_y := -INF
+	for i in range(racers.size()):
+		var r := racers[i] as StartingGrid.GridRacerState
+		if not r.in_water or not r.finale_settled or not r.pos.is_finite():
+			all_settled = false
+		if (
+			r.pos.x < lo.x - 0.02
+			or r.pos.x > hi.x + 0.02
+			or r.pos.z < lo.z - 0.02
+			or r.pos.z > hi.z + 0.02
+			or r.pos.y < floor_y - 0.02
+			or r.pos.y > water_y
+		):
+			all_inside = false
+		max_car_y = maxf(max_car_y, r.pos.y)
+
+	var same_layer_overlap := false
+	for i in range(racers.size()):
+		var a := racers[i] as StartingGrid.GridRacerState
+		for j in range(i + 1, racers.size()):
+			var b := racers[j] as StartingGrid.GridRacerState
+			if absf(a.pos.y - b.pos.y) < stack_h * 0.80:
+				var d_xz := Vector2(a.pos.x - b.pos.x, a.pos.z - b.pos.z).length()
+				if d_xz < min_sep_xz - 0.14:
+					same_layer_overlap = true
+
+	assert_fn.call(all_settled, "All 12 tank cars plunge and settle cleanly inside backyard water tank")
+	assert_fn.call(all_inside, "All 12 tank cars remain strictly bounded inside inner tank walls and water depth")
+	assert_fn.call(not same_layer_overlap, "Settled tank cars maintain non-overlapping separation on same layer")
+	assert_fn.call(
+		max_car_y >= floor_y + stack_h * 0.75,
+		"Consecutive tank cars stack vertically in a playful underwater pile (max_y=%.2f vs floor=%.2f)" % [max_car_y, floor_y]
+	)
+
+	# Verify Show completion respects waiting cars even if active index is the last slot (cycled car).
+	var show_ctx := FinaleTypes.FinaleRuntimeContext.new()
+	show_ctx.binding = FinaleTypes.BINDING_ADAPTIVE
+	show_ctx.is_show_mode = true
+	show_ctx.finale_pad = pad
+	show_ctx.course = SimTypes.TrackCourseData.new()
+	var c0 := StartingGrid.GridRacerState.new()
+	c0.waiting_to_start = true
+	var c1 := StartingGrid.GridRacerState.new()
+	c1.in_water = true
+	c1.post_finale_mode = FinaleTypes.POST_NATURAL
+	c1.water_age = FinaleController.WATER_ANIM_DONE_AGE_SEC + 0.1
+	var show_racers: Array[SimTypes.RacerStateData] = [c0, c1]
+	show_ctx.racers = show_racers
+	show_ctx.active_show_car = c1
+	show_ctx.show_active_index = 1
+	show_ctx.dt = FinaleController.SHOW_NEXT_CAR_DELAY_SEC + 0.05
+	water_ctrl.step_round_completion(show_ctx)
+	assert_fn.call(
+		show_ctx.should_advance_show_car and not show_ctx.should_complete_round,
+		"WaterSplashFinale advances to remaining waiting cars even when active car is at last index"
+	)
+
+	# Verify tank drain / round replay reset clears every car's water & finale state cleanly.
+	water_ctrl.prepare_round(ctx)
+	var all_drained := true
+	for i in range(racers.size()):
+		var r := racers[i] as StartingGrid.GridRacerState
+		if (
+			r.in_water
+			or r.finale_settled
+			or r.crossed_finale
+			or r.diving_to_ocean
+			or r.water_age != 0.0
+			or r.finale_slot_index != -1
+			or r.post_finale_mode != FinaleTypes.POST_NONE
+		):
+			all_drained = false
+	assert_fn.call(all_drained, "WaterSplashFinale.prepare_round() drains and resets all submerged tank cars cleanly")
+
+	# Verify ParticlePool underwater bubble plume emission and clear().
+	var pool := ParticlePool.new()
+	pool.emit_underwater_bubbles(Vector3(center.x, floor_y + 0.5, center.z), Vector3(0.0, -3.0, 0.0), water_y, 1.5)
+	assert_fn.call(pool.get_active_count() > 0, "ParticlePool.emit_underwater_bubbles emits buoyant bubble particles")
+	pool.clear()
+	assert_fn.call(pool.get_active_count() == 0, "ParticlePool.clear() drains active underwater bubbles to 0")
+	pool.free()

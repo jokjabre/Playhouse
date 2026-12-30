@@ -124,6 +124,8 @@ var _supports_manual_drive: bool = true
 var _default_player_group_team_id: int = 0
 var _active_hud_tags: Array[String] = []
 var _auto_camera_bias: CameraTypes.AutoCameraBias = CameraTypes.AutoCameraBias.new()
+var _cached_has_clear_end_section: bool = false
+var _cached_clear_end_ratio: float = 0.0
 var _command_handlers: Dictionary[String, Callable] = {}
 
 
@@ -602,6 +604,22 @@ func reset_round(new_seed: Variant = null) -> void:
 		_auto_camera_bias.multiply_from_dict(active_stage_meta.auto_camera_bias)
 	if active_event_meta != null:
 		_auto_camera_bias.multiply_from_dict(active_event_meta.auto_camera_bias)
+
+	var has_clear_trait: bool = active_track_type_meta != null and active_track_type_meta.traits.has("clear-end-section")
+	var tc: Dictionary = active_scene.track_config if active_scene != null else {}
+	var surf_mode: String = str(tc.get("surfaceMode", "hybrid-clear")).strip_edges().to_lower()
+	if surf_mode == "full-solid":
+		_cached_has_clear_end_section = false
+		_cached_clear_end_ratio = 0.0
+	elif surf_mode == "full-clear":
+		_cached_has_clear_end_section = true
+		_cached_clear_end_ratio = 1.0
+	elif has_clear_trait:
+		_cached_has_clear_end_section = true
+		_cached_clear_end_ratio = clampf(float(tc.get("clearEndRatio", 0.30)), 0.15, 0.55)
+	else:
+		_cached_has_clear_end_section = false
+		_cached_clear_end_ratio = 0.0
 
 	_supports_manual_drive = active_event_meta.supports_manual_drive if active_event_meta != null else true
 	_active_hud_tags.clear()
@@ -2509,6 +2527,15 @@ func _update_camera_frame(dt: float, aspect: float) -> void:
 	_cam_ctx.finale_camera_fov = _finale_runtime_ctx.camera_cue_fov
 	_cam_ctx.exclude_finished_racers = _finale_runtime_ctx.camera_exclude_finished_racers
 	_cam_ctx.camera_pacing_lane = resolve_camera_pacing_lane(active_scene)
+	_cam_ctx.has_clear_end_section = _cached_has_clear_end_section
+	_cam_ctx.clear_end_ratio = _cached_clear_end_ratio
+	_cam_ctx.finale_pad = _finale_runtime_ctx.finale_pad
+	_cam_ctx.finale_binding = active_finale_binding
+	_cam_ctx.finale_id = active_finale_controller.get_id() if active_finale_controller != null else ""
+	_cam_ctx.showcase_seed = current_seed
+	_cam_ctx.show_active_index = _rule_ctx.show_active_index
+	_cam_ctx.show_launch_phase = _rule_ctx.show_launch_phase
+	_cam_ctx.show_drop_elapsed = _rule_ctx.show_drop_elapsed
 
 	camera_modes.update_camera(_cam_ctx, camera_pose)
 

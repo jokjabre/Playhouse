@@ -129,3 +129,10 @@ Skip unit testing for:
   indefinitely.
 - Use the wrapped scripts in `docker/godot-android/` or
   `scripts/gis-godot.sh`, which enforce `GODOT_TIMEOUT_SEC` bounds.
+
+### 3D Diorama & Thumbnail Framing
+
+- `ThumbnailFraming.build_staged_racers_for_window()` must clamp lateral
+  racer offsets to `0.0` on narrow single-lane courses (`half_width <= 1.35m`),
+  ensuring cars stay centered inside single-file chutes or troughs without
+  fanning out or clipping sidewalls.

@@ -6,7 +6,10 @@ const TIRE_SMOKE_SLIP_THRESHOLD: float = 0.45
 const TIRE_SMOKE_COOLDOWN_SEC: float = 0.08
 const SLIPSTREAM_COOLDOWN_SEC: float = 0.07
 
+const BUBBLE_EMIT_INTERVAL_SEC: float = 0.055
+
 var _spray_emit_timer: float = 0.0
+var _bubble_emit_timer: float = 0.0
 var _spark_cooldown: float = 0.0
 var _impact_spark_cooldown: float = 0.0
 var _booster_sfx_cooldown: float = 0.0
@@ -50,6 +53,7 @@ func process_simulation_events(
 	var ev_count: int = events.size()
 
 	_spray_emit_timer += dt
+	_bubble_emit_timer += dt
 	if _spark_cooldown > 0.0:
 		_spark_cooldown = maxf(0.0, _spark_cooldown - dt)
 	if _impact_spark_cooldown > 0.0:
@@ -75,6 +79,23 @@ func process_simulation_events(
 	var emit_spray_tick: bool = _spray_emit_timer >= 0.08
 	if emit_spray_tick:
 		_spray_emit_timer = 0.0
+
+	var emit_bubble_tick: bool = _bubble_emit_timer >= BUBBLE_EMIT_INTERVAL_SEC
+	if emit_bubble_tick:
+		_bubble_emit_timer = 0.0
+
+	var is_adaptive_water_tank: bool = (
+		director != null
+		and director.get_active_finale_binding() == FinaleTypes.BINDING_ADAPTIVE
+		and director.get_active_finale_controller() is WaterSplashFinale
+	)
+	var tank_water_y: float = 0.0
+	if is_adaptive_water_tank:
+		var active_pad := director.get_active_finale_pad()
+		if active_pad != null and active_pad.pad_bounds.has_volume():
+			tank_water_y = WaterSplashFinale.compute_adaptive_water_y(active_pad)
+		else:
+			is_adaptive_water_tank = false
 
 	for i in range(n):
 		var r := racers[i] as StartingGrid.GridRacerState
@@ -118,6 +139,8 @@ func process_simulation_events(
 					sound_engine.play_water_splash()
 				if particle_pool != null:
 					particle_pool.emit_splash(r.pos, 1.45)
+					if is_adaptive_water_tank:
+						particle_pool.emit_underwater_bubbles(r.pos, r.vel, tank_water_y, 1.85)
 				if environment != null:
 					environment.trigger_surface_impact(r.pos, 1.0)
 			if events[eo + 5] > 0.25 and _spark_cooldown <= 0.0:
@@ -145,6 +168,13 @@ func process_simulation_events(
 
 		if emit_spray_tick and r.in_water and r.speed > 5.0 and particle_pool != null:
 			particle_pool.emit_trough_spray(r.pos, r.vel)
+
+		if emit_bubble_tick and is_adaptive_water_tank and r.in_water and particle_pool != null:
+			if r.water_age < 2.6 or r.speed > 0.65:
+				var bubble_int: float = clampf(1.35 - r.water_age * 0.36 + r.speed * 0.14, 0.40, 1.55)
+				particle_pool.emit_underwater_bubbles(r.pos, r.vel, tank_water_y, bubble_int)
+			elif ((i + int(r.water_age * 3.0)) % 5) == 0:
+				particle_pool.emit_underwater_bubbles(r.pos, r.vel, tank_water_y, 0.38)
 
 		var want_smoke: bool = (
 			r.slip_intensity > TIRE_SMOKE_SLIP_THRESHOLD

@@ -10,6 +10,13 @@ const SHOT_ORBIT: int = 3
 const SHOT_FLYBY: int = 4
 const SWITCH_MARGIN_RATIO: float = 1.45
 
+const BEAT_LAUNCH_REVEAL: String = "launch-reveal"
+const BEAT_CHUTE_RIDE: String = "chute-ride"
+const BEAT_UNDER_TRACK: String = "under-track"
+const BEAT_FINALE_SIDE: String = "finale-side"
+const SHOWCASE_LAUNCH_EXIT_S_M: float = 4.5
+const SHOWCASE_FINALE_PRE_LIP_M: float = 5.5
+
 var _auto_shot: CameraTypes.AutoShotTarget = CameraTypes.AutoShotTarget.new()
 var _scratch_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 var _scratch_ahead_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
@@ -421,6 +428,10 @@ func apply_auto_camera(
 	shared: CameraTypes.GameplaySharedFrame
 ) -> void:
 	if ctx.camera_mode != "auto":
+		return
+
+	if _is_showcase_auto_active(ctx):
+		_apply_showcase_auto_camera(ctx, pose, shared)
 		return
 
 	var dir := ctx.director
@@ -905,3 +916,376 @@ func apply_flyby_camera(
 	if ctx.camera_mode != "flyby":
 		return
 	_apply_flyby_shot(ctx, pose, shared)
+
+
+## Built-in Reusable Shot: Low skyward under-track angle beneath transparent clear acrylic ramps.
+func apply_under_track_camera(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	if ctx.camera_mode != "under-track":
+		return
+	_apply_under_track_shot(ctx, pose, shared, false)
+
+
+## Built-in Reusable Shot: Eye-level lateral view through transparent adaptive plunge tank walls.
+func apply_finale_side_camera(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	if ctx.camera_mode != "finale-side":
+		return
+	_apply_finale_side_shot(ctx, pose, shared)
+
+
+static func _has_clear_end_section(ctx: CameraTypes.CameraFrameContext) -> bool:
+	if ctx == null or ctx.course == null:
+		return false
+	if ctx.clear_end_ratio <= 0.01:
+		return false
+	return ctx.has_clear_end_section or ctx.course.track_type_id == "water-chute"
+
+
+static func _resolve_finale_pad(ctx: CameraTypes.CameraFrameContext) -> LocationBlueprint.FinalePadSlot:
+	if ctx == null:
+		return null
+	if ctx.finale_pad != null:
+		return ctx.finale_pad
+	if ctx.course != null and ctx.course.finale_pad is LocationBlueprint.FinalePadSlot:
+		return ctx.course.finale_pad as LocationBlueprint.FinalePadSlot
+	return null
+
+
+static func _has_adaptive_water_tank(ctx: CameraTypes.CameraFrameContext) -> bool:
+	if ctx == null:
+		return false
+	if ctx.finale_binding != FinaleTypes.BINDING_ADAPTIVE:
+		return false
+	if ctx.finale_id != "" and ctx.finale_id != "water-splash":
+		return false
+	var pad := _resolve_finale_pad(ctx)
+	return pad != null and pad.pad_bounds.has_volume()
+
+
+static func _is_showcase_auto_active(ctx: CameraTypes.CameraFrameContext) -> bool:
+	if ctx == null or ctx.active_show_car == null:
+		return false
+	if ctx.course == null or ctx.course.is_endless() or ctx.course.samples.is_empty():
+		return false
+	return _has_clear_end_section(ctx) or _has_adaptive_water_tank(ctx)
+
+
+static func _resolve_clear_split_s(ctx: CameraTypes.CameraFrameContext) -> float:
+	if ctx == null or ctx.course == null:
+		return 0.0
+	var total_len: float = maxf(1.0, ctx.course.total_length)
+	if ctx.clear_end_ratio >= 0.99:
+		return 0.0
+	var ratio: float = clampf(ctx.clear_end_ratio, 0.15, 0.55)
+	return total_len * (1.0 - ratio)
+
+
+func _select_showcase_beat(
+	ctx: CameraTypes.CameraFrameContext,
+	shared: CameraTypes.GameplaySharedFrame
+) -> String:
+	var focus: Variant = ctx.active_show_car if ctx.active_show_car != null else shared.cam_focus
+	var total_len: float = maxf(1.0, ctx.course.total_length)
+	var focus_s: float = shared.cam_focus_s
+	var has_clear: bool = _has_clear_end_section(ctx)
+	var has_tank: bool = _has_adaptive_water_tank(ctx)
+
+	var in_finale_state: bool = (
+		CameraDirector.read_bool(focus, &"crossed_finale", false)
+		or CameraDirector.read_bool(focus, &"diving_to_ocean", false)
+		or CameraDirector.read_bool(focus, &"in_water", false)
+	)
+	if in_finale_state:
+		return BEAT_FINALE_SIDE
+	if has_tank and (total_len - focus_s) <= SHOWCASE_FINALE_PRE_LIP_M:
+		return BEAT_FINALE_SIDE
+
+	if ctx.show_launch_phase != StartingGrid.SHOW_LAUNCH_NONE:
+		return BEAT_LAUNCH_REVEAL
+	if focus_s < SHOWCASE_LAUNCH_EXIT_S_M:
+		return BEAT_LAUNCH_REVEAL
+
+	if has_clear:
+		var clear_split_s: float = _resolve_clear_split_s(ctx)
+		var clear_trigger_s: float = maxf(SHOWCASE_LAUNCH_EXIT_S_M + 1.5, clear_split_s - 2.0)
+		if focus_s >= clear_trigger_s:
+			return BEAT_UNDER_TRACK
+
+	return BEAT_CHUTE_RIDE
+
+
+func _apply_showcase_auto_camera(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	var dir := ctx.director
+	dir.auto_last_cut_occurred = false
+
+	var car_changed: bool = dir.showcase_car_index != ctx.show_active_index
+	if car_changed:
+		dir.showcase_car_index = ctx.show_active_index
+		dir.showcase_under_track_active = false
+		dir.showcase_finale_side_active = false
+
+	var prev_beat: String = dir.showcase_beat_id
+	var next_beat: String = _select_showcase_beat(ctx, shared)
+	var beat_changed: bool = (prev_beat != next_beat) or car_changed
+
+	dir.showcase_beat_id = next_beat
+	dir.action_shot_id = next_beat
+	dir.action_shot_started = true
+
+	if next_beat == BEAT_LAUNCH_REVEAL:
+		_apply_showcase_launch_reveal(ctx, pose, shared)
+	elif next_beat == BEAT_CHUTE_RIDE:
+		_apply_showcase_chute_ride(ctx, pose, shared)
+	elif next_beat == BEAT_UNDER_TRACK:
+		_apply_under_track_shot(ctx, pose, shared, true)
+	else:
+		_apply_finale_side_shot(ctx, pose, shared)
+
+	if beat_changed:
+		pose.snap_cut = true
+		dir.auto_last_cut_occurred = true
+
+
+## Beat 1: Close-up 3/4 front-side framing of the launch mouth, hovering drop-in car,
+## pouring watering-can spout, and colorful side-lineup waiting cars beside the chute.
+func _apply_showcase_launch_reveal(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	var smp := TrackGeometry.sample_track_at_s_into(
+		ctx.course,
+		minf(ctx.course.total_length, StartingGrid.SHOW_LAUNCH_S_M),
+		_scratch_sample
+	)
+	var fwd_xz := Vec3Math.safe_normalize(Vector3(smp.tangent.x, 0.0, smp.tangent.z), Vector3(1.0, 0.0, 0.0))
+	var right_xz := Vector3(-fwd_xz.z, 0.0, fwd_xz.x)
+	var dist_scale: float = _get_dist_scale(ctx)
+	var height_scale: float = _get_height_scale(ctx)
+	var portrait_pull: float = lerpf(1.0, 1.18, shared.mobile_portrait)
+
+	var fwd_off: float = 5.4 * dist_scale * portrait_pull
+	var side_off: float = 4.1 * dist_scale * portrait_pull
+	var lift_y: float = maxf(2.1, 2.55 * height_scale)
+
+	var mouth_pos := smp.pos
+	pose.cam = mouth_pos + fwd_xz * fwd_off + right_xz * side_off + Vector3(0.0, lift_y, 0.0)
+	var base_look := mouth_pos - fwd_xz * 0.65 + right_xz * 1.15 + Vector3(0.0, 0.35, 0.0)
+	pose.look = base_look.lerp(shared.cam_focus_pos + Vector3(0.0, 0.25, 0.0), 0.35)
+	pose.up = Vector3.UP
+	pose.fov = 44.0 + shared.mobile_portrait * 7.0
+	pose.use_c1_director_rig = false
+	pose.pos_damp = 8.5
+	pose.look_damp = 9.0
+
+
+## Beat 2: Tight low side-tracking shot (+0.8m..1.6m above chute rim) racing alongside the car.
+func _apply_showcase_chute_ride(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	var dir := ctx.director
+	var loc_dist_scale: float = _get_dist_scale(ctx)
+	var loc_height_scale: float = _get_height_scale(ctx)
+	var side_sign: float = 1.0 if ((ctx.show_active_index % 2) == 0) else -1.0
+
+	pose.use_c1_director_rig = true
+	pose.pos_damp = 6.2
+	pose.look_damp = 8.2
+
+	var cam_anchor := dir.compute_lead_compensated_point(pose.pos_damp, 1.45, 0.04)
+	var side_dist: float = (3.8 + shared.width_lift * 0.5) * lerpf(1.0, 0.88, shared.mobile_portrait) * loc_dist_scale
+	var back_dist: float = (2.6 + shared.width_lift * 0.3) * loc_dist_scale
+	# Trough rim sits ~0.55m above centerline; +1.35m..1.65m above anchor places camera +0.8m..1.1m above rim.
+	var height_lift: float = clampf((1.45 + shared.width_lift * 0.18) * loc_height_scale, 1.25, 2.05)
+
+	var desired_y: float = cam_anchor.y + height_lift
+	var safe_y: float = CameraDirector.compute_safe_camera_height(
+		ctx.course,
+		dir.smooth_s,
+		desired_y,
+		1.15
+	)
+
+	pose.cam = Vector3(
+		cam_anchor.x - shared.fwd_x * back_dist + shared.side_x * (side_dist * side_sign),
+		safe_y,
+		cam_anchor.z - shared.fwd_z * back_dist + shared.side_z * (side_dist * side_sign)
+	)
+	pose.look = Vector3(
+		cam_anchor.x + shared.fwd_x * 2.2,
+		cam_anchor.y + 0.25,
+		cam_anchor.z + shared.fwd_z * 2.2
+	)
+	pose.up = Vector3.UP
+	pose.fov = 46.0 + shared.mobile_portrait * 6.0 + minf(5.0, shared.cam_focus_speed * 0.14)
+	pose.cam = dir.resolve_opaque_track_occlusion(ctx.course, pose.cam, pose.look, dir.smooth_s, maxf(0.0, ctx.dt))
+
+
+func _pick_under_track_anchor(
+	ctx: CameraTypes.CameraFrameContext,
+	clear_split_s: float,
+	total_len: float,
+	focus_s: float,
+	is_showcase: bool
+) -> void:
+	var dir := ctx.director
+	var h: int = (ctx.showcase_seed * 31 + ctx.show_active_index * 17 + 7) & 0x7FFFFFFF
+	var u_along: float = 0.34 + float(h & 7) * (0.30 / 7.0)
+	var lat_jitter: float = (float((h >> 3) & 7) / 7.0 - 0.5) * 1.10
+	var height_jitter: float = (float((h >> 6) & 7) / 7.0 - 0.5) * 0.32
+
+	var anchor_s: float = clampf(focus_s + 8.0, 2.0, maxf(2.0, total_len - 2.0))
+	if is_showcase:
+		var span_start: float = clampf(clear_split_s, 2.0, maxf(2.0, total_len - 4.0))
+		var span_end: float = maxf(span_start + 1.0, total_len - 2.5)
+		anchor_s = clampf(lerpf(span_start, span_end, u_along), 2.0, maxf(2.0, total_len - 2.0))
+
+	var smp := TrackGeometry.sample_track_at_s_into(ctx.course, anchor_s, _scratch_sample)
+	var min_y: float = ctx.location_hints.min_cam_y if ctx.location_hints != null else 0.55
+	var desired_under_y: float = smp.pos.y - 1.65 + height_jitter
+	var lat_off: float = lat_jitter
+	var cam_y: float = desired_under_y
+
+	if smp.pos.y >= min_y + 1.05:
+		cam_y = clampf(desired_under_y, min_y, smp.pos.y - 0.85)
+	else:
+		# Track is close to ground/water minimum height: offset slightly outside channel edge so it never clips.
+		cam_y = min_y
+		var side_sign: float = 1.0 if ((h & 1) == 0) else -1.0
+		lat_off = side_sign * (smp.half_width + 1.15)
+
+	var right_xz := Vec3Math.safe_normalize(Vector3(smp.right.x, 0.0, smp.right.z), Vector3(0.0, 0.0, 1.0))
+	dir.showcase_under_track_s = anchor_s
+	dir.showcase_under_track_pos = Vector3(
+		smp.pos.x + right_xz.x * lat_off,
+		cam_y,
+		smp.pos.z + right_xz.z * lat_off
+	)
+	dir.showcase_under_track_active = true
+
+
+## Beat 3 (and standalone "under-track" mode): Low skyward shot underneath transparent clear acrylic ramp.
+func _apply_under_track_shot(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame,
+	is_showcase: bool
+) -> void:
+	var dir := ctx.director
+	var total_len: float = ctx.course.total_length if ctx.course != null else 120.0
+	var clear_split_s: float = _resolve_clear_split_s(ctx) if is_showcase else 0.0
+
+	var need_anchor: bool = not dir.showcase_under_track_active
+	if not is_showcase and not need_anchor:
+		if absf(shared.cam_focus_s - dir.showcase_under_track_s) > 24.0:
+			need_anchor = true
+	if need_anchor:
+		if ctx.course != null and not ctx.course.samples.is_empty():
+			_pick_under_track_anchor(ctx, clear_split_s, total_len, shared.cam_focus_s, is_showcase)
+		else:
+			var min_y: float = ctx.location_hints.min_cam_y if ctx.location_hints != null else 0.55
+			dir.showcase_under_track_s = shared.cam_focus_s
+			dir.showcase_under_track_pos = Vector3(shared.cam_focus_pos.x, min_y, shared.cam_focus_pos.z + 1.2)
+			dir.showcase_under_track_active = true
+		pose.snap_cut = true
+
+	var cam_pos := dir.showcase_under_track_pos
+	var focus_pos := shared.cam_focus_pos
+	var look_pos := Vector3(
+		focus_pos.x,
+		maxf(focus_pos.y + 0.35, cam_pos.y + 0.95),
+		focus_pos.z
+	)
+	var look_dir := Vec3Math.safe_normalize(look_pos - cam_pos, Vector3(shared.fwd_x, 0.5, shared.fwd_z))
+	var cam_up := Vector3.UP
+	if absf(look_dir.y) > 0.92:
+		cam_up = Vec3Math.safe_normalize(Vector3(shared.fwd_x, 0.0, shared.fwd_z), Vector3(1.0, 0.0, 0.0))
+
+	pose.cam = cam_pos
+	pose.look = look_pos
+	pose.up = cam_up
+	pose.fov = 54.0 + shared.mobile_portrait * 6.0
+	pose.use_c1_director_rig = false
+	pose.pos_damp = 24.0
+	pose.look_damp = 10.5
+	pose.allow_low_cam_y = true
+
+
+## Beat 4 (and standalone "finale-side" mode): Eye-level lateral shot outside adaptive transparent tank wall.
+func _apply_finale_side_shot(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	var dir := ctx.director
+	var pad := _resolve_finale_pad(ctx)
+	var min_y: float = ctx.location_hints.min_cam_y if ctx.location_hints != null else 0.55
+
+	if pad != null and pad.pad_bounds.has_volume():
+		var b: AABB = pad.pad_bounds
+		var center: Vector3 = b.get_center()
+		var water_y: float = WaterSplashFinale.compute_adaptive_water_y(pad)
+		var floor_y: float = b.position.y + WaterPhysics.TANK_FLOOR_CLEARANCE_M
+		var mid_water_y: float = maxf(min_y + 0.35, lerpf(floor_y, water_y, 0.56))
+
+		var entry_fwd := Vector3(cos(pad.entry_yaw), 0.0, sin(pad.entry_yaw))
+		var entry_right := Vector3(-entry_fwd.z, 0.0, entry_fwd.x)
+		var side_sign: float = dir.showcase_finale_side_sign if absf(dir.showcase_finale_side_sign) > 0.5 else 1.0
+		var half_side: float = absf(entry_right.x) * b.size.x * 0.5 + absf(entry_right.z) * b.size.z * 0.5
+		var outside_margin: float = clampf(half_side * 1.12, 5.5, 11.5) * lerpf(1.0, 1.24, shared.mobile_portrait)
+
+		var cam_pos := (
+			Vector3(center.x, mid_water_y + 0.20, center.z)
+			+ entry_right * (side_sign * (half_side + outside_margin))
+			+ entry_fwd * (1.4 * side_sign)
+		)
+		var lo := b.position
+		var hi := b.position + b.size
+		var clamped_car := Vector3(
+			clampf(shared.cam_focus_pos.x, lo.x, hi.x),
+			clampf(shared.cam_focus_pos.y, floor_y, water_y + 1.5),
+			clampf(shared.cam_focus_pos.z, lo.z, hi.z)
+		)
+		var tank_focus := Vector3(center.x, lerpf(floor_y + 0.55, water_y - 0.35, 0.48), center.z)
+
+		pose.cam = cam_pos
+		pose.look = tank_focus.lerp(clamped_car, 0.34)
+		pose.up = Vector3.UP
+		pose.fov = 44.0 + shared.mobile_portrait * 7.0
+		pose.use_c1_director_rig = false
+		pose.pos_damp = 14.0
+		pose.look_damp = 6.5
+		pose.allow_low_cam_y = true
+		dir.showcase_finale_side_active = true
+		return
+
+	# Native open-water fallback when no bounded adaptive pad is present.
+	var focus_pos := shared.cam_focus_pos
+	var side_off: float = 10.5 * lerpf(1.0, 1.15, shared.mobile_portrait)
+	var eye_y: float = maxf(maxf(2.4, min_y), focus_pos.y + 1.35)
+	pose.cam = Vector3(
+		focus_pos.x + shared.side_x * side_off + shared.fwd_x * 2.2,
+		eye_y,
+		focus_pos.z + shared.side_z * side_off + shared.fwd_z * 2.2
+	)
+	pose.look = Vector3(focus_pos.x, maxf(0.4, focus_pos.y + 0.25), focus_pos.z)
+	pose.up = Vector3.UP
+	pose.fov = 45.0 + shared.mobile_portrait * 7.0
+	pose.use_c1_director_rig = false
+	pose.pos_damp = 8.0
+	pose.look_damp = 7.0
+	pose.allow_low_cam_y = true
+	dir.showcase_finale_side_active = true

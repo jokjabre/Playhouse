@@ -91,6 +91,15 @@ class CameraFrameContext extends RefCounted:
 	var finale_camera_fov: float = 46.0
 	var exclude_finished_racers: bool = false
 	var camera_pacing_lane: String = "action"
+	var has_clear_end_section: bool = false
+	var clear_end_ratio: float = 0.30
+	var finale_pad: LocationBlueprint.FinalePadSlot = null
+	var finale_binding: String = ""
+	var finale_id: String = ""
+	var showcase_seed: int = 0
+	var show_active_index: int = 0
+	var show_launch_phase: int = 0
+	var show_drop_elapsed: float = 0.0
 
 
 
@@ -103,6 +112,7 @@ class CameraTargetPose extends RefCounted:
 	var look_damp: float = 6.5
 	var use_c1_director_rig: bool = false
 	var snap_cut: bool = false
+	var allow_low_cam_y: bool = false
 
 
 class GameplaySharedFrame extends RefCounted:

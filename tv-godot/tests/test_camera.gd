@@ -13,6 +13,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_opaque_track_occlusion_lift(assert_fn)
 	_test_chase_camera_kinetics(assert_fn)
 	_test_pack_cluster_focus_and_pacing_lanes(assert_fn)
+	_test_backyard_four_beat_showcase_and_shots(assert_fn)
 
 
 func _make_camera_ctx(
@@ -704,5 +705,172 @@ func _test_pack_cluster_focus_and_pacing_lanes(assert_fn: Callable) -> void:
 	)
 	assert_fn.call(not any_cut, "Calm auto never triggers a discrete snap cut")
 	assert_fn.call(ctx_calm.director.action_shot_id != "flyby", "Calm auto ends outside 'flyby'")
+
+
+func _test_backyard_four_beat_showcase_and_shots(assert_fn: Callable) -> void:
+	var bp := BackyardBlueprint.create()
+	var water_ctrl := WaterSplashFinale.new()
+	var endcap := water_ctrl.get_endcap_spec(FinaleTypes.BINDING_ADAPTIVE)
+	var course := TrackGenerator.resolve_course(
+		"slide-run",
+		"random",
+		424242,
+		1,
+		1.4,
+		null,
+		bp,
+		"sprint",
+		endcap,
+		70.0,
+		110.0,
+		"downhill",
+		"water-chute",
+		0.36,
+		0.72,
+		"water-splash"
+	)
+	assert_fn.call(course != null and not course.samples.is_empty(), "Backyard water-chute course builds for showcase camera test")
+
+	var car := StartingGrid.GridRacerState.new()
+	car.id = "show_car_0"
+	car.name = "Show Car 0"
+	car.speed = 18.0
+	var smp_start := TrackGeometry.sample_track_at_s(course, StartingGrid.SHOW_LAUNCH_S_M)
+	car.s = StartingGrid.SHOW_LAUNCH_S_M
+	car.pos = smp_start.pos + Vector3(0.0, 1.0, 0.0)
+	car.forward = smp_start.tangent
+	car.up = smp_start.normal
+	car.right = smp_start.right
+	car.vel = smp_start.tangent * 2.0
+
+	var modes := CameraModes.new()
+	var ctx := _make_camera_ctx(course, [car], "auto", bp.camera_hints)
+	ctx.active_show_car = car
+	ctx.camera_pacing_lane = "calm"
+	ctx.has_clear_end_section = true
+	ctx.clear_end_ratio = 0.30
+	ctx.finale_pad = BackyardBlueprint.create_patio_pad()
+	ctx.finale_binding = FinaleTypes.BINDING_ADAPTIVE
+	ctx.finale_id = "water-splash"
+	ctx.showcase_seed = 424242
+	ctx.show_active_index = 0
+	ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_DROP_IN
+
+	var pose := CameraTypes.CameraPose.new()
+
+	# Beat 1: Launch Reveal
+	modes.update_camera(ctx, pose)
+	assert_fn.call(pose.is_valid(), "Beat 1 launch-reveal pose is valid")
+	assert_fn.call(ctx.director.showcase_beat_id == "launch-reveal", "Beat 1 selects 'launch-reveal' during drop-in")
+	assert_fn.call(pose.position.y >= BackyardBlueprint.DECK_TOP_Y, "Beat 1 camera clears backyard wooden deck (y=%.2f)" % pose.position.y)
+
+	# Beat 2: Chute Ride
+	ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_NONE
+	var ride_s: float = course.total_length * 0.35
+	var smp_ride := TrackGeometry.sample_track_at_s(course, ride_s)
+	car.s = ride_s
+	car.pos = smp_ride.pos + smp_ride.normal * 0.1
+	car.forward = smp_ride.tangent
+	car.up = smp_ride.normal
+	car.vel = smp_ride.tangent * 22.0
+	for _i in range(6):
+		modes.update_camera(ctx, pose)
+	assert_fn.call(pose.is_valid(), "Beat 2 chute-ride pose is valid")
+	assert_fn.call(ctx.director.showcase_beat_id == "chute-ride", "Beat 2 selects 'chute-ride' along solid half-pipe")
+	assert_fn.call(
+		pose.position.y >= smp_ride.pos.y + 0.75,
+		"Beat 2 chute-ride stays cleanly above trough rim (cam_y=%.2f track_y=%.2f)" % [pose.position.y, smp_ride.pos.y]
+	)
+
+	# Beat 3: under-track sky shot with deterministic per-car variation
+	var clear_s: float = course.total_length * 0.80
+	var smp_clear := TrackGeometry.sample_track_at_s(course, clear_s)
+	car.s = clear_s
+	car.pos = smp_clear.pos + smp_clear.normal * 0.1
+	car.forward = smp_clear.tangent
+	car.up = smp_clear.normal
+	car.vel = smp_clear.tangent * 24.0
+	modes.update_camera(ctx, pose)
+	var under_pos_car0 := pose.position
+	assert_fn.call(pose.is_valid(), "Beat 3 under-track pose is valid")
+	assert_fn.call(ctx.director.showcase_beat_id == "under-track", "Beat 3 selects 'under-track' along clear-end section")
+	assert_fn.call(
+		pose.position.y >= bp.camera_hints.min_cam_y - 0.01,
+		"Beat 3 under-track respects location_hints.min_cam_y=%.2f (got %.2f)" % [bp.camera_hints.min_cam_y, pose.position.y]
+	)
+	assert_fn.call(
+		pose.look_at.y > pose.position.y,
+		"Beat 3 under-track angles upward toward car and sky (cam_y=%.2f look_y=%.2f)" % [pose.position.y, pose.look_at.y]
+	)
+
+	# Beat 4: finale-side eye-level tank shot
+	var pad := ctx.finale_pad
+	var tank_c := pad.pad_bounds.get_center()
+	var water_y := WaterSplashFinale.compute_adaptive_water_y(pad)
+	car.crossed_finale = true
+	car.in_water = true
+	car.pos = Vector3(tank_c.x, water_y - 1.2, tank_c.z)
+	car.vel = Vector3(0.0, -2.0, 0.0)
+	modes.update_camera(ctx, pose)
+	assert_fn.call(pose.is_valid(), "Beat 4 finale-side pose is valid")
+	assert_fn.call(ctx.director.showcase_beat_id == "finale-side", "Beat 4 selects 'finale-side' on tank splashdown")
+	assert_fn.call(
+		not pad.pad_bounds.has_point(pose.position),
+		"Beat 4 finale-side camera sits strictly outside transparent tank walls"
+	)
+	assert_fn.call(
+		pose.position.y >= bp.camera_hints.min_cam_y and pose.position.y <= water_y + 1.5,
+		"Beat 4 finale-side stays eye-level with tank water column (y=%.2f, water_y=%.2f)" % [pose.position.y, water_y]
+	)
+
+	# Next Show car cuts back to Beat 1 and gets deterministic varied Beat 3 anchor
+	ctx.show_active_index = 1
+	ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_DROP_IN
+	car.crossed_finale = false
+	car.in_water = false
+	car.s = StartingGrid.SHOW_LAUNCH_S_M
+	car.pos = smp_start.pos + Vector3(0.0, 1.0, 0.0)
+	modes.update_camera(ctx, pose)
+	assert_fn.call(
+		ctx.director.showcase_beat_id == "launch-reveal" and ctx.director.auto_last_cut_occurred,
+		"Advancing to next Show car snap-cuts cleanly back to Beat 1 launch-reveal"
+	)
+
+	ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_NONE
+	car.s = clear_s
+	car.pos = smp_clear.pos + smp_clear.normal * 0.1
+	modes.update_camera(ctx, pose)
+	var under_pos_car1 := pose.position
+	assert_fn.call(
+		under_pos_car0.distance_to(under_pos_car1) > 0.05,
+		"Beat 3 under-track applies deterministic per-car variation between car 0 and car 1"
+	)
+
+	# Same seed + car index reproduces exact same under-track anchor
+	ctx.director.reset()
+	ctx.show_active_index = 0
+	modes.update_camera(ctx, pose)
+	assert_fn.call(
+		under_pos_car0.distance_to(pose.position) < 0.02,
+		"Beat 3 under-track anchor is deterministic for same seed and car index"
+	)
+
+	# Standalone under-track on open-ocean stage still respects OverSeaBlueprint.min_cam_y (2.2m)
+	var over_sea := OverSeaBlueprint.create()
+	var ctx_sea := _make_camera_ctx(course, [car], "under-track", over_sea.camera_hints)
+	var sea_pose := CameraTypes.CameraPose.new()
+	modes.update_camera(ctx_sea, sea_pose)
+	assert_fn.call(sea_pose.is_valid(), "Standalone under-track pose is valid on over-sea")
+	assert_fn.call(
+		sea_pose.position.y >= over_sea.camera_hints.min_cam_y - 0.01,
+		"Standalone under-track respects OverSeaBlueprint.min_cam_y=%.2f (got %.2f)" % [over_sea.camera_hints.min_cam_y, sea_pose.position.y]
+	)
+
+	# Standalone finale-side mode frames tank cleanly
+	var ctx_fs := _make_camera_ctx(course, [car], "finale-side", bp.camera_hints)
+	ctx_fs.finale_pad = pad
+	var fs_pose := CameraTypes.CameraPose.new()
+	modes.update_camera(ctx_fs, fs_pose)
+	assert_fn.call(fs_pose.is_valid() and not pad.pad_bounds.has_point(fs_pose.position), "Standalone finale-side mode frames outside tank walls")
 
 

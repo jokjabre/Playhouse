@@ -42,6 +42,8 @@ func _init() -> void:
 		"chase": Callable(self, &"apply_chase_camera"),
 		"front": Callable(self, &"apply_front_camera"),
 		"flyby": Callable(self, &"apply_flyby_camera"),
+		"under-track": Callable(self, &"apply_under_track_camera"),
+		"finale-side": Callable(self, &"apply_finale_side_camera"),
 		"custom": Callable(self, &"apply_custom_camera"),
 	}
 
@@ -190,6 +192,14 @@ func apply_front_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared:
 
 func apply_flyby_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
 	_broadcast_shots.apply_flyby_camera(ctx, pose, shared)
+
+
+func apply_under_track_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
+	_broadcast_shots.apply_under_track_camera(ctx, pose, shared)
+
+
+func apply_finale_side_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
+	_broadcast_shots.apply_finale_side_camera(ctx, pose, shared)
 
 
 func apply_custom_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
@@ -387,6 +397,7 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	_target_pose.look_damp = 6.5
 	_target_pose.use_c1_director_rig = false
 	_target_pose.snap_cut = false
+	_target_pose.allow_low_cam_y = false
 
 	if ctx.finale_camera_cue_active:
 		_target_pose.cam = ctx.finale_camera_pos
@@ -401,19 +412,26 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		var mode_fn: Callable = _mode_handlers.get(ctx.camera_mode, _mode_handlers["tv"])
 		mode_fn.call(ctx, _target_pose, _shared)
 
-	if ctx.show_panning_to_next:
+	if ctx.show_panning_to_next and not _target_pose.snap_cut:
 		_target_pose.pos_damp = maxf(_target_pose.pos_damp, 6.4)
 		_target_pose.look_damp = maxf(_target_pose.look_damp, 7.6)
 
 	var hints := ctx.location_hints
 	var water_floor_min_y: float = 0.0
-	if ctx.course != null and not ctx.course.is_endless() and ctx.course.splash_zone != null and ctx.course.splash_zone.water_level > -50.0:
+	if (
+		not _target_pose.allow_low_cam_y
+		and ctx.course != null
+		and not ctx.course.is_endless()
+		and ctx.course.splash_zone != null
+		and ctx.course.splash_zone.water_level > -50.0
+	):
 		water_floor_min_y = ctx.course.splash_zone.water_level + 2.2
 	var enclosed_deck_min_y: float = 0.0
 	if (
 		hints != null
 		and not hints.allow_outside_bounds
 		and not ctx.finale_camera_cue_active
+		and not _target_pose.allow_low_cam_y
 		and ctx.camera_mode != "custom"
 	):
 		enclosed_deck_min_y = _shared.cam_focus_pos.y + 1.8
@@ -426,7 +444,8 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		if not hints.allow_outside_bounds and hints.camera_bounds_aabb.has_volume():
 			_target_pose.cam = _clamp_camera_to_aabb(_target_pose.cam, hints.camera_bounds_aabb, min_y, max_y)
 	elif not is_endless:
-		_target_pose.cam.y = maxf(maxf(2.2, water_floor_min_y), _target_pose.cam.y)
+		var fallback_min_y: float = 0.55 if _target_pose.allow_low_cam_y else maxf(2.2, water_floor_min_y)
+		_target_pose.cam.y = maxf(fallback_min_y, _target_pose.cam.y)
 	_target_pose.fov = clampf(_target_pose.fov, 28.0, 78.0)
 
 	_apply_camera_rig_smoothing(ctx, _target_pose)
@@ -440,7 +459,8 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		if not hints.allow_outside_bounds and hints.camera_bounds_aabb.has_volume():
 			pose_out.position = _clamp_camera_to_aabb(pose_out.position, hints.camera_bounds_aabb, post_min_y, post_max_y)
 	elif not is_endless:
-		pose_out.position.y = maxf(maxf(2.2, water_floor_min_y), pose_out.position.y)
+		var post_fallback_min_y: float = 0.55 if _target_pose.allow_low_cam_y else maxf(2.2, water_floor_min_y)
+		pose_out.position.y = maxf(post_fallback_min_y, pose_out.position.y)
 	pose_out.look_at = dir.look_pos
 	if (pose_out.look_at - pose_out.position).length_squared() < 1e-6:
 		pose_out.look_at = pose_out.position + Vector3(_shared.fwd_x, 0.0, _shared.fwd_z)

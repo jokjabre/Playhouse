@@ -6,6 +6,9 @@ class_name WaterSplashFinale extends FinaleController
 const ADAPTIVE_WALL_MARGIN_M: float = 0.72
 const ADAPTIVE_WATER_DEPTH_RATIO: float = 0.45
 
+var _next_splash_slot_index: int = 0
+var _bounds_scratch: Array = [AABB()]
+
 
 func get_id() -> String:
 	return "water-splash"
@@ -33,6 +36,46 @@ func get_endcap_spec(binding: String = FinaleTypes.BINDING_NATIVE) -> FinaleType
 	return spec
 
 
+func prepare_round(ctx: FinaleTypes.FinaleRuntimeContext) -> void:
+	super.prepare_round(ctx)
+	_next_splash_slot_index = 0
+	if ctx == null:
+		return
+	for i in range(ctx.racers.size()):
+		var r := ctx.racers[i] as StartingGrid.GridRacerState
+		if r == null:
+			continue
+		r.in_water = false
+		r.water_age = 0.0
+		r.just_splashed = false
+		r.diving_to_ocean = false
+		r.crossed_finale = false
+		r.finale_settled = false
+		r.finale_slot_index = -1
+		r.post_finale_mode = FinaleTypes.POST_NONE
+
+
+static func compute_adaptive_tank_bounds(pad: LocationBlueprint.FinalePadSlot) -> AABB:
+	if pad == null or not pad.pad_bounds.has_volume():
+		return AABB()
+	var b: AABB = pad.pad_bounds
+	var margin: float = minf(ADAPTIVE_WALL_MARGIN_M, minf(b.size.x, b.size.z) * 0.2)
+	var inner_pos := Vector3(b.position.x + margin, b.position.y, b.position.z + margin)
+	var inner_size := Vector3(
+		maxf(1.0, b.size.x - margin * 2.0),
+		maxf(2.0, b.size.y),
+		maxf(1.0, b.size.z - margin * 2.0)
+	)
+	return AABB(inner_pos, inner_size)
+
+
+static func compute_adaptive_water_y(pad: LocationBlueprint.FinalePadSlot) -> float:
+	if pad == null or not pad.pad_bounds.has_volume():
+		return 0.0
+	var b: AABB = pad.pad_bounds
+	return b.position.y + clampf(b.size.y * ADAPTIVE_WATER_DEPTH_RATIO, 1.4, 4.2)
+
+
 static func _compute_water_params(
 	ctx: FinaleTypes.FinaleRuntimeContext,
 	out_bounds: Array
@@ -44,16 +87,8 @@ static func _compute_water_params(
 	if ctx.binding == FinaleTypes.BINDING_ADAPTIVE:
 		var pad := resolve_finale_pad(ctx)
 		if pad != null and pad.pad_bounds.has_volume():
-			var b: AABB = pad.pad_bounds
-			var margin: float = minf(ADAPTIVE_WALL_MARGIN_M, minf(b.size.x, b.size.z) * 0.2)
-			var inner_pos := Vector3(b.position.x + margin, b.position.y, b.position.z + margin)
-			var inner_size := Vector3(
-				maxf(1.0, b.size.x - margin * 2.0),
-				maxf(2.0, b.size.y),
-				maxf(1.0, b.size.z - margin * 2.0)
-			)
-			out_bounds[0] = AABB(inner_pos, inner_size)
-			return b.position.y + clampf(b.size.y * ADAPTIVE_WATER_DEPTH_RATIO, 1.4, 4.2)
+			out_bounds[0] = compute_adaptive_tank_bounds(pad)
+			return compute_adaptive_water_y(pad)
 	if ctx.course != null:
 		return ctx.course.floor_y
 	return 0.0
@@ -115,22 +150,27 @@ func on_racer_cross_finale(
 		else:
 			racer.diving_to_ocean = true
 
+	if racer.finale_slot_index < 0:
+		racer.finale_slot_index = _next_splash_slot_index
+		_next_splash_slot_index += 1
+
 	# In adaptive canister mode, softly guide horizontal velocity toward the canister center
-	# so cars entering fast from elevated rooms plunge squarely into the water tank.
+	# with deterministic golden-angle micro-scatter so consecutive Show cars pile up organically.
 	if ctx != null and ctx.binding == FinaleTypes.BINDING_ADAPTIVE:
 		var pad := resolve_finale_pad(ctx)
 		if pad != null and pad.pad_bounds.has_volume():
 			var center: Vector3 = pad.pad_bounds.get_center()
-			var to_center := Vector3(center.x - racer.pos.x, 0.0, center.z - racer.pos.z)
+			var scatter_ang: float = float(racer.finale_slot_index) * 2.3999632
+			var scatter_r: float = minf(0.55, float(racer.finale_slot_index % 5) * 0.14)
+			var aim_x: float = center.x + cos(scatter_ang) * scatter_r
+			var aim_z: float = center.z + sin(scatter_ang) * scatter_r
+			var to_center := Vector3(aim_x - racer.pos.x, 0.0, aim_z - racer.pos.z)
 			var dist_xz: float = to_center.length()
 			if dist_xz > 0.25:
 				var aim_dir: Vector3 = to_center / dist_xz
 				var horiz_spd: float = clampf(Vector2(racer.vel.x, racer.vel.z).length(), 8.0, 18.0)
 				racer.vel.x = lerpf(racer.vel.x, aim_dir.x * horiz_spd, 0.55)
 				racer.vel.z = lerpf(racer.vel.z, aim_dir.z * horiz_spd, 0.55)
-
-
-var _bounds_scratch: Array = [AABB()]
 
 
 func step_post_finale_racer(
@@ -147,13 +187,19 @@ func step_post_finale_racer(
 	)
 	var water_y: float = _compute_water_params(ctx, _bounds_scratch)
 	var tank_bounds: AABB = _bounds_scratch[0]
+	var course: SimTypes.TrackCourseData = ctx.course if ctx != null else null
 
 	if racer.in_water:
-		WaterPhysics.step_open_ocean_finish_physics(racer, dt, water_y, tank_bounds)
+		var car_w: float = course.car_width_meters if course != null else TrackGeometry.BASE_CAR_WIDTH_M
+		if ctx != null and tank_bounds.has_volume():
+			WaterPhysics.step_open_ocean_finish_physics(
+				racer, dt, water_y, tank_bounds, ctx.racers, car_w
+			)
+		else:
+			WaterPhysics.step_open_ocean_finish_physics(racer, dt, water_y, tank_bounds)
 		racer.finale_settled = true
 		return
 
-	var course: SimTypes.TrackCourseData = ctx.course if ctx != null else null
 	var r_time: float = ctx.race_time if ctx != null else 0.0
 	WaterPhysics.step_ocean_finish_dive_physics(
 		racer, course, dt, r_time, cfg, water_y, tank_bounds
@@ -192,7 +238,9 @@ func _step_show_completion(ctx: FinaleTypes.FinaleRuntimeContext) -> void:
 		ctx.show_next_car_timer = 0.0
 		return
 
-	var is_last_car: bool = ctx.show_active_index >= ctx.racers.size() - 1
+	var is_last_car: bool = not BuiltinRuleSets.ShowRuleSet.has_waiting_show_cars(
+		ctx.racers, ctx.show_active_index
+	)
 	if not is_last_car:
 		ctx.show_next_car_timer += maxf(0.0, ctx.dt)
 		if ctx.show_next_car_timer >= SHOW_NEXT_CAR_DELAY_SEC:

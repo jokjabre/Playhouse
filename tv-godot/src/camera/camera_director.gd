@@ -104,6 +104,15 @@ var auto_shot_max_hold_sec: float = 11.0
 var auto_last_cut_occurred: bool = false
 var camera_pacing_lane: String = "action"
 
+## 4-beat showcase auto-director state (Launch Reveal -> Chute Ride -> under-track -> finale-side).
+var showcase_beat_id: String = ""
+var showcase_car_index: int = -1
+var showcase_under_track_s: float = 0.0
+var showcase_under_track_pos: Vector3 = Vector3.ZERO
+var showcase_under_track_active: bool = false
+var showcase_finale_side_sign: float = 1.0
+var showcase_finale_side_active: bool = false
+
 ## Pack-cluster focus hysteresis state.
 var _focus_cluster_anchor_id: String = ""
 var _focus_cluster_hold_timer: float = 0.0
@@ -174,6 +183,13 @@ func reset() -> void:
 	auto_shot_max_hold_sec = 11.0
 	auto_last_cut_occurred = false
 	camera_pacing_lane = "action"
+	showcase_beat_id = ""
+	showcase_car_index = -1
+	showcase_under_track_s = 0.0
+	showcase_under_track_pos = Vector3.ZERO
+	showcase_under_track_active = false
+	showcase_finale_side_sign = 1.0
+	showcase_finale_side_active = false
 	_focus_cluster_anchor_id = ""
 	_focus_cluster_hold_timer = 0.0
 
