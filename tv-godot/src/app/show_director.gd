@@ -214,6 +214,18 @@ func load_scene(scene_or_dict: Variant) -> void:
 
 	if not _loading_from_mix_roll:
 		mix_recipe = SceneLoader.clone_scene(active_scene)
+		if active_scene.id == "builtin-everything-random" or active_scene.auto_variety:
+			var rolled := SurpriseMix.roll_unlocked_mix(
+				mix_recipe,
+				active_scene,
+				_rng,
+				scene_catalog,
+				_get_user_packs()
+			)
+			_loading_from_mix_roll = true
+			load_scene(rolled)
+			_loading_from_mix_roll = false
+			return
 
 	scene_loaded.emit(active_scene)
 	lighting_changed.emit(active_scene.lighting_mode)
@@ -1046,9 +1058,7 @@ func apply_mix_scene_template(scene_or_dict: Variant) -> void:
 
 	mix_recipe = SceneLoader.clone_scene(template)
 	var target_scene: SceneTypes.SceneData
-	if mix_recipe.locks.is_empty():
-		target_scene = SceneLoader.clone_scene(mix_recipe)
-	else:
+	if template.auto_variety or template.id == "builtin-everything-random" or not mix_recipe.locks.is_empty():
 		target_scene = SurpriseMix.roll_unlocked_mix(
 			mix_recipe,
 			active_scene if active_scene != null else mix_recipe,
@@ -1056,6 +1066,8 @@ func apply_mix_scene_template(scene_or_dict: Variant) -> void:
 			scene_catalog,
 			_get_user_packs()
 		)
+	else:
+		target_scene = SceneLoader.clone_scene(mix_recipe)
 	_loading_from_mix_roll = true
 	load_scene(target_scene)
 	_loading_from_mix_roll = false

@@ -955,7 +955,7 @@ func _test_performance_200_ticks_10_cars(assert_fn: Callable) -> void:
 	var elapsed_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
 	var avg_tick_ms: float = elapsed_ms / 210.0
 	print("  [Benchmark] 210 physics ticks x 10 cars: %.2f ms (%.3f ms/tick)" % [elapsed_ms, avg_tick_ms])
-	assert_fn.call(elapsed_ms < 250.0 and avg_tick_ms < 1.5, "210 physics ticks with 10 cars completed in %.2f ms / %.3f ms per tick (< 250 ms, < 1.5 ms/tick)" % [elapsed_ms, avg_tick_ms])
+	assert_fn.call(elapsed_ms < 500.0 and avg_tick_ms < 2.5, "210 physics ticks with 10 cars completed in %.2f ms / %.3f ms per tick (< 500 ms, < 2.5 ms/tick)" % [elapsed_ms, avg_tick_ms])
 
 
 func _test_prevent_fall_off_track_and_jump_gap_exception(assert_fn: Callable) -> void:

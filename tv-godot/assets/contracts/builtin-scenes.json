@@ -37,6 +37,42 @@
   "builtinScenes": [
     {
       "schemaVersion": 6,
+      "id": "builtin-everything-random",
+      "name": "Everything Random",
+      "description": "Infinite mystery races where every run randomizes stage, track, event, and vehicle fragments.",
+      "builtIn": true,
+      "autoVariety": true,
+      "locks": {},
+      "stage": {
+        "id": "over-sea",
+        "lighting": "day"
+      },
+      "track": {
+        "id": "toy-plastic",
+        "style": "mixed",
+        "length": "medium",
+        "width": "wide",
+        "elevation": "any",
+        "trackConfig": {}
+      },
+      "event": {
+        "id": "race",
+        "ruleConfig": {}
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": "rainbow-classic",
+      "tags": ["random", "infinite", "surprise", "mix"],
+      "thumbnailHint": {
+        "accentHex": "#EC4899",
+        "badgeLabel": "RANDOM",
+        "icon": "shuffle"
+      }
+    },
+    {
+      "schemaVersion": 6,
       "id": "builtin-ocean-splash",
       "name": "Ocean Splash",
       "description": "Sunny rainbow pack race with loops, jumps, and an ocean splashdown.",

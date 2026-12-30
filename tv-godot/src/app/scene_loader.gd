@@ -291,6 +291,10 @@ static func from_dict_sanitized(
 	var locks_raw: Variant = raw.get("locks", null)
 	out.locks = sanitize_locks(locks_raw) if locks_raw != null else base.locks.duplicate(true)
 
+	if raw.has("autoVariety") or raw.has("auto_variety"):
+		out.auto_variety = _to_bool(_pick(raw, "autoVariety", "auto_variety", false), false)
+		out.overrides["autoVariety"] = out.auto_variety
+
 	out.tags = _sanitize_tags(raw.get("tags", null), base.tags)
 	var th_raw: Variant = _pick(raw, "thumbnailHint", "thumbnail_hint", null)
 	out.thumbnail_hint = _sanitize_thumbnail_hint(th_raw, base.thumbnail_hint)
@@ -474,6 +478,8 @@ static func resolve_scene(
 
 	if scene.overrides.has("autoVariety"):
 		scene.auto_variety = _to_bool(scene.overrides["autoVariety"], false)
+	elif scene.auto_variety:
+		pass
 	else:
 		scene.auto_variety = _to_bool(def_scene.get("autoVariety", false), false)
 

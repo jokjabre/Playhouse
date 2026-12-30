@@ -9,6 +9,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_stage_pillar_clears_color_overrides(assert_fn)
 	_test_apply_surprise_mix_locks_and_envelope(assert_fn)
 	_test_granular_roll_unlocked_mix(assert_fn)
+	_test_everything_random_scene(assert_fn)
 
 
 func _test_deterministic_rolling(assert_fn: Callable) -> void:
@@ -207,4 +208,42 @@ func _test_granular_roll_unlocked_mix(assert_fn: Callable) -> void:
 
 	var summary := SurpriseMix.format_lock_summary(recipe, catalog)
 	assert_fn.call(not summary.is_empty(), "format_lock_summary produces non-empty text for locked recipe")
+
+
+func _test_everything_random_scene(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+	var builtins := SceneLoader.load_builtin_scenes()
+	var random_scene: SceneTypes.SceneData = null
+	for sc in builtins:
+		if sc != null and sc.id == "builtin-everything-random":
+			random_scene = sc
+			break
+	assert_fn.call(random_scene != null, "Builtin scenes include 'builtin-everything-random'")
+	assert_fn.call(random_scene.auto_variety, "builtin-everything-random has auto_variety true")
+	assert_fn.call(random_scene.locks.is_empty(), "builtin-everything-random has empty locks")
+
+	var rng := DeterministicRng.new(123456)
+	var prev: SceneTypes.SceneData = SceneLoader.clone_scene(random_scene)
+	for i in range(8):
+		var rolled := SurpriseMix.roll_unlocked_mix(random_scene, prev, rng, catalog)
+		assert_fn.call(rolled.auto_variety, "Rolled random round[%d] preserves auto_variety" % i)
+		assert_fn.call(rolled.event_id != prev.event_id, "Round[%d] changes event_id (%s vs %s)" % [i, rolled.event_id, prev.event_id])
+		assert_fn.call(rolled.stage_id != prev.stage_id, "Round[%d] changes stage_id (%s vs %s)" % [i, rolled.stage_id, prev.stage_id])
+		assert_fn.call(rolled.track_style_id != prev.track_style_id, "Round[%d] changes track_style_id" % i)
+		assert_fn.call(rolled.length_bucket_id != prev.length_bucket_id, "Round[%d] changes length_bucket_id" % i)
+		assert_fn.call(rolled.width_bucket_id != prev.width_bucket_id, "Round[%d] changes width_bucket_id" % i)
+		assert_fn.call(rolled.elevation != prev.elevation, "Round[%d] changes elevation" % i)
+		assert_fn.call(rolled.fleet_id != prev.fleet_id, "Round[%d] changes fleet_id" % i)
+		assert_fn.call(rolled.look_theme_id != prev.look_theme_id, "Round[%d] changes look_theme_id" % i)
+		assert_fn.call(rolled.physics_profile_id != prev.physics_profile_id, "Round[%d] changes physics_profile_id" % i)
+		assert_fn.call(rolled.sound_pack != prev.sound_pack, "Round[%d] changes sound_pack" % i)
+		var scene_env := EnvelopeResolver.resolve_scene_envelope(rolled, catalog)
+		assert_fn.call(scene_env.coercions.is_empty(), "Round[%d] resolves with zero scene envelope coercions (got %s)" % [i, str(scene_env.coercions)])
+		var round_env := EnvelopeResolver.resolve_round_envelope(rolled, catalog, 16)
+		var pillar_coercions: Array[String] = []
+		for c in round_env.coercions:
+			if not c.begins_with("castSwap:"):
+				pillar_coercions.append(c)
+		assert_fn.call(pillar_coercions.is_empty(), "Round[%d] resolves with zero pillar coercions (got %s)" % [i, str(pillar_coercions)])
+		prev = rolled
 

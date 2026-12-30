@@ -671,6 +671,13 @@ test('event ruleConfig packCatchUp defaults, explicit overrides, invalid fallbac
   assert.equal(resolvedChaosLab.event.id, 'race');
   assert.equal(resolvedChaosLab.event.ruleConfig.packCatchUp, false);
 
+  const everythingRandom = BUILTIN_SCENES.find((s) => s.id === 'builtin-everything-random');
+  assert.ok(everythingRandom, 'Expected builtin-everything-random in BUILTIN_SCENES');
+  const resolvedRandom = resolveScene(everythingRandom);
+  assert.equal(resolvedRandom.autoVariety, true, 'builtin-everything-random must have autoVariety true');
+  assert.equal(Object.keys(everythingRandom.locks ?? {}).length, 0, 'builtin-everything-random has 0 locks');
+  assert.equal(resolvedRandom.coercions.length, 0, 'builtin-everything-random resolves with 0 coercions');
+
   const invalidSanitized = sanitizeScene({
     ...cloneScene(FACTORY_SCENE),
     event: {

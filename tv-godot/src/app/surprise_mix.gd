@@ -398,17 +398,26 @@ static func roll_unlocked_mix(
 			var st_idx := _find_stage_index(allowed_stages, prev.stage_id)
 			next_stage_id = allowed_stages[_roll_distinct_index(allowed_stages.size(), st_idx, rng)].id
 	elif not lock_stage and not lock_event:
-		if not active_cat.events.is_empty():
-			var ev_idx := _find_event_index(active_cat.events, prev.event_id)
-			next_event_id = active_cat.events[_roll_distinct_index(active_cat.events.size(), ev_idx, rng)].id
-		var rolled_ev_meta := active_cat.get_event(next_event_id)
-		var compat_stages: Array[SceneCatalogLoader.StageMeta] = []
-		for st in active_cat.stages:
-			if st != null and EnvelopeResolver.is_stage_allowed_for_event(st, rolled_ev_meta, active_cat):
-				compat_stages.append(st)
-		if not compat_stages.is_empty():
-			var st_idx := _find_stage_index(compat_stages, prev.stage_id)
-			next_stage_id = compat_stages[_roll_distinct_index(compat_stages.size(), st_idx, rng)].id
+		var st_pool := active_cat.stages
+		if not st_pool.is_empty():
+			var cur_st := _find_stage_index(st_pool, prev.stage_id)
+			next_stage_id = st_pool[_roll_distinct_index(st_pool.size(), cur_st, rng)].id
+		var stage_candidate := active_cat.get_stage(next_stage_id)
+		var compat_events: Array[SceneCatalogLoader.EventMeta] = []
+		for ev in active_cat.events:
+			if ev != null and EnvelopeResolver.is_stage_allowed_for_event(stage_candidate, ev, active_cat):
+				compat_events.append(ev)
+		if not compat_events.is_empty():
+			var ev_idx := _find_event_index(compat_events, prev.event_id)
+			next_event_id = compat_events[_roll_distinct_index(compat_events.size(), ev_idx, rng)].id
+		elif not active_cat.events.is_empty():
+			var ev_idx2 := _find_event_index(active_cat.events, prev.event_id)
+			next_event_id = active_cat.events[_roll_distinct_index(active_cat.events.size(), ev_idx2, rng)].id
+			var rolled_ev_meta := active_cat.get_event(next_event_id)
+			for st in active_cat.stages:
+				if st != null and EnvelopeResolver.is_stage_allowed_for_event(st, rolled_ev_meta, active_cat):
+					next_stage_id = st.id
+					break
 
 	var event_meta := active_cat.get_event(next_event_id)
 	var stage_meta := active_cat.get_stage(next_stage_id)
@@ -528,6 +537,21 @@ static func roll_unlocked_mix(
 			var up_slots: Variant = up.get("slots", [])
 			if up_slots is Array and not (up_slots as Array).is_empty():
 				pool_items.append({"kind": "user", "id": str(up.get("id", "")), "slots": up_slots})
+
+		var event_requires_sirens := false
+		if event_meta != null:
+			for cg in event_meta.cast_groups:
+				if cg is Dictionary and str(cg.get("visual", "")).contains("police"):
+					event_requires_sirens = true
+					break
+		if event_requires_sirens:
+			var siren_pool: Array[Dictionary] = []
+			for p in pool_items:
+				if bool(p.get("hasSirens", false)):
+					siren_pool.append(p)
+			if not siren_pool.is_empty():
+				pool_items = siren_pool
+
 		if not pool_items.is_empty():
 			var cur_fi := -1
 			if prev.fleet_id != "custom":
@@ -556,10 +580,17 @@ static func roll_unlocked_mix(
 	if not bool(locks.get(DIM_CAR_COUNT, false)):
 		var min_cars := 1
 		var max_cars := 16
-		if event_meta != null and event_meta.envelope.has("carCount") and event_meta.envelope["carCount"] is Dictionary:
-			var cc_env := event_meta.envelope["carCount"] as Dictionary
-			min_cars = clampi(int(cc_env.get("min", 1)), 1, 16)
-			max_cars = clampi(int(cc_env.get("max", 16)), min_cars, 16)
+		if event_meta != null and event_meta.envelope.has("carCount"):
+			var raw_cc: Variant = event_meta.envelope["carCount"]
+			if raw_cc is Dictionary:
+				var cc_env := raw_cc as Dictionary
+				min_cars = clampi(int(cc_env.get("min", 1)), 1, 16)
+				max_cars = clampi(int(cc_env.get("max", 16)), min_cars, 16)
+			elif raw_cc is String:
+				var min_clamped := roundi(EnvelopeResolver.clamp_number_to_range(raw_cc, 1.0, 1.0, 16.0))
+				var max_clamped := roundi(EnvelopeResolver.clamp_number_to_range(raw_cc, 16.0, 1.0, 16.0))
+				min_cars = clampi(min_clamped, 1, 16)
+				max_cars = clampi(max_clamped, min_cars, 16)
 		var count_pool: Array[int] = []
 		for c in ROLLABLE_CAR_COUNTS:
 			if c >= min_cars and c <= max_cars:
@@ -659,7 +690,9 @@ static func roll_unlocked_mix(
 	ov_track["disabledHazards"] = next_disabled_hazards
 	ov_track["elevationProfile"] = next_elev
 	out.overrides["track"] = ov_track
-	out.overrides["autoVariety"] = prev.auto_variety
+	var eff_variety: bool = bool(rec.auto_variety) or bool(prev.auto_variety)
+	out.auto_variety = eff_variety
+	out.overrides["autoVariety"] = eff_variety
 
 	var tb_spec: Dictionary = {
 		"fleetId": next_fleet_id,

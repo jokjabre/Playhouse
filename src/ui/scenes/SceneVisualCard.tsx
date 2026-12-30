@@ -311,6 +311,11 @@ export function SceneVisualCard({
               {paceLabel}
             </span>
           )}
+          {(resolved.autoVariety || resolved.id === 'builtin-everything-random') && (
+            <span className="px-2 py-0.5 rounded-md bg-pink-500/85 backdrop-blur-sm border border-white/20 font-display text-[10px] font-bold uppercase tracking-wider text-white shadow">
+              Random
+            </span>
+          )}
         </div>
 
         {/* Top-right: Active indicator or custom slot */}
@@ -371,7 +376,9 @@ export function SceneVisualCard({
         </div>
 
         <p className="text-xs text-slate-300 leading-snug truncate">
-          {stageName} · {eventName} · {finaleName}
+          {resolved.autoVariety || resolved.id === 'builtin-everything-random'
+            ? 'All Fragments Random · Changes Every Race'
+            : `${stageName} · ${eventName} · ${finaleName}`}
         </p>
 
         {size === 'card' && resolved.description && (
