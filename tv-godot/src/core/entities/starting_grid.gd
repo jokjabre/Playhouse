@@ -1,5 +1,11 @@
 class_name StartingGrid extends RefCounted
 
+const SHOW_LAUNCH_NONE: int = 0
+const SHOW_LAUNCH_AWAITING: int = 1
+const SHOW_LAUNCH_DROP_IN: int = 2
+const SIDE_LINEUP_SINGLE_WIDTH_MAX_M: float = 1.65
+const SHOW_LAUNCH_S_M: float = 1.25
+
 class GridRacerState extends SimTypes.RacerStateData:
 	var lateral_vel: float = 0.0
 	var airborne: bool = false
@@ -125,6 +131,16 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var finale_target_up: Vector3 = Vector3.UP
 	var finale_settled: bool = false
 	var finale_free_body_active: bool = false
+
+	# Show mode staging & drop-in reveal state (zero-GC flat fields)
+	var show_launch_phase: int = 0 # 0=none/running, 1=awaiting_launch, 2=drop_in
+	var show_drop_timer: float = 0.0
+	var has_side_lineup_slot: bool = false
+	var side_lineup_pos: Vector3 = Vector3.ZERO
+	var side_lineup_fwd: Vector3 = Vector3.FORWARD
+	var side_lineup_up: Vector3 = Vector3.UP
+	var side_lineup_right: Vector3 = Vector3.RIGHT
+
 
 
 
@@ -374,6 +390,10 @@ static func apply_formation_and_start_state(
 				gr.s = clampf(gr.s + lead_bonus, 0.7, safe_max_s)
 				gr.total_s = gr.s
 
+	elif placement == "side-lineup":
+		apply_side_lineup(racers, course)
+		return
+
 	var smp_scratch := SimTypes.TrackSampleData.new()
 	for i in range(n):
 		var gr := racers[i] as StartingGrid.GridRacerState
@@ -405,6 +425,257 @@ static func apply_formation_and_start_state(
 			gr.vel = Vector3.ZERO
 
 
+static func should_use_side_lineup(
+	course: SimTypes.TrackCourseData,
+	rule_config: Dictionary = {}
+) -> bool:
+	if rule_config != null and not rule_config.is_empty():
+		var raw: String = str(rule_config.get("staging", rule_config.get("placement", ""))).strip_edges().to_lower()
+		if not raw.is_empty():
+			return raw == "side-lineup"
+	if course == null:
+		return false
+	var track_w: float = course.track_width_meters if course.track_width_meters > 0.0 else (course.track_half_width * 2.0)
+	if track_w <= 0.0:
+		return false
+	var car_w: float = TrackGeometry.clamp_car_width(course.car_width_meters)
+	var single_cap: float = maxf(SIDE_LINEUP_SINGLE_WIDTH_MAX_M, car_w * 2.2)
+	return track_w <= single_cap
+
+
+static func _find_walkable_deck_top_y(
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	x: float,
+	z: float,
+	ref_y: float,
+	car_half_w: float
+) -> float:
+	if bp == null:
+		return -INF
+	var best_top: float = -INF
+	for vol in bp.obstacles:
+		if vol == null or not vol.blocks_track or vol.kind != "aabb":
+			continue
+		var top_y: float = vol.get_top_y()
+		if top_y > ref_y + 0.35 or top_y < ref_y - 3.6:
+			continue
+		var min_x: float = vol.center.x - vol.half_extents.x + car_half_w + 0.25
+		var max_x: float = vol.center.x + vol.half_extents.x - car_half_w - 0.25
+		var min_z: float = vol.center.z - vol.half_extents.z + car_half_w + 0.25
+		var max_z: float = vol.center.z + vol.half_extents.z - car_half_w - 0.25
+		if x >= min_x and x <= max_x and z >= min_z and z <= max_z:
+			if top_y > best_top:
+				best_top = top_y
+	return best_top
+
+
+static func _scan_side_lineup_slots(
+	s0: SimTypes.TrackSampleData,
+	half_width: float,
+	car_w: float,
+	side_sign: float,
+	needed: int,
+	bp: LocationBlueprint.LocationSpatialBlueprint,
+	has_start_deck: bool
+) -> Array[Vector3]:
+	var slots: Array[Vector3] = []
+	var flat_fwd := Vector3(s0.tangent.x, 0.0, s0.tangent.z)
+	if flat_fwd.length_squared() < 1e-6:
+		flat_fwd = Vector3.RIGHT
+	else:
+		flat_fwd = flat_fwd.normalized()
+	var flat_right := Vector3(s0.right.x, 0.0, s0.right.z)
+	if flat_right.length_squared() < 1e-6:
+		flat_right = flat_fwd.cross(Vector3.UP)
+	flat_right = flat_right.normalized()
+
+	var mouth_center: Vector3 = s0.pos + s0.right * s0.width_offset
+	var car_half_w: float = maxf(0.28, car_w * 0.55)
+	var lat_base: float = maxf(half_width + car_w * 1.65 + 0.85, 2.55)
+	var col_step: float = maxf(1.25, car_w * 1.95)
+	var row_step: float = maxf(1.95, car_w * 3.05)
+	var along_start: float = 0.55
+	var max_cols: int = 4
+	var max_rows: int = 6
+
+	for row in range(max_rows):
+		for col in range(max_cols):
+			if slots.size() >= needed:
+				return slots
+			var along_off: float = along_start - float(row) * row_step
+			var lat_off: float = side_sign * (lat_base + float(col) * col_step)
+			var xz_pos: Vector3 = mouth_center + flat_fwd * along_off + flat_right * lat_off
+			var surface_y: float = s0.pos.y + 0.04
+			var probe_y: float = s0.pos.y + 0.04
+			if bp != null:
+				var deck_top: float = _find_walkable_deck_top_y(bp, xz_pos.x, xz_pos.z, s0.pos.y, car_half_w)
+				if is_finite(deck_top):
+					surface_y = deck_top + 0.04
+					# Probe clearance just above the deck obstacle's pad_y_up (0.35m) so the deck
+					# supports the car while any walls, hedges, or cinder stacks are rejected.
+					probe_y = deck_top + 0.42
+				elif has_start_deck:
+					# Stay strictly on the raised launch deck instead of floating off its edge.
+					continue
+				elif not bp.has_capability("water-floor") and (s0.pos.y - bp.floor_y) <= 2.5 and bp.floor_y >= bp.min_track_y - 1.0:
+					surface_y = bp.floor_y + 0.04
+					probe_y = maxf(surface_y + 0.38, bp.min_track_y + 0.1)
+				else:
+					probe_y = maxf(surface_y, bp.min_track_y + 0.1)
+				if not bp.is_point_clear(Vector3(xz_pos.x, probe_y, xz_pos.z), car_half_w, 1.2):
+					continue
+			slots.append(Vector3(xz_pos.x, surface_y, xz_pos.z))
+	return slots
+
+
+static var _blueprint_registry: LocationBlueprintRegistry = null
+
+
+static func apply_side_lineup(
+	racers: Array,
+	course: SimTypes.TrackCourseData,
+	blueprint: LocationBlueprint.LocationSpatialBlueprint = null
+) -> int:
+	if racers.is_empty() or course == null or course.samples.is_empty():
+		return 0
+	var bp := blueprint
+	if bp == null and not course.location_id.is_empty():
+		if _blueprint_registry == null:
+			_blueprint_registry = LocationBlueprintRegistry.new()
+		bp = _blueprint_registry.get_blueprint(course.location_id)
+
+	var launch_s: float = minf(SHOW_LAUNCH_S_M, maxf(0.2, course.total_length * 0.15))
+	var s0 := TrackGeometry.sample_track_at_s(course, launch_s)
+	var half_w: float = course.track_half_width if course.track_half_width > 0.0 else 0.75
+	var car_w: float = TrackGeometry.clamp_car_width(course.car_width_meters)
+	var mouth_center: Vector3 = s0.pos + s0.right * s0.width_offset
+	var has_start_deck: bool = is_finite(
+		_find_walkable_deck_top_y(bp, mouth_center.x, mouth_center.z, s0.pos.y, 0.2)
+	) if bp != null else false
+
+	# Prefer +right (opposite the left-side watering-can spout), fall back or overflow to -right.
+	var slots_pos := _scan_side_lineup_slots(s0, half_w, car_w, 1.0, racers.size(), bp, has_start_deck)
+	var chosen_slots: Array[Vector3] = slots_pos
+	var primary_side_sign: float = 1.0
+	if chosen_slots.size() < racers.size():
+		var slots_neg := _scan_side_lineup_slots(s0, half_w, car_w, -1.0, racers.size(), bp, has_start_deck)
+		if slots_neg.size() > chosen_slots.size():
+			chosen_slots = slots_neg
+			primary_side_sign = -1.0
+			for p in slots_pos:
+				if chosen_slots.size() >= racers.size():
+					break
+				chosen_slots.append(p)
+		else:
+			for p in slots_neg:
+				if chosen_slots.size() >= racers.size():
+					break
+				chosen_slots.append(p)
+
+	var flat_fwd := Vector3(s0.tangent.x, 0.0, s0.tangent.z)
+	if flat_fwd.length_squared() < 1e-6:
+		flat_fwd = Vector3.RIGHT
+	else:
+		flat_fwd = flat_fwd.normalized()
+
+	var placed_count: int = 0
+	for i in range(racers.size()):
+		var gr := racers[i] as GridRacerState
+		if gr == null:
+			continue
+		gr.s = launch_s
+		gr.total_s = launch_s
+		gr.lateral = 0.0
+		gr.ai_lane_target = 0.0
+		gr.respawn_target_s = launch_s
+		gr.respawn_start_pos = TrackGeometry.world_point_on_track(s0, 0.0, 0.04)
+		if i < chosen_slots.size():
+			var slot_pos: Vector3 = chosen_slots[i]
+			# Gently angle parked cars inward toward the launch mouth for a toy-box staging feel.
+			var to_mouth := Vector3(mouth_center.x - slot_pos.x, 0.0, mouth_center.z - slot_pos.z)
+			var side_dir: float = primary_side_sign
+			if to_mouth.length_squared() > 1e-4:
+				var cross_y: float = flat_fwd.x * to_mouth.z - flat_fwd.z * to_mouth.x
+				side_dir = 1.0 if cross_y < 0.0 else -1.0
+			var park_fwd: Vector3 = flat_fwd.rotated(Vector3.UP, side_dir * 0.22).normalized()
+			var park_right: Vector3 = park_fwd.cross(Vector3.UP).normalized()
+			gr.has_side_lineup_slot = true
+			gr.side_lineup_pos = slot_pos
+			gr.side_lineup_fwd = park_fwd
+			gr.side_lineup_up = Vector3.UP
+			gr.side_lineup_right = park_right
+			placed_count += 1
+			if gr.waiting_to_start:
+				restore_racer_to_side_lineup(gr)
+		else:
+			gr.has_side_lineup_slot = false
+			if gr.waiting_to_start:
+				position_racer_at_launch_mouth(gr, course, 0.04)
+	return placed_count
+
+
+static func restore_racer_to_side_lineup(gr: GridRacerState) -> void:
+	if gr == null or not gr.has_side_lineup_slot:
+		return
+	gr.waiting_to_start = true
+	gr.show_launch_phase = SHOW_LAUNCH_NONE
+	gr.show_drop_timer = 0.0
+	gr.pos = gr.side_lineup_pos
+	gr.forward = gr.side_lineup_fwd
+	gr.up = gr.side_lineup_up
+	gr.right = gr.side_lineup_right
+	gr.vel = Vector3.ZERO
+	gr.speed = 0.0
+	gr.lateral = 0.0
+	gr.lateral_vel = 0.0
+	gr.normal_offset = 0.0
+	gr.normal_vel = 0.0
+	gr.airborne = false
+	gr.air_time = 0.0
+	gr.pitch_offset = 0.0
+	gr.roll_offset = 0.0
+	gr.yaw_offset = 0.0
+	gr.pitch_vel = 0.0
+	gr.roll_vel = 0.0
+	gr.yaw_vel = 0.0
+
+
+static func position_racer_at_launch_mouth(
+	gr: GridRacerState,
+	course: SimTypes.TrackCourseData,
+	height_offset: float = 0.04,
+	sample_scratch: SimTypes.TrackSampleData = null
+) -> void:
+	if gr == null or course == null or course.samples.is_empty():
+		return
+	var launch_s: float = minf(SHOW_LAUNCH_S_M, maxf(0.2, course.total_length * 0.15))
+	var smp := sample_scratch if sample_scratch != null else SimTypes.TrackSampleData.new()
+	TrackGeometry.sample_track_at_s_into(course, launch_s, smp)
+	gr.s = launch_s
+	gr.total_s = launch_s
+	gr.lateral = 0.0
+	gr.lateral_vel = 0.0
+	gr.ai_lane_target = 0.0
+	gr.normal_offset = 0.0
+	gr.normal_vel = 0.0
+	gr.airborne = false
+	gr.air_time = 0.0
+	gr.speed = 0.0
+	gr.vel = Vector3.ZERO
+	gr.pos = TrackGeometry.world_point_on_track(smp, 0.0, height_offset)
+	gr.forward = smp.tangent
+	gr.up = smp.normal
+	gr.right = smp.right
+	gr.respawn_target_s = launch_s
+	gr.respawn_start_pos = TrackGeometry.world_point_on_track(smp, 0.0, 0.04)
+	gr.pitch_offset = 0.0
+	gr.roll_offset = 0.0
+	gr.yaw_offset = 0.0
+	gr.pitch_vel = 0.0
+	gr.roll_vel = 0.0
+	gr.yaw_vel = 0.0
+
+
 static func activate_show_car(racer: SimTypes.RacerStateData) -> void:
 	if racer == null:
 		return
@@ -417,6 +688,20 @@ static func activate_show_car(racer: SimTypes.RacerStateData) -> void:
 		racer.set("vel", Vector3.ZERO)
 	if "stall_timer" in racer:
 		racer.set("stall_timer", 0.0)
+	var gr := racer as GridRacerState
+	if gr != null:
+		gr.show_launch_phase = SHOW_LAUNCH_NONE
+		gr.show_drop_timer = 0.0
+		gr.airborne = false
+		gr.air_time = 0.0
+		gr.normal_offset = 0.0
+		gr.normal_vel = 0.0
+		gr.pitch_offset = 0.0
+		gr.roll_offset = 0.0
+		gr.yaw_offset = 0.0
+		gr.pitch_vel = 0.0
+		gr.roll_vel = 0.0
+		gr.yaw_vel = 0.0
 
 
 static func sort_standings(

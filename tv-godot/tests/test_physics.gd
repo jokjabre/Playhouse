@@ -26,6 +26,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_sweeper_gate_physics(assert_fn)
 	_test_free_physics_hill_climb(assert_fn)
 	_test_pack_catch_up_and_rail_scrub_recovery(assert_fn)
+	_test_water_flow_glide_and_trough_centering(assert_fn)
 	_test_performance_200_ticks_10_cars(assert_fn)
 
 
@@ -1644,3 +1645,77 @@ func _test_pack_catch_up_and_rail_scrub_recovery(assert_fn: Callable) -> void:
 			not r.in_ocean and not r.airborne and r.pos.is_finite(),
 			"%s rail-scrub racer stays grounded on deck with finite pos" % side_name
 		)
+
+
+func _test_water_flow_glide_and_trough_centering(assert_fn: Callable) -> void:
+	var bp := BackyardBlueprint.create()
+	var free_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
+	free_cfg.min_car_speed = 0.0
+	free_cfg.rubber_banding = 0.0
+	free_cfg.prevent_fall_off_track = true
+
+	# 1. Verify curved-trough self-centering pulls an off-center car smoothly back toward center.
+	var center_course := TrackRouter.build_routed_course(
+		bp, "slide-run", 2.8, 773101, "water-center-test", "", "", "", null, 0, 0, PackedStringArray(), "water-chute", 0.55, 0.72, 60.0, 120.0, "downhill", "water-splash"
+	)
+	assert_fn.call(center_course.track_type_id == "water-chute", "Routed water-chute course preserves track_type_id")
+	var mid_smp := TrackGeometry.sample_track_at_s(center_course, 18.0)
+	var center_car := StartingGrid.create_starting_grid(center_course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	_place_car_at_sample(center_car, mid_smp, 12.0, 0.02)
+	var start_off: float = minf(0.55, mid_smp.half_width - 0.42)
+	center_car.lateral = mid_smp.width_offset + start_off
+	var inp := _make_empty_input()
+	inp.drive_mode = "expert"
+	inp.throttle = 0.0
+	inp.steer = 0.0
+	for step in range(45):
+		TrackPhysics.step_racer_physics(center_car, center_course, inp, [center_car], 1.0 / 60.0, float(step) / 60.0, true, free_cfg)
+	var after_smp := TrackGeometry.sample_track_at_s(center_course, center_car.s)
+	var end_off: float = absf(center_car.lateral - after_smp.width_offset)
+	assert_fn.call(
+		end_off < start_off * 0.65,
+		"Water-flow half-pipe cradles off-center car back toward center (start=%.3f end=%.3f)" % [start_off, end_off]
+	)
+	assert_fn.call(
+		center_car.speed > 13.5,
+		"Water-flow carries car smoothly downhill even with throttle=0 & min_car_speed=0 (speed=%.2f)" % center_car.speed
+	)
+
+	# 2. Verify micro..giant car sizes on single (1.4m) water-chute reach finish cleanly without stalling, NaN, or rim clipping.
+	var car_widths: Array[float] = [0.48, 0.72, 1.15, 1.55]
+	var size_labels: Array[String] = ["micro", "classic", "big", "giant"]
+	for ci in range(car_widths.size()):
+		var cw: float = car_widths[ci]
+		var label: String = size_labels[ci]
+		var course := TrackRouter.build_routed_course(
+			bp, "slide-run", 1.4, 773101 + ci, "water-size-%s" % label, "", "", "", null, 0, 0, PackedStringArray(), "water-chute", 0.55, cw, 60.0, 120.0, "downhill", "water-splash"
+		)
+		assert_fn.call(
+			course.track_width_meters >= maxf(1.4, cw * TrackGeometry.HALF_PIPE_MIN_WIDTH_FACTOR) - 1e-4,
+			"Single water-chute enforces 2.1x inner clamp for %s car (width=%.2f, cw=%.2f)" % [label, course.track_width_meters, cw]
+		)
+		var racer := StartingGrid.create_starting_grid(course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+		racer.s = 1.5
+		racer.speed = 0.0
+		var s0 := TrackGeometry.sample_track_at_s(course, racer.s)
+		_place_car_at_sample(racer, s0, 0.0, 0.02)
+		var all_finite := true
+		var clipped_rim := false
+		var reached_end := false
+		var car_scale: float = TrackGeometry.car_scale_for_width(course.car_width_meters)
+		var body_hw: float = 0.36 * car_scale
+		for step in range(60 * 14):
+			TrackPhysics.step_racer_physics(racer, course, inp, [racer], 1.0 / 60.0, float(step) / 60.0, true, free_cfg)
+			if not racer.pos.is_finite() or not is_finite(racer.speed) or not is_finite(racer.lateral):
+				all_finite = false
+				break
+			if racer.crossed_finale or racer.s >= course.total_length - 0.5:
+				reached_end = true
+				break
+			var cur_smp := TrackGeometry.sample_track_at_s(course, racer.s)
+			if absf(racer.lateral - cur_smp.width_offset) + body_hw > cur_smp.half_width + 0.12:
+				clipped_rim = true
+		assert_fn.call(all_finite, "%s car keeps finite pose on single water-chute" % label)
+		assert_fn.call(not clipped_rim, "%s car stays cleanly inside curved half-pipe rims on single water-chute" % label)
+		assert_fn.call(reached_end, "%s car glides continuously to chute exit without stalling (s=%.1f / %.1f)" % [label, racer.s, course.total_length])
+

@@ -84,6 +84,7 @@ class _StreamDispatcher extends RefCounted:
 			"flow": Callable(self, "_weights_flow"),
 			"twisty": Callable(self, "_weights_twisty"),
 			"highway": Callable(self, "_weights_highway"),
+			"slide-run": Callable(self, "_weights_slide_run"),
 		}
 		feature_handlers = {
 			"steep-plunge": Callable(self, "_feat_steep_plunge"),
@@ -195,6 +196,17 @@ class _StreamDispatcher extends RefCounted:
 		ctx.weights[7] = 0.0
 		ctx.weights[8] = 2.8
 
+	func _weights_slide_run(ctx: _StreamGenContext) -> void:
+		ctx.weights[0] = 3.0 if ctx.sim_y > 22.0 else 1.2
+		ctx.weights[1] = 2.6
+		ctx.weights[2] = 0.65
+		ctx.weights[3] = 0.0
+		ctx.weights[4] = 0.0
+		ctx.weights[5] = 0.85
+		ctx.weights[6] = 0.0
+		ctx.weights[7] = 0.0
+		ctx.weights[8] = 2.4
+
 	func append_feature(feature_id: String, ctx: _StreamGenContext) -> void:
 		var fn: Callable = feature_handlers.get(feature_id, feature_handlers["fast-straight"])
 		fn.call(ctx)
@@ -271,14 +283,14 @@ class _StreamDispatcher extends RefCounted:
 			var dy_tw: float = 0.5 if ctx.sim_y < 20.0 else -2.8
 			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(11.5 + r.next_float() * 5.0, ang_tw, dy_tw, 32.0))
 			return
-		if ctx.style == "highway":
+		if ctx.style == "highway" or ctx.style == "slide-run":
 			var ang_hw: float = TrackGeometry.clamp_turn_angle_for_heading(
-				ctx.yaw_deg, turn_dir, 18.0 + float(round(r.next_float() * 24.0))
+				ctx.yaw_deg, turn_dir, 18.0 + float(round(r.next_float() * 20.0))
 			)
 			if absf(ang_hw) < 1.0:
 				return
-			var dy_hw: float = 0.5 if ctx.sim_y < 20.0 else -1.8
-			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(38.0 + r.next_float() * 24.0, ang_hw, dy_hw, 14.0))
+			var dy_hw: float = 0.5 if ctx.sim_y < 20.0 else -2.2
+			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(34.0 + r.next_float() * 20.0, ang_hw, dy_hw, 14.0))
 			return
 		var angle: float = TrackGeometry.clamp_turn_angle_for_heading(
 			ctx.yaw_deg, turn_dir, 35.0 + float(round(r.next_float() * 55.0))
@@ -343,11 +355,11 @@ static func create_initial_endless_course(
 	rail_height_meters: float = 0.36,
 	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M
 ) -> SimTypes.TrackCourseData:
-	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
-	var half_width: float = width_m * 0.5
 	var car_w_m: float = TrackGeometry.clamp_car_width(car_width_meters)
 	var cat := SceneCatalogLoader.load_catalog()
 	var track_meta: SceneCatalogLoader.TrackTypeMeta = cat.get_track_type(track_type_id) if cat != null else null
+	var width_m: float = TrackGeometry.effective_track_width(width_meters, car_w_m, track_meta)
+	var half_width: float = width_m * 0.5
 	var eff_track_type_id: String = track_meta.id if track_meta != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
 	var eff_rail_h: float = clampf(
 		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.36),

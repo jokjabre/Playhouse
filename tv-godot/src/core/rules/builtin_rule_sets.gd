@@ -15,6 +15,24 @@ class RaceRuleSet extends EventRuleSet:
 
 class ShowRuleSet extends EventRuleSet:
 	const PAN_ARRIVAL_SEC: float = 1.05
+	const DROP_IN_HOVER_SEC: float = 0.85
+	const DROP_IN_FALL_SEC: float = 0.35
+	const DROP_IN_TOTAL_SEC: float = 1.20
+	const DROP_IN_HEIGHT_M: float = 0.72
+	const DROP_IN_LAUNCH_SPEED_MPS: float = 6.2
+	const DROP_IN_FLAT_SPEED_MPS: float = 4.5
+
+	var _bound_ctx: RuleTypes.RuleTickContext = null
+	var _bound_racers: Array = []
+	var _bound_course: SimTypes.TrackCourseData = null
+	var _has_prepared: bool = false
+	var _staging_mode: String = "centered-grid"
+	var _start_state_mode: String = "standing"
+	var _launch_trigger_mode: String = "auto"
+	var _drop_height: float = DROP_IN_HEIGHT_M
+	var _hover_idle_clock: float = 0.0
+	var _sample_scratch: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
+	var _waiting_indices_scratch: PackedInt32Array = PackedInt32Array()
 
 	func get_id() -> String:
 		return "show"
@@ -25,46 +43,404 @@ class ShowRuleSet extends EventRuleSet:
 	func is_show_mode() -> bool:
 		return true
 
+	static func resolve_staging_mode(
+		course: SimTypes.TrackCourseData,
+		rule_config: Dictionary
+	) -> String:
+		if StartingGrid.should_use_side_lineup(course, rule_config):
+			return "side-lineup"
+		if rule_config != null and not rule_config.is_empty():
+			var raw: String = str(rule_config.get("staging", rule_config.get("placement", ""))).strip_edges().to_lower()
+			if not raw.is_empty():
+				return raw
+		return "centered-grid"
+
+	static func resolve_start_state_mode(rule_config: Dictionary) -> String:
+		if rule_config != null and not rule_config.is_empty():
+			var raw: String = str(rule_config.get("startState", "")).strip_edges().to_lower()
+			if not raw.is_empty():
+				return raw
+		return "standing"
+
+	static func resolve_launch_trigger_mode(rule_config: Dictionary) -> String:
+		if rule_config != null and not rule_config.is_empty():
+			var raw: String = str(rule_config.get("launchTrigger", "")).strip_edges().to_lower()
+			if raw == "manual" or raw == "auto":
+				return raw
+		return "auto"
+
+	static func find_next_waiting_index(racers: Array, current_idx: int) -> int:
+		var n: int = racers.size()
+		if n == 0:
+			return 0
+		for step_off in range(1, n + 1):
+			var cand_idx: int = (current_idx + step_off) % n
+			var gr := racers[cand_idx] as StartingGrid.GridRacerState
+			if gr != null and gr.waiting_to_start and not gr.finished and not gr.eliminated:
+				return cand_idx
+		return mini(current_idx + 1, maxi(0, n - 1))
+
+	static func has_waiting_show_cars(racers: Array, exclude_idx: int = -1) -> bool:
+		for i in range(racers.size()):
+			if i == exclude_idx:
+				continue
+			var gr := racers[i] as StartingGrid.GridRacerState
+			if gr != null and gr.waiting_to_start and not gr.finished and not gr.eliminated:
+				return true
+		return false
+
+	func _sync_modes_from_config(
+		course: SimTypes.TrackCourseData,
+		rule_config: Dictionary
+	) -> void:
+		_staging_mode = resolve_staging_mode(course, rule_config)
+		_start_state_mode = resolve_start_state_mode(rule_config)
+		_launch_trigger_mode = resolve_launch_trigger_mode(rule_config)
+		if rule_config != null and rule_config.has("dropHeight"):
+			_drop_height = clampf(float(rule_config["dropHeight"]), 0.35, 3.0)
+		else:
+			_drop_height = DROP_IN_HEIGHT_M
+
+	func _apply_awaiting_pose(
+		gr: StartingGrid.GridRacerState,
+		course: SimTypes.TrackCourseData,
+		idle_t: float
+	) -> void:
+		if gr == null or course == null or course.samples.is_empty():
+			return
+		if _start_state_mode == "drop-in":
+			var bob_h: float = _drop_height + sin(idle_t * 3.8) * 0.055
+			StartingGrid.position_racer_at_launch_mouth(gr, course, bob_h, _sample_scratch)
+			gr.waiting_to_start = true
+			gr.show_launch_phase = StartingGrid.SHOW_LAUNCH_AWAITING
+			gr.pitch_offset = -0.06 + sin(idle_t * 2.5) * 0.05
+			gr.roll_offset = sin(idle_t * 3.2) * 0.09
+			gr.yaw_offset = sin(idle_t * 1.9) * 0.12
+		else:
+			StartingGrid.position_racer_at_launch_mouth(gr, course, 0.04, _sample_scratch)
+			gr.waiting_to_start = true
+			gr.show_launch_phase = StartingGrid.SHOW_LAUNCH_AWAITING
+
+	func _apply_drop_in_pose(
+		gr: StartingGrid.GridRacerState,
+		course: SimTypes.TrackCourseData,
+		elapsed: float
+	) -> void:
+		if gr == null or course == null or course.samples.is_empty():
+			return
+		var t: float = clampf(elapsed, 0.0, DROP_IN_TOTAL_SEC)
+		var height_m: float = _drop_height
+		var pitch_rad: float = 0.0
+		var roll_rad: float = 0.0
+		var yaw_rad: float = 0.0
+		if t <= DROP_IN_HOVER_SEC:
+			var u: float = t / DROP_IN_HOVER_SEC
+			height_m = _drop_height + sin(u * PI * 1.5) * 0.055
+			# Playful hero tilt showcase ending with a subtle nose-down anticipation dive.
+			var dive_u: float = clampf((u - 0.50) / 0.50, 0.0, 1.0)
+			var dive_smooth: float = dive_u * dive_u * (3.0 - 2.0 * dive_u)
+			pitch_rad = lerpf(-0.08, 0.14, dive_smooth)
+			roll_rad = sin(u * PI * 2.0) * 0.11
+			yaw_rad = sin(u * PI) * 0.14
+		else:
+			var v: float = clampf((t - DROP_IN_HOVER_SEC) / DROP_IN_FALL_SEC, 0.0, 1.0)
+			var drop_ease: float = v * v
+			height_m = lerpf(_drop_height, 0.04, drop_ease)
+			var level_k: float = 1.0 - v
+			pitch_rad = 0.14 * level_k
+			roll_rad = 0.0
+			yaw_rad = 0.0
+		StartingGrid.position_racer_at_launch_mouth(gr, course, height_m, _sample_scratch)
+		gr.waiting_to_start = true
+		gr.show_launch_phase = StartingGrid.SHOW_LAUNCH_DROP_IN
+		gr.show_drop_timer = t
+		gr.pitch_offset = pitch_rad
+		gr.roll_offset = roll_rad
+		gr.yaw_offset = yaw_rad
+
+	func _begin_drop_in(
+		gr: StartingGrid.GridRacerState,
+		course: SimTypes.TrackCourseData
+	) -> void:
+		if gr == null:
+			return
+		gr.waiting_to_start = true
+		gr.show_launch_phase = StartingGrid.SHOW_LAUNCH_DROP_IN
+		gr.show_drop_timer = 0.0
+		_apply_drop_in_pose(gr, course, 0.0)
+
+	func _finish_drop_in_and_release(
+		gr: StartingGrid.GridRacerState,
+		course: SimTypes.TrackCourseData,
+		ctx: RuleTypes.RuleTickContext
+	) -> void:
+		if gr == null:
+			return
+		if course != null and not course.samples.is_empty():
+			StartingGrid.position_racer_at_launch_mouth(gr, course, 0.04, _sample_scratch)
+		StartingGrid.activate_show_car(gr)
+		if course != null and not course.samples.is_empty():
+			var launch_spd: float = (
+				DROP_IN_LAUNCH_SPEED_MPS
+				if (course.track_type_id == "water-chute" or _sample_scratch.tangent.y < -0.04)
+				else DROP_IN_FLAT_SPEED_MPS
+			)
+			gr.speed = launch_spd
+			gr.vel = _sample_scratch.tangent * launch_spd
+		if ctx != null:
+			ctx.show_car_elapsed = 0.0
+			ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_NONE
+			ctx.show_drop_elapsed = 0.0
+
+	func _stage_car_for_awaiting(
+		gr: StartingGrid.GridRacerState,
+		course: SimTypes.TrackCourseData
+	) -> void:
+		if gr == null:
+			return
+		gr.waiting_to_start = true
+		gr.show_launch_phase = StartingGrid.SHOW_LAUNCH_AWAITING
+		gr.show_drop_timer = 0.0
+		_hover_idle_clock = 0.0
+		_apply_awaiting_pose(gr, course, 0.0)
+
 	func prepare_grid(
 		racers: Array,
 		course: SimTypes.TrackCourseData,
 		rule_config: Dictionary
 	) -> void:
 		super.prepare_grid(racers, course, rule_config)
+		_bound_racers = racers
+		_bound_course = course
+		_has_prepared = true
+		_hover_idle_clock = 0.0
+		_sync_modes_from_config(course, rule_config)
+
 		for i in range(racers.size()):
 			var r := racers[i] as StartingGrid.GridRacerState
 			if r == null:
 				continue
 			r.role_id = "show-solo"
-			r.waiting_to_start = i > 0
-		if not racers.is_empty():
+			r.waiting_to_start = true
+			r.show_launch_phase = StartingGrid.SHOW_LAUNCH_NONE
+			r.show_drop_timer = 0.0
+			r.has_side_lineup_slot = false
+
+		if _staging_mode == "side-lineup":
+			StartingGrid.apply_side_lineup(racers, course)
+
+		if racers.is_empty():
+			return
+
+		var r0 := racers[0] as StartingGrid.GridRacerState
+		if _launch_trigger_mode == "manual":
+			_stage_car_for_awaiting(r0, course)
+		elif _start_state_mode == "drop-in":
+			_begin_drop_in(r0, course)
+		else:
+			if r0 != null and _staging_mode == "side-lineup" and course != null and not course.samples.is_empty():
+				StartingGrid.position_racer_at_launch_mouth(r0, course, 0.04, _sample_scratch)
 			StartingGrid.activate_show_car(racers[0] as SimTypes.RacerStateData)
+
+	func bind_context(ctx: RuleTypes.RuleTickContext) -> void:
+		if ctx == null:
+			return
+		_bound_ctx = ctx
+		if not ctx.racers.is_empty():
+			_bound_racers = ctx.racers
+		if ctx.course != null:
+			_bound_course = ctx.course
+		if not _has_prepared:
+			_sync_modes_from_config(_bound_course, ctx.rule_config)
+		ctx.show_staging_mode = _staging_mode
+		ctx.show_launch_trigger = _launch_trigger_mode
+		if ctx.racers.is_empty():
+			ctx.active_show_car = null
+			ctx.focus_car = null
+			ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_NONE
+			ctx.show_drop_elapsed = 0.0
+			return
+		var idx: int = clampi(ctx.show_active_index, 0, ctx.racers.size() - 1)
+		ctx.show_active_index = idx
+		var active := ctx.racers[idx] as SimTypes.RacerStateData
+		ctx.active_show_car = active
+		ctx.focus_car = active
+		var gr := active as StartingGrid.GridRacerState
+		ctx.show_launch_phase = gr.show_launch_phase if gr != null else StartingGrid.SHOW_LAUNCH_NONE
+		ctx.show_drop_elapsed = gr.show_drop_timer if gr != null else 0.0
+
+	func trigger_next_launch(ctx_override: RuleTypes.RuleTickContext = null) -> bool:
+		var ctx := ctx_override if ctx_override != null else _bound_ctx
+		var racers: Array = ctx.racers if (ctx != null and not ctx.racers.is_empty()) else _bound_racers
+		var course: SimTypes.TrackCourseData = ctx.course if (ctx != null and ctx.course != null) else _bound_course
+		if racers.is_empty():
+			return false
+		var idx: int = clampi(ctx.show_active_index if ctx != null else 0, 0, racers.size() - 1)
+		var gr := racers[idx] as StartingGrid.GridRacerState
+		if gr == null or not gr.waiting_to_start:
+			return false
+		if gr.show_launch_phase != StartingGrid.SHOW_LAUNCH_AWAITING:
+			return false
+
+		if ctx != null:
+			ctx.show_panning_to_next = false
+			ctx.show_pan_elapsed = 0.0
+			ctx.show_car_elapsed = 0.0
+			ctx.active_show_car = gr
+			ctx.focus_car = gr
+
+		if _start_state_mode == "drop-in":
+			_begin_drop_in(gr, course)
+			if ctx != null:
+				ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_DROP_IN
+				ctx.show_drop_elapsed = 0.0
+		else:
+			if gr.has_side_lineup_slot and course != null and not course.samples.is_empty():
+				StartingGrid.position_racer_at_launch_mouth(gr, course, 0.04, _sample_scratch)
+			StartingGrid.activate_show_car(gr)
+			if ctx != null:
+				ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_NONE
+				ctx.show_drop_elapsed = 0.0
+		return true
+
+	func cycle_next_car(delta: int, ctx_override: RuleTypes.RuleTickContext = null) -> void:
+		if delta == 0:
+			return
+		var ctx := ctx_override if ctx_override != null else _bound_ctx
+		var racers: Array = ctx.racers if (ctx != null and not ctx.racers.is_empty()) else _bound_racers
+		var course: SimTypes.TrackCourseData = ctx.course if (ctx != null and ctx.course != null) else _bound_course
+		if racers.size() <= 1:
+			return
+		var cur_idx: int = clampi(ctx.show_active_index if ctx != null else 0, 0, racers.size() - 1)
+		var cur_gr := racers[cur_idx] as StartingGrid.GridRacerState
+		if cur_gr == null or not cur_gr.waiting_to_start:
+			return
+		if cur_gr.show_launch_phase != StartingGrid.SHOW_LAUNCH_AWAITING:
+			return
+
+		_waiting_indices_scratch.clear()
+		var cur_pos: int = -1
+		for i in range(racers.size()):
+			var r := racers[i] as StartingGrid.GridRacerState
+			if r == null or r.finished or r.eliminated or not r.waiting_to_start:
+				continue
+			if i == cur_idx:
+				cur_pos = _waiting_indices_scratch.size()
+			_waiting_indices_scratch.append(i)
+
+		if _waiting_indices_scratch.size() <= 1 or cur_pos < 0:
+			return
+
+		var target_pos: int = posmod(cur_pos + delta, _waiting_indices_scratch.size())
+		var next_idx: int = _waiting_indices_scratch[target_pos]
+		if next_idx == cur_idx:
+			return
+
+		# Return current preview car cleanly to its side-lineup parking slot.
+		if cur_gr.has_side_lineup_slot:
+			StartingGrid.restore_racer_to_side_lineup(cur_gr)
+		else:
+			cur_gr.show_launch_phase = StartingGrid.SHOW_LAUNCH_NONE
+			cur_gr.show_drop_timer = 0.0
+			cur_gr.pitch_offset = 0.0
+			cur_gr.roll_offset = 0.0
+			cur_gr.yaw_offset = 0.0
+
+		var next_gr := racers[next_idx] as StartingGrid.GridRacerState
+		_stage_car_for_awaiting(next_gr, course)
+
+		if ctx != null:
+			ctx.show_active_index = next_idx
+			ctx.active_show_car = next_gr
+			ctx.focus_car = next_gr
+			ctx.show_car_elapsed = 0.0
+			ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_AWAITING
+			ctx.show_drop_elapsed = 0.0
 
 	func step_pacing(ctx: RuleTypes.RuleTickContext) -> void:
 		if ctx == null:
 			return
+		_bound_ctx = ctx
+		if not ctx.racers.is_empty():
+			_bound_racers = ctx.racers
+		if ctx.course != null:
+			_bound_course = ctx.course
+		if not _has_prepared:
+			_sync_modes_from_config(_bound_course, ctx.rule_config)
+
 		var n: int = ctx.racers.size()
 		if n == 0:
 			ctx.active_show_car = null
 			ctx.focus_car = null
+			ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_NONE
+			ctx.show_drop_elapsed = 0.0
 			return
 
 		var idx: int = clampi(ctx.show_active_index, 0, n - 1)
 		ctx.show_active_index = idx
 		var active := ctx.racers[idx] as SimTypes.RacerStateData
+		var active_gr := active as StartingGrid.GridRacerState
 		ctx.active_show_car = active
 		ctx.focus_car = active
+		ctx.show_staging_mode = _staging_mode
+		ctx.show_launch_trigger = _launch_trigger_mode
+		var safe_dt: float = maxf(0.0, ctx.dt)
 
 		if ctx.show_panning_to_next:
-			ctx.show_pan_elapsed += maxf(0.0, ctx.dt)
+			# Move next waiting car into the launch preview slot so the camera pans straight to the chute mouth.
+			if (
+				active_gr != null
+				and active_gr.waiting_to_start
+				and active_gr.show_launch_phase == StartingGrid.SHOW_LAUNCH_NONE
+				and (_staging_mode == "side-lineup" or _start_state_mode == "drop-in" or _launch_trigger_mode == "manual")
+			):
+				_stage_car_for_awaiting(active_gr, _bound_course)
+			elif active_gr != null and active_gr.show_launch_phase == StartingGrid.SHOW_LAUNCH_AWAITING:
+				_hover_idle_clock += safe_dt
+				if _start_state_mode == "drop-in":
+					_apply_awaiting_pose(active_gr, _bound_course, _hover_idle_clock)
+
+			ctx.show_pan_elapsed += safe_dt
 			if ctx.show_pan_elapsed >= PAN_ARRIVAL_SEC:
 				ctx.show_panning_to_next = false
 				ctx.show_pan_elapsed = 0.0
 				ctx.show_car_elapsed = 0.0
-				StartingGrid.activate_show_car(active)
+				if _launch_trigger_mode == "manual":
+					if active_gr != null and active_gr.show_launch_phase != StartingGrid.SHOW_LAUNCH_AWAITING:
+						_stage_car_for_awaiting(active_gr, _bound_course)
+				elif _start_state_mode == "drop-in":
+					_begin_drop_in(active_gr, _bound_course)
+				else:
+					if active_gr != null and active_gr.has_side_lineup_slot and _bound_course != null and not _bound_course.samples.is_empty():
+						StartingGrid.position_racer_at_launch_mouth(active_gr, _bound_course, 0.04, _sample_scratch)
+					StartingGrid.activate_show_car(active)
+			ctx.show_launch_phase = active_gr.show_launch_phase if active_gr != null else StartingGrid.SHOW_LAUNCH_NONE
+			ctx.show_drop_elapsed = active_gr.show_drop_timer if active_gr != null else 0.0
 			return
 
-		ctx.show_car_elapsed += maxf(0.0, ctx.dt)
+		if active_gr != null and active_gr.waiting_to_start:
+			if active_gr.show_launch_phase == StartingGrid.SHOW_LAUNCH_AWAITING:
+				_hover_idle_clock += safe_dt
+				if _start_state_mode == "drop-in":
+					_apply_awaiting_pose(active_gr, _bound_course, _hover_idle_clock)
+				ctx.show_car_elapsed = 0.0
+				ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_AWAITING
+				ctx.show_drop_elapsed = 0.0
+				return
+			elif active_gr.show_launch_phase == StartingGrid.SHOW_LAUNCH_DROP_IN:
+				active_gr.show_drop_timer += safe_dt
+				if active_gr.show_drop_timer >= DROP_IN_TOTAL_SEC:
+					_finish_drop_in_and_release(active_gr, _bound_course, ctx)
+				else:
+					_apply_drop_in_pose(active_gr, _bound_course, active_gr.show_drop_timer)
+					ctx.show_car_elapsed = 0.0
+					ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_DROP_IN
+					ctx.show_drop_elapsed = active_gr.show_drop_timer
+				return
+
+		ctx.show_launch_phase = StartingGrid.SHOW_LAUNCH_NONE
+		ctx.show_drop_elapsed = 0.0
+		ctx.show_car_elapsed += safe_dt
 
 	func select_focus_racer(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateData:
 		if ctx == null:

@@ -76,12 +76,25 @@ static func get_course_presets() -> Array[CoursePresetMeta]:
 	return result
 
 
+const LOOP_FREE_STYLES: PackedStringArray = [
+	"hill-jumps",
+	"flow",
+	"twisty",
+	"highway",
+	"slide-run",
+]
+
+
 static func normalize_style_id(style_id: String) -> String:
 	var trimmed := style_id.strip_edges()
 	var cat := SceneCatalogLoader.load_catalog()
 	if cat != null and cat.has_track_style(trimmed):
 		return trimmed
 	return "mixed"
+
+
+static func is_loop_free_style(style_id: String) -> bool:
+	return normalize_style_id(style_id) in LOOP_FREE_STYLES
 
 
 static func normalize_elevation_profile(elevation_profile: String) -> String:

@@ -43,6 +43,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_dynamic_pursuit_and_driving(assert_fn)
 	_test_ai_racer_lines_and_overtaking(assert_fn)
 	_test_pack_catch_up_rule_defaults_and_modifiers(assert_fn)
+	_test_show_side_lineup_drop_in_and_dpad_seam(assert_fn)
 
 
 func _test_rule_registry_resolution(assert_fn: Callable) -> void:
@@ -1395,4 +1396,245 @@ func _test_pack_catch_up_rule_defaults_and_modifiers(assert_fn: Callable) -> voi
 		out_mod.rubber_band_scale == 0.0,
 		"no-rubber-band modifier still forces rubber_band_scale=0.0 even when packCatchUp=true"
 	)
+
+
+func _test_show_side_lineup_drop_in_and_dpad_seam(assert_fn: Callable) -> void:
+	# 1. Build a routed Backyard single-width water-chute course
+	var bp := BackyardBlueprint.create()
+	var chute_course := TrackRouter.build_routed_course(
+		bp,
+		"slide-run",
+		1.4,
+		202607,
+		"",
+		"",
+		"",
+		"",
+		WaterSplashFinale.new().get_endcap_spec(FinaleTypes.BINDING_ADAPTIVE),
+		0,
+		0,
+		PackedStringArray(),
+		"water-chute",
+		0.36,
+		0.72,
+		95.0,
+		140.0,
+		"downhill",
+		"water-splash"
+	)
+	var wide_course := TrackGenerator.resolve_course("speedway", "random", 31337, 1, 6, null)
+
+	# Auto-selection of side-lineup on single width + explicit overrides
+	assert_fn.call(
+		StartingGrid.should_use_side_lineup(chute_course, {}),
+		"side-lineup auto-selects on single-width water-chute track"
+	)
+	assert_fn.call(
+		not StartingGrid.should_use_side_lineup(chute_course, {"staging": "centered-grid"}),
+		"Explicit staging=centered-grid overrides single-width side-lineup auto-selection"
+	)
+	assert_fn.call(
+		not StartingGrid.should_use_side_lineup(wide_course, {}),
+		"Wide track defaults to centered-grid when staging is omitted"
+	)
+	assert_fn.call(
+		StartingGrid.should_use_side_lineup(wide_course, {"staging": "side-lineup"}),
+		"Explicit staging=side-lineup enables side-lineup on wide tracks"
+	)
+
+	# 2. 10-car side-lineup + auto drop-in on Backyard deck
+	var show_rule := BuiltinRuleSets.ShowRuleSet.new()
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.event_id = "show"
+	scene.car_count = 10
+	scene.rule_config = {
+		"staggeredSolo": true,
+		"packCatchUp": false,
+		"staging": "side-lineup",
+		"startState": "drop-in",
+		"launchTrigger": "auto",
+	}
+	var racers := StartingGrid.create_starting_grid(
+		chute_course,
+		CarPresets.default_player_car(),
+		10,
+		true,
+		DeterministicRng.new(202607),
+		[],
+		scene.physics
+	)
+	show_rule.prepare_grid(racers, chute_course, scene.rule_config)
+
+	var s0 := TrackGeometry.sample_track_at_s(chute_course, StartingGrid.SHOW_LAUNCH_S_M)
+	var mouth_center: Vector3 = s0.pos + s0.right * s0.width_offset
+	var all_slots_clear: bool = true
+	var all_on_deck: bool = true
+	var min_pair_dist: float = INF
+	for i in range(racers.size()):
+		var gr := racers[i] as StartingGrid.GridRacerState
+		assert_fn.call(gr.role_id == "show-solo", "Show racer %d gets show-solo role" % i)
+		assert_fn.call(gr.has_side_lineup_slot, "Show racer %d assigned verified side-lineup slot" % i)
+		if i > 0:
+			assert_fn.call(gr.waiting_to_start, "Waiting car %d stays parked in side-lineup" % i)
+			if absf(gr.pos.y - (BackyardBlueprint.DECK_TOP_Y + 0.04)) > 0.08:
+				all_on_deck = false
+			var probe := Vector3(gr.pos.x, BackyardBlueprint.DECK_TOP_Y + 0.42, gr.pos.z)
+			if not bp.is_point_clear(probe, 0.35, 1.2):
+				all_slots_clear = false
+			var dist_mouth: float = Vector2(gr.pos.x - mouth_center.x, gr.pos.z - mouth_center.z).length()
+			assert_fn.call(
+				dist_mouth >= 2.0,
+				"Parked car %d sits clearly beside chute mouth (dist=%.2fm)" % [i, dist_mouth]
+			)
+			for j in range(i + 1, racers.size()):
+				var other := racers[j] as StartingGrid.GridRacerState
+				min_pair_dist = minf(min_pair_dist, gr.pos.distance_to(other.pos))
+
+	assert_fn.call(all_on_deck, "All 9 waiting cars rest flush on Backyard wooden deck (y=%.2f)" % (BackyardBlueprint.DECK_TOP_Y + 0.04))
+	assert_fn.call(all_slots_clear, "All side-lineup car slots pass LocationSpatialBlueprint.is_point_clear()")
+	assert_fn.call(min_pair_dist >= 1.15, "Waiting side-lineup cars have clean spacing without overlap (min=%.2fm)" % min_pair_dist)
+
+	# 3. Auto drop-in (~1.2s hover/tilt reveal -> smooth zero-bounce release & glide)
+	var r0 := racers[0] as StartingGrid.GridRacerState
+	assert_fn.call(
+		r0.waiting_to_start and r0.show_launch_phase == StartingGrid.SHOW_LAUNCH_DROP_IN,
+		"Car 0 starts in SHOW_LAUNCH_DROP_IN hover reveal"
+	)
+	assert_fn.call(
+		r0.pos.y > s0.pos.y + 0.50,
+		"Car 0 hovers visibly above launch mouth during Beat 1 reveal (y=%.2f vs mouth=%.2f)" % [r0.pos.y, s0.pos.y]
+	)
+
+	var ctx := RuleTypes.RuleTickContext.new()
+	ctx.racers = racers
+	ctx.course = chute_course
+	ctx.rule_config = scene.rule_config
+	ctx.dt = 1.0 / 60.0
+	show_rule.bind_context(ctx)
+
+	var saw_tilt_during_hover: bool = false
+	for _f in range(35): # ~0.58s into hover showcase
+		show_rule.step_pacing(ctx)
+		if absf(r0.pitch_offset) + absf(r0.roll_offset) + absf(r0.yaw_offset) > 0.06:
+			saw_tilt_during_hover = true
+	assert_fn.call(saw_tilt_during_hover, "drop-in animates playful hover/tilt showcase before dropping")
+	assert_fn.call(
+		r0.waiting_to_start and r0.show_launch_phase == StartingGrid.SHOW_LAUNCH_DROP_IN,
+		"Car 0 remains in drop-in showcase at t=0.58s"
+	)
+
+	for _f in range(45): # total ~1.33s > DROP_IN_TOTAL_SEC (1.20s)
+		show_rule.step_pacing(ctx)
+	assert_fn.call(
+		not r0.waiting_to_start and r0.show_launch_phase == StartingGrid.SHOW_LAUNCH_NONE,
+		"Car 0 releases cleanly after ~1.2s drop-in reveal"
+	)
+	assert_fn.call(
+		not r0.airborne and absf(r0.normal_vel) < 1e-4 and absf(r0.lateral) < 0.05 and r0.speed >= 5.0,
+		"Car 0 touches down with zero bounce-out (air=%s nv=%.3f lat=%.3f spd=%.2f)" % [str(r0.airborne), r0.normal_vel, r0.lateral, r0.speed]
+	)
+
+	# Run 1.5s of 120 Hz SimulationStep to verify clean chute glide without bounce-out or rim snag
+	var sim := SimulationStep.new()
+	var sp := SimulationStep.SubStepParams.new()
+	sp.sub_dt = 1.0 / 120.0
+	sp.racers = racers
+	sp.course = chute_course
+	sp.physics_config = scene.physics
+	sp.auto_pilot = true
+	sp.is_show_mode = true
+	sp.show_active_index = 0
+	sp.rule_set = show_rule
+	sp.rule_ctx = ctx
+	sp.rule_config = scene.rule_config
+	var bounced_out: bool = false
+	for tick in range(180):
+		sp.race_time = float(tick + 1) * sp.sub_dt
+		sim.step_sub_step(sp)
+		if r0.outside_barrier or r0.in_ocean or not is_finite(r0.s) or absf(r0.lateral) > chute_course.track_half_width + 0.05:
+			bounced_out = true
+			break
+	assert_fn.call(
+		not bounced_out and r0.s > 12.0,
+		"Car 0 glides cleanly down water-chute after drop-in with zero bounce-out (s=%.2fm)" % r0.s
+	)
+
+	# 4. launchTrigger="manual" + cycle_next_car(delta) + trigger_next_launch() D-pad seam
+	var manual_rule := BuiltinRuleSets.ShowRuleSet.new()
+	var manual_cfg := {
+		"staging": "side-lineup",
+		"startState": "drop-in",
+		"launchTrigger": "manual",
+	}
+	var m_racers := StartingGrid.create_starting_grid(
+		chute_course,
+		CarPresets.default_player_car(),
+		6,
+		true,
+		DeterministicRng.new(777),
+		[],
+		scene.physics
+	)
+	manual_rule.prepare_grid(m_racers, chute_course, manual_cfg)
+	var m_ctx := RuleTypes.RuleTickContext.new()
+	m_ctx.racers = m_racers
+	m_ctx.course = chute_course
+	m_ctx.rule_config = manual_cfg
+	m_ctx.dt = 1.0 / 60.0
+	manual_rule.bind_context(m_ctx)
+
+	var m0 := m_racers[0] as StartingGrid.GridRacerState
+	for _f in range(150): # 2.5s idle hold
+		manual_rule.step_pacing(m_ctx)
+	assert_fn.call(
+		m0.waiting_to_start and m0.show_launch_phase == StartingGrid.SHOW_LAUNCH_AWAITING and m_ctx.show_car_elapsed == 0.0,
+		"launchTrigger=manual holds car 0 playfully idling in SHOW_LAUNCH_AWAITING"
+	)
+
+	# Cycle forward (+1): car 0 returns to deck slot, car 1 hops to launch mouth
+	manual_rule.cycle_next_car(1)
+	var m1 := m_racers[1] as StartingGrid.GridRacerState
+	assert_fn.call(
+		m_ctx.show_active_index == 1 and m_ctx.active_show_car == m1 and m_ctx.focus_car == m1,
+		"cycle_next_car(+1) promotes car 1 into active launch preview slot"
+	)
+	assert_fn.call(
+		m0.pos.distance_to(m0.side_lineup_pos) < 0.01 and m0.show_launch_phase == StartingGrid.SHOW_LAUNCH_NONE,
+		"cycle_next_car(+1) returns car 0 cleanly to its side-lineup parking slot"
+	)
+	assert_fn.call(
+		m1.show_launch_phase == StartingGrid.SHOW_LAUNCH_AWAITING and m1.pos.y > s0.pos.y + 0.45,
+		"cycle_next_car(+1) places car 1 hovering at launch mouth"
+	)
+
+	# Cycle backward (-2) wrapping modulo waiting cars: 1 -> 0 -> 5
+	manual_rule.cycle_next_car(-2)
+	var m5 := m_racers[5] as StartingGrid.GridRacerState
+	assert_fn.call(
+		m_ctx.show_active_index == 5 and m_ctx.active_show_car == m5,
+		"cycle_next_car(-2) wraps cleanly backward to car 5"
+	)
+	assert_fn.call(
+		m1.pos.distance_to(m1.side_lineup_pos) < 0.01 and m5.show_launch_phase == StartingGrid.SHOW_LAUNCH_AWAITING,
+		"cycle_next_car(-2) parks car 1 back in lineup and poises car 5 at launch mouth"
+	)
+
+	# Trigger manual launch -> transitions into drop-in, second call returns false, cycle mid-drop is ignored
+	var launched_first: bool = manual_rule.trigger_next_launch()
+	var launched_second: bool = manual_rule.trigger_next_launch()
+	assert_fn.call(launched_first, "trigger_next_launch() returns true from SHOW_LAUNCH_AWAITING")
+	assert_fn.call(not launched_second, "trigger_next_launch() returns false when already dropping")
+	assert_fn.call(m5.show_launch_phase == StartingGrid.SHOW_LAUNCH_DROP_IN, "trigger_next_launch() starts drop-in reveal")
+	manual_rule.cycle_next_car(1)
+	assert_fn.call(m_ctx.show_active_index == 5, "cycle_next_car() is ignored once drop-in has begun")
+
+	# Finish drop-in and verify next waiting car wraps cleanly back to car 0
+	for _f in range(80):
+		manual_rule.step_pacing(m_ctx)
+	assert_fn.call(not m5.waiting_to_start, "Manually triggered car 5 releases cleanly after drop-in")
+	assert_fn.call(
+		BuiltinRuleSets.ShowRuleSet.find_next_waiting_index(m_racers, 5) == 0,
+		"find_next_waiting_index wraps cleanly to car 0 after cycled car 5 launches"
+	)
+
 

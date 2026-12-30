@@ -10,6 +10,7 @@ var _factories: Dictionary[String, Callable] = {}
 func _init() -> void:
 	register_blueprint(DEFAULT_LOCATION_ID, Callable(OverSeaBlueprint, &"create"))
 	register_blueprint(KidsBedroomBlueprint.LOCATION_ID, Callable(KidsBedroomBlueprint, &"create"))
+	register_blueprint(BackyardBlueprint.LOCATION_ID, Callable(BackyardBlueprint, &"create"))
 
 
 func register_blueprint(location_id: String, factory: Callable) -> void:

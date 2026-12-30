@@ -9,6 +9,7 @@ var _factories: Dictionary[String, Callable] = {}
 
 func _init() -> void:
 	_factories[DEFAULT_TRACK_TYPE_ID] = Callable(self, &"_create_toy_plastic_provider")
+	_factories[WaterChuteTrackProvider.TRACK_TYPE_ID] = Callable(self, &"_create_water_chute_provider")
 
 
 func register_provider(track_type_id: String, factory: Callable) -> void:
@@ -52,3 +53,7 @@ func create_provider(track_type_id: String = DEFAULT_TRACK_TYPE_ID) -> TrackRend
 
 func _create_toy_plastic_provider() -> TrackRendererProvider:
 	return ToyPlasticTrackProvider.new()
+
+
+func _create_water_chute_provider() -> TrackRendererProvider:
+	return WaterChuteTrackProvider.new()

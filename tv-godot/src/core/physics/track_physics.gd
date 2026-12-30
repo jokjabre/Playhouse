@@ -10,6 +10,10 @@ static func _get_default_input() -> SimTypes.ControlInputData:
 	return _default_input
 
 
+static func _has_water_flow(course: SimTypes.TrackCourseData) -> bool:
+	return course != null and course.track_type_id == "water-chute"
+
+
 static func _compute_pack_metrics(
 	racer: StartingGrid.GridRacerState,
 	all_racers: Array,
@@ -256,8 +260,17 @@ static func _apply_lateral_and_rail_physics(
 	var steer_damp_fade: float = 1.0 - clampf(absf(input.steer) / 0.25, 0.0, 1.0)
 	var extra_no_slide_damp: float = (1.0 - slide_scale) * 2.1 * steer_damp_fade
 	var lat_damping: float = -racer.lateral_vel * (cfg.lateral_damping * racer.spec.lateral_grip * grip_scale + extra_no_slide_damp)
+	var trough_center_force: float = 0.0
+	var is_water_flow: bool = _has_water_flow(course)
+	if is_water_flow and not sample.is_loop:
+		var lat_err: float = racer.lateral - sample.width_offset
+		var usable_hw: float = maxf(0.25, (max_lat_right - min_lat_left) * 0.5)
+		var norm_err: float = clampf(lat_err / usable_hw, -1.5, 1.5)
+		# Curved half-pipe U-trough gently cradles cars toward center and damps side oscillation.
+		trough_center_force = -(lat_err * 9.5 + norm_err * absf(norm_err) * 6.0)
+		lat_damping -= racer.lateral_vel * 2.8
 
-	racer.lateral_vel += (steer_force + centrifugal_lat + bank_grav_lat + lat_damping) * dt
+	racer.lateral_vel += (steer_force + centrifugal_lat + bank_grav_lat + lat_damping + trough_center_force) * dt
 	racer.lateral += racer.lateral_vel * dt
 
 	scratch.centrifugal_lat = centrifugal_lat
@@ -294,6 +307,8 @@ static func _apply_lateral_and_rail_physics(
 		racer.wall_scrub_timer = minf(2.0, racer.wall_scrub_timer + dt)
 		if impact_lat > 0.05:
 			var wall_bounce_e: float = clampf(0.15 + cfg.bounce_restitution * 0.88, 0.15, 0.85)
+			if is_water_flow:
+				wall_bounce_e = minf(wall_bounce_e, 0.24)
 			var is_banked: bool = absf(rail_geo.bank_angle) > 0.05
 			racer.lateral_vel = -impact_lat * wall_bounce_e
 			if impact_lat > 1.2:
@@ -338,6 +353,8 @@ static func _apply_lateral_and_rail_physics(
 		racer.wall_scrub_timer = minf(2.0, racer.wall_scrub_timer + dt)
 		if impact_lat > 0.05:
 			var wall_bounce_e: float = clampf(0.15 + cfg.bounce_restitution * 0.88, 0.15, 0.85)
+			if is_water_flow:
+				wall_bounce_e = minf(wall_bounce_e, 0.24)
 			var is_banked: bool = absf(rail_geo.bank_angle) > 0.05
 			racer.lateral_vel = impact_lat * wall_bounce_e
 			if impact_lat > 1.2:
@@ -794,7 +811,8 @@ static func step_grid_racer_physics(
 		AirbornePhysics.step_airborne_physics(racer, course, dt, active_cfg, -INF, sc, input, null, null, racer_idx)
 		return
 
-	var crest_hold_margin: float = active_cfg.crest_grip
+	var is_water_flow: bool = _has_water_flow(course)
+	var crest_hold_margin: float = active_cfg.crest_grip + (3.5 if is_water_flow else 0.0)
 	if not sample.is_loop and racer.s > 13.0 and normal_accel < -crest_hold_margin:
 		var launch_vel: Vector3 = (
 			sample.tangent * racer.speed
@@ -824,12 +842,23 @@ static func step_grid_racer_physics(
 			stunt_floor_accel = minf(38.0, uphill_comp + deficit * 4.5 + 6.0)
 
 	var rolling_resist: float = racer.spec.rolling_coeff * active_cfg.rolling_resistance * maxf(0.0, normal_accel)
+	if is_water_flow:
+		rolling_resist *= 0.38
 	var effective_drag: float = racer.spec.drag_coeff * active_cfg.air_drag
 	if use_tuck and not racer.finished:
 		effective_drag *= 0.8
 	if racer.drafting:
 		effective_drag *= 0.78
 	var aero_drag: float = (effective_drag * racer.speed * absf(racer.speed)) / eff_mass
+
+	var water_flow_accel: float = 0.0
+	if is_water_flow and not racer.finished and not use_brake and not sample.is_loop:
+		var downhill_grade: float = maxf(0.0, -sample.tangent.y)
+		var flow_target_speed: float = (16.5 + downhill_grade * 20.0) * speed_mult_mod
+		if racer.speed < flow_target_speed:
+			var flow_deficit: float = flow_target_speed - racer.speed
+			var flat_carry: float = maxf(0.0, -grav_along_tangent) * 0.55
+			water_flow_accel = minf(14.5, flow_deficit * 1.65 + 2.4 + flat_carry)
 
 	_compute_rubber_band_and_min_speed(
 		racer,
@@ -858,6 +887,7 @@ static func step_grid_racer_physics(
 	var total_accel: float = (
 		grav_along_tangent
 		+ stunt_floor_accel
+		+ water_flow_accel
 		+ manual_accel
 		+ sc.rubber_band_push
 		- sc.leader_trim_drag

@@ -13,6 +13,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_unified_show_rule_pacing(assert_fn)
 	_test_pursuit_envelope_resolution(assert_fn)
 	_test_kids_bedroom_stage_and_builtin(assert_fn)
+	_test_backyard_water_chute_and_builtin(assert_fn)
 
 
 func _test_universal_filter_grammar(assert_fn: Callable) -> void:
@@ -331,4 +332,58 @@ func _test_kids_bedroom_stage_and_builtin(assert_fn: Callable) -> void:
 	assert_fn.call(bedroom_scene.stage_id == "kids-bedroom", "bedroom-shelf stage is kids-bedroom")
 	assert_fn.call(bedroom_scene.finale_id == "shelf-slot", "bedroom-shelf finale is shelf-slot")
 	assert_fn.call(bedroom_scene.coercions.is_empty(), "bedroom-shelf resolves with zero coercions")
+
+
+func _test_backyard_water_chute_and_builtin(assert_fn: Callable) -> void:
+	var catalog := SceneCatalogLoader.load_catalog(SceneCatalogLoader.DEFAULT_CATALOG_PATH, false)
+	assert_fn.call(catalog.has_stage("backyard"), "Catalog contains backyard stage")
+	var backyard := catalog.get_stage("backyard")
+	assert_fn.call(backyard != null and backyard.category == "open", "backyard category is open")
+	assert_fn.call(backyard.has_capability("sky-open") and backyard.has_capability("outdoor"), "backyard has sky-open and outdoor capabilities")
+	assert_fn.call(catalog.resolve_finale_binding("backyard", "water-splash") == "adaptive", "water-splash binds adaptively on backyard")
+
+	assert_fn.call(catalog.has_track_type("water-chute"), "Catalog contains water-chute track type")
+	var chute := catalog.get_track_type("water-chute")
+	assert_fn.call(chute != null and chute.cross_section == "half-pipe", "water-chute cross_section is half-pipe")
+	for trait_id in ["water-flow", "clear-end-section", "supports-clear"]:
+		assert_fn.call(chute.has_trait(trait_id), "water-chute has trait %s" % trait_id)
+
+	assert_fn.call(catalog.has_track_style("slide-run"), "Catalog contains slide-run track style")
+	var slide_run := catalog.get_track_style("slide-run")
+	assert_fn.call(slide_run != null and slide_run.traits.has("continuous-road") and slide_run.traits.has("high-speed"), "slide-run has continuous-road and high-speed traits")
+
+	# Envelope coercion: water-chute rejects stunts style, flat elevation, and wide width
+	var constrained_scene := SceneLoader.get_default_factory_scene(catalog)
+	constrained_scene.stage_id = "backyard"
+	constrained_scene.track_type_id = "water-chute"
+	constrained_scene.track_style_id = "stunts"
+	constrained_scene.event_id = "race"
+	constrained_scene.finale_id = "water-splash"
+	constrained_scene.custom_track.elevation_profile = "flat"
+	constrained_scene.custom_track.width_meters = 11.2
+	var constrained_env := EnvelopeResolver.resolve_scene_envelope(constrained_scene, catalog, 16)
+	assert_fn.call(constrained_env.track_style_id != "stunts", "water-chute coerces stunts style away (got %s)" % constrained_env.track_style_id)
+	assert_fn.call(constrained_env.elevation_profile in ["downhill", "rolling"], "water-chute coerces flat elevation to downhill/rolling (got %s)" % constrained_env.elevation_profile)
+	assert_fn.call(constrained_env.width_bucket_id in ["single", "narrow", "medium"], "water-chute coerces wide width into single..medium (got %s)" % constrained_env.width_bucket_id)
+
+	# Built-in backyard slide scene resolves cleanly with zero coercions
+	var builtins := SceneLoader.load_builtin_scenes()
+	var backyard_slide: SceneTypes.SceneData = null
+	for sc in builtins:
+		if sc.id == "builtin-backyard-slide":
+			backyard_slide = sc
+			break
+	assert_fn.call(backyard_slide != null, "builtin-backyard-slide exists in builtin-scenes.json")
+	if backyard_slide != null:
+		assert_fn.call(backyard_slide.stage_id == "backyard", "builtin-backyard-slide stage is backyard")
+		assert_fn.call(backyard_slide.track_type_id == "water-chute", "builtin-backyard-slide track_type is water-chute")
+		assert_fn.call(backyard_slide.track_style_id == "slide-run", "builtin-backyard-slide style is slide-run")
+		assert_fn.call(backyard_slide.event_id == "show", "builtin-backyard-slide event is show")
+		assert_fn.call(backyard_slide.finale_id == "water-splash", "builtin-backyard-slide finale is water-splash")
+		assert_fn.call(str(backyard_slide.rule_config.get("staging", "")) == "side-lineup", "builtin-backyard-slide staging is side-lineup")
+		assert_fn.call(str(backyard_slide.rule_config.get("startState", "")) == "drop-in", "builtin-backyard-slide startState is drop-in")
+		assert_fn.call(str(backyard_slide.rule_config.get("launchTrigger", "")) == "auto", "builtin-backyard-slide launchTrigger is auto")
+		assert_fn.call(backyard_slide.custom_fleet_slots.size() == 10, "builtin-backyard-slide has 10 custom fleet slots")
+		assert_fn.call(backyard_slide.coercions.is_empty(), "builtin-backyard-slide resolves with zero coercions")
+
 

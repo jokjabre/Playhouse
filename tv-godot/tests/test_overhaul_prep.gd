@@ -28,6 +28,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_clear_track_defaults_false(assert_fn)
 	_test_render_quality_capability_flags(assert_fn)
 	_test_blueprint_support_styles_and_provider_hooks(assert_fn)
+	_test_water_chute_provider_and_webgl2_shaders(assert_fn)
 	_test_grid_personality_seeding_and_car_telemetry(assert_fn)
 
 
@@ -207,6 +208,98 @@ func _test_blueprint_support_styles_and_provider_hooks(assert_fn: Callable) -> v
 	custom_prov.step_barrier_effects(0.025)
 	assert_fn.call(custom_prov.impact_count == 1 and custom_prov.last_side == -1.0, "Custom provider receives barrier impact telemetry")
 	assert_fn.call(is_equal_approx(custom_prov.stepped_dt, 0.025), "Custom provider receives barrier step dt")
+
+
+func _test_water_chute_provider_and_webgl2_shaders(assert_fn: Callable) -> void:
+	# 1. Registry resolves water-chute to WaterChuteTrackProvider.
+	var reg := TrackProviderRegistry.new()
+	assert_fn.call(reg.has_provider("water-chute"), "TrackProviderRegistry registers water-chute")
+	var prov := reg.create_provider("water-chute")
+	assert_fn.call(prov is WaterChuteTrackProvider, "TrackProviderRegistry creates WaterChuteTrackProvider")
+	var chute_prov := prov as WaterChuteTrackProvider
+	if chute_prov == null:
+		return
+
+	# 2. Hybrid-clear surface split, Look Theme clearTrack ignore policy, and prop layer specs.
+	var bp_backyard := BackyardBlueprint.create()
+	var course := TrackRouter.build_routed_course(
+		bp_backyard, "slide-run", 1.4, 774201, "water-prov-test", "", "", "", null, 0, 0, PackedStringArray(), "water-chute", 0.55, 0.72, 60.0, 120.0, "downhill", "water-splash"
+	)
+	var track_cfg := {
+		"surfaceMode": "hybrid-clear",
+		"clearEndRatio": 0.30,
+		"chuteColor": "#262B31",
+		"clearTrack": true,
+		"trackOpacity": 0.25,
+	}
+	chute_prov.setup_materials(course, null, track_cfg, "day")
+	chute_prov.update_animated(1.25)
+
+	var solid_mat := chute_prov.get_surface_material(WaterChuteTrackProvider.SURFACE_SOLID_TROUGH) as ShaderMaterial
+	var clear_mat := chute_prov.get_surface_material(WaterChuteTrackProvider.SURFACE_CLEAR_RAMP) as ShaderMaterial
+	var flow_mat := chute_prov.get_surface_material(WaterChuteTrackProvider.SURFACE_WATER_RIBBON) as ShaderMaterial
+	assert_fn.call(solid_mat != null and solid_mat.shader == WaterChuteTrackProvider.WATER_CHUTE_SOLID_SHADER, "WaterChute solid trough keeps solid shader even when Look Theme sets clearTrack=true")
+	assert_fn.call(clear_mat != null and clear_mat.shader == WaterChuteTrackProvider.WATER_CHUTE_CLEAR_SHADER, "WaterChute clear ramp uses crystal-clear acrylic shader")
+	assert_fn.call(flow_mat != null and flow_mat.shader == WaterChuteTrackProvider.WATER_CHUTE_FLOW_SHADER, "WaterChute water ribbon uses scrolling water flow shader")
+
+	var full_slice := SimTypes.TrackChunkSliceData.new()
+	full_slice.id = 0
+	full_slice.s_start = 0.0
+	full_slice.s_end = course.total_length
+	full_slice.sample_start_index = 0
+	full_slice.sample_end_index = course.samples.size() - 1
+	var built := chute_prov.build_chunk(course, full_slice, 0.55, bp_backyard, true)
+	assert_fn.call(built.mesh != null and built.surface_kinds.size() == 3, "hybrid-clear water-chute builds 3 surfaces (solid, clear, water ribbon)")
+	assert_fn.call(built.props_by_layer.has(WaterChuteTrackProvider.LAYER_CHUTE_SUPPORTS) and not built.props_by_layer[WaterChuteTrackProvider.LAYER_CHUTE_SUPPORTS].is_empty(), "water-chute emits chute-supports prop instances")
+	assert_fn.call(built.props_by_layer.has(WaterChuteTrackProvider.LAYER_CHUTE_SEAMS) and not built.props_by_layer[WaterChuteTrackProvider.LAYER_CHUTE_SEAMS].is_empty(), "water-chute emits chute-seams collar instances")
+
+	var lm := chute_prov.build_landmarks(course, bp_backyard)
+	assert_fn.call(lm.gantry_mesh == null and lm.banner_mesh == null, "water-chute omits plastic start/finish gantries")
+	assert_fn.call(lm.props_by_layer.has(WaterChuteTrackProvider.LAYER_START_WATER_POUR) and not lm.props_by_layer[WaterChuteTrackProvider.LAYER_START_WATER_POUR].is_empty(), "water-chute emits start-water-pour watering can landmark")
+	assert_fn.call(lm.props_by_layer.has(WaterChuteTrackProvider.LAYER_START_WATER_ARC) and not lm.props_by_layer[WaterChuteTrackProvider.LAYER_START_WATER_ARC].is_empty(), "water-chute emits start-water-arc animated water stream landmark")
+
+	# 3. full-clear and full-solid modes emit only the requested deck surface + water ribbon.
+	chute_prov.apply_visuals(null, {"surfaceMode": "full-clear"}, "day", course)
+	var built_clear := chute_prov.build_chunk(course, full_slice, 0.55, bp_backyard, false)
+	assert_fn.call(built_clear.surface_kinds.size() == 2 and built_clear.surface_kinds.has(WaterChuteTrackProvider.SURFACE_CLEAR_RAMP) and not built_clear.surface_kinds.has(WaterChuteTrackProvider.SURFACE_SOLID_TROUGH), "full-clear omits solid trough surface")
+
+	chute_prov.apply_visuals(null, {"surfaceMode": "full-solid"}, "day", course)
+	var built_solid := chute_prov.build_chunk(course, full_slice, 0.55, bp_backyard, false)
+	assert_fn.call(built_solid.surface_kinds.size() == 2 and built_solid.surface_kinds.has(WaterChuteTrackProvider.SURFACE_SOLID_TROUGH) and not built_solid.surface_kinds.has(WaterChuteTrackProvider.SURFACE_CLEAR_RAMP), "full-solid omits clear ramp surface")
+
+	# 4. TrackChunkRenderer live Track Type & Stage switching cleanly rebuilds prop layers without leaks.
+	var renderer := TrackChunkRenderer.new()
+	renderer.setup_course(course, null, track_cfg, null, "day", bp_backyard, true)
+	assert_fn.call(renderer.get_active_provider() is WaterChuteTrackProvider, "TrackChunkRenderer activates WaterChuteTrackProvider")
+	assert_fn.call(renderer.has_prop_layer(WaterChuteTrackProvider.LAYER_CHUTE_SUPPORTS), "TrackChunkRenderer creates chute-supports layer")
+	assert_fn.call(renderer.has_prop_layer(WaterChuteTrackProvider.LAYER_START_WATER_POUR), "TrackChunkRenderer creates start-water-pour layer")
+	assert_fn.call(not renderer.has_prop_layer(ToyPlasticTrackProvider.LAYER_PYLONS), "TrackChunkRenderer does not leak toy-plastic layers on water-chute")
+
+	var bp_bedroom := KidsBedroomBlueprint.create()
+	var bedroom_course := TrackRouter.build_routed_course(
+		bp_bedroom, "slide-run", 1.4, 774202, "water-bedroom-test", "", "", "", null, 0, 0, PackedStringArray(), "water-chute", 0.55, 0.72, 60.0, 120.0, "downhill", "water-splash"
+	)
+	renderer.setup_course(bedroom_course, null, track_cfg, null, "day", bp_bedroom, true)
+	assert_fn.call(renderer._cached_support_style == "indoor-blocks", "TrackChunkRenderer refreshes support_style when switching stages on water-chute")
+
+	var plastic_course := TrackGenerator.generate_course("flow", null, 2, 774203, 0)
+	renderer.setup_course(plastic_course, null, {}, null, "day", OverSeaBlueprint.create(), true)
+	assert_fn.call(renderer.get_active_provider() is ToyPlasticTrackProvider, "TrackChunkRenderer switches cleanly back to ToyPlasticTrackProvider")
+	assert_fn.call(not renderer.has_prop_layer(WaterChuteTrackProvider.LAYER_CHUTE_SUPPORTS), "TrackChunkRenderer tears down water-chute prop layers when switching to toy-plastic")
+	assert_fn.call(renderer.has_prop_layer(ToyPlasticTrackProvider.LAYER_PYLONS), "TrackChunkRenderer restores toy-plastic prop layers")
+	renderer.free()
+	chute_prov.dispose()
+
+	# 5. WebGL2/ANGLE compatibility: all new water-chute shaders must avoid `uniform int`.
+	var shader_paths: Array[String] = [
+		"res://src/rendering/track/water_chute_solid.gdshader",
+		"res://src/rendering/track/water_chute_clear.gdshader",
+		"res://src/rendering/track/water_chute_flow.gdshader",
+	]
+	for spath in shader_paths:
+		var code: String = FileAccess.get_file_as_string(spath)
+		assert_fn.call(not code.is_empty(), "Shader file readable: %s" % spath)
+		assert_fn.call(code.find("uniform int") == -1 and code.find("uniform uint") == -1, "Shader %s contains no int/uint uniforms (WebGL2/ANGLE safe)" % spath)
 
 
 func _test_grid_personality_seeding_and_car_telemetry(assert_fn: Callable) -> void:

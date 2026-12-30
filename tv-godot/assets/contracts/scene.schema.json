@@ -134,7 +134,7 @@
           "minLength": 1,
           "maxLength": 32,
           "default": "mixed",
-          "examples": ["mixed", "hill-jumps", "stunts", "flow", "twisty", "highway", "custom"],
+          "examples": ["mixed", "hill-jumps", "stunts", "flow", "twisty", "highway", "slide-run", "custom"],
           "description": "Procedural Track Style preset matching scene-catalog.json trackStyles[] or 'custom'."
         },
         "length": {
@@ -159,7 +159,7 @@
           "type": "object",
           "additionalProperties": true,
           "default": {},
-          "description": "Sparse per-track-type configuration overrides (for toy-plastic: clearTrack, trackOpacity, trackColor)."
+          "description": "Sparse per-track-type configuration overrides (for toy-plastic: clearTrack, trackOpacity, trackColor; for water-chute: surfaceMode, clearEndRatio, chuteColor)."
         }
       }
     },
@@ -179,10 +179,23 @@
           "type": "object",
           "additionalProperties": true,
           "default": {},
-          "description": "Optional per-event rule overrides (e.g. laps, staggeredSolo, packCatchUp). Unknown keys are preserved.",
+          "description": "Optional per-event rule overrides (e.g. laps, staggeredSolo, packCatchUp, staging, startState, launchTrigger). Unknown keys are preserved.",
           "properties": {
             "packCatchUp": {
               "type": "boolean"
+            },
+            "staging": {
+              "type": "string",
+              "enum": ["centered-grid", "single-file", "split-rows", "side-lineup"]
+            },
+            "startState": {
+              "type": "string",
+              "enum": ["standing", "rolling", "drop-in"]
+            },
+            "launchTrigger": {
+              "type": "string",
+              "enum": ["auto", "manual"],
+              "default": "auto"
             }
           }
         }

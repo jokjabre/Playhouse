@@ -11,6 +11,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_blueprint_registry_fallback(assert_fn)
 	_test_kids_bedroom_routing_and_circuits(assert_fn)
 	_test_kids_bedroom_options_matrix(assert_fn)
+	_test_backyard_blueprint_and_routing(assert_fn)
 
 
 func _make_synthetic_bedroom_blueprint() -> LocationBlueprint.LocationSpatialBlueprint:
@@ -264,6 +265,7 @@ func _test_blueprint_registry_fallback(assert_fn: Callable) -> void:
 	var reg := LocationBlueprintRegistry.new()
 	assert_fn.call(reg.has_blueprint("over-sea"), "LocationBlueprintRegistry registers built-in over-sea")
 	assert_fn.call(reg.has_blueprint("kids-bedroom"), "LocationBlueprintRegistry registers built-in kids-bedroom")
+	assert_fn.call(reg.has_blueprint("backyard"), "LocationBlueprintRegistry registers built-in backyard")
 	var bp := reg.get_blueprint("non-existent-location")
 	assert_fn.call(bp != null and bp.location_id == "over-sea", "Unknown location falls back to over-sea blueprint")
 
@@ -676,3 +678,107 @@ func _check_course_smooth_and_clear(
 				if hdist < thr:
 					return "%s self-overlap i=%d vs j=%d (h=%.2f dy=%.2f)" % [label, i, j, hdist, absf(smps[i].pos.y - smps[j].pos.y)]
 	return ""
+
+
+func _test_backyard_blueprint_and_routing(assert_fn: Callable) -> void:
+	var bp := BackyardBlueprint.create()
+	assert_fn.call(bp.location_id == "backyard", "BackyardBlueprint location_id is backyard")
+	assert_fn.call(not bp.is_enclosed, "BackyardBlueprint is open (not enclosed)")
+	assert_fn.call(bp.support_style == "cinder-blocks", "BackyardBlueprint support_style is cinder-blocks")
+	assert_fn.call(bp.has_capability("sky-open") and bp.has_capability("outdoor"), "BackyardBlueprint exposes sky-open and outdoor capabilities")
+	assert_fn.call(not bp.has_capability("open-water"), "BackyardBlueprint omits open-water for adaptive water-canister tank")
+	assert_fn.call(bp.world_bounds.size.is_equal_approx(Vector3(160.0, 64.0, 140.0)), "BackyardBlueprint world_bounds are 160x64x140m")
+	assert_fn.call(is_equal_approx(bp.camera_hints.min_cam_y, 0.55), "BackyardBlueprint min_cam_y is 0.55m for under-track & finale-side")
+	assert_fn.call(bp.obstacles.size() == 7, "BackyardBlueprint defines 7 named obstacles")
+	assert_fn.call(bp.start_anchors.size() == 2, "BackyardBlueprint defines elevated-start and ground-start")
+	assert_fn.call(bp.finale_pads.size() == 1 and bp.finale_pads[0].id == BackyardBlueprint.PAD_PATIO_ID, "BackyardBlueprint defines patio-pad finale slot")
+
+	# Verify >= 10m obstacle-free lateral deck clearance beside elevated-start for side-lineup
+	var start_pos := BackyardBlueprint.ELEVATED_START_POS
+	var lateral_clear_ok: bool = true
+	for dz in [-12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0]:
+		if not bp.is_point_clear(Vector3(start_pos.x, start_pos.y, start_pos.z + dz), 0.7, 1.6):
+			lateral_clear_ok = false
+			break
+	assert_fn.call(lateral_clear_ok, "BackyardBlueprint elevated-start has >= 12m clear deck space laterally for side-lineup")
+
+	# Verify lateral tank sightlines on both sides of patio-pad are strictly obstacle-free for finale-side camera
+	var pad_center := BackyardBlueprint.PATIO_PAD_BOUNDS.position + BackyardBlueprint.PATIO_PAD_BOUNDS.size * 0.5
+	var tank_sightlines_clear: bool = true
+	for obs in bp.obstacles:
+		if obs.intersects_segment(Vector3(pad_center.x, 3.0, pad_center.z - 22.0), Vector3(pad_center.x, 3.0, pad_center.z + 22.0), 0.5):
+			tank_sightlines_clear = false
+			break
+	assert_fn.call(tank_sightlines_clear, "BackyardBlueprint patio-pad has unobstructed lateral sightlines for finale-side camera")
+
+	# Route downhill water-chute / water-splash sprint across multiple seeds
+	var water_endcap := WaterSplashFinale.new().get_endcap_spec(FinaleTypes.BINDING_ADAPTIVE)
+	var min_p := bp.world_bounds.position
+	var max_p := bp.world_bounds.position + bp.world_bounds.size
+	var downhill_ok: bool = true
+	var downhill_err: String = ""
+	for seed_val in [101, 777, 4242, 90210]:
+		var course := TrackRouter.build_routed_course(
+			bp, "slide-run", 1.4, seed_val, "by-dh-%d" % seed_val, "Backyard Slide", "", "short",
+			water_endcap, 0, 0, PackedStringArray(), "water-chute", 0.55, 0.72, 120.0, 220.0, "downhill", "water-splash"
+		)
+		if course == null or course.samples.size() < 20:
+			downhill_ok = false
+			downhill_err = "seed %d empty course" % seed_val
+			break
+		if course.samples[0].pos.y < 12.0:
+			downhill_ok = false
+			downhill_err = "seed %d downhill did not use elevated-start (y=%.2f)" % [seed_val, course.samples[0].pos.y]
+			break
+		if course.finale_pad == null or course.finale_pad.id != BackyardBlueprint.PAD_PATIO_ID:
+			downhill_ok = false
+			downhill_err = "seed %d did not target patio-pad" % seed_val
+			break
+		for smp in course.samples:
+			if smp.pos.x < min_p.x or smp.pos.x > max_p.x or smp.pos.y < min_p.y or smp.pos.y > max_p.y or smp.pos.z < min_p.z or smp.pos.z > max_p.z:
+				downhill_ok = false
+				downhill_err = "seed %d sample out of bounds %s" % [seed_val, str(smp.pos)]
+				break
+			for obs in bp.obstacles:
+				if obs.contains_point(smp.pos, 0.0, 0.0, 0.0):
+					downhill_ok = false
+					downhill_err = "seed %d sample hit obstacle %s at %s" % [seed_val, obs.id, str(smp.pos)]
+					break
+			if not downhill_ok:
+				break
+		if not downhill_ok:
+			break
+	assert_fn.call(downhill_ok, "BackyardBlueprint downhill water-chute routes stay inside bounds & clear obstacles (%s)" % downhill_err)
+
+	# Verify grounded flat Toy Plastic route uses ground-start and closed circuit clears all obstacles
+	var photo_endcap := AssistedStopFinale.new().get_endcap_spec(FinaleTypes.BINDING_ADAPTIVE)
+	var flat_course := TrackRouter.build_routed_course(
+		bp, "flow", 7.0, 31415, "by-flat", "Backyard Flat", "", "medium",
+		photo_endcap, 0, 0, PackedStringArray(), "toy-plastic", 0.36, 0.72, 220.0, 360.0, "flat", "photoshoot-stop"
+	)
+	assert_fn.call(
+		flat_course != null and flat_course.samples[0].pos.y < 3.0 and flat_course.finale_pad != null and flat_course.finale_pad.id == BackyardBlueprint.PAD_PATIO_ID,
+		"BackyardBlueprint flat sprint uses ground-start and targets patio-pad"
+	)
+
+	var circuit := TrackCircuitBuilder.build_circuit(
+		bp, "flow", 7.0, 54321, "by-circuit", "Backyard Circuit", "", "medium", true,
+		photo_endcap, 220.0, 380.0, "rolling", 0, 0, PackedStringArray(), "toy-plastic", 0.36, 0.72, "photoshoot-stop"
+	)
+	var circ_ok: bool = circuit != null and circuit.is_closed_loop and circuit.samples.size() >= 40
+	var circ_err: String = ""
+	if circ_ok:
+		for smp in circuit.samples:
+			if smp.pos.x < min_p.x or smp.pos.x > max_p.x or smp.pos.z < min_p.z or smp.pos.z > max_p.z:
+				circ_ok = false
+				circ_err = "circuit sample outside bounds %s" % str(smp.pos)
+				break
+			for obs in bp.obstacles:
+				if obs.contains_point(smp.pos, 0.0, 0.0, 0.0):
+					circ_ok = false
+					circ_err = "circuit sample hit %s at %s" % [obs.id, str(smp.pos)]
+					break
+			if not circ_ok:
+				break
+	assert_fn.call(circ_ok, "BackyardBlueprint closed circuit stays clear of all yard obstacles (%s)" % circ_err)
+

@@ -157,6 +157,10 @@ class RuleTickContext extends RefCounted:
 	var show_next_car_timer: float = 0.0
 	var show_panning_to_next: bool = false
 	var show_pan_elapsed: float = 0.0
+	var show_launch_phase: int = 0 # 0=none/running, 1=awaiting_launch, 2=drop_in
+	var show_drop_elapsed: float = 0.0
+	var show_staging_mode: String = "centered-grid"
+	var show_launch_trigger: String = "auto"
 	var active_show_car: SimTypes.RacerStateData = null
 	var focus_car: SimTypes.RacerStateData = null
 	var target_laps: int = 3
@@ -255,6 +259,10 @@ class RuleTickContext extends RefCounted:
 		show_next_car_timer = 0.0
 		show_panning_to_next = false
 		show_pan_elapsed = 0.0
+		show_launch_phase = 0
+		show_drop_elapsed = 0.0
+		show_staging_mode = "centered-grid"
+		show_launch_trigger = "auto"
 		active_show_car = null
 		focus_car = null
 		race_time = 0.0

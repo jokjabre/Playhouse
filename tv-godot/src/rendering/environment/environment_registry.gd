@@ -10,6 +10,7 @@ var _factories: Dictionary[String, Callable] = {}
 func _init() -> void:
 	_factories[DEFAULT_LOCATION_ID] = Callable(self, &"_create_over_sea_environment")
 	_factories[KidsBedroomEnvironment.LOCATION_ID] = Callable(self, &"_create_kids_bedroom_environment")
+	_factories[BackyardEnvironment.LOCATION_ID] = Callable(self, &"_create_backyard_environment")
 
 
 func register_provider(location_id: String, factory: Callable) -> void:
@@ -57,3 +58,8 @@ func _create_over_sea_environment() -> EnvironmentProvider:
 
 func _create_kids_bedroom_environment() -> EnvironmentProvider:
 	return KidsBedroomEnvironment.new()
+
+
+func _create_backyard_environment() -> EnvironmentProvider:
+	return BackyardEnvironment.new()
+

@@ -5,6 +5,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_presets_and_defaults(assert_fn)
 	_test_determinism_across_styles(assert_fn)
 	_test_canonical_style_invariants(assert_fn)
+	_test_slide_run_and_water_chute_invariants(assert_fn)
 	_test_marathon_elevation_and_widths(assert_fn)
 	_test_endless_topology_routing(assert_fn)
 	_test_circuit_styles_lengths_and_multilap(assert_fn)
@@ -24,7 +25,7 @@ func run_tests(assert_fn: Callable) -> void:
 
 func _test_presets_and_defaults(assert_fn: Callable) -> void:
 	var presets := TrackPresets.get_course_presets()
-	assert_fn.call(presets.size() == 6, "TrackPresets exposes 6 canonical styles (got %d)" % presets.size())
+	assert_fn.call(presets.size() == 7, "TrackPresets exposes 7 canonical styles (got %d)" % presets.size())
 
 	var custom_defaults := TrackPresets.get_fallback_custom_track()
 	assert_fn.call(custom_defaults.slopes == 6, "CustomTrackData default slopes == 6")
@@ -35,6 +36,7 @@ func _test_presets_and_defaults(assert_fn: Callable) -> void:
 	assert_fn.call(TrackPresets.normalize_style_id("flow") == "flow", "Canonical style ID 'flow' preserved")
 	assert_fn.call(TrackPresets.normalize_style_id("twisty") == "twisty", "Canonical style ID 'twisty' preserved")
 	assert_fn.call(TrackPresets.normalize_style_id("highway") == "highway", "Canonical style ID 'highway' preserved")
+	assert_fn.call(TrackPresets.normalize_style_id("slide-run") == "slide-run", "Canonical style ID 'slide-run' preserved")
 	assert_fn.call(TrackPresets.normalize_style_id("unknown-style") == "mixed", "Unknown style falls back to mixed")
 
 
@@ -88,6 +90,52 @@ func _test_canonical_style_invariants(assert_fn: Callable) -> void:
 			highway_has_floor = true
 			break
 	assert_fn.call(not highway_has_floor, "highway uses pure natural momentum without mid-course stunt floors")
+
+
+func _test_slide_run_and_water_chute_invariants(assert_fn: Callable) -> void:
+	var seeds: Array[int] = [101, 229183, 517331, 90210]
+	for seed_val in seeds:
+		var sr := TrackGenerator.generate_course("slide-run", null, 4.2, seed_val)
+		assert_fn.call(sr.loop_count == 0, "slide-run (seed %d) has 0 loops" % seed_val)
+		assert_fn.call(sr.jump_count == 0, "slide-run (seed %d) has 0 gap jumps" % seed_val)
+		assert_fn.call(sr.samples[0].pos.y > sr.samples[sr.samples.size() - 1].pos.y, "slide-run (seed %d) descends downhill" % seed_val)
+
+		# Water Chute suppresses loops, gaps, and hazards even on mixed + explicit loop request
+		var wc := TrackGenerator.generate_course(
+			"mixed", null, 4.2, seed_val, 3, "", "", "", "", null, "sprint", null,
+			160.0, 220.0, "downhill", "water-chute", 0.55, 0.72
+		)
+		assert_fn.call(wc.track_type_id == "water-chute", "water-chute preserves track_type_id")
+		assert_fn.call(wc.loop_count == 0, "water-chute suppresses loops even when explicitly requested")
+		assert_fn.call(wc.jump_count == 0, "water-chute suppresses gap jumps")
+		assert_fn.call(wc.hazards.is_empty(), "water-chute suppresses hazards")
+
+	# Inner-trough width clamp >= carWidthMeters * 2.1 for half-pipe / water-chute across micro..giant cars
+	for cw in [0.48, 0.72, 1.15, 1.55]:
+		var chute := TrackGenerator.generate_course(
+			"slide-run", null, 1.4, 777, 0, "", "", "", "", null, "sprint", null,
+			140.0, 180.0, "downhill", "water-chute", 0.55, cw
+		)
+		var expected_min_w: float = maxf(1.4, cw * TrackGeometry.HALF_PIPE_MIN_WIDTH_FACTOR)
+		assert_fn.call(
+			chute.track_width_meters >= expected_min_w - 1e-4,
+			"water-chute inner width (%.2fm) >= max(1.4, %.2f * 2.1 = %.2fm)" % [chute.track_width_meters, cw, expected_min_w]
+		)
+
+	# Routed backyard + slide-run + water-chute stays direct & downhill without sky-high loops
+	var by_bp := BackyardBlueprint.create()
+	var chute_endcap := FinaleTypes.FinaleEndcapSpec.new()
+	chute_endcap.endcap_kind = FinaleTypes.ENDCAP_CHUTE
+	var by_course := TrackGenerator.generate_course(
+		"slide-run", null, 1.4, 202607, 0, "", "", "", "", by_bp, "sprint", chute_endcap,
+		120.0, 240.0, "downhill", "water-chute", 0.55, 0.72, "water-splash"
+	)
+	var by_max_y: float = -INF
+	for smp in by_course.samples:
+		by_max_y = maxf(by_max_y, smp.pos.y)
+	assert_fn.call(by_course.samples[0].pos.y > by_course.samples[by_course.samples.size() - 1].pos.y, "Backyard slide-run descends from wooden deck to patio tank")
+	assert_fn.call(by_max_y <= by_course.samples[0].pos.y + 1.5, "Backyard short slide-run never climbs into sky-high rings (max_y=%.2f, start_y=%.2f)" % [by_max_y, by_course.samples[0].pos.y])
+	assert_fn.call(by_course.hazards.is_empty(), "Backyard water-chute has 0 hazards")
 
 
 func _test_marathon_elevation_and_widths(assert_fn: Callable) -> void:

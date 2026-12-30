@@ -500,12 +500,29 @@ static func _get_dispatcher() -> _SegmentDispatcher:
 	return _seg_dispatcher
 
 
+const HALF_PIPE_MIN_WIDTH_FACTOR: float = 2.1
+
+
 static func clamp_track_width(width_meters: float = 9.8) -> float:
 	return clampf(width_meters, SceneCatalogLoader.MIN_TRACK_WIDTH_M, SceneCatalogLoader.MAX_TRACK_WIDTH_M)
 
 
 static func clamp_car_width(car_width_meters: float = BASE_CAR_WIDTH_M) -> float:
 	return clampf(car_width_meters, SceneCatalogLoader.MIN_CAR_WIDTH_M, SceneCatalogLoader.MAX_CAR_WIDTH_M)
+
+
+## Enforces runtime inner-trough width >= car_width_meters * 2.1 for half-pipe / water-chute
+## tracks so micro..giant cars never clip curved side rims.
+static func effective_track_width(
+	width_meters: float,
+	car_width_meters: float = BASE_CAR_WIDTH_M,
+	track_meta: SceneCatalogLoader.TrackTypeMeta = null
+) -> float:
+	var w: float = clamp_track_width(width_meters)
+	if track_meta != null and (track_meta.cross_section == "half-pipe" or track_meta.id == "water-chute"):
+		var car_w: float = clamp_car_width(car_width_meters)
+		w = clamp_track_width(maxf(w, car_w * HALF_PIPE_MIN_WIDTH_FACTOR))
+	return w
 
 
 static func car_scale_for_width(car_width_meters: float = BASE_CAR_WIDTH_M) -> float:

@@ -30,11 +30,11 @@ static func build_circuit(
 	finale_id: String = ""
 ) -> SimTypes.TrackCourseData:
 	var bp := blueprint if blueprint != null else OverSeaBlueprint.create()
-	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
-	var half_width: float = width_m * 0.5
 	var car_w_m: float = TrackGeometry.clamp_car_width(car_width_meters)
 	var cat := SceneCatalogLoader.load_catalog()
 	var track_meta: SceneCatalogLoader.TrackTypeMeta = cat.get_track_type(track_type_id) if cat != null else null
+	var width_m: float = TrackGeometry.effective_track_width(width_meters, car_w_m, track_meta)
+	var half_width: float = width_m * 0.5
 	var eff_track_type_id: String = track_meta.id if track_meta != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
 	var eff_rail_h: float = clampf(
 		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.36),

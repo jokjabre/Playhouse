@@ -81,6 +81,7 @@ class _GenDispatcher extends RefCounted:
 			"flow": Callable(self, "_weights_flow"),
 			"twisty": Callable(self, "_weights_twisty"),
 			"highway": Callable(self, "_weights_highway"),
+			"slide-run": Callable(self, "_weights_slide_run"),
 		}
 		feature_handlers = {
 			"steep-plunge": Callable(self, "_feat_steep_plunge"),
@@ -221,6 +222,19 @@ class _GenDispatcher extends RefCounted:
 		ctx.weights[8] = 0.0
 		ctx.weights[9] = 2.8
 
+	func _weights_slide_run(ctx: _GenContext) -> void:
+		# Slide Run: fast downhill plunge & straights, gentle sweeps & mild undulations — 0 loops/gaps/helixes/chicanes.
+		ctx.weights[0] = 3.2
+		ctx.weights[1] = 2.6
+		ctx.weights[2] = 0.65
+		ctx.weights[3] = 0.0
+		ctx.weights[4] = 0.0
+		ctx.weights[5] = 0.85
+		ctx.weights[6] = 0.0
+		ctx.weights[7] = 0.0
+		ctx.weights[8] = 0.0
+		ctx.weights[9] = 2.4
+
 	func append_feature(feature_id: String, ctx: _GenContext) -> void:
 		if not feature_handlers.has(feature_id):
 			return
@@ -254,6 +268,14 @@ class _GenDispatcher extends RefCounted:
 
 	func _feat_camelback_hills(ctx: _GenContext) -> void:
 		var r := ctx.rng
+		if ctx.style == "slide-run":
+			# Mild undulating downhill ripples that keep water momentum flowing forward.
+			var ripples: int = 1 + (1 if r.next_float() < 0.45 else 0)
+			for _rh in range(ripples):
+				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(10.0 + r.next_float() * 4.0, -(3.4 + r.next_float() * 1.8)))
+				ctx.push_seg(TrackGeometry.SegmentDef.make_straight(8.0 + r.next_float() * 3.0, 0.45 + r.next_float() * 0.55))
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(14.0 + r.next_float() * 5.0, -(4.8 + r.next_float() * 2.2)))
+			return
 		var hills: int = (
 			2 + int(floor(r.next_float() * 2.0))
 			if ctx.style == "hill-jumps"
@@ -321,15 +343,15 @@ class _GenDispatcher extends RefCounted:
 			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad_tw, ang_tw, drop_tw, bank_tw))
 			return
 
-		if ctx.style == "highway":
-			# Gentle wide high-speed sweeper
+		if ctx.style == "highway" or ctx.style == "slide-run":
+			# Gentle wide downhill sweeper
 			var ang_hw: float = TrackGeometry.clamp_turn_angle_for_heading(
-				ctx.yaw_deg, turn_dir, 20.0 + float(round(r.next_float() * 28.0))
+				ctx.yaw_deg, turn_dir, (18.0 + float(round(r.next_float() * 18.0))) if ctx.style == "slide-run" else (20.0 + float(round(r.next_float() * 28.0)))
 			)
 			if absf(ang_hw) < 1.0:
 				return
-			var rad_hw: float = 38.0 + r.next_float() * 26.0
-			var drop_hw: float = -(2.4 + r.next_float() * 2.0)
+			var rad_hw: float = (30.0 + r.next_float() * 18.0) if ctx.style == "slide-run" else (38.0 + r.next_float() * 26.0)
+			var drop_hw: float = -(3.6 + r.next_float() * 2.4) if ctx.style == "slide-run" else -(2.4 + r.next_float() * 2.0)
 			var bank_hw: float = 12.0 + float(round(r.next_float() * 8.0))
 			ctx.push_seg(TrackGeometry.SegmentDef.make_turn(rad_hw, ang_hw, drop_hw, bank_hw))
 			return
@@ -470,7 +492,7 @@ static func _compute_seed_loop_appetite(
 			return 0
 		var scaled: float = (float(custom_cfg.loops) / 10.0) * maxf(2.0, target_length / 85.0)
 		return clampi(int(round(scaled)), 1, 8)
-	if style in ["hill-jumps", "flow", "twisty", "highway"]:
+	if TrackPresets.is_loop_free_style(style):
 		return 0
 	if style == "stunts":
 		var bonus: int = 1 if target_length >= 600.0 else 0
@@ -493,6 +515,10 @@ static func _append_opening_drop(ctx: _GenContext, width_meters: float) -> float
 	ctx.push_seg(TrackGeometry.SegmentDef.make_straight(launch_pad_length, pad_dy))
 
 	var r := ctx.rng
+	if ctx.style == "slide-run":
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(18.0 + r.next_float() * 8.0, -(7.2 + r.next_float() * 3.6)))
+		return start_gate_s
+
 	if ctx.style == "highway":
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(22.0 + r.next_float() * 12.0, -(5.5 + r.next_float() * 3.5)))
 		return start_gate_s
@@ -598,10 +624,10 @@ static func generate_course(
 	car_width_meters: float = TrackGeometry.BASE_CAR_WIDTH_M,
 	finale_id: String = ""
 ) -> SimTypes.TrackCourseData:
-	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
 	var car_w_m: float = TrackGeometry.clamp_car_width(car_width_meters)
 	var cat := SceneCatalogLoader.load_catalog()
 	var track_meta: SceneCatalogLoader.TrackTypeMeta = cat.get_track_type(track_type_id) if cat != null else null
+	var width_m: float = TrackGeometry.effective_track_width(width_meters, car_w_m, track_meta)
 	var eff_track_type_id: String = track_meta.id if track_meta != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
 	var eff_rail_h: float = clampf(
 		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.36),
@@ -648,7 +674,7 @@ static func generate_course(
 	var approx_len: float = _compute_target_length(style, custom_cfg, DeterministicRng.new(p_seed), 0, min_length, max_length)
 	var seed_loop_appetite: int = _compute_seed_loop_appetite(style, custom_cfg, rng, approx_len)
 	var target_loop_budget: int = exact_loop_target if exact_loop_target >= 0 else seed_loop_appetite
-	if style in ["hill-jumps", "flow", "twisty", "highway"] and exact_loop_target < 0:
+	if TrackPresets.is_loop_free_style(style) and exact_loop_target < 0:
 		target_loop_budget = 0
 	if not supports_loops:
 		target_loop_budget = 0

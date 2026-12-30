@@ -734,7 +734,10 @@ func _hydrate_declarative_event_bricks(
 		start_state_mode = "standing"
 	var cruise_speed: float = float(cfg.get("rollingSpeed", start_state_parsed["param"] if start_state_mode == "rolling" else 14.0))
 	var drop_height: float = float(cfg.get("dropHeight", start_state_parsed["param"] if start_state_mode == "drop-in" else 2.6))
-	if placement_mode != "centered-grid" or start_state_mode != "standing":
+	if show_mode:
+		if active_rule_set is BuiltinRuleSets.ShowRuleSet:
+			(active_rule_set as BuiltinRuleSets.ShowRuleSet).bind_context(_rule_ctx)
+	elif placement_mode != "centered-grid" or start_state_mode != "standing":
 		StartingGrid.apply_formation_and_start_state(
 			racers,
 			course,
@@ -2336,9 +2339,9 @@ func _step_active_simulation(frame_dt: float) -> void:
 		confetti_requested.emit(confetti_pos)
 
 	if _finale_runtime_ctx.should_advance_show_car:
-		_rule_ctx.show_active_index = mini(
-			_rule_ctx.show_active_index + 1,
-			maxi(0, racers.size() - 1)
+		_rule_ctx.show_active_index = BuiltinRuleSets.ShowRuleSet.find_next_waiting_index(
+			racers,
+			_rule_ctx.show_active_index
 		)
 		_rule_ctx.show_car_elapsed = 0.0
 		_rule_ctx.show_panning_to_next = true
@@ -2348,6 +2351,12 @@ func _step_active_simulation(frame_dt: float) -> void:
 			var next_car: SimTypes.RacerStateData = racers[_rule_ctx.show_active_index]
 			_rule_ctx.active_show_car = next_car
 			_rule_ctx.focus_car = next_car
+		if active_rule_set is BuiltinRuleSets.ShowRuleSet:
+			var prev_dt: float = _rule_ctx.dt
+			_rule_ctx.dt = 0.0
+			active_rule_set.step_pacing(_rule_ctx)
+			_rule_ctx.dt = prev_dt
+			FixedStep.capture_racer_poses_into(racers, fixed_step.prev_poses_buf)
 
 	if _pending_round_advance:
 		_post_finale_hold_remaining -= maxf(0.0, frame_dt)

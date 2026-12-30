@@ -13,6 +13,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_over_sea_endless_atmosphere(assert_fn)
 	_test_scene_catalog_and_variety_rotation(assert_fn)
 	_test_kids_bedroom_environment_and_occlusion(assert_fn)
+	_test_backyard_environment_and_lighting(assert_fn)
 	_test_combinatorial_world_matrix(assert_fn)
 
 
@@ -343,6 +344,71 @@ func _test_kids_bedroom_environment_and_occlusion(assert_fn: Callable) -> void:
 	var switched: bool = director.set_scene_combo({"stageId": "kids-bedroom"})
 	assert_fn.call(switched and director.active_scene.stage_id == "kids-bedroom", "set_scene_combo(kids-bedroom) from endless switches stage to kids-bedroom")
 	assert_fn.call(director.active_scene.event_id == "race", "set_scene_combo(kids-bedroom) from endless coerces event to race (got %s)" % director.active_scene.event_id)
+
+
+func _test_backyard_environment_and_lighting(assert_fn: Callable) -> void:
+	var env_reg := EnvironmentRegistry.new()
+	assert_fn.call(env_reg.has_provider("backyard"), "EnvironmentRegistry registers backyard")
+	var env := env_reg.create_provider("backyard")
+	assert_fn.call(env is BackyardEnvironment, "EnvironmentRegistry instantiates BackyardEnvironment")
+	var by_env := env as BackyardEnvironment
+
+	var bp := by_env.get_blueprint()
+	assert_fn.call(bp != null and bp.location_id == "backyard", "BackyardEnvironment.get_blueprint returns BackyardBlueprint")
+	assert_fn.call(not by_env.requires_3d_physics(), "BackyardEnvironment.requires_3d_physics defaults to false")
+
+	by_env.setup_environment(null, "night", null)
+	var expected_nodes := [
+		"BackyardLawnGround",
+		"BackyardStonePavers",
+		"BackyardWoodenDeck",
+		"BackyardMasonryStacks",
+		"BackyardFenceSlats",
+		"BackyardFenceFrame",
+		"BackyardGardenHedges",
+		"BackyardPlanters",
+		"BackyardClutter",
+		"BackyardStringLights",
+		"BackyardPatioLamp",
+		"BackyardDeckLamp",
+		"BackyardSkyClouds",
+	]
+	for node_name in expected_nodes:
+		assert_fn.call(by_env.get_node_or_null(node_name) != null, "BackyardEnvironment builds %s" % node_name)
+
+	# Repeated props must be batched via MultiMeshInstance3D
+	for mmi_name in ["BackyardStonePavers", "BackyardFenceSlats", "BackyardGardenHedges", "BackyardClutter", "BackyardSkyClouds"]:
+		var mmi := by_env.get_node_or_null(mmi_name) as MultiMeshInstance3D
+		assert_fn.call(mmi != null and mmi.multimesh != null and mmi.multimesh.instance_count > 0, "BackyardEnvironment batches %s via MultiMeshInstance3D" % mmi_name)
+
+	# Lighting presets: string lights & warm yard lamps active in night and sunset, hidden in day
+	var string_lights := by_env.get_node_or_null("BackyardStringLights") as Node3D
+	var patio_lamp := by_env.get_node_or_null("BackyardPatioLamp") as OmniLight3D
+	var deck_lamp := by_env.get_node_or_null("BackyardDeckLamp") as OmniLight3D
+	assert_fn.call(string_lights.visible and patio_lamp.visible and deck_lamp.visible, "Backyard night lighting enables patio/deck lamps and string lights")
+
+	by_env.apply_lighting("sunset", null)
+	assert_fn.call(string_lights.visible and patio_lamp.visible and deck_lamp.visible, "Backyard sunset lighting enables warm patio/deck lamps and string lights")
+
+	by_env.apply_lighting("day", null)
+	assert_fn.call(not string_lights.visible and not patio_lamp.visible and not deck_lamp.visible, "Backyard day lighting hides night/sunset string lights and lamps")
+
+	# Detail tiers via PropBatchHelper
+	var clutter := by_env.get_node_or_null("BackyardClutter") as MultiMeshInstance3D
+	var planters := by_env.get_node_or_null("BackyardPlanters") as Node3D
+	var clouds := by_env.get_node_or_null("BackyardSkyClouds") as MultiMeshInstance3D
+	by_env.set_detail_tier(PropBatchHelper.DETAIL_LOW)
+	assert_fn.call(not clutter.visible and clutter.multimesh.visible_instance_count == 0 and not planters.visible and not clouds.visible, "Backyard DETAIL_LOW hides clutter and tier1 props")
+	by_env.set_detail_tier(PropBatchHelper.DETAIL_HIGH)
+	assert_fn.call(clutter.visible and clutter.multimesh.visible_instance_count == -1 and planters.visible and clouds.visible, "Backyard DETAIL_HIGH restores clutter and tier1 props")
+
+	# Per-frame update runs cleanly with zero errors and keeps clouds centered on camera XZ
+	by_env.update_environment(0.016, Vector3(24.0, 6.0, -10.0))
+	assert_fn.call(clouds.position.is_equal_approx(Vector3(24.0, 0.0, -10.0)), "Backyard update_environment tracks camera XZ on SkyClouds")
+
+	by_env.teardown_environment()
+	assert_fn.call(by_env.get_node_or_null("BackyardWoodenDeck") == null, "BackyardEnvironment cleans up children on teardown")
+	by_env.free()
 
 
 func _test_combinatorial_world_matrix(assert_fn: Callable) -> void:

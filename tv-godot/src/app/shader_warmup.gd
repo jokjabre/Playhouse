@@ -133,6 +133,19 @@ func start(camera: Camera3D) -> void:
 	track_prop_lit_mat.shader = TrackMaterials.TRACK_PROP_OPAQUE_LIT_SHADER
 	_add_warmup_mesh(root, tiny_quad, track_prop_lit_mat)
 
+	var chute_solid_mat := ShaderMaterial.new()
+	chute_solid_mat.shader = WaterChuteTrackProvider.WATER_CHUTE_SOLID_SHADER
+	_add_warmup_mesh(root, tiny_quad, chute_solid_mat)
+
+	var chute_clear_mat := ShaderMaterial.new()
+	chute_clear_mat.shader = WaterChuteTrackProvider.WATER_CHUTE_CLEAR_SHADER
+	_add_warmup_mesh(root, tiny_quad, chute_clear_mat)
+
+	var chute_flow_mat := ShaderMaterial.new()
+	chute_flow_mat.shader = WaterChuteTrackProvider.WATER_CHUTE_FLOW_SHADER
+	_add_warmup_mesh(root, tiny_quad, chute_flow_mat)
+	_add_warmup_multimesh(root, tiny_quad, chute_flow_mat, false, false)
+
 	# Warm up core StandardMaterial3D PSO permutations (opaque vertex-color props/hardware,
 	# transparent foam/shadow, additive flame, and unshaded vertex-color particles).
 	var opaque_vcol_mm_mat := StandardMaterial3D.new()

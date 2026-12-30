@@ -264,6 +264,7 @@ var _elapsed: float = 0.0
 var _last_sim_time: float = 0.0
 var _cached_prop_hw: float = -1.0
 var _cached_open_water: bool = false
+var _cached_support_style: String = ""
 var _quality_profile: RenderQualityProfile = null
 var _prevent_fall_off_track: bool = true
 var _fence_opaque_mode: bool = false
@@ -744,11 +745,13 @@ func _rebuild_prop_layers(course: SimTypes.TrackCourseData) -> void:
 
 	_cached_prop_hw = course.track_half_width
 	_cached_open_water = _blueprint != null and _blueprint.has_capability("open-water")
+	_cached_support_style = _blueprint.support_style if _blueprint != null else ""
 
 
 func _ensure_scene_nodes(course: SimTypes.TrackCourseData, provider_changed: bool) -> void:
 	var hw: float = course.track_half_width
 	var is_open_water: bool = _blueprint != null and _blueprint.has_capability("open-water")
+	var support_style: String = _blueprint.support_style if _blueprint != null else ""
 	if _chunks_root == null:
 		_chunks_root = Node3D.new()
 		_chunks_root.name = "Chunks"
@@ -787,7 +790,7 @@ func _ensure_scene_nodes(course: SimTypes.TrackCourseData, provider_changed: boo
 		_rebuild_prop_layers(course)
 		return
 
-	if provider_changed or absf(hw - _cached_prop_hw) > 1e-4 or is_open_water != _cached_open_water:
+	if provider_changed or absf(hw - _cached_prop_hw) > 1e-4 or is_open_water != _cached_open_water or support_style != _cached_support_style:
 		_rebuild_prop_layers(course)
 
 

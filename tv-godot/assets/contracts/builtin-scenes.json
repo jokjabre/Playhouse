@@ -585,6 +585,163 @@
         "badgeLabel": "SHOW",
         "icon": "photoshoot-stop"
       }
+    },
+    {
+      "schemaVersion": 6,
+      "id": "builtin-backyard-slide",
+      "name": "Backyard Water Slide",
+      "description": "Sunny backyard water chute where 10 randomized cars drop one-by-one into a clear bubble tank.",
+      "builtIn": true,
+      "stage": {
+        "id": "backyard",
+        "lighting": "day"
+      },
+      "track": {
+        "id": "water-chute",
+        "style": "slide-run",
+        "length": "short",
+        "width": "single",
+        "elevation": "downhill",
+        "trackConfig": {
+          "surfaceMode": "hybrid-clear",
+          "clearEndRatio": 0.3,
+          "chuteColor": "#262B31"
+        }
+      },
+      "event": {
+        "id": "show",
+        "ruleConfig": {
+          "staggeredSolo": true,
+          "packCatchUp": false,
+          "staging": "side-lineup",
+          "startState": "drop-in",
+          "launchTrigger": "auto"
+        }
+      },
+      "finale": {
+        "id": "water-splash",
+        "finaleConfig": {}
+      },
+      "toyBox": {
+        "fleetId": "custom",
+        "carCount": 10,
+        "carSize": "classic",
+        "soundPackId": "plastic-toy",
+        "physicsProfileId": "classic",
+        "lookThemeId": "bright-toybox",
+        "cameraMode": "auto",
+        "sirenMode": "off",
+        "emergencyLightsEnabled": false,
+        "simSpeed": 1.0,
+        "customFleetSlots": [
+          {
+            "name": "Slide Racer 01",
+            "chassis": "twin-mill",
+            "paintHex": "#D91E36",
+            "accentHex": "#FFFFFF",
+            "livery": "flames",
+            "wheels": "redline",
+            "emergencyGear": "none",
+            "randomFields": ["chassis", "paint", "accent", "livery", "wheels"]
+          },
+          {
+            "name": "Slide Racer 02",
+            "chassis": "apex-proto",
+            "paintHex": "#0E72ED",
+            "accentHex": "#FACC15",
+            "livery": "rally-stripes",
+            "wheels": "aero-disc",
+            "emergencyGear": "none",
+            "randomFields": ["chassis", "paint", "accent", "livery", "wheels"]
+          },
+          {
+            "name": "Slide Racer 03",
+            "chassis": "baja-gt",
+            "paintHex": "#FACC15",
+            "accentHex": "#1E293B",
+            "livery": "checkered",
+            "wheels": "gold-mesh",
+            "emergencyGear": "none",
+            "randomFields": ["chassis", "paint", "accent", "livery", "wheels"]
+          },
+          {
+            "name": "Slide Racer 04",
+            "chassis": "viviva-auto",
+            "paintHex": "#52B814",
+            "accentHex": "#F8FAFC",
+            "livery": "clean",
+            "wheels": "toy-6spoke",
+            "emergencyGear": "none",
+            "randomFields": ["chassis", "paint", "accent", "livery", "wheels"]
+          },
+          {
+            "name": "Slide Racer 05",
+            "chassis": "twin-mill",
+            "paintHex": "#F95316",
+            "accentHex": "#FFF1D0",
+            "livery": "flames",
+            "wheels": "chrome-5spoke",
+            "emergencyGear": "none",
+            "randomFields": ["chassis", "paint", "accent", "livery", "wheels"]
+          },
+          {
+            "name": "Slide Racer 06",
+            "chassis": "apex-proto",
+            "paintHex": "#9333EA",
+            "accentHex": "#FDE047",
+            "livery": "rally-stripes",
+            "wheels": "gold-mesh",
+            "emergencyGear": "none",
+            "randomFields": ["chassis", "paint", "accent", "livery", "wheels"]
+          },
+          {
+            "name": "Slide Racer 07",
+            "chassis": "baja-gt",
+            "paintHex": "#06B6D4",
+            "accentHex": "#FFFFFF",
+            "livery": "clean",
+            "wheels": "aero-disc",
+            "emergencyGear": "none",
+            "randomFields": ["chassis", "paint", "accent", "livery", "wheels"]
+          },
+          {
+            "name": "Slide Racer 08",
+            "chassis": "viviva-auto",
+            "paintHex": "#EC4899",
+            "accentHex": "#FEF08A",
+            "livery": "checkered",
+            "wheels": "redline",
+            "emergencyGear": "none",
+            "randomFields": ["chassis", "paint", "accent", "livery", "wheels"]
+          },
+          {
+            "name": "Slide Racer 09",
+            "chassis": "twin-mill",
+            "paintHex": "#10B981",
+            "accentHex": "#FFFFFF",
+            "livery": "flames",
+            "wheels": "chrome-5spoke",
+            "emergencyGear": "none",
+            "randomFields": ["chassis", "paint", "accent", "livery", "wheels"]
+          },
+          {
+            "name": "Slide Racer 10",
+            "chassis": "apex-proto",
+            "paintHex": "#CBD5E1",
+            "accentHex": "#E11D48",
+            "livery": "rally-stripes",
+            "wheels": "toy-6spoke",
+            "emergencyGear": "none",
+            "randomFields": ["chassis", "paint", "accent", "livery", "wheels"]
+          }
+        ]
+      },
+      "tags": ["day", "backyard", "water", "chill", "show"],
+      "thumbnailHint": {
+        "accentHex": "#0EA5E9",
+        "badgeLabel": "WATER SLIDE",
+        "icon": "water-splash"
+      }
     }
   ]
 }

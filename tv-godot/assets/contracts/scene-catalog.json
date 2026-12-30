@@ -135,6 +135,25 @@
         "loop-crane": 0.65
       },
       "tags": ["indoor", "bedroom", "enclosed", "aperture-lit", "cozy", "toy-scale"]
+    },
+    {
+      "id": "backyard",
+      "name": "Backyard",
+      "category": "open",
+      "capabilities": ["sky-open", "outdoor"],
+      "defaultLighting": "day",
+      "allowedTopologies": ["sprint", "circuit"],
+      "allowedElevations": ["downhill", "rolling", "flat"],
+      "maxWidth": "wide",
+      "recommendedFinales": ["water-splash", "photoshoot-stop", "none"],
+      "autoCameraBias": {
+        "tv": 1.1,
+        "flyby": 1.2,
+        "chase": 1.0,
+        "orbit": 0.9,
+        "loop-crane": 0.7
+      },
+      "tags": ["outdoor", "backyard", "garden", "patio", "sunny", "toy-scale"]
     }
   ],
   "trackTypes": [
@@ -177,6 +196,61 @@
           "default": 0.42
         },
         { "key": "trackColor", "label": "Track Color", "type": "color", "default": "#E87A3E" }
+      ]
+    },
+    {
+      "id": "water-chute",
+      "name": "Water Chute",
+      "subtitle": "Curved water trough with a clear transparent wet slide stretch",
+      "badge": "Water Slide",
+      "traits": [
+        "supports-jumps",
+        "supports-clear",
+        "supports-tinting",
+        "water-flow",
+        "clear-end-section"
+      ],
+      "supportedHazards": [],
+      "allowedTopologies": ["sprint", "endless"],
+      "allowedTrackStyles": "not [stunts]",
+      "allowedWidths": "single..medium",
+      "allowedElevations": ["downhill", "rolling"],
+      "maxBankDeg": 45,
+      "crossSection": "half-pipe",
+      "defaultRailHeightMeters": 0.55,
+      "ceilingHeightMeters": 0.0,
+      "autoCameraBias": {
+        "tv": 1.15,
+        "flyby": 1.25,
+        "under-track": 1.8
+      },
+      "defaultTrackConfig": {
+        "surfaceMode": "hybrid-clear",
+        "clearEndRatio": 0.3,
+        "chuteColor": "#262B31"
+      },
+      "tunables": [
+        {
+          "key": "surfaceMode",
+          "label": "Surface Style",
+          "type": "enum",
+          "options": ["hybrid-clear", "full-clear", "full-solid"],
+          "default": "hybrid-clear"
+        },
+        {
+          "key": "clearEndRatio",
+          "label": "Clear Section",
+          "type": "float",
+          "min": 0.15,
+          "max": 0.55,
+          "default": 0.3
+        },
+        {
+          "key": "chuteColor",
+          "label": "Chute Color",
+          "type": "color",
+          "default": "#262B31"
+        }
       ]
     }
   ],
@@ -291,6 +365,21 @@
         "front": 1.2,
         "flyby": 0.75,
         "orbit": 1.3,
+        "loop-crane": 0.0
+      }
+    },
+    {
+      "id": "slide-run",
+      "name": "Slide Run",
+      "subtitle": "Fast downhill slide with gentle sweeps — no loops or gaps",
+      "badge": "Slide",
+      "traits": ["continuous-road", "high-speed"],
+      "autoCameraBias": {
+        "tv": 1.15,
+        "flyby": 1.3,
+        "chase": 0.9,
+        "front": 0.85,
+        "orbit": 0.75,
         "loop-crane": 0.0
       }
     }
@@ -411,7 +500,8 @@
       "hud": ["standard"],
       "defaultRuleConfig": {
         "staggeredSolo": true,
-        "packCatchUp": false
+        "packCatchUp": false,
+        "launchTrigger": "auto"
       },
       "tunables": [
         { "key": "packCatchUp", "label": "Pack Catch-Up", "type": "bool", "default": false }
@@ -1720,9 +1810,9 @@
       "newBrick": "NEW: <id> — <1-line behavior> for a brick not yet in this catalog"
     },
     "ruleBricks": {
-      "placement": ["centered-grid", "single-file", "split-rows", "head-start(m)"],
+      "placement": ["centered-grid", "single-file", "split-rows", "head-start(m)", "side-lineup"],
       "startState": ["standing", "rolling", "drop-in"],
-      "takeoff": ["simultaneous", "one-by-one", "staggered(sec)", "waves(sec)"],
+      "takeoff": ["simultaneous", "one-by-one", "staggered(sec)", "waves(sec)", "launch-trigger(auto|manual)"],
       "aiBehaviors": ["neutral", "overtaker", "pursuer", "evader", "drifter", "aggressive"],
       "physicsModifiers": ["standard", "no-rubber-band", "drift-slip", "high-grip", "heavy-impact", "speed-scale(x)", "loose-edges"],
       "boundaries": ["inherit", "walled", "open-edges"],
@@ -1734,7 +1824,7 @@
       "roundEnds": ["all-done", "first-finishes", "last-standing", "group-resolved(group)", "timer-expires", "never"],
       "scoring": ["race-order", "survival-order", "score(drift|airtime|takedowns|top-speed)", "group-outcome"],
       "cameraFocus": ["pack-or-player", "active-solo", "chase-pair", "bubble-last", "action-leader"],
-      "directorShots": ["tv", "chase", "front", "flyby", "orbit", "loop-crane"],
+      "directorShots": ["tv", "chase", "front", "flyby", "orbit", "loop-crane", "under-track", "finale-side"],
       "manualDrive": ["supported", "spectate-only"],
       "hud": ["standard", "lap-counter", "countdown", "score-feed", "group-status"]
     },

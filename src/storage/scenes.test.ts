@@ -459,6 +459,64 @@ test('kids-bedroom stage capabilities, event/width envelope rules, collector-she
   assert.deepEqual(resolvedBedroom.coercions, []);
 });
 
+test('backyard stage, water-chute trackType, slide-run style, and builtin-backyard-slide contract parity', () => {
+  const backyard = getStageMeta('backyard');
+  assert.ok(backyard, 'backyard stage exists in catalog');
+  assert.equal(backyard.category, 'open');
+  assert.ok(backyard.capabilities.includes('sky-open'));
+  assert.ok(backyard.capabilities.includes('outdoor'));
+  assert.equal(resolveFinaleBinding('backyard', 'water-splash'), 'adaptive');
+  assert.equal(isStageAllowedForEvent(backyard, getEventMeta('endless'), SCENE_CATALOG), false);
+  for (const eventId of ['race', 'show', 'circuit', 'pursuit']) {
+    assert.equal(isStageAllowedForEvent(backyard, getEventMeta(eventId), SCENE_CATALOG), true);
+  }
+
+  const chute = SCENE_CATALOG.trackTypes.find((t) => t.id === 'water-chute');
+  assert.ok(chute, 'water-chute trackType exists in catalog');
+  assert.equal(chute.crossSection, 'half-pipe');
+  for (const trait of ['water-flow', 'clear-end-section', 'supports-clear']) {
+    assert.ok(chute.traits.includes(trait), `water-chute missing trait ${trait}`);
+  }
+
+  const slideRun = SCENE_CATALOG.trackStyles.find((s) => s.id === 'slide-run');
+  assert.ok(slideRun, 'slide-run trackStyle exists in catalog');
+  assert.ok(slideRun.traits.includes('continuous-road'));
+  assert.ok(slideRun.traits.includes('high-speed'));
+
+  const chuteCoerced = resolveSceneEnvelope(
+    {
+      stageId: 'backyard',
+      trackTypeId: 'water-chute',
+      eventId: 'race',
+      finaleId: 'water-splash',
+      trackStyleId: 'stunts',
+      carCount: 4,
+      carWidthMeters: 0.72,
+      trackOverrides: { ...SCENE_CATALOG.defaults.track, lengthMeters: 220, elevationProfile: 'flat' },
+      widthMeters: 11.2,
+    },
+    SCENE_CATALOG,
+  );
+  assert.notEqual(chuteCoerced.trackStyleId, 'stunts');
+  assert.ok(chuteCoerced.elevation === 'downhill' || chuteCoerced.elevation === 'rolling');
+  assert.ok(['single', 'narrow', 'medium'].includes(chuteCoerced.widthBucketId));
+
+  const builtin = BUILTIN_SCENES.find((s) => s.id === 'builtin-backyard-slide');
+  assert.ok(builtin, 'builtin-backyard-slide exists in BUILTIN_SCENES');
+  const resolved = resolveScene(builtin);
+  assert.equal(resolved.stage.id, 'backyard');
+  assert.equal(resolved.track.id, 'water-chute');
+  assert.equal(resolved.track.style, 'slide-run');
+  assert.equal(resolved.event.id, 'show');
+  assert.equal(resolved.finale.id, 'water-splash');
+  assert.equal(resolved.event.ruleConfig.staging, 'side-lineup');
+  assert.equal(resolved.event.ruleConfig.startState, 'drop-in');
+  assert.equal(resolved.event.ruleConfig.launchTrigger, 'auto');
+  assert.equal(resolved.carCount, 10);
+  assert.equal(resolved.customFleetSlots.length, 10);
+  assert.deepEqual(resolved.coercions, []);
+});
+
 test('Scene JSON serialize/parse/sanitize round-trips cleanly', () => {
   const original = cloneScene(FACTORY_SCENE);
   original.id = 'custom-roundtrip';

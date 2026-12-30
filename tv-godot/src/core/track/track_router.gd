@@ -50,11 +50,11 @@ static func build_routed_course(
 	elevation_profile: String = "",
 	finale_id: String = ""
 ) -> SimTypes.TrackCourseData:
-	var width_m: float = TrackGeometry.clamp_track_width(width_meters)
-	var half_width: float = width_m * 0.5
 	var car_w_m: float = TrackGeometry.clamp_car_width(car_width_meters)
 	var cat := SceneCatalogLoader.load_catalog()
 	var track_meta: SceneCatalogLoader.TrackTypeMeta = cat.get_track_type(track_type_id) if cat != null else null
+	var width_m: float = TrackGeometry.effective_track_width(width_meters, car_w_m, track_meta)
+	var half_width: float = width_m * 0.5
 	var eff_track_type_id: String = track_meta.id if track_meta != null else SceneCatalogLoader.DEFAULT_TRACK_TYPE_ID
 	var eff_rail_h: float = clampf(
 		rail_height_meters if rail_height_meters > 0.0 else (track_meta.default_rail_height_meters if track_meta != null else 0.36),
@@ -136,7 +136,9 @@ static func build_routed_course(
 				current_pose = lm_exit
 
 		# Add 1-2 deterministic procedural scenic waypoints when room permits to keep seeds varied.
-		var scenic_points := _generate_scenic_waypoints(blueprint, current_pose, finale_pad, half_width, rng, style_id)
+		var scenic_points := _generate_scenic_waypoints(
+			blueprint, current_pose, endcap_plan.approach_pose, half_width, rng, style_id
+		)
 		for sp in scenic_points:
 			_route_pose_to_pose(
 				blueprint, current_pose, sp, half_width, rng, cursor, course.samples, 0
@@ -144,8 +146,14 @@ static func build_routed_course(
 			current_pose = sp
 
 		# Multi-pass vertical indoor routing when a length budget requires longer runs (e.g. Pursuit 440m+).
+		# Keep short downhill slide-run chutes direct and monotonically descending instead of adding high loops.
 		var target_length: float = _compute_target_length(min_length, max_length, rng)
-		if target_length > 0.0:
+		var skip_multipass_for_short_slide: bool = (
+			style_id == "slide-run"
+			and elevation_profile == "downhill"
+			and max_length <= 260.0
+		)
+		if target_length > 0.0 and not skip_multipass_for_short_slide:
 			current_pose = _append_multipass_length_loops(
 				blueprint,
 				current_pose,
@@ -699,13 +707,13 @@ static func _compute_safe_launch_length(
 static func _generate_scenic_waypoints(
 	bp: LocationBlueprint.LocationSpatialBlueprint,
 	from_pose: _Pose,
-	finale_pad: LocationBlueprint.FinalePadSlot,
+	target_pose: _Pose,
 	half_width: float,
 	rng: DeterministicRng,
-	_style_id: String
+	style_id: String
 ) -> Array[_Pose]:
 	var out: Array[_Pose] = []
-	var dist := from_pose.pos.distance_to(finale_pad.entry_pos)
+	var dist := from_pose.pos.distance_to(target_pose.pos)
 	if dist < 24.0:
 		return out
 
@@ -715,8 +723,8 @@ static func _generate_scenic_waypoints(
 	if (max_p.x - min_p.x) < inset * 2.5 or (max_p.z - min_p.z) < inset * 2.5:
 		return out
 
-	var mid := from_pose.pos.lerp(finale_pad.entry_pos, 0.5)
-	var chord := finale_pad.entry_pos - from_pose.pos
+	var mid := from_pose.pos.lerp(target_pose.pos, 0.5)
+	var chord := target_pose.pos - from_pose.pos
 	var perp := Vector3(-chord.z, 0.0, chord.x)
 	if perp.length_squared() < 1e-4:
 		perp = Vector3(0.0, 0.0, 1.0)
@@ -724,18 +732,31 @@ static func _generate_scenic_waypoints(
 		perp = perp.normalized()
 
 	var side_sign: float = 1.0 if rng.next_float() < 0.5 else -1.0
-	var lat_shift: float = side_sign * clampf(dist * (0.14 + rng.next_float() * 0.14), 4.0, 14.0)
-	var elev_span: float = maxf(0.5, minf(8.0, (bp.max_track_y - bp.min_track_y) * 0.35))
+	var lat_shift: float
+	var cand_y: float
+	if style_id == "slide-run":
+		# Gentle sweeping downhill arc that stays monotonically descending between deck & tank approach.
+		lat_shift = side_sign * clampf(dist * (0.08 + rng.next_float() * 0.10), 3.0, 9.5)
+		cand_y = clampf(
+			lerpf(from_pose.pos.y, target_pose.pos.y, 0.52),
+			bp.min_track_y + 0.8,
+			bp.max_track_y - 2.2
+		)
+	else:
+		lat_shift = side_sign * clampf(dist * (0.14 + rng.next_float() * 0.14), 4.0, 14.0)
+		var elev_span: float = maxf(0.5, minf(8.0, (bp.max_track_y - bp.min_track_y) * 0.35))
+		cand_y = clampf(mid.y + (rng.next_float() - 0.35) * elev_span, bp.min_track_y + 0.8, bp.max_track_y - 2.2)
+
 	var candidate_pos := Vector3(
 		mid.x + perp.x * lat_shift,
-		clampf(mid.y + (rng.next_float() - 0.35) * elev_span, bp.min_track_y + 0.8, bp.max_track_y - 2.2),
+		cand_y,
 		mid.z + perp.z * lat_shift
 	)
 	candidate_pos = _clamp_to_safe_point(bp, candidate_pos, half_width)
 	candidate_pos = _nudge_clear_of_obstacles(bp, candidate_pos, half_width)
 
 	if bp.is_point_clear(candidate_pos, half_width, CLEARANCE_HEIGHT_M):
-		var yaw := atan2(finale_pad.entry_pos.z - candidate_pos.z, finale_pad.entry_pos.x - candidate_pos.x)
+		var yaw := atan2(target_pose.pos.z - candidate_pos.z, target_pose.pos.x - candidate_pos.x)
 		out.append(_Pose.make(candidate_pos, yaw))
 	return out
 
