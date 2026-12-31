@@ -238,7 +238,7 @@ static func create_starting_grid(
 	var car_scale: float = TrackGeometry.car_scale_for_width(car_width)
 	var cols: int = clampi(int(floor(track_width / (car_width * SceneCatalogLoader.MIN_CAR_CLEARANCE_FACTOR))), 1, ordered.size())
 	var rows := ceili(float(ordered.size()) / float(cols))
-	var row_spacing: float = 1.55 * car_scale
+	var row_spacing: float = 1.85 * car_scale
 	var start_gate := course.start_gate_s if (course != null and course.start_gate_s > 0.0) else TrackGeometry.default_start_gate_s_for_width(track_width)
 	var max_front_s := maxf(4.5, start_gate - 1.0 * car_scale)
 	var front_s := minf(max_front_s, maxf(4.5, 2.2 + float(rows) * row_spacing))
@@ -358,7 +358,7 @@ static func apply_formation_and_start_state(
 			group_b = group_a.slice(half)
 			group_a = group_a.slice(0, half)
 		var back_s: float = 1.2 * car_scale
-		var row_gap: float = 1.65 * car_scale
+		var row_gap: float = 1.85 * car_scale
 		var gap_between: float = 2.8 * car_scale
 		var cols_b: int = maxi(1, mini(max_cols, maxi(1, group_b.size())))
 		var back_rows: int = ceili(float(group_b.size()) / float(cols_b))

@@ -11,6 +11,19 @@ const WHEEL_HALF_TRACK_X: float = 0.31
 const WHEEL_FRONT_Z: float = 0.41
 const WHEEL_REAR_Z: float = -0.40
 
+const GLB_DEFAULT_VISUAL_SCALE: float = 1.18
+const GLB_VISUAL_SCALE_OVERRIDES: Dictionary = {
+	"apollo-gt": 1.24,
+	"apollo-police": 1.24,
+	"challenger-srt": 1.24,
+	"gallo-99": 1.18,
+	"gallo-police": 1.18,
+	"phoenix-71": 1.16,
+	"phoenix-police": 1.16,
+	"saba-v12": 1.18,
+	"saba-police": 1.18,
+}
+
 const CAR_PAINT_SHADER: Shader = CarMaterials.CAR_PAINT_SHADER
 const CAR_WHEEL_SHADER: Shader = CarMaterials.CAR_WHEEL_SHADER
 const CAR_LIGHTBAR_SHADER: Shader = CarMaterials.CAR_LIGHTBAR_SHADER
@@ -84,6 +97,7 @@ var _racer_wheel_f_y: PackedFloat32Array = PackedFloat32Array()
 var _racer_wheel_r_y: PackedFloat32Array = PackedFloat32Array()
 var _racer_body_y_offset: PackedFloat32Array = PackedFloat32Array()
 var _racer_body_pitch_offset: PackedFloat32Array = PackedFloat32Array()
+var _racer_visual_scale: PackedFloat32Array = PackedFloat32Array()
 var _susp_offsets: PackedFloat32Array = PackedFloat32Array()
 var _susp_pitch: PackedFloat32Array = PackedFloat32Array()
 var _susp_roll: PackedFloat32Array = PackedFloat32Array()
@@ -172,6 +186,14 @@ static func _scale_basis_local(b: Basis, s: Vector3) -> Basis:
 
 static func _scale_flipped_basis_local(b: Basis, s: float) -> Basis:
 	return Basis(-b.x * s, b.y * s, -b.z * s)
+
+
+static func resolve_chassis_visual_scale(chassis_id: String) -> float:
+	if GLB_VISUAL_SCALE_OVERRIDES.has(chassis_id):
+		return float(GLB_VISUAL_SCALE_OVERRIDES[chassis_id])
+	if CarChassisCatalog.GLB_CHASSIS_PATHS.has(chassis_id):
+		return GLB_DEFAULT_VISUAL_SCALE
+	return 1.0
 
 
 static func resolve_wheel_profile(chassis_id: String, wheel_size: String = "stock") -> Dictionary:
@@ -355,6 +377,7 @@ func setup_pack(
 		_racer_wheel_r_y[i] = float(wp["r_y"])
 		_racer_body_y_offset[i] = float(wp["body_y"])
 		_racer_body_pitch_offset[i] = float(wp["body_pitch"])
+		_racer_visual_scale[i] = resolve_chassis_visual_scale(cid)
 		var hl_pair: Array = EmergencyParts.get_headlight_offsets(cid)
 		_racer_hl_y_offset[i] = ((hl_pair[0] as Vector3).y - 0.20) if not hl_pair.is_empty() else 0.0
 		var paint_lin: Color = Color.from_string(custom.paint_hex, Color("#E87A3E")).srgb_to_linear()
@@ -717,7 +740,7 @@ func update_pack(
 
 		_wheel_spins[i] = w_spin
 		var spawn_scale: float = 0.55 + 0.45 * (1.0 - minf(1.0, r.spawn_pop_timer / 0.35)) if r.spawn_pop_timer > 0.0 else 1.0
-		var total_scale: float = spawn_scale * _car_scale
+		var total_scale: float = spawn_scale * _car_scale * _racer_visual_scale[i]
 		_scratch_car_xf.basis = final_basis.scaled(Vector3(total_scale, total_scale, total_scale)) if absf(total_scale - 1.0) > 0.001 else final_basis
 		_scratch_car_xf.origin = pos
 		_car_xforms[i] = _scratch_car_xf
@@ -964,6 +987,7 @@ func _allocate_frame_buffers(count: int) -> void:
 	_racer_wheel_r_y.resize(count)
 	_racer_body_y_offset.resize(count)
 	_racer_body_pitch_offset.resize(count)
+	_racer_visual_scale.resize(count)
 	_susp_offsets.resize(count)
 	_susp_pitch.resize(count)
 	_susp_roll.resize(count)
@@ -990,6 +1014,7 @@ func _allocate_frame_buffers(count: int) -> void:
 		_racer_wheel_r_y[i] = 0.180
 		_racer_body_y_offset[i] = 0.0
 		_racer_body_pitch_offset[i] = 0.0
+		_racer_visual_scale[i] = 1.0
 		_susp_offsets[i] = 0.0
 		_susp_pitch[i] = 0.0
 		_susp_roll[i] = 0.0
