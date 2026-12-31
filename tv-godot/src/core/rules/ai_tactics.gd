@@ -116,6 +116,12 @@ static func compute_input_into(
 		gr.ai_maneuver_timer = maxf(0.0, gr.ai_maneuver_timer - dt)
 	if gr.ai_maneuver_cooldown > 0.0:
 		gr.ai_maneuver_cooldown = maxf(0.0, gr.ai_maneuver_cooldown - dt)
+	if gr.chase_telegraph_timer > 0.0:
+		gr.chase_telegraph_timer = maxf(0.0, gr.chase_telegraph_timer - dt)
+	if gr.chase_escape_boost_timer > 0.0:
+		gr.chase_escape_boost_timer = maxf(0.0, gr.chase_escape_boost_timer - dt)
+	if gr.chase_recovery_grace_timer > 0.0:
+		gr.chase_recovery_grace_timer = maxf(0.0, gr.chase_recovery_grace_timer - dt)
 	if gr.ai_overtake_commit_timer > 0.0:
 		gr.ai_overtake_commit_timer = maxf(0.0, gr.ai_overtake_commit_timer - dt)
 		if gr.ai_overtake_commit_timer <= 0.0:

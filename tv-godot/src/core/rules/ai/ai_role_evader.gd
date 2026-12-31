@@ -48,8 +48,10 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 		return
 
 	# Keep a comfortable margin inside the guardrails so dodging never slams the wall.
+	var wall_bias: float = LabTuning.wall_escape_bias if LabTuning.active else 0.0
 	var mid_lat: float = (bounds.x + bounds.y) * 0.5
-	var wall_pad: float = minf(0.60, maxf(0.0, (bounds.y - bounds.x) * 0.16))
+	var base_pad: float = 0.60 + 0.55 * wall_bias
+	var wall_pad: float = minf(base_pad, maxf(0.0, (bounds.y - bounds.x) * (0.16 + 0.10 * clampf(wall_bias, 0.0, 1.5))))
 	var inner_lo: float = bounds.x + wall_pad
 	var inner_hi: float = bounds.y - wall_pad
 
@@ -67,15 +69,19 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 		var target_l: float = clampf(nearest_pursuer.lateral - desired_gap, inner_lo, inner_hi)
 		desired_lat = minf(racer.lateral, target_l)
 
-	# When pinned near a wall by a cop in the same lane on a wide road, peel smoothly
-	# toward center instead of snapping across the track to the opposite guardrail.
-	var pinned_left: bool = (racer.lateral <= inner_lo + 0.30) and away_sign < 0.0
-	var pinned_right: bool = (racer.lateral >= inner_hi - 0.30) and away_sign > 0.0
-	var cop_same_lane: bool = lat_gap < 0.70
-	if (pinned_left or pinned_right) and cop_same_lane and best_dist < 6.5 and (bounds.y - bounds.x) > 2.4:
+	# Anticipatory juke when the cop telegraphs a lunge alongside.
+	if nearest_pursuer.chase_telegraph_timer > 0.0 and best_dist < 4.5 and (bounds.y - bounds.x) > 2.4:
+		var wide_side: float = 1.0 if (inner_hi - nearest_pursuer.lateral) >= (nearest_pursuer.lateral - inner_lo) else -1.0
+		desired_lat = clampf(nearest_pursuer.lateral + wide_side * 2.4, inner_lo, inner_hi)
+
+	# When pinned near a wall, peel smoothly back toward center track instead of wall-grinding.
+	var pinned_left: bool = (racer.lateral <= inner_lo + 0.35 + 0.30 * wall_bias) and away_sign < 0.0
+	var pinned_right: bool = (racer.lateral >= inner_hi - 0.35 - 0.30 * wall_bias) and away_sign > 0.0
+	var cop_same_lane: bool = lat_gap < (0.70 + 0.85 * wall_bias)
+	if (pinned_left or pinned_right) and (cop_same_lane or wall_bias > 0.25) and best_dist < 6.5 and (bounds.y - bounds.x) > 2.4:
 		var escape_lat: float = clampf(mid_lat, inner_lo, inner_hi)
 		if ctx.course == null or TrackHazards.is_course_span_clear(ctx.course, racer.s, ctx.look_dist, escape_lat):
-			desired_lat = lerpf(racer.lateral, escape_lat, 0.35 + 0.20 * urg_dist)
+			desired_lat = lerpf(racer.lateral, escape_lat, clampf(0.35 + 0.20 * urg_dist + 0.22 * wall_bias, 0.0, 0.92))
 
 	var racer_agg: float = LabTuning.racer_aggression if LabTuning.active else 1.0
 	var max_lat_spd: float = lerpf(2.4, 3.6, urg_dist) * racer_agg
@@ -86,4 +92,4 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 		out_input.steer = clampf(lerpf(evade_steer, crowd_steer, 0.48), -max_steer, max_steer)
 	else:
 		out_input.steer = evade_steer
-	out_input.tuck = best_dist < 12.0
+	out_input.tuck = best_dist < 12.0 or racer.chase_escape_boost_timer > 0.0

@@ -28,6 +28,8 @@ var _preset_name_edit: LineEdit = null
 var _pending_preset_json: String = ""
 var _awaiting_web_import: bool = false
 var _active_preset_name: String = ""
+var _impact_spark_cooldown: float = 0.0
+var _tire_smoke_cooldowns: PackedFloat32Array = PackedFloat32Array()
 
 
 func _ready() -> void:
@@ -79,11 +81,74 @@ func _process(delta: float) -> void:
 			true
 		)
 	if _particle_pool != null:
+		_step_lab_fx(visual_dt)
 		_particle_pool.step(visual_dt)
 	if _lab_overlay != null and _lab_ctrl.should_refresh_hud(delta):
 		_lab_overlay.update_telemetry(_lab_ctrl.runner.get_live_hud(), _lab_ctrl.runner.seed_val, _lab_ctrl.runner.is_paused, _lab_ctrl.get_camera_target_label())
 	if _awaiting_web_import:
 		_poll_web_import()
+
+
+func _step_lab_fx(dt: float) -> void:
+	if _particle_pool == null or _lab_ctrl == null or _lab_ctrl.runner == null:
+		return
+	if dt <= 0.0:
+		return
+	if _impact_spark_cooldown > 0.0:
+		_impact_spark_cooldown = maxf(0.0, _impact_spark_cooldown - dt)
+	var racers := _lab_ctrl.runner.racers
+	var n: int = racers.size()
+	if _tire_smoke_cooldowns.size() < n:
+		var prev_sz: int = _tire_smoke_cooldowns.size()
+		_tire_smoke_cooldowns.resize(n)
+		for k in range(prev_sz, n):
+			_tire_smoke_cooldowns[k] = 0.0
+
+	if LabTuning.pending_impact_fx > 0.05:
+		var fx_int: float = LabTuning.pending_impact_fx
+		LabTuning.pending_impact_fx = 0.0
+		if _impact_spark_cooldown <= 0.0:
+			_impact_spark_cooldown = 0.14
+			var avg_vel := Vector3.ZERO
+			var cnt: int = 0
+			for item in racers:
+				var rr := item as StartingGrid.GridRacerState
+				if rr != null:
+					avg_vel += rr.vel
+					cnt += 1
+			if cnt > 0:
+				avg_vel /= float(cnt)
+			_particle_pool.emit_impact_sparks(
+				LabTuning.pending_impact_pos,
+				LabTuning.pending_impact_normal,
+				avg_vel,
+				clampf(fx_int, 0.5, 1.3)
+			)
+
+	for i in range(n):
+		var r := racers[i] as StartingGrid.GridRacerState
+		if r == null:
+			continue
+		if _tire_smoke_cooldowns[i] > 0.0:
+			_tire_smoke_cooldowns[i] = maxf(0.0, _tire_smoke_cooldowns[i] - dt)
+		if r.just_boosted > 0.1:
+			_particle_pool.emit_booster_burst(
+				r.pos, r.forward, r.right, r.up, r.vel, clampf(r.just_boosted, 0.45, 1.15)
+			)
+			r.just_boosted = 0.0
+		if r.just_takedown_impact > 0.0:
+			r.just_takedown_impact = 0.0
+		var want_smoke: bool = (r.slip_intensity > 0.45 or r.spin_out_timer > 0.05)
+		if (
+			not r.airborne
+			and not r.in_ocean
+			and not r.in_water
+			and want_smoke
+			and _tire_smoke_cooldowns[i] <= 0.0
+		):
+			_tire_smoke_cooldowns[i] = 0.10
+			var smoke_int: float = clampf(maxf(r.slip_intensity, 0.85 if r.spin_out_timer > 0.05 else 0.45), 0.45, 0.95)
+			_particle_pool.emit_tire_smoke(r.pos, r.forward, r.right, r.up, r.vel, smoke_int)
 
 
 func _input(event: InputEvent) -> void:
@@ -275,8 +340,19 @@ func _start_scenario(scenario_id: String, params: Dictionary, seed_val: int) -> 
 func _refresh_saved_presets_ui() -> void:
 	if _lab_overlay == null or _lab_ctrl == null or _lab_ctrl.runner.scenario == null:
 		return
-	var presets := LabPresetStore.list_for_scenario(_lab_ctrl.runner.scenario.get_id())
-	_lab_overlay.set_saved_presets(presets, _active_preset_name)
+	var sid: String = _lab_ctrl.runner.scenario.get_id()
+	var combined: Array[Dictionary] = []
+	if sid == Pursuit1v1Scenario.ID:
+		for bp in Pursuit1v1Scenario.get_builtin_presets():
+			combined.append({
+				"name": "★ " + str(bp.get("name", "")),
+				"meta": "builtin:" + str(bp.get("id", "")),
+				"builtin": true,
+			})
+	for entry in LabPresetStore.list_for_scenario(sid):
+		var pname: String = str(entry.get("name", ""))
+		combined.append({"name": pname, "meta": pname, "builtin": false})
+	_lab_overlay.set_saved_presets(combined, _active_preset_name)
 
 
 func _ensure_environment_for_stage(stage_id: String) -> void:
@@ -516,7 +592,12 @@ func _on_save_preset_requested() -> void:
 		return
 	if not _preset_name_dialog.is_inside_tree():
 		return
-	_preset_name_edit.text = _active_preset_name if not _active_preset_name.is_empty() else ("%s tuned" % r.scenario.get_title())
+	var default_name := (
+		_active_preset_name
+		if (not _active_preset_name.is_empty() and not _active_preset_name.begins_with("builtin:"))
+		else ("%s tuned" % r.scenario.get_title())
+	)
+	_preset_name_edit.text = default_name
 	_preset_name_dialog.popup_centered()
 	if _preset_name_edit.is_inside_tree():
 		_preset_name_edit.grab_focus()
@@ -539,14 +620,33 @@ func _on_named_preset_confirmed() -> void:
 		_lab_overlay.flash_save_preset_status("Save err")
 
 
-func _on_load_saved_preset_requested(preset_name: String) -> void:
+func _on_load_saved_preset_requested(preset_key: String) -> void:
 	var r := _lab_ctrl.runner
 	if r == null or r.scenario == null:
 		return
 	var sid := r.scenario.get_id()
+	if preset_key.begins_with("builtin:"):
+		if sid != Pursuit1v1Scenario.ID:
+			return
+		var target_id: String = preset_key.substr(8)
+		for bp in Pursuit1v1Scenario.get_builtin_presets():
+			if str(bp.get("id", "")) == target_id:
+				_active_preset_name = preset_key
+				var bp_seed := int(bp.get("seed", r.seed_val))
+				var raw_bp: Variant = bp.get("params", {})
+				var bp_params: Dictionary = (raw_bp as Dictionary).duplicate(true) if raw_bp is Dictionary else {}
+				var cam_hint: String = str(bp.get("camera", ""))
+				if not cam_hint.is_empty():
+					_lab_ctrl.set_camera_preset(cam_hint)
+					if _lab_overlay != null:
+						_lab_overlay.set_active_camera(cam_hint)
+				call_deferred(&"_start_scenario", sid, bp_params, bp_seed)
+				print("LAB_PRESET_LOADED: builtin=%s scenario=%s seed=%d" % [target_id, sid, bp_seed])
+				return
+		return
 	for entry in LabPresetStore.list_for_scenario(sid):
-		if str(entry.get("name", "")).to_lower() == preset_name.to_lower():
-			_active_preset_name = str(entry.get("name", preset_name))
+		if str(entry.get("name", "")).to_lower() == preset_key.to_lower():
+			_active_preset_name = str(entry.get("name", preset_key))
 			var next_seed := int(entry.get("seed", r.seed_val))
 			var raw_params: Variant = entry.get("params", {})
 			var next_params: Dictionary = (raw_params as Dictionary).duplicate(true) if raw_params is Dictionary else {}
@@ -557,7 +657,7 @@ func _on_load_saved_preset_requested(preset_name: String) -> void:
 
 func _on_delete_saved_preset_requested(preset_name: String) -> void:
 	var r := _lab_ctrl.runner
-	if r == null or r.scenario == null:
+	if r == null or r.scenario == null or preset_name.begins_with("builtin:"):
 		return
 	if LabPresetStore.delete_preset(preset_name, r.scenario.get_id()):
 		if _active_preset_name.to_lower() == preset_name.to_lower():

@@ -659,6 +659,10 @@ class PursuitRuleSet extends EventRuleSet:
 			var r_agg: float = LabTuning.racer_aggression if LabTuning.active else 1.0
 			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, 1.12 * r_agg)
 			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.01)
+			if LabTuning.active and LabTuning.racer_escape_boost > 0.001 and racer.chase_escape_boost_timer > 0.0:
+				var boost_mult: float = 1.0 + clampf(0.24 * LabTuning.racer_escape_boost, 0.0, 0.38)
+				out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, boost_mult)
+				out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, boost_mult)
 
 	func select_focus_racer(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateData:
 		if ctx == null or ctx.racers.is_empty():

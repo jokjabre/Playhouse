@@ -527,6 +527,15 @@ static func _step_on_track_suspension_and_pose(
 	racer.pitch_offset = clampf(racer.pitch_offset + racer.pitch_vel * dt, -0.62, 0.62)
 	racer.roll_offset = clampf(racer.roll_offset + racer.roll_vel * dt, -0.62, 0.62)
 	racer.yaw_offset = clampf(racer.yaw_offset + racer.yaw_vel * dt, -max_yaw, max_yaw)
+	if LabTuning.active and LabTuning.drama_stability > 0.001 and racer.role_id == "evader":
+		var stab_w: float = LabTuning.drama_stability
+		var max_drama_roll: float = lerpf(0.62, 0.38, stab_w)
+		var max_drama_pitch: float = lerpf(0.62, 0.32, stab_w)
+		racer.roll_offset = clampf(racer.roll_offset, -max_drama_roll, max_drama_roll)
+		racer.pitch_offset = clampf(racer.pitch_offset, -max_drama_pitch, max_drama_pitch)
+		if absf(racer.roll_offset) > 0.20:
+			racer.roll_vel *= lerpf(1.0, maxf(0.0, 1.0 - 4.5 * dt), stab_w)
+			racer.slip_intensity = maxf(racer.slip_intensity, clampf(absf(racer.roll_offset) * 1.9, 0.0, 0.9))
 	racer.drift_intensity = (
 		clampf((absf(racer.yaw_offset) - 0.14) / 0.55, 0.0, 1.0)
 		* clampf(racer.speed / 12.0, 0.0, 1.0)

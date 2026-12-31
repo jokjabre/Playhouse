@@ -27,7 +27,7 @@ signal exit_requested()
 signal scenario_selected(scenario_id: String)
 
 const SPEED_OPTIONS: Array[float] = [0.1, 0.25, 0.5, 1.0, 2.0]
-const CAMERA_OPTIONS: Array[String] = ["follow", "side", "top"]
+const CAMERA_OPTIONS: Array[String] = ["broadcast", "follow", "side", "top"]
 const LEFT_GROUP_NAME: String = "World"
 
 # Left shared panel
@@ -324,8 +324,8 @@ func _build_transport_bar() -> void:
 	_transport_panel.anchor_right = 0.5
 	_transport_panel.anchor_top = 1.0
 	_transport_panel.anchor_bottom = 1.0
-	_transport_panel.offset_left = -355
-	_transport_panel.offset_right = 355
+	_transport_panel.offset_left = -415
+	_transport_panel.offset_right = 415
 	_transport_panel.offset_top = -66
 	_transport_panel.offset_bottom = -16
 	_transport_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.06, 0.08, 0.12, 0.90), 12))
@@ -599,28 +599,33 @@ func _reset_copy_json_btn_text() -> void:
 		_copy_json_btn.text = "Copy JSON"
 
 
-func set_saved_presets(presets: Array[Dictionary], selected_name: String = "") -> void:
+func set_saved_presets(presets: Array[Dictionary], selected_meta: String = "") -> void:
 	if _preset_opt == null:
 		return
 	var prev_suppress := _suppress_signals
 	_suppress_signals = true
 	_preset_opt.clear()
-	_preset_opt.add_item("(Saved Presets)")
+	_preset_opt.add_item("(Presets)")
 	_preset_opt.set_item_metadata(0, "")
 	var sel_idx: int = 0
+	var sel_is_builtin: bool = false
 	for i in range(presets.size()):
-		var pname: String = str(presets[i].get("name", ""))
+		var entry := presets[i]
+		var pname: String = str(entry.get("name", ""))
 		if pname.is_empty():
 			continue
+		var meta_key: String = str(entry.get("meta", pname))
+		var is_builtin: bool = bool(entry.get("builtin", meta_key.begins_with("builtin:")))
 		var idx := _preset_opt.item_count
 		_preset_opt.add_item(pname)
-		_preset_opt.set_item_metadata(idx, pname)
-		if not selected_name.is_empty() and pname.to_lower() == selected_name.to_lower():
+		_preset_opt.set_item_metadata(idx, meta_key)
+		if not selected_meta.is_empty() and meta_key.to_lower() == selected_meta.to_lower():
 			sel_idx = idx
+			sel_is_builtin = is_builtin
 	_preset_opt.select(sel_idx)
 	_preset_opt.disabled = presets.is_empty()
 	if _preset_del_btn != null:
-		_preset_del_btn.disabled = (sel_idx == 0)
+		_preset_del_btn.disabled = (sel_idx == 0 or sel_is_builtin)
 	_suppress_signals = prev_suppress
 
 
@@ -746,10 +751,14 @@ func _on_speed_btn(sp: float) -> void:
 	time_scale_selected.emit(sp)
 
 
-func _on_cam_btn(cm: String) -> void:
+func set_active_camera(cm: String) -> void:
 	_active_cam = cm
 	for k in _cam_btns.keys():
 		(_cam_btns[k] as Button).button_pressed = (str(k) == cm)
+
+
+func _on_cam_btn(cm: String) -> void:
+	set_active_camera(cm)
 	camera_mode_selected.emit(cm)
 
 
@@ -788,12 +797,12 @@ func _emit_copy_json() -> void:
 func _on_saved_preset_selected(index: int) -> void:
 	if _preset_opt == null:
 		return
-	var pname: String = str(_preset_opt.get_item_metadata(index))
+	var pkey: String = str(_preset_opt.get_item_metadata(index))
 	if _preset_del_btn != null:
-		_preset_del_btn.disabled = pname.is_empty()
-	if _suppress_signals or pname.is_empty():
+		_preset_del_btn.disabled = pkey.is_empty() or pkey.begins_with("builtin:")
+	if _suppress_signals or pkey.is_empty():
 		return
-	load_saved_preset_requested.emit(pname)
+	load_saved_preset_requested.emit(pkey)
 
 
 func _emit_delete_preset() -> void:
@@ -802,9 +811,9 @@ func _emit_delete_preset() -> void:
 	var idx := _preset_opt.selected
 	if idx <= 0:
 		return
-	var pname: String = str(_preset_opt.get_item_metadata(idx))
-	if not pname.is_empty():
-		delete_saved_preset_requested.emit(pname)
+	var pkey: String = str(_preset_opt.get_item_metadata(idx))
+	if not pkey.is_empty() and not pkey.begins_with("builtin:"):
+		delete_saved_preset_requested.emit(pkey)
 
 
 func _emit_save_file() -> void:

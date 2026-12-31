@@ -156,7 +156,7 @@ func process_simulation_events(
 				_booster_sfx_cooldown = 0.14
 				sound_engine.play_booster_whoosh(boost_int)
 		if eo + 8 < ev_count and events[eo + 8] > 0.15 and _impact_spark_cooldown <= 0.0:
-			_impact_spark_cooldown = 0.06
+			_impact_spark_cooldown = 0.14
 			if particle_pool != null:
 				particle_pool.emit_impact_sparks(r.pos, r.up, r.vel, events[eo + 8])
 

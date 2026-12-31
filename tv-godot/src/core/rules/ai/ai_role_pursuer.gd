@@ -36,8 +36,8 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 	var lat_diff: float = target.lateral - racer.lateral
 	var ally := _find_flanking_ally(racer, target, all_racers, loop_len)
 
-	# 0. Post-hit recovery window: open a small gap and skip tuck/ramming so hits feel rhythmic.
-	if racer.ai_maneuver_cooldown > 0.0:
+	# 0. Post-hit recovery window OR respecting racer recovery grace: open a small gap and skip tuck/ramming.
+	if racer.ai_maneuver_cooldown > 0.0 or target.chase_recovery_grace_timer > 0.0:
 		_evaluate_post_hit_recovery(ctx, target, ds, bounds, car_scale, out_input)
 		_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
 		return
@@ -82,9 +82,12 @@ static func _evaluate_post_hit_recovery(
 
 	var sep_side: float = 1.0 if racer.lateral >= target.lateral else -1.0
 	var room_side: float = (bounds.y - target.lateral) if sep_side > 0.0 else (target.lateral - bounds.x)
-	if room_side < 1.3 * car_scale:
+	var wall_bias: float = LabTuning.wall_escape_bias if LabTuning.active else 0.0
+	var min_room: float = (1.3 + 0.55 * wall_bias) * car_scale
+	if room_side < min_room:
 		sep_side = -sep_side
-	var recover_lat: float = clampf(target.lateral + sep_side * (1.85 * car_scale), bounds.x, bounds.y)
+	var sep_dist: float = (1.85 + 0.35 * wall_bias) * car_scale
+	var recover_lat: float = clampf(target.lateral + sep_side * sep_dist, bounds.x, bounds.y)
 	out_input.steer = AiSteering.steer_toward_lat(racer, recover_lat, 1.45, 0.36, 3.2, 0.78)
 
 	var unsafe_track: bool = ctx.lookahead_sample.is_loop or ctx.lookahead_sample.is_gap
@@ -121,6 +124,29 @@ static func _try_side_ram(
 		strike_dir = -1.0
 	elif ally != null and ally.lateral < target.lateral and strike_dir < 0.0:
 		strike_dir = 1.0
+
+	# Pre-strike telegraph wind-up: pull slightly wide with a brief flare so viewers anticipate the hit.
+	if LabTuning.active and LabTuning.cop_telegraph_sec > 0.01:
+		var wall_bias_t: float = LabTuning.wall_escape_bias
+		var open_side: float = 1.0 if (bounds.y - target.lateral) >= (target.lateral - bounds.x) else -1.0
+		if racer.chase_telegraph_timer > 0.0:
+			var wind_lat: float = clampf(target.lateral + racer.chase_telegraph_side * (1.75 * car_scale), bounds.x, bounds.y)
+			out_input.steer = AiSteering.steer_toward_lat(racer, wind_lat, 1.85, 0.38, 3.8, 0.85)
+			out_input.tuck = false
+			out_input.brake = false
+			return true
+		elif racer.ai_maneuver_timer <= 0.0:
+			racer.chase_telegraph_timer = LabTuning.cop_telegraph_sec
+			racer.chase_telegraph_side = open_side if wall_bias_t > 0.25 else -strike_dir
+			racer.ai_maneuver_timer = LabTuning.cop_telegraph_sec + 0.65
+			racer.booster_fx_timer = maxf(racer.booster_fx_timer, 0.28)
+			racer.just_boosted = maxf(racer.just_boosted, 0.55)
+			LabTuning.telegraph_count += 1
+			var start_wind_lat: float = clampf(target.lateral + racer.chase_telegraph_side * (1.75 * car_scale), bounds.x, bounds.y)
+			out_input.steer = AiSteering.steer_toward_lat(racer, start_wind_lat, 1.85, 0.38, 3.8, 0.85)
+			out_input.tuck = false
+			out_input.brake = false
+			return true
 
 	# Steer with maximum authority through the racer's flank to destabilize and flip them
 	var cop_agg: float = LabTuning.cop_aggression if LabTuning.active else 1.0

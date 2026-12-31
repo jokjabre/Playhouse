@@ -39,6 +39,8 @@ class Telemetry extends RefCounted:
 	var ticks: int = 0
 	var cop_ahead_ticks: int = 0
 	var wait_pass_ticks: int = 0
+	var wall_grind_ticks: int = 0
+	var in_frame_ticks: int = 0
 	var pit_spins: int = 0
 	var cop_falls: int = 0
 	var evader_falls: int = 0
@@ -48,7 +50,6 @@ class Telemetry extends RefCounted:
 	var max_gap: float = 0.0
 	var gap_sum: float = 0.0
 	var gap_samples: int = 0
-	var busted_time: float = -1.0
 	var prev_ev_spin: bool = false
 	var prev_cop_ocean: bool = false
 	var prev_ev_ocean: bool = false
@@ -90,27 +91,144 @@ func describe_knobs() -> Array[Dictionary]:
 		{"key": "track_width", "label": "Track Width", "group": "World", "kind": "float", "default": 7.8, "min": 3.5, "max": 14.0, "step": 0.5, "mode": "rebuild"},
 		{"key": "length_m", "label": "Length (m)", "group": "World", "kind": "float", "default": 560.0, "min": 240.0, "max": 1200.0, "step": 40.0, "mode": "rebuild"},
 		{"key": "prevent_fall", "label": "Wall Contain", "group": "World", "kind": "bool", "default": true, "mode": "rebuild"},
-		{"key": "bust_enabled", "label": "Pin Bust End", "group": "World", "kind": "bool", "default": false, "mode": "rebuild"},
 		# Cop AI (live)
 		{"key": "cop_aggression", "label": "Cop Aggression", "group": "Cop AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
 		{"key": "cop_speed_bonus", "label": "Cop Speed Mult", "group": "Cop AI", "kind": "float", "default": 1.0, "min": 0.5, "max": 1.8, "step": 0.05, "mode": "live"},
 		{"key": "cop_turbo_strength", "label": "Cop Turbo Burst", "group": "Cop AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
 		{"key": "cop_wait_brake", "label": "Wait-Pass Brake", "group": "Cop AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
 		{"key": "cop_rubber_band", "label": "Cop Rubber-Band", "group": "Cop AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		{"key": "cop_telegraph_sec", "label": "Cop Telegraph (s)", "group": "Cop AI", "kind": "float", "default": 0.0, "min": 0.0, "max": 1.2, "step": 0.05, "mode": "live"},
 		# Racer AI (live)
 		{"key": "racer_aggression", "label": "Racer Evasion", "group": "Racer AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
-		# Impacts (live)
+		{"key": "racer_escape_boost", "label": "Racer Escape Boost", "group": "Racer AI", "kind": "float", "default": 0.0, "min": 0.0, "max": 1.5, "step": 0.05, "mode": "live"},
+		{"key": "racer_recovery_grace", "label": "Racer Grace (s)", "group": "Racer AI", "kind": "float", "default": 0.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		# Impacts & Chase Feel (live)
 		{"key": "cop_smash_force", "label": "Cop Smash Force", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.0, "max": 3.0, "step": 0.05, "mode": "live"},
 		{"key": "cop_recoil", "label": "Cop Recoil (FB)", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.0, "max": 10.0, "step": 0.25, "mode": "live"},
 		{"key": "cop_hit_slowdown", "label": "Cop Hit Slowdown", "group": "Impacts", "kind": "float", "default": 0.0, "min": 0.0, "max": 0.6, "step": 0.02, "mode": "live"},
 		{"key": "cop_hit_cooldown", "label": "Cop Hit Recovery (s)", "group": "Impacts", "kind": "float", "default": 0.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
 		{"key": "impact_scale", "label": "Impact Scale", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.2, "max": 3.0, "step": 0.05, "mode": "live"},
 		{"key": "flip_scale", "label": "Flip Torque", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		{"key": "drama_stability", "label": "Drama Stability", "group": "Impacts", "kind": "float", "default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "mode": "live"},
+		{"key": "wall_escape_bias", "label": "Wall Escape Bias", "group": "Impacts", "kind": "float", "default": 0.0, "min": 0.0, "max": 2.0, "step": 0.05, "mode": "live"},
 		# AI Layer Flags (live)
 		{"key": "flag_wait_pass", "label": "Wait-Pass Layer", "group": "Flags", "kind": "bool", "default": true, "mode": "live"},
 		{"key": "flag_close_quarters", "label": "Side-Ram Layer", "group": "Flags", "kind": "bool", "default": true, "mode": "live"},
 		{"key": "flag_dive_bomb", "label": "Dive-Bomb Layer", "group": "Flags", "kind": "bool", "default": true, "mode": "live"},
 		{"key": "flag_intercept", "label": "Intercept Layer", "group": "Flags", "kind": "bool", "default": true, "mode": "live"},
+	]
+
+
+static func get_builtin_presets() -> Array[Dictionary]:
+	return [
+		{
+			"id": "kid-friendly",
+			"name": "Kid-Friendly Chase",
+			"camera": "broadcast",
+			"seed": 42,
+			"params": {
+				"track_width": 9.5,
+				"physics_profile": "free-physics",
+				"prevent_fall": true,
+				"respawn_mode": "always-respawn",
+				"start_gap": 7.0,
+				"start_speed": 16.0,
+				"closed_loop": true,
+				"cop_speed_bonus": 1.06,
+				"cop_rubber_band": 0.65,
+				"cop_aggression": 0.70,
+				"cop_turbo_strength": 0.65,
+				"cop_wait_brake": 1.15,
+				"cop_telegraph_sec": 0.45,
+				"racer_aggression": 1.25,
+				"racer_escape_boost": 0.75,
+				"racer_recovery_grace": 1.20,
+				"cop_smash_force": 0.65,
+				"impact_scale": 1.15,
+				"flip_scale": 0.55,
+				"cop_recoil": 3.25,
+				"cop_hit_slowdown": 0.20,
+				"cop_hit_cooldown": 1.10,
+				"drama_stability": 0.70,
+				"wall_escape_bias": 1.0,
+				"flag_wait_pass": true,
+				"flag_close_quarters": true,
+				"flag_dive_bomb": true,
+				"flag_intercept": true,
+			},
+		},
+		{
+			"id": "production-baseline",
+			"name": "Production Baseline",
+			"camera": "follow",
+			"seed": 42,
+			"params": {
+				"track_width": 7.8,
+				"physics_profile": "free-physics",
+				"prevent_fall": true,
+				"respawn_mode": "always-respawn",
+				"start_gap": 6.0,
+				"start_speed": 16.0,
+				"closed_loop": true,
+				"cop_speed_bonus": 1.0,
+				"cop_rubber_band": 1.0,
+				"cop_aggression": 1.0,
+				"cop_turbo_strength": 1.0,
+				"cop_wait_brake": 1.0,
+				"cop_telegraph_sec": 0.0,
+				"racer_aggression": 1.0,
+				"racer_escape_boost": 0.0,
+				"racer_recovery_grace": 0.0,
+				"cop_smash_force": 1.0,
+				"impact_scale": 1.0,
+				"flip_scale": 1.0,
+				"cop_recoil": 1.0,
+				"cop_hit_slowdown": 0.0,
+				"cop_hit_cooldown": 0.0,
+				"drama_stability": 0.0,
+				"wall_escape_bias": 0.0,
+				"flag_wait_pass": true,
+				"flag_close_quarters": true,
+				"flag_dive_bomb": true,
+				"flag_intercept": true,
+			},
+		},
+		{
+			"id": "arcade-mayhem",
+			"name": "Arcade Mayhem",
+			"camera": "broadcast",
+			"seed": 42,
+			"params": {
+				"track_width": 9.0,
+				"physics_profile": "free-physics",
+				"prevent_fall": true,
+				"respawn_mode": "always-respawn",
+				"start_gap": 5.5,
+				"start_speed": 18.0,
+				"closed_loop": true,
+				"cop_speed_bonus": 1.15,
+				"cop_rubber_band": 1.10,
+				"cop_aggression": 1.45,
+				"cop_turbo_strength": 1.35,
+				"cop_wait_brake": 0.90,
+				"cop_telegraph_sec": 0.25,
+				"racer_aggression": 1.50,
+				"racer_escape_boost": 1.10,
+				"racer_recovery_grace": 0.65,
+				"cop_smash_force": 1.35,
+				"impact_scale": 1.65,
+				"flip_scale": 1.20,
+				"cop_recoil": 4.25,
+				"cop_hit_slowdown": 0.14,
+				"cop_hit_cooldown": 0.70,
+				"drama_stability": 0.25,
+				"wall_escape_bias": 0.85,
+				"flag_wait_pass": true,
+				"flag_close_quarters": true,
+				"flag_dive_bomb": true,
+				"flag_intercept": true,
+			},
+		},
 	]
 
 
@@ -125,7 +243,6 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 	var closed_loop: bool = bool(params.get("closed_loop", true))
 	var respawn_mode: String = str(params.get("respawn_mode", "always-respawn"))
 	var prevent_fall: bool = bool(params.get("prevent_fall", true))
-	var bust_enabled: bool = bool(params.get("bust_enabled", false))
 
 	var scene := _resolve_base_scene(base_scene_id)
 	var is_builtin_scene: bool = base_scene_id != "lab-default" and not base_scene_id.is_empty()
@@ -199,8 +316,7 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 	var rule_set := BuiltinRuleSets.PursuitRuleSet.new()
 	var rule_config: Dictionary = {
 		"packCatchUp": true,
-		"disablePinBust": not bust_enabled,
-		"bustPinSec": 1.1,
+		"disablePinBust": true,
 	}
 
 	if scene == null:
@@ -292,6 +408,12 @@ func record_telemetry(
 		tel.max_gap = maxf(tel.max_gap, abs_ds)
 		tel.gap_sum += abs_ds
 		tel.gap_samples += 1
+		if abs_ds >= 0.5 and abs_ds <= 12.0:
+			tel.in_frame_ticks += 1
+
+	var half_w: float = (course.track_half_width if course != null else 3.9)
+	if not ev.in_ocean and not ev.respawning and absf(ev.lateral) >= maxf(0.5, half_w - 1.25):
+		tel.wall_grind_ticks += 1
 
 	var ev_spin: bool = ev.spin_out_timer > 0.05
 	if ev_spin and not tel.prev_ev_spin:
@@ -312,9 +434,6 @@ func record_telemetry(
 		if not cop.in_ocean and not cop.respawning and cop.speed < 2.2:
 			tel.stalls += 1
 
-	if tel.busted_time < 0.0 and ev.eliminated and ev.elimination_reason == "busted":
-		tel.busted_time = race_time
-
 
 func format_live_hud(
 	telemetry: RefCounted,
@@ -327,12 +446,15 @@ func format_live_hud(
 		return {"title": get_title(), "lines": []}
 	var man_idx: int = clampi(tel.last_maneuver, 0, MANEUVER_NAMES.size() - 1)
 	var man_name: String = MANEUVER_NAMES[man_idx]
-	var bust_str: String = ("%.2fs" % tel.busted_time) if tel.busted_time >= 0.0 else "active"
+	var t_den: float = maxf(1.0, float(tel.ticks))
+	var wall_pct: float = 100.0 * float(tel.wall_grind_ticks) / t_den
+	var in_frame_pct: float = 100.0 * float(tel.in_frame_ticks) / maxf(1.0, float(tel.gap_samples))
 	var lines: Array[String] = [
-		"t=%.2fs  [%s]  (%s)" % [race_time, man_name, bust_str],
+		"t=%.2fs  [%s]" % [race_time, man_name],
 		"ds=%+.2fm  dLat=%+.2fm" % [tel.last_ds, tel.last_dlat],
 		"Cop %.1f m/s   Ev %.1f m/s" % [tel.last_cop_spd, tel.last_ev_spd],
 		"Hits %d  Last %.2f  Max %.2f" % [LabTuning.contact_count, LabTuning.last_impact, LabTuning.max_impact],
+		"Beats T:%d E:%d  Frame %.0f%%  Wall %.0f%%" % [LabTuning.telegraph_count, LabTuning.escape_burst_count, in_frame_pct, wall_pct],
 		"Spins %d  Falls C:%d E:%d  NaN %d" % [tel.pit_spins, tel.cop_falls, tel.evader_falls, tel.nans],
 	]
 	return {"title": "1v1 Pursuit Lab", "lines": lines}
@@ -350,6 +472,8 @@ func summarize_run(
 	var t_den: float = maxf(1.0, float(tel.ticks))
 	var mean_gap: float = (tel.gap_sum / float(tel.gap_samples)) if tel.gap_samples > 0 else 0.0
 	var min_gap: float = tel.min_gap if is_finite(tel.min_gap) else 0.0
+	var wall_pct: float = 100.0 * float(tel.wall_grind_ticks) / t_den
+	var in_frame_pct: float = 100.0 * float(tel.in_frame_ticks) / maxf(1.0, float(tel.gap_samples))
 	return {
 		"scenario": ID,
 		"race_time": snappedf(race_time, 0.01),
@@ -358,6 +482,10 @@ func summarize_run(
 		"stalls": tel.stalls,
 		"contacts": LabTuning.contact_count,
 		"max_impact": snappedf(LabTuning.max_impact, 0.01),
+		"telegraphs": LabTuning.telegraph_count,
+		"escape_bursts": LabTuning.escape_burst_count,
+		"wall_pct": snappedf(wall_pct, 0.1),
+		"in_frame_pct": snappedf(in_frame_pct, 0.1),
 		"pit_spins": tel.pit_spins,
 		"cop_falls": tel.cop_falls,
 		"evader_falls": tel.evader_falls,
@@ -366,7 +494,6 @@ func summarize_run(
 		"min_gap": snappedf(min_gap, 0.01),
 		"max_gap": snappedf(tel.max_gap, 0.01),
 		"mean_gap": snappedf(mean_gap, 0.01),
-		"busted_time": snappedf(tel.busted_time, 0.01),
 	}
 
 

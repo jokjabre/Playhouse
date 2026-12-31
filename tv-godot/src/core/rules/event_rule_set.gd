@@ -75,6 +75,10 @@ func prepare_grid(
 		r.ai_maneuver = 0
 		r.ai_maneuver_timer = 0.0
 		r.ai_maneuver_cooldown = 0.0
+		r.chase_telegraph_timer = 0.0
+		r.chase_telegraph_side = 0.0
+		r.chase_escape_boost_timer = 0.0
+		r.chase_recovery_grace_timer = 0.0
 		r.ai_overtake_side = 0
 		r.ai_overtake_commit_timer = 0.0
 		r.ai_heat_level = 4

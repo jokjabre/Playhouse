@@ -79,6 +79,10 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var ai_maneuver: int = 0 # 0=intercept/cruise, 1=side-ram, 2=wait-pass, 3=sideways-block, 4=dive-bomb, 5=rear-ram
 	var ai_maneuver_timer: float = 0.0
 	var ai_maneuver_cooldown: float = 0.0
+	var chase_telegraph_timer: float = 0.0
+	var chase_telegraph_side: float = 0.0
+	var chase_escape_boost_timer: float = 0.0
+	var chase_recovery_grace_timer: float = 0.0
 	var ai_heat_level: int = 4
 	var ai_backup_active: bool = false
 	var ai_backup_delay: float = 0.0

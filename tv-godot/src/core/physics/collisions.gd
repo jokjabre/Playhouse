@@ -182,26 +182,31 @@ static func resolve_pair_collision(
 
 			# Rotational impact: strong roll torque, yaw kick, and normal lift aimed at flipping the racer over
 			# No speed scrubbing - preserve high speed so the racer flips over at speed!
-			var cop_roll_kick: float = cop_dir * (5.5 * cop_force_scale) * eff_imp * flip_rot_scale
-			var cop_yaw_kick: float = cop_dir * (3.2 * cop_force_scale) * eff_imp * flip_rot_scale
+			var stab: float = LabTuning.drama_stability if LabTuning.active else 0.0
+			var roll_stab: float = lerpf(1.0, 0.62, stab)
+			var lift_stab: float = lerpf(1.0, 0.28, stab)
+			var cop_roll_kick: float = cop_dir * (5.5 * cop_force_scale) * eff_imp * flip_rot_scale * roll_stab
+			var cop_yaw_kick: float = cop_dir * (3.2 * cop_force_scale) * eff_imp * flip_rot_scale * roll_stab
 			victim.roll_vel += cop_roll_kick
 			victim.yaw_vel += cop_yaw_kick
 			cop.roll_vel -= cop_dir * (0.8 * cop_fb) * eff_imp * flip_rot_scale
 			cop.yaw_vel -= cop_dir * (0.6 * cop_fb) * eff_imp * flip_rot_scale
 
 			# Normal pop to lift wheels/chassis off track into a tumble/flip
-			var norm_pop: float = (1.4 * cop_force_scale) * eff_imp * flip_rot_scale
+			var norm_pop: float = (1.4 * cop_force_scale) * eff_imp * flip_rot_scale * lift_stab
 			victim.normal_vel += norm_pop
 			if cop_fb > 1.001:
 				var cop_pop: float = minf(3.2, (0.24 * (cop_fb - 1.0) * cop_force_scale) * eff_imp * flip_rot_scale)
 				cop.normal_vel += cop_pop
 			if cop_force_scale * flip_rot_scale > 0.70 and eff_imp > 0.75:
-				victim.normal_offset = clampf(victim.normal_offset + (0.15 * cop_force_scale) * flip_rot_scale, 0.0, 0.42)
+				victim.normal_offset = clampf(victim.normal_offset + (0.15 * cop_force_scale) * flip_rot_scale * lift_stab, 0.0, 0.42)
 
+			var side_impact: float = maxf(ev_kick, rel_lat)
 			victim.just_takedown_impact = maxf(victim.just_takedown_impact, 3.2 * cop_force_scale)
 			cop.just_takedown_impact = maxf(cop.just_takedown_impact, 1.6 * cop_force_scale)
-			_apply_cop_hit_penalty(cop, maxf(ev_kick, rel_lat))
-			return maxf(ev_kick, rel_lat)
+			_apply_cop_hit_penalty(cop, side_impact)
+			_apply_victim_hit_response(victim, cop, side_impact)
+			return side_impact
 		elif not ally_cops:
 			a.lateral_vel = avg_lat_vel - sign_v * side_kick
 			b.lateral_vel = avg_lat_vel + sign_v * side_kick
@@ -264,14 +269,17 @@ static func resolve_pair_collision(
 		strike_offset = clampf(strike_offset, -1.6, 1.6)
 
 		# Severe disbalance: pitch dive, yaw wobble, roll tilt, and normal lift
-		rear_victim.pitch_vel -= minf(5.2, cop_rear_impact * 0.42) * flip_rot_scale
-		rear_victim.yaw_vel += strike_offset * (3.6 * cop_force_scale) * flip_rot_scale
-		rear_victim.roll_vel -= strike_offset * (4.2 * cop_force_scale) * flip_rot_scale
+		var stab_rear: float = LabTuning.drama_stability if LabTuning.active else 0.0
+		var roll_stab_r: float = lerpf(1.0, 0.62, stab_rear)
+		var lift_stab_r: float = lerpf(1.0, 0.28, stab_rear)
+		rear_victim.pitch_vel -= minf(5.2, cop_rear_impact * 0.42) * flip_rot_scale * roll_stab_r
+		rear_victim.yaw_vel += strike_offset * (3.6 * cop_force_scale) * flip_rot_scale * roll_stab_r
+		rear_victim.roll_vel -= strike_offset * (4.2 * cop_force_scale) * flip_rot_scale * roll_stab_r
 		rear_victim.lateral_vel += strike_offset * (2.4 * cop_force_scale)
-		var rear_norm_pop: float = minf(3.2, (1.2 * cop_force_scale) * flip_rot_scale)
+		var rear_norm_pop: float = minf(3.2, (1.2 * cop_force_scale) * flip_rot_scale * lift_stab_r)
 		rear_victim.normal_vel += rear_norm_pop
 		if cop_force_scale * flip_rot_scale > 0.70:
-			rear_victim.normal_offset = clampf(rear_victim.normal_offset + (0.14 * cop_force_scale) * flip_rot_scale, 0.0, 0.42)
+			rear_victim.normal_offset = clampf(rear_victim.normal_offset + (0.14 * cop_force_scale) * flip_rot_scale * lift_stab_r, 0.0, 0.42)
 
 		var cop_fb_rear: float = LabTuning.cop_recoil if LabTuning.active else 1.0
 		rear_striker.pitch_vel += (1.2 * cop_fb_rear) * flip_rot_scale
@@ -284,6 +292,7 @@ static func resolve_pair_collision(
 		rear_victim.just_takedown_impact = maxf(rear_victim.just_takedown_impact, cop_rear_impact)
 		rear_striker.just_takedown_impact = maxf(rear_striker.just_takedown_impact, cop_rear_impact * 0.6)
 		_apply_cop_hit_penalty(rear_striker, cop_rear_impact)
+		_apply_victim_hit_response(rear_victim, rear_striker, cop_rear_impact)
 		impact = maxf(impact, cop_rear_impact)
 	else:
 		a.speed = (mass_a * va + mass_b * vb + mass_b * restitution * (vb - va)) / total_m
@@ -312,6 +321,26 @@ static func _apply_cop_hit_penalty(cop: StartingGrid.GridRacerState, impact_stre
 		cop.speed = maxf(0.0, cop.speed * (1.0 - frac))
 	if cooldown > 0.001:
 		cop.ai_maneuver_cooldown = cooldown
+
+
+static func _apply_victim_hit_response(
+	victim: StartingGrid.GridRacerState,
+	cop: StartingGrid.GridRacerState,
+	impact_strength: float
+) -> void:
+	if not LabTuning.active or victim == null:
+		return
+	if LabTuning.racer_escape_boost > 0.001 and victim.chase_escape_boost_timer <= 0.0:
+		victim.chase_escape_boost_timer = 0.72
+		victim.booster_fx_timer = maxf(victim.booster_fx_timer, 0.45)
+		victim.just_boosted = maxf(victim.just_boosted, 0.75)
+		LabTuning.escape_burst_count += 1
+	if LabTuning.racer_recovery_grace > 0.001:
+		victim.chase_recovery_grace_timer = maxf(victim.chase_recovery_grace_timer, LabTuning.racer_recovery_grace)
+	if cop != null and impact_strength > LabTuning.pending_impact_fx:
+		LabTuning.pending_impact_fx = impact_strength
+		LabTuning.pending_impact_pos = (victim.pos + cop.pos) * 0.5 + victim.up * 0.28
+		LabTuning.pending_impact_normal = victim.up
 
 
 static func _sync_adjusted_grounded_racer(

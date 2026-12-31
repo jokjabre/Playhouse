@@ -33,6 +33,12 @@ const SPARK_COLORS: Array[Color] = [
 	Color(1.0, 1.0, 1.0, 1.0),
 ]
 
+const PALE_SPARK_COLORS: Array[Color] = [
+	Color(1.0, 0.97, 0.88, 0.72),
+	Color(0.98, 0.93, 0.80, 0.62),
+	Color(0.95, 0.95, 0.92, 0.55),
+]
+
 const DUST_COLORS: Array[Color] = [
 	Color(0.95, 0.90, 0.76, 0.42),
 	Color(0.92, 0.86, 0.68, 0.36),
@@ -425,24 +431,24 @@ func emit_impact_sparks(
 ) -> void:
 	_ensure_initialized()
 	var nrm := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.UP
-	var pwr := clampf(intensity, 0.6, 1.8)
-	var count := _scaled_count(mini(20, maxi(8, roundi(12.0 * pwr))))
-	var base_v := vel_inherit * 0.45
+	var pwr := clampf(intensity, 0.5, 1.35)
+	var count := _scaled_count(mini(5, maxi(3, roundi(3.5 * pwr))))
+	var base_v := vel_inherit * 0.60
 	for i in range(count):
 		var ang := randf() * TAU
-		var radial := (3.5 + randf() * 5.8) * pwr
+		var radial := (0.85 + randf() * 1.10) * pwr
 		var p := Vector3(
-			pos.x + (randf() - 0.5) * 0.45,
-			pos.y + 0.28 + randf() * 0.25,
-			pos.z + (randf() - 0.5) * 0.45
+			pos.x + (randf() - 0.5) * 0.16,
+			pos.y + 0.16 + randf() * 0.12,
+			pos.z + (randf() - 0.5) * 0.16
 		)
 		var v := Vector3(
-			base_v.x + cos(ang) * radial + nrm.x * 1.5,
-			base_v.y + 3.0 + randf() * 5.0,
-			base_v.z + sin(ang) * radial + nrm.z * 1.5
+			base_v.x + cos(ang) * radial + nrm.x * 0.55,
+			base_v.y + 0.50 + randf() * 1.10,
+			base_v.z + sin(ang) * radial + nrm.z * 0.55
 		)
-		var col := SPARK_COLORS[randi() % SPARK_COLORS.size()]
-		_alloc_additive(p, v, 0.22 + randf() * 0.22, 14.5, 0.34 + randf() * 0.26, 3.8, col)
+		var col := PALE_SPARK_COLORS[randi() % PALE_SPARK_COLORS.size()]
+		_alloc_additive(p, v, 0.07 + randf() * 0.06, 10.5, 0.11 + randf() * 0.06, 2.2, col)
 
 
 func emit_tire_smoke(

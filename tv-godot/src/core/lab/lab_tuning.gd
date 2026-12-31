@@ -15,16 +15,26 @@ static var cop_smash_force: float = 1.0
 static var cop_recoil: float = 1.0
 static var cop_hit_slowdown: float = 0.0
 static var cop_hit_cooldown: float = 0.0
+static var cop_telegraph_sec: float = 0.0
+static var racer_escape_boost: float = 0.0
+static var wall_escape_bias: float = 0.0
+static var drama_stability: float = 0.0
+static var racer_recovery_grace: float = 0.0
 
 # Global collision tuning multipliers (1.0 = production default)
 static var impact_scale: float = 1.0
 static var flip_scale: float = 1.0
 
-# Live telemetry accumulators (updated in Collisions when active == true)
+# Live telemetry accumulators (updated in Collisions / AI when active == true)
 static var contact_count: int = 0
 static var last_impact: float = 0.0
 static var max_impact: float = 0.0
 static var last_contact_time: float = -1.0
+static var telegraph_count: int = 0
+static var escape_burst_count: int = 0
+static var pending_impact_fx: float = 0.0
+static var pending_impact_pos: Vector3 = Vector3.ZERO
+static var pending_impact_normal: Vector3 = Vector3.UP
 
 
 static func reset_defaults() -> void:
@@ -38,6 +48,11 @@ static func reset_defaults() -> void:
 	cop_recoil = 1.0
 	cop_hit_slowdown = 0.0
 	cop_hit_cooldown = 0.0
+	cop_telegraph_sec = 0.0
+	racer_escape_boost = 0.0
+	wall_escape_bias = 0.0
+	drama_stability = 0.0
+	racer_recovery_grace = 0.0
 	impact_scale = 1.0
 	flip_scale = 1.0
 
@@ -47,6 +62,11 @@ static func reset_telemetry() -> void:
 	last_impact = 0.0
 	max_impact = 0.0
 	last_contact_time = -1.0
+	telegraph_count = 0
+	escape_burst_count = 0
+	pending_impact_fx = 0.0
+	pending_impact_pos = Vector3.ZERO
+	pending_impact_normal = Vector3.UP
 
 
 static func deactivate() -> void:
@@ -76,5 +96,10 @@ static func apply_dict(params: Dictionary) -> void:
 	cop_recoil = clampf(float(params.get("cop_recoil", cop_recoil)), 0.0, 10.0)
 	cop_hit_slowdown = clampf(float(params.get("cop_hit_slowdown", cop_hit_slowdown)), 0.0, 0.6)
 	cop_hit_cooldown = clampf(float(params.get("cop_hit_cooldown", cop_hit_cooldown)), 0.0, 2.5)
+	cop_telegraph_sec = clampf(float(params.get("cop_telegraph_sec", cop_telegraph_sec)), 0.0, 1.2)
+	racer_escape_boost = clampf(float(params.get("racer_escape_boost", racer_escape_boost)), 0.0, 1.5)
+	wall_escape_bias = clampf(float(params.get("wall_escape_bias", wall_escape_bias)), 0.0, 2.0)
+	drama_stability = clampf(float(params.get("drama_stability", drama_stability)), 0.0, 1.0)
+	racer_recovery_grace = clampf(float(params.get("racer_recovery_grace", racer_recovery_grace)), 0.0, 2.5)
 	impact_scale = clampf(float(params.get("impact_scale", impact_scale)), 0.2, 3.0)
 	flip_scale = clampf(float(params.get("flip_scale", flip_scale)), 0.0, 2.5)

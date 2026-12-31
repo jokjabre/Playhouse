@@ -17,6 +17,10 @@ var cam_pitch: float = 0.36
 var cam_distance: float = 11.5
 var _cam_look: Vector3 = Vector3.ZERO
 var _cam_initialized: bool = false
+var _broadcast_yaw: float = 0.0
+var _broadcast_yaw_offset: float = 0.0
+var _broadcast_pitch_offset: float = 0.0
+var _broadcast_dist_offset: float = 0.0
 var _hud_accum: float = 0.0
 var _pose_out: CameraModes.CameraPose = CameraModes.CameraPose.new()
 
@@ -104,6 +108,14 @@ func set_camera_preset(mode: String) -> void:
 	var back_yaw: float = atan2(back_dir.x, back_dir.z)
 
 	match mode:
+		"broadcast":
+			_broadcast_yaw = back_yaw + 0.34
+			_broadcast_yaw_offset = 0.0
+			_broadcast_pitch_offset = 0.0
+			_broadcast_dist_offset = 0.0
+			cam_yaw = _broadcast_yaw
+			cam_pitch = 0.30
+			cam_distance = 13.5
 		"side":
 			cam_yaw = back_yaw + PI * 0.5
 			cam_pitch = 0.24
@@ -120,11 +132,22 @@ func set_camera_preset(mode: String) -> void:
 
 
 func orbit_by(delta_x: float, delta_y: float) -> void:
+	if camera_mode == "broadcast":
+		_broadcast_yaw_offset -= delta_x * ORBIT_SENSITIVITY
+		_broadcast_pitch_offset = clampf(
+			_broadcast_pitch_offset + delta_y * ORBIT_SENSITIVITY,
+			MIN_CAM_PITCH - 0.30,
+			MAX_CAM_PITCH - 0.30
+		)
+		return
 	cam_yaw -= delta_x * ORBIT_SENSITIVITY
 	cam_pitch = clampf(cam_pitch + delta_y * ORBIT_SENSITIVITY, MIN_CAM_PITCH, MAX_CAM_PITCH)
 
 
 func zoom_by(wheel_steps: float) -> void:
+	if camera_mode == "broadcast":
+		_broadcast_dist_offset = clampf(_broadcast_dist_offset - wheel_steps * 1.15, -6.0, 20.0)
+		return
 	var factor: float = pow(0.88, wheel_steps)
 	cam_distance = clampf(cam_distance * factor, MIN_CAM_DIST, MAX_CAM_DIST)
 
@@ -189,25 +212,82 @@ func compute_camera_pose(frame_dt: float, _aspect: float = 16.0 / 9.0) -> Camera
 		return _pose_out
 
 	var desired_look: Vector3 = _compute_focus_point() + Vector3.UP * 0.45
+	var clamped_dt: float = clampf(frame_dt, 0.0, 0.05)
 	if not _cam_initialized:
 		_cam_look = desired_look
+		if camera_mode == "broadcast":
+			_broadcast_yaw = _compute_broadcast_target_yaw()
 		_cam_initialized = true
 	else:
-		var alpha: float = 1.0 - exp(-clampf(frame_dt, 0.0, 0.05) * 10.0)
+		var look_rate: float = 5.5 if camera_mode == "broadcast" else 10.0
+		var alpha: float = 1.0 - exp(-clamped_dt * look_rate)
 		_cam_look = _cam_look.lerp(desired_look, alpha)
 
-	var cos_pitch: float = cos(cam_pitch)
+	var eff_yaw: float = cam_yaw
+	var eff_pitch: float = cam_pitch
+	var eff_dist: float = cam_distance
+	if camera_mode == "broadcast":
+		var target_yaw: float = _compute_broadcast_target_yaw()
+		var yaw_alpha: float = 1.0 - exp(-clamped_dt * 2.2)
+		_broadcast_yaw = lerp_angle(_broadcast_yaw, target_yaw, yaw_alpha)
+		eff_yaw = _broadcast_yaw + _broadcast_yaw_offset
+		eff_pitch = clampf(0.30 + _broadcast_pitch_offset, MIN_CAM_PITCH, MAX_CAM_PITCH)
+		var pair_sep: float = _compute_pair_separation()
+		var target_dist: float = clampf(9.5 + pair_sep * 1.05, 10.0, 24.0) + _broadcast_dist_offset
+		var dist_alpha: float = 1.0 - exp(-clamped_dt * 3.0)
+		cam_distance = lerpf(cam_distance, clampf(target_dist, MIN_CAM_DIST, MAX_CAM_DIST), dist_alpha)
+		eff_dist = cam_distance
+		cam_yaw = eff_yaw
+		cam_pitch = eff_pitch
+
+	var cos_pitch: float = cos(eff_pitch)
 	var offset := Vector3(
-		sin(cam_yaw) * cos_pitch,
-		sin(cam_pitch),
-		cos(cam_yaw) * cos_pitch
-	) * cam_distance
+		sin(eff_yaw) * cos_pitch,
+		sin(eff_pitch),
+		cos(eff_yaw) * cos_pitch
+	) * eff_dist
 
 	_pose_out.position = _cam_look + offset
 	_pose_out.look_at = _cam_look
 	_pose_out.up = Vector3.UP
 	_pose_out.fov = 50.0
 	return _pose_out
+
+
+func _compute_broadcast_target_yaw() -> float:
+	var sum_fwd := Vector3.ZERO
+	for item in runner.racers:
+		var r := item as StartingGrid.GridRacerState
+		if r == null:
+			continue
+		var flat := Vector3(r.forward.x, 0.0, r.forward.z)
+		if flat.length_squared() > 1e-5:
+			# Slightly favor the evader's heading so the chase reads forward cleanly.
+			var w: float = 1.6 if r.role_id == "evader" else 1.0
+			sum_fwd += flat.normalized() * w
+	var back_dir: Vector3 = Vector3(-sum_fwd.x, 0.0, -sum_fwd.z)
+	if back_dir.length_squared() < 1e-5:
+		back_dir = Vector3(0.0, 0.0, 1.0)
+	else:
+		back_dir = back_dir.normalized()
+	return atan2(back_dir.x, back_dir.z) + 0.34
+
+
+func _compute_pair_separation() -> float:
+	var racers := runner.racers
+	if racers.size() < 2:
+		return 4.0
+	var min_p := Vector3(INF, INF, INF)
+	var max_p := Vector3(-INF, -INF, -INF)
+	var count: int = 0
+	for item in racers:
+		var r := item as StartingGrid.GridRacerState
+		if r == null:
+			continue
+		min_p = min_p.min(r.pos)
+		max_p = max_p.max(r.pos)
+		count += 1
+	return min_p.distance_to(max_p) if count >= 2 else 4.0
 
 
 func _compute_focus_point() -> Vector3:
