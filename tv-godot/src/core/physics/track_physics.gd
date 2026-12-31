@@ -95,9 +95,20 @@ static func _compute_rubber_band_and_min_speed(
 	mod: RuleTypes.PhysicsModifierData = null,
 	pack_catch_up: bool = true
 ) -> void:
-	if input.brake:
+	var is_cop_wait_maneuver: bool = (
+		RuleTypes.is_pursuer_role(racer.role_id)
+		and racer.ai_maneuver == AiRolePursuer.MANEUVER_WAIT_PASS
+	)
+	var on_stunt_or_loop: bool = sample.is_loop or sample.stunt_floor_speed > 0.0
+	if input.brake and not (is_cop_wait_maneuver and on_stunt_or_loop):
 		scratch.rubber_band_push = 0.0
 		scratch.leader_trim_drag = 0.0
+		return
+	if is_cop_wait_maneuver and not on_stunt_or_loop and not racer.finished and racer.s > launch_pad_s:
+		# Cop is ahead of its target waiting for them to pass: suppress auto-cruise & rubber-banding
+		# and apply firm coasting drag so the cop drops back onto its target instead of racing ahead.
+		scratch.rubber_band_push = 0.0 if racer.speed > 4.5 else maxf(0.0, -grav_along_tangent) + 3.0
+		scratch.leader_trim_drag = 10.5 if racer.speed > 6.5 else 0.0
 		return
 
 	var rb_scale_mod: float = mod.rubber_band_scale if mod != null else 1.0
@@ -786,7 +797,13 @@ static func step_grid_racer_physics(
 	var is_manual_drive: bool = input.drive_mode == "simple" or input.drive_mode == "expert"
 	var is_expert: bool = input.drive_mode == "expert"
 	var use_tuck: bool = input.tuck and not is_manual_drive
+	var is_cop_wait: bool = (
+		RuleTypes.is_pursuer_role(racer.role_id)
+		and racer.ai_maneuver == AiRolePursuer.MANEUVER_WAIT_PASS
+	)
 	var use_brake: bool = input.brake and (is_expert or not is_manual_drive)
+	if is_cop_wait and (sample.is_loop or sample.stunt_floor_speed > 0.0):
+		use_brake = false
 
 	var gravity: float = active_cfg.gravity
 	var eff_mass: float = racer.spec.mass * active_cfg.car_weight
@@ -880,7 +897,8 @@ static func step_grid_racer_physics(
 		var speed_headroom: float = clampf(1.0 - maxf(0.0, racer.speed - 26.0) / 24.0, 0.18, 1.0)
 		manual_accel = throttle_val * 18.0 * speed_headroom
 
-	var brake_decel: float = (22.0 if is_expert else 18.0) * racer.spec.lateral_grip if (use_brake and not racer.finished) else 0.0
+	var base_brake: float = 22.0 if is_expert else (24.0 if is_cop_wait else 18.0)
+	var brake_decel: float = base_brake * racer.spec.lateral_grip if (use_brake and not racer.finished) else 0.0
 	var prev_speed: float = racer.speed
 	var sign_vel: float = 1.0 if racer.speed >= 0.0 else -1.0
 	var friction_sign: float = sign_vel if absf(racer.speed) > 0.05 else 0.0

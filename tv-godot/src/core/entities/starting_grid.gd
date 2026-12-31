@@ -76,7 +76,7 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var oob_mode: String = "" # empty = inherit event/global oob; "respawn" | "eliminate"
 
 	# Dynamic drive, tactical AI, slingshot, overhang, and running-start backup fields (zero-GC flat scalars)
-	var ai_maneuver: int = 0 # 0=intercept/cruise, 1=pit, 2=brake-check, 3=sideways-block, 4=dive-bomb
+	var ai_maneuver: int = 0 # 0=intercept/cruise, 1=side-ram, 2=wait-pass, 3=sideways-block, 4=dive-bomb, 5=rear-ram
 	var ai_maneuver_timer: float = 0.0
 	var ai_maneuver_cooldown: float = 0.0
 	var ai_heat_level: int = 4

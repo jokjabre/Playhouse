@@ -1143,7 +1143,7 @@
     {
       "id": "pursuer",
       "label": "Pursuer",
-      "description": "Intercepts targets with PIT, block, and ram maneuvers.",
+      "description": "Relentless high-speed pursuit with rear rams and side-impact takedowns.",
       "aliases": ["cop"]
     },
     {

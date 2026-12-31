@@ -625,13 +625,26 @@ class PursuitRuleSet extends EventRuleSet:
 			return
 		var heat := RuleTypes.get_heat_profile(4)
 		if RuleTypes.is_pursuer_role(racer.role_id):
-			out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, heat.speed_bonus)
 			out_mod.pit_power_scale *= heat.pit_power
 			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, heat.steer_boost)
 			out_mod.max_yaw_offset = maxf(out_mod.max_yaw_offset, heat.block_yaw_cap)
-			out_mod.rubber_band_scale *= heat.catchup_scale
-			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.12)
-			out_mod.collision_impulse_scale *= 1.35
+			out_mod.collision_impulse_scale *= 1.45
+			if racer.ai_maneuver == AiRolePursuer.MANEUVER_WAIT_PASS:
+				# Waiting ahead of target: kill speed/catchup boosts so the cop drops back to its target
+				# instead of racing ahead to the finish line.
+				out_mod.speed_multiplier = minf(out_mod.speed_multiplier, 0.55)
+				out_mod.straight_speed_bonus = 0.80
+				out_mod.rubber_band_scale = 0.0
+			elif racer.ai_maneuver == AiRolePursuer.MANEUVER_SIDE_RAM:
+				# Alongside target: match pace cleanly while slamming sideways.
+				out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, 1.06)
+				out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.04)
+				out_mod.rubber_band_scale *= 0.85
+			else:
+				# Chasing from behind: full pursuit speed, straightaway punch, and catchup.
+				out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, heat.speed_bonus)
+				out_mod.rubber_band_scale *= heat.catchup_scale
+				out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.25)
 		elif racer.role_id == "evader":
 			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, 1.12)
 			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.01)

@@ -102,9 +102,9 @@ static var _pursuit_profile: PursuitHeatProfile = null
 
 static func get_heat_profile(_level: int = 4) -> PursuitHeatProfile:
 	if _pursuit_profile == null:
-		# Single unified full-aggression tactical profile from tick 0 (no gradual heat ramp).
+		# Single unified full-aggression tactical profile from tick 0 (relentless chase, speed, and impact).
 		_pursuit_profile = PursuitHeatProfile.new(
-			4, 1.22, 2.05, 5.5, 0.48, 1.18, 0.28, 2.00, 1.48, 2.1, 44.0, 31.5
+			4, 1.32, 2.20, 5.5, 0.48, 1.20, 0.35, 2.40, 1.55, 2.1, 44.0, 33.0
 		)
 	return _pursuit_profile
 

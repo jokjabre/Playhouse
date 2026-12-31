@@ -10,10 +10,15 @@ class_name AiTactics extends RefCounted
 ## Adding a new role: register_role("my-role", Callable(MyRole, &"evaluate")).
 
 const MANEUVER_INTERCEPT: int = AiRolePursuer.MANEUVER_INTERCEPT
-const MANEUVER_PIT: int = AiRolePursuer.MANEUVER_PIT
-const MANEUVER_BRAKE_CHECK: int = AiRolePursuer.MANEUVER_BRAKE_CHECK
+const MANEUVER_SIDE_RAM: int = AiRolePursuer.MANEUVER_SIDE_RAM
+const MANEUVER_WAIT_PASS: int = AiRolePursuer.MANEUVER_WAIT_PASS
 const MANEUVER_BLOCK: int = AiRolePursuer.MANEUVER_BLOCK
 const MANEUVER_DIVE_BOMB: int = AiRolePursuer.MANEUVER_DIVE_BOMB
+const MANEUVER_REAR_RAM: int = AiRolePursuer.MANEUVER_REAR_RAM
+
+# Legacy compatibility aliases
+const MANEUVER_PIT: int = MANEUVER_SIDE_RAM
+const MANEUVER_BRAKE_CHECK: int = MANEUVER_WAIT_PASS
 
 
 class FeatureFlags extends RefCounted:
@@ -25,7 +30,9 @@ class FeatureFlags extends RefCounted:
 	var racer_line_and_passing: bool = true
 	var crowd_weave: bool = true
 	var friendly_fire_guard: bool = true
-	var pursuer_brake_check: bool = true
+	var pursuer_wait_pass: bool = true
+	var pursuer_side_ram: bool = true
+	var pursuer_brake_check: bool = true # legacy alias
 	var pursuer_close_quarters: bool = true
 	var pursuer_dive_bomb: bool = true
 	var pursuer_intercept: bool = true
@@ -38,6 +45,8 @@ class FeatureFlags extends RefCounted:
 		racer_line_and_passing = enabled
 		crowd_weave = enabled
 		friendly_fire_guard = enabled
+		pursuer_wait_pass = enabled
+		pursuer_side_ram = enabled
 		pursuer_brake_check = enabled
 		pursuer_close_quarters = enabled
 		pursuer_dive_bomb = enabled

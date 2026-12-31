@@ -619,15 +619,46 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 		"Cop-to-cop contact never triggers PIT spin-out"
 	)
 
-	# 4. Rear-quarter PIT maneuver spins out evader
-	var pit_cop := StartingGrid.GridRacerState.new()
-	pit_cop.id = "pit-cop"; pit_cop.role_id = "pursuer"; pit_cop.team_id = 1; pit_cop.s = 40.0; pit_cop.lateral = -0.35; pit_cop.speed = 28.0
-	var pit_ev := StartingGrid.GridRacerState.new()
-	pit_ev.id = "pit-ev"; pit_ev.role_id = "evader"; pit_ev.team_id = 0; pit_ev.s = 40.8; pit_ev.lateral = 0.25; pit_ev.speed = 26.0
-	Collisions.resolve_pair_collision(pit_cop, pit_ev, 1.0, 1.0, 0.0, 1.6)
+	# 4. Cop side-ram and rear-ram impact without artificial PIT speed scrubbing
+	var ram_cop := StartingGrid.GridRacerState.new()
+	ram_cop.id = "ram-cop"; ram_cop.role_id = "pursuer"; ram_cop.team_id = 1; ram_cop.s = 40.0; ram_cop.lateral = -0.35; ram_cop.speed = 28.0
+	var ram_ev := StartingGrid.GridRacerState.new()
+	ram_ev.id = "ram-ev"; ram_ev.role_id = "evader"; ram_ev.team_id = 0; ram_ev.s = 40.8; ram_ev.lateral = 0.25; ram_ev.speed = 26.0
+	Collisions.resolve_pair_collision(ram_cop, ram_ev, 1.0, 1.0, 0.0, 1.6)
 	assert_fn.call(
-		pit_ev.spin_out_timer > 0.25 and absf(pit_ev.yaw_vel) > 2.5,
-		"Rear-quarter PIT imparts strong yaw torque and spin_out_timer (timer=%.2f yv=%.2f)" % [pit_ev.spin_out_timer, pit_ev.yaw_vel]
+		ram_ev.spin_out_timer == 0.0,
+		"Cop side ram does not trigger artificial PIT spin_out_timer (timer=%.2f)" % ram_ev.spin_out_timer
+	)
+	assert_fn.call(
+		ram_ev.speed >= 25.0,
+		"Cop side ram does not artificially brake or scrub evader speed (speed=%.2f)" % ram_ev.speed
+	)
+	assert_fn.call(
+		absf(ram_ev.roll_vel) > 3.0 and absf(ram_ev.yaw_vel) > 1.5 and ram_ev.normal_vel > 0.5,
+		"Cop side ram imparts strong roll, yaw, and normal pop to flip the racer (roll=%.2f yaw=%.2f norm=%.2f)" % [ram_ev.roll_vel, ram_ev.yaw_vel, ram_ev.normal_vel]
+	)
+
+	# 4b. Cop hit scales with physics preset: grounded/no-swerve is dampened vs bouncy gets car flying
+	var grounded_cop := StartingGrid.GridRacerState.new()
+	grounded_cop.id = "g-cop"; grounded_cop.role_id = "pursuer"; grounded_cop.team_id = 1; grounded_cop.s = 40.0; grounded_cop.lateral = -0.35; grounded_cop.speed = 28.0
+	var grounded_ev := StartingGrid.GridRacerState.new()
+	grounded_ev.id = "g-ev"; grounded_ev.role_id = "evader"; grounded_ev.team_id = 0; grounded_ev.s = 40.8; grounded_ev.lateral = 0.25; grounded_ev.speed = 26.0
+	# Glued rails: flip_rot_scale ~ 0.16, cop_force_scale ~ 0.54
+	Collisions.resolve_pair_collision(grounded_cop, grounded_ev, 0.16, 1.0, 0.0, 0.54)
+	assert_fn.call(
+		absf(grounded_ev.roll_vel) < 1.5 and grounded_ev.normal_vel < 0.3 and grounded_ev.normal_offset == 0.0,
+		"Grounded no-swerve physics dampens cop hit so car stays planted on rails (roll=%.2f norm=%.2f)" % [grounded_ev.roll_vel, grounded_ev.normal_vel]
+	)
+
+	var bouncy_cop := StartingGrid.GridRacerState.new()
+	bouncy_cop.id = "b-cop"; bouncy_cop.role_id = "pursuer"; bouncy_cop.team_id = 1; bouncy_cop.s = 40.0; bouncy_cop.lateral = -0.35; bouncy_cop.speed = 28.0
+	var bouncy_ev := StartingGrid.GridRacerState.new()
+	bouncy_ev.id = "b-ev"; bouncy_ev.role_id = "evader"; bouncy_ev.team_id = 0; bouncy_ev.s = 40.8; bouncy_ev.lateral = 0.25; bouncy_ev.speed = 26.0
+	# Bouncy chaos / free physics: flip_rot_scale = 1.0, cop_force_scale = 2.2
+	Collisions.resolve_pair_collision(bouncy_cop, bouncy_ev, 1.0, 1.0, 0.0, 2.2)
+	assert_fn.call(
+		absf(bouncy_ev.roll_vel) > 8.0 and bouncy_ev.normal_vel > 2.0 and bouncy_ev.normal_offset > 0.15,
+		"Bouncy / raw physics cop hit delivers high feedback and gets car flying (roll=%.2f norm=%.2f norm_off=%.2f)" % [bouncy_ev.roll_vel, bouncy_ev.normal_vel, bouncy_ev.normal_offset]
 	)
 
 	# 5. Running-start backup stages behind target_s without spawn_pop_timer shimmer
@@ -656,6 +687,45 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	assert_fn.call(
 		backup_cop.ai_backup_delay > 1.8,
 		"Backup cop delays longer than standard respawn (delay=%.2f)" % backup_cop.ai_backup_delay
+	)
+
+	# 5b. Cop ahead of target clears the lane without nose-braking, then slows down strongly to stay on target
+	var front_cop := StartingGrid.GridRacerState.new()
+	front_cop.id = "front-cop"; front_cop.role_id = "pursuer"; front_cop.team_id = 1
+	front_cop.s = 62.2; front_cop.lateral = 0.0; front_cop.speed = 28.0
+	var chase_ev := StartingGrid.GridRacerState.new()
+	chase_ev.id = "chase-ev"; chase_ev.role_id = "evader"; chase_ev.team_id = 0
+	chase_ev.s = 60.0; chase_ev.lateral = 0.0; chase_ev.speed = 24.0
+	var wait_inp := SimTypes.ControlInputData.new()
+	AiTactics.compute_input_into(front_cop, flat_c, [front_cop, chase_ev], 1.0 / 60.0, null, wait_inp)
+	assert_fn.call(
+		front_cop.ai_maneuver == AiRolePursuer.MANEUVER_WAIT_PASS and not wait_inp.brake and not wait_inp.tuck and absf(wait_inp.steer) > 0.2,
+		"Close in-lane cop ahead clears lane without brake-checking nose (man=%d brake=%s steer=%.2f)" % [front_cop.ai_maneuver, str(wait_inp.brake), wait_inp.steer]
+	)
+
+	front_cop.s = 63.5; front_cop.lateral = 1.6; front_cop.speed = 28.0
+	AiTactics.compute_input_into(front_cop, flat_c, [front_cop, chase_ev], 1.0 / 60.0, null, wait_inp)
+	assert_fn.call(
+		front_cop.ai_maneuver == AiRolePursuer.MANEUVER_WAIT_PASS and wait_inp.brake and not wait_inp.tuck,
+		"Off-lane cop ahead brakes strongly to wait for target to pass (man=%d brake=%s)" % [front_cop.ai_maneuver, str(wait_inp.brake)]
+	)
+
+	front_cop.s = 88.0; front_cop.lateral = 0.2; front_cop.speed = 28.0
+	AiTactics.compute_input_into(front_cop, flat_c, [front_cop, chase_ev], 1.0 / 60.0, null, wait_inp)
+	assert_fn.call(
+		front_cop.ai_maneuver == AiRolePursuer.MANEUVER_WAIT_PASS and wait_inp.brake and not wait_inp.tuck,
+		"Far-ahead cop on sprint slows down strongly instead of racing to finish line (man=%d brake=%s)" % [front_cop.ai_maneuver, str(wait_inp.brake)]
+	)
+
+	var wait_mod := RuleTypes.PhysicsModifierData.new()
+	var wait_rctx := RuleTypes.RuleTickContext.new()
+	wait_rctx.racers = [front_cop, chase_ev]
+	wait_rctx.course = flat_c
+	var pr_check := BuiltinRuleSets.PursuitRuleSet.new()
+	pr_check.resolve_racer_modifiers(front_cop, wait_rctx, wait_mod)
+	assert_fn.call(
+		wait_mod.speed_multiplier <= 0.60 and wait_mod.rubber_band_scale == 0.0,
+		"Waiting cop drops pursuit speed and catchup bonuses (speed_mult=%.2f rb=%.2f)" % [wait_mod.speed_multiplier, wait_mod.rubber_band_scale]
 	)
 	for _t in range(400):
 		WaterPhysics.step_ocean_respawn_physics(backup_cop, flat_c, 1.0 / 60.0)
@@ -1140,19 +1210,15 @@ func _test_ai_racer_lines_and_overtaking(assert_fn: Callable) -> void:
 	p_params.rule_set = p_rule
 	p_params.rule_config = {}
 	p_params.sub_dt = 1.0 / 120.0
-	var pit_spins: int = 0
+	var cop_hits: int = 0
 	var ally_close: int = 0
-	var prev_spin := PackedByteArray()
-	prev_spin.resize(p_racers.size())
 	for tick in range(120 * 16):
 		p_params.race_time = float(tick + 1) * p_params.sub_dt
 		p_sim.step_sub_step(p_params)
 		for i in range(p_racers.size()):
 			var gr := p_racers[i] as StartingGrid.GridRacerState
-			var spinning: bool = gr.spin_out_timer > 0.05
-			if spinning and prev_spin[i] == 0:
-				pit_spins += 1
-			prev_spin[i] = 1 if spinning else 0
+			if gr.just_takedown_impact > 1.2 or absf(gr.roll_offset) > 0.08:
+				cop_hits += 1
 		for i in range(p_racers.size()):
 			var a := p_racers[i] as StartingGrid.GridRacerState
 			if not RuleTypes.is_pursuer_role(a.role_id) or a.in_ocean or a.airborne:
@@ -1168,7 +1234,7 @@ func _test_ai_racer_lines_and_overtaking(assert_fn: Callable) -> void:
 		var gr := p_racers[i] as StartingGrid.GridRacerState
 		if gr.eliminated and gr.elimination_reason == "busted":
 			busted_count += 1
-	assert_fn.call(pit_spins >= 1, "Live Pursuit triggers real PIT spin-outs (got %d)" % pit_spins)
+	assert_fn.call(cop_hits >= 1, "Live Pursuit delivers powerful cop impacts and disbalance (got %d)" % cop_hits)
 	assert_fn.call(busted_count >= 1, "Live Pursuit busts evaders on track without falling (got %d)" % busted_count)
 	assert_fn.call(ally_close < 20, "Live Pursuit minimizes cop-on-cop overlaps (ally_close=%d)" % ally_close)
 

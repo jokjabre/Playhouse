@@ -1,17 +1,21 @@
 class_name AiRolePursuer extends RefCounted
 ## Pure RefCounted relentless tactical pursuer/cop AI role.
 ## Runs at full aggression from tick 0:
-##   - Coordinated 2-cop pincer sandwiches (opposite flank, fixed sign)
-##   - Wall-pin clamping (holds pressure without overshooting)
-##   - 2-phase rear-quarter PIT maneuvers (align -> snap through)
-##   - Aggressive rolling roadblock / brake-checks
+##   - High-speed intercept chase with streamline tuck and turbo bursts
+##   - High-force rear rams to disbalance targets
+##   - Pass-and-side-ram: clears the lane and slows down strongly when ahead, then slams sideways as target passes
 ##   - Dive-bombs and decisive zero-friendly-fire ally separation/passing
 
 const MANEUVER_INTERCEPT: int = 0
-const MANEUVER_PIT: int = 1
-const MANEUVER_BRAKE_CHECK: int = 2
+const MANEUVER_SIDE_RAM: int = 1
+const MANEUVER_WAIT_PASS: int = 2
 const MANEUVER_BLOCK: int = 3
 const MANEUVER_DIVE_BOMB: int = 4
+const MANEUVER_REAR_RAM: int = 5
+
+# Legacy compatibility aliases
+const MANEUVER_PIT: int = MANEUVER_SIDE_RAM
+const MANEUVER_BRAKE_CHECK: int = MANEUVER_WAIT_PASS
 
 
 static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> void:
@@ -24,119 +28,155 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 	var target: StartingGrid.GridRacerState = _pick_target(racer, all_racers, loop_len, heat)
 	if target == null:
 		racer.ai_maneuver = MANEUVER_INTERCEPT
+		out_input.brake = false
 		_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
 		return
 
 	var ds: float = SpatialIndex.signed_s_delta(racer.s, target.s, loop_len)
 	var lat_diff: float = target.lateral - racer.lateral
 	var ally := _find_flanking_ally(racer, target, all_racers, loop_len)
-	var target_near_wall: bool = (target.lateral - bounds.x < 1.25) or (bounds.y - target.lateral < 1.25)
 
-	if _try_brake_check(racer, target, ds, lat_diff, bounds, heat, out_input):
+	# 1. Racer is passing alongside: strike hard into their side to flip them over.
+	if _try_side_ram(ctx, racer, target, ally, ds, lat_diff, bounds, car_scale, out_input):
 		_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
 		return
 
-	if _try_close_quarters_maneuver(racer, target, ally, ds, lat_diff, bounds, target_near_wall, car_scale, out_input):
+	# 2. Cop is in front: clear the lane and slow down strongly to stay on target.
+	if _try_wait_for_pass(ctx, racer, target, ds, lat_diff, bounds, loop_len, car_scale, out_input):
 		_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
 		return
 
+	# 3. Cop is close behind: deliver high-force rear ram to disbalance the racer.
+	if _try_rear_ram(racer, target, ds, lat_diff, bounds, car_scale, out_input):
+		_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
+		return
+
+	# 4. Long-range dive bomb opportunity.
 	if _try_dive_bomb(racer, target, ds, bounds, heat, out_input):
 		_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
 		return
 
+	# 5. Relentless pursuit chase with streamline tuck and turbo bursts.
 	_evaluate_intercept(ctx, target, ds, bounds, out_input)
 	_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
 
 
-static func _try_brake_check(
-	racer: StartingGrid.GridRacerState,
-	target: StartingGrid.GridRacerState,
-	ds: float,
-	lat_diff: float,
-	bounds: Vector2,
-	heat: RuleTypes.PursuitHeatProfile,
-	out_input: SimTypes.ControlInputData
-) -> bool:
-	if not AiTactics.flags.pursuer_brake_check:
-		return false
-	if ds >= -0.45 or ds <= -5.5 or absf(lat_diff) >= 1.85:
-		return false
-	racer.ai_maneuver = MANEUVER_BRAKE_CHECK
-	var goal_lat: float = clampf(target.lateral + target.lateral_vel * 0.16, bounds.x, bounds.y)
-	out_input.steer = AiSteering.steer_toward_lat(racer, goal_lat, 1.80, 0.36, 3.6, 0.84)
-	var pulse_phase: float = fposmod(racer.s * 0.14 + float(absi(racer.id.hash()) % 7) * 0.19, 1.0)
-	if absf(lat_diff) < 0.95 and racer.speed > 10.0 and (ds > -2.6 or pulse_phase < heat.brake_check_duty):
-		out_input.brake = true
-	return true
-
-
-static func _try_close_quarters_maneuver(
+static func _try_side_ram(
+	ctx: AiContext,
 	racer: StartingGrid.GridRacerState,
 	target: StartingGrid.GridRacerState,
 	ally: StartingGrid.GridRacerState,
 	ds: float,
 	lat_diff: float,
 	bounds: Vector2,
-	target_near_wall: bool,
 	car_scale: float,
 	out_input: SimTypes.ControlInputData
 ) -> bool:
 	if not AiTactics.flags.pursuer_close_quarters:
 		return false
-	if ds < -2.5 or ds > 4.6 or absf(lat_diff) >= 3.8:
+	# Tight alongside / passing overlap window so cops ahead transition promptly into wait-for-pass.
+	if ds < -1.25 * car_scale or ds > 1.65 * car_scale or absf(lat_diff) >= 3.4 * car_scale:
 		return false
 
-	var mid: float = (bounds.x + bounds.y) * 0.5
-	var goal_lat: float = clampf(target.lateral, bounds.x, bounds.y)
+	racer.ai_maneuver = MANEUVER_SIDE_RAM
+	out_input.brake = false
 
-	# 1. Coordinated 2-cop pincer sandwich: take the OPPOSITE flank from ally.
-	if ally != null:
-		racer.ai_maneuver = MANEUVER_BLOCK
-		var opp_side: float = -1.0 if ally.lateral >= target.lateral else 1.0
-		goal_lat = clampf(target.lateral + opp_side * (0.78 * car_scale), bounds.x, bounds.y)
-		out_input.steer = AiSteering.steer_toward_lat(racer, goal_lat, 1.85, 0.38, 4.0, 0.86)
-		if ds < -0.35 and racer.speed > target.speed + 2.0:
+	# Attack towards the racer's side
+	var strike_dir: float = 1.0 if target.lateral >= racer.lateral else -1.0
+	# If ally is on the other flank, hold opposite flank for sandwich
+	if ally != null and ally.lateral > target.lateral and strike_dir > 0.0:
+		strike_dir = -1.0
+	elif ally != null and ally.lateral < target.lateral and strike_dir < 0.0:
+		strike_dir = 1.0
+
+	# Steer with maximum authority through the racer's flank to destabilize and flip them
+	var strike_lat: float = clampf(target.lateral + strike_dir * (0.55 * car_scale), bounds.x, bounds.y)
+	out_input.steer = AiSteering.steer_toward_lat(racer, strike_lat, 2.85, 0.40, 5.5, 1.0)
+
+	# Match target pace when edging ahead alongside so the cop stays glued to the target's door
+	# instead of shooting past toward the finish line.
+	if ds < -0.20 * car_scale:
+		out_input.tuck = false
+		racer.booster_fx_timer = 0.0
+		var safe_to_slow: bool = not ctx.lookahead_sample.is_loop and not ctx.lookahead_sample.is_gap
+		if safe_to_slow and racer.speed > target.speed + 1.8 and absf(lat_diff) >= 0.80 * car_scale:
 			out_input.brake = true
-		elif ds > 0.05:
-			out_input.tuck = true
-		return true
-
-	# 2. Wall-pin clamp: hold pressure onto the evader's inside flank against the rail.
-	if target_near_wall or target.spin_out_timer > 0.05:
-		racer.ai_maneuver = MANEUVER_BLOCK
-		var wall_side: float = 1.0 if target.lateral >= mid else -1.0
-		goal_lat = clampf(target.lateral - wall_side * (0.50 * car_scale), bounds.x, bounds.y)
-		out_input.steer = AiSteering.steer_toward_lat(racer, goal_lat, 1.95, 0.38, 4.2, 0.88)
-		if ds < -0.35 and racer.speed > target.speed + 2.0:
-			out_input.brake = true
-		elif ds > 0.05:
-			out_input.tuck = true
-		return true
-
-	# 3. True 2-phase rear-quarter PIT maneuver pushing evader toward the nearer rail.
-	if ds >= 0.15 and ds <= 4.4:
-		racer.ai_maneuver = MANEUVER_PIT
-		var pit_side: float = -1.0 if target.lateral >= mid else 1.0
-		var side_room: float = (target.lateral - bounds.x) if pit_side < 0.0 else (bounds.y - target.lateral)
-		if side_room < 0.9 * car_scale:
-			pit_side = -pit_side
-		if ds > 1.25:
-			# Phase A: align alongside target's rear quarter.
-			goal_lat = clampf(target.lateral + pit_side * (0.82 * car_scale), bounds.x, bounds.y)
-			out_input.steer = AiSteering.steer_toward_lat(racer, goal_lat, 1.65, 0.36, 3.8, 0.82)
-		else:
-			# Phase B: snap decisively through the rear quarter to spin out the target.
-			goal_lat = clampf(target.lateral - pit_side * (0.55 * car_scale), bounds.x, bounds.y)
-			out_input.steer = AiSteering.steer_toward_lat(racer, goal_lat, 2.40, 0.38, 4.8, 0.96)
+	else:
 		out_input.tuck = true
-		return true
+	return true
 
-	# 4. Side-by-side squeeze / blocking fallback.
-	racer.ai_maneuver = MANEUVER_BLOCK
-	goal_lat = clampf(target.lateral + target.lateral_vel * 0.12, bounds.x, bounds.y)
-	out_input.steer = AiSteering.steer_toward_lat(racer, goal_lat, 1.65, 0.36, 3.8, 0.82)
-	if ds > 0.05:
-		out_input.tuck = true
+
+static func _try_wait_for_pass(
+	ctx: AiContext,
+	racer: StartingGrid.GridRacerState,
+	target: StartingGrid.GridRacerState,
+	ds: float,
+	lat_diff: float,
+	bounds: Vector2,
+	loop_len: float,
+	car_scale: float,
+	out_input: SimTypes.ControlInputData
+) -> bool:
+	if not AiTactics.flags.pursuer_wait_pass:
+		return false
+	# Trigger whenever the cop is ahead of its target (no short cutoff on sprints so the cop never
+	# races ahead to the finish line; cap on closed loops so a full-lap gap can wrap instead).
+	if ds >= -0.35 * car_scale:
+		return false
+	if loop_len > 1e-4 and ds < -minf(90.0, loop_len * 0.40):
+		return false
+
+	racer.ai_maneuver = MANEUVER_WAIT_PASS
+	out_input.tuck = false
+	racer.booster_fx_timer = 0.0
+
+	var ahead_dist: float = -ds
+	var in_target_lane: bool = absf(lat_diff) < 1.35 * car_scale
+
+	# Clear the racer's lane so the racer can pass freely without blocking
+	if in_target_lane:
+		var room_l: float = target.lateral - bounds.x
+		var room_r: float = bounds.y - target.lateral
+		var clear_side: float = 1.0 if room_r > room_l else -1.0
+		var wait_lat: float = clampf(target.lateral + clear_side * (1.55 * car_scale), bounds.x, bounds.y)
+		out_input.steer = AiSteering.steer_toward_lat(racer, wait_lat, 2.05, 0.38, 4.5, 0.92)
+	else:
+		# Already in adjacent flank: hold position ready to strike on the side as racer passes
+		var ready_side: float = 1.0 if racer.lateral >= target.lateral else -1.0
+		var ready_lat: float = clampf(target.lateral + ready_side * (1.28 * car_scale), bounds.x, bounds.y)
+		out_input.steer = AiSteering.steer_toward_lat(racer, ready_lat, 1.70, 0.36, 3.8, 0.84)
+
+	# Strongly slow down to let the target catch up and pass, without ever brake-checking
+	# directly in front of the racer's nose when close.
+	var blocking_nose: bool = ahead_dist < 4.0 * car_scale and absf(lat_diff) < 1.05 * car_scale
+	var unsafe_track: bool = ctx.lookahead_sample.is_loop or ctx.lookahead_sample.is_gap
+	var wait_t: float = clampf((ahead_dist - 1.0 * car_scale) / (12.0 * car_scale), 0.0, 1.0)
+	var desired_wait_speed: float = maxf(4.5, target.speed * lerpf(0.74, 0.30, wait_t))
+	if not blocking_nose and not unsafe_track and racer.speed > desired_wait_speed:
+		out_input.brake = true
+	else:
+		out_input.brake = false
+	return true
+
+
+static func _try_rear_ram(
+	racer: StartingGrid.GridRacerState,
+	target: StartingGrid.GridRacerState,
+	ds: float,
+	_lat_diff: float,
+	bounds: Vector2,
+	car_scale: float,
+	out_input: SimTypes.ControlInputData
+) -> bool:
+	# Close pursuit behind racer: lock on for high-force rear strike
+	if ds <= 1.65 * car_scale or ds > 5.5 * car_scale:
+		return false
+
+	racer.ai_maneuver = MANEUVER_REAR_RAM
+	out_input.brake = false
+	var lead_lat: float = clampf(target.lateral + target.lateral_vel * 0.12, bounds.x, bounds.y)
+	out_input.steer = AiSteering.steer_toward_lat(racer, lead_lat, 2.20, 0.38, 4.4, 0.90)
+	out_input.tuck = true
 	return true
 
 
@@ -150,14 +190,15 @@ static func _try_dive_bomb(
 ) -> bool:
 	if not AiTactics.flags.pursuer_dive_bomb:
 		return false
-	if heat.dive_bomb_chance <= 0.001 or ds <= 2.0 or ds >= 18.0:
+	if heat.dive_bomb_chance <= 0.001 or ds <= 5.5 or ds >= 18.0:
 		return false
 	var bucket: int = int(floor(racer.s / 24.0))
 	if AiSteering.deterministic_roll01(racer, bucket) >= heat.dive_bomb_chance:
 		return false
 	racer.ai_maneuver = MANEUVER_DIVE_BOMB
+	out_input.brake = false
 	var dive_lead_lat: float = clampf(target.lateral + target.lateral_vel * 0.14, bounds.x, bounds.y)
-	out_input.steer = AiSteering.steer_toward_lat(racer, dive_lead_lat, 1.50, 0.36, 3.8, 0.80)
+	out_input.steer = AiSteering.steer_toward_lat(racer, dive_lead_lat, 1.60, 0.36, 4.0, 0.84)
 	out_input.tuck = true
 	return true
 
@@ -173,6 +214,8 @@ static func _evaluate_intercept(
 		return
 	var racer := ctx.racer
 	racer.ai_maneuver = MANEUVER_INTERCEPT
+	out_input.brake = false
+
 	var pred_lat: float = clampf(target.lateral + target.lateral_vel * clampf(ds * 0.022, 0.0, 0.24), bounds.x, bounds.y)
 	if ds > 7.0 and racer.booster_cooldown <= 0.0 and ctx.course != null and not ctx.course.hazards.is_empty():
 		var bh := TrackHazards.find_next_hazard_of_kind(ctx.course, racer.s, 28.0, BoosterGateHazard.KIND)
@@ -180,17 +223,35 @@ static func _evaluate_intercept(
 			var b_lat: float = (bh.lat_left + bh.lat_right) * 0.5
 			if b_lat >= bounds.x and b_lat <= bounds.y and absf(b_lat - pred_lat) < 2.6:
 				pred_lat = lerpf(pred_lat, b_lat, 0.65)
+
 	var far_scale: float = clampf(1.0 - (ds - 14.0) / 36.0, 0.45, 1.0)
-	var max_lat: float = 3.6 * far_scale
-	var max_st: float = 0.80 * far_scale
-	var intercept_steer: float = AiSteering.steer_toward_lat(racer, pred_lat, 1.25, 0.36, max_lat, max_st)
+	var max_lat: float = 3.8 * far_scale
+	var max_st: float = 0.82 * far_scale
+	var intercept_steer: float = AiSteering.steer_toward_lat(racer, pred_lat, 1.35, 0.36, max_lat, max_st)
 	if ds > 4.0:
 		var crowd_steer: float = AiSteering.compute_crowd_gap_steer(ctx, target, bounds)
 		if absf(crowd_steer) > 0.12:
 			intercept_steer = lerpf(intercept_steer, crowd_steer, 0.50)
 	out_input.steer = clampf(intercept_steer, -max_st, max_st)
-	if ds > 0.8 and ds < 78.0:
+
+	# Relentless chase: streamline tuck when behind
+	if ds > 0.4:
 		out_input.tuck = true
+
+	# Pursuit turbo burst: actively burst towards target to reach racers faster (only when clearly behind)
+	if (
+		ds > 5.0
+		and ds < 45.0
+		and racer.booster_cooldown <= 0.0
+		and racer.speed > 8.0
+		and not racer.airborne
+		and not racer.in_water
+		and not racer.in_ocean
+	):
+		racer.speed = minf(44.0, racer.speed + 4.2)
+		racer.booster_cooldown = 2.4
+		racer.booster_fx_timer = 0.65
+		racer.just_boosted = 1.0
 
 
 static func _pick_target(
