@@ -79,10 +79,12 @@ assertions passed.
 
 When changing anything inside `tv-godot/`:
 
-- Do **not** rebuild Godot exports (`build-web.sh`, `build-linux-host.sh`,
-  `build-apk.sh`, `build-receiver-apk.sh`, or `scripts/gis-godot.sh build-web`)
-  unless the export itself is required to test the change or the user explicitly
-  asks; the user rebuilds exports manually when needed.
+- Rebuild the Web export (`./scripts/gis-godot.sh build-web` or
+  `./docker/godot-android/build-web.sh`) after every change to `tv-godot/**` so
+  the live preview (`/?play` and `/?lab`) stays current.
+- Do **not** rebuild native exports (`build-linux-host.sh`, `build-apk.sh`,
+  `build-receiver-apk.sh`) unless the export itself is required to test the
+  change or the user explicitly asks.
 - For finale/camera/Show Mode work, review `.instructions/Finale.md`.
 
 ### Essential-Only Testing Policy

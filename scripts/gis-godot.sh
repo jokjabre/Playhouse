@@ -79,6 +79,18 @@ cmd_test() {
     "${GODOT_BIN}" --headless --path "${PROJECT_DIR}" --script res://tests/run_tests.gd
 }
 
+cmd_lab() {
+  ensure_godot_binary
+  trap playhouse_restore_stream_gdext EXIT
+  playhouse_disable_stream_gdext "${PROJECT_DIR}"
+  echo "==> Importing Godot project (${PROJECT_DIR})..."
+  timeout --kill-after=15 "${GODOT_TIMEOUT_SEC}" \
+    "${GODOT_BIN}" --headless --path "${PROJECT_DIR}" --import
+  echo "==> Running Scenario Lab headless runner..."
+  timeout --kill-after=15 "${GODOT_TIMEOUT_SEC}" \
+    "${GODOT_BIN}" --headless --quit --path "${PROJECT_DIR}" --script res://tests/run_lab.gd -- "$@"
+}
+
 cmd_build_web() {
   ensure_godot_binary
   ensure_web_templates
@@ -131,11 +143,15 @@ case "${1:-}" in
   test)
     cmd_test
     ;;
+  lab)
+    shift
+    cmd_lab "$@"
+    ;;
   build-web)
     cmd_build_web
     ;;
   *)
-    echo "Usage: ./scripts/gis-godot.sh <setup|test|build-web>" >&2
+    echo "Usage: ./scripts/gis-godot.sh <setup|test|lab|build-web>" >&2
     exit 1
     ;;
 esac

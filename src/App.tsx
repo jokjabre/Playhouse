@@ -32,6 +32,7 @@ type AppRoute =
   | { kind: 'watch'; roomCode: string }
   | { kind: 'remote'; roomCode: string }
   | { kind: 'play' }
+  | { kind: 'lab' }
   | { kind: 'install' }
   | { kind: 'portal' };
 
@@ -42,6 +43,9 @@ function resolveAppRoute(search: string): AppRoute {
   }
   if (params.has('remote')) {
     return { kind: 'remote', roomCode: params.get('remote') ?? '' };
+  }
+  if (params.has('lab')) {
+    return { kind: 'lab' };
   }
   if (params.has('play')) {
     return { kind: 'play' };
@@ -119,13 +123,13 @@ function RemoteRouteApp({ initialRoomCode }: { initialRoomCode: string }) {
   );
 }
 
-function WebHostRouteApp() {
+function WebHostRouteApp({ isLab = false }: { isLab?: boolean }) {
   return (
     <Suspense
       fallback={
         <ToyboxRouteFallback
-          label={`Loading ${APP_NAME} Web Host...`}
-          accentClass="bg-[#29A8FF]"
+          label={isLab ? `Loading ${APP_NAME} Scenario Lab...` : `Loading ${APP_NAME} Web Host...`}
+          accentClass={isLab ? 'bg-[#F59E0B]' : 'bg-[#29A8FF]'}
         />
       }
     >
@@ -140,6 +144,8 @@ function renderRoute(route: AppRoute) {
       return <StreamWatchRouteApp initialRoomCode={route.roomCode} />;
     case 'remote':
       return <RemoteRouteApp initialRoomCode={route.roomCode} />;
+    case 'lab':
+      return <WebHostRouteApp isLab={true} />;
     case 'play':
       return <WebHostRouteApp />;
     case 'install':

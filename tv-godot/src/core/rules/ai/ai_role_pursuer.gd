@@ -90,8 +90,9 @@ static func _try_side_ram(
 		strike_dir = 1.0
 
 	# Steer with maximum authority through the racer's flank to destabilize and flip them
+	var cop_agg: float = LabTuning.cop_aggression if LabTuning.active else 1.0
 	var strike_lat: float = clampf(target.lateral + strike_dir * (0.55 * car_scale), bounds.x, bounds.y)
-	out_input.steer = AiSteering.steer_toward_lat(racer, strike_lat, 2.85, 0.40, 5.5, 1.0)
+	out_input.steer = AiSteering.steer_toward_lat(racer, strike_lat, 2.85 * cop_agg, 0.40, 5.5 * cop_agg, minf(1.0, cop_agg))
 
 	# Match target pace when edging ahead alongside so the cop stays glued to the target's door
 	# instead of shooting past toward the finish line.
@@ -151,8 +152,9 @@ static func _try_wait_for_pass(
 	var blocking_nose: bool = ahead_dist < 4.0 * car_scale and absf(lat_diff) < 1.05 * car_scale
 	var unsafe_track: bool = ctx.lookahead_sample.is_loop or ctx.lookahead_sample.is_gap
 	var wait_t: float = clampf((ahead_dist - 1.0 * car_scale) / (12.0 * car_scale), 0.0, 1.0)
+	var wait_brake_scale: float = LabTuning.cop_wait_brake if LabTuning.active else 1.0
 	var desired_wait_speed: float = maxf(4.5, target.speed * lerpf(0.74, 0.30, wait_t))
-	if not blocking_nose and not unsafe_track and racer.speed > desired_wait_speed:
+	if wait_brake_scale > 0.05 and not blocking_nose and not unsafe_track and racer.speed > desired_wait_speed:
 		out_input.brake = true
 	else:
 		out_input.brake = false
@@ -174,8 +176,9 @@ static func _try_rear_ram(
 
 	racer.ai_maneuver = MANEUVER_REAR_RAM
 	out_input.brake = false
+	var cop_agg_r: float = LabTuning.cop_aggression if LabTuning.active else 1.0
 	var lead_lat: float = clampf(target.lateral + target.lateral_vel * 0.12, bounds.x, bounds.y)
-	out_input.steer = AiSteering.steer_toward_lat(racer, lead_lat, 2.20, 0.38, 4.4, 0.90)
+	out_input.steer = AiSteering.steer_toward_lat(racer, lead_lat, 2.20 * cop_agg_r, 0.38, 4.4 * cop_agg_r, clampf(0.90 * cop_agg_r, 0.0, 1.0))
 	out_input.tuck = true
 	return true
 
@@ -239,8 +242,10 @@ static func _evaluate_intercept(
 		out_input.tuck = true
 
 	# Pursuit turbo burst: actively burst towards target to reach racers faster (only when clearly behind)
+	var turbo_scale: float = LabTuning.cop_turbo_strength if LabTuning.active else 1.0
 	if (
-		ds > 5.0
+		turbo_scale > 0.01
+		and ds > 5.0
 		and ds < 45.0
 		and racer.booster_cooldown <= 0.0
 		and racer.speed > 8.0
@@ -248,8 +253,8 @@ static func _evaluate_intercept(
 		and not racer.in_water
 		and not racer.in_ocean
 	):
-		racer.speed = minf(44.0, racer.speed + 4.2)
-		racer.booster_cooldown = 2.4
+		racer.speed = minf(44.0, racer.speed + 4.2 * turbo_scale)
+		racer.booster_cooldown = 2.4 / clampf(turbo_scale, 0.35, 2.5)
 		racer.booster_fx_timer = 0.65
 		racer.just_boosted = 1.0
 

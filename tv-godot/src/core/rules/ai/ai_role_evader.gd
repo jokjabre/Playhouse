@@ -77,9 +77,10 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 		if ctx.course == null or TrackHazards.is_course_span_clear(ctx.course, racer.s, ctx.look_dist, escape_lat):
 			desired_lat = lerpf(racer.lateral, escape_lat, 0.35 + 0.20 * urg_dist)
 
-	var max_lat_spd: float = lerpf(2.4, 3.6, urg_dist)
-	var max_steer: float = 0.78 if best_dist < 3.5 else lerpf(0.42, 0.68, urg_dist)
-	var kp: float = lerpf(0.95, 1.40, urg_dist)
+	var racer_agg: float = LabTuning.racer_aggression if LabTuning.active else 1.0
+	var max_lat_spd: float = lerpf(2.4, 3.6, urg_dist) * racer_agg
+	var max_steer: float = clampf((0.78 if best_dist < 3.5 else lerpf(0.42, 0.68, urg_dist)) * racer_agg, 0.0, 1.0)
+	var kp: float = lerpf(0.95, 1.40, urg_dist) * racer_agg
 	var evade_steer: float = AiSteering.steer_toward_lat(racer, desired_lat, kp, 0.38, max_lat_spd, max_steer)
 	if absf(crowd_steer) > 0.22 and best_dist > 3.5:
 		out_input.steer = clampf(lerpf(evade_steer, crowd_steer, 0.48), -max_steer, max_steer)

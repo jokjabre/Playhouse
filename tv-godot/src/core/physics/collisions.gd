@@ -379,6 +379,9 @@ static func resolve_pack_collisions(
 		0.35,
 		3.0
 	)
+	if LabTuning.active:
+		flip_rot_scale *= LabTuning.flip_scale
+		base_cop_scale *= LabTuning.cop_smash_force
 	var car_scale: float = TrackGeometry.car_scale_for_width(course.car_width_meters) if course != null else 1.0
 	var eff_window: float = COLLISION_S_WINDOW * car_scale
 	var min_long: float = 1.45 * car_scale
@@ -443,12 +446,16 @@ static func resolve_pack_collisions(
 				rule_set.resolve_racer_modifiers(b, rule_ctx, mod_b)
 				pair_scale = maxf(mod_a.collision_impulse_scale, mod_b.collision_impulse_scale)
 				pair_cop_scale *= maxf(mod_a.pit_power_scale, mod_b.pit_power_scale)
+			if LabTuning.active:
+				pair_scale *= LabTuning.impact_scale
 			var was_grounded_pair: bool = not a.airborne and not b.airborne
 			var prev_as: float = a.s
 			var prev_al: float = a.lateral
 			var prev_bs: float = b.s
 			var prev_bl: float = b.lateral
 			var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len, pair_cop_scale, car_scale)
+			if LabTuning.active and impact > 0.05:
+				LabTuning.record_contact(impact, rule_ctx.race_time if rule_ctx != null else 0.0)
 			if sync_poses and was_grounded_pair and (
 				a.s != prev_as or a.lateral != prev_al or b.s != prev_bs or b.lateral != prev_bl
 			):
@@ -479,12 +486,16 @@ static func resolve_pack_collisions(
 					rule_set.resolve_racer_modifiers(b, rule_ctx, mod_b)
 					pair_scale = maxf(mod_a.collision_impulse_scale, mod_b.collision_impulse_scale)
 					pair_cop_scale *= maxf(mod_a.pit_power_scale, mod_b.pit_power_scale)
+				if LabTuning.active:
+					pair_scale *= LabTuning.impact_scale
 				var was_grounded_pair: bool = not a.airborne and not b.airborne
 				var prev_as: float = a.s
 				var prev_al: float = a.lateral
 				var prev_bs: float = b.s
 				var prev_bl: float = b.lateral
 				var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len, pair_cop_scale, car_scale)
+				if LabTuning.active and impact > 0.05:
+					LabTuning.record_contact(impact, rule_ctx.race_time if rule_ctx != null else 0.0)
 				if sync_poses and was_grounded_pair and (
 					a.s != prev_as or a.lateral != prev_al or b.s != prev_bs or b.lateral != prev_bl
 				):

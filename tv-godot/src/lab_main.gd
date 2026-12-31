@@ -1,0 +1,609 @@
+extends Node3D
+## Standalone Scenario Lab entry point (res://src/lab_main.tscn).
+## Completely isolated from HostUiShell, ToyboxDeck, Settings, Remote/Firebase, and Show Mode.
+## Reuses only core simulation, EnvironmentRegistry, TrackChunkRenderer, CarMeshBuilder, and ParticlePool.
+
+var _world_root: Node3D = null
+var _camera: Camera3D = null
+var _env_registry: EnvironmentRegistry = null
+var _environment: EnvironmentProvider = null
+var _track_renderer: TrackChunkRenderer = null
+var _car_renderer: CarMeshBuilder = null
+var _particle_pool: ParticlePool = null
+var _ui_layer: CanvasLayer = null
+var _lab_overlay: LabOverlay = null
+var _lab_ctrl: LabHostController = LabHostController.new()
+
+var _active_stage_id: String = ""
+var _visual_elapsed: float = 0.0
+var _quality_profile: RenderQualityProfile = null
+var _orbit_dragging: bool = false
+var _recorder: ViewportRecorderController = null
+var _save_file_dialog: FileDialog = null
+var _open_file_dialog: FileDialog = null
+var _web_name_dialog: ConfirmationDialog = null
+var _web_name_edit: LineEdit = null
+var _pending_preset_json: String = ""
+var _awaiting_web_import: bool = false
+
+
+func _ready() -> void:
+	PhysicsServer3D.set_active(false)
+	PhysicsServer2D.set_active(false)
+	_quality_profile = RenderQualityProfile.for_level(RenderQualityProfile.LEVEL_HIGH, false)
+	_setup_world()
+	_setup_recorder()
+	_setup_ui()
+
+	var req := _lab_ctrl.parse_launch_request()
+	var scenario_id: String = str(req.get("scenario", LabRegistry.DEFAULT_SCENARIO_ID))
+	var params: Dictionary = req.get("params", {}) as Dictionary
+	var seed_val: int = int(req.get("seed", 42))
+	_start_scenario(scenario_id, params, seed_val)
+
+
+func _exit_tree() -> void:
+	if _lab_ctrl != null:
+		_lab_ctrl.stop()
+
+
+func _process(delta: float) -> void:
+	if _lab_ctrl == null or not _lab_ctrl.is_active():
+		return
+	var frame_dt: float = minf(maxf(0.0, delta), 0.05)
+	var aspect: float = _compute_viewport_aspect()
+	var pose: CameraModes.CameraPose = _lab_ctrl.step_visual_frame(frame_dt, aspect)
+	_apply_camera_pose(pose)
+
+	var visual_dt: float = 0.0 if _lab_ctrl.runner.is_paused else frame_dt * _lab_ctrl.runner.time_scale
+	_visual_elapsed += visual_dt
+	var scene := _lab_ctrl.runner.scene
+	var lighting_mode: String = scene.lighting_mode if scene != null else "day"
+
+	if _environment != null:
+		_environment.update_sun_target(pose.look_at)
+		_environment.update_environment(visual_dt, pose.position)
+	if _track_renderer != null:
+		_track_renderer.update_visuals(visual_dt, _lab_ctrl.runner.time_scale, _lab_ctrl.runner.race_time)
+	if _car_renderer != null:
+		_car_renderer.update_pack(
+			_lab_ctrl.runner.racers,
+			visual_dt,
+			_visual_elapsed,
+			_lab_ctrl.runner.fixed_step.prev_poses_buf.data,
+			_lab_ctrl.runner.fixed_step.last_alpha,
+			lighting_mode,
+			true
+		)
+	if _particle_pool != null:
+		_particle_pool.step(visual_dt)
+	if _lab_overlay != null and _lab_ctrl.should_refresh_hud(delta):
+		_lab_overlay.update_telemetry(_lab_ctrl.runner.get_live_hud(), _lab_ctrl.runner.seed_val, _lab_ctrl.runner.is_paused, _lab_ctrl.get_camera_target_label())
+	if _awaiting_web_import:
+		_poll_web_import()
+
+
+func _input(event: InputEvent) -> void:
+	if event == null:
+		return
+	if _orbit_dragging and event is InputEventMouseButton:
+		var mb_rel := event as InputEventMouseButton
+		if mb_rel.button_index == MOUSE_BUTTON_MIDDLE and not mb_rel.pressed:
+			_orbit_dragging = false
+			return
+	if not event.is_pressed() or event.is_echo():
+		return
+	if event is InputEventKey:
+		var key_ev := event as InputEventKey
+		if key_ev.keycode == KEY_SPACE:
+			_on_play_pause_toggled()
+			get_viewport().set_input_as_handled()
+		elif key_ev.keycode == KEY_R:
+			_on_reset_requested()
+			get_viewport().set_input_as_handled()
+		elif key_ev.keycode == KEY_PERIOD:
+			_on_step_tick_requested(1)
+			get_viewport().set_input_as_handled()
+		elif key_ev.keycode == KEY_F11:
+			var mode: DisplayServer.WindowMode = DisplayServer.window_get_mode()
+			var is_fs: bool = (
+				mode == DisplayServer.WINDOW_MODE_FULLSCREEN
+				or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+			)
+			DisplayServer.window_set_mode(
+				DisplayServer.WINDOW_MODE_WINDOWED if is_fs else DisplayServer.WINDOW_MODE_FULLSCREEN
+			)
+			get_viewport().set_input_as_handled()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event == null or _camera == null or _lab_ctrl == null:
+		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_MIDDLE:
+			_orbit_dragging = mb.pressed
+			get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			var origin: Vector3 = _camera.project_ray_origin(mb.position)
+			var dir: Vector3 = _camera.project_ray_normal(mb.position)
+			var hit_idx: int = _lab_ctrl.pick_racer_at_ray(origin, dir)
+			_lab_ctrl.lock_on_racer(hit_idx)
+			_refresh_hud_now()
+			get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_lab_ctrl.zoom_by(1.0)
+			get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_lab_ctrl.zoom_by(-1.0)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and _orbit_dragging:
+		var mm := event as InputEventMouseMotion
+		_lab_ctrl.orbit_by(mm.relative.x, mm.relative.y)
+		get_viewport().set_input_as_handled()
+
+
+func _setup_world() -> void:
+	_world_root = Node3D.new()
+	_world_root.name = "LabWorldRoot"
+	add_child(_world_root)
+
+	_camera = Camera3D.new()
+	_camera.name = "LabCamera"
+	_camera.near = 0.25
+	_camera.far = 1400.0
+	_camera.fov = 50.0
+	_camera.current = true
+	_world_root.add_child(_camera)
+
+	_env_registry = EnvironmentRegistry.new()
+	_environment = _env_registry.create_provider(SceneCatalogLoader.DEFAULT_STAGE_ID)
+	_active_stage_id = SceneCatalogLoader.DEFAULT_STAGE_ID
+	_world_root.add_child(_environment)
+
+	_track_renderer = TrackChunkRenderer.new()
+	_world_root.add_child(_track_renderer)
+
+	_car_renderer = CarMeshBuilder.new()
+	_world_root.add_child(_car_renderer)
+
+	_particle_pool = ParticlePool.new()
+	_particle_pool.name = "LabParticlePool"
+	_world_root.add_child(_particle_pool)
+
+	if _quality_profile != null:
+		_environment.apply_quality_profile(_quality_profile)
+		_track_renderer.apply_quality_profile(_quality_profile)
+		_car_renderer.apply_quality_profile(_quality_profile)
+		_particle_pool.apply_quality_profile(_quality_profile)
+
+
+func _setup_ui() -> void:
+	_ui_layer = CanvasLayer.new()
+	_ui_layer.name = "LabUiLayer"
+	_ui_layer.layer = 10
+	add_child(_ui_layer)
+
+	_lab_overlay = LabOverlay.new()
+	_lab_overlay.visible = true
+	_lab_overlay.param_changed.connect(_on_param_changed)
+	_lab_overlay.play_pause_toggled.connect(_on_play_pause_toggled)
+	_lab_overlay.step_tick_requested.connect(_on_step_tick_requested)
+	_lab_overlay.time_scale_selected.connect(_on_time_scale_selected)
+	_lab_overlay.reset_requested.connect(_on_reset_requested)
+	_lab_overlay.reroll_seed_requested.connect(_on_reroll_seed_requested)
+	_lab_overlay.camera_mode_selected.connect(_on_camera_mode_selected)
+	_lab_overlay.copy_seed_requested.connect(_on_copy_seed_requested)
+	_lab_overlay.copy_repro_requested.connect(_on_copy_repro_requested)
+	_lab_overlay.copy_json_requested.connect(_on_copy_json_requested)
+	_lab_overlay.save_preset_requested.connect(_on_save_preset_requested)
+	_lab_overlay.import_preset_requested.connect(_on_import_preset_requested)
+	_lab_overlay.record_toggled.connect(_on_record_toggled)
+	_lab_overlay.save_log_requested.connect(_on_save_log_requested)
+	_lab_overlay.exit_requested.connect(_on_exit_requested)
+	_lab_overlay.scenario_selected.connect(_on_scenario_selected)
+	_ui_layer.add_child(_lab_overlay)
+	_setup_save_dialogs()
+	if _recorder != null:
+		_lab_overlay.set_recording_state(_recorder.get_status(), 0.0, _recorder.is_supported())
+
+
+func _setup_save_dialogs() -> void:
+	if OS.has_feature("web"):
+		_web_name_dialog = ConfirmationDialog.new()
+		_web_name_dialog.title = "Save Fixture Settings"
+		_web_name_dialog.ok_button_text = "Download"
+		_web_name_edit = LineEdit.new()
+		_web_name_edit.custom_minimum_size = Vector2(280, 0)
+		_web_name_edit.placeholder_text = "pursuit_1v1-preset"
+		_web_name_dialog.add_child(_web_name_edit)
+		_web_name_dialog.confirmed.connect(_on_web_preset_name_confirmed)
+		_ui_layer.add_child(_web_name_dialog)
+	else:
+		_save_file_dialog = FileDialog.new()
+		_save_file_dialog.title = "Save Fixture Settings"
+		_save_file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+		_save_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_save_file_dialog.filters = PackedStringArray(["*.json ; JSON Preset"])
+		_save_file_dialog.file_selected.connect(_on_desktop_preset_file_selected)
+		_ui_layer.add_child(_save_file_dialog)
+
+		_open_file_dialog = FileDialog.new()
+		_open_file_dialog.title = "Import Fixture Preset or Log"
+		_open_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		_open_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_open_file_dialog.filters = PackedStringArray(["*.json ; JSON Preset or Log"])
+		_open_file_dialog.file_selected.connect(_on_desktop_import_file_selected)
+		_ui_layer.add_child(_open_file_dialog)
+
+
+func _setup_recorder() -> void:
+	_recorder = ViewportRecorderController.new()
+	_recorder.status_changed.connect(_on_recorder_status_changed)
+	_recorder.recording_ready_to_save.connect(_on_recording_ready_to_save)
+	_recorder.recording_saved.connect(_on_recording_saved)
+	_recorder.recording_failed.connect(_on_recording_failed)
+	add_child(_recorder)
+
+
+func _start_scenario(scenario_id: String, params: Dictionary, seed_val: int) -> void:
+	if not _lab_ctrl.start(scenario_id, params, seed_val):
+		push_error("LabMain: failed to start scenario '%s'" % scenario_id)
+		return
+	_lab_overlay.bind_scenario(_lab_ctrl.runner.scenario, _lab_ctrl.runner.params, _lab_ctrl.runner.seed_val)
+	_sync_world_renderers()
+	_refresh_hud_now()
+
+
+func _ensure_environment_for_stage(stage_id: String) -> void:
+	if _env_registry == null or _world_root == null:
+		return
+	var resolved_id: String = _env_registry.resolve_location_id(stage_id)
+	if _environment != null and _active_stage_id == resolved_id:
+		return
+	if _environment != null:
+		_environment.teardown_environment()
+		if _environment.get_parent() == _world_root:
+			_world_root.remove_child(_environment)
+		_environment.queue_free()
+	_environment = _env_registry.create_provider(resolved_id)
+	_active_stage_id = resolved_id
+	_world_root.add_child(_environment)
+	_world_root.move_child(_environment, 1)
+	if _quality_profile != null:
+		_environment.apply_quality_profile(_quality_profile)
+
+
+func _sync_world_renderers() -> void:
+	var r := _lab_ctrl.runner
+	var course := r.course
+	var scene := r.scene
+	if course == null:
+		return
+	var lighting_mode: String = scene.lighting_mode if scene != null else "day"
+	var visuals_cfg: SceneTypes.VisualsConfigData = scene.visuals if scene != null else null
+	var track_cfg: Dictionary = scene.track_config if scene != null else {}
+	var stage_id: String = scene.stage_id if (scene != null and not scene.stage_id.is_empty()) else SceneCatalogLoader.DEFAULT_STAGE_ID
+	_ensure_environment_for_stage(stage_id)
+	if _environment != null:
+		_environment.setup_environment(course, lighting_mode, visuals_cfg)
+	if _track_renderer != null:
+		_track_renderer.setup_course(course, visuals_cfg, track_cfg, r.physics_config, lighting_mode, null, false, null)
+		_track_renderer.set_start_countdown_state(0, false)
+	if _car_renderer != null:
+		_car_renderer.setup_pack(r.racers, visuals_cfg, lighting_mode, course.car_width_meters)
+	if _particle_pool != null:
+		_particle_pool.clear()
+
+
+func _apply_camera_pose(pose: CameraModes.CameraPose) -> void:
+	if _camera == null or pose == null or not pose.is_valid():
+		return
+	var dir: Vector3 = pose.look_at - pose.position
+	if dir.length_squared() <= 1e-6:
+		return
+	var fwd: Vector3 = dir.normalized()
+	var up_vec: Vector3 = pose.up.normalized()
+	if absf(fwd.dot(up_vec)) > 0.998:
+		up_vec = Vector3.UP if absf(fwd.dot(Vector3.UP)) < 0.99 else Vector3.FORWARD
+	_camera.look_at_from_position(pose.position, pose.look_at, up_vec)
+	_camera.fov = clampf(pose.fov, 28.0, 78.0)
+
+
+func _compute_viewport_aspect() -> float:
+	var vp := get_viewport()
+	if vp == null:
+		return 16.0 / 9.0
+	var sz: Vector2 = vp.get_visible_rect().size
+	if sz.y <= 1.0:
+		return 16.0 / 9.0
+	return clampf(sz.x / sz.y, 0.5, 4.0)
+
+
+func _refresh_hud_now() -> void:
+	if _lab_overlay != null and _lab_ctrl != null:
+		_lab_overlay.update_telemetry(
+			_lab_ctrl.runner.get_live_hud(),
+			_lab_ctrl.runner.seed_val,
+			_lab_ctrl.runner.is_paused,
+			_lab_ctrl.get_camera_target_label()
+		)
+
+
+func _on_param_changed(key: String, value: Variant) -> void:
+	var rebuilt: bool = _lab_ctrl.runner.set_param(key, value)
+	if rebuilt:
+		_lab_ctrl.on_world_rebuilt()
+		_sync_world_renderers()
+		_refresh_hud_now()
+
+
+func _on_play_pause_toggled() -> void:
+	_lab_ctrl.runner.is_paused = not _lab_ctrl.runner.is_paused
+	_refresh_hud_now()
+
+
+func _on_step_tick_requested(ticks: int) -> void:
+	_lab_ctrl.runner.is_paused = true
+	_lab_ctrl.runner.step_fixed_ticks(ticks)
+	_refresh_hud_now()
+
+
+func _on_time_scale_selected(scale: float) -> void:
+	_lab_ctrl.runner.time_scale = clampf(scale, 0.1, 2.5)
+
+
+func _on_reset_requested() -> void:
+	_lab_ctrl.runner.rebuild_world()
+	_lab_ctrl.on_world_rebuilt()
+	_sync_world_renderers()
+	_refresh_hud_now()
+
+
+func _on_reroll_seed_requested() -> void:
+	_lab_ctrl.runner.reroll_seed()
+	_lab_ctrl.on_world_rebuilt()
+	_sync_world_renderers()
+	_refresh_hud_now()
+
+
+func _on_camera_mode_selected(cam_mode: String) -> void:
+	_lab_ctrl.set_camera_preset(cam_mode)
+
+
+func _on_scenario_selected(scenario_id: String) -> void:
+	_start_scenario(scenario_id, {}, _lab_ctrl.runner.seed_val)
+
+
+func _on_copy_seed_requested() -> void:
+	var seed_str := str(_lab_ctrl.runner.seed_val)
+	DisplayServer.clipboard_set(seed_str)
+	print("LAB_SEED: %s" % seed_str)
+	_lab_overlay.flash_copy_seed_confirmed()
+
+
+func _on_copy_repro_requested() -> void:
+	var cmd := _lab_ctrl.runner.build_repro_cli()
+	DisplayServer.clipboard_set(cmd)
+	print("LAB_REPRO: %s" % cmd)
+	_lab_overlay.flash_copy_confirmed()
+
+
+func _on_record_toggled() -> void:
+	if _recorder == null:
+		return
+	var sid: String = _lab_ctrl.runner.scenario.get_id() if _lab_ctrl.runner.scenario != null else "lab"
+	var label := "lab-%s-s%d" % [sid, _lab_ctrl.runner.seed_val]
+	_recorder.toggle_recording(label)
+
+
+func _on_recorder_status_changed(status: String, elapsed_sec: float) -> void:
+	if _lab_overlay != null and _recorder != null:
+		_lab_overlay.set_recording_state(status, elapsed_sec, _recorder.is_supported())
+
+
+func _on_recording_ready_to_save(temp_path: String, suggested_filename: String, default_dir: String, _fmt: String) -> void:
+	if _recorder == null:
+		return
+	var target_path := default_dir.path_join(suggested_filename)
+	if _recorder.commit_staged_recording(temp_path, target_path):
+		print("LAB_VIDEO_SAVED: %s" % target_path)
+	else:
+		_lab_overlay.flash_rec_message("Save err")
+
+
+func _on_recording_saved(display_name: String, full_path: String) -> void:
+	print("LAB_VIDEO_SAVED: %s (%s)" % [display_name, full_path])
+	if _lab_overlay != null:
+		_lab_overlay.flash_rec_message("Saved!")
+
+
+func _on_recording_failed(error_message: String) -> void:
+	push_warning("LabMain recording failed: %s" % error_message)
+	if _lab_overlay != null:
+		_lab_overlay.flash_rec_message("Rec err")
+
+
+func _on_copy_json_requested() -> void:
+	var r := _lab_ctrl.runner
+	if r == null or r.scenario == null:
+		return
+	var json_text := JSON.stringify(r.build_settings_payload(), "\t")
+	DisplayServer.clipboard_set(json_text)
+	print("LAB_SETTINGS_JSON: %s" % json_text)
+	_lab_overlay.flash_copy_json_confirmed()
+
+
+func _on_save_preset_requested() -> void:
+	var r := _lab_ctrl.runner
+	if r == null or r.scenario == null:
+		return
+	_pending_preset_json = JSON.stringify(r.build_settings_payload(), "\t")
+	var default_name := "%s-preset" % r.scenario.get_id()
+	if OS.has_feature("web") and _web_name_dialog != null and _web_name_edit != null:
+		_web_name_edit.text = default_name
+		_web_name_dialog.popup_centered()
+		_web_name_edit.grab_focus()
+		_web_name_edit.select_all()
+		return
+	if _save_file_dialog != null:
+		var preset_dir := "user://lab-presets"
+		DirAccess.make_dir_recursive_absolute(preset_dir)
+		_save_file_dialog.current_dir = ProjectSettings.globalize_path(preset_dir)
+		_save_file_dialog.current_file = default_name + ".json"
+		_save_file_dialog.popup_centered_ratio(0.55)
+
+
+func _on_web_preset_name_confirmed() -> void:
+	if _web_name_edit == null or _pending_preset_json.is_empty():
+		return
+	var raw_name := _web_name_edit.text.strip_edges()
+	if raw_name.is_empty():
+		raw_name = "lab-preset"
+	var safe_name := raw_name.replace("/", "-").replace("\\", "-").replace(" ", "-")
+	if not safe_name.to_lower().ends_with(".json"):
+		safe_name += ".json"
+	_download_json_web(safe_name, _pending_preset_json)
+	print("LAB_PRESET_DOWNLOADED: %s (%d bytes)" % [safe_name, _pending_preset_json.length()])
+	_pending_preset_json = ""
+	_lab_overlay.flash_save_preset_status("Saved!")
+
+
+func _on_desktop_preset_file_selected(file_path: String) -> void:
+	if _pending_preset_json.is_empty():
+		return
+	var target := file_path if file_path.to_lower().ends_with(".json") else (file_path + ".json")
+	var fa := FileAccess.open(target, FileAccess.WRITE)
+	if fa == null:
+		push_warning("LabMain: could not save preset %s" % target)
+		_lab_overlay.flash_save_preset_status("Save err")
+		return
+	fa.store_string(_pending_preset_json)
+	fa.close()
+	print("LAB_PRESET_SAVED: %s" % target)
+	_pending_preset_json = ""
+	_lab_overlay.flash_save_preset_status("Saved!")
+
+
+func _on_import_preset_requested() -> void:
+	if OS.has_feature("web"):
+		_awaiting_web_import = true
+		var js := (
+			"(function(){window.__playhouseLabImport=null;"
+			+ "var inp=document.createElement('input');inp.type='file';inp.accept='.json,application/json';"
+			+ "inp.onchange=function(e){var f=e.target.files&&e.target.files[0];"
+			+ "if(!f){window.__playhouseLabImport={done:true,ok:false,text:''};return;}"
+			+ "var r=new FileReader();"
+			+ "r.onload=function(){window.__playhouseLabImport={done:true,ok:true,text:String(r.result||'')};};"
+			+ "r.onerror=function(){window.__playhouseLabImport={done:true,ok:false,text:''};};"
+			+ "r.readAsText(f);};"
+			+ "inp.oncancel=function(){window.__playhouseLabImport={done:true,ok:false,text:''};};"
+			+ "inp.click();})();"
+		)
+		JavaScriptBridge.eval(js)
+		return
+	if _open_file_dialog != null:
+		var preset_dir := "user://lab-presets"
+		DirAccess.make_dir_recursive_absolute(preset_dir)
+		_open_file_dialog.current_dir = ProjectSettings.globalize_path(preset_dir)
+		_open_file_dialog.popup_centered_ratio(0.55)
+
+
+func _poll_web_import() -> void:
+	var raw_res: Variant = JavaScriptBridge.eval(
+		"window.__playhouseLabImport && window.__playhouseLabImport.done ? JSON.stringify(window.__playhouseLabImport) : ''",
+		true
+	)
+	var res_str := str(raw_res) if raw_res != null else ""
+	if res_str.is_empty():
+		return
+	JavaScriptBridge.eval("window.__playhouseLabImport=null;")
+	_awaiting_web_import = false
+	var parsed: Variant = JSON.parse_string(res_str)
+	if not (parsed is Dictionary):
+		return
+	var d := parsed as Dictionary
+	if not bool(d.get("ok", false)):
+		return
+	_apply_imported_json(str(d.get("text", "")))
+
+
+func _on_desktop_import_file_selected(file_path: String) -> void:
+	var fa := FileAccess.open(file_path, FileAccess.READ)
+	if fa == null:
+		push_warning("LabMain: could not open preset %s" % file_path)
+		_lab_overlay.flash_import_preset_status("Read err")
+		return
+	var text := fa.get_as_text()
+	fa.close()
+	_apply_imported_json(text)
+
+
+func _apply_imported_json(json_text: String) -> void:
+	var parsed: Variant = JSON.parse_string(json_text)
+	if not (parsed is Dictionary):
+		push_warning("LabMain: invalid JSON preset/log")
+		_lab_overlay.flash_import_preset_status("Bad JSON")
+		return
+	var data := parsed as Dictionary
+	var current_sid: String = _lab_ctrl.runner.scenario.get_id() if _lab_ctrl.runner.scenario != null else LabRegistry.DEFAULT_SCENARIO_ID
+	var sid: String = str(data.get("scenario", current_sid)).strip_edges().to_lower()
+	if not LabRegistry.has_scenario(sid):
+		sid = current_sid
+	var next_seed: int = int(data.get("seed", _lab_ctrl.runner.seed_val))
+	var raw_params: Variant = data.get("params", data.get("overrides", {}))
+	var next_params: Dictionary = (raw_params as Dictionary).duplicate(true) if raw_params is Dictionary else {}
+	_start_scenario(sid, next_params, next_seed)
+	print("LAB_PRESET_LOADED: scenario=%s seed=%d keys=%d" % [sid, next_seed, next_params.size()])
+	_lab_overlay.flash_import_preset_status("Loaded!")
+
+
+func _download_json_web(filename: String, json_text: String) -> void:
+	var esc_json := JSON.stringify(json_text)
+	var esc_name := JSON.stringify(filename)
+	var js := (
+		"(function(){var b=new Blob([%s],{type:'application/json'});"
+		+ "var u=URL.createObjectURL(b);var a=document.createElement('a');"
+		+ "a.href=u;a.download=%s;document.body.appendChild(a);a.click();"
+		+ "setTimeout(function(){document.body.removeChild(a);URL.revokeObjectURL(u);},1500);})();"
+	) % [esc_json, esc_name]
+	JavaScriptBridge.eval(js)
+
+
+func _on_save_log_requested() -> void:
+	var r := _lab_ctrl.runner
+	if r == null or r.scenario == null:
+		return
+	var payload := r.build_log_payload()
+	var json_text := JSON.stringify(payload, "\t")
+	var filename := LabLogBuffer.build_filename(r.scenario.get_id(), r.seed_val)
+	var cmd := r.build_repro_cli()
+	DisplayServer.clipboard_set(cmd)
+	print("LAB_REPRO: %s" % cmd)
+
+	if OS.has_feature("web"):
+		_download_json_web(filename, json_text)
+		print("LAB_LOG_DOWNLOADED: %s (%d bytes)" % [filename, json_text.length()])
+		_lab_overlay.flash_log_saved("Saved!")
+		return
+
+	var dir_path := "user://lab-logs"
+	DirAccess.make_dir_recursive_absolute(dir_path)
+	var full_path := dir_path.path_join(filename)
+	var fa := FileAccess.open(full_path, FileAccess.WRITE)
+	if fa == null:
+		push_warning("LabMain: could not write log %s" % full_path)
+		_lab_overlay.flash_log_saved("Log err")
+		return
+	fa.store_string(json_text)
+	fa.close()
+	print("LAB_LOG_SAVED: %s" % ProjectSettings.globalize_path(full_path))
+	_lab_overlay.flash_log_saved("Saved!")
+
+
+func _on_exit_requested() -> void:
+	_lab_ctrl.stop()
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.location.href = './'")
+		return
+	get_tree().change_scene_to_file("res://src/main.tscn")

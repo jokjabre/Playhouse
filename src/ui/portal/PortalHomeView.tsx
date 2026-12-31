@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Download,
+  FlaskConical,
   Gamepad2,
   Play,
   Sparkles,
@@ -19,13 +20,14 @@ export interface PortalHomeViewProps {
 }
 
 interface PortalCardSpec {
-  id: 'play' | 'watch' | 'remote' | 'install';
+  id: 'play' | 'watch' | 'remote' | 'install' | 'lab';
   title: string;
   subtitle: string;
   ctaLabel: string;
   href: string;
   accentBg: string;
   cardBg: string;
+  spanFull?: boolean;
   icon: ComponentType<{ className?: string }>;
 }
 
@@ -69,6 +71,17 @@ const PORTAL_CARDS: readonly PortalCardSpec[] = [
     accentBg: 'bg-[#FF8A2B]',
     cardBg: 'bg-[#FFF1E4]',
     icon: Download,
+  },
+  {
+    id: 'lab',
+    title: 'Scenario Lab',
+    subtitle: 'Isolated tuning sandbox with scripted fixtures, live AI/physics sliders, and step debugging.',
+    ctaLabel: 'Open Lab',
+    href: './?lab',
+    accentBg: 'bg-[#EAB308]',
+    cardBg: 'bg-[#FEFCE8]',
+    spanFull: true,
+    icon: FlaskConical,
   },
 ];
 
@@ -183,7 +196,7 @@ export function PortalHomeView({ initialInstallOpen = false }: PortalHomeViewPro
                     href={card.href}
                     onClick={isInstallCard ? handleOpenInstall : undefined}
                     data-testid={`portal-card-${card.id}`}
-                    className={`group flex flex-col justify-between gap-4 rounded-3xl border-[3px] border-[#18243A] ${card.cardBg} p-5 text-left shadow-[0_6px_0_#18243A] transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-[0_8px_0_#18243A] active:translate-y-[3px] active:shadow-[0_3px_0_#18243A] sm:p-6`}
+                    className={`group flex flex-col justify-between gap-4 rounded-3xl border-[3px] border-[#18243A] ${card.cardBg} ${card.spanFull ? 'md:col-span-2' : ''} p-5 text-left shadow-[0_6px_0_#18243A] transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-[0_8px_0_#18243A] active:translate-y-[3px] active:shadow-[0_3px_0_#18243A] sm:p-6`}
                   >
                     <div className="flex items-start gap-4">
                       <div

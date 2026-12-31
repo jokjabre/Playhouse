@@ -625,28 +625,34 @@ class PursuitRuleSet extends EventRuleSet:
 			return
 		var heat := RuleTypes.get_heat_profile(4)
 		if RuleTypes.is_pursuer_role(racer.role_id):
-			out_mod.pit_power_scale *= heat.pit_power
-			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, heat.steer_boost)
+			var cop_agg: float = LabTuning.cop_aggression if LabTuning.active else 1.0
+			var cop_spd: float = LabTuning.cop_speed_bonus if LabTuning.active else 1.0
+			var cop_rb: float = LabTuning.cop_rubber_band if LabTuning.active else 1.0
+			var cop_smash: float = LabTuning.cop_smash_force if LabTuning.active else 1.0
+			out_mod.pit_power_scale *= heat.pit_power * cop_smash
+			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, heat.steer_boost * cop_agg)
 			out_mod.max_yaw_offset = maxf(out_mod.max_yaw_offset, heat.block_yaw_cap)
-			out_mod.collision_impulse_scale *= 1.45
+			out_mod.collision_impulse_scale *= 1.45 * cop_smash
 			if racer.ai_maneuver == AiRolePursuer.MANEUVER_WAIT_PASS:
 				# Waiting ahead of target: kill speed/catchup boosts so the cop drops back to its target
 				# instead of racing ahead to the finish line.
-				out_mod.speed_multiplier = minf(out_mod.speed_multiplier, 0.55)
-				out_mod.straight_speed_bonus = 0.80
+				var wait_scale: float = LabTuning.cop_wait_brake if LabTuning.active else 1.0
+				out_mod.speed_multiplier = minf(out_mod.speed_multiplier, lerpf(1.0, 0.55, clampf(wait_scale, 0.0, 1.5)))
+				out_mod.straight_speed_bonus = lerpf(1.0, 0.80, clampf(wait_scale, 0.0, 1.5))
 				out_mod.rubber_band_scale = 0.0
 			elif racer.ai_maneuver == AiRolePursuer.MANEUVER_SIDE_RAM:
 				# Alongside target: match pace cleanly while slamming sideways.
-				out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, 1.06)
-				out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.04)
-				out_mod.rubber_band_scale *= 0.85
+				out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, 1.06 * cop_spd)
+				out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.04 * cop_spd)
+				out_mod.rubber_band_scale *= 0.85 * cop_rb
 			else:
 				# Chasing from behind: full pursuit speed, straightaway punch, and catchup.
-				out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, heat.speed_bonus)
-				out_mod.rubber_band_scale *= heat.catchup_scale
-				out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.25)
+				out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, heat.speed_bonus * cop_spd)
+				out_mod.rubber_band_scale *= heat.catchup_scale * cop_rb
+				out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.25 * cop_spd)
 		elif racer.role_id == "evader":
-			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, 1.12)
+			var r_agg: float = LabTuning.racer_aggression if LabTuning.active else 1.0
+			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, 1.12 * r_agg)
 			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.01)
 
 	func select_focus_racer(ctx: RuleTypes.RuleTickContext) -> SimTypes.RacerStateData:
@@ -689,12 +695,14 @@ class PursuitRuleSet extends EventRuleSet:
 			if r != null:
 				r.ai_heat_level = 4
 
-		var bust_pin_sec: float = DEFAULT_BUST_PIN_SEC
-		if ctx.rule_config != null and ctx.rule_config.has("bustPinSec"):
-			var raw_sec: Variant = ctx.rule_config.get("bustPinSec", DEFAULT_BUST_PIN_SEC)
-			if raw_sec is int or raw_sec is float:
-				bust_pin_sec = clampf(float(raw_sec), 0.6, 4.0)
-		step_timed_pin_bust(ctx, bust_pin_sec, 0, 1)
+		var disable_pin_bust: bool = ctx.rule_config != null and bool(ctx.rule_config.get("disablePinBust", false))
+		if not disable_pin_bust:
+			var bust_pin_sec: float = DEFAULT_BUST_PIN_SEC
+			if ctx.rule_config != null and ctx.rule_config.has("bustPinSec"):
+				var raw_sec: Variant = ctx.rule_config.get("bustPinSec", DEFAULT_BUST_PIN_SEC)
+				if raw_sec is int or raw_sec is float:
+					bust_pin_sec = clampf(float(raw_sec), 0.6, 4.0)
+			step_timed_pin_bust(ctx, bust_pin_sec, 0, 1)
 		super.step_fixed_rules(ctx)
 
 	func is_event_goal_reached(ctx: RuleTypes.RuleTickContext) -> bool:

@@ -319,6 +319,12 @@ export function WebHostCanvas({ baseUrl }: WebHostCanvasProps) {
         id="playhouse-web-host-canvas"
         data-testid="web-host-canvas"
         onContextMenu={(e) => e.preventDefault()}
+        onMouseDown={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
+        onAuxClick={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
         className="absolute block no-touch-callout"
       />
 

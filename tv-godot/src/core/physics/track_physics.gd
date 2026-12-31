@@ -107,8 +107,9 @@ static func _compute_rubber_band_and_min_speed(
 	if is_cop_wait_maneuver and not on_stunt_or_loop and not racer.finished and racer.s > launch_pad_s:
 		# Cop is ahead of its target waiting for them to pass: suppress auto-cruise & rubber-banding
 		# and apply firm coasting drag so the cop drops back onto its target instead of racing ahead.
+		var wait_drag_scale: float = LabTuning.cop_wait_brake if LabTuning.active else 1.0
 		scratch.rubber_band_push = 0.0 if racer.speed > 4.5 else maxf(0.0, -grav_along_tangent) + 3.0
-		scratch.leader_trim_drag = 10.5 if racer.speed > 6.5 else 0.0
+		scratch.leader_trim_drag = (10.5 * wait_drag_scale) if racer.speed > 6.5 else 0.0
 		return
 
 	var rb_scale_mod: float = mod.rubber_band_scale if mod != null else 1.0

@@ -64,6 +64,10 @@ var _hotkey_handlers: Dictionary[String, Callable] = {}
 
 
 func _ready() -> void:
+	if "--smoke-exit" not in OS.get_cmdline_user_args() and LabHostController.should_boot_lab_scene():
+		get_tree().change_scene_to_file.call_deferred("res://src/lab_main.tscn")
+		return
+
 	PhysicsServer3D.set_active(false)
 	PhysicsServer2D.set_active(false)
 	_setup_world_nodes()
@@ -1423,3 +1427,4 @@ func _on_director_remote_state_updated(_room_state: SceneTypes.RemoteRoomStateDa
 func _on_round_finished(snapshot: SimTypes.RaceSnapshotData) -> void:
 	if _host_shell != null:
 		_host_shell.on_round_finished(snapshot)
+
