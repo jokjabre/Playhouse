@@ -10,7 +10,6 @@ const MANEUVER_INTERCEPT: int = 0
 const MANEUVER_SIDE_RAM: int = 1
 const MANEUVER_WAIT_PASS: int = 2
 const MANEUVER_BLOCK: int = 3
-const MANEUVER_DIVE_BOMB: int = 4
 const MANEUVER_REAR_RAM: int = 5
 
 # Legacy compatibility aliases
@@ -57,12 +56,7 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 		_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
 		return
 
-	# 4. Long-range dive bomb opportunity.
-	if _try_dive_bomb(racer, target, ds, bounds, heat, out_input):
-		_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
-		return
-
-	# 5. Relentless pursuit chase with streamline tuck and turbo bursts.
+	# 4. Relentless pursuit chase with streamline tuck and turbo bursts.
 	_evaluate_intercept(ctx, target, ds, bounds, out_input)
 	_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
 
@@ -82,7 +76,7 @@ static func _evaluate_post_hit_recovery(
 
 	var sep_side: float = 1.0 if racer.lateral >= target.lateral else -1.0
 	var room_side: float = (bounds.y - target.lateral) if sep_side > 0.0 else (target.lateral - bounds.x)
-	var wall_bias: float = LabTuning.wall_escape_bias if LabTuning.active else 0.0
+	var wall_bias: float = LabTuning.wall_escape_bias
 	var min_room: float = (1.3 + 0.55 * wall_bias) * car_scale
 	if room_side < min_room:
 		sep_side = -sep_side
@@ -126,7 +120,7 @@ static func _try_side_ram(
 		strike_dir = 1.0
 
 	# Pre-strike telegraph wind-up: pull slightly wide with a brief flare so viewers anticipate the hit.
-	if LabTuning.active and LabTuning.cop_telegraph_sec > 0.01:
+	if LabTuning.cop_telegraph_sec > 0.01:
 		var wall_bias_t: float = LabTuning.wall_escape_bias
 		var open_side: float = 1.0 if (bounds.y - target.lateral) >= (target.lateral - bounds.x) else -1.0
 		if racer.chase_telegraph_timer > 0.0:
@@ -141,7 +135,8 @@ static func _try_side_ram(
 			racer.ai_maneuver_timer = LabTuning.cop_telegraph_sec + 0.65
 			racer.booster_fx_timer = maxf(racer.booster_fx_timer, 0.28)
 			racer.just_boosted = maxf(racer.just_boosted, 0.55)
-			LabTuning.telegraph_count += 1
+			if LabTuning.active:
+				LabTuning.telegraph_count += 1
 			var start_wind_lat: float = clampf(target.lateral + racer.chase_telegraph_side * (1.75 * car_scale), bounds.x, bounds.y)
 			out_input.steer = AiSteering.steer_toward_lat(racer, start_wind_lat, 1.85, 0.38, 3.8, 0.85)
 			out_input.tuck = false
@@ -149,7 +144,7 @@ static func _try_side_ram(
 			return true
 
 	# Steer with maximum authority through the racer's flank to destabilize and flip them
-	var cop_agg: float = LabTuning.cop_aggression if LabTuning.active else 1.0
+	var cop_agg: float = LabTuning.cop_aggression
 	var strike_lat: float = clampf(target.lateral + strike_dir * (0.55 * car_scale), bounds.x, bounds.y)
 	out_input.steer = AiSteering.steer_toward_lat(racer, strike_lat, 2.85 * cop_agg, 0.40, 5.5 * cop_agg, minf(1.0, cop_agg))
 
@@ -211,7 +206,7 @@ static func _try_wait_for_pass(
 	var blocking_nose: bool = ahead_dist < 4.0 * car_scale and absf(lat_diff) < 1.05 * car_scale
 	var unsafe_track: bool = ctx.lookahead_sample.is_loop or ctx.lookahead_sample.is_gap
 	var wait_t: float = clampf((ahead_dist - 1.0 * car_scale) / (12.0 * car_scale), 0.0, 1.0)
-	var wait_brake_scale: float = LabTuning.cop_wait_brake if LabTuning.active else 1.0
+	var wait_brake_scale: float = LabTuning.cop_wait_brake
 	var desired_wait_speed: float = maxf(4.5, target.speed * lerpf(0.74, 0.30, wait_t))
 	if wait_brake_scale > 0.05 and not blocking_nose and not unsafe_track and racer.speed > desired_wait_speed:
 		out_input.brake = true
@@ -235,32 +230,9 @@ static func _try_rear_ram(
 
 	racer.ai_maneuver = MANEUVER_REAR_RAM
 	out_input.brake = false
-	var cop_agg_r: float = LabTuning.cop_aggression if LabTuning.active else 1.0
+	var cop_agg_r: float = LabTuning.cop_aggression
 	var lead_lat: float = clampf(target.lateral + target.lateral_vel * 0.12, bounds.x, bounds.y)
 	out_input.steer = AiSteering.steer_toward_lat(racer, lead_lat, 2.20 * cop_agg_r, 0.38, 4.4 * cop_agg_r, clampf(0.90 * cop_agg_r, 0.0, 1.0))
-	out_input.tuck = true
-	return true
-
-
-static func _try_dive_bomb(
-	racer: StartingGrid.GridRacerState,
-	target: StartingGrid.GridRacerState,
-	ds: float,
-	bounds: Vector2,
-	heat: RuleTypes.PursuitHeatProfile,
-	out_input: SimTypes.ControlInputData
-) -> bool:
-	if not AiTactics.flags.pursuer_dive_bomb:
-		return false
-	if heat.dive_bomb_chance <= 0.001 or ds <= 5.5 or ds >= 18.0:
-		return false
-	var bucket: int = int(floor(racer.s / 24.0))
-	if AiSteering.deterministic_roll01(racer, bucket) >= heat.dive_bomb_chance:
-		return false
-	racer.ai_maneuver = MANEUVER_DIVE_BOMB
-	out_input.brake = false
-	var dive_lead_lat: float = clampf(target.lateral + target.lateral_vel * 0.14, bounds.x, bounds.y)
-	out_input.steer = AiSteering.steer_toward_lat(racer, dive_lead_lat, 1.60, 0.36, 4.0, 0.84)
 	out_input.tuck = true
 	return true
 
@@ -301,7 +273,7 @@ static func _evaluate_intercept(
 		out_input.tuck = true
 
 	# Pursuit turbo burst: actively burst towards target to reach racers faster (only when clearly behind)
-	var turbo_scale: float = LabTuning.cop_turbo_strength if LabTuning.active else 1.0
+	var turbo_scale: float = LabTuning.cop_turbo_strength
 	if (
 		turbo_scale > 0.01
 		and ds > 5.0

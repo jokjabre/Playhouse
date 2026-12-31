@@ -142,7 +142,7 @@ func _test_modifiers_and_collision_hook(assert_fn: Callable) -> void:
 
 
 func _test_ai_tactics_roles(assert_fn: Callable) -> void:
-	var course := TrackGenerator.resolve_course("canyon-sweep", "random", 7777, 1, 2.8, null)
+	var course := TrackGenerator.resolve_course("canyon-sweep", "random", 7777, 1, 9.8, null)
 	var cop := StartingGrid.GridRacerState.new()
 	cop.id = "cop-1"
 	cop.role_id = "cop"
@@ -586,8 +586,8 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	# 2. Unified full-aggression tactical Pursuit profile from tick 0 (no gradual heat ramp).
 	var full_prof := RuleTypes.get_heat_profile(1)
 	assert_fn.call(
-		full_prof.level == 4 and full_prof.pit_power >= 1.8 and full_prof.dive_bomb_chance > 0.2,
-		"Pursuit starts immediately at full tactical aggression (lvl=%d pit=%.2f dive=%.2f)" % [full_prof.level, full_prof.pit_power, full_prof.dive_bomb_chance]
+		full_prof.level == 4 and full_prof.pit_power >= 1.8,
+		"Pursuit starts immediately at full tactical aggression (lvl=%d pit=%.2f)" % [full_prof.level, full_prof.pit_power]
 	)
 
 	# 3. Cop target spreading & zero friendly fire
@@ -654,10 +654,10 @@ func _test_dynamic_pursuit_and_driving(assert_fn: Callable) -> void:
 	bouncy_cop.id = "b-cop"; bouncy_cop.role_id = "pursuer"; bouncy_cop.team_id = 1; bouncy_cop.s = 40.0; bouncy_cop.lateral = -0.35; bouncy_cop.speed = 28.0
 	var bouncy_ev := StartingGrid.GridRacerState.new()
 	bouncy_ev.id = "b-ev"; bouncy_ev.role_id = "evader"; bouncy_ev.team_id = 0; bouncy_ev.s = 40.8; bouncy_ev.lateral = 0.25; bouncy_ev.speed = 26.0
-	# Bouncy chaos / free physics: flip_rot_scale = 1.0, cop_force_scale = 2.2
+	# Bouncy chaos / free physics under stabilized Kid-Friendly Chase defaults (drama_stability=0.70)
 	Collisions.resolve_pair_collision(bouncy_cop, bouncy_ev, 1.0, 1.0, 0.0, 2.2)
 	assert_fn.call(
-		absf(bouncy_ev.roll_vel) > 8.0 and bouncy_ev.normal_vel > 2.0 and bouncy_ev.normal_offset > 0.15,
+		absf(bouncy_ev.roll_vel) > 8.0 and bouncy_ev.normal_vel > 1.2 and bouncy_ev.normal_offset > 0.15,
 		"Bouncy / raw physics cop hit delivers high feedback and gets car flying (roll=%.2f norm=%.2f norm_off=%.2f)" % [bouncy_ev.roll_vel, bouncy_ev.normal_vel, bouncy_ev.normal_offset]
 	)
 

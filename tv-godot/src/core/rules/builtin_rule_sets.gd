@@ -625,10 +625,10 @@ class PursuitRuleSet extends EventRuleSet:
 			return
 		var heat := RuleTypes.get_heat_profile(4)
 		if RuleTypes.is_pursuer_role(racer.role_id):
-			var cop_agg: float = LabTuning.cop_aggression if LabTuning.active else 1.0
-			var cop_spd: float = LabTuning.cop_speed_bonus if LabTuning.active else 1.0
-			var cop_rb: float = LabTuning.cop_rubber_band if LabTuning.active else 1.0
-			var cop_smash: float = LabTuning.cop_smash_force if LabTuning.active else 1.0
+			var cop_agg: float = LabTuning.cop_aggression
+			var cop_spd: float = LabTuning.cop_speed_bonus
+			var cop_rb: float = LabTuning.cop_rubber_band
+			var cop_smash: float = LabTuning.cop_smash_force
 			out_mod.pit_power_scale *= heat.pit_power * cop_smash
 			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, heat.steer_boost * cop_agg)
 			out_mod.max_yaw_offset = maxf(out_mod.max_yaw_offset, heat.block_yaw_cap)
@@ -641,7 +641,7 @@ class PursuitRuleSet extends EventRuleSet:
 			elif racer.ai_maneuver == AiRolePursuer.MANEUVER_WAIT_PASS:
 				# Waiting ahead of target: kill speed/catchup boosts so the cop drops back to its target
 				# instead of racing ahead to the finish line.
-				var wait_scale: float = LabTuning.cop_wait_brake if LabTuning.active else 1.0
+				var wait_scale: float = LabTuning.cop_wait_brake
 				out_mod.speed_multiplier = minf(out_mod.speed_multiplier, lerpf(1.0, 0.55, clampf(wait_scale, 0.0, 1.5)))
 				out_mod.straight_speed_bonus = lerpf(1.0, 0.80, clampf(wait_scale, 0.0, 1.5))
 				out_mod.rubber_band_scale = 0.0
@@ -656,10 +656,10 @@ class PursuitRuleSet extends EventRuleSet:
 				out_mod.rubber_band_scale *= heat.catchup_scale * cop_rb
 				out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.25 * cop_spd)
 		elif racer.role_id == "evader":
-			var r_agg: float = LabTuning.racer_aggression if LabTuning.active else 1.0
+			var r_agg: float = LabTuning.racer_aggression
 			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, 1.12 * r_agg)
 			out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, 1.01)
-			if LabTuning.active and LabTuning.racer_escape_boost > 0.001 and racer.chase_escape_boost_timer > 0.0:
+			if LabTuning.racer_escape_boost > 0.001 and racer.chase_escape_boost_timer > 0.0:
 				var boost_mult: float = 1.0 + clampf(0.24 * LabTuning.racer_escape_boost, 0.0, 0.38)
 				out_mod.speed_multiplier = maxf(out_mod.speed_multiplier, boost_mult)
 				out_mod.straight_speed_bonus = maxf(out_mod.straight_speed_bonus, boost_mult)

@@ -8,6 +8,11 @@ const MAX_CAM_PITCH: float = 1.48
 const MIN_CAM_DIST: float = 3.5
 const MAX_CAM_DIST: float = 48.0
 const ORBIT_SENSITIVITY: float = 0.0065
+const BROADCAST_PAIR_JOIN_DIST: float = 12.5
+const BROADCAST_PAIR_FULL_DIST: float = 14.0
+const BROADCAST_PAIR_DROP_DIST: float = 22.0
+const BROADCAST_PAIR_MAX_DY: float = 6.0
+const BROADCAST_SOLO_DIST: float = 12.0
 
 var runner: LabRunner = LabRunner.new()
 var camera_mode: String = "follow"
@@ -21,6 +26,11 @@ var _broadcast_yaw: float = 0.0
 var _broadcast_yaw_offset: float = 0.0
 var _broadcast_pitch_offset: float = 0.0
 var _broadcast_dist_offset: float = 0.0
+var _broadcast_pair_weight: float = 1.0
+var _broadcast_pair_engaged: bool = true
+var _broadcast_last_valid_yaw: float = 0.0
+var _broadcast_has_valid_yaw: bool = false
+var _broadcast_last_valid_look: Vector3 = Vector3.ZERO
 var _hud_accum: float = 0.0
 var _pose_out: CameraModes.CameraPose = CameraModes.CameraPose.new()
 
@@ -95,6 +105,9 @@ func on_world_rebuilt() -> void:
 	if locked_racer_idx >= runner.racers.size():
 		locked_racer_idx = -1
 	_cam_initialized = false
+	_broadcast_pair_weight = 1.0
+	_broadcast_pair_engaged = true
+	_broadcast_has_valid_yaw = false
 
 
 func set_camera_preset(mode: String) -> void:
@@ -110,9 +123,13 @@ func set_camera_preset(mode: String) -> void:
 	match mode:
 		"broadcast":
 			_broadcast_yaw = back_yaw + 0.34
+			_broadcast_last_valid_yaw = _broadcast_yaw
+			_broadcast_has_valid_yaw = true
 			_broadcast_yaw_offset = 0.0
 			_broadcast_pitch_offset = 0.0
 			_broadcast_dist_offset = 0.0
+			_broadcast_pair_weight = 1.0
+			_broadcast_pair_engaged = true
 			cam_yaw = _broadcast_yaw
 			cam_pitch = 0.30
 			cam_distance = 13.5
@@ -162,12 +179,22 @@ func lock_on_racer(racer_idx: int) -> void:
 func get_camera_target_label() -> String:
 	if locked_racer_idx >= 0 and locked_racer_idx < runner.racers.size():
 		var r := runner.racers[locked_racer_idx] as StartingGrid.GridRacerState
-		if r != null and r.customization != null and not r.customization.name.is_empty():
-			return r.customization.name
-		if r != null and not r.id.is_empty():
-			return r.id
-		return "Car #%d" % (locked_racer_idx + 1)
+		return _racer_display_name(r, locked_racer_idx)
+	if camera_mode == "broadcast":
+		if _broadcast_pair_weight >= 0.45:
+			return "Pair"
+		var primary := _find_primary_racer()
+		if primary != null:
+			return _racer_display_name(primary, 0)
 	return "Midpoint"
+
+
+func _racer_display_name(r: StartingGrid.GridRacerState, fallback_idx: int) -> String:
+	if r != null and r.customization != null and not r.customization.name.is_empty():
+		return r.customization.name
+	if r != null and not r.id.is_empty():
+		return r.id
+	return "Car #%d" % (fallback_idx + 1)
 
 
 func pick_racer_at_ray(ray_origin: Vector3, ray_dir: Vector3) -> int:
@@ -211,41 +238,24 @@ func compute_camera_pose(frame_dt: float, _aspect: float = 16.0 / 9.0) -> Camera
 	if racers.is_empty():
 		return _pose_out
 
-	var desired_look: Vector3 = _compute_focus_point() + Vector3.UP * 0.45
 	var clamped_dt: float = clampf(frame_dt, 0.0, 0.05)
+	if camera_mode == "broadcast":
+		return _compute_broadcast_pose(clamped_dt)
+
+	var desired_look: Vector3 = _compute_focus_point() + Vector3.UP * 0.45
 	if not _cam_initialized:
 		_cam_look = desired_look
-		if camera_mode == "broadcast":
-			_broadcast_yaw = _compute_broadcast_target_yaw()
 		_cam_initialized = true
 	else:
-		var look_rate: float = 5.5 if camera_mode == "broadcast" else 10.0
-		var alpha: float = 1.0 - exp(-clamped_dt * look_rate)
+		var alpha: float = 1.0 - exp(-clamped_dt * 10.0)
 		_cam_look = _cam_look.lerp(desired_look, alpha)
 
-	var eff_yaw: float = cam_yaw
-	var eff_pitch: float = cam_pitch
-	var eff_dist: float = cam_distance
-	if camera_mode == "broadcast":
-		var target_yaw: float = _compute_broadcast_target_yaw()
-		var yaw_alpha: float = 1.0 - exp(-clamped_dt * 2.2)
-		_broadcast_yaw = lerp_angle(_broadcast_yaw, target_yaw, yaw_alpha)
-		eff_yaw = _broadcast_yaw + _broadcast_yaw_offset
-		eff_pitch = clampf(0.30 + _broadcast_pitch_offset, MIN_CAM_PITCH, MAX_CAM_PITCH)
-		var pair_sep: float = _compute_pair_separation()
-		var target_dist: float = clampf(9.5 + pair_sep * 1.05, 10.0, 24.0) + _broadcast_dist_offset
-		var dist_alpha: float = 1.0 - exp(-clamped_dt * 3.0)
-		cam_distance = lerpf(cam_distance, clampf(target_dist, MIN_CAM_DIST, MAX_CAM_DIST), dist_alpha)
-		eff_dist = cam_distance
-		cam_yaw = eff_yaw
-		cam_pitch = eff_pitch
-
-	var cos_pitch: float = cos(eff_pitch)
+	var cos_pitch: float = cos(cam_pitch)
 	var offset := Vector3(
-		sin(eff_yaw) * cos_pitch,
-		sin(eff_pitch),
-		cos(eff_yaw) * cos_pitch
-	) * eff_dist
+		sin(cam_yaw) * cos_pitch,
+		sin(cam_pitch),
+		cos(cam_yaw) * cos_pitch
+	) * cam_distance
 
 	_pose_out.position = _cam_look + offset
 	_pose_out.look_at = _cam_look
@@ -254,40 +264,148 @@ func compute_camera_pose(frame_dt: float, _aspect: float = 16.0 / 9.0) -> Camera
 	return _pose_out
 
 
-func _compute_broadcast_target_yaw() -> float:
-	var sum_fwd := Vector3.ZERO
-	for item in runner.racers:
-		var r := item as StartingGrid.GridRacerState
-		if r == null:
-			continue
-		var flat := Vector3(r.forward.x, 0.0, r.forward.z)
-		if flat.length_squared() > 1e-5:
-			# Slightly favor the evader's heading so the chase reads forward cleanly.
-			var w: float = 1.6 if r.role_id == "evader" else 1.0
-			sum_fwd += flat.normalized() * w
-	var back_dir: Vector3 = Vector3(-sum_fwd.x, 0.0, -sum_fwd.z)
-	if back_dir.length_squared() < 1e-5:
-		back_dir = Vector3(0.0, 0.0, 1.0)
+func _compute_broadcast_pose(clamped_dt: float) -> CameraModes.CameraPose:
+	var primary := _find_primary_racer()
+	var secondary := _find_secondary_racer(primary)
+	var pair_sep: float = 0.0
+	var target_weight: float = 0.0
+
+	if locked_racer_idx >= 0 or secondary == null or primary == null or _is_racer_unavailable(secondary):
+		_broadcast_pair_engaged = false
 	else:
-		back_dir = back_dir.normalized()
-	return atan2(back_dir.x, back_dir.z) + 0.34
+		var dy: float = absf(secondary.pos.y - primary.pos.y)
+		pair_sep = primary.pos.distance_to(secondary.pos)
+		if dy > BROADCAST_PAIR_MAX_DY or pair_sep > BROADCAST_PAIR_DROP_DIST:
+			_broadcast_pair_engaged = false
+		else:
+			if not _broadcast_pair_engaged and pair_sep <= BROADCAST_PAIR_JOIN_DIST:
+				_broadcast_pair_engaged = true
+			if _broadcast_pair_engaged:
+				var t: float = clampf(
+					(pair_sep - BROADCAST_PAIR_FULL_DIST) / (BROADCAST_PAIR_DROP_DIST - BROADCAST_PAIR_FULL_DIST),
+					0.0,
+					1.0
+				)
+				target_weight = 1.0 - (t * t * (3.0 - 2.0 * t))
+				if dy > 3.0:
+					target_weight *= clampf(1.0 - (dy - 3.0) / (BROADCAST_PAIR_MAX_DY - 3.0), 0.0, 1.0)
+
+	if not _cam_initialized:
+		_broadcast_pair_weight = target_weight
+	else:
+		var weight_rate: float = 5.0 if target_weight < _broadcast_pair_weight else 2.4
+		var w_alpha: float = 1.0 - exp(-clamped_dt * weight_rate)
+		_broadcast_pair_weight = lerpf(_broadcast_pair_weight, target_weight, w_alpha)
+
+	var desired_look: Vector3 = _broadcast_last_valid_look
+	if primary != null and not _is_racer_unavailable(primary):
+		var solo_look: Vector3 = primary.pos
+		if secondary != null and _broadcast_pair_weight > 0.001:
+			var pair_mid: Vector3 = (primary.pos + secondary.pos) * 0.5
+			pair_mid.y = clampf(pair_mid.y, primary.pos.y - 1.5, primary.pos.y + 1.5)
+			desired_look = solo_look.lerp(pair_mid, _broadcast_pair_weight) + Vector3.UP * 0.45
+		else:
+			desired_look = solo_look + Vector3.UP * 0.45
+		_broadcast_last_valid_look = desired_look
+
+	var target_yaw: float = _compute_broadcast_target_yaw(primary, secondary)
+	if not _cam_initialized:
+		_cam_look = desired_look
+		_broadcast_yaw = target_yaw
+		_cam_initialized = true
+	else:
+		var look_alpha: float = 1.0 - exp(-clamped_dt * 5.5)
+		_cam_look = _cam_look.lerp(desired_look, look_alpha)
+		var yaw_alpha: float = 1.0 - exp(-clamped_dt * 2.2)
+		_broadcast_yaw = lerp_angle(_broadcast_yaw, target_yaw, yaw_alpha)
+
+	var eff_yaw: float = _broadcast_yaw + _broadcast_yaw_offset
+	var eff_pitch: float = clampf(0.30 + _broadcast_pitch_offset, MIN_CAM_PITCH, MAX_CAM_PITCH)
+	var pair_dist: float = clampf(9.5 + pair_sep * 1.05, 10.0, 24.0)
+	var target_dist: float = lerpf(BROADCAST_SOLO_DIST, pair_dist, _broadcast_pair_weight) + _broadcast_dist_offset
+	var dist_alpha: float = 1.0 - exp(-clamped_dt * 3.0)
+	cam_distance = lerpf(cam_distance, clampf(target_dist, MIN_CAM_DIST, MAX_CAM_DIST), dist_alpha)
+	cam_yaw = eff_yaw
+	cam_pitch = eff_pitch
+
+	var cos_pitch: float = cos(eff_pitch)
+	var offset := Vector3(
+		sin(eff_yaw) * cos_pitch,
+		sin(eff_pitch),
+		cos(eff_yaw) * cos_pitch
+	) * cam_distance
+
+	_pose_out.position = _cam_look + offset
+	_pose_out.look_at = _cam_look
+	_pose_out.up = Vector3.UP
+	_pose_out.fov = 50.0
+	return _pose_out
 
 
-func _compute_pair_separation() -> float:
+func _compute_broadcast_target_yaw(
+	primary: StartingGrid.GridRacerState,
+	secondary: StartingGrid.GridRacerState
+) -> float:
+	var sum_fwd := Vector3.ZERO
+	if _is_racer_stable_heading(primary):
+		var pf := Vector3(primary.forward.x, 0.0, primary.forward.z)
+		if pf.length_squared() > 1e-5:
+			sum_fwd += pf.normalized() * 1.6
+	if secondary != null and _broadcast_pair_weight > 0.01 and _is_racer_stable_heading(secondary):
+		var sf := Vector3(secondary.forward.x, 0.0, secondary.forward.z)
+		if sf.length_squared() > 1e-5:
+			sum_fwd += sf.normalized() * _broadcast_pair_weight
+
+	if sum_fwd.length_squared() > 1e-5:
+		var back_dir: Vector3 = Vector3(-sum_fwd.x, 0.0, -sum_fwd.z).normalized()
+		_broadcast_last_valid_yaw = atan2(back_dir.x, back_dir.z) + 0.34
+		_broadcast_has_valid_yaw = true
+	elif not _broadcast_has_valid_yaw:
+		var ref_fwd: Vector3 = _get_reference_heading()
+		var back_ref: Vector3 = Vector3(-ref_fwd.x, 0.0, -ref_fwd.z)
+		back_ref = back_ref.normalized() if back_ref.length_squared() > 1e-5 else Vector3(0.0, 0.0, 1.0)
+		_broadcast_last_valid_yaw = atan2(back_ref.x, back_ref.z) + 0.34
+		_broadcast_has_valid_yaw = true
+	return _broadcast_last_valid_yaw
+
+
+func _find_primary_racer() -> StartingGrid.GridRacerState:
 	var racers := runner.racers
-	if racers.size() < 2:
-		return 4.0
-	var min_p := Vector3(INF, INF, INF)
-	var max_p := Vector3(-INF, -INF, -INF)
-	var count: int = 0
+	if locked_racer_idx >= 0 and locked_racer_idx < racers.size():
+		var locked := racers[locked_racer_idx] as StartingGrid.GridRacerState
+		if locked != null:
+			return locked
 	for item in racers:
 		var r := item as StartingGrid.GridRacerState
-		if r == null:
-			continue
-		min_p = min_p.min(r.pos)
-		max_p = max_p.max(r.pos)
-		count += 1
-	return min_p.distance_to(max_p) if count >= 2 else 4.0
+		if r != null and r.role_id == "evader":
+			return r
+	for item in racers:
+		var r := item as StartingGrid.GridRacerState
+		if r != null:
+			return r
+	return null
+
+
+func _find_secondary_racer(primary: StartingGrid.GridRacerState) -> StartingGrid.GridRacerState:
+	for item in runner.racers:
+		var r := item as StartingGrid.GridRacerState
+		if r != null and r != primary:
+			return r
+	return null
+
+
+func _is_racer_unavailable(r: StartingGrid.GridRacerState) -> bool:
+	return r == null or r.in_ocean or r.respawning or r.hidden_for_respawn or r.eliminated
+
+
+func _is_racer_stable_heading(r: StartingGrid.GridRacerState) -> bool:
+	return (
+		not _is_racer_unavailable(r)
+		and not r.airborne
+		and r.spin_out_timer <= 0.05
+		and r.up.y > 0.45
+		and r.speed > 2.0
+	)
 
 
 func _compute_focus_point() -> Vector3:

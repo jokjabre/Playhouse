@@ -10,7 +10,7 @@ const MANEUVER_NAMES: Array[String] = [
 	"SIDE_RAM",
 	"WAIT_PASS",
 	"BLOCK",
-	"DIVE_BOMB",
+	"—",
 	"REAR_RAM",
 ]
 
@@ -86,35 +86,34 @@ func describe_knobs() -> Array[Dictionary]:
 		{"key": "closed_loop", "label": "Endless", "group": "World", "kind": "bool", "default": true, "inline_with": "track", "mode": "rebuild"},
 		{"key": "physics_profile", "label": "Physics", "group": "World", "kind": "enum", "default": "free-physics", "options": PHYSICS_OPTIONS, "mode": "rebuild"},
 		{"key": "respawn_mode", "label": "Out of Bounds", "group": "World", "kind": "enum", "default": "always-respawn", "options": RESPAWN_OPTIONS, "option_labels": RESPAWN_LABELS, "mode": "rebuild"},
-		{"key": "start_gap", "label": "Start Gap (m)", "group": "World", "kind": "float", "default": 6.0, "min": -12.0, "max": 24.0, "step": 1.0, "mode": "rebuild"},
+		{"key": "start_gap", "label": "Start Gap (m)", "group": "World", "kind": "float", "default": 7.0, "min": -12.0, "max": 24.0, "step": 1.0, "mode": "rebuild"},
 		{"key": "start_speed", "label": "Start Speed", "group": "World", "kind": "float", "default": 16.0, "min": 0.0, "max": 30.0, "step": 1.0, "mode": "rebuild"},
-		{"key": "track_width", "label": "Track Width", "group": "World", "kind": "float", "default": 7.8, "min": 3.5, "max": 14.0, "step": 0.5, "mode": "rebuild"},
+		{"key": "track_width", "label": "Track Width", "group": "World", "kind": "float", "default": 9.5, "min": 3.5, "max": 14.0, "step": 0.5, "mode": "rebuild"},
 		{"key": "length_m", "label": "Length (m)", "group": "World", "kind": "float", "default": 560.0, "min": 240.0, "max": 1200.0, "step": 40.0, "mode": "rebuild"},
 		{"key": "prevent_fall", "label": "Wall Contain", "group": "World", "kind": "bool", "default": true, "mode": "rebuild"},
 		# Cop AI (live)
-		{"key": "cop_aggression", "label": "Cop Aggression", "group": "Cop AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
-		{"key": "cop_speed_bonus", "label": "Cop Speed Mult", "group": "Cop AI", "kind": "float", "default": 1.0, "min": 0.5, "max": 1.8, "step": 0.05, "mode": "live"},
-		{"key": "cop_turbo_strength", "label": "Cop Turbo Burst", "group": "Cop AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
-		{"key": "cop_wait_brake", "label": "Wait-Pass Brake", "group": "Cop AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
-		{"key": "cop_rubber_band", "label": "Cop Rubber-Band", "group": "Cop AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
-		{"key": "cop_telegraph_sec", "label": "Cop Telegraph (s)", "group": "Cop AI", "kind": "float", "default": 0.0, "min": 0.0, "max": 1.2, "step": 0.05, "mode": "live"},
+		{"key": "cop_aggression", "label": "Cop Aggression", "group": "Cop AI", "kind": "float", "default": 0.70, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		{"key": "cop_speed_bonus", "label": "Cop Speed Mult", "group": "Cop AI", "kind": "float", "default": 1.06, "min": 0.5, "max": 1.8, "step": 0.05, "mode": "live"},
+		{"key": "cop_turbo_strength", "label": "Cop Turbo Burst", "group": "Cop AI", "kind": "float", "default": 0.65, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		{"key": "cop_wait_brake", "label": "Wait-Pass Brake", "group": "Cop AI", "kind": "float", "default": 1.15, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		{"key": "cop_rubber_band", "label": "Cop Rubber-Band", "group": "Cop AI", "kind": "float", "default": 0.65, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		{"key": "cop_telegraph_sec", "label": "Cop Telegraph (s)", "group": "Cop AI", "kind": "float", "default": 0.45, "min": 0.0, "max": 1.2, "step": 0.05, "mode": "live"},
 		# Racer AI (live)
-		{"key": "racer_aggression", "label": "Racer Evasion", "group": "Racer AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
-		{"key": "racer_escape_boost", "label": "Racer Escape Boost", "group": "Racer AI", "kind": "float", "default": 0.0, "min": 0.0, "max": 1.5, "step": 0.05, "mode": "live"},
-		{"key": "racer_recovery_grace", "label": "Racer Grace (s)", "group": "Racer AI", "kind": "float", "default": 0.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		{"key": "racer_aggression", "label": "Racer Evasion", "group": "Racer AI", "kind": "float", "default": 1.25, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		{"key": "racer_escape_boost", "label": "Racer Escape Boost", "group": "Racer AI", "kind": "float", "default": 0.75, "min": 0.0, "max": 1.5, "step": 0.05, "mode": "live"},
+		{"key": "racer_recovery_grace", "label": "Racer Grace (s)", "group": "Racer AI", "kind": "float", "default": 1.20, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
 		# Impacts & Chase Feel (live)
-		{"key": "cop_smash_force", "label": "Cop Smash Force", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.0, "max": 3.0, "step": 0.05, "mode": "live"},
-		{"key": "cop_recoil", "label": "Cop Recoil (FB)", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.0, "max": 10.0, "step": 0.25, "mode": "live"},
-		{"key": "cop_hit_slowdown", "label": "Cop Hit Slowdown", "group": "Impacts", "kind": "float", "default": 0.0, "min": 0.0, "max": 0.6, "step": 0.02, "mode": "live"},
-		{"key": "cop_hit_cooldown", "label": "Cop Hit Recovery (s)", "group": "Impacts", "kind": "float", "default": 0.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
-		{"key": "impact_scale", "label": "Impact Scale", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.2, "max": 3.0, "step": 0.05, "mode": "live"},
-		{"key": "flip_scale", "label": "Flip Torque", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
-		{"key": "drama_stability", "label": "Drama Stability", "group": "Impacts", "kind": "float", "default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "mode": "live"},
-		{"key": "wall_escape_bias", "label": "Wall Escape Bias", "group": "Impacts", "kind": "float", "default": 0.0, "min": 0.0, "max": 2.0, "step": 0.05, "mode": "live"},
+		{"key": "cop_smash_force", "label": "Cop Smash Force", "group": "Impacts", "kind": "float", "default": 0.65, "min": 0.0, "max": 3.0, "step": 0.05, "mode": "live"},
+		{"key": "cop_recoil", "label": "Cop Recoil (FB)", "group": "Impacts", "kind": "float", "default": 3.25, "min": 0.0, "max": 10.0, "step": 0.25, "mode": "live"},
+		{"key": "cop_hit_slowdown", "label": "Cop Hit Slowdown", "group": "Impacts", "kind": "float", "default": 0.20, "min": 0.0, "max": 0.6, "step": 0.02, "mode": "live"},
+		{"key": "cop_hit_cooldown", "label": "Cop Hit Recovery (s)", "group": "Impacts", "kind": "float", "default": 1.10, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		{"key": "impact_scale", "label": "Impact Scale", "group": "Impacts", "kind": "float", "default": 1.15, "min": 0.2, "max": 3.0, "step": 0.05, "mode": "live"},
+		{"key": "flip_scale", "label": "Flip Torque", "group": "Impacts", "kind": "float", "default": 0.55, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		{"key": "drama_stability", "label": "Drama Stability", "group": "Impacts", "kind": "float", "default": 0.70, "min": 0.0, "max": 1.0, "step": 0.05, "mode": "live"},
+		{"key": "wall_escape_bias", "label": "Wall Escape Bias", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "mode": "live"},
 		# AI Layer Flags (live)
 		{"key": "flag_wait_pass", "label": "Wait-Pass Layer", "group": "Flags", "kind": "bool", "default": true, "mode": "live"},
 		{"key": "flag_close_quarters", "label": "Side-Ram Layer", "group": "Flags", "kind": "bool", "default": true, "mode": "live"},
-		{"key": "flag_dive_bomb", "label": "Dive-Bomb Layer", "group": "Flags", "kind": "bool", "default": true, "mode": "live"},
 		{"key": "flag_intercept", "label": "Intercept Layer", "group": "Flags", "kind": "bool", "default": true, "mode": "live"},
 	]
 
@@ -153,13 +152,12 @@ static func get_builtin_presets() -> Array[Dictionary]:
 				"wall_escape_bias": 1.0,
 				"flag_wait_pass": true,
 				"flag_close_quarters": true,
-				"flag_dive_bomb": true,
 				"flag_intercept": true,
 			},
 		},
 		{
-			"id": "production-baseline",
-			"name": "Production Baseline",
+			"id": "legacy-aggressive",
+			"name": "Legacy Aggressive",
 			"camera": "follow",
 			"seed": 42,
 			"params": {
@@ -189,7 +187,6 @@ static func get_builtin_presets() -> Array[Dictionary]:
 				"wall_escape_bias": 0.0,
 				"flag_wait_pass": true,
 				"flag_close_quarters": true,
-				"flag_dive_bomb": true,
 				"flag_intercept": true,
 			},
 		},
@@ -225,7 +222,6 @@ static func get_builtin_presets() -> Array[Dictionary]:
 				"wall_escape_bias": 0.85,
 				"flag_wait_pass": true,
 				"flag_close_quarters": true,
-				"flag_dive_bomb": true,
 				"flag_intercept": true,
 			},
 		},
@@ -236,9 +232,9 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 	var base_scene_id: String = str(params.get("base_scene", "lab-default"))
 	var track_kind: String = str(params.get("track", "straight"))
 	var profile_id: String = str(params.get("physics_profile", "free-physics"))
-	var start_gap: float = clampf(float(params.get("start_gap", 6.0)), -12.0, 24.0)
+	var start_gap: float = clampf(float(params.get("start_gap", 7.0)), -12.0, 24.0)
 	var start_speed: float = clampf(float(params.get("start_speed", 16.0)), 0.0, 30.0)
-	var track_width: float = clampf(float(params.get("track_width", 7.8)), 3.5, 14.0)
+	var track_width: float = clampf(float(params.get("track_width", 9.5)), 3.5, 14.0)
 	var length_m: float = clampf(float(params.get("length_m", 560.0)), 240.0, 1200.0)
 	var closed_loop: bool = bool(params.get("closed_loop", true))
 	var respawn_mode: String = str(params.get("respawn_mode", "always-respawn"))
@@ -352,7 +348,6 @@ func apply_live_params(params: Dictionary) -> void:
 	AiTactics.flags.pursuer_wait_pass = bool(params.get("flag_wait_pass", true))
 	AiTactics.flags.pursuer_close_quarters = bool(params.get("flag_close_quarters", true))
 	AiTactics.flags.pursuer_brake_check = AiTactics.flags.pursuer_wait_pass
-	AiTactics.flags.pursuer_dive_bomb = bool(params.get("flag_dive_bomb", true))
 	AiTactics.flags.pursuer_intercept = bool(params.get("flag_intercept", true))
 
 

@@ -62,7 +62,6 @@ class PursuitHeatProfile extends RefCounted:
 	var brake_check_window: float = 2.6
 	var brake_check_duty: float = 0.18
 	var block_yaw_cap: float = 0.76
-	var dive_bomb_chance: float = 0.0
 	var catchup_scale: float = 1.25
 	var steer_boost: float = 1.12
 	var backup_delay_sec: float = 3.6
@@ -76,7 +75,6 @@ class PursuitHeatProfile extends RefCounted:
 		p_brake_window: float = 2.6,
 		p_brake_duty: float = 0.18,
 		p_block_yaw: float = 0.76,
-		p_dive_chance: float = 0.0,
 		p_catchup: float = 1.25,
 		p_steer: float = 1.12,
 		p_backup_delay: float = 3.6,
@@ -89,7 +87,6 @@ class PursuitHeatProfile extends RefCounted:
 		brake_check_window = p_brake_window
 		brake_check_duty = p_brake_duty
 		block_yaw_cap = p_block_yaw
-		dive_bomb_chance = p_dive_chance
 		catchup_scale = p_catchup
 		steer_boost = p_steer
 		backup_delay_sec = p_backup_delay
@@ -102,9 +99,9 @@ static var _pursuit_profile: PursuitHeatProfile = null
 
 static func get_heat_profile(_level: int = 4) -> PursuitHeatProfile:
 	if _pursuit_profile == null:
-		# Single unified full-aggression tactical profile from tick 0 (relentless chase, speed, and impact).
+		# Single unified full-aggression tactical profile from tick 0 (tuned by Kid-Friendly Chase defaults).
 		_pursuit_profile = PursuitHeatProfile.new(
-			4, 1.32, 2.20, 5.5, 0.48, 1.20, 0.35, 2.40, 1.55, 2.1, 44.0, 33.0
+			4, 1.32, 2.20, 5.5, 0.48, 1.20, 2.40, 1.55, 2.1, 44.0, 33.0
 		)
 	return _pursuit_profile
 

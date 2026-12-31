@@ -262,7 +262,6 @@ func _snapshot_ai_flags() -> void:
 		"pursuer_side_ram": f.pursuer_side_ram,
 		"pursuer_brake_check": f.pursuer_brake_check,
 		"pursuer_close_quarters": f.pursuer_close_quarters,
-		"pursuer_dive_bomb": f.pursuer_dive_bomb,
 		"pursuer_intercept": f.pursuer_intercept,
 	}
 	_has_saved_flags = true

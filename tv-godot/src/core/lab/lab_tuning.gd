@@ -1,29 +1,29 @@
 class_name LabTuning extends RefCounted
-## Zero-GC optional tuning overlay used by the Scenario Lab (both headless CLI and live 3D).
-## Production runs leave `active = false`, so every call site stays bit-for-bit unchanged.
+## Zero-GC tuning overlay shared by live Pursuit defaults and the Scenario Lab.
+## Production Pursuit runs use the Kid-Friendly Chase defaults below; `active` gates Lab telemetry and non-Pursuit overrides.
 
 static var active: bool = false
 
-# AI & pursuit tuning multipliers (1.0 = production default)
-static var cop_aggression: float = 1.0
-static var racer_aggression: float = 1.0
-static var cop_speed_bonus: float = 1.0
-static var cop_turbo_strength: float = 1.0
-static var cop_wait_brake: float = 1.0
-static var cop_rubber_band: float = 1.0
-static var cop_smash_force: float = 1.0
-static var cop_recoil: float = 1.0
-static var cop_hit_slowdown: float = 0.0
-static var cop_hit_cooldown: float = 0.0
-static var cop_telegraph_sec: float = 0.0
-static var racer_escape_boost: float = 0.0
-static var wall_escape_bias: float = 0.0
-static var drama_stability: float = 0.0
-static var racer_recovery_grace: float = 0.0
+# AI & pursuit tuning defaults (Kid-Friendly Chase production baseline)
+static var cop_aggression: float = 0.70
+static var racer_aggression: float = 1.25
+static var cop_speed_bonus: float = 1.06
+static var cop_turbo_strength: float = 0.65
+static var cop_wait_brake: float = 1.15
+static var cop_rubber_band: float = 0.65
+static var cop_smash_force: float = 0.65
+static var cop_recoil: float = 3.25
+static var cop_hit_slowdown: float = 0.20
+static var cop_hit_cooldown: float = 1.10
+static var cop_telegraph_sec: float = 0.45
+static var racer_escape_boost: float = 0.75
+static var wall_escape_bias: float = 1.0
+static var drama_stability: float = 0.70
+static var racer_recovery_grace: float = 1.20
 
-# Global collision tuning multipliers (1.0 = production default)
-static var impact_scale: float = 1.0
-static var flip_scale: float = 1.0
+# Pursuit collision tuning defaults (Kid-Friendly Chase production baseline)
+static var impact_scale: float = 1.15
+static var flip_scale: float = 0.55
 
 # Live telemetry accumulators (updated in Collisions / AI when active == true)
 static var contact_count: int = 0
@@ -38,23 +38,23 @@ static var pending_impact_normal: Vector3 = Vector3.UP
 
 
 static func reset_defaults() -> void:
-	cop_aggression = 1.0
-	racer_aggression = 1.0
-	cop_speed_bonus = 1.0
-	cop_turbo_strength = 1.0
-	cop_wait_brake = 1.0
-	cop_rubber_band = 1.0
-	cop_smash_force = 1.0
-	cop_recoil = 1.0
-	cop_hit_slowdown = 0.0
-	cop_hit_cooldown = 0.0
-	cop_telegraph_sec = 0.0
-	racer_escape_boost = 0.0
-	wall_escape_bias = 0.0
-	drama_stability = 0.0
-	racer_recovery_grace = 0.0
-	impact_scale = 1.0
-	flip_scale = 1.0
+	cop_aggression = 0.70
+	racer_aggression = 1.25
+	cop_speed_bonus = 1.06
+	cop_turbo_strength = 0.65
+	cop_wait_brake = 1.15
+	cop_rubber_band = 0.65
+	cop_smash_force = 0.65
+	cop_recoil = 3.25
+	cop_hit_slowdown = 0.20
+	cop_hit_cooldown = 1.10
+	cop_telegraph_sec = 0.45
+	racer_escape_boost = 0.75
+	wall_escape_bias = 1.0
+	drama_stability = 0.70
+	racer_recovery_grace = 1.20
+	impact_scale = 1.15
+	flip_scale = 0.55
 
 
 static func reset_telemetry() -> void:
