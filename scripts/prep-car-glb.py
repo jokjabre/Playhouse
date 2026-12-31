@@ -1648,6 +1648,28 @@ def main():
     front_w = [wb for wb in rot_wheels if 0.5 * (wb[4] + wb[5]) > mid_z]
     rear_w = [wb for wb in rot_wheels if 0.5 * (wb[4] + wb[5]) <= mid_z]
 
+    # When wheels are merged into a single mesh spanning both axles/sides (e.g. one Tire prim),
+    # split into connected islands to recover accurate per-wheel bounds for wheelbase alignment.
+    if wheel_prims and (len(wheel_aabbs) < 4 or not (front_w and rear_w)):
+        b_span_x = max(1e-6, rot_body[1] - rot_body[0])
+        b_span_z = max(1e-6, rot_body[5] - rot_body[4])
+        tol = max(1e-4, max(b_span_x, b_span_z) * 0.0002)
+        split_rot_wheels = []
+        for wp in wheel_prims:
+            verts = wp["pos"]
+            for itris in _split_prim_islands(wp, tol):
+                if len(itris) < 12:
+                    continue
+                ib_rot = rot_aabb(calc_bounds([verts[vi] for t in itris for vi in t]))
+                if (ib_rot[1] - ib_rot[0]) < 0.45 * b_span_x and (ib_rot[5] - ib_rot[4]) < 0.45 * b_span_z:
+                    split_rot_wheels.append(ib_rot)
+        s_front = [wb for wb in split_rot_wheels if 0.5 * (wb[4] + wb[5]) > mid_z]
+        s_rear = [wb for wb in split_rot_wheels if 0.5 * (wb[4] + wb[5]) <= mid_z]
+        if s_front and s_rear:
+            rot_wheels = split_rot_wheels
+            front_w = s_front
+            rear_w = s_rear
+
     all_for_x = rot_wheels if rot_wheels else [rot_body]
     cx_raw = 0.5 * (min(b[0] for b in all_for_x) + max(b[1] for b in all_for_x))
     ground_raw = min(b[2] for b in all_for_x)

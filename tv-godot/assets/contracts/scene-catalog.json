@@ -1057,6 +1057,75 @@
         "wheels": "aero-disc",
         "emergencyGear": "police"
       }
+    },
+    {
+      "id": "gallo-99",
+      "name": "Gallo 99",
+      "shortLabel": "Gallo",
+      "note": "90s Cruiser",
+      "category": "racer",
+      "tags": ["racer", "muscle", "street"],
+      "physics": {
+        "mass": 1.06,
+        "drag": 0.0061,
+        "downforce": 0.013,
+        "grip": 1.04
+      },
+      "defaultSlot": {
+        "name": "Gallo 99",
+        "chassis": "gallo-99",
+        "paintHex": "#1D4ED8",
+        "accentHex": "#F8FAFC",
+        "livery": "rally-stripes",
+        "wheels": "chrome-5spoke",
+        "emergencyGear": "none"
+      }
+    },
+    {
+      "id": "gallo-police",
+      "name": "Gallo Interceptor",
+      "shortLabel": "Gallo Cop",
+      "note": "90s pursuit",
+      "category": "specialty",
+      "tags": ["police", "interceptor", "emergency"],
+      "physics": {
+        "mass": 1.08,
+        "drag": 0.0061,
+        "downforce": 0.014,
+        "grip": 1.06
+      },
+      "defaultSlot": {
+        "name": "Gallo Interceptor",
+        "chassis": "gallo-police",
+        "paintHex": "#0F172A",
+        "accentHex": "#F8FAFC",
+        "livery": "police",
+        "wheels": "chrome-5spoke",
+        "emergencyGear": "police"
+      }
+    },
+    {
+      "id": "challenger-srt",
+      "name": "Challenger SRT",
+      "shortLabel": "Challenger",
+      "note": "Modern Muscle",
+      "category": "racer",
+      "tags": ["racer", "muscle", "street"],
+      "physics": {
+        "mass": 1.12,
+        "drag": 0.0062,
+        "downforce": 0.013,
+        "grip": 1.03
+      },
+      "defaultSlot": {
+        "name": "Challenger SRT",
+        "chassis": "challenger-srt",
+        "paintHex": "#16A34A",
+        "accentHex": "#1E293B",
+        "livery": "rally-stripes",
+        "wheels": "redline",
+        "emergencyGear": "none"
+      }
     }
   ],
   "aiRoles": [
@@ -1356,6 +1425,15 @@
           "accentHex": "#3B82F6",
           "livery": "police",
           "wheels": "aero-disc",
+          "emergencyGear": "police"
+        },
+        {
+          "name": "Gallo Interceptor",
+          "chassis": "gallo-police",
+          "paintHex": "#0F172A",
+          "accentHex": "#F8FAFC",
+          "livery": "police",
+          "wheels": "chrome-5spoke",
           "emergencyGear": "police"
         }
       ],

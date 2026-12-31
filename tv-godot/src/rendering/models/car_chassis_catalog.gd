@@ -25,6 +25,9 @@ const GLB_CHASSIS_PATHS: Dictionary = {
 	"apollo-police": "res://assets/models/apollo-police.glb",
 	"phoenix-police": "res://assets/models/phoenix-police.glb",
 	"saba-police": "res://assets/models/saba-police.glb",
+	"gallo-99": "res://assets/models/gallo-99.glb",
+	"gallo-police": "res://assets/models/gallo-police.glb",
+	"challenger-srt": "res://assets/models/challenger-srt.glb",
 }
 
 static var _chassis_cache: Dictionary = {}

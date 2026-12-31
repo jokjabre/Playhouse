@@ -19,6 +19,9 @@ const LIGHTBAR_ANCHORS: Dictionary = {
 	"phoenix-police": Vector3(0.0, 0.446, -0.06),
 	"saba-police": Vector3(0.0, 0.444, -0.06),
 	"apollo-police": Vector3(0.0, 0.356, -0.04),
+	"gallo-99": Vector3(0.0, 0.457, -0.06),
+	"gallo-police": Vector3(0.0, 0.457, -0.06),
+	"challenger-srt": Vector3(0.0, 0.424, -0.06),
 }
 
 const LIGHTBAR_SPECS: Dictionary = {
@@ -44,6 +47,9 @@ const HEADLIGHT_OFFSETS: Dictionary = {
 	"phoenix-police": [Vector3(0.22, 0.23, 0.66), Vector3(-0.22, 0.23, 0.66)],
 	"saba-police": [Vector3(0.22, 0.22, 0.66), Vector3(-0.22, 0.22, 0.66)],
 	"apollo-police": [Vector3(0.22, 0.21, 0.62), Vector3(-0.22, 0.21, 0.62)],
+	"gallo-99": [Vector3(0.22, 0.23, 0.66), Vector3(-0.22, 0.23, 0.66)],
+	"gallo-police": [Vector3(0.22, 0.23, 0.66), Vector3(-0.22, 0.23, 0.66)],
+	"challenger-srt": [Vector3(0.21, 0.22, 0.63), Vector3(-0.21, 0.22, 0.63)],
 }
 
 const COL_DARK_TRIM: Color = Color(0.07, 0.08, 0.11, 1.0)

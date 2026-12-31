@@ -215,9 +215,9 @@ test('physicsProfile, lookTheme, visuals override split, and lighting switches l
 
 test('chassis-only physics, cosmetic wheels, and unified emergencyGear catalog metadata', () => {
   const racerIds = getChassisIdsForTag('racer');
-  assert.deepEqual(racerIds, ['twin-mill', 'apex-proto', 'baja-gt', 'viviva-auto', 'apollo-gt', 'phoenix-71', 'saba-v12']);
+  assert.deepEqual(racerIds, ['twin-mill', 'apex-proto', 'baja-gt', 'viviva-auto', 'apollo-gt', 'phoenix-71', 'saba-v12', 'gallo-99', 'challenger-srt']);
   const emergencyIds = getChassisIdsForTag('emergency');
-  assert.deepEqual(emergencyIds, ['police-cruiser', 'fire-truck', 'ambulance', 'phoenix-police', 'saba-police', 'apollo-police']);
+  assert.deepEqual(emergencyIds, ['police-cruiser', 'fire-truck', 'ambulance', 'phoenix-police', 'saba-police', 'apollo-police', 'gallo-police']);
 
   for (const c of SCENE_CATALOG.chassis) {
     const meta = getChassisMeta(c.id);

@@ -84,9 +84,11 @@ lit/unshaded pair so runtime quality swaps remain seamless.
 - All emergency roof lightbars render in one `MultiMeshInstance3D`
   using GPU-strobed `car_lightbar.gdshader` with per-instance lens
   colors, phase offset, and strobe pattern flag.
-- Do NOT introduce per-chassis wheel meshes or non-uniform wheelbase
-  overrides unless strictly required—branching inside `update_pack()`
-  adds hot-loop overhead and breaks wheel-well consistency.
+- Standard racers share one pack-wide `CarWheels` `MultiMeshInstance3D`;
+  specialty `.glb` chassis with an embedded `"Wheel"` node use a
+  per-chassis `CarWheels_<cid>` batch whose routing is precomputed in
+  `setup_pack()` (never string-branch by chassis inside `update_pack()`).
+  Keep the shared wheelbase/axle envelope consistent across chassis.
 
 ### WebGL2 / GLES3 Shader Varying Budget, Linking & Warmup
 
@@ -154,6 +156,21 @@ lit/unshaded pair so runtime quality swaps remain seamless.
     `CarChassisCatalog.has_integrated_strobes()` suppress `LightbarRig`'s
     bolted-on generic roof bar on integrated-strobe chassis while keeping
     phase-locked `PackSirenGlow` ground bounce active.
+- **External `.glb` license & provenance gate:** Only ship genuine
+  commercial-safe `CC-BY` original models under `tv-godot/assets/models/`.
+  Reject both `CC-BY-NC` / `NC-SA` models and re-uploaded commercial game
+  rips carrying fake `CC-BY` tags (recognizable from game-engine rip
+  hierarchies such as detach/damage LOD shells, shattered-window variants,
+  or baked headlight-beam glow quads), as well as un-decimated high-poly
+  showcase meshes. Keep raw downloads in gitignored `.temp/models/`.
+- **Opaque shader & specialty atlas hygiene (`scripts/prep-car-glb.py`):**
+  Because Playhouse's car paint shaders are opaque, skip floating
+  `alphaMode=BLEND` headlight lens covers (which otherwise occlude glowing
+  headlight geometry behind them) and unwanted floating badge/plate decal
+  quads (which render as opaque boxes, waste specialty atlas tiles, and can
+  trigger false strobe-mask hits on colored plate text). Always inspect
+  `--dump-texture` output and a live Vulkan render via `CarMeshBuilder`
+  before finalizing a chassis.
 
 ### Track Sampling & Narrowing Bounds Parity
 

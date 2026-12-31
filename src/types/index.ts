@@ -13,7 +13,10 @@ export type ChassisId =
   | 'saba-v12'
   | 'phoenix-police'
   | 'saba-police'
-  | 'apollo-police';
+  | 'apollo-police'
+  | 'gallo-99'
+  | 'gallo-police'
+  | 'challenger-srt';
 
 export type LiveryId =
   | 'clean'

@@ -285,6 +285,27 @@ static func resolve_wheel_profile(chassis_id: String, wheel_size: String = "stoc
 				"f_y": 0.101, "r_y": 0.113,
 				"body_y": -0.016, "body_pitch": 0.0,
 			}
+		if chassis_id == "gallo-99":
+			return {
+				"f_scale": 0.66, "r_scale": 0.68,
+				"f_x": 0.236, "r_x": 0.240,
+				"f_y": 0.109, "r_y": 0.112,
+				"body_y": 0.0, "body_pitch": 0.0,
+			}
+		if chassis_id == "gallo-police":
+			return {
+				"f_scale": 0.62, "r_scale": 0.62,
+				"f_x": 0.240, "r_x": 0.240,
+				"f_y": 0.102, "r_y": 0.102,
+				"body_y": -0.016, "body_pitch": 0.0,
+			}
+		if chassis_id == "challenger-srt":
+			return {
+				"f_scale": 0.64, "r_scale": 0.66,
+				"f_x": 0.228, "r_x": 0.232,
+				"f_y": 0.106, "r_y": 0.109,
+				"body_y": 0.0, "body_pitch": 0.0,
+			}
 
 	# Stock default for monster-truck and standard chassis (preserves exact legacy proportions).
 	var w_mult: float = 1.38 if is_monster else 1.0
