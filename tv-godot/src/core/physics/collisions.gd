@@ -174,7 +174,8 @@ static func resolve_pair_collision(
 			var cop_dir: float = sign_v if a_is_cop else -sign_v
 
 			# Cop holds line firmly while victim receives massive lateral punch
-			var cop_recoil: float = side_kick * 0.22
+			var cop_fb: float = LabTuning.cop_recoil if LabTuning.active else 1.0
+			var cop_recoil: float = side_kick * (0.22 * cop_fb)
 			var ev_kick: float = side_kick * (1.85 * cop_force_scale)
 			cop.lateral_vel = avg_lat_vel - cop_dir * cop_recoil
 			victim.lateral_vel = avg_lat_vel + cop_dir * ev_kick
@@ -185,17 +186,21 @@ static func resolve_pair_collision(
 			var cop_yaw_kick: float = cop_dir * (3.2 * cop_force_scale) * eff_imp * flip_rot_scale
 			victim.roll_vel += cop_roll_kick
 			victim.yaw_vel += cop_yaw_kick
-			cop.roll_vel -= cop_dir * 0.8 * eff_imp * flip_rot_scale
-			cop.yaw_vel -= cop_dir * 0.6 * eff_imp * flip_rot_scale
+			cop.roll_vel -= cop_dir * (0.8 * cop_fb) * eff_imp * flip_rot_scale
+			cop.yaw_vel -= cop_dir * (0.6 * cop_fb) * eff_imp * flip_rot_scale
 
 			# Normal pop to lift wheels/chassis off track into a tumble/flip
 			var norm_pop: float = (1.4 * cop_force_scale) * eff_imp * flip_rot_scale
 			victim.normal_vel += norm_pop
+			if cop_fb > 1.001:
+				var cop_pop: float = minf(3.2, (0.24 * (cop_fb - 1.0) * cop_force_scale) * eff_imp * flip_rot_scale)
+				cop.normal_vel += cop_pop
 			if cop_force_scale * flip_rot_scale > 0.70 and eff_imp > 0.75:
 				victim.normal_offset = clampf(victim.normal_offset + (0.15 * cop_force_scale) * flip_rot_scale, 0.0, 0.42)
 
 			victim.just_takedown_impact = maxf(victim.just_takedown_impact, 3.2 * cop_force_scale)
 			cop.just_takedown_impact = maxf(cop.just_takedown_impact, 1.6 * cop_force_scale)
+			_apply_cop_hit_penalty(cop, maxf(ev_kick, rel_lat))
 			return maxf(ev_kick, rel_lat)
 		elif not ally_cops:
 			a.lateral_vel = avg_lat_vel - sign_v * side_kick
@@ -268,9 +273,17 @@ static func resolve_pair_collision(
 		if cop_force_scale * flip_rot_scale > 0.70:
 			rear_victim.normal_offset = clampf(rear_victim.normal_offset + (0.14 * cop_force_scale) * flip_rot_scale, 0.0, 0.42)
 
-		rear_striker.pitch_vel += 1.2 * flip_rot_scale
+		var cop_fb_rear: float = LabTuning.cop_recoil if LabTuning.active else 1.0
+		rear_striker.pitch_vel += (1.2 * cop_fb_rear) * flip_rot_scale
+		if cop_fb_rear > 1.001:
+			var extra_fb: float = cop_fb_rear - 1.0
+			rear_striker.yaw_vel -= strike_offset * (0.55 * extra_fb) * flip_rot_scale
+			rear_striker.roll_vel += strike_offset * (0.65 * extra_fb) * flip_rot_scale
+			rear_striker.lateral_vel -= strike_offset * (0.45 * extra_fb)
+			rear_striker.normal_vel += minf(2.4, (0.22 * extra_fb) * flip_rot_scale)
 		rear_victim.just_takedown_impact = maxf(rear_victim.just_takedown_impact, cop_rear_impact)
 		rear_striker.just_takedown_impact = maxf(rear_striker.just_takedown_impact, cop_rear_impact * 0.6)
+		_apply_cop_hit_penalty(rear_striker, cop_rear_impact)
 		impact = maxf(impact, cop_rear_impact)
 	else:
 		a.speed = (mass_a * va + mass_b * vb + mass_b * restitution * (vb - va)) / total_m
@@ -280,6 +293,25 @@ static func resolve_pair_collision(
 		a.normal_vel += minf(0.8 * imp_s, impact * 0.08) * flip_rot_scale
 		b.normal_vel += minf(0.8 * imp_s, impact * 0.08) * flip_rot_scale
 	return impact
+
+
+static func _apply_cop_hit_penalty(cop: StartingGrid.GridRacerState, impact_strength: float) -> void:
+	if not LabTuning.active or cop == null:
+		return
+	var scrub: float = LabTuning.cop_hit_slowdown
+	var cooldown: float = LabTuning.cop_hit_cooldown
+	if scrub <= 0.001 and cooldown <= 0.001:
+		return
+	# When cooldown is enabled, only apply the scrub once per hit window so multi-tick
+	# contact never double-scrubs or permanently stun-locks the cop.
+	if cooldown > 0.001 and cop.ai_maneuver_cooldown > 0.0:
+		return
+	if scrub > 0.001:
+		var scale: float = clampf(impact_strength / 2.8, 0.4, 1.25)
+		var frac: float = clampf(scrub * scale, 0.0, 0.65)
+		cop.speed = maxf(0.0, cop.speed * (1.0 - frac))
+	if cooldown > 0.001:
+		cop.ai_maneuver_cooldown = cooldown
 
 
 static func _sync_adjusted_grounded_racer(

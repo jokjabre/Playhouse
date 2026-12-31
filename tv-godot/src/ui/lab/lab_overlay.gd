@@ -16,7 +16,10 @@ signal camera_mode_selected(cam_mode: String)
 signal copy_seed_requested()
 signal copy_repro_requested()
 signal copy_json_requested()
+signal save_file_requested()
 signal save_preset_requested()
+signal load_saved_preset_requested(preset_name: String)
+signal delete_saved_preset_requested(preset_name: String)
 signal import_preset_requested()
 signal record_toggled()
 signal save_log_requested()
@@ -46,6 +49,9 @@ var _drawer_panel: PanelContainer = null
 var _drawer_scroll: ScrollContainer = null
 var _drawer_body: VBoxContainer = null
 var _drawer_toggle_btn: Button = null
+var _preset_opt: OptionButton = null
+var _preset_del_btn: Button = null
+var _save_file_btn: Button = null
 var _copy_json_btn: Button = null
 var _save_preset_btn: Button = null
 var _import_preset_btn: Button = null
@@ -65,12 +71,20 @@ var _active_speed: float = 1.0
 var _active_cam: String = "follow"
 
 
+var _ui_built: bool = false
+
+
 func _init() -> void:
 	name = "LabOverlay"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
-	_build_ui()
+
+
+func _ready() -> void:
+	if not _ui_built:
+		_ui_built = true
+		_build_ui()
 
 
 func _make_card_style(bg: Color = Color(0.06, 0.08, 0.12, 0.86), radius: int = 10) -> StyleBoxFlat:
@@ -248,6 +262,22 @@ func _build_right_panel() -> void:
 	hdr_lbl.add_theme_color_override("font_color", Color(0.98, 0.84, 0.36))
 	drawer_v.add_child(hdr_lbl)
 
+	var saved_row := HBoxContainer.new()
+	saved_row.add_theme_constant_override("separation", 4)
+	drawer_v.add_child(saved_row)
+
+	_preset_opt = OptionButton.new()
+	_preset_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preset_opt.tooltip_text = "Load a saved preset for this fixture"
+	_preset_opt.item_selected.connect(_on_saved_preset_selected)
+	saved_row.add_child(_preset_opt)
+
+	_preset_del_btn = _make_btn("✕", Callable(self, &"_emit_delete_preset"))
+	_preset_del_btn.custom_minimum_size = Vector2(28, 0)
+	_preset_del_btn.tooltip_text = "Delete selected saved preset"
+	_preset_del_btn.disabled = true
+	saved_row.add_child(_preset_del_btn)
+
 	_drawer_scroll = ScrollContainer.new()
 	_drawer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_drawer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -259,24 +289,33 @@ func _build_right_panel() -> void:
 	_drawer_scroll.add_child(_drawer_body)
 
 	drawer_v.add_child(HSeparator.new())
-	var preset_row := HBoxContainer.new()
-	preset_row.add_theme_constant_override("separation", 6)
-	drawer_v.add_child(preset_row)
+	var row_top := HBoxContainer.new()
+	row_top.add_theme_constant_override("separation", 6)
+	drawer_v.add_child(row_top)
 
 	_import_preset_btn = _make_btn("Import", Callable(self, &"_emit_import_preset"))
 	_import_preset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_import_preset_btn.tooltip_text = "Load a saved fixture preset or repro log JSON"
-	preset_row.add_child(_import_preset_btn)
+	_import_preset_btn.tooltip_text = "Load a saved JSON file or repro log"
+	row_top.add_child(_import_preset_btn)
 
 	_copy_json_btn = _make_btn("Copy JSON", Callable(self, &"_emit_copy_json"))
 	_copy_json_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_copy_json_btn.tooltip_text = "Copy current fixture settings and overrides as JSON"
-	preset_row.add_child(_copy_json_btn)
+	row_top.add_child(_copy_json_btn)
 
-	_save_preset_btn = _make_btn("Save As", Callable(self, &"_emit_save_preset"))
+	var row_bottom := HBoxContainer.new()
+	row_bottom.add_theme_constant_override("separation", 6)
+	drawer_v.add_child(row_bottom)
+
+	_save_file_btn = _make_btn("Save File", Callable(self, &"_emit_save_file"))
+	_save_file_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_save_file_btn.tooltip_text = "Export current fixture settings as a .json file"
+	row_bottom.add_child(_save_file_btn)
+
+	_save_preset_btn = _make_btn("Save Preset", Callable(self, &"_emit_save_preset"))
 	_save_preset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_save_preset_btn.tooltip_text = "Save current fixture settings to a JSON file"
-	preset_row.add_child(_save_preset_btn)
+	_save_preset_btn.tooltip_text = "Save current settings as a named preset inside the Lab"
+	row_bottom.add_child(_save_preset_btn)
 
 
 func _build_transport_bar() -> void:
@@ -517,12 +556,20 @@ func update_telemetry(hud: Dictionary, seed_val: int, paused: bool, cam_target: 
 		_play_btn.text = "Play" if paused else "Pause"
 
 
+func _schedule_btn_reset(btn: Button, delay_sec: float, reset_cb: Callable) -> void:
+	if btn == null or not is_inside_tree() or not btn.is_inside_tree():
+		return
+	var tw := create_tween()
+	if tw == null:
+		return
+	tw.tween_interval(delay_sec)
+	tw.tween_callback(reset_cb)
+
+
 func flash_copy_seed_confirmed() -> void:
 	if _copy_seed_btn != null:
 		_copy_seed_btn.text = "Copied!"
-		var tw := create_tween()
-		tw.tween_interval(1.2)
-		tw.tween_callback(Callable(self, &"_reset_copy_seed_btn_text"))
+		_schedule_btn_reset(_copy_seed_btn, 1.2, Callable(self, &"_reset_copy_seed_btn_text"))
 
 
 func _reset_copy_seed_btn_text() -> void:
@@ -533,9 +580,7 @@ func _reset_copy_seed_btn_text() -> void:
 func flash_copy_confirmed() -> void:
 	if _copy_btn != null:
 		_copy_btn.text = "Copied!"
-		var tw := create_tween()
-		tw.tween_interval(1.2)
-		tw.tween_callback(Callable(self, &"_reset_copy_btn_text"))
+		_schedule_btn_reset(_copy_btn, 1.2, Callable(self, &"_reset_copy_btn_text"))
 
 
 func _reset_copy_btn_text() -> void:
@@ -546,9 +591,7 @@ func _reset_copy_btn_text() -> void:
 func flash_copy_json_confirmed() -> void:
 	if _copy_json_btn != null:
 		_copy_json_btn.text = "Copied!"
-		var tw := create_tween()
-		tw.tween_interval(1.2)
-		tw.tween_callback(Callable(self, &"_reset_copy_json_btn_text"))
+		_schedule_btn_reset(_copy_json_btn, 1.2, Callable(self, &"_reset_copy_json_btn_text"))
 
 
 func _reset_copy_json_btn_text() -> void:
@@ -556,25 +599,57 @@ func _reset_copy_json_btn_text() -> void:
 		_copy_json_btn.text = "Copy JSON"
 
 
+func set_saved_presets(presets: Array[Dictionary], selected_name: String = "") -> void:
+	if _preset_opt == null:
+		return
+	var prev_suppress := _suppress_signals
+	_suppress_signals = true
+	_preset_opt.clear()
+	_preset_opt.add_item("(Saved Presets)")
+	_preset_opt.set_item_metadata(0, "")
+	var sel_idx: int = 0
+	for i in range(presets.size()):
+		var pname: String = str(presets[i].get("name", ""))
+		if pname.is_empty():
+			continue
+		var idx := _preset_opt.item_count
+		_preset_opt.add_item(pname)
+		_preset_opt.set_item_metadata(idx, pname)
+		if not selected_name.is_empty() and pname.to_lower() == selected_name.to_lower():
+			sel_idx = idx
+	_preset_opt.select(sel_idx)
+	_preset_opt.disabled = presets.is_empty()
+	if _preset_del_btn != null:
+		_preset_del_btn.disabled = (sel_idx == 0)
+	_suppress_signals = prev_suppress
+
+
+func flash_save_file_status(label_text: String = "Saved!") -> void:
+	if _save_file_btn != null:
+		_save_file_btn.text = label_text
+		_schedule_btn_reset(_save_file_btn, 1.5, Callable(self, &"_reset_save_file_btn_text"))
+
+
+func _reset_save_file_btn_text() -> void:
+	if _save_file_btn != null:
+		_save_file_btn.text = "Save File"
+
+
 func flash_save_preset_status(label_text: String = "Saved!") -> void:
 	if _save_preset_btn != null:
 		_save_preset_btn.text = label_text
-		var tw := create_tween()
-		tw.tween_interval(1.5)
-		tw.tween_callback(Callable(self, &"_reset_save_preset_btn_text"))
+		_schedule_btn_reset(_save_preset_btn, 1.5, Callable(self, &"_reset_save_preset_btn_text"))
 
 
 func _reset_save_preset_btn_text() -> void:
 	if _save_preset_btn != null:
-		_save_preset_btn.text = "Save As"
+		_save_preset_btn.text = "Save Preset"
 
 
 func flash_import_preset_status(label_text: String = "Loaded!") -> void:
 	if _import_preset_btn != null:
 		_import_preset_btn.text = label_text
-		var tw := create_tween()
-		tw.tween_interval(1.5)
-		tw.tween_callback(Callable(self, &"_reset_import_preset_btn_text"))
+		_schedule_btn_reset(_import_preset_btn, 1.5, Callable(self, &"_reset_import_preset_btn_text"))
 
 
 func _reset_import_preset_btn_text() -> void:
@@ -585,9 +660,7 @@ func _reset_import_preset_btn_text() -> void:
 func flash_log_saved(label_text: String = "Saved!") -> void:
 	if _log_btn != null:
 		_log_btn.text = label_text
-		var tw := create_tween()
-		tw.tween_interval(1.5)
-		tw.tween_callback(Callable(self, &"_reset_log_btn_text"))
+		_schedule_btn_reset(_log_btn, 1.5, Callable(self, &"_reset_log_btn_text"))
 
 
 func _reset_log_btn_text() -> void:
@@ -618,9 +691,7 @@ func flash_rec_message(msg: String) -> void:
 	if _rec_btn == null:
 		return
 	_rec_btn.text = msg
-	var tw := create_tween()
-	tw.tween_interval(1.6)
-	tw.tween_callback(Callable(self, &"_reset_rec_btn_text"))
+	_schedule_btn_reset(_rec_btn, 1.6, Callable(self, &"_reset_rec_btn_text"))
 
 
 func _reset_rec_btn_text() -> void:
@@ -712,6 +783,32 @@ func _emit_copy() -> void:
 
 func _emit_copy_json() -> void:
 	copy_json_requested.emit()
+
+
+func _on_saved_preset_selected(index: int) -> void:
+	if _preset_opt == null:
+		return
+	var pname: String = str(_preset_opt.get_item_metadata(index))
+	if _preset_del_btn != null:
+		_preset_del_btn.disabled = pname.is_empty()
+	if _suppress_signals or pname.is_empty():
+		return
+	load_saved_preset_requested.emit(pname)
+
+
+func _emit_delete_preset() -> void:
+	if _preset_opt == null:
+		return
+	var idx := _preset_opt.selected
+	if idx <= 0:
+		return
+	var pname: String = str(_preset_opt.get_item_metadata(idx))
+	if not pname.is_empty():
+		delete_saved_preset_requested.emit(pname)
+
+
+func _emit_save_file() -> void:
+	save_file_requested.emit()
 
 
 func _emit_save_preset() -> void:

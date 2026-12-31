@@ -12,6 +12,9 @@ static var cop_turbo_strength: float = 1.0
 static var cop_wait_brake: float = 1.0
 static var cop_rubber_band: float = 1.0
 static var cop_smash_force: float = 1.0
+static var cop_recoil: float = 1.0
+static var cop_hit_slowdown: float = 0.0
+static var cop_hit_cooldown: float = 0.0
 
 # Global collision tuning multipliers (1.0 = production default)
 static var impact_scale: float = 1.0
@@ -32,6 +35,9 @@ static func reset_defaults() -> void:
 	cop_wait_brake = 1.0
 	cop_rubber_band = 1.0
 	cop_smash_force = 1.0
+	cop_recoil = 1.0
+	cop_hit_slowdown = 0.0
+	cop_hit_cooldown = 0.0
 	impact_scale = 1.0
 	flip_scale = 1.0
 
@@ -67,5 +73,8 @@ static func apply_dict(params: Dictionary) -> void:
 	cop_wait_brake = clampf(float(params.get("cop_wait_brake", cop_wait_brake)), 0.0, 2.5)
 	cop_rubber_band = clampf(float(params.get("cop_rubber_band", cop_rubber_band)), 0.0, 2.5)
 	cop_smash_force = clampf(float(params.get("cop_smash_force", cop_smash_force)), 0.0, 3.0)
+	cop_recoil = clampf(float(params.get("cop_recoil", cop_recoil)), 0.0, 10.0)
+	cop_hit_slowdown = clampf(float(params.get("cop_hit_slowdown", cop_hit_slowdown)), 0.0, 0.6)
+	cop_hit_cooldown = clampf(float(params.get("cop_hit_cooldown", cop_hit_cooldown)), 0.0, 2.5)
 	impact_scale = clampf(float(params.get("impact_scale", impact_scale)), 0.2, 3.0)
 	flip_scale = clampf(float(params.get("flip_scale", flip_scale)), 0.0, 2.5)

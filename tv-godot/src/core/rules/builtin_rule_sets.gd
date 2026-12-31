@@ -633,7 +633,12 @@ class PursuitRuleSet extends EventRuleSet:
 			out_mod.steer_authority_scale = maxf(out_mod.steer_authority_scale, heat.steer_boost * cop_agg)
 			out_mod.max_yaw_offset = maxf(out_mod.max_yaw_offset, heat.block_yaw_cap)
 			out_mod.collision_impulse_scale *= 1.45 * cop_smash
-			if racer.ai_maneuver == AiRolePursuer.MANEUVER_WAIT_PASS:
+			if racer.ai_maneuver_cooldown > 0.0:
+				# Post-hit recovery: temporarily drop pursuit boosts and rubber-banding so the cop separates.
+				out_mod.speed_multiplier = minf(out_mod.speed_multiplier, 0.90)
+				out_mod.straight_speed_bonus = minf(out_mod.straight_speed_bonus, 0.92)
+				out_mod.rubber_band_scale = 0.0
+			elif racer.ai_maneuver == AiRolePursuer.MANEUVER_WAIT_PASS:
 				# Waiting ahead of target: kill speed/catchup boosts so the cop drops back to its target
 				# instead of racing ahead to the finish line.
 				var wait_scale: float = LabTuning.cop_wait_brake if LabTuning.active else 1.0

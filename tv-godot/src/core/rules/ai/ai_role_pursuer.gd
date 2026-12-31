@@ -36,6 +36,12 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 	var lat_diff: float = target.lateral - racer.lateral
 	var ally := _find_flanking_ally(racer, target, all_racers, loop_len)
 
+	# 0. Post-hit recovery window: open a small gap and skip tuck/ramming so hits feel rhythmic.
+	if racer.ai_maneuver_cooldown > 0.0:
+		_evaluate_post_hit_recovery(ctx, target, ds, bounds, car_scale, out_input)
+		_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
+		return
+
 	# 1. Racer is passing alongside: strike hard into their side to flip them over.
 	if _try_side_ram(ctx, racer, target, ally, ds, lat_diff, bounds, car_scale, out_input):
 		_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
@@ -59,6 +65,33 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 	# 5. Relentless pursuit chase with streamline tuck and turbo bursts.
 	_evaluate_intercept(ctx, target, ds, bounds, out_input)
 	_apply_friendly_fire_guard(racer, all_racers, loop_len, bounds, car_scale, out_input)
+
+
+static func _evaluate_post_hit_recovery(
+	ctx: AiContext,
+	target: StartingGrid.GridRacerState,
+	ds: float,
+	bounds: Vector2,
+	car_scale: float,
+	out_input: SimTypes.ControlInputData
+) -> void:
+	var racer := ctx.racer
+	racer.ai_maneuver = MANEUVER_INTERCEPT
+	out_input.tuck = false
+	racer.booster_fx_timer = 0.0
+
+	var sep_side: float = 1.0 if racer.lateral >= target.lateral else -1.0
+	var room_side: float = (bounds.y - target.lateral) if sep_side > 0.0 else (target.lateral - bounds.x)
+	if room_side < 1.3 * car_scale:
+		sep_side = -sep_side
+	var recover_lat: float = clampf(target.lateral + sep_side * (1.85 * car_scale), bounds.x, bounds.y)
+	out_input.steer = AiSteering.steer_toward_lat(racer, recover_lat, 1.45, 0.36, 3.2, 0.78)
+
+	var unsafe_track: bool = ctx.lookahead_sample.is_loop or ctx.lookahead_sample.is_gap
+	if not unsafe_track and absf(ds) < 3.8 * car_scale and racer.speed > target.speed - 0.8:
+		out_input.brake = true
+	else:
+		out_input.brake = false
 
 
 static func _try_side_ram(

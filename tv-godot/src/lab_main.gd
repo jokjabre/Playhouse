@@ -23,8 +23,11 @@ var _save_file_dialog: FileDialog = null
 var _open_file_dialog: FileDialog = null
 var _web_name_dialog: ConfirmationDialog = null
 var _web_name_edit: LineEdit = null
+var _preset_name_dialog: ConfirmationDialog = null
+var _preset_name_edit: LineEdit = null
 var _pending_preset_json: String = ""
 var _awaiting_web_import: bool = false
+var _active_preset_name: String = ""
 
 
 func _ready() -> void:
@@ -196,7 +199,10 @@ func _setup_ui() -> void:
 	_lab_overlay.copy_seed_requested.connect(_on_copy_seed_requested)
 	_lab_overlay.copy_repro_requested.connect(_on_copy_repro_requested)
 	_lab_overlay.copy_json_requested.connect(_on_copy_json_requested)
+	_lab_overlay.save_file_requested.connect(_on_save_file_requested)
 	_lab_overlay.save_preset_requested.connect(_on_save_preset_requested)
+	_lab_overlay.load_saved_preset_requested.connect(_on_load_saved_preset_requested)
+	_lab_overlay.delete_saved_preset_requested.connect(_on_delete_saved_preset_requested)
 	_lab_overlay.import_preset_requested.connect(_on_import_preset_requested)
 	_lab_overlay.record_toggled.connect(_on_record_toggled)
 	_lab_overlay.save_log_requested.connect(_on_save_log_requested)
@@ -209,23 +215,33 @@ func _setup_ui() -> void:
 
 
 func _setup_save_dialogs() -> void:
+	_preset_name_dialog = ConfirmationDialog.new()
+	_preset_name_dialog.title = "Save Named Preset"
+	_preset_name_dialog.ok_button_text = "Save"
+	_preset_name_edit = LineEdit.new()
+	_preset_name_edit.custom_minimum_size = Vector2(280, 0)
+	_preset_name_edit.placeholder_text = "e.g. Wall Grind Test"
+	_preset_name_dialog.add_child(_preset_name_edit)
+	_preset_name_dialog.confirmed.connect(_on_named_preset_confirmed)
+	_ui_layer.add_child(_preset_name_dialog)
+
 	if OS.has_feature("web"):
 		_web_name_dialog = ConfirmationDialog.new()
-		_web_name_dialog.title = "Save Fixture Settings"
+		_web_name_dialog.title = "Save JSON File"
 		_web_name_dialog.ok_button_text = "Download"
 		_web_name_edit = LineEdit.new()
 		_web_name_edit.custom_minimum_size = Vector2(280, 0)
 		_web_name_edit.placeholder_text = "pursuit_1v1-preset"
 		_web_name_dialog.add_child(_web_name_edit)
-		_web_name_dialog.confirmed.connect(_on_web_preset_name_confirmed)
+		_web_name_dialog.confirmed.connect(_on_web_file_name_confirmed)
 		_ui_layer.add_child(_web_name_dialog)
 	else:
 		_save_file_dialog = FileDialog.new()
-		_save_file_dialog.title = "Save Fixture Settings"
+		_save_file_dialog.title = "Save JSON File"
 		_save_file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 		_save_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
 		_save_file_dialog.filters = PackedStringArray(["*.json ; JSON Preset"])
-		_save_file_dialog.file_selected.connect(_on_desktop_preset_file_selected)
+		_save_file_dialog.file_selected.connect(_on_desktop_file_selected)
 		_ui_layer.add_child(_save_file_dialog)
 
 		_open_file_dialog = FileDialog.new()
@@ -251,8 +267,16 @@ func _start_scenario(scenario_id: String, params: Dictionary, seed_val: int) -> 
 		push_error("LabMain: failed to start scenario '%s'" % scenario_id)
 		return
 	_lab_overlay.bind_scenario(_lab_ctrl.runner.scenario, _lab_ctrl.runner.params, _lab_ctrl.runner.seed_val)
+	_refresh_saved_presets_ui()
 	_sync_world_renderers()
 	_refresh_hud_now()
+
+
+func _refresh_saved_presets_ui() -> void:
+	if _lab_overlay == null or _lab_ctrl == null or _lab_ctrl.runner.scenario == null:
+		return
+	var presets := LabPresetStore.list_for_scenario(_lab_ctrl.runner.scenario.get_id())
+	_lab_overlay.set_saved_presets(presets, _active_preset_name)
 
 
 func _ensure_environment_for_stage(stage_id: String) -> void:
@@ -372,7 +396,7 @@ func _on_camera_mode_selected(cam_mode: String) -> void:
 
 
 func _on_scenario_selected(scenario_id: String) -> void:
-	_start_scenario(scenario_id, {}, _lab_ctrl.runner.seed_val)
+	call_deferred(&"_start_scenario", scenario_id, {}, _lab_ctrl.runner.seed_val)
 
 
 func _on_copy_seed_requested() -> void:
@@ -434,17 +458,18 @@ func _on_copy_json_requested() -> void:
 	_lab_overlay.flash_copy_json_confirmed()
 
 
-func _on_save_preset_requested() -> void:
+func _on_save_file_requested() -> void:
 	var r := _lab_ctrl.runner
 	if r == null or r.scenario == null:
 		return
 	_pending_preset_json = JSON.stringify(r.build_settings_payload(), "\t")
-	var default_name := "%s-preset" % r.scenario.get_id()
-	if OS.has_feature("web") and _web_name_dialog != null and _web_name_edit != null:
+	var default_name := "%s-settings" % r.scenario.get_id()
+	if OS.has_feature("web") and _web_name_dialog != null and _web_name_edit != null and _web_name_dialog.is_inside_tree():
 		_web_name_edit.text = default_name
 		_web_name_dialog.popup_centered()
-		_web_name_edit.grab_focus()
-		_web_name_edit.select_all()
+		if _web_name_edit.is_inside_tree():
+			_web_name_edit.grab_focus()
+			_web_name_edit.select_all()
 		return
 	if _save_file_dialog != null:
 		var preset_dir := "user://lab-presets"
@@ -454,35 +479,90 @@ func _on_save_preset_requested() -> void:
 		_save_file_dialog.popup_centered_ratio(0.55)
 
 
-func _on_web_preset_name_confirmed() -> void:
+func _on_web_file_name_confirmed() -> void:
 	if _web_name_edit == null or _pending_preset_json.is_empty():
 		return
 	var raw_name := _web_name_edit.text.strip_edges()
 	if raw_name.is_empty():
-		raw_name = "lab-preset"
+		raw_name = "lab-settings"
 	var safe_name := raw_name.replace("/", "-").replace("\\", "-").replace(" ", "-")
 	if not safe_name.to_lower().ends_with(".json"):
 		safe_name += ".json"
 	_download_json_web(safe_name, _pending_preset_json)
-	print("LAB_PRESET_DOWNLOADED: %s (%d bytes)" % [safe_name, _pending_preset_json.length()])
+	print("LAB_FILE_DOWNLOADED: %s (%d bytes)" % [safe_name, _pending_preset_json.length()])
 	_pending_preset_json = ""
-	_lab_overlay.flash_save_preset_status("Saved!")
+	_lab_overlay.flash_save_file_status("Saved!")
 
 
-func _on_desktop_preset_file_selected(file_path: String) -> void:
+func _on_desktop_file_selected(file_path: String) -> void:
 	if _pending_preset_json.is_empty():
 		return
 	var target := file_path if file_path.to_lower().ends_with(".json") else (file_path + ".json")
 	var fa := FileAccess.open(target, FileAccess.WRITE)
 	if fa == null:
-		push_warning("LabMain: could not save preset %s" % target)
-		_lab_overlay.flash_save_preset_status("Save err")
+		push_warning("LabMain: could not save file %s" % target)
+		_lab_overlay.flash_save_file_status("Save err")
 		return
 	fa.store_string(_pending_preset_json)
 	fa.close()
-	print("LAB_PRESET_SAVED: %s" % target)
+	print("LAB_FILE_SAVED: %s" % target)
 	_pending_preset_json = ""
-	_lab_overlay.flash_save_preset_status("Saved!")
+	_lab_overlay.flash_save_file_status("Saved!")
+
+
+func _on_save_preset_requested() -> void:
+	var r := _lab_ctrl.runner
+	if r == null or r.scenario == null or _preset_name_dialog == null or _preset_name_edit == null:
+		return
+	if not _preset_name_dialog.is_inside_tree():
+		return
+	_preset_name_edit.text = _active_preset_name if not _active_preset_name.is_empty() else ("%s tuned" % r.scenario.get_title())
+	_preset_name_dialog.popup_centered()
+	if _preset_name_edit.is_inside_tree():
+		_preset_name_edit.grab_focus()
+		_preset_name_edit.select_all()
+
+
+func _on_named_preset_confirmed() -> void:
+	var r := _lab_ctrl.runner
+	if r == null or r.scenario == null or _preset_name_edit == null:
+		return
+	var pname := _preset_name_edit.text.strip_edges()
+	if pname.is_empty():
+		return
+	if LabPresetStore.upsert(pname, r.scenario.get_id(), r.seed_val, r.params):
+		_active_preset_name = pname
+		_refresh_saved_presets_ui()
+		_lab_overlay.flash_save_preset_status("Saved!")
+		print("LAB_PRESET_SAVED: name=%s scenario=%s" % [pname, r.scenario.get_id()])
+	else:
+		_lab_overlay.flash_save_preset_status("Save err")
+
+
+func _on_load_saved_preset_requested(preset_name: String) -> void:
+	var r := _lab_ctrl.runner
+	if r == null or r.scenario == null:
+		return
+	var sid := r.scenario.get_id()
+	for entry in LabPresetStore.list_for_scenario(sid):
+		if str(entry.get("name", "")).to_lower() == preset_name.to_lower():
+			_active_preset_name = str(entry.get("name", preset_name))
+			var next_seed := int(entry.get("seed", r.seed_val))
+			var raw_params: Variant = entry.get("params", {})
+			var next_params: Dictionary = (raw_params as Dictionary).duplicate(true) if raw_params is Dictionary else {}
+			call_deferred(&"_start_scenario", sid, next_params, next_seed)
+			print("LAB_PRESET_LOADED: name=%s scenario=%s seed=%d" % [_active_preset_name, sid, next_seed])
+			return
+
+
+func _on_delete_saved_preset_requested(preset_name: String) -> void:
+	var r := _lab_ctrl.runner
+	if r == null or r.scenario == null:
+		return
+	if LabPresetStore.delete_preset(preset_name, r.scenario.get_id()):
+		if _active_preset_name.to_lower() == preset_name.to_lower():
+			_active_preset_name = ""
+		_refresh_saved_presets_ui()
 
 
 func _on_import_preset_requested() -> void:
@@ -606,4 +686,5 @@ func _on_exit_requested() -> void:
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.location.href = './'")
 		return
-	get_tree().change_scene_to_file("res://src/main.tscn")
+	if is_inside_tree():
+		get_tree().change_scene_to_file.call_deferred("res://src/main.tscn")

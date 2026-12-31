@@ -337,7 +337,7 @@ class ToyToast extends PanelContainer:
 	var _tween: Tween = null
 
 	static func show_toast(parent_node: Node, text: String, accent: Color = ToyboxTheme.ACCENT_MINT, duration_sec: float = 2.4) -> void:
-		if parent_node == null:
+		if parent_node == null or not parent_node.is_inside_tree():
 			return
 		# Replace any existing toast so pills never stack or overlap.
 		for child in parent_node.get_children():
@@ -474,7 +474,7 @@ class ToyTooltip extends PanelContainer:
 		_target = ctrl
 		_label.text = tip
 		visible = false
-		if _timer != null:
+		if _timer != null and is_inside_tree() and _timer.is_inside_tree():
 			_timer.start(SHOW_DELAY_SEC)
 
 	func hide_tooltip() -> void:

@@ -101,6 +101,9 @@ func describe_knobs() -> Array[Dictionary]:
 		{"key": "racer_aggression", "label": "Racer Evasion", "group": "Racer AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
 		# Impacts (live)
 		{"key": "cop_smash_force", "label": "Cop Smash Force", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.0, "max": 3.0, "step": 0.05, "mode": "live"},
+		{"key": "cop_recoil", "label": "Cop Recoil (FB)", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.0, "max": 10.0, "step": 0.25, "mode": "live"},
+		{"key": "cop_hit_slowdown", "label": "Cop Hit Slowdown", "group": "Impacts", "kind": "float", "default": 0.0, "min": 0.0, "max": 0.6, "step": 0.02, "mode": "live"},
+		{"key": "cop_hit_cooldown", "label": "Cop Hit Recovery (s)", "group": "Impacts", "kind": "float", "default": 0.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
 		{"key": "impact_scale", "label": "Impact Scale", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.2, "max": 3.0, "step": 0.05, "mode": "live"},
 		{"key": "flip_scale", "label": "Flip Torque", "group": "Impacts", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
 		# AI Layer Flags (live)

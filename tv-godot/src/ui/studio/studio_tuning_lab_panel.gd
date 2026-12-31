@@ -684,7 +684,7 @@ func _queue_tuning_patch(key: String, value: Variant) -> void:
 		_pending_visuals_patch[key] = value
 	else:
 		_pending_physics_patch[key] = value
-	if _debounce_timer != null:
+	if _debounce_timer != null and _debounce_timer.is_inside_tree():
 		_debounce_timer.start(DEBOUNCE_SEC)
 
 

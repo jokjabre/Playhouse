@@ -394,7 +394,7 @@ func _on_scene_edited(next_scene: SceneTypes.SceneData, structural: bool) -> voi
 	_draft_scene = SceneLoader.clone_scene(next_scene)
 	if structural:
 		_pending_structural_scene = _draft_scene
-		if _rebuild_timer != null:
+		if _rebuild_timer != null and _rebuild_timer.is_inside_tree():
 			_rebuild_timer.start(REBUILD_DEBOUNCE_SEC)
 		return
 	_apply_non_structural_scene(next_scene)
