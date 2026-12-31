@@ -214,6 +214,57 @@ func _test_show_director_mix_history_and_replay_pin(assert_fn: Callable) -> void
 	assert_fn.call(back_count <= 15 and back_count >= 10, "History buffer caps around 15 rounds (stepped back %d)" % back_count)
 	assert_fn.call(first_seed >= 0 and not first_stage.is_empty(), "Initial round captured valid seed and stage")
 
+	# Sticky camera behavior: defaults to auto if none manually chosen (even on pursuit/chase scenes)
+	var fresh_dir := ShowDirector.new()
+	fresh_dir.load_scene({
+		"id": "pursuit-test",
+		"name": "Pursuit Test",
+		"stage": {"id": "over-sea", "lighting": "night"},
+		"event": {"id": "pursuit"},
+		"finale": {"id": "water-splash"},
+		"toyBox": {"fleetId": "police-chase", "cameraMode": "chase"},
+	})
+	assert_fn.call(
+		fresh_dir.active_scene.camera_mode == "auto",
+		"Unchosen camera defaults to auto even when loading a pursuit scene requesting chase (got %s)" % fresh_dir.active_scene.camera_mode
+	)
+
+	# Manually chosen camera persists across new scenes, next_round, and prev_round
+	fresh_dir.set_camera_mode("tv")
+	fresh_dir.load_scene({
+		"id": "drift-test",
+		"name": "Drift Test",
+		"stage": {"id": "over-sea", "lighting": "sunset"},
+		"event": {"id": "circuit"},
+		"finale": {"id": "photoshoot-stop"},
+		"toyBox": {"fleetId": "rainbow", "cameraMode": "chase"},
+	})
+	assert_fn.call(
+		fresh_dir.active_scene.camera_mode == "tv",
+		"Manually chosen camera stays across scene loads (got %s)" % fresh_dir.active_scene.camera_mode
+	)
+	fresh_dir.next_round()
+	assert_fn.call(
+		fresh_dir.active_scene.camera_mode == "tv",
+		"Manually chosen camera stays across next_round (got %s)" % fresh_dir.active_scene.camera_mode
+	)
+	fresh_dir.prev_round()
+	assert_fn.call(
+		fresh_dir.active_scene.camera_mode == "tv",
+		"Manually chosen camera stays across prev_round history step (got %s)" % fresh_dir.active_scene.camera_mode
+	)
+
+	# DevicePrefs broadcast camera persistence
+	var tmp_prefs_path := "user://_test_camera_prefs.json"
+	var prefs := DevicePrefs.new(tmp_prefs_path, true)
+	prefs.clear()
+	assert_fn.call(prefs.get_camera_mode("") == "", "DevicePrefs cameraMode defaults empty when unset")
+	assert_fn.call(prefs.save_camera_mode("chase") and prefs.get_camera_mode("") == "chase", "DevicePrefs saves and reads valid cameraMode")
+	var reloaded_prefs := DevicePrefs.new(tmp_prefs_path, true)
+	assert_fn.call(reloaded_prefs.get_camera_mode("") == "chase", "DevicePrefs reloads saved cameraMode from disk")
+	assert_fn.call(not prefs.save_camera_mode("invalid-cam"), "DevicePrefs rejects unknown cameraMode")
+	prefs.clear()
+
 
 func _test_thumbnail_hint_and_framing(assert_fn: Callable) -> void:
 	var base := SceneLoader.get_default_factory_scene()

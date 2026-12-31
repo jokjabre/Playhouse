@@ -269,10 +269,12 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 			resolved_focus = CameraDirector.find_first_active_racer(sorted_pool, ctx.exclude_finished_racers)
 
 	var rig_anchor: String = ctx.custom_camera.anchor if ctx.custom_camera != null else "pack"
+	var is_broadcast_chase: bool = ctx.camera_mode == "chase" and ctx.chase_variant.is_empty()
 	var is_pack_mode: bool = (
 		ctx.camera_mode == "tv"
 		or ctx.camera_mode == "auto"
 		or ctx.camera_mode == "front"
+		or is_broadcast_chase
 		or (ctx.camera_mode == "custom" and (rig_anchor == "pack" or rig_anchor == "track-side"))
 	)
 
@@ -322,8 +324,13 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		pair_anchor_mode
 	)
 
+	var use_pack_tail_focus: bool = (not override_focus_pool) and is_broadcast_chase
 	var use_lead_focus: bool = (not override_focus_pool) and (ctx.camera_mode == "tv" or ctx.camera_mode == "auto" or ctx.camera_mode == "front")
-	var cam_focus: Variant = lead_group.lead_car if use_lead_focus else resolved_focus
+	var cam_focus: Variant = resolved_focus
+	if use_pack_tail_focus:
+		cam_focus = lead_group.tail_car if lead_group.tail_car != null else lead_group.lead_car
+	elif use_lead_focus:
+		cam_focus = lead_group.lead_car
 	if cam_focus == null:
 		cam_focus = lead_group.lead_car
 	if (
@@ -386,6 +393,12 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 	_shared.fwd_z = dir.smooth_fwd_z
 	_shared.side_x = -dir.smooth_fwd_z
 	_shared.side_z = dir.smooth_fwd_x
+	_shared.pack_centroid_pos = lead_group.pos
+	_shared.pack_front_pos = lead_group.pack_front_pos
+	_shared.pack_tail_pos = lead_group.tail_pos
+	_shared.pack_span = lead_group.pack_span
+	_shared.pack_count = lead_group.cluster_count
+	_shared.pack_has_rivals_ahead = lead_group.pack_span > 1.25
 
 	_target_pose.up = Vector3.UP
 	_target_pose.fov = (
@@ -447,6 +460,24 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		var fallback_min_y: float = 0.55 if _target_pose.allow_low_cam_y else maxf(2.2, water_floor_min_y)
 		_target_pose.cam.y = maxf(fallback_min_y, _target_pose.cam.y)
 	_target_pose.fov = clampf(_target_pose.fov, 28.0, 78.0)
+
+	if not ctx.finale_camera_cue_active and dir.loop_blend < 0.35:
+		if is_broadcast_chase:
+			_target_pose.look = CameraBroadcastShots.enforce_car_vertical_framing(
+				_target_pose.cam,
+				_target_pose.look,
+				_shared.cam_focus_pos + Vector3(0.0, 0.45, 0.0),
+				_target_pose.fov,
+				0.56
+			)
+		elif ctx.camera_mode == "auto" and dir.auto_chase_tail_blend > 0.15 and ctx.active_show_car == null:
+			_target_pose.look = CameraBroadcastShots.enforce_car_vertical_framing(
+				_target_pose.cam,
+				_target_pose.look,
+				_shared.pack_tail_pos + Vector3(0.0, 0.45, 0.0),
+				_target_pose.fov,
+				0.56
+			)
 
 	_apply_camera_rig_smoothing(ctx, _target_pose)
 

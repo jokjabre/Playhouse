@@ -8,6 +8,10 @@ const SAFE_HEIGHT_OFFSETS: Array[float] = [-14.0, -10.0, -6.0, -3.0, 0.0, 3.0, 6
 const PACK_CLUSTER_RADIUS_M: float = 18.0
 const PACK_CLUSTER_MIN_HOLD_SEC: float = 3.2
 const PACK_CLUSTER_SWITCH_MARGIN: float = 0.55
+const PACK_TAIL_MAX_BEHIND_M: float = 16.0
+const PACK_TAIL_MIN_HOLD_SEC: float = 2.8
+const PACK_TAIL_SWITCH_MARGIN_M: float = 3.5
+const SOLO_PURSUER_MAX_GAP_M: float = 36.0
 
 
 class LeadGroupSample extends RefCounted:
@@ -16,6 +20,13 @@ class LeadGroupSample extends RefCounted:
 	var s: float = 0.0
 	var spread: float = 0.0
 	var lead_car: Variant = null
+	var tail_car: Variant = null
+	var tail_pos: Vector3 = Vector3.ZERO
+	var tail_s: float = 0.0
+	var pack_front_pos: Vector3 = Vector3.ZERO
+	var pack_front_s: float = 0.0
+	var pack_span: float = 0.0
+	var cluster_count: int = 0
 	var effective_count: float = 1.0
 
 
@@ -113,9 +124,18 @@ var showcase_under_track_active: bool = false
 var showcase_finale_side_sign: float = 1.0
 var showcase_finale_side_active: bool = false
 
-## Pack-cluster focus hysteresis state.
+## Pack-cluster & pack-tail focus hysteresis state.
 var _focus_cluster_anchor_id: String = ""
 var _focus_cluster_hold_timer: float = 0.0
+var _focus_tail_id: String = ""
+var _focus_tail_hold_timer: float = 0.0
+
+## Broadcast chase responsive local heading, curve-outward bias, and auto-chase tail anchor blend.
+var smooth_chase_fwd_x: float = 1.0
+var smooth_chase_fwd_z: float = 0.0
+var smooth_chase_side_bias: float = 0.0
+var chase_heading_initialized: bool = false
+var auto_chase_tail_blend: float = 0.0
 
 ## Reusable scratch storage (zero per-frame heap allocations).
 var _lead_group: LeadGroupSample = LeadGroupSample.new()
@@ -192,6 +212,13 @@ func reset() -> void:
 	showcase_finale_side_active = false
 	_focus_cluster_anchor_id = ""
 	_focus_cluster_hold_timer = 0.0
+	_focus_tail_id = ""
+	_focus_tail_hold_timer = 0.0
+	smooth_chase_fwd_x = 1.0
+	smooth_chase_fwd_z = 0.0
+	smooth_chase_side_bias = 0.0
+	chase_heading_initialized = false
+	auto_chase_tail_blend = 0.0
 
 
 static func damp_f(current: float, target: float, lambda: float, dt: float) -> float:
@@ -625,6 +652,22 @@ func _compute_pack_cluster_target(
 	var s_accum: float = 0.0
 	var w_sum: float = 0.0
 	var kept: int = 0
+	var cluster_members: int = 0
+
+	var anchor_pos: Vector3 = Vector3.ZERO
+	var front_s_delta: float = -INF
+	var front_pos: Vector3 = Vector3.ZERO
+	var front_s: float = anchor_s
+
+	var best_tail_car: Variant = null
+	var best_tail_pos: Vector3 = Vector3.ZERO
+	var best_tail_s: float = anchor_s
+	var best_tail_delta: float = INF
+
+	var held_tail_car: Variant = null
+	var held_tail_pos: Vector3 = Vector3.ZERO
+	var held_tail_s: float = anchor_s
+	var held_tail_delta: float = INF
 
 	for m in range(eligible_count):
 		var c: Variant = sorted_racers[_cluster_indices[m]]
@@ -642,6 +685,8 @@ func _compute_pack_cluster_target(
 			continue
 		var w: float = membership + (0.25 if m == chosen_k else 0.0)
 		_read_racer_pos_and_vel(c, course, interp)
+		if m == chosen_k:
+			anchor_pos = _scratch_pos
 		sx += _scratch_pos.x * w
 		sy += _scratch_pos.y * w
 		sz += _scratch_pos.z * w
@@ -653,6 +698,30 @@ func _compute_pack_cluster_target(
 		_lg_positions[kept] = _scratch_pos
 		_lg_memberships[kept] = membership
 		kept += 1
+
+		if dist_to_anchor <= PACK_CLUSTER_RADIUS_M:
+			cluster_members += 1
+			if s_delta > front_s_delta:
+				front_s_delta = s_delta
+				front_pos = _scratch_pos
+				front_s = r_s
+			if s_delta >= -PACK_TAIL_MAX_BEHIND_M and s_delta < best_tail_delta:
+				best_tail_delta = s_delta
+				best_tail_car = c
+				best_tail_pos = _scratch_pos
+				best_tail_s = r_s
+
+		if (
+			held_tail_car == null
+			and not _focus_tail_id.is_empty()
+			and s_delta >= -(PACK_TAIL_MAX_BEHIND_M + 2.0)
+			and s_delta <= PACK_CLUSTER_RADIUS_M
+			and read_id(c) == _focus_tail_id
+		):
+			held_tail_car = c
+			held_tail_pos = _scratch_pos
+			held_tail_s = r_s
+			held_tail_delta = s_delta
 
 	var inv_w: float = 1.0 / maxf(1e-4, w_sum)
 	var centroid := Vector3(sx * inv_w, sy * inv_w, sz * inv_w)
@@ -666,11 +735,76 @@ func _compute_pack_cluster_target(
 		if dist > weighted_spread:
 			weighted_spread = dist
 
+	var chosen_tail_car: Variant = best_tail_car if best_tail_car != null else chosen_anchor
+	var chosen_tail_pos: Vector3 = best_tail_pos if best_tail_car != null else anchor_pos
+	var chosen_tail_s: float = best_tail_s if best_tail_car != null else anchor_s
+	var chosen_tail_delta: float = best_tail_delta if best_tail_car != null else 0.0
+
+	if cluster_members >= 2:
+		if held_tail_car != null and held_tail_car != chosen_tail_car:
+			var within_tail_hold: bool = _focus_tail_hold_timer < PACK_TAIL_MIN_HOLD_SEC
+			var within_tail_margin: bool = (held_tail_delta - chosen_tail_delta) < PACK_TAIL_SWITCH_MARGIN_M
+			var held_still_behind_front: bool = (front_s_delta - held_tail_delta) > 0.75
+			if (within_tail_hold and held_still_behind_front) or within_tail_margin:
+				chosen_tail_car = held_tail_car
+				chosen_tail_pos = held_tail_pos
+				chosen_tail_s = held_tail_s
+				chosen_tail_delta = held_tail_delta
+	else:
+		# All cars are widely separated (> PACK_CLUSTER_RADIUS_M): prefer a trailing car that still has a rival ahead.
+		var best_pursuer_k: int = -1
+		var best_ahead_k: int = -1
+		var best_pursuer_score: float = INF
+		var best_pursuer_gap: float = 0.0
+		for a in range(eligible_count):
+			var s_a: float = _cluster_s[a]
+			for b in range(eligible_count):
+				if a == b:
+					continue
+				var gap_ahead: float = (
+					SpatialIndex.signed_s_delta(s_a, _cluster_s[b], loop_len)
+					if loop_len > 0.0
+					else (_cluster_s[b] - s_a)
+				)
+				if gap_ahead <= 1.0 or gap_ahead > SOLO_PURSUER_MAX_GAP_M:
+					continue
+				# Prefer tighter gaps and higher-placed battles (smaller index b).
+				var pair_score: float = gap_ahead + float(b) * 3.5
+				if pair_score < best_pursuer_score:
+					best_pursuer_score = pair_score
+					best_pursuer_k = a
+					best_ahead_k = b
+					best_pursuer_gap = gap_ahead
+		if best_pursuer_k >= 0 and best_ahead_k >= 0:
+			var p_car: Variant = sorted_racers[_cluster_indices[best_pursuer_k]]
+			var a_car: Variant = sorted_racers[_cluster_indices[best_ahead_k]]
+			_read_racer_pos_and_vel(p_car, course, interp)
+			chosen_tail_car = p_car
+			chosen_tail_pos = _scratch_pos
+			chosen_tail_s = _cluster_s[best_pursuer_k]
+			_read_racer_pos_and_vel(a_car, course, interp)
+			front_pos = _scratch_pos
+			front_s = _cluster_s[best_ahead_k]
+			chosen_tail_delta = 0.0
+			front_s_delta = best_pursuer_gap
+
+	var chosen_tail_id: String = read_id(chosen_tail_car)
+	if chosen_tail_id != _focus_tail_id:
+		_focus_tail_id = chosen_tail_id
+		_focus_tail_hold_timer = 0.0
+
 	target.pos = centroid
 	target.vel = Vector3(vx * inv_w, vy * inv_w, vz * inv_w)
 	target.s = group_s
 	target.spread = minf(14.0, weighted_spread)
 	target.lead_car = chosen_anchor
+	target.tail_car = chosen_tail_car
+	target.tail_pos = chosen_tail_pos
+	target.tail_s = chosen_tail_s
+	target.pack_front_pos = front_pos if front_s_delta > -1e8 else chosen_tail_pos
+	target.pack_front_s = front_s if front_s_delta > -1e8 else chosen_tail_s
+	target.pack_span = clampf(maxf(0.0, front_s_delta - chosen_tail_delta), 0.0, 22.0) if front_s_delta > -1e8 else 0.0
+	target.cluster_count = maxi(1, cluster_members)
 	target.effective_count = w_sum
 
 
@@ -693,6 +827,13 @@ func compute_lead_group_target(
 		target.s = 0.0
 		target.spread = 0.0
 		target.lead_car = null
+		target.tail_car = null
+		target.tail_pos = Vector3.ZERO
+		target.tail_s = 0.0
+		target.pack_front_pos = Vector3.ZERO
+		target.pack_front_s = 0.0
+		target.pack_span = 0.0
+		target.cluster_count = 0
 		target.effective_count = 0.0
 		return target
 
@@ -824,11 +965,40 @@ func compute_lead_group_target(
 		if dist > weighted_spread:
 			weighted_spread = dist
 
+	var fallback_tail_pos: Vector3 = _lg_positions[0] if kept > 0 else centroid
+	var fallback_front_pos: Vector3 = fallback_tail_pos
+	var fallback_front_s: float = lead_s
+	var fallback_span: float = 0.0
+	if pair_anchor_mode and kept >= 2 and sorted_racers.size() >= 2:
+		var opp: Variant = sorted_racers[1]
+		var opp_s: float = read_s(opp)
+		var loop_len_p: float = (
+			course.total_length
+			if (course != null and course.is_closed_loop and course.total_length > 1e-4)
+			else 0.0
+		)
+		var pair_ahead: float = (
+			SpatialIndex.signed_s_delta(lead_s, opp_s, loop_len_p)
+			if loop_len_p > 0.0
+			else (opp_s - lead_s)
+		)
+		if pair_ahead > 0.5 and pair_ahead <= 32.0:
+			fallback_front_pos = _lg_positions[1]
+			fallback_front_s = opp_s
+			fallback_span = clampf(pair_ahead, 0.0, 22.0)
+
 	target.pos = centroid
 	target.vel = Vector3(vx * inv_w, vy * inv_w, vz * inv_w)
 	target.s = group_s
 	target.spread = minf(14.0, weighted_spread)
 	target.lead_car = lead_car
+	target.tail_car = lead_car
+	target.tail_pos = fallback_tail_pos
+	target.tail_s = lead_s
+	target.pack_front_pos = fallback_front_pos
+	target.pack_front_s = fallback_front_s
+	target.pack_span = fallback_span
+	target.cluster_count = maxi(1, kept)
 	target.effective_count = w_sum
 	return target
 
@@ -844,7 +1014,9 @@ func step_focus(
 	exclude_settled_finishers: bool = false,
 	pair_anchor_mode: bool = false
 ) -> LeadGroupSample:
-	_focus_cluster_hold_timer += maxf(0.0, dt)
+	var safe_focus_dt: float = maxf(0.0, dt)
+	_focus_cluster_hold_timer += safe_focus_dt
+	_focus_tail_hold_timer += safe_focus_dt
 	var group := compute_lead_group_target(sorted_racers, course, interp, _lead_group, exclude_settled_finishers, pair_anchor_mode)
 	if sorted_racers.is_empty():
 		return group
@@ -939,6 +1111,65 @@ func step_focus(
 		last_loop_index = -1
 
 	return group
+
+
+## Tracks a responsive horizontal heading and subtle curve-outward side bias at the chased car's s
+## so broadcast chase glides through bends without sluggish heading lag.
+func update_chase_heading(
+	course: SimTypes.TrackCourseData,
+	focus_s: float,
+	focus_fwd: Vector3,
+	dt: float,
+	in_water: bool = false
+) -> void:
+	var tx: float = smooth_chase_fwd_x
+	var tz: float = smooth_chase_fwd_z
+	var has_dir: bool = false
+	var target_side_bias: float = 0.0
+
+	if course != null and not course.samples.is_empty() and not in_water:
+		var smp := TrackGeometry.sample_track_at_s_into(course, focus_s, _scratch_sample)
+		if not smp.is_loop:
+			var tlen: float = sqrt(smp.tangent.x * smp.tangent.x + smp.tangent.z * smp.tangent.z)
+			if tlen > 0.25:
+				tx = smp.tangent.x / tlen
+				tz = smp.tangent.z / tlen
+				has_dir = true
+			# Lean gently toward the outside of bends to open sightlines around corners.
+			target_side_bias = clampf(-smp.curvature_normal * 16.0, -1.0, 1.0)
+
+	if not has_dir:
+		var flen: float = sqrt(focus_fwd.x * focus_fwd.x + focus_fwd.z * focus_fwd.z)
+		if flen > 0.25:
+			tx = focus_fwd.x / flen
+			tz = focus_fwd.z / flen
+			has_dir = true
+
+	if not chase_heading_initialized or not cam_initialized:
+		if has_dir:
+			smooth_chase_fwd_x = tx
+			smooth_chase_fwd_z = tz
+		else:
+			smooth_chase_fwd_x = smooth_fwd_x
+			smooth_chase_fwd_z = smooth_fwd_z
+		smooth_chase_side_bias = target_side_bias
+		chase_heading_initialized = true
+		return
+
+	var safe_dt: float = maxf(0.0, dt)
+	if has_dir:
+		var f_alpha: float = 1.0 - exp(-5.8 * safe_dt)
+		smooth_chase_fwd_x = lerpf(smooth_chase_fwd_x, tx, f_alpha)
+		smooth_chase_fwd_z = lerpf(smooth_chase_fwd_z, tz, f_alpha)
+		var slen: float = sqrt(smooth_chase_fwd_x * smooth_chase_fwd_x + smooth_chase_fwd_z * smooth_chase_fwd_z)
+		if slen > 1e-6:
+			smooth_chase_fwd_x /= slen
+			smooth_chase_fwd_z /= slen
+		else:
+			smooth_chase_fwd_x = tx
+			smooth_chase_fwd_z = tz
+
+	smooth_chase_side_bias = damp_f(smooth_chase_side_bias, target_side_bias, 3.2, safe_dt)
 
 
 ## Analytical velocity feedforward cancelling steady-state lag of the cascaded C1 filter

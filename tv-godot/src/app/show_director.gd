@@ -76,6 +76,7 @@ var siren_pulse_timer: float = 0.0
 var quality_mode: String = DomainTypes.DEFAULT_QUALITY_MODE
 var drive_mode: String = DomainTypes.DEFAULT_DRIVE_MODE
 var drive_camera_mode: String = DomainTypes.DEFAULT_DRIVE_CAMERA_MODE
+var chosen_camera_mode: String = ""
 var use_drive_camera: bool = true
 var last_race_snapshot: SimTypes.RaceSnapshotData = null
 
@@ -213,6 +214,8 @@ func load_scene(scene_or_dict: Variant) -> void:
 		active_scene = SceneLoader.from_dict_sanitized(scene_or_dict as Dictionary, fallback, scene_catalog)
 	else:
 		active_scene = SceneLoader.clone_scene(fallback)
+
+	_apply_preferred_camera_to_scene(active_scene)
 
 	if not _loading_from_mix_roll:
 		mix_recipe = SceneLoader.clone_scene(active_scene)
@@ -1048,6 +1051,7 @@ func apply_mix_pick(dim: String, value: Variant, lock_dim: bool = true) -> bool:
 		SurpriseMix.DIM_SOUND_PACK:
 			sound_pack_changed.emit(active_scene.sound_pack)
 		SurpriseMix.DIM_CAMERA_MODE:
+			chosen_camera_mode = active_scene.camera_mode
 			use_drive_camera = false
 			_pause_camera_dirty = true
 			camera_mode_changed.emit(active_scene.camera_mode)
@@ -1078,6 +1082,7 @@ func apply_mix_scene_template(scene_or_dict: Variant) -> void:
 		replay_pin_changed.emit(false)
 
 	mix_recipe = SceneLoader.clone_scene(template)
+	_apply_preferred_camera_to_scene(mix_recipe)
 	var target_scene: SceneTypes.SceneData
 	if template.auto_variety or template.id == "builtin-everything-random" or not mix_recipe.locks.is_empty():
 		target_scene = SurpriseMix.roll_unlocked_mix(
@@ -1125,6 +1130,7 @@ func restore_mix_recipe(recipe_dict: Dictionary, pinned: bool = false) -> void:
 	var fallback := builtin_catalog.factory_scene if builtin_catalog != null else SceneLoader.get_default_factory_scene(scene_catalog)
 	var restored := SceneLoader.from_dict_sanitized(recipe_dict, fallback, scene_catalog)
 	mix_recipe = SceneLoader.clone_scene(restored)
+	_apply_preferred_camera_to_scene(mix_recipe)
 	replay_pinned = pinned
 	var target: SceneTypes.SceneData
 	if replay_pinned:
@@ -1184,6 +1190,7 @@ func _push_round_history(scene: SceneTypes.SceneData, seed_val: int) -> void:
 
 func _restore_history_snapshot(snap_scene: SceneTypes.SceneData, snap_seed: int) -> void:
 	active_scene = SceneLoader.clone_scene(snap_scene)
+	_apply_preferred_camera_to_scene(active_scene)
 	scene_loaded.emit(active_scene)
 	lighting_changed.emit(active_scene.lighting_mode)
 	siren_changed.emit(active_scene.siren_mode, active_scene.emergency_lights_enabled)
@@ -1474,15 +1481,36 @@ func toggle_play() -> bool:
 	return is_paused
 
 
+func get_preferred_camera_mode() -> String:
+	return chosen_camera_mode if not chosen_camera_mode.is_empty() else "auto"
+
+
+func _apply_preferred_camera_to_scene(scene: SceneTypes.SceneData) -> void:
+	if scene == null:
+		return
+	var preferred: String = get_preferred_camera_mode()
+	scene.camera_mode = preferred
+	if scene.toy_box is Dictionary:
+		(scene.toy_box as Dictionary)["cameraMode"] = preferred
+
+
 func set_camera_mode(mode: String) -> void:
 	if active_scene == null or not (mode in DomainTypes.CAMERA_MODES):
 		return
+	var chosen_changed := chosen_camera_mode != mode
 	var mode_changed := active_scene.camera_mode != mode
 	var was_drive_cam := use_drive_camera
-	if not mode_changed and not was_drive_cam:
+	chosen_camera_mode = mode
+	if not mode_changed and not was_drive_cam and not chosen_changed:
 		return
 	use_drive_camera = false
 	active_scene.camera_mode = mode
+	if active_scene.toy_box is Dictionary:
+		(active_scene.toy_box as Dictionary)["cameraMode"] = mode
+	if mix_recipe != null:
+		mix_recipe.camera_mode = mode
+		if mix_recipe.toy_box is Dictionary:
+			(mix_recipe.toy_box as Dictionary)["cameraMode"] = mode
 	if is_paused:
 		camera_director.cam_initialized = false
 		camera_director.initialized = false

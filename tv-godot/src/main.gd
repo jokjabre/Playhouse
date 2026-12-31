@@ -703,6 +703,10 @@ func _restore_device_preferences() -> void:
 		return
 	_restoring_device_prefs = true
 
+	var saved_broadcast_cam := _device_prefs.get_camera_mode("")
+	if not saved_broadcast_cam.is_empty():
+		_director.set_camera_mode(saved_broadcast_cam)
+
 	var saved_recipe: Dictionary = _device_prefs.get_mix_recipe()
 	var saved_pinned: bool = _device_prefs.get_replay_pinned(false)
 	if not saved_recipe.is_empty():
@@ -1406,8 +1410,10 @@ func _on_drive_camera_mode_changed(cam_mode: String) -> void:
 		_device_prefs.save_drive_camera_mode(cam_mode)
 
 
-func _on_camera_mode_changed(_mode: String) -> void:
+func _on_camera_mode_changed(mode: String) -> void:
 	_pause_visual_dirty = true
+	if not _restoring_device_prefs and _device_prefs != null and _director != null and not _director.chosen_camera_mode.is_empty():
+		_device_prefs.save_camera_mode(mode)
 
 
 func _on_director_remote_state_updated(_room_state: SceneTypes.RemoteRoomStateData) -> void:

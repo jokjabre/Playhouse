@@ -131,6 +131,12 @@ class GameplaySharedFrame extends RefCounted:
 	var fwd_z: float = 0.0
 	var side_x: float = 0.0
 	var side_z: float = 1.0
+	var pack_centroid_pos: Vector3 = Vector3.ZERO
+	var pack_front_pos: Vector3 = Vector3.ZERO
+	var pack_tail_pos: Vector3 = Vector3.ZERO
+	var pack_span: float = 0.0
+	var pack_count: int = 1
+	var pack_has_rivals_ahead: bool = false
 
 
 class ResolvedCustomAnchor extends RefCounted:

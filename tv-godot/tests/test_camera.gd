@@ -14,6 +14,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_chase_camera_kinetics(assert_fn)
 	_test_pack_cluster_focus_and_pacing_lanes(assert_fn)
 	_test_backyard_four_beat_showcase_and_shots(assert_fn)
+	_test_broadcast_chase_pack_tail_and_framing(assert_fn)
 
 
 func _make_camera_ctx(
@@ -872,5 +873,163 @@ func _test_backyard_four_beat_showcase_and_shots(assert_fn: Callable) -> void:
 	var fs_pose := CameraTypes.CameraPose.new()
 	modes.update_camera(ctx_fs, fs_pose)
 	assert_fn.call(fs_pose.is_valid() and not pad.pad_bounds.has_point(fs_pose.position), "Standalone finale-side mode frames outside tank walls")
+
+
+static func _project_car_drop_fraction(pose: CameraTypes.CameraPose, car_center: Vector3) -> float:
+	var to_look: Vector3 = (pose.look_at - pose.position).normalized()
+	var to_car: Vector3 = (car_center - pose.position).normalized()
+	var cam_right: Vector3 = to_look.cross(Vector3.UP).normalized()
+	var cam_up: Vector3 = cam_right.cross(to_look).normalized()
+	var fwd_dot: float = maxf(0.05, to_car.dot(to_look))
+	var up_dot: float = to_car.dot(cam_up)
+	var drop_rad: float = atan2(-up_dot, fwd_dot)
+	var half_fov_rad: float = deg_to_rad(pose.fov * 0.5)
+	return drop_rad / maxf(1e-4, half_fov_rad)
+
+
+func _test_broadcast_chase_pack_tail_and_framing(assert_fn: Callable) -> void:
+	# Build straight + climbing course so frustum framing is verified on both flat and uphill segments
+	var course := SimTypes.TrackCourseData.new()
+	course.total_length = 240.0
+	course.track_half_width = 3.5
+	course.track_width_meters = 7.0
+	for k in range(121):
+		var s: float = float(k) * 2.0
+		var y_val: float = 8.0 + maxf(0.0, s - 130.0) * 0.32
+		var slope_dy: float = 0.32 if s >= 130.0 else 0.0
+		var tan_v := Vector3(1.0, slope_dy, 0.0).normalized()
+		var nrm_v := Vector3(-tan_v.y, tan_v.x, 0.0).normalized()
+		var smp := SimTypes.TrackSampleData.new()
+		smp.s = s
+		smp.pos = Vector3(s, y_val, 0.0)
+		smp.tangent = tan_v
+		smp.normal = nrm_v
+		smp.right = Vector3(0.0, 0.0, 1.0)
+		smp.half_width = 3.5
+		course.samples.append(smp)
+
+	var preset := SceneLoader.get_default_factory_scene()
+	preset.car_count = 4
+	var rng := DeterministicRng.new(77411)
+	var racers := StartingGrid.build_starting_grid(course, preset, rng, null, 4)
+	var s_vals: Array[float] = [180.0, 126.0, 122.0, 118.0]
+	var smp_tmp := SimTypes.TrackSampleData.new()
+	for i in range(4):
+		var gr := racers[i] as StartingGrid.GridRacerState
+		gr.s = s_vals[i]
+		TrackGeometry.sample_track_at_s_into(course, gr.s, smp_tmp)
+		gr.pos = smp_tmp.pos
+		gr.forward = smp_tmp.tangent
+		gr.up = smp_tmp.normal
+		gr.speed = 20.0
+		gr.vel = smp_tmp.tangent * 20.0
+
+	var p1_solo := racers[0] as StartingGrid.GridRacerState
+	var pack_tail := racers[3] as StartingGrid.GridRacerState
+
+	# 1. Standalone Broadcast Chase targets the rear car of the densest battle pack, NOT solo P1
+	var modes := CameraModes.new()
+	var ctx := _make_camera_ctx(course, racers, "chase", null)
+	ctx.focus_car = p1_solo
+	var pose := CameraTypes.CameraPose.new()
+	for _step in range(20):
+		modes.update_camera(ctx, pose)
+	assert_fn.call(pose.is_valid(), "Broadcast chase pose is valid")
+	assert_fn.call(
+		pose.position.x < pack_tail.pos.x - 7.5 and pose.position.x > pack_tail.pos.x - 18.0,
+		"Broadcast chase sits behind the battle pack tail (x=%.1f, tail=%.1f, p1=%.1f)" % [pose.position.x, pack_tail.pos.x, p1_solo.pos.x]
+	)
+	assert_fn.call(
+		pose.position.y >= pack_tail.pos.y + 4.5,
+		"Broadcast chase uses elevated panoramic height to show world and pack (cam_y=%.2f, car_y=%.2f)" % [pose.position.y, pack_tail.pos.y]
+	)
+	assert_fn.call(
+		pose.look_at.x > pack_tail.pos.x + 2.0,
+		"Broadcast chase looks forward from pack tail into rivals ahead (look_x=%.1f, tail_x=%.1f)" % [pose.look_at.x, pack_tail.pos.x]
+	)
+	var drop_frac: float = _project_car_drop_fraction(pose, pack_tail.pos + Vector3(0.0, 0.45, 0.0))
+	assert_fn.call(
+		drop_frac >= 0.05 and drop_frac <= 0.62,
+		"Broadcast chase frames full chased car cleanly in lower third (drop_frac=%.2f)" % drop_frac
+	)
+
+	# 2. Vertical frustum guard keeps chased car cleanly framed even on a steep uphill climb
+	var uphill_car := racers[0] as StartingGrid.GridRacerState
+	uphill_car.s = 132.0
+	TrackGeometry.sample_track_at_s_into(course, uphill_car.s, smp_tmp)
+	uphill_car.pos = smp_tmp.pos
+	uphill_car.forward = smp_tmp.tangent
+	uphill_car.up = smp_tmp.normal
+	uphill_car.speed = 24.0
+	uphill_car.vel = smp_tmp.tangent * 24.0
+	var modes_hill := CameraModes.new()
+	var ctx_hill := _make_camera_ctx(course, [uphill_car], "chase", null)
+	var hill_pose := CameraTypes.CameraPose.new()
+	modes_hill.update_camera(ctx_hill, hill_pose)
+	var hill_drop: float = _project_car_drop_fraction(hill_pose, uphill_car.pos + Vector3(0.0, 0.45, 0.0))
+	assert_fn.call(
+		hill_drop <= 0.60,
+		"Vertical frustum guard prevents bottom-edge clipping on steep uphill climb (drop_frac=%.2f)" % hill_drop
+	)
+
+	# 3. Manual Drive Chase ("close") stays tightly behind the player car instead of jumping to pack tail
+	p1_solo.s = 80.0
+	TrackGeometry.sample_track_at_s_into(course, p1_solo.s, smp_tmp)
+	p1_solo.pos = smp_tmp.pos
+	p1_solo.forward = smp_tmp.tangent
+	p1_solo.up = smp_tmp.normal
+	p1_solo.speed = 20.0
+	p1_solo.vel = smp_tmp.tangent * 20.0
+	var modes_drive := CameraModes.new()
+	var ctx_drive := _make_camera_ctx(course, racers, "chase", null)
+	ctx_drive.chase_variant = "close"
+	ctx_drive.focus_car = p1_solo
+	var drive_pose := CameraTypes.CameraPose.new()
+	modes_drive.update_camera(ctx_drive, drive_pose)
+	assert_fn.call(
+		absf(drive_pose.position.x - p1_solo.pos.x) < 6.0 and drive_pose.position.y < p1_solo.pos.y + 3.6,
+		"Manual drive chase-close stays tight behind player car (dx=%.1f, dy=%.1f)" % [p1_solo.pos.x - drive_pose.position.x, drive_pose.position.y - p1_solo.pos.y]
+	)
+
+	# 4. Solo-spread fallback: when cars are >18m apart, tail_car picks a pursuer with rivals ahead over solo P1
+	var spread_s: Array[float] = [180.0, 156.0, 90.0, 40.0]
+	for i in range(4):
+		var gr := racers[i] as StartingGrid.GridRacerState
+		gr.s = spread_s[i]
+		TrackGeometry.sample_track_at_s_into(course, gr.s, smp_tmp)
+		gr.pos = smp_tmp.pos
+		gr.forward = smp_tmp.tangent
+		gr.vel = smp_tmp.tangent * 20.0
+	var dir_spread := CameraDirector.new()
+	var spread_group := dir_spread.compute_lead_group_target(racers, course, null, null, true)
+	assert_fn.call(
+		spread_group.tail_car == racers[1],
+		"Solo-spread fallback chases P2 (with P1 ahead in sightline) instead of solo P1"
+	)
+
+	# 5. Auto-Director SHOT_CHASE aligns with elevated panoramic chase height and engages pack-tail blend
+	for i in range(4):
+		var gr := racers[i] as StartingGrid.GridRacerState
+		gr.s = s_vals[i]
+		TrackGeometry.sample_track_at_s_into(course, gr.s, smp_tmp)
+		gr.pos = smp_tmp.pos
+		gr.forward = smp_tmp.tangent
+		gr.vel = smp_tmp.tangent * 20.0
+	var modes_auto := CameraModes.new()
+	var ctx_auto := _make_camera_ctx(course, racers, "auto", null)
+	ctx_auto.auto_camera_bias = CameraTypes.AutoCameraBias.new()
+	ctx_auto.auto_camera_bias.multiply_from_dict({"tv": 0.0, "chase": 5.0, "front": 0.0, "orbit": 0.0, "flyby": 0.0})
+	var auto_pose := CameraTypes.CameraPose.new()
+	for _i in range(45):
+		modes_auto.update_camera(ctx_auto, auto_pose)
+	assert_fn.call(
+		ctx_auto.director.action_shot_id == "chase" and ctx_auto.director.auto_chase_tail_blend > 0.65,
+		"Auto-Director SHOT_CHASE engages pack-tail anchor blend (shot=%s blend=%.2f)" % [ctx_auto.director.action_shot_id, ctx_auto.director.auto_chase_tail_blend]
+	)
+	assert_fn.call(
+		auto_pose.position.y >= pack_tail.pos.y + 4.2,
+		"Auto-Director SHOT_CHASE uses elevated panoramic height (cam_y=%.2f, car_y=%.2f)" % [auto_pose.position.y, pack_tail.pos.y]
+	)
+
 
 

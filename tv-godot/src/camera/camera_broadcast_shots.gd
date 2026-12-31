@@ -132,10 +132,11 @@ func _compute_auto_shot_chase(
 	var speed_t: float = clampf((shared.cam_focus_speed - 10.0) / 26.0, 0.0, 1.0)
 	var boost_fx: float = CameraDirector.read_float(shared.cam_focus, &"booster_fx_timer", 0.0)
 	var boost_t: float = clampf(boost_fx * 1.4, 0.0, 1.0)
-	out_shot.yaw = 0.22
-	out_shot.dist = 6.2 + shared.width_lift * 0.35
-	out_shot.height = 2.6 + shared.width_lift * 0.25
-	out_shot.fov = 47.0 + shared.mobile_portrait * 6.0 + speed_t * speed_t * 7.5 + boost_t * 3.5
+	var span_pull: float = minf(2.0, shared.pack_span * 0.10)
+	out_shot.yaw = 0.18
+	out_shot.dist = 9.4 + shared.width_lift * 0.50 + span_pull + speed_t * 0.65 + boost_t * 0.45
+	out_shot.height = 5.4 + shared.width_lift * 0.40 + span_pull * 0.40
+	out_shot.fov = 48.0 + shared.mobile_portrait * 6.5 + speed_t * speed_t * 8.0 + boost_t * 3.8
 
 
 func _compute_auto_shot_front(
@@ -471,7 +472,8 @@ func apply_auto_camera(
 		_auto_shot.height = lerpf(_auto_shot.height, 5.2, wb)
 
 	var morph_rate: float = 0.62 if lane == "calm" else 1.15
-	var morph_alpha: float = 1.0 if pose.snap_cut else (1.0 - exp(-morph_rate * safe_dt))
+	var snap_morph: bool = pose.snap_cut or not dir.cam_initialized
+	var morph_alpha: float = 1.0 if snap_morph else (1.0 - exp(-morph_rate * safe_dt))
 	var d_yaw: float = atan2(
 		sin(_auto_shot.yaw - dir.action_yaw_offset),
 		cos(_auto_shot.yaw - dir.action_yaw_offset)
@@ -485,8 +487,31 @@ func apply_auto_camera(
 	pose.pos_damp = 3.8 if lane == "calm" else 5.0
 	pose.look_damp = 5.0 if lane == "calm" else 6.6
 
+	var want_tail_blend: float = 1.0 if active_shot == SHOT_CHASE else 0.0
+	var tail_blend_rate: float = 2.2 if lane == "action" else 1.2
+	dir.auto_chase_tail_blend = (
+		want_tail_blend
+		if snap_morph
+		else CameraDirector.damp_f(dir.auto_chase_tail_blend, want_tail_blend, tail_blend_rate, safe_dt)
+	)
+
 	var cam_anchor := dir.compute_lead_compensated_point(pose.pos_damp, 1.50, 0.04)
 	var look_anchor := cam_anchor
+	var tail_blend: float = dir.auto_chase_tail_blend
+	if tail_blend > 0.005 and shared.pack_count >= 1:
+		var tail_offset := shared.pack_tail_pos - dir.smooth_pos
+		var tail_offset_len: float = tail_offset.length()
+		if tail_offset_len > 16.0:
+			tail_offset = tail_offset * (16.0 / tail_offset_len)
+		cam_anchor += tail_offset * tail_blend
+		if shared.pack_has_rivals_ahead:
+			var pack_ahead := shared.pack_centroid_pos.lerp(shared.pack_front_pos, 0.38)
+			var ahead_delta := pack_ahead - cam_anchor
+			var ahead_len: float = ahead_delta.length()
+			if ahead_len > 14.0:
+				pack_ahead = cam_anchor + ahead_delta * (14.0 / ahead_len)
+			look_anchor = look_anchor.lerp(pack_ahead, 0.55 * tail_blend * (1.0 - wb))
+
 	var loc_dist_scale: float = _get_dist_scale(ctx)
 	var loc_height_scale: float = _get_height_scale(ctx)
 	var dist: float = dir.action_dist * lerpf(1.0, 0.88, shared.mobile_portrait) * loc_dist_scale
@@ -509,13 +534,21 @@ func apply_auto_camera(
 		lerpf(safe_track_y, ocean_y, wb),
 		cam_anchor.z - shared.fwd_z * back_comp + shared.side_z * side_comp
 	)
-	var look_fwd_shift: float = lerpf(1.2, 0.3, wb)
+	var look_fwd_shift: float = lerpf(lerpf(1.2, 3.6, tail_blend), 0.3, wb)
 	pose.look = Vector3(
 		look_anchor.x + shared.fwd_x * look_fwd_shift,
-		look_anchor.y + 0.3,
+		look_anchor.y + lerpf(0.3, 0.55, tail_blend),
 		look_anchor.z + shared.fwd_z * look_fwd_shift
 	)
 	pose.cam = dir.resolve_opaque_track_occlusion(ctx.course, pose.cam, pose.look, dir.smooth_s, safe_dt)
+	if tail_blend > 0.15 and dir.loop_blend < 0.35:
+		pose.look = enforce_car_vertical_framing(
+			pose.cam,
+			pose.look,
+			shared.pack_tail_pos + Vector3(0.0, 0.45, 0.0),
+			pose.fov,
+			0.56
+		)
 
 	_apply_loop_crane_blend(ctx, pose, shared, look_anchor)
 
@@ -595,7 +628,51 @@ func apply_tv_camera(
 	_apply_loop_crane_blend(ctx, pose, shared, look_anchor)
 
 
-## Built-in Mode 3: Chase dynamic behind-car camera.
+## Pure vertical frustum guard: guarantees `car_center` never drops below `max_down_frac`
+## of vertical half-FOV below the optical axis (preventing bottom-edge car clipping on
+## slopes, crests, wide tracks, room clamps, or overpass occlusion lifts). Zero allocations.
+static func enforce_car_vertical_framing(
+	cam_pos: Vector3,
+	look_pos: Vector3,
+	car_center: Vector3,
+	fov_deg: float,
+	max_down_frac: float = 0.56
+) -> Vector3:
+	var to_car: Vector3 = car_center - cam_pos
+	var car_dist: float = to_car.length()
+	if car_dist < 0.25:
+		return look_pos
+	var to_look: Vector3 = look_pos - cam_pos
+	var look_dist: float = to_look.length()
+	if look_dist < 0.25:
+		return car_center
+
+	var car_dir: Vector3 = to_car / car_dist
+	var look_dir: Vector3 = to_look / look_dist
+	var cam_right: Vector3 = look_dir.cross(Vector3.UP)
+	if cam_right.length_squared() < 1e-6:
+		return look_pos
+	cam_right = cam_right.normalized()
+	var cam_up: Vector3 = cam_right.cross(look_dir).normalized()
+
+	var fwd_dot: float = car_dir.dot(look_dir)
+	var up_dot: float = car_dir.dot(cam_up)
+	var half_fov_rad: float = deg_to_rad(clampf(fov_deg, 28.0, 78.0) * 0.5)
+	var max_drop_rad: float = half_fov_rad * clampf(max_down_frac, 0.2, 0.8)
+
+	var drop_rad: float = atan2(-up_dot, maxf(0.05, fwd_dot))
+	if drop_rad <= max_drop_rad:
+		return look_pos
+
+	var excess: float = minf(drop_rad - max_drop_rad, 0.72)
+	var cos_e: float = cos(excess)
+	var sin_e: float = sin(excess)
+	var corrected_dir: Vector3 = (look_dir * cos_e - cam_up * sin_e).normalized()
+	return cam_pos + corrected_dir * look_dist
+
+
+## Built-in Mode 3: Chase dispatcher — routes manual drive variants to the tight arcade
+## behind-car rig and standalone broadcast chase to the elevated panoramic pack-tail rig.
 func apply_chase_camera(
 	ctx: CameraTypes.CameraFrameContext,
 	pose: CameraTypes.CameraTargetPose,
@@ -603,7 +680,18 @@ func apply_chase_camera(
 ) -> void:
 	if ctx.camera_mode != "chase":
 		return
+	if not ctx.chase_variant.is_empty():
+		_apply_drive_chase_camera(ctx, pose, shared)
+		return
+	_apply_broadcast_chase_camera(ctx, pose, shared)
 
+
+## Manual-drive close/far arcade chase camera (stays tightly behind the player car).
+func _apply_drive_chase_camera(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
 	var has_samples: bool = ctx.course != null and not ctx.course.samples.is_empty()
 	var focus_pos := shared.cam_focus_pos
 	var focus_fwd := shared.cam_focus_fwd
@@ -698,6 +786,136 @@ func apply_chase_camera(
 		)
 	elif has_samples and shared.water_blend < 0.85:
 		var bank_w: float = 0.22 * (1.0 - shared.water_blend)
+		var rolled_up := Vector3(
+			smp_normal.x * bank_w,
+			maxf(0.90, lerpf(1.0, smp_normal.y, bank_w)),
+			smp_normal.z * bank_w
+		)
+		pose.up = rolled_up.normalized()
+
+
+## High panoramic broadcast chase camera anchored on the rear of the densest battle pack,
+## showcasing both the 3D world diorama and rivals battling ahead while guaranteeing full-car
+## visibility in the lower third.
+func _apply_broadcast_chase_camera(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	var dir := ctx.director
+	var safe_dt: float = maxf(0.0, ctx.dt)
+	var has_samples: bool = ctx.course != null and not ctx.course.samples.is_empty()
+	var focus_pos := shared.cam_focus_pos
+	var focus_fwd := shared.cam_focus_fwd
+	var focus_vel := shared.cam_focus_vel
+	var focus_in_water: bool = CameraDirector.read_bool(shared.cam_focus, &"in_water", false)
+
+	dir.update_chase_heading(ctx.course, shared.cam_focus_s, focus_fwd, safe_dt, focus_in_water)
+	var cfwd_x: float = dir.smooth_chase_fwd_x
+	var cfwd_z: float = dir.smooth_chase_fwd_z
+	var cside_x: float = -cfwd_z
+	var cside_z: float = cfwd_x
+
+	var smp_normal := Vector3.UP
+	var ahead_lane_pos := focus_pos + Vector3(cfwd_x * 8.5, 0.0, cfwd_z * 8.5)
+	if has_samples:
+		var smp := TrackGeometry.sample_track_at_s_into(ctx.course, shared.cam_focus_s, _scratch_sample)
+		smp_normal = smp.normal
+		var ahead_s: float = shared.cam_focus_s + 8.5
+		if ctx.course.is_closed_loop and ctx.course.total_length > 1e-4:
+			ahead_s = fposmod(ahead_s, ctx.course.total_length)
+		else:
+			ahead_s = minf(ctx.course.total_length, ahead_s)
+		var ahead_smp := TrackGeometry.sample_track_at_s_into(ctx.course, ahead_s, _scratch_ahead_sample)
+		var car_lat: float = CameraDirector.read_lateral(shared.cam_focus)
+		ahead_lane_pos = TrackGeometry.world_point_on_track(ahead_smp, car_lat * 0.55, 0.0)
+
+	pose.use_c1_director_rig = true
+	pose.pos_damp = 5.6
+	pose.look_damp = 7.4
+
+	var speed_t: float = clampf((shared.cam_focus_speed - 10.0) / 26.0, 0.0, 1.0)
+	var boost_fx: float = CameraDirector.read_float(shared.cam_focus, &"booster_fx_timer", 0.0)
+	var boost_t: float = clampf(boost_fx * 1.4, 0.0, 1.0)
+	var span_pull: float = minf(2.2, shared.pack_span * 0.11)
+	var jb: float = dir.jump_blend
+	var wb: float = shared.water_blend
+
+	var loc_dist_scale: float = _get_dist_scale(ctx)
+	var loc_height_scale: float = _get_height_scale(ctx)
+	var portrait_dist: float = lerpf(1.0, 0.92, shared.mobile_portrait)
+	var portrait_height: float = lerpf(1.0, 1.05, shared.mobile_portrait)
+
+	var chase_back: float = (
+		9.2 + shared.width_lift * 0.55 + span_pull + speed_t * 0.85 + boost_t * 0.55 + jb * 0.8
+	) * portrait_dist * loc_dist_scale
+	var chase_height: float = (
+		5.4 + shared.width_lift * 0.42 + span_pull * 0.45 + jb * 0.55
+	) * portrait_height * loc_height_scale
+	var side_offset: float = (
+		1.15 + dir.smooth_chase_side_bias * 0.85
+	) * lerpf(1.0, 0.65, shared.mobile_portrait) * loc_dist_scale
+
+	pose.fov = (
+		48.0
+		+ shared.mobile_portrait * 6.5
+		+ speed_t * speed_t * 8.5
+		+ boost_t * 4.0
+		+ minf(3.0, shared.pack_span * 0.14)
+	)
+
+	# Mild steady-state lead compensation (disabled on snap/first frame so camera never creeps forward).
+	var anchor_pos := focus_pos
+	if dir.cam_initialized:
+		var vel_xz := Vector3(focus_vel.x, 0.0, focus_vel.z)
+		var lead_xz := vel_xz * 0.12
+		var lead_len: float = lead_xz.length()
+		if lead_len > 3.0:
+			lead_xz = lead_xz * (3.0 / lead_len)
+		anchor_pos = Vector3(
+			focus_pos.x + lead_xz.x,
+			focus_pos.y + clampf(focus_vel.y * 0.04, -0.6, 0.6),
+			focus_pos.z + lead_xz.z
+		)
+
+	var safe_track_chase_y: float = CameraDirector.compute_safe_camera_height(
+		ctx.course,
+		shared.cam_focus_s,
+		anchor_pos.y + chase_height,
+		maxf(1.8, minf(3.6, chase_height * 0.55))
+	)
+	var ocean_chase_y: float = maxf(2.6, anchor_pos.y + chase_height)
+
+	pose.cam = Vector3(
+		anchor_pos.x - cfwd_x * chase_back + cside_x * side_offset,
+		lerpf(safe_track_chase_y, ocean_chase_y, wb),
+		anchor_pos.z - cfwd_z * chase_back + cside_z * side_offset
+	)
+
+	var base_look := focus_pos.lerp(ahead_lane_pos, lerpf(0.50, 0.08, wb))
+	if shared.pack_has_rivals_ahead and wb < 0.85:
+		var pack_target := shared.pack_centroid_pos.lerp(shared.pack_front_pos, 0.45)
+		var to_pack := pack_target - focus_pos
+		var to_pack_len: float = to_pack.length()
+		if to_pack_len > 14.0:
+			pack_target = focus_pos + to_pack * (14.0 / to_pack_len)
+		base_look = base_look.lerp(pack_target, 0.55 * (1.0 - wb))
+	pose.look = Vector3(base_look.x, base_look.y + 0.55, base_look.z)
+
+	pose.cam = dir.resolve_opaque_track_occlusion(ctx.course, pose.cam, pose.look, shared.cam_focus_s, safe_dt)
+	if dir.loop_blend < 0.35:
+		pose.look = enforce_car_vertical_framing(
+			pose.cam,
+			pose.look,
+			focus_pos + Vector3(0.0, 0.45, 0.0),
+			pose.fov,
+			0.56
+		)
+
+	_apply_loop_crane_blend(ctx, pose, shared, pose.look)
+
+	if dir.loop_blend <= 0.005 and has_samples and wb < 0.85:
+		var bank_w: float = 0.20 * (1.0 - wb)
 		var rolled_up := Vector3(
 			smp_normal.x * bank_w,
 			maxf(0.90, lerpf(1.0, smp_normal.y, bank_w)),

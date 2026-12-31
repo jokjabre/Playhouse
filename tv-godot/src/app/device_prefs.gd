@@ -6,6 +6,7 @@ class_name DevicePrefs extends RefCounted
 const DEFAULT_PATH: String = "user://device_prefs.json"
 const KEY_DRIVE_MODE: String = "driveMode"
 const KEY_DRIVE_CAMERA_MODE: String = "driveCameraMode"
+const KEY_CAMERA_MODE: String = "cameraMode"
 const KEY_QUALITY_MODE: String = "qualityMode"
 const KEY_FPS_CAP: String = "fpsCap"
 const KEY_PIN_FPS: String = "pinFps"
@@ -62,6 +63,7 @@ func load_prefs() -> Dictionary:
 	_data.clear()
 	_load_string_pref(raw, KEY_DRIVE_MODE, Callable(self, &"_sanitize_drive_mode"))
 	_load_string_pref(raw, KEY_DRIVE_CAMERA_MODE, Callable(self, &"_sanitize_drive_camera_mode"))
+	_load_string_pref(raw, KEY_CAMERA_MODE, Callable(self, &"_sanitize_camera_mode"))
 	_load_string_pref(raw, KEY_QUALITY_MODE, Callable(self, &"_sanitize_quality_mode"))
 	_load_string_pref(raw, KEY_TOUCH_DRIVE_MODE, Callable(self, &"_sanitize_touch_drive_mode"))
 	_load_string_pref(raw, KEY_STREAM_PRESET, Callable(self, &"_sanitize_stream_preset"))
@@ -118,6 +120,23 @@ func save_drive_camera_mode(raw_cam: String) -> bool:
 	if not _loaded:
 		load_prefs()
 	_data[KEY_DRIVE_CAMERA_MODE] = canonical
+	return _flush()
+
+
+func get_camera_mode(fallback: String = "") -> String:
+	if not _loaded:
+		load_prefs()
+	var val := _sanitize_camera_mode(str(_data.get(KEY_CAMERA_MODE, "")))
+	return val if not val.is_empty() else fallback
+
+
+func save_camera_mode(raw_cam: String) -> bool:
+	var canonical := _sanitize_camera_mode(raw_cam)
+	if canonical.is_empty():
+		return false
+	if not _loaded:
+		load_prefs()
+	_data[KEY_CAMERA_MODE] = canonical
 	return _flush()
 
 
@@ -404,6 +423,11 @@ static func _sanitize_drive_mode(raw_mode: String) -> String:
 static func _sanitize_drive_camera_mode(raw_cam: String) -> String:
 	var clean := raw_cam.strip_edges().to_lower()
 	return clean if clean in DomainTypes.DRIVE_CAMERA_MODES else ""
+
+
+static func _sanitize_camera_mode(raw_cam: String) -> String:
+	var clean := raw_cam.strip_edges().to_lower()
+	return clean if clean in DomainTypes.CAMERA_MODES else ""
 
 
 static func _sanitize_quality_mode(raw_mode: String) -> String:

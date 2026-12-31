@@ -1935,7 +1935,7 @@
       "soundPackId": "plastic-toy",
       "physicsProfileId": "classic",
       "lookThemeId": "bright-toybox",
-      "cameraMode": "tv",
+      "cameraMode": "auto",
       "sirenMode": "smart",
       "emergencyLightsEnabled": true,
       "simSpeed": 1.0
@@ -1967,7 +1967,7 @@
       "soundPackId": "plastic-toy",
       "physicsProfileId": "big-air",
       "lookThemeId": "bright-toybox",
-      "cameraMode": "tv",
+      "cameraMode": "auto",
       "sirenMode": "smart",
       "emergencyLightsEnabled": true,
       "simSpeed": 1.0
@@ -2015,7 +2015,7 @@
       "soundPackId": "plastic-toy",
       "physicsProfileId": "classic",
       "lookThemeId": "holiday-crimson",
-      "cameraMode": "tv",
+      "cameraMode": "auto",
       "sirenMode": "off",
       "emergencyLightsEnabled": true,
       "simSpeed": 1.0
