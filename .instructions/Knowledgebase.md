@@ -133,6 +133,27 @@ lit/unshaded pair so runtime quality swaps remain seamless.
   and omits the raw `.glb`, so `FileAccess.file_exists()` silently fails
   in exported Linux Host, Android, and Web builds (see
   `GlbChassisLoader`).
+- **Two `scripts/prep-car-glb.py` workflows (`--mode racer` vs `--mode specialty`):**
+  - `--mode racer` (default) strips textures, wheels, interiors, antennas,
+    and cop gear (both named and geometric roof lightbars / front pushbars)
+    and re-projects top/side livery UVs so any model becomes a customizable
+    Garage racer.
+  - `--mode specialty` preserves original UVs, keeps cop gear (pushbars,
+    roof lightbars), embeds a cleaned albedo texture (with repeatable
+    `--patch-rect [src<N>:]x0,y0,x1,y1[,#RRGGBB]` healing for badges/plates;
+    `src<N>:` applies at native source resolution before atlas packing),
+    supports `--mat-map SUBSTR=STROBE_AUTO` for split left/right strobe
+    surfaces, and auto-bakes a pixel-exact RGB strobe mask (`R`=left,
+    `G`=right) into `emissiveTexture` (while still excluding rear
+    taillights). Passing `--extract-wheel` embeds a centered, normalized
+    Front-Left wheel as a second `"Wheel"` node that `GlbChassisLoader`
+    splits out for per-chassis `CarWheels_<cid>` batching in
+    `CarMeshBuilder` using `use_baked_wheel` in
+    `car_wheel_lit.gdshader` / `car_wheel.gdshader`.
+    `GlbChassisLoader.load_chassis_asset()` +
+    `CarChassisCatalog.has_integrated_strobes()` suppress `LightbarRig`'s
+    bolted-on generic roof bar on integrated-strobe chassis while keeping
+    phase-locked `PackSirenGlow` ground bounce active.
 
 ### Track Sampling & Narrowing Bounds Parity
 

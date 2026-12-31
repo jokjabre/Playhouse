@@ -10,7 +10,10 @@ export type ChassisId =
   | 'santa-camper'
   | 'apollo-gt'
   | 'phoenix-71'
-  | 'saba-v12';
+  | 'saba-v12'
+  | 'phoenix-police'
+  | 'saba-police'
+  | 'apollo-police';
 
 export type LiveryId =
   | 'clean'

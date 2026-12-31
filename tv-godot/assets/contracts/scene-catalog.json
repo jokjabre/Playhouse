@@ -988,6 +988,75 @@
         "wheels": "gold-mesh",
         "emergencyGear": "none"
       }
+    },
+    {
+      "id": "phoenix-police",
+      "name": "Phoenix Patrol",
+      "shortLabel": "Phoenix Cop",
+      "note": "Classic pursuit",
+      "category": "specialty",
+      "tags": ["police", "interceptor", "emergency"],
+      "physics": {
+        "mass": 1.1,
+        "drag": 0.0063,
+        "downforce": 0.013,
+        "grip": 1.04
+      },
+      "defaultSlot": {
+        "name": "Phoenix Patrol",
+        "chassis": "phoenix-police",
+        "paintHex": "#0F172A",
+        "accentHex": "#F8FAFC",
+        "livery": "police",
+        "wheels": "chrome-5spoke",
+        "emergencyGear": "police"
+      }
+    },
+    {
+      "id": "saba-police",
+      "name": "Saba Interceptor",
+      "shortLabel": "Saba Cop",
+      "note": "V12 pursuit",
+      "category": "specialty",
+      "tags": ["police", "interceptor", "emergency"],
+      "physics": {
+        "mass": 1.0,
+        "drag": 0.0057,
+        "downforce": 0.015,
+        "grip": 1.08
+      },
+      "defaultSlot": {
+        "name": "Saba Interceptor",
+        "chassis": "saba-police",
+        "paintHex": "#0F172A",
+        "accentHex": "#F8FAFC",
+        "livery": "police",
+        "wheels": "chrome-5spoke",
+        "emergencyGear": "police"
+      }
+    },
+    {
+      "id": "apollo-police",
+      "name": "Apollo Interceptor",
+      "shortLabel": "Apollo Cop",
+      "note": "Track pursuit",
+      "category": "specialty",
+      "tags": ["police", "interceptor", "emergency"],
+      "physics": {
+        "mass": 0.96,
+        "drag": 0.0055,
+        "downforce": 0.016,
+        "grip": 1.1
+      },
+      "defaultSlot": {
+        "name": "Apollo Interceptor",
+        "chassis": "apollo-police",
+        "paintHex": "#0F172A",
+        "accentHex": "#3B82F6",
+        "livery": "police",
+        "wheels": "aero-disc",
+        "emergencyGear": "police"
+      }
     }
   ],
   "aiRoles": [
@@ -1260,6 +1329,33 @@
           "accentHex": "#38BDF8",
           "livery": "police",
           "wheels": "redline",
+          "emergencyGear": "police"
+        },
+        {
+          "name": "Phoenix Patrol",
+          "chassis": "phoenix-police",
+          "paintHex": "#0F172A",
+          "accentHex": "#F8FAFC",
+          "livery": "police",
+          "wheels": "chrome-5spoke",
+          "emergencyGear": "police"
+        },
+        {
+          "name": "Saba Interceptor",
+          "chassis": "saba-police",
+          "paintHex": "#0F172A",
+          "accentHex": "#F8FAFC",
+          "livery": "police",
+          "wheels": "chrome-5spoke",
+          "emergencyGear": "police"
+        },
+        {
+          "name": "Apollo Interceptor",
+          "chassis": "apollo-police",
+          "paintHex": "#0F172A",
+          "accentHex": "#3B82F6",
+          "livery": "police",
+          "wheels": "aero-disc",
           "emergencyGear": "police"
         }
       ],

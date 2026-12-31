@@ -30,10 +30,17 @@ uniform float visual_time = 0.0;
 uniform float use_exact_window_tint = 0.0;
 uniform vec3 exact_window_tint : source_color = vec3(0.014, 0.036, 0.085);
 uniform float ultra_polish = 0.0;
+uniform float use_baked_albedo = 0.0;
+uniform float use_baked_strobe = 0.0;
+uniform float siren_lights_enabled = 1.0;
+uniform float siren_peak_energy = 2.2;
+uniform float siren_dim_energy = 0.35;
 
 uniform sampler2D matcap_tex : filter_linear, repeat_disable;
 uniform sampler2D livery_mask_atlas : filter_linear_mipmap, repeat_disable;
 uniform sampler2D livery_color_atlas : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D baked_albedo_tex : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D baked_strobe_tex : filter_linear_mipmap, repeat_disable;
 
 // Pack custom varyings into 3 vec4s (reusing built-in COLOR for paint_col/brake_factor)
 // so total active varyings stay well below WebGL2/GLES3 MAX_VARYING_VECTORS (15).
@@ -110,20 +117,25 @@ void fragment() {
 	vec2 atlas_uv = vec2(tile_u, tile_v);
 	vec3 l_mask = texture(livery_mask_atlas, atlas_uv).rgb;
 	vec3 l_fixed = texture(livery_color_atlas, atlas_uv).rgb;
+	vec3 baked_col = texture(baked_albedo_tex, UV).rgb;
+	vec3 strobe_raw = texture(baked_strobe_tex, UV).rgb;
 
 	int mid = int(floor(v_world_normal_mat.w + 0.5));
+	float strobe_l = max(strobe_raw.r * use_baked_strobe, mid == 7 ? 1.0 : 0.0);
+	float strobe_r = max(strobe_raw.g * use_baked_strobe, mid == 8 ? 1.0 : 0.0);
+	float strobe_w = clamp(max(strobe_l, strobe_r), 0.0, 1.0);
 
 	// Fast path for emissive headlights (5) and taillights (6).
 	if (mid == 5) {
 		float pulse = 1.0 + sin(visual_time * 3.0) * 0.06;
-		vec3 hl_col = vec3(1.0, 0.96, 0.82);
+		vec3 hl_col = mix(vec3(1.0, 0.96, 0.82), baked_col, use_baked_albedo * 0.35);
 		ALBEDO = hl_col * (headlight_energy * pulse);
 	} else if (mid == 6) {
 		float brake_v = clamp(COLOR.a, 0.0, 1.0);
 		float base_lum = mix(0.88, 1.12, is_dim_mode);
 		float brake_boost = mix(0.92, 2.35, brake_v);
 		vec3 tl_col = mix(vec3(1.0, 0.07, 0.11), vec3(1.0, 0.20, 0.07), brake_v * 0.38);
-		ALBEDO = tl_col * (taillight_energy * base_lum * brake_boost);
+		ALBEDO = mix(tl_col, baked_col, use_baked_albedo * 0.30) * (taillight_energy * base_lum * brake_boost);
 	} else {
 		vec3 L = safe_norm(sun_dir, vec3(0.498, 0.769, 0.395));
 		vec3 H = safe_norm(L + V, vec3(0.0, 1.0, 0.0));
@@ -145,14 +157,14 @@ void fragment() {
 
 		if (mid == 2) {
 			// Matte/satin dark trim (splitters, B-pillars, grilles, bumpers).
-			vec3 base_col = vec3(0.016, 0.020, 0.032);
+			vec3 base_col = mix(vec3(0.016, 0.020, 0.032), baked_col, use_baked_albedo);
 			vec3 diff = base_col * (amb + sun_color * ndotl * sun_energy) * ao;
 			vec3 env = eval_studio_env(matcap_lut, ao, 0.0);
 			vec3 spec = sun_color * (s4 * 0.09 * sun_energy) + env * (0.06 + fresnel * 0.10);
 			ALBEDO = diff + spec;
 		} else if (mid == 3) {
 			// Polished chrome hardware (exhausts, underbody, bumpers, blowers, ladders).
-			vec3 chrome_tint = vec3(0.84, 0.88, 0.94);
+			vec3 chrome_tint = mix(vec3(0.84, 0.88, 0.94), baked_col, use_baked_albedo * 0.5);
 			vec3 env = eval_studio_env(matcap_lut, ao, 1.0);
 			vec3 diff = chrome_tint * (amb * 0.38 + sun_color * ndotl * sun_energy * 0.28) * ao;
 			vec3 refl = chrome_tint * env * (0.58 + fresnel * 0.38);
@@ -161,7 +173,7 @@ void fragment() {
 		} else if (mid == 4) {
 			// Deep tinted polycarbonate cabin & sunroof glass with crisp studio glint.
 			vec3 lut_tint = lookup_tint_lut(int(tidx_f));
-			vec3 glass_tint = mix(lut_tint, exact_window_tint, clamp(use_exact_window_tint, 0.0, 1.0));
+			vec3 glass_tint = mix(mix(lut_tint, exact_window_tint, clamp(use_exact_window_tint, 0.0, 1.0)), baked_col, use_baked_albedo);
 			vec3 env = eval_studio_env(matcap_lut, 0.92, 0.85);
 			vec3 diff = glass_tint * (amb + sun_color * ndotl * sun_energy * 0.65);
 			vec3 refl = env * (0.20 + fresnel * 0.62);
@@ -172,9 +184,14 @@ void fragment() {
 			vec3 base_col = accent_col;
 			float decal_gloss = 1.0;
 			if (mid == 0) {
-				base_col = mix(COLOR.rgb, accent_col, l_mask.r);
-				base_col = mix(base_col, l_fixed, l_mask.g);
-				decal_gloss = mix(1.0, 0.82, clamp(l_mask.b, 0.0, 1.0));
+				if (use_baked_albedo > 0.5) {
+					base_col = baked_col;
+					decal_gloss = 1.0;
+				} else {
+					base_col = mix(COLOR.rgb, accent_col, l_mask.r);
+					base_col = mix(base_col, l_fixed, l_mask.g);
+					decal_gloss = mix(1.0, 0.82, clamp(l_mask.b, 0.0, 1.0));
+				}
 			}
 
 			float gloss = clamp(1.0 - roughness_val, 0.2, 0.95) * decal_gloss;
@@ -199,5 +216,31 @@ void fragment() {
 
 			ALBEDO = diff + bounce_fill + broad_spec + coat_spec + env_refl + flake_glint;
 		}
+	}
+
+	if (strobe_w > 0.02) {
+		float s_phase = (use_baked_albedo > 0.5 || mid >= 7) ? v_accent_flags.r * 6.2831853 : 0.0;
+		float s_car_on = use_baked_albedo > 0.5 ? step(0.5, v_accent_flags.g) : 1.0;
+		float s_dbl = use_baked_albedo > 0.5 ? step(0.5, v_accent_flags.b) : 0.0;
+		float s_active = siren_lights_enabled * s_car_on;
+		float p_l = 0.0;
+		float p_r = 0.0;
+		if (s_dbl > 0.5) {
+			float p = smoothstep(0.02, 0.32, sin(visual_time * 16.0 + s_phase));
+			p_l = p;
+			p_r = p;
+		} else {
+			float s = sin(visual_time * 18.0 + s_phase);
+			p_l = smoothstep(-0.08, 0.22, s);
+			p_r = smoothstep(-0.08, 0.22, -s);
+		}
+		float e_l = s_active > 0.5 ? mix(siren_dim_energy, siren_peak_energy, p_l) : 0.14;
+		float e_r = s_active > 0.5 ? mix(siren_dim_energy, siren_peak_energy, p_r) : 0.14;
+		vec3 col_l = vec3(1.0, 0.014, 0.040);
+		vec3 col_r = vec3(0.013, 0.200, 1.0);
+		float sum_lr = max(0.001, strobe_l + strobe_r);
+		vec3 lens_col = (col_l * strobe_l + col_r * strobe_r) / sum_lr;
+		float lens_energy = (e_l * strobe_l + e_r * strobe_r) / sum_lr;
+		ALBEDO = mix(ALBEDO, lens_col * (0.22 + lens_energy), strobe_w);
 	}
 }

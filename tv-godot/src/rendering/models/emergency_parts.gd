@@ -16,6 +16,9 @@ const LIGHTBAR_ANCHORS: Dictionary = {
 	"apollo-gt": Vector3(0.0, 0.356, -0.04),
 	"phoenix-71": Vector3(0.0, 0.446, -0.06),
 	"saba-v12": Vector3(0.0, 0.444, -0.06),
+	"phoenix-police": Vector3(0.0, 0.446, -0.06),
+	"saba-police": Vector3(0.0, 0.444, -0.06),
+	"apollo-police": Vector3(0.0, 0.356, -0.04),
 }
 
 const LIGHTBAR_SPECS: Dictionary = {
@@ -38,6 +41,9 @@ const HEADLIGHT_OFFSETS: Dictionary = {
 	"apollo-gt": [Vector3(0.22, 0.21, 0.62), Vector3(-0.22, 0.21, 0.62)],
 	"phoenix-71": [Vector3(0.22, 0.23, 0.66), Vector3(-0.22, 0.23, 0.66)],
 	"saba-v12": [Vector3(0.22, 0.22, 0.66), Vector3(-0.22, 0.22, 0.66)],
+	"phoenix-police": [Vector3(0.22, 0.23, 0.66), Vector3(-0.22, 0.23, 0.66)],
+	"saba-police": [Vector3(0.22, 0.22, 0.66), Vector3(-0.22, 0.22, 0.66)],
+	"apollo-police": [Vector3(0.22, 0.21, 0.62), Vector3(-0.22, 0.21, 0.62)],
 }
 
 const COL_DARK_TRIM: Color = Color(0.07, 0.08, 0.11, 1.0)
@@ -354,7 +360,8 @@ class LightbarRig extends Node3D:
 	var _siren_glow_mm: MultiMeshInstance3D = null
 	var _shader_mat: ShaderMaterial = null
 	var _siren_glow_mat: ShaderMaterial = null
-	var _all_racer_indices: PackedInt32Array = PackedInt32Array()
+	var _lightbar_racer_indices: PackedInt32Array = PackedInt32Array()
+	var _glow_racer_indices: PackedInt32Array = PackedInt32Array()
 	var _all_anchors: Array[Vector3] = []
 	var _last_lighting_mode: String = ""
 	var _last_lights_enabled: int = -1
@@ -375,7 +382,10 @@ class LightbarRig extends Node3D:
 		teardown()
 		_shader_mat = shared_shader_mat
 
-		var specs_list: Array[Dictionary] = []
+		var lb_specs: Array[Dictionary] = []
+		var lb_phases: PackedFloat32Array = PackedFloat32Array()
+		var glow_specs: Array[Dictionary] = []
+		var glow_phases: PackedFloat32Array = PackedFloat32Array()
 		for i in range(racers.size()):
 			var r := racers[i] as SimTypes.RacerStateData
 			if r == null or r.customization == null:
@@ -383,12 +393,19 @@ class LightbarRig extends Node3D:
 			var lb: String = r.customization.lightbar
 			if not LIGHTBAR_SPECS.has(lb):
 				continue
-			_all_racer_indices.append(i)
-			_all_anchors.append(EmergencyParts.get_lightbar_anchor(r.customization.chassis))
-			specs_list.append(LIGHTBAR_SPECS[lb] as Dictionary)
+			var spec: Dictionary = LIGHTBAR_SPECS[lb] as Dictionary
+			var phase_norm: float = EmergencyParts.compute_strobe_phase_norm(i)
+			_glow_racer_indices.append(i)
+			glow_specs.append(spec)
+			glow_phases.append(phase_norm)
+			if not CarChassisCatalog.has_integrated_strobes(r.customization.chassis):
+				_lightbar_racer_indices.append(i)
+				_all_anchors.append(EmergencyParts.get_lightbar_anchor(r.customization.chassis))
+				lb_specs.append(spec)
+				lb_phases.append(phase_norm)
 
-		var active_count: int = _all_racer_indices.size()
-		if active_count == 0:
+		var glow_count: int = _glow_racer_indices.size()
+		if glow_count == 0:
 			return
 
 		if _shader_mat == null:
@@ -396,42 +413,44 @@ class LightbarRig extends Node3D:
 			_shader_mat.shader = CarMaterials.CAR_LIGHTBAR_SHADER
 		_siren_glow_mat = CarMaterials.create_siren_glow_material()
 
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.use_custom_data = true
-		mm.mesh = EmergencyParts._get_shared_lightbar_mesh()
-		mm.instance_count = active_count
+		var lb_count: int = _lightbar_racer_indices.size()
+		if lb_count > 0:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.use_custom_data = true
+			mm.mesh = EmergencyParts._get_shared_lightbar_mesh()
+			mm.instance_count = lb_count
+			for k in range(lb_count):
+				var spec: Dictionary = lb_specs[k]
+				var left_lin: Color = (spec["left"] as Color).srgb_to_linear()
+				var right_lin: Color = (spec["right"] as Color).srgb_to_linear()
+				var dbl: float = 1.0 if bool(spec.get("double_pulse", false)) else 0.0
+				mm.set_instance_transform(k, _hidden_xf)
+				mm.set_instance_color(k, Color(left_lin.r, left_lin.g, left_lin.b, lb_phases[k]))
+				mm.set_instance_custom_data(k, Color(right_lin.r, right_lin.g, right_lin.b, dbl))
+			_lightbars_mm = MultiMeshInstance3D.new()
+			_lightbars_mm.name = "PackLightbars"
+			_lightbars_mm.multimesh = mm
+			_lightbars_mm.material_override = _shader_mat
+			_lightbars_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_lightbars_mm.custom_aabb = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
+			add_child(_lightbars_mm)
 
 		var g_mm := MultiMesh.new()
 		g_mm.transform_format = MultiMesh.TRANSFORM_3D
 		g_mm.use_colors = true
 		g_mm.use_custom_data = true
 		g_mm.mesh = CarChassisCatalog.get_siren_glow_mesh()
-		g_mm.instance_count = active_count
-
-		for k in range(active_count):
-			var spec: Dictionary = specs_list[k]
+		g_mm.instance_count = glow_count
+		for k in range(glow_count):
+			var spec: Dictionary = glow_specs[k]
 			var left_lin: Color = (spec["left"] as Color).srgb_to_linear()
 			var right_lin: Color = (spec["right"] as Color).srgb_to_linear()
-			var phase_norm: float = fposmod(float(k) * 0.29, 1.0)
 			var dbl: float = 1.0 if bool(spec.get("double_pulse", false)) else 0.0
-			var c_col := Color(left_lin.r, left_lin.g, left_lin.b, phase_norm)
-			var d_col := Color(right_lin.r, right_lin.g, right_lin.b, dbl)
-			mm.set_instance_transform(k, _hidden_xf)
-			mm.set_instance_color(k, c_col)
-			mm.set_instance_custom_data(k, d_col)
 			g_mm.set_instance_transform(k, _hidden_xf)
-			g_mm.set_instance_color(k, c_col)
-			g_mm.set_instance_custom_data(k, d_col)
-
-		_lightbars_mm = MultiMeshInstance3D.new()
-		_lightbars_mm.name = "PackLightbars"
-		_lightbars_mm.multimesh = mm
-		_lightbars_mm.material_override = _shader_mat
-		_lightbars_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_lightbars_mm.custom_aabb = AABB(Vector3(-8000.0, -500.0, -8000.0), Vector3(16000.0, 2000.0, 16000.0))
-		add_child(_lightbars_mm)
+			g_mm.set_instance_color(k, Color(left_lin.r, left_lin.g, left_lin.b, glow_phases[k]))
+			g_mm.set_instance_custom_data(k, Color(right_lin.r, right_lin.g, right_lin.b, dbl))
 
 		_siren_glow_mm = MultiMeshInstance3D.new()
 		_siren_glow_mm.name = "PackSirenGlow"
@@ -452,7 +471,7 @@ class LightbarRig extends Node3D:
 		car_xforms: Array[Transform3D] = [],
 		grounded_flags: PackedByteArray = PackedByteArray()
 	) -> void:
-		if _lightbars_mm == null or _all_racer_indices.is_empty():
+		if _lightbars_mm == null and _siren_glow_mm == null:
 			return
 
 		var glow_int: float = CarMaterials.siren_glow_intensity(lighting_mode)
@@ -477,34 +496,39 @@ class LightbarRig extends Node3D:
 			if _siren_glow_mat != null:
 				_siren_glow_mat.set_shader_parameter("lights_enabled", en_f)
 
-		var mm := _lightbars_mm.multimesh
-		var g_mm: MultiMesh = _siren_glow_mm.multimesh if _siren_glow_mm != null else null
-		var use_car_xf: bool = not car_xforms.is_empty()
-		var any_glow: bool = false
-		for k in range(_all_racer_indices.size()):
-			var r_idx: int = _all_racer_indices[k]
-			if r_idx >= visible_flags.size() or visible_flags[r_idx] == 0:
-				mm.set_instance_transform(k, _hidden_xf)
-				if g_mm != null:
+		if _lightbars_mm != null:
+			var mm := _lightbars_mm.multimesh
+			for k in range(_lightbar_racer_indices.size()):
+				var r_idx: int = _lightbar_racer_indices[k]
+				if r_idx >= visible_flags.size() or visible_flags[r_idx] == 0:
+					mm.set_instance_transform(k, _hidden_xf)
+					continue
+				var body_xf: Transform3D = body_xforms[r_idx]
+				var anc: Vector3 = _all_anchors[k]
+				_scratch_xf.basis = body_xf.basis
+				_scratch_xf.origin = body_xf * anc
+				mm.set_instance_transform(k, _scratch_xf)
+
+		if _siren_glow_mm != null:
+			var g_mm: MultiMesh = _siren_glow_mm.multimesh
+			var use_car_xf: bool = not car_xforms.is_empty()
+			var any_glow: bool = false
+			for k in range(_glow_racer_indices.size()):
+				var r_idx: int = _glow_racer_indices[k]
+				if r_idx >= visible_flags.size() or visible_flags[r_idx] == 0:
 					g_mm.set_instance_transform(k, _hidden_xf)
-				continue
-			var body_xf: Transform3D = body_xforms[r_idx]
-			var anc: Vector3 = _all_anchors[k]
-			_scratch_xf.basis = body_xf.basis
-			_scratch_xf.origin = body_xf * anc
-			mm.set_instance_transform(k, _scratch_xf)
-			if g_mm != null:
+					continue
 				var is_grounded: bool = grounded_flags.is_empty() or (r_idx < grounded_flags.size() and grounded_flags[r_idx] == 1)
 				if emergency_lights_enabled and is_grounded and glow_int > 0.01:
-					g_mm.set_instance_transform(k, car_xforms[r_idx] if (use_car_xf and r_idx < car_xforms.size()) else body_xf)
+					g_mm.set_instance_transform(k, car_xforms[r_idx] if (use_car_xf and r_idx < car_xforms.size()) else body_xforms[r_idx])
 					any_glow = true
 				else:
 					g_mm.set_instance_transform(k, _hidden_xf)
-		if _siren_glow_mm != null:
 			_siren_glow_mm.visible = any_glow
 
 	func teardown() -> void:
-		_all_racer_indices.resize(0)
+		_lightbar_racer_indices.resize(0)
+		_glow_racer_indices.resize(0)
 		_all_anchors.clear()
 		_lightbars_mm = null
 		_siren_glow_mm = null
@@ -517,6 +541,10 @@ class LightbarRig extends Node3D:
 				child.queue_free()
 			else:
 				child.free()
+
+
+static func compute_strobe_phase_norm(racer_index: int) -> float:
+	return fposmod(float(racer_index) * 0.29, 1.0)
 
 
 static var _emergency_builders: Dictionary = {}

@@ -16,6 +16,9 @@ const CHASSIS_LIGHTBAR_ANCHORS: Dictionary = {
 	"apollo-gt": Vector3(0.0, 0.356, -0.04),
 	"phoenix-71": Vector3(0.0, 0.446, -0.06),
 	"saba-v12": Vector3(0.0, 0.444, -0.06),
+	"phoenix-police": Vector3(0.0, 0.446, -0.06),
+	"saba-police": Vector3(0.0, 0.444, -0.06),
+	"apollo-police": Vector3(0.0, 0.356, -0.04),
 }
 
 

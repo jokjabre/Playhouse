@@ -19,6 +19,8 @@ const MAT_CHROME: float = 3.0
 const MAT_GLASS: float = 4.0
 const MAT_HEADLIGHT: float = 5.0
 const MAT_TAILLIGHT: float = 6.0
+const MAT_STROBE_LEFT: float = 7.0
+const MAT_STROBE_RIGHT: float = 8.0
 const DEFAULT_GLASS_TINT_COLOR: Color = Color(0.118, 0.208, 0.322)
 
 const LIVERY_SHADER_INDEX: Dictionary = {
@@ -48,6 +50,22 @@ const RIM_COLOR_MAP: Dictionary = {
 }
 
 static var _lighting_helper: LightingPresets = null
+static var _fallback_white_tex: ImageTexture = null
+static var _fallback_black_tex: ImageTexture = null
+
+
+static func get_fallback_white_texture() -> ImageTexture:
+	if _fallback_white_tex == null:
+		var img := Image.create_from_data(1, 1, false, Image.FORMAT_RGB8, PackedByteArray([255, 255, 255]))
+		_fallback_white_tex = ImageTexture.create_from_image(img)
+	return _fallback_white_tex
+
+
+static func get_fallback_black_texture() -> ImageTexture:
+	if _fallback_black_tex == null:
+		var img := Image.create_from_data(1, 1, false, Image.FORMAT_RGB8, PackedByteArray([0, 0, 0]))
+		_fallback_black_tex = ImageTexture.create_from_image(img)
+	return _fallback_black_tex
 
 
 static func is_gl_compatibility() -> bool:
@@ -63,8 +81,35 @@ static func bind_shared_textures(
 		paint_shader_mat.set_shader_parameter("matcap_tex", matcap)
 		paint_shader_mat.set_shader_parameter("livery_mask_atlas", CarLiveryAtlas.get_livery_mask_atlas())
 		paint_shader_mat.set_shader_parameter("livery_color_atlas", CarLiveryAtlas.get_livery_color_atlas())
+		paint_shader_mat.set_shader_parameter("baked_albedo_tex", get_fallback_white_texture())
+		paint_shader_mat.set_shader_parameter("baked_strobe_tex", get_fallback_black_texture())
 	if wheel_shader_mat != null:
 		wheel_shader_mat.set_shader_parameter("matcap_tex", matcap)
+		wheel_shader_mat.set_shader_parameter("use_baked_wheel", 0.0)
+		wheel_shader_mat.set_shader_parameter("baked_wheel_tex", get_fallback_white_texture())
+
+
+static func bind_baked_wheel_texture(
+	wheel_shader_mat: ShaderMaterial,
+	wheel_albedo_tex: Texture2D
+) -> void:
+	if wheel_shader_mat == null:
+		return
+	wheel_shader_mat.set_shader_parameter("use_baked_wheel", 1.0 if wheel_albedo_tex != null else 0.0)
+	wheel_shader_mat.set_shader_parameter("baked_wheel_tex", wheel_albedo_tex if wheel_albedo_tex != null else get_fallback_white_texture())
+
+
+static func bind_baked_textures(
+	paint_shader_mat: ShaderMaterial,
+	albedo_tex: Texture2D,
+	strobe_tex: Texture2D
+) -> void:
+	if paint_shader_mat == null:
+		return
+	paint_shader_mat.set_shader_parameter("use_baked_albedo", 1.0 if albedo_tex != null else 0.0)
+	paint_shader_mat.set_shader_parameter("baked_albedo_tex", albedo_tex if albedo_tex != null else get_fallback_white_texture())
+	paint_shader_mat.set_shader_parameter("use_baked_strobe", 1.0 if strobe_tex != null else 0.0)
+	paint_shader_mat.set_shader_parameter("baked_strobe_tex", strobe_tex if strobe_tex != null else get_fallback_black_texture())
 
 
 static func set_pbr_car_mode(
@@ -138,6 +183,8 @@ static func sync_stylized_shader_materials(
 		paint_shader_mat.set_shader_parameter("taillight_energy", taillight_emission_energy(lighting_mode))
 		paint_shader_mat.set_shader_parameter("is_dim_mode", is_dim)
 		paint_shader_mat.set_shader_parameter("ultra_polish", 1.0 if ultra_polish else 0.0)
+		paint_shader_mat.set_shader_parameter("siren_peak_energy", lightbar_peak_energy(lighting_mode))
+		paint_shader_mat.set_shader_parameter("siren_dim_energy", 0.25 if is_dim > 0.5 else 0.35)
 
 	if wheel_shader_mat != null:
 		wheel_shader_mat.set_shader_parameter("sun_dir", sun_dir)

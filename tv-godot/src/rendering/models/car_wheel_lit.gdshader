@@ -13,6 +13,8 @@ uniform float sun_energy = 1.0;
 uniform float ambient_energy = 0.65;
 
 uniform sampler2D matcap_tex : filter_linear, repeat_disable;
+uniform float use_baked_wheel = 0.0;
+uniform sampler2D baked_wheel_tex : source_color, filter_linear_mipmap, repeat_disable;
 
 // Keep custom varying count to 1 vec4 for tight WebGL2/GLES3 varying budget.
 varying vec4 v_style_info;
@@ -57,6 +59,16 @@ void vertex() {
 }
 
 void fragment() {
+	vec3 baked_w_col = texture(baked_wheel_tex, UV).rgb;
+	if (use_baked_wheel > 0.5) {
+		float baked_rim = step(0.5, UV2.x);
+		ALBEDO = baked_w_col;
+		METALLIC = mix(0.02, 0.82, baked_rim);
+		ROUGHNESS = mix(0.78, 0.24, baked_rim);
+		SPECULAR = mix(0.28, 0.72, baked_rim);
+		CLEARCOAT = baked_rim * 0.25;
+		CLEARCOAT_ROUGHNESS = 0.14;
+	} else {
 	float is_rim = step(0.5, UV.x);
 	int style = int(floor(v_style_info.x + 0.5));
 	vec2 disc = UV2;
@@ -154,4 +166,5 @@ void fragment() {
 	SPECULAR = mix(0.28, 0.78, is_rim);
 	CLEARCOAT = is_rim * rim_clearcoat;
 	CLEARCOAT_ROUGHNESS = 0.12;
+	}
 }

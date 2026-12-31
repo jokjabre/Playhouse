@@ -17,6 +17,8 @@ uniform float sun_energy = 1.0;
 uniform float ambient_energy = 0.65;
 
 uniform sampler2D matcap_tex : filter_linear, repeat_disable;
+uniform float use_baked_wheel = 0.0;
+uniform sampler2D baked_wheel_tex : source_color, filter_linear_mipmap, repeat_disable;
 
 varying vec4 v_world_pos_style;
 varying vec3 v_world_normal;
@@ -73,6 +75,7 @@ void fragment() {
 	vec3 L = safe_norm(sun_dir, vec3(0.498, 0.769, 0.395));
 	vec3 H = safe_norm(L + V, vec3(0.0, 1.0, 0.0));
 
+	vec3 baked_w_col = texture(baked_wheel_tex, UV).rgb;
 	float is_rim = step(0.5, UV.x);
 	int style = int(floor(v_world_pos_style.w + 0.5));
 	vec2 disc = UV2;
@@ -155,6 +158,11 @@ void fragment() {
 
 	vec3 base_col = mix(tire_col, rim_shade, is_rim);
 	float metal_w = mix(tire_metallic, rim_metal, is_rim);
+	if (use_baked_wheel > 0.5) {
+		base_col = baked_w_col;
+		rim_col = baked_w_col;
+		metal_w = step(0.5, UV2.x) * 0.82;
+	}
 
 	float hemi = N.y * 0.5 + 0.5;
 	vec3 amb = mix(ground_color, sky_color, hemi) * ambient_energy;

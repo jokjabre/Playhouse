@@ -24,10 +24,17 @@ uniform float visual_time = 0.0;
 uniform float use_exact_window_tint = 0.0;
 uniform vec3 exact_window_tint : source_color = vec3(0.014, 0.036, 0.085);
 uniform float ultra_polish = 0.0;
+uniform float use_baked_albedo = 0.0;
+uniform float use_baked_strobe = 0.0;
+uniform float siren_lights_enabled = 1.0;
+uniform float siren_peak_energy = 2.2;
+uniform float siren_dim_energy = 0.35;
 
 uniform sampler2D matcap_tex : filter_linear, repeat_disable;
 uniform sampler2D livery_mask_atlas : filter_linear_mipmap, repeat_disable;
 uniform sampler2D livery_color_atlas : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D baked_albedo_tex : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D baked_strobe_tex : filter_linear_mipmap, repeat_disable;
 
 // Keep custom varyings tight (2 vec4s + built-in COLOR) for WebGL2/GLES3 safety.
 varying vec4 v_local_pos_mat;
@@ -81,8 +88,13 @@ void fragment() {
 	vec2 atlas_uv = vec2(tile_u, tile_v);
 	vec3 l_mask = texture(livery_mask_atlas, atlas_uv).rgb;
 	vec3 l_fixed = texture(livery_color_atlas, atlas_uv).rgb;
+	vec3 baked_col = texture(baked_albedo_tex, UV).rgb;
+	vec3 strobe_raw = texture(baked_strobe_tex, UV).rgb;
 
 	int mid = int(floor(v_local_pos_mat.w + 0.5));
+	float strobe_l = max(strobe_raw.r * use_baked_strobe, mid == 7 ? 1.0 : 0.0);
+	float strobe_r = max(strobe_raw.g * use_baked_strobe, mid == 8 ? 1.0 : 0.0);
+	float strobe_w = clamp(max(strobe_l, strobe_r), 0.0, 1.0);
 	float ao = mix(0.76, 1.0, smoothstep(0.10, 0.34, local_y));
 
 	vec3 n_view = normalize(NORMAL);
@@ -97,7 +109,7 @@ void fragment() {
 	if (mid == 5) {
 		float pulse = 1.0 + sin(visual_time * 3.0) * 0.06;
 		vec3 hl_col = vec3(1.0, 0.96, 0.84);
-		ALBEDO = vec3(1.0, 0.97, 0.88);
+		ALBEDO = mix(vec3(1.0, 0.97, 0.88), baked_col, use_baked_albedo * 0.35);
 		ROUGHNESS = 0.12;
 		METALLIC = 0.0;
 		CLEARCOAT = 0.5;
@@ -108,7 +120,7 @@ void fragment() {
 		float base_lum = mix(0.86, 1.12, is_dim_mode);
 		float brake_boost = mix(0.92, 2.75, brake_v);
 		vec3 tl_col = mix(vec3(0.95, 0.05, 0.08), vec3(1.0, 0.18, 0.06), brake_v * 0.45);
-		ALBEDO = tl_col * 0.7;
+		ALBEDO = mix(tl_col * 0.7, baked_col, use_baked_albedo * 0.45);
 		ROUGHNESS = 0.14;
 		METALLIC = 0.0;
 		CLEARCOAT = 0.6;
@@ -116,7 +128,7 @@ void fragment() {
 		EMISSION = tl_col * (taillight_energy * base_lum * brake_boost);
 	} else if (mid == 2) {
 		// Satin dark trim (splitters, diffusers, B-pillars, grilles, bullbars).
-		ALBEDO = vec3(0.028, 0.033, 0.046);
+		ALBEDO = mix(vec3(0.028, 0.033, 0.046), baked_col, use_baked_albedo);
 		METALLIC = 0.12;
 		ROUGHNESS = 0.56;
 		SPECULAR = 0.35;
@@ -125,7 +137,7 @@ void fragment() {
 		EMISSION = (sky_color * rim_fres * 0.10 + warm_track_bounce * side_bounce * 0.08) * fill_scale;
 	} else if (mid == 3) {
 		// Polished chrome hardware (exhausts, bumpers, twin-mill blowers, ladders, searchlights).
-		ALBEDO = vec3(0.88, 0.91, 0.96);
+		ALBEDO = mix(vec3(0.88, 0.91, 0.96), baked_col, use_baked_albedo * 0.5);
 		METALLIC = 0.96;
 		ROUGHNESS = 0.11;
 		SPECULAR = 0.85;
@@ -137,9 +149,9 @@ void fragment() {
 		// Deep tinted polycarbonate cabin & sunroof glass with sharp Fresnel sky reflection.
 		vec3 lut_tint = lookup_tint_lut(int(tidx_f));
 		vec3 glass_tint = mix(lut_tint, exact_window_tint, clamp(use_exact_window_tint, 0.0, 1.0));
-		ALBEDO = glass_tint * 0.65;
+		ALBEDO = mix(glass_tint * 0.65, baked_col, use_baked_albedo);
 		METALLIC = 0.08;
-		ROUGHNESS = 0.05;
+		ROUGHNESS = mix(0.05, 0.06, use_baked_albedo);
 		SPECULAR = 0.95;
 		CLEARCOAT = 1.0;
 		CLEARCOAT_ROUGHNESS = 0.03;
@@ -151,10 +163,16 @@ void fragment() {
 		float decal_gloss = 1.0;
 		float decal_satin = 0.0;
 		if (mid == 0) {
-			base_col = mix(COLOR.rgb, accent_col, l_mask.r);
-			base_col = mix(base_col, l_fixed, l_mask.g);
-			decal_satin = clamp(l_mask.b, 0.0, 1.0);
-			decal_gloss = mix(1.0, 0.82, decal_satin);
+			if (use_baked_albedo > 0.5) {
+				base_col = baked_col;
+				decal_satin = 0.0;
+				decal_gloss = 1.0;
+			} else {
+				base_col = mix(COLOR.rgb, accent_col, l_mask.r);
+				base_col = mix(base_col, l_fixed, l_mask.g);
+				decal_satin = clamp(l_mask.b, 0.0, 1.0);
+				decal_gloss = mix(1.0, 0.82, decal_satin);
+			}
 		}
 
 		// Local-space micro-flake sparkle gated by metallic + clearcoat + gloss (0 on matte finishes).
@@ -177,5 +195,34 @@ void fragment() {
 		vec3 paint_fill = base_col * (warm_track_bounce * side_bounce * 0.42 + sky_color * 0.10) * fill_scale
 			+ sky_color * (rim_fres * (0.12 + 0.14 * clearcoat_strength * decal_gloss) * fill_scale);
 		EMISSION = paint_fill + mix(base_col, vec3(1.0), 0.45) * (flake * 0.10 * max(0.15, sun_energy * 0.45));
+	}
+
+	if (strobe_w > 0.02) {
+		float s_phase = (use_baked_albedo > 0.5 || mid >= 7) ? v_accent_flags.r * 6.2831853 : 0.0;
+		float s_car_on = use_baked_albedo > 0.5 ? step(0.5, v_accent_flags.g) : 1.0;
+		float s_dbl = use_baked_albedo > 0.5 ? step(0.5, v_accent_flags.b) : 0.0;
+		float s_active = siren_lights_enabled * s_car_on;
+		float p_l = 0.0;
+		float p_r = 0.0;
+		if (s_dbl > 0.5) {
+			float p = smoothstep(0.02, 0.32, sin(visual_time * 16.0 + s_phase));
+			p_l = p;
+			p_r = p;
+		} else {
+			float s = sin(visual_time * 18.0 + s_phase);
+			p_l = smoothstep(-0.08, 0.22, s);
+			p_r = smoothstep(-0.08, 0.22, -s);
+		}
+		float e_l = s_active > 0.5 ? mix(siren_dim_energy, siren_peak_energy, p_l) : 0.14;
+		float e_r = s_active > 0.5 ? mix(siren_dim_energy, siren_peak_energy, p_r) : 0.14;
+		vec3 col_l = vec3(1.0, 0.014, 0.040);
+		vec3 col_r = vec3(0.013, 0.200, 1.0);
+		float sum_lr = max(0.001, strobe_l + strobe_r);
+		vec3 lens_col = (col_l * strobe_l + col_r * strobe_r) / sum_lr;
+		float lens_energy = (e_l * strobe_l + e_r * strobe_r) / sum_lr;
+		ALBEDO = mix(ALBEDO, lens_col * 0.45, strobe_w);
+		ROUGHNESS = mix(ROUGHNESS, 0.12, strobe_w);
+		CLEARCOAT = mix(CLEARCOAT, 0.85, strobe_w);
+		EMISSION = mix(EMISSION, lens_col * lens_energy, strobe_w);
 	}
 }

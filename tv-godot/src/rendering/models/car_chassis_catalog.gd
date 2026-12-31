@@ -11,12 +11,20 @@ class ChassisMeshes extends RefCounted:
 	var paint_mesh: ArrayMesh = null
 	var hardware_mesh: ArrayMesh = null
 	var sunroof_mesh: ArrayMesh = null
+	var baked_albedo_tex: Texture2D = null
+	var baked_strobe_tex: Texture2D = null
+	var has_integrated_strobes: bool = false
+	var wheel_mesh: ArrayMesh = null
+	var wheel_albedo_tex: Texture2D = null
 
 
 const GLB_CHASSIS_PATHS: Dictionary = {
 	"apollo-gt": "res://assets/models/apollo-gt.glb",
 	"phoenix-71": "res://assets/models/phoenix-71.glb",
 	"saba-v12": "res://assets/models/saba-v12.glb",
+	"apollo-police": "res://assets/models/apollo-police.glb",
+	"phoenix-police": "res://assets/models/phoenix-police.glb",
+	"saba-police": "res://assets/models/saba-police.glb",
 }
 
 static var _chassis_cache: Dictionary = {}
@@ -43,17 +51,32 @@ static func _ensure_chassis_builders() -> void:
 	}
 
 
+static func has_integrated_strobes(chassis_id: String) -> bool:
+	if _chassis_cache.has(chassis_id):
+		var cached := _chassis_cache[chassis_id] as ChassisMeshes
+		return cached != null and cached.has_integrated_strobes
+	if not GLB_CHASSIS_PATHS.has(chassis_id):
+		return false
+	var cm := get_or_build_chassis_meshes(chassis_id)
+	return cm != null and cm.has_integrated_strobes
+
+
 static func get_or_build_chassis_meshes(chassis_id: String) -> ChassisMeshes:
 	if _chassis_cache.has(chassis_id):
 		return _chassis_cache[chassis_id] as ChassisMeshes
 
 	if GLB_CHASSIS_PATHS.has(chassis_id):
-		var glb_mesh := GlbChassisLoader.load_chassis_mesh(str(GLB_CHASSIS_PATHS[chassis_id]))
-		if glb_mesh != null:
+		var asset := GlbChassisLoader.load_chassis_asset(str(GLB_CHASSIS_PATHS[chassis_id]))
+		if asset != null and asset.mesh != null:
 			var glb_cm := ChassisMeshes.new()
-			glb_cm.paint_mesh = glb_mesh
+			glb_cm.paint_mesh = asset.mesh
 			glb_cm.hardware_mesh = null
 			glb_cm.sunroof_mesh = null
+			glb_cm.baked_albedo_tex = asset.albedo_tex
+			glb_cm.baked_strobe_tex = asset.strobe_mask_tex
+			glb_cm.has_integrated_strobes = asset.has_integrated_strobes
+			glb_cm.wheel_mesh = asset.wheel_mesh
+			glb_cm.wheel_albedo_tex = asset.wheel_albedo_tex
 			_chassis_cache[chassis_id] = glb_cm
 			return glb_cm
 
