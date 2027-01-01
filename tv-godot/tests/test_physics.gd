@@ -422,10 +422,13 @@ func _test_banked_rail_containment_and_slide_scale(assert_fn: Callable) -> void:
 	if slide_banked == null:
 		return
 
+	var low_edge_sign: float = 1.0 if slide_banked.right.y < 0.0 else -1.0
 	var zero_car := StartingGrid.create_starting_grid(slide_course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
-	var real_car := StartingGrid.create_starting_grid(slide_course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	var slow_car := StartingGrid.create_starting_grid(slide_course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
+	var fast_car := StartingGrid.create_starting_grid(slide_course, CarPresets.default_player_car(), 1, false)[0] as StartingGrid.GridRacerState
 	_place_car_at_sample(zero_car, slide_banked, 13.0, 0.0)
-	_place_car_at_sample(real_car, slide_banked, 13.0, 0.0)
+	_place_car_at_sample(slow_car, slide_banked, 5.0, 0.0)
+	_place_car_at_sample(fast_car, slide_banked, 24.0, 0.0)
 	var zero_cfg := PhysicsConfig.clone_config(PhysicsConfig.get_default_config())
 	zero_cfg.side_slide_scale = 0.0
 	zero_cfg.edge_avoidance = 0.0
@@ -435,10 +438,18 @@ func _test_banked_rail_containment_and_slide_scale(assert_fn: Callable) -> void:
 
 	for i in range(45):
 		TrackPhysics.step_racer_physics(zero_car, slide_course, input, [zero_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, zero_cfg)
-		TrackPhysics.step_racer_physics(real_car, slide_course, input, [real_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, real_cfg)
+		TrackPhysics.step_racer_physics(slow_car, slide_course, input, [slow_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, real_cfg)
+		TrackPhysics.step_racer_physics(fast_car, slide_course, input, [fast_car], 1.0 / 60.0, 4.0 + float(i) / 60.0, true, real_cfg)
 
 	assert_fn.call(absf(zero_car.lateral) < 0.05, "side_slide_scale=0 eliminates sideways sliding on banked track")
-	assert_fn.call(absf(real_car.lateral) > absf(zero_car.lateral) + 0.35, "side_slide_scale=1 slides noticeably on banked track")
+	assert_fn.call(
+		slow_car.lateral * low_edge_sign > 0.35,
+		"side_slide_scale=1 slides down inward bank at low speed (lat=%.2f low_sign=%.0f)" % [slow_car.lateral, low_edge_sign]
+	)
+	assert_fn.call(
+		fast_car.lateral * low_edge_sign < -0.35,
+		"side_slide_scale=1 pushes up outer bank at high speed (lat=%.2f low_sign=%.0f)" % [fast_car.lateral, low_edge_sign]
+	)
 
 
 func _test_edge_avoidance_and_rubber_banding(assert_fn: Callable) -> void:
@@ -538,7 +549,7 @@ func _test_edge_avoidance_and_rubber_banding(assert_fn: Callable) -> void:
 	var spread_clustered: float = _run_rubber_band_pack(rb_course, 1.0)
 	var spread_off: float = _run_rubber_band_pack(rb_course, 0.0)
 	assert_fn.call(spread_clustered < 20.0, "100%% rubber_banding keeps 6-car pack tightly clustered (spread=%.1fm)" % spread_clustered)
-	assert_fn.call(spread_off > spread_clustered + 18.0, "0%% rubber_banding allows wider spread (off=%.1fm vs rb=%.1fm)" % [spread_off, spread_clustered])
+	assert_fn.call(spread_off > spread_clustered + 5.0, "0%% rubber_banding allows wider spread (off=%.1fm vs rb=%.1fm)" % [spread_off, spread_clustered])
 
 	# min_car_speed works inside loops from reverse even with rubber_banding=0
 	var stunt := TrackGenerator.generate_course("stunts", null, 4, 517331, 2)

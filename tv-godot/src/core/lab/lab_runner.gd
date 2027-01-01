@@ -115,10 +115,30 @@ func step_frame(frame_dt: float) -> int:
 	if not active or scenario == null or course == null or is_paused:
 		return 0
 	var scaled_dt: float = maxf(0.0, frame_dt) * clampf(time_scale, 0.1, 2.5)
+	if scenario.has_custom_physics():
+		var steps: int = fixed_step.advance(
+			scaled_dt,
+			Callable(self, &"_step_custom_sub_step"),
+			Callable(self, &"_capture_custom_prev_pose")
+		)
+		if steps > 0 and not fixed_step.skip_pose_capture:
+			FixedStep.snap_discontinuous_poses_into(fixed_step.prev_poses_buf, racers)
+		_record_steps(steps, fixed_step.fixed_dt)
+		return steps
 	_sync_sub_params()
 	var steps: int = sim_step.step_fixed(fixed_step, scaled_dt, _sub_params, fixed_step.prev_poses_buf)
 	_record_steps(steps, fixed_step.fixed_dt)
 	return steps
+
+
+func _capture_custom_prev_pose() -> void:
+	if not fixed_step.skip_pose_capture:
+		FixedStep.capture_racer_poses_into(racers, fixed_step.prev_poses_buf)
+
+
+func _step_custom_sub_step(sub_dt: float, step_idx: int, _total_steps: int) -> void:
+	if scenario != null and course != null:
+		scenario.step_custom_physics(racers, course, race_time + float(step_idx) * sub_dt, sub_dt, params)
 
 
 func step_fixed_ticks(count: int = 1) -> int:
@@ -126,12 +146,16 @@ func step_fixed_ticks(count: int = 1) -> int:
 		return 0
 	var dt: float = fixed_step.fixed_dt
 	var ran: int = 0
+	var use_custom: bool = scenario.has_custom_physics()
 	for _i in range(count):
-		_sync_sub_params()
-		_sub_params.sub_dt = dt
-		_sub_params.race_time = race_time
-		_sub_params.spatial_index = SimulationStep.step_simulation_sub_step(_sub_params)
-		sim_step.spatial_index = _sub_params.spatial_index
+		if use_custom:
+			scenario.step_custom_physics(racers, course, race_time, dt, params)
+		else:
+			_sync_sub_params()
+			_sub_params.sub_dt = dt
+			_sub_params.race_time = race_time
+			_sub_params.spatial_index = SimulationStep.step_simulation_sub_step(_sub_params)
+			sim_step.spatial_index = _sub_params.spatial_index
 		race_time += dt
 		ran += 1
 		scenario.on_tick(racers, course, race_time, dt, params)

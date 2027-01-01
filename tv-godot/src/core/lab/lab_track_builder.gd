@@ -128,19 +128,19 @@ static func _append_twisty_track(cfg: TrackGeometry.CourseBuildConfig, target_le
 	while placed < target_len - 48.0:
 		if idx % 3 == 0:
 			# Fast S-chicane
-			cfg.segments.append(TrackGeometry.SegmentDef.make_turn(18.0, 42.0 * dir_sign, -0.4, 24.0 * dir_sign))
-			cfg.segments.append(TrackGeometry.SegmentDef.make_turn(18.0, -42.0 * dir_sign, -0.4, -24.0 * dir_sign))
+			cfg.segments.append(TrackGeometry.SegmentDef.make_turn(18.0, 42.0 * dir_sign, -0.4, 24.0))
+			cfg.segments.append(TrackGeometry.SegmentDef.make_turn(18.0, -42.0 * dir_sign, -0.4, 24.0))
 			cfg.segments.append(TrackGeometry.SegmentDef.make_straight(26.0, 0.0))
 			placed += 52.0
 		elif idx % 3 == 1:
 			# Long sweeping banked corner
-			cfg.segments.append(TrackGeometry.SegmentDef.make_turn(28.0, 75.0 * dir_sign, -1.2, 32.0 * dir_sign))
+			cfg.segments.append(TrackGeometry.SegmentDef.make_turn(28.0, 75.0 * dir_sign, -1.2, 32.0))
 			cfg.segments.append(TrackGeometry.SegmentDef.make_straight(36.0, 0.0))
 			placed += 72.0
 			dir_sign = -dir_sign
 		else:
 			# Tighter hairpin-style bend + recovery straight
-			cfg.segments.append(TrackGeometry.SegmentDef.make_turn(15.5, 62.0 * dir_sign, -0.8, 34.0 * dir_sign))
+			cfg.segments.append(TrackGeometry.SegmentDef.make_turn(15.5, 62.0 * dir_sign, -0.8, 34.0))
 			cfg.segments.append(TrackGeometry.SegmentDef.make_straight(30.0, 0.0))
 			placed += 47.0
 			dir_sign = -dir_sign

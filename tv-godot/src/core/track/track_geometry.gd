@@ -246,7 +246,7 @@ class _SegmentDispatcher extends RefCounted:
 		const MIN_BANK_RAMP_M: float = 8.0
 		var ramp_frac: float = clampf(MIN_BANK_RAMP_M / arc_len, 0.22, 0.50)
 		var bank_len_scale: float = clampf((arc_len * 0.5) / MIN_BANK_RAMP_M, 0.0, 1.0)
-		var clamped_bank_deg: float = minf(seg.bank_deg, maxf(0.0, max_bank_deg))
+		var clamped_bank_deg: float = minf(absf(seg.bank_deg), maxf(0.0, max_bank_deg))
 		var max_bank: float = minf(deg_to_rad(clamped_bank_deg), max_safe_bank_rad) * bank_len_scale
 
 		var center_x: float = start_pos.x + turn_sign * right_x * effective_radius
@@ -275,13 +275,17 @@ class _SegmentDispatcher extends RefCounted:
 				bank_factor = TrackGeometry.smoothstep01((1.0 - u) / ramp_frac)
 
 			var bank: float = max_bank * bank_factor
+			# Match TrackCircuitBuilder & TrackRouter convention:
+			# right turn (turn_sign > 0) -> bank_angle < 0 (inner right edge lower),
+			# left turn (turn_sign < 0)  -> bank_angle > 0 (inner left edge lower).
+			var signed_bank: float = -turn_sign * bank
 			var base_right := Vector3(-sin(cur_yaw), 0.0, cos(cur_yaw))
 			var base_up := Vec3Math.safe_normalize(base_right.cross(tangent), Vector3.UP)
-			var banked_normal := TrackGeometry.rotate_around_axis(base_up, tangent, -turn_sign * bank)
+			var banked_normal := TrackGeometry.rotate_around_axis(base_up, tangent, -signed_bank)
 
 			TrackGeometry._push_sample(
 				cursor, samples, half_width, Vector3(x, y, z), tangent, banked_normal,
-				turn_sign * bank, false, false, 0.0
+				signed_bank, false, false, 0.0
 			)
 
 		var end_theta: float = start_radial_angle + turn_sign * abs_angle

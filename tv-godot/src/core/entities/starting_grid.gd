@@ -120,6 +120,12 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var slip_intensity: float = 0.0 # 0.0..1.0 derived from lateral velocity / cornering slip
 	var prev_slip_intensity: float = 0.0 # previous tick slip_intensity for zero-GC smoke onset detection
 	var wall_scrub_side: int = 0 # -1=left rail, 0=none, +1=right rail
+	# Real 4-wheel suspension travel offsets (meters relative to static mount Y; +up compression, -droop)
+	var has_wheel_suspension: bool = false
+	var wheel_offset_y_fl: float = 0.0
+	var wheel_offset_y_fr: float = 0.0
+	var wheel_offset_y_rl: float = 0.0
+	var wheel_offset_y_rr: float = 0.0
 
 	# F4 3-Tier Finale System state (zero-GC flat fields)
 	var crossed_finale: bool = false

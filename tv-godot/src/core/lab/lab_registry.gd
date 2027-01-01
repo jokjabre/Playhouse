@@ -14,6 +14,7 @@ static func _ensure_initialized() -> void:
 	_initialized = true
 	_factories = {
 		Pursuit1v1Scenario.ID: Callable(LabRegistry, &"_make_pursuit_1v1"),
+		PhysicsV2Scenario.ID: Callable(LabRegistry, &"_make_physics_v2"),
 	}
 
 
@@ -64,3 +65,7 @@ static func create(scenario_id: String) -> LabScenario:
 
 static func _make_pursuit_1v1() -> LabScenario:
 	return Pursuit1v1Scenario.new()
+
+
+static func _make_physics_v2() -> LabScenario:
+	return PhysicsV2Scenario.new()

@@ -95,6 +95,22 @@ func _run_sweep(cfg: Dictionary) -> int:
 
 
 func _format_summary_line(s: Dictionary) -> String:
+	if s.has("backend"):
+		return "backend=%s prog=%.1fm spd=%.1f..%.1f(avg %.1f) hits=%d wall=%d roll=%.1f° slip=%.1f° comp=%.3fm falls=%d stalls=%d nan=%d" % [
+			str(s.get("backend", "")),
+			float(s.get("max_s_progress", 0.0)),
+			float(s.get("min_speed", 0.0)),
+			float(s.get("max_speed", 0.0)),
+			float(s.get("avg_speed", 0.0)),
+			int(s.get("contacts", 0)),
+			int(s.get("wall_contacts", 0)),
+			float(s.get("max_roll_deg", 0.0)),
+			float(s.get("max_slip_deg", 0.0)),
+			float(s.get("max_comp_m", 0.0)),
+			int(s.get("falls", 0)),
+			int(s.get("stalls", 0)),
+			int(s.get("nans", 0)),
+		]
 	return "hits=%d maxImp=%.2f spins=%d falls=C:%d/E:%d ahead=%.1f%% wait=%.1f%% gap=%.1f..%.1f(avg %.1f) stalls=%d nan=%d" % [
 		int(s.get("contacts", 0)),
 		float(s.get("max_impact", 0.0)),

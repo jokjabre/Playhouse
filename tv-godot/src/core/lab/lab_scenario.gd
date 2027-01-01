@@ -54,6 +54,20 @@ func on_tick(
 	pass
 
 
+func has_custom_physics() -> bool:
+	return false
+
+
+func step_custom_physics(
+	_racers: Array,
+	_course: SimTypes.TrackCourseData,
+	_race_time: float,
+	_dt: float,
+	_params: Dictionary
+) -> bool:
+	return false
+
+
 func create_telemetry() -> RefCounted:
 	return null
 

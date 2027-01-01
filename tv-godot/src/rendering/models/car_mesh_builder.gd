@@ -98,9 +98,6 @@ var _racer_wheel_r_y: PackedFloat32Array = PackedFloat32Array()
 var _racer_body_y_offset: PackedFloat32Array = PackedFloat32Array()
 var _racer_body_pitch_offset: PackedFloat32Array = PackedFloat32Array()
 var _racer_visual_scale: PackedFloat32Array = PackedFloat32Array()
-var _susp_offsets: PackedFloat32Array = PackedFloat32Array()
-var _susp_pitch: PackedFloat32Array = PackedFloat32Array()
-var _susp_roll: PackedFloat32Array = PackedFloat32Array()
 var _wheel_spins: PackedFloat32Array = PackedFloat32Array()
 var _last_wheel_spins: PackedFloat32Array = PackedFloat32Array()
 
@@ -108,7 +105,6 @@ var _hidden_xf: Transform3D = Transform3D(Basis.from_scale(Vector3(0.0001, 0.000
 var _scratch_basis_curr: Basis = Basis.IDENTITY
 var _scratch_basis_prev: Basis = Basis.IDENTITY
 var _scratch_steer_basis: Basis = Basis.IDENTITY
-var _scratch_susp_basis: Basis = Basis.IDENTITY
 var _scratch_quat_curr: Quaternion = Quaternion.IDENTITY
 var _scratch_quat_prev: Quaternion = Quaternion.IDENTITY
 var _scratch_quat_interp: Quaternion = Quaternion.IDENTITY
@@ -669,8 +665,6 @@ func update_pack(
 		and interp_alpha < 0.999
 	)
 	var t: float = interp_alpha if use_interp else 1.0
-	var safe_dt: float = maxf(0.0, dt)
-	var susp_blend: float = 1.0 - exp(-14.0 * safe_dt) if safe_dt > 0.0 else 1.0
 
 	var wheel_mm := _wheels_mm.multimesh
 	var flame_mm := _flames_mm.multimesh
@@ -745,39 +739,18 @@ func update_pack(
 		_scratch_car_xf.origin = pos
 		_car_xforms[i] = _scratch_car_xf
 
-		var target_squat: float = -minf(
-			0.055,
-			maxf(0.0, r.g_force - 1.0) * 0.011 + (r.just_landed_impact * 0.065 if r.just_landed_impact > 0.08 else 0.0)
-		)
-		_susp_offsets[i] = lerpf(_susp_offsets[i], target_squat, susp_blend)
-
 		var is_monster: bool = _racer_is_monster[i] == 1
-		var is_tall: bool = is_monster or _racer_chassis[i] == "santa-camper"
 		var front_y: float = _racer_wheel_f_y[i]
 		var rear_y: float = _racer_wheel_r_y[i]
 		var h_flags: int = _slot_hidden[i]
 
-		# Dynamic suspension squat/dive (pitch) & cornering body roll (kept planted on wheels).
-		var target_pitch: float = 0.0
-		var target_roll: float = 0.0
-		if is_grounded:
-			var roll_mult: float = 1.45 if is_tall else 1.0
-			target_pitch = (
-				r.brake_intensity * 0.048
-				- r.throttle_intensity * 0.022
-				- (0.024 if r.draft_slingshot_timer > 0.0 else 0.0)
-				- (0.032 if r.booster_fx_timer > 0.05 else 0.0)
-			)
-			target_roll = clampf(-r.steer_visual_angle * 0.13 - r.lateral_vel * 0.010, -0.095, 0.095) * roll_mult
-		_susp_pitch[i] = lerpf(_susp_pitch[i], target_pitch, susp_blend)
-		_susp_roll[i] = lerpf(_susp_roll[i], target_roll, susp_blend)
-		var total_pitch: float = _susp_pitch[i] + _racer_body_pitch_offset[i]
-		if absf(total_pitch) > 0.0005 or absf(_susp_roll[i]) > 0.0005:
-			_scratch_susp_basis = Basis.from_euler(Vector3(total_pitch, 0.0, _susp_roll[i]), EULER_ORDER_YXZ)
-			_scratch_body_xf.basis = _scratch_car_xf.basis * _scratch_susp_basis
+		# Single source of truth: body transform follows pure physics pose + static chassis mount offset only.
+		var mount_pitch: float = _racer_body_pitch_offset[i]
+		if absf(mount_pitch) > 0.0005:
+			_scratch_body_xf.basis = _scratch_car_xf.basis * Basis.from_euler(Vector3(mount_pitch, 0.0, 0.0), EULER_ORDER_YXZ)
 		else:
 			_scratch_body_xf.basis = _scratch_car_xf.basis
-		_scratch_body_xf.origin = _scratch_car_xf * Vector3(0.0, _susp_offsets[i] + _racer_body_y_offset[i], 0.0)
+		_scratch_body_xf.origin = _scratch_car_xf * Vector3(0.0, _racer_body_y_offset[i], 0.0)
 		_body_xforms[i] = _scratch_body_xf
 
 		# Real continuous brake light intensity (quantized 0..10 to minimize instance-color uploads).
@@ -841,31 +814,36 @@ func update_pack(
 		var wb_idx: int = _racer_wheel_batch_idx[i]
 		var target_w_mm: MultiMesh = _chassis_batches[wb_idx].wheel_multimesh_inst.multimesh if wb_idx >= 0 else wheel_mm
 		var base_w: int = _racer_wheel_slot[i] * 4
-		var steer_ang: float = clampf(r.steer_visual_angle, -0.45, 0.45) if is_grounded else 0.0
+		var steer_ang: float = clampf(r.steer_visual_angle, -0.52, 0.52) if (r.has_wheel_suspension or is_grounded) else 0.0
 		if absf(steer_ang) > 0.002:
 			# Local +X is -r.right (left), +Z is forward -> positive right-turn steers around +Y by -steer_ang.
 			_scratch_steer_basis = car_b * Basis(Vector3.UP, -steer_ang)
 		else:
 			_scratch_steer_basis = car_b
 
+		var wy_fl: float = front_y + (r.wheel_offset_y_fl if r.has_wheel_suspension else 0.0)
+		var wy_fr: float = front_y + (r.wheel_offset_y_fr if r.has_wheel_suspension else 0.0)
+		var wy_rl: float = rear_y + (r.wheel_offset_y_rl if r.has_wheel_suspension else 0.0)
+		var wy_rr: float = rear_y + (r.wheel_offset_y_rr if r.has_wheel_suspension else 0.0)
+
 		# 0: Front-Left (+X)
 		_scratch_sub_xf.basis = _scale_basis_local(_scratch_steer_basis, Vector3(f_scale, f_scale, f_scale))
-		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(f_x, front_y, WHEEL_FRONT_Z)
+		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(f_x, wy_fl, WHEEL_FRONT_Z)
 		target_w_mm.set_instance_transform(base_w, _scratch_sub_xf)
 
 		# 1: Front-Right (-X, flipped around Y so rim face faces outward)
 		_scratch_sub_xf.basis = _scale_flipped_basis_local(_scratch_steer_basis, f_scale)
-		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(-f_x, front_y, WHEEL_FRONT_Z)
+		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(-f_x, wy_fr, WHEEL_FRONT_Z)
 		target_w_mm.set_instance_transform(base_w + 1, _scratch_sub_xf)
 
 		# 2: Rear-Left (+X)
 		_scratch_sub_xf.basis = _scale_basis_local(car_b, Vector3(r_scale, r_scale, r_scale))
-		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(r_x, rear_y, WHEEL_REAR_Z)
+		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(r_x, wy_rl, WHEEL_REAR_Z)
 		target_w_mm.set_instance_transform(base_w + 2, _scratch_sub_xf)
 
 		# 3: Rear-Right (-X)
 		_scratch_sub_xf.basis = _scale_flipped_basis_local(car_b, r_scale)
-		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(-r_x, rear_y, WHEEL_REAR_Z)
+		_scratch_sub_xf.origin = _scratch_car_xf * Vector3(-r_x, wy_rr, WHEEL_REAR_Z)
 		target_w_mm.set_instance_transform(base_w + 3, _scratch_sub_xf)
 
 		if absf(w_spin - _last_wheel_spins[i]) > 0.002:
@@ -988,9 +966,6 @@ func _allocate_frame_buffers(count: int) -> void:
 	_racer_body_y_offset.resize(count)
 	_racer_body_pitch_offset.resize(count)
 	_racer_visual_scale.resize(count)
-	_susp_offsets.resize(count)
-	_susp_pitch.resize(count)
-	_susp_roll.resize(count)
 	_wheel_spins.resize(count)
 	_last_wheel_spins.resize(count)
 	for i in range(count):
@@ -1015,9 +990,6 @@ func _allocate_frame_buffers(count: int) -> void:
 		_racer_body_y_offset[i] = 0.0
 		_racer_body_pitch_offset[i] = 0.0
 		_racer_visual_scale[i] = 1.0
-		_susp_offsets[i] = 0.0
-		_susp_pitch[i] = 0.0
-		_susp_roll[i] = 0.0
 		_wheel_spins[i] = 0.0
 		_last_wheel_spins[i] = -999.0
 
