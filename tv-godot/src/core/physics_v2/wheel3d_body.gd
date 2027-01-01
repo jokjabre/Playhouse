@@ -181,6 +181,12 @@ var oil_fx_timer: float = 0.0
 var oil_fx_cooldown: float = 0.0
 var just_oil_slipped: float = 0.0
 
+# Production lifecycle coordination (owned by Wheel3DSimRunner; untouched in Lab)
+var external_active: bool = true
+var water_flow_boost: float = 0.0
+var prev_lap_tracked: int = 0
+var course_override: SimTypes.TrackCourseData = null
+
 
 func init_from_racer(r: StartingGrid.GridRacerState, cfg: Wheel3DConfig) -> void:
 	chassis_id = r.customization.chassis if (r != null and r.customization != null) else "apex-proto"

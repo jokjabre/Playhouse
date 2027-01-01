@@ -52,9 +52,10 @@ func drive_all(
 	for i in range(n):
 		var body: Wheel3DBody = bodies[i]
 		var r := racers[i] as StartingGrid.GridRacerState
-		if body == null or r == null or body.eliminated or body.respawning:
+		if body == null or r == null or body.eliminated or body.respawning or not body.external_active:
 			continue
-		_drive_one(i, body, r, bodies, racers, course, cfg, race_time, dt)
+		var body_course: SimTypes.TrackCourseData = body.course_override if body.course_override != null else course
+		_drive_one(i, body, r, bodies, racers, body_course, cfg, race_time, dt)
 
 
 func _drive_one(
@@ -144,6 +145,13 @@ func _drive_one(
 		elif rear_near_wall:
 			body.reverse_recovery_timer = 0.0
 			body.ai_fwd_escape_timer = 0.58
+			body.ai_fwd_escape_steer = _compute_forward_escape_steer(b, _smp_near, lat_from_center)
+			return
+		elif body.reverse_recovery_timer <= 0.0 and heading_dot <= 0.35:
+			# Chain reverse leg into forward leg so a 3-point turn finishes facing forward
+			# instead of letting cruise steering undo the rotation in the opposite direction.
+			body.reverse_recovery_timer = 0.0
+			body.ai_fwd_escape_timer = 0.72
 			body.ai_fwd_escape_steer = _compute_forward_escape_steer(b, _smp_near, lat_from_center)
 			return
 		else:
@@ -742,7 +750,7 @@ func _compute_pack_skill_delta(
 		if j == idx:
 			continue
 		var ob: Wheel3DBody = bodies[j]
-		if ob == null or ob.eliminated or ob.respawning:
+		if ob == null or ob.eliminated or ob.respawning or not ob.external_active:
 			continue
 		if Wheel3DRoles.canonicalize_role(ob.role_id) == Wheel3DRoles.ROLE_PURSUER:
 			continue

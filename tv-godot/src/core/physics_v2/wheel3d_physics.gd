@@ -16,6 +16,8 @@ const MIN_GRAV_REF: float = 4.0
 
 var bodies: Array[Wheel3DBody] = []
 var config: Wheel3DConfig = Wheel3DConfig.new()
+## When true, Wheel3DSimRunner owns OOB/ocean splashdown, respawns, finale handoffs, and waiting cars.
+var external_lifecycle: bool = false
 
 # Telemetry counters (read by Scenario Lab)
 var total_car_contacts: int = 0
@@ -69,7 +71,8 @@ func init_bodies(racers: Array, cfg: Wheel3DConfig) -> void:
 		b.init_from_racer(r, config)
 		if r != null:
 			b.eliminated = r.eliminated
-			b.sync_to_racer(r, null)
+			if not external_lifecycle:
+				b.sync_to_racer(r, null)
 		bodies.append(b)
 		_forces.append(Vector3.ZERO)
 		_torques.append(Vector3.ZERO)
@@ -109,6 +112,8 @@ func step(
 
 	# Decay per-frame transient impact indicators once per outer step
 	for body in bodies:
+		if external_lifecycle and not body.external_active:
+			continue
 		body.wall_hit_intensity = maxf(0.0, body.wall_hit_intensity - dt * 5.0)
 		body.landing_impact = maxf(0.0, body.landing_impact - dt * 4.5)
 		body.car_hit_impact = maxf(0.0, body.car_hit_impact - dt * 4.5)
@@ -139,11 +144,14 @@ func step(
 	var count: int = mini(bodies.size(), racers.size())
 	for i in range(count):
 		var body: Wheel3DBody = bodies[i]
+		if external_lifecycle and not body.external_active:
+			continue
 		var r := racers[i] as StartingGrid.GridRacerState
+		var b_course: SimTypes.TrackCourseData = body.course_override if body.course_override != null else course
 		if _has_nan(body):
 			total_nans += 1
-			_respawn_body(body, r, course)
-		body.sync_to_racer(r, course)
+			_respawn_body(body, r, b_course)
+		body.sync_to_racer(r, b_course)
 		var slip_deg: float = rad_to_deg(body.peak_slip_rad)
 		var roll_deg: float = absf(rad_to_deg(body.body_roll_rad))
 		if slip_deg > max_peak_slip_deg:
@@ -163,7 +171,7 @@ func _step_single(
 	for i in range(n):
 		var body: Wheel3DBody = bodies[i]
 		body.sync_config_cache(config)
-		if body.eliminated:
+		if body.eliminated or (external_lifecycle and not body.external_active):
 			_forces[i] = Vector3.ZERO
 			_torques[i] = Vector3.ZERO
 			continue
@@ -171,10 +179,11 @@ func _step_single(
 			_update_respawn(body, racers[i] as StartingGrid.GridRacerState, course, dt)
 			continue
 
+		var body_course: SimTypes.TrackCourseData = body.course_override if body.course_override != null else course
 		var b := body.get_basis()
 		_bases[i] = b
 		body.prev_vel = body.vel
-		var on_track: bool = Wheel3DTrackQuery.update_body_track_coords(course, body, _q_scratch)
+		var on_track: bool = Wheel3DTrackQuery.update_body_track_coords(body_course, body, _q_scratch)
 		_body_on_track[i] = 1 if on_track else 0
 		if on_track:
 			TrackGeometry.copy_sample_into(_q_scratch.sample, _body_samples[i])
@@ -206,14 +215,18 @@ func _step_single(
 		body.steer_visual_rad = lerpf(body.steer_visual_rad, target_steer_rad, clampf(dt * 14.0, 0.0, 1.0))
 
 		# 4-wheel suspension rays + Pacejka-lite tire forces
-		var wheel_res := _evaluate_four_wheels(body, b, course, dt, _body_samples[i], on_track)
+		var wheel_res := _evaluate_four_wheels(body, b, body_course, dt, _body_samples[i], on_track)
 		net_f += wheel_res[0]
 		net_tau += wheel_res[1]
 
+		# Gentle rushing water current on water-chute tracks (honest forward force, zero suction)
+		if body_course.track_type_id == "water-chute" and body.grounded_wheels > 0 and on_track:
+			net_f += _body_samples[i].tangent * (body.mass * 3.4)
+
 		# Booster pad hazard (honest forward force through CoM, zero speed teleport)
-		if body.grounded_wheels >= 2 and body.booster_pad_cooldown <= 0.0 and not course.hazards.is_empty():
+		if body.grounded_wheels >= 2 and body.booster_pad_cooldown <= 0.0 and not body_course.hazards.is_empty():
 			var flat_lat: float = body.track_lateral * maxf(0.55, cos(_body_rail_geos[i].bank_angle))
-			var pad_str: float = Wheel3DTrackQuery.query_booster_pad_at(course, body.track_s, flat_lat)
+			var pad_str: float = Wheel3DTrackQuery.query_booster_pad_at(body_course, body.track_s, flat_lat)
 			if pad_str > 0.0:
 				body.pad_boost_timer = 0.55
 				body.pad_boost_strength = pad_str
@@ -242,7 +255,7 @@ func _step_single(
 	# Semi-implicit Euler integration (forces & torques -> vel & ang_vel)
 	for i in range(n):
 		var body: Wheel3DBody = bodies[i]
-		if body.eliminated or body.respawning:
+		if body.eliminated or body.respawning or (external_lifecycle and not body.external_active):
 			continue
 		var b: Basis = _bases[i]
 		var acc: Vector3 = _forces[i] * body.inv_mass
@@ -285,28 +298,30 @@ func _step_single(
 	# 8-corner chassis-vs-deck and chassis-vs-rail rigid-body impulses
 	for i in range(n):
 		var body: Wheel3DBody = bodies[i]
-		if body.eliminated or body.respawning or _body_on_track[i] == 0:
+		if body.eliminated or body.respawning or _body_on_track[i] == 0 or (external_lifecycle and not body.external_active):
 			continue
-		_resolve_chassis_track_collisions(body, _bases[i], course, _body_samples[i], _body_rail_geos[i])
+		var body_course: SimTypes.TrackCourseData = body.course_override if body.course_override != null else course
+		_resolve_chassis_track_collisions(body, _bases[i], body_course, _body_samples[i], _body_rail_geos[i])
 
 	# Symmetric pairwise 3D OBB car-to-car impulses
 	for i in range(n):
 		var a: Wheel3DBody = bodies[i]
-		if a.eliminated or a.respawning:
+		if a.eliminated or a.respawning or (external_lifecycle and not a.external_active):
 			continue
 		for j in range(i + 1, n):
 			var bb: Wheel3DBody = bodies[j]
-			if bb.eliminated or bb.respawning:
+			if bb.eliminated or bb.respawning or (external_lifecycle and not bb.external_active):
 				continue
 			_resolve_car_pair_collision(i, a, _bases[i], j, bb, _bases[j])
 
-	# OOB / ocean check & sprint end wrap/respawn
-	for i in range(n):
-		var body: Wheel3DBody = bodies[i]
-		if body.eliminated or body.respawning:
-			continue
-		var r := racers[i] as StartingGrid.GridRacerState
-		_check_out_of_bounds(body, r, course, dt)
+	# OOB / ocean check & sprint end wrap/respawn (skipped when Wheel3DSimRunner owns lifecycle)
+	if not external_lifecycle:
+		for i in range(n):
+			var body: Wheel3DBody = bodies[i]
+			if body.eliminated or body.respawning:
+				continue
+			var r := racers[i] as StartingGrid.GridRacerState
+			_check_out_of_bounds(body, r, course, dt)
 
 
 func _evaluate_four_wheels(

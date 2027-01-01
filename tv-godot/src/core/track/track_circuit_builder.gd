@@ -866,19 +866,31 @@ static func _rotate_stations_for_finale_exit(
 	var m: int = stations.size()
 	var best_idx: int = 0
 	var best_score: float = -INF
-	for i in range(m):
-		var p := stations[i]
-		var next_p := stations[(i + 1) % m]
-		var seg_dir := Vec3Math.safe_normalize(next_p - p, Vector3.RIGHT)
-		var to_goal := goal_pos - p
-		var dist := to_goal.length()
-		if dist < 6.0:
-			continue
-		var dir := to_goal / dist
-		var score: float = seg_dir.dot(dir) * 2.0 + dir.dot(goal_fwd) * 0.65 - dist * 0.025
-		if score > best_score:
-			best_score = score
-			best_idx = i
+	var best_rev: bool = false
+	for rev in [false, true]:
+		var tie_pen: float = 0.35 if rev else 0.0
+		for i in range(m):
+			var p := stations[i]
+			var next_p := stations[(i - 1 + m) % m] if rev else stations[(i + 1) % m]
+			var seg_dir := Vec3Math.safe_normalize(next_p - p, Vector3.RIGHT)
+			var to_goal := goal_pos - p
+			var dist := to_goal.length()
+			if dist < 6.0:
+				continue
+			var dir := to_goal / dist
+			var seg_xz := Vec3Math.safe_normalize(Vector3(seg_dir.x, 0.0, seg_dir.z), Vector3.RIGHT)
+			var goal_xz := Vec3Math.safe_normalize(Vector3(goal_fwd.x, 0.0, goal_fwd.z), Vector3.RIGHT)
+			var hdot: float = seg_xz.dot(goal_xz)
+			var rev_pen: float = maxf(0.0, -hdot) * 1.4 if dist < 28.0 else maxf(0.0, -hdot) * 0.4
+			var score: float = seg_dir.dot(dir) * 2.0 + dir.dot(goal_fwd) * 1.15 - dist * 0.025 - rev_pen - tie_pen
+			if score > best_score:
+				best_score = score
+				best_idx = i
+				best_rev = rev
+
+	if best_rev:
+		stations.reverse()
+		best_idx = (m - 1) - best_idx
 
 	var start_idx: int = (best_idx - 1 + m) % m
 	if start_idx == 0:
@@ -1278,9 +1290,17 @@ static func _attach_finale_spur(
 			var dir := to_goal / dist
 			var align: float = smp.tangent.dot(dir)
 			var goal_align: float = dir.dot(goal_fwd)
+			var branch_fwd_xz := Vector2(smp.tangent.x, smp.tangent.z).normalized()
+			var goal_fwd_xz := Vector2(goal_fwd.x, goal_fwd.z).normalized()
+			var heading_dot: float = branch_fwd_xz.dot(goal_fwd_xz)
 			var short_pen: float = 1.5 if dist < 9.0 else 0.0
+			var reversal_pen: float = 0.0
+			if heading_dot < 0.0 and dist < 24.0:
+				reversal_pen = (0.0 - heading_dot) * (24.0 - dist) * 0.45
+			elif heading_dot < -0.35:
+				reversal_pen = (-0.35 - heading_dot) * 2.5
 			var late_pen: float = maxf(0.0, smp.s - 28.0) * 0.018
-			var score: float = align * 2.0 + goal_align * 0.65 - dist * 0.02 - short_pen - late_pen
+			var score: float = align * 2.0 + goal_align * 1.15 - dist * 0.02 - short_pen - reversal_pen - late_pen
 			if score > best_score:
 				best_score = score
 				branch_idx = i

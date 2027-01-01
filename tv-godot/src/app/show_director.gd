@@ -51,6 +51,7 @@ var _user_packs_provider: Callable = Callable()
 
 var fixed_step: FixedStep = FixedStep.new()
 var sim_step: SimulationStep = SimulationStep.new()
+var sim_v2: Wheel3DSimRunner = Wheel3DSimRunner.new()
 var camera_director: CameraDirector = CameraDirector.new()
 var camera_modes: CameraModes = CameraModes.new()
 var camera_pose: CameraModes.CameraPose = CameraModes.CameraPose.new()
@@ -594,6 +595,9 @@ func reset_round(new_seed: Variant = null) -> void:
 	sim_step.reset_ai_cache()
 	sim_step.ensure_capacity(racers.size())
 	sim_step.clear_events(racers.size())
+	var init_ev_id: String = active_resolved_envelope.event_id if active_resolved_envelope != null else (active_scene.event_id if active_scene != null else "")
+	var init_ev_meta: SceneCatalogLoader.EventMeta = scene_catalog.get_event(init_ev_id) if (scene_catalog != null and not init_ev_id.is_empty()) else null
+	sim_v2.reset_round(racers, course, active_scene, current_seed, resolve_pack_catch_up(active_scene, init_ev_meta))
 	FixedStep.capture_racer_poses_into(racers, fixed_step.prev_poses_buf)
 	_cam_interp.prev_poses = fixed_step.prev_poses_buf.data
 	_cam_interp.interp_alpha = 1.0
@@ -2336,10 +2340,11 @@ func _step_active_simulation(frame_dt: float) -> void:
 	var sim_dt := SimulationStep.compute_sim_dt(frame_dt, active_scene.sim_speed)
 	_sync_sub_step_params()
 
-	var steps := sim_step.step_fixed(
+	var steps := sim_v2.step_fixed(
 		fixed_step,
 		sim_dt,
 		_sub_step_params,
+		sim_step.state_buffer,
 		fixed_step.prev_poses_buf
 	)
 	race_time += float(steps) * fixed_step.fixed_dt

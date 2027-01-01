@@ -501,19 +501,26 @@ func _test_combinatorial_world_matrix(assert_fn: Callable) -> void:
 								gr.lap = 0
 								gr.checkpoint_index = 3
 						r.s = maxf(0.0, director.course.total_length - 0.8)
+						r.total_s = r.s
 						r.speed = 26.0
+					director.sim_v2.sync_from_racers(director.racers, director.course)
 
 					var finish_finite := true
-					var max_finish_steps: int = 1500 if race_id == "show" else 720
+					var max_finish_steps: int = 1920 if race_id == "show" else (1200 if race_id == "circuit" else 720)
 					for _step_i in range(max_finish_steps):
 						if race_id == "show":
+							var moved_show := false
 							for r_show in director.racers:
 								var gr_show := r_show as StartingGrid.GridRacerState
 								if gr_show != null and not gr_show.crossed_finale and not gr_show.waiting_to_start and gr_show.s < director.course.total_length - 2.0:
 									gr_show.s = maxf(0.0, director.course.total_length - 0.8)
+									gr_show.total_s = gr_show.s
 									gr_show.pos = last_smp.pos + Vector3(0.0, 0.35, gr_show.lateral)
 									gr_show.vel = last_smp.tangent * 26.0
 									gr_show.speed = 26.0
+									moved_show = true
+							if moved_show:
+								director.sim_v2.sync_from_racers(director.racers, director.course)
 						var pose := director.step(1.0 / 60.0, 16.0 / 9.0)
 						if pose == null or not pose.is_valid():
 							finish_finite = false

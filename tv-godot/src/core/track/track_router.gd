@@ -480,8 +480,11 @@ static func _pick_best_ring_tier(
 	tiers: Array[float],
 	ring_corners_xz: Array[Vector2],
 	half_width: float,
-	prev_tier_y: float
+	prev_tier_y: float,
+	ref_y: float = NAN,
+	approach_y: float = NAN
 ) -> float:
+	const MAX_DRIVABLE_RISE_M: float = 10.0
 	var best_y: float = tiers[0]
 	var best_score: float = -1000.0
 	for tier_idx in range(tiers.size()):
@@ -492,7 +495,16 @@ static func _pick_best_ring_tier(
 				clear_count += 1
 		var dz_sep: float = absf(ty - prev_tier_y)
 		var sep_bonus: float = 2.0 if (prev_tier_y < -1e4 or dz_sep >= SELF_CROSS_MIN_DZ_M) else -4.0
-		var score: float = float(clear_count) * 3.0 + sep_bonus - float(tier_idx) * 0.15
+		var slope_penalty: float = 0.0
+		if not is_nan(ref_y):
+			var rise_from_ref: float = absf(ty - ref_y)
+			if rise_from_ref > MAX_DRIVABLE_RISE_M:
+				slope_penalty += (rise_from_ref - MAX_DRIVABLE_RISE_M) * 0.85
+		if not is_nan(approach_y):
+			var rise_to_end: float = absf(ty - approach_y)
+			if rise_to_end > MAX_DRIVABLE_RISE_M * 1.4:
+				slope_penalty += (rise_to_end - MAX_DRIVABLE_RISE_M * 1.4) * 0.45
+		var score: float = float(clear_count) * 3.0 + sep_bonus - slope_penalty - float(tier_idx) * 0.15
 		if score > best_score:
 			best_score = score
 			best_y = ty
@@ -560,7 +572,15 @@ static func _append_multipass_length_loops(
 		if winding < 0.0:
 			base_corners.reverse()
 
-		var tier_y: float = _pick_best_ring_tier(bp, tiers, base_corners, half_width, prev_tier_y)
+		var tier_y: float = _pick_best_ring_tier(
+			bp,
+			tiers,
+			base_corners,
+			half_width,
+			prev_tier_y,
+			current_pose.pos.y,
+			approach_pose.pos.y
+		)
 		# Pick the starting corner closest to current_pose so entering the loop flows forward.
 		var start_corner_idx: int = 0
 		var best_dist_sq: float = INF

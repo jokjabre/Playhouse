@@ -99,6 +99,11 @@ func process_simulation_events(
 			_tire_smoke_cooldowns[i] = maxf(0.0, _tire_smoke_cooldowns[i] - dt)
 		if _slipstream_cooldowns[i] > 0.0:
 			_slipstream_cooldowns[i] = maxf(0.0, _slipstream_cooldowns[i] - dt)
+		if r.just_self_righted > 0.1:
+			var sr_int: float = clampf(r.just_self_righted, 0.5, 1.2)
+			r.just_self_righted = 0.0
+			if particle_pool != null:
+				particle_pool.emit_self_right_pulse(r.pos, r.forward, r.right, r.up, r.vel, sr_int)
 		if r.sweeper_hit_fx > 0.1:
 			var hit_int: float = r.sweeper_hit_fx
 			var hit_dir: float = r.sweeper_hit_dir
