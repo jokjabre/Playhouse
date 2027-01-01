@@ -25,7 +25,7 @@ var drag_scale: float = 1.0
 var wall_restitution: float = 0.25
 var wall_friction: float = 0.18
 var deck_restitution: float = 0.12
-var deck_friction: float = 0.48
+var deck_friction: float = 0.20
 var car_restitution: float = 0.32
 var car_friction: float = 0.24
 

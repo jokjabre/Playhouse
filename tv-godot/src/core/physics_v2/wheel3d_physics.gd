@@ -102,6 +102,7 @@ func step(
 		body.landing_impact = maxf(0.0, body.landing_impact - dt * 4.5)
 		body.car_hit_impact = maxf(0.0, body.car_hit_impact - dt * 4.5)
 		body.just_self_righted = maxf(0.0, body.just_self_righted - dt * 3.0)
+		body.just_respawned = false
 		body.contact_count_frame = 0
 		body.max_compression_frame = 0.0
 		if body.wall_hit_intensity <= 0.02:
@@ -717,6 +718,7 @@ func _wrap_to_track_start(
 	body.reset_to_pose(deck_pos, _respawn_sample.tangent, _respawn_sample.normal, _respawn_sample.tangent * saved_spd, wrap_s, lat)
 	body.total_s = saved_total_s
 	body.lap = saved_lap
+	body.just_respawned = true
 	if r != null:
 		r.just_respawned = true
 
@@ -749,6 +751,7 @@ func _respawn_body(
 	body.reset_to_pose(deck_pos, _respawn_sample.tangent, _respawn_sample.normal, _respawn_sample.tangent * 8.0, target_s, lat)
 	body.total_s = saved_total_s
 	body.lap = saved_lap
+	body.just_respawned = true
 	if r != null:
 		r.just_respawned = true
 

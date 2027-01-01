@@ -1220,8 +1220,8 @@ static func _apply_periodic_banking(
 		banks[i] = clampf(-samples[i].curvature_lateral * bank_gain, -max_bank, max_bank)
 
 	# Multi-pass periodic binomial smoothing keeps cross-track banking transitions C2-smooth
-	# so outer lanes never step or jolt cars across inflection points or bank clamps.
-	for _pass in range(12):
+	# so outer/inner lanes never step or launch cars across inflection points or bank clamps.
+	for _pass in range(28):
 		for i in range(ring_n):
 			var prev_b: float = banks[(i - 1 + ring_n) % ring_n]
 			var curr_b: float = banks[i]

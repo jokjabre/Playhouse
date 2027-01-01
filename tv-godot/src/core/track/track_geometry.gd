@@ -242,10 +242,11 @@ class _SegmentDispatcher extends RefCounted:
 		var steps: int = maxi(18, int(ceil(arc_len / 0.6)))
 		var dy: float = seg.delta_y
 		var max_safe_bank_rad: float = atan(1.65 / maxf(1.4, half_width))
-		# Ensure short turns don't slam wide decks into steep vertical bank kinks.
-		const MIN_BANK_RAMP_M: float = 8.0
-		var ramp_frac: float = clampf(MIN_BANK_RAMP_M / arc_len, 0.22, 0.50)
-		var bank_len_scale: float = clampf((arc_len * 0.5) / MIN_BANK_RAMP_M, 0.0, 1.0)
+		# Scale bank ramp distance with deck half-width so inner-edge vertical drop
+		# acceleration stays well below gravity at racing speed (prevents launches).
+		var min_bank_ramp_m: float = maxf(12.0, half_width * 4.2)
+		var ramp_frac: float = clampf(min_bank_ramp_m / arc_len, 0.25, 0.50)
+		var bank_len_scale: float = clampf((arc_len * 0.5) / min_bank_ramp_m, 0.0, 1.0)
 		var clamped_bank_deg: float = minf(absf(seg.bank_deg), maxf(0.0, max_bank_deg))
 		var max_bank: float = minf(deg_to_rad(clamped_bank_deg), max_safe_bank_rad) * bank_len_scale
 
@@ -270,9 +271,9 @@ class _SegmentDispatcher extends RefCounted:
 
 			var bank_factor: float = 1.0
 			if u < ramp_frac:
-				bank_factor = TrackGeometry.smoothstep01(u / ramp_frac)
+				bank_factor = TrackGeometry.smootherstep01(u / ramp_frac)
 			elif u > 1.0 - ramp_frac:
-				bank_factor = TrackGeometry.smoothstep01((1.0 - u) / ramp_frac)
+				bank_factor = TrackGeometry.smootherstep01((1.0 - u) / ramp_frac)
 
 			var bank: float = max_bank * bank_factor
 			# Match TrackCircuitBuilder & TrackRouter convention:
@@ -551,6 +552,72 @@ static func smoothstep_deriv(t: float) -> float:
 	return 6.0 * x * (1.0 - x)
 
 
+## Quintic C2 smoothstep (zero first and second derivatives at endpoints) to avoid
+## vertical acceleration kinks on wide banked-deck transitions.
+static func smootherstep01(t: float) -> float:
+	var x: float = clampf(t, 0.0, 1.0)
+	return x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
+
+
+## Applies C2 binomial smoothing to sample bank angles across segment seams
+## (skipping loops and gaps) and rebuilds sample normals/rights from the smoothed bank.
+static func smooth_bank_angles(
+	samples: Array[SimTypes.TrackSampleData],
+	is_closed_loop: bool = false,
+	passes: int = 32
+) -> void:
+	var n: int = samples.size()
+	if n < 3 or passes <= 0:
+		return
+	var has_dup_seam: bool = is_closed_loop and samples[0].pos.distance_squared_to(samples[n - 1].pos) < 0.09
+	var ring_n: int = (n - 1) if has_dup_seam else n
+	if ring_n < 3:
+		return
+	var has_bank: bool = false
+	var banks := PackedFloat32Array()
+	var scratch := PackedFloat32Array()
+	banks.resize(ring_n)
+	scratch.resize(ring_n)
+	for i in range(ring_n):
+		var b: float = samples[i].bank_angle
+		banks[i] = b
+		if absf(b) > 1e-4:
+			has_bank = true
+	if not has_bank:
+		return
+
+	for _p in range(passes):
+		for i in range(ring_n):
+			var cur := samples[i]
+			if cur.is_gap or cur.is_loop:
+				scratch[i] = 0.0
+				continue
+			var prev_i: int = (i - 1 + ring_n) % ring_n if is_closed_loop else maxi(0, i - 1)
+			var next_i: int = (i + 1) % ring_n if is_closed_loop else mini(ring_n - 1, i + 1)
+			var prev_b: float = banks[i] if (samples[prev_i].is_gap or samples[prev_i].is_loop) else banks[prev_i]
+			var next_b: float = banks[i] if (samples[next_i].is_gap or samples[next_i].is_loop) else banks[next_i]
+			scratch[i] = prev_b * 0.25 + banks[i] * 0.5 + next_b * 0.25
+		for i in range(ring_n):
+			banks[i] = scratch[i]
+
+	for i in range(n):
+		var smp := samples[i]
+		if smp.is_gap or smp.is_loop:
+			continue
+		var bank: float = banks[0] if (has_dup_seam and i == n - 1) else banks[i % ring_n]
+		if absf(bank) <= 1e-4:
+			bank = 0.0
+		smp.bank_angle = bank
+		var flat_right := Vec3Math.safe_normalize(Vector3(-smp.tangent.z, 0.0, smp.tangent.x), Vector3.RIGHT)
+		var base_up := Vec3Math.safe_normalize(flat_right.cross(smp.tangent), Vector3.UP)
+		if bank != 0.0:
+			smp.normal = rotate_around_axis(base_up, smp.tangent, -bank)
+			smp.right = Vec3Math.safe_normalize(smp.tangent.cross(smp.normal), Vector3.RIGHT)
+		else:
+			smp.normal = base_up
+			smp.right = flat_right
+
+
 static func rotate_around_axis(v: Vector3, axis: Vector3, angle: float) -> Vector3:
 	var c: float = cos(angle)
 	var s: float = sin(angle)
@@ -800,6 +867,7 @@ static func build_course_from_segments(cfg: CourseBuildConfig) -> CourseData:
 	for lp in course.loops:
 		lp.center.y += shift_y
 
+	smooth_bank_angles(course.samples, false, 48)
 	recompute_curvatures(course.samples, 0)
 
 	var total_len: float = course.samples[course.samples.size() - 1].s

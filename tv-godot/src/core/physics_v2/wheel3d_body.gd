@@ -102,6 +102,7 @@ var track_lat_vel: float = 0.0
 var last_safe_s: float = 12.0
 var out_of_bounds: bool = false
 var respawning: bool = false
+var just_respawned: bool = false
 var respawn_timer: float = 0.0
 var eliminated: bool = false
 var grounded_wheels: int = 0
@@ -297,6 +298,7 @@ func sync_to_racer(r: StartingGrid.GridRacerState, course: SimTypes.TrackCourseD
 	r.air_time = air_time
 	r.in_ocean = out_of_bounds
 	r.respawning = respawning
+	r.just_respawned = just_respawned
 	r.hidden_for_respawn = respawning
 	r.eliminated = eliminated
 	r.waiting_to_start = false
