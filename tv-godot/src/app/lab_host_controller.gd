@@ -299,10 +299,12 @@ func _compute_broadcast_pose(clamped_dt: float) -> CameraModes.CameraPose:
 
 	var desired_look: Vector3 = _broadcast_last_valid_look
 	if primary != null and not _is_racer_unavailable(primary):
-		var solo_look: Vector3 = primary.pos
+		var p_pos: Vector3 = _get_interp_racer_pos(runner.racers.find(primary), primary)
+		var solo_look: Vector3 = p_pos
 		if secondary != null and _broadcast_pair_weight > 0.001:
-			var pair_mid: Vector3 = (primary.pos + secondary.pos) * 0.5
-			pair_mid.y = clampf(pair_mid.y, primary.pos.y - 1.5, primary.pos.y + 1.5)
+			var s_pos: Vector3 = _get_interp_racer_pos(runner.racers.find(secondary), secondary)
+			var pair_mid: Vector3 = (p_pos + s_pos) * 0.5
+			pair_mid.y = clampf(pair_mid.y, p_pos.y - 1.5, p_pos.y + 1.5)
 			desired_look = solo_look.lerp(pair_mid, _broadcast_pair_weight) + Vector3.UP * 0.45
 		else:
 			desired_look = solo_look + Vector3.UP * 0.45
@@ -408,18 +410,37 @@ func _is_racer_stable_heading(r: StartingGrid.GridRacerState) -> bool:
 	)
 
 
+func _get_interp_racer_pos(idx: int, r: StartingGrid.GridRacerState) -> Vector3:
+	if r == null:
+		return Vector3.ZERO
+	if runner == null or runner.fixed_step == null or idx < 0:
+		return r.pos
+	var alpha: float = runner.fixed_step.last_alpha
+	if runner.fixed_step.skip_pose_capture or alpha < 0.0 or alpha >= 0.999:
+		return r.pos
+	var data: PackedFloat32Array = runner.fixed_step.prev_poses_buf.data
+	var o: int = idx * FixedStep.POSE_STRIDE
+	if o + 2 >= data.size():
+		return r.pos
+	return Vector3(
+		lerpf(data[o], r.pos.x, alpha),
+		lerpf(data[o + 1], r.pos.y, alpha),
+		lerpf(data[o + 2], r.pos.z, alpha)
+	)
+
+
 func _compute_focus_point() -> Vector3:
 	var racers := runner.racers
 	if locked_racer_idx >= 0 and locked_racer_idx < racers.size():
 		var locked := racers[locked_racer_idx] as StartingGrid.GridRacerState
 		if locked != null:
-			return locked.pos
+			return _get_interp_racer_pos(locked_racer_idx, locked)
 	var sum := Vector3.ZERO
 	var count: int = 0
-	for item in racers:
-		var r := item as StartingGrid.GridRacerState
+	for i in range(racers.size()):
+		var r := racers[i] as StartingGrid.GridRacerState
 		if r != null:
-			sum += r.pos
+			sum += _get_interp_racer_pos(i, r)
 			count += 1
 	return (sum / float(count)) if count > 0 else Vector3.ZERO
 

@@ -29,6 +29,11 @@ var ang_vel: Vector3 = Vector3.ZERO
 
 # Chassis-derived physical properties
 var chassis_id: String = "apex-proto"
+var is_police_chassis: bool = false
+var _base_mass_raw: float = 1.2
+var _base_mass_mult: float = 1.0
+var _base_inertia_unit: Vector3 = Vector3(0.20, 0.23, 0.075)
+var chassis_arb_mult: float = 1.0
 var mass: float = 1.2
 var inv_mass: float = 1.0 / 1.2
 var box_half_extents: Vector3 = Vector3(0.35, 0.21, 0.66)
@@ -59,6 +64,7 @@ var _cached_cfg_key_z: float = -1.0
 var _cached_cfg_key_r: float = -1.0
 var _cached_cfg_key_t: float = -1.0
 var _cached_cfg_key_com: float = -1.0
+var _cached_cfg_key_cop_m: float = -1.0
 
 # Pre-allocated local wheel mount coordinates (relative to visual chassis origin y=0)
 var wheel_mount_x: PackedFloat32Array = PackedFloat32Array([0.31, -0.31, 0.335, -0.335])
@@ -133,6 +139,8 @@ var rollover_timer: float = 0.0
 var self_right_cooldown: float = 0.0
 var self_right_count: int = 0
 var just_self_righted: float = 0.0
+var self_right_active_timer: float = 0.0
+var self_right_roll_sign: float = 1.0
 
 # Scratch values for anti-roll and driver memory
 var ai_desired_speed: float = 20.0
@@ -140,6 +148,26 @@ var ai_maneuver: int = 0
 var ai_target_lat: float = 0.0
 var ai_overtake_timer: float = 0.0
 var ai_overtake_side: float = 0.0
+
+# Cop-racer duel state (owned by Wheel3DDriver & Wheel3DPhysics)
+var ai_telegraph_timer: float = 0.0
+var ai_telegraph_side: float = 0.0
+var ai_strike_timer: float = 0.0
+var ai_strike_side: float = 0.0
+var ai_maneuver_cooldown: float = 0.0
+var ai_recovery_timer: float = 0.0
+var ai_boost_timer: float = 0.0
+var ai_boost_cooldown: float = 0.0
+var ai_juke_timer: float = 0.0
+var ai_juke_side: float = 0.0
+var ai_last_hit_other_idx: int = -1
+var ai_last_hit_impact: float = 0.0
+var ai_just_boosted: float = 0.0
+var ai_booster_fx_timer: float = 0.0
+var ai_use_combat_target: bool = false
+var ai_combat_target_world: Vector3 = Vector3.ZERO
+var ai_fwd_escape_timer: float = 0.0
+var ai_fwd_escape_steer: float = 0.0
 
 
 func init_from_racer(r: StartingGrid.GridRacerState, cfg: Wheel3DConfig) -> void:
@@ -152,6 +180,7 @@ func init_from_racer(r: StartingGrid.GridRacerState, cfg: Wheel3DConfig) -> void
 
 
 func sync_config_cache(cfg: Wheel3DConfig) -> void:
+	var eff_cop_m: float = cfg.cop_mass_mult if is_police_chassis else _base_mass_mult
 	if (
 		cfg.gravity == _cached_cfg_key_g
 		and cfg.suspension_freq_hz == _cached_cfg_key_f
@@ -159,6 +188,7 @@ func sync_config_cache(cfg: Wheel3DConfig) -> void:
 		and cfg.rest_length == _cached_cfg_key_r
 		and cfg.suspension_travel == _cached_cfg_key_t
 		and cfg.com_height_scale == _cached_cfg_key_com
+		and eff_cop_m == _cached_cfg_key_cop_m
 	):
 		return
 	_cached_cfg_key_g = cfg.gravity
@@ -167,6 +197,15 @@ func sync_config_cache(cfg: Wheel3DConfig) -> void:
 	_cached_cfg_key_r = cfg.rest_length
 	_cached_cfg_key_t = cfg.suspension_travel
 	_cached_cfg_key_com = cfg.com_height_scale
+	_cached_cfg_key_cop_m = eff_cop_m
+
+	mass = clampf(_base_mass_raw * eff_cop_m, 0.75, 4.8)
+	inv_mass = 1.0 / mass
+	var ix: float = maxf(0.06, mass * _base_inertia_unit.x)
+	var iy: float = maxf(0.08, mass * _base_inertia_unit.y)
+	var iz: float = maxf(0.04, mass * _base_inertia_unit.z)
+	inertia_local = Vector3(ix, iy, iz)
+	inv_inertia_local = Vector3(1.0 / ix, 1.0 / iy, 1.0 / iz)
 
 	com_local_offset.y = clampf(base_com_y * cfg.com_height_scale, 0.09, 0.62)
 	var m_corner: float = mass * 0.25
@@ -224,6 +263,25 @@ func reset_to_pose(
 	rollover_timer = 0.0
 	self_right_cooldown = 0.0
 	just_self_righted = 0.0
+	self_right_active_timer = 0.0
+	self_right_roll_sign = 1.0
+	ai_telegraph_timer = 0.0
+	ai_telegraph_side = 0.0
+	ai_strike_timer = 0.0
+	ai_strike_side = 0.0
+	ai_maneuver_cooldown = 0.0
+	ai_recovery_timer = 0.0
+	ai_boost_timer = 0.0
+	ai_boost_cooldown = 0.0
+	ai_juke_timer = 0.0
+	ai_juke_side = 0.0
+	ai_last_hit_other_idx = -1
+	ai_last_hit_impact = 0.0
+	ai_just_boosted = 0.0
+	ai_booster_fx_timer = 0.0
+	ai_use_combat_target = false
+	ai_fwd_escape_timer = 0.0
+	ai_fwd_escape_steer = 0.0
 	var init_spd: float = init_vel.dot(f)
 	for wi in range(WHEEL_COUNT):
 		wheel_grounded[wi] = 1
@@ -325,7 +383,12 @@ func sync_to_racer(r: StartingGrid.GridRacerState, course: SimTypes.TrackCourseD
 	r.just_landed_impact = landing_impact
 	r.just_takedown_impact = car_hit_impact
 	if just_self_righted > 0.0:
-		r.just_boosted = maxf(r.just_boosted, just_self_righted)
+		r.just_self_righted = maxf(r.just_self_righted, just_self_righted)
+		just_self_righted = 0.0
+	if ai_just_boosted > 0.0:
+		r.just_boosted = maxf(r.just_boosted, ai_just_boosted)
+		ai_just_boosted = 0.0
+	r.booster_fx_timer = ai_booster_fx_timer
 	r.ai_maneuver = ai_maneuver
 	r.stall_timer = stall_timer
 
@@ -395,16 +458,18 @@ func _configure_chassis_properties(cid: String, spec: SimTypes.CarPhysicsSpecDat
 			max_spd = 29.0
 			grip_m = 0.94
 		"police-cruiser", "apollo-police", "gallo-police", "phoenix-police", "saba-police":
-			mass_mult = 1.28
-			com_y = 0.21
-			com_z = 0.03
-			half_w = 0.36
+			is_police_chassis = true
+			chassis_arb_mult = 1.50
+			mass_mult = 1.75
+			com_y = 0.17
+			com_z = 0.045
+			half_w = 0.37
 			half_h = 0.22
-			half_l = 0.68
+			half_l = 0.69
 			center_y = 0.24
-			eng_accel = 16.4
-			max_spd = 34.0
-			grip_m = 1.04
+			eng_accel = 17.2
+			max_spd = 35.2
+			grip_m = 1.07
 		"apex-proto", "apollo-gt", "gallo-99", "saba-v12":
 			mass_mult = 0.96
 			com_y = 0.165
@@ -432,7 +497,9 @@ func _configure_chassis_properties(cid: String, spec: SimTypes.CarPhysicsSpecDat
 			com_y = 0.19
 			com_z = 0.01
 
-	mass = clampf(base_mass * mass_mult, 0.75, 4.2)
+	_base_mass_raw = base_mass
+	_base_mass_mult = mass_mult
+	mass = clampf(base_mass * mass_mult, 0.75, 4.8)
 	inv_mass = 1.0 / mass
 	box_half_extents = Vector3(half_w, half_h, half_l)
 	box_center_local = Vector3(0.0, center_y, 0.0)
@@ -450,9 +517,13 @@ func _configure_chassis_properties(cid: String, spec: SimTypes.CarPhysicsSpecDat
 	var h2: float = (half_h * 2.0) * (half_h * 2.0)
 	var l2: float = (half_l * 2.0) * (half_l * 2.0)
 	# Slightly higher yaw stability than thin shell for natural car feel
-	var ix: float = maxf(0.06, mass * (h2 + l2) / 12.0 * 1.15)
-	var iy: float = maxf(0.08, mass * (w2 + l2) / 12.0 * 1.25)
-	var iz: float = maxf(0.04, mass * (w2 + h2) / 12.0 * 1.05)
+	var ix_u: float = (h2 + l2) / 12.0 * (1.25 if is_police_chassis else 1.15)
+	var iy_u: float = (w2 + l2) / 12.0 * (1.42 if is_police_chassis else 1.25)
+	var iz_u: float = (w2 + h2) / 12.0 * (1.22 if is_police_chassis else 1.05)
+	_base_inertia_unit = Vector3(ix_u, iy_u, iz_u)
+	var ix: float = maxf(0.06, mass * ix_u)
+	var iy: float = maxf(0.08, mass * iy_u)
+	var iz: float = maxf(0.04, mass * iz_u)
 	inertia_local = Vector3(ix, iy, iz)
 	inv_inertia_local = Vector3(1.0 / ix, 1.0 / iy, 1.0 / iz)
 

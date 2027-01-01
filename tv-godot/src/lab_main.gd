@@ -136,6 +136,11 @@ func _step_lab_fx(dt: float) -> void:
 				r.pos, r.forward, r.right, r.up, r.vel, clampf(r.just_boosted, 0.45, 1.15)
 			)
 			r.just_boosted = 0.0
+		if r.just_self_righted > 0.1:
+			_particle_pool.emit_self_right_pulse(
+				r.pos, r.forward, r.right, r.up, r.vel, clampf(r.just_self_righted, 0.5, 1.2)
+			)
+			r.just_self_righted = 0.0
 		if r.just_takedown_impact > 0.0:
 			r.just_takedown_impact = 0.0
 		var want_smoke: bool = (r.slip_intensity > 0.45 or r.spin_out_timer > 0.05)

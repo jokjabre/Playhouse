@@ -19,6 +19,7 @@ var config: Wheel3DConfig = Wheel3DConfig.new()
 
 # Telemetry counters (read by Scenario Lab)
 var total_car_contacts: int = 0
+var total_cop_hits: int = 0
 var total_wall_contacts: int = 0
 var last_car_impact: float = 0.0
 var max_car_impact: float = 0.0
@@ -42,6 +43,9 @@ var _respawn_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 var _forces: Array[Vector3] = []
 var _torques: Array[Vector3] = []
 var _bases: Array[Basis] = []
+var _body_samples: Array[SimTypes.TrackSampleData] = []
+var _body_rail_geos: Array[TrackGeometry.TrackRailGeometry] = []
+var _body_on_track: PackedByteArray = PackedByteArray()
 var _wheel_fn: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _wheel_comp: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _wheel_levers: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
@@ -55,6 +59,9 @@ func init_bodies(racers: Array, cfg: Wheel3DConfig) -> void:
 	_forces.clear()
 	_torques.clear()
 	_bases.clear()
+	_body_samples.clear()
+	_body_rail_geos.clear()
+	_body_on_track.clear()
 	reset_telemetry()
 	for i in range(racers.size()):
 		var r := racers[i] as StartingGrid.GridRacerState
@@ -67,10 +74,14 @@ func init_bodies(racers: Array, cfg: Wheel3DConfig) -> void:
 		_forces.append(Vector3.ZERO)
 		_torques.append(Vector3.ZERO)
 		_bases.append(Basis.IDENTITY)
+		_body_samples.append(SimTypes.TrackSampleData.new())
+		_body_rail_geos.append(TrackGeometry.TrackRailGeometry.new())
+		_body_on_track.append(1)
 
 
 func reset_telemetry() -> void:
 	total_car_contacts = 0
+	total_cop_hits = 0
 	total_wall_contacts = 0
 	last_car_impact = 0.0
 	max_car_impact = 0.0
@@ -101,17 +112,23 @@ func step(
 		body.wall_hit_intensity = maxf(0.0, body.wall_hit_intensity - dt * 5.0)
 		body.landing_impact = maxf(0.0, body.landing_impact - dt * 4.5)
 		body.car_hit_impact = maxf(0.0, body.car_hit_impact - dt * 4.5)
-		body.just_self_righted = maxf(0.0, body.just_self_righted - dt * 3.0)
+		body.ai_booster_fx_timer = maxf(0.0, body.ai_booster_fx_timer - dt)
 		body.just_respawned = false
 		body.contact_count_frame = 0
 		body.max_compression_frame = 0.0
 		if body.wall_hit_intensity <= 0.02:
 			body.wall_hit_side = 0
 
+	# Evaluate AI driver inputs once per outer step (120Hz); driver reads hits from previous step.
+	if driver_callback.is_valid():
+		driver_callback.call(bodies, racers, course, race_time, dt)
+
+	for body in bodies:
+		body.ai_last_hit_other_idx = -1
+		body.ai_last_hit_impact = 0.0
+
 	var t_cur: float = race_time
 	for _s in range(sub_steps):
-		if driver_callback.is_valid():
-			driver_callback.call(bodies, racers, course, t_cur, sub_dt)
 		_step_single(racers, course, sub_dt)
 		t_cur += sub_dt
 
@@ -154,7 +171,17 @@ func _step_single(
 		var b := body.get_basis()
 		_bases[i] = b
 		body.prev_vel = body.vel
-		Wheel3DTrackQuery.update_body_track_coords(course, body, _q_scratch)
+		var on_track: bool = Wheel3DTrackQuery.update_body_track_coords(course, body, _q_scratch)
+		_body_on_track[i] = 1 if on_track else 0
+		if on_track:
+			TrackGeometry.copy_sample_into(_q_scratch.sample, _body_samples[i])
+			var rg_src := _q_scratch.rail_geo
+			var rg_dst := _body_rail_geos[i]
+			rg_dst.flat_right = rg_src.flat_right
+			rg_dst.flat_up = rg_src.flat_up
+			rg_dst.left_wall_x = rg_src.left_wall_x
+			rg_dst.right_wall_x = rg_src.right_wall_x
+			rg_dst.floor_half_width = rg_src.floor_half_width
 
 		var net_f := Vector3(0.0, -config.gravity * body.mass, 0.0)
 		var net_tau := Vector3.ZERO
@@ -176,11 +203,19 @@ func _step_single(
 		body.steer_visual_rad = lerpf(body.steer_visual_rad, target_steer_rad, clampf(dt * 14.0, 0.0, 1.0))
 
 		# 4-wheel suspension rays + Pacejka-lite tire forces
-		var wheel_res := _evaluate_four_wheels(body, b, course, dt)
+		var wheel_res := _evaluate_four_wheels(body, b, course, dt, _body_samples[i], on_track)
 		net_f += wheel_res[0]
 		net_tau += wheel_res[1]
 
-		_try_self_right_boost(body, b, dt)
+		# Physical pursuit boost thrust (honest forward force through CoM, no speed teleport)
+		if body.ai_boost_timer > 0.0:
+			body.ai_boost_timer = maxf(0.0, body.ai_boost_timer - dt)
+			if body.grounded_wheels > 0 and config.cop_boost_strength > 0.01:
+				var f_boost: float = body.mass * 10.5 * config.cop_boost_strength
+				net_f += b.z * f_boost
+				body.ai_booster_fx_timer = maxf(body.ai_booster_fx_timer, 0.14)
+
+		net_tau += _try_self_right_boost(body, b, dt)
 
 		_forces[i] = net_f
 		_torques[i] = net_tau
@@ -231,9 +266,9 @@ func _step_single(
 	# 8-corner chassis-vs-deck and chassis-vs-rail rigid-body impulses
 	for i in range(n):
 		var body: Wheel3DBody = bodies[i]
-		if body.eliminated or body.respawning:
+		if body.eliminated or body.respawning or _body_on_track[i] == 0:
 			continue
-		_resolve_chassis_track_collisions(body, _bases[i], course)
+		_resolve_chassis_track_collisions(body, _bases[i], course, _body_samples[i], _body_rail_geos[i])
 
 	# Symmetric pairwise 3D OBB car-to-car impulses
 	for i in range(n):
@@ -244,7 +279,7 @@ func _step_single(
 			var bb: Wheel3DBody = bodies[j]
 			if bb.eliminated or bb.respawning:
 				continue
-			_resolve_car_pair_collision(a, _bases[i], bb, _bases[j])
+			_resolve_car_pair_collision(i, a, _bases[i], j, bb, _bases[j])
 
 	# OOB / ocean check & sprint end wrap/respawn
 	for i in range(n):
@@ -259,7 +294,9 @@ func _evaluate_four_wheels(
 	body: Wheel3DBody,
 	b: Basis,
 	course: SimTypes.TrackCourseData,
-	dt: float
+	dt: float,
+	body_sample: SimTypes.TrackSampleData = null,
+	on_track: bool = true
 ) -> Array[Vector3]:
 	var total_f := Vector3.ZERO
 	var total_tau := Vector3.ZERO
@@ -283,16 +320,31 @@ func _evaluate_four_wheels(
 		var ray_origin: Vector3 = deck_origin + b * anchor_local
 		var max_ray: float = body.rest_len + body.wheel_radius[wi]
 		var hit: Wheel3DTrackQuery.SurfaceHit = _wheel_hits[wi]
-		var is_hit: bool = Wheel3DTrackQuery.probe_wheel_ray(
-			course,
-			ray_origin,
-			ray_dir,
-			max_ray,
-			body.track_s,
-			body.track_hint_lo,
-			_q_scratch,
-			hit
-		)
+		var is_hit: bool = false
+		if on_track and body_sample != null:
+			is_hit = Wheel3DTrackQuery.probe_wheel_ray_fast(
+				course,
+				ray_origin,
+				ray_dir,
+				max_ray,
+				body.track_s,
+				body.track_hint_lo,
+				body_sample,
+				body.track_lateral,
+				_q_scratch,
+				hit
+			)
+		else:
+			is_hit = Wheel3DTrackQuery.probe_wheel_ray(
+				course,
+				ray_origin,
+				ray_dir,
+				max_ray,
+				body.track_s,
+				body.track_hint_lo,
+				_q_scratch,
+				hit
+			)
 
 		if not is_hit:
 			body.wheel_grounded[wi] = 0
@@ -351,7 +403,7 @@ func _evaluate_four_wheels(
 
 	# Pass 2: Axle anti-roll bar transfer (clamped so forces remain >= 0)
 	if config.anti_roll_scale > 0.0:
-		var arb_k: float = body.spring_k * config.anti_roll_scale
+		var arb_k: float = body.spring_k * config.anti_roll_scale * body.chassis_arb_mult
 		if body.wheel_grounded[0] != 0 and body.wheel_grounded[1] != 0:
 			var diff_f: float = (_wheel_comp[0] - _wheel_comp[1]) * arb_k
 			_wheel_fn[0] = maxf(0.0, _wheel_fn[0] + diff_f)
@@ -466,14 +518,36 @@ func _evaluate_four_wheels(
 func _resolve_chassis_track_collisions(
 	body: Wheel3DBody,
 	b: Basis,
-	course: SimTypes.TrackCourseData
+	course: SimTypes.TrackCourseData,
+	body_sample: SimTypes.TrackSampleData = null,
+	body_rail_geo: TrackGeometry.TrackRailGeometry = null
 ) -> void:
 	var deck_origin: Vector3 = body.get_visual_origin(b)
+	if body_sample != null and body_rail_geo != null:
+		_obb_axes_a[0] = b.x
+		_obb_axes_a[1] = b.y
+		_obb_axes_a[2] = b.z
+		var box_center: Vector3 = deck_origin + b * body.box_center_local
+		var rel_c: Vector3 = box_center - body_sample.pos
+		var c_deck_h: float = rel_c.dot(body_sample.normal)
+		var ext_n: float = _project_obb_extent(body.box_half_extents, _obb_axes_a, body_sample.normal)
+		var c_rail_x: float = rel_c.dot(body_rail_geo.flat_right)
+		var ext_r: float = _project_obb_extent(body.box_half_extents, _obb_axes_a, body_rail_geo.flat_right)
+		var clear_deck: bool = (c_deck_h - ext_n) >= 0.025
+		var clear_rails: bool = (c_rail_x - ext_r) > (body_rail_geo.left_wall_x + 0.35) and (c_rail_x + ext_r) < (body_rail_geo.right_wall_x - 0.35)
+		if clear_deck and clear_rails:
+			return
 	var worst_wall: float = 0.0
 	var worst_side: int = 0
 
 	for ci in range(8):
 		var corner_world: Vector3 = deck_origin + b * body.box_corners_local[ci]
+		if (
+			body_sample != null
+			and body_rail_geo != null
+			and not Wheel3DTrackQuery.corner_needs_exact_query(corner_world, body_sample, body_rail_geo)
+		):
+			continue
 		var hit: Wheel3DTrackQuery.SurfaceHit = _corner_hit
 		if not Wheel3DTrackQuery.query_corner_sample(
 			course,
@@ -568,8 +642,10 @@ func _apply_static_contact_impulse(
 
 
 func _resolve_car_pair_collision(
+	idx_a: int,
 	a: Wheel3DBody,
 	ba: Basis,
+	idx_b: int,
 	bb: Wheel3DBody,
 	bb_mat: Basis
 ) -> void:
@@ -659,6 +735,14 @@ func _resolve_car_pair_collision(
 		bb.car_hit_impact = maxf(bb.car_hit_impact, fx_amt)
 		a.contact_count_frame += 1
 		bb.contact_count_frame += 1
+		if impact_spd > a.ai_last_hit_impact:
+			a.ai_last_hit_impact = impact_spd
+			a.ai_last_hit_other_idx = idx_b
+		if impact_spd > bb.ai_last_hit_impact:
+			bb.ai_last_hit_impact = impact_spd
+			bb.ai_last_hit_other_idx = idx_a
+		if a.is_police_chassis != bb.is_police_chassis:
+			total_cop_hits += 1
 
 
 static func _project_obb_extent(half_ext: Vector3, axes: Array[Vector3], dir: Vector3) -> float:
@@ -769,21 +853,34 @@ static func _has_nan(body: Wheel3DBody) -> bool:
 ## back onto its wheels along the shortest angle (biased away from the nearest rail
 ## when nearly flat on its roof). Fires only after settling upside-down or on its side
 ## so real flips and crashes still play out naturally.
-func _try_self_right_boost(body: Wheel3DBody, b: Basis, dt: float) -> void:
+## Returns a bounded inertia-scaled PD stabilizing torque ONLY during the brief flip-boost
+## recovery window so the car lands cleanly on its wheels without over-rotating onto its roof.
+func _try_self_right_boost(body: Wheel3DBody, b: Basis, dt: float) -> Vector3:
 	body.self_right_cooldown = maxf(0.0, body.self_right_cooldown - dt)
+	var up_dot: float = b.y.dot(body.last_track_up)
+
+	# Active flip-boost mid-air stabilizer (zero effect during normal jumps or crashes).
+	if body.self_right_active_timer > 0.0:
+		body.self_right_active_timer = maxf(0.0, body.self_right_active_timer - dt)
+		var w_roll_chk: float = absf(body.ang_vel.dot(b.z))
+		var w_pitch_chk: float = absf(body.ang_vel.dot(b.x))
+		if up_dot > 0.92 and body.grounded_wheels >= 3 and w_roll_chk < 1.8 and w_pitch_chk < 1.8:
+			body.self_right_active_timer = 0.0
+			return Vector3.ZERO
+		return _compute_self_right_stabilizer_torque(body, b, up_dot)
+
 	if not config.self_right_enabled or body.self_right_cooldown > 0.0:
 		body.rollover_timer = 0.0
-		return
+		return Vector3.ZERO
 
-	var up_dot: float = b.y.dot(body.last_track_up)
 	var settled_flipped: bool = up_dot < 0.35 and body.vel.length() < 8.5
 	if not settled_flipped:
 		body.rollover_timer = maxf(0.0, body.rollover_timer - dt * 2.5)
-		return
+		return Vector3.ZERO
 
 	body.rollover_timer += dt
 	if body.rollover_timer < config.self_right_delay:
-		return
+		return Vector3.ZERO
 
 	var to_center_sign: float = -signf(body.track_lateral) if absf(body.track_lateral) > 0.25 else 1.0
 	var to_center_world: Vector3 = body.last_track_right * to_center_sign
@@ -799,14 +896,44 @@ func _try_self_right_boost(body: Wheel3DBody, b: Basis, dt: float) -> void:
 		roll_sign = 1.0 if roll_proj >= 0.0 else -1.0
 
 	var power: float = clampf(config.self_right_power, 0.4, 2.0)
-	var hop_v: float = sqrt(2.0 * maxf(4.0, config.gravity) * 0.62) * sqrt(power)
-	body.vel += body.last_track_up * hop_v + to_center_world * (1.25 * power)
-	# Damp excess spin while applying a clean roll impulse back toward upright.
-	var fwd_ang: float = roll_sign * 7.8 * power
-	body.ang_vel = body.ang_vel * 0.45 + b.z * fwd_ang
+	var tilt_rad: float = acos(clampf(up_dot, -1.0, 1.0))
+	var hop_h: float = lerpf(0.38, 0.72, clampf(tilt_rad / PI, 0.0, 1.0))
+	var hop_v: float = sqrt(2.0 * maxf(4.0, config.gravity) * hop_h) * sqrt(power)
+	body.vel += body.last_track_up * hop_v + to_center_world * (1.15 * power)
+	# Scale roll kick to actual angle error and damp prior spin so it never over-flips onto the roof.
+	var fwd_ang: float = roll_sign * clampf(tilt_rad * 2.75, 2.8, 5.8) * sqrt(power)
+	body.ang_vel = body.ang_vel * 0.25 + b.z * fwd_ang
 
 	body.rollover_timer = 0.0
 	body.self_right_cooldown = config.self_right_cooldown
+	body.self_right_active_timer = 0.95
+	body.self_right_roll_sign = roll_sign
 	body.self_right_count += 1
 	body.just_self_righted = 1.0
 	total_self_rights += 1
+	return Vector3.ZERO
+
+
+static func _compute_self_right_stabilizer_torque(
+	body: Wheel3DBody,
+	b: Basis,
+	up_dot: float
+) -> Vector3:
+	var err_axis: Vector3 = b.y.cross(body.last_track_up)
+	var roll_err: float = err_axis.dot(b.z)
+	# Near 180 deg inverted, sin(theta) shrinks to 0; keep committing along the chosen roll side.
+	if up_dot < -0.20 and absf(roll_err) < 0.45:
+		roll_err = body.self_right_roll_sign * 0.95
+	elif up_dot < 0.0 and signf(roll_err) != body.self_right_roll_sign:
+		roll_err = body.self_right_roll_sign * maxf(0.65, absf(roll_err))
+	var pitch_err: float = err_axis.dot(b.x)
+	var w_roll: float = body.ang_vel.dot(b.z)
+	var w_pitch: float = body.ang_vel.dot(b.x)
+	# Overdamp past halfway upright so the car settles cleanly onto all 4 wheels without overshooting.
+	var k_p_roll: float = 34.0
+	var k_d_roll: float = 11.5 if up_dot < 0.55 else 15.8
+	var k_p_pitch: float = 20.0
+	var k_d_pitch: float = 10.5
+	var tau_roll: float = body.inertia_local.z * clampf(roll_err * k_p_roll - w_roll * k_d_roll, -28.0, 28.0)
+	var tau_pitch: float = body.inertia_local.x * clampf(pitch_err * k_p_pitch - w_pitch * k_d_pitch, -18.0, 18.0)
+	return b.z * tau_roll + b.x * tau_pitch

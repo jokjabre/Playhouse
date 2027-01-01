@@ -207,6 +207,97 @@ static func probe_wheel_ray(
 	return true
 
 
+## Fast O(1) wheel ray probe that projects along the already-sampled body track frame
+## instead of running a full nearest-sample scan per wheel.
+static func probe_wheel_ray_fast(
+	course: SimTypes.TrackCourseData,
+	ray_origin: Vector3,
+	ray_dir: Vector3,
+	max_ray_len: float,
+	body_s_hint: float,
+	body_hint_lo: int,
+	body_sample: SimTypes.TrackSampleData,
+	body_lat: float,
+	q: TrackQueryScratch,
+	out_hit: SurfaceHit
+) -> bool:
+	out_hit.valid = false
+	if course == null or course.samples.is_empty():
+		return false
+
+	var est_pos: Vector3 = ray_origin + ray_dir * (max_ray_len * 0.5)
+	var ds_scale: float = 1.0 / maxf(0.5, 1.0 - body_lat * body_sample.curvature_lateral)
+	var s_hit: float = body_s_hint + (est_pos - body_sample.pos).dot(body_sample.tangent) * ds_scale
+	if course.is_closed_loop and course.total_length > 1e-4:
+		s_hit = fposmod(s_hit, course.total_length)
+	else:
+		s_hit = clampf(s_hit, 0.0, course.total_length)
+
+	RigidBody.sample_track_fast_into(course, s_hit, q.sample, body_hint_lo)
+	if q.sample.is_gap:
+		return false
+
+	var deck_normal: Vector3 = q.sample.normal
+	var deck_right: Vector3 = q.sample.right
+	var denom: float = ray_dir.dot(deck_normal)
+	if denom > -0.20:
+		return false
+
+	var origin_rel: Vector3 = ray_origin - q.sample.pos
+	var origin_h: float = origin_rel.dot(deck_normal)
+	if origin_h < -0.25 or origin_h > MAX_NORMAL_HEIGHT:
+		return false
+
+	var t_hit: float = -origin_h / denom
+	if t_hit < -0.10 or t_hit > max_ray_len:
+		return false
+
+	var hit_pt: Vector3 = ray_origin + ray_dir * t_hit
+	var hit_rel: Vector3 = hit_pt - q.sample.pos
+	var deck_lat: float = hit_rel.dot(deck_right)
+	var cos_b: float = maxf(0.55, cos(q.sample.bank_angle))
+	var half_floor: float = q.sample.half_width / cos_b
+	var off_deck: float = q.sample.width_offset / cos_b
+	if absf(deck_lat - off_deck) > half_floor + MAX_WHEEL_LAT_MARGIN:
+		return false
+	if _has_cutout(course, s_hit, deck_lat):
+		return false
+
+	out_hit.valid = true
+	out_hit.dist = clampf(t_hit, 0.0, max_ray_len)
+	out_hit.s = s_hit
+	out_hit.flat_lat = deck_lat
+	out_hit.normal_height = origin_h
+	out_hit.point = hit_pt
+	out_hit.normal = deck_normal
+	out_hit.tangent = q.sample.tangent
+	out_hit.right = deck_right
+	out_hit.is_gap = false
+	out_hit.is_loop = q.sample.is_loop
+	out_hit.bank_angle = q.sample.bank_angle
+	out_hit.half_width = half_floor
+	out_hit.off_deck = off_deck
+	return true
+
+
+## Broadphase test for a chassis corner against the body's already-sampled local
+## track deck and rail frame. Skips expensive per-corner nearest-sample searches
+## when the corner is clearly clear of both deck and side rails.
+static func corner_needs_exact_query(
+	corner_world: Vector3,
+	bs: SimTypes.TrackSampleData,
+	br: TrackGeometry.TrackRailGeometry
+) -> bool:
+	var rel: Vector3 = corner_world - bs.pos
+	var deck_h: float = rel.dot(bs.normal)
+	if deck_h < 0.025 and deck_h > MIN_NORMAL_HEIGHT - 0.35:
+		return true
+	var rail_x: float = rel.dot(br.flat_right)
+	if rail_x < br.left_wall_x + 0.35 or rail_x > br.right_wall_x - 0.35:
+		return true
+	return false
+
+
 ## Probes an arbitrary chassis corner against the slanted/banked deck surface
 ## AND the vertical left/right side rails.
 static func query_corner_sample(

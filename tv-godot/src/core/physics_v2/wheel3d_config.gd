@@ -39,7 +39,13 @@ var air_ang_drag: float = 0.18
 var max_speed: float = 48.0
 var ocean_y: float = -4.5
 var respawn_delay: float = 1.1
-var sub_step_hz: float = 240.0
+var sub_step_hz: float = 120.0
+
+# Cop-racer duel tuning knobs (all honest physics / AI timing)
+var cop_telegraph_sec: float = 0.38
+var cop_boost_strength: float = 1.0
+var cop_recovery_sec: float = 0.55
+var cop_mass_mult: float = 1.75
 
 
 func clone() -> Wheel3DConfig:
@@ -77,6 +83,10 @@ func clone() -> Wheel3DConfig:
 	c.ocean_y = ocean_y
 	c.respawn_delay = respawn_delay
 	c.sub_step_hz = sub_step_hz
+	c.cop_telegraph_sec = cop_telegraph_sec
+	c.cop_boost_strength = cop_boost_strength
+	c.cop_recovery_sec = cop_recovery_sec
+	c.cop_mass_mult = cop_mass_mult
 	return c
 
 
@@ -127,3 +137,11 @@ func apply_dict(params: Dictionary) -> void:
 		self_right_delay = clampf(float(params["self_right_delay"]), 0.15, 2.5)
 	if params.has("self_right_power"):
 		self_right_power = clampf(float(params["self_right_power"]), 0.4, 2.0)
+	if params.has("cop_telegraph_sec"):
+		cop_telegraph_sec = clampf(float(params["cop_telegraph_sec"]), 0.0, 1.0)
+	if params.has("cop_boost_strength"):
+		cop_boost_strength = clampf(float(params["cop_boost_strength"]), 0.0, 2.0)
+	if params.has("cop_recovery_sec"):
+		cop_recovery_sec = clampf(float(params["cop_recovery_sec"]), 0.0, 1.6)
+	if params.has("cop_mass_mult"):
+		cop_mass_mult = clampf(float(params["cop_mass_mult"]), 1.0, 2.4)

@@ -92,6 +92,7 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var booster_cooldown: float = 0.0
 	var booster_fx_timer: float = 0.0
 	var just_boosted: float = 0.0
+	var just_self_righted: float = 0.0
 	var slick_timer: float = 0.0
 	var slick_cooldown: float = 0.0
 	var just_oil_slipped: float = 0.0

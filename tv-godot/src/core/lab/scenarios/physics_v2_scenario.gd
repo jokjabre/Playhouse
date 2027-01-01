@@ -36,8 +36,10 @@ const RESPAWN_LABELS: Array[String] = [
 const MANEUVER_NAMES: Array[String] = [
 	"CRUISE",
 	"INTERCEPT",
-	"SHUNT",
-	"BACKOFF",
+	"WIND-UP",
+	"PIT SHUNT",
+	"REAR RAM",
+	"WAIT PASS",
 	"EVADE",
 	"RECOVER",
 ]
@@ -49,6 +51,9 @@ class Telemetry extends RefCounted:
 	var stalls: int = 0
 	var falls: int = 0
 	var contacts: int = 0
+	var cop_hits: int = 0
+	var telegraphs: int = 0
+	var boosts: int = 0
 	var wall_contacts: int = 0
 	var max_roll_deg: float = 0.0
 	var max_slip_deg: float = 0.0
@@ -119,6 +124,10 @@ func describe_knobs() -> Array[Dictionary]:
 		{"key": "self_right_power", "label": "Flip Boost Power", "group": "Contacts & AI", "kind": "float", "default": 1.0, "min": 0.4, "max": 2.0, "step": 0.05, "mode": "live"},
 		{"key": "evader_aggression", "label": "Evader Aggression", "group": "Contacts & AI", "kind": "float", "default": 1.0, "min": 0.2, "max": 1.8, "step": 0.05, "mode": "live"},
 		{"key": "cop_aggression", "label": "Cop Aggression", "group": "Contacts & AI", "kind": "float", "default": 1.0, "min": 0.2, "max": 1.8, "step": 0.05, "mode": "live"},
+		{"key": "cop_telegraph_sec", "label": "Cop Wind-Up (s)", "group": "Contacts & AI", "kind": "float", "default": 0.38, "min": 0.0, "max": 1.0, "step": 0.04, "mode": "live"},
+		{"key": "cop_boost_strength", "label": "Cop Boost Force", "group": "Contacts & AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.1, "mode": "live"},
+		{"key": "cop_recovery_sec", "label": "Post-Hit Recover (s)", "group": "Contacts & AI", "kind": "float", "default": 0.55, "min": 0.0, "max": 1.6, "step": 0.05, "mode": "live"},
+		{"key": "cop_mass_mult", "label": "Cop Mass Mult", "group": "Contacts & AI", "kind": "float", "default": 1.75, "min": 1.0, "max": 2.4, "step": 0.05, "mode": "live"},
 	]
 
 
@@ -316,6 +325,9 @@ func record_telemetry(
 
 	if _use_wheel3d:
 		tel.contacts = _solver.total_car_contacts
+		tel.cop_hits = _solver.total_cop_hits
+		tel.telegraphs = _driver.total_telegraphs
+		tel.boosts = _driver.total_boosts
 		tel.wall_contacts = _solver.total_wall_contacts
 		tel.falls = _solver.total_falls
 		tel.nans = maxi(tel.nans, _solver.total_nans)
@@ -341,6 +353,7 @@ func format_live_hud(
 		"Prog %.1fm  Falls %d  Stalls %d  Flips %d" % [tel.max_s_progress, tel.falls, tel.stalls, _solver.total_self_rights if _use_wheel3d else 0],
 	]
 	if _use_wheel3d:
+		lines.append("Duel Tele:%d  Boost:%d  CopHits:%d" % [tel.telegraphs, tel.boosts, tel.cop_hits])
 		lines.append("Peak Roll %.1f°  Slip %.1f°  Comp %.3fm" % [tel.max_roll_deg, tel.max_slip_deg, tel.max_comp_m])
 		for i in range(mini(_solver.bodies.size(), racers.size())):
 			var b: Wheel3DBody = _solver.bodies[i]
@@ -393,7 +406,11 @@ func summarize_run(
 		"stalls": tel.stalls,
 		"falls": tel.falls,
 		"contacts": tel.contacts,
+		"cop_hits": tel.cop_hits,
+		"telegraphs": tel.telegraphs,
+		"boosts": tel.boosts,
 		"wall_contacts": tel.wall_contacts,
+		"self_rights": _solver.total_self_rights if _use_wheel3d else 0,
 		"max_s_progress": snappedf(tel.max_s_progress, 0.1),
 		"avg_speed": snappedf(avg_spd, 0.01),
 		"min_speed": snappedf(min_spd, 0.01),

@@ -554,13 +554,44 @@ func emit_booster_burst(
 		var col := BOOSTER_COLORS[randi() % BOOSTER_COLORS.size()]
 		_alloc_additive(p, v, 0.20 + randf() * 0.16, 0.8, 0.24 + randf() * 0.18, 5.2, col)
 
-	var spark_count := _scaled_count(mini(10, maxi(4, roundi(6.0 * pwr))))
-	for i in range(spark_count):
+	var core_count := _scaled_count(mini(10, maxi(4, roundi(6.0 * pwr))))
+	for i in range(core_count):
 		var side_sign := -1.0 if (i % 2 == 0) else 1.0
-		var p := pos - fwd * 0.55 + rgt * (side_sign * (0.28 + randf() * 0.22)) + up_n * (0.16 + randf() * 0.18)
-		var v := base_v - fwd * ((7.5 + randf() * 7.0) * pwr) + rgt * (side_sign * (2.0 + randf() * 3.0)) + up_n * (1.8 + randf() * 3.2)
-		var col := SPARK_COLORS[randi() % SPARK_COLORS.size()]
-		_alloc_additive(p, v, 0.22 + randf() * 0.14, 10.5, 0.26 + randf() * 0.16, 3.8, col)
+		var p := pos - fwd * (0.58 + randf() * 0.16) + rgt * (side_sign * (0.12 + randf() * 0.14)) + up_n * (0.14 + randf() * 0.14)
+		var v := base_v - fwd * ((14.0 + randf() * 10.0) * pwr) + rgt * (side_sign * (0.25 + randf() * 0.55)) + up_n * (0.15 + randf() * 0.55)
+		var col := Color(0.86, 0.98, 1.0, 0.95) if (i % 2 == 0) else Color(0.32, 0.92, 1.0, 0.92)
+		_alloc_additive(p, v, 0.16 + randf() * 0.10, 0.4, 0.22 + randf() * 0.12, 5.8, col)
+
+
+func emit_self_right_pulse(
+	pos: Vector3,
+	forward: Vector3,
+	right: Vector3,
+	up: Vector3,
+	vel: Vector3 = Vector3.ZERO,
+	intensity: float = 1.0
+) -> void:
+	_ensure_initialized()
+	var fwd := forward.normalized() if forward.length_squared() > 1e-6 else Vector3.FORWARD
+	var rgt := right.normalized() if right.length_squared() > 1e-6 else Vector3.RIGHT
+	var up_n := up.normalized() if up.length_squared() > 1e-6 else Vector3.UP
+	var pwr := clampf(intensity, 0.4, 1.6)
+	var base_v := vel * 0.25
+	var jet_count := _scaled_count(mini(14, maxi(6, roundi(10.0 * pwr))))
+	for i in range(jet_count):
+		var ang: float = (float(i) / float(jet_count)) * TAU + randf() * 0.3
+		var radial: Vector3 = rgt * cos(ang) + fwd * sin(ang)
+		var p := pos + radial * (0.34 + randf() * 0.14) + up_n * 0.08
+		var v := base_v + radial * (1.8 + randf() * 1.4) + Vector3.UP * ((3.2 + randf() * 2.4) * pwr)
+		var col := Color(0.45, 0.94, 1.0, 0.9) if (i % 2 == 0) else Color(0.92, 0.98, 1.0, 0.88)
+		_alloc_additive(p, v, 0.24 + randf() * 0.12, 0.6, 0.22 + randf() * 0.12, 3.6, col)
+	var puff_count := _scaled_count(mini(8, maxi(4, roundi(6.0 * pwr))))
+	for i in range(puff_count):
+		var ang: float = (float(i) / float(puff_count)) * TAU + randf() * 0.4
+		var radial: Vector3 = rgt * cos(ang) + fwd * sin(ang)
+		var p := pos + radial * 0.30 + Vector3.UP * 0.06
+		var v := base_v + radial * (2.2 + randf() * 1.5) + Vector3.UP * (1.1 + randf() * 0.9)
+		_alloc_soft(p, v, 0.38 + randf() * 0.18, -0.3, 0.44 + randf() * 0.22, 2.8, Color(0.84, 0.95, 1.0, 0.42))
 
 
 func emit_oil_spray(
