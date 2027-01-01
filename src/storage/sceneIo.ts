@@ -61,6 +61,7 @@ const VALID_CAMERAS: readonly CameraMode[] = [
   'chase',
   'front',
   'flyby',
+  'diorama',
   'custom',
 ];
 const VALID_SIRENS: readonly SirenMode[] = ['off', 'smart', 'continuous'];

@@ -96,7 +96,7 @@ const DIM_LABELS: Dictionary = {
 	DIM_SIM_SPEED: "Speed",
 }
 
-const ROLLABLE_CAMERAS: Array[String] = ["auto", "tv", "chase", "front", "flyby"]
+const ROLLABLE_CAMERAS: Array[String] = ["auto", "tv", "chase", "front", "flyby", "diorama"]
 const ROLLABLE_LIGHTINGS: Array[String] = ["day", "sunset", "night"]
 const ROLLABLE_CAR_COUNTS: Array[int] = [4, 5, 6, 8, 10, 12]
 const ROLLABLE_HAZARD_DENSITIES: Array[int] = [0, 3, 5, 7]

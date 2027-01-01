@@ -37,6 +37,10 @@ func update_camera_occlusion(_dt: float, _cam_pos: Vector3, _focus_pos: Vector3)
 	pass
 
 
+func update_camera_occlusion_targets(dt: float, cam_pos: Vector3, focus_pos: Vector3, _targets: PackedVector3Array) -> void:
+	update_camera_occlusion(dt, cam_pos, focus_pos)
+
+
 func teardown_environment() -> void:
 	pass
 

@@ -42,6 +42,7 @@ func _init() -> void:
 		"chase": Callable(self, &"apply_chase_camera"),
 		"front": Callable(self, &"apply_front_camera"),
 		"flyby": Callable(self, &"apply_flyby_camera"),
+		"diorama": Callable(self, &"apply_diorama_camera"),
 		"under-track": Callable(self, &"apply_under_track_camera"),
 		"finale-side": Callable(self, &"apply_finale_side_camera"),
 		"custom": Callable(self, &"apply_custom_camera"),
@@ -194,6 +195,10 @@ func apply_flyby_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared:
 	_broadcast_shots.apply_flyby_camera(ctx, pose, shared)
 
 
+func apply_diorama_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
+	_broadcast_shots.apply_diorama_camera(ctx, pose, shared)
+
+
 func apply_under_track_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
 	_broadcast_shots.apply_under_track_camera(ctx, pose, shared)
 
@@ -274,6 +279,7 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 		ctx.camera_mode == "tv"
 		or ctx.camera_mode == "auto"
 		or ctx.camera_mode == "front"
+		or ctx.camera_mode == "diorama"
 		or is_broadcast_chase
 		or (ctx.camera_mode == "custom" and (rig_anchor == "pack" or rig_anchor == "track-side"))
 	)

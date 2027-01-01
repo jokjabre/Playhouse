@@ -1507,3 +1507,147 @@ func _apply_finale_side_shot(
 	pose.look_damp = 7.0
 	pose.allow_low_cam_y = true
 	dir.showcase_finale_side_active = true
+
+
+## Built-in Mode 6: Elevated Fusion Horizon diorama camera.
+## On enclosed stages (e.g. kids-bedroom), perches near the upper room corner inside
+## camera_bounds_aabb so the whole miniature room and live race stay framed like the scene cards.
+func apply_diorama_camera(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	if ctx.camera_mode != "diorama":
+		return
+	var hints := ctx.location_hints
+	if hints != null and not hints.allow_outside_bounds and hints.camera_bounds_aabb.has_volume():
+		_apply_enclosed_diorama_camera(ctx, pose, shared, hints)
+		return
+	_apply_open_diorama_camera(ctx, pose, shared)
+
+
+func _apply_enclosed_diorama_camera(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame,
+	hints: LocationBlueprint.LocationCameraHints
+) -> void:
+	const WALL_PAD: float = 1.5
+	const CEIL_PAD: float = 0.4
+	const HERO_AZIMUTH_RAD: float = 1.66
+
+	var bounds := hints.camera_bounds_aabb
+	var lo := Vector3(bounds.position.x + WALL_PAD, maxf(hints.min_cam_y, bounds.position.y), bounds.position.z + WALL_PAD)
+	var hi_y: float = minf(hints.max_cam_y, bounds.position.y + bounds.size.y) - CEIL_PAD
+	var hi := Vector3(
+		bounds.position.x + bounds.size.x - WALL_PAD,
+		maxf(lo.y + 1.0, hi_y),
+		bounds.position.z + bounds.size.z - WALL_PAD
+	)
+	var room_span_x: float = maxf(2.0, hi.x - lo.x)
+	var room_span_z: float = maxf(2.0, hi.z - lo.z)
+	var room_center := Vector3(
+		(lo.x + hi.x) * 0.5,
+		lo.y + (hi.y - lo.y) * 0.16,
+		(lo.z + hi.z) * 0.5
+	)
+
+	var pack_pos := shared.pack_centroid_pos if shared.pack_count >= 1 else shared.cam_focus_pos
+	var pack_blend: float = 0.55 if ctx.exclude_finished_racers else 0.36
+	var clamped_pack := Vector3(
+		clampf(pack_pos.x, lo.x + room_span_x * 0.18, hi.x - room_span_x * 0.18),
+		clampf(pack_pos.y + 0.5, lo.y, hi.y - 4.0),
+		clampf(pack_pos.z, lo.z + room_span_z * 0.18, hi.z - room_span_z * 0.18)
+	)
+	var look_pt := room_center.lerp(clamped_pack, pack_blend)
+
+	var drift: float = sin(ctx.tv_director_clock * 0.09) * 0.14
+	var az: float = HERO_AZIMUTH_RAD + drift + ctx.pointer_orbit_angle
+	var pitch_rad: float = deg_to_rad(ThumbnailFraming.FUSION_HORIZON_PITCH_DEG + 8.0)
+	var cos_p: float = cos(pitch_rad)
+	var cam_dir := Vector3(cos(az) * cos_p, sin(pitch_rad), sin(az) * cos_p).normalized()
+	var desired_dist: float = maxf(24.0, Vector2(room_span_x, room_span_z).length() * 0.54)
+	var raw_cam := look_pt + cam_dir * desired_dist
+	var t_max: float = _ray_clamp_fraction_in_aabb(look_pt, raw_cam, lo, hi)
+	var cam_pos := look_pt.lerp(raw_cam, t_max)
+
+	var base_fov: float = ThumbnailFraming.FUSION_HORIZON_FOV_DEG + 12.0 + shared.mobile_portrait * 8.0
+	var pull_widen: float = lerpf(0.0, 10.0, clampf(1.0 - t_max, 0.0, 1.0))
+
+	pose.use_c1_director_rig = true
+	pose.pos_damp = 2.6
+	pose.look_damp = 3.2
+	pose.cam = cam_pos
+	pose.look = look_pt
+	pose.up = Vector3.UP
+	pose.fov = clampf(base_fov + pull_widen, 28.0, 62.0)
+
+
+func _apply_open_diorama_camera(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
+	var focus_pos := shared.pack_centroid_pos if shared.pack_count >= 1 else shared.cam_focus_pos
+	var heading: float = atan2(shared.fwd_z, shared.fwd_x)
+	var drift: float = sin(ctx.tv_director_clock * 0.08) * 0.14
+	var az: float = heading + 2.35 + drift + ctx.pointer_orbit_angle
+	var pitch_rad: float = deg_to_rad(ThumbnailFraming.FUSION_HORIZON_PITCH_DEG + 3.0)
+	var cos_p: float = cos(pitch_rad)
+	var cam_dir := Vector3(cos(az) * cos_p, sin(pitch_rad), sin(az) * cos_p).normalized()
+
+	var loc_dist_scale: float = _get_dist_scale(ctx)
+	var loc_height_scale: float = _get_height_scale(ctx)
+	var dist: float = (
+		36.0
+		+ shared.width_lift * 2.2
+		+ minf(22.0, shared.pack_span * 0.85)
+	) * lerpf(1.0, 1.12, shared.mobile_portrait) * loc_dist_scale
+	var offset := cam_dir * dist
+	offset.y *= loc_height_scale
+	var desired_y: float = focus_pos.y + offset.y
+	var safe_y: float = CameraDirector.compute_safe_camera_height(
+		ctx.course,
+		ctx.director.smooth_s if ctx.director != null else shared.cam_focus_s,
+		desired_y,
+		4.0
+	)
+
+	pose.use_c1_director_rig = true
+	pose.pos_damp = 2.8
+	pose.look_damp = 3.6
+	pose.cam = Vector3(focus_pos.x + offset.x, lerpf(safe_y, maxf(4.0, desired_y), shared.water_blend), focus_pos.z + offset.z)
+	pose.look = Vector3(focus_pos.x, focus_pos.y + 0.5, focus_pos.z)
+	pose.up = Vector3.UP
+	pose.fov = clampf(
+		ThumbnailFraming.FUSION_HORIZON_FOV_DEG + 6.0 + shared.mobile_portrait * 8.0 + minf(5.0, shared.pack_span * 0.14),
+		28.0,
+		60.0
+	)
+
+
+static func _ray_clamp_fraction_in_aabb(
+	origin: Vector3,
+	target: Vector3,
+	lo: Vector3,
+	hi: Vector3
+) -> float:
+	var d := target - origin
+	var t_max: float = 1.0
+	if absf(d.x) > 0.001:
+		if target.x > hi.x:
+			t_max = minf(t_max, (hi.x - origin.x) / d.x)
+		elif target.x < lo.x:
+			t_max = minf(t_max, (lo.x - origin.x) / d.x)
+	if absf(d.y) > 0.001:
+		if target.y > hi.y:
+			t_max = minf(t_max, (hi.y - origin.y) / d.y)
+		elif target.y < lo.y:
+			t_max = minf(t_max, (lo.y - origin.y) / d.y)
+	if absf(d.z) > 0.001:
+		if target.z > hi.z:
+			t_max = minf(t_max, (hi.z - origin.z) / d.z)
+		elif target.z < lo.z:
+			t_max = minf(t_max, (lo.z - origin.z) / d.z)
+	return clampf(t_max, 0.25, 1.0)
+

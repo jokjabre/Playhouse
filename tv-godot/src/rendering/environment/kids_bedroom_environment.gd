@@ -220,6 +220,13 @@ func update_camera_occlusion(dt: float, cam_pos: Vector3, focus_pos: Vector3) ->
 	_occlusion_prober.update_occlusion(cam_pos, focus_pos, dt)
 
 
+func update_camera_occlusion_targets(dt: float, cam_pos: Vector3, focus_pos: Vector3, targets: PackedVector3Array) -> void:
+	if targets.is_empty():
+		_occlusion_prober.update_occlusion(cam_pos, focus_pos, dt)
+		return
+	_occlusion_prober.update_occlusion_multi(cam_pos, targets, dt)
+
+
 func update_sun_target(_focus_pos: Vector3) -> void:
 	# Keep the window light direction anchored through the -Z aperture so mullions always align.
 	pass
@@ -372,6 +379,17 @@ func _ensure_scene_nodes() -> void:
 			add_child(inst)
 			_occludable_nodes[obs_id] = inst
 			_occludable_mats[obs_id] = mat
+		var bed_mat: Variant = _occludable_mats.get("bed-mattress", null)
+		if bed_mat != null:
+			_occludable_mats["bed-headboard"] = bed_mat
+			_occludable_mats["bed-leg-nw"] = bed_mat
+			_occludable_mats["bed-leg-ne"] = bed_mat
+			_occludable_mats["bed-leg-sw"] = bed_mat
+			_occludable_mats["bed-leg-se"] = bed_mat
+		var desk_mat: Variant = _occludable_mats.get("study-desk-top", null)
+		if desk_mat != null:
+			_occludable_mats["study-desk-leg"] = desk_mat
+			_occludable_mats["study-desk-pedestal"] = desk_mat
 		_occlusion_prober.register_blueprint(_blueprint, _occludable_mats)
 
 	if _static_decor_inst == null or not is_instance_valid(_static_decor_inst):

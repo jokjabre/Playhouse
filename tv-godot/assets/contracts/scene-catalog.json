@@ -2067,7 +2067,7 @@
       "roundEnds": ["all-done", "first-finishes", "last-standing", "group-resolved(group)", "timer-expires", "never"],
       "scoring": ["race-order", "survival-order", "score(drift|airtime|takedowns|top-speed)", "group-outcome"],
       "cameraFocus": ["pack-or-player", "active-solo", "chase-pair", "bubble-last", "action-leader"],
-      "directorShots": ["tv", "chase", "front", "flyby", "orbit", "loop-crane", "under-track", "finale-side"],
+      "directorShots": ["tv", "chase", "front", "flyby", "diorama", "orbit", "loop-crane", "under-track", "finale-side"],
       "manualDrive": ["supported", "spectate-only"],
       "hud": ["standard", "lap-counter", "countdown", "score-feed", "group-status"]
     },

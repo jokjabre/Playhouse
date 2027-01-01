@@ -54,6 +54,7 @@ var _pause_visual_dirty: bool = true
 var _hud_telemetry_timer: float = 0.0
 var _hud_telemetry_buf: Dictionary = {}
 var _hud_group_status_buf: Dictionary = {}
+var _occlusion_targets_buf: PackedVector3Array = PackedVector3Array()
 var _last_back_press_sec: float = -100.0
 var _phone_connected: bool = false
 var _restoring_device_prefs: bool = false
@@ -953,7 +954,15 @@ func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> voi
 	if _environment != null:
 		_environment.update_sun_target(pose.look_at)
 		_environment.update_environment(visual_dt, pose.position)
-		_environment.update_camera_occlusion(visual_dt, pose.position, pose.look_at)
+		_occlusion_targets_buf.clear()
+		_occlusion_targets_buf.append(pose.look_at)
+		for r in _director.racers:
+			if r == null or r.hidden_for_respawn or r.waiting_to_start or r.in_ocean or r.in_water or r.respawning or r.eliminated:
+				continue
+			var car_c: Vector3 = r.pos + Vector3(0.0, 0.35, 0.0)
+			_occlusion_targets_buf.append(car_c)
+			_occlusion_targets_buf.append(car_c + r.forward * 6.0)
+		_environment.update_camera_occlusion_targets(visual_dt, pose.position, pose.look_at, _occlusion_targets_buf)
 
 	if _track_renderer != null:
 		_track_renderer.update_visuals(visual_dt, sim_speed, _director.race_time)

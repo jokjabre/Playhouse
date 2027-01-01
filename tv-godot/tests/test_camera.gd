@@ -15,6 +15,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_pack_cluster_focus_and_pacing_lanes(assert_fn)
 	_test_backyard_four_beat_showcase_and_shots(assert_fn)
 	_test_broadcast_chase_pack_tail_and_framing(assert_fn)
+	_test_diorama_camera_enclosed_and_open(assert_fn)
 
 
 func _make_camera_ctx(
@@ -169,6 +170,26 @@ func _test_camera_occlusion_prober(assert_fn: Callable) -> void:
 		"Occluded cylinder fades smoothly down (got %.3f)" % prober.get_prop_fade("pillar-b")
 	)
 
+	# Multi-target probing: room center clear (z=-10) while a car target is behind wall-a (z=0)
+	var shared_bp := LocationBlueprint.LocationSpatialBlueprint.new()
+	shared_bp.obstacles = [
+		LocationBlueprint.ObstacleVolume.make_aabb("bed-mattress", Vector3(0.0, 8.0, 0.0), Vector3(4.0, 1.5, 4.0), true, true),
+		LocationBlueprint.ObstacleVolume.make_aabb("bed-headboard", Vector3(-4.0, 4.0, 0.0), Vector3(1.0, 4.0, 4.0), true, true),
+	]
+	var shared_prober := CameraOcclusionProber.new()
+	var shared_mat := ShaderMaterial.new()
+	shared_prober.register_blueprint(shared_bp, {"bed-mattress": shared_mat, "bed-headboard": shared_mat})
+	var targets := PackedVector3Array([Vector3(10.0, 2.0, -14.0), Vector3(-10.0, 3.0, 0.0)])
+	for _i in range(30):
+		shared_prober.update_occlusion_multi(Vector3(10.0, 10.0, 0.0), targets, 1.0 / 60.0)
+	assert_fn.call(
+		shared_prober.get_prop_fade("bed-mattress") < 0.35 and shared_prober.get_prop_fade("bed-headboard") < 0.35,
+		"Multi-target occlusion fades compound furniture parts when a car hides behind headboard (matt=%.3f head=%.3f)" % [
+			shared_prober.get_prop_fade("bed-mattress"),
+			shared_prober.get_prop_fade("bed-headboard")
+		]
+	)
+
 
 func _test_exclude_finished_racers_all_camera_modes(assert_fn: Callable) -> void:
 	var course := TrackGenerator.resolve_course("sprint", "random", 202601, 1, 2, null)
@@ -254,7 +275,7 @@ func _test_exclude_finished_racers_all_camera_modes(assert_fn: Callable) -> void
 	car1.pos = smp1.pos + Vector3(0.0, 0.35, 0.0)
 
 	# Verify all standard camera modes converge onto Car 1 rather than finished Car 0
-	for mode in ["tv", "auto", "chase", "front", "flyby"]:
+	for mode in ["tv", "auto", "chase", "front", "flyby", "diorama"]:
 		var modes := CameraModes.new()
 		var ctx := _make_camera_ctx(course, racers, mode, null)
 		ctx.focus_car = car0
@@ -1032,4 +1053,43 @@ func _test_broadcast_chase_pack_tail_and_framing(assert_fn: Callable) -> void:
 	)
 
 
+func _test_diorama_camera_enclosed_and_open(assert_fn: Callable) -> void:
+	var bp := KidsBedroomBlueprint.create()
+	var hints := bp.camera_hints
+	var course := TrackGenerator.resolve_course("flow", "loop", 4242, 1, 6.4, null, bp, "circuit")
+	var rng := DeterministicRng.new(4242)
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.stage_id = "kids-bedroom"
+	scene.car_count = 3
+	var racers := StartingGrid.build_starting_grid(course, scene, rng, null, 3)
 
+	var modes := CameraModes.new()
+	var ctx := _make_camera_ctx(course, racers, "diorama", hints)
+	ctx.sorted_now = racers
+	var pose := CameraTypes.CameraPose.new()
+	for _i in range(45):
+		modes.update_camera(ctx, pose)
+
+	var lo := hints.camera_bounds_aabb.position
+	var hi := lo + hints.camera_bounds_aabb.size
+	assert_fn.call(pose.is_valid(), "Enclosed diorama camera returns valid pose")
+	assert_fn.call(
+		pose.position.x >= lo.x and pose.position.x <= hi.x and pose.position.z >= lo.z and pose.position.z <= hi.z,
+		"Enclosed diorama camera stays inside room X/Z bounds (pos=%s)" % str(pose.position)
+	)
+	assert_fn.call(
+		pose.position.y >= 20.0 and pose.position.y <= hints.max_cam_y,
+		"Enclosed diorama camera sits elevated near ceiling (y=%.2f, max=%.2f)" % [pose.position.y, hints.max_cam_y]
+	)
+
+	# Orbiting stays clamped cleanly inside enclosed room bounds
+	ctx.pointer_orbit_angle = 2.4
+	for _i in range(30):
+		modes.update_camera(ctx, pose)
+	assert_fn.call(
+		pose.is_valid()
+		and pose.position.x >= lo.x and pose.position.x <= hi.x
+		and pose.position.z >= lo.z and pose.position.z <= hi.z
+		and pose.position.y <= hints.max_cam_y,
+		"Enclosed diorama camera stays inside bounds when orbited (pos=%s)" % str(pose.position)
+	)

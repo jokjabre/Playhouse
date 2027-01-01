@@ -65,7 +65,7 @@ export type FleetPresetId =
   | 'custom';
 
 export type UiTier = 'live' | 'scenes' | 'workshop' | 'garage';
-export type CameraMode = 'auto' | 'tv' | 'chase' | 'front' | 'flyby' | 'custom';
+export type CameraMode = 'auto' | 'tv' | 'chase' | 'front' | 'flyby' | 'diorama' | 'custom';
 export type CameraAnchor = 'pack' | 'lead-car' | 'player-car' | 'track-side';
 export type CameraMotion = 'follow' | 'orbit' | 'pass-by';
 export type ViewportFraming = 'fill' | '16:9' | '9:16';

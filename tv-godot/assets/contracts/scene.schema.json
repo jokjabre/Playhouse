@@ -306,7 +306,7 @@
         },
         "cameraMode": {
           "type": "string",
-          "enum": ["auto", "tv", "chase", "front", "flyby", "custom"]
+          "enum": ["auto", "tv", "chase", "front", "flyby", "diorama", "custom"]
         },
         "sirenMode": {
           "type": "string",
