@@ -43,6 +43,8 @@ class SurfaceHit extends RefCounted:
 	var right_floor_y: float = 0.0
 	var left_top_y: float = 0.42
 	var right_top_y: float = 0.42
+	var surface_mu_mult: float = 1.0
+	var on_oil: bool = false
 
 
 class TrackQueryScratch extends RefCounted:
@@ -204,6 +206,9 @@ static func probe_wheel_ray(
 	out_hit.right_floor_y = q.rail_geo.right_floor_y
 	out_hit.left_top_y = q.rail_geo.left_top_y
 	out_hit.right_top_y = q.rail_geo.right_top_y
+	var oil_mu: float = query_oil_mu_at(course, s_hit, deck_lat)
+	out_hit.surface_mu_mult = oil_mu
+	out_hit.on_oil = oil_mu < 0.99
 	return true
 
 
@@ -277,6 +282,9 @@ static func probe_wheel_ray_fast(
 	out_hit.bank_angle = q.sample.bank_angle
 	out_hit.half_width = half_floor
 	out_hit.off_deck = off_deck
+	var oil_mu: float = query_oil_mu_at(course, s_hit, deck_lat)
+	out_hit.surface_mu_mult = oil_mu
+	out_hit.on_oil = oil_mu < 0.99
 	return true
 
 
@@ -366,3 +374,41 @@ static func _has_cutout(course: SimTypes.TrackCourseData, s_pos: float, deck_lat
 	if course.hazards.is_empty():
 		return false
 	return TrackHazards.is_cutout_at(course.hazards, s_pos, deck_lat)
+
+
+## Returns tire friction multiplier at (s_pos, deck_lat) from oil slick hazards (1.0 on dry track).
+## Sweepers are intentionally ignored during transition.
+static func query_oil_mu_at(course: SimTypes.TrackCourseData, s_pos: float, deck_lat: float) -> float:
+	if course.hazards.is_empty():
+		return 1.0
+	var mu_mult: float = 1.0
+	for h in course.hazards:
+		if h.s_end < s_pos:
+			continue
+		if h.s_start > s_pos:
+			break
+		if h.kind != OilSlickHazard.KIND:
+			continue
+		if deck_lat >= h.lat_left and deck_lat <= h.lat_right:
+			var sev: float = clampf(h.severity, 0.35, 1.0)
+			mu_mult = minf(mu_mult, lerpf(0.42, 0.24, sev))
+	return mu_mult
+
+
+## Returns booster pad strength multiplier (0.0 if none) at (s_pos, flat_lat).
+static func query_booster_pad_at(course: SimTypes.TrackCourseData, s_pos: float, flat_lat: float) -> float:
+	if course.hazards.is_empty():
+		return 0.0
+	for h in course.hazards:
+		if h.s_end < s_pos:
+			continue
+		if h.s_start > s_pos:
+			break
+		if h.kind != BoosterGateHazard.KIND:
+			continue
+		if flat_lat >= h.lat_left - 0.12 and flat_lat <= h.lat_right + 0.12:
+			var mid_lat: float = (h.lat_left + h.lat_right) * 0.5
+			var half_span: float = maxf(0.25, (h.lat_right - h.lat_left) * 0.5)
+			var center_t: float = 1.0 - clampf(absf(flat_lat - mid_lat) / half_span, 0.0, 1.0)
+			return lerpf(0.85, 1.25, clampf(h.severity, 0.0, 1.0)) * lerpf(0.84, 1.0, center_t)
+	return 0.0

@@ -10,8 +10,6 @@ const BUBBLE_EMIT_INTERVAL_SEC: float = 0.055
 
 var _spray_emit_timer: float = 0.0
 var _bubble_emit_timer: float = 0.0
-var _spark_cooldown: float = 0.0
-var _impact_spark_cooldown: float = 0.0
 var _booster_sfx_cooldown: float = 0.0
 var _oil_sfx_cooldown: float = 0.0
 var _sweeper_sfx_cooldown: float = 0.0
@@ -54,10 +52,6 @@ func process_simulation_events(
 
 	_spray_emit_timer += dt
 	_bubble_emit_timer += dt
-	if _spark_cooldown > 0.0:
-		_spark_cooldown = maxf(0.0, _spark_cooldown - dt)
-	if _impact_spark_cooldown > 0.0:
-		_impact_spark_cooldown = maxf(0.0, _impact_spark_cooldown - dt)
 	if _booster_sfx_cooldown > 0.0:
 		_booster_sfx_cooldown = maxf(0.0, _booster_sfx_cooldown - dt)
 	if _oil_sfx_cooldown > 0.0:
@@ -143,11 +137,6 @@ func process_simulation_events(
 						particle_pool.emit_underwater_bubbles(r.pos, r.vel, tank_water_y, 1.85)
 				if environment != null:
 					environment.trigger_surface_impact(r.pos, 1.0)
-			if events[eo + 5] > 0.25 and _spark_cooldown <= 0.0:
-				_spark_cooldown = 0.055
-				if particle_pool != null:
-					var side_sign: float = 1.0 if r.lateral >= 0.0 else -1.0
-					particle_pool.emit_wall_sparks(r.pos, r.right, side_sign, r.vel)
 		if eo + 6 < ev_count and events[eo + 6] > 0.1:
 			var boost_int: float = events[eo + 6]
 			if particle_pool != null:
@@ -155,10 +144,6 @@ func process_simulation_events(
 			if sound_engine != null and _booster_sfx_cooldown <= 0.0:
 				_booster_sfx_cooldown = 0.14
 				sound_engine.play_booster_whoosh(boost_int)
-		if eo + 8 < ev_count and events[eo + 8] > 0.15 and _impact_spark_cooldown <= 0.0:
-			_impact_spark_cooldown = 0.14
-			if particle_pool != null:
-				particle_pool.emit_impact_sparks(r.pos, r.up, r.vel, events[eo + 8])
 
 		var scrub_val: float = maxf(r.wall_scrub, events[eo + 5] if eo + 5 < ev_count else 0.0)
 		if track_renderer != null and not r.in_ocean and not r.in_water and scrub_val > 0.08:

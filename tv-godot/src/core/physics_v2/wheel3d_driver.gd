@@ -31,6 +31,8 @@ var _smp_near: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 var _smp_look: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 var _smp_scan: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 var _rail_geo: TrackGeometry.TrackRailGeometry = TrackGeometry.TrackRailGeometry.new()
+var _prof: Wheel3DRoles.RoleProfile = Wheel3DRoles.RoleProfile.new()
+var _pack_deltas: Array[float] = []
 
 
 func reset_telemetry() -> void:
@@ -72,6 +74,19 @@ func _drive_one(
 	body.ai_juke_timer = maxf(0.0, body.ai_juke_timer - dt)
 	body.ai_use_combat_target = false
 
+	var role_raw: String = body.role_id if not body.role_id.is_empty() else r.role_id
+	var canon_role: String = Wheel3DRoles.canonicalize_role(role_raw)
+	var pack_adj := Vector2.ZERO
+	if not body.prev_on_loop and canon_role != Wheel3DRoles.ROLE_PURSUER:
+		pack_adj = _compute_pack_skill_delta(idx, body, bodies, racers, course, cfg.pack_mode)
+		if canon_role == Wheel3DRoles.ROLE_EVADER:
+			var ev_scale: float = 0.35 if body.ai_maneuver == MANEUVER_CRUISE else 0.0
+			pack_adj *= ev_scale
+	var target_skill: float = clampf(body.ai_skill + pack_adj.x, 0.10, 1.25)
+	var slew_rate: float = 1.65 if absf(pack_adj.x) > 0.01 else 1.20
+	body.ai_effective_skill = move_toward(body.ai_effective_skill, target_skill, slew_rate * dt)
+	Wheel3DRoles.resolve_into(role_raw, body.ai_effective_skill, _prof)
+
 	var b := body.get_basis()
 	var fwd_spd: float = body.vel.dot(b.z)
 	var spd: float = body.vel.length()
@@ -88,12 +103,12 @@ func _drive_one(
 
 	# Trigger post-contact recovery cleanly after real car-to-car impacts
 	if body.ai_last_hit_impact > 1.05:
-		if r.role_id == "pursuer" and (body.ai_strike_timer > 0.0 or body.ai_telegraph_timer > 0.0):
+		if _prof.id == Wheel3DRoles.ROLE_PURSUER and (body.ai_strike_timer > 0.0 or body.ai_telegraph_timer > 0.0):
 			body.ai_strike_timer = 0.0
 			body.ai_telegraph_timer = 0.0
 			body.ai_recovery_timer = cfg.cop_recovery_sec
 			body.ai_maneuver_cooldown = maxf(0.35, cfg.cop_recovery_sec * 1.15)
-		elif r.role_id == "evader":
+		elif _prof.id == Wheel3DRoles.ROLE_EVADER:
 			body.ai_recovery_timer = clampf(cfg.cop_recovery_sec * 0.72, 0.22, 0.85)
 			body.ai_juke_timer = 0.0
 
@@ -191,12 +206,12 @@ func _drive_one(
 		lane_goal = center_off
 		pace_mult = 1.12
 		maneuver = MANEUVER_CRUISE
-	elif r.role_id == "pursuer":
+	elif _prof.id == Wheel3DRoles.ROLE_PURSUER:
 		var p_res := _plan_pursuer(idx, body, r, b, heading_dot, bodies, racers, course, cfg, half_w, center_off, dt)
 		lane_goal = p_res[0]
 		pace_mult = p_res[1]
 		maneuver = int(p_res[2])
-	elif r.role_id == "evader":
+	elif _prof.id == Wheel3DRoles.ROLE_EVADER:
 		var e_res := _plan_evader(idx, body, r, bodies, racers, course, half_w, center_off, race_time)
 		lane_goal = e_res[0]
 		pace_mult = e_res[1]
@@ -206,6 +221,10 @@ func _drive_one(
 		lane_goal = r_res[0]
 		pace_mult = r_res[1]
 		maneuver = int(r_res[2])
+
+	# Apply paired pace adjustment from the same dynamic skill pack regulator (zero physics rubber-banding).
+	if not body.prev_on_loop and _prof.id != Wheel3DRoles.ROLE_PURSUER:
+		pace_mult = clampf(pace_mult + pack_adj.y, 0.48, 1.34)
 
 	body.ai_maneuver = maneuver
 	var is_strike: bool = (maneuver == MANEUVER_SIDE_SHUNT or maneuver == MANEUVER_REAR_RAM)
@@ -230,7 +249,7 @@ func _drive_one(
 	if is_combat_snap:
 		lookahead_dist = clampf(4.2 + maxf(0.0, fwd_spd) * 0.08, 4.2, 6.4)
 	else:
-		lookahead_dist = clampf(5.5 + maxf(0.0, fwd_spd) * 0.42, 5.5, 16.0)
+		lookahead_dist = clampf((5.5 + maxf(0.0, fwd_spd) * 0.42) * _prof.lookahead_scale, 4.8, 18.5)
 
 	var look_s: float = body.track_s + lookahead_dist
 	if course.is_closed_loop and course.total_length > 1e-4:
@@ -265,8 +284,8 @@ func _drive_one(
 	else:
 		steer_gain = clampf(1.55 / (1.0 + maxf(0.0, fwd_spd) * 0.028), 0.78, 1.55)
 	var ff_steer: float = clampf(atan(_smp_look.curvature_lateral * 0.85), -0.35, 0.35)
-	var slip_damp: float = 0.20 if is_strike else 0.36
-	var yaw_damp: float = 0.11 if is_strike else 0.145
+	var slip_damp: float = 0.20 if is_strike else _prof.slip_damp
+	var yaw_damp: float = 0.11 if is_strike else _prof.yaw_damp
 	var steer_raw: float = (
 		bearing_right * steer_gain
 		+ ff_steer
@@ -274,7 +293,7 @@ func _drive_one(
 		- yaw_rate_right * yaw_damp
 	)
 	var desired_steer: float = clampf(steer_raw / Wheel3DBody.MAX_STEER_RAD, -1.0, 1.0)
-	var max_steer_rate: float = 8.6 if is_combat_snap else 5.2
+	var max_steer_rate: float = 8.6 if is_combat_snap else (5.2 * _prof.steer_rate_mult)
 	body.input_steer = move_toward(body.input_steer, desired_steer, max_steer_rate * dt)
 
 	# 5. Speed controller + spin-aware throttle lift & light stabilizing brake.
@@ -300,15 +319,15 @@ func _drive_one(
 	)
 	if spd_err >= -0.6 or hold_strike_power:
 		throttle_cmd = 1.0 if hold_strike_power else clampf(0.35 + spd_err * 0.24, 0.0, 1.0)
-		var slip_thresh: float = 0.34 if is_strike else 0.19
-		var slip_span: float = 0.28 if is_strike else 0.27
+		var slip_thresh: float = 0.34 if is_strike else _prof.slip_thresh
+		var slip_span: float = 0.28 if is_strike else _prof.slip_span
 		var excess_slip: float = maxf(0.0, body.peak_slip_rad - slip_thresh)
 		if excess_slip > 0.0:
 			# Smoothly lift all the way to 0% so the friction circle saves full lateral grip.
 			throttle_cmd *= clampf(1.0 - (excess_slip / slip_span), 0.0, 1.0)
 		if spin_sev > 0.0:
-			throttle_cmd *= clampf(1.0 - spin_sev * 1.45, 0.0, 1.0)
-		if not is_strike and absf(body.input_steer) > 0.78 and body.peak_slip_rad > 0.24:
+			throttle_cmd *= clampf(1.0 - spin_sev * 1.45 * _prof.spin_cut_mult, 0.0, 1.0)
+		if not is_strike and absf(body.input_steer) > 0.78 and body.peak_slip_rad > maxf(0.24, _prof.slip_thresh + 0.05):
 			throttle_cmd *= 0.65
 	else:
 		brake_cmd = clampf((-spd_err - 0.6) * 0.24, 0.0, 1.0)
@@ -329,7 +348,7 @@ func _compute_safe_target_speed(
 	pace_mult: float
 ) -> float:
 	var base_max: float = body.max_engine_speed * clampf(pace_mult, 0.08, 1.25)
-	var mu_eff: float = maxf(0.35, cfg.tire_grip * body.chassis_grip_mult * 0.88)
+	var mu_eff: float = maxf(0.35, cfg.tire_grip * body.chassis_grip_mult * _prof.corner_mu_plan)
 	var grav: float = maxf(4.0, cfg.gravity)
 	var decel_plan: float = maxf(4.5, body.base_brake_decel * cfg.brake_power * 0.52)
 	var best_cap: float = base_max
@@ -607,11 +626,81 @@ func _plan_racer(
 	dt: float
 ) -> Array[float]:
 	var loop_len: float = course.total_length if course.is_closed_loop else 0.0
-	var base_lat: float = center_off + sin(race_time * 0.35 + float(idx) * 2.1) * half_w * 0.32
+	var safe_lim: float = half_w * 0.80
+	var curve_lat: float = _smp_near.curvature_lateral
+	var curve_abs: float = absf(curve_lat)
+
+	# Apex hugging on corners + smooth rookie line drift
+	var apex_off: float = 0.0
+	if curve_abs > 0.015:
+		var inside_sign: float = signf(curve_lat)
+		var apex_t: float = clampf((curve_abs - 0.015) / 0.045, 0.0, 1.0)
+		apex_off = inside_sign * half_w * _prof.apex_bias * apex_t
+		if _prof.id == Wheel3DRoles.ROLE_DRIFTER:
+			# Drifters clip tight inside then let the tail swing slightly wide
+			apex_off *= 0.85
+
+	var weave_off: float = sin(race_time * 0.35 + float(idx) * 2.1) * half_w * _prof.lane_weave_amp
+	var mistake_off: float = sin(race_time * 0.90 + body.ai_apex_noise_phase) * half_w * _prof.mistake_amp
+	var base_lat: float = clampf(center_off + apex_off + weave_off * 0.45 + mistake_off, center_off - safe_lim, center_off + safe_lim)
+	var pace: float = _prof.pace_base
+
+	# 1. Blocker: mirror nearest trailing car within 1..14m behind to defend the line.
+	if _prof.block_strength > 0.05:
+		var nearest_back: Wheel3DBody = null
+		var best_back_ds: float = INF
+		for j in range(bodies.size()):
+			if j == idx:
+				continue
+			var other_b: Wheel3DBody = bodies[j]
+			if other_b == null or other_b.eliminated or other_b.respawning:
+				continue
+			var ds_back: float = SpatialIndex.signed_s_delta(other_b.track_s, body.track_s, loop_len)
+			if ds_back > 1.0 and ds_back < 14.0 and ds_back < best_back_ds:
+				best_back_ds = ds_back
+				nearest_back = other_b
+		if nearest_back != null:
+			var defend_lat: float = lerpf(base_lat, nearest_back.track_lateral, clampf(_prof.block_strength * 0.85, 0.0, 0.92))
+			return [clampf(defend_lat, center_off - safe_lim, center_off + safe_lim), pace, float(MANEUVER_CRUISE)]
+
+	# 2. Aggressive / Brawler: lean into close door-to-door battles on non-hairpins (no cop telegraph/boost/wait-pass).
+	if _prof.combat_range_m > 0.1 and curve_abs < 0.050 and body.ai_recovery_timer <= 0.0:
+		var best_foe: Wheel3DBody = null
+		var best_foe_d: float = INF
+		for j in range(bodies.size()):
+			if j == idx:
+				continue
+			var foe: Wheel3DBody = bodies[j]
+			if foe == null or foe.eliminated or foe.respawning:
+				continue
+			var ds_foe: float = SpatialIndex.signed_s_delta(body.track_s, foe.track_s, loop_len)
+			var dlat_foe: float = absf(foe.track_lateral - body.track_lateral)
+			if ds_foe >= -1.8 and ds_foe <= _prof.combat_range_m and dlat_foe < 3.0:
+				var score: float = absf(ds_foe) + dlat_foe * 0.6
+				if score < best_foe_d:
+					best_foe_d = score
+					best_foe = foe
+		if best_foe != null:
+			var foe_b := best_foe.get_basis()
+			var push_side: float = signf(best_foe.track_lateral - body.track_lateral)
+			if absf(best_foe.track_lateral - body.track_lateral) < 0.25:
+				push_side = -1.0 if best_foe.track_lateral > center_off else 1.0
+			var target_shunt: float = clampf(best_foe.track_lateral - push_side * 0.45, center_off - safe_lim, center_off + safe_lim)
+			if _prof.id == Wheel3DRoles.ROLE_BRAWLER:
+				body.ai_use_combat_target = true
+				body.ai_combat_target_world = best_foe.pos - foe_b.z * 0.3 + _smp_near.right * (push_side * 0.25)
+				return [target_shunt, pace + 0.05, float(MANEUVER_SIDE_SHUNT)]
+			# Aggressive dives inside to claim the lane.
+			var dive_side: float = -1.0 if best_foe.track_lateral > center_off else 1.0
+			var dive_lat: float = clampf(best_foe.track_lateral + dive_side * 1.45, center_off - safe_lim, center_off + safe_lim)
+			return [dive_lat, pace + 0.05, float(MANEUVER_CRUISE)]
+
+	# 3. Clean overtake planning
 	if body.ai_overtake_timer > 0.0:
 		body.ai_overtake_timer -= dt
-		return [clampf(center_off + body.ai_overtake_side * half_w * 0.6, center_off - half_w, center_off + half_w), 1.0, float(MANEUVER_CRUISE)]
+		return [clampf(center_off + body.ai_overtake_side * half_w * 0.62, center_off - safe_lim, center_off + safe_lim), pace + 0.02, float(MANEUVER_CRUISE)]
 
+	var gap: float = maxf(4.5, _prof.overtake_gap_m)
 	for j in range(bodies.size()):
 		if j == idx:
 			continue
@@ -619,12 +708,132 @@ func _plan_racer(
 		if other == null or other.eliminated or other.respawning:
 			continue
 		var ds_ahead: float = SpatialIndex.signed_s_delta(body.track_s, other.track_s, loop_len)
-		if ds_ahead > 0.5 and ds_ahead < 7.5 and absf(other.track_lateral - body.track_lateral) < 1.35:
+		if ds_ahead > 0.5 and ds_ahead < gap and absf(other.track_lateral - body.track_lateral) < 1.35:
 			body.ai_overtake_side = -1.0 if other.track_lateral > center_off else 1.0
-			body.ai_overtake_timer = 1.2
-			return [clampf(center_off + body.ai_overtake_side * half_w * 0.6, center_off - half_w, center_off + half_w), 1.0, float(MANEUVER_CRUISE)]
+			body.ai_overtake_timer = 1.15
+			return [clampf(center_off + body.ai_overtake_side * half_w * 0.62, center_off - safe_lim, center_off + safe_lim), pace + 0.02, float(MANEUVER_CRUISE)]
 
-	return [base_lat, 0.98, float(MANEUVER_CRUISE)]
+	return [base_lat, pace, float(MANEUVER_CRUISE)]
+
+
+## Pure AI dynamic-skill pack regulator (zero invisible physics rubber-banding).
+## Returns Vector2(skill_delta, pace_delta).
+## - "off": always blends back to each car's initially rolled ai_skill.
+## - "tight": anchors to the pack median with a steep distance-to-skill ratio so the whole
+##   field stays bunched in one pack, relaxing back to rolled skill inside ±4.5m.
+## - "multi": uses the same mechanism with a softer ratio anchored to local 3-4 car clusters
+##   (and pulls completely isolated cars back toward the nearest cluster).
+func _compute_pack_skill_delta(
+	idx: int,
+	body: Wheel3DBody,
+	bodies: Array[Wheel3DBody],
+	racers: Array,
+	course: SimTypes.TrackCourseData,
+	pack_mode: String
+) -> Vector2:
+	if pack_mode == "off" or bodies.size() < 2:
+		return Vector2.ZERO
+	var n: int = mini(bodies.size(), racers.size())
+
+	_pack_deltas.clear()
+	var nearest_ahead: float = INF
+	var nearest_behind: float = INF
+	for j in range(n):
+		if j == idx:
+			continue
+		var ob: Wheel3DBody = bodies[j]
+		if ob == null or ob.eliminated or ob.respawning:
+			continue
+		if Wheel3DRoles.canonicalize_role(ob.role_id) == Wheel3DRoles.ROLE_PURSUER:
+			continue
+		# Monotonic race progress avoids closed-loop wrap flips when gaps exceed half a lap.
+		var ds_other: float = ob.total_s - body.total_s
+		_pack_deltas.append(ds_other)
+		if ds_other > 0.0 and ds_other < nearest_ahead:
+			nearest_ahead = ds_other
+		elif ds_other < 0.0 and -ds_other < nearest_behind:
+			nearest_behind = -ds_other
+
+	if _pack_deltas.is_empty():
+		return Vector2.ZERO
+
+	if pack_mode == "tight":
+		_pack_deltas.append(0.0)
+		_pack_deltas.sort()
+		var med_ds_other: float = _median_sorted(_pack_deltas)
+		# ahead_of_center > 0 when this car is leading the pack median.
+		var ahead_of_center: float = -med_ds_other
+		var deadzone: float = 4.5
+		if ahead_of_center > deadzone:
+			var lead_m: float = ahead_of_center - deadzone
+			return Vector2(
+				-clampf(lead_m / 16.0, 0.0, 0.85),
+				-clampf(lead_m / 44.0, 0.0, 0.34)
+			)
+		if ahead_of_center < -deadzone:
+			var lag_m: float = -ahead_of_center - deadzone
+			return Vector2(
+				clampf(lag_m / 15.0, 0.0, 0.80),
+				clampf(lag_m / 48.0, 0.0, 0.28)
+			)
+		return Vector2.ZERO
+
+	# "multi": local 3-4 car cluster median with softer distance-to-skill ratio.
+	var cluster_radius: float = 34.0
+	var local_count: int = 0
+	var local_sum: float = 0.0
+	for ds_other in _pack_deltas:
+		if absf(ds_other) <= cluster_radius:
+			local_sum += ds_other
+			local_count += 1
+
+	if local_count == 0:
+		# Completely isolated from every cluster -> strongly adjust skill to rejoin nearest group.
+		if nearest_ahead <= nearest_behind and is_finite(nearest_ahead):
+			if nearest_ahead > 14.0:
+				var bridge_m: float = nearest_ahead - 14.0
+				return Vector2(
+					clampf(bridge_m / 24.0, 0.0, 0.78),
+					clampf(bridge_m / 58.0, 0.0, 0.24)
+				)
+		elif is_finite(nearest_behind) and nearest_behind > 14.0:
+			var wait_m: float = nearest_behind - 14.0
+			return Vector2(
+				-clampf(wait_m / 26.0, 0.0, 0.78),
+				-clampf(wait_m / 58.0, 0.0, 0.24)
+			)
+		return Vector2.ZERO
+
+	var local_center_other: float = local_sum / float(local_count + 1)
+	var ahead_of_cluster: float = -local_center_other
+	var multi_deadzone: float = 7.5
+	if ahead_of_cluster > multi_deadzone:
+		var lead_c: float = ahead_of_cluster - multi_deadzone
+		return Vector2(
+			-clampf(lead_c / 24.0, 0.0, 0.65),
+			-clampf(lead_c / 68.0, 0.0, 0.20)
+		)
+	if ahead_of_cluster < -multi_deadzone:
+		var lag_c: float = -ahead_of_cluster - multi_deadzone
+		return Vector2(
+			clampf(lag_c / 24.0, 0.0, 0.65),
+			clampf(lag_c / 68.0, 0.0, 0.18)
+		)
+
+	# Light draft eagerness when closely trailing inside a battle.
+	if nearest_ahead >= 2.5 and nearest_ahead <= 10.0:
+		return Vector2(0.0, lerpf(0.04, 0.015, (nearest_ahead - 2.5) / 7.5))
+	return Vector2.ZERO
+
+
+static func _median_sorted(vals: Array[float]) -> float:
+	var m: int = vals.size()
+	if m == 0:
+		return 0.0
+	var mid: int = m >> 1
+	if (m & 1) == 1:
+		return vals[mid]
+	return 0.5 * (vals[mid - 1] + vals[mid])
 
 
 ## Computes the steering input (-1 left, +1 right) while REVERSING so the car's nose

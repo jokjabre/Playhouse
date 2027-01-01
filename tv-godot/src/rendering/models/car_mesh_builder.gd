@@ -78,6 +78,7 @@ var _racer_is_monster: PackedByteArray = PackedByteArray()
 var _racer_paint_lin: PackedColorArray = PackedColorArray()
 var _racer_braking: PackedByteArray = PackedByteArray()
 var _racer_braking_dirty: PackedByteArray = PackedByteArray()
+var _racer_flame_boost: PackedByteArray = PackedByteArray()
 
 ## Pre-allocated frame state & scratch buffers (zero allocations in update_pack).
 var _car_xforms: Array[Transform3D] = []
@@ -784,8 +785,12 @@ func update_pack(
 
 		# Update exhaust flames (length flicker runs inside car_flame.gdshader).
 		if not r.in_water and not r.in_ocean and (r.speed > 26.0 or r.booster_fx_timer > 0.05):
+			var is_boosting: int = 1 if r.booster_fx_timer > 0.05 else 0
+			if _racer_flame_boost[i] != is_boosting:
+				_racer_flame_boost[i] = is_boosting
+				flame_mm.set_instance_custom_data(i, Color(float(i) / 32.0, float(is_boosting), 0.0, 0.0))
 			_scratch_sub_xf.basis = _scratch_body_xf.basis
-			_scratch_sub_xf.origin = _scratch_body_xf * Vector3(0.0, 0.22 if is_monster else 0.12, -0.66)
+			_scratch_sub_xf.origin = _scratch_body_xf * Vector3(0.0, 0.25 if is_monster else 0.16, -0.69)
 			flame_mm.set_instance_transform(i, _scratch_sub_xf)
 			h_flags &= ~HIDDEN_FLAME
 			any_flame = true
@@ -948,6 +953,7 @@ func _allocate_frame_buffers(count: int) -> void:
 	_racer_paint_lin.resize(count)
 	_racer_braking.resize(count)
 	_racer_braking_dirty.resize(count)
+	_racer_flame_boost.resize(count)
 	_car_xforms.resize(count)
 	_body_xforms.resize(count)
 	_visible_flags.resize(count)
@@ -974,6 +980,7 @@ func _allocate_frame_buffers(count: int) -> void:
 		_racer_paint_lin[i] = Color.WHITE
 		_racer_braking[i] = 0
 		_racer_braking_dirty[i] = 0
+		_racer_flame_boost[i] = 0
 		_visible_flags[i] = 0
 		_grounded_flags[i] = 0
 		_slot_hidden[i] = HIDDEN_ALL

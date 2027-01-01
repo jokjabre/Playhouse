@@ -11,6 +11,7 @@ const BACKEND_LABELS: Array[String] = ["Wheel3D (New Unified)", "Classic (Origin
 
 const ROSTER_OPTIONS: Array[String] = [
 	"mixed-4",
+	"mixed-roles-8",
 	"pursuit-1v1",
 	"heavy-vs-light",
 	"supercars-4",
@@ -18,10 +19,14 @@ const ROSTER_OPTIONS: Array[String] = [
 
 const ROSTER_LABELS: Array[String] = [
 	"Mixed Pack (4 cars)",
+	"Mixed Roles (8 cars)",
 	"Pursuit 1v1",
 	"Heavy vs Light (2 cars)",
 	"Supercars (4 cars)",
 ]
+
+const PACK_MODE_OPTIONS: Array[String] = ["off", "multi", "tight"]
+const PACK_MODE_LABELS: Array[String] = ["Off (Pure)", "Multi-Pack (3-4)", "Tight Pack"]
 
 const RESPAWN_OPTIONS: Array[String] = [
 	"always-respawn",
@@ -103,6 +108,7 @@ func describe_knobs() -> Array[Dictionary]:
 		{"key": "length_m", "label": "Length (m)", "group": "World", "kind": "float", "default": 560.0, "min": 240.0, "max": 1200.0, "step": 40.0, "mode": "rebuild"},
 		{"key": "start_speed", "label": "Start Speed", "group": "World", "kind": "float", "default": 16.0, "min": 0.0, "max": 30.0, "step": 1.0, "mode": "rebuild"},
 		{"key": "rail_contain", "label": "Wall Contain", "group": "World", "kind": "bool", "default": true, "mode": "rebuild"},
+		{"key": "hazards", "label": "Oil & Boosters", "group": "World", "kind": "bool", "default": false, "mode": "rebuild"},
 		{"key": "respawn_mode", "label": "Out of Bounds", "group": "World", "kind": "enum", "default": "always-respawn", "options": RESPAWN_OPTIONS, "option_labels": RESPAWN_LABELS, "mode": "rebuild"},
 		# Suspension & Chassis (live)
 		{"key": "gravity", "label": "Gravity", "group": "Chassis & Susp", "kind": "float", "default": 13.5, "min": 6.0, "max": 24.0, "step": 0.5, "mode": "live"},
@@ -128,6 +134,7 @@ func describe_knobs() -> Array[Dictionary]:
 		{"key": "cop_boost_strength", "label": "Cop Boost Force", "group": "Contacts & AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.1, "mode": "live"},
 		{"key": "cop_recovery_sec", "label": "Post-Hit Recover (s)", "group": "Contacts & AI", "kind": "float", "default": 0.55, "min": 0.0, "max": 1.6, "step": 0.05, "mode": "live"},
 		{"key": "cop_mass_mult", "label": "Cop Mass Mult", "group": "Contacts & AI", "kind": "float", "default": 1.75, "min": 1.0, "max": 2.4, "step": 0.05, "mode": "live"},
+		{"key": "pack_mode", "label": "Pack Pacing", "group": "Contacts & AI", "kind": "enum", "default": "multi", "options": PACK_MODE_OPTIONS, "option_labels": PACK_MODE_LABELS, "mode": "live"},
 	]
 
 
@@ -189,6 +196,20 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 			course.location_id = scene.stage_id
 			course.track_type_id = scene.track_type_id
 
+	if bool(params.get("hazards", false)) and track_kind != "scene":
+		TrackHazards.apply_hazards(
+			course,
+			10,
+			2,
+			seed_val,
+			closed_loop,
+			24.0,
+			course.total_length - 18.0,
+			-1.0,
+			0.0,
+			PackedStringArray([OilSlickHazard.KIND, BoosterGateHazard.KIND])
+		)
+
 	var phys_cfg := Pursuit1v1Scenario._resolve_physics_config("free-physics", rail_contain)
 	var roster := _build_roster(roster_kind)
 	var rng := DeterministicRng.new(seed_val)
@@ -197,10 +218,20 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 	)
 
 	var oob_val: String = "eliminate" if respawn_mode == "eliminate" else "respawn"
-	var base_s: float = clampf(26.0, 12.0, maxf(14.0, course.total_length * 0.25))
+	var base_s: float = clampf(38.0 if roster.size() > 4 else 26.0, 12.0, maxf(14.0, course.total_length * 0.25))
 	var smp := SimTypes.TrackSampleData.new()
 	var lat_offsets: Array[float] = [-1.6, 1.6, -1.6, 1.6]
-	var row_offsets: Array[float] = [0.0, -4.5, -9.5, -14.0]
+	var row_offsets: Array[float] = [0.0, -4.5, -9.5, -14.0, -19.0, -23.5, -28.5, -33.0]
+	var mixed_roles: Array[String] = [
+		Wheel3DRoles.ROLE_RACER,
+		Wheel3DRoles.ROLE_DRIFTER,
+		Wheel3DRoles.ROLE_AGGRESSIVE,
+		Wheel3DRoles.ROLE_BLOCKER,
+		Wheel3DRoles.ROLE_BRAWLER,
+		Wheel3DRoles.ROLE_RACER,
+		Wheel3DRoles.ROLE_DRIFTER,
+		Wheel3DRoles.ROLE_AGGRESSIVE,
+	]
 	for i in range(racers.size()):
 		var r := racers[i] as StartingGrid.GridRacerState
 		var s_i: float = clampf(base_s + row_offsets[i % row_offsets.size()], 6.0, maxf(8.0, course.total_length - 10.0))
@@ -212,10 +243,16 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 		r.oob_mode = oob_val
 		r.is_player = (i == 0)
 		r.ai_heat_level = 4
+		# Seeded rookie-to-pro skill spread (0.45 .. 1.00) independent of driving role
+		r.ai_skill = clampf(rng.next_range(0.45, 1.00), 0.45, 1.00)
 		if roster_kind == "pursuit-1v1":
 			r.id = "evader-0" if i == 0 else "cop-0"
 			r.role_id = "evader" if i == 0 else "pursuer"
 			r.team_id = 0 if i == 0 else 1
+		elif roster_kind == "mixed-roles-8":
+			r.id = "car-%d" % i
+			r.role_id = mixed_roles[i % mixed_roles.size()]
+			r.team_id = i
 		else:
 			r.id = "car-%d" % i
 			r.role_id = "racer"
@@ -364,8 +401,13 @@ func format_live_hud(
 			var m_idx: int = clampi(b.ai_maneuver, 0, MANEUVER_NAMES.size() - 1)
 			var roll_d: float = rad_to_deg(b.body_roll_rad)
 			var slip_d: float = rad_to_deg(b.peak_slip_rad)
-			lines.append("%s %.1fm/s %s R%+.0f° S%.0f° [%s]" % [
-				r.customization.chassis.left(8),
+			var role_tag: String = Wheel3DRoles.canonicalize_role(b.role_id).left(4).to_upper()
+			var tier_tag: String = Wheel3DRoles.skill_tier_tag(b.ai_skill)
+			var sk_str: String = tier_tag if absf(b.ai_effective_skill - b.ai_skill) < 0.05 else ("%s>%d" % [tier_tag, roundi(b.ai_effective_skill * 100.0)])
+			lines.append("%s %s/%s %.1f %s R%+.0f° S%.0f° [%s]" % [
+				r.customization.chassis.left(6),
+				role_tag,
+				sk_str,
 				r.speed,
 				wh_str,
 				roll_d,
@@ -418,6 +460,7 @@ func summarize_run(
 		"max_roll_deg": snappedf(tel.max_roll_deg, 0.1),
 		"max_slip_deg": snappedf(tel.max_slip_deg, 0.1),
 		"max_comp_m": snappedf(tel.max_comp_m, 0.001),
+		"pack_mode": _config.pack_mode,
 	}
 
 
@@ -443,6 +486,17 @@ static func _build_roster(roster_kind: String) -> Array[SimTypes.CarCustomizatio
 			return [
 				_make_car("Apex Proto", "apex-proto", "#00D2FF", "#111827", "racing-stripes", "none"),
 				_make_car("Monster", "monster-truck", "#FF2E63", "#FFE066", "clean", "none"),
+			]
+		"mixed-roles-8":
+			return [
+				_make_car("Apex GT", "apex-proto", "#00C8FF", "#FFFFFF", "racing-stripes", "none"),
+				_make_car("DriftX", "twin-mill", "#EC4899", "#FDE047", "racing-stripes", "none"),
+				_make_car("Phoenix", "phoenix-71", "#EF4444", "#111827", "racing-stripes", "none"),
+				_make_car("Baja Wall", "baja-gt", "#3B82F6", "#FFFFFF", "clean", "none"),
+				_make_car("Crusher", "monster-truck", "#A855F7", "#FDE047", "clean", "none"),
+				_make_car("Apollo", "apollo-gt", "#10B981", "#111827", "clean", "none"),
+				_make_car("Saba V12", "saba-v12", "#F59E0B", "#1F2937", "clean", "none"),
+				_make_car("SRT", "challenger-srt", "#14B8A6", "#FFFFFF", "racing-stripes", "none"),
 			]
 		"supercars-4":
 			return [

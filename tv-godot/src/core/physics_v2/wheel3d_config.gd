@@ -46,6 +46,8 @@ var cop_telegraph_sec: float = 0.38
 var cop_boost_strength: float = 1.0
 var cop_recovery_sec: float = 0.55
 var cop_mass_mult: float = 1.75
+# AI driver pacing mode: "off" (pure race), "multi" (3-4 car local packs), "tight" (single pack)
+var pack_mode: String = "multi"
 
 
 func clone() -> Wheel3DConfig:
@@ -87,6 +89,7 @@ func clone() -> Wheel3DConfig:
 	c.cop_boost_strength = cop_boost_strength
 	c.cop_recovery_sec = cop_recovery_sec
 	c.cop_mass_mult = cop_mass_mult
+	c.pack_mode = pack_mode
 	return c
 
 
@@ -145,3 +148,7 @@ func apply_dict(params: Dictionary) -> void:
 		cop_recovery_sec = clampf(float(params["cop_recovery_sec"]), 0.0, 1.6)
 	if params.has("cop_mass_mult"):
 		cop_mass_mult = clampf(float(params["cop_mass_mult"]), 1.0, 2.4)
+	if params.has("pack_mode"):
+		var pm: String = str(params["pack_mode"]).strip_edges().to_lower()
+		if pm == "off" or pm == "multi" or pm == "tight":
+			pack_mode = pm

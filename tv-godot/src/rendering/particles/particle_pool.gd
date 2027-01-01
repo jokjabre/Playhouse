@@ -61,10 +61,10 @@ const CONFETTI_COLORS: Array[Color] = [
 ]
 
 const BOOSTER_COLORS: Array[Color] = [
-	Color(0.22, 0.92, 1.0, 1.0),
-	Color(0.58, 0.98, 1.0, 0.95),
-	Color(1.0, 0.72, 0.16, 1.0),
-	Color(1.0, 0.42, 0.08, 0.95),
+	Color(0.42, 0.72, 0.96, 0.52),
+	Color(0.62, 0.84, 0.98, 0.48),
+	Color(0.36, 0.62, 0.92, 0.46),
+	Color(0.86, 0.94, 1.0, 0.56),
 ]
 
 const OIL_DROPLET_COLORS: Array[Color] = [
@@ -395,60 +395,22 @@ func emit_trough_spray(pos: Vector3, vel: Vector3 = Vector3.ZERO) -> void:
 		_alloc_slot(p, v, 0.48 + randf() * 0.38, 13.8, 0.9 + randf() * 0.85, 1.45, col)
 
 
-func emit_spark(pos: Vector3, normal: Vector3 = Vector3.UP, vel_inherit: Vector3 = Vector3.ZERO) -> void:
-	_ensure_initialized()
-	var nrm := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.UP
-	var count := _scaled_count(7)
-	var base_v := vel_inherit * 0.55
-	for i in range(count):
-		var p := Vector3(
-			pos.x + nrm.x * 0.18 + (randf() - 0.5) * 0.16,
-			pos.y + 0.22 + randf() * 0.18,
-			pos.z + nrm.z * 0.18 + (randf() - 0.5) * 0.16
-		)
-		var kick := 2.8 + randf() * 4.6
-		var v := Vector3(
-			base_v.x + nrm.x * kick + (randf() - 0.5) * 4.2,
-			base_v.y + 2.4 + nrm.y * 1.6 + randf() * 3.8,
-			base_v.z + nrm.z * kick + (randf() - 0.5) * 4.2
-		)
-		var col := SPARK_COLORS[randi() % SPARK_COLORS.size()]
-		_alloc_additive(p, v, 0.18 + randf() * 0.16, 13.5, 0.28 + randf() * 0.22, 3.2, col)
+func emit_spark(_pos: Vector3, _normal: Vector3 = Vector3.UP, _vel_inherit: Vector3 = Vector3.ZERO) -> void:
+	# Sparks disabled globally until visual damage FX are revisited.
+	return
 
 
-func emit_wall_sparks(pos: Vector3, right: Vector3, side_sign: float, vel_inherit: Vector3 = Vector3.ZERO) -> void:
-	var r_norm := right.normalized() if right.length_squared() > 1e-6 else Vector3.RIGHT
-	var inward := -r_norm * side_sign
-	var offset_pos := pos + r_norm * (side_sign * 0.62)
-	emit_spark(offset_pos, inward, vel_inherit)
+func emit_wall_sparks(_pos: Vector3, _right: Vector3, _side_sign: float, _vel_inherit: Vector3 = Vector3.ZERO) -> void:
+	return
 
 
 func emit_impact_sparks(
-	pos: Vector3,
-	normal: Vector3 = Vector3.UP,
-	vel_inherit: Vector3 = Vector3.ZERO,
-	intensity: float = 1.0
+	_pos: Vector3,
+	_normal: Vector3 = Vector3.UP,
+	_vel_inherit: Vector3 = Vector3.ZERO,
+	_intensity: float = 1.0
 ) -> void:
-	_ensure_initialized()
-	var nrm := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.UP
-	var pwr := clampf(intensity, 0.5, 1.35)
-	var count := _scaled_count(mini(5, maxi(3, roundi(3.5 * pwr))))
-	var base_v := vel_inherit * 0.60
-	for i in range(count):
-		var ang := randf() * TAU
-		var radial := (0.85 + randf() * 1.10) * pwr
-		var p := Vector3(
-			pos.x + (randf() - 0.5) * 0.16,
-			pos.y + 0.16 + randf() * 0.12,
-			pos.z + (randf() - 0.5) * 0.16
-		)
-		var v := Vector3(
-			base_v.x + cos(ang) * radial + nrm.x * 0.55,
-			base_v.y + 0.50 + randf() * 1.10,
-			base_v.z + sin(ang) * radial + nrm.z * 0.55
-		)
-		var col := PALE_SPARK_COLORS[randi() % PALE_SPARK_COLORS.size()]
-		_alloc_additive(p, v, 0.07 + randf() * 0.06, 10.5, 0.11 + randf() * 0.06, 2.2, col)
+	return
 
 
 func emit_tire_smoke(
@@ -541,26 +503,27 @@ func emit_booster_burst(
 	var rgt := right.normalized() if right.length_squared() > 1e-6 else Vector3.RIGHT
 	var up_n := up.normalized() if up.length_squared() > 1e-6 else Vector3.UP
 	var pwr := clampf(intensity, 0.4, 1.8)
-	var base_v := vel * 0.25
+	var base_v := vel * 0.45
 
-	var streak_count := _scaled_count(mini(22, maxi(8, roundi(14.0 * pwr))))
-	for i in range(streak_count):
-		var side_spread := (randf() - 0.5) * 1.15
-		var height_spread := 0.14 + randf() * 0.48
-		var p := pos - fwd * (0.45 + randf() * 0.35) + rgt * side_spread + up_n * height_spread
-		var back_spd := (10.0 + randf() * 11.5) * pwr
-		var out_spd := side_spread * (2.6 + randf() * 2.2)
-		var v := base_v - fwd * back_spd + rgt * out_spd + up_n * (0.6 + randf() * 1.6)
-		var col := BOOSTER_COLORS[randi() % BOOSTER_COLORS.size()]
-		_alloc_additive(p, v, 0.20 + randf() * 0.16, 0.8, 0.24 + randf() * 0.18, 5.2, col)
+	# Twin rear exhaust nitro wisps aimed strictly straight back (subtle, zero sparks).
+	var jet_per_pipe := _scaled_count(mini(5, maxi(2, roundi(3.0 * pwr))))
+	for side_val in [-1.0, 1.0]:
+		var side_sign: float = float(side_val)
+		var pipe_pos := pos - fwd * 0.78 + rgt * (side_sign * 0.16) + up_n * 0.16
+		for i in range(jet_per_pipe):
+			var j_off := (randf() - 0.5) * 0.03
+			var p := pipe_pos + rgt * j_off + up_n * ((randf() - 0.5) * 0.03) - fwd * (randf() * 0.08)
+			var back_spd := (6.8 + randf() * 4.5) * pwr
+			var v := base_v - fwd * back_spd + rgt * (j_off * 1.2) + up_n * ((randf() - 0.5) * 0.16)
+			var col := BOOSTER_COLORS[randi() % BOOSTER_COLORS.size()]
+			_alloc_additive(p, v, 0.13 + randf() * 0.07, 0.0, 0.16 + randf() * 0.08, 2.2, col)
 
-	var core_count := _scaled_count(mini(10, maxi(4, roundi(6.0 * pwr))))
-	for i in range(core_count):
-		var side_sign := -1.0 if (i % 2 == 0) else 1.0
-		var p := pos - fwd * (0.58 + randf() * 0.16) + rgt * (side_sign * (0.12 + randf() * 0.14)) + up_n * (0.14 + randf() * 0.14)
-		var v := base_v - fwd * ((14.0 + randf() * 10.0) * pwr) + rgt * (side_sign * (0.25 + randf() * 0.55)) + up_n * (0.15 + randf() * 0.55)
-		var col := Color(0.86, 0.98, 1.0, 0.95) if (i % 2 == 0) else Color(0.32, 0.92, 1.0, 0.92)
-		_alloc_additive(p, v, 0.16 + randf() * 0.10, 0.4, 0.22 + randf() * 0.12, 5.8, col)
+		var puff_count := _scaled_count(1 if pwr < 0.8 else 2)
+		for i in range(puff_count):
+			var p := pipe_pos - fwd * (0.14 + randf() * 0.14)
+			var v := base_v - fwd * ((4.0 + randf() * 2.2) * pwr) + up_n * (0.14 + randf() * 0.24)
+			var s_col := Color(0.68, 0.82, 0.96, 0.18) if (i % 2 == 0) else Color(0.88, 0.93, 0.98, 0.15)
+			_alloc_soft(p, v, 0.18 + randf() * 0.10, -0.20, 0.22 + randf() * 0.10, 2.6, s_col)
 
 
 func emit_self_right_pulse(
@@ -643,16 +606,6 @@ func emit_sweeper_hit(
 	var bitangent := tangent.cross(nrm).normalized()
 	var pwr := clampf(intensity, 0.4, 1.8)
 	var base_v := vel * 0.38
-
-	var spark_count := _scaled_count(mini(18, maxi(6, roundi(12.0 * pwr))))
-	for i in range(spark_count):
-		var spread_a := (randf() - 0.5) * 2.0
-		var spread_b := (randf() - 0.5) * 2.0
-		var p := pos + nrm * 0.16 + tangent * (spread_a * 0.16) + bitangent * (spread_b * 0.16)
-		var kick := (4.2 + randf() * 6.4) * pwr
-		var v := base_v + nrm * kick + tangent * (spread_a * 4.4) + bitangent * (spread_b * 3.6) + Vector3.UP * (1.8 + randf() * 2.8)
-		var col := SPARK_COLORS[randi() % SPARK_COLORS.size()]
-		_alloc_additive(p, v, 0.20 + randf() * 0.18, 13.8, 0.32 + randf() * 0.24, 4.0, col)
 
 	var chip_count := _scaled_count(mini(12, maxi(4, roundi(7.0 * pwr))))
 	for i in range(chip_count):

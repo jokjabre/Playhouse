@@ -168,10 +168,26 @@ var ai_use_combat_target: bool = false
 var ai_combat_target_world: Vector3 = Vector3.ZERO
 var ai_fwd_escape_timer: float = 0.0
 var ai_fwd_escape_steer: float = 0.0
+var role_id: String = "racer"
+var ai_skill: float = 0.85
+var ai_effective_skill: float = 0.85
+var ai_apex_noise_phase: float = 0.0
+
+# Non-cutout hazard state (oil slicks & booster pads; sweepers intentionally ignored)
+var pad_boost_timer: float = 0.0
+var pad_boost_strength: float = 1.0
+var booster_pad_cooldown: float = 0.0
+var oil_fx_timer: float = 0.0
+var oil_fx_cooldown: float = 0.0
+var just_oil_slipped: float = 0.0
 
 
 func init_from_racer(r: StartingGrid.GridRacerState, cfg: Wheel3DConfig) -> void:
 	chassis_id = r.customization.chassis if (r != null and r.customization != null) else "apex-proto"
+	role_id = r.role_id if r != null else "racer"
+	ai_skill = clampf(r.ai_skill if r != null else 0.85, 0.35, 1.0)
+	ai_effective_skill = ai_skill
+	ai_apex_noise_phase = float(absi((r.id if r != null else "car").hash()) % 628) * 0.01
 	_configure_chassis_properties(chassis_id, r.spec if r != null else null)
 	_build_box_corners()
 	sync_config_cache(cfg)
@@ -282,6 +298,12 @@ func reset_to_pose(
 	ai_use_combat_target = false
 	ai_fwd_escape_timer = 0.0
 	ai_fwd_escape_steer = 0.0
+	pad_boost_timer = 0.0
+	pad_boost_strength = 1.0
+	booster_pad_cooldown = 0.0
+	oil_fx_timer = 0.0
+	oil_fx_cooldown = 0.0
+	just_oil_slipped = 0.0
 	var init_spd: float = init_vel.dot(f)
 	for wi in range(WHEEL_COUNT):
 		wheel_grounded[wi] = 1
@@ -388,6 +410,10 @@ func sync_to_racer(r: StartingGrid.GridRacerState, course: SimTypes.TrackCourseD
 	if ai_just_boosted > 0.0:
 		r.just_boosted = maxf(r.just_boosted, ai_just_boosted)
 		ai_just_boosted = 0.0
+	if just_oil_slipped > 0.0:
+		r.just_oil_slipped = maxf(r.just_oil_slipped, just_oil_slipped)
+		just_oil_slipped = 0.0
+	r.slick_timer = oil_fx_timer
 	r.booster_fx_timer = ai_booster_fx_timer
 	r.ai_maneuver = ai_maneuver
 	r.stall_timer = stall_timer

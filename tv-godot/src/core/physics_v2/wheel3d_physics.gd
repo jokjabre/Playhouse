@@ -113,6 +113,9 @@ func step(
 		body.landing_impact = maxf(0.0, body.landing_impact - dt * 4.5)
 		body.car_hit_impact = maxf(0.0, body.car_hit_impact - dt * 4.5)
 		body.ai_booster_fx_timer = maxf(0.0, body.ai_booster_fx_timer - dt)
+		body.booster_pad_cooldown = maxf(0.0, body.booster_pad_cooldown - dt)
+		body.oil_fx_timer = maxf(0.0, body.oil_fx_timer - dt)
+		body.oil_fx_cooldown = maxf(0.0, body.oil_fx_cooldown - dt)
 		body.just_respawned = false
 		body.contact_count_frame = 0
 		body.max_compression_frame = 0.0
@@ -206,6 +209,22 @@ func _step_single(
 		var wheel_res := _evaluate_four_wheels(body, b, course, dt, _body_samples[i], on_track)
 		net_f += wheel_res[0]
 		net_tau += wheel_res[1]
+
+		# Booster pad hazard (honest forward force through CoM, zero speed teleport)
+		if body.grounded_wheels >= 2 and body.booster_pad_cooldown <= 0.0 and not course.hazards.is_empty():
+			var flat_lat: float = body.track_lateral * maxf(0.55, cos(_body_rail_geos[i].bank_angle))
+			var pad_str: float = Wheel3DTrackQuery.query_booster_pad_at(course, body.track_s, flat_lat)
+			if pad_str > 0.0:
+				body.pad_boost_timer = 0.55
+				body.pad_boost_strength = pad_str
+				body.booster_pad_cooldown = 0.90
+				body.ai_just_boosted = maxf(body.ai_just_boosted, clampf(pad_str, 0.75, 1.25))
+				body.ai_booster_fx_timer = maxf(body.ai_booster_fx_timer, 0.65)
+		if body.pad_boost_timer > 0.0:
+			body.pad_boost_timer = maxf(0.0, body.pad_boost_timer - dt)
+			if body.grounded_wheels > 0:
+				net_f += b.z * (body.mass * 14.5 * body.pad_boost_strength)
+				body.ai_booster_fx_timer = maxf(body.ai_booster_fx_timer, 0.14)
 
 		# Physical pursuit boost thrust (honest forward force through CoM, no speed teleport)
 		if body.ai_boost_timer > 0.0:
@@ -415,6 +434,7 @@ func _evaluate_four_wheels(
 
 	# Pass 3: Apply normal & Pacejka-lite tire forces at REAL contact points
 	var fwd_spd: float = body.vel.dot(b.z)
+	var any_oil: bool = false
 	for wi in range(Wheel3DBody.WHEEL_COUNT):
 		var f_n: float = _wheel_fn[wi]
 		body.wheel_normal_force[wi] = f_n
@@ -448,9 +468,13 @@ func _evaluate_four_wheels(
 		body.wheel_omega[wi] = v_long / maxf(0.08, body.wheel_radius[wi])
 		avg_wheel_omega += body.wheel_omega[wi]
 
-		# Load-sensitive friction coefficient
+		# Load-sensitive friction coefficient (per-wheel oil slick drop creates natural asymmetric pull)
+		if hit.on_oil:
+			any_oil = true
+		var wheel_mu: float = base_mu * hit.surface_mu_mult
 		var load_ratio: float = clampf((f_n / nominal_load) - 1.0, -0.5, 2.5)
-		var mu_eff: float = maxf(0.25, base_mu * (1.0 - config.load_sensitivity * load_ratio))
+		var mu_floor: float = 0.18 if hit.on_oil else 0.25
+		var mu_eff: float = maxf(mu_floor, wheel_mu * (1.0 - config.load_sensitivity * load_ratio))
 		var f_max: float = mu_eff * f_n
 
 		# Pacejka-lite slip-angle curve (peaks smoothly then decays to drift_falloff)
@@ -500,6 +524,12 @@ func _evaluate_four_wheels(
 		var f_wheel: Vector3 = hit.normal * f_n + w_fwd * f_long + w_left * f_lat
 		total_f += f_wheel
 		total_tau += lever.cross(f_wheel)
+
+	if any_oil:
+		body.oil_fx_timer = maxf(body.oil_fx_timer, 0.45)
+		if body.oil_fx_cooldown <= 0.0 and body.vel.length() > 5.0:
+			body.just_oil_slipped = 1.0
+			body.oil_fx_cooldown = 0.65
 
 	# Landing event detection (purely for audio/FX/telemetry)
 	if body.prev_grounded_wheels == 0 and grounded_count > 0 and body.air_time > 0.16:

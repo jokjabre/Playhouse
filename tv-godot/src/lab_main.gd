@@ -28,8 +28,8 @@ var _preset_name_edit: LineEdit = null
 var _pending_preset_json: String = ""
 var _awaiting_web_import: bool = false
 var _active_preset_name: String = ""
-var _impact_spark_cooldown: float = 0.0
 var _tire_smoke_cooldowns: PackedFloat32Array = PackedFloat32Array()
+var _boost_fx_cooldowns: PackedFloat32Array = PackedFloat32Array()
 
 
 func _ready() -> void:
@@ -94,8 +94,6 @@ func _step_lab_fx(dt: float) -> void:
 		return
 	if dt <= 0.0:
 		return
-	if _impact_spark_cooldown > 0.0:
-		_impact_spark_cooldown = maxf(0.0, _impact_spark_cooldown - dt)
 	var racers := _lab_ctrl.runner.racers
 	var n: int = racers.size()
 	if _tire_smoke_cooldowns.size() < n:
@@ -103,27 +101,14 @@ func _step_lab_fx(dt: float) -> void:
 		_tire_smoke_cooldowns.resize(n)
 		for k in range(prev_sz, n):
 			_tire_smoke_cooldowns[k] = 0.0
+	if _boost_fx_cooldowns.size() < n:
+		var prev_bsz: int = _boost_fx_cooldowns.size()
+		_boost_fx_cooldowns.resize(n)
+		for k in range(prev_bsz, n):
+			_boost_fx_cooldowns[k] = 0.0
 
-	if LabTuning.pending_impact_fx > 0.05:
-		var fx_int: float = LabTuning.pending_impact_fx
+	if LabTuning.pending_impact_fx > 0.0:
 		LabTuning.pending_impact_fx = 0.0
-		if _impact_spark_cooldown <= 0.0:
-			_impact_spark_cooldown = 0.14
-			var avg_vel := Vector3.ZERO
-			var cnt: int = 0
-			for item in racers:
-				var rr := item as StartingGrid.GridRacerState
-				if rr != null:
-					avg_vel += rr.vel
-					cnt += 1
-			if cnt > 0:
-				avg_vel /= float(cnt)
-			_particle_pool.emit_impact_sparks(
-				LabTuning.pending_impact_pos,
-				LabTuning.pending_impact_normal,
-				avg_vel,
-				clampf(fx_int, 0.5, 1.3)
-			)
 
 	for i in range(n):
 		var r := racers[i] as StartingGrid.GridRacerState
@@ -131,16 +116,29 @@ func _step_lab_fx(dt: float) -> void:
 			continue
 		if _tire_smoke_cooldowns[i] > 0.0:
 			_tire_smoke_cooldowns[i] = maxf(0.0, _tire_smoke_cooldowns[i] - dt)
+		if _boost_fx_cooldowns[i] > 0.0:
+			_boost_fx_cooldowns[i] = maxf(0.0, _boost_fx_cooldowns[i] - dt)
 		if r.just_boosted > 0.1:
 			_particle_pool.emit_booster_burst(
-				r.pos, r.forward, r.right, r.up, r.vel, clampf(r.just_boosted, 0.45, 1.15)
+				r.pos, r.forward, r.right, r.up, r.vel, clampf(r.just_boosted, 0.45, 0.90)
 			)
+			_boost_fx_cooldowns[i] = 0.11
 			r.just_boosted = 0.0
+		elif not r.in_ocean and not r.in_water and r.booster_fx_timer > 0.08 and _boost_fx_cooldowns[i] <= 0.0:
+			_particle_pool.emit_booster_burst(
+				r.pos, r.forward, r.right, r.up, r.vel, 0.55
+			)
+			_boost_fx_cooldowns[i] = 0.11
 		if r.just_self_righted > 0.1:
 			_particle_pool.emit_self_right_pulse(
 				r.pos, r.forward, r.right, r.up, r.vel, clampf(r.just_self_righted, 0.5, 1.2)
 			)
 			r.just_self_righted = 0.0
+		if r.just_oil_slipped > 0.1:
+			_particle_pool.emit_oil_spray(
+				r.pos, r.forward, r.right, r.up, r.vel, clampf(r.just_oil_slipped, 0.5, 1.2)
+			)
+			r.just_oil_slipped = 0.0
 		if r.just_takedown_impact > 0.0:
 			r.just_takedown_impact = 0.0
 		var want_smoke: bool = (r.slip_intensity > 0.45 or r.spin_out_timer > 0.05)

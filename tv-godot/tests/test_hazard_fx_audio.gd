@@ -129,7 +129,7 @@ func _test_particle_pool_hazard_emitters(assert_fn: Callable) -> void:
 
 	pool.emit_booster_burst(Vector3.ZERO, Vector3.FORWARD, Vector3.RIGHT, Vector3.UP, Vector3(0, 0, -25), 1.0)
 	var after_booster: int = pool.get_active_count()
-	assert_fn.call(after_booster > 0, "emit_booster_burst emits additive streak/spark particles")
+	assert_fn.call(after_booster > 0, "emit_booster_burst emits twin exhaust nitro jet and vapor particles")
 
 	pool.emit_oil_spray(Vector3.ZERO, Vector3.FORWARD, Vector3.RIGHT, Vector3.UP, Vector3(0, 0, -18), 1.0)
 	var after_oil: int = pool.get_active_count()
@@ -137,7 +137,7 @@ func _test_particle_pool_hazard_emitters(assert_fn: Callable) -> void:
 
 	pool.emit_sweeper_hit(Vector3.ZERO, Vector3.RIGHT, Vector3(0, 0, -12), 1.0)
 	var after_sweeper: int = pool.get_active_count()
-	assert_fn.call(after_sweeper > after_oil, "emit_sweeper_hit emits kinetic spark and chip particles")
+	assert_fn.call(after_sweeper > after_oil, "emit_sweeper_hit emits plastic chip particles")
 
 	# Auto-clears after stepping past max lifetime.
 	pool.step(2.0)

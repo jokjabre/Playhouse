@@ -578,16 +578,43 @@ static func get_shadow_proxy_mesh() -> ArrayMesh:
 	return _shadow_proxy_mesh
 
 
+static func _append_open_flame_cone(
+	acc: EmergencyParts.PartAccum,
+	x_offset: float,
+	r_base: float,
+	r_tip: float,
+	length: float,
+	segs: int,
+	col: Color
+) -> void:
+	var start: int = acc.verts.size()
+	for i in range(segs + 1):
+		var u: float = float(i) / float(segs)
+		var ang: float = u * TAU
+		var ca: float = cos(ang)
+		var sa: float = sin(ang)
+		var n := Vector3(ca, sa, 0.0).normalized()
+		acc.push_vertex(Vector3(x_offset + ca * r_base, sa * r_base, 0.0), n, Vector2(u, 1.0), col)
+		acc.push_vertex(Vector3(x_offset + ca * r_tip, sa * r_tip, -length), n, Vector2(u, 0.0), col)
+	for i in range(segs):
+		var b: int = start + i * 2
+		acc.indices.append(b)
+		acc.indices.append(b + 2)
+		acc.indices.append(b + 3)
+		acc.indices.append(b)
+		acc.indices.append(b + 3)
+		acc.indices.append(b + 1)
+
+
 static func get_flame_mesh() -> ArrayMesh:
 	if _flame_mesh != null:
 		return _flame_mesh
 	var acc := EmergencyParts.PartAccum.new()
-	var cone_xf := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3.ZERO)
-	for side in [-1.0, 1.0]:
-		cone_xf.origin = Vector3(side * 0.14, 0.0, -0.19)
-		acc.add_cylinder(0.005, 0.06, 0.38, 8, Color(0.22, 0.74, 0.97, 0.85), cone_xf)
-		cone_xf.origin = Vector3(side * 0.14, 0.0, -0.12)
-		acc.add_cylinder(0.005, 0.032, 0.24, 8, Color(1.0, 0.98, 0.92, 0.95), cone_xf)
+	# Draw outer flame cones first so the inner cores render on top.
+	for side_val in [-1.0, 1.0]:
+		_append_open_flame_cone(acc, float(side_val) * 0.16, 0.068, 0.008, 0.62, 10, Color(0.28, 0.56, 0.88, 0.55))
+	for side_val in [-1.0, 1.0]:
+		_append_open_flame_cone(acc, float(side_val) * 0.16, 0.036, 0.004, 0.38, 10, Color(0.88, 0.94, 1.0, 0.62))
 	var mesh := ArrayMesh.new()
 	acc.commit_to_mesh(mesh, null)
 	_flame_mesh = mesh
