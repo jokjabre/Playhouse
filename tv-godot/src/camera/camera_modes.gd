@@ -29,6 +29,7 @@ var _shared: GameplaySharedFrame = GameplaySharedFrame.new()
 var _solo_pool: Array = [null]
 var _pair_pool: Array = [null, null]
 var _broadcast_shots: CameraBroadcastShots = CameraBroadcastShots.new()
+var _broadcast_director: BroadcastDirector = BroadcastDirector.new()
 var _custom_rig: CameraCustomRig = CameraCustomRig.new()
 
 ## Typed handler registry (avoiding giant if/elif chains).
@@ -43,8 +44,10 @@ func _init() -> void:
 		"front": Callable(self, &"apply_front_camera"),
 		"flyby": Callable(self, &"apply_flyby_camera"),
 		"diorama": Callable(self, &"apply_diorama_camera"),
+		"onboard": Callable(self, &"apply_onboard_camera"),
 		"under-track": Callable(self, &"apply_under_track_camera"),
 		"finale-side": Callable(self, &"apply_finale_side_camera"),
+		"top_down": Callable(self, &"apply_top_down_camera"),
 		"custom": Callable(self, &"apply_custom_camera"),
 	}
 
@@ -176,7 +179,14 @@ func _apply_static_showcase_pose(
 
 
 func apply_auto_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
+	if ctx.course_camera_network != null and not CameraBroadcastShots._is_showcase_auto_active(ctx):
+		_broadcast_director.apply(ctx, shared, pose)
+		return
 	_broadcast_shots.apply_auto_camera(ctx, pose, shared)
+
+
+func apply_onboard_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
+	CameraFollowSolver.apply_onboard_toy_eye(ctx, shared, pose)
 
 
 func apply_tv_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
@@ -196,7 +206,11 @@ func apply_flyby_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared:
 
 
 func apply_diorama_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
-	_broadcast_shots.apply_diorama_camera(ctx, pose, shared)
+	CameraDioramaSolver.apply_diorama(ctx, shared, pose)
+
+
+func apply_top_down_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
+	CameraDioramaSolver.apply_top_down(ctx, shared, Vector3.ZERO, 0.35, pose)
 
 
 func apply_under_track_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
@@ -267,9 +281,15 @@ func update_camera(ctx: CameraFrameContext, out_pose: CameraPose = null) -> Came
 
 	var focus_mode: String = ctx.focus_mode if not ctx.focus_mode.is_empty() else "pack-or-player"
 	var resolved_focus: Variant = ctx.focus_car
+	if not ctx.locked_racer_id.is_empty():
+		var lock_pool: Array = sorted_pool if not sorted_pool.is_empty() else ctx.racers
+		for cand in lock_pool:
+			if cand != null and CameraDirector.read_id(cand) == ctx.locked_racer_id:
+				resolved_focus = cand
+				break
 	if resolved_focus == null:
 		resolved_focus = ctx.active_show_car if ctx.active_show_car != null else sorted_pool[0]
-	if ctx.active_show_car == null and not sorted_pool.is_empty():
+	if ctx.active_show_car == null and ctx.locked_racer_id.is_empty() and not sorted_pool.is_empty():
 		if CameraDirector.is_racer_camera_excluded(resolved_focus, ctx.exclude_finished_racers):
 			resolved_focus = CameraDirector.find_first_active_racer(sorted_pool, ctx.exclude_finished_racers)
 

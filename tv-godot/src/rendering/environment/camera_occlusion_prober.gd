@@ -118,10 +118,11 @@ func update_occlusion_multi(cam_pos: Vector3, targets: PackedVector3Array, dt: f
 		if entry == null or entry.obstacle == null or not entry.obstacle.blocks_camera:
 			continue
 		var hit: bool = false
-		for j in range(target_count):
-			if entry.obstacle.intersects_segment(cam_pos, targets[j], _ray_pad):
-				hit = true
-				break
+		if entry.obstacle.occluder_tier != LocationBlueprint.ObstacleVolume.OCCLUDER_IGNORE:
+			for j in range(target_count):
+				if entry.obstacle.intersects_segment(cam_pos, targets[j], _ray_pad):
+					hit = true
+					break
 		entry.occluded = hit
 		if hit:
 			occluded_count += 1

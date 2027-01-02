@@ -18,13 +18,13 @@ class _GenContext extends RefCounted:
 	var supports_loops: bool = true
 	var supports_gaps: bool = true
 	var max_bank_deg: float = 65.0
+	var max_vertical_budget: float = -1.0
 	var weights: PackedFloat64Array = PackedFloat64Array()
 
 	func _init() -> void:
 		weights.resize(10)
 
 	func shape_dy(raw_dy: float) -> float:
-		var scale_drop: float = 1.0 if target_length <= 520.0 else clampf(520.0 / target_length, 0.35, 1.0)
 		if elevation_profile == "flat":
 			var clamped_flat: float = clampf(raw_dy * 0.14, -1.1, 1.1)
 			if sim_y < -2.2 and clamped_flat < 0.0:
@@ -33,14 +33,30 @@ class _GenContext extends RefCounted:
 				return -0.6
 			return clamped_flat
 		if elevation_profile == "rolling":
+			if max_vertical_budget > 0.0:
+				var scenic_wave_dy: float = raw_dy * 0.42
+				if sim_y < -6.0:
+					return absf(scenic_wave_dy) * 0.72 + 0.9
+				if sim_y > 8.0:
+					return -absf(scenic_wave_dy) * 0.78 - 0.9
+				return clampf(scenic_wave_dy, -4.2, 4.2)
 			var wave_dy: float = raw_dy * 0.48
 			if sim_y < -8.0:
 				return absf(wave_dy) * 0.72 + 1.1
 			if sim_y > 10.0:
 				return -absf(wave_dy) * 0.78 - 1.1
 			return clampf(wave_dy, -5.5, 5.5)
-		# Downhill: cap per-segment drop gently on marathon runs so start never shoots into the stratosphere.
 		if raw_dy < 0.0:
+			if max_vertical_budget > 0.0:
+				var scenic_cap: float = minf(max_vertical_budget, clampf(target_length * 0.048, 15.0, max_vertical_budget))
+				if sim_y < -scenic_cap:
+					return 0.0
+				if est_length < 32.0:
+					return raw_dy
+				var cruise_scale: float = clampf(165.0 / maxf(target_length, 380.0), 0.24, 0.46)
+				return raw_dy * cruise_scale
+			# Unconstrained blueprint-less baseline: cap per-segment drop gently on marathon runs.
+			var scale_drop: float = 1.0 if target_length <= 520.0 else clampf(520.0 / target_length, 0.35, 1.0)
 			var max_total_drop: float = clampf(target_length * 0.14, 48.0, 96.0)
 			if sim_y < -max_total_drop:
 				return maxf(-0.4, raw_dy * 0.08)
@@ -64,6 +80,8 @@ class _GenContext extends RefCounted:
 			est_length += sqrt(seg.length * seg.length + seg.rise * seg.rise)
 			sim_y += seg.rise
 		elif seg.kind == "jump":
+			if max_vertical_budget > 0.0 and elevation_profile == "downhill" and sim_y < -max_vertical_budget:
+				seg.landing_drop = minf(seg.landing_drop, maxf(0.0, seg.ramp_rise))
 			est_length += seg.ramp_length + seg.gap_length + seg.landing_length
 			sim_y += seg.ramp_rise - seg.landing_drop
 		segments.append(seg)
@@ -420,11 +438,13 @@ class _GenDispatcher extends RefCounted:
 			elif roll < 0.52:
 				chain_count = 2
 
-		var loop_r: float = 4.4 + r.next_float() * 0.9
+		var use_scenic_loops: bool = ctx.max_vertical_budget > 0.0
+		var loop_r: float = (7.0 + r.next_float() * 1.4) if use_scenic_loops else (4.4 + r.next_float() * 0.9)
+		var approach_len: float = 13.0 if use_scenic_loops else 7.5
 		for l in range(chain_count):
-			var r_here: float = maxf(4.2, loop_r - float(l) * 0.2)
-			var floor_spd: float = 26.8 + (r_here - 4.4) * 2.2
-			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(7.5, 0.0, floor_spd))
+			var r_here: float = maxf(6.6, loop_r - float(l) * 0.25) if use_scenic_loops else maxf(4.2, loop_r - float(l) * 0.2)
+			var floor_spd: float = (29.0 + (r_here - 7.0) * 1.6) if use_scenic_loops else (26.8 + (r_here - 4.4) * 2.2)
+			ctx.push_seg(TrackGeometry.SegmentDef.make_straight(approach_len, 0.0, floor_spd))
 			ctx.push_seg(TrackGeometry.SegmentDef.make_loop(r_here, 3.6))
 			ctx.loops_placed += 1
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(11.0 + r.next_float() * 9.0, -(2.8 + r.next_float() * 2.4)))
@@ -689,6 +709,8 @@ static func generate_course(
 	ctx.supports_loops = supports_loops
 	ctx.supports_gaps = supports_gaps
 	ctx.max_bank_deg = max_bank_deg
+	if blueprint != null and blueprint.max_scenic_track_y > blueprint.floor_y + 4.0:
+		ctx.max_vertical_budget = maxf(12.0, blueprint.max_scenic_track_y - blueprint.floor_y - 4.0)
 	ctx.target_length = _compute_target_length(style, custom_cfg, rng, target_loop_budget, min_length, max_length)
 
 	var start_gate_s: float = _append_opening_drop(ctx, width_m)
@@ -705,8 +727,11 @@ static func generate_course(
 		ctx.last_feature = chosen
 
 	while exact_loop_target >= 0 and ctx.loops_placed < exact_loop_target:
-		var r_here: float = 4.6 + rng.next_float() * 0.5
-		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(7.5, 0.0, 27.5))
+		var use_scenic: bool = ctx.max_vertical_budget > 0.0
+		var r_here: float = (7.2 + rng.next_float() * 1.0) if use_scenic else (4.6 + rng.next_float() * 0.5)
+		var app_len: float = 13.0 if use_scenic else 7.5
+		var fl_spd: float = 29.5 if use_scenic else 27.5
+		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(app_len, 0.0, fl_spd))
 		ctx.push_seg(TrackGeometry.SegmentDef.make_loop(r_here, 3.6))
 		ctx.loops_placed += 1
 		ctx.push_seg(TrackGeometry.SegmentDef.make_straight(11.0, -3.0))
@@ -775,6 +800,7 @@ static func generate_course(
 			)
 	_apply_endcap_postprocess(built_course, endcap)
 	_stamp_open_blueprint_metadata(built_course, blueprint, endcap)
+	TrackRelaxer.compute_guard_intensities(built_course.samples, false)
 	return built_course
 
 
@@ -857,6 +883,10 @@ static func resolve_course(
 			track_type_id, rail_height_meters, car_width_meters
 		)
 
+	var eff_blueprint: LocationBlueprint.LocationSpatialBlueprint = (
+		blueprint if blueprint != null else OverSeaBlueprint.create()
+	)
+
 	if typeof(loop_setting) == TYPE_STRING and str(loop_setting) == "endless":
 		var stage_seed: int = (procedural_seed + (endless_stage - 1) * 7919) & 0xFFFFFFFF
 		var styles: Array[String] = ["mixed", "hill-jumps", "stunts", "flow", "twisty", "highway"]
@@ -871,7 +901,7 @@ static func resolve_course(
 			"",
 			"",
 			"",
-			blueprint,
+			eff_blueprint,
 			topology,
 			endcap,
 			min_length,
@@ -893,7 +923,7 @@ static func resolve_course(
 		"",
 		"",
 		"",
-		blueprint,
+		eff_blueprint,
 		topology,
 		endcap,
 		min_length,

@@ -34,6 +34,32 @@ static func _has_safe_spawn_corridor(
 	return true
 
 
+static func _has_gap_or_loop_ahead(
+	course: SimTypes.TrackCourseData,
+	start_s: float,
+	gap_look: float,
+	loop_look: float,
+	probe: SimTypes.TrackSampleData
+) -> float:
+	if course == null or course.samples.is_empty():
+		return -1.0
+	var max_look: float = maxf(gap_look, loop_look)
+	var d: float = 2.0
+	while d <= max_look:
+		var q_s: float = start_s + d
+		if course.is_closed_loop and course.total_length > 1e-4:
+			q_s = fposmod(q_s, course.total_length)
+		elif q_s >= course.total_length - 2.0:
+			break
+		TrackGeometry.sample_track_at_s_into(course, q_s, probe)
+		if d <= gap_look and probe.is_gap:
+			return q_s
+		if d <= loop_look and probe.is_loop:
+			return q_s
+		d += 2.0
+	return -1.0
+
+
 static func find_safe_respawn_s(
 	course: SimTypes.TrackCourseData,
 	target_s: float,
@@ -44,13 +70,18 @@ static func find_safe_respawn_s(
 	var smp: SimTypes.TrackSampleData = (
 		scratch_sample if scratch_sample != null else RigidBody.get_default_scratch().respawn_sample
 	)
+	var max_s: float = maxf(4.0, course.total_length - 6.0)
 	var safe_s: float = maxf(1.5, minf(course.total_length - 8.0, target_s))
 	var guard: int = 0
-	while guard < 60 and safe_s < course.total_length - 4.0:
+	while guard < 80 and safe_s < max_s:
 		TrackGeometry.sample_track_at_s_into(course, safe_s, smp)
-		if not smp.is_gap and not smp.is_loop and _has_safe_spawn_corridor(course, safe_s):
+		var hazard_ahead_s: float = _has_gap_or_loop_ahead(course, safe_s, 22.0, 14.0, smp)
+		if not smp.is_gap and not smp.is_loop and hazard_ahead_s < 0.0 and _has_safe_spawn_corridor(course, safe_s):
 			break
-		safe_s += 1.4
+		if hazard_ahead_s >= 0.0:
+			safe_s = minf(max_s, safe_s + 4.0)
+		else:
+			safe_s = minf(max_s, safe_s + 1.4)
 		guard += 1
 	return safe_s
 

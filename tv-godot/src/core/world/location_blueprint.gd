@@ -30,6 +30,10 @@ class LocationCameraHints extends RefCounted:
 
 
 class ObstacleVolume extends RefCounted:
+	const OCCLUDER_AVOID: int = 0
+	const OCCLUDER_ALLOW_DITHER: int = 1
+	const OCCLUDER_IGNORE: int = 2
+
 	var id: String = ""
 	var kind: String = "aabb" # "aabb" | "cylinder"
 	var center: Vector3 = Vector3.ZERO
@@ -38,6 +42,17 @@ class ObstacleVolume extends RefCounted:
 	var half_height: float = 1.0 # Used when kind == "cylinder"
 	var blocks_track: bool = true
 	var blocks_camera: bool = true
+	var occluder_tier: int = OCCLUDER_AVOID
+	var surface_kind: String = "wood" # "wood" | "mattress" | "rug" | "grass" | "hedge" | "paver"
+
+	static func get_surface_props(p_surface_kind: String) -> Vector2:
+		match p_surface_kind:
+			"mattress": return Vector2(0.52, 0.65)
+			"rug": return Vector2(0.24, 0.80)
+			"grass": return Vector2(0.26, 0.78)
+			"hedge": return Vector2(0.15, 0.88)
+			"paver": return Vector2(0.42, 0.50)
+			_: return Vector2(0.38, 0.55) # wood
 
 	static func make_aabb(
 		p_id: String,
@@ -295,6 +310,40 @@ class FinalePadSlot extends RefCounted:
 		return preferred_finale_ids.has(finale_id)
 
 
+class CameraZoneDef extends RefCounted:
+	var id: String = ""
+	var kind: String = "landmark" # "landmark" | "establishing" | "finale"
+	var pos: Vector3 = Vector3.ZERO
+	var look_bias: Vector3 = Vector3.ZERO
+	var fov_deg: float = 38.0
+	var sway_radius: float = 1.2
+	var landmark_id: String = ""
+	var priority: float = 1.0
+	var min_hold_sec: float = 7.5
+	var max_hold_sec: float = 13.5
+
+	static func make(
+		p_id: String,
+		p_kind: String,
+		p_pos: Vector3,
+		p_look_bias: Vector3 = Vector3.ZERO,
+		p_fov_deg: float = 38.0,
+		p_sway_radius: float = 1.2,
+		p_landmark_id: String = "",
+		p_priority: float = 1.0
+	) -> CameraZoneDef:
+		var z := CameraZoneDef.new()
+		z.id = p_id
+		z.kind = p_kind
+		z.pos = p_pos
+		z.look_bias = p_look_bias
+		z.fov_deg = p_fov_deg
+		z.sway_radius = p_sway_radius
+		z.landmark_id = p_landmark_id
+		z.priority = p_priority
+		return z
+
+
 class LocationSpatialBlueprint extends RefCounted:
 	var location_id: String = "over-sea"
 	var support_style: String = "default"
@@ -303,12 +352,16 @@ class LocationSpatialBlueprint extends RefCounted:
 	var world_bounds: AABB = AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 400.0, 2400.0))
 	var floor_y: float = 0.0
 	var min_track_y: float = TrackGeometry.TRACK_MIN_ELEVATION
-	var max_track_y: float = 300.0
+	var max_track_y: float = 32.0
+	var max_scenic_track_y: float = 26.0
 	var out_of_bounds_y: float = -2.0
+	var oob_surface_kind: String = "water" # "water" | "hard-floor"
+	var floor_surface_kind: String = "paver"
 	var obstacles: Array[ObstacleVolume] = []
 	var anchors: Array[LandmarkAnchor] = []
 	var start_anchors: Array[PoseAnchor] = []
 	var finale_pads: Array[FinalePadSlot] = []
+	var camera_zones: Array[CameraZoneDef] = []
 	var camera_hints: LocationCameraHints = LocationCameraHints.new()
 
 	func has_capability(cap: String) -> bool:

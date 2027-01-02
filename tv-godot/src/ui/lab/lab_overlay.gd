@@ -13,8 +13,10 @@ signal time_scale_selected(scale: float)
 signal reset_requested()
 signal reroll_seed_requested()
 signal camera_mode_selected(cam_mode: String)
+signal debug_toggled(enabled: bool)
 signal copy_seed_requested()
 signal copy_repro_requested()
+signal copy_web_url_requested()
 signal copy_json_requested()
 signal save_file_requested()
 signal save_preset_requested()
@@ -27,8 +29,18 @@ signal exit_requested()
 signal scenario_selected(scenario_id: String)
 
 const SPEED_OPTIONS: Array[float] = [0.1, 0.25, 0.5, 1.0, 2.0]
-const CAMERA_OPTIONS: Array[String] = ["broadcast", "follow", "side", "top"]
+const CAMERA_OPTIONS: Array[String] = ["follow", "side", "top", "host-broadcast", "host-diorama", "host-top", "host-follow"]
+const CAMERA_LABELS: Dictionary = {
+	"follow": "Orbit",
+	"side": "Side",
+	"top": "Top",
+	"host-broadcast": "Host TV",
+	"host-diorama": "Diorama",
+	"host-top": "Host Top",
+	"host-follow": "Follow",
+}
 const LEFT_GROUP_NAME: String = "World"
+var _debug_btn: Button = null
 
 # Left shared panel
 var _left_panel: PanelContainer = null
@@ -41,6 +53,7 @@ var _world_scroll: ScrollContainer = null
 var _world_body: VBoxContainer = null
 var _copy_seed_btn: Button = null
 var _copy_btn: Button = null
+var _copy_web_btn: Button = null
 var _rec_btn: Button = null
 var _log_btn: Button = null
 
@@ -208,6 +221,11 @@ func _build_left_panel() -> void:
 	_copy_btn.tooltip_text = "Copy headless CLI command to reproduce this exact run"
 	copy_row.add_child(_copy_btn)
 
+	_copy_web_btn = _make_btn("Copy URL", Callable(self, &"_emit_copy_web_url"))
+	_copy_web_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_copy_web_btn.tooltip_text = "Copy Web URL to open this exact run in a browser"
+	copy_row.add_child(_copy_web_btn)
+
 	var act_row := HBoxContainer.new()
 	act_row.add_theme_constant_override("separation", 6)
 	left_v.add_child(act_row)
@@ -324,8 +342,8 @@ func _build_transport_bar() -> void:
 	_transport_panel.anchor_right = 0.5
 	_transport_panel.anchor_top = 1.0
 	_transport_panel.anchor_bottom = 1.0
-	_transport_panel.offset_left = -415
-	_transport_panel.offset_right = 415
+	_transport_panel.offset_left = -520
+	_transport_panel.offset_right = 520
 	_transport_panel.offset_top = -66
 	_transport_panel.offset_bottom = -16
 	_transport_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.06, 0.08, 0.12, 0.90), 12))
@@ -359,12 +377,20 @@ func _build_transport_bar() -> void:
 	bar.add_child(VSeparator.new())
 	for cm in CAMERA_OPTIONS:
 		var cbtn := Button.new()
-		cbtn.text = cm.capitalize()
+		cbtn.text = str(CAMERA_LABELS.get(cm, cm.capitalize()))
 		cbtn.toggle_mode = true
 		cbtn.button_pressed = (cm == _active_cam)
 		cbtn.pressed.connect(Callable(self, &"_on_cam_btn").bind(cm))
 		bar.add_child(cbtn)
 		_cam_btns[cm] = cbtn
+
+	bar.add_child(VSeparator.new())
+	_debug_btn = Button.new()
+	_debug_btn.text = "Debug"
+	_debug_btn.toggle_mode = true
+	_debug_btn.tooltip_text = "Toggle 3D track validator and camera station debug gizmos"
+	_debug_btn.toggled.connect(Callable(self, &"_on_debug_toggled"))
+	bar.add_child(_debug_btn)
 
 
 func _make_btn(label: String, cb: Callable) -> Button:
@@ -588,6 +614,17 @@ func _reset_copy_btn_text() -> void:
 		_copy_btn.text = "Copy Repro"
 
 
+func flash_copy_web_confirmed() -> void:
+	if _copy_web_btn != null:
+		_copy_web_btn.text = "Copied!"
+		_schedule_btn_reset(_copy_web_btn, 1.2, Callable(self, &"_reset_copy_web_btn_text"))
+
+
+func _reset_copy_web_btn_text() -> void:
+	if _copy_web_btn != null:
+		_copy_web_btn.text = "Copy URL"
+
+
 func flash_copy_json_confirmed() -> void:
 	if _copy_json_btn != null:
 		_copy_json_btn.text = "Copied!"
@@ -762,6 +799,10 @@ func _on_cam_btn(cm: String) -> void:
 	camera_mode_selected.emit(cm)
 
 
+func _on_debug_toggled(pressed: bool) -> void:
+	debug_toggled.emit(pressed)
+
+
 func _emit_play_pause() -> void:
 	play_pause_toggled.emit()
 
@@ -788,6 +829,10 @@ func _emit_copy_seed() -> void:
 
 func _emit_copy() -> void:
 	copy_repro_requested.emit()
+
+
+func _emit_copy_web_url() -> void:
+	copy_web_url_requested.emit()
 
 
 func _emit_copy_json() -> void:

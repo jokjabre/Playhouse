@@ -44,6 +44,7 @@ var _director: ShowDirector = null
 var _shader_warmup: ShaderWarmup = ShaderWarmup.new()
 var _native_input: NativeDriveInput = NativeDriveInput.new()
 var _sim_fx: SimEventFx = SimEventFx.new()
+var _respawn_viz: RespawnVisualizerController = null
 var _stream_host_ctrl: StreamHostController = null
 var _viewport_recorder: ViewportRecorderController = null
 var _thumbnail_capturer: SceneThumbnailCapturer = null
@@ -728,6 +729,9 @@ func _restore_device_preferences() -> void:
 	var saved_cam_mode := _device_prefs.get_drive_camera_mode("")
 	if not saved_cam_mode.is_empty():
 		_director.set_drive_camera_mode(saved_cam_mode)
+	var saved_respawn_style := _device_prefs.get_respawn_style("")
+	if not saved_respawn_style.is_empty():
+		_director.set_respawn_style(saved_respawn_style)
 	var saved_quality := _device_prefs.get_quality_mode("")
 	if not saved_quality.is_empty():
 		_director.set_quality_mode(saved_quality)
@@ -986,6 +990,12 @@ func _update_visual_world(visual_dt: float, pose: CameraModes.CameraPose) -> voi
 
 	if _particle_pool != null:
 		_particle_pool.step(visual_dt)
+
+	if _respawn_viz == null and _world_root != null:
+		_respawn_viz = RespawnVisualizerController.new()
+		_world_root.add_child(_respawn_viz)
+	if _respawn_viz != null:
+		_respawn_viz.update(_director.racers, _director.respawn_style, visual_dt)
 
 
 func _on_scene_loaded(scene: SceneTypes.SceneData) -> void:

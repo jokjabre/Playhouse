@@ -156,6 +156,14 @@ func process_simulation_events(
 			var hit_pos: Vector3 = r.pos + r.right * (scrub_side * 0.48) + (Vector3.ZERO if r.airborne else r.up * 0.45)
 			track_renderer.notify_barrier_impact(hit_pos, scrub_side, scrub_val)
 
+		if r.just_bounced_world > 0.35:
+			var b_int: float = clampf(r.just_bounced_world / 10.0, 0.25, 1.0)
+			if sound_engine != null:
+				sound_engine.play_collision_clack(b_int)
+			if particle_pool != null:
+				particle_pool.emit_tire_smoke(r.pos, r.forward, r.right, Vector3.UP, r.vel * 0.25, b_int * 0.65)
+			r.just_bounced_world = 0.0
+
 		if emit_spray_tick and r.in_water and r.speed > 5.0 and particle_pool != null:
 			particle_pool.emit_trough_spray(r.pos, r.vel)
 
@@ -166,8 +174,10 @@ func process_simulation_events(
 			elif ((i + int(r.water_age * 3.0)) % 5) == 0:
 				particle_pool.emit_underwater_bubbles(r.pos, r.vel, tank_water_y, 0.38)
 
+		var is_drifter: bool = r.role_id == Wheel3DRoles.ROLE_DRIFTER
+		var smoke_thresh: float = 0.28 if is_drifter else TIRE_SMOKE_SLIP_THRESHOLD
 		var want_smoke: bool = (
-			r.slip_intensity > TIRE_SMOKE_SLIP_THRESHOLD
+			r.slip_intensity > smoke_thresh
 			or r.spin_out_timer > 0.05
 			or r.slick_timer > 0.05
 			or (r.brake_intensity > 0.65 and r.speed > 14.0)
@@ -175,7 +185,8 @@ func process_simulation_events(
 		if not r.airborne and not r.in_ocean and not r.in_water and want_smoke and _tire_smoke_cooldowns[i] <= 0.0:
 			_tire_smoke_cooldowns[i] = TIRE_SMOKE_COOLDOWN_SEC
 			if particle_pool != null:
-				var smoke_int: float = maxf(r.slip_intensity, 0.9 if r.spin_out_timer > 0.05 else 0.65)
+				var base_smoke: float = maxf(r.slip_intensity, 0.9 if r.spin_out_timer > 0.05 else 0.65)
+				var smoke_int: float = clampf(base_smoke * (1.22 if is_drifter else 1.0), 0.45, 1.0)
 				particle_pool.emit_tire_smoke(r.pos, r.forward, r.right, r.up, r.vel, smoke_int)
 		r.prev_slip_intensity = r.slip_intensity
 

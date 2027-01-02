@@ -1,13 +1,12 @@
 class_name PhysicsV2Scenario extends LabScenario
-## A/B comparison fixture for the unified 4-wheel 3D rigid-body physics solver
-## (`wheel3d`) vs the production slot-car engine (`classic`).
+## Unified 4-wheel 3D rigid-body physics sandbox (`Wheel3DPhysics` + `Wheel3DDriver`).
 ## Zero cosmetic suspension overrides: all body roll, dive, squat, and wheel travel
 ## come directly from 4 raycast springs, tire forces, and 3D rigid-body contacts.
 
 const ID: String = "physics_v2"
 
-const BACKEND_OPTIONS: Array[String] = ["wheel3d", "classic"]
-const BACKEND_LABELS: Array[String] = ["Wheel3D (New Unified)", "Classic (Original)"]
+const RESPAWN_STYLE_OPTIONS: Array[String] = ["drone", "hex-beam"]
+const RESPAWN_STYLE_LABELS: Array[String] = ["Rescue Drone", "Hex Beam"]
 
 const ROSTER_OPTIONS: Array[String] = [
 	"mixed-4",
@@ -72,10 +71,11 @@ class Telemetry extends RefCounted:
 	var prev_ocean: PackedByteArray = PackedByteArray()
 
 
-var _use_wheel3d: bool = true
 var _config: Wheel3DConfig = Wheel3DConfig.new()
-var _solver: Wheel3DPhysics = Wheel3DPhysics.new()
-var _driver: Wheel3DDriver = Wheel3DDriver.new()
+var _sim_runner: Wheel3DSimRunner = Wheel3DSimRunner.new()
+var _sub_params: SimulationStep.SubStepParams = SimulationStep.SubStepParams.new()
+var _solver: Wheel3DPhysics = _sim_runner.physics
+var _driver: Wheel3DDriver = _sim_runner.driver
 var _active_race_time: float = 0.0
 
 
@@ -84,11 +84,11 @@ func get_id() -> String:
 
 
 func get_title() -> String:
-	return "Physics V2 (4-Wheel 3D)"
+	return "Wheel3D Sandbox"
 
 
 func get_description() -> String:
-	return "A/B compare the unified 4-wheel raycast 3D rigid-body physics and coupled AI against the classic engine."
+	return "Unified 4-wheel raycast 3D rigid-body physics and coupled AI sandbox across stages and tracks."
 
 
 func describe_knobs() -> Array[Dictionary]:
@@ -99,7 +99,6 @@ func describe_knobs() -> Array[Dictionary]:
 	track_options.append("scene")
 	return [
 		# World / rebuild knobs
-		{"key": "backend", "label": "Physics Backend", "group": "World", "kind": "enum", "default": "wheel3d", "options": BACKEND_OPTIONS, "option_labels": BACKEND_LABELS, "mode": "rebuild"},
 		{"key": "roster", "label": "Vehicles", "group": "World", "kind": "enum", "default": "mixed-4", "options": ROSTER_OPTIONS, "option_labels": ROSTER_LABELS, "mode": "rebuild"},
 		{"key": "base_scene", "label": "Pre-built Scene", "group": "World", "kind": "enum", "default": "lab-default", "options": scene_choices["ids"], "option_labels": scene_choices["labels"], "mode": "rebuild"},
 		{"key": "track", "label": "Track", "group": "World", "kind": "enum", "default": "twisty", "options": track_options, "mode": "rebuild"},
@@ -110,6 +109,7 @@ func describe_knobs() -> Array[Dictionary]:
 		{"key": "rail_contain", "label": "Wall Contain", "group": "World", "kind": "bool", "default": true, "mode": "rebuild"},
 		{"key": "hazards", "label": "Oil & Boosters", "group": "World", "kind": "bool", "default": false, "mode": "rebuild"},
 		{"key": "respawn_mode", "label": "Out of Bounds", "group": "World", "kind": "enum", "default": "always-respawn", "options": RESPAWN_OPTIONS, "option_labels": RESPAWN_LABELS, "mode": "rebuild"},
+		{"key": "respawn_style", "label": "Respawn Style", "group": "World", "kind": "enum", "default": "drone", "options": RESPAWN_STYLE_OPTIONS, "option_labels": RESPAWN_STYLE_LABELS, "mode": "live"},
 		# Suspension & Chassis (live)
 		{"key": "gravity", "label": "Gravity", "group": "Chassis & Susp", "kind": "float", "default": 13.5, "min": 6.0, "max": 24.0, "step": 0.5, "mode": "live"},
 		{"key": "suspension_freq_hz", "label": "Spring Freq (Hz)", "group": "Chassis & Susp", "kind": "float", "default": 2.6, "min": 1.2, "max": 5.0, "step": 0.1, "mode": "live"},
@@ -139,7 +139,7 @@ func describe_knobs() -> Array[Dictionary]:
 
 
 func has_custom_physics() -> bool:
-	return _use_wheel3d
+	return true
 
 
 func step_custom_physics(
@@ -149,14 +149,21 @@ func step_custom_physics(
 	dt: float,
 	params: Dictionary
 ) -> bool:
-	if not _use_wheel3d:
-		return false
 	_active_race_time = race_time
+	var saved_ocean_y: float = _sim_runner.config.ocean_y
 	_config.apply_dict(params)
-	_solver.config = _config
+	_sim_runner.config.apply_dict(params)
+	_sim_runner.physics.config.apply_dict(params)
+	_sim_runner.config.ocean_y = saved_ocean_y
+	_sim_runner.physics.config.ocean_y = saved_ocean_y
 	_driver.evader_aggression = float(params.get("evader_aggression", 1.0))
 	_driver.cop_aggression = float(params.get("cop_aggression", 1.0))
-	_solver.step(racers, course, dt, Callable(self, &"_drive_callback"), race_time)
+	_sub_params.racers = racers
+	_sub_params.course = course
+	_sub_params.sub_dt = dt
+	_sub_params.race_time = race_time
+	_sub_params.pack_catch_up = false
+	_sim_runner.step_single_sub_step(_sub_params, null, dt, race_time, race_time)
 	return true
 
 
@@ -171,9 +178,6 @@ func _drive_callback(
 
 
 func build_world(params: Dictionary, seed_val: int) -> Dictionary:
-	var backend: String = str(params.get("backend", "wheel3d"))
-	_use_wheel3d = (backend != "classic")
-
 	var base_scene_id: String = str(params.get("base_scene", "lab-default"))
 	var track_kind: String = str(params.get("track", "twisty"))
 	var roster_kind: String = str(params.get("roster", "mixed-4"))
@@ -186,12 +190,15 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 
 	var scene := Pursuit1v1Scenario._resolve_base_scene(base_scene_id)
 	var is_builtin_scene: bool = base_scene_id != "lab-default" and not base_scene_id.is_empty()
+	var bp_reg := LocationBlueprintRegistry.new()
+	var bp_id: String = scene.stage_id if (is_builtin_scene and scene != null) else "over-sea"
+	var bp := bp_reg.get_blueprint(bp_id)
 	var course: SimTypes.TrackCourseData = null
 	if track_kind == "scene":
 		course = Pursuit1v1Scenario._build_course_from_scene(scene, track_width, seed_val, closed_loop)
 	if course == null:
 		var effective_track := track_kind if track_kind != "scene" else "seeded"
-		course = LabTrackBuilder.build(effective_track, length_m, track_width, seed_val, closed_loop)
+		course = LabTrackBuilder.build(effective_track, length_m, track_width, seed_val, closed_loop, TrackGeometry.BASE_CAR_WIDTH_M, bp)
 		if is_builtin_scene and scene != null:
 			course.location_id = scene.stage_id
 			course.track_type_id = scene.track_type_id
@@ -255,7 +262,8 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 			r.team_id = i
 		else:
 			r.id = "car-%d" % i
-			r.role_id = "racer"
+			var cid_name: String = r.customization.chassis if r.customization != null else ""
+			r.role_id = Wheel3DRoles.pick_personality_for_chassis(cid_name, i, rng)
 			r.team_id = i
 
 	var rule_set: EventRuleSet = BuiltinRuleSets.PursuitRuleSet.new() if roster_kind == "pursuit-1v1" else null
@@ -264,7 +272,7 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 	if scene == null:
 		scene = SceneTypes.SceneData.new()
 	scene.id = "lab-physics-v2" if not is_builtin_scene else scene.id
-	scene.name = ("Lab: Wheel3D" if _use_wheel3d else "Lab: Classic") if not is_builtin_scene else ("Lab: " + scene.name)
+	scene.name = "Lab: Wheel3D" if not is_builtin_scene else ("Lab: " + scene.name)
 	scene.event_id = "pursuit" if roster_kind == "pursuit-1v1" else "race"
 	if not is_builtin_scene:
 		scene.stage_id = "ocean-island"
@@ -278,16 +286,24 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 
 	_config = Wheel3DConfig.new()
 	_config.apply_dict(params)
-	_solver = Wheel3DPhysics.new()
-	_driver = Wheel3DDriver.new()
-	if _use_wheel3d:
-		_solver.init_bodies(racers, _config)
-	else:
-		# Ensure classic mode starts with wheel suspension visual mirror disabled
-		for r_any in racers:
-			var r := r_any as StartingGrid.GridRacerState
-			if r != null:
-				r.has_wheel_suspension = false
+	_sim_runner = Wheel3DSimRunner.new()
+	_sim_runner.blueprint = bp
+	_sim_runner.wrap_open_end = closed_loop and not Wheel3DPhysics._is_geometrically_closed(course)
+	_sim_runner.reset_round(racers, course, scene, seed_val, false)
+	var saved_ocean_y: float = _sim_runner.config.ocean_y
+	_sim_runner.config.apply_dict(params)
+	_sim_runner.physics.config.apply_dict(params)
+	_sim_runner.config.ocean_y = saved_ocean_y
+	_sim_runner.physics.config.ocean_y = saved_ocean_y
+	_solver = _sim_runner.physics
+	_driver = _sim_runner.driver
+	_sub_params = SimulationStep.SubStepParams.new()
+	_sub_params.racers = racers
+	_sub_params.course = course
+	_sub_params.physics_config = phys_cfg
+	_sub_params.rule_set = rule_set
+	_sub_params.rule_config = rule_config
+	_sub_params.pack_catch_up = false
 
 	apply_live_params(params)
 
@@ -303,11 +319,14 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 
 
 func apply_live_params(params: Dictionary) -> void:
+	var saved_ocean_y: float = _sim_runner.config.ocean_y
 	_config.apply_dict(params)
+	_sim_runner.config.apply_dict(params)
+	_sim_runner.physics.config.apply_dict(params)
+	_sim_runner.config.ocean_y = saved_ocean_y
+	_sim_runner.physics.config.ocean_y = saved_ocean_y
 	_driver.evader_aggression = float(params.get("evader_aggression", 1.0))
 	_driver.cop_aggression = float(params.get("cop_aggression", 1.0))
-	if not _use_wheel3d:
-		LabTuning.apply_dict(params)
 
 
 func create_telemetry() -> RefCounted:
@@ -325,7 +344,7 @@ func record_telemetry(
 	if tel == null or racers.is_empty():
 		return
 	tel.ticks += 1
-	tel.last_backend = "wheel3d" if _use_wheel3d else "classic"
+	tel.last_backend = "wheel3d"
 	if tel.prev_ocean.size() != racers.size():
 		tel.prev_ocean.resize(racers.size())
 		tel.prev_ocean.fill(0)
@@ -352,27 +371,22 @@ func record_telemetry(
 			if race_time > 2.5 and r.speed < 2.0:
 				tel.stalls += 1
 		var now_ocean: int = 1 if r.in_ocean else 0
-		if now_ocean == 1 and tel.prev_ocean[i] == 0 and not _use_wheel3d:
-			tel.falls += 1
 		tel.prev_ocean[i] = now_ocean
 
 	if spd_cnt > 0:
 		tel.avg_speed_sum += spd_sum / float(spd_cnt)
 		tel.avg_speed_samples += 1
 
-	if _use_wheel3d:
-		tel.contacts = _solver.total_car_contacts
-		tel.cop_hits = _solver.total_cop_hits
-		tel.telegraphs = _driver.total_telegraphs
-		tel.boosts = _driver.total_boosts
-		tel.wall_contacts = _solver.total_wall_contacts
-		tel.falls = _solver.total_falls
-		tel.nans = maxi(tel.nans, _solver.total_nans)
-		tel.max_roll_deg = _solver.max_body_roll_deg
-		tel.max_slip_deg = _solver.max_peak_slip_deg
-		tel.max_comp_m = _solver.max_compression_m
-	else:
-		tel.contacts = LabTuning.contact_count
+	tel.contacts = _solver.total_car_contacts
+	tel.cop_hits = _solver.total_cop_hits
+	tel.telegraphs = _driver.total_telegraphs
+	tel.boosts = _driver.total_boosts
+	tel.wall_contacts = _solver.total_wall_contacts
+	tel.falls = _solver.total_falls
+	tel.nans = maxi(tel.nans, _solver.total_nans)
+	tel.max_roll_deg = _solver.max_body_roll_deg
+	tel.max_slip_deg = _solver.max_peak_slip_deg
+	tel.max_comp_m = _solver.max_compression_m
 
 
 func format_live_hud(
@@ -384,48 +398,35 @@ func format_live_hud(
 	var tel := telemetry as Telemetry
 	if tel == null or racers.is_empty():
 		return {"title": get_title(), "lines": []}
-	var tag: String = "WHEEL3D" if _use_wheel3d else "CLASSIC"
 	var lines: Array[String] = [
-		"t=%.2fs  [%s]  Hits:%d  Wall:%d" % [race_time, tag, tel.contacts, tel.wall_contacts],
-		"Prog %.1fm  Falls %d  Stalls %d  Flips %d" % [tel.max_s_progress, tel.falls, tel.stalls, _solver.total_self_rights if _use_wheel3d else 0],
+		"t=%.2fs  [WHEEL3D]  Hits:%d  Wall:%d" % [race_time, tel.contacts, tel.wall_contacts],
+		"Prog %.1fm  Falls %d  Stalls %d  Flips %d" % [tel.max_s_progress, tel.falls, tel.stalls, _solver.total_self_rights],
+		"Duel Tele:%d  Boost:%d  CopHits:%d" % [tel.telegraphs, tel.boosts, tel.cop_hits],
+		"Peak Roll %.1f°  Slip %.1f°  Comp %.3fm" % [tel.max_roll_deg, tel.max_slip_deg, tel.max_comp_m],
 	]
-	if _use_wheel3d:
-		lines.append("Duel Tele:%d  Boost:%d  CopHits:%d" % [tel.telegraphs, tel.boosts, tel.cop_hits])
-		lines.append("Peak Roll %.1f°  Slip %.1f°  Comp %.3fm" % [tel.max_roll_deg, tel.max_slip_deg, tel.max_comp_m])
-		for i in range(mini(_solver.bodies.size(), racers.size())):
-			var b: Wheel3DBody = _solver.bodies[i]
-			var r := racers[i] as StartingGrid.GridRacerState
-			if b == null or r == null:
-				continue
-			var wh_str: String = "AIR" if b.grounded_wheels == 0 else ("%d/4" % b.grounded_wheels)
-			var m_idx: int = clampi(b.ai_maneuver, 0, MANEUVER_NAMES.size() - 1)
-			var roll_d: float = rad_to_deg(b.body_roll_rad)
-			var slip_d: float = rad_to_deg(b.peak_slip_rad)
-			var role_tag: String = Wheel3DRoles.canonicalize_role(b.role_id).left(4).to_upper()
-			var tier_tag: String = Wheel3DRoles.skill_tier_tag(b.ai_skill)
-			var sk_str: String = tier_tag if absf(b.ai_effective_skill - b.ai_skill) < 0.05 else ("%s>%d" % [tier_tag, roundi(b.ai_effective_skill * 100.0)])
-			lines.append("%s %s/%s %.1f %s R%+.0f° S%.0f° [%s]" % [
-				r.customization.chassis.left(6),
-				role_tag,
-				sk_str,
-				r.speed,
-				wh_str,
-				roll_d,
-				slip_d,
-				MANEUVER_NAMES[m_idx],
-			])
-	else:
-		for i in range(racers.size()):
-			var r := racers[i] as StartingGrid.GridRacerState
-			if r == null:
-				continue
-			lines.append("%s %.1fm/s %s Lat%+.1f" % [
-				r.customization.chassis.left(10),
-				r.speed,
-				"AIR" if r.airborne else "GND",
-				r.lateral,
-			])
-	return {"title": "Physics V2 [%s]" % tag, "lines": lines}
+	for i in range(mini(_solver.bodies.size(), racers.size())):
+		var b: Wheel3DBody = _solver.bodies[i]
+		var r := racers[i] as StartingGrid.GridRacerState
+		if b == null or r == null:
+			continue
+		var wh_str: String = "AIR" if b.grounded_wheels == 0 else ("%d/4" % b.grounded_wheels)
+		var m_idx: int = clampi(b.ai_maneuver, 0, MANEUVER_NAMES.size() - 1)
+		var roll_d: float = rad_to_deg(b.body_roll_rad)
+		var slip_d: float = rad_to_deg(b.peak_slip_rad)
+		var role_tag: String = Wheel3DRoles.canonicalize_role(b.role_id).left(4).to_upper()
+		var tier_tag: String = Wheel3DRoles.skill_tier_tag(b.ai_skill)
+		var sk_str: String = tier_tag if absf(b.ai_effective_skill - b.ai_skill) < 0.05 else ("%s>%d" % [tier_tag, roundi(b.ai_effective_skill * 100.0)])
+		lines.append("%s %s/%s %.1f %s R%+.0f° S%.0f° [%s]" % [
+			r.customization.chassis.left(6),
+			role_tag,
+			sk_str,
+			r.speed,
+			wh_str,
+			roll_d,
+			slip_d,
+			MANEUVER_NAMES[m_idx],
+		])
+	return {"title": "Wheel3D Sandbox", "lines": lines}
 
 
 func summarize_run(
@@ -441,7 +442,7 @@ func summarize_run(
 	var min_spd: float = tel.min_speed if is_finite(tel.min_speed) else 0.0
 	return {
 		"scenario": ID,
-		"backend": "wheel3d" if _use_wheel3d else "classic",
+		"backend": "wheel3d",
 		"race_time": snappedf(race_time, 0.01),
 		"ticks": tel.ticks,
 		"nans": tel.nans,
@@ -452,7 +453,7 @@ func summarize_run(
 		"telegraphs": tel.telegraphs,
 		"boosts": tel.boosts,
 		"wall_contacts": tel.wall_contacts,
-		"self_rights": _solver.total_self_rights if _use_wheel3d else 0,
+		"self_rights": _solver.total_self_rights,
 		"max_s_progress": snappedf(tel.max_s_progress, 0.1),
 		"avg_speed": snappedf(avg_spd, 0.01),
 		"min_speed": snappedf(min_spd, 0.01),

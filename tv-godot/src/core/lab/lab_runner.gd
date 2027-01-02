@@ -23,6 +23,7 @@ var race_time: float = 0.0
 
 var fixed_step: FixedStep = FixedStep.new()
 var sim_step: SimulationStep = SimulationStep.new()
+var sim_v2: Wheel3DSimRunner = Wheel3DSimRunner.new()
 var _sub_params: SimulationStep.SubStepParams = SimulationStep.SubStepParams.new()
 var _rule_ctx: RuleTypes.RuleTickContext = RuleTypes.RuleTickContext.new()
 
@@ -82,6 +83,10 @@ func rebuild_world() -> void:
 	pack_catch_up = bool(world.get("pack_catch_up", true))
 
 	scenario.apply_live_params(params)
+	if not scenario.has_custom_physics():
+		var bp_reg := LocationBlueprintRegistry.new()
+		sim_v2.blueprint = bp_reg.get_blueprint(course.location_id if course != null else "over-sea")
+		sim_v2.reset_round(racers, course, scene, seed_val, pack_catch_up)
 	log_buffer.reset(scenario.get_id(), seed_val, params)
 	telemetry = scenario.create_telemetry()
 	if telemetry != null and course != null:
@@ -126,7 +131,7 @@ func step_frame(frame_dt: float) -> int:
 		_record_steps(steps, fixed_step.fixed_dt)
 		return steps
 	_sync_sub_params()
-	var steps: int = sim_step.step_fixed(fixed_step, scaled_dt, _sub_params, fixed_step.prev_poses_buf)
+	var steps: int = sim_v2.step_fixed(fixed_step, scaled_dt, _sub_params, sim_step.state_buffer, fixed_step.prev_poses_buf)
 	_record_steps(steps, fixed_step.fixed_dt)
 	return steps
 
@@ -154,8 +159,7 @@ func step_fixed_ticks(count: int = 1) -> int:
 			_sync_sub_params()
 			_sub_params.sub_dt = dt
 			_sub_params.race_time = race_time
-			_sub_params.spatial_index = SimulationStep.step_simulation_sub_step(_sub_params)
-			sim_step.spatial_index = _sub_params.spatial_index
+			sim_v2.step_fixed(fixed_step, dt, _sub_params, sim_step.state_buffer, null)
 		race_time += dt
 		ran += 1
 		scenario.on_tick(racers, course, race_time, dt, params)
@@ -237,6 +241,33 @@ func build_repro_cli() -> String:
 		if defaults.get(k) != params[k]:
 			parts.append("--param %s=%s" % [k, str(params[k])])
 	return " ".join(parts)
+
+
+func build_repro_web_query() -> String:
+	if scenario == null:
+		return ""
+	var parts: PackedStringArray = PackedStringArray([
+		"lab=1",
+		"scenario=%s" % scenario.get_id().uri_encode(),
+		"seed=%d" % seed_val,
+	])
+	var track_val: String = str(params.get("track", ""))
+	if not track_val.is_empty():
+		parts.append("track=%s" % track_val.uri_encode())
+	var preset_val: String = str(params.get("physics_profile", ""))
+	if not preset_val.is_empty():
+		parts.append("preset=%s" % preset_val.uri_encode())
+	var defaults := scenario.get_default_params()
+	for k in params.keys():
+		if k == "track" or k == "physics_profile" or k == "time_scale":
+			continue
+		if defaults.get(k) == params[k]:
+			continue
+		if k == "base_scene":
+			parts.append("scene=%s" % str(params[k]).uri_encode())
+		else:
+			parts.append("param=%s" % ("%s=%s" % [k, str(params[k])]).uri_encode())
+	return "?" + "&".join(parts)
 
 
 func _sync_sub_params() -> void:

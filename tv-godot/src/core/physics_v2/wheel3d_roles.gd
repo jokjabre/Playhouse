@@ -76,16 +76,16 @@ static func _ensure_init() -> void:
 		ROLE_RACER, 0.99, 0.88, 1.00, 0.19, 0.27, 1.00, 0.36, 0.145, 1.00, 0.62, 8.5, 0.0, 0.0, 0.22
 	)
 	_base_profiles[ROLE_DRIFTER] = _make(
-		ROLE_DRIFTER, 0.97, 1.02, 0.84, 0.36, 0.42, 0.68, 0.19, 0.095, 1.18, 0.72, 7.5, 0.0, 0.0, 0.18
+		ROLE_DRIFTER, 0.97, 1.08, 0.84, 0.42, 0.46, 0.62, 0.14, 0.080, 1.18, 0.74, 7.5, 0.0, 0.0, 0.18
 	)
 	_base_profiles[ROLE_AGGRESSIVE] = _make(
-		ROLE_AGGRESSIVE, 1.02, 0.96, 0.88, 0.25, 0.30, 0.88, 0.30, 0.130, 1.16, 0.70, 10.5, 4.4, 0.15, 0.28
+		ROLE_AGGRESSIVE, 1.04, 0.99, 0.88, 0.25, 0.30, 0.88, 0.30, 0.130, 1.16, 0.78, 12.0, 5.4, 0.15, 0.28
 	)
 	_base_profiles[ROLE_BLOCKER] = _make(
-		ROLE_BLOCKER, 0.98, 0.88, 1.02, 0.20, 0.27, 1.00, 0.38, 0.150, 1.08, 0.42, 7.0, 0.0, 0.95, 0.10
+		ROLE_BLOCKER, 0.98, 0.88, 1.02, 0.20, 0.27, 1.00, 0.38, 0.150, 1.08, 0.38, 7.0, 0.0, 0.98, 0.10
 	)
 	_base_profiles[ROLE_BRAWLER] = _make(
-		ROLE_BRAWLER, 0.99, 0.93, 0.92, 0.24, 0.32, 0.85, 0.34, 0.155, 1.04, 0.32, 8.0, 5.2, 0.35, 0.16
+		ROLE_BRAWLER, 1.01, 0.93, 0.92, 0.24, 0.32, 0.85, 0.34, 0.155, 1.04, 0.30, 8.0, 6.8, 0.45, 0.16
 	)
 	_base_profiles[ROLE_PURSUER] = _make(
 		ROLE_PURSUER, 1.04, 0.94, 0.96, 0.22, 0.29, 0.95, 0.34, 0.140, 1.12, 0.55, 8.5, 4.6, 0.0, 0.12
@@ -172,3 +172,18 @@ static func skill_tier_tag(raw_skill: float) -> String:
 	if raw_skill >= 0.66:
 		return "MID"
 	return "RUK"
+
+
+## Assigns an expressive driving personality matching a vehicle's visual archetype
+## so cars immediately show distinct habits (brawling trucks, drifting muscle, diving supercars).
+static func pick_personality_for_chassis(chassis_id: String, idx: int, rng: DeterministicRng) -> String:
+	var cid: String = chassis_id.strip_edges().to_lower()
+	var flip: float = rng.next_float() if rng != null else float(idx & 1)
+	if cid in ["monster-truck", "fire-truck", "santa-camper", "ambulance"]:
+		return ROLE_BRAWLER if flip < 0.68 else ROLE_BLOCKER
+	if cid in ["twin-mill", "phoenix-71", "challenger-srt"]:
+		return ROLE_DRIFTER if flip < 0.65 else ROLE_AGGRESSIVE
+	if cid in ["apex-proto", "apollo-gt", "gallo-99", "saba-v12"]:
+		return ROLE_RACER if flip < 0.55 else ROLE_AGGRESSIVE
+	var pool: Array[String] = [ROLE_RACER, ROLE_DRIFTER, ROLE_AGGRESSIVE, ROLE_BLOCKER, ROLE_BRAWLER]
+	return pool[absi(idx + (int(round(flip * 4.0)))) % pool.size()]

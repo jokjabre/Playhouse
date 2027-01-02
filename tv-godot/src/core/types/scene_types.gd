@@ -455,6 +455,8 @@ class RemoteRoomStateData extends RefCounted:
 	var can_prev: bool = false
 	var replay_pinned: bool = false
 	var locked_dims: PackedStringArray = PackedStringArray()
+	var focused_racer_id: String = ""
+	var racers: Array = []
 	var updated_at: float = 0.0
 
 	func from_dict(d: Dictionary) -> RemoteRoomStateData:
@@ -485,6 +487,10 @@ class RemoteRoomStateData extends RefCounted:
 				if not s.is_empty() and not next_ld.has(s):
 					next_ld.append(s)
 			locked_dims = next_ld
+		focused_racer_id = str(d.get("focusedRacerId", d.get("focused_racer_id", focused_racer_id)))
+		var raw_racers: Variant = d.get("racers", null)
+		if raw_racers is Array:
+			racers = (raw_racers as Array).duplicate(true)
 		updated_at = float(d.get("updatedAt", d.get("updated_at", updated_at)))
 		return self
 
@@ -513,5 +519,7 @@ class RemoteRoomStateData extends RefCounted:
 			"canPrev": can_prev,
 			"replayPinned": replay_pinned,
 			"lockedDims": ld_arr,
+			"focusedRacerId": focused_racer_id,
+			"racers": racers.duplicate(true),
 			"updatedAt": updated_at,
 		}

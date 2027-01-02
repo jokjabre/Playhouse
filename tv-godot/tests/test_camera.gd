@@ -16,6 +16,7 @@ func run_tests(assert_fn: Callable) -> void:
 	_test_backyard_four_beat_showcase_and_shots(assert_fn)
 	_test_broadcast_chase_pack_tail_and_framing(assert_fn)
 	_test_diorama_camera_enclosed_and_open(assert_fn)
+	_test_course_camera_network_and_broadcast_director(assert_fn)
 
 
 func _make_camera_ctx(
@@ -1093,3 +1094,117 @@ func _test_diorama_camera_enclosed_and_open(assert_fn: Callable) -> void:
 		and pose.position.y <= hints.max_cam_y,
 		"Enclosed diorama camera stays inside bounds when orbited (pos=%s)" % str(pose.position)
 	)
+
+
+func _test_course_camera_network_and_broadcast_director(assert_fn: Callable) -> void:
+	# 1. Kids bedroom CourseCameraNetwork contains establishing & landmark stations.
+	var room_bp := KidsBedroomBlueprint.create()
+	var room_course := TrackGenerator.generate_course("mixed", null, 4.8, 77, 0, "", "", "", "", room_bp, "sprint", null, 180.0, 260.0, "flat")
+	var room_net := CourseCameraNetwork.build(room_course, room_bp)
+	assert_fn.call(not room_net.establishing_stations.is_empty(), "Kids bedroom network must have establishing stations")
+	assert_fn.call(room_net.stations.size() >= 2, "Kids bedroom network must have at least 2 stations")
+
+	# 2. Backyard CourseCameraNetwork builds cleanly.
+	var yard_bp := BackyardBlueprint.create()
+	var yard_course := TrackGenerator.generate_course("mixed", null, 5.2, 42, 0, "", "", "", "", yard_bp, "sprint", null, 220.0, 320.0, "downhill")
+	var yard_net := CourseCameraNetwork.build(yard_course, yard_bp)
+	assert_fn.call(not yard_net.establishing_stations.is_empty(), "Backyard network must have establishing stations")
+
+	# 3. Over-sea loop course produces a loop station.
+	var sea_bp := OverSeaBlueprint.create()
+	var sea_course := TrackGenerator.generate_course("stunts", null, 9.8, 517, 2, "", "", "", "", sea_bp, "sprint")
+	var sea_net := CourseCameraNetwork.build(sea_course, sea_bp)
+	var has_loop_st: bool = false
+	for st in sea_net.stations:
+		if st.kind == "loop":
+			has_loop_st = true
+			break
+	assert_fn.call(has_loop_st or sea_course.loops.is_empty(), "Loop courses must generate loop framing stations")
+
+	# 4. BroadcastDirector starts on pre-race venue establish (t < 2.5s) and honors locked_racer_id.
+	var scene := SceneLoader.get_default_factory_scene()
+	scene.car_count = 3
+	var racers := StartingGrid.build_starting_grid(room_course, scene, DeterministicRng.new(77), null, 3)
+	var modes := CameraModes.new()
+	var ctx := _make_camera_ctx(room_course, racers, "auto", room_bp.camera_hints)
+	ctx.course_camera_network = room_net
+	ctx.blueprint = room_bp
+	ctx.tv_director_clock = 0.5
+	ctx.locked_racer_id = racers[1].id
+	var pose := modes.update_camera(ctx)
+	assert_fn.call(pose.is_valid(), "BroadcastDirector establish returns valid pose")
+	assert_fn.call(ctx.director.action_shot_id.begins_with("establish:"), "BroadcastDirector starts with venue establish")
+	assert_fn.call(modes._broadcast_director.story.active_focus_id == racers[1].id, "BroadcastDirector honors locked_racer_id")
+
+	# 5. Toy-Eye onboard camera returns a valid low micro-scale pose.
+	ctx.camera_mode = "onboard"
+	var onboard_pose := modes.update_camera(ctx)
+	assert_fn.call(onboard_pose.is_valid(), "Onboard Toy-Eye camera returns valid pose")
+
+	# 6. Open-stage diorama stays world-anchored when car heading flips 180 deg.
+	var d_ctx := _make_camera_ctx(sea_course, racers, "diorama", sea_bp.camera_hints)
+	d_ctx.tv_director_clock = 0.0
+	var d_modes := CameraModes.new()
+	var p_a := d_modes.update_camera(d_ctx)
+	(racers[0] as StartingGrid.GridRacerState).forward = Vector3(-1.0, 0.0, 0.0)
+	d_ctx.director.cam_initialized = false
+	var p_b := d_modes.update_camera(d_ctx)
+	assert_fn.call(p_a.position.distance_to(p_b.position) < 2.0, "Open-stage diorama stays world-anchored on heading flip")
+
+	# 7. Open-stage network builds multiple track-anchored diorama stations & picks highest-action one.
+	assert_fn.call(sea_net.diorama_stations.size() >= 3, "Open-stage network builds >= 3 track-anchored diorama stations (got %d)" % sea_net.diorama_stations.size())
+	var target_d_st := sea_net.diorama_stations[sea_net.diorama_stations.size() - 1]
+	var mid_d_s: float = (target_d_st.s_enter + target_d_st.s_exit) * 0.5
+	for ri in range(racers.size()):
+		(racers[ri] as StartingGrid.GridRacerState).s = mid_d_s + float(ri) * 2.0
+	var picked_d := sea_net.pick_best_diorama_station(racers, sea_course, racers[0])
+	assert_fn.call(picked_d != null and picked_d.id == target_d_st.id, "pick_best_diorama_station selects the station covering the most cars")
+
+	# 8. ensure_full_track_width_visible keeps wide track span inside 65% horizontal frustum.
+	var framed := CourseCameraNetwork.ensure_full_track_width_visible(Vector3(0.0, 3.0, 8.0), Vector3.ZERO, Vector3.RIGHT, 5.0, 36.0)
+	var f_pos: Vector3 = framed["pos"] as Vector3
+	var f_fov: float = float(framed["fov"])
+	var v_l := (Vector3(-6.5, 0.0, 0.0) - f_pos).normalized()
+	var v_r := (Vector3(6.5, 0.0, 0.0) - f_pos).normalized()
+	var h_fov: float = 2.0 * atan(tan(deg_to_rad(f_fov) * 0.5) * (16.0 / 9.0))
+	assert_fn.call(acos(clampf(v_l.dot(v_r), -1.0, 1.0)) <= h_fov * 0.67, "ensure_full_track_width_visible fits full track width in frustum")
+
+	# 9. BroadcastDirector enters heli_top during multi-car crash chaos.
+	var c_modes := CameraModes.new()
+	var c_ctx := _make_camera_ctx(sea_course, racers, "auto", sea_bp.camera_hints)
+	c_ctx.course_camera_network = sea_net
+	c_ctx.blueprint = sea_bp
+	c_ctx.tv_director_clock = 10.0
+	c_ctx.dt = 0.05
+	for ri in range(mini(2, racers.size())):
+		var gr := racers[ri] as StartingGrid.GridRacerState
+		gr.off_track = true
+		gr.respawn_phase = 1
+	c_modes._broadcast_director.active_grammar = "follow"
+	c_modes._broadcast_director.hold_timer = 5.0
+	for _step in range(30):
+		c_modes.update_camera(c_ctx)
+	assert_fn.call(c_modes._broadcast_director.active_grammar == "heli_top", "BroadcastDirector enters heli_top during multi-car chaos")
+
+	# 10. High flat top_down view sits steeply overhead and breathes FOV smoothly.
+	var td_modes := CameraModes.new()
+	var td_ctx := _make_camera_ctx(sea_course, racers, "top_down", sea_bp.camera_hints)
+	td_ctx.tv_director_clock = 0.0
+	var td_a := td_modes.update_camera(td_ctx)
+	var td_a_fov: float = td_a.fov
+	assert_fn.call(td_a.is_valid() and td_a.position.y >= td_a.look_at.y + 20.0, "top_down camera sits steeply overhead (cam_y=%.1f, look_y=%.1f)" % [td_a.position.y, td_a.look_at.y])
+	td_ctx.tv_director_clock = 4.4
+	var td_b := td_a
+	for _bf in range(45):
+		td_b = td_modes.update_camera(td_ctx)
+	assert_fn.call(absf(td_b.fov - td_a_fov) > 1.0, "top_down breathing zoom gently modulates FOV (a=%.2f, b=%.2f)" % [td_a_fov, td_b.fov])
+
+	# 11. BroadcastStoryTracker holds the same protagonist across a Story Chapter (>= 20s).
+	var st_trk := BroadcastStoryTracker.new()
+	st_trk.update(racers, sea_course, "", false, 0.1)
+	var first_focus: String = st_trk.active_focus_id
+	for ri in range(racers.size()):
+		(racers[ri] as StartingGrid.GridRacerState).s = (200.0 + float(ri) * 2.0) if racers[ri].id != first_focus else 20.0
+	for _k in range(100):
+		st_trk.update(racers, sea_course, "", false, 0.1)
+	assert_fn.call(st_trk.active_focus_id == first_focus, "Story Chapter keeps protagonist locked across 10s before swapping packs")

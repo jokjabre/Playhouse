@@ -353,6 +353,9 @@ func refresh_hud() -> void:
 	var has_emergency: bool = _has_emergency_vehicles(scene)
 	var effective_cam: String = _director.get_effective_camera_mode() if _director != null else ""
 	_play_hud.update_scene_summary(scene, paused, is_fav, has_emergency, effective_cam)
+	if _director != null:
+		var car_pool: Array = _director.sorted_racers if not _director.sorted_racers.is_empty() else _director.racers
+		_play_hud.update_car_focus_list(car_pool, _director.focused_racer_id)
 
 	var d_mode: String = _director.drive_mode if _director != null else DomainTypes.DEFAULT_DRIVE_MODE
 	_play_hud.set_drive_mode_label(d_mode)
@@ -498,6 +501,7 @@ func _connect_child_signals() -> void:
 	_play_hud.shuffle_pressed.connect(_on_hud_shuffle_pressed)
 	_play_hud.replay_pin_toggled.connect(_on_hud_replay_pin_toggled)
 	_play_hud.camera_cycle_pressed.connect(_on_hud_camera_cycle_pressed)
+	_play_hud.focus_racer_selected.connect(_on_hud_focus_racer_selected)
 	_play_hud.speed_cycle_pressed.connect(_on_hud_speed_cycle_pressed)
 	_play_hud.drive_toggle_pressed.connect(_on_hud_drive_toggle_pressed)
 	_play_hud.siren_pulse_pressed.connect(_on_hud_siren_pulse_pressed)
@@ -519,6 +523,7 @@ func _connect_runtime_signals() -> void:
 		_director.pause_changed.connect(_on_director_pause_changed)
 		_director.camera_mode_changed.connect(_on_director_camera_mode_changed)
 		_director.drive_camera_mode_changed.connect(_on_director_camera_mode_changed)
+		_director.focused_racer_changed.connect(_on_director_camera_mode_changed)
 		_director.drive_mode_changed.connect(_on_director_drive_mode_changed)
 		_director.lighting_changed.connect(_on_director_lighting_changed)
 		_director.finale_results_shown.connect(on_round_finished)
@@ -551,6 +556,7 @@ func _disconnect_runtime_signals() -> void:
 		_safe_disconnect(_director.pause_changed, _on_director_pause_changed)
 		_safe_disconnect(_director.camera_mode_changed, _on_director_camera_mode_changed)
 		_safe_disconnect(_director.drive_camera_mode_changed, _on_director_camera_mode_changed)
+		_safe_disconnect(_director.focused_racer_changed, _on_director_camera_mode_changed)
 		_safe_disconnect(_director.drive_mode_changed, _on_director_drive_mode_changed)
 		_safe_disconnect(_director.lighting_changed, _on_director_lighting_changed)
 		_safe_disconnect(_director.finale_results_shown, on_round_finished)
@@ -849,11 +855,39 @@ func _on_hud_replay_pin_toggled() -> void:
 	)
 
 
+func _on_hud_focus_racer_selected(racer_id: String) -> void:
+	wake_hud()
+	if _director == null:
+		return
+	var next_id := _director.toggle_focused_racer(racer_id)
+	refresh_hud()
+	if next_id.is_empty():
+		show_toast("Camera Focus: Auto Story", ToyboxTheme.ACCENT_SKY)
+	else:
+		show_toast("Following car", ToyboxTheme.ACCENT_SKY)
+
+
 func _on_hud_camera_cycle_pressed() -> void:
 	wake_hud()
 	if _director == null or _director.active_scene == null:
 		return
-	var modes := DomainTypes.CAMERA_MODES
+	if _director.is_manual_driving():
+		var cur_d := _director.drive_camera_mode
+		if cur_d == "chase-close":
+			_director.set_drive_camera_mode("chase-far")
+			show_toast("Camera: Follow Far", ToyboxTheme.ACCENT_SKY)
+		elif _director.get_effective_camera_mode() != "onboard":
+			_director.set_camera_mode("onboard")
+			show_toast("Camera: Toy-Eye", ToyboxTheme.ACCENT_SKY)
+		else:
+			_director.set_camera_mode("auto")
+			show_toast("Camera: Broadcast", ToyboxTheme.ACCENT_SKY)
+		refresh_hud()
+		return
+
+	var modes: Array[String] = DomainTypes.HOST_CYCLE_CAMERA_MODES.duplicate()
+	if _director.active_scene.overrides.has("customCamera") and not modes.has("custom"):
+		modes.append("custom")
 	var current_mode := _director.get_effective_camera_mode()
 	var idx := modes.find(current_mode)
 	var next_mode: String = modes[(idx + 1) % modes.size()]

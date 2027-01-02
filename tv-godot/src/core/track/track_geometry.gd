@@ -966,6 +966,8 @@ static func copy_sample_into(src: SimTypes.TrackSampleData, dst: SimTypes.TrackS
 	dst.is_gap = src.is_gap
 	dst.is_loop = src.is_loop
 	dst.stunt_floor_speed = src.stunt_floor_speed
+	dst.left_guard_intensity = src.left_guard_intensity
+	dst.right_guard_intensity = src.right_guard_intensity
 	dst.segment_index = src.segment_index
 
 

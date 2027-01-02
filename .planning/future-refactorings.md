@@ -35,3 +35,34 @@ Deferred cleanups and architectural trigger points intentionally kept out of act
 
 - **Why deferred:** Allowing a Tunnel or Train Track to bore *through* a Stage mountain while a Country Road skirts *around* the same mountain requires pre-authored Stage props with real bore holes matched to `LocationBlueprint.LandmarkAnchor` portals (real-time CSG mesh punching is not viable), plus Stage heightfield queries (`sample_ground_y(x, z)`) for terrain-hugging roads.
 - **When to do it:** Once non-ocean Stages (e.g., `wilderness`, `canyon`) exist and `TrackRouter` has been live-verified. Add tag-based anchor/obstacle opt-in rules between Track Type traits and Stage `LandmarkAnchor` / `ObstacleVolume` tags.
+
+---
+
+## 5. Broadcast Highlight / Photo-Finish Auto-Cuts & Instant Replays
+
+- **Context:** The Phase 4 `CourseCameraNetwork` + `BroadcastStoryTracker` already computes station visibility windows, story heat, overtake/duel cues, and predictive lookahead.
+- **Deferred scope:** Automatic photo-finish angle switching at close sprint finishes, highlight-cut interrupts on massive takedowns, and short instant replay buffers triggered from a HUD button or post-round screen.
+- **When to do it:** After the core Broadcast Director, Track Overhaul, and D-Pad Car Focus list are verified live across all stages.
+
+---
+
+## 6. Post-Implementation Monolith Decompositions
+
+Large files (>1,000 lines) intentionally kept outside the Track/Camera overhaul scope so blast radius stays contained. Split into focused single-responsibility modules in dedicated cleanup waves:
+
+- `tv-godot/src/app/show_director.gd` (~2,745L) — round lifecycle, remote command router, garage/title controller, camera-context builder.
+- `tv-godot/src/rendering/track/types/toy_plastic_track_provider.gd` (~1,798L) — deck, rail, barrier, support, and stunt builders.
+- `tv-godot/src/rendering/track/types/water_chute_track_provider.gd` (~1,036L) — chute geometry, water ribbon, prop layers.
+- `tv-godot/src/rendering/track/track_chunk_renderer.gd` (~1,069L) — chunk lifecycle, barrier impact ring buffer, prop layers.
+- `tv-godot/src/app/scene_catalog_loader.gd` (~1,609L) & `tv-godot/src/app/scene_loader.gd` (~1,114L) — catalog parsing, validation, and scene resolution.
+- `tv-godot/src/main.gd` (~1,439L) — host bootstrap, input routing, debug/recorder coordination.
+- `tv-godot/src/ui/host/play_hud.gd` (~1,307L), `card_art_badge.gd` (~1,327L), `deck_packs_tab.gd` (~1,231L), `garage_editor_panel.gd` (~1,187L), `host_ui_shell.gd` (~1,141L) — split UI tabs, widgets, and state binding helpers.
+
+## 7. Broadcast Racer Identity Layer & Emergent Story Callouts (Deferred)
+
+Planned follow-up to Story Chapters (`BroadcastStoryTracker`) so 10-foot TV viewers can immediately recognize individual racers and remember what they did:
+
+- **Per-racer live story stats (pure `RefCounted`):** Track lightweight race-scoped counters per car (`wall_hits`, `overtakes`, `shoves_dealt`, `cop_evades`, `falls`, `clean_turns`).
+- **Featured-car lower-third pill:** Compact 1-line motorsport tag synced to the active Story Chapter (color swatch + name/chassis + live position + 1 earned trait badge such as *"2 Shoves"*, *"Wide on Turns"*, or *"Evaded Cop x3"*), integrated cleanly with `CarFocusStrip`.
+- **Optional subtle overhead car pips:** Toggleable minimal color dots / `P1` markers (or faint focus ring on the featured car) visible only in high `top_down` / wide `diorama` shots.
+- **Rare emergent broadcast callouts:** Strict anti-spam cooldowns firing only for genuine streak moments (e.g., multiple cop evades, decisive shoves, lead changes).

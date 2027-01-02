@@ -24,15 +24,17 @@ signal record_toggle_pressed()
 signal record_framing_selected(framing: String)
 signal record_format_selected(format: String)
 signal clean_mode_toggled()
+signal focus_racer_selected(racer_id: String)
 
 const CAMERA_SHORT_LABELS: Dictionary = {
-	"auto": "Auto",
+	"auto": "Broadcast",
+	"diorama": "Diorama",
+	"chase": "Follow",
+	"onboard": "Toy-Eye",
+	"custom": "Custom",
 	"tv": "TV 3/4",
-	"chase": "Chase",
 	"front": "Front",
 	"flyby": "Flyby",
-	"diorama": "Diorama",
-	"custom": "Custom",
 }
 
 const DRIVE_SHORT_LABELS: Dictionary = {
@@ -121,6 +123,12 @@ var _action_buttons: Array[ToyboxWidgets.ToyButton] = []
 var _more_buttons: Array[ToyboxWidgets.ToyButton] = []
 var _action_buttons_by_id: Dictionary = {}
 
+var _car_focus_strip: CarFocusStrip = null
+var _car_focus_btn: ToyboxWidgets.ToyButton = null
+var _car_focus_open: bool = false
+var _following_badge: PanelContainer = null
+var _following_label: Label = null
+
 
 func _init() -> void:
 	name = "PlayHud"
@@ -128,6 +136,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ToyboxTheme.apply_to_control(self)
 	_build_layout()
+	_build_car_focus_ui()
 	_refresh_favorite_button()
 	_refresh_mute_button()
 	_refresh_pause_button()
@@ -339,6 +348,12 @@ func set_controls_visible(vis: bool) -> void:
 		_stream_btn.visible = eff and _stream_available
 	if _fps_badge != null:
 		_fps_badge.visible = _pin_fps and not _clean_mode
+	if _car_focus_btn != null:
+		_car_focus_btn.visible = eff
+	if _car_focus_strip != null:
+		_car_focus_strip.visible = eff and _car_focus_open
+	if _following_badge != null:
+		_following_badge.visible = (not _clean_mode) and (not _following_label.text.is_empty()) and (not _car_focus_open)
 	if not eff:
 		close_record_menu()
 		close_more_menu()
@@ -366,6 +381,83 @@ func set_clean_mode(enabled: bool) -> void:
 		_telemetry_pill.visible = true
 	set_controls_visible(_controls_visible)
 	_sync_record_popover()
+
+
+func _build_car_focus_ui() -> void:
+	_car_focus_btn = ToyboxWidgets.ToyButton.make("Cars", ToyboxTheme.ACCENT_SKY, "", Color.WHITE, 40.0)
+	_car_focus_btn.name = "CarFocusToggleBtn"
+	_car_focus_btn.anchor_left = 0.0
+	_car_focus_btn.anchor_top = 0.0
+	_car_focus_btn.offset_left = 24.0
+	_car_focus_btn.offset_top = 112.0
+	_car_focus_btn.custom_minimum_size = Vector2(96.0, 40.0)
+	_car_focus_btn.pressed.connect(_on_car_focus_toggle_pressed)
+	add_child(_car_focus_btn)
+
+	_following_badge = PanelContainer.new()
+	_following_badge.visible = false
+	_following_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_following_badge.anchor_left = 0.0
+	_following_badge.anchor_top = 0.0
+	_following_badge.offset_left = 128.0
+	_following_badge.offset_top = 116.0
+	var b_style := ToyboxTheme.make_panel_style(Color(0.08, 0.14, 0.24, 0.86), ToyboxTheme.ACCENT_SKY, 12, 2, 2)
+	b_style.content_margin_left = 12.0
+	b_style.content_margin_right = 12.0
+	b_style.content_margin_top = 5.0
+	b_style.content_margin_bottom = 5.0
+	_following_badge.add_theme_stylebox_override("panel", b_style)
+	_following_label = Label.new()
+	_following_label.text = ""
+	_following_label.add_theme_font_override("font", ToyboxTheme.get_font_semibold())
+	_following_label.add_theme_font_size_override("font_size", 14)
+	_following_label.add_theme_color_override("font_color", Color(0.75, 0.94, 1.0))
+	_following_badge.add_child(_following_label)
+	add_child(_following_badge)
+
+	_car_focus_strip = CarFocusStrip.new()
+	_car_focus_strip.anchor_left = 0.0
+	_car_focus_strip.anchor_top = 0.0
+	_car_focus_strip.offset_left = 24.0
+	_car_focus_strip.offset_top = 160.0
+	_car_focus_strip.racer_selected.connect(func(rid: String) -> void:
+		focus_racer_selected.emit(rid)
+	)
+	_car_focus_strip.close_requested.connect(func() -> void:
+		_car_focus_open = false
+		_car_focus_strip.visible = false
+		if _car_focus_btn != null and _car_focus_btn.is_inside_tree():
+			_car_focus_btn.grab_focus()
+	)
+	add_child(_car_focus_strip)
+
+
+func _on_car_focus_toggle_pressed() -> void:
+	_car_focus_open = not _car_focus_open
+	var eff: bool = _controls_visible and not _clean_mode
+	if _car_focus_strip != null:
+		_car_focus_strip.visible = eff and _car_focus_open
+		if _car_focus_strip.visible:
+			_car_focus_strip.focus_first_row()
+	if _following_badge != null:
+		_following_badge.visible = (not _clean_mode) and (not _following_label.text.is_empty()) and (not _car_focus_open)
+
+
+func update_car_focus_list(sorted_racers: Array, locked_racer_id: String) -> void:
+	if _car_focus_strip != null:
+		_car_focus_strip.update_racers(sorted_racers, locked_racer_id)
+	var badge_text: String = ""
+	if not locked_racer_id.is_empty():
+		for r_any in sorted_racers:
+			var r := r_any as StartingGrid.GridRacerState
+			if r != null and r.id == locked_racer_id:
+				var dname: String = r.customization.name if (r.customization != null and not r.customization.name.is_empty()) else r.name
+				badge_text = "Following: %s" % dname.left(18)
+				break
+	if _following_label != null:
+		_following_label.text = badge_text
+	if _following_badge != null:
+		_following_badge.visible = (not _clean_mode) and (not badge_text.is_empty()) and (not _car_focus_open)
 
 
 func is_clean_mode() -> bool:

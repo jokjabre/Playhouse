@@ -11,7 +11,8 @@ const YARD_MIN: Vector3 = Vector3(-80.0, 0.0, -70.0)
 const YARD_SIZE: Vector3 = Vector3(160.0, 64.0, 140.0)
 const FLOOR_Y: float = 0.0
 const MIN_TRACK_Y: float = 0.6
-const MAX_TRACK_Y: float = 48.0
+const MAX_TRACK_Y: float = 18.0
+const MAX_SCENIC_TRACK_Y: float = 15.5
 const OUT_OF_BOUNDS_Y: float = -2.0
 
 # Visual perimeter wooden slat fence inset along yard boundary
@@ -94,7 +95,10 @@ static func create() -> LocationBlueprint.LocationSpatialBlueprint:
 	bp.floor_y = FLOOR_Y
 	bp.min_track_y = MIN_TRACK_Y
 	bp.max_track_y = MAX_TRACK_Y
+	bp.max_scenic_track_y = MAX_SCENIC_TRACK_Y
 	bp.out_of_bounds_y = OUT_OF_BOUNDS_Y
+	bp.oob_surface_kind = "hard-floor"
+	bp.floor_surface_kind = "grass"
 
 	bp.obstacles = [
 		LocationBlueprint.ObstacleVolume.make_aabb("wooden-deck", DECK_CENTER, DECK_HALF, true, true),
@@ -104,6 +108,23 @@ static func create() -> LocationBlueprint.LocationSpatialBlueprint:
 		LocationBlueprint.ObstacleVolume.make_aabb("garden-hedge-east", HEDGE_EAST_CENTER, HEDGE_EAST_HALF, true, true),
 		LocationBlueprint.ObstacleVolume.make_cylinder("patio-planter-a", PLANTER_A_CENTER, PLANTER_A_RADIUS, PLANTER_A_HALF_HEIGHT, true, true),
 		LocationBlueprint.ObstacleVolume.make_cylinder("patio-planter-b", PLANTER_B_CENTER, PLANTER_B_RADIUS, PLANTER_B_HALF_HEIGHT, true, true),
+	]
+	for obs in bp.obstacles:
+		match obs.id:
+			"wooden-deck":
+				obs.surface_kind = "wood"
+				obs.occluder_tier = LocationBlueprint.ObstacleVolume.OCCLUDER_AVOID
+			"garden-hedge-west", "garden-hedge-east":
+				obs.surface_kind = "hedge"
+				obs.occluder_tier = LocationBlueprint.ObstacleVolume.OCCLUDER_AVOID
+			_:
+				obs.surface_kind = "paver"
+				obs.occluder_tier = LocationBlueprint.ObstacleVolume.OCCLUDER_ALLOW_DITHER
+
+	bp.camera_zones = [
+		LocationBlueprint.CameraZoneDef.make("deck-overlook", "establishing", Vector3(-18.0, 17.5, 28.0), Vector3(-6.0, 4.0, -6.0), 44.0, 1.8, "", 1.5),
+		LocationBlueprint.CameraZoneDef.make("patio-low-hero", "landmark", Vector3(56.0, 5.5, 32.0), Vector3(-8.0, 5.0, -4.0), 38.0, 1.4, "", 1.4),
+		LocationBlueprint.CameraZoneDef.make("yard-wide-north", "establishing", Vector3(12.0, 24.0, -48.0), Vector3(0.0, 3.0, 4.0), 44.0, 1.8, "", 1.3),
 	]
 
 	bp.start_anchors = [

@@ -93,6 +93,7 @@ static func build_circuit(
 
 	TrackGeometry.recompute_curvatures(course.samples, 0, true)
 	_apply_periodic_banking(course.samples, half_width, style, max_bank_deg)
+	TrackRelaxer.compute_guard_intensities(course.samples, true)
 
 	# Keep seam sample bank/normal/right synchronized with samples[0].
 	if course.samples.size() >= 2:
@@ -1169,9 +1170,9 @@ static func _validate_and_repair_bspline_stations(
 
 static func _smooth_tight_stations(stations: Array[Vector3], half_width: float, is_bridge: bool) -> void:
 	var n: int = stations.size()
-	if n < 4 or is_bridge:
+	if n < 4:
 		return
-	var min_radius: float = half_width * 2.25 + 3.2
+	var min_radius: float = half_width * (2.6 if is_bridge else 2.25) + 3.2
 	var scratch: Array[Vector3] = []
 	scratch.resize(n)
 	for _pass in range(28):
@@ -1195,7 +1196,8 @@ static func _smooth_tight_stations(stations: Array[Vector3], half_width: float, 
 			if tight:
 				var mid_x: float = (prev.x + next.x) * 0.5
 				var mid_z: float = (prev.z + next.z) * 0.5
-				scratch[i] = Vector3(lerpf(curr.x, mid_x, 0.42), curr.y, lerpf(curr.z, mid_z, 0.42))
+				# Preserve Y on bridge stations so figure-8 overpass clearance never collapses.
+				scratch[i] = Vector3(lerpf(curr.x, mid_x, 0.36 if is_bridge else 0.42), curr.y, lerpf(curr.z, mid_z, 0.36 if is_bridge else 0.42))
 				adjusted = true
 			else:
 				scratch[i] = curr

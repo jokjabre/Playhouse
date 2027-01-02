@@ -198,6 +198,43 @@ lit/unshaded pair so runtime quality swaps remain seamless.
   `curvature_lateral`, `is_gap`, `is_loop`) so hot loops skip
   unnecessary 3D frame `Vector3` interpolation and normalization.
 
+### Blueprint-Driven Track Elevation & Post-Pass Smoothing Invariant
+
+- Keep location elevation envelopes on `LocationSpatialBlueprint`
+  (`max_track_y` / `max_scenic_track_y`) and drive `TrackGenerator`'s
+  vertical drop budget from the passed blueprint rather than altering
+  the unconstrained `blueprint == null` baseline; default `null`
+  blueprints to `OverSeaBlueprint.create()` inside
+  `TrackGenerator.resolve_course()` so live gameplay and
+  `resolve_course` parity share the scenic envelope while direct
+  `generate_course(..., null)` physics/rules test fixtures stay
+  deterministic.
+- Avoid post-pass spline position smoothing on `TrackRouter` or
+  `TrackCircuitBuilder` output, because shifting authored spline
+  samples breaks finale docking yaw and closed-loop seam banking.
+
+### Broadcast Camera Occlusion & Location-First Design Intent
+
+- **Two-tier occlusion (`CourseCameraNetwork` vs. `CameraOcclusionProber`):**
+  Enforce `OCCLUDER_AVOID` hero architecture (such as the bedroom bed
+  mattress) at station planning time in `CourseCameraNetwork` rather
+  than making `CameraOcclusionProber` refuse to fade registered
+  `blocks_camera` props when a live sightline intersects them. Keep
+  `CameraOcclusionProber` as the runtime safety net for any
+  intersecting occluder (including chase/follow/custom transitions),
+  while `CourseCameraNetwork` prefers viewpoints clear of
+  `OCCLUDER_AVOID` volumes and tolerant of `OCCLUDER_ALLOW_DITHER`
+  props (such as bed legs).
+- **Location-first TV broadcast & car focus (`BroadcastDirector` / `BroadcastStoryTracker`):**
+  Default Host viewing (`auto`) favors location-anchored TV broadcast
+  angles (`CourseCameraNetwork` stations, smooth pacing, and sparse
+  cross-pack jumps) over zoomed-in fast drone/chase framing, because
+  the host runs unattended on a TV. Locking a car via `CarFocusStrip`
+  (`focused_racer_id` / `set-focus-racer`) biases
+  `BroadcastStoryTracker` and active camera solvers around that car
+  without forcing a switch to chase mode; clicking the focused car
+  again returns to automatic story tracking.
+
 ### Track Surface Shading & Broken-Side Hazard Parity
 
 - On textured track floor decks, vertex alpha drives stress shading in

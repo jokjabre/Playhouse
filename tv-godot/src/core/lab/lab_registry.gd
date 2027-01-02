@@ -2,7 +2,7 @@ class_name LabRegistry extends RefCounted
 ## Static registry mapping Scenario Lab fixture IDs to factory callables.
 ## Uses static method Callables (no anonymous lambdas in static vars per Godot 4.4 rule).
 
-const DEFAULT_SCENARIO_ID: String = Pursuit1v1Scenario.ID
+const DEFAULT_SCENARIO_ID: String = PhysicsV2Scenario.ID
 
 static var _factories: Dictionary[String, Callable] = {}
 static var _initialized: bool = false

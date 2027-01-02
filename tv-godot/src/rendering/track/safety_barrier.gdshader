@@ -24,6 +24,7 @@ uniform vec3 impact_ages_1 = vec3(0.0, 0.0, 0.0);
 
 varying vec4 v_world_pos_u;
 varying vec4 v_world_nrm_v;
+varying float v_guard;
 
 float hex_grid_edge(vec2 p) {
 	p *= 3.8;
@@ -57,6 +58,7 @@ void vertex() {
 	world_nrm = n_len > 0.0001 ? world_nrm / n_len : vec3(0.0, 1.0, 0.0);
 	v_world_pos_u = vec4(world_pos, UV.x);
 	v_world_nrm_v = vec4(world_nrm, UV.y);
+	v_guard = clamp(COLOR.r, 0.0, 1.0);
 }
 
 void fragment() {
@@ -67,7 +69,9 @@ void fragment() {
 	vec3 v_dir = normalize(CAMERA_POSITION_WORLD - wpos);
 	float fresnel = pow(1.0 - clamp(abs(dot(n, v_dir)), 0.0, 1.0), 2.2);
 
-	// Whisper-faint energy lip strictly near the bottom rail collar at rest; upper 88% is invisible.
+	// Whisper-faint energy lip strictly near the bottom rail collar at rest; upper 88% is invisible
+	// on calm straights. On danger zones (v_guard > 0: downhill turns, post-jump turns, hairpins),
+	// show a translucent full-height hex catch-fence with directional flow and a crisp top rim.
 	float lip_mask = 1.0 - smoothstep(0.0, 0.12, y);
 	float lip_shimmer = 0.78 + 0.22 * sin(u_long * 6.0 - visual_time * 2.8);
 	float rest_energy = lip_mask * rest_alpha * (0.65 + fresnel * 1.45) * lip_shimmer;
@@ -85,17 +89,25 @@ void fragment() {
 	// Soft vertical fade so the energy pulse dissolves cleanly at the top edge.
 	float top_fade = 1.0 - smoothstep(0.76, 1.0, y);
 	float hex_edge = hex_grid_edge(vec2(u_long * 2.4, y * 1.8));
-	float impact_energy = clamp(pulse * top_fade * (0.42 + hex_edge * 0.90), 0.0, 0.94);
+	float impact_energy = clamp(pulse * top_fade * (0.48 + hex_edge * 0.95), 0.0, 0.96);
 
-	float total = clamp(rest_energy + impact_energy, 0.0, 0.94);
+	float guard_amt = smoothstep(0.06, 0.65, v_guard);
+	float guard_top_rim = smoothstep(0.78, 0.96, y) * (1.0 - smoothstep(0.96, 1.0, y));
+	float chevron = smoothstep(0.68, 0.96, sin((u_long * 3.8 - abs(y - 0.48) * 3.2) - visual_time * 4.2) * 0.5 + 0.5);
+	float guard_body = guard_amt * (top_fade * (0.12 + hex_edge * 0.34 + chevron * 0.14) + guard_top_rim * 0.48);
+
+	float total = clamp(rest_energy + guard_body + impact_energy, 0.0, 0.96);
 	if (total < 0.002) {
 		discard;
 	}
 
-	// Electric-blue outer halo -> bright cyan body -> crisp white-cyan hex edges (readable in Day & Night).
+	// Electric-blue outer halo -> bright cyan body -> warm warning tint on high-guard slope turns -> white-cyan hex edges.
 	vec3 outer_halo = vec3(0.06, 0.48, 0.95);
-	vec3 mid_col = mix(outer_halo, field_color, clamp(pulse * 0.75, 0.0, 1.0));
-	vec3 col = mix(mid_col, rail_color, clamp(hex_edge * 0.8 + pulse * 0.25, 0.0, 1.0)) * glow_boost;
+	vec3 guard_warn = vec3(0.24, 0.90, 0.98);
+	vec3 guard_extreme = vec3(1.0, 0.78, 0.28);
+	vec3 base_tint = mix(outer_halo, mix(guard_warn, guard_extreme, smoothstep(0.55, 1.0, v_guard) * 0.45), guard_amt);
+	vec3 mid_col = mix(base_tint, field_color, clamp(pulse * 0.75, 0.0, 1.0));
+	vec3 col = mix(mid_col, rail_color, clamp(hex_edge * 0.8 + pulse * 0.3 + guard_top_rim * 0.5, 0.0, 1.0)) * glow_boost;
 	ALBEDO = col;
 	ALPHA = total;
 }

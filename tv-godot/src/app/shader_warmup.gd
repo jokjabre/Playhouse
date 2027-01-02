@@ -66,6 +66,10 @@ func start(camera: Camera3D) -> void:
 	barrier_mat.shader = TrackMaterials.SAFETY_BARRIER_SHADER
 	_add_warmup_mesh(root, tiny_quad, barrier_mat)
 
+	var hex_respawn_mat := ShaderMaterial.new()
+	hex_respawn_mat.shader = HexRematerializeRenderer.HEX_SHADER
+	_add_warmup_mesh(root, tiny_quad, hex_respawn_mat)
+
 	var booster_mat := ShaderMaterial.new()
 	booster_mat.shader = TrackMaterials.BOOSTER_CHEVRON_SHADER
 	_add_warmup_mesh(root, tiny_quad, booster_mat)

@@ -23,6 +23,20 @@ class GridRacerState extends SimTypes.RacerStateData:
 	var respawn_start_pos: Vector3 = Vector3.ZERO
 	var respawn_target_s: float = 0.0
 	var just_respawned: bool = false
+	# Generalized off-track hard-floor & decoupled respawn state (zero-GC flat fields)
+	var off_track: bool = false
+	var off_track_timer: float = 0.0
+	var off_track_settle_timer: float = 0.0
+	var off_track_settled: bool = false
+	var just_bounced_world: float = 0.0
+	var respawn_phase: int = 0 # 0=NONE, 1=SETTLING, 2=TRANSIT, 3=GHOST_GRACE
+	var respawn_transit_t: float = 0.0
+	var respawn_transit_duration: float = 1.05
+	var respawn_target_pos: Vector3 = Vector3.ZERO
+	var respawn_target_fwd: Vector3 = Vector3.FORWARD
+	var respawn_target_up: Vector3 = Vector3.UP
+	var respawn_ghost_timer: float = 0.0
+	var respawn_is_backup: bool = false
 	var diving_to_ocean: bool = false
 	var in_water: bool = false
 	var water_age: float = 0.0

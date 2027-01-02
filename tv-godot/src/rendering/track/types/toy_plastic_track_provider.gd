@@ -1575,8 +1575,10 @@ static func _append_fence_ribbon_strip(
 		var y_top: float = (rg.left_top_y if is_left else rg.right_top_y) + SAFETY_FENCE_HEIGHT
 		var u_coord: float = smp.s * 0.35
 		var base_p := smp.pos + rg.flat_right * x_pos
-		acc.push_vertex(base_p + rg.flat_up * y_bot, -rg.flat_right, Vector2(u_coord, 0.0), Color.WHITE)
-		acc.push_vertex(base_p + rg.flat_up * y_top, -rg.flat_right, Vector2(u_coord, 1.0), Color.WHITE)
+		var guard_v: float = clampf(smp.left_guard_intensity if is_left else smp.right_guard_intensity, 0.0, 1.0)
+		var g_col := Color(guard_v, 0.0, 0.0, 1.0)
+		acc.push_vertex(base_p + rg.flat_up * y_bot, -rg.flat_right, Vector2(u_coord, 0.0), g_col)
+		acc.push_vertex(base_p + rg.flat_up * y_top, -rg.flat_right, Vector2(u_coord, 1.0), g_col)
 	TrackMeshUtil.stitch_quad_strip(acc, start_neg, n, 2)
 
 	var start_pos: int = acc.verts.size()
@@ -1588,8 +1590,10 @@ static func _append_fence_ribbon_strip(
 		var y_top: float = (rg.left_top_y if is_left else rg.right_top_y) + SAFETY_FENCE_HEIGHT
 		var u_coord: float = smp.s * 0.35
 		var base_p := smp.pos + rg.flat_right * x_pos
-		acc.push_vertex(base_p + rg.flat_up * y_top, rg.flat_right, Vector2(u_coord, 1.0), Color.WHITE)
-		acc.push_vertex(base_p + rg.flat_up * y_bot, rg.flat_right, Vector2(u_coord, 0.0), Color.WHITE)
+		var guard_v: float = clampf(smp.left_guard_intensity if is_left else smp.right_guard_intensity, 0.0, 1.0)
+		var g_col := Color(guard_v, 0.0, 0.0, 1.0)
+		acc.push_vertex(base_p + rg.flat_up * y_top, rg.flat_right, Vector2(u_coord, 1.0), g_col)
+		acc.push_vertex(base_p + rg.flat_up * y_bot, rg.flat_right, Vector2(u_coord, 0.0), g_col)
 	TrackMeshUtil.stitch_quad_strip(acc, start_pos, n, 2)
 
 

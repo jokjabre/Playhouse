@@ -221,8 +221,7 @@
       "ceilingHeightMeters": 0.0,
       "autoCameraBias": {
         "tv": 1.15,
-        "flyby": 1.25,
-        "under-track": 1.8
+        "flyby": 1.25
       },
       "defaultTrackConfig": {
         "surfaceMode": "hybrid-clear",

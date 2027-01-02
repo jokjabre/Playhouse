@@ -85,6 +85,10 @@ var smooth_fov: float = 46.0
 ## Last active loop index so loop crane fade-out remains smooth after exiting.
 var last_loop_index: int = -1
 
+## Active multi-diorama station tracking & hold hysteresis.
+var active_diorama_id: String = ""
+var active_diorama_hold: float = 0.0
+
 ## Smoothed vertical lift keeping cameras cleanly above opaque decks/overpasses blocking sightlines.
 var smooth_occlusion_lift: float = 0.0
 
@@ -171,6 +175,8 @@ func reset() -> void:
 	smooth_spread = 0.0
 	smooth_fwd_x = 1.0
 	smooth_fwd_z = 0.0
+	active_diorama_id = ""
+	active_diorama_hold = 0.0
 	jump_blend = 0.0
 	loop_blend = 0.0
 	water_blend = 0.0

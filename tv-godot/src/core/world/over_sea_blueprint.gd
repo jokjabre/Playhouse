@@ -12,8 +12,10 @@ static func create() -> LocationBlueprint.LocationSpatialBlueprint:
 	bp.world_bounds = AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 400.0, 2400.0))
 	bp.floor_y = 0.0
 	bp.min_track_y = TrackGeometry.TRACK_MIN_ELEVATION
-	bp.max_track_y = 300.0
+	bp.max_track_y = 38.0
+	bp.max_scenic_track_y = 24.0
 	bp.out_of_bounds_y = -2.0
+	bp.oob_surface_kind = "water"
 
 	var hints := LocationBlueprint.LocationCameraHints.new()
 	hints.distance_scale = 1.0

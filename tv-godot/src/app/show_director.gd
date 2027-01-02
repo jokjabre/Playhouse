@@ -18,6 +18,8 @@ signal sound_pack_changed(sound_pack: String)
 signal quality_mode_changed(quality_mode: String)
 signal drive_mode_changed(drive_mode: String)
 signal drive_camera_mode_changed(drive_camera_mode: String)
+signal respawn_style_changed(respawn_style: String)
+signal focused_racer_changed(racer_id: String)
 signal visuals_changed(visuals: SceneTypes.VisualsConfigData, track_config: Dictionary, lighting_mode: String)
 signal garage_entered(car: SimTypes.CarCustomizationData, view_state: Dictionary)
 signal garage_car_updated(car: SimTypes.CarCustomizationData)
@@ -77,6 +79,9 @@ var siren_pulse_timer: float = 0.0
 var quality_mode: String = DomainTypes.DEFAULT_QUALITY_MODE
 var drive_mode: String = DomainTypes.DEFAULT_DRIVE_MODE
 var drive_camera_mode: String = DomainTypes.DEFAULT_DRIVE_CAMERA_MODE
+var respawn_style: String = DomainTypes.DEFAULT_RESPAWN_STYLE
+var focused_racer_id: String = ""
+var course_camera_network: CourseCameraNetwork = null
 var chosen_camera_mode: String = ""
 var use_drive_camera: bool = true
 var last_race_snapshot: SimTypes.RaceSnapshotData = null
@@ -143,6 +148,7 @@ func _init(p_seed: int = 7331) -> void:
 		"toggle-replay-pin": Callable(self, &"_cmd_toggle_replay_pin"),
 		"unlock-all-mix": Callable(self, &"_cmd_unlock_all_mix"),
 		"set-camera": Callable(self, &"_cmd_set_camera"),
+		"set-focus-racer": Callable(self, &"_cmd_set_focus_racer"),
 		"set-siren": Callable(self, &"_cmd_set_siren"),
 		"set-speed": Callable(self, &"_cmd_set_speed"),
 		"set-lighting": Callable(self, &"_cmd_set_lighting"),
@@ -597,7 +603,18 @@ func reset_round(new_seed: Variant = null) -> void:
 	sim_step.clear_events(racers.size())
 	var init_ev_id: String = active_resolved_envelope.event_id if active_resolved_envelope != null else (active_scene.event_id if active_scene != null else "")
 	var init_ev_meta: SceneCatalogLoader.EventMeta = scene_catalog.get_event(init_ev_id) if (scene_catalog != null and not init_ev_id.is_empty()) else null
+	sim_v2.blueprint = active_blueprint
 	sim_v2.reset_round(racers, course, active_scene, current_seed, resolve_pack_catch_up(active_scene, init_ev_meta))
+	if not focused_racer_id.is_empty():
+		var still_present: bool = false
+		for r_chk in racers:
+			if r_chk != null and r_chk.id == focused_racer_id:
+				still_present = true
+				break
+		if not still_present:
+			focused_racer_id = ""
+			focused_racer_changed.emit("")
+	course_camera_network = CourseCameraNetwork.build(course, active_blueprint)
 	FixedStep.capture_racer_poses_into(racers, fixed_step.prev_poses_buf)
 	_cam_interp.prev_poses = fixed_step.prev_poses_buf.data
 	_cam_interp.interp_alpha = 1.0
@@ -1686,6 +1703,36 @@ func cycle_drive_camera_mode() -> String:
 	return set_drive_camera_mode(DomainTypes.DRIVE_CAMERA_MODES[next_idx])
 
 
+func set_respawn_style(raw_style: String) -> String:
+	var canonical := raw_style.strip_edges().to_lower()
+	if not (canonical in DomainTypes.RESPAWN_STYLES):
+		return respawn_style
+	if respawn_style == canonical:
+		return respawn_style
+	respawn_style = canonical
+	respawn_style_changed.emit(respawn_style)
+	return respawn_style
+
+
+func toggle_focused_racer(racer_id: String) -> String:
+	var clean := racer_id.strip_edges()
+	if clean.is_empty() or clean == focused_racer_id:
+		return clear_focused_racer()
+	focused_racer_id = clean
+	focused_racer_changed.emit(focused_racer_id)
+	_publish_remote_state()
+	return focused_racer_id
+
+
+func clear_focused_racer() -> String:
+	if focused_racer_id.is_empty():
+		return ""
+	focused_racer_id = ""
+	focused_racer_changed.emit("")
+	_publish_remote_state()
+	return ""
+
+
 func get_effective_camera_mode() -> String:
 	if use_drive_camera and is_manual_driving():
 		return "chase"
@@ -2321,6 +2368,23 @@ func get_remote_room_state(now_ms: int = -1) -> SceneTypes.RemoteRoomStateData:
 	s.can_prev = can_step_prev()
 	s.replay_pinned = replay_pinned
 	s.locked_dims = get_locked_dims()
+	s.focused_racer_id = focused_racer_id
+	var racer_list: Array = []
+	var pool: Array = sorted_racers if not sorted_racers.is_empty() else racers
+	for idx in range(mini(pool.size(), 12)):
+		var r := pool[idx] as StartingGrid.GridRacerState
+		if r == null:
+			continue
+		var r_name: String = r.customization.name if (r.customization != null and not r.customization.name.is_empty()) else r.name
+		var r_col: String = r.customization.paint_hex if r.customization != null else "#E87A3E"
+		racer_list.append({
+			"id": r.id,
+			"name": r_name.left(18),
+			"colorHex": r_col,
+			"position": idx + 1,
+			"roleId": r.role_id,
+		})
+	s.racers = racer_list
 	var t_ms := now_ms if now_ms >= 0 else FirebaseRestClient.current_epoch_ms()
 	s.updated_at = float(t_ms)
 	return s
@@ -2569,6 +2633,10 @@ func _update_camera_frame(dt: float, aspect: float) -> void:
 	_cam_ctx.show_active_index = _rule_ctx.show_active_index
 	_cam_ctx.show_launch_phase = _rule_ctx.show_launch_phase
 	_cam_ctx.show_drop_elapsed = _rule_ctx.show_drop_elapsed
+	_cam_ctx.course_camera_network = course_camera_network
+	_cam_ctx.blueprint = active_blueprint
+	_cam_ctx.locked_racer_id = focused_racer_id
+	_cam_ctx.race_time = race_time
 
 	camera_modes.update_camera(_cam_ctx, camera_pose)
 
@@ -2694,6 +2762,15 @@ func _cmd_set_camera(cmd: SceneTypes.RemoteCommandData) -> void:
 	var mode_v: Variant = cmd.payload.get("cameraMode", cmd.payload.get("camera_mode", ""))
 	if mode_v is String:
 		set_camera_mode(mode_v as String)
+
+
+func _cmd_set_focus_racer(cmd: SceneTypes.RemoteCommandData) -> void:
+	var rid_v: Variant = cmd.payload.get("racerId", cmd.payload.get("racer_id", ""))
+	var rid: String = str(rid_v) if rid_v != null else ""
+	if rid.strip_edges().is_empty():
+		clear_focused_racer()
+	else:
+		toggle_focused_racer(rid)
 
 
 func _cmd_set_siren(cmd: SceneTypes.RemoteCommandData) -> void:

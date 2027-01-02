@@ -12,14 +12,15 @@ static func build(
 	width_m: float = 7.8,
 	seed_val: int = 42,
 	closed_loop: bool = false,
-	car_width_m: float = TrackGeometry.BASE_CAR_WIDTH_M
+	car_width_m: float = TrackGeometry.BASE_CAR_WIDTH_M,
+	blueprint: LocationBlueprint.LocationSpatialBlueprint = null
 ) -> SimTypes.TrackCourseData:
 	var clean_kind := kind.strip_edges().to_lower()
 	var target_len: float = clampf(length_m, 180.0, 1400.0)
 	var clean_width: float = TrackGeometry.clamp_track_width(width_m)
 
 	if clean_kind == "seeded":
-		return _build_seeded(target_len, clean_width, seed_val, closed_loop, car_width_m)
+		return _build_seeded(target_len, clean_width, seed_val, closed_loop, car_width_m, blueprint)
 
 	var cfg := TrackGeometry.CourseBuildConfig.new()
 	cfg.id = "lab-%s" % clean_kind
@@ -55,14 +56,16 @@ static func _build_seeded(
 	clean_width: float,
 	seed_val: int,
 	closed_loop: bool,
-	car_width_m: float
+	car_width_m: float,
+	blueprint: LocationBlueprint.LocationSpatialBlueprint = null
 ) -> SimTypes.TrackCourseData:
 	var custom := TrackPresets.get_fallback_custom_track()
 	custom.length_meters = int(target_len)
 	custom.width_meters = clean_width
 	custom.narrowings = 2
 	custom.hazards = 0
-	var course := TrackGenerator.generate_course("mixed", custom, 2, seed_val, 1)
+	var eff_bp := blueprint if blueprint != null else OverSeaBlueprint.create()
+	var course := TrackGenerator.generate_course("mixed", custom, clean_width, seed_val, 1, "", "", "", "", eff_bp, "sprint")
 	if course != null:
 		course.car_width_meters = TrackGeometry.clamp_car_width(car_width_m)
 		course.is_closed_loop = closed_loop

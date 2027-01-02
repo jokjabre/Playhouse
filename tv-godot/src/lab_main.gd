@@ -10,6 +10,10 @@ var _environment: EnvironmentProvider = null
 var _track_renderer: TrackChunkRenderer = null
 var _car_renderer: CarMeshBuilder = null
 var _particle_pool: ParticlePool = null
+var _respawn_viz: RespawnVisualizerController = null
+var _debug_mesh_inst: MeshInstance3D = null
+var _debug_mesh: ImmediateMesh = null
+var _debug_mat: StandardMaterial3D = null
 var _ui_layer: CanvasLayer = null
 var _lab_overlay: LabOverlay = null
 var _lab_ctrl: LabHostController = LabHostController.new()
@@ -83,6 +87,9 @@ func _process(delta: float) -> void:
 	if _particle_pool != null:
 		_step_lab_fx(visual_dt)
 		_particle_pool.step(visual_dt)
+	if _respawn_viz != null:
+		var r_style: String = str(_lab_ctrl.runner.params.get("respawn_style", DomainTypes.DEFAULT_RESPAWN_STYLE))
+		_respawn_viz.update(_lab_ctrl.runner.racers, r_style, visual_dt)
 	if _lab_overlay != null and _lab_ctrl.should_refresh_hud(delta):
 		_lab_overlay.update_telemetry(_lab_ctrl.runner.get_live_hud(), _lab_ctrl.runner.seed_val, _lab_ctrl.runner.is_paused, _lab_ctrl.get_camera_target_label())
 	if _awaiting_web_import:
@@ -141,7 +148,9 @@ func _step_lab_fx(dt: float) -> void:
 			r.just_oil_slipped = 0.0
 		if r.just_takedown_impact > 0.0:
 			r.just_takedown_impact = 0.0
-		var want_smoke: bool = (r.slip_intensity > 0.45 or r.spin_out_timer > 0.05)
+		var is_drifter: bool = r.role_id == Wheel3DRoles.ROLE_DRIFTER
+		var smoke_thresh: float = 0.28 if is_drifter else 0.45
+		var want_smoke: bool = (r.slip_intensity > smoke_thresh or r.spin_out_timer > 0.05)
 		if (
 			not r.airborne
 			and not r.in_ocean
@@ -150,7 +159,8 @@ func _step_lab_fx(dt: float) -> void:
 			and _tire_smoke_cooldowns[i] <= 0.0
 		):
 			_tire_smoke_cooldowns[i] = 0.10
-			var smoke_int: float = clampf(maxf(r.slip_intensity, 0.85 if r.spin_out_timer > 0.05 else 0.45), 0.45, 0.95)
+			var base_smoke: float = maxf(r.slip_intensity, 0.85 if r.spin_out_timer > 0.05 else 0.45)
+			var smoke_int: float = clampf(base_smoke * (1.22 if is_drifter else 1.0), 0.45, 1.0)
 			_particle_pool.emit_tire_smoke(r.pos, r.forward, r.right, r.up, r.vel, smoke_int)
 
 
@@ -242,6 +252,22 @@ func _setup_world() -> void:
 	_particle_pool.name = "LabParticlePool"
 	_world_root.add_child(_particle_pool)
 
+	_respawn_viz = RespawnVisualizerController.new()
+	_world_root.add_child(_respawn_viz)
+
+	_debug_mesh = ImmediateMesh.new()
+	_debug_mat = StandardMaterial3D.new()
+	_debug_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_debug_mat.vertex_color_use_as_albedo = true
+	_debug_mat.no_depth_test = true
+	_debug_mesh_inst = MeshInstance3D.new()
+	_debug_mesh_inst.name = "LabDebugGizmos"
+	_debug_mesh_inst.mesh = _debug_mesh
+	_debug_mesh_inst.material_override = _debug_mat
+	_debug_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_debug_mesh_inst.visible = false
+	_world_root.add_child(_debug_mesh_inst)
+
 	if _quality_profile != null:
 		_environment.apply_quality_profile(_quality_profile)
 		_track_renderer.apply_quality_profile(_quality_profile)
@@ -264,8 +290,10 @@ func _setup_ui() -> void:
 	_lab_overlay.reset_requested.connect(_on_reset_requested)
 	_lab_overlay.reroll_seed_requested.connect(_on_reroll_seed_requested)
 	_lab_overlay.camera_mode_selected.connect(_on_camera_mode_selected)
+	_lab_overlay.debug_toggled.connect(_on_debug_toggled)
 	_lab_overlay.copy_seed_requested.connect(_on_copy_seed_requested)
 	_lab_overlay.copy_repro_requested.connect(_on_copy_repro_requested)
+	_lab_overlay.copy_web_url_requested.connect(_on_copy_web_url_requested)
 	_lab_overlay.copy_json_requested.connect(_on_copy_json_requested)
 	_lab_overlay.save_file_requested.connect(_on_save_file_requested)
 	_lab_overlay.save_preset_requested.connect(_on_save_preset_requested)
@@ -390,6 +418,8 @@ func _sync_world_renderers() -> void:
 	_ensure_environment_for_stage(stage_id)
 	if _environment != null:
 		_environment.setup_environment(course, lighting_mode, visuals_cfg)
+		_lab_ctrl.active_blueprint = _environment.get_blueprint()
+		_lab_ctrl.rebuild_camera_network()
 	if _track_renderer != null:
 		_track_renderer.setup_course(course, visuals_cfg, track_cfg, r.physics_config, lighting_mode, null, false, null)
 		_track_renderer.set_start_countdown_state(0, false)
@@ -397,6 +427,7 @@ func _sync_world_renderers() -> void:
 		_car_renderer.setup_pack(r.racers, visuals_cfg, lighting_mode, course.car_width_meters)
 	if _particle_pool != null:
 		_particle_pool.clear()
+	_rebuild_debug_gizmos()
 
 
 func _apply_camera_pose(pose: CameraModes.CameraPose) -> void:
@@ -474,6 +505,78 @@ func _on_camera_mode_selected(cam_mode: String) -> void:
 	_lab_ctrl.set_camera_preset(cam_mode)
 
 
+func _on_debug_toggled(enabled: bool) -> void:
+	_lab_ctrl.toggle_debug_overlay(enabled)
+	if _debug_mesh_inst != null:
+		_debug_mesh_inst.visible = enabled
+	_rebuild_debug_gizmos()
+
+
+func _rebuild_debug_gizmos() -> void:
+	if _debug_mesh == null or _debug_mesh_inst == null:
+		return
+	_debug_mesh.clear_surfaces()
+	if not _lab_ctrl.debug_overlay_enabled or _lab_ctrl.runner == null or _lab_ctrl.runner.course == null:
+		return
+	_debug_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+	_draw_debug_overlays(_debug_mesh, _lab_ctrl.runner.course)
+	_debug_mesh.surface_end()
+
+
+func _draw_debug_overlays(mesh: ImmediateMesh, course: SimTypes.TrackCourseData) -> void:
+	# TrackValidator violation markers (red vertical spikes).
+	var report := TrackValidator.validate_course(course, _lab_ctrl.active_blueprint, "mixed")
+	for idx in report.violation_indices:
+		if idx < 0 or idx >= course.samples.size():
+			continue
+		var p: Vector3 = course.samples[idx].pos
+		mesh.surface_set_color(Color(1.0, 0.2, 0.2, 1.0))
+		mesh.surface_add_vertex(p + Vector3.UP * 0.2)
+		mesh.surface_add_vertex(p + Vector3.UP * 4.5)
+	# Danger-zone guard rails (cyan ticks).
+	for i in range(0, course.samples.size(), 4):
+		var smp: SimTypes.TrackSampleData = course.samples[i]
+		if smp.left_guard_intensity > 0.25:
+			var lp: Vector3 = smp.pos - smp.right * smp.half_width
+			mesh.surface_set_color(Color(0.2, 0.95, 1.0, 1.0))
+			mesh.surface_add_vertex(lp)
+			mesh.surface_add_vertex(lp + smp.normal * (1.2 + smp.left_guard_intensity))
+		if smp.right_guard_intensity > 0.25:
+			var rp: Vector3 = smp.pos + smp.right * smp.half_width
+			mesh.surface_set_color(Color(0.2, 0.95, 1.0, 1.0))
+			mesh.surface_add_vertex(rp)
+			mesh.surface_add_vertex(rp + smp.normal * (1.2 + smp.right_guard_intensity))
+	# CourseCameraNetwork station frustums & aim lines (active station = green, others = yellow).
+	var net := _lab_ctrl.course_camera_network
+	if net != null:
+		var active_st := _lab_ctrl._host_cam_modes._broadcast_director.active_station
+		for st in net.stations:
+			if st == null:
+				continue
+			var is_act: bool = (active_st != null and st.id == active_st.id)
+			var col := Color(0.2, 1.0, 0.35, 1.0) if is_act else Color(1.0, 0.85, 0.2, 1.0)
+			var fwd := Vec3Math.safe_normalize(st.focus_anchor_pos - st.pos, Vector3.FORWARD)
+			var right := Vec3Math.safe_normalize(fwd.cross(Vector3.UP), Vector3.RIGHT)
+			var up := Vec3Math.safe_normalize(right.cross(fwd), Vector3.UP)
+			var c_tip := st.pos + fwd * 2.2
+			var hw := 0.85
+			var hh := 0.55
+			var corners: Array[Vector3] = [
+				c_tip + right * hw + up * hh,
+				c_tip - right * hw + up * hh,
+				c_tip - right * hw - up * hh,
+				c_tip + right * hw - up * hh,
+			]
+			mesh.surface_set_color(col)
+			for ci in range(4):
+				mesh.surface_add_vertex(st.pos)
+				mesh.surface_add_vertex(corners[ci])
+				mesh.surface_add_vertex(corners[ci])
+				mesh.surface_add_vertex(corners[(ci + 1) % 4])
+			mesh.surface_add_vertex(st.pos)
+			mesh.surface_add_vertex(st.focus_anchor_pos)
+
+
 func _on_scenario_selected(scenario_id: String) -> void:
 	call_deferred(&"_start_scenario", scenario_id, {}, _lab_ctrl.runner.seed_val)
 
@@ -490,6 +593,20 @@ func _on_copy_repro_requested() -> void:
 	DisplayServer.clipboard_set(cmd)
 	print("LAB_REPRO: %s" % cmd)
 	_lab_overlay.flash_copy_confirmed()
+
+
+func _on_copy_web_url_requested() -> void:
+	var query := _lab_ctrl.runner.build_repro_web_query()
+	var prefix := "/"
+	if OS.has_feature("web"):
+		var base_v: Variant = JavaScriptBridge.eval("window.location.origin + window.location.pathname", true)
+		var base_s := str(base_v).strip_edges() if base_v != null else ""
+		if not base_s.is_empty():
+			prefix = base_s
+	var url := prefix + query
+	DisplayServer.clipboard_set(url)
+	print("LAB_WEB_URL: %s" % url)
+	_lab_overlay.flash_copy_web_confirmed()
 
 
 func _on_record_toggled() -> void:

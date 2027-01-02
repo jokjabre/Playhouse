@@ -62,6 +62,40 @@ class Telemetry extends RefCounted:
 	var max_ev_s: float = 0.0
 
 
+var _w3d_config: Wheel3DConfig = Wheel3DConfig.new()
+var _w3d_solver: Wheel3DPhysics = Wheel3DPhysics.new()
+var _w3d_driver: Wheel3DDriver = Wheel3DDriver.new()
+
+
+func has_custom_physics() -> bool:
+	return true
+
+
+func step_custom_physics(
+	racers: Array,
+	course: SimTypes.TrackCourseData,
+	race_time: float,
+	dt: float,
+	params: Dictionary
+) -> bool:
+	_w3d_config.apply_dict(params)
+	_w3d_solver.config = _w3d_config
+	_w3d_driver.evader_aggression = float(params.get("racer_aggression", 1.25))
+	_w3d_driver.cop_aggression = float(params.get("cop_aggression", 0.70))
+	_w3d_solver.step(racers, course, dt, Callable(self, &"_drive_w3d_callback"), race_time)
+	return true
+
+
+func _drive_w3d_callback(
+	bodies: Array[Wheel3DBody],
+	racers: Array,
+	course: SimTypes.TrackCourseData,
+	race_time: float,
+	dt: float
+) -> void:
+	_w3d_driver.drive_all(bodies, racers, course, _w3d_config, race_time, dt)
+
+
 func get_id() -> String:
 	return ID
 
@@ -330,6 +364,12 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 	scene.siren_mode = "auto"
 	scene.emergency_lights_enabled = true
 
+	_w3d_config = Wheel3DConfig.new()
+	_w3d_config.apply_dict(params)
+	_w3d_solver = Wheel3DPhysics.new()
+	_w3d_driver = Wheel3DDriver.new()
+	_w3d_solver.init_bodies(racers, _w3d_config)
+
 	apply_live_params(params)
 
 	return {
@@ -345,6 +385,9 @@ func build_world(params: Dictionary, seed_val: int) -> Dictionary:
 
 func apply_live_params(params: Dictionary) -> void:
 	LabTuning.apply_dict(params)
+	_w3d_config.apply_dict(params)
+	_w3d_driver.evader_aggression = float(params.get("racer_aggression", 1.25))
+	_w3d_driver.cop_aggression = float(params.get("cop_aggression", 0.70))
 	AiTactics.flags.pursuer_wait_pass = bool(params.get("flag_wait_pass", true))
 	AiTactics.flags.pursuer_close_quarters = bool(params.get("flag_close_quarters", true))
 	AiTactics.flags.pursuer_brake_check = AiTactics.flags.pursuer_wait_pass

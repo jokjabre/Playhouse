@@ -189,9 +189,10 @@ static func build_routed_course(
 		endcap_plan.dock_pose, half_width, cursor, course.samples, endcap_plan.preserve_dock_pitch
 	)
 
-	# 4. Curvatures and banking.
+	# 4. Curvatures, banking, and danger-zone force-wall scoring (preserve authored docking yaw & marathon tiers).
 	TrackGeometry.recompute_curvatures(course.samples, 0, false)
 	_apply_smooth_banking(course.samples, half_width, max_bank_deg)
+	TrackRelaxer.compute_guard_intensities(course.samples, false)
 
 	var total_len: float = course.samples[course.samples.size() - 1].s if not course.samples.is_empty() else 0.0
 	course.checkpoints.clear()
@@ -443,35 +444,35 @@ static func _build_vertical_tiers(
 	elevation_profile: String
 ) -> Array[float]:
 	var lo_y: float = clampf(bp.min_track_y + 0.9, bp.world_bounds.position.y + 0.6, bp.max_track_y - CLEARANCE_HEIGHT_M - 0.4)
-	var hi_y: float = minf(bp.world_bounds.position.y + bp.world_bounds.size.y - CLEARANCE_HEIGHT_M - 0.6, bp.max_track_y - CLEARANCE_HEIGHT_M - 0.4)
+	var scenic_cap: float = TrackQualitySpec.effective_max_scenic_y(bp)
+	var hi_y: float = minf(scenic_cap, minf(bp.world_bounds.position.y + bp.world_bounds.size.y - CLEARANCE_HEIGHT_M - 0.6, bp.max_track_y - CLEARANCE_HEIGHT_M - 0.4))
 	var tiers: Array[float] = []
 	if hi_y <= lo_y + 0.5:
 		tiers.append(lo_y)
 		return tiers
 
-	var step: float = maxf(SELF_CROSS_MIN_DZ_M + 0.8, 3.6)
+	var step: float = maxf(SELF_CROSS_MIN_DZ_M + 1.8, 4.6)
 	var raw: Array[float] = []
 	var y: float = lo_y
 	while y <= hi_y + 0.05:
 		raw.append(minf(y, hi_y))
 		y += step
 	if raw.is_empty():
-		raw.append(hi_y)
+		raw.append(lo_y)
 	elif raw[raw.size() - 1] < hi_y - 2.2:
 		raw.append(hi_y)
 
-	# Order tiers to favor clear upper lanes on downhill and alternating high/low tiers otherwise.
-	var low_idx: int = 0
-	var high_idx: int = raw.size() - 1
-	var take_high: bool = (elevation_profile != "flat")
-	while low_idx <= high_idx:
-		if take_high:
-			tiers.append(raw[high_idx])
-			high_idx -= 1
-		else:
-			tiers.append(raw[low_idx])
-			low_idx += 1
-		take_high = not take_high
+	# Prefer grounded-to-mid scenic tiers instead of shooting straight to the ceiling box.
+	var take_mid_first: bool = (elevation_profile != "flat" and raw.size() >= 2)
+	if take_mid_first:
+		var mid_idx: int = int(raw.size() / 2)
+		tiers.append(raw[mid_idx])
+		for idx in range(raw.size()):
+			if idx != mid_idx:
+				tiers.append(raw[idx])
+	else:
+		for v in raw:
+			tiers.append(v)
 	return tiers
 
 
@@ -844,8 +845,9 @@ static func _find_span_blocker(
 	var chord := p1.pos - p0.pos
 	var dist := chord.length()
 	var t_scale := _hermite_tangent_scale(dist)
-	var m0 := Vector3(cos(p0.yaw), 0.0, sin(p0.yaw)) * t_scale
-	var m1 := Vector3(cos(p1.yaw), 0.0, sin(p1.yaw)) * t_scale
+	var slope_dy: float = clampf(p1.pos.y - p0.pos.y, -dist * 0.35, dist * 0.35) * 0.45
+	var m0 := Vector3(cos(p0.yaw) * t_scale, slope_dy, sin(p0.yaw) * t_scale)
+	var m1 := Vector3(cos(p1.yaw) * t_scale, slope_dy, sin(p1.yaw) * t_scale)
 	var steps: int = maxi(10, int(ceil(dist / 1.1)))
 	for i in range(1, steps):
 		var u: float = float(i) / float(steps)
@@ -944,8 +946,9 @@ static func _append_hermite_span(
 	if dist < 0.05:
 		return
 	var t_scale := _hermite_tangent_scale(dist)
-	var m0 := Vector3(cos(p0.yaw), 0.0, sin(p0.yaw)) * t_scale
-	var m1 := Vector3(cos(p1.yaw), 0.0, sin(p1.yaw)) * t_scale
+	var slope_dy: float = clampf(p1.pos.y - p0.pos.y, -dist * 0.35, dist * 0.35) * 0.45
+	var m0 := Vector3(cos(p0.yaw) * t_scale, slope_dy, sin(p0.yaw) * t_scale)
+	var m1 := Vector3(cos(p1.yaw) * t_scale, slope_dy, sin(p1.yaw) * t_scale)
 	var steps: int = maxi(8, int(ceil(dist / SAMPLE_SPACING_M)))
 
 	for i in range(steps + 1):
@@ -977,8 +980,9 @@ static func _append_clamped_clear_span(
 ) -> void:
 	var dist := p0.pos.distance_to(p1.pos)
 	var t_scale := _hermite_tangent_scale(dist)
-	var m0 := Vector3(cos(p0.yaw), 0.0, sin(p0.yaw)) * t_scale
-	var m1 := Vector3(cos(p1.yaw), 0.0, sin(p1.yaw)) * t_scale
+	var slope_dy: float = clampf(p1.pos.y - p0.pos.y, -dist * 0.35, dist * 0.35) * 0.45
+	var m0 := Vector3(cos(p0.yaw) * t_scale, slope_dy, sin(p0.yaw) * t_scale)
+	var m1 := Vector3(cos(p1.yaw) * t_scale, slope_dy, sin(p1.yaw) * t_scale)
 	var steps: int = maxi(10, int(ceil(dist / SAMPLE_SPACING_M)))
 
 	var raw_pts: Array[Vector3] = []

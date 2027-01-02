@@ -109,6 +109,9 @@ class TrackSampleData extends RefCounted:
 	var is_loop: bool = false
 	## Physics-only invisible momentum floor speed (m/s) before loops, jumps, and finale approaches (0 = disabled).
 	var stunt_floor_speed: float = 0.0
+	## Smoothed 0..1 danger-zone force-wall visibility intensity per side rail.
+	var left_guard_intensity: float = 0.0
+	var right_guard_intensity: float = 0.0
 	var segment_index: int = 0
 
 	func from_dict(d: Dictionary) -> TrackSampleData:

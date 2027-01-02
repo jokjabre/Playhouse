@@ -100,6 +100,10 @@ class CameraFrameContext extends RefCounted:
 	var show_active_index: int = 0
 	var show_launch_phase: int = 0
 	var show_drop_elapsed: float = 0.0
+	var course_camera_network: CourseCameraNetwork = null
+	var blueprint: LocationBlueprint.LocationSpatialBlueprint = null
+	var locked_racer_id: String = ""
+	var race_time: float = 0.0
 
 
 

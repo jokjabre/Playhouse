@@ -18,6 +18,7 @@ var bodies: Array[Wheel3DBody] = []
 var config: Wheel3DConfig = Wheel3DConfig.new()
 ## When true, Wheel3DSimRunner owns OOB/ocean splashdown, respawns, finale handoffs, and waiting cars.
 var external_lifecycle: bool = false
+var blueprint: LocationBlueprint.LocationSpatialBlueprint = null
 
 # Telemetry counters (read by Scenario Lab)
 var total_car_contacts: int = 0
@@ -121,6 +122,7 @@ func step(
 		body.booster_pad_cooldown = maxf(0.0, body.booster_pad_cooldown - dt)
 		body.oil_fx_timer = maxf(0.0, body.oil_fx_timer - dt)
 		body.oil_fx_cooldown = maxf(0.0, body.oil_fx_cooldown - dt)
+		body.ghost_timer = maxf(0.0, body.ghost_timer - dt)
 		body.just_respawned = false
 		body.contact_count_frame = 0
 		body.max_compression_frame = 0.0
@@ -130,6 +132,14 @@ func step(
 	# Evaluate AI driver inputs once per outer step (120Hz); driver reads hits from previous step.
 	if driver_callback.is_valid():
 		driver_callback.call(bodies, racers, course, race_time, dt)
+
+	# Keep off-track hard-floor cars coasting/tumbling freely under gravity.
+	for body in bodies:
+		if body != null and body.off_track:
+			body.input_steer = 0.0
+			body.input_throttle = 0.0
+			body.input_brake = 0.0
+			body.input_reverse = 0.0
 
 	for body in bodies:
 		body.ai_last_hit_other_idx = -1
@@ -239,6 +249,21 @@ func _step_single(
 				net_f += b.z * (body.mass * 14.5 * body.pad_boost_strength)
 				body.ai_booster_fx_timer = maxf(body.ai_booster_fx_timer, 0.14)
 
+		# Motorized loop-entry stunt booster strip (sample.stunt_floor_speed) & loop base assist
+		if on_track and body.grounded_wheels >= 2:
+			var cur_smp := _body_samples[i]
+			var target_boost_spd: float = cur_smp.stunt_floor_speed
+			if cur_smp.is_loop and cur_smp.normal.y > 0.15 and body.input_throttle > 0.1:
+				target_boost_spd = maxf(target_boost_spd, sqrt(maxf(4.0, config.gravity) * 58.0))
+			if target_boost_spd > 0.0 and v_fwd < target_boost_spd and v_fwd > -2.0:
+				var boost_accel: float = clampf((target_boost_spd - v_fwd) * 5.5, 4.0, 44.0)
+				net_f += b.z * (body.mass * boost_accel)
+				body.ai_booster_fx_timer = maxf(body.ai_booster_fx_timer, 0.16)
+
+		# Optional opt-in loop centripetal aero downforce (presses car INTO loop deck along -b.y)
+		if on_track and _body_samples[i].is_loop and config.loop_assist > 0.0 and v_fwd > 8.0:
+			net_f += -b.y * (body.mass * config.gravity * 1.15 * config.loop_assist)
+
 		# Physical pursuit boost thrust (honest forward force through CoM, no speed teleport)
 		if body.ai_boost_timer > 0.0:
 			body.ai_boost_timer = maxf(0.0, body.ai_boost_timer - dt)
@@ -295,22 +320,31 @@ func _step_single(
 		body.body_roll_rad = asin(roll_sin)
 		body.body_pitch_rad = asin(pitch_sin)
 
-	# 8-corner chassis-vs-deck and chassis-vs-rail rigid-body impulses
+	# 8-corner chassis-vs-deck and chassis-vs-rail rigid-body impulses (or world surface bounces when off-track)
 	for i in range(n):
 		var body: Wheel3DBody = bodies[i]
-		if body.eliminated or body.respawning or _body_on_track[i] == 0 or (external_lifecycle and not body.external_active):
+		if body.eliminated or body.respawning or (external_lifecycle and not body.external_active):
+			continue
+		if body.off_track and blueprint != null:
+			var imp := LocationSurfaceCollider.resolve_body(body, blueprint, dt)
+			if imp > 0.25 and i < racers.size():
+				var r_off := racers[i] as StartingGrid.GridRacerState
+				if r_off != null:
+					r_off.just_bounced_world = maxf(r_off.just_bounced_world, imp)
+			continue
+		if _body_on_track[i] == 0:
 			continue
 		var body_course: SimTypes.TrackCourseData = body.course_override if body.course_override != null else course
 		_resolve_chassis_track_collisions(body, _bases[i], body_course, _body_samples[i], _body_rail_geos[i])
 
-	# Symmetric pairwise 3D OBB car-to-car impulses
+	# Symmetric pairwise 3D OBB car-to-car impulses (skip during respawn ghost grace for clean rolling merge)
 	for i in range(n):
 		var a: Wheel3DBody = bodies[i]
-		if a.eliminated or a.respawning or (external_lifecycle and not a.external_active):
+		if a.eliminated or a.respawning or a.ghost_timer > 0.0 or (external_lifecycle and not a.external_active):
 			continue
 		for j in range(i + 1, n):
 			var bb: Wheel3DBody = bodies[j]
-			if bb.eliminated or bb.respawning or (external_lifecycle and not bb.external_active):
+			if bb.eliminated or bb.respawning or bb.ghost_timer > 0.0 or (external_lifecycle and not bb.external_active):
 				continue
 			_resolve_car_pair_collision(i, a, _bases[i], j, bb, _bases[j])
 
@@ -418,10 +452,6 @@ func _evaluate_four_wheels(
 
 		# Strict one-way normal contact: never pulls car downward/glues to track!
 		var f_n: float = maxf(0.0, f_spring)
-
-		# Optional opt-in loop assist (default 0.0 = pure energy physics)
-		if config.loop_assist > 0.0 and hit.is_loop:
-			f_n += body.mass * config.gravity * 0.65 * config.loop_assist
 
 		body.wheel_spring_len[wi] = spring_len
 		body.wheel_prev_comp[wi] = comp
@@ -610,17 +640,23 @@ func _resolve_chassis_track_collisions(
 			and absf(hit.flat_lat - hit.off_deck) <= hit.half_width + 0.12
 			and hit.normal_height < 0.0
 		):
+			if hit.is_loop and body.grounded_wheels >= 2 and hit.normal_height >= -0.06:
+				continue
 			var pen: float = -hit.normal_height
 			var lever: Vector3 = corner_world - body.pos
+			var eff_rest: float = 0.0 if hit.is_loop else config.deck_restitution
+			var eff_fric: float = 0.02 if hit.is_loop else config.deck_friction
 			var imp_vn: float = _apply_static_contact_impulse(
-				body, b, lever, hit.normal, pen, config.deck_restitution, config.deck_friction
+				body, b, lever, hit.normal, pen, eff_rest, eff_fric
 			)
 			if imp_vn > 2.2:
 				body.landing_impact = maxf(body.landing_impact, clampf(imp_vn * 0.09, 0.1, 1.0))
 
-		# 2. Left & right vertical rail collisions (in rail_geo horizontal frame)
+		# 2. Left & right vertical rail collisions (in rail_geo horizontal frame; skip broken open-edge rails)
 		var extra_h: float = 2.8 if config.rail_contain else 0.0
-		if hit.rail_x < hit.left_wall_x and hit.rail_y >= hit.left_floor_y - 0.25 and hit.rail_y <= hit.left_top_y + extra_h:
+		var left_intact: bool = (hit.broken_side_mask & 1) == 0
+		var right_intact: bool = (hit.broken_side_mask & 2) == 0
+		if left_intact and hit.rail_x < hit.left_wall_x and hit.rail_y >= hit.left_floor_y - 0.25 and hit.rail_y <= hit.left_top_y + extra_h:
 			var pen_l: float = hit.left_wall_x - hit.rail_x
 			var lever_l: Vector3 = corner_world - body.pos
 			var imp_l: float = _apply_static_contact_impulse(
@@ -631,7 +667,7 @@ func _resolve_chassis_track_collisions(
 				if imp_l > worst_wall:
 					worst_wall = imp_l
 					worst_side = -1
-		elif hit.rail_x > hit.right_wall_x and hit.rail_y >= hit.right_floor_y - 0.25 and hit.rail_y <= hit.right_top_y + extra_h:
+		elif right_intact and hit.rail_x > hit.right_wall_x and hit.rail_y >= hit.right_floor_y - 0.25 and hit.rail_y <= hit.right_top_y + extra_h:
 			var pen_r: float = hit.rail_x - hit.right_wall_x
 			var lever_r: Vector3 = corner_world - body.pos
 			var imp_r: float = _apply_static_contact_impulse(
@@ -870,14 +906,14 @@ func _respawn_body(
 	target_s_override: float = -1.0
 ) -> void:
 	var max_safe_s: float = maxf(6.0, course.total_length - 18.0)
-	var target_s: float = target_s_override if target_s_override >= 0.0 else body.last_safe_s
-	target_s = clampf(target_s, 4.0, max_safe_s)
+	var raw_s: float = target_s_override if target_s_override >= 0.0 else body.last_safe_s
+	var target_s: float = clampf(WaterPhysics.find_safe_respawn_s(course, raw_s, _respawn_sample), 4.0, max_safe_s)
 	var saved_total_s: float = body.total_s
 	var saved_lap: int = body.lap
 	TrackGeometry.sample_track_at_s_into(course, target_s, _respawn_sample)
 	var lat: float = clampf(_respawn_sample.width_offset, -1.5, 1.5)
 	var deck_pos: Vector3 = _respawn_sample.pos + _respawn_sample.right * lat + _respawn_sample.normal * 0.06
-	body.reset_to_pose(deck_pos, _respawn_sample.tangent, _respawn_sample.normal, _respawn_sample.tangent * 8.0, target_s, lat)
+	body.reset_to_pose(deck_pos, _respawn_sample.tangent, _respawn_sample.normal, _respawn_sample.tangent * 16.0, target_s, lat)
 	body.total_s = saved_total_s
 	body.lap = saved_lap
 	body.just_respawned = true

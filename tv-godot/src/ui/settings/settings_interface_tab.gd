@@ -15,6 +15,11 @@ const TOUCH_DRIVE_OPTIONS: Array[Dictionary] = [
 	{"id": "off", "label": "Off"},
 ]
 
+const RESPAWN_STYLE_OPTIONS: Array[Dictionary] = [
+	{"id": "drone", "label": "Rescue Drone"},
+	{"id": "hex-beam", "label": "Hex Beam"},
+]
+
 var _director: ShowDirector = null
 var _sound_engine: SoundEngine = null
 var _device_prefs: DevicePrefs = null
@@ -22,6 +27,8 @@ var _device_prefs: DevicePrefs = null
 var _auto_hide_row: ToyboxWidgets.ToyToggleRow = null
 var _auto_variety_row: ToyboxWidgets.ToyToggleRow = null
 var _mute_audio_row: ToyboxWidgets.ToyToggleRow = null
+var _respawn_chips: Dictionary = {}
+var _respawn_row_controls: Array[Control] = []
 var _touch_chips: Dictionary = {}
 var _touch_row_controls: Array[Control] = []
 var _design_studio_row: ToyboxWidgets.ToyToggleRow = null
@@ -73,6 +80,16 @@ func refresh() -> void:
 		)
 		_mute_audio_row.set_pressed_silent(muted_val)
 
+	var r_style: String = (
+		_device_prefs.get_respawn_style(DomainTypes.DEFAULT_RESPAWN_STYLE)
+		if _device_prefs != null
+		else (_director.respawn_style if _director != null else DomainTypes.DEFAULT_RESPAWN_STYLE)
+	)
+	for sid in _respawn_chips.keys():
+		var rchip := _respawn_chips[sid] as ToyboxWidgets.ToyChip
+		if rchip != null:
+			rchip.set_active(str(sid) == r_style)
+
 	var touch_mode: String = (
 		_device_prefs.get_touch_drive_mode("auto")
 		if _device_prefs != null
@@ -101,6 +118,7 @@ func get_primary_focus_control() -> Control:
 func wire_focus() -> void:
 	if not is_inside_tree():
 		return
+	ToyboxWidgets.FocusHelper.wire_horizontal_row(_filter_in_tree(_respawn_row_controls), true)
 	ToyboxWidgets.FocusHelper.wire_horizontal_row(_filter_in_tree(_touch_row_controls), true)
 	_link_vertical_focus()
 
@@ -155,6 +173,29 @@ func _build_ui() -> void:
 	_mute_audio_row.toggled.connect(_on_mute_audio_toggled)
 	ToyboxWidgets.FocusHelper.ensure_visible_on_focus(scroll, _mute_audio_row.check_btn)
 	hud_box.add_child(_mute_audio_row)
+
+	# 1b. Respawn Effect
+	var respawn_card := _make_section_card(
+		"Respawn Effect",
+		Color.WHITE,
+		"Choose how cars return to the track after falling off."
+	)
+	vbox.add_child(respawn_card)
+	var respawn_box := respawn_card.get_child(0) as VBoxContainer
+
+	var respawn_row := HBoxContainer.new()
+	respawn_row.add_theme_constant_override("separation", 10)
+	respawn_box.add_child(respawn_row)
+	for opt in RESPAWN_STYLE_OPTIONS:
+		var r_id: String = str(opt["id"])
+		var r_lbl: String = str(opt["label"])
+		var r_chip := ToyboxWidgets.ToyChip.make(r_lbl, ToyboxTheme.ACCENT_MINT)
+		r_chip.custom_minimum_size = Vector2(168.0, 44.0)
+		r_chip.pressed.connect(Callable(self, &"_on_respawn_chip_pressed").bind(r_id))
+		ToyboxWidgets.FocusHelper.ensure_visible_on_focus(scroll, r_chip)
+		respawn_row.add_child(r_chip)
+		_respawn_chips[r_id] = r_chip
+		_respawn_row_controls.append(r_chip)
 
 	# 2. Touch Drive Controls
 	var touch_card := _make_section_card(
@@ -271,6 +312,16 @@ func _on_mute_audio_toggled(enabled: bool) -> void:
 	toast_requested.emit("Audio muted" if enabled else "Audio unmuted")
 
 
+func _on_respawn_chip_pressed(style_id: String) -> void:
+	if _device_prefs != null:
+		_device_prefs.save_respawn_style(style_id)
+	if _director != null:
+		_director.set_respawn_style(style_id)
+	refresh()
+	prefs_changed.emit()
+	toast_requested.emit("Respawn effect: %s" % ("Hex Beam" if style_id == "hex-beam" else "Rescue Drone"))
+
+
 func _on_touch_chip_pressed(mode_id: String) -> void:
 	if _device_prefs != null:
 		_device_prefs.set_touch_drive_mode(mode_id)
@@ -304,6 +355,9 @@ func _link_vertical_focus() -> void:
 	var mute_btn: Control = _mute_audio_row.check_btn if _mute_audio_row != null else null
 	if mute_btn != null and not mute_btn.is_inside_tree():
 		mute_btn = null
+	var first_respawn: Control = _respawn_row_controls[0] if not _respawn_row_controls.is_empty() else null
+	if first_respawn != null and not first_respawn.is_inside_tree():
+		first_respawn = null
 	var first_touch: Control = _touch_row_controls[0] if not _touch_row_controls.is_empty() else null
 	if first_touch != null and not first_touch.is_inside_tree():
 		first_touch = null
@@ -317,12 +371,23 @@ func _link_vertical_focus() -> void:
 	if var_btn != null and mute_btn != null:
 		var_btn.focus_neighbor_bottom = mute_btn.get_path()
 		mute_btn.focus_neighbor_top = var_btn.get_path()
-	if mute_btn != null and first_touch != null:
+	if mute_btn != null and first_respawn != null:
+		mute_btn.focus_neighbor_bottom = first_respawn.get_path()
+	elif mute_btn != null and first_touch != null:
 		mute_btn.focus_neighbor_bottom = first_touch.get_path()
+	for rchip in _respawn_row_controls:
+		if rchip == null or not rchip.is_inside_tree():
+			continue
+		if mute_btn != null:
+			rchip.focus_neighbor_top = mute_btn.get_path()
+		if first_touch != null:
+			rchip.focus_neighbor_bottom = first_touch.get_path()
 	for chip in _touch_row_controls:
 		if chip == null or not chip.is_inside_tree():
 			continue
-		if mute_btn != null:
+		if first_respawn != null:
+			chip.focus_neighbor_top = first_respawn.get_path()
+		elif mute_btn != null:
 			chip.focus_neighbor_top = mute_btn.get_path()
 		elif var_btn != null:
 			chip.focus_neighbor_top = var_btn.get_path()

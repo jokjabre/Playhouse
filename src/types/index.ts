@@ -65,7 +65,7 @@ export type FleetPresetId =
   | 'custom';
 
 export type UiTier = 'live' | 'scenes' | 'workshop' | 'garage';
-export type CameraMode = 'auto' | 'tv' | 'chase' | 'front' | 'flyby' | 'diorama' | 'custom';
+export type CameraMode = 'auto' | 'tv' | 'chase' | 'front' | 'flyby' | 'diorama' | 'onboard' | 'custom';
 export type CameraAnchor = 'pack' | 'lead-car' | 'player-car' | 'track-side';
 export type CameraMotion = 'follow' | 'orbit' | 'pass-by';
 export type ViewportFraming = 'fill' | '16:9' | '9:16';
@@ -879,6 +879,7 @@ export type RemoteCommand =
   | { id: string; type: 'load-scene'; scene: Scene }
   | { id: string; type: 'set-siren'; sirenMode: SirenMode; emergencyLightsEnabled?: boolean }
   | { id: string; type: 'set-camera'; cameraMode: CameraMode }
+  | { id: string; type: 'set-focus-racer'; racerId: string }
   | { id: string; type: 'set-speed'; simSpeed: number }
   | { id: string; type: 'set-lighting'; lightingMode: LightingMode }
   | { id: string; type: 'shuffle-track' }
@@ -925,7 +926,17 @@ export interface RemoteRoomState {
   canPrev?: boolean;
   replayPinned?: boolean;
   lockedDims?: string[];
+  focusedRacerId?: string;
+  racers?: RemoteRacerSummary[];
   updatedAt: number;
+}
+
+export interface RemoteRacerSummary {
+  id: string;
+  name: string;
+  colorHex?: string;
+  position?: number;
+  roleId?: string;
 }
 
 export type CloudAvailabilityState = 'unconfigured' | 'offline' | 'ready';

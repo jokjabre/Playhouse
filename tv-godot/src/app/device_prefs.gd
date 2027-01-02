@@ -7,6 +7,7 @@ const DEFAULT_PATH: String = "user://device_prefs.json"
 const KEY_DRIVE_MODE: String = "driveMode"
 const KEY_DRIVE_CAMERA_MODE: String = "driveCameraMode"
 const KEY_CAMERA_MODE: String = "cameraMode"
+const KEY_RESPAWN_STYLE: String = "respawnStyle"
 const KEY_QUALITY_MODE: String = "qualityMode"
 const KEY_FPS_CAP: String = "fpsCap"
 const KEY_PIN_FPS: String = "pinFps"
@@ -64,6 +65,7 @@ func load_prefs() -> Dictionary:
 	_load_string_pref(raw, KEY_DRIVE_MODE, Callable(self, &"_sanitize_drive_mode"))
 	_load_string_pref(raw, KEY_DRIVE_CAMERA_MODE, Callable(self, &"_sanitize_drive_camera_mode"))
 	_load_string_pref(raw, KEY_CAMERA_MODE, Callable(self, &"_sanitize_camera_mode"))
+	_load_string_pref(raw, KEY_RESPAWN_STYLE, Callable(self, &"_sanitize_respawn_style"))
 	_load_string_pref(raw, KEY_QUALITY_MODE, Callable(self, &"_sanitize_quality_mode"))
 	_load_string_pref(raw, KEY_TOUCH_DRIVE_MODE, Callable(self, &"_sanitize_touch_drive_mode"))
 	_load_string_pref(raw, KEY_STREAM_PRESET, Callable(self, &"_sanitize_stream_preset"))
@@ -138,6 +140,28 @@ func save_camera_mode(raw_cam: String) -> bool:
 		load_prefs()
 	_data[KEY_CAMERA_MODE] = canonical
 	return _flush()
+
+
+func get_respawn_style(fallback: String = "") -> String:
+	if not _loaded:
+		load_prefs()
+	var val := _sanitize_respawn_style(str(_data.get(KEY_RESPAWN_STYLE, "")))
+	return val if not val.is_empty() else fallback
+
+
+func save_respawn_style(raw_style: String) -> bool:
+	var canonical := _sanitize_respawn_style(raw_style)
+	if canonical.is_empty():
+		return false
+	if not _loaded:
+		load_prefs()
+	_data[KEY_RESPAWN_STYLE] = canonical
+	return _flush()
+
+
+static func _sanitize_respawn_style(raw_style: String) -> String:
+	var clean := raw_style.strip_edges().to_lower()
+	return clean if clean in DomainTypes.RESPAWN_STYLES else ""
 
 
 func get_quality_mode(fallback: String = "") -> String:

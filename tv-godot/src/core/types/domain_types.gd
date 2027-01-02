@@ -23,7 +23,22 @@ const CAMERA_MODES: Array[String] = [
 	"front",
 	"flyby",
 	"diorama",
+	"onboard",
 	"custom",
+]
+
+const HOST_CYCLE_CAMERA_MODES: Array[String] = [
+	"auto",
+	"diorama",
+	"chase",
+	"onboard",
+]
+
+const DEFAULT_RESPAWN_STYLE: String = "drone"
+
+const RESPAWN_STYLES: Array[String] = [
+	"drone",
+	"hex-beam",
 ]
 
 const DEFAULT_SOUND_PACK_ID: String = "plastic-toy"

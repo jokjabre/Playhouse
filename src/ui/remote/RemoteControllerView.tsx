@@ -103,12 +103,10 @@ const QUALITY_OPTIONS: ReadonlyArray<{ id: GraphicsQuality; label: string }> = [
 ];
 
 const CAMERA_OPTIONS: ReadonlyArray<{ id: CameraMode; label: string }> = [
-  { id: 'auto', label: 'Auto' },
-  { id: 'tv', label: 'TV 3/4' },
-  { id: 'chase', label: 'Chase' },
-  { id: 'front', label: 'Front' },
-  { id: 'flyby', label: 'Flyby' },
+  { id: 'auto', label: 'Broadcast' },
   { id: 'diorama', label: 'Diorama' },
+  { id: 'chase', label: 'Follow' },
+  { id: 'onboard', label: 'Toy-Eye' },
 ];
 
 function resolveInitialRoomCode(raw: string): string {
@@ -915,7 +913,7 @@ export function RemoteControllerView({
                     <Camera className="w-3.5 h-3.5 text-slate-400" />
                     <span>Camera</span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     {CAMERA_OPTIONS.map((opt) => {
                       const active = activeCamera === opt.id;
                       return (
@@ -941,6 +939,47 @@ export function RemoteControllerView({
                     })}
                   </div>
                 </div>
+
+                {liveState?.racers && liveState.racers.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-300">Follow Car</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {liveState.racers.map((car) => {
+                        const focused = liveState.focusedRacerId === car.id;
+                        return (
+                          <button
+                            key={car.id}
+                            type="button"
+                            aria-pressed={focused}
+                            onClick={() =>
+                              void dispatchCommand(
+                                {
+                                  type: 'set-focus-racer',
+                                  racerId: focused ? '' : car.id,
+                                },
+                                focused ? 'Focus: Auto Story' : `Following: ${car.name}`,
+                              )
+                            }
+                            className={`min-h-[42px] px-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer ${
+                              focused
+                                ? 'bg-sky-600 border-sky-300 text-white'
+                                : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                            }`}
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/30"
+                              style={{ backgroundColor: car.colorHex || '#E87A3E' }}
+                            />
+                            <span className="truncate">
+                              {car.position ? `P${car.position} ` : ''}
+                              {car.name}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <div className="text-xs font-semibold text-slate-300">Time of Day</div>

@@ -45,6 +45,7 @@ class SurfaceHit extends RefCounted:
 	var right_top_y: float = 0.42
 	var surface_mu_mult: float = 1.0
 	var on_oil: bool = false
+	var broken_side_mask: int = 0
 
 
 class TrackQueryScratch extends RefCounted:
@@ -367,6 +368,7 @@ static func query_corner_sample(
 	out_hit.right_top_y = q.rail_geo.right_top_y
 	out_hit.point = q.sample.pos + q.sample.right * deck_lat
 	out_hit.is_gap = _has_cutout(course, s_c, deck_lat)
+	out_hit.broken_side_mask = TrackHazards.get_broken_side_mask(course.hazards, s_c) if not course.hazards.is_empty() else 0
 	return true
 
 

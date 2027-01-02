@@ -16,6 +16,13 @@ const BROADCAST_SOLO_DIST: float = 12.0
 
 var runner: LabRunner = LabRunner.new()
 var camera_mode: String = "follow"
+var active_blueprint: LocationBlueprint.LocationSpatialBlueprint = null
+var course_camera_network: CourseCameraNetwork = null
+var debug_overlay_enabled: bool = false
+var _host_cam_director: CameraDirector = CameraDirector.new()
+var _host_cam_modes: CameraModes = CameraModes.new()
+var _host_cam_ctx: CameraTypes.CameraFrameContext = CameraTypes.CameraFrameContext.new()
+var _host_cam_interp: CameraDirector.PoseInterpContext = CameraDirector.PoseInterpContext.new()
 var locked_racer_idx: int = -1
 var cam_yaw: float = 0.0
 var cam_pitch: float = 0.36
@@ -108,10 +115,31 @@ func on_world_rebuilt() -> void:
 	_broadcast_pair_weight = 1.0
 	_broadcast_pair_engaged = true
 	_broadcast_has_valid_yaw = false
+	_host_cam_director.reset()
+	_host_cam_modes._broadcast_director.reset()
+	rebuild_camera_network()
+
+
+func rebuild_camera_network() -> void:
+	if runner != null and runner.course != null:
+		course_camera_network = CourseCameraNetwork.build(runner.course, active_blueprint)
+	else:
+		course_camera_network = null
+
+
+func is_host_camera_mode() -> bool:
+	return camera_mode.begins_with("host-")
+
+
+func toggle_debug_overlay(enabled: bool) -> void:
+	debug_overlay_enabled = enabled
 
 
 func set_camera_preset(mode: String) -> void:
 	camera_mode = mode
+	if is_host_camera_mode():
+		_host_cam_director.reset()
+		return
 	var base_fwd: Vector3 = _get_reference_heading()
 	var back_dir: Vector3 = Vector3(-base_fwd.x, 0.0, -base_fwd.z)
 	if back_dir.length_squared() < 1e-5:
@@ -239,6 +267,8 @@ func compute_camera_pose(frame_dt: float, _aspect: float = 16.0 / 9.0) -> Camera
 		return _pose_out
 
 	var clamped_dt: float = clampf(frame_dt, 0.0, 0.05)
+	if is_host_camera_mode():
+		return _compute_host_camera_pose(clamped_dt, _aspect)
 	if camera_mode == "broadcast":
 		return _compute_broadcast_pose(clamped_dt)
 
@@ -262,6 +292,61 @@ func compute_camera_pose(frame_dt: float, _aspect: float = 16.0 / 9.0) -> Camera
 	_pose_out.up = Vector3.UP
 	_pose_out.fov = 50.0
 	return _pose_out
+
+
+func _compute_host_camera_pose(clamped_dt: float, aspect: float) -> CameraModes.CameraPose:
+	var mapped_mode: String = "auto"
+	match camera_mode:
+		"host-diorama":
+			mapped_mode = "diorama"
+		"host-top":
+			mapped_mode = "top_down"
+		"host-follow":
+			mapped_mode = "chase"
+		"host-onboard":
+			mapped_mode = "onboard"
+		_:
+			mapped_mode = "auto"
+
+	_host_cam_interp.prev_poses = runner.fixed_step.prev_poses_buf.data
+	_host_cam_interp.interp_alpha = 1.0 if runner.fixed_step.skip_pose_capture else runner.fixed_step.last_alpha
+	_host_cam_interp.racer_index_by_id.clear()
+	for i in range(runner.racers.size()):
+		var r := runner.racers[i] as StartingGrid.GridRacerState
+		if r != null:
+			_host_cam_interp.racer_index_by_id[r.id] = i
+
+	_host_cam_ctx.director = _host_cam_director
+	_host_cam_ctx.phase = "playing"
+	_host_cam_ctx.camera_mode = mapped_mode
+	_host_cam_ctx.chase_variant = ""
+	_host_cam_ctx.course = runner.course
+	_host_cam_ctx.racers = runner.racers
+	_host_cam_ctx.sorted_now = runner.racers
+	_host_cam_ctx.focus_car = runner.racers[locked_racer_idx] if (locked_racer_idx >= 0 and locked_racer_idx < runner.racers.size()) else null
+	_host_cam_ctx.tv_director_clock = runner.race_time
+	_host_cam_ctx.aspect = aspect
+	_host_cam_ctx.dt = clamped_dt
+	_host_cam_ctx.interp = _host_cam_interp
+	_host_cam_ctx.location_hints = active_blueprint.camera_hints if active_blueprint != null else null
+	_host_cam_ctx.course_camera_network = course_camera_network
+	_host_cam_ctx.blueprint = active_blueprint
+	_host_cam_ctx.locked_racer_id = (
+		CameraDirector.read_id(runner.racers[locked_racer_idx])
+		if (locked_racer_idx >= 0 and locked_racer_idx < runner.racers.size())
+		else ""
+	)
+	_host_cam_ctx.race_time = runner.race_time
+	_host_cam_ctx.camera_pacing_lane = "action"
+	_host_cam_modes.update_camera(_host_cam_ctx, _pose_out)
+	return _pose_out
+
+
+func get_debug_status_line() -> String:
+	if is_host_camera_mode():
+		var bd := _host_cam_modes._broadcast_director
+		return "Cam: %s | Shot: %s | Hold: %.1fs | Heat: %.2f" % [camera_mode, _host_cam_director.action_shot_id, bd.hold_timer, bd.story.story_heat]
+	return "Cam: %s | Target: %s" % [camera_mode, get_camera_target_label()]
 
 
 func _compute_broadcast_pose(clamped_dt: float) -> CameraModes.CameraPose:

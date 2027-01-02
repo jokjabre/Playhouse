@@ -6,10 +6,14 @@ class_name Wheel3DSimRunner extends RefCounted
 const FINALE_OPEN_TRIGGER_MARGIN_M: float = 1.6
 const DEFAULT_OOB_OFFSET_M: float = 0.05
 const MIN_LAP_WRAP_PROGRESS_RATIO: float = 0.45
+const RESPAWN_TRANSIT_SEC: float = 1.05
+const RESPAWN_GHOST_SEC: float = 0.85
 
 var physics: Wheel3DPhysics = Wheel3DPhysics.new()
 var driver: Wheel3DDriver = Wheel3DDriver.new()
 var config: Wheel3DConfig = Wheel3DConfig.new()
+var blueprint: LocationBlueprint.LocationSpatialBlueprint = null
+var wrap_open_end: bool = false
 
 var _driver_cb: Callable = Callable()
 var _prev_waiting: PackedByteArray = PackedByteArray()
@@ -23,6 +27,8 @@ var _last_show_idx: int = 0
 var _scratch_sample: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 var _scratch_rigid: RigidBody.PhysicsScratch = RigidBody.PhysicsScratch.new()
 var _spur_entered_time: PackedFloat32Array = PackedFloat32Array()
+var _last_respawn_target_s: PackedFloat32Array = PackedFloat32Array()
+var _last_respawn_time: PackedFloat32Array = PackedFloat32Array()
 
 
 func _init() -> void:
@@ -75,6 +81,7 @@ func reset_round(
 	if course != null and course.floor_y > -200.0:
 		config.ocean_y = course.floor_y - DEFAULT_OOB_OFFSET_M
 	physics.external_lifecycle = true
+	physics.blueprint = blueprint
 	physics.init_bodies(racers, config)
 	driver.reset_telemetry()
 
@@ -84,6 +91,10 @@ func reset_round(
 	_prev_lap.resize(n)
 	_prev_on_spur.resize(n)
 	_spur_entered_time.resize(n)
+	_last_respawn_target_s.resize(n)
+	_last_respawn_time.resize(n)
+	_last_respawn_target_s.fill(-100.0)
+	_last_respawn_time.fill(-100.0)
 	_prev_course_id = course.get_instance_id() if course != null else 0
 	_active_count_cache = n
 
@@ -94,10 +105,14 @@ func reset_round(
 		if r == null or b == null:
 			continue
 		var canon_role: String = Wheel3DRoles.canonicalize_role(r.role_id)
+		var raw_role_clean: String = r.role_id.strip_edges().to_lower()
+		if raw_role_clean.is_empty() or raw_role_clean == "racer" or raw_role_clean == "neutral":
+			var cid_name: String = r.customization.chassis if r.customization != null else ""
+			canon_role = Wheel3DRoles.pick_personality_for_chassis(cid_name, i, rng)
 		r.role_id = canon_role
 		b.role_id = canon_role
-		# Seeded rookie -> pro variation separated from driving role (0.45..1.00).
-		var skill: float = rng.next_range(0.45, 1.00)
+		# Seeded rookie -> pro variation separated from driving role (0.38..1.00).
+		var skill: float = rng.next_range(0.38, 1.00)
 		b.ai_skill = skill
 		b.ai_effective_skill = skill
 		b.ai_apex_noise_phase = rng.next_range(0.0, TAU)
@@ -236,6 +251,24 @@ func step_fixed(
 	return steps
 
 
+func step_single_sub_step(
+	params: SimulationStep.SubStepParams,
+	state_buffer: SimulationStep.StateBuffer,
+	sub_dt: float,
+	race_time: float,
+	show_car_elapsed: float = 0.0
+) -> void:
+	if params == null or params.course == null or params.course.samples.is_empty():
+		return
+	var n: int = params.racers.size()
+	if n == 0:
+		return
+	if physics.bodies.size() != n or params.course.get_instance_id() != _prev_course_id:
+		reset_round(params.racers, params.course, null, 42, params.pack_catch_up)
+	_sync_pack_mode(params)
+	_step_sub_step(params, state_buffer, sub_dt, race_time, show_car_elapsed)
+
+
 func _step_sub_step(
 	params: SimulationStep.SubStepParams,
 	state_buffer: SimulationStep.StateBuffer,
@@ -294,10 +327,18 @@ func _step_sub_step(
 			_sync_body_from_racer(b, r, course)
 
 		var allow_show_car: bool = (not is_show_mode) or (i == show_idx)
-		var is_active: bool = allow_show_car and _is_racer_on_track_active(r)
+		var is_active: bool = allow_show_car and _is_racer_on_track_active(r) and r.respawn_phase != 2
 		b.external_active = is_active
 		b.eliminated = r.eliminated
+		b.off_track = r.off_track
+		b.ghost_timer = maxf(0.0, r.respawn_ghost_timer)
 		b.role_id = Wheel3DRoles.canonicalize_role(r.role_id)
+		if r.respawn_ghost_timer > 0.0:
+			r.respawn_ghost_timer = maxf(0.0, r.respawn_ghost_timer - sub_dt)
+			if r.respawn_ghost_timer <= 0.0 and r.respawn_phase == 3:
+				r.respawn_phase = 0
+		if r.just_bounced_world > 0.0:
+			r.just_bounced_world = maxf(0.0, r.just_bounced_world - sub_dt * 4.0)
 		if is_active:
 			any_active = true
 		_prev_waiting[i] = 1 if is_waiting_now else 0
@@ -332,14 +373,29 @@ func _step_sub_step(
 				finale_ctx.race_time = show_car_elapsed if (is_show_mode and i == show_idx) else race_time
 				finale_ctrl.step_post_finale_racer(r, finale_ctx, sub_dt)
 			b.external_active = false
+		elif r.respawn_phase == 2:
+			_step_respawn_transit(r, b, course, sub_dt)
 		elif r.respawning or r.in_ocean:
 			WaterPhysics.step_ocean_respawn_physics(r, course, sub_dt, _scratch_sample)
 			b.external_active = false
-			if r.just_respawned:
+			if not WaterPhysics.should_eliminate_on_oob(r) and r.ocean_timer >= 0.55 and not r.just_respawned:
+				r.pos.y = maxf(r.pos.y, course.floor_y + 0.3)
+				b.pos = r.pos
+				var target_s: float = _resolve_anti_death_loop_s(i, course, r.respawn_target_s, race_time)
+				_begin_respawn_transit(r, b, course, target_s)
+			elif r.just_respawned:
 				b.course_override = null
 				r.on_finale_spur = false
 				r.spur_s = 0.0
+				r.off_track = false
+				r.off_track_timer = 0.0
+				r.off_track_settle_timer = 0.0
+				r.off_track_settled = false
+				r.respawn_phase = 3
+				r.respawn_ghost_timer = RESPAWN_GHOST_SEC
 				_sync_body_from_racer(b, r, course)
+				b.ghost_timer = RESPAWN_GHOST_SEC
+				b.off_track = false
 				b.external_active = _is_racer_on_track_active(r)
 		elif b.external_active:
 			_step_active_racer_lifecycle(i, r, b, course, geom_closed, rule_set, rule_ctx, finale_ctrl, finale_ctx, race_time, is_show_mode, show_idx, show_car_elapsed, oob_y)
@@ -412,6 +468,10 @@ func _step_active_racer_lifecycle(
 			r.spur_s = cur_s
 		var trigger_s: float = maxf(4.0, active_course.total_length - FINALE_OPEN_TRIGGER_MARGIN_M)
 		if cur_s >= trigger_s and not r.crossed_finale:
+			if wrap_open_end:
+				physics._wrap_to_track_start(b, r, course)
+				b.sync_to_racer(r, course)
+				return
 			if not r.finished:
 				r.finished = true
 				r.finish_time = eff_time
@@ -422,16 +482,173 @@ func _step_active_racer_lifecycle(
 			b.external_active = false
 			return
 
+	# Off-track hard-floor bounce & settle lifecycle (room / backyard) vs ocean splash (over-sea).
+	var is_hard_floor: bool = (blueprint != null and blueprint.oob_surface_kind == "hard-floor")
+	if is_hard_floor:
+		if not r.off_track and b.grounded_wheels == 0 and not active_course.samples.is_empty():
+			var lat_excess: bool = absf(b.track_lateral) > (active_course.track_half_width + 2.4)
+			TrackGeometry.sample_track_at_s_into(active_course, clampf(b.track_s, 0.0, active_course.total_length), _scratch_sample)
+			var below_track: bool = (b.pos.y < _scratch_sample.pos.y - 2.6)
+			if not _scratch_sample.is_loop and not _scratch_sample.is_gap and (lat_excess or below_track):
+				physics.total_falls += 1
+				r.off_track = true
+				r.off_track_timer = 0.0
+				r.off_track_settle_timer = 0.0
+				r.off_track_settled = false
+				r.respawn_phase = 1
+				b.off_track = true
+		if r.off_track:
+			r.off_track_timer += (0.016 if finale_ctx == null else finale_ctx.dt)
+			if b.vel.length() < 1.5:
+				r.off_track_settle_timer += (0.016 if finale_ctx == null else finale_ctx.dt)
+			else:
+				r.off_track_settle_timer = 0.0
+			var should_finish_offtrack: bool = (r.off_track_settle_timer >= 0.45 or r.off_track_timer >= 2.6)
+			if should_finish_offtrack:
+				r.off_track_settled = true
+				r.pos = b.pos
+				r.vel = Vector3.ZERO
+				if WaterPhysics.should_eliminate_on_oob(r):
+					r.eliminated = true
+					r.elimination_reason = "oob"
+					r.hidden_for_respawn = false # Leave toy wreck visibly resting on floor/patio!
+					r.respawn_phase = 0
+					b.eliminated = true
+					b.external_active = false
+					if rule_set != null and rule_ctx != null:
+						rule_set.on_racer_out_of_bounds(r, rule_ctx)
+				else:
+					var safe_target_s: float = _resolve_anti_death_loop_s(idx, active_course, b.last_safe_s, race_time)
+					_begin_respawn_transit(r, b, active_course, safe_target_s)
+			return
+
 	# Ocean / floor out-of-bounds plunge via WaterPhysics.
 	if b.pos.y < oob_y:
+		physics.total_falls += 1
 		r.pos = b.pos
 		r.vel = b.vel
-		var waterless: bool = course.floor_y <= -200.0
-		var respawn_s: float = maxf(2.0, b.last_safe_s)
-		WaterPhysics.enter_ocean_for_respawn(r, active_course, respawn_s, waterless, _scratch_sample)
+		var waterless: bool = (blueprint != null and blueprint.oob_surface_kind == "hard-floor") or course.floor_y <= -200.0
+		var respawn_s: float = _resolve_anti_death_loop_s(idx, active_course, maxf(2.0, b.last_safe_s), race_time)
+		if waterless:
+			if WaterPhysics.should_eliminate_on_oob(r):
+				r.eliminated = true
+				r.elimination_reason = "oob"
+				r.hidden_for_respawn = false
+				b.eliminated = true
+				b.external_active = false
+			else:
+				_begin_respawn_transit(r, b, active_course, respawn_s)
+			if rule_set != null and rule_ctx != null:
+				rule_set.on_racer_out_of_bounds(r, rule_ctx)
+			return
+		WaterPhysics.enter_ocean_for_respawn(r, active_course, respawn_s, false, _scratch_sample)
 		if rule_set != null and rule_ctx != null:
 			rule_set.on_racer_out_of_bounds(r, rule_ctx)
 		b.out_of_bounds = r.in_ocean
 		b.respawning = r.respawning
 		b.eliminated = r.eliminated
 		b.external_active = false
+
+
+func _resolve_anti_death_loop_s(
+	idx: int,
+	course: SimTypes.TrackCourseData,
+	safe_s: float,
+	race_time: float
+) -> float:
+	var cand: float = WaterPhysics.find_safe_respawn_s(course, safe_s, _scratch_sample)
+	if (
+		idx >= 0
+		and idx < _last_respawn_target_s.size()
+		and _last_respawn_time[idx] >= 0.0
+		and (race_time - _last_respawn_time[idx]) < 8.0
+		and absf(cand - _last_respawn_target_s[idx]) < 16.0
+	):
+		if course.is_closed_loop and course.total_length > 1e-4:
+			cand = fposmod(cand + 28.0, course.total_length)
+		else:
+			cand = minf(maxf(4.0, course.total_length - 12.0), cand + 28.0)
+		cand = WaterPhysics.find_safe_respawn_s(course, cand, _scratch_sample)
+	if idx >= 0 and idx < _last_respawn_target_s.size():
+		_last_respawn_target_s[idx] = cand
+		_last_respawn_time[idx] = race_time
+	return cand
+
+
+func _begin_respawn_transit(
+	r: StartingGrid.GridRacerState,
+	b: Wheel3DBody,
+	course: SimTypes.TrackCourseData,
+	safe_s: float
+) -> void:
+	var target_s: float = WaterPhysics.find_safe_respawn_s(course, safe_s, _scratch_sample)
+	var smp := TrackGeometry.sample_track_at_s_into(course, target_s, _scratch_sample)
+	var safe_lat: float = 0.0
+	if not course.hazards.is_empty():
+		safe_lat = TrackHazards.find_safe_corridor_ahead(course, target_s, 22.0, 0.0, 0.50).x
+	r.respawn_start_pos = b.pos
+	r.respawn_target_s = target_s
+	r.respawn_target_pos = smp.pos + smp.right * safe_lat + smp.normal * 0.32
+	r.respawn_target_fwd = smp.tangent
+	r.respawn_target_up = smp.normal
+	r.respawn_phase = 2
+	r.respawn_transit_t = 0.0
+	r.respawn_transit_duration = RESPAWN_TRANSIT_SEC
+	r.respawning = true
+	r.hidden_for_respawn = false
+	r.off_track = false
+	r.in_ocean = false
+	b.off_track = false
+	b.respawning = true
+	b.external_active = false
+
+
+func _step_respawn_transit(
+	r: StartingGrid.GridRacerState,
+	b: Wheel3DBody,
+	course: SimTypes.TrackCourseData,
+	dt: float
+) -> void:
+	var dur: float = maxf(0.25, r.respawn_transit_duration)
+	r.respawn_transit_t = minf(1.0, r.respawn_transit_t + dt / dur)
+	var u: float = r.respawn_transit_t
+	var ease_u: float = u * u * (3.0 - 2.0 * u)
+	var arc_h: float = sin(u * PI) * 4.2
+	r.pos = r.respawn_start_pos.lerp(r.respawn_target_pos, ease_u) + Vector3(0.0, arc_h, 0.0)
+	r.forward = Vec3Math.safe_normalize(r.forward.lerp(r.respawn_target_fwd, minf(1.0, dt * 6.0)), r.respawn_target_fwd)
+	r.up = Vec3Math.safe_normalize(r.up.lerp(r.respawn_target_up, minf(1.0, dt * 6.0)), Vector3.UP)
+	r.right = Vec3Math.safe_normalize(r.forward.cross(r.up), Vector3.RIGHT)
+	r.vel = Vector3.ZERO
+	r.speed = 0.0
+	b.external_active = false
+
+	if r.respawn_transit_t >= 1.0:
+		r.respawn_phase = 3
+		r.respawn_ghost_timer = RESPAWN_GHOST_SEC
+		r.respawning = false
+		r.hidden_for_respawn = false
+		r.off_track = false
+		r.off_track_timer = 0.0
+		r.off_track_settle_timer = 0.0
+		r.off_track_settled = false
+		r.just_respawned = true
+		r.s = r.respawn_target_s
+		r.pos = r.respawn_target_pos
+		r.forward = r.respawn_target_fwd
+		r.up = r.respawn_target_up
+		r.right = Vec3Math.safe_normalize(r.forward.cross(r.up), Vector3.RIGHT)
+		var merge_speed: float = 18.0
+		if course != null and not course.samples.is_empty():
+			var smp := TrackGeometry.sample_track_at_s_into(course, r.s, _scratch_sample)
+			var c_abs: float = absf(smp.curvature_lateral)
+			if c_abs > 0.015:
+				merge_speed = minf(merge_speed, sqrt(14.0 / (c_abs * 0.6)))
+		r.vel = r.forward * merge_speed
+		r.speed = merge_speed
+		b.course_override = null
+		b.respawning = false
+		b.off_track = false
+		b.ghost_timer = RESPAWN_GHOST_SEC
+		_sync_body_from_racer(b, r, course)
+		b.last_safe_s = r.s
+		b.external_active = _is_racer_on_track_active(r)
