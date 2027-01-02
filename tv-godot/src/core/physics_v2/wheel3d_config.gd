@@ -42,6 +42,8 @@ var respawn_delay: float = 1.1
 var sub_step_hz: float = 120.0
 
 # Cop-racer duel tuning knobs (all honest physics / AI timing)
+var evader_aggression: float = 1.0
+var cop_aggression: float = 1.0
 var cop_telegraph_sec: float = 0.38
 var cop_boost_strength: float = 1.0
 var cop_recovery_sec: float = 0.55
@@ -85,12 +87,108 @@ func clone() -> Wheel3DConfig:
 	c.ocean_y = ocean_y
 	c.respawn_delay = respawn_delay
 	c.sub_step_hz = sub_step_hz
+	c.evader_aggression = evader_aggression
+	c.cop_aggression = cop_aggression
 	c.cop_telegraph_sec = cop_telegraph_sec
 	c.cop_boost_strength = cop_boost_strength
 	c.cop_recovery_sec = cop_recovery_sec
 	c.cop_mass_mult = cop_mass_mult
 	c.pack_mode = pack_mode
 	return c
+
+
+func to_dict() -> Dictionary:
+	return {
+		"gravity": gravity,
+		"suspension_freq_hz": suspension_freq_hz,
+		"damping_ratio": damping_ratio,
+		"suspension_travel": suspension_travel,
+		"rest_length": rest_length,
+		"anti_roll_scale": anti_roll_scale,
+		"tire_grip": tire_grip,
+		"drift_falloff": drift_falloff,
+		"tire_stiffness": tire_stiffness,
+		"load_sensitivity": load_sensitivity,
+		"rolling_resistance": rolling_resistance,
+		"com_height_scale": com_height_scale,
+		"engine_power": engine_power,
+		"brake_power": brake_power,
+		"downforce_scale": downforce_scale,
+		"drag_scale": drag_scale,
+		"wall_restitution": wall_restitution,
+		"wall_friction": wall_friction,
+		"deck_restitution": deck_restitution,
+		"deck_friction": deck_friction,
+		"car_restitution": car_restitution,
+		"car_friction": car_friction,
+		"rail_contain": rail_contain,
+		"loop_assist": loop_assist,
+		"self_right_enabled": self_right_enabled,
+		"self_right_delay": self_right_delay,
+		"self_right_cooldown": self_right_cooldown,
+		"self_right_power": self_right_power,
+		"air_ang_drag": air_ang_drag,
+		"max_speed": max_speed,
+		"respawn_delay": respawn_delay,
+		"sub_step_hz": sub_step_hz,
+		"evader_aggression": evader_aggression,
+		"cop_aggression": cop_aggression,
+		"cop_telegraph_sec": cop_telegraph_sec,
+		"cop_boost_strength": cop_boost_strength,
+		"cop_recovery_sec": cop_recovery_sec,
+		"cop_mass_mult": cop_mass_mult,
+		"pack_mode": pack_mode,
+	}
+
+
+static func describe_knobs() -> Array[Dictionary]:
+	return [
+		# Chassis & Suspension (live)
+		{"key": "gravity", "label": "Gravity", "group": "Chassis & Susp", "kind": "float", "default": 13.5, "min": 6.0, "max": 24.0, "step": 0.5, "mode": "live"},
+		{"key": "suspension_freq_hz", "label": "Spring Freq (Hz)", "group": "Chassis & Susp", "kind": "float", "default": 2.6, "min": 1.2, "max": 5.0, "step": 0.1, "mode": "live"},
+		{"key": "damping_ratio", "label": "Damping Ratio", "group": "Chassis & Susp", "kind": "float", "default": 0.58, "min": 0.2, "max": 1.2, "step": 0.02, "mode": "live"},
+		{"key": "anti_roll_scale", "label": "Anti-Roll Bar", "group": "Chassis & Susp", "kind": "float", "default": 0.35, "min": 0.0, "max": 1.2, "step": 0.05, "mode": "live"},
+		{"key": "com_height_scale", "label": "CoM Height", "group": "Chassis & Susp", "kind": "float", "default": 1.0, "min": 0.5, "max": 1.8, "step": 0.05, "mode": "live"},
+		# Tires & Powertrain (live)
+		{"key": "tire_grip", "label": "Tire Grip", "group": "Tires & Power", "kind": "float", "default": 1.15, "min": 0.4, "max": 2.2, "step": 0.05, "mode": "live"},
+		{"key": "drift_falloff", "label": "Drift Falloff", "group": "Tires & Power", "kind": "float", "default": 0.62, "min": 0.3, "max": 1.0, "step": 0.02, "mode": "live"},
+		{"key": "engine_power", "label": "Engine Power", "group": "Tires & Power", "kind": "float", "default": 1.0, "min": 0.4, "max": 2.0, "step": 0.05, "mode": "live"},
+		{"key": "brake_power", "label": "Brake Power", "group": "Tires & Power", "kind": "float", "default": 1.0, "min": 0.4, "max": 2.0, "step": 0.05, "mode": "live"},
+		{"key": "downforce_scale", "label": "Aero Downforce", "group": "Tires & Power", "kind": "float", "default": 0.60, "min": 0.0, "max": 2.5, "step": 0.05, "mode": "live"},
+		# Contacts & AI (live)
+		{"key": "wall_restitution", "label": "Wall Bounce", "group": "Contacts & AI", "kind": "float", "default": 0.25, "min": 0.0, "max": 0.85, "step": 0.05, "mode": "live"},
+		{"key": "car_restitution", "label": "Car Bounce", "group": "Contacts & AI", "kind": "float", "default": 0.32, "min": 0.0, "max": 0.85, "step": 0.05, "mode": "live"},
+		{"key": "rail_contain", "label": "Wall Contain", "group": "Contacts & AI", "kind": "bool", "default": true, "mode": "live"},
+		{"key": "loop_assist", "label": "Loop Assist", "group": "Contacts & AI", "kind": "float", "default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "mode": "live"},
+		{"key": "self_right_enabled", "label": "Flip-Back Boost", "group": "Contacts & AI", "kind": "bool", "default": true, "mode": "live"},
+		{"key": "self_right_power", "label": "Flip Boost Power", "group": "Contacts & AI", "kind": "float", "default": 1.0, "min": 0.4, "max": 2.0, "step": 0.05, "mode": "live"},
+		{"key": "evader_aggression", "label": "Evader Aggression", "group": "Contacts & AI", "kind": "float", "default": 1.0, "min": 0.2, "max": 2.0, "step": 0.05, "mode": "live"},
+		{"key": "cop_aggression", "label": "Cop Aggression", "group": "Contacts & AI", "kind": "float", "default": 1.0, "min": 0.2, "max": 2.0, "step": 0.05, "mode": "live"},
+		{"key": "cop_telegraph_sec", "label": "Cop Wind-Up (s)", "group": "Contacts & AI", "kind": "float", "default": 0.38, "min": 0.0, "max": 1.0, "step": 0.04, "mode": "live"},
+		{"key": "cop_boost_strength", "label": "Cop Boost Force", "group": "Contacts & AI", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.1, "mode": "live"},
+		{"key": "cop_recovery_sec", "label": "Post-Hit Recover (s)", "group": "Contacts & AI", "kind": "float", "default": 0.55, "min": 0.0, "max": 1.6, "step": 0.05, "mode": "live"},
+		{"key": "cop_mass_mult", "label": "Cop Mass Mult", "group": "Contacts & AI", "kind": "float", "default": 1.75, "min": 1.0, "max": 2.4, "step": 0.05, "mode": "live"},
+		{"key": "pack_mode", "label": "Pack Pacing", "group": "Contacts & AI", "kind": "enum", "default": "multi", "options": ["off", "multi", "tight"], "option_labels": ["Off (Pure)", "Multi-Pack (3-4)", "Tight Pack"], "mode": "live"},
+	]
+
+
+static func describe_studio_knobs() -> Array[Dictionary]:
+	return [
+		{"kind": "slider", "key": "gravity", "label": "Gravity", "hint": "Downhill pull & jump fall speed", "min": 6.0, "max": 24.0, "step": 0.5, "default": 13.5, "fmt": "gravity"},
+		{"kind": "slider", "key": "suspension_freq_hz", "label": "Spring Freq (Hz)", "hint": "Suspension stiffness & bounce rate", "min": 1.2, "max": 5.0, "step": 0.1, "default": 2.6, "fmt": "float1"},
+		{"kind": "slider", "key": "damping_ratio", "label": "Damping Ratio", "hint": "Shock absorber settling after bumps", "min": 0.2, "max": 1.2, "step": 0.02, "default": 0.58, "fmt": "float2"},
+		{"kind": "slider", "key": "anti_roll_scale", "label": "Anti-Roll Bar", "hint": "Reduces body lean in hard corners", "min": 0.0, "max": 1.2, "step": 0.05, "default": 0.35, "fmt": "times2"},
+		{"kind": "slider", "key": "tire_grip", "label": "Tire Grip", "hint": "Lateral & longitudinal traction limit", "min": 0.4, "max": 2.2, "step": 0.05, "default": 1.15, "fmt": "times2"},
+		{"kind": "slider", "key": "drift_falloff", "label": "Drift Falloff", "hint": "Grip kept while sliding sideways", "min": 0.3, "max": 1.0, "step": 0.02, "default": 0.62, "fmt": "pct"},
+		{"kind": "slider", "key": "engine_power", "label": "Engine Power", "hint": "Forward acceleration & hill climb", "min": 0.4, "max": 2.0, "step": 0.05, "default": 1.0, "fmt": "times2"},
+		{"kind": "slider", "key": "brake_power", "label": "Brake Power", "hint": "Stopping force entering tight turns", "min": 0.4, "max": 2.0, "step": 0.05, "default": 1.0, "fmt": "times2"},
+		{"kind": "slider", "key": "downforce_scale", "label": "Aero Downforce", "hint": "Speed-based push-down on loops & crests", "min": 0.0, "max": 2.5, "step": 0.05, "default": 0.60, "fmt": "times2"},
+		{"kind": "slider", "key": "wall_restitution", "label": "Wall Bounce", "hint": "Rebound elasticity off track rails", "min": 0.0, "max": 0.85, "step": 0.05, "default": 0.25, "fmt": "pct"},
+		{"kind": "slider", "key": "car_restitution", "label": "Car Bounce", "hint": "Rebound elasticity on car-to-car hits", "min": 0.0, "max": 0.85, "step": 0.05, "default": 0.32, "fmt": "pct"},
+		{"kind": "toggle", "key": "rail_contain", "label": "Safe Guardrails", "hint": "Keep cars from vaulting off track rails", "default": true},
+		{"kind": "toggle", "key": "self_right_enabled", "label": "Flip-Back Boost", "hint": "Automatically flips inverted cars upright", "default": true},
+		{"kind": "slider", "key": "loop_assist", "label": "Loop Assist", "hint": "Extra downward grip inside loops", "min": 0.0, "max": 1.0, "step": 0.05, "default": 0.0, "fmt": "pct"},
+	]
 
 
 func apply_dict(params: Dictionary) -> void:
@@ -140,6 +238,10 @@ func apply_dict(params: Dictionary) -> void:
 		self_right_delay = clampf(float(params["self_right_delay"]), 0.15, 2.5)
 	if params.has("self_right_power"):
 		self_right_power = clampf(float(params["self_right_power"]), 0.4, 2.0)
+	if params.has("evader_aggression"):
+		evader_aggression = clampf(float(params["evader_aggression"]), 0.2, 2.0)
+	if params.has("cop_aggression"):
+		cop_aggression = clampf(float(params["cop_aggression"]), 0.2, 2.0)
 	if params.has("cop_telegraph_sec"):
 		cop_telegraph_sec = clampf(float(params["cop_telegraph_sec"]), 0.0, 1.0)
 	if params.has("cop_boost_strength"):

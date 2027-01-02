@@ -48,6 +48,9 @@ func drive_all(
 	race_time: float,
 	dt: float
 ) -> void:
+	if cfg != null:
+		evader_aggression = cfg.evader_aggression
+		cop_aggression = cfg.cop_aggression
 	var n: int = mini(bodies.size(), racers.size())
 	for i in range(n):
 		var body: Wheel3DBody = bodies[i]

@@ -48,7 +48,7 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 		return
 
 	# Keep a comfortable margin inside the guardrails so dodging never slams the wall.
-	var wall_bias: float = LabTuning.wall_escape_bias
+	var wall_bias: float = 1.0
 	var mid_lat: float = (bounds.x + bounds.y) * 0.5
 	var base_pad: float = 0.60 + 0.55 * wall_bias
 	var wall_pad: float = minf(base_pad, maxf(0.0, (bounds.y - bounds.x) * (0.16 + 0.10 * clampf(wall_bias, 0.0, 1.5))))
@@ -83,7 +83,7 @@ static func evaluate(ctx: AiContext, out_input: SimTypes.ControlInputData) -> vo
 		if ctx.course == null or TrackHazards.is_course_span_clear(ctx.course, racer.s, ctx.look_dist, escape_lat):
 			desired_lat = lerpf(racer.lateral, escape_lat, clampf(0.35 + 0.20 * urg_dist + 0.22 * wall_bias, 0.0, 0.92))
 
-	var racer_agg: float = LabTuning.racer_aggression
+	var racer_agg: float = 1.25
 	var max_lat_spd: float = lerpf(2.4, 3.6, urg_dist) * racer_agg
 	var max_steer: float = clampf((0.78 if best_dist < 3.5 else lerpf(0.42, 0.68, urg_dist)) * racer_agg, 0.0, 1.0)
 	var kp: float = lerpf(0.95, 1.40, urg_dist) * racer_agg

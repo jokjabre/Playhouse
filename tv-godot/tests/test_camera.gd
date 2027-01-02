@@ -1208,3 +1208,67 @@ func _test_course_camera_network_and_broadcast_director(assert_fn: Callable) -> 
 	for _k in range(100):
 		st_trk.update(racers, sea_course, "", false, 0.1)
 	assert_fn.call(st_trk.active_focus_id == first_focus, "Story Chapter keeps protagonist locked across 10s before swapping packs")
+
+	# 12. BroadcastShotScorer picks the right camera grammar for each situation.
+	var sc := BroadcastShotScorer.new()
+	var sit := BroadcastShotScorer.Situation.new()
+	sit.has_diorama = true
+	sit.protagonist_stable = true
+	sit.protagonist_speed = 18.0
+	sit.straight_ahead = true
+	sit.rival_behind = true
+	assert_fn.call(sc.pick_best_grammar(sit, "diorama", 1) == "front", "ShotScorer picks 'front' on stable straight with rival behind")
+
+	sc.mark_used("front")
+	sit.rival_behind = false
+	sit.downhill_ahead = true
+	assert_fn.call(sc.pick_best_grammar(sit, "diorama", 1) == "onboard", "ShotScorer picks 'onboard' on fast downhill plunge when front is on cooldown")
+
+	sit.on_clear_section = true
+	assert_fn.call(sc.pick_best_grammar(sit, "onboard", 2) == "under_track", "ShotScorer picks 'under_track' when car is on clear glass section")
+
+	sit.on_clear_section = false
+	sit.straight_ahead = false
+	sit.downhill_ahead = false
+	sit.section_twisty_or_hazard = true
+	sc.mark_used("diorama")
+	sc.mark_used("follow")
+	assert_fn.call(sc.pick_best_grammar(sit, "onboard", 2) == "top_down", "ShotScorer picks 'top_down' on twisty/hazard sections")
+
+	sc.reset()
+	sit.section_twisty_or_hazard = false
+	sit.straight_ahead = true
+	sc.mark_used("diorama")
+	sc.mark_used("follow")
+	sc.mark_used("front")
+	sc.mark_used("onboard")
+	sc.mark_used("top_down")
+	assert_fn.call(sc.pick_best_grammar(sit, "diorama", 3) == "flyby", "ShotScorer picks 'flyby' on high-speed open run when higher-priority shots cool down")
+
+	# 13. BroadcastDirector executes all new grammars with valid poses & syncs shared.cam_focus to locked protagonist.
+	var ma_modes := CameraModes.new()
+	var ma_ctx := _make_camera_ctx(sea_course, racers, "auto", sea_bp.camera_hints)
+	ma_ctx.course_camera_network = sea_net
+	ma_ctx.tv_director_clock = 10.0
+	ma_ctx.locked_racer_id = racers[1].id
+	for gr_i in range(racers.size()):
+		var g_r := racers[gr_i] as StartingGrid.GridRacerState
+		g_r.s = 35.0 + float(gr_i) * 4.0
+		g_r.speed = 18.0
+		g_r.spin_out_timer = 0.0
+		g_r.airborne = false
+		g_r.up = Vector3.UP
+	for g_name in ["front", "onboard", "flyby", "under_track"]:
+		ma_modes._broadcast_director.active_grammar = g_name
+		ma_modes._broadcast_director.hold_timer = 0.5
+		var g_pose := ma_modes.update_camera(ma_ctx)
+		assert_fn.call(g_pose.is_valid(), "BroadcastDirector grammar '%s' returns valid pose" % g_name)
+		assert_fn.call(ma_modes._shared.cam_focus == racers[1], "BroadcastDirector syncs shared.cam_focus to locked protagonist in '%s'" % g_name)
+
+	# 14. Spinning out aborts 'onboard' back to a safe wide/follow grammar after hold >= 1.5s.
+	ma_modes._broadcast_director.active_grammar = "onboard"
+	ma_modes._broadcast_director.hold_timer = 2.0
+	(racers[1] as StartingGrid.GridRacerState).spin_out_timer = 1.0
+	var abort_pose := ma_modes.update_camera(ma_ctx)
+	assert_fn.call(abort_pose.is_valid(), "BroadcastDirector onboard abort produces valid pose")
+	assert_fn.call(ma_modes._broadcast_director.active_grammar != "onboard", "Spinning out aborts 'onboard' to a safe angle")

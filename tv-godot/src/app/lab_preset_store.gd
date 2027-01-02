@@ -86,3 +86,41 @@ static func delete_preset(preset_name: String, scenario_id: String) -> bool:
 	if not removed:
 		return false
 	return save_all(kept)
+
+
+static func list_all_unified() -> Array[Dictionary]:
+	return load_all()
+
+
+static func upsert_snapshot(preset_name: String, snapshot: Dictionary) -> bool:
+	var clean_name := preset_name.strip_edges()
+	if clean_name.is_empty():
+		return false
+	var items := load_all()
+	var entry := snapshot.duplicate(true)
+	entry["name"] = clean_name
+	entry["timestamp"] = Time.get_datetime_string_from_system(true)
+	var replaced := false
+	for i in range(items.size()):
+		if str(items[i].get("name", "")).strip_edges().to_lower() == clean_name.to_lower():
+			items[i] = entry
+			replaced = true
+			break
+	if not replaced:
+		items.append(entry)
+	return save_all(items)
+
+
+static func delete_by_name(preset_name: String) -> bool:
+	var clean_name := preset_name.strip_edges().to_lower()
+	var items := load_all()
+	var kept: Array[Dictionary] = []
+	var removed := false
+	for item in items:
+		if str(item.get("name", "")).strip_edges().to_lower() == clean_name:
+			removed = true
+			continue
+		kept.append(item)
+	if not removed:
+		return false
+	return save_all(kept)

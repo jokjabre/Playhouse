@@ -23,6 +23,7 @@ const CAMERA_MODES: Array[String] = [
 	"front",
 	"flyby",
 	"diorama",
+	"top_down",
 	"onboard",
 	"custom",
 ]

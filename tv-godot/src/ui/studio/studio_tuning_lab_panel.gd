@@ -1,187 +1,12 @@
 class_name StudioTuningLabPanel extends VBoxContainer
 ## Core power-user tuning sections inside DesignStudioDrawer.
-## Exposes raw physics calibration, PBR/lighting calibration + custom colors,
-## live pack nudges, and Reset Tuning to Profile, dispatching edits through
-## canonical 120ms debounced ShowDirector.set_physics_config / set_visuals_config paths.
+## Exposes live Wheel3D physics calibration, PBR/lighting calibration + custom colors,
+## live pack nudges, and Reset Tuning to Profile, dispatching physics edits to
+## ShowDirector.set_wheel3d_overrides and visuals to ShowDirector.set_visuals_config.
 
 signal toast_requested(msg: String)
 
 const DEBOUNCE_SEC: float = 0.12
-
-const PHYSICS_CALIBRATION_ITEMS: Array[Dictionary] = [
-	{
-		"kind": "slider",
-		"key": "gravity",
-		"label": "Gravity",
-		"hint": "Downhill pull & jump fall speed",
-		"min": 6.0,
-		"max": 32.0,
-		"step": 0.5,
-		"default": 19.0,
-		"fmt": "gravity",
-	},
-	{
-		"kind": "slider",
-		"key": "carWeight",
-		"label": "Car Weight",
-		"hint": "Die-cast mass & inertia",
-		"min": 0.5,
-		"max": 2.0,
-		"step": 0.05,
-		"default": 1.35,
-		"fmt": "times2",
-	},
-	{
-		"kind": "slider",
-		"key": "rollingResistance",
-		"label": "Rolling Friction",
-		"hint": "Axle & wheel drag on plastic track",
-		"min": 0.1,
-		"max": 2.5,
-		"step": 0.05,
-		"default": 0.8,
-		"fmt": "times2",
-	},
-	{
-		"kind": "slider",
-		"key": "airDrag",
-		"label": "Momentum / Air Drag",
-		"hint": "High-speed aerodynamic resistance",
-		"min": 0.1,
-		"max": 2.5,
-		"step": 0.05,
-		"default": 0.85,
-		"fmt": "times2",
-	},
-	{
-		"kind": "slider",
-		"key": "downforce",
-		"label": "Aero Downforce",
-		"hint": "Speed-based track push-down",
-		"min": 0.0,
-		"max": 2.5,
-		"step": 0.05,
-		"default": 0.5,
-		"fmt": "times2",
-	},
-	{
-		"kind": "slider",
-		"key": "crestGrip",
-		"label": "Crest Adhesion",
-		"hint": "0 = pure real-life zero glue",
-		"min": 0.0,
-		"max": 25.0,
-		"step": 0.5,
-		"default": 24.0,
-		"fmt": "float1",
-	},
-	{
-		"kind": "slider",
-		"key": "lateralDamping",
-		"label": "Lateral Damping",
-		"hint": "Sideways slide calming force",
-		"min": 0.2,
-		"max": 3.0,
-		"step": 0.05,
-		"default": 2.0,
-		"fmt": "float2",
-	},
-	{
-		"kind": "slider",
-		"key": "sideSlideScale",
-		"label": "Angled Track Sliding",
-		"hint": "0% = zero sideways slide, 100% = real-life",
-		"min": 0.0,
-		"max": 1.0,
-		"step": 0.05,
-		"default": 0.0,
-		"fmt": "side_slide",
-	},
-	{
-		"kind": "slider",
-		"key": "edgeAvoidance",
-		"label": "Edge & Open-Lane Steer",
-		"hint": "Gently steers off outer edges into free lanes",
-		"min": 0.0,
-		"max": 1.5,
-		"step": 0.05,
-		"default": 0.75,
-		"fmt": "off_or_times2",
-	},
-	{
-		"kind": "slider",
-		"key": "bounceRestitution",
-		"label": "Landing Bounce",
-		"hint": "Elastic rebound off deck & rails",
-		"min": 0.05,
-		"max": 0.85,
-		"step": 0.02,
-		"default": 0.09,
-		"fmt": "pct",
-	},
-	{
-		"kind": "slider",
-		"key": "angularDamping",
-		"label": "Rotation Damping",
-		"hint": "Pitch, roll & tumble stabilization",
-		"min": 0.1,
-		"max": 2.5,
-		"step": 0.05,
-		"default": 1.6,
-		"fmt": "float2",
-	},
-	{
-		"kind": "slider",
-		"key": "flipPrevention",
-		"label": "Flip Prevention",
-		"hint": "0% = off, higher % = faster leveling onto wheels",
-		"min": 0.0,
-		"max": 1.0,
-		"step": 0.05,
-		"default": 0.5,
-		"fmt": "flip_prev",
-	},
-	{
-		"kind": "slider",
-		"key": "railVaultThreshold",
-		"label": "Rail Vault Threshold",
-		"hint": "Sideways hit needed to jump rail",
-		"min": 5.0,
-		"max": 25.0,
-		"step": 0.5,
-		"default": 12.5,
-		"fmt": "float1",
-	},
-	{
-		"kind": "toggle",
-		"key": "preventFallOffTrack",
-		"label": "Safe Guardrails",
-		"hint": "Keep cars from vaulting off the track",
-		"default": true,
-	},
-	{
-		"kind": "slider",
-		"key": "rubberBanding",
-		"label": "Rubber-Banding",
-		"hint": "0% = none at all, 100% = cars stay clustered",
-		"min": 0.0,
-		"max": 1.0,
-		"step": 0.05,
-		"default": 0.9,
-		"fmt": "rubber_band",
-	},
-	{
-		"kind": "slider",
-		"key": "minCarSpeed",
-		"label": "Minimum Car Speed",
-		"hint": "Triggers catch-up burst below this speed",
-		"min": 0.0,
-		"max": 18.0,
-		"step": 0.5,
-		"default": 12.5,
-		"fmt": "min_speed",
-	},
-]
 
 const VISUAL_CALIBRATION_ITEMS: Array[Dictionary] = [
 	{
@@ -423,12 +248,12 @@ func _build_ui() -> void:
 	add_child(_build_banner())
 
 	var phys_sec := _make_accordion_section(
-		"Physics Calibration",
+		"Physics Calibration (Wheel3D)",
 		ToyboxTheme.ACCENT_SKY,
 		false
 	)
 	add_child(phys_sec["panel"])
-	_populate_items(phys_sec["body"], PHYSICS_CALIBRATION_ITEMS)
+	_populate_items(phys_sec["body"], Wheel3DConfig.describe_studio_knobs())
 
 	var vis_sec := _make_accordion_section(
 		"Visual & Lighting Calibration",
@@ -701,7 +526,7 @@ func _flush_pending_patch() -> void:
 		return
 
 	if not phys_patch.is_empty():
-		_director.set_physics_config(phys_patch)
+		_director.set_wheel3d_overrides(phys_patch)
 	if not vis_patch.is_empty():
 		_director.set_visuals_config(vis_patch)
 
@@ -735,6 +560,7 @@ func _on_reset_tuning_to_profile() -> void:
 	else:
 		_director.active_scene.overrides = resolved.overrides.duplicate(true)
 
+	_director.clear_wheel3d_overrides()
 	_director.set_physics_config(resolved.physics.to_dict())
 	_director.set_visuals_config(resolved.visuals.to_dict())
 	refresh()
@@ -775,11 +601,6 @@ func _on_reset_colors_to_theme() -> void:
 
 
 func _strip_tuning_overrides(scene: SceneTypes.SceneData) -> void:
-	var phys_keys: Array[String] = []
-	for spec in PHYSICS_CALIBRATION_ITEMS:
-		phys_keys.append(str(spec["key"]))
-	_erase_override_keys(scene, "physics", phys_keys)
-
 	var vis_keys: Array[String] = []
 	for spec in VISUAL_CALIBRATION_ITEMS:
 		vis_keys.append(str(spec["key"]))
@@ -825,9 +646,9 @@ static func _safe_color(hex: String, fallback: String) -> Color:
 
 
 func _get_current_physics_dict() -> Dictionary:
-	if _director != null and _director.active_scene != null and _director.active_scene.physics != null:
-		return _director.active_scene.physics.to_dict()
-	return PhysicsConfig.get_default_config().to_dict()
+	if _director != null:
+		return _director.get_wheel3d_config().to_dict()
+	return Wheel3DConfig.new().to_dict()
 
 
 func _get_current_visuals_dict() -> Dictionary:

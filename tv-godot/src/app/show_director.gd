@@ -85,6 +85,9 @@ var course_camera_network: CourseCameraNetwork = null
 var chosen_camera_mode: String = ""
 var use_drive_camera: bool = true
 var last_race_snapshot: SimTypes.RaceSnapshotData = null
+var sandbox_overrides: LabSandboxOverrides = null
+var wheel3d_overrides: Dictionary = {}
+var lab_time_scale: float = 1.0
 
 const POST_FINALE_READ_HOLD_SEC: float = 2.6
 const FINALE_BANNER_REFRESH_SEC: float = 0.4
@@ -529,28 +532,88 @@ func reset_round(new_seed: Variant = null) -> void:
 		if active_scene.custom_track != null
 		else (active_track_type_meta.default_rail_height_meters if active_track_type_meta != null else 0.36)
 	)
-	course = TrackGenerator.resolve_course(
-		active_resolved_envelope.track_style_id,
-		"random",
-		current_seed,
-		endless_stage,
-		active_resolved_envelope.width_meters,
-		active_scene.custom_track,
-		active_blueprint,
-		_course_req.topology,
-		finale_endcap,
-		_course_req.min_length,
-		_course_req.max_length,
-		_course_req.elevation_profile,
-		active_resolved_envelope.track_type_id,
-		resolved_rail_h,
-		active_resolved_envelope.car_width_meters,
-		active_resolved_envelope.finale_id
-	)
+	var eff_topology: String = _course_req.topology
+	var eff_width: float = active_resolved_envelope.width_meters
+	var eff_min_len: float = _course_req.min_length
+	var eff_max_len: float = _course_req.max_length
+	var sb := sandbox_overrides
+	if sb != null:
+		if sb.closed_loop_override == 0:
+			eff_topology = "sprint"
+		elif sb.closed_loop_override == 1:
+			eff_topology = "circuit"
+		if sb.track_width > 0.0:
+			eff_width = TrackGeometry.clamp_track_width(sb.track_width)
+		if sb.length_m > 0.0:
+			eff_min_len = sb.length_m
+			eff_max_len = sb.length_m
+
+	if sb != null and sb.track_source != "scene":
+		var synth_len: float = sb.length_m if sb.length_m > 0.0 else clampf((eff_min_len + eff_max_len) * 0.5, 240.0, 1200.0)
+		var synth_closed: bool = (eff_topology == "circuit")
+		course = LabTrackBuilder.build(
+			sb.track_source,
+			synth_len,
+			eff_width,
+			current_seed,
+			synth_closed,
+			active_resolved_envelope.car_width_meters,
+			active_blueprint
+		)
+		if course != null:
+			course.location_id = active_resolved_envelope.stage_id
+			course.track_type_id = active_resolved_envelope.track_type_id
+			if sb.hazards_override == 1:
+				TrackHazards.apply_hazards(
+					course,
+					10,
+					2,
+					current_seed,
+					synth_closed,
+					24.0,
+					course.total_length - 18.0,
+					-1.0,
+					0.0,
+					PackedStringArray([OilSlickHazard.KIND, BoosterGateHazard.KIND])
+				)
+	else:
+		course = TrackGenerator.resolve_course(
+			active_resolved_envelope.track_style_id,
+			"random",
+			current_seed,
+			endless_stage,
+			eff_width,
+			active_scene.custom_track,
+			active_blueprint,
+			eff_topology,
+			finale_endcap,
+			eff_min_len,
+			eff_max_len,
+			_course_req.elevation_profile,
+			active_resolved_envelope.track_type_id,
+			resolved_rail_h,
+			active_resolved_envelope.car_width_meters,
+			active_resolved_envelope.finale_id
+		)
 
 	var is_custom_fleet := active_scene.fleet_id == "custom" and not active_scene.custom_fleet_slots.is_empty()
 	var cast_alloc := active_resolved_envelope.cast_allocation
-	if cast_alloc != null and not cast_alloc.roster.is_empty():
+	if sb != null and sb.roster_preset != "scene":
+		var sb_roster := LabPresets.build_roster(sb.roster_preset)
+		racers = StartingGrid.create_starting_grid(
+			course,
+			sb_roster[0],
+			sb_roster.size(),
+			false,
+			_grid_rng,
+			sb_roster,
+			active_scene.physics,
+			false,
+			0
+		)
+		if sb.roster_preset == "pursuit-1v1":
+			active_rule_set = BuiltinRuleSets.PursuitRuleSet.new()
+	elif cast_alloc != null and not cast_alloc.roster.is_empty():
 		var target_count: int = clampi(mini(active_resolved_envelope.car_count, _max_active_cars), 1, 16)
 		var driver_idx := 0
 		if is_custom_fleet:
@@ -587,6 +650,8 @@ func reset_round(new_seed: Variant = null) -> void:
 
 	# Hydrate all declarative EventMeta bricks into _rule_ctx and StartingGrid formation/startState
 	_hydrate_declarative_event_bricks(active_event_meta, cast_alloc, show_mode, is_custom_fleet)
+	if sb != null:
+		_apply_sandbox_post_grid_overrides(sb, show_mode)
 
 	active_finale_controller = finale_controller_registry.get_controller(
 		active_resolved_envelope.finale_id,
@@ -604,7 +669,10 @@ func reset_round(new_seed: Variant = null) -> void:
 	var init_ev_id: String = active_resolved_envelope.event_id if active_resolved_envelope != null else (active_scene.event_id if active_scene != null else "")
 	var init_ev_meta: SceneCatalogLoader.EventMeta = scene_catalog.get_event(init_ev_id) if (scene_catalog != null and not init_ev_id.is_empty()) else null
 	sim_v2.blueprint = active_blueprint
+	sim_v2.wrap_open_end = (sb != null and sb.closed_loop_override == 1 and course != null and not Wheel3DPhysics._is_geometrically_closed(course))
 	sim_v2.reset_round(racers, course, active_scene, current_seed, resolve_pack_catch_up(active_scene, init_ev_meta))
+	if not wheel3d_overrides.is_empty():
+		sim_v2.apply_config_overrides(wheel3d_overrides)
 	if not focused_racer_id.is_empty():
 		var still_present: bool = false
 		for r_chk in racers:
@@ -1805,7 +1873,144 @@ func set_physics_config(raw_phys: Dictionary) -> bool:
 		active_scene.overrides["physics"] = ov_phys
 	if sanitized.prevent_fall_off_track != prev_prevent_fall:
 		visuals_changed.emit(active_scene.visuals, active_scene.track_config, active_scene.lighting_mode)
+	var w3d_patch: Dictionary = {}
+	if raw_phys.has("gravity"):
+		w3d_patch["gravity"] = sanitized.gravity
+	if raw_phys.has("preventFallOffTrack"):
+		w3d_patch["rail_contain"] = sanitized.prevent_fall_off_track
+	if not w3d_patch.is_empty():
+		set_wheel3d_overrides(w3d_patch)
 	return true
+
+
+func set_wheel3d_overrides(patch: Dictionary) -> void:
+	if patch == null or patch.is_empty():
+		return
+	for k in patch.keys():
+		wheel3d_overrides[String(k)] = patch[k]
+	if sim_v2 != null:
+		sim_v2.apply_config_overrides(wheel3d_overrides)
+	if patch.has("rail_contain") and active_scene != null and active_scene.physics != null:
+		var next_rc: bool = bool(patch["rail_contain"])
+		if active_scene.physics.prevent_fall_off_track != next_rc:
+			active_scene.physics.prevent_fall_off_track = next_rc
+			visuals_changed.emit(active_scene.visuals, active_scene.track_config, active_scene.lighting_mode)
+
+
+func clear_wheel3d_overrides() -> void:
+	wheel3d_overrides.clear()
+	if sim_v2 != null:
+		var saved_ocean_y: float = sim_v2.config.ocean_y
+		var init_ev_id: String = active_resolved_envelope.event_id if active_resolved_envelope != null else (active_scene.event_id if active_scene != null else "")
+		var init_ev_meta: SceneCatalogLoader.EventMeta = scene_catalog.get_event(init_ev_id) if (scene_catalog != null and not init_ev_id.is_empty()) else null
+		var rebuilt := Wheel3DSimRunner.build_config_for_scene(active_scene, resolve_pack_catch_up(active_scene, init_ev_meta))
+		rebuilt.ocean_y = saved_ocean_y
+		sim_v2.config = rebuilt
+		sim_v2.physics.config = rebuilt.clone()
+		sim_v2.driver.evader_aggression = rebuilt.evader_aggression
+		sim_v2.driver.cop_aggression = rebuilt.cop_aggression
+		sim_v2.apply_config_overrides({})
+
+
+func get_wheel3d_config() -> Wheel3DConfig:
+	return sim_v2.config if sim_v2 != null else Wheel3DConfig.new()
+
+
+func _apply_sandbox_post_grid_overrides(sb: LabSandboxOverrides, show_mode: bool) -> void:
+	if sb == null or course == null or course.samples.is_empty() or racers.is_empty():
+		return
+	var use_custom_roster: bool = (sb.roster_preset != "scene")
+	var start_spd: float = sb.start_speed if sb.start_speed >= 0.0 else (16.0 if use_custom_roster else -1.0)
+	var base_s: float = clampf(38.0 if racers.size() > 4 else 26.0, 12.0, maxf(14.0, course.total_length * 0.25))
+	var smp := SimTypes.TrackSampleData.new()
+	var lat_offsets: Array[float] = [-1.6, 1.6, -1.6, 1.6]
+	var row_offsets: Array[float] = [0.0, -4.5, -9.5, -14.0, -19.0, -23.5, -28.5, -33.0]
+	var mixed_roles: Array[String] = [
+		Wheel3DRoles.ROLE_RACER,
+		Wheel3DRoles.ROLE_DRIFTER,
+		Wheel3DRoles.ROLE_AGGRESSIVE,
+		Wheel3DRoles.ROLE_BLOCKER,
+		Wheel3DRoles.ROLE_BRAWLER,
+		Wheel3DRoles.ROLE_RACER,
+		Wheel3DRoles.ROLE_DRIFTER,
+		Wheel3DRoles.ROLE_AGGRESSIVE,
+	]
+	for i in range(racers.size()):
+		var r := racers[i] as StartingGrid.GridRacerState
+		if r == null:
+			continue
+		if use_custom_roster:
+			var s_i: float = clampf(base_s + row_offsets[i % row_offsets.size()], 6.0, maxf(8.0, course.total_length - 10.0))
+			var lat_i: float = clampf(lat_offsets[i % lat_offsets.size()], -(course.track_half_width - 1.1), course.track_half_width - 1.1)
+			if racers.size() == 2:
+				lat_i = 0.7 if i == 0 else -0.7
+				s_i = base_s if i == 0 else clampf(base_s - 6.5, 6.0, maxf(8.0, course.total_length - 10.0))
+			TrackGeometry.sample_track_at_s_into(course, s_i, smp)
+			r.s = s_i
+			r.total_s = s_i
+			r.lateral = lat_i
+			r.lateral_vel = 0.0
+			r.speed = maxf(0.0, start_spd)
+			r.pos = smp.pos + smp.right * lat_i + smp.normal * 0.02
+			r.forward = smp.tangent
+			r.up = smp.normal
+			r.right = smp.right
+			r.vel = smp.tangent * maxf(0.0, start_spd)
+			r.waiting_to_start = false
+			r.airborne = false
+			r.in_ocean = false
+			r.respawning = false
+			r.eliminated = false
+			r.finished = false
+			r.ai_heat_level = 4
+			if sb.roster_preset == "pursuit-1v1":
+				r.id = "evader-0" if i == 0 else "cop-0"
+				r.role_id = "evader" if i == 0 else "pursuer"
+				r.team_id = 0 if i == 0 else 1
+			elif sb.roster_preset == "mixed-roles-8":
+				r.id = "car-%d" % i
+				r.role_id = mixed_roles[i % mixed_roles.size()]
+				r.team_id = i
+			else:
+				r.id = "car-%d" % i
+				var cid_name: String = r.customization.chassis if r.customization != null else ""
+				r.role_id = Wheel3DRoles.pick_personality_for_chassis(cid_name, i, _grid_rng)
+				r.team_id = i
+		elif start_spd >= 0.0 and not show_mode:
+			TrackGeometry.sample_track_at_s_into(course, clampf(r.s, 0.0, course.total_length), smp)
+			r.waiting_to_start = false
+			r.speed = start_spd
+			r.vel = smp.tangent * start_spd
+		if sb.oob_mode != "inherit":
+			r.oob_mode = sb.oob_mode
+
+
+func step_fixed_ticks(count: int, aspect: float = 16.0 / 9.0) -> int:
+	if active_scene == null or course == null or racers.is_empty() or count <= 0:
+		return 0
+	_sync_sub_step_params()
+	var dt: float = fixed_step.fixed_dt
+	var ran: int = 0
+	for i in range(count):
+		if i == count - 1 and not fixed_step.skip_pose_capture:
+			FixedStep.capture_racer_poses_into(racers, fixed_step.prev_poses_buf)
+		race_time += dt
+		tv_director_clock += dt
+		sim_v2.step_single_sub_step(_sub_step_params, sim_step.state_buffer, dt, race_time, _rule_ctx.show_car_elapsed)
+		_rule_ctx.dt = dt
+		_rule_ctx.race_time = race_time
+		if active_rule_set != null:
+			active_rule_set.step_pacing(_rule_ctx)
+		if course.is_endless():
+			_step_endless_stream()
+		ran += 1
+	if ran > 0 and not fixed_step.skip_pose_capture:
+		FixedStep.snap_discontinuous_poses_into(fixed_step.prev_poses_buf, racers)
+	fixed_step.last_steps_run = ran
+	fixed_step.last_alpha = 1.0
+	_sort_racers_in_place()
+	_update_camera_frame(0.0, aspect)
+	return ran
 
 
 func set_visuals_config(raw_visuals: Dictionary) -> bool:
@@ -2401,7 +2606,8 @@ func apply_remote_command(cmd: SceneTypes.RemoteCommandData) -> bool:
 
 
 func _step_active_simulation(frame_dt: float) -> void:
-	var sim_dt := SimulationStep.compute_sim_dt(frame_dt, active_scene.sim_speed)
+	var scale_mult: float = clampf(lab_time_scale, 0.1, 2.5) if absf(lab_time_scale - 1.0) > 0.001 else 1.0
+	var sim_dt := SimulationStep.compute_sim_dt(frame_dt * scale_mult, active_scene.sim_speed)
 	_sync_sub_step_params()
 
 	var steps := sim_v2.step_fixed(
@@ -2412,7 +2618,7 @@ func _step_active_simulation(frame_dt: float) -> void:
 		fixed_step.prev_poses_buf
 	)
 	race_time += float(steps) * fixed_step.fixed_dt
-	tv_director_clock += frame_dt
+	tv_director_clock += frame_dt * scale_mult
 
 	_rule_ctx.dt = sim_dt
 	_rule_ctx.race_time = race_time
@@ -2505,6 +2711,8 @@ func _step_active_simulation(frame_dt: float) -> void:
 				finale_results_shown.emit(live_snap)
 
 	if _finale_runtime_ctx.should_complete_round:
+		if sandbox_overrides != null and sandbox_overrides.disable_auto_round_advance:
+			return
 		var cmp := Callable(active_rule_set, &"compare_standings") if active_rule_set != null else Callable()
 		last_race_snapshot = StartingGrid.compute_standings(racers, course, cmp)
 		last_race_snapshot.scoring_mode = _rule_ctx.scoring_mode

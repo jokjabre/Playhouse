@@ -37,8 +37,8 @@ func record_event(race_time: float, kind: String, data: Dictionary = {}) -> void
 	})
 
 
-func record_step(racers: Array, race_time: float, dt: float) -> void:
-	_detect_discrete_events(racers, race_time)
+func record_step(racers: Array, race_time: float, dt: float, contact_count: int = 0) -> void:
+	_detect_discrete_events(racers, race_time, contact_count)
 	_sample_accum += maxf(0.0, dt)
 	if _sample_accum < SAMPLE_INTERVAL_SEC and not samples.is_empty():
 		return
@@ -46,16 +46,14 @@ func record_step(racers: Array, race_time: float, dt: float) -> void:
 	_push_sample(racers, race_time)
 
 
-func _detect_discrete_events(racers: Array, race_time: float) -> void:
-	if LabTuning.contact_count > _last_contact_count:
-		var delta_hits: int = LabTuning.contact_count - _last_contact_count
-		_last_contact_count = LabTuning.contact_count
-		if LabTuning.last_impact >= 12.0:
-			record_event(race_time, "impact", {
-				"count": delta_hits,
-				"impact": snappedf(LabTuning.last_impact, 0.01),
-				"maxImpact": snappedf(LabTuning.max_impact, 0.01),
-			})
+func _detect_discrete_events(racers: Array, race_time: float, contact_count: int = 0) -> void:
+	if contact_count > _last_contact_count:
+		var delta_hits: int = contact_count - _last_contact_count
+		_last_contact_count = contact_count
+		record_event(race_time, "impact", {
+			"count": delta_hits,
+			"total": contact_count,
+		})
 
 	for i in range(racers.size()):
 		var r := racers[i] as StartingGrid.GridRacerState

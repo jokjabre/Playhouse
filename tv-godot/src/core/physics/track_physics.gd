@@ -107,7 +107,7 @@ static func _compute_rubber_band_and_min_speed(
 	if is_cop_wait_maneuver and not on_stunt_or_loop and not racer.finished and racer.s > launch_pad_s:
 		# Cop is ahead of its target waiting for them to pass: suppress auto-cruise & rubber-banding
 		# and apply firm coasting drag so the cop drops back onto its target instead of racing ahead.
-		var wait_drag_scale: float = LabTuning.cop_wait_brake
+		var wait_drag_scale: float = 1.15
 		scratch.rubber_band_push = 0.0 if racer.speed > 4.5 else maxf(0.0, -grav_along_tangent) + 3.0
 		scratch.leader_trim_drag = (10.5 * wait_drag_scale) if racer.speed > 6.5 else 0.0
 		return
@@ -527,8 +527,8 @@ static func _step_on_track_suspension_and_pose(
 	racer.pitch_offset = clampf(racer.pitch_offset + racer.pitch_vel * dt, -0.62, 0.62)
 	racer.roll_offset = clampf(racer.roll_offset + racer.roll_vel * dt, -0.62, 0.62)
 	racer.yaw_offset = clampf(racer.yaw_offset + racer.yaw_vel * dt, -max_yaw, max_yaw)
-	if LabTuning.drama_stability > 0.001 and racer.role_id == "evader":
-		var stab_w: float = LabTuning.drama_stability
+	if racer.role_id == "evader":
+		var stab_w: float = 0.70
 		var max_drama_roll: float = lerpf(0.62, 0.38, stab_w)
 		var max_drama_pitch: float = lerpf(0.62, 0.32, stab_w)
 		racer.roll_offset = clampf(racer.roll_offset, -max_drama_roll, max_drama_roll)

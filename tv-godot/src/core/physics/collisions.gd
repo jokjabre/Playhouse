@@ -174,7 +174,7 @@ static func resolve_pair_collision(
 			var cop_dir: float = sign_v if a_is_cop else -sign_v
 
 			# Cop holds line firmly while victim receives massive lateral punch
-			var cop_fb: float = LabTuning.cop_recoil
+			var cop_fb: float = 3.25
 			var cop_recoil: float = side_kick * (0.22 * cop_fb)
 			var ev_kick: float = side_kick * (1.85 * cop_force_scale)
 			cop.lateral_vel = avg_lat_vel - cop_dir * cop_recoil
@@ -182,7 +182,7 @@ static func resolve_pair_collision(
 
 			# Rotational impact: strong roll torque, yaw kick, and normal lift aimed at flipping the racer over
 			# No speed scrubbing - preserve high speed so the racer flips over at speed!
-			var stab: float = LabTuning.drama_stability
+			var stab: float = 0.70
 			var roll_stab: float = lerpf(1.0, 0.62, stab)
 			var lift_stab: float = lerpf(1.0, 0.28, stab)
 			var cop_roll_kick: float = cop_dir * (5.5 * cop_force_scale) * eff_imp * flip_rot_scale * roll_stab
@@ -269,7 +269,7 @@ static func resolve_pair_collision(
 		strike_offset = clampf(strike_offset, -1.6, 1.6)
 
 		# Severe disbalance: pitch dive, yaw wobble, roll tilt, and normal lift
-		var stab_rear: float = LabTuning.drama_stability
+		var stab_rear: float = 0.70
 		var roll_stab_r: float = lerpf(1.0, 0.62, stab_rear)
 		var lift_stab_r: float = lerpf(1.0, 0.28, stab_rear)
 		rear_victim.pitch_vel -= minf(5.2, cop_rear_impact * 0.42) * flip_rot_scale * roll_stab_r
@@ -281,7 +281,7 @@ static func resolve_pair_collision(
 		if cop_force_scale * flip_rot_scale > 0.70:
 			rear_victim.normal_offset = clampf(rear_victim.normal_offset + (0.14 * cop_force_scale) * flip_rot_scale * lift_stab_r, 0.0, 0.42)
 
-		var cop_fb_rear: float = LabTuning.cop_recoil
+		var cop_fb_rear: float = 3.25
 		rear_striker.pitch_vel += (1.2 * cop_fb_rear) * flip_rot_scale
 		if cop_fb_rear > 1.001:
 			var extra_fb: float = cop_fb_rear - 1.0
@@ -307,8 +307,8 @@ static func resolve_pair_collision(
 static func _apply_cop_hit_penalty(cop: StartingGrid.GridRacerState, impact_strength: float) -> void:
 	if cop == null:
 		return
-	var scrub: float = LabTuning.cop_hit_slowdown
-	var cooldown: float = LabTuning.cop_hit_cooldown
+	var scrub: float = 0.20
+	var cooldown: float = 1.10
 	if scrub <= 0.001 and cooldown <= 0.001:
 		return
 	# When cooldown is enabled, only apply the scrub once per hit window so multi-tick
@@ -325,23 +325,16 @@ static func _apply_cop_hit_penalty(cop: StartingGrid.GridRacerState, impact_stre
 
 static func _apply_victim_hit_response(
 	victim: StartingGrid.GridRacerState,
-	cop: StartingGrid.GridRacerState,
-	impact_strength: float
+	_cop: StartingGrid.GridRacerState,
+	_impact_strength: float
 ) -> void:
 	if victim == null:
 		return
-	if LabTuning.racer_escape_boost > 0.001 and victim.chase_escape_boost_timer <= 0.0:
+	if victim.chase_escape_boost_timer <= 0.0:
 		victim.chase_escape_boost_timer = 0.72
 		victim.booster_fx_timer = maxf(victim.booster_fx_timer, 0.45)
 		victim.just_boosted = maxf(victim.just_boosted, 0.75)
-		if LabTuning.active:
-			LabTuning.escape_burst_count += 1
-	if LabTuning.racer_recovery_grace > 0.001:
-		victim.chase_recovery_grace_timer = maxf(victim.chase_recovery_grace_timer, LabTuning.racer_recovery_grace)
-	if LabTuning.active and cop != null and impact_strength > LabTuning.pending_impact_fx:
-		LabTuning.pending_impact_fx = impact_strength
-		LabTuning.pending_impact_pos = (victim.pos + cop.pos) * 0.5 + victim.up * 0.28
-		LabTuning.pending_impact_normal = victim.up
+	victim.chase_recovery_grace_timer = maxf(victim.chase_recovery_grace_timer, 1.20)
 
 
 static func _sync_adjusted_grounded_racer(
@@ -441,10 +434,10 @@ static func resolve_pack_collisions(
 		0.35,
 		3.0
 	)
-	var is_pursuit_mode: bool = LabTuning.active or (rule_set != null and rule_set.get_id() == "pursuit")
+	var is_pursuit_mode: bool = (rule_set != null and rule_set.get_id() == "pursuit")
 	if is_pursuit_mode:
-		flip_rot_scale *= LabTuning.flip_scale
-		base_cop_scale *= LabTuning.cop_smash_force
+		flip_rot_scale *= 0.55
+		base_cop_scale *= 0.65
 	var car_scale: float = TrackGeometry.car_scale_for_width(course.car_width_meters) if course != null else 1.0
 	var eff_window: float = COLLISION_S_WINDOW * car_scale
 	var min_long: float = 1.45 * car_scale
@@ -510,15 +503,13 @@ static func resolve_pack_collisions(
 				pair_scale = maxf(mod_a.collision_impulse_scale, mod_b.collision_impulse_scale)
 				pair_cop_scale *= maxf(mod_a.pit_power_scale, mod_b.pit_power_scale)
 			if is_pursuit_mode:
-				pair_scale *= LabTuning.impact_scale
+				pair_scale *= 1.15
 			var was_grounded_pair: bool = not a.airborne and not b.airborne
 			var prev_as: float = a.s
 			var prev_al: float = a.lateral
 			var prev_bs: float = b.s
 			var prev_bl: float = b.lateral
 			var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len, pair_cop_scale, car_scale)
-			if LabTuning.active and impact > 0.05:
-				LabTuning.record_contact(impact, rule_ctx.race_time if rule_ctx != null else 0.0)
 			if sync_poses and was_grounded_pair and (
 				a.s != prev_as or a.lateral != prev_al or b.s != prev_bs or b.lateral != prev_bl
 			):
@@ -550,15 +541,13 @@ static func resolve_pack_collisions(
 					pair_scale = maxf(mod_a.collision_impulse_scale, mod_b.collision_impulse_scale)
 					pair_cop_scale *= maxf(mod_a.pit_power_scale, mod_b.pit_power_scale)
 				if is_pursuit_mode:
-					pair_scale *= LabTuning.impact_scale
+					pair_scale *= 1.15
 				var was_grounded_pair: bool = not a.airborne and not b.airborne
 				var prev_as: float = a.s
 				var prev_al: float = a.lateral
 				var prev_bs: float = b.s
 				var prev_bl: float = b.lateral
 				var impact: float = resolve_pair_collision(a, b, flip_rot_scale, pair_scale, loop_len, pair_cop_scale, car_scale)
-				if LabTuning.active and impact > 0.05:
-					LabTuning.record_contact(impact, rule_ctx.race_time if rule_ctx != null else 0.0)
 				if sync_poses and was_grounded_pair and (
 					a.s != prev_as or a.lateral != prev_al or b.s != prev_bs or b.lateral != prev_bl
 				):

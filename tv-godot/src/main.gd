@@ -48,6 +48,9 @@ var _respawn_viz: RespawnVisualizerController = null
 var _stream_host_ctrl: StreamHostController = null
 var _viewport_recorder: ViewportRecorderController = null
 var _thumbnail_capturer: SceneThumbnailCapturer = null
+var _lab_mode: LabModeController = null
+var _boot_lab_request: Dictionary = {}
+var _boot_in_lab: bool = false
 
 var _visual_elapsed: float = 0.0
 var _was_paused: bool = false
@@ -66,9 +69,10 @@ var _hotkey_handlers: Dictionary[String, Callable] = {}
 
 
 func _ready() -> void:
-	if "--smoke-exit" not in OS.get_cmdline_user_args() and LabHostController.should_boot_lab_scene():
-		get_tree().change_scene_to_file.call_deferred("res://src/lab_main.tscn")
-		return
+	var is_smoke: bool = "--smoke-exit" in OS.get_cmdline_user_args()
+	if not is_smoke and LabPresets.should_boot_lab_mode():
+		_boot_in_lab = true
+		_boot_lab_request = LabPresets.parse_launch_request()
 
 	PhysicsServer3D.set_active(false)
 	PhysicsServer2D.set_active(false)
@@ -85,10 +89,13 @@ func _ready() -> void:
 	if _perf_scaler != null:
 		_apply_quality_profile(_perf_scaler.get_quality_profile())
 
-	if "--smoke-exit" not in OS.get_cmdline_user_args():
+	if _boot_in_lab:
+		_enter_lab_mode(_boot_lab_request, false)
+
+	if not is_smoke:
 		_shader_warmup.start(_camera)
 
-	if "--smoke-exit" in OS.get_cmdline_user_args():
+	if is_smoke:
 		get_tree().quit(0)
 
 
@@ -102,7 +109,9 @@ func _process(delta: float) -> void:
 		return
 
 	_shader_warmup.step()
-	_native_input.update_drive_input(_director, _host_shell, false, _is_overlay_open())
+	var in_lab: bool = _is_lab_mode_active()
+	if not in_lab:
+		_native_input.update_drive_input(_director, _host_shell, false, _is_overlay_open())
 
 	var profiling: bool = _perf_profiler != null and _perf_profiler.is_profiler_enabled()
 	# Clamp visual/sim step to 50ms so OS/GC pauses never cause multi-frame jumps or physics spirals.
@@ -110,12 +119,13 @@ func _process(delta: float) -> void:
 	var aspect: float = _compute_viewport_aspect()
 
 	var t0_us: int = Time.get_ticks_usec() if profiling else 0
-	var pose: CameraModes.CameraPose = _director.step(frame_dt, aspect)
+	var pose: CameraModes.CameraPose = _lab_mode.step_frame(frame_dt, aspect) if in_lab else _director.step(frame_dt, aspect)
 	_apply_camera_pose(pose)
 	var t1_us: int = Time.get_ticks_usec() if profiling else 0
 
 	var paused: bool = _director.is_paused
-	var visual_dt: float = 0.0 if paused else frame_dt
+	var scale_mult: float = clampf(_director.lab_time_scale, 0.1, 2.5) if in_lab else 1.0
+	var visual_dt: float = 0.0 if paused else frame_dt * scale_mult
 	_visual_elapsed += visual_dt
 
 	var entering_pause: bool = paused and not _was_paused
@@ -142,7 +152,7 @@ func _process(delta: float) -> void:
 			substeps,
 			delta
 		)
-	if _host_shell != null:
+	if _host_shell != null and not in_lab:
 		_host_shell.step_idle(delta)
 		if not _director.in_garage:
 			_hud_telemetry_timer += maxf(0.0, delta)
@@ -166,17 +176,24 @@ func _mark_input_handled() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event == null or not event.is_pressed() or event.is_echo():
+	if event == null:
+		return
+
+	if _is_lab_mode_active() and _lab_mode.handle_input(event):
+		_mark_input_handled()
+		return
+
+	if not event.is_pressed() or event.is_echo():
 		return
 
 	if _sound_engine != null:
 		_sound_engine.unlock()
 
-	if event.is_action("ui_cancel"):
-		_native_input.clear_all(_director, false)
-		_handle_back_action()
-		_mark_input_handled()
-		return
+	if event is InputEventKey and (event as InputEventKey).keycode == KEY_F9:
+		if not _is_text_input_focused() and (_director == null or not _director.in_garage):
+			_toggle_lab_mode()
+			_mark_input_handled()
+			return
 
 	if event is InputEventKey and (event as InputEventKey).keycode == KEY_F11:
 		var mode: DisplayServer.WindowMode = DisplayServer.window_get_mode()
@@ -187,6 +204,15 @@ func _input(event: InputEvent) -> void:
 		DisplayServer.window_set_mode(
 			DisplayServer.WINDOW_MODE_WINDOWED if is_fs else DisplayServer.WINDOW_MODE_FULLSCREEN
 		)
+		_mark_input_handled()
+		return
+
+	if _is_lab_mode_active():
+		return
+
+	if event.is_action("ui_cancel"):
+		_native_input.clear_all(_director, false)
+		_handle_back_action()
 		_mark_input_handled()
 		return
 
@@ -231,7 +257,13 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event == null or _is_overlay_open():
+	if event == null:
+		return
+	if _is_lab_mode_active():
+		if _lab_mode.handle_unhandled_input(event):
+			_mark_input_handled()
+		return
+	if _is_overlay_open():
 		return
 
 	if event is InputEventScreenTouch:
@@ -417,8 +449,49 @@ func _can_check_for_updates() -> bool:
 	if "--smoke-exit" in OS.get_cmdline_user_args():
 		return false
 	if _update_checker.transport == _http_transport:
-		return is_inside_tree()
-	return _update_checker.transport != null and _update_checker.transport.is_available()
+		return is_inside_tree() and not _boot_in_lab
+	return _update_checker.transport != null and _update_checker.transport.is_available() and not _boot_in_lab
+
+
+func _is_lab_mode_active() -> bool:
+	return _lab_mode != null and _lab_mode.is_lab_active()
+
+
+func _ensure_lab_mode_controller() -> LabModeController:
+	if _lab_mode != null:
+		return _lab_mode
+	_lab_mode = LabModeController.new()
+	_lab_mode.name = "LabModeController"
+	_lab_mode.exit_lab_requested.connect(_exit_lab_mode)
+	add_child(_lab_mode)
+	_lab_mode.bind_host(_director, _camera, _world_root, _ui_layer, _host_shell, _viewport_recorder)
+	return _lab_mode
+
+
+func _enter_lab_mode(boot_request: Dictionary = {}, preserve_current_run: bool = false) -> void:
+	if _director == null:
+		return
+	var ctrl := _ensure_lab_mode_controller()
+	_native_input.clear_all(_director, false)
+	ctrl.enter_lab(boot_request, preserve_current_run)
+
+
+func _exit_lab_mode() -> void:
+	if _lab_mode == null or not _lab_mode.is_lab_active():
+		return
+	_lab_mode.exit_lab()
+	if _boot_in_lab:
+		_boot_in_lab = false
+		if _director != null and _remote_receiver != null:
+			_director.attach_remote_receiver(_remote_receiver)
+	_pause_visual_dirty = true
+
+
+func _toggle_lab_mode() -> void:
+	if _is_lab_mode_active():
+		_exit_lab_mode()
+	else:
+		_enter_lab_mode({}, true)
 
 
 func _setup_world_nodes() -> void:
@@ -628,15 +701,16 @@ func _setup_remote_and_director() -> void:
 	if _perf_scaler != null and _perf_scaler.get_quality_profile() != null:
 		_director.set_max_active_cars(_perf_scaler.get_quality_profile().max_active_cars)
 
-	var saved_recipe: Dictionary = _device_prefs.get_mix_recipe()
+	var saved_recipe: Dictionary = _device_prefs.get_mix_recipe() if not _boot_in_lab else {}
 	var initial_scene: SceneTypes.SceneData = null
-	if saved_recipe.is_empty():
+	if not _boot_in_lab and saved_recipe.is_empty():
 		initial_scene = _resolve_scene_by_id(_device_prefs.get_last_scene_id(""))
 	_restoring_device_prefs = true
-	_director.initialize(initial_scene, _remote_receiver)
+	_director.initialize(initial_scene, null if _boot_in_lab else _remote_receiver)
 	_restoring_device_prefs = false
 
-	_restore_device_preferences()
+	if not _boot_in_lab:
+		_restore_device_preferences()
 	if _perf_scaler != null:
 		_perf_scaler.set_calibration_paused(_director.is_paused or _director.in_garage)
 
@@ -1032,13 +1106,17 @@ func _on_course_built(course: SimTypes.TrackCourseData, racers: Array) -> void:
 		_environment.setup_environment(course, lighting_mode, visuals_cfg)
 	if _track_renderer != null:
 		_track_renderer.setup_course(course, visuals_cfg, track_cfg, physics_cfg, lighting_mode, active_bp, false, endcap)
-		_track_renderer.set_start_countdown_state(3, true)
+		var sb := _director.sandbox_overrides
+		var skip_cd: bool = sb != null and (sb.start_speed >= 0.0 or sb.roster_preset != "scene")
+		_track_renderer.set_start_countdown_state(0 if skip_cd else 3, not skip_cd)
 	if _car_renderer != null:
 		_car_renderer.setup_pack(racers, visuals_cfg, lighting_mode, car_width_m)
 	if _particle_pool != null:
 		_particle_pool.clear()
 	_rebuild_finale_rig_and_physics_bridge(course, scene, lighting_mode)
-	if _host_shell != null:
+	if _is_lab_mode_active():
+		_lab_mode.on_course_built()
+	elif _host_shell != null:
 		_host_shell.refresh_hud()
 
 

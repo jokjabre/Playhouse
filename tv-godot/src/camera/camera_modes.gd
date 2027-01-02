@@ -180,7 +180,7 @@ func _apply_static_showcase_pose(
 
 func apply_auto_camera(ctx: CameraFrameContext, pose: CameraTargetPose, shared: GameplaySharedFrame) -> void:
 	if ctx.course_camera_network != null and not CameraBroadcastShots._is_showcase_auto_active(ctx):
-		_broadcast_director.apply(ctx, shared, pose)
+		_broadcast_director.apply(ctx, shared, pose, _broadcast_shots)
 		return
 	_broadcast_shots.apply_auto_camera(ctx, pose, shared)
 

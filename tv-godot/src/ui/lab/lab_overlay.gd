@@ -1,5 +1,5 @@
 class_name LabOverlay extends Control
-## Dev-only interactive Scenario Lab overlay auto-generated from LabScenario.describe_knobs().
+## Dev-only interactive Sandbox Lab overlay auto-generated from LabSession knob descriptors.
 ## Layout:
 ## - Left panel (always visible): live telemetry, Fixture picker, World settings, and
 ##   run actions (Copy Seed, Copy Repro, Rec, Save Log, Exit).
@@ -26,18 +26,20 @@ signal import_preset_requested()
 signal record_toggled()
 signal save_log_requested()
 signal exit_requested()
-signal scenario_selected(scenario_id: String)
+signal reset_tuning_requested()
+signal fixture_selected(fixture_id: String)
 
 const SPEED_OPTIONS: Array[float] = [0.1, 0.25, 0.5, 1.0, 2.0]
-const CAMERA_OPTIONS: Array[String] = ["follow", "side", "top", "host-broadcast", "host-diorama", "host-top", "host-follow"]
+const CAMERA_OPTIONS: Array[String] = ["host-auto", "host-diorama", "host-top", "host-chase", "host-onboard", "orbit", "side", "top"]
 const CAMERA_LABELS: Dictionary = {
-	"follow": "Orbit",
-	"side": "Side",
-	"top": "Top",
-	"host-broadcast": "Host TV",
+	"host-auto": "Host TV",
 	"host-diorama": "Diorama",
 	"host-top": "Host Top",
-	"host-follow": "Follow",
+	"host-chase": "Chase",
+	"host-onboard": "Onboard",
+	"orbit": "Orbit",
+	"side": "Side",
+	"top": "Free Top",
 }
 const LEFT_GROUP_NAME: String = "World"
 var _debug_btn: Button = null
@@ -81,7 +83,7 @@ var _knob_rows: Dictionary = {}
 var _group_expanded: Dictionary = {}
 var _suppress_signals: bool = false
 var _active_speed: float = 1.0
-var _active_cam: String = "follow"
+var _active_cam: String = "host-auto"
 
 
 var _ui_built: bool = false
@@ -185,7 +187,7 @@ func _build_left_panel() -> void:
 
 	_scenario_opt = OptionButton.new()
 	_scenario_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var entries := LabRegistry.list_entries()
+	var entries := LabPresets.list_fixtures()
 	for i in range(entries.size()):
 		var entry: Dictionary = entries[i]
 		_scenario_opt.add_item(str(entry.get("title", entry.get("id", ""))))
@@ -335,6 +337,11 @@ func _build_right_panel() -> void:
 	_save_preset_btn.tooltip_text = "Save current settings as a named preset inside the Lab"
 	row_bottom.add_child(_save_preset_btn)
 
+	var reset_tune_btn := _make_btn("Reset Tuning", Callable(self, &"_emit_reset_tuning"))
+	reset_tune_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_tune_btn.tooltip_text = "Reset all live Wheel3D physics overrides to baseline defaults"
+	drawer_v.add_child(reset_tune_btn)
+
 
 func _build_transport_bar() -> void:
 	_transport_panel = PanelContainer.new()
@@ -400,8 +407,16 @@ func _make_btn(label: String, cb: Callable) -> Button:
 	return btn
 
 
-func bind_scenario(scenario: LabScenario, params: Dictionary, seed_val: int) -> void:
-	if scenario == null or _drawer_body == null or _world_body == null:
+func bind_lab_state(
+	title: String,
+	fixtures: Array[Dictionary],
+	active_fixture_id: String,
+	knobs: Array[Dictionary],
+	values: Dictionary,
+	seed_val: int,
+	active_cam: String = "host-auto"
+) -> void:
+	if _drawer_body == null or _world_body == null:
 		return
 	for ch in _world_body.get_children():
 		ch.queue_free()
@@ -410,19 +425,26 @@ func bind_scenario(scenario: LabScenario, params: Dictionary, seed_val: int) -> 
 	_knob_controls.clear()
 	_knob_rows.clear()
 
-	_hud_title_lbl.text = scenario.get_title()
+	_hud_title_lbl.text = title
 	_hud_seed_lbl.text = "seed %d" % seed_val
+	set_active_camera(active_cam)
 
 	_suppress_signals = true
-	for i in range(_scenario_opt.item_count):
-		var meta_id: String = str(_scenario_opt.get_item_metadata(i))
-		if meta_id == scenario.get_id():
-			_scenario_opt.select(i)
-			break
+	if _scenario_opt != null:
+		_scenario_opt.clear()
+		var sel_idx: int = 0
+		for i in range(fixtures.size()):
+			var entry: Dictionary = fixtures[i]
+			var fid: String = str(entry.get("id", ""))
+			_scenario_opt.add_item(str(entry.get("title", fid)))
+			_scenario_opt.set_item_metadata(i, fid)
+			if fid == active_fixture_id:
+				sel_idx = i
+		_scenario_opt.select(sel_idx)
 
 	var group_bodies: Dictionary = {}
 	var right_group_count: int = 0
-	for knob in scenario.describe_knobs():
+	for knob in knobs:
 		var group: String = str(knob.get("group", "General"))
 		var target_container: VBoxContainer = _world_body if group == LEFT_GROUP_NAME else _drawer_body
 		var grp_body: VBoxContainer = group_bodies.get(group, null) as VBoxContainer
@@ -431,7 +453,7 @@ func bind_scenario(scenario: LabScenario, params: Dictionary, seed_val: int) -> 
 			group_bodies[group] = grp_body
 			if target_container == _drawer_body:
 				right_group_count += 1
-		_add_knob_control(knob, params, grp_body)
+		_add_knob_control(knob, values, grp_body)
 
 	if right_group_count == 0:
 		var empty_lbl := Label.new()
@@ -756,7 +778,7 @@ func _on_scenario_item_selected(index: int) -> void:
 	var sid: String = str(_scenario_opt.get_item_metadata(index))
 	if sid.is_empty():
 		sid = _scenario_opt.get_item_text(index)
-	scenario_selected.emit(sid)
+	fixture_selected.emit(sid)
 
 
 func _on_bool_knob(pressed: bool, key: String) -> void:
@@ -883,3 +905,7 @@ func _emit_save_log() -> void:
 
 func _emit_exit() -> void:
 	exit_requested.emit()
+
+
+func _emit_reset_tuning() -> void:
+	reset_tuning_requested.emit()

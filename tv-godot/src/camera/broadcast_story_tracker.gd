@@ -18,6 +18,12 @@ var rival_racer: Variant = null
 var chaos_level: float = 0.0
 var chaos_pos: Vector3 = Vector3.ZERO
 var section_twisty_or_hazard: bool = false
+var protagonist_stable: bool = true
+var protagonist_speed: float = 0.0
+var rival_behind: bool = false
+var straight_ahead: bool = false
+var downhill_ahead: bool = false
+var near_loop_or_gap: bool = false
 var _scan_smp: SimTypes.TrackSampleData = SimTypes.TrackSampleData.new()
 
 
@@ -32,6 +38,12 @@ func reset() -> void:
 	chaos_level = 0.0
 	chaos_pos = Vector3.ZERO
 	section_twisty_or_hazard = false
+	protagonist_stable = true
+	protagonist_speed = 0.0
+	rival_behind = false
+	straight_ahead = false
+	downhill_ahead = false
+	near_loop_or_gap = false
 
 
 static func is_stable_heading(racer: Variant) -> bool:
@@ -63,6 +75,12 @@ func update(
 	duel_active = false
 	story_heat = 0.0
 	section_twisty_or_hazard = false
+	protagonist_stable = true
+	protagonist_speed = 0.0
+	rival_behind = false
+	straight_ahead = false
+	downhill_ahead = false
+	near_loop_or_gap = false
 	if racers.is_empty():
 		return
 
@@ -119,6 +137,8 @@ func update(
 	# 3. Find closest nearby rival for duel/pack-spread framing.
 	var f_s: float = CameraDirector.read_s(focus_racer)
 	var f_spd: float = CameraDirector.read_speed(focus_racer)
+	protagonist_speed = f_spd
+	protagonist_stable = is_stable_heading(focus_racer)
 	var l_len: float = course.total_length if (course != null and course.is_closed_loop) else 0.0
 	var closest_d: float = INF
 	for r in racers:
@@ -132,8 +152,11 @@ func update(
 	if rival_racer != null:
 		duel_active = closest_d <= 8.5
 		story_heat = clampf(1.0 - closest_d / RIVAL_FRAME_DIST_M, 0.2, 1.0)
+		var behind_delta: float = SpatialIndex.signed_s_delta(CameraDirector.read_s(rival_racer), f_s, l_len)
+		rival_behind = (behind_delta >= 0.5 and behind_delta <= RIVAL_FRAME_DIST_M)
 	else:
 		story_heat = 0.15
+		rival_behind = false
 
 	# 4. Predictive lookahead along course so BroadcastDirector cuts ~1s before stunts/landmarks.
 	var total_len: float = course.total_length if course != null else 300.0
@@ -173,7 +196,7 @@ func update(
 	var rate: float = 3.2 if target_chaos > chaos_level else 0.85
 	chaos_level = move_toward(chaos_level, target_chaos, rate * safe_dt)
 
-	# 6. Twisty / hazard / dense-pack detection for high flat top-down views.
+	# 6. Track geometry ahead scan: twisty/hazard, straight, downhill plunge, and loop/gap safety.
 	var dense_nearby: int = 0
 	for r in racers:
 		if r == null or CameraDirector.is_racer_camera_excluded(r, exclude_finished):
@@ -182,17 +205,32 @@ func update(
 			dense_nearby += 1
 	if dense_nearby >= 3:
 		section_twisty_or_hazard = true
-	elif course != null and not course.samples.is_empty():
-		for step_k in range(4):
-			var q_s: float = f_s + float(step_k) * 9.0
+
+	if course != null and not course.samples.is_empty():
+		var max_curv: float = 0.0
+		var tan_y_sum: float = 0.0
+		var tan_y_cnt: int = 0
+		for step_k in range(5):
+			var offset_m: float = -4.0 if step_k == 0 else float(step_k - 1) * 8.0
+			var q_s: float = f_s + offset_m
 			if course.is_closed_loop and total_len > 1e-4:
 				q_s = fposmod(q_s, total_len)
 			else:
 				q_s = clampf(q_s, 0.0, total_len)
-			TrackGeometry.sample_track_scalars_at_s_into(course, q_s, _scan_smp)
-			if absf(_scan_smp.curvature_lateral) > 0.028:
-				section_twisty_or_hazard = true
-				break
+			TrackGeometry.sample_track_at_s_into(course, q_s, _scan_smp)
+			if _scan_smp.is_loop or _scan_smp.is_gap:
+				near_loop_or_gap = true
+			if step_k >= 1:
+				var abs_c: float = absf(_scan_smp.curvature_lateral)
+				if abs_c > max_curv:
+					max_curv = abs_c
+				if abs_c > 0.028:
+					section_twisty_or_hazard = true
+				if offset_m <= 24.0:
+					tan_y_sum += _scan_smp.tangent.y
+					tan_y_cnt += 1
+		straight_ahead = (not near_loop_or_gap and max_curv < 0.018)
+		downhill_ahead = (tan_y_cnt > 0 and (tan_y_sum / float(tan_y_cnt)) < -0.10)
 		if not section_twisty_or_hazard and not course.hazards.is_empty():
 			for h in course.hazards:
 				if h != null and h.s_end >= f_s - 4.0 and h.s_start <= f_s + 28.0:

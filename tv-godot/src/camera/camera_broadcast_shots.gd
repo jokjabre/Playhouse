@@ -1136,6 +1136,15 @@ func apply_flyby_camera(
 	_apply_flyby_shot(ctx, pose, shared)
 
 
+## Public unguarded flyby entry point for BroadcastDirector.
+func apply_flyby_shot(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> bool:
+	return _apply_flyby_shot(ctx, pose, shared)
+
+
 ## Built-in Reusable Shot: Low skyward under-track angle beneath transparent clear acrylic ramps.
 func apply_under_track_camera(
 	ctx: CameraTypes.CameraFrameContext,
@@ -1144,6 +1153,15 @@ func apply_under_track_camera(
 ) -> void:
 	if ctx.camera_mode != "under-track":
 		return
+	_apply_under_track_shot(ctx, pose, shared, false)
+
+
+## Public unguarded under-track glass entry point for BroadcastDirector.
+func apply_under_track_shot(
+	ctx: CameraTypes.CameraFrameContext,
+	pose: CameraTypes.CameraTargetPose,
+	shared: CameraTypes.GameplaySharedFrame
+) -> void:
 	_apply_under_track_shot(ctx, pose, shared, false)
 
 

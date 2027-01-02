@@ -14,6 +14,8 @@ var driver: Wheel3DDriver = Wheel3DDriver.new()
 var config: Wheel3DConfig = Wheel3DConfig.new()
 var blueprint: LocationBlueprint.LocationSpatialBlueprint = null
 var wrap_open_end: bool = false
+var pack_mode_override: String = ""
+var active_overrides: Dictionary = {}
 
 var _driver_cb: Callable = Callable()
 var _prev_waiting: PackedByteArray = PackedByteArray()
@@ -67,7 +69,26 @@ static func build_config_for_scene(
 		var sp := scene.physics
 		if sp.gravity > 1.0:
 			cfg.gravity = clampf(sp.gravity, 9.0, 22.0)
+		cfg.rail_contain = sp.prevent_fall_off_track
 	return cfg
+
+
+func apply_config_overrides(overrides: Dictionary) -> void:
+	active_overrides = overrides.duplicate(true)
+	if active_overrides.has("pack_mode"):
+		var pm: String = str(active_overrides["pack_mode"]).strip_edges().to_lower()
+		pack_mode_override = pm if (pm == "off" or pm == "multi" or pm == "tight") else ""
+	else:
+		pack_mode_override = ""
+	if active_overrides.is_empty():
+		return
+	var saved_ocean_y: float = config.ocean_y
+	config.apply_dict(active_overrides)
+	physics.config.apply_dict(active_overrides)
+	config.ocean_y = saved_ocean_y
+	physics.config.ocean_y = saved_ocean_y
+	driver.evader_aggression = config.evader_aggression
+	driver.cop_aggression = config.cop_aggression
 
 
 func reset_round(
@@ -129,6 +150,8 @@ func reset_round(
 		# Preserve ShowRuleSet staged poses untouched; only sync active starting-grid cars.
 		if not b.external_active:
 			_restore_racer_pose_on_inactive_init(r)
+	if not active_overrides.is_empty():
+		apply_config_overrides(active_overrides)
 
 
 func _restore_racer_pose_on_inactive_init(_r: StartingGrid.GridRacerState) -> void:
@@ -190,6 +213,10 @@ func sync_from_racers(racers: Array, course: SimTypes.TrackCourseData) -> void:
 
 
 func _sync_pack_mode(params: SimulationStep.SubStepParams) -> void:
+	if not pack_mode_override.is_empty():
+		config.pack_mode = pack_mode_override
+		physics.config.pack_mode = pack_mode_override
+		return
 	var pm: String = config.pack_mode
 	if params.rule_config != null and params.rule_config.has("packMode"):
 		var raw_pm: String = str(params.rule_config.get("packMode", pm)).strip_edges().to_lower()
